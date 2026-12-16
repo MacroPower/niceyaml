@@ -1,0 +1,766 @@
+--- a/decode.go
++++ b/decode.go
+@@ -2034,7 +2034,7 @@
+ // the budget too.
+ func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
+ 	left := d.aliasBytesLeft
+-	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins)
++	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives)
+ 	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
+ 		if charged := left - d.aliasBytesLeft; charged < len(text) {
+ 			d.aliasBytesLeft -= len(text) - charged
+--- a/format/format.go
++++ b/format/format.go
+@@ -8,6 +8,8 @@
+ 
+ 	"github.com/goccy/go-yaml/ast"
+ 	"github.com/goccy/go-yaml/token"
++
++	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+ // FormatNodeWithResolvedAlias formats n with each alias written out as the
+@@ -26,7 +28,10 @@
+ // The formatter reads every token of the parse of n once and keeps what it
+ // read in origins, when origins is not nil. A caller that formats many nodes
+ // of one parse hands in the same Origins each time.
+-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins) string {
++//
++// The text directives holds the %TAG lines that the text starts with when
++// go-yaml reads it, each ending in a line break.
++func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string) string {
+ 	tk := getFirstToken(n)
+ 	if tk == nil {
+ 		return ""
+@@ -37,6 +42,7 @@
+ 	formatter.anchorNodeMap = anchorNodeMap
+ 	formatter.aliasKey = key
+ 	formatter.budget = budget
++	formatter.secondaryHandle = secondaryHandle(directives)
+ 	formatter.expanding = make(map[string]bool, len(open))
+ 	for name := range open {
+ 		formatter.expanding[name] = true
+@@ -319,6 +325,9 @@
+ 	expanding        map[string]bool
+ 	aliasKey         func(*ast.AliasNode) string
+ 	budget           *int
++	// secondaryHandle reports whether the %TAG lines that the text starts
++	// with declare the "!!" handle, as secondaryHandle reports for them.
++	secondaryHandle bool
+ 	// aliases counts the aliases that the formatter is writing out.
+ 	aliases int
+ 	// flow counts the flow collections that hold the node that the
+@@ -534,9 +543,9 @@
+ 		return defaultIndent
+ 	}
+ 
+-	// The anchors and the tags before tk are properties of the node of tk,
+-	// so the token before them gives the indent.
+-	prev := beforeProps(tk)
++	// The anchors before tk are properties of the node of tk, so the token
++	// before them gives the indent.
++	prev := beforeAnchors(tk)
+ 	if prev == nil {
+ 		return defaultIndent
+ 	}
+@@ -872,27 +881,31 @@
+ 	}
+ }
+ 
+-// beforeProps returns the token before the anchors and the tags right
+-// before tk, or nil when no token comes before them. An anchor is an "&"
+-// and the token of its name. It also skips a comment that follows a
+-// property, as in "&a # c" on the line above the header of a block
+-// scalar.
++// beforeAnchors returns the token before the anchors right before tk, or
++// nil when no token comes before them. An anchor is an "&" and the token
++// of its name. It also skips a comment that follows the name of an anchor,
++// as in "&a # c" on the line above the header of a block scalar.
+ //
+ // The formatter takes up to the indent of the root node off the start of
+-// each line of its text. For a block scalar after an anchor or a tag, the
+-// token before the properties gives an indent left of the content. The
+-// column of the header lies past the content. So that column takes off
+-// spaces that belong to the value, such as those of a more indented line
+-// or of a last line of blanks past the indent of the content.
+-func beforeProps(tk *token.Token) *token.Token {
++// each line of its text. For a block scalar after an anchor, the token
++// before the anchors gives an indent left of the content. The column of
++// the header lies past the content. So that column takes off spaces that
++// belong to the value, such as those of a more indented line or of a last
++// line of blanks past the indent of the content.
++//
++// The function stops at a tag. The decoder hands the formatter the node
++// of a tag, and not the node under it, also for an alias of an anchor
++// that follows a tag. So a tag starts the text, and the token before it
++// gives the indent.
++func beforeAnchors(tk *token.Token) *token.Token {
+ 	prev := tk.Prev
+ 	for prev != nil {
+ 		switch {
+-		case prev.Type == token.AnchorType || prev.Type == token.TagType:
++		case prev.Type == token.AnchorType:
+ 			prev = prev.Prev
+-		case prev.Type == token.CommentType && isProp(prev.Prev):
++		case prev.Type == token.CommentType && isAnchorName(prev.Prev):
+ 			prev = prev.Prev
+-		case prev.Prev != nil && prev.Prev.Type == token.AnchorType:
++		case isAnchorName(prev):
+ 			prev = prev.Prev.Prev
+ 		default:
+ 			return prev
+@@ -901,9 +914,9 @@
+ 	return nil
+ }
+ 
+-// isProp reports whether tk is a tag or the name of an anchor.
+-func isProp(tk *token.Token) bool {
+-	return tk != nil && (tk.Type == token.TagType || tk.Prev != nil && tk.Prev.Type == token.AnchorType)
++// isAnchorName reports whether tk is the name of an anchor.
++func isAnchorName(tk *token.Token) bool {
++	return tk != nil && tk.Prev != nil && tk.Prev.Type == token.AnchorType
+ }
+ 
+ // getIndentNum returns the indent of the lines of n. The first token of a
+@@ -1194,7 +1207,7 @@
+ 			// The parser copies the comment of the key onto the null.
+ 			value = after + f.origin(null.Token)
+ 		}
+-		if customStringNull(explicit.Value) && isImplicitNull(n.Value) &&
++		if (customStringNull(explicit.Value) || f.directiveNull(explicit.Value)) && isImplicitNull(n.Value) &&
+ 			strings.TrimSpace(value) == "" && inFlowSequence(explicit.Start) {
+ 			// niceyaml: in a flow sequence, go-yaml reads the colon after
+ 			// the `""` of such a key as the value of the pair when no
+@@ -1420,20 +1433,23 @@
+ // reports, and a colon after it. It returns the comment after the colon
+ // apart. In a block mapping, the document writes that colon. In a flow
+ // collection, the formatter writes a colon after every key. The formatter
+-// writes "null" after a `?` alone, as formatNullKey does. It writes
+-// "null" after an anchor of the null too, unless bareNullKey reports the
+-// key. After a tag that customStringTag reports, it writes `""` in place
+-// of "null", with or without an anchor, as in "? &x !!int \"\"". The
+-// colon takes a line of its own at the column of the
+-// `?`. The lexer leaves the line breaks before the colon out of the text of
+-// a `?` alone. A colon on the line of the `?` reads as part of the key, so
+-// the text "?: 1" reads as the key "?". The parser also refuses a colon on
+-// the line of a local tag. A comment on the line of the `?` stays on the
+-// line of the key, and a comment after the colon stays after the colon. The
+-// parser gives the key the comment after the colon, or else the comment of
+-// the line of the `?`. A null after a `?` alone then holds no comment, so
+-// the formatter takes the comment of the line of the `?` from the token
+-// after the `?`.
++// writes "null" after a `?` alone, as formatNullKey does. It writes the
++// text of nullText after an anchor of the null, as in "? &x null" and
++// "? &x \"\"", unless bareNullKey reports the key. After a tag that
++// customStringTag reports, it writes `""` in place of "null", with or
++// without an anchor, as in "? &x !!int \"\"". After a key that
++// directiveNull reports, it writes the text of nullText, as in
++// "? &x null". After a key that spelledStringNull reports, it writes
++// `""` in place of the tag, as in "? \"\"". The colon takes a line of its
++// own at the column of the `?`. The lexer leaves the line breaks before
++// the colon out of the text of a `?` alone. A colon on the line of the
++// `?` reads as part of the key, so the text "?: 1" reads as the key "?". The
++// parser also refuses a colon on the line of a local tag. A comment on the
++// line of the `?` stays on the line of the key, and a comment after the
++// colon stays after the colon. The parser gives the key the comment after
++// the colon, or else the comment of the line of the `?`. A null after a `?`
++// alone then holds no comment, so the formatter takes the comment of the
++// line of the `?` from the token after the `?`.
+ //
+ // The comment lines in above stand between the key and the colon, and
+ // formatNullKeyWithColon writes them as formatAboveColon does.
+@@ -1473,10 +1489,12 @@
+ 		breaks = "\n"
+ 	}
+ 	switch {
+-	case customStringNull(key.Value):
++	case customStringNull(key.Value), spelledStringNull(key.Value):
+ 		trimmed += ` ""`
++	case f.directiveNull(key.Value):
++		trimmed += " " + nullText(key.Value)
+ 	case anchoredNull(key.Value) && !bare:
+-		trimmed += " null"
++		trimmed += " " + nullText(key.Value)
+ 	}
+ 	if comment != "" {
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
+@@ -1731,6 +1749,147 @@
+ 	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
+ }
+ 
++// spelledStringTag reports whether tag is a tag that stringTag reports in
++// a spelling other than "!!str", such as "!<tag:yaml.org,2002:str>" or
++// "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads a null
++// under such a tag as an empty string. Go-yaml reads such a tag without
++// content as a null, so it reads "? !<tag:yaml.org,2002:str>\n: 1" with
++// the key null. It reads "!!str" without content as "".
++func spelledStringTag(tag *ast.TagNode) bool {
++	return stringTag(tag) && !customStringTag(tag) &&
++		token.ReservedTagKeyword(tag.Start.Value) != token.StringTag
++}
++
++// spelledStringNull reports whether n, a node that nullKey reports, is a
++// tag that spelledStringTag reports right above its null, as in
++// "? !<tag:yaml.org,2002:str>". formatNullProps leaves such a tag out, and
++// the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
++// reads as the decoder reads the key. In a flow collection, the parser
++// gives such a tag a node of `""` in place of a null, so the rule covers
++// block keys only. A key with an anchor is left to stringNull, so the
++// caller writes `""` after the anchor, as in "? &x \"\"", and an alias of
++// the anchor writes `""` too.
++func spelledStringNull(n ast.Node) bool {
++	tag, ok := n.(*ast.TagNode)
++	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
++}
++
++// secondaryHandle reports whether directives, %TAG lines that each end
++// in a line break, declare the "!!" handle. Go-yaml's parser then reads
++// the token right after every tag as the string of the tag, whatever the
++// prefix of the directive and whatever the handle of the tag. It panics
++// when no token follows the tag in its node.
++func secondaryHandle(directives string) bool {
++	for line := range strings.Lines(directives) {
++		fields := strings.Fields(line)
++		if len(fields) >= 2 && fields[0] == "%TAG" && fields[1] == "!!" {
++			return true
++		}
++	}
++	return false
++}
++
++// directiveNull reports whether n, a node that nullKey reports, holds a
++// tag that customStringTag does not report, as in "? !t &x", in a text
++// whose %TAG lines declare the "!!" handle. Go-yaml reads the token after
++// such a tag as its string, so it reads "? !t null" as the key "null"
++// and panics on "? !t". So formatNullProps leaves such a tag out, and
++// the caller writes the text that nullText returns after the anchors of
++// n, as in "? &x null". The caller can also hand in the tag of an
++// implicit null in another place, such as the "!t" of "a: !t".
++// formatTagBody then writes the text of nullText in the place of the
++// tag, as in "a: null".
++func (f *Formatter) directiveNull(n ast.Node) bool {
++	if !f.secondaryHandle {
++		return false
++	}
++	for {
++		switch k := n.(type) {
++		case *ast.TagNode:
++			if !customStringTag(k) {
++				return true
++			}
++			n = k.Value
++		case *ast.AnchorNode:
++			n = k.Value
++		default:
++			return false
++		}
++	}
++}
++
++// stringNull reports whether n, a node that nullKey reports, holds a tag
++// that stringTag reports, as in "&x !<tag:yaml.org,2002:str>". The
++// decoder reads the null under such a tag as "".
++func stringNull(n ast.Node) bool {
++	for {
++		switch k := n.(type) {
++		case *ast.TagNode:
++			if stringTag(k) {
++				return true
++			}
++			n = k.Value
++		case *ast.AnchorNode:
++			n = k.Value
++		default:
++			return false
++		}
++	}
++}
++
++// nullText returns the scalar that the formatter writes after the anchors
++// of n, a node that nullKey reports, in place of its tags. The text is
++// `""` when stringNull reports n, and "null" otherwise. Go-yaml reads
++// each scalar as the decoder reads n.
++func nullText(n ast.Node) string {
++	if stringNull(n) {
++		return `""`
++	}
++	return "null"
++}
++
++// nullAlias returns the text of node, the node that an alias reads. It
++// returns false unless node is an implicit null that directiveNull or
++// stringNull reports. The text holds the anchors of node and the text of
++// nullText after them, as in "&x null", and it leaves out the tags and
++// the comments of node. Go-yaml reads a tag that stringTag reports in a
++// spelling other than "!!str" without content as a null, but the decoder
++// reads the null under it as "". In a flow collection, the alias would
++// otherwise write "null" in place of the tag, also under "!!str". So an
++// alias of such a node writes `""` in place of the tag.
++func (f *Formatter) nullAlias(node ast.Node) (string, bool) {
++	if !nullKey(node) || !f.directiveNull(node) && !stringNull(node) {
++		return "", false
++	}
++	var props []string
++	for n := node; ; {
++		switch k := n.(type) {
++		case *ast.TagNode:
++			n = k.Value
++			continue
++		case *ast.AnchorNode:
++			props = append(props, "&"+k.Name.GetToken().Value)
++			n = k.Value
++			continue
++		}
++		break
++	}
++	return strings.Join(append(props, nullText(node)), " "), true
++}
++
++// customStringText returns the text that the formatter writes for tag, a
++// tag that customStringTag reports, without a node under it. The text
++// holds the tag with `""` after it, as in "!!int \"\"", which go-yaml
++// reads as "", as the decoder reads the null under the tag. Go-yaml
++// refuses a scalar after a tag that groupedTag does not report, as in
++// "!!seq \"\"", so the text then holds `""` alone.
++func customStringText(tag *ast.TagNode) string {
++	if groupedTag(tag) {
++		return tag.Start.Value + ` ""`
++	}
++	return `""`
++}
++
+ // groupedTag reports whether go-yaml's parser reads a scalar on the line
+ // of tag, a tag that customStringTag reports, as the content of the tag.
+ // It does so only for the names of the secondary scalar tags, such as
+@@ -1757,9 +1916,14 @@
+ // of an entry of a flow collection of the document keeps that "null" also
+ // in a block mapping, as in "? &x null\n: b" for the entry of
+ // "[? !t &x : b]". A key with a tag that customStringTag reports gets
+-// `""` in place of that "null".
++// `""` in place of that "null". A key that directiveNull reports gets the
++// text of nullText there, because go-yaml panics on the tag of the bare
++// text. A key that stringNull reports gets `""` there too, as in
++// "? &x \"\"" for "? &x !<tag:yaml.org,2002:str>", because the decoder
++// reads the key as "".
+ func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
+-	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) || inFlowCollection(key.Start) {
++	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) ||
++		f.directiveNull(key.Value) || stringNull(key.Value) || inFlowCollection(key.Start) {
+ 		return false
+ 	}
+ 	pos := key.Start.Position
+@@ -1894,17 +2058,23 @@
+ 		bare := f.bareNullKey(explicit)
+ 		text, comment = f.formatNullKey(explicit, bare)
+ 		switch {
+-		case customStringNull(explicit.Value):
+-			// niceyaml: go-yaml reads `""` after such a tag, as
++		case customStringNull(explicit.Value), spelledStringNull(explicit.Value):
++			// niceyaml: go-yaml reads `""` after such a tag, and in
++			// place of a tag that spelledStringTag reports, as
+ 			// formatNullKeyWithColon writes it.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+ 			text = trimmed + ` ""` + text[len(trimmed):]
++		case f.directiveNull(explicit.Value):
++			// niceyaml: go-yaml reads the token after the tag as its
++			// string, as formatNullKeyWithColon writes it.
++			trimmed := strings.TrimRight(text, " \t\r\n")
++			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
+ 		case anchoredNull(explicit.Value) && !bare:
+ 			// The parser refuses an anchor on a line of its own above
+-			// the colon, so the formatter writes "null" after the
+-			// anchor, as formatNullKeyWithColon does.
++			// the colon, so the formatter writes the text of nullText
++			// after the anchor, as formatNullKeyWithColon does.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+-			text = trimmed + " null" + text[len(trimmed):]
++			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
+ 		}
+ 	} else {
+ 		text = f.formatKeyText(n.Key)
+@@ -2162,17 +2332,21 @@
+ // after such an anchor reads by the tag. It writes a tag that
+ // customStringTag reports after the anchor, where the caller writes `""`
+ // right after it, or leaves the tag out when groupedTag does not report
+-// it. It returns the first comment of
+-// the tags, the anchors, and the null apart. The nodes share one line, so
+-// they hold one comment at most, which the parser can copy onto more than
+-// one of them. When bare holds, as bareNullKey reports for a key whose
+-// properties stand in a block mapping on the line of its `?` or on later
+-// lines right of its column, formatNullProps writes each tag and anchor
+-// as it stands, with the line breaks before it, as in "? &x !!str" and
+-// "? !t\n  &x". It writes the comments of a property on a line above the
++// it. When the %TAG lines of the text declare the "!!" handle, it leaves
++// out each tag that customStringTag does not report, also before an
++// anchor, as directiveNull reports. The caller then writes the scalar of
++// nullText. It leaves out a tag that spelledStringTag reports
++// right above the null, and the caller writes `""`. It returns the first
++// comment of the tags, the anchors, and the null apart. The nodes share
++// one line, so they hold one comment at most, which the parser can copy
++// onto more than one of them. When bare holds, as bareNullKey reports for a
++// key whose properties stand in a block mapping on the line of its `?` or on
++// later lines right of its column, formatNullProps writes each tag and
++// anchor as it stands, with the line breaks before it, as in "? &x !t"
++// and "? !t\n  &x". It writes the comments of a property on a line above the
+ // last one where they stand, as bareProp does, and it returns only the
+-// comment of the last property apart. The caller then does not write
+-// "null" after them.
++// comment of the last property apart. The caller then does not write "null"
++// after them.
+ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
+ 	var text, comment string
+ 	anchored, tagFirst := false, false
+@@ -2183,6 +2357,9 @@
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
+ 			if bare {
++				// Go-yaml refuses "? !t &x", but it reads "? !t\t&x"
++				// as one tag on a null key, as the document reads the
++				// key. So the text keeps a tab after the tag.
+ 				var t string
+ 				t, c = f.bareProp(f.origin(k.Start), k.Start, k.Comment, isProperty(k.Value))
+ 				text += t
+@@ -2222,8 +2399,34 @@
+ 				if !tagFirst {
+ 					text += leadingBlanks(f.origin(k.Start))
+ 				}
++			case spelledStringTag(k) && isImplicitNull(k.Value):
++				// niceyaml: go-yaml reads such a tag without content as
++				// a null, but the decoder reads the null as "". The
++				// formatter leaves the tag out, as spelledStringNull
++				// reports, and the caller writes `""`. The blanks and the
++				// line breaks around the tag stay.
++				tag := f.origin(k.Start)
++				if i := strings.Index(tag, k.Start.Value); i >= 0 {
++					tag = tag[:i] + tag[i+len(k.Start.Value):]
++				}
++				text += tag
++			case f.secondaryHandle && !customStringTag(k):
++				// niceyaml: under a %TAG directive of the "!!" handle,
++				// go-yaml reads the token after any tag as its string.
++				// So it reads "!t null" as the string "null". The
++				// formatter leaves the tag out, as directiveNull reports,
++				// and the caller writes the scalar that the decoder reads
++				// for the null. The blanks and the line breaks around the
++				// tag stay.
++				if !tagFirst {
++					tag := f.origin(k.Start)
++					if i := strings.Index(tag, k.Start.Value); i >= 0 {
++						tag = tag[:i] + tag[i+len(k.Start.Value):]
++					}
++					text += tag
++				}
+ 			case !emptyAnchor(k.Value):
+-				text += f.origin(k.Start)
++				text += f.propOrigin(k.Start)
+ 			case strings.TrimSpace(text) == "":
+ 				// A tag before an anchor types the scalar after the
+ 				// anchor, so the text "!t &x null" reads as the string
+@@ -2243,7 +2446,7 @@
+ 				// right before the anchor after it, which the parser
+ 				// refuses. So the formatter writes the tag !!null in its
+ 				// place, which keeps the "null" after the anchor a null.
+-				text += nullTag(f.origin(k.Start))
++				text += nullTag(f.propOrigin(k.Start))
+ 			}
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+@@ -2321,6 +2524,13 @@
+ 	return above + prop, after
+ }
+ 
++// stringTag reports whether tag is "!!str", in any of its spellings,
++// such as "!<tag:yaml.org,2002:str>". The decoder reads a null under such
++// a tag as an empty string.
++func stringTag(tag *ast.TagNode) bool {
++	return yamlscan.NodeTag(tag) == token.StringTag
++}
++
+ // isProperty reports whether n is a tag or an anchor.
+ func isProperty(n ast.Node) bool {
+ 	switch n.(type) {
+@@ -2842,6 +3052,17 @@
+ 
+ // formatTagBody writes n without the comment lines above it.
+ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && customStringTag(n) {
++		if null, ok := anchor.Value.(*ast.NullNode); ok && outsideParse(null) {
++			// niceyaml: the decoder reads the null under such a tag as
++			// "". The formatter writes the anchor first and the text of
++			// customStringText after it, as in "&x !!int \"\"". Go-yaml
++			// reads "&x null" as a null, and it reads the "&" of
++			// "!!int &x \"\"" as the string of the tag.
++			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
++				f.anchorWithValue(anchor, null, customStringText(n))
++		}
++	}
+ 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
+ 		// An anchor alone after a tag other than a secondary scalar tag
+ 		// holds a null outside the tokens of the parse. The formatter
+@@ -2850,6 +3071,15 @@
+ 		// "!t &x null" reads as the string "null". The formatter leaves
+ 		// out the tag, as formatTag does for a tag without content in a
+ 		// flow collection.
++		if stringTag(n) {
++			// niceyaml: the decoder reads the null under a string tag as
++			// "", but go-yaml reads "&x null" as a null. So the formatter
++			// writes `""` after the name in place of "null", as the key
++			// of the anchor and an alias inside the text write it. A
++			// followed alias of the anchor writes this node too.
++			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
++				f.anchorWithValue(anchor, anchor.Value.(*ast.NullNode), `""`)
++		}
+ 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
+ 	}
+ 	if tag, ok := f.emptySequenceTag(n); ok {
+@@ -2873,9 +3103,15 @@
+ 			tag := f.origin(n.Start)
+ 			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
+ 			trimmed := strings.TrimRight(tag, " \t\r\n")
+-			return lead + "null" + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
++			value := "null"
++			if customStringTag(n) {
++				// niceyaml: the decoder reads the null under such a tag
++				// as "", and go-yaml reads "null" as a null.
++				value = customStringText(n)
++			}
++			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
+ 		}
+-	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
++	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle) {
+ 		// The text of one entry of a flow collection needs the default
+ 		// value of a secondary scalar tag too. So the formatter writes
+ 		// that value outside a flow collection as well, as formatAnchor
+@@ -2885,7 +3121,13 @@
+ 		// key keeps the tag alone. A decode refuses the text
+ 		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
+ 		// quoted key and its colon. After a `?`, the text
+-		// "? !!str \"\"\n# c\n: 2" reads.
++		// "? !!str \"\"\n# c\n: 2" reads. niceyaml: under a %TAG
++		// directive of the "!!" handle, go-yaml reads the token after
++		// any tag as its string. It reads the ":" after the tag of
++		// "!!str : 1" as the key, and it refuses
++		// "!<tag:yaml.org,2002:str> : 1". So an implicit key keeps the
++		// default value there too, and go-yaml reads
++		// "!!str \"\"\n# c\n: 2" under such a directive.
+ 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
+ 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
+ 		// A tag without content at the end of the document holds a null
+@@ -2894,7 +3136,28 @@
+ 		// key. The formatter leaves out the text of the null, as it
+ 		// does without comments. The line comment of the tag holds the
+ 		// line break after the tag.
+-		return f.origin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
++		tag := f.propOrigin(n.Start)
++		if i := strings.Index(tag, n.Start.Value); i >= 0 && customStringTag(n) {
++			// niceyaml: go-yaml reads the token after such a tag as its
++			// string, and its parser panics when no token follows the
++			// tag. So the formatter writes the text of customStringText
++			// in the place of the tag.
++			tag = tag[:i] + customStringText(n) + tag[i+len(n.Start.Value):]
++		} else if i >= 0 && f.directiveNull(n) {
++			// niceyaml: under a %TAG directive of the "!!" handle,
++			// go-yaml reads the token after any tag as its string. It
++			// panics when no token follows the tag. So the formatter
++			// writes the text of nullText in the place of the
++			// tag, as it does for a null key.
++			tag = tag[:i] + nullText(n) + tag[i+len(n.Start.Value):]
++		} else if i >= 0 && spelledStringTag(n) {
++			// niceyaml: the decoder reads the null under such a tag as
++			// "", but go-yaml reads the tag without content as a null.
++			// So the formatter writes `""` in the place of the tag, as
++			// it does for a null key.
++			tag = tag[:i] + `""` + tag[i+len(n.Start.Value):]
++		}
++		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
+ 	}
+ 	if f.flow == 0 {
+ 		if tagAboveNode(n) {
+@@ -2904,7 +3167,7 @@
+ 		// Go-yaml leaves the comment out, and with it the line break
+ 		// before a block collection under the tag, when the node holds a
+ 		// comment.
+-		return joinTag(f.origin(n.Start)+f.tagLineComment(n), f.formatNode(n.Value))
++		return f.joinTagNode(n, f.tagLineComment(n))
+ 	}
+ 	if f.implicitKey == 0 && tagAboveNode(n) {
+ 		// Go-yaml reads the node under the `?` of a flow key only on the
+@@ -2914,7 +3177,37 @@
+ 	// Inside a flow collection, the line comment holds the line break after
+ 	// the tag too. Without the comment, the tag and its node run together
+ 	// on one line.
+-	return joinTag(f.origin(n.Start)+f.flowTagComment(n), f.formatNode(n.Value))
++	return f.joinTagNode(n, f.flowTagComment(n))
++}
++
++// joinTagNode writes n, a tag, with comment, the line comment of n, after
++// the tag, and the node of n after them, as joinTag joins them.
++//
++// When an anchor follows the tag, joinTagNode swaps the two props. It
++// writes the anchor in the place of the tag, and the tag in the place of
++// the anchor. The blanks, line breaks, and comments around them stay. A
++// tag before an anchor types the scalar after the anchor. So the scanner
++// copy reads "!t &x 1" as the string "1". Go-yaml types the scalar by a
++// local tag only when the tag comes right before the scalar. So it reads
++// that text as the integer 1, and "&x !t 1" as the string "1". Both
++// props belong to one node, so the swapped text reads as the same node.
++func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
++	tag := f.propOrigin(n.Start)
++	anchor, ok := n.Value.(*ast.AnchorNode)
++	if !ok {
++		return joinTag(tag+comment, f.formatNode(n.Value))
++	}
++	head := f.headComment(anchor.Comment, anchor.Start)
++	body := f.formatAnchorBody(anchor)
++	name := "&" + anchor.Name.GetToken().Value
++	i := strings.Index(tag, n.Start.Value)
++	j := strings.Index(body, name)
++	if i < 0 || j < 0 {
++		return joinTag(tag+comment, head+body)
++	}
++	tag = tag[:i] + name + tag[i+len(n.Start.Value):]
++	body = body[:j] + n.Start.Value + body[j+len(name):]
++	return joinTag(tag+comment, head+body)
+ }
+ 
+ // joinTag joins tag, the text of a tag and of its line comment, to value,
+@@ -2941,16 +3234,16 @@
+ // reads a value with "[]" as an empty sequence, and it refuses a key with
+ // "[]", as it refuses every sequence key. The "[]" goes before the blanks
+ // and line breaks that end the text of the tag. The parser refuses a tab
+-// between "[]" and the colon of a key, so a space takes the place of each
+-// tab in those blanks.
++// between "[]" and the colon of a key. propOrigin writes a space in place
++// of each tab in those blanks.
+ func (f *Formatter) emptySequenceTag(n *ast.TagNode) (string, bool) {
+ 	seq, ok := n.Value.(*ast.SequenceNode)
+ 	if !ok || seq.IsFlowStyle || len(seq.Values) > 0 {
+ 		return "", false
+ 	}
+-	tag := f.origin(n.Start)
++	tag := f.propOrigin(n.Start)
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+-	return trimmed + " []" + strings.ReplaceAll(tag[len(trimmed):], "\t", " "), true
++	return trimmed + " []" + tag[len(trimmed):], true
+ }
+ 
+ // emptyTagComment writes the line comment of n, a tag without content
+@@ -3001,11 +3294,12 @@
+ // as in "? !t\n  a\n: b", also with an anchor that ends a line between
+ // the two. Inside a flow collection, go-yaml refuses that layout or reads
+ // another key from it. So the formatter writes the tag, and such an
+-// anchor after it, on the line of the node, in the order of the document.
++// anchor after it, on the line of the node. The anchor goes before the
++// tag, as joinTagNode writes them.
+ // The lines that held them stay, with their comments, so the text keeps
+ // its line count, as formatAnchor does for an anchor before the tag.
+ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
+-	tag := f.origin(n.Start)
++	tag := f.propOrigin(n.Start)
+ 	tagComment := f.tagLineComment(n)
+ 	i := strings.LastIndex(tag, n.Start.Value)
+ 	if i < 0 {
+@@ -3023,12 +3317,21 @@
+ 			return tag + tagComment + anchor + comment + f.formatNode(a.Value)
+ 		}
+ 		layout += cutProp(anchor, j, name) + comment
+-		props += " " + name
++		props = name + " " + props
+ 		value = a.Value
+ 	}
+ 	text := f.formatNode(value)
+ 	content := strings.TrimLeft(text, " \t\r\n")
+-	return liftedLines(layout+text[:len(text)-len(content)]) + props + " " + content
++	lead := text[:len(text)-len(content)]
++	if a, ok := value.(*ast.AnchorNode); ok {
++		// The anchor shares the line of the node, and it goes before the
++		// tag there too.
++		if name := "&" + a.Name.GetToken().Value; strings.HasPrefix(content, name) {
++			props = name + " " + props
++			content = strings.TrimLeft(content[len(name):], " \t")
++		}
++	}
++	return liftedLines(layout+lead) + props + " " + content
+ }
+ 
+ // anchorAboveNode reports whether the anchor n ends its line and its node
+@@ -3050,7 +3353,7 @@
+ // text, the default value of the tag that tagDefault returns, after the
+ // tag. The comment of the value follows.
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+-	tag := f.origin(n.Start)
++	tag := f.propOrigin(n.Start)
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+ 	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
+ }
+@@ -3395,10 +3698,7 @@
+ 		// "null" after the name and before its spaces and comment. The
+ 		// text keeps the "null" for an anchor alone at the end of a
+ 		// block collection too.
+-		name := f.propOrigin(n.Name.GetToken())
+-		trimmed := strings.TrimRight(name, " \t\r\n")
+-		return f.origin(n.Start) + trimmed + " null" + name[len(trimmed):] +
+-			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
++		return f.anchorWithValue(n, null, "null")
+ 	}
+ 	if text, ok := tagDefault(n.Value); ok {
+ 		// An anchor alone after a secondary scalar tag holds the default
+@@ -3432,7 +3732,7 @@
+ 		// order. The text keeps the order of the document.
+ 		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
+ 		tagHead := f.headComment(tag.Comment, tag.Start)
+-		tagText = f.origin(tag.Start)
++		tagText = f.propOrigin(tag.Start)
+ 		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
+ 			// The "[]" after a "!!seq" or "!!omap" tag without content
+ 			// follows the tag, as formatTag writes it.
+@@ -3531,6 +3831,17 @@
+ 	return liftedLines(anchor+comment+tagText+tagComment+lead) + props + " " + content
+ }
+ 
++// anchorWithValue writes n, an anchor that holds null, a null outside the
++// tokens of the parse, with value after the name of the anchor. The value
++// goes before the blanks after the name and before the comments of the
++// name and of the null.
++func (f *Formatter) anchorWithValue(n *ast.AnchorNode, null *ast.NullNode, value string) string {
++	name := f.propOrigin(n.Name.GetToken())
++	trimmed := strings.TrimRight(name, " \t\r\n")
++	return f.origin(n.Start) + trimmed + " " + value + name[len(trimmed):] +
++		f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
++}
++
+ // liftedLines writes layout, the text from the "?" of an explicit key to
+ // the node of the key without the properties that leave the line of the
+ // "?". The line of the "?" keeps a space and its comment, and the lines
+@@ -3676,6 +3987,17 @@
+ 				// alias writes `""` after the props of the anchor, as the
+ 				// key of the anchor writes it.
+ 				formatted = lead + text
++			} else if text, ok := f.nullAlias(node); ok {
++				// niceyaml: go-yaml reads the token after any tag as its
++				// string under a %TAG directive of the "!!" handle. It
++				// reads a string tag without content as a null unless
++				// the tag is spelled "!!str". In a flow collection, the
++				// alias would otherwise write "null" in place of the tag
++				// of the anchor, also under "!!str". So the alias writes
++				// the anchors of the null and the scalar that the
++				// decoder reads for it, as the key of the anchor writes
++				// them.
++				formatted = lead + text
+ 			} else if f.flow > 0 {
+ 				// The layout of the anchor can be one that a flow
+ 				// collection does not allow, such as a block mapping, so
+@@ -4059,6 +4381,13 @@
+ 			// the tag !!null in place of the tag.
+ 			return nullTagName + " " + f.formatFlow(nn.Value)
+ 		}
++		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
++			// The anchor comes before the tag, as joinTagNode writes
++			// them, and one comment ends the line of both props.
++			props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name)) + " " + f.flowText(nn.Start)
++			g := f.flowComment(joinComments(f.lineComment(nn.Comment, nn.Start), f.nameComment(anchor)))
++			return f.flowProps(props, g, f.formatFlow(anchor.Value))
++		}
+ 		g := f.flowComment(f.lineComment(nn.Comment, nn.Start))
+ 		return f.flowProps(f.flowText(nn.Start), g, f.formatFlow(nn.Value))
+ 	case *ast.AnchorNode:

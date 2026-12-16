@@ -1,0 +1,71 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -396,6 +396,24 @@
+ 	return f.afterAlias(text)
+ }
+ 
++// propOrigin writes the origin of tk, a tag or the name of an anchor,
++// with a space in place of each tab after the value of tk. Go-yaml reads a
++// tab after a tag or an anchor name, and the text after the tab, into the
++// tag or the name. The blanks before tk, such as the indent of its line,
++// keep their tabs.
++func (f *Formatter) propOrigin(tk *token.Token) string {
++	if tk == nil {
++		return ""
++	}
++	text := f.origin(tk)
++	i := strings.Index(text, tk.Value)
++	if i < 0 {
++		return text
++	}
++	i += len(tk.Value)
++	return text[:i] + strings.ReplaceAll(text[i:], "\t", " ")
++}
++
+ // afterAlias returns text without the line breaks and the blank lines at
+ // its start when the text of an alias before it ends its line. In the
+ // document, those line breaks end the line of the alias, and the text of
+@@ -735,7 +753,7 @@
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+ 		case *ast.AnchorNode:
+-			text += f.origin(k.Start) + f.origin(k.Name.GetToken())
++			text += f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
+ 			c = f.formatCommentGroup(k.Comment)
+ 			if c == "" {
+ 				c = f.formatCommentGroup(k.Name.GetComment())
+@@ -1128,22 +1146,29 @@
+ 		// "null" after the name and before its spaces and comment. The
+ 		// text keeps the "null" for an anchor alone at the end of a
+ 		// block collection too.
+-		name := f.origin(n.Name.GetToken())
++		name := f.propOrigin(n.Name.GetToken())
+ 		trimmed := strings.TrimRight(name, " \t\r\n")
+ 		return f.origin(n.Start) + trimmed + " null" + name[len(trimmed):] +
+ 			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
+ 	}
+-	if text, ok := tagDefault(n.Value); ok && f.flow > 0 {
++	if text, ok := tagDefault(n.Value); ok {
+ 		// An anchor alone after a secondary scalar tag holds the default
+ 		// value of the tag, which the text of the parse leaves out. The
+ 		// formatter writes that value after the name, as formatTag does
+-		// after the tag.
+-		name := f.origin(n.Name.GetToken())
++		// after the tag. The text of one entry of the collection needs
++		// that value too, so the formatter writes it outside a flow
++		// collection as well. The value goes before the comment of the
++		// name. The formatter does not write the text that it keeps for
++		// the token of the value. A comment in the node sets that text to
++		// "0", "false", or "null" with no blank ahead, so it joins the
++		// name.
++		name := f.propOrigin(n.Name.GetToken())
+ 		trimmed := strings.TrimRight(name, " \t\r\n")
+ 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
+ 			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
+ 	}
+-	return f.origin(n.Start) + f.formatNode(n.Name) + f.formatNode(n.Value)
++	return f.origin(n.Start) + f.propOrigin(n.Name.GetToken()) +
++		f.formatCommentGroup(n.Name.GetComment()) + f.formatNode(n.Value)
+ }
+ 
+ // outsideParse reports whether n is an implicit null that the parser keeps

@@ -1,0 +1,566 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -222,6 +222,10 @@
+ 	// flow counts the flow collections that hold the node that the
+ 	// formatter writes.
+ 	flow int
++	// implicitKey counts the implicit keys that hold the node that the
++	// formatter writes. An implicit key sits on one line, so an alias
++	// there leaves out the comments after the name of its anchor.
++	implicitKey int
+ 	// lineEnded reports whether the text of an alias that the formatter
+ 	// wrote last ends its line, as the content of a block scalar does.
+ 	lineEnded bool
+@@ -1071,7 +1075,8 @@
+ // only with a node on its line, and the tag of a null key stands for the
+ // node. The lines that held the anchor stay, so the text keeps its line
+ // count. Only blanks stand before the anchor in props, and the text of
+-// the tag ends props.
++// the tag ends props. Where formatNullProps leaves out a tag that holds
++// the null, the anchor takes the place of that tag at the end of props.
+ func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
+ 	anchor, ok := key.Value.(*ast.AnchorNode)
+ 	if !ok {
+@@ -1082,8 +1087,20 @@
+ 		return props
+ 	}
+ 	name := "&" + anchor.Name.GetToken().Value
++	if isImplicitNull(tag.Value) {
++		i := strings.Index(props, name)
++		if i < 0 {
++			return props
++		}
++		return liftedLines(cutProp(props, i, name)) + name
++	}
++	tagName := tag.Start.Value
++	if emptyAnchor(tag.Value) {
++		// formatNullProps writes the tag !!null in place of the tag.
++		tagName = nullTagName
++	}
+ 	i := strings.Index(props, name)
+-	j := strings.LastIndex(props, tag.Start.Value)
++	j := strings.LastIndex(props, tagName)
+ 	if i < 0 || j < i+len(name) {
+ 		return props
+ 	}
+@@ -1091,25 +1108,64 @@
+ }
+ 
+ // formatNullProps writes the tags and the anchors of n, a node that
+-// nullKey reports, without their comments. It returns the first comment
+-// of the tags, the anchors, and the null apart. The nodes share one line,
+-// so they hold one comment at most, which the parser can copy onto more
+-// than one of them.
++// nullKey reports, without their comments. It leaves out a tag between an
++// anchor and the null, because the "null" after such an anchor reads by
++// the tag. It returns the first comment of the tags, the anchors, and the
++// null apart. The nodes share one line, so they hold one comment at most,
++// which the parser can copy onto more than one of them.
+ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
+ 	var text, comment string
++	anchored, tagFirst := false, false
+ 	for n != nil {
+ 		var c string
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
+-			text += f.origin(k.Start)
++			switch {
++			case anchored && isImplicitNull(k.Value):
++				// A tag types the scalar after it, so the text
++				// "&x !t null" reads as the string "null". The formatter
++				// leaves out a tag between an anchor and the null, as it
++				// does for a tag before an anchor. It then writes "null"
++				// after the anchor.
++				if !tagFirst {
++					text += leadingBlanks(f.origin(k.Start))
++				}
++			case !emptyAnchor(k.Value):
++				text += f.origin(k.Start)
++			case strings.TrimSpace(text) == "":
++				// A tag before an anchor types the scalar after the
++				// anchor, so the text "!t &x null" reads as the string
++				// "null". The formatter leaves out the tag before an
++				// anchor that holds a null outside the tokens of the
++				// parse, as formatTag does.
++				text += leadingBlanks(f.origin(k.Start))
++			default:
++				// Without the tag, the anchor before it would stand
++				// right before the anchor after it, which the parser
++				// refuses. So the formatter writes the tag !!null in its
++				// place, which keeps the "null" after the anchor a null.
++				text += nullTag(f.origin(k.Start))
++			}
+ 			c = f.formatCommentGroup(k.Comment)
+ 			n = k.Value
+ 		case *ast.AnchorNode:
++			if tag, ok := k.Value.(*ast.TagNode); ok && isImplicitNull(tag.Value) &&
++				tag.Start.Position.Offset < k.Start.Position.Offset {
++				// The parse of niceyaml moves an anchor ahead of a
++				// collection tag that stands before it, as in
++				// "!!map &x". The text of the anchor then does not hold
++				// a blank before it, and the text "?&x" reads as a
++				// plain scalar. The blanks before the tag go before the
++				// anchor, where the tag stood.
++				text += leadingBlanks(f.origin(tag.Start))
++				tagFirst = true
++			}
+ 			text += f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
+ 			c = f.formatCommentGroup(k.Comment)
+ 			if c == "" {
+ 				c = f.formatCommentGroup(k.Name.GetComment())
+ 			}
++			anchored = true
+ 			n = k.Value
+ 		default:
+ 			c = f.formatCommentGroup(n.GetComment())
+@@ -1142,10 +1198,16 @@
+ 	return text
+ }
+ 
+-// formatKeyText writes key without the comment of key. A key that keyAlias
+-// finds an alias in writes the anchor of the alias in flow style on one
+-// line, because an implicit key sits on one line.
++// formatKeyText writes key without the comment of key. An implicit key
++// sits on one line. So a key that keyAlias finds an alias in writes the
++// anchor of the alias in flow style on one line. Under the `?` of an
++// explicit key, the comments after the name of that anchor end their
++// lines inside the key.
+ func (f *Formatter) formatKeyText(key ast.Node) string {
++	if !isExplicitKey(key) {
++		f.implicitKey++
++		defer func() { f.implicitKey-- }()
++	}
+ 	if keyAlias(key) == nil {
+ 		return f.formatKeyNode(key)
+ 	}
+@@ -1154,6 +1216,13 @@
+ 	return f.formatKeyNode(key)
+ }
+ 
++// isExplicitKey reports whether key is an explicit key, a key that
++// stands under a `?`.
++func isExplicitKey(key ast.Node) bool {
++	explicit, ok := key.(*ast.MappingKeyNode)
++	return ok && explicit.Start != nil && explicit.Start.Origin != ""
++}
++
+ // formatKey writes the key of n without the comment of the key, which
+ // follows the colon. The text of the key comes from formatKeyText. Under
+ // the `?` of an explicit key in a block mapping, the key keeps the line
+@@ -1434,6 +1503,16 @@
+ }
+ 
+ func (f *Formatter) formatTag(n *ast.TagNode) string {
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
++		// An anchor alone after a tag other than a secondary scalar tag
++		// holds a null outside the tokens of the parse. The formatter
++		// writes "null" after the name of that anchor. A tag before an
++		// anchor types the scalar after the anchor, so the text
++		// "!t &x null" reads as the string "null". The formatter leaves
++		// out the tag, as formatTag does for a tag without content in a
++		// flow collection.
++		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
++	}
+ 	if f.flow > 0 {
+ 		// The parser keeps the value of a tag without content outside
+ 		// the tokens of the parse. So the text of the parse ends at the
+@@ -1461,6 +1540,13 @@
+ 		// does without comments.
+ 		return f.origin(n.Start) + f.formatCommentGroup(null.Comment)
+ 	}
++	if f.flow == 0 {
++		// The line comment of a tag holds the line break after the tag.
++		// Go-yaml leaves the comment out, and with it the line break
++		// before a block collection under the tag, when the node holds a
++		// comment.
++		return f.origin(n.Start) + f.formatCommentGroup(f.lineComment(n.Comment, n.Start)) + f.formatNode(n.Value)
++	}
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
+@@ -1582,14 +1668,33 @@
+ 	comment := f.formatCommentGroup(n.Name.GetComment())
+ 	name := "&" + n.Name.GetToken().Value
+ 	var (
+-		tagText, tagName string
+-		tagLine          int
++		tagText, tagName, tagComment string
++		tagLine                      int
++		tagFirst                     bool
+ 	)
+ 	value := n.Value
+ 	if tag, ok := value.(*ast.TagNode); ok && hasContent(tag) {
++		// The tag can stand before the anchor in the document, as in
++		// "!!seq &x". The parse of niceyaml moves such an anchor ahead
++		// of a collection tag, so the anchor holds the tag in either
++		// order. The text keeps the order of the document.
++		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
+ 		tagText = f.origin(tag.Start)
++		if f.flow == 0 {
++			// The line comment of the tag ends the line of the tag, as
++			// formatTag writes it.
++			tagComment = f.formatCommentGroup(f.lineComment(tag.Comment, tag.Start))
++		}
+ 		tagLine = tag.Start.Position.Line
+ 		tagName = tag.Start.Value
++		if emptyAnchor(tag.Value) {
++			// A tag before an anchor types the scalar after the anchor,
++			// so the text "&y !t &x null" reads as the string "null".
++			// Without the tag, the two anchors would stand side by side,
++			// which the parser refuses. So the formatter writes the tag
++			// !!null in its place, which keeps the "null" a null.
++			tagText, tagName = nullTag(tagText), nullTagName
++		}
+ 		value = tag.Value
+ 	}
+ 	text := f.formatNode(value)
+@@ -1599,7 +1704,18 @@
+ 		// A node without text, such as the value that the parser gives a
+ 		// secondary tag before the end of a flow entry, gives the
+ 		// properties no line to move to.
+-		return anchor + comment + tagText + text
++		switch {
++		case !tagFirst:
++			return anchor + comment + tagText + tagComment + text
++		case n.Start.Position.Line > tagLine:
++			// The line comment of the tag ends the line of the tag,
++			// above the anchor.
++			return tagText + tagComment + anchor + comment + text
++		default:
++			// The line comment of the tag follows the anchor on the
++			// line of the tag.
++			return tagText + anchor + comment + tagComment + text
++		}
+ 	}
+ 	// Go-yaml groups an anchor, and an anchor with a tag, only with a
+ 	// scalar on their line. So the formatter writes the properties of an
+@@ -1620,7 +1736,7 @@
+ 		// separate the two.
+ 		lead = ""
+ 	}
+-	return liftedLines(anchor+comment+tagText+lead) + props + " " + content
++	return liftedLines(anchor+comment+tagText+tagComment+lead) + props + " " + content
+ }
+ 
+ // liftedLines writes layout, the text from the "?" of an explicit key to
+@@ -1668,6 +1784,33 @@
+ 		!blockCollection(value)
+ }
+ 
++// leadingBlanks returns the blanks and line breaks at the start of text.
++func leadingBlanks(text string) string {
++	return text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
++}
++
++// nullTagName is the tag that nullTag writes.
++const nullTagName = "!!null"
++
++// nullTag returns text, the text of a tag, with the tag !!null in place
++// of the tag. The blanks and the line breaks around the tag stay.
++func nullTag(text string) string {
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	return leadingBlanks(text) + nullTagName + text[len(trimmed):]
++}
++
++// emptyAnchor reports whether n is an anchor that holds a null outside
++// the tokens of the parse. A secondary scalar tag before an anchor alone
++// gives the anchor the default value of the tag in place of such a null.
++func emptyAnchor(n ast.Node) bool {
++	anchor, ok := n.(*ast.AnchorNode)
++	if !ok {
++		return false
++	}
++	null, ok := anchor.Value.(*ast.NullNode)
++	return ok && outsideParse(null)
++}
++
+ // outsideParse reports whether n is an implicit null that the parser keeps
+ // outside the tokens of the parse, such as the null of an anchor alone
+ // before the next entry. The text of the parse does not hold the token of
+@@ -1682,11 +1825,11 @@
+ 		node := f.anchorNodeMap[anchorName]
+ 		if null, ok := node.(*ast.NullNode); ok && null.Token == n.Start {
+ 			org := f.origin(n.Start)
+-			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null"
++			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
+ 		}
+ 		if node != nil && f.expanding[anchorName] {
+ 			org := f.origin(n.Start)
+-			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null"
++			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + f.formatCommentGroup(f.aliasComment(n))
+ 		}
+ 		if node != nil && f.budget != nil && *f.budget < 0 {
+ 			return ""
+@@ -1706,9 +1849,23 @@
+ 				// collection does not allow, such as a block mapping, so
+ 				// the alias writes the anchor in flow style.
+ 				org := f.origin(n.Start)
+-				formatted = org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + f.formatFlow(node)
++				formatted = f.flowLead(org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))], n, node)
+ 			} else {
+-				formatted = f.formatNode(node)
++				// The anchor can hold a comment when the node that the
++				// formatter formats does not hold one. The anchor then
++				// writes its comments from its nodes, in the way that the
++				// formatter writes the comments of a node that holds
++				// one. The comments after the name of the anchor belong
++				// to no node of the anchor, and they end the line of the
++				// name. The alias writes them before the anchor.
++				lead := anchorLead(node)
++				exists := f.existsComment
++				f.existsComment = exists || hasComment(node) || len(lead) > 0
++				for _, cm := range lead {
++					formatted += f.formatComment(cm)
++				}
++				formatted += f.formatNode(node)
++				f.existsComment = exists
+ 			}
+ 			f.aliases--
+ 			delete(f.expanding, anchorName)
+@@ -1718,6 +1875,13 @@
+ 			if f.flow > 0 {
+ 				return formatted
+ 			}
++			if body := strings.TrimRight(formatted, "\r\n"); f.aliasComment(n) != nil && !strings.ContainsAny(body, "\r\n") {
++				// The line comment of the alias holds the line break that
++				// ends the line of the alias. It takes the place of the
++				// line breaks after the text of an anchor on one line, so
++				// the comment stays on the line of the alias.
++				formatted = body
++			}
+ 			indent := n.GetToken().Position.IndentNum
+ 			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
+ 			f.commentIndent = -1
+@@ -1742,17 +1906,146 @@
+ 				indentPast(lines[1:], f.block+1)
+ 				formatted = strings.Join(lines, "\n")
+ 			}
+-			return formatted
++			return formatted + f.formatCommentGroup(f.aliasComment(n))
+ 		}
+ 	}
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
+-// formatFlow writes n in flow style on one line, so the text reads as the
+-// value of n inside a flow collection. It writes each collection in flow
+-// style and leaves out every comment. It keeps the text of each scalar that
+-// reads as the same value inside a flow collection, and writes any other
+-// string as a double-quoted string.
++// aliasComment returns the line comment of n, an alias that the formatter
++// writes out, or nil when n does not have one. The parser gives that
++// comment to the name of the alias, which the text of the anchor takes the
++// place of. The comment holds the line break that ends the line of the
++// alias, so the formatter writes it after the text of the anchor.
++func (f *Formatter) aliasComment(n *ast.AliasNode) *ast.CommentGroupNode {
++	if n.Value == nil {
++		return nil
++	}
++	return f.lineComment(n.Value.GetComment(), n.Value.GetToken())
++}
++
++// lineComment returns the comments of g that the formatter has not moved
++// and that stand on the line of tk, or nil when g has none. A tag or the
++// name of an alias can also hold a comment line above it.
++func (f *Formatter) lineComment(g *ast.CommentGroupNode, tk *token.Token) *ast.CommentGroupNode {
++	if g == nil || tk == nil {
++		return nil
++	}
++	var cms []*ast.CommentNode
++	for _, cm := range g.Comments {
++		if cm != nil && cm.Token != nil && !f.moved[cm] && cm.Token.Position.Line == tk.Position.Line {
++			cms = append(cms, cm)
++		}
++	}
++	return commentGroup(cms)
++}
++
++// anchorLead returns the comments right before the first token of n, the
++// node of an anchor, that no node of n holds. Those are the comments after
++// the name of the anchor, which the anchor holds.
++func anchorLead(n ast.Node) []*ast.CommentNode {
++	first := getFirstToken(n)
++	if first == nil {
++		return nil
++	}
++	own := &Formatter{}
++	own.hold(n)
++	var lead []*ast.CommentNode
++	for tk := first.Prev; tk != nil && tk.Type == token.CommentType; tk = tk.Prev {
++		if !own.held[tk] {
++			lead = append([]*ast.CommentNode{ast.Comment(tk)}, lead...)
++		}
++	}
++	return lead
++}
++
++// flowLead writes node, the anchor of n, in flow style after blanks, the
++// blanks before n. The comments after the name of the anchor end their
++// lines, so flowLead writes them first. A blank comes before the "#" of
++// the first comment. When n starts its line after a comment, the blanks
++// are the indent of that line, and the first comment keeps them. The
++// anchor follows on a line of its own at the column of n. The parser
++// reads a line of a flow collection that starts at that column, because
++// the document starts n at it. An implicit key sits on one line, so
++// flowLead leaves the comments out inside one.
++//
++// The text of the anchor can hold the lines of an alias inside it, at
++// the columns that alias has in the document of the anchor. flowLead
++// adds the indent of the line of n to them, as formatAlias does for the
++// text of an alias outside a flow collection.
++func (f *Formatter) flowLead(blanks string, n *ast.AliasNode, node ast.Node) string {
++	text := f.formatFlow(node)
++	if strings.ContainsAny(text, "\r\n") {
++		text = f.addIndentSpace(n.Start.Position.IndentNum, text, true)
++	}
++	lead := anchorLead(node)
++	if len(lead) == 0 || f.implicitKey > 0 {
++		return blanks + text
++	}
++	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
++		blanks = trimmed + " "
++	}
++	indent := strings.Repeat(" ", n.Start.Position.Column-1)
++	for i, cm := range lead {
++		f.write(cm.Token)
++		if i > 0 {
++			blanks += indent
++		}
++		blanks += strings.TrimSpace(cm.Token.Origin) + "\n"
++	}
++	return blanks + indent + text
++}
++
++// afterCommentLine reports whether tk starts its line after a comment
++// that the formatter has written. The comment holds the line break before
++// tk, so the blanks before tk are the indent of its line.
++func (f *Formatter) afterCommentLine(tk *token.Token) bool {
++	prev := tk.Prev
++	return prev != nil && prev.Type == token.CommentType &&
++		prev.Position.Line < tk.Position.Line && f.written[prev]
++}
++
++// formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
++// does, except that an anchor of the key comes before its tag. The parser
++// refuses a tag before an anchor on a flow collection that is a key, as in
++// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}".
++//
++// An implicit key sits on one line. An explicit key keeps the comments
++// after the name of the anchor of an alias, which end their lines. The
++// text of such a key then starts with a `?`, so the parser reads its
++// lines as one key.
++func (f *Formatter) formatFlowKey(n ast.Node) string {
++	explicit := isExplicitKey(n)
++	if !explicit {
++		f.implicitKey++
++		defer func() { f.implicitKey-- }()
++	}
++	if key, ok := n.(*ast.MappingKeyNode); ok {
++		n = key.Value
++	}
++	var text string
++	if anchor, ok := n.(*ast.AnchorNode); ok {
++		text = strings.Trim(f.flowText(anchor.Start)+f.flowText(getFirstToken(anchor.Name))+" "+f.formatFlow(anchor.Value), " \t\r\n")
++	} else {
++		text = f.formatFlow(n)
++	}
++	if explicit && strings.ContainsAny(text, "\r\n") {
++		if !strings.HasPrefix(text, " ") {
++			text = " " + text
++		}
++		text = "?" + text
++	}
++	return text
++}
++
++// formatFlow writes n in flow style, so the text reads as the value of n
++// inside a flow collection. It writes each collection in flow style and
++// leaves out every comment, so the text has one line. The comments after
++// the name of the anchor of an alias are the exception. flowLead writes
++// each of them at the end of a line, and the text then goes on to the
++// next line. It keeps the text of each scalar that reads as the same
++// value inside a flow collection, and writes any other string as a
++// double-quoted string.
+ func (f *Formatter) formatFlow(n ast.Node) string {
+ 	switch nn := n.(type) {
+ 	case *ast.NullNode:
+@@ -1777,11 +2070,30 @@
+ 	case *ast.MergeKeyNode:
+ 		return f.flowText(nn.Token)
+ 	case *ast.TagNode:
++		if emptyAnchor(nn.Value) {
++			// A tag before an anchor types the scalar after the anchor,
++			// so the text "!t &x null" reads as the string "null". An
++			// anchor can stand before the tag, so the formatter writes
++			// the tag !!null in place of the tag.
++			return nullTagName + " " + f.formatFlow(nn.Value)
++		}
+ 		return strings.Trim(f.flowText(nn.Start)+" "+f.formatFlow(nn.Value), " \t\r\n")
+ 	case *ast.AnchorNode:
+-		return strings.Trim(f.flowText(nn.Start)+f.flowText(getFirstToken(nn.Name))+" "+f.formatFlow(nn.Value), " \t\r\n")
++		anchor := f.flowText(nn.Start) + f.flowText(getFirstToken(nn.Name))
++		if tag, ok := nn.Value.(*ast.TagNode); ok && tag.Start.Position.Offset < nn.Start.Position.Offset {
++			// The anchor holds a tag that stands before it in the
++			// document, as in "!!seq &x". The text keeps that order.
++			return strings.Trim(f.flowText(tag.Start)+" "+anchor+" "+f.formatFlow(tag.Value), " \t\r\n")
++		}
++		return strings.Trim(anchor+" "+f.formatFlow(nn.Value), " \t\r\n")
+ 	case *ast.AliasNode:
+-		return strings.Trim(f.formatAlias(nn), " \t\r\n")
++		text := strings.Trim(f.formatAlias(nn), " \t\r\n")
++		if strings.HasPrefix(text, "#") {
++			// The text starts with the comments after the name of the
++			// anchor, and a blank comes before the "#" of a comment.
++			text = " " + text
++		}
++		return text
+ 	case *ast.MappingKeyNode:
+ 		return f.formatFlow(nn.Value)
+ 	case *ast.MappingNode:
+@@ -1789,21 +2101,43 @@
+ 		for _, value := range nn.Values {
+ 			entries = append(entries, f.formatFlow(value))
+ 		}
+-		return "{" + strings.Join(entries, ", ") + "}"
++		return "{" + joinFlow(entries) + "}"
+ 	case *ast.MappingValueNode:
+-		return f.formatFlow(nn.Key) + ": " + f.formatFlow(nn.Value)
++		key := f.formatFlowKey(nn.Key)
++		value := f.formatFlow(nn.Value)
++		if !strings.HasPrefix(value, " ") {
++			value = " " + value
++		}
++		return key + ":" + value
+ 	case *ast.SequenceNode:
+ 		entries := make([]string, 0, len(nn.Values))
+ 		for _, value := range nn.Values {
+ 			entries = append(entries, f.formatFlow(value))
+ 		}
+-		return "[" + strings.Join(entries, ", ") + "]"
++		return "[" + joinFlow(entries) + "]"
+ 	case *ast.SequenceEntryNode:
+ 		return f.formatFlow(nn.Value)
+ 	}
+ 	return ""
+ }
+ 
++// joinFlow joins entries, the texts of the entries of a flow collection,
++// with a "," and a space. An entry that starts with a blank, such as an
++// alias whose text starts with a comment, does not take a second space.
++func joinFlow(entries []string) string {
++	var b strings.Builder
++	for i, entry := range entries {
++		if i > 0 {
++			b.WriteString(",")
++			if !strings.HasPrefix(entry, " ") {
++				b.WriteString(" ")
++			}
++		}
++		b.WriteString(entry)
++	}
++	return b.String()
++}
++
+ // flowText returns the text of tk without the spaces, the tabs, and the
+ // line breaks around it. It keeps any other white space, such as a
+ // no-break space, because a plain scalar keeps it in its value.

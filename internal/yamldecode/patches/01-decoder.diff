@@ -1,0 +1,4394 @@
+--- a/context.go
++++ b/context.go
+@@ -2,14 +2,27 @@
+ 
+ import (
+ 	"context"
+-	"maps"
+ )
+ 
+ type (
+-	ctxMergeKey  struct{}
+-	ctxAnchorKey struct{}
++	ctxMergeKey     struct{}
++	ctxAnchorKey    struct{}
++	ctxAliasReadKey struct{}
+ )
+ 
++// withAliasRead returns ctx for the reads of the entries that a merge of an
++// alias brings in. Those reads repeat the text of the anchor of the alias,
++// as a read below an alias that the decoder follows does.
++func withAliasRead(ctx context.Context) context.Context {
++	return context.WithValue(ctx, ctxAliasReadKey{}, true)
++}
++
++// readsThroughAlias reports whether ctx comes from withAliasRead.
++func readsThroughAlias(ctx context.Context) bool {
++	v, _ := ctx.Value(ctxAliasReadKey{}).(bool)
++	return v
++}
++
+ func withMerge(ctx context.Context) context.Context {
+ 	return context.WithValue(ctx, ctxMergeKey{}, true)
+ }
+@@ -22,18 +35,85 @@
+ 	return v
+ }
+ 
++// anchorFrame is one anchor that a context has entered. A context holds
++// the frame that it entered last, and each frame points to the frame of the
++// context that it came from. So a withAnchor call adds one frame and does
++// not copy the anchors that the context entered before.
++type anchorFrame struct {
++	parent *anchorFrame
++	name   string
++	// depth counts the frames from this frame to the root, inclusive.
++	depth int
++}
++
+ func withAnchor(ctx context.Context, name string) context.Context {
+-	anchorMap := getAnchorMap(ctx)
+-	newMap := make(map[string]struct{}, len(anchorMap)+1)
+-	maps.Copy(newMap, anchorMap)
+-	newMap[name] = struct{}{}
+-	return context.WithValue(ctx, ctxAnchorKey{}, newMap)
++	parent := getAnchorFrame(ctx)
++	return context.WithValue(ctx, ctxAnchorKey{}, &anchorFrame{
++		parent: parent,
++		name:   name,
++		depth:  parent.depthOf() + 1,
++	})
+ }
+ 
+-func getAnchorMap(ctx context.Context) map[string]struct{} {
+-	v, ok := ctx.Value(ctxAnchorKey{}).(map[string]struct{})
++func getAnchorFrame(ctx context.Context) *anchorFrame {
++	v, ok := ctx.Value(ctxAnchorKey{}).(*anchorFrame)
+ 	if !ok {
+ 		return nil
+ 	}
+ 	return v
+ }
++
++// depthOf returns the depth of f, which is zero for a nil frame.
++func (f *anchorFrame) depthOf() int {
++	if f == nil {
++		return 0
++	}
++	return f.depth
++}
++
++// getAnchorMap returns the names of the anchors that ctx has entered, in a
++// new map.
++func getAnchorMap(ctx context.Context) map[string]struct{} {
++	f := getAnchorFrame(ctx)
++	if f == nil {
++		return nil
++	}
++	m := make(map[string]struct{}, f.depth)
++	for ; f != nil; f = f.parent {
++		m[f.name] = struct{}{}
++	}
++	return m
++}
++
++// isOpen reports whether ctx has entered the anchor of key. The decoder
++// keeps the names of d.frame and of the frames that it comes from, with a
++// count for each, in d.entered. isOpen moves that frame to the frame of
++// ctx first. It removes the names of the frames from d.frame up to the
++// frame that the two share. It then adds the names of the frames from that
++// shared frame down to the frame of ctx. Decodes into interfaces, maps,
++// and ordered maps read their contexts depth first. So the moves of such a
++// decode pass each frame about twice in all. A struct reads its fields in
++// the order of its type. So a move between two fields that come from
++// merged mappings at different depths walks the frames between them.
++func (d *Decoder) isOpen(ctx context.Context, key string) bool {
++	to := getAnchorFrame(ctx)
++	if d.entered == nil {
++		d.entered = map[string]int{}
++	}
++	from := d.frame
++	for up, down := from, to; up != down; {
++		if up.depthOf() >= down.depthOf() {
++			if d.entered[up.name] == 1 {
++				delete(d.entered, up.name)
++			} else {
++				d.entered[up.name]--
++			}
++			up = up.parent
++		} else {
++			d.entered[down.name]++
++			down = down.parent
++		}
++	}
++	d.frame = to
++	return d.entered[key] > 0
++}
+--- a/decode.go
++++ b/decode.go
+@@ -5,6 +5,7 @@
+ 	"context"
+ 	"encoding"
+ 	"encoding/base64"
++	stderrors "errors"
+ 	"fmt"
+ 	"io"
+ 	"maps"
+@@ -12,6 +13,8 @@
+ 	"os"
+ 	"path/filepath"
+ 	"reflect"
++	"regexp"
++	"slices"
+ 	"sort"
+ 	"strconv"
+ 	"strings"
+@@ -22,6 +25,7 @@
+ 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
+ 	parser "go.jacobcolvin.com/niceyaml/internal/yamlparse"
+ 	"github.com/goccy/go-yaml/token"
++	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+ // Decoder reads and decodes YAML values from an input stream.
+@@ -47,6 +51,1191 @@
+ 	parsedFile           *ast.File
+ 	streamIndex          int
+ 	decodeDepth          int
++	steps                int
++	aliasDepth           int
++	aliasNodesLeft       int
++	aliasBytesLeft       int
++	bounded              bool
++	stopped              error
++	origins              format.Origins
++	resolveAlias         func(*ast.AliasNode) (ast.Node, bool)
++	// resolveMergeAlias, from ResolveMergeAlias, binds each alias that the
++	// decoder enters under a merge key.
++	resolveMergeAlias func(*ast.AliasNode) (ast.Node, bool)
++	collectErrors     bool
++	// unknownField, from ReportUnknownField, takes the error of each
++	// unknown field, and the decode does not return that error.
++	unknownField func(error)
++	// anchorUnknown holds the unknown fields that the decoder reported
++	// while it read the value that anchorValueMap keeps under the same
++	// key, with their paths below the anchor.
++	anchorUnknown map[string][]unknownReport
++	// path holds the steps from the node of a decode under CollectErrors
++	// to the value that the decoder reads.
++	path []Step
++	// openNulls counts the aliases that read as null because the decoder
++	// was reading their anchor.
++	openNulls int
++	// startValue, from StartValue, gives the value that each value the
++	// decoder creates starts from.
++	startValue func(reflect.Type, ast.Node) reflect.Value
++	// anchorStarts holds the value that the place of each anchor in
++	// anchorValueMap started from, under StartValue. The map does not hold
++	// an entry for an anchor that the decoder read into an any value.
++	anchorStarts map[string]placeStart
++	// freshAnchor is set for the decodeValue of an anchor whose place
++	// does not hold a value of its own, so that the place starts from the
++	// start of its type.
++	freshAnchor bool
++	// allowUnknownField, from AllowUnknownField, reports whether the
++	// decoder accepts an unknown field by the node of its key and its name.
++	allowUnknownField func(key ast.Node, name string) bool
++	// frame is the anchor frame of the context that isOpen read last.
++	frame *anchorFrame
++	// entered counts, for the name of each anchor, the frames of frame and
++	// of the frames that it comes from that entered that anchor.
++	entered map[string]int
++	// directives holds the %TAG lines of the document that the decoder
++	// reads, each ending in a line break. The text that the decoder hands
++	// an unmarshaler starts with them and a "---" line, so each tag in it
++	// reads as the document reads it.
++	directives string
++	// docDirectives holds the %TAG lines of each document of the stream,
++	// in the order of parsedFile.Docs.
++	docDirectives []string
++	// nodeDirectives holds the %TAG lines that the Directives option gives
++	// for a decode of a node.
++	nodeDirectives string
++	// holders holds the tag right above each anchor that comes after a
++	// tag, as in "!!str &k 5". The parser puts such an anchor under the
++	// tag, but YAML puts the tag and the anchor on one node. So an alias
++	// of the anchor reads the tag too, as it does where the anchor comes
++	// first. The decoder binds the anchor to the tag.
++	holders map[*ast.AnchorNode]*ast.TagNode
++	// collectionTypes holds the result of collectionType for each node
++	// that an alias reads under ResolveAlias.
++	collectionTypes map[ast.Node]collectionRead
++	// through counts, for each anchor in holders, the reads of its tag
++	// that bind the anchor. Such a read reads the anchor below the tag as
++	// its value alone.
++	through map[*ast.AnchorNode]int
++	// anyTagHandle makes the parse read a tag with a named handle that
++	// no %TAG directive of its document declares, as in the text that
++	// the decoder writes from a node for an unmarshaler.
++	anyTagHandle bool
++}
++
++// placeStart is the value that the place of an anchor started from under
++// StartValue.
++type placeStart struct {
++	// value is a copy of the start that shares no memory with the place,
++	// as copyStart makes it.
++	value reflect.Value
++	// fresh is set when the place did not hold a value of its own, so that
++	// it started from the start of the type of value.
++	fresh bool
++}
++
++// keeps reports whether the decoder keeps the value of an anchor that it
++// read since openNulls held mark. With a resolver from [ResolveAlias], it
++// keeps the value only when no alias in the read read as null because its
++// anchor was open. Such a null depends on the anchors open around the read,
++// so a read from another place can give another value. Without a resolver,
++// the decoder keeps the value of each anchor that it reads, as go-yaml
++// does.
++func (d *Decoder) keeps(mark int) bool {
++	return d.resolveAlias == nil || d.openNulls == mark
++}
++
++// anchorKey returns the key under which the decoder holds the anchor n: its
++// name, or with a resolver from [ResolveAlias] the identity of the node
++// that its aliases read, as anchored returns it.
++func (d *Decoder) anchorKey(n *ast.AnchorNode) string {
++	if d.resolveAlias == nil {
++		return n.Name.GetToken().Value
++	}
++	return fmt.Sprintf("%p", d.anchored(n))
++}
++
++// anchored returns the node that each alias of anchor reads. That node is
++// the tag right above anchor when holders records one, and the value of
++// anchor otherwise.
++func (d *Decoder) anchored(anchor *ast.AnchorNode) ast.Node {
++	if tag := d.holders[anchor]; tag != nil {
++		return tag
++	}
++	return anchor.Value
++}
++
++// heldAnchor returns the anchor right below node when node is a tag that
++// comes before an anchor, as holders records it, and nil otherwise.
++func (d *Decoder) heldAnchor(node ast.Node) *ast.AnchorNode {
++	tag, ok := node.(*ast.TagNode)
++	if !ok {
++		return nil
++	}
++	anchor, ok := tag.Value.(*ast.AnchorNode)
++	if !ok || d.holders[anchor] != tag {
++		return nil
++	}
++	return anchor
++}
++
++// bindingAnchor returns the anchor that a read of node binds, and the node
++// that the aliases of the anchor read. Node is an anchor, or a tag that
++// comes before an anchor. A read of the tag binds the anchor, so a read
++// of the anchor below the tag reads its value alone. bindingAnchor returns
++// nil for any other node.
++func (d *Decoder) bindingAnchor(node ast.Node) (*ast.AnchorNode, ast.Node) {
++	if anchor := d.heldAnchor(node); anchor != nil && d.through[anchor] == 0 {
++		return anchor, node
++	}
++	if anchor, ok := node.(*ast.AnchorNode); ok && d.through[anchor] == 0 {
++		return anchor, anchor.Value
++	}
++	return nil, nil
++}
++
++// readThrough calls read with the anchor below tag in through, so the
++// reads in read take the anchor as its value alone.
++func (d *Decoder) readThrough(anchor *ast.AnchorNode, read func() error) error {
++	if d.through == nil {
++		d.through = map[*ast.AnchorNode]int{}
++	}
++	d.through[anchor]++
++	defer func() {
++		if d.through[anchor]--; d.through[anchor] == 0 {
++			delete(d.through, anchor)
++		}
++	}()
++	return read()
++}
++
++// noteHolders records in holders the tag above each anchor below node that
++// comes after a tag. A node that it walks again records the same tags, so
++// it keeps no record of the nodes that it walked. It makes holders at the
++// first such tag.
++func (d *Decoder) noteHolders(node ast.Node) {
++	ast.Walk(holderNoter{d}, node)
++}
++
++// holderNoter is the [ast.Visitor] of noteHolders.
++type holderNoter struct{ d *Decoder }
++
++// Visit records the anchor below node when node is a tag that comes
++// before an anchor. It stops at a nil node.
++func (v holderNoter) Visit(node ast.Node) ast.Visitor {
++	if node == nil || reflect.ValueOf(node).IsNil() {
++		return nil
++	}
++	if tag, ok := node.(*ast.TagNode); ok {
++		if anchor, ok := tag.Value.(*ast.AnchorNode); ok && anchor != nil {
++			if v.d.holders == nil {
++				v.d.holders = map[*ast.AnchorNode]*ast.TagNode{}
++			}
++			v.d.holders[anchor] = tag
++		}
++	}
++	return v
++}
++
++// aliasKey returns the key of the anchor that alias reads. Without a
++// resolver, that is the name of the alias, the value of its name token. The
++// text of the name node also holds a comment that follows the name. With a
++// resolver, it is the key of the node that the resolver binds the alias to,
++// and aliasKey registers that node. A decode of a node below the document
++// thus does not need an earlier pass over the anchors outside the node.
++func (d *Decoder) aliasKey(alias *ast.AliasNode) string {
++	if d.resolveAlias == nil {
++		return alias.Value.GetToken().Value
++	}
++	node, ok := d.resolveAlias(alias)
++	if !ok || node == nil {
++		return "\x00unbound"
++	}
++	key := fmt.Sprintf("%p", node)
++	if _, exists := d.anchorNodeMap[key]; !exists {
++		d.noteHolders(node)
++		d.anchorNodeMap[key] = node
++	}
++	return key
++}
++
++// mergeAliasKey returns the key of the anchor that alias reads under a
++// merge key. With a resolver from [ResolveMergeAlias] that binds alias, it
++// is the key of the node that the resolver binds the alias to, and
++// mergeAliasKey registers that node as aliasKey does. Otherwise it is the
++// key that aliasKey returns.
++func (d *Decoder) mergeAliasKey(alias *ast.AliasNode) string {
++	if d.resolveAlias == nil || d.resolveMergeAlias == nil {
++		return d.aliasKey(alias)
++	}
++	node, ok := d.resolveMergeAlias(alias)
++	if !ok || node == nil {
++		return d.aliasKey(alias)
++	}
++	key := fmt.Sprintf("%p", node)
++	if _, exists := d.anchorNodeMap[key]; !exists {
++		d.noteHolders(node)
++		d.anchorNodeMap[key] = node
++	}
++	return key
++}
++
++// enterMerge returns ctx for the reads of the entries that node, the value
++// of a merge key or an element of a sequence under a merge key, brings in.
++// For an alias, the decoder reads those entries inside the anchor of the
++// alias. It also reads them inside the anchor of each alias that the anchor
++// holds in turn. A merge of an alias inside the anchor that it reads closes
++// a loop, so it fails with a MergeLoopError. The decoder keys each alias
++// here through mergeAliasKey, so an alias that the resolver from
++// [ResolveAlias] binds to a null still closes the loop. The entries that
++// a merge of an alias brings in repeat the text of its anchor, so the
++// returned ctx marks their reads as reads through an alias, which charge
++// the text budget of [AliasBudget].
++func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
++	for {
++		alias, ok := nodeContent(node).(*ast.AliasNode)
++		if !ok {
++			return ctx, nil
++		}
++		key := d.mergeAliasKey(alias)
++		if d.isOpen(ctx, key) {
++			return ctx, &MergeLoopError{Alias: alias}
++		}
++		ctx = withAliasRead(withAnchor(ctx, key))
++		node = d.anchorNodeMap[key]
++	}
++}
++
++// readsAliasTarget reports whether decodeValue reads an alias that src
++// holds, under its tags, inside the anchor of that alias. An interface
++// reads the alias through nodeToValue, which reads an alias inside its
++// anchor as null, and an [ast.Node] interface holds the node itself. A
++// pointer to the type of src, or to the [ast.Node] interface, points to
++// the node itself too. A type that decodes itself, as decodesItself
++// reports it, or a pointer to one, hands that type the text of the alias,
++// as createDecodedNewValue does. So a [time.Time] reads the alias as a
++// struct does, and a [time.Duration] as an integer does, unless a custom
++// unmarshaler reads it.
++func (d *Decoder) readsAliasTarget(dst reflect.Value, src ast.Node) bool {
++	if dst.Kind() == reflect.Interface {
++		return false
++	}
++	if d.decodesItself(baseType(dst.Type())) {
++		return false
++	}
++	if baseType(dst.Type()) == astNodeType {
++		return false
++	}
++	_, pointed := pointedNode(dst.Type(), src)
++	return !pointed
++}
++
++// noteMergeKeyAnchor records the anchor of key, a merge key, as in
++// "&x <<: {a: 1}". The anchor names the key, so each alias of it reads the
++// text "<<". A merge reads the value of its key and never decodes the key,
++// so the decode of an anchor does not record this one. The merges of
++// nodeToValue call noteMergeKeyAnchor before they read the value. Every
++// decode reads its node with nodeToValue before it decodes the node into a
++// typed target, so the merges of a typed target find the anchor recorded.
++func (d *Decoder) noteMergeKeyAnchor(key ast.Node) {
++	for {
++		switch n := key.(type) {
++		case *ast.MappingKeyNode:
++			key = n.Value
++		case *ast.TagNode:
++			key = n.Value
++		case *ast.AnchorNode:
++			// The anchor takes the place of each earlier anchor of the
++			// same name, along with the value that the decoder kept for it.
++			name := d.anchorKey(n)
++			d.anchorNodeMap[name] = d.anchored(n)
++			delete(d.anchorValueMap, name)
++			key = n.Value
++		default:
++			return
++		}
++	}
++}
++
++// nodeContent returns node without the anchors and the tags around it.
++func nodeContent(node ast.Node) ast.Node {
++	for {
++		switch n := node.(type) {
++		case *ast.TagNode:
++			node = n.Value
++		case *ast.AnchorNode:
++			node = n.Value
++		default:
++			return node
++		}
++	}
++}
++
++// mapEntries returns an iterator over the entries that a read of node goes
++// through, in order, as getMapNode returns them. Under a merge key, a
++// sequence brings in the entries of each of its elements, and the decoder
++// reads the entries of an element inside the anchor of that element alone.
++// An alias under a merge key that reads a sequence brings in the elements
++// of that sequence the same way. So a merge of an alias inside the anchor
++// that it reads closes the loop in enterMerge, in a sequence too. The
++// decoder reads the entries of any other node with ctx.
++func (d *Decoder) mapEntries(ctx context.Context, node ast.Node, isMerge bool) (*entryIter, error) {
++	if isMerge {
++		d.stepIn()
++		defer d.stepOut()
++		if d.isExceededMaxDepth() {
++			return nil, ErrExceededMaxDepth
++		}
++		switch n := node.(type) {
++		case *ast.TagNode:
++			return d.mapEntries(ctx, n.Value, isMerge)
++		case *ast.AnchorNode:
++			d.anchorNodeMap[d.anchorKey(n)] = d.anchored(n)
++			return d.mapEntries(ctx, n.Value, isMerge)
++		case *ast.AliasNode:
++			// The caller opened the anchor of the alias, and the anchor of
++			// each alias that the anchor holds in turn. A sequence that the
++			// alias reads brings in its elements as a sequence under the
++			// merge key does.
++			anchor := d.anchorNodeMap[d.aliasKey(n)]
++			if anchor == nil {
++				return nil, &MissingAnchorError{Alias: n}
++			}
++			switch content := nodeContent(anchor).(type) {
++			case *ast.AliasNode:
++				return d.mapEntries(ctx, content, isMerge)
++			case *ast.SequenceNode:
++				return d.mapEntries(ctx, anchor, isMerge)
++			}
++		case *ast.SequenceNode:
++			it := &entryIter{parts: make([]entryPart, len(n.Values))}
++			for i, value := range n.Values {
++				valueCtx, err := d.enterMerge(ctx, value)
++				if err != nil {
++					return nil, err
++				}
++				it.parts[i].ctx = valueCtx
++			}
++			for i, value := range n.Values {
++				mapNode, err := d.getMapNode(value, false)
++				if err != nil {
++					return nil, err
++				}
++				it.parts[i].node = mapNode
++			}
++			return it, nil
++		}
++	}
++	mapNode, err := d.getMapNode(node, isMerge)
++	if err != nil {
++		return nil, err
++	}
++	return &entryIter{parts: []entryPart{{ctx: ctx, node: mapNode}}}, nil
++}
++
++type ctxEntryKey struct{}
++
++// withEntryContexts returns ctx with ctxs, the context for the read of each
++// value node of a mapping that decodeStruct builds for an inline field.
++func withEntryContexts(ctx context.Context, ctxs map[ast.Node]context.Context) context.Context {
++	return context.WithValue(ctx, ctxEntryKey{}, ctxs)
++}
++
++// entryContext returns the context for the read of node, the value of an
++// entry: the one that withEntryContexts holds for node, or ctx.
++func entryContext(ctx context.Context, node ast.Node) context.Context {
++	ctxs, _ := ctx.Value(ctxEntryKey{}).(map[ast.Node]context.Context)
++	if c, ok := ctxs[node]; ok {
++		return c
++	}
++	return ctx
++}
++
++// entryPart is a mapping whose entries a read goes through, with the
++// context for the reads of those entries.
++type entryPart struct {
++	ctx  context.Context
++	node ast.MapNode
++}
++
++// entryIter iterates over the entries of its parts in order. Its ctx is the
++// context for the reads of the current entry.
++type entryIter struct {
++	*ast.MapNodeIter
++	ctx   context.Context
++	parts []entryPart
++}
++
++// Next advances the iterator to the next entry and reports whether there
++// is one.
++func (it *entryIter) Next() bool {
++	for it.MapNodeIter == nil || !it.MapNodeIter.Next() {
++		if len(it.parts) == 0 {
++			return false
++		}
++		it.ctx, it.MapNodeIter = it.parts[0].ctx, it.parts[0].node.MapRange()
++		it.parts = it.parts[1:]
++	}
++	return true
++}
++
++// mergeParts returns the mappings that value, the value of a merge key,
++// brings in, in order, each with the context for the reads of its entries,
++// as mapEntries gives them. The caller passes the context that enterMerge
++// returns for value. YAML's merge spec reads a key of the mapping that
++// holds the merge key over a key that the merge brings in, and a key of an
++// earlier mapping of the merge over one of a later mapping. So the
++// callers take a key from each mapping only where neither the mapping that
++// holds the merge key nor an earlier merged mapping sets that key.
++func (d *Decoder) mergeParts(ctx context.Context, value ast.Node) ([]entryPart, error) {
++	it, err := d.mapEntries(ctx, value, true)
++	if err != nil {
++		return nil, err
++	}
++	return it.parts, nil
++}
++
++// mergeToMapValue sets in m each key that value, the value of a merge key,
++// brings in, as mergeParts describes. It numbers each mapping of the merge
++// in fill, and it sets the entries of that mapping under its number.
++func (d *Decoder) mergeToMapValue(ctx context.Context, value ast.Node, m map[string]interface{}, fill *mapFill[string]) error {
++	ctx, err := d.enterMerge(ctx, value)
++	if err != nil {
++		return err
++	}
++	parts, err := d.mergeParts(ctx, value)
++	if err != nil {
++		return err
++	}
++	for _, part := range parts {
++		num := fill.newPart()
++		iter := part.node.MapRange()
++		for iter.Next() {
++			if err := d.setToMapValue(part.ctx, iter.KeyValue(), m, fill, num); err != nil {
++				return err
++			}
++		}
++	}
++	return nil
++}
++
++// mapFill tracks which mapping set each key of a map that one mapping
++// fills, so that the decoder writes the entries of every merged mapping
++// straight into the map. The decoder numbers the mappings of the merge
++// keys in the order that it starts to read them, and the mapping itself
++// takes 0. While the decoder reads a mapping, every mapping with a higher
++// number that set a key is one that it reached through the merge keys of
++// that mapping, and every one with a lower number wins over it, as
++// mergeParts describes. K is the type of the keys of the map.
++type mapFill[K comparable] struct {
++	// from holds, for each key that a merged mapping set, the number of
++	// the mapping that set it last.
++	from map[K]int
++	// parts holds the number of the last merged mapping.
++	parts int
++	// own holds the keys of the entries of each mapping, as setToMapValue
++	// checks them.
++	own map[ownKey]struct{}
++}
++
++// newPart numbers the next merged mapping.
++func (f *mapFill[K]) newPart() int {
++	if f.from == nil {
++		f.from = map[K]int{}
++	}
++	f.parts++
++	return f.parts
++}
++
++// takes reports whether the entry with key of the mapping that num
++// numbers sets the key in the map, and records the mapping that sets it.
++// The held argument reports whether the map holds key. A key in the map
++// that from does not hold comes from the mapping itself.
++func (f *mapFill[K]) takes(key K, num int, held bool) bool {
++	if num == 0 {
++		return true
++	}
++	if from, ok := f.from[key]; ok {
++		if from < num {
++			return false
++		}
++	} else if held {
++		return false
++	}
++	f.from[key] = num
++	return true
++}
++
++// takesValue reports whether the entry with key of the mapping that num
++// numbers sets the key in m, a typed map, as [mapFill.takes] does.
++func takesValue(fill *mapFill[any], m, key reflect.Value, num int) bool {
++	if num == 0 {
++		return true
++	}
++	return fill.takes(key.Interface(), num, m.MapIndex(key).IsValid())
++}
++
++// mergeToOrderedMapValue appends to m each item that value, the value of a
++// merge key, brings in, as mergeParts describes. It numbers each mapping
++// of the merge in merged, and it sets the entries of that mapping under
++// its number.
++func (d *Decoder) mergeToOrderedMapValue(ctx context.Context, value ast.Node, m *MapSlice, merged *mergedItems) error {
++	ctx, err := d.enterMerge(ctx, value)
++	if err != nil {
++		return err
++	}
++	parts, err := d.mergeParts(ctx, value)
++	if err != nil {
++		return err
++	}
++	for _, part := range parts {
++		num := merged.newPart(*m)
++		iter := part.node.MapRange()
++		for iter.Next() {
++			if err := d.setToOrderedMapValue(part.ctx, iter.KeyValue(), m, merged, num); err != nil {
++				return err
++			}
++		}
++	}
++	return nil
++}
++
++// mergedItems tracks the keys of a MapSlice that the entries of one
++// mapping fill, so that each item costs constant time. It numbers the
++// merged mappings as [mapFill] does.
++type mergedItems struct {
++	// keys holds, after the first merged mapping, each comparable key of
++	// the MapSlice.
++	keys map[interface{}]mergedKey
++	// parts holds the number of the last merged mapping.
++	parts int
++	// own holds the keys of the entries of each mapping, as
++	// setToOrderedMapValue checks them.
++	own map[ownKey]struct{}
++}
++
++// mergedKey is a key of the MapSlice that [mergedItems] tracks.
++type mergedKey struct {
++	// at holds the indexes of the items with the key in the MapSlice, in
++	// order, when a merged mapping set the key and no item of the mapping
++	// itself replaced it. A merged mapping that repeats a key gives more
++	// than one index. It is nil for a key of the mapping itself.
++	at []int
++	// from holds the number of the mapping that set the key last.
++	from int
++}
++
++// newPart numbers the next merged mapping. The first call records the
++// keys of m, the items that the mapping itself set so far.
++func (r *mergedItems) newPart(m MapSlice) int {
++	if r.keys == nil {
++		r.keys = make(map[interface{}]mergedKey, len(m))
++		for _, item := range m {
++			if isComparable(item.Key) {
++				r.keys[item.Key] = mergedKey{}
++			}
++		}
++	}
++	r.parts++
++	return r.parts
++}
++
++// set sets item, an entry of the mapping that num numbers, in m. An item of
++// m with the same key that a mapping with a higher number set takes the
++// value of item in its place, and m drops each later item with that key.
++// A key that the same mapping set gets another item, and a key that a
++// mapping with a lower number set keeps its item.
++func (r *mergedItems) set(m *MapSlice, item MapItem, num int) {
++	if r.keys == nil || !isComparable(item.Key) {
++		*m = append(*m, item)
++		return
++	}
++	k, ok := r.keys[item.Key]
++	switch {
++	case !ok || k.from == num:
++		if num > 0 {
++			k.at = append(k.at, len(*m))
++		}
++		k.from = num
++		r.keys[item.Key] = k
++		*m = append(*m, item)
++	case k.from > num:
++		r.replace(m, item, k.at, num)
++	}
++}
++
++// replace sets item, an entry of the mapping that num numbers, in place of
++// the first item of m at the indexes at, which a merged mapping set, and
++// drops the items at each later index.
++func (r *mergedItems) replace(m *MapSlice, item MapItem, at []int, num int) {
++	(*m)[at[0]] = item
++	k := mergedKey{from: num}
++	if num > 0 {
++		k.at = at[:1]
++	}
++	r.keys[item.Key] = k
++	if len(at) == 1 {
++		return
++	}
++	// The merged mapping repeated the key. The later items leave m, and
++	// the items after them take new indexes.
++	drop := make(map[int]bool, len(at)-1)
++	for _, i := range at[1:] {
++		drop[i] = true
++	}
++	kept := (*m)[:0]
++	for i, v := range *m {
++		if !drop[i] {
++			kept = append(kept, v)
++		}
++	}
++	*m = kept
++	for _, k := range r.keys {
++		for j, i := range k.at {
++			shift := 0
++			for _, x := range at[1:] {
++				if x < i {
++					shift++
++				}
++			}
++			k.at[j] = i - shift
++		}
++	}
++}
++
++// ownKey is a key that an entry of a mapping of a merge gave, with the
++// number of the mapping, as [mapFill] numbers them. A key that two entries
++// of one mapping give is a duplicate key. A key that a mapping and a
++// mapping that it merges both give is not, and neither is a key that two
++// mappings of one merge give.
++type ownKey struct {
++	num int
++	key string
++}
++
++// validateOwnKey records key, the key of an entry of the mapping that num
++// numbers, in own, which holds the keys of the earlier entries of each
++// mapping of a merge. A key that own holds for num is a duplicate key, at
++// the node of keyNode. The decoder that allows duplicate keys records
++// nothing.
++func (d *Decoder) validateOwnKey(own *map[ownKey]struct{}, num int, key string, keyNode ast.MapKeyNode) error {
++	if d.allowDuplicateMapKey {
++		return nil
++	}
++	k := ownKey{num: num, key: key}
++	if _, exists := (*own)[k]; exists {
++		return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, key), keyNodeOf(keyNode).GetToken())
++	}
++	if *own == nil {
++		*own = map[ownKey]struct{}{}
++	}
++	(*own)[k] = struct{}{}
++	return nil
++}
++
++// keyNodeOf returns the node that the decoder decodes for key: the node of
++// an explicit key after its "?", and key itself otherwise.
++func keyNodeOf(key ast.MapKeyNode) ast.Node {
++	if explicit, ok := key.(*ast.MappingKeyNode); ok && explicit.Value != nil {
++		return explicit.Value
++	}
++	return key
++}
++
++// decodeKeyByUnmarshaler decodes key into k, a map key of a type that
++// decodes itself. The unmarshaler reads the key as decodeValue hands it a
++// value, through unmarshaledKey. A key that follows an alias reads its
++// anchor again, as an alias value does. So each node of that read counts
++// against [AliasBudget], and so does the text that the decoder writes.
++func (d *Decoder) decodeKeyByUnmarshaler(ctx context.Context, k reflect.Value, key ast.Node) error {
++	ctx, key, alias, held := d.unmarshaledKey(ctx, key)
++	if alias != nil {
++		if d.aliasDepth == 0 {
++			d.aliasEntry = alias
++		}
++		d.aliasDepth++
++		defer func() { d.aliasDepth-- }()
++	}
++	if err := d.tick(ctx); err != nil {
++		return err
++	}
++	if held != nil {
++		// The tag binds the anchor below it, so a read of the tag reads
++		// that anchor as its value alone.
++		return d.readThrough(held, func() error {
++			return d.decodeByUnmarshaler(ctx, k, key)
++		})
++	}
++	return d.decodeByUnmarshaler(ctx, k, key)
++}
++
++// unmarshaledKey returns the node that the unmarshaler of a map key reads
++// for key, and the ctx of that read. It also returns the first alias that
++// it followed to that node, or nil, and the anchor that a tag of that node
++// binds, or nil.
++//
++// The unmarshaler reads a key as decodeValue hands it a value, past each
++// anchor and through each alias. It reads a tag with the node under it.
++// An anchor of the key binds each later alias of its name, as the anchor
++// of a value does. So does an anchor after a tag, which binds the tag. An
++// alias inside the anchor that it names, or an alias without an anchor,
++// reaches the unmarshaler as it is. So does an alias that a resolver from
++// ResolveAlias binds to a null of its own token, as it binds an alias
++// inside its anchor.
++func (d *Decoder) unmarshaledKey(ctx context.Context, key ast.Node) (context.Context, ast.Node, *ast.AliasNode, *ast.AnchorNode) {
++	var first *ast.AliasNode
++	for {
++		if anchor, bound := d.bindingAnchor(key); anchor != nil {
++			if anchor.Value == nil {
++				return ctx, key, first, nil
++			}
++			name := d.anchorKey(anchor)
++			// A later alias reads the node of this anchor, and not a value
++			// that the decoder kept for an earlier anchor of the name.
++			d.anchorNodeMap[name] = bound
++			delete(d.anchorValueMap, name)
++			ctx = withAnchor(ctx, name)
++			if bound == key {
++				return ctx, key, first, anchor
++			}
++			key = anchor.Value
++			continue
++		}
++		alias, ok := key.(*ast.AliasNode)
++		if !ok {
++			return ctx, key, first, nil
++		}
++		name := d.aliasKey(alias)
++		anchor := d.anchorNodeMap[name]
++		if anchor == nil || d.isOpen(ctx, name) || anchor.GetToken() == alias.Start {
++			return ctx, key, first, nil
++		}
++		if first == nil {
++			first = alias
++		}
++		ctx = withAnchor(ctx, name)
++		key = anchor
++	}
++}
++
++// isComparable reports whether key can be a key of a Go map.
++func isComparable(key interface{}) bool {
++	return key == nil || reflect.TypeOf(key).Comparable()
++}
++
++// MissingAnchorError is the error of an alias under a merge key, or at a
++// mapping or a sequence of a typed target, that the decoder holds no anchor
++// for. Its message is upstream's.
++type MissingAnchorError struct {
++	Alias *ast.AliasNode
++}
++
++func (e *MissingAnchorError) Error() string {
++	return fmt.Sprintf("cannot find anchor by alias name %s", e.Alias.Value.GetToken().Value)
++}
++
++// MergeLoopError is the error of an alias under a merge key that the
++// decoder reads inside the anchor that the alias names, alone or in a
++// sequence. Such a merge brings in the entries of a mapping that the
++// decoder has not finished reading.
++type MergeLoopError struct {
++	Alias *ast.AliasNode
++}
++
++func (e *MergeLoopError) Error() string {
++	return fmt.Sprintf("merge key loops back to anchor %s", e.Alias.Value.GetToken().Value)
++}
++
++// ErrAliasBudget is the error of a decode that read more through aliases
++// than [AliasBudget] allows.
++var ErrAliasBudget = errors.New("aliases repeat more of the document than the alias budget allows")
++
++// tick counts one node that the decoder reads. It returns the error of ctx
++// once ctx has ended, and [ErrAliasBudget] once the decoder has read more
++// nodes through aliases than its budget allows.
++//
++// The decoder goes on after the error of an element or a field, so the
++// error of tick stays: every later tick returns it, and the decode returns
++// it alone.
++func (d *Decoder) tick(ctx context.Context) error {
++	if d.stopped != nil {
++		return d.stopped
++	}
++	d.steps++
++	if d.steps&0xff == 0 {
++		d.stopped = ctx.Err()
++	}
++	if d.bounded && d.aliasDepth > 0 {
++		d.aliasNodesLeft--
++	}
++	if d.bounded && (d.aliasNodesLeft < 0 || d.aliasBytesLeft < 0) {
++		d.stopped = ErrAliasBudget
++	}
++	return d.stopped
++}
++
++// finish returns err, the error of a decode, with the errors of an
++// [Errors] in the order of the document. A decode that tick stopped
++// returns the error of tick alone.
++func (d *Decoder) finish(err error) error {
++	if d.stopped != nil {
++		err, d.stopped = d.stopped, nil
++		return err
++	}
++	err = d.located(err)
++	if list, ok := err.(Errors); ok {
++		sort.SliceStable(list, func(i, j int) bool { return offsetOf(list[i]) < offsetOf(list[j]) })
++	}
++	return err
++}
++
++// Step is one step on the way from the node of a decode to a value below
++// it: the entry of a key, the element at an index, or the key of an entry.
++type Step struct {
++	// The name of the key, for an entry or a key.
++	Key string
++	// The index of the element, when IsIndex is set.
++	Index   int
++	IsIndex bool
++	// Whether the step names the key of the entry and not its value.
++	IsKey bool
++}
++
++// PathError is an error of a decode under [CollectErrors] with the path of
++// the value that it is about. The path names the way the decode read the
++// value, through each alias and each `<<` merge key, so a value that
++// several aliases read gives one error for each of them, each with its own
++// path. An inline field does not add a step.
++type PathError struct {
++	Err  error
++	Path []Step
++}
++
++func (e *PathError) Error() string { return e.Err.Error() }
++
++func (e *PathError) Unwrap() error { return e.Err }
++
++// located returns err with the path of the value that the decoder is in,
++// and then steps. An error that holds a path already keeps it. Without
++// [CollectErrors], err comes back as it is.
++func (d *Decoder) located(err error, steps ...Step) error {
++	if !d.collectErrors || err == nil {
++		return err
++	}
++	switch err := err.(type) {
++	case *PathError:
++		return err
++	case Errors:
++		for i := range err {
++			err[i] = d.located(err[i], steps...)
++		}
++		return err
++	}
++	path := make([]Step, 0, len(d.path)+len(steps))
++	return &PathError{Err: err, Path: append(append(path, d.path...), steps...)}
++}
++
++// keyName returns the name of key for a [Step]. The name is the text of the
++// key past each anchor and each tag on it. An alias key takes the name of
++// the node of its anchor, unless the alias reads its anchor from inside it.
++// The key of an entry that the decoder made for an inline field has no
++// token.
++func (d *Decoder) keyName(ctx context.Context, key ast.Node) string {
++	if alias, ok := key.(*ast.AliasNode); ok {
++		if text := d.aliasKey(alias); !d.isOpen(ctx, text) {
++			if node := d.anchorNodeMap[text]; node != nil {
++				key = node
++			}
++		}
++	}
++	for {
++		if n, ok := key.(*ast.AnchorNode); ok && n.Value != nil {
++			key = n.Value
++			continue
++		}
++		if n, ok := key.(*ast.TagNode); ok && n.Value != nil {
++			key = n.Value
++			continue
++		}
++		break
++	}
++	if tk := key.GetToken(); tk != nil {
++		return tk.Value
++	}
++	if made, ok := key.(*ast.StringNode); ok {
++		return made.Value
++	}
++	return ""
++}
++
++// below is createDecodedNewValue for a value at step below the value that
++// the decoder is in.
++func (d *Decoder) below(
++	ctx context.Context, step Step, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
++) (reflect.Value, error) {
++	// The defer takes the step off the path when a value below panics too,
++	// because an unmarshaler can recover a panic of its callback.
++	depth := len(d.path)
++	defer func() { d.path = d.path[:depth] }()
++	d.path = append(d.path, step)
++	v, err := d.createDecodedNewValue(ctx, typ, defaultVal, node)
++	return v, d.located(err)
++}
++
++// captureUnknown runs read and returns the errors of the unknown fields
++// that read reports through unknownField. When forward is set, it also
++// hands each one on as it comes. Otherwise it holds them, and the caller
++// decides whether to hand them on.
++func (d *Decoder) captureUnknown(forward bool, read func() error) ([]error, error) {
++	if d.unknownField == nil {
++		return nil, read()
++	}
++	outer := d.unknownField
++	defer func() { d.unknownField = outer }()
++	var reports []error
++	d.unknownField = func(err error) {
++		reports = append(reports, err)
++		if forward {
++			outer(err)
++		}
++	}
++	err := read()
++	return reports, err
++}
++
++// reportUnknown hands each error of reports to unknownField.
++func (d *Decoder) reportUnknown(reports []error) {
++	for _, err := range reports {
++		d.unknownField(err)
++	}
++}
++
++// unknownReport is an unknown field that the decoder reported while it
++// read the value of an anchor, with its path below the anchor.
++type unknownReport struct {
++	err  error
++	path []Step
++}
++
++// keepUnknown records reports, the unknown fields that the decoder
++// reported while it read the anchor with the key key at depth steps on
++// the path. An alias that takes the value of the anchor in place of a read
++// of its own reports them again, below its own path.
++func (d *Decoder) keepUnknown(key string, depth int, reports []error) {
++	if len(reports) == 0 {
++		delete(d.anchorUnknown, key)
++		return
++	}
++	if d.anchorUnknown == nil {
++		d.anchorUnknown = map[string][]unknownReport{}
++	}
++	kept := make([]unknownReport, 0, len(reports))
++	for _, err := range reports {
++		r := unknownReport{err: err}
++		if located, ok := err.(*PathError); ok && len(located.Path) >= depth {
++			r.err, r.path = located.Err, slices.Clone(located.Path[depth:])
++		}
++		kept = append(kept, r)
++	}
++	d.anchorUnknown[key] = kept
++}
++
++// replayUnknown reports the unknown fields that keepUnknown recorded for
++// the anchor with the key key, below the path of the alias that takes its
++// value.
++func (d *Decoder) replayUnknown(key string) {
++	if d.unknownField == nil {
++		return
++	}
++	for _, r := range d.anchorUnknown[key] {
++		d.unknownField(d.located(r.err, r.path...))
++	}
++}
++
++// Errors holds every error that a decode under [CollectErrors] found, in
++// the order of the document. An error without a place in the document goes
++// first.
++type Errors []error
++
++// Error returns the message of each error, one per line, as the join of
++// the errors package of the standard library writes them.
++func (e Errors) Error() string {
++	msgs := make([]string, len(e))
++	for i, err := range e {
++		msgs[i] = err.Error()
++	}
++	return strings.Join(msgs, "\n")
++}
++
++func (e Errors) Unwrap() []error { return e }
++
++// note adds err to found, with each error of an [Errors] on its own.
++// Without [CollectErrors], found keeps the first error alone, as go-yaml
++// does.
++func (d *Decoder) note(found *[]error, err error) {
++	if !d.collectErrors && len(*found) != 0 {
++		return
++	}
++	if list, ok := err.(Errors); ok {
++		*found = append(*found, list...)
++		return
++	}
++	*found = append(*found, err)
++}
++
++// noted returns the error for found, with last after it when last is not
++// nil. Without [CollectErrors], last comes back alone.
++func (d *Decoder) noted(found []error, last error) error {
++	if last != nil {
++		if !d.collectErrors {
++			return last
++		}
++		d.note(&found, last)
++	}
++	switch len(found) {
++	case 0:
++		return nil
++	case 1:
++		return found[0]
++	}
++	return Errors(found)
++}
++
++// noteField adds err, the error of the field called field of the struct
++// type called typ, to found, as note does. It names the field in each
++// TypeError of the decoder's own, as go-yaml does for the one error it
++// keeps. For an inline field, a TypeError that names a field of the inline
++// struct keeps that name under typ.
++func (d *Decoder) noteField(found *[]error, err error, typ, field string, inline bool) {
++	if !d.collectErrors && len(*found) != 0 {
++		return
++	}
++	list, ok := err.(Errors)
++	if !ok {
++		list = Errors{err}
++	}
++	for _, err := range list {
++		// The decoder names the field only in a TypeError of its own, so
++		// an error that wraps a TypeError and the error of an unmarshaler
++		// stay as they are. A TypeError of its own can carry a path.
++		own := err
++		if located, ok := own.(*PathError); ok {
++			own = located.Err
++		}
++		if te, ok := own.(*errors.TypeError); ok {
++			fieldName := fmt.Sprintf("%s.%s", typ, field)
++			if inline && te.StructFieldName != nil {
++				fieldName = fmt.Sprintf("%s.%s", typ, *te.StructFieldName)
++			}
++			te.StructFieldName = &fieldName
++		}
++		*found = append(*found, err)
++	}
++}
++
++// offsetOf returns where err lies in the document: at the node of an
++// [UnmarshalerError], or at the token of an error of the decoder. It
++// returns -1 for an error without a place.
++func offsetOf(err error) int {
++	var tk *token.Token
++	for at := err; at != nil && tk == nil; at = errors.Unwrap(at) {
++		switch e := at.(type) {
++		case *UnmarshalerError:
++			if e.Node != nil {
++				tk = e.Node.GetToken()
++			}
++			if tk == nil {
++				return -1
++			}
++		case errors.Error:
++			tk = e.GetToken()
++			if tk == nil {
++				return -1
++			}
++		}
++	}
++	if tk == nil || tk.Position == nil {
++		return -1
++	}
++	return tk.Position.Offset
++}
++
++// UnmarshalerError is the error of a value that decodes itself: one with an
++// unmarshaler method, one that a function from [CustomUnmarshaler] decodes,
++// a [time.Time], or a [time.Duration]. It holds the node that the decoder
++// handed the value and unwraps to the error of the unmarshaler. The decoder
++// writes the name of a field only into a TypeError of its own, so a
++// TypeError that an unmarshaler returns keeps the field of the decode that
++// made it.
++type UnmarshalerError struct {
++	// The error that the unmarshaler returned.
++	Err error
++	// The node that the value decoded from. At an alias, it is the content
++	// of the anchor.
++	Node ast.Node
++
++	dec *Decoder
++}
++
++func (e *UnmarshalerError) Error() string { return e.Err.Error() }
++
++func (e *UnmarshalerError) Unwrap() error { return e.Err }
++
++// unmarshalerError returns err, the error that the unmarshaler of a value
++// that decodes from src returned, as an [UnmarshalerError] at src. The
++// unmarshaler can return an error that its callback returned, unchanged.
++// Such an error, one of passed, is the decoder's own, so it stays as it is
++// with the place where the decoder found it.
++func (d *Decoder) unmarshalerError(err error, src ast.Node, passed ...error) error {
++	for _, p := range passed {
++		if sameError(err, p) {
++			return err
++		}
++	}
++	return &UnmarshalerError{Err: err, Node: src, dec: d}
++}
++
++// ownError returns err, the error of a value that decodes itself from src,
++// as an [UnmarshalerError] at src. An error that the decoder placed stays
++// as it is: an error at a token, and an error of the decoder for a value
++// inside this one.
++func (d *Decoder) ownError(err error, src ast.Node) error {
++	switch e := err.(type) {
++	case errors.Error:
++		if e.GetToken() != nil {
++			return err
++		}
++	case *UnmarshalerError:
++		if e.dec == d {
++			return err
++		}
++	case Errors:
++		return err
++	case *PathError:
++		return err
++	}
++	return &UnmarshalerError{Err: err, Node: src, dec: d}
++}
++
++// sameError reports whether a and b are the same error value.
++func sameError(a, b error) bool {
++	if a == nil || b == nil {
++		return a == b
++	}
++	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
++	if ta != tb {
++		return false
++	}
++	if !ta.Comparable() {
++		va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
++		if ta.Kind() != reflect.Slice {
++			return false
++		}
++		return va.Len() == vb.Len() && (va.Len() == 0 || va.Pointer() == vb.Pointer())
++	}
++	return a == b
+ }
+ 
+ // NewDecoder returns a new decoder that reads from r.
+@@ -70,6 +1259,10 @@
+ 
+ const maxDecodeDepth = 10000
+ 
++// maxPointerDepth is the most pointers the decoder follows from a type to
++// the type of the value it decodes.
++const maxPointerDepth = 64
++
+ func (d *Decoder) stepIn() {
+ 	d.decodeDepth++
+ }
+@@ -82,38 +1275,55 @@
+ 	return d.decodeDepth > maxDecodeDepth
+ }
+ 
+-func (d *Decoder) castToFloat(v interface{}) interface{} {
++// castToFloat converts v to a float64, and reports whether v is a number
++// or a string that spells one. A string out of the range of a float64
++// converts to an infinity.
++func (d *Decoder) castToFloat(v interface{}) (float64, bool) {
+ 	switch vv := v.(type) {
+ 	case int:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int8:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int16:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int32:
+-		return float64(vv)
++		return float64(vv), true
+ 	case int64:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint8:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint16:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint32:
+-		return float64(vv)
++		return float64(vv), true
+ 	case uint64:
+-		return float64(vv)
++		return float64(vv), true
+ 	case float32:
+-		return float64(vv)
++		return float64(vv), true
+ 	case float64:
+-		return vv
++		return vv, true
+ 	case string:
+-		// if error occurred, return zero value
+-		f, _ := strconv.ParseFloat(vv, 64)
+-		return f
++		// YAML spells an infinity and a NaN this way, and neither
++		// token.ToNumber nor strconv.ParseFloat reads these spellings.
++		switch vv {
++		case ".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF":
++			return math.Inf(1), true
++		case "-.inf", "-.Inf", "-.INF":
++			return math.Inf(-1), true
++		case ".nan", ".NaN", ".NAN":
++			return math.NaN(), true
++		}
++		if num := token.ToNumber(vv); num != nil {
++			return d.castToFloat(num.Value)
++		}
++		f, err := strconv.ParseFloat(vv, 64)
++		if err == nil || stderrors.Is(err, strconv.ErrRange) {
++			return f, true
++		}
+ 	}
+-	return 0
++	return 0, false
+ }
+ 
+ func (d *Decoder) mapKeyNodeToString(ctx context.Context, node ast.MapKeyNode) (string, error) {
+@@ -130,7 +1340,13 @@
+ 	return fmt.Sprint(key), nil
+ }
+ 
+-func (d *Decoder) setToMapValue(ctx context.Context, node ast.Node, m map[string]interface{}) error {
++// setToMapValue sets the entries of node in m. Node belongs to the mapping
++// that num numbers in fill, and the entries set only the keys that
++// [mapFill.takes] gives them. A key that an earlier entry of the same
++// mapping gave is a duplicate key, unless the decoder allows duplicate
++// keys. The check reads the key before the value of its entry, so an
++// anchor in an earlier value reaches an alias in a later key.
++func (d *Decoder) setToMapValue(ctx context.Context, node ast.Node, m map[string]interface{}, fill *mapFill[string], num int) error {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+@@ -141,41 +1357,44 @@
+ 	switch n := node.(type) {
+ 	case *ast.MappingValueNode:
+ 		if n.Key.IsMergeKey() {
+-			value, err := d.getMapNode(n.Value, true)
+-			if err != nil {
++			d.noteMergeKeyAnchor(n.Key)
++			if err := d.mergeToMapValue(ctx, n.Value, m, fill); err != nil {
+ 				return err
+ 			}
+-			iter := value.MapRange()
+-			for iter.Next() {
+-				if err := d.setToMapValue(ctx, iter.KeyValue(), m); err != nil {
+-					return err
+-				}
+-			}
+ 		} else {
+ 			key, err := d.mapKeyNodeToString(ctx, n.Key)
+ 			if err != nil {
+ 				return err
+ 			}
++			if err := d.validateOwnKey(&fill.own, num, key, n.Key); err != nil {
++				return err
++			}
+ 			v, err := d.nodeToValue(ctx, n.Value)
+ 			if err != nil {
+ 				return err
+ 			}
+-			m[key] = v
++			if _, held := m[key]; fill.takes(key, num, held) {
++				m[key] = v
++			}
+ 		}
+ 	case *ast.MappingNode:
+ 		for _, value := range n.Values {
+-			if err := d.setToMapValue(ctx, value, m); err != nil {
++			if err := d.setToMapValue(ctx, value, m, fill, num); err != nil {
+ 				return err
+ 			}
+ 		}
+ 	case *ast.AnchorNode:
+-		anchorName := n.Name.GetToken().Value
+-		d.anchorNodeMap[anchorName] = n.Value
++		anchorName := d.anchorKey(n)
++		d.anchorNodeMap[anchorName] = d.anchored(n)
+ 	}
+ 	return nil
+ }
+ 
+-func (d *Decoder) setToOrderedMapValue(ctx context.Context, node ast.Node, m *MapSlice) error {
++// setToOrderedMapValue sets the entries of node in m. Node belongs to the
++// mapping that num numbers in merged, and the entries set their items as
++// [mergedItems.set] does. It refuses a key that an earlier entry of the
++// same mapping gave, as setToMapValue does.
++func (d *Decoder) setToOrderedMapValue(ctx context.Context, node ast.Node, m *MapSlice, merged *mergedItems, num int) error {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+@@ -186,30 +1405,27 @@
+ 	switch n := node.(type) {
+ 	case *ast.MappingValueNode:
+ 		if n.Key.IsMergeKey() {
+-			value, err := d.getMapNode(n.Value, true)
+-			if err != nil {
++			d.noteMergeKeyAnchor(n.Key)
++			if err := d.mergeToOrderedMapValue(ctx, n.Value, m, merged); err != nil {
+ 				return err
+ 			}
+-			iter := value.MapRange()
+-			for iter.Next() {
+-				if err := d.setToOrderedMapValue(ctx, iter.KeyValue(), m); err != nil {
+-					return err
+-				}
+-			}
+ 		} else {
+ 			key, err := d.mapKeyNodeToString(ctx, n.Key)
+ 			if err != nil {
+ 				return err
+ 			}
++			if err := d.validateOwnKey(&merged.own, num, key, n.Key); err != nil {
++				return err
++			}
+ 			value, err := d.nodeToValue(ctx, n.Value)
+ 			if err != nil {
+ 				return err
+ 			}
+-			*m = append(*m, MapItem{Key: key, Value: value})
++			merged.set(m, MapItem{Key: key, Value: value}, num)
+ 		}
+ 	case *ast.MappingNode:
+ 		for _, value := range n.Values {
+-			if err := d.setToOrderedMapValue(ctx, value, m); err != nil {
++			if err := d.setToOrderedMapValue(ctx, value, m, merged, num); err != nil {
+ 				return err
+ 			}
+ 		}
+@@ -348,6 +1564,9 @@
+ 	if d.isExceededMaxDepth() {
+ 		return nil, ErrExceededMaxDepth
+ 	}
++	if err := d.tick(ctx); err != nil {
++		return nil, err
++	}
+ 
+ 	d.setPathToCommentMap(node)
+ 	switch n := node.(type) {
+@@ -355,6 +1574,10 @@
+ 		return nil, nil
+ 	case *ast.StringNode:
+ 		return n.GetValue(), nil
++	case *ast.MergeKeyNode:
++		// An anchored merge key, as in "&x <<: {a: 1}", reads as the
++		// text "<<" through an alias, as the scalar "<<" reads as a value.
++		return n.GetValue(), nil
+ 	case *ast.IntegerNode:
+ 		return n.GetValue(), nil
+ 	case *ast.FloatNode:
+@@ -366,97 +1589,23 @@
+ 	case *ast.NanNode:
+ 		return n.GetValue(), nil
+ 	case *ast.TagNode:
+-		if n.Directive != nil {
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			if v == nil {
+-				return "", nil
++		if anchor := d.heldAnchor(n); anchor != nil {
++			if d.through[anchor] == 0 {
++				return d.anchorToValue(ctx, anchor, n)
+ 			}
+-			return fmt.Sprint(v), nil
+-		}
+-		switch token.ReservedTagKeyword(n.Start.Value) {
+-		case token.TimestampTag:
+-			t, _ := d.castToTime(ctx, n.Value)
+-			return t, nil
+-		case token.IntegerTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			i, _ := strconv.Atoi(fmt.Sprint(v))
+-			return i, nil
+-		case token.FloatTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			return d.castToFloat(v), nil
+-		case token.NullTag:
+-			return nil, nil
+-		case token.BinaryTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			str, ok := v.(string)
+-			if !ok {
+-				return nil, errors.ErrSyntax(
+-					fmt.Sprintf("cannot convert %q to string", fmt.Sprint(v)),
+-					n.Value.GetToken(),
+-				)
+-			}
+-			b, _ := base64.StdEncoding.DecodeString(str)
+-			return b, nil
+-		case token.BooleanTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			str := strings.ToLower(fmt.Sprint(v))
+-			b, err := strconv.ParseBool(str)
+-			if err == nil {
+-				return b, nil
+-			}
+-			switch str {
+-			case "yes":
+-				return true, nil
+-			case "no":
+-				return false, nil
+-			}
+-			return nil, errors.ErrSyntax(fmt.Sprintf("cannot convert %q to boolean", fmt.Sprint(v)), n.Value.GetToken())
+-		case token.StringTag:
+-			v, err := d.nodeToValue(ctx, n.Value)
+-			if err != nil {
+-				return nil, err
+-			}
+-			if v == nil {
+-				return "", nil
+-			}
+-			return fmt.Sprint(v), nil
+-		case token.MappingTag:
+-			return d.nodeToValue(ctx, n.Value)
+-		default:
+-			return d.nodeToValue(ctx, n.Value)
++			return d.tagToValue(ctx, n, anchor.Value)
+ 		}
++		return d.tagToValue(ctx, n, n.Value)
+ 	case *ast.AnchorNode:
+-		anchorName := n.Name.GetToken().Value
+-
+-		// To handle the case where alias is processed recursively, the result of alias can be set to nil in advance.
+-		d.anchorNodeMap[anchorName] = nil
+-		anchorValue, err := d.nodeToValue(withAnchor(ctx, anchorName), n.Value)
+-		if err != nil {
+-			delete(d.anchorNodeMap, anchorName)
+-			return nil, err
++		if d.through[n] > 0 {
++			return d.nodeToValue(ctx, n.Value)
+ 		}
+-		d.anchorNodeMap[anchorName] = n.Value
+-		d.anchorValueMap[anchorName] = reflect.ValueOf(anchorValue)
+-		return anchorValue, nil
++		return d.anchorToValue(ctx, n, n.Value)
+ 	case *ast.AliasNode:
+-		text := n.Value.String()
+-		if _, exists := getAnchorMap(ctx)[text]; exists {
++		text := d.aliasKey(n)
++		if d.isOpen(ctx, text) {
+ 			// self recursion.
++			d.openNulls++
+ 			return nil, nil
+ 		}
+ 		if v, exists := d.anchorValueMap[text]; exists {
+@@ -466,34 +1615,28 @@
+ 			return v.Interface(), nil
+ 		}
+ 		if node, exists := d.anchorNodeMap[text]; exists {
+-			return d.nodeToValue(ctx, node)
++			// A resolver can bind an alias to an anchor that the decoder has
++			// not read.
++			return d.readAliasedAnchor(ctx, text, node)
+ 		}
+-		return nil, errors.ErrSyntax(fmt.Sprintf("could not find alias %q", text), n.Value.GetToken())
++		return nil, errors.ErrSyntax(fmt.Sprintf("could not find alias %q", n.Value.GetToken().Value), n.Value.GetToken())
+ 	case *ast.LiteralNode:
+ 		return n.Value.GetValue(), nil
+ 	case *ast.MappingKeyNode:
+ 		return d.nodeToValue(ctx, n.Value)
+ 	case *ast.MappingValueNode:
+ 		if n.Key.IsMergeKey() {
+-			value, err := d.getMapNode(n.Value, true)
+-			if err != nil {
+-				return nil, err
+-			}
+-			iter := value.MapRange()
++			d.noteMergeKeyAnchor(n.Key)
+ 			if d.useOrderedMap {
+ 				m := MapSlice{}
+-				for iter.Next() {
+-					if err := d.setToOrderedMapValue(ctx, iter.KeyValue(), &m); err != nil {
+-						return nil, err
+-					}
++				if err := d.mergeToOrderedMapValue(ctx, n.Value, &m, &mergedItems{}); err != nil {
++					return nil, err
+ 				}
+ 				return m, nil
+ 			}
+ 			m := make(map[string]any)
+-			for iter.Next() {
+-				if err := d.setToMapValue(ctx, iter.KeyValue(), m); err != nil {
+-					return nil, err
+-				}
++			if err := d.mergeToMapValue(ctx, n.Value, m, &mapFill[string]{}); err != nil {
++				return nil, err
+ 			}
+ 			return m, nil
+ 		}
+@@ -516,16 +1659,18 @@
+ 	case *ast.MappingNode:
+ 		if d.useOrderedMap {
+ 			m := make(MapSlice, 0, len(n.Values))
++			merged := &mergedItems{}
+ 			for _, value := range n.Values {
+-				if err := d.setToOrderedMapValue(ctx, value, &m); err != nil {
++				if err := d.setToOrderedMapValue(ctx, value, &m, merged, 0); err != nil {
+ 					return nil, err
+ 				}
+ 			}
+ 			return m, nil
+ 		}
+ 		m := make(map[string]interface{}, len(n.Values))
++		fill := &mapFill[string]{}
+ 		for _, value := range n.Values {
+-			if err := d.setToMapValue(ctx, value, m); err != nil {
++			if err := d.setToMapValue(ctx, value, m, fill, 0); err != nil {
+ 				return nil, err
+ 			}
+ 		}
+@@ -544,6 +1689,170 @@
+ 	return nil, nil
+ }
+ 
++// tagToValue reads tag as nodeToValue reads it, with value as the node
++// under the tag. Value is the value of tag, or the value of the anchor
++// right below tag when a read of tag binds that anchor.
++func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node) (any, error) {
++	if n.Directive != nil && !yamlscan.CoreDirective(n) {
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		// A mapping or a sequence under a "!!" tag of a %TAG
++		// directive reads as it does without the directive, also
++		// under an anchor or through an alias. Only a scalar reads
++		// as a string.
++		if kind := reflect.ValueOf(v).Kind(); kind == reflect.Map || kind == reflect.Slice {
++			return v, nil
++		}
++		if v == nil {
++			return "", nil
++		}
++		return fmt.Sprint(v), nil
++	}
++	// niceyaml: a verbatim tag of the YAML core schema, such as
++	// "!<tag:yaml.org,2002:int>", reads as its shorthand. So does a tag
++	// whose %TAG handle maps to the prefix of that schema, such as
++	// "!e!int" under "%TAG !e! tag:yaml.org,2002:".
++	switch yamlscan.NodeTag(n) {
++	case token.TimestampTag:
++		t, err := d.castToTime(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		return t, nil
++	case token.IntegerTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		// An integer under a !!int tag, or a string that spells one,
++		// reads as a Go int where it fits. Any other value fails.
++		if s, ok := v.(string); ok {
++			if num := token.ToNumber(s); num != nil && num.Type != token.NumberTypeFloat {
++				v = num.Value
++			}
++		}
++		switch vv := v.(type) {
++		case int64:
++			if int64(int(vv)) == vv {
++				return int(vv), nil
++			}
++			return vv, nil
++		case uint64:
++			if vv <= math.MaxInt {
++				return int(vv), nil
++			}
++			return vv, nil
++		}
++		return nil, errors.ErrTypeMismatch(reflect.TypeOf(0), reflect.TypeOf(v), n.Value.GetToken())
++	case token.FloatTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		// A number under a !!float tag, or a string that spells one,
++		// reads as a Go float64. Any other value fails.
++		if f, ok := d.castToFloat(v); ok {
++			return f, nil
++		}
++		return nil, errors.ErrTypeMismatch(reflect.TypeOf(0.0), reflect.TypeOf(v), n.Value.GetToken())
++	case token.NullTag:
++		if src, ok := d.collectionType(n.Value); ok {
++			return nil, errors.ErrTypeMismatch(nil, src, n.Value.GetToken())
++		}
++		return nil, nil
++	case token.BinaryTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		str, ok := v.(string)
++		if !ok {
++			return nil, errors.ErrSyntax(
++				fmt.Sprintf("cannot convert %q to string", fmt.Sprint(v)),
++				n.Value.GetToken(),
++			)
++		}
++		b, _ := base64.StdEncoding.DecodeString(str)
++		return b, nil
++	case token.BooleanTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		str := strings.ToLower(fmt.Sprint(v))
++		b, err := strconv.ParseBool(str)
++		if err == nil {
++			return b, nil
++		}
++		switch str {
++		case "yes":
++			return true, nil
++		case "no":
++			return false, nil
++		}
++		return nil, errors.ErrSyntax(fmt.Sprintf("cannot convert %q to boolean", fmt.Sprint(v)), n.Value.GetToken())
++	case token.StringTag:
++		v, err := d.nodeToValue(ctx, value)
++		if err != nil {
++			return nil, err
++		}
++		if text, ok := writtenText(n.Value); ok {
++			return text, nil
++		}
++		if src, ok := d.collectionType(n.Value); ok {
++			return nil, errors.ErrTypeMismatch(reflect.TypeOf(""), src, n.Value.GetToken())
++		}
++		if v == nil {
++			return "", nil
++		}
++		return fmt.Sprint(v), nil
++	case token.MappingTag:
++		return d.nodeToValue(ctx, value)
++	default:
++		return d.nodeToValue(ctx, value)
++	}
++}
++
++// anchorToValue reads anchor as nodeToValue reads it, and binds the anchor
++// to the node that its aliases read, as anchored returns it. The read
++// reads node, the value of anchor or that bound node. Where a tag comes
++// before anchor, the bound node is the tag. The read of the tag then
++// reads the anchor below it as its value alone. The decoder keeps the
++// value for the aliases of anchor only when it read the bound node.
++func (d *Decoder) anchorToValue(ctx context.Context, anchor *ast.AnchorNode, node ast.Node) (any, error) {
++	anchorName := d.anchorKey(anchor)
++	bound := d.anchored(anchor)
++
++	// To handle the case where alias is processed recursively, the result of alias can be set to nil in advance.
++	d.anchorNodeMap[anchorName] = nil
++	mark := d.openNulls
++	var anchorValue any
++	read := func() error {
++		var err error
++		anchorValue, err = d.nodeToValue(withAnchor(ctx, anchorName), node)
++		return err
++	}
++	var err error
++	if node != anchor.Value {
++		err = d.readThrough(anchor, read)
++	} else {
++		err = read()
++	}
++	if err != nil {
++		delete(d.anchorNodeMap, anchorName)
++		return nil, err
++	}
++	d.anchorNodeMap[anchorName] = bound
++	if node == bound && d.keeps(mark) {
++		d.anchorValueMap[anchorName] = reflect.ValueOf(anchorValue)
++		d.keepStart(anchorName, placeStart{})
++		delete(d.anchorUnknown, anchorName)
++	}
++	return anchorValue, nil
++}
++
+ func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
+ 	d.stepIn()
+ 	defer d.stepOut()
+@@ -555,14 +1864,17 @@
+ 	case ast.MapNode:
+ 		return n, nil
+ 	case *ast.AnchorNode:
+-		anchorName := n.Name.GetToken().Value
+-		d.anchorNodeMap[anchorName] = n.Value
++		anchorName := d.anchorKey(n)
++		d.anchorNodeMap[anchorName] = d.anchored(n)
+ 		return d.getMapNode(n.Value, isMerge)
+ 	case *ast.AliasNode:
+-		aliasName := n.Value.GetToken().Value
+-		node := d.anchorNodeMap[aliasName]
++		node := d.anchorNodeMap[d.aliasKey(n)]
+ 		if node == nil {
+-			return nil, fmt.Errorf("cannot find anchor by alias name %s", aliasName)
++			return nil, &MissingAnchorError{Alias: n}
++		}
++		if m, ok := nodeContent(node).(*ast.MappingNode); ok && d.bounded {
++			// The caller reads each entry of the anchor again.
++			d.aliasNodesLeft -= len(m.Values)
+ 		}
+ 		return d.getMapNode(node, isMerge)
+ 	case *ast.TagNode:
+@@ -598,10 +1910,9 @@
+ 		return d.getArrayNode(anchor.Value)
+ 	}
+ 	if alias, ok := node.(*ast.AliasNode); ok {
+-		aliasName := alias.Value.GetToken().Value
+-		node := d.anchorNodeMap[aliasName]
++		node := d.anchorNodeMap[d.aliasKey(alias)]
+ 		if node == nil {
+-			return nil, fmt.Errorf("cannot find anchor by alias name %s", aliasName)
++			return nil, &MissingAnchorError{Alias: alias}
+ 		}
+ 		return d.getArrayNode(node)
+ 	}
+@@ -667,6 +1978,15 @@
+ 	if structType.Kind() == reflect.Ptr {
+ 		structType = structType.Elem()
+ 	}
++	if structType.Kind() == reflect.Map || structType.Kind() == reflect.Interface {
++		// An inline map or interface takes every key, so no
++		// unknown field remains.
++		clear(unknownFields)
++		return nil
++	}
++	if structType.Kind() != reflect.Struct {
++		return nil
++	}
+ 	structFieldMap, err := structFieldMap(structType)
+ 	if err != nil {
+ 		return err
+@@ -683,6 +2003,11 @@
+ 			continue
+ 		}
+ 
++		if structField.IsInline && structField.IsAutoAlias {
++			// An inline field with the alias option reads the anchor of
++			// a merge key, not the keys of the mapping.
++			continue
++		}
+ 		if structField.IsInline {
+ 			_ = d.deleteStructKeys(field.Type, unknownFields)
+ 		} else {
+@@ -692,15 +2017,56 @@
+ 	return nil
+ }
+ 
+-func (d *Decoder) unmarshalableDocument(node ast.Node) ([]byte, error) {
+-	doc := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap)
++// textBudget returns the count of the bytes that the formatter may still
++// write for aliases, or nil for a decode without [AliasBudget].
++func (d *Decoder) textBudget() *int {
++	if !d.bounded {
++		return nil
++	}
++	return &d.aliasBytesLeft
++}
++
++// formatUnmarshalable returns the text of node that the decoder hands an
++// unmarshaler. The formatter takes the text of each alias in node off the
++// text budget of [AliasBudget]. Below an alias that the decoder follows to
++// its anchor, and in an entry that a merge of an alias brings in, the whole
++// text repeats the anchor, so the decoder takes the rest of the text off
++// the budget too.
++func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
++	left := d.aliasBytesLeft
++	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins)
++	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
++		if charged := left - d.aliasBytesLeft; charged < len(text) {
++			d.aliasBytesLeft -= len(text) - charged
++		}
++	}
++	return d.directivePrefix() + text
++}
++
++func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
++	doc := d.formatUnmarshalable(ctx, node)
++	if d.bounded && d.aliasBytesLeft < 0 {
++		return nil, ErrAliasBudget
++	}
+ 	return []byte(doc), nil
+ }
+ 
+-func (d *Decoder) unmarshalableText(node ast.Node) ([]byte, bool) {
+-	doc := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap)
++// directivePrefix returns the %TAG lines of the document that the decoder
++// reads and a "---" line, or nothing for a document without a %TAG
++// directive.
++func (d *Decoder) directivePrefix() string {
++	if d.directives == "" {
++		return ""
++	}
++	return d.directives + "---\n"
++}
++
++func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
++	doc := d.formatUnmarshalable(ctx, node)
+ 	var v string
+-	if err := Unmarshal([]byte(doc), &v); err != nil {
++	// The node can come from a document whose %TAG directives the text
++	// does not hold, such as a reference document of an alias.
++	if err := UnmarshalWithOptions([]byte(doc), &v, anyTagHandle()); err != nil {
+ 		return nil, false
+ 	}
+ 	return []byte(v), true
+@@ -762,74 +2128,58 @@
+ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
+ 	ptrValue := dst.Addr()
+ 	if unmarshaler, exists := d.unmarshalerFromCustomUnmarshalerMap(ptrValue.Type()); exists {
+-		b, err := d.unmarshalableDocument(src)
++		b, err := d.unmarshalableDocument(ctx, src)
+ 		if err != nil {
+ 			return err
+ 		}
+ 		if err := unmarshaler(ctx, ptrValue.Interface(), b); err != nil {
+-			return err
++			return d.unmarshalerError(err, src)
+ 		}
+ 		return nil
+ 	}
+ 	iface := ptrValue.Interface()
+ 
+ 	if unmarshaler, ok := iface.(BytesUnmarshalerContext); ok {
+-		b, err := d.unmarshalableDocument(src)
++		b, err := d.unmarshalableDocument(ctx, src)
+ 		if err != nil {
+ 			return err
+ 		}
+ 		if err := unmarshaler.UnmarshalYAML(ctx, b); err != nil {
+-			return err
++			return d.unmarshalerError(err, src)
+ 		}
+ 		return nil
+ 	}
+ 
+ 	if unmarshaler, ok := iface.(BytesUnmarshaler); ok {
+-		b, err := d.unmarshalableDocument(src)
++		b, err := d.unmarshalableDocument(ctx, src)
+ 		if err != nil {
+ 			return err
+ 		}
+ 		if err := unmarshaler.UnmarshalYAML(b); err != nil {
+-			return err
++			return d.unmarshalerError(err, src)
+ 		}
+ 		return nil
+ 	}
+ 
+ 	if unmarshaler, ok := iface.(InterfaceUnmarshalerContext); ok {
+-		if err := unmarshaler.UnmarshalYAML(ctx, func(v interface{}) error {
+-			rv := reflect.ValueOf(v)
+-			if rv.Type().Kind() != reflect.Ptr {
+-				return ErrDecodeRequiredPointerType
+-			}
+-			if err := d.decodeValue(ctx, rv.Elem(), src); err != nil {
+-				return err
+-			}
+-			return nil
+-		}); err != nil {
+-			return err
++		calls := &callbackCalls{d: d, ctx: ctx, src: src}
++		if err := unmarshaler.UnmarshalYAML(ctx, calls.decode); err != nil {
++			return calls.failed(err)
+ 		}
+ 		return nil
+ 	}
+ 
+ 	if unmarshaler, ok := iface.(InterfaceUnmarshaler); ok {
+-		if err := unmarshaler.UnmarshalYAML(func(v interface{}) error {
+-			rv := reflect.ValueOf(v)
+-			if rv.Type().Kind() != reflect.Ptr {
+-				return ErrDecodeRequiredPointerType
+-			}
+-			if err := d.decodeValue(ctx, rv.Elem(), src); err != nil {
+-				return err
+-			}
+-			return nil
+-		}); err != nil {
+-			return err
++		calls := &callbackCalls{d: d, ctx: ctx, src: src}
++		if err := unmarshaler.UnmarshalYAML(calls.decode); err != nil {
++			return calls.failed(err)
+ 		}
+ 		return nil
+ 	}
+ 
+ 	if unmarshaler, ok := iface.(NodeUnmarshaler); ok {
+ 		if err := unmarshaler.UnmarshalYAML(src); err != nil {
+-			return err
++			return d.unmarshalerError(err, src)
+ 		}
+ 
+ 		return nil
+@@ -837,7 +2187,7 @@
+ 
+ 	if unmarshaler, ok := iface.(NodeUnmarshalerContext); ok {
+ 		if err := unmarshaler.UnmarshalYAML(ctx, src); err != nil {
+-			return err
++			return d.unmarshalerError(err, src)
+ 		}
+ 
+ 		return nil
+@@ -852,10 +2202,13 @@
+ 	}
+ 
+ 	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
+-		b, ok := d.unmarshalableText(src)
++		b, ok := d.unmarshalableText(ctx, src)
++		if d.bounded && d.aliasBytesLeft < 0 {
++			return ErrAliasBudget
++		}
+ 		if ok {
+ 			if err := unmarshaler.UnmarshalText(b); err != nil {
+-				return err
++				return d.unmarshalerError(err, src)
+ 			}
+ 			return nil
+ 		}
+@@ -863,66 +2216,197 @@
+ 
+ 	if d.useJSONUnmarshaler {
+ 		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
+-			b, err := d.unmarshalableDocument(src)
++			b, err := d.unmarshalableDocument(ctx, src)
+ 			if err != nil {
+ 				return err
+ 			}
+-			jsonBytes, err := YAMLToJSON(b)
++			jsonBytes, err := YAMLToJSON(b, anyTagHandle())
+ 			if err != nil {
+ 				return err
+ 			}
+ 			jsonBytes = bytes.TrimRight(jsonBytes, "\n")
+ 			if err := unmarshaler.UnmarshalJSON(jsonBytes); err != nil {
+-				return err
++				return d.unmarshalerError(err, src)
+ 			}
+ 			return nil
+ 		}
+ 	}
+ 
+-	return errors.New("does not implemented Unmarshaler")
++	return ErrTextOnly
++}
++
++// callbackCalls holds the calls of the callback that the decoder hands an
++// InterfaceUnmarshaler for a value that decodes from src.
++type callbackCalls struct {
++	d   *Decoder
++	ctx context.Context
++	src ast.Node
++	// The errors that the calls returned, and the unknown fields that
++	// each of those calls reported. A call that fails holds its unknown
++	// fields, because the unmarshaler can drop its result and read the
++	// value another way.
++	passed []error
++	held   [][]error
++}
++
++// decode is the callback. It decodes src into v, which must be a pointer.
++func (c *callbackCalls) decode(v interface{}) error {
++	rv := reflect.ValueOf(v)
++	if rv.Type().Kind() != reflect.Ptr {
++		return ErrDecodeRequiredPointerType
++	}
++	reports, err := c.d.captureUnknown(false, func() error {
++		return c.d.decodeValue(c.ctx, rv.Elem(), c.src)
++	})
++	if err != nil {
++		c.passed = append(c.passed, err)
++		c.held = append(c.held, reports)
++		return err
++	}
++	c.d.reportUnknown(reports)
++	return nil
++}
++
++// failed returns err, the error of the unmarshaler, as unmarshalerError
++// does. When err is the error of a call, unchanged, it reports the unknown
++// fields of that call.
++func (c *callbackCalls) failed(err error) error {
++	for i, p := range c.passed {
++		if sameError(err, p) {
++			c.d.reportUnknown(c.held[i])
++			break
++		}
++	}
++	return c.d.unmarshalerError(err, c.src, c.passed...)
+ }
+ 
++// ErrTextOnly is the error of a mapping or a sequence for a type that
++// decodes itself from text alone, through an UnmarshalText method. The
++// decoder does not call the method for such a node. Its message is
++// go-yaml's.
++var ErrTextOnly = errors.New("does not implemented Unmarshaler")
++
+ var (
+ 	astNodeType = reflect.TypeOf((*ast.Node)(nil)).Elem()
+ )
+ 
+ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.Node) error {
++	fresh := d.freshAnchor
++	d.freshAnchor = false
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+ 		return ErrExceededMaxDepth
+ 	}
++	if err := d.tick(ctx); err != nil {
++		return err
++	}
+ 	if !dst.IsValid() {
+ 		return nil
+ 	}
+ 
+-	if src.Type() == ast.AnchorType {
+-		anchor, _ := src.(*ast.AnchorNode)
+-		anchorName := anchor.Name.GetToken().Value
+-		if err := d.decodeValue(withAnchor(ctx, anchorName), dst, anchor.Value); err != nil {
++	if anchor, node := d.bindingAnchor(src); anchor != nil {
++		anchorName := d.anchorKey(anchor)
++		bound := d.anchored(anchor)
++		// An alias that a later read follows reads this anchor, and not a
++		// later anchor of the same name.
++		d.anchorNodeMap[anchorName] = bound
++		mark := d.openNulls
++		var start placeStart
++		if d.startValue != nil {
++			// The copy keeps the start as it was, though the decode below
++			// might change the maps and the pointer targets of the place.
++			start = placeStart{value: copyStart(d.startOf(dst.Type(), dst, src)), fresh: fresh}
++		}
++		reports, err := d.captureUnknown(true, func() error {
++			if node != anchor.Value {
++				// The read of the tag reads the anchor below it as its
++				// value alone.
++				return d.readThrough(anchor, func() error {
++					return d.decodeValue(withAnchor(ctx, anchorName), dst, node)
++				})
++			}
++			return d.decodeValue(withAnchor(ctx, anchorName), dst, node)
++		})
++		if err != nil {
+ 			return err
+ 		}
+-		d.anchorValueMap[anchorName] = dst
++		if node == bound && d.keeps(mark) {
++			d.anchorValueMap[anchorName] = dst
++			d.keepStart(anchorName, start)
++			d.keepUnknown(anchorName, len(d.path), reports)
++		}
+ 		return nil
+ 	}
++	if d.readsOpenAlias(ctx, dst.Type(), src) && d.readsAliasTarget(dst, src) {
++		// src leads, through its tags and aliases, to an alias inside the
++		// anchor that it names.
++		alias, _ := nodeContent(src).(*ast.AliasNode)
++		key := d.aliasKey(alias)
++		if !d.isOpen(ctx, key) {
++			// The alias reads its anchor, which holds another alias. That
++			// alias reads inside the anchor, so an alias that leads back
++			// to the anchor reads as null.
++			d.freshAnchor = fresh
++			return d.decodeValue(withAnchor(ctx, key), dst, d.anchorNodeMap[key])
++		}
++		// An alias inside the anchor it names reads as null, as
++		// nodeToValue reads it. A pointer reads the null as nil, and any
++		// other value stays at its start.
++		d.openNulls++
++		if dst.Kind() != reflect.Ptr {
++			return nil
++		}
++		src = ast.Null(token.New("null", "null", alias.GetToken().Position))
++	}
+ 	if d.canDecodeByUnmarshaler(dst) {
+ 		if err := d.decodeByUnmarshaler(ctx, dst, src); err != nil {
+-			return err
++			return d.ownError(err, src)
+ 		}
+ 		return nil
+ 	}
+ 	valueType := dst.Type()
+ 	switch valueType.Kind() {
+ 	case reflect.Ptr:
+-		if dst.IsNil() {
+-			return nil
++		// An alias to a null is a null too.
++		content := src
++		if alias, ok := src.(*ast.AliasNode); ok {
++			if node := d.anchorNodeMap[d.aliasKey(alias)]; node != nil {
++				content = node
++			}
+ 		}
+-		if src.Type() == ast.NullType {
++		if content.Type() == ast.NullType {
+ 			// set nil value to pointer
+ 			dst.Set(reflect.Zero(valueType))
+ 			return nil
+ 		}
+-		v := d.createDecodableValue(dst.Type())
++		if n, ok := pointedNode(valueType, content); ok {
++			dst.Set(n)
++			return nil
++		}
++		// A node that reads as a null through its anchors, tags, and
++		// aliases is a null too. The same rule holds below the root.
++		if anchors, null := d.readsNull(ctx, valueType, src); null {
++			// A later alias of each anchor reads the null from its node,
++			// as createDecodedNewValue registers it.
++			for _, anchor := range anchors {
++				key := d.anchorKey(anchor)
++				d.anchorNodeMap[key] = d.anchored(anchor)
++				delete(d.anchorValueMap, key)
++			}
++			dst.Set(reflect.Zero(valueType))
++			return nil
++		}
++		// The decode starts from the value that the pointer reaches, or
++		// from the start of its type for a nil pointer.
++		v := d.startOf(dst.Type(), dst, src)
++		if v.Kind() == reflect.Ptr {
++			srcValue, err := d.nodeToValue(ctx, src)
++			if err != nil {
++				return err
++			}
++			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(srcValue), src.GetToken())
++		}
+ 		if err := d.decodeValue(ctx, v, src); err != nil {
+ 			return err
+ 		}
+@@ -931,6 +2415,7 @@
+ 			return err
+ 		}
+ 		dst.Set(castedValue)
++		return nil
+ 	case reflect.Interface:
+ 		if dst.Type() == astNodeType {
+ 			dst.Set(reflect.ValueOf(src))
+@@ -965,6 +2450,10 @@
+ 		if err != nil {
+ 			return err
+ 		}
++		if i, ok := v.(int); ok {
++			// nodeToValue reads an integer under a !!int tag as a Go int.
++			v = int64(i)
++		}
+ 		switch vv := v.(type) {
+ 		case int64:
+ 			if !dst.OverflowInt(vv) {
+@@ -999,6 +2488,10 @@
+ 		if err != nil {
+ 			return err
+ 		}
++		if i, ok := v.(int); ok {
++			// nodeToValue reads an integer under a !!int tag as a Go int.
++			v = int64(i)
++		}
+ 		switch vv := v.(type) {
+ 		case int64:
+ 			if 0 <= vv && !dst.OverflowUint(uint64(vv)) {
+@@ -1015,174 +2508,1011 @@
+ 				dst.SetUint(uint64(vv))
+ 				return nil
+ 			}
+-		case string: // handle scientific notation
+-			if i, err := strconv.ParseFloat(vv, 64); err == nil {
+-				if 0 <= i && i <= math.MaxUint64 && !dst.OverflowUint(uint64(i)) {
+-					dst.SetUint(uint64(i))
+-					return nil
+-				}
+-			} else { // couldn't be parsed as float
+-				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
++		case string: // handle scientific notation
++			if i, err := strconv.ParseFloat(vv, 64); err == nil {
++				if 0 <= i && i <= math.MaxUint64 && !dst.OverflowUint(uint64(i)) {
++					dst.SetUint(uint64(i))
++					return nil
++				}
++			} else { // couldn't be parsed as float
++				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
++			}
++
++		default:
++			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
++		}
++		return errors.ErrOverflow(valueType, fmt.Sprint(v), src.GetToken())
++	}
++	srcVal, err := d.nodeToValue(ctx, src)
++	if err != nil {
++		return err
++	}
++	v := reflect.ValueOf(srcVal)
++	if v.IsValid() {
++		convertedValue, err := d.convertValue(v, dst.Type(), src)
++		if err != nil {
++			return err
++		}
++		dst.Set(convertedValue)
++	}
++	return nil
++}
++
++// createDecodableValue returns a new value of the type that typ reaches
++// through its pointers, for the node that the decoder reads into it. Under
++// StartValue, the value holds the start of its type.
++func (d *Decoder) createDecodableValue(typ reflect.Type, node ast.Node) reflect.Value {
++	// A type such as "type P *P" never ends in a type that is not a
++	// pointer, so the walk gives up, and the caller rejects the pointer.
++	typ = baseType(typ)
++	v := reflect.New(typ).Elem()
++	if d.startValue != nil {
++		if start := d.startValue(typ, node); start.IsValid() && start.Type().AssignableTo(typ) {
++			v.Set(start)
++		}
++	}
++	return v
++}
++
++// startOf returns a new value of the type that typ reaches through its
++// pointers, for a place of type typ that holds held and that the decoder
++// reads node into. The value holds what held reaches through its pointers,
++// as heldValue finds it. Otherwise it holds the start of the type, as
++// createDecodableValue gives it.
++func (d *Decoder) startOf(typ reflect.Type, held reflect.Value, node ast.Node) reflect.Value {
++	if v, ok := heldValue(typ, held); ok {
++		return v
++	}
++	return d.createDecodableValue(typ, node)
++}
++
++// heldValue returns a new value that holds what held reaches through its
++// pointers, as a value of the type that typ reaches through its pointers.
++// It reports false when held does not reach a value of that type, as
++// heldTarget finds it.
++func heldValue(typ reflect.Type, held reflect.Value) (reflect.Value, bool) {
++	target, ok := heldTarget(typ, held)
++	if !ok {
++		return reflect.Value{}, false
++	}
++	v := reflect.New(baseType(typ)).Elem()
++	v.Set(target)
++	return v, true
++}
++
++// heldTarget returns the value that held reaches through its pointers. It
++// reports false when that value cannot be a value of the type that typ
++// reaches through its pointers, such as when held reaches a nil pointer.
++func heldTarget(typ reflect.Type, held reflect.Value) (reflect.Value, bool) {
++	for i := 0; held.Kind() == reflect.Ptr && i < maxPointerDepth; i++ {
++		if held.IsNil() {
++			return reflect.Value{}, false
++		}
++		held = held.Elem()
++	}
++	if !held.IsValid() || !held.Type().AssignableTo(baseType(typ)) {
++		return reflect.Value{}, false
++	}
++	return held, true
++}
++
++// baseType returns the type that typ reaches through its pointers, as
++// createDecodableValue finds it.
++func baseType(typ reflect.Type) reflect.Type {
++	for i := 0; typ.Kind() == reflect.Ptr && i < maxPointerDepth; i++ {
++		typ = typ.Elem()
++	}
++	return typ
++}
++
++// copyStart returns a copy of v that shares no map, slice, array, or
++// pointer target with v, so that a decode into v leaves the copy as it was.
++// It copies the value that an interface holds the same way. The copy shares
++// funcs, channels, and the unexported fields of structs with v. The copy of
++// a zero value is the zero value of its type.
++func copyStart(v reflect.Value) reflect.Value {
++	if v.IsZero() {
++		return reflect.Zero(v.Type())
++	}
++	return copyValue(v, map[copiedRef]reflect.Value{})
++}
++
++// copiedRef names a pointer, a map, or a slice that copyValue copied.
++type copiedRef struct {
++	typ reflect.Type
++	ptr uintptr
++	len int
++}
++
++// copyValue returns a copy of v, as copyStart describes. The copies map
++// holds the copy of each pointer, map, and slice that copyValue copied
++// before, so that a cycle copies to a cycle.
++func copyValue(v reflect.Value, copies map[copiedRef]reflect.Value) reflect.Value {
++	switch v.Kind() {
++	case reflect.Ptr, reflect.Map, reflect.Slice:
++		if v.IsNil() {
++			return v
++		}
++		ref := copiedRef{typ: v.Type(), ptr: v.Pointer()}
++		if v.Kind() == reflect.Slice {
++			ref.len = v.Len()
++		}
++		if c, ok := copies[ref]; ok {
++			return c
++		}
++		var c reflect.Value
++		switch v.Kind() {
++		case reflect.Ptr:
++			c = reflect.New(v.Type().Elem())
++			copies[ref] = c
++			c.Elem().Set(copyValue(v.Elem(), copies))
++		case reflect.Map:
++			c = reflect.MakeMapWithSize(v.Type(), v.Len())
++			copies[ref] = c
++			iter := v.MapRange()
++			for iter.Next() {
++				c.SetMapIndex(iter.Key(), copyValue(iter.Value(), copies))
++			}
++		default:
++			c = reflect.MakeSlice(v.Type(), v.Len(), v.Len())
++			copies[ref] = c
++			for i := 0; i < v.Len(); i++ {
++				c.Index(i).Set(copyValue(v.Index(i), copies))
++			}
++		}
++		return c
++	case reflect.Array:
++		c := reflect.New(v.Type()).Elem()
++		for i := 0; i < v.Len(); i++ {
++			c.Index(i).Set(copyValue(v.Index(i), copies))
++		}
++		return c
++	case reflect.Struct:
++		c := reflect.New(v.Type()).Elem()
++		c.Set(v)
++		for i := 0; i < c.NumField(); i++ {
++			if f := c.Field(i); f.CanSet() {
++				f.Set(copyValue(v.Field(i), copies))
++			}
++		}
++		return c
++	case reflect.Interface:
++		if v.IsNil() {
++			return v
++		}
++		c := reflect.New(v.Type()).Elem()
++		c.Set(copyValue(v.Elem(), copies))
++		return c
++	default:
++		return v
++	}
++}
++
++// keepStart records start as the value that the place of the anchor with
++// the key key started from, under [StartValue]. A start without a value
++// records that the decoder read the anchor into an any value.
++func (d *Decoder) keepStart(key string, start placeStart) {
++	if d.startValue == nil {
++		return
++	}
++	if !start.value.IsValid() {
++		delete(d.anchorStarts, key)
++		return
++	}
++	if d.anchorStarts == nil {
++		d.anchorStarts = map[string]placeStart{}
++	}
++	d.anchorStarts[key] = start
++}
++
++// startsApart reports whether a place of type typ that holds held starts
++// from another value than the place of the anchor with the key key did,
++// under [StartValue]. The decoder reads the alias node into the place.
++// Such a place decodes the anchor again from its own start, which
++// startsApart returns. Two places of one type that do not hold a value of
++// their own start from the start of that type, and startsApart does not
++// ask StartValue for it. A place that holds a value starts from that
++// value, and startsApart copies it only for a place that starts apart. An anchor that the decoder
++// read into an any value started from nil. Places of two types start from
++// one value only when both start from zero. An interface value takes the
++// value of the anchor as go-yaml gives it.
++func (d *Decoder) startsApart(
++	key string, typ reflect.Type, held reflect.Value, node ast.Node,
++) (reflect.Value, bool) {
++	base := baseType(typ)
++	if d.startValue == nil || base.Kind() == reflect.Interface {
++		return reflect.Value{}, false
++	}
++	anchor, recorded := d.anchorStarts[key]
++	sameType := recorded && anchor.value.Type() == base
++	start, holds := heldTarget(typ, held)
++	if !holds {
++		if sameType && anchor.fresh {
++			return reflect.Value{}, false
++		}
++		start = d.createDecodableValue(typ, node)
++	}
++	var apart bool
++	switch {
++	case !recorded:
++		apart = !start.IsZero()
++	case !sameType:
++		apart = !start.IsZero() || !anchor.value.IsZero()
++	case start.IsZero() && anchor.value.IsZero():
++		apart = false
++	default:
++		apart = !sameStart(anchor.value, start, map[comparedRefs]bool{})
++	}
++	switch {
++	case !apart:
++		return reflect.Value{}, false
++	case holds:
++		return heldValue(typ, held)
++	}
++	return start, true
++}
++
++// comparedRefs names a pair of pointers, maps, or slices of one type that
++// sameStart compares.
++type comparedRefs struct {
++	typ  reflect.Type
++	a, b uintptr
++}
++
++// sameStart reports whether a and b, two values of one type, hold equal
++// values. It follows the values as copyValue copies them, and it compares
++// unexported fields too. Two funcs are equal when both are nil or both have
++// the same code pointer. Two floats are equal when both are NaN. Starts that
++// one function of defaults sets thus compare equal. The compared map
++// holds each pair of pointers, maps, and slices that sameStart compares, so
++// that two cycles compare equal.
++func sameStart(a, b reflect.Value, compared map[comparedRefs]bool) bool {
++	switch a.Kind() {
++	case reflect.Ptr, reflect.Map, reflect.Slice:
++		if a.IsNil() || b.IsNil() {
++			return a.IsNil() == b.IsNil()
++		}
++		if a.Kind() != reflect.Ptr && a.Len() != b.Len() {
++			return false
++		}
++		refs := comparedRefs{typ: a.Type(), a: a.Pointer(), b: b.Pointer()}
++		if refs.a == refs.b || compared[refs] {
++			return true
++		}
++		compared[refs] = true
++		switch a.Kind() {
++		case reflect.Ptr:
++			return sameStart(a.Elem(), b.Elem(), compared)
++		case reflect.Map:
++			iter := a.MapRange()
++			for iter.Next() {
++				v := b.MapIndex(iter.Key())
++				if !v.IsValid() || !sameStart(iter.Value(), v, compared) {
++					return false
++				}
++			}
++			return true
++		}
++		return sameElements(a, b, compared)
++	case reflect.Array:
++		return sameElements(a, b, compared)
++	case reflect.Struct:
++		for i := 0; i < a.NumField(); i++ {
++			if !sameStart(a.Field(i), b.Field(i), compared) {
++				return false
++			}
++		}
++		return true
++	case reflect.Interface:
++		if a.IsNil() || b.IsNil() {
++			return a.IsNil() == b.IsNil()
++		}
++		return a.Elem().Type() == b.Elem().Type() && sameStart(a.Elem(), b.Elem(), compared)
++	case reflect.Func, reflect.Chan, reflect.UnsafePointer:
++		return a.Pointer() == b.Pointer()
++	case reflect.Float32, reflect.Float64:
++		return sameFloat(a.Float(), b.Float())
++	case reflect.Complex64, reflect.Complex128:
++		x, y := a.Complex(), b.Complex()
++		return sameFloat(real(x), real(y)) && sameFloat(imag(x), imag(y))
++	case reflect.Bool:
++		return a.Bool() == b.Bool()
++	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
++		return a.Int() == b.Int()
++	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
++		return a.Uint() == b.Uint()
++	case reflect.String:
++		return a.String() == b.String()
++	}
++	return false
++}
++
++// sameElements reports whether the arrays or slices a and b, of one type
++// and one length, hold equal elements, as sameStart compares them.
++func sameElements(a, b reflect.Value, compared map[comparedRefs]bool) bool {
++	for i := 0; i < a.Len(); i++ {
++		if !sameStart(a.Index(i), b.Index(i), compared) {
++			return false
++		}
++	}
++	return true
++}
++
++// sameFloat reports whether x and y are equal or both NaN.
++func sameFloat(x, y float64) bool {
++	return x == y || math.IsNaN(x) && math.IsNaN(y)
++}
++
++func (d *Decoder) castToAssignableValue(value reflect.Value, target reflect.Type, src ast.Node) (reflect.Value, error) {
++	if target.Kind() != reflect.Ptr {
++		if !value.Type().AssignableTo(target) {
++			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
++		}
++		if value.Type() != target {
++			// The value takes the type of the target, as a value that
++			// the decoder decodes into the target has it. So a kept
++			// string under an interface target has the kind of that
++			// interface, as a map of interface keys checks it.
++			held := reflect.New(target).Elem()
++			held.Set(value)
++			return held, nil
++		}
++		return value, nil
++	}
++
++	const maxAddrCount = 5
++
++	for i := 0; i < maxAddrCount; i++ {
++		if value.Type().AssignableTo(target) {
++			break
++		}
++		if !value.CanAddr() {
++			// A pointer to a pointer: the inner pointer needs a place.
++			held := reflect.New(value.Type())
++			held.Elem().Set(value)
++			value = held
++			continue
++		}
++		value = value.Addr()
++	}
++	if !value.Type().AssignableTo(target) {
++		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
++	}
++	return value, nil
++}
++
++func (d *Decoder) createDecodedNewValue(
++	ctx context.Context, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
++) (reflect.Value, error) {
++	// The value that the place starts from, once the decoder has made it.
++	var start reflect.Value
++	if node.Type() == ast.AliasType {
++		aliasName := d.aliasKey(node.(*ast.AliasNode))
++		if d.isOpen(ctx, aliasName) {
++			// An alias inside the anchor it names reads as null, as
++			// nodeToValue reads it.
++			d.openNulls++
++			return d.createDecodedNewValue(ctx, typ, defaultVal, ast.Null(token.New("null", "null", node.GetToken().Position)))
++		}
++		if anchor := d.anchorNodeMap[aliasName]; anchor != nil {
++			// A pointer to the type of the anchor's node points to the
++			// node itself, not to the value that the decoder keeps.
++			if n, ok := pointedNode(typ, anchor); ok {
++				return n, nil
++			}
++		}
++		value := d.anchorValueMap[aliasName]
++		if value.IsValid() {
++			v, err := d.castToAssignableValue(value, typ, node)
++			// A place that starts from another value than the place of
++			// the anchor decodes the anchor again from its own start.
++			var apart bool
++			if err == nil {
++				start, apart = d.startsApart(aliasName, typ, defaultVal, node)
++			}
++			if err == nil && !apart {
++				// The alias takes the value and does not read the
++				// anchor, so it reports the unknown fields of that read.
++				d.replayUnknown(aliasName)
++				return v, nil
++			}
++		}
++		anchor, exists := d.anchorNodeMap[aliasName]
++		if exists {
++			// The alias reads its anchor, so an alias inside reads as null.
++			node = anchor
++			ctx = withAnchor(ctx, aliasName)
++			d.aliasDepth++
++			defer func() { d.aliasDepth-- }()
++		}
++	}
++	if d.readsOpenNull(ctx, typ, node) {
++		// The node leads to an alias that reads as null, so the pointer
++		// reads the null as nil. A decode of the value under the pointer
++		// leaves that value at its start, and the pointer then points to
++		// that start. A pointer to the [ast.Node] interface points to the
++		// node instead.
++		d.openNulls++
++		return reflect.Zero(typ), nil
++	}
++	// A null sets a pointer to nil, and leaves any other value at its
++	// start. So does a node that reads as a null.
++	null := node.Type() == ast.NullType
++	if anchors, ok := d.readsNull(ctx, typ, node); ok {
++		null = true
++		// A later alias of each anchor reads the null from its node. It
++		// takes neither a value that the decoder kept for an earlier
++		// anchor of the same name nor the node of a later one.
++		for _, anchor := range anchors {
++			key := d.anchorKey(anchor)
++			d.anchorNodeMap[key] = d.anchored(anchor)
++			delete(d.anchorValueMap, key)
++		}
++	}
++	newValue := start
++	switch {
++	case null && typ.Kind() == reflect.Ptr:
++		newValue = reflect.New(typ).Elem()
++	case !newValue.IsValid():
++		newValue = d.startOf(typ, defaultVal, node)
++	}
++	if !null {
++		// The place of an anchor records whether it held a value of its
++		// own, as startsApart reads it.
++		if node.Type() == ast.AnchorType || d.heldAnchor(node) != nil {
++			_, held := heldTarget(typ, defaultVal)
++			d.freshAnchor = !held
++		}
++		err := d.decodeValue(ctx, newValue, node)
++		d.freshAnchor = false
++		if err != nil {
++			return reflect.Value{}, err
++		}
++	}
++	if n, ok := pointedNode(typ, node); ok {
++		return n, nil
++	}
++	return d.castToAssignableValue(newValue, typ, node)
++}
++
++// readsOpenNull reports whether a read of node into a pointer of type typ
++// sets the pointer to nil. Such a node leads to an alias inside the
++// anchor that it names, as readsOpenAlias reports it, and the pointer
++// reads the alias as readsAliasTarget reports it. So a pointer to a type
++// that decodes itself, or to the [ast.Node] interface, does not count.
++func (d *Decoder) readsOpenNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
++	return typ.Kind() == reflect.Ptr && d.readsAliasTarget(reflect.Zero(typ), node) &&
++		d.readsOpenAlias(ctx, typ, node)
++}
++
++// readsOpenAlias reports whether a read of node into a value of type typ
++// takes node as null. Such a node leads, through its tags, anchors, and
++// aliases, to an alias inside the anchor that it names. The anchors that
++// ctx opens count, and so does each anchor that the walk reads. A tag on
++// the walk that reads a null as another value, such as "!!str", still
++// applies to a scalar, or to a pointer to one. nodeToValue reads the tag
++// of the alias for those. Only maps, structs, slices, and arrays, and
++// pointers to them, read an alias under such a tag as null. When no tag
++// on the walk reads a null as another value, and every tag keeps the
++// null as keepsNull reports it, such as "!t" or "!!null", every target
++// reads the alias as null. A converting tag earlier on the walk still
++// applies after such a tag.
++func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast.Node) bool {
++	read := map[string]struct{}{}
++	isOpen := func(key string) bool {
++		_, inRead := read[key]
++		return inRead || d.isOpen(ctx, key)
++	}
++	converted := false
++	for {
++		switch n := node.(type) {
++		case *ast.TagNode:
++			converted = converted || !keepsNull(n)
++			node = n.Value
++		case *ast.AnchorNode:
++			read[d.anchorKey(n)] = struct{}{}
++			node = n.Value
++		case *ast.AliasNode:
++			key := d.aliasKey(n)
++			if isOpen(key) {
++				if !converted {
++					return true
++				}
++				switch baseType(typ).Kind() {
++				case reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
++					return true
++				}
++				return false
++			}
++			read[key] = struct{}{}
++			node = d.anchorNodeMap[key]
++		default:
++			return false
++		}
++	}
++}
++
++// readsNull reports whether a read of node into a value of type typ takes
++// node as a null, and returns the anchors on the way. Such a node leads,
++// through the "?" of an explicit key and through its anchors, tags, and
++// aliases, to a null. A tag on the way still applies to a scalar, or to a
++// pointer to one. So a tag that reads a null as another value, such as
++// "!!str", gives that value there. Maps, structs, slices, and arrays, and
++// pointers to them, read a tagged null as null. They read a tagged alias
++// that reads as null the same way. A type that decodes itself, as
++// decodesItself reports it, or a pointer to one, reads the text of a null
++// under an anchor or a tag. A value of the [ast.Node] interface, or a
++// pointer to one, takes the node. An alias inside the anchor that it
++// names does not count, because readsOpenAlias reads it.
++func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
++	var (
++		read    map[string]struct{}
++		anchors []*ast.AnchorNode
++	)
++	tagged, converted := false, false
++	for {
++		switch n := node.(type) {
++		case *ast.NullNode:
++			base := baseType(typ)
++			if base == astNodeType || d.decodesItself(base) {
++				return nil, false
++			}
++			if !tagged {
++				return anchors, true
++			}
++			switch base.Kind() {
++			case reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
++				return anchors, true
++			}
++			return anchors, !converted
++		case *ast.MappingKeyNode:
++			node = n.Value
++		case *ast.TagNode:
++			tagged = true
++			converted = converted || !keepsNull(n)
++			node = n.Value
++		case *ast.AnchorNode:
++			if read == nil {
++				read = map[string]struct{}{}
++			}
++			read[d.anchorKey(n)] = struct{}{}
++			anchors = append(anchors, n)
++			node = n.Value
++		case *ast.AliasNode:
++			key := d.aliasKey(n)
++			if _, inRead := read[key]; inRead || d.isOpen(ctx, key) {
++				return nil, false
+ 			}
+-
++			if read == nil {
++				read = map[string]struct{}{}
++			}
++			read[key] = struct{}{}
++			node = d.anchorNodeMap[key]
+ 		default:
+-			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
++			return nil, false
+ 		}
+-		return errors.ErrOverflow(valueType, fmt.Sprint(v), src.GetToken())
+ 	}
+-	srcVal, err := d.nodeToValue(ctx, src)
+-	if err != nil {
+-		return err
++}
++
++var (
++	timeType     = reflect.TypeFor[time.Time]()
++	durationType = reflect.TypeFor[time.Duration]()
++)
++
++// decodesItself reports whether a value of type typ decodes itself
++// through an unmarshaler. The decoder reads a [time.Time] and a
++// [time.Duration] itself, and that read refuses a null. So neither type
++// counts, unless a custom unmarshaler of the decoder reads it. Without
++// such an unmarshaler, a [time.Time] reads a null, or an alias inside the
++// anchor that it names, as a struct does, and a [time.Duration] as an
++// integer does.
++func (d *Decoder) decodesItself(typ reflect.Type) bool {
++	if (typ == timeType || typ == durationType) && !d.existsTypeInCustomUnmarshalerMap(reflect.PointerTo(typ)) {
++		return false
++	}
++	return d.canDecodeByUnmarshaler(reflect.New(typ).Elem())
++}
++
++// DecodesKeyItself reports whether a decode of a map reads a key of type
++// typ through its unmarshaler. The decode hands that unmarshaler the node
++// that a value of typ reads, a null included. A pointer key type decodes as a pointer value does, so
++// DecodesKeyItself reports false for it. A decoder that has not decoded
++// yet first reads its options and its references with ctx, so a custom
++// unmarshaler of the decoder counts.
++func (d *Decoder) DecodesKeyItself(ctx context.Context, typ reflect.Type) bool {
++	if !d.isInitialized() {
++		if err := d.decodeInit(ctx); err != nil {
++			return false
++		}
+ 	}
+-	v := reflect.ValueOf(srcVal)
+-	if v.IsValid() {
+-		convertedValue, err := d.convertValue(v, dst.Type(), src)
+-		if err != nil {
+-			return err
++	return typ.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(reflect.New(typ).Elem())
++}
++
++// ReadsNull reports whether a decode reads node, a value or a key below
++// the document, as a null in a value of type typ. Such a read sets a
++// pointer to nil, and it leaves any other value at its start. The node
++// can be a null, or a node that leads to one through the "?" of an
++// explicit key and through its anchors, tags, and aliases. A pointer
++// also reads an alias inside the anchor that it names as null, unless it
++// points to a type that decodes itself or to the [ast.Node] interface.
++// A value that is not a pointer reads such an alias as null too, unless
++// it is an [ast.Node] or a type that decodes itself. So node can also be
++// the root of a decode. A decoder that has not decoded yet first reads
++// its options and its references with ctx, so an alias can lead to an
++// anchor that the document sets before node. A key of a type that
++// [Decoder.DecodesKeyItself] reports reaches its unmarshaler instead, a
++// null included.
++func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
++	if !d.isInitialized() {
++		if err := d.decodeInit(ctx); err != nil {
++			return false
+ 		}
+-		dst.Set(convertedValue)
+ 	}
+-	return nil
++	d.noteHolders(node)
++	if node.Type() == ast.NullType || d.readsOpenNull(ctx, typ, node) {
++		return true
++	}
++	// niceyaml: a value that is not a pointer reads an alias inside the
++	// anchor that it names as null too, as readsOpenAlias reports it.
++	if typ.Kind() != reflect.Ptr && typ != astNodeType && !d.decodesItself(typ) &&
++		d.readsOpenAlias(ctx, typ, node) {
++		return true
++	}
++	_, null := d.readsNull(ctx, typ, node)
++	return null
+ }
+ 
+-func (d *Decoder) createDecodableValue(typ reflect.Type) reflect.Value {
++// writtenText returns the text of a number or a boolean under the anchors
++// of node, as the document writes it. The parser types a plain scalar by
++// its text before the decoder reads its tag. So a "!!str" tag reads such a
++// scalar by this text, such as "0x1", and not by its value, such as 1.
++// YAML refuses a tag on an alias, so writtenText does not follow one.
++func writtenText(node ast.Node) (string, bool) {
+ 	for {
+-		if typ.Kind() == reflect.Ptr {
+-			typ = typ.Elem()
+-			continue
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
++			*ast.InfinityNode, *ast.NanNode:
++			tk := n.GetToken()
++			if tk == nil {
++				return "", false
++			}
++			return tk.Value, true
++		default:
++			return "", false
+ 		}
+-		break
+ 	}
+-	return reflect.New(typ).Elem()
+ }
+ 
+-func (d *Decoder) castToAssignableValue(value reflect.Value, target reflect.Type, src ast.Node) (reflect.Value, error) {
+-	if target.Kind() != reflect.Ptr {
+-		if !value.Type().AssignableTo(target) {
+-			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
++// collectionType returns the type of the value that a decode into an
++// interface reads from node, and true, when node holds a mapping or a
++// sequence under its anchors and its tags. It follows each alias to the
++// node of its anchor. It reports false at an alias of an anchor that the
++// decoder does not hold or is reading, and at an alias that the walk has
++// followed already. YAML defines "!!str" and "!!null" as scalar tags, so
++// the decoder refuses such a node under either tag. The walk looks at the
++// nodes and not at the decoded value, so "!!str" still reads the bytes of a
++// "!!binary" scalar.
++//
++// niceyaml: under ResolveAlias, the node that an alias reads does not
++// depend on the place of the alias. So the walk from that node always
++// ends the same way, and the decoder keeps the result for each node that
++// a walk reached through an alias. A later walk stops at such a node. So
++// the walks of a chain of n aliases under tags, as in
++// "a1: &a1 !!str *a0", take time that grows with n and not with the
++// square of n.
++func (d *Decoder) collectionType(node ast.Node) (reflect.Type, bool) {
++	var reached []ast.Node
++	typ, ok := d.walkCollectionType(node, &reached)
++	if len(reached) > 0 {
++		if d.collectionTypes == nil {
++			d.collectionTypes = map[ast.Node]collectionRead{}
++		}
++		for _, n := range reached {
++			d.collectionTypes[n] = collectionRead{typ: typ, ok: ok}
+ 		}
+-		return value, nil
+ 	}
++	return typ, ok
++}
+ 
+-	const maxAddrCount = 5
++// collectionRead is a result of collectionType.
++type collectionRead struct {
++	typ reflect.Type
++	ok  bool
++}
+ 
+-	for i := 0; i < maxAddrCount; i++ {
+-		if value.Type().AssignableTo(target) {
+-			break
+-		}
+-		if !value.CanAddr() {
+-			break
++// walkCollectionType is the walk of collectionType. Under ResolveAlias, it
++// adds each node that it reaches through an alias to reached, and it
++// returns the kept result of such a node.
++func (d *Decoder) walkCollectionType(node ast.Node, reached *[]ast.Node) (reflect.Type, bool) {
++	followed := map[*ast.AliasNode]bool{}
++	for {
++		switch n := node.(type) {
++		case *ast.TagNode:
++			node = n.Value
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.AliasNode:
++			if followed[n] {
++				return nil, false
++			}
++			followed[n] = true
++			node = d.anchorNodeMap[d.aliasKey(n)]
++			if d.resolveAlias != nil {
++				if read, ok := d.collectionTypes[node]; ok {
++					return read.typ, read.ok
++				}
++				*reached = append(*reached, node)
++			}
++		case *ast.MappingNode, *ast.MappingValueNode:
++			return reflect.TypeOf(map[string]any(nil)), true
++		case *ast.SequenceNode:
++			return reflect.TypeOf([]any(nil)), true
++		default:
++			return nil, false
+ 		}
+-		value = value.Addr()
+ 	}
+-	if !value.Type().AssignableTo(target) {
+-		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
+-	}
+-	return value, nil
+ }
+ 
+-func (d *Decoder) createDecodedNewValue(
+-	ctx context.Context, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
+-) (reflect.Value, error) {
+-	if node.Type() == ast.AliasType {
+-		aliasName := node.(*ast.AliasNode).Value.GetToken().Value
+-		value := d.anchorValueMap[aliasName]
+-		if value.IsValid() {
+-			v, err := d.castToAssignableValue(value, typ, node)
+-			if err == nil {
+-				return v, nil
+-			}
++// keepsNull reports whether tag reads a null under it as a null, as
++// nodeToValue reads it. A tag that reads a scalar as a string, a number,
++// a boolean, binary data, or a time does not. Nor does a "!!" tag of a
++// %TAG directive with a custom prefix, which reads a null as "".
++func keepsNull(tag *ast.TagNode) bool {
++	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
++		return false
++	}
++	switch yamlscan.NodeTag(tag) {
++	case token.TimestampTag, token.IntegerTag, token.FloatTag,
++		token.BinaryTag, token.BooleanTag, token.StringTag:
++		return false
++	}
++	return true
++}
++
++// pointedNode returns node, or the value of the anchors and tags around
++// node, when typ is a pointer to the type of that node. A pointer to the
++// type of the node points to the node itself.
++func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
++	for {
++		if reflect.TypeOf(node) == typ {
++			return reflect.ValueOf(node), true
+ 		}
+-		anchor, exists := d.anchorNodeMap[aliasName]
+-		if exists {
+-			node = anchor
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.TagNode:
++			node = n.Value
++		default:
++			return reflect.Value{}, false
+ 		}
+ 	}
+-	var newValue reflect.Value
+-	if node.Type() == ast.NullType {
+-		newValue = reflect.New(typ).Elem()
+-	} else {
+-		newValue = d.createDecodableValue(typ)
+-	}
+-	for defaultVal.Kind() == reflect.Ptr {
+-		defaultVal = defaultVal.Elem()
++}
++
++// readAliasedAnchor reads node, the content of the anchor with the key key
++// that an alias reads, as nodeToValue reads the alias. The alias reads its
++// anchor, so an alias inside reads as null.
++//
++// With a resolver from [ResolveAlias], the key names one node. The decoder
++// keeps the value under the rule of [Decoder.keeps], as it keeps the value
++// of an anchor that it reads. Each later alias of the anchor takes the
++// value and does not read the anchor again. A decode of a node below the
++// document thus reads each anchor outside the node once, as it reads each
++// anchor inside the node. Without a resolver, the key is a name that a later
++// anchor can take, so the decoder keeps nothing.
++func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.Node) (any, error) {
++	d.aliasDepth++
++	defer func() { d.aliasDepth-- }()
++	mark := d.openNulls
++	v, err := d.nodeToValue(withAnchor(ctx, key), node)
++	if err != nil {
++		return nil, err
+ 	}
+-	if defaultVal.IsValid() && defaultVal.Type().AssignableTo(newValue.Type()) {
+-		newValue.Set(defaultVal)
++	if d.resolveAlias != nil && d.keeps(mark) {
++		d.anchorValueMap[key] = reflect.ValueOf(v)
++		d.keepStart(key, placeStart{})
++		delete(d.anchorUnknown, key)
+ 	}
+-	if node.Type() != ast.NullType {
+-		if err := d.decodeValue(ctx, newValue, node); err != nil {
+-			return reflect.Value{}, err
+-		}
++	return v, nil
++}
++
++// keyToNodeMap returns the key or the value node of each entry of node by
++// its key. When ctxs is not nil, it records there the context for the read
++// of each node that it returns. The decoder reads the entries that a merge
++// key brings in inside the anchor of the merge, and the entries of a
++// mapping built for an inline field as entryContext gives them.
++//
++// A key of a mapping wins over a key that a merge key of the mapping
++// brings in, and a key of an earlier mapping of a merge wins over a key
++// of a later one, as mergeParts describes. Only a key that two entries of
++// one mapping set is a duplicate key, as in a decode into a map. A key
++// that a merge key brings in is not a duplicate of a key of the mapping
++// that holds the merge key, or of a key of another mapping of the merge.
++// A mapping with a key
++// that does not read as a string gives no nodes. So a merged mapping with
++// such a key adds no nodes and no keys to the mapping that merges it.
++func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool, getKeyOrValueNode func(*ast.MapNodeIter) ast.Node, ctxs map[ast.Node]context.Context) (map[string]ast.Node, error) {
++	f := &nodeFill{
++		nodes:             map[string]ast.Node{},
++		ctxs:              ctxs,
++		getKeyOrValueNode: getKeyOrValueNode,
++		ignoreMergeKey:    ignoreMergeKey,
++	}
++	read, err := d.fillNodeMap(ctx, node, f, 0, 0)
++	if err != nil || !read {
++		return nil, err
+ 	}
+-	return d.castToAssignableValue(newValue, typ, node)
++	return f.nodes, nil
++}
++
++// nodeFill holds the state of one keyToNodeMap read. The decoder writes
++// the nodes of each mapping that a merge key brings in straight into
++// nodes, under a number from fill, as setToMapValue does. So a key that a
++// chain of merges brings in costs the same however long the chain grows.
++type nodeFill struct {
++	nodes             map[string]ast.Node
++	ctxs              map[ast.Node]context.Context
++	getKeyOrValueNode func(*ast.MapNodeIter) ast.Node
++	fill              mapFill[string]
++	// undo holds the changes that the read made inside a merged mapping,
++	// so that it can drop a merged mapping with a key that does not read
++	// as a string.
++	undo           []nodeUndo
++	ignoreMergeKey bool
++}
++
++// nodeUndo holds the state of a key before a keyToNodeMap read of one
++// entry of a merged mapping.
++type nodeUndo struct {
++	node    ast.Node
++	key     string
++	from    int
++	hasNode bool
++	hasFrom bool
+ }
+ 
+-func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool, getKeyOrValueNode func(*ast.MapNodeIter) ast.Node) (map[string]ast.Node, error) {
++// fillNodeMap writes the nodes of the entries of node into f. Node belongs
++// to the mapping that num numbers in f.fill, and depth counts the merge
++// keys between node and the mapping that keyToNodeMap reads. The read
++// result reports whether node holds only keys that read as strings.
++func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, num, depth int) (read bool, err error) {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+-		return nil, ErrExceededMaxDepth
++		return false, ErrExceededMaxDepth
+ 	}
+ 
+ 	mapNode, err := d.getMapNode(node, false)
+ 	if err != nil {
+-		return nil, err
++		return false, err
+ 	}
+-	keyMap := map[string]struct{}{}
+-	keyToNodeMap := map[string]ast.Node{}
++	keyMap := map[interface{}]struct{}{}
+ 	mapIter := mapNode.MapRange()
+ 	for mapIter.Next() {
+ 		keyNode := mapIter.Key()
+ 		if keyNode.IsMergeKey() {
+-			if ignoreMergeKey {
++			if f.ignoreMergeKey {
+ 				continue
+ 			}
+-			mergeMap, err := d.keyToNodeMap(ctx, mapIter.Value(), ignoreMergeKey, getKeyOrValueNode)
++			value := mapIter.Value()
++			mergeCtx, err := d.enterMerge(ctx, value)
+ 			if err != nil {
+-				return nil, err
++				return false, err
+ 			}
+-			for k, v := range mergeMap {
+-				if err := d.validateDuplicateKey(keyMap, k, v); err != nil {
+-					return nil, err
+-				}
+-				keyToNodeMap[k] = v
+-			}
+-		} else {
+-			keyVal, err := d.nodeToValue(ctx, keyNode)
++			parts, err := d.mergeParts(mergeCtx, value)
+ 			if err != nil {
+-				return nil, err
+-			}
+-			key, ok := keyVal.(string)
+-			if !ok {
+-				return nil, err
++				return false, err
+ 			}
+-			if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
+-				return nil, err
++			for _, part := range parts {
++				mark := len(f.undo)
++				read, err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart(), depth+1)
++				if err != nil {
++					return false, err
++				}
++				if !read {
++					f.rollback(mark)
++				}
++				if depth == 0 {
++					f.undo = f.undo[:0]
++				}
+ 			}
+-			keyToNodeMap[key] = getKeyOrValueNode(mapIter)
++			continue
++		}
++		keyVal, err := d.nodeToValue(ctx, keyNode)
++		if err != nil {
++			return false, err
++		}
++		key, ok := keyVal.(string)
++		if !ok {
++			return false, nil
++		}
++		if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
++			return false, err
++		}
++		v := f.getKeyOrValueNode(mapIter)
++		prev, held := f.nodes[key]
++		if depth > 0 {
++			from, hasFrom := f.fill.from[key]
++			f.undo = append(f.undo, nodeUndo{
++				node: prev, hasNode: held,
++				key:  key,
++				from: from, hasFrom: hasFrom,
++			})
++		}
++		if f.fill.takes(key, num, held) {
++			f.nodes[key] = v
++		}
++		if f.ctxs != nil {
++			f.ctxs[v] = entryContext(ctx, v)
++		}
++	}
++	return true, nil
++}
++
++// rollback drops each change that f made after the undo log held mark
++// changes.
++func (f *nodeFill) rollback(mark int) {
++	for i := len(f.undo) - 1; i >= mark; i-- {
++		u := f.undo[i]
++		if u.hasNode {
++			f.nodes[u.key] = u.node
++		} else {
++			delete(f.nodes, u.key)
++		}
++		if u.hasFrom {
++			f.fill.from[u.key] = u.from
++		} else {
++			delete(f.fill.from, u.key)
+ 		}
+ 	}
+-	return keyToNodeMap, nil
++	f.undo = f.undo[:mark]
+ }
+ 
+ func (d *Decoder) keyToKeyNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]ast.Node, error) {
+-	m, err := d.keyToNodeMap(ctx, node, ignoreMergeKey, func(nodeMap *ast.MapNodeIter) ast.Node { return nodeMap.Key() })
++	m, err := d.keyToNodeMap(ctx, node, ignoreMergeKey, func(nodeMap *ast.MapNodeIter) ast.Node { return nodeMap.Key() }, nil)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	return m, nil
+ }
+ 
+-func (d *Decoder) keyToValueNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]ast.Node, error) {
+-	m, err := d.keyToNodeMap(ctx, node, ignoreMergeKey, func(nodeMap *ast.MapNodeIter) ast.Node { return nodeMap.Value() })
++// keyToValueNodeMap also returns the context for the read of each value
++// node, as keyToNodeMap records it.
++func (d *Decoder) keyToValueNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]ast.Node, map[ast.Node]context.Context, error) {
++	ctxs := map[ast.Node]context.Context{}
++	m, err := d.keyToNodeMap(ctx, node, ignoreMergeKey, func(nodeMap *ast.MapNodeIter) ast.Node { return nodeMap.Value() }, ctxs)
+ 	if err != nil {
+-		return nil, err
++		return nil, nil, err
+ 	}
+-	return m, nil
++	return m, ctxs, nil
++}
++
++// namesInlineField reports whether fieldMap names a field of the inline
++// struct that typ reaches through its pointers, so that
++// setDefaultValueIfConflicted sets that field.
++func namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
++	typ = baseType(typ)
++	if typ.Kind() != reflect.Struct {
++		return false
++	}
++	embeddedStructFieldMap, err := structFieldMap(typ)
++	if err != nil {
++		return false
++	}
++	for i := 0; i < typ.NumField(); i++ {
++		field := typ.Field(i)
++		if isIgnoredStructField(field) {
++			continue
++		}
++		if fieldMap.isIncludedRenderName(embeddedStructFieldMap[field.Name].RenderName) {
++			return true
++		}
++	}
++	return false
+ }
+ 
+-func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
++func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
+ 	for v.Type().Kind() == reflect.Ptr {
+ 		v = v.Elem()
+ 	}
+@@ -1205,20 +3535,64 @@
+ 		}
+ 		// if declared same key name, set default value
+ 		fieldValue := v.Field(i)
+-		if fieldValue.CanSet() {
+-			fieldValue.Set(reflect.Zero(fieldValue.Type()))
++		if !fieldValue.CanSet() {
++			continue
++		}
++		// Under StartValue, the field keeps the value it started from.
++		if d.startValue != nil && start.IsValid() && start.Type() == typ {
++			fieldValue.Set(start.Field(i))
++			continue
+ 		}
++		fieldValue.Set(reflect.Zero(fieldValue.Type()))
+ 	}
+ 	return nil
+ }
+ 
+-// This is a subset of the formats allowed by the regular expression
+-// defined at http://yaml.org/type/timestamp.html.
+-var allowedTimestampFormats = []string{
+-	"2006-1-2T15:4:5.999999999Z07:00", // RCF3339Nano with short date fields.
+-	"2006-1-2t15:4:5.999999999Z07:00", // RFC3339Nano with short date fields and lower-case "t".
+-	"2006-1-2 15:4:5.999999999",       // space separated with no time zone
+-	"2006-1-2",                        // date only
++// timestampPattern matches each form of the regular expression defined at
++// http://yaml.org/type/timestamp.html. It also allows spaces and tabs before
++// a numeric zone, as in "2001-12-14 21:59:43.10 -5", the "space separated"
++// example of that page. It allows a comma before the fraction, as Go's
++// parser does. The groups hold the year, the month, the day, the hour, the
++// minute, the second, the digits of the fraction, and the zone.
++var timestampPattern = regexp.MustCompile(`^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})` +
++	`(?:(?:[Tt]|[ \t]+)([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2})(?:[.,]([0-9]*))?` +
++	`(?:[ \t]*(Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)?$`)
++
++// parseTimestamp reads s as a YAML timestamp. A time without a zone reads
++// as UTC, and so does a date alone. It reports false when s does not match
++// timestampPattern or names a date or a time that does not exist.
++func parseTimestamp(s string) (time.Time, bool) {
++	m := timestampPattern.FindStringSubmatch(s)
++	if m == nil {
++		return time.Time{}, false
++	}
++	pad := func(field string) string {
++		if len(field) == 1 {
++			return "0" + field
++		}
++		return field
++	}
++	date := m[1] + "-" + pad(m[2]) + "-" + pad(m[3])
++	if m[4] == "" {
++		t, err := time.Parse(time.DateOnly, date)
++		return t, err == nil
++	}
++	text := date + "T" + pad(m[4]) + ":" + pad(m[5]) + ":" + pad(m[6])
++	if m[7] != "" {
++		text += "." + m[7]
++	}
++	switch zone := m[8]; {
++	case zone == "" || zone == "Z":
++		text += "Z"
++	default:
++		hour, minute, ok := strings.Cut(zone[1:], ":")
++		if !ok {
++			minute = "00"
++		}
++		text += zone[:1] + pad(hour) + ":" + minute
++	}
++	t, err := time.Parse(time.RFC3339Nano, text)
++	return t, err == nil
+ }
+ 
+ func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, error) {
+@@ -1236,15 +3610,10 @@
+ 	if !ok {
+ 		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), src.GetToken())
+ 	}
+-	for _, format := range allowedTimestampFormats {
+-		t, err := time.Parse(format, s)
+-		if err != nil {
+-			// invalid format
+-			continue
+-		}
++	if t, ok := parseTimestamp(s); ok {
+ 		return t, nil
+ 	}
+-	return time.Time{}, nil
++	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), src.GetToken())
+ }
+ 
+ func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
+@@ -1298,7 +3667,7 @@
+ 		key := mapIter.Key()
+ 		value := mapIter.Value()
+ 		if key.IsMergeKey() && value.Type() == ast.AliasType {
+-			return value.(*ast.AliasNode).Value.GetToken().Value
++			return d.aliasKey(value.(*ast.AliasNode))
+ 		}
+ 	}
+ 	return ""
+@@ -1331,7 +3700,7 @@
+ 		return err
+ 	}
+ 	ignoreMergeKey := structFieldMap.hasMergeProperty()
+-	keyToNodeMap, err := d.keyToValueNodeMap(ctx, src, ignoreMergeKey)
++	keyToNodeMap, valueCtxs, err := d.keyToValueNodeMap(ctx, src, ignoreMergeKey)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -1344,7 +3713,7 @@
+ 	}
+ 
+ 	aliasName := d.getMergeAliasName(src)
+-	var foundErr error
++	var found []error
+ 
+ 	for i := 0; i < structType.NumField(); i++ {
+ 		field := structType.Field(i)
+@@ -1357,6 +3726,18 @@
+ 			if structField.IsAutoAlias {
+ 				if aliasName != "" {
+ 					newFieldValue := d.anchorValueMap[aliasName]
++					if node := d.anchorNodeMap[aliasName]; !newFieldValue.IsValid() && node != nil && d.resolveAlias != nil {
++						// The resolver can bind the alias to an anchor that
++						// the decoder has not read, such as one outside the
++						// node of the decode. The field takes the anchor as
++						// nodeToValue reads it, as it does after the decoder
++						// reads the anchor itself.
++						v, err := d.readAliasedAnchor(ctx, aliasName, node)
++						if err != nil {
++							return err
++						}
++						newFieldValue = reflect.ValueOf(v)
++					}
+ 					if newFieldValue.IsValid() {
+ 						value, err := d.castToAssignableValue(newFieldValue, fieldValue.Type(), d.anchorNodeMap[aliasName])
+ 						if err != nil {
+@@ -1375,12 +3756,32 @@
+ 				fieldValue.Set(reflect.Zero(fieldValue.Type()))
+ 				continue
+ 			}
++			// The mapping holds the entries in the order of the document,
++			// so each decode reads them, and finds their errors, in the
++			// same order.
++			names := slices.Collect(maps.Keys(keyToNodeMap))
++			sort.Slice(names, func(i, j int) bool {
++				a, b := nodeOffset(keyToNodeMap[names[i]]), nodeOffset(keyToNodeMap[names[j]])
++				if a == b {
++					return names[i] < names[j]
++				}
++				return a < b
++			})
+ 			mapNode := ast.Mapping(nil, false)
+-			for k, v := range keyToNodeMap {
++			for _, k := range names {
+ 				key := &ast.StringNode{BaseNode: &ast.BaseNode{}, Value: k}
+-				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, v))
++				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, keyToNodeMap[k]))
+ 			}
+-			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
++			// A field that the struct names too keeps the value that the
++			// inline field started from there. The decode might write into
++			// the maps and pointer targets of the start, so the field takes
++			// them from a copy.
++			start := d.startOf(fieldValue.Type(), fieldValue, src)
++			kept := start
++			if d.startValue != nil && namesInlineField(fieldValue.Type(), structFieldMap) {
++				kept = copyStart(start)
++			}
++			newFieldValue, err := d.createDecodedNewValue(withEntryContexts(ctx, valueCtxs), fieldValue.Type(), start, mapNode)
+ 			if d.disallowUnknownField {
+ 				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
+ 					return err
+@@ -1388,26 +3789,10 @@
+ 			}
+ 
+ 			if err != nil {
+-				if foundErr != nil {
+-					continue
+-				}
+-				var te *errors.TypeError
+-				if errors.As(err, &te) {
+-					if te.StructFieldName != nil {
+-						fieldName := fmt.Sprintf("%s.%s", structType.Name(), *te.StructFieldName)
+-						te.StructFieldName = &fieldName
+-					} else {
+-						fieldName := fmt.Sprintf("%s.%s", structType.Name(), field.Name)
+-						te.StructFieldName = &fieldName
+-					}
+-					foundErr = te
+-					continue
+-				} else {
+-					foundErr = err
+-				}
++				d.noteField(&found, err, structType.Name(), field.Name, true)
+ 				continue
+ 			}
+-			_ = d.setDefaultValueIfConflicted(newFieldValue, structFieldMap)
++			_ = d.setDefaultValueIfConflicted(newFieldValue, structFieldMap, kept)
+ 			fieldValue.Set(newFieldValue)
+ 			continue
+ 		}
+@@ -1422,31 +3807,38 @@
+ 			fieldValue.Set(reflect.Zero(fieldValue.Type()))
+ 			continue
+ 		}
+-		newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, v)
++		fieldCtx := ctx
++		if c, ok := valueCtxs[v]; ok {
++			fieldCtx = c
++		}
++		newFieldValue, err := d.below(fieldCtx, Step{Key: structField.RenderName}, fieldValue.Type(), fieldValue, v)
+ 		if err != nil {
+-			if foundErr != nil {
+-				continue
+-			}
+-			var te *errors.TypeError
+-			if errors.As(err, &te) {
+-				fieldName := fmt.Sprintf("%s.%s", structType.Name(), field.Name)
+-				te.StructFieldName = &fieldName
+-				foundErr = te
+-			} else {
+-				foundErr = err
+-			}
++			d.noteField(&found, err, structType.Name(), field.Name, false)
+ 			continue
+ 		}
+ 		fieldValue.Set(newFieldValue)
+ 	}
+-	if foundErr != nil {
+-		return foundErr
++	if len(found) != 0 && !d.collectErrors {
++		return found[0]
+ 	}
+ 
+ 	// Ignore unknown fields when parsing an inline struct (recognized by a nil token).
+ 	// Unknown fields are expected (they could be fields from the parent struct).
+ 	if len(unknownFields) != 0 && d.disallowUnknownField && src.GetToken() != nil {
+-		for key, node := range unknownFields {
++		// The keys go in the order of the document, so the decoder names
++		// the same field at every decode.
++		keys := make([]string, 0, len(unknownFields))
++		for key := range unknownFields {
++			keys = append(keys, key)
++		}
++		sort.Slice(keys, func(i, j int) bool {
++			a, b := unknownFields[keys[i]].GetToken(), unknownFields[keys[j]].GetToken()
++			if a == nil || b == nil || a.Position.Offset == b.Position.Offset {
++				return keys[i] < keys[j]
++			}
++			return a.Position.Offset < b.Position.Offset
++		})
++		for _, key := range keys {
+ 			var ok bool
+ 			for _, prefix := range d.allowedFieldPrefixes {
+ 				if strings.HasPrefix(key, prefix) {
+@@ -1454,11 +3846,25 @@
+ 					break
+ 				}
+ 			}
++			if !ok && d.allowUnknownField != nil {
++				ok = d.allowUnknownField(unknownFields[key], key)
++			}
+ 			if !ok {
+-				return errors.ErrUnknownField(fmt.Sprintf(`unknown field "%s"`, key), node.GetToken())
++				err := errors.ErrUnknownField(fmt.Sprintf(`unknown field "%s"`, key), unknownFields[key].GetToken())
++				if d.unknownField != nil {
++					d.unknownField(d.located(err, Step{Key: key, IsKey: true}))
++					continue
++				}
++				if !d.collectErrors {
++					return err
++				}
++				found = append(found, d.located(err, Step{Key: key, IsKey: true}))
+ 			}
+ 		}
+ 	}
++	if len(found) != 0 {
++		return d.noted(found, nil)
++	}
+ 
+ 	if d.validator != nil {
+ 		if err := d.validator.Struct(dst.Interface()); err != nil {
+@@ -1494,6 +3900,15 @@
+ 	return nil
+ }
+ 
++// nodeOffset returns the offset of the token of node in the document, or
++// -1 for a node without a place.
++func nodeOffset(node ast.Node) int {
++	if tk := node.GetToken(); tk != nil && tk.Position != nil {
++		return tk.Position.Offset
++	}
++	return -1
++}
++
+ // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
+ // it is necessary to return the parent MapNode's colon token to represent the entire container.
+ func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
+@@ -1545,18 +3960,18 @@
+ 	elemType := arrayType.Elem()
+ 	idx := 0
+ 
+-	var foundErr error
+-	for iter.Next() {
++	var found []error
++	// pos counts the elements of the sequence. idx counts the slots of the
++	// array, and it skips an element that does not decode.
++	for pos := 0; iter.Next(); pos++ {
+ 		v := iter.Value()
+ 		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
+ 			// set nil value to pointer
+ 			arrayValue.Index(idx).Set(reflect.Zero(elemType))
+ 		} else {
+-			dstValue, err := d.createDecodedNewValue(ctx, elemType, reflect.Value{}, v)
++			dstValue, err := d.below(ctx, Step{Index: pos, IsIndex: true}, elemType, reflect.Value{}, v)
+ 			if err != nil {
+-				if foundErr == nil {
+-					foundErr = err
+-				}
++				d.note(&found, err)
+ 				continue
+ 			}
+ 			arrayValue.Index(idx).Set(dstValue)
+@@ -1564,10 +3979,7 @@
+ 		idx++
+ 	}
+ 	dst.Set(arrayValue)
+-	if foundErr != nil {
+-		return foundErr
+-	}
+-	return nil
++	return d.noted(found, nil)
+ }
+ 
+ func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
+@@ -1589,28 +4001,23 @@
+ 	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
+ 	elemType := sliceType.Elem()
+ 
+-	var foundErr error
+-	for iter.Next() {
++	var found []error
++	for idx := 0; iter.Next(); idx++ {
+ 		v := iter.Value()
+ 		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
+ 			// set nil value to pointer
+ 			sliceValue = reflect.Append(sliceValue, reflect.Zero(elemType))
+ 			continue
+ 		}
+-		dstValue, err := d.createDecodedNewValue(ctx, elemType, reflect.Value{}, v)
++		dstValue, err := d.below(ctx, Step{Index: idx, IsIndex: true}, elemType, reflect.Value{}, v)
+ 		if err != nil {
+-			if foundErr == nil {
+-				foundErr = err
+-			}
++			d.note(&found, err)
+ 			continue
+ 		}
+ 		sliceValue = reflect.Append(sliceValue, dstValue)
+ 	}
+ 	dst.Set(sliceValue)
+-	if foundErr != nil {
+-		return foundErr
+-	}
+-	return nil
++	return d.noted(found, nil)
+ }
+ 
+ func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
+@@ -1620,18 +4027,22 @@
+ 		return ErrExceededMaxDepth
+ 	}
+ 
+-	mapNode, err := d.getMapNode(src, isMerge(ctx))
++	mapIter, err := d.mapEntries(ctx, src, isMerge(ctx))
+ 	if err != nil {
+ 		return err
+ 	}
+-	mapIter := mapNode.MapRange()
+ 	if !mapIter.Next() {
+ 		return nil
+ 	}
++	ctx = mapIter.ctx
+ 	key := mapIter.Key()
+ 	value := mapIter.Value()
+ 	if key.IsMergeKey() {
+-		if err := d.decodeMapItem(withMerge(ctx), dst, value); err != nil {
++		mergeCtx, err := d.enterMerge(withMerge(ctx), value)
++		if err != nil {
++			return err
++		}
++		if err := d.decodeMapItem(mergeCtx, dst, value); err != nil {
+ 			return err
+ 		}
+ 		return nil
+@@ -1648,47 +4059,73 @@
+ 	return nil
+ }
+ 
+-func (d *Decoder) validateDuplicateKey(keyMap map[string]struct{}, key interface{}, keyNode ast.Node) error {
+-	k, ok := key.(string)
+-	if !ok {
++// validateDuplicateKey records key, the key of an entry of a mapping, in
++// keyMap, which holds the keys of the earlier entries of that mapping. A
++// key that keyMap holds is a duplicate key, at keyNode, unless the decoder
++// allows duplicate keys. The check compares the keys as Go values, so it
++// reaches a key of any comparable type, and it skips a key that a Go map
++// cannot hold.
++func (d *Decoder) validateDuplicateKey(keyMap map[interface{}]struct{}, key interface{}, keyNode ast.Node) error {
++	if !isComparable(key) {
+ 		return nil
+ 	}
+ 	if !d.allowDuplicateMapKey {
+-		if _, exists := keyMap[k]; exists {
+-			return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, k), keyNode.GetToken())
++		if _, exists := keyMap[key]; exists {
++			return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%v"`, key), keyNode.GetToken())
+ 		}
+ 	}
+-	keyMap[k] = struct{}{}
++	keyMap[key] = struct{}{}
+ 	return nil
+ }
+ 
+ func (d *Decoder) decodeMapSlice(ctx context.Context, dst *MapSlice, src ast.Node) error {
++	mapSlice := MapSlice{}
++	if err := d.fillMapSlice(ctx, &mapSlice, src, &mergedItems{}, 0); err != nil {
++		return err
++	}
++	*dst = mapSlice
++	return nil
++}
++
++// fillMapSlice sets the entries of src in mapSlice. Src belongs to the
++// mapping that num numbers in merged, and the entries set their items as
++// [mergedItems.set] does. The decoder writes the entries of each mapping
++// that a merge key of src brings in straight into mapSlice too, under
++// the part number of that mapping. So a key that a chain of merges
++// brings in costs the same however long the chain grows.
++func (d *Decoder) fillMapSlice(ctx context.Context, mapSlice *MapSlice, src ast.Node, merged *mergedItems, num int) error {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+ 		return ErrExceededMaxDepth
+ 	}
+ 
+-	mapNode, err := d.getMapNode(src, isMerge(ctx))
++	mapIter, err := d.mapEntries(ctx, src, isMerge(ctx))
+ 	if err != nil {
+ 		return err
+ 	}
+-	mapSlice := MapSlice{}
+-	mapIter := mapNode.MapRange()
+-	keyMap := map[string]struct{}{}
++	keyMap := map[interface{}]struct{}{}
+ 	for mapIter.Next() {
++		ctx := mapIter.ctx
+ 		key := mapIter.Key()
+ 		value := mapIter.Value()
+ 		if key.IsMergeKey() {
+-			var m MapSlice
+-			if err := d.decodeMapSlice(withMerge(ctx), &m, value); err != nil {
++			mergeCtx, err := d.enterMerge(withMerge(ctx), value)
++			if err != nil {
++				return err
++			}
++			parts, err := d.mergeParts(mergeCtx, value)
++			if err != nil {
+ 				return err
+ 			}
+-			for _, v := range m {
+-				if err := d.validateDuplicateKey(keyMap, v.Key, value); err != nil {
++			// A key that the merge brings in is not a duplicate key of
++			// the mapping, as in a decode into a map. A key of the
++			// mapping and a key of an earlier mapping of the merge win,
++			// as mergeParts describes.
++			for _, part := range parts {
++				if err := d.fillMapSlice(part.ctx, mapSlice, part.node.(ast.Node), merged, merged.newPart(*mapSlice)); err != nil {
+ 					return err
+ 				}
+-				mapSlice = append(mapSlice, v)
+ 			}
+ 			continue
+ 		}
+@@ -1703,94 +4140,144 @@
+ 		if err != nil {
+ 			return err
+ 		}
+-		mapSlice = append(mapSlice, MapItem{Key: k, Value: v})
++		merged.set(mapSlice, MapItem{Key: k, Value: v}, num)
+ 	}
+-	*dst = mapSlice
+ 	return nil
+ }
+ 
+ func (d *Decoder) decodeMap(ctx context.Context, dst reflect.Value, src ast.Node) error {
++	mapValue := reflect.MakeMap(dst.Type())
++	read, err := d.fillMap(ctx, mapValue, src, &mapFill[any]{}, 0)
++	if read {
++		dst.Set(mapValue)
++	}
++	return err
++}
++
++// fillMap sets the entries of src in mapValue. Src belongs to the mapping
++// that num numbers in fill, and the entries set only the keys that
++// [mapFill.takes] gives them. The decoder writes the entries of each
++// mapping that a merge key of src brings in straight into mapValue too,
++// under a number of its own. So a key that a chain of merges brings in
++// costs the same however long the chain grows. The read result reports
++// whether fillMap read every entry of src, also when it returns the
++// errors of the values of some of them.
++func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.Node, fill *mapFill[any], num int) (read bool, err error) {
+ 	d.stepIn()
+ 	defer d.stepOut()
+ 	if d.isExceededMaxDepth() {
+-		return ErrExceededMaxDepth
++		return false, ErrExceededMaxDepth
+ 	}
+ 
+-	mapNode, err := d.getMapNode(src, isMerge(ctx))
++	mapIter, err := d.mapEntries(ctx, src, isMerge(ctx))
+ 	if err != nil {
+-		return err
++		return false, err
+ 	}
+-	mapType := dst.Type()
+-	mapValue := reflect.MakeMap(mapType)
+ 	keyType := mapValue.Type().Key()
+ 	valueType := mapValue.Type().Elem()
+-	mapIter := mapNode.MapRange()
+-	keyMap := map[string]struct{}{}
+-	var foundErr error
++	keyMap := map[interface{}]struct{}{}
++	var found []error
+ 	for mapIter.Next() {
+ 		key := mapIter.Key()
+ 		value := mapIter.Value()
++		ctx := entryContext(mapIter.ctx, value)
+ 		if key.IsMergeKey() {
+-			if err := d.decodeMap(withMerge(ctx), dst, value); err != nil {
+-				return err
++			mergeCtx, err := d.enterMerge(withMerge(ctx), value)
++			if err != nil {
++				return false, d.noted(found, err)
+ 			}
+-			iter := dst.MapRange()
+-			for iter.Next() {
+-				if err := d.validateDuplicateKey(keyMap, iter.Key(), value); err != nil {
+-					return err
++			parts, err := d.mergeParts(mergeCtx, value)
++			if err != nil {
++				return false, d.noted(found, err)
++			}
++			// A key of the mapping and a key of an earlier mapping of the
++			// merge win, as mergeParts describes. A key of the mapping
++			// after the merge key replaces the merged key. With
++			// CollectErrors, the decoder reads every mapping of the merge
++			// before it stops at their errors.
++			failed := false
++			for _, part := range parts {
++				if _, err := d.fillMap(part.ctx, mapValue, part.node.(ast.Node), fill, fill.newPart()); err != nil {
++					if !d.collectErrors {
++						return false, d.noted(found, err)
++					}
++					d.note(&found, err)
++					failed = true
+ 				}
+-				mapValue.SetMapIndex(iter.Key(), iter.Value())
++			}
++			if failed {
++				return false, d.noted(found, nil)
+ 			}
+ 			continue
+ 		}
+ 
+-		k := d.createDecodableValue(keyType)
+-		if d.canDecodeByUnmarshaler(k) {
+-			if err := d.decodeByUnmarshaler(ctx, k, key); err != nil {
+-				return err
++		// The decoder decodes the node of an explicit key, and not the
++		// key with its "?". The parser also puts a "?" in front of a flow
++		// collection that is the implicit key of an entry of a flow
++		// collection.
++		keyNode := keyNodeOf(key)
++		k := d.createDecodableValue(keyType, keyNode)
++		// A key of a pointer type decodes as a pointer value does, so a
++		// null gives a nil pointer and an alias takes the pointer of its
++		// anchor, whether or not the type it points to decodes itself.
++		if keyType.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(k) {
++			if err := d.decodeKeyByUnmarshaler(ctx, k, keyNode); err != nil {
++				return false, d.noted(found, d.located(d.ownError(err, keyNode), Step{Key: d.keyName(ctx, keyNode), IsKey: true}))
+ 			}
+ 		} else {
+-			keyVal, err := d.createDecodedNewValue(ctx, keyType, reflect.Value{}, key)
++			keyVal, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode), IsKey: true}, keyType, k, keyNode)
+ 			if err != nil {
+-				return err
++				return false, d.noted(found, err)
+ 			}
+ 			k = keyVal
+ 		}
+ 
++		if k.IsValid() && !k.Comparable() {
++			// A Go map panics on a key that is not comparable, such as a
++			// sequence that an interface key holds.
++			typ := k.Type()
++			if k.Kind() == reflect.Interface {
++				typ = k.Elem().Type()
++			}
++			return false, d.noted(found, errors.ErrSyntax(
++				fmt.Sprintf("cannot use a key of type %s in a map of type %s", typ, mapValue.Type()),
++				keyNode.GetToken(),
++			))
++		}
+ 		if k.IsValid() {
+-			if err := d.validateDuplicateKey(keyMap, k.Interface(), key); err != nil {
+-				return err
++			if err := d.validateDuplicateKey(keyMap, k.Interface(), keyNode); err != nil {
++				return false, d.noted(found, err)
+ 			}
+ 		}
+ 		if valueType.Kind() == reflect.Ptr && value.Type() == ast.NullType {
+ 			// set nil value to pointer
+-			mapValue.SetMapIndex(k, reflect.Zero(valueType))
++			if takesValue(fill, mapValue, k, num) {
++				mapValue.SetMapIndex(k, reflect.Zero(valueType))
++			}
+ 			continue
+ 		}
+-		dstValue, err := d.createDecodedNewValue(ctx, valueType, reflect.Value{}, value)
++		dstValue, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode)}, valueType, reflect.Value{}, value)
+ 		if err != nil {
+-			if foundErr == nil {
+-				foundErr = err
+-			}
++			d.note(&found, err)
+ 		}
+ 		if !k.IsValid() {
+ 			// expect nil key
+-			mapValue.SetMapIndex(d.createDecodableValue(keyType), dstValue)
++			if k := d.createDecodableValue(keyType, keyNode); takesValue(fill, mapValue, k, num) {
++				mapValue.SetMapIndex(k, dstValue)
++			}
+ 			continue
+ 		}
+ 		if keyType.Kind() != k.Kind() {
+-			return errors.ErrSyntax(
++			return false, d.noted(found, errors.ErrSyntax(
+ 				fmt.Sprintf("cannot convert %q type to %q type", k.Kind(), keyType.Kind()),
+-				key.GetToken(),
+-			)
++				keyNode.GetToken(),
++			))
++		}
++		if takesValue(fill, mapValue, k, num) {
++			mapValue.SetMapIndex(k, dstValue)
+ 		}
+-		mapValue.SetMapIndex(k, dstValue)
+-	}
+-	dst.Set(mapValue)
+-	if foundErr != nil {
+-		return foundErr
+ 	}
+-	return nil
++	return true, d.noted(found, nil)
+ }
+ 
+ func (d *Decoder) fileToReader(file string) (io.Reader, error) {
+@@ -1902,12 +4389,25 @@
+ 	if d.allowDuplicateMapKey {
+ 		opts = append(opts, parser.AllowDuplicateMapKey())
+ 	}
++	if d.anyTagHandle {
++		opts = append(opts, parser.AnyTagHandle())
++	}
+ 	f, err := parser.ParseBytes(bytes, parseMode, opts...)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	normalizedFile := &ast.File{}
++	// The parser reads each directive as a document of its own. The %TAG
++	// lines of the directives before a document go to that document, and
++	// to no later document.
++	var docDirectives []string
++	var directives strings.Builder
+ 	for _, doc := range f.Docs {
++		directive, isDirective := doc.Body.(*ast.DirectiveNode)
++		if line, ok := tagDirectiveLine(directive); ok {
++			directives.WriteString(line)
++		}
++		d.noteHolders(doc.Body)
+ 		// try to decode ast.Node to value and map anchor value to anchorMap
+ 		v, err := d.nodeToValue(ctx, doc.Body)
+ 		if err != nil {
+@@ -1915,17 +4415,37 @@
+ 		}
+ 		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
+ 			normalizedFile.Docs = append(normalizedFile.Docs, doc)
++			docDirectives = append(docDirectives, directives.String())
+ 			cm := CommentMap{}
+ 			maps.Copy(cm, d.toCommentMap)
+ 			d.commentMaps = append(d.commentMaps, cm)
+ 		}
++		if !isDirective {
++			directives.Reset()
++		}
+ 		for k := range d.toCommentMap {
+ 			delete(d.toCommentMap, k)
+ 		}
+ 	}
++	d.docDirectives = docDirectives
+ 	return normalizedFile, nil
+ }
+ 
++// tagDirectiveLine returns the text of directive, ending in a line break,
++// when directive is a %TAG directive. It reports false for a "%TAG !!"
++// directive with the prefix "tag:yaml.org,2002:", which the text of an
++// unmarshaler leaves out, as coreSecondaryDirective explains.
++func tagDirectiveLine(directive *ast.DirectiveNode) (string, bool) {
++	if directive == nil || directive.Name == nil || directive.Name.GetToken().Value != "TAG" || len(directive.Values) != 2 {
++		return "", false
++	}
++	handle, prefix := directive.Values[0].GetToken().Value, directive.Values[1].GetToken().Value
++	if coreSecondaryDirective(handle, prefix) {
++		return "", false
++	}
++	return "%TAG " + handle + " " + prefix + "\n", true
++}
++
+ func (d *Decoder) isInitialized() bool {
+ 	return d.parsedFile != nil
+ }
+@@ -1951,6 +4471,7 @@
+ func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
+ 	d.decodeDepth = 0
+ 	d.anchorValueMap = make(map[string]reflect.Value)
++	d.anchorUnknown = nil
+ 	if len(d.parsedFile.Docs) == 0 {
+ 		// empty document.
+ 		dst := v.Elem()
+@@ -1968,8 +4489,9 @@
+ 	if len(d.commentMaps) > d.streamIndex {
+ 		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
+ 	}
++	d.directives = d.docDirectives[d.streamIndex]
+ 	if err := d.decodeValue(ctx, v.Elem(), body); err != nil {
+-		return err
++		return d.finish(err)
+ 	}
+ 	d.streamIndex++
+ 	return nil
+@@ -1991,6 +4513,7 @@
+ 	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
+ 		return ErrDecodeRequiredPointerType
+ 	}
++	d.stopped, d.path = nil, d.path[:0]
+ 	if d.isInitialized() {
+ 		if err := d.decode(ctx, rv); err != nil {
+ 			return err
+@@ -2017,17 +4540,20 @@
+ 	if rv.Type().Kind() != reflect.Ptr {
+ 		return ErrDecodeRequiredPointerType
+ 	}
++	d.stopped, d.path = nil, d.path[:0]
+ 	if !d.isInitialized() {
+ 		if err := d.decodeInit(ctx); err != nil {
+ 			return err
+ 		}
+ 	}
++	d.directives = d.nodeDirectives
++	d.noteHolders(node)
+ 	// resolve references to the anchor on the same file
+ 	if _, err := d.nodeToValue(ctx, node); err != nil {
+-		return err
++		return d.finish(err)
+ 	}
+ 	if err := d.decodeValue(ctx, rv.Elem(), node); err != nil {
+-		return err
++		return d.finish(err)
+ 	}
+ 	return nil
+ }
+--- a/format/format.go
++++ b/format/format.go
+@@ -7,13 +7,35 @@
+ 	"github.com/goccy/go-yaml/token"
+ )
+ 
+-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node) string {
++// FormatNodeWithResolvedAlias formats n with each alias written out as the
++// content of its anchor. The names in open are the anchors whose values hold
++// n. An alias to one of them, or to an anchor that the formatter is writing
++// out, reads as null, as the decoder reads it.
++//
++// The function key returns the key of anchorNodeMap and of open for the
++// anchor that an alias reads. An alias that key binds to a null node that
++// holds the token of the alias reads as null.
++//
++// The count budget, when it is not nil, holds the bytes that the formatter
++// may still write for aliases. The formatter takes the text of each alias
++// off the count, and writes no further alias once the count is below zero.
++//
++// The formatter reads every token of the parse of n once and keeps what it
++// read in origins, when origins is not nil. A caller that formats many nodes
++// of one parse hands in the same Origins each time.
++func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins) string {
+ 	tk := getFirstToken(n)
+ 	if tk == nil {
+ 		return ""
+ 	}
+-	formatter := newFormatter(tk, hasComment(n))
++	formatter := origins.formatter(tk, hasComment(n))
+ 	formatter.anchorNodeMap = anchorNodeMap
++	formatter.aliasKey = key
++	formatter.budget = budget
++	formatter.expanding = make(map[string]bool, len(open))
++	for name := range open {
++		formatter.expanding[name] = true
++	}
+ 	return formatter.format(n)
+ }
+ 
+@@ -187,6 +209,37 @@
+ 	existsComment    bool
+ 	tokenToOriginMap map[*token.Token]string
+ 	anchorNodeMap    map[string]ast.Node
++	expanding        map[string]bool
++	aliasKey         func(*ast.AliasNode) string
++	budget           *int
++}
++
++// Origins holds the text that a [Formatter] writes for each token of the
++// parses it has read.
++type Origins struct {
++	texts map[*token.Token]string
++}
++
++// formatter returns a Formatter for the parse that holds tk. It reads the
++// tokens of that parse only when o does not hold them yet.
++func (o *Origins) formatter(tk *token.Token, existsComment bool) *Formatter {
++	if o == nil {
++		return newFormatter(tk, existsComment)
++	}
++	if _, held := o.texts[tk]; !held {
++		read := newFormatter(tk, existsComment).tokenToOriginMap
++		if o.texts == nil {
++			o.texts = make(map[*token.Token]string, len(read))
++		}
++		for t, text := range read {
++			o.texts[t] = text
++		}
++		// A comment token has no text of its own in the map.
++		if _, held := o.texts[tk]; !held {
++			o.texts[tk] = read[tk]
++		}
++	}
++	return &Formatter{existsComment: existsComment, tokenToOriginMap: o.texts}
+ }
+ 
+ func newFormatter(tk *token.Token, existsComment bool) *Formatter {
+@@ -404,10 +457,26 @@
+ 
+ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
+ 	if f.anchorNodeMap != nil {
+-		anchorName := n.Value.GetToken().Value
++		anchorName := f.aliasKey(n)
+ 		node := f.anchorNodeMap[anchorName]
++		if null, ok := node.(*ast.NullNode); ok && null.Token == n.Start {
++			org := f.origin(n.Start)
++			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null"
++		}
++		if node != nil && f.expanding[anchorName] {
++			org := f.origin(n.Start)
++			return org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null"
++		}
++		if node != nil && f.budget != nil && *f.budget < 0 {
++			return ""
++		}
+ 		if node != nil {
++			f.expanding[anchorName] = true
+ 			formatted := f.formatNode(node)
++			delete(f.expanding, anchorName)
++			if f.budget != nil {
++				*f.budget -= len(formatted)
++			}
+ 			// If formatted text contains newline characters, indentation needs to be considered.
+ 			if strings.Contains(formatted, "\n") {
+ 				// If the first character is not a newline, the first line should be output without indentation.

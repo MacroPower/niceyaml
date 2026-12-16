@@ -70,75 +70,75 @@ type parsedInput struct {
 var parsedInputs = map[string]parsedInput{
 	// "[: empty key]": the parser copy reads a pair with an empty key.
 	"empty-implicit-key-in-single-pair-flow-sequences": {
-		patch:   "11-empty-key-in-flow-sequence",
+		patch:   "01-flow-and-explicit-keys",
 		decodes: true,
 	},
 	// "? - Detroit Tigers\n  - Chicago cubs\n:": the parser copy reads the
 	// block sequence as the node of an explicit key.
 	"spec-example-2-11-mapping-between-sequences": {
-		patch:   "34-block-sequence-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// "complex1:\n  ? - a\n": the parser copy reads the block sequence as
 	// the node of an explicit key.
 	"various-combinations-of-explicit-block-mappings": {
-		patch:   "34-block-sequence-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// "? # lala\n - seq1\n: # lala": the parser copy reads the block
 	// sequence below the "?" as the node of an explicit key.
 	"various-trailing-comments": {
-		patch:   "34-block-sequence-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// The same key as in the other input.
 	"various-trailing-comments-1-3": {
-		patch:   "34-block-sequence-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// Spec example 8.19 holds the explicit key of the compact mapping
 	// "earth: blue". The parser copy reads that mapping as the node of the
 	// key.
 	"spec-example-8-19-compact-block-mappings": {
-		patch:   "45-compact-mapping-key-in-block-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// "? []: x": the parser copy reads the flow sequence as the first key
 	// of a compact mapping in the node of the explicit key. So it decodes
 	// {{[]: x}: null}.
 	"question-mark-edge-cases/01": {
-		patch:   "76-flow-collection-key-of-compact-mapping-in-explicit-key",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// "{a: [b, c], [d, e]: f}": the parser copy reads a flow collection at
 	// the start of an entry of a flow mapping as a key.
 	"flow-sequence-in-flow-mapping": {
-		patch:   "20-flow-collection-implicit-key",
+		patch:   "01-flow-and-explicit-keys",
 		decodes: true,
 	},
 	// "{ &a [a, &b b]: *b, *a: [c, *b, d]}": the parser copy reads the
 	// anchored flow sequence as a key. The keys &a [a, &b b] and *a are
 	// one node, so the copy refuses them as a duplicate key.
 	"aliases-in-flow-objects": {
-		patch: "20-flow-collection-implicit-key",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at the
 	// start of an entry of a flow sequence on its line. The parser copy
 	// reads the collection as the key of a single pair.
 	"nested-implicit-complex-keys": {
-		patch:   "20-flow-collection-implicit-key",
+		patch:   "01-flow-and-explicit-keys",
 		decodes: true,
 	},
 	// "{foo\n: bar}": the parser copy reads a plain key of a flow mapping
 	// on a line above its ":".
 	"flow-mapping-colon-on-line-after-key/02": {
-		patch:   "22-implicit-key-above-colon-in-flow-mapping",
+		patch:   "01-flow-and-explicit-keys",
 		decodes: true,
 	},
 	// "k: {\n k\n :\n v\n }": the parser copy reads the plain key of the
 	// flow mapping on a line above its ":".
 	"flow-collections-over-many-lines/01": {
-		patch:   "22-implicit-key-above-colon-in-flow-mapping",
+		patch:   "01-flow-and-explicit-keys",
 		decodes: true,
 	},
 	// "k: {\nk\n:\nv\n}": YAML refuses the lines of the flow mapping at
@@ -147,26 +147,26 @@ var parsedInputs = map[string]parsedInput{
 	// Go-yaml's lexer does not check that column, and go-yaml refuses the
 	// key on the line above its ":".
 	"flow-collections-over-many-lines/00": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	// "[flow]: block": the parser copy reads a flow collection that starts
 	// a block entry as the implicit key of a pair of a block mapping when a
 	// ":" follows it on its line.
 	"implicit-flow-mapping-key-on-one-line": {
-		patch:   "44-flow-collection-implicit-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// "&mapping\n&key [ &item a, b, c ]: value": the parser copy reads the
 	// anchored flow sequence as the key of the anchored mapping.
 	"mapping-key-and-flow-sequence-item-anchors": {
-		patch:   "44-flow-collection-implicit-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// "{ first: Sammy, last: Sosa }:": the parser copy reads the flow
 	// mapping as the key of a pair whose value is the block mapping below
 	// it.
 	"spec-example-6-12-separation-spaces": {
-		patch:   "44-flow-collection-implicit-key-in-block-mapping",
+		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
 	},
 	// "? &a a\n: &b b\n: *a": the parser copy reads the second ":" as the
@@ -174,63 +174,63 @@ var parsedInputs = map[string]parsedInput{
 	// Go-yaml reads "&b b" as the key of that ":", and its decoder decodes
 	// {a: {b: a}}.
 	"aliases-in-explicit-block-mapping": {
-		patch:           "68-empty-key-in-block-mapping",
+		patch:           "08-empty-and-compact-keys",
 		decodes:         true,
 		upstreamDecodes: true,
 	},
 	// `%YAML 1.2\n%YAML 1.2\n---`: the parser copy refuses the second
 	// %YAML directive. Go-yaml refuses the first directive.
 	"duplicate-yaml-directive": {
-		patch: "50-directives-before-header",
+		patch: "06-document-markers",
 	},
 	// "- !!str\n-\n  !!null : a": the parser copy gives the tag of the
 	// first entry its default value, and it decodes the key "!!null" on
 	// the line below the second "-" as null. Go-yaml refuses the second
 	// "-" as the content of the tag.
 	"tags-on-empty-scalars": {
-		patch:   "64-empty-scalar-tag-in-block-collection",
+		patch:   "07-verbatim-tags-and-tag-directives",
 		decodes: true,
 	},
 	// "plain key: in-line value\n: # Both empty": the parser copy reads a
 	// ":" without a key on its line as the start of a pair with an empty
 	// key.
 	"spec-example-8-18-implicit-block-mapping-entries": {
-		patch:   "68-empty-key-in-block-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// ":\n\n\n": the same reading, with a ":" that opens the input.
 	"empty-lines-at-end-of-document": {
-		patch:   "68-empty-key-in-block-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// ":": the same reading as in empty-lines-at-end-of-document.
 	"single-character-streams/01": {
-		patch:   "68-empty-key-in-block-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// "- :": the same reading in an entry of a block sequence.
 	"syntax-character-edge-cases/00": {
-		patch:   "68-empty-key-in-block-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// ": a\n: b": the parser copy reads two pairs with an empty key, and it
 	// refuses the second null key as a repeat of the first. Go-yaml refuses
 	// the first ":".
 	"block-mapping-with-missing-keys": {
-		patch: "68-empty-key-in-block-mapping",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "key: &x\n!!map\n  a: b": the parser copy gives the anchor a null. It
 	// refuses the tag at the column of the key as a node that does not
 	// start a pair. Go-yaml refuses the tag in the value of the key.
 	"node-anchor-not-indented": {
-		patch: "132-node-at-key-column-below-empty-properties",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "--- !prefix!B": the %TAG directive of the input declares "!prefix!"
 	// only for the first document. The parser copy refuses the undeclared
 	// handle of the second document. Go-yaml reads a local tag, and its
 	// decoder decodes three mappings.
 	"tag-shorthand-used-in-documents-but-only-defined-in-the-first": {
-		patch:           "148-undeclared-tag-handle",
+		patch:           "10-undeclared-handles-and-anchors",
 		upstreamDecodes: true,
 	},
 	// "implicit: entry,\n?\n}": the parser copy reads the "?" before a
@@ -238,7 +238,7 @@ var parsedInputs = map[string]parsedInput{
 	// it decodes the key null. Go-yaml's lexer reads that "?" as a plain
 	// scalar, and go-yaml decodes the key "?".
 	"spec-example-7-16-flow-mapping-entries": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		decodes:         true,
 		upstreamDecodes: true,
 	},
@@ -248,51 +248,51 @@ var parsedInputs = map[string]parsedInput{
 	// lexer reads that "?" as a plain scalar, and go-yaml refuses the "-"
 	// after it.
 	"zero-indented-sequences-in-explicit-mapping-keys": {
-		patch:   "327-scanner-tokens",
+		patch:   "11-scanner-tokens",
 		decodes: true,
 	},
 	// "- ? : x": both decoders refuse the input at the same token. The
 	// snippet of the error of the copy keeps the space between the "-"
 	// and the "?". Go-yaml's lexer leaves that space out of its tokens.
 	"question-mark-edge-cases/00": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	// "-\n  ? &d\n-\n  ? &e\n  : &a": the parser copy gives the anchor
 	// "&a" at the end of the input a null, where go-yaml refuses the
 	// anchor.
 	"anchors-on-empty-scalars": {
-		patch:   "254-anchor-without-value-at-end-of-document",
+		patch:   "10-undeclared-handles-and-anchors",
 		decodes: true,
 	},
 	// "key1: &alias value1\n&b *alias : value2": both decoders refuse the
 	// alias key. The snippet of the error of the copy keeps the space
 	// before the ":". Go-yaml's lexer leaves that space out of its tokens.
 	"anchor-and-alias-as-mapping-key": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	// "? -\n:\t": both decoders refuse the tab. The snippet of the error
 	// of the copy shows the ":" on its own line. Go-yaml shows it on the
 	// line of the "?".
 	"tabs-in-various-contexts/007": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	// Both decoders refuse the tab of "? Key:\n:\tkey". The snippet of the
 	// error of the copy shows the second ":" on its own line. Go-yaml
 	// shows it on the line of the "?".
 	"tabs-in-various-contexts/009": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	// "{\n  ? Foo :,\n  : bar,\n}": the parser copy reads the ":" after
 	// the "," as a pair with an empty key. Go-yaml refuses the ":".
 	"spec-example-7-3-completely-empty-flow-nodes": {
-		patch:   "212-empty-key-in-flow-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// "{\n key: value, : empty key\n}" and "{ : }": the parser copy reads
 	// the ":" after the "," and the ":" after the "{" as pairs with empty
 	// keys. Go-yaml refuses the first of them.
 	"empty-keys-in-block-and-flow-mapping": {
-		patch:   "212-empty-key-in-flow-mapping",
+		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
 	// The scanner of internal/yamlscan refuses each of these inputs at
@@ -300,64 +300,64 @@ var parsedInputs = map[string]parsedInput{
 	// names the token of a fault in a quoted scalar or a tag, where
 	// go-yaml names the rune of the fault, as in "---\n\"\\.\"".
 	"double-quoted-scalar-with-escaped-single-quote": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"invalid-document-end-marker-in-single-quoted-string": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"invalid-document-start-marker-in-doublequoted-tring": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"invalid-escape-in-double-quoted-string": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"invalid-tabs-as-indendation-in-a-mapping": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"invalid-tag": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"multiline-unidented-double-quoted-block-key": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"scalar-doc-with-in-content/01": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-in-various-contexts/000": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-in-various-contexts/004": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-in-various-contexts/005": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-in-various-contexts/006": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-in-various-contexts/008": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-that-look-like-indentation/01": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	"tabs-that-look-like-indentation/06": {
-		patch: "327-scanner-tokens",
+		patch: "11-scanner-tokens",
 	},
 	// The scanner reads each of these inputs as YAML does, and go-yaml's
 	// lexer refuses them: a pair after a quoted key without a blank before
 	// its value, as in "[ \"JSON like\":adjacent ]", a block scalar at
 	// the root that holds a line at column 0, and a line of only a tab.
 	"single-pair-implicit-entries": {
-		patch:   "327-scanner-tokens",
+		patch:   "11-scanner-tokens",
 		decodes: true,
 	},
 	"spec-example-9-3-bare-documents": {
-		patch:   "327-scanner-tokens",
+		patch:   "11-scanner-tokens",
 		decodes: true,
 	},
 	"tabs-that-look-like-indentation/04": {
-		patch:   "327-scanner-tokens",
+		patch:   "11-scanner-tokens",
 		decodes: true,
 	},
 	// The scanner refuses each of these inputs, as YAML does, and go-yaml
@@ -365,39 +365,39 @@ var parsedInputs = map[string]parsedInput{
 	// before a flow indicator, a "," in a tag, and a line of a flow
 	// collection or a quoted scalar at the column of its block node.
 	"comment-without-whitespace-after-doublequoted-scalar": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"dash-in-flow-sequence": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"invalid-comma-in-tag": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"invalid-comment-after-comma": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"invalid-comment-after-end-of-flow-sequence": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"plain-dashes-in-flow-sequence": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"tabs-in-various-contexts/003": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"wrong-indented-flow-sequence": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 	"wrong-indented-multiline-quoted-scalar": {
-		patch:           "327-scanner-tokens",
+		patch:           "11-scanner-tokens",
 		upstreamDecodes: true,
 	},
 }

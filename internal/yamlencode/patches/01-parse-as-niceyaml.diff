@@ -8,12 +8,21 @@
  	"github.com/goccy/go-yaml/printer"
  	"github.com/goccy/go-yaml/token"
  )
-@@ -258,7 +257,7 @@
+@@ -258,16 +257,7 @@
  }
  
  func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
 -	f, err := parser.ParseBytes(doc, 0)
-+	f, err := parseDocument(doc)
- 	if err != nil {
- 		return nil, err
- 	}
+-	if err != nil {
+-		return nil, err
+-	}
+-	for _, docNode := range f.Docs {
+-		if docNode.Body != nil {
+-			return docNode.Body, nil
+-		}
+-	}
+-	return nil, nil
++	return ParseDocument(doc)
+ }
+ 
+ func (e *Encoder) isInvalidValue(v reflect.Value) bool {

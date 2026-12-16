@@ -1,0 +1,318 @@
+--- a/decode.go
++++ b/decode.go
+@@ -1450,7 +1450,7 @@
+ 		d.addSequenceNodeCommentToMap(sequence)
+ 		return
+ 	}
+-	commentGroup := node.GetComment()
++	commentGroup := parser.ValueComment(node)
+ 	if commentGroup == nil {
+ 		return
+ 	}
+@@ -1528,9 +1528,9 @@
+ 			footCommentPath = n.FootComment.GetPath()
+ 		}
+ 	case *ast.MappingValueNode:
+-		footComment = n.FootComment
+-		if n.FootComment != nil {
+-			footCommentPath = n.FootComment.GetPath()
++		footComment = parser.ValueFootComment(n)
++		if footComment != nil {
++			footCommentPath = footComment.GetPath()
+ 		}
+ 	}
+ 	if footComment == nil {
+--- a/format/format.go
++++ b/format/format.go
+@@ -9,6 +9,8 @@
+ 	"github.com/goccy/go-yaml/ast"
+ 	"github.com/goccy/go-yaml/token"
+ 
++	"go.jacobcolvin.com/niceyaml/internal/blankline"
++	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+ 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+@@ -113,10 +115,11 @@
+ 
+ // heldComment returns the comment whose token is tk, when n holds it or
+ // the node under the anchors and the tags of n holds it, or nil. The name
+-// of an anchor or an alias can hold it too.
++// of an anchor or an alias can hold it too. A node holds the comments
++// that the parser moved off it, as yamlparse.ValueComment gives them.
+ func heldComment(n ast.Node, tk *token.Token) *ast.CommentNode {
+ 	for n != nil {
+-		if g := n.GetComment(); g != nil {
++		if g := yamlparse.ValueComment(n); g != nil {
+ 			for _, cm := range g.Comments {
+ 				if cm != nil && cm.Token == tk {
+ 					return cm
+@@ -171,21 +174,21 @@
+ 	case *ast.DocumentNode:
+ 		return hasComment(nn.Body, skip)
+ 	case *ast.NullNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.BoolNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.IntegerNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.FloatNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.StringNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.InfinityNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.NanNode:
+-		return holdsComment(nn.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip)
+ 	case *ast.LiteralNode:
+-		return holdsComment(nn.Comment, skip) || nn.Value != nil && holdsComment(nn.Value.Comment, skip)
++		return holdsComment(yamlparse.ValueComment(nn), skip) || nn.Value != nil && holdsComment(nn.Value.Comment, skip)
+ 	case *ast.DirectiveNode:
+ 		if holdsComment(nn.Comment, skip) {
+ 			return true
+@@ -205,7 +208,7 @@
+ 			return true
+ 		}
+ 		for _, value := range nn.Values {
+-			if holdsComment(value.Comment, skip) || value.FootComment != nil {
++			if holdsComment(value.Comment, skip) || yamlparse.ValueFootComment(value) != nil {
+ 				return true
+ 			}
+ 			if hasComment(value.Key, skip) {
+@@ -546,18 +549,48 @@
+ 	// The anchors before tk are properties of the node of tk, so the token
+ 	// before them gives the indent.
+ 	prev := beforeAnchors(tk)
++	// A line comment after a key's ":", a "?", a dash, a "---", or an
++	// anchor leaves the value on a line below. That token gives the indent
++	// of the value, as it does without the comment. The loop stops at a
++	// comment that starts its own line, because the formatter writes such
++	// a comment above a block scalar after its header.
++	for prev != nil && prev.Type == token.CommentType && prev.Prev != nil &&
++		prev.Prev.Position.Line == prev.Position.Line {
++		prev = beforeAnchors(prev)
++	}
++	// Some nodes have no key's ":", "?", dash, or "---" before their
++	// anchors, as at the root. An anchor left of tk then gives the indent
++	// in place of the column of tk. The node without its anchors takes the
++	// indent of its first token in the same way. An anchor on a line above,
++	// right of tk, leaves the column of tk.
++	for p := tk.Prev; p != prev; p = p.Prev {
++		if p.Type == token.AnchorType {
++			defaultIndent = min(defaultIndent, p.Position.Column-1)
++		}
++	}
+ 	if prev == nil {
+ 		return defaultIndent
+ 	}
+ 
++	// --- value
++	// ^
++	// prev
++	if prev.Type == token.DocumentHeaderType {
++		// The root node of a document takes its indent from the "---" on
++		// its line.
++		return prev.Position.Column - 1
++	}
++
+ 	// key: value
+ 	//    ^
+ 	//   prev
+ 	if prev.Type == token.MappingValueType {
+ 		// If the current token is the value in the mapping-value,
+ 		// the indent is calculated from the column value of the key two steps back.
+-		if prev.Prev == nil {
+-			return defaultIndent
++		if prev.Prev == nil || prev.Prev.Position.Line != prev.Position.Line {
++			// The ":" of an explicit key starts its line, as in
++			// "? k\n: |", so the ":" gives the indent of the value.
++			return prev.Position.Column - 1
+ 		}
+ 		// The anchors and the tags of the key sit left of it on its line.
+ 		// The first of them gives the column of the key.
+@@ -1109,41 +1142,57 @@
+ 	return f.origin(n.Start) + f.formatNode(n.Body) + f.origin(n.End)
+ }
+ 
++// formatNull writes n, a null. Each formatter of a scalar or a block
++// scalar writes the comments that the parser moved off the node to the
++// foot comment of the pair, as yamlparse.ValueComment gives them.
++// formatMappingValue leaves them out of that foot comment.
+ func (f *Formatter) formatNull(n *ast.NullNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatString(n *ast.StringNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatInteger(n *ast.IntegerNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatFloat(n *ast.FloatNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatBool(n *ast.BoolNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatInfinity(n *ast.InfinityNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ func (f *Formatter) formatNan(n *ast.NanNode) string {
+-	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
++	return f.origin(n.Token) + f.formatCommentGroup(yamlparse.ValueComment(n))
+ }
+ 
+ // formatLiteral writes n, a block scalar. When the parser gives n the
+ // comment of the colon above it, as colonComment describes, the value of n
+ // holds the comments that n held. The formatter writes them after the
+ // comments of n.
++//
++// niceyaml: the parse of internal/docparse indents the empty lines at the
++// end of a block scalar with the keep indicator "+". Go-yaml's printer
++// then writes them. The last of them stays bare when the printer writes
++// a blank line after the scalar. The formatter writes each of those lines
++// bare, so the text of the scalar does not depend on its place.
+ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
+-	return f.origin(n.Start) + f.formatCommentGroup(n.Comment) +
+-		f.formatCommentGroup(n.Value.Comment) + f.origin(n.Value.Token)
++	content := f.origin(n.Value.Token)
++	if strings.Contains(n.Start.Value, "+") {
++		if indent, ok := blankline.Indent(n.Value.Token.Origin, n.Value.Value); ok {
++			content = blankline.Bare(content, indent)
++		}
++	}
++	return f.origin(n.Start) + f.formatCommentGroup(yamlparse.ValueComment(n)) +
++		f.formatCommentGroup(n.Value.Comment) + content
+ }
+ 
+ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
+@@ -1183,7 +1232,7 @@
+ 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && !hasColon(n) {
+ 		head := f.formatCommentGroup(n.Comment)
+ 		key, value := f.formatKeyWithoutColon(n, explicit)
+-		return head + f.pairText(n, key, value) + f.formatCommentGroup(n.FootComment)
++		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 	}
+ 	var above []*ast.CommentNode
+ 	if hasColon(n) {
+@@ -1222,7 +1271,7 @@
+ 			value = f.colonTail(n) + value
+ 		}
+ 		return f.formatCommentGroup(n.Comment) + f.pairText(n, key, value) +
+-			f.formatCommentGroup(n.FootComment)
++			f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 	}
+ 	head := f.formatCommentGroup(n.Comment)
+ 	key := f.formatKey(n, above)
+@@ -1236,7 +1285,7 @@
+ 				}
+ 			}
+ 			return head + strings.TrimSuffix(key, c) + ": null " + strings.TrimLeft(c, " \t") +
+-				f.formatCommentGroup(n.FootComment)
++				f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 		}
+ 		if c == "" {
+ 			trimmed := strings.TrimRight(key, " \t\r\n")
+@@ -1245,7 +1294,7 @@
+ 				colon = " :"
+ 			}
+ 			return head + trimmed + colon + f.formatNode(n.Value) + key[len(trimmed):] +
+-				f.formatCommentGroup(n.FootComment)
++				f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ 		}
+ 	}
+ 	if g := n.Key.GetComment(); g != nil && f.tagKeyAboveColon(n) {
+@@ -1313,7 +1362,7 @@
+ 	} else {
+ 		value = f.colonTail(n) + value
+ 	}
+-	return head + f.pairText(n, key+colonText(n), value) + f.formatCommentGroup(n.FootComment)
++	return head + f.pairText(n, key+colonText(n), value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
+ }
+ 
+ // colonText returns the text of the colon of n without the text after the
+@@ -1615,6 +1664,11 @@
+ 		v.f.holdGroup(nn.FootComment)
+ 	case *ast.MappingValueNode:
+ 		v.f.holdGroup(nn.FootComment)
++	case *ast.NullNode, *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.StringNode,
++		*ast.InfinityNode, *ast.NanNode, *ast.LiteralNode:
++		// A walk of a scalar alone does not reach the comments that the
++		// parser moved off the scalar to the foot comment of its pair.
++		v.f.holdGroup(yamlparse.ValueComment(nn))
+ 	case *ast.SequenceNode:
+ 		v.f.holdGroup(nn.FootComment)
+ 		for _, g := range nn.ValueHeadComments {
+@@ -3297,7 +3351,9 @@
+ // anchor after it, on the line of the node. The anchor goes before the
+ // tag, as joinTagNode writes them.
+ // The lines that held them stay, with their comments, so the text keeps
+-// its line count, as formatAnchor does for an anchor before the tag.
++// its line count, as formatAnchor does for an anchor before the tag. The
++// parser gives a comment line between the tag and the anchor to the
++// anchor, so the formatter writes it before the line of the anchor.
+ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
+ 	tag := f.propOrigin(n.Start)
+ 	tagComment := f.tagLineComment(n)
+@@ -3310,13 +3366,14 @@
+ 	value := n.Value
+ 	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
+ 		name := "&" + a.Name.GetToken().Value
++		head := f.headComment(a.Comment, a.Start)
+ 		anchor := f.origin(a.Start) + f.propOrigin(a.Name.GetToken())
+ 		comment := f.formatCommentGroup(a.Name.GetComment())
+ 		j := strings.Index(anchor, name)
+ 		if j < 0 {
+-			return tag + tagComment + anchor + comment + f.formatNode(a.Value)
++			return tag + tagComment + head + anchor + comment + f.formatNode(a.Value)
+ 		}
+-		layout += cutProp(anchor, j, name) + comment
++		layout += head + cutProp(anchor, j, name) + comment
+ 		props = name + " " + props
+ 		value = a.Value
+ 	}
+@@ -3355,7 +3412,7 @@
+ func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
+ 	tag := f.propOrigin(n.Start)
+ 	trimmed := strings.TrimRight(tag, " \t\r\n")
+-	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
++	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+ }
+ 
+ // tagDefault reports whether n is the value that the parser gives a
+@@ -3714,7 +3771,7 @@
+ 		name := f.propOrigin(n.Name.GetToken())
+ 		trimmed := strings.TrimRight(name, " \t\r\n")
+ 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
+-			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
++			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+ 	}
+ 	anchor := f.origin(n.Start) + f.propOrigin(n.Name.GetToken())
+ 	comment := f.formatCommentGroup(n.Name.GetComment())
+@@ -4128,7 +4185,7 @@
+ 	if n.Value == nil {
+ 		return nil
+ 	}
+-	return f.lineComment(n.Value.GetComment(), n.Value.GetToken())
++	return f.lineComment(yamlparse.ValueComment(n.Value), n.Value.GetToken())
+ }
+ 
+ // lineComment returns the comments of g that the formatter has not moved

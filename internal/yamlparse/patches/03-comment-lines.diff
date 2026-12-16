@@ -1,0 +1,939 @@
+--- a/context.go
++++ b/context.go
+@@ -16,6 +16,9 @@
+ 	// of a flow mapping. A line break can stand between such a key and its
+ 	// ":", as in "{a\n: b}".
+ 	flowMapKey bool
++	// implicitKey reports that the parse reads the node of an implicit
++	// key, the first token of the group of the key and its ":".
++	implicitKey bool
+ }
+ 
+ type tokenRef struct {
+@@ -120,6 +123,14 @@
+ 	return &ctx
+ }
+ 
++// withImplicitKey returns a copy of c that reads the node of an implicit
++// key.
++func (c *context) withImplicitKey() *context {
++	ctx := *c
++	ctx.implicitKey = true
++	return &ctx
++}
++
+ func newContext() *context {
+ 	return &context{
+ 		path: "$",
+--- a/node.go
++++ b/node.go
+@@ -11,6 +11,9 @@
+ func newMappingNode(ctx *context, tk *Token, isFlow bool, values ...*ast.MappingValueNode) (*ast.MappingNode, error) {
+ 	node := ast.Mapping(tk.RawToken(), isFlow, values...)
+ 	node.SetPath(ctx.path)
++	if err := setLineComment(ctx, node, tk); err != nil {
++		return nil, err
++	}
+ 	return node, nil
+ }
+ 
+@@ -23,22 +26,122 @@
+ 		if err := setLineComment(ctx, value, colonTk); err != nil {
+ 			return nil, err
+ 		}
+-		// set line comment by colonTk or entryTk.
+-		if err := setLineComment(ctx, value, entryTk); err != nil {
++	} else if target := colonCommentTarget(ctx, key, value); target != nil && colonTk.LineComment != nil {
++		// niceyaml: go-yaml writes the comment of the key before the ":"
++		// when it writes the value on the line of the key. So the comment
++		// of the ":" goes to the node of the value that go-yaml writes
++		// last on that line, ahead of the comments that node holds.
++		if err := setColonComment(ctx, target, colonTk); err != nil {
+ 			return nil, err
+ 		}
+ 	} else {
+ 		if err := setLineComment(ctx, key, colonTk); err != nil {
+ 			return nil, err
+ 		}
+-		// set line comment by colonTk or entryTk.
+-		if err := setLineComment(ctx, key, entryTk); err != nil {
+-			return nil, err
+-		}
++	}
++	// niceyaml: the comment after the "," of a flow mapping stands before
++	// the pair after it, so it goes to the pair. On the value or the key,
++	// the printer and the formatter write it after the node, and it
++	// replaces the comment that the node holds.
++	if err := setLineComment(ctx, node, entryTk); err != nil {
++		return nil, err
+ 	}
+ 	return node, nil
+ }
+ 
++// setColonComment gives target the line comment of colonTk, the ":" of a
++// pair whose value starts on a later line. The comment goes before the
++// comments that target holds. A block scalar writes its comment group on
++// the line of its indicator, one comment after another, so a second
++// comment there would start a line between the indicator and the content.
++// So a block scalar holds only the comment of the ":", and its value takes
++// the comments that the block scalar held.
++func setColonComment(ctx *context, target ast.Node, colonTk *Token) error {
++	toks := []*token.Token{colonTk.LineComment}
++	if lit, ok := target.(*ast.LiteralNode); ok {
++		if g := lit.GetComment(); g != nil {
++			if err := lit.Value.SetComment(g); err != nil {
++				return err
++			}
++		}
++	} else if g := target.GetComment(); g != nil {
++		for _, c := range g.Comments {
++			toks = append(toks, c.Token)
++		}
++	}
++	comment := ast.CommentGroup(toks)
++	comment.SetPath(ctx.path)
++	return target.SetComment(comment)
++}
++
++// colonCommentTarget returns the node that takes the line comment of the
++// ":" of a pair whose value starts on a later line, or nil when the key
++// keeps that comment. Go-yaml writes a scalar value, and a value under an
++// anchor or a tag, on the line of the key and the ":". The key writes its
++// comment before the ":", so the node of such a value that go-yaml writes
++// last on that line takes the comment instead. That node is the scalar,
++// the header of a block scalar, the name of an alias, or a flow collection
++// under an anchor or a tag. Go-yaml writes a flow collection at the indent
++// of the key or left of it on the line of the key too. Below an anchor,
++// the name of the anchor takes the comment of a block collection. Below a
++// tag, the tag takes it, and go-yaml does not write it. Go-yaml writes the
++// comment of the key after the ":" for a block collection, and for a flow
++// collection on a deeper line, so the key keeps it there. The key keeps it
++// in a flow collection, and for an explicit key, too.
++func colonCommentTarget(ctx *context, key ast.MapKeyNode, value ast.Node) ast.Node {
++	if ctx.isFlow {
++		return nil
++	}
++	if _, explicit := key.(*ast.MappingKeyNode); explicit {
++		return nil
++	}
++	n, props := value, false
++	for {
++		switch v := n.(type) {
++		case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
++			*ast.NullNode, *ast.InfinityNode, *ast.NanNode, *ast.LiteralNode:
++			return n
++		case *ast.MappingNode, *ast.SequenceNode:
++			if isBlockStyle(n) {
++				return nil
++			}
++			if props || n.GetToken().Position.IndentLevel <= key.GetToken().Position.IndentLevel {
++				return n
++			}
++			return nil
++		case *ast.AliasNode:
++			return v.Value
++		case *ast.AnchorNode:
++			if v.Value == nil || isBlockStyle(v.Value) {
++				return v.Name
++			}
++			n, props = v.Value, true
++		case *ast.TagNode:
++			if v.Value == nil || isBlockStyle(v.Value) {
++				return v
++			}
++			n, props = v.Value, true
++		default:
++			return nil
++		}
++	}
++}
++
++// isBlockStyle reports whether n itself is a block mapping, a block
++// sequence, or a pair of a block mapping. Unlike isBlockCollection, it
++// does not look past an anchor or a tag.
++func isBlockStyle(n ast.Node) bool {
++	switch v := n.(type) {
++	case *ast.MappingNode:
++		return !v.IsFlowStyle
++	case *ast.SequenceNode:
++		return !v.IsFlowStyle
++	case *ast.MappingValueNode:
++		return !v.IsFlowStyle
++	}
++	return false
++}
++
+ func newMappingKeyNode(ctx *context, tk *Token) (*ast.MappingKeyNode, error) {
+ 	node := ast.MappingKey(tk.RawToken())
+ 	node.SetPath(ctx.path)
+@@ -238,6 +341,22 @@
+ 	return nil
+ }
+ 
++// addLineComment appends the line comment of tk to the comment group of
++// node. The group thus keeps a comment that node already holds, such as
++// the one after the "[" of a flow sequence. It calls setLineComment when
++// node does not hold a group.
++func addLineComment(ctx *context, node ast.Node, tk *Token) error {
++	if tk == nil || tk.LineComment == nil {
++		return nil
++	}
++	group := node.GetComment()
++	if group == nil {
++		return setLineComment(ctx, node, tk)
++	}
++	group.Comments = append(group.Comments, ast.Comment(tk.LineComment))
++	return nil
++}
++
+ func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
+ 	if cm == nil {
+ 		return nil
+--- a/parser.go
++++ b/parser.go
+@@ -171,6 +171,10 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	// niceyaml: go-yaml writes the comment group of a scalar after the
++	// scalar, and a block sequence cuts the indent of its item off each
++	// later line of that group.
++	moveValueComments(body)
+ 	node := ast.Document(start, body)
+ 	node.End = end
+ 	return node, nil
+@@ -181,6 +185,29 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if directive, ok := node.(*ast.DirectiveNode); ok {
++		// %YAML 1.2
++		// # c <=
++		// ---
++		//
++		// The comment lines between a directive and its header go to
++		// the directive, after its head comment.
++		if cm := p.parseHeadComment(ctx); cm != nil {
++			if head := directive.GetComment(); head != nil {
++				tks := make([]*token.Token, 0, len(head.Comments)+len(cm.Comments))
++				for _, c := range head.Comments {
++					tks = append(tks, c.Token)
++				}
++				for _, c := range cm.Comments {
++					tks = append(tks, c.Token)
++				}
++				cm = ast.CommentGroup(tks)
++			}
++			if err := setHeadComment(cm, directive); err != nil {
++				return nil, err
++			}
++		}
++	}
+ 	if ctx.next() {
+ 		return nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
+ 	}
+@@ -550,7 +577,9 @@
+ 	}
+ 
+ 	// set line comment if exists. e.g.) } # comment
+-	if err := setLineComment(ctx, node, ctx.currentToken()); err != nil {
++	// The comment joins the comment after the opening bracket, when
++	// the node holds one.
++	if err := addLineComment(ctx, node, ctx.currentToken()); err != nil {
+ 		return nil, err
+ 	}
+ 	ctx.goNext() // skip mapping end token.
+@@ -854,6 +883,9 @@
+ 		if err != nil {
+ 			return nil, nil, err
+ 		}
++		if err := addValueHeadComment(groupComments(keyTk.Group), value); err != nil {
++			return nil, nil, err
++		}
+ 		node, err := newMappingValueNode(ctx, keyTk.Group.Last(), nil, key, value)
+ 		if err != nil {
+ 			return nil, nil, err
+@@ -974,16 +1006,25 @@
+ // parseBlockCollectionKeyValue parses the explicit key at the current
+ // token, a "?" that isBlockCollectionKey accepts, and the value of the
+ // key. The value follows a ":" on a line below the key, and it keeps the
+-// column rules of the value of a scalar key. A key without a ":" takes a
+-// null.
++// column rules of the value of a scalar key. Comment lines can stand
++// between the key and the ":", as in "? [a]\n# c\n: b", and the value
++// takes them as its head comment. A key without a ":" takes a null.
+ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+ 	key, colonTk, err := p.parseLoneMappingKey(ctx)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	ctx = ctx.withChild(p.mapKeyText(key))
+-	var value ast.Node
+-	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
++	var (
++		value ast.Node
++		cm    *ast.CommentGroupNode
++	)
++	tk := ctx.currentToken()
++	if ctx.isComment() {
++		tk = ctx.nextNotCommentToken()
++	}
++	if tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
++		cm = p.parseHeadComment(ctx)
+ 		colonTk = tk
+ 		ctx.goNext()
+ 		value, err = p.parseMapValue(ctx, key, colonTk)
+@@ -993,9 +1034,58 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if err := addValueHeadComment(cm, value); err != nil {
++		return nil, err
++	}
+ 	return newMappingValueNode(ctx, colonTk, nil, key, value)
+ }
+ 
++// groupComments returns the comment lines that g holds, as the group of an
++// explicit key and its ":" holds those between them in "? a\n# c\n: b". It
++// returns nil when g does not hold a comment.
++func groupComments(g *TokenGroup) *ast.CommentGroupNode {
++	var tks []*token.Token
++	for _, tk := range g.Tokens {
++		if tk.GroupType() == TokenGroupNone && tk.Type() == token.CommentType {
++			tks = append(tks, tk.RawToken())
++		}
++	}
++	if len(tks) == 0 {
++		return nil
++	}
++	return ast.CommentGroup(tks)
++}
++
++// addValueHeadComment gives value the comment lines cm as its head
++// comment. The lines of cm stand between an explicit key and the ":" of
++// its pair in a block mapping. Go-yaml gives the comment lines between a
++// ":" and its value to the value in the same way, as in
++// "? a\n:\n  # c\n  b". The lines of cm come before those lines in the
++// text, so a head comment that value holds keeps its lines after the
++// lines of cm. A line comment of value gives way to cm, because go-yaml
++// drops a line comment of a value for the comment lines above the value.
++func addValueHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
++	if cm == nil {
++		return nil
++	}
++	target := value
++	if m, ok := value.(*ast.MappingNode); ok && len(m.Values) != 0 && m.GetComment() == nil {
++		target = m.Values[0]
++	}
++	if held := target.GetComment(); held != nil && len(held.Comments) != 0 &&
++		held.Comments[0].Token.Position.Line < target.GetToken().Position.Line {
++		tks := make([]*token.Token, 0, len(cm.Comments)+len(held.Comments))
++		for _, c := range cm.Comments {
++			tks = append(tks, c.Token)
++		}
++		for _, c := range held.Comments {
++			tks = append(tks, c.Token)
++		}
++		cm = ast.CommentGroup(tks)
++	}
++	return setHeadComment(cm, value)
++}
++
+ func (p *parser) parseMapKeyValue(ctx *context, g *TokenGroup, entryTk *Token) (*ast.MappingValueNode, error) {
+ 	if g.Type != TokenGroupMapKeyValue {
+ 		return nil, errors.ErrSyntax("unexpected map key-value pair", g.RawToken())
+@@ -1033,7 +1123,12 @@
+ 		}
+ 		mapKeyTk := g.First()
+ 		if mapKeyTk.Group != nil {
++			// niceyaml: a ":" after the key wraps the group of the "?"
++			// and the node in a token without the comment on the line of
++			// the "?", as in "? # x\n  a\n: 1", so the key takes the "?"
++			// itself.
+ 			ctx = ctx.withGroup(mapKeyTk.Group)
++			mapKeyTk = ctx.currentToken()
+ 		}
+ 		key, err := newMappingKeyNode(ctx, mapKeyTk)
+ 		if err != nil {
+@@ -1081,7 +1176,7 @@
+ 		return nil, errors.ErrSyntax("expected map key-value delimiter ':'", g.Last().RawToken())
+ 	}
+ 
+-	scalar, err := p.parseScalarValue(ctx, g.First())
++	scalar, err := p.parseScalarValue(ctx.withImplicitKey(), g.First())
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -1355,8 +1450,18 @@
+ 		return newNullNode(ctx, ctx.insertNullToken(colonTk))
+ 	}
+ 
++	// niceyaml: the anchor branches compare the node after the comment
++	// lines below the anchor, so a comment line does not change the value
++	// of the anchor. Go-yaml compares the comment, so it gives the anchor
++	// a null below a comment left of the key, and it then refuses the
++	// deeper content below the comment.
++	//
++	// x:
++	//   a: &x
++	// # c
++	//     b: 1 <=
+ 	if tk.Line() == keyLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() == keyCol && p.isBlockMapToken(ctx, ctx.nextToken()) {
++		ctx.nextNotCommentToken().Column() == keyCol && p.isBlockMapToken(ctx, ctx.nextNotCommentToken()) {
+ 		// in this case,
+ 		// ----
+ 		// key: &anchor
+@@ -1393,7 +1498,7 @@
+ 	}
+ 
+ 	if tk.Line() == keyLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() < keyCol {
++		ctx.nextNotCommentToken().Column() < keyCol {
+ 		// in this case,
+ 		// ----
+ 		//   key: &anchor
+@@ -1698,6 +1803,17 @@
+ 	}
+ 
+ 	comment := p.parseHeadComment(ctx)
++	if tk := ctx.currentToken(); comment != nil && ctx.implicitKey && !ctx.isFlow &&
++		tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
++		// !!str
++		// # c
++		// : 1 <=
++		//
++		// The comment lines stand between the tag of an implicit key and
++		// its ":". The group of the key holds them, and the pair gives
++		// them to its value.
++		comment = nil
++	}
+ 
+ 	tagValue, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
+ 	if err != nil {
+@@ -1946,7 +2062,9 @@
+ 	}
+ 
+ 	// set line comment if exists. e.g.) ] # comment
+-	if err := setLineComment(ctx, node, ctx.currentToken()); err != nil {
++	// The comment joins the comment after the opening bracket, when
++	// the node holds one.
++	if err := addLineComment(ctx, node, ctx.currentToken()); err != nil {
+ 		return nil, err
+ 	}
+ 	ctx.goNext() // skip sequence end token.
+@@ -2012,9 +2130,23 @@
+ 
+ func (p *parser) parseSequence(ctx *context) (*ast.SequenceNode, error) {
+ 	seqTk := ctx.currentToken()
+-	seqNode, err := newSequenceNode(ctx, seqTk, false)
+-	if err != nil {
+-		return nil, err
++	var (
++		seqNode *ast.SequenceNode
++		err     error
++	)
++	if seqTk.Type() == token.SequenceEntryType {
++		seqNode, err = newSequenceNode(ctx, seqTk, false)
++		if err != nil {
++			return nil, err
++		}
++	} else {
++		// niceyaml: a "!!seq" or "!!omap" tag without content holds an
++		// empty sequence that starts at the token after the tag, as in
++		// "{!!seq\n  } # c". The line comment of that token belongs to
++		// the node of the token, such as the flow mapping of the "}".
++		// The empty sequence does not take a copy of it.
++		seqNode = ast.Sequence(seqTk.RawToken(), false)
++		seqNode.SetPath(ctx.path)
+ 	}
+ 
+ 	tk := seqTk
+@@ -2033,7 +2165,7 @@
+ 			return nil, err
+ 		}
+ 		seqEntry.SetPath(ctx.path)
+-		seqNode.ValueHeadComments = append(seqNode.ValueHeadComments, headComment)
++		seqNode.ValueHeadComments = append(seqNode.ValueHeadComments, valueHeadComment(ctx, seqNode, seqTk, headComment))
+ 		seqNode.Values = append(seqNode.Values, value)
+ 		seqNode.Entries = append(seqNode.Entries, seqEntry)
+ 
+@@ -2056,6 +2188,31 @@
+ 	return seqNode, nil
+ }
+ 
++// valueHeadComment returns the head comment of the item after seqTk, a
++// "-" of seqNode, for ValueHeadComments. That is head, the comment lines
++// above the "-", except after a later "-" with a comment on its line, as
++// in "- 1\n- # c\n  - 2". The item then takes the lines of head and that
++// comment, in this order. The printer and the comment maps read the
++// comment of a later item only from ValueHeadComments. They read the
++// comment after the first "-" from the sequence, which newSequenceNode
++// gives it. The entry keeps head and the comment too, so the text of the
++// sequence for an unmarshaler writes the comment after the "-".
++func valueHeadComment(ctx *context, seqNode *ast.SequenceNode, seqTk *Token, head *ast.CommentGroupNode) *ast.CommentGroupNode {
++	if len(seqNode.Values) == 0 || seqTk.LineComment == nil {
++		return head
++	}
++	var tks []*token.Token
++	if head != nil {
++		for _, c := range head.Comments {
++			tks = append(tks, c.Token)
++		}
++	}
++	tks = append(tks, seqTk.LineComment)
++	group := ast.CommentGroup(tks)
++	group.SetPath(ctx.path)
++	return group
++}
++
+ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error) {
+ 	tk := ctx.currentToken()
+ 	if tk == nil {
+@@ -2076,8 +2233,18 @@
+ 		return newNullNode(ctx, ctx.insertNullToken(seqTk))
+ 	}
+ 
++	// niceyaml: the anchor branches compare the node after the comment
++	// lines below the anchor, so a comment line does not change the value
++	// of the anchor. Go-yaml compares the comment, so it gives the anchor
++	// a null below a comment left of the "-", and it then refuses the
++	// deeper content below the comment.
++	//
++	// x:
++	//   - &x
++	// # c
++	//     - 1 <=
+ 	if tk.Line() == seqLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() == seqCol && ctx.nextToken().Type() == token.SequenceEntryType {
++		ctx.nextNotCommentToken().Column() == seqCol && ctx.nextNotCommentToken().Type() == token.SequenceEntryType {
+ 		// in this case,
+ 		// ----
+ 		// - &anchor
+@@ -2114,7 +2281,7 @@
+ 	}
+ 
+ 	if tk.Line() == seqLine && tk.GroupType() == TokenGroupAnchorName &&
+-		ctx.nextToken().Column() < seqCol {
++		ctx.nextNotCommentToken().Column() < seqCol {
+ 		// in this case,
+ 		// ----
+ 		//   - &anchor
+--- a/token.go
++++ b/token.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"fmt"
+ 	"os"
++	"slices"
+ 	"strings"
+ 
+ 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
+@@ -251,7 +252,7 @@
+ 		tk := tokens[i]
+ 		switch tk.Type() {
+ 		case token.CommentType:
+-			if i > 0 && tokens[i-1].Line() == tk.Line() {
++			if i > 0 && lineCommentLine(tokens, i-1) == tk.Line() {
+ 				tokens[i-1].LineComment = tk.RawToken()
+ 			} else {
+ 				ret = append(ret, tk)
+@@ -263,6 +264,38 @@
+ 	return ret
+ }
+ 
++// lineCommentLine returns the line of a comment that is the line comment
++// of tokens[i].
++//
++// niceyaml: a plain or quoted scalar on several lines takes the comment on
++// its last line, as a scalar on one line takes the comment on its line.
++// The copy gives "a b" in "a\n b # c" the comment "# c". Go-yaml compares
++// the comment with the line where each token starts. It reads that comment
++// as one on a line of its own. Every other token takes the comment on the
++// line where it starts. So does the content of a block scalar, which the
++// lexer places on its last line. The end line of a scalar leaves out only
++// the spaces, tabs, and line breaks around its text, as internal/docparse
++// does, because a no-break space can start or end the scalar.
++func lineCommentLine(tokens []*Token, i int) int {
++	tk := tokens[i]
++	switch tk.Type() {
++	case token.SingleQuoteType, token.DoubleQuoteType:
++	case token.StringType:
++		// A comment on the line of a block scalar header stands between
++		// the header and the content.
++		j := i - 1
++		for j >= 0 && tokens[j].Type() == token.CommentType {
++			j--
++		}
++		if j >= 0 && (tokens[j].Type() == token.LiteralType || tokens[j].Type() == token.FoldedType) {
++			return tk.Line()
++		}
++	default:
++		return tk.Line()
++	}
++	return tk.Line() + lineBreaks(strings.Trim(tk.RawToken().Origin, " \t\r\n"))
++}
++
+ func createLiteralAndFoldedTokenGroups(tokens []*Token) ([]*Token, error) {
+ 	ret := make([]*Token, 0, len(tokens))
+ 	for i := 0; i < len(tokens); i++ {
+@@ -331,7 +364,7 @@
+ 			if tk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
+ 				return nil, errors.ErrSyntax("sequence entries are not allowed after anchor on the same line", valueTk.RawToken())
+ 			}
+-			if (tk.Line() == valueTk.Line() || anchorsKeyScalarBelow(ret, tokens, i, depth)) && isScalarType(valueTk) {
++			if tk.Line() == valueTk.Line() && isScalarType(valueTk) {
+ 				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+ 						Type:   TokenGroupAnchor,
+@@ -339,6 +372,18 @@
+ 					},
+ 				})
+ 				i++
++			} else if v := skipComments(tokens, i+2); v < len(tokens) && isScalarType(tokens[v]) &&
++				anchorsKeyScalarBelow(ret, tokens, i, v, depth) {
++				// The group holds the comment lines between the anchor
++				// and the scalar, so the scalar takes them as its head
++				// comment.
++				ret = append(ret, &Token{
++					Group: &TokenGroup{
++						Type:   TokenGroupAnchor,
++						Tokens: append([]*Token{anchorName}, tokens[i+2:v+1]...),
++					},
++				})
++				i = v - 1
+ 			} else {
+ 				ret = append(ret, anchorName)
+ 			}
+@@ -367,39 +412,43 @@
+ }
+ 
+ // anchorsKeyScalarBelow reports whether the anchor at tokens[i] anchors
+-// the scalar of an explicit key at tokens[i+2], on a line below the
+-// anchor, as in "{? &x\n a: b}". ret holds the groups of the tokens
+-// before the anchor. In a flow collection, a tag can stand between the
+-// "?" and the anchor. A second anchor or an alias on the line below
+-// leaves the anchor alone.
+-func anchorsKeyScalarBelow(ret, tokens []*Token, i, depth int) bool {
+-	if isAnchorOrAlias(tokens[i+2]) {
++// the scalar of an explicit key at tokens[v], on a line below the anchor,
++// as in "{? &x\n a: b}". Only comment lines stand between the name of
++// the anchor at tokens[i+1] and the scalar. ret holds the groups of the
++// tokens before the anchor. In a flow collection, a tag can stand between
++// the "?" and the anchor, as in "[? !t\n &x\n a]". Comment lines can
++// stand before the anchor and before the tag, as in "[? !t\n # c\n &x\n a]".
++// A second anchor or an alias on the line below leaves the anchor alone.
++func anchorsKeyScalarBelow(ret, tokens []*Token, i, v, depth int) bool {
++	if isAnchorOrAlias(tokens[v]) {
+ 		return false
+ 	}
+-	n := len(ret)
++	n := skipCommentsBack(ret, len(ret))
+ 	if n == 0 {
+ 		return false
+ 	}
+ 	key := ret[n-1]
+-	if depth > 0 && key.GroupType() == TokenGroupNone && key.Type() == token.TagType && n > 1 {
+-		key = ret[n-2]
++	if depth > 0 && key.GroupType() == TokenGroupNone && key.Type() == token.TagType {
++		if m := skipCommentsBack(ret, n-1); m > 0 {
++			key = ret[m-1]
++		}
+ 	}
+-	return anchorsKeyNodeBelow(key, tokens[i+1], tokens, i+2, depth)
++	return anchorsKeyNodeBelow(key, tokens, v, depth)
+ }
+ 
+ // anchorsKeyNodeBelow reports whether an anchor anchors the node of an
+ // explicit key at tokens[v], on a line below the anchor, as in
+ // "{? &x\n a: b}", "{? &x\n !t a: b}", and "? &x\n  a\n: b". key is
+-// the token before the anchor, and name is the token of the anchor name.
++// the token before the anchor.
+ //
+ // The key must be a "?" outside a token group. In a block mapping, the
+ // node must stand right of the "?". It must not be the key of a pair on
+ // its line, because in "? &x\n  a: b" the anchor belongs to a mapping.
+-// A comment line between the anchor and the node leaves the anchor alone,
+-// in each parse mode, as it leaves a tag alone.
+-func anchorsKeyNodeBelow(key, name *Token, tokens []*Token, v, depth int) bool {
++// Comment lines can stand between the anchor and the node, as in
++// "{? &x\n # c\n a: b}".
++func anchorsKeyNodeBelow(key *Token, tokens []*Token, v, depth int) bool {
+ 	value := tokens[v]
+-	if !isLoneMappingKey(key) || commentLineBetween(name, value) {
++	if !isLoneMappingKey(key) {
+ 		return false
+ 	}
+ 	if depth > 0 {
+@@ -423,20 +472,28 @@
+ // tagsAnchorOrAlias reports whether tk is a tag grouped with an anchor or
+ // an alias, as in "!t &y a" and "!t *y".
+ func tagsAnchorOrAlias(tk *Token) bool {
+-	return tk.GroupType() == TokenGroupScalarTag && isAnchorOrAlias(tk.Group.Tokens[1])
++	return tk.GroupType() == TokenGroupScalarTag && isAnchorOrAlias(tk.Group.Last())
+ }
+ 
+-// commentLineBetween reports whether a comment on a line after the line of
+-// tk lies between tk and next. It walks the links of the raw tokens,
+-// which keep each comment also when the parse drops the comments.
+-func commentLineBetween(tk, next *Token) bool {
+-	end := next.RawToken()
+-	for raw := tk.RawToken().Next; raw != nil && raw != end; raw = raw.Next {
+-		if raw.Type == token.CommentType && raw.Position.Line != tk.Line() {
+-			return true
+-		}
++// skipComments returns the index of the first token at or after
++// tokens[i] that is not a comment, or len(tokens) when every token from
++// tokens[i] on is a comment. Only the parse with comments holds comment
++// tokens, and each of them stands on a line of its own, because the
++// comment at the end of a line goes to the token before it.
++func skipComments(tokens []*Token, i int) int {
++	for i < len(tokens) && tokens[i].Type() == token.CommentType {
++		i++
++	}
++	return i
++}
++
++// skipCommentsBack returns the length of tokens[:n] without the comments
++// at its end.
++func skipCommentsBack(tokens []*Token, n int) int {
++	for n > 0 && tokens[n-1].Type() == token.CommentType {
++		n--
+ 	}
+-	return false
++	return n
+ }
+ 
+ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
+@@ -457,23 +514,34 @@
+ 			ret = append(ret, tk)
+ 			continue
+ 		}
+-		// In a flow collection, the tag of an explicit key takes the next
+-		// token when it is a scalar on a later line, as in "[? !t\n a]",
+-		// as it takes a scalar on its own line. A comment line between the
+-		// tag and the scalar leaves the tag alone, in each parse mode. An
+-		// anchor can stand between the "?" and the tag, as in
+-		// "[? &x !t\n a]", when the scalar has no anchor of its own and is
+-		// not an alias.
++		// In a flow collection, the tag of an explicit key takes the
++		// scalar on a later line, as in "[? !t\n a]", as it takes a scalar
++		// on its own line. Comment lines can stand between the tag and the
++		// scalar, as in "[? !t\n # c\n a]". The group holds them, so the
++		// scalar takes them as its head comment. An anchor can stand
++		// between the "?" and the tag, as in "[? &x !t\n a]", when the
++		// scalar has no anchor of its own and is not an alias. Comment
++		// lines can stand between that anchor and a tag on a later line.
+ 		keyIndicator := i - 1
+ 		anchored := false
+-		if keyIndicator > 0 && tokens[keyIndicator].GroupType() == TokenGroupAnchorName {
+-			keyIndicator--
++		before := i - 1
++		for before > 0 && tokens[before].Type() == token.CommentType {
++			before--
++		}
++		if before > 0 && tokens[before].GroupType() == TokenGroupAnchorName {
++			keyIndicator = before - 1
+ 			anchored = true
+ 		}
+-		keyScalar := depth > 0 && keyIndicator >= 0 && i+1 < len(tokens) &&
++		v := skipComments(tokens, i+1)
++		keyScalar := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
+ 			isLoneMappingKey(tokens[keyIndicator]) &&
+-			isScalarType(tokens[i+1]) && !commentLineBetween(tk, tokens[i+1]) &&
+-			!(anchored && isAnchorOrAlias(tokens[i+1]))
++			isScalarType(tokens[v]) &&
++			!(anchored && isAnchorOrAlias(tokens[v]))
++		// next is the index of the token that the tag takes.
++		next := i + 1
++		if keyScalar {
++			next = v
++		}
+ 		tag := tk.RawToken()
+ 		// A secondary tag that go-yaml does not reserve, such as "!!x",
+ 		// takes the branch of a primary tag, as YAML lets a tag shorthand
+@@ -491,18 +559,18 @@
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if tokens[i+1].GroupType() == TokenGroupAnchorName {
++				if tokens[next].GroupType() == TokenGroupAnchorName {
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if isScalarType(tokens[i+1]) {
++				if isScalarType(tokens[next]) {
+ 					ret = append(ret, &Token{
+ 						Group: &TokenGroup{
+ 							Type:   TokenGroupScalarTag,
+-							Tokens: []*Token{tk, tokens[i+1]},
++							Tokens: append([]*Token{tk}, tokens[i+1:next+1]...),
+ 						},
+ 					})
+-					i++
++					i = next
+ 				} else {
+ 					ret = append(ret, tk)
+ 				}
+@@ -541,15 +609,15 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if tokens[i+1].GroupType() == TokenGroupAnchorName {
++			if tokens[next].GroupType() == TokenGroupAnchorName {
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if isFlowType(tokens[i+1]) {
++			if isFlowType(tokens[next]) {
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if depth > 0 && endsFlowNode(tokens[i+1]) && !isCutVerbatimTag(tk.RawToken()) {
++			if depth > 0 && endsFlowNode(tokens[next]) && !isCutVerbatimTag(tk.RawToken()) {
+ 				// The tag has no value, as in "[!t ]" and "[!t , a]", so
+ 				// the parser gives it a null.
+ 				ret = append(ret, tk)
+@@ -558,10 +626,10 @@
+ 			ret = append(ret, &Token{
+ 				Group: &TokenGroup{
+ 					Type:   TokenGroupScalarTag,
+-					Tokens: []*Token{tk, tokens[i+1]},
++					Tokens: append([]*Token{tk}, tokens[i+1:next+1]...),
+ 				},
+ 			})
+-			i++
++			i = next
+ 		}
+ 	}
+ 	return ret, nil
+@@ -589,11 +657,14 @@
+ 			valueTk := tokens[i+1]
+ 			// The anchor of an explicit key takes a tagged scalar on a
+ 			// later line, as in "{? &x\n !t a: b}", as it takes a scalar
+-			// without a tag. A second anchor or an alias after the tag
+-			// leaves the anchor alone, as it does without a tag.
+-			keyNode := len(ret) > 0 && !tagsAnchorOrAlias(valueTk) &&
+-				anchorsKeyNodeBelow(ret[len(ret)-1], tk, tokens, i+1, depth)
+-			if (tk.Line() == valueTk.Line() || keyNode) && valueTk.GroupType() == TokenGroupScalarTag {
++			// without a tag. Comment lines can stand between the anchor
++			// and the tag, and the group holds them. A second anchor or an
++			// alias after the tag leaves the anchor alone, as it does
++			// without a tag.
++			v := skipComments(tokens, i+1)
++			keyNode := len(ret) > 0 && v < len(tokens) && !tagsAnchorOrAlias(tokens[v]) &&
++				anchorsKeyNodeBelow(ret[len(ret)-1], tokens, v, depth)
++			if tk.Line() == valueTk.Line() && valueTk.GroupType() == TokenGroupScalarTag {
+ 				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+ 						Type:   TokenGroupAnchor,
+@@ -601,6 +672,14 @@
+ 					},
+ 				})
+ 				i++
++			} else if keyNode && tokens[v].GroupType() == TokenGroupScalarTag {
++				ret = append(ret, &Token{
++					Group: &TokenGroup{
++						Type:   TokenGroupAnchor,
++						Tokens: append([]*Token{tk}, tokens[i+1:v+1]...),
++					},
++				})
++				i = v
+ 			} else {
+ 				ret = append(ret, tk)
+ 			}
+@@ -959,6 +1038,52 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if len(flows) == 0 && tokens[i-1].Type() == token.CommentType {
++				if n := skipCommentsBack(tokens, i); n > 0 && endsBlockExplicitKey(tokens[n-1], keyEnds) {
++					// Comment lines stand between an explicit key and its
++					// ":" in a block mapping, as in "? a\n# c\n: b".
++					// Comments do not count, so the ":" takes the key that
++					// it takes without them.
++					if tokens[n-1].GroupType() != TokenGroupMapKey {
++						ret = append(ret, tk)
++						continue
++					}
++					// The group holds the comment lines, so the value of
++					// the key takes them as its head comment.
++					ret = ret[:len(ret)-(i-n)]
++					mapKeyTk := tokens[n-1]
++					newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group}
++					mapKeyTk.Token = nil
++					mapKeyTk.Group = &TokenGroup{
++						Type:   TokenGroupMapKey,
++						Tokens: append(append([]*Token{newTk}, tokens[n:i]...), tk),
++					}
++					continue
++				}
++				if n := skipCommentsBack(tokens, i); n > 0 &&
++					tokens[n-1].GroupType() == TokenGroupNone && tokens[n-1].Type() == token.TagType {
++					// Comment lines stand between a tag on a line of its
++					// own and a ":" outside a flow collection, as in
++					// "!!str\n# c\n: 1". Comments do not count, so the
++					// ":" takes the key that it takes without them. The
++					// group holds the comment lines, so the value of the
++					// key takes them as its head comment. The group has
++					// no spare capacity, so the default value that the
++					// parse of the tag inserts into it does not overwrite
++					// the ":". The tag in the group keeps the line
++					// comment of the tag, as in "!!str # l\n# c\n: 1".
++					ret = ret[:len(ret)-(i-n)]
++					mapKeyTk := tokens[n-1]
++					newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
++					mapKeyTk.Token = nil
++					mapKeyTk.LineComment = nil
++					mapKeyTk.Group = &TokenGroup{
++						Type:   TokenGroupMapKey,
++						Tokens: slices.Clip(append(append([]*Token{newTk}, tokens[n:i]...), tk)),
++					}
++					continue
++				}
++			}
+ 			if keyEnds[tokens[i-1]] && (len(flows) > 0 || tk.Line() != tokens[i-1].Line()) {
+ 				// The ":" follows the flow collection of an explicit key,
+ 				// and the parser reads it after that key. In a block
+@@ -994,6 +1119,21 @@
+ 	return ret, nil
+ }
+ 
++// endsBlockExplicitKey reports whether tk ends an explicit key in a block
++// mapping, so that a ":" after it takes that key. tk is the group of a
++// "?" and its node, as in "? a", or a "?" without a node, as in "? \n".
++// It is also the "]" or "}" that closes the flow collection of a key, as
++// keyEnds holds it, as in "? [a]\n".
++func endsBlockExplicitKey(tk *Token, keyEnds map[*Token]bool) bool {
++	switch {
++	case isLoneMappingKey(tk), keyEnds[tk]:
++		return true
++	case tk.GroupType() == TokenGroupMapKey:
++		return tk.Group.First().Type() == token.MappingKeyType
++	}
++	return false
++}
++
+ // startsFlowEntry reports whether tokens[i] starts an entry of a flow
+ // collection. It does when the "[", the "{", or a "," of the collection
+ // comes before it, past the comment lines between them.
+@@ -1097,7 +1237,18 @@
+ 				valueTks = append(valueTks, tokens[j])
+ 				i++
+ 			}
+-			if i+1 >= len(tokens) || tokens[i+1].Type() != token.DocumentHeaderType {
++			// %YAML 1.2
++			// # c <=
++			// ---
++			//
++			// Comment lines can stand between a directive and its
++			// header. The parse of the document gives them to the
++			// directive.
++			next := i + 1
++			for next < len(tokens) && tokens[next].Type() == token.CommentType {
++				next++
++			}
++			if next >= len(tokens) || tokens[next].Type() != token.DocumentHeaderType {
+ 				return nil, errors.ErrSyntax("unexpected directive value. document not started", tk.RawToken())
+ 			}
+ 			if len(valueTks) != 0 {

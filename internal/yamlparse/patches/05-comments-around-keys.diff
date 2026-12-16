@@ -1,0 +1,486 @@
+--- a/parser.go
++++ b/parser.go
+@@ -164,7 +164,7 @@
+ 		return ast.Document(docGroup.RawToken(), nil), nil
+ 	}
+ 
+-	body, err := p.parseDocumentBody(ctx.withGroup(&TokenGroup{
++	body, comment, err := p.parseDocumentBody(ctx.withGroup(&TokenGroup{
+ 		Type:   TokenGroupDocumentBody,
+ 		Tokens: tokens,
+ 	}))
+@@ -177,41 +177,148 @@
+ 	moveValueComments(body)
+ 	node := ast.Document(start, body)
+ 	node.End = end
++	node.Comment = comment
+ 	return node, nil
+ }
+ 
+-func (p *parser) parseDocumentBody(ctx *context) (ast.Node, error) {
++// parseDocumentBody parses the root node of a document, and the comment
++// lines after it. It returns the comment lines that no node of the root
++// takes, which go to the document node.
++func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNode, error) {
+ 	node, err := p.parseToken(ctx, ctx.currentToken())
+ 	if err != nil {
+-		return nil, err
++		return nil, nil, err
+ 	}
+-	if directive, ok := node.(*ast.DirectiveNode); ok {
++	// !!str
++	// # c <=
++	//
++	// The comment lines after a tag without a value at the root close
++	// the document. The null of the tag holds them, so they go to the
++	// document node.
++	comment := takeTagNullComment(node)
++	if cm := p.parseHeadComment(ctx); cm != nil {
++		// a
++		// # c <=
++		//
++		// [a]
++		// # c <=
++		//
+ 		// %YAML 1.2
+ 		// # c <=
+ 		// ---
+ 		//
+-		// The comment lines between a directive and its header go to
+-		// the directive, after its head comment.
+-		if cm := p.parseHeadComment(ctx); cm != nil {
+-			if head := directive.GetComment(); head != nil {
+-				tks := make([]*token.Token, 0, len(head.Comments)+len(cm.Comments))
+-				for _, c := range head.Comments {
+-					tks = append(tks, c.Token)
+-				}
+-				for _, c := range cm.Comments {
+-					tks = append(tks, c.Token)
+-				}
+-				cm = ast.CommentGroup(tks)
+-			}
+-			if err := setHeadComment(cm, directive); err != nil {
+-				return nil, err
++		// The comment lines after the root close the document. A block
++		// collection at the root takes them before this point, at any
++		// column. A flow collection at the root takes them as its foot
++		// comment, also under an anchor or a tag. A directive takes them
++		// after its head comment. Any other root, such as a scalar, gives
++		// them to the document node.
++		if directive, ok := node.(*ast.DirectiveNode); ok {
++			if err := setHeadComment(joinComments(directive.GetComment(), cm), directive); err != nil {
++				return nil, nil, err
+ 			}
++		} else if !setRootFlowFootComment(node, cm) {
++			comment = joinComments(comment, cm)
+ 		}
+ 	}
+ 	if ctx.next() {
+-		return nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
++		return nil, nil, errors.ErrSyntax("value is not allowed in this context", ctx.currentToken().RawToken())
+ 	}
+-	return node, nil
++	return node, comment, nil
++}
++
++// takeTagNullComment returns the comment of the null of a tag without a
++// value at the root, under any anchor, when the comment starts on a line
++// below the tag. It clears the comment of the null.
++func takeTagNullComment(node ast.Node) *ast.CommentGroupNode {
++	for {
++		anchor, ok := node.(*ast.AnchorNode)
++		if !ok {
++			break
++		}
++		node = anchor.Value
++	}
++	tag, ok := node.(*ast.TagNode)
++	if !ok {
++		return nil
++	}
++	null, ok := tag.Value.(*ast.NullNode)
++	if !ok || null.Comment == nil || len(null.Comment.Comments) == 0 {
++		return nil
++	}
++	first := null.Comment.Comments[0].Token
++	if first == nil || first.Position == nil || tag.Start == nil || tag.Start.Position == nil ||
++		first.Position.Line <= tag.Start.Position.Line {
++		return nil
++	}
++	cm := null.Comment
++	null.Comment = nil
++	return cm
++}
++
++// setRootFlowFootComment gives cm to the flow collection at the root,
++// under any anchor or tag, as its foot comment. It reports whether it
++// found a flow collection. When the collection holds a foot comment, the
++// line comment after its last ",", the comments of cm join that comment
++// at its path.
++func setRootFlowFootComment(node ast.Node, cm *ast.CommentGroupNode) bool {
++	for {
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.TagNode:
++			node = n.Value
++		case *ast.MappingNode:
++			if !n.IsFlowStyle {
++				return false
++			}
++			if n.FootComment != nil {
++				n.FootComment.Comments = append(n.FootComment.Comments, cm.Comments...)
++				return true
++			}
++			cm.SetPath(n.GetPath())
++			n.FootComment = cm
++			return true
++		case *ast.SequenceNode:
++			if !n.IsFlowStyle {
++				return false
++			}
++			if n.FootComment != nil {
++				n.FootComment.Comments = append(n.FootComment.Comments, cm.Comments...)
++				return true
++			}
++			// The foot comment of a sequence takes the path of its last
++			// value, as parseSequence gives it.
++			if len(n.Values) != 0 {
++				cm.SetPath(n.Values[len(n.Values)-1].GetPath())
++			} else {
++				cm.SetPath(n.GetPath())
++			}
++			n.FootComment = cm
++			return true
++		default:
++			return false
++		}
++	}
++}
++
++// joinComments returns one comment group of the comments of a and then
++// those of b. Either can be nil.
++func joinComments(a, b *ast.CommentGroupNode) *ast.CommentGroupNode {
++	if a == nil {
++		return b
++	}
++	if b == nil {
++		return a
++	}
++	tks := make([]*token.Token, 0, len(a.Comments)+len(b.Comments))
++	for _, c := range a.Comments {
++		tks = append(tks, c.Token)
++	}
++	for _, c := range b.Comments {
++		tks = append(tks, c.Token)
++	}
++	return ast.CommentGroup(tks)
+ }
+ 
+ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
+@@ -477,6 +584,14 @@
+ 			// this case is here: "{ elem, }".
+ 			// In this case, ignore the last element and break mapping parsing.
+ 			node.End = tk.RawToken()
++			// niceyaml: a line comment after the last "," is the foot
++			// comment of the mapping, as in "{a: 1, # c\n}". It takes the
++			// path of the last value, as the foot comment of a block
++			// mapping does. Go-yaml drops it.
++			if entryTk != nil && entryTk.LineComment != nil {
++				node.FootComment = ast.CommentGroup([]*token.Token{entryTk.LineComment})
++				node.FootComment.SetPath(node.Values[len(node.Values)-1].GetPath())
++			}
+ 			break
+ 		}
+ 
+@@ -539,6 +654,11 @@
+ 				if err != nil {
+ 					return nil, err
+ 				}
++				// niceyaml: the comment lines between the key and its ":",
++				// as in "{a\n# c\n:}", go to the value.
++				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
++					return nil, err
++				}
+ 				mapValue, err := newMappingValueNode(ctx, colonTk, entryTk, key, value)
+ 				if err != nil {
+ 					return nil, err
+@@ -557,6 +677,11 @@
+ 				if err != nil {
+ 					return nil, err
+ 				}
++				// niceyaml: the comment lines between the key and its ":",
++				// as in "{a\n# c\n: b}", go to the value.
++				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
++					return nil, err
++				}
+ 				mapValue, err := newMappingValueNode(ctx, colonTk, entryTk, key, value)
+ 				if err != nil {
+ 					return nil, err
+@@ -904,8 +1029,17 @@
+ 		// properties and no content.
+ 		propsTk *Token
+ 	)
+-	if emptyBlockKey || endsEmptyKeyNode(ctx.currentToken()) {
++	if emptyBlockKey {
+ 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
++	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
++		// The key has no node, as in "[? ]". Comment lines can stand
++		// between the "?" and the token that ends the key, as in
++		// "[? \n# c\n ]", and the null takes them as its head comment.
++		cm := p.parseHeadComment(ctx)
++		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
++		if err == nil {
++			err = setHeadComment(cm, keyValue)
++		}
+ 	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
+ 		// The node of the key has properties and no content, as in
+ 		// "[? &x ]" and "{? &x : b}". It takes the path of the key, which
+@@ -1287,14 +1421,24 @@
+ 	}
+ 	var foot *ast.CommentGroupNode
+ 	if ctx.isComment() {
+-		if col <= ctx.currentToken().Column() {
++		footCol := col
++		if ctx.path == "$" && !ctx.isFlow {
++			//   a: 1
++			// # c <=
++			//
++			// Comment lines after a block mapping at the root close the
++			// document. The mapping takes them at any column, so an
++			// indented root files them as a root at column 0 does.
++			footCol = 0
++		}
++		if footCol <= ctx.currentToken().Column() {
+ 			// If the comment is in the same or deeper column as the last element column in map value,
+ 			// treat it as a footer comment for the last element.
+ 			if values := mapNode.Values[start:]; len(values) == 1 {
+-				values[0].FootComment = p.parseFootComment(ctx, col)
++				values[0].FootComment = p.parseFootComment(ctx, footCol)
+ 				values[0].FootComment.SetPath(values[0].Key.GetPath())
+ 			} else {
+-				foot = p.parseFootComment(ctx, col)
++				foot = p.parseFootComment(ctx, footCol)
+ 				foot.SetPath(mapNode.GetPath())
+ 			}
+ 		}
+@@ -1386,10 +1530,16 @@
+ 
+ // groupComments returns the comment lines that g holds, as the group of an
+ // explicit key and its ":" holds those between them in "? a\n# c\n: b". It
+-// returns nil when g does not hold a comment.
++// returns nil when g does not hold a comment. The comment lines between a
++// "?" and the node of its key, as in "? \n# c\n  a", belong to that node,
++// so they do not count.
+ func groupComments(g *TokenGroup) *ast.CommentGroupNode {
++	tokens := g.Tokens
++	if isLoneMappingKey(g.First()) {
++		tokens = tokens[skipComments(tokens, 1):]
++	}
+ 	var tks []*token.Token
+-	for _, tk := range g.Tokens {
++	for _, tk := range tokens {
+ 		if tk.GroupType() == TokenGroupNone && tk.Type() == token.CommentType {
+ 			tks = append(tks, tk.RawToken())
+ 		}
+@@ -1401,13 +1551,14 @@
+ }
+ 
+ // addValueHeadComment gives value the comment lines cm as its head
+-// comment. The lines of cm stand between an explicit key and the ":" of
+-// its pair in a block mapping. Go-yaml gives the comment lines between a
+-// ":" and its value to the value in the same way, as in
+-// "? a\n:\n  # c\n  b". The lines of cm come before those lines in the
+-// text, so a head comment that value holds keeps its lines after the
+-// lines of cm. A line comment of value gives way to cm, because go-yaml
+-// drops a line comment of a value for the comment lines above the value.
++// comment. The lines of cm stand between a key and the ":" of its pair,
++// as for an explicit key in a block mapping or an implicit key in a flow
++// mapping. Go-yaml gives the comment lines between a ":" and its value
++// to the value in the same way, as in "? a\n:\n  # c\n  b". The lines
++// of cm come before those lines in the text, so a head comment that value
++// holds keeps its lines after the lines of cm. A line comment of value
++// gives way to cm, because go-yaml drops a line comment of a value for the
++// comment lines above the value.
+ func addValueHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
+ 	if cm == nil {
+ 		return nil
+@@ -1482,11 +1633,18 @@
+ 		if ctx.isTokenNotFound() {
+ 			return nil, errors.ErrSyntax("could not find value for mapping key", mapKeyTk.RawToken())
+ 		}
++		// The group holds the comment lines between the "?" and the node
++		// of the key, as in "? \n# c\n  a", and the node takes them as
++		// its head comment.
++		cm := p.parseHeadComment(ctx)
+ 
+ 		scalar, err := p.parseScalarValue(ctx, ctx.currentToken())
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		if err := setHeadComment(cm, scalar); err != nil {
++			return nil, err
++		}
+ 		key.Value = scalar
+ 		if err := nodeAfterColonlessFlowKey(outer, g); err != nil {
+ 			// {? !!seq b} <=
+@@ -2670,6 +2828,14 @@
+ 			// this case is here: "[ elem, ]".
+ 			// In this case, ignore the last element and break sequence parsing.
+ 			node.End = tk.RawToken()
++			// niceyaml: a line comment after the last "," is the foot
++			// comment of the sequence, as in "[a, # c\n]". It takes the
++			// path of the last value, as the foot comment of a block
++			// sequence does. Go-yaml drops it.
++			if entryTk != nil && entryTk.LineComment != nil {
++				node.FootComment = ast.CommentGroup([]*token.Token{entryTk.LineComment})
++				node.FootComment.SetPath(node.Values[len(node.Values)-1].GetPath())
++			}
+ 			break
+ 		}
+ 
+@@ -2861,10 +3027,20 @@
+ 		}
+ 	}
+ 	if ctx.isComment() {
+-		if seqTk.Column() <= ctx.currentToken().Column() {
++		footCol := seqTk.Column()
++		if ctx.path == "$" && !ctx.isFlow {
++			//   - 1
++			// # c <=
++			//
++			// Comment lines after a block sequence at the root close the
++			// document. The sequence takes them at any column, so an
++			// indented root files them as a root at column 0 does.
++			footCol = 0
++		}
++		if footCol <= ctx.currentToken().Column() {
+ 			// If the comment is in the same or deeper column as the last element column in sequence value,
+ 			// treat it as a footer comment for the last element.
+-			seqNode.FootComment = p.parseFootComment(ctx, seqTk.Column())
++			seqNode.FootComment = p.parseFootComment(ctx, footCol)
+ 			if len(seqNode.Values) != 0 {
+ 				seqNode.FootComment.SetPath(seqNode.Values[len(seqNode.Values)-1].GetPath())
+ 			}
+--- a/token.go
++++ b/token.go
+@@ -1109,16 +1109,21 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if i+1 >= len(tokens) {
++			// v is the index of the node of the key. Comment lines can
++			// stand between the "?" and the node, as in "? \n# c\n  a".
++			// Each check reads the node past them, so each parse mode
++			// makes the same choice.
++			v := skipComments(tokens, i+1)
++			if v >= len(tokens) {
+ 				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
+ 			}
+-			if depth > 0 && startsFlowCollectionNode(tokens, i+1) {
++			if depth > 0 && startsFlowCollectionNode(tokens, v) {
+ 				// The node of the key holds more than one token, so the
+ 				// parser reads it from the tokens that follow the "?".
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if depth == 0 && startsBlockKeyFlowCollection(tokens, i+1, tk) {
++			if depth == 0 && startsBlockKeyFlowCollection(tokens, v, tk) {
+ 				// The same holds in a block mapping, as in "? [a]\n: b"
+ 				// and "? \n  [a]\n: b", when the collection starts right
+ 				// of the "?".
+@@ -1132,25 +1137,27 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
++			if depth > 0 && endsEmptyKeyNode(tokens[v]) {
+ 				// The key has no node, as in "[? ]" and "{? : b}", so
+ 				// the parser gives it a null.
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if depth > 0 && hasOnlyProperties(tokens, i+1) {
++			if depth > 0 && hasOnlyProperties(tokens, v) {
+ 				// The node of the key has properties and no content, as
+ 				// in "[? &x ]", so the parser gives the properties a null.
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			// The group holds the comment lines before the node, so the
++			// node takes them as its head comment.
+ 			ret = append(ret, &Token{
+ 				Group: &TokenGroup{
+ 					Type:   TokenGroupMapKey,
+-					Tokens: []*Token{tk, tokens[i+1]},
++					Tokens: append([]*Token{tk}, tokens[i+1:v+1]...),
+ 				},
+ 			})
+-			i++
++			i = v
+ 		default:
+ 			ret = append(ret, tk)
+ 		}
+@@ -1287,9 +1294,10 @@
+ 
+ // endsEmptyKeyNode reports whether tk ends the node of an explicit key in
+ // a flow collection. A ":", a ",", or the end of a flow collection does.
+-// Right after the "?", such a token leaves the key without a node, as in
+-// "{? : b}". After the properties of the node, it leaves the properties
+-// without content, as in "{? &x : b}".
++// Right after the "?", or after comment lines below it, such a token leaves
++// the key without a node, as in "{? : b}" and "{? \n# c\n : b}". After the
++// properties of the node, it leaves the properties without content, as in
++// "{? &x : b}".
+ func endsEmptyKeyNode(tk *Token) bool {
+ 	if tk.GroupType() != TokenGroupNone {
+ 		return false
+@@ -1536,18 +1544,40 @@
+ 				})
+ 				continue
+ 			}
++			if n := skipCommentsBack(tokens, i); n > 0 && n < i && tk.GroupType() == TokenGroupNone &&
++				len(flows) > 0 && flows[len(flows)-1] == token.MappingStartType &&
++				!isNotMapKeyType(tokens[n-1]) && tokens[n-1].GroupType() != TokenGroupMapKey &&
++				startsFlowEntry(tokens, keyPropertiesStart(tokens, n-1)) {
++				// Comment lines stand between an implicit key at the start
++				// of an entry of a flow mapping and its ":", as in
++				// "{a\n# c\n: b}". Comments do not count, so the ":" takes
++				// the key that it takes without them. The group holds the
++				// comment lines, so the value of the key takes them as its
++				// head comment. The key in the group keeps its line
++				// comment, as in "{a # c\n# d\n: b}". A scalar in the
++				// value of an entry does not start an entry, so
++				// "{x: 'a'\n# c\n: b}" keeps go-yaml's refusal.
++				ret = ret[:len(ret)-(i-n)]
++				mapKeyTk := tokens[n-1]
++				newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
++				mapKeyTk.Token = nil
++				mapKeyTk.LineComment = nil
++				mapKeyTk.Group = &TokenGroup{
++					Type:   TokenGroupMapKey,
++					Tokens: slices.Clip(append(append([]*Token{newTk}, tokens[n:i]...), tk)),
++				}
++				continue
++			}
+ 			mapKeyTk := tokens[i-1]
+ 			if isNotMapKeyType(mapKeyTk) {
+ 				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
+ 			}
+-			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group}
+-			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
+-				// A tag on a line of its own stands before the ":", as in
+-				// "!t # l\n: 1". The tag in the group keeps the line
+-				// comment of the tag, as it does in "!t # l\n# c\n: 1".
+-				newTk.LineComment = mapKeyTk.LineComment
+-				mapKeyTk.LineComment = nil
+-			}
++			// A key with a line comment stands on a line above its ":",
++			// as in "{a # c\n: b}" and "!t # l\n: 1". The key in the
++			// group keeps the line comment, as a tag does in
++			// "!t # l\n# c\n: 1".
++			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
++			mapKeyTk.LineComment = nil
+ 			mapKeyTk.Token = nil
+ 			mapKeyTk.Group = &TokenGroup{
+ 				Type:   TokenGroupMapKey,

@@ -12,12 +12,12 @@
 // of the copy must match the version that go.mod requires. LICENSE holds
 // the license of go-yaml.
 //
-// Each diff under patches fixes a defect of go-yaml's decoder or adds a
-// feature that niceyaml reads its errors with. The sync.sh script applies
-// the diffs in the order of their numbers after it copies the files.
-// A change to a copied file goes into a diff of its own, or into the diff
-// of the fix that it belongs to, so the next sync keeps it. With the
-// diffs, the copy differs from go-yaml as follows:
+// Each diff under patches holds the fixes of one area, which fix defects
+// of go-yaml's decoder or add features that niceyaml reads its errors
+// with. The sync.sh script applies the diffs in the order of their numbers
+// after it copies the files. A change to a copied file goes into the diff
+// of its area, so the next sync keeps it. With the diffs, the copy differs
+// from go-yaml as follows:
 //
 //   - A decode of text parses it with the ParseBytes of internal/yamlparse,
 //     which reads the tokens of the scanner of internal/yamlscan and not

@@ -1,0 +1,306 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -395,9 +395,10 @@
+ 	// text in the map that belong to the comments before it that the
+ 	// formatter wrote although no node holds them, as spend records them.
+ 	spent map[*token.Token]int
+-	// unread holds the tokens of the flow sequences that the formatter is
+-	// writing, as markUnread finds them. The parser does not read a
+-	// comment line right before one of them.
++	// unread holds the tokens of the flow collections that the formatter
++	// is writing, as markUnread, entryComma, formatFlowMappingEntry, and
++	// closingBrace mark them. The parser does not read a comment line
++	// right before one of them.
+ 	unread map[*token.Token]bool
+ 	// pair is the single pair of a flow sequence that the formatter
+ 	// writes as the root of its text, as flowSequencePair finds it, until
+@@ -1796,6 +1797,26 @@
+ 	}
+ }
+ 
++// nullBelowAnchors reports whether n, after the anchors that it holds, is
++// a null that the document leaves out.
++func nullBelowAnchors(n ast.Node) bool {
++	for {
++		a, ok := n.(*ast.AnchorNode)
++		if !ok {
++			return isImplicitNull(n)
++		}
++		n = a.Value
++	}
++}
++
++// tagOverNull reports whether n, an anchor, holds a tag whose node,
++// after the anchors that it holds, is a null that the document leaves
++// out.
++func tagOverNull(n *ast.AnchorNode) bool {
++	tag, ok := n.Value.(*ast.TagNode)
++	return ok && nullBelowAnchors(tag.Value)
++}
++
+ // customStringNull reports whether n, a node that nullKey reports, holds
+ // a tag that customStringTag reports.
+ func customStringNull(n ast.Node) bool {
+@@ -3042,10 +3063,10 @@
+ 	}
+ 	for _, value := range values {
+ 		if value.CollectEntry != nil {
+-			ret += f.origin(value.CollectEntry)
++			ret += f.entryComma(ret, n, value.CollectEntry)
+ 		}
+ 		if n.IsFlowStyle {
+-			ret += f.formatCommentsFirst(value, startToken(value.Key))
++			ret += f.formatFlowMappingEntry(ret, value, flowEntryStart(n, value))
+ 		} else {
+ 			f.entryText = ret
+ 			ret += f.formatMappingValue(value)
+@@ -3057,12 +3078,11 @@
+ 		// writes that comment before the "}". Go-yaml's parser drops the
+ 		// comment.
+ 		foot := n.FootComment
++		var inner *ast.CommentGroupNode
+ 		if foot != nil && n.End != nil {
+-			var inner *ast.CommentGroupNode
+ 			inner, foot = splitCommentGroup(foot, n.End)
+-			ret += f.formatCommentGroup(inner)
+ 		}
+-		ret += f.origin(n.End)
++		ret += f.closingBrace(ret, n, inner)
+ 		ret += f.formatCommentGroup(after)
+ 		// niceyaml: at the root, the foot comment also holds the comment
+ 		// lines below the mapping, as in "{a: 1}\n# c\n". The text writes
+@@ -3072,6 +3092,121 @@
+ 	return ret
+ }
+ 
++// entryComma writes comma, the "," before a pair of n, a flow mapping.
++// Before is the text that the formatter wrote before comma.
++//
++// niceyaml: the parser refuses a comment line before a "," of a flow
++// mapping. So niceyaml leaves such a line out of the tokens that the
++// parser reads, and no node holds it. Go-yaml writes an empty line in its
++// place, or nothing when the node that it formats holds a comment. When
++// n stands in braces, the formatter writes the comment lines in their
++// place, as unreadLead finds them, as it does before a "," of a flow
++// sequence.
++func (f *Formatter) entryComma(before string, n *ast.MappingNode, comma *token.Token) string {
++	if n.Start == nil || n.Start.Type != token.MappingStartType {
++		return f.origin(comma)
++	}
++	if f.unread == nil {
++		f.unread = make(map[*token.Token]bool)
++	}
++	if !f.unread[comma] {
++		f.unread[comma] = true
++		defer delete(f.unread, comma)
++	}
++	return f.unreadLead(before, comma) + f.origin(comma)
++}
++
++// closingBrace writes the end of n, a flow mapping, after inner, the part
++// of the foot comment of n that comes before that end. Before is the text
++// that the formatter wrote before them.
++//
++// niceyaml: the parser refuses a comment line before the "}" of a flow
++// mapping or before a "," right before the "}". So niceyaml leaves such
++// a line out of the tokens that the parser reads, and no node holds it.
++// Go-yaml writes an empty line in its place, or nothing when the node
++// that it formats holds a comment. The formatter writes the comment
++// lines in their place, as unreadLead finds them, as it does before the
++// "]" of a flow sequence. The text leaves out such a ",", as go-yaml's
++// does. When comment lines come before the "," or the text before it
++// ends its line, the formatter keeps the blanks before the ",".
++func (f *Formatter) closingBrace(before string, n *ast.MappingNode, inner *ast.CommentGroupNode) string {
++	end := n.End
++	if end == nil || end.Type != token.MappingEndType {
++		return f.formatCommentGroup(inner) + f.origin(end)
++	}
++	if f.unread == nil {
++		f.unread = make(map[*token.Token]bool)
++	}
++	comma := trailingComma(end)
++	for _, tk := range []*token.Token{comma, end} {
++		if tk != nil && !f.unread[tk] {
++			f.unread[tk] = true
++			defer delete(f.unread, tk)
++		}
++	}
++	var ret string
++	if comma != nil {
++		if _, ok := f.leads[comma]; ok || endsWithLineBreak(before) {
++			ret += f.unreadLead(before, comma)
++			ret += strings.TrimSuffix(f.origin(comma), ",")
++		}
++	}
++	ret += f.formatCommentGroup(inner)
++	return ret + f.unreadLead(before+ret, end) + f.origin(end)
++}
++
++// formatFlowMappingEntry writes n, a pair of a flow mapping, as
++// formatCommentsFirst writes it. Before is the text that the formatter
++// wrote before n, and start is the first token of n, as flowEntryStart
++// finds it.
++//
++// niceyaml: the parser refuses a comment line where a flow mapping
++// expects a key. So niceyaml leaves such a line out of the tokens that
++// the parser reads, and no node holds it. Go-yaml writes an empty line in its
++// place, or nothing when the node that it formats holds a comment. The
++// formatter writes the comment lines before start in their place, as
++// unreadLead finds them. They follow the comments of n that come before
++// its key, such as the line comment after the "," before n.
++func (f *Formatter) formatFlowMappingEntry(before string, n *ast.MappingValueNode, start *token.Token) string {
++	lead := f.commentsBefore(n, startToken(n.Key), false)
++	var ret string
++	for _, cm := range lead {
++		ret += f.formatComment(cm)
++	}
++	if start != nil {
++		if f.unread == nil {
++			f.unread = make(map[*token.Token]bool)
++		}
++		if !f.unread[start] {
++			f.unread[start] = true
++			defer delete(f.unread, start)
++		}
++	}
++	ret += f.unreadLead(before+ret, start)
++	f.move(lead)
++	ret += f.formatNode(n)
++	f.unmove(lead)
++	return ret
++}
++
++// flowEntryStart returns the first token of n, a pair of m, a flow
++// mapping in braces. That is the token after the "{" or the "," before n
++// that is not a comment. It returns nil when m does not start with a "{".
++func flowEntryStart(m *ast.MappingNode, n *ast.MappingValueNode) *token.Token {
++	tk := n.CollectEntry
++	if tk == nil {
++		if m.Start == nil || m.Start.Type != token.MappingStartType {
++			return nil
++		}
++		tk = m.Start
++	}
++	tk = tk.Next
++	for tk != nil && tk.Type == token.CommentType {
++		tk = tk.Next
++	}
++	return tk
++}
++
+ // keyLineStart returns the blanks and the line break that n, a block
+ // mapping, lacks before its first key when that key is an explicit key.
+ // Go-yaml's lexer leaves the blanks and the line break before such a `?`
+@@ -3969,7 +4104,7 @@
+ 		}
+ 	}
+ 	if n.IsFlowStyle {
+-		if comma := trailingComma(n); comma != nil {
++		if comma := trailingComma(n.End); comma != nil {
+ 			if _, ok := f.leads[comma]; ok || endsWithLineBreak(ret) {
+ 				ret += f.unreadLead(ret, comma)
+ 				ret += strings.TrimSuffix(f.origin(comma), ",")
+@@ -4027,14 +4162,14 @@
+ 	return commentGroup(head)
+ }
+ 
+-// trailingComma returns the "," right before the "]" of n, a flow
+-// sequence, or nil when n does not have one. Such a "," does not start
+-// an entry.
+-func trailingComma(n *ast.SequenceNode) *token.Token {
+-	if n.End == nil {
++// trailingComma returns the "," right before end, the "]" of a flow
++// sequence or the "}" of a flow mapping, or nil when no "," comes right
++// before end. Such a "," does not start an entry.
++func trailingComma(end *token.Token) *token.Token {
++	if end == nil {
+ 		return nil
+ 	}
+-	tk := n.End.Prev
++	tk := end.Prev
+ 	for tk != nil && tk.Type == token.CommentType {
+ 		tk = tk.Prev
+ 	}
+@@ -4050,7 +4185,7 @@
+ // them, so it never holds such a line. Niceyaml leaves the line out of
+ // the tokens that it parses.
+ func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
+-	tks := []*token.Token{n.End, trailingComma(n)}
++	tks := []*token.Token{n.End, trailingComma(n.End)}
+ 	for _, entry := range n.Entries {
+ 		if entry != nil {
+ 			tks = append(tks, entry.Start)
+@@ -4861,10 +4996,16 @@
+ 	outerProps, outerLead := f.keyProps, f.keyLead
+ 	f.keyProps, f.keyLead = explicit && isScalar(n), nil
+ 	var text string
+-	if anchor, ok := n.(*ast.AnchorNode); ok {
++	anchor, isAnchor := n.(*ast.AnchorNode)
++	switch {
++	case isAnchor && tagOverNull(anchor):
++		// niceyaml: the anchor holds a tag without content, which the
++		// case of an anchor in formatFlow writes.
++		text = f.formatFlow(anchor)
++	case isAnchor:
+ 		props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
+ 		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlow(anchor.Value))
+-	} else {
++	default:
+ 		text = f.formatFlow(n)
+ 	}
+ 	lead := f.keyLead
+@@ -4925,12 +5066,21 @@
+ 	case *ast.MergeKeyNode:
+ 		return f.flowText(nn.Token)
+ 	case *ast.TagNode:
+-		if emptyAnchor(nn.Value) {
+-			// A tag before an anchor types the scalar after the anchor,
+-			// so the text "!t &x null" reads as the string "null". An
+-			// anchor can stand before the tag, so the formatter writes
+-			// the tag !!null in place of the tag.
+-			return nullTagName + " " + f.formatFlow(nn.Value)
++		if nullBelowAnchors(nn.Value) {
++			// niceyaml: the document reads a tag without content as a
++			// null. A flow collection refuses "!!map null" and
++			// "!!set null", and it reads "!t null" as the string "null".
++			// So the text writes "null" without the tag. The anchor and
++			// the line comment of the tag stay.
++			g := f.lineComment(nn.Comment, nn.Start)
++			var props string
++			value := nn.Value
++			if anchor, ok := value.(*ast.AnchorNode); ok {
++				props = f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
++				g = joinComments(g, f.nameComment(anchor))
++				value = anchor.Value
++			}
++			return f.flowProps(props, f.flowComment(g), f.formatFlow(value))
+ 		}
+ 		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
+ 			// The anchor comes before the tag, as joinTagNode writes
+@@ -4945,6 +5095,26 @@
+ 		name := getFirstToken(nn.Name)
+ 		anchor := f.flowText(nn.Start) + f.flowText(name)
+ 		nameComment := f.nameComment(nn)
++		if tag, ok := nn.Value.(*ast.TagNode); ok && nullBelowAnchors(tag.Value) {
++			tagComment := f.lineComment(tag.Comment, tag.Start)
++			if _, ok := tag.Value.(*ast.AnchorNode); ok {
++				// niceyaml: the tag stands between two anchors, as in
++				// "&y !t &x". The parser refuses two anchors side by
++				// side, so the text writes the tag !!null in place of
++				// the tag. The comments keep their document order.
++				g := f.flowComment(nameComment)
++				inner := f.flowProps(nullTagName, f.flowComment(tagComment), f.formatFlow(tag.Value))
++				return f.flowProps(anchor, g, inner)
++			}
++			// niceyaml: the text writes "null" without the tag, as the
++			// case of a tag does. One comment ends the line of the
++			// anchor, and it keeps the comments in document order.
++			g := joinComments(nameComment, tagComment)
++			if tag.Start.Position.Offset < nn.Start.Position.Offset {
++				g = joinComments(tagComment, nameComment)
++			}
++			return f.flowProps(anchor, f.flowComment(g), f.formatFlow(tag.Value))
++		}
+ 		if tag, ok := nn.Value.(*ast.TagNode); ok && localScalar(tag) != nil && localScalar(tag) == tag.Value.GetToken() {
+ 			// The tag goes right before its plain scalar, as
+ 			// flowTagProps writes it, and one comment ends the line of

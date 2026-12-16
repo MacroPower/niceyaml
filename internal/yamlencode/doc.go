@@ -12,9 +12,10 @@
 // version that go.mod requires. LICENSE holds the license of go-yaml.
 //
 // The sync.sh script applies each diff under patches, in the order of the
-// names, after it copies the files. A change to a copied file goes into a
-// diff of its own, so the next sync keeps it. With the diffs, the copy
-// differs from go-yaml's encoder as follows:
+// names, after it copies the files. Each diff groups the changes of one
+// area. A change to a copied file goes into the diff of its area, so the
+// next sync keeps it. With the diffs, the copy differs from go-yaml's
+// encoder as follows, and each item names the diff that makes the change:
 //
 //   - 01-parse-as-niceyaml: the encoder reads the YAML that a marshaler, a
 //     MarshalYAML method, or a function of [CustomMarshaler] returns as a
@@ -41,21 +42,7 @@
 //     under an anchor below the tag, into a string node of that text. It
 //     writes "!!str ~" as "!!str \"~\"", which reads "~". Go-yaml's
 //     printer writes every written null as "null".
-//   - 02-marshaler-inside-interface: the encoder looks up the functions
-//     of [CustomMarshaler] for a value inside an interface by the type
-//     of that value. An entry of a map[string]any and a field of type
-//     any are such values. The encoder calls the function of the type
-//     ahead of a method of the value, as it does in a slot of that
-//     type. Go-yaml's encoder looks the functions up by the type of the
-//     interface first, which never names a function. It then calls a
-//     MarshalYAML or a MarshalText method of the value, or a
-//     MarshalJSON method under [UseJSONMarshaler], or it writes a
-//     [time.Duration] or a [time.Time] by its own rule. It reaches the
-//     function of the type only for a value that none of those rules
-//     covers. A nil pointer inside an interface writes as null when a
-//     function names its type. Go-yaml's encoder calls the method of
-//     the nil pointer, and a method with a value receiver panics there.
-//   - 03-one-document: the encoder refuses a marshaler text with more
+//   - 01-parse-as-niceyaml: the encoder refuses a marshaler text with more
 //     than one document that holds a node, with an error that matches
 //     [ErrDocuments]. A value is one node, and a decode of niceyaml
 //     refuses such a text as one value. Go-yaml's encoder writes the
@@ -71,7 +58,37 @@
 //     a panic message, or it drops a sequence entry, and the encode of a
 //     struct field panics on it. The function documentBody of parse.go
 //     holds each of these checks.
-//   - 04-map-key: the encode of a map fails with the error of the encode
+//   - 01-parse-as-niceyaml: the encoder reads the YAML of a marshaler
+//     through [ParseDocument]. ParseDocument holds the parse and the
+//     document checks of 01-parse-as-niceyaml. Other packages call
+//     ParseDocument to read a marshaler text as the encoder reads it. Its
+//     errors match a sentinel for each refusal that the message alone does
+//     not name, such as [ErrDocuments].
+//   - 02-marshalers: the encoder looks up the functions of
+//     [CustomMarshaler] for a value inside an interface by the type of that
+//     value. An entry of a map[string]any and a field of type any are such
+//     values. The encoder calls the function of the type ahead of a method
+//     of the value, as it does in a slot of that type. Go-yaml's encoder
+//     looks the functions up by the type of the interface first, which
+//     never names a function. It then calls a MarshalYAML or a MarshalText
+//     method of the value, or a MarshalJSON method under
+//     [UseJSONMarshaler], or it writes a [time.Duration] or a [time.Time]
+//     by its own rule. It reaches the function of the type only for a value
+//     that none of those rules covers. A nil pointer inside an interface
+//     writes as null when a function names its type. Go-yaml's encoder
+//     calls the method of the nil pointer, and a method with a value
+//     receiver panics there.
+//   - 02-marshalers: under [UseJSONMarshaler], the encoder decodes the JSON
+//     of a MarshalJSON method with [JSONValue] and writes the value of the
+//     JSON as it writes a Go value. Go-yaml's encoder converts the JSON to
+//     YAML with its JSONToYAML and reads that YAML as the YAML of a
+//     marshaler. Its decoder reads 1e3, 1e-07, and an integer outside the
+//     range of 64 bits as strings. Its Marshal writes "\n" as a literal
+//     block that reads as "", a "<<" key as a merge key, and "? x" as a
+//     mapping. The value of the copy follows the [Flow] option and the flow
+//     option of a struct field. The encoder looks up the functions of
+//     [CustomMarshaler] for each value of the JSON by its Go type.
+//   - 03-map-keys: the encode of a map fails with the error of the encode
 //     of a key, as it fails with the error of a value. So an error of the
 //     MarshalYAML method, the MarshalText method, or the function of
 //     [CustomMarshaler] of a key fails the encode. A key of a type that
@@ -112,47 +129,29 @@
 //     integer and the bool keys of "1: a\ntrue: b". Go-yaml's encoder
 //     asserts each MapItem key to a string, so it panics on a MapSlice or
 //     a MapItem key of another type.
-//   - 05-export-parse: the encoder reads the YAML of a marshaler through
-//     [ParseDocument]. ParseDocument parses the text as
-//     01-parse-as-niceyaml describes and takes its node as
-//     03-one-document describes. Other packages call ParseDocument to
-//     read a marshaler text as the encoder reads it. Its errors match a
-//     sentinel for each refusal that the message alone does not name,
-//     such as [ErrDocuments].
-//   - 06-map-item-mapping: the encoder makes a bare [MapItem] as a block
-//     mapping of one value. Go-yaml's encoder makes a lone mapping value.
-//     Both nodes print the same text, and the parser reads that text as a
-//     mapping. So the node of the copy matches the parse of its own text,
-//     at any depth of the value. The text differs under an anchor, as for
-//     a struct field tagged `yaml:"m,anchor=x"`. The copy writes
-//     "m: &x\n  k: v", and go-yaml writes "m: &x   k: v", which the
-//     parser refuses. Under flow style, the encoder package
-//     writes a MapItem inside a collection as a flow mapping, such as
-//     "{x: {b: 2}}". Go-yaml writes "{x:\n  b: 2}", which reads back as
-//     {x: "b: 2"}.
-//   - 07-nil-map-key: the encoder takes the value of each key of a Go map
-//     from the map's iterator. Go-yaml's encoder looks each value up by
-//     the interface value of its key, which panics in
-//     [reflect.Value.MapIndex] on a nil interface key. The copy writes such
-//     a key as null, as it writes a nil pointer key. The lookup also misses
-//     a key that does not equal itself. So go-yaml's encoder writes the
-//     value under a NaN float key as null, and the copy writes the value.
-//   - 08-map-key-order: the encoder sorts the keys of a Go map by their
-//     [fmt.Sprint] text, as go-yaml's encoder does. It orders two keys
-//     with the same text by their type name, then by their Go-syntax
-//     text, and then by the Go-syntax text of their values. So it writes
+//   - 03-map-keys: the encoder makes a bare [MapItem] as a block mapping of
+//     one value. Go-yaml's encoder makes a lone mapping value. Both nodes
+//     print the same text, and the parser reads that text as a mapping. So
+//     the node of the copy matches the parse of its own text, at any depth
+//     of the value. The text differs under an anchor, as for a struct field
+//     tagged `yaml:"m,anchor=x"`. The copy writes "m: &x\n  k: v", and
+//     go-yaml writes "m: &x   k: v", which the parser refuses. Under flow
+//     style, the encoder package writes a MapItem inside a collection as a
+//     flow mapping, such as "{x: {b: 2}}". Go-yaml writes "{x:\n  b: 2}",
+//     which reads back as {x: "b: 2"}.
+//   - 03-map-keys: the encoder takes the value of each key of a Go map from
+//     the map's iterator. Go-yaml's encoder looks each value up by the
+//     interface value of its key, which panics in [reflect.Value.MapIndex]
+//     on a nil interface key. The copy writes such a key as null, as it
+//     writes a nil pointer key. The lookup also misses a key that does not
+//     equal itself. So go-yaml's encoder writes the value under a NaN float
+//     key as null, and the copy writes the value.
+//   - 03-map-keys: the encoder sorts the keys of a Go map by their
+//     [fmt.Sprint] text, as go-yaml's encoder does. It orders two keys with
+//     the same text by their type name, then by their Go-syntax text, and
+//     then by the Go-syntax text of their values. So it writes
 //     map[any]int{"1": 1, 1: 2} as "1: 2\n\"1\": 1\n" on every encode.
 //     Go-yaml's encoder writes such keys in the random order of the map.
-//   - 09-json-value: under [UseJSONMarshaler], the encoder decodes the JSON
-//     of a MarshalJSON method with [JSONValue] and writes the value of the
-//     JSON as it writes a Go value. Go-yaml's encoder converts the JSON to
-//     YAML with its JSONToYAML and reads that YAML as the YAML of a
-//     marshaler. Its decoder reads 1e3, 1e-07, and an integer outside the
-//     range of 64 bits as strings. Its Marshal writes "\n" as a literal
-//     block that reads as "", a "<<" key as a merge key, and "? x" as a
-//     mapping. The value of the copy follows the [Flow] option and the flow
-//     option of a struct field. The encoder looks up the functions of
-//     [CustomMarshaler] for each value of the JSON by its Go type.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal, MarshalWithOptions,

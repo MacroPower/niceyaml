@@ -1,0 +1,480 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -983,9 +983,11 @@
+ 		// line, and the key starts on the next line, as in "? # x\n  a".
+ 		// After the colon, the comment moves the value to the next line,
+ 		// where a key in a sequence entry fails to parse. At the end of
+-		// the key, the comment becomes a line of a block scalar key.
++		// the key, the comment becomes a line of a block scalar key. The
++		// comment ends the line of the "?", so the line break that
++		// formatMappingKey writes after the "?" in its place goes.
+ 		i := strings.Index(key, "?") + 1
+-		key = key[:i] + " " + strings.Trim(keyComment, " \t\r\n") + "\n" + key[i:]
++		key = key[:i] + " " + strings.Trim(keyComment, " \t\r\n") + "\n" + strings.TrimPrefix(key[i:], " \n")
+ 		keyComment = ""
+ 	}
+ 	value := f.formatAfterColon(keyComment, n.Value)
+@@ -1093,9 +1095,9 @@
+ // reports, and a colon after it. It returns the comment after the colon
+ // apart. In a block mapping, the document writes that colon. In a flow
+ // collection, the formatter writes a colon after every key. The formatter
+-// writes "null" after a `?` alone, as formatNullKey does, and after an
+-// anchor of the null. The parser refuses an anchor right before a colon on
+-// the next line. The colon takes a line of its own at the column of the
++// writes "null" after a `?` alone, as formatNullKey does. It writes
++// "null" after an anchor of the null too, unless bareNullKey reports the
++// key. The colon takes a line of its own at the column of the
+ // `?`. The lexer leaves the line breaks before the colon out of the text of
+ // a `?` alone. A colon on the line of the `?` reads as part of the key, so
+ // the text "?: 1" reads as the key "?". The parser also refuses a colon on
+@@ -1109,16 +1111,28 @@
+ // The comment lines in above stand between the key and the colon, and
+ // formatNullKeyWithColon writes them as formatAboveColon does.
+ func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.MappingKeyNode, above []*ast.CommentNode) (string, string) {
+-	text, comment := f.formatNullKey(key)
++	bare := f.bareNullKey(key)
++	text, comment := f.formatNullKey(key, bare)
+ 	var after string
+ 	if g := key.Comment; g != nil && len(g.Comments) > 0 &&
+ 		(g.Comments[0].Token.Position.Line > key.Start.Position.Line ||
+ 			hasColon(n) && g.Comments[0].Token.Position.Line >= n.Start.Position.Line) {
+ 		after = comment
+-		_, comment = f.formatNullProps(key.Value)
+-		if tk := key.Start.Next; comment == "" && f.existsComment && tk != nil &&
++		_, comment = f.formatNullProps(key.Value, bare)
++		if tk := key.Start.Next; f.existsComment && tk != nil &&
+ 			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
+-			comment = tk.Origin
++			switch {
++			case bare && tk.Position.Offset < key.Value.GetToken().Position.Offset:
++				// The properties stand on lines below the `?`, so the
++				// comment stays right after the `?`, as formatNullKey
++				// keeps the comment of the key there.
++				if !f.written[tk] {
++					indicator := f.keyIndicator(key.Start)
++					text = indicator + tk.Origin + strings.TrimPrefix(text, indicator)
++				}
++			case comment == "":
++				comment = tk.Origin
++			}
+ 		}
+ 	}
+ 	trimmed := strings.TrimRight(text, " \t\r\n")
+@@ -1131,7 +1145,7 @@
+ 	if breaks == "" {
+ 		breaks = "\n"
+ 	}
+-	if anchoredNull(key.Value) {
++	if anchoredNull(key.Value) && !bare {
+ 		trimmed += " null"
+ 	}
+ 	if comment != "" {
+@@ -1325,6 +1339,58 @@
+ 	}
+ }
+ 
++// bareNullKey reports whether the formatter writes key, an explicit key
++// that nullKey reports, with its tags and anchors and without "null"
++// after them. The key must hold an anchor, and each of its tags and
++// anchors must stand in a block mapping of the document, on the line of
++// its `?` or on a later line right of the column of the `?`. The parser
++// reads such properties on a null, as in "? !t &x\n: b" and
++// "? !t\n  &x\n: b". Go-yaml refuses that text, but it reads no other
++// text that keeps a tag on the null. In every other case the formatter
++// writes "null" after the anchor, so go-yaml reads the text too. The text
++// of an entry of a flow collection of the document keeps that "null" also
++// in a block mapping, as in "? &x null\n: b" for the entry of
++// "[? !t &x : b]".
++func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
++	if f.flow > 0 || !anchoredNull(key.Value) || inFlowCollection(key.Start) {
++		return false
++	}
++	pos := key.Start.Position
++	for n := key.Value; ; {
++		var start *token.Token
++		switch k := n.(type) {
++		case *ast.TagNode:
++			start, n = k.Start, k.Value
++		case *ast.AnchorNode:
++			start, n = k.Start, k.Value
++		default:
++			return true
++		}
++		if start.Position.Line != pos.Line && start.Position.Column <= pos.Column {
++			return false
++		}
++	}
++}
++
++// inFlowCollection reports whether tk stands inside a flow collection of
++// the document. A "[" or a "{" that no "]" or "}" closes before tk opens
++// such a collection.
++func inFlowCollection(tk *token.Token) bool {
++	depth := 0
++	for p := tk.Prev; p != nil; p = p.Prev {
++		switch p.Type {
++		case token.SequenceEndType, token.MappingEndType:
++			depth++
++		case token.SequenceStartType, token.MappingStartType:
++			if depth == 0 {
++				return true
++			}
++			depth--
++		}
++	}
++	return false
++}
++
+ // endsWithProp reports whether the text of key, an explicit key, ends
+ // with a tag, an anchor, or an alias. A colon right after one of them
+ // reads as part of its name.
+@@ -1386,6 +1452,12 @@
+ // can become content of a block scalar. Without a comment, the formatter
+ // writes a line break before the colon. The line break after the colon
+ // line then comes from the value or from the text of the next entry.
++// Go-yaml's lexer leaves the line break and the indent out of the text of
++// a `?` after some keys, such as an anchor, a quoted scalar, or a flow
++// collection, as in "? &x\n? b". After an implicit null, the formatter
++// writes them after the colon line, as lineAfter returns them, unless the
++// pair stands in a flow collection of the document. There, a "," or a
++// closing bracket can follow the colon on its line.
+ //
+ // The text of a value on the colon line can end with its line break and
+ // the indent of the next entry. The formatter does not add a line break
+@@ -1398,10 +1470,11 @@
+ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast.MappingKeyNode) (string, string) {
+ 	var text, comment string
+ 	if nullKey(explicit) {
+-		text, comment = f.formatNullKey(explicit)
+-		if anchoredNull(explicit.Value) {
+-			// The parser refuses an anchor right before a colon on the
+-			// next line, so the formatter writes "null" after the
++		bare := f.bareNullKey(explicit)
++		text, comment = f.formatNullKey(explicit, bare)
++		if anchoredNull(explicit.Value) && !bare {
++			// The parser refuses an anchor on a line of its own above
++			// the colon, so the formatter writes "null" after the
+ 			// anchor, as formatNullKeyWithColon does.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+ 			text = trimmed + " null" + text[len(trimmed):]
+@@ -1416,7 +1489,7 @@
+ 	switch {
+ 	case isImplicitNull(n.Value):
+ 	case nullKey(n.Value):
+-		props, propsComment := f.formatNullProps(n.Value)
++		props, propsComment := f.formatNullProps(n.Value, false)
+ 		line += " " + strings.Trim(props, " \t") + " null"
+ 		if comment == "" {
+ 			comment = propsComment
+@@ -1448,7 +1521,11 @@
+ 		line += "\n"
+ 	}
+ 	if end < 0 {
+-		return text + "\n" + line[:colon], line[colon:] + below
++		after := line[colon:] + below
++		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !inFlowCollection(explicit.Start) {
++			after += f.lineAfter(keyEnd(explicit))
++		}
++		return text + "\n" + line[:colon], after
+ 	}
+ 	end += len(trimmed) + 1
+ 	if !endsLine(strings.TrimRight(line, " \t")) {
+@@ -1457,6 +1534,73 @@
+ 	return text[:end] + line[:colon], line[colon:] + text[end:] + below
+ }
+ 
++// keyEnd returns the last token of n, the node of an explicit key or the
++// key itself. It looks through the anchors, the tags, and the `?` of n.
++// It returns nil for a node that does not end with a token of its own,
++// such as a block collection, and for a block scalar, whose content
++// holds the line breaks of its value.
++func keyEnd(n ast.Node) *token.Token {
++	switch nn := n.(type) {
++	case *ast.MappingKeyNode:
++		if isImplicitNull(nn.Value) {
++			return nn.Start
++		}
++		return keyEnd(nn.Value)
++	case *ast.AnchorNode:
++		if isImplicitNull(nn.Value) {
++			return nn.Name.GetToken()
++		}
++		return keyEnd(nn.Value)
++	case *ast.TagNode:
++		if isImplicitNull(nn.Value) {
++			return nn.Start
++		}
++		return keyEnd(nn.Value)
++	case *ast.AliasNode:
++		return nn.Value.GetToken()
++	case *ast.LiteralNode:
++		return nil
++	}
++	return lastValueToken(n)
++}
++
++// lineAfter returns the line break and the indent that the text of the
++// token after tk lacks to start its own line. It returns "" when that text
++// starts with a line break before any other text but blanks, when the
++// token stands on the line of tk, when no token follows tk, and for a nil
++// tk. Go-yaml's lexer leaves the line break and
++// the indent before a `?` out of the text of the `?` after some tokens,
++// such as the name of an anchor, as in "? &x\n? b". The indent that
++// lineAfter returns brings the token to its column, past the blanks that
++// its text starts with.
++//
++// lineAfter looks past the implicit nulls that the parser adds, which
++// have no text in the document. Without comments, the text of a token
++// holds a line break for each line of the comment lines before it, so
++// lineAfter looks past them too. It leaves the state of the formatter
++// unchanged.
++func (f *Formatter) lineAfter(tk *token.Token) string {
++	if tk == nil {
++		return ""
++	}
++	next := tk.Next
++	for next != nil && (next.Type == token.ImplicitNullType || !f.existsComment && next.Type == token.CommentType) {
++		next = next.Next
++	}
++	if next == nil || next.Position == nil || tk.Position == nil || next.Position.Line <= tk.Position.Line {
++		return ""
++	}
++	text := next.Origin
++	if !f.existsComment {
++		text = f.tokenToOriginMap[next]
++	}
++	lead := text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
++	if strings.ContainsAny(lead, "\r\n") {
++		return ""
++	}
++	return "\n" + strings.Repeat(" ", max(next.Position.Column-1-len(lead), 0))
++}
++
+ // blockCollection reports whether n is a block mapping or a block
+ // sequence, also under a tag or an anchor.
+ func blockCollection(n ast.Node) bool {
+@@ -1507,14 +1651,41 @@
+ // text, so the formatter leaves out the null after one. Right after the
+ // `?`, the formatter writes "null" on the line of the `?`, because the
+ // lexer of go-yaml reads a `?` that ends its line as a plain scalar.
+-func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
+-	text := f.origin(key.Start)
+-	props, comment := f.formatNullProps(key.Value)
++// Bare holds when bareNullKey reports key, and formatNullKey then passes
++// it to formatNullProps and leaves each property on its line. A comment
++// that ends the line of the `?` above the properties then stays right
++// after the `?`, as in "? # c\n  &x", and formatNullKey does not return
++// it.
++//
++// The lexer leaves the blanks after a `?` out of the text of the `?`, and
++// the formatter can leave out a line comment that follows the `?`. The
++// text of the tags and the anchors below the `?` then starts with a line
++// break, and the `?` ends its line. So formatNullKey writes a space after
++// such a `?`, as formatMappingKey does, as in "? \n  !!str".
++func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, string) {
++	text := f.keyIndicator(key.Start)
++	space := strings.HasSuffix(text, key.Start.Value)
++	after := func(rest string) string {
++		if space && startsWithLineBreak(rest) {
++			return text + " " + rest
++		}
++		return text + rest
++	}
++	if g := key.Comment; bare && g != nil && len(g.Comments) > 0 &&
++		g.Comments[0].Token.Position.Offset < key.Value.GetToken().Position.Offset {
++		c := f.formatCommentGroup(g)
++		props, comment := f.formatNullProps(key.Value, bare)
++		return after(c + props), comment
++	}
++	props, comment := f.formatNullProps(key.Value, bare)
+ 	if c := f.formatCommentGroup(key.Comment); c != "" {
+ 		comment = c
+ 	}
++	if bare {
++		return after(props), comment
++	}
+ 	if props != "" {
+-		return text + anchorOnTagLine(key, props), comment
++		return after(anchorOnTagLine(key, props)), comment
+ 	}
+ 	trimmed := strings.TrimRight(text, " \t\r\n")
+ 	return trimmed + " null" + text[len(trimmed):], comment
+@@ -1559,18 +1730,33 @@
+ }
+ 
+ // formatNullProps writes the tags and the anchors of n, a node that
+-// nullKey reports, without their comments. It leaves out a tag between an
+-// anchor and the null, because the "null" after such an anchor reads by
+-// the tag. It returns the first comment of the tags, the anchors, and the
+-// null apart. The nodes share one line, so they hold one comment at most,
+-// which the parser can copy onto more than one of them.
+-func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
++// nullKey reports, without their comments. When bare does not hold, it
++// leaves out a tag between an anchor and the null, because the "null"
++// after such an anchor reads by the tag. It returns the first comment of
++// the tags, the anchors, and the null apart. The nodes share one line, so
++// they hold one comment at most, which the parser can copy onto more than
++// one of them. When bare holds, as bareNullKey reports for a key whose
++// properties stand in a block mapping on the line of its `?` or on later
++// lines right of its column, formatNullProps writes each tag and anchor
++// as it stands, with the line breaks before it, as in "? &x !!str" and
++// "? !t\n  &x". It writes the comments of a property on a line above the
++// last one where they stand, as bareProp does, and it returns only the
++// comment of the last property apart. The caller then does not write
++// "null" after them.
++func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
+ 	var text, comment string
+ 	anchored, tagFirst := false, false
+ 	for n != nil {
+ 		var c string
+ 		switch k := n.(type) {
+ 		case *ast.TagNode:
++			if bare {
++				var t string
++				t, c = f.bareProp(f.origin(k.Start), k.Start, k.Comment, isProperty(k.Value))
++				text += t
++				n = k.Value
++				break
++			}
+ 			switch {
+ 			case anchored && isImplicitNull(k.Value):
+ 				// A tag types the scalar after it, so the text
+@@ -1611,10 +1797,22 @@
+ 				text += leadingBlanks(f.origin(tag.Start))
+ 				tagFirst = true
+ 			}
+-			text += f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
+-			c = f.formatCommentGroup(k.Comment)
+-			if c == "" {
+-				c = f.formatCommentGroup(k.Name.GetComment())
++			prop := f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
++			if bare {
++				more := isProperty(k.Value)
++				var nameComment string
++				prop, c = f.bareProp(prop, k.Start, k.Comment, more)
++				prop, nameComment = f.bareProp(prop, k.Name.GetToken(), k.Name.GetComment(), more)
++				if c == "" {
++					c = nameComment
++				}
++				text += prop
++			} else {
++				text += prop
++				c = f.formatCommentGroup(k.Comment)
++				if c == "" {
++					c = f.formatCommentGroup(k.Name.GetComment())
++				}
+ 			}
+ 			anchored = true
+ 			n = k.Value
+@@ -1629,6 +1827,43 @@
+ 	return text, comment
+ }
+ 
++// bareProp writes prop, the text of a tag or an anchor at tk of a key
++// that bareNullKey reports, with cm, the comment of the tag or the anchor,
++// where each comment of cm stands in the document. Comment lines above
++// the property go before it, as in "? !t\n  # c\n  &x". A comment on the
++// line of the property goes after it when more holds, because another tag
++// or anchor follows on a later line, as in "? !t # c\n  &x". The group
++// can hold both, as in "? &x\n  # c\n  !t # e". Each property then keeps
++// its line, and the text keeps its line count. bareProp returns the
++// comment on the line of the last property apart, and the caller writes
++// it after the key.
++func (f *Formatter) bareProp(prop string, tk *token.Token, cm *ast.CommentGroupNode, more bool) (string, string) {
++	if cm == nil {
++		return prop, ""
++	}
++	var above, after string
++	for _, c := range cm.Comments {
++		if c.Token.Position.Offset < tk.Position.Offset {
++			above += f.formatComment(c)
++		} else {
++			after += f.formatComment(c)
++		}
++	}
++	if more {
++		return above + prop + after, ""
++	}
++	return above + prop, after
++}
++
++// isProperty reports whether n is a tag or an anchor.
++func isProperty(n ast.Node) bool {
++	switch n.(type) {
++	case *ast.TagNode, *ast.AnchorNode:
++		return true
++	}
++	return false
++}
++
+ // isImplicitNull reports whether n is a null that the document leaves
+ // out.
+ func isImplicitNull(n ast.Node) bool {
+@@ -2255,8 +2490,66 @@
+ // formatMappingKey writes n, an explicit key, with the comment lines
+ // between its `?` and its node ahead of the node, as formatCommentsFirst
+ // does.
++//
++// The lexer leaves the blanks after a `?` out of the text of the `?`, as
++// in "? \n  a". The text of a line comment holds the blanks before it, as
++// in "? # c\n  a", and the formatter can leave that comment out. The `?`
++// then ends its line, and go-yaml's lexer reads a `?` that ends its line
++// as a plain scalar. So formatMappingKey writes a space after the `?`
++// when the text of the node starts with a line break. A `?` whose text
++// already ends with a blank keeps its text.
++//
++// With comments, the formatter moves such a comment to a later line. The
++// comment takes the line break after it along. The text of the node then
++// starts with the indent of its line in the document. The formatter takes
++// off the indent of the text only after a line break. On the line of the
++// `?`, the first line of the node keeps that indent, but the lines after
++// it lose it. For "? # c\n    ? b\n    ? a", the text then holds
++// "?    ? b\n  :\n  ? a", and go-yaml refuses it. So in a block
++// collection, formatMappingKey writes a space and a line break after the
++// `?` when the node starts on a later line. A caller that writes the
++// comment right after the `?` drops that line break. In a flow
++// collection, the node reads the same on the line of the `?`.
+ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
+-	return f.origin(n.Start) + f.formatCommentsFirst(n.Value, startToken(n.Value))
++	indicator := f.keyIndicator(n.Start)
++	start := startToken(n.Value)
++	node := f.formatCommentsFirst(n.Value, start)
++	if !strings.HasSuffix(indicator, n.Start.Value) {
++		return indicator + node
++	}
++	switch {
++	case startsWithLineBreak(node):
++		indicator += " "
++	case commentOnLine(n.Start) && f.existsComment && f.flow == 0 && node != "" && start != nil &&
++		start.Position != nil && start.Position.Line > n.Start.Position.Line:
++		indicator += " \n"
++	}
++	return indicator + node
++}
++
++// commentOnLine reports whether a comment follows tk on its line.
++func commentOnLine(tk *token.Token) bool {
++	next := tk.Next
++	return next != nil && next.Type == token.CommentType && next.Position != nil && tk.Position != nil &&
++		next.Position.Line == tk.Position.Line
++}
++
++// keyIndicator writes tk, the `?` of an explicit key. The lexer leaves
++// the blanks between a "-" or a `?` and a `?` after it on the same line
++// out of the text of both tokens, as in "- ? a". The parser refuses the
++// key that follows "-?" or "??". So keyIndicator writes a space before
++// the `?` for each column between the two tokens, when the text of the
++// `?` does not start with blanks. The colon of the key then keeps its
++// column relative to the `?`.
++func (f *Formatter) keyIndicator(tk *token.Token) string {
++	text := f.origin(tk)
++	prev := tk.Prev
++	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||
++		(prev.Type != token.SequenceEntryType && prev.Type != token.MappingKeyType) || leadingBlanks(text) != "" {
++		return text
++	}
++	gap := tk.Position.Column - prev.Position.Column - len(prev.Value)
++	return strings.Repeat(" ", max(gap, 1)) + text
+ }
+ 
+ // formatSequence writes n. A comment line before a "," or the "]" of a

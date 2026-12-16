@@ -145,29 +145,29 @@ type patchedInput struct {
 // corpus directory. The other readings of each input match. The patch test
 // records how the copy reads each of them.
 var patchedInputs = map[string]patchedInput{
-	// "?\n}": the scanner of internal/yamlscan reads the "?" as the
-	// indicator of an explicit key without a node. Go-yaml gives that
-	// entry the path of the mapping. Patch 121 also gives the node of the
-	// explicit key "? Explicit: entry" the path of the key.
+	// "?\n}": the scanner of internal/yamlscan reads the "?" as the indicator
+	// of an explicit key without a node. Go-yaml gives that entry the path of
+	// the mapping. Patch 04-key-properties-and-duplicates also gives the node
+	// of the explicit key "? Explicit: entry" the path of the key.
 	"suite/spec-example-7-16-flow-mapping-entries.yaml": {
-		patch:  "53-colonless-entry-path-in-flow-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "[!t,": the copy gives the tag a null before the ",", and then it
 	// refuses the sequence without its "]". Go-yaml refuses the ",".
 	"ny/6401140fde24c3b3.yaml": {
-		patch: "09-properties-without-content-in-flow",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "[!t]": the scanner of internal/yamlscan ends the tag at the "]",
 	// and the copy gives the tag a null. Go-yaml refuses the "]".
 	"ny/c48f78e6fb5fa6fd.yaml": {
-		patch:  "09-properties-without-content-in-flow",
+		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
 	// "[ : empty key ]": the copy reads a ":" after the "[" of a flow
 	// sequence as a pair with an empty key. Go-yaml refuses the ":".
 	"suite/empty-implicit-key-in-single-pair-flow-sequences.yaml": {
-		patch:  "11-empty-key-in-flow-sequence",
+		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
 	// "? - Detroit Tigers\n  - Chicago cubs\n:": the copy reads the block
@@ -175,24 +175,24 @@ var patchedInputs = map[string]patchedInput{
 	// ":" at the column of the "?" as the ":" of that key. Go-yaml refuses
 	// the ":" after the flow sequence of the second key.
 	"suite/spec-example-2-11-mapping-between-sequences.yaml": {
-		patch:  "34-block-sequence-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "complex1:\n  ? - a\n": the copy reads the block sequence as the
 	// node of the explicit key. Go-yaml refuses the "-" of the first key.
 	"suite/various-combinations-of-explicit-block-mappings.yaml": {
-		patch:  "34-block-sequence-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "? # lala\n - seq1\n: # lala": the copy reads the block sequence
 	// below the "?" as the node of the key. Go-yaml refuses the "-".
 	"suite/various-trailing-comments.yaml": {
-		patch:  "34-block-sequence-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same key as in the other input.
 	"suite/various-trailing-comments-1-3.yaml": {
-		patch:  "34-block-sequence-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "?\n- a\n- b\n:": the copy reads the "?" before a line break as the
@@ -200,7 +200,7 @@ var patchedInputs = map[string]patchedInput{
 	// of the "?" as the node of the key. Go-yaml refuses the "-" in the
 	// tokens of the scanner.
 	"suite/zero-indented-sequences-in-explicit-mapping-keys.yaml": {
-		patch:  "34-block-sequence-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// Spec example 8.19 holds the explicit key of the compact mapping
@@ -209,34 +209,34 @@ var patchedInputs = map[string]patchedInput{
 	// reads earth as the node of the key, and it refuses the ":" after
 	// blue.
 	"suite/spec-example-8-19-compact-block-mappings.yaml": {
-		patch:  "45-compact-mapping-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "{a: [b, c], [d, e]: f}": the copy reads a flow collection at the
 	// start of an entry of a flow mapping as a key. Go-yaml refuses the
 	// ":" after the collection.
 	"suite/flow-sequence-in-flow-mapping.yaml": {
-		patch:  "20-flow-collection-implicit-key",
+		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
 	// "{ &a [a, &b b]: *b, *a: [c, *b, d]}": the copy reads the anchored
 	// flow sequence as a key, as in a flow mapping without the anchor.
 	"suite/aliases-in-flow-objects.yaml": {
-		patch:  "20-flow-collection-implicit-key",
+		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
 	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at
 	// the start of an entry of a flow sequence on its line. The copy reads
 	// the collection as the key of a single pair. Go-yaml refuses the ":".
 	"suite/nested-implicit-complex-keys.yaml": {
-		patch:  "20-flow-collection-implicit-key",
+		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
 	// "[ {JSON: like}:adjacent ]": the scanner of internal/yamlscan reads
 	// the ":" right after the flow mapping as an indicator. The copy reads
 	// the mapping as the key of a single pair.
 	"suite/single-pair-implicit-entries.yaml": {
-		patch:  "20-flow-collection-implicit-key",
+		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
 	// "? Key\n# comment\n: value": the copy reads the ":" after the comment
@@ -244,24 +244,24 @@ var patchedInputs = map[string]patchedInput{
 	// Go-yaml groups the comment line with the ":" as a key, and it
 	// refuses the comment line.
 	//
-	// The copy also gives the node of the explicit key the path of the
-	// key, and go-yaml gives it the path of the mapping. That reading
-	// shows in every reading of the input, so the entry names its patch,
-	// and patch 23 still changes the readings with comments.
+	// The copy also gives the node of the explicit key the path of the key,
+	// and go-yaml gives it the path of the mapping. That reading shows in
+	// every reading of the input, so the entry names its patch, and patch
+	// 03-comment-lines still changes the readings with comments.
 	"suite/explicit-key-and-value-seperated-by-comment.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "? A\n# c\n: 1": the same reading as in the input of the suite.
 	"ny/9736b3ac0e4cd8e8.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "%YAML 1.3 # Attempt parsing\n          # with a warning\n" before
 	// the document header: the copy gives the comment line to the
 	// directive node. Go-yaml refuses the comment line.
 	"suite/spec-example-6-14-yaml-directive.yaml": {
-		patch:        "27-comment-lines-after-directive",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -269,27 +269,27 @@ var patchedInputs = map[string]patchedInput{
 	// schema, "tag:yaml.org,2002:". So the copy gives the tag "!yaml!str"
 	// the directive. Go-yaml leaves it nil.
 	"suite/spec-example-6-16-tag-directive.yaml": {
-		patch:  "72-tag-directive-core-handle",
+		patch:  "07-verbatim-tags-and-tag-directives",
 		parses: true,
 	},
 	// "%FOO  bar baz # ...\n              # with a warning.\n" before the
 	// document header: the same reading as in the input of example 6.14.
 	"suite/spec-example-6-13-reserved-directives.yaml": {
-		patch:        "27-comment-lines-after-directive",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// The same text as in the other input of example 6.13, with the
 	// scalar on a line below the document header.
 	"suite/spec-example-6-13-reserved-directives-1-3.yaml": {
-		patch:        "27-comment-lines-after-directive",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "%YAML 1.2\n# c\n" before the document header: the same reading as
 	// in the input of example 6.14.
 	"ny/1126d43c976ba9c5.yaml": {
-		patch:        "27-comment-lines-after-directive",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -298,47 +298,47 @@ var patchedInputs = map[string]patchedInput{
 	// with the comment line, and it refuses the comment line as the node
 	// of the key.
 	//
-	// The copy also gives the scalar of the explicit key the path of the
-	// key, and go-yaml gives it the path of the mapping. That reading
-	// shows in every reading of the input, so the entry names its patch,
-	// and patch 37 still changes the readings with comments.
+	// The copy also gives the scalar of the explicit key the path of the key,
+	// and go-yaml gives it the path of the mapping. That reading shows in
+	// every reading of the input, so the entry names its patch, and patch
+	// 05-comments-around-keys still changes the readings with comments.
 	"ny/7952023a4fa65a49.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "[a]: v": the copy reads a flow collection that starts a block entry
 	// as the implicit key of a pair of a block mapping when a ":" follows
 	// it on its line. Go-yaml refuses the ":" after the collection.
 	"ny/1e5a93634464f8bb.yaml": {
-		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same text as in the other input, without the final line break.
 	"goyaml/3fd0de88da7b0cb1.yaml": {
-		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "{a: b}: v": the same reading, with a flow mapping as the key.
 	"goyaml/f8863b72013c3c7a.yaml": {
-		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "[flow]: block": the same reading as in "[a]: v".
 	"suite/implicit-flow-mapping-key-on-one-line.yaml": {
-		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "&mapping\n&key [ &item a, b, c ]: value": the anchor on the line
 	// of the collection anchors the key, and the anchor on the line above
 	// anchors the mapping.
 	"suite/mapping-key-and-flow-sequence-item-anchors.yaml": {
-		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "{ first: Sammy, last: Sosa }:": the flow mapping is the key of a
 	// pair whose value is the block mapping below it.
 	"suite/spec-example-6-12-separation-spaces.yaml": {
-		patch:  "44-flow-collection-implicit-key-in-block-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "[a]: b\nc: d": the scanner of internal/yamlscan ends the value of
@@ -346,141 +346,142 @@ var patchedInputs = map[string]patchedInput{
 	// copy refuses the line of "c" at the column of the key, and go-yaml
 	// refuses the ":" after the collection.
 	"ny/9e265f25b7ca24dc.yaml": {
-		patch: "44-flow-collection-implicit-key-in-block-mapping",
+		patch: "04-key-properties-and-duplicates",
 	},
 	// "? &a a\n: &b b\n: *a": the copy reads the second ":" as the
 	// start of a pair with an empty key, so it reads {a: b, null: a}.
 	// Go-yaml reads "&b b" as the key of that ":", so it nests the second
-	// pair in the value of the first. Patch 121 also gives the node of the
-	// explicit key "? &a a" the path of the key.
+	// pair in the value of the first. Patch
+	// 04-key-properties-and-duplicates also gives the node of the explicit
+	// key "? &a a" the path of the key.
 	"suite/aliases-in-explicit-block-mapping.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "'q' \n: 1": the copy refuses the quoted key on a line above its
 	// ":". Go-yaml reads the key, because its check of the line looks only
 	// at a plain scalar or at a line break inside the quotes.
 	"ny/b19cdf44f3b22706.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "a: 1\n'q'  \n: 2": the same reading of the quoted key as in
 	// ny/b19cdf44f3b22706.yaml, after a pair.
 	"ny/6a40a4b8edc886da.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "\"q\" \n: 1": the same reading as in ny/b19cdf44f3b22706.yaml,
 	// with a double-quoted key.
 	"ny/5a1f79439c62fb9e.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "\"q\"\n  \n: 1": the same reading as in ny/5a1f79439c62fb9e.yaml,
 	// with a blank line between the key and its ":".
 	"ny/5474bec4fa055caf.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "\"q\"\t\n: 1": the same reading as in ny/5a1f79439c62fb9e.yaml,
 	// with a tab after the key.
 	"ny/0e5f3b89044ca6f0.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "- \"q\" \n  : 1": the same reading as in ny/5a1f79439c62fb9e.yaml,
 	// in an entry of a block sequence.
 	"ny/f821d07268313811.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "''\n\n:": the copy refuses the empty quoted key two lines above its
 	// ":". Go-yaml reads the key with a null value.
 	"ny/e0f0ad04b0abc752.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "x\nx\n<<: *an": the scanner of internal/yamlscan reads the lines
 	// before the ":" as the merge key "<<" at 1:1, and the copy refuses
 	// that key on a line above its ":". Go-yaml reads "<<: *an" from
 	// those tokens.
 	"ny/1969605d538f4b9b.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "x\n*a\n\n<<: *an": the same reading as in
 	// ny/1969605d538f4b9b.yaml.
 	"ny/20c58616970d86e2.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "  text\n<<: *an": the same reading as in ny/1969605d538f4b9b.yaml.
 	"ny/7ded788bd03ad325.yaml": {
-		patch: "42-implicit-key-above-colon-in-block-mapping",
+		patch: "01-flow-and-explicit-keys",
 	},
 	// "---\n# Empty\n...\n%YAML 1.2\n---\n": without comments, the "..."
 	// follows the header. The copy reads the directive as a document of
 	// its own. Go-yaml loses the marker and reads the directive into the
 	// empty document.
 	"suite/spec-example-9-6-stream.yaml": {
-		patch:     "49-header-then-marker",
+		patch:     "06-document-markers",
 		plainOnly: true,
 		parses:    true,
 	},
 	// The same reading as in spec-example-9-6-stream.yaml.
 	"suite/spec-example-9-6-stream-1-3.yaml": {
-		patch:     "49-header-then-marker",
+		patch:     "06-document-markers",
 		plainOnly: true,
 		parses:    true,
 	},
 	// `%YAML 1.2\n%YAML 1.2\n---`: the copy refuses the second %YAML
 	// directive. Go-yaml refuses the first directive.
 	"suite/duplicate-yaml-directive.yaml": {
-		patch: "50-directives-before-header",
+		patch: "06-document-markers",
 	},
 	// "...\n|\n%!PS-Adobe-2.0": the copy reads the block scalar after the
 	// marker as a bare document. Go-yaml refuses it with "unexpected end
 	// content".
 	"suite/spec-example-9-3-bare-documents.yaml": {
-		patch:  "51-scalar-after-document-end",
+		patch:  "06-document-markers",
 		parses: true,
 	},
 	// "a: {foo,bar}": the copy gives each entry without a ":" the path of
 	// its key, as in "$.a.foo". Go-yaml gives the pair, the key, and the
 	// null of such an entry the path of the mapping, "$.a".
 	"goyaml/2c94c324cc55393a.yaml": {
-		patch:  "53-colonless-entry-path-in-flow-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "a: {foo}": the same reading as in goyaml/2c94c324cc55393a.yaml.
 	"goyaml/6b1b7c8282fb6109.yaml": {
-		patch:  "53-colonless-entry-path-in-flow-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "http://foo.com,": the same reading as in
 	// goyaml/2c94c324cc55393a.yaml.
 	"suite/flow-mapping-separate-values.yaml": {
-		patch:  "53-colonless-entry-path-in-flow-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "{ single line, a: b}": the same reading as in
 	// goyaml/2c94c324cc55393a.yaml.
 	"suite/multiline-plain-flow-mapping-key-without-value.yaml": {
-		patch:  "53-colonless-entry-path-in-flow-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// `{ "single line", a: b}`: the same reading as in
 	// goyaml/2c94c324cc55393a.yaml.
 	"suite/multiline-doublequoted-flow-mapping-key-without-value.yaml": {
-		patch:  "53-colonless-entry-path-in-flow-mapping",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "---\n---\n": the copy reads the second header as a document of its
 	// own. Go-yaml drops every token from the second header on.
 	"suite/two-document-start-markers.yaml": {
-		patch:  "57-header-after-header",
+		patch:  "06-document-markers",
 		parses: true,
 	},
 	// "---\n---\na: 1\n": the same reading as in the input of the suite.
 	"ny/34091abb69d904e5.yaml": {
-		patch:  "57-header-after-header",
+		patch:  "06-document-markers",
 		parses: true,
 	},
 	// "b: |\n   y\n---\n---\nlast: 1\n": the same reading as in the input
 	// of the suite.
 	"ny/5c95945c4f944c7d.yaml": {
-		patch:  "57-header-after-header",
+		patch:  "06-document-markers",
 		parses: true,
 	},
 	// "Flow style: [    # Leading spaces" and "    ]             #
@@ -488,7 +489,7 @@ var patchedInputs = map[string]patchedInput{
 	// comment after the "]" in the comment group of the sequence.
 	// Go-yaml keeps only the comment after the "]".
 	"suite/spec-example-6-1-indentation-spaces.yaml": {
-		patch:        "60-comment-after-flow-collection-end",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -497,14 +498,14 @@ var patchedInputs = map[string]patchedInput{
 	// the value of the anchor, so it loses q without comments and the
 	// comment line with comments.
 	"ny/fccc10290a40407c.yaml": {
-		patch:  "63-anchored-value-under-scalar-tag",
+		patch:  "02-tag-handles-and-scalar-tags",
 		parses: true,
 	},
 	// "- !!str\n-\n  !!null : a": the copy gives the tag of the first
 	// entry a null. Go-yaml refuses the second "-" as the content of the
 	// tag.
 	"suite/tags-on-empty-scalars.yaml": {
-		patch:  "64-empty-scalar-tag-in-block-collection",
+		patch:  "07-verbatim-tags-and-tag-directives",
 		parses: true,
 	},
 	// "plain key: in-line value\n: # Both empty": the copy reads a ":"
@@ -512,55 +513,55 @@ var patchedInputs = map[string]patchedInput{
 	// Go-yaml reads the value above the ":" as its key, and it refuses
 	// that key.
 	"suite/spec-example-8-18-implicit-block-mapping-entries.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// ":\n\n\n": the same reading, with a ":" that opens the input.
 	// Go-yaml refuses the ":" without a key before it.
 	"suite/empty-lines-at-end-of-document.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "#\n:": the same reading as in
 	// suite/empty-lines-at-end-of-document.yaml, below a comment line.
 	"ny/1759d1d4afebb610.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "#\n \n:": the same reading, below a comment line and a blank line.
 	"ny/dde5befc79ff10a3.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "- : v": the same reading in an entry of a block sequence. Go-yaml
 	// refuses the "-" as the key of the ":".
 	"ny/12624694697c1d72.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "a: {x: y}\n\n: v": the same reading after a flow mapping. Go-yaml
 	// refuses the "}" as the key of the ":".
 	"ny/1585554339838b0d.yaml": {
-		patch:  "68-empty-key-in-block-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// ": a\n: b": the copy reads two pairs with an empty key, and it
 	// refuses the second null key as a repeat of the first. Go-yaml
 	// refuses the ":" without a key before it.
 	"suite/block-mapping-with-missing-keys.yaml": {
-		patch: "68-empty-key-in-block-mapping",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "]\n\n:": the copy reads the ":" as the start of a pair with an
 	// empty key, and it refuses the "]" before it. Go-yaml refuses the
 	// "]" as the key of the ":".
 	"ny/f7ed80b67e4b45f2.yaml": {
-		patch: "68-empty-key-in-block-mapping",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "key:    # Comment\n  value": the copy gives the comment after the
 	// ":" to the value, so the tree prints "key: value # Comment".
 	// Go-yaml gives it to the key and prints "key # Comment: value".
 	"suite/spec-example-6-9-separated-comment.yaml": {
-		patch:        "78-colon-comment-above-value",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -568,14 +569,14 @@ var patchedInputs = map[string]patchedInput{
 	// with the comment line after the comment of the ":". The tree prints
 	// "key: value # Comment\n# lines".
 	"suite/spec-example-6-11-multi-line-comments.yaml": {
-		patch:        "78-colon-comment-above-value",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "a\n# c\n": the copy gives the comment line after the scalar at the
 	// root to the document node. Go-yaml refuses the comment line.
 	"ny/b8ae8e9591c40959.yaml": {
-		patch:        "79-comment-lines-after-root",
+		patch:        "05-comments-around-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -583,7 +584,7 @@ var patchedInputs = map[string]patchedInput{
 	// the comment line left of its key as the foot comment of a. Go-yaml
 	// refuses the comment line.
 	"ny/ef59714cc57ebfad.yaml": {
-		patch:        "79-comment-lines-after-root",
+		patch:        "05-comments-around-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -591,49 +592,48 @@ var patchedInputs = map[string]patchedInput{
 	// gives the comment line after the block scalar at the root to the
 	// document node. Go-yaml refuses the comment line.
 	"suite/spec-example-8-8-literal-content.yaml": {
-		patch:        "79-comment-lines-after-root",
+		patch:        "05-comments-around-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// The same text as in the other input of example 8.8, after a
 	// document header.
 	"suite/spec-example-8-8-literal-content-1-3.yaml": {
-		patch:        "79-comment-lines-after-root",
+		patch:        "05-comments-around-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// The same reading after the folded block scalar of example 8.10,
 	// which "\n# Comment\n" ends.
 	"suite/spec-example-8-10-folded-lines-8-13-final-empty-lines.yaml": {
-		patch:        "79-comment-lines-after-root",
+		patch:        "05-comments-around-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "&a a: &b b\n*b : *a": the copy gives an alias key the path segment
 	// "*" and its anchor name, as in "$.*b". Go-yaml gives every alias key
 	// an empty segment, as in "$.". The copy also gives the name node of
-	// the alias that path, where go-yaml gives it the path of the mapping,
-	// as patch 192-alias-key-name-path does.
+	// the alias that path, where go-yaml gives it the path of the mapping.
 	"suite/aliases-in-implicit-block-mapping.yaml": {
-		patch:  "88-alias-key-text",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "top3: &node3 \n  *alias1 : scalar3": the same reading as in
 	// suite/aliases-in-implicit-block-mapping.yaml.
 	"suite/whitespace-around-colon-in-mappings.yaml": {
-		patch:  "88-alias-key-text",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "&a a : 1\n*a : 2": the same reading as in
 	// suite/aliases-in-implicit-block-mapping.yaml.
 	"ny/3048d181981dddf7.yaml": {
-		patch:  "88-alias-key-text",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "{a: &a c, *a : b}": the same reading as in
 	// suite/aliases-in-implicit-block-mapping.yaml.
 	"goyaml/d82eadd34b9b2f0a.yaml": {
-		patch:  "88-alias-key-text",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "- &SMALL { r: 1 }\n...\n- # Explicit keys\n  x: 1": the copy gives
@@ -642,265 +642,264 @@ var patchedInputs = map[string]patchedInput{
 	// map", "# Merge multiple maps", and "# Override" each follow a later
 	// "-". Go-yaml drops them from the tree.
 	"goyaml/7f6a1638438c2464.yaml": {
-		patch:        "96-comment-after-later-dash",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "{ \"foo\" # comment\n  :bar }": the copy keeps "# comment" on the
 	// key above its ":". Go-yaml drops it.
 	"suite/colon-and-adjacent-value-after-comment-on-next-line.yaml": {
-		patch:        "111-line-comment-of-implicit-key-above-colon",
+		patch:        "05-comments-around-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "? Explicit key # Empty value": the copy gives the node of an
-	// explicit key, the nodes under its tags and anchors, and their
-	// comment groups the path of the key, as in "$.explicit key". Go-yaml
-	// gives them the path of the mapping. The patch
-	// 235-block-scalar-key-text also gives the block scalar key "? |" a
-	// path through its content, as in "$.block key\n". Go-yaml gives it a
-	// path through its header, "$.|".
+	// "? Explicit key # Empty value": the copy gives the node of an explicit
+	// key, the nodes under its tags and anchors, and their comment groups the
+	// path of the key, as in "$.explicit key". Go-yaml gives them the path of
+	// the mapping. Patch 11-scanner-tokens also gives the block scalar key
+	// "? |" a path through its content, as in "$.block key\n". Go-yaml
+	// gives it a path through its header, "$.|".
 	"suite/spec-example-8-17-explicit-block-mapping-entries.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "? B" after a line of a tab and CRLF line breaks: the same reading
 	// as in suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/3606467de975f606.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"goyaml/d4b693c5ef548338.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/05131ed99662cb97.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/15073285c9c7368b.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/1c1cb3fce6604339.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/218d9d61e4aee2ab.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/29dd72565d7d4877.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/2b6b162e9da9f850.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/2fccac8c8b0e07b6.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/45f3550587c4a637.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/47780019a4eecf6c.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/4b906b5ef8845156.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
-	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. The
-	// patch 235-block-scalar-key-text also gives the block scalar key a
-	// path through its content, "$.k\n". Go-yaml gives it a path through
-	// its header, "$.|".
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. The patch
+	// 11-scanner-tokens also gives the block scalar key a path through its
+	// content, "$.k\n". Go-yaml gives it a path through its header, "$.|".
 	"ny/4b96efdd06e73ca9.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/5be663be9e160c2b.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/5c2bb1967f83a728.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/6d743d6620bbee8f.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/7b070e19357c30d5.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/9162f05c5477b86e.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/a6d51f15108631a9.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. In the
-	// parse with comments, patch 238 also gives the anchor a null, where
-	// go-yaml reads the comment line as the content of the anchor.
+	// parse with comments, patch 08-empty-and-compact-keys also gives the
+	// anchor a null, where go-yaml reads the comment line as the content of
+	// the anchor.
 	"ny/ad056cd16aee4c4e.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/add29c1487280e5f.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/bcf8c787794037e8.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/bfb2a1e9d8ff6496.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/d9db0c1c54820afb.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/e21be6b8a800dccf.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"ny/febdc5e9a7eb16de.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/block-mapping-with-missing-values.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/block-mapping-with-multiline-scalars.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/key-with-anchor-after-missing-explicit-mapping-value.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/mixed-block-mapping-explicit-to-implicit.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/mixed-block-mapping-implicit-to-explicit.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/spec-example-2-25-unordered-sets.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/spec-example-5-3-block-structure-indicators.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/spec-example-6-2-indentation-indicators.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/spec-example-7-20-single-pair-explicit-entry.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/tags-for-root-objects.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"suite/tags-in-explicit-mapping.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"testdata/1-full.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml.
 	"testdata/3-full-modified.yaml": {
-		patch:  "121-explicit-key-node-path",
+		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
 	// "a: &x\n# c\nb": the anchor ends the line of the ":", and "b" stands
@@ -908,67 +907,67 @@ var patchedInputs = map[string]patchedInput{
 	// refuses "b" with "non-map value is specified". Go-yaml reads "b" as
 	// the value of the anchor.
 	"ny/13648572540db01e.yaml": {
-		patch: "132-node-at-key-column-below-empty-properties",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "a: &x\n# c\n[1]": the same reading as in ny/13648572540db01e.yaml,
 	// with a flow sequence at the column of the key.
 	"ny/01792abbac23032e.yaml": {
-		patch: "132-node-at-key-column-below-empty-properties",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "key: &x\n!!map\n  a: b": the tag stands at the column of the key,
 	// below the anchor. The copy gives the anchor a null, and it refuses
 	// the tag with "non-map value is specified". Go-yaml refuses the tag
 	// with "tag is not allowed in this context". Both errors stand at 2:1.
 	"suite/node-anchor-not-indented.yaml": {
-		patch: "132-node-at-key-column-below-empty-properties",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "--- !prefix!B": the %TAG directive of the input declares "!prefix!"
 	// only for the first document. The copy refuses the undeclared handle
 	// of the second document, and go-yaml reads a local tag.
 	"suite/tag-shorthand-used-in-documents-but-only-defined-in-the-first.yaml": {
-		patch: "148-undeclared-tag-handle",
+		patch: "10-undeclared-handles-and-anchors",
 	},
 	// "price: !custom!price {": no %TAG directive declares "!custom!". The
 	// copy refuses the handle, and go-yaml reads a local tag.
 	"ny/cb85043a9d497e51.yaml": {
-		patch: "148-undeclared-tag-handle",
+		patch: "10-undeclared-handles-and-anchors",
 	},
 	// "t: !custom!i18n": no %TAG directive declares "!custom!". The copy
 	// refuses the handle, and go-yaml reads a local tag.
 	"ny/befd26836f610d40.yaml": {
-		patch: "148-undeclared-tag-handle",
+		patch: "10-undeclared-handles-and-anchors",
 	},
 	// "-\n  &c : &a\n-\n  ? &d\n-\n  ? &e\n  : &a": the copy gives the
 	// anchor "&a" at the end of the input a null. Go-yaml refuses the
 	// anchor there.
 	"suite/anchors-on-empty-scalars.yaml": {
-		patch:  "254-anchor-without-value-at-end-of-document",
+		patch:  "10-undeclared-handles-and-anchors",
 		parses: true,
 	},
 	// "{\n  ? Foo :,\n  : bar,\n}": the copy reads the ":" after the ","
 	// as a pair with an empty key. Go-yaml refuses the ":".
 	"suite/spec-example-7-3-completely-empty-flow-nodes.yaml": {
-		patch:  "212-empty-key-in-flow-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "{\n key: value, : empty key\n}" and "{ : }": the copy reads
 	// the ":" after the "," and the ":" after the "{" as pairs with empty
 	// keys. Go-yaml refuses the first of them.
 	"suite/empty-keys-in-block-and-flow-mapping.yaml": {
-		patch:  "212-empty-key-in-flow-mapping",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "{\t: \n---": the copy reads the ":" after the "{" as a pair with an
 	// empty key, and then it refuses the mapping without its "}". Go-yaml
 	// refuses the ":".
 	"ny/0178c627e2b5cd81.yaml": {
-		patch: "212-empty-key-in-flow-mapping",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "- !t\n\t\n- b": the copy gives the tag a null, and the second "-"
 	// starts the next item. Go-yaml reads the second item as the content
 	// of the tag.
 	"ny/75c827e2c44ff94e.yaml": {
-		patch:  "238-empty-properties-before-outer-node",
+		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
 	// "a: &x\n# c\nb: 1": in the parse with comments, the copy gives the
@@ -976,7 +975,7 @@ var patchedInputs = map[string]patchedInput{
 	// line as the content of the anchor, so it reads the entry of b as the
 	// value of a. Without comments, go-yaml gives the anchor a null too.
 	"ny/6c5eb9b31b1bd94f.yaml": {
-		patch:        "238-empty-properties-before-outer-node",
+		patch:        "08-empty-and-compact-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -984,14 +983,14 @@ var patchedInputs = map[string]patchedInput{
 	// ny/6c5eb9b31b1bd94f.yaml, with the next key left of the key of the
 	// anchor.
 	"ny/68f1cdc51e87c69b.yaml": {
-		patch:        "238-empty-properties-before-outer-node",
+		patch:        "08-empty-and-compact-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "a: &x # c\n# d\nb: 1": the same reading as in
 	// ny/6c5eb9b31b1bd94f.yaml, with a line comment after the anchor.
 	"ny/c1ebab148aa1258d.yaml": {
-		patch:        "238-empty-properties-before-outer-node",
+		patch:        "08-empty-and-compact-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -999,14 +998,14 @@ var patchedInputs = map[string]patchedInput{
 	// for an item. Go-yaml reads the second item as the content of the
 	// anchor.
 	"ny/5b42df8ab17fe0ff.yaml": {
-		patch:        "238-empty-properties-before-outer-node",
+		patch:        "08-empty-and-compact-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "- a: &x\n  # c\n  b: 1": the same reading as in
 	// ny/6c5eb9b31b1bd94f.yaml, in a mapping of an item.
 	"ny/5a610df472ec8972.yaml": {
-		patch:        "238-empty-properties-before-outer-node",
+		patch:        "08-empty-and-compact-keys",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -1015,13 +1014,13 @@ var patchedInputs = map[string]patchedInput{
 	// Go-yaml reads the comment line or the scalar as the content of the
 	// anchor.
 	"ny/f61ee3cf6573fb65.yaml": {
-		patch: "238-empty-properties-before-outer-node",
+		patch: "08-empty-and-compact-keys",
 	},
 	// "k: 'a\n    b' # c": the copy reads the comment on the last line of
 	// the quoted scalar as its line comment. Go-yaml reads it as a comment
 	// line below the scalar.
 	"ny/2d5984415a8f4b5f.yaml": {
-		patch:        "230-line-comment-after-scalar-on-several-lines",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -1029,7 +1028,7 @@ var patchedInputs = map[string]patchedInput{
 	// the "c" at [4:8]. The copy has read the comment as the line comment
 	// of "a b", so its message ends with "map key-value is pre-defined".
 	"suite/trailing-comment-in-multiline-plain-scalar.yaml": {
-		patch:        "230-line-comment-after-scalar-on-several-lines",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 	},
 	// "m:\n  a: &x\n# c\n    1": in the parse with comments, the copy
@@ -1037,24 +1036,25 @@ var patchedInputs = map[string]patchedInput{
 	// Go-yaml gives the anchor a null below the comment left of the key,
 	// and it refuses the scalar.
 	"ny/48ee51c182366bae.yaml": {
-		patch:        "248-comment-line-below-anchor-without-value",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
 	// "m:\n  a: &x\n# c\n  - 1": the same reading as in
 	// ny/48ee51c182366bae.yaml, with a sequence at the column of the key.
 	"ny/a63857c0ecb4f434.yaml": {
-		patch:        "248-comment-line-below-anchor-without-value",
+		patch:        "03-comment-lines",
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "a: &x\n# c": in the parse with comments, the copy gives the anchor
-	// a null past the comment line, as patch 263 has it. Go-yaml takes the
-	// comment line as the value of the anchor. In the parse without
-	// comments, the copy gives the anchor at the end of the input a null
-	// too, as patch 254 has it, and go-yaml refuses the anchor.
+	// "a: &x\n# c": in the parse with comments, the copy gives the anchor a
+	// null past the comment line, as patch 12-comments-below-properties has
+	// it. Go-yaml takes the comment line as the value of the anchor. In the
+	// parse without comments, the copy gives the anchor at the end of the
+	// input a null too, as patch 10-undeclared-handles-and-anchors has it, and
+	// go-yaml refuses the anchor.
 	"ny/3ac74c8d67448f17.yaml": {
-		patch:  "263-comment-lines-after-anchor-without-value",
+		patch:  "12-comments-below-properties",
 		parses: true,
 	},
 	// "  a:\n    &x\n# c\n---\nb: 1": in the parse without comments, the
@@ -1063,7 +1063,7 @@ var patchedInputs = map[string]patchedInput{
 	// and it files the comment line as the foot comment at $.a. Go-yaml
 	// takes the comment line as the value of the anchor.
 	"ny/745ffc637e427ef9.yaml": {
-		patch:  "263-comment-lines-after-anchor-without-value",
+		patch:  "12-comments-below-properties",
 		parses: true,
 	},
 	// "key: [ word1\n#  xxx\n  word2 ]": in the parse with comments, the
@@ -1071,14 +1071,14 @@ var patchedInputs = map[string]patchedInput{
 	// so it refuses "word2" at [3:3]. Go-yaml refuses the comment at
 	// [2:1].
 	"suite/missing-comma-in-flow.yaml": {
-		patch:        "252-comment-lines-in-flow-collection",
+		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
 	},
 	// "[ word1\n# comment\n, word2]": in the parse with comments, the
 	// copy gives the comment line before the "," to the next entry as its
 	// head comment. Go-yaml refuses the comment.
 	"suite/comment-in-flow-sequence-before-comma.yaml": {
-		patch:        "252-comment-lines-in-flow-collection",
+		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -1086,7 +1086,7 @@ var patchedInputs = map[string]patchedInput{
 	// gives the comment line after the "," to the next pair as its head
 	// comment. Go-yaml refuses the comment where it wants a key.
 	"ny/8e7780abe08c613f.yaml": {
-		patch:        "252-comment-lines-in-flow-collection",
+		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -1094,7 +1094,7 @@ var patchedInputs = map[string]patchedInput{
 	// comment line before the "}" to the mapping as its foot comment.
 	// Go-yaml refuses the comment.
 	"ny/6016231db3ae3e9e.yaml": {
-		patch:        "252-comment-lines-in-flow-collection",
+		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
 		parses:       true,
 	},
@@ -1104,49 +1104,49 @@ var patchedInputs = map[string]patchedInput{
 	// line breaks of the key. Go-yaml counts the break of the blank line
 	// as a break inside the key, and it refuses the key.
 	"ny/c50819e17d634c2e.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// "\t\r\nb: 1": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/1c5edc70e9beffd6.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// "\t\r\n \r\nb: 1": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/0375c20211cebc97.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// "\n\t\nb: 2": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/6b48ec8f31c91a92.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// " \t\nb: 1": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/872722ee0232765c.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// " \t\na: 1": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/8b0f7e814e6b754b.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// " \t \n  b: 1": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/9dcacc49a7541c04.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
 	// "\t\n\"b\": 1": the same reading as in ny/c50819e17d634c2e.yaml.
 	"ny/b86757fad4ca2b41.yaml": {
-		patch:   "321-tab-blank-line-above-key",
+		patch:   "11-scanner-tokens",
 		parses:  true,
 		rawOnly: true,
 	},
@@ -1155,13 +1155,13 @@ var patchedInputs = map[string]patchedInput{
 	// copy shows the lines of the input above the "-" of "2". Go-yaml
 	// shows " null" in their place.
 	"goyaml/326de6e75f001687.yaml": {
-		patch: "329-inserted-token-snippet",
+		patch: "11-scanner-tokens",
 	},
 	// "\na: |\n\tb\n\tc\n": the invalid token "b\n\t" ends with the tab
 	// in front of the "c". The snippet of the copy shows that tab with the
 	// "c", where go-yaml shows the line of the "c" twice.
 	"goyaml/9e7a20d2ec560040.yaml": {
-		patch: "330-tab-tail-snippet",
+		patch: "11-scanner-tokens",
 	},
 }
 

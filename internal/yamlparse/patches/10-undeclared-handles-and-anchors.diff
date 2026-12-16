@@ -1,0 +1,479 @@
+--- a/option.go
++++ b/option.go
+@@ -10,3 +10,13 @@
+ 		p.allowDuplicateMapKey = true
+ 	}
+ }
++
++// AnyTagHandle makes the parser read a tag with a named handle, such as
++// "!e!" in "!e!int", that no %TAG directive of its document declares. The
++// parser reads such a tag as a local tag, as go-yaml does. By default it
++// refuses the tag, as YAML does.
++func AnyTagHandle() Option {
++	return func(p *parser) {
++		p.anyTagHandle = true
++	}
++}
+--- a/parser.go
++++ b/parser.go
+@@ -88,6 +88,9 @@
+ 	// "!!" to the directive, for the next document that is not a
+ 	// directive.
+ 	tagDirectives map[string]*ast.DirectiveNode
++	// anyTagHandle makes parseTag read a tag whose named handle no %TAG
++	// directive of the document declares.
++	anyTagHandle bool
+ }
+ 
+ func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
+@@ -2544,7 +2547,10 @@
+ 		return anchor, nil
+ 	}
+ 
+-	if tk.Column() <= keyCol && tk.GroupType() == TokenGroupAnchorName {
++	// niceyaml: an anchor without a node at the end of a document groups
++	// with an implicit null, and YAML refuses it at the column of the key
++	// as it refuses any other anchor there.
++	if tk.Column() <= keyCol && (tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)) {
+ 		// key: <value does not defined>
+ 		// &anchor
+ 		return nil, errors.ErrSyntax("anchor is not allowed in this context", tk.RawToken())
+@@ -2634,7 +2640,7 @@
+ 	// &x <=
+ 	// b: 1
+ 	if at, next := emptyProperties(ctx, tk.Line(), keyCol); !ctx.isFlow && next != nil {
+-		if next.Column() <= keyCol && next.GroupType() == TokenGroupAnchorName {
++		if next.Column() <= keyCol && (next.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(next)) {
+ 			return nil, errors.ErrSyntax("anchor is not allowed in this context", next.RawToken())
+ 		}
+ 		if next.Column() < keyCol || (next.Column() == keyCol &&
+@@ -2993,6 +2999,9 @@
+ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
+ 	tagTk := ctx.currentToken()
+ 	tagRawTk := tagTk.RawToken()
++	if err := p.checkTagHandle(tagRawTk); err != nil {
++		return nil, err
++	}
+ 	node, err := newTagNode(ctx, tagTk)
+ 	if err != nil {
+ 		return nil, err
+@@ -3056,6 +3065,45 @@
+ 	return node, nil
+ }
+ 
++// checkTagHandle returns a syntax error at tk, a tag, when the tag starts
++// with a named handle, such as "!e!" in "!e!int", that no %TAG directive
++// of the document declares. YAML allows a named handle only under such a
++// directive, and a directive governs only the document after it. Go-yaml
++// reads such a tag as a local tag. The primary handle "!", the secondary
++// handle "!!", and a verbatim tag such as "!<!bar>" need no directive.
++func (p *parser) checkTagHandle(tk *token.Token) error {
++	if p.anyTagHandle {
++		return nil
++	}
++	handle := namedTagHandle(tk.Value)
++	if handle == "" {
++		return nil
++	}
++	if _, ok := p.tagDirectives[handle]; ok {
++		return nil
++	}
++	// a: !e!int 3 <=
++	//
++	// %TAG !e! tag:a,2000:
++	// --- !e!x
++	// --- !e!y <=
++	return errors.ErrSyntax(fmt.Sprintf("no %%TAG directive declares the tag handle %s", handle), tk)
++}
++
++// namedTagHandle returns the named handle that text, the text of a tag,
++// starts with, such as "!e!" for "!e!int", or "" for a tag without one.
++// A verbatim tag, such as "!<!bar>", has no handle.
++func namedTagHandle(text string) string {
++	if !strings.HasPrefix(text, "!") || strings.HasPrefix(text, "!<") {
++		return ""
++	}
++	end := strings.IndexByte(text[1:], '!')
++	if end < 1 {
++		return ""
++	}
++	return text[:end+2]
++}
++
+ // moveTagLineComment gives the line comment of tag to value, the implicit
+ // null of a tag without content in a block context, as in "a: !t # c".
+ // The printer does not write the comment of a tag, and a null writes its
+@@ -3235,7 +3283,15 @@
+ 			// without content, so it holds the null after them.
+ 			return p.parseToken(ctx, tk)
+ 		}
++		if namesAnchor(tk) {
++			// !!map &x {a: b} <=
++			return p.parseCollectionTagAnchor(ctx, tagRawTk, tk)
++		}
+ 		if !p.isBlockMapToken(ctx, tk) {
++			if node := anchoredNodeOnLine(tk); node != nil {
++				// !!map &x b <=
++				return nil, errors.ErrSyntax("could not find map", node)
++			}
+ 			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
+ 		}
+ 		if tk.Type() == token.MappingStartType {
+@@ -3328,6 +3384,26 @@
+ 			// without content, so it holds the null after them.
+ 			return p.parseToken(ctx, tk)
+ 		}
++		if namesAnchor(tk) {
++			// !!seq &x [a] <=
++			return p.parseCollectionTagAnchor(ctx, tagRawTk, tk)
++		}
++		if node := anchoredNodeOnLine(tk); node != nil {
++			// !!seq &x b <=
++			// [!!seq &x b] <=
++			//
++			// The refusal names the node, as it does without the anchor.
++			// The messages are those of the parse after an empty
++			// sequence.
++			switch {
++			case !ctx.isFlow:
++				return nil, errors.ErrSyntax("value is not allowed in this context", node)
++			case ctx.flowSequence:
++				return nil, errors.ErrSyntax("',' or ']' must be specified", node)
++			default:
++				return nil, errors.ErrSyntax("',' or '}' must be specified", node)
++			}
++		}
+ 		if tk.Type() == token.SequenceStartType {
+ 			return p.parseFlowSequence(ctx.withFlowSequence())
+ 		}
+@@ -3346,6 +3422,95 @@
+ 	return p.parseToken(ctx, tk)
+ }
+ 
++// niceyaml: namesAnchor reports whether tk is an anchor whose name starts
++// on the line of its "&", right after it, or such an anchor without a node
++// at the end of the document. The parse takes the token after a "&" as its
++// name, even past a comment or a line break, so a "&" without such a name
++// keeps the reading of the token after the tag.
++func namesAnchor(tk *Token) bool {
++	if isAnchoredImplicitNull(tk) {
++		tk = tk.Group.First()
++	}
++	if tk.GroupType() != TokenGroupAnchorName || len(tk.Group.Tokens) != 2 {
++		return false
++	}
++	amp, name := tk.Group.Tokens[0].RawToken(), tk.Group.Tokens[1].RawToken()
++	return name.Type != token.CommentType && name.Position.Line == amp.Position.Line &&
++		name.Position.Column == amp.Position.Column+1
++}
++
++// niceyaml: anchoredNodeOnLine returns the first token of the node that
++// tk groups with an anchor that namesAnchor accepts, as in "&x b", where
++// a scalar, an alias, or a second anchor stands on the line of the anchor.
++// Such a node cannot be the collection of a !!map, !!set, !!seq, or !!omap
++// tag, so the refusal names it and not the anchor. It returns nil for any
++// other token, and for an anchor that holds a null or a "<<" merge key.
++func anchoredNodeOnLine(tk *Token) *token.Token {
++	if tk.GroupType() != TokenGroupAnchor || isAnchoredImplicitNull(tk) || isAnchoredMergeKey(tk) {
++		return nil
++	}
++	if !namesAnchor(tk.Group.First()) {
++		return nil
++	}
++	return tk.Group.Last().RawToken()
++}
++
++// niceyaml: parseCollectionTagAnchor parses tk, an anchor that namesAnchor
++// accepts after tagRawTk, a !!map, !!set, !!seq, or !!omap tag, and the
++// node of the anchor. YAML takes the tag and the anchor of a node in
++// either order. Go-yaml wants the collection right after such a tag, so
++// it refuses "!!map &x {a: b}" and "!!seq &x\n- a". The anchor holds the
++// node that the tag would hold in its place, and the tag holds the
++// anchor, so the tree keeps the order of the source. An anchor without a
++// node holds a null, as the tag does without the anchor.
++//
++//	!!map &x {a: b} <=
++//	a: !!seq &x <=
++//	  - b
++func (p *parser) parseCollectionTagAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
++	if isAnchoredImplicitNull(tk) {
++		// a: !!map &x <=
++		anchor, err := p.parseAnchor(ctx.withGroup(tk.Group), tk.Group)
++		if err != nil {
++			return nil, err
++		}
++		ctx.goNext()
++		return anchor, nil
++	}
++	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
++	if err != nil {
++		return nil, err
++	}
++	ctx.goNext()
++	if err := explicitKeyAfterProperties(ctx, tk, "anchor"); err != nil {
++		// a: !!map &x ? b <=
++		return nil, err
++	}
++	// The comment lines between the anchor and its node go to the node,
++	// as they do after a tag.
++	var (
++		comment *ast.CommentGroupNode
++		valueTk *Token
++	)
++	if ctx.isFlow || !onlyCommentsLeft(ctx) {
++		comment = p.parseHeadComment(ctx)
++		valueTk = ctx.currentToken()
++	}
++	value, err := p.parseTagValue(ctx, tagRawTk, valueTk)
++	if err != nil {
++		return nil, err
++	}
++	if second := anchorBelowTags(value); second != nil {
++		// !!map &x &y {a: b} <=
++		return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
++	}
++	if err := setHeadComment(comment, value); err != nil {
++		return nil, err
++	}
++	anchor.Value = value
++	return anchor, nil
++}
++
+ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
+ 	node, err := newSequenceNode(ctx, ctx.currentToken(), true)
+ 	if err != nil {
+@@ -3684,7 +3849,10 @@
+ 		return anchor, nil
+ 	}
+ 
+-	if tk.Column() <= seqCol && tk.GroupType() == TokenGroupAnchorName {
++	// niceyaml: an anchor without a node at the end of a document groups
++	// with an implicit null, and YAML refuses it at the column of the "-"
++	// as it refuses any other anchor there.
++	if tk.Column() <= seqCol && (tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)) {
+ 		// - <value does not defined>
+ 		// &anchor
+ 		return nil, errors.ErrSyntax("anchor is not allowed in this sequence context", tk.RawToken())
+@@ -3742,7 +3910,7 @@
+ 	// - !t
+ 	// - 1 <=
+ 	if at, next := emptyProperties(ctx, tk.Line(), seqCol); !ctx.isFlow && next != nil && next.Column() <= seqCol {
+-		if next.GroupType() == TokenGroupAnchorName {
++		if next.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(next) {
+ 			// - !t
+ 			// &x <=
+ 			// - 1
+--- a/token.go
++++ b/token.go
+@@ -346,15 +346,26 @@
+ 			if i+1 >= len(tokens) {
+ 				return nil, errors.ErrSyntax("undefined anchor name", tk.RawToken())
+ 			}
+-			if i+2 >= len(tokens) {
+-				return nil, errors.ErrSyntax("undefined anchor value", tk.RawToken())
+-			}
+ 			anchorName := &Token{
+ 				Group: &TokenGroup{
+ 					Type:   TokenGroupAnchorName,
+ 					Tokens: []*Token{tk, tokens[i+1]},
+ 				},
+ 			}
++			// niceyaml: an anchor without a node at the end of a
++			// document anchors a null, as YAML reads it. Go-yaml refuses
++			// the anchor at the end of the tokens, and it refuses the
++			// anchor before a "---" or a "..." in some places.
++			//
++			// b: &x <=
++			//
++			// &x <=
++			// ---
++			if i+2 >= len(tokens) || endsDocument(tokens[i+2]) {
++				ret = append(ret, anchoredImplicitNull(anchorName))
++				i++
++				continue
++			}
+ 			valueTk := tokens[i+2]
+ 			if tk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
+ 				return nil, errors.ErrSyntax("sequence entries are not allowed after anchor on the same line", valueTk.RawToken())
+@@ -370,11 +381,15 @@
+ 					},
+ 				})
+ 				i++
+-			} else if v := skipComments(tokens, i+2); v < len(tokens) && isScalarType(tokens[v]) &&
++			} else if v := skipComments(tokens, i+2); v < len(tokens) &&
++				(isScalarType(tokens[v]) || tokens[v].Type() == token.MergeKeyType) &&
+ 				anchorsKeyScalarBelow(ret, tokens, i, v, flows) {
+ 				// The group holds the comment lines between the anchor
+ 				// and the scalar, so the scalar takes them as its head
+-				// comment.
++				// comment. The anchor takes a "<<" merge key below it as
++				// it takes a scalar, as in "{? &x\n << : {a: 1}}" and
++				// "{? !!merge &x\n << : {a: 1}}". A tag then takes the
++				// anchor and the "<<" as it takes them on one line.
+ 				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+ 						Type:   TokenGroupAnchor,
+@@ -417,6 +432,40 @@
+ 	return ret, nil
+ }
+ 
++// niceyaml: endsDocument reports whether tk is a "---" header or a "..."
++// marker.
++func endsDocument(tk *Token) bool {
++	return tk.Type() == token.DocumentHeaderType || tk.Type() == token.DocumentEndType
++}
++
++// niceyaml: anchoredImplicitNull groups anchorName, the name of an anchor
++// without a node, with an implicit null one column after the start of the
++// anchor.
++func anchoredImplicitNull(anchorName *Token) *Token {
++	pos := *anchorName.RawToken().Position
++	pos.Column++
++	null := token.New("null", " null", &pos)
++	null.Type = token.ImplicitNullType
++	return &Token{
++		Group: &TokenGroup{
++			Type:   TokenGroupAnchor,
++			Tokens: []*Token{anchorName, {Token: null}},
++		},
++	}
++}
++
++// niceyaml: isAnchoredImplicitNull reports whether tk groups the name of an
++// anchor without a node with the implicit null that anchoredImplicitNull
++// gives it.
++func isAnchoredImplicitNull(tk *Token) bool {
++	if tk.GroupType() != TokenGroupAnchor || len(tk.Group.Tokens) != 2 {
++		return false
++	}
++	return tk.Group.Tokens[0].GroupType() == TokenGroupAnchorName &&
++		tk.Group.Tokens[1].GroupType() == TokenGroupNone &&
++		tk.Group.Tokens[1].Type() == token.ImplicitNullType
++}
++
+ // isAnchoredMergeKey reports whether tk groups an anchor with the "<<"
+ // merge key on its line, as in "!!merge &x <<: {a: 1}".
+ func isAnchoredMergeKey(tk *Token) bool {
+@@ -745,7 +794,12 @@
+ 		if aliasBelow && explicitKey {
+ 			return nil, errors.ErrSyntax("tag is not allowed in this context", tk.RawToken())
+ 		}
+-		keyScalar := keyProperty && !aliasBelow && isScalarType(tokens[v]) &&
++		// The "<<" of a merge key counts as a scalar here, so the "!" or
++		// "!!merge" tag of an explicit key takes the "<<" on a later line,
++		// as in "{? !!merge\n << : {a: 1}}". The scanner makes a merge key
++		// of that "<<" only after such a tag.
++		keyScalar := keyProperty && !aliasBelow &&
++			(isScalarType(tokens[v]) || tokens[v].Type() == token.MergeKeyType) &&
+ 			!(anchored && isAnchorOrAlias(tokens[v]))
+ 		// next is the index of the token that the tag takes.
+ 		next := i + 1
+@@ -778,7 +832,7 @@
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if tokens[next].GroupType() == TokenGroupAnchorName {
++				if tokens[next].GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tokens[next]) {
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+@@ -798,24 +852,31 @@
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if tk.Line() != tokens[i+1].Line() {
++				// niceyaml: the merge tag of a key takes the "<<" on a later
++				// line, as another tag of a key takes a scalar there. So
++				// "{? !!merge\n <<\n : {a: 1}}" and "{!!merge\n << : {a: 1}}"
++				// read as "{!!merge << : {a: 1}}". Go-yaml leaves the tag
++				// alone, so the "<<" stands apart from the tag of its key.
++				// The group holds the comment lines between the tag and the
++				// "<<".
++				if tk.Line() != tokens[i+1].Line() && !keyScalar {
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if tokens[i+1].GroupType() == TokenGroupAnchorName {
++				if tokens[next].GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tokens[next]) {
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if tokens[i+1].Type() != token.MergeKeyType && !isAnchoredMergeKey(tokens[i+1]) {
+-					return nil, errors.ErrSyntax("could not find merge key", tokens[i+1].RawToken())
++				if tokens[next].Type() != token.MergeKeyType && !isAnchoredMergeKey(tokens[next]) {
++					return nil, errors.ErrSyntax("could not find merge key", tokens[next].RawToken())
+ 				}
+ 				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+ 						Type:   TokenGroupScalarTag,
+-						Tokens: []*Token{tk, tokens[i+1]},
++						Tokens: append([]*Token{tk}, tokens[i+1:next+1]...),
+ 					},
+ 				})
+-				i++
++				i = next
+ 			default:
+ 				ret = append(ret, tk)
+ 			}
+@@ -828,7 +889,7 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+-			if tokens[next].GroupType() == TokenGroupAnchorName {
++			if tokens[next].GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tokens[next]) {
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+@@ -1409,7 +1470,7 @@
+ 	key := tokens[i]
+ 	end, anchored := blockKeyPropertiesEnd(tokens, i), false
+ 	for _, tk := range tokens[i+1 : end] {
+-		anchored = anchored || tk.GroupType() == TokenGroupAnchorName
++		anchored = anchored || tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)
+ 	}
+ 	if !anchored {
+ 		return false
+@@ -1437,7 +1498,7 @@
+ func blockKeyPropertiesEnd(tokens []*Token, i int) int {
+ 	key := tokens[i]
+ 	end := i + 1
+-	for j := skipComments(tokens, i+1); j < len(tokens) && isNodeProperty(tokens[j]); j = skipComments(tokens, j+1) {
++	for j := skipComments(tokens, i+1); j < len(tokens) && isBlockKeyProperty(tokens[j]); j = skipComments(tokens, j+1) {
+ 		if tk := tokens[j]; tk.Line() != key.Line() && tk.Column() <= key.Column() {
+ 			break
+ 		}
+@@ -1446,6 +1507,15 @@
+ 	return end
+ }
+ 
++// niceyaml: isBlockKeyProperty reports whether tk is an anchor or a tag
++// that no group ties to a scalar, or an anchor without a node at the end
++// of a document, which anchoredImplicitNull groups with a null. The node
++// of an explicit key ends at such an anchor, so parseEmptyBlockKeyNode
++// reads it as it reads the other properties.
++func isBlockKeyProperty(tk *Token) bool {
++	return isNodeProperty(tk) || isAnchoredImplicitNull(tk)
++}
++
+ // followsBlockKeyProperties reports whether the ":" at tokens[i] follows
+ // the properties of an explicit key that hasOnlyBlockKeyProperties
+ // accepts, as in "? &x\n: b" and "? !t\n  &x\n: b". Comment lines can
+@@ -1792,14 +1862,15 @@
+ }
+ 
+ // isImplicitBlockKey reports whether tk can be the implicit key of a pair
+-// in a compact mapping. Such a key is a scalar or an alias, or a scalar
+-// with the anchor or the tag that a token group ties to it.
++// in a compact mapping. Such a key is a scalar, an alias, or a "<<" merge
++// key, or a scalar with the anchor or the tag that a token group ties to
++// it.
+ func isImplicitBlockKey(tk *Token) bool {
+ 	switch tk.GroupType() {
+ 	case TokenGroupAnchor, TokenGroupAlias, TokenGroupScalarTag:
+ 		return true
+ 	case TokenGroupNone:
+-		return isScalarType(tk)
++		return isScalarType(tk) || tk.Type() == token.MergeKeyType
+ 	}
+ 	return false
+ }

@@ -1,0 +1,243 @@
+--- a/parser.go
++++ b/parser.go
+@@ -257,17 +257,14 @@
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+-	// !!str
+-	// # c <=
+-	//
+-	// The comment lines after a tag without a value at the root close
+-	// the document. The null of the tag holds them, so they go to the
+-	// document node.
+-	comment := takeTagNullComment(node)
++	var comment *ast.CommentGroupNode
+ 	if cm := p.parseHeadComment(ctx); cm != nil {
+ 		// a
+ 		// # c <=
+ 		//
++		// !!str
++		// # c <=
++		//
+ 		// [a]
+ 		// # c <=
+ 		//
+@@ -292,7 +289,7 @@
+ 				return nil, nil, err
+ 			}
+ 		} else if !setRootFlowFootComment(node, cm) {
+-			comment = joinComments(comment, cm)
++			comment = cm
+ 		}
+ 	}
+ 	if ctx.next() {
+@@ -301,35 +298,6 @@
+ 	return node, comment, nil
+ }
+ 
+-// takeTagNullComment returns the comment of the null of a tag without a
+-// value at the root, under any anchor, when the comment starts on a line
+-// below the tag. It clears the comment of the null.
+-func takeTagNullComment(node ast.Node) *ast.CommentGroupNode {
+-	for {
+-		anchor, ok := node.(*ast.AnchorNode)
+-		if !ok {
+-			break
+-		}
+-		node = anchor.Value
+-	}
+-	tag, ok := node.(*ast.TagNode)
+-	if !ok {
+-		return nil
+-	}
+-	null, ok := tag.Value.(*ast.NullNode)
+-	if !ok || null.Comment == nil || len(null.Comment.Comments) == 0 {
+-		return nil
+-	}
+-	first := null.Comment.Comments[0].Token
+-	if first == nil || first.Position == nil || tag.Start == nil || tag.Start.Position == nil ||
+-		first.Position.Line <= tag.Start.Position.Line {
+-		return nil
+-	}
+-	cm := null.Comment
+-	null.Comment = nil
+-	return cm
+-}
+-
+ // setRootFlowFootComment gives cm to the flow collection at the root,
+ // under any anchor or tag, as its foot comment. It reports whether it
+ // found a flow collection. When the collection holds a foot comment, the
+@@ -459,6 +427,7 @@
+ 				return nil, err
+ 			}
+ 			anchor.Value = value
++			moveAnchorNameComment(ctx, anchor)
+ 			return anchor, nil
+ 		}
+ 		value, err := p.parseToken(ctx, ctx.currentToken())
+@@ -484,6 +453,7 @@
+ 			return nil, errors.ErrSyntax("unexpected scalar value type", value.GetToken())
+ 		}
+ 		anchor.Value = value
++		moveAnchorNameComment(ctx, anchor)
+ 		return anchor, nil
+ 	case TokenGroupAlias:
+ 		node, err := p.parseAlias(ctx.withGroup(tk.Group))
+@@ -599,6 +569,7 @@
+ 				return nil, errors.ErrSyntax("unexpected scalar value type", value.GetToken())
+ 			}
+ 			anchor.Value = value
++			moveAnchorNameComment(ctx, anchor)
+ 			return anchor, nil
+ 		case TokenGroupAlias:
+ 			return p.parseAlias(ctx.withGroup(tk.Group))
+@@ -2895,6 +2866,7 @@
+ 		return nil, err
+ 	}
+ 	anchor.Value = value
++	moveAnchorNameComment(ctx, anchor)
+ 	return anchor, nil
+ }
+ 
+@@ -2952,6 +2924,7 @@
+ 		return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
+ 	}
+ 	anchor.Value = value
++	moveAnchorNameComment(ctx, anchor)
+ 	return anchor, nil
+ }
+ 
+@@ -2994,6 +2967,44 @@
+ 	return anchor, nil
+ }
+ 
++// niceyaml: moveAnchorNameComment moves the comment group of the name of
++// anchor to anchor, when the node of anchor prints on the line of the
++// anchor outside a flow collection. The group holds the comment on the
++// line of the anchor, as in "a: &x # l\n  1". Go-yaml writes the group of
++// the name right after the name and then the node on the same line, so the
++// comment takes the node, as in "a: &x # l 1". Go-yaml does not write the
++// comment of an anchor, so the tree prints "a: &x 1".
++//
++// A block collection starts a line of its own after the anchor, and a
++// node without text, such as an implicit null, writes nothing after the
++// name. Those keep the comment on the name, where it ends its line. A tag
++// above a block collection goes on the line of the anchor, so the comment
++// moves off the name of "a: &x # l\n  !t\n  b: 1". An anchor that holds
++// a comment group keeps it, and its name keeps its own.
++func moveAnchorNameComment(ctx *context, anchor *ast.AnchorNode) {
++	if ctx.isFlow || anchor.Name == nil || anchor.Name.GetComment() == nil || anchor.GetComment() != nil {
++		return
++	}
++	switch v := anchor.Value.(type) {
++	case nil:
++		return
++	case *ast.SequenceNode:
++		if !v.IsFlowStyle {
++			return
++		}
++	case *ast.MappingNode:
++		if !v.IsFlowStyle {
++			return
++		}
++	}
++	if anchor.Value.String() == "" {
++		return
++	}
++	comment := anchor.Name.GetComment()
++	_ = anchor.Name.SetComment(nil)
++	_ = anchor.SetComment(comment)
++}
++
+ func (p *parser) parseAlias(ctx *context) (*ast.AliasNode, error) {
+ 	alias, err := newAliasNode(ctx, ctx.currentToken())
+ 	if err != nil {
+@@ -3084,7 +3095,26 @@
+ 		return nil, errors.ErrSyntax("sequence entries are not allowed after tag on the same line", tk.RawToken())
+ 	}
+ 
+-	comment := p.parseHeadComment(ctx)
++	// niceyaml: when only comment lines follow the tag to the end of the
++	// document, the tag has no value and holds an implicit null on its own
++	// line. The comment lines stay for the caller, which files them as it
++	// files the lines below a scalar. Go-yaml gives them to the null, so
++	// they read as its line comment.
++	//
++	// a: !t
++	// # c <=
++	//
++	// A flow collection keeps the head comment read. Only comment lines
++	// can follow the tag there when the collection never closes, and the
++	// refusal of that text stays the refusal of go-yaml.
++	var (
++		comment *ast.CommentGroupNode
++		valueTk *Token
++	)
++	if ctx.isFlow || !onlyCommentsLeft(ctx) {
++		comment = p.parseHeadComment(ctx)
++		valueTk = ctx.currentToken()
++	}
+ 	if comment != nil && endsBlockKeyTag(ctx, ctx.currentToken()) {
+ 		// !!str
+ 		// # c
+@@ -3096,7 +3126,7 @@
+ 		comment = nil
+ 	}
+ 
+-	tagValue, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
++	tagValue, err := p.parseTagValue(ctx, tagRawTk, valueTk)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -3134,6 +3164,18 @@
+ 	return node, nil
+ }
+ 
++// onlyCommentsLeft reports whether every token from the current one to the
++// end of the tokens is a comment.
++func onlyCommentsLeft(ctx *context) bool {
++	ref := ctx.tokenRef
++	for i := ref.idx; i < ref.size; i++ {
++		if ref.tokens[i].Type() != token.CommentType {
++			return false
++		}
++	}
++	return true
++}
++
+ // checkTagHandle returns a syntax error at tk, a tag, when the tag starts
+ // with a named handle, such as "!e!" in "!e!int", that no %TAG directive
+ // of the document declares. YAML allows a named handle only under such a
+@@ -3577,6 +3619,7 @@
+ 		return nil, err
+ 	}
+ 	anchor.Value = value
++	moveAnchorNameComment(ctx, anchor)
+ 	return anchor, nil
+ }
+ 
+--- a/token.go
++++ b/token.go
+@@ -361,7 +361,21 @@
+ 			//
+ 			// &x <=
+ 			// ---
+-			if i+2 >= len(tokens) || endsDocument(tokens[i+2]) {
++			//
++			// The anchor also ends the document when only comment lines
++			// follow it up to the end. Go-yaml takes the first comment as
++			// the value of the anchor. A directive below the anchor leaves
++			// it without a node too. So the parser refuses the directive,
++			// as it does after a node that no "..." ends. The comments
++			// stay after the null.
++			//
++			// &x
++			// # c <=
++			//
++			// &x
++			// %YAML 1.2 <=
++			if v := skipComments(tokens, i+2); v >= len(tokens) || endsDocument(tokens[v]) ||
++				tokens[v].Type() == token.DirectiveType {
+ 				ret = append(ret, anchoredImplicitNull(anchorName))
+ 				i++
+ 				continue

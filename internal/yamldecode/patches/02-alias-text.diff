@@ -1,0 +1,435 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1,6 +1,7 @@
+ package format
+ 
+ import (
++	"strconv"
+ 	"strings"
+ 
+ 	"github.com/goccy/go-yaml/ast"
+@@ -212,6 +213,19 @@
+ 	expanding        map[string]bool
+ 	aliasKey         func(*ast.AliasNode) string
+ 	budget           *int
++	// aliases counts the aliases that the formatter is writing out.
++	aliases int
++	// flow counts the flow collections that hold the node that the
++	// formatter writes.
++	flow int
++	// lineEnded reports whether the text of an alias that the formatter
++	// wrote last ends its line, as the content of a block scalar does.
++	lineEnded bool
++	// commentIndent is the indent of the alias whose text ends its line,
++	// when the formatter has written only comments after that text. It is
++	// -1 otherwise. A comment line deeper than the alias would read as the
++	// content of a block scalar that ends the text of the alias.
++	commentIndent int
+ }
+ 
+ // Origins holds the text that a [Formatter] writes for each token of the
+@@ -226,20 +240,30 @@
+ 	if o == nil {
+ 		return newFormatter(tk, existsComment)
+ 	}
+-	if _, held := o.texts[tk]; !held {
+-		read := newFormatter(tk, existsComment).tokenToOriginMap
+-		if o.texts == nil {
+-			o.texts = make(map[*token.Token]string, len(read))
+-		}
+-		for t, text := range read {
+-			o.texts[t] = text
+-		}
+-		// A comment token has no text of its own in the map.
+-		if _, held := o.texts[tk]; !held {
+-			o.texts[tk] = read[tk]
+-		}
++	if o.texts == nil {
++		o.texts = make(map[*token.Token]string)
++	}
++	readParse(o.texts, tk)
++	return &Formatter{existsComment: existsComment, tokenToOriginMap: o.texts, commentIndent: -1}
++}
++
++// readParse adds to texts the text of each token of the parse that holds
++// tk, when texts does not hold tk yet.
++func readParse(texts map[*token.Token]string, tk *token.Token) {
++	if tk == nil {
++		return
++	}
++	if _, held := texts[tk]; held {
++		return
++	}
++	read := newFormatter(tk, false).tokenToOriginMap
++	for t, text := range read {
++		texts[t] = text
++	}
++	// A comment token has no text of its own in the map.
++	if _, held := texts[tk]; !held {
++		texts[tk] = read[tk]
+ 	}
+-	return &Formatter{existsComment: existsComment, tokenToOriginMap: o.texts}
+ }
+ 
+ func newFormatter(tk *token.Token, existsComment bool) *Formatter {
+@@ -263,6 +287,7 @@
+ 	return &Formatter{
+ 		existsComment:    existsComment,
+ 		tokenToOriginMap: tokenToOriginMap,
++		commentIndent:    -1,
+ 	}
+ }
+ 
+@@ -319,12 +344,24 @@
+ func (f *Formatter) format(n ast.Node) string {
+ 	return f.trimSpacePrefix(
+ 		f.trimIndentSpace(
+-			getIndentNumByFirstLineToken(getFirstToken(n)),
++			getIndentNum(n),
+ 			f.trimNewLineCharPrefix(f.formatNode(n)),
+ 		),
+ 	)
+ }
+ 
++// getIndentNum returns the indent of the lines of n. The first token of a
++// block mapping starts its first key, so the column of that token gives
++// the indent, also when the key starts with an alias, an anchor, a tag, or
++// the `?` of an explicit key.
++func getIndentNum(n ast.Node) int {
++	tk := getFirstToken(n)
++	if nn, ok := n.(*ast.MappingNode); ok && !nn.IsFlowStyle {
++		return tk.Position.Column - 1
++	}
++	return getIndentNumByFirstLineToken(tk)
++}
++
+ func (f *Formatter) formatFile(file *ast.File) string {
+ 	if len(file.Docs) == 0 {
+ 		return ""
+@@ -340,10 +377,50 @@
+ 	if tk == nil {
+ 		return ""
+ 	}
++	text := f.tokenToOriginMap[tk]
+ 	if f.existsComment {
+-		return tk.Origin
++		text = tk.Origin
++	}
++	if f.aliases > 0 && endsParse(tk) {
++		// The last token of a parse holds the space and the line breaks
++		// that end the text of the parse. They belong to no node, so the
++		// text of an alias leaves them out.
++		text = strings.TrimRight(text, " \t\r\n")
+ 	}
+-	return f.tokenToOriginMap[tk]
++	f.commentIndent = -1
++	return f.afterAlias(text)
++}
++
++// afterAlias returns text without the line breaks and the blank lines at
++// its start when the text of an alias before it ends its line. In the
++// document, those line breaks end the line of the alias, and the text of
++// the alias ends that line already. A block scalar with keep chomping
++// reads each extra line break as a line break of its value.
++func (f *Formatter) afterAlias(text string) string {
++	if !f.lineEnded || text == "" {
++		return text
++	}
++	f.lineEnded = false
++	lead := text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
++	if end := strings.LastIndexAny(lead, "\r\n"); end >= 0 {
++		return text[end+1:]
++	}
++	return text
++}
++
++// endsParse reports whether tk is the last token of its parse. It reports
++// false for the content of a block scalar, because the line breaks of that
++// content belong to its value. A comment can sit between the header of a
++// block scalar and its content.
++func endsParse(tk *token.Token) bool {
++	if tk.Next != nil {
++		return false
++	}
++	prev := tk.Prev
++	for prev != nil && prev.Type == token.CommentType {
++		prev = prev.Prev
++	}
++	return prev == nil || (prev.Type != token.LiteralType && prev.Type != token.FoldedType)
+ }
+ 
+ func (f *Formatter) formatDocument(n *ast.DocumentNode) string {
+@@ -388,10 +465,77 @@
+ 
+ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
+ 	return f.formatCommentGroup(n.Comment) +
+-		f.origin(n.Key.GetToken()) + ":" + f.formatCommentGroup(n.Key.GetComment()) + f.formatNode(n.Value) +
++		f.formatKey(n) + ":" + f.formatCommentGroup(n.Key.GetComment()) + f.formatNode(n.Value) +
+ 		f.formatCommentGroup(n.FootComment)
+ }
+ 
++// formatKey writes the key of n without the comment of the key, which
++// follows the colon. A key that keyAlias finds an alias in writes the
++// anchor of the alias in flow style on one line, because an implicit key
++// sits on one line. Under the `?` of an explicit key in a block mapping,
++// such a key keeps the line breaks before the colon of n. The lexer leaves
++// those line breaks out of the text of the alias name, so formatKey writes
++// them from the line of the colon. An explicit key without a colon gets a
++// line break before the colon that the formatter writes, so the colon
++// does not turn the key into a mapping.
++func (f *Formatter) formatKey(n *ast.MappingValueNode) string {
++	alias := keyAlias(n.Key)
++	if alias == nil {
++		return f.formatKeyNode(n.Key)
++	}
++	explicit, ok := n.Key.(*ast.MappingKeyNode)
++	block := ok && f.flow == 0
++	f.flow++
++	text := f.formatKeyNode(n.Key)
++	f.flow--
++	if !block {
++		return text
++	}
++	colon := n.Start
++	if colon == nil || colon.Type != token.MappingValueType {
++		return text + "\n" + strings.Repeat(" ", explicit.Start.Position.Column-1)
++	}
++	breaks := colon.Position.Line - alias.Start.Position.Line
++	if breaks <= 0 {
++		return text
++	}
++	return text + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
++}
++
++// formatKeyNode writes key without the comment of key.
++func (f *Formatter) formatKeyNode(key ast.Node) string {
++	switch k := key.(type) {
++	case *ast.AliasNode:
++		return f.formatAlias(k)
++	case *ast.AnchorNode:
++		return f.formatAnchor(k)
++	case *ast.TagNode:
++		return f.formatTag(k)
++	case *ast.MappingKeyNode:
++		return f.formatMappingKey(k)
++	}
++	return f.origin(key.GetToken())
++}
++
++// keyAlias returns the alias that key is, also under the `?` of an
++// explicit key, a tag, or an anchor. It returns nil for any other key.
++func keyAlias(key ast.Node) *ast.AliasNode {
++	for {
++		switch k := key.(type) {
++		case *ast.MappingKeyNode:
++			key = k.Value
++		case *ast.TagNode:
++			key = k.Value
++		case *ast.AnchorNode:
++			key = k.Value
++		case *ast.AliasNode:
++			return k
++		default:
++			return nil
++		}
++	}
++}
++
+ func (f *Formatter) formatDirective(n *ast.DirectiveNode) string {
+ 	ret := f.origin(n.Start) + f.formatNode(n.Name)
+ 	for _, val := range n.Values {
+@@ -403,6 +547,8 @@
+ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
+ 	var ret string
+ 	if n.IsFlowStyle {
++		f.flow++
++		defer func() { f.flow-- }()
+ 		ret = f.origin(n.Start)
+ 	} else {
+ 		ret += f.formatCommentGroup(n.Comment)
+@@ -431,6 +577,8 @@
+ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
+ 	var ret string
+ 	if n.IsFlowStyle {
++		f.flow++
++		defer func() { f.flow-- }()
+ 		ret = f.origin(n.Start)
+ 	} else {
+ 		// add head comment.
+@@ -471,17 +619,54 @@
+ 			return ""
+ 		}
+ 		if node != nil {
++			// The anchor can sit in another parse than n, such as a
++			// document that a resolver from ResolveAlias reads.
++			if !f.existsComment {
++				readParse(f.tokenToOriginMap, getFirstToken(node))
++			}
+ 			f.expanding[anchorName] = true
+-			formatted := f.formatNode(node)
++			f.aliases++
++			var formatted string
++			if f.flow > 0 {
++				// The layout of the anchor can be one that a flow
++				// collection does not allow, such as a block mapping, so
++				// the alias writes the anchor in flow style.
++				org := f.origin(n.Start)
++				formatted = org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + f.formatFlow(node)
++			} else {
++				formatted = f.formatNode(node)
++			}
++			f.aliases--
+ 			delete(f.expanding, anchorName)
+ 			if f.budget != nil {
+ 				*f.budget -= len(formatted)
+ 			}
++			if f.flow > 0 {
++				return formatted
++			}
++			indent := n.GetToken().Position.IndentNum
++			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
++			f.commentIndent = -1
++			if f.lineEnded {
++				f.commentIndent = indent
++			}
+ 			// If formatted text contains newline characters, indentation needs to be considered.
+ 			if strings.Contains(formatted, "\n") {
+ 				// If the first character is not a newline, the first line should be output without indentation.
+ 				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
+-				formatted = f.addIndentSpace(n.GetToken().Position.IndentNum, formatted, isIgnoredFirstLine)
++				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
++				// The indent of the line of the alias places the later
++				// lines of the anchor only when the block node that holds
++				// the alias starts its line. On a line such as
++				// "- - a: *x", that block node starts right of the
++				// indent. The parser refuses a line of a flow collection
++				// or a quoted scalar left of that node. It refuses a line
++				// of a block collection there, or reads it as an entry of
++				// an outer collection. So the alias shifts the later lines
++				// past that node.
++				lines := strings.Split(formatted, "\n")
++				indentPast(lines[1:], f.block+1)
++				formatted = strings.Join(lines, "\n")
+ 			}
+ 			return formatted
+ 		}
+@@ -489,6 +674,87 @@
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
++// formatFlow writes n in flow style on one line, so the text reads as the
++// value of n inside a flow collection. It writes each collection in flow
++// style and leaves out every comment. It keeps the text of each scalar that
++// reads as the same value inside a flow collection, and writes any other
++// string as a double-quoted string.
++func (f *Formatter) formatFlow(n ast.Node) string {
++	switch nn := n.(type) {
++	case *ast.NullNode:
++		if text := f.flowText(nn.Token); text != "" {
++			return text
++		}
++		return "null"
++	case *ast.BoolNode:
++		return f.flowText(nn.Token)
++	case *ast.IntegerNode:
++		return f.flowText(nn.Token)
++	case *ast.FloatNode:
++		return f.flowText(nn.Token)
++	case *ast.InfinityNode:
++		return f.flowText(nn.Token)
++	case *ast.NanNode:
++		return f.flowText(nn.Token)
++	case *ast.StringNode:
++		return f.formatFlowString(nn)
++	case *ast.LiteralNode:
++		return strconv.Quote(nn.Value.Value)
++	case *ast.MergeKeyNode:
++		return f.flowText(nn.Token)
++	case *ast.TagNode:
++		return strings.Trim(f.flowText(nn.Start)+" "+f.formatFlow(nn.Value), " \t\r\n")
++	case *ast.AnchorNode:
++		return strings.Trim(f.flowText(nn.Start)+f.flowText(getFirstToken(nn.Name))+" "+f.formatFlow(nn.Value), " \t\r\n")
++	case *ast.AliasNode:
++		return strings.Trim(f.formatAlias(nn), " \t\r\n")
++	case *ast.MappingKeyNode:
++		return f.formatFlow(nn.Value)
++	case *ast.MappingNode:
++		entries := make([]string, 0, len(nn.Values))
++		for _, value := range nn.Values {
++			entries = append(entries, f.formatFlow(value))
++		}
++		return "{" + strings.Join(entries, ", ") + "}"
++	case *ast.MappingValueNode:
++		return f.formatFlow(nn.Key) + ": " + f.formatFlow(nn.Value)
++	case *ast.SequenceNode:
++		entries := make([]string, 0, len(nn.Values))
++		for _, value := range nn.Values {
++			entries = append(entries, f.formatFlow(value))
++		}
++		return "[" + strings.Join(entries, ", ") + "]"
++	case *ast.SequenceEntryNode:
++		return f.formatFlow(nn.Value)
++	}
++	return ""
++}
++
++// flowText returns the text of tk without the spaces, the tabs, and the
++// line breaks around it. It keeps any other white space, such as a
++// no-break space, because a plain scalar keeps it in its value.
++func (f *Formatter) flowText(tk *token.Token) string {
++	return strings.Trim(f.origin(tk), " \t\r\n")
++}
++
++// formatFlowString writes n as text that reads as the same string inside a
++// flow collection. A quoted string on one line keeps its text, and so does a
++// plain string on one line without a flow indicator or a colon.
++func (f *Formatter) formatFlowString(n *ast.StringNode) string {
++	text := f.flowText(n.Token)
++	if strings.ContainsAny(text, "\r\n") {
++		return strconv.Quote(n.Value)
++	}
++	switch n.Token.Type {
++	case token.SingleQuoteType, token.DoubleQuoteType:
++		return text
++	}
++	if text == "" || strings.ContainsAny(text, ",[]{}:") {
++		return strconv.Quote(n.Value)
++	}
++	return text
++}
++
+ func (f *Formatter) formatNode(n ast.Node) string {
+ 	switch nn := n.(type) {
+ 	case *ast.DocumentNode:
+@@ -548,7 +814,30 @@
+ 	if n == nil {
+ 		return ""
+ 	}
+-	return n.Token.Origin
++	return f.capCommentIndent(f.afterAlias(n.Token.Origin))
++}
++
++// capCommentIndent lowers each line of text, a comment after the text of
++// an alias that ends its line, to the indent of the alias. It replaces
++// the spaces and the tabs at the start of each line deeper than that
++// indent with the spaces of the indent. The text of the alias can end in
++// a block scalar, and a line at or past the indent of its content reads as
++// content. After the alias in the document, the line reads as a comment.
++func (f *Formatter) capCommentIndent(text string) string {
++	if f.commentIndent < 0 {
++		return text
++	}
++	lines := strings.SplitAfter(text, "\n")
++	for i, line := range lines {
++		body := strings.TrimLeft(line, " \t")
++		if strings.TrimSpace(body) == "" {
++			continue
++		}
++		if len(line)-len(body) > f.commentIndent {
++			lines[i] = strings.Repeat(" ", f.commentIndent) + body
++		}
++	}
++	return strings.Join(lines, "")
+ }
+ 
+ // nolint: unused

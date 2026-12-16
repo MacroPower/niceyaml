@@ -12,12 +12,12 @@
 // packages. So the commit of the copy must match that version.
 // LICENSE holds the license of go-yaml.
 //
-// Each diff under patches fixes a defect of go-yaml's parser, or of an
-// earlier diff. After it copies the files and ports the tests, the sync.sh
-// script applies each diff, in the order of their numbers. So a diff can
-// change the ported tests too. A change to a copied file goes into a diff of
-// its own, so the next sync keeps it. With the diffs, the copy
-// differs from go-yaml as follows:
+// Each diff under patches holds the fixes of one area, which fix defects
+// of go-yaml's parser or of an earlier diff. After it copies the files and
+// ports the tests, the sync.sh script applies each diff, in the order of
+// their numbers. So a diff can change the ported tests too. A change to a
+// copied file goes into the diff of its area, so the next sync keeps it.
+// With the diffs, the copy differs from go-yaml as follows:
 //
 //   - An explicit key in a flow collection can hold a flow collection, with
 //     or without an anchor and a tag, as in "{? &x {a: b}: c}" and
@@ -789,7 +789,7 @@
 //     matches [ErrFlowPair], and it unwraps to a
 //     [*github.com/goccy/go-yaml.SyntaxError]. Go-yaml reads a key at the
 //     column of the first key into the pair, as in "[a: b\n c: d]". Below
-//     a key without a value, the copy without this diff reads a key at any
+//     a key without a value, the copy without this fix reads a key at any
 //     column as a block mapping in the value of the pair, as in
 //     "[a:\n  c: d]". Both parsers refuse a key left of the first key as
 //     an entry without a "," before it, as in "[ a: b\nc: d]". That

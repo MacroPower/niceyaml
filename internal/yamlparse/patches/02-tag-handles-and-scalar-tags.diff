@@ -1,0 +1,336 @@
+--- a/node.go
++++ b/node.go
+@@ -191,7 +191,7 @@
+ 		}
+ 		node = n
+ 	case token.FloatTag:
+-		tk = &Token{Token: token.New("0", "0", &pos)}
++		tk = &Token{Token: token.New("0.0", "0.0", &pos)}
+ 		n, err := newFloatNode(ctx, tk)
+ 		if err != nil {
+ 			return nil, err
+--- a/parser.go
++++ b/parser.go
+@@ -118,6 +118,19 @@
+ 			return nil, err
+ 		}
+ 		file.Docs = append(file.Docs, doc)
++		if _, ok := doc.Body.(*ast.DirectiveNode); !ok {
++			// %TAG !! tag:a,2000:
++			// ---
++			// a
++			// ---
++			// !!int 3 <=
++			//
++			// A %TAG directive governs only the document after it. The
++			// copy reads each directive as a document of its own. So the
++			// "!!" prefix ends after the first document that is not a
++			// directive, also an empty one.
++			p.secondaryTagDirective = nil
++		}
+ 	}
+ 	return file, nil
+ }
+@@ -233,8 +246,23 @@
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		if _, ok := value.(*ast.AnchorNode); ok {
+-			return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
++		if second := anchorBelowTags(value); second != nil {
++			// a: &x !t
++			//   &y b <=
++			// [&x !t &y] <=
++			//
++			// niceyaml: a node holds one anchor at most, also with a
++			// tag between the two anchors.
++			return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
++		}
++		if _, ok := value.(*ast.AliasNode); ok {
++			// [&x
++			//  *y] <=
++			//
++			// An alias cannot carry an anchor. On one line, the anchor
++			// groups with the alias token, and parseScalarValue refuses
++			// that token with this message.
++			return nil, errors.ErrSyntax("unexpected scalar value type", value.GetToken())
+ 		}
+ 		anchor.Value = value
+ 		return anchor, nil
+@@ -316,8 +344,20 @@
+ 			if err != nil {
+ 				return nil, err
+ 			}
+-			if _, ok := value.(*ast.AnchorNode); ok {
+-				return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
++			if second := anchorBelowTags(value); second != nil {
++				// &x !t &y : b <=
++				//
++				// niceyaml: a node holds one anchor at most, also with
++				// a tag between the two anchors.
++				return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
++			}
++			if _, ok := value.(*ast.AliasNode); ok {
++				// a: !!str &x
++				//   *y <=
++				//
++				// An alias cannot carry an anchor. The anchor follows a
++				// scalar tag, so parseToken does not see it.
++				return nil, errors.ErrSyntax("unexpected scalar value type", value.GetToken())
+ 			}
+ 			anchor.Value = value
+ 			return anchor, nil
+@@ -1528,13 +1568,35 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if _, ok := value.(*ast.AnchorNode); ok {
+-		return nil, errors.ErrSyntax("anchors cannot be used consecutively", value.GetToken())
++	if second := anchorBelowTags(value); second != nil {
++		// a: &x !t &y b <=
++		//
++		// niceyaml: a node holds one anchor at most, also with a tag
++		// between the two anchors.
++		return nil, errors.ErrSyntax("anchors cannot be used consecutively", second.GetToken())
+ 	}
+ 	anchor.Value = value
+ 	return anchor, nil
+ }
+ 
++// anchorBelowTags returns value, the node after an anchor, when it is an
++// anchor, or the anchor that the tags of value hold, as "&y" in
++// "&x !t &y b". It returns nil when value holds no such anchor. YAML gives
++// a node one anchor at most, so the parse refuses the anchor that
++// anchorBelowTags returns.
++func anchorBelowTags(value ast.Node) *ast.AnchorNode {
++	for {
++		switch n := value.(type) {
++		case *ast.AnchorNode:
++			return n
++		case *ast.TagNode:
++			value = n.Value
++		default:
++			return nil
++		}
++	}
++}
++
+ func (p *parser) parseAnchorName(ctx *context) (*ast.AnchorNode, error) {
+ 	anchor, err := newAnchorNode(ctx, ctx.currentToken())
+ 	if err != nil {
+@@ -1637,20 +1699,23 @@
+ 
+ 	comment := p.parseHeadComment(ctx)
+ 
+-	var tagValue ast.Node
+-	if p.secondaryTagDirective != nil {
+-		value, err := newStringNode(ctx, ctx.currentToken())
+-		if err != nil {
+-			return nil, err
+-		}
+-		tagValue = value
++	tagValue, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
++	if err != nil {
++		return nil, err
++	}
++	if p.secondaryTagDirective != nil && strings.HasPrefix(tagRawTk.Value, "!!") {
++		// %TAG !! tag:a,2000:
++		// ---
++		// a: !!int 3 <=
++		//
++		// The directive gives "!!" a custom prefix, so the tag takes the
++		// directive, and its scalar content reads as a string. A tag with
++		// another handle keeps its reading.
+ 		node.Directive = p.secondaryTagDirective
+-	} else {
+-		value, err := p.parseTagValue(ctx, tagRawTk, ctx.currentToken())
++		tagValue, err = stringUnderSecondaryTag(ctx, tagValue)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		tagValue = value
+ 	}
+ 	if err := setHeadComment(comment, tagValue); err != nil {
+ 		return nil, err
+@@ -1659,6 +1724,43 @@
+ 	return node, nil
+ }
+ 
++// stringUnderSecondaryTag returns value, the content of a "!!" tag under a
++// custom "%TAG !!" prefix, with a typed scalar replaced by a string node of
++// its token. The content of an anchor gets the same reading. An implicit
++// null, a tag without content, stays a null.
++func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
++	if anchor, ok := value.(*ast.AnchorNode); ok {
++		// a: !!x &a 3 <=
++		inner, err := stringUnderSecondaryTag(ctx, anchor.Value)
++		if err != nil {
++			return nil, err
++		}
++		anchor.Value = inner
++		return anchor, nil
++	}
++	switch value.(type) {
++	case *ast.NullNode, *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
++	default:
++		return value, nil
++	}
++	tk := value.GetToken()
++	if tk.Type == token.ImplicitNullType {
++		return value, nil
++	}
++	str, err := newStringNode(ctx, &Token{Token: tk})
++	if err != nil {
++		return nil, err
++	}
++	// The new token has no line comment, so the string takes the comment
++	// of the typed node.
++	if cm := value.GetComment(); cm != nil {
++		if err := str.SetComment(cm); err != nil {
++			return nil, err
++		}
++	}
++	return str, nil
++}
++
+ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+ 	if tk == nil {
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+@@ -1681,9 +1783,7 @@
+ 		}
+ 		return p.parseMap(ctx)
+ 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+-		if tk.GroupType() == TokenGroupLiteral || tk.GroupType() == TokenGroupFolded {
+-			return p.parseLiteral(ctx.withGroup(tk.Group))
+-		} else if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
++		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
+ 			ctx.isFlow && endsFlowNode(tk) {
+ 			return newTagDefaultScalarValueNode(ctx, tagRawTk)
+ 		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
+@@ -1697,10 +1797,45 @@
+ 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
+ 			}
+ 		}
++		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {
++			// a: !!str [1] <=
++			// - !!null {b: 1} <=
++			//
++			// The tag holds a flow collection. The parse of the
++			// collection ends past it, so the parse does not skip a
++			// token after it, as it does after a scalar.
++			return p.parseToken(ctx, tk)
++		}
++		if !ctx.isFlow && tk.Line() > tagRawTk.Position.Line &&
++			(tk.Group == nil && (tk.Type() == token.SequenceEntryType || tk.Type() == token.MappingKeyType) ||
++				tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue) {
++			// a: !!str
++			//   - 1 <=
++			//
++			// - !!int
++			//   b: 1 <=
++			//
++			// The tag holds the block collection on a line below it, as
++			// it does when an anchor follows the tag. The parse of the
++			// collection ends past it, so the parse does not skip a
++			// token after it, as it does after a scalar. A "?" on the
++			// line of the tag or in a flow collection stays refused.
++			return p.parseToken(ctx, tk)
++		}
+ 		scalar, err := p.parseScalarValue(ctx, tk)
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		if tk.GroupType() == TokenGroupAnchorName {
++			// a: !!str &x [1] <=
++			// b: 1
++			//
++			// parseScalarValue parses the value of an anchor that
++			// stands apart from its value on the outer context, so
++			// the parse already ends past the value. A skip here
++			// drops the token group of b.
++			return scalar, nil
++		}
+ 		ctx.goNext()
+ 		return scalar, nil
+ 	case token.SequenceTag, token.OrderedMapTag:
+@@ -2038,17 +2173,34 @@
+ 		if len(g.Tokens) != 3 {
+ 			return nil, errors.ErrSyntax("unexpected format TAG directive", g.First().RawToken())
+ 		}
++		// %TAG !é! tag:x: <=
++		// %TAG "!e!" tag:x: <=
++		//
++		// YAML allows only "!", "!!", or a named handle as the handle of
++		// a directive, and a quoted scalar is not a handle. The node
++		// drops the quotes of a quoted token, so the check reads the
++		// type of the token.
++		handleTk := g.Tokens[1].RawToken()
++		if handleTk.Type != token.StringType || !isTagHandle(handleTk.Value) {
++			return nil, errors.ErrSyntax(fmt.Sprintf("found invalid %%TAG handle %q", strings.TrimSpace(handleTk.Origin)), handleTk)
++		}
+ 		tagKey, err := newStringNode(ctx, g.Tokens[1])
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		if tagKey.Value == "!!" {
+-			p.secondaryTagDirective = directive
+-		}
+ 		tagValue, err := newStringNode(ctx, g.Tokens[2])
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		if tagKey.Value == "!!" {
++			// A directive that restates the default prefix of "!!" leaves
++			// the handle as it is without a directive.
++			if tagValue.Value == "tag:yaml.org,2002:" {
++				p.secondaryTagDirective = nil
++			} else {
++				p.secondaryTagDirective = directive
++			}
++		}
+ 		directive.Values = append(directive.Values, tagKey, tagValue)
+ 	default:
+ 		if len(g.Tokens) > 1 {
+@@ -2064,6 +2216,27 @@
+ 	return directive, nil
+ }
+ 
++// isTagHandle reports whether s is a handle that YAML 1.2.2 production
++// [89] allows in a %TAG directive. The handle is "!", "!!", or a named
++// handle, which holds one or more ASCII letters, digits, or "-" between
++// two "!".
++func isTagHandle(s string) bool {
++	if s == "!" || s == "!!" {
++		return true
++	}
++	if len(s) < 3 || s[0] != '!' || s[len(s)-1] != '!' {
++		return false
++	}
++	for _, c := range s[1 : len(s)-1] {
++		switch {
++		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-':
++		default:
++			return false
++		}
++	}
++	return true
++}
++
+ func (p *parser) parseDirectiveName(ctx *context) (*ast.DirectiveNode, error) {
+ 	directive, err := newDirectiveNode(ctx, ctx.currentToken())
+ 	if err != nil {
+--- a/token.go
++++ b/token.go
+@@ -475,7 +475,11 @@
+ 			isScalarType(tokens[i+1]) && !commentLineBetween(tk, tokens[i+1]) &&
+ 			!(anchored && isAnchorOrAlias(tokens[i+1]))
+ 		tag := tk.RawToken()
+-		if strings.HasPrefix(tag.Value, "!!") {
++		// A secondary tag that go-yaml does not reserve, such as "!!x",
++		// takes the branch of a primary tag, as YAML lets a tag shorthand
++		// join any suffix to the "!!" handle. So "{!!x a: 1}" and
++		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do.
++		if _, reserved := token.ReservedTagKeywordMap[token.ReservedTagKeyword(tag.Value)]; reserved {
+ 			// secondary tag.
+ 			switch token.ReservedTagKeyword(tag.Value) {
+ 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:

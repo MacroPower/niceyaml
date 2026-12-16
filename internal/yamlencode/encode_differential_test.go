@@ -469,13 +469,14 @@ func TestEncoderSuiteJSON(t *testing.T) {
 }
 
 // TestEncoderRereadTexts checks what each encoder writes for marshaler
-// texts that the copy reads otherwise than go-yaml's encoder. Each patch
+// texts that the copy reads otherwise than go-yaml's encoder. Each reading
 // of the parser copy in internal/yamlparse that changes what the encoder
-// writes has an entry. The patch 08-empty-value-of-key-in-flow-mapping
-// moves only the position of a null. The printer does not write that
-// position, so the patch has no entry. Other entries show readings of the
-// scanner copy in internal/yamlscan, which its doc lists, and a refusal
-// of internal/docparse, which a decode of niceyaml makes too.
+// writes has an entry, which names the patch that holds the reading. The
+// reading of an empty value of a key in a flow mapping moves only the
+// position of a null. The printer does not write that position, so that
+// reading has no entry. Other entries show readings of the scanner copy in
+// internal/yamlscan, which its doc lists, and a refusal of
+// internal/docparse, which a decode of niceyaml makes too.
 func TestEncoderRereadTexts(t *testing.T) {
 	t.Parallel()
 
@@ -490,60 +491,60 @@ func TestEncoderRereadTexts(t *testing.T) {
 		copied string
 	}{
 		"{? [a]: c}": {
-			reading: "01-flow-collection-explicit-key",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "{? [a]: c}\n",
 		},
 		"[ a: 1\n  , b]": {
-			reading: "02-comma-at-key-column",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "[  a: 1, b]\n",
 		},
 		"[a: , b]": {
-			reading: "03-empty-value-in-flow-sequence",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "[ a:, b]\n",
 		},
 		"[? !t\n a]": {
-			reading:  "04-tag-of-explicit-key-above-key",
+			reading:  "01-flow-and-explicit-keys",
 			upstream: "[ ? !t : a]\n",
 			copied:   "[ ? !t a:]\n",
 		},
 		"[a:\nb]": {
-			reading: "05-value-column-in-flow",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "[ a: b]\n",
 		},
 		"[? ]": {
-			reading: "06-explicit-key-without-node",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "[ ? :]\n",
 		},
 		"? &x\n  a\n: b": {
-			reading: "07-anchor-of-explicit-key-above-key",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "? &x a: b\n",
 		},
 		"[&x]": {
-			reading: "09-properties-without-content-in-flow",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "[&x]\n",
 		},
 		"[? !t\n # c\n a: b]": {
-			reading:  "10-comment-lines-under-explicit-key-properties",
+			reading:  "03-comment-lines",
 			upstream: "[ ? !t :\n a: b]\n",
 			copied:   "[ ? !t a: b]\n",
 		},
 		"[: b]": {
-			reading: "11-empty-key-in-flow-sequence",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "[ : b]\n",
 		},
 		// Go-yaml's printer writes the value on the line of the explicit
 		// key, which reads back as a key that holds the mapping {[a]: c}.
 		// The encoder package writes the ":" on the line below the key.
 		"? [a]\n: c": {
-			reading: "12-flow-collection-key-in-block-mapping",
+			reading: "01-flow-and-explicit-keys",
 			copied:  "? [a]: c\n",
 		},
 		"[? !t &x\n *y]": {
-			reading:  "13-properties-of-explicit-key-above-alias",
+			reading:  "04-key-properties-and-duplicates",
 			upstream: "[ ? !t : &x *y]\n",
 		},
 		"? \nb: c": {
-			reading:  "14-explicit-key-without-node-in-block-mapping",
+			reading:  "04-key-properties-and-duplicates",
 			upstream: "? b: c\n",
 			copied:   "? :\nb: c\n",
 		},

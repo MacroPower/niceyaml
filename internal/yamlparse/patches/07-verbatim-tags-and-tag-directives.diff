@@ -1,0 +1,774 @@
+--- a/node.go
++++ b/node.go
+@@ -277,45 +277,45 @@
+ 	return node, nil
+ }
+ 
+-func newTagDefaultScalarValueNode(ctx *context, tag *token.Token) (ast.ScalarNode, error) {
+-	pos := *(tag.Position)
++// newTagDefaultScalarValueNode returns the default value of tag, a tag
++// whose reserved name is name, such as "" for "!!str". Name differs from
++// the text of a tag that names a core tag through a %TAG handle or as a
++// verbatim tag, such as "!e!int" or "!<tag:yaml.org,2002:int>".
++//
++// niceyaml: the value sits one column after the start of base. Base is
++// the tag, or the anchor name after the tag, as in "[!!int &x ]". So the
++// value sits where the null of "? !!int &x\n: a" sits in a block mapping.
++// A converting tag, "!!int", "!!float", "!!bool", or "!!timestamp", holds
++// an implicit null, as it does without content in a block collection. YAML
++// gives a tag without content empty content, which these tags do not
++// convert. So a decode refuses "[!!int , 1]" as it refuses
++// "- !!int\n- 1". Go-yaml gives such a tag 0, 0.0, false, or "".
++func newTagDefaultScalarValueNode(ctx *context, base, tag *token.Token, name token.ReservedTagKeyword) (ast.ScalarNode, error) {
++	pos := *(base.Position)
+ 	pos.Column++
+ 
+ 	var (
+ 		tk   *Token
+ 		node ast.ScalarNode
+ 	)
+-	switch token.ReservedTagKeyword(tag.Value) {
+-	case token.IntegerTag:
+-		tk = &Token{Token: token.New("0", "0", &pos)}
+-		n, err := newIntegerNode(ctx, tk)
+-		if err != nil {
+-			return nil, err
+-		}
+-		node = n
+-	case token.FloatTag:
+-		tk = &Token{Token: token.New("0.0", "0.0", &pos)}
+-		n, err := newFloatNode(ctx, tk)
+-		if err != nil {
+-			return nil, err
+-		}
+-		node = n
+-	case token.StringTag, token.BinaryTag, token.TimestampTag:
++	switch name {
++	case token.StringTag, token.BinaryTag:
+ 		tk = &Token{Token: token.New("", "", &pos)}
+ 		n, err := newStringNode(ctx, tk)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 		node = n
+-	case token.BooleanTag:
+-		tk = &Token{Token: token.New("false", "false", &pos)}
+-		n, err := newBoolNode(ctx, tk)
++	case token.NullTag:
++		tk = &Token{Token: token.New("null", "null", &pos)}
++		n, err := newNullNode(ctx, tk)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 		node = n
+-	case token.NullTag:
++	case token.IntegerTag, token.FloatTag, token.BooleanTag, token.TimestampTag:
+ 		tk = &Token{Token: token.New("null", "null", &pos)}
++		tk.Token.Type = token.ImplicitNullType
+ 		n, err := newNullNode(ctx, tk)
+ 		if err != nil {
+ 			return nil, err
+--- a/parser.go
++++ b/parser.go
+@@ -10,6 +10,7 @@
+ 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
+ 	"github.com/goccy/go-yaml/lexer"
+ 	"github.com/goccy/go-yaml/token"
++	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+ type Mode uint
+@@ -83,6 +84,10 @@
+ 	// tagHandles records the handle of each %TAG directive since the
+ 	// last "..." marker.
+ 	tagHandles map[string]struct{}
++	// tagDirectives maps the handle of each %TAG directive other than
++	// "!!" to the directive, for the next document that is not a
++	// directive.
++	tagDirectives map[string]*ast.DirectiveNode
+ }
+ 
+ func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
+@@ -131,8 +136,10 @@
+ 			// A %TAG directive governs only the document after it. The
+ 			// copy reads each directive as a document of its own. So the
+ 			// "!!" prefix ends after the first document that is not a
+-			// directive, also an empty one.
++			// directive, also an empty one. The same holds for every
++			// other handle.
+ 			p.secondaryTagDirective = nil
++			p.tagDirectives = nil
+ 		}
+ 	}
+ 	return file, nil
+@@ -1155,8 +1162,8 @@
+ // whose node holds only anchors and tags, as in "{!t : a}" and
+ // "[&x !!int : b]". tokens[i] is the first token of an entry of a flow
+ // collection. A ":" outside a token group must follow the properties.
+-// The token groups leave that ":" alone. A verbatim tag that the scanner
+-// cut at a "," does not count as a whole tag.
++// The token groups leave that ":" alone. A tag that isCutVerbatimTag
++// reports does not count as a whole tag.
+ func startsPropertiesKey(tokens []*Token, i int) bool {
+ 	_, endTk := propertiesKey(tokens, i)
+ 	return endTk != nil && endTk.Type() == token.MappingValueType
+@@ -1168,8 +1175,8 @@
+ // returns the last anchor or tag of the key and the token that ends the
+ // key: a ":", a ",", or the end of a flow collection. Comments between
+ // them do not count. It returns nil for both when tokens[i] does not
+-// start such a key. A verbatim tag that the scanner cut at a "," does not
+-// count as a whole tag.
++// start such a key. A tag that isCutVerbatimTag reports does not count as
++// a whole tag.
+ func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
+ 	if i >= len(tokens) || tokens[i].Type() == token.CommentType || !hasOnlyProperties(tokens, i) {
+ 		return nil, nil
+@@ -2048,11 +2055,12 @@
+ // stringTagIdentity returns the identity of a scalar under tag, as
+ // [parser.mapKeyIdentity] gives it, when tag reads the scalar as a string.
+ // It reports false for every other tag and node. The tag "!!str" reads a
+-// null as "", and a bool, a number, an infinity, or a NaN by its text, as
+-// in "0x1". A "!!" tag under a "%TAG !!" directive with a custom prefix
+-// reads a null as "" too, and every other scalar by its value. The tag
+-// keeps the identity of every other node, so "!!str 'a'" takes "a". The
+-// identity looks through the anchors below tag.
++// written null, a bool, a number, an infinity, or a NaN by its text, as in
++// "~" or "0x1". It reads the null that the document leaves out, as in
++// "? !!str", as "". A "!!" tag under a "%TAG !!" directive with a custom
++// prefix reads every null as "", and every other scalar by its value. The
++// tag keeps the identity of every other node, so "!!str 'a'" takes "a".
++// The identity looks through the anchors below tag.
+ func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
+ 	custom := tag.Directive != nil && !yamlscan.CoreDirective(tag)
+ 	if !custom && yamlscan.NodeTag(tag) != token.StringTag {
+@@ -2060,6 +2068,9 @@
+ 	}
+ 	switch nn := keyContent(tag.Value).(type) {
+ 	case *ast.NullNode:
++		if !custom && nn.Token != nil && nn.Token.Type != token.ImplicitNullType {
++			return nn.Token.Value, true
++		}
+ 		return "", true
+ 	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
+ 		if !custom {
+@@ -2284,6 +2295,17 @@
+ 		return newNullNode(ctx, ctx.insertNullToken(colonTk))
+ 	}
+ 
++	if props, next := p.scalarTagProperties(ctx, keyCol); !ctx.isFlow && props != nil &&
++		(next == nil || next.Line() != props[len(props)-1].Line() &&
++			(next.Column() < keyCol || next.Column() == keyCol && p.isBlockMapToken(ctx, next))) {
++		// a: &x !!str
++		// b: c
++		//
++		// The tag has no content, so it holds a null, as it does at the
++		// end of the document.
++		return p.parseEmptyScalarTagNode(ctx, props)
++	}
++
+ 	value, err := p.parseToken(ctx, ctx.currentToken())
+ 	if err != nil {
+ 		return nil, err
+@@ -2402,8 +2424,10 @@
+ // parseEmptyTaggedAnchor parses the anchor at tk, which a secondary scalar
+ // tag precedes and a ",", the ":" after the properties of an explicit key,
+ // or the end of a flow collection follows, as in "[!!str &x ]" and
+-// "{? !!int &x : b}". The anchor holds the default value of the tag, which
+-// takes the comments before that token.
++// "{? !!int &x : b}". The anchor holds the default value of the tag, or
++// a null under a converting tag such as "!!int", and that node takes the
++// comments before that token. The node sits one column after the start
++// of the anchor, as the null of an anchor without content does.
+ func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+ 	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
+ 	if err != nil {
+@@ -2411,7 +2435,7 @@
+ 	}
+ 	ctx.goNext()
+ 	comment := p.parseHeadComment(ctx)
+-	value, err := newTagDefaultScalarValueNode(ctx, tagRawTk)
++	value, err := newTagDefaultScalarValueNode(ctx, tk.RawToken(), tagRawTk, p.reservedTag(tagRawTk))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -2626,6 +2650,16 @@
+ 		if err != nil {
+ 			return nil, err
+ 		}
++	} else if directive := p.coreDirective(tagRawTk.Value); directive != nil {
++		// %TAG !e! tag:yaml.org,2002:
++		// ---
++		// a: !e!int 3 <=
++		//
++		// The directive maps the handle of the tag to the prefix of the
++		// YAML core schema, so the tag names a core tag, as "!!int" does.
++		// The tag takes the directive, so each reader after the parse
++		// resolves the tag through it. The scalar keeps its type.
++		node.Directive = directive
+ 	}
+ 	if err := setHeadComment(comment, tagValue); err != nil {
+ 		return nil, err
+@@ -2671,6 +2705,48 @@
+ 	return str, nil
+ }
+ 
++// reservedTag returns the reserved name of tag, such as "!!int" or
++// "!!map", or "" for a tag that go-yaml does not reserve. A verbatim tag
++// of the YAML core schema, such as "!<tag:yaml.org,2002:int>", gives its
++// shorthand, and so does a tag whose %TAG handle maps to the prefix of
++// that schema. Under a "%TAG !!" directive with a custom prefix, a "!!"
++// tag names a tag of that prefix, so it returns "" for every "!!" tag.
++// The tag then reads its content as "!!x" does.
++func (p *parser) reservedTag(tag *token.Token) token.ReservedTagKeyword {
++	if p.secondaryTagDirective != nil && strings.HasPrefix(tag.Value, "!!") {
++		// %TAG !! tag:a,2000:
++		// ---
++		// !!map y <=
++		return ""
++	}
++	return p.coreTag(tag.Value)
++}
++
++// coreTag returns the shorthand of text, the text of a tag, as
++// [yamlscan.NodeTag] resolves it under the %TAG directive of the document
++// for the handle of the tag. A text without such a directive resolves as
++// [yamlscan.CoreTag] resolves it. Unlike reservedTag, it reads a "!!" tag
++// by its text under every directive.
++func (p *parser) coreTag(text string) token.ReservedTagKeyword {
++	if directive := p.coreDirective(text); directive != nil {
++		return yamlscan.NodeTag(&ast.TagNode{Start: &token.Token{Value: text}, Directive: directive})
++	}
++	return yamlscan.CoreTag(text)
++}
++
++// coreDirective returns the %TAG directive of the document that maps the
++// handle of text, the text of a tag, to a prefix that makes the tag a tag
++// of the YAML core schema, as "%TAG !e! tag:yaml.org,2002:" does for
++// "!e!int". It returns nil when no directive does.
++func (p *parser) coreDirective(text string) *ast.DirectiveNode {
++	for _, directive := range p.tagDirectives {
++		if yamlscan.CoreDirective(&ast.TagNode{Start: &token.Token{Value: text}, Directive: directive}) {
++			return directive
++		}
++	}
++	return nil
++}
++
+ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+ 	if tk == nil {
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+@@ -2683,15 +2759,15 @@
+ 		// : b <=
+ 		//
+ 		// The tag of an implicit key of a block mapping has no content
+-		// before the ":". A secondary scalar tag holds the default value
+-		// of its type, and every other tag holds a null.
+-		switch token.ReservedTagKeyword(tagRawTk.Value) {
++		// before the ":". "!!str", "!!binary", and "!!null" hold their
++		// default value, and every other tag holds a null.
++		switch p.reservedTag(tagRawTk) {
+ 		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+-			return newTagDefaultScalarValueNode(ctx, tagRawTk)
++			return newTagDefaultScalarValueNode(ctx, tagRawTk, tagRawTk, p.reservedTag(tagRawTk))
+ 		}
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+ 	}
+-	switch token.ReservedTagKeyword(tagRawTk.Value) {
++	switch p.reservedTag(tagRawTk) {
+ 	case token.MappingTag, token.SetTag:
+ 		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
+ 			// {a: !!map } <=
+@@ -2722,7 +2798,7 @@
+ 		}
+ 		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
+ 			ctx.isFlow && endsFlowNode(tk) {
+-			return newTagDefaultScalarValueNode(ctx, tagRawTk)
++			return newTagDefaultScalarValueNode(ctx, tagRawTk, tagRawTk, p.reservedTag(tagRawTk))
+ 		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
+ 			if endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx+1)) {
+ 				// [!!str &x ] <=
+@@ -2730,8 +2806,9 @@
+ 				// {? !!int &x : b} <=
+ 				//
+ 				// The anchor has no content, so it holds the default
+-				// value of the tag. The parse stops on the ":", the ",",
+-				// or the end of the collection.
++				// value of the tag, or a null under a converting tag.
++				// The parse stops on the ":", the ",", or the end of the
++				// collection.
+ 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
+ 			}
+ 		}
+@@ -2740,7 +2817,8 @@
+ 			//
+ 			// The anchor of an implicit key of a block mapping has no
+ 			// content before the ":", so it holds the default value of
+-			// the tag. The parse stops on the ":".
++			// the tag, or a null under a converting tag. The parse stops
++			// on the ":".
+ 			return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
+ 		}
+ 		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {
+@@ -3164,6 +3242,16 @@
+ 		return anchor, nil
+ 	}
+ 
++	if props, next := p.scalarTagProperties(ctx, seqCol); props != nil &&
++		(next == nil || next.Line() != props[len(props)-1].Line() && next.Column() <= seqCol) {
++		// - &x !!str
++		// - a
++		//
++		// The tag has no content, so it holds a null, as it does at the
++		// end of the document.
++		return p.parseEmptyScalarTagNode(ctx, props)
++	}
++
+ 	value, err := p.parseToken(ctx, ctx.currentToken())
+ 	if err != nil {
+ 		return nil, err
+@@ -3174,6 +3262,61 @@
+ 	return value, nil
+ }
+ 
++// scalarTagProperties returns the properties at the current token, past
++// comments, when they end in a secondary scalar tag such as "!!str"
++// outside a token group, as in "!!str" and "&x !!str". An anchor can
++// stand right before the tag. A comment between the anchor and the tag
++// gives nil and nil, so the parse with comments refuses such text, which
++// the parse without comments reads. A tag on a later line than its anchor
++// must stand right of col, the column of the "-" or the key, as the
++// content of the node must. It also returns the first token after the
++// tag, past comments, or nil at the end of the tokens. Properties that do
++// not end in such a tag give nil and nil. A tag whose %TAG handle maps
++// to the prefix of the YAML core schema, such as "!e!str" under
++// "%TAG !e! tag:yaml.org,2002:", counts as its shorthand.
++func (p *parser) scalarTagProperties(ctx *context, col int) (props []*Token, next *Token) {
++	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
++	start := skipComments(tokens, ctx.tokenRef.idx)
++	i := start
++	if i < len(tokens) && tokens[i].GroupType() == TokenGroupAnchorName {
++		i++
++	}
++	if i >= len(tokens) || !isReservedScalarTag(tokens[i], p.coreTag) {
++		return nil, nil
++	}
++	if i > start && tokens[i].Line() != tokens[start].Line() && tokens[i].Column() <= col {
++		// - &x
++		// !!str
++		return nil, nil
++	}
++	props = tokens[start : i+1]
++	if j := skipComments(tokens, i+1); j < len(tokens) {
++		next = tokens[j]
++	}
++	return props, next
++}
++
++// parseEmptyScalarTagNode parses props, the properties that
++// scalarTagProperties returns, as a node without content in a block
++// collection. The comments before props become the head comment of the
++// node. The parse reads only props, so the tag holds a null, as it does at
++// the end of the document. The parse stops after props.
++func (p *parser) parseEmptyScalarTagNode(ctx *context, props []*Token) (ast.Node, error) {
++	cm := p.parseHeadComment(ctx)
++	group := &TokenGroup{Tokens: props}
++	value, err := p.parseToken(ctx.withGroup(group), group.First())
++	if err != nil {
++		return nil, err
++	}
++	for range props {
++		ctx.goNext()
++	}
++	if err := setHeadComment(cm, value); err != nil {
++		return nil, err
++	}
++	return value, nil
++}
++
+ func (p *parser) parseDirective(ctx *context, g *TokenGroup) (*ast.DirectiveNode, error) {
+ 	directiveNameGroup := g.First().Group
+ 	directive, err := p.parseDirectiveName(ctx.withGroup(directiveNameGroup))
+@@ -3225,6 +3368,19 @@
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		// %TAG !e! foo/ <=
++		// %TAG !e! tag:a>b: <=
++		// %TAG !e! "tag:x:" <=
++		//
++		// YAML requires a prefix that does not start with "!" to be a URI
++		// prefix, so the prefix starts with a scheme and a ":". Each rune
++		// of a prefix must be a URI character, and YAML does not quote a
++		// prefix. The node drops the quotes of a quoted token, so the
++		// check reads the type of the token.
++		prefixTk := g.Tokens[2].RawToken()
++		if prefixTk.Type != token.StringType || !isTagPrefix(tagValue.Value) {
++			return nil, errors.ErrSyntax(fmt.Sprintf("found invalid %%TAG prefix %q", strings.TrimSpace(prefixTk.Origin)), prefixTk)
++		}
+ 		// %TAG ! !foo
+ 		// %TAG ! !foo <=
+ 		// ---
+@@ -3245,6 +3401,16 @@
+ 			} else {
+ 				p.secondaryTagDirective = directive
+ 			}
++		} else {
++			// %TAG !e! tag:yaml.org,2002:
++			// ---
++			// a: !e!int 3 <=
++			//
++			// The tags of another handle resolve through its prefix.
++			if p.tagDirectives == nil {
++				p.tagDirectives = make(map[string]*ast.DirectiveNode)
++			}
++			p.tagDirectives[tagKey.Value] = directive
+ 		}
+ 		directive.Values = append(directive.Values, tagKey, tagValue)
+ 	default:
+@@ -3282,6 +3448,55 @@
+ 	return true
+ }
+ 
++// hasURIScheme reports whether s starts with the scheme of a URI and the
++// ":" after it, as in "tag:x,2000:". RFC 3986 gives the scheme as
++// ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ).
++func hasURIScheme(s string) bool {
++	for i := 0; i < len(s); i++ {
++		c := s[i]
++		switch {
++		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
++		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
++		case i > 0 && c == ':':
++			return true
++		default:
++			return false
++		}
++	}
++	return false
++}
++
++// isTagPrefix reports whether s matches the production
++// c-ns-local-tag-prefix or ns-global-tag-prefix of YAML, and a global
++// prefix starts with the scheme of a URI. So s is "!" or a scheme and a
++// ":", followed by zero or more URI characters, where a "%" takes two hex
++// digits.
++func isTagPrefix(s string) bool {
++	if !strings.HasPrefix(s, "!") && !hasURIScheme(s) {
++		return false
++	}
++	for i := 0; i < len(s); i++ {
++		c := s[i]
++		switch {
++		case c == '%':
++			if i+2 >= len(s) || !isHexDigit(s[i+1]) || !isHexDigit(s[i+2]) {
++				return false
++			}
++			i += 2
++		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
++		case strings.IndexByte("-#;/?:@&=+$,_.!~*'()[]", c) >= 0:
++		default:
++			return false
++		}
++	}
++	return true
++}
++
++// isHexDigit reports whether c is an ns-hex-digit of YAML.
++func isHexDigit(c byte) bool {
++	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
++}
++
+ func (p *parser) parseDirectiveName(ctx *context) (*ast.DirectiveNode, error) {
+ 	directive, err := newDirectiveNode(ctx, ctx.currentToken())
+ 	if err != nil {
+--- a/token.go
++++ b/token.go
+@@ -8,6 +8,7 @@
+ 
+ 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
+ 	"github.com/goccy/go-yaml/token"
++	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
+ 
+ type TokenGroupType int
+@@ -358,7 +359,10 @@
+ 			if tk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
+ 				return nil, errors.ErrSyntax("sequence entries are not allowed after anchor on the same line", valueTk.RawToken())
+ 			}
+-			if tk.Line() == valueTk.Line() && isScalarType(valueTk) {
++			// A "<<" merge key on the line of the anchor takes the anchor,
++			// as a scalar does. So "&x <<: {a: 1}" anchors the key and not
++			// the mapping.
++			if tk.Line() == valueTk.Line() && (isScalarType(valueTk) || valueTk.Type() == token.MergeKeyType) {
+ 				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+ 						Type:   TokenGroupAnchor,
+@@ -413,6 +417,12 @@
+ 	return ret, nil
+ }
+ 
++// isAnchoredMergeKey reports whether tk groups an anchor with the "<<"
++// merge key on its line, as in "!!merge &x <<: {a: 1}".
++func isAnchoredMergeKey(tk *Token) bool {
++	return tk.GroupType() == TokenGroupAnchor && tk.Group.Last().Type() == token.MergeKeyType
++}
++
+ // isLoneMappingKey reports whether tk is a "?" outside a token group.
+ func isLoneMappingKey(tk *Token) bool {
+ 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
+@@ -547,6 +557,28 @@
+ 		(tk.Type() == token.AliasType || tk.Type() == token.TagType)
+ }
+ 
++// tagsBlockKeyBelow reports whether the tag at tokens[j] tags the key of
++// a pair of a block mapping on a line below the tag tk. The tag at
++// tokens[j] follows tk outside a flow collection. In "!t\n!u a: b" and
++// "a: !t\n  !u b: c", tk tags the mapping, and the tag at tokens[j] tags
++// its first key. The ":" of the pair must stand on the line of the tag at
++// tokens[j]. It must stand outside each flow collection of the key, as in
++// "!t\n!u [a]: b".
++func tagsBlockKeyBelow(tk *Token, tokens []*Token, j int) bool {
++	line := tokens[j].Line()
++	if line == tk.Line() {
++		return false
++	}
++	var flows []token.Type
++	for k := j + 1; k < len(tokens) && tokens[k].Line() == line; k++ {
++		if len(flows) == 0 && tokens[k].Type() == token.MappingValueType {
++			return true
++		}
++		flows = trackFlows(flows, tokens[k])
++	}
++	return false
++}
++
+ // anchorsKeyNodeBelow reports whether an anchor anchors the node of a key
+ // at tokens[v], on a line below the anchor, as in "{? &x\n a: b}",
+ // "{? &x\n !t a: b}", "? &x\n  a\n: b", and "{&x\n a: b}". key is the
+@@ -632,14 +664,38 @@
+ 	// flows holds the type of the "[" or "{" of each flow collection that
+ 	// holds the token, the innermost last.
+ 	var flows []token.Type
++	var secondary secondaryTagScope
++	// handles resolves a tag through the prefix of its %TAG handle, as in
++	// "!e!int" under "%TAG !e! tag:yaml.org,2002:".
++	var handles yamlscan.TagHandles
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
+ 		flows = trackFlows(flows, tk)
++		secondary.track(tokens, i)
++		handles.Track(tk.RawToken())
+ 		depth := len(flows)
+ 		if tk.Type() != token.TagType {
+ 			ret = append(ret, tk)
+ 			continue
+ 		}
++		// YAML gives a node one tag at most. A tag that follows a tag is
++		// a second tag of the same node, as in "[!t !u a]",
++		// "[? !t\n !u a]", and "a: !t\n  !u b". Comments and one anchor
++		// can stand between the tags, as in "a: !t &x\n  !u b". Go-yaml
++		// reads some of these texts. It nests one tag in the other in
++		// "[!t\n !u a]" and "a: !t\n  !u b". Its decoder then drops one
++		// of them. It reads "{? !t\n !u a}" with the first tag on a null
++		// key. Outside a flow collection, a tag on a line of its own can
++		// tag a mapping whose first key has a tag of its own. So the
++		// second tag stays in "!t\n!u a: b" and "!t &x\n!u a: b".
++		second := skipComments(tokens, i+1)
++		if second < len(tokens) && tokens[second].GroupType() == TokenGroupAnchorName {
++			second = skipComments(tokens, second+1)
++		}
++		if second < len(tokens) && isAliasOrTag(tokens[second]) &&
++			tokens[second].Type() == token.TagType && (depth > 0 || !tagsBlockKeyBelow(tk, tokens, second)) {
++			return nil, errors.ErrSyntax("tag is not allowed in this context", tokens[second].RawToken())
++		}
+ 		// In a flow collection, the tag of an explicit key takes the
+ 		// scalar on a later line, as in "[? !t\n a]", as it takes a scalar
+ 		// on its own line. Comment lines can stand between the tag and the
+@@ -690,10 +746,19 @@
+ 		// A secondary tag that go-yaml does not reserve, such as "!!x",
+ 		// takes the branch of a primary tag, as YAML lets a tag shorthand
+ 		// join any suffix to the "!!" handle. So "{!!x a: 1}" and
+-		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do.
+-		if _, reserved := token.ReservedTagKeywordMap[token.ReservedTagKeyword(tag.Value)]; reserved {
++		// "!!x a: 1" tag the key, as "{!t a: 1}" and "!t a: 1" do. Under a
++		// "%TAG !!" directive with a custom prefix, a reserved name such
++		// as "!!int" or "!!merge" names a tag of that prefix. So it takes
++		// that branch too. A verbatim tag of the YAML core schema, such as
++		// "!<tag:yaml.org,2002:int>", reads as its shorthand under any
++		// directive. A tag whose %TAG handle maps to the core prefix, such
++		// as "!e!int" under "%TAG !e! tag:yaml.org,2002:", reads as its
++		// shorthand too.
++		name := handles.Tag(tag.Value)
++		_, reserved := token.ReservedTagKeywordMap[name]
++		if reserved && !(secondary.active && strings.HasPrefix(tag.Value, "!!")) {
+ 			// secondary tag.
+-			switch token.ReservedTagKeyword(tag.Value) {
++			switch name {
+ 			case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+ 				if len(tokens) <= i+1 {
+ 					ret = append(ret, tk)
+@@ -707,7 +772,7 @@
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if isScalarType(tokens[next]) {
++				if isScalarType(tokens[next]) && !isAnchoredMergeKey(tokens[next]) {
+ 					ret = append(ret, &Token{
+ 						Group: &TokenGroup{
+ 							Type:   TokenGroupScalarTag,
+@@ -731,7 +796,7 @@
+ 					ret = append(ret, tk)
+ 					continue
+ 				}
+-				if tokens[i+1].Type() != token.MergeKeyType {
++				if tokens[i+1].Type() != token.MergeKeyType && !isAnchoredMergeKey(tokens[i+1]) {
+ 					return nil, errors.ErrSyntax("could not find merge key", tokens[i+1].RawToken())
+ 				}
+ 				ret = append(ret, &Token{
+@@ -1091,8 +1156,11 @@
+ 	ret := make([]*Token, 0, len(tokens))
+ 	// depth counts the flow collections that hold the token.
+ 	depth := 0
++	// handles resolves a tag through the prefix of its %TAG handle.
++	var handles yamlscan.TagHandles
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
++		handles.Track(tk.RawToken())
+ 		switch tk.Type() {
+ 		case token.MappingStartType, token.SequenceStartType:
+ 			depth++
+@@ -1149,6 +1217,14 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if depth == 0 && anchorsEmptyScalarTag(tokens, i, v) {
++				// The node of the key holds an anchor and a secondary
++				// scalar tag and no content, as in "? &x !!str\n: b". The
++				// group holds the tag too, so the key takes both
++				// properties, as the key takes the tag alone in
++				// "? !!str\n: b".
++				v++
++			}
+ 			// The group holds the comment lines before the node, so the
+ 			// node takes them as its head comment.
+ 			ret = append(ret, &Token{
+@@ -1165,6 +1241,41 @@
+ 	return ret, nil
+ }
+ 
++// anchorsEmptyScalarTag reports whether the node at tokens[v] of the
++// explicit key at tokens[i], a "?" in a block mapping, holds an anchor
++// and a secondary scalar tag and no content, as in "? &x !!str\n: b". The
++// tag must follow the anchor on its line, and the node must end at the
++// tag. It ends there when no token follows the tag, or when the next
++// token stands on a later line at or left of the column of the "?".
++// Comments do not count, so each parse mode gives the same answer.
++func anchorsEmptyScalarTag(tokens []*Token, i, v int) bool {
++	if v+1 >= len(tokens) || tokens[v].GroupType() != TokenGroupAnchorName {
++		return false
++	}
++	tag := tokens[v+1]
++	if !isReservedScalarTag(tag) || tag.Line() != tokens[v].Line() {
++		return false
++	}
++	w := skipComments(tokens, v+2)
++	return w >= len(tokens) || tokens[w].Line() != tag.Line() && tokens[w].Column() <= tokens[i].Column()
++}
++
++// isReservedScalarTag reports whether tk is a tag outside a token group
++// that go-yaml reserves for a scalar type, such as "!!str" and "!!int",
++// or a tag that names such a type, such as "!<tag:yaml.org,2002:str>".
++// CoreTag resolves the text of the tag, such as through the prefix of its
++// %TAG handle.
++func isReservedScalarTag(tk *Token, coreTag func(string) token.ReservedTagKeyword) bool {
++	if tk.GroupType() != TokenGroupNone || tk.Type() != token.TagType {
++		return false
++	}
++	switch coreTag(tk.RawToken().Value) {
++	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
++		return true
++	}
++	return false
++}
++
+ // startsFlowCollectionNode reports whether the node at tokens[i] is a flow
+ // collection, after the anchors and the tags of the node. Comments before
+ // the collection do not count, as in "{? &x\n# c\n[a]: b}".
+@@ -1326,8 +1437,8 @@
+ // tokens[i] in a flow collection holds anchors and tags that a ":", a ",",
+ // or the end of a flow collection follows, as in "&x ]", "!t &x ,", and
+ // "&x !!int :". Comments between them do not count, so each parse mode
+-// gives the same answer. A verbatim tag that the scanner cut at a ","
+-// does not count as a whole tag.
++// gives the same answer. A tag that isCutVerbatimTag reports does not
++// count as a whole tag.
+ func hasOnlyProperties(tokens []*Token, i int) bool {
+ 	props := false
+ 	for ; i < len(tokens); i++ {
+@@ -1365,12 +1476,14 @@
+ 	return false
+ }
+ 
+-// isCutVerbatimTag reports whether tk is a verbatim tag without its
+-// closing ">", as in "!<tag:yaml.org". In a flow collection, the scanner
+-// ends a tag at a ",", also inside the "<" and the ">" of a verbatim tag.
+-// So "!<tag:yaml.org,2002:str>" there becomes that tag, a ",", and a
+-// scalar. A "," does not end the node of such a tag, so the parse keeps
+-// go-yaml's refusal of the text.
++// isCutVerbatimTag reports whether tk is a tag that starts with "!<" and
++// does not end with ">". In a flow collection, go-yaml's lexer ends a tag
++// at a ",", also inside the "<" and the ">" of a verbatim tag. So the
++// lexer reads "!<tag:yaml.org,2002:str>" there as the tag
++// "!<tag:yaml.org", a ",", and a scalar. A "," does not end the node of
++// such a tag, so the parse keeps go-yaml's refusal of the text. The
++// scanner of internal/yamlscan keeps that tag whole, and it refuses a
++// verbatim tag that does not end at its ">".
+ func isCutVerbatimTag(tk *token.Token) bool {
+ 	return strings.HasPrefix(tk.Value, "!<") && !strings.HasSuffix(tk.Value, ">")
+ }
+@@ -1621,6 +1734,45 @@
+ 	return false
+ }
+ 
++// secondaryTagScope tracks the "%TAG !!" directive with a custom prefix
++// that governs the tokens of a stream, as the parser tracks it. The token
++// groups form before the parse reads the directives, so the scope reads
++// the tokens of each directive. Create instances with the zero value.
++type secondaryTagScope struct {
++	// pending reports whether a directive before the next "---" gives "!!"
++	// a custom prefix.
++	pending bool
++	// active reports whether such a directive governs the current
++	// document.
++	active bool
++}
++
++// track updates s at tokens[i]. A "%TAG !!" directive sets the pending
++// flag, unless its prefix is "tag:yaml.org,2002:", the default prefix of
++// "!!". The next "---" makes the pending flag active, and the "---" or the
++// "..." after it ends the document that the directive governs.
++//
++//	%TAG !! tag:a,2000:
++//	---
++//	!!int 3 <= active
++//	---
++//	!!int 3 <= not active
++func (s *secondaryTagScope) track(tokens []*Token, i int) {
++	tk := tokens[i]
++	switch tk.Type() {
++	case token.DirectiveType:
++		if i+3 < len(tokens) && tokens[i+1].RawToken().Value == "TAG" && tokens[i+2].RawToken().Value == "!!" &&
++			tokens[i+2].Line() == tk.Line() && tokens[i+3].Line() == tk.Line() {
++			s.pending = tokens[i+3].RawToken().Value != "tag:yaml.org,2002:"
++		}
++	case token.DocumentHeaderType:
++		s.active = s.pending
++		s.pending = false
++	case token.DocumentEndType:
++		s.active = false
++	}
++}
++
+ // trackFlows returns flows after tk, a token of a stream, which can be a
+ // group. Each "[" or "{" adds its type to flows, and each "]" or "}"
+ // removes the last type.

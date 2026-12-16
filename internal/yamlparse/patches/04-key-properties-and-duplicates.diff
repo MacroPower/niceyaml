@@ -1,0 +1,2431 @@
+--- a/context.go
++++ b/context.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"fmt"
++	"strconv"
+ 	"strings"
+ 
+ 	"github.com/goccy/go-yaml/token"
+@@ -11,7 +12,13 @@
+ type context struct {
+ 	tokenRef *tokenRef
+ 	path     string
+-	isFlow   bool
++	// dupPath is the path of the parse in the duplicate-key check. It
++	// names each key by its identity, as [parser.mapKeyIdentity] gives it,
++	// where path names the key by its text. So the keys inside the values
++	// of "~" and "\"~\"" in one mapping take two paths. It quotes each
++	// name, as [dupPathSegment] does, so no two keys take one dupPath.
++	dupPath string
++	isFlow  bool
+ 	// flowMapKey reports that the parse reads the implicit key of an entry
+ 	// of a flow mapping. A line break can stand between such a key and its
+ 	// ":", as in "{a\n: b}".
+@@ -19,6 +26,19 @@
+ 	// implicitKey reports that the parse reads the node of an implicit
+ 	// key, the first token of the group of the key and its ":".
+ 	implicitKey bool
++	// blockKeyColon is the ":" of the implicit key of a block mapping
++	// that the parse reads. The node of the key holds only anchors and
++	// tags on the line of the ":", as in "&x : b" and "!t &x : b", and the
++	// ":" ends that node.
++	blockKeyColon *Token
++	// flowSequence reports that the innermost flow collection around the
++	// parse is a flow sequence.
++	flowSequence bool
++	// blockCol is the column of the key, the "-", or the ":" of an explicit
++	// key of the innermost block collection entry whose value the parse
++	// reads. A ":" at or left of it belongs to that collection or to one
++	// around it. It is 0 outside such an entry.
++	blockCol int
+ }
+ 
+ type tokenRef struct {
+@@ -47,6 +67,16 @@
+ 	return path
+ }
+ 
++// dupPathSegment returns the name of a key in the dupPath of a context.
++// It quotes every name with [strconv.Quote], which escapes each quote and
++// backslash inside. So one dupPath never spells another. normalizePath
++// quotes a name only when it holds a special character, and it escapes no
++// quote inside. So the key "b'" inside the value of "'a" takes the path
++// "$.'a.b'" of the key "a.b" one level up.
++func dupPathSegment(name string) string {
++	return strconv.Quote(name)
++}
++
+ func (c *context) currentToken() *Token {
+ 	if c.tokenRef.idx >= c.tokenRef.size {
+ 		return nil
+@@ -99,12 +129,14 @@
+ func (c *context) withChild(path string) *context {
+ 	ctx := *c
+ 	ctx.path = c.path + "." + normalizePath(path)
++	ctx.dupPath = c.dupPath + "." + dupPathSegment(path)
+ 	return &ctx
+ }
+ 
+ func (c *context) withIndex(idx uint) *context {
+ 	ctx := *c
+ 	ctx.path = c.path + "[" + fmt.Sprint(idx) + "]"
++	ctx.dupPath = c.dupPath + "[" + fmt.Sprint(idx) + "]"
+ 	return &ctx
+ }
+ 
+@@ -112,6 +144,15 @@
+ 	ctx := *c
+ 	ctx.isFlow = isFlow
+ 	ctx.flowMapKey = false
++	ctx.flowSequence = false
++	return &ctx
++}
++
++// withFlowSequence returns a copy of c that reads the entries of a flow
++// sequence.
++func (c *context) withFlowSequence() *context {
++	ctx := *c.withFlow(true)
++	ctx.flowSequence = true
+ 	return &ctx
+ }
+ 
+@@ -131,9 +172,28 @@
+ 	return &ctx
+ }
+ 
++// withBlockKeyColon returns a copy of c that reads an implicit key of a
++// block mapping whose node holds only properties. colon is the ":" of the
++// key.
++func (c *context) withBlockKeyColon(colon *Token) *context {
++	ctx := *c
++	ctx.blockKeyColon = colon
++	return &ctx
++}
++
++// withBlockCol returns a copy of c that reads the value of an entry of a
++// block collection. col is the column of the key, the "-", or the ":" of
++// an explicit key of the entry.
++func (c *context) withBlockCol(col int) *context {
++	ctx := *c
++	ctx.blockCol = col
++	return &ctx
++}
++
+ func newContext() *context {
+ 	return &context{
+-		path: "$",
++		path:    "$",
++		dupPath: "$",
+ 	}
+ }
+ 
+--- a/parser.go
++++ b/parser.go
+@@ -76,7 +76,7 @@
+ 
+ type parser struct {
+ 	tokens                []*Token
+-	pathMap               map[string]ast.Node
++	pathMap               map[dupKey]ast.Node
+ 	yamlVersion           YAMLVersion
+ 	allowDuplicateMapKey  bool
+ 	secondaryTagDirective *ast.DirectiveNode
+@@ -102,7 +102,7 @@
+ 	}
+ 	p := &parser{
+ 		tokens:  tks,
+-		pathMap: make(map[string]ast.Node),
++		pathMap: make(map[dupKey]ast.Node),
+ 	}
+ 	for _, opt := range opts {
+ 		opt(p)
+@@ -140,7 +140,7 @@
+ 		return ast.Document(docGroup.RawToken(), nil), nil
+ 	}
+ 
+-	p.pathMap = make(map[string]ast.Node)
++	p.pathMap = make(map[dupKey]ast.Node)
+ 
+ 	var (
+ 		tokens = docGroup.Tokens
+@@ -259,6 +259,17 @@
+ 			// [&x ? a : b] <=
+ 			return nil, err
+ 		}
++		if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
++			// !t &x : b <=
++			//
++			// The anchor of an implicit key of a block mapping has no
++			// content before the ":", so it holds a null.
++			anchor.Value, err = newNullNode(ctx, ctx.createImplicitNullToken(tk))
++			if err != nil {
++				return nil, err
++			}
++			return anchor, nil
++		}
+ 		if endsEmptyFlowNode(ctx) {
+ 			// [&x] <=
+ 			// {a: &x, b: c} <=
+@@ -323,7 +334,7 @@
+ 	case token.MappingStartType:
+ 		return p.parseFlowMap(ctx.withFlow(true))
+ 	case token.SequenceStartType:
+-		return p.parseFlowSequence(ctx.withFlow(true))
++		return p.parseFlowSequence(ctx.withFlowSequence())
+ 	case token.SequenceEntryType:
+ 		return p.parseSequence(ctx)
+ 	case token.SequenceEndType:
+@@ -367,6 +378,17 @@
+ 				// not see it.
+ 				return nil, err
+ 			}
++			if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
++				// &x : b <=
++				//
++				// The anchor of an implicit key of a block mapping has
++				// no content before the ":", so it holds a null.
++				anchor.Value, err = newNullNode(ctx, ctx.createImplicitNullToken(tk))
++				if err != nil {
++					return nil, err
++				}
++				return anchor, nil
++			}
+ 			value, err := p.parseToken(ctx, ctx.currentToken())
+ 			if err != nil {
+ 				return nil, err
+@@ -468,6 +490,31 @@
+ 			isFirst = false
+ 			continue
+ 		}
++		if propsTk, endTk := propertiesKey(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx); propsTk != nil {
++			// {!t : a} <=
++			// {a: b, &x !!int : c} <=
++			// {&x , a: b} <=
++			// {!t &x} <=
++			//
++			// The key reads as its explicit form, as "{? !t : a}" and
++			// "{? &x , a: b}" read. It can stand on a line above its ":",
++			// as in "{!t\n: a}". A key without a ":" takes a null value.
++			var (
++				value *ast.MappingValueNode
++				err   error
++			)
++			if endTk.Type() == token.MappingValueType {
++				value, err = p.parsePropertiesKeyValue(ctx, ctx.withFlowMapKey(), entryTk)
++			} else {
++				value, err = p.parseColonlessPropertiesKey(ctx, propsTk, entryTk)
++			}
++			if err != nil {
++				return nil, err
++			}
++			node.Values = append(node.Values, value)
++			isFirst = false
++			continue
++		}
+ 		switch mapKeyTk.GroupType() {
+ 		case TokenGroupMapKeyValue:
+ 			value, err := p.parseMapKeyValue(ctx.withGroup(mapKeyTk.Group).withFlowMapKey(), mapKeyTk.Group, entryTk)
+@@ -481,7 +528,7 @@
+ 			if err != nil {
+ 				return nil, err
+ 			}
+-			ctx := ctx.withChild(p.mapKeyText(key))
++			ctx := p.withKey(ctx, key)
+ 			colonTk := mapKeyTk.Group.Last()
+ 			if p.isFlowMapDelim(ctx.nextToken()) {
+ 				// The node of the key stands in for colonTk, and a tag, an
+@@ -503,6 +550,9 @@
+ 				if ctx.isTokenNotFound() {
+ 					return nil, errors.ErrSyntax("could not find map value", colonTk.RawToken())
+ 				}
++				if err := flowValueKeyError(ctx); err != nil {
++					return nil, err
++				}
+ 				value, err := p.parseToken(ctx, ctx.currentToken())
+ 				if err != nil {
+ 					return nil, err
+@@ -514,37 +564,6 @@
+ 				node.Values = append(node.Values, mapValue)
+ 			}
+ 		default:
+-			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
+-				if next := ctx.nextNotCommentToken(); next != nil && endsFlowNode(next) {
+-					if !isSecondaryScalarTag(mapKeyTk.RawToken()) {
+-						// {!t , a} <=
+-						//
+-						// A key without a "?" needs content after its tag.
+-						return nil, errors.ErrSyntax("could not find flow map content", mapKeyTk.RawToken())
+-					}
+-					// {!!int ,} <=
+-					// {!!str , a: b} <=
+-					//
+-					// A secondary scalar tag holds the default value of
+-					// its type, and the key takes a null. The parse stops
+-					// on the "," or the end of the collection.
+-					key, err := p.parseScalarTag(ctx)
+-					if err != nil {
+-						return nil, err
+-					}
+-					value, err := newNullNode(ctx, ctx.insertNullToken(mapKeyTk))
+-					if err != nil {
+-						return nil, err
+-					}
+-					mapValue, err := newMappingValueNode(ctx, mapKeyTk, entryTk, key, value)
+-					if err != nil {
+-						return nil, err
+-					}
+-					node.Values = append(node.Values, mapValue)
+-					isFirst = false
+-					continue
+-				}
+-			}
+ 			if !p.isFlowMapDelim(ctx.nextToken()) {
+ 				errTk := mapKeyTk
+ 				if errTk == nil {
+@@ -556,6 +575,17 @@
+ 			if err != nil {
+ 				return nil, err
+ 			}
++			// niceyaml: the key goes through the duplicate-key check, as a
++			// key with a ":" does. Go-yaml skips the check, so it reads
++			// "{a, a}" and "{a: 1, a}" as {a: null}.
++			if err := p.validateColonlessKey(ctx, key, mapKeyTk); err != nil {
++				return nil, err
++			}
++			// niceyaml: the entry takes the path of its key, as an entry
++			// with a ":" does. go-yaml gives the pair, the key, and the
++			// null the path of the mapping.
++			ctx := p.withKey(ctx, key)
++			setKeyNodePath(key, ctx.path)
+ 			// A tag, an anchor, or an alias makes the key a group. The
+ 			// null follows the last token, which is the scalar or the
+ 			// alias name of the key.
+@@ -586,6 +616,48 @@
+ 	return node, nil
+ }
+ 
++// flowValueKeyError refuses the value of an entry of a flow mapping at the
++// current token of ctx when the value holds a key. Examples are
++// "{x: \"a\": b, y: c}", "{x: ? a : b}", "{x: !t\n\"a\": b}",
++// "{!t\n: \"a\": b}", and "{[x]: \"a\": b}". The value of such an entry is
++// a flow node, which cannot hold a key. Go-yaml reads the key in such a
++// value as a nested mapping after a scalar key, as in "{x: \"a\": b, y: c}".
++// It refuses the key of the entry in "{!t\n: \"a\": b}" and
++// "{[x]: \"a\": b}". The error binds at the first token of the value.
++// flowValueKeyError returns nil when the value does not hold a key.
++func flowValueKeyError(ctx *context) error {
++	keyTk := flowValueKeyToken(ctx)
++	if keyTk == nil {
++		return nil
++	}
++	msg := "a value of a flow mapping cannot hold an implicit key"
++	if keyTk.Type() == token.MappingKeyType {
++		msg = "a value of a flow mapping cannot hold an explicit key"
++	}
++	return errors.ErrSyntax(msg, ctx.currentToken().RawToken())
++}
++
++// flowValueKeyToken returns the token that heads the key group of the value
++// at the current token of ctx. It skips the tags, the anchors, and the
++// comments in front of the key. It returns nil when the value does not start
++// with a key group.
++func flowValueKeyToken(ctx *context) *Token {
++	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
++	for i := ctx.tokenRef.idx; i < len(tokens); i++ {
++		tk := tokens[i]
++		switch {
++		case tk.Type() == token.CommentType && tk.GroupType() == TokenGroupNone:
++		case tk.GroupType() == TokenGroupAnchorName,
++			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
++		case tk.GroupType() == TokenGroupMapKey, tk.GroupType() == TokenGroupMapKeyValue:
++			return tk
++		default:
++			return nil
++		}
++	}
++	return nil
++}
++
+ // lastGroupToken returns the last token of tk, down through the groups
+ // that hold it. For a key with a tag or an anchor, that token is the
+ // scalar of the key, not the tag or the anchor.
+@@ -596,14 +668,102 @@
+ 	return tk
+ }
+ 
++// setKeyNodePath gives path to the node n of a key and to the nodes under
++// its tags and anchors. The name node of each anchor and the comment group
++// of each of these nodes take path too. The line comment of a key without
++// a ":" sits on its scalar. So the scalar under a tag or an anchor takes
++// the path of the key. The line comment after an alias sits on the name
++// node of the alias, so the walk goes on from an alias to its name node.
++func setKeyNodePath(n ast.Node, path string) {
++	for n != nil {
++		n.SetPath(path)
++		if c := n.GetComment(); c != nil {
++			c.SetPath(path)
++		}
++		switch nn := n.(type) {
++		case *ast.TagNode:
++			n = nn.Value
++		case *ast.AnchorNode:
++			if nn.Name != nil {
++				nn.Name.SetPath(path)
++				if c := nn.Name.GetComment(); c != nil {
++					c.SetPath(path)
++				}
++			}
++			n = nn.Value
++		case *ast.AliasNode:
++			n = nn.Value
++		default:
++			return
++		}
++	}
++}
++
++// withKey returns ctx with the path of the key n. An alias key takes the
++// segment "*" and its anchor name, as in "$.m.*x", so two alias keys to
++// different anchors take two paths. No scalar key takes such a segment,
++// because normalizePath quotes a text that holds "*". So the alias key
++// "*x" and the quoted key "'*x'" take two paths too. Every other key
++// takes the segment of its text in the path, and the segment of its
++// identity, as [parser.mapKeyIdentity] gives it, in the path of the
++// duplicate-key check. There the segment of a flow collection key starts
++// with "$", and the segment of an alias key starts with "*". After the
++// "$" or the "*", the segment quotes its name, as [dupPathSegment] does.
++// The segment of a scalar key opens with that quote. So the keys inside
++// the value of a flow collection key take other paths than the keys
++// inside the value of a scalar key of its text.
++func (p *parser) withKey(ctx *context, n ast.Node) *context {
++	if a := aliasKey(n); a != nil {
++		c := *ctx
++		name := p.mapKeyText(a.Value)
++		c.path = ctx.path + ".*" + normalizePath(name)
++		c.dupPath = ctx.dupPath + ".*" + dupPathSegment(name)
++		return &c
++	}
++	c := ctx.withChild(p.mapKeyText(n))
++	seg := "."
++	if isCollectionKeyNode(n) {
++		seg += "$"
++	}
++	c.dupPath = ctx.dupPath + seg + dupPathSegment(p.mapKeyIdentity(n))
++	return c
++}
++
++// isCollectionKeyNode reports whether the node of the key n, below its
++// "?", its tags, and its anchors, is a flow collection.
++func isCollectionKeyNode(n ast.Node) bool {
++	switch keyContent(n).(type) {
++	case *ast.MappingNode, *ast.SequenceNode:
++		return true
++	}
++	return false
++}
++
++// aliasKey returns the alias of the key n below its "?", its tags, and
++// its anchors, or nil when the key is not an alias.
++func aliasKey(n ast.Node) *ast.AliasNode {
++	switch nn := n.(type) {
++	case *ast.MappingKeyNode:
++		return aliasKey(nn.Value)
++	case *ast.TagNode:
++		return aliasKey(nn.Value)
++	case *ast.AnchorNode:
++		return aliasKey(nn.Value)
++	case *ast.AliasNode:
++		return nn
++	}
++	return nil
++}
++
+ func (p *parser) isFlowMapDelim(tk *Token) bool {
+ 	return tk.Type() == token.MappingEndType || tk.Type() == token.CollectEntryType
+ }
+ 
+ // isFlowCollectionKey reports whether tk is the "?" of an explicit key in a
+ // flow collection whose node is a flow collection, as in "{? &x {a: b}}",
+-// or that has no node, as in "{? : b}". The token groups leave such a "?"
+-// alone.
++// or that has no node, as in "{? : b}". Outside a flow collection, the node
++// can also be a block sequence, as in "? - a\n: b". The token groups leave
++// such a "?" alone.
+ func (p *parser) isFlowCollectionKey(tk *Token) bool {
+ 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
+ }
+@@ -731,8 +891,11 @@
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
++	// emptyBlockKey reports a key in a block mapping without a node, as
++	// in "? \n: b".
++	emptyBlockKey := !ctx.isFlow && leavesBlockKeyEmpty(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx)
+ 	ctx.goNext() // skip mapping key token
+-	if ctx.isTokenNotFound() {
++	if ctx.isTokenNotFound() && !emptyBlockKey {
+ 		return nil, nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
+ 	}
+ 	var (
+@@ -741,12 +904,13 @@
+ 		// properties and no content.
+ 		propsTk *Token
+ 	)
+-	if endsEmptyKeyNode(ctx.currentToken()) {
++	if emptyBlockKey || endsEmptyKeyNode(ctx.currentToken()) {
+ 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+ 	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
+ 		// The node of the key has properties and no content, as in
+-		// "[? &x ]". It takes the path of the pair, as a scalar key does.
+-		for i := ctx.tokenRef.idx; i < ctx.tokenRef.size && !endsFlowNode(ctx.tokenRef.tokens[i]); i++ {
++		// "[? &x ]" and "{? &x : b}". It takes the path of the key, which
++		// setKeyNodePath sets below.
++		for i := ctx.tokenRef.idx; i < ctx.tokenRef.size && !endsEmptyKeyNode(ctx.tokenRef.tokens[i]); i++ {
+ 			if tk := ctx.tokenRef.tokens[i]; tk.Type() != token.CommentType {
+ 				propsTk = tk
+ 			}
+@@ -757,8 +921,10 @@
+ 		// the collection that holds the pair. So they get a duplicate-key
+ 		// scope of their own, and their paths run through "?", so that
+ 		// they do not take the paths of the entries of that collection.
++		// The node of the key itself takes the path of the key after the
++		// parse, and only the nodes inside it keep paths through "?".
+ 		outer := p.pathMap
+-		p.pathMap = make(map[string]ast.Node)
++		p.pathMap = make(map[dupKey]ast.Node)
+ 		keyValue, err = p.parseToken(ctx.withChild("?"), ctx.currentToken())
+ 		p.pathMap = outer
+ 	}
+@@ -766,13 +932,14 @@
+ 		return nil, nil, err
+ 	}
+ 	key.Value = keyValue
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+-	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, keyTk); err != nil {
++	setKeyNodePath(keyValue, keyPath)
++	dk := p.duplicateKey(ctx, key)
++	if err := p.validateMapKey(ctx, key, dk, keyTk); err != nil {
+ 		return nil, nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.pathMap[dk] = key
+ 
+ 	colonTk := ctx.previousToken()
+ 	if propsTk != nil {
+@@ -791,14 +958,17 @@
+ // without a node takes a null, which sits one column after the "?". The
+ // value follows a ":" after the key. A key without a ":", or with a ":"
+ // that a "," or the end of the collection follows, takes a null. The
+-// parse stops at the token after the pair, so the caller refuses a token
+-// other than a "," or the end of the collection there.
++// parse refuses a value that holds a key, in a flow mapping with
++// flowValueKeyError and in a flow sequence with the error that
++// parseMapValue gives after a scalar key. The parse stops at the token
++// after the pair, so the caller refuses a token other than a "," or the
++// end of the collection there.
+ func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
+ 	key, colonTk, err := p.parseLoneMappingKey(ctx)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	ctx = ctx.withChild(p.mapKeyText(key))
++	ctx = p.withKey(ctx, key)
+ 	hasColon := false
+ 	if tk := ctx.currentToken(); tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
+ 		colonTk = tk
+@@ -813,6 +983,26 @@
+ 		}
+ 		value = null
+ 	} else {
++		if !ctx.flowSequence {
++			// {[x]: "a": b} <=
++			// {? [x] : ? a : b} <=
++			if err := flowValueKeyError(ctx); err != nil {
++				return nil, err
++			}
++		} else if keyTk := flowValueKeyToken(ctx); keyTk != nil {
++			// [[x]: "a": b] <=
++			// [? [x] : ? a : b] <=
++			//
++			// The single pair of a flow sequence holds one key. So the
++			// parse refuses a second key as parseMapValue refuses it
++			// after a scalar key, as in "[x: \"a\": b]". A "?" behind
++			// properties keeps the refusal of parseToken, which names
++			// the properties, as after a scalar key in "[x: !t\n? a : b]".
++			tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
++			if keyTk.Type() != token.MappingKeyType || tokens[skipComments(tokens, ctx.tokenRef.idx)] == keyTk {
++				return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
++			}
++		}
+ 		v, err := p.parseToken(ctx, tk)
+ 		if err != nil {
+ 			return nil, err
+@@ -822,6 +1012,136 @@
+ 	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
+ }
+ 
++// startsPropertiesKey reports whether tokens[i] starts an implicit key
++// whose node holds only anchors and tags, as in "{!t : a}" and
++// "[&x !!int : b]". tokens[i] is the first token of an entry of a flow
++// collection. A ":" outside a token group must follow the properties.
++// The token groups leave that ":" alone. A verbatim tag that the scanner
++// cut at a "," does not count as a whole tag.
++func startsPropertiesKey(tokens []*Token, i int) bool {
++	_, endTk := propertiesKey(tokens, i)
++	return endTk != nil && endTk.Type() == token.MappingValueType
++}
++
++// propertiesKey reads the implicit key at tokens[i] whose node holds only
++// anchors and tags, as in "{!t : a}", "{&x }", and "{!t &x , a: b}".
++// tokens[i] is the first token of an entry of a flow collection. It
++// returns the last anchor or tag of the key and the token that ends the
++// key: a ":", a ",", or the end of a flow collection. Comments between
++// them do not count. It returns nil for both when tokens[i] does not
++// start such a key. A verbatim tag that the scanner cut at a "," does not
++// count as a whole tag.
++func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
++	if i >= len(tokens) || tokens[i].Type() == token.CommentType || !hasOnlyProperties(tokens, i) {
++		return nil, nil
++	}
++	for ; !endsEmptyKeyNode(tokens[i]); i++ {
++		if tokens[i].Type() != token.CommentType {
++			propsTk = tokens[i]
++		}
++	}
++	return propsTk, tokens[i]
++}
++
++// parseColonlessPropertiesKey parses the entry at the current token of a
++// flow mapping, whose implicit key holds only the anchors and tags that
++// end at propsTk, and that a "," or the end of the collection follows, as
++// in "{&x }" and "{!t &x , a: b}". The entry reads as its explicit form,
++// such as "{? &x }". So the properties hold a null, the default value of
++// a secondary scalar tag, or the empty sequence of a "!!seq" tag, and the
++// key takes a null value one column after the start of propsTk. The AST
++// does not hold a [*ast.MappingKeyNode] for the key. The pair, the key,
++// the nodes under the properties, and the null take the path of the key,
++// as in "$.m.null" for "m: {&x , a: b}". The parse stops on the "," or
++// the end of the collection.
++func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Token) (*ast.MappingValueNode, error) {
++	n, err := p.parseToken(ctx, ctx.currentToken())
++	if err != nil {
++		return nil, err
++	}
++	key, ok := n.(ast.MapKeyNode)
++	if !ok {
++		return nil, errors.ErrSyntax("cannot take map-key node", n.GetToken())
++	}
++	if err := p.validateColonlessKey(ctx, key, propsTk); err != nil {
++		return nil, err
++	}
++	ctx = p.withKey(ctx, key)
++	setKeyNodePath(key, ctx.path)
++	value, err := newNullNode(ctx, ctx.insertNullToken(propsTk))
++	if err != nil {
++		return nil, err
++	}
++	return newMappingValueNode(ctx, propsTk, entryTk, key, value)
++}
++
++// validateColonlessKey checks the key of an entry of a flow mapping that
++// no ":" follows, as in "{a, b}", against the keys before it, and it files
++// the key for the keys after it. ctx is the context of the mapping, and
++// keyTk, a token of the key, stands in for the ":" that the key lacks.
++// The check reads the key as the key of an entry of a flow mapping, so
++// the key can span lines, as in "{a\n b, c}".
++func (p *parser) validateColonlessKey(ctx *context, key ast.Node, keyTk *Token) error {
++	dk := p.duplicateKey(ctx, key)
++	if err := p.validateMapKey(ctx.withFlowMapKey(), key, dk, keyTk); err != nil {
++		return err
++	}
++	p.pathMap[dk] = key
++	return nil
++}
++
++// parsePropertiesKeyValue parses the pair at the current token, whose
++// implicit key startsPropertiesKey accepts, as in "{!t : a}" and
++// "[&x : b]". The node of the key is the null, or the default value of a
++// secondary tag, that the properties hold before the ":", as for the
++// explicit key "{? !t : a}". The AST does not hold a
++// [*ast.MappingKeyNode] for the key. A "," or the end of the collection
++// after the ":" gives the value a null. keyCtx checks the key, so the
++// caller sets whether the key can stand on a line above its ":". The
++// parse stops at the token after the pair.
++func (p *parser) parsePropertiesKeyValue(ctx, keyCtx *context, entryTk *Token) (*ast.MappingValueNode, error) {
++	n, err := p.parseToken(ctx, ctx.currentToken())
++	if err != nil {
++		return nil, err
++	}
++	key, ok := n.(ast.MapKeyNode)
++	if !ok {
++		return nil, errors.ErrSyntax("cannot take map-key node", n.GetToken())
++	}
++	colonTk := ctx.currentToken()
++	if colonTk == nil || colonTk.GroupType() != TokenGroupNone || colonTk.Type() != token.MappingValueType {
++		return nil, errors.ErrSyntax("could not find map value", key.GetToken())
++	}
++	keyPath := p.withKey(ctx, key).path
++	key.SetPath(keyPath)
++	dk := p.duplicateKey(ctx, key)
++	if err := p.validateMapKey(keyCtx, key, dk, colonTk); err != nil {
++		return nil, err
++	}
++	p.pathMap[dk] = key
++
++	ctx = p.withKey(ctx, key)
++	ctx.goNext() // skip mapping value token
++	var value ast.Node
++	if tk := ctx.currentToken(); tk == nil || p.isFlowMapDelim(tk) || tk.Type() == token.SequenceEndType {
++		value, err = newNullNode(ctx, ctx.insertNullToken(colonTk))
++	} else {
++		if keyCtx.flowMapKey {
++			// {!t : "a": b} <=
++			// {&x
++			//  : "a": b} <=
++			if err := flowValueKeyError(ctx); err != nil {
++				return nil, err
++			}
++		}
++		value, err = p.parseMapValue(ctx, key, colonTk)
++	}
++	if err != nil {
++		return nil, err
++	}
++	return newMappingValueNode(ctx, colonTk, entryTk, key, value)
++}
++
+ func (p *parser) parseMap(ctx *context) (*ast.MappingNode, error) {
+ 	mapNode, foot, err := p.parseMapPairs(ctx, nil)
+ 	if err != nil {
+@@ -850,6 +1170,17 @@
+ 	if keyTk.Group == nil && !p.isBlockCollectionKey(ctx, keyTk) {
+ 		return nil, nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
+ 	}
++	// col is the column of the keys of the pairs that the call parses.
++	col := keyTk.Column()
++	if mapNode == nil && !ctx.isFlow && isTagAboveKeyColon(keyTk) {
++		// a: !t
++		//  : b
++		//  c: d <=
++		//
++		// A lone tag above the ":" of the first key starts a mapping at
++		// the column of the ":", not at the column of the tag.
++		col = keyTk.Group.Last().Column()
++	}
+ 	var keyValueNode *ast.MappingValueNode
+ 	if p.isBlockCollectionKey(ctx, keyTk) {
+ 		node, err := p.parseBlockCollectionKeyValue(ctx)
+@@ -878,7 +1209,7 @@
+ 		if keyTk.Line() == valueTk.Line() && valueTk.Type() == token.SequenceEntryType {
+ 			return nil, nil, errors.ErrSyntax("block sequence entries are not allowed in this context", valueTk.RawToken())
+ 		}
+-		ctx := ctx.withChild(p.mapKeyText(key))
++		ctx := p.withKey(ctx, key).withBlockCol(col)
+ 		value, err := p.parseMapValue(ctx, key, keyTk.Group.Last())
+ 		if err != nil {
+ 			return nil, nil, err
+@@ -907,7 +1238,7 @@
+ 	} else {
+ 		tk = ctx.currentToken()
+ 	}
+-	for tk.Column() == keyTk.Column() {
++	for tk.Column() == col {
+ 		typ := tk.Type()
+ 		if ctx.isFlow && typ == token.SequenceEndType {
+ 			// [
+@@ -923,6 +1254,14 @@
+ 		if !p.isBlockMapToken(ctx, tk) {
+ 			return nil, nil, errors.ErrSyntax("non-map value is specified", tk.RawToken())
+ 		}
++		if ctx.flowSequence && typ != token.MappingEndType {
++			// [a: b
++			//  c: d] <=
++			//
++			// The mapping is the single pair of a flow sequence, which
++			// holds one key. A "," must come before the next key.
++			return nil, nil, newPairKeyError(tk)
++		}
+ 		cm := p.parseHeadComment(ctx)
+ 		if typ == token.MappingEndType {
+ 			// a: {
+@@ -948,14 +1287,14 @@
+ 	}
+ 	var foot *ast.CommentGroupNode
+ 	if ctx.isComment() {
+-		if keyTk.Column() <= ctx.currentToken().Column() {
++		if col <= ctx.currentToken().Column() {
+ 			// If the comment is in the same or deeper column as the last element column in map value,
+ 			// treat it as a footer comment for the last element.
+ 			if values := mapNode.Values[start:]; len(values) == 1 {
+-				values[0].FootComment = p.parseFootComment(ctx, keyTk.Column())
++				values[0].FootComment = p.parseFootComment(ctx, col)
+ 				values[0].FootComment.SetPath(values[0].Key.GetPath())
+ 			} else {
+-				foot = p.parseFootComment(ctx, keyTk.Column())
++				foot = p.parseFootComment(ctx, col)
+ 				foot.SetPath(mapNode.GetPath())
+ 			}
+ 		}
+@@ -991,30 +1330,35 @@
+ 
+ // isBlockMapToken reports whether tk starts an entry of a mapping, as
+ // isMapToken does. Outside a flow collection, the "?" of an explicit key
+-// whose node is a flow collection starts an entry too.
++// whose node is a flow collection or a block sequence, or that has no
++// node, starts an entry too.
+ func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
+ 	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk)
+ }
+ 
+ // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
+-// a block mapping whose node is a flow collection, as in "? [a]\n: b".
+-// The token groups leave such a "?" alone.
++// a block mapping whose node is a flow collection, as in "? [a]\n: b", or
++// a block sequence, as in "? - a\n: b", or that has no node, as in
++// "? \n: b". The token groups leave such a "?" alone.
+ func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
+ 	return !ctx.isFlow && tk != nil && p.isFlowCollectionKey(tk)
+ }
+ 
+ // parseBlockCollectionKeyValue parses the explicit key at the current
+ // token, a "?" that isBlockCollectionKey accepts, and the value of the
+-// key. The value follows a ":" on a line below the key, and it keeps the
+-// column rules of the value of a scalar key. Comment lines can stand
+-// between the key and the ":", as in "? [a]\n# c\n: b", and the value
+-// takes them as its head comment. A key without a ":" takes a null.
++// key. The node of the key can be a flow collection, a block sequence, or
++// nothing. The value follows a ":" on a line below the key, and it keeps
++// the column rules of the value of a scalar key. After a block sequence,
++// the ":" stands at the column of the "?", as in "? - a\n  - b\n: c".
++// Comment lines can stand between the key and the ":", as in
++// "? [a]\n# c\n: b", and the value takes them as its head comment. A key
++// without a ":" takes a null.
+ func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
+ 	key, colonTk, err := p.parseLoneMappingKey(ctx)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	ctx = ctx.withChild(p.mapKeyText(key))
++	ctx = p.withKey(ctx, key)
+ 	var (
+ 		value ast.Node
+ 		cm    *ast.CommentGroupNode
+@@ -1027,7 +1371,7 @@
+ 		cm = p.parseHeadComment(ctx)
+ 		colonTk = tk
+ 		ctx.goNext()
+-		value, err = p.parseMapValue(ctx, key, colonTk)
++		value, err = p.parseMapValue(ctx.withBlockCol(colonTk.Column()), key, colonTk)
+ 	} else {
+ 		value, err = newNullNode(ctx, ctx.insertNullToken(colonTk))
+ 	}
+@@ -1099,7 +1443,7 @@
+ 		return nil, err
+ 	}
+ 
+-	c := ctx.withChild(p.mapKeyText(key))
++	c := p.withKey(ctx, key)
+ 	value, err := p.parseToken(c, g.Last())
+ 	if err != nil {
+ 		return nil, err
+@@ -1163,20 +1507,32 @@
+ 				}
+ 			}
+ 		}
+-		keyText := p.mapKeyText(scalar)
+-		keyPath := ctx.withChild(keyText).path
++		keyPath := p.withKey(ctx, scalar).path
+ 		key.SetPath(keyPath)
+-		if err := p.validateMapKey(ctx, key.GetToken(), keyPath, g.Last()); err != nil {
++		// niceyaml: the node of the key and the head or line comment on
++		// it take the path of the key, as the node of an implicit key
++		// does. Go-yaml leaves them at the path of the mapping.
++		setKeyNodePath(scalar, keyPath)
++		dk := p.duplicateKey(ctx, scalar)
++		if err := p.validateMapKey(ctx, key, dk, g.Last()); err != nil {
+ 			return nil, err
+ 		}
+-		p.pathMap[keyPath] = key
++		p.pathMap[dk] = key
+ 		return key, nil
+ 	}
+ 	if g.Last().Type() != token.MappingValueType {
+ 		return nil, errors.ErrSyntax("expected map key-value delimiter ':'", g.Last().RawToken())
+ 	}
+ 
+-	scalar, err := p.parseScalarValue(ctx.withImplicitKey(), g.First())
++	keyCtx := ctx.withImplicitKey()
++	if !ctx.isFlow && holdsOnlyBlockKeyProperties(g) {
++		// &x : b <=
++		// !t &x : b <=
++		//
++		// The node of the key holds only properties, and the ":" ends it.
++		keyCtx = keyCtx.withBlockKeyColon(g.Last())
++	}
++	scalar, err := p.parseScalarValue(keyCtx, g.First())
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -1195,26 +1551,116 @@
+ 			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
+ 		}
+ 	}
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+-	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, g.Last()); err != nil {
++	if a := aliasKey(key); a != nil {
++		// niceyaml: the alias of the key and its name node take the path
++		// of the key. The line comment after the alias sits on the name
++		// node, as in "{*x # c\n  : a}". Go-yaml leaves the name node at
++		// the path of the mapping.
++		setKeyNodePath(a, keyPath)
++	}
++	dk := p.duplicateKey(ctx, key)
++	if err := p.validateMapKey(ctx, key, dk, g.Last()); err != nil {
+ 		return nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.pathMap[dk] = key
+ 	return key, nil
+ }
+ 
+-func (p *parser) validateMapKey(ctx *context, tk *token.Token, keyPath string, colonTk *Token) error {
++// holdsOnlyBlockKeyProperties reports whether g, the group of an implicit
++// key and its ":", holds only anchors and tags before the ":". Each of
++// them must stand on the line of the ":", as in "&x : b" and "!t &x : b".
++// The token before them must follow the rule of [opensBlockKeyProperties],
++// as the token groups require. So the anchor of "? a\n: &x : b" does not
++// end at the ":" after it.
++func holdsOnlyBlockKeyProperties(g *TokenGroup) bool {
++	colon := g.Last()
++	if len(g.Tokens) < 2 || colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
++		return false
++	}
++	for _, tk := range g.Tokens[:len(g.Tokens)-1] {
++		if !isNodeProperty(tk) || tk.Line() != colon.Line() {
++			return false
++		}
++	}
++	return opensBlockKeyProperties(g.First().RawToken().Prev, colon.Line())
++}
++
++// endsBlockKeyProperties reports whether the token at index i of the
++// tokens of ctx ends the node of the properties before it. The ":" of an
++// implicit key of a block mapping does when the node of the key holds
++// only properties, as in "&x : b".
++func endsBlockKeyProperties(ctx *context, i int) bool {
++	return ctx.blockKeyColon != nil && i < ctx.tokenRef.size && ctx.tokenRef.tokens[i] == ctx.blockKeyColon
++}
++
++// endsBlockKeyTag reports whether tk, the token after a tag and its
++// comment lines, is the ":" of the implicit key of a block mapping that
++// the tag starts. The tag can stand on a line above the ":", as in
++// "!t\n: b" and "!t\n# c\n: b". It then holds the node of the key, as it
++// does in "!t : b". The token groups leave that ":" alone. A ":" of an
++// outer collection does not end the node of the tag, as [outerBlockColon]
++// says.
++func endsBlockKeyTag(ctx *context, tk *Token) bool {
++	return ctx.implicitKey && !ctx.isFlow && tk != nil &&
++		tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
++		!outerBlockColon(ctx, tk)
++}
++
++// outerBlockColon reports whether tk stands at or left of the column of
++// the block collection entry around the parse, outside a flow collection.
++// A mapping that a tag in the value of the entry starts must stand right
++// of that column, as in "- !t\n : b" and "a:\n  !t\n : b". A ":" at or
++// left of it belongs to the collection of the entry or to one around it,
++// as in "a:\n  !t\n: b" and "- !t\n: b".
++func outerBlockColon(ctx *context, tk *Token) bool {
++	return !ctx.isFlow && tk.Column() <= ctx.blockCol
++}
++
++// isTagAboveKeyColon reports whether tk is the group of a lone tag and the
++// ":" of an implicit key on a later line, as in "!t\n: b". Comment lines
++// can stand between them, as in "!t\n# c\n: b". The tag holds the node of
++// the key. Such a tag on the line of the ":" of a block key starts the
++// mapping of the value, as in "a: !t\n : b". It does the same on a line of
++// its own, as in "a:\n  !t\n : b".
++func isTagAboveKeyColon(tk *Token) bool {
++	if tk.GroupType() != TokenGroupMapKey || len(tk.Group.Tokens) < 2 {
++		return false
++	}
++	tag, colon := tk.Group.First(), tk.Group.Last()
++	for _, c := range tk.Group.Tokens[1 : len(tk.Group.Tokens)-1] {
++		if c.Type() != token.CommentType {
++			return false
++		}
++	}
++	return tag.GroupType() == TokenGroupNone && tag.Type() == token.TagType &&
++		colon.Type() == token.MappingValueType && colon.Line() > tag.Line()
++}
++
++// isTagKeyAboveColon reports whether key is the node of a lone tag whose
++// ":" stands on a later line, outside a flow collection, as in "!t\n: b".
++// [isTagAboveKeyColon] reports the group of such a key.
++func isTagKeyAboveColon(ctx *context, key ast.MapKeyNode, colonTk *Token) bool {
++	tag, ok := key.(*ast.TagNode)
++	return ok && !ctx.isFlow && colonTk.Type() == token.MappingValueType &&
++		colonTk.Line() > tag.Start.Position.Line
++}
++
++// validateMapKey checks the key keyNode of a mapping, whose ":" is
++// colonTk. Unless the parser allows duplicate keys, it refuses the key
++// when an earlier key of the mapping holds dk in pathMap, the identity
++// that [parser.duplicateKey] gives the key.
++func (p *parser) validateMapKey(ctx *context, keyNode ast.Node, dk dupKey, colonTk *Token) error {
++	tk := keyNode.GetToken()
+ 	if !p.allowDuplicateMapKey {
+-		if n, exists := p.pathMap[keyPath]; exists {
++		if n, exists := p.pathMap[dk]; exists {
+ 			pos := n.GetToken().Position
+-			name, errTk := tk.Value, tk
++			// The first token of the key can be a "?", a tag, an anchor,
++			// or the "*" of an alias. So the message names the key by its
++			// node.
++			name, errTk := p.keyName(keyNode), tk
+ 			if tk.Type == token.MappingKeyType {
+-				// The token of an explicit key is its "?", which the text
+-				// does not hold when the parser put it in front of a flow
+-				// collection. So the message names the key by its node.
+-				name = p.keyName(n)
+ 				if tk.Origin == "" && tk.Next != nil {
+ 					// The token stream does not hold such a "?", so the
+ 					// error binds at the first token of the key, which
+@@ -1234,16 +1680,16 @@
+ 		// a line above its ":", as in "{a\n: b}". Every other implicit key
+ 		// must end on the line of its ":", whatever the type of its token.
+ 		// That covers the key of a pair in a flow sequence, as in
+-		// "[a: b]", and a key in the value of an entry, as in
+-		// "{x: 'a'\n: b}". The ":" of an explicit key can stand on a later
+-		// line, as in "[? a\n: b]".
++		// "[a: b]". The parse of a flow mapping refuses a key in the value
++		// of an entry before this check, as in "{x: 'a'\n: b}". The ":" of
++		// an explicit key can stand on a later line, as in "[? a\n: b]".
+ 		//
+ 		// The check counts lines from the first token of the key. That
+ 		// token is the tag or the anchor when the key has one, and the
+ 		// check counts only the line breaks of that token. So a quoted key
+ 		// without a tag or an anchor passes when it ends on the line of
+ 		// its ":", as in "['a\n b': c]". A key with a tag or an anchor
+-		// that spans lines fails, as in "{x: !t \"a\nb\": c}". YAML
++		// that spans lines fails, as in "[!t 'a\n b': c]". YAML
+ 		// refuses that key too, because an implicit key stands on one
+ 		// line.
+ 		if tk.Type != token.MappingKeyType && !ctx.flowMapKey {
+@@ -1349,43 +1795,163 @@
+ 		return ""
+ 	case *ast.MappingNode, *ast.SequenceNode:
+ 		// A flow collection as the node of an explicit key.
+-		return p.collectionKeyText(nn)
++		return p.collectionKey(nn, false, func(n ast.Node, _ bool) string {
++			return p.mapKeyText(n)
++		})
+ 	}
+ 	return n.GetToken().Value
+ }
+ 
+-// collectionKeyText returns the text of n as a part of a flow collection
+-// that is the node of an explicit key. The text drops the quotes, the
+-// properties, and the comments of the nodes inside, as mapKeyText does
+-// for a scalar key, so two equal keys get the same text. It names an
+-// alias by its anchor. It quotes a scalar that a reader could take for a
+-// part of the collection, so "['a, b']" and "[a, b]" get two texts.
+-func (p *parser) collectionKeyText(n ast.Node) string {
+-	switch nn := n.(type) {
+-	case *ast.MappingKeyNode:
+-		return p.collectionKeyText(nn.Value)
+-	case *ast.TagNode:
+-		return p.collectionKeyText(nn.Value)
+-	case *ast.AnchorNode:
+-		return p.collectionKeyText(nn.Value)
++// collectionKey returns the text of n as a part of a flow collection that
++// is the node of an explicit key. Key reports whether n is the key of an
++// entry of a mapping inside that collection. The text of each scalar
++// inside is what scalar returns for the scalar and its properties. The
++// text drops the properties and the comments of the collections inside,
++// so two equal keys get the same text. It names an alias by its anchor.
++// It quotes a scalar that a reader could take for a part of the
++// collection, so "['a, b']" and "[a, b]" get two texts.
++func (p *parser) collectionKey(n ast.Node, key bool, scalar func(n ast.Node, key bool) string) string {
++	switch nn := keyContent(n).(type) {
+ 	case *ast.AliasNode:
+ 		return "*" + collectionKeyScalar(p.mapKeyText(nn.Value))
+ 	case *ast.SequenceNode:
+ 		texts := make([]string, 0, len(nn.Values))
+ 		for _, v := range nn.Values {
+-			texts = append(texts, p.collectionKeyText(v))
++			texts = append(texts, p.collectionKey(v, false, scalar))
+ 		}
+ 		return "[" + strings.Join(texts, ", ") + "]"
+ 	case *ast.MappingNode:
+ 		texts := make([]string, 0, len(nn.Values))
+ 		for _, v := range nn.Values {
+-			texts = append(texts, p.collectionKeyText(v))
++			texts = append(texts, p.collectionKey(v, false, scalar))
+ 		}
+ 		return "{" + strings.Join(texts, ", ") + "}"
+ 	case *ast.MappingValueNode:
+-		return p.collectionKeyText(nn.Key) + ": " + p.collectionKeyText(nn.Value)
++		return p.collectionKey(nn.Key, true, scalar) + ": " + p.collectionKey(nn.Value, false, scalar)
++	}
++	return collectionKeyScalar(scalar(n, key))
++}
++
++// keyContent returns the node of n below its "?", its tags, and its
++// anchors.
++func keyContent(n ast.Node) ast.Node {
++	for {
++		switch nn := n.(type) {
++		case *ast.MappingKeyNode:
++			n = nn.Value
++		case *ast.TagNode:
++			n = nn.Value
++		case *ast.AnchorNode:
++			n = nn.Value
++		default:
++			return n
++		}
++	}
++}
++
++// mapKeyIdentity returns the identity of the key n in the duplicate-key
++// check. Two keys of one mapping share an identity when a decode into a
++// map with string keys gives them one name. So a null takes "null", and a
++// bool, a number, an infinity, or a NaN takes its value as [fmt.Sprint]
++// prints it. So "1" and "0x1" share the identity "1", and "~" and "Null"
++// share "null". Every other scalar takes its text, as [parser.mapKeyText]
++// gives it. A tag keeps the identity of its node, apart from a tag that
++// reads a scalar as a string, as [parser.stringTagIdentity] says. The
++// identity of a flow collection holds the identity of each scalar inside,
++// as [parser.collectionItemIdentity] gives it. The identity serves the
++// duplicate-key check alone. The node path of a key keeps its text, so the
++// key "0x1" keeps the path "$.0x1".
++func (p *parser) mapKeyIdentity(n ast.Node) string {
++	switch nn := n.(type) {
++	case *ast.MappingKeyNode:
++		return p.mapKeyIdentity(nn.Value)
++	case *ast.TagNode:
++		if s, ok := p.stringTagIdentity(nn); ok {
++			return s
++		}
++		return p.mapKeyIdentity(nn.Value)
++	case *ast.AnchorNode:
++		return p.mapKeyIdentity(nn.Value)
++	case *ast.NullNode:
++		return "null"
++	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
++		return fmt.Sprint(nn.(ast.ScalarNode).GetValue())
++	case *ast.MappingNode, *ast.SequenceNode:
++		return p.collectionKey(nn, false, p.collectionItemIdentity)
++	}
++	return p.mapKeyText(n)
++}
++
++// stringTagIdentity returns the identity of a scalar under tag, as
++// [parser.mapKeyIdentity] gives it, when tag reads the scalar as a string.
++// It reports false for every other tag and node. The tag "!!str" reads a
++// null as "", and a bool, a number, an infinity, or a NaN by its text, as
++// in "0x1". A "!!" tag under a "%TAG !!" directive with a custom prefix
++// reads a null as "" too, and every other scalar by its value. The tag
++// keeps the identity of every other node, so "!!str 'a'" takes "a". The
++// identity looks through the anchors below tag.
++func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
++	custom := tag.Directive != nil && !yamlscan.CoreDirective(tag)
++	if !custom && yamlscan.NodeTag(tag) != token.StringTag {
++		return "", false
++	}
++	switch nn := keyContent(tag.Value).(type) {
++	case *ast.NullNode:
++		return "", true
++	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
++		if !custom {
++			return nn.GetToken().Value, true
++		}
++	}
++	return "", false
++}
++
++// collectionItemIdentity returns the identity of the scalar n inside a flow
++// collection key, as [parser.collectionKey] takes it. Key reports whether n
++// is the key of an entry of a mapping inside the collection. A decode
++// names a flow collection key by the value of the collection as
++// [fmt.Sprint] prints it, and that print gives a null item or a null value
++// of an entry the text "<nil>". So such a null takes "<nil>", and "[~]"
++// takes the identity "[<nil>]". A null key of an entry keeps "null", the
++// name that a decode gives a key. Every other scalar takes the identity
++// that [parser.mapKeyIdentity] gives it.
++func (p *parser) collectionItemIdentity(n ast.Node, key bool) string {
++	id := p.mapKeyIdentity(n)
++	if _, null := keyContent(n).(*ast.NullNode); null && !key && id == "null" {
++		return "<nil>"
++	}
++	return id
++}
++
++// dupKey is the identity under which the duplicate-key check files a
++// key in pathMap.
++type dupKey struct {
++	// collection reports that the key is a flow collection.
++	collection bool
++	// path is the path of the key in the duplicate-key check, as
++	// [parser.withKey] gives it.
++	path string
++}
++
++// duplicateKey returns the identity under ctx at which the duplicate-key
++// check files the key n. Its path comes from [parser.withKey]. An alias
++// key takes the segment of its anchor name, so the check compares alias
++// keys by the names of their anchors. Every other key takes the segment
++// of its identity, as [parser.mapKeyIdentity] gives it. The path runs
++// through the identities of the keys around n, so the keys inside the
++// values of two keys of one text and two identities take two paths.
++//
++// The identity of a flow collection key holds its kind, so the check
++// compares such a key with the other flow collection keys alone. No
++// text of a scalar key in any mapping matches it. So the check reads
++// "[a]" beside "\"[a]\"" as two keys. A decode into a map with string
++// keys reads both under the name "[a]", and the decoder refuses that
++// pair.
++func (p *parser) duplicateKey(ctx *context, n ast.Node) dupKey {
++	return dupKey{
++		collection: aliasKey(n) == nil && isCollectionKeyNode(n),
++		path:       p.withKey(ctx, n).dupPath,
+ 	}
+-	return collectionKeyScalar(p.mapKeyText(n))
+ }
+ 
+ func collectionKeyScalar(s string) string {
+@@ -1414,8 +1980,20 @@
+ 	}
+ 	keyCol := key.GetToken().Position.Column
+ 	keyLine := key.GetToken().Position.Line
++	if isTagKeyAboveColon(ctx, key, colonTk) {
++		// a: !t
++		//  : b
++		//
++		// The ":" stands in for the key in the checks below, because the
++		// value starts after the ":" and the mapping of the pair takes the
++		// column of the ":". So the parse refuses "a: !t\n : b: c" as it
++		// refuses "a: b: c", and a key at the column of the ":" on a later
++		// line starts the next pair.
++		keyCol = colonTk.Column()
++		keyLine = colonTk.Line()
++	}
+ 
+-	if tk.Column() != keyCol && tk.Line() == keyLine &&
++	if tk.Column() != keyCol && tk.Line() == keyLine && (ctx.isFlow || !isTagAboveKeyColon(tk)) &&
+ 		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
+ 		// a: b:
+ 		//    ^
+@@ -1427,6 +2005,11 @@
+ 		// the check names it.
+ 		// a: ? [b]
+ 		//    ^
++		//
++		// Outside a flow collection, a lone tag with its ":" on a later
++		// line starts the mapping of the value, so the check passes it.
++		// a: !t
++		//  : b
+ 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
+ 	}
+ 
+@@ -1439,6 +2022,11 @@
+ 		// or left of the column of its key belongs to the key. A block
+ 		// scalar header and a tag without a value keep the column rules
+ 		// below. The scanner copy refuses a block scalar in a flow collection.
++		if keyTk := pairKeyInValue(ctx); keyTk != nil {
++			// [a:
++			//   c: d] <=
++			return nil, newPairKeyError(keyTk)
++		}
+ 		return p.parseToken(ctx, ctx.currentToken())
+ 	}
+ 
+@@ -1543,6 +2131,40 @@
+ 	return value, nil
+ }
+ 
++// pairKeyInValue returns the token that starts a key in the value of a
++// pair of a flow sequence, or nil. The value starts at the current token,
++// past comments, anchors, and tags without a group. The single pair of a
++// flow sequence holds one key. So such a key is a second key of the pair,
++// as in "[a:\n c: d]" and "[a: &x\n c: d]". Go-yaml reads a key at the
++// column of the first key into the pair. Without this check, the flow
++// branch of parseMapValue reads a key at any column as a block mapping in
++// the value of the pair. A "?" after node properties is left to
++// explicitKeyAfterProperties, which names the properties.
++func pairKeyInValue(ctx *context) *Token {
++	if !ctx.flowSequence {
++		return nil
++	}
++	props := false
++	for i := ctx.tokenRef.idx; i < ctx.tokenRef.size; i++ {
++		tk := ctx.tokenRef.tokens[i]
++		switch {
++		case tk.Type() == token.CommentType:
++		case isNodeProperty(tk):
++			props = true
++		case tk.Type() == token.MappingKeyType:
++			if props {
++				return nil
++			}
++			return tk
++		case tk.GroupType() == TokenGroupMapKey, tk.GroupType() == TokenGroupMapKeyValue:
++			return tk
++		default:
++			return nil
++		}
++	}
++	return nil
++}
++
+ // isTagWithoutValue reports whether the node properties at the current
+ // token hold a tag, and the end of the tokens follows them, as in
+ // "[a:\n !t]". Go-yaml's lexer reads the "]" of that text into the tag, so
+@@ -1563,36 +2185,45 @@
+ 	return hasTag
+ }
+ 
+-// isSecondaryScalarTag reports whether tk is a secondary tag of a scalar
+-// type, such as "!!str" or "!!int".
+-func isSecondaryScalarTag(tk *token.Token) bool {
+-	switch token.ReservedTagKeyword(tk.Value) {
+-	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
+-		return true
+-	}
+-	return false
+-}
+-
+ // endsEmptyFlowNode reports whether a "," or the end of a flow collection
+ // follows the properties of a node, as in "[&x]" and "{a: &x # c\n}". It
+ // looks at the current token, or past the comments there. The node is
+-// then empty.
++// then empty. The ":" after the properties of an explicit key, as in
++// "{? &x : b}", leaves the node empty too.
+ func endsEmptyFlowNode(ctx *context) bool {
+-	if !ctx.isFlow {
++	return ctx.isFlow && endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx))
++}
++
++// endsPropertiesNode reports whether the token at index i of the tokens of
++// ctx ends the node of the properties before it. A "," or the end of a
++// flow collection does. So does the ":" after the properties of an
++// explicit key in a flow collection, as in "{? &x : b}", which the token
++// groups leave alone. The ":" after the properties of an implicit key
++// that starts an entry of a flow collection ends the node too, as in
++// "{&x : b}". A ":" that a token group holds after a tag, as in
++// "[a: !t : b]", does not end the node.
++func endsPropertiesNode(ctx *context, i int) bool {
++	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
++	if i >= len(tokens) {
+ 		return false
+ 	}
+-	tk := ctx.currentToken()
+-	if ctx.isComment() {
+-		tk = ctx.nextNotCommentToken()
++	tk := tokens[i]
++	if endsFlowNode(tk) {
++		return true
+ 	}
+-	return tk != nil && endsFlowNode(tk)
++	if tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
++		return false
++	}
++	start := keyPropertiesStart(tokens, i)
++	return followsKeyProperties(tokens, i) || start < i && startsFlowEntry(tokens, start)
+ }
+ 
+ // parseEmptyFlowNode parses the empty node that endsEmptyFlowNode finds
+ // after an anchor. prop is the token group of the anchor name. The node is
+ // a null one column after the start of prop, where go-yaml places the null
+ // of an anchor without a value in a block mapping. The null takes the
+-// comments before the "," or the end of the collection.
++// comments before the ",", the ":" of an explicit key, or the end of the
++// collection.
+ func (p *parser) parseEmptyFlowNode(ctx *context, prop *Token) (ast.Node, error) {
+ 	comment := p.parseHeadComment(ctx)
+ 	null, err := newNullNode(ctx, ctx.createImplicitNullToken(prop))
+@@ -1606,9 +2237,10 @@
+ }
+ 
+ // parseEmptyTaggedAnchor parses the anchor at tk, which a secondary scalar
+-// tag precedes and a "," or the end of a flow collection follows, as in
+-// "[!!str &x ]". The anchor holds the default value of the tag, which
+-// takes the comments before the "," or the end of the collection.
++// tag precedes and a ",", the ":" after the properties of an explicit key,
++// or the end of a flow collection follows, as in "[!!str &x ]" and
++// "{? !!int &x : b}". The anchor holds the default value of the tag, which
++// takes the comments before that token.
+ func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
+ 	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
+ 	if err != nil {
+@@ -1803,8 +2435,7 @@
+ 	}
+ 
+ 	comment := p.parseHeadComment(ctx)
+-	if tk := ctx.currentToken(); comment != nil && ctx.implicitKey && !ctx.isFlow &&
+-		tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType {
++	if comment != nil && endsBlockKeyTag(ctx, ctx.currentToken()) {
+ 		// !!str
+ 		// # c
+ 		// : 1 <=
+@@ -1881,11 +2512,28 @@
+ 	if tk == nil {
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+ 	}
++	if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) || endsBlockKeyTag(ctx, tk) {
++		// !t : b <=
++		// !!null : b <=
++		// !!seq : b <=
++		// !t
++		// : b <=
++		//
++		// The tag of an implicit key of a block mapping has no content
++		// before the ":". A secondary scalar tag holds the default value
++		// of its type, and every other tag holds a null.
++		switch token.ReservedTagKeyword(tagRawTk.Value) {
++		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
++			return newTagDefaultScalarValueNode(ctx, tagRawTk)
++		}
++		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
++	}
+ 	switch token.ReservedTagKeyword(tagRawTk.Value) {
+ 	case token.MappingTag, token.SetTag:
+-		if ctx.isFlow && endsFlowNode(tk) {
++		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
+ 			// {a: !!map } <=
+ 			// [? !!map , a] <=
++			// {? !!map : a} <=
+ 			//
+ 			// The tag has no content, so it holds a null, as it does
+ 			// in a block mapping.
+@@ -1899,20 +2547,39 @@
+ 		}
+ 		return p.parseMap(ctx)
+ 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
++		if tk.Type() == token.MappingValueType && outerBlockColon(ctx, tk) {
++			// a:
++			//   !!str
++			// : b <=
++			//
++			// The ":" belongs to a collection around the node of the tag,
++			// so the tag does not take its default value. The parse
++			// refuses the ":" as it does after "!t".
++			return p.parseToken(ctx, tk)
++		}
+ 		if tk.Type() == token.CollectEntryType || tk.Type() == token.MappingValueType ||
+ 			ctx.isFlow && endsFlowNode(tk) {
+ 			return newTagDefaultScalarValueNode(ctx, tagRawTk)
+ 		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
+-			if next := ctx.nextNotCommentToken(); next != nil && endsFlowNode(next) {
++			if endsPropertiesNode(ctx, skipComments(ctx.tokenRef.tokens[:ctx.tokenRef.size], ctx.tokenRef.idx+1)) {
+ 				// [!!str &x ] <=
+ 				// {a: !!int &x , b: c} <=
++				// {? !!int &x : b} <=
+ 				//
+ 				// The anchor has no content, so it holds the default
+-				// value of the tag. The parse stops on the "," or the
+-				// end of the collection.
++				// value of the tag. The parse stops on the ":", the ",",
++				// or the end of the collection.
+ 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
+ 			}
+ 		}
++		if tk.GroupType() == TokenGroupAnchorName && endsBlockKeyProperties(ctx, ctx.tokenRef.idx+1) {
++			// !!str &x : a <=
++			//
++			// The anchor of an implicit key of a block mapping has no
++			// content before the ":", so it holds the default value of
++			// the tag. The parse stops on the ":".
++			return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
++		}
+ 		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {
+ 			// a: !!str [1] <=
+ 			// - !!null {b: 1} <=
+@@ -1956,16 +2623,18 @@
+ 		return scalar, nil
+ 	case token.SequenceTag, token.OrderedMapTag:
+ 		if tk.Type() == token.SequenceStartType {
+-			return p.parseFlowSequence(ctx.withFlow(true))
++			return p.parseFlowSequence(ctx.withFlowSequence())
+ 		}
+ 		return p.parseSequence(ctx)
+ 	}
+-	if ctx.isFlow && endsFlowNode(tk) && !isCutVerbatimTag(tagRawTk) {
++	if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) && !isCutVerbatimTag(tagRawTk) {
+ 		// [!t ] <=
+ 		// {a: !t , b: c} <=
++		// {? !t : b} <=
+ 		//
+ 		// A "," or the end of a flow collection after the tag leaves
+-		// the tag on a null.
++		// the tag on a null. So does the ":" after the tag of an
++		// explicit key.
+ 		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
+ 	}
+ 	return p.parseToken(ctx, tk)
+@@ -2025,6 +2694,22 @@
+ 				return nil, err
+ 			}
+ 			value = pair
++		} else if tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]; startsPropertiesKey(tokens, skipComments(tokens, ctx.tokenRef.idx)) {
++			// A single pair whose key holds only properties, as in
++			// "[!t : b]". The key stands on the line of its ":".
++			cm := p.parseHeadComment(ctx)
++			mapValue, err := p.parsePropertiesKeyValue(ctx, ctx, nil)
++			if err != nil {
++				return nil, err
++			}
++			pair, err := newMappingNode(ctx, &Token{Token: mapValue.GetToken()}, false, mapValue)
++			if err != nil {
++				return nil, err
++			}
++			if err := setHeadComment(cm, pair); err != nil {
++				return nil, err
++			}
++			value = pair
+ 		} else if p.startsEmptyKey(ctx) {
+ 			// A single pair with an empty key, as in "[: b]".
+ 			cm := p.parseHeadComment(ctx)
+@@ -2111,15 +2796,15 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	keyText := p.mapKeyText(key)
+-	keyPath := ctx.withChild(keyText).path
++	keyPath := p.withKey(ctx, key).path
+ 	key.SetPath(keyPath)
+-	if err := p.validateMapKey(ctx, key.GetToken(), keyPath, colonTk); err != nil {
++	dk := p.duplicateKey(ctx, key)
++	if err := p.validateMapKey(ctx, key, dk, colonTk); err != nil {
+ 		return nil, err
+ 	}
+-	p.pathMap[keyPath] = key
++	p.pathMap[dk] = key
+ 
+-	ctx = ctx.withChild(keyText)
++	ctx = p.withKey(ctx, key)
+ 	ctx.goNext() // skip mapping value token
+ 	value, err := p.parseMapValue(ctx, key, colonTk)
+ 	if err != nil {
+@@ -2156,7 +2841,7 @@
+ 		ctx.goNext() // skip sequence entry token
+ 
+ 		ctx := ctx.withIndex(uint(len(seqNode.Values)))
+-		value, err := p.parseSequenceValue(ctx, seqTk)
++		value, err := p.parseSequenceValue(ctx.withBlockCol(seqTk.Column()), seqTk)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -1399,22 +1399,6 @@
+ 			"key: [`val]",
+ 			"\n[1:7] '`' is a reserved character\n>  1 | key: [`val]\n             ^\n",
+ 		},
+-		{
+-			`{a: b}: v`,
+-			`
+-[1:7] found an invalid key for this map
+->  1 | {a: b}: v
+-             ^
+-`,
+-		},
+-		{
+-			`[a]: v`,
+-			`
+-[1:4] found an invalid key for this map
+->  1 | [a]: v
+-          ^
+-`,
+-		},
+ 		{
+ 			`
+ foo:
+--- a/token.go
++++ b/token.go
+@@ -334,18 +334,12 @@
+ 
+ func createAnchorAndAliasTokenGroups(tokens []*Token) ([]*Token, error) {
+ 	ret := make([]*Token, 0, len(tokens))
+-	// depth counts the flow collections that hold the token.
+-	depth := 0
++	// flows holds the type of the "[" or "{" of each flow collection that
++	// holds the token, the innermost last.
++	var flows []token.Type
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
+-		switch tk.Type() {
+-		case token.MappingStartType, token.SequenceStartType:
+-			depth++
+-		case token.MappingEndType, token.SequenceEndType:
+-			if depth > 0 {
+-				depth--
+-			}
+-		}
++		flows = trackFlows(flows, tk)
+ 		switch tk.Type() {
+ 		case token.AnchorType:
+ 			if i+1 >= len(tokens) {
+@@ -373,7 +367,7 @@
+ 				})
+ 				i++
+ 			} else if v := skipComments(tokens, i+2); v < len(tokens) && isScalarType(tokens[v]) &&
+-				anchorsKeyScalarBelow(ret, tokens, i, v, depth) {
++				anchorsKeyScalarBelow(ret, tokens, i, v, flows) {
+ 				// The group holds the comment lines between the anchor
+ 				// and the scalar, so the scalar takes them as its head
+ 				// comment.
+@@ -384,6 +378,19 @@
+ 					},
+ 				})
+ 				i = v - 1
++			} else if v := secondAnchorOfKey(ret, tokens, i, flows); v >= 0 {
++				// The tag and the anchor of an explicit key stand before
++				// a second anchor, as in "? !t &x\n  &y a\n: c" and
++				// "{? !t &x\n &y a\n : c}". A node takes one anchor at
++				// most.
++				return nil, errors.ErrSyntax("anchors cannot be used consecutively", tokens[v].RawToken())
++			} else if propertiesOfKeyLackNode(ret, tokens, i, flows) {
++				// The tag and the anchor of an explicit key stand before
++				// an alias or a second tag, as in "[? !t &x\n *y]",
++				// "? !t &x\n  *y\n: c", and "[? &x !t !u a]". An alias
++				// cannot take properties, and a node takes one tag at
++				// most, so the anchor does not have a node.
++				return nil, errors.ErrSyntax("could not find anchor value", tk.RawToken())
+ 			} else {
+ 				ret = append(ret, anchorName)
+ 			}
+@@ -412,14 +419,17 @@
+ }
+ 
+ // anchorsKeyScalarBelow reports whether the anchor at tokens[i] anchors
+-// the scalar of an explicit key at tokens[v], on a line below the anchor,
+-// as in "{? &x\n a: b}". Only comment lines stand between the name of
+-// the anchor at tokens[i+1] and the scalar. ret holds the groups of the
+-// tokens before the anchor. In a flow collection, a tag can stand between
+-// the "?" and the anchor, as in "[? !t\n &x\n a]". Comment lines can
+-// stand before the anchor and before the tag, as in "[? !t\n # c\n &x\n a]".
+-// A second anchor or an alias on the line below leaves the anchor alone.
+-func anchorsKeyScalarBelow(ret, tokens []*Token, i, v, depth int) bool {
++// the scalar of a key at tokens[v], on a line below the anchor, as in
++// "{? &x\n a: b}" and "{&x\n a: b}". Only comment lines stand between
++// the name of the anchor at tokens[i+1] and the scalar. ret holds the
++// groups of the tokens before the anchor, and flows holds the flow
++// collections that hold the anchor, as trackFlows tracks them. In a flow
++// collection, a tag can stand between the "?" and the anchor, as in
++// "[? !t\n &x\n a]", or between the start of the entry of a flow mapping
++// and the anchor, as in "{!t &x\n a: b}". Comment lines can stand before
++// the anchor and before the tag, as in "[? !t\n # c\n &x\n a]". A second
++// anchor or an alias on the line below leaves the anchor alone.
++func anchorsKeyScalarBelow(ret, tokens []*Token, i, v int, flows []token.Type) bool {
+ 	if isAnchorOrAlias(tokens[v]) {
+ 		return false
+ 	}
+@@ -428,30 +438,136 @@
+ 		return false
+ 	}
+ 	key := ret[n-1]
+-	if depth > 0 && key.GroupType() == TokenGroupNone && key.Type() == token.TagType {
++	if len(flows) > 0 && key.GroupType() == TokenGroupNone && key.Type() == token.TagType {
+ 		if m := skipCommentsBack(ret, n-1); m > 0 {
+ 			key = ret[m-1]
+ 		}
+ 	}
+-	return anchorsKeyNodeBelow(key, tokens, v, depth)
++	return anchorsKeyNodeBelow(key, tokens, v, flows)
++}
++
++// secondAnchorOfKey returns the index of an anchor that follows the
++// anchor at tokens[i] and the tags of an explicit key, as in
++// "? !t &x\n  &y a\n: c", or -1 when no such anchor follows. ret holds
++// the groups of the tokens before the anchor at tokens[i], and flows
++// holds the flow collections that hold it, as trackFlows tracks them.
++// Comment lines can stand between the two anchors. In a block mapping,
++// both anchors must stand in the node of the key, as
++// standsInBlockKeyNode reports. A second anchor on the properties of the
++// key of a pair, as in "? !t &x\n  &y !u a: b\n: c", belongs to that
++// key, so it does not count.
++func secondAnchorOfKey(ret, tokens []*Token, i int, flows []token.Type) int {
++	v := skipComments(tokens, i+2)
++	if v >= len(tokens) || tokens[v].GroupType() != TokenGroupNone || tokens[v].Type() != token.AnchorType {
++		return -1
++	}
++	key := tagsOfExplicitKey(ret)
++	if key == nil {
++		return -1
++	}
++	if len(flows) == 0 && !standsInBlockKeyNode(key, tokens, i, v) {
++		return -1
++	}
++	return v
+ }
+ 
+-// anchorsKeyNodeBelow reports whether an anchor anchors the node of an
+-// explicit key at tokens[v], on a line below the anchor, as in
+-// "{? &x\n a: b}", "{? &x\n !t a: b}", and "? &x\n  a\n: b". key is
+-// the token before the anchor.
++// tagsOfExplicitKey returns the "?" of an explicit key when ret ends with
++// that "?" and one or more tags, as in "? !t" and "? !t !u", or nil when
++// it does not. Comment lines can stand between the "?", the tags, and
++// the end of ret.
++func tagsOfExplicitKey(ret []*Token) *Token {
++	m, tagged := skipCommentsBack(ret, len(ret)), false
++	for m > 0 && ret[m-1].GroupType() == TokenGroupNone && ret[m-1].Type() == token.TagType {
++		tagged = true
++		m = skipCommentsBack(ret, m-1)
++	}
++	if !tagged || m == 0 || !isLoneMappingKey(ret[m-1]) {
++		return nil
++	}
++	return ret[m-1]
++}
++
++// standsInBlockKeyNode reports whether the anchor at tokens[i] and the
++// alias or the anchor at tokens[v] stand in the node of the explicit key
++// of a block mapping, whose "?" is key. Both must stand right of the
++// column of the "?". A ":" outside each flow collection must not follow
++// tokens[v] on its line, because tokens[v] then starts the key of a pair,
++// as in "? !t &x\n  *y : b\n: c" and "? !t &x\n  &y [a]: b\n: c".
++func standsInBlockKeyNode(key *Token, tokens []*Token, i, v int) bool {
++	if tokens[i].Column() <= key.Column() || tokens[v].Column() <= key.Column() {
++		return false
++	}
++	line := tokens[v].Line()
++	var flows []token.Type
++	for k := v + 1; k < len(tokens) && tokens[k].Line() == line; k++ {
++		if len(flows) == 0 && tokens[k].Type() == token.MappingValueType {
++			return false
++		}
++		flows = trackFlows(flows, tokens[k])
++	}
++	return true
++}
++
++// propertiesOfKeyLackNode reports whether the anchor at tokens[i] and a
++// tag of an explicit key stand before an alias or a second tag. ret holds
++// the groups of the tokens before the anchor, and flows holds the flow
++// collections that hold the anchor, as trackFlows tracks them. One or
++// more tags can stand before the anchor, as in "[? !t &x\n *y]" and
++// "[? !t !u &x\n *y]", or a tag can stand after it, as in
++// "[? &x !t !u a]". Comment lines can stand between the "?", the tags,
++// the anchor, and the next node.
++//
++// In a block mapping, only an alias after a tag and the anchor counts,
++// as in "? !t &x\n  *y\n: c". The anchor and the alias must stand in the
++// node of the key, as standsInBlockKeyNode reports.
++func propertiesOfKeyLackNode(ret, tokens []*Token, i int, flows []token.Type) bool {
++	v := skipComments(tokens, i+2)
++	if v >= len(tokens) {
++		return false
++	}
++	if key := tagsOfExplicitKey(ret); key != nil {
++		if len(flows) > 0 {
++			return isAliasOrTag(tokens[v])
++		}
++		return tokens[v].GroupType() == TokenGroupNone && tokens[v].Type() == token.AliasType &&
++			standsInBlockKeyNode(key, tokens, i, v)
++	}
++	n := skipCommentsBack(ret, len(ret))
++	if len(flows) == 0 || n == 0 || !isLoneMappingKey(ret[n-1]) || tokens[v].Type() != token.TagType {
++		return false
++	}
++	w := skipComments(tokens, v+1)
++	return w < len(tokens) && isAliasOrTag(tokens[w])
++}
++
++// isAliasOrTag reports whether tk is an alias or a tag outside a token
++// group.
++func isAliasOrTag(tk *Token) bool {
++	return tk.GroupType() == TokenGroupNone &&
++		(tk.Type() == token.AliasType || tk.Type() == token.TagType)
++}
++
++// anchorsKeyNodeBelow reports whether an anchor anchors the node of a key
++// at tokens[v], on a line below the anchor, as in "{? &x\n a: b}",
++// "{? &x\n !t a: b}", "? &x\n  a\n: b", and "{&x\n a: b}". key is the
++// token before the anchor, and flows holds the flow collections that hold
++// the anchor, as trackFlows tracks them.
+ //
+-// The key must be a "?" outside a token group. In a block mapping, the
+-// node must stand right of the "?". It must not be the key of a pair on
+-// its line, because in "? &x\n  a: b" the anchor belongs to a mapping.
+-// Comment lines can stand between the anchor and the node, as in
+-// "{? &x\n # c\n a: b}".
+-func anchorsKeyNodeBelow(key *Token, tokens []*Token, v, depth int) bool {
++// The key must be a "?" outside a token group, or the "{" or a "," of a
++// flow mapping that starts an implicit key, as startsImplicitFlowKey
++// reports. In a block mapping, the node must stand right of the "?". It
++// must not be the key of a pair on its line, because in "? &x\n  a: b"
++// the anchor belongs to a mapping. Comment lines can stand between the
++// anchor and the node, as in "{? &x\n # c\n a: b}".
++func anchorsKeyNodeBelow(key *Token, tokens []*Token, v int, flows []token.Type) bool {
+ 	value := tokens[v]
++	if startsImplicitFlowKey(key, flows) {
++		return true
++	}
+ 	if !isLoneMappingKey(key) {
+ 		return false
+ 	}
+-	if depth > 0 {
++	if len(flows) > 0 {
+ 		return true
+ 	}
+ 	if value.Column() <= key.Column() {
+@@ -463,6 +579,21 @@
+ 	return true
+ }
+ 
++// startsImplicitFlowKey reports whether key, the token before the
++// properties of a node, is the "{" or a "," of a flow mapping outside a
++// token group. The node is then an implicit key of the mapping. Its
++// properties can stand on a line above its content, as in "{&x\n a: b}"
++// and "{a: b, !t\n c: d}". flows holds the flow collections that hold the
++// node, as trackFlows tracks them. In a flow sequence, the properties of
++// an implicit key must stand on the line of the key. So a "[" or a "," of
++// a flow sequence does not count.
++func startsImplicitFlowKey(key *Token, flows []token.Type) bool {
++	if len(flows) == 0 || flows[len(flows)-1] != token.MappingStartType || key.GroupType() != TokenGroupNone {
++		return false
++	}
++	return key.Type() == token.MappingStartType || key.Type() == token.CollectEntryType
++}
++
+ // isAnchorOrAlias reports whether tk is an anchor or an alias, alone or
+ // in a token group.
+ func isAnchorOrAlias(tk *Token) bool {
+@@ -498,18 +629,13 @@
+ 
+ func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
+ 	ret := make([]*Token, 0, len(tokens))
+-	// depth counts the flow collections that hold the token.
+-	depth := 0
++	// flows holds the type of the "[" or "{" of each flow collection that
++	// holds the token, the innermost last.
++	var flows []token.Type
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
+-		switch tk.Type() {
+-		case token.MappingStartType, token.SequenceStartType:
+-			depth++
+-		case token.MappingEndType, token.SequenceEndType:
+-			if depth > 0 {
+-				depth--
+-			}
+-		}
++		flows = trackFlows(flows, tk)
++		depth := len(flows)
+ 		if tk.Type() != token.TagType {
+ 			ret = append(ret, tk)
+ 			continue
+@@ -522,6 +648,10 @@
+ 		// between the "?" and the tag, as in "[? &x !t\n a]", when the
+ 		// scalar has no anchor of its own and is not an alias. Comment
+ 		// lines can stand between that anchor and a tag on a later line.
++		// The same holds for the tag of an implicit key of a flow mapping,
++		// as in "{!t\n a: b}" and "{&x !t\n a: b}". The "{" or a "," of
++		// the mapping stands in for the "?" there. Comment lines can stand
++		// before the tag and the anchor of such a key too.
+ 		keyIndicator := i - 1
+ 		anchored := false
+ 		before := i - 1
+@@ -532,10 +662,24 @@
+ 			keyIndicator = before - 1
+ 			anchored = true
+ 		}
++		entry := skipCommentsBack(tokens, i)
++		if anchored {
++			entry = skipCommentsBack(tokens, before)
++		}
+ 		v := skipComments(tokens, i+1)
+-		keyScalar := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
+-			isLoneMappingKey(tokens[keyIndicator]) &&
+-			isScalarType(tokens[v]) &&
++		explicitKey := keyIndicator >= 0 && isLoneMappingKey(tokens[keyIndicator])
++		keyProperty := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
++			(explicitKey || entry > 0 && startsImplicitFlowKey(tokens[entry-1], flows))
++		// YAML does not let an alias carry a tag. So the tag of a key
++		// does not take an alias on a later line. The tag of an explicit
++		// key refuses it, as the anchor of such a key does, where go-yaml
++		// reads "[? !t\n *y]" with the tag on a null key. The tag of an
++		// implicit key stays alone and keeps the go-yaml refusal.
++		aliasBelow := keyProperty && tokens[v].Type() == token.AliasType && tokens[v].Line() != tk.Line()
++		if aliasBelow && explicitKey {
++			return nil, errors.ErrSyntax("tag is not allowed in this context", tk.RawToken())
++		}
++		keyScalar := keyProperty && !aliasBelow && isScalarType(tokens[v]) &&
+ 			!(anchored && isAnchorOrAlias(tokens[v]))
+ 		// next is the index of the token that the tag takes.
+ 		next := i + 1
+@@ -617,12 +761,45 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if depth == 0 && isLoneMappingKey(tokens[next]) && leavesBlockKeyEmpty(tokens, next) {
++				// The "?" starts a key without a node, as in "!t ?\n", so it
++				// stays out of the group. The check of its key then sees the
++				// tokens after it.
++				ret = append(ret, tk)
++				continue
++			}
+ 			if depth > 0 && endsFlowNode(tokens[next]) && !isCutVerbatimTag(tk.RawToken()) {
+ 				// The tag has no value, as in "[!t ]" and "[!t , a]", so
+ 				// the parser gives it a null.
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if depth > 0 && endsEmptyKeyNode(tokens[next]) && followsKeyProperties(ret, len(ret)) &&
++				!isCutVerbatimTag(tk.RawToken()) {
++				// The tag of an explicit key has no value before the ":"
++				// of the pair, as in "{? !t : b}" and "{? &x !t : b}", so
++				// the parser gives it a null.
++				ret = append(ret, tk)
++				continue
++			}
++			if depth > 0 && tokens[next].GroupType() == TokenGroupNone && tokens[next].Type() == token.MappingValueType &&
++				startsFlowEntry(tokens, keyPropertiesStart(tokens, next)) && !isCutVerbatimTag(tk.RawToken()) {
++				// The properties of an implicit key that starts an entry
++				// of a flow collection can end right before the ":". In
++				// "{!t : b}" and "[&x !t : b]", the tag then has no value.
++				// The key reads as the explicit key "{? !t : b}" reads, so
++				// the parser gives the tag a null.
++				ret = append(ret, tk)
++				continue
++			}
++			if depth == 0 && blockKeyPropertiesStart(tokens, next) >= 0 {
++				// The properties of an implicit key of a block mapping can
++				// end right before the ":", as in "!t : b" and
++				// "&x !t : b". The tag then has no value, so the parser
++				// gives it a null.
++				ret = append(ret, tk)
++				continue
++			}
+ 			ret = append(ret, &Token{
+ 				Group: &TokenGroup{
+ 					Type:   TokenGroupScalarTag,
+@@ -637,33 +814,28 @@
+ 
+ func createAnchorWithScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
+ 	ret := make([]*Token, 0, len(tokens))
+-	// depth counts the flow collections that hold the token.
+-	depth := 0
++	// flows holds the type of the "[" or "{" of each flow collection that
++	// holds the token, the innermost last.
++	var flows []token.Type
+ 	for i := 0; i < len(tokens); i++ {
+ 		tk := tokens[i]
+-		switch tk.Type() {
+-		case token.MappingStartType, token.SequenceStartType:
+-			depth++
+-		case token.MappingEndType, token.SequenceEndType:
+-			if depth > 0 {
+-				depth--
+-			}
+-		}
++		flows = trackFlows(flows, tk)
+ 		switch tk.GroupType() {
+ 		case TokenGroupAnchorName:
+ 			if i+1 >= len(tokens) {
+ 				return nil, errors.ErrSyntax("undefined anchor value", tk.RawToken())
+ 			}
+ 			valueTk := tokens[i+1]
+-			// The anchor of an explicit key takes a tagged scalar on a
+-			// later line, as in "{? &x\n !t a: b}", as it takes a scalar
+-			// without a tag. Comment lines can stand between the anchor
+-			// and the tag, and the group holds them. A second anchor or an
+-			// alias after the tag leaves the anchor alone, as it does
+-			// without a tag.
++			// The anchor of a key takes a tagged scalar on a later line,
++			// as in "{? &x\n !t a: b}" and "{&x\n !t a: b}", as it takes a
++			// scalar without a tag. Comment lines can stand between the
++			// anchor and the tag, and the group holds them. A second
++			// anchor or an alias after the tag leaves the anchor alone, as
++			// it does without a tag.
+ 			v := skipComments(tokens, i+1)
+-			keyNode := len(ret) > 0 && v < len(tokens) && !tagsAnchorOrAlias(tokens[v]) &&
+-				anchorsKeyNodeBelow(ret[len(ret)-1], tokens, v, depth)
++			n := skipCommentsBack(ret, len(ret))
++			keyNode := n > 0 && v < len(tokens) && !tagsAnchorOrAlias(tokens[v]) &&
++				anchorsKeyNodeBelow(ret[n-1], tokens, v, flows)
+ 			if tk.Line() == valueTk.Line() && valueTk.GroupType() == TokenGroupScalarTag {
+ 				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+@@ -707,8 +879,12 @@
+ // flow sequence, a flow collection at the start of an entry is the key of
+ // a single pair when a ":" follows its "]" or "}". YAML takes such a key
+ // on one line, so the properties of the key, the key, and the ":" must
+-// stand on one line. The "?" does not stand in the text. So its origin is
+-// empty, and it takes the position of the first token of the key.
++// stand on one line. Outside every flow collection, a flow collection is
++// the implicit key of a pair of a block mapping when it starts a block
++// entry and a ":" follows its "]" or "}" on its line, as in "[a]: b" and
++// "- &x {a: b}: c". blockFlowCollectionKeyStart says which collection
++// starts a block entry. The "?" does not stand in the text. So its origin
++// is empty, and it takes the position of the first token of the key.
+ func markFlowCollectionKeys(tokens []*Token) []*Token {
+ 	ends := flowCollectionEnds(tokens)
+ 	var (
+@@ -726,6 +902,15 @@
+ 		if tk.GroupType() != TokenGroupNone || (tk.Type() != token.MappingStartType && tk.Type() != token.SequenceStartType) {
+ 			continue
+ 		}
++		if inner == token.UnknownType {
++			if start, ok := blockFlowCollectionKeyStart(tokens, i, ends); ok {
++				if starts == nil {
++					starts = map[int]bool{}
++				}
++				starts[start] = true
++			}
++			continue
++		}
+ 		start := keyPropertiesStart(tokens, i)
+ 		if !startsFlowEntry(tokens, start) {
+ 			continue
+@@ -772,6 +957,60 @@
+ 	return ret
+ }
+ 
++// blockFlowCollectionKeyStart returns the index of the first token of the
++// key, when the flow collection at tokens[i], outside every flow
++// collection, is the implicit key of a pair of a block mapping. ends holds
++// the end of each flow collection, as flowCollectionEnds returns it. YAML
++// limits an implicit key to one line, so a ":" must follow the "]" or "}"
++// of the collection on the line where the key starts. The anchors and the
++// tags on the line of the collection belong to the key, and those on an
++// earlier line stay with the mapping, as in "&m\n&k [a]: b". The key must
++// start a block entry. Its first token is the first token of its line, or
++// it stands right after a "-" on its line, as in "- [a]: b". It can also
++// stand right after a ":" that is the first token of its line, the value
++// indicator of an explicit key, as in "? a\n: [b]: c". A key right after
++// a "?", a "---", or the ":" of a key on its line does not start a block
++// entry, so "? [a]: b", "--- [a]: b", and "a: [b]: c" keep the refusal of
++// go-yaml.
++func blockFlowCollectionKeyStart(tokens []*Token, i int, ends map[int]int) (int, bool) {
++	end, ok := ends[i]
++	if !ok || end+1 >= len(tokens) {
++		return 0, false
++	}
++	colon := tokens[end+1]
++	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
++		return 0, false
++	}
++	start := i
++	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == tokens[i].Line() {
++		start--
++	}
++	if colon.Line() != tokens[start].Line() {
++		return 0, false
++	}
++	if !startsLine(tokens, start) {
++		prev := tokens[start-1]
++		if prev.GroupType() != TokenGroupNone {
++			return 0, false
++		}
++		switch prev.Type() {
++		case token.SequenceEntryType:
++		case token.MappingValueType:
++			if !startsLine(tokens, start-1) {
++				return 0, false
++			}
++		default:
++			return 0, false
++		}
++	}
++	return start, true
++}
++
++// startsLine reports whether tokens[i] is the first token of its line.
++func startsLine(tokens []*Token, i int) bool {
++	return i == 0 || tokens[i-1].Line() != tokens[i].Line()
++}
++
+ // flowCollectionEnds returns the index of the "]" or "}" that closes each
+ // flow collection of tokens, by the index of its "[" or "{". A collection
+ // without its end is not in the map.
+@@ -815,6 +1054,39 @@
+ 	return start
+ }
+ 
++// blockKeyPropertiesStart returns the index of the first of the anchors
++// and tags that stand right before the ":" at tokens[i] on its line. The
++// properties form the node of an implicit key of a block mapping, as in
++// "&x : b", "!t &x : b", and "- !!str : b". The caller passes a ":"
++// outside every flow collection, and the ":" must stand outside every
++// token group. The token before the properties must follow the rule of
++// [opensBlockKeyProperties], or the function returns -1, as for
++// "? &x : b". A ":" without properties right before it gives -1 too.
++func blockKeyPropertiesStart(tokens []*Token, i int) int {
++	colon := tokens[i]
++	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
++		return -1
++	}
++	start := i
++	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == colon.Line() {
++		start--
++	}
++	if start == i || !opensBlockKeyProperties(tokens[start].RawToken().Prev, colon.Line()) {
++		return -1
++	}
++	return start
++}
++
++// opensBlockKeyProperties reports whether the anchors and tags of an
++// implicit key of a block mapping can follow prev, the token right before
++// the first of them, when the ":" of the key stands on line. Prev must be
++// absent, stand on an earlier line, or be a "-". So a "?", a ":", or a
++// "---" before the properties on their line gives false, as in
++// "? &x : b", "? a\n: &x : b", and "--- &x : b".
++func opensBlockKeyProperties(prev *token.Token, line int) bool {
++	return prev == nil || prev.Position.Line < line || prev.Type == token.SequenceEntryType
++}
++
+ func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
+ 	ret := make([]*Token, 0, len(tokens))
+ 	// depth counts the flow collections that hold the token.
+@@ -831,6 +1103,12 @@
+ 			}
+ 			ret = append(ret, tk)
+ 		case token.MappingKeyType:
++			if depth == 0 && leavesBlockKeyEmpty(tokens, i) {
++				// The key has no node, as in "? \n: b", so the parser
++				// gives it a null.
++				ret = append(ret, tk)
++				continue
++			}
+ 			if i+1 >= len(tokens) {
+ 				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
+ 			}
+@@ -847,6 +1125,13 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if depth == 0 && startsBlockKeySequence(tokens, i) {
++				// The node of the key is a block sequence, as in
++				// "? - a\n  - b\n: c" and "? \n- a\n: c", so the parser
++				// reads it from the tokens that follow the "?".
++				ret = append(ret, tk)
++				continue
++			}
+ 			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
+ 				// The key has no node, as in "[? ]" and "{? : b}", so
+ 				// the parser gives it a null.
+@@ -916,9 +1201,95 @@
+ 	return false
+ }
+ 
+-// endsEmptyKeyNode reports whether tk, the token after the "?" of an
+-// explicit key in a flow collection, leaves the key without a node. A ":",
+-// a ",", or the end of a flow collection does.
++// leavesBlockKeyEmpty reports whether the "?" at tokens[i], the indicator
++// of an explicit key in a block mapping, leaves the key without a node. It
++// does when no token but comments follows it, or when the next token
++// stands on a later line at or left of the column of the "?". A "-" at
++// that column is the exception, because a block sequence can start there
++// as the node of the key. So "? \n" and "? \n: b" hold a key without a
++// node, and "? \n  a" and "?\n- a" do not. Comments do not count, so each
++// parse mode gives the same answer.
++func leavesBlockKeyEmpty(tokens []*Token, i int) bool {
++	j := skipComments(tokens, i+1)
++	if j >= len(tokens) {
++		return true
++	}
++	next, key := tokens[j], tokens[i]
++	if next.Line() == key.Line() || next.Column() > key.Column() {
++		return false
++	}
++	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
++}
++
++// startsBlockKeySequence reports whether the node of the explicit key at
++// tokens[i], a "?" in a block mapping, is a block sequence. It is when the
++// first token after the "?", past comments, is a "-" on the line of the
++// "?", or on a later line at or right of its column, as in "? - a",
++// "? \n  - a", and "? \n- a". Comments do not count, so each parse mode
++// gives the same answer. Anchors and tags on the line of the "?" belong to
++// a sequence whose "-" stands on a later line at the column of the "?", as
++// in "? !t\n- a" and "? &x\n- a".
++func startsBlockKeySequence(tokens []*Token, i int) bool {
++	key := tokens[i]
++	j := skipComments(tokens, i+1)
++	props := false
++	for j < len(tokens) && tokens[j].Line() == key.Line() && isNodeProperty(tokens[j]) {
++		props = true
++		j = skipComments(tokens, j+1)
++	}
++	if j >= len(tokens) {
++		return false
++	}
++	next := tokens[j]
++	if next.GroupType() != TokenGroupNone || next.Type() != token.SequenceEntryType {
++		return false
++	}
++	if props {
++		return next.Line() != key.Line() && next.Column() == key.Column()
++	}
++	return next.Line() == key.Line() || next.Column() >= key.Column()
++}
++
++// isNodeProperty reports whether tk is an anchor or a tag that no group
++// ties to a scalar.
++func isNodeProperty(tk *Token) bool {
++	return tk.GroupType() == TokenGroupAnchorName ||
++		tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType
++}
++
++// closesBlockSequenceKey reports whether the ":" at tokens[i] takes the
++// value of an explicit key whose node is a block sequence, as in
++// "? - a\n  - b\n: c". The ":" must open its line at the column of the
++// "?" of such a key. No token between the "?" and the ":" may stand at or
++// left of that column, except the "-" entries of a sequence at the column
++// of the "?", as in "? \n- a\n: c". Comments do not count, so each parse
++// mode gives the same answer, as in "? - a\n# c\n: b".
++func closesBlockSequenceKey(tokens []*Token, i int) bool {
++	colon := tokens[i]
++	n := skipCommentsBack(tokens, i)
++	if n == 0 || tokens[n-1].Line() == colon.Line() {
++		return false
++	}
++	for j := n - 1; j >= 0; j-- {
++		tk := tokens[j]
++		switch {
++		case tk.Type() == token.CommentType, tk.Column() > colon.Column():
++		case tk.Column() < colon.Column():
++			return false
++		case isLoneMappingKey(tk):
++			return startsBlockKeySequence(tokens, j)
++		case tk.GroupType() != TokenGroupNone || tk.Type() != token.SequenceEntryType:
++			return false
++		}
++	}
++	return false
++}
++
++// endsEmptyKeyNode reports whether tk ends the node of an explicit key in
++// a flow collection. A ":", a ",", or the end of a flow collection does.
++// Right after the "?", such a token leaves the key without a node, as in
++// "{? : b}". After the properties of the node, it leaves the properties
++// without content, as in "{? &x : b}".
+ func endsEmptyKeyNode(tk *Token) bool {
+ 	if tk.GroupType() != TokenGroupNone {
+ 		return false
+@@ -943,11 +1314,12 @@
+ 	return false
+ }
+ 
+-// hasOnlyProperties reports whether the node at tokens[i] in a flow
+-// collection holds anchors and tags that a "," or the end of a flow
+-// collection follows, as in "&x ]" and "!t &x ,". Comments between them
+-// do not count, so each parse mode gives the same answer. A verbatim tag
+-// that the scanner cut at a "," does not count as a whole tag.
++// hasOnlyProperties reports whether the node of an explicit key at
++// tokens[i] in a flow collection holds anchors and tags that a ":", a ",",
++// or the end of a flow collection follows, as in "&x ]", "!t &x ,", and
++// "&x !!int :". Comments between them do not count, so each parse mode
++// gives the same answer. A verbatim tag that the scanner cut at a ","
++// does not count as a whole tag.
+ func hasOnlyProperties(tokens []*Token, i int) bool {
+ 	props := false
+ 	for ; i < len(tokens); i++ {
+@@ -960,7 +1332,26 @@
+ 			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
+ 			props = true
+ 		default:
+-			return props && endsFlowNode(tk)
++			return props && endsEmptyKeyNode(tk)
++		}
++	}
++	return false
++}
++
++// followsKeyProperties reports whether tokens[:n] end with the "?" of an
++// explicit key outside a token group and then only the anchors and the
++// tags of its node, as in "? &x !t". The node might have no properties
++// yet, as in "?". Comments between them do not count, so each parse mode
++// gives the same answer.
++func followsKeyProperties(tokens []*Token, n int) bool {
++	for n = skipCommentsBack(tokens, n); n > 0; n = skipCommentsBack(tokens, n-1) {
++		switch tk := tokens[n-1]; {
++		case isLoneMappingKey(tk):
++			return true
++		case tk.GroupType() == TokenGroupAnchorName,
++			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
++		default:
++			return false
+ 		}
+ 	}
+ 	return false
+@@ -977,19 +1368,19 @@
+ }
+ 
+ // flowCollectionKeyEnds returns the "]" and "}" tokens that close the flow
+-// collection that is the node of an explicit key. Such a key is a "?" that
+-// createMapKeyByMappingKey leaves out of a group. It returns nil when the
+-// tokens hold no such key.
+-func flowCollectionKeyEnds(tokens []*Token) map[*Token]bool {
+-	var ends map[*Token]bool
+-	// opens holds, for each flow collection that holds the token, whether
+-	// the collection is the node of an explicit key, the innermost last.
+-	var opens []bool
+-	key := false
++// collection that is the node of an explicit key, each with the "?" of its
++// key. Such a key is a "?" that createMapKeyByMappingKey leaves out of a
++// group. It returns nil when the tokens hold no such key.
++func flowCollectionKeyEnds(tokens []*Token) map[*Token]*Token {
++	var ends map[*Token]*Token
++	// opens holds, for each flow collection that holds the token, the "?"
++	// of the key whose node is the collection, or nil, the innermost last.
++	var opens []*Token
++	var key *Token
+ 	for _, tk := range tokens {
+ 		switch {
+ 		case tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType:
+-			key = true
++			key = tk
+ 		case tk.Type() == token.CommentType:
+ 			// A comment line can stand between the "?" or the properties
+ 			// and the node, so it keeps the "?" before it too.
+@@ -998,20 +1389,20 @@
+ 			// The properties of a node keep the "?" before them.
+ 		case tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType:
+ 			opens = append(opens, key)
+-			key = false
++			key = nil
+ 		case tk.Type() == token.MappingEndType || tk.Type() == token.SequenceEndType:
+ 			if len(opens) > 0 {
+-				if opens[len(opens)-1] {
++				if k := opens[len(opens)-1]; k != nil {
+ 					if ends == nil {
+-						ends = map[*Token]bool{}
++						ends = map[*Token]*Token{}
+ 					}
+-					ends[tk] = true
++					ends[tk] = k
+ 				}
+ 				opens = opens[:len(opens)-1]
+ 			}
+-			key = false
++			key = nil
+ 		default:
+-			key = false
++			key = nil
+ 		}
+ 	}
+ 	return ends
+@@ -1038,6 +1429,13 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && closesBlockSequenceKey(tokens, i) {
++				// The ":" follows the block sequence of an explicit key in
++				// a block mapping, as in "? - a\n: b", and the parser reads
++				// it after that key.
++				ret = append(ret, tk)
++				continue
++			}
+ 			if len(flows) == 0 && tokens[i-1].Type() == token.CommentType {
+ 				if n := skipCommentsBack(tokens, i); n > 0 && endsBlockExplicitKey(tokens[n-1], keyEnds) {
+ 					// Comment lines stand between an explicit key and its
+@@ -1084,13 +1482,17 @@
+ 					continue
+ 				}
+ 			}
+-			if keyEnds[tokens[i-1]] && (len(flows) > 0 || tk.Line() != tokens[i-1].Line()) {
++			if key := keyEnds[tokens[i-1]]; key != nil &&
++				(len(flows) > 0 || tk.Line() != tokens[i-1].Line() || key.RawToken().Origin == "") {
+ 				// The ":" follows the flow collection of an explicit key,
+ 				// and the parser reads it after that key. In a block
+ 				// mapping, the ":" must stand on a later line. A ":" on
+ 				// the line of the collection, as in "? [a]: b", makes the
+ 				// collection the key of a pair in the node of the key, and
+-				// go-yaml refuses such a key.
++				// go-yaml refuses such a key. The "?" that
++				// markFlowCollectionKeys puts in front of an implicit key,
++				// as in "[a]: b", has an empty origin, and its ":" stands
++				// on the line of the collection.
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
+@@ -1101,11 +1503,51 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			// start is the index of the first anchor or tag before the
++			// ":". In a flow sequence, the key of a pair stands on the
++			// line of its ":", as markFlowCollectionKeys requires.
++			start := keyPropertiesStart(tokens, i)
++			entryProperties := start < i && len(flows) > 0 && startsFlowEntry(tokens, start) &&
++				(flows[len(flows)-1] == token.MappingStartType || tk.Line() == tokens[start].Line())
++			if tk.GroupType() == TokenGroupNone && len(flows) > 0 && (followsKeyProperties(tokens, i) || entryProperties) {
++				// The ":" follows the properties of an explicit key
++				// without content, as in "{? &x : b}" and
++				// "[? &x !!int : b]", and the parser reads it after that
++				// key. The properties of an implicit key at the start of
++				// an entry read the same way, as in "{&x : b}" and
++				// "[!t &x : b]".
++				ret = append(ret, tk)
++				continue
++			}
++			if start := blockKeyPropertiesStart(tokens, i); len(flows) == 0 && start >= 0 {
++				// The anchors and tags of an implicit key of a block
++				// mapping stand right before the ":", as in "&x : b" and
++				// "!t &x : b". The group holds each of them, so the key
++				// takes all of them. The group has no spare capacity, so
++				// the default value that the parse of a secondary tag
++				// inserts into it does not overwrite the ":".
++				ret = ret[:len(ret)-(i-start)]
++				keyTokens := make([]*Token, 0, i-start+1)
++				ret = append(ret, &Token{
++					Group: &TokenGroup{
++						Type:   TokenGroupMapKey,
++						Tokens: append(append(keyTokens, tokens[start:i]...), tk),
++					},
++				})
++				continue
++			}
+ 			mapKeyTk := tokens[i-1]
+ 			if isNotMapKeyType(mapKeyTk) {
+ 				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
+ 			}
+ 			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group}
++			if mapKeyTk.GroupType() == TokenGroupNone && mapKeyTk.Type() == token.TagType {
++				// A tag on a line of its own stands before the ":", as in
++				// "!t # l\n: 1". The tag in the group keeps the line
++				// comment of the tag, as it does in "!t # l\n# c\n: 1".
++				newTk.LineComment = mapKeyTk.LineComment
++				mapKeyTk.LineComment = nil
++			}
+ 			mapKeyTk.Token = nil
+ 			mapKeyTk.Group = &TokenGroup{
+ 				Type:   TokenGroupMapKey,
+@@ -1124,9 +1566,9 @@
+ // "?" and its node, as in "? a", or a "?" without a node, as in "? \n".
+ // It is also the "]" or "}" that closes the flow collection of a key, as
+ // keyEnds holds it, as in "? [a]\n".
+-func endsBlockExplicitKey(tk *Token, keyEnds map[*Token]bool) bool {
++func endsBlockExplicitKey(tk *Token, keyEnds map[*Token]*Token) bool {
+ 	switch {
+-	case isLoneMappingKey(tk), keyEnds[tk]:
++	case isLoneMappingKey(tk), keyEnds[tk] != nil:
+ 		return true
+ 	case tk.GroupType() == TokenGroupMapKey:
+ 		return tk.Group.First().Type() == token.MappingKeyType
+@@ -1305,6 +1747,11 @@
+ 				case token.SequenceEntryType:
+ 					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
+ 				}
++				if isLoneMappingKey(tokens[i+1]) {
++					// An explicit key in block context cannot start on the
++					// line of the separator either, with or without a node.
++					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
++				}
+ 			}
+ 			tks, err := createDocumentTokens(tokens[i+1:])
+ 			if err != nil {

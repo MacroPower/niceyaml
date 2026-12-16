@@ -1,0 +1,151 @@
+--- a/parser.go
++++ b/parser.go
+@@ -80,6 +80,9 @@
+ 	yamlVersion           YAMLVersion
+ 	allowDuplicateMapKey  bool
+ 	secondaryTagDirective *ast.DirectiveNode
++	// tagHandles records the handle of each %TAG directive since the
++	// last "..." marker.
++	tagHandles map[string]struct{}
+ }
+ 
+ func newParser(tokens token.Tokens, mode Mode, opts []Option) (*parser, error) {
+@@ -157,6 +160,8 @@
+ 		defer func() {
+ 			// clear yaml version value if DocumentEnd token (...) is specified.
+ 			p.yamlVersion = ""
++			// The next document can repeat a handle of this one.
++			p.tagHandles = nil
+ 		}()
+ 	}
+ 
+@@ -3220,6 +3225,18 @@
+ 		if err != nil {
+ 			return nil, err
+ 		}
++		// %TAG ! !foo
++		// %TAG ! !foo <=
++		// ---
++		//
++		// A document cannot declare a handle twice.
++		if _, exists := p.tagHandles[tagKey.Value]; exists {
++			return nil, errors.ErrSyntax(fmt.Sprintf("TAG directive for handle %q has already been specified", tagKey.Value), g.Tokens[1].RawToken())
++		}
++		if p.tagHandles == nil {
++			p.tagHandles = make(map[string]struct{})
++		}
++		p.tagHandles[tagKey.Value] = struct{}{}
+ 		if tagKey.Value == "!!" {
+ 			// A directive that restates the default prefix of "!!" leaves
+ 			// the handle as it is without a directive.
+--- a/token.go
++++ b/token.go
+@@ -1720,7 +1720,12 @@
+ 			for next < len(tokens) && tokens[next].Type() == token.CommentType {
+ 				next++
+ 			}
+-			if next >= len(tokens) || tokens[next].Type() != token.DocumentHeaderType {
++			// %YAML 1.2
++			// %TAG !e! tag:e.com,2000: <=
++			// ---
++			//
++			// Any number of directives can stand before the header.
++			if next >= len(tokens) || (tokens[next].Type() != token.DocumentHeaderType && tokens[next].Type() != token.DirectiveType) {
+ 				return nil, errors.ErrSyntax("unexpected directive value. document not started", tk.RawToken())
+ 			}
+ 			if len(valueTks) != 0 {
+@@ -1747,9 +1752,7 @@
+ 		switch tk.Type() {
+ 		case token.DocumentHeaderType:
+ 			if i != 0 {
+-				ret = append(ret, &Token{
+-					Group: &TokenGroup{Tokens: tokens[:i]},
+-				})
++				ret = append(ret, splitDirectiveTokens(tokens[:i])...)
+ 			}
+ 			if i+1 == len(tokens) {
+ 				// if current token is last token, add DocumentHeader only tokens to ret.
+@@ -1760,13 +1763,33 @@
+ 					},
+ 				}), nil
+ 			}
++			if tokens[i+1].Type() == token.DocumentEndType {
++				// The marker ends the empty document of the header.
++				tks, err := createDocumentTokens(tokens[i+1:])
++				if err != nil {
++					return nil, err
++				}
++				ret = append(ret, &Token{
++					Group: &TokenGroup{
++						Type:   TokenGroupDocument,
++						Tokens: []*Token{tk, tokens[i+1]},
++					},
++				})
++				return append(ret, tks...), nil
++			}
+ 			if tokens[i+1].Type() == token.DocumentHeaderType {
+-				return append(ret, &Token{
++				// The next header starts a document of its own.
++				tks, err := createDocumentTokens(tokens[i+1:])
++				if err != nil {
++					return nil, err
++				}
++				ret = append(ret, &Token{
+ 					Group: &TokenGroup{
+ 						Type:   TokenGroupDocument,
+ 						Tokens: []*Token{tk},
+ 					},
+-				}), nil
++				})
++				return append(ret, tks...), nil
+ 			}
+ 			if tokens[i].Line() == tokens[i+1].Line() {
+ 				switch tokens[i+1].GroupType() {
+@@ -1810,7 +1833,11 @@
+ 			if i+1 == len(tokens) {
+ 				return ret, nil
+ 			}
+-			if isScalarType(tokens[i+1]) {
++			// YAML allows only a comment on the line of the marker, and
++			// createLineCommentTokenGroups has already folded that comment
++			// into the marker. So the case refuses any token on the line of
++			// the marker. A token on a later line opens the next document.
++			if tk.Line() == tokens[i+1].Line() {
+ 				return nil, errors.ErrSyntax("unexpected end content", tokens[i+1].RawToken())
+ 			}
+ 
+@@ -1829,6 +1856,34 @@
+ 	}), nil
+ }
+ 
++// splitDirectiveTokens splits the tokens before a document header into one
++// group per directive, so that each directive reads as a document of its
++// own. The tokens before the first directive, such as its head comment, stay
++// in the group of that directive, and so do the tokens after each directive.
++// Tokens that hold no directive stay in one group.
++func splitDirectiveTokens(tokens []*Token) []*Token {
++	var (
++		ret   []*Token
++		start int
++		seen  bool
++	)
++	for i, tk := range tokens {
++		switch tk.GroupType() {
++		case TokenGroupDirective, TokenGroupDirectiveName:
++			if seen {
++				ret = append(ret, &Token{
++					Group: &TokenGroup{Tokens: tokens[start:i]},
++				})
++				start = i
++			}
++			seen = true
++		}
++	}
++	return append(ret, &Token{
++		Group: &TokenGroup{Tokens: tokens[start:]},
++	})
++}
++
+ func isScalarType(tk *Token) bool {
+ 	switch tk.GroupType() {
+ 	case TokenGroupMapKey, TokenGroupMapKeyValue:

@@ -1,0 +1,378 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -469,42 +469,353 @@
+ }
+ 
+ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
++	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && !hasColon(n) {
++		return f.formatCommentGroup(n.Comment) +
++			f.formatKeyWithoutColon(n, explicit) +
++			f.formatCommentGroup(n.FootComment)
++	}
++	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
++		key, after := f.formatNullKeyWithColon(n, explicit)
++		value := f.formatAfterColon(after, n.Value)
++		if null, ok := n.Value.(*ast.NullNode); ok && !hasColon(n) && isImplicitNull(null) {
++			// The parser copies the comment of the key onto the null.
++			value = after + f.origin(null.Token)
++		}
++		return f.formatCommentGroup(n.Comment) + key + value +
++			f.formatCommentGroup(n.FootComment)
++	}
+ 	return f.formatCommentGroup(n.Comment) +
+-		f.formatKey(n) + ":" + f.formatCommentGroup(n.Key.GetComment()) + f.formatNode(n.Value) +
++		f.formatKey(n) + ":" + f.formatAfterColon(f.formatCommentGroup(n.Key.GetComment()), n.Value) +
+ 		f.formatCommentGroup(n.FootComment)
+ }
+ 
++// formatAfterColon writes comment, the comment after the colon of a pair,
++// and value, the value of the pair. The parser gives the comment after the
++// colon of an explicit key to the key, and it gives an implicit null the
++// text " null". That text follows the comment, so it starts the next line
++// and joins the next entry. When value is an implicit null, the formatter
++// writes "null" before the comment instead. The text of an implicit key
++// with a comment after its colon has the same layout.
++func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
++	if null, ok := value.(*ast.NullNode); ok && comment != "" && isImplicitNull(null) {
++		return " null" + comment + f.formatCommentGroup(null.Comment)
++	}
++	return comment + f.formatNode(value)
++}
++
++// formatNullKeyWithColon writes key, the explicit key of n that nullKey
++// reports, and a colon after it. It returns the comment after the colon
++// apart. In a block mapping, the document writes that colon. In a flow
++// collection, the formatter writes a colon after every key. The formatter
++// writes "null" after a `?` alone, as formatNullKey does, and after an
++// anchor of the null. The parser refuses an anchor right before a colon on
++// the next line. The colon takes a line of its own at the column of the
++// `?`. The lexer leaves the line breaks before the colon out of the text of
++// a `?` alone. A colon on the line of the `?` reads as part of the key, so
++// the text "?: 1" reads as the key "?". The parser also refuses a colon on
++// the line of a local tag. A comment on the line of the `?` stays on the
++// line of the key, and a comment after the colon stays after the colon. The
++// parser gives the key the comment after the colon, or else the comment of
++// the line of the `?`. A null after a `?` alone then holds no comment, so
++// the formatter takes the comment of the line of the `?` from the token
++// after the `?`.
++func (f *Formatter) formatNullKeyWithColon(n *ast.MappingValueNode, key *ast.MappingKeyNode) (string, string) {
++	text, comment := f.formatNullKey(key)
++	var after string
++	if g := key.Comment; g != nil && len(g.Comments) > 0 &&
++		(g.Comments[0].Token.Position.Line > key.Start.Position.Line ||
++			hasColon(n) && g.Comments[0].Token.Position.Line >= n.Start.Position.Line) {
++		after = comment
++		_, comment = f.formatNullProps(key.Value)
++		if tk := key.Start.Next; comment == "" && f.existsComment && tk != nil &&
++			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
++			comment = tk.Origin
++		}
++	}
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	breaks := strings.Map(func(r rune) rune {
++		if r == '\n' || r == '\r' {
++			return r
++		}
++		return -1
++	}, text[len(trimmed):])
++	if breaks == "" {
++		breaks = "\n"
++	}
++	if anchoredNull(key.Value) {
++		trimmed += " null"
++	}
++	if comment != "" {
++		trimmed += " " + strings.Trim(comment, " \t\r\n")
++	}
++	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after
++}
++
++// anchoredNull reports whether n, a node that nullKey reports, holds an
++// anchor.
++func anchoredNull(n ast.Node) bool {
++	for {
++		switch k := n.(type) {
++		case *ast.TagNode:
++			n = k.Value
++		case *ast.AnchorNode:
++			return true
++		default:
++			return false
++		}
++	}
++}
++
++// hasColon reports whether the document writes the colon of n. The parser
++// sets the last token of the key as the start of a pair without a colon.
++func hasColon(n *ast.MappingValueNode) bool {
++	return n.Start != nil && n.Start.Type == token.MappingValueType
++}
++
++// formatKeyWithoutColon writes n, the pair of an explicit key in a block
++// mapping that the document writes without a colon. The formatter writes
++// a colon on the line after the key, at the column of the `?`. A colon on
++// the line of the key turns the key into a mapping.
++//
++// The value of such a pair is mostly an implicit null without text in the
++// document. The formatter leaves out that null and its comment, because
++// the parser copies the comment after the key onto it. The parser also
++// reads a node after a tag on the line of the `?` as the value of the
++// pair. That node is an anchor on that line or a node below it.
++// A block mapping or a block sequence keeps its own lines after the colon
++// line, because its indent marks its entries. Any other value follows the
++// colon on its line, because a scalar at the indent of the mapping does
++// not read as the value of the pair. A tag or an anchor of an implicit
++// null gets the text "null", because go-yaml reads the lines after a bare
++// anchor as its node.
++//
++// The text of the key can end with the line breaks that end its line and
++// with the indent of the next line. The colon then takes the line after
++// those line breaks, and a line break and that indent follow the colon
++// line. Where the text of the key does not end with a line break, the
++// comment of the key follows the key text. On the colon line, the comment
++// can become content of a block scalar. Without a comment, the formatter
++// writes a line break before the colon. The line break after the colon
++// line then comes from the value or from the text of the next entry.
++//
++// The text of a value on the colon line can end with its line break and
++// the indent of the next entry. The formatter does not add a line break
++// after that indent. A second line break moves the next entry to column
++// 0, out of its mapping, and adds a line to a block scalar with keep
++// chomping.
++func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast.MappingKeyNode) string {
++	var text, comment string
++	if nullKey(explicit) {
++		text, comment = f.formatNullKey(explicit)
++	} else {
++		text = f.formatKeyText(n.Key)
++		comment = f.formatCommentGroup(n.Key.GetComment())
++	}
++	line := strings.Repeat(" ", explicit.Start.Position.Column-1) + ":"
++	var below string
++	switch {
++	case isImplicitNull(n.Value):
++	case nullKey(n.Value):
++		props, propsComment := f.formatNullProps(n.Value)
++		line += " " + strings.Trim(props, " \t") + " null"
++		if comment == "" {
++			comment = propsComment
++		}
++	default:
++		value := f.formatNode(n.Value)
++		rest := trimLineBreak(value)
++		_, alias := n.Value.(*ast.AliasNode)
++		if blockCollection(n.Value) || (alias && rest != value) {
++			below = rest
++		} else {
++			line += " " + strings.TrimLeft(rest, " \t")
++		}
++	}
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	end := strings.LastIndexAny(text[len(trimmed):], "\r\n")
++	if comment != "" && end < 0 {
++		text = strings.TrimRight(text, " \t") + " " + strings.TrimLeft(comment, " \t")
++		comment = ""
++		if !endsLine(text) {
++			text += "\n"
++		}
++		end = len(text) - len(trimmed) - 1
++	}
++	if comment != "" {
++		line = strings.TrimRight(line, " \t\r\n") + " " + strings.TrimLeft(comment, " \t")
++	}
++	if below != "" && !endsLine(strings.TrimRight(line, " \t")) {
++		line += "\n"
++	}
++	if end < 0 {
++		return text + "\n" + line + below
++	}
++	end += len(trimmed) + 1
++	if !endsLine(strings.TrimRight(line, " \t")) {
++		line += "\n"
++	}
++	return text[:end] + line + text[end:] + below
++}
++
++// blockCollection reports whether n is a block mapping or a block
++// sequence, also under a tag or an anchor.
++func blockCollection(n ast.Node) bool {
++	for {
++		switch nn := n.(type) {
++		case *ast.TagNode:
++			n = nn.Value
++		case *ast.AnchorNode:
++			n = nn.Value
++		case *ast.MappingNode:
++			return !nn.IsFlowStyle
++		case *ast.SequenceNode:
++			return !nn.IsFlowStyle
++		case *ast.MappingValueNode:
++			return true
++		default:
++			return false
++		}
++	}
++}
++
++// endsLine reports whether text ends with a line break.
++func endsLine(text string) bool {
++	return strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
++}
++
++// nullKey reports whether key is a null that the document leaves out,
++// also under the `?` of an explicit key, a tag, or an anchor.
++func nullKey(key ast.Node) bool {
++	for {
++		switch k := key.(type) {
++		case *ast.MappingKeyNode:
++			key = k.Value
++		case *ast.TagNode:
++			key = k.Value
++		case *ast.AnchorNode:
++			key = k.Value
++		default:
++			return isImplicitNull(key)
++		}
++	}
++}
++
++// formatNullKey writes key, a key that nullKey reports, without its
++// comment, and it returns the comment apart. The parser gives the null
++// the text "null", which reads as a key of its own when it sits on the
++// line after the `?`. A tag or an anchor alone stands for a node without
++// text, so the formatter leaves out the null after one. Right after the
++// `?`, the formatter writes "null" on the line of the `?`, because the
++// lexer of go-yaml reads a `?` that ends its line as a plain scalar.
++func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
++	text := f.origin(key.Start)
++	props, comment := f.formatNullProps(key.Value)
++	if c := f.formatCommentGroup(key.Comment); c != "" {
++		comment = c
++	}
++	if props != "" {
++		return text + props, comment
++	}
++	trimmed := strings.TrimRight(text, " \t\r\n")
++	return trimmed + " null" + text[len(trimmed):], comment
++}
++
++// formatNullProps writes the tags and the anchors of n, a node that
++// nullKey reports, without their comments. It returns the first comment
++// of the tags, the anchors, and the null apart. The nodes share one line,
++// so they hold one comment at most, which the parser can copy onto more
++// than one of them.
++func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
++	var text, comment string
++	for n != nil {
++		var c string
++		switch k := n.(type) {
++		case *ast.TagNode:
++			text += f.origin(k.Start)
++			c = f.formatCommentGroup(k.Comment)
++			n = k.Value
++		case *ast.AnchorNode:
++			text += f.origin(k.Start) + f.origin(k.Name.GetToken())
++			c = f.formatCommentGroup(k.Comment)
++			if c == "" {
++				c = f.formatCommentGroup(k.Name.GetComment())
++			}
++			n = k.Value
++		default:
++			c = f.formatCommentGroup(n.GetComment())
++			n = nil
++		}
++		if comment == "" {
++			comment = c
++		}
++	}
++	return text, comment
++}
++
++// isImplicitNull reports whether n is a null that the document leaves
++// out.
++func isImplicitNull(n ast.Node) bool {
++	null, ok := n.(*ast.NullNode)
++	return ok && null.Token != nil && null.Token.Type == token.ImplicitNullType
++}
++
++// trimLineBreak returns text without the spaces and the first line break
++// at its start, when text starts with a line break after its spaces.
++func trimLineBreak(text string) string {
++	rest := strings.TrimLeft(text, " \t")
++	switch {
++	case strings.HasPrefix(rest, "\r\n"):
++		return rest[2:]
++	case strings.HasPrefix(rest, "\n"), strings.HasPrefix(rest, "\r"):
++		return rest[1:]
++	}
++	return text
++}
++
++// formatKeyText writes key without the comment of key. A key that keyAlias
++// finds an alias in writes the anchor of the alias in flow style on one
++// line, because an implicit key sits on one line.
++func (f *Formatter) formatKeyText(key ast.Node) string {
++	if keyAlias(key) == nil {
++		return f.formatKeyNode(key)
++	}
++	f.flow++
++	defer func() { f.flow-- }()
++	return f.formatKeyNode(key)
++}
++
+ // formatKey writes the key of n without the comment of the key, which
+-// follows the colon. A key that keyAlias finds an alias in writes the
+-// anchor of the alias in flow style on one line, because an implicit key
+-// sits on one line. Under the `?` of an explicit key in a block mapping,
+-// such a key keeps the line breaks before the colon of n. The lexer leaves
+-// those line breaks out of the text of the alias name, so formatKey writes
+-// them from the line of the colon. An explicit key without a colon gets a
+-// line break before the colon that the formatter writes, so the colon
+-// does not turn the key into a mapping.
++// follows the colon. The text of the key comes from formatKeyText. Under
++// the `?` of an explicit key in a block mapping, the key keeps the line
++// breaks before the colon of n. The lexer puts the line break after a
++// plain scalar into the text of that scalar. It leaves the line breaks out
++// of the text of an alias name, a quoted scalar, and the end of a flow
++// collection. So formatKey writes them from the line of the colon when the
++// text of the key does not end its line. The parser refuses a flow
++// collection with a colon on its line after the `?`.
+ func (f *Formatter) formatKey(n *ast.MappingValueNode) string {
+-	alias := keyAlias(n.Key)
+-	if alias == nil {
+-		return f.formatKeyNode(n.Key)
++	text := f.formatKeyText(n.Key)
++	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
++		return text
+ 	}
+-	explicit, ok := n.Key.(*ast.MappingKeyNode)
+-	block := ok && f.flow == 0
+-	f.flow++
+-	text := f.formatKeyNode(n.Key)
+-	f.flow--
+-	if !block {
++	trimmed := strings.TrimRight(text, " \t")
++	if endsLine(trimmed) {
+ 		return text
+ 	}
+ 	colon := n.Start
+-	if colon == nil || colon.Type != token.MappingValueType {
+-		return text + "\n" + strings.Repeat(" ", explicit.Start.Position.Column-1)
++	last := colon.Prev
++	for last != nil && last.Type == token.CommentType {
++		last = last.Prev
++	}
++	if last == nil {
++		return text
+ 	}
+-	breaks := colon.Position.Line - alias.Start.Position.Line
++	end := last.Position.Line + strings.Count(strings.TrimSpace(last.Origin), "\n")
++	breaks := colon.Position.Line - end
+ 	if breaks <= 0 {
+ 		return text
+ 	}
+-	return text + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
++	return trimmed + strings.Repeat("\n", breaks) + strings.Repeat(" ", colon.Position.Column-1)
+ }
+ 
+ // formatKeyNode writes key without the comment of key.

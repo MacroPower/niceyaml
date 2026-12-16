@@ -1,0 +1,356 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1,6 +1,7 @@
+ package format
+ 
+ import (
++	"sort"
+ 	"strconv"
+ 	"strings"
+ 
+@@ -226,6 +227,10 @@
+ 	// -1 otherwise. A comment line deeper than the alias would read as the
+ 	// content of a block scalar that ends the text of the alias.
+ 	commentIndent int
++	// moved holds the comments that the formatter wrote ahead of the entry
++	// of a flow collection that holds them. The formatter leaves them out
++	// of the text of that entry.
++	moved map[*ast.CommentNode]bool
+ }
+ 
+ // Origins holds the text that a [Formatter] writes for each token of the
+@@ -544,20 +549,45 @@
+ 	return ret
+ }
+ 
++// formatMapping writes n, a block or a flow mapping.
++//
++// The parser gives the comment lines above a flow mapping without a
++// comment of its own to the first pair, which sits inside the braces.
++// Go-yaml writes them after the "{", and the text of the first key holds
++// no indent of its own, so the key starts a line at column 0. A flow
++// mapping under a block node then fails to parse. The formatter writes
++// the lines that come before the "{" in the document ahead of it, and it
++// leaves the parsed pair unchanged.
+ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
+ 	var ret string
++	values := n.Values
+ 	if n.IsFlowStyle {
+ 		f.flow++
+ 		defer func() { f.flow-- }()
+-		ret = f.origin(n.Start)
++		if len(values) > 0 && values[0].Comment != nil {
++			above, rest := splitCommentGroup(values[0].Comment, n.Start)
++			if above != nil {
++				ret = f.formatCommentGroup(above)
++				first := *values[0]
++				base := *first.BaseNode
++				first.BaseNode = &base
++				first.Comment = rest
++				values = append([]*ast.MappingValueNode{&first}, values[1:]...)
++			}
++		}
++		ret += f.origin(n.Start)
+ 	} else {
+ 		ret += f.formatCommentGroup(n.Comment)
+ 	}
+-	for _, value := range n.Values {
++	for _, value := range values {
+ 		if value.CollectEntry != nil {
+ 			ret += f.origin(value.CollectEntry)
+ 		}
+-		ret += f.formatMappingValue(value)
++		if n.IsFlowStyle {
++			ret += f.formatFlowEntry(value, getFirstToken(value.Key))
++		} else {
++			ret += f.formatMappingValue(value)
++		}
+ 	}
+ 	if n.IsFlowStyle {
+ 		ret += f.origin(n.End)
+@@ -566,10 +596,178 @@
+ 	return ret
+ }
+ 
++// splitCommentGroup splits the comments of g at tk. It returns a group of
++// the comments that come before tk in the document, and a group of the
++// others. Each group is nil when it holds no comment.
++func splitCommentGroup(g *ast.CommentGroupNode, tk *token.Token) (*ast.CommentGroupNode, *ast.CommentGroupNode) {
++	var before, after []*ast.CommentNode
++	for _, cm := range g.Comments {
++		if cm.Token.Position.Offset < tk.Position.Offset {
++			before = append(before, cm)
++		} else {
++			after = append(after, cm)
++		}
++	}
++	if len(before) == 0 {
++		return nil, g
++	}
++	return commentGroup(before), commentGroup(after)
++}
++
++// formatFlowEntry writes n, an entry of a flow collection whose text
++// starts at tk.
++//
++// The parser gives a comment between two entries of a flow collection to a
++// node of the later entry. That node can be the value of a pair or the
++// node of a sequence entry. Go-yaml writes the comment after the text of that node.
++// The line break of the comment then ends the line of the node. So the
++// closing bracket of the collection starts a line at column 0. The parser
++// refuses that text when the collection sits under a block node. The
++// formatter writes each comment of n that comes before tk in the document
++// ahead of the text of n. It leaves that comment out of the text of n.
++func (f *Formatter) formatFlowEntry(n ast.Node, tk *token.Token) string {
++	lead := f.commentsBefore(n, tk)
++	var ret string
++	for _, cm := range lead {
++		ret += f.formatComment(cm)
++	}
++	if len(lead) > 0 && f.moved == nil {
++		f.moved = make(map[*ast.CommentNode]bool)
++	}
++	for _, cm := range lead {
++		f.moved[cm] = true
++	}
++	ret += f.formatNode(n)
++	for _, cm := range lead {
++		delete(f.moved, cm)
++	}
++	return ret
++}
++
++// commentsBefore returns the comments that the nodes of n hold and that
++// come before tk in the document, in the order of the document. It skips
++// the entries of each collection under n, and it leaves out the comments
++// that the formatter has moved already.
++func (f *Formatter) commentsBefore(n ast.Node, tk *token.Token) []*ast.CommentNode {
++	if n == nil || tk == nil {
++		return nil
++	}
++	var cms []*ast.CommentNode
++	ast.Walk(commentVisitor(func(g *ast.CommentGroupNode) {
++		for _, cm := range g.Comments {
++			if cm != nil && cm.Token != nil && !f.moved[cm] &&
++				cm.Token.Position.Offset < tk.Position.Offset {
++				cms = append(cms, cm)
++			}
++		}
++	}), n)
++	sort.SliceStable(cms, func(i, j int) bool {
++		return cms[i].Token.Position.Offset < cms[j].Token.Position.Offset
++	})
++	return cms
++}
++
++// commentVisitor is an [ast.Visitor] that calls itself with each comment
++// group that it visits.
++type commentVisitor func(*ast.CommentGroupNode)
++
++// Visit calls v with n when n is a comment group. For a collection, it
++// calls v with the comment of the collection and does not visit the
++// entries of the collection. The parser gives a comment between two
++// entries to a node of the later entry, never to an entry of a nested
++// collection. The formatter handles each entry of a nested flow
++// collection with its own call to formatFlowEntry.
++func (v commentVisitor) Visit(n ast.Node) ast.Visitor {
++	switch nn := n.(type) {
++	case *ast.CommentGroupNode:
++		v(nn)
++	case *ast.MappingNode:
++		if nn.Comment != nil {
++			v(nn.Comment)
++		}
++		return nil
++	case *ast.SequenceNode:
++		if nn.Comment != nil {
++			v(nn.Comment)
++		}
++		return nil
++	}
++	return v
++}
++
++// commentGroup returns a comment group of cms, or nil when cms is empty.
++func commentGroup(cms []*ast.CommentNode) *ast.CommentGroupNode {
++	if len(cms) == 0 {
++		return nil
++	}
++	return &ast.CommentGroupNode{BaseNode: &ast.BaseNode{}, Comments: cms}
++}
++
+ func (f *Formatter) formatTag(n *ast.TagNode) string {
++	if f.flow > 0 {
++		// The parser keeps the value of a tag without content outside
++		// the tokens of the parse. So the text of the parse ends at the
++		// tag, and go-yaml refuses such a tag before most flow
++		// indicators. After a secondary scalar tag, the formatter writes
++		// the default value of the tag. In place of any other tag, it
++		// writes "null". Go-yaml reads a scalar under a custom tag as a
++		// string, and it refuses a null under "!!map" or "!!set".
++		if text, ok := tagDefault(n.Value); ok {
++			tag := f.origin(n.Start)
++			trimmed := strings.TrimRight(tag, " \t\r\n")
++			return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
++		}
++		if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
++			tag := f.origin(n.Start)
++			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
++			trimmed := strings.TrimRight(tag, " \t\r\n")
++			return lead + "null" + tag[len(trimmed):] + f.formatCommentGroup(null.Comment)
++		}
++	}
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
++// tagDefault reports whether n is the value that the parser gives a
++// secondary scalar tag without content, such as "!!int" or "!!str", and
++// returns the text of that value. The token of such a value follows the
++// tag outside the tokens of the parse. It has no Prev, and it is the Prev
++// of its Next. The text is "null" for "!!null". It is the value of the
++// token for "!!int", "!!float", and "!!bool". It is `""` for "!!str",
++// "!!binary", and "!!timestamp".
++func tagDefault(n ast.Node) (string, bool) {
++	var (
++		tk   *token.Token
++		text string
++	)
++	switch nn := n.(type) {
++	case *ast.NullNode:
++		tk, text = nn.Token, "null"
++	case *ast.IntegerNode:
++		tk = nn.Token
++		if tk != nil {
++			text = tk.Value
++		}
++	case *ast.FloatNode:
++		tk = nn.Token
++		if tk != nil {
++			text = tk.Value
++		}
++	case *ast.BoolNode:
++		tk = nn.Token
++		if tk != nil {
++			text = tk.Value
++		}
++	case *ast.StringNode:
++		tk, text = nn.Token, `""`
++	default:
++		return "", false
++	}
++	if tk == nil || tk.Prev != nil || tk.Next == nil || tk.Next.Prev != tk {
++		return "", false
++	}
++	return text, true
++}
++
+ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+@@ -585,7 +783,11 @@
+ 		ret += f.formatCommentGroup(n.Comment)
+ 	}
+ 	for _, entry := range n.Entries {
+-		ret += f.formatNode(entry)
++		if n.IsFlowStyle {
++			ret += f.formatFlowSequenceEntry(entry)
++		} else {
++			ret += f.formatNode(entry)
++		}
+ 	}
+ 	if n.IsFlowStyle {
+ 		ret += f.origin(n.End)
+@@ -599,10 +801,48 @@
+ 	return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) + f.formatNode(n.Value)
+ }
+ 
++// formatFlowSequenceEntry writes n, an entry of a flow sequence, as
++// formatSequenceEntry does. It writes the value of n with
++// formatFlowEntry.
++func (f *Formatter) formatFlowSequenceEntry(n *ast.SequenceEntryNode) string {
++	return f.formatCommentGroup(n.HeadComment) + f.origin(n.Start) + f.formatCommentGroup(n.LineComment) +
++		f.formatFlowEntry(n.Value, getFirstToken(n.Value))
++}
++
+ func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
++	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
++		// The parser gives the null of an anchor alone the text " null".
++		// That text follows the comment of the anchor, so it starts the
++		// next line and joins the next entry. The formatter writes
++		// "null" after the name and before its spaces and comment. The
++		// text keeps the "null" for an anchor alone at the end of a
++		// block collection too.
++		name := f.origin(n.Name.GetToken())
++		trimmed := strings.TrimRight(name, " \t\r\n")
++		return f.origin(n.Start) + trimmed + " null" + name[len(trimmed):] +
++			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
++	}
++	if text, ok := tagDefault(n.Value); ok && f.flow > 0 {
++		// An anchor alone after a secondary scalar tag holds the default
++		// value of the tag, which the text of the parse leaves out. The
++		// formatter writes that value after the name, as formatTag does
++		// after the tag.
++		name := f.origin(n.Name.GetToken())
++		trimmed := strings.TrimRight(name, " \t\r\n")
++		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
++			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
++	}
+ 	return f.origin(n.Start) + f.formatNode(n.Name) + f.formatNode(n.Value)
+ }
+ 
++// outsideParse reports whether n is an implicit null that the parser keeps
++// outside the tokens of the parse, such as the null of an anchor alone
++// before the next entry. The text of the parse does not hold the token of
++// such a null.
++func outsideParse(n *ast.NullNode) bool {
++	return isImplicitNull(n) && n.Token.Prev == nil && n.Token.Next == nil
++}
++
+ func (f *Formatter) formatAlias(n *ast.AliasNode) string {
+ 	if f.anchorNodeMap != nil {
+ 		anchorName := f.aliasKey(n)
+@@ -687,11 +927,11 @@
+ 		}
+ 		return "null"
+ 	case *ast.BoolNode:
+-		return f.flowText(nn.Token)
++		return f.flowScalar(nn.Token)
+ 	case *ast.IntegerNode:
+-		return f.flowText(nn.Token)
++		return f.flowScalar(nn.Token)
+ 	case *ast.FloatNode:
+-		return f.flowText(nn.Token)
++		return f.flowScalar(nn.Token)
+ 	case *ast.InfinityNode:
+ 		return f.flowText(nn.Token)
+ 	case *ast.NanNode:
+@@ -737,6 +977,20 @@
+ 	return strings.Trim(f.origin(tk), " \t\r\n")
+ }
+ 
++// flowScalar returns the flow text of tk, the token of a bool, an integer,
++// or a float. The parser gives a secondary scalar tag without content,
++// such as "!!int", a default value whose token sits outside the tokens of
++// the parse. The formatter does not record any text for that token, so
++// flowScalar writes its value, such as "0" or "false". Go-yaml refuses
++// the tag alone before "]" or "}", and it reads the key text "!!int: d"
++// as the string "d".
++func (f *Formatter) flowScalar(tk *token.Token) string {
++	if text := f.flowText(tk); text != "" || tk == nil {
++		return text
++	}
++	return tk.Value
++}
++
+ // formatFlowString writes n as text that reads as the same string inside a
+ // flow collection. A quoted string on one line keeps its text, and so does a
+ // plain string on one line without a flow indicator or a colon.
+@@ -811,7 +1065,7 @@
+ }
+ 
+ func (f *Formatter) formatComment(n *ast.CommentNode) string {
+-	if n == nil {
++	if n == nil || f.moved[n] {
+ 		return ""
+ 	}
+ 	return f.capCommentIndent(f.afterAlias(n.Token.Origin))
