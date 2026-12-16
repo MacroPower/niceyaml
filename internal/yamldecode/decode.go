@@ -1418,8 +1418,12 @@ func (d *Decoder) addHeadOrLineCommentToMap(node ast.Node) {
 		d.addSequenceNodeCommentToMap(sequence)
 		return
 	}
+	moved := movedAnchorLineComments(node)
 	commentGroup := parser.ValueComment(node)
 	if commentGroup == nil {
+		if len(moved) != 0 {
+			d.addCommentToMap(node.GetPath(), &Comment{Texts: moved, Position: CommentLinePosition})
+		}
 		return
 	}
 	texts := []string{}
@@ -1456,12 +1460,78 @@ func (d *Decoder) addHeadOrLineCommentToMap(node ast.Node) {
 			commentPath = n.Key.GetPath()
 		}
 		d.addCommentToMap(commentPath, HeadComment(head...))
+		line = append(line, moved...)
 		if len(line) != 0 {
 			d.addCommentToMap(node.GetPath(), &Comment{Texts: line, Position: CommentLinePosition})
 		}
+	} else if len(moved) != 0 {
+		d.addCommentToMap(commentPath, &Comment{Texts: append(line, moved...), Position: CommentLinePosition})
 	} else {
 		d.addCommentToMap(commentPath, LineComment(texts[0]))
 	}
+}
+
+// niceyaml: movedAnchorLineComments returns the line comments that join
+// the comment that the parser moved off the name of an anchor onto the
+// anchor, as in "a: &x # l\n  1 # m". The map files them as one line
+// comment at the path of node, in the order of the document. The later
+// visit of the node below the anchor then skips its own line comment.
+// For an anchor, they are the line comments of its node and of each tag
+// and anchor in the chain below it. For a tag right above such an anchor,
+// as in "a: !t &x # l\n  1", they start with the comment of the anchor.
+// The map does not visit that anchor on its own. A block collection or a
+// sequence ends the chain, because the map files their comments at their
+// own entries. For any other node, movedAnchorLineComments returns nil.
+// Go-yaml's decoder does not read the comment of the name.
+func movedAnchorLineComments(node ast.Node) []string {
+	var texts []string
+	anchor, ok := node.(*ast.AnchorNode)
+	if tag, isTag := node.(*ast.TagNode); isTag {
+		anchor, ok = tag.Value.(*ast.AnchorNode)
+		if ok && anchor != nil {
+			texts = commentsFromLine(anchor)
+		}
+	}
+	if !ok || anchor == nil || len(commentsFromLine(anchor)) == 0 {
+		return nil
+	}
+	for value := anchor.Value; value != nil; {
+		switch v := value.(type) {
+		case *ast.SequenceNode:
+			return texts
+		case *ast.MappingNode:
+			if !v.IsFlowStyle {
+				return texts
+			}
+		}
+		texts = append(texts, commentsFromLine(value)...)
+		switch v := value.(type) {
+		case *ast.TagNode:
+			value = v.Value
+		case *ast.AnchorNode:
+			value = v.Value
+		default:
+			value = nil
+		}
+	}
+	return texts
+}
+
+// niceyaml: commentsFromLine returns the texts of the comments of node on
+// the line of its token or after it.
+func commentsFromLine(node ast.Node) []string {
+	tk := node.GetToken()
+	g := parser.ValueComment(node)
+	if tk == nil || tk.Position == nil || g == nil {
+		return nil
+	}
+	var texts []string
+	for _, c := range g.Comments {
+		if c != nil && c.Token != nil && c.Token.Position.Line >= tk.Position.Line {
+			texts = append(texts, c.Token.Value)
+		}
+	}
+	return texts
 }
 
 func (d *Decoder) addSequenceNodeCommentToMap(node *ast.SequenceNode) {

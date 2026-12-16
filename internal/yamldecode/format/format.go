@@ -4196,7 +4196,7 @@ func (f *Formatter) emptyAnchorKeyComment(n *ast.MappingValueNode) *ast.CommentG
 				key, tagged = k.Value, false
 				continue
 			}
-			name, own := k.Name.GetToken(), k.Name.GetComment()
+			name, own := k.Name.GetToken(), nameGroup(k)
 			if own == nil || keyComment(n.Key) != own {
 				return nil
 			}
@@ -5715,7 +5715,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// text of an alias of the anchor, which stands in a value, take
 		// the other branches.
 		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(n, true) +
-			f.formatCommentGroup(anchor.Name.GetComment())
+			f.formatCommentGroup(nameGroup(anchor))
 	}
 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.flow == 0 && collectionTag(n) && isImplicitNull(anchor.Value) {
 		// niceyaml: an anchor alone after a collection tag holds a null.
@@ -5911,7 +5911,7 @@ func collectionTag(n *ast.TagNode) bool {
 func (f *Formatter) formatCollectionTagOverNull(n *ast.TagNode, anchor *ast.AnchorNode) string {
 	tag := f.propOrigin(n.Start)
 	props := f.headComment(anchor.Comment, anchor.Start) + f.origin(anchor.Start) +
-		f.propOrigin(anchor.Name.GetToken()) + f.formatCommentGroup(anchor.Name.GetComment())
+		f.propOrigin(anchor.Name.GetToken()) + f.formatCommentGroup(nameGroup(anchor))
 	rest := f.tagLineComment(n)
 	if anchor.Start.Position.Line != n.Start.Position.Line {
 		text := tag + rest
@@ -6773,7 +6773,7 @@ func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
 		name := "&" + a.Name.GetToken().Value
 		head := f.headComment(a.Comment, a.Start)
 		anchor := f.origin(a.Start) + f.propOrigin(a.Name.GetToken())
-		comment := f.formatCommentGroup(a.Name.GetComment())
+		comment := f.formatCommentGroup(nameGroup(a))
 		j := strings.Index(anchor, name)
 		if j < 0 {
 			return tag + tagComment + head + anchor + comment + f.formatNode(a.Value)
@@ -7717,10 +7717,10 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		name := f.propOrigin(n.Name.GetToken())
 		trimmed := strings.TrimRight(name, " \t\r\n")
 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
-			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
+			f.formatCommentGroup(nameGroup(n)) + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
 	}
 	anchor := f.origin(n.Start) + f.propOrigin(n.Name.GetToken())
-	comment := f.formatCommentGroup(n.Name.GetComment())
+	comment := f.formatCommentGroup(nameGroup(n))
 	name := "&" + n.Name.GetToken().Value
 	var (
 		tagText, tagName, tagComment string
@@ -7834,7 +7834,7 @@ func (f *Formatter) anchorWithValue(n *ast.AnchorNode, null *ast.NullNode, value
 	name := f.propOrigin(n.Name.GetToken())
 	trimmed := strings.TrimRight(name, " \t\r\n")
 	return f.origin(n.Start) + trimmed + " " + value + name[len(trimmed):] +
-		f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(null.Comment)
+		f.formatCommentGroup(nameGroup(n)) + f.formatCommentGroup(null.Comment)
 }
 
 // liftedLines writes layout, the text from the "?" of an explicit key to
@@ -8764,10 +8764,32 @@ func (f *Formatter) flowTagProps(n *ast.TagNode, anchor string, g *ast.CommentGr
 	return f.flowProps(anchor, g, tag+" "+strings.TrimLeft(text, " \t\r\n"))
 }
 
-// nameComment returns the line comment of the name of n, an anchor, or
-// nil when the name has none.
+// nameComment returns the line comment of the name of n, an anchor, as
+// nameGroup finds it, or nil when the name has none.
 func (f *Formatter) nameComment(n *ast.AnchorNode) *ast.CommentGroupNode {
-	return f.lineComment(n.Name.GetComment(), getFirstToken(n.Name))
+	return f.lineComment(nameGroup(n), getFirstToken(n.Name))
+}
+
+// nameGroup returns the comment group of the name of n, an anchor. That
+// group holds the comment on the line of the anchor. The parser moves it
+// to n when the node of n starts on a later line and its text goes on the
+// line of the anchor, as in "a: &x # l\n  1". Then nameGroup returns the
+// comments of n on the line of n or after it. The comment lines above n
+// are the head comment of n, which headComment writes.
+func nameGroup(n *ast.AnchorNode) *ast.CommentGroupNode {
+	if g := n.Name.GetComment(); g != nil {
+		return g
+	}
+	if n.Comment == nil || n.Start == nil || n.Start.Position == nil {
+		return nil
+	}
+	var cms []*ast.CommentNode
+	for _, cm := range n.Comment.Comments {
+		if cm != nil && cm.Token != nil && cm.Token.Position.Line >= n.Start.Position.Line {
+			cms = append(cms, cm)
+		}
+	}
+	return commentGroup(cms)
 }
 
 // joinComments returns the comments of a and of b, without the comments

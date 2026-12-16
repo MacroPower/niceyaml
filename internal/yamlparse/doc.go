@@ -1816,6 +1816,19 @@
 //     and a flow collection keeps the comment after its opening bracket.
 //     So the tree of "a:\n  # d\n  - # c\n    b" prints
 //     "a:\n  # d\n  # c\n  - b". Go-yaml drops the line comment.
+//   - With comments, the anchor of a node that starts on a later line
+//     takes the comment after the anchor, in place of the name of the
+//     anchor. It does so outside a flow collection, when the node prints
+//     on the line of the anchor. So the tree of "a: &x # l\n  1" prints
+//     "a: &x 1", and the tree of "a: &x # l\n  |\n  x" prints
+//     "a: &x |\n  x". Go-yaml writes the comment of the name between the
+//     name and the node, as in "a: &x # l 1". The comment then takes the
+//     node, so the text reads the anchor without its node. A block scalar
+//     loses its header, and its content reads as a plain scalar. Go-yaml
+//     does not write the comment of an anchor. A block collection and a
+//     node without text, such as an implicit null, keep the comment on
+//     the name. Go-yaml writes nothing after the name on its line for
+//     them.
 //
 // # Sync
 //

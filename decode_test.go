@@ -1531,6 +1531,14 @@ func TestDocument_Decode(t *testing.T) {
 				input: "v:\n  -\n    # h\n    - # c\n      a\n    - b\n",
 				want:  "-\n  # h\n  - # c\n    a\n  - b\n",
 			},
+			"anchor with a line comment above its scalar": {
+				input: "v:\n  a: &x # l\n    1\n",
+				want:  "a: &x # l\n  1\n",
+			},
+			"anchor with a line comment below a comment line": {
+				input: "v:\n  a:\n    # h\n    &x # l\n    1\n",
+				want:  "a:\n  # h\n  &x # l\n  1\n",
+			},
 		}
 
 		for name, tc := range values {
@@ -8516,6 +8524,24 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("- b:", "    # t", "    # u", "    |", "      lit", "  # f"),
 			want: yaml.CommentMap{
 				"$[0].b": {yaml.HeadComment(" t", " u"), yaml.FootComment(" f")},
+			},
+		},
+		"document with a line comment of an anchor above its scalar": {
+			input: stringtest.LinesLF("a: &x # l", "  1"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.LineComment(" l")},
+			},
+		},
+		"document with line comments of an anchor and of its scalar": {
+			input: stringtest.LinesLF("a: &x # l", "  1 # m"),
+			want: yaml.CommentMap{
+				"$.a": {{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition}},
+			},
+		},
+		"document with comment lines above an anchor with a line comment": {
+			input: stringtest.LinesLF("a:", "  # h", "  &x # l", "  1"),
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" h"), yaml.LineComment(" l")},
 			},
 		},
 		"document with a line comment of an anchor below a commented colon": {

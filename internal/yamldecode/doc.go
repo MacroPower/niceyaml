@@ -1774,6 +1774,19 @@
 //     as its line comment. Go-yaml's parser drops " e". The text that the
 //     decoder hands an unmarshaler for an explicit key without a colon in a
 //     flow collection takes the line comment of the key from that group.
+//   - The parser copy gives the comment after an anchor whose node starts
+//     on a later line to the anchor, in place of the name of the anchor,
+//     when the node prints on the line of the anchor outside a flow
+//     collection. Under CommentToMap, the decoder files that comment as a
+//     line comment at the path of the node, as in "a: &x # l\n  1". It
+//     does so for an anchor after a tag too. The line comments of a scalar
+//     or a flow mapping under the anchor, and of each tag and anchor
+//     between, join it. So "a: &x # l\n  1 # m" gives the line comment " l"
+//     and " m". A sequence files its comments at its own entries.
+//     Go-yaml's decoder does not read the comment of the name, so it
+//     leaves the comment out. The text that the decoder hands an
+//     unmarshaler writes the comments of the anchor on its line after the
+//     name, as it writes the comment of the name.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The decode options are copies of

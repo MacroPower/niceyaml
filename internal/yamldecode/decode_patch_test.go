@@ -12252,7 +12252,7 @@ func TestCommentToMapCommentLinesAboveScalar(t *testing.T) {
 		"line comment of an anchor below a commented colon": {
 			src: "a: # k\n  &x # v\n  1\n",
 			want: yaml.CommentMap{
-				"$.a": {yaml.HeadComment(" k")},
+				"$.a": {yaml.HeadComment(" k"), yaml.LineComment(" v")},
 			},
 		},
 		"comment lines above a literal scalar in a sequence item": {
@@ -14086,6 +14086,162 @@ func TestUnmarshal_BlankTabColumn(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestCommentToMapLineCommentOfAnchorAboveNode(t *testing.T) {
+	t.Parallel()
+
+	// The parser copy gives the comment after an anchor whose node starts
+	// on a later line to the anchor, when the node prints on the line of
+	// the anchor. The comment map files it as a line comment at the path
+	// of the node, joined with the line comments of the node, and the
+	// comment lines above the anchor as a head comment. A tag before the
+	// anchor does not change that. Go-yaml's decoder does not read the
+	// comment of the name of an anchor, so it leaves the comment out.
+	tcs := map[string]struct {
+		src  string
+		want yaml.CommentMap
+	}{
+		"scalar value": {
+			src:  "a: &x # l\n  1\n",
+			want: yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"scalar of a sequence item": {
+			src:  "- &x # l\n  1\n",
+			want: yaml.CommentMap{"$[0]": {yaml.LineComment(" l")}},
+		},
+		"comment line above the anchor": {
+			src: "a:\n  # h\n  &x # l\n  1\n",
+			want: yaml.CommentMap{
+				"$.a": {yaml.HeadComment(" h"), yaml.LineComment(" l")},
+			},
+		},
+		"line comment of the scalar": {
+			src:  "a: &x # l\n  1 # m\n",
+			want: yaml.CommentMap{"$.a": {{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comment of a tag below the anchor": {
+			src:  "a: &x # l\n  !!str # m\n  1\n",
+			want: yaml.CommentMap{"$.a": {{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition}}},
+		},
+		"comment lines above the anchor and a line comment of the scalar": {
+			src: "a:\n  # h\n  # i\n  &x # l\n  1 # m\n",
+			want: yaml.CommentMap{
+				"$.a": {
+					yaml.HeadComment(" h", " i"),
+					{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition},
+				},
+			},
+		},
+		"line comment of a flow mapping": {
+			src:  "a: &x # l\n  {b: 1} # m\n",
+			want: yaml.CommentMap{"$.a": {{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition}}},
+		},
+		"line comment of a flow sequence": {
+			src: "a: &x # l\n  [1] # m\n",
+			want: yaml.CommentMap{
+				"$.a":    {yaml.LineComment(" l")},
+				"$.a[0]": {yaml.HeadComment(" m")},
+			},
+		},
+		"anchor after a tag": {
+			src:  "a: !t &x # l\n  1\n",
+			want: yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"anchor after a core tag": {
+			src:  "a: !!str &x # l\n  1\n",
+			want: yaml.CommentMap{"$.a": {yaml.LineComment(" l")}},
+		},
+		"anchor after a collection tag": {
+			src:  "a: !!map &x # l\n  {b: 1} # m\n",
+			want: yaml.CommentMap{"$.a": {{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition}}},
+		},
+		"anchor below a tag": {
+			src:  "a: !t\n  &x # l\n  1 # m\n",
+			want: yaml.CommentMap{"$.a": {{Texts: []string{" l", " m"}, Position: yaml.CommentLinePosition}}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := yaml.CommentMap{}
+
+			var v any
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.CommentToMap(got)))
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestUnmarshalerBytesLineCommentOfAnchorAboveNode(t *testing.T) {
+	t.Parallel()
+
+	// The text that the decoder hands an unmarshaler keeps the comment
+	// after an anchor whose node starts on a later line, after the name of
+	// the anchor, where it stands in the document. The parser copy gives
+	// that comment to the anchor in place of its name when the node prints
+	// on the line of the anchor. The text of an alias of the anchor keeps
+	// the comment too.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"scalar value": {
+			src:  "v:\n  a: &x # l\n    1\n",
+			want: "a: &x # l\n  1",
+		},
+		"comment line above the anchor": {
+			src:  "v:\n  a:\n    # h\n    &x # l\n    1\n",
+			want: "a:\n  # h\n  &x # l\n  1",
+		},
+		"literal scalar": {
+			src:  "v:\n  a: &x # l\n    |\n    x\n",
+			want: "a: &x # l\n  |\n  x",
+		},
+		"alias of the anchor": {
+			src:  "x: &x # l\n  1\nv:\n  a: *x\n",
+			want: "a: # l\n  1",
+		},
+		"alias of the anchor in a flow sequence": {
+			src:  "x: &x # l\n  1\nv: [*x]\n",
+			want: "[ # l\n    1]",
+		},
+		"alias of the anchor of a literal scalar": {
+			src:  "x: &x # l\n  |\n  t\nv:\n  a: *x\n",
+			want: "a: # l\n  |\n  t",
+		},
+		"alias of the anchor of a flow mapping in a flow sequence": {
+			src:  "x: &x # l\n  {b: 1}\nv: [*x]\n",
+			want: "[ # l\n    {b: 1}]",
+		},
+		"anchor after a tag": {
+			src:  "v:\n  a: !t &x # l\n    1\n",
+			want: "a: &x !t # l\n  1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
 		})
 	}
 }

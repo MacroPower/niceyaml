@@ -27326,3 +27326,105 @@ func TestParse_TabBlankLineInErrorSnippet(t *testing.T) {
 		})
 	}
 }
+
+func TestParseBytes_LineCommentOfAnchorAboveNode(t *testing.T) {
+	t.Parallel()
+
+	// With comments, the comment after an anchor whose node starts on a
+	// later line goes to the anchor, not to the name of the anchor, when
+	// the node prints on the line of the anchor. Go-yaml writes the comment
+	// of the name right after the name and then the node on the same line,
+	// so the comment took the node, as in "a: &x # l 1". It does not write
+	// the comment of the anchor, so the tree prints the node after the
+	// anchor and leaves the comment out. A block collection, a node without
+	// text, and the node of an anchor in a flow collection keep the comment
+	// on the name.
+	tcs := map[string]struct {
+		input string
+		want  string
+		// The nodes that hold a comment, as commentedNodes lists them.
+		comments []string
+	}{
+		"scalar value": {
+			input:    "a: &x # l\n  1\n",
+			want:     "a: &x 1\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"scalar of a sequence item": {
+			input:    "- &x # l\n  1\n",
+			want:     "- &x 1\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"root scalar": {
+			input:    "&x # l\n1\n",
+			want:     "&x 1\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"literal scalar": {
+			input:    "a: &x # l\n  |\n  x\n",
+			want:     "a: &x |\n  x\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"flow sequence": {
+			input:    "a: &x # l\n  [1]\n",
+			want:     "a: &x [1]\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"anchor after a tag": {
+			input:    "a: !t &x # l\n  1\n",
+			want:     "a: !t &x 1\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"anchor after a core tag": {
+			input:    "a: !!str &x # l\n  1\n",
+			want:     "a: !!str &x 1\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"anchor after a collection tag": {
+			input:    "a: !!map &x # l\n  {b: 1}\n",
+			want:     "a: !!map &x {b: 1}\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"tag above a block mapping": {
+			input:    "a: &x # l\n  !t\n  b: 1\n",
+			want:     "a: &x !t\n  b: 1\n",
+			comments: []string{"Anchor &: # l"},
+		},
+		"comment line above the anchor": {
+			input:    "a:\n  # h\n  &x # l\n  1\n",
+			want:     "a: &x 1\n",
+			comments: []string{"Anchor &: # h\n# l"},
+		},
+		"block mapping": {
+			input:    "a: &x # l\n  b: 1\n",
+			want:     "a: &x # l\n  b: 1\n",
+			comments: []string{"String x: # l"},
+		},
+		"block sequence": {
+			input:    "a: &x # l\n  - 1\n",
+			want:     "a: &x # l\n  - 1\n",
+			comments: []string{"String x: # l"},
+		},
+		"anchor without a node": {
+			input:    "a: &x # l\nb: 1\n",
+			want:     "a: &x # l\nb: 1\n",
+			comments: []string{"String x: # l"},
+		},
+		"flow sequence item": {
+			input:    "a: [&x # l\n  1]\n",
+			want:     "a: [&x # l 1]\n",
+			comments: []string{"String x: # l"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.ParseBytes([]byte(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, f.String())
+			assert.Equal(t, tc.comments, commentedNodes(f))
+		})
+	}
+}

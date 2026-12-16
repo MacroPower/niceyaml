@@ -1035,6 +1035,89 @@ func TestSource_File_LineCommentOfTagWithoutContent(t *testing.T) {
 	}
 }
 
+func TestSource_File_LineCommentOfAnchorAboveNode(t *testing.T) {
+	t.Parallel()
+
+	// The comment after an anchor whose node starts on a later line stays
+	// out of the printed tree when the node prints on the line of the
+	// anchor. Go-yaml's printer wrote it between the anchor and the node,
+	// so the comment took the node.
+	tcs := map[string]struct {
+		input string
+		want  string
+		value any
+	}{
+		"scalar value": {
+			input: "a: &x # l\n  1\n",
+			want:  "a: &x 1\n",
+			value: map[string]any{"a": uint64(1)},
+		},
+		"literal scalar": {
+			input: "a: &x # l\n  |\n  x\n",
+			want:  "a: &x |\n  x\n",
+			value: map[string]any{"a": "x\n"},
+		},
+		"folded scalar": {
+			input: "a: &x # l\n  >\n  x\n  y\n",
+			want:  "a: &x >\n  x\n  y\n",
+			value: map[string]any{"a": "x y\n"},
+		},
+		"quoted scalar": {
+			input: "a: &x # l\n  \"q\"\n",
+			want:  "a: &x \"q\"\n",
+			value: map[string]any{"a": "q"},
+		},
+		"flow mapping": {
+			input: "a: &x # l\n  {b: 1}\n",
+			want:  "a: &x {b: 1}\n",
+			value: map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"anchor after a core tag": {
+			input: "a: !!str &x # l\n  1\n",
+			want:  "a: !!str &x 1\n",
+			value: map[string]any{"a": "1"},
+		},
+		"anchor after a collection tag": {
+			input: "a: !!map &x # l\n  {b: 1}\n",
+			want:  "a: !!map &x {b: 1}\n",
+			value: map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"tag above a block mapping": {
+			input: "a: &x # l\n  !t\n  b: 1\n",
+			want:  "a: &x !t\n  b: 1\n",
+			value: map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"block mapping": {
+			input: "a: &x # l\n  b: 1\n",
+			want:  "a: &x # l\n  b: 1\n",
+			value: map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"anchor without a node": {
+			input: "a: &x # l\nb: 1\n",
+			want:  "a: &x # l\nb: 1\n",
+			value: map[string]any{"a": nil, "b": uint64(1)},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			got, err := niceyaml.NewSourceFromString(tc.input).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.value, got)
+
+			reread, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
+			require.NoError(t, err, "printed text reads back")
+			assert.Equal(t, tc.value, reread)
+		})
+	}
+}
+
 func TestSource_File_CommentLinesBelowTagWithoutContent(t *testing.T) {
 	t.Parallel()
 
