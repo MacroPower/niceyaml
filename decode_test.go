@@ -47205,17 +47205,14 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	// anchor of the null. In a flow collection, the alias would otherwise
 	// write "null" in place of the tag of the anchor, as in "[null]".
 	// Inside a flow collection, the text writes `""` in place of such a
-	// tag too. Go-yaml's scanner ends a tag at the "," of
-	// "tag:yaml.org,2002:str" there, so it refuses the tag. The tag of an
-	// explicit key in a flow sequence keeps its text, because go-yaml reads
-	// the colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses
-	// that text, and a row sets refused for such a text.
+	// tag too, also on an explicit key in a flow sequence. Go-yaml's
+	// scanner ends a tag at the "," of "tag:yaml.org,2002:str" there, so it
+	// refuses the tag.
 	const str = "!<tag:yaml.org,2002:str>"
 
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		input string
+		want  string
 	}{
 		"mapping value": {
 			input: "v:\n  a: " + str + "\n",
@@ -47362,19 +47359,40 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 			want:  "{? \"\" :}\n",
 		},
 		"explicit key in a flow sequence": {
-			input:   "v: [? " + str + "]\n",
-			want:    "[{? " + str + " \"\" :}]\n",
-			refused: true,
+			input: "v: [? " + str + "]\n",
+			want:  "[{? \"\" :}]\n",
 		},
 		"anchored explicit key in a flow sequence": {
-			input:   "v: [? &x " + str + "]\n",
-			want:    "[{? &x " + str + " \"\" :}]\n",
-			refused: true,
+			input: "v: [? &x " + str + "]\n",
+			want:  "[{? &x \"\" :}]\n",
 		},
 		"explicit key in a flow sequence after a flow mapping with a null": {
-			input:   "v: [{a}, ? " + str + "]\n",
-			want:    "[{a:}, {? " + str + " \"\" :}]\n",
-			refused: true,
+			input: "v: [{a}, ? " + str + "]\n",
+			want:  "[{a:}, {? \"\" :}]\n",
+		},
+		"explicit key with a value in a flow sequence": {
+			input: "v: [? " + str + " : 1]\n",
+			want:  "[{? \"\" : 1}]\n",
+		},
+		"explicit key in a flow sequence under a core prefix": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv: [? !e!str]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n[{? \"\" :}]\n",
+		},
+		"alias of an anchored explicit key in a flow sequence": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv: [? &x !e!str : 1, ? *x]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n[{? &x \"\" : 1}, {? \"\" :}]\n",
+		},
+		"explicit key with the anchor on a later line in a flow sequence": {
+			input: "v: [? " + str + "\n  &x]\n",
+			want:  "[{?   &x \"\" :}]\n",
+		},
+		"explicit key with a comment in a flow sequence": {
+			input: "v: [? " + str + " # c\n  , 1]\n",
+			want:  "[{? \"\" : null # c\n  }, 1]\n",
+		},
+		"explicit key in a flow sequence after a pair": {
+			input: "v: [!!str , ?\n  " + str + "\n  , 2]\n",
+			want:  "[!!str \"\" , {? \n  \"\" :\n  }, 2]\n",
 		},
 	}
 
@@ -47397,14 +47415,7 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 
 			var reread any
 
-			rerr := yaml.Unmarshal([]byte(got.V.text), &reread)
-			if tc.refused {
-				require.Error(t, rerr)
-
-				return
-			}
-
-			require.NoError(t, rerr)
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 			assert.Equal(t, want["v"], reread)
 		})
 	}

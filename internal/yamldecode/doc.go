@@ -1057,11 +1057,9 @@
 //     value `""` there. Go-yaml's scanner ends a tag at a "," inside a
 //     flow collection, also inside the "<>" of a verbatim tag. So go-yaml
 //     refuses "[!<tag:yaml.org,2002:str> \"\"]". An anchor after the tag
-//     goes first, as in "[&x \"\"]". The tag of an explicit key in
-//     a flow sequence keeps its text too, as in
-//     "[? !<tag:yaml.org,2002:str> \"\" :]", because go-yaml reads the
-//     colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses the
-//     text with the tag.
+//     goes first, as in "[&x \"\"]". An explicit key in a flow sequence
+//     loses such a tag too, so "[? !<tag:yaml.org,2002:str>]" gives
+//     "[{? \"\" :}]".
 //   - An alias inside a flow collection writes the block collection of its
 //     anchor in flow style. The decoder reads a null that the document
 //     leaves out as "" under a string tag in any spelling, and under a

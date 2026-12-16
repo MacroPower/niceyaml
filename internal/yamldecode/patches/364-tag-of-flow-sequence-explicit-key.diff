@@ -1,0 +1,44 @@
+--- a/format/format.go
++++ b/format/format.go
+@@ -1804,13 +1804,11 @@
+ // When the %TAG lines of the text declare the "!!" handle, the shorthand
+ // names a tag of another prefix. So there the tag keeps its text. Inside
+ // a flow collection, a string tag without content keeps its text too, as
+-// tagContent reports it. spelledStringDefault leaves out such a tag in
+-// most places. Go-yaml reads the colon of "[? !!str \"\" :]" as the value
+-// of the pair, so the tag of such a key keeps its text, and go-yaml
+-// refuses the text. Outside a flow collection, such a tag sits on a block
+-// key, and it takes the shorthand too, as in "? !!str\n: 1". On an
+-// implicit key, keyBeforeColon can add `""` after the shorthand, as
+-// in "!!str \"\" : 1".
++// tagContent reports it, and spelledStringDefault leaves out such a tag.
++// Outside a flow collection, such a tag sits on a block key, and it takes
++// the shorthand too, as in "? !!str\n: 1". On an implicit key,
++// keyBeforeColon can add `""` after the shorthand, as in
++// "!!str \"\" : 1".
+ func (f *Formatter) coreShorthand(tk *token.Token, value string) (string, bool) {
+ 	if f.secondaryHandle {
+ 		return "", false
+@@ -3408,20 +3406,12 @@
+ // tag, so it refuses the text "[!<tag:yaml.org,2002:str> \"\"]". The
+ // formatter writes `""` without the tag, and the anchors stay. Outside a
+ // flow collection, go-yaml reads that text, and the tag stays. The tag of
+-// an explicit key in a flow sequence stays too, because go-yaml reads the
+-// colon of "[? \"\" :]" as the value of the pair. Go-yaml refuses the
+-// text with the tag in place of a wrong value.
++// an explicit key in a flow sequence goes too, as in "[{? \"\" :}]",
++// because the text writes each pair of a flow sequence in braces.
+ func (f *Formatter) spelledStringDefault(n *ast.TagNode) bool {
+ 	if f.flow == 0 || !f.spelledStringTag(n) {
+ 		return false
+ 	}
+-	prev := n.Start.Prev
+-	for prev != nil && prev.Prev != nil && prev.Prev.Type == token.AnchorType {
+-		prev = prev.Prev.Prev
+-	}
+-	if prev != nil && prev.Type == token.MappingKeyType && inFlowSequence(n.Start) {
+-		return false
+-	}
+ 	value := n.Value
+ 	for {
+ 		anchor, ok := value.(*ast.AnchorNode)
