@@ -15542,6 +15542,46 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "|+\n\n",
 			want:  "\n",
 		},
+		"item of a block with keep chomping and a line of spaces that ends the text": {
+			// The YAML test suite reads the line of spaces as an empty line.
+			input: "- |+\n   ",
+			want:  []any{"\n"},
+		},
+		"block with keep chomping and a line of spaces that ends the text": {
+			input: "a: |+\n  ",
+			want:  map[string]any{"a": "\n"},
+		},
+		"folded block with keep chomping and a line of spaces that ends the text": {
+			input: "a: >+\n  ",
+			want:  map[string]any{"a": "\n"},
+		},
+		"root block with keep chomping and a line of spaces that ends the text": {
+			input: "|+\n   ",
+			want:  "\n",
+		},
+		"block with keep chomping and a line of spaces that ends the text, with CRLF": {
+			input: "a: |+\r\n  ",
+			want:  map[string]any{"a": "\n"},
+		},
+		"block with keep chomping, an indentation indicator, and a line of spaces that ends the text": {
+			input: "- |+2\n  ",
+			want:  []any{"\n"},
+		},
+		"block with keep chomping, an empty line, and a line of spaces that ends the text": {
+			// Control: only the empty line reads as a line feed.
+			input: "a: |+\n\n  ",
+			want:  map[string]any{"a": "\n"},
+		},
+		"block with keep chomping, text, and a line of spaces that ends the text": {
+			// Control: the line of spaces after the text adds nothing.
+			input: "a: |+\n  x\n  ",
+			want:  map[string]any{"a": "x\n"},
+		},
+		"block with clip chomping and a line of spaces that ends the text": {
+			// Control: clip chomping drops the empty line.
+			input: "a: |\n  ",
+			want:  map[string]any{"a": ""},
+		},
 		"tab line in a mapping": {
 			// Go-yaml refuses the tab as a tab used as indentation.
 			input: "a: 1\n\t\nb: 2\n",

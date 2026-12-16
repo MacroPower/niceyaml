@@ -6595,3 +6595,74 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 		})
 	}
 }
+
+// TestTokenize_KeepChompingBlankLine reads the value of a block scalar with
+// keep chomping whose last line holds spaces alone and ends the input. Such
+// a line is an empty line when it is the only line of the block, as the
+// YAML test suite reads "- |+\n   ".
+func TestTokenize_KeepChompingBlankLine(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal scalar in a sequence entry": {
+			input: "- |+\n   ",
+			want:  "\n",
+		},
+		"literal scalar under a key": {
+			input: "a: |+\n  ",
+			want:  "\n",
+		},
+		"folded scalar under a key": {
+			input: "a: >+\n  ",
+			want:  "\n",
+		},
+		"root literal scalar": {
+			input: "|+\n   ",
+			want:  "\n",
+		},
+		"literal scalar with CRLF": {
+			input: "a: |+\r\n  ",
+			want:  "\n",
+		},
+		"literal scalar with an indentation indicator": {
+			input: "- |+2\n  ",
+			want:  "\n",
+		},
+		"literal scalar with an indentation indicator and a space of content": {
+			// Control: the third space passes the indent, so it is text.
+			input: "- |+2\n   ",
+			want:  " ",
+		},
+		"literal scalar after an empty line": {
+			// Control: only the empty line reads as a line feed.
+			input: "a: |+\n\n  ",
+			want:  "\n",
+		},
+		"literal scalar after text": {
+			// Control: the line of spaces after the text adds nothing.
+			input: "a: |+\n  x\n  ",
+			want:  "x\n",
+		},
+		"literal scalar with clip chomping": {
+			// Control: clip chomping drops the empty line.
+			input: "a: |\n  ",
+			want:  "",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			tks := yamlscan.Tokenize(tc.input)
+			require.NotEmpty(t, tks)
+
+			last := tks[len(tks)-1]
+			assert.Equal(t, token.StringType, last.Type)
+			assert.Equal(t, tc.want, last.Value)
+		})
+	}
+}

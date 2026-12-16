@@ -506,7 +506,10 @@
 //     Go-yaml reads that block as "\n", so it reads "a: |+\n" as
 //     {a: "\n"}, and the copy reads it as {a: ""}. Go-yaml also refuses
 //     a line left of that block, as in "a: |+\nb: 1\n". A block that
-//     holds one empty line reads as "\n" in both, as in "a: |+\n\n".
+//     holds one empty line reads as "\n" in both, as in "a: |+\n\n". A
+//     line of indent spaces that ends the input without a line break is
+//     such an empty line when the block does not hold another line. The
+//     YAML test suite reads it so, and both read "- |+\n   " as ["\n"].
 //   - A line left of a block scalar with keep chomping that holds empty
 //     lines alone, or no line, ends the scalar, as it ends a scalar with
 //     text. Go-yaml refuses that line with "could not find multi-line

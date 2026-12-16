@@ -1244,6 +1244,16 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		}
 		if s.isFirstCharAtLine && c == ' ' {
 			state.addIndent(ctx, s.column)
+			// niceyaml: under keep chomping, a blank line that ends the
+			// input is an empty line when it is the only line of the
+			// block, as the YAML test suite reads it. So "- |+\n   "
+			// reads as ["\n"]. The buffer is empty only when the block
+			// does not hold another line and the spaces stay in the
+			// indent. Upstream reads "\n" because it reads a keep block
+			// without a line as "\n".
+			if len(ctx.buf) == 0 && state.hasKeepAllEndNewlineOpt() {
+				ctx.addBuf('\n')
+			}
 		} else {
 			// niceyaml: a block scalar keeps the space or tab that ends
 			// the input past its indent, as it keeps it before a line

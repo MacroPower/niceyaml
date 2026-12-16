@@ -397,13 +397,6 @@ var parsedInputs = map[string]parsedInput{
 		patch:           "327-scanner-tokens",
 		upstreamDecodes: true,
 	},
-	// "- |+\n   ": the scanner reads the kept block scalar as "", and
-	// go-yaml reads "\n", as the YAML test suite has it.
-	"trailing-whitespace-in-streams/02": {
-		patch:           "327-scanner-tokens",
-		decodes:         true,
-		upstreamDecodes: true,
-	},
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every
