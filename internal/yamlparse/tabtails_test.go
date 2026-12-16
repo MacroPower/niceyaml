@@ -6,12 +6,12 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
-	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
 func TestParse_TabTailSnippet(t *testing.T) {
@@ -50,26 +50,41 @@ func TestParse_TabTailSnippet(t *testing.T) {
 				"   1 | a: |\n>  2 |   b\n   3 | \t\n         ^\n   4 |   c\n   5 | ",
 			goYAMLAgrees: true,
 		},
+		"tab lines below the caret before a block scalar": {
+			// The snippet shows the lines of context below the caret
+			// after the tab line that ends the token of the error.
+			input: "  - e\n\tc\n\t# c\n: |\n  \n\n",
+			want: "[1:5] found character '\t' that cannot start any token\n" +
+				">  1 |   - e\n   2 | \tc\n           ^\n   3 | \t# c\n" +
+				"   4 | : |\n   5 |   \n   6 | \n   7 | ",
+		},
+		"tab tail of a token below the caret": {
+			// The token of the error ends with a line break, so the
+			// scalar on the line below it starts below the caret. The
+			// snippet shows that scalar as go-yaml shows it, with the tab
+			// that ends it past the lines of context.
+			input: "  - e\n  d\n? x\n  x\n  y\n\t# c\n",
+			want: "[2:3] value is not allowed in this context\n" +
+				"   1 |   - e\n>  2 |   d\n         ^\n   3 | ? x\n" +
+				"   4 |   x\n   5 |   y\n   6 | \t",
+			goYAMLAgrees: true,
+		},
 	}
 
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			tks := yamlscan.Tokenize(tc.input)
+			// Parse reads the tokens that ParseBytes hands it.
+			tks := parserTokens(tc.input)
+			before := origins(tks)
 
 			_, err := yamlparse.Parse(tks, 0)
 			require.Error(t, err)
 			assert.Equal(t, tc.want, err.Error())
 
 			// The tokens of the caller keep their Origins.
-			var origins strings.Builder
-
-			for _, tk := range tks {
-				origins.WriteString(tk.Origin)
-			}
-
-			assert.Equal(t, tc.input, origins.String())
+			assert.Equal(t, before, origins(tks))
 
 			_, err = yamlparse.ParseBytes([]byte(tc.input), 0)
 			require.Error(t, err)
@@ -82,7 +97,7 @@ func TestParse_TabTailSnippet(t *testing.T) {
 			require.ErrorAs(t, err, &syntax)
 			assert.Equal(t, tc.want, syntax.Error())
 
-			_, err = parser.Parse(yamlscan.Tokenize(tc.input), 0)
+			_, err = parser.Parse(parserTokens(tc.input), 0)
 			require.Error(t, err)
 
 			if tc.goYAMLAgrees {
@@ -92,4 +107,15 @@ func TestParse_TabTailSnippet(t *testing.T) {
 			}
 		})
 	}
+}
+
+// origins joins the Origins of tks.
+func origins(tks token.Tokens) string {
+	var sb strings.Builder
+
+	for _, tk := range tks {
+		sb.WriteString(tk.Origin)
+	}
+
+	return sb.String()
 }
