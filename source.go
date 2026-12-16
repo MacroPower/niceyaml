@@ -2140,27 +2140,36 @@ func (s *Source) single() (*Node, error) {
 // The node of a block explicit key can hold a line comment, as the key
 // A holds "# c" in "? A # c\n: v\n". Go-yaml's printer writes that
 // comment before the ":" of the pair. It writes a value such as a scalar,
-// the header of a block scalar, or a flow collection on the same line,
-// unless the flow collection starts below the ":" without a tag or an
-// anchor. It also writes the tag or the anchor of a block collection on
-// that line. The comment then turns the ":" and the rest of that line into
-// comment text. The String of the tree of "? A # c\n: v\n" is
+// the header of a block scalar, or a flow collection on the same line. It
+// also writes the tag or the anchor of a block collection on that line.
+// The comment then turns the ":" and the rest of that line into comment
+// text. The String of the tree of "? A # c\n: v\n" is
 // "? A # c: v\n", and a decode of that text gives a null value for A. A
 // tag or an anchor of a block collection is lost from the text, so a
 // decode of an alias of that anchor fails. [Node.YAMLComments] still
 // reports the comment.
 //
+// The printer writes some flow collection values on the line below such a
+// key instead. Such a value has no tag or anchor, and it starts below the
+// ":" or belongs to a mapping that is an item of a block sequence. The
+// tree of "- ? A # c\n  : [1]\n" prints "- ? A # c:\n    [1]\n". YAML
+// 1.2 refuses that text, because the comment ends the key and the line
+// below does not hold a ":". A Source reads that line as the value of a
+// scalar or an alias key. It refuses the text of a collection key, so a
+// Source refuses the printed tree of "- ? [a] # c\n  : [1]\n".
+//
 // Go-yaml's printer writes the ":" of an explicit key of a block
-// mapping on the last line of the key, and a scalar value after the ":"
-// on that line, as in "? K: V". YAML 1.2 reads such a line as a key that
-// holds the mapping {K: V}, with a null value. The tree of "? [1]\n: v\n"
-// prints "? [1]: v\n", which does not read back as the same value. The
-// ":" and the value of a literal or folded block key print as lines of
-// the block. The tree of "? |\n  a\n: v\n" prints "? |\n  a: v\n", which
-// decodes as the key "a: v\n" with a null value. To write a document of
-// the tree, or a node of it that holds the anchor of each of its aliases,
-// as YAML that reads back as the same value, encode it with
-// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode].
+// mapping on the last line of the key. It writes a scalar or a flow
+// collection value after the ":" on that line, as in "? K: V". YAML 1.2
+// reads such a line as a key that holds the mapping {K: V}, with a null
+// value. The tree of "? [1]\n: v\n" prints "? [1]: v\n", and the tree
+// of "- ? A\n  :\n    [1]\n" prints "- ? A: [1]\n". Neither reads back
+// as the same value. The ":" and the value of a literal or folded block
+// key print as lines of the block. The tree of "? |\n  a\n: v\n" prints
+// "? |\n  a: v\n", which decodes as the key "a: v\n" with a null value.
+// To write a document of the tree, or a node of it that holds the anchor
+// of each of its aliases, as YAML that reads back as the same value,
+// encode it with [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode].
 //
 // An implicit key in a block mapping can have a line comment after its
 // ":" and its value on a later line. The tree gives that comment to a
@@ -2177,10 +2186,11 @@ func (s *Source) single() (*Node, error) {
 // The printer writes some values of a key in a block mapping after the
 // ":". These are a scalar, a flow collection, a block scalar, any of them
 // under anchors and tags, and an alias. The first comment of such a value
-// follows it on its line. That comment is the comment after the ":", or
-// else the first comment line between the ":" and the value. The other
-// comment lines between the ":" and the value, and the line comment of a
-// scalar or an alias, print below the value at the column of the key.
+// follows it on its line. That comment is the comment after the ":" of an
+// implicit key, or else the first comment line between the ":" and the
+// value. The other comment lines between the ":" and the value, and the
+// line comment of a scalar or an alias, print below the value at the
+// column of the key.
 // Below a block scalar, they follow its content. The tree of
 // "- b:\n    # t\n    # u\n    1\n" prints "- b: 1 # t\n  # u\n". The
 // tree of "- a: # c\n    &x b # d\n" prints "- a: &x b # c\n  # d\n".
@@ -2203,6 +2213,18 @@ func (s *Source) single() (*Node, error) {
 // ":". After a comment on the line of the ":", it drops the comment lines
 // above the header of a block scalar too. The tree of
 // "a: # c\n  # d\n  &x b\n" prints "a: &x b # c\n".
+//
+// The printed tree drops the comment after the ":" of a block explicit
+// key when the printer writes the value on the line of that ":". The tree
+// of "? B\n: # c\n  [1]\n" prints "? B: [1]\n", and the tree of
+// "? B\n: # c\n  1\n" prints "? B: 1\n". The comment stays when a flow
+// collection value starts right of the first node on the last printed
+// line of the key. The printer then writes the value on a line of its
+// own, so the tree of "? B\n: # c\n    [1]\n" prints
+// "? B: # c\n    [1]\n". The printer moves a block sequence key right,
+// past some values that start right of the key in the source. Those
+// values print on the line of the ":" without the comment. The tree of
+// "? - A\n: # c\n      [1]\n" prints "?   - A: [1]\n".
 //
 // The printer writes the comments of a block scalar with the keep
 // indicator "+" after its header, and each comment after the first at

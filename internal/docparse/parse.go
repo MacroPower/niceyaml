@@ -109,6 +109,19 @@ type standIn struct {
 // [blankline.Drop] adds it. The printer then does not write the blank
 // line.
 //
+// Go-yaml's printer writes a flow collection value of a deeper indent
+// level than its key on a line of its own. For an explicit key of a block
+// mapping, that line can put the collection at or left of the node of the
+// key. YAML reads a collection there as a key without a ":". So the copy
+// of the first token of such a value takes the indent level of the "?".
+// The printer then writes the value after the ":", as it writes a scalar.
+// The value keeps its level when the printed key ends in a comment, and
+// when the pair stands inside the node of another explicit key. It also
+// keeps its level when the pair has a comment after its ":" and the value
+// starts right of the node on the last printed line of the key, because
+// the printer keeps that comment only with the value on a line of its
+// own.
+//
 // Each run of documents parses on its own, so a run the parser rejects
 // costs the file only its own documents. [Result.File] holds stand-ins in
 // their place, and [Result.Failures] holds the run.
@@ -184,6 +197,7 @@ func parse(
 		}
 
 		keepEmptyLines(r.File)
+		levelExplicitKeyValues(r.File)
 	}()
 
 	// ForParser trims the Origin of a copy, so the size counts the tokens

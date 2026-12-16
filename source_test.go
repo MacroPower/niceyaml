@@ -1575,6 +1575,133 @@ func TestSource_File_CommentLinesAboveValue(t *testing.T) {
 	}
 }
 
+func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The printer writes a flow collection value of a block explicit key
+	// after the ":", as it writes a scalar. The doc of
+	// [niceyaml.Source.File] says that "? K: V" reads as a key that holds
+	// the mapping {K: V}, so read holds the value that the printed text
+	// reads as.
+	tcs := map[string]struct {
+		read  any
+		input string
+		want  string
+	}{
+		"flow sequence on the line of the colon in a sequence item": {
+			input: "- ? b\n  : [1]\n",
+			want:  "- ? b: [1]\n",
+			read:  []any{map[string]any{"map[b:[1]]": nil}},
+		},
+		"flow mapping on the line of the colon in a sequence item": {
+			input: "- ? b\n  : {a: 1}\n",
+			want:  "- ? b: {a: 1}\n",
+			read:  []any{map[string]any{"map[b:map[a:1]]": nil}},
+		},
+		"flow sequence below the colon in a sequence item": {
+			input: "- ? b\n  :\n    [1]\n",
+			want:  "- ? b: [1]\n",
+			read:  []any{map[string]any{"map[b:[1]]": nil}},
+		},
+		"flow sequence below the colon in the root mapping": {
+			input: "? b\n:\n  [1]\n",
+			want:  "? b: [1]\n",
+			read:  map[string]any{"map[b:[1]]": nil},
+		},
+		"flow sequence on several lines": {
+			input: "- ? b\n  : [1,\n    2]\n",
+			want:  "- ? b: [1, 2]\n",
+			read:  []any{map[string]any{"map[b:[1 2]]": nil}},
+		},
+		"empty flow sequence": {
+			input: "- ? b\n  : []\n",
+			want:  "- ? b: []\n",
+			read:  []any{map[string]any{"map[b:[]]": nil}},
+		},
+		// The parse gives a flow collection key the "?" of an explicit
+		// key.
+		"flow sequence below the colon of a flow sequence key": {
+			input: "- [a]:\n    [1]\n",
+			want:  "- ? [a]: [1]\n",
+			read:  []any{map[string]any{"map[[a]:[1]]": nil}},
+		},
+		"comment lines above the colon": {
+			input: "- ? b\n  # t\n  # u\n  : [1] # e\n",
+			want:  "- ? b: [1] # t\n  # u\n  # e\n",
+			read:  []any{map[string]any{"map[b:[1]]": nil}},
+		},
+		"comment lines below the colon": {
+			input: "- ? b\n  :\n    # t\n    # u\n    [1] # e\n",
+			want:  "- ? b: [1] # t\n  # u\n  # e\n",
+			read:  []any{map[string]any{"map[b:[1]]": nil}},
+		},
+		// On the line of the ":", the comment of the key turns the value
+		// into comment text, so the value stays on a line of its own.
+		"line comment of the key": {
+			input: "- ? A # c\n  : [1]\n",
+			want:  "- ? A # c:\n    [1]\n",
+			read:  []any{map[string]any{"A": []any{uint64(1)}}},
+		},
+		"line comment of the key with the value below the colon": {
+			input: "- ? b # k\n  :\n    [1]\n",
+			want:  "- ? b # k:\n    [1]\n",
+			read:  []any{map[string]any{"b": []any{uint64(1)}}},
+		},
+		"line comment of the key in the root mapping": {
+			input: "? b # k\n:\n  {a: 1}\n",
+			want:  "? b # k:\n  {a: 1}\n",
+			read:  map[string]any{"b": map[string]any{"a": uint64(1)}},
+		},
+		"quoted key that holds a hash": {
+			input: "- ? \"A # c\"\n  : [1]\n",
+			want:  "- ? \"A # c\": [1]\n",
+			read:  []any{map[string]any{"map[A # c:[1]]": nil}},
+		},
+		// The printer drops the comment after the ":" when it writes the
+		// value on the line of the ":".
+		"line comment after the colon": {
+			input: "? b\n: # c\n  [1]\n",
+			want:  "? b: [1]\n",
+			read:  map[string]any{"map[b:[1]]": nil},
+		},
+		// Right of the printed node of the key, the value reads back on a
+		// line of its own, where the printer keeps the comment after the ":".
+		"line comment after the colon with the value right of the key": {
+			input: "? b\n: # c\n    [1]\n",
+			want:  "? b: # c\n    [1]\n",
+			read:  map[string]any{"map[b:[1]]": nil},
+		},
+		"line comment after the colon in a sequence item with the value right of the key": {
+			input: "- ? b\n  : # c\n      [1]\n",
+			want:  "- ? b: # c\n      [1]\n",
+			read:  []any{map[string]any{"map[b:[1]]": nil}},
+		},
+		// The printer writes the ":" of the outer key after the value of
+		// the inner key, so the inner value stays on a line of its own.
+		"explicit key inside the node of an explicit key": {
+			input: "? ? b\n  : [1]\n: [2]\n",
+			want:  "?   ? b:\n    [1]: [2]\n",
+			read: map[string]any{
+				"map[[1]:[2] map[b:<nil>]:<nil>]": nil,
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := niceyaml.NewSourceFromString(tc.input).File()
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, file.String())
+
+			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.read, got)
+		})
+	}
+}
+
 func TestSource_File_KeptEmptyLines(t *testing.T) {
 	t.Parallel()
 

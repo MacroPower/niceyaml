@@ -304,6 +304,32 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("  a:", "    &x", "# c", "---", "b: 1"),
 			want:  []string{"  a: &x\n  # c", stringtest.JoinLF("---", "b: 1")},
 		},
+		// The printer writes a flow collection value of a block explicit
+		// key after the ":", as it writes a scalar.
+		"a flow sequence value of an explicit key in a block sequence prints after the ':'": {
+			input: stringtest.LinesLF("- ? b", "  : [1]"),
+			want:  []string{"- ? b: [1]"},
+		},
+		"a flow mapping value below the ':' of an explicit key prints after the ':'": {
+			input: stringtest.LinesLF("? b", ":", "  {a: 1}"),
+			want:  []string{"? b: {a: 1}"},
+		},
+		// On the line of the ":", the comment of the key turns the
+		// value into comment text.
+		"a flow value of an explicit key that ends in a comment prints below the ':'": {
+			input: stringtest.LinesLF("- ? b # c", "  : [1]"),
+			want:  []string{stringtest.JoinLF("- ? b # c:", "    [1]")},
+		},
+		// The printer keeps the comment after the ":" only with the value
+		// on a line of its own.
+		"a flow value right of the key below a comment after the ':' prints below the ':'": {
+			input: stringtest.LinesLF("? b", ": # c", "    [1]"),
+			want:  []string{stringtest.JoinLF("? b: # c", "    [1]")},
+		},
+		"a flow value of an explicit key inside the node of an explicit key prints below the ':'": {
+			input: stringtest.LinesLF("? ? b", "  : [1]", ": [2]"),
+			want:  []string{stringtest.JoinLF("?   ? b:", "    [1]: [2]")},
+		},
 	}
 
 	for name, tc := range tcs {
