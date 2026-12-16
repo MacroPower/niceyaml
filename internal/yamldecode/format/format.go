@@ -2427,11 +2427,20 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			key = implicit
 		}
 	}
+	implicit, merge := f.implicitMergeKey(n, key)
+	if merge {
+		// niceyaml: go-yaml reads an explicit "<<" key as a "<<" string
+		// key, as implicitMergeKey describes.
+		key = implicit
+	}
 	value := f.formatAfterColon(keyComment, n.Value)
 	if isImplicitNull(n.Value) {
 		value += f.colonTail(n)
 	} else {
 		value = f.colonTail(n) + value
+	}
+	if merge && f.flow == 0 {
+		value = f.compactValueBelow(n, value)
 	}
 	colon := f.colonText(n)
 	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
@@ -2630,7 +2639,8 @@ func keyAfterCollectionTag(n *ast.MappingValueNode) (int, bool) {
 //
 // A "!!merge" tag keeps its text too. The decoder reads "? !!merge <<" as
 // a merge key, but go-yaml reads the verbatim form as a "<<" string key
-// that merges nothing. Go-yaml refuses the "!!" form instead.
+// that merges nothing. implicitMergeKey writes the key under the "!!"
+// form as an implicit key, which go-yaml reads as a merge.
 func (f *Formatter) explicitKeyTag(prop string) (string, bool) {
 	if f.secondaryHandle || !strings.HasPrefix(prop, "!!") {
 		return "", false
@@ -2854,6 +2864,168 @@ func implicitQuotedKey(key string, s *ast.StringNode, indent string) (string, bo
 		}
 	}
 	return key[:i] + above.String() + text, true
+}
+
+// implicitMergeKey returns key, the text of the explicit key of n, a pair
+// of a block mapping, as an implicit key. It does so when the node of
+// that key is a merge key, as in "? <<\n: {a: 1}", "? &m <<\n: {a: 1}",
+// or "? ! <<\n: {a: 1}". niceyaml: the scanner reads such a "<<" as a
+// merge key. Go-yaml reads a "<<" as a merge key only when the colon
+// follows it on its line. So it reads the explicit key as the string key
+// "<<". ParseBytes reads the key as a string key too, unless a merge tag
+// stands before it. The implicit key "<<: {a: 1}" reads as a merge.
+//
+// The blanks and the line breaks before the `?` stay. The props of the
+// key and the "<<" take the place of the `?`, on one line. Each comment
+// between the `?` and the colon moves above the key, at the column of the
+// `?`, so "? # c\n  &m <<\n# d\n: {a: 1}" gives "# c\n# d\n&m <<". The
+// caller writes the colon and the value after the key.
+//
+// An implicit key cannot take a block collection that starts on the line
+// of its colon, as in "? <<\n: a: 1\n  b: 2". The caller moves such a
+// value to the next line with compactValueBelow. An alias key and a "<<"
+// under a local tag read as a string, so they keep their explicit key.
+//
+// In a flow collection, the key keeps its `?`, and the props of the key
+// and the "<<" stand on one line. The colon follows the "<<" on its line,
+// as in "{? <<: {a: 1}}". Each comment between the `?` and the colon
+// moves after the `?`, each on a line of its own, at the indent of the
+// line of the colon. So "{? <<\n  # c\n  : {a: 1}}" gives
+// "{? # c\n  <<: {a: 1}}".
+func (f *Formatter) implicitMergeKey(n *ast.MappingValueNode, key string) (string, bool) {
+	if !hasColon(n) || !isExplicitKey(n.Key) {
+		return key, false
+	}
+	if _, ok := nodeUnderProps(n.Key.(*ast.MappingKeyNode).Value).(*ast.MergeKeyNode); !ok {
+		return key, false
+	}
+	i := strings.Index(key, "?")
+	if i < 0 {
+		return key, false
+	}
+	comments, props, ok := mergeKeyParts(key[i+1:])
+	if !ok {
+		return key, false
+	}
+	lineBreak := "\n"
+	if strings.Contains(key[i:], "\r\n") {
+		lineBreak = "\r\n"
+	}
+	text := strings.Join(append(props, "<<"), " ")
+	if f.flow > 0 {
+		if len(comments) == 0 {
+			return key[:i] + "? " + text, true
+		}
+		indent := key[strings.LastIndexAny(key, "\r\n")+1:]
+		if strings.TrimLeft(indent, " \t") != "" {
+			return key, false
+		}
+		var below strings.Builder
+		for _, c := range comments {
+			below.WriteString(c + lineBreak + indent)
+		}
+		return key[:i] + "? " + below.String() + text, true
+	}
+	indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
+	var above strings.Builder
+	for _, c := range comments {
+		above.WriteString(c + lineBreak + indent)
+	}
+	return key[:i] + above.String() + text, true
+}
+
+// mergeKeyParts splits text, the text of an explicit key after its `?`,
+// into its comments and the props of its "<<". It reports false when text
+// holds anything else, or when no "<<" follows the props.
+func mergeKeyParts(text string) (comments, props []string, ok bool) {
+	merge := false
+	tks := yamlscan.Tokenize(text)
+	for j := 0; j < len(tks); j++ {
+		tk := tks[j]
+		switch {
+		case tk.Type == token.CommentType:
+			comments = append(comments, strings.TrimSpace(tk.Origin))
+		case tk.Type == token.TagType && !merge:
+			props = append(props, strings.TrimSpace(tk.Origin))
+		case tk.Type == token.AnchorType && !merge && j+1 < len(tks):
+			// The name of an anchor follows its "&".
+			j++
+			props = append(props, "&"+strings.TrimSpace(tks[j].Origin))
+		case tk.Value == "<<" && !merge:
+			merge = true
+		default:
+			return nil, nil, false
+		}
+	}
+	return comments, props, merge
+}
+
+// compactValueBelow returns value, the text after the colon of n, with
+// the collection of n on a line of its own when compactBlockValue reports
+// n. The props of the value stay after the colon. The props of the first
+// key of the collection go with the key. A line break and the indent of
+// the column of the collection in the document take the place of the
+// blanks before the collection. So ": a: 1\n  b: 2" gives
+// ":\n  a: 1\n  b: 2", ": !!map a: 1" gives ": !!map\n        a: 1", and
+// ": !!str a: 1" gives ":\n  !!str a: 1". A tag that directiveDropsTag
+// reports has no text in value, so it does not count among the props
+// that stay after the colon. It returns value unchanged otherwise.
+func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
+	if !compactBlockValue(n) {
+		return value
+	}
+	start := getFirstToken(nodeUnderProps(n.Value))
+	lineBreak := "\n"
+	if strings.Contains(value, "\r\n") {
+		lineBreak = "\r\n"
+	}
+	props := 0
+	for v := n.Value; v != nodeUnderProps(v); {
+		switch vv := v.(type) {
+		case *ast.AnchorNode:
+			props++
+			v = vv.Value
+		case *ast.TagNode:
+			if !f.directiveDropsTag(vv) {
+				props++
+			}
+			v = vv.Value
+		}
+	}
+	text := strings.TrimLeft(value, " \t")
+	head := ""
+	for range props {
+		k := strings.IndexAny(text, " \t\r\n")
+		if k < 0 {
+			return value
+		}
+		head += " " + text[:k]
+		text = strings.TrimLeft(text[k:], " \t\r\n")
+	}
+	return head + lineBreak + strings.Repeat(" ", start.Position.Column-1) + text
+}
+
+// compactBlockValue reports whether the value of n, past its props, is a
+// block mapping or a block sequence that starts on the line of the colon
+// of n, as in "? a\n: b: 1".
+func compactBlockValue(n *ast.MappingValueNode) bool {
+	value := nodeUnderProps(n.Value)
+	switch v := value.(type) {
+	case *ast.MappingNode:
+		if v.IsFlowStyle {
+			return false
+		}
+	case *ast.SequenceNode:
+		if v.IsFlowStyle {
+			return false
+		}
+	case *ast.MappingValueNode:
+	default:
+		return false
+	}
+	start := getFirstToken(value)
+	return start != nil && start.Position != nil && n.Start.Position != nil &&
+		start.Position.Line == n.Start.Position.Line
 }
 
 // colonText returns the text of the colon of n without the text after the

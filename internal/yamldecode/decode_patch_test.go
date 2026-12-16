@@ -13260,12 +13260,12 @@ func TestUnmarshalerBytesCoreTagOfExplicitKey(t *testing.T) {
 	// Go-yaml refuses a "!!" tag outside the secondary scalar tags on a
 	// scalar under a `?`, as in "? !!foo a\n: x". The text of the value
 	// writes such a tag in its verbatim form, which go-yaml reads. A
-	// "!!merge" tag keeps its "!!" form, which go-yaml refuses, because
-	// go-yaml reads its verbatim form as a "<<" string key.
+	// "!!merge" tag keeps its "!!" form, because go-yaml reads its
+	// verbatim form as a "<<" string key. Its "<<" key becomes an implicit
+	// key, which go-yaml reads as a merge.
 	tcs := map[string]struct {
 		src  string
 		want string
-		err  bool
 	}{
 		"plain key": {
 			src:  "v:\n  ? !!foo a\n  : x\n",
@@ -13293,8 +13293,7 @@ func TestUnmarshalerBytesCoreTagOfExplicitKey(t *testing.T) {
 		},
 		"merge tag": {
 			src:  "v:\n  ? !!merge <<\n  : {a: 1}\n",
-			want: "? !!merge <<\n: {a: 1}",
-			err:  true,
+			want: "!!merge <<: {a: 1}",
 		},
 	}
 
@@ -13317,13 +13316,8 @@ func TestUnmarshalerBytesCoreTagOfExplicitKey(t *testing.T) {
 
 			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &want))
 
-			err = up.Unmarshal([]byte(got.V.s), &stock)
-			if tc.err {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-				assert.Equal(t, want.V, stock)
-			}
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
 		})
 	}
 }

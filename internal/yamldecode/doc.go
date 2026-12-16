@@ -1634,17 +1634,50 @@
 //     a tag. It also holds for a key without a colon, as in "? !!foo a".
 //     A key of a flow collection keeps the "!!" form, and so does a
 //     collection key. Go-yaml refuses either key under the verbatim form
-//     too. A "!!merge" tag keeps its "!!" form, as in
-//     "? !!merge <<\n: {a: 1}". Go-yaml refuses that text with "could not
-//     find merge key", and it reads the verbatim form as a "<<" string key
-//     that does not merge. The decoder reads the "!!" form as a merge, as
-//     the readings of internal/yamlparse describe for its ParseBytes. So
-//     an UnmarshalJSON method gets the merged mapping, as in {"a": 1} for
-//     "v:\n  ? !!merge <<\n  : {a: 1}". A key without a node keeps the
-//     "!!" form too, as in "? !!foo\n: x", which go-yaml reads. Go-yaml
-//     refuses such a key with an anchor under any tag, as in
-//     "? !!foo &k\n: x", as the entry for an explicit key without a node
-//     describes.
+//     too. A "!!merge" tag keeps its "!!" form, because go-yaml reads the
+//     verbatim form as a "<<" string key that does not merge. The next
+//     entry of this list covers the "<<" key under that tag. A key
+//     without a node keeps the "!!" form too, as in "? !!foo\n: x", which
+//     go-yaml reads. Go-yaml refuses such a key with an anchor under any
+//     tag, as in "? !!foo &k\n: x", as the entry for an explicit key
+//     without a node describes.
+//   - The text that the decoder hands an unmarshaler writes an explicit
+//     "<<" merge key of a block mapping as an implicit key. So
+//     "? <<\n: {a: 1}" gives "<<: {a: 1}". The key keeps its props, as in
+//     "&m <<" for "? &m <<", "! <<" for "? ! <<", and "!!merge <<" for
+//     "? !!merge <<". The scanner copy reads such a "<<" as a merge key.
+//     Go-yaml reads a "<<" as a merge key only when the colon follows it
+//     on its line. So it reads the explicit key as the string key "<<",
+//     or it refuses the key under "!!merge" with "could not find merge
+//     key". The ParseBytes of internal/yamlparse reads the key as the
+//     string key "<<" too, unless a merge tag stands before it. Comments
+//     between the `?` and the colon move to their own lines above the
+//     key, as in "# c\n<<: {a: 1}" for "? # c\n  <<\n: {a: 1}". A block
+//     collection that starts on the line of the colon moves to the next
+//     line, as in "<<:\n  a: 1\n  b: 2" for "? <<\n: a: 1\n  b: 2". The
+//     props of such a collection stay after the colon, and the collection
+//     keeps its column, as in "<<: !!map\n        a: 1" for
+//     "? <<\n: !!map a: 1". The props of the first key of the collection
+//     go with the key, as in "<<:\n  !!str a: 1" for "? <<\n: !!str a: 1".
+//     A collection tag that the text leaves out under a %TAG line of the
+//     "!!" handle does not stay after the colon, so the colon of
+//     "? <<\n: !<tag:yaml.org,2002:map> a: 1" ends its line. In a flow
+//     collection, the key keeps its `?`, and the colon joins the line of
+//     the "<<", as in "{? <<: {a: 1}}" for "{? <<\n  : {a: 1}}". Comments
+//     between the `?` and the colon move in front of the props of the key
+//     there, as in "{? # c\n  <<: {a: 1}}" for
+//     "{? <<\n  # c\n  : {a: 1}}". So an UnmarshalJSON method gets the
+//     merged mapping, as in {"a": 1} for "v:\n  ? <<\n  : {a: 1}". An
+//     alias key whose anchor holds the string "<<" keeps its explicit key,
+//     as in "? <<\n: y" for the "? !t *a" of "x: &a <<", and so does a
+//     "<<" under a local tag. Both read as a string. Go-yaml refuses an
+//     anchored "<<" merge key before another entry of its block mapping,
+//     as in "&m <<: {a: 1}\nb: 2", with
+//     "value is not allowed in this context". It refuses such a key after
+//     another entry, as in "b: 2\n&m <<: {a: 1}", with
+//     "non-map value is specified". It refuses an anchored merge key of a
+//     flow mapping with "could not find anchor value". The decoder reads
+//     each of these texts as the document reads it.
 //   - The text that the decoder hands an unmarshaler writes each tag and
 //     anchor of an implicit flow key on the line of the node of the key.
 //     So "{!!str\n  a: x}" gives "{\n  !!str a: x}", and

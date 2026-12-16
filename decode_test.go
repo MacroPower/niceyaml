@@ -41136,14 +41136,13 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 	// secondary scalar tags on a scalar under a `?` in its verbatim form,
 	// because go-yaml refuses the "!!" form there. Go-yaml and an
 	// UnmarshalJSON method read the text as the document reads it. A
-	// "!!merge" tag keeps its "!!" form, which go-yaml refuses, because
-	// go-yaml reads its verbatim form as a "<<" string key. The rows of
-	// such a tag check the refusal of go-yaml in place of its reading. An
-	// UnmarshalJSON method still reads the merge.
+	// "!!merge" tag keeps its "!!" form, because go-yaml reads its
+	// verbatim form as a "<<" string key. Its "<<" key becomes an implicit
+	// key, or takes the colon on its line in a flow collection, so go-yaml
+	// reads the merge.
 	tcs := map[string]struct {
 		input string
 		want  string
-		err   bool
 	}{
 		"plain key": {
 			input: "v:\n  ? !!foo a\n  : x\n",
@@ -41207,48 +41206,39 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 		},
 		"merge tag": {
 			input: "v:\n  ? !!merge <<\n  : {a: 1}\n",
-			want:  "? !!merge <<\n: {a: 1}\n",
-			err:   true,
+			want:  "!!merge <<: {a: 1}\n",
 		},
 		"merge tag above its key": {
 			input: "v:\n  ? !!merge\n    <<\n  : {a: 1}\n",
-			want:  "? \n  !!merge <<\n: {a: 1}\n",
-			err:   true,
+			want:  "!!merge <<: {a: 1}\n",
 		},
 		"merge tag with a comment above its key": {
 			input: "v:\n  ? !!merge # c\n    <<\n  : {a: 1}\n",
-			want:  "? # c\n  !!merge <<\n: {a: 1}\n",
-			err:   true,
+			want:  "# c\n!!merge <<: {a: 1}\n",
 		},
 		"anchored merge key under a merge tag": {
 			input: "v:\n  ? !!merge &m <<\n  : {a: 1}\n",
-			want:  "? &m !!merge <<\n: {a: 1}\n",
-			err:   true,
+			want:  "&m !!merge <<: {a: 1}\n",
 		},
 		"verbatim merge tag": {
 			input: "v:\n  ? !<tag:yaml.org,2002:merge> <<\n  : {a: 1}\n",
-			want:  "? !!merge <<\n: {a: 1}\n",
-			err:   true,
+			want:  "!!merge <<: {a: 1}\n",
 		},
 		"merge tag in a sequence entry": {
 			input: "v:\n  - ? !!merge <<\n    : {a: 1}\n",
-			want:  "- ? !!merge <<\n  : {a: 1}\n",
-			err:   true,
+			want:  "- !!merge <<: {a: 1}\n",
 		},
 		"merge tag before a block mapping": {
 			input: "v:\n  ? !!merge <<\n  :\n    a: 1\n  b: 2\n",
-			want:  "? !!merge <<\n:\n  a: 1\nb: 2\n",
-			err:   true,
+			want:  "!!merge <<:\n  a: 1\nb: 2\n",
 		},
 		"merge tag after a tagged string on its line": {
 			input: "v: {a: !!str <<, ? !!merge <<\n  : {b: 1}}\n",
-			want:  "{a: !!str <<, ? !!merge <<\n  : {b: 1}}\n",
-			err:   true,
+			want:  "{a: !!str <<, ? !!merge <<: {b: 1}}\n",
 		},
 		"merge tag after a tagged string in a flow sequence": {
 			input: "v: [!!str <<, {? !!merge <<\n  : {b: 1}}]\n",
-			want:  "[!!str <<, {? !!merge <<\n  : {b: 1}}]\n",
-			err:   true,
+			want:  "[!!str <<, {? !!merge <<: {b: 1}}]\n",
 		},
 	}
 
@@ -41269,7 +41259,173 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 			var goyaml any
 
 			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
-			if tc.err {
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The scanner reads an explicit "<<" key as a merge key. Go-yaml reads
+	// such a key as a merge key only when the colon follows the "<<" on
+	// its line, so a type that reads text gets the key as an implicit key.
+	// A compact collection on the line of the colon moves to the next line
+	// after its props. A key of a flow mapping keeps its `?`, and its
+	// comments move in front of the "<<". Go-yaml and an UnmarshalJSON
+	// method read the text as the document
+	// reads it. Go-yaml refuses an anchored merge key beside another entry
+	// of its mapping. So the rows of refused check the refusal of go-yaml
+	// in place of its reading. A "<<" string key keeps its explicit key.
+	tcs := map[string]struct {
+		input   string
+		want    string
+		refused bool
+	}{
+		"untagged key": {
+			input: "v:\n  ? <<\n  : {a: 1}\n",
+			want:  "<<: {a: 1}\n",
+		},
+		"anchored key": {
+			input: "v:\n  ? &m <<\n  : {a: 1}\n",
+			want:  "&m <<: {a: 1}\n",
+		},
+		"key under the non-specific tag": {
+			input: "v:\n  ? ! <<\n  : {a: 1}\n",
+			want:  "! <<: {a: 1}\n",
+		},
+		"anchor above the key": {
+			input: "v:\n  ? &m\n    <<\n  : {a: 1}\n",
+			want:  "&m <<: {a: 1}\n",
+		},
+		"comment after the indicator": {
+			input: "v:\n  ? # c\n    <<\n  : {a: 1}\n",
+			want:  "# c\n<<: {a: 1}\n",
+		},
+		"comment line above the colon": {
+			input: "v:\n  ? <<\n  # c\n  : {a: 1}\n",
+			want:  "# c\n<<: {a: 1}\n",
+		},
+		"block mapping below the colon": {
+			input: "v:\n  ? <<\n  :\n    a: 1\n  b: 2\n",
+			want:  "<<:\n  a: 1\nb: 2\n",
+		},
+		"compact mapping on the line of the colon": {
+			input: "v:\n  ? <<\n  : a: 1\n    b: 2\n",
+			want:  "<<:\n  a: 1\n  b: 2\n",
+		},
+		"compact sequence on the line of the colon": {
+			input: "v:\n  ? <<\n  : - {a: 1}\n    - {b: 2}\n",
+			want:  "<<:\n  - {a: 1}\n  - {b: 2}\n",
+		},
+		"tag before a compact mapping": {
+			input: "v:\n  ? <<\n  : !!map a: 1\n",
+			want:  "<<: !!map\n        a: 1\n",
+		},
+		"anchor of the first key of a compact mapping": {
+			input: "v:\n  ? <<\n  : &v a: 1\n    b: 2\n",
+			want:  "<<:\n  &v a: 1\n  b: 2\n",
+		},
+		"tag of the first key of a compact mapping": {
+			input: "v:\n  ? <<\n  : !!str a: 1\n    b: 2\n",
+			want:  "<<:\n  !!str a: 1\n  b: 2\n",
+		},
+		"str tag of an integer key of a compact mapping": {
+			input: "v:\n  ? <<\n  : !!str 1: x\n",
+			want:  "<<:\n  !!str 1: x\n",
+		},
+		"anchor and tag before a compact mapping": {
+			input: "v:\n  ? <<\n  : &v !!map a: 1\n",
+			want:  "<<: &v !!map\n           a: 1\n",
+		},
+		"map tag that a tag directive drops before a compact mapping": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> a: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n<<:\n" + strings.Repeat(" ", 27) + "a: 1\n",
+		},
+		"anchor and a map tag that a tag directive drops before a compact mapping": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  ? <<\n  : &m !<tag:yaml.org,2002:map> a: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n<<: &m\n" + strings.Repeat(" ", 30) + "a: 1\n",
+		},
+		"key in a sequence entry": {
+			input: "v:\n  - ? <<\n    : {a: 1}\n    b: 2\n",
+			want:  "- <<: {a: 1}\n  b: 2\n",
+		},
+		"key of a flow mapping": {
+			input: "v: {? <<\n  : {a: 1}}\n",
+			want:  "{? <<: {a: 1}}\n",
+		},
+		"comment line above the colon of a flow key": {
+			input: "v: {? <<\n  # c\n  : {a: 1}}\n",
+			want:  "{? # c\n  <<: {a: 1}}\n",
+		},
+		"comments on both sides of a flow key": {
+			input: "v: {? # a\n  <<\n  # c\n  : {a: 1}}\n",
+			want:  "{? # a\n  # c\n  <<: {a: 1}}\n",
+		},
+		"comment that holds a merge key in a flow key": {
+			input: "v: {? <<\n  # see <<\n  : {a: 1}}\n",
+			want:  "{? # see <<\n  <<: {a: 1}}\n",
+		},
+		"flow key under a merge tag with a comment above the colon": {
+			input: "v: {? !!merge <<\n  # c\n  : {a: 1}}\n",
+			want:  "{? # c\n  !!merge <<: {a: 1}}\n",
+		},
+		"flow key with crlf line breaks": {
+			input: "v: {? <<\r\n  # c\r\n  : {a: 1}}\r\n",
+			want:  "{? # c\r\n  <<: {a: 1}}\r\n",
+		},
+		"anchored key before another entry": {
+			input:   "v:\n  ? &m <<\n  : {a: 1}\n  b: 2\n",
+			want:    "&m <<: {a: 1}\nb: 2\n",
+			refused: true,
+		},
+		"anchored key after another entry": {
+			input:   "v:\n  b: 2\n  ? &m <<\n  : {a: 1}\n",
+			want:    "b: 2\n&m <<: {a: 1}\n",
+			refused: true,
+		},
+		"alias key of a string": {
+			input: "x: &a <<\nv:\n  ? !t *a\n  : y\n",
+			want:  "? <<\n: y\n",
+		},
+		"string key under a local tag": {
+			input: "v:\n  ? !t <<\n  : {a: 1}\n",
+			want:  "? !t <<\n: {a: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
+			if tc.refused {
 				require.Error(t, err)
 			} else {
 				require.NoError(t, err)
