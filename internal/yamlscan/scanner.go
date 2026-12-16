@@ -1291,7 +1291,11 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		s.progressColumn(ctx, 1)
 	} else if s.isNewLineChar(c) {
 		ctx.addBuf(c)
-		state.updateSpaceOnlyIndentColumn(s.column - 1)
+		// niceyaml: record the spaces and the first tab of the line, not
+		// the runes before the line break. Upstream records s.column - 1,
+		// which counts a tab as a space and, after a "\r", counts the
+		// "\r" too.
+		state.endLeadingLine()
 		state.updateNewLineState()
 		s.progressLine(ctx)
 		if ctx.next() {
@@ -1303,6 +1307,9 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 			}
 		}
 	} else if s.isFirstCharAtLine && c == ' ' {
+		// niceyaml: count each space of a line before the first content
+		// line, spaces after a tab included.
+		state.addLineSpace()
 		state.addIndent(ctx, s.column)
 		s.progressColumn(ctx, 1)
 	} else if s.tabInIndent(state, c) {
@@ -1315,6 +1322,7 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		s.progressColumn(ctx, 1)
 		return err
 	} else if c == '\t' && !state.isIndentColumn(s.column) {
+		state.addLineTab(s.column) // niceyaml: record the first tab of a leading line.
 		ctx.addBufWithTab(c)
 		s.progressColumn(ctx, 1)
 	} else {

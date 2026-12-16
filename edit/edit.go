@@ -100,6 +100,8 @@ var (
 	// line of a quoted scalar that does not pass the indent of the block
 	// node that holds the scalar, as in "x: 'y\nz'", or with a block scalar
 	// header that does not pass that indent, as in "x:\n|\n y". So does
+	// YAML of a marshaler with a leading blank line of a block scalar with
+	// more spaces than its first content line, as in "|\n   \n  foo\n". So does
 	// YAML of a marshaler with a plain implicit key of a flow sequence on a line below
 	// its tag or anchor, as in "[&x\na: b]", or with a "#" that no white
 	// space precedes outside a plain scalar, as in "[a,#c]". So does YAML of

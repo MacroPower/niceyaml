@@ -5080,6 +5080,126 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: stringtest.LinesLF("a: |", "  [b}"),
 			want:  []bool{false},
 		},
+		// YAML refuses a leading blank line of a block scalar that holds
+		// more spaces than the first content line.
+		"literal block with a leading blank line one space past its content": {
+			input: "a: |\n   \n  foo\n",
+			want:  []bool{true},
+		},
+		"folded block with a leading blank line one space past its content": {
+			input: "a: >\n   \n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block in a sequence with a leading blank line one space past its content": {
+			input: "- |\n   \n  foo\n",
+			want:  []bool{true},
+		},
+		"strip literal block with a leading blank line one space past its content": {
+			input: "a: |-\n   \n  foo\n",
+			want:  []bool{true},
+		},
+		"keep literal block with a leading blank line one space past its content": {
+			input: "a: |+\n   \n  foo\n",
+			want:  []bool{true},
+		},
+		"nested literal block with a leading blank line one space past its content": {
+			input: "a:\n  b: |\n     \n    foo\n",
+			want:  []bool{true},
+		},
+		"root literal block with a leading blank line one space past its content": {
+			input: "--- |\n \nfoo\n",
+			want:  []bool{true},
+		},
+		"root literal block with a leading blank line one space past a content rune that ends the text": {
+			input: "--- |\n  \n x",
+			want:  []bool{true},
+		},
+		"literal block with a long leading blank line above an empty line": {
+			input: "a: |\n    \n\n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a long leading blank line above a short one": {
+			input: "a: |\n    \n  \n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a crlf leading blank line one space past its content": {
+			input: "a: |\r\n   \r\n  foo\r\n",
+			want:  []bool{true},
+		},
+		"literal block with a crlf long leading blank line above an empty line": {
+			input: "a: |\r\n    \r\n\r\n  foo\r\n",
+			want:  []bool{true},
+		},
+		"literal block with a long leading blank line above a tab line": {
+			input: "a: |\n   \n  \t\n  foo\n",
+			want:  []bool{true},
+		},
+		// YAML reads a leading line with a tab as the first content line,
+		// so the spaces that open it set the indent. The scanner takes the
+		// indent from the next line, and it drops the spaces of a leading
+		// line. So it refuses a tab line that does not open with the
+		// content indent, and a leading line from there on with more
+		// spaces than that indent, where it would read a wrong value.
+		"literal block with a tab line past its content": {
+			input: "a: |\n   \t\n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line short of its content": {
+			input: "a: |\n \t\n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a crlf tab line short of its content": {
+			input: "a: |\r\n \t\r\n  foo\r\n",
+			want:  []bool{true},
+		},
+		"literal block with a two-tab line short of its content": {
+			input: "a: |\n \t\t\n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line short of its content that holds a space": {
+			input: "a: |\n \t \t\n  foo\n",
+			want:  []bool{true},
+		},
+		"folded block with a tab line short of its content that holds a space": {
+			input: "a: >\n \t \t\n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line short of its deeper content": {
+			input: "a: |\n  \t\n    foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a short tab line below a tab line": {
+			input: "a: |\n  \t\n \t\n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line short of a content rune that ends the text": {
+			input: "a: |\n \t\n  f",
+			want:  []bool{true},
+		},
+		"literal block with a long blank line below a tab line": {
+			input: "a: |\n  \t\n   \n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a longer blank line below a tab line": {
+			input: "a: |\n  \t\n    \n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line that ends in a space": {
+			input: "a: |\n  \t \n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line that holds spaces after the tab": {
+			input: "a: |\n \t  \n  foo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line past content that opens with a tab": {
+			input: "a: |\n   \t\n  \tfoo\n",
+			want:  []bool{true},
+		},
+		"literal block with a tab line short of content that opens with a tab": {
+			input: "a: |\n \t\n  \tfoo\n",
+			want:  []bool{true},
+		},
 		// A comment must follow white space or open a line. The go-yaml
 		// lexer reads a "#" right after a flow indicator, a closing quote,
 		// or the ":" of a JSON-like key as a comment, and the Source

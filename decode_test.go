@@ -14980,6 +14980,55 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "- b\n  -c\n  d",
 			want:  []any{"b -c d"},
 		},
+		// Controls: the copy keeps these readings of leading blank lines
+		// and tab lines of a block scalar, which YAML gives too.
+		"literal block with a leading blank line as long as its content": {
+			input: "a: |\n  \n  foo\n",
+			want:  map[string]any{"a": "\nfoo\n"},
+		},
+		"literal block with a long leading blank line before a key": {
+			input: "a: |\n   \nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"literal block with only a long blank line": {
+			input: "a: |\n   \n",
+			want:  map[string]any{"a": ""},
+		},
+		"literal block with an indentation indicator and a long blank line": {
+			input: "a: |2\n   \n  foo\n",
+			want:  map[string]any{"a": " \nfoo\n"},
+		},
+		"literal block with a leading blank line that holds a tab": {
+			input: "a: |\n  \t\n  foo\n",
+			want:  map[string]any{"a": "\t\nfoo\n"},
+		},
+		"literal block with a crlf leading blank line that holds a tab": {
+			input: "a: |\r\n  \t\r\n  foo\r\n",
+			want:  map[string]any{"a": "\t\nfoo\n"},
+		},
+		"literal block with a leading blank line that holds two tabs": {
+			// Go-yaml counts each tab as a space and refuses the block.
+			input: "a: |\n  \t\t\n  foo\n",
+			want:  map[string]any{"a": "\t\t\nfoo\n"},
+		},
+		"literal block with a leading tab line above content that opens with a tab": {
+			input: "a: |\n  \t\n  \tfoo\n",
+			want:  map[string]any{"a": "\t\n\tfoo\n"},
+		},
+		"literal block with a crlf leading tab line above content that opens with a tab": {
+			input: "a: |\r\n  \t\r\n  \tfoo\r\n",
+			want:  map[string]any{"a": "\t\n\tfoo\n"},
+		},
+		"root literal block with a tab line above content that opens with a tab": {
+			// Go-yaml refuses a tab in column 1 of a root block. The copy
+			// reads the tab line at the content indent.
+			input: "|\n\t\n\tx\n",
+			want:  "\t\n\tx\n",
+		},
+		"literal block with two leading tab lines at its content indent": {
+			input: "a: |\n  \t\n  \t\n  foo\n",
+			want:  map[string]any{"a": "\t\n\t\nfoo\n"},
+		},
 		"plain scalar with a dash line that ends with a tab": {
 			// Go-yaml reads the rest of a plain scalar after a line that
 			// opens with "-" as a folded block, so it keeps the tab and
@@ -15087,7 +15136,7 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "  \nx"},
 		},
 		"root literal block with a blank line as wide as a content rune that ends the text": {
-			input: "--- |\n  \n x",
+			input: "--- |\n \n x",
 			want:  "\nx",
 		},
 		"literal block with a wide blank line and a space that ends the text": {

@@ -456,6 +456,23 @@ import (
 //     "]", or "}", a closing quote, or the ":" of a JSON-like key. The
 //     lexer reads a comment there. So the decode of "[a,#c\n]" and of
 //     "key: \"v\"#c" fails.
+//   - A block scalar without an indentation indicator refuses a leading
+//     blank line that holds more spaces than its first content line. The
+//     lexer counts every rune of that line, tabs included, and refuses the
+//     line only when it holds two or more runes more than the content. It
+//     checks only the last leading blank line. So yaml.Unmarshal reads
+//     "a: |\n   \n  foo\n" as {a: "\nfoo\n"}. The copy makes an invalid
+//     token of the blank line and the first rune of the content.
+//   - YAML reads a leading line of a block scalar that holds a tab as the
+//     first content line, so the spaces that open that line set the
+//     indent. The copy and the lexer take the indent from the next line.
+//     So the copy refuses a leading line with a tab that does not open
+//     with the indent of the first content line. It also refuses each
+//     leading line from there on that holds more spaces than that indent.
+//     The lexer reads "a: |\n \t\n  foo\n" with the value "\t\nfoo\n",
+//     where YAML reads "\t\n foo\n". The lexer counts a tab as a space, so
+//     it refuses "a: |\n  \t\t\n  foo\n", and the copy reads the value
+//     "\t\t\nfoo\n".
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

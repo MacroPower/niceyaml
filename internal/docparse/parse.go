@@ -432,6 +432,14 @@ const FlowKeyMessage = `a "?" in a flow collection cannot stand right before ","
 // token with this message.
 const SplitKeyMessage = "an implicit key of a flow sequence cannot stand below its tag or anchor"
 
+// SpaceOnlyIndentMessage is the message of the [*yaml.SyntaxError] of a
+// block scalar with a leading blank line that holds more spaces than its
+// first content line, as in "a: |\n   \n  foo\n". YAML refuses such a
+// line. [tokens.Tokenize] reports the blank lines and the first rune of
+// the content as an invalid token with this message. It matches the
+// message of go-yaml's scanner, which refuses only some of those texts.
+const SpaceOnlyIndentMessage = "invalid number of indent is specified after space only"
+
 // FlowValueKeyMessage is the message of the [*yaml.SyntaxError] of an
 // implicit key in the value of a flow mapping entry. YAML does not let such
 // a value hold a key. [tokens.Tokenize] reports a plain value and its ":"

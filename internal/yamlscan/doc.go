@@ -634,6 +634,27 @@
 //     "\r" and the "\n" as two line breaks. So it reads "a: \"b\r\n  c\""
 //     as {a: "b\nc"} and "a: 'b\r\n\r\n  c'" as {a: "b\n\n\nc"}. The copy
 //     reads them as {a: "b c"} and {a: "b\nc"}.
+//   - A block scalar without an indentation indicator refuses a leading
+//     blank line that holds more spaces than its first content line, as
+//     YAML refuses it. Go-yaml counts every rune before the line break,
+//     tabs included, and refuses the line only when it holds two or more
+//     runes more than the content. It checks only the last leading blank
+//     line. So go-yaml reads "a: |\n   \n  foo\n" and
+//     "a: |\n    \n\n  foo\n" as {a: "\nfoo\n"} and {a: "\n\nfoo\n"}, and
+//     the copy refuses both.
+//   - YAML reads a leading line of a block scalar that holds a tab as the
+//     first content line, so the spaces that open that line set the
+//     indent. The copy and go-yaml take the indent from the next line,
+//     and they drop the spaces of each leading line. So the copy refuses
+//     a leading line with a tab that does not open with the indent of the
+//     first content line. It also refuses each leading line from there on
+//     that holds more spaces than that indent, spaces after a tab
+//     included. All three read "a: |\n  \t\n  foo\n" as {a: "\t\nfoo\n"}.
+//     Go-yaml reads "a: |\n \t\n  foo\n" as {a: "\t\nfoo\n"} and
+//     "a: |\n  \t\n   \n  foo\n" as {a: "\t\n\nfoo\n"}. YAML reads
+//     {a: "\t\n foo\n"} and {a: "\t\n \nfoo\n"}, and the copy refuses
+//     both. Go-yaml counts a tab as a space, so it refuses
+//     "a: |\n  \t\t\n  foo\n", and the copy reads {a: "\t\t\nfoo\n"}.
 //
 // # Sync
 //

@@ -5892,6 +5892,69 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\r\n"},
 			},
 		},
+		"leading blank line with one space more than the block content": {
+			input: "a: |\n   \n  foo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, "   \n  f"},
+				{token.StringType, "oo\n"},
+			},
+		},
+		"leading blank line with more spaces above a shorter blank line": {
+			input: "a: |\n    \n\n  foo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, "    \n\n  f"},
+				{token.StringType, "oo\n"},
+			},
+		},
+		"leading tab line with fewer spaces than the block content": {
+			input: "a: |\n \t\n  foo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.InvalidType, " \t\n  f"},
+				{token.StringType, "oo\n"},
+			},
+		},
+		// Control: a leading tab line that opens with the content indent
+		// stays in the block.
+		"leading tab line at the block content indent": {
+			input: "a: |\n  \t\n  foo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  \t\n  foo\n"},
+			},
+		},
+		// Control: a leading tab line that opens with the content indent
+		// stays in the block when the content line opens with a tab too.
+		"leading tab line above content that opens with a tab": {
+			input: "a: |\n  \t\n  \tfoo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  \t\n  \tfoo\n"},
+			},
+		},
+		// Control: a leading blank line with as many spaces as the content
+		// stays in the block.
+		"leading blank line with as many spaces as the block content": {
+			input: "a: |\n  \n  foo\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  \n  foo\n"},
+			},
+		},
 		"block scalar header in column 1 under a key": {
 			input: "a:\n|\n",
 			want: []tok{

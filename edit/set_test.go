@@ -1840,6 +1840,56 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes an implicit key of a flow sequence on a line below its tag or anchor " +
 				"at 2:3 of that YAML, which YAML does not allow",
 		},
+		"YAML marshaler that writes a block scalar with a leading blank line past its content": {
+			// Go-yaml's parser reads "\nfoo\n". YAML refuses a leading blank
+			// line with more spaces than the first content line, so the
+			// problem is the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("|", "   ", "  foo")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a leading blank line of a block scalar with more spaces than its " +
+				"first content line at 3:3 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a block scalar with a long leading blank line above a short one": {
+			// Go-yaml's parser checks only the last leading blank line.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("|", "    ", "", "  foo")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a leading blank line of a block scalar with more spaces than its " +
+				"first content line at 4:3 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a block scalar with a leading blank line that go-yaml refuses": {
+			// Go-yaml's parser refuses this text too, and the problem is still
+			// the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("|", "    ", "  foo")),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a leading blank line of a block scalar with more spaces than its " +
+				"first content line at 3:3 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a block scalar with a leading blank line as long as its content": {
+			// Control: YAML allows the blank line.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("|", "  ", "  foo")),
+			want:   stringtest.LinesLF("a: 1", "b: |", "  ", "  foo"),
+		},
+		"YAML marshaler that writes a block scalar with a leading tab line short of its content": {
+			// YAML takes the indent from the tab line and reads "\t\n foo\n".
+			// The scanner takes the indent from the next line, so the problem
+			// is the engine's, not the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler(stringtest.LinesLF("|", " \t", "  foo")),
+			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes: a leading line of a block scalar with a tab must open with the " +
+				"indent of the first content line, and each leading line from there on must not hold more " +
+				"spaces at 3:3 of that YAML",
+			engine: true,
+		},
 		// YAML keeps an implicit key of a flow collection and its ":" on one
 		// line, outside the key of a flow mapping entry, so the problem of each
 		// of these texts is the marshaler's.

@@ -349,7 +349,9 @@ type payload struct {
 // node that holds the scalar, as in "x: 'y\nz'", and a block scalar header
 // that does not pass that indent, as in "x:\n|\n y". So does a plain implicit
 // key of a flow sequence on a line below its tag or anchor, as in
-// "[&x\na: b]". So does a "#" that no white space precedes outside a plain
+// "[&x\na: b]", and a leading blank line of a block scalar with more
+// spaces than its first content line, as in "|\n   \n  foo\n". So does a
+// "#" that no white space precedes outside a plain
 // scalar, as in "[a,#c]", because YAML opens a comment only after white
 // space. So does a verbatim tag that does not match the production
 // "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x, y]", or that

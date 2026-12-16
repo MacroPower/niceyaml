@@ -1321,6 +1321,73 @@ func TestParse_SplitKey(t *testing.T) {
 	}
 }
 
+func TestParse_SpaceOnlyIndent(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the token that the failure binds at, or
+		// nil when the text parses.
+		at *position.Position
+		// Whether the failure names a leading line with a tab, whose
+		// message is not SpaceOnlyIndentMessage.
+		tabLine bool
+	}{
+		"blank line with one space more than the content": {
+			input: stringtest.LinesLF("a: |", "   ", "  foo"),
+			at:    new(position.New(2, 2)),
+		},
+		"long blank line above a short one": {
+			input: stringtest.LinesLF("a: |", "    ", "", "  foo"),
+			at:    new(position.New(3, 2)),
+		},
+		"blank line as long as the content": {
+			input: stringtest.LinesLF("a: |", "  ", "  foo"),
+		},
+		// YAML takes the indent from the tab line and reads "\t\n foo\n",
+		// so YAML does not refuse the text.
+		"tab line with fewer spaces than the content": {
+			input:   stringtest.LinesLF("a: |", " \t", "  foo"),
+			at:      new(position.New(2, 2)),
+			tabLine: true,
+		},
+		"long blank line below a tab line": {
+			input:   stringtest.LinesLF("a: |", "  \t", "   ", "  foo"),
+			at:      new(position.New(3, 2)),
+			tabLine: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+
+			if tc.tabLine {
+				assert.NotEqual(t, docparse.SpaceOnlyIndentMessage, syntaxErr.Message)
+			} else {
+				assert.Equal(t, docparse.SpaceOnlyIndentMessage, syntaxErr.Message)
+			}
+
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
 func TestParse_FlowKey(t *testing.T) {
 	t.Parallel()
 
