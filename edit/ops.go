@@ -129,8 +129,10 @@ var basicKinds = map[reflect.Kind]reflect.Type{
 
 // newKeyArg returns the key of a SetKey whose argument is v, a [KeyValue].
 // A typed key takes the text that go-yaml's encoder writes for its value as
-// the key of a map. The parse of that text must read back the kind of the
-// value, as [readsBack] checks for a Set.
+// the key of a map. The parse of niceyaml of that text must take it, and
+// the message of a refusal names the reader that refuses it, as [refuser]
+// names it. The parse must read back the kind of the value, as [readsBack]
+// checks for a Set.
 //
 //nolint:contextcheck // The encode of a basic value runs no marshaler, so it reads no context.
 func newKeyArg(v reflect.Value) keyArg {
@@ -150,7 +152,8 @@ func newKeyArg(v reflect.Value) keyArg {
 
 	enc, err := encodedDoc(string(data))
 	if err != nil {
-		k.err = fmt.Errorf("%w writes text that go-yaml's parser refuses: %s", errEncoder, refusal(err, "that text"))
+		k.err = fmt.Errorf("%w writes text that %s refuses: %s", errEncoder, refuser(err),
+			refusal(err, "that text"))
 
 		return k
 	}
@@ -169,7 +172,7 @@ func newKeyArg(v reflect.Value) keyArg {
 	}
 
 	if key == nil {
-		k.err = fmt.Errorf("%w writes the key %s as text that go-yaml's parser does not read as a key",
+		k.err = fmt.Errorf("%w writes the key %s as text that the parser of niceyaml does not read as a key",
 			errEncoder, cut(k.name))
 
 		return k

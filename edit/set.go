@@ -281,22 +281,24 @@ type payload struct {
 // that it reaches.
 //
 // The model of the Apply holds the node that the encoder makes for v, and
-// the text holds what go-yaml's parse of the encode reads. Set fails with
-// [ErrEngine] at its place when the parse reads a scalar of v as a value of
-// another kind. The encode writes each float with an exponent with a decimal
-// point, so the float 1000000 writes as 1.0e+06, which reads back as the
-// float. Go-yaml's encoder writes a key whose node is a collection, such as
-// an array, a struct, or a go-yaml MapItem, as an explicit key. Such a key
-// does not read back as the key, so it fails the Set the same way, before
-// the encode. A key whose encode fails, such as a key whose MarshalYAML
-// method returns an error, fails the encode with that error, which matches
-// ErrValue. A text of the encode that go-yaml's parser or decoder refuses
-// fails the Set with ErrEngine. The message of each of these ErrEngine
-// problems names go-yaml. The encoder quotes a string key that YAML reads
-// as a << merge key or as an explicit key, so the parse reads such a key as
-// the string. Set does not recover a panic, such as a panic of a
-// marshaler of v or of go-yaml's encoder. The panic unwinds through the
-// [Func], and [Doc.Apply] fails with it at the place of the call.
+// the text holds what the parse of niceyaml of the encode reads. Set fails
+// with [ErrEngine] at its place when the parse reads a scalar of v as a
+// value of another kind. The encode writes each float with an exponent with
+// a decimal point, so the float 1000000 writes as 1.0e+06, which reads back
+// as the float. Go-yaml's encoder writes a key whose node is a collection,
+// such as an array, a struct, or a go-yaml MapItem, as an explicit key. Such
+// a key does not read back as the key, so it fails the Set the same way,
+// before the encode. A key whose encode fails, such as a key whose
+// MarshalYAML method returns an error, fails the encode with that error,
+// which matches ErrValue. A text of the encode that the tokenizer or the
+// parser of niceyaml refuses fails the Set with ErrEngine, and so does one
+// that go-yaml's decoder refuses. The message names the reader that refuses
+// the text. The message of each other ErrEngine problem of the encode names
+// go-yaml. The encoder quotes a string key that YAML reads as a << merge key
+// or as an explicit key, so the parse reads such a key as the string. Set
+// does not recover a panic, such as a panic of a marshaler of v or of
+// go-yaml's encoder. The panic unwinds through the [Func], and [Doc.Apply]
+// fails with it at the place of the call.
 //
 // Before the encode, Set reads v as go-yaml's encoder reads it. It calls
 // each MarshalYAML method of v that the encoder calls, and reads what the

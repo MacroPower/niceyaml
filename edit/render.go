@@ -88,11 +88,12 @@ type renderedHeader struct {
 // alone, as [Doc.flowRun] describes. Each other scalar keeps the text of
 // the encode, such as the plain timestamp of a [time.Time]. The model holds
 // the value that go-yaml's encoder meant, as the node of the encode holds
-// it, and the text holds what go-yaml's parse of the encoded text reads.
-// When the two differ, render returns an error that matches errEncoder.
-// So does a refusal of go-yaml's parser of the encoded text. So does a
-// byte order mark there, as [Doc.valueMisread] finds it. So do
-// line breaks of both kinds in the encoded text where the YAML of no
+// it, and the text holds what the parse of niceyaml of the encoded text
+// reads. When the two differ, render returns an error that matches
+// errEncoder. So does a refusal of the encoded text by the tokenizer or the
+// parser of niceyaml, which the message names as [refuser] names it. So
+// does a byte order mark there, as [Doc.valueMisread] finds it. So do line
+// breaks of both kinds in the encoded text where the YAML of no
 // marshaler of v holds both. The encoder wrote them then, as it writes the
 // header of a block scalar of "\r\n" lines with a "\n". After those
 // checks, the finder reads the text, and the rendered value holds the
@@ -129,8 +130,8 @@ func render(
 
 	enc, err := encodedDoc(string(data))
 	if err != nil {
-		return rendered{refused: refused}, goyamlProblem("go-yaml's parser refuses the text that go-yaml's "+
-			"encoder writes for the value: %s", refusal(err, "that text"))
+		return rendered{refused: refused}, goyamlProblem("%s refuses the text that go-yaml's encoder writes "+
+			"for the value: %s", refuser(err), refusal(err, "that text"))
 	}
 
 	if f, ok := enc.valueMisread(); ok {
@@ -682,9 +683,9 @@ func readsAs(node ast.Node, text string) bool {
 }
 
 // readsBack returns an error that matches errEncoder when go-yaml's
-// decoder refuses body, go-yaml's parse of the text of an encode, or when
-// body reads a value of another kind than meant holds at its place. Meant
-// is the node that go-yaml's encoder made. The decoder refuses an alias
+// decoder refuses body, the parse of niceyaml of the text of an encode, or
+// when body reads a value of another kind than meant holds at its place.
+// Meant is the node that go-yaml's encoder made. The decoder refuses an alias
 // inside its own anchor, as in "&a !!str *a", whose value has no end.
 // The error names the first scalar of meant that the parse reads so, by
 // the type of its node and its text. For a scalar of the YAML of a
@@ -928,12 +929,13 @@ func misread(meant, body ast.Node) (ast.Node, ast.Node) {
 	return nil, nil
 }
 
-// keyMisread reports whether body, a key of go-yaml's parse of the text of
-// an encode, takes another form than meant, the key that go-yaml's encoder
-// made there. Go-yaml can read the text of a string key as a << merge key
-// or as an explicit key. The kinds of the two decodes compare as [misread]
-// compares them. The keys of the encoder do not hold the strings that a
-// decode reads, as [readsBack] describes, so their strings do not compare.
+// keyMisread reports whether body, a key of the parse of niceyaml of the
+// text of an encode, takes another form than meant, the key that go-yaml's
+// encoder made there. Go-yaml can read the text of a string key as a <<
+// merge key or as an explicit key. The kinds of the two decodes compare as
+// [misread] compares them. The keys of the encoder do not hold the strings
+// that a decode reads, as [readsBack] describes, so their strings do not
+// compare.
 func keyMisread(meant, body ast.Node) bool {
 	if astnode.IsMergeKey(meant) != astnode.IsMergeKey(body) {
 		return true
