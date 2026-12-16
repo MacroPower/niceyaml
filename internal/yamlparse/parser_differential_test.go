@@ -1150,6 +1150,13 @@ var patchedInputs = map[string]patchedInput{
 		parses:  true,
 		rawOnly: true,
 	},
+	// "v:\n- A\n- 1\n- B:\n - 2": the parser inserts the null of the
+	// empty value of "B" without a Prev. The snippet of the error of the
+	// copy shows the lines of the input above the "-" of "2". Go-yaml
+	// shows " null" in their place.
+	"goyaml/326de6e75f001687.yaml": {
+		patch: "329-inserted-token-snippet",
+	},
 }
 
 // parserTokens returns the tokens that [yamlparse.ParseBytes] hands its

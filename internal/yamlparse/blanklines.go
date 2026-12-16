@@ -54,11 +54,12 @@ func bareBlankLines(err error) {
 
 	// Go-yaml's snippet walks the Prev links back from the token of the
 	// error, so the clones follow those links. The parser does not keep
-	// the Prev and Next links of its tokens in step around the implicit
-	// nulls that it adds, as in "\t\n?\n  x\n---\n&a: b". So the Next
-	// links from the first token can miss the token of the error. The
-	// Prev links from that token still reach the first token. Each clone keeps
-	// its Next link, so the snippet reads the same tokens forward.
+	// the Prev and Next links of its tokens in step around the tokens
+	// that it inserts. SkipInsertedTokens repairs the links that the
+	// snippet follows, but the Next links from the first token can still
+	// miss the token of the error. The Prev links from that token reach
+	// the first token. Each clone keeps its Next link, so the snippet
+	// reads the same tokens forward.
 	var errTk, later *token.Token
 
 	reached := false

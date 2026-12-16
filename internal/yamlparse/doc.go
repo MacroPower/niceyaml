@@ -221,12 +221,23 @@
 //     its own number, and it shows the empty line after a line break that
 //     ends the input, as in "   4 | ". Go-yaml shows a tag line or a CRLF
 //     comment line twice and leaves out that empty line.
-//   - The parser appends the null of an empty value after the last token
-//     at times, as for a flow collection without its closing bracket. When
-//     the input ends with a line break, the snippet of an error of
-//     [ParseBytes] shows the text " null" of that null on a line of its own
-//     below the last line of the input. So it shows "2 |  null" below
-//     "1 | [a: " for "[a: \n", where go-yaml shows "1 | [a: null".
+//   - The snippet of an error of [Parse] and of [ParseBytes] shows the
+//     lines of the input around each token that the parser inserts as it
+//     reads the tokens of that call. The parser inserts the implicit null
+//     of an empty node and the value of a tag without content, such as
+//     "!!null", and some of these tokens lack a Prev link. It appends some
+//     nulls at the end of the tokens, as for a flow collection without its
+//     closing bracket. Go-yaml's snippet stops at such a token. It shows
+//     the text of the token, such as " null", in the place of lines of the
+//     input. So go-yaml's ParseBytes shows "3 |  null" above "4 |     b: 1" for
+//     "a:\n  - b: \n  - b: \n    b: 1", and "1 | [a: null" for "[a: \n".
+//     After a failed parse, the copy links the tokens of the snippet past
+//     the inserted tokens. It does not repair a token that an earlier
+//     Parse of the tokens around the tokens of the call inserted. Take the
+//     run "a:" before a document header and the run "b: [" after it. The
+//     package internal/docparse parses "a:" first, so the snippet of the
+//     error in "b: [" shows "1 | a: null" and leaves out the line of the
+//     error.
 //   - [ParseBytes] places an error at a fault inside a quoted scalar, a
 //     tag, or another token at the start of that token, as Parse does.
 //     Go-yaml's lexer places it at the rune of the fault. So ParseBytes

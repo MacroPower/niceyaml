@@ -1,0 +1,24 @@
+--- a/parser.go
++++ b/parser.go
+@@ -48,8 +48,21 @@
+ 	// "\t\na\n: 1". The snippet of the error shows that tab line with
+ 	// the number of the line of the token. bareBlankLines gives the error
+ 	// clones of the tokens without the tabs of those lines.
++	// niceyaml: the parser inserts some tokens without a Prev, such as the
++	// implicit null of an empty node or the value of "!!null". It appends
++	// some nulls at the end of the tokens. The snippet of the error stops
++	// at such a token. It shows the text of the token, such as " null", in
++	// the place of lines of the input. skipInsertedTokens links the tokens
++	// past each inserted token first, so that bareBlankLines follows the
++	// repaired links. The tokens around tokens in the stream of the caller
++	// stand in the input, so Parse keeps them for skipInsertedTokens.
++	var before, after *token.Token
++	if len(tokens) > 0 {
++		before, after = tokens[0].Prev, tokens[len(tokens)-1].Next
++	}
+ 	f, err := parseTokens(tokens, mode, opts)
+ 	if err != nil {
++		skipInsertedTokens(tokens, before, after, err)
+ 		bareBlankLines(err)
+ 		return nil, err
+ 	}

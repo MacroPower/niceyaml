@@ -12014,16 +12014,6 @@ func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
 			want: "[4:3] mapping key \"null\" already defined at [2:3]\n" +
 				"   1 | k:\n   2 |   ? &x\n   3 |   : b\n>  4 |   ? &y\n         ^\n   5 |   : c\n   6 | ",
 		},
-		"colon after an empty key": {
-			input: "x:\n  : a\n  : b\n",
-			want: "[3:3] mapping key \"null\" already defined at [2:3]\n" +
-				">  3 |  null: b\n         ^\n",
-		},
-		"colon after an empty key at the start of the document": {
-			input: ": a\n: b\n",
-			want: "[2:1] mapping key \"null\" already defined at [1:1]\n" +
-				">  2 |  null: b\n       ^\n",
-		},
 		"colon after a key indicator on its line": {
 			input: "? : a\n  b: c\n",
 			want: "[1:3] unexpected scalar value type\n" +
@@ -26203,13 +26193,13 @@ func TestParse_TabBlankLineInErrorSnippet(t *testing.T) {
 		"implicit null off the chain": {
 			input: "\t\n---\n|\n---\n?\n  x\n---\n&a: b\nc: 1\n",
 			want: "[8:1] unexpected key name\n" +
-				"   5 | ?\n   6 |   x\n   7 |  null\n       ^\n",
+				"   5 | ?\n   6 |   x\n   7 | ---\n>  8 | &a: b\n   9 | c\n       ^\n   9 | : 1\n  10 | ",
 			goYAMLParses: true,
 		},
 		"implicit null off the chain near the tab line": {
 			input: "\t\n?\n  x\n---\n&a: b\nc: 1\n",
 			want: "[5:1] unexpected key name\n" +
-				"   2 | ?\n   3 |   x\n   4 |  null\n       ^\n",
+				"   2 | ?\n   3 |   x\n   4 | ---\n>  5 | &a: b\n   6 | c\n       ^\n   6 | : 1\n   7 | ",
 			goYAMLParses: true,
 		},
 		"comment line with comments": {
@@ -26436,5 +26426,286 @@ func TestParseBytes_LineCommentOfAnchorAboveNode(t *testing.T) {
 			assert.Equal(t, tc.want, f.String())
 			assert.Equal(t, tc.comments, commentedNodes(f))
 		})
+	}
+}
+
+func TestParse_InsertedTokenInErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	// The parser inserts some tokens without a Prev, such as the null of
+	// an empty node or the value of a tag without content, as in
+	// "!!null". The token before the inserted token keeps its Next to the
+	// token after it. The snippet of an error walks back from the token
+	// of the error through the Prev links, so it stopped at the inserted
+	// token. It then showed the text of that token, such as " null", in
+	// the place of the lines of the input before it. It also numbered
+	// each later line from the line of the inserted token.
+	//
+	// For an error at the null of an empty key, the snippet showed
+	// " null: b". The parser also appends the null of an empty value at
+	// the end of the tokens at times, as for a flow collection without
+	// its closing bracket. The snippet then showed " null" on a line
+	// below the input. The snippet of the copy shows the lines of the
+	// input around each inserted token.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+	}{
+		"repeated explicit key in a flow mapping": {
+			input: "{\n  ? foo :,\n  ? foo : bar,\n}\n",
+			want: "[3:3] mapping key \"foo\" already defined at [2:3]\n" +
+				"   1 | {\n   2 |   ? foo :,\n>  3 |   ? foo : bar,\n         ^\n   4 | }\n   5 | ",
+		},
+		"empty key after a flow entry": {
+			input: "{a: 1,\n  : \"bar\": c}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n>  2 |   : \"bar\": c}\n           ^\n",
+		},
+		"empty key on each line": {
+			input: "{a: 1,\n  : \"bar\": c,\n  : d}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n>  2 |   : \"bar\": c,\n           ^\n   3 |   : d}\n   4 | ",
+		},
+		"empty key without a value": {
+			input: "{\n  :\n  \"b\": c}\n",
+			want: "[3:3] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {\n   2 |   :\n>  3 |   \"b\": c}\n         ^\n",
+		},
+		"empty key below an empty line": {
+			input: "{a: 1,\n\n   : \"bar\": c}\n",
+			want: "[3:6] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\n   2 | \n>  3 |    : \"bar\": c}\n            ^\n",
+		},
+		"empty key below a comment": {
+			input: "{a: 1, # c\n  : \"bar\": c}\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1, # c\n>  2 |   : \"bar\": c}\n           ^\n",
+		},
+		"empty key before a CRLF": {
+			input: "{a: 1,\r\n  : \"bar\": c}\r\n",
+			want: "[2:5] a value of a flow mapping cannot hold an implicit key\n" +
+				"   1 | {a: 1,\r\n>  2 |   : \"bar\": c}\n           ^\n",
+		},
+		"empty key below a comment before a CRLF": {
+			input: "k: # c\r\n  : v\r\n  w\r\n",
+			want: "[3:3] non-map value is specified\n" +
+				"   1 | k: # c\r\n   2 |   : v\r\n>  3 |   w\n         ^\n",
+		},
+		"key that repeats a key with an empty value": {
+			input: "a: \n? a\n  : |\n x\n",
+			want: "[2:1] mapping key \"a\" already defined at [1:1]\n" +
+				"   1 | a: \n>  2 | ? a\n       ^\n   3 |   : |\n   4 |  x\n   5 | ",
+		},
+		"explicit key after a key with an empty value": {
+			input: "k:\n  a:\n  ? b\n  : |\n x\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 |   a:\n   3 |   ? b\n   4 |   : |\n>  5 |  x\n        ^\n",
+		},
+		"repeated empty key": {
+			input: "x:\n  : a\n  : b\n",
+			want: "[3:3] mapping key \"null\" already defined at [2:3]\n" +
+				"   1 | x:\n   2 |   : a\n>  3 |   : b\n         ^\n",
+		},
+		"repeated empty key at the start of the document": {
+			input: ": a\n: b\n",
+			want: "[2:1] mapping key \"null\" already defined at [1:1]\n" +
+				"   1 | : a\n>  2 | : b\n       ^\n",
+		},
+		"repeated empty explicit key": {
+			input: "x:\n  ?\n  : a\n  ?\n  : b\n",
+			want: "[4:3] mapping key \"null\" already defined at [2:3]\n" +
+				"   1 | x:\n   2 |   ?\n   3 |   : a\n>  4 |   ?\n         ^\n   5 |   : b\n   6 | ",
+		},
+		"plain key before a comment": {
+			input: "- a: # c\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - a: # c\n>  2 |   b\n         ^\n",
+		},
+		"flow sequence key before a comment": {
+			input: "- [a]: # c\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - [a]: # c\n>  2 |   b\n         ^\n",
+		},
+		"flow mapping key before a comment": {
+			input: "- {a: 1}: # c\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - {a: 1}: # c\n>  2 |   b\n         ^\n",
+		},
+		"flow sequence key": {
+			input: "- [a]:\n  b\n",
+			want: "[2:3] non-map value is specified\n" +
+				"   1 | - [a]:\n>  2 |   b\n         ^\n",
+		},
+		"sequence below a key with an empty value": {
+			input: "v:\n- A\n- 1\n- B:\n - 2\n - 3\n",
+			want: "[5:2] value is not allowed in this context\n" +
+				"   2 | - A\n   3 | - 1\n   4 | - B:\n>  5 |  - 2\n        ^\n   6 |  - 3\n   7 | ",
+		},
+		"unclosed flow sequence after an empty value": {
+			input: "[a: \n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [a: \n       ^\n",
+		},
+		"unclosed flow sequence after an empty key and value": {
+			input: "[: \n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [: \n       ^\n",
+		},
+		"unclosed flow mapping after an empty key and value": {
+			input: "{: \n",
+			want: "[1:1] could not find flow mapping end token '}'\n" +
+				">  1 | {: \n       ^\n",
+		},
+		"unclosed flow sequence after an empty value before a comment": {
+			input: "[a: # c\n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [a: # c\n       ^\n",
+		},
+		"unclosed flow sequence after an empty value before a document": {
+			input: "[a: \n---\nb\n",
+			want: "[1:1] sequence end token ']' not found\n" +
+				">  1 | [a: \n       ^\n   2 | ---\n   3 | b\n   4 | ",
+		},
+		"repeated empty key in a sequence": {
+			input: "a:\n  - b: \n  - b: \n    b: 1\n",
+			want: "[4:5] mapping key \"b\" already defined at [3:5]\n" +
+				"   1 | a:\n   2 |   - b: \n   3 |   - b: \n>  4 |     b: 1\n           ^\n",
+		},
+		"null tag before a colon": {
+			input: "!!null\n: 1\n",
+			want: "[2:1] value is not allowed in this context\n" +
+				"   1 | !!null\n>  2 | : 1\n       ^\n",
+		},
+		"null tag in a sequence before a colon": {
+			input: "- !!null\n  : 1\n",
+			want: "[2:3] value is not allowed in this context\n" +
+				"   1 | - !!null\n>  2 |   : 1\n         ^\n",
+		},
+		"str tag before a colon": {
+			input: "a:\n  !!str\n : b\n",
+			want: "[3:2] value is not allowed in this context\n" +
+				"   1 | a:\n   2 |   !!str\n>  3 |  : b\n        ^\n",
+		},
+		"repeated null tag key": {
+			input: "x:\n  !!null : a\n  !!null : b\n",
+			want: "[3:3] mapping key \"null\" already defined at [2:3]\n" +
+				"   1 | x:\n   2 |   !!null : a\n>  3 |   !!null : b\n         ^\n",
+		},
+		"unclosed nested flow sequence after an empty value": {
+			input: "a:\n  - [b: \n",
+			want: "[2:5] sequence end token ']' not found\n" +
+				"   1 | a:\n>  2 |   - [b: \n           ^\n",
+		},
+		"empty explicit key before a document": {
+			input: "?\n---\n  - b:\n*x: 1\n",
+			want: "[4:1] value is not allowed in this context\n" +
+				"   1 | ?\n   2 | ---\n   3 |   - b:\n>  4 | *x: 1\n       ^\n",
+		},
+		"empty explicit key and sequence entry before a document": {
+			input: "?\n- \n---\n}\n  b: 2\n",
+			want: "[4:1] unexpected key name\n" +
+				"   1 | ?\n   2 | - \n   3 | ---\n>  4 | }\n   5 |   b: 2\n       ^\n",
+		},
+		"empty explicit key and sequence entry before an anchor": {
+			input: "?\n-\n---\n&a: b\n  : b\n",
+			want: "[5:3] value is not allowed in this context\n" +
+				"   2 | -\n   3 | ---\n   4 | &a: b\n>  5 |   : b\n         ^\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				_, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
+				require.Error(t, err)
+				assert.Equal(t, tc.want, err.Error())
+
+				_, err = yamlparse.ParseBytes([]byte(tc.input), mode)
+				require.Error(t, err)
+				assert.Equal(t, tc.want, err.Error())
+
+				// Go-yaml reads "- a: # c\n  b" without an error.
+				_, err = parser.Parse(yamlscan.Tokenize(tc.input), parser.Mode(mode))
+				if err != nil {
+					assert.NotEqual(t, tc.want, err.Error())
+				}
+			})
+		}
+	}
+}
+
+func TestParse_InsertedTokenInErrorSnippetOfRun(t *testing.T) {
+	t.Parallel()
+
+	// The package internal/docparse parses each run of documents of a
+	// stream as a part of the tokens of the stream. The tokens around the
+	// run are not tokens that the parser inserts. So the snippet of an
+	// error in the run shows the lines of the documents around it, and the
+	// links between the run and those tokens stay as they were. Each case
+	// parses only the run of the error. An earlier parse of the run before
+	// can leave an inserted null there, and the snippet then stops at it.
+	tcs := map[string]struct {
+		input string
+		// The text of the error.
+		want string
+		// Whether the run ends before the document header. Otherwise it
+		// starts at the header.
+		before bool
+	}{
+		"unclosed flow sequence before a document": {
+			input:  "a: [\n---\nb: 1\nc: 2\n",
+			before: true,
+			want: "[1:4] sequence end token ']' not found\n" +
+				">  1 | a: [\n          ^\n   2 | ---\n   3 | b: 1\n   4 | c: 2\n   5 | ",
+		},
+		"bad indent before a document": {
+			input:  "a: 1\n  b: 2\n---\nc: 3\n",
+			before: true,
+			want: "[1:4] mapping value is not allowed in this context\n" +
+				">  1 | a: 1\n   2 |   b: 2\n          ^\n   3 | ---\n   4 | c: 3\n   5 | ",
+		},
+		"unclosed flow sequence after a document": {
+			input: "a\n---\nb: [\n",
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | a\n   2 | ---\n>  3 | b: [\n          ^\n",
+		},
+	}
+
+	modes := map[string]yamlparse.Mode{
+		"without comments": 0,
+		"with comments":    yamlparse.ParseComments,
+	}
+
+	for name, tc := range tcs {
+		for modeName, mode := range modes {
+			t.Run(name+" "+modeName, func(t *testing.T) {
+				t.Parallel()
+
+				tks := yamlscan.Tokenize(tc.input)
+				header := slices.IndexFunc(tks, func(tk *token.Token) bool {
+					return tk.Type == token.DocumentHeaderType
+				})
+				require.Positive(t, header)
+
+				run := tks[header:]
+				if tc.before {
+					run = tks[:header]
+				}
+
+				_, err := yamlparse.Parse(run, mode)
+				require.Error(t, err)
+				assert.Equal(t, tc.want, err.Error())
+				assert.Same(t, tks[header], tks[header-1].Next)
+				assert.Same(t, tks[header-1], tks[header].Prev)
+			})
+		}
 	}
 }
