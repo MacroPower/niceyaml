@@ -672,3 +672,39 @@ func BenchmarkNode_Decode_TextOfFlowSequence(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkNode_Decode_TextOfFlowMapping decodes a long flow mapping into
+// a value that decodes itself from text, so the decoder writes the text
+// of the mapping for that value. The decoder adds each pair to the text
+// without a copy of the pairs before it. So the time and the memory per
+// pair stay flat as the mapping grows.
+func BenchmarkNode_Decode_TextOfFlowMapping(b *testing.B) {
+	for _, count := range []int{1000, 4000, 16000} {
+		var pairs strings.Builder
+
+		for i := range count {
+			fmt.Fprintf(&pairs, "k%d: 1, ", i)
+		}
+
+		doc := yamltest.FirstDocument(
+			b,
+			"v: {"+pairs.String()+"z: 1}\n",
+			yamltest.NoSizeLimits()...,
+		)
+
+		b.Run(fmt.Sprintf("entries_%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := doc.Decode[struct {
+					V rawText `yaml:"v"`
+				}](b.Context())
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			yamltest.ReportTimePer(b, count, "entry")
+		})
+	}
+}

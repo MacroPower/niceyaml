@@ -5127,17 +5127,24 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 	} else {
 		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
 	}
+	// niceyaml: the text of each pair goes to the end of a builder. So the
+	// formatter does not copy the text that it wrote before the pair. The
+	// comma and the pair of a flow mapping read only the end of that text,
+	// as textEnd gives it.
+	var b strings.Builder
+	b.WriteString(ret)
 	for _, value := range values {
 		if value.CollectEntry != nil {
-			ret += f.entryComma(ret, n, value.CollectEntry)
+			b.WriteString(f.entryComma(textEnd(b.String()), n, value.CollectEntry))
 		}
 		if n.IsFlowStyle {
-			ret += f.formatFlowMappingEntry(ret, value, flowEntryStart(n, value))
+			b.WriteString(f.formatFlowMappingEntry(textEnd(b.String()), value, flowEntryStart(n, value)))
 		} else {
-			f.entryText = ret
-			ret += f.formatMappingValue(value)
+			f.entryText = b.String()
+			b.WriteString(f.formatMappingValue(value))
 		}
 	}
+	ret = b.String()
 	if n.IsFlowStyle {
 		// niceyaml: the foot comment of a flow mapping holds the line
 		// comment after its last ",", as in "{a: 1, # c\n}". The text
@@ -5210,7 +5217,8 @@ func beforeContent(text, brace string) string {
 }
 
 // entryComma writes comma, the "," before a pair of n, a flow mapping.
-// Before is the text that the formatter wrote before comma.
+// Before is the end of the text that the formatter wrote before comma, as
+// textEnd gives it.
 //
 // niceyaml: the parser refuses a comment line before a "," of a flow
 // mapping. So niceyaml leaves such a line out of the tokens that the
@@ -5294,9 +5302,9 @@ func (f *Formatter) closingLineComment(g *ast.CommentGroupNode, start, end *toke
 }
 
 // formatFlowMappingEntry writes n, a pair of a flow mapping, as
-// formatCommentsFirst writes it. Before is the text that the formatter
-// wrote before n, and start is the first token of n, as flowEntryStart
-// finds it.
+// formatCommentsFirst writes it. Before is the end of the text that the
+// formatter wrote before n, as textEnd gives it, and start is the first
+// token of n, as flowEntryStart finds it.
 //
 // niceyaml: the parser refuses a comment line where a flow mapping
 // expects a key. So niceyaml leaves such a line out of the tokens that
