@@ -3946,7 +3946,7 @@ func TestDoc_Apply_Merge(t *testing.T) {
 			fn:     rename("$.m.b", "<<"),
 			engine: true,
 			err: stringtest.JoinLF(
-				`test.yaml:4:3: $.m.b: the edit renames $.m.b to "<<", and go-yaml's parser refuses the edited text: `+
+				`test.yaml:4:3: $.m.b: the edit renames $.m.b to "<<", and the parser of niceyaml refuses the edited text: `+
 					`mapping key "<<" already defined at [3:3]`,
 				`|-- write a key other than "<<"`,
 				"`-- the edit renames $.m.b to \"<<\"",

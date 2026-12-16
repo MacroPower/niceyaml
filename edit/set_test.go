@@ -43,7 +43,7 @@ func TestNode_Set(t *testing.T) {
 	badTagNode, ok := badTagFile.Docs[0].Body.(*ast.TagNode)
 	require.True(t, ok)
 
-	undeclaredHandle := "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b, and go-yaml's parser refuses " +
+	undeclaredHandle := "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b, and the parser of niceyaml refuses " +
 		"the edited text: no %TAG directive declares the tag handle !e!"
 
 	dupFile, err := niceyaml.NewSourceFromString("a: 1\na: 2\n", niceyaml.WithAllowDuplicateKeys(true)).File()

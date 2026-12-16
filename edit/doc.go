@@ -979,8 +979,9 @@
 // It compares a text such as "{<<: *s, a: 2}", which both orders read
 // alike.
 //
-// An Apply that changes the text also parses the edited text with go-yaml's
-// parser, without its comments, as yaml.Unmarshal does. The parse reads each
+// An Apply that changes the text also parses the edited text with the
+// parser of niceyaml, the copy of go-yaml's parser that the Source parses
+// with, without its comments, as yaml.Unmarshal does. The parse reads each
 // explicit key of a flow sequence that lacks its value with a null, as the
 // parse of the Source reads it. So an Apply edits a document that holds
 // "[? A]", a text that yaml.Unmarshal refuses. The parse also reads an
@@ -988,9 +989,11 @@
 // holds the anchor node, as the parse of the Source reads it. So an Apply
 // edits a document that holds "a: !!map &x {b: c}", another text that
 // yaml.Unmarshal refuses. When the parser refuses or panics on the edited
-// text, the Apply fails with ErrEngine. The error names go-yaml's parser
-// and gives its message. The edits read a parse that keeps the comments,
-// and that parse leaves out each comment that makes the parser refuse or
+// text, the Apply fails with ErrEngine. The error names the parser of
+// niceyaml and gives its message. That parser refuses some texts that
+// go-yaml's parser takes, such as "{, a: 1}", so the error does not name
+// go-yaml's parser. The edits read a parse that keeps the comments, and
+// that parse leaves out each comment that makes the parser refuse or
 // misread valid YAML. A refusal of the edited text with its comments does
 // not fail the Apply.
 //
@@ -1054,12 +1057,12 @@
 // The decode of yaml.Unmarshal reads such a text apart from niceyaml, so
 // the check against go-yaml's decoder alone skips it.
 //
-// Below a tag without a value and before a tag that ends the text,
-// go-yaml's lexer places each other token as the tokenizer does. The parse
-// of go-yaml's parser then still reads the tokens of the lexer. It reads
-// the tokenizer's tokens only in a text where the lexer moves, drops, or
-// cuts other tokens, reads a tab after a tag or a name into it, or drops a
-// tab inside a plain scalar from its value. It also reads them where the
+// Below a tag without a value and before a tag that ends the text, go-yaml's
+// lexer places each other token as the tokenizer does. The parse of the
+// parser of niceyaml then still reads the tokens of the lexer. It reads the
+// tokenizer's tokens only in a text where the lexer moves, drops, or cuts
+// other tokens, reads a tab after a tag or a name into it, or drops a tab
+// inside a plain scalar from its value. It also reads them where the
 // lexer reads the rest of a plain scalar as a folded block after a line
 // that opens with "-", as in "a: b\n  -c #x\n". It also reads them where the
 // lexer reads a tab between the words of a directive into one word, as in
@@ -1336,11 +1339,11 @@
 //
 // The checks after the last call test the edited text as a whole, as the
 // Transactions section describes. They test its limits, its decodes, its
-// model, and its parse, and their problems name no call. So when go-yaml's
-// parser refuses the edited text, the problem names no call. A difference
-// from the model that these checks find names the call after which the
-// text first differed, in its message. [Doc.Removals] names each value
-// that it lists as the user's text holds it.
+// model, and its parse, and their problems name no call. So when the parser
+// of niceyaml refuses the edited text, the problem names no call. A
+// difference from the model that these checks find names the call after
+// which the text first differed, in its message. [Doc.Removals] names each
+// value that it lists as the user's text holds it.
 //
 // [WithLabel] gives the edits of one Apply a name for its messages, such
 // as the version of a migration step. Without a label, a message names

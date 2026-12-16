@@ -98,8 +98,8 @@ func (d *Doc) endCall(n *Node, err error) error {
 // check checks the text after the calls of an Apply return. The text must
 // keep the limits of the Source of the user's text, as [Doc.limitProblem]
 // describes. The text must decode, as [Doc.decodeProblem] describes, and
-// go-yaml's parser must take it, as [Doc.parseProblem] describes. It must
-// hold the values of the model of the calls, as [Doc.checkModel]
+// the parser of niceyaml must take it, as [Doc.parseProblem] describes. It
+// must hold the values of the model of the calls, as [Doc.checkModel]
 // describes. Go-yaml's decoder alone must read those values too, as
 // [Doc.ownDecodeProblem] describes.
 // The text of start is the text that the Apply found. The parse of
@@ -144,7 +144,7 @@ func (d *Doc) check(ctx context.Context, start state) error {
 	return d.ownDecodeProblem(ctx, read, start)
 }
 
-// finalParse holds the problem of go-yaml's parse of the current text that
+// finalParse holds the problem of the parse of the current text that
 // [Doc.parseFinal] makes.
 type finalParse struct {
 	// The problem of the parse without the comments of the text, as
@@ -155,7 +155,7 @@ type finalParse struct {
 	tokens token.Tokens
 }
 
-// parseFinal starts go-yaml's parse of the current text when it differs
+// parseFinal starts the parse of the current text when it differs
 // from start, the text before the calls. The parse reads the text with its
 // tail, as the parser reads the document in its file. It leaves out the
 // comments of the text, as yaml.Unmarshal does. It reads the tokens that
@@ -257,8 +257,8 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 }
 
 // parserTokens returns the tokens of text, a text that the tokenizer reads
-// as tks, that go-yaml's parser reads in the check of the text. Those are
-// the tokens of a pass of go-yaml's lexer over text, as yaml.Unmarshal
+// as tks, that the parser of niceyaml reads in the check of the text. Those
+// are the tokens of a pass of go-yaml's lexer over text, as yaml.Unmarshal
 // reads it, when [linesUp] tells that each of them stands at the index of
 // the token of tks that holds its text. The parser then refuses text where
 // yaml.Unmarshal refuses it, as for a token that the lexer misplaces. The
@@ -512,10 +512,12 @@ func blanksToBreak(rest []rune) bool {
 	return false
 }
 
-// parseTokens returns the problem of go-yaml's parse of tks without their
-// comments, or nil when the parser takes tks. The parse of a Source reads
-// the tokens with the same parser, the copy of go-yaml's parser in
-// internal/yamlparse. A panic of the parser comes back as a
+// parseTokens returns the problem of the parse of tks without their
+// comments, or nil when the parser takes tks. The parser is the parser of
+// niceyaml, the copy of go-yaml's parser in internal/yamlparse, and the
+// parse of a Source reads its tokens with that parser too. The copy refuses
+// some texts that go-yaml's parser takes, such as "{, a: 1}", as the doc of
+// internal/yamlparse lists them. A panic of the parser comes back as a
 // [*parserPanicError].
 func parseTokens(tks token.Tokens) error {
 	var err error
@@ -533,8 +535,8 @@ func parseTokens(tks token.Tokens) error {
 	return err //nolint:wrapcheck // The problem of the check names the parser.
 }
 
-// parserPanicError is the error of a panic of go-yaml's lexer or parser on
-// the current text.
+// parserPanicError is the error of a panic of go-yaml's lexer or of the
+// parser of niceyaml on the current text.
 type parserPanicError struct {
 	value any
 }
@@ -1067,15 +1069,15 @@ func (d *Doc) engineAtToken(tk *token.Token, err error) error {
 	return d.engineAtOffset(s.start, s.end-s.start, err)
 }
 
-// parseProblem returns the problem of the current text when go-yaml's
-// parser refuses it, or panics on it, in the parse of final that leaves out
-// the comments. The problem matches [ErrEngine], and it names go-yaml's
-// parser. It binds at the token where the parser refused the text, as
-// [Doc.parsedAt] places it, or at the root for a panic. It returns nil
-// when the parser takes the text. The edits read a parse that keeps the
-// comments, and that parse leaves out each comment that makes the parser
-// refuse or misread valid YAML. So a refusal of the text with its comments
-// does not fail the Apply.
+// parseProblem returns the problem of the current text when the parser of
+// niceyaml refuses it, or panics on it, in the parse of final that leaves
+// out the comments. The problem matches [ErrEngine], and it names the
+// parser of niceyaml, as [parseTokens] runs it. It binds at the token where
+// the parser refused the text, as [Doc.parsedAt] places it, or at the root
+// for a panic. It returns nil when the parser takes the text. The edits
+// read a parse that keeps the comments, and that parse leaves out each
+// comment that makes the parser refuse or misread valid YAML. So a refusal
+// of the text with its comments does not fail the Apply.
 func (d *Doc) parseProblem(final finalParse) error {
 	if final.plain == nil {
 		return nil
@@ -1405,9 +1407,9 @@ func (d *Doc) bindSite(s site, problem func(opts ...niceyaml.ErrorOption) error)
 // The reasons of the problems of [Doc.parseProblem], of [Doc.parse], and
 // of [Doc.decodeProblem].
 var (
-	errRefusedWithoutComments = errors.New("go-yaml's parser refuses the edited text without its comments")
-	errParserRefuses          = errors.New("go-yaml's parser refuses the edited text")
-	errParserPanicked         = errors.New("go-yaml's parser panicked on the edited text")
+	errRefusedWithoutComments = errors.New("the parser of niceyaml refuses the edited text without its comments")
+	errParserRefuses          = errors.New("the parser of niceyaml refuses the edited text")
+	errParserPanicked         = errors.New("the parser of niceyaml panicked on the edited text")
 	errDecoderRefuses         = errors.New("go-yaml's decoder refuses the edited text")
 )
 

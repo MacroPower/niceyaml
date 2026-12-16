@@ -1884,12 +1884,12 @@ func (d *Doc) bug(h *Node, err error) error {
 }
 
 // refusedCall returns err, a problem of the call running, as [Doc.bug]
-// binds it. When go-yaml's parser refuses the text that the call wrote, or
-// panics on it, as [Doc.parse] gives such a problem, the message names the
-// edit and the call first, as the messages of the other problems of a call
-// do. A refusal binds where the parser refuses the text, under the path of
-// its site, and refusedCall returns the options of that place first. It
-// returns nil options for any other place.
+// binds it. When the parser of niceyaml refuses the text that the call
+// wrote, or panics on it, as [Doc.parse] gives such a problem, the message
+// names the edit and the call first, as the messages of the other problems
+// of a call do. A refusal binds where the parser refuses the text, under
+// the path of its site, and refusedCall returns the options of that place
+// first. It returns nil options for any other place.
 func (d *Doc) refusedCall(err error) ([]niceyaml.ErrorOption, error) {
 	if d.callNamed == "" || !errors.Is(err, errParserRefuses) && !errors.Is(err, errParserPanicked) {
 		return nil, err
@@ -1935,9 +1935,9 @@ func (d *Doc) refusedCall(err error) ([]niceyaml.ErrorOption, error) {
 	return at, refused
 }
 
-// callRefusalError is the refusal of go-yaml's parser of the text that the call
-// running wrote, as [Doc.refusedCall] gives it, with what the user can
-// write so that the parser takes the text, or "".
+// callRefusalError is the refusal of the parser of niceyaml of the text
+// that the call running wrote, as [Doc.refusedCall] gives it, with what the
+// user can write so that the parser takes the text, or "".
 type callRefusalError struct {
 	msg, fix string
 }
@@ -1947,9 +1947,9 @@ func (e *callRefusalError) Error() string {
 	return e.msg
 }
 
-// keyRefusalError is the refusal of go-yaml's parser of the text after a rename,
-// which the parser took before it. The parser thus refuses the key that the
-// rename writes, and the fix asks for another key.
+// keyRefusalError is the refusal of the parser of niceyaml of the text
+// after a rename, which the parser took before it. The parser thus refuses
+// the key that the rename writes, and the fix asks for another key.
 type keyRefusalError struct {
 	err error
 	fix string

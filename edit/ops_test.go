@@ -739,7 +739,7 @@ func TestNode_Remove(t *testing.T) {
 			// with the document after it.
 			before: stringtest.LinesLF("- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[1]"),
-			err: "test.yaml:1:3: $[0]: go-yaml's parser refuses the edited text without its comments: " +
+			err: "test.yaml:1:3: $[0]: the parser of niceyaml refuses the edited text without its comments: " +
 				"value is not allowed in this context",
 			engine: true,
 		},
@@ -749,7 +749,7 @@ func TestNode_Remove(t *testing.T) {
 			// without the tab.
 			before: stringtest.LinesLF("- \"q\"\t", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
-			err: "test.yaml:2:3: $[1]: go-yaml's parser refuses the edited text without its comments: " +
+			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
 				"value is not allowed in this context",
 			engine: true,
 		},
@@ -758,7 +758,7 @@ func TestNode_Remove(t *testing.T) {
 			// tokens.
 			before: stringtest.LinesLF("- \"x\t\"", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
-			err: "test.yaml:2:3: $[1]: go-yaml's parser refuses the edited text without its comments: " +
+			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
 				"value is not allowed in this context",
 			engine: true,
 		},
@@ -767,7 +767,7 @@ func TestNode_Remove(t *testing.T) {
 			// break, so the check parses its tokens.
 			before: stringtest.LinesLF("- \"q\ty\" ", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
-			err: "test.yaml:2:3: $[1]: go-yaml's parser refuses the edited text without its comments: " +
+			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
 				"value is not allowed in this context",
 			engine: true,
 		},
@@ -776,7 +776,7 @@ func TestNode_Remove(t *testing.T) {
 			// each token as the tokenizer does, so the check parses its tokens.
 			before: stringtest.LinesLF("- !t", "  0x10: 1", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
-			err: "test.yaml:3:3: $[1]: go-yaml's parser refuses the edited text without its comments: " +
+			err: "test.yaml:3:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
 				"value is not allowed in this context",
 			engine: true,
 		},
@@ -785,7 +785,7 @@ func TestNode_Remove(t *testing.T) {
 			// its "\n", so the check parses its tokens.
 			before: stringtest.LinesCRLF("- \"q\ty\"", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
-			err: "test.yaml:2:3: $[1]: go-yaml's parser refuses the edited text without its comments: " +
+			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
 				"value is not allowed in this context",
 			engine: true,
 		},
@@ -1654,7 +1654,7 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 			want:    `go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type`,
 			details: []string{"report this to the authors of this program", "the edit sets $.a from this value"},
 		},
-		"move whose text go-yaml's parser refuses": {
+		"move whose text the parser of niceyaml refuses": {
 			// The engine wrote the text that the parser refuses, so the
 			// document is not at fault for the refusal. The parser compares
 			// a quoted key and the merge key by their text, so it refuses the
@@ -1663,7 +1663,7 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 			fn: func(_ context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.r2")).Move(paths.MustParse("$.<<.y"))
 			},
-			want: `the edit moves $.r2 to $.<<.y, and go-yaml's parser refuses the edited text: ` +
+			want: `the edit moves $.r2 to $.<<.y, and the parser of niceyaml refuses the edited text: ` +
 				`mapping key "<<" already defined at [3:1]`,
 			details: []string{"report this to the authors of this program", "the edit moves $.r2 to $.<<.y"},
 		},

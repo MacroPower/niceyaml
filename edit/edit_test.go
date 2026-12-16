@@ -10061,7 +10061,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			applies: []edit.Func{move("$.r2", "$.<<.y")},
 			err: stringtest.JoinLF(
-				"test.yaml:1:1: $: v1 moves $.r2 to $.<<.y, and go-yaml's parser refuses the edited text: "+
+				"test.yaml:1:1: $: v1 moves $.r2 to $.<<.y, and the parser of niceyaml refuses the edited text: "+
 					`mapping key "<<" already defined at [3:1]`,
 				"|-- report this to the authors of cafe",
 				"`-- v1 moves $.r2 to $.<<.y",
@@ -10071,7 +10071,7 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			applies: []edit.Func{both(at("$.r0", remove), move("$.r2", "$.<<.y"))},
 			err: stringtest.JoinLF(
-				"test.yaml:2:1: $: v1 moves $.r2 to $.<<.y, and go-yaml's parser refuses the edited text: "+
+				"test.yaml:2:1: $: v1 moves $.r2 to $.<<.y, and the parser of niceyaml refuses the edited text: "+
 					`mapping key "<<" already defined at [2:1]`,
 				"|-- report this to the authors of cafe",
 				"`-- v1 moves $.r2 to $.<<.y",
