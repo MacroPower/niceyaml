@@ -2165,9 +2165,48 @@ func (s *Source) single() (*Node, error) {
 // as the same value. The ":" and the value of a literal or folded block
 // key print as lines of the block. The tree of "? |\n  a\n: v\n" prints
 // "? |\n  a: v\n", which decodes as the key "a: v\n" with a null value.
-// To write a document of the tree, or a node of it that holds the anchor
-// of each of its aliases, as YAML that reads back as the same value,
-// encode it with [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode].
+//
+// The node of an explicit key can be a block mapping, or a block sequence
+// that holds one. The printer writes the ":" of the key after the last
+// node of that mapping, on the same line. It moves the first line of the
+// key two columns right, so "? A" prints as "?   A", but it leaves the
+// later lines of the key at their own columns.
+//
+// Some last nodes take the ":" as text, so the printed tree reads back as
+// a different value without an error. A line comment takes the ":" as
+// comment text, and an anchor without a value takes it into the anchor
+// name. A pair with a plain key and an empty null value gives the ":" to
+// that key. The tree of "? A:\n: v\n" prints "?   A:: v\n", which reads
+// as the key {"A:": v} with a null value.
+//
+// A scalar or flow collection item of a block sequence that starts at or
+// right of the column of the moved key takes the ":" as a pair key. The
+// tree of "? A:\n    - 1\n: v\n" prints "?   A:\n    - 1: v\n", which
+// reads as the key {A: [{1: v}]} with a null value. A Source refuses the
+// printed tree when the item starts left of that column.
+//
+// A block scalar takes the ":" as a line of its block when its lines
+// start right of the column of the moved key. When its lines start at
+// that column, they leave the block. The tree of "? A: |\n    x\n: v\n"
+// prints "?   A: |\n    x: v\n", which reads as the key {A: "", x: v}
+// with a null value. A Source refuses the printed tree when the lines
+// start left of that column.
+//
+// After a line comment, the printer writes some flow collection values on
+// the line below the ":", as it does for a scalar key that holds a line
+// comment. A Source refuses that text too. The tree of
+// "? A: 1 # c\n:\n  [1]\n" prints "?   A: 1 # c:\n  [1]\n".
+//
+// After many other last nodes the line does not parse, so a Source
+// refuses the printed tree. The tree of "? A: 1\n: v\n" prints
+// "?   A: 1: v\n". A quoted key of a pair with an empty null value cannot
+// take the ":", so the tree of "? \"a\":\n: v\n" prints "?   \"a\":: v\n".
+// The tree of "? - a:\n     [1]\n" prints "?   - a:\n     [1]:\n".
+//
+// To write the tree as YAML that reads back as the same value, encode it
+// with [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]. Encode takes
+// a document of the tree, or a node of the tree that holds the anchor of
+// each of its aliases.
 //
 // An implicit key in a block mapping can have a line comment after its
 // ":" and its value on a later line. The tree gives that comment to a

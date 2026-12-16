@@ -1705,6 +1705,48 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 				"map[[1]:[2] map[b:<nil>]:<nil>]": nil,
 			},
 		},
+		// The printer writes the ":" of a key that holds a block mapping
+		// after the last node of that mapping, on the same line. The doc of
+		// [niceyaml.Source.File] says that a Source refuses such text.
+		"flow sequence of a pair in a block sequence key": {
+			input:   "? - a: [1]\n",
+			want:    "?   - a: [1]:\n",
+			readErr: "found an invalid key for this map",
+		},
+		"flow sequence below the colon of a pair in a block sequence key": {
+			input:   "? - a:\n     [1]\n",
+			want:    "?   - a:\n     [1]:\n",
+			readErr: "value is not allowed in this context",
+		},
+		// The plain key of a pair with an empty null value takes the ":"
+		// of the outer key. The printed text then reads as a different key.
+		"empty null value of a pair in a block mapping key": {
+			input: "? A:\n: v\n",
+			want:  "?   A:: v\n",
+			read:  map[string]any{"map[A::v]": nil},
+		},
+		// The printer moves only the first line of the key two columns
+		// right. A sequence item at the column of the moved key takes the
+		// ":" of the outer key as a pair key.
+		"scalar item of a block sequence in a block mapping key": {
+			input: "? A:\n    - 1\n: v\n",
+			want:  "?   A:\n    - 1: v\n",
+			read:  map[string]any{"map[A:[map[1:v]]]": nil},
+		},
+		// A line of a block scalar at the column of the moved key leaves the
+		// block and takes the ":" of the outer key as a pair key.
+		"block scalar at the column of the moved key": {
+			input: "? A: |\n    x\n: v\n",
+			want:  "?   A: |\n    x: v\n",
+			read:  map[string]any{"map[A: x:v]": nil},
+		},
+		// The line comment of the last pair ends the key. The line below
+		// does not hold a ":", so the printed text does not read back.
+		"flow sequence below a line comment of a pair in a block mapping key": {
+			input:   "? A: 1 # c\n:\n  [1]\n",
+			want:    "?   A: 1 # c:\n  [1]\n",
+			readErr: "value is not allowed in this context",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -1717,6 +1759,7 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 
 			got, err := niceyaml.NewSourceFromString(file.String()).Decode[any](t.Context())
 			if tc.readErr != "" {
+				require.ErrorIs(t, err, niceyaml.ErrSyntax)
 				require.ErrorContains(t, err, tc.readErr)
 
 				return
