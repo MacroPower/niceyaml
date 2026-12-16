@@ -19,8 +19,8 @@ import (
 // WithCacheLimit is a [RegistryOption] that bounds the number of schemas
 // that the registry keeps at n. When the cache holds n entries, the
 // registry drops the entry that requests used least recently before it
-// keeps a new one. The next request for a schema that the registry
-// dropped loads and compiles it again:
+// keeps a new one. The next request for a schema that the registry dropped
+// loads and compiles it again:
 //
 //	reg := schema.NewRegistry(
 //	    schema.WithAccess(access),
@@ -28,39 +28,39 @@ import (
 //	    schema.WithResolvers(schema.Directive()),
 //	)
 //
-// A failure that the registry remembers counts toward n until the
-// interval of [WithRetryAfter] has passed, and the registry then drops it
-// whatever the limit.
+// A failure that the registry remembers counts toward n until the interval
+// of [WithRetryAfter] has passed, and the registry then drops it whatever
+// the limit.
 //
-// The registry keeps the documents that $refs name apart from the
-// schemas, and n bounds their number too. A compile or a validation that
-// reaches a document that the registry dropped loads it again.
+// The registry keeps the documents that $refs name apart from the schemas,
+// and n bounds their number too. A compile or a validation that reaches a
+// document that the registry dropped loads it again.
 //
 // The registry holds each file system for as long as it keeps an entry
-// from that file system, as [FileFS] describes. The limit thus bounds
-// the file systems that the registry holds too. A program can open each
-// upload in a file system of its own, such as an [fs.Sub] or an
+// from that file system, as [FileFS] describes. The limit thus bounds the
+// file systems that the registry holds too. A program can open each upload
+// in a file system of its own, such as an [fs.Sub] or an
 // [*archive/zip.Reader]. When the cache is full, the registry drops the
-// entries used least recently and stops holding the uploads that they
-// came from. [Registry.Forget] drops the entries of one file system without
+// entries used least recently and stops holding the uploads that they came
+// from. [Registry.Forget] drops the entries of one file system without
 // waiting for the limit.
 //
 // Without a limit, the registry keeps each schema that it compiles until
-// [Registry.Forget], [Registry.Invalidate], or [Registry.Purge] drops
-// it, or until a refresh from [WithRefreshAfter] replaces it. It holds
-// the file system that the schema comes from for that long.
+// [Registry.Forget], [Registry.Invalidate], or [Registry.Purge] drops it,
+// or until a refresh from [WithRefreshAfter] replaces it. It holds the
+// file system that the schema comes from for that long.
 //
 // Each distinct [Ref.Key] adds an entry. A URL that differs from another
 // only in its query string or fragment is a Key of its own. In a
 // long-lived registry without a limit, documents that name endless
 // distinct Keys therefore grow the memory without bound. A registry that
-// serves documents from another trust domain for its whole lifetime sets
-// a limit, as the Untrusted Documents section of the package
-// documentation describes.
+// serves documents from another trust domain for its whole lifetime sets a
+// limit, as the Untrusted Documents section of the package documentation
+// describes.
 //
-// By default the registry keeps every entry, as [niceyaml.NoLimit]
-// sets. A limit of zero or less keeps the limit as it is. Given more than
-// once, the last option with a positive limit wins.
+// By default the registry keeps every entry, as [niceyaml.NoLimit] sets. A
+// limit of zero or less keeps the limit as it is. Given more than once,
+// the last option with a positive limit wins.
 func WithCacheLimit(n int) RegistryOption {
 	return func(c *registryConfig) {
 		if n > 0 {
@@ -71,29 +71,27 @@ func WithCacheLimit(n int) RegistryOption {
 
 // A cache holds what a [Registry] keeps between requests: its compiled
 // schemas, the documents that $refs name, and an index of the documents
-// that each schema and each compile in flight reached. One lock guards
-// all of it, so a release such as [Registry.Invalidate] drops a document
-// and every schema that reached it in one step. A cache is safe for
-// concurrent use.
+// that each schema and each compile in flight reached. One lock guards all
+// of it, so a release such as [Registry.Invalidate] drops a document and
+// every schema that reached it in one step. A cache is safe for concurrent
+// use.
 //
 // The cache dates each schema and document that a URL served, when
-// [WithRefreshAfter] gave the registry an interval. A request for such
-// a schema after its due time gets [hitDue], and a request for such a
-// document after its due time is a miss. The registry then loads the
-// entry again. When that load fails, the cache keeps the entry that it
-// holds and dates it again for the retry interval, as [lru.keep]
-// describes. A schema falls due when the first URL document that it
-// reached falls due, so a refresh of the document reaches each schema
-// that reached it.
+// [WithRefreshAfter] gave the registry an interval. A request for such a
+// schema after its due time gets [hitDue], and a request for such a
+// document after its due time is a miss. The registry then loads the entry
+// again. When that load fails, the cache keeps the entry that it holds and
+// dates it again for the retry interval, as [lru.keep] describes. A schema
+// falls due when the first URL document that it reached falls due, so a
+// refresh of the document reaches each schema that reached it.
 //
-// The cache counts its generations. [cache.purge] starts a new one, and
-// so does [cache.invalidate] when it names a document that the cache
-// knows. A load keeps its outcome only in the generation that it started
-// in. A load that ran across such a release thus does not keep its
-// outcome, whether or not the release meant to drop what the load
-// returns. A release of a document that the cache does not know leaves
-// the generation as it is, because no load in flight has read that
-// document.
+// The cache counts its generations. [cache.purge] starts a new one, and so
+// does [cache.invalidate] when it names a document that the cache knows. A
+// load keeps its outcome only in the generation that it started in. A load
+// that ran across such a release thus does not keep its outcome, whether
+// or not the release meant to drop what the load returns. A release of a
+// document that the cache does not know leaves the generation as it is,
+// because no load in flight has read that document.
 type cache struct {
 	schemas *lru[cacheKey, cacheEntry]
 	docs    *lru[cacheKey, refDoc]
@@ -115,9 +113,9 @@ type cache struct {
 }
 
 // newCache creates a new [cache] that keeps at most limit schemas and at
-// most limit documents, or any number for [niceyaml.NoLimit]. The cache drops
-// a failure retryAfter after it happened. An entry from a URL falls due
-// refreshAfter after its load started, or never for a refreshAfter of
+// most limit documents, or any number for [niceyaml.NoLimit]. The cache
+// drops a failure retryAfter after it happened. An entry from a URL falls
+// due refreshAfter after its load started, or never for a refreshAfter of
 // zero.
 func newCache(limit int, retryAfter, refreshAfter time.Duration) *cache {
 	c := &cache{
@@ -133,10 +131,10 @@ func newCache(limit int, retryAfter, refreshAfter time.Duration) *cache {
 	return c
 }
 
-// schema returns the entry that c keeps under key, and the generation
-// that a load for key starts in after a miss. It also returns the [hit]
-// that says what the entry answers. An entry that has fallen due answers
-// with [hitDue], and c keeps it until a load takes its place.
+// schema returns the entry that c keeps under key, and the generation that
+// a load for key starts in after a miss. It also returns the [hit] that
+// says what the entry answers. An entry that has fallen due answers with
+// [hitDue], and c keeps it until a load takes its place.
 func (c *cache) schema(key cacheKey) (cacheEntry, uint64, hit) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -169,9 +167,9 @@ const (
 // newReach creates a new [reach] for a compile, which starts now, of the
 // schema that ref names and that the registry keeps under key. The reach
 // starts with the document of the schema itself, which falls due as
-// [cache.dueAfter] says. The index of reaches holds it from the start,
-// so a release of the document during the compile finds it. The caller
-// passes the reach to [cache.settle] when the compile ends.
+// [cache.dueAfter] says. The index of reaches holds it from the start, so
+// a release of the document during the compile finds it. The caller passes
+// the reach to [cache.settle] when the compile ends.
 func (c *cache) newReach(key cacheKey, ref Ref) *reach {
 	start := time.Now()
 	id := docOf(key)
@@ -220,9 +218,9 @@ func (c *cache) dropReach(rc *reach) {
 	rc.state = reachDropped
 }
 
-// dueAfter returns the time when an entry under key that loaded at
-// start falls due. It returns the zero time, for never, when key does
-// not name a URL or when c does not refresh anything.
+// dueAfter returns the time when an entry under key that loaded at start
+// falls due. It returns the zero time, for never, when key does not name a
+// URL or when c does not refresh anything.
 func (c *cache) dueAfter(key cacheKey, start time.Time) time.Time {
 	if c.refreshAfter <= 0 || key.kind != keyURL {
 		return time.Time{}
@@ -231,9 +229,9 @@ func (c *cache) dueAfter(key cacheKey, start time.Time) time.Time {
 	return start.Add(c.refreshAfter)
 }
 
-// reached records in rc that its schema used a document that falls due
-// at due. The schema falls due no later than the document. For a schema
-// that c keeps, reached moves the due time of its entry too.
+// reached records in rc that its schema used a document that falls due at
+// due. The schema falls due no later than the document. For a schema that
+// c keeps, reached moves the due time of its entry too.
 func (c *cache) reached(rc *reach, due time.Time) {
 	if due.IsZero() || (!rc.due.IsZero() && !due.Before(rc.due)) {
 		return
@@ -249,10 +247,10 @@ func (c *cache) reached(rc *reach, due time.Time) {
 // keepSchema keeps e under key for a compile that started in generation
 // gen. The reach of e records what the compile reached. It returns the
 // entry that c then holds under key. For a compile from an earlier
-// generation, keepSchema does not keep e. It returns e as it is, or for
-// a failure, the schema that c holds under key. A release that started a
-// new generation without dropping that schema thus leaves the schema to
-// answer a failed refresh.
+// generation, keepSchema does not keep e. It returns e as it is, or for a
+// failure, the schema that c holds under key. A release that started a new
+// generation without dropping that schema thus leaves the schema to answer
+// a failed refresh.
 func (c *cache) keepSchema(key cacheKey, e cacheEntry, failedAt time.Time, gen uint64) cacheEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -292,13 +290,14 @@ func (c *cache) keepSchema(key cacheKey, e cacheEntry, failedAt time.Time, gen u
 
 // doc records that the schema of rc reached the document that key names.
 // It returns what c keeps under key, with the generation that a load for
-// key starts in after a miss. The record comes before the read, so a release
-// of the document that runs after doc returns finds the schema of rc. A
-// document that has fallen due is a miss, as it is in [cache.schema].
+// key starts in after a miss. The record comes before the read, so a
+// release of the document that runs after doc returns finds the schema of
+// rc. A document that has fallen due is a miss, as it is in
+// [cache.schema].
 //
 // After a miss, c counts the load of the document as one in flight, so a
-// release of the document finds it even when c has dropped rc. The
-// caller passes key to [cache.loaded] when the load ends.
+// release of the document finds it even when c has dropped rc. The caller
+// passes key to [cache.loaded] when the load ends.
 func (c *cache) doc(key cacheKey, rc *reach) (refDoc, uint64, bool) {
 	id := docOf(key)
 
@@ -332,8 +331,8 @@ func (c *cache) record(key cacheKey, rc *reach) {
 	c.add(rc, docOf(key))
 }
 
-// add adds id to the documents of rc, and adds rc to the index of
-// reaches under id unless c dropped rc. The caller holds the lock of c.
+// add adds id to the documents of rc, and adds rc to the index of reaches
+// under id unless c dropped rc. The caller holds the lock of c.
 func (c *cache) add(rc *reach, id docID) {
 	if _, ok := rc.docs[id]; ok {
 		return
@@ -361,8 +360,8 @@ func (c *cache) loaded(key cacheKey) {
 }
 
 // heldDoc returns the document that c holds under key, for a load of the
-// document that ended with its context. It takes the lock of c and
-// returns what [cache.held] returns.
+// document that ended with its context. It takes the lock of c and returns
+// what [cache.held] returns.
 func (c *cache) heldDoc(key cacheKey, rc *reach) (refDoc, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -373,10 +372,10 @@ func (c *cache) heldDoc(key cacheKey, rc *reach) (refDoc, bool) {
 // held returns the document that c holds under key, for a load of the
 // document that cannot serve the schema of rc. The caller holds the lock
 // of c. It returns a document that loaded, whether or not it has fallen
-// due, and records its due time in rc as [cache.doc] does. A schema
-// that uses a document that has fallen due falls due with it, so the
-// next request for the schema loads it again. When c does not hold a
-// document that loaded, it reports false.
+// due, and records its due time in rc as [cache.doc] does. A schema that
+// uses a document that has fallen due falls due with it, so the next
+// request for the schema loads it again. When c does not hold a document
+// that loaded, it reports false.
 func (c *cache) held(key cacheKey, rc *reach) (refDoc, bool) {
 	d, due, ok := c.docs.get(key)
 	if !ok || d.err != nil {
@@ -396,10 +395,10 @@ func (c *cache) held(key cacheKey, rc *reach) (refDoc, bool) {
 // generation, keepDoc does not keep d. It returns d as it is, or for a
 // failure, the document that c holds under key, as [cache.held] does.
 //
-// A document from a URL falls due when the compile of rc started, plus
-// the refresh interval, so it falls due with the schema that the compile
-// fetched. A load for a schema that c keeps already, as a validation
-// runs, starts the interval at loaded.
+// A document from a URL falls due when the compile of rc started, plus the
+// refresh interval, so it falls due with the schema that the compile
+// fetched. A load for a schema that c keeps already, as a validation runs,
+// starts the interval at loaded.
 func (c *cache) keepDoc(key cacheKey, d refDoc, failedAt, loaded time.Time, gen uint64, rc *reach) refDoc {
 	id := docOf(key)
 
@@ -437,10 +436,10 @@ func (c *cache) keepDoc(key cacheKey, d refDoc, failedAt, loaded time.Time, gen 
 	return kept
 }
 
-// invalidate drops each document of ids, and each schema that reached
-// one of them. When c knows one of the documents, invalidate also starts
-// a new generation, so the loads in flight do not keep their outcome. A
-// document that c does not know leaves c as it is.
+// invalidate drops each document of ids, and each schema that reached one
+// of them. When c knows one of the documents, invalidate also starts a new
+// generation, so the loads in flight do not keep their outcome. A document
+// that c does not know leaves c as it is.
 func (c *cache) invalidate(ids map[docID]struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -475,8 +474,8 @@ func (c *cache) invalidate(ids map[docID]struct{}) {
 	}
 }
 
-// knows reports whether c keeps a schema or a document under id, whether
-// a schema that c keeps or a compile in flight reached id, and whether a
+// knows reports whether c keeps a schema or a document under id, whether a
+// schema that c keeps or a compile in flight reached id, and whether a
 // load of id runs for a $ref. The caller holds the lock of c.
 func (c *cache) knows(id docID) bool {
 	return len(c.reaches[id]) > 0 || len(c.docKeys[id]) > 0 || c.loading[id] > 0
@@ -508,23 +507,23 @@ func (c *cache) purge() {
 	c.docs.drop(all)
 }
 
-// releaseSchema removes e, an entry that c.schemas dropped, from the
-// index of reaches.
+// releaseSchema removes e, an entry that c.schemas dropped, from the index
+// of reaches.
 func (c *cache) releaseSchema(_ cacheKey, e cacheEntry) {
 	c.dropReach(e.reach)
 }
 
-// releaseDoc removes key, the key of a document that c.docs dropped,
-// from the index of document keys.
+// releaseDoc removes key, the key of a document that c.docs dropped, from
+// the index of document keys.
 func (c *cache) releaseDoc(key cacheKey, _ refDoc) {
 	unlink(c.docKeys, docOf(key), key)
 }
 
 // A reach records the documents that one compile of a schema reached:
-// the document of the schema itself, and each document that a $ref
-// names. A validation with the compiled schema that loads a $ref document
-// adds that document, whether or not the cache keeps the schema. The
-// [cache] of the reach guards it.
+// the document of the schema itself, and each document that a $ref names.
+// A validation with the compiled schema that loads a $ref document adds
+// that document, whether or not the cache keeps the schema. The [cache] of
+// the reach guards it.
 type reach struct {
 	// When the compile started.
 	start time.Time
@@ -536,8 +535,8 @@ type reach struct {
 	// The file system that the files of the schema live in, or nil for
 	// files on disk.
 	fsys fs.FS
-	// The Ref of a schema from Loadable, which names its document, or
-	// the zero Ref for any other schema.
+	// The Ref of a schema from Loadable, which names its document, or the
+	// zero Ref for any other schema.
 	named Ref
 	key   cacheKey // the key the registry keeps the schema under
 	state reachState
@@ -577,10 +576,10 @@ func (rc *reach) dependencies() []Ref {
 }
 
 // refOf returns the [Ref] that names the document id, a document that rc
-// records. [Registry.Invalidate] reads the Ref as id again. A file on
-// disk keeps the path that the registry reads, without any change, so a
-// path that a $ref spells with a doubled slash keeps it too. A file in a
-// file system takes the cleaned path of id, which [docOf] gives and the
+// records. [Registry.Invalidate] reads the Ref as id again. A file on disk
+// keeps the path that the registry reads, without any change, so a path
+// that a $ref spells with a doubled slash keeps it too. A file in a file
+// system takes the cleaned path of id, which [docOf] gives and the
 // registry reads.
 func (rc *reach) refOf(id docID) Ref {
 	switch id.kind {
@@ -621,16 +620,16 @@ const (
 	reachDropped
 )
 
-// A docID names a document that the registry loads, whatever key a
-// request spells it with. It holds the file system that the document
-// lives in and the kind of its key, as a [cacheKey] does. It also holds
-// a URI without userinfo or fragment. The URI of a file is the URL that
-// [fileURL] gives for the path that the registry reads. Any other URI is
-// in the normal form that [canonicalURL] gives.
+// A docID names a document that the registry loads, whatever key a request
+// spells it with. It holds the file system that the document lives in and
+// the kind of its key, as a [cacheKey] does. It also holds a URI without
+// userinfo or fragment. The URI of a file is the URL that [fileURL] gives
+// for the path that the registry reads. Any other URI is in the normal
+// form that [canonicalURL] gives.
 //
-// The kind keeps the document of a Ref from [Loadable] apart from the
-// file or URL that its key spells. A release of one of the two thus
-// leaves the other in the cache.
+// The kind keeps the document of a Ref from [Loadable] apart from the file
+// or URL that its key spells. A release of one of the two thus leaves the
+// other in the cache.
 //
 //nolint:unused // The fields tell the documents of the registry apart.
 type docID struct {
@@ -639,15 +638,15 @@ type docID struct {
 	kind keyKind
 }
 
-// docOf returns the [docID] of the document that key names, with the
-// kind of key. The registry reads a file URL by the path that
-// [fileURLPath] finds in it. That path leaves out a query and a localhost
-// authority, so every URL that reads one file gets one docID. Windows
-// reads a drive letter in either case, so docOf spells it in upper case.
-// The registry cleans the path of a file in a file system before it
-// reads the file, as [Registry.readFile] describes, so docOf cleans that
-// path too. A $ref that spells sub//defs.json in a file system thus
-// names the document of sub/defs.json.
+// docOf returns the [docID] of the document that key names, with the kind
+// of key. The registry reads a file URL by the path that [fileURLPath]
+// finds in it. That path leaves out a query and a localhost authority, so
+// every URL that reads one file gets one docID. Windows reads a drive
+// letter in either case, so docOf spells it in upper case. The registry
+// cleans the path of a file in a file system before it reads the file, as
+// [Registry.readFile] describes, so docOf cleans that path too. A $ref
+// that spells sub//defs.json in a file system thus names the document of
+// sub/defs.json.
 func docOf(key cacheKey) docID {
 	if path, ok := docPath(key); ok {
 		return docID{kind: key.kind, fs: key.fs, uri: fileURL(path)}
@@ -692,8 +691,8 @@ func link[K, V comparable](m map[K]map[V]struct{}, k K, v V) {
 	set[v] = struct{}{}
 }
 
-// unlink removes v from the set that m holds under k, and removes the
-// set when it is empty.
+// unlink removes v from the set that m holds under k, and removes the set
+// when it is empty.
 func unlink[K, V comparable](m map[K]map[V]struct{}, k K, v V) {
 	set := m[k]
 	delete(set, v)
@@ -703,14 +702,13 @@ func unlink[K, V comparable](m map[K]map[V]struct{}, k K, v V) {
 	}
 }
 
-// An lru keeps values by key in the order of their last use. It drops
-// the value used least recently when it holds more than its limit. It
-// drops a value that records a failure when the retry interval has
-// passed since the failure. A value that does not record a failure can
-// carry a due time, after which a new value takes its place, as
-// [lru.keep] describes. It calls its release function with each
-// value that it drops. It is not safe for concurrent use, and a [cache]
-// guards it.
+// An lru keeps values by key in the order of their last use. It drops the
+// value used least recently when it holds more than its limit. It drops a
+// value that records a failure when the retry interval has passed since
+// the failure. A value that does not record a failure can carry a due
+// time, after which a new value takes its place, as [lru.keep] describes.
+// It calls its release function with each value that it drops. It is not
+// safe for concurrent use, and a [cache] guards it.
 type lru[K comparable, V any] struct {
 	items      map[K]*lruItem[K, V]
 	release    func(K, V) // called with each value the lru drops
@@ -720,11 +718,11 @@ type lru[K comparable, V any] struct {
 	limit      int // the most items the lru keeps, or niceyaml.NoLimit for no limit
 }
 
-// An lruItem is a value that an [lru] keeps, with its key and its place
-// in each list of the lru.
+// An lruItem is a value that an [lru] keeps, with its key and its place in
+// each list of the lru.
 type lruItem[K comparable, V any] struct {
-	// The time of the failure that the value records, or the zero time
-	// for a value that does not record a failure.
+	// The time of the failure that the value records, or the zero time for
+	// a value that does not record a failure.
 	failedAt time.Time
 	// The time after which a value that does not record a failure falls
 	// due, or the zero time for never.
@@ -736,8 +734,8 @@ type lruItem[K comparable, V any] struct {
 }
 
 // newLRU creates a new [lru] that keeps at most limit values, or any
-// number for [niceyaml.NoLimit]. The lru drops a failure retryAfter after it
-// happened, and it calls release with each value that it drops.
+// number for [niceyaml.NoLimit]. The lru drops a failure retryAfter after
+// it happened, and it calls release with each value that it drops.
 func newLRU[K comparable, V any](limit int, retryAfter time.Duration, release func(K, V)) *lru[K, V] {
 	return &lru[K, V]{
 		items:      make(map[K]*lruItem[K, V]),
@@ -772,8 +770,8 @@ func (c *lru[K, V]) get(key K) (V, time.Time, bool) {
 }
 
 // keep keeps v, which falls due at due, under key, and returns the value
-// that c then keeps with its due time. A failedAt other than the zero
-// time says that v records a failure that happened then.
+// that c then keeps with its due time. A failedAt other than the zero time
+// says that v records a failure that happened then.
 //
 // When c already keeps a value under key that does not record a failure
 // and has not fallen due, keep marks that value used and returns it in
@@ -783,8 +781,8 @@ func (c *lru[K, V]) get(key K) (V, time.Time, bool) {
 // due again when the retry interval has passed since the failure.
 //
 // Before it adds v, keep drops each failure whose retry interval has
-// passed. After it adds v, keep drops the values used least recently
-// until c holds at most its limit.
+// passed. After it adds v, keep drops the values used least recently until
+// c holds at most its limit.
 func (c *lru[K, V]) keep(key K, v V, failedAt, due time.Time) (V, time.Time) {
 	if item, ok := c.items[key]; ok {
 		if item.failure == nil && (!isDue(item.due) || !failedAt.IsZero()) {
@@ -849,8 +847,8 @@ func (c *lru[K, V]) drop(match func(K) bool) {
 }
 
 // dropExpired drops each failure whose retry interval has passed. The
-// failures list holds them oldest first, so dropExpired stops at the
-// first failure whose interval has not passed.
+// failures list holds them oldest first, so dropExpired stops at the first
+// failure whose interval has not passed.
 func (c *lru[K, V]) dropExpired() {
 	for e := c.failures.Front(); e != nil; e = c.failures.Front() {
 		item := itemOf[K, V](e)
@@ -862,14 +860,14 @@ func (c *lru[K, V]) dropExpired() {
 	}
 }
 
-// expired reports whether item records a failure whose retry interval
-// has passed.
+// expired reports whether item records a failure whose retry interval has
+// passed.
 func (c *lru[K, V]) expired(item *lruItem[K, V]) bool {
 	return item.failure != nil && time.Since(item.failedAt) >= c.retryAfter
 }
 
-// isDue reports whether due, the due time of a value that an [lru]
-// keeps, has passed. The zero time never passes.
+// isDue reports whether due, the due time of a value that an [lru] keeps,
+// has passed. The zero time never passes.
 func isDue(due time.Time) bool {
 	return !due.IsZero() && !time.Now().Before(due)
 }
@@ -911,15 +909,14 @@ type flightCall[V any] struct {
 }
 
 // do returns the call in flight for key, and whether do started it. When
-// no call is in flight, do starts fn on a goroutine of its own and
-// returns the new call. The group forgets the call when it ends, so the
-// next do for key starts a new call.
+// no call is in flight, do starts fn on a goroutine of its own and returns
+// the new call. The group forgets the call when it ends, so the next do
+// for key starts a new call.
 //
 // The call runs fn through [capture.Run]. Without it, a panic in fn ends
-// the process, and a call to [runtime.Goexit] skips the close of done
-// and leaves every caller blocked. With capture.Run, the call keeps
-// either as an error in err. Each caller must pass err to
-// [capture.Reraise].
+// the process, and a call to [runtime.Goexit] skips the close of done and
+// leaves every caller blocked. With capture.Run, the call keeps either as
+// an error in err. Each caller must pass err to [capture.Reraise].
 func (g *flightGroup[K, V]) do(key K, fn func() (V, error)) (*flightCall[V], bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

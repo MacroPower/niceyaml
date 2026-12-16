@@ -79,8 +79,8 @@ func BenchmarkNode_PathAt(b *testing.B) {
 	}
 }
 
-// nestedYAML returns a document of the given number of lines, in blocks
-// of mappings nested ten levels deep. The last line of each block holds a
+// nestedYAML returns a document of the given number of lines, in blocks of
+// mappings nested ten levels deep. The last line of each block holds a
 // scalar.
 func nestedYAML(lines int) string {
 	var sb strings.Builder
@@ -136,9 +136,9 @@ func BenchmarkNode_Nodes(b *testing.B) {
 	}
 }
 
-// The first call on a document looks up a token on each line of each
-// item. A lookup on a line of a few tokens does not allocate, so the
-// lines do not add an allocation for each item.
+// The first call on a document looks up a token on each line of each item.
+// A lookup on a line of a few tokens does not allocate, so the lines do
+// not add an allocation for each item.
 func BenchmarkNode_Nodes_First(b *testing.B) {
 	path := paths.Current().Child("items").IndexAll()
 
@@ -316,8 +316,8 @@ func BenchmarkNode_BindManyPaths(b *testing.B) {
 // BenchmarkNode_BindBesideReferenceMerge binds an error at each of many
 // keys of a mapping whose `<<` merge key reads a reference document. The
 // resolver cannot read such a merge key, so each binding looks the key up
-// through the merge sources. In the own source, the keys are entries of the
-// mapping before a merge of a reference anchor of as many keys. In the
+// through the merge sources. In the own source, the keys are entries of
+// the mapping before a merge of a reference anchor of as many keys. In the
 // reference source, the merge of such an anchor brings in the keys. In the
 // document source, the keys come from an anchor of the document that the
 // merge key reads beside a small reference anchor. The joined layout binds
@@ -401,12 +401,12 @@ func BenchmarkNode_BindBesideReferenceMerge(b *testing.B) {
 // BenchmarkNode_BindBesideReferenceMergeInEachDocument binds an error in
 // each document of a Source of many documents. Each document is a mapping
 // whose `<<` merge key reads one anchor of 1000 keys of a reference
-// document. The error names a key that the anchor brings in. The
-// reference Source keeps the keys of the anchor once for every document
-// that reads it. So the time per document stays flat as the Source grows,
-// and the heap that the bindings leave live grows with the documents
-// alone. The metric retained-B is the heap that one binding in each
-// document of a new Source leaves live while the Source lives.
+// document. The error names a key that the anchor brings in. The reference
+// Source keeps the keys of the anchor once for every document that reads
+// it. So the time per document stays flat as the Source grows, and the
+// heap that the bindings leave live grows with the documents alone. The
+// metric retained-B is the heap that one binding in each document of a new
+// Source leaves live while the Source lives.
 func BenchmarkNode_BindBesideReferenceMergeInEachDocument(b *testing.B) {
 	ref := yamltest.References("u: &u\n" + yamltest.GenerateLines(1000, "  k%d: 1"))
 	bad := yamltest.ErrorAt("bad value", "x", "k0")
@@ -449,16 +449,16 @@ func BenchmarkNode_BindBesideReferenceMergeInEachDocument(b *testing.B) {
 // anchor reads every level below it. The aliases layout adds an alias to
 // each level.
 //
-// The views of the anchors share their nodes, and the reference keeps
-// the keys of each level once, however many anchors hold it. So the
-// bindings read the keys of each level once. The first binding also
-// weighs each anchor for the alias limit. The reference keeps what that
-// weigh found under each anchor for the anchors around it. So the weigh
-// reads each level a fixed number of times, and the time per error stays
-// flat as the chain grows. The metric reference-B is the heap that
-// a new reference Source keeps after a Source that reads it binds each
-// error once and is gone. The metric reference-B/text-B divides it by the
-// bytes of the text of the reference, and it stays flat too.
+// The views of the anchors share their nodes, and the reference keeps the
+// keys of each level once, however many anchors hold it. So the bindings
+// read the keys of each level once. The first binding also weighs each
+// anchor for the alias limit. The reference keeps what that weigh found
+// under each anchor for the anchors around it. So the weigh reads each
+// level a fixed number of times, and the time per error stays flat as the
+// chain grows. The metric reference-B is the heap that a new reference
+// Source keeps after a Source that reads it binds each error once and is
+// gone. The metric reference-B/text-B divides it by the bytes of the text
+// of the reference, and it stays flat too.
 func BenchmarkNode_BindBesideNestedReferenceAnchors(b *testing.B) {
 	layouts := []struct {
 		name, alias string
@@ -547,10 +547,10 @@ func BenchmarkNode_BindBesideNestedReferenceAnchors(b *testing.B) {
 // The value is a document, or the documents of a new Source. The count
 // holds what the documents build on the first call of its kind, such as
 // the index of their lines. It also holds anything that run leaves on
-// them, on their Source, or on a reference Source. A reference Source
-// that every value reads keeps what the calls before the count left there,
-// such as the keys of its anchors, so the count does not hold that. It
-// does not hold what run returns.
+// them, on their Source, or on a reference Source. A reference Source that
+// every value reads keeps what the calls before the count left there, such
+// as the keys of its anchors, so the count does not hold that. It does not
+// hold what run returns.
 func reportRetained[T any](b *testing.B, newValue func() T, run func(T)) {
 	b.Helper()
 
@@ -566,9 +566,9 @@ func reportRetained[T any](b *testing.B, newValue func() T, run func(T)) {
 	b.ReportMetric(float64(int64(after)-int64(before)), "retained-B")
 }
 
-// liveHeap returns the bytes of the heap that stay live after a collection.
-// It collects twice, because a sync.Pool, such as the one the go-yaml
-// scanner keeps, holds its items through one collection.
+// liveHeap returns the bytes of the heap that stay live after a
+// collection. It collects twice, because a sync.Pool, such as the one the
+// go-yaml scanner keeps, holds its items through one collection.
 func liveHeap() uint64 {
 	runtime.GC()
 	runtime.GC()

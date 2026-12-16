@@ -39,8 +39,7 @@ var (
 // still follows a symlink in the literal part of the pattern, before any
 // metacharacter. The OS resolves a ".." there, so "link/../*.yaml" steps
 // up from the directory the link leads to, as the shell does. A ".."
-// element after a metacharacter is an error wrapping
-// [errDotDotAfterMeta].
+// element after a metacharacter is an error wrapping [errDotDotAfterMeta].
 //
 // Unlike [path/filepath.Glob], glob supports ** for recursive directory
 // matching. The pattern syntax follows doublestar conventions:
@@ -53,8 +52,8 @@ var (
 //     alternative can hold "." and ".." elements, as in
 //     "app/{../shared,.}/*.yaml".
 //   - `\` escapes the character after it, so `\*` matches a literal `*`
-//     and `{a\,b,c}` matches "a,b" or "c". On Windows, `\` is a
-//     separator instead.
+//     and `{a\,b,c}` matches "a,b" or "c". On Windows, `\` is a separator
+//     instead.
 //
 // The function returns an error when the pattern syntax is invalid. It
 // returns an error wrapping [filepaths.ErrBraceLimit] when the braces
@@ -101,16 +100,15 @@ func glob(pattern string) ([]string, error) {
 	return slices.Compact(files), nil
 }
 
-// globAlternative returns the paths matching pattern, a pattern that
-// uses slash separators and does not have a brace group left to expand.
-// The paths might include directories.
+// globAlternative returns the paths matching pattern, a pattern that uses
+// slash separators and does not have a brace group left to expand. The
+// paths might include directories.
 //
 // The literal part of the pattern, before the first metacharacter, loses
-// its escapes and otherwise stays as typed, both where the walk starts
-// and in each match. Cleaning that part as text, as
-// [doublestar.FilepathGlob] does, drops a ".." together with a symlinked
-// directory before it. The OS instead steps up from the directory the
-// link leads to.
+// its escapes and otherwise stays as typed, both where the walk starts and
+// in each match. Cleaning that part as text, as [doublestar.FilepathGlob]
+// does, drops a ".." together with a symlinked directory before it. The OS
+// instead steps up from the directory the link leads to.
 func globAlternative(pattern string) ([]string, error) {
 	base, rest, literal := splitLiteral(pattern)
 
@@ -130,8 +128,8 @@ func globAlternative(pattern string) ([]string, error) {
 		prefix = base + "/"
 	}
 
-	// Doublestar removes only the escapes of metacharacters from a
-	// pattern without one, so it would look for "a\,b.yaml" rather than
+	// Doublestar removes only the escapes of metacharacters from a pattern
+	// without one, so it would look for "a\,b.yaml" rather than
 	// "a,b.yaml". Such a pattern names one path, so the function removes
 	// every escape and looks that path up itself.
 	if literal {
@@ -168,8 +166,8 @@ func globAlternative(pattern string) ([]string, error) {
 		kept = append(kept, elem)
 	}
 
-	// An empty or "." last element, as in "dir/*/", limits the pattern
-	// to directories, which match no file.
+	// An empty or "." last element, as in "dir/*/", limits the pattern to
+	// directories, which match no file.
 	if last == "" || last == "." {
 		return nil, nil
 	}
@@ -228,8 +226,8 @@ func splitLiteral(pattern string) (string, string, bool) {
 	return unescape(pattern[:split]), pattern[split+1:], literal
 }
 
-// unescape returns s with each backslash escape replaced by the
-// character it escapes. A trailing backslash stays.
+// unescape returns s with each backslash escape replaced by the character
+// it escapes. A trailing backslash stays.
 func unescape(s string) string {
 	var b strings.Builder
 
@@ -249,9 +247,9 @@ func containsGlobChars(s string) bool {
 	return strings.ContainsAny(s, "*?[{")
 }
 
-// fileID identifies a file by its device and inode numbers, in that
-// order. One file shows the same numbers through every name, even while
-// a writer changes its content.
+// fileID identifies a file by its device and inode numbers, in that order.
+// One file shows the same numbers through every name, even while a writer
+// changes its content.
 type fileID [2]uint64
 
 // fileSet holds the files [expandPaths] has added. The zero value is an
@@ -261,8 +259,8 @@ type fileSet struct {
 	infos []os.FileInfo
 }
 
-// add adds the file that info describes and reports whether the set
-// lacked it.
+// add adds the file that info describes and reports whether the set lacked
+// it.
 func (s *fileSet) add(info os.FileInfo) bool {
 	id, ok := fileIdentity(info)
 	if !ok {

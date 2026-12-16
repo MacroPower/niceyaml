@@ -16,8 +16,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// violations returns the [schema.Violation] of each problem in the tree
-// of err that wraps one, in the order [niceyaml.Problems] yields them.
+// violations returns the [schema.Violation] of each problem in the tree of
+// err that wraps one, in the order [niceyaml.Problems] yields them.
 func violations(err error) []schema.Violation {
 	var got []schema.Violation
 
@@ -217,8 +217,9 @@ func TestViolation_Binding(t *testing.T) {
 		bound := yamltest.RequireSourceError(t, err)
 		require.Len(t, yamltest.ProblemsOf(bound), 2)
 
-		// The summary counts the violations and is none itself, so a search
-		// of the whole binding descends into the first violation under it.
+		// The summary counts the violations and is none itself, so a
+		// search of the whole binding descends into the first violation
+		// under it.
 		assert.Equal(t, "type", requireViolation(t, bound).Keyword)
 
 		for _, child := range yamltest.ProblemsOf(bound) {
@@ -404,8 +405,8 @@ func TestViolation_MissingMember(t *testing.T) {
 				  port: 1
 				server: *b
 			`),
-			// The missing member binds at the alias, where an error at
-			// the root of a Node at the alias binds.
+			// The missing member binds at the alias, where an error at the
+			// root of a Node at the alias binds.
 			want: []string{`3:9: $.server.name: missing required property "name"`},
 			near: []string{"$.server"},
 		},
@@ -740,8 +741,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"several branches remain": {
-			// The string branch fails by type alone and drops out. The
-			// two object branches both remain, each with its own failures.
+			// The string branch fails by type alone and drops out. The two
+			// object branches both remain, each with its own failures.
 			schema: step,
 			input: stringtest.Input(`
 				step:
@@ -793,9 +794,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"type failure of a member beside a type failure of the value": {
-			// The first branch takes the mapping and fails at a member,
-			// so it remains, and the second fails by the type of the
-			// value.
+			// The first branch takes the mapping and fails at a member, so
+			// it remains, and the second fails by the type of the value.
 			schema: `{"properties": {"v": {"anyOf": [
 				{"properties": {"a": {"type": "integer"}}},
 				{"type": "array"}
@@ -844,8 +844,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"oneOf that matches two branches": {
-			// The value fails no branch, so the keyword itself is the
-			// one failure.
+			// The value fails no branch, so the keyword itself is the one
+			// failure.
 			schema: `{"properties": {"n": {"oneOf": [{"type": "integer"}, {"minimum": 1}]}}}`,
 			input:  "n: 5\n",
 			want: []string{
@@ -897,8 +897,8 @@ func TestViolation_Forms(t *testing.T) {
 
 		bound := yamltest.RequireSourceError(t, err)
 
-		// The value has one violation, which carries the path to the
-		// value and names the keyword.
+		// The value has one violation, which carries the path to the value
+		// and names the keyword.
 		assert.Equal(t, "$.v", yamltest.PathOf(t, bound).String())
 
 		_, ok := bound.Range()

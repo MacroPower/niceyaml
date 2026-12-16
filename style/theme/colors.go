@@ -34,9 +34,9 @@ type Colors struct {
 	// own foreground in place. [Derive] then derives the other kinds from
 	// black for a [Light] theme and from white for a [Dark] one.
 	Fg color.Color
-	// Bg is the background of the theme, and it becomes the surface of
-	// the styles, as [style.WithSurface] sets it. An unset Bg does not set
-	// a surface, so the text shows the terminal's own background. [Derive]
+	// Bg is the background of the theme, and it becomes the surface of the
+	// styles, as [style.WithSurface] sets it. An unset Bg does not set a
+	// surface, so the text shows the terminal's own background. [Derive]
 	// then derives the other kinds from white for a [Light] theme and from
 	// black for a [Dark] one.
 	Bg color.Color
@@ -56,8 +56,8 @@ type Colors struct {
 	// Mode is the background the theme targets, and [Derive] and
 	// [FromColors] reject one that is unset. It also picks the direction
 	// of the derived shifts. [kind.TextSubtle] and [kind.TextSubtleDim]
-	// move toward the background, but [kind.TextAccentDim] moves away
-	// from it. The dimmed accent thus reads brighter than the accent on a
+	// move toward the background, but [kind.TextAccentDim] moves away from
+	// it. The dimmed accent thus reads brighter than the accent on a
 	// [Dark] theme and darker on a [Light] one. An accent that cannot move
 	// further from the background, such as black on a [Light] theme, dims
 	// toward it instead.
@@ -80,11 +80,11 @@ type Colors struct {
 //
 // A type that holds a Token reads text. A niceyaml decode into such a type
 // counts the text that the aliases of the decoded value write out against
-// the alias limit. It also counts the text that it writes for the aliases of
-// each Token against the document byte limit and the depth limit. The
-// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts. A
-// config loader whose documents repeat large anchors decodes the tokens as
-// strings and converts them to Tokens, which [FromColors] and
+// the alias limit. It also counts the text that it writes for the aliases
+// of each Token against the document byte limit and the depth limit. The
+// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts.
+// A config loader whose documents repeat large anchors decodes the tokens
+// as strings and converts them to Tokens, which [FromColors] and
 // [Palette.Theme] check.
 type Token string
 
@@ -104,18 +104,18 @@ func (t *Token) UnmarshalText(text []byte) error {
 
 // FromColors creates a new [Theme] named name, whose [Theme.Styles]
 // returns the styles that [Derive] builds from c and tokens. The theme
-// takes its [Mode] from c. It keeps a copy of tokens, so a later change
-// to the map does not change the theme.
+// takes its [Mode] from c. It keeps a copy of tokens, so a later change to
+// the map does not change the theme.
 //
-// FromColors checks the mode and each token when it creates the theme,
-// and joins the errors with [errors.Join]. A Mode in c other than [Light]
-// and [Dark], such as the unset zero Mode, gives an error that wraps
+// FromColors checks the mode and each token when it creates the theme, and
+// joins the errors with [errors.Join]. A Mode in c other than [Light] and
+// [Dark], such as the unset zero Mode, gives an error that wraps
 // [ErrUnknownMode]. Each token that [style.Parse] rejects gives an error,
 // sorted by kind, that names the kind of the token and wraps the error
 // from style.Parse. A decoder that calls [Token.UnmarshalText], such as
 // niceyaml, go-yaml, or encoding/json, rejects such a token earlier, when
-// it decodes the theme file. A niceyaml decode also reports where the
-// file holds the token.
+// it decodes the theme file. A niceyaml decode also reports where the file
+// holds the token.
 //
 // A Token that a program sets any other way reaches FromColors unchecked,
 // and the error for it does not name a place in a file. Such Tokens
@@ -126,11 +126,11 @@ func (t *Token) UnmarshalText(text []byte) error {
 // A token for a custom kind layers over the style of its parent, as a
 // token for a predefined kind does. For a kind below a predefined one,
 // such as kind.GenericHighlight.Child("match"), that parent is the
-// predefined kind, so a token of "bold" keeps the highlight. A custom
-// kind without a '.' in its name, or a misspelled name, has [kind.Text]
-// as its parent, so its token layers over the body text. Only a renderer
-// or an overlay that names the kind draws it. [Palette.Theme] accepts a
-// token for a custom kind only below a predefined one.
+// predefined kind, so a token of "bold" keeps the highlight. A custom kind
+// without a '.' in its name, or a misspelled name, has [kind.Text] as its
+// parent, so its token layers over the body text. Only a renderer or an
+// overlay that names the kind draws it. [Palette.Theme] accepts a token
+// for a custom kind only below a predefined one.
 func FromColors(name string, c Colors, tokens map[kind.Kind]Token) (Theme, error) {
 	err := check(c.Mode, tokens)
 	if err != nil {
@@ -158,8 +158,8 @@ func MustFromColors(name string, c Colors, tokens map[kind.Kind]Token) Theme {
 // tokens as [FromColors] does. It does not check the mode or the tokens,
 // and it does not copy tokens. The first call to [Theme.Styles] panics on
 // a token that [style.Parse] rejects. The built-in catalog creates its
-// themes with fromColors. A program that imports the package thus does
-// not parse every built-in token at startup.
+// themes with fromColors. A program that imports the package thus does not
+// parse every built-in token at startup.
 func fromColors(name string, c Colors, tokens map[kind.Kind]Token) Theme {
 	return New(name, c.Mode, func() style.Styles {
 		return derive(c, tokens)
@@ -212,16 +212,15 @@ func fromColors(name string, c Colors, tokens map[kind.Kind]Token) Theme {
 //     tokens sets the booleans and leaves null out. Most editor color
 //     schemes color null, true, and false as one keyword constant.
 //   - [kind.UI] takes the foreground of the finished [kind.Comment] style
-//     but not its attributes. The gutters and annotations thus do not
-//     take the italics or bold of the comments. A UI token layers over
-//     that color, and the kinds below UI inherit from it.
+//     but not its attributes. The gutters and annotations thus do not take
+//     the italics or bold of the comments. A UI token layers over that
+//     color, and the kinds below UI inherit from it.
 //
 // Derive picks the two highlight tints against the finished token styles.
 // Each tint stands apart from the color beneath it, whether a renderer
 // paints the highlight over the text or blends it into the background of
-// the text. On each tint, the body text and the comments stay readable.
-// So does the text of each diff line or badge that paints a fill of its
-// own.
+// the text. On each tint, the body text and the comments stay readable. So
+// does the text of each diff line or badge that paints a fill of its own.
 //
 // The search for the hue of the tints starts from the hue of Accent. An
 // Accent without a hue, such as gray, white, or black, starts the search
@@ -364,8 +363,8 @@ func (c Colors) filled() Colors {
 // surface as the backgrounds of the highlights and of the subtle and
 // accent headings. The caller must set every color of c other than Fg and
 // Bg, as filled does. Bg becomes the surface of the result, as
-// [style.WithSurface] sets it, so a kind holds a background of its own only
-// when it paints a fill.
+// [style.WithSurface] sets it, so a kind holds a background of its own
+// only when it paints a fill.
 func build(c Colors, tokens map[kind.Kind]Token, dimSurface, surface color.Color) style.Styles {
 	base := lipgloss.NewStyle()
 	if isColorSet(c.Fg) {
@@ -419,15 +418,15 @@ func build(c Colors, tokens map[kind.Kind]Token, dimSurface, surface color.Color
 		style.Set(kind.TextError, base.Foreground(c.Error)),
 	}
 
-	// The printer paints whole inserted and deleted lines and their + and -
-	// markers in these kinds. It marks errors with a GenericError overlay
-	// and warnings with a GenericWarn overlay, and each overlay replaces the
-	// style underneath. The two overlays draw as badges, so each shows over
-	// a token drawn in the color of its badge. The marks hold the colors of
-	// c as given, so an ANSI color keeps the palette of the terminal. Each
-	// mark stands in for a missing token and layers over the parent of its
-	// kind, as a token does. A token for one of these kinds thus replaces
-	// the mark outright.
+	// The printer paints whole inserted and deleted lines and their +
+	// and - markers in these kinds. It marks errors with a GenericError
+	// overlay and warnings with a GenericWarn overlay, and each overlay
+	// replaces the style underneath. The two overlays draw as badges, so
+	// each shows over a token drawn in the color of its badge. The marks
+	// hold the colors of c as given, so an ANSI color keeps the palette of
+	// the terminal. Each mark stands in for a missing token and layers
+	// over the parent of its kind, as a token does. A token for one of
+	// these kinds thus replaces the mark outright.
 	marks := map[kind.Kind]lipgloss.Style{
 		kind.GenericInserted: lipgloss.NewStyle().Foreground(c.OK),
 		kind.GenericDeleted:  lipgloss.NewStyle().Foreground(c.Error),
@@ -435,10 +434,10 @@ func build(c Colors, tokens map[kind.Kind]Token, dimSurface, surface color.Color
 		kind.GenericWarn:     lipgloss.NewStyle().Foreground(textOn(c.Warn)).Background(c.Warn),
 	}
 
-	// Null and the booleans share one keyword-constant token in most editor
-	// color schemes, so when tokens leaves null out, null takes the boolean
-	// token. The two kinds are siblings under Literal, so the token
-	// resolves to the same style for both.
+	// Null and the booleans share one keyword-constant token in most
+	// editor color schemes, so when tokens leaves null out, null takes the
+	// boolean token. The two kinds are siblings under Literal, so the
+	// token resolves to the same style for both.
 	specs := tokens
 	if spec, ok := tokens[kind.LiteralBoolean]; ok {
 		if _, ok := tokens[kind.LiteralNull]; !ok {
@@ -450,10 +449,11 @@ func build(c Colors, tokens map[kind.Kind]Token, dimSurface, surface color.Color
 	// A token layers over the style its kind already resolves to, which
 	// [style.Update] passes without the surface. A token of "bold" alone
 	// thus keeps the ancestor's colors. Parents come first, so a child
-	// layers over the parent's finished style. The pass visits UI even when
-	// tokens leaves it out, because the chrome takes its color from the
-	// finished comments. ByDepth puts the two entries of a kind that specs
-	// and marks both hold side by side, and Compact drops the second.
+	// layers over the parent's finished style. The pass visits UI even
+	// when tokens leaves it out, because the chrome takes its color from
+	// the finished comments. ByDepth puts the two entries of a kind that
+	// specs and marks both hold side by side, and Compact drops the
+	// second.
 	kinds := slices.Compact(byDepth(slices.Concat(
 		slices.Collect(maps.Keys(specs)),
 		slices.Collect(maps.Keys(marks)),
@@ -466,8 +466,8 @@ func build(c Colors, tokens map[kind.Kind]Token, dimSurface, surface color.Color
 		opts = append(opts, style.Update(st, func(cur lipgloss.Style) lipgloss.Style {
 			if st == kind.UI {
 				// The chrome takes the comment color alone. A token that
-				// sets comments in italics or bold styles the comments, and
-				// a line number drawn the same way reads as one. UI
+				// sets comments in italics or bold styles the comments,
+				// and a line number drawn the same way reads as one. UI
 				// inherits from Comment and comes after it in the depth
 				// order, so cur is the finished comment style here. UI
 				// comes ahead of its own children. A UI token thus layers
@@ -602,13 +602,13 @@ func (c Colors) surface() (color.Color, color.Color) {
 // evenly.
 //
 // Text that the theme draws on a fill of its own, such as an inserted line
-// or an error mark, keeps less contrast. A highlight that the printer paints
-// replaces the fill with a surface near the luminance of bg. Text drawn in
-// the color of bg then keeps a contrast of at most about maxContrastLoss
-// there. A highlight that the printer blends mixes the fill halfway toward
-// a surface near bg. The text then keeps about the contrast it has on a
-// blend of the fill with bg itself. The search holds the text to that
-// contrast divided by maxContrastLoss.
+// or an error mark, keeps less contrast. A highlight that the printer
+// paints replaces the fill with a surface near the luminance of bg. Text
+// drawn in the color of bg then keeps a contrast of at most about
+// maxContrastLoss there. A highlight that the printer blends mixes the
+// fill halfway toward a surface near bg. The text then keeps about the
+// contrast it has on a blend of the fill with bg itself. The search holds
+// the text to that contrast divided by maxContrastLoss.
 func highlightSurfaces(s style.Styles, fg, bg, accent color.Color, mode Mode) (color.Color, color.Color) {
 	comment := s.Style(kind.Comment).GetForeground()
 	if !isColorSet(comment) {
@@ -792,8 +792,8 @@ func (c candidate) apart(below candidate) float64 {
 
 // next returns the first of found, at the luminance and tint steps of c or
 // past them, that sits far enough from c. It returns false when none does.
-// Far enough means blendDistance when the printer blends both into the base
-// background, and paintDistance when it paints both.
+// Far enough means blendDistance when the printer blends both into the
+// base background, and paintDistance when it paints both.
 func (c candidate) next(found []candidate) (candidate, bool) {
 	for _, n := range found {
 		if n.lift >= c.lift && n.share >= c.share &&
@@ -971,7 +971,8 @@ func paint(base, over lipgloss.Style) lipgloss.Style {
 	return base
 }
 
-// isColorSet reports whether c names a color rather than the absence of one.
+// isColorSet reports whether c names a color rather than the absence of
+// one.
 func isColorSet(c color.Color) bool {
 	if c == nil {
 		return false

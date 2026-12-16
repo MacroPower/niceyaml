@@ -20,8 +20,8 @@ const sideBySideSeparator = " │ "
 //
 // A zipped row holds a row of the left pane, the separator, and a row of
 // the right pane. [SideBySide.Rows] returns the zipped rows, and
-// [SideBySide.Panes] returns the rows of each pane for a viewer that
-// cuts or frames the panes itself. Both leave the container out, as
+// [SideBySide.Panes] returns the rows of each pane for a viewer that cuts
+// or frames the panes itself. Both leave the container out, as
 // [Rendered.Rows] does, and [SideBySide.String] joins the zipped rows
 // inside it.
 //
@@ -40,8 +40,8 @@ const sideBySideSeparator = " │ "
 // A pane fills the rows that only the other pane takes with filler rows,
 // which do not show a row of its view. [SideBySide.PaneRow] maps a zipped
 // row to the row of one pane's [Layout], and [SideBySide.PaneStart] gives
-// the cell where that pane starts. A viewer that takes a pointer finds
-// the position under it with them:
+// the cell where that pane starts. A viewer that takes a pointer finds the
+// position under it with them:
 //
 //	right := cell >= s.PaneStart(true)
 //	if paneRow, ok := s.PaneRow(right, row); ok {
@@ -74,16 +74,16 @@ type SideBySide struct {
 //
 // Each pane renders through a copy of p with an empty container style and
 // without a container width. The copy holds the larger [Printer.MaxNumber]
-// of the two views in [WithMaxNumber]. When p wraps, the copy wraps to
-// the pane width. [SideBySide.Layouts] returns the layouts of that copy.
+// of the two views in [WithMaxNumber]. When p wraps, the copy wraps to the
+// pane width. [SideBySide.Layouts] returns the layouts of that copy.
 func (p *Printer) RenderSideBySide(left, right *line.View) *SideBySide {
 	return p.renderSideBySide(left, right, true)
 }
 
 // renderSideBySide renders left and right as [Printer.RenderSideBySide]
 // describes. With measure set, it also computes the [Layout] of each pane
-// in the same pass. The rows are the same either way. Without measure,
-// the layouts stay empty, so the result serves only its rows and
+// in the same pass. The rows are the same either way. Without measure, the
+// layouts stay empty, so the result serves only its rows and
 // [SideBySide.String].
 func (p *Printer) renderSideBySide(left, right *line.View, measure bool) *SideBySide {
 	maxNumber := max(p.MaxNumber(left), p.MaxNumber(right))
@@ -177,8 +177,8 @@ func pairedLines(left, right *line.View) []int {
 
 // alignRows returns rows, the rows of line i in the pane of view, with top
 // blank rows above them and as many below as fill total rows. A blank row
-// holds the gutter of an annotation row of the line. A gutter that draws
-// a border or a background thus keeps it down the pane.
+// holds the gutter of an annotation row of the line. A gutter that draws a
+// border or a background thus keeps it down the pane.
 func (p *Printer) alignRows(view *line.View, i int, rows []string, top, total, maxNumber, gutterWidth int) []string {
 	ctx := GutterContext{Styles: p.styles, Index: i, MaxNumber: maxNumber, Annotation: true}
 	if view.Contains(i) {
@@ -202,10 +202,10 @@ func (p *Printer) alignRows(view *line.View, i int, rows []string, top, total, m
 	return out
 }
 
-// Rows returns the zipped rows without the container. Each row holds a
-// row of the left pane padded to the width of that pane, the separator,
-// and a row of the right pane. Two empty views have zero rows. The slice
-// belongs to the caller.
+// Rows returns the zipped rows without the container. Each row holds a row
+// of the left pane padded to the width of that pane, the separator, and a
+// row of the right pane. Two empty views have zero rows. The slice belongs
+// to the caller.
 func (s *SideBySide) Rows() []string {
 	return slices.Clone(s.rows)
 }
@@ -213,9 +213,9 @@ func (s *SideBySide) Rows() []string {
 // Panes returns the rows of the left pane and the rows of the right pane,
 // as [SideBySide.Rows] zips them. Both slices hold one row for each zipped
 // row, filler rows included. A row of a pane is as wide as its content.
-// The rows of the left pane thus come without the pad that the zipped
-// rows give them. A filler row holds the gutter of the line it sits
-// beside. Both slices belong to the caller.
+// The rows of the left pane thus come without the pad that the zipped rows
+// give them. A filler row holds the gutter of the line it sits beside.
+// Both slices belong to the caller.
 func (s *SideBySide) Panes() ([]string, []string) {
 	return slices.Clone(s.panes[0]), slices.Clone(s.panes[1])
 }
@@ -273,8 +273,8 @@ func (s *SideBySide) LineAt(row int) (int, bool) {
 // PaneRow returns the row of a pane that zipped row shows, and true. The
 // pane is the left one, or the right one when right is true. The row it
 // returns is a row of the [Layout] that [SideBySide.Layouts] returns for
-// that pane. PaneRow reports false for a filler row, which does not show
-// a row of the pane, and for a row outside the zipped rows.
+// that pane. PaneRow reports false for a filler row, which does not show a
+// row of the pane, and for a row outside the zipped rows.
 func (s *SideBySide) PaneRow(right bool, row int) (int, bool) {
 	if row < 0 || row >= len(s.rows) {
 		return 0, false
@@ -314,10 +314,10 @@ func (s *SideBySide) PaneStart(right bool) int {
 	return s.rightStart
 }
 
-// String returns the zipped rows joined by line feeds inside the
-// container style, with each row padded as [WithContainerWidth] sets. It
-// is what [Printer.PrintSideBySide] returns for the views. The zero
-// SideBySide renders as "".
+// String returns the zipped rows joined by line feeds inside the container
+// style, with each row padded as [WithContainerWidth] sets. It is what
+// [Printer.PrintSideBySide] returns for the views. The zero SideBySide
+// renders as "".
 func (s *SideBySide) String() string {
 	if s.printer == nil {
 		return ""

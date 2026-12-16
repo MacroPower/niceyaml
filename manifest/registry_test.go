@@ -85,8 +85,8 @@ type namedInline struct {
 	Extra Common `yaml:",inline"`
 }
 
-// looseItem holds every key of the mapping in an inline map, including
-// the price that its Price field also reads.
+// looseItem holds every key of the mapping in an inline map, including the
+// price that its Price field also reads.
 type looseItem struct {
 	Extra map[string]any `yaml:",inline"`
 	Price int            `json:"price"`
@@ -164,8 +164,8 @@ func cafeOptions(extra ...manifest.RegistryOption) []manifest.RegistryOption {
 	}, extra...)
 }
 
-// withKinds returns the options of a registry that holds kinds and
-// nothing else.
+// withKinds returns the options of a registry that holds kinds and nothing
+// else.
 func withKinds(kinds ...*manifest.Kind) []manifest.RegistryOption {
 	return []manifest.RegistryOption{manifest.WithKinds(kinds...)}
 }
@@ -631,8 +631,8 @@ func TestNewRegistry_Layouts(t *testing.T) {
 	}
 }
 
-// oneValue returns the value of the one manifest of set whose kind has
-// the Go type T.
+// oneValue returns the value of the one manifest of set whose kind has the
+// Go type T.
 func oneValue[T any](set *manifest.Set) (any, bool) {
 	obj, ok := set.One[T]()
 
@@ -1002,8 +1002,8 @@ func TestWithSchemaRegistry(t *testing.T) {
 		require.ErrorIs(t, err, schema.ErrViolation)
 
 		// The schema of the file lives in the cache of the caller's
-		// registry. So a change to the file reaches a load only after
-		// the caller invalidates it.
+		// registry. So a change to the file reaches a load only after the
+		// caller invalidates it.
 		fsys["schema.json"] = &fstest.MapFile{Data: []byte(`{}`)}
 
 		_, err = reg.Load(t.Context(), in)
@@ -1083,8 +1083,9 @@ func TestWithMarshalers(t *testing.T) {
 				manifest.WithKinds(manifest.NewKind[Alarm]("Alarm", manifest.NameField(meta.Child("name")),
 					manifest.Version("alarm.jacobcolvin.com/v1"),
 					manifest.Version("alarm.jacobcolvin.com/v2",
-						// The step decodes the level through the unmarshalers of
-						// the registry and writes it back one level higher.
+						// The step decodes the level through the
+						// unmarshalers of the registry and writes it back
+						// one level higher.
 						manifest.Migrate(level, func(ctx context.Context, n *edit.Node) error {
 							l, err := n.Decode[AlarmLevel](ctx)
 							if err != nil {

@@ -27,9 +27,9 @@ var errJSONText = errors.New("text after the JSON value")
 // such as 100000000000000000000 for 1e20. It refuses a number beyond the
 // range of float64, such as 1e400.
 //
-// JSONValue refuses an object that repeats a key. It refuses data that
-// is not exactly one JSON value, such as empty data or text after the
-// value. Data that ends inside the value returns an error that matches
+// JSONValue refuses an object that repeats a key. It refuses data that is
+// not exactly one JSON value, such as empty data or text after the value.
+// Data that ends inside the value returns an error that matches
 // [io.ErrUnexpectedEOF].
 func JSONValue(data []byte) (any, error) {
 	r := &jsonReader{dec: json.NewDecoder(bytes.NewReader(data)), data: data}

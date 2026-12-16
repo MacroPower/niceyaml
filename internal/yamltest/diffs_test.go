@@ -14,8 +14,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// recordingAlgorithm is an [lcs.Algorithm] that records the lines it
-// gets and diffs them through [lcs.Hirschberg].
+// recordingAlgorithm is an [lcs.Algorithm] that records the lines it gets
+// and diffs them through [lcs.Hirschberg].
 type recordingAlgorithm struct {
 	before, after []string
 }

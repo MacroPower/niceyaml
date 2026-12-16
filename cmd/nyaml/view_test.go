@@ -102,8 +102,8 @@ func TestViewCmdLineNumbersFlag(t *testing.T) {
 	t.Parallel()
 
 	// A boolean shorthand takes no value, so a shorthand on a flag that
-	// defaults to true could only repeat the default. The long flag carries
-	// the value that turns the line numbers off.
+	// defaults to true could only repeat the default. The long flag
+	// carries the value that turns the line numbers off.
 	flag := viewCmd().Flags().Lookup("line-numbers")
 	require.NotNil(t, flag)
 	assert.Empty(t, flag.Shorthand)

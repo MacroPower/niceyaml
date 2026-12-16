@@ -314,8 +314,8 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? b", ":", "  {a: 1}"),
 			want:  []string{"? b: {a: 1}"},
 		},
-		// On the line of the ":", the comment of the key turns the
-		// value into comment text.
+		// On the line of the ":", the comment of the key turns the value
+		// into comment text.
 		"a flow value of an explicit key that ends in a comment prints below the ':'": {
 			input: stringtest.LinesLF("- ? b # c", "  : [1]"),
 			want:  []string{stringtest.JoinLF("- ? b # c:", "    [1]")},
@@ -766,14 +766,15 @@ func TestParse_FlowSequence(t *testing.T) {
 			at:    new(position.New(0, 19)),
 			msg:   flowMsg,
 		},
-		// The parser refuses the block mapping after the flow sequence ends.
+		// The parser refuses the block mapping after the flow sequence
+		// ends.
 		"in a block mapping after a flow sequence": {
 			input: stringtest.LinesLF("a: [1, [2]]", "b: - 3"),
 			at:    new(position.New(1, 3)),
 			msg:   "block sequence entries are not allowed in this context",
 		},
-		// YAML folds a line that starts with a "-" into the plain scalar on
-		// the line above, and so does the tokenizer.
+		// YAML folds a line that starts with a "-" into the plain scalar
+		// on the line above, and so does the tokenizer.
 		"on the line below a value of a flow mapping": {
 			input: stringtest.LinesLF("{a: b", " - c}"),
 		},
@@ -789,15 +790,15 @@ func TestParse_FlowSequence(t *testing.T) {
 		"on the line below an explicit key of a flow sequence": {
 			input: stringtest.LinesLF("[? a", " - b]"),
 		},
-		// The tokenizer refuses a line that does not pass the indent of the
-		// block node of the collection.
+		// The tokenizer refuses a line that does not pass the indent of
+		// the block node of the collection.
 		"at the indent of the key of a flow sequence": {
 			input: stringtest.LinesLF("key: [a", "- c]"),
 			at:    new(position.New(1, 0)),
 			msg:   indentMsg,
 		},
-		// The tokenizer cuts the "-" out of the scalar at a line that holds
-		// a key, and it refuses the "-".
+		// The tokenizer cuts the "-" out of the scalar at a line that
+		// holds a key, and it refuses the "-".
 		"on a key line below a value of a flow mapping": {
 			input: stringtest.LinesLF("{a: b", " - c: d}"),
 			at:    new(position.New(1, 1)),
@@ -901,9 +902,9 @@ func TestParse_FlowSequence(t *testing.T) {
 		"before a flow indicator on the line below an explicit key": {
 			input: stringtest.LinesLF("{? a", " -}"),
 		},
-		// The lexer ends a plain scalar at a "}" only inside a flow mapping,
-		// and at a "]" only inside a flow sequence. YAML ends it at each
-		// flow indicator inside a flow collection.
+		// The lexer ends a plain scalar at a "}" only inside a flow
+		// mapping, and at a "]" only inside a flow sequence. YAML ends it
+		// at each flow indicator inside a flow collection.
 		"brace in a plain scalar of a flow sequence": {
 			input: "[a}]\n",
 			at:    new(position.New(0, 1)),
@@ -962,8 +963,8 @@ func TestParse_FlowSequence(t *testing.T) {
 			msg:   scalarMsg,
 		},
 		// The parser refuses the "[" after the first scalar, but the
-		// tokenizer refuses the scalar after it, and the run fails with that
-		// invalid token.
+		// tokenizer refuses the scalar after it, and the run fails with
+		// that invalid token.
 		"brace in a plain scalar after a refused token": {
 			input: "[a[b, c}]]\n",
 			at:    new(position.New(0, 6)),
@@ -1096,16 +1097,16 @@ func TestParse_AnchorName(t *testing.T) {
 			at:    new(position.New(0, 0)),
 			msg:   nameMsg,
 		},
-		// The parser refuses the "-" after the anchor, but the error of the
-		// name binds before it.
+		// The parser refuses the "-" after the anchor, but the error of
+		// the name binds before it.
 		"brace in an anchor before a dash": {
 			input: "a: &x} - 1\n",
 			at:    new(position.New(0, 3)),
 			msg:   nameMsg,
 		},
 		// The parser refuses the "[" after the first scalar, but the
-		// tokenizer refuses the "&" of the name after it, and the run fails
-		// with that invalid token.
+		// tokenizer refuses the "&" of the name after it, and the run
+		// fails with that invalid token.
 		"brace in an anchor after a refused token": {
 			input: "[a[b, &x} 1]]\n",
 			at:    new(position.New(0, 6)),
@@ -1252,8 +1253,8 @@ func TestParse_FlowBlockScalar(t *testing.T) {
 			msg:   blockMsg,
 		},
 		// The parser refuses the "[" after the first scalar, but the
-		// tokenizer refuses the header of the block scalar after it, and the
-		// run fails with that invalid token.
+		// tokenizer refuses the header of the block scalar after it, and
+		// the run fails with that invalid token.
 		"literal scalar after a refused token": {
 			input: stringtest.LinesLF("[a[b, |", "  c", "]]"),
 			at:    new(position.New(0, 6)),
@@ -1651,8 +1652,8 @@ func TestParse_FlowPair(t *testing.T) {
 			at:    new(position.New(1, 1)),
 			pair:  true,
 		},
-		// The scanner refuses a ":" before a "," or a "]" after the value of
-		// a pair. Its message names the pair, also when a flow mapping
+		// The scanner refuses a ":" before a "," or a "]" after the value
+		// of a pair. Its message names the pair, also when a flow mapping
 		// holds the sequence.
 		"colon after a value": {
 			input: "[a: b:]\n",
@@ -2197,9 +2198,9 @@ func TestParse_TagBeforeAnchor(t *testing.T) {
 func TestParse_EmptyAnchor(t *testing.T) {
 	t.Parallel()
 
-	// The parser gives an anchor without a value an implicit null when only
-	// comment lines follow it up to the end of its document. The comment
-	// lines stay in the tree.
+	// The parser gives an anchor without a value an implicit null when
+	// only comment lines follow it up to the end of its document. The
+	// comment lines stay in the tree.
 	tcs := map[string]struct {
 		input string
 		// The text of the first document node.
@@ -2308,9 +2309,9 @@ func TestParse_ErrorSnippetAfterEmptyNode(t *testing.T) {
 	t.Parallel()
 
 	// Parse parses the stream run by run, and the parser inserts a null
-	// into a run that holds an empty key or value, as for "a:". The snippet
-	// of the error of another run walks into that run. It stopped at the
-	// null, showed " null", and left out lines of the input.
+	// into a run that holds an empty key or value, as for "a:". The
+	// snippet of the error of another run walks into that run. It stopped
+	// at the null, showed " null", and left out lines of the input.
 	tcs := map[string]struct {
 		input string
 		// The text of the error of the failed run.
@@ -2417,8 +2418,8 @@ func TestParse_PanicTagSequence(t *testing.T) {
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
-	// The Error method of the error panics on the token without a position,
-	// so the test reads the fields of the error alone.
+	// The Error method of the error panics on the token without a
+	// position, so the test reads the fields of the error alone.
 	var syntaxErr *yaml.SyntaxError
 
 	require.ErrorAs(t, f.Err, &syntaxErr)
@@ -2443,8 +2444,8 @@ func TestParse_PanicAnchorSequence(t *testing.T) {
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
-	// The Error method of the error panics on the token without a position,
-	// so the test reads the fields of the error alone.
+	// The Error method of the error panics on the token without a
+	// position, so the test reads the fields of the error alone.
 	var syntaxErr *yaml.SyntaxError
 
 	require.ErrorAs(t, f.Err, &syntaxErr)
@@ -2469,8 +2470,8 @@ func TestParse_PanicFlowSequence(t *testing.T) {
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
-	// The Error method of the error panics on the token without a position,
-	// so the test reads the fields of the error alone.
+	// The Error method of the error panics on the token without a
+	// position, so the test reads the fields of the error alone.
 	var syntaxErr *yaml.SyntaxError
 
 	require.ErrorAs(t, f.Err, &syntaxErr)
@@ -2495,8 +2496,8 @@ func TestParse_PanicFlowKeyDash(t *testing.T) {
 	f := r.Failures[0]
 	assert.Nil(t, f.Panic)
 
-	// The Error method of the error panics on the token without a position,
-	// so the test reads the fields of the error alone.
+	// The Error method of the error panics on the token without a
+	// position, so the test reads the fields of the error alone.
 	var syntaxErr *yaml.SyntaxError
 
 	require.ErrorAs(t, f.Err, &syntaxErr)

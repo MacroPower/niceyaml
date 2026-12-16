@@ -378,12 +378,12 @@ func rereads(t *testing.T, src, out string) bool {
 //     decode reads from src, or both decodes fail.
 //
 // The go-yaml printer writes some nodes of a marshaler's text in a form
-// that does not read back, and the encoder package rewrites or refuses each
-// of those. The printer writes an explicit key of a block mapping that
-// holds a flow collection, a block sequence, or no node, as in
-// "? [a]\n: c", "?   - a\n  - b: c", and "? \nb: c". It writes the empty
-// value of an explicit key under an anchor as nothing, as in
-// "? [a]\n: &x\nb: c". It writes a tag on an empty explicit key in a flow
+// that does not read back, and the encoder package rewrites or refuses
+// each of those. The printer writes an explicit key of a block mapping
+// that holds a flow collection, a block sequence, or no node, as in "?
+// [a]\n: c", "?   - a\n  - b: c", and "? \nb: c". It writes the empty
+// value of an explicit key under an anchor as nothing, as in "? [a]\n:
+// &x\nb: c". It writes a tag on an empty explicit key in a flow
 // collection, as in "[? !t ]", and an alias key without a space before its
 // ":". It writes a plain key with a ":" in a flow mapping unquoted, as in
 // "[b::]". From the tokens of the scanner copy, it writes a block scalar
@@ -418,12 +418,12 @@ func checkReread(t *testing.T, src, got, gotErr string, encode func() ([]byte, e
 	}
 }
 
-// TestEncoderSuiteJSON checks the YAML that the encoder writes for the JSON
-// that a MarshalJSON method returns under UseJSONMarshaler. The encoder
-// decodes that JSON with [yaml.JSONValue] and writes the value as it
-// writes a Go value. So a decode of niceyaml reads each text that the
-// encoder writes as the value of its JSON. The JSON texts are those of
-// the inputs of the YAML test suite, compact and indented, and a few texts
+// TestEncoderSuiteJSON checks the YAML that the encoder writes for the
+// JSON that a MarshalJSON method returns under UseJSONMarshaler. The
+// encoder decodes that JSON with [yaml.JSONValue] and writes the value as
+// it writes a Go value. So a decode of niceyaml reads each text that the
+// encoder writes as the value of its JSON. The JSON texts are those of the
+// inputs of the YAML test suite, compact and indented, and a few texts
 // with merge keys, numbers, escapes, and tabs. A text that repeats a key
 // fails the encode.
 func TestEncoderSuiteJSON(t *testing.T) {
@@ -673,10 +673,10 @@ func patchTestInputs(t *testing.T) []string {
 	return texts
 }
 
-// TestEncoderMarshalerTexts compares the copy with go-yaml's encoder on the
-// text of a marshaler. The texts are the inputs of the YAML test suite, the
-// inputs of the corpus of internal/yamlscan, and the inputs of the tests of
-// the scanner, parser, and decoder copies.
+// TestEncoderMarshalerTexts compares the copy with go-yaml's encoder on
+// the text of a marshaler. The texts are the inputs of the YAML test
+// suite, the inputs of the corpus of internal/yamlscan, and the inputs of
+// the tests of the scanner, parser, and decoder copies.
 //
 // The copy reads the text of a marshaler with the tokens of the scanner
 // copy in internal/yamlscan and the parser copy in internal/yamlparse, as
@@ -684,15 +684,15 @@ func patchTestInputs(t *testing.T) []string {
 // go-yaml's lexer and parser. So the encoders differ on the texts that the
 // doc of internal/yamlscan and the doc of internal/yamlparse list with a
 // reading of their patches. [TestEncoderRereadTexts] shows texts of those
-// readings. The errors of the encoders also differ where the tokens differ,
-// because each error shows the text of its tokens.
+// readings. The errors of the encoders also differ where the tokens
+// differ, because each error shows the text of its tokens.
 //
 // The copy refuses a text of more than one document with a node, where
 // go-yaml's encoder writes the first of them. A decode of niceyaml refuses
-// such a text too. The copy also refuses a text with a directive. Go-yaml's
-// encoder writes the directive alone for a text with one before its value,
-// though a decode reads the value after the directive. So the test counts
-// each refusal of a directive and does not read the text back.
+// such a text too. The copy also refuses a text with a directive.
+// Go-yaml's encoder writes the directive alone for a text with one before
+// its value, though a decode reads the value after the directive. So the
+// test counts each refusal of a directive and does not read the text back.
 //
 // On each other text where the encoders differ, [checkReread] checks the
 // copy against a decode of niceyaml.

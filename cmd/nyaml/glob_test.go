@@ -64,9 +64,9 @@ func TestExpand(t *testing.T) {
 	// Create a temporary directory with test files.
 	tmpDir := t.TempDir()
 
-	// Create test files with predictable names for sorting.
-	// The files share one size and modification time, so telling them
-	// apart takes more than those two.
+	// Create test files with predictable names for sorting. The files
+	// share one size and modification time, so telling them apart takes
+	// more than those two.
 	files := []string{"002.yaml", "000.yaml", "001.yaml"}
 	for _, name := range files {
 		path := yamltest.WriteFile(t, tmpDir, name, "test")

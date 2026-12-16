@@ -113,8 +113,8 @@ func (w *fsWalk) selects(rel string) bool {
 
 // link adds the entry of the link at rel when it leads to a regular file,
 // or the problem of a link that the walk cannot follow. The walk resolves
-// a link that the file system reports one element at a time. A target
-// that is absolute or climbs out of the input directory leads outside.
+// a link that the file system reports one element at a time. A target that
+// is absolute or climbs out of the input directory leads outside.
 // [fsWalk.unreportedLink] adds a link that the file system does not
 // report.
 func (w *fsWalk) link(rel string) {
@@ -200,8 +200,8 @@ func (w *fsWalk) link(rel string) {
 // file system implements the interface and reports no link either, because
 // its Lstat follows the link. The walk thus asks Lstat about the link, and
 // does not rely on the type alone. ReadLink does not decide the answer.
-// The walk thus fails a link that Lstat describes and ReadLink cannot
-// read with the error of ReadLink, whatever [WithOutsideLinks] says.
+// The walk thus fails a link that Lstat describes and ReadLink cannot read
+// with the error of ReadLink, whatever [WithOutsideLinks] says.
 func (w *fsWalk) reported(full string) (fs.ReadLinkFS, bool, error) {
 	rl, ok := w.fsys.(fs.ReadLinkFS)
 	if !ok {
@@ -292,9 +292,9 @@ func within(root, name string) bool {
 }
 
 // evalFS returns name, a path in the file system of rl, with the links of
-// each element resolved. It also reports whether the path stays inside
-// the file system. A link with an absolute target, or a path that climbs
-// above the root, leaves it.
+// each element resolved. It also reports whether the path stays inside the
+// file system. A link with an absolute target, or a path that climbs above
+// the root, leaves it.
 func evalFS(rl fs.ReadLinkFS, name string) (string, bool, error) {
 	dir := "."
 	rest := strings.Split(name, "/")

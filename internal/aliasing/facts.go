@@ -21,7 +21,8 @@ type Facts struct {
 	// to, other than one that a `<<` merge key merges. The decoder reads
 	// such an alias as null.
 	Enclosed map[*ast.AliasNode]bool
-	// The aliases that the decoder reads as null, as [NewFacts] finds them.
+	// The aliases that the decoder reads as null, as [NewFacts] finds
+	// them.
 	nulls map[*ast.AliasNode]bool
 	// Aliases holds each alias of the document, in document order.
 	Aliases []AliasFact

@@ -52,10 +52,10 @@ func CutWidth(s string, left, right int) (string, int) {
 	state := parser.GroundState
 	col, width := 0, 0
 
-	// Each cluster that the cut drops or fills moves kept to the byte after
-	// it. The bytes from kept up to the next such cluster all stay, so
-	// they go to b as one span, and a cut that keeps every cluster whole
-	// returns s itself.
+	// Each cluster that the cut drops or fills moves kept to the byte
+	// after it. The bytes from kept up to the next such cluster all stay,
+	// so they go to b as one span, and a cut that keeps every cluster
+	// whole returns s itself.
 	kept := 0
 
 	for i := 0; i < len(s); {

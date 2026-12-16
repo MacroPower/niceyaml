@@ -18,8 +18,8 @@ var (
 
 	// ErrInvalidPattern indicates a pattern of [WithInclude] or
 	// [WithExclude] that a directory input rejects. It is
-	// [go.jacobcolvin.com/niceyaml/matcher.ErrInvalidPattern], so
-	// either name matches the error.
+	// [go.jacobcolvin.com/niceyaml/matcher.ErrInvalidPattern], so either
+	// name matches the error.
 	ErrInvalidPattern = filepaths.ErrInvalidPattern
 )
 
@@ -46,8 +46,8 @@ func newProblem(mark error, msg string, opts ...niceyaml.ErrorOption) error {
 	return niceyaml.Invalid(&problemError{msg: msg, marks: []error{mark}}, opts...)
 }
 
-// joinOr returns items as a list in prose, as in "*.yaml or *.yml" or
-// "A, B, or C".
+// joinOr returns items as a list in prose, as in "*.yaml or *.yml" or "A,
+// B, or C".
 func joinOr(items []string) string {
 	switch len(items) {
 	case 0:

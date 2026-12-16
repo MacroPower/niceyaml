@@ -13,10 +13,9 @@
 // line with content. A block scalar with the keep indicator "+" reads each
 // of those lines as a line break of its value. [Keep] rewrites the text of
 // such a scalar so that the printer writes each of them. [Bare] turns the
-// lines of that text back into empty lines without spaces.
-// [EndsAtContent] reports whether a scalar lacks those lines. Each of them
-// finds the empty lines of a scalar by the indentation that [Indent]
-// returns.
+// lines of that text back into empty lines without spaces. [EndsAtContent]
+// reports whether a scalar lacks those lines. Each of them finds the empty
+// lines of a scalar by the indentation that [Indent] returns.
 //
 //	blank := blankline.After(doc)
 //	tk := lit.Value.GetToken()

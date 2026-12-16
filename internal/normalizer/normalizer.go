@@ -13,9 +13,9 @@ import (
 	"golang.org/x/text/width"
 )
 
-// Normalizer transforms strings by applying a configurable pipeline of Unicode
-// transformations. [New] defines the pipeline once at construction time from
-// the provided [Option] values.
+// Normalizer transforms strings by applying a configurable pipeline of
+// Unicode transformations. [New] defines the pipeline once at construction
+// time from the provided [Option] values.
 //
 // Normalizer is safe for concurrent use. Each call borrows a pipeline
 // instance from a pool, so concurrent calls never wait on each other.
@@ -35,9 +35,9 @@ type Option func(*config)
 
 // diacriticBlocks holds the combining diacritical mark blocks. The
 // diacritic stage removes only the nonspacing marks in these blocks. Vowel
-// signs, viramas, and kana voicing marks are also nonspacing marks, but they
-// belong to the letter. Removing them makes distinct words equal, so the
-// stage keeps them. Enclosing marks such as the keycap stay too.
+// signs, viramas, and kana voicing marks are also nonspacing marks, but
+// they belong to the letter. Removing them makes distinct words equal, so
+// the stage keeps them. Enclosing marks such as the keycap stay too.
 var diacriticBlocks = &unicode.RangeTable{
 	R16: []unicode.Range16{
 		{Lo: 0x0300, Hi: 0x036f, Stride: 1}, // Combining Diacritical Marks.
@@ -80,8 +80,8 @@ func New(opts ...Option) *Normalizer {
 	return n
 }
 
-// build constructs a fresh pipeline. Transformers carry state between calls,
-// so every pooled instance gets its own.
+// build constructs a fresh pipeline. Transformers carry state between
+// calls, so every pooled instance gets its own.
 func (c *config) build() transform.Transformer {
 	var transformers []transform.Transformer
 
@@ -118,8 +118,8 @@ func (c *config) build() transform.Transformer {
 	}
 }
 
-// WithCaseFold is an [Option] that toggles Unicode case folding.
-// When true (the default), the pipeline case-folds text for case-insensitive
+// WithCaseFold is an [Option] that toggles Unicode case folding. When true
+// (the default), the pipeline case-folds text for case-insensitive
 // comparison.
 func WithCaseFold(enabled bool) Option {
 	return func(c *config) {
@@ -127,20 +127,20 @@ func WithCaseFold(enabled bool) Option {
 	}
 }
 
-// WithDiacriticFold is an [Option] that toggles diacritics removal.
-// When true (the default), the pipeline decomposes text and removes the
+// WithDiacriticFold is an [Option] that toggles diacritics removal. When
+// true (the default), the pipeline decomposes text and removes the
 // combining diacritical marks, such as accents, umlauts, and cedillas. For
-// example, "Ö" becomes "O" (before any case folding). Marks that form part of
-// a letter stay, so "ガ" keeps its voicing mark, and Thai and Devanagari vowel
-// signs stay too.
+// example, "Ö" becomes "O" (before any case folding). Marks that form part
+// of a letter stay, so "ガ" keeps its voicing mark, and Thai and Devanagari
+// vowel signs stay too.
 func WithDiacriticFold(enabled bool) Option {
 	return func(c *config) {
 		c.diacritics = enabled
 	}
 }
 
-// WithWidthFold is an [Option] that toggles Unicode width folding.
-// When true, the pipeline normalizes fullwidth and halfwidth characters to
+// WithWidthFold is an [Option] that toggles Unicode width folding. When
+// true, the pipeline normalizes fullwidth and halfwidth characters to
 // their canonical forms. For example, "ａｂｃ" becomes "abc".
 func WithWidthFold(enabled bool) Option {
 	return func(c *config) {
@@ -148,8 +148,8 @@ func WithWidthFold(enabled bool) Option {
 	}
 }
 
-// Normalize applies the configured transformations to the input string.
-// It returns the input string unchanged when n is nil or when a
+// Normalize applies the configured transformations to the input string. It
+// returns the input string unchanged when n is nil or when a
 // transformation fails.
 func (n *Normalizer) Normalize(in string) string {
 	if n == nil {

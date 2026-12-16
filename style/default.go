@@ -19,9 +19,9 @@ var (
 	defaultLight = sync.OnceValue(buildDefaultLight)
 )
 
-// Default returns the [Styles] for output without a theme, in the CharmTone
-// palette for a dark or a light terminal. It does not set a surface, so the
-// text shows the terminal's own background.
+// Default returns the [Styles] for output without a theme, in the
+// CharmTone palette for a dark or a light terminal. It does not set a
+// surface, so the text shows the terminal's own background.
 //
 // The isDark argument names that background. Default(true) returns pale
 // text for a dark terminal, and Default(false) returns dark text for a
@@ -35,8 +35,8 @@ var (
 //
 // A Bubble Tea program reads the same answer from the IsDark method of a
 // [charm.land/bubbletea/v2.BackgroundColorMsg]. A program that does not
-// detect the background passes true. A printer without styles renders
-// with that same dark palette.
+// detect the background passes true. A printer without styles renders with
+// that same dark palette.
 //
 // The theme from [go.jacobcolvin.com/niceyaml/style/theme.Charm] paints
 // the dark palette on a Pepper surface, and the theme from
@@ -118,9 +118,9 @@ func buildDefaultLight() Styles {
 	base := lipgloss.NewStyle().Foreground(charmtone.Char)
 
 	// A terminal with 256 colors draws each color as the nearest entry of
-	// its table. A muted shade lands on a gray entry beside the comments or
-	// on the entry of another hue. Each shade here lands on an entry of its
-	// own hue that reads on white.
+	// its table. A muted shade lands on a gray entry beside the comments
+	// or on the entry of another hue. Each shade here lands on an entry of
+	// its own hue that reads on white.
 	//
 	// The shades of Zest with a contrast between 4.5:1 and 8:1 on white
 	// land on a green entry or on gray. The darker shades that reach the
@@ -150,8 +150,8 @@ func buildDefaultLight() Styles {
 		// The chrome takes the comment color alone, so a later Comment
 		// override leaves the gutter as it was.
 		Set(kind.UI, base.Foreground(charmtone.Oyster)),
-		// A diff line fills its whole row, so each fill is a pale tint that
-		// stays close to a light background.
+		// A diff line fills its whole row, so each fill is a pale tint
+		// that stays close to a light background.
 		Set(kind.GenericDeleted, base.Foreground(charmtone.Pom).Background(tint(charmtone.Cherry, 0.2))),
 		Set(kind.GenericInserted, base.Foreground(charmtone.Gator).Background(tint(charmtone.Guac, 0.3))),
 		Set(kind.GenericError, base.Foreground(charmtone.Butter).Background(charmtone.Pom)),

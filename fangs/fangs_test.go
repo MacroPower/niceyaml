@@ -24,8 +24,8 @@ import (
 )
 
 // silentError wraps another error and blanks its message, so the
-// [niceyaml.SourceError] holding it renders the position and the path alone
-// while still resolving a detail.
+// [niceyaml.SourceError] holding it renders the position and the path
+// alone while still resolving a detail.
 type silentError struct{ err error }
 
 func (s silentError) Error() string { return "" }
@@ -173,8 +173,8 @@ func TestErrorHandler(t *testing.T) {
 			err:  errors.New(stringtest.JoinLF("line1", "line2", "line3")),
 			want: report(stringtest.JoinLF("line1", "line2", "line3")),
 		},
-		// Cobra indents each suggestion with a tab and ends the list with a
-		// line break.
+		// Cobra indents each suggestion with a tab and ends the list with
+		// a line break.
 		"usage error unknown command with a suggestion": {
 			err: errors.New(stringtest.LinesLF(
 				`unknown command "valdate" for "nyaml"`,
@@ -445,7 +445,8 @@ func TestErrorHandler_ColorProfile(t *testing.T) {
 	styled := report(p.PrintError(err, niceyaml.WithContextLines(0)))
 	plain := report(niceyaml.FormatError(err, niceyaml.WithContextLines(0)))
 
-	// The plain form holds no style and draws a caret run under each range.
+	// The plain form holds no style and draws a caret run under each
+	// range.
 	assert.NotContains(t, plain, "<")
 	assert.Contains(t, plain, "^^^^ bad name")
 	assert.Contains(t, styled, "<genericError>name</genericError>")
@@ -530,8 +531,8 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 			assert.Equal(t, report(p.PrintError(err, tc.want...)), handleAs(handler, colorprofile.TrueColor, err))
 			assert.Equal(t, report(niceyaml.FormatError(err, tc.want...)), plain)
 
-			// The plain output holds each line of the source as text, where
-			// the styled output splits it into tags.
+			// The plain output holds each line of the source as text,
+			// where the styled output splits it into tags.
 			for _, line := range tc.shown {
 				assert.Contains(t, plain, line)
 			}
@@ -574,8 +575,8 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 func TestErrorHandler_UnwritableWriter(t *testing.T) {
 	t.Parallel()
 
-	// An error handler has nowhere to report a write of its own, so it drops
-	// the write result rather than taking the process down with it.
+	// An error handler has nowhere to report a write of its own, so it
+	// drops the write result rather than taking the process down with it.
 	tcs := map[string]struct {
 		err error
 	}{

@@ -11,9 +11,9 @@ import (
 func TestReportTimePer(t *testing.T) {
 	t.Parallel()
 
-	// The benchmark does no work, so testing.Benchmark returns at once.
-	// It stops the timer first, so the metric and the result read one
-	// elapsed time.
+	// The benchmark does no work, so testing.Benchmark returns at once. It
+	// stops the timer first, so the metric and the result read one elapsed
+	// time.
 	result := testing.Benchmark(func(b *testing.B) { //nolint:thelper // The closure is the benchmark, not a helper.
 		b.StopTimer()
 		yamltest.ReportTimePer(b, 4, "item")

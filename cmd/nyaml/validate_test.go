@@ -186,9 +186,9 @@ func TestValidateFile(t *testing.T) {
 			content: stringtest.LinesLF("name: &x", "---", "name: [", "---", "value: 5"),
 			want:    []string{"1:8:", "3:7:", "5:1:"},
 		},
-		// The directive keeps the header in the parse of the document above
-		// it, so both documents carry the one error, and the file reports it
-		// once.
+		// The directive keeps the header in the parse of the document
+		// above it, so both documents carry the one error, and the file
+		// reports it once.
 		"directive between two documents": {
 			content: stringtest.LinesLF("---", "%YAML 1.2", "---", "name: [", "---", "value: 5"),
 			want:    []string{"4:7:", "6:1:"},
@@ -371,7 +371,8 @@ func TestBuildRegistrySchemaDotDotAfterSymlink(t *testing.T) {
 	yamlPath := yamltest.WriteFile(t, dir, "x.yaml", "hello\n")
 	rel := relToWorkDir(t, dir)
 
-	// The test builds each ref as text, since filepath.Join would clean it.
+	// The test builds each ref as text, since filepath.Join would clean
+	// it.
 	tcs := map[string]struct {
 		ref string
 	}{
@@ -398,8 +399,8 @@ func TestBuildRegistrySchemaDotDotAfterSymlink(t *testing.T) {
 func TestBuildRegistrySchemaColonDotDotAfterSymlink(t *testing.T) {
 	// Every link leads to sub/deep, so the OS reads each ref as
 	// sub/schema.json, which accepts a string. Cleaning a ref as text
-	// would name a schema.json beside the link, which rejects one or
-	// does not exist.
+	// would name a schema.json beside the link, which rejects one or does
+	// not exist.
 	dir := linkedDir(t, "v1:ldir")
 
 	makeDir(t, dir, "cfg:v2")
@@ -456,8 +457,8 @@ func TestValidateCmdSchemaError(t *testing.T) {
 		// Contents of the schema file. With neither this nor url set, the
 		// reference names a file that does not exist.
 		content string
-		// Serves the schema from a server that answers every request
-		// with a 500.
+		// Serves the schema from a server that answers every request with
+		// a 500.
 		url bool
 	}{
 		"missing file": {err: schema.ErrLoad},
@@ -538,8 +539,8 @@ func TestValidateCmdHelp(t *testing.T) {
 	// The help names every source of a document's schema, so a reader
 	// learns that a run without --schema can still download one. It also
 	// names each exit status, so a script tells an invalid document from a
-	// run that could not check one, and names what each stream carries.
-	// It names each flag that confines what a run reads and fetches.
+	// run that could not check one, and names what each stream carries. It
+	// names each flag that confines what a run reads and fetches.
 	long := validateCmd().Long
 	for _, want := range []string{
 		"--schema", "$schema=", "$schema=none", "SchemaStore", "$ref", "--strict",
@@ -616,8 +617,8 @@ func TestValidateCmdSchemaPolicy(t *testing.T) {
 	t.Parallel()
 
 	// Each file holds a document that passes against the schema its
-	// directive names. The catalog names a schema for plain.yaml that
-	// it fails. The test directory holds root, which holds every file to
+	// directive names. The catalog names a schema for plain.yaml that it
+	// fails. The test directory holds root, which holds every file to
 	// validate and s.json, and other, which holds a second s.json.
 	tcs := map[string]struct {
 		err error
@@ -822,8 +823,8 @@ func TestValidateCmdSchemaPolicyFlag(t *testing.T) {
 func TestValidateCmdCanceled(t *testing.T) {
 	t.Parallel()
 
-	// A canceled run stops and reports the cancellation once, however
-	// many files and documents are left.
+	// A canceled run stops and reports the cancellation once, however many
+	// files and documents are left.
 	tcs := map[string]struct {
 		// When set, the run is canceled while the first document fetches
 		// its schema. Otherwise it is canceled before it starts.
@@ -974,16 +975,16 @@ func TestValidateCmdErrorNames(t *testing.T) {
 	t.Parallel()
 
 	// Every error names a matched file as escape.Line draws it, as the
-	// library names a source. The error handler keeps each line break in
-	// a message as a row break, so a raw newline in this name would start
-	// a row that reads as a branch for a file named "other.yaml". The tab
+	// library names a source. The error handler keeps each line break in a
+	// message as a row break, so a raw newline in this name would start a
+	// row that reads as a branch for a file named "other.yaml". The tab
 	// reads as spaces in every error, as it does in a result line.
 	const file = "evil\t\n└── other.yaml"
 
 	tcs := map[string]struct {
 		err error
-		// Contents of the file. With none, the file is a dangling
-		// symlink, as a glob can match, so its read fails.
+		// Contents of the file. With none, the file is a dangling symlink,
+		// as a glob can match, so its read fails.
 		content string
 		// The result that the result line reports, or none when every
 		// write to stdout fails.
@@ -1099,8 +1100,8 @@ func TestValidateCmdDetaches(t *testing.T) {
 	assert.Equal(t, paths, names)
 }
 
-// closedWriter fails every write as a closed pipe does, so tests can
-// reach the error a command reports when it cannot write its output.
+// closedWriter fails every write as a closed pipe does, so tests can reach
+// the error a command reports when it cannot write its output.
 type closedWriter struct{}
 
 func (closedWriter) Write([]byte) (int, error) {

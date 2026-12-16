@@ -48,7 +48,8 @@ func main() {
 	fmt.Println("\nHighlight every node a wildcard path selects:")
 
 	// MustParse reads the same path syntax. A wildcard path selects any
-	// number of nodes, and each Node reports the path that selects it alone.
+	// number of nodes, and each Node reports the path that selects it
+	// alone.
 	prices, err := doc.Nodes(paths.MustParse("$.menu.*[*].price"))
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))

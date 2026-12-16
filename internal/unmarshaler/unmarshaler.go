@@ -1,13 +1,13 @@
-// Package unmarshaler holds the rules the go-yaml decoder follows when
-// it decodes a value whole, through an unmarshaler, in place of its
-// fields, elements, or entries.
+// Package unmarshaler holds the rules the go-yaml decoder follows when it
+// decodes a value whole, through an unmarshaler, in place of its fields,
+// elements, or entries.
 //
 // A type decodes itself through a method the decoder looks for, or as a
-// node of the go-yaml ast package, as [DecodesItself] reports. The
-// options of a decode can give other types an unmarshaler too: a
-// function for one type, or the UnmarshalJSON method of every type that
-// has one. [Options] holds those, and its methods answer for one decode
-// what the functions of the package answer for every decode.
+// node of the go-yaml ast package, as [DecodesItself] reports. The options
+// of a decode can give other types an unmarshaler too: a function for one
+// type, or the UnmarshalJSON method of every type that has one. [Options]
+// holds those, and its methods answer for one decode what the functions of
+// the package answer for every decode.
 package unmarshaler
 
 import (
@@ -46,13 +46,13 @@ var (
 	// reads a !!timestamp tag as one.
 	TimeType = reflect.TypeFor[time.Time]()
 
-	// DurationType is [time.Duration]. The go-yaml decoder parses one
-	// from the text of a scalar and returns the error of
-	// [time.ParseDuration] as it is.
+	// DurationType is [time.Duration]. The go-yaml decoder parses one from
+	// the text of a scalar and returns the error of [time.ParseDuration]
+	// as it is.
 	DurationType = reflect.TypeFor[time.Duration]()
 
-	// MapSliceType is [yaml.MapSlice], which a mapping decodes into
-	// under the ordered maps of the go-yaml decoder.
+	// MapSliceType is [yaml.MapSlice], which a mapping decodes into under
+	// the ordered maps of the go-yaml decoder.
 	MapSliceType = reflect.TypeFor[yaml.MapSlice]()
 
 	// JSONType is the interface the go-yaml decoder decodes a value
@@ -74,8 +74,8 @@ type TypeCache[V any] struct {
 	values sync.Map
 }
 
-// Get returns the value of t. The first call for t runs compute and
-// stores its result for the calls after it.
+// Get returns the value of t. The first call for t runs compute and stores
+// its result for the calls after it.
 func (c *TypeCache[V]) Get(t reflect.Type, compute func(reflect.Type) V) V {
 	if cached, ok := c.values.Load(t); ok {
 		if v, ok := cached.(V); ok {
@@ -116,9 +116,9 @@ func Base(t reflect.Type) reflect.Type {
 // DecodesItself reports whether go-yaml decodes a value of type t whole,
 // so the fields, elements, or entries of the value do not have to mirror
 // the document. A type decodes itself through an unmarshaler method of its
-// own, or as a node of the go-yaml ast package, as [IsSyntaxNode]
-// reports. The method set of the pointer holds the methods of both
-// receivers, as the decoder checks it.
+// own, or as a node of the go-yaml ast package, as [IsSyntaxNode] reports.
+// The method set of the pointer holds the methods of both receivers, as
+// the decoder checks it.
 func DecodesItself(t reflect.Type) bool {
 	return decodesWhole.Get(t, func(t reflect.Type) bool {
 		return IsSyntaxNode(t) || slices.ContainsFunc(Interfaces, reflect.PointerTo(t).Implements)
@@ -135,10 +135,10 @@ func IsSyntaxNode(t reflect.Type) bool {
 	return t.PkgPath() == astPackage && reflect.PointerTo(t).Implements(reflect.TypeFor[ast.Node]())
 }
 
-// Declares reports whether the pointer to t implements iface, an
-// interface of one method, through a method t declares on its value or
-// its pointer. A struct that gets the method from an embedded field does
-// not declare it.
+// Declares reports whether the pointer to t implements iface, an interface
+// of one method, through a method t declares on its value or its pointer.
+// A struct that gets the method from an embedded field does not declare
+// it.
 func Declares(t, iface reflect.Type) bool {
 	return reflect.PointerTo(t).Implements(iface) && !promotesMethod(t, iface.Method(0).Name)
 }
@@ -154,31 +154,30 @@ type ValueDecoder func(ctx context.Context, text []byte, dst any) error
 // that [Options.With] registers decodes one type, and JSON has the decoder
 // call the UnmarshalJSON method of every type that has one.
 //
-// The decoder decodes a value of such a type whole, through that
-// function or method, in place of its fields, elements, or entries. A
-// walk that reads a type beside a document thus treats it as a type
-// that decodes itself. The zero value does not give any type an
-// unmarshaler.
+// The decoder decodes a value of such a type whole, through that function
+// or method, in place of its fields, elements, or entries. A walk that
+// reads a type beside a document thus treats it as a type that decodes
+// itself. The zero value does not give any type an unmarshaler.
 type Options struct {
 	// The function of each type, with one entry for each type.
 	custom []custom
-	// JSON has the decoder decode a type through its UnmarshalJSON
-	// method, when it has one.
+	// JSON has the decoder decode a type through its UnmarshalJSON method,
+	// when it has one.
 	JSON bool
 }
 
-// custom is the function an option gives a type. The go-yaml decoder
-// hands a function the text of a value, and the function reads the
-// value through a decode. So the option holds a function that builds
-// the go-yaml option for one decoder, from the [ValueDecoder] of the
-// decode that decoder serves.
+// custom is the function an option gives a type. The go-yaml decoder hands
+// a function the text of a value, and the function reads the value through
+// a decode. So the option holds a function that builds the go-yaml option
+// for one decoder, from the [ValueDecoder] of the decode that decoder
+// serves.
 type custom struct {
 	typ reflect.Type
 	opt func(decode ValueDecoder) yamldecode.DecodeOption
 }
 
-// With returns o with the function that opt registers for the type t,
-// in place of the one an earlier call gave t.
+// With returns o with the function that opt registers for the type t, in
+// place of the one an earlier call gave t.
 func (o Options) With(t reflect.Type, opt func(ValueDecoder) yamldecode.DecodeOption) Options {
 	o = o.Without(t)
 	o.custom = append(o.custom, custom{typ: t, opt: opt})
@@ -199,9 +198,9 @@ func (o Options) Empty() bool {
 	return len(o.custom) == 0 && !o.JSON
 }
 
-// YAMLOptions returns the go-yaml options that register the
-// unmarshalers with a decoder. The functions of those options read their
-// values through decode.
+// YAMLOptions returns the go-yaml options that register the unmarshalers
+// with a decoder. The functions of those options read their values through
+// decode.
 func (o Options) YAMLOptions(decode ValueDecoder) []yamldecode.DecodeOption {
 	opts := make([]yamldecode.DecodeOption, 0, len(o.custom)+1)
 
@@ -223,21 +222,20 @@ func (o Options) Custom(t reflect.Type) bool {
 }
 
 // decodesJSON reports whether the decoder decodes a value of type t
-// through its UnmarshalJSON method. It does so under JSON for a type
-// with that method, when o does not hold a function for the type and
-// [DecodesItself] reports false. The decoder looks for such a function
-// and for those methods first.
+// through its UnmarshalJSON method. It does so under JSON for a type with
+// that method, when o does not hold a function for the type and
+// [DecodesItself] reports false. The decoder looks for such a function and
+// for those methods first.
 func (o Options) decodesJSON(t reflect.Type) bool {
 	return o.JSON && !o.Custom(t) && !DecodesItself(t) && reflect.PointerTo(t).Implements(JSONType)
 }
 
 // Whole reports whether the decoder decodes a value of type t whole,
 // through a method of t, as [DecodesItself] reports, or through an
-// unmarshaler o gives t. The int result is the index of the embedded
-// field of t whose method decodes t, or -1 when t lacks such a field.
-// That field holds the document in place of t. A type that declares its
-// method lacks such a field, and so does a type that a function of o
-// decodes.
+// unmarshaler o gives t. The int result is the index of the embedded field
+// of t whose method decodes t, or -1 when t lacks such a field. That field
+// holds the document in place of t. A type that declares its method lacks
+// such a field, and so does a type that a function of o decodes.
 func (o Options) Whole(t reflect.Type) (int, bool) {
 	switch {
 	case o.Custom(t):
@@ -260,8 +258,8 @@ func (o Options) Whole(t reflect.Type) (int, bool) {
 // value of type t without a token of the source. It can for a
 // [time.Duration], for a type that decodes itself, as [DecodesItself]
 // reads it, and for a type o gives an unmarshaler. The decoder does not
-// call a function from [yaml.RegisterCustomUnmarshaler], so such a function
-// does not change what ReportsOwnError reports.
+// call a function from [yaml.RegisterCustomUnmarshaler], so such a
+// function does not change what ReportsOwnError reports.
 func (o Options) ReportsOwnError(t reflect.Type) bool {
 	return t == DurationType || DecodesItself(t) || o.Custom(t) || o.decodesJSON(t)
 }
@@ -278,8 +276,8 @@ func decoderField(t reflect.Type) (int, bool) {
 	return i, i >= 0
 }
 
-// findDecoderField returns the index [decoderField] returns, or -1 when
-// t lacks such a field.
+// findDecoderField returns the index [decoderField] returns, or -1 when t
+// lacks such a field.
 func findDecoderField(t reflect.Type) int {
 	k := slices.IndexFunc(Interfaces, reflect.PointerTo(t).Implements)
 	if k < 0 {
@@ -302,9 +300,9 @@ func jsonDecoderField(t reflect.Type) int {
 	return promotingField(t, JSONType)
 }
 
-// promotingField returns the index of the embedded field that gives t
-// the one method of unmarshaler, an interface the pointer to t
-// implements, or -1 when t declares that method itself.
+// promotingField returns the index of the embedded field that gives t the
+// one method of unmarshaler, an interface the pointer to t implements, or
+// -1 when t declares that method itself.
 func promotingField(t, unmarshaler reflect.Type) int {
 	if t.Kind() != reflect.Struct || !hasEmbedded(t) {
 		return -1
@@ -334,9 +332,9 @@ func promotingField(t, unmarshaler reflect.Type) int {
 			continue
 		}
 
-		// Two fields that have the method at the same depth would leave
-		// it out of the method set of the pointer to t, so no other field
-		// has it at the shallowest depth.
+		// Two fields that have the method at the same depth would leave it
+		// out of the method set of the pointer to t, so no other field has
+		// it at the shallowest depth.
 		if d := methodDepth(field.Type, name); d < depth {
 			found, depth = i, d
 		}
@@ -349,8 +347,8 @@ func promotingField(t, unmarshaler reflect.Type) int {
 // the method called name. It returns 0 for t itself, and [math.MaxInt]
 // when the pointer to t lacks such a method. A pointer counts as the type
 // it points to. The search reads one depth at a time and each type once,
-// so it finds the shallowest declaration and ends for a type that embeds
-// a pointer to itself.
+// so it finds the shallowest declaration and ends for a type that embeds a
+// pointer to itself.
 func methodDepth(t reflect.Type, name string) int {
 	seen := map[reflect.Type]bool{}
 	level := []reflect.Type{t}

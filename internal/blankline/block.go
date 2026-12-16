@@ -9,12 +9,12 @@ import (
 
 // Indent returns the indentation of the content of a block scalar, the
 // spaces that start each of its lines and that its value leaves out.
-// Origin is the text of the content, and value is the value of the
-// scalar. Indent finds the indentation from the first line of origin that
-// holds a character other than a space. Each line before it reads as one
-// line break of the value. So the line of the value at the same index
-// starts with the content of that line. Indent reports false for a value
-// that holds only spaces and line breaks.
+// Origin is the text of the content, and value is the value of the scalar.
+// Indent finds the indentation from the first line of origin that holds a
+// character other than a space. Each line before it reads as one line
+// break of the value. So the line of the value at the same index starts
+// with the content of that line. Indent reports false for a value that
+// holds only spaces and line breaks.
 func Indent(origin, value string) (int, bool) {
 	lines := slices.Collect(lineend.Lines(origin))
 	values := strings.Split(value, "\n")
@@ -30,11 +30,12 @@ func Indent(origin, value string) (int, bool) {
 // Keep returns origin, the text of the content of a block scalar with the
 // keep indicator "+", with the indentation that [Indent] returns on each
 // empty line after its last line with content. The printer then writes
-// each of those lines. Value is the value of the scalar. Blank reports whether the
-// printer writes a blank line after the scalar, as [After] finds it. That
-// blank line stands for the last empty line, so the last empty line keeps
-// a bare "\n", which the printer trims. A line with content holds a
-// character other than a space, or more spaces than the indentation.
+// each of those lines. Value is the value of the scalar. Blank reports
+// whether the printer writes a blank line after the scalar, as [After]
+// finds it. That blank line stands for the last empty line, so the last
+// empty line keeps a bare "\n", which the printer trims. A line with
+// content holds a character other than a space, or more spaces than the
+// indentation.
 //
 // The text keeps its count of line breaks, and its text up to the end of
 // the last line with content. Keep returns origin as it is for a scalar
@@ -91,11 +92,11 @@ func Keep(origin, value string, blank bool) string {
 
 // EndsAtContent reports whether the text of the content of a block scalar
 // ends at its last line with content. Origin is that text, and value is
-// the value of the scalar. That line must end with a line ending, and
-// only a final line without a line ending can follow it. Such a final line
-// holds the spaces before the next token. The scalar then does not hold any empty
-// line after its last line with content. EndsAtContent reports false for
-// a value that holds only spaces and line breaks.
+// the value of the scalar. That line must end with a line ending, and only
+// a final line without a line ending can follow it. Such a final line
+// holds the spaces before the next token. The scalar then does not hold
+// any empty line after its last line with content. EndsAtContent reports
+// false for a value that holds only spaces and line breaks.
 func EndsAtContent(origin, value string) bool {
 	indent, ok := Indent(origin, value)
 	if !ok {
@@ -109,8 +110,8 @@ func EndsAtContent(origin, value string) bool {
 		return false
 	}
 
-	// A final line without a line ending holds the spaces before the
-	// next token, and it does not hold content.
+	// A final line without a line ending holds the spaces before the next
+	// token, and it does not hold content.
 	rest := lines[last+1:]
 
 	return len(rest) == 0 || len(rest) == 1 && lineend.Trim(rest[0]) == rest[0]

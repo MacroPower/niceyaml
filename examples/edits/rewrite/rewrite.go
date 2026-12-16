@@ -60,12 +60,12 @@ func main() {
 		return
 	}
 
-	// An Apply at the root reaches any place through At, including a
-	// place that does not hold a value yet.
+	// An Apply at the root reaches any place through At, including a place
+	// that does not hold a value yet.
 	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 		// Move takes the value and its comment to the new path. It also
-		// deletes one of the blank lines around wifi, so restaurant and menu
-		// stay one blank line apart.
+		// deletes one of the blank lines around wifi, so restaurant and
+		// menu stay one blank line apart.
 		err := root.At(paths.Doc().Child("wifi")).Move(restaurantPath.Child("wifi"))
 		if err != nil {
 			return err
@@ -98,10 +98,10 @@ func main() {
 
 	// A command such as `cafe set` applies the value that its user typed,
 	// here a closing time that does not exist. Its label names the command
-	// in the errors that the value causes. An Apply at the path itself calls
-	// the Func zero times on a file without that key. So the command applies
-	// at the root, and Set creates the key when the file lacks it. A Go
-	// string keeps the quotes of the scalar that it replaces, and the
+	// in the errors that the value causes. An Apply at the path itself
+	// calls the Func zero times on a file without that key. So the command
+	// applies at the root, and Set creates the key when the file lacks it.
+	// A Go string keeps the quotes of the scalar that it replaces, and the
 	// comment stays on its line.
 	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 		return root.At(closePath).Set(ctx, "25:00")
@@ -159,10 +159,10 @@ func main() {
 
 	// Node returns the edited document, and its errors bind in the text
 	// that the owner wrote. An error keeps the path that the program
-	// checked. So an error at a price binds where the owner wrote the price
-	// under cost, and it shows $.menu.breakfast[0].price. An error at a
-	// value that an edit wrote also names the edit. Each runs affordable on
-	// every price and reports each one that fails.
+	// checked. So an error at a price binds where the owner wrote the
+	// price under cost, and it shows $.menu.breakfast[0].price. An error
+	// at a value that an edit wrote also names the edit. Each runs
+	// affordable on every price and reports each one that fails.
 	prices := paths.MustParse("$.menu.*[*].price")
 	rules := niceyaml.MultiValidator(
 		niceyaml.Each(prices, niceyaml.ValidatorFunc(affordable)),

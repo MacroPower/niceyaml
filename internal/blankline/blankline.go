@@ -59,8 +59,8 @@ func Drop(node ast.Node, tks map[*token.Token]bool) {
 	}
 }
 
-// check is a token that the go-yaml printer checks for a blank line
-// before it.
+// check is a token that the go-yaml printer checks for a blank line before
+// it.
 type check struct {
 	// Tk is the checked token.
 	tk *token.Token
@@ -148,12 +148,12 @@ func (v *checker) check(tk *token.Token) {
 // before tk, the first token of a key or the token of a comment. It copies
 // the rule of the printer. It returns the token that the rule measures
 // from, and the token whose Prev links to it. The rule measures from the
-// token before tk, or from the token before the "-" before tk. The
-// printer writes the blank line when tk sits two or more lines after that
-// token. When tk follows a "-", the printer first subtracts the line
-// breaks inside the text of tk. It also subtracts the line breaks inside
-// the text of a string that it measures from. After a null, it writes the
-// blank line only when the text of the null holds a line break.
+// token before tk, or from the token before the "-" before tk. The printer
+// writes the blank line when tk sits two or more lines after that token.
+// When tk follows a "-", the printer first subtracts the line breaks
+// inside the text of tk. It also subtracts the line breaks inside the text
+// of a string that it measures from. After a null, it writes the blank
+// line only when the text of the null holds a line break.
 func blankBefore(tk *token.Token) (*token.Token, *token.Token, bool) {
 	if tk == nil || tk.Prev == nil {
 		return nil, nil, false

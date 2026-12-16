@@ -25,8 +25,8 @@ import (
 )
 
 var (
-	// The documents the locator tests share.
-	// The key 0x10 sets the member 16, and items holds an element.
+	// The documents the locator tests share. The key 0x10 sets the member
+	// 16, and items holds an element.
 	respelledDoc = stringtest.LinesLF(
 		"ports:",
 		"  0x10:",
@@ -73,8 +73,8 @@ var (
 		"m:",
 		"  <<: *b1",
 	)
-	// A sequence, a mapping with keys of digits, an alias to the
-	// sequence, a sequence in a sequence, a scalar, and a null.
+	// A sequence, a mapping with keys of digits, an alias to the sequence,
+	// a sequence in a sequence, a scalar, and a null.
 	shapesDoc = stringtest.LinesLF(
 		"seq: &s",
 		"  - a",
@@ -97,8 +97,8 @@ var (
 		"  3.10: r",
 		"list: &list [u, {0x10: v}]",
 	)
-	// The mapping server merges an anchor of referenceDoc, and items is
-	// an alias to one.
+	// The mapping server merges an anchor of referenceDoc, and items is an
+	// alias to one.
 	referringDoc = stringtest.LinesLF(
 		"server:",
 		"  <<: *defaults",
@@ -137,9 +137,9 @@ func locatorDoc(tb testing.TB, input string, opts ...niceyaml.SourceOption) *nic
 }
 
 // located binds an error with the location opt gives it through n. It
-// returns the message of the binding, which puts the position and the
-// path in front. It also returns the path of the node the error binds at
-// when the document holds no value at its own path, as
+// returns the message of the binding, which puts the position and the path
+// in front. It also returns the path of the node the error binds at when
+// the document holds no value at its own path, as
 // [niceyaml.SourceError.Nearest] reports it.
 func located(tb testing.TB, n *niceyaml.Node, opt niceyaml.ErrorOption) (string, string) {
 	tb.Helper()
@@ -682,8 +682,8 @@ func TestAtData_Names(t *testing.T) {
 		})
 	}
 
-	// A decode into another type names some of those keys another way,
-	// so the names of such a decode lead nowhere.
+	// A decode into another type names some of those keys another way, so
+	// the names of such a decode lead nowhere.
 	t.Run("typed decodes", func(t *testing.T) {
 		t.Parallel()
 
@@ -718,8 +718,8 @@ func TestAtData_Scope(t *testing.T) {
 	// The names read from the Node that binds the error.
 	require.EqualError(t, spec.Bind(err), want)
 
-	// A base goes in front of the names, which then read from the value
-	// at the base.
+	// A base goes in front of the names, which then read from the value at
+	// the base.
 	require.EqualError(t, doc.Bind(niceyaml.Rebase(err, paths.Doc().Index(1).Child("spec"))), want)
 	require.EqualError(t, doc.Bind(niceyaml.Rebase(err, paths.Current().Index(1).Child("spec"))), want)
 	require.EqualError(t, spec.Bind(niceyaml.Rebase(err, paths.Current())), want)
@@ -786,9 +786,9 @@ func TestAtData_Scope(t *testing.T) {
 
 		doc := locatorDoc(t, stringtest.LinesLF("m: [{a: 1}]", "k: v", "n: {}"))
 
-		// A wildcard or a recursive descent does not name one member. So the
-		// binding cannot tell whether the data lacks the value at the base,
-		// and the path of a key keeps its `~`.
+		// A wildcard or a recursive descent does not name one member. So
+		// the binding cannot tell whether the data lacks the value at the
+		// base, and the path of a key keeps its `~`.
 		tcs := map[string]struct {
 			base paths.Path
 			want []string
@@ -840,8 +840,8 @@ func TestAtData_SyntaxError(t *testing.T) {
 }
 
 // schemaLocations returns where each violation of v in doc binds: its
-// position, its path, and the mapping it binds at for a member the
-// mapping lacks.
+// position, its path, and the mapping it binds at for a member the mapping
+// lacks.
 func schemaLocations(t *testing.T, doc *niceyaml.Node, v *jsonschema.Validator) []string {
 	t.Helper()
 
@@ -927,9 +927,9 @@ func locatorLocations(t *testing.T, doc *niceyaml.Node, v *jsonschema.Validator)
 	return got
 }
 
-// describeLocation returns where bound binds: its position, its path,
-// and the mapping it binds at when its path names a key the document
-// leaves out.
+// describeLocation returns where bound binds: its position, its path, and
+// the mapping it binds at when its path names a key the document leaves
+// out.
 func describeLocation(bound *niceyaml.SourceError) string {
 	at := "-"
 	if pos, ok := bound.Position(); ok {
@@ -1029,8 +1029,8 @@ func TestAtData_Schema(t *testing.T) {
 			"True: {true: c}",
 			"false: [d]",
 		),
-		// The lookups of both runs pass the limit on the merge sources they
-		// read, so each writes the same names past it.
+		// The lookups of both runs pass the limit on the merge sources
+		// they read, so each writes the same names past it.
 		"more merge reads than the limit allows": yamltest.WideMerge(2000),
 	}
 
@@ -1243,10 +1243,10 @@ func TestAtData_MergeReads(t *testing.T) {
 	t.Parallel()
 
 	// To spell a key of m, the binding reads the whole list of its merge
-	// key, and the errors of one bind share one limit on those reads.
-	// Past it, each path keeps the decoded name of its key, and the error
-	// still binds at the value, by its position. With the alias limit off,
-	// the reads have no limit, so every path spells its key.
+	// key, and the errors of one bind share one limit on those reads. Past
+	// it, each path keeps the decoded name of its key, and the error still
+	// binds at the value, by its position. With the alias limit off, the
+	// reads have no limit, so every path spells its key.
 	const members = 2000
 
 	tcs := map[string]struct {
@@ -1302,7 +1302,8 @@ func TestAtData_MergeReads(t *testing.T) {
 				assert.Less(t, spelled, members)
 			}
 
-			// A DataLocator shares the limit among its lookups the same way.
+			// A DataLocator shares the limit among its lookups the same
+			// way.
 			loc := doc.DataLocator()
 			found := 0
 
@@ -1346,8 +1347,8 @@ func (c dataPorts) Validate() error {
 	return errors.Join(errs...)
 }
 
-// dataDefaults decodes itself through a plain copy of its type, as a
-// type that sets defaults does, and checks the entries of its map in the
+// dataDefaults decodes itself through a plain copy of its type, as a type
+// that sets defaults does, and checks the entries of its map in the
 // parent.
 type dataDefaults struct {
 	Ports map[int]dataPort `yaml:"ports"`
@@ -1512,8 +1513,8 @@ func (absolutePorts) Validate() error {
 	return niceyaml.Rebase(niceyaml.NewError("other", niceyaml.AtData("16")), paths.Doc().Child("other"))
 }
 
-// dataInlineMap holds a map inline, which takes every entry of the mapping,
-// including the kind that its Kind field also reads.
+// dataInlineMap holds a map inline, which takes every entry of the
+// mapping, including the kind that its Kind field also reads.
 type dataInlineMap struct {
 	Extra map[string]dataPort `yaml:",inline"`
 	Kind  string              `yaml:"kind"`
@@ -1640,8 +1641,8 @@ func TestAtData_Decode(t *testing.T) {
 		const want = "f.yaml:3:5: $.inner.ports.0x10: port is empty\n" +
 			"f.yaml:4:13: $.inner.ports.0x10.name: name is empty"
 
-		// The check validates its own copy of the ports, so the walk of the
-		// decode does not validate them a second time.
+		// The check validates its own copy of the ports, so the walk of
+		// the decode does not validate them a second time.
 		ports := func(ctx context.Context, m map[int]portName) error {
 			return niceyaml.SelfValidateValue(ctx, struct {
 				Inner rebasedPorts `yaml:"inner"`
@@ -1896,8 +1897,8 @@ func TestAtData_Decode(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				// The source allows duplicate keys, so the decode names the
-				// key by the later entry of each name.
+				// The source allows duplicate keys, so the decode names
+				// the key by the later entry of each name.
 				doc := yamltest.FirstDocument(t, stringtest.LinesLF("m:", "  ? "+tc.key, "  : v"),
 					niceyaml.WithName("f.yaml"),
 					niceyaml.WithAllowDuplicateKeys(true),
@@ -1954,8 +1955,8 @@ func TestAtData_Decode(t *testing.T) {
 		t.Parallel()
 
 		// A decode into any names the key 1e3 1e3, but a decode into a
-		// map[int]string names it 1000. The key 1.10 of a map[string]string
-		// decodes to 1.1.
+		// map[int]string names it 1000. The key 1.10 of a
+		// map[string]string decodes to 1.1.
 		doc := locatorDoc(t, stringtest.LinesLF(
 			"ints:",
 			"  1e3: a",
@@ -1990,8 +1991,8 @@ func TestAtData_Decode(t *testing.T) {
 			"f.yaml:6:9: $.floats.0x10: float",
 		))
 
-		// A binding outside the decode reads the names as a decode into any
-		// gives them.
+		// A binding outside the decode reads the names as a decode into
+		// any gives them.
 		got, near := located(t, doc, niceyaml.AtData("ints", "1000"))
 		assert.Equal(t, "f.yaml:1:1: $.ints.1000: x", got)
 		assert.Equal(t, "$.ints", near)
@@ -2016,8 +2017,8 @@ func TestAtData_Decode(t *testing.T) {
 	t.Run("names below a value that decodes itself", func(t *testing.T) {
 		t.Parallel()
 
-		// The walk does not read below a value that decodes itself, so
-		// the binding reads the names there from the document.
+		// The walk does not read below a value that decodes itself, so the
+		// binding reads the names there from the document.
 		doc := locatorDoc(t, stringtest.LinesLF("ports:", "  0x10:", `    name: ""`))
 
 		_, err := doc.Decode[dataDefaults](t.Context())
@@ -2282,8 +2283,9 @@ func TestAtData_Decode(t *testing.T) {
 			Extra  dataPort             `yaml:"extra"`
 		}
 
-		// The key 3.10 sets the member 3.1, so no member has the name 3.10.
-		// The document does not set extra, but the typed value holds it.
+		// The key 3.10 sets the member 3.1, so no member has the name
+		// 3.10. The document does not set extra, but the typed value holds
+		// it.
 		doc := locatorDoc(t, stringtest.LinesLF(
 			"python:",
 			"  3.10:",
@@ -2513,8 +2515,9 @@ func TestAtData_Decode(t *testing.T) {
 			Items  []dataPort `yaml:"items"`
 		}
 
-		// The anchors live in a reference document. The binding cannot tell
-		// what the alias items holds, or what the merge key of server sets.
+		// The anchors live in a reference document. The binding cannot
+		// tell what the alias items holds, or what the merge key of server
+		// sets.
 		doc := yamltest.FirstDocument(t,
 			stringtest.LinesLF("server:", "  <<: *s", "  port: 1", "items: *l"),
 			niceyaml.WithName("f.yaml"),

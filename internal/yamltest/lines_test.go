@@ -32,7 +32,8 @@ func TestLines_Validate(t *testing.T) {
 			Build()
 	}
 
-	// The tokens linked returns carry the links between them that Add sets.
+	// The tokens linked returns carry the links between them that Add
+	// sets.
 	linked := func(tks ...*token.Token) token.Tokens {
 		var out token.Tokens
 
@@ -138,8 +139,8 @@ func TestLines_Validate(t *testing.T) {
 		lines := line.NewLines(tokens.Tokenize(stringtest.LinesLF("a: 1", "b: 2")))
 		require.Equal(t, 2, lines.Len())
 
-		// The line shares its tokens, so renumbering them moves every token
-		// on the second line away from its number, 2.
+		// The line shares its tokens, so renumbering them moves every
+		// token on the second line away from its number, 2.
 		for _, tk := range lines.Line(1).Tokens() {
 			tk.Position.Line = 7
 		}
@@ -151,9 +152,9 @@ func TestLines_Validate(t *testing.T) {
 	t.Run("token line number opens a new line", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer drops the line ending ahead of some tokens, so a
-		// token whose position names the next line opens that line even
-		// though the Origin before it holds no line ending.
+		// The lexer drops the line ending ahead of some tokens, so a token
+		// whose position names the next line opens that line even though
+		// the Origin before it holds no line ending.
 		lines := line.NewLines(linked(str("first", 1, 1), str("second\n", 2, 1)))
 
 		require.NoError(t, yamltest.ValidateLines(lines))
@@ -166,14 +167,15 @@ func TestLines_Validate(t *testing.T) {
 	t.Run("nil position tokens - normalized", func(t *testing.T) {
 		t.Parallel()
 
-		// TokenBuilder always sets a Position, so the test drops it by hand.
+		// TokenBuilder always sets a Position, so the test drops it by
+		// hand.
 		unplaced := str("first", 0, 0)
 		unplaced.Position = nil
 
 		lines := line.NewLines(linked(unplaced, str("second\n", 1, 10)))
 
-		// NewLines gives every token a position, so validation sees none of
-		// the nil positions it rejects.
+		// NewLines gives every token a position, so validation sees none
+		// of the nil positions it rejects.
 		require.NoError(t, yamltest.ValidateLines(lines))
 		assert.NotNil(t, lines.Line(0).Token(0).Position)
 	})

@@ -1,5 +1,5 @@
-// Package theme provides a catalog of pre-built color themes for YAML syntax
-// highlighting, and builds custom themes from a few colors.
+// Package theme provides a catalog of pre-built color themes for YAML
+// syntax highlighting, and builds custom themes from a few colors.
 //
 // Themes translate editor and terminal color schemes, such as Monokai,
 // Dracula, and Catppuccin, into [style.Styles] configurations.
@@ -12,9 +12,9 @@
 // [Builtin] returns the [Catalog] of every theme this package ships.
 // [Catalog.Get] finds a [Theme] by its kebab-case name. A Theme resolves
 // each [kind.Kind] through [Theme.Style], so it goes to
-// [go.jacobcolvin.com/niceyaml/printer.WithStyles] as it is. A theme builds
-// its styles on the first call to [Theme.Styles] or [Theme.Style] and
-// returns the same value afterwards:
+// [go.jacobcolvin.com/niceyaml/printer.WithStyles] as it is. A theme
+// builds its styles on the first call to [Theme.Styles] or [Theme.Style]
+// and returns the same value afterwards:
 //
 //	if t, ok := theme.Builtin().Get("dracula"); ok {
 //		p := printer.New(printer.WithStyles(t), printer.WithBox(true))
@@ -28,8 +28,8 @@
 //
 // The theme from [Charm] paints the dark CharmTone palette of
 // [style.Default] on a Pepper surface, and the theme from [CharmLight]
-// paints the light palette on a Salt surface. Each returns a Theme, so
-// a program can name it without a lookup:
+// paints the light palette on a Salt surface. Each returns a Theme, so a
+// program can name it without a lookup:
 //
 //	p := printer.New(printer.WithStyles(theme.Charm()), printer.WithBox(true))
 //
@@ -56,10 +56,10 @@
 //		catalog := theme.Builtin().With(t.With(italic))
 //	}
 //
-// A program that names a kind of its own, such as one for an overlay, names
-// it below a predefined kind with [kind.Kind.Child]. The kind then takes
-// the style of that predefined kind under every theme in the catalog, and
-// the theme goes to the printer as it is:
+// A program that names a kind of its own, such as one for an overlay,
+// names it below a predefined kind with [kind.Kind.Child]. The kind then
+// takes the style of that predefined kind under every theme in the
+// catalog, and the theme goes to the printer as it is:
 //
 //	const match = kind.GenericHighlight + ".match"
 //
@@ -154,8 +154,8 @@
 // A [Mode], a [Hex], and a [Token] each reject bad text when they decode.
 // A niceyaml decode thus reports a mistyped mode, color, or token where
 // the file holds it, without a validator. A Palette also decodes as a
-// field of a larger config type, and the path of each error then starts
-// at that field.
+// field of a larger config type, and the path of each error then starts at
+// that field.
 //
 // Theme reports what a decode cannot. It rejects an empty name, an unset
 // mode, and a token for a kind that neither [kind.IsPredefined] nor
@@ -164,11 +164,10 @@
 // that wants a place for one of them adds a validator for it to the
 // decode.
 //
-// A decode does not report an unquoted color. YAML reads the color in
-// bg: #2b1d14 as a comment, so the key holds null, and a null leaves the
-// field unset. To report such a key, a program checks each color node
-// that the file holds, for example with
-// [go.jacobcolvin.com/niceyaml.Each].
+// A decode does not report an unquoted color. YAML reads the color in bg:
+// #2b1d14 as a comment, so the key holds null, and a null leaves the field
+// unset. To report such a key, a program checks each color node that the
+// file holds, for example with [go.jacobcolvin.com/niceyaml.Each].
 //
 // A Hex names an RGB color, so a Palette cannot hold a color of the
 // terminal's own palette. A program that wants one sets it in a [Colors]
@@ -192,10 +191,10 @@
 // parent.
 //
 // Every built-in theme other than those from [Charm] and [CharmLight]
-// comes from a [Palette]. Each of these themes lists a base foreground
-// and background, an accent color, OK, warning, and error colors, and
-// the token kinds it colors. [Derive] derives the remaining kinds from
-// those colors, so every built-in theme presents the same set of kinds.
+// comes from a [Palette]. Each of these themes lists a base foreground and
+// background, an accent color, OK, warning, and error colors, and the
+// token kinds it colors. [Derive] derives the remaining kinds from those
+// colors, so every built-in theme presents the same set of kinds.
 //
 // # Surfaces
 //
@@ -211,10 +210,10 @@
 //	styles := t.Styles().With(style.WithSurface(nil))
 //
 // Kinds with a fill of their own, such as the highlights, the headings,
-// and the error marks, keep it. [Derive] picks the derived colors of
-// each theme to keep their contrast on its surface. Without the surface,
-// those colors meet the terminal's background instead, and some of them
-// might be hard to read there.
+// and the error marks, keep it. [Derive] picks the derived colors of each
+// theme to keep their contrast on its surface. Without the surface, those
+// colors meet the terminal's background instead, and some of them might be
+// hard to read there.
 //
 // A highlight that the printer blends, such as a search match from
 // [go.jacobcolvin.com/niceyaml/line.View.BlendOverlay], mixes its fill
@@ -223,13 +222,14 @@
 // and the match shows the fill unmixed, as a highlight that replaces the
 // style does.
 //
-// Under the 16-color profile, [github.com/charmbracelet/colorprofile.ANSI],
-// the writer maps each color to one of the 16 basic ANSI colors through a
-// fixed table. The terminal then draws each of those from its own palette.
-// Many dark surfaces become ANSI black or blue, and a token color near the
-// surface can become the same color and vanish. Nord's surface and its
-// keys both become cyan, for example. A program that can print under that
-// profile removes the surface there:
+// Under the 16-color profile,
+// [github.com/charmbracelet/colorprofile.ANSI], the writer maps each color
+// to one of the 16 basic ANSI colors through a fixed table. The terminal
+// then draws each of those from its own palette. Many dark surfaces become
+// ANSI black or blue, and a token color near the surface can become the
+// same color and vanish. Nord's surface and its keys both become cyan, for
+// example. A program that can print under that profile removes the surface
+// there:
 //
 //	styles := t.Styles()
 //	if profile == colorprofile.ANSI {
@@ -237,8 +237,8 @@
 //	}
 //
 // The profile comes from the writer that prints, such as the Profile field
-// of [lipgloss.Writer], or from a [charm.land/bubbletea/v2.ColorProfileMsg]
-// in a Bubble Tea program.
+// of [lipgloss.Writer], or from a
+// [charm.land/bubbletea/v2.ColorProfileMsg] in a Bubble Tea program.
 //
 // Under the 16-color profile, the two highlights of some themes, such as
 // nord and solarized-dark, become one color. The current search match then
@@ -246,7 +246,8 @@
 // [github.com/charmbracelet/colorprofile.ANSI256], the text of each
 // built-in theme keeps a color apart from its surface. The dim highlight
 // of some dark themes, such as monokai and gruvbox, becomes the color of
-// the surface there. So does the background of [kind.GenericHeadingSubtle].
+// the surface there. So does the background of
+// [kind.GenericHeadingSubtle].
 //
 // Most themes in this package derive from the Chroma syntax highlighter:
 // https://github.com/alecthomas/chroma

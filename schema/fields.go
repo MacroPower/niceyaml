@@ -30,31 +30,31 @@ var (
 	ErrUnusedDefault = errors.New("default that never applies")
 )
 
-// CheckFields reports each field where a decode into T and a schema
-// that the generator of [go.jacobcolvin.com/x/jsonschema] writes for T
+// CheckFields reports each field where a decode into T and a schema that
+// the generator of [go.jacobcolvin.com/x/jsonschema] writes for T
 // disagree. It reads the fields of T and of each struct that the decoder
-// reaches from T, such as through a field, a pointer, or the elements of
-// a slice. It skips each type that decodes itself through an unmarshaler,
+// reaches from T, such as through a field, a pointer, or the elements of a
+// slice. It skips each type that decodes itself through an unmarshaler,
 // and each type that supplies its own schema through a JSONSchema method.
 //
 // The rules give the check the types that the program decodes whole
 // through a [niceyaml.CustomUnmarshaler] or through
 // [niceyaml.JSONUnmarshalers]. The check skips those types too. Pass the
 // rules that the program decodes with, such as those it gives its
-// [niceyaml.Source] with [niceyaml.WithTypeRules], so the check reads T
-// as its decodes do. CheckFields applies the rules in order, as
-// WithTypeRules does. A later function for a type replaces an earlier
-// one, a nil function removes it, and the last JSONUnmarshalers applies.
-// The check does not read a [niceyaml.TypeDefaults]. It does not know the
-// schemas that the options of the generator supply either. The program
-// pairs each type that the rules decode whole with such an option,
-// because the check does not compare that type with the generator.
+// [niceyaml.Source] with [niceyaml.WithTypeRules], so the check reads T as
+// its decodes do. CheckFields applies the rules in order, as WithTypeRules
+// does. A later function for a type replaces an earlier one, a nil
+// function removes it, and the last JSONUnmarshalers applies. The check
+// does not read a [niceyaml.TypeDefaults]. It does not know the schemas
+// that the options of the generator supply either. The program pairs each
+// type that the rules decode whole with such an option, because the check
+// does not compare that type with the generator.
 //
-// A field fails the check when the generator names its property other
-// than the key that the decoder reads, or when only one of the two reads
-// the field. It fails when one of them reads a struct field inline and
-// the other nests it. The Generation section of the package
-// documentation gives the rules.
+// A field fails the check when the generator names its property other than
+// the key that the decoder reads, or when only one of the two reads the
+// field. It fails when one of them reads a struct field inline and the
+// other nests it. The Generation section of the package documentation
+// gives the rules.
 //
 // Each failure is an error that matches [ErrFieldMismatch]. Its message
 // names the struct and the field, and says how the generator and the
@@ -65,8 +65,8 @@ var (
 //
 // Call CheckFields in a test, as the Generation section of the package
 // documentation shows. It reads the tags of T, not a schema. Do not call
-// it for a T whose schema you write by hand with the keys that the
-// decoder reads. For such a T, it reports fields that the schema matches.
+// it for a T whose schema you write by hand with the keys that the decoder
+// reads. For such a T, it reports fields that the schema matches.
 func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 	var errs []error
 
@@ -85,24 +85,24 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 // CheckType returns nil for a nil s and for a schema that checks nothing,
 // such as one from [AcceptAll].
 //
-// CheckType reports each property that s requires and marks deprecated.
-// A user who follows the warning and removes the property fails the
+// CheckType reports each property that s requires and marks deprecated. A
+// user who follows the warning and removes the property fails the
 // validation, as in:
 //
 //	$.old: required and deprecated
 //
 // The error matches [ErrUnfollowableDeprecation].
 //
-// A chain of $ref, $dynamicRef, and allOf inside the schema document
-// joins schemas. So does the anyOf that gen writes around the schema of a
+// A chain of $ref, $dynamicRef, and allOf inside the schema document joins
+// schemas. So does the anyOf that gen writes around the schema of a
 // pointer, whose other branch admits only null. A property schema marks
 // its property deprecated or required through its own keywords and those
 // of each schema that such a chain reaches from it. CheckType skips every
 // other branch, such as one under oneOf or another anyOf, and each $ref to
 // another document.
 //
-// CheckType does not report a deprecated keyword on the root schema,
-// which warns on every document.
+// CheckType does not report a deprecated keyword on the root schema, which
+// warns on every document.
 // [go.jacobcolvin.com/niceyaml/manifest.Registry.Verify] reports that
 // keyword on the current version of a kind, which
 // [go.jacobcolvin.com/niceyaml/manifest.DeprecatedKind] deprecates
@@ -115,22 +115,22 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 //	$.seats: required, so its default 20 never applies
 //
 // The error matches [ErrUnusedDefault]. The defaults come from each
-// [niceyaml.TypeDefaults] among rules. A document replaces every
-// value whole, except a struct and a pointer to a struct, which a mapping
-// merges into field by field. The check follows properties, items, and
+// [niceyaml.TypeDefaults] among rules. A document replaces every value
+// whole, except a struct and a pointer to a struct, which a mapping merges
+// into field by field. The check follows properties, items, and
 // additionalProperties through each chain that joins schemas. Under an
 // item, a map value, or a nil pointer, it reads the defaults of the type.
-// Under a pointer that a parent function sets, it reads the value that
-// the function set. A detail names the default that a child type gives
-// itself, when a function of a parent type sets it to another value. The
-// omitzero option on the field makes it optional at each place of the
-// child type. A panic in a function of TypeDefaults reaches the caller.
+// Under a pointer that a parent function sets, it reads the value that the
+// function set. A detail names the default that a child type gives itself,
+// when a function of a parent type sets it to another value. The omitzero
+// option on the field makes it optional at each place of the child type. A
+// panic in a function of TypeDefaults reaches the caller.
 //
 // [niceyaml.IsInvalid] reports false for each error, because the schema
-// and the program are at fault rather than a document. CheckType joins
-// the errors of several properties, and [niceyaml.Problems] yields each
-// of them. Call CheckType in a test, beside [CheckFields], as the
-// Generation section of the package documentation shows.
+// and the program are at fault rather than a document. CheckType joins the
+// errors of several properties, and [niceyaml.Problems] yields each of
+// them. Call CheckType in a test, beside [CheckFields], as the Generation
+// section of the package documentation shows.
 func CheckType[T any](s *Schema, rules ...niceyaml.TypeRule) error {
 	if s == nil || s.JSONSchema() == nil {
 		return nil
@@ -158,8 +158,8 @@ func CheckType[T any](s *Schema, rules ...niceyaml.TypeRule) error {
 	return errors.Join(errs...)
 }
 
-// lintError is the error of one finding of [CheckType]. Its message is
-// the message of the finding, and it matches mark.
+// lintError is the error of one finding of [CheckType]. Its message is the
+// message of the finding, and it matches mark.
 type lintError struct {
 	mark error
 	msg  string

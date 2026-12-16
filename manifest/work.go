@@ -31,11 +31,11 @@ func (d *docState) startWork() bool {
 }
 
 // prepareWork sets the working copy to a copy of doc, the document or the
-// edit.Doc.Node of a migration of it. The copy holds the lines of doc
-// from the first line of its span, so each error of the copy binds in doc
-// at the line that holds its text. The error of a migrated copy moves on
-// from doc to the document, through the binding of its edit.Doc. The copy
-// takes the type rules of the registry under those of the Source of the
+// edit.Doc.Node of a migration of it. The copy holds the lines of doc from
+// the first line of its span, so each error of the copy binds in doc at
+// the line that holds its text. The error of a migrated copy moves on from
+// doc to the document, through the binding of its edit.Doc. The copy takes
+// the type rules of the registry under those of the Source of the
 // document. It adds the problem of a copy that does not parse, or that
 // holds nothing, and reports false.
 func (d *docState) prepareWork(doc *niceyaml.Node) bool {
@@ -70,16 +70,16 @@ func (d *docState) prepareWork(doc *niceyaml.Node) bool {
 	return false
 }
 
-// schemaFields is what the schema of a version says about the type
-// fields, as [Registry.schemaFields] returns it.
+// schemaFields is what the schema of a version says about the type fields,
+// as [Registry.schemaFields] returns it.
 type schemaFields struct {
 	// The validator that the registry read the fields from.
 	validator *jsonschema.Validator
 	// The type fields that the check of the schema does not see.
 	hidden []paths.Path
 	// The type fields that the schema might read in a place that the
-	// registry does not follow, as [schemalint.Field] describes. The registry
-	// cannot tell whether the check sees them.
+	// registry does not follow, as [schemalint.Field] describes. The
+	// registry cannot tell whether the check sees them.
 	unsure []paths.Path
 }
 
@@ -90,16 +90,16 @@ type schemaFields struct {
 //
 // [SchemaTypeFields] on v states the answer for every type field. Without
 // the option, the check sees each type field that the schema declares. A
-// type field that the schema does not declare is unsure when a branch or
-// a $ref that the document does not resolve might read it, as
+// type field that the schema does not declare is unsure when a branch or a
+// $ref that the document does not resolve might read it, as
 // [schemalint.Field] describes. Such a field is unsure whether or not the
 // schema also requires it. The check does not see any other type field.
 //
-// The registry keeps the fields of each version under the version and
-// the validator that it read them from. The schema registry hands a
-// version a new validator after the Invalidate method of that registry
-// runs. The fields of the old validator leave the cache with the next
-// call, so the cache holds at most one entry for each version.
+// The registry keeps the fields of each version under the version and the
+// validator that it read them from. The schema registry hands a version a
+// new validator after the Invalidate method of that registry runs. The
+// fields of the old validator leave the cache with the next call, so the
+// cache holds at most one entry for each version.
 func (r *Registry) schemaFields(v *versionEntry, validator *jsonschema.Validator) schemaFields {
 	if validator == nil {
 		return schemaFields{}
@@ -143,9 +143,9 @@ func (r *Registry) schemaFields(v *versionEntry, validator *jsonschema.Validator
 	return entry
 }
 
-// unsureTypeField returns the problem of the schema of v, which might
-// read the type field at p in a place that the registry does not follow.
-// The author of the registry is at fault for it rather than a document.
+// unsureTypeField returns the problem of the schema of v, which might read
+// the type field at p in a place that the registry does not follow. The
+// author of the registry is at fault for it rather than a document.
 func (r *Registry) unsureTypeField(v *versionEntry, p paths.Path) error {
 	of := v.kind.kind.name + " " + v.label()
 	if v.cfg.unversioned {
@@ -157,8 +157,8 @@ func (r *Registry) unsureTypeField(v *versionEntry, p paths.Path) error {
 	return authorError(ErrSchemaTypeField, msg, unsureWhy, unsureRemedy(p))
 }
 
-// unsureWhy is the detail that says why the registry cannot tell whether
-// a schema reads a type field.
+// unsureWhy is the detail that says why the registry cannot tell whether a
+// schema reads a type field.
 const unsureWhy = "a branch or a $ref to another document might read it"
 
 // unsureRemedy returns the detail that says how the author of a registry

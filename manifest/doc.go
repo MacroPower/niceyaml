@@ -6,8 +6,8 @@
 //
 // # Registries
 //
-// A [Registry] holds the kinds of an app. Each kind has one Go type, for its
-// current version, and lists its versions oldest first:
+// A [Registry] holds the kinds of an app. Each kind has one Go type, for
+// its current version, and lists its versions oldest first:
 //
 //	var Registry = manifest.MustNewRegistry(
 //		manifest.WithAppName("cafe"),
@@ -24,16 +24,16 @@
 //	)
 //
 // [NewRegistry] returns an error for a registry that contradicts itself,
-// such as a kind that lists a version twice, and [MustNewRegistry] panics on
-// one. [Registry.Verify] loads and compiles the schema of each version, so
-// a test catches a broken schema before a user meets it. It also catches a
-// deprecated field that the user cannot remove.
+// such as a kind that lists a version twice, and [MustNewRegistry] panics
+// on one. [Registry.Verify] loads and compiles the schema of each version,
+// so a test catches a broken schema before a user meets it. It also
+// catches a deprecated field that the user cannot remove.
 //
 // [Registry.Kinds] lists the kinds and versions that a registry reads, and
 // [Registry.VersionField] and [Registry.KindField] give the paths of the
 // type fields. A test, a command that lists the kinds, or a generator of
-// docs thus reads the declaration of the registry and does not keep a
-// copy of it:
+// docs thus reads the declaration of the registry and does not keep a copy
+// of it:
 //
 //	for _, k := range Registry.Kinds() {
 //		for _, v := range k.Versions {
@@ -44,11 +44,11 @@
 // # Versions
 //
 // Each version except the oldest can hold steps that bring a document from
-// the version before it. [Migrate] adds each step. A load runs the steps of
-// each version after the one that a document declares, in order. The app
-// thus reads one version of each kind, and the file of the user stays as
-// it is. The author of a new version writes its steps against the previous
-// version alone:
+// the version before it. [Migrate] adds each step. A load runs the steps
+// of each version after the one that a document declares, in order. The
+// app thus reads one version of each kind, and the file of the user stays
+// as it is. The author of a new version writes its steps against the
+// previous version alone:
 //
 //	manifest.Version("cafe.jacobcolvin.com/v1",
 //		manifest.Migrate(spec.Child("cost"), func(_ context.Context, n *edit.Node) error {
@@ -67,36 +67,36 @@
 //
 // The steps edit a subset of YAML, as the Supported YAML section of the
 // edit package lists it. A document that migrates fails with an error that
-// matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported] when it holds a
-// construct that [go.jacobcolvin.com/niceyaml/edit.New] refuses, when a
+// matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported] when it holds
+// a construct that [go.jacobcolvin.com/niceyaml/edit.New] refuses, when a
 // step returns the error of a call that refuses a construct, or when the
-// check of the text after a call refuses a construct that the call wrote. A
-// step reads and edits the document as niceyaml's decode reads it.
+// check of the text after a call refuses a construct that the call wrote.
+// A step reads and edits the document as niceyaml's decode reads it.
 //
-// A step must make the same edits for the same document. A load runs it
-// at each load of an older document, and a plan runs it again. A step
-// that reads the clock, the environment, or a random source thus gives
-// each run a different document.
+// A step must make the same edits for the same document. A load runs it at
+// each load of an older document, and a plan runs it again. A step that
+// reads the clock, the environment, or a random source thus gives each run
+// a different document.
 //
 // A step should build the values that it sets from types that it declares
 // itself and from the standard library. A Go type of the app might change
 // in a later version, and the step must still write what it wrote before.
 //
 // Every error and every warning about a migrated document binds at the
-// line that the user wrote. The decode, [Object.Current], and [Object.Bind]
-// read the document in the layout of the current version. Their errors and
-// warnings thus show the path of the value in that version. The schema of
-// each version checks the layout of that version, and its errors and
-// warnings show the path there. So after a step renames old to spec, a
-// decode error at the port shows $.spec.port. An error of the schema of
-// the version before the step shows $.old.port.
+// line that the user wrote. The decode, [Object.Current], and
+// [Object.Bind] read the document in the layout of the current version.
+// Their errors and warnings thus show the path of the value in that
+// version. The schema of each version checks the layout of that version,
+// and its errors and warnings show the path there. So after a step renames
+// old to spec, a decode error at the port shows $.spec.port. An error of
+// the schema of the version before the step shows $.old.port.
 //
 // An error that a step returns shows the path that the step reads, such as
 // the path of its node. So does an error of
 // [go.jacobcolvin.com/niceyaml/edit.Node.Decode] or
-// [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in the step. Each other
-// problem that the edit package finds in a step shows the path that the
-// file spells, as the Errors section of that package describes. Such
+// [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in the step. Each
+// other problem that the edit package finds in a step shows the path that
+// the file spells, as the Errors section of that package describes. Such
 // problems include a refusal of YAML outside the subset and the error of a
 // limit. A value that a step removes warns under the path that the file
 // spells, and the warning matches [ErrRemoved]. A reason that the step
@@ -114,14 +114,14 @@
 //   - An item of a sequence, and each value inside an item.
 //   - An entry that a `<<` merge key brings into a mapping.
 //   - An entry of a value that an earlier step wrote with a Set that
-//     changed the text. Such a Set writes each entry anew, so the entry
-//     is not a value of the file.
+//     changed the text. Such a Set writes each entry anew, so the entry is
+//     not a value of the file.
 //
 // So a step that writes a decoded value back and keeps its entries uses
-// Update, and a later step that removes one of those entries then warns.
-// A step that renames or relocates a field calls SetKey or Move before a
-// Set of the mapping. A step that drops a field on purpose calls Remove
-// with WithReason before the Set.
+// Update, and a later step that removes one of those entries then warns. A
+// step that renames or relocates a field calls SetKey or Move before a Set
+// of the mapping. A step that drops a field on purpose calls Remove with
+// WithReason before the Set.
 //
 // An error at a value that a step set carries a detail that names the
 // step, as in "cafe.jacobcolvin.com/v1 sets $.spec.dietary from this
@@ -147,11 +147,11 @@
 //
 // # Rewriting Files
 //
-// A rewrite moves each document to the written version of its kind. A
-// user who upgrades thus gets files that the new release reads without
-// steps. [Registry.PlanMigration] runs the checks of a load on each
-// document and computes the new text of each file, but it does not write a
-// file. [Plan.Apply] writes the files that change. When a document holds a
+// A rewrite moves each document to the written version of its kind. A user
+// who upgrades thus gets files that the new release reads without steps.
+// [Registry.PlanMigration] runs the checks of a load on each document and
+// computes the new text of each file, but it does not write a file.
+// [Plan.Apply] writes the files that change. When a document holds a
 // problem, PlanMigration returns the plan beside the error, so a program
 // that migrates the other files tests the plan for nil:
 //
@@ -200,21 +200,21 @@
 // By default, Apply writes each file with [WriteAtomic]. It writes each
 // file atomically and keeps its mode. On unix systems, it also keeps the
 // owner and the group of the file, and on Linux, the access control list
-// and the SELinux label. It leaves a file as it is when the system
-// refuses to give the replacement one of those. On unix systems, it also
-// leaves a file as it is when the file has more than one hard link, or
-// when the process cannot write the directory of the file. Each such file
-// fails with an error that matches [ErrReadOnly]. The doc comment of
-// WriteAtomic lists what each platform checks. A file whose text changed
-// after the plan read it fails with an error that matches [ErrChanged].
+// and the SELinux label. It leaves a file as it is when the system refuses
+// to give the replacement one of those. On unix systems, it also leaves a
+// file as it is when the file has more than one hard link, or when the
+// process cannot write the directory of the file. Each such file fails
+// with an error that matches [ErrReadOnly]. The doc comment of WriteAtomic
+// lists what each platform checks. A file whose text changed after the
+// plan read it fails with an error that matches [ErrChanged].
 //
-// WriteAtomic writes only the files that an [input.Path] input read from disk.
-// Each other file fails with an error that matches [ErrReadOnly], but its
-// plan still holds its new text. A dry run thus shows the diff. An app
-// that keeps its files elsewhere passes Apply a [WriteFunc] through
-// [WithWriter], and the Result counts the files that the WriteFunc
-// writes. A WriteFunc can also try WriteAtomic first and store a file
-// another way when the error matches ErrReadOnly:
+// WriteAtomic writes only the files that an [input.Path] input read from
+// disk. Each other file fails with an error that matches [ErrReadOnly],
+// but its plan still holds its new text. A dry run thus shows the diff. An
+// app that keeps its files elsewhere passes Apply a [WriteFunc] through
+// [WithWriter], and the Result counts the files that the WriteFunc writes.
+// A WriteFunc can also try WriteAtomic first and store a file another way
+// when the error matches ErrReadOnly:
 //
 //	write := func(ctx context.Context, f *manifest.PlanFile) error {
 //		err := manifest.WriteAtomic(ctx, f)
@@ -237,11 +237,11 @@
 //	}
 //
 // The [go.jacobcolvin.com/niceyaml/input] package builds the Input. It
-// reads a file or a directory on disk or in an [io/fs.FS], standard
-// input, an [io.Reader], or Sources that the app built, and it joins
-// several inputs in order. Its options select the files of a directory
-// and decide which symbolic links a walk follows. A program that reads
-// the files without kinds, such as a linter, reads the same Input with
+// reads a file or a directory on disk or in an [io/fs.FS], standard input,
+// an [io.Reader], or Sources that the app built, and it joins several
+// inputs in order. Its options select the files of a directory and decide
+// which symbolic links a walk follows. A program that reads the files
+// without kinds, such as a linter, reads the same Input with
 // [input.Input.Files].
 //
 // The first load or plan that reads an [input.Stdin] or [input.Reader]
@@ -256,9 +256,9 @@
 // that matches [ErrEncoding]. The text of an [input.Stdin],
 // [input.Reader], or [input.Sources] input counts as a file.
 //
-// A directory input that selects no file adds a detail to the problem of
-// a [Required] kind that the load misses. The detail names the directory
-// and its patterns.
+// A directory input that selects no file adds a detail to the problem of a
+// [Required] kind that the load misses. The detail names the directory and
+// its patterns.
 //
 // [WriteAtomic] rewrites only the files of an [input.Path] input, and
 // never a file that a walk reached through a link that leads outside the
@@ -269,17 +269,16 @@
 // [niceyaml.WithAliasLimit] describe. The migration of a document fails
 // with an error that matches [niceyaml.ErrLimit] when its steps take the
 // file past the byte limit, or the document past the document byte limit
-// or the depth limit. [niceyaml.IsInvalid] does not report
-// that error, because the text that the user wrote keeps the limits.
+// or the depth limit. [niceyaml.IsInvalid] does not report that error,
+// because the text that the user wrote keeps the limits.
 //
-// [WithTypeRules] sets how the Go types of the kinds read YAML, such as
-// a type of another package that a document writes as text. A load gives
-// the rules to each Source that it builds. Every decode that the load
-// runs on a document applies them too. The decode of a manifest, the
-// decode inside a validator, and the decode of a migration step thus
-// read the types alike. So does a decode of [Object.Current].
-// [Object.Original] from a Source that [input.Sources] reads keeps the
-// rules of that Source alone.
+// [WithTypeRules] sets how the Go types of the kinds read YAML, such as a
+// type of another package that a document writes as text. A load gives the
+// rules to each Source that it builds. Every decode that the load runs on
+// a document applies them too. The decode of a manifest, the decode inside
+// a validator, and the decode of a migration step thus read the types
+// alike. So does a decode of [Object.Current]. [Object.Original] from a
+// Source that [input.Sources] reads keeps the rules of that Source alone.
 //
 // [WithMarshalers] sets how the Go types of the kinds write YAML. Each
 // migration step writes its values through them, so a step that decodes a
@@ -294,40 +293,39 @@
 // string or a number such as 2 does. A scalar that the decoder reads as
 // another string fails with an error that matches [ErrMissingTypeField].
 // Such scalars include 1.10, which reads "1.1", and 0x10, which reads
-// "16". The error asks for the text in quotes.
-// A null, such as "~", leaves the field out. A rewrite writes a type field
-// in quotes where go-yaml's decoder reads the plain text as another
-// string, so `version: "1.10"` replaces `version: 1.9`. A migration writes
-// a type field that the document lacks, with the mappings above it. A null
-// on the path of the field becomes such a mapping. When a value on the path
-// holds a scalar or a sequence, no mapping can hold the field. The
-// migration of the document then fails at that value, as in "v2 sets
-// $.meta.version, but meta holds a scalar".
-// [WithVersionField] and [WithKindField] move the type fields, and
-// [WithVersionOnly] gives a registry of one kind a version field alone.
-// [WithIgnore] skips the documents of other tools.
+// "16". The error asks for the text in quotes. A null, such as "~", leaves
+// the field out. A rewrite writes a type field in quotes where go-yaml's
+// decoder reads the plain text as another string, so `version: "1.10"`
+// replaces `version: 1.9`. A migration writes a type field that the
+// document lacks, with the mappings above it. A null on the path of the
+// field becomes such a mapping. When a value on the path holds a scalar or
+// a sequence, no mapping can hold the field. The migration of the document
+// then fails at that value, as in "v2 sets $.meta.version, but meta holds
+// a scalar". [WithVersionField] and [WithKindField] move the type fields,
+// and [WithVersionOnly] gives a registry of one kind a version field
+// alone. [WithIgnore] skips the documents of other tools.
 //
 // A type field must sit in the document itself. A path through an alias or
-// a `<<` merge key thus fails with an error that matches [ErrFieldAlias]. A
-// decode reads keys such as 0x10 and 16 as one key, and it reads the last
-// entry of a key that the mapping writes itself. An entry 0x10 of the
+// a `<<` merge key thus fails with an error that matches [ErrFieldAlias].
+// A decode reads keys such as 0x10 and 16 as one key, and it reads the
+// last entry of a key that the mapping writes itself. An entry 0x10 of the
 // mapping after the entry 16 is a parse error unless the Source sets
 // [niceyaml.WithAllowDuplicateKeys]. Under the option, the entry fails a
 // version field at $.16 in the same way. A type field before a later key
-// that does not decode, such as "!!bool x", fails the same way, because the
-// decode might read that key in place of the field. A key that the mapping
-// writes itself wins over every key that a `<<` merge key brings in, as
-// YAML's merge spec reads it. A mapping without the entry 16 fails the same
-// way when a merge key brings in 0x10, or a key that does not decode before
-// any merge key brings in the field.
+// that does not decode, such as "!!bool x", fails the same way, because
+// the decode might read that key in place of the field. A key that the
+// mapping writes itself wins over every key that a `<<` merge key brings
+// in, as YAML's merge spec reads it. A mapping without the entry 16 fails
+// the same way when a merge key brings in 0x10, or a key that does not
+// decode before any merge key brings in the field.
 //
 // A document that leaves out a type field also fails when a merge key
 // brings in the field from a reference document. The load reads the keys
 // of that document as a decode reads them. So 0x10 there counts as the
-// field 16, and a key there that does not decode might count as the
-// field. A merge key whose reference document merges an anchor that no
-// reference document defines fails such a document as well. The error
-// asks for the field in the document itself.
+// field 16, and a key there that does not decode might count as the field.
+// A merge key whose reference document merges an anchor that no reference
+// document defines fails such a document as well. The error asks for the
+// field in the document itself.
 //
 // A migration that writes a type field that such a merge key brings in
 // under the name of the field fails with an error that matches
@@ -337,9 +335,9 @@
 // The error about an unknown kind suggests the closest name. The error
 // about an unknown version lists the versions that the app reads.
 //
-// A load picks the kind and the version of a document separately. The
-// kind field names the kind. For a document without a kind field, the load
-// asks each [Claim] in turn, and the first kind whose claim accepts the
+// A load picks the kind and the version of a document separately. The kind
+// field names the kind. For a document without a kind field, the load asks
+// each [Claim] in turn, and the first kind whose claim accepts the
 // document takes it.
 //
 // The version field names the version. A document without a version field
@@ -398,8 +396,8 @@
 //
 // # Checks
 //
-// A load runs these checks on each document, and the first that fails
-// ends the checks of that document:
+// A load runs these checks on each document, and the first that fails ends
+// the checks of that document:
 //
 //  1. The document must parse. A document that go-yaml's parser refuses
 //     fails with the error of the parse.
@@ -424,15 +422,14 @@
 // such a schema fails every document. The report matches
 // [ErrUndeclaredTypeField].
 //
-// The load removes each other type field that the document writes in
-// place from the value that the schema reads, as
-// [schema.Schema.WithoutFields] does. The lines of the document stay as
-// they are, so an anchor on a type field still defines its alias, and
-// every other problem of the check keeps its place. A mapping that holds
-// only such type fields reads as an empty mapping. The type field of the
-// document also takes with it each value of its name that a `<<` merge
-// key of its mapping brings in. A type field that only a merge key brings in
-// stays in the value.
+// The load removes each other type field that the document writes in place
+// from the value that the schema reads, as [schema.Schema.WithoutFields]
+// does. The lines of the document stay as they are, so an anchor on a type
+// field still defines its alias, and every other problem of the check
+// keeps its place. A mapping that holds only such type fields reads as an
+// empty mapping. The type field of the document also takes with it each
+// value of its name that a `<<` merge key of its mapping brings in. A type
+// field that only a merge key brings in stays in the value.
 //
 // A schema might read a type field that it does not declare there, inside
 // a branch or behind a $ref to another document. A load cannot tell
@@ -459,9 +456,9 @@
 // that mode, so [niceyaml.UnknownFieldsWarn] makes each such key a warning
 // of the load. A type field of the document replaces each type field of
 // its name that a `<<` merge key of its mapping brings in, so the decode
-// admits those too. A Go type that reads the type fields, such as one that embeds
-// the TypeMeta of Kubernetes or a map[string]any, gets the names of the
-// current version. Each validator of [WithDecodeOptions] and
+// admits those too. A Go type that reads the type fields, such as one that
+// embeds the TypeMeta of Kubernetes or a map[string]any, gets the names of
+// the current version. Each validator of [WithDecodeOptions] and
 // [DecodeOptions] sees them too. A value that decodes itself sees each
 // type field below it as well, whether it decodes through a method such as
 // UnmarshalYAML or through a [niceyaml.CustomUnmarshaler] of
@@ -469,18 +466,18 @@
 // fails to load, such as one with an UnmarshalJSON method that rejects
 // unknown fields. The decode function that a CustomUnmarshaler gets does
 // not admit the type fields. By default, it rejects them when the value
-// that it fills does not declare them. Every error and every warning
-// binds in the file of the user.
+// that it fills does not declare them. Every error and every warning binds
+// in the file of the user.
 //
 // The decode reads the document in the layout of the current version,
 // which can be a copy that the load made. Each validator of
 // [WithDecodeOptions] and [DecodeOptions] gets a Node of what the decode
 // reads. So does each function of [niceyaml.WithNodeCheck] among those
 // options. The [niceyaml.Node.FilePath] and [niceyaml.Node.FS] of such a
-// Node name the file of the user, and the [niceyaml.Node.Path] follows
-// the layout of the current version. Its lines and positions belong to
-// the copy, and they can differ from those of the file after a step
-// rewrote the document.
+// Node name the file of the user, and the [niceyaml.Node.Path] follows the
+// layout of the current version. Its lines and positions belong to the
+// copy, and they can differ from those of the file after a step rewrote
+// the document.
 //
 // A merged Source that [input.Sources] reads has the file path and the
 // file system of the layer that [niceyaml.MergeAs] names, or else of the
@@ -488,10 +485,10 @@
 // calls [niceyaml.Node.Origin] for the Node in the layer that set the
 // value. It reads the directory from that Node. A copy that the load made
 // is not a merged Source, so Origin returns the Node of the copy itself.
-// The load makes such a copy of a migrated document, and of every
-// document of an [input.Sources] input under [WithTypeRules]. In such
-// a copy, a value that a higher layer set resolves against the directory
-// of the MergeAs layer or the lowest layer.
+// The load makes such a copy of a migrated document, and of every document
+// of an [input.Sources] input under [WithTypeRules]. In such a copy, a
+// value that a higher layer set resolves against the directory of the
+// MergeAs layer or the lowest layer.
 //
 // After each document has run its checks, the load compares the names of
 // the manifests of each kind with [NameField]. It counts the manifests of
@@ -544,18 +541,18 @@
 // of the document there. A path of the current version might not resolve
 // in it, because a step might have renamed or moved the value.
 //
-// For a document that declares the current version, the two layouts
-// match, and Current is Original, except for a Source that
-// [input.Sources] reads under [WithTypeRules]. Only a copy puts the rules
-// of the registry under those of that Source, so the load builds Current
-// as a copy of such a document. It also builds Current as a copy of a
-// migrated document, and the copy holds the migrated text.
+// For a document that declares the current version, the two layouts match,
+// and Current is Original, except for a Source that [input.Sources] reads
+// under [WithTypeRules]. Only a copy puts the rules of the registry under
+// those of that Source, so the load builds Current as a copy of such a
+// document. It also builds Current as a copy of a migrated document, and
+// the copy holds the migrated text.
 //
 // # Problems
 //
-// A load checks every file and every document before it returns. A load that
-// fails returns a [*LoadError], which holds every error and every warning in
-// load order under one heading:
+// A load checks every file and every document before it returns. A load
+// that fails returns a [*LoadError], which holds every error and every
+// warning in load order under one heading:
 //
 //	config: 2 errors, 1 warning
 //	|-- config/hours.yaml:1:13: warning: $.apiVersion: deprecated version "cafe.jacobcolvin.com/v1alpha1"
@@ -564,14 +561,14 @@
 //	`-- config/specials.yaml:2:7: $.kind: unknown kind "Menuitem"
 //	    `-- did you mean "MenuItem"?
 //
-// A load that passes returns its warnings from [Set.Warnings], which the app
-// prints with the renderers that it uses for errors. The Warnings section
-// describes how a load also hands them to a [niceyaml.Warnings] collector.
-// Each problem that a check of this package finds matches its sentinel with
-// [errors.Is], such as [ErrUnknownKind] or [ErrDeprecated]. Every other
-// problem keeps the errors of its cause. A value that breaks a schema, for
-// example, matches [schema.ErrViolation]. [niceyaml.IsInvalid] reports each
-// problem that the files of the user cause.
+// A load that passes returns its warnings from [Set.Warnings], which the
+// app prints with the renderers that it uses for errors. The Warnings
+// section describes how a load also hands them to a [niceyaml.Warnings]
+// collector. Each problem that a check of this package finds matches its
+// sentinel with [errors.Is], such as [ErrUnknownKind] or [ErrDeprecated].
+// Every other problem keeps the errors of its cause. A value that breaks a
+// schema, for example, matches [schema.ErrViolation]. [niceyaml.IsInvalid]
+// reports each problem that the files of the user cause.
 //
 // Each problem of the [*LoadError] that a load returns wraps a [*Problem],
 // which names the file, the kind, the version, and the path. A tool that
@@ -601,12 +598,12 @@
 // name no path. Their Path is the zero Path, which prints as `@`, so a
 // reporter must read HasPath before it shows Path.
 //
-// [Registry.Check] runs the checks of a load and returns the manifests that
-// pass beside the problems, for an editor or a terminal UI that shows both.
-// [Checked.Set] leaves out the manifest of each document that an error
-// binds in, such as the second manifest of a [Singleton] kind.
-// Check returns the error that Load returns, which holds the warnings too,
-// and [Checked.Err] returns the same error. A load that passes returns its
+// [Registry.Check] runs the checks of a load and returns the manifests
+// that pass beside the problems, for an editor or a terminal UI that shows
+// both. [Checked.Set] leaves out the manifest of each document that an
+// error binds in, such as the second manifest of a [Singleton] kind. Check
+// returns the error that Load returns, which holds the warnings too, and
+// [Checked.Err] returns the same error. A load that passes returns its
 // warnings from [Checked.Warnings].
 //
 // A nil error from Check means that the documents pass the checks of a
@@ -614,11 +611,11 @@
 // [Registry.PlanMigration] does not cover duplicate names, [Required],
 // [Singleton], or [WithCheck].
 //
-// [Registry.Check] and [Registry.PlanMigration] each return a report beside
-// the error. A non-nil report beside a non-nil error holds what passed. A
-// nil report means that the call did not run to the end, such as for an
-// input path that does not exist. A program that wants what passed thus
-// tests the report for nil, not the error:
+// [Registry.Check] and [Registry.PlanMigration] each return a report
+// beside the error. A non-nil report beside a non-nil error holds what
+// passed. A nil report means that the call did not run to the end, such as
+// for an input path that does not exist. A program that wants what passed
+// thus tests the report for nil, not the error:
 //
 //	checked, err := config.Registry.Check(ctx, input.Path(dir))
 //	if checked == nil {
@@ -641,11 +638,10 @@
 // [Deprecated] marks a version deprecated, and a load warns about each
 // document that declares it. [DeprecatedKind] marks a whole kind
 // deprecated, and a load warns about each document of the kind.
-// [WithWarningFilter] decides which warnings a
-// load keeps, so a team can accept one deprecation for a while. Its
-// function gets the [*Problem] of each warning. [WithWarningsAsErrors]
-// turns each warning that the load keeps into an error, so a strict load
-// in CI fails on a deprecated file:
+// [WithWarningFilter] decides which warnings a load keeps, so a team can
+// accept one deprecation for a while. Its function gets the [*Problem] of
+// each warning. [WithWarningsAsErrors] turns each warning that the load
+// keeps into an error, so a strict load in CI fails on a deprecated file:
 //
 //	set, err := config.Registry.Load(ctx, input.Path(dir),
 //		manifest.WithWarningsAsErrors(strict))
@@ -679,13 +675,13 @@
 // marks the value, so a filter accepts one rule of a schema by that path.
 // The warning about a deprecated version or kind does not wrap one.
 //
-// [Registry.Load] and [Registry.Check] hand each warning that they keep to the
-// [niceyaml.Warnings] collector on their context. Each warning reaches the
-// collector as the result reports it. The functions of [WithWarningFilter] have
-// kept it, a [*Problem] wraps it, and it binds in the file of the user. A
-// warning that [WithWarningsAsErrors] turns into an error does not reach the
-// collector. One collector thus gathers the warnings of every load and every
-// decode of a program:
+// [Registry.Load] and [Registry.Check] hand each warning that they keep to
+// the [niceyaml.Warnings] collector on their context. Each warning reaches
+// the collector as the result reports it. The functions of
+// [WithWarningFilter] have kept it, a [*Problem] wraps it, and it binds in
+// the file of the user. A warning that [WithWarningsAsErrors] turns into
+// an error does not reach the collector. One collector thus gathers the
+// warnings of every load and every decode of a program:
 //
 //	warnings := niceyaml.NewWarnings()
 //	ctx = warnings.Context(ctx)
@@ -699,16 +695,17 @@
 //		emit(w)
 //	}
 //
-// The result holds the same warnings, so a program that prints both the result
-// and the collector shows each warning twice. [niceyaml.Warnings.Report] shows
-// a warning once when both the error and the collector hold it.
+// The result holds the same warnings, so a program that prints both the
+// result and the collector shows each warning twice.
+// [niceyaml.Warnings.Report] shows a warning once when both the error and
+// the collector hold it.
 //
-// Each check of a load collects its warnings apart from the collectors of the
-// context. A load inside a call of niceyaml, such as in a
+// Each check of a load collects its warnings apart from the collectors of
+// the context. A load inside a call of niceyaml, such as in a
 // [niceyaml.Validator], thus hands each warning that it keeps to the
 // collectors of that call once, after the filters.
 //
-// [Registry.PlanMigration] and [Plan.Apply] do not hand their warnings to a
-// collector. Their warnings describe the files before and after Apply writes
-// them, so [Plan.Warnings] and [Result.Warnings] return them.
+// [Registry.PlanMigration] and [Plan.Apply] do not hand their warnings to
+// a collector. Their warnings describe the files before and after Apply
+// writes them, so [Plan.Warnings] and [Result.Warnings] return them.
 package manifest

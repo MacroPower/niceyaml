@@ -50,8 +50,8 @@ func diffCmd() *cobra.Command {
 				return err
 			}
 
-			// A glob pattern can name several files, so the count of
-			// files counts after the expansion.
+			// A glob pattern can name several files, so the count of files
+			// counts after the expansion.
 			if len(sources) < 2 {
 				return fmt.Errorf("%w, got %d", errTooFewFiles, len(sources))
 			}

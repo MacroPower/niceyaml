@@ -30,36 +30,36 @@ var (
 	// ErrEncode indicates a value that does not encode to YAML.
 	// [Encoder.Encode] and [Marshal] return it. These errors match:
 	//
-	//   - A value of a type that go-yaml does not encode, such as a channel
-	//     or a function.
+	//   - A value of a type that go-yaml does not encode, such as a
+	//     channel or a function.
 	//   - The error that a value's own MarshalYAML, MarshalText, or
 	//     MarshalJSON method returns, or a function of [CustomMarshaler].
 	//     That error stays in the chain.
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
 	//   - A string that is not UTF-8, as a value or as a key.
-	//   - A marshaler's YAML of more than one document that holds a node, or
-	//     with a directive.
+	//   - A marshaler's YAML of more than one document that holds a node,
+	//     or with a directive.
 	//   - The JSON of a MarshalJSON method under [JSONMarshalers] that the
 	//     encoder does not decode. Such JSON is text that is not one JSON
 	//     value, or it holds an object with a repeated key, an integer
 	//     outside the range of int64 and uint64, or a number beyond the
 	//     range of float64.
-	//   - A document that a decode of niceyaml refuses. The encoder decodes
-	//     the text of each document before it writes the text, with the
-	//     reference documents from [WithReferences]. A marshaler's YAML and
-	//     an AST node in the value can make such a document, as
-	//     [Encoder.Encode] describes.
+	//   - A document that a decode of niceyaml refuses. The encoder
+	//     decodes the text of each document before it writes the text,
+	//     with the reference documents from [WithReferences]. A
+	//     marshaler's YAML and an AST node in the value can make such a
+	//     document, as [Encoder.Encode] describes.
 	//
 	// That decode applies the alias limit of a decode of niceyaml unless
 	// [WithAliasLimit] turns the limit off. The error of the limit matches
-	// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. The decode does
-	// not apply the byte limits or the depth limit, because the Source that
-	// reads the document sets them. It takes a mapping with two keys that it
-	// reads as one, such as the int 1 and the string "1" of a map[any]any,
-	// because that Source decides whether it allows such keys. It also takes
-	// a tag with a named handle that no %TAG directive of the document
-	// declares. The document that gets the value can declare the handle,
-	// and the edit package checks the edited document.
+	// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. The decode
+	// does not apply the byte limits or the depth limit, because the
+	// Source that reads the document sets them. It takes a mapping with
+	// two keys that it reads as one, such as the int 1 and the string "1"
+	// of a map[any]any, because that Source decides whether it allows such
+	// keys. It also takes a tag with a named handle that no %TAG directive
+	// of the document declares. The document that gets the value can
+	// declare the handle, and the edit package checks the edited document.
 	//
 	// The error of the context of the call does not match after that
 	// context ended, even when a marshaler returns it. A context error
@@ -70,10 +70,11 @@ var (
 	// [*go.jacobcolvin.com/niceyaml.PanicError] first.
 	ErrEncode = errors.New("value does not encode")
 
-	// ErrNoNode is a label on an [ErrEncode] error for a value that go-yaml
-	// does not encode to a YAML node. Such values include a marshaler that
-	// does not return a YAML document and an AST node that holds only
-	// comments. An error that matches ErrNoNode matches ErrEncode too.
+	// ErrNoNode is a label on an [ErrEncode] error for a value that
+	// go-yaml does not encode to a YAML node. Such values include a
+	// marshaler that does not return a YAML document and an AST node that
+	// holds only comments. An error that matches ErrNoNode matches
+	// ErrEncode too.
 	ErrNoNode = errors.New("value encodes to no YAML node")
 
 	// ErrComment indicates a comment from [WithYAMLComments] that the
@@ -85,10 +86,10 @@ var (
 	// "\r\n"), whatever value they encode. They return it as well for a
 	// comment text that holds a character that YAML does not allow in a
 	// text, such as U+0001, whatever value they encode. They return it for
-	// a node that cannot hold a comment in the position it got. They return
-	// it for a path that names a group of nodes, such as "$..name". They
-	// also return it for a mapping key that go-yaml cannot read when it
-	// looks for the key that a path names. [WithYAMLComments] describes
+	// a node that cannot hold a comment in the position it got. They
+	// return it for a path that names a group of nodes, such as "$..name".
+	// They also return it for a mapping key that go-yaml cannot read when
+	// it looks for the key that a path names. [WithYAMLComments] describes
 	// such paths and keys. For a key that is not a path, the error wraps
 	// [yaml.ErrInvalidPathString]. The errors of go-yaml for a comment
 	// position, such as [yaml.ErrUnknownCommentPositionType], stay in the
@@ -146,9 +147,9 @@ func (e *labeled) Is(target error) bool {
 // so a sequence in it might sit at the indent of its parent key.
 //
 // Pretty applies [WithIndent] with 2 and [WithIndentSequence] with true.
-// Options apply in order, and the last one to set a value wins.
-// New(w, Pretty(), WithIndent(4)) thus indents by four spaces, and
-// New(w, WithIndent(4), Pretty()) indents by two.
+// Options apply in order, and the last one to set a value wins. New(w,
+// Pretty(), WithIndent(4)) thus indents by four spaces, and New(w,
+// WithIndent(4), Pretty()) indents by two.
 func Pretty() Option {
 	return func(c *config) {
 		WithIndent(2)(c)
@@ -190,9 +191,9 @@ type Encoder struct {
 type Option func(*config)
 
 // config collects the settings, the marshalers, the comments, and the
-// reference documents of an encode. A copy of a config shares nothing
-// that an [Option] changes in place, so each encode can apply its own
-// options to a copy.
+// reference documents of an encode. A copy of a config shares nothing that
+// an [Option] changes in place, so each encode can apply its own options
+// to a copy.
 type config struct {
 	comments yaml.CommentMap
 	// Holds the reference documents, whose anchors the aliases of the
@@ -277,8 +278,8 @@ func WithIndentSequence(indent bool) Option {
 }
 
 // WithFlow is an [Option] that sets whether the encoder writes the
-// mappings and sequences it builds from Go values in flow style, as in
-// {a: [1, 2]}. The default is false, and the encoder then writes those
+// mappings and sequences it builds from Go values in flow style, as in {a:
+// [1, 2]}. The default is false, and the encoder then writes those
 // collections in block style. Under the default, the encoder writes an
 // empty collection and a struct field with the flow option in its yaml tag
 // in flow style. A collection in the YAML that a marshaler returns keeps
@@ -307,13 +308,13 @@ func WithLiteralBlocks(enabled bool) Option {
 }
 
 // WithOmitEmpty is an [Option] that sets whether the encoder leaves out
-// every struct field with an empty value. The default is false. A value
-// is empty when it is an empty string, a nil pointer or interface, a
-// zero number, false, or a slice or map of length zero. Unlike the
-// omitempty option of encoding/json, WithOmitEmpty keeps every array, even
-// one of length zero. The omitempty option in a yaml tag applies a wider
-// rule, and WithOmitEmpty does not follow it. It does not call IsZero, and
-// it keeps every struct value, even one whose fields are all empty.
+// every struct field with an empty value. The default is false. A value is
+// empty when it is an empty string, a nil pointer or interface, a zero
+// number, false, or a slice or map of length zero. Unlike the omitempty
+// option of encoding/json, WithOmitEmpty keeps every array, even one of
+// length zero. The omitempty option in a yaml tag applies a wider rule,
+// and WithOmitEmpty does not follow it. It does not call IsZero, and it
+// keeps every struct value, even one whose fields are all empty.
 func WithOmitEmpty(enabled bool) Option {
 	return func(c *config) {
 		c.omitEmpty = enabled
@@ -338,11 +339,11 @@ func WithOmitZero(enabled bool) Option {
 
 // WithReferences is an [Option] that adds refs to the reference documents
 // of the encode, after those of the options before it. An alias in the
-// output can name an anchor of a reference document, as the alias
-// `server: *base` names the anchor of `base: &base {port: 80}`. Such an
-// alias reads the anchor of the reference document only when the output
-// does not define an anchor of its name before it, as a decode reads it.
-// The anchors of a reference document include those of its own reference
+// output can name an anchor of a reference document, as the alias `server:
+// *base` names the anchor of `base: &base {port: 80}`. Such an alias reads
+// the anchor of the reference document only when the output does not
+// define an anchor of its name before it, as a decode reads it. The
+// anchors of a reference document include those of its own reference
 // documents. Without the reference document, the encode refuses such an
 // alias, as [Encoder.Encode] describes.
 //
@@ -357,9 +358,9 @@ func WithOmitZero(enabled bool) Option {
 // documentation describes. The encode decodes its output with them too. A
 // reference document that does not parse then fails the encode with an
 // error that matches [ErrEncode] and holds the message and the position of
-// that parse error. The error does not wrap the parse error. WithReferences
-// skips each nil Source. It copies the slice refs, so the option keeps its
-// Sources when the caller changes the slice it passed.
+// that parse error. The error does not wrap the parse error.
+// WithReferences skips each nil Source. It copies the slice refs, so the
+// option keeps its Sources when the caller changes the slice it passed.
 func WithReferences(refs ...*niceyaml.Source) Option {
 	refs = slices.DeleteFunc(slices.Clone(refs), func(ref *niceyaml.Source) bool {
 		return ref == nil
@@ -373,15 +374,14 @@ func WithReferences(refs ...*niceyaml.Source) Option {
 // WithAliasLimit is an [Option] that sets whether the encoder refuses a
 // document whose aliases expand it past the alias limit of a decode of
 // niceyaml. The default is true. The Alias Limit section of the
-// [go.jacobcolvin.com/niceyaml] package documentation describes that limit,
-// and [Encoder.Encode] describes the error. A marshaler's YAML and an AST
-// node in the value can hold such aliases.
+// [go.jacobcolvin.com/niceyaml] package documentation describes that
+// limit, and [Encoder.Encode] describes the error. A marshaler's YAML and
+// an AST node in the value can hold such aliases.
 //
 // With the limit off, the encoder writes such a document. A decode of the
-// output then fails unless its Source turns the limit off too. A
-// program that encodes the AST of a Source passes the setting of that
-// Source, as [go.jacobcolvin.com/niceyaml.Source.LimitsAliases] reports
-// it:
+// output then fails unless its Source turns the limit off too. A program
+// that encodes the AST of a Source passes the setting of that Source, as
+// [go.jacobcolvin.com/niceyaml.Source.LimitsAliases] reports it:
 //
 //	err := encoder.New(w).Encode(ctx, file.Docs[0].Body, encoder.WithAliasLimit(src.LimitsAliases()))
 //
@@ -405,10 +405,10 @@ func WithAutoInt(enabled bool) Option {
 }
 
 // WithYAMLComments is an [Option] that adds the comments in cm to the
-// documents of the encode. Each key of cm is a YAML path, such as
-// "$.a.b" or "$.items[0]", and its comments go on the node that path
-// selects. Build each comment with [yaml.HeadComment], [yaml.LineComment],
-// or [yaml.FootComment]. The encoder ignores a nil comment. The last
+// documents of the encode. Each key of cm is a YAML path, such as "$.a.b"
+// or "$.items[0]", and its comments go on the node that path selects.
+// Build each comment with [yaml.HeadComment], [yaml.LineComment], or
+// [yaml.FootComment]. The encoder ignores a nil comment. The last
 // WithYAMLComments option replaces the earlier ones, and
 // WithYAMLComments(nil) leaves out the comments of those before it.
 //
@@ -416,8 +416,8 @@ func WithAutoInt(enabled bool) Option {
 // writes, so a "$" head comment repeats on each document. A stream of
 // documents that share their fields can share one map that way. Given to
 // [Encoder.Encode], it replaces the map of New for that one document. A
-// stream of documents that each have their own comments passes each map
-// to the call that writes its document:
+// stream of documents that each have their own comments passes each map to
+// the call that writes its document:
 //
 //	enc := encoder.New(w, encoder.Pretty())
 //	for i, v := range values {
@@ -435,20 +435,20 @@ func WithAutoInt(enabled bool) Option {
 //
 //   - A path to a key that its mapping does not have.
 //   - A path to an index past the end of its sequence.
-//   - A path that steps into a node of another kind, such as an index
-//     into a mapping or a key of a scalar or a null.
-//   - A path that steps into a value that has an anchor or a tag, or
-//     into an alias. A go-yaml path selects such a value and does not
-//     select the keys and items in it. A struct field with the anchor
-//     option in its yaml tag encodes to such a value.
+//   - A path that steps into a node of another kind, such as an index into
+//     a mapping or a key of a scalar or a null.
+//   - A path that steps into a value that has an anchor or a tag, or into
+//     an alias. A go-yaml path selects such a value and does not select
+//     the keys and items in it. A struct field with the anchor option in
+//     its yaml tag encodes to such a value.
 //
 // One comment map thus serves documents with different contents, and a
 // value that lost a commented entry still encodes. An index path names a
-// position in a sequence, so its comment goes to whatever item holds
-// that position in the document.
+// position in a sequence, so its comment goes to whatever item holds that
+// position in the document.
 //
-// [Encoder.Encode] returns an error that matches [ErrComment] and does
-// not write the document when any of these holds:
+// [Encoder.Encode] returns an error that matches [ErrComment] and does not
+// write the document when any of these holds:
 //
 //   - A key is not a YAML path.
 //   - A comment has a position that go-yaml does not define.
@@ -456,87 +456,86 @@ func WithAutoInt(enabled bool) Option {
 //     cannot hold such a byte, and go-yaml writes the text byte for byte.
 //     The encode fails even when the path does not select a node.
 //   - A comment text holds a line break ("\n", "\r", or "\r\n"). Go-yaml
-//     writes a comment as "#" and its text, so the rest of the text
-//     after the line break becomes YAML content. Write a comment of more
-//     than one line as one text per line in [yaml.Comment.Texts]. The
-//     encode fails even when the path does not select a node.
-//   - A comment text holds a character that YAML does not allow in a
-//     text, such as U+0001 or U+007F. A comment has no escape, so YAML
-//     cannot hold such a text. The encode fails even when the path does
-//     not select a node.
+//     writes a comment as "#" and its text, so the rest of the text after
+//     the line break becomes YAML content. Write a comment of more than
+//     one line as one text per line in [yaml.Comment.Texts]. The encode
+//     fails even when the path does not select a node.
+//   - A comment text holds a character that YAML does not allow in a text,
+//     such as U+0001 or U+007F. A comment has no escape, so YAML cannot
+//     hold such a text. The encode fails even when the path does not
+//     select a node.
 //   - The selected node cannot hold a comment in that position.
 //   - A line comment or a foot comment selects a node inside a flow
 //     mapping or a flow sequence, such as a value of a mapping that
-//     [WithFlow] writes. The encoder writes a flow collection on one
-//     line. A line comment inside it, or a foot comment inside a flow
-//     mapping, turns the closing bracket or brace into comment text.
-//     Go-yaml does not write the foot comment of an item of a flow
-//     sequence.
+//     [WithFlow] writes. The encoder writes a flow collection on one line.
+//     A line comment inside it, or a foot comment inside a flow mapping,
+//     turns the closing bracket or brace into comment text. Go-yaml does
+//     not write the foot comment of an item of a flow sequence.
 //   - A head comment selects an item of a flow sequence other than the
-//     first item of a root sequence. Go-yaml writes a flow sequence on
-//     one line and does not write the head comment of an item.
+//     first item of a root sequence. Go-yaml writes a flow sequence on one
+//     line and does not write the head comment of an item.
 //   - A head comment selects the first key-value pair of a flow mapping
 //     that is not the root. Go-yaml writes that comment right after the
 //     "{", where YAML does not open a comment.
 //   - A foot comment selects a root sequence that the encoder writes in
-//     flow style or that is empty, as with the path "$". Go-yaml does
-//     not write the foot comment of such a sequence.
+//     flow style or that is empty, as with the path "$". Go-yaml does not
+//     write the foot comment of such a sequence.
 //   - A foot comment selects a root mapping that the encoder writes in
-//     flow style or that is empty, as with the path "$". Go-yaml does
-//     not write the foot comment of such a mapping.
-//   - Go-yaml looks for the mapping key that a path names and cannot
-//     read a key of that mapping. A marshaler's YAML can hold such a
-//     key, for example the single-quoted key `'"x'`. With
-//     [WithLiteralBlocks], a string key that starts with
-//     a double quote and holds a line break is such a key too. Go-yaml
-//     reads the keys from the first one, so a path to a later key
-//     fails. A path to a key that the mapping does not have fails too.
-//   - A path names a group of nodes. A recursive step names a group, as
-//     in "$..name". So does "[*]" with a step after it, as in
+//     flow style or that is empty, as with the path "$". Go-yaml does not
+//     write the foot comment of such a mapping.
+//   - Go-yaml looks for the mapping key that a path names and cannot read
+//     a key of that mapping. A marshaler's YAML can hold such a key, for
+//     example the single-quoted key `'"x'`. With [WithLiteralBlocks], a
+//     string key that starts with a double quote and holds a line break is
+//     such a key too. Go-yaml reads the keys from the first one, so a path
+//     to a later key fails. A path to a key that the mapping does not have
+//     fails too.
+//   - A path names a group of nodes. A recursive step names a group, as in
+//     "$..name". So does "[*]" with a step after it, as in
 //     "$.items[*].name". No position holds a comment on a group, so the
 //     encode fails even when the group is empty.
 //
 // The encoder skips a path that names a group in a document where a step
-// before the group selects no node. It also skips the path where "[*]"
-// or a step after it steps into a node of another kind, such as "[*]"
-// into a scalar or a null. It skips the path where a step after "[*]"
-// steps to an index past the end of a sequence. A step after "[*]" to a
-// key that an item does not have is not such a step, so that encode
-// fails. The encoder still checks the texts of each path that it skips.
+// before the group selects no node. It also skips the path where "[*]" or
+// a step after it steps into a node of another kind, such as "[*]" into a
+// scalar or a null. It skips the path where a step after "[*]" steps to an
+// index past the end of a sequence. A step after "[*]" to a key that an
+// item does not have is not such a step, so that encode fails. The encoder
+// still checks the texts of each path that it skips.
 //
 // Encode checks the keys of cm, the positions, and the texts before it
-// encodes the value, so a comment map with any of these faults fails
-// every document it applies to.
+// encodes the value, so a comment map with any of these faults fails every
+// document it applies to.
 //
-// When two comments of cm go to one place, the encoder writes the texts
-// of both there, as one comment with those texts. Two comments of one
+// When two comments of cm go to one place, the encoder writes the texts of
+// both there, as one comment with those texts. Two comments of one
 // position at one path go to one place. So do comments at two paths that
-// share a place, such as foot comments at "$[0]" and "$[1]", which both
-// go below the sequence. The texts follow the byte order of the keys of
-// cm, so "$[10]" comes before "$[9]", and then the order of each slice.
-// A comment of cm still replaces a comment that the value holds in that
+// share a place, such as foot comments at "$[0]" and "$[1]", which both go
+// below the sequence. The texts follow the byte order of the keys of cm,
+// so "$[10]" comes before "$[9]", and then the order of each slice. A
+// comment of cm still replaces a comment that the value holds in that
 // place, such as a comment line in the YAML of a marshaler.
 //
-// The paths are those of [yaml.WithComment], except that the encoder
-// also reads a path with a `\` escape in a quoted step before a later
-// step, such as `$.foo.'bar.baz\'s value'.hoge`. [yaml.WithComment]
-// refuses such a path. The placement of each comment is that of
-// [yaml.WithComment], except for these comments:
+// The paths are those of [yaml.WithComment], except that the encoder also
+// reads a path with a `\` escape in a quoted step before a later step,
+// such as `$.foo.'bar.baz\'s value'.hoge`. [yaml.WithComment] refuses such
+// a path. The placement of each comment is that of [yaml.WithComment],
+// except for these comments:
 //
 //   - [yaml.WithComment] writes the line comment of a flow sequence under
-//     a block mapping key between the key and the sequence, as in
-//     `a # x: []`. The sequence then becomes comment text. The encoder
-//     writes the comment after the sequence, as in `a: [] # x`. Go-yaml
-//     writes an empty sequence in flow style.
+//     a block mapping key between the key and the sequence, as in `a # x:
+//     []`. The sequence then becomes comment text. The encoder writes the
+//     comment after the sequence, as in `a: [] # x`. Go-yaml writes an
+//     empty sequence in flow style.
 //   - [yaml.WithComment] writes a line comment inside a flow collection,
 //     as in `{a: 1 # x}`, and writes a foot comment inside a flow mapping
 //     on a new line before the `}`. It drops the foot comment of an item
-//     of a flow sequence and of a flow or empty root sequence. The
-//     encoder fails on each of these comments.
+//     of a flow sequence and of a flow or empty root sequence. The encoder
+//     fails on each of these comments.
 //   - [yaml.WithComment] drops the head comment of an item of a flow
-//     sequence. The encoder writes the head comment of the first item of
-//     a flow root sequence on the line above the sequence. It fails on
-//     the head comment of any other item.
+//     sequence. The encoder writes the head comment of the first item of a
+//     flow root sequence on the line above the sequence. It fails on the
+//     head comment of any other item.
 //   - [yaml.WithComment] writes the head comment of the first key-value
 //     pair of a flow mapping right after the "{", as in `{# c\na: 1}`.
 //     YAML does not open a comment there. The encoder writes that comment
@@ -545,45 +544,43 @@ func WithAutoInt(enabled bool) Option {
 //   - [yaml.WithComment] drops the line comment of a scalar or a flow
 //     collection that has an anchor or a tag. The encoder writes the
 //     comment after the value, as in `k: !!str x # c` or `k: &a [1] # c`.
-//     As with [yaml.WithComment], the line comment of a block mapping or
-//     a block sequence that has an anchor or a tag does not reach the
-//     output. The encoder writes such a collection on the lines after
-//     its anchor or tag, and no comment can follow the anchor or the
-//     tag.
+//     As with [yaml.WithComment], the line comment of a block mapping or a
+//     block sequence that has an anchor or a tag does not reach the
+//     output. The encoder writes such a collection on the lines after its
+//     anchor or tag, and no comment can follow the anchor or the tag.
 //   - [yaml.WithComment] drops the line comment of an alias. The encoder
 //     writes the comment after the alias, as in `b: *x # c`.
 //   - [yaml.WithComment] fails on the line comment of a sequence at the
 //     root or as an item of a block sequence. The encoder writes the
-//     comment of a block sequence where it writes that of a block
-//     mapping. It goes above the first item of a root sequence, as in
-//     `# c` above `- 1`, and after the dash of an item, as in `- # c`. It
-//     writes the comment of a flow or empty sequence after the `]`, as in
-//     `[] # c`.
+//     comment of a block sequence where it writes that of a block mapping.
+//     It goes above the first item of a root sequence, as in `# c` above
+//     `- 1`, and after the dash of an item, as in `- # c`. It writes the
+//     comment of a flow or empty sequence after the `]`, as in `[] # c`.
 //   - [yaml.WithComment] writes the "$" head comment of a flow or empty
 //     root mapping after the closing brace, as in `{} # h`, and it keeps
 //     only the later of a "$" head comment and a "$" line comment of any
 //     root mapping. The encoder writes the head comment on the line above
 //     the mapping and keeps the line comment too.
 //   - [yaml.WithComment] drops the "$" head comment of a flow root
-//     sequence and panics on that of an empty root sequence. With a
-//     "$[0]" head comment on a block root sequence, it keeps only one of
-//     the two. The encoder writes the "$" head comment on the line above
-//     the sequence and keeps the "$[0]" one too.
+//     sequence and panics on that of an empty root sequence. With a "$[0]"
+//     head comment on a block root sequence, it keeps only one of the two.
+//     The encoder writes the "$" head comment on the line above the
+//     sequence and keeps the "$[0]" one too.
 //   - [yaml.WithComment] fails on the "$" head comment of a root scalar,
 //     or of a root under a tag or an anchor, as in `unsupported comment
 //     head position for String`. The encoder writes the comment on the
 //     line above the root, as in `# h` above `x`.
 //   - [yaml.WithComment] drops a foot comment at "$" of a root mapping.
-//     The encoder writes it below the last entry of a block mapping, as
-//     in `b: 2` followed by `# f`, and fails on a flow or empty mapping.
+//     The encoder writes it below the last entry of a block mapping, as in
+//     `b: 2` followed by `# f`, and fails on a flow or empty mapping.
 //   - [yaml.WithComment] writes each text of a line comment after the
-//     first on a line of its own at the first column, or after the `-`
-//     of the outermost block sequence item that holds the entry. A decode
-//     of the output can file that line at another path, such as at the
-//     path of the mapping that holds the entry. The encoder starts such a
-//     line below the value of a mapping entry at the column of the key,
-//     as in `b: 1 # x` above `# y` at the column of `b`. Above a block
-//     sequence under a key, it starts the line at the column of the `-`.
+//     first on a line of its own at the first column, or after the `-` of
+//     the outermost block sequence item that holds the entry. A decode of
+//     the output can file that line at another path, such as at the path
+//     of the mapping that holds the entry. The encoder starts such a line
+//     below the value of a mapping entry at the column of the key, as in
+//     `b: 1 # x` above `# y` at the column of `b`. Above a block sequence
+//     under a key, it starts the line at the column of the `-`.
 //   - [yaml.WithComment] keeps one of the comments that go to one place:
 //     the last comment of a path, and for two paths, the comment of the
 //     path it applies last, which changes from run to run. The encoder
@@ -607,15 +604,15 @@ func WithAutoInt(enabled bool) Option {
 //
 // For a key that is not a path, the error wraps
 // [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the
-// chain. Of the paths that select no node, [yaml.WithComment] skips only
-// a path to a key that its mapping does not have. It fails on the
-// others. As with that option, a line comment on a string that go-yaml
-// writes as a literal block does not reach the output. A literal or
-// folded block in the YAML that a marshaler returns is the exception.
-// Encode writes its line comment after the header of the block, as in
-// `k: |- # c`. Encode double-quotes the text of such a block when the
-// text ends in more than one line break or the comment has more than one
-// line, and the comment then follows the quotes.
+// chain. Of the paths that select no node, [yaml.WithComment] skips only a
+// path to a key that its mapping does not have. It fails on the others. As
+// with that option, a line comment on a string that go-yaml writes as a
+// literal block does not reach the output. A literal or folded block in
+// the YAML that a marshaler returns is the exception. Encode writes its
+// line comment after the header of the block, as in `k: |- # c`. Encode
+// double-quotes the text of such a block when the text ends in more than
+// one line break or the comment has more than one line, and the comment
+// then follows the quotes.
 func WithYAMLComments(cm yaml.CommentMap) Option {
 	return func(c *config) {
 		c.comments = cm
@@ -649,10 +646,10 @@ func newDocEncoder(c config) *docEncoder {
 	}
 
 	// The value that the function of a type returns encodes with the same
-	// options, so the functions of the encoder reach it too. The marshalers
-	// of the options come after the marshalers of AST nodes. A function of
-	// the options for a type of node thus replaces the marshaler of the
-	// encoder.
+	// options, so the functions of the encoder reach it too. The
+	// marshalers of the options come after the marshalers of AST nodes. A
+	// function of the options for a type of node thus replaces the
+	// marshaler of the encoder.
 	d.opts = append(c.yamlOptions(), astMarshalers()...)
 	d.opts = append(d.opts, c.marshalers.YAMLOptions(d.marshalText)...)
 
@@ -670,8 +667,8 @@ func newDocEncoder(c config) *docEncoder {
 // A stream of documents that each have their own comments, such as the
 // documents of a file that [go.jacobcolvin.com/niceyaml.Node.YAMLComments]
 // read, passes each map with [WithYAMLComments] to the call that writes
-// its document. WithYAMLComments of a call replaces the map of New for
-// its document, and WithYAMLComments(nil) writes the document without the
+// its document. WithYAMLComments of a call replaces the map of New for its
+// document, and WithYAMLComments(nil) writes the document without the
 // comments of New.
 //
 // Encode makes one Write call for each document, separator included, and
@@ -699,19 +696,20 @@ func newDocEncoder(c config) *docEncoder {
 // does not parse. Such strings include ".inf", a one-line string with a
 // tab, and any string with a carriage return. Encode also double-quotes a
 // string without a tag that the core schema of YAML 1.2 reads as another
-// value when it is unquoted, such as "1e3", which go-yaml reads as a string
-// and YAML 1.2 reads as a float. The tag of a scalar in the YAML that a
-// marshaler returns decides how a reader reads the scalar, so Encode leaves
-// such a scalar unquoted. A decode reads a written null under "!!str" by
-// its text, so "!!str ~" reads "~". Go-yaml writes every written null as
-// "null", which reads back as "null". So Encode writes such a null in a
-// marshaler's YAML or in an AST node in v as its text double-quoted, as
-// in "!!str \"~\"". It does so under an anchor below the tag too.
+// value when it is unquoted, such as "1e3", which go-yaml reads as a
+// string and YAML 1.2 reads as a float. The tag of a scalar in the YAML
+// that a marshaler returns decides how a reader reads the scalar, so
+// Encode leaves such a scalar unquoted. A decode reads a written null
+// under "!!str" by its text, so "!!str ~" reads "~". Go-yaml writes every
+// written null as "null", which reads back as "null". So Encode writes
+// such a null in a marshaler's YAML or in an AST node in v as its text
+// double-quoted, as in "!!str \"~\"". It does so under an anchor below the
+// tag too.
 //
 // Encode writes each float with an exponent with a decimal point too, so
 // 1000000.0 writes as 1.0e+06 and 0.00001 as 1.0e-05. Go-yaml's encoder
-// writes such a float in the form of [strconv.FormatFloat], such as
-// 1e+06. Go-yaml reads that text as a string.
+// writes such a float in the form of [strconv.FormatFloat], such as 1e+06.
+// Go-yaml reads that text as a string.
 //
 // YAML allows only its printable characters in a text. Encode
 // double-quotes each UTF-8 string that holds another character, such as
@@ -767,82 +765,79 @@ func newDocEncoder(c config) *docEncoder {
 // the key, at the column of the "?", as in "? [a]\n: c". A decode of
 // niceyaml reads that text as the key [a] with the value c. Yaml.Unmarshal
 // refuses it, because go-yaml's parser refuses the ":" after the "]" or
-// the "}" of such a key. Go-yaml's parser refuses the implicit key
-// "[a]: c" too. Encode writes a block sequence key on the line below the
-// "?", as in "? \n  - a\n: c". It writes a block mapping key there too, as
-// in "? \n  a: b\n: c". Under a tag or an anchor, Encode writes a mapping
-// key in flow style when an entry of the mapping has an explicit key or a
+// the "}" of such a key. Go-yaml's parser refuses the implicit key "[a]:
+// c" too. Encode writes a block sequence key on the line below the "?", as
+// in "? \n  - a\n: c". It writes a block mapping key there too, as in "?
+// \n  a: b\n: c". Under a tag or an anchor, Encode writes a mapping key in
+// flow style when an entry of the mapping has an explicit key or a
 // collection key, as in "? !t {? [a]: b}\n: c". When such an entry comes
 // first, a decode reads its "?" in block style as the start of the node of
 // the outer key. The decode then refuses the text or does not find the
 // anchor.
 //
 // Encode writes each map key whose node is a collection as an explicit
-// key, with or without a tag or an anchor on the collection. A Go array,
-// a struct, and a marshaler that returns a sequence or a mapping give
-// such a node, as do marshaler texts such as "!t [a]" or "&x {a: b}".
-// So the key [2]int{1, 2} writes as "? [1, 2]\n: x" in a block mapping,
-// and the key "!t [a]" writes as "{? !t [a]: c}" in a flow mapping.
-// Go-yaml writes a bare collection key as the string that fmt prints for
-// the Go value, as in "\"[1 2]\": x". It writes a collection key under a
-// tag or an anchor as an implicit key, as in "!t [a]: c". Go-yaml's
-// parser refuses that key. A decode of niceyaml reads a block collection
-// under the tag as a collection of its own. It reads "!t\n- a: c" as a
-// sequence that holds the mapping {a: c}. Go-yaml's parser refuses a block
-// collection in an explicit key, as in "? - a", though YAML allows one.
-// So Encode writes the collection of such a key in flow style, as it
-// writes each collection in a flow collection. A decode does not read
-// such a key back as the Go key.
+// key, with or without a tag or an anchor on the collection. A Go array, a
+// struct, and a marshaler that returns a sequence or a mapping give such a
+// node, as do marshaler texts such as "!t [a]" or "&x {a: b}". So the key
+// [2]int{1, 2} writes as "? [1, 2]\n: x" in a block mapping, and the key
+// "!t [a]" writes as "{? !t [a]: c}" in a flow mapping. Go-yaml writes a
+// bare collection key as the string that fmt prints for the Go value, as
+// in "\"[1 2]\": x". It writes a collection key under a tag or an anchor
+// as an implicit key, as in "!t [a]: c". Go-yaml's parser refuses that
+// key. A decode of niceyaml reads a block collection under the tag as a
+// collection of its own. It reads "!t\n- a: c" as a sequence that holds
+// the mapping {a: c}. Go-yaml's parser refuses a block collection in an
+// explicit key, as in "? - a", though YAML allows one. So Encode writes
+// the collection of such a key in flow style, as it writes each collection
+// in a flow collection. A decode does not read such a key back as the Go
+// key.
 //
 // Go-yaml does not read an empty implicit key under the tag of a
-// collection or under a custom tag, such as "!!map" or "!t". Go-yaml
-// reads the empty node under such a tag as null. So Encode writes such
-// a key in block style as null, as in "null: c" for "!t : c" and for
-// "? !t\n: c". Go-yaml does not read an empty implicit key under an
-// anchor either. The go-yaml printer writes the empty node as nothing, as
-// in "&a: c", and YAML 1.2 reads that line as the anchor "a:" on the
-// scalar c. So Encode writes the empty node of such a key in block style
-// as null too, as in "&a null: c" for "&a : c", for "!t &a : c", and for
-// "? !t &a\n: c". It keeps a tag such as "!!str" before the anchor. Under
-// "!!str" it writes the empty string in place of null, as in
-// "!!str &a \"\": c" for "? !!str &a\n: c", because a decode reads
-// "!!str null" as "null".
-// In a flow mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:" on the
-// key c. So Encode writes the empty node of an anchored key in a flow
-// collection as null as well, as in "{&a null: c}" for "{&a : c}". It
-// does the same for an explicit key, as in "{? &a null: c}". It drops a
-// collection tag or a custom tag above the anchor of such a key, as it
-// does in block style, so "? !!merge &a\n: c" in a flow mapping gives
-// "{? &a null: c}".
-// A marshaler's YAML and an AST node in v can hold each of these keys.
+// collection or under a custom tag, such as "!!map" or "!t". Go-yaml reads
+// the empty node under such a tag as null. So Encode writes such a key in
+// block style as null, as in "null: c" for "!t : c" and for "? !t\n: c".
+// Go-yaml does not read an empty implicit key under an anchor either. The
+// go-yaml printer writes the empty node as nothing, as in "&a: c", and
+// YAML 1.2 reads that line as the anchor "a:" on the scalar c. So Encode
+// writes the empty node of such a key in block style as null too, as in
+// "&a null: c" for "&a : c", for "!t &a : c", and for "? !t &a\n: c". It
+// keeps a tag such as "!!str" before the anchor. Under "!!str" it writes
+// the empty string in place of null, as in "!!str &a \"\": c" for "? !!str
+// &a\n: c", because a decode reads "!!str null" as "null". In a flow
+// mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:" on the key c. So
+// Encode writes the empty node of an anchored key in a flow collection as
+// null as well, as in "{&a null: c}" for "{&a : c}". It does the same for
+// an explicit key, as in "{? &a null: c}". It drops a collection tag or a
+// custom tag above the anchor of such a key, as it does in block style, so
+// "? !!merge &a\n: c" in a flow mapping gives "{? &a null: c}". A
+// marshaler's YAML and an AST node in v can hold each of these keys.
 //
 // Encode writes a space between an alias that is a key and the ":" of the
 // key, as in "*a : c", and after an alias key with a tag on it, as in
-// "!!str *a : c". A marshaler's YAML can hold such a key. YAML 1.2
-// allows ":" in the name of an anchor, so go-yaml and other YAML 1.2
-// parsers read "*a: c" as the alias of "a:", and they reject that line.
-// An AST node in v can hold such a key too, in a block or a flow
-// mapping, and as an explicit key such as "? *a". Encode writes the space
-// for a node anywhere in v, such as v itself, an entry of a
-// map[string]any, or a field of type [ast.Node]. It does not change the
-// node.
+// "!!str *a : c". A marshaler's YAML can hold such a key. YAML 1.2 allows
+// ":" in the name of an anchor, so go-yaml and other YAML 1.2 parsers read
+// "*a: c" as the alias of "a:", and they reject that line. An AST node in
+// v can hold such a key too, in a block or a flow mapping, and as an
+// explicit key such as "? *a". Encode writes the space for a node anywhere
+// in v, such as v itself, an entry of a map[string]any, or a field of type
+// [ast.Node]. It does not change the node.
 //
-// Encode returns an error that matches [ErrEncode] when v does not
-// encode to YAML. A value of a type go-yaml does not encode and a
-// marshaler that returns an error are such values, also as a map key.
-// So is a string that is not UTF-8, as a value or as a key, because YAML
-// cannot hold such a string. A marshaler that returns such a string as its
-// value, such as a function of [CustomMarshaler], fails the encode too. A
-// marshaler's YAML is text, and Encode reads each byte of that text that
-// is not UTF-8 as U+FFFD. A value is one node, so a marshaler's YAML of
-// more than one document with a node fails. Go-yaml's parser reads a
-// directive as a document of its own, so a marshaler's YAML with a
-// directive fails too, as in "%YAML 1.2\n---\na: 1".
+// Encode returns an error that matches [ErrEncode] when v does not encode
+// to YAML. A value of a type go-yaml does not encode and a marshaler that
+// returns an error are such values, also as a map key. So is a string that
+// is not UTF-8, as a value or as a key, because YAML cannot hold such a
+// string. A marshaler that returns such a string as its value, such as a
+// function of [CustomMarshaler], fails the encode too. A marshaler's YAML
+// is text, and Encode reads each byte of that text that is not UTF-8 as
+// U+FFFD. A value is one node, so a marshaler's YAML of more than one
+// document with a node fails. Go-yaml's parser reads a directive as a
+// document of its own, so a marshaler's YAML with a directive fails too,
+// as in "%YAML 1.2\n---\na: 1".
 //
 // Encode decodes the text of each document before it writes the text, and
 // it fails on a document that a decode of niceyaml refuses, as [ErrEncode]
-// describes. Its own checks find these refusals first, with a message
-// that names each of them:
+// describes. Its own checks find these refusals first, with a message that
+// names each of them:
 //
 //   - An empty node under the !!bool, !!int, !!float, or !!timestamp tag.
 //   - A scalar that its tag does not convert, as in "a: !!int x".
@@ -852,31 +847,29 @@ func newDocEncoder(c config) *docEncoder {
 //     mappings, as in "z: {<<: 1}".
 //   - An alias with no anchor of its name before it, as in "*x" alone.
 //
-// Encode reads a marshaler's YAML as a decode reads a text, so
-// "{a: b c: d}" fails too. The decode of the document refuses the rest.
-// Its error holds the message of the decode and the path of the problem,
-// without the position in the text that the caller does not see. Apart
-// from the alias limit, the error does not wrap the error of the decode.
+// Encode reads a marshaler's YAML as a decode reads a text, so "{a: b c:
+// d}" fails too. The decode of the document refuses the rest. Its error
+// holds the message of the decode and the path of the problem, without the
+// position in the text that the caller does not see. Apart from the alias
+// limit, the error does not wrap the error of the decode.
 //
-// Encode follows anchors and aliases as a decode does. So
-// "k: &k x\na: !!int *k" fails, and so do "k: &k\na: !!int *k" and
-// "a: &k [1]\nb: !!str *k". A decode reads an alias inside its own anchor
-// as null, so Encode writes "a: &k [!!str *k]". The merge key of
-// "x: &x {s: &s [*x]}\nz: {<<: *s}" reads the entry *x as null, so that
-// text fails.
+// Encode follows anchors and aliases as a decode does. So "k: &k x\na:
+// !!int *k" fails, and so do "k: &k\na: !!int *k" and "a: &k [1]\nb: !!str
+// *k". A decode reads an alias inside its own anchor as null, so Encode
+// writes "a: &k [!!str *k]". The merge key of "x: &x {s: &s [*x]}\nz: {<<:
+// *s}" reads the entry *x as null, so that text fails.
 //
 // A decode merges a mapping under a scalar tag as the value of a "<<"
-// merge key, so Encode writes "<<: !!str {a: 1}". An alias that
-// reads such a merged value as a value fails, as in
-// "<<: &n [!!str {a: 1}]\nz: *n". A merge key that enters its own anchor
-// again fails, as in "m: &m {<<: *m}" and "m: &m [*m]\nz: {<<: *m}". An
-// alias of an anchor in a reference document from [WithReferences] reads
-// the value of that anchor, so "z: {<<: *n}" fails with the reference
-// "s: &n [1]".
+// merge key, so Encode writes "<<: !!str {a: 1}". An alias that reads such
+// a merged value as a value fails, as in "<<: &n [!!str {a: 1}]\nz: *n". A
+// merge key that enters its own anchor again fails, as in "m: &m {<<: *m}"
+// and "m: &m [*m]\nz: {<<: *m}". An alias of an anchor in a reference
+// document from [WithReferences] reads the value of that anchor, so "z:
+// {<<: *n}" fails with the reference "s: &n [1]".
 //
-// An AST node fails when a decode refuses its
-// printed text. The node of "[1 # c\n]\n" in the tree of a Source is one,
-// because go-yaml's printer writes the comment before the "]".
+// An AST node fails when a decode refuses its printed text. The node of
+// "[1 # c\n]\n" in the tree of a Source is one, because go-yaml's printer
+// writes the comment before the "]".
 //
 // The decode applies the alias limit of a decode of niceyaml. The Alias
 // Limit section of the [go.jacobcolvin.com/niceyaml] package documentation
@@ -886,25 +879,23 @@ func newDocEncoder(c config) *docEncoder {
 // So "z: *m" and "z: {<<: *m}" fail with the reference "m: &m {k: *m}",
 // but "m: &m {k: *m}\nz: *m" encodes. The error matches
 // [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. Encode does not
-// take the Source of an AST node, so it applies the limit to an AST node of
-// a Source that [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the
+// take the Source of an AST node, so it applies the limit to an AST node
+// of a Source that [go.jacobcolvin.com/niceyaml.WithAliasLimit] turned the
 // limit off for. [WithAliasLimit] set to false turns the limit off for the
 // encode.
 //
 // Encode takes a tag with a named handle such as "!e!" that no %TAG
-// directive of the YAML declares, because the document that gets the
-// value can declare the handle. The edit package checks the handles of
-// the edited document. Encode also takes a mapping with two keys that a
-// decode reads as one, such as the int 1 and the string "1" of a
-// map[any]any. The Source that reads the document decides whether it
-// allows such keys.
+// directive of the YAML declares, because the document that gets the value
+// can declare the handle. The edit package checks the handles of the
+// edited document. Encode also takes a mapping with two keys that a decode
+// reads as one, such as the int 1 and the string "1" of a map[any]any. The
+// Source that reads the document decides whether it allows such keys.
 //
-// The error matches [ErrNoNode] too when a value in v does not
-// encode to a YAML node. That value is v itself, an entry of a
-// sequence in v, a key of a map in v, the value of a map key in v, or the
-// value of a struct field in v.
-// After ctx ended, Encode returns its error as it is. A marshaler can
-// return a context error of its own while ctx lives, and that error
+// The error matches [ErrNoNode] too when a value in v does not encode to a
+// YAML node. That value is v itself, an entry of a sequence in v, a key of
+// a map in v, the value of a map key in v, or the value of a struct field
+// in v. After ctx ended, Encode returns its error as it is. A marshaler
+// can return a context error of its own while ctx lives, and that error
 // matches ErrEncode. A comment from [WithYAMLComments] that the encoder
 // cannot place returns an error that matches [ErrComment].
 //
@@ -952,17 +943,17 @@ func (e *Encoder) Encode(ctx context.Context, v any, opts ...Option) error {
 // build returns the text of the document that [Encoder.Encode] writes for
 // v, without a separator, and the node that it printed for v. The scalars
 // of the node hold the values that go-yaml's encoder gave them. The node
-// does not hold the head comment at "$" of the root, because build
-// writes that comment above the printed text. It returns the errors of
-// Encode, except the error of its own write. After a refused write it
-// returns the error of that write, and v does not reach go-yaml. It does
-// not recover a panic.
+// does not hold the head comment at "$" of the root, because build writes
+// that comment above the printed text. It returns the errors of Encode,
+// except the error of its own write. After a refused write it returns the
+// error of that write, and v does not reach go-yaml. It does not recover a
+// panic.
 //
 // Build decodes the text, as [selfDecode] does, when decode is true. The
-// edit package checks the text of an encode with its own reads of
-// go-yaml, and it reports a refusal there as a problem of go-yaml. So its
-// encode sets decode to false, and build then checks the text only for
-// the alias limit, as [excessiveAliasing] does.
+// edit package checks the text of an encode with its own reads of go-yaml,
+// and it reports a refusal there as a problem of go-yaml. So its encode
+// sets decode to false, and build then checks the text only for the alias
+// limit, as [excessiveAliasing] does.
 func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) ([]byte, ast.Node, error) {
 	// After a refused write, v never reaches go-yaml, so its marshalers do
 	// not run and an encoding error cannot hide the write error.
@@ -1020,16 +1011,16 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) 
 	// A block of a marshaler's YAML keeps its line comment in the output.
 	node = commentBlocks(node, blocks)
 
-	// A block of a marshaler's YAML that keeps its final line breaks
-	// reads back with the same number of them.
+	// A block of a marshaler's YAML that keeps its final line breaks reads
+	// back with the same number of them.
 	unlinkKeep(blocks)
 
 	text := render(node)
 
 	// The printer writes the comment of a scalar after the value and that
 	// of a flow or empty mapping after the closing brace, so the head
-	// comment of the root goes above the text.
-	// The check below then parses the whole text.
+	// comment of the root goes above the text. The check below then parses
+	// the whole text.
 	if head != nil {
 		text = append([]byte(head.String()+"\n"), text...)
 	}
@@ -1052,9 +1043,9 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) 
 // [niceyaml.ErrExcessiveAliasing] when the aliases of text expand it past
 // the alias limit of a decode, or nil. The decode reads refs as its
 // reference documents, and text is the text of node. The check counts the
-// aliases as [selfDecode] counts them, without the rest of that decode.
-// A text that does not parse passes. So does a node without an alias,
-// and the check does not parse its text.
+// aliases as [selfDecode] counts them, without the rest of that decode. A
+// text that does not parse passes. So does a node without an alias, and
+// the check does not parse its text.
 func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) error {
 	aliased := false
 
@@ -1108,8 +1099,8 @@ func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) erro
 //
 // The position of the error of the decode lies in text, which the caller
 // does not see, and the value is at fault rather than a document. So the
-// error holds the message of that error without its position, and it
-// does not wrap it. After ctx ended, selfDecode returns the error of ctx,
+// error holds the message of that error without its position, and it does
+// not wrap it. After ctx ended, selfDecode returns the error of ctx,
 // because the error of the decode binds in text. For a panic in the
 // decode, it returns the error of the decode as it is.
 func selfDecode(ctx context.Context, text []byte, c config) error {
@@ -1139,8 +1130,8 @@ func selfDecode(ctx context.Context, text []byte, c config) error {
 	}
 
 	// The text is not at fault for the error of a context that ended or of
-	// a panic in the decode. A marshaler of the value can end ctx while the
-	// encode runs, and the decode then fails with the error of ctx.
+	// a panic in the decode. A marshaler of the value can end ctx while
+	// the encode runs, and the decode then fails with the error of ctx.
 	if contextEnded(ctx, err) {
 		return ctx.Err() //nolint:wrapcheck // The error of the context names its cause.
 	}
@@ -1153,10 +1144,10 @@ func selfDecode(ctx context.Context, text []byte, c config) error {
 }
 
 // refusedText returns an error that matches [ErrEncode] and holds the
-// message of err, the error of a decode of src, the text of an encode.
-// The message leaves out a position in src, as [selfDecode] describes.
-// An error of a reference document keeps its position, which the caller
-// can see.
+// message of err, the error of a decode of src, the text of an encode. The
+// message leaves out a position in src, as [selfDecode] describes. An
+// error of a reference document keeps its position, which the caller can
+// see.
 func refusedText(src *niceyaml.Source, err error) error {
 	bound, ok := errors.AsType[*niceyaml.SourceError](err)
 	if !ok || bound.Source() != src {
@@ -1199,8 +1190,7 @@ func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
 
 		case *ast.AliasNode:
 			// The quoter puts the name of an alias key in an aliasName,
-			// whose String adds a space, so the name comes from its
-			// token.
+			// whose String adds a space, so the name comes from its token.
 			name, ok := astnode.Name(n.Value)
 			if !ok || anchors[name] {
 				return true
@@ -1221,12 +1211,12 @@ func unanchoredAlias(node ast.Node, refs []*niceyaml.Source) error {
 	return err
 }
 
-// referenceValue returns the node that a decode with refs as its
-// reference documents reads for an alias of name with no anchor of its
-// name before it. That node is the tag right above the anchor of name
-// where a tag comes before the anchor, as in `!!str &k 5`, and the value
-// of the anchor otherwise. A later document of refs hides an earlier one.
-// It reports false when no document of refs defines name.
+// referenceValue returns the node that a decode with refs as its reference
+// documents reads for an alias of name with no anchor of its name before
+// it. That node is the tag right above the anchor of name where a tag
+// comes before the anchor, as in `!!str &k 5`, and the value of the anchor
+// otherwise. A later document of refs hides an earlier one. It reports
+// false when no document of refs defines name.
 func referenceValue(refs []*niceyaml.Source, name string) (ast.Node, bool) {
 	for _, ref := range slices.Backward(refs) {
 		if value, ok := hook.ReferenceValue(ref, name); ok {
@@ -1237,10 +1227,10 @@ func referenceValue(refs []*niceyaml.Source, name string) (ast.Node, bool) {
 	return nil, false
 }
 
-// write writes text, the text of a document that [Encoder.build]
-// returned, to the writer of e. Every document after the first starts with
-// a "---" separator. It keeps the error of a refused write, so it returns
-// an error that matches [ErrWrite].
+// write writes text, the text of a document that [Encoder.build] returned,
+// to the writer of e. Every document after the first starts with a "---"
+// separator. It keeps the error of a refused write, so it returns an error
+// that matches [ErrWrite].
 func (e *Encoder) write(text []byte) error {
 	if e.written {
 		text = append([]byte("---\n"), text...)
@@ -1279,9 +1269,9 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 		return nil, nil, err //nolint:wrapcheck // The caller names the cause.
 	}
 
-	// The decoder rejects an empty node under the !!bool, !!int,
-	// !!float, or !!timestamp tag, and the quoting cannot make that node
-	// read back as a value of the tag.
+	// The decoder rejects an empty node under the !!bool, !!int, !!float,
+	// or !!timestamp tag, and the quoting cannot make that node read back
+	// as a value of the tag.
 	var empty emptyScalarFinder
 
 	ast.Walk(&empty, node)
@@ -1314,8 +1304,8 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 	// The go-yaml encoder leaves some strings unquoted in a form that
 	// reads back as a different value, so Encode quotes them before it
 	// prints the node. The quoter replaces each block of a marshaler's
-	// YAML with a string. Go-yaml places a string at the root in the
-	// first column.
+	// YAML with a string. Go-yaml places a string at the root in the first
+	// column.
 	var blocks []block
 
 	q := quoter{blocks: &blocks, indent: d.indent}
@@ -1343,8 +1333,8 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 	return node, blocks, nil
 }
 
-// marshalText returns the YAML text of v, the value that the function of
-// a [CustomMarshaler] returns, as the encoder prints it without comments.
+// marshalText returns the YAML text of v, the value that the function of a
+// [CustomMarshaler] returns, as the encoder prints it without comments.
 // Go-yaml's encoder calls marshalText and reads that text as the YAML of a
 // marshaler. A panic in the encode of v unwinds through go-yaml's encoder
 // to the caller of the encode, such as the guard of [Encoder.Encode],
@@ -1364,9 +1354,9 @@ func (d *docEncoder) marshalText(ctx context.Context, v any) ([]byte, error) {
 }
 
 // Marshal returns v as one YAML document that ends in a line break. The
-// document is what a new [Encoder] with opts writes for v. [Encoder.Encode]
-// describes how Marshal encodes v, where it passes ctx, and which errors it
-// returns. Marshal returns nil bytes with an error.
+// document is what a new [Encoder] with opts writes for v.
+// [Encoder.Encode] describes how Marshal encodes v, where it passes ctx,
+// and which errors it returns. Marshal returns nil bytes with an error.
 func Marshal(ctx context.Context, v any, opts ...Option) ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -1391,8 +1381,8 @@ func init() {
 		enc := New(&buf, o...)
 
 		// The build runs without the guard of Encode, so a panic in it
-		// reaches the edit package. Doc.Apply there recovers the panic when
-		// the panic leaves a call of its Func.
+		// reaches the edit package. Doc.Apply there recovers the panic
+		// when the panic leaves a call of its Func.
 		text, node, err := enc.build(ctx, v, nil, false)
 		if err != nil {
 			return nil, nil, err
@@ -1490,17 +1480,17 @@ func (l *lowestColumn) Visit(node ast.Node) ast.Visitor {
 
 // tagKeyAligner is an [ast.Visitor] that lays out each key of a block
 // mapping that holds only a tag on a line above its colon, so the printer
-// writes text that reads back. The parser reads such a key, as in
-// "a: !t\n : b\n c: d", and a mapping that starts with it takes the
-// column of the colon. The printer writes each key at the column of its
-// first token, the tag, which can sit right of the other keys. The
-// visitor moves such a first key to the column of the next key of its
-// mapping. It moves a collection in the value of such a key right of the
-// key when the collection starts at or left of the tag, as in
-// "a: !t\n : !u\n  : c" and "a: !t\n :\n - x". The visitor does not
-// read the column of a colon, because go-yaml's encoder moves the colon
-// of the first entry of a mapping twice as far as the other tokens. It
-// leaves everything in a flow collection as it is.
+// writes text that reads back. The parser reads such a key, as in "a: !t\n
+// : b\n c: d", and a mapping that starts with it takes the column of the
+// colon. The printer writes each key at the column of its first token, the
+// tag, which can sit right of the other keys. The visitor moves such a
+// first key to the column of the next key of its mapping. It moves a
+// collection in the value of such a key right of the key when the
+// collection starts at or left of the tag, as in "a: !t\n : !u\n  : c" and
+// "a: !t\n :\n - x". The visitor does not read the column of a colon,
+// because go-yaml's encoder moves the colon of the first entry of a
+// mapping twice as far as the other tokens. It leaves everything in a flow
+// collection as it is.
 type tagKeyAligner struct {
 	// Reports whether the visited node sits in a flow collection.
 	flow bool
@@ -1586,21 +1576,21 @@ func propsValue(n ast.Node) ast.Node {
 	}
 }
 
-// valueIndenter is an [ast.Visitor] that moves a block collection right
-// of its key. It checks the value of each key in a block mapping. Go-yaml
+// valueIndenter is an [ast.Visitor] that moves a block collection right of
+// its key. It checks the value of each key in a block mapping. Go-yaml
 // places the YAML that a marshaler returns at the columns it had in that
 // text. It then indents that YAML by the levels of the mappings that hold
 // it. Under [yaml.IndentSequence], go-yaml also indents the keys of a
-// mapping in a sequence by the levels of the sequences. Such YAML can
-// thus sit at or left of its key. The printer then writes the collection
-// as entries of the mapping of the key, or as text that does not parse.
+// mapping in a sequence by the levels of the sequences. Such YAML can thus
+// sit at or left of its key. The printer then writes the collection as
+// entries of the mapping of the key, or as text that does not parse.
 //
 // The visitor moves a mapping to one indent right of its key, where
 // go-yaml places a mapping of its own. It moves a sequence there when the
-// sequence sits left of its key. A sequence at the column of its key
-// reads back, so it stays there. The visitor looks through the tags and
-// anchors that a marshaler's YAML can put on the collection. It leaves a
-// flow collection and everything in it as it is.
+// sequence sits left of its key. A sequence at the column of its key reads
+// back, so it stays there. The visitor looks through the tags and anchors
+// that a marshaler's YAML can put on the collection. It leaves a flow
+// collection and everything in it as it is.
 type valueIndenter struct {
 	// Reports whether the visited node sits in a flow collection.
 	flow bool
@@ -1675,8 +1665,7 @@ func indentValue(mv *ast.MappingValueNode) {
 		return
 	}
 
-	// A key without an indent of its own leaves its layout to the
-	// printer.
+	// A key without an indent of its own leaves its layout to the printer.
 	indent := key.Position.IndentNum
 	if indent < 1 {
 		return
@@ -1690,10 +1679,10 @@ func indentValue(mv *ast.MappingValueNode) {
 // 1.0e+06 for 1e+06. Go-yaml's encoder writes a Go float that way when
 // [strconv.FormatFloat] does, such as 1000000.0 and 0.00001. Go-yaml's
 // decoder reads such text as a string, and it reads the text with the
-// decimal point as the float. The encoder reads such text in a
-// marshaler's YAML as a string. So a float node of such text comes only
-// from the encoder. The visitor also gives the node the value of its
-// text, where the encoder gave it 0.
+// decimal point as the float. The encoder reads such text in a marshaler's
+// YAML as a string. So a float node of such text comes only from the
+// encoder. The visitor also gives the node the value of its text, where
+// the encoder gave it 0.
 type floatPointer struct{}
 
 // Visit implements [ast.Visitor].
@@ -1728,8 +1717,8 @@ func (p floatPointer) Visit(node ast.Node) ast.Visitor {
 // emptyScalarFinder is an [ast.Visitor] that finds the first empty node
 // under the "!!bool", "!!int", "!!float", or "!!timestamp" tag in a tree,
 // and records its tag. It looks through the anchors between the tag and
-// the node, as in "? !!bool &x\n: c". A marshaler's YAML or an AST node
-// in the value can put such a node in the tree.
+// the node, as in "? !!bool &x\n: c". A marshaler's YAML or an AST node in
+// the value can put such a node in the tree.
 type emptyScalarFinder struct {
 	found token.ReservedTagKeyword
 }
@@ -1760,32 +1749,32 @@ func (f *emptyScalarFinder) Visit(node ast.Node) ast.Visitor {
 
 // refusedValue returns an error that matches [ErrEncode] for the first
 // mapping or sequence in node under a scalar tag that go-yaml reserves,
-// such as "!!str" or "!!int", or nil. A decode of niceyaml
-// refuses such a collection, also through an alias, as in "!!str *k" and
-// in "*k" where the anchor of k holds "!!str [1]". The check follows the
-// anchors, the tags, and the aliases from a node to its content, as the
-// decoder does. An alias reads the last anchor of its name before it in
-// node. Without one, it reads the anchor of refs that a decode with refs
-// as its reference documents reads, and an alias inside that anchor reads
-// refs too. A decode reads an alias inside the anchor that it reads as
-// null, so such an alias does not lead to a collection, wherever the check
-// reaches it. Neither does an alias that reads no anchor. A decode merges
-// a mapping under a scalar tag as the value of a "<<" merge key, or as an
+// such as "!!str" or "!!int", or nil. A decode of niceyaml refuses such a
+// collection, also through an alias, as in "!!str *k" and in "*k" where
+// the anchor of k holds "!!str [1]". The check follows the anchors, the
+// tags, and the aliases from a node to its content, as the decoder does.
+// An alias reads the last anchor of its name before it in node. Without
+// one, it reads the anchor of refs that a decode with refs as its
+// reference documents reads, and an alias inside that anchor reads refs
+// too. A decode reads an alias inside the anchor that it reads as null, so
+// such an alias does not lead to a collection, wherever the check reaches
+// it. Neither does an alias that reads no anchor. A decode merges a
+// mapping under a scalar tag as the value of a "<<" merge key, or as an
 // entry of a sequence there. So the check skips the tags and the aliases
 // of such a value. The entries of the mapping are still values of their
-// own. An alias that reads the value as a value reads it as a decode
-// does, so the check follows that value and the entries of a sequence
-// that the alias reads.
+// own. An alias that reads the value as a value reads it as a decode does,
+// so the check follows that value and the entries of a sequence that the
+// alias reads.
 //
-// It also returns such an error for the first "<<" merge key in node
-// whose value a decode does not merge, such as "<<: 1", as
-// [scalarTagFinder.mergeValue] finds it. Then it returns such an error
-// for a "<<" merge key that loops back to its own anchor, such as
-// "m: &m {<<: *m}", as [mergeLoopFinder] finds it. Last it returns such
-// an error for the first "<<" merge key whose value leads to an alias
-// that reads as null, such as the entry *x of the sequence in
-// "x: &x {s: &s [*x]}\nz: {<<: *s}". A decode reports a loop of a merge
-// key before it reads an entry of the merge.
+// It also returns such an error for the first "<<" merge key in node whose
+// value a decode does not merge, such as "<<: 1", as
+// [scalarTagFinder.mergeValue] finds it. Then it returns such an error for
+// a "<<" merge key that loops back to its own anchor, such as "m: &m {<<:
+// *m}", as [mergeLoopFinder] finds it. Last it returns such an error for
+// the first "<<" merge key whose value leads to an alias that reads as
+// null, such as the entry *x of the sequence in "x: &x {s: &s [*x]}\nz:
+// {<<: *s}". A decode reports a loop of a merge key before it reads an
+// entry of the merge.
 //
 // The walk also returns such an error for a scalar that its tag does not
 // convert, such as "!!int x", as [scalarTagFinder.scalar] finds it.
@@ -1813,22 +1802,21 @@ func refusedValue(node ast.Node, refs []*niceyaml.Source) error {
 //
 // Create instances with [newScalarTagFinder].
 type scalarTagFinder struct {
-	// The error for the first "<<" merge key whose value leads to an
-	// alias that reads as null, or nil. [refusedValue] returns it after
-	// the check of merge loops.
+	// The error for the first "<<" merge key whose value leads to an alias
+	// that reads as null, or nil. [refusedValue] returns it after the
+	// check of merge loops.
 	nullMerge error
 	// The node that each alias of the tree reads in its anchor of the
 	// tree, or nil for an alias inside that anchor, which reads as null.
-	// That node is the tag right above the anchor where a tag comes
-	// before the anchor, and the value of the anchor otherwise. An alias
-	// that bound lacks reads the reference documents.
+	// That node is the tag right above the anchor where a tag comes before
+	// the anchor, and the value of the anchor otherwise. An alias that
+	// bound lacks reads the reference documents.
 	bound map[*ast.AliasNode]ast.Node
 	// The value of the anchor of the tree that each alias of the tree
 	// names, also for an alias inside that anchor. A merge reads that
 	// value for each alias that it enters.
 	named map[*ast.AliasNode]ast.Node
-	// The tags and the aliases of each value that a "<<" merge key
-	// merges.
+	// The tags and the aliases of each value that a "<<" merge key merges.
 	merged map[ast.Node]bool
 	// The sequences whose entries the check has followed.
 	checked map[*ast.SequenceNode]bool
@@ -1866,9 +1854,9 @@ type tagContent struct {
 // of an encode with refs as its reference documents. It binds each alias
 // of node to the node that a decode reads for it in its anchor, and
 // records the values that "<<" merge keys merge. That node is the tag
-// right above the anchor where a tag comes before the anchor, as in
-// `!!str &k 5`, because YAML puts the tag and the anchor on one node. It
-// is the value of the anchor otherwise.
+// right above the anchor where a tag comes before the anchor, as in `!!str
+// &k 5`, because YAML puts the tag and the anchor on one node. It is the
+// value of the anchor otherwise.
 func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder {
 	f := &scalarTagFinder{
 		bound:   map[*ast.AliasNode]ast.Node{},
@@ -1954,13 +1942,12 @@ func newScalarTagFinder(node ast.Node, refs []*niceyaml.Source) *scalarTagFinder
 }
 
 // walk returns an error that matches [ErrEncode] for the first value in
-// node that [refusedValue] refuses, or nil. Such a value is a mapping or
-// a sequence under a scalar tag that go-yaml reserves, a scalar that its
-// tag does not convert, or the value of a "<<" merge key that a decode
-// does not merge. It skips the tags and the
-// aliases that merged or skip holds. It walks the value of the anchor of
-// a reference document that each alias in node reads, as
-// [scalarTagFinder.reference] describes.
+// node that [refusedValue] refuses, or nil. Such a value is a mapping or a
+// sequence under a scalar tag that go-yaml reserves, a scalar that its tag
+// does not convert, or the value of a "<<" merge key that a decode does
+// not merge. It skips the tags and the aliases that merged or skip holds.
+// It walks the value of the anchor of a reference document that each alias
+// in node reads, as [scalarTagFinder.reference] describes.
 func (f *scalarTagFinder) walk(node ast.Node, skip map[ast.Node]bool) error {
 	var err error
 
@@ -2027,18 +2014,17 @@ func (f *scalarTagFinder) value(node ast.Node) error {
 	return nil
 }
 
-// scalar returns an error that matches [ErrEncode] when tag holds a
-// scalar that the tag does not convert, as in "!!int x", or nil. A
-// decode of niceyaml refuses such a scalar. The decoder answers, through
-// a decode of the tag on its own over the scalar that it reads, as
+// scalar returns an error that matches [ErrEncode] when tag holds a scalar
+// that the tag does not convert, as in "!!int x", or nil. A decode of
+// niceyaml refuses such a scalar. The decoder answers, through a decode of
+// the tag on its own over the scalar that it reads, as
 // [scalarTagFinder.tagRead] describes. The check finds that scalar below
 // the anchors and the aliases of tag. So a tag over an alias of "&k x"
-// fails too. So does a tag over an alias that reads as null, as in
-// "k: &k\na: !!int *k" and "a: &a [!!int *a]". The check skips a tag
-// over a collection, because [scalarTagFinder.value] checks that
-// collection. It also skips a tag directly over an empty node.
-// [emptyScalarFinder] checks such a node, and the quoter writes it as an
-// empty quoted string.
+// fails too. So does a tag over an alias that reads as null, as in "k:
+// &k\na: !!int *k" and "a: &a [!!int *a]". The check skips a tag over a
+// collection, because [scalarTagFinder.value] checks that collection. It
+// also skips a tag directly over an empty node. [emptyScalarFinder] checks
+// such a node, and the quoter writes it as an empty quoted string.
 func (f *scalarTagFinder) scalar(tag *ast.TagNode) error {
 	read := f.tagRead(tag, false)
 	if read.msg == "" {
@@ -2062,19 +2048,19 @@ type scalarRead struct {
 // resolve returns what a decode reads from node when node leads to a
 // scalar. A decode reads the value of an anchor and the value that an
 // alias reads in their place. So the node of the result leaves out the
-// anchors and the aliases on the way. An alias that reads as null leads
-// to a null scalar. So does an empty node that resolve reaches through an
-// alias, because a decode reads it as null there. A tag leads to the
-// value that [scalarTagFinder.tagRead] decodes. The result is not ok when
-// node does not lead to a scalar. Such a node is a collection, an empty
-// node that no alias leads to, an alias that does not read an anchor, or
-// a loop of aliases. Aliased reports whether resolve has followed an
-// alias on the way to node.
+// anchors and the aliases on the way. An alias that reads as null leads to
+// a null scalar. So does an empty node that resolve reaches through an
+// alias, because a decode reads it as null there. A tag leads to the value
+// that [scalarTagFinder.tagRead] decodes. The result is not ok when node
+// does not lead to a scalar. Such a node is a collection, an empty node
+// that no alias leads to, an alias that does not read an anchor, or a loop
+// of aliases. Aliased reports whether resolve has followed an alias on the
+// way to node.
 //
 // Resolve keeps what it finds below the value that each alias reads, and
 // [scalarTagFinder.tagRead] keeps what it decodes from each tag. So a
-// check of the tags of an encode decodes each tag once, also along a
-// chain of aliases such as "b: &b !!str *a\nc: &c !!str *b".
+// check of the tags of an encode decodes each tag once, also along a chain
+// of aliases such as "b: &b !!str *a\nc: &c !!str *b".
 func (f *scalarTagFinder) resolve(node ast.Node, aliased bool) scalarRead {
 	switch n := node.(type) {
 	case nil, *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
@@ -2116,17 +2102,17 @@ func (f *scalarTagFinder) resolve(node ast.Node, aliased bool) scalarRead {
 	}
 }
 
-// tagRead returns what a decode reads from tag when tag holds a scalar,
-// as [scalarTagFinder.resolve] finds it with aliased. It decodes a copy
-// of tag over the node of that scalar with the decoder of niceyaml. The
-// result holds the message of the error of that decode, or a node that
-// the decoder reads as the value of that decode. A decode of a tag reads
-// the node below it through the value of the node, the text of a scalar
-// node, and whether the node holds a collection. So a decode of an outer
-// tag reads the same over the node of the result as over tag, and it
-// does not decode tag again. An outer tag over a tag that fails reads
-// that failure, as a decode of it does. The "!!null" tag does not read
-// the value below it, so it decodes to null even then.
+// tagRead returns what a decode reads from tag when tag holds a scalar, as
+// [scalarTagFinder.resolve] finds it with aliased. It decodes a copy of
+// tag over the node of that scalar with the decoder of niceyaml. The
+// result holds the message of the error of that decode, or a node that the
+// decoder reads as the value of that decode. A decode of a tag reads the
+// node below it through the value of the node, the text of a scalar node,
+// and whether the node holds a collection. So a decode of an outer tag
+// reads the same over the node of the result as over tag, and it does not
+// decode tag again. An outer tag over a tag that fails reads that failure,
+// as a decode of it does. The "!!null" tag does not read the value below
+// it, so it decodes to null even then.
 func (f *scalarTagFinder) tagRead(tag *ast.TagNode, aliased bool) scalarRead {
 	reads := f.tagReads
 	if aliased {
@@ -2165,8 +2151,8 @@ func (f *scalarTagFinder) tagRead(tag *ast.TagNode, aliased bool) scalarRead {
 }
 
 // decodeRead returns what the decoder of niceyaml reads from node: the
-// message of the error of the decode, or a node that the decoder reads
-// as the value of node.
+// message of the error of the decode, or a node that the decoder reads as
+// the value of node.
 func decodeRead(node ast.Node) scalarRead {
 	var v any
 
@@ -2210,22 +2196,22 @@ func valueNode(v any, tk *token.Token) ast.Node {
 // mergeValue returns an error that matches [ErrEncode] when value, the
 // value of a "<<" merge key, holds content that a decode does not merge,
 // or nil. A decode merges a mapping, and a sequence whose entries are each
-// a mapping. The check reaches that content through the anchors, the
-// tags, and the aliases of value and of each entry, as
-// [scalarTagFinder.content] does. So it refuses "<<: 1", "<<: [[1]]", and
-// "<<: *n" where the anchor of n holds "[1]". It skips a value or an entry
-// that leads to an alias that reads no anchor. The encoder checks the
-// YAML of a [CustomMarshaler] on its own, and the anchor of an alias
-// there can sit in the YAML of another marshaler. The check of the whole
-// document then reads that alias.
+// a mapping. The check reaches that content through the anchors, the tags,
+// and the aliases of value and of each entry, as [scalarTagFinder.content]
+// does. So it refuses "<<: 1", "<<: [[1]]", and "<<: *n" where the anchor
+// of n holds "[1]". It skips a value or an entry that leads to an alias
+// that reads no anchor. The encoder checks the YAML of a [CustomMarshaler]
+// on its own, and the anchor of an alias there can sit in the YAML of
+// another marshaler. The check of the whole document then reads that
+// alias.
 //
 // A value or an entry that leads to an alias that reads as null ends the
 // check of value. The first such merge key sets an error in nullMerge,
 // which [refusedValue] returns when the tree has no other error that it
 // finds. A merge enters the anchor of such an alias, also through a
 // sequence that an alias reads, as in "x: &x {s: &s [*x]}\nz: {<<: *s}".
-// So the merge can loop back to that anchor, and a decode then refuses
-// the loop before it reads the null.
+// So the merge can loop back to that anchor, and a decode then refuses the
+// loop before it reads the null.
 func (f *scalarTagFinder) mergeValue(value ast.Node) error {
 	content, ok := f.content(value)
 	if !ok {
@@ -2265,9 +2251,9 @@ func (f *scalarTagFinder) mergeValue(value ast.Node) error {
 	return fmt.Errorf("%w: merge key reads a %s, not a mapping", ErrEncode, contentKind(content))
 }
 
-// readsNull reports whether content, as [scalarTagFinder.content]
-// returns it, is an alias of the tree that reads as null. Then it sets
-// nullMerge to an error with msg, unless an earlier merge key set it.
+// readsNull reports whether content, as [scalarTagFinder.content] returns
+// it, is an alias of the tree that reads as null. Then it sets nullMerge
+// to an error with msg, unless an earlier merge key set it.
 func (f *scalarTagFinder) readsNull(content ast.Node, msg string) bool {
 	if _, ok := content.(*ast.AliasNode); !ok {
 		return false
@@ -2321,9 +2307,9 @@ func (f *scalarTagFinder) content(node ast.Node) (ast.Node, bool) {
 	}
 }
 
-// contentKind names the kind of node, the content of a value, as an
-// error of [scalarTagFinder.mergeValue] names it: "mapping", "sequence",
-// "null", or "scalar".
+// contentKind names the kind of node, the content of a value, as an error
+// of [scalarTagFinder.mergeValue] names it: "mapping", "sequence", "null",
+// or "scalar".
 func contentKind(node ast.Node) string {
 	switch node.(type) {
 	case *ast.MappingNode, *ast.MappingValueNode:
@@ -2339,14 +2325,13 @@ func contentKind(node ast.Node) string {
 
 // reference walks the value of the anchor of a reference document that
 // alias reads, and returns what [scalarTagFinder.walk] returns for it. It
-// returns nil for an alias of the tree, for an alias that reads no
-// anchor, and for a value that it has walked already, so it walks each
-// such value once. It records the values that the "<<" merge keys in the
-// value merge. The walk skips the tags and the aliases on the way to the
-// content of the value, and those of each entry when the content is a
-// sequence. An alias reads the value either as a value, which
-// [scalarTagFinder.value] checks, or as the value of a "<<" merge key,
-// which a decode merges.
+// returns nil for an alias of the tree, for an alias that reads no anchor,
+// and for a value that it has walked already, so it walks each such value
+// once. It records the values that the "<<" merge keys in the value merge.
+// The walk skips the tags and the aliases on the way to the content of the
+// value, and those of each entry when the content is a sequence. An alias
+// reads the value either as a value, which [scalarTagFinder.value] checks,
+// or as the value of a "<<" merge key, which a decode merges.
 func (f *scalarTagFinder) reference(alias *ast.AliasNode) error {
 	if _, ok := f.bound[alias]; ok {
 		return nil
@@ -2375,8 +2360,8 @@ func (f *scalarTagFinder) reference(alias *ast.AliasNode) error {
 }
 
 // merge records in set the tags and the aliases of value, the value of a
-// "<<" merge key, down to its content. When that content is a sequence,
-// it records those of each entry too, as a decode merges each entry.
+// "<<" merge key, down to its content. When that content is a sequence, it
+// records those of each entry too, as a decode merges each entry.
 func merge(set map[ast.Node]bool, value ast.Node) {
 	content := mark(set, value)
 	if seq, ok := content.(*ast.SequenceNode); ok {
@@ -2411,8 +2396,8 @@ func mark(set map[ast.Node]bool, node ast.Node) ast.Node {
 
 // follow follows node through its anchors, tags, and aliases to its
 // content. It returns the first scalar tag that go-yaml reserves on the
-// way, and "mapping" or "sequence" when the content is one. It stops at
-// an alias that reads no anchor or reads as null, and at an alias of a
+// way, and "mapping" or "sequence" when the content is one. It stops at an
+// alias that reads no anchor or reads as null, and at an alias of a
 // reference document that leads back to a node that the walk has reached
 // already. It keeps what it finds below node and below each node that it
 // reaches through an alias, so a later walk that reaches such a node stops
@@ -2520,9 +2505,9 @@ func (f *scalarTagFinder) target(alias *ast.AliasNode) (ast.Node, bool) {
 }
 
 // mergeRead is a read of the value of an anchor, or of the tree, by a
-// decode. A decode reads the value of an anchor where the document
-// defines it, and it reads that value again for each alias that a "<<"
-// merge key enters.
+// decode. A decode reads the value of an anchor where the document defines
+// it, and it reads that value again for each alias that a "<<" merge key
+// enters.
 type mergeRead struct {
 	// The value of the anchor, or the tree.
 	value ast.Node
@@ -2530,8 +2515,7 @@ type mergeRead struct {
 	merged bool
 }
 
-// mergeReadState is the state of a [mergeRead] in a
-// [mergeLoopFinder].
+// mergeReadState is the state of a [mergeRead] in a [mergeLoopFinder].
 type mergeReadState int
 
 const (
@@ -2550,20 +2534,20 @@ type openRead struct {
 	read  mergeRead
 }
 
-// mergeLoopFinder finds a "<<" merge key that loops back to an anchor
-// that a decode is reading, for [refusedValue]. A decode reads the value
-// of an anchor inside that anchor, also where a merge key enters the
-// anchor through an alias. A merge key there that enters the anchor
-// again closes a loop, and the decode refuses it, as in "m: &m {<<: *m}".
+// mergeLoopFinder finds a "<<" merge key that loops back to an anchor that
+// a decode is reading, for [refusedValue]. A decode reads the value of an
+// anchor inside that anchor, also where a merge key enters the anchor
+// through an alias. A merge key there that enters the anchor again closes
+// a loop, and the decode refuses it, as in "m: &m {<<: *m}".
 //
-// The finder walks the reads that a decode makes, depth first. A read of
-// a value leads to a merged read of each anchor that a merge key in the
+// The finder walks the reads that a decode makes, depth first. A read of a
+// value leads to a merged read of each anchor that a merge key in the
 // value enters. It leads to the read of each anchor that the value
-// defines, too. A merged read of an anchor also leads to a merged read
-// of each anchor that a decode enters through the content of the value,
-// as an alias or as an alias in a sequence. A decode merges each entry
-// of such a sequence. A loop is a read that leads back to a read that
-// the finder is inside, so the finder walks each read once.
+// defines, too. A merged read of an anchor also leads to a merged read of
+// each anchor that a decode enters through the content of the value, as an
+// alias or as an alias in a sequence. A decode merges each entry of such a
+// sequence. A loop is a read that leads back to a read that the finder is
+// inside, so the finder walks each read once.
 //
 // Create instances with [newMergeLoopFinder].
 type mergeLoopFinder struct {
@@ -2584,11 +2568,11 @@ func newMergeLoopFinder(f *scalarTagFinder) *mergeLoopFinder {
 	}
 }
 
-// find returns an error that matches [ErrEncode] for the first "<<"
-// merge key that loops back to its own anchor, or nil. It walks the reads
-// of node, the tree, and those of the value of each anchor of a reference
-// document that [scalarTagFinder.walk] walked, because a decode reads
-// each such value through an alias.
+// find returns an error that matches [ErrEncode] for the first "<<" merge
+// key that loops back to its own anchor, or nil. It walks the reads of
+// node, the tree, and those of the value of each anchor of a reference
+// document that [scalarTagFinder.walk] walked, because a decode reads each
+// such value through an alias.
 func (l *mergeLoopFinder) find(node ast.Node) error {
 	err := l.enter(mergeRead{value: node}, nil)
 	if err != nil {
@@ -2667,8 +2651,8 @@ func (l *mergeLoopFinder) definedRead(value ast.Node) error {
 
 // mergedRead walks the reads that a merged read of value, the value of an
 // anchor, leads to. A decode reads value inside its anchor, as a read
-// where the document defines value does. It also enters the aliases of
-// the content of value, as it enters those of the value of a merge key.
+// where the document defines value does. It also enters the aliases of the
+// content of value, as it enters those of the value of a merge key.
 func (l *mergeLoopFinder) mergedRead(value ast.Node) error {
 	err := l.mergeAliases(value)
 	if err != nil {
@@ -2701,10 +2685,10 @@ func (l *mergeLoopFinder) mergeAliases(value ast.Node) error {
 	return nil
 }
 
-// mergeAlias walks the merged read of the anchor that alias, an alias
-// that a merge key enters, names. A merge key enters the anchor that an
-// alias names also from inside that anchor, where the alias reads as null
-// as a value. It skips an alias that does not name an anchor.
+// mergeAlias walks the merged read of the anchor that alias, an alias that
+// a merge key enters, names. A merge key enters the anchor that an alias
+// names also from inside that anchor, where the alias reads as null as a
+// value. It skips an alias that does not name an anchor.
 func (l *mergeLoopFinder) mergeAlias(alias *ast.AliasNode) error {
 	value, ok := l.f.named[alias]
 	if !ok {
@@ -2715,8 +2699,8 @@ func (l *mergeLoopFinder) mergeAlias(alias *ast.AliasNode) error {
 		return nil
 	}
 
-	// The read of the value where the document defines it holds the
-	// merge key, so the merge reads the value inside itself.
+	// The read of the value where the document defines it holds the merge
+	// key, so the merge reads the value inside itself.
 	if l.state[mergeRead{value: value}] == readOpen {
 		return l.loop(mergeRead{value: value}, alias)
 	}
@@ -2768,8 +2752,8 @@ func collection(node ast.Node) bool {
 }
 
 // utf8Finder is an [ast.Visitor] that finds the first byte that is not
-// UTF-8 in the strings of a tree. Go-yaml's encoder gives a string that
-// it quotes the text that [strconv.Quote] writes for the string, quotes
+// UTF-8 in the strings of a tree. Go-yaml's encoder gives a string that it
+// quotes the text that [strconv.Quote] writes for the string, quotes
 // included. The finder reads the string from that text.
 type utf8Finder struct {
 	// Holds the first byte that is not UTF-8.

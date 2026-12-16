@@ -13,9 +13,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// BenchmarkSchema_Check checks a list of small mappings against a
-// schema that matches it, so the time goes to reading the document and
-// to the schema check.
+// BenchmarkSchema_Check checks a list of small mappings against a schema
+// that matches it, so the time goes to reading the document and to the
+// schema check.
 func BenchmarkSchema_Check(b *testing.B) {
 	s := compileSchema(b, `{
 		"type": "object",
@@ -52,10 +52,10 @@ func BenchmarkSchema_Check(b *testing.B) {
 	}
 }
 
-// BenchmarkSchema_Check_AliasedItems decodes each item of a list with
-// the schema as its validator, where every item holds an alias. The
-// alias count covers the whole document, so each item should reuse the
-// count of the first instead of walking the document again.
+// BenchmarkSchema_Check_AliasedItems decodes each item of a list with the
+// schema as its validator, where every item holds an alias. The alias
+// count covers the whole document, so each item should reuse the count of
+// the first instead of walking the document again.
 func BenchmarkSchema_Check_AliasedItems(b *testing.B) {
 	s := compileSchema(b, `{"type": "object", "properties": {"name": {"type": "string"}}}`)
 
@@ -106,11 +106,11 @@ func BenchmarkSchema_Check_ManyViolations(b *testing.B) {
 	}
 }
 
-// BenchmarkSchema_Check_WideMerge breaks the schema at every member
-// of a mapping that ends in a merge key with as many sources. The path
-// of each violation reads those sources to spell its key, until the
-// violations reach the limit on those reads, so the time should grow
-// with the document and not with its square.
+// BenchmarkSchema_Check_WideMerge breaks the schema at every member of a
+// mapping that ends in a merge key with as many sources. The path of each
+// violation reads those sources to spell its key, until the violations
+// reach the limit on those reads, so the time should grow with the
+// document and not with its square.
 func BenchmarkSchema_Check_WideMerge(b *testing.B) {
 	v := compileSchema(b, integersInM)
 

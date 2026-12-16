@@ -31,9 +31,9 @@ type place struct {
 	// the place does not hold a value.
 	value ast.Node
 	// Each entry that a later entry of its key hides on the path to the
-	// place, the outermost first, as [Doc.walk] read them, or nil. The path
-	// of a place that is such an entry or lies inside one selects another
-	// place.
+	// place, the outermost first, as [Doc.walk] read them, or nil. The
+	// path of a place that is such an entry or lies inside one selects
+	// another place.
 	via []hiddenEntry
 	// The path of the place, from `$`.
 	path paths.Path
@@ -44,9 +44,10 @@ type place struct {
 	found int
 	// Whether the place is the root of the document.
 	root bool
-	// Whether the place lies in an empty document, which holds no value, as
-	// [go.jacobcolvin.com/niceyaml.Node.IsEmpty] reports it. A Set there
-	// writes the first value of the document, as [Doc.setFirst] writes it.
+	// Whether the place lies in an empty document, which holds no value,
+	// as [go.jacobcolvin.com/niceyaml.Node.IsEmpty] reports it. A Set
+	// there writes the first value of the document, as [Doc.setFirst]
+	// writes it.
 	bare bool
 	// Whether the place holds a value.
 	exists bool
@@ -85,8 +86,8 @@ type aliasError struct {
 	// without a name.
 	alias string
 	// The words that name the `<<` merge key whose value holds the alias,
-	// for an alias of a reference document there, as [Doc.mergeWords] gives
-	// them, or "".
+	// for an alias of a reference document there, as [Doc.mergeWords]
+	// gives them, or "".
 	merge string
 	// Whether the lookup of a value of the text reads the alias: the alias
 	// itself, or a mapping whose `<<` merge key reads it.
@@ -180,12 +181,12 @@ func (d *Doc) mergeOf(alias *ast.AliasNode) (*ast.MappingValueNode, bool) {
 	return e, ok && astnode.IsMergeKey(e.Key)
 }
 
-// mergeWords returns the words of a message after "goes through" that
-// name e, a `<<` merge entry of the current text whose value holds alias,
-// an alias of a reference document. They read as in "<<: *r at 2:3, a
-// merge key that reads the reference document r.yaml, so that document
-// decides which names $.m reads". The line and the column are those of the
-// merge key in the user's text.
+// mergeWords returns the words of a message after "goes through" that name
+// e, a `<<` merge entry of the current text whose value holds alias, an
+// alias of a reference document. They read as in "<<: *r at 2:3, a merge
+// key that reads the reference document r.yaml, so that document decides
+// which names $.m reads". The line and the column are those of the merge
+// key in the user's text.
 func (d *Doc) mergeWords(e *ast.MappingValueNode, alias *ast.AliasNode) string {
 	pos := d.nodeSite(e.Key, true).at.Start
 	name, _ := astnode.Name(alias.Value)
@@ -196,8 +197,9 @@ func (d *Doc) mergeWords(e *ast.MappingValueNode, alias *ast.AliasNode) string {
 }
 
 // ownerPath returns the path of node, a node of the current text, as
-// [Doc.textPath] spells it, or the path of the mapping of the outermost `<<`
-// merge key whose value holds node, because no path names a merge entry.
+// [Doc.textPath] spells it, or the path of the mapping of the outermost
+// `<<` merge key whose value holds node, because no path names a merge
+// entry.
 func (d *Doc) ownerPath(node ast.Node) paths.Path {
 	holder := node
 
@@ -454,11 +456,11 @@ func (d *Doc) enclosedAliases() map[*ast.AliasNode]bool {
 // anchor can hold an alias under a tag, as in "&b !t *a", which go-yaml
 // takes. An alias of b then reads the value of a. A decode reads an alias
 // inside the value of its own anchor as null, so readValue returns such an
-// alias as its content. That content holds no entries or items. An alias of
-// an anchor that holds such an alias under a tag, as "&x !t *x" does, reads
-// that null too, as the graph of the text reads it. ReadValue returns the
-// problem of another alias that the text does not resolve, as [unresolved]
-// gives it.
+// alias as its content. That content holds no entries or items. An alias
+// of an anchor that holds such an alias under a tag, as "&x !t *x" does,
+// reads that null too, as the graph of the text reads it. ReadValue
+// returns the problem of another alias that the text does not resolve, as
+// [unresolved] gives it.
 func (d *Doc) readValue(node ast.Node) (ast.Node, []*ast.AliasNode, error) {
 	res := d.node.DocumentResolver()
 	content := astnode.Converted(node)
@@ -486,10 +488,10 @@ func (d *Doc) readValue(node ast.Node) (ast.Node, []*ast.AliasNode, error) {
 			continue
 		}
 
-		// Deref reads through the tags under the anchor of the alias, and the
-		// alias reads the value of its anchor, as [graph.value] reads it. The
-		// lookup fails with the problem of the first alias whose Deref failed
-		// when the aliases after it do not reach a value.
+		// Deref reads through the tags under the anchor of the alias, and
+		// the alias reads the value of its anchor, as [graph.value] reads
+		// it. The lookup fails with the problem of the first alias whose
+		// Deref failed when the aliases after it do not reach a value.
 		if problem == nil {
 			problem = unresolved(alias, err)
 		}
@@ -534,7 +536,8 @@ func (d *Doc) childOf(finder *paths.EntryFinder, content ast.Node, name string) 
 	}
 
 	// The finder reads a mapping of one entry that the user wrote without
-	// braces in a flow sequence, as in "[a: 1]", as a mapping that holds it.
+	// braces in a flow sequence, as in "[a: 1]", as a mapping that holds
+	// it.
 	mapping := content
 	if e, ok := content.(*ast.MappingValueNode); ok {
 		mapping = &ast.MappingNode{BaseNode: &ast.BaseNode{}, Values: []*ast.MappingValueNode{e}}
@@ -599,19 +602,19 @@ func (d *Doc) holdsEntry(content ast.Node, entries []*ast.MappingValueNode, entr
 	return set[entry]
 }
 
-// referenceRead returns the problem of a path through the key of entry, the
-// entry that a lookup selects in mapping. The path fails when the decoder
-// might read that key of mapping from a reference document of
+// referenceRead returns the problem of a path through the key of entry,
+// the entry that a lookup selects in mapping. The path fails when the
+// decoder might read that key of mapping from a reference document of
 // [niceyaml.WithReferences] instead. The lookup compares keys by the text
 // that a path names. The decoder compares them as it decodes them, so 0x10
 // in a reference document that an earlier merge source reads wins over an
-// entry 16 of a later source. A key of the reference document that does not
-// decode might win over the entry too. An entry of the mapping itself wins
-// over every merge key, so a path through its key does not fail. The problem
-// is that of a path through the alias of the document that reads the
-// reference document, as [Doc.aliasProblem] gives it. It is nil when the
-// decoder reads the key from the document, or when the entry has a key that
-// does not decode.
+// entry 16 of a later source. A key of the reference document that does
+// not decode might win over the entry too. An entry of the mapping itself
+// wins over every merge key, so a path through its key does not fail. The
+// problem is that of a path through the alias of the document that reads
+// the reference document, as [Doc.aliasProblem] gives it. It is nil when
+// the decoder reads the key from the document, or when the entry has a key
+// that does not decode.
 func (d *Doc) referenceRead(mapping ast.Node, entry *ast.MappingValueNode) error {
 	if len(d.referenceNames()) == 0 {
 		return nil
@@ -646,8 +649,8 @@ func (d *Doc) referenceRead(mapping ast.Node, entry *ast.MappingValueNode) error
 type referenceSearch struct {
 	d *Doc
 	// Each mapping that the search entered. The search enters each mapping
-	// once, because a mapping that it reads again holds no entry of the key
-	// that it did not find the first time.
+	// once, because a mapping that it reads again holds no entry of the
+	// key that it did not find the first time.
 	entered map[ast.Node]bool
 	// The key as a decode reads it.
 	key string
@@ -771,8 +774,8 @@ func entryPlace(content ast.Node, e *ast.MappingValueNode) *place {
 	return &place{container: content, entry: e, value: e.Value, exists: true}
 }
 
-// isCollection reports whether node holds a mapping or a sequence under its
-// anchors and tags.
+// isCollection reports whether node holds a mapping or a sequence under
+// its anchors and tags.
 func isCollection(node ast.Node) bool {
 	switch astnode.Content(node).(type) {
 	case *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
@@ -843,8 +846,8 @@ func (d *Doc) nodeSpan(node ast.Node) (span, bool) {
 // of the current text without a token there, such as the null that
 // go-yaml's parser reads for an entry without a value, holds no bytes. It
 // lies where the parser places its token. So the null of "b:" lies after
-// its colon. A value that the syntax tree of the text does not hold,
-// such as a value of a reference document, lies nowhere in the text, as
+// its colon. A value that the syntax tree of the text does not hold, such
+// as a value of a reference document, lies nowhere in the text, as
 // [Doc.inText] tells.
 func (d *Doc) valueSpan(n ast.Node) (span, bool) {
 	if s, ok := d.nodeSpan(n); ok || astnode.IsNil(n) || !d.inText(n) {
@@ -880,12 +883,12 @@ func (d *Doc) readSpan(node ast.Node) (span, bool) {
 
 // scalarEnd returns the end of the text of the block scalar lit, whose
 // last token ends at end. Each line of the scalar after its header holds
-// text through its end, so the spaces and tabs after that token on its line
-// belong to the scalar too. The parser reads a line of spaces alone after
-// that line as text of the scalar when the line holds more spaces than the
-// lines of the scalar indent by. [Doc.scalarIndent] tells that indent. The
-// text then ends with the last such line, before its line break. A scalar
-// that reads a comment line of the tail as text, as before
+// text through its end, so the spaces and tabs after that token on its
+// line belong to the scalar too. The parser reads a line of spaces alone
+// after that line as text of the scalar when the line holds more spaces
+// than the lines of the scalar indent by. [Doc.scalarIndent] tells that
+// indent. The text then ends with the last such line, before its line
+// break. A scalar that reads a comment line of the tail as text, as before
 // [Doc.indentTail] moves its lines, ends at the end of the current text.
 func (d *Doc) scalarEnd(lit *ast.LiteralNode, end int) int {
 	if end <= 0 {
@@ -1244,10 +1247,10 @@ func (d *Doc) valueEnd(p *place) int {
 }
 
 // colonEnd returns the offset past the ":" of e, an entry of the current
-// text. A key of a flow mapping can lack the ":", as in "{a, b: 1}", and so
-// can an explicit key, as in "? Key". The entry then holds null. ColonEnd
-// reports false for its second result then, and the offset lies past the
-// key, where a value of the entry goes.
+// text. A key of a flow mapping can lack the ":", as in "{a, b: 1}", and
+// so can an explicit key, as in "? Key". The entry then holds null.
+// ColonEnd reports false for its second result then, and the offset lies
+// past the key, where a value of the entry goes.
 func (d *Doc) colonEnd(e *ast.MappingValueNode) (int, bool, bool) {
 	if e.Start != nil && e.Start.Type == token.MappingValueType {
 		s, ok := d.tokenSpan(e.Start)
@@ -1293,8 +1296,8 @@ func (d *Doc) keySpan(p *place) (span, *token.Token, bool) {
 	}
 
 	// The token of an alias is its "*", so an alias key spans the whole
-	// alias. An edit of the key thus writes over its name too. The token of
-	// a block scalar is its header, so such a key spans its lines too.
+	// alias. An edit of the key thus writes over its name too. The token
+	// of a block scalar is its header, so such a key spans its lines too.
 	switch key := astnode.Content(p.entry.Key).(type) {
 	case *ast.AliasNode, *ast.LiteralNode:
 		s, ok := d.nodeSpan(key)

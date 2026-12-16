@@ -83,9 +83,9 @@ func TestReferenceWeights(t *testing.T) {
 		oneFile bool
 	}{
 		"many aliases to a tag before an anchor": {
-			// An alias reads the tag that comes before its anchor. So
-			// each alias repeats the text under the !!str tag, as an
-			// alias to "&k !!str" does.
+			// An alias reads the tag that comes before its anchor. So each
+			// alias repeats the text under the !!str tag, as an alias to
+			// "&k !!str" does.
 			refs:    []string{"r: !!str &k " + strings.Repeat("x", 200) + "\n"},
 			input:   "v: " + yamltest.FlowSequence("*k", 300) + "\n",
 			want:    "1:5: " + ratio,
@@ -444,8 +444,8 @@ func TestReferenceWeights(t *testing.T) {
 			want:  "1:4: " + ratio,
 		},
 		"anchor inside another anchor around an alias to an anchor around an alias of its name": {
-			// The alias inside y reads the last anchor x, so a decode of
-			// y ends.
+			// The alias inside y reads the last anchor x, so a decode of y
+			// ends.
 			refs:  []string{hiddenLoop},
 			input: "v: *y\n",
 		},
@@ -506,9 +506,9 @@ func TestReferenceWeights(t *testing.T) {
 			oneFile: true,
 		},
 		"alias keys to an anchor inside another before the last of its name": {
-			// The anchor d inside o is a sequence, which the decoder writes
-			// out as text at each key. Every alias of d reads the last
-			// anchor d, a scalar, instead.
+			// The anchor d inside o is a sequence, which the decoder
+			// writes out as text at each key. Every alias of d reads the
+			// last anchor d, a scalar, instead.
 			refs: []string{
 				"o: &o {d: &d " + yamltest.FlowSequence(strings.Repeat("x", 1000), 2) + "}\ne: &d x\n",
 			},
@@ -554,9 +554,9 @@ func TestReferenceWeights(t *testing.T) {
 			oneFile: true,
 		},
 		"aliases to an anchor of the document on a tagged alias to a binary scalar": {
-			// The tag over the alias *b leads to the !!binary scalar of the
-			// reference document. The schema validator spells the bytes of
-			// that scalar as text at each alias *s.
+			// The tag over the alias *b leads to the !!binary scalar of
+			// the reference document. The schema validator spells the
+			// bytes of that scalar as text at each alias *s.
 			refs: []string{"b: &b " + binaryScalar + "\n"},
 			input: stringtest.LinesLF(
 				"s: &s !foo *b",
@@ -606,8 +606,8 @@ func TestReferenceWeights(t *testing.T) {
 			}
 
 			// The same anchors inside the document give the same verdict.
-			// The reference documents come first there, so the aliases
-			// lie as many lines further down.
+			// The reference documents come first there, so the aliases lie
+			// as many lines further down.
 			whole := strings.Join(tc.refs, "") + tc.input
 			wholeOpts := append(yamltest.NoSizeLimits(), tc.opts...)
 
@@ -768,8 +768,8 @@ func TestReferenceWeights_Order(t *testing.T) {
 func TestReferenceWeights_ReferenceOptions(t *testing.T) {
 	t.Parallel()
 
-	// The alias limit of a reference Source does not change the check of
-	// a document that reads it.
+	// The alias limit of a reference Source does not change the check of a
+	// document that reads it.
 	for _, limit := range []bool{true, false} {
 		t.Run(fmt.Sprintf("reference limit %t", limit), func(t *testing.T) {
 			t.Parallel()
@@ -785,9 +785,9 @@ func TestReferenceWeights_ReferenceOptions(t *testing.T) {
 }
 
 // placed returns the message of err, an error of a check, after the line
-// and the column of the alias that err reports. The result reads as
-// "2:5: aliases expand the document past the alias limit". It is empty
-// for a nil error.
+// and the column of the alias that err reports. The result reads as "2:5:
+// aliases expand the document past the alias limit". It is empty for a nil
+// error.
 func placed(t *testing.T, err error) string {
 	t.Helper()
 

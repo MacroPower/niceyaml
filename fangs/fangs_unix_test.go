@@ -49,8 +49,8 @@ func direct(tty *os.File) io.Writer {
 
 // handleOnTerminal returns what handler writes for err under [testStyles]
 // to a pseudo-terminal that is cols columns wide. The handler writes to
-// what writer returns for the terminal. The terminal answers a
-// query for its background with bg, an XParseColor color such as
+// what writer returns for the terminal. The terminal answers a query for
+// its background with bg, an XParseColor color such as
 // "rgb:ffff/ffff/ffff". The returned text leaves out that query, which a
 // terminal does not show, and ends its lines with "\n" alone.
 func handleOnTerminal(

@@ -246,8 +246,8 @@ func TestFirst(t *testing.T) {
 // expects for a rune of ambiguous East Asian width.
 const rendererHelperEnv = "CELLS_TEST_RENDERER_HELPER"
 
-// rendererCorpus holds the text that a [cells.Row] and
-// [ansi.StringWidth] must measure alike.
+// rendererCorpus holds the text that a [cells.Row] and [ansi.StringWidth]
+// must measure alike.
 var rendererCorpus = []string{
 	"a: b",
 	"k: 日本",

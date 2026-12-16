@@ -68,8 +68,8 @@ type pathCollector struct {
 	flowFeet   *[]string
 }
 
-// Visit implements [ast.Visitor]. A walk visits the nil body of an
-// empty document too.
+// Visit implements [ast.Visitor]. A walk visits the nil body of an empty
+// document too.
 func (c pathCollector) Visit(n ast.Node) ast.Visitor {
 	if n == nil || reflect.ValueOf(n).IsNil() {
 		return nil
@@ -145,10 +145,11 @@ type patchedInput struct {
 // corpus directory. The other readings of each input match. The patch test
 // records how the copy reads each of them.
 var patchedInputs = map[string]patchedInput{
-	// "?\n}": the scanner of internal/yamlscan reads the "?" as the indicator
-	// of an explicit key without a node. Go-yaml gives that entry the path of
-	// the mapping. Patch 04-key-properties-and-duplicates also gives the node
-	// of the explicit key "? Explicit: entry" the path of the key.
+	// "?\n}": the scanner of internal/yamlscan reads the "?" as the
+	// indicator of an explicit key without a node. Go-yaml gives that
+	// entry the path of the mapping. Patch
+	// 04-key-properties-and-duplicates also gives the node of the explicit
+	// key "? Explicit: entry" the path of the key.
 	"suite/spec-example-7-16-flow-mapping-entries.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -225,9 +226,9 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
-	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at
-	// the start of an entry of a flow sequence on its line. The copy reads
-	// the collection as the key of a single pair. Go-yaml refuses the ":".
+	// "[ a, [ [[b,c]]: d, e]]: 23": a ":" follows a flow collection at the
+	// start of an entry of a flow sequence on its line. The copy reads the
+	// collection as the key of a single pair. Go-yaml refuses the ":".
 	"suite/nested-implicit-complex-keys.yaml": {
 		patch:  "01-flow-and-explicit-keys",
 		parses: true,
@@ -239,15 +240,15 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "01-flow-and-explicit-keys",
 		parses: true,
 	},
-	// "? Key\n# comment\n: value": the copy reads the ":" after the comment
-	// line as the ":" of the explicit key, as it does without comments.
-	// Go-yaml groups the comment line with the ":" as a key, and it
-	// refuses the comment line.
+	// "? Key\n# comment\n: value": the copy reads the ":" after the
+	// comment line as the ":" of the explicit key, as it does without
+	// comments. Go-yaml groups the comment line with the ":" as a key, and
+	// it refuses the comment line.
 	//
-	// The copy also gives the node of the explicit key the path of the key,
-	// and go-yaml gives it the path of the mapping. That reading shows in
-	// every reading of the input, so the entry names its patch, and patch
-	// 03-comment-lines still changes the readings with comments.
+	// The copy also gives the node of the explicit key the path of the
+	// key, and go-yaml gives it the path of the mapping. That reading
+	// shows in every reading of the input, so the entry names its patch,
+	// and patch 03-comment-lines still changes the readings with comments.
 	"suite/explicit-key-and-value-seperated-by-comment.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -265,9 +266,9 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// The directive of the input gives "!yaml!" the prefix of the YAML core
-	// schema, "tag:yaml.org,2002:". So the copy gives the tag "!yaml!str"
-	// the directive. Go-yaml leaves it nil.
+	// The directive of the input gives "!yaml!" the prefix of the YAML
+	// core schema, "tag:yaml.org,2002:". So the copy gives the tag
+	// "!yaml!str" the directive. Go-yaml leaves it nil.
 	"suite/spec-example-6-16-tag-directive.yaml": {
 		patch:  "07-verbatim-tags-and-tag-directives",
 		parses: true,
@@ -279,8 +280,8 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// The same text as in the other input of example 6.13, with the
-	// scalar on a line below the document header.
+	// The same text as in the other input of example 6.13, with the scalar
+	// on a line below the document header.
 	"suite/spec-example-6-13-reserved-directives-1-3.yaml": {
 		patch:        "03-comment-lines",
 		commentsOnly: true,
@@ -298,10 +299,11 @@ var patchedInputs = map[string]patchedInput{
 	// with the comment line, and it refuses the comment line as the node
 	// of the key.
 	//
-	// The copy also gives the scalar of the explicit key the path of the key,
-	// and go-yaml gives it the path of the mapping. That reading shows in
-	// every reading of the input, so the entry names its patch, and patch
-	// 05-comments-around-keys still changes the readings with comments.
+	// The copy also gives the scalar of the explicit key the path of the
+	// key, and go-yaml gives it the path of the mapping. That reading
+	// shows in every reading of the input, so the entry names its patch,
+	// and patch 05-comments-around-keys still changes the readings with
+	// comments.
 	"ny/7952023a4fa65a49.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -328,8 +330,8 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
 	},
-	// "&mapping\n&key [ &item a, b, c ]: value": the anchor on the line
-	// of the collection anchors the key, and the anchor on the line above
+	// "&mapping\n&key [ &item a, b, c ]: value": the anchor on the line of
+	// the collection anchors the key, and the anchor on the line above
 	// anchors the mapping.
 	"suite/mapping-key-and-flow-sequence-item-anchors.yaml": {
 		patch:  "04-key-properties-and-duplicates",
@@ -348,12 +350,11 @@ var patchedInputs = map[string]patchedInput{
 	"ny/9e265f25b7ca24dc.yaml": {
 		patch: "04-key-properties-and-duplicates",
 	},
-	// "? &a a\n: &b b\n: *a": the copy reads the second ":" as the
-	// start of a pair with an empty key, so it reads {a: b, null: a}.
-	// Go-yaml reads "&b b" as the key of that ":", so it nests the second
-	// pair in the value of the first. Patch
-	// 04-key-properties-and-duplicates also gives the node of the explicit
-	// key "? &a a" the path of the key.
+	// "? &a a\n: &b b\n: *a": the copy reads the second ":" as the start
+	// of a pair with an empty key, so it reads {a: b, null: a}. Go-yaml
+	// reads "&b b" as the key of that ":", so it nests the second pair in
+	// the value of the first. Patch 04-key-properties-and-duplicates also
+	// gives the node of the explicit key "? &a a" the path of the key.
 	"suite/aliases-in-explicit-block-mapping.yaml": {
 		patch:  "08-empty-and-compact-keys",
 		parses: true,
@@ -369,8 +370,8 @@ var patchedInputs = map[string]patchedInput{
 	"ny/6a40a4b8edc886da.yaml": {
 		patch: "01-flow-and-explicit-keys",
 	},
-	// "\"q\" \n: 1": the same reading as in ny/b19cdf44f3b22706.yaml,
-	// with a double-quoted key.
+	// "\"q\" \n: 1": the same reading as in ny/b19cdf44f3b22706.yaml, with
+	// a double-quoted key.
 	"ny/5a1f79439c62fb9e.yaml": {
 		patch: "01-flow-and-explicit-keys",
 	},
@@ -396,13 +397,12 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "x\nx\n<<: *an": the scanner of internal/yamlscan reads the lines
 	// before the ":" as the merge key "<<" at 1:1, and the copy refuses
-	// that key on a line above its ":". Go-yaml reads "<<: *an" from
-	// those tokens.
+	// that key on a line above its ":". Go-yaml reads "<<: *an" from those
+	// tokens.
 	"ny/1969605d538f4b9b.yaml": {
 		patch: "01-flow-and-explicit-keys",
 	},
-	// "x\n*a\n\n<<: *an": the same reading as in
-	// ny/1969605d538f4b9b.yaml.
+	// "x\n*a\n\n<<: *an": the same reading as in ny/1969605d538f4b9b.yaml.
 	"ny/20c58616970d86e2.yaml": {
 		patch: "01-flow-and-explicit-keys",
 	},
@@ -486,8 +486,8 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "Flow style: [    # Leading spaces" and "    ]             #
 	// indentation.": the copy keeps the comment after the "[" and the
-	// comment after the "]" in the comment group of the sequence.
-	// Go-yaml keeps only the comment after the "]".
+	// comment after the "]" in the comment group of the sequence. Go-yaml
+	// keeps only the comment after the "]".
 	"suite/spec-example-6-1-indentation-spaces.yaml": {
 		patch:        "03-comment-lines",
 		commentsOnly: true,
@@ -552,14 +552,14 @@ var patchedInputs = map[string]patchedInput{
 		patch: "08-empty-and-compact-keys",
 	},
 	// "]\n\n:": the copy reads the ":" as the start of a pair with an
-	// empty key, and it refuses the "]" before it. Go-yaml refuses the
-	// "]" as the key of the ":".
+	// empty key, and it refuses the "]" before it. Go-yaml refuses the "]"
+	// as the key of the ":".
 	"ny/f7ed80b67e4b45f2.yaml": {
 		patch: "08-empty-and-compact-keys",
 	},
 	// "key:    # Comment\n  value": the copy gives the comment after the
-	// ":" to the value, so the tree prints "key: value # Comment".
-	// Go-yaml gives it to the key and prints "key # Comment: value".
+	// ":" to the value, so the tree prints "key: value # Comment". Go-yaml
+	// gives it to the key and prints "key # Comment: value".
 	"suite/spec-example-6-9-separated-comment.yaml": {
 		patch:        "03-comment-lines",
 		commentsOnly: true,
@@ -596,8 +596,8 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// The same text as in the other input of example 8.8, after a
-	// document header.
+	// The same text as in the other input of example 8.8, after a document
+	// header.
 	"suite/spec-example-8-8-literal-content-1-3.yaml": {
 		patch:        "05-comments-around-keys",
 		commentsOnly: true,
@@ -637,10 +637,10 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// "- &SMALL { r: 1 }\n...\n- # Explicit keys\n  x: 1": the copy gives
-	// the comment after each later "-" to the item as a head comment.
-	// Four anchored maps come first, so "# Explicit keys", "# Merge one
-	// map", "# Merge multiple maps", and "# Override" each follow a later
-	// "-". Go-yaml drops them from the tree.
+	// the comment after each later "-" to the item as a head comment. Four
+	// anchored maps come first, so "# Explicit keys", "# Merge one map",
+	// "# Merge multiple maps", and "# Override" each follow a later "-".
+	// Go-yaml drops them from the tree.
 	"goyaml/7f6a1638438c2464.yaml": {
 		patch:        "03-comment-lines",
 		commentsOnly: true,
@@ -653,12 +653,12 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "? Explicit key # Empty value": the copy gives the node of an explicit
-	// key, the nodes under its tags and anchors, and their comment groups the
-	// path of the key, as in "$.explicit key". Go-yaml gives them the path of
-	// the mapping. Patch 11-scanner-tokens also gives the block scalar key
-	// "? |" a path through its content, as in "$.block key\n". Go-yaml
-	// gives it a path through its header, "$.|".
+	// "? Explicit key # Empty value": the copy gives the node of an
+	// explicit key, the nodes under its tags and anchors, and their
+	// comment groups the path of the key, as in "$.explicit key". Go-yaml
+	// gives them the path of the mapping. Patch 11-scanner-tokens also
+	// gives the block scalar key "? |" a path through its content, as in
+	// "$.block key\n". Go-yaml gives it a path through its header, "$.|".
 	"suite/spec-example-8-17-explicit-block-mapping-entries.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -736,9 +736,10 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// The same reading as in
-	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. The patch
-	// 11-scanner-tokens also gives the block scalar key a path through its
-	// content, "$.k\n". Go-yaml gives it a path through its header, "$.|".
+	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. The
+	// patch 11-scanner-tokens also gives the block scalar key a path
+	// through its content, "$.k\n". Go-yaml gives it a path through its
+	// header, "$.|".
 	"ny/4b96efdd06e73ca9.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -782,8 +783,8 @@ var patchedInputs = map[string]patchedInput{
 	// The same reading as in
 	// suite/spec-example-8-17-explicit-block-mapping-entries.yaml. In the
 	// parse with comments, patch 08-empty-and-compact-keys also gives the
-	// anchor a null, where go-yaml reads the comment line as the content of
-	// the anchor.
+	// anchor a null, where go-yaml reads the comment line as the content
+	// of the anchor.
 	"ny/ad056cd16aee4c4e.yaml": {
 		patch:  "04-key-properties-and-duplicates",
 		parses: true,
@@ -950,9 +951,9 @@ var patchedInputs = map[string]patchedInput{
 		patch:  "08-empty-and-compact-keys",
 		parses: true,
 	},
-	// "{\n key: value, : empty key\n}" and "{ : }": the copy reads
-	// the ":" after the "," and the ":" after the "{" as pairs with empty
-	// keys. Go-yaml refuses the first of them.
+	// "{\n key: value, : empty key\n}" and "{ : }": the copy reads the ":"
+	// after the "," and the ":" after the "{" as pairs with empty keys.
+	// Go-yaml refuses the first of them.
 	"suite/empty-keys-in-block-and-flow-mapping.yaml": {
 		patch:  "08-empty-and-compact-keys",
 		parses: true,
@@ -971,9 +972,10 @@ var patchedInputs = map[string]patchedInput{
 		parses: true,
 	},
 	// "a: &x\n# c\nb: 1": in the parse with comments, the copy gives the
-	// anchor a null, and b starts the next entry. Go-yaml reads the comment
-	// line as the content of the anchor, so it reads the entry of b as the
-	// value of a. Without comments, go-yaml gives the anchor a null too.
+	// anchor a null, and b starts the next entry. Go-yaml reads the
+	// comment line as the content of the anchor, so it reads the entry of
+	// b as the value of a. Without comments, go-yaml gives the anchor a
+	// null too.
 	"ny/6c5eb9b31b1bd94f.yaml": {
 		patch:        "08-empty-and-compact-keys",
 		commentsOnly: true,
@@ -1047,12 +1049,12 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "a: &x\n# c": in the parse with comments, the copy gives the anchor a
-	// null past the comment line, as patch 12-comments-below-properties has
-	// it. Go-yaml takes the comment line as the value of the anchor. In the
-	// parse without comments, the copy gives the anchor at the end of the
-	// input a null too, as patch 10-undeclared-handles-and-anchors has it, and
-	// go-yaml refuses the anchor.
+	// "a: &x\n# c": in the parse with comments, the copy gives the anchor
+	// a null past the comment line, as patch 12-comments-below-properties
+	// has it. Go-yaml takes the comment line as the value of the anchor.
+	// In the parse without comments, the copy gives the anchor at the end
+	// of the input a null too, as patch 10-undeclared-handles-and-anchors
+	// has it, and go-yaml refuses the anchor.
 	"ny/3ac74c8d67448f17.yaml": {
 		patch:  "12-comments-below-properties",
 		parses: true,
@@ -1074,9 +1076,9 @@ var patchedInputs = map[string]patchedInput{
 		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
 	},
-	// "[ word1\n# comment\n, word2]": in the parse with comments, the
-	// copy gives the comment line before the "," to the next entry as its
-	// head comment. Go-yaml refuses the comment.
+	// "[ word1\n# comment\n, word2]": in the parse with comments, the copy
+	// gives the comment line before the "," to the next entry as its head
+	// comment. Go-yaml refuses the comment.
 	"suite/comment-in-flow-sequence-before-comma.yaml": {
 		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
@@ -1150,15 +1152,15 @@ var patchedInputs = map[string]patchedInput{
 		parses:  true,
 		rawOnly: true,
 	},
-	// "v:\n- A\n- 1\n- B:\n - 2": the parser inserts the null of the
-	// empty value of "B" without a Prev. The snippet of the error of the
-	// copy shows the lines of the input above the "-" of "2". Go-yaml
-	// shows " null" in their place.
+	// "v:\n- A\n- 1\n- B:\n - 2": the parser inserts the null of the empty
+	// value of "B" without a Prev. The snippet of the error of the copy
+	// shows the lines of the input above the "-" of "2". Go-yaml shows "
+	// null" in their place.
 	"goyaml/326de6e75f001687.yaml": {
 		patch: "11-scanner-tokens",
 	},
-	// "\na: |\n\tb\n\tc\n": the invalid token "b\n\t" ends with the tab
-	// in front of the "c". The snippet of the copy shows that tab with the
+	// "\na: |\n\tb\n\tc\n": the invalid token "b\n\t" ends with the tab in
+	// front of the "c". The snippet of the copy shows that tab with the
 	// "c", where go-yaml shows the line of the "c" twice.
 	"goyaml/9e7a20d2ec560040.yaml": {
 		patch: "11-scanner-tokens",
@@ -1185,8 +1187,8 @@ func parserTokens(src string) token.Tokens {
 // [parserTokens] shapes them, and the other readings read them as the
 // scanner returns them. The copy returns the same tree, the same error,
 // and the same panic as go-yaml's parser, except in the readings of
-// patchedInputs. The test checks that those
-// parses still differ, so each entry of patchedInputs stays needed.
+// patchedInputs. The test checks that those parses still differ, so each
+// entry of patchedInputs stays needed.
 func TestParse_Corpus(t *testing.T) {
 	t.Parallel()
 
@@ -1279,8 +1281,8 @@ func TestParse_Corpus(t *testing.T) {
 					continue
 				}
 
-				// The summaries can match where a field of a node or a token
-				// differs, so the test fails on its own.
+				// The summaries can match where a field of a node or a
+				// token differs, so the test fails on its own.
 				assert.Equal(t, summarize(want), summarize(got), reading)
 				assert.Fail(t, "the parses differ", reading)
 			}

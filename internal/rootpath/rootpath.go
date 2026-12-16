@@ -70,7 +70,8 @@ type resolve struct {
 	// The details of root, which [resolve.reach] reads at its first use.
 	info fs.FileInfo
 	// The absolute path that the resolve has reached outside root, with
-	// every link resolved. It is empty while the resolve stays inside root.
+	// every link resolved. It is empty while the resolve stays inside
+	// root.
 	out string
 	// The elements of the path that the resolve has yet to follow.
 	parts []string

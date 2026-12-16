@@ -117,12 +117,11 @@ func main() {
 	fmt.Println("\nRefuse an alias bomb:")
 
 	// Before the decoder starts, the decode counts what the aliases make a
-	// reader read. A price reads its own text. Without the limit, the go-yaml
-	// decoder thus writes out a billion fika to read the one price of this
-	// upload, and a deadline does not stop that write. The limit refuses the
-	// upload before the decoder starts.
-	// The error binds at the alias that repeats the most, the one price of
-	// the upload.
+	// reader read. A price reads its own text. Without the limit, the
+	// go-yaml decoder thus writes out a billion fika to read the one price
+	// of this upload, and a deadline does not stop that write. The limit
+	// refuses the upload before the decoder starts. The error binds at the
+	// alias that repeats the most, the one price of the upload.
 	serve(ctx, p, shared, open, "bomb.yaml", exampleBomb)
 
 	fmt.Println("\nRefuse a document that nests too deep:")
@@ -143,8 +142,8 @@ func main() {
 	fmt.Println("\nRefuse an upload whose aliases repeat too much text:")
 
 	// A price reads its own text, so the decoder writes out the text of
-	// each alias in a price and counts it. The upload holds less than
-	// 4 KiB, but the aliases in its prices write more text than that. The
+	// each alias in a price and counts it. The upload holds less than 4
+	// KiB, but the aliases in its prices write more text than that. The
 	// error binds at the alias that takes the text past the limit.
 	prices := "table: 7\nitems:\n" +
 		"  - {item: Kaffe, price: 35 kr, note: &note " + strings.Repeat("kanel ", 40) + "}\n" +
@@ -161,8 +160,8 @@ func main() {
 	fmt.Println("\nStop when the client disconnects:")
 
 	// The decode checks the context before the decoder starts. IsInvalid
-	// does not report the error of a context that ended, so the status is
-	// 500.
+	// does not report the error of a context that ended, so the status
+	// is 500.
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
 	serve(gone, p, shared, open, "order.yaml", exampleOrder)

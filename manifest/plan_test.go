@@ -146,8 +146,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 	// A document whose kind is misspelled, after the documents of a file.
 	misspelled := stringtest.LinesLF("---", "apiVersion: cafe.jacobcolvin.com/v1", "kind: Menuitem")
 
-	// A registry that reads plain documents as Cafe, with the kind field at
-	// kind.
+	// A registry that reads plain documents as Cafe, with the kind field
+	// at kind.
 	unversioned := func(opts ...manifest.RegistryOption) []manifest.RegistryOption {
 		return append(opts, manifest.WithAppName("cafe"), manifest.WithKinds(manifest.NewKind[Cafe]("Cafe",
 			manifest.Unversioned(),
@@ -155,8 +155,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 		)))
 	}
 
-	// A registry that reads plain documents as Cafe, with the version field
-	// at meta.version and the kind field at kind.
+	// A registry that reads plain documents as Cafe, with the version
+	// field at meta.version and the kind field at kind.
 	metaVersion := []manifest.RegistryOption{
 		manifest.WithAppName("cafe"),
 		manifest.WithVersionField(paths.MustParse("$.meta.version")),
@@ -309,8 +309,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			warns:   "config: 2 warnings",
 		},
 		"version field below a scalar": {
-			// No mapping can hold the version field, so the plan blocks the
-			// file rather than write a file that a load refuses.
+			// No mapping can hold the version field, so the plan blocks
+			// the file rather than write a file that a load refuses.
 			opts:    metaVersion,
 			files:   map[string]string{"cafe.yaml": stringtest.LinesLF("meta: 1", "x: 1")},
 			blocked: []string{"config/cafe.yaml"},
@@ -318,8 +318,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			err:     "config/cafe.yaml:1:7: $.meta: v1 sets $.meta.version, but meta holds a scalar",
 		},
 		"version field below null": {
-			// A null holds no content, so the version field goes in a mapping
-			// there.
+			// A null holds no content, so the version field goes in a
+			// mapping there.
 			opts:    metaVersion,
 			files:   map[string]string{"cafe.yaml": stringtest.LinesLF("meta:", "x: 1")},
 			headers: []string{`config/cafe.yaml: Cafe from the unversioned layout of Cafe to v2`},
@@ -334,8 +334,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			err:     "config/cafe.yaml:1:1: $.meta: v1 sets $.meta.version, but meta holds a sequence",
 		},
 		"merge value that holds its alias": {
-			// The alias lies inside the value of its own anchor, so the plan
-			// blocks the file.
+			// The alias lies inside the value of its own anchor, so the
+			// plan blocks the file.
 			opts:    metaVersion,
 			files:   map[string]string{"cafe.yaml": stringtest.LinesLF("meta:", "  <<: &g [*g]")},
 			blocked: []string{"config/cafe.yaml"},
@@ -344,8 +344,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 				"the anchor that it reads, such as *g",
 		},
 		"merge of an alias whose value holds the alias": {
-			// The alias lies inside the value of its own anchor, so the plan
-			// blocks the file.
+			// The alias lies inside the value of its own anchor, so the
+			// plan blocks the file.
 			opts:    metaVersion,
 			files:   map[string]string{"cafe.yaml": stringtest.LinesLF("k2: &g [*g]", "meta:", "  <<: *g")},
 			blocked: []string{"config/cafe.yaml"},
@@ -577,8 +577,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			summary: "1 file to migrate, nothing written",
 		},
 		// The mapping of the reference document holds metadata, so the
-		// lookup of the kind field goes through the merge key, and the plan
-		// blocks the file.
+		// lookup of the kind field goes through the merge key, and the
+		// plan blocks the file.
 		"plain document whose merge key brings in the mapping of a nested kind field": {
 			opts: unversioned(manifest.WithKindField(meta.Child("kind"))),
 			in: []input.Option{
@@ -592,10 +592,10 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			err: "config/cafe.yaml:1:5: $: cafe.jacobcolvin.com/v1 sets $.metadata.kind, " +
 				"which goes through <<: *b at 1:1, a merge key that reads a reference document, so that document decides which names $ reads",
 		},
-		// The decode reads the 0x10 of the reference document as the version
-		// field 16. A write of 16 before the merge key does not replace that
-		// entry, so the document fails to route and the plan leaves it as it
-		// is.
+		// The decode reads the 0x10 of the reference document as the
+		// version field 16. A write of 16 before the merge key does not
+		// replace that entry, so the document fails to route and the plan
+		// leaves it as it is.
 		"plain document whose merge key brings in the version under another key text": {
 			opts: sixteenOptions(),
 			in: []input.Option{
@@ -608,7 +608,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			err:     "config/cafe.yaml:3:1: $.16: 16 might come from a merge key that reads a reference document",
 		},
 		"version field with an anchor that an alias reads": {
-			// The field keeps its anchor, so the alias reads the new version.
+			// The field keeps its anchor, so the alias reads the new
+			// version.
 			opts: metaVersion,
 			files: map[string]string{
 				"cafe.yaml": stringtest.LinesLF("kind: Cafe", "meta:", "  version: &v v1", "x: *v"),
@@ -618,8 +619,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			summary: "1 file to migrate, nothing written",
 		},
 		"version field with a tag after its anchor": {
-			// The tag goes with the old value, the field keeps the anchor, and the
-			// new value keeps the quotes of the old one.
+			// The tag goes with the old value, the field keeps the anchor,
+			// and the new value keeps the quotes of the old one.
 			opts: metaVersion,
 			files: map[string]string{
 				"cafe.yaml": stringtest.LinesLF("kind: Cafe", "meta:", "  version: &v !!str 'v1'", "x: *v"),
@@ -699,8 +700,8 @@ func TestRegistry_PlanMigration_WarningFilter(t *testing.T) {
 		versions []string
 	)
 
-	// The filter gets the version that each document declares once
-	// Apply writes it.
+	// The filter gets the version that each document declares once Apply
+	// writes it.
 	keep := manifest.WithWarningFilter(func(w *manifest.Problem) bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -839,15 +840,15 @@ func TestRegistry_PlanMigration_VersionText(t *testing.T) {
 			want:     "version: '2.0'\n",
 		},
 		"control character": {
-			// The label holds U+0001, which YAML does not allow in a text, so
-			// the field takes double quotes and an escape.
+			// The label holds U+0001, which YAML does not allow in a text,
+			// so the field takes double quotes and an escape.
 			versions: []string{"v1", "v\x012"},
 			text:     "version: v1\n",
 			want:     "version: \"v\\x012\"\n",
 		},
 		"control character in single quotes": {
-			// A single-quoted scalar has no escapes, so the field takes the
-			// double quotes of the edit package, which writes \u0001.
+			// A single-quoted scalar has no escapes, so the field takes
+			// the double quotes of the edit package, which writes \u0001.
 			versions: []string{"v1", "v\x012"},
 			text:     "version: 'v1'\n",
 			want:     "version: \"v\\u00012\"\n",
@@ -913,14 +914,14 @@ func TestRegistry_PlanMigration_Misread(t *testing.T) {
 		errIs error
 	}{
 		"own key before a merge key that brings in the key": {
-			// The engine reads the merge key in the order of the merge spec,
-			// which keeps the own entry, so the document migrates.
+			// The engine reads the merge key in the order of the merge
+			// spec, which keeps the own entry, so the document migrates.
 			text: stringtest.LinesLF("a:", "  b: 1", "s: &s {x: 1}", "m:", "  x: 2", "  <<: *s"),
 			want: stringtest.LinesLF("a:", "  version: v1", "  b: 1", "s: &s {x: 1}", "m:", "  x: 2", "  <<: *s"),
 		},
 		"tag alone on an empty value before a line at the column of its key": {
-			// The tag holds a null, and x stands beside meta, as YAML reads
-			// it, so the document migrates.
+			// The tag holds a null, and x stands beside meta, as YAML
+			// reads it, so the document migrates.
 			text: stringtest.LinesLF("a:", "  b: 1", "meta: !t", "x: 1"),
 			want: stringtest.LinesLF("a:", "  version: v1", "  b: 1", "meta: !t", "x: 1"),
 		},
@@ -970,26 +971,28 @@ func TestRegistry_PlanMigration_Limits(t *testing.T) {
 		want      string
 		wantLimit niceyaml.LimitError
 	}{
-		// The rename makes the 20 bytes of the text two bytes longer, so the
-		// edit of the document fails. The byte limit is a limit of the whole
-		// file, so the error binds at the site of the root (fix27 P83).
+		// The rename makes the 20 bytes of the text two bytes longer, so
+		// the edit of the document fails. The byte limit is a limit of the
+		// whole file, so the error binds at the site of the root (fix27
+		// P83).
 		"new text past the byte limit": {
 			opts:      configOptions(),
 			limit:     niceyaml.WithByteLimit(21),
 			want:      "config/config.yaml:1:1: $: file is larger than 21 bytes",
 			wantLimit: niceyaml.LimitError{Kind: niceyaml.LimitBytes, Max: 21},
 		},
-		// The rename makes the 20 bytes of the document two bytes longer, so
-		// the edit of the document fails, and the error binds at the site
-		// of the root.
+		// The rename makes the 20 bytes of the document two bytes longer,
+		// so the edit of the document fails, and the error binds at the
+		// site of the root.
 		"new text past the document byte limit": {
 			opts:      configOptions(),
 			limit:     niceyaml.WithDocumentByteLimit(21),
 			want:      "config/config.yaml:1:1: $: document is larger than 21 bytes",
 			wantLimit: niceyaml.LimitError{Kind: niceyaml.LimitDocumentBytes, Max: 21},
 		},
-		// Each rename makes the 44 bytes of the file two bytes longer, so the
-		// edit of each document keeps the limit, and the file does not.
+		// Each rename makes the 44 bytes of the file two bytes longer, so
+		// the edit of each document keeps the limit, and the file does
+		// not.
 		"new texts of two documents that together pass the byte limit": {
 			opts:      configOptions(),
 			limit:     niceyaml.WithByteLimit(46),
@@ -1010,9 +1013,9 @@ func TestRegistry_PlanMigration_Limits(t *testing.T) {
 				)),
 			},
 			limit: niceyaml.WithDepthLimit(2),
-			// The level past the limit lies in a value that the Set created
-			// inside the mapping that it wrote over the port. So the problem
-			// binds at the key of that mapping (fix25 P78).
+			// The level past the limit lies in a value that the Set
+			// created inside the mapping that it wrote over the port. So
+			// the problem binds at the key of that mapping (fix25 P78).
 			want:      "config/config.yaml:2:1: $.port: document nests more than 2 levels",
 			wantLimit: niceyaml.LimitError{Kind: niceyaml.LimitDepth, Max: 2},
 		},
@@ -1147,7 +1150,8 @@ func TestPlan_Files(t *testing.T) {
 	require.NoError(t, plan.Err())
 	require.Len(t, plan.Files(), 2)
 
-	// A caller that filters the slice in place keeps the files of the plan.
+	// A caller that filters the slice in place keeps the files of the
+	// plan.
 	shown := slices.DeleteFunc(plan.Files(), func(f *manifest.PlanFile) bool {
 		return filepath.Base(f.Source().Name()) != "menu.yaml"
 	})
@@ -1406,7 +1410,8 @@ func TestPlanFile_Documents(t *testing.T) {
 			},
 		},
 		"version names without a group": {
-			// The header names the versions as "version 1" and "version 2".
+			// The header names the versions as "version 1" and "version
+			// 2".
 			opts:  configOptions(),
 			files: map[string]string{"config.yaml": stringtest.LinesLF("version: 1", "port: 80")},
 			want:  []manifest.PlanDocument{{Kind: "Config", From: "1", To: "2"}},
@@ -1523,8 +1528,8 @@ func TestPlanFile_After(t *testing.T) {
 	files := map[string]string{"drink.yaml": drinkDoc + stringtest.LinesLF("  color: red", "  size: S")}
 
 	tcs := map[string]struct {
-		// In returns the input of files and the name that messages give the
-		// file.
+		// In returns the input of files and the name that messages give
+		// the file.
 		in func(t *testing.T) (input.Input, string)
 		// Hint reports whether the removal carries the migrate hint.
 		hint bool
@@ -1583,8 +1588,8 @@ func TestPlanFile_After_CommentsBetweenDocuments(t *testing.T) {
 	t.Parallel()
 
 	// Each file holds documents of [configOptions], whose version 2
-	// renames port to listen. The comment lines before a "---" header
-	// stay where they are, once, whichever of the documents around them
+	// renames port to listen. The comment lines before a "---" header stay
+	// where they are, once, whichever of the documents around them
 	// migrates.
 	tcs := map[string]struct {
 		text string

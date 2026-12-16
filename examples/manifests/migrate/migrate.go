@@ -50,9 +50,9 @@ var (
 			manifest.NameField(paths.Doc().Child("metadata", "name")),
 			// Documents of v1beta1 write the kind as Dish, its old name.
 			manifest.Version("cafe.jacobcolvin.com/v1beta1", manifest.KindName("Dish")),
-			// A rewrite writes the last version. An older version that carries
-			// manifest.Written keeps rewrites there while users might go back
-			// to a release that does not read the last one.
+			// A rewrite writes the last version. An older version that
+			// carries manifest.Written keeps rewrites there while users
+			// might go back to a release that does not read the last one.
 			manifest.Version("cafe.jacobcolvin.com/v1",
 				manifest.Schema(schema.FileFS(files, "menu-item.v1.json")),
 				manifest.Migrate(spec.Child("diet"), func(_ context.Context, n *edit.Node) error {
@@ -61,8 +61,8 @@ var (
 				// Each step sees the edits of the steps before it, so
 				// dietaryList finds the value under its new key.
 				manifest.Migrate(spec.Child("dietary"), dietaryList),
-				// A load warns about each value that a step removes, and the
-				// reason of the step becomes a detail of the warning.
+				// A load warns about each value that a step removes, and
+				// the reason of the step becomes a detail of the warning.
 				manifest.Migrate(spec.Child("color"), func(_ context.Context, n *edit.Node) error {
 					return n.Remove(edit.WithReason("the theme sets the menu colors"))
 				}),
@@ -72,20 +72,20 @@ var (
 )
 
 func main() {
-	// Ctrl-C and a closed pipe, such as the one that head leaves when it has
-	// read enough, each cancel ctx instead of ending the process. The next
-	// call that takes ctx then fails, and the deferred cleanup removes the
-	// copy.
+	// Ctrl-C and a closed pipe, such as the one that head leaves when it
+	// has read enough, each cancel ctx instead of ending the process. The
+	// next call that takes ctx then fails, and the deferred cleanup
+	// removes the copy.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGPIPE)
 	defer stop()
 
 	p := printer.New()
 
-	// The default writer of Apply rewrites only the files that a Path input
-	// reads from disk. The program thus works on a copy of its embedded
-	// files. Each message names a file by the path that the input gives, so
-	// the program loads relative paths from inside the copy, and no message
-	// names the temporary directory.
+	// The default writer of Apply rewrites only the files that a Path
+	// input reads from disk. The program thus works on a copy of its
+	// embedded files. Each message names a file by the path that the input
+	// gives, so the program loads relative paths from inside the copy, and
+	// no message names the temporary directory.
 	leave, err := enterCopy(files)
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -126,9 +126,9 @@ func main() {
 	fmt.Println("\nPlan the rewrite:")
 
 	// A plan runs the checks of a load and computes the new text of each
-	// file, but it does not write a file. PlanMigration returns the problems
-	// of the plan as its error beside the plan, so a nil plan alone stops the
-	// example.
+	// file, but it does not write a file. PlanMigration returns the
+	// problems of the plan as its error beside the plan, so a nil plan
+	// alone stops the example.
 	plan, err := registry.PlanMigration(ctx, input.Path("config"))
 	if plan == nil {
 		lipgloss.Println(p.PrintError(err))
@@ -156,9 +156,9 @@ func main() {
 
 	fmt.Println("\nApply the plan:")
 
-	// Apply continues past each file that it cannot write, such as one that
-	// changed after the plan read it. Its error names each such file and
-	// each problem that remains in the files.
+	// Apply continues past each file that it cannot write, such as one
+	// that changed after the plan read it. Its error names each such file
+	// and each problem that remains in the files.
 	res, err := plan.Apply(ctx)
 	fmt.Println(res.Summary())
 
@@ -196,7 +196,8 @@ func dietaryList(ctx context.Context, n *edit.Node) error {
 	return n.Set(ctx, []string{value}, edit.Flow())
 }
 
-// listMenu prints each item of set with the version that its file declares.
+// listMenu prints each item of set with the version that its file
+// declares.
 func listMenu(set *manifest.Set) {
 	for item := range set.All[MenuItem]() {
 		dietary := fmt.Sprint(item.Value.Spec.Dietary)

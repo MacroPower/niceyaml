@@ -33,8 +33,8 @@ type docState struct {
 	// it. It is doc itself, unless the document migrated or startWork
 	// built a copy.
 	work *niceyaml.Node
-	// The name, when the document reached the layout of the current version
-	// with a name that is a non-empty string.
+	// The name, when the document reached the layout of the current
+	// version with a name that is a non-empty string.
 	name string
 	// The text of the document at the written version, for a document that
 	// declares an older version and passed the steps up to it.
@@ -157,8 +157,8 @@ func (d *docState) warn(w error) {
 
 // report adds the problems of the document to the report of the load. The
 // load reads some documents as a kind that they do not name, or as the
-// unversioned layout of the kind that they name. The first error of such
-// a document carries the details of that choice.
+// unversioned layout of the kind that they name. The first error of such a
+// document carries the details of that choice.
 //
 // A plan sets migrated for a document that it rewrites. The report then
 // leaves out the warnings that the rewrite clears. These are the
@@ -197,8 +197,8 @@ func (d *docState) report(migrated bool) {
 	}
 }
 
-// rewritable reports whether a rewrite can write the file of the
-// document, so a problem that a rewrite clears carries the migrate hint.
+// rewritable reports whether a rewrite can write the file of the document,
+// so a problem that a rewrite clears carries the migrate hint.
 func (d *docState) rewritable() bool {
 	return d.f.target.kind == inputhook.Disk && !d.f.target.outside
 }
@@ -643,14 +643,14 @@ func detailsOf(texts []string) []error {
 // whether it passed. A version without a schema passes. The check sees
 // each type field that [Registry.schemaFields] does not hide, with the
 // names of v. It does not see any other type field that the working copy
-// writes in place, because [schema.Schema.WithoutFields] removes the
-// field from the value that the schema reads. A schema with a type field
-// that the registry is unsure about fails the document without a check.
-// On the unversioned layout, such a schema fails only a document that
-// writes the field. The check of every other document sees the same value
-// whether or not the schema reads the field. Each problem of the
-// check takes detail as its last detail, when detail is not nil. Only the
-// schema of the current version reports deprecations.
+// writes in place, because [schema.Schema.WithoutFields] removes the field
+// from the value that the schema reads. A schema with a type field that
+// the registry is unsure about fails the document without a check. On the
+// unversioned layout, such a schema fails only a document that writes the
+// field. The check of every other document sees the same value whether or
+// not the schema reads the field. Each problem of the check takes detail
+// as its last detail, when detail is not nil. Only the schema of the
+// current version reports deprecations.
 func (d *docState) checkSchema(ctx context.Context, v *versionEntry, detail error) bool {
 	if !v.cfg.hasSchema {
 		return true
@@ -732,8 +732,8 @@ func (d *docState) checkSchema(ctx context.Context, v *versionEntry, detail erro
 // the way that decodes itself sees the type fields too, so the decode
 // fails when that value rejects them. By default, the decode rejects every
 // other key that the Go type does not declare. A
-// [niceyaml.WithUnknownFields] among the decode options of the registry
-// or the kind replaces that mode.
+// [niceyaml.WithUnknownFields] among the decode options of the registry or
+// the kind replaces that mode.
 func (d *docState) decode(ctx context.Context) bool {
 	reg := d.l.reg
 	entry := d.route.kind
@@ -785,8 +785,8 @@ func (d *docState) readName(ctx context.Context) {
 	}
 }
 
-// checkName reports whether the document holds a name, when its kind has
-// a [NameField], and adds the problem of one that does not.
+// checkName reports whether the document holds a name, when its kind has a
+// [NameField], and adds the problem of one that does not.
 func (d *docState) checkName() bool {
 	kc := &d.route.kind.kind.cfg
 	if !kc.hasNameField {
@@ -844,10 +844,10 @@ func (b *objectBinder) bind(err error) error {
 
 // leftOut returns err, an error bound in the document, with a detail on
 // each problem at a field that the document leaves out. It returns err as
-// it is when it does not add a detail. To build the detail, leftOut
-// walks the path of the problem and names the first key that the document
-// lacks. The check that reported the problem read the decoded value, so
-// the detail also says that the field holds its default.
+// it is when it does not add a detail. To build the detail, leftOut walks
+// the path of the problem and names the first key that the document lacks.
+// The check that reported the problem read the decoded value, so the
+// detail also says that the field holds its default.
 func (b *objectBinder) leftOut(err error) error {
 	if err == nil {
 		return nil

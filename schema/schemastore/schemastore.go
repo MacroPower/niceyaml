@@ -37,20 +37,21 @@ var (
 
 	// ErrNoCatalogMatch indicates that the file path of the document does
 	// not match any catalog entry. It wraps [schema.ErrNoMatch], so a
-	// [go.jacobcolvin.com/niceyaml/schema.Registry] moves on to the
-	// next resolver.
+	// [go.jacobcolvin.com/niceyaml/schema.Registry] moves on to the next
+	// resolver.
 	ErrNoCatalogMatch = fmt.Errorf("%w: no catalog entry matches", schema.ErrNoMatch)
 
 	// The extglobRE pattern detects an extglob group, such as the
-	// "!(config)" in "**/.github/ISSUE_TEMPLATE/!(config).yml". The matcher
-	// does not implement extglob and reads such a group as literal text.
+	// "!(config)" in "**/.github/ISSUE_TEMPLATE/!(config).yml". The
+	// matcher does not implement extglob and reads such a group as literal
+	// text.
 	extglobRE = regexp.MustCompile(`[?*+@!]\(`)
 
-	// The nonYAMLExtensions map holds the file extensions of formats that a
-	// YAML parser rejects, such as TOML and JSON with comments. The catalog
-	// lists many YAML and JSON formats under extensions of their own, such
-	// as CITATION.cff and *.sublime-syntax. So the store drops only the
-	// patterns for these extensions.
+	// The nonYAMLExtensions map holds the file extensions of formats that
+	// a YAML parser rejects, such as TOML and JSON with comments. The
+	// catalog lists many YAML and JSON formats under extensions of their
+	// own, such as CITATION.cff and *.sublime-syntax. So the store drops
+	// only the patterns for these extensions.
 	nonYAMLExtensions = map[string]bool{
 		"cjs": true, "cts": true, "ini": true, "js": true,
 		"json5": true, "jsonc": true, "mjs": true, "mts": true,
@@ -72,8 +73,8 @@ var (
 //	store := schemastore.New(schemastore.WithCatalog(schema.Embedded(data)))
 //
 // A Catalog holds every entry as the catalog lists it. The store drops
-// some entries and patterns when it loads the catalog, and
-// [Store.Entries] returns what the store matches against.
+// some entries and patterns when it loads the catalog, and [Store.Entries]
+// returns what the store matches against.
 type Catalog struct {
 	Schemas []CatalogEntry `json:"schemas"`
 }
@@ -92,13 +93,13 @@ type CatalogEntry struct {
 	// patterns, so the slice might be shorter than the one in the catalog.
 	// It drops the patterns for formats that are not YAML, such as *.toml
 	// and *.jsonc. It drops the patterns that hold an extglob group, such
-	// as "!(config).yml". It also drops the patterns whose braces expand to
-	// too many patterns or take too much work to expand.
+	// as "!(config).yml". It also drops the patterns whose braces expand
+	// to too many patterns or take too much work to expand.
 	FileMatch []string `json:"fileMatch"`
 
 	// The globs field holds FileMatch prepared for matching. The store
-	// prepares it once per catalog load, so a lookup does not rewrite every
-	// pattern in the catalog.
+	// prepares it once per catalog load, so a lookup does not rewrite
+	// every pattern in the catalog.
 	globs filepaths.AnyDepthPatterns
 }
 
@@ -108,9 +109,8 @@ type CatalogEntry struct {
 // fetches that URL with the client that
 // [go.jacobcolvin.com/niceyaml/schema.WithHTTPClient] gave the registry,
 // or with the loader of [go.jacobcolvin.com/niceyaml/schema.WithLoader]
-// whose prefix covers the URL.
-// The store's own client, refresh timeout, and load limit apply only to
-// the catalog, which [WithCatalog] names.
+// whose prefix covers the URL. The store's own client, refresh timeout,
+// and load limit apply only to the catalog, which [WithCatalog] names.
 //
 // The store fetches the catalog on the first lookup and caches it for the
 // configured time to live (TTL). After the cache expires, the next lookup
@@ -123,17 +123,17 @@ type CatalogEntry struct {
 // [Store.Entries] loads the catalog as a lookup does, so a program can
 // call it at startup to fetch the catalog before the first document.
 // [Store.Refresh] fetches the catalog at once and reports the error of
-// each failed fetch. Lookups report that error only before any catalog
-// has loaded.
+// each failed fetch. Lookups report that error only before any catalog has
+// loaded.
 //
 // The TTL covers only the catalog. By default the registry keeps each
 // schema that it fetched for an entry, even after a refresh of the
 // catalog. A long-running program gives the registry
-// [go.jacobcolvin.com/niceyaml/schema.WithRefreshAfter]. The registry
-// then fetches each schema again after that interval, with the documents
-// that its $refs name. When the fetch fails, the registry serves the copy
-// that it holds, as the store serves the previous catalog. A client with
-// a caching Transport, from
+// [go.jacobcolvin.com/niceyaml/schema.WithRefreshAfter]. The registry then
+// fetches each schema again after that interval, with the documents that
+// its $refs name. When the fetch fails, the registry serves the copy that
+// it holds, as the store serves the previous catalog. A client with a
+// caching Transport, from
 // [go.jacobcolvin.com/niceyaml/schema.WithHTTPClient], turns each such
 // fetch into a conditional request.
 //
@@ -149,8 +149,8 @@ type CatalogEntry struct {
 // [schema.WithResolvers]. [ErrFetchCatalog] does not wrap
 // [schema.ErrNoMatch]. So until a catalog has loaded, the registry stops
 // at the store and does not try the resolvers after it. Place the store
-// after every resolver that should still apply without the catalog.
-// Create instances with [New].
+// after every resolver that should still apply without the catalog. Create
+// instances with [New].
 //
 // Example:
 //
@@ -204,9 +204,9 @@ type config struct {
 // catalog. The bytes of the Ref hold a [Catalog] in JSON.
 //
 // The default is the Ref of [schema.URL] for
-// "https://www.schemastore.org/api/json/catalog.json". The store loads
-// the catalog as [schema.Registry.Load] does, in a registry of its own.
-// That registry fetches a Ref from [schema.URL] with the client of
+// "https://www.schemastore.org/api/json/catalog.json". The store loads the
+// catalog as [schema.Registry.Load] does, in a registry of its own. That
+// registry fetches a Ref from [schema.URL] with the client of
 // [WithHTTPClient], and it reads a file or a URL within the limit of
 // [WithLoadLimit]. It reads every file that a Ref from [schema.File]
 // names. The registry that the store serves does not take part, so its
@@ -215,10 +215,10 @@ type config struct {
 //
 // The store loads the Ref again each time the cache TTL expires, so a Ref
 // from [schema.File] or [schema.Loadable] can supply a catalog that
-// changes. The registry of the store keeps nothing by key, and it runs
-// the load of a Ref from [schema.Loadable] on each load of the catalog.
-// So the load of a Ref that names the catalog can return different bytes
-// each time it runs, unlike the load of a Ref that names a schema:
+// changes. The registry of the store keeps nothing by key, and it runs the
+// load of a Ref from [schema.Loadable] on each load of the catalog. So the
+// load of a Ref that names the catalog can return different bytes each
+// time it runs, unlike the load of a Ref that names a schema:
 //
 //	//go:embed catalog.json
 //	var catalogJSON []byte
@@ -260,11 +260,11 @@ func WithCatalog(ref schema.Ref) Option {
 	}
 }
 
-// WithHTTPClient is an [Option] that sets a custom HTTP client for fetching
-// the catalog, when [WithCatalog] names it with a [schema.URL]. A nil
-// client keeps the default, [http.DefaultClient]. The
-// registry fetches the schemas that the catalog names with its own client,
-// from [go.jacobcolvin.com/niceyaml/schema.WithHTTPClient].
+// WithHTTPClient is an [Option] that sets a custom HTTP client for
+// fetching the catalog, when [WithCatalog] names it with a [schema.URL]. A
+// nil client keeps the default, [http.DefaultClient]. The registry fetches
+// the schemas that the catalog names with its own client, from
+// [go.jacobcolvin.com/niceyaml/schema.WithHTTPClient].
 func WithHTTPClient(client *http.Client) Option {
 	return func(c *config) {
 		if client != nil {
@@ -308,10 +308,10 @@ func WithRefreshTimeout(timeout time.Duration) Option {
 // WithRetryAfter is an [Option] that sets how long the store waits after a
 // failed catalog fetch before it tries again.
 //
-// Until the interval passes, lookups do not load the catalog. They
-// use the previous catalog when one exists, and otherwise report
-// [ErrFetchCatalog] with the last fetch error. The interval does not
-// apply to [Store.Refresh], which fetches at once.
+// Until the interval passes, lookups do not load the catalog. They use the
+// previous catalog when one exists, and otherwise report [ErrFetchCatalog]
+// with the last fetch error. The interval does not apply to
+// [Store.Refresh], which fetches at once.
 //
 // The default is 1 minute. An interval of zero or less keeps the default,
 // so the store does not retry on every lookup.
@@ -335,10 +335,10 @@ func WithRetryAfter(interval time.Duration) Option {
 // The limit covers only the catalog. The registry reads each schema that
 // the catalog names within the limit of [schema.WithLoadLimit].
 //
-// The default is [schema.DefaultLoadLimit]. [niceyaml.NoLimit] removes
-// it, so the store reads a catalog of any size. A limit of zero or less
-// keeps the limit as it is, as [WithRetryAfter] keeps its interval. Given
-// more than once, the last option with a positive limit wins.
+// The default is [schema.DefaultLoadLimit]. [niceyaml.NoLimit] removes it,
+// so the store reads a catalog of any size. A limit of zero or less keeps
+// the limit as it is, as [WithRetryAfter] keeps its interval. Given more
+// than once, the last option with a positive limit wins.
 func WithLoadLimit(n int) Option {
 	return func(c *config) {
 		if n > 0 {
@@ -347,10 +347,11 @@ func WithLoadLimit(n int) Option {
 	}
 }
 
-// WithFilter is an [Option] that sets a filter function for catalog entries.
+// WithFilter is an [Option] that sets a filter function for catalog
+// entries.
 //
-// The store matches only the entries for which the filter returns true.
-// It calls the filter during catalog refresh, so the filter should avoid
+// The store matches only the entries for which the filter returns true. It
+// calls the filter during catalog refresh, so the filter should avoid
 // expensive or stateful operations. A panic or a call to [runtime.Goexit]
 // in the filter repeats in each call that waits for the refresh. Lookups,
 // [Store.Entries], and [Store.Refresh] all wait for it.
@@ -371,8 +372,7 @@ func WithFilter(fn func(CatalogEntry) bool) Option {
 //
 // New does not perform I/O. The store fetches the catalog on the first
 // lookup, or on the first call to [Store.Entries] or [Store.Refresh], and
-// caches it for the configured TTL. Pass options to configure
-// the store:
+// caches it for the configured TTL. Pass options to configure the store:
 //
 //	store := schemastore.New(
 //	    schemastore.WithCacheTTL(1 * time.Hour),
@@ -426,17 +426,17 @@ func (s *Store) Resolve(ctx context.Context, doc *niceyaml.Node) (schema.Ref, er
 // its directories matches. A pattern such as ".github/workflows/*.yml"
 // matches ".github/workflows/ci.yml" read from the root of a project file
 // system, an upload, or a blob of a repository. It does not match "ci.yml"
-// alone, whatever the working directory is. A file on disk should carry
-// an absolute path, which [niceyaml.NewSourceFromFile] sets. A caller that
-// knows the directory a relative path leads from passes
-// filepath.Join(dir, path) to FindMatch, or sets an absolute path with
+// alone, whatever the working directory is. A file on disk should carry an
+// absolute path, which [niceyaml.NewSourceFromFile] sets. A caller that
+// knows the directory a relative path leads from passes filepath.Join(dir,
+// path) to FindMatch, or sets an absolute path with
 // [niceyaml.WithFilePath].
 //
 // When several entries match, FindMatch returns the one whose matching
 // pattern spells out the most characters of the names in the path.
-// Separators and wildcards do not count. So "**/.moon/tasks/**/*.yml"
-// wins over "**/tasks/*.yml" for ".moon/tasks/node.yml". Among entries
-// that tie, the one listed first in the catalog wins.
+// Separators and wildcards do not count. So "**/.moon/tasks/**/*.yml" wins
+// over "**/tasks/*.yml" for ".moon/tasks/node.yml". Among entries that
+// tie, the one listed first in the catalog wins.
 //
 // The returned entry owns its FileMatch patterns, so a write to them does
 // not change the cached catalog.
@@ -514,11 +514,11 @@ func (s *Store) Entries(ctx context.Context) ([]CatalogEntry, error) {
 // catalog and restarts the TTL.
 //
 // Refresh returns the error of the fetch wrapped in [ErrFetchCatalog],
-// even when the store keeps an earlier catalog in use. Lookups still
-// match against that earlier catalog. So a long-running service can call
-// Refresh on a ticker and log the error to learn that its catalog went
-// stale. Refresh does not wait out the retry interval, so the ticker sets
-// how often the store loads the catalog.
+// even when the store keeps an earlier catalog in use. Lookups still match
+// against that earlier catalog. So a long-running service can call Refresh
+// on a ticker and log the error to learn that its catalog went stale.
+// Refresh does not wait out the retry interval, so the ticker sets how
+// often the store loads the catalog.
 //
 // When ctx ends before the fetch finishes, Refresh returns
 // [ErrFetchCatalog] wrapping the error of ctx, and the fetch keeps
@@ -527,8 +527,8 @@ func (s *Store) Entries(ctx context.Context) ([]CatalogEntry, error) {
 //
 // Refresh raises a panic or a call to [runtime.Goexit] from the fetch
 // again in its caller, such as one in the function of [WithFilter]. A
-// service that calls Refresh on a goroutine of its own must recover such
-// a panic there to keep running.
+// service that calls Refresh on a goroutine of its own must recover such a
+// panic there to keep running.
 func (s *Store) Refresh(ctx context.Context) error {
 	err := ctx.Err()
 	if err == nil {
@@ -583,8 +583,8 @@ type matchMemo struct {
 
 // answers reports whether m holds the scan of path against entries. Each
 // catalog load builds a new slice, and m keeps its own slice alive, so a
-// later load cannot reuse its address. An empty catalog does not match
-// any path, so any two empty loads give the same outcome.
+// later load cannot reuse its address. An empty catalog does not match any
+// path, so any two empty loads give the same outcome.
 func (m *matchMemo) answers(entries []CatalogEntry, path string) bool {
 	return m != nil && m.path == path && len(m.entries) == len(entries) &&
 		(len(entries) == 0 || &m.entries[0] == &entries[0])
@@ -662,8 +662,8 @@ func (s *Store) join(ctx context.Context) (*fetchCall, []CatalogEntry, error) {
 		return nil, entries, err
 
 	case loaded && s.inflight != nil:
-		// Another lookup is refreshing the catalog, so use the previous one
-		// rather than wait for the request.
+		// Another lookup is refreshing the catalog, so use the previous
+		// one rather than wait for the request.
 		return nil, s.entries, nil
 	}
 
@@ -770,13 +770,15 @@ func (s *Store) fetch(ctx context.Context) ([]CatalogEntry, error) {
 	}
 
 	// A body with no schemas array, such as null or an error object,
-	// decodes without error, so fetch rejects it here. The store then keeps
-	// the previous catalog rather than replacing it with an empty one.
+	// decodes without error, so fetch rejects it here. The store then
+	// keeps the previous catalog rather than replacing it with an empty
+	// one.
 	if catalog.Schemas == nil {
 		return nil, fmt.Errorf("parse catalog from %s: no schemas array", s.catalogRef.Name())
 	}
 
-	// Prefilter entries to those with supported patterns that pass the filter.
+	// Prefilter entries to those with supported patterns that pass the
+	// filter.
 	return s.filterAndNormalizeEntries(catalog.Schemas), nil
 }
 
@@ -784,13 +786,13 @@ func (s *Store) fetch(ctx context.Context) ([]CatalogEntry, error) {
 // error of [schema.Registry.Load]. The [*schema.LoadError] of err calls
 // the catalog a schema, so loadError drops it and keeps its cause. The
 // registry reads a File Ref and fetches a URL Ref with errors that name
-// the file or URL already. Each such error is a [*schema.FetchError] or
-// an [*httpfetch.URLError] that the registry does not wrap. So loadError
+// the file or URL already. Each such error is a [*schema.FetchError] or an
+// [*httpfetch.URLError] that the registry does not wrap. So loadError
 // returns a cause of either type as it is. Any other cause gets "load
-// catalog" and the name of the Ref. When the Ref does not have a name,
-// the cause gets only "load catalog". A cause that wraps one of the two
-// types gets the prefix too. So the error of a Loadable names the
-// catalog even when it wraps the error of another registry.
+// catalog" and the name of the Ref. When the Ref does not have a name, the
+// cause gets only "load catalog". A cause that wraps one of the two types
+// gets the prefix too. So the error of a Loadable names the catalog even
+// when it wraps the error of another registry.
 func (s *Store) loadError(err error) error {
 	if loadErr, ok := errors.AsType[*schema.LoadError](err); ok {
 		err = loadErr.Err
@@ -820,11 +822,11 @@ func (s *Store) filterAndNormalizeEntries(schemas []CatalogEntry) []CatalogEntry
 	entries := make([]CatalogEntry, 0, len(schemas))
 
 	for _, entry := range schemas {
-		// Skip entries without an HTTP or HTTPS scheme, which the
-		// registry cannot fetch. A file:// URL would name a schema the
-		// registry serves only when a File Ref cached it first. An entry
-		// with an HTTP URL that does not parse stays, so its lookup fails
-		// with the parse error rather than falling through.
+		// Skip entries without an HTTP or HTTPS scheme, which the registry
+		// cannot fetch. A file:// URL would name a schema the registry
+		// serves only when a File Ref cached it first. An entry with an
+		// HTTP URL that does not parse stays, so its lookup fails with the
+		// parse error rather than falling through.
 		if !httpfetch.IsHTTPURL(entry.URL) {
 			continue
 		}
@@ -858,14 +860,14 @@ func (s *Store) filterAndNormalizeEntries(schemas []CatalogEntry) []CatalogEntry
 // filterSupportedPatterns returns the patterns that can match a YAML or
 // JSON file, because JSON is a valid subset of YAML. It drops the patterns
 // that hold an extglob group. It also drops the patterns whose last
-// segment carries the literal extension of a format that is not YAML,
-// such as "*.toml" or ".eslintrc.jsonc". It drops the patterns for which
+// segment carries the literal extension of a format that is not YAML, such
+// as "*.toml" or ".eslintrc.jsonc". It drops the patterns for which
 // [filepaths.ExpandBraces] returns [filepaths.ErrBraceLimit] too, because
 // [filepaths.NewAnyDepthPatterns] drops them from matching anyway.
 //
-// It keeps every other pattern. A pattern with brace alternatives, such
-// as "*.{toml,yaml}", counts when any of its alternatives can match a
-// YAML file. It reads an exclusion without its leading "!", as
+// It keeps every other pattern. A pattern with brace alternatives, such as
+// "*.{toml,yaml}", counts when any of its alternatives can match a YAML
+// file. It reads an exclusion without its leading "!", as
 // [filepaths.NewAnyDepthPatterns] does, so the "!" cannot push the braces
 // of an exclusion past the limit.
 //
@@ -895,8 +897,8 @@ func filterSupportedPatterns(patterns []string) []string {
 }
 
 // canMatchYAML reports whether pattern can match a YAML or JSON file, in
-// any letter case. It reports false only when the last segment ends in
-// the literal extension of a format that is not YAML, such as ".toml". It
+// any letter case. It reports false only when the last segment ends in the
+// literal extension of a format that is not YAML, such as ".toml". It
 // reports true for a wildcard extension, as in "azure-pipelines*.y*ml",
 // and for a name without an extension, such as ".clang-format". It also
 // reports true for the extension of another YAML format, such as

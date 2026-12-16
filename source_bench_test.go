@@ -181,8 +181,8 @@ func BenchmarkSourceBind_ManyDocuments(b *testing.B) {
 	}
 
 	for _, sz := range sizes {
-		// Each document spans three lines, and the error joins one
-		// finding per line, as a line-oriented lint reports them.
+		// Each document spans three lines, and the error joins one finding
+		// per line, as a line-oriented lint reports them.
 		source := niceyaml.NewSourceFromString(
 			strings.Repeat(stringtest.LinesLF("---", "a: 1", "b: 2"), sz.docs),
 			yamltest.NoSizeLimits()...,
@@ -245,9 +245,9 @@ func BenchmarkSource_File_ManyDocuments(b *testing.B) {
 }
 
 func BenchmarkSource_File_ManyFailingDocuments(b *testing.B) {
-	// Each document fails to parse, so the snippet of each error reads
-	// the tokens around it. A document of the tab case ends a token with
-	// the tab that opens the next line.
+	// Each document fails to parse, so the snippet of each error reads the
+	// tokens around it. A document of the tab case ends a token with the
+	// tab that opens the next line.
 	docs := map[string]string{
 		"nested_value": stringtest.JoinLF("---", "a: b: c"),
 		"tab_tail":     stringtest.JoinLF("---", "a: |", "\tb", "\tc"),

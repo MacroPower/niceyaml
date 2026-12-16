@@ -149,10 +149,10 @@ func BenchmarkFullDiffSource_WorstCase(b *testing.B) {
 func BenchmarkFullDiffSource_NearIdentical(b *testing.B) {
 	// A watched file that changes one line at a time diffs two
 	// near-identical revisions. Two edits far apart leave almost the whole
-	// file between the shared start and end. A changed line appears in only
-	// one input, so the search leaves it out and finds nothing to walk. Two
-	// lines that swap places stay in both inputs, so the search walks the
-	// whole file with only a few edits.
+	// file between the shared start and end. A changed line appears in
+	// only one input, so the search leaves it out and finds nothing to
+	// walk. Two lines that swap places stay in both inputs, so the search
+	// walks the whole file with only a few edits.
 	const size = 20000
 
 	yamlA := yamltest.GenerateYAML(size)

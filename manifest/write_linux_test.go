@@ -57,14 +57,16 @@ func TestPlan_Apply_Unkept(t *testing.T) {
 			change: func(t *testing.T, path string) {
 				t.Helper()
 
-				// The child process does not own the file after the chown, so
-				// the mode lets every user write it. The chmod comes first
-				// because the test might not own the file afterward either.
+				// The child process does not own the file after the chown,
+				// so the mode lets every user write it. The chmod comes
+				// first because the test might not own the file afterward
+				// either.
 				require.NoError(t, os.Chmod(path, 0o666))
 
-				// The new owner is never the user of the process. The system
-				// lets every process give a file the owner that the file
-				// already has, so that chown changes nothing and succeeds.
+				// The new owner is never the user of the process. The
+				// system lets every process give a file the owner that the
+				// file already has, so that chown changes nothing and
+				// succeeds.
 				//
 				// The system refuses the chown with EPERM when the process
 				// lacks the CAP_CHOWN capability, which every user other
@@ -131,10 +133,11 @@ func TestPlan_Apply_Unkept(t *testing.T) {
 			dir := t.TempDir()
 
 			// Each case expects every new file to get the group of the
-			// process. A directory with the setgid bit gives a new file its
-			// own group instead. So does every directory on a file system
-			// with the grpid mount option. A temporary directory can be such
-			// a directory, so the test gives it the group of the process.
+			// process. A directory with the setgid bit gives a new file
+			// its own group instead. So does every directory on a file
+			// system with the grpid mount option. A temporary directory
+			// can be such a directory, so the test gives it the group of
+			// the process.
 			//
 			// The system refuses the chown with EINVAL when the user
 			// namespace of the test does not map the group of the process.
@@ -230,10 +233,10 @@ func giveOtherGroup(t *testing.T, path string) {
 		}
 
 		// A user namespace that does not map a group of the process
-		// reports that group as the overflow group. The system refuses
-		// the overflow group with EINVAL when the namespace does not map
-		// it. Otherwise the process is not in the group that the ID
-		// names, and the system refuses it with EPERM.
+		// reports that group as the overflow group. The system refuses the
+		// overflow group with EINVAL when the namespace does not map it.
+		// Otherwise the process is not in the group that the ID names, and
+		// the system refuses it with EPERM.
 		err := os.Chown(path, -1, gid)
 		if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.EPERM) {
 			continue
@@ -247,8 +250,8 @@ func giveOtherGroup(t *testing.T, path string) {
 	t.Skip("the system does not let the process give the file another group")
 }
 
-// mapsUser reports whether the user namespace of the process maps the
-// user uid.
+// mapsUser reports whether the user namespace of the process maps the user
+// uid.
 func mapsUser(t *testing.T, uid int) bool {
 	t.Helper()
 

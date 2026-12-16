@@ -28,18 +28,18 @@ const (
 	documentMarkerMessage = "found unexpected document separator"
 )
 
-// FaultPlace returns the place of the fault of tk when the fault lies right
-// after the end of its Origin. It returns nil for every other token.
+// FaultPlace returns the place of the fault of tk when the fault lies
+// right after the end of its Origin. It returns nil for every other token.
 //
 // Tokenize places each token at the rune where its text starts, invalid
 // tokens too. For some of them, the scanner finds the fault in the rune
 // right after the Origin. A bad escape or a "---" or "..." marker inside a
-// quoted scalar gives such a token. In "a: \"xyz \\q\"", the Origin of
-// the token ends with the backslash, and the fault is the "q". FaultPlace
+// quoted scalar gives such a token. In "a: \"xyz \\q\"", the Origin of the
+// token ends with the backslash, and the fault is the "q". FaultPlace
 // knows these tokens by their Error. It counts from the Position of tk
 // over its text, as Tokenize counts, so a CRLF moves the place one line.
-// The result names the place where the token after tk starts in the
-// stream of Tokenize.
+// The result names the place where the token after tk starts in the stream
+// of Tokenize.
 func FaultPlace(tk *token.Token) *token.Position {
 	if tk == nil || tk.Position == nil || tk.Type != token.InvalidType || !faultAfterOrigin(tk.Error) {
 		return nil

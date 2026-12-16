@@ -15,9 +15,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// rowSegments joins segs as "kind(text)", with the kind and the columns
-// of each overlay covering a segment in brackets after it. A test thus
-// reads the row at a glance.
+// rowSegments joins segs as "kind(text)", with the kind and the columns of
+// each overlay covering a segment in brackets after it. A test thus reads
+// the row at a glance.
 func rowSegments(segs []line.Segment) string {
 	parts := make([]string, 0, len(segs))
 
@@ -40,8 +40,8 @@ func rowSegments(segs []line.Segment) string {
 }
 
 // newClippedView returns a view of input clipped to cols columns, with an
-// error overlay on each of overlays and the annotations given, all on
-// line i.
+// error overlay on each of overlays and the annotations given, all on line
+// i.
 func newClippedView(input string, i, cols int, overlays []position.Span, annotations ...line.Annotation) *line.View {
 	view := newView(input)
 	view.AddLineOverlay(i, yamltest.ErrorOverlays(overlays...)...)

@@ -139,15 +139,15 @@ func TestGet_ParseError(t *testing.T) {
 	t.Parallel()
 
 	// Get sends no request for a URL that does not parse. Its error is a
-	// URLError that names the URL as Redacted spells it. A password that starts with
-	// "/", "?" or "#" parses, but as an empty port and then a path, query
-	// or fragment, so Get refuses it too. A third slash after the scheme
-	// empties the host and turns the userinfo into a path, so Get refuses
-	// that URL as well.
+	// URLError that names the URL as Redacted spells it. A password that
+	// starts with "/", "?" or "#" parses, but as an empty port and then a
+	// path, query or fragment, so Get refuses it too. A third slash after
+	// the scheme empties the host and turns the userinfo into a path, so
+	// Get refuses that URL as well.
 	tcs := map[string]struct {
 		url string
-		// An empty want stands for the start of an error that names url
-		// as Redacted spells it.
+		// An empty want stands for the start of an error that names url as
+		// Redacted spells it.
 		want string
 	}{
 		"invalid port":                           {url: "https://user:secret@example.com:port/x"},
@@ -208,16 +208,16 @@ func TestGet_ParseError(t *testing.T) {
 			require.True(t, ok, "want a URLError, got %T", err)
 			assert.Equal(t, err.Error(), urlErr.Error())
 
-			// Each password holds "cret", and "s3/cret" also holds "s3", so
-			// no half of a password reaches the error.
+			// Each password holds "cret", and "s3/cret" also holds "s3",
+			// so no half of a password reaches the error.
 			assert.NotContains(t, err.Error(), "s3")
 			assert.NotContains(t, err.Error(), "cret")
 		})
 	}
 }
 
-// refusingClient returns a client that fails the test when a request
-// goes out through it.
+// refusingClient returns a client that fails the test when a request goes
+// out through it.
 func refusingClient(t *testing.T) *http.Client {
 	t.Helper()
 
@@ -232,9 +232,9 @@ func TestGet_RedactsPasswordWithAtSign(t *testing.T) {
 	t.Parallel()
 
 	// A password with an "@" and then "/", "?" or "#" parses as a shorter
-	// password and a host named after the text between them. Get sends
-	// the request as parsed. The transport error names that host, as a
-	// dialer or a DNS lookup does, so Get leaves the error out.
+	// password and a host named after the text between them. Get sends the
+	// request as parsed. The transport error names that host, as a dialer
+	// or a DNS lookup does, so Get leaves the error out.
 	tcs := map[string]string{
 		"slash":               "https://user:p@host.invalid/tail@example.com/s.json",
 		"question mark":       "https://user:p@host.invalid?tail@example.com/s.json",

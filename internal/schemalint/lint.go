@@ -22,8 +22,8 @@ type Finding struct {
 }
 
 // RequiredDeprecated returns a [Finding] for each property that the
-// document both requires and deprecates, as [Doc.Properties] reads them.
-// A user cannot remove such a property, so the user cannot follow the
+// document both requires and deprecates, as [Doc.Properties] reads them. A
+// user cannot remove such a property, so the user cannot follow the
 // warning about it.
 func RequiredDeprecated(d *Doc) []Finding {
 	var out []Finding
@@ -83,10 +83,10 @@ type defaultsKey struct {
 }
 
 // walk reads the value of type t at path, which starts from v, with the
-// schema s. The walk follows properties, items, additionalProperties,
-// and each schema in the chain of s. A pointer reads its target, which
-// starts from the value that the pointer holds, or from the defaults of
-// its type for a nil pointer.
+// schema s. The walk follows properties, items, additionalProperties, and
+// each schema in the chain of s. A pointer reads its target, which starts
+// from the value that the pointer holds, or from the defaults of its type
+// for a nil pointer.
 func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Value, path paths.Path) {
 	for t.Kind() == reflect.Pointer {
 		if v.IsNil() {
@@ -125,9 +125,9 @@ func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Valu
 }
 
 // fields reads each field of v, a struct of type t that the decode reads
-// field by field, with the properties of the schemas of group. It
-// records each field that group requires, that the document replaces
-// whole, and whose default is not zero.
+// field by field, with the properties of the schemas of group. It records
+// each field that group requires, that the document replaces whole, and
+// whose default is not zero.
 func (w *defaultsWalk) fields(group []*jsonschema.Schema, t reflect.Type, v reflect.Value, path paths.Path) {
 	required := map[string]bool{}
 	props := map[string][]*jsonschema.Schema{}
@@ -178,8 +178,8 @@ func (w *defaultsWalk) defaultFinding(path paths.Path, f structField) Finding {
 	return finding
 }
 
-// structField is a field that a decode of a struct reads, with its
-// default at one place.
+// structField is a field that a decode of a struct reads, with its default
+// at one place.
 type structField struct {
 	owner reflect.Type
 	value reflect.Value

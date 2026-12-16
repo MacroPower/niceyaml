@@ -61,10 +61,10 @@ type File struct {
 
 // Result is what a read of an input found.
 type Result struct {
-	// The name that the heading of a report of the read starts with, or
-	// "" when the read has none. It is the path of a lone input.Path or
-	// input.FS input, the name of a lone input.Stdin or input.Reader input,
-	// or the name of a lone Source.
+	// The name that the heading of a report of the read starts with, or ""
+	// when the read has none. It is the path of a lone input.Path or
+	// input.FS input, the name of a lone input.Stdin or input.Reader
+	// input, or the name of a lone Source.
 	Heading string
 	// The files of the read, in load order.
 	Files []File
@@ -74,6 +74,6 @@ type Result struct {
 }
 
 // Read reads the files of in, an input.Input, in load order, as
-// input.Input.Files does. Each Source that it builds takes the type
-// rules ahead of the source options of its input.
+// input.Input.Files does. Each Source that it builds takes the type rules
+// ahead of the source options of its input.
 var Read func(ctx context.Context, in any, rules []niceyaml.TypeRule) (*Result, error)

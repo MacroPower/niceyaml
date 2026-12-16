@@ -13,15 +13,16 @@ import (
 
 // Each of these sentinels names a cause that this package checks, and
 // [errors.Is] finds it in each problem with that cause. A program can thus
-// branch on the cause without reading the message. Every other problem of a
-// load, a plan, or [Plan.Apply] keeps the errors of its own cause:
+// branch on the cause without reading the message. Every other problem of
+// a load, a plan, or [Plan.Apply] keeps the errors of its own cause:
 //
 //   - A document that does not parse matches [niceyaml.ErrSyntax]. A
 //     document past the document byte limit or the depth limit of its
 //     Source does not parse either, but its error matches
 //     [niceyaml.ErrLimit] instead.
-//   - A value that does not decode matches [niceyaml.ErrDecode]. A key that
-//     the Go type does not declare also matches [niceyaml.ErrUnknownField].
+//   - A value that does not decode matches [niceyaml.ErrDecode]. A key
+//     that the Go type does not declare also matches
+//     [niceyaml.ErrUnknownField].
 //   - A value that breaks a schema matches [schema.ErrViolation], and
 //     [errors.As] finds its [*schema.Violation].
 //   - A schema that does not load or compile matches [schema.ErrLoad] or
@@ -44,9 +45,9 @@ import (
 //     example. A step that passes an argument that the edit package does
 //     not take matches [go.jacobcolvin.com/niceyaml/edit.ErrUsage]. A step
 //     that sets a Go value that the engine cannot write matches
-//     [go.jacobcolvin.com/niceyaml/edit.ErrValue]. A step that edits a type
-//     field matches [go.jacobcolvin.com/niceyaml/edit.ErrProtected]. The
-//     author of the step is at fault for those three, so
+//     [go.jacobcolvin.com/niceyaml/edit.ErrValue]. A step that edits a
+//     type field matches [go.jacobcolvin.com/niceyaml/edit.ErrProtected].
+//     The author of the step is at fault for those three, so
 //     [niceyaml.IsInvalid] does not report them.
 //   - An error that a step, a validator, a matcher of [WithIgnore] or
 //     [Claim], or a function of [WithCheck] returns keeps what it matched.
@@ -72,10 +73,11 @@ import (
 //     [ErrUnfollowableDeprecation].
 //   - A default that never applies matches [ErrUnusedDefault].
 //
-// A test can thus accept the rows of one rule and still fail on the others.
+// A test can thus accept the rows of one rule and still fail on the
+// others.
 var (
-	// ErrEncoding indicates a text that is not UTF-8, such as a file with a
-	// byte that UTF-8 does not allow or one in UTF-16. It is
+	// ErrEncoding indicates a text that is not UTF-8, such as a file with
+	// a byte that UTF-8 does not allow or one in UTF-16. It is
 	// [niceyaml.ErrEncoding], which the parse of each Source of a load
 	// returns.
 	ErrEncoding = niceyaml.ErrEncoding
@@ -83,33 +85,33 @@ var (
 	// ErrMissingTypeField indicates a document without a type field that
 	// the load reads to pick its kind or its version, as the Routing
 	// section of the package documentation describes. It also indicates a
-	// type field that is not text, or a scalar that go-yaml's decoder reads
-	// as another string than the text that the document writes, such as
-	// 1.10 as "1.1".
+	// type field that is not text, or a scalar that go-yaml's decoder
+	// reads as another string than the text that the document writes, such
+	// as 1.10 as "1.1".
 	ErrMissingTypeField = errors.New("missing type field")
 
 	// ErrFieldAlias indicates a type field or a name whose path passes
 	// through an alias or a `<<` merge key. It also indicates such a path
 	// through a key that a merge key might bring in from a reference
-	// document. A path through a key whose place a decode reads from another
-	// key of its mapping matches it too, such as 0x10 for 16. So does a path
-	// through a key before a later key that does not decode, such as
-	// "!!bool x", because the decode might read the later key in its place.
-	// A merge key that brings in such a key counts too when the mapping does
-	// not write the key itself.
+	// document. A path through a key whose place a decode reads from
+	// another key of its mapping matches it too, such as 0x10 for 16. So
+	// does a path through a key before a later key that does not decode,
+	// such as "!!bool x", because the decode might read the later key in
+	// its place. A merge key that brings in such a key counts too when the
+	// mapping does not write the key itself.
 	ErrFieldAlias = errors.New("field comes from an alias")
 
 	// ErrMixedLayers indicates the layers of a merged document that write
 	// different text in a type field.
 	ErrMixedLayers = errors.New("layers declare different type fields")
 
-	// ErrSchemaTypeField indicates a schema that might read a type field in
-	// a branch or behind a $ref to another document, on a version without
-	// [SchemaTypeFields]. A load cannot tell whether the check of such a
-	// schema sees the field. It fails each document that declares the
-	// version, and each one that passes through the version on the way to
-	// the current version. The author of the registry is at fault for the
-	// problem, and [Registry.Verify] reports it too.
+	// ErrSchemaTypeField indicates a schema that might read a type field
+	// in a branch or behind a $ref to another document, on a version
+	// without [SchemaTypeFields]. A load cannot tell whether the check of
+	// such a schema sees the field. It fails each document that declares
+	// the version, and each one that passes through the version on the way
+	// to the current version. The author of the registry is at fault for
+	// the problem, and [Registry.Verify] reports it too.
 	//
 	// The schema of the layout of [Unversioned] fails only the documents
 	// that write the field with this error. A document of that layout does
@@ -137,9 +139,9 @@ var (
 
 	// ErrUnusedDefault indicates a property that the schema of the current
 	// version requires, and whose default from [niceyaml.TypeDefaults] is
-	// not zero. Every file must write such a property, so the default never
-	// applies. [Registry.Verify] reports the problem, as its Defaults
-	// section describes. It is the same error value as
+	// not zero. Every file must write such a property, so the default
+	// never applies. [Registry.Verify] reports the problem, as its
+	// Defaults section describes. It is the same error value as
 	// [schema.ErrUnusedDefault], which [schema.CheckType] reports.
 	ErrUnusedDefault = schema.ErrUnusedDefault
 
@@ -167,8 +169,8 @@ var (
 	// ErrDuplicateName indicates two manifests of one kind with one name.
 	ErrDuplicateName = errors.New("duplicate name")
 
-	// ErrMissingManifest indicates a kind that [Required] marks and that the
-	// set lacks.
+	// ErrMissingManifest indicates a kind that [Required] marks and that
+	// the set lacks.
 	ErrMissingManifest = errors.New("missing manifest")
 
 	// ErrExtraManifest indicates a second manifest of a kind that
@@ -183,8 +185,8 @@ var (
 	// of the file. The problem of such a refusal also keeps the error that
 	// the system returned. The doc comment of WriteAtomic lists its rules
 	// on each platform. [Plan.Apply] also fails each document that merges
-	// layers with an error that matches ErrReadOnly. A [WriteFunc] can thus
-	// store a file another way when the error of WriteAtomic matches
+	// layers with an error that matches ErrReadOnly. A [WriteFunc] can
+	// thus store a file another way when the error of WriteAtomic matches
 	// ErrReadOnly.
 	ErrReadOnly = errors.New("read-only file")
 
@@ -192,18 +194,18 @@ var (
 	// plan read it.
 	ErrChanged = errors.New("file changed")
 
-	// ErrDeprecated indicates the warning about a deprecated version, kind,
-	// field, or value. It is [schema.ErrDeprecated], which the warning of
-	// a schema check about a deprecated field or value matches.
-	// [ErrDeprecatedVersion] and [ErrDeprecatedKind] tell the warning about
-	// a version and the warning about a kind apart from the others. Only
-	// the warning of a schema check wraps a [*schema.Deprecation], which
-	// names each schema that marks the field or the value.
+	// ErrDeprecated indicates the warning about a deprecated version,
+	// kind, field, or value. It is [schema.ErrDeprecated], which the
+	// warning of a schema check about a deprecated field or value matches.
+	// [ErrDeprecatedVersion] and [ErrDeprecatedKind] tell the warning
+	// about a version and the warning about a kind apart from the others.
+	// Only the warning of a schema check wraps a [*schema.Deprecation],
+	// which names each schema that marks the field or the value.
 	ErrDeprecated = schema.ErrDeprecated
 
 	// ErrDeprecatedVersion indicates the warning about a version, or the
-	// unversioned layout, that [Deprecated] marks. The warning also matches
-	// [ErrDeprecated].
+	// unversioned layout, that [Deprecated] marks. The warning also
+	// matches [ErrDeprecated].
 	ErrDeprecatedVersion = errors.New("deprecated version")
 
 	// ErrDeprecatedKind indicates the warning about a kind that
@@ -291,8 +293,8 @@ func newWarning(marks []error, msg string, opts ...niceyaml.ErrorOption) error {
 // Problem, thus tells whether the row fails the load.
 type Problem struct { //nolint:errname // A Problem describes a row, and wraps the error of the row.
 	// Err holds the problem that the check produced, with its message
-	// unchanged. [errors.Is] finds a sentinel such as [ErrDeprecatedVersion]
-	// or [ErrUnknownKind] through it.
+	// unchanged. [errors.Is] finds a sentinel such as
+	// [ErrDeprecatedVersion] or [ErrUnknownKind] through it.
 	Err error
 	// File is the name of the file that messages show, such as
 	// "config/menu.yaml". It is empty for a row that does not bind in a
@@ -313,8 +315,8 @@ type Problem struct { //nolint:errname // A Problem describes a row, and wraps t
 	Version string
 	// Path is the path that the message shows when HasPath is true, such
 	// as `$.spec.legacyPricing~`. It is the zero Path when HasPath is
-	// false. A `~` at its end marks a problem about a key. The warning of a
-	// decode or a schema names the value by its path in the current
+	// false. A `~` at its end marks a problem about a key. The warning of
+	// a decode or a schema names the value by its path in the current
 	// version, in a load and in a plan. The warning of a value that a step
 	// removes names the value as the text that the load or the plan read
 	// spells it. A step that renames a key above such a value thus changes
@@ -361,8 +363,8 @@ func (p *Problem) DetachErrors(detach func(error) error) error {
 //
 // [LoadError.Error] returns the heading, then one line per problem, with
 // [niceyaml.ErrorListLimit] lines at most and a last line that counts the
-// rest. Every renderer of niceyaml shows the heading above the problems, each
-// with its details and its excerpt. [errors.Is], [errors.As], and
+// rest. Every renderer of niceyaml shows the heading above the problems,
+// each with its details and its excerpt. [errors.Is], [errors.As], and
 // [niceyaml.Problems] reach each problem, and each problem wraps a
 // [*Problem].
 type LoadError struct {
@@ -400,13 +402,12 @@ func (e *LoadError) AsErrors() error {
 
 // DetachErrors returns a LoadError over the problems of e, with each
 // binding detached by detach. Detach also reaches the [*Problem] of each
-// row and each binding below it that it can rebuild. Such a binding can
-// be a detail in another document, or the error that a check or a step
-// panicked with.
-// [niceyaml.Detach] keeps each error that it cannot rebuild as it is, such
-// as an error type of the program without a DetachErrors method. Such an
-// error keeps the Source of each binding below it in the result.
-// [niceyaml.Detach] calls it.
+// row and each binding below it that it can rebuild. Such a binding can be
+// a detail in another document, or the error that a check or a step
+// panicked with. [niceyaml.Detach] keeps each error that it cannot rebuild
+// as it is, such as an error type of the program without a DetachErrors
+// method. Such an error keeps the Source of each binding below it in the
+// result. [niceyaml.Detach] calls it.
 func (e *LoadError) DetachErrors(detach func(error) error) error {
 	return &LoadError{err: detach(e.err)}
 }

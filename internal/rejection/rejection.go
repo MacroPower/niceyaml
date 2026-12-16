@@ -7,8 +7,8 @@
 // rather than the field that holds it. Those errors carry what they
 // compare in typed fields. So [Classify] writes the message from the
 // fields, with the kinds of YAML values that the document holds in place
-// of Go types. It also gives each rejection a [Label], which a caller
-// maps to an error a reader matches.
+// of Go types. It also gives each rejection a [Label], which a caller maps
+// to an error a reader matches.
 package rejection
 
 import (
@@ -76,17 +76,17 @@ var bytesType = reflect.TypeFor[[]byte]()
 //   - A number that overflows an integer type, a [yaml.OverflowError],
 //     reads "expected integer from -128 to 127, got 300", with the range
 //     of the type, labeled [Overflow].
-//   - An unknown field, a [yaml.UnknownFieldError], keeps the message
-//     that the decoder gave it, labeled [UnknownField]. That message
-//     names the field as the document does.
+//   - An unknown field, a [yaml.UnknownFieldError], keeps the message that
+//     the decoder gave it, labeled [UnknownField]. That message names the
+//     field as the document does.
 //
 // The decoder also rejects a value by its Go type alone. It does so when
-// it hands the value of an anchor to an inline field with an alias
-// option. The two types can then hold the same kind of value, as two
-// struct types do. An anchor that the decoder read into an interface has
-// a type that does not name a kind. A message from kinds alone reads
-// "expected mapping, got mapping", so the message reads "expected
-// mapping, got mapping of another type" and does not name either type.
+// it hands the value of an anchor to an inline field with an alias option.
+// The two types can then hold the same kind of value, as two struct types
+// do. An anchor that the decoder read into an interface has a type that
+// does not name a kind. A message from kinds alone reads "expected
+// mapping, got mapping", so the message reads "expected mapping, got
+// mapping of another type" and does not name either type.
 //
 // Any other error keeps the message the decoder gave it and gets [None].
 func Classify(err yaml.Error) (string, Label) {
@@ -128,8 +128,8 @@ func ExpectedString(t ast.NodeType) string {
 // kindOfType returns the kind of YAML value that the Go type t holds, for
 // the message of a rejection, and never a Go type name. A nil t is a null,
 // a pointer names what it points to, and an interface is [kindValue]. A
-// channel, a function, a complex number, or an unsafe pointer takes only
-// a null, so it is [kindNone].
+// channel, a function, a complex number, or an unsafe pointer takes only a
+// null, so it is [kindNone].
 func kindOfType(t reflect.Type) string {
 	if t == nil {
 		return kindNull

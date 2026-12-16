@@ -26,36 +26,35 @@ import (
 //		}),
 //	}
 //
-// The function gets a value whose struct fields hold the defaults of
-// their own types, and changes what it needs. The function of a parent
-// thus decides each value that it writes, and the defaults of each child
-// hold elsewhere. In the example, the kitchen printer of a CafeSpec
-// defaults to port 9101, and every other Printer to 9100. A later
-// TypeDefaults for a type replaces an earlier one, and a nil fn removes
-// the function that an earlier TypeRule or the [Source] gave T. The
-// Defaults section of the package documentation describes which values a
-// decode creates.
+// The function gets a value whose struct fields hold the defaults of their
+// own types, and changes what it needs. The function of a parent thus
+// decides each value that it writes, and the defaults of each child hold
+// elsewhere. In the example, the kitchen printer of a CafeSpec defaults to
+// port 9101, and every other Printer to 9100. A later TypeDefaults for a
+// type replaces an earlier one, and a nil fn removes the function that an
+// earlier TypeRule or the [Source] gave T. The Defaults section of the
+// package documentation describes which values a decode creates.
 //
 // A program that gives the rule to the Source with [WithTypeRules] has
-// every decode of the documents start from the defaults, the decode
-// inside a [Validator] included. Give defaults to the Source only when
-// every decode of its documents must see them. A check that a value
-// holds a key, or a step that writes decoded values back to the
-// document, reads the defaults as if the document wrote them.
-// TypeDefaults[T](nil) in [OverrideTypeRules] removes the function of T
-// alone, and each struct field of T still takes the defaults of its own
-// type. A call that must see the document without the defaults of the
-// Source removes the function of each type that its value holds. A
-// program whose own decodes alone take the defaults passes the rule to
-// OverrideTypeRules in those decodes instead. A rule about the value that
-// a decode returns, defaults included, belongs in [WithValueCheck] or in
-// a Validate method, which see the defaults wherever they come from.
+// every decode of the documents start from the defaults, the decode inside
+// a [Validator] included. Give defaults to the Source only when every
+// decode of its documents must see them. A check that a value holds a key,
+// or a step that writes decoded values back to the document, reads the
+// defaults as if the document wrote them. TypeDefaults[T](nil) in
+// [OverrideTypeRules] removes the function of T alone, and each struct
+// field of T still takes the defaults of its own type. A call that must
+// see the document without the defaults of the Source removes the function
+// of each type that its value holds. A program whose own decodes alone
+// take the defaults passes the rule to OverrideTypeRules in those decodes
+// instead. A rule about the value that a decode returns, defaults
+// included, belongs in [WithValueCheck] or in a Validate method, which see
+// the defaults wherever they come from.
 //
-// A decode calls fn for each value it creates, so a map or a pointer
-// that fn sets belongs to that value alone. A place at an alias can hold
-// the value of its anchor when it starts from the value that the place of
-// the anchor started from. The place then holds that map or pointer too,
-// as the Defaults section of the package documentation describes. A place
+// A decode calls fn for each value it creates, so a map or a pointer that
+// fn sets belongs to that value alone. A place at an alias can hold the
+// value of its anchor when it starts from the value that the place of the
+// anchor started from. The place then holds that map or pointer too, as
+// the Defaults section of the package documentation describes. A place
 // that starts from another value decodes the anchor again. A panic in fn
 // makes the decode return an error that holds a [PanicError].
 func TypeDefaults[T any](fn func(*T)) TypeRule {
@@ -90,14 +89,13 @@ func TypeDefaults[T any](fn func(*T)) TypeRule {
 //		return err
 //	}
 //
-// [Source.Defaults] returns the value that a decode of the documents of
-// a [Source] starts from, with the rules of the Source and those of the
+// [Source.Defaults] returns the value that a decode of the documents of a
+// [Source] starts from, with the rules of the Source and those of the
 // options of the call. A caller that holds its type as a runtime value,
 // such as a [reflect.Type], starts from [DefaultsInto]. A pointer to a nil
 // pointer also starts from the defaults, because DecodeInto allocates the
-// value that the nil pointer points to from them. A null or empty
-// document leaves that pointer nil, though, and Decode returns the
-// defaults for it.
+// value that the nil pointer points to from them. A null or empty document
+// leaves that pointer nil, though, and Decode returns the defaults for it.
 //
 // A panic in a function of TypeDefaults reaches the caller.
 func Defaults[T any](rules ...TypeRule) T {
@@ -109,8 +107,8 @@ func Defaults[T any](rules ...TypeRule) T {
 
 // DefaultsInto replaces the value that v points to with the value that
 // [Defaults] returns for its type under rules. It does not merge, so a
-// field that v held before takes its default too. A caller whose type is
-// a runtime value, such as a [reflect.Type], uses DefaultsInto where it
+// field that v held before takes its default too. A caller whose type is a
+// runtime value, such as a [reflect.Type], uses DefaultsInto where it
 // cannot name a type for Defaults:
 //
 //	v := reflect.New(t).Interface()
@@ -136,8 +134,8 @@ func DefaultsInto(v any, rules ...TypeRule) error {
 //		return err
 //	}
 //
-// The value starts as [Defaults] describes. A nil Source gives no rules
-// of its own. A panic in a function of [TypeDefaults] reaches the caller.
+// The value starts as [Defaults] describes. A nil Source gives no rules of
+// its own. A panic in a function of [TypeDefaults] reaches the caller.
 func (s *Source) Defaults[T any](opts ...DecodeOption) T {
 	// A nil interface asserts to the zero value, which it is.
 	v, _ := reflect.TypeAssert[T](newDecodeConfig(s, opts).defaults.value(reflect.TypeFor[T]()))
@@ -147,9 +145,9 @@ func (s *Source) Defaults[T any](opts ...DecodeOption) T {
 
 // DefaultsInto replaces the value that v points to with the value that
 // [Source.Defaults] returns for its type under opts. It does not merge, so
-// a field that v held before takes its default too. [Node.DecodeInto]
-// from the result matches [Node.Decode], as it does from Source.Defaults.
-// A caller whose type is a runtime value, such as a [reflect.Type], uses
+// a field that v held before takes its default too. [Node.DecodeInto] from
+// the result matches [Node.Decode], as it does from Source.Defaults. A
+// caller whose type is a runtime value, such as a [reflect.Type], uses
 // DefaultsInto where it cannot name a type for Source.Defaults:
 //
 //	v := reflect.New(t).Interface()
@@ -186,8 +184,8 @@ func setDefaults(v any, cfg decodeConfig) error {
 type defaultFuncs map[reflect.Type]func(reflect.Value)
 
 // value returns the defaults of t. It starts from the zero value and sets
-// each struct field to the defaults of the type of the field. It then
-// runs the function of t on the result. The value is addressable.
+// each struct field to the defaults of the type of the field. It then runs
+// the function of t on the result. The value is addressable.
 func (d defaultFuncs) value(t reflect.Type) reflect.Value {
 	v := reflect.New(t).Elem()
 	if len(d) == 0 {
@@ -232,8 +230,8 @@ func (d defaultFuncs) reaches(t reflect.Type, known map[reflect.Type]bool) bool 
 
 // startOption returns the [yamldecode.StartValue] option that starts each
 // value that a decode creates from the defaults of its type. Without
-// defaults, each such value starts from zero. A panic in a
-// function of [TypeDefaults] panics again with a [*defaultsPanic], which
+// defaults, each such value starts from zero. A panic in a function of
+// [TypeDefaults] panics again with a [*defaultsPanic], which
 // [decodeWithRecover] turns into an error at the node of the value.
 func (d defaultFuncs) startOption() yamldecode.DecodeOption {
 	known := map[reflect.Type]bool{}
@@ -318,9 +316,9 @@ func (d defaultFuncs) start(t reflect.Type, node ast.Node) (reflect.Value, error
 // When v held a nil pointer, that value starts from the defaults of its
 // type. For a pointer type that never ends in a type that is not a
 // pointer, such as "type P *P", startTarget returns v, and the decoder
-// rejects the type. For a v that points to a pointer to a node type of
-// the go-yaml ast package, startTarget also returns v. The decoder points
-// that pointer to the node of the document.
+// rejects the type. For a v that points to a pointer to a node type of the
+// go-yaml ast package, startTarget also returns v. The decoder points that
+// pointer to the node of the document.
 func startTarget(v any, cfg decodeConfig, node ast.Node) (any, error) {
 	t := reflect.TypeOf(v).Elem()
 	if unmarshaler.Base(reflect.TypeOf(v)).Kind() == reflect.Pointer ||

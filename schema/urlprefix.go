@@ -12,40 +12,39 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/httpfetch"
 )
 
-// ErrURLNotAllowed indicates that the registry refused to fetch a URL
-// that its [Access] does not allow, and did not send a request for it.
-// The program set the Access, so the document that names the URL is not
-// at fault, and [niceyaml.IsInvalid] reports false for the error. The
+// ErrURLNotAllowed indicates that the registry refused to fetch a URL that
+// its [Access] does not allow, and did not send a request for it. The
+// program set the Access, so the document that names the URL is not at
+// fault, and [niceyaml.IsInvalid] reports false for the error. The
 // registry reports the refusal as a [*FetchError] that names the URL. For
 // a redirect that the Access refuses, the FetchError names the requested
 // URL, and its Err names the refused hop. A refused file matches
 // [ErrFileNotAllowed] instead.
 var ErrURLNotAllowed = errors.New("URL not allowed")
 
-// AllowURLPrefixes is an [AccessOption] that allows the URLs under each
-// of prefixes:
+// AllowURLPrefixes is an [AccessOption] that allows the URLs under each of
+// prefixes:
 //
 //	access, err := schema.NewAccess(
 //	    schema.AllowURLPrefixes("https://schemas.example.com/"),
 //	)
 //
-// An [Access] without this option or [AllowAnyURL] does not allow any
-// URL. The prefixes cover every fetch of a registry that holds the
-// Access:
+// An [Access] without this option or [AllowAnyURL] does not allow any URL.
+// The prefixes cover every fetch of a registry that holds the Access:
 //
-//   - The schema that a [Ref] from [URL] names, whether a resolver of
-//     the program holds the Ref or [Directive] builds it from a document.
+//   - The schema that a [Ref] from [URL] names, whether a resolver of the
+//     program holds the Ref or [Directive] builds it from a document.
 //   - Each document that a $ref of a schema names.
 //   - Each hop of a redirect.
 //
-// A refused URL fails to load with an error wrapping [ErrURLNotAllowed].
-// A loader from [WithLoader] serves the URLs under its prefix without a
+// A refused URL fails to load with an error wrapping [ErrURLNotAllowed]. A
+// loader from [WithLoader] serves the URLs under its prefix without a
 // fetch, so the prefixes do not have to cover those URLs.
 //
 // The registry fetches with a copy of the client that [WithHTTPClient]
 // gave it. The copy keeps the Timeout, Transport, and Jar of that client.
-// Its CheckRedirect refuses a hop outside the prefixes before it calls
-// the CheckRedirect of the client.
+// Its CheckRedirect refuses a hop outside the prefixes before it calls the
+// CheckRedirect of the client.
 //
 // The prefixes apply to every resolver of the registry. A program that
 // gives such an Access to a registry that holds a
@@ -63,20 +62,20 @@ var ErrURLNotAllowed = errors.New("URL not allowed")
 //
 // # Matching
 //
-// Each prefix is an http or https URL with a host and without userinfo,
-// a query, or a fragment. A URL falls under a prefix when its scheme,
-// host, and port match those of the prefix. Its path must also start
-// with the path of the prefix at a segment boundary. The registry parses
-// both URLs and compares the parts, not the text:
+// Each prefix is an http or https URL with a host and without userinfo, a
+// query, or a fragment. A URL falls under a prefix when its scheme, host,
+// and port match those of the prefix. Its path must also start with the
+// path of the prefix at a segment boundary. The registry parses both URLs
+// and compares the parts, not the text:
 //
-//   - The host matches in any letter case. A URL without a port stands
-//     for the default port of its scheme, 80 for http and 443 for https.
+//   - The host matches in any letter case. A URL without a port stands for
+//     the default port of its scheme, 80 for http and 443 for https.
 //   - The prefix https://schemas.example.com/v1 covers /v1 and
 //     /v1/app.json, but not /v10/app.json. With a trailing slash, as in
 //     https://schemas.example.com/v1/, it leaves out /v1 itself.
 //   - The path must fall under the prefix as written and with its dot
-//     segments removed. The path /v1/../admin does not fall under /v1,
-//     and /admin/../v1/app.json does not either. An escaped slash, as in
+//     segments removed. The path /v1/../admin does not fall under /v1, and
+//     /admin/../v1/app.json does not either. An escaped slash, as in
 //     /v1%2F..%2Fadmin, does not end a segment.
 //   - The prefix https://schemas.example.com does not cover a URL on the
 //     host schemas.example.com.evil.net. It does not cover a URL whose
@@ -85,22 +84,21 @@ var ErrURLNotAllowed = errors.New("URL not allowed")
 //
 // Matching ignores the query and the fragment of a URL.
 //
-// A prefix names a host, not an address. A host whose DNS answer points
-// at an internal address still receives the request, as in DNS
-// rebinding. A program that must keep the fetches off its own network
-// checks each address in the Dialer of the client that it gives
-// [WithHTTPClient]. The Untrusted Documents section of the package
-// documentation pairs the Access with the other options that confine a
-// registry.
+// A prefix names a host, not an address. A host whose DNS answer points at
+// an internal address still receives the request, as in DNS rebinding. A
+// program that must keep the fetches off its own network checks each
+// address in the Dialer of the client that it gives [WithHTTPClient]. The
+// Untrusted Documents section of the package documentation pairs the
+// Access with the other options that confine a registry.
 //
-// Given more than once, each call adds its prefixes to those of the
-// calls before it.
+// Given more than once, each call adds its prefixes to those of the calls
+// before it.
 //
-// [NewAccess] returns an error for a prefix that does not parse, is not
-// an http or https URL with a host, or holds userinfo, a query, or a
+// [NewAccess] returns an error for a prefix that does not parse, is not an
+// http or https URL with a host, or holds userinfo, a query, or a
 // fragment. The error hides the password of the prefix. NewAccess also
-// returns an error for a prefix beside [AllowAnyURL], because the
-// prefixes do not confine any URL when the Access allows every URL.
+// returns an error for a prefix beside [AllowAnyURL], because the prefixes
+// do not confine any URL when the Access allows every URL.
 func AllowURLPrefixes(prefixes ...string) AccessOption {
 	return func(c *accessConfig) error {
 		if c.anyURL && len(prefixes) > 0 {
@@ -137,8 +135,8 @@ func (c *accessConfig) allowsURL(rawURL string) bool {
 	})
 }
 
-// checkURL returns nil when c lets the registry fetch rawURL, and an
-// error wrapping [ErrURLNotAllowed] that names rawURL otherwise.
+// checkURL returns nil when c lets the registry fetch rawURL, and an error
+// wrapping [ErrURLNotAllowed] that names rawURL otherwise.
 func (c *accessConfig) checkURL(rawURL string) error {
 	if c.allowsURL(rawURL) {
 		return nil
@@ -147,11 +145,11 @@ func (c *accessConfig) checkURL(rawURL string) error {
 	return fmt.Errorf("%w: %q", ErrURLNotAllowed, httpfetch.Redacted(rawURL))
 }
 
-// guard returns a copy of client whose CheckRedirect refuses a redirect
-// to a URL that c does not allow. The copy passes any other redirect to
-// the CheckRedirect of client. When client does not have one, the copy
-// stops after ten redirects, as the default policy of [http.Client] does.
-// For an Access that allows every URL, guard returns client itself.
+// guard returns a copy of client whose CheckRedirect refuses a redirect to
+// a URL that c does not allow. The copy passes any other redirect to the
+// CheckRedirect of client. When client does not have one, the copy stops
+// after ten redirects, as the default policy of [http.Client] does. For an
+// Access that allows every URL, guard returns client itself.
 func (c *accessConfig) guard(client *http.Client) *http.Client {
 	if c.anyURL {
 		return client
@@ -181,8 +179,8 @@ func (c *accessConfig) guard(client *http.Client) *http.Client {
 }
 
 // maxRedirects is the number of redirects that a client without a
-// CheckRedirect of its own follows, as the default policy of
-// [http.Client] does.
+// CheckRedirect of its own follows, as the default policy of [http.Client]
+// does.
 const maxRedirects = 10
 
 // A urlPrefix is a prefix of [AllowURLPrefixes], or a URL to compare with
@@ -192,8 +190,8 @@ type urlPrefix struct {
 	scheme string
 	// The host in lower case, without the brackets of an IPv6 address.
 	host string
-	// The port in decimal without leading zeros. It holds the default
-	// port of the scheme when the URL does not name a port.
+	// The port in decimal without leading zeros. It holds the default port
+	// of the scheme when the URL does not name a port.
 	port string
 	// The escaped path as written, with each escape in the form that
 	// [canonicalEscapes] gives it, and "/" for an empty path.
@@ -242,8 +240,8 @@ func parseHTTPURL(rawURL string) (urlPrefix, bool) {
 	return httpURLParts(u)
 }
 
-// httpURLParts returns the parts of u, and false when u is not an http
-// or https URL with a host and a valid port.
+// httpURLParts returns the parts of u, and false when u is not an http or
+// https URL with a host and a valid port.
 func httpURLParts(u *url.URL) (urlPrefix, bool) {
 	scheme := strings.ToLower(u.Scheme)
 
@@ -294,9 +292,9 @@ func (p urlPrefix) covers(u urlPrefix) bool {
 		pathUnder(p.path, u.path) && pathUnder(p.path, u.clean)
 }
 
-// pathUnder reports whether path starts with prefix at a segment
-// boundary. The boundary holds when path equals prefix, when prefix ends
-// in a slash, or when a slash follows prefix in path.
+// pathUnder reports whether path starts with prefix at a segment boundary.
+// The boundary holds when path equals prefix, when prefix ends in a slash,
+// or when a slash follows prefix in path.
 func pathUnder(prefix, path string) bool {
 	if !strings.HasPrefix(path, prefix) {
 		return false

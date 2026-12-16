@@ -1,17 +1,17 @@
-// Package multierr reads and builds errors that hold several errors.
-// These are the joins that [errors.Join] builds, the wrappers that
-// [fmt.Errorf] builds with several %w verbs, and errors of other types
-// whose Unwrap method returns several errors.
+// Package multierr reads and builds errors that hold several errors. These
+// are the joins that [errors.Join] builds, the wrappers that [fmt.Errorf]
+// builds with several %w verbs, and errors of other types whose Unwrap
+// method returns several errors.
 //
-// A caller that rebuilds such an error around new branches keeps what
-// the old error matched. [Rejoin], [Rewrap], [Rebranch], and [Replace]
-// return stand-ins that match the old error for [errors.Is] and
-// [errors.As] and unwrap to the new errors. A caller that must drop the
-// old error rebuilds a wrapper of [fmt.Errorf] with [Wrap] or
-// [WrapErrors] instead. The fmt package does not export the types of
-// those wrappers, so a caller cannot target them with [errors.As]. The
-// rebuilt wrapper does not match anything itself. [Map] rebuilds an
-// error of this package around new copies of the errors it holds.
+// A caller that rebuilds such an error around new branches keeps what the
+// old error matched. [Rejoin], [Rewrap], [Rebranch], and [Replace] return
+// stand-ins that match the old error for [errors.Is] and [errors.As] and
+// unwrap to the new errors. A caller that must drop the old error rebuilds
+// a wrapper of [fmt.Errorf] with [Wrap] or [WrapErrors] instead. The fmt
+// package does not export the types of those wrappers, so a caller cannot
+// target them with [errors.As]. The rebuilt wrapper does not match
+// anything itself. [Map] rebuilds an error of this package around new
+// copies of the errors it holds.
 package multierr
 
 import (
@@ -64,8 +64,8 @@ func IsWrapErrors(err error) bool {
 
 // IsWrap reports whether err is a wrapper that [fmt.Errorf] builds with
 // one %w verb, or a copy of one that [Wrap] returns. A stand-in that
-// [Replace] returns does not count, because the error it stands in for
-// can be of any type.
+// [Replace] returns does not count, because the error it stands in for can
+// be of any type.
 func IsWrap(err error) bool {
 	if p, ok := err.(*placedError); ok { //nolint:errorlint // The error itself, not a chain search.
 		return p.like == nil
@@ -116,8 +116,8 @@ func HoldsFirst(msg string, branches []error) bool {
 	return first != nil && strings.Contains(msg, first.Error())
 }
 
-// First returns the first of branches that is not a nil interface, or
-// nil when every branch is one.
+// First returns the first of branches that is not a nil interface, or nil
+// when every branch is one.
 func First(branches []error) error {
 	for _, branch := range branches {
 		if branch != nil {
@@ -130,10 +130,10 @@ func First(branches []error) error {
 
 // Rejoin returns a join of branches in place of joined, an error that
 // holds several. A join [errors.Join] built comes back as another such
-// join. A join of any other type comes back as a stand-in whose message
-// is the messages of branches one per line. The stand-in unwraps to
-// branches. It matches joined for [errors.Is] and [errors.As], as joined
-// matches itself, rather than unwrapping to it.
+// join. A join of any other type comes back as a stand-in whose message is
+// the messages of branches one per line. The stand-in unwraps to branches.
+// It matches joined for [errors.Is] and [errors.As], as joined matches
+// itself, rather than unwrapping to it.
 func Rejoin(joined error, branches []error) error {
 	if IsJoin(joined) {
 		return errors.Join(branches...)
@@ -156,8 +156,8 @@ func Rewrap(wrapper error, branches []error, msg string) error {
 // returns several errors and which is neither a join that [errors.Join]
 // builds nor a wrapper that [fmt.Errorf] builds. The stand-in unwraps to
 // branches in place of what multi unwraps to, and its message is msg.
-// Neither [IsJoin] nor [IsWrapErrors] reports it, so a caller reads it
-// as it reads multi. It matches multi for [errors.Is] and [errors.As], as
+// Neither [IsJoin] nor [IsWrapErrors] reports it, so a caller reads it as
+// it reads multi. It matches multi for [errors.Is] and [errors.As], as
 // multi matches itself, and it matches what each of branches matches.
 func Rebranch(multi error, branches []error, msg string) error {
 	return &branchError{like: multi, branches: branches, msg: msg}
@@ -173,20 +173,19 @@ func Rebranched(err error) error {
 	return nil
 }
 
-// Replace returns a stand-in for wrapper, an error that wraps others.
-// The stand-in unwraps to err in place of what wrapper wraps, and its
-// message is msg. It matches wrapper for [errors.Is] and [errors.As], as
-// wrapper matches itself, and it matches what each error of beside
-// matches.
+// Replace returns a stand-in for wrapper, an error that wraps others. The
+// stand-in unwraps to err in place of what wrapper wraps, and its message
+// is msg. It matches wrapper for [errors.Is] and [errors.As], as wrapper
+// matches itself, and it matches what each error of beside matches.
 func Replace(wrapper, err error, msg string, beside []error) error {
 	return &placedError{like: wrapper, err: err, msg: msg, beside: beside}
 }
 
 // Wrap returns an error whose message is msg and which unwraps to err, as
 // a wrapper that [fmt.Errorf] builds with one %w verb does. [IsWrap]
-// reports it as such a wrapper. The error does not keep a reference to
-// the wrapper it replaces, so it does not match anything itself, unlike
-// the stand-in [Replace] returns.
+// reports it as such a wrapper. The error does not keep a reference to the
+// wrapper it replaces, so it does not match anything itself, unlike the
+// stand-in [Replace] returns.
 func Wrap(err error, msg string) error {
 	return &placedError{err: err, msg: msg}
 }
@@ -218,8 +217,8 @@ func IsBuilt(err error) bool {
 // [Replace] describes. The function f returns the error that the copy
 // holds in place of the one f receives. It also reports whether the two
 // differ. Map does not pass a nil error to f, and it reports whether f
-// changed an error. When f does not change any error, or [IsBuilt]
-// reports false for err, Map returns err itself and false.
+// changed an error. When f does not change any error, or [IsBuilt] reports
+// false for err, Map returns err itself and false.
 func Map(err error, f func(error) (error, bool)) (error, bool) {
 	switch x := err.(type) { //nolint:errorlint // The error itself, not a chain search.
 	case *joinError:
@@ -383,8 +382,7 @@ func (p *placedError) Error() string {
 	return p.msg
 }
 
-// Unwrap returns the error that takes the place of what the wrapper
-// wraps.
+// Unwrap returns the error that takes the place of what the wrapper wraps.
 func (p *placedError) Unwrap() error {
 	return p.err
 }
@@ -417,9 +415,8 @@ type mimic struct {
 	like error
 }
 
-// Is compares the error with target when the type of target is
-// comparable. It then calls the Is method of the error, when the error
-// has one.
+// Is compares the error with target when the type of target is comparable.
+// It then calls the Is method of the error, when the error has one.
 func (m mimic) Is(target error) bool {
 	//nolint:errorlint // The error itself, not a chain search.
 	if target != nil && reflect.TypeOf(target).Comparable() && m.like == target {

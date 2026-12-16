@@ -9,8 +9,8 @@ import (
 )
 
 // The types and values below are go-yaml's own. A type that implements an
-// unmarshaler interface of go-yaml thus decodes itself through the copy, and
-// code that names a type of go-yaml keeps working with the copy.
+// unmarshaler interface of go-yaml thus decodes itself through the copy,
+// and code that names a type of go-yaml keeps working with the copy.
 type (
 	CommentMap      = yaml.CommentMap
 	Comment         = yaml.Comment
@@ -42,9 +42,9 @@ var (
 const CommentLinePosition = yaml.CommentLinePosition
 
 // Go-yaml keeps the functions of yaml.RegisterCustomUnmarshaler in
-// unexported package state, which the copy cannot read. The copy reads this
-// registry of its own in that place. Nothing adds to it, so a decode of the
-// copy calls no function of yaml.RegisterCustomUnmarshaler.
+// unexported package state, which the copy cannot read. The copy reads
+// this registry of its own in that place. Nothing adds to it, so a decode
+// of the copy calls no function of yaml.RegisterCustomUnmarshaler.
 var (
 	globalCustomUnmarshalerMu  sync.Mutex
 	globalCustomUnmarshalerMap = map[reflect.Type]func(context.Context, interface{}, []byte) error{}

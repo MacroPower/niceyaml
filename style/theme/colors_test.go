@@ -91,8 +91,8 @@ func TestDerive(t *testing.T) {
 			kind:   kind.Kind("mine"),
 			want:   "#00ffff bg:#101820",
 		},
-		// A kind below a predefined one takes the style of that kind, and a
-		// token for it layers over that style.
+		// A kind below a predefined one takes the style of that kind, and
+		// a token for it layers over that style.
 		"kind below a predefined kind takes the style of its parent": {
 			colors: brand,
 			kind:   kind.GenericHighlight.Child("match"),
@@ -140,8 +140,8 @@ func TestDerive(t *testing.T) {
 			want:   "#ff0000 bg:#101820",
 		},
 
-		// The error badge paints over the error text style, so it keeps the
-		// attributes of a TextError token and none of a Generic token.
+		// The error badge paints over the error text style, so it keeps
+		// the attributes of a TextError token and none of a Generic token.
 		"error text token reaches the error badge": {
 			colors: brand,
 			tokens: map[kind.Kind]theme.Token{kind.TextError: "underline"},
@@ -594,7 +594,8 @@ func TestFromColors(t *testing.T) {
 }
 
 // panicError runs f and returns the error that f panics with, or nil when
-// f returns. The test fails when f panics with a value other than an error.
+// f returns. The test fails when f panics with a value other than an
+// error.
 func panicError(t *testing.T, f func()) error {
 	t.Helper()
 

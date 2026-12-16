@@ -646,8 +646,8 @@ func TestGroupIndices(t *testing.T) {
 			want:    position.Spans{position.NewSpan(0, 3), position.NewSpan(10, 13)},
 		},
 		"context zero only merges adjacent": {
-			// Context=0, threshold=1: merge if idx < lastEnd+1.
-			// Adjacent indices (consecutive) merge, non-adjacent don't.
+			// Context=0, threshold=1: merge if idx < lastEnd+1. Adjacent
+			// indices (consecutive) merge, non-adjacent don't.
 			indices: []int{0, 1, 2, 5, 6},
 			context: 0,
 			want:    position.Spans{position.NewSpan(0, 3), position.NewSpan(5, 7)},

@@ -1,14 +1,14 @@
-// Package yamltest provides test utilities for code that works with go-yaml
-// tokens and niceyaml styled output.
+// Package yamltest provides test utilities for code that works with
+// go-yaml tokens and niceyaml styled output.
 //
-// A token fixture takes many fields to build by hand, and ANSI escape codes
-// make styled output hard to read. The helpers here shorten fixtures and
-// render styles as readable tags.
+// A token fixture takes many fields to build by hand, and ANSI escape
+// codes make styled output hard to read. The helpers here shorten fixtures
+// and render styles as readable tags.
 //
 // # Token Fixtures
 //
-// [token.Token] has many fields that tests must populate.
-// [TokenBuilder] sets those fields through chained method calls:
+// [token.Token] has many fields that tests must populate. [TokenBuilder]
+// sets those fields through chained method calls:
 //
 //	tok := yamltest.NewTokenBuilder().
 //		Type(token.StringType).
@@ -17,16 +17,16 @@
 //		PositionColumn(1).
 //		Build()
 //
-// The builder is mutable, but [TokenBuilder.Build] returns a clone, so you can
-// call it multiple times to produce independent tokens.
+// The builder is mutable, but [TokenBuilder.Build] returns a clone, so you
+// can call it multiple times to produce independent tokens.
 //
 // Use [TokenBuilder.Clone] to branch from a common base configuration.
 //
 // # Token Comparison
 //
 // When tokens differ, standard equality checks produce unhelpful output.
-// [RequireTokensEqual] validates both slices, compares them field by field,
-// and fails the test with a readable report of what differs:
+// [RequireTokensEqual] validates both slices, compares them field by
+// field, and fails the test with a readable report of what differs:
 //
 //	yamltest.RequireTokensEqual(t, want, got)
 //
@@ -57,8 +57,8 @@
 //
 // # Styled Output
 //
-// niceyaml applies terminal styles to YAML syntax elements.
-// [XMLStyles] replaces escape codes with XML-like tags:
+// niceyaml applies terminal styles to YAML syntax elements. [XMLStyles]
+// replaces escape codes with XML-like tags:
 //
 //	styles := yamltest.NewXMLStyles()
 //	// Input "key: value" produces:
@@ -80,10 +80,10 @@
 //
 // # Test Documents
 //
-// [FirstDocument] parses a YAML input and returns the root [*niceyaml.Node] of
-// its first document, and [FirstDocumentWithPath] also gives the source a file
-// path. [At] scopes a node to a path and fails the test when the path does
-// not select a node:
+// [FirstDocument] parses a YAML input and returns the root
+// [*niceyaml.Node] of its first document, and [FirstDocumentWithPath] also
+// gives the source a file path. [At] scopes a node to a path and fails the
+// test when the path does not select a node:
 //
 //	doc := yamltest.FirstDocument(t, input)
 //	replicas := yamltest.At(t, doc, paths.Doc().Child("spec", "replicas"))
@@ -99,17 +99,17 @@
 //
 //	docs := yamltest.Documents(t, source, 2)
 //
-// [References] creates the option that gives a source reference
-// documents from YAML inputs:
+// [References] creates the option that gives a source reference documents
+// from YAML inputs:
 //
 //	doc := yamltest.FirstDocument(t, "server: *base\n", yamltest.References("base: &base {port: 80}\n"))
 //
 // [NoSizeLimits] returns the options that turn off each byte limit and the
 // depth limit, for a test or a benchmark that reads a large document.
 //
-// Tests that check how a bound error reads use [Bind]. It binds an error to
-// the single document of a [*niceyaml.Source] and fails the test unless the
-// source holds exactly one document. [ErrorAt] creates an error at the
+// Tests that check how a bound error reads use [Bind]. It binds an error
+// to the single document of a [*niceyaml.Source] and fails the test unless
+// the source holds exactly one document. [ErrorAt] creates an error at the
 // value under a list of keys:
 //
 //	err := yamltest.Bind(t, source, yamltest.ErrorAt("bad", "spec", "replicas"))
@@ -123,8 +123,8 @@
 // Tests of alias limits build their documents with [AliasLevels] and
 // [MergeLevels]. Each level refers to the level before it ten times. A few
 // levels therefore make a small document that holds millions of nodes when
-// its aliases expand. A decode expands merge keys every time. It expands an
-// alias to a list only where it writes the list out, as in a mapping
+// its aliases expand. A decode expands merge keys every time. It expands
+// an alias to a list only where it writes the list out, as in a mapping
 // key. A test appends such a key with [AliasKey]:
 //
 //	input := yamltest.AliasLevels(7) + yamltest.AliasKey("kind", 7)
@@ -164,15 +164,14 @@
 //
 // [BoundNode] and [BoundDocument] return the node and the document that a
 // binding is bound to. Each fails the test when the binding is not bound
-// to one.
-// [AssertBoundTo] asserts that each binding in the tree of an error is
-// bound to the source that the test names.
+// to one. [AssertBoundTo] asserts that each binding in the tree of an
+// error is bound to the source that the test names.
 //
 // [OnlyProblem] returns the one problem that [niceyaml.Problems] yields
-// for an error, even below a summary or a join. [RequireError] returns
-// the [*niceyaml.Error] in the chain of an error. [PathOf], [RangeOf],
-// and [PositionOf] return the location that an error or a node of the
-// tree reports. Each fails the test when its argument does not report a
+// for an error, even below a summary or a join. [RequireError] returns the
+// [*niceyaml.Error] in the chain of an error. [PathOf], [RangeOf], and
+// [PositionOf] return the location that an error or a node of the tree
+// reports. Each fails the test when its argument does not report a
 // location:
 //
 //	problem := yamltest.OnlyProblem(t, err)

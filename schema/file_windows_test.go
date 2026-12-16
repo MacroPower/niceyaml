@@ -15,10 +15,10 @@ import (
 
 // Windows reads a rooted path without a drive, such as \proj\x.json, as
 // relative, but File makes it absolute on the current drive. A registry
-// under AllowRoot reads such a path relative to the directory of its
-// root, as it reads a path with a drive, and so does a $ref that names
-// one. The test changes the process's working directory to put the
-// directory on the current drive, so it does not run in parallel.
+// under AllowRoot reads such a path relative to the directory of its root,
+// as it reads a path with a drive, and so does a $ref that names one. The
+// test changes the process's working directory to put the directory on the
+// current drive, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestFile_FSRootedPath(t *testing.T) {

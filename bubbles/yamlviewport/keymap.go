@@ -8,11 +8,11 @@ import "charm.land/bubbles/v2/key"
 // [Model.ScrollUp] control the viewport from code.
 //
 // Use [DefaultKeyMap] to get a set of default keybindings. A parent that
-// wants one of the default keys for something else replaces that
-// binding or disables it with [key.Binding.SetEnabled].
+// wants one of the default keys for something else replaces that binding
+// or disables it with [key.Binding.SetEnabled].
 //
-// SearchNext and SearchPrevious step through the matches of the
-// current search term. The parent sets and clears the term with
+// SearchNext and SearchPrevious step through the matches of the current
+// search term. The parent sets and clears the term with
 // [Model.SetSearchTerm] and [Model.ClearSearch], because it owns the
 // search prompt and its cancel key.
 type KeyMap struct {
@@ -52,7 +52,8 @@ type KeyMap struct {
 	ToggleWordWrap key.Binding
 }
 
-// DefaultKeyMap returns a new [KeyMap] with pager-like default keybindings.
+// DefaultKeyMap returns a new [KeyMap] with pager-like default
+// keybindings.
 func DefaultKeyMap() KeyMap {
 	return KeyMap{
 		PageDown: key.NewBinding(

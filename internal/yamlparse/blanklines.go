@@ -14,12 +14,12 @@ import (
 //
 // The scanner of internal/yamlscan gives the blank lines above the first
 // text of the input to the token of that text, as in "\t\na\n: 1". The
-// snippet of go-yaml's error trims spaces and line breaks from the front of
-// the first token it shows, but not tabs. So it shows a tab line with the
-// line number of the token, and it numbers each later line one too high.
-// When the error stands at that token, it also puts the caret under the
-// line below the token. The snippet of the clones shows the text on its own
-// line, as the tokens of go-yaml's lexer show it.
+// snippet of go-yaml's error trims spaces and line breaks from the front
+// of the first token it shows, but not tabs. So it shows a tab line with
+// the line number of the token, and it numbers each later line one too
+// high. When the error stands at that token, it also puts the caret under
+// the line below the token. The snippet of the clones shows the text on
+// its own line, as the tokens of go-yaml's lexer show it.
 //
 // The clones run along the Prev links from the token of the error back to
 // the first token. Their Prev links point to each other, so the parse
@@ -54,12 +54,12 @@ func bareBlankLines(err error) {
 
 	// Go-yaml's snippet walks the Prev links back from the token of the
 	// error, so the clones follow those links. The parser does not keep
-	// the Prev and Next links of its tokens in step around the tokens
-	// that it inserts. SkipInsertedTokens repairs the links that the
-	// snippet follows, but the Next links from the first token can still
-	// miss the token of the error. The Prev links from that token reach
-	// the first token. Each clone keeps its Next link, so the snippet
-	// reads the same tokens forward.
+	// the Prev and Next links of its tokens in step around the tokens that
+	// it inserts. SkipInsertedTokens repairs the links that the snippet
+	// follows, but the Next links from the first token can still miss the
+	// token of the error. The Prev links from that token reach the first
+	// token. Each clone keeps its Next link, so the snippet reads the same
+	// tokens forward.
 	var errTk, later *token.Token
 
 	reached := false

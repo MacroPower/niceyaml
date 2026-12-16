@@ -9,15 +9,15 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// BenchmarkTypeDefaults_ReferenceMergeInEachDocument decodes each
-// document of a Source of many documents with defaults. Each document is
-// a mapping whose `<<` merge key reads one anchor of 200 keys of a
-// reference document. The default sets a field whose entry the anchor
-// brings in, and the decode keeps the value of the merge key. The go-yaml
-// decoder reads each key of the anchor for each document, and
-// the time per document stays flat as the Source grows. The metric
-// retained-B is the heap that one decode of each document of a new Source
-// leaves live while the Source lives.
+// BenchmarkTypeDefaults_ReferenceMergeInEachDocument decodes each document
+// of a Source of many documents with defaults. Each document is a mapping
+// whose `<<` merge key reads one anchor of 200 keys of a reference
+// document. The default sets a field whose entry the anchor brings in, and
+// the decode keeps the value of the merge key. The go-yaml decoder reads
+// each key of the anchor for each document, and the time per document
+// stays flat as the Source grows. The metric retained-B is the heap that
+// one decode of each document of a new Source leaves live while the Source
+// lives.
 func BenchmarkTypeDefaults_ReferenceMergeInEachDocument(b *testing.B) {
 	type config struct {
 		X struct {

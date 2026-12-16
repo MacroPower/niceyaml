@@ -373,8 +373,8 @@ func TestSideBySide_PositionAt(t *testing.T) {
 		want   position.Position
 		wantOK bool
 	}{
-		// Row 4 shows "three" in the right pane, after the 17 cells of
-		// the left pane and the separator and the 6 cells of the gutter.
+		// Row 4 shows "three" in the right pane, after the 17 cells of the
+		// left pane and the separator and the 6 cells of the gutter.
 		"wrapped row of the right pane": {row: 4, cell: 23, want: position.New(0, 11), wantOK: true},
 		"content of the left pane":      {row: 2, cell: 9, want: position.New(0, 3), wantOK: true},
 		"filler row of the left pane":   {row: 4, cell: 7},

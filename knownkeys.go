@@ -11,11 +11,11 @@ import (
 
 // knownKeys returns the token of each known key of cfg that the document
 // of n holds below the node of n. An `@` known key reads from the node of
-// n, and a known key with a wildcard names every entry that it selects,
-// as [WithAllowedFields] describes. A known key that a path reaches
-// through an alias or a `<<` merge key lies in the anchored mapping. It
-// returns nil for a decode under [UnknownFieldsIgnore], which does not
-// report any unknown field.
+// n, and a known key with a wildcard names every entry that it selects, as
+// [WithAllowedFields] describes. A known key that a path reaches through
+// an alias or a `<<` merge key lies in the anchored mapping. It returns
+// nil for a decode under [UnknownFieldsIgnore], which does not report any
+// unknown field.
 func (n *Node) knownKeys(cfg decodeConfig) map[*token.Token]bool {
 	if cfg.unknownFields == UnknownFieldsIgnore || len(cfg.knownKeys) == 0 {
 		return nil
@@ -60,9 +60,9 @@ func (n *Node) knownKeys(cfg decodeConfig) map[*token.Token]bool {
 // The decoder accepts such a key at every read of its mapping, through
 // each alias and each `<<` merge key, wherever a struct does not have a
 // field for it. It matches the token of each key that it reads, so a key
-// of a reference document from [WithReferences] at the line and the
-// column of a known key stays unknown. It returns nil when cfg does not
-// admit any key.
+// of a reference document from [WithReferences] at the line and the column
+// of a known key stays unknown. It returns nil when cfg does not admit any
+// key.
 func (n *Node) allowKnownKeys(cfg decodeConfig) yamldecode.DecodeOption {
 	known := n.knownKeys(cfg)
 	if len(known) == 0 {
@@ -70,8 +70,8 @@ func (n *Node) allowKnownKeys(cfg decodeConfig) yamldecode.DecodeOption {
 	}
 
 	return yamldecode.AllowUnknownField(func(key ast.Node, _ string) bool {
-		// The decoder passes the key as the mapping writes it. The path
-		// to the key points under the `?` of an explicit key and under the
+		// The decoder passes the key as the mapping writes it. The path to
+		// the key points under the `?` of an explicit key and under the
 		// anchors and tags on it, as [astnode.KeyToken] does.
 		if explicit, ok := key.(*ast.MappingKeyNode); ok {
 			key = explicit.Value

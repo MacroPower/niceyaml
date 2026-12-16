@@ -28,8 +28,8 @@ func DetailsOf(err error) []niceyaml.ErrorTree {
 }
 
 // OnlyProblem returns the one problem that [niceyaml.Problems] yields for
-// err. The test fails unless err holds exactly one problem. Problems
-// walks past each summary and each join to the problems below it, and
+// err. The test fails unless err holds exactly one problem. Problems walks
+// past each summary and each join to the problems below it, and
 // [ProblemsOf] reads only the children of the root.
 func OnlyProblem(tb testing.TB, err error) niceyaml.ErrorTree {
 	tb.Helper()
@@ -53,8 +53,8 @@ func ErrsOf(nodes []niceyaml.ErrorTree) []error {
 }
 
 // RequireSourceError returns the first [*niceyaml.SourceError] in the
-// chain of err, as [errors.As] finds it. The test fails when err does
-// not hold one.
+// chain of err, as [errors.As] finds it. The test fails when err does not
+// hold one.
 func RequireSourceError(tb testing.TB, err error) *niceyaml.SourceError {
 	tb.Helper()
 
@@ -65,9 +65,9 @@ func RequireSourceError(tb testing.TB, err error) *niceyaml.SourceError {
 	return bound
 }
 
-// RequireError returns the first [*niceyaml.Error] in the chain of err,
-// as [errors.As] finds it, so a test reads the accessors of the Error.
-// The test fails when err does not hold one.
+// RequireError returns the first [*niceyaml.Error] in the chain of err, as
+// [errors.As] finds it, so a test reads the accessors of the Error. The
+// test fails when err does not hold one.
 func RequireError(tb testing.TB, err error) *niceyaml.Error {
 	tb.Helper()
 
@@ -126,10 +126,10 @@ func RangeOf(tb testing.TB, x interface{ Range() (position.Range, bool) }) posit
 	return rng
 }
 
-// PositionOf returns the position that the Position method of x
-// reports, such as the position of a [*niceyaml.Error], a
-// [*niceyaml.SourceError], or a [niceyaml.ErrorTree]. The test fails
-// when x does not report a position.
+// PositionOf returns the position that the Position method of x reports,
+// such as the position of a [*niceyaml.Error], a [*niceyaml.SourceError],
+// or a [niceyaml.ErrorTree]. The test fails when x does not report a
+// position.
 func PositionOf(tb testing.TB, x interface {
 	Position() (position.Position, bool)
 },
@@ -175,8 +175,8 @@ func BoundIn(err error) []*niceyaml.SourceError {
 }
 
 // AssertBoundTo asserts that each binding that [BoundIn] returns for err
-// reports source through [niceyaml.SourceError.Source]. An error that
-// does not hold a binding passes.
+// reports source through [niceyaml.SourceError.Source]. An error that does
+// not hold a binding passes.
 func AssertBoundTo(tb testing.TB, source *niceyaml.Source, err error) {
 	tb.Helper()
 
@@ -186,9 +186,9 @@ func AssertBoundTo(tb testing.TB, source *niceyaml.Source, err error) {
 }
 
 // ErrorAt creates a [*niceyaml.Error] with the message msg at the value
-// under keys. The keys form a path from the node that binds the error,
-// as [paths.Current] and [paths.Path.Child] build it. When keys is empty,
-// the error sits at that node.
+// under keys. The keys form a path from the node that binds the error, as
+// [paths.Current] and [paths.Path.Child] build it. When keys is empty, the
+// error sits at that node.
 func ErrorAt(msg string, keys ...string) *niceyaml.Error {
 	return niceyaml.NewError(msg, niceyaml.AtPath(paths.Current().Child(keys...)))
 }
@@ -244,15 +244,15 @@ func (e UpperError) Unwrap() error {
 	return e.Err
 }
 
-// IndentError models a wrapper that puts the message of the error it
-// wraps under a heading. Its message is "validation:" followed by each
-// line of that message on a line of its own, indented by two spaces.
+// IndentError models a wrapper that puts the message of the error it wraps
+// under a heading. Its message is "validation:" followed by each line of
+// that message on a line of its own, indented by two spaces.
 type IndentError struct {
 	Err error
 }
 
-// Error returns "validation:" followed by each line of the message of
-// the wrapped error, indented by two spaces.
+// Error returns "validation:" followed by each line of the message of the
+// wrapped error, indented by two spaces.
 func (e IndentError) Error() string {
 	return "validation:\n  " + strings.ReplaceAll(e.Err.Error(), "\n", "\n  ")
 }

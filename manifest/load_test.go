@@ -128,14 +128,14 @@ func mapFS(files map[string]string) fstest.MapFS {
 	return fsys
 }
 
-// configFS returns the input of the directory config of a file system
-// that holds files there, read with opts.
+// configFS returns the input of the directory config of a file system that
+// holds files there, read with opts.
 func configFS(files map[string]string, opts ...input.Option) input.Input {
 	return input.FS(mapFS(files), "config", opts...)
 }
 
-// notExistReason returns the reason that the system gives for a path
-// that does not exist, such as "no such file or directory".
+// notExistReason returns the reason that the system gives for a path that
+// does not exist, such as "no such file or directory".
 func notExistReason(t *testing.T) string {
 	t.Helper()
 
@@ -159,8 +159,8 @@ func openReason(t *testing.T, name string) string {
 	return pe.Err.Error()
 }
 
-// tabOptions returns the options that add the kind Tab and remove its
-// v0, a version that the kind still lists.
+// tabOptions returns the options that add the kind Tab and remove its v0,
+// a version that the kind still lists.
 func tabOptions() []manifest.RegistryOption {
 	return []manifest.RegistryOption{
 		manifest.WithRemoved("v0", "Tab"),
@@ -187,8 +187,8 @@ func listObjects(set *manifest.Set) []string {
 	return got
 }
 
-// loadCase is a case of a table that loads files from the directory
-// config of a file system.
+// loadCase is a case of a table that loads files from the directory config
+// of a file system.
 type loadCase struct {
 	files map[string]string
 	opts  []manifest.RegistryOption
@@ -197,9 +197,9 @@ type loadCase struct {
 	want  []string
 	warns string
 	err   string
-	// Matches lists the errors that the error of the load, or its
-	// warnings when the load succeeds, must match. NotMatches lists the
-	// errors that the error of the load must not match.
+	// Matches lists the errors that the error of the load, or its warnings
+	// when the load succeeds, must match. NotMatches lists the errors that
+	// the error of the load must not match.
 	matches, notMatches []error
 }
 
@@ -478,8 +478,8 @@ func TestRegistry_Load(t *testing.T) {
 			matches: []error{manifest.ErrMissingTypeField},
 		},
 		"version under an int tag": {
-			// The decode rejects the text under !!int, which does not spell
-			// an integer.
+			// The decode rejects the text under !!int, which does not
+			// spell an integer.
 			files: map[string]string{
 				"cafe.yaml": cafeDoc,
 				"x.yaml": stringtest.LinesLF(
@@ -497,8 +497,8 @@ func TestRegistry_Load(t *testing.T) {
 			matches: []error{manifest.ErrMissingTypeField},
 		},
 		"version under a binary tag": {
-			// The decode reads the text under !!binary as base64, which stops
-			// at the first byte that base64 does not spell.
+			// The decode reads the text under !!binary as base64, which
+			// stops at the first byte that base64 does not spell.
 			files: map[string]string{
 				"cafe.yaml": cafeDoc,
 				"x.yaml": stringtest.LinesLF(
@@ -591,8 +591,8 @@ func TestRegistry_Load(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"name from a merge key whose source holds it before a merge key of a reference document": {
-			// The source b holds name itself, so the decode reads it from b
-			// and not from the reference document that b merges.
+			// The source b holds name itself, so the decode reads it from
+			// b and not from the reference document that b merges.
 			files: map[string]string{
 				"cafe.yaml": stringtest.LinesLF(
 					"apiVersion: cafe.jacobcolvin.com/v1",
@@ -732,8 +732,8 @@ func TestRegistry_Load(t *testing.T) {
 			},
 		},
 		"metadata and type fields before a merge key of a reference document that holds apiVersion": {
-			// The type fields of the document win over the apiVersion of the
-			// reference document.
+			// The type fields of the document win over the apiVersion of
+			// the reference document.
 			opts: []manifest.RegistryOption{
 				manifest.WithDecodeOptions(niceyaml.WithUnknownFields(niceyaml.UnknownFieldsIgnore)),
 			},
@@ -758,8 +758,8 @@ func TestRegistry_Load(t *testing.T) {
 			},
 		},
 		"merge key whose alias reads an anchor between the type fields that merges apiVersion": {
-			// The apiVersion of the document wins over the one that the merge
-			// key brings in.
+			// The apiVersion of the document wins over the one that the
+			// merge key brings in.
 			opts: []manifest.RegistryOption{
 				manifest.WithDecodeOptions(niceyaml.WithUnknownFields(niceyaml.UnknownFieldsIgnore)),
 			},
@@ -1280,9 +1280,9 @@ func TestRegistry_Load_Inputs(t *testing.T) {
 	}
 }
 
-// TestRegistry_Load_DotDotAfterSymlink loads the directory that
-// "link/.." names, with link leading to real/sub. The OS reads real, so
-// the heading of the load names real.
+// TestRegistry_Load_DotDotAfterSymlink loads the directory that "link/.."
+// names, with link leading to real/sub. The OS reads real, so the heading
+// of the load names real.
 func TestRegistry_Load_DotDotAfterSymlink(t *testing.T) {
 	t.Parallel()
 
@@ -1310,8 +1310,8 @@ func TestRegistry_Load_DotDotAfterSymlink(t *testing.T) {
 
 // TestRegistry_Load_LinkProblems loads a directory whose only file that
 // the patterns select is a link that the walk cannot read. The walk
-// selected the link, so the missing Cafe does not say that the
-// directory holds no file that matches.
+// selected the link, so the missing Cafe does not say that the directory
+// holds no file that matches.
 func TestRegistry_Load_LinkProblems(t *testing.T) {
 	t.Parallel()
 
@@ -1324,7 +1324,8 @@ func TestRegistry_Load_LinkProblems(t *testing.T) {
 	}{
 		"link that the file system does not report": {
 			fsys: func(dir string) fs.FS {
-				// The struct hides every method of the file system but Open.
+				// The struct hides every method of the file system but
+				// Open.
 				return struct{ fs.FS }{os.DirFS(dir)}
 			},
 			target: "../shared/hours.yaml",
@@ -1383,8 +1384,8 @@ func TestRegistry_Load_LinkProblems(t *testing.T) {
 	}
 }
 
-// lstatDeniedFS is a file system that implements [fs.ReadLinkFS] and
-// whose Lstat fails with an error that matches [fs.ErrPermission].
+// lstatDeniedFS is a file system that implements [fs.ReadLinkFS] and whose
+// Lstat fails with an error that matches [fs.ErrPermission].
 type lstatDeniedFS struct{ fs.FS }
 
 func (f lstatDeniedFS) ReadLink(name string) (string, error) {
@@ -1804,7 +1805,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 		},
 		"G23-2: engine error of the write of the version field over a field that an earlier version created": {
 			// The write of v2 created the field, and the write of the next
-			// version fails there, so the problem names both (fix23 G23-2).
+			// version fails there, so the problem names both (fix23
+			// G23-2).
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithKinds(manifest.NewKind[map[string]any]("Cafe",
@@ -1842,8 +1844,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			),
 		},
 		"version before a merge key that brings it in under another key text": {
-			// The decode reads the 0x10 that the merge key brings in as the
-			// key 16, but the entry 16 of the mapping wins over it.
+			// The decode reads the 0x10 that the merge key brings in as
+			// the key 16, but the entry 16 of the mapping wins over it.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "b: &b {0x10: a}", "<<: *b", "seats: 9",
@@ -1851,8 +1853,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			want: []string{`Cafe "" cafe.jacobcolvin.com/v1 up-to-date=true`},
 		},
 		"version before a merge key whose reference document holds it under another key text": {
-			// The decode reads the 0x10 of the reference document as the key
-			// 16, but the entry 16 of the mapping wins over it.
+			// The decode reads the 0x10 of the reference document as the
+			// key 16, but the entry 16 of the mapping wins over it.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -1877,9 +1879,9 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			want: []string{`Cafe "" cafe.jacobcolvin.com/v1 up-to-date=true`},
 		},
 		"version before a merge key whose reference document holds a key that does not decode": {
-			// The entry 16 of the mapping wins over any key of the reference
-			// document, so the load reads the version, and the decode fails
-			// at the key !!bool x.
+			// The entry 16 of the mapping wins over any key of the
+			// reference document, so the load reads the version, and the
+			// decode fails at the key !!bool x.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -1952,7 +1954,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"no version and a merge key whose reference document holds a key that does not decode": {
-			// A decode cannot read the key !!bool x, so it might read it as 16.
+			// A decode cannot read the key !!bool x, so it might read it
+			// as 16.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -1972,8 +1975,9 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"version after a merge key whose reference document holds it under another key text": {
-			// The entry 16 of the document comes after the merge key, so the
-			// decode reads it in place of the 0x10 of the reference document.
+			// The entry 16 of the document comes after the merge key, so
+			// the decode reads it in place of the 0x10 of the reference
+			// document.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -1986,10 +1990,10 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			want: []string{`Cafe "" cafe.jacobcolvin.com/v1 up-to-date=true`},
 		},
 		"version before a merge key whose reference document fans out": {
-			// Each anchor of the reference document merges the one before it
-			// four times. The search for the version reads each mapping
-			// once, so the load does not take time that grows with the count
-			// of paths through the anchors.
+			// Each anchor of the reference document merges the one before
+			// it four times. The search for the version reads each mapping
+			// once, so the load does not take time that grows with the
+			// count of paths through the anchors.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -2010,9 +2014,9 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{niceyaml.ErrExcessiveAliasing},
 		},
 		"version that a merge key brings in through an alias key that reads its anchor at its own place": {
-			// The alias key *n reads the anchor before it, 0x10, also where
-			// the merge key brings in the mapping of s, so the merge key
-			// brings in the key 16.
+			// The alias key *n reads the anchor before it, 0x10, also
+			// where the merge key brings in the mapping of s, so the merge
+			// key brings in the key 16.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"x: &n 0x10", "s: &s {*n : cafe.jacobcolvin.com/v1}", "y: &n 1", "<<: *s", "seats: 9",
@@ -2075,8 +2079,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"version that a later alias key reads at an anchor that a merge key reads again": {
-			// The merge key of m2 reads the mapping of k3 again, so *c reads
-			// the inner anchor &c 0x10.
+			// The merge key of m2 reads the mapping of k3 again, so *c
+			// reads the inner anchor &c 0x10.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"k3: &c {0x10: &c 0x10}",
@@ -2104,7 +2108,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"version before a later key that does not decode": {
-			// A decode cannot read the key !!bool x, so it might read it as 16.
+			// A decode cannot read the key !!bool x, so it might read it
+			// as 16.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "? !!bool x", ": other",
@@ -2136,9 +2141,9 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"version that a later key of the mapping replaces": {
-			// The decode reads the key 0x10 as 16, and a later entry wins, so
-			// the decode reads v9 as the version. The parse refuses the two
-			// keys unless the source allows duplicate keys.
+			// The decode reads the key 0x10 as 16, and a later entry wins,
+			// so the decode reads v9 as the version. The parse refuses the
+			// two keys unless the source allows duplicate keys.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "0x10: cafe.jacobcolvin.com/v9", "seats: 9",
@@ -2179,8 +2184,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrFieldAlias},
 		},
 		"version under a key that a decode reads as the version field": {
-			// A path names a key by its text, so $.16 does not select 0x10,
-			// but a decode reads 0x10 as 16.
+			// A path names a key by its text, so $.16 does not select
+			// 0x10, but a decode reads 0x10 as 16.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"0x10: cafe.jacobcolvin.com/v1", "kind: Cafe", "seats: 9",
@@ -2370,8 +2375,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			want:  []string{`Cafe "" unversioned up-to-date=false`},
 		},
 		"error of a kind without a version": {
-			// The document might have lost its version field by mistake, so
-			// its first error says how the load read it.
+			// The document might have lost its version field by mistake,
+			// so its first error says how the load read it.
 			opts:  opts(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF("kind: Cafe", "seats: many", "chairs: 4")},
 			err: stringtest.JoinLF(
@@ -2571,8 +2576,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			matches: []error{manifest.ErrRemovedVersion},
 		},
 		"kind of a removed unversioned layout that the registry does not hold": {
-			// The removal is of the layout that the document declares, so the
-			// document does not fail as an unknown kind.
+			// The removal is of the layout that the document declares, so
+			// the document does not fail as an unknown kind.
 			opts:  append(opts(), manifest.WithRemoved("", "Bistro", "cafe 7.0 removed Bistro, write a Cafe")),
 			files: map[string]string{"bistro.yaml": stringtest.LinesLF("kind: Bistro", "seats: 40")},
 			err: stringtest.JoinLF(
@@ -2747,8 +2752,8 @@ func TestRegistry_Load_KindOnly(t *testing.T) {
 			matches: []error{manifest.ErrSchemaTypeField},
 		},
 		"schema that reads the kind field inside a branch and a document without one": {
-			// The check sees the same lines whether or not the schema reads
-			// the type field.
+			// The check sees the same lines whether or not the schema
+			// reads the type field.
 			opts:  branch(),
 			files: map[string]string{"sink.yaml": "id: out\n"},
 			want:  []string{`sink "out" unversioned up-to-date=true`},
@@ -3049,8 +3054,9 @@ func TestRegistry_Load_KindOnly(t *testing.T) {
 func TestRegistry_Load_Written(t *testing.T) {
 	t.Parallel()
 
-	// The options of a registry whose Required Cafe lists versions, beside a
-	// Tip whose file stands in for the rest of a set that lacks the Cafe.
+	// The options of a registry whose Required Cafe lists versions, beside
+	// a Tip whose file stands in for the rest of a set that lacks the
+	// Cafe.
 	opts := func(versions ...manifest.KindOption) []manifest.RegistryOption {
 		return []manifest.RegistryOption{
 			manifest.WithAppName("cafe"),
@@ -3695,7 +3701,8 @@ func TestRegistry_Load_WarningFilters(t *testing.T) {
 	// Each case loads one warning, about the deprecated version of the
 	// hours, with one filter for each entry of keeps.
 	tcs := map[string]struct {
-		// Keeps holds what each filter returns, in the order of the options.
+		// Keeps holds what each filter returns, in the order of the
+		// options.
 		keeps []bool
 		// Calls holds the number of warnings that each filter gets.
 		calls []int
@@ -3819,8 +3826,8 @@ func TestRegistry_Load_NodeCheck(t *testing.T) {
 		got []string
 	)
 
-	// Each string that the document holds gets its Node. The string
-	// fields that the document leaves out get a nil Node.
+	// Each string that the document holds gets its Node. The string fields
+	// that the document leaves out get a nil Node.
 	reg := newCafeRegistry(t,
 		manifest.WithDecodeOptions(
 			niceyaml.WithNodeCheck(func(_ context.Context, n *niceyaml.Node, _ *string) error {
@@ -3844,9 +3851,9 @@ func TestRegistry_Load_NodeCheck(t *testing.T) {
 	_, err := reg.Load(t.Context(), input.FS(fsys, "config"))
 	require.NoError(t, err)
 
-	// The Node names the file of the user. Its path follows the layout
-	// of the current version, so the migrated document of hours.yaml
-	// writes open and close where the file writes opens and closes.
+	// The Node names the file of the user. Its path follows the layout of
+	// the current version, so the migrated document of hours.yaml writes
+	// open and close where the file writes opens and closes.
 	assert.ElementsMatch(t, []string{
 		"config/cafe.yaml $.metadata.name",
 		"config/hours.yaml $.metadata.name",
@@ -3987,8 +3994,8 @@ func TestRegistry_Load_UnknownFieldsWarn(t *testing.T) {
 	assert.True(t, ok)
 }
 
-// Alarm is a kind whose level a document writes by name, which a
-// function from niceyaml.CustomUnmarshaler reads.
+// Alarm is a kind whose level a document writes by name, which a function
+// from niceyaml.CustomUnmarshaler reads.
 type Alarm struct {
 	Metadata Metadata  `json:"metadata"`
 	Spec     AlarmSpec `json:"spec"`
@@ -4356,8 +4363,8 @@ func TestLoadError(t *testing.T) {
 
 	require.ErrorAs(t, strict, new(*manifest.Problem))
 
-	// Detach rebuilds the LoadError around detached bindings, so the result
-	// keeps its type and renders as err does, but holds no Source.
+	// Detach rebuilds the LoadError around detached bindings, so the
+	// result keeps its type and renders as err does, but holds no Source.
 	detached := niceyaml.Detach(err)
 
 	assert.NotSame(t, err, detached)
@@ -4428,7 +4435,8 @@ func TestLoadError_Detach(t *testing.T) {
 		}))
 	}
 
-	// The options of a registry whose Hours v1 runs step on the opens field.
+	// The options of a registry whose Hours v1 runs step on the opens
+	// field.
 	stepped := func(step func(ctx context.Context, n *edit.Node) error) []manifest.RegistryOption {
 		return withKinds(manifest.NewKind[Hours]("Hours", manifest.NameField(meta.Child("name")),
 			manifest.Version("cafe.jacobcolvin.com/v1alpha1"),
@@ -4487,8 +4495,8 @@ func TestLoadError_Detach(t *testing.T) {
 			files: cafeFiles,
 			want:  "check panicked: ",
 		},
-		// The error of the step comes from the edit package, which keeps the
-		// error of the marshaler as its cause. That error binds in the
+		// The error of the step comes from the edit package, which keeps
+		// the error of the marshaler as its cause. That error binds in the
 		// loaded document.
 		"step whose marshaler fails with a binding": {
 			opts: func(t *testing.T) []manifest.RegistryOption {
@@ -5173,8 +5181,8 @@ func TestRegistry_Load_Collector(t *testing.T) {
 		require.EqualError(t, w.Err(), warning)
 		requireProblems(t, w)
 
-		// The report shows the warning once, though both the error and
-		// the collector hold it.
+		// The report shows the warning once, though both the error and the
+		// collector hold it.
 		require.EqualError(t, w.Report(err), stringtest.JoinLF(
 			"config/shift.yaml: 1 error, 1 warning",
 			warning,
@@ -5235,9 +5243,9 @@ func TestRegistry_Load_Collector(t *testing.T) {
 	})
 
 	// A load inside a hook of a call hands each warning that it keeps to
-	// the collector of the call, once and as the load reports it. Each case
-	// warns from one check of the load, and that check must not hand its
-	// warning to the collector of the call itself.
+	// the collector of the call, once and as the load reports it. Each
+	// case warns from one check of the load, and that check must not hand
+	// its warning to the collector of the call itself.
 	t.Run("a load inside a validator", func(t *testing.T) {
 		t.Parallel()
 
@@ -5338,8 +5346,9 @@ func TestRegistry_Load_Collector(t *testing.T) {
 				opts := append([]manifest.RegistryOption{manifest.WithAppName("cafe")}, tc.opts...)
 				reg := manifest.MustNewRegistry(opts...)
 
-				// The function loads the files of the case inside a validator,
-				// and returns what the collector of the validator gets.
+				// The function loads the files of the case inside a
+				// validator, and returns what the collector of the
+				// validator gets.
 				loadIn := func(t *testing.T, opts ...manifest.LoadOption) *niceyaml.Warnings {
 					t.Helper()
 
@@ -5468,8 +5477,8 @@ type TypeMeta struct {
 	Kind       string `json:"kind,omitzero"`
 }
 
-// Brew is the Go type of a kind, and declares the type fields through
-// its TypeMeta.
+// Brew is the Go type of a kind, and declares the type fields through its
+// TypeMeta.
 type Brew struct {
 	TypeMeta `json:",inline"`
 
@@ -5717,9 +5726,9 @@ func TestRegistry_Load_SchemaTypeFields(t *testing.T) {
 		"    `-- "+remedy("$.kind"),
 	)
 
-	// The error of a check that requires both type fields and does not
-	// see them. It binds at the root mapping of the document, as the
-	// document writes it.
+	// The error of a check that requires both type fields and does not see
+	// them. It binds at the root mapping of the document, as the document
+	// writes it.
 	missingBoth := stringtest.JoinLF(
 		"brew.yaml: 2 errors",
 		`|-- brew.yaml:1:1: $.apiVersion: missing required property "apiVersion"`,
@@ -5817,8 +5826,8 @@ func TestRegistry_Load_SchemaTypeFields(t *testing.T) {
 			doc:     stream,
 		},
 		"branch on the unversioned layout": {
-			// The document does not write the kind field, so the check sees
-			// the same lines whether or not the schema reads it.
+			// The document does not write the kind field, so the check
+			// sees the same lines whether or not the schema reads it.
 			schema:      branch,
 			unversioned: true,
 			doc:         plain,
@@ -6370,8 +6379,8 @@ func TestRegistry_Load_MergedTypeFields(t *testing.T) {
 func TestRegistry_Load_DefaultsReferenceMerge(t *testing.T) {
 	t.Parallel()
 
-	// The metadata of a config, which holds its version beside fields
-	// that the Go type declares.
+	// The metadata of a config, which holds its version beside fields that
+	// the Go type declares.
 	type configMeta struct {
 		Name string `yaml:"name"`
 		Size string `yaml:"size"`
@@ -6404,8 +6413,8 @@ func TestRegistry_Load_DefaultsReferenceMerge(t *testing.T) {
 	assert.Equal(t, &configMeta{Name: "app", Size: "L"}, got.Value.Meta)
 }
 
-// selfMeta is metadata that decodes itself into a type without the
-// version field, which the load admits as a known key.
+// selfMeta is metadata that decodes itself into a type without the version
+// field, which the load admits as a known key.
 type selfMeta struct {
 	Name string `yaml:"name"`
 	Size string `yaml:"size"`
@@ -6577,7 +6586,8 @@ func TestRegistry_Load_SelfDecodingTypes(t *testing.T) {
 					manifest.WithKinds(manifest.NewKind[jsonCafe]("Cafe", named, manifest.Version("v1"))),
 				}
 			},
-			// The UnmarshalJSON method of jsonCafe rejects the type fields.
+			// The UnmarshalJSON method of jsonCafe rejects the type
+			// fields.
 			err: `cafe.yaml:1:1: $: decode cafe: json: unknown field "apiVersion"`,
 		},
 	}
@@ -6685,7 +6695,8 @@ func TestRegistry_Load_VersionText(t *testing.T) {
 
 	tcs := map[string]struct {
 		version string
-		// The version that the document loads at, or the error of the load.
+		// The version that the document loads at, or the error of the
+		// load.
 		want, err string
 	}{
 		"plain text":                {version: "v1", want: "v1"},

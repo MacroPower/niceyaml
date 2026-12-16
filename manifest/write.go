@@ -26,19 +26,19 @@ import (
 //
 // WriteAtomic writes the new text to a temporary file beside the old one,
 // named ".<name>.<hex>", and renames it over the old one. A crash thus
-// leaves the old text or the new text. The process must be able to
-// create a file in the directory of the file. A symbolic link keeps
-// pointing at its target, which receives the new text. For a file that a
-// directory input found, WriteAtomic never follows a link out of the
-// input directory.
+// leaves the old text or the new text. The process must be able to create
+// a file in the directory of the file. A symbolic link keeps pointing at
+// its target, which receives the new text. For a file that a directory
+// input found, WriteAtomic never follows a link out of the input
+// directory.
 //
 // WriteAtomic reads the file again immediately before the rename. A file
 // whose text differs from the text that the plan read, or that no longer
 // exists, fails with an error that matches [ErrChanged]. WriteAtomic then
 // leaves the file as it is.
 //
-// The new file gets the mode of the old one. On unix systems, it also
-// gets the owner and the group of the old one. On Linux, it also gets the
+// The new file gets the mode of the old one. On unix systems, it also gets
+// the owner and the group of the old one. On Linux, it also gets the
 // access control list and the SELinux label. Platforms other than unix do
 // not keep the owner or the group, and platforms other than Linux do not
 // keep any extended attribute. When the system refuses to give the new
@@ -61,8 +61,8 @@ import (
 //
 // Platforms other than unix skip the access check, the check of the
 // directory, and the check of hard links. The write permission bits alone
-// decide there. On those platforms, a file whose directory refuses
-// the new file fails with the error of the system, which does not match
+// decide there. On those platforms, a file whose directory refuses the new
+// file fails with the error of the system, which does not match
 // ErrReadOnly.
 func WriteAtomic(ctx context.Context, f *PlanFile) error {
 	err := ctx.Err()
@@ -116,9 +116,9 @@ func (t target) diskPath() string {
 
 // place returns the directory that [WriteAtomic] works in and the path of
 // the file below it. For a file that a directory input found, WriteAtomic
-// works in the directory that the input leads to. For a file that an
-// input names directly, WriteAtomic works in the directory of the file,
-// with every link resolved.
+// works in the directory that the input leads to. For a file that an input
+// names directly, WriteAtomic works in the directory of the file, with
+// every link resolved.
 func (t target) place() (string, string, error) {
 	if t.root != "" {
 		return t.root, filepath.FromSlash(t.path), nil
@@ -133,8 +133,8 @@ func (t target) place() (string, string, error) {
 }
 
 // diskReadOnly returns the problem of the file at path when [WriteAtomic]
-// cannot write it, or nil. A file that does not exist passes, and the write
-// reports it.
+// cannot write it, or nil. A file that does not exist passes, and the
+// write reports it.
 func diskReadOnly(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -188,7 +188,8 @@ func writeFile(dir, name string, old, text []byte, app string) error {
 	defer root.Close() //nolint:errcheck // A directory has nothing to flush.
 
 	// A ".." in dir climbs from the directory that a link before it leads
-	// to, as the climb of OpenRoot does, so abs names the directory of root.
+	// to, as the climb of OpenRoot does, so abs names the directory of
+	// root.
 	abs, err := filepaths.Abs(dir)
 	if err == nil {
 		abs, err = filepath.EvalSymlinks(abs)

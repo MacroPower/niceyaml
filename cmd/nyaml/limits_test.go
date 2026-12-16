@@ -32,9 +32,9 @@ func TestLimitFlags(t *testing.T) {
 	stream := half + "---\n" + half
 	large := "a: 1\n# " + strings.Repeat("x", niceyaml.DefaultDocumentByteLimit) + "\n"
 
-	// A case with missing set passes a path that does not exist. Its
-	// flag error shows that the command checks the flags before it reads
-	// any file.
+	// A case with missing set passes a path that does not exist. Its flag
+	// error shows that the command checks the flags before it reads any
+	// file.
 	tcs := map[string]struct {
 		err     error
 		text    string

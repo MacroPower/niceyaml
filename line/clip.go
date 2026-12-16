@@ -5,14 +5,14 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// ClipMap maps a column of a line to the column of the row that shows
-// it, and back. A row of a line that [View.Clip] clips holds the windows
+// ClipMap maps a column of a line to the column of the row that shows it,
+// and back. A row of a line that [View.Clip] clips holds the windows
 // [View.Windows] returns, with "..." in place of each run of columns the
 // windows leave out. Its columns therefore differ from those of the line.
 // A renderer that draws a caret under a column of the line maps it with
-// [ClipMap.Col]. A viewer that finds the content under a pointer maps
-// the column of the row back with [ClipMap.LineCol]. The printer's
-// layout maps both ways this way.
+// [ClipMap.Col]. A viewer that finds the content under a pointer maps the
+// column of the row back with [ClipMap.LineCol]. The printer's layout maps
+// both ways this way.
 //
 // Each method treats a negative column as column 0. The columns count
 // runes, as every column of a [Line] does.
@@ -26,11 +26,11 @@ type ClipMap struct {
 	width int
 }
 
-// NewClipMap creates a new [ClipMap] for a line of width columns whose
-// row keeps windows, the runs of its columns to show, in ascending order
-// and as [View.Windows] returns them. Without windows, as View.Windows
-// returns for a line the View shows whole, the row is the line. The map
-// then returns each column as it is.
+// NewClipMap creates a new [ClipMap] for a line of width columns whose row
+// keeps windows, the runs of its columns to show, in ascending order and
+// as [View.Windows] returns them. Without windows, as View.Windows returns
+// for a line the View shows whole, the row is the line. The map then
+// returns each column as it is.
 func NewClipMap(width int, windows position.Spans) ClipMap {
 	m := ClipMap{width: max(0, width)}
 	if len(windows) > 0 {

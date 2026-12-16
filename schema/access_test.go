@@ -394,8 +394,8 @@ func TestAllowRoot(t *testing.T) {
 		missing := filepath.Join(tenant, "schemas", "missing.json")
 
 		// A refusal names the directory of the root and matches
-		// ErrFileNotAllowed alone. A path under the directory that does not
-		// name a regular file is invalid, not refused.
+		// ErrFileNotAllowed alone. A path under the directory that does
+		// not name a regular file is invalid, not refused.
 		tcs := map[string]struct {
 			path string
 			err  error
@@ -476,7 +476,8 @@ func TestAllowRoot(t *testing.T) {
 			schema.WithResolvers(schema.File(filepath.Join(tenant, "out.json"))),
 		)
 
-		// Without an Access option, the same schema reads the file outside.
+		// Without an Access option, the same schema reads the file
+		// outside.
 		disk := schema.NewRegistry(schema.WithResolvers(schema.File(filepath.Join(tenant, "out.json"))))
 		requireRejects(t, disk, "out: 5\n", `$.out: expected "string", got "integer"`)
 	})
@@ -682,8 +683,8 @@ func TestAllowRoot(t *testing.T) {
 		yamltest.WriteFile(t, root, "s.json", nameSchema)
 		yamltest.WriteFile(t, out, "keep.json", nameSchema)
 
-		// Relative links whose targets step up with ".." and stay with ".",
-		// and two links that lead to each other.
+		// Relative links whose targets step up with ".." and stay with
+		// ".", and two links that lead to each other.
 		yamltest.SymlinkOrSkip(t, "..", filepath.Join(out, "up"))
 		yamltest.SymlinkOrSkip(t, "./../.", filepath.Join(out, "up2"))
 		yamltest.SymlinkOrSkip(t, "b", filepath.Join(out, "a"))
@@ -746,8 +747,8 @@ func TestAllowRoot(t *testing.T) {
 		yamltest.SymlinkOrSkip(t, filepath.Join(a, "d1", "d2"), filepath.Join(a, "abs"))
 		yamltest.SymlinkOrSkip(t, filepath.Join("x", "y"), filepath.Join(a, "xy"))
 
-		// Links outside every root whose targets step up after a name in a.
-		// The targets join their names by hand, because filepath.Join
+		// Links outside every root whose targets step up after a name in
+		// a. The targets join their names by hand, because filepath.Join
 		// removes each "..".
 		link := func(name string, target ...string) string {
 			yamltest.SymlinkOrSkip(t, strings.Join(target, string(filepath.Separator)), filepath.Join(out, name))
@@ -822,8 +823,8 @@ func TestAllowRoot(t *testing.T) {
 			"out/keep":        ``,
 		})
 
-		// The inner root opens a/real/b through the link lnkb in a. The link
-		// up in a/real/b leads out of the inner root but stays in a.
+		// The inner root opens a/real/b through the link lnkb in a. The
+		// link up in a/real/b leads out of the inner root but stays in a.
 		inner := filepath.Join(a, "lnkb")
 		yamltest.SymlinkOrSkip(t, filepath.Join("real", "b"), inner)
 		yamltest.SymlinkOrSkip(t, "..", filepath.Join(a, "real", "b", "up"))
@@ -893,8 +894,8 @@ func TestAllowRoot(t *testing.T) {
 		yamltest.SymlinkOrSkip(t, target, filepath.Join(tenant, "link.json"))
 		yamltest.SymlinkOrSkip(t, shared, filepath.Join(tenant, "dirlink"))
 
-		// A link to base, so a path can reach tenant through it, and a link
-		// outside every root that leads to the directory link.
+		// A link to base, so a path can reach tenant through it, and a
+		// link outside every root that leads to the directory link.
 		outside := t.TempDir()
 		via := filepath.Join(outside, "via")
 		yamltest.SymlinkOrSkip(t, base, via)
@@ -1073,7 +1074,8 @@ func TestAllowRoot(t *testing.T) {
 				data, err := reg.Load(t.Context(), schema.File(filepath.Join(dir, "s.json")))
 				if tc.err != nil {
 					require.ErrorIs(t, err, tc.err)
-					// The os.Root refuses the link with an error of its own.
+					// The os.Root refuses the link with an error of its
+					// own.
 					require.NotErrorIs(t, err, schema.ErrFileNotAllowed)
 
 					return
@@ -1166,11 +1168,11 @@ func TestAllowRoot_RelativeName(t *testing.T) {
 	})
 }
 
-// A shell that enters a project through a symbolic link leaves the link
-// in the working directory. A program that finds the project root itself
+// A shell that enters a project through a symbolic link leaves the link in
+// the working directory. A program that finds the project root itself
 // names the directory the link leads to, and a relative document still
-// lies under that root. The test changes the process's working
-// directory, so it does not run in parallel.
+// lies under that root. The test changes the process's working directory,
+// so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestAllowRoot_WorkingDirectoryThroughLink(t *testing.T) {
@@ -1211,8 +1213,8 @@ func TestAllowRoot_WorkingDirectoryThroughLink(t *testing.T) {
 
 // A root opened as "../schemas" in a working directory that the shell
 // names through a link reads the directory that the OS opened, and
-// FileOrURL names the schema there by the same path. The test changes
-// the process's working directory, so it does not run in parallel.
+// FileOrURL names the schema there by the same path. The test changes the
+// process's working directory, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestAllowRoot_DotDotOutOfSymlinkedWorkDir(t *testing.T) {

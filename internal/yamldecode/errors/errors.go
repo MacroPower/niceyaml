@@ -1,6 +1,7 @@
-// Package errors stands in for go-yaml's internal/errors package. It builds
-// go-yaml's own error values through the exported aliases of package yaml,
-// so errors.As to a *yaml.TypeError matches an error of the copy.
+// Package errors stands in for go-yaml's internal/errors package. It
+// builds go-yaml's own error values through the exported aliases of
+// package yaml, so errors.As to a *yaml.TypeError matches an error of the
+// copy.
 package errors
 
 import (

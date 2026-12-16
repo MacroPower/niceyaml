@@ -17,19 +17,19 @@ const DefaultLoadLimit = 10 << 20
 // a [Ref] from [File] or [FileFS] names and the URL that a Ref from [URL]
 // names. It also covers each document that a $ref names. A document that
 // holds more fails to load with a [*LoadError] that holds a [*FetchError]
-// whose cause matches [niceyaml.ErrLimit]. The schema is at fault for
-// that error, not the document that it validates, so [niceyaml.IsInvalid]
+// whose cause matches [niceyaml.ErrLimit]. The schema is at fault for that
+// error, not the document that it validates, so [niceyaml.IsInvalid]
 // reports false for it.
 //
 // The limit also covers the YAML text of each schema that the registry
-// compiles, such as the bytes of a Ref from [Embedded] or [Loadable].
-// YAML text of more than the limit fails its compile with an error that
-// matches [ErrCompile] and niceyaml.ErrLimit. The registry compiles JSON
-// text from those Refs whatever its size.
+// compiles, such as the bytes of a Ref from [Embedded] or [Loadable]. YAML
+// text of more than the limit fails its compile with an error that matches
+// [ErrCompile] and niceyaml.ErrLimit. The registry compiles JSON text from
+// those Refs whatever its size.
 //
-// The go-yaml decoder takes several hundred times the size of its text
-// in memory, so a YAML schema of 10 MiB can take gigabytes. A registry
-// for untrusted documents sets a lower limit, as the Untrusted Documents
+// The go-yaml decoder takes several hundred times the size of its text in
+// memory, so a YAML schema of 10 MiB can take gigabytes. A registry for
+// untrusted documents sets a lower limit, as the Untrusted Documents
 // section of the package documentation describes:
 //
 //	reg := schema.NewRegistry(
@@ -38,11 +38,11 @@ const DefaultLoadLimit = 10 << 20
 //	    schema.WithResolvers(schema.Directive()),
 //	)
 //
-// The limit defaults to [DefaultLoadLimit]. [niceyaml.NoLimit] removes
-// it, so the registry reads a document of any size. A limit of zero or
-// less keeps the limit as it is. An unset field of a configuration thus
-// keeps the default. Given more than once, the last option with a
-// positive limit wins.
+// The limit defaults to [DefaultLoadLimit]. [niceyaml.NoLimit] removes it,
+// so the registry reads a document of any size. A limit of zero or less
+// keeps the limit as it is. An unset field of a configuration thus keeps
+// the default. Given more than once, the last option with a positive limit
+// wins.
 func WithLoadLimit(n int) RegistryOption {
 	return func(c *registryConfig) {
 		if n > 0 {
@@ -62,9 +62,9 @@ func WithLoadLimit(n int) RegistryOption {
 //
 // A program that shows the error to the author of a document, such as a
 // server, can build a message of its own from the fields. The
-// [*FetchError] of each document that did not load names the file or
-// URL, including one that the [Access] refused. For a URL that the
-// registry fetched, it holds the status of the response:
+// [*FetchError] of each document that did not load names the file or URL,
+// including one that the [Access] refused. For a URL that the registry
+// fetched, it holds the status of the response:
 //
 //	fetchErr, ok := errors.AsType[*schema.FetchError](err)
 //	if ok && fetchErr.StatusCode == http.StatusNotFound {
@@ -81,18 +81,18 @@ type LoadError struct {
 	// Ref names the schema, as the resolver or the caller gave it. Its
 	// [Ref.Key] keeps any password in the userinfo of a URL, and
 	// [Ref.Name] replaces the password, as the message does. Key is the
-	// only method that keeps the password, and the Ref itself formats
-	// and logs as its Name.
+	// only method that keeps the password, and the Ref itself formats and
+	// logs as its Name.
 	Ref Ref
-	// Dependencies names each document that the failed attempt reached,
-	// in the form that [Schema.Dependencies] returns. A program that
-	// watches its schema files watches these documents. When one of them
-	// changes, the program passes it to [Registry.Invalidate] and checks
-	// the document that named the schema again. Dependencies covers a
-	// failed compile, where no [*FetchError] names the document at fault,
-	// such as a $ref document that loaded but does not parse. It also
-	// names each file and URL that the [Access] refused during the attempt,
-	// whether the Ref or a $ref named it.
+	// Dependencies names each document that the failed attempt reached, in
+	// the form that [Schema.Dependencies] returns. A program that watches
+	// its schema files watches these documents. When one of them changes,
+	// the program passes it to [Registry.Invalidate] and checks the
+	// document that named the schema again. Dependencies covers a failed
+	// compile, where no [*FetchError] names the document at fault, such as
+	// a $ref document that loaded but does not parse. It also names each
+	// file and URL that the [Access] refused during the attempt, whether
+	// the Ref or a $ref named it.
 	//
 	// Dependencies is nil when the registry did not attempt to load the
 	// schema. A registry without an Access refuses a Ref that a document
@@ -129,12 +129,11 @@ func (e *LoadError) DetachErrors(detach func(error) error) error {
 	return &c
 }
 
-// FetchError is the error of one schema document that the registry did
-// not load. The document is a file that the registry
-// reads, an HTTP or HTTPS URL that it fetches, or the catalog that a
-// [go.jacobcolvin.com/niceyaml/schema/schemastore.Store] reads or
-// fetches. A
-// [*LoadError] holds the FetchError of the schema that it names, or the
+// FetchError is the error of one schema document that the registry did not
+// load. The document is a file that the registry reads, an HTTP or HTTPS
+// URL that it fetches, or the catalog that a
+// [go.jacobcolvin.com/niceyaml/schema/schemastore.Store] reads or fetches.
+// A [*LoadError] holds the FetchError of the schema that it names, or the
 // FetchError of each failed document that a $ref names. [errors.As] finds
 // one inside a join of several too.
 //
@@ -153,33 +152,32 @@ func (e *LoadError) DetachErrors(detach func(error) error) error {
 // registry never requested has the sentinel itself as its Err.
 //
 // The registry refuses a URL that is not an HTTP or HTTPS URL before any
-// fetch. The error of such a URL does not hold a FetchError. An HTTP
-// or HTTPS URL that does not parse fails before any fetch too. When the
-// Access does not allow every URL, the Access refuses such a URL, and
-// its FetchError has an Err of ErrURLNotAllowed. When the Access allows
-// every URL, as [AllowAnyURL] and the Access from [Unrestricted] do, the
-// fetch refuses it. Its error does not hold a FetchError.
+// fetch. The error of such a URL does not hold a FetchError. An HTTP or
+// HTTPS URL that does not parse fails before any fetch too. When the
+// Access does not allow every URL, the Access refuses such a URL, and its
+// FetchError has an Err of ErrURLNotAllowed. When the Access allows every
+// URL, as [AllowAnyURL] and the Access from [Unrestricted] do, the fetch
+// refuses it. Its error does not hold a FetchError.
 //
 // Off Windows, a drive-letter path on disk fails before any read with
-// [fs.ErrInvalid] under an Access that allows any file, as the Access
-// from [Unrestricted] does. A path that names a directory, or anything
-// else that is not a regular file, fails with [fs.ErrInvalid] too.
+// [fs.ErrInvalid] under an Access that allows any file, as the Access from
+// [Unrestricted] does. A path that names a directory, or anything else
+// that is not a regular file, fails with [fs.ErrInvalid] too.
 //
-// The message reads as "fetch https://example.com/s.json: status 404"
-// for a URL and as "read /srv/schemas/s.json: ..." for a file. The
-// message of a refused URL reads "fetch <url>: URL not allowed". The
-// message of a refused path reads "read <path>: file not allowed: ...".
-// Each keeps its verb, though the registry did not fetch or read
-// anything.
+// The message reads as "fetch https://example.com/s.json: status 404" for
+// a URL and as "read /srv/schemas/s.json: ..." for a file. The message of
+// a refused URL reads "fetch <url>: URL not allowed". The message of a
+// refused path reads "read <path>: file not allowed: ...". Each keeps its
+// verb, though the registry did not fetch or read anything.
 //
-// A document can name a path through its directive. So the message
-// renders as [go.jacobcolvin.com/niceyaml/escape.Line] draws it. Each tab
-// becomes spaces. The other C0 control characters and DEL become their
-// Unicode Control Pictures, such as "␛" for an escape. The C1 control
-// characters, U+0080 through U+009F, do not have pictures, so each
-// becomes U+FFFD, the replacement character. So does each bidirectional
-// embedding, override, or isolate, and each byte that is not valid
-// UTF-8. URL and Err keep their text as written.
+// A document can name a path through its directive. So the message renders
+// as [go.jacobcolvin.com/niceyaml/escape.Line] draws it. Each tab becomes
+// spaces. The other C0 control characters and DEL become their Unicode
+// Control Pictures, such as "␛" for an escape. The C1 control characters,
+// U+0080 through U+009F, do not have pictures, so each becomes U+FFFD, the
+// replacement character. So does each bidirectional embedding, override,
+// or isolate, and each byte that is not valid UTF-8. URL and Err keep
+// their text as written.
 type FetchError struct {
 	// Err is why the read or fetch of the document failed. It matches
 	// [niceyaml.ErrLimit] for a document past the limit of
@@ -188,10 +186,9 @@ type FetchError struct {
 	// URL names the document. It holds an HTTP or HTTPS URL with any
 	// password replaced by "xxxxx", or the path of a file.
 	URL string
-	// StatusCode is the HTTP status of the response, or 0 when no
-	// response came, as for a file. A response with status 200 OK keeps
-	// 200 when the read of its body failed or the body held more than the
-	// limit.
+	// StatusCode is the HTTP status of the response, or 0 when no response
+	// came, as for a file. A response with status 200 OK keeps 200 when
+	// the read of its body failed or the body held more than the limit.
 	StatusCode int
 }
 

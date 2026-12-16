@@ -21,8 +21,8 @@ func (e *PanicError) Error() string {
 }
 
 // DecodeNode decodes node into v with dec, as
-// [yamldecode.Decoder.DecodeFromNode] does. A panic of the decoder returns a
-// [*PanicError].
+// [yamldecode.Decoder.DecodeFromNode] does. A panic of the decoder returns
+// a [*PanicError].
 func DecodeNode(dec *yamldecode.Decoder, node ast.Node, v any) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -49,8 +49,8 @@ func NodeToValue(node ast.Node, v any, opts ...yamldecode.DecodeOption) (err err
 // StockNodeToValue decodes node into v with go-yaml's own decoder, as
 // [yaml.NodeToValue] does. It answers what a program that decodes with
 // go-yaml reads, so the decode calls the functions that
-// [yaml.RegisterCustomUnmarshaler] registers. A panic of the decoder returns
-// a [*PanicError].
+// [yaml.RegisterCustomUnmarshaler] registers. A panic of the decoder
+// returns a [*PanicError].
 func StockNodeToValue(node ast.Node, v any) (err error) {
 	defer func() {
 		if p := recover(); p != nil {

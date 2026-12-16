@@ -60,8 +60,8 @@ type document struct {
 	// a body.
 	root *ast.DocumentNode
 	// The error of a document that did not parse, or nil for one that
-	// parsed. The bindSyntaxErrors function binds it to the Source
-	// and to the document that it picks for the error.
+	// parsed. The bindSyntaxErrors function binds it to the Source and to
+	// the document that it picks for the error.
 	err error
 	// Returns the resolver of every path in root, and creates it on the
 	// first call. Nodes do not edit the tree, so the resolver binds the
@@ -148,12 +148,12 @@ func (d *document) newResolver() *paths.Resolver {
 // [Node.Bind] and [Node.Warn] of an error that is not nil.
 //
 // [SourceError.Node], [SourceError.Document], [Source.DocumentAt], and
-// [Node.NodeAt] return a nil Node with false. A report thus reads the
-// file path, the path, and the lines of the Node of each problem without
+// [Node.NodeAt] return a nil Node with false. A report thus reads the file
+// path, the path, and the lines of the Node of each problem without
 // checking for nil.
 //
-// The Decoding section of the package documentation describes the steps
-// a decode runs. The Scoped Nodes section describes what a Node from
+// The Decoding section of the package documentation describes the steps a
+// decode runs. The Scoped Nodes section describes what a Node from
 // [Node.At] or [Node.Nodes] reports. A path that selects the root gives
 // the root itself, so a document has one Node at `$`, and only that Node
 // reports [paths.Doc] from [Node.Path]. [Node.DocumentAST],
@@ -162,18 +162,18 @@ func (d *document) newResolver() *paths.Resolver {
 // caller holds. [Node.Document] returns the root.
 //
 // A document that did not parse does not have a tree. The methods that
-// [Node.Err] lists return the error that Err returns. The methods
-// that read the tokens and the lines work as they do for any document, so
-// a caller renders or diffs a document that does not parse yet.
+// [Node.Err] lists return the error that Err returns. The methods that
+// read the tokens and the lines work as they do for any document, so a
+// caller renders or diffs a document that does not parse yet.
 //
 // A Node of the Source that [NewSourceFromLayers] builds belongs to the
 // document that its layers merge into. Each error it returns binds in the
 // file of a layer, as NewSourceFromLayers describes.
 type Node struct {
-	// The node the document writes at the scope, which At or Nodes resolves
-	// once when it scopes the Node. At an alias, it is the alias, or the tag
-	// on it. The root of a document leaves it unset, because its node is
-	// the body of the document.
+	// The node the document writes at the scope, which At or Nodes
+	// resolves once when it scopes the Node. At an alias, it is the alias,
+	// or the tag on it. The root of a document leaves it unset, because
+	// its node is the body of the document.
 	node ast.Node
 	// The node a decode reads, as paths.Resolver.Node gives it for the
 	// scope. It differs from node at an alias that the resolver follows to
@@ -183,8 +183,8 @@ type Node struct {
 	// The enclosing document.
 	doc *document
 	// The tokens of the node. The root holds the tokens of the whole
-	// document, and a Node that At scopes below the root holds a
-	// sub-slice of them.
+	// document, and a Node that At scopes below the root holds a sub-slice
+	// of them.
 	content token.Tokens
 	// The scope: the `$` path from the document root to the node, which is
 	// paths.Doc for a whole document.
@@ -197,12 +197,11 @@ type Node struct {
 // Node belongs to, the go-yaml node the document parsed into.
 // [Node.Document] returns the root [*Node] of the same document.
 // [Node.AST] returns the go-yaml node the Node selects, and [Node.Path] is
-// the path from the document root to it. The node is part of the tree
-// that [Source.File] returns. Every Node of the Source shares that tree
-// and resolves against it, so a caller must not modify the node. A
-// document that did not parse does not have a node, so DocumentAST
-// returns nil for it, as [Node.Err] describes. It also returns nil for a
-// nil Node.
+// the path from the document root to it. The node is part of the tree that
+// [Source.File] returns. Every Node of the Source shares that tree and
+// resolves against it, so a caller must not modify the node. A document
+// that did not parse does not have a node, so DocumentAST returns nil for
+// it, as [Node.Err] describes. It also returns nil for a nil Node.
 func (n *Node) DocumentAST() *ast.DocumentNode {
 	if n == nil || n.doc.err != nil {
 		return nil
@@ -212,18 +211,17 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 }
 
 // Err returns the error of a document that did not parse, or nil for a
-// document that parsed and for a nil Node. The error matches [ErrSyntax] for
-// text that the parser rejects. It matches ErrSyntax as well for a "-" right
-// after a tag on its line, for a "-" that starts an entry inside a flow
-// collection, and for a "-" there right before a flow indicator. It matches
-// ErrSyntax for a "?" there right before a ",", a "]", or a "}", as in "[?]"
-// and "{x: ?}". It matches ErrSyntax for a plain scalar there that holds a
-// flow indicator, and for a
-// line of a flow collection that does not pass the indent of the block
-// node that holds the collection. It matches ErrSyntax for a quoted scalar
-// with a line that does not pass the indent of the block node that holds
-// the scalar, and for a block scalar header that does not pass that indent.
-// It matches ErrSyntax for the name
+// document that parsed and for a nil Node. The error matches [ErrSyntax]
+// for text that the parser rejects. It matches ErrSyntax as well for a "-"
+// right after a tag on its line, for a "-" that starts an entry inside a
+// flow collection, and for a "-" there right before a flow indicator. It
+// matches ErrSyntax for a "?" there right before a ",", a "]", or a "}",
+// as in "[?]" and "{x: ?}". It matches ErrSyntax for a plain scalar there
+// that holds a flow indicator, and for a line of a flow collection that
+// does not pass the indent of the block node that holds the collection. It
+// matches ErrSyntax for a quoted scalar with a line that does not pass the
+// indent of the block node that holds the scalar, and for a block scalar
+// header that does not pass that indent. It matches ErrSyntax for the name
 // of an anchor or an alias that holds a flow indicator, and for a block
 // scalar in a flow collection. It matches ErrSyntax for a "#" that no
 // white space precedes outside a plain scalar, as in "[a,#c]", and for a
@@ -231,16 +229,15 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // YAML, as in "a: !<a b", or that names neither a local tag nor a URI, as
 // in "- !<!> a". It matches ErrSyntax for a tag shorthand that does not
 // match the production c-ns-shorthand-tag of YAML, as in "a: !café 1". It
-// matches ErrSyntax for a key on the line
-// below a single pair of a flow sequence without a "," before it, as
-// ErrSyntax describes. It matches [ErrLimit]
-// for a document past the depth limit or the document byte limit, and for
-// a text past the byte limit of the Source. It matches [ErrEncoding] for
-// the one document of a text that is not UTF-8. A syntax error fails the
-// one document that holds it, and [Source.AllDocuments] returns a Node for
-// that document too. The error is a [*SourceError] bound to the Source and to
-// that document, so [SourceError.Document] returns its root. It is among the
-// errors [Source.File] returns:
+// matches ErrSyntax for a key on the line below a single pair of a flow
+// sequence without a "," before it, as ErrSyntax describes. It matches
+// [ErrLimit] for a document past the depth limit or the document byte
+// limit, and for a text past the byte limit of the Source. It matches
+// [ErrEncoding] for the one document of a text that is not UTF-8. A syntax
+// error fails the one document that holds it, and [Source.AllDocuments]
+// returns a Node for that document too. The error is a [*SourceError]
+// bound to the Source and to that document, so [SourceError.Document]
+// returns its root. It is among the errors [Source.File] returns:
 //
 //	for _, doc := range source.AllDocuments() {
 //		if err := doc.Err(); err != nil {
@@ -275,12 +272,12 @@ func (n *Node) Err() error {
 }
 
 // DocumentResolver returns the [*paths.Resolver] of the whole document the
-// Node belongs to, which every Node of the document shares. It resolves
-// a `$` path from the document root, as [paths.Resolver] describes. It
-// does not have the Node as a current node. It thus returns an error that
-// wraps [paths.ErrNoCurrentNode] for an `@` path, where [Node.At] reads
-// one from the Node. A path below the Node therefore starts with
-// [Node.Path], which [paths.Path.Join] puts in front of an `@` path:
+// Node belongs to, which every Node of the document shares. It resolves a
+// `$` path from the document root, as [paths.Resolver] describes. It does
+// not have the Node as a current node. It thus returns an error that wraps
+// [paths.ErrNoCurrentNode] for an `@` path, where [Node.At] reads one from
+// the Node. A path below the Node therefore starts with [Node.Path], which
+// [paths.Path.Join] puts in front of an `@` path:
 //
 //	c, err := b.DocumentResolver().Node(b.Path().Join(paths.Current().Child("c")))
 //
@@ -300,13 +297,13 @@ func (n *Node) Err() error {
 // The resolver knows the anchors of the reference documents of
 // [WithReferences], as [paths.WithReferenceAnchors] describes. A path that
 // ends at an alias that reads one of them selects the alias. A node that
-// [paths.Resolver.Node] or [paths.Resolver.Matches] returns can thus be such
-// an alias, or the tag on one, rather than the content of its anchor. A path
-// through the alias returns an error that wraps [paths.ErrReferenceAlias],
-// and so does a path through a key whose entry a `<<` merge key brings in
-// from such an anchor. A resolver from paths.NewResolver does not know those
-// anchors, so it fails at the alias with an error that names an alias
-// without an anchor.
+// [paths.Resolver.Node] or [paths.Resolver.Matches] returns can thus be
+// such an alias, or the tag on one, rather than the content of its anchor.
+// A path through the alias returns an error that wraps
+// [paths.ErrReferenceAlias], and so does a path through a key whose entry
+// a `<<` merge key brings in from such an anchor. A resolver from
+// paths.NewResolver does not know those anchors, so it fails at the alias
+// with an error that names an alias without an anchor.
 //
 // A document that did not parse does not have a tree, as [Node.Err]
 // describes. Its resolver is thus the one that [paths.NewResolver] creates
@@ -319,9 +316,9 @@ func (n *Node) DocumentResolver() *paths.Resolver {
 	return n.doc.pathResolver()
 }
 
-// Document returns the root [*Node] of the document the Node belongs to.
-// A Node from [Node.At] thus reaches the whole document, as a validator
-// does when it picks a schema from the file path or the content of the
+// Document returns the root [*Node] of the document the Node belongs to. A
+// Node from [Node.At] thus reaches the whole document, as a validator does
+// when it picks a schema from the file path or the content of the
 // document. Every Node of a document returns the root that
 // [Source.AllDocuments] returns, and that root returns itself. A nil Node
 // does not belong to a document, so Document returns nil for it.
@@ -348,8 +345,8 @@ func (n *Node) Document() *Node {
 //
 //	fmt.Println(scoped.AST().String())
 //
-// The String of a node can fail to read back as the same value, as for
-// a block scalar below more than one comment line in a block sequence.
+// The String of a node can fail to read back as the same value, as for a
+// block scalar below more than one comment line in a block sequence.
 // [Source.File] describes the trees that go-yaml's printer writes this
 // way.
 //
@@ -361,8 +358,8 @@ func (n *Node) Document() *Node {
 //
 // The body is what the parser built: nil for an empty document, and a
 // comment group for one holding only comments. A file might hold only
-// whitespace. The body of its one document is then a scalar that holds
-// the placeholder token [tokens.Tokenize] makes. [tokens.IsPlaceholder] tells
+// whitespace. The body of its one document is then a scalar that holds the
+// placeholder token [tokens.Tokenize] makes. [tokens.IsPlaceholder] tells
 // that scalar apart from a scalar the file holds. A document of whitespace
 // below a "---" header has a nil body.
 //
@@ -374,17 +371,16 @@ func (n *Node) Document() *Node {
 // returns. Every Node of the Source shares that tree and resolves against
 // it, so a caller must not modify the node.
 //
-// The body of the root Node keeps the anchor or the tag written on it.
-// The node of a Node from At or Nodes keeps the tag. A type switch on
-// the node can thus see an [*ast.AnchorNode] or an [*ast.TagNode] where
-// the source holds a mapping. A Node at an alias holds the
-// [*ast.AliasNode], or the tag on it, as the document writes it at the
-// path. The content of the anchor lies where the anchor defines it, and
-// [Node.Target] returns the Node there. AST thus differs from the node
-// that [paths.Resolver.Node] gives for [Node.Path] at an alias that the
-// resolver follows. [Node.Kind] looks through the tag and the alias,
-// and reports whether the Node holds a mapping, a sequence, or a
-// scalar.
+// The body of the root Node keeps the anchor or the tag written on it. The
+// node of a Node from At or Nodes keeps the tag. A type switch on the node
+// can thus see an [*ast.AnchorNode] or an [*ast.TagNode] where the source
+// holds a mapping. A Node at an alias holds the [*ast.AliasNode], or the
+// tag on it, as the document writes it at the path. The content of the
+// anchor lies where the anchor defines it, and [Node.Target] returns the
+// Node there. AST thus differs from the node that [paths.Resolver.Node]
+// gives for [Node.Path] at an alias that the resolver follows. [Node.Kind]
+// looks through the tag and the alias, and reports whether the Node holds
+// a mapping, a sequence, or a scalar.
 //
 // AST returns nil for a nil Node.
 func (n *Node) AST() ast.Node {
@@ -411,9 +407,9 @@ func (v decodedValue) AST() ast.Node {
 	return v.node.valueNode()
 }
 
-// valueNode returns the node that a decode of n reads. It is the node
-// that [paths.Resolver.Node] gives for the scope, which lies at the anchor
-// for a Node at an alias that the resolver follows.
+// valueNode returns the node that a decode of n reads. It is the node that
+// [paths.Resolver.Node] gives for the scope, which lies at the anchor for
+// a Node at an alias that the resolver follows.
 func (n *Node) valueNode() ast.Node {
 	if n.base.IsRoot() {
 		return n.doc.root.Body
@@ -426,12 +422,12 @@ func (n *Node) valueNode() ast.Node {
 // resolves from the receiver, and a `$` path resolves from the root of the
 // document. A path from [Node.Path] or [Node.PathAt] of any Node of the
 // document thus scopes the node it names. The Node shares the source and
-// the document with the receiver, and decodes, validates, and binds
-// errors as the Scoped Nodes section of the package documentation
-// describes. A path that selects the root, such as [paths.Doc], gives the
-// root that [Node.Document] returns rather than a Node scoped to its body.
-// That Node spans the whole document, its preamble and its comments
-// included. A function that takes only the root of a document takes it.
+// the document with the receiver, and decodes, validates, and binds errors
+// as the Scoped Nodes section of the package documentation describes. A
+// path that selects the root, such as [paths.Doc], gives the root that
+// [Node.Document] returns rather than a Node scoped to its body. That Node
+// spans the whole document, its preamble and its comments included. A
+// function that takes only the root of a document takes it.
 //
 // A path that ends at an alias scopes the alias, or the tag on it, as the
 // document writes it at the path. [Node.AST], [Node.Tokens], [Node.Span],
@@ -441,36 +437,36 @@ func (n *Node) valueNode() ast.Node {
 // returns the Node of that content, where the anchor defines it.
 //
 // A path that enters an alias that reads a reference document of
-// [WithReferences] returns an error that wraps [paths.ErrReferenceAlias], as
-// the References section of the package documentation describes. So does a
-// path through a key whose entry a `<<` merge key brings in from such a
-// document. A key that the merge key does not bring in resolves as it does
-// in a mapping without the merge key. An alias inside the content of the
-// anchor that it refers to reads null, as the
-// go.jacobcolvin.com/niceyaml/paths package describes. A decode of a Node at
-// such an alias thus reads null. A path that enters such an alias returns an
-// error that wraps [paths.ErrAlias].
+// [WithReferences] returns an error that wraps [paths.ErrReferenceAlias],
+// as the References section of the package documentation describes. So
+// does a path through a key whose entry a `<<` merge key brings in from
+// such a document. A key that the merge key does not bring in resolves as
+// it does in a mapping without the merge key. An alias inside the content
+// of the anchor that it refers to reads null, as the
+// go.jacobcolvin.com/niceyaml/paths package describes. A decode of a Node
+// at such an alias thus reads null. A path that enters such an alias
+// returns an error that wraps [paths.ErrAlias].
 //
 // A sequence element and the root do not have a key. A path with the `~`
 // selector of [paths.Path.Key] after either thus does not select a node,
-// and At returns an error wrapping [paths.ErrNotFound] for it. That
-// error, [Node.Ranges], and an [Error] at a path that ends in such a `~`
-// still point at the element or the root.
+// and At returns an error wrapping [paths.ErrNotFound] for it. That error,
+// [Node.Ranges], and an [Error] at a path that ends in such a `~` still
+// point at the element or the root.
 //
 // A path that does not select a node returns the error that
 // [paths.Resolver.Node] describes, bound to the source. It wraps
-// [paths.ErrNotFound] when the document does not hold a value at the
-// path, and [paths.ErrNoDocument] too when the document does not have
-// content. It wraps [paths.ErrAlias] for an alias on the path that does
-// not resolve. It wraps [paths.ErrExcessiveMerging] when `<<` merge keys
-// make the lookups read far more nodes than the document holds, as
-// [Node.Nodes] describes for that limit. It wraps
-// [paths.ErrWildcard] for a path that can match several nodes, and
-// [Node.Nodes] scopes each node that such a path selects.
+// [paths.ErrNotFound] when the document does not hold a value at the path,
+// and [paths.ErrNoDocument] too when the document does not have content.
+// It wraps [paths.ErrAlias] for an alias on the path that does not
+// resolve. It wraps [paths.ErrExcessiveMerging] when `<<` merge keys make
+// the lookups read far more nodes than the document holds, as [Node.Nodes]
+// describes for that limit. It wraps [paths.ErrWildcard] for a path that
+// can match several nodes, and [Node.Nodes] scopes each node that such a
+// path selects.
 //
-// A document that did not parse returns the error that [Node.Err]
-// returns. The Scoped Nodes section describes where a not-found error
-// binds, and why only the error of At tells that a value is absent.
+// A document that did not parse returns the error that [Node.Err] returns.
+// The Scoped Nodes section describes where a not-found error binds, and
+// why only the error of At tells that a value is absent.
 func (n *Node) At(path paths.Path) (*Node, error) {
 	if n.doc.err != nil {
 		return nil, n.doc.err
@@ -524,10 +520,10 @@ func (n *Node) At(path paths.Path) (*Node, error) {
 //
 // A path that does not select a node returns an empty slice and a nil
 // error. A path with a selector returns the same in a document without
-// content, but Node.At returns an error wrapping [paths.ErrNoDocument]
-// for it. In such a document, the root path selects the null under the
-// "---" header. It does not select a node when the document lacks a
-// header. Where the root path selects a node, Nodes gives the root that
+// content, but Node.At returns an error wrapping [paths.ErrNoDocument] for
+// it. In such a document, the root path selects the null under the "---"
+// header. It does not select a node when the document lacks a header.
+// Where the root path selects a node, Nodes gives the root that
 // [Node.Document] returns for it, as Node.At does.
 //
 // Nodes scopes an alias as Node.At does. A `[*]` thus scopes an element
@@ -537,8 +533,8 @@ func (n *Node) At(path paths.Path) (*Node, error) {
 //
 // The errors that [paths.Resolver.Nodes] returns come back bound to the
 // source. An alias that does not resolve gives one wrapping
-// [paths.ErrAlias]. Aliases or merge keys that lead a selector to far
-// more nodes than the document holds give [ErrExcessiveAliasing] or
+// [paths.ErrAlias]. Aliases or merge keys that lead a selector to far more
+// nodes than the document holds give [ErrExcessiveAliasing] or
 // [paths.ErrExcessiveMerging], bound to the receiver without a location.
 // The document is at fault for either, as [IsInvalid] describes, and
 // [WithAliasLimit] on the [Source] turns both limits off. A document that
@@ -632,8 +628,8 @@ func (n *Node) writtenIn(path paths.Path, in astnode.Parent) ast.Node {
 }
 
 // heldIn returns the node that in holds, as the document writes it. That
-// node is the value of the entry of in, or the element of its sequence
-// at its index. The zero [astnode.Parent] does not hold a node, so heldIn
+// node is the value of the entry of in, or the element of its sequence at
+// its index. The zero [astnode.Parent] does not hold a node, so heldIn
 // returns nil for it.
 func heldIn(in astnode.Parent) ast.Node {
 	switch {
@@ -821,16 +817,16 @@ func (n *Node) DocumentIndex() int {
 // content. For the root of the last document, they also hold the comments
 // after a "..." marker that ends it. After any other document, those
 // comments become the preamble of the next document. The tokens are nil
-// when the document does not have a token to anchor it, such as a
-// document with neither a header nor a body.
+// when the document does not have a token to anchor it, such as a document
+// with neither a header nor a body.
 //
-// A path that selects the root gives the root, so [Node.At] of such a
-// path returns the tokens of the root. For a Node that Node.At scopes
-// below the root, they run from the first token under the node through
-// the last, comments between them included. They are nil when the
-// scope does not select anything, and for a nil Node. The slice is a
-// copy, so reordering it does not affect the Node. Every Node shares the
-// tokens themselves, so a caller must not modify them.
+// A path that selects the root gives the root, so [Node.At] of such a path
+// returns the tokens of the root. For a Node that Node.At scopes below the
+// root, they run from the first token under the node through the last,
+// comments between them included. They are nil when the scope does not
+// select anything, and for a nil Node. The slice is a copy, so reordering
+// it does not affect the Node. Every Node shares the tokens themselves, so
+// a caller must not modify them.
 //
 // The go-yaml parser does not read these tokens as they are, as
 // [Source.Tokens] describes. Hand the parser the stream that
@@ -867,10 +863,11 @@ func (n *Node) Tokens() token.Tokens {
 // leaves out the byte order mark at its start, so it can differ from Text.
 //
 // For a Node that [Node.At], [Node.Nodes], or [Node.NodeAt] scopes below
-// the root, Text holds the bytes of [Node.Range]. For `image: "nginx:1.25"`,
-// the Text of `$.image` is `"nginx:1.25"` with its quotes. The text of a
-// block mapping or a block sequence keeps the indentation of the file on
-// every line but the first. It is thus not a document of its own.
+// the root, Text holds the bytes of [Node.Range]. For `image:
+// "nginx:1.25"`, the Text of `$.image` is `"nginx:1.25"` with its quotes.
+// The text of a block mapping or a block sequence keeps the indentation of
+// the file on every line but the first. It is thus not a document of its
+// own.
 //
 // Text returns "" for a nil Node and for a scope that does not select
 // anything.
@@ -883,8 +880,9 @@ func (n *Node) Text() string {
 	text := src.Text()
 
 	if n.base.IsRoot() {
-		// The first document starts the text and the last one ends it, even
-		// where they hold no line, as in a text of a byte order mark alone.
+		// The first document starts the text and the last one ends it,
+		// even where they hold no line, as in a text of a byte order mark
+		// alone.
 		start, end := 0, len(text)
 		if n.doc.index > 0 {
 			start = src.lineStart(n.span.Start)
@@ -916,17 +914,17 @@ func (n *Node) Text() string {
 }
 
 // Preamble returns the tokens before the content of the document the Node
-// belongs to. They are the comments and %YAML or %TAG directives above
-// its "---" header, the header itself, and the comments between the
-// header and the first token of the content.
+// belongs to. They are the comments and %YAML or %TAG directives above its
+// "---" header, the header itself, and the comments between the header and
+// the first token of the content.
 //
 // The parser splits the tokens above the header into a node of their own.
 // [Source.Documents] folds them back into the document that the YAML spec
-// attaches them to. A schema directive written above the header is thus
-// in the preamble of the document it describes. A document without
-// content, such as one holding comments alone, is all preamble. The slice
-// is a copy of shared tokens that a caller must not modify, as for
-// [Node.Tokens]. Preamble returns nil for a nil Node.
+// attaches them to. A schema directive written above the header is thus in
+// the preamble of the document it describes. A document without content,
+// such as one holding comments alone, is all preamble. The slice is a copy
+// of shared tokens that a caller must not modify, as for [Node.Tokens].
+// Preamble returns nil for a nil Node.
 func (n *Node) Preamble() token.Tokens {
 	if n == nil {
 		return nil
@@ -937,9 +935,9 @@ func (n *Node) Preamble() token.Tokens {
 
 // FilePath returns the path of the file the document came from, which is
 // [Source.FilePath]. It is absolute for a document [NewSourceFromFile]
-// read, so a schema routes on the file and not on how the caller
-// spelled its path. It returns an empty string when the source does not
-// have a path, and for a nil Node.
+// read, so a schema routes on the file and not on how the caller spelled
+// its path. It returns an empty string when the source does not have a
+// path, and for a nil Node.
 //
 // The document that [NewSourceFromLayers] builds did not come from a file.
 // Its Source has the path of the layer [MergeAs] names, or else of the
@@ -963,36 +961,36 @@ func (n *Node) FS() fs.FS {
 // Span returns the lines of [Source.Lines] that the node covers. A whole
 // document covers the lines from the one its first token starts on to the
 // one before the next document starts. The last document covers the lines
-// to the end of the source. The first document also covers the lines
-// above its first token, so the spans of a source cover every one of its
-// lines. A document without tokens, other than the first, does not cover
-// any line, and neither does a nil Node.
+// to the end of the source. The first document also covers the lines above
+// its first token, so the spans of a source cover every one of its lines.
+// A document without tokens, other than the first, does not cover any
+// line, and neither does a nil Node.
 //
 // A path that selects the root gives the root, so [Node.At] and
 // [Node.Nodes] of such a path return the span of the whole document. A
 // Node that Node.At or Node.Nodes scopes below the root covers the lines
-// from the first token under its node through the last. A scope that does not select
-// anything does not cover any line. A scalar covers its own lines alone. A
-// mapping or a sequence also covers the line of the key or the "-" that
-// introduces it. The span thus holds the token that [Node.Ranges] and an
-// error bound at the root of the scope resolve to:
+// from the first token under its node through the last. A scope that does
+// not select anything does not cover any line. A scalar covers its own
+// lines alone. A mapping or a sequence also covers the line of the key or
+// the "-" that introduces it. The span thus holds the token that
+// [Node.Ranges] and an error bound at the root of the scope resolve to:
 //
 //	hours:      # the span of $.hours starts here
 //	  open: 9
 //
-// A path that ends at an alias, such as `$.c` in `c: *x`, covers the
-// lines of the alias alone, as a scalar does, wherever its anchor lies.
-// The span of `spec:` with `*base` on the next line thus leaves out the
-// line of the key, even where [Node.Kind] reports a mapping. Node.Ranges
-// and an error at the root of such a Node resolve to the alias.
-// [SourceError.Annotate] thus marks the error on [Node.View]. A key or an
-// index that the content of the anchor lacks directly below the alias,
-// such as a missing required key, binds at the alias too. Annotate marks
-// its error on Node.View as well. An error at a node that the content
-// holds binds at the anchor, such as one that a decode reports for a
-// value of the anchor. A path that the content lacks deeper down binds at
-// the nearest node that the content holds, inside the anchor. Annotate
-// marks both errors on the view of the Node that [Node.Target] returns.
+// A path that ends at an alias, such as `$.c` in `c: *x`, covers the lines
+// of the alias alone, as a scalar does, wherever its anchor lies. The span
+// of `spec:` with `*base` on the next line thus leaves out the line of the
+// key, even where [Node.Kind] reports a mapping. Node.Ranges and an error
+// at the root of such a Node resolve to the alias. [SourceError.Annotate]
+// thus marks the error on [Node.View]. A key or an index that the content
+// of the anchor lacks directly below the alias, such as a missing required
+// key, binds at the alias too. Annotate marks its error on Node.View as
+// well. An error at a node that the content holds binds at the anchor,
+// such as one that a decode reports for a value of the anchor. A path that
+// the content lacks deeper down binds at the nearest node that the content
+// holds, inside the anchor. Annotate marks both errors on the view of the
+// Node that [Node.Target] returns.
 //
 // An error at a Node of the document that [NewSourceFromLayers] builds
 // binds in the file of a layer. A caller thus marks the view of its
@@ -1004,8 +1002,8 @@ func (n *Node) FS() fs.FS {
 //	lipgloss.Println(p.Print(view.Slice(doc.Span())))
 //
 // Span is line-granular. [Node.Range] gives the columns of the node, and
-// the lines of Span widen to the key that introduces a collection, so
-// Span is not Range rounded to lines.
+// the lines of Span widen to the key that introduces a collection, so Span
+// is not Range rounded to lines.
 func (n *Node) Span() position.Span {
 	if n == nil {
 		return position.Span{}
@@ -1017,28 +1015,27 @@ func (n *Node) Span() position.Span {
 // Range returns the range of the text of the node, in the coordinates of
 // [Source.Lines], and true. The range runs from the first token of the
 // node that [Node.AST] returns through the last of its tokens that holds
-// text, without the spaces around either and without comments. For
-// `flow: {a: 1, b: 2}`, `$.flow` covers the braces and the text between
-// them, and `$.flow.a` covers the `1`. The range of a mapping or a
-// sequence thus starts at its first token and not at the key or the "-"
-// that introduces it. A comment after its last entry lies outside the
-// range. A Node from a path that ends in `~` covers its key. A block
-// scalar covers its indicator through the last line of its text.
+// text, without the spaces around either and without comments. For `flow:
+// {a: 1, b: 2}`, `$.flow` covers the braces and the text between them, and
+// `$.flow.a` covers the `1`. The range of a mapping or a sequence thus
+// starts at its first token and not at the key or the "-" that introduces
+// it. A comment after its last entry lies outside the range. A Node from a
+// path that ends in `~` covers its key. A block scalar covers its
+// indicator through the last line of its text.
 //
-// A value without text of its own, such as the null of `y:` or the text
-// of a block scalar without lines, has the empty range at the position of
-// its own token. For `y:` that position is the column after the ":", and
-// for an element written as `- ` alone, the column after the "-".
+// A value without text of its own, such as the null of `y:` or the text of
+// a block scalar without lines, has the empty range at the position of its
+// own token. For `y:` that position is the column after the ":", and for
+// an element written as `- ` alone, the column after the "-".
 //
 // A Node from a path that ends at an alias covers the alias, as the
-// document writes it at the path, with the tag written on it. For
-// `c: *x`, `$.c` covers `*x`, which holds the token that [Node.Ranges]
-// highlights. A path that ends in `~` covers a key written as an alias
-// the same way. A path through the alias, such as `$.c.b`, covers the
-// text at the anchor. So does a path to an entry that a `<<` merge key
-// brings in. The key of such an entry lies at the anchor too.
-// [Node.Target] gives the Node of the content of the anchor, whose Range
-// covers that content.
+// document writes it at the path, with the tag written on it. For `c: *x`,
+// `$.c` covers `*x`, which holds the token that [Node.Ranges] highlights.
+// A path that ends in `~` covers a key written as an alias the same way. A
+// path through the alias, such as `$.c.b`, covers the text at the anchor.
+// So does a path to an entry that a `<<` merge key brings in. The key of
+// such an entry lies at the anchor too. [Node.Target] gives the Node of
+// the content of the anchor, whose Range covers that content.
 //
 // Range, [Node.Ranges], and [Node.Span] describe one node in three ways.
 // Range is its extent. Ranges of a path is what an error at the path
@@ -1052,9 +1049,9 @@ func (n *Node) Span() position.Span {
 //	value, _ := n.Range()
 //	symbol := Symbol{Range: position.NewRange(key.Start, value.End), SelectionRange: key}
 //
-// Range reports false for a nil Node, for a document that did not parse
-// or that does not hold content, and for a node whose tokens do not carry
-// a position.
+// Range reports false for a nil Node, for a document that did not parse or
+// that does not hold content, and for a node whose tokens do not carry a
+// position.
 func (n *Node) Range() (position.Range, bool) {
 	if n == nil || n.doc.err != nil {
 		return position.Range{}, false
@@ -1071,13 +1068,13 @@ func (n *Node) Range() (position.Range, bool) {
 // KeyRange returns the range of the key of the mapping entry whose value
 // the node is, as [Node.Range] gives a range, and true. The range leaves
 // out the "?" of an explicit key and covers the anchor or the tag written
-// on the key. A Node from a path that ends in `~` reports the range of
-// the key it selects, which [Node.Range] reports too.
+// on the key. A Node from a path that ends in `~` reports the range of the
+// key it selects, which [Node.Range] reports too.
 //
 // KeyRange reports false for a nil Node and for a document that did not
-// parse. The root of a document and an element of a sequence do not have
-// a key, so it reports false for them too. It also reports false for a
-// key whose tokens do not carry a position.
+// parse. The root of a document and an element of a sequence do not have a
+// key, so it reports false for them too. It also reports false for a key
+// whose tokens do not carry a position.
 func (n *Node) KeyRange() (position.Range, bool) {
 	if n == nil || n.doc.err != nil || n.base.IsRoot() {
 		return position.Range{}, false
@@ -1112,8 +1109,8 @@ func (n *Node) entryKey(path paths.Path) ast.Node {
 // rangeOf returns the range of the text of node in the lines of the
 // source, as [Node.Range] describes it. It reads the tokens of node that
 // carry a position, comments left out, and bounds the range on the first
-// and the last of them that hold text. A node without such a token has
-// the empty range at the position of its own token.
+// and the last of them that hold text. A node without such a token has the
+// empty range at the position of its own token.
 func (n *Node) rangeOf(node ast.Node) (position.Range, bool) {
 	lines := n.source.lines
 
@@ -1182,14 +1179,14 @@ func (n *Node) View() *line.View {
 //
 // A scalar covers every line of its text, and a block scalar covers its
 // indicator. A value that holds a tag alone, as in "a: !!null", covers its
-// tag. A mapping or a sequence covers the token that introduces it.
-// That token is the key of its entry, the "-" of its element in a block
+// tag. A mapping or a sequence covers the token that introduces it. That
+// token is the key of its entry, the "-" of its element in a block
 // sequence, or else its own "{" or "[". A block mapping or a block
 // sequence at the root covers its first key or element. A path from
 // [paths.Path.Key] covers the key of the entry.
 //
-// A sequence element and the root do not have a key. A path that ends in
-// a `~` after either covers what the path before the `~` covers.
+// A sequence element and the root do not have a key. A path that ends in a
+// `~` after either covers what the path before the `~` covers.
 //
 // An overlay of the ranges highlights the token in a view:
 //
@@ -1202,9 +1199,9 @@ func (n *Node) View() *line.View {
 //
 // To mark every line of a mapping or a sequence, use [Node.Span] or
 // [Node.View] of the Node [Node.At] returns. For a Node at an alias, that
-// Span covers the alias alone, and the Span of the Node that
-// [Node.Target] returns covers the content of the anchor. [Node.Range]
-// gives the columns of its text, from its first token through its last.
+// Span covers the alias alone, and the Span of the Node that [Node.Target]
+// returns covers the content of the anchor. [Node.Range] gives the columns
+// of its text, from its first token through its last.
 //
 // A path that does not resolve returns the error [paths.Resolver.Token]
 // describes, bound to the source as [Node.At] binds it. A token without a
@@ -1225,8 +1222,8 @@ func (n *Node) Ranges(path paths.Path) (position.Ranges, error) {
 	return loc.highlight(n.source.lines), nil
 }
 
-// pathLocation returns the location of the token path resolves to, with
-// an `@` path resolving from the scope. A token without a position gives
+// pathLocation returns the location of the token path resolves to, with an
+// `@` path resolving from the scope. A token without a position gives
 // [ErrNoLocation].
 func (n *Node) pathLocation(path paths.Path) (location, error) {
 	tk, err := n.doc.pathResolver().Token(n.base.Join(path))
@@ -1242,16 +1239,16 @@ func (n *Node) pathLocation(path paths.Path) (location, error) {
 	return location{pos: position.NewFromToken(tk), tk: tk}, nil
 }
 
-// nearestLocation returns the location an error binds at when path names
-// a node the document does not hold. That location is the nearest node
-// the document holds, as [paths.Resolver.Nearest] finds it. A mapping, a
+// nearestLocation returns the location an error binds at when path names a
+// node the document does not hold. That location is the nearest node the
+// document holds, as [paths.Resolver.Nearest] finds it. A mapping, a
 // sequence, or a null binds at the key of its entry, the "-" of its
 // element, or the first token of the root. A scalar binds at its own
 // token, where an error at its path binds. An alias that the document
 // writes at the path of the node binds at the alias, whatever the content
-// of its anchor. A Node at the alias covers the alias alone. An element
-// or a root that a `~` passes can be an alias that does not resolve, and
-// it binds at that alias. It reports true only when reason wraps
+// of its anchor. A Node at the alias covers the alias alone. An element or
+// a root that a `~` passes can be an alias that does not resolve, and it
+// binds at that alias. It reports true only when reason wraps
 // [paths.ErrNotFound] and that token has a position.
 func (n *Node) nearestLocation(path paths.Path, reason error) (location, bool) {
 	if !errors.Is(reason, paths.ErrNotFound) {
@@ -1308,11 +1305,10 @@ func heldScalar(content ast.Node) bool {
 // aliasLocation returns the location of the alias that path cannot follow,
 // as reason names it. Its place is the longest path above path, or path
 // itself, that points at a token, which is the path that reads the alias.
-// A path that can select several nodes, such as one with a `..*`
-// selector, reads the alias at the place of the alias in the document, so
-// the walk starts from the path that spells that place there. It reports
-// false when reason does not name an alias of the document that does not
-// resolve.
+// A path that can select several nodes, such as one with a `..*` selector,
+// reads the alias at the place of the alias in the document, so the walk
+// starts from the path that spells that place there. It reports false when
+// reason does not name an alias of the document that does not resolve.
 func (n *Node) aliasLocation(path paths.Path, reason error) (location, bool) {
 	unresolved, ok := errors.AsType[*paths.AliasError](reason)
 	if !ok || unresolved.Alias == nil {
@@ -1405,8 +1401,8 @@ func (n *Node) bindAlias(path paths.Path, reason error) (error, bool) {
 		return nil, false
 	}
 
-	// The binding writes the path of the alias in front of the message, and
-	// the position of the alias comes from the binding.
+	// The binding writes the path of the alias in front of the message,
+	// and the position of the alias comes from the binding.
 	msg := reason.Error()
 
 	inner := errors.Unwrap(reason)
@@ -1449,24 +1445,24 @@ func (n *Node) bindAlias(path paths.Path, reason error) (error, bool) {
 // an error without a location names the source. In a source of several
 // documents, it also names the first line of the document and the
 // document, as in "name:11: document 3: msg". [SourceError.DocumentSpan]
-// reports that line. To keep several errors
-// as separate bindings, bind each one before joining them.
+// reports that line. To keep several errors as separate bindings, bind
+// each one before joining them.
 //
 // A go-yaml error from a decode that the caller runs itself holds the
-// tokens of that parse. So it binds as an error without a location, as
-// the Errors section describes. A scoped Node places such an error at its
-// own value. A caller that decoded the whole text of the Source, and not
+// tokens of that parse. So it binds as an error without a location, as the
+// Errors section describes. A scoped Node places such an error at its own
+// value. A caller that decoded the whole text of the Source, and not
 // [Node.Text], can convert the error with NewError(e.GetMessage(),
 // AtToken(e.GetToken())) before it binds the result. The conversion is
 // exact only when go-yaml counts the text as the Source does. [AtToken]
 // describes when it does not.
 //
-// Bind returns nil for a nil err, and for a nil [*Error] or
-// [*SourceError] pointer, even on a nil Node. Bind returns an already
-// bound error unchanged, so Bind is idempotent. The Errors section
-// defines a bound error. Bind never modifies err. In a document that did
-// not parse, a path does not resolve, and [SourceError.Unresolved]
-// returns [ErrPathNeedsDocument] wrapping the error of the parse.
+// Bind returns nil for a nil err, and for a nil [*Error] or [*SourceError]
+// pointer, even on a nil Node. Bind returns an already bound error
+// unchanged, so Bind is idempotent. The Errors section defines a bound
+// error. Bind never modifies err. In a document that did not parse, a path
+// does not resolve, and [SourceError.Unresolved] returns
+// [ErrPathNeedsDocument] wrapping the error of the parse.
 func (n *Node) Bind(err error) error {
 	if isNothing(err) {
 		return nil
@@ -1516,9 +1512,9 @@ func (d *document) newDecodeTree() *decodetree.Tree {
 
 // resolveAlias returns the node that the go-yaml decoder reads for alias,
 // as [yamldecode.ResolveAlias] takes it. An alias that the
-// [decodetree.Tree] of the document binds reads what the tree returns.
-// Any other alias reads the anchor of its name in the reference documents,
-// as [Source.referenceAlias] finds it.
+// [decodetree.Tree] of the document binds reads what the tree returns. Any
+// other alias reads the anchor of its name in the reference documents, as
+// [Source.referenceAlias] finds it.
 func (d *document) resolveAlias(alias *ast.AliasNode) (ast.Node, bool) {
 	if d.root != nil {
 		if node, ok := d.tree().Resolve(alias); ok {
@@ -1530,10 +1526,10 @@ func (d *document) resolveAlias(alias *ast.AliasNode) (ast.Node, bool) {
 }
 
 // resolveMergeAlias returns the node that the go-yaml decoder reads for
-// alias under a `<<` merge key, as [yamldecode.ResolveMergeAlias] takes it.
-// An alias that the [decodetree.Tree] of the document binds reads what
-// [decodetree.Tree.ResolveMerge] returns. The decoder reads any other alias
-// through [document.resolveAlias].
+// alias under a `<<` merge key, as [yamldecode.ResolveMergeAlias] takes
+// it. An alias that the [decodetree.Tree] of the document binds reads what
+// [decodetree.Tree.ResolveMerge] returns. The decoder reads any other
+// alias through [document.resolveAlias].
 func (d *document) resolveMergeAlias(alias *ast.AliasNode) (ast.Node, bool) {
 	if d.root == nil {
 		return nil, false
@@ -1570,10 +1566,10 @@ func (d *document) rejectionText(err yaml.Error) (string, error) {
 //
 //	path, ok := node.Document().PathAt(cursor)
 //
-// The innermost node is an entry of a mapping or an element of a
-// sequence. A position on the key of an entry gives a path that ends in
-// `~`, as [paths.Path.Key] writes one. A position on the ":" or the value
-// gives the path of the entry. The "-" of a block sequence belongs to its
+// The innermost node is an entry of a mapping or an element of a sequence.
+// A position on the key of an entry gives a path that ends in `~`, as
+// [paths.Path.Key] writes one. A position on the ":" or the value gives
+// the path of the entry. The "-" of a block sequence belongs to its
 // element, and the "[", "{", ",", anchor, or tag of a collection belongs
 // to the collection.
 //
@@ -1581,29 +1577,29 @@ func (d *document) rejectionText(err yaml.Error) (string, error) {
 // The lexer gives the spaces between two tokens on a line to one of them.
 // PathAt resolves a position in the spaces that lead the text of a token
 // to that token, and reports false in the spaces that trail the text of a
-// token. The path names where the document writes the node. A position
-// on an alias thus gives the entry that holds the alias, and a position
+// token. The path names where the document writes the node. A position on
+// an alias thus gives the entry that holds the alias, and a position
 // inside an anchor gives the path where the anchor defines it.
 //
-// PathAt reports false on a comment, a blank line, a line of spaces
-// alone, a "---" header, a "..." marker, or a directive. It also reports
-// false past the end of a line, as at the end of `y:`. [Node.NodeAt]
-// answers there with the node that encloses the position. PathAt reports
-// false outside the lines of the source and in another document of the
-// source. [Source.DocumentAt] picks the document of a position. PathAt
-// reports false for a document that did not parse or that does not hold
-// content. It reports false inside an entry that paths cannot select,
-// such as the earlier of two entries with one key. Every path it returns
-// selects the node at pos and does not hold a wildcard selector.
+// PathAt reports false on a comment, a blank line, a line of spaces alone,
+// a "---" header, a "..." marker, or a directive. It also reports false
+// past the end of a line, as at the end of `y:`. [Node.NodeAt] answers
+// there with the node that encloses the position. PathAt reports false
+// outside the lines of the source and in another document of the source.
+// [Source.DocumentAt] picks the document of a position. PathAt reports
+// false for a document that did not parse or that does not hold content.
+// It reports false inside an entry that paths cannot select, such as the
+// earlier of two entries with one key. Every path it returns selects the
+// node at pos and does not hold a wildcard selector.
 //
-// The position of a node from [Node.AST] or [paths.Resolver] does not
-// name that node in every case. The parser gives a block mapping the
-// token of its first entry, such as its ":", and a block sequence the "-"
-// of its first element. PathAt thus gives the path of that entry or element at
+// The position of a node from [Node.AST] or [paths.Resolver] does not name
+// that node in every case. The parser gives a block mapping the token of
+// its first entry, such as its ":", and a block sequence the "-" of its
+// first element. PathAt thus gives the path of that entry or element at
 // such a position. [Node.PathOf] returns the path of the node itself. A
-// caller that visits every value of a document asks [Node.Nodes] for
-// them, as with `doc.Nodes(paths.Doc().RecursiveAll())`, and each Node
-// it returns carries its path.
+// caller that visits every value of a document asks [Node.Nodes] for them,
+// as with `doc.Nodes(paths.Doc().RecursiveAll())`, and each Node it
+// returns carries its path.
 func (n *Node) PathAt(pos position.Position) (paths.Path, bool) {
 	if n == nil || n.doc.err != nil {
 		return paths.Path{}, false
@@ -1626,12 +1622,12 @@ func (n *Node) PathAt(pos position.Position) (paths.Path, bool) {
 	return path, true
 }
 
-// PathOf returns the `$` path of node, a go-yaml node of the document,
-// and true. The node comes from the tree of the document, such as from
+// PathOf returns the `$` path of node, a go-yaml node of the document, and
+// true. The node comes from the tree of the document, such as from
 // [Node.AST], [Source.File], or a [paths.Resolver] lookup, or from a field
 // of type [ast.Node] that a decode of the document fills. A caller can
-// pass the path to [Node.At] for the Node of the value, or to [AtPath]
-// for an error there:
+// pass the path to [Node.At] for the Node of the value, or to [AtPath] for
+// an error there:
 //
 //	sources, _ := doc.DocumentResolver().MergeSources(merged.AST())
 //	for _, src := range sources {
@@ -1641,37 +1637,36 @@ func (n *Node) PathAt(pos position.Position) (paths.Path, bool) {
 //
 // The path names where the document writes the node, as [Node.PathAt]
 // does, and holds no wildcard selector. A mapping or a sequence, in block
-// or flow style, gives the path of the entry or element that holds it.
-// The body of the document gives the root path. An anchor, a tag, or
-// an alias gives the path of the entry or element that writes it. The
-// content that an alias reads thus gives the path where its anchor
-// defines it. An alias that does not resolve, such as one before its
-// anchor, also gives its path, as PathAt gives it. [Node.At] reports a
-// [*paths.AliasError] at that path, and [AtPath] binds an error there.
-// A key gives the path of its entry with a trailing `~`, as
-// [paths.Path.Key] writes one. An [*ast.MappingValueNode] gives the path
-// of its entry, and so does the null that the parser makes for a value
-// that the entry leaves out. An element works the same way.
+// or flow style, gives the path of the entry or element that holds it. The
+// body of the document gives the root path. An anchor, a tag, or an alias
+// gives the path of the entry or element that writes it. The content that
+// an alias reads thus gives the path where its anchor defines it. An alias
+// that does not resolve, such as one before its anchor, also gives its
+// path, as PathAt gives it. [Node.At] reports a [*paths.AliasError] at
+// that path, and [AtPath] binds an error there. A key gives the path of
+// its entry with a trailing `~`, as [paths.Path.Key] writes one. An
+// [*ast.MappingValueNode] gives the path of its entry, and so does the
+// null that the parser makes for a value that the entry leaves out. An
+// element works the same way.
 //
 // PathOf answers within the scope of the Node, as PathAt does. It reports
 // false for a nil Node or node, for a comment, and for an
 // [*ast.DocumentNode], whose body gives the root path. It also reports
 // false for a node whose path does not select it, such as one inside the
-// earlier of two entries with one key. A document that did not parse and
-// a node outside the document report false too.
+// earlier of two entries with one key. A document that did not parse and a
+// node outside the document report false too.
 //
 // PathOf finds the node by the offset of its token and by its type. It
 // thus finds a node of another parse of the same text. It cannot tell a
-// node of another text apart.
-// Such a node gets the path of whatever node lies at its offset in the
-// document.
+// node of another text apart. Such a node gets the path of whatever node
+// lies at its offset in the document.
 //
 // In one case two nodes of a parse share a type and a position. An entry
 // with a "?" key that holds a null, as `? !!null` writes one, leaves out
 // its value, and another entry follows it. PathOf tells the two nulls
-// apart for a node of the document. For a node of another parse, the
-// null of the key gets the path of its entry, and not the path that ends
-// in `~`.
+// apart for a node of the document. For a node of another parse, the null
+// of the key gets the path of its entry, and not the path that ends in
+// `~`.
 func (n *Node) PathOf(node ast.Node) (paths.Path, bool) {
 	if n == nil || n.doc.err != nil {
 		return paths.Path{}, false
@@ -1689,30 +1684,29 @@ func (n *Node) PathOf(node ast.Node) (paths.Path, bool) {
 	return path, true
 }
 
-// NodeAt returns the innermost [*Node] of the document that holds pos,
-// and true. The position is in the coordinates of [Source.Lines], as for
-// [Node.PathAt]. Where PathAt names the token under a cursor, NodeAt
-// names the node to complete in, so it answers at the positions a user
-// types at:
+// NodeAt returns the innermost [*Node] of the document that holds pos, and
+// true. The position is in the coordinates of [Source.Lines], as for
+// [Node.PathAt]. Where PathAt names the token under a cursor, NodeAt names
+// the node to complete in, so it answers at the positions a user types at:
 //
 //	if n, ok := doc.NodeAt(cursor); ok {
 //		keys := completions(n.Path()) // $.server on its blank line, $.y after "y:"
 //	}
 //
 // The node is an entry of a mapping or an element of a sequence, as
-// [Node.At] scopes it, or the root of the document. A position on the
-// key, the ":", or the value of an entry gives the entry. A position
-// between the entries of a collection gives the collection, as the "{",
-// the "," and the "}" of `{a: 1, b: 2}` do. A position in a comment, in
-// the spaces after the last text of a line, or past the end of the line
-// belongs to the node of the last text before it. The end of `y:` thus
-// gives `$.y`. A blank line or a line of spaces alone belongs
-// to the innermost node whose [Node.Span] holds the line, whatever its
-// column. When no node spans the line, it belongs to the collection that
-// holds the last entry before it. A blank line after `host: a` under
-// `server:` thus gives `$.server`, and a caller that wants a wider node
-// walks up with [paths.Path.Parent]. A line before the first entry of the
-// document, or one that no entry holds, gives the root.
+// [Node.At] scopes it, or the root of the document. A position on the key,
+// the ":", or the value of an entry gives the entry. A position between
+// the entries of a collection gives the collection, as the "{", the ","
+// and the "}" of `{a: 1, b: 2}` do. A position in a comment, in the spaces
+// after the last text of a line, or past the end of the line belongs to
+// the node of the last text before it. The end of `y:` thus gives `$.y`. A
+// blank line or a line of spaces alone belongs to the innermost node whose
+// [Node.Span] holds the line, whatever its column. When no node spans the
+// line, it belongs to the collection that holds the last entry before it.
+// A blank line after `host: a` under `server:` thus gives `$.server`, and
+// a caller that wants a wider node walks up with [paths.Path.Parent]. A
+// line before the first entry of the document, or one that no entry holds,
+// gives the root.
 //
 // A position that lies inside an entry that paths cannot select, such as
 // the earlier of two entries with one key, gives the nearest node around
@@ -1766,9 +1760,9 @@ func (n *Node) pathHolding(pos position.Position) (paths.Path, bool) {
 		return index.HolderPath(r, tk.Position.Offset), true
 	}
 
-	// The line holds no text before pos. Find the node of the last text
-	// on an earlier line of the document. That node holds the line when
-	// its own lines run past it, as the lines of a collection or a block
+	// The line holds no text before pos. Find the node of the last text on
+	// an earlier line of the document. That node holds the line when its
+	// own lines run past it, as the lines of a collection or a block
 	// scalar do. Otherwise the collection that holds that node holds the
 	// line.
 	for i := pos.Line - 1; i >= n.span.Start; i-- {
@@ -1816,11 +1810,11 @@ func (n *Node) tokenPathAt(pos position.Position) (paths.Path, bool) {
 	return n.doc.pathIndex().PathAt(n.doc.pathResolver(), tk.Position.Offset)
 }
 
-// contentTokenAt returns the token of lines whose text holds pos, or
-// whose text follows pos on its line, as [Node.PathAt] resolves a
-// position. It returns nil for a position on a comment or outside the
-// lines. It also returns nil in the spaces after the last text of a line,
-// past the end of the line, and on a line without text.
+// contentTokenAt returns the token of lines whose text holds pos, or whose
+// text follows pos on its line, as [Node.PathAt] resolves a position. It
+// returns nil for a position on a comment or outside the lines. It also
+// returns nil in the spaces after the last text of a line, past the end of
+// the line, and on a line without text.
 func contentTokenAt(lines line.Lines, pos position.Position) *token.Token {
 	tk := lines.TokenAt(pos)
 	if tk == nil || tk.Position == nil || tk.Type == token.CommentType {
@@ -1882,12 +1876,12 @@ type NodeKind int
 const (
 	// NodeNone is the kind of a Node that does not hold a value. Such a
 	// Node is the root of an empty document, of a document of comments or
-	// directives alone, or of a document that did not parse, or a nil Node.
-	// The root of a document that is an alias without an anchor before it
-	// or in its reference documents has this kind too. [Node.IsEmpty]
-	// reports the documents among these that do not have content, and
-	// [Node.Err] tells a document that did not parse apart from an empty
-	// one.
+	// directives alone, or of a document that did not parse, or a nil
+	// Node. The root of a document that is an alias without an anchor
+	// before it or in its reference documents has this kind too.
+	// [Node.IsEmpty] reports the documents among these that do not have
+	// content, and [Node.Err] tells a document that did not parse apart
+	// from an empty one.
 	NodeNone NodeKind = iota
 	// NodeMapping is the kind of a mapping, block or flow.
 	NodeMapping
@@ -1916,10 +1910,10 @@ func (k NodeKind) String() string {
 	}
 }
 
-// Kind reports whether the Node holds a mapping, a sequence, or a
-// scalar, or [NodeNone] when it does not hold a value. A caller that
-// walks a document uses the kind to pick the selector that lists the
-// children of the Node:
+// Kind reports whether the Node holds a mapping, a sequence, or a scalar,
+// or [NodeNone] when it does not hold a value. A caller that walks a
+// document uses the kind to pick the selector that lists the children of
+// the Node:
 //
 //	var children []*niceyaml.Node
 //
@@ -1934,19 +1928,19 @@ func (k NodeKind) String() string {
 // the Node it starts from before it reads any children.
 //
 // Kind looks through the anchor and the tag on the node, an alias and the
-// anchor it refers to, and the `?` of an explicit key. The root of
-// `&r {a: 1}` and of `!!map {a: 1}` is thus a mapping, but [Node.AST] gives
-// the anchor or the tag that wraps it. A mapping or a sequence under a
-// scalar tag such as !!str or !!null is a scalar, so "!!str *k" and
-// "!!null *k" are scalars when k is a sequence. A decode refuses the
-// collection there. A Node at an alias reports the kind of the
-// content of its anchor, as a decode reads it, and that anchor can lie in
-// a reference document of [WithReferences]. [NodeKind] thus does not have
-// a kind for an alias, and [Node.Target] tells a Node at an alias apart.
-// A Node at an alias inside the content of its own anchor holds a value
-// that a decode reads as null, so Kind reports [NodeScalar]. The root of
-// a document that is an alias without an anchor before it or in its
-// reference documents does not hold a value.
+// anchor it refers to, and the `?` of an explicit key. The root of `&r {a:
+// 1}` and of `!!map {a: 1}` is thus a mapping, but [Node.AST] gives the
+// anchor or the tag that wraps it. A mapping or a sequence under a scalar
+// tag such as !!str or !!null is a scalar, so "!!str *k" and "!!null *k"
+// are scalars when k is a sequence. A decode refuses the collection there.
+// A Node at an alias reports the kind of the content of its anchor, as a
+// decode reads it, and that anchor can lie in a reference document of
+// [WithReferences]. [NodeKind] thus does not have a kind for an alias, and
+// [Node.Target] tells a Node at an alias apart. A Node at an alias inside
+// the content of its own anchor holds a value that a decode reads as null,
+// so Kind reports [NodeScalar]. The root of a document that is an alias
+// without an anchor before it or in its reference documents does not hold
+// a value.
 //
 // Every scalar has the same kind, [NodeScalar]. The type that a scalar
 // decodes to depends on its tag, its text, and the Go type that a decode
@@ -1977,10 +1971,9 @@ func (n *Node) Kind() NodeKind {
 // that does not read text returns for the alias limit. It returns nil when
 // the limit lets such a decode read the Node. A caller that walks the Node
 // with [Node.Kind] and [Node.Nodes] follows every alias. Each call of
-// Nodes stays within the limits of its own path,
-// so such a walk of a document whose aliases nest can run for minutes
-// without an error. A walk that follows aliases calls CheckAliasLimit
-// first:
+// Nodes stays within the limits of its own path, so such a walk of a
+// document whose aliases nest can run for minutes without an error. A walk
+// that follows aliases calls CheckAliasLimit first:
 //
 //	if err := n.CheckAliasLimit(); err != nil {
 //		return err
@@ -2025,10 +2018,10 @@ func (n *Node) CheckAliasLimit() error {
 	return nil
 }
 
-// Scalar returns the text of the scalar of the Node as the document
-// writes it, and reports whether the Node holds a scalar with a text. Use
-// Scalar for the text that the author typed, such as a version or a file
-// mode, and [Node.Decode] for the value that YAML reads from that text:
+// Scalar returns the text of the scalar of the Node as the document writes
+// it, and reports whether the Node holds a scalar with a text. Use Scalar
+// for the text that the author typed, such as a version or a file mode,
+// and [Node.Decode] for the value that YAML reads from that text:
 //
 //	n, err := doc.At(paths.Doc().Child("python"))
 //	if err != nil {
@@ -2043,17 +2036,17 @@ func (n *Node) CheckAliasLimit() error {
 // "16". A tag does not change the text, so !!int "0x10" gives "0x10" too,
 // where a Decode[string] gives "16". Scalar resolves the quotes, the
 // escapes, and the folding of the scalar, so `image: "nginx:1.25"` gives
-// nginx:1.25 without its quotes.
-// [Node.Text] returns the scalar with its quotes, as the source writes it.
-// A block scalar gives the lines after its header, such as "|" or ">-",
-// with the indentation, the folding, and the chomping of the block
-// applied, so a `|` scalar that holds 1.10 gives "1.10\n".
+// nginx:1.25 without its quotes. [Node.Text] returns the scalar with its
+// quotes, as the source writes it. A block scalar gives the lines after
+// its header, such as "|" or ">-", with the indentation, the folding, and
+// the chomping of the block applied, so a `|` scalar that holds 1.10 gives
+// "1.10\n".
 //
 // Scalar reads through anchors, tags, and aliases as [Node.Kind] and a
 // decode do. An alias thus gives the text of the scalar that its anchor
-// holds, in the document or in a reference document of [WithReferences].
-// A written null gives its text, so `~` gives "~" and null gives "null".
-// A mapping or a sequence under a scalar tag, as in "!!str *k" for a
+// holds, in the document or in a reference document of [WithReferences]. A
+// written null gives its text, so `~` gives "~" and null gives "null". A
+// mapping or a sequence under a scalar tag, as in "!!str *k" for a
 // sequence k, is a scalar to [Node.Kind]. Such a tag has no text of its
 // own, so Scalar prints the value that a decode reads from it, as
 // [fmt.Sprint] prints it. A decode refuses a collection under !!str,
@@ -2062,12 +2055,11 @@ func (n *Node) CheckAliasLimit() error {
 //
 // Scalar reports false for a nil Node and a Node whose document did not
 // parse. It also reports false for a mapping, a sequence, and an entry or
-// an item without a value. A tag without a scalar under it, as in
-// `key: !!str`, reports false, though a decode reads "" from it. An alias
-// that does not resolve and an alias inside the content of its own anchor
-// report false too. The
-// [go.jacobcolvin.com/niceyaml/matcher.Text] matcher reads a scalar by a
-// rule of its own, as its documentation describes.
+// an item without a value. A tag without a scalar under it, as in `key:
+// !!str`, reports false, though a decode reads "" from it. An alias that
+// does not resolve and an alias inside the content of its own anchor
+// report false too. The [go.jacobcolvin.com/niceyaml/matcher.Text] matcher
+// reads a scalar by a rule of its own, as its documentation describes.
 //
 //nolint:contextcheck // The decode of a converted collection reads no state that a context carries.
 func (n *Node) Scalar() (string, bool) {
@@ -2159,9 +2151,10 @@ func (d *document) contentAfter(node ast.Node, followed []*ast.AliasNode) ast.No
 // comes before the anchor, as in "!!str &k 5", the node is the tag right
 // above the anchor. Otherwise it is the value of the anchor.
 // [paths.Resolver.AliasValue] and [reftable.Table.Value] give the node.
-// The node can hold another alias, such as one inside the value of its
-// own anchor, as in "&k !!str *k". A decode reads that alias as null. Returns the error of
-// [paths.Resolver.Anchor] for an alias that does not find an anchor.
+// The node can hold another alias, such as one inside the value of its own
+// anchor, as in "&k !!str *k". A decode reads that alias as null. Returns
+// the error of [paths.Resolver.Anchor] for an alias that does not find an
+// anchor.
 func (d *document) aliasContent(alias *ast.AliasNode) (ast.Node, error) {
 	value, err := d.pathResolver().AliasValue(alias)
 	if errors.Is(err, paths.ErrReferenceAlias) {
@@ -2221,18 +2214,18 @@ func (d *document) aliasAnchor(alias *ast.AliasNode) (*ast.AnchorNode, error) {
 // Target returns the receiver for a Node that is not at an alias, so a
 // result other than the receiver tells that the Node is at one. A tag on
 // the alias does not change the result. Target follows one alias, so the
-// result is the Node where the document writes the anchor. An alias
-// inside the content of its own anchor thus gives the Node of that
-// anchor, though a decode reads such an alias as null.
+// result is the Node where the document writes the anchor. An alias inside
+// the content of its own anchor thus gives the Node of that anchor, though
+// a decode reads such an alias as null.
 //
 // An anchor on an entry that a later entry with the same key hides, as
 // [WithAllowDuplicateKeys] allows, gives a Node of the content of that
 // anchor. Its Path is the path that spells the anchor, which selects the
-// later entry or a node below it, or no node at all. An error bound at
-// the root of the Node and an `@` path from the Node resolve by that
-// path, not at the hidden content. So such an error lies outside the
-// View of the Node. A decode of the Node reads the hidden content, and an
-// error that rejects that content binds there.
+// later entry or a node below it, or no node at all. An error bound at the
+// root of the Node and an `@` path from the Node resolve by that path, not
+// at the hidden content. So such an error lies outside the View of the
+// Node. A decode of the Node reads the hidden content, and an error that
+// rejects that content binds there.
 //
 // An alias that reads a reference document of [WithReferences] gives a
 // Node of the reference Source, as [Node.Origin] gives a Node of the
@@ -2240,8 +2233,8 @@ func (d *document) aliasAnchor(alias *ast.AliasNode) (*ast.AnchorNode, error) {
 //
 // Target returns an error that wraps [paths.ErrAlias] for an alias that
 // does not resolve, such as the root of a document that is an alias
-// without an anchor. A document that did not parse returns the error
-// that [Node.Err] returns, and a nil Node returns nil and a nil error.
+// without an anchor. A document that did not parse returns the error that
+// [Node.Err] returns, and a nil Node returns nil and a nil error.
 func (n *Node) Target() (*Node, error) {
 	if n == nil {
 		return nil, nil //nolint:nilnil // A nil Node is not at an alias.
@@ -2304,10 +2297,10 @@ func (n *Node) target(alias *ast.AliasNode) (*Node, error) {
 	}
 }
 
-// readsRoot reports whether tk, a token that a decode of n rejects, is
-// the token of the content that n reads through a local alias. Such a
-// Node is at an alias whose anchor the document of n defines, and tk
-// belongs to the node that the anchor holds, not to a node below it.
+// readsRoot reports whether tk, a token that a decode of n rejects, is the
+// token of the content that n reads through a local alias. Such a Node is
+// at an alias whose anchor the document of n defines, and tk belongs to
+// the node that the anchor holds, not to a node below it.
 func (n *Node) readsRoot(tk *token.Token) bool {
 	if n.base.IsRoot() || n.value == n.node || !n.holdsToken(tk) {
 		return false
@@ -2359,23 +2352,22 @@ func (d *document) holds(tk *token.Token) bool {
 
 // IsEmpty reports whether the Node is the root of a document that parsed
 // and does not hold content. Such a document is an empty file, a file of
-// whitespace or comments alone, or a "---" header with only comments
-// below it. A %YAML or %TAG directive above the header does not add
-// content.
+// whitespace or comments alone, or a "---" header with only comments below
+// it. A %YAML or %TAG directive above the header does not add content.
 //
 // IsEmpty describes the document and not a value in it. A document that
-// holds any value is not empty. IsEmpty is thus false for an empty
-// mapping `{}`, an empty sequence `[]`, an empty string `""`, an explicit
-// null such as `~`, and an alias, even one without an anchor before it. A
+// holds any value is not empty. IsEmpty is thus false for an empty mapping
+// `{}`, an empty sequence `[]`, an empty string `""`, an explicit null
+// such as `~`, and an alias, even one without an anchor before it. A
 // caller that asks whether a mapping or a sequence holds anything lists
 // its entries with [Node.Nodes].
 //
 // IsEmpty is false for a document that did not parse, for a Node that
 // [Node.At] or [Node.Nodes] scopes below the root, and for a nil Node.
-// [Node.Kind] is [NodeNone] for every Node that IsEmpty reports. It is also
-// [NodeNone] for the root of a document that did not parse or that is an
-// alias without an anchor before it or in its reference documents. A caller
-// that skips empty documents thus asks IsEmpty. [SkipEmpty] wraps a
+// [Node.Kind] is [NodeNone] for every Node that IsEmpty reports. It is
+// also [NodeNone] for the root of a document that did not parse or that is
+// an alias without an anchor before it or in its reference documents. A
+// caller that skips empty documents thus asks IsEmpty. [SkipEmpty] wraps a
 // [Validator] so that it passes an empty document.
 func (n *Node) IsEmpty() bool {
 	if n == nil || n.doc.err != nil || !n.base.IsRoot() {
@@ -2402,9 +2394,9 @@ func (n *Node) resolveLocation(path paths.Path) (location, error) {
 
 		// A key that a `<<` merge key brings in from a reference document
 		// binds at the alias of the merge key, as any alias that a path
-		// cannot follow binds. An alias of a merge key that does not resolve
-		// might set any key or might not set one, so a path below the
-		// mapping that holds it does not bind.
+		// cannot follow binds. An alias of a merge key that does not
+		// resolve might set any key or might not set one, so a path below
+		// the mapping that holds it does not bind.
 		alias, ok := root.aliasLocation(path, err)
 		if ok && (errors.Is(err, paths.ErrReferenceAlias) || !root.mergedBy(alias.tk)) {
 			return alias, nil
@@ -2435,9 +2427,8 @@ func (n *Node) merges() bool {
 }
 
 // anchorToken returns the token that locates the document. That token is
-// its header, or else the first token of its content past the preamble,
-// or else its first token. It is nil when the document does not have a
-// token.
+// its header, or else the first token of its content past the preamble, or
+// else its first token. It is nil when the document does not have a token.
 func (d *document) anchorToken() *token.Token {
 	if d.root.Start != nil {
 		return d.root.Start

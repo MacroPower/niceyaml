@@ -205,8 +205,8 @@ func TestView_Within(t *testing.T) {
 	t.Parallel()
 
 	// TestSequence checks how Within selects lines from a view of every
-	// line. This view holds lines 0, 2, and 5 alone, so Within yields those
-	// of them that the spans select.
+	// line. This view holds lines 0, 2, and 5 alone, so Within yields
+	// those of them that the spans select.
 	view := newView(stringtest.JoinLF(letterRows(6)...)).Slice(
 		position.NewSpan(0, 1),
 		position.NewSpan(2, 3),
@@ -259,7 +259,8 @@ func TestView_Flag(t *testing.T) {
 		"the last flag set on a line replaces the one before, on that line alone",
 	)
 
-	// FlagDefault clears the flag of a line, so no line counts as decorated.
+	// FlagDefault clears the flag of a line, so no line counts as
+	// decorated.
 	view.SetFlag(1, line.FlagDefault)
 	view.SetFlag(2, line.FlagDefault)
 	assert.Equal(t, []line.Flag{line.FlagDefault, line.FlagDefault, line.FlagDefault}, flagsOf(view))
@@ -409,8 +410,8 @@ func TestView_Annotate(t *testing.T) {
 			want: []line.Annotations{nil, {label(6, 6)}, {label(4, 4)}},
 		},
 		// A range that starts before the first line and ends past the last
-		// applies only to the lines that exist. A range outside the content
-		// adds nothing, whether or not it covers a column.
+		// applies only to the lines that exist. A range outside the
+		// content adds nothing, whether or not it covers a column.
 		"out of range lines are skipped": {
 			input: stringtest.LinesLF(letterRows(2)...),
 			ranges: []position.Range{
@@ -647,8 +648,8 @@ func TestView_AddOverlay(t *testing.T) {
 func TestView_BlendOverlay(t *testing.T) {
 	t.Parallel()
 
-	// TestView_AddOverlay runs its ranges through BlendOverlay too. The two
-	// kinds of overlay mix on one line in the order of the calls.
+	// TestView_AddOverlay runs its ranges through BlendOverlay too. The
+	// two kinds of overlay mix on one line in the order of the calls.
 	view := newView("key: value\n")
 	view.AddOverlay("test1", yamltest.LineRange(0, 0, 3))
 	view.BlendOverlay("test2", yamltest.LineRange(0, 0, 3))
@@ -716,8 +717,9 @@ func TestView_Clone(t *testing.T) {
 				assert.Equal(t, line.Overlays{overlay}, got.Overlays(1))
 				assert.Equal(t, line.Annotations{note}, got.Annotations(1))
 
-				// Decoration added to the copy, on a line that has some and
-				// on a line that has none, leaves the original as it was.
+				// Decoration added to the copy, on a line that has some
+				// and on a line that has none, leaves the original as it
+				// was.
 				got.SetFlag(1, line.FlagInserted)
 				got.SetFlag(2, line.FlagInserted)
 				got.AddLineOverlay(1, line.Overlay{Cols: position.NewSpan(5, 10), Kind: "test2"})
@@ -873,8 +875,9 @@ func TestView_Slice(t *testing.T) {
 	// checks that a slice is a copy that owns its decoration.
 	input := stringtest.JoinLF(letterRows(4)...)
 
-	// Decorated returns a view with a distinct flag, overlay, and annotation
-	// on every line so a test can check a slice against its source.
+	// Decorated returns a view with a distinct flag, overlay, and
+	// annotation on every line so a test can check a slice against its
+	// source.
 	decorated := func() *line.View {
 		view := newView(input)
 
@@ -912,7 +915,8 @@ func TestView_Slice(t *testing.T) {
 		require.Len(t, got.Annotations(1), 1)
 		assert.Equal(t, "b: 2", got.Annotations(1)[0].Content)
 
-		// The slice leaves behind the decoration of a line it does not hold.
+		// The slice leaves behind the decoration of a line it does not
+		// hold.
 		assert.Equal(t, line.FlagDefault, got.Flag(2))
 		assert.Empty(t, got.Overlays(2))
 		assert.Empty(t, got.Annotations(2))
@@ -922,7 +926,8 @@ func TestView_Slice(t *testing.T) {
 		t.Parallel()
 
 		// Decorating before or after slicing renders the same, since a
-		// slice takes ranges and indices in the coordinates of its content.
+		// slice takes ranges and indices in the coordinates of its
+		// content.
 		rng := yamltest.LineRange(2, 3, 4)
 		ann := line.Annotation{Content: "here", Placement: line.Below, Cols: position.NewSpan(3, 4)}
 
@@ -1260,7 +1265,8 @@ func TestView_String(t *testing.T) {
 				want:        stringtest.JoinLF("   1 | key: value", "     | ^^^"),
 			},
 			// Overlays style the columns and draw no caret, so a blend and
-			// a replacing overlay alike leave the line without a row below.
+			// a replacing overlay alike leave the line without a row
+			// below.
 			"overlays render no row": {
 				input:    "key: value",
 				ranges:   []position.Range{yamltest.LineRange(0, 0, 3)},
@@ -1299,8 +1305,8 @@ func TestView_String(t *testing.T) {
 					"     |                  ^^^^^^^^^^^^^",
 				),
 			},
-			// A document minified onto one line holds several problems, and
-			// each message sits beside the carets of its own run.
+			// A document minified onto one line holds several problems,
+			// and each message sits beside the carets of its own run.
 			"each run gets a row of its own in column order": {
 				input: `{"a": "x", "b": true, "c": -1}`,
 				annotations: []line.Annotation{
@@ -1377,8 +1383,9 @@ func TestView_String(t *testing.T) {
 					"     |     ^ below",
 				),
 			},
-			// The acute accent renders on the e before it, so a mark on the
-			// accent's column lands under the e, and the message follows.
+			// The acute accent renders on the e before it, so a mark on
+			// the accent's column lands under the e, and the message
+			// follows.
 			"carets on a combining mark sit under its base": {
 				input:       "k: e\u0301x",
 				annotations: []line.Annotation{below(4, 5, "here")},
@@ -1430,8 +1437,9 @@ func TestView_String(t *testing.T) {
 					"     |       ^ below",
 				),
 			},
-			// The joiner and the second emoji render as part of the cluster
-			// the first emoji starts, so a mark on either lands under it.
+			// The joiner and the second emoji render as part of the
+			// cluster the first emoji starts, so a mark on either lands
+			// under it.
 			"a mark inside a grapheme cluster sits under its first rune": {
 				input:       "a: \U0001F468\u200d\U0001F469 x",
 				annotations: []line.Annotation{below(5, 6, "")},
@@ -1577,8 +1585,8 @@ func TestView_String(t *testing.T) {
 			},
 
 			// A column more than 1024 columns past the end of the content
-			// starts 1024 columns past it, after every cell of the content,
-			// as the printer starts it.
+			// starts 1024 columns past it, after every cell of the
+			// content, as the printer starts it.
 			"below at the max column": {
 				input:       "a: 1",
 				annotations: []line.Annotation{below(math.MaxInt, math.MaxInt, "msg")},
@@ -1655,7 +1663,8 @@ func TestView_OutOfRange(t *testing.T) {
 			t.Parallel()
 
 			for _, i := range []int{-1, 2, 99} {
-				// Undecorated, so the check happens before any slice exists.
+				// Undecorated, so the check happens before any slice
+				// exists.
 				view := newView(stringtest.LinesLF(letterRows(2)...))
 
 				assert.Panics(t, func() { call(view, i) }, "index %d on undecorated view", i)
@@ -1746,10 +1755,10 @@ func TestView_Hunks(t *testing.T) {
 				want:           []string{"a: 1", "b: 2", "e: 5", "f: 6"},
 				wantSeparators: []int{4},
 			},
-			// The view skips lines c through f, so both contexts hold lines
-			// a, b, g, and h. A context of 1 keeps two hunks, and a context
-			// of 3 merges them into one across the gap. The same lines get
-			// the same separators at either context.
+			// The view skips lines c through f, so both contexts hold
+			// lines a, b, g, and h. A context of 1 keeps two hunks, and a
+			// context of 3 merges them into one across the gap. The same
+			// lines get the same separators at either context.
 			"two hunks beside a gap the view skips": {
 				held:           []position.Span{position.NewSpan(0, 2), position.NewSpan(6, 8)},
 				annotated:      []int{1, 6},
@@ -1897,8 +1906,8 @@ func TestView_Hunks(t *testing.T) {
 					"   8 | h: 8",
 				},
 			},
-			// The windows of lines c and e overlap across line d, which the
-			// view skips, so they share a hunk that jumps from c to e.
+			// The windows of lines c and e overlap across line d, which
+			// the view skips, so they share a hunk that jumps from c to e.
 			"a gap the view skips inside a hunk gets a separator": {
 				held:        []position.Span{position.NewSpan(0, 3), position.NewSpan(4, 8)},
 				annotations: map[int]line.Annotation{2: one, 4: two},

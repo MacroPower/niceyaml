@@ -1,17 +1,17 @@
-// Package filepaths matches file paths against glob patterns and
-// resolves the paths that a program or a command line names.
+// Package filepaths matches file paths against glob patterns and resolves
+// the paths that a program or a command line names.
 //
 // This package wraps [github.com/bmatcuk/doublestar/v4] so the file path
 // matchers, the input patterns, and the SchemaStore catalog agree on
 // pattern syntax. Doublestar patterns add `**` for recursive directory
-// matching and `{a,b}` alternatives to what [path/filepath.Match]
-// offers. They do not support extglob groups, so `!(config)` matches
-// only its literal text.
+// matching and `{a,b}` alternatives to what [path/filepath.Match] offers.
+// They do not support extglob groups, so `!(config)` matches only its
+// literal text.
 //
 // # Pattern Matching
 //
-// Use [Pattern] for repeated matching against a validated pattern. Patterns
-// follow doublestar syntax:
+// Use [Pattern] for repeated matching against a validated pattern.
+// Patterns follow doublestar syntax:
 //
 //   - `*` matches any sequence of non-separator characters.
 //   - `**` matches zero or more directories when it forms a whole path

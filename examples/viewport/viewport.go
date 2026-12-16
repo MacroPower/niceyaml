@@ -78,8 +78,8 @@ func main() {
 
 	// RowOf gives the row a position lands on, so the viewer centers the
 	// match and keeps the window inside the rows the view takes. RowOf
-	// reports false for a line the view does not hold, as a view of some of
-	// the lines of the source leaves out a match on another line.
+	// reports false for a line the view does not hold, as a view of some
+	// of the lines of the source leaves out a match on another line.
 	dishRow, ok := layout.RowOf(dish.Start)
 	if !ok {
 		return
@@ -112,12 +112,13 @@ func main() {
 
 	// Without wrapping, the content of each line takes one row, and long
 	// lines run past the window. An annotation still takes a row of its
-	// own, so this window opens on the row of the annotation above the dish.
+	// own, so this window opens on the row of the annotation above the
+	// dish.
 	//
-	// The viewer keeps the gutter in place and scrolls the content beside it.
-	// CellOf counts cells from the end of the gutter. The offset that puts
-	// the end of the match at the right edge is that cell less the room
-	// beside the gutter.
+	// The viewer keeps the gutter in place and scrolls the content beside
+	// it. CellOf counts cells from the end of the gutter. The offset that
+	// puts the end of the match at the right edge is that cell less the
+	// room beside the gutter.
 	rendered = p.Render(view)
 	layout = rendered.Layout()
 	gutter := layout.GutterWidth()
@@ -127,7 +128,8 @@ func main() {
 		return
 	}
 
-	// RowOf reported that the layout holds the line, so CellOf finds it too.
+	// RowOf reported that the layout holds the line, so CellOf finds it
+	// too.
 	lemonEnd, _ := layout.CellOf(lemon.End)
 	left := clamp(lemonEnd-room, layout.Width()-gutter-room)
 	top = clamp(lemonRow-height/2, layout.Rows()-height)
@@ -138,10 +140,10 @@ func main() {
 
 	for i, row := range rows {
 		// Cut keeps every escape sequence of the row, so the text in the
-		// window keeps the color of a token that starts before it. It keeps
-		// every cell in place too, so each rune of the window takes the cell
-		// that the layout gives it. Pad fills the rest of a short row with
-		// the surface of the theme.
+		// window keeps the color of a token that starts before it. It
+		// keeps every cell in place too, so each rune of the window takes
+		// the cell that the layout gives it. Pad fills the rest of a short
+		// row with the surface of the theme.
 		rows[i] = printer.Cut(row, 0, gutter) + p.Pad(printer.Cut(row, from, to), room)
 	}
 
@@ -149,21 +151,21 @@ func main() {
 
 	fmt.Println("\nMap a click in the window to a path:")
 
-	// A click names a row of the window and a cell inside its frame,
-	// both counted from 0. The left edge of this window splits the cucumber
+	// A click names a row of the window and a cell inside its frame, both
+	// counted from 0. The left edge of this window splits the cucumber
 	// emoji in the note of Köttbullar. Cut shows the part of the emoji
 	// inside the window as a space in its style, so cell 6 of row 6 gives
-	// the emoji. The lemon match and the width of the window set that edge,
-	// so a change to either moves it off the emoji.
+	// the emoji. The lemon match and the width of the window set that
+	// edge, so a change to either moves it off the emoji.
 	clicks := []struct{ row, cell int }{{3, 20}, {6, 8}, {6, 6}, {0, 20}, {2, 20}, {3, 2}}
 	for _, c := range clicks {
 		at := fmt.Sprintf("Row %d, cell %2d:", c.row, c.cell)
 		row := top + c.row
 
-		// The gutter stays in place when the content scrolls, so the viewer
-		// tests for a gutter cell before it adds the scroll offset, as the
-		// doc of PositionAt describes. LineAt still names the line that a
-		// gutter cell sits beside.
+		// The gutter stays in place when the content scrolls, so the
+		// viewer tests for a gutter cell before it adds the scroll offset,
+		// as the doc of PositionAt describes. LineAt still names the line
+		// that a gutter cell sits beside.
 		i, _ := layout.LineAt(row)
 		if c.cell < gutter {
 			fmt.Println(at, "the gutter of line", i+1)

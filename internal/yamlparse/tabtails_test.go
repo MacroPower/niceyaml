@@ -51,18 +51,18 @@ func TestParse_TabTailSnippet(t *testing.T) {
 			goYAMLAgrees: true,
 		},
 		"tab lines below the caret before a block scalar": {
-			// The snippet shows the lines of context below the caret
-			// after the tab line that ends the token of the error.
+			// The snippet shows the lines of context below the caret after
+			// the tab line that ends the token of the error.
 			input: "  - e\n\tc\n\t# c\n: |\n  \n\n",
 			want: "[1:5] found character '\t' that cannot start any token\n" +
 				">  1 |   - e\n   2 | \tc\n           ^\n   3 | \t# c\n" +
 				"   4 | : |\n   5 |   \n   6 | \n   7 | ",
 		},
 		"tab tail of a token below the caret": {
-			// The token of the error ends with a line break, so the
-			// scalar on the line below it starts below the caret. The
-			// snippet shows that scalar as go-yaml shows it, with the tab
-			// that ends it past the lines of context.
+			// The token of the error ends with a line break, so the scalar
+			// on the line below it starts below the caret. The snippet
+			// shows that scalar as go-yaml shows it, with the tab that
+			// ends it past the lines of context.
 			input: "  - e\n  d\n? x\n  x\n  y\n\t# c\n",
 			want: "[2:3] value is not allowed in this context\n" +
 				"   1 |   - e\n>  2 |   d\n         ^\n   3 | ? x\n" +

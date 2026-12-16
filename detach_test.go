@@ -65,8 +65,8 @@ var (
 	})
 )
 
-// lookupValue fails to decode with an error bound in [referenceSource],
-// as a value that looks itself up in another file does.
+// lookupValue fails to decode with an error bound in [referenceSource], as
+// a value that looks itself up in another file does.
 type lookupValue struct{}
 
 func (*lookupValue) UnmarshalYAML(func(any) error) error {
@@ -198,7 +198,8 @@ func TestDetach(t *testing.T) {
 		niceyaml.WithName("blank.yaml"),
 	)
 
-	// Every item of one line fails, as the items of a minified document do.
+	// Every item of one line fails, as the items of a minified document
+	// do.
 	flowDoc := yamltest.FirstDocument(
 		t,
 		"tags: [a, b, c, d, e, f, g, h, i, j, k, l]\nnote: x\n",
@@ -480,8 +481,8 @@ func TestDetach_Nothing(t *testing.T) {
 	}
 }
 
-// keepingError wraps an error with a type that [niceyaml.Detach] does
-// not rebuild.
+// keepingError wraps an error with a type that [niceyaml.Detach] does not
+// rebuild.
 type keepingError struct {
 	err error
 }
@@ -742,10 +743,10 @@ func aroundExcerpt(problem string) string {
 }
 
 // detachedFrom returns a weak pointer to a new source of input and the
-// detached error that check returns for it. Nothing else holds the
-// source. The error that check returns might hold a go-yaml error with a
-// token. Then detachedFrom also returns a weak pointer to the first token
-// that the token of that go-yaml error links to.
+// detached error that check returns for it. Nothing else holds the source.
+// The error that check returns might hold a go-yaml error with a token.
+// Then detachedFrom also returns a weak pointer to the first token that
+// the token of that go-yaml error links to.
 func detachedFrom(
 	ctx context.Context,
 	input string,
@@ -1106,8 +1107,8 @@ func TestDetach_YAMLError(t *testing.T) {
 			err: func(t *testing.T) error {
 				t.Helper()
 
-				// The parser keeps the second key, and the decoder
-				// rejects it.
+				// The parser keeps the second key, and the decoder rejects
+				// it.
 				file, err := parser.ParseBytes([]byte(around("a: 1\na: 2\n")), 0, parser.AllowDuplicateMapKey())
 				require.NoError(t, err)
 
@@ -1253,9 +1254,9 @@ func TestDetach_YAMLError(t *testing.T) {
 			assert.Equal(t, liveTk.Value, tk.Value)
 			assert.Equal(t, *liveTk.Position, *tk.Position)
 
-			// The copy links only to the tokens of its excerpt, which shows
-			// three lines on each side of the lines of its token, and to
-			// one more token on each side.
+			// The copy links only to the tokens of its excerpt, which
+			// shows three lines on each side of the lines of its token,
+			// and to one more token on each side.
 			first, last = chainLines(tk)
 			assert.GreaterOrEqual(t, first, line-4)
 			assert.LessOrEqual(t, last, line+strings.Count(tk.Origin, "\n")+4)
@@ -1315,8 +1316,8 @@ func TestDetach_YAMLErrorExcerpt(t *testing.T) {
 			input: stringtest.JoinLF("# c", "", "", "", "b: [1", ""),
 		},
 		"last token after the excerpt": {
-			// The token that closes the stream links to no token after
-			// it, but its text lies past the excerpt.
+			// The token that closes the stream links to no token after it,
+			// but its text lies past the excerpt.
 			input: stringtest.JoinLF("a: 1", "%", "", "", "", "", "x"),
 		},
 		"nothing past the excerpt": {
@@ -1325,8 +1326,8 @@ func TestDetach_YAMLErrorExcerpt(t *testing.T) {
 		},
 		"empty value before a document": {
 			// The parser puts a null token after the colon of "a". The
-			// colon links on to the null token, which links to nothing. The
-			// "---" after the colon links back to it all the same. The
+			// colon links on to the null token, which links to nothing.
+			// The "---" after the colon links back to it all the same. The
 			// excerpt of the error follows the links on from the colon, so
 			// it never reaches the token of the error.
 			input: stringtest.JoinLF("p: 1", "q: 1", "r: 1", "s: 1", "a:", "---", "b: [1", ""),
@@ -1376,8 +1377,8 @@ func TestDetach_YAMLErrorExcerpt(t *testing.T) {
 				assert.Equal(t, live.FormatError(false, true), found.FormatError(false, true))
 
 				// The copy links to no token with text past the excerpt. A
-				// token at either end of the chain keeps the line of a token
-				// past the excerpt, but none of its text.
+				// token at either end of the chain keeps the line of a
+				// token past the excerpt, but none of its text.
 				first := live.Token.Position.Line - 3
 				last := live.Token.Position.Line + strings.Count(live.Token.Origin, "\n") + 3
 
@@ -1419,8 +1420,8 @@ func TestDetach_YAMLErrorWithoutToken(t *testing.T) {
 	}
 }
 
-// TestDetach_ReleasesParse checks that a detached decode error does not keep
-// the parse of the document alive. The tokens of a parse link to each
+// TestDetach_ReleasesParse checks that a detached decode error does not
+// keep the parse of the document alive. The tokens of a parse link to each
 // other, so any node that the error keeps also keeps the first token.
 func TestDetach_ReleasesParse(t *testing.T) {
 	t.Parallel()
@@ -1787,8 +1788,8 @@ func TestDetach_RendererOptions(t *testing.T) {
 				printer.New().PrintError(detached, tc.render...),
 			)
 
-			// The %+v verb takes no option, so it renders as Detach set it,
-			// with the problem limit that the verb applies.
+			// The %+v verb takes no option, so it renders as Detach set
+			// it, with the problem limit that the verb applies.
 			plusV := append([]niceyaml.ExcerptOption{niceyaml.WithProblemLimit(niceyaml.ErrorListLimit)}, tc.detach...)
 			assert.Equal(t, niceyaml.FormatError(tc.err, plusV...), fmt.Sprintf("%+v", detached))
 		})
@@ -1888,8 +1889,8 @@ func TestDetach_RetainedSize(t *testing.T) {
 				fmt.Fprintf(&input, "key%d: value\n", i)
 			}
 
-			// The errors of 100 files, each with its problems spread evenly
-			// through the file.
+			// The errors of 100 files, each with its problems spread
+			// evenly through the file.
 			check := func(keep func(error) error) func() any {
 				return func() any {
 					kept := make([]error, 0, 100)
@@ -1919,11 +1920,11 @@ func TestDetach_RetainedSize(t *testing.T) {
 	}
 }
 
-// TestDetach_RetainedScalarLines checks that the copy of a line of a scalar
-// that spans many lines does not keep the text of the whole scalar. Each
-// excerpt shows lines of the scalar other than the line that carries its
-// value. The test reads the heap of the whole process, so it does not run
-// in parallel.
+// TestDetach_RetainedScalarLines checks that the copy of a line of a
+// scalar that spans many lines does not keep the text of the whole scalar.
+// Each excerpt shows lines of the scalar other than the line that carries
+// its value. The test reads the heap of the whole process, so it does not
+// run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestDetach_RetainedScalarLines(t *testing.T) {
@@ -1986,8 +1987,8 @@ func retainedBytes(build func() any) float64 {
 	return float64(after.HeapAlloc) - float64(before.HeapAlloc)
 }
 
-// aliasNodeText rejects the node go-yaml hands it with a message that holds
-// the text of the node.
+// aliasNodeText rejects the node go-yaml hands it with a message that
+// holds the text of the node.
 type aliasNodeText struct{}
 
 func (*aliasNodeText) UnmarshalYAML(node ast.Node) error {

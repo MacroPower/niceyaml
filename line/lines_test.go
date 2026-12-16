@@ -19,9 +19,9 @@ import (
 )
 
 // TestNewLines_Roundtrip verifies that NewLines leaves the tokens it cuts
-// into parts as the lexer produced them, that Lines.Tokens returns those same
-// tokens, and that the lines hold the content of the input. It also checks
-// how NewLines links and places the parts of each line.
+// into parts as the lexer produced them, that Lines.Tokens returns those
+// same tokens, and that the lines hold the content of the input. It also
+// checks how NewLines links and places the parts of each line.
 func TestNewLines_Roundtrip(t *testing.T) {
 	t.Parallel()
 
@@ -490,9 +490,9 @@ func newLines(input string) line.Lines {
 
 // requireRoundtrip creates [line.Lines] from the tokens of input. It
 // requires [line.NewLines] to leave the tokens it cuts into parts as the
-// lexer produced them, and [line.Lines.Tokens] to return those same tokens.
-// The lines hold the tokens passed to NewLines, so the lexer's tokens come
-// from a second tokenization.
+// lexer produced them, and [line.Lines.Tokens] to return those same
+// tokens. The lines hold the tokens passed to NewLines, so the lexer's
+// tokens come from a second tokenization.
 func requireRoundtrip(t *testing.T, input string) line.Lines {
 	t.Helper()
 
@@ -635,10 +635,10 @@ func TestNewLines_PerLine(t *testing.T) {
 	}
 }
 
-// TestNewLines_LineNumbers verifies that each line takes its number from the
-// Position.Line of the tokens on it, wherever the stream starts and whichever
-// lines it skips. An input yields one line for each of its own lines, the
-// blank ones too, numbered from 1.
+// TestNewLines_LineNumbers verifies that each line takes its number from
+// the Position.Line of the tokens on it, wherever the stream starts and
+// whichever lines it skips. An input yields one line for each of its own
+// lines, the blank ones too, numbered from 1.
 func TestNewLines_LineNumbers(t *testing.T) {
 	t.Parallel()
 
@@ -742,8 +742,8 @@ func TestNewLines_LineNumbers(t *testing.T) {
 			}),
 			want: []int{100, 200},
 		},
-		// With no Position to read, NewLines numbers the stream from line 1
-		// and gives the parts that number.
+		// With no Position to read, NewLines numbers the stream from line
+		// 1 and gives the parts that number.
 		"token with nil position": {
 			tks:  token.Tokens{{Type: token.StringType, Origin: "test\n", Value: "test"}},
 			want: []int{1},
@@ -878,9 +878,9 @@ func TestNewLines_LineNumbers(t *testing.T) {
 			),
 		},
 
-		// The lexer starts the token after a comment with the line
-		// ending, which NewLines must handle without putting the columns
-		// of a line out of order.
+		// The lexer starts the token after a comment with the line ending,
+		// which NewLines must handle without putting the columns of a line
+		// out of order.
 		"inline comment followed by next line": {
 			input: stringtest.Input(`
 				items:
@@ -1163,13 +1163,13 @@ func TestNewLines_BlockScalars(t *testing.T) {
 	t.Run("position semantics", func(t *testing.T) {
 		t.Parallel()
 
-		// Block scalar content has one part on each line it spans. The part
-		// on the first line that holds text keeps the content's Column,
-		// which names the text past the indentation, and its Offset. Every
-		// later part starts at column 1 with the indentation inside it, as
-		// a blank line before the text does. The last part that holds
-		// content carries the Value, whether content follows the scalar or
-		// not.
+		// Block scalar content has one part on each line it spans. The
+		// part on the first line that holds text keeps the content's
+		// Column, which names the text past the indentation, and its
+		// Offset. Every later part starts at column 1 with the indentation
+		// inside it, as a blank line before the text does. The last part
+		// that holds content carries the Value, whether content follows
+		// the scalar or not.
 		type part struct {
 			value string
 			col   int
@@ -1502,10 +1502,10 @@ func TestNewLines_BlockScalars(t *testing.T) {
 	})
 }
 
-// blockScalarValue returns the Value of the one part that carries a Value on
-// the lines after the first. The input behind lines holds a block scalar
-// whose header ends the first line and whose content fills every line after
-// it.
+// blockScalarValue returns the Value of the one part that carries a Value
+// on the lines after the first. The input behind lines holds a block
+// scalar whose header ends the first line and whose content fills every
+// line after it.
 func blockScalarValue(t *testing.T, lines line.Lines) string {
 	t.Helper()
 
@@ -1524,8 +1524,8 @@ func blockScalarValue(t *testing.T, lines line.Lines) string {
 	return values[0]
 }
 
-// blockScalarContent returns the lexer's token for the content of the first
-// block scalar of input, which follows its header.
+// blockScalarContent returns the lexer's token for the content of the
+// first block scalar of input, which follows its header.
 func blockScalarContent(t *testing.T, input string) *token.Token {
 	t.Helper()
 
@@ -1656,8 +1656,8 @@ func TestNewLines_MultilineFlowScalars(t *testing.T) {
 	}
 }
 
-// multilineToken returns the lexer's token for the first scalar of type typ
-// in input whose text crosses a line break.
+// multilineToken returns the lexer's token for the first scalar of type
+// typ in input whose text crosses a line break.
 func multilineToken(t *testing.T, input string, typ token.Type) *token.Token {
 	t.Helper()
 
@@ -1805,8 +1805,8 @@ func TestLines_TokenAt(t *testing.T) {
 
 		require.NotNil(t, tk1)
 		require.NotNil(t, tk2)
-		// Both lines belong to the same source token, so TokenAt returns the
-		// same original pointer for each.
+		// Both lines belong to the same source token, so TokenAt returns
+		// the same original pointer for each.
 		assert.Same(t, tk1, tk2)
 	})
 
@@ -1968,8 +1968,8 @@ func TestLines_TokenAt(t *testing.T) {
 func TestLines_TokenRanges(t *testing.T) {
 	t.Parallel()
 
-	// One line, where each token has one range. A position resolves to
-	// the lexer's own token.
+	// One line, where each token has one range. A position resolves to the
+	// lexer's own token.
 	singleTks := tokens.Tokenize("key: value\n")
 	single := line.NewLines(singleTks)
 	require.Same(t, singleTks[0], single.TokenAt(position.New(0, 0)))
@@ -2008,8 +2008,8 @@ func TestLines_TokenRanges(t *testing.T) {
 	after := newLines(stringtest.LinesLF("a: 1", "b: 3"))
 	revisions := line.Collect(after.Line(0), before.Line(1), after.Line(1))
 
-	// The same on lines that hold enough tokens to index them. The value
-	// 3 sits at the same position in each revision.
+	// The same on lines that hold enough tokens to index them. The value 3
+	// sits at the same position in each revision.
 	longBefore := newLines(stringtest.LinesLF("a: 1", "b: [1, 2, 3, 4]"))
 	longAfter := newLines(stringtest.LinesLF("a: 1", "b: [1, 2, 3, 5]"))
 	longRevisions := line.Collect(longAfter.Line(0), longBefore.Line(1), longAfter.Line(1))
@@ -2073,8 +2073,8 @@ func TestLines_TokenRanges(t *testing.T) {
 			wantToken:   position.Ranges{yamltest.LineRange(2, 0, 7)},
 			wantContent: position.Ranges{yamltest.LineRange(2, 2, 7)},
 		},
-		// A parser hands out copies of the tokens the caller gave it, and a
-		// copy finds the same ranges as the original.
+		// A parser hands out copies of the tokens the caller gave it, and
+		// a copy finds the same ranges as the original.
 		"copy of a multiline token matches by its fields": {
 			lines:       src,
 			tk:          block.Clone(),
@@ -2243,8 +2243,8 @@ func TestLines_TokenRanges(t *testing.T) {
 // TestNewLines_WhitespaceType verifies that NewLines assigns SpaceType to
 // pure horizontal whitespace parts for correct styling.
 //
-// This handles cases where the go-yaml lexer bundles trailing whitespace (like
-// next line's indentation) with the previous token.
+// This handles cases where the go-yaml lexer bundles trailing whitespace
+// (like next line's indentation) with the previous token.
 func TestNewLines_WhitespaceType(t *testing.T) {
 	t.Parallel()
 
@@ -2253,9 +2253,9 @@ func TestNewLines_WhitespaceType(t *testing.T) {
 		line  int // Index of the line whose first part is the indentation.
 		want  token.Type
 	}{
-		// The lexer bundles " true\n  " into one boolean token, where "  " is
-		// the indentation of "other". After splitting, the "  " part on line
-		// 3 is SpaceType, not BoolType.
+		// The lexer bundles " true\n  " into one boolean token, where "  "
+		// is the indentation of "other". After splitting, the "  " part on
+		// line 3 is SpaceType, not BoolType.
 		"trailing whitespace becomes SpaceType": {
 			input: stringtest.Input(`
 				parent:
@@ -2265,9 +2265,9 @@ func TestNewLines_WhitespaceType(t *testing.T) {
 			line: 2,
 			want: token.SpaceType,
 		},
-		// The lexer bundles the indentation of "next" into the block scalar
-		// token. Whitespace parts of block scalar content keep StringType, so
-		// the "  " part on line 4 is not SpaceType.
+		// The lexer bundles the indentation of "next" into the block
+		// scalar token. Whitespace parts of block scalar content keep
+		// StringType, so the "  " part on line 4 is not SpaceType.
 		"block scalar whitespace preserved as StringType": {
 			input: stringtest.Input(`
 				root:

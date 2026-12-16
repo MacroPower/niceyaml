@@ -102,8 +102,8 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: stringtest.LinesLF("z: 1", "a: !!int\t5"),
 		},
 		"tab after a tag before a line at its column": {
-			// Go-yaml's lexer reads the tab and 5 into the tag, and nests z
-			// in the value of a.
+			// Go-yaml's lexer reads the tab and 5 into the tag, and nests
+			// z in the value of a.
 			text: stringtest.LinesLF("a: !!int\t5", "z: 1"),
 		},
 		"anchor after a tab after a tag": {
@@ -112,8 +112,8 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: stringtest.LinesLF("a: !t\t&x 1", "b: *x"),
 		},
 		"value after a tab after an anchor": {
-			// Go-yaml's lexer reads the anchor "x1" on an empty value, so it
-			// does not find the anchor x.
+			// Go-yaml's lexer reads the anchor "x1" on an empty value, so
+			// it does not find the anchor x.
 			text: stringtest.LinesLF("a: &x\t1", "b: *x"),
 		},
 		"tag directive whose words tabs separate": {
@@ -136,18 +136,18 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: stringtest.LinesLF("%FOO a @x", "---", "a: 1", "b: 2"),
 		},
 		"verbatim tag with a comma in a flow sequence": {
-			// Go-yaml's lexer ends the tag at its ",", and its parser refuses
-			// the text.
+			// Go-yaml's lexer ends the tag at its ",", and its parser
+			// refuses the text.
 			text: stringtest.LinesLF("a: [!<tag:x,2002:y> 5, 6]", "b: 1"),
 		},
 		"dash that continues a plain value of a flow mapping": {
-			// Go-yaml's lexer cuts the line out of the value, and its parser
-			// refuses the "-".
+			// Go-yaml's lexer cuts the line out of the value, and its
+			// parser refuses the "-".
 			text: stringtest.LinesLF("a: {b: c", "  - d}", "e: 1"),
 		},
 		"dash that continues a plain value right of its key": {
-			// Go-yaml's lexer reads the "-" and the rest of the text into the
-			// value, so it does not find the end of the flow mapping.
+			// Go-yaml's lexer reads the "-" and the rest of the text into
+			// the value, so it does not find the end of the flow mapping.
 			text: stringtest.LinesLF("a: {b: c", "     - d}", "e: 1"),
 		},
 		"block scalar header after a tab after a tag": {
@@ -199,8 +199,8 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: "a: 'x\t\n  y'\nz: 0\n",
 		},
 		"merge key with a tab after its colon": {
-			// Go-yaml reads the string key "<<", and the readers of niceyaml
-			// read a merge key.
+			// Go-yaml reads the string key "<<", and the readers of
+			// niceyaml read a merge key.
 			text: stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<:\t*s", "  b: 2"),
 		},
 		"merge key with a tab before its colon": {
@@ -212,20 +212,21 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			text: stringtest.LinesLF("m:", "  'a'\t: 1", "  b: 2"),
 		},
 		"explicit merge key": {
-			// Go-yaml's decoder reads the string key "<<", and the readers of
-			// niceyaml read a merge key.
+			// Go-yaml's decoder reads the string key "<<", and the readers
+			// of niceyaml read a merge key.
 			text: stringtest.LinesLF("s: &s {a: 2}", "m:", "  ? <<", "  : *s"),
 		},
 		"tag at the end of a text without a final line break": {
 			text: "a: 1\nb: !t",
 		},
 		"core tag before an anchor with its scalar on the next line": {
-			// Go-yaml's own parser leaves b out of its tree, and niceyaml reads
-			// it.
+			// Go-yaml's own parser leaves b out of its tree, and niceyaml
+			// reads it.
 			text: stringtest.LinesLF("a: !!int &k", "  1", "b: 2"),
 		},
 		"tab line in a block mapping": {
-			// Go-yaml's lexer refuses the tab as a tab used as indentation.
+			// Go-yaml's lexer refuses the tab as a tab used as
+			// indentation.
 			text: stringtest.LinesLF("a: 1", "\t", "b: 2"),
 		},
 		"tab before a comment in a block sequence": {
@@ -289,8 +290,8 @@ func TestDoc_Apply_Misread(t *testing.T) {
 		call string
 	}{
 		"removal that leaves a byte order mark at the start of the text": {
-			// The tokenizer of the Source drops the mark that the removal leaves
-			// at the start of the text, so the key would read as b.
+			// The tokenizer of the Source drops the mark that the removal
+			// leaves at the start of the text, so the key would read as b.
 			before: stringtest.LinesLF("a: 1", "\ufeffb: 2"),
 			fn: func(_ context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.a")).Remove()
@@ -320,8 +321,8 @@ func TestDoc_Apply_Misread(t *testing.T) {
 
 			err := d.Apply(t.Context(), paths.Doc(), tc.fn)
 
-			// The engine wrote the text that go-yaml misreads, and the call
-			// leaves the text as it found it.
+			// The engine wrote the text that go-yaml misreads, and the
+			// call leaves the text as it found it.
 			require.ErrorIs(t, err, edit.ErrEngine)
 			assert.Contains(t, niceyaml.FormatError(err), tc.err)
 			assert.Equal(t, tc.before, d.Text())

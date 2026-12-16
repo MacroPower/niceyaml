@@ -1,12 +1,12 @@
 // Package marshaler holds the marshalers that the options of one encode
-// give the types of a program, beside the methods that the go-yaml
-// encoder calls on its own.
+// give the types of a program, beside the methods that the go-yaml encoder
+// calls on its own.
 //
-// A function for one type writes each value of that type as another
-// value, which the encoder writes in its place. The MarshalJSON method of
-// a type writes the type when the options turn those methods on. [Options]
-// holds both, and it builds the go-yaml options that register them with
-// an encoder.
+// A function for one type writes each value of that type as another value,
+// which the encoder writes in its place. The MarshalJSON method of a type
+// writes the type when the options turn those methods on. [Options] holds
+// both, and it builds the go-yaml options that register them with an
+// encoder.
 package marshaler
 
 import (
@@ -26,11 +26,11 @@ type Func func(ctx context.Context, v any) (any, error)
 // reads that text as the YAML that a marshaler of the value returns.
 type ValueEncoder func(ctx context.Context, v any) ([]byte, error)
 
-// Options names the types that the options of one encode give a
-// marshaler that the go-yaml encoder does not call on its own. A function
-// that [Options.With] registers writes one type, and JSON has the encoder
-// call the MarshalJSON method of every type that has one. The zero value
-// does not give any type a marshaler.
+// Options names the types that the options of one encode give a marshaler
+// that the go-yaml encoder does not call on its own. A function that
+// [Options.With] registers writes one type, and JSON has the encoder call
+// the MarshalJSON method of every type that has one. The zero value does
+// not give any type a marshaler.
 type Options struct {
 	// The function of each type, with one entry for each type.
 	custom []custom
@@ -67,9 +67,9 @@ func (o Options) Without(t reflect.Type) Options {
 
 // Lookup returns the function that o gives a value of the type t. The
 // go-yaml encoder looks it up by t itself, which is the type of a function
-// or a pointer to that type. A value of an interface type does not find the
-// function of the type that it holds. The encoder finds that function at
-// the value inside it.
+// or a pointer to that type. A value of an interface type does not find
+// the function of the type that it holds. The encoder finds that function
+// at the value inside it.
 func (o Options) Lookup(t reflect.Type) (Func, bool) {
 	for _, c := range o.custom {
 		if c.typ == t || reflect.PointerTo(c.typ) == t {

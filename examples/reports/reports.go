@@ -63,19 +63,19 @@ func main() {
 		err = source.ValidateDocuments(warnings.Context(ctx), niceyaml.ValidatorFunc(checkMenu))
 
 		// The call returns its errors and hands its warnings to the
-		// collector. An error fails the file and a warning does not, so the
-		// outcome comes from err alone. Report joins the warnings to err.
-		// It returns the warnings of a file that passed, so the program
-		// calls Report even when err is nil.
+		// collector. An error fails the file and a warning does not, so
+		// the outcome comes from err alone. Report joins the warnings to
+		// err. It returns the warnings of a file that passed, so the
+		// program calls Report even when err is nil.
 		failed := err != nil
 
 		err = warnings.Report(err)
 		if err != nil {
 			// A bound error keeps its source alive, with every line and
 			// token of it. Detach keeps a copy of the lines that the
-			// excerpts show, so the garbage collector can free the source of
-			// this file. The error of a file that does not parse still holds
-			// the tokens of the parse.
+			// excerpts show, so the garbage collector can free the source
+			// of this file. The error of a file that does not parse still
+			// holds the tokens of the parse.
 			err = niceyaml.Detach(err, niceyaml.WithContextLines(1))
 			kept = append(kept, err)
 		}
@@ -103,21 +103,22 @@ func main() {
 	fmt.Println("\nWrite GitHub workflow commands:")
 
 	// A step writes each workflow command to its output in the form
-	// "::{level} file={name},line={line},col={col},title={title}::{message}".
-	// GitHub turns each command into an annotation on the line of the file
-	// that the line property names. The level is error, warning, or notice,
-	// and the Warning field of each problem picks between error and warning.
+	// "::{level}
+	// file={name},line={line},col={col},title={title}::{message}". GitHub
+	// turns each command into an annotation on the line of the file that
+	// the line property names. The level is error, warning, or notice, and
+	// the Warning field of each problem picks between error and warning.
 	//
 	// The message of a problem leaves out the text that a wrapper such as
-	// fmt.Errorf added above it, and Context returns that text. The message
-	// thus reads the same whichever step of the check reports the problem,
-	// and the title of the command says which step did. A problem without a
-	// wrapper does not have a title.
+	// fmt.Errorf added above it, and Context returns that text. The
+	// message thus reads the same whichever step of the check reports the
+	// problem, and the title of the command says which step did. A problem
+	// without a wrapper does not have a title.
 	//
-	// Each child of a problem points at a related place, and the loop writes
-	// it as a notice. The title of the notice holds the message of the
-	// problem, so a reviewer who reads only the notice knows which problem it
-	// explains.
+	// Each child of a problem points at a related place, and the loop
+	// writes it as a notice. The title of the notice holds the message of
+	// the problem, so a reviewer who reads only the notice knows which
+	// problem it explains.
 	for problem := range niceyaml.Problems(all) {
 		level := "error"
 		if problem.Warning {
@@ -171,8 +172,8 @@ func workflowCommand(level string, node niceyaml.ErrorTree, title string) string
 	// A node that is not bound to a source does not have a file. A node
 	// whose location did not resolve does not have a position. The command
 	// leaves out each property that the node lacks. GitHub then uses the
-	// default of each missing property, which is 1 for line and .github for
-	// file.
+	// default of each missing property, which is 1 for line and .github
+	// for file.
 	if name := node.Name(); name != "" {
 		props = append(props, "file="+propertyEscaper.Replace(name))
 	}

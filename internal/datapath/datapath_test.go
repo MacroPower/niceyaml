@@ -24,8 +24,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// walk steps down root from the `@` path, by a member name for each
-// string of steps and by an index for each int.
+// walk steps down root from the `@` path, by a member name for each string
+// of steps and by an index for each int.
 func walk(tb testing.TB, idx *datapath.Index, root ast.Node, steps ...any) datapath.Target {
 	tb.Helper()
 
@@ -53,8 +53,8 @@ func find(tb testing.TB, input string, steps ...any) (*datapath.Index, datapath.
 	return findWith(tb, nil, input, steps...)
 }
 
-// findWith walks the first document of input as [find] does, from a
-// source that opts configure.
+// findWith walks the first document of input as [find] does, from a source
+// that opts configure.
 func findWith(
 	tb testing.TB,
 	opts []niceyaml.SourceOption,
@@ -94,8 +94,8 @@ var (
 		"  b: 3",
 	)
 
-	// The alias key of m sets the member map[x:y], the print of the mapping
-	// of its anchor.
+	// The alias key of m sets the member map[x:y], the print of the
+	// mapping of its anchor.
 	collectionKeyInput = stringtest.LinesLF(
 		"k: &k {x: y}",
 		"m:",
@@ -106,8 +106,7 @@ var (
 
 	// The key 3.10 of python sets the member 3.1. The decoder cannot read
 	// the key x as a bool, so the key has no name and may set a member of
-	// any name.
-	// The index leaves out the members before it.
+	// any name. The index leaves out the members before it.
 	unnamedKeyInput = stringtest.LinesLF(
 		"python:",
 		"  3.10: {image: a}",
@@ -819,11 +818,13 @@ func TestMemberName(t *testing.T) {
 		key  any
 		want string
 		// A document of one entry. Its key is the value that go-yaml's
-		// decoder reads for the key of the entry into a yaml.MapSlice, with
-		// yaml.UseOrderedMap and without it, and the name it wants is the
-		// name of the entry in go-yaml's decode of the document into any.
+		// decoder reads for the key of the entry into a yaml.MapSlice,
+		// with yaml.UseOrderedMap and without it, and the name it wants is
+		// the name of the entry in go-yaml's decode of the document into
+		// any.
 		text string
-		// A reference document that holds the anchors of the aliases of text.
+		// A reference document that holds the anchors of the aliases of
+		// text.
 		ref string
 	}{
 		"nil":      {key: nil, want: "null"},
@@ -840,7 +841,8 @@ func TestMemberName(t *testing.T) {
 			want: "map[a:map[1:<nil>] b:1]",
 		},
 		"ordered mapping that repeats a name": {
-			// A later item replaces an earlier one, as in a decode into a map.
+			// A later item replaces an earlier one, as in a decode into a
+			// map.
 			key:  yaml.MapSlice{{Key: "a", Value: 1}, {Key: "a", Value: 2}},
 			want: "map[a:2]",
 		},

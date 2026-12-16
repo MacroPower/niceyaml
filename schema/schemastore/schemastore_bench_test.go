@@ -10,8 +10,8 @@ import (
 )
 
 func BenchmarkStore_FindMatch(b *testing.B) {
-	// A path no entry matches makes a scan try every pattern, as a document
-	// outside the catalog does.
+	// A path no entry matches makes a scan try every pattern, as a
+	// document outside the catalog does.
 	catalog := schemastore.Catalog{}
 	for i := range 1000 {
 		catalog.Schemas = append(catalog.Schemas, schemastore.CatalogEntry{

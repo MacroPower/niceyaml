@@ -11,19 +11,20 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// XMLStyles implements [go.jacobcolvin.com/niceyaml/style.Styler] using XML
-// tags instead of ANSI escape codes.
+// XMLStyles implements [go.jacobcolvin.com/niceyaml/style.Styler] using
+// XML tags instead of ANSI escape codes.
 //
 // XMLStyles wraps the content of each [kind.Kind] in a tag named after the
 // kind.
 //
 // For example, a comment renders as `<comment># text</comment>`.
 //
-// The tags are ordinary text, so lipgloss counts them toward display width.
-// A printer that combines XMLStyles with
-// [go.jacobcolvin.com/niceyaml/printer.WithWrapWidth] or a padded container
-// style wraps and pads by the width of the tagged text, not of the visible
-// text. A test of width or alignment should use a color theme instead.
+// The tags are ordinary text, so lipgloss counts them toward display
+// width. A printer that combines XMLStyles with
+// [go.jacobcolvin.com/niceyaml/printer.WithWrapWidth] or a padded
+// container style wraps and pads by the width of the tagged text, not of
+// the visible text. A test of width or alignment should use a color theme
+// instead.
 //
 // Create instances with [NewXMLStyles].
 type XMLStyles struct {
@@ -36,8 +37,9 @@ type XMLStyles struct {
 //   - [XMLStyleInclude]
 type XMLStylesOption func(*XMLStyles)
 
-// XMLStyleInclude is an [XMLStylesOption] that limits XML tags to the given
-// styles. For every other style, [XMLStyles.Style] returns an empty style.
+// XMLStyleInclude is an [XMLStylesOption] that limits XML tags to the
+// given styles. For every other style, [XMLStyles.Style] returns an empty
+// style.
 func XMLStyleInclude(styles ...kind.Kind) XMLStylesOption {
 	return func(x *XMLStyles) {
 		if x.only == nil {
@@ -93,9 +95,9 @@ func NewXMLPrinter(opts ...printer.Option) *printer.Printer {
 	return printer.New(append(defaults, opts...)...)
 }
 
-// NewPlainPrinter creates a new [*printer.Printer] with empty styles and an
-// empty container style, and without a gutter. Its output holds only the
-// text of the lines. Options in opts apply after these defaults.
+// NewPlainPrinter creates a new [*printer.Printer] with empty styles and
+// an empty container style, and without a gutter. Its output holds only
+// the text of the lines. Options in opts apply after these defaults.
 func NewPlainPrinter(opts ...printer.Option) *printer.Printer {
 	defaults := []printer.Option{
 		printer.WithStyles(style.Styles{}),
@@ -106,16 +108,17 @@ func NewPlainPrinter(opts ...printer.Option) *printer.Printer {
 	return printer.New(append(defaults, opts...)...)
 }
 
-// ColorHex returns c as a hex string, so colors of different types
-// compare by value.
+// ColorHex returns c as a hex string, so colors of different types compare
+// by value.
 func ColorHex(c color.Color) string {
 	cf, _ := colorful.MakeColor(c)
 
 	return cf.Hex()
 }
 
-// Contrast returns the Web Content Accessibility Guidelines (WCAG) contrast
-// ratio between a and b, from 1 for equal colors to 21 for black on white.
+// Contrast returns the Web Content Accessibility Guidelines (WCAG)
+// contrast ratio between a and b, from 1 for equal colors to 21 for black
+// on white.
 func Contrast(a, b color.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {

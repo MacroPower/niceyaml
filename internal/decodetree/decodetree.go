@@ -14,11 +14,10 @@ import (
 // Tree binds the aliases of one document for the go-yaml decoder.
 //
 // The decoder asks [Tree.Resolve] for the node that each alias reads, as
-// [go.jacobcolvin.com/niceyaml/internal/yamldecode.ResolveAlias] describes.
-// Under a `<<` merge key, it asks [Tree.ResolveMerge], as
+// [go.jacobcolvin.com/niceyaml/internal/yamldecode.ResolveAlias]
+// describes. Under a `<<` merge key, it asks [Tree.ResolveMerge], as
 // [go.jacobcolvin.com/niceyaml/internal/yamldecode.ResolveMergeAlias]
-// describes.
-// An alias then reads the anchor that the document's
+// describes. An alias then reads the anchor that the document's
 // [go.jacobcolvin.com/niceyaml/paths.Resolver] binds it to, whatever order
 // the decoder reads the anchors in. The decoder reads the nodes of the
 // document itself, so each node that it fills or hands an UnmarshalYAML
@@ -83,22 +82,22 @@ func (t *Tree) newNodeTokens() map[*token.Token]struct{} {
 
 // Resolve returns the node that the decoder reads for alias. The last
 // result reports whether the tree binds alias. It does not bind an alias
-// outside the document, or one that the document's resolver does not
-// bind to an anchor. Such an alias reads an anchor of a reference
-// document from niceyaml.WithReferences, by its name.
+// outside the document, or one that the document's resolver does not bind
+// to an anchor. Such an alias reads an anchor of a reference document from
+// niceyaml.WithReferences, by its name.
 //
 // For any other alias, the node is the node that the alias reads in the
 // anchor that the resolver binds the alias to, as
 // [go.jacobcolvin.com/niceyaml/paths.Resolver.AliasValue] gives it. That
 // node is the tag right above the anchor where a tag comes before the
-// anchor, and the value of the anchor otherwise. The document reads an alias inside the
-// anchor it refers to as null wherever a read reaches it. For such an
-// alias, the node is a null that holds the token of the alias, so an
-// error at the null names the alias. An alias that a `<<` merge key merges
-// inside its own anchor is the exception, and its node is the value of the
-// anchor. The decoder reads that alias inside the anchor and rejects the
-// loop. A merge reads each alias that it enters through [Tree.ResolveMerge]
-// instead.
+// anchor, and the value of the anchor otherwise. The document reads an
+// alias inside the anchor it refers to as null wherever a read reaches it.
+// For such an alias, the node is a null that holds the token of the alias,
+// so an error at the null names the alias. An alias that a `<<` merge key
+// merges inside its own anchor is the exception, and its node is the value
+// of the anchor. The decoder reads that alias inside the anchor and
+// rejects the loop. A merge reads each alias that it enters through
+// [Tree.ResolveMerge] instead.
 func (t *Tree) Resolve(alias *ast.AliasNode) (ast.Node, bool) {
 	a, ok := t.facted()[alias]
 	if !ok || a.Anchor == nil {
@@ -116,9 +115,9 @@ func (t *Tree) Resolve(alias *ast.AliasNode) (ast.Node, bool) {
 // enters alias under a `<<` merge key. The last result reports whether the
 // tree binds alias, as for [Tree.Resolve]. The node is the one that
 // Tree.Resolve gives for an alias outside its anchor. ResolveMerge gives
-// that node for an alias inside the anchor too. So a merge
-// of an alias of an anchor that holds its own alias reads the inner alias
-// inside the anchor, and the decoder rejects the loop.
+// that node for an alias inside the anchor too. So a merge of an alias of
+// an anchor that holds its own alias reads the inner alias inside the
+// anchor, and the decoder rejects the loop.
 func (t *Tree) ResolveMerge(alias *ast.AliasNode) (ast.Node, bool) {
 	a, ok := t.facted()[alias]
 	if !ok || a.Anchor == nil {
@@ -144,16 +143,16 @@ func (t *Tree) Anchor(alias *ast.AliasNode) (*ast.AnchorNode, bool) {
 }
 
 // Holds reports whether tk is the token of a node of the tree. The null
-// that the parser makes for a key without a value is one such token,
-// which the lexer does not make.
+// that the parser makes for a key without a value is one such token, which
+// the lexer does not make.
 func (t *Tree) Holds(tk *token.Token) bool {
 	_, ok := t.nodeTokens()[tk]
 
 	return ok
 }
 
-// ReferenceAlias is an alias of the document to a reference document
-// from niceyaml.WithReferences, as [Tree.ReferenceAliases] returns it.
+// ReferenceAlias is an alias of the document to a reference document from
+// niceyaml.WithReferences, as [Tree.ReferenceAliases] returns it.
 type ReferenceAlias struct {
 	// Token is the token of the alias, a token of the Source.
 	Token *token.Token
@@ -167,12 +166,12 @@ type ReferenceAlias struct {
 // ReferenceAliases returns the aliases to a reference document from
 // niceyaml.WithReferences that scope holds, in document order. The
 // argument scope is a node of the document. Such an alias is one that the
-// document's resolver does not bind to an anchor before it. The alias
-// lies inside scope, or inside an anchor of the document that an alias
-// the walk reaches refers to, even an anchor outside scope. The walk
-// ignores the target type of the decode, so it returns aliases the type
-// never reads. An alias inside the anchor it refers to reads null, so the
-// walk does not follow it.
+// document's resolver does not bind to an anchor before it. The alias lies
+// inside scope, or inside an anchor of the document that an alias the walk
+// reaches refers to, even an anchor outside scope. The walk ignores the
+// target type of the decode, so it returns aliases the type never reads.
+// An alias inside the anchor it refers to reads null, so the walk does not
+// follow it.
 func (t *Tree) ReferenceAliases(scope ast.Node) []ReferenceAlias {
 	reads := t.referenceReads(scope)
 
@@ -184,9 +183,9 @@ func (t *Tree) ReferenceAliases(scope ast.Node) []ReferenceAlias {
 	return refs
 }
 
-// referenceReads returns the aliases [Tree.ReferenceAliases] describes
-// for scope, in document order. The tree lists those of its body once,
-// because each decode of the body reads them.
+// referenceReads returns the aliases [Tree.ReferenceAliases] describes for
+// scope, in document order. The tree lists those of its body once, because
+// each decode of the body reads them.
 func (t *Tree) referenceReads(scope ast.Node) []aliasRead {
 	if scope == t.body {
 		return t.bodyReads()
@@ -308,8 +307,8 @@ func Changes(facts *aliasing.Facts, references bool) bool {
 // anchorNamesRebind reports whether go-yaml can bind some anchor name of
 // facts otherwise, as [Changes] describes. Several anchors share such a
 // name, or an alias that the resolver does not bind to an anchor spells
-// it. With references set, any anchor name can bind otherwise,
-// because a reference document might define it.
+// it. With references set, any anchor name can bind otherwise, because a
+// reference document might define it.
 func anchorNamesRebind(facts *aliasing.Facts, references bool) bool {
 	anchors := map[string]int{}
 	unbound := map[string]bool{}

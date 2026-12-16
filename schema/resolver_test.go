@@ -27,9 +27,9 @@ func document(t *testing.T) *niceyaml.Node {
 	return yamltest.FirstDocument(t, "key: value\n")
 }
 
-// loadFor resolves r for doc and loads the schema it names. It returns
-// the ref's Key alongside the loaded bytes. Resolve itself must succeed,
-// and loadFor returns only the Load error.
+// loadFor resolves r for doc and loads the schema it names. It returns the
+// ref's Key alongside the loaded bytes. Resolve itself must succeed, and
+// loadFor returns only the Load error.
 func loadFor(t *testing.T, r schema.Resolver, doc *niceyaml.Node) (string, []byte, error) {
 	t.Helper()
 
@@ -171,8 +171,7 @@ func TestRef_String(t *testing.T) {
 func TestRef_LogValue(t *testing.T) {
 	t.Parallel()
 
-	// Without the time of a record, the output is the same on every
-	// run.
+	// Without the time of a record, the output is the same on every run.
 	dropTime := func(_ []string, a slog.Attr) slog.Attr {
 		if a.Key == slog.TimeKey {
 			return slog.Attr{}

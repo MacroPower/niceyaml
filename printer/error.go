@@ -12,28 +12,27 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// errorConnectorWidth is the width of the connector in front of each
-// error below another in the tree that [Printer.PrintError] draws. The
-// connector takes the three cells of "├──" or "└──" and one cell of
-// padding after them. The indent below a connector, "│  " and its
-// padding, is as wide.
+// errorConnectorWidth is the width of the connector in front of each error
+// below another in the tree that [Printer.PrintError] draws. The connector
+// takes the three cells of "├──" or "└──" and one cell of padding after
+// them. The indent below a connector, "│  " and its padding, is as wide.
 const errorConnectorWidth = 4
 
 // PrintError renders err for a reader: its message as a tree, then one
 // excerpt per source the bindings in err touch, as
-// [niceyaml.ErrorReport.Excerpts] holds them. The tree puts a connector
-// in front of each error below another. Each excerpt keeps the context
-// lines that opts set on either side of each marked line, as
+// [niceyaml.ErrorReport.Excerpts] holds them. The tree puts a connector in
+// front of each error below another. Each excerpt keeps the context lines
+// that opts set on either side of each marked line, as
 // [niceyaml.ExcerptOption] describes. It draws a caret run under each
 // location. A source whose every mark repeats a warning that another
 // excerpt marks does not get an excerpt, as [niceyaml.ErrorReport.Tree]
 // describes.
 //
 // PrintError draws the tree and the excerpts with the styles of the
-// printer and fits them to the width [WithWrapWidth] sets. The output
-// ends with its last row and no line feed, as [Printer.Print] describes. A
-// nil err prints as "". A program configures one printer and prints its
-// errors through it:
+// printer and fits them to the width [WithWrapWidth] sets. The output ends
+// with its last row and no line feed, as [Printer.Print] describes. A nil
+// err prints as "". A program configures one printer and prints its errors
+// through it:
 //
 //	p := printer.New(printer.WithWrapWidth(width))
 //	lipgloss.Fprintln(os.Stderr, p.PrintError(err, niceyaml.WithContextLines(3)))
@@ -45,16 +44,16 @@ const errorConnectorWidth = 4
 // validator's report thus reads as its summary with one branch per
 // violation, and each detail of an error sits on a branch below it. The
 // root keeps the message as its wrappers wrote it, without the errors the
-// branches show. Each branch carries the "line:col:" its location
-// resolved to, without the name the root already gives:
+// branches show. Each branch carries the "line:col:" its location resolved
+// to, without the name the root already gives:
 //
 //	cafe.yaml: 2 schema violations
 //	├── 6:8: $.spec.sla: string does not match pattern
 //	└── 22:11: $.spec.hours.days: expected "array", got "string"
 //
 // The tree shows every problem of err unless [niceyaml.WithProblemLimit]
-// sets a limit. With a limit, the tree shows the first problems and a
-// last branch of the root that counts the rest, as "and 1950 more". The
+// sets a limit. With a limit, the tree shows the first problems and a last
+// branch of the root that counts the rest, as "and 1950 more". The
 // excerpts then mark only the problems that the tree shows:
 //
 //	lipgloss.Fprintln(os.Stderr, p.PrintError(err, niceyaml.WithProblemLimit(50)))
@@ -68,24 +67,24 @@ const errorConnectorWidth = 4
 // Each excerpt keeps the context lines [niceyaml.WithContextLines] sets on
 // either side of each marked line. A line longer than the width
 // [niceyaml.WithExcerptWidth] sets shows a window of that many columns
-// around each location that the excerpt marks on it, with "..." in place of
-// the rest. Each source gets one excerpt. An error joined from one bound
-// error per document of a file thus prints that file once, with the errors
-// of every document on it. A binding whose children point into another file,
-// such as a detail that names where a value was first declared, prints an
-// excerpt of that file too.
+// around each location that the excerpt marks on it, with "..." in place
+// of the rest. Each source gets one excerpt. An error joined from one
+// bound error per document of a file thus prints that file once, with the
+// errors of every document on it. A binding whose children point into
+// another file, such as a detail that names where a value was first
+// declared, prints an excerpt of that file too.
 //
 // # Carets
 //
 // Each location gets a row below its line with a caret run under its
 // range, as [niceyaml.FormatError] draws one. The range thus shows its
-// extent without color. A location that does not cover a column, such as
-// a path to an empty value, gets a single caret at its column instead. A
+// extent without color. A location that does not cover a column, such as a
+// path to an empty value, gets a single caret at its column instead. A
 // range that runs onto later lines gets a caret run below each of them
 // too.
 //
-// Among several bindings, the message of each sits after the carets of
-// its own range. Locations that share a range share its row, with their
+// Among several bindings, the message of each sits after the carets of its
+// own range. Locations that share a range share its row, with their
 // messages joined by "; ". The rows of errors come before those of
 // warnings.
 //
@@ -109,11 +108,11 @@ const errorConnectorWidth = 4
 //
 // A line starting "no excerpt:" follows the excerpts for each SourceError
 // that [niceyaml.Bindings] finds whose tree does not resolve any location.
-// The line gives the reason the location of the SourceError itself did
-// not resolve. A SourceError without a location of its own does not get
-// such a line. A SourceError that carries a path into a document without
-// content, such as an empty file, does not get one either. A path cannot
-// resolve in such a document, and the tree already names the path.
+// The line gives the reason the location of the SourceError itself did not
+// resolve. A SourceError without a location of its own does not get such a
+// line. A SourceError that carries a path into a document without content,
+// such as an empty file, does not get one either. A path cannot resolve in
+// such a document, and the tree already names the path.
 //
 // A SourceError whose own location does not resolve but whose children do
 // gets their excerpts without a reason. Its message stays in the tree
@@ -137,28 +136,27 @@ const errorConnectorWidth = 4
 // control and DEL thus show as their Unicode Control Pictures. A C1
 // control and a bidirectional embedding, override, or isolate show as
 // U+FFFD. An excerpt draws each control character of its source lines as
-// [go.jacobcolvin.com/niceyaml/escape.Control] draws it.
-// A printer with [WithTabWidth] draws each tab of an excerpt as spaces
-// instead, which hides a tab that the error points at. Print errors
-// through a printer that p.With(printer.WithTabWidth(0)) derives to keep
-// the picture.
+// [go.jacobcolvin.com/niceyaml/escape.Control] draws it. A printer with
+// [WithTabWidth] draws each tab of an excerpt as spaces instead, which
+// hides a tab that the error points at. Print errors through a printer
+// that p.With(printer.WithTabWidth(0)) derives to keep the picture.
 //
 // # Wrapping
 //
-// PrintError wraps each message to the width [WithWrapWidth] sets less
-// the connectors in front of it. Each excerpt fits that width with the
-// frame of its container, as [Printer.Print] fits a view.
+// PrintError wraps each message to the width [WithWrapWidth] sets less the
+// connectors in front of it. Each excerpt fits that width with the frame
+// of its container, as [Printer.Print] fits a view.
 //
 // # Unbound Errors
 //
 // An error whose tree does not hold a SourceError prints as its tree
-// alone. For an error without errors below it, the tree is its message.
-// An error also prints as its tree alone when its SourceErrors do not
-// yield an excerpt and do not carry a location of their own that failed
-// to resolve. A nil err prints as "". When neither the tree nor the
-// excerpts of an error render any text, as for a bound join of typed-nil
-// errors, PrintError prints the message of the error in their place. It
-// escapes and wraps that message like any other.
+// alone. For an error without errors below it, the tree is its message. An
+// error also prints as its tree alone when its SourceErrors do not yield
+// an excerpt and do not carry a location of their own that failed to
+// resolve. A nil err prints as "". When neither the tree nor the excerpts
+// of an error render any text, as for a bound join of typed-nil errors,
+// PrintError prints the message of the error in their place. It escapes
+// and wraps that message like any other.
 //
 // # Other Renderers
 //
@@ -174,13 +172,13 @@ func (p *Printer) PrintError(err error, opts ...niceyaml.ExcerptOption) string {
 // builds for an error. The tree comes first, then each excerpt below the
 // name of its source when the report names it, then each "no excerpt:"
 // line. A report with [niceyaml.ErrorReport.Omitted] set gets a last
-// branch of the root that counts the problems the tree leaves out, as
-// "and 1950 more". PrintReport draws the parts with the styles and the
-// width of the printer and puts a blank line between them. A program that
-// builds a report once with [niceyaml.NewErrorReport], such as one that
-// reads its parts or also renders it as plain text, prints that same
-// report with PrintReport. The output ends with its last row and no line
-// feed, as [Printer.Print] describes. The zero ErrorReport prints as "".
+// branch of the root that counts the problems the tree leaves out, as "and
+// 1950 more". PrintReport draws the parts with the styles and the width of
+// the printer and puts a blank line between them. A program that builds a
+// report once with [niceyaml.NewErrorReport], such as one that reads its
+// parts or also renders it as plain text, prints that same report with
+// PrintReport. The output ends with its last row and no line feed, as
+// [Printer.Print] describes. The zero ErrorReport prints as "".
 func (p *Printer) PrintReport(rep niceyaml.ErrorReport) string {
 	parts := make([]string, 0, 1+len(rep.Excerpts)+len(rep.Unresolved))
 
@@ -224,10 +222,10 @@ func (p *Printer) PrintReport(rep niceyaml.ErrorReport) string {
 }
 
 // renderErrorTree draws t with a connector in front of each child. The
-// connectors render in the foreground of [kind.UILineNumber], so they
-// take the color of the gutter's line numbers. They leave out the
-// background of the gutter, because the message text beside them does
-// not have it. Each message takes the rows errorRows returns for it.
+// connectors render in the foreground of [kind.UILineNumber], so they take
+// the color of the gutter's line numbers. They leave out the background of
+// the gutter, because the message text beside them does not have it. Each
+// message takes the rows errorRows returns for it.
 func (p *Printer) renderErrorTree(t niceyaml.ErrorTree) string {
 	branch := lipgloss.NewStyle().
 		Foreground(p.styles.Style(kind.UILineNumber).GetForeground()).
@@ -254,8 +252,8 @@ func (p *Printer) renderErrorTree(t niceyaml.ErrorTree) string {
 }
 
 // appendErrorBranches appends the rows of children to rows. The children
-// sit depth connectors from the left edge. Each row of a child starts
-// with indent, the connectors that the ancestors of the child draw. After
+// sit depth connectors from the left edge. Each row of a child starts with
+// indent, the connectors that the ancestors of the child draw. After
 // indent, the first row of a child takes "├──", or "└──" for the last
 // child. The child's later rows and its own children sit under "│  ", or
 // under blank cells for the last child. A line thus runs down from each
@@ -316,7 +314,8 @@ func (p *Printer) errorRows(t niceyaml.ErrorTree, depth int) []string {
 }
 
 // joinNonEmpty joins the parts that are not empty with a space between
-// each two of them, as [niceyaml.ErrorRow.String] joins the parts of a row.
+// each two of them, as [niceyaml.ErrorRow.String] joins the parts of a
+// row.
 func joinNonEmpty(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " ")
 }

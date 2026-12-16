@@ -13,8 +13,8 @@ import (
 
 // editRecord is an edit of the Apply running, as a message names it.
 type editRecord struct {
-	// The note of the edit that wrote the value at the place of the edit, as
-	// the writer of a [site] holds it, or nil.
+	// The note of the edit that wrote the value at the place of the edit,
+	// as the writer of a [site] holds it, or nil.
 	writer *note
 	// What the edit does, as a message at the place of the edit names it,
 	// such as "renames "closes" to "close"".
@@ -22,10 +22,10 @@ type editRecord struct {
 	// What the edit does, as a message at another place names it, by the
 	// path of the place, such as "renames $.hours.closes to "close"".
 	named string
-	// Where an error at the place of the edit binds, and the path there, as
-	// [Doc.valueSite] gives the site. A place that an earlier edit created
-	// binds at the site that [Doc.placeSite] gives, under the path of that
-	// site.
+	// Where an error at the place of the edit binds, and the path there,
+	// as [Doc.valueSite] gives the site. A place that an earlier edit
+	// created binds at the site that [Doc.placeSite] gives, under the path
+	// of that site.
 	path paths.Path
 	at   position.Range
 }
@@ -63,8 +63,8 @@ func (d *Doc) entryPlace(e *ast.MappingValueNode) position.Position {
 }
 
 // placeSpan returns the span whose first byte names the place of key, the
-// key of an entry, as [Doc.entryPlace] reads it: the anchor of the key under
-// its tags, or else the token of the key.
+// key of an entry, as [Doc.entryPlace] reads it: the anchor of the key
+// under its tags, or else the token of the key.
 func (d *Doc) placeSpan(key ast.Node) (span, bool) {
 	for tag, ok := key.(*ast.TagNode); ok; tag, ok = key.(*ast.TagNode) {
 		key = tag.Value
@@ -78,12 +78,12 @@ func (d *Doc) placeSpan(key ast.Node) (span, bool) {
 	return s, ok
 }
 
-// recordEdit records an edit of the Apply running, which desc describes.
-// A message about a later problem of the Apply names that edit. Named describes
-// the edit by its path for a message about another place, or it is "" for
-// an edit whose desc names its path already. The edit is at the place p, and
-// a problem at that place binds where a problem of the edit binds, as
-// [Doc.placeOfSite] gives the site, with its writer.
+// recordEdit records an edit of the Apply running, which desc describes. A
+// message about a later problem of the Apply names that edit. Named
+// describes the edit by its path for a message about another place, or it
+// is "" for an edit whose desc names its path already. The edit is at the
+// place p, and a problem at that place binds where a problem of the edit
+// binds, as [Doc.placeOfSite] gives the site, with its writer.
 func (d *Doc) recordEdit(p *place, desc, named string) {
 	s := d.placeOfSite(p)
 

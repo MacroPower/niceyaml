@@ -192,8 +192,8 @@ func TestPlan_Apply_ReadOnly(t *testing.T) {
 			assert.False(t, niceyaml.IsInvalid(err))
 			assert.Equal(t, tc.err, niceyaml.FormatError(err))
 
-			// Apply did not write the file, so the version is the one
-			// that the file still declares.
+			// Apply did not write the file, so the version is the one that
+			// the file still declares.
 			p, ok := errors.AsType[*manifest.Problem](err)
 			require.True(t, ok)
 			assert.Equal(t, tc.file, p.File)
@@ -241,8 +241,8 @@ func TestPlan_Apply_WithWriter(t *testing.T) {
 
 	tcs := map[string]struct {
 		in input.Input
-		// Write returns the problem of the file named name, or nil to store
-		// the file.
+		// Write returns the problem of the file named name, or nil to
+		// store the file.
 		write func(name string) error
 		// Want holds the names of the files that the writer stores.
 		want    []string
@@ -606,8 +606,8 @@ func TestResult_Counts(t *testing.T) {
 		return nil
 	}
 
-	// The result counts the documents that fail to route only in the
-	// files that Apply wrote and in the files that are up to date.
+	// The result counts the documents that fail to route only in the files
+	// that Apply wrote and in the files that are up to date.
 	res, err := plan.Apply(t.Context(), manifest.WithWriter(write))
 	require.Error(t, err)
 	assert.Equal(t, manifest.Counts{Migrate: 2, Unrouted: 2, Blocked: 1, NotWritten: 1, UpToDate: 1}, res.Counts())

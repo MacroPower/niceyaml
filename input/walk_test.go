@@ -175,8 +175,8 @@ func readTexts(files []input.File) map[string]string {
 	return texts
 }
 
-// notExistReason returns the reason that the system gives for a path
-// that does not exist, such as "no such file or directory".
+// notExistReason returns the reason that the system gives for a path that
+// does not exist, such as "no such file or directory".
 func notExistReason(t *testing.T) string {
 	t.Helper()
 
@@ -208,8 +208,8 @@ func TestPath(t *testing.T) {
 		opts  []input.Option
 		input string
 		want  []string
-		// The text of each file that the read takes in, by its path below the
-		// directory of the test, for each file that the test checks.
+		// The text of each file that the read takes in, by its path below
+		// the directory of the test, for each file that the test checks.
 		text map[string]string
 		err  string
 		// The path whose open fails with the reason that err names as
@@ -758,10 +758,9 @@ func TestPath(t *testing.T) {
 }
 
 // climbTree returns a tree whose config/hours.yaml links to target. The
-// target climbs through x, a link to the directory q/r outside config,
-// and back up. The system thus reads q/config/..data/weekday.yaml, which
-// holds "# outside", and not config/..data/weekday.yaml, which holds
-// "# inside".
+// target climbs through x, a link to the directory q/r outside config, and
+// back up. The system thus reads q/config/..data/weekday.yaml, which holds
+// "# outside", and not config/..data/weekday.yaml, which holds "# inside".
 func climbTree(target string) tree {
 	return tree{
 		dirs: []string{"q/r"},
@@ -846,10 +845,10 @@ func TestPath_DotDotAfterSymlink(t *testing.T) {
 }
 
 // TestPath_DotDotAfterRelativeLink reads relative paths in a working
-// directory that holds a link named up. The link leads to "..", so the
-// OS reads "up/.." as the parent of the parent of the working directory.
-// The read names each file by a path that climbs there. The test
-// changes the working directory, so it does not run in parallel.
+// directory that holds a link named up. The link leads to "..", so the OS
+// reads "up/.." as the parent of the parent of the working directory. The
+// read names each file by a path that climbs there. The test changes the
+// working directory, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestPath_DotDotAfterRelativeLink(t *testing.T) {
@@ -895,9 +894,9 @@ func TestPath_DotDotAfterRelativeLink(t *testing.T) {
 }
 
 // TestPath_SymlinkedWorkDir reads relative paths in a working directory
-// that the shell names by cwdlink, a link to real/sub. The OS reads
-// "../d" from real, so the read takes real/d. A ".." that follows a
-// plain directory keeps the working directory as the shell names it.
+// that the shell names by cwdlink, a link to real/sub. The OS reads "../d"
+// from real, so the read takes real/d. A ".." that follows a plain
+// directory keeps the working directory as the shell names it.
 //
 //nolint:paralleltest // t.Chdir does not work in a parallel test.
 func TestPath_SymlinkedWorkDir(t *testing.T) {
@@ -970,8 +969,9 @@ func TestPath_ChangedEntry(t *testing.T) {
 	tcs := map[string]struct {
 		tree tree
 		opts []input.Option
-		// The target of the link that replaces config/b.yaml after the walk
-		// lists the directory. No link replaces the entry when it is empty.
+		// The target of the link that replaces config/b.yaml after the
+		// walk lists the directory. No link replaces the entry when it is
+		// empty.
 		link string
 		// Whether a directory replaces the entry instead. Nothing replaces
 		// the entry when link is empty and dir is unset.
@@ -1149,9 +1149,9 @@ func TestPath_ChangedDirectory(t *testing.T) {
 				"outside/b.yaml":    hoursV1Doc,
 			}}.write(t, dir)
 
-			// The walk lists every directory before it reads a file, and it
-			// reads a.yaml first. So config/sub changes after its listing
-			// and before the read of b.yaml.
+			// The walk lists every directory before it reads a file, and
+			// it reads a.yaml first. So config/sub changes after its
+			// listing and before the read of b.yaml.
 			var once sync.Once
 
 			change := func() {
@@ -1210,8 +1210,8 @@ func TestPath_ChangedDirectoryOfLink(t *testing.T) {
 	}
 	sub.write(t, dir)
 
-	// The walk reads a.yaml first, so config/sub changes before the read of
-	// b.yaml.
+	// The walk reads a.yaml first, so config/sub changes before the read
+	// of b.yaml.
 	var once sync.Once
 
 	change := func() {
@@ -1591,9 +1591,8 @@ func (f deniedFS) Lstat(name string) (fs.FileInfo, error) {
 	return fs.Lstat(f.FS, name) //nolint:wrapcheck // The walk reads the error of the file system.
 }
 
-// flatFS is a file system without [fs.ReadLinkFS] whose directory
-// listings describe each link as the file or the directory that the link
-// leads to.
+// flatFS is a file system without [fs.ReadLinkFS] whose directory listings
+// describe each link as the file or the directory that the link leads to.
 type flatFS struct{ fs.FS }
 
 func (f flatFS) ReadDir(name string) ([]fs.DirEntry, error) {
@@ -1706,8 +1705,8 @@ func TestFS_LinksListedAsTargets(t *testing.T) {
 
 				tree{files: texts, links: tc.links}.write(t, dir)
 
-				// The walk does not ask the file system about an entry that
-				// the listing does not name as a link.
+				// The walk does not ask the file system about an entry
+				// that the listing does not name as a link.
 				files, err := readAll(t, input.FS(newFS(dir), "config", tc.opts...))
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, readNames(files))
@@ -1719,7 +1718,8 @@ func TestFS_LinksListedAsTargets(t *testing.T) {
 func TestFS_UnreportedLinks(t *testing.T) {
 	t.Parallel()
 
-	// Each file system holds the tree of dir and reports none of its links.
+	// Each file system holds the tree of dir and reports none of its
+	// links.
 	fsyss := map[string]func(t *testing.T, dir string) fs.FS{
 		"without ReadLinkFS": func(_ *testing.T, dir string) fs.FS {
 			// The struct hides every method of the file system but Open.
@@ -1728,8 +1728,9 @@ func TestFS_UnreportedLinks(t *testing.T) {
 		"fs.Sub of one without ReadLinkFS": func(t *testing.T, dir string) fs.FS {
 			t.Helper()
 
-			// The file system that fs.Sub returns implements fs.ReadLinkFS.
-			// Its ReadLink fails and its Lstat follows the link.
+			// The file system that fs.Sub returns implements
+			// fs.ReadLinkFS. Its ReadLink fails and its Lstat follows the
+			// link.
 			return subFS(t, struct{ fs.FS }{os.DirFS(filepath.Dir(dir))}, filepath.Base(dir))
 		},
 		"Lstat that follows links": func(_ *testing.T, dir string) fs.FS {

@@ -13,10 +13,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/quantity"
 )
 
-// WriteFunc writes the new text of one file of a plan, as
-// [PlanFile.After] returns it, or returns the problem that prevents the
-// write. [Plan.Apply] calls it for each file of [Plan.Files] that it
-// writes. [WriteAtomic] is the WriteFunc that Apply uses by default.
+// WriteFunc writes the new text of one file of a plan, as [PlanFile.After]
+// returns it, or returns the problem that prevents the write. [Plan.Apply]
+// calls it for each file of [Plan.Files] that it writes. [WriteAtomic] is
+// the WriteFunc that Apply uses by default.
 type WriteFunc func(ctx context.Context, f *PlanFile) error
 
 // ApplyOption configures one call of [Plan.Apply].
@@ -48,11 +48,11 @@ func WithWriter(fn WriteFunc) ApplyOption {
 }
 
 // Apply writes the new text of each file of [Plan.Files] and returns a
-// [Result] that records what it did. It hands each file to the
-// [WriteFunc] of [WithWriter], or to [WriteAtomic] by default, one file at
-// a time in load order. WriteAtomic writes only the files that an
-// [input.Path] input read from disk, and fails each other file with an
-// error that matches [ErrReadOnly].
+// [Result] that records what it did. It hands each file to the [WriteFunc]
+// of [WithWriter], or to [WriteAtomic] by default, one file at a time in
+// load order. WriteAtomic writes only the files that an [input.Path] input
+// read from disk, and fails each other file with an error that matches
+// [ErrReadOnly].
 //
 // Apply counts a file as written when the WriteFunc returns nil for it.
 // When the WriteFunc returns an error, Apply counts the file as not
@@ -64,9 +64,9 @@ func WithWriter(fn WriteFunc) ApplyOption {
 // whatever the WriteFunc. Such a file fails with an error that matches
 // [ErrReadOnly], and Apply does not hand it to the WriteFunc.
 //
-// [Plan.Err] and [Plan.Warnings] report what a load of the new text
-// finds. A program that writes [PlanFile.After] without Apply thus still
-// gets that report, but it does not get a Result.
+// [Plan.Err] and [Plan.Warnings] report what a load of the new text finds.
+// A program that writes [PlanFile.After] without Apply thus still gets
+// that report, but it does not get a Result.
 //
 // Apply returns a Result even when it returns an error, so a program
 // prints [Result.Summary] in either case. The error is the one that
@@ -143,10 +143,10 @@ func (r *Result) Files() []*PlanFile {
 
 // Summary returns a line for each document that Apply migrated and for
 // each file that a problem blocked or that Apply did not write. A row
-// below the line of a document names each value that Apply deleted. When
-// a file that Apply wrote holds documents that fail to route, a line
-// counts them as not migrated. The last line counts the files, as in
-// "2 files migrated, 1 up to date", and the documents that fail to route.
+// below the line of a document names each value that Apply deleted. When a
+// file that Apply wrote holds documents that fail to route, a line counts
+// them as not migrated. The last line counts the files, as in "2 files
+// migrated, 1 up to date", and the documents that fail to route.
 //
 // Each line takes one row of a terminal. Summary passes the name of each
 // file and the reason of each file that Apply did not write through
@@ -358,9 +358,10 @@ func readOnlyProblem(msg string, details ...error) error {
 }
 
 // unkeptProblem returns the problem, with details, of a file that
-// [WriteAtomic] cannot replace whole. The system refuses to give the new file something
-// that the old one has, and err is the error of that refusal. The problem
-// matches [ErrReadOnly] and keeps the reason that the system gives in err.
+// [WriteAtomic] cannot replace whole. The system refuses to give the new
+// file something that the old one has, and err is the error of that
+// refusal. The problem matches [ErrReadOnly] and keeps the reason that the
+// system gives in err.
 func unkeptProblem(err error, msg string, details ...error) error {
 	return niceyaml.Unchecked(
 		&problemError{err: systemReason(err), msg: msg, marks: []error{ErrReadOnly}},
@@ -368,8 +369,8 @@ func unkeptProblem(err error, msg string, details ...error) error {
 	)
 }
 
-// changedProblem returns the problem of a file whose text differs from
-// the text that the plan read. The problem matches [ErrChanged].
+// changedProblem returns the problem of a file whose text differs from the
+// text that the plan read. The problem matches [ErrChanged].
 func changedProblem(msg string) error {
 	return niceyaml.Unchecked(&problemError{msg: msg, marks: []error{ErrChanged}},
 		niceyaml.WithDetails(errors.New("run the command again")))

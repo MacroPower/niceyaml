@@ -3,27 +3,27 @@
 //
 // A decode names a mapping member by the value of its key. The key 0x10
 // sets the member 16. Under the duplicate keys of
-// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], a later key can set
-// the same member again. A key of the mapping also wins over a key 16 that
-// a `<<` merge key brings in, with or without the option. A path selects a
-// key by its source text instead. A path built from the names of decoded
-// data therefore might not select an entry, or might select the entry of
-// another member.
+// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], a later key can
+// set the same member again. A key of the mapping also wins over a key 16
+// that a `<<` merge key brings in, with or without the option. A path
+// selects a key by its source text instead. A path built from the names of
+// decoded data therefore might not select an entry, or might select the
+// entry of another member.
 //
 // An [Index] reads the members of each mapping as a decode sets them. A
 // walk starts at a [Target] that holds the node the data decoded from and
 // steps down one member or element at a time. Each step writes the source
 // spelling of the key it follows into the path of the Target. The step
-// also keeps the node it reached, and that node locates an error where
-// the path does not select it:
+// also keeps the node it reached, and that node locates an error where the
+// path does not select it:
 //
 //	t := datapath.Target{Path: paths.Current(), Node: root}
 //	t = idx.Member(t, "ports")
 //	t = idx.Member(t, "16") // @.ports.0x10
 //	t = idx.Element(t, 0)   // @.ports.0x10[0]
 //
-// [Index.Reach] runs such a walk down a list of names, in the form that
-// a caller who locates an error in decoded data writes them.
+// [Index.Reach] runs such a walk down a list of names, in the form that a
+// caller who locates an error in decoded data writes them.
 //
 // A walk in the other direction starts from the decoded data and pairs it
 // with its document. Such a walk reads the node each value decodes from
@@ -40,8 +40,8 @@
 // as 0, and a [time.Time] gets a string.
 //
 // [Members] and the member tables of an [Index] copy the order in which a
-// decode weighs the entries of a mapping with `<<` merge keys, which is the
-// order of YAML's merge spec. An entry of the mapping wins over every
+// decode weighs the entries of a mapping with `<<` merge keys, which is
+// the order of YAML's merge spec. An entry of the mapping wins over every
 // merge key, and the later of two such entries wins. An earlier merge key
 // wins over a later one, and so does an earlier source of one merge key.
 // The decoder gives the values that it keeps, but not the entries of the
@@ -75,12 +75,12 @@ import (
 // that holds the node the data decoded from and the path to that node.
 // [Index.Member] and [Index.Element] each return the Target one step down.
 type Target struct {
-	// Node is the node at the location, or nil when the walk did not
-	// reach the location.
+	// Node is the node at the location, or nil when the walk did not reach
+	// the location.
 	Node ast.Node
-	// Parent is what holds Node: the entry of the member step that
-	// reached it, or the sequence and the index of the element step that
-	// reached it.
+	// Parent is what holds Node: the entry of the member step that reached
+	// it, or the sequence and the index of the element step that reached
+	// it.
 	Parent astnode.Parent
 	// Path is the path that names the location.
 	Path paths.Path
@@ -92,14 +92,14 @@ type Target struct {
 // Token returns the token to bind an error at when the walk reached the
 // location of t but Unspelled is set. The path then might not select the
 // location. With key set, the error is about the key of the member, like
-// the error for a path that ends in [paths.Path.Key]. The token is the
-// one that [Target.Start] gives, which a path that selects the location
+// the error for a path that ends in [paths.Path.Key]. The token is the one
+// that [Target.Start] gives, which a path that selects the location
 // resolves to.
 //
 // It returns nil when the path selects the location. It also returns nil
-// when the walk did not reach the location, such as through a mapping
-// with a key the walk cannot name. The path is then all that says where
-// the error lies.
+// when the walk did not reach the location, such as through a mapping with
+// a key the walk cannot name. The path is then all that says where the
+// error lies.
 func (t Target) Token(key bool) *token.Token {
 	if !t.Unspelled {
 		return nil
@@ -113,9 +113,9 @@ func (t Target) Token(key bool) *token.Token {
 // token is the key of the entry that holds the node, as [astnode.KeyToken]
 // gives it. Otherwise, and where an entry with a key does not hold the
 // node, the token is the one [astnode.PathToken] gives the node. That
-// function gives a scalar its own token, and gives a mapping or a
-// sequence the key of its entry or the "-" of its element. Start returns
-// nil when the walk did not reach the location.
+// function gives a scalar its own token, and gives a mapping or a sequence
+// the key of its entry or the "-" of its element. Start returns nil when
+// the walk did not reach the location.
 func (t Target) Start(key bool) *token.Token {
 	if astnode.IsNil(t.Node) {
 		return nil
@@ -136,8 +136,8 @@ func (t Target) Start(key bool) *token.Token {
 // decodes one time, however many lookups pass through its mapping or merge
 // that mapping. The resolver binds the aliases of the document. The finder
 // tells which entry a spelling selects, and it counts the merge reads of
-// every walk toward the limit behind [paths.ErrExcessiveMerging]. An
-// Index is not safe for concurrent use.
+// every walk toward the limit behind [paths.ErrExcessiveMerging]. An Index
+// is not safe for concurrent use.
 //
 // Create instances with [NewIndex].
 type Index struct {
@@ -147,33 +147,32 @@ type Index struct {
 	members  map[ast.Node]memberTable
 }
 
-// memberTable holds the members of one mapping, by the name a decode
-// gives each key. It is complete when it names every member the decode
-// keeps. An incomplete table omits every entry before a key it cannot
-// name. An earlier entry therefore might set a member whose name the
-// table does not hold.
+// memberTable holds the members of one mapping, by the name a decode gives
+// each key. It is complete when it names every member the decode keeps. An
+// incomplete table omits every entry before a key it cannot name. An
+// earlier entry therefore might set a member whose name the table does not
+// hold.
 type memberTable struct {
 	members  map[string]memberNode
 	complete bool
 }
 
-// NewIndex creates a new [*Index] that follows aliases through r. It
-// names each key of the document as keys names it, so a member takes the
-// name that niceyaml's decode gives its key.
+// NewIndex creates a new [*Index] that follows aliases through r. It names
+// each key of the document as keys names it, so a member takes the name
+// that niceyaml's decode gives its key.
 func NewIndex(r *paths.Resolver, keys *mapkey.Keys) *Index {
 	return &Index{resolver: r, finder: r.EntryFinder(), keys: keys, members: map[ast.Node]memberTable{}}
 }
 
 // Member returns the [Target] one step down from t, at the member that a
-// decode names name. It adds a `.name` selector to the path of the
-// Target.
+// decode names name. It adds a `.name` selector to the path of the Target.
 //
 // The name is the one the decoder produced. The source might spell it
 // another way, such as 0x10 for the member name 16. Member matches each
 // key of the mapping at t by its decoded name and writes the source
 // spelling of that key into the path instead. The spelling is the text
-// that [paths.Resolver.KeyName] gives the key, and a path selector
-// matches that text.
+// that [paths.Resolver.KeyName] gives the key, and a path selector matches
+// that text.
 //
 // Member follows each alias through the resolver of the index, so it
 // reaches the node that a path through the same alias resolves to. A key
@@ -204,9 +203,9 @@ func NewIndex(r *paths.Resolver, keys *mapkey.Keys) *Index {
 //
 // The finder reads the sources of the merge keys for each spelling that
 // the mapping itself does not hold. Steps through one index share the
-// limit of one [paths.EntryFinder] on those reads. Past that limit, the finder does
-// not report an entry for such a key, so its name and every name below
-// keep their decoded forms.
+// limit of one [paths.EntryFinder] on those reads. Past that limit, the
+// finder does not report an entry for such a key, so its name and every
+// name below keep their decoded forms.
 func (idx *Index) Member(t Target, name string) Target {
 	content := idx.Deref(t.Node)
 	member := idx.lookup(content, name)
@@ -268,8 +267,8 @@ func (idx *Index) Deref(node ast.Node) ast.Node {
 // Deref returns the mapping, sequence, or scalar under node. It looks
 // through what [astnode.Content] looks through and follows each alias
 // through r. It returns nil for an alias that does not resolve. It also
-// returns nil for an alias it reaches a second time, such as an alias
-// that leads back to itself through a tag.
+// returns nil for an alias it reaches a second time, such as an alias that
+// leads back to itself through a tag.
 func Deref(r *paths.Resolver, node ast.Node) ast.Node {
 	var followed []*ast.AliasNode
 
@@ -301,9 +300,9 @@ func Deref(r *paths.Resolver, node ast.Node) ast.Node {
 // that target, and r binds the aliases of the document. Read returns the
 // content under node, as [Deref] finds it. The bool result is false when
 // the decoder does not read a value there. The decoder does not read a
-// value from a null, or from an alias to one. It then leaves the target
-// as it is and does not call an unmarshaler. An alias that does not
-// resolve also gives a nil node and a false result.
+// value from a null, or from an alias to one. It then leaves the target as
+// it is and does not call an unmarshaler. An alias that does not resolve
+// also gives a nil node and a false result.
 func Read(r *paths.Resolver, node ast.Node) (ast.Node, bool) {
 	if astnode.IsNil(node) {
 		return nil, false
@@ -331,13 +330,13 @@ func Read(r *paths.Resolver, node ast.Node) (ast.Node, bool) {
 	return content, true
 }
 
-// ParentAt returns what holds the node p selects in the document of r,
-// for [astnode.PathToken]. The holder is the entry that the last `.name`
+// ParentAt returns what holds the node p selects in the document of r, for
+// [astnode.PathToken]. The holder is the entry that the last `.name`
 // selector of p picks, or the sequence and the index that its last `[n]`
 // selector picks.
 //
-// The key of an entry does not have a holder, and a `~` that does not
-// find a key does not select a node. ParentAt thus returns the zero
+// The key of an entry does not have a holder, and a `~` that does not find
+// a key does not select a node. ParentAt thus returns the zero
 // [astnode.Parent] for a path that ends in `~`. It also returns the zero
 // Parent for the root of the document and for a path that does not select
 // a node.
@@ -391,8 +390,8 @@ func MergeSources(r *paths.Resolver, entry *ast.MappingValueNode) ([]*ast.Mappin
 // an entry of the mapping wins over every merge key and the later of two
 // entries wins. It then yields the entries of each merge key in document
 // order, and of its sources in order, each source in the order of its own
-// precedence. An earlier merge key and an earlier source win. It reads
-// the sources of a merge key from reference documents too, as
+// precedence. An earlier merge key and an earlier source win. It reads the
+// sources of a merge key from reference documents too, as
 // [paths.Resolver.MergeSourcesWithReferences] finds them.
 //
 // A merge key whose sources do not resolve might set any key that the
@@ -505,8 +504,8 @@ func (idx *Index) SelectsEntry(node ast.Node, name string) bool {
 // of the mapping node holds, where a decode gives the key of that entry
 // another name. The key 3.10, for example, has the name 3.1. A path that
 // ends in name then selects an entry that does not set a member of that
-// name. It follows each alias on the way to the mapping, as
-// [Index.Member] does.
+// name. It follows each alias on the way to the mapping, as [Index.Member]
+// does.
 //
 // It also reports true for an entry whose key the index cannot name,
 // because such a key might set a member of any name. It reports false
@@ -537,11 +536,11 @@ func (idx *Index) lookup(node ast.Node, name string) memberNode {
 	return idx.memberNodes(node).members[name]
 }
 
-// selects reports whether a path selector with name selects the entry
-// that sets member in the mapping node holds, as the finder of idx
-// reports. It reports false for a member with a nil entry. It also
-// reports false where the finder returns an error, such as
-// [paths.ErrExcessiveMerging] after its lookups pass that limit.
+// selects reports whether a path selector with name selects the entry that
+// sets member in the mapping node holds, as the finder of idx reports. It
+// reports false for a member with a nil entry. It also reports false where
+// the finder returns an error, such as [paths.ErrExcessiveMerging] after
+// its lookups pass that limit.
 func (idx *Index) selects(node ast.Node, name string, member memberNode) bool {
 	entry, err := idx.finder.Entry(node, name)
 
@@ -555,8 +554,8 @@ type memberNode struct {
 	value ast.Node
 }
 
-// memberNodes returns the members of the mapping node holds, by the name
-// a decode gives each key, or an empty table for any other node. Where
+// memberNodes returns the members of the mapping node holds, by the name a
+// decode gives each key, or an empty table for any other node. Where
 // several entries of the mapping decode to one name, the table holds the
 // last one, whose value the decode keeps.
 //
@@ -629,12 +628,12 @@ func (idx *Index) keyName(key ast.MapKeyNode) (string, bool) {
 	return idx.keys.Key(key)
 }
 
-// addMerged adds to found each member that the sources of the merge key
-// of member define, for each name that found does not hold. An earlier
-// source takes precedence over a later one, as it does in a decode. It
-// reports false when the sources do not resolve, or when the table of one
-// of them is not complete. The members of the sources before such a source
-// stay in found.
+// addMerged adds to found each member that the sources of the merge key of
+// member define, for each name that found does not hold. An earlier source
+// takes precedence over a later one, as it does in a decode. It reports
+// false when the sources do not resolve, or when the table of one of them
+// is not complete. The members of the sources before such a source stay in
+// found.
 func (idx *Index) addMerged(found map[string]memberNode, member *ast.MappingValueNode) bool {
 	sources, err := MergeSources(idx.resolver, member)
 	if err != nil {
@@ -683,8 +682,9 @@ func MemberName(key any) string {
 	}
 }
 
-// unordered returns v with each [yaml.MapSlice] in it as the map[string]any
-// that a decode into a map reads, as [MemberName] names its items.
+// unordered returns v with each [yaml.MapSlice] in it as the
+// map[string]any that a decode into a map reads, as [MemberName] names its
+// items.
 func unordered(v any) any {
 	switch x := v.(type) {
 	case yaml.MapSlice:
@@ -708,12 +708,12 @@ func unordered(v any) any {
 	}
 }
 
-// Reach walks t down names and returns the path to the location they
-// lead to. With key set, the location is the key of the entry there. It
-// also returns the token to bind an error at where the path does not bind
-// at the location. The token is nil where the path binds there, or where
-// the walk did not reach a node to bind at. Last, it returns how many of
-// the names the path holds.
+// Reach walks t down names and returns the path to the location they lead
+// to. With key set, the location is the key of the entry there. It also
+// returns the token to bind an error at where the path does not bind at
+// the location. The token is nil where the path binds there, or where the
+// walk did not reach a node to bind at. Last, it returns how many of the
+// names the path holds.
 //
 // A name leads to an element when the step is at a sequence and the name
 // reads as an index, as [strconv.Itoa] writes one. Any other name leads to
@@ -722,12 +722,11 @@ func unordered(v any) any {
 // the walk cannot tell there whether the data holds it. A schema reports a
 // violation of such a value the same way.
 //
-// A value the data lacks ends the walk. The data lacks an element past
-// the end of its sequence, and a member where [Index.Lacks] reports so.
-// The walk also treats a member as missing where a key of the mapping
-// spells the name but sets a member of another name, as
-// [Index.SelectsOther] reports. A path through that key does not stand
-// for the member.
+// A value the data lacks ends the walk. The data lacks an element past the
+// end of its sequence, and a member where [Index.Lacks] reports so. The
+// walk also treats a member as missing where a key of the mapping spells
+// the name but sets a member of another name, as [Index.SelectsOther]
+// reports. A path through that key does not stand for the member.
 //
 // A missing value takes the path of the last value the walk reached, with
 // the missing name below it as the caller wrote it. The path does not hold
@@ -736,14 +735,14 @@ func unordered(v any) any {
 // omits binds, and the token is nil, unless the path binds elsewhere. The
 // path binds elsewhere when the path to the last value does not select
 // that value. It also binds elsewhere when a key of its mapping spells the
-// missing name, as [Index.SelectsEntry] reports. The token is then the one that
-// [Target.Start] gives the last value with key set.
+// missing name, as [Index.SelectsEntry] reports. The token is then the one
+// that [Target.Start] gives the last value with key set.
 //
 // The selectors read some steps as a path of the document reads them. A
 // `.name` or an `[n]` selector in selectors at the index of a name takes
 // the place of that name. Such a step matches a key by its source text, as
-// [paths.Resolver.Entry] does. The zero [paths.Selector] leaves the name as
-// it is, and so does a short list of selectors.
+// [paths.Resolver.Entry] does. The zero [paths.Selector] leaves the name
+// as it is, and so does a short list of selectors.
 func (idx *Index) Reach(
 	t Target,
 	names []string,
@@ -787,9 +786,9 @@ func (idx *Index) Reach(
 // the location they lead to. It reports whether that path selects the
 // location. It reports false where the data lacks a value there, where the
 // walk did not reach a node, and where the walk wrote a decoded name that
-// might not select its member, as [Target.Unspelled] describes. A path that the
-// walk does not reach takes each name past the last value it reached as
-// a `.name` selector.
+// might not select its member, as [Target.Unspelled] describes. A path
+// that the walk does not reach takes each name past the last value it
+// reached as a `.name` selector.
 func (idx *Index) Find(t Target, names []string) (paths.Path, bool) {
 	for i, name := range names {
 		next, lacks := idx.step(t, name)
@@ -804,9 +803,9 @@ func (idx *Index) Find(t Target, names []string) (paths.Path, bool) {
 }
 
 // step returns the target one name down from t, as [Index.Reach] reads a
-// name. It also reports whether the data lacks a value there for the
-// names to lead to. The target of a value the data lacks holds its path
-// and a nil node.
+// name. It also reports whether the data lacks a value there for the names
+// to lead to. The target of a value the data lacks holds its path and a
+// nil node.
 func (idx *Index) step(t Target, name string) (Target, bool) {
 	if index, ok := elementIndex(idx.Deref(t.Node), name); ok {
 		next := idx.Element(t, index)
@@ -854,11 +853,10 @@ func (idx *Index) selectorStep(t Target, sel paths.Selector) (Target, bool) {
 	return next, false
 }
 
-// elementIndex returns the index that name stands for, and true, when
-// node is a sequence and name is an index as [strconv.Itoa] writes one.
-// Such an index is decimal digits without a sign or a leading zero. Any
-// other name is the name of a member, and so is an index too large for an
-// int.
+// elementIndex returns the index that name stands for, and true, when node
+// is a sequence and name is an index as [strconv.Itoa] writes one. Such an
+// index is decimal digits without a sign or a leading zero. Any other name
+// is the name of a member, and so is an index too large for an int.
 func elementIndex(node ast.Node, name string) (int, bool) {
 	if _, ok := node.(*ast.SequenceNode); !ok {
 		return 0, false
@@ -929,15 +927,15 @@ func KeyOf(key reflect.Value) (any, bool) {
 	return key.Interface(), true
 }
 
-// pointee returns the value key points to when key is a non-nil pointer
-// to a value that can key a map, and key itself otherwise. The go-yaml
+// pointee returns the value key points to when key is a non-nil pointer to
+// a value that can key a map, and key itself otherwise. The go-yaml
 // decoder decodes a pointer key as the value it points to, so that value
 // names the key rather than the address. The value a pointer points to
 // might hold a slice or a map that refers back to itself. Formatting such
 // a value does not finish. So a pointer to a value that cannot key a map
-// stays a pointer, and [mapKey] names it by its type. A pointer held in
-// an interface stays a pointer too, because go-yaml never decodes a key
-// of an interface type to a pointer.
+// stays a pointer, and [mapKey] names it by its type. A pointer held in an
+// interface stays a pointer too, because go-yaml never decodes a key of an
+// interface type to a pointer.
 func pointee(key reflect.Value) reflect.Value {
 	if key.Kind() == reflect.Pointer && !key.IsNil() && key.Elem().Comparable() {
 		return key.Elem()
@@ -966,37 +964,36 @@ type MapGroup struct {
 	Ambiguous bool
 }
 
-// mapEntry is a [MapEntry] with the path segment and the type name its
-// key orders by.
+// mapEntry is a [MapEntry] with the path segment and the type name its key
+// orders by.
 type mapEntry struct {
 	MapEntry
 
 	seg, typeName string
 }
 
-// MapGroups returns the entries of v, a decoded map, in groups that
-// share a path segment and a key type. It orders the groups by segment
-// and then by the name of the key type. The order therefore does not
-// depend on how the map iterates. The argument names holds the text of
-// each key as the document spells it, under the value that [KeyOf] gives
-// the key.
+// MapGroups returns the entries of v, a decoded map, in groups that share
+// a path segment and a key type. It orders the groups by segment and then
+// by the name of the key type. The order therefore does not depend on how
+// the map iterates. The argument names holds the text of each key as the
+// document spells it, under the value that [KeyOf] gives the key.
 //
 // The segment of a key is its text in names. A key that names does not
 // hold gives the string itself for a string key, and the formatted value
 // for any other key. A non-nil pointer key that [KeyOf] does not look
-// through gives its type in parentheses instead, such as
-// (*[]interface {}). So does such a key behind an interface. Formatting
-// such a key prints either a value that might refer back to itself or an
-// address that changes from run to run. Several such keys of one type
-// then share a segment.
+// through gives its type in parentheses instead, such as (*[]interface
+// {}). So does such a key behind an interface. Formatting such a key
+// prints either a value that might refer back to itself or an address that
+// changes from run to run. Several such keys of one type then share a
+// segment.
 //
 // The names cannot distinguish several keys that KeyOf gives one value,
-// such as several NaN keys, several time keys of one instant and zone,
-// or several pointer keys to equal values. MapGroups deletes the names
-// of such keys from names, so they share one segment rather than take the
-// text of a document key. Keys of different types can share a segment
-// too, such as 1 and "1" in a map[any]T. A `<<` merge can bring in such a
-// key beside one that the mapping spells.
+// such as several NaN keys, several time keys of one instant and zone, or
+// several pointer keys to equal values. MapGroups deletes the names of
+// such keys from names, so they share one segment rather than take the
+// text of a document key. Keys of different types can share a segment too,
+// such as 1 and "1" in a map[any]T. A `<<` merge can bring in such a key
+// beside one that the mapping spells.
 //
 // MapGroups marks a group as ambiguous when several entries share its
 // segment. It reads each value from the iteration rather than by a lookup
@@ -1060,8 +1057,7 @@ func MapGroups(v reflect.Value, names map[any]string) []MapGroup {
 	return groups
 }
 
-// mapKey returns the path segment for a map key, as [MapGroups]
-// describes.
+// mapKey returns the path segment for a map key, as [MapGroups] describes.
 func mapKey(key reflect.Value, names map[any]string) string {
 	if k, ok := KeyOf(key); ok {
 		if name, ok := names[k]; ok {

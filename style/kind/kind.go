@@ -1,10 +1,10 @@
 // Package kind names the kinds of text a rendering styles.
 //
 // A [Kind] is the name of one kind of text. It can name a kind of YAML
-// token, such as a mapping key or a number, or a diff or error mark. It can
-// also name a heading in a status bar, or a piece of the chrome a renderer
-// draws around content, such as a line number. The constants follow
-// Pygments token naming conventions where they apply. A
+// token, such as a mapping key or a number, or a diff or error mark. It
+// can also name a heading in a status bar, or a piece of the chrome a
+// renderer draws around content, such as a line number. The constants
+// follow Pygments token naming conventions where they apply. A
 // [go.jacobcolvin.com/niceyaml/style.Styles] value maps each Kind to the
 // style it renders with, and a [go.jacobcolvin.com/niceyaml/line.Overlay]
 // names the Kind of its highlight.
@@ -16,15 +16,15 @@
 // # Hierarchy
 //
 // Kinds form a tree, and [Parent] returns the parent of each predefined
-// Kind. A theme that sets a parent styles every child below it that it does
-// not set itself. [LiteralNumberFloat] inherits from [LiteralNumber],
-// which inherits from [Literal], which inherits from [Text], the root.
-// The main branches of the tree hold these kinds:
+// Kind. A theme that sets a parent styles every child below it that it
+// does not set itself. [LiteralNumberFloat] inherits from [LiteralNumber],
+// which inherits from [Literal], which inherits from [Text], the root. The
+// main branches of the tree hold these kinds:
 //
 //   - Base text styles: TextOK, TextWarn, and TextError under Text.
 //   - Comments and directives: CommentPreproc under Comment.
-//   - Values: LiteralString, LiteralNumber, LiteralBoolean, and LiteralNull
-//     under Literal.
+//   - Values: LiteralString, LiteralNumber, LiteralBoolean, and
+//     LiteralNull under Literal.
 //   - Identifiers: NameTag, NameAnchor, NameAlias, and NameDecorator under
 //     Name.
 //   - Syntax: PunctuationMapping, PunctuationSequence, PunctuationBlock,
@@ -136,10 +136,9 @@ const (
 	Generic Kind = "generic"
 	// GenericDeleted styles the deleted lines of a diff (-).
 	GenericDeleted Kind = "genericDeleted"
-	// GenericError styles the location of an error, and its children
-	// style invalid and unknown tokens. It inherits from [TextError], so a
-	// theme that leaves it unset draws the location in its error text
-	// style.
+	// GenericError styles the location of an error, and its children style
+	// invalid and unknown tokens. It inherits from [TextError], so a theme
+	// that leaves it unset draws the location in its error text style.
 	GenericError Kind = "genericError"
 	// GenericErrorInvalid styles invalid tokens.
 	GenericErrorInvalid Kind = "genericErrorInvalid"
@@ -331,11 +330,11 @@ var parent = map[Kind]Kind{
 }
 
 // Parent returns the parent of k in the hierarchy. For a predefined Kind,
-// the hierarchy that the package documentation describes names the
-// parent. For a custom Kind with a '.' in its name, such as one that
-// [Kind.Child] returns, the parent is the text before the last '.'. [Text]
-// is the root, and a custom Kind without a '.' does not have a parent of
-// its own, so Parent returns Text for both.
+// the hierarchy that the package documentation describes names the parent.
+// For a custom Kind with a '.' in its name, such as one that [Kind.Child]
+// returns, the parent is the text before the last '.'. [Text] is the root,
+// and a custom Kind without a '.' does not have a parent of its own, so
+// Parent returns Text for both.
 func Parent(k Kind) Kind {
 	if p, ok := parent[k]; ok {
 		return p

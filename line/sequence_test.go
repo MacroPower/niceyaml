@@ -12,13 +12,12 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// TestSequence checks how spans select lines. Lines.Within and
-// View.Within yield the lines within any of the spans, once each and in
-// content order, with the index of each in the content. Without a span
-// they yield no line. NewViewWithin and View.Slice create a view that
-// holds the lines the spans select, and its All yields them as a
-// Sequence. The view still reaches every line of the content by its
-// index.
+// TestSequence checks how spans select lines. Lines.Within and View.Within
+// yield the lines within any of the spans, once each and in content order,
+// with the index of each in the content. Without a span they yield no
+// line. NewViewWithin and View.Slice create a view that holds the lines
+// the spans select, and its All yields them as a Sequence. The view still
+// reaches every line of the content by its index.
 func TestSequence(t *testing.T) {
 	t.Parallel()
 

@@ -40,10 +40,10 @@ type keeper struct {
 }
 
 // anchorsIn returns the [keeper] of an edit that takes nodes from the
-// current text. Its anchors are the anchors that each node defines and that
-// an alias outside that node reads, in the order of the text, each with
-// those aliases. An anchor inside the value of another one of them comes
-// after it.
+// current text. Its anchors are the anchors that each node defines and
+// that an alias outside that node reads, in the order of the text, each
+// with those aliases. An anchor inside the value of another one of them
+// comes after it.
 func (d *Doc) anchorsIn(nodes ...ast.Node) *keeper {
 	k := &keeper{}
 
@@ -230,8 +230,8 @@ func (d *Doc) anchorOf(alias *ast.AliasNode) (ref, bool) {
 
 // readerPath returns the path in the current text of the value that reads
 // node, an alias or an anchor. That is the value that holds node, or the
-// mapping that holds the entry when node lies under a `<<` merge key or in a
-// key. When no path selects that value, as below a key that is a
+// mapping that holds the entry when node lies under a `<<` merge key or in
+// a key. When no path selects that value, as below a key that is a
 // collection, it is the nearest value that holds it and that a path
 // selects.
 func (d *Doc) readerPath(node ast.Node) (paths.Path, bool) {
@@ -262,8 +262,8 @@ func (d *Doc) readerPath(node ast.Node) (paths.Path, bool) {
 }
 
 // pathIn returns the path from root to node, a node that root holds, as an
-// `@` path of names and indexes. It reports false for a node that root does
-// not hold as a value.
+// `@` path of names and indexes. It reports false for a node that root
+// does not hold as a value.
 func (d *Doc) pathIn(root, node ast.Node) (paths.Path, bool) {
 	var sels []paths.Selector
 
@@ -331,8 +331,8 @@ func (d *Doc) ancestors(node ast.Node) []ast.Node {
 	return out
 }
 
-// inText reports whether the syntax tree of the current text holds node.
-// A node of a reference document lies outside it.
+// inText reports whether the syntax tree of the current text holds node. A
+// node of a reference document lies outside it.
 func (d *Doc) inText(node ast.Node) bool {
 	t := d.tree()
 	_, ok := t.parent[node]
@@ -378,11 +378,12 @@ type parseIndex struct {
 	// with refs.
 	aliases []ref
 	// The block scalars of the tree, or nil before [Doc.literals] reads
-	// them, and the block scalars with a header and a string by the offsets
-	// of their headers, or nil before [Doc.headers] reads them.
+	// them, and the block scalars with a header and a string by the
+	// offsets of their headers, or nil before [Doc.headers] reads them.
 	literals []*ast.LiteralNode
 	headers  []headerAt
-	// The comments of the text, or nil before [Doc.openComments] reads them.
+	// The comments of the text, or nil before [Doc.openComments] reads
+	// them.
 	comments []span
 	// The mappings that hold a << merge key, or nil before
 	// [Doc.mergeMappings] reads them.
@@ -403,8 +404,8 @@ type parseIndex struct {
 	refNames map[ast.Node]*ast.MappingValueNode
 	// The entries of each mapping that [Doc.holdsEntry] read.
 	entrySets map[*ast.MappingNode]map[*ast.MappingValueNode]bool
-	// The comment origins that [Doc.commentOrigins] read, with the slice of
-	// origins that it read them for.
+	// The comment origins that [Doc.commentOrigins] read, with the slice
+	// of origins that it read them for.
 	commented originMemo[int]
 	// The indent step of the document, or 0 before [Doc.docStep] reads it.
 	step int
@@ -431,19 +432,17 @@ func (m *originMemo[T]) read(origin []int, read func() []T) []T {
 	return m.out
 }
 
-// spanOf is a span that [Doc.nodeSpan] read, and whether the node has
-// one.
+// spanOf is a span that [Doc.nodeSpan] read, and whether the node has one.
 type spanOf struct {
 	s  span
 	ok bool
 }
 
 // parseIndex returns the index of the current parse of the text. It makes
-// a new index after each parse. The Doc keeps one other index: the index of
-// the text that the call running found, which a check can show again, or
-// else the index of the parse before. A Move
-// parses the text twice, so the text that the call found can lie two
-// parses back.
+// a new index after each parse. The Doc keeps one other index: the index
+// of the text that the call running found, which a check can show again,
+// or else the index of the parse before. A Move parses the text twice, so
+// the text that the call found can lie two parses back.
 func (d *Doc) parseIndex() *parseIndex {
 	switch {
 	case d.index != nil && d.index.node == d.node:
@@ -509,8 +508,8 @@ func (d *Doc) tree() *parseIndex {
 type nodeWalk struct {
 	nodes   []ast.Node
 	up, end []int32
-	// The entries, the tags, and the block scalars of nodes, in their order,
-	// which [nodeWalk.kinds] reads on its first call.
+	// The entries, the tags, and the block scalars of nodes, in their
+	// order, which [nodeWalk.kinds] reads on its first call.
 	entries  []*ast.MappingValueNode
 	tags     []*ast.TagNode
 	literals []*ast.LiteralNode
@@ -647,8 +646,8 @@ func (d *Doc) tokens() token.Tokens {
 }
 
 // commentTokens returns the comment tokens of the Source of the current
-// parse, in the order of the text, which it reads on its first call for the
-// parse. The caller must not change the returned slice.
+// parse, in the order of the text, which it reads on its first call for
+// the parse. The caller must not change the returned slice.
 func (d *Doc) commentTokens() token.Tokens {
 	t := d.parseIndex()
 	if t.commentToks == nil {
@@ -672,8 +671,8 @@ func (d *Doc) readCommentTokens() token.Tokens {
 	return out
 }
 
-// parentAt returns the node whose children hold the node at i of w, or
-// nil for the root.
+// parentAt returns the node whose children hold the node at i of w, or nil
+// for the root.
 func (w *nodeWalk) parentAt(i int) ast.Node {
 	if w.up[i] < 0 {
 		return nil

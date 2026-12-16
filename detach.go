@@ -19,8 +19,8 @@ import (
 
 // Detach returns err with each [*SourceError] in its tree replaced by a
 // detached copy. A binding keeps its [Source] alive, with every line,
-// token, and parse of it. A detached copy keeps what renders the error
-// but not the Source. A program that keeps errors past the files they came
+// token, and parse of it. A detached copy keeps what renders the error but
+// not the Source. A program that keeps errors past the files they came
 // from detaches each error first, as a check that reports every file at
 // the end does. Here check returns the report of the file from
 // [Warnings.Report], warnings included:
@@ -31,15 +31,14 @@ import (
 //		}
 //	}
 //
-// A detached binding keeps its message, its position, its range, its
-// path, and its nearest path. It keeps the reason its location did not
-// resolve, and the index and the lines of its document, which
+// A detached binding keeps its message, its position, its range, its path,
+// and its nearest path. It keeps the reason its location did not resolve,
+// and the index and the lines of its document, which
 // [SourceError.DocumentIndex] and [SourceError.DocumentSpan] report. It
-// keeps the name and the file path of its source, which
-// [SourceError.Name] and [SourceError.FilePath] report.
-// [SourceError.Source] returns nil for it, and [SourceError.Node] and
-// [SourceError.Document] report false, as they do for a binding outside
-// any document.
+// keeps the name and the file path of its source, which [SourceError.Name]
+// and [SourceError.FilePath] report. [SourceError.Source] returns nil for
+// it, and [SourceError.Node] and [SourceError.Document] report false, as
+// they do for a binding outside any document.
 //
 // Detach detaches each binding below a binding too. The copy keeps the
 // errors the binding wraps, so [errors.Is], [errors.As], [IsInvalid], and
@@ -51,53 +50,53 @@ import (
 // with the context lines opts set. It keeps the lines of every problem,
 // however many one line holds. The excerpt of one binding marks problems
 // that the excerpt of the whole error only counts, so it shows those lines
-// too. For a source with excerpts off, as [WithExcerpts] sets them,
-// Detach does not keep any line for the excerpts of its bindings.
+// too. For a source with excerpts off, as [WithExcerpts] sets them, Detach
+// does not keep any line for the excerpts of its bindings.
 //
-// The copy of a binding holds those lines and no other line of the
-// source. Each go-yaml error that Detach rebuilds also keeps the lines of
-// the excerpt that go-yaml renders for it, a fixed number of lines around
-// its token. The memory that those lines take thus grows with the number
-// of problems and with the context lines around each. It does not grow
-// with the length of the file, with two exceptions. One line of a scalar
-// that spans several lines carries the value of the whole scalar, and the
-// copy of that line keeps that value. The token of a syntax error in a
-// quoted scalar with no closing quote holds the rest of the source, and
-// the copy of that token keeps it.
+// The copy of a binding holds those lines and no other line of the source.
+// Each go-yaml error that Detach rebuilds also keeps the lines of the
+// excerpt that go-yaml renders for it, a fixed number of lines around its
+// token. The memory that those lines take thus grows with the number of
+// problems and with the context lines around each. It does not grow with
+// the length of the file, with two exceptions. One line of a scalar that
+// spans several lines carries the value of the whole scalar, and the copy
+// of that line keeps that value. The token of a syntax error in a quoted
+// scalar with no closing quote holds the rest of the source, and the copy
+// of that token keeps it.
 //
 // Detach keeps the context lines, the width, and the number of marks on
 // one line that opts set too, as [ExcerptOption] describes. A renderer
 // takes each of them from opts unless an option of its own sets it. So
 // [FormatError], [NewErrorReport], and [SourceError.Excerpt] with no
-// option render a detached error as err renders with opts, and so does
-// the %+v verb. The copy keeps each line whole and keeps the lines of
-// every problem. So the width and the marks on one line that a renderer
-// sets hold as they do for err. Context lines that the renderer sets hold
-// up to the number that opts set, because the copy keeps no line past
-// those. [WithContextLines] in opts thus bounds the context lines of every
+// option render a detached error as err renders with opts, and so does the
+// %+v verb. The copy keeps each line whole and keeps the lines of every
+// problem. So the width and the marks on one line that a renderer sets
+// hold as they do for err. Context lines that the renderer sets hold up to
+// the number that opts set, because the copy keeps no line past those.
+// [WithContextLines] in opts thus bounds the context lines of every
 // excerpt of the copy. A renderer that passes an option at its default
 // value can thus render a detached error apart from one that passes no
-// option. Detach ignores [WithProblemLimit] and keeps every
-// problem, so a renderer applies its own limit to a detached error. The
-// lines of a detached binding are not part of any view of a source, so
-// [Annotate] does not mark anything for it.
+// option. Detach ignores [WithProblemLimit] and keeps every problem, so a
+// renderer applies its own limit to a detached error. The lines of a
+// detached binding are not part of any view of a source, so [Annotate]
+// does not mark anything for it.
 //
-// The bindings of one source share the copy that one call of Detach
-// keeps, so they render together as they did in err. A program might join
-// the results of separate calls, or a result and a live binding. Each
-// copy of a source then renders as a source of its own, with an excerpt
-// of its own. A program thus calls Detach one time on the error that it
-// keeps, after [Warnings.Report] adds the warnings of a collector to it.
-// The collector keeps the Source of each warning it holds alive until the
+// The bindings of one source share the copy that one call of Detach keeps,
+// so they render together as they did in err. A program might join the
+// results of separate calls, or a result and a live binding. Each copy of
+// a source then renders as a source of its own, with an excerpt of its
+// own. A program thus calls Detach one time on the error that it keeps,
+// after [Warnings.Report] adds the warnings of a collector to it. The
+// collector keeps the Source of each warning it holds alive until the
 // program drops the collector. A detached binding in the error of a
 // [Locate] result with a location reads as a live binding when its Source
 // binds the result, as Locate describes.
 //
-// Detach rebuilds the errors that this package builds around bindings,
-// the joins of [errors.Join], and the wrappers of [fmt.Errorf], each with
-// the message it had. It also rebuilds each [PanicError] whose Value is
-// an error. An error of another type rebuilds itself when it
-// has a DetachErrors method, as a
+// Detach rebuilds the errors that this package builds around bindings, the
+// joins of [errors.Join], and the wrappers of [fmt.Errorf], each with the
+// message it had. It also rebuilds each [PanicError] whose Value is an
+// error. An error of another type rebuilds itself when it has a
+// DetachErrors method, as a
 // [go.jacobcolvin.com/niceyaml/manifest.LoadError] does:
 //
 //	func (e *FileError) DetachErrors(detach func(error) error) error {
@@ -106,12 +105,11 @@ import (
 //
 // Detach calls the method with a function that detaches an error as part
 // of the same call. The bindings below the error thus share the copies of
-// their sources with the rest of err. The method passes each error that
-// it wraps to that function, and returns a copy of itself around the
-// results. A method that calls Detach itself starts a separate call, and
-// its bindings render as sources of their own. Detach keeps the error as
-// it is when the function did not change any error that the method passed
-// to it.
+// their sources with the rest of err. The method passes each error that it
+// wraps to that function, and returns a copy of itself around the results.
+// A method that calls Detach itself starts a separate call, and its
+// bindings render as sources of their own. Detach keeps the error as it is
+// when the function did not change any error that the method passed to it.
 //
 // Any other error that wraps a binding keeps the Source of that binding.
 // Detach keeps such an error as it is, so [errors.Is] and [errors.As] find
@@ -121,10 +119,10 @@ import (
 // [ErrSyntax] does. That token links to every other token of the parse.
 // The message of the error holds an excerpt that go-yaml renders from
 // those links. Detach replaces each go-yaml error that it reaches with a
-// copy that holds copies of the tokens of that excerpt and no other
-// token. [errors.As] finds the copy with the type, the message, the line,
-// and the column of the original. Each error that takes its message from
-// the go-yaml error keeps its message too. The copy is a new error, so
+// copy that holds copies of the tokens of that excerpt and no other token.
+// [errors.As] finds the copy with the type, the message, the line, and the
+// column of the original. Each error that takes its message from the
+// go-yaml error keeps its message too. The copy is a new error, so
 // [errors.Is] does not report it as the original.
 //
 // Detach rebuilds these go-yaml errors: [*yaml.SyntaxError],
@@ -140,9 +138,8 @@ import (
 // result of Detach or for an error that holds only detached bindings.
 // Detach changes an error that holds a binding that is not yet detached.
 // It also changes an error with a go-yaml error that Detach reaches, when
-// the token of that go-yaml error links past its excerpt.
-// It returns nil for a nil err, and for a nil [*Error] or [*SourceError]
-// pointer.
+// the token of that go-yaml error links past its excerpt. It returns nil
+// for a nil err, and for a nil [*Error] or [*SourceError] pointer.
 func Detach(err error, opts ...ExcerptOption) error {
 	if isNothing(err) {
 		return nil
@@ -181,9 +178,8 @@ type detacher struct {
 	cfg excerptConfig
 }
 
-// walk returns err with each binding in its tree detached, and whether
-// the walk changed err. It returns an error that it cannot rebuild as it
-// is.
+// walk returns err with each binding in its tree detached, and whether the
+// walk changed err. It returns an error that it cannot rebuild as it is.
 func (d *detacher) walk(err error) (error, bool) {
 	if isNothing(err) {
 		return err, false
@@ -276,8 +272,8 @@ func (d *detacher) rebuild(err error) (error, bool) {
 
 	switch {
 	case rebuilds:
-		// The error rebuilds itself around what the walk makes of each error
-		// it wraps, so those share the kept sources of this call.
+		// The error rebuilds itself around what the walk makes of each
+		// error it wraps, so those share the kept sources of this call.
 		var changed bool
 
 		out := self.DetachErrors(func(inner error) error {
@@ -364,12 +360,12 @@ const excerptContext = 3
 // clone renders the same message as tk. When tk links to no token past
 // that excerpt, excerptTokens returns tk itself and false.
 //
-// The excerpt follows Prev from tk back to the first token on the lines
-// of context before tk. From that token, it follows Next through the
-// lines of context after tk. The parser can link a token on through Next
-// to a token that does not link back through Prev. So those two walks can
-// pass through different tokens, and the walk along Next can end before
-// it reaches tk. The copy keeps each token of both walks and each link
+// The excerpt follows Prev from tk back to the first token on the lines of
+// context before tk. From that token, it follows Next through the lines of
+// context after tk. The parser can link a token on through Next to a token
+// that does not link back through Prev. So those two walks can pass
+// through different tokens, and the walk along Next can end before it
+// reaches tk. The copy keeps each token of both walks and each link
 // between two of them.
 //
 // The excerpt reads only the type, the line, and the trailing spaces of a
@@ -442,7 +438,8 @@ func excerptTokens(tk *token.Token) (*token.Token, bool) {
 
 	stubs := map[*token.Token]*token.Token{}
 
-	// The copy of link: the clone of a kept token, or the stub of any other.
+	// The copy of link: the clone of a kept token, or the stub of any
+	// other.
 	copyOf := func(link *token.Token) *token.Token {
 		if link == nil {
 			return nil
@@ -578,8 +575,8 @@ func (d *detacher) binding(x *SourceError) (*SourceError, bool) {
 	c.loc.unfollowed = unfollowed
 	c.end.err = d.mapped(x.end.err)
 
-	// The lead of x stands for the lead of the copy, so the copy finds none
-	// of its own.
+	// The lead of x stands for the lead of the copy, so the copy finds
+	// none of its own.
 	c.leadOnce.Do(func() {})
 
 	if c.kept == nil {
@@ -592,8 +589,8 @@ func (d *detacher) binding(x *SourceError) (*SourceError, bool) {
 	return c, true
 }
 
-// children returns below, the children of a binding, with each bound
-// child detached, and whether the walk changed any of them.
+// children returns below, the children of a binding, with each bound child
+// detached, and whether the walk changed any of them.
 func (d *detacher) children(below []boundChild) ([]boundChild, bool) {
 	var out []boundChild
 
@@ -738,9 +735,9 @@ func (k *keptSource) identity() weak.Pointer[Source] {
 
 // keep copies the lines of src that an excerpt with any of marks shows,
 // with the context lines that the options of k set. It copies the lines of
-// every mark, however many one line holds. The excerpt of one binding marks
-// problems that the excerpt of the whole error only counts. It finds the
-// lines of those problems in the copy.
+// every mark, however many one line holds. The excerpt of one binding
+// marks problems that the excerpt of the whole error only counts. It finds
+// the lines of those problems in the copy.
 func (k *keptSource) keep(src *Source, marks []excerpt.Mark) {
 	if !k.shows {
 		return
@@ -858,7 +855,8 @@ type keptDocument struct {
 	label string
 	// The path of the Node, as [Node.Path] reports it.
 	path paths.Path
-	// The lines of the document, as [SourceError.DocumentSpan] reports them.
+	// The lines of the document, as [SourceError.DocumentSpan] reports
+	// them.
 	span position.Span
 	// The index of the document among every document of its file.
 	index int
@@ -869,8 +867,8 @@ type keptDocument struct {
 
 // copyLines returns copies of the lines of src at held, and the index of
 // each copy in the result. The indexes in held ascend. An empty line
-// stands in for each run of lines between two of held. The hunks of a
-// view of the result thus stay apart where those of the source do.
+// stands in for each run of lines between two of held. The hunks of a view
+// of the result thus stay apart where those of the source do.
 func copyLines(src line.Lines, held []int) (line.Lines, []int) {
 	var c lineCopier
 
@@ -969,8 +967,8 @@ func (c *lineCopier) stub(tk *token.Token) *token.Token {
 	return s
 }
 
-// significant returns the first token from tk on that is not a comment,
-// or nil when the chain ends first.
+// significant returns the first token from tk on that is not a comment, or
+// nil when the chain ends first.
 func significant(tk *token.Token) *token.Token {
 	for tk != nil && tk.Type == token.CommentType {
 		tk = tk.Next

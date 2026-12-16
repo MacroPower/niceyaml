@@ -38,22 +38,22 @@ type Line struct {
 //   - The first part of a token that holds text keeps the token's Column
 //     and Offset, so it names the rune where the text starts. Every other
 //     part names the rune where the part starts. So the later lines of a
-//     block scalar start at column 1, and a line ending that closes a
-//     line sits immediately after the parts before it.
+//     block scalar start at column 1, and a line ending that closes a line
+//     sits immediately after the parts before it.
 //   - Offset counts runes from the start of the document, not bytes, and
 //     grows from part to part.
 //   - IndentNum and IndentLevel describe the line the part sits on, and
 //     the parts of a line share them. The first part of the line that
-//     holds any rune besides a line ending sets them, so the empty
-//     content of a block scalar never does. That part takes them from
-//     its token when it holds the token's first text and the token does
-//     not hold block scalar content. Otherwise it takes them from the
-//     spaces it opens with. A token whose text starts partway through a
-//     line, such as a comment after a multiline quoted scalar, can carry
-//     indentation its part does not.
+//     holds any rune besides a line ending sets them, so the empty content
+//     of a block scalar never does. That part takes them from its token
+//     when it holds the token's first text and the token does not hold
+//     block scalar content. Otherwise it takes them from the spaces it
+//     opens with. A token whose text starts partway through a line, such
+//     as a comment after a multiline quoted scalar, can carry indentation
+//     its part does not.
 //
-// The Value of a block scalar goes to its last content part, and the
-// Value of every other token to its first text part. A part that holds
+// The Value of a block scalar goes to its last content part, and the Value
+// of every other token to its first text part. A part that holds
 // horizontal whitespace alone becomes a SpaceType part, unless it belongs
 // to a block scalar. One such part is the indentation of a line, which the
 // lexer bundles into the token that ends on the line before.
@@ -67,9 +67,9 @@ func Split(tks token.Tokens) []Line {
 		return nil
 	}
 
-	// A line ends at a line break of an Origin or at the end of the stream,
-	// so the breaks count the lines that the builder makes. A gap in the
-	// positions can add a line.
+	// A line ends at a line break of an Origin or at the end of the
+	// stream, so the breaks count the lines that the builder makes. A gap
+	// in the positions can add a line.
 	lines := 1
 
 	for _, tk := range tks {
@@ -132,9 +132,9 @@ type builder struct {
 	lineIndentSet      bool // Whether a part of the current line set its indentation.
 }
 
-// newBuilder creates a new [*builder] that takes its starting line, offset,
-// and indentation from the token that anchors the start of tks. It skips
-// nil tokens and returns nil when tks does not hold any other token.
+// newBuilder creates a new [*builder] that takes its starting line,
+// offset, and indentation from the token that anchors the start of tks. It
+// skips nil tokens and returns nil when tks does not hold any other token.
 func newBuilder(tks token.Tokens) *builder {
 	anchor, lead := startAnchor(tks)
 	if anchor == nil {
@@ -175,8 +175,8 @@ func newBuilder(tks token.Tokens) *builder {
 // points past the whitespace and line breaks that open the Origin, so they
 // come before the rune it names. A token whose Origin holds them alone
 // shares the position of the text after it, so its whole Origin comes
-// before that rune too. When every token holds only spaces, tabs, and
-// line breaks, the first token anchors the start.
+// before that rune too. When every token holds only spaces, tabs, and line
+// breaks, the first token anchors the start.
 func startAnchor(tks token.Tokens) (*token.Token, string) {
 	var (
 		first *token.Token
@@ -211,8 +211,8 @@ func startAnchor(tks token.Tokens) (*token.Token, string) {
 
 // AddToken splits tk into per-line parts and adds each part to the lines.
 func (b *builder) AddToken(tk *token.Token) {
-	// Detect if this token is block scalar content by checking if it follows a
-	// Literal/Folded header in the stream.
+	// Detect if this token is block scalar content by checking if it
+	// follows a Literal/Folded header in the stream.
 	isBlockScalarContent := isBlockScalarContent(tk, b.prevType)
 	if tk.Type != token.CommentType {
 		b.prevType = tk.Type
@@ -224,7 +224,8 @@ func (b *builder) AddToken(tk *token.Token) {
 	b.parts = appendOriginParts(b.parts[:0], origin)
 	parts := b.parts
 
-	// For simple tokens, check for line number gaps and sync forward if needed.
+	// For simple tokens, check for line number gaps and sync forward if
+	// needed.
 	b.handleGap(tk, parts, isBlockScalarContent)
 
 	ctx := &partContext{
@@ -248,10 +249,9 @@ func (b *builder) Build() []Line {
 	// A token that holds no text and sits past the end of the source
 	// stands on the last line the source has. An example is the empty
 	// content of a block scalar that a document marker closes, in the
-	// tokens of one document that tokens.ResetPositions resets.
-	// Such a token opens no line of its own here, since its line closed
-	// already, so it joins that line rather than adding one the file
-	// does not have.
+	// tokens of one document that tokens.ResetPositions resets. Such a
+	// token opens no line of its own here, since its line closed already,
+	// so it joins that line rather than adding one the file does not have.
 	if len(b.currentLineSegments) > 0 {
 		if b.currentLineIsBehind() && len(b.lines) > 0 {
 			b.joinCurrentLineToPrevious()
@@ -405,7 +405,8 @@ func (b *builder) processPart(ctx *partContext) {
 
 	// Determine which part should receive the token's Value:
 	// Block scalar: Value goes to last content part (lexer behavior).
-	// Plain/quoted multiline: Value goes to first text part (lexer behavior).
+	// Plain/quoted multiline: Value goes to first text part (lexer
+	// behavior).
 	isLastContentPart := ctx.partIndex == ctx.lastContentPartIdx
 
 	val := ""
@@ -415,9 +416,9 @@ func (b *builder) processPart(ctx *partContext) {
 
 	// Use SpaceType for pure horizontal whitespace parts.
 	//
-	// This handles cases where the lexer bundles trailing whitespace (like next
-	// line's indentation) with the previous token. Such a part holds no text,
-	// so it never receives the Value.
+	// This handles cases where the lexer bundles trailing whitespace (like
+	// next line's indentation) with the previous token. Such a part holds
+	// no text, so it never receives the Value.
 	//
 	// Block scalar content keeps its original StringType, since whitespace
 	// there is content.
@@ -456,8 +457,8 @@ func (b *builder) processPart(ctx *partContext) {
 	// Each part but the last ends a line, because appendOriginParts cuts
 	// after "\n" and after a bare "\r". The last part ends one when the
 	// Origin did. The lexer advances Position.Line on a bare "\r" as well,
-	// and the builder does the same. The part's Origin keeps the ending, so
-	// the parts rebuild the token's Origin, and Content() strips it.
+	// and the builder does the same. The part's Origin keeps the ending,
+	// so the parts rebuild the token's Origin, and Content() strips it.
 	if lineEnding(ctx.part) != "" {
 		b.finishLine()
 	}
@@ -469,9 +470,9 @@ func (b *builder) processPart(ctx *partContext) {
 // the same CharacterType, Indicator, and Error.
 //
 // The parts take their tokens and positions from chunks of at most
-// [partChunk] part tokens. A chunk does not hold more part tokens than
-// the parts that the builder has yet to make. The chunks of a stream thus
-// hold one part token per part, however few parts the stream has.
+// [partChunk] part tokens. A chunk does not hold more part tokens than the
+// parts that the builder has yet to make. The chunks of a stream thus hold
+// one part token per part, however few parts the stream has.
 func (b *builder) newPart(tk *token.Token, typ token.Type, origin, value string, pos token.Position) *token.Token {
 	if len(b.tokens) == 0 {
 		// Split counts every part, so partsLeft is at least 1 here. The
@@ -507,8 +508,7 @@ func (b *builder) newPart(tk *token.Token, typ token.Type, origin, value string,
 // segments than segs and one segment for each part that the builder has
 // yet to make. That sum is an upper bound of the segments that the stream
 // has yet to keep. A part that joins the line finished last does not pass
-// through keep, so a chunk can hold a segment that the stream never
-// keeps.
+// through keep, so a chunk can hold a segment that the stream never keeps.
 func (b *builder) keep(segs Segments) Segments {
 	if len(segs) == 0 {
 		return nil
@@ -562,9 +562,9 @@ func textPosition(tk *token.Token, col, offset int) (int, int) {
 	return col, offset
 }
 
-// handleGap detects and handles line number gaps for simple tokens.
-// Simple tokens split into a single part. They lack internal line endings
-// and hold at most a trailing one.
+// handleGap detects and handles line number gaps for simple tokens. Simple
+// tokens split into a single part. They lack internal line endings and
+// hold at most a trailing one.
 //
 // When the token is ahead of currentLine, handleGap flushes the current
 // line and syncs forward to the token's line.
@@ -586,10 +586,11 @@ func (b *builder) handleGap(tk *token.Token, parts []string, isBlockScalarConten
 	tkLine := tk.Position.Line
 
 	// If there's a gap (simple token is ahead), flush and sync forward.
-	// Never sync backwards, since currentLine must be monotonically increasing.
+	// Never sync backwards, since currentLine must be monotonically
+	// increasing.
 	//
-	// Closing the line through finishLine also clears lastPart, so the next
-	// line's first part does not link back across the boundary.
+	// Closing the line through finishLine also clears lastPart, so the
+	// next line's first part does not link back across the boundary.
 	if tkLine > b.currentLine && len(b.currentLineSegments) > 0 {
 		b.finishLine()
 	}
@@ -599,7 +600,8 @@ func (b *builder) handleGap(tk *token.Token, parts []string, isBlockScalarConten
 	}
 }
 
-// countLeadingWhitespace returns the number of leading space characters in s.
+// countLeadingWhitespace returns the number of leading space characters in
+// s.
 func countLeadingWhitespace(s string) int {
 	count := 0
 	for _, r := range s {
@@ -627,8 +629,8 @@ func updateIndentLevel(prevIndentNum, currentIndentNum, currentLevel int) int {
 
 // isBlockScalarContent reports whether tk holds the content that follows a
 // Literal or Folded block scalar header. The lexer emits that content as a
-// StringType token, or as an InvalidType token when the scanner refuses the
-// content, as in "a: |2\n x".
+// StringType token, or as an InvalidType token when the scanner refuses
+// the content, as in "a: |2\n x".
 //
 // Comments can appear between the header and content, so prevType is the
 // type of the last token before tk in the stream that is not a comment. It
@@ -655,7 +657,8 @@ func lineEnding(s string) string {
 	return s[len(tokens.TrimLineEnding(s)):]
 }
 
-// isPureHorizontalWhitespace reports whether s contains only spaces and tabs.
+// isPureHorizontalWhitespace reports whether s contains only spaces and
+// tabs.
 func isPureHorizontalWhitespace(s string) bool {
 	return s != "" && strings.TrimLeft(s, " \t") == ""
 }

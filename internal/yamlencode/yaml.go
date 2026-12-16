@@ -10,9 +10,10 @@ import (
 	"github.com/goccy/go-yaml/ast"
 )
 
-// Marshal serializes the value provided into a YAML document. The structure
-// of the generated document will reflect the structure of the value itself.
-// Maps and pointers (to struct, string, int, etc) are accepted as the in value.
+// Marshal serializes the value provided into a YAML document. The
+// structure of the generated document will reflect the structure of the
+// value itself. Maps and pointers (to struct, string, int, etc) are
+// accepted as the in value.
 //
 // See the documentation of go-yaml's Marshal for the struct tags and their
 // options.
@@ -20,12 +21,14 @@ func Marshal(v interface{}) ([]byte, error) {
 	return MarshalWithOptions(v)
 }
 
-// MarshalWithOptions serializes the value provided into a YAML document with EncodeOptions.
+// MarshalWithOptions serializes the value provided into a YAML document
+// with EncodeOptions.
 func MarshalWithOptions(v interface{}, opts ...EncodeOption) ([]byte, error) {
 	return MarshalContext(context.Background(), v, opts...)
 }
 
-// MarshalContext serializes the value provided into a YAML document with context.Context and EncodeOptions.
+// MarshalContext serializes the value provided into a YAML document with
+// context.Context and EncodeOptions.
 func MarshalContext(ctx context.Context, v interface{}, opts ...EncodeOption) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := NewEncoder(&buf, opts...).EncodeContext(ctx, v); err != nil {

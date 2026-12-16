@@ -11,13 +11,13 @@ import (
 
 // flowRun returns node, a value of the current text, in flow style, as an
 // edit writes it in a flow collection. Each anchor, tag, alias, and scalar
-// of one line keeps its text, with the origins of its bytes, unless it is a
-// plain string that go-yaml's flow encoder writes otherwise. Each mapping
-// keeps the order of its entries. A block scalar, a string of several
-// lines, and such a plain string take the text of the encoder, as
+// of one line keeps its text, with the origins of its bytes, unless it is
+// a plain string that go-yaml's flow encoder writes otherwise. Each
+// mapping keeps the order of its entries. A block scalar, a string of
+// several lines, and such a plain string take the text of the encoder, as
 // [encodedString] gives it in flow style. An empty value becomes null. The
-// comments inside node go. The bytes that flowRun adds, such as the braces,
-// take origin.
+// comments inside node go. The bytes that flowRun adds, such as the
+// braces, take origin.
 func (d *Doc) flowRun(node ast.Node, origin int) run {
 	return d.flowRunOf(node, origin, &flowStyle{})
 }
@@ -25,9 +25,9 @@ func (d *Doc) flowRun(node ast.Node, origin int) run {
 // flowStyle sets how [Doc.flowRunOf] writes the scalars of a node.
 type flowStyle struct {
 	// Encoded reports whether the node is go-yaml's parse of an encode. A
-	// plain string of such a node holds a Go string only where it holds the
-	// text that the encoder writes for a Go string, as [Doc.flowScalar]
-	// reads it.
+	// plain string of such a node holds a Go string only where it holds
+	// the text that the encoder writes for a Go string, as
+	// [Doc.flowScalar] reads it.
 	encoded bool
 }
 
@@ -148,14 +148,14 @@ func (d *Doc) writeFlow(b *runBuilder, node ast.Node, origin int, st *flowStyle,
 }
 
 // flowScalar returns n, a scalar or an alias of the current text, in flow
-// style, as [Doc.flowRun] writes it with st. A key is true for the key of an
-// entry. A string of one line keeps its text when it is quoted, or when
+// style, as [Doc.flowRun] writes it with st. A key is true for the key of
+// an entry. A string of one line keeps its text when it is quoted, or when
 // go-yaml's flow encoder writes it that way, as [encodedString] tells. Any
 // other string takes the text of the encoder. In the parse of an encode, a
-// plain string keeps its text too unless go-yaml's encoder writes that text
-// for a Go string. A value that is not a Go string, such as a [time.Time],
-// thus keeps the text that the encoder gave it. A node without text becomes
-// null, whose bytes take origin.
+// plain string keeps its text too unless go-yaml's encoder writes that
+// text for a Go string. A value that is not a Go string, such as a
+// [time.Time], thus keeps the text that the encoder gave it. A node
+// without text becomes null, whose bytes take origin.
 func (d *Doc) flowScalar(n ast.Node, origin int, st *flowStyle, key bool) run {
 	s, ok := d.nodeSpan(n)
 	if !ok {
@@ -197,9 +197,9 @@ func (d *Doc) itemOrigin(seq *ast.SequenceNode, i, origin int) int {
 		ok bool
 	)
 
-	// A mapping without braces in a flow sequence, as in "[a: 1]", binds at
-	// its first key, which thus marks the item. Its text takes braces in a
-	// flow collection, and the "{" stands for that key.
+	// A mapping without braces in a flow sequence, as in "[a: 1]", binds
+	// at its first key, which thus marks the item. Its text takes braces
+	// in a flow collection, and the "{" stands for that key.
 	tk := itemMark(seq, i)
 	if entries, ok := astnode.Entries(seq.Values[i]); seq.IsFlowStyle && isBareMapping(seq.Values[i]) && ok &&
 		len(entries) > 0 {
@@ -219,8 +219,8 @@ func (d *Doc) itemOrigin(seq *ast.SequenceNode, i, origin int) int {
 
 // itemMark returns the token that marks item i of seq: the "-" of an item
 // of a block sequence. An item of a flow sequence has no "-", so a flow
-// collection there is marked by its own "[" or "{". It returns nil for
-// any other item of a flow sequence.
+// collection there is marked by its own "[" or "{". It returns nil for any
+// other item of a flow sequence.
 func itemMark(seq *ast.SequenceNode, i int) *token.Token {
 	if seq.IsFlowStyle {
 		var tk *token.Token

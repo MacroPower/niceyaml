@@ -104,8 +104,8 @@ func decodedAs[T any](t *testing.T, n *niceyaml.Node) (any, error) {
 }
 
 // decodedEntry decodes n into a map of T values through
-// [niceyaml.Node.Decode] and returns the value at the key "e". A table that
-// lists decodes into several types holds it as a func of one type.
+// [niceyaml.Node.Decode] and returns the value at the key "e". A table
+// that lists decodes into several types holds it as a func of one type.
 func decodedEntry[T any](t *testing.T, n *niceyaml.Node) (any, error) {
 	t.Helper()
 
@@ -301,8 +301,8 @@ func TestDecode_GoYAMLErrorReachable(t *testing.T) {
 	})
 }
 
-// wrappedTTL rejects the node go-yaml hands it with a go-yaml error at
-// the token of that node, which it wraps.
+// wrappedTTL rejects the node go-yaml hands it with a go-yaml error at the
+// token of that node, which it wraps.
 type wrappedTTL struct{}
 
 func (*wrappedTTL) UnmarshalYAML(node ast.Node) error {
@@ -768,10 +768,10 @@ func TestDocument_Decode(t *testing.T) {
 				input: stringtest.LinesLF("&a", "# c", "---", "b"),
 				want:  []any{nil, "b"},
 			},
-			// In an indented root, the parser gives an anchor with no value
-			// a null when only comment lines follow it up to a header or an
-			// end marker. The comment, also left of the first key or "-" of
-			// the root, stays in the tree as a foot comment.
+			// In an indented root, the parser gives an anchor with no
+			// value a null when only comment lines follow it up to a
+			// header or an end marker. The comment, also left of the first
+			// key or "-" of the root, stays in the tree as a foot comment.
 			"anchor with no value in an indented mapping above an end marker": {
 				input: stringtest.LinesLF("  a: &x", "# c", "..."),
 				want:  []any{map[string]any{"a": nil}},
@@ -825,8 +825,8 @@ func TestDocument_Decode(t *testing.T) {
 				),
 				want: []any{map[string]any{"a": nil}},
 			},
-			// The same holds for an anchor after the ":" of an explicit key
-			// and for an anchor on a line below its key or its "-".
+			// The same holds for an anchor after the ":" of an explicit
+			// key and for an anchor on a line below its key or its "-".
 			"anchor with no value after the colon of an explicit key": {
 				input: stringtest.LinesLF(
 					"  ? a",
@@ -879,8 +879,8 @@ func TestDocument_Decode(t *testing.T) {
 				),
 				want: []any{map[string]any{"a": map[string]any{"b": nil}}},
 			},
-			// With the comment, the parser would take the node below it
-			// as the value of the anchor.
+			// With the comment, the parser would take the node below it as
+			// the value of the anchor.
 			"anchor with no value above a mapping key": {
 				input: stringtest.LinesLF("a: &x", "# c", "b: 1"),
 				want:  []any{map[string]any{"a": nil, "b": uint64(1)}},
@@ -1235,11 +1235,11 @@ func TestDocument_Decode(t *testing.T) {
 	t.Run("anchor with no value above a directive", func(t *testing.T) {
 		t.Parallel()
 
-		// A directive needs a "..." after the document above it, so a typed
-		// decode of that document fails at the directive. The parser gives
-		// a root anchor with no value a null and refuses the directive below
-		// it, as it refuses the directive below a key with or without a
-		// value.
+		// A directive needs a "..." after the document above it, so a
+		// typed decode of that document fails at the directive. The parser
+		// gives a root anchor with no value a null and refuses the
+		// directive below it, as it refuses the directive below a key with
+		// or without a value.
 		tcs := map[string]struct {
 			input string
 			err   string
@@ -1433,9 +1433,10 @@ func TestDocument_Decode(t *testing.T) {
 		t.Parallel()
 
 		// The text that an UnmarshalYAML method gets writes the comment
-		// lines above a scalar, a block scalar, or a flow collection before
-		// the value, where they stand in the document. The next entry keeps
-		// its indent, so the text of the whole document is the input.
+		// lines above a scalar, a block scalar, or a flow collection
+		// before the value, where they stand in the document. The next
+		// entry keeps its indent, so the text of the whole document is the
+		// input.
 		inputs := map[string]string{
 			"sequence item below a line comment":                   "v:\n  - a\n  - # c\n    # d\n    b\n  - e\n",
 			"sequence item":                                        "v:\n  - a\n  -\n    # d\n    b\n  - e\n",
@@ -1794,9 +1795,9 @@ func TestDocument_Decode(t *testing.T) {
 	t.Run("comment on a line of its own inside a flow collection", func(t *testing.T) {
 		t.Parallel()
 
-		// The parser reads such a comment after the "[", the "{", or a ",",
-		// before a ",", a ":", or the closing bracket. It gives the comment
-		// to the next entry, to the value after the ":", or to the
+		// The parser reads such a comment after the "[", the "{", or a
+		// ",", before a ",", a ":", or the closing bracket. It gives the
+		// comment to the next entry, to the value after the ":", or to the
 		// collection as its foot comment, so the tree keeps it. Each case
 		// lists the value of every document and the comment that the
 		// printed tree shows, if any. The printed tree does not show a
@@ -2096,8 +2097,8 @@ func TestDocument_Decode(t *testing.T) {
 		t.Parallel()
 
 		// When it keeps comments, the go-yaml parser takes such a comment
-		// after a "?" or before a ":" as a key, and rejects or misreads the
-		// mapping. Each case lists the value of every document and the
+		// after a "?" or before a ":" as a key, and rejects or misreads
+		// the mapping. Each case lists the value of every document and the
 		// comment the tree keeps, if any.
 		tcs := map[string]struct {
 			input string
@@ -2236,9 +2237,9 @@ func TestDocument_Decode(t *testing.T) {
 	t.Run("tagged key above its colon", func(t *testing.T) {
 		t.Parallel()
 
-		// A line break between a key and its ":" does not close the tag
-		// of the key. A scalar under a non-core tag reads as a string, as
-		// it does with the ":" on its line.
+		// A line break between a key and its ":" does not close the tag of
+		// the key. A scalar under a non-core tag reads as a string, as it
+		// does with the ":" on its line.
 		tcs := map[string]struct {
 			input string
 			want  any
@@ -2621,8 +2622,8 @@ type plainConfig struct {
 	Value int    `yaml:"value"`
 }
 
-// nameSchema returns a [niceyaml.Validator] that rejects a document
-// whose name is "invalid" with a path error, and records each call in called
+// nameSchema returns a [niceyaml.Validator] that rejects a document whose
+// name is "invalid" with a path error, and records each call in called
 // when it is not nil.
 func nameSchema(called *bool) niceyaml.Validator {
 	return niceyaml.ValidatorFunc(func(ctx context.Context, doc *niceyaml.Node) error {
@@ -2694,9 +2695,9 @@ func TestWithUnknownFields(t *testing.T) {
 
 				node := yamltest.AtOrSelf(t, yamltest.FirstDocument(t, tc.input), tc.path)
 
-				// The same node decodes strictly on one call and loosely on
-				// the next, so the option belongs to the call rather than
-				// the Source.
+				// The same node decodes strictly on one call and loosely
+				// on the next, so the option belongs to the call rather
+				// than the Source.
 				_, err := node.Decode[strictConfig](
 					t.Context(),
 					niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject),
@@ -2813,8 +2814,8 @@ func TestWithUnknownFields(t *testing.T) {
 				),
 			},
 			"a validator that fails": {
-				// The validator fails before the decoder runs, so the decode
-				// reports no warnings.
+				// The validator fails before the decoder runs, so the
+				// decode reports no warnings.
 				input: cafe,
 				opts: []niceyaml.DecodeOption{
 					warn,
@@ -2850,8 +2851,8 @@ func TestWithUnknownFields(t *testing.T) {
 				warnings: `menu.yaml:1:14: warning: $.self.d~: unknown field "d"`,
 			},
 			"a struct that a custom unmarshaler decodes": {
-				// The decode does not report a field below the value, as the
-				// option documents.
+				// The decode does not report a field below the value, as
+				// the option documents.
 				input: "self: {a: 1, d: 2}\n",
 				read: func(ctx context.Context, n *niceyaml.Node, opts ...niceyaml.DecodeOption) error {
 					_, err := n.Decode[struct {
@@ -2869,16 +2870,16 @@ func TestWithUnknownFields(t *testing.T) {
 				warnings: `menu.yaml:2:1: warning: $.extra~: unknown field "extra"`,
 			},
 			"a key below an entry whose key a merge key of a reference document brings in": {
-				// The fika of the mapping wins over the fika of the reference
-				// document, so the decoder reads the prise.
+				// The fika of the mapping wins over the fika of the
+				// reference document, so the decoder reads the prise.
 				input:    stringtest.LinesLF("name: Fika", "fika:", "  - prise: 35", "<<: *base"),
 				source:   []niceyaml.SourceOption{yamltest.References("base: &base {fika: [{item: Te}]}\n")},
 				opts:     []niceyaml.DecodeOption{warn},
 				warnings: `menu.yaml:3:5: warning: $.fika[0].prise~: unknown field "prise"`,
 			},
 			"a key below an entry before a merge key that reads a reference document": {
-				// The reference document does not hold a fika, so the decoder
-				// reads the fika of the mapping.
+				// The reference document does not hold a fika, so the
+				// decoder reads the fika of the mapping.
 				input:    stringtest.LinesLF("name: Fika", "fika:", "  - prise: 35", "<<: *base"),
 				source:   []niceyaml.SourceOption{yamltest.References("base: &base {name: Kafe}\n")},
 				opts:     []niceyaml.DecodeOption{warn},
@@ -2886,7 +2887,8 @@ func TestWithUnknownFields(t *testing.T) {
 			},
 			"a key that a merge key brings in from a reference document": {
 				// The warning binds at the alias of the merge key, as the
-				// References section of the package documentation describes.
+				// References section of the package documentation
+				// describes.
 				input:    stringtest.LinesLF("name: Fika", "<<: *base"),
 				source:   []niceyaml.SourceOption{yamltest.References("base: &base {extra: 1}\n")},
 				opts:     []niceyaml.DecodeOption{warn},
@@ -2901,8 +2903,8 @@ func TestWithUnknownFields(t *testing.T) {
 				warnings: `menu.yaml:2:8: warning: $.fika[0].prise~: unknown field "prise"`,
 			},
 			"a key inside an anchor that several aliases read": {
-				// Each alias is a use of the key, with a warning of its own
-				// at the place the anchor defines it.
+				// Each alias is a use of the key, with a warning of its
+				// own at the place the anchor defines it.
 				input: stringtest.LinesLF(
 					"name: Fika",
 					"x-kaffe: &k {item: Kaffe, prise: 35}",
@@ -2918,8 +2920,9 @@ func TestWithUnknownFields(t *testing.T) {
 				),
 			},
 			"a key inside an anchor that the decode reads before its aliases": {
-				// The decoder reads the anchor once and each alias takes its
-				// value. Each alias still warns of the key at its own path.
+				// The decoder reads the anchor once and each alias takes
+				// its value. Each alias still warns of the key at its own
+				// path.
 				input: stringtest.LinesLF(
 					"name: Fika",
 					"fika:",
@@ -2936,8 +2939,8 @@ func TestWithUnknownFields(t *testing.T) {
 				),
 			},
 			"a key that a failed call of an unmarshaler reads": {
-				// The unmarshaler drops the error of its first call and reads
-				// the value into a map, which holds the key.
+				// The unmarshaler drops the error of its first call and
+				// reads the value into a map, which holds the key.
 				input: "v: {a: q, b: r}\n",
 				read: func(ctx context.Context, n *niceyaml.Node, opts ...niceyaml.DecodeOption) error {
 					_, err := n.Decode[struct {
@@ -3117,9 +3120,9 @@ func TestWithUnknownFields(t *testing.T) {
 		t.Run("a decode inside an unmarshaler keeps its warn mode", func(t *testing.T) {
 			t.Parallel()
 
-			// The unmarshaler decodes a document of its own in warn mode with
-			// the context of the outer decode, so the collector gets the
-			// warnings of both decodes.
+			// The unmarshaler decodes a document of its own in warn mode
+			// with the context of the outer decode, so the collector gets
+			// the warnings of both decodes.
 			warnings := niceyaml.NewWarnings()
 			doc := yamltest.FirstDocument(t, "self: {a: 1, d: 2}\n", niceyaml.WithName("menu.yaml"))
 
@@ -3170,8 +3173,8 @@ func TestWithUnknownFields(t *testing.T) {
 
 		// The decoder writes the name of an unknown field into its message
 		// as the document spells it. A key with a line feed or an escape
-		// sequence thus reaches the message, where it must not start a line
-		// that reads as another error or write to a terminal.
+		// sequence thus reaches the message, where it must not start a
+		// line that reads as another error or write to a terminal.
 		tcs := map[string]struct {
 			input string
 			want  string
@@ -3818,9 +3821,9 @@ func TestWithAllowedFields(t *testing.T) {
 		})
 	}
 
-	// The decoder reads each anchor once, so the cost of the decode follows
-	// the written size of the document. The value of top expands to 9^8
-	// mappings.
+	// The decoder reads each anchor once, so the cost of the decode
+	// follows the written size of the document. The value of top expands
+	// to 9^8 mappings.
 	t.Run("nested aliases decode at their written size", func(t *testing.T) {
 		t.Parallel()
 
@@ -3990,11 +3993,11 @@ func TestWithAllowedFields(t *testing.T) {
 		require.EqualError(t, w.Err(), `4:6: warning: $.ref.type~: unknown field "type"`)
 	})
 
-	// A map that a struct holds inline takes every key of the mapping, even
-	// one that another field reads. It thus holds an admitted key under
-	// every mode, as it does when the decode admits nothing. An inline
-	// field of another type that is not a struct, such as an interface,
-	// takes every key too.
+	// A map that a struct holds inline takes every key of the mapping,
+	// even one that another field reads. It thus holds an admitted key
+	// under every mode, as it does when the decode admits nothing. An
+	// inline field of another type that is not a struct, such as an
+	// interface, takes every key too.
 	t.Run("an inline map holds an admitted key", func(t *testing.T) {
 		t.Parallel()
 
@@ -4189,9 +4192,8 @@ func TestWithAllowedFields(t *testing.T) {
 	})
 }
 
-// anchorReader reads an anchored mapping at base as a B. It reads the
-// same mapping at nested through an alias, as a struct without a type
-// field.
+// anchorReader reads an anchored mapping at base as a B. It reads the same
+// mapping at nested through an alias, as a struct without a type field.
 type anchorReader[B any] struct {
 	Base   B `yaml:"base"`
 	Nested struct {
@@ -4248,8 +4250,8 @@ func decodeLevel(_ context.Context, l *plainLevel, decode func(any) error) error
 	return nil
 }
 
-// decodeCIDR decodes a [net.IPNet] from a string in CIDR notation, as
-// the example of niceyaml.CustomUnmarshaler does.
+// decodeCIDR decodes a [net.IPNet] from a string in CIDR notation, as the
+// example of niceyaml.CustomUnmarshaler does.
 func decodeCIDR(_ context.Context, n *net.IPNet, decode func(any) error) error {
 	var s string
 
@@ -4310,8 +4312,8 @@ func (h *levelHolder) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// methodLevel decodes itself from text, and reports an error whenever
-// the decoder calls its method.
+// methodLevel decodes itself from text, and reports an error whenever the
+// decoder calls its method.
 type methodLevel int
 
 func (*methodLevel) UnmarshalText([]byte) error {
@@ -4550,8 +4552,8 @@ func TestCustomUnmarshaler(t *testing.T) {
 			want  string
 			opts  []niceyaml.DecodeOption
 		}{
-			// The first line names no field of config. It puts the level on
-			// line 2.
+			// The first line names no field of config. It puts the level
+			// on line 2.
 			"field the function rejects": {
 				input: stringtest.LinesLF("name: api", "level: mid"),
 				is:    errUnknownLevel,
@@ -4812,10 +4814,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"rebased summary at a position of the text": {
-				// The range counts the lines of the text of the value, so the
-				// summary and the problem without a location bind at the path
-				// that the Rebase moves. The Rebase moves the path of the
-				// other problem too.
+				// The range counts the lines of the text of the value, so
+				// the summary and the problem without a location bind at
+				// the path that the Rebase moves. The Rebase moves the
+				// path of the other problem too.
 				input: reversed,
 				report: niceyaml.Rebase(niceyaml.Invalid(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4829,10 +4831,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"rebased summary of problems without a location at a position of the text": {
-				// The range counts the lines of the text of the value, so the
-				// location of the summary binds at its path. No located
-				// Error lies below the Rebase, so each problem binds at the
-				// base of the Rebase.
+				// The range counts the lines of the text of the value, so
+				// the location of the summary binds at its path. No
+				// located Error lies below the Rebase, so each problem
+				// binds at the base of the Rebase.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.Rebase(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4859,10 +4861,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"rebased summary of problems without a location below a summary at a position of the text": {
-				// The range counts the lines of the text of the value, so the
-				// location of the outer summary binds at its path. No located
-				// Error lies below the Rebase, so each problem of the inner
-				// summary binds at the base of the Rebase.
+				// The range counts the lines of the text of the value, so
+				// the location of the outer summary binds at its path. No
+				// located Error lies below the Rebase, so each problem of
+				// the inner summary binds at the base of the Rebase.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4880,9 +4882,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"rebased summary of problems without a location below nested summaries at a position of the text": {
-				// The inner summary has no location, so it and its own problem
-				// take the location of the outer summary. The problems of the
-				// rebased summary below it bind at the base of the Rebase.
+				// The inner summary has no location, so it and its own
+				// problem take the location of the outer summary. The
+				// problems of the rebased summary below it bind at the
+				// base of the Rebase.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4905,9 +4908,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"located summary at a position of the text": {
-				// The decode of the value puts the summary below a Rebase of
-				// its own. The location of the summary replaces the range
-				// below that Rebase, on the lines of the problems too.
+				// The decode of the value puts the summary below a Rebase
+				// of its own. The location of the summary replaces the
+				// range below that Rebase, on the lines of the problems
+				// too.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4920,8 +4924,8 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"detail of a problem of a rebased summary at a position of the text": {
-				// The Rebase moves the path of the detail of the problem that
-				// takes the location of the summary.
+				// The Rebase moves the path of the detail of the problem
+				// that takes the location of the summary.
 				input: reversed,
 				report: niceyaml.Rebase(niceyaml.Invalid(niceyaml.NewSummary("2 violations",
 					niceyaml.NewError("from is odd", niceyaml.WithDetails(
@@ -4984,9 +4988,9 @@ func TestCustomUnmarshaler(t *testing.T) {
 			})
 		}
 
-		// The decode of the value recovers the panic at the first token
-		// of the text, and the decode of the document binds it at the
-		// value in its place.
+		// The decode of the value recovers the panic at the first token of
+		// the text, and the decode of the document binds it at the value
+		// in its place.
 		t.Run("panic", func(t *testing.T) {
 			t.Parallel()
 
@@ -5227,8 +5231,8 @@ func TestCustomUnmarshaler(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				// The function reads a name, so the decode reads the number
-				// only once the function is gone.
+				// The function reads a name, so the decode reads the
+				// number only once the function is gone.
 				got, err := yamltest.FirstDocument(t, "level: 2\n").Decode[map[string]plainLevel](
 					t.Context(),
 					tc.opts...,
@@ -5350,8 +5354,8 @@ func (s *jsonSize) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// yamlSize has an UnmarshalYAML method beside an UnmarshalJSON method
-// that reports an error whenever the decoder calls it.
+// yamlSize has an UnmarshalYAML method beside an UnmarshalJSON method that
+// reports an error whenever the decoder calls it.
 type yamlSize struct {
 	Bytes int
 }
@@ -5385,8 +5389,8 @@ type checkedService struct {
 	Addr   netip.Addr     `yaml:"addr"`
 }
 
-// checkedServices holds services under keys that a document can spell
-// as 0x10, and in a list.
+// checkedServices holds services under keys that a document can spell as
+// 0x10, and in a list.
 type checkedServices struct {
 	Services map[int]checkedService `yaml:"services"`
 	List     []checkedService       `yaml:"list"`
@@ -6025,8 +6029,8 @@ func TestWithValueCheck(t *testing.T) {
 	t.Run("each decode checks the types of its own checks", func(t *testing.T) {
 		t.Parallel()
 
-		// No value below checkedServices has a Validate method, so a decode
-		// finds the values only through the types of its checks.
+		// No value below checkedServices has a Validate method, so a
+		// decode finds the values only through the types of its checks.
 		doc := yamltest.FirstDocument(t, stringtest.Input(`
 			services:
 			  0x10:
@@ -6158,8 +6162,8 @@ func TestWithValueCheck(t *testing.T) {
 	})
 }
 
-// vendorClient stands for a type of another module whose Validate must
-// run after the program provisions the value.
+// vendorClient stands for a type of another module whose Validate must run
+// after the program provisions the value.
 type vendorClient struct {
 	Addr        string       `yaml:"addr"`
 	Limits      vendorLimits `yaml:"limits"`
@@ -6448,8 +6452,8 @@ func recordNodes[T any](got map[string]string) niceyaml.DecodeOption {
 
 // existsBesideOrigin returns the check that the documentation of
 // [niceyaml.WithNodeCheck] gives, with the path package imported as
-// slashpath. It fails a file that does not exist beside the layer that sets
-// it, and it skips a file that a reference document sets.
+// slashpath. It fails a file that does not exist beside the layer that
+// sets it, and it skips a file that a reference document sets.
 func existsBesideOrigin() niceyaml.DecodeOption {
 	return niceyaml.WithNodeCheck(func(_ context.Context, n *niceyaml.Node, f *nodeFile) error {
 		if n == nil || *f == "" {
@@ -6796,7 +6800,8 @@ func TestWithNodeCheck(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, nodeFile("ref.pem"), decoded.TLS.Cert)
 
-		// A check that returns the error of Origin fails the valid document.
+		// A check that returns the error of Origin fails the valid
+		// document.
 		strict := niceyaml.WithNodeCheck(func(_ context.Context, n *niceyaml.Node, _ *nodeFile) error {
 			if n == nil {
 				return nil
@@ -7213,9 +7218,9 @@ func (r *rawJSON) UnmarshalJSON(b []byte) error {
 func TestNode_Decode_TagHandleInValueText(t *testing.T) {
 	t.Parallel()
 
-	// The decoder writes the text that it hands each method from the
-	// node of the value. The method gets the scalar under the named
-	// handle that the document of the node declares.
+	// The decoder writes the text that it hands each method from the node
+	// of the value. The method gets the scalar under the named handle that
+	// the document of the node declares.
 	tcs := map[string]struct {
 		input string
 		// The text of a reference document of the document, or "".
@@ -7800,8 +7805,8 @@ func TestNode_YAMLComments(t *testing.T) {
 			want:  yaml.CommentMap{"$.a.k": {yaml.LineComment(" k")}},
 		},
 		"node leaves out a merged comment of a reference document at one of its paths": {
-			// The reference comment has the key $.a.b.k, which names a node
-			// of the document below $.a that holds no comment.
+			// The reference comment has the key $.a.b.k, which names a
+			// node of the document below $.a that holds no comment.
 			input: stringtest.LinesLF("a:", "  <<: *base", "  b:", "    k: 2"),
 			path:  paths.Doc().Child("a"),
 			source: []niceyaml.SourceOption{yamltest.References(stringtest.LinesLF(
@@ -8566,9 +8571,9 @@ func TestNode_YAMLComments(t *testing.T) {
 				"$.y[0].a": {{Texts: []string{" k", " e"}, Position: yaml.CommentLinePosition}},
 			},
 		},
-		// The decoder files no comment of the value of a merge key, so
-		// the comments that the parser moved to the foot comment of the
-		// pair stay out.
+		// The decoder files no comment of the value of a merge key, so the
+		// comments that the parser moved to the foot comment of the pair
+		// stay out.
 		"document with comment lines above the null of a merge key": {
 			input: stringtest.LinesLF("<<:", "  # t", "  # u", "  ~", "a: 1"),
 			want:  yaml.CommentMap{},
@@ -9929,8 +9934,8 @@ func TestNode_YAMLComments(t *testing.T) {
 			want:  yaml.CommentMap{"$.m.1.'[a b]'": {yaml.LineComment(" c")}},
 		},
 		"flow sequence key beside the scalar key of its decode name": {
-			// The two keys share a path, so the map keeps the first comment
-			// of each kind there.
+			// The two keys share a path, so the map keeps the first
+			// comment of each kind there.
 			input: stringtest.LinesLF("m:", "  ? [a, b]", "  : 1 # c1", `  "[a b]": 2 # c2`),
 			want:  yaml.CommentMap{"$.m.'[a b]'": {yaml.LineComment(" c1")}},
 		},
@@ -10417,9 +10422,9 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("{? [ # c", " a]: c}"),
 			want:  yaml.CommentMap{"$.'[a]'": {yaml.LineComment(" c")}},
 		},
-		// The comment lines that close a document file as a foot comment of
-		// a collection at the root, at any column. Below any other root,
-		// they belong to the document and not to a node.
+		// The comment lines that close a document file as a foot comment
+		// of a collection at the root, at any column. Below any other
+		// root, they belong to the document and not to a node.
 		"closing comment left of an indented root mapping": {
 			input: stringtest.LinesLF("  a: 1", "# c"),
 			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" c")}},
@@ -10693,9 +10698,9 @@ func TestNode_YAMLComments(t *testing.T) {
 		t.Parallel()
 
 		// The comment lines above the "{" and those above the first pair
-		// join into one head comment of the first pair, in the order of the
-		// lines. The test checks only that key, because the comment after
-		// the "}" goes elsewhere.
+		// join into one head comment of the first pair, in the order of
+		// the lines. The test checks only that key, because the comment
+		// after the "}" goes elsewhere.
 		tcs := map[string]struct {
 			input string
 			key   string
@@ -12607,8 +12612,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			},
 		},
 		"nested key that spells the path of an outer key": {
-			// Go-yaml refuses "b'" inside the value of "'a" as a repeat
-			// of "a.b", because both keys take the path "$.'a.b'".
+			// Go-yaml refuses "b'" inside the value of "'a" as a repeat of
+			// "a.b", because both keys take the path "$.'a.b'".
 			input: "\"a.b\": v\n\"'a\":\n  \"b'\": w\n",
 			want: map[string]any{
 				"a.b": "v",
@@ -12746,8 +12751,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "x\n", "b": uint64(1)},
 		},
 		"value after a tab after a tag": {
-			// Go-yaml reads the tag "!!int\t5" on an empty value, and nests
-			// b in it.
+			// Go-yaml reads the tag "!!int\t5" on an empty value, and
+			// nests b in it.
 			input: stringtest.LinesLF("a: !!int\t5", "b: 1"),
 			want:  map[string]any{"a": 5, "b": uint64(1)},
 		},
@@ -12790,8 +12795,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"colon after a tab after an alias": {
-			// Go-yaml reads the colon into the alias name "a:", so it refuses
-			// the 2 after it as a value outside a mapping.
+			// Go-yaml reads the colon into the alias name "a:", so it
+			// refuses the 2 after it as a value outside a mapping.
 			input: stringtest.LinesLF("a: &a 1", "*a\t: 2"),
 			want:  map[string]any{"a": uint64(1), "1": uint64(2)},
 		},
@@ -12895,7 +12900,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{map[string]any{"a": uint64(1)}},
 		},
 		"explicit merge key with a merge tag": {
-			// Go-yaml refuses the tag, because it finds no merge key after it.
+			// Go-yaml refuses the tag, because it finds no merge key after
+			// it.
 			input: "? !!merge <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
@@ -12932,12 +12938,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"anchored explicit merge key below a merge tag": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "? &x !!merge\n  <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"anchored explicit merge key below a merge tag on a line of its own": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "? &x\n  !!merge\n  <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
@@ -12947,7 +12955,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"anchored explicit merge key below a merge tag in a flow mapping": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "{? &x !!merge\n << : {a: 1}}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
@@ -12957,7 +12966,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key below a merge tag and an anchor in a flow mapping": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "{? !!merge &x\n << : {a: 1}}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
@@ -12972,27 +12982,32 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key below an anchor": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "? &x\n  <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key below an anchor and a comment line": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "? &x\n  # c\n  <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key below an anchor in a flow mapping": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "{? &x\n << : {a: 1}}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key above its colon below an anchor in a flow mapping": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "{? &x\n <<\n : {a: 1}}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key below an anchor in a flow sequence": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "[? &x\n << : {a: 1}]\n",
 			want:  []any{map[string]any{"a": uint64(1)}},
 		},
@@ -13002,8 +13017,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"explicit merge key text below a str tag": {
-			// The tag keeps the "<<" a string. Go-yaml refuses the "<<" as a
-			// key.
+			// The tag keeps the "<<" a string. Go-yaml refuses the "<<" as
+			// a key.
 			input: "? !!str\n  <<\n: {a: 1}\n",
 			want:  map[string]any{"<<": map[string]any{"a": uint64(1)}},
 		},
@@ -13165,12 +13180,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"anchored explicit merge key above its colon after a merge tag": {
-			// Go-yaml refuses the tag, because it finds no merge key after it.
+			// Go-yaml refuses the tag, because it finds no merge key after
+			// it.
 			input: "? !!merge &x <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
 		"anchored explicit merge key above its colon before a merge tag": {
-			// Go-yaml refuses the tag, because it finds no merge key after it.
+			// Go-yaml refuses the tag, because it finds no merge key after
+			// it.
 			input: "? &x !!merge <<\n: {a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
@@ -13347,8 +13364,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "b c:d"},
 		},
 		"explicit key on two lines below a comment line of a flow sequence": {
-			// Go-yaml reads the second line as a key of its own, so it reads
-			// [{a: null, b: c}].
+			// Go-yaml reads the second line as a key of its own, so it
+			// reads [{a: null, b: c}].
 			input: stringtest.LinesLF("[? # c", " a", " b: c]"),
 			want:  []any{map[string]any{"a b": "c"}},
 		},
@@ -13496,8 +13513,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"": nil},
 		},
 		"explicit key under a sequence tag without content": {
-			// Go-yaml refuses the "]". The key takes an empty sequence,
-			// as a value does in "{a: !!seq }".
+			// Go-yaml refuses the "]". The key takes an empty sequence, as
+			// a value does in "{a: !!seq }".
 			input: "[? !!seq ]\n",
 			want:  []any{map[string]any{"[]": nil}},
 		},
@@ -13519,9 +13536,10 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"[]": uint64(1)},
 		},
 		"tagged implicit key before its colon": {
-			// Go-yaml refuses each text with an anchor or a tag other than a
-			// secondary scalar tag on an empty implicit key before its ":" in a
-			// flow collection. Each key reads as its explicit form.
+			// Go-yaml refuses each text with an anchor or a tag other than
+			// a secondary scalar tag on an empty implicit key before its
+			// ":" in a flow collection. Each key reads as its explicit
+			// form.
 			input: "{!t : a}\n",
 			want:  map[string]any{"null": "a"},
 		},
@@ -13631,9 +13649,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"null": uint64(1)},
 		},
 		"tag above the colon of an empty key": {
-			// Go-yaml refuses a tag other than a secondary scalar tag on
-			// a line above a ":". The tag goes to the mapping that the
-			// ":" starts, as an anchor there does.
+			// Go-yaml refuses a tag other than a secondary scalar tag on a
+			// line above a ":". The tag goes to the mapping that the ":"
+			// starts, as an anchor there does.
 			input: "!t\n: 1\n",
 			want:  map[string]any{"null": uint64(1)},
 		},
@@ -13697,15 +13715,15 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{map[string]any{"null": "b"}, "c"},
 		},
 		"alias of an anchored implicit key under a string tag in a flow sequence": {
-			// Go-yaml puts the anchor on the single-pair mapping, so its alias
-			// reads that mapping. The anchor holds the key, as in
+			// Go-yaml puts the anchor on the single-pair mapping, so its
+			// alias reads that mapping. The anchor holds the key, as in
 			// "[? &x !!str : a, *x]".
 			input: "[&x !!str : a, *x]\n",
 			want:  []any{map[string]any{"": "a"}, ""},
 		},
 		"quoted implicit key below its anchor in a flow mapping": {
-			// Go-yaml refuses each text with the properties of an
-			// implicit key of a flow mapping on a line above the key.
+			// Go-yaml refuses each text with the properties of an implicit
+			// key of a flow mapping on a line above the key.
 			input: "{&x\n'a': b}\n",
 			want:  map[string]any{"a": "b"},
 		},
@@ -13752,8 +13770,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{map[string]any{"a": "b"}},
 		},
 		"plain implicit key above its colon in a flow mapping": {
-			// Go-yaml refuses each text with a plain implicit key of a flow
-			// mapping on a line above its colon.
+			// Go-yaml refuses each text with a plain implicit key of a
+			// flow mapping on a line above its colon.
 			input: "{a\n: b}\n",
 			want:  map[string]any{"a": "b"},
 		},
@@ -13824,7 +13842,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": nil},
 		},
 		"explicit key without a node in a flow sequence": {
-			// Go-yaml refuses each text with an explicit key without a node.
+			// Go-yaml refuses each text with an explicit key without a
+			// node.
 			input: "[? ]\n",
 			want:  []any{map[string]any{"null": nil}},
 		},
@@ -13993,8 +14012,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"x": []any{map[string]any{"a c:d": nil}}},
 		},
 		"dash that continues an explicit key of a flow mapping": {
-			// Go-yaml reads the "-" as a sequence entry, so it reads
-			// {a: [b]}.
+			// Go-yaml reads the "-" as a sequence entry, so it reads {a:
+			// [b]}.
 			input: stringtest.LinesLF("{? a", " - b}"),
 			want:  map[string]any{"a - b": nil},
 		},
@@ -14021,8 +14040,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "b c:d"},
 		},
 		"colon before text in an item of a flow sequence in a flow mapping": {
-			// Go-yaml reads the ":" as the indicator of a single pair, so it
-			// reads {a: [{b c: d}]}.
+			// Go-yaml reads the ":" as the indicator of a single pair, so
+			// it reads {a: [{b c: d}]}.
 			input: "{a: [b c:d]}\n",
 			want:  map[string]any{"a": []any{"b c:d"}},
 		},
@@ -14553,8 +14572,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"[a]": nil},
 		},
 		"tagged flow mapping as an explicit key without a colon in a block mapping": {
-			// Go-yaml reads the tag as a null key and the collection as its
-			// value.
+			// Go-yaml reads the tag as a null key and the collection as
+			// its value.
 			input: "? !!map {a: b}\n",
 			want:  map[string]any{"map[a:b]": nil},
 		},
@@ -14723,7 +14742,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"null": uint64(1)},
 		},
 		"empty key after a pair": {
-			// Go-yaml reads b as the key of the colon, and it refuses that key.
+			// Go-yaml reads b as the key of the colon, and it refuses that
+			// key.
 			input: "a: b\n: 1\n",
 			want:  map[string]any{"a": "b", "null": uint64(1)},
 		},
@@ -14983,7 +15003,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "x yz"},
 		},
 		"folded block that ends the text with a more indented line": {
-			// Control: YAML keeps the line break above a more indented line.
+			// Control: YAML keeps the line break above a more indented
+			// line.
 			input: "a: >\n  x\n   y",
 			want:  map[string]any{"a": "x\n y"},
 		},
@@ -15055,11 +15076,11 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |\n  \t\n  \t\n  foo\n",
 			want:  map[string]any{"a": "\t\n\t\nfoo\n"},
 		},
-		// YAML takes the indent of a block scalar from the spaces that open
-		// its first line that is not empty, and a line with a tab is not
-		// empty. Go-yaml takes the indent from the first rune after the tab
-		// that is not a space. So it drops the spaces between the tab and
-		// that rune, and one space too many from each later line.
+		// YAML takes the indent of a block scalar from the spaces that
+		// open its first line that is not empty, and a line with a tab is
+		// not empty. Go-yaml takes the indent from the first rune after
+		// the tab that is not a space. So it drops the spaces between the
+		// tab and that rune, and one space too many from each later line.
 		"literal block whose first line opens with a tab": {
 			// Go-yaml reads {a: "\tfoo\nbar\n"}.
 			input: "a: |\n  \tfoo\n   bar\n",
@@ -15216,8 +15237,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "b -c"},
 		},
 		"plain scalar with a dash line that ends with spaces before a line": {
-			// Go-yaml keeps the spaces and the line break, and reads
-			// {a: "b -c  \nd"}.
+			// Go-yaml keeps the spaces and the line break, and reads {a:
+			// "b -c  \nd"}.
 			input: "a: b\n  -c  \n  d",
 			want:  map[string]any{"a": "b -c d"},
 		},
@@ -15261,7 +15282,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "x  "},
 		},
 		"literal block with strip chomping and a last line of spaces": {
-			// Go-yaml reads {a: "x\n"}. The space past the indent is content.
+			// Go-yaml reads {a: "x\n"}. The space past the indent is
+			// content.
 			input: "a: |-\n  x\n   \n",
 			want:  map[string]any{"a": "x\n "},
 		},
@@ -15304,8 +15326,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "x\n\t"},
 		},
 		// A leading blank line can hold as many spaces as the first
-		// content line that ends the text, or any spaces under an
-		// explicit indent.
+		// content line that ends the text, or any spaces under an explicit
+		// indent.
 		"literal block with a blank line as wide as a content rune that ends the text": {
 			input: "a: |\n  \n  x",
 			want:  map[string]any{"a": "\nx"},
@@ -15429,7 +15451,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "b -c"},
 		},
 		"key after a literal block with keep chomping and an empty line": {
-			// Go-yaml refuses the key: "could not find multi-line content".
+			// Go-yaml refuses the key: "could not find multi-line
+			// content".
 			input: stringtest.LinesLF("a: |+", "", "b: 1"),
 			want:  map[string]any{"a": "\n", "b": uint64(1)},
 		},
@@ -15493,7 +15516,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{""},
 		},
 		"key after a block with keep chomping without a line": {
-			// Go-yaml refuses the key: "could not find multi-line content".
+			// Go-yaml refuses the key: "could not find multi-line
+			// content".
 			input: stringtest.LinesLF("a: |+", "b: 1"),
 			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
@@ -15543,7 +15567,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  "\n",
 		},
 		"item of a block with keep chomping and a line of spaces that ends the text": {
-			// The YAML test suite reads the line of spaces as an empty line.
+			// The YAML test suite reads the line of spaces as an empty
+			// line.
 			input: "- |+\n   ",
 			want:  []any{"\n"},
 		},
@@ -15786,7 +15811,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"map[a:1 b:2]": "c"},
 		},
 		"anchored compact mapping with a merge key as an explicit key": {
-			// Go-yaml refuses the anchor, because it finds no value after it.
+			// Go-yaml refuses the anchor, because it finds no value after
+			// it.
 			input: "? &x\n  << : {a: 1}\n",
 			want:  map[string]any{"map[a:1]": nil},
 		},
@@ -15840,7 +15866,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"map[[a]:b c:d]": "e"},
 		},
 		"compact mapping of two flow sequence keys as an explicit key": {
-			// Go-yaml's lexer reads the value of the first pair as "b [c]".
+			// Go-yaml's lexer reads the value of the first pair as "b
+			// [c]".
 			input: "? [a]: b\n  [c]: d\n: e\n",
 			want:  map[string]any{"map[[a]:b [c]:d]": "e"},
 		},
@@ -15881,8 +15908,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{map[string]any{"a": map[string]any{"map[[b]:c]": nil}}},
 		},
 		"compact mapping of a flow sequence key and an explicit key as an explicit key": {
-			// Go-yaml's lexer folds the second line into the value of the first
-			// pair.
+			// Go-yaml's lexer folds the second line into the value of the
+			// first pair.
 			input: "? [a]: b\n  ? c\n  : d\n: e\n",
 			want:  map[string]any{"map[[a]:b c:d]": "e"},
 		},
@@ -15896,8 +15923,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"map[[a]:x\n]": "c"},
 		},
 		"block scalar with a blank line after a flow sequence key with lone carriage returns": {
-			// A lone "\r" breaks a line, so the content stands right of the
-			// column of [a]. Go-yaml refuses the ":" after the "]".
+			// A lone "\r" breaks a line, so the content stands right of
+			// the column of [a]. Go-yaml refuses the ":" after the "]".
 			input: "[a]: |\r\r  x\r",
 			want:  map[string]any{"[a]": "\nx\n"},
 		},
@@ -15927,8 +15954,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"map[[a]:b null:c]": "d"},
 		},
 		"explicit key mapping as an explicit key": {
-			// Go-yaml groups the outer "?" with the inner one, and it refuses
-			// the inner "?" as a scalar.
+			// Go-yaml groups the outer "?" with the inner one, and it
+			// refuses the inner "?" as a scalar.
 			input: "? ? a\n",
 			want:  map[string]any{"map[a:<nil>]": nil},
 		},
@@ -16121,8 +16148,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"[map[a:b]]": "x y"},
 		},
 		"plain value on two lines below an anchored key": {
-			// Go-yaml ends the value at the column of the key's scalar, not
-			// at the column of its anchor, so it refuses the second line.
+			// Go-yaml ends the value at the column of the key's scalar,
+			// not at the column of its anchor, so it refuses the second
+			// line.
 			input: "&k a: b\n  c\n",
 			want:  map[string]any{"a": "b c"},
 		},
@@ -16212,9 +16240,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "  x\n"},
 		},
 		"root literal scalar with text in column 1": {
-			// YAML gives the root node the parent indent -1, so the text of a
-			// root block scalar can start in column 1. Go-yaml refuses the
-			// text with "could not find multi-line content".
+			// YAML gives the root node the parent indent -1, so the text
+			// of a root block scalar can start in column 1. Go-yaml
+			// refuses the text with "could not find multi-line content".
 			input: "|\nfoo\n",
 			want:  "foo\n",
 		},
@@ -16323,8 +16351,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  "",
 		},
 		"root literal scalar with an indentation indicator": {
-			// An indentation indicator at the root counts from column 1. Go-yaml
-			// counts from column 0 after "---" or a tag, so it reads "  x\n".
+			// An indentation indicator at the root counts from column 1.
+			// Go-yaml counts from column 0 after "---" or a tag, so it
+			// reads "  x\n".
 			input: "|2\n   x\n",
 			want:  " x\n",
 		},
@@ -16348,14 +16377,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"": " x\n"},
 		},
 		"literal scalar with an indentation indicator under a nested tagged empty key": {
-			// Go-yaml counts from the column of the key a and reads
-			// {a: {"": "   x\n"}}.
+			// Go-yaml counts from the column of the key a and reads {a:
+			// {"": "   x\n"}}.
 			input: "a:\n  !!str : |2\n     x\n",
 			want:  map[string]any{"a": map[string]any{"": " x\n"}},
 		},
 		"literal scalar with an indentation indicator under a nested alias key": {
-			// Go-yaml counts from the column of the key b and reads
-			// {k: "   x\n"} as the value of b.
+			// Go-yaml counts from the column of the key b and reads {k:
+			// "   x\n"} as the value of b.
 			input: "a: &x k\nb:\n  *x : |2\n     x\n",
 			want:  map[string]any{"a": "k", "b": map[string]any{"k": " x\n"}},
 		},
@@ -16433,9 +16462,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{map[string]any{"null": "b"}},
 		},
 		"tag after the outer colon on an empty key above a colon right of the outer key": {
-			// YAML puts the tag on the mapping, as in example 8.18 of
-			// YAML 1.2.2. Go-yaml refuses the text. It reads the tag and
-			// the ":" below it as a key on the line of "a:".
+			// YAML puts the tag on the mapping, as in example 8.18 of YAML
+			// 1.2.2. Go-yaml refuses the text. It reads the tag and the
+			// ":" below it as a key on the line of "a:".
 			input: "a: !t\n : b\n",
 			want:  map[string]any{"a": map[string]any{"null": "b"}},
 		},
@@ -16463,8 +16492,7 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		},
 		"anchor on an empty key before a pair": {
 			// Go-yaml refuses the ":" as an invalid key. After a fix of
-			// the key alone, its lexer folds the next line into the
-			// value.
+			// the key alone, its lexer folds the next line into the value.
 			input: "&a : a\nb: 1\n",
 			want:  map[string]any{"null": "a", "b": uint64(1)},
 		},
@@ -16524,7 +16552,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"null": uint64(1)},
 		},
 		"unreserved secondary tag above an explicit key of a single pair": {
-			// Go-yaml puts the tag on a null key and reads "a" as the value.
+			// Go-yaml puts the tag on a null key and reads "a" as the
+			// value.
 			input: "[? !!x\n a]\n",
 			want:  []any{map[string]any{"a": nil}},
 		},
@@ -16554,10 +16583,10 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{"...x"},
 		},
 		"tagged implicit key without a colon": {
-			// Go-yaml refuses each implicit key of a flow mapping with only
-			// properties and no ":", other than a lone secondary scalar tag
-			// before a ",". Each key reads as its explicit form, such as
-			// "{? !t}".
+			// Go-yaml refuses each implicit key of a flow mapping with
+			// only properties and no ":", other than a lone secondary
+			// scalar tag before a ",". Each key reads as its explicit
+			// form, such as "{? !t}".
 			input: "{!t}\n",
 			want:  map[string]any{"null": nil},
 		},
@@ -16817,8 +16846,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"b": "k", "x": map[string]any{"k": "y\n"}},
 		},
 		"literal scalar with keep chomping and an indentation indicator that ends with an empty line": {
-			// Go-yaml refuses an empty line or a line of spaces that ends the
-			// text left of the indent that an indentation indicator sets.
+			// Go-yaml refuses an empty line or a line of spaces that ends
+			// the text left of the indent that an indentation indicator
+			// sets.
 			input: "a: |+2\n\n",
 			want:  map[string]any{"a": "\n"},
 		},
@@ -16884,7 +16914,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": map[string]any{"": uint64(1)}},
 		},
 		"explicit key after the blank line of an explicit key without text": {
-			// Go-yaml reads the whole line of the second key as one plain scalar.
+			// Go-yaml reads the whole line of the second key as one plain
+			// scalar.
 			input: "? |\n\n? b\n",
 			want:  map[string]any{"": nil, "b": nil},
 		},
@@ -16933,8 +16964,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
 		"crlf inside a double-quoted value": {
-			// Go-yaml reads the "\r" and the "\n" as two line breaks, so it
-			// reads "b\nc".
+			// Go-yaml reads the "\r" and the "\n" as two line breaks, so
+			// it reads "b\nc".
 			input: stringtest.LinesCRLF(`a: "b`, `  c"`),
 			want:  map[string]any{"a": "b c"},
 		},
@@ -16968,8 +16999,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "b c", "d": uint64(1)},
 		},
 		"verbatim tag with a comma in a flow sequence": {
-			// Go-yaml ends a verbatim tag at a "," in a flow collection, so
-			// it refuses each text with a "," in such a tag.
+			// Go-yaml ends a verbatim tag at a "," in a flow collection,
+			// so it refuses each text with a "," in such a tag.
 			input: "[!<tag:yaml.org,2002:str> x]\n",
 			want:  []any{"x"},
 		},
@@ -17056,7 +17087,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  []any{"", uint64(1)},
 		},
 		"anchor below the tag of an explicit key before a key": {
-			// Go-yaml reads {null: {b: 1}}, with the anchor on the value of the key.
+			// Go-yaml reads {null: {b: 1}}, with the anchor on the value
+			// of the key.
 			input: "? !t\n  &x\nb: 1\n",
 			want:  map[string]any{"null": nil, "b": uint64(1)},
 		},
@@ -17384,7 +17416,8 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"map[a:<nil>]": "c"},
 		},
 		"explicit key with an anchor above a block mapping of explicit keys": {
-			// Go-yaml refuses the anchor with "could not find anchor value".
+			// Go-yaml refuses the anchor with "could not find anchor
+			// value".
 			input: "? &x\n  ? a\n: c\n",
 			want:  map[string]any{"map[a:<nil>]": "c"},
 		},
@@ -17562,9 +17595,9 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"a": "b", "null": "c"},
 		},
 		"colon that opens the key of a flow mapping": {
-			// YAML lets a plain scalar start with a ":" that an ns-plain-safe
-			// character follows. Go-yaml refuses the ":" as a key without its
-			// node.
+			// YAML lets a plain scalar start with a ":" that an
+			// ns-plain-safe character follows. Go-yaml refuses the ":" as
+			// a key without its node.
 			input: "{:b}\n",
 			want:  map[string]any{":b": nil},
 		},
@@ -17888,7 +17921,8 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 func TestDocument_Decode_ExplicitMergeKeyErrors(t *testing.T) {
 	t.Parallel()
 
-	// An explicit "<<" key without a value is a merge of null, as "<<:" is.
+	// An explicit "<<" key without a value is a merge of null, as "<<:"
+	// is.
 	t.Run("merge of null", func(t *testing.T) {
 		t.Parallel()
 
@@ -17985,8 +18019,8 @@ func TestDocument_Decode_AnchoredMergeKey(t *testing.T) {
 	})
 
 	// A tag other than "!" and the merge tag marks the key as a scalar and
-	// not as a merge key. So the anchored key does not merge, and
-	// "!!str <<: {a: 1}" does not merge either.
+	// not as a merge key. So the anchored key does not merge, and "!!str
+	// <<: {a: 1}" does not merge either.
 	t.Run("string tag before the anchor", func(t *testing.T) {
 		t.Parallel()
 
@@ -18125,10 +18159,10 @@ func TestDocument_Decode_RootBlockScalarDocuments(t *testing.T) {
 func TestDocument_Decode_BareDocumentAfterEndMarker(t *testing.T) {
 	t.Parallel()
 
-	// A "..." marker clears the indent state of the document before it,
-	// so a bare document after it reads its text as a document after
-	// "---" does. A later line of a root scalar can start at or left of
-	// the last indicator of the document before.
+	// A "..." marker clears the indent state of the document before it, so
+	// a bare document after it reads its text as a document after "---"
+	// does. A later line of a root scalar can start at or left of the last
+	// indicator of the document before.
 	tcs := map[string]struct {
 		input string
 		want  []any
@@ -18519,8 +18553,8 @@ func TestSource_Decode_TagAboveAliasOfExplicitKey(t *testing.T) {
 	t.Parallel()
 
 	// YAML does not let an alias carry a tag. So a tag on the line of the
-	// "?" of an explicit key refuses an alias below it, where go-yaml reads
-	// the tag on a null key and the alias as its value.
+	// "?" of an explicit key refuses an alias below it, where go-yaml
+	// reads the tag on a null key and the alias as its value.
 	tcs := map[string]struct {
 		input string
 		err   string
@@ -19485,10 +19519,10 @@ func TestDocument_DecodeInto_TimestampForms(t *testing.T) {
 	east := time.FixedZone("", 5*60*60)
 	west := time.FixedZone("", -5*60*60)
 
-	// Each case decodes its text under !!timestamp into an any, and without
-	// a tag into a time.Time. The cases compare the instant and the offset,
-	// because time.Parse returns time.Local when the offset matches the zone
-	// of the host.
+	// Each case decodes its text under !!timestamp into an any, and
+	// without a tag into a time.Time. The cases compare the instant and
+	// the offset, because time.Parse returns time.Local when the offset
+	// matches the zone of the host.
 	tcs := map[string]struct {
 		want  time.Time
 		input string
@@ -19792,8 +19826,8 @@ func TestDocument_Decode_SyntaxNodes(t *testing.T) {
 		assert.Same(t, yamltest.At(t, doc, paths.MustParse("$.env")).AST(), got.With)
 	})
 
-	// A field that reads the anchor first does not leave a copy of the node
-	// for the aliases after it.
+	// A field that reads the anchor first does not leave a copy of the
+	// node for the aliases after it.
 	t.Run("nodes at aliases of an anchor that a field read", func(t *testing.T) {
 		t.Parallel()
 
@@ -20228,7 +20262,8 @@ func TestDocument_Decode_AliasErrors(t *testing.T) {
 		err   string
 	}{
 		"alias with no anchor below a tag that converts a collection": {
-			// The error binds at the alias whose name go-yaml's decoder names.
+			// The error binds at the alias whose name go-yaml's decoder
+			// names.
 			input: "A: !!str &k2 [*k1, 4]\n",
 			err:   `1:15: $.A[0]: could not find alias "k1"`,
 		},
@@ -20405,8 +20440,8 @@ func TestDocument_Decode_AnchoredOrTaggedKeyPath(t *testing.T) {
 }
 
 // derefKeys decodes n into a map of pointer keys of K and returns the map
-// with the value of each key, so a table can compare it. It fails the
-// test at a nil key.
+// with the value of each key, so a table can compare it. It fails the test
+// at a nil key.
 func derefKeys[K comparable](t *testing.T, n *niceyaml.Node) (any, error) {
 	t.Helper()
 
@@ -20900,8 +20935,8 @@ func TestDocument_Decode_EmptyProperties(t *testing.T) {
 			want:  map[string]any{"[a]": "c"},
 		},
 		"verbatim core str tag on an empty value before a key": {
-			// Go-yaml reads the verbatim tag as a local tag. The copy reads
-			// it as "!!str".
+			// Go-yaml reads the verbatim tag as a local tag. The copy
+			// reads it as "!!str".
 			input: stringtest.LinesLF("a: !<tag:yaml.org,2002:str>", "b: 1"),
 			want:  map[string]any{"a": "", "b": uint64(1)},
 		},
@@ -21350,10 +21385,11 @@ func TestNode_Decode_EmptyProperties(t *testing.T) {
 func TestNode_Decode_AnchoredValueUnderScalarTag(t *testing.T) {
 	t.Parallel()
 
-	// An anchor under a scalar tag, such as !!str, can stand apart from its
-	// value, as before a collection or above a value on a later line. The
-	// decode reads the line after that value. YAML defines !!str and !!null
-	// for scalars, so the decode refuses a collection under either tag.
+	// An anchor under a scalar tag, such as !!str, can stand apart from
+	// its value, as before a collection or above a value on a later line.
+	// The decode reads the line after that value. YAML defines !!str and
+	// !!null for scalars, so the decode refuses a collection under either
+	// tag.
 	tcs := map[string]struct {
 		input string
 		want  any
@@ -22178,9 +22214,9 @@ func TestNode_DecodeInto_Merge(t *testing.T) {
 	// Each case decodes base into a value and then over into the same
 	// value. The want func changes the value base filled into the value
 	// both leave, and a nil one says over changed nothing. A program that
-	// decodes one file over another relies on these results, and so does
-	// a decode of [niceyaml.NewSourceFromLayers] into a value that holds defaults, so
-	// a go-yaml release that changes one fails here first.
+	// decodes one file over another relies on these results, and so does a
+	// decode of [niceyaml.NewSourceFromLayers] into a value that holds
+	// defaults, so a go-yaml release that changes one fails here first.
 	tcs := map[string]struct {
 		want func(v *mergeTarget)
 		over string
@@ -22791,8 +22827,8 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				// The option on the source that reads the reference reaches
-				// the decode of the reference, and not its parse.
+				// The option on the source that reads the reference
+				// reaches the decode of the reference, and not its parse.
 				doc := yamltest.FirstDocument(t, "server: *defaults\n",
 					niceyaml.WithAllowDuplicateKeys(true),
 					niceyaml.WithReferences(niceyaml.NewSourceFromString(ref, tc.opts...)),
@@ -23106,8 +23142,8 @@ func TestDocument_Decode_MergeSourceHoldsItself(t *testing.T) {
 func TestDocument_Decode_MergeAnchorHoldsItsAlias(t *testing.T) {
 	t.Parallel()
 
-	// The anchor holds an alias of itself, as an element of its sequence or
-	// as its whole content. A merge of an alias of the anchor reads the
+	// The anchor holds an alias of itself, as an element of its sequence
+	// or as its whole content. A merge of an alias of the anchor reads the
 	// inner alias inside the anchor, so the merge loops back to it. The
 	// error names the inner alias, as go-yaml's decoder alone names it,
 	// with and without the alias limit.
@@ -23211,8 +23247,8 @@ func TestDocument_Decode_MergeAnchorHoldsItsAlias(t *testing.T) {
 	})
 }
 
-// plainValidated is a [niceyaml.SelfValidator] that returns an error with no
-// location.
+// plainValidated is a [niceyaml.SelfValidator] that returns an error with
+// no location.
 type plainValidated struct {
 	Name string `yaml:"name"`
 }
@@ -23403,8 +23439,8 @@ func TestDocument_Decode_Validator(t *testing.T) {
 		t.Parallel()
 
 		// The alias names an anchor of the reference document the source
-		// holds. The ordered map option reaches the decode that gets it and
-		// no decode the validator runs.
+		// holds. The ordered map option reaches the decode that gets it
+		// and no decode the validator runs.
 		dd := yamltest.FirstDocument(t, stringtest.LinesLF("b:", "  c: *x"), yamltest.References("base: &x 1\n"))
 		ordered := niceyaml.WithYAMLOrderedMaps(true)
 
@@ -23530,9 +23566,9 @@ func TestDocument_Decode_Validator(t *testing.T) {
 
 		var runs int
 
-		// A validator shaped like schema.Schema.Check decodes the
-		// document to inspect it. Its own decode must carry no hooks, or
-		// the validator would run itself again on every decode it performs.
+		// A validator shaped like schema.Schema.Check decodes the document
+		// to inspect it. Its own decode must carry no hooks, or the
+		// validator would run itself again on every decode it performs.
 		inspect := niceyaml.ValidatorFunc(func(ctx context.Context, doc *niceyaml.Node) error {
 			runs++
 
@@ -23619,8 +23655,8 @@ type decodeSettings struct {
 	opts   []niceyaml.DecodeOption
 }
 
-// validating returns the decode options of s followed by the option
-// that runs v.
+// validating returns the decode options of s followed by the option that
+// runs v.
 func (s decodeSettings) validating(v niceyaml.Validator) []niceyaml.DecodeOption {
 	return append(slices.Clone(s.opts), niceyaml.WithValidator(v))
 }
@@ -23645,8 +23681,8 @@ func TestDocument_Decode_ValidatorErrorBoundToReceiver(t *testing.T) {
 
 	// A validator gets the receiver itself, whatever options the source
 	// and the decode hold. A [niceyaml.ValidatorFunc] binds the error of
-	// its function through it, and the decode binds the error a
-	// validator of another type leaves unbound.
+	// its function through it, and the decode binds the error a validator
+	// of another type leaves unbound.
 	validators := map[string]niceyaml.Validator{
 		"returns an unbound error":             &fieldValidator{err: errDocumentRejected},
 		"returns an unbound error from a func": fail,
@@ -23689,8 +23725,8 @@ func TestDocument_Decode_ScopedValidatorErrorDocument(t *testing.T) {
 	t.Parallel()
 
 	// The validator scopes the Node it gets to the second item and binds
-	// its error there, so the scoped Node holds the error, and the root
-	// of its document is the receiver.
+	// its error there, so the scoped Node holds the error, and the root of
+	// its document is the receiver.
 	itemPath := paths.Doc().Child("items").Index(1)
 
 	scopes := map[string]func(n *niceyaml.Node) (*niceyaml.Node, error){
@@ -23747,10 +23783,9 @@ func TestDocument_Decode_ValidatorAmbiguousErrorBoundToReceiver(t *testing.T) {
 	t.Parallel()
 
 	// The validator decodes the Node it gets into a map whose NaN keys
-	// give its errors no position. The errors bind to the Node the
-	// decode runs on, whatever options the source and the decode hold.
-	// A decode reads both keys as "NaN", so the source allows duplicate
-	// keys.
+	// give its errors no position. The errors bind to the Node the decode
+	// runs on, whatever options the source and the decode hold. A decode
+	// reads both keys as "NaN", so the source allows duplicate keys.
 	decoding := niceyaml.ValidatorFunc(decodeAs[map[float64]signed]())
 
 	for name, tc := range validatorSettings() {
@@ -24016,8 +24051,8 @@ func TestDecodeOptions(t *testing.T) {
 			Tag marker `yaml:"tag"`
 		}
 
-		// The last CustomUnmarshaler given for a type decodes it, so
-		// the marker a decode yields names the option that came last.
+		// The last CustomUnmarshaler given for a type decodes it, so the
+		// marker a decode yields names the option that came last.
 		setMarker := func(value marker) niceyaml.DecodeOption {
 			return niceyaml.OverrideTypeRules(
 				niceyaml.CustomUnmarshaler(func(_ context.Context, m *marker, _ func(any) error) error {
@@ -24100,10 +24135,10 @@ func TestDecodeOptions_EntryPoints(t *testing.T) {
 	}
 
 	// Each option shows that it reached the call. A grade decodes only
-	// under gradeNames, and the walk binds at the key of the document
-	// only under it. The unknown key fails only a strict decode. The
-	// validator counts its runs, and the walk runs with the option that
-	// turns it off for a decode.
+	// under gradeNames, and the walk binds at the key of the document only
+	// under it. The unknown key fails only a strict decode. The validator
+	// counts its runs, and the walk runs with the option that turns it off
+	// for a decode.
 	tcs := map[string]struct {
 		// Calls the method on src, or on its document, with opts.
 		call func(t *testing.T, src *niceyaml.Source, opts ...niceyaml.DecodeOption) error
@@ -24272,8 +24307,8 @@ func (*rejectingUnmarshaler) UnmarshalYAML([]byte) error {
 	return errUnmarshal
 }
 
-// panickingUnmarshaler panics with errUnmarshal when it decodes itself,
-// so the decode meets a panic below the node it reads.
+// panickingUnmarshaler panics with errUnmarshal when it decodes itself, so
+// the decode meets a panic below the node it reads.
 type panickingUnmarshaler struct{}
 
 func (*panickingUnmarshaler) UnmarshalYAML([]byte) error {
@@ -24625,8 +24660,8 @@ func TestErrDecode(t *testing.T) {
 				decode: scoped,
 				line:   2,
 			},
-			// The decode reads the reference through an anchor outside
-			// the node, so it binds at the alias in that anchor.
+			// The decode reads the reference through an anchor outside the
+			// node, so it binds at the alias in that anchor.
 			"alias to a reference through an anchor in a scoped decode": {
 				input: stringtest.LinesLF(
 					"m: &m {<<: *base}",
@@ -24636,8 +24671,8 @@ func TestErrDecode(t *testing.T) {
 				decode: scoped,
 				line:   0,
 			},
-			// Only the anchor base holds the token of the rejection, so the
-			// rejection binds at its alias.
+			// Only the anchor base holds the token of the rejection, so
+			// the rejection binds at its alias.
 			"aliases to two references": {
 				input:  "a: *other\nitem: *base\n",
 				decode: decodeAs[cfg](),
@@ -24672,8 +24707,8 @@ func TestErrDecode(t *testing.T) {
 				}](),
 				line: 0,
 			},
-			// No anchor holds that key, so the rejection carries no location
-			// when the decode reads two aliases.
+			// No anchor holds that key, so the rejection carries no
+			// location when the decode reads two aliases.
 			"key of an inline map beside two aliases to references": {
 				input: "a: *other\nb: *other\n",
 				decode: decodeIntoAs[struct {
@@ -24758,10 +24793,10 @@ func TestErrDecode(t *testing.T) {
 	t.Run("merge loop in a reference document", func(t *testing.T) {
 		t.Parallel()
 
-		// The anchor of the reference document merges itself, alone or in a
-		// sequence. The decode binds the rejection at the alias of the
-		// document that reads the reference. The alias limit refuses such a
-		// loop first, so the Source turns the limit off.
+		// The anchor of the reference document merges itself, alone or in
+		// a sequence. The decode binds the rejection at the alias of the
+		// document that reads the reference. The alias limit refuses such
+		// a loop first, so the Source turns the limit off.
 		refs := map[string]string{
 			"alias":    "b: &b {<<: *b, y: 2}\n",
 			"sequence": "b: &b {<<: [*b], y: 2}\n",
@@ -24788,11 +24823,11 @@ func TestErrDecode(t *testing.T) {
 	t.Run("merge loop read through an alias", func(t *testing.T) {
 		t.Parallel()
 
-		// The anchor m merges itself, and an alias of the document reads m.
-		// The rejection names the loop for each target, also with the anchor
-		// in a reference document and with the alias limit off. The alias
-		// limit refuses the loop of the reference document first, so that
-		// case turns the limit off.
+		// The anchor m merges itself, and an alias of the document reads
+		// m. The rejection names the loop for each target, also with the
+		// anchor in a reference document and with the alias limit off. The
+		// alias limit refuses the loop of the reference document first, so
+		// that case turns the limit off.
 		docs := map[string]struct {
 			doc  func(t *testing.T) *niceyaml.Node
 			want string
@@ -24908,8 +24943,8 @@ func TestErrDecode(t *testing.T) {
 	t.Run("wrapped parse error of an unmarshaler binds at the value", func(t *testing.T) {
 		t.Parallel()
 
-		// The unmarshaler wraps the error of its own parse, which the decode
-		// keeps whole and binds at the value that decodes itself.
+		// The unmarshaler wraps the error of its own parse, which the
+		// decode keeps whole and binds at the value that decodes itself.
 		input := stringtest.LinesLF(
 			"a: 1",
 			"b: x",
@@ -24962,8 +24997,8 @@ func TestErrDecode(t *testing.T) {
 		}{
 			// The decoder reports each of the other cases with no token to
 			// bind it to, and none comes from a value that decodes itself,
-			// so the decode finds no value to bind it at. A go-yaml release
-			// that gives one a token gives its case a location.
+			// so the decode finds no value to bind it at. A go-yaml
+			// release that gives one a token gives its case a location.
 			"duplicated struct field name": {
 				input: "a: 1\n",
 				decode: decodeIntoAs[struct {
@@ -25025,8 +25060,8 @@ func TestErrDecode(t *testing.T) {
 		t.Parallel()
 
 		// The mapping the decoder builds for an inline field holds the
-		// values of the source, so a value keeps its token though its
-		// key has none.
+		// values of the source, so a value keeps its token though its key
+		// has none.
 		dd := yamltest.FirstDocument(t, "a: 1\nb: x\n")
 
 		var v struct {
@@ -25111,8 +25146,8 @@ func TestErrDecode(t *testing.T) {
 				decode: canceled(decodeAs[map[string]any]()),
 				is:     context.Canceled,
 			},
-			// The context of the decode has not ended, and the value reports
-			// the error of a deadline of its own.
+			// The context of the decode has not ended, and the value
+			// reports the error of a deadline of its own.
 			"context error of a value the decode locates": {
 				input:  "value: 1\n",
 				decode: decodeAs[struct{ Value deadlineUnmarshaler }](),
@@ -25302,8 +25337,8 @@ func TestDocument_Decode_ExcessiveAliasing(t *testing.T) {
 		t.Parallel()
 
 		// The aliases repeat a long scalar. They make up too much of the
-		// text that a decode writes out but not of the value that it reads.
-		// The text stays within the document byte limit.
+		// text that a decode writes out but not of the value that it
+		// reads. The text stays within the document byte limit.
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF(
 			"s: &s "+strings.Repeat("y", 100),
 			"t: &t "+yamltest.FlowSequence("*s", 20),
@@ -25372,8 +25407,8 @@ func (f *forwardTextContext) UnmarshalYAML(_ context.Context, unmarshal func(any
 }
 
 // nodeDecoded decodes itself from the node go-yaml hands its
-// UnmarshalYAML. Go-yaml calls that method ahead of its UnmarshalText
-// and decodes nothing into its text field.
+// UnmarshalYAML. Go-yaml calls that method ahead of its UnmarshalText and
+// decodes nothing into its text field.
 type nodeDecoded struct {
 	Addr netip.Addr
 }
@@ -25624,8 +25659,8 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 	) + strings.Repeat("  - *m : 1\n", 8)
 
 	// The alias sits 5000 columns right of the dash that holds it. The
-	// decoder indents each of the 2000 lines of the anchor past the key
-	// j, so the text grows by about 10 MB.
+	// decoder indents each of the 2000 lines of the anchor past the key j,
+	// so the text grows by about 10 MB.
 	var wide strings.Builder
 
 	wide.WriteString("a: &a\n")
@@ -25943,8 +25978,8 @@ type strictInner struct {
 	B int `yaml:"b"`
 }
 
-// strictRefHolder holds a field with the alias option that is not
-// inline, so the field reads its own key.
+// strictRefHolder holds a field with the alias option that is not inline,
+// so the field reads its own key.
 type strictRefHolder struct {
 	Ref *strictInner `yaml:"ref,alias"`
 }
@@ -25961,8 +25996,8 @@ type StrictNested struct {
 	StrictDeep `yaml:",inline"`
 }
 
-// strictSelf decodes itself through a second type with the same fields,
-// so the decoder checks those fields, at the struct and below it.
+// strictSelf decodes itself through a second type with the same fields, so
+// the decoder checks those fields, at the struct and below it.
 type strictSelf struct {
 	N []strictInner `yaml:"n"`
 	X int           `yaml:"x"`
@@ -25975,8 +26010,8 @@ func (s *strictSelf) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 // strictText decodes itself from the text of its node with a decoder of
-// its own, which skips unknown fields, so the decoder of the decode
-// checks none of its fields.
+// its own, which skips unknown fields, so the decoder of the decode checks
+// none of its fields.
 type strictText struct {
 	N strictInner `yaml:"n"`
 	X int         `yaml:"x"`
@@ -26000,8 +26035,8 @@ type strictOption struct {
 // niceyaml does not call that function.
 type strictRegistered strictOption
 
-// strictJSON has the fields of [strictOption] and an UnmarshalJSON
-// method that accepts every key, which the decoder calls only under
+// strictJSON has the fields of [strictOption] and an UnmarshalJSON method
+// that accepts every key, which the decoder calls only under
 // niceyaml.JSONUnmarshalers.
 type strictJSON strictOption
 
@@ -26232,8 +26267,8 @@ type strictAliased struct {
 }
 
 // strictNestedWarn decodes itself with a decode of its text as a source of
-// its own under [niceyaml.UnknownFieldsWarn], and returns the error of that
-// decode.
+// its own under [niceyaml.UnknownFieldsWarn], and returns the error of
+// that decode.
 type strictNestedWarn struct{}
 
 func (*strictNestedWarn) UnmarshalYAML(ctx context.Context, data []byte) error {
@@ -26254,9 +26289,9 @@ func decodeAs[T any](opts ...niceyaml.DecodeOption) func(context.Context, *nicey
 	}
 }
 
-// decodeIntoAs returns a decode of a node into a new T with opts,
-// through [niceyaml.Node.DecodeInto]. The decode returns the error
-// alone, as one of [decodeAs] does.
+// decodeIntoAs returns a decode of a node into a new T with opts, through
+// [niceyaml.Node.DecodeInto]. The decode returns the error alone, as one
+// of [decodeAs] does.
 func decodeIntoAs[T any](opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) error {
 	return func(ctx context.Context, n *niceyaml.Node) error {
 		var v T
@@ -26277,8 +26312,8 @@ func decodeAtAs[T any](path paths.Path, opts ...niceyaml.DecodeOption) func(cont
 }
 
 // rejectionRows returns the text of each problem [niceyaml.ErrorTree]
-// lists for err, one per line, with the position and the path in front
-// of each message.
+// lists for err, one per line, with the position and the path in front of
+// each message.
 func rejectionRows(err error) string {
 	var rows []string
 
@@ -26503,8 +26538,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				`3:3: $.b.yyy~: unknown field "yyy"`,
 			),
 		},
-		// The decoder allows the prefix, so the keys under it stay out
-		// of the report though no field has their names.
+		// The decoder allows the prefix, so the keys under it stay out of
+		// the report though no field has their names.
 		"prefix an option allows": {
 			decode: decodeAs[struct {
 				Name string `yaml:"name"`
@@ -26882,8 +26917,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 			decode: decodeAs[strictLooseWrap](strict),
 			input:  "port: 2\nfoo: bar\n",
 		},
-		// The document does not reach the struct with an inline map, so the
-		// decoder rejects each unknown field that it reads.
+		// The document does not reach the struct with an inline map, so
+		// the decoder rejects each unknown field that it reads.
 		"below a slice that decodes itself beside an absent inline map": {
 			decode: decodeAs[strictMaybeLoose](strict),
 			input:  "items:\n  - a: 1\n    zzz: 2\n",
@@ -26958,8 +26993,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				`4:3: $.r.bbb~: unknown field "bbb"`,
 			),
 		},
-		// A map that reads an anchor does not take the keys of the mapping,
-		// even when a struct holds its struct inline.
+		// A map that reads an anchor does not take the keys of the
+		// mapping, even when a struct holds its struct inline.
 		"beside an inline map that reads an anchor": {
 			decode: decodeAs[strictAliasMapOuter](strict),
 			input:  "x: 1\ny: 2\nzzz: 3\nyyy: 4\n",
@@ -26999,8 +27034,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				return
 			}
 
-			// The message lists each field under the summary, as the
-			// tree does.
+			// The message lists each field under the summary, as the tree
+			// does.
 			require.EqualError(t, err, fmt.Sprintf("%d unknown fields\n%s", rows, tc.want))
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 
@@ -27175,8 +27210,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 	t.Run("nested decode under UnknownFieldsWarn without a collector", func(t *testing.T) {
 		t.Parallel()
 
-		// The context of the decode carries no collector, so the decode that
-		// the unmarshaler starts under UnknownFieldsWarn fails.
+		// The context of the decode carries no collector, so the decode
+		// that the unmarshaler starts under UnknownFieldsWarn fails.
 		doc := yamltest.FirstDocument(t, "n: {a: 1}\n")
 
 		_, err := doc.Decode[struct {
@@ -27264,7 +27299,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 	t.Run("inline map beside an unmarshaler that changes the value", func(t *testing.T) {
 		t.Parallel()
 
-		// The decode runs the unmarshaler once, so the change happens once.
+		// The decode runs the unmarshaler once, so the change happens
+		// once.
 		doc := yamltest.FirstDocument(t, "port: 2\nfoo: bar\n")
 
 		for _, mode := range []niceyaml.UnknownFieldsMode{
@@ -27285,7 +27321,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 	t.Run("inline map beside an unmarshaler that changes the value through a pointer", func(t *testing.T) {
 		t.Parallel()
 
-		// The decode runs the unmarshaler once, so the change happens once.
+		// The decode runs the unmarshaler once, so the change happens
+		// once.
 		doc := yamltest.FirstDocument(t, "port: 2\nfoo: bar\n")
 
 		for _, mode := range []niceyaml.UnknownFieldsMode{
@@ -27373,8 +27410,9 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 		t.Parallel()
 
 		// The decoder reports the value of the wrong kind and no unknown
-		// field. The decode lists the unknown fields beside that rejection,
-		// and counts problems, since not each of them is an unknown field.
+		// field. The decode lists the unknown fields beside that
+		// rejection, and counts problems, since not each of them is an
+		// unknown field.
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF(
 			"t: abc",
 			"qqq: 1",
@@ -27452,10 +27490,9 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 func TestDocument_Decode_UnknownFields_KeyKinds(t *testing.T) {
 	t.Parallel()
 
-	// KeyKinds holds two structs. The mapping of A always holds an
-	// unknown field, so the decode fails and the Node looks for others.
-	// The mapping of B holds the key under test beside the unknown field
-	// www.
+	// KeyKinds holds two structs. The mapping of A always holds an unknown
+	// field, so the decode fails and the Node looks for others. The
+	// mapping of B holds the key under test beside the unknown field www.
 	type keyKinds struct {
 		S any         `yaml:"s"`
 		I any         `yaml:"i"`
@@ -27466,9 +27503,9 @@ func TestDocument_Decode_UnknownFields_KeyKinds(t *testing.T) {
 	strict := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
 
 	// The decoder reads the keys of a struct as strings. It decodes
-	// nothing from a mapping that holds a key of another kind, and
-	// rejects none of its keys, so www reports only beside a key that
-	// reads as a string.
+	// nothing from a mapping that holds a key of another kind, and rejects
+	// none of its keys, so www reports only beside a key that reads as a
+	// string.
 	tcs := map[string]struct {
 		key  string
 		want bool
@@ -27539,9 +27576,9 @@ func TestDocument_Decode_UnknownFields_IgnoredMerges(t *testing.T) {
 	t.Parallel()
 
 	// Aliased holds a struct with an inline field tagged alias and
-	// omitempty, for which the decoder leaves out the entries a `<<`
-	// merge key brings in. Merged holds the same fields without that
-	// field, so the decoder reads those entries.
+	// omitempty, for which the decoder leaves out the entries a `<<` merge
+	// key brings in. Merged holds the same fields without that field, so
+	// the decoder reads those entries.
 	type aliased struct {
 		Defs *StrictBase   `yaml:"defs"`
 		V    strictAliased `yaml:"v"`
@@ -27584,13 +27621,13 @@ func TestDocument_Decode_UnknownFields_IgnoredMerges(t *testing.T) {
 				return yamltest.FirstDocument(t, input).DecodeInto(t.Context(), v, strict)
 			}
 
-			// The decoder alone rejects no key the merge brings in for
-			// the struct that ignores merges.
+			// The decoder alone rejects no key the merge brings in for the
+			// struct that ignores merges.
 			err := decode(tc.merge, &aliased{})
 			require.NoError(t, err)
 
-			// With a key of its own that no field reads, the report
-			// lists that key and still none the merge brings in.
+			// With a key of its own that no field reads, the report lists
+			// that key and still none the merge brings in.
 			err = decode(tc.merge+"  yyy: 2\n", &aliased{})
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 
@@ -27599,8 +27636,8 @@ func TestDocument_Decode_UnknownFields_IgnoredMerges(t *testing.T) {
 			assert.NotContains(t, rows, "qqq")
 			assert.NotContains(t, rows, "www")
 
-			// The decoder reads the same merge for the struct without
-			// the field, so the report lists the keys it brings in too.
+			// The decoder reads the same merge for the struct without the
+			// field, so the report lists the keys it brings in too.
 			err = decode(tc.merge+"  yyy: 2\n", &merged{})
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 
@@ -27612,16 +27649,16 @@ func TestDocument_Decode_UnknownFields_IgnoredMerges(t *testing.T) {
 	}
 }
 
-// openHours is the value the tests of this file read at a path. It has
-// no Validate method, so each test names the checks that run.
+// openHours is the value the tests of this file read at a path. It has no
+// Validate method, so each test names the checks that run.
 type openHours struct {
 	Open  int `yaml:"open"`
 	Close int `yaml:"close"`
 }
 
-// requiresClose returns a [niceyaml.Validator] that reads the key close
-// of the node it gets, as a check for a required key does, and returns
-// the error of that read.
+// requiresClose returns a [niceyaml.Validator] that reads the key close of
+// the node it gets, as a check for a required key does, and returns the
+// error of that read.
 func requiresClose() niceyaml.Validator {
 	return niceyaml.ValidatorFunc(func(_ context.Context, n *niceyaml.Node) error {
 		_, err := n.At(paths.Current().Child("close"))
@@ -27630,8 +27667,8 @@ func requiresClose() niceyaml.Validator {
 	})
 }
 
-// pathRead reads the value at a path as one Go type, in the two ways
-// the tests compare.
+// pathRead reads the value at a path as one Go type, in the two ways the
+// tests compare.
 type pathRead struct {
 	// Reads through [niceyaml.Node.DecodeAt].
 	decodeAt func(ctx context.Context, n *niceyaml.Node, path paths.Path) (any, error)
@@ -27866,8 +27903,8 @@ func TestNode_DecodeAt(t *testing.T) {
 		doc := yamltest.FirstDocumentWithPath(t, openOnlyDoc, "cfg.yaml")
 		yamltest.At(t, doc, hoursPath)
 
-		// The error matches paths.ErrNotFound, and the node at the path
-		// is present, so the sentinel does not show an absent value.
+		// The error matches paths.ErrNotFound, and the node at the path is
+		// present, so the sentinel does not show an absent value.
 		_, err := doc.DecodeAt[openHours](t.Context(), hoursPath, niceyaml.WithValidator(requiresClose()))
 		require.ErrorIs(t, err, paths.ErrNotFound)
 		require.EqualError(t, err, "cfg.yaml:2:3: $.spec.hours.close: not found")
@@ -27904,8 +27941,8 @@ func TestNode_DecodeAt(t *testing.T) {
 
 		tcs := map[string]struct {
 			input string
-			// The message of the error, or none for a path that selects
-			// a node.
+			// The message of the error, or none for a path that selects a
+			// node.
 			wantErr string
 			path    paths.Path
 		}{
@@ -28246,8 +28283,8 @@ func TestNode_DecodeIfPresent(t *testing.T) {
 		tcs := map[string]struct {
 			want  *int
 			input string
-			// Whether the target points to a 7 before the call. It is
-			// nil otherwise.
+			// Whether the target points to a 7 before the call. It is nil
+			// otherwise.
 			preset bool
 			found  bool
 		}{
@@ -28416,8 +28453,8 @@ func (*problemGuard) UnmarshalYAML(unmarshal func(any) error) (err error) {
 	return unmarshal(&v)
 }
 
-// problemPulled has the fields of [problemImage] and no method. A
-// function from niceyaml.CustomUnmarshaler decodes it.
+// problemPulled has the fields of [problemImage] and no method. A function
+// from niceyaml.CustomUnmarshaler decodes it.
 type problemPulled struct {
 	Repo string `yaml:"repo"`
 	Pull bool   `yaml:"pull"`
@@ -28430,8 +28467,8 @@ type problemJSON problemPulled
 
 func (*problemJSON) UnmarshalJSON([]byte) error { return nil }
 
-// decodePulled decodes a [problemPulled] as [problemImage] decodes
-// itself, through decode.
+// decodePulled decodes a [problemPulled] as [problemImage] decodes itself,
+// through decode.
 func decodePulled(_ context.Context, p *problemPulled, decode func(any) error) error {
 	var raw struct {
 		Repo string `yaml:"repo"`
@@ -28452,8 +28489,8 @@ func decodePulled(_ context.Context, p *problemPulled, decode func(any) error) e
 	return nil
 }
 
-// problemWrapped decodes itself through a second type with the same
-// fields and wraps the error of that decode in errBadServer.
+// problemWrapped decodes itself through a second type with the same fields
+// and wraps the error of that decode in errBadServer.
 type problemWrapped struct {
 	Name    string        `yaml:"name"`
 	Timeout time.Duration `yaml:"timeout"`
@@ -28470,8 +28507,8 @@ func (w *problemWrapped) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// problemLimits decodes itself through a second type with the same
-// fields and puts text of its own in front of the error of that decode.
+// problemLimits decodes itself through a second type with the same fields
+// and puts text of its own in front of the error of that decode.
 type problemLimits struct {
 	CPU    int `yaml:"cpu"`
 	Memory int `yaml:"memory"`
@@ -28507,8 +28544,8 @@ func (l *problemNotedLimits) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// problemRepeatedLimits decodes itself through a second type with the
-// same fields, and its message holds the error of its callback twice.
+// problemRepeatedLimits decodes itself through a second type with the same
+// fields, and its message holds the error of its callback twice.
 type problemRepeatedLimits struct {
 	CPU    int `yaml:"cpu"`
 	Memory int `yaml:"memory"`
@@ -28597,8 +28634,8 @@ type problemCalls struct {
 	count  int
 }
 
-// problemUnique decodes itself from text and rejects a name another
-// value of the decode holds.
+// problemUnique decodes itself from text and rejects a name another value
+// of the decode holds.
 type problemUnique string
 
 func (u *problemUnique) UnmarshalYAML(ctx context.Context, unmarshal func(any) error) error {
@@ -28638,8 +28675,8 @@ func (*problemUniqueText) UnmarshalText([]byte) error {
 }
 
 // uniqueTier decodes a [tier] in place of the UnmarshalText method of the
-// type, as a function from niceyaml.CustomUnmarshaler does, and
-// rejects a name another value of the decode holds.
+// type, as a function from niceyaml.CustomUnmarshaler does, and rejects a
+// name another value of the decode holds.
 func uniqueTier(ctx context.Context, _ *tier, decode func(any) error) error {
 	calls, ok := ctx.Value(callsKey{}).(*problemCalls)
 	if !ok {
@@ -28670,8 +28707,8 @@ type callCounter struct {
 	mu    sync.Mutex
 }
 
-// add counts one call under name and returns the calls counted under
-// that name since the last take.
+// add counts one call under name and returns the calls counted under that
+// name since the last take.
 func (c *callCounter) add(name string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -28729,9 +28766,8 @@ func (o *problemOnce) UnmarshalText(text []byte) error {
 }
 
 // problemEither decodes itself from the text of a scalar. Under
-// [niceyaml.JSONUnmarshalers], the decoder hands its UnmarshalJSON
-// method a mapping or a sequence, and the method counts its calls in
-// eitherCalls.
+// [niceyaml.JSONUnmarshalers], the decoder hands its UnmarshalJSON method
+// a mapping or a sequence, and the method counts its calls in eitherCalls.
 type problemEither struct{}
 
 func (*problemEither) UnmarshalText([]byte) error {
@@ -28744,8 +28780,8 @@ func (*problemEither) UnmarshalJSON([]byte) error {
 	return nil
 }
 
-// problemTextual has the methods of [problemEither] and counts no call,
-// so several tests decode it at once.
+// problemTextual has the methods of [problemEither] and counts no call, so
+// several tests decode it at once.
 type problemTextual struct{}
 
 func (*problemTextual) UnmarshalText([]byte) error {
@@ -28756,8 +28792,8 @@ func (*problemTextual) UnmarshalJSON([]byte) error {
 	return nil
 }
 
-// problemPlaced decodes itself from text and reports an error that names
-// a position already.
+// problemPlaced decodes itself from text and reports an error that names a
+// position already.
 type problemPlaced string
 
 func (*problemPlaced) UnmarshalText([]byte) error {
@@ -28807,8 +28843,8 @@ func (f *fallbackValue) UnmarshalYAML(unmarshal func(any) error) error {
 	return unmarshal(&f.M)
 }
 
-// problemMirror decodes itself through a second type with the same
-// fields, so the decoder checks those fields, and counts its calls.
+// problemMirror decodes itself through a second type with the same fields,
+// so the decoder checks those fields, and counts its calls.
 type problemMirror struct {
 	A int `yaml:"a"`
 	B int `yaml:"b"`
@@ -28825,11 +28861,10 @@ func (m *problemMirror) UnmarshalYAML(ctx context.Context, unmarshal func(any) e
 	return unmarshal((*plain)(m))
 }
 
-// problemWarner decodes itself through a second type with the same
-// fields, as [problemMirror] does. Each call hands a warning to its
-// context from a Source of its own, so a collector keeps the warning of
-// every call. A negative A fails the call with an error that does not
-// carry a token.
+// problemWarner decodes itself through a second type with the same fields,
+// as [problemMirror] does. Each call hands a warning to its context from a
+// Source of its own, so a collector keeps the warning of every call. A
+// negative A fails the call with an error that does not carry a token.
 type problemWarner struct {
 	A int `yaml:"a"`
 }
@@ -28856,8 +28891,8 @@ func (w *problemWarner) UnmarshalYAML(ctx context.Context, unmarshal func(any) e
 	return nil
 }
 
-// problemWarned holds a [problemWarner] beside a port that the decoder
-// can reject.
+// problemWarned holds a [problemWarner] beside a port that the decoder can
+// reject.
 type problemWarned struct {
 	Self problemWarner `yaml:"self"`
 	Port int           `yaml:"port"`
@@ -28919,8 +28954,8 @@ func (problemValid) Validate() error {
 	return nil
 }
 
-// problemEnding decodes itself from any value and ends the context of
-// the decode.
+// problemEnding decodes itself from any value and ends the context of the
+// decode.
 type problemEnding struct{}
 
 func (*problemEnding) UnmarshalYAML(ctx context.Context, _ func(any) error) error {
@@ -28977,11 +29012,11 @@ func (*problemNested) UnmarshalYAML(ctx context.Context, data []byte) error {
 	return err
 }
 
-// problemLocated decodes itself from a word and returns the error the
-// word names, located as an unmarshaler locates its own error. The
-// decoder hands it the node of its value, and the token of that node
-// gives the position of the word. It panics for the word "panic" and
-// accepts a word it does not know.
+// problemLocated decodes itself from a word and returns the error the word
+// names, located as an unmarshaler locates its own error. The decoder
+// hands it the node of its value, and the token of that node gives the
+// position of the word. It panics for the word "panic" and accepts a word
+// it does not know.
 type problemLocated struct{}
 
 func (*problemLocated) UnmarshalYAML(ctx context.Context, node ast.Node) error {
@@ -29051,10 +29086,10 @@ type problemTimed struct {
 
 // decodeRows returns what a report reads from err, the error of a decode
 // of doc, as one row for each node of its [niceyaml.ErrorTree]. A row
-// holds the name of the source, the text and the message of the node,
-// its path, its position, and its range. It also says whether the node
-// has a path and a position, is bound to doc, matches
-// [niceyaml.ErrDecode], and blames the document.
+// holds the name of the source, the text and the message of the node, its
+// path, its position, and its range. It also says whether the node has a
+// path and a position, is bound to doc, matches [niceyaml.ErrDecode], and
+// blames the document.
 func decodeRows(doc *niceyaml.Node, err error) []string {
 	var rows []string
 
@@ -29105,8 +29140,8 @@ func requireInvalid(t *testing.T, err error, count int) {
 }
 
 // requireRejected checks that err, the error of a decode, reads want and
-// matches [niceyaml.ErrDecode], and that the document is at fault for
-// each problem want lists.
+// matches [niceyaml.ErrDecode], and that the document is at fault for each
+// problem want lists.
 func requireRejected(t *testing.T, err error, want string) {
 	t.Helper()
 
@@ -29384,8 +29419,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"4:10: $.arr[1]: expected integer, got string",
 			),
 		},
-		// The decoder fills an interface with any value, so no value
-		// below one is a problem.
+		// The decoder fills an interface with any value, so no value below
+		// one is a problem.
 		"values below an interface": {
 			decode: decodeAs[struct {
 				A any            `yaml:"a"`
@@ -29722,8 +29757,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"6:11: $.replicas: expected integer, got string",
 			),
 		},
-		// The decoder leaves out what the merge key brings in for a
-		// struct that ignores merge keys, so b is no problem.
+		// The decoder leaves out what the merge key brings in for a struct
+		// that ignores merge keys, so b is no problem.
 		"struct that ignores merge keys": {
 			decode: decodeAs[struct {
 				Defs *StrictBase   `yaml:"defs"`
@@ -29736,9 +29771,9 @@ func TestDocument_Decode_Problems(t *testing.T) {
 			),
 			want: "3:11: $.v.in.b: expected integer, got string",
 		},
-		// A struct reads each mapping of a sequence of sources, so a
-		// field that a source sets is a problem beside a field of the
-		// mapping itself.
+		// A struct reads each mapping of a sequence of sources, so a field
+		// that a source sets is a problem beside a field of the mapping
+		// itself.
 		"struct with a sequence of sources": {
 			decode: decodeAs[struct {
 				V strictInner `yaml:"v"`
@@ -29782,8 +29817,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 			),
 		},
 		// The decoder holds the value of an anchor and assigns it to the
-		// target of an alias that takes it, so the alias passes where
-		// the value alone does not decode.
+		// target of an alias that takes it, so the alias passes where the
+		// value alone does not decode.
 		"alias to a value the decoder assigns": {
 			decode: decodeAs[struct {
 				Defs any      `yaml:"defs"`
@@ -29799,15 +29834,15 @@ func TestDocument_Decode_Problems(t *testing.T) {
 			),
 			want: "4:4: $.n: expected integer, got string",
 		},
-		// The decoder rejects a tag that does not convert its value
-		// before it decodes any value, so the other values do not report.
+		// The decoder rejects a tag that does not convert its value before
+		// it decodes any value, so the other values do not report.
 		"tag that does not convert its value": {
 			decode: decodeAs[problemConfig](),
 			input:  "timeout: !!bool maybe\nreplicas: x\n",
 			want:   `1:17: $.timeout: cannot convert "maybe" to boolean`,
 		},
-		// The paths read from the root of the document, and a value that
-		// a merge key brings in from outside the scope reports the path
+		// The paths read from the root of the document, and a value that a
+		// merge key brings in from outside the scope reports the path
 		// inside it.
 		"scoped decode": {
 			decode: decodeAs[problemServer](),
@@ -29899,8 +29934,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 		t.Parallel()
 
 		// The decode fills the server over the port the caller set, so the
-		// check for a port passes. No second decode of the server into a new
-		// value runs that check without the port.
+		// check for a port passes. No second decode of the server into a
+		// new value runs that check without the port.
 		cfg := struct {
 			Server  problemPorted `yaml:"server"`
 			Timeout int           `yaml:"timeout"`
@@ -29932,8 +29967,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 	t.Run("many problems", func(t *testing.T) {
 		t.Parallel()
 
-		// The report holds every problem, and the message lists the first of
-		// them and counts the rest.
+		// The report holds every problem, and the message lists the first
+		// of them and counts the rest.
 		const servers = 500
 
 		_, err := yamltest.FirstDocument(t, "servers:\n"+strings.Repeat("  - port: http\n", servers)).
@@ -29974,8 +30009,8 @@ func TestDocument_Decode_Problems_Unmarshalers(t *testing.T) {
 		// The problems of the report, when a heading takes a row of want.
 		problems int
 	}{
-		// The unmarshaler reads pull as text, so the boolean field of
-		// the type is no problem, and its own error stays the report.
+		// The unmarshaler reads pull as text, so the boolean field of the
+		// type is no problem, and its own error stays the report.
 		"unmarshaler whose fields do not mirror the document": {
 			decode: decodeAs[problemImaged[problemImage]](),
 			input:  "image: {pull: always}\n",
@@ -29992,8 +30027,8 @@ func TestDocument_Decode_Problems_Unmarshalers(t *testing.T) {
 				"2:11: $.replicas: expected integer, got string",
 			),
 		},
-		// The unmarshaler names a field of its value, and the report
-		// holds the error at that field beside the other problem.
+		// The unmarshaler names a field of its value, and the report holds
+		// the error at that field beside the other problem.
 		"unmarshaler error at a path of its own beside a value": {
 			decode: decodeAs[struct {
 				Spans    []span `yaml:"spans"`
@@ -30048,8 +30083,8 @@ func TestDocument_Decode_Problems_Unmarshalers(t *testing.T) {
 			input:  withRepo,
 			want:   "1:11: $.replicas: expected integer, got string",
 		},
-		// The option names the type its function decodes, so the error
-		// of the function binds at the value, beside the other problem.
+		// The option names the type its function decodes, so the error of
+		// the function binds at the value, beside the other problem.
 		"custom unmarshaler function": {
 			decode: decodeAs[problemImaged[problemPulled]](custom),
 			input:  noRepo,
@@ -30086,8 +30121,8 @@ func TestDocument_Decode_Problems_Unmarshalers(t *testing.T) {
 				"2:26: $.image.pull: expected boolean, got string",
 			),
 		},
-		// The error of the unmarshaler keeps its wrapper and its
-		// sentinel beside the other problems.
+		// The error of the unmarshaler keeps its wrapper and its sentinel
+		// beside the other problems.
 		"unmarshaler that wraps a sentinel": {
 			decode: decodeAs[struct {
 				Server   problemWrapped `yaml:"server"`
@@ -30332,8 +30367,8 @@ func TestDocument_Decode_Problems_Unmarshalers(t *testing.T) {
 				"1:4: $.n: expected integer, got string",
 			),
 		},
-		// The decoder refuses a mapping or a sequence for a text type
-		// with no call of its method, so the decoder reports each one.
+		// The decoder refuses a mapping or a sequence for a text type with
+		// no call of its method, so the decoder reports each one.
 		"mappings and sequences in a text type": {
 			decode: decodeAs[struct {
 				Tiers []tier `yaml:"tiers"`
@@ -30850,8 +30885,8 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 	t.Run("rejection below an alias to a reference document", func(t *testing.T) {
 		t.Parallel()
 
-		// The path of the price enters the alias, so the rejection binds at
-		// the alias as a validator error at that path does.
+		// The path of the price enters the alias, so the rejection binds
+		// at the alias as a validator error at that path does.
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF("servers:", "  - *b", "  - {port: 2}"),
 			yamltest.References(stringtest.LinesLF("b: &b", "  name: a", "  port: bad")))
 
@@ -30877,9 +30912,9 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 	t.Run("rejection of an entry that a merge key brings in", func(t *testing.T) {
 		t.Parallel()
 
-		// The document cannot tell the port of the merge key from a port of
-		// the mapping, so the rejection binds at the alias of the merge key
-		// by its position, and its path names the port.
+		// The document cannot tell the port of the merge key from a port
+		// of the mapping, so the rejection binds at the alias of the merge
+		// key by its position, and its path names the port.
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF("servers:", "  - name: a", "    <<: *defaults"),
 			yamltest.References(references))
 
@@ -30906,8 +30941,8 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 		t.Parallel()
 
 		// The anchor named does not hold the key of the alias, so the
-		// decoder reads the alias that the mapping writes, and the rejection
-		// binds there as a validator error at its path does.
+		// decoder reads the alias that the mapping writes, and the
+		// rejection binds there as a validator error at its path does.
 		tcs := map[string]struct {
 			decode func(context.Context, *niceyaml.Node) error
 			input  string
@@ -31122,8 +31157,8 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 				),
 				want: "2:56: $.services.r.port: expected integer, got string",
 			},
-			// The server does not declare the note, so the decoder does not
-			// read the alias there.
+			// The server does not declare the note, so the decoder does
+			// not read the alias there.
 			"alias at a key that the type does not declare": {
 				decode: decodeAs[services](),
 				input: stringtest.LinesLF(
@@ -31132,8 +31167,8 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 				),
 				want: "2:51: $.services.r.port: expected integer, got string",
 			},
-			// The decoder reads each element by itself. It reports the entry
-			// of the first element and the merge key of the second.
+			// The decoder reads each element by itself. It reports the
+			// entry of the first element and the merge key of the second.
 			"merge key of a later element of a sequence": {
 				decode: decodeAs[map[string]map[string]problemServer](),
 				input:  stringtest.LinesLF("x:", "  <<: [{b: *defaults}, {<<: *pair}]"),
@@ -31174,10 +31209,10 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 			Services map[string]problemServer `yaml:"services"`
 		}
 
-		// The path names an entry that a merge key brings in as an entry of
-		// the mapping that holds the merge key, as a validator error at that
-		// path names it. It does not name the merge key or an index of the
-		// sequence there.
+		// The path names an entry that a merge key brings in as an entry
+		// of the mapping that holds the merge key, as a validator error at
+		// that path names it. It does not name the merge key or an index
+		// of the sequence there.
 		tcs := map[string]struct {
 			input string
 			want  string
@@ -31209,9 +31244,9 @@ func TestDocument_Decode_Problems_References(t *testing.T) {
 				near:  paths.Doc().Child("services"),
 				alias: "*pair",
 			},
-			// An entry of the mapping or of an earlier element takes the path
-			// through the merge, so the path goes through the merge key,
-			// which selects the alias.
+			// An entry of the mapping or of an earlier element takes the
+			// path through the merge, so the path goes through the merge
+			// key, which selects the alias.
 			"mapping that the document writes before an entry of the key": {
 				input: stringtest.LinesLF("services:", "  <<: {q: *defaults}", "  q: {port: 1}"),
 				want:  "2:11: $.services.<<.q.port: expected integer, got string",
@@ -31283,8 +31318,8 @@ func TestDocument_Decode_Problems_UnmarshalerCalls(t *testing.T) {
 				Replicas int             `yaml:"replicas"`
 			}](),
 		},
-		// The decoder calls the UnmarshalYAML method of the type and
-		// never its UnmarshalText method.
+		// The decoder calls the UnmarshalYAML method of the type and never
+		// its UnmarshalText method.
 		"unmarshaler with state and an UnmarshalText method": {
 			decode: decodeAs[struct {
 				Names    []problemUniqueText `yaml:"names"`
@@ -31324,8 +31359,8 @@ func TestDocument_Decode_Problems_UnmarshalerCalls(t *testing.T) {
 		})
 	}
 
-	// The decode calls the method once for each level, also for each
-	// level that the method rejects.
+	// The decode calls the method once for each level, also for each level
+	// that the method rejects.
 	t.Run("UnmarshalText method", func(t *testing.T) {
 		t.Parallel()
 
@@ -32081,8 +32116,8 @@ func (m *mirrored) UnmarshalYAML(unmarshal func(any) error) error {
 	return unmarshal((*plain)(m))
 }
 
-// prefixing decodes itself through a second type and puts text of its
-// own in front of the error, so no field below it reports that message.
+// prefixing decodes itself through a second type and puts text of its own
+// in front of the error, so no field below it reports that message.
 type prefixing struct {
 	Server tierServer
 }
@@ -32096,8 +32131,8 @@ func (p *prefixing) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// opaqueValue decodes itself from YAML bytes and rejects any that hold
-// the word bad, so its fields mirror nothing in the document.
+// opaqueValue decodes itself from YAML bytes and rejects any that hold the
+// word bad, so its fields mirror nothing in the document.
 type opaqueValue struct{}
 
 func (*opaqueValue) UnmarshalYAML(data []byte) error {
@@ -32128,8 +32163,8 @@ func (*jsonFielded) UnmarshalJSON([]byte) error {
 	return nil
 }
 
-// tierHolder decodes itself from text and holds a field that decodes
-// from text too, which the decoder never reads.
+// tierHolder decodes itself from text and holds a field that decodes from
+// text too, which the decoder never reads.
 type tierHolder struct {
 	Tier tier `yaml:"tier"`
 }
@@ -32212,16 +32247,16 @@ func (*spanNode) UnmarshalYAML(ast.Node) error {
 	return spanError()
 }
 
-// spanBytes decodes itself from YAML bytes and reports spanError for
-// every node.
+// spanBytes decodes itself from YAML bytes and reports spanError for every
+// node.
 type spanBytes struct{}
 
 func (*spanBytes) UnmarshalYAML(context.Context, []byte) error {
 	return spanError()
 }
 
-// spanMirror decodes itself through a second type with the same fields,
-// so the error of its span comes back as the span reported it.
+// spanMirror decodes itself through a second type with the same fields, so
+// the error of its span comes back as the span reported it.
 type spanMirror struct {
 	Name string `yaml:"name"`
 	Span span   `yaml:"span"`
@@ -32233,8 +32268,8 @@ func (m *spanMirror) UnmarshalYAML(unmarshal func(any) error) error {
 	return unmarshal((*plain)(m))
 }
 
-// spanWrapper decodes itself as [spanMirror] does and puts text of its
-// own in front of the error of its span.
+// spanWrapper decodes itself as [spanMirror] does and puts text of its own
+// in front of the error of its span.
 type spanWrapper struct {
 	Span span `yaml:"span"`
 }
@@ -32263,8 +32298,8 @@ func (r *spanRebaser) UnmarshalYAML(unmarshal func(any) error) error {
 	return niceyaml.Rebase(unmarshal((*plain)(r)), paths.Current().Child("span"))
 }
 
-// tierNamer decodes itself through a second type with the same fields
-// and names its tier in the error of that tier, at a path of its own.
+// tierNamer decodes itself through a second type with the same fields and
+// names its tier in the error of that tier, at a path of its own.
 type tierNamer struct {
 	Tier tier `yaml:"tier"`
 }
@@ -32291,8 +32326,8 @@ func (*reporting) UnmarshalYAML(ctx context.Context, _ func(any) error) error {
 	return err
 }
 
-// rebasing decodes itself through a second type with the same fields
-// and puts the error of its item under the path of that field itself.
+// rebasing decodes itself through a second type with the same fields and
+// puts the error of its item under the path of that field itself.
 type rebasing struct {
 	Item reporting `yaml:"item"`
 }
@@ -32330,8 +32365,8 @@ type tierConfig[T any] struct {
 	Tier T      `yaml:"tier"`
 }
 
-// wrappedTierWarnings decodes nothing, and its UnmarshalYAML method returns
-// two warnings under a heading of its own.
+// wrappedTierWarnings decodes nothing, and its UnmarshalYAML method
+// returns two warnings under a heading of its own.
 type wrappedTierWarnings struct{}
 
 func (*wrappedTierWarnings) UnmarshalYAML([]byte) error {
@@ -32363,8 +32398,8 @@ func (*summarizedTierWarnings) UnmarshalYAML([]byte) error {
 	)
 }
 
-// problemHours holds an integer that a document can define in an anchor
-// of another type.
+// problemHours holds an integer that a document can define in an anchor of
+// another type.
 type problemHours struct {
 	Open int `yaml:"open"`
 }
@@ -32377,8 +32412,8 @@ type rejectionServer struct {
 	Wide  uint16 `yaml:"wide"`
 }
 
-// rejectionConfig holds a field of each kind the go-yaml decoder rejects
-// a value for with a token of the source.
+// rejectionConfig holds a field of each kind the go-yaml decoder rejects a
+// value for with a token of the source.
 type rejectionConfig struct {
 	When    time.Time         `yaml:"when"`
 	Labels  map[string]string `yaml:"labels"`
@@ -33059,9 +33094,8 @@ func TestDocument_Decode_Rejection_GoYAMLError(t *testing.T) {
 	})
 }
 
-// requireSentinels checks that err matches each sentinel in want, and
-// none of the other sentinels a decode or the parse reports a problem
-// with.
+// requireSentinels checks that err matches each sentinel in want, and none
+// of the other sentinels a decode or the parse reports a problem with.
 func requireSentinels(t *testing.T, err error, want ...error) {
 	t.Helper()
 
@@ -33256,8 +33290,8 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 		require.ErrorAs(t, problem.Err, new(*yaml.UnexpectedNodeTypeError))
 	})
 
-	// A summary matches each label that one of its problems matches, and
-	// a problem matches no label but its own.
+	// A summary matches each label that one of its problems matches, and a
+	// problem matches no label but its own.
 	t.Run("several problems", func(t *testing.T) {
 		t.Parallel()
 
@@ -33307,8 +33341,8 @@ func TestDocument_Decode_Rejection_Scoped(t *testing.T) {
 		scope string
 		want  string
 	}{
-		// The path starts at `$`, so the scope of the Node does not go
-		// in front of it a second time.
+		// The path starts at `$`, so the scope of the Node does not go in
+		// front of it a second time.
 		"value inside the scope": {
 			scope: "$.servers[0]",
 			want:  "s.yaml:5:11: $.servers[0].port: expected integer, got string",
@@ -33336,8 +33370,8 @@ func TestDocument_Decode_Rejection_Scoped(t *testing.T) {
 
 			path := requireNamedPath(t, srcErr, tc.want)
 
-			// The error stays bound to the Node that decoded, and its
-			// path resolves from the root of the document.
+			// The error stays bound to the Node that decoded, and its path
+			// resolves from the root of the document.
 			assert.Same(t, scoped, yamltest.BoundNode(t, srcErr))
 			assert.Same(t, doc, yamltest.BoundDocument(t, srcErr))
 
@@ -33549,8 +33583,8 @@ func TestDocument_Decode_Rejection_Unselected(t *testing.T) {
 		// The document may hold the key twice, and a decode into a map
 		// reads every entry, so the decoder rejects the value of the
 		// second. A path through the key selects the third, so the error
-		// binds at the token the decoder reported, and the path names
-		// the value in the message.
+		// binds at the token the decoder reported, and the path names the
+		// value in the message.
 		doc := yamltest.FirstDocument(t, stringtest.LinesLF(
 			"name: 1",
 			"name: y",
@@ -33582,8 +33616,8 @@ func TestDocument_Decode_Rejection_Unselected(t *testing.T) {
 	t.Run("key with no name", func(t *testing.T) {
 		t.Parallel()
 
-		// An alias key that names no anchor has no name, so no path
-		// spells its entry and the rejection carries the position alone.
+		// An alias key that names no anchor has no name, so no path spells
+		// its entry and the rejection carries the position alone.
 		doc := yamltest.FirstDocument(t, "b: 2\n*nope : 1\n")
 
 		_, err := doc.Decode[map[string]int](t.Context())
@@ -34002,10 +34036,10 @@ func TestDocument_Decode_ConvertedNullAtRoot(t *testing.T) {
 
 	type inner struct{ A int }
 
-	// Each root is a tag over a null that the decoder converts. A struct, a
-	// map, a slice, or a pointer to one reads it as null, as it reads the
-	// same value below the root. The root carries a tag, so it leaves a
-	// filled target as it is.
+	// Each root is a tag over a null that the decoder converts. A struct,
+	// a map, a slice, or a pointer to one reads it as null, as it reads
+	// the same value below the root. The root carries a tag, so it leaves
+	// a filled target as it is.
 	tcs := map[string]struct {
 		input string
 		path  string
@@ -34172,10 +34206,10 @@ func TestDocument_Decode_TagOverAliasOfNullAtRoot(t *testing.T) {
 
 	type inner struct{ A int }
 
-	// Each root is a tag over an alias that reads a null, or an alias of an
-	// anchor that holds such a tag. Below the root, the decoder reads the
-	// same value as null. The root carries a tag, so it reads as a tagged
-	// null and leaves a filled target as it is.
+	// Each root is a tag over an alias that reads a null, or an alias of
+	// an anchor that holds such a tag. Below the root, the decoder reads
+	// the same value as null. The root carries a tag, so it reads as a
+	// tagged null and leaves a filled target as it is.
 	tcs := map[string]struct {
 		input string
 		path  string
@@ -34289,9 +34323,9 @@ func TestDocument_Decode_ConvertingTagOverAliasOfNullAtRoot(t *testing.T) {
 
 	type inner struct{ A int }
 
-	// Each root is a tag over an alias of a null, and the tag converts
-	// the null. A struct or a map reads the root as a tagged null and
-	// stays as it is, and an interface takes the converted value.
+	// Each root is a tag over an alias of a null, and the tag converts the
+	// null. A struct or a map reads the root as a tagged null and stays as
+	// it is, and an interface takes the converted value.
 	tcs := map[string]struct {
 		input string
 		want  any
@@ -34426,10 +34460,10 @@ func TestDocument_Decode_AliasInsideMergedReferenceAnchor(t *testing.T) {
 	t.Parallel()
 
 	// The anchor b of the reference document holds an alias to itself, and
-	// the anchor s is a sequence of an alias to b. The alias inside b reads
-	// as null where the document merges b, alone, in a sequence, or through
-	// s, and where it reads b through an alias. The alias limit refuses
-	// such a loop, so the Source turns the limit off.
+	// the anchor s is a sequence of an alias to b. The alias inside b
+	// reads as null where the document merges b, alone, in a sequence, or
+	// through s, and where it reads b through an alias. The alias limit
+	// refuses such a loop, so the Source turns the limit off.
 	ref := yamltest.References("b: &b {x: *b, y: 1}\ns: &s [*b]\n")
 	doc := yamltest.FirstDocument(t, "m: {<<: *b}\nn: {<<: [*b]}\np: *b\nq: {<<: *s}\n", ref,
 		niceyaml.WithAliasLimit(false))
@@ -35071,8 +35105,8 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 
 	// A type that reads text gets a colon alone on the line after each
 	// explicit key of a block mapping that the document writes without a
-	// colon. The text reads as the value that a decode of the document into
-	// any gives.
+	// colon. The text reads as the value that a decode of the document
+	// into any gives.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -35498,8 +35532,8 @@ func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets "null" in place of the empty key of a
-	// pair in a block mapping, at the column of its colon. Go-yaml reads
-	// a colon without a key on its line only at the start of the text. So
+	// pair in a block mapping, at the column of its colon. Go-yaml reads a
+	// colon without a key on its line only at the start of the text. So
 	// the test reads the text with go-yaml, and it checks that the text
 	// reads as the value that a decode of the document gives.
 	tcs := map[string]struct {
@@ -35563,10 +35597,10 @@ func TestDocument_Decode_TextOfEmptyKeyInFlowSequence(t *testing.T) {
 	// A type that reads text gets "null" in place of the empty key of a
 	// pair in a flow sequence, in the braces that the text writes around
 	// that pair. A value on a later line keeps its indent. Go-yaml refuses
-	// a colon right after the "[" or a "," of a flow sequence, and it reads
-	// a colon before a "," or a "]" as a scalar. So the test reads the text
-	// with go-yaml, and it checks that the text reads as the value that a
-	// decode of the document gives.
+	// a colon right after the "[" or a "," of a flow sequence, and it
+	// reads a colon before a "," or a "]" as a scalar. So the test reads
+	// the text with go-yaml, and it checks that the text reads as the
+	// value that a decode of the document gives.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -35716,11 +35750,11 @@ func TestDocument_Decode_TextOfEmptyKeyInFlowMapping(t *testing.T) {
 func TestDocument_Decode_TextOfExplicitKeyBeforeColonLine(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets the colon after an explicit key of a block
-	// mapping on the line where the document puts it, also after a flow
-	// collection or a quoted scalar. The text reads as the value that a
-	// decode of the document into any gives. The text "? [a]: 1" reads as a
-	// key that holds the mapping {[a]: 1}.
+	// A type that reads text gets the colon after an explicit key of a
+	// block mapping on the line where the document puts it, also after a
+	// flow collection or a quoted scalar. The text reads as the value that
+	// a decode of the document into any gives. The text "? [a]: 1" reads
+	// as a key that holds the mapping {[a]: 1}.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -35958,11 +35992,11 @@ func TestDocument_Decode_TextOfLineCommentOfValueBelowCommentLines(t *testing.T)
 func TestDocument_Decode_TextOfExplicitKeyEndOfLineBeforeColonLine(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets the colon after an explicit key of a block
-	// mapping at the column where the document puts it, also when a line
-	// comment, or spaces or a tab, end the line of the key. A colon at
-	// column 0 would end the mapping that nests the key, so go-yaml would
-	// refuse the text.
+	// A type that reads text gets the colon after an explicit key of a
+	// block mapping at the column where the document puts it, also when a
+	// line comment, or spaces or a tab, end the line of the key. A colon
+	// at column 0 would end the mapping that nests the key, so go-yaml
+	// would refuse the text.
 	tcs := map[string]string{
 		"comment in a sequence":           "v:\n  - ? k # d\n    : 1\n  - e\n",
 		"comment in a nested mapping":     "w:\n  v:\n    ? k # d\n    : 1\n  u: 2\n",
@@ -36811,14 +36845,14 @@ func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
 func TestDocument_Decode_TextOfNodeAfterAnchor(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets the node after an anchor, also for an alias
-	// of that anchor. The text keeps the indent of each line past the key or
-	// the dash before the anchor, also after a line comment. At the root, it
-	// keeps the indent past the anchor or past the first token of the node,
-	// whichever sits further left. So a nested node stays in its parent, and
-	// goccy's decoder reads each text as the document reads the value. The
-	// place names where the text sits: the value of "v", its first item, or
-	// the root.
+	// A type that reads text gets the node after an anchor, also for an
+	// alias of that anchor. The text keeps the indent of each line past
+	// the key or the dash before the anchor, also after a line comment. At
+	// the root, it keeps the indent past the anchor or past the first
+	// token of the node, whichever sits further left. So a nested node
+	// stays in its parent, and goccy's decoder reads each text as the
+	// document reads the value. The place names where the text sits: the
+	// value of "v", its first item, or the root.
 	tcs := map[string]struct {
 		input string
 		place string
@@ -38497,13 +38531,13 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAliasInExpandedChain(t *testing.
 func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets the line comment after an alias that
-	// the decoder writes out as its anchor. The comment follows the last
-	// line of the value of the anchor, or the header of a block scalar,
-	// the dash, or the colon before a block node. The line break of the
+	// A type that reads text gets the line comment after an alias that the
+	// decoder writes out as its anchor. The comment follows the last line
+	// of the value of the anchor, or the header of a block scalar, the
+	// dash, or the colon before a block node. The line break of the
 	// comment ends that line. An implicit key of a flow mapping sits on
-	// one line, so its alias leaves the comment out. The explicit key of
-	// a pair with a colon in a flow sequence keeps the comment, and the
+	// one line, so its alias leaves the comment out. The explicit key of a
+	// pair with a colon in a flow sequence keeps the comment, and the
 	// colon starts the next line inside the braces of the pair. Go-yaml
 	// reads the text as the document reads it.
 	tcs := map[string]struct {
@@ -39157,8 +39191,8 @@ func TestDocument_Decode_TextOfEmptySequenceTagItem(t *testing.T) {
 
 	// A type that reads the text of one item gets "[]" after a "!!seq" or
 	// "!!omap" tag without content, where the document reads an empty
-	// sequence. Go-yaml and niceyaml read the tag alone as a null. A tag at
-	// the end of the document holds a null, so its text keeps the tag
+	// sequence. Go-yaml and niceyaml read the tag alone as a null. A tag
+	// at the end of the document holds a null, so its text keeps the tag
 	// alone. When set, whole is the text of the collection under v.
 	tcs := map[string]struct {
 		input  string
@@ -39297,8 +39331,8 @@ func TestDocument_Decode_TextOfEmptySequenceTagItem(t *testing.T) {
 func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads one flow entry as text gets the default value of
-	// a secondary scalar tag after an anchor without content that follows
+	// A type that reads one flow entry as text gets the default value of a
+	// secondary scalar tag after an anchor without content that follows
 	// the tag. Niceyaml and go-yaml read the text as the document reads
 	// the entry. A row sets entry to read an entry other than the first of
 	// a flow sequence.
@@ -39575,8 +39609,8 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 func TestDocument_Decode_TextOfEmptyTagEntry(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads one flow entry as text gets the default value of
-	// a secondary scalar tag without content, also after an anchor before
+	// A type that reads one flow entry as text gets the default value of a
+	// secondary scalar tag without content, also after an anchor before
 	// the tag and in an explicit key. Niceyaml and go-yaml read the text
 	// as the document reads the entry.
 	tcs := map[string]struct {
@@ -40008,9 +40042,9 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 			want:  "? !!null\t&x\n: 1\n",
 		},
 		"string tag before an anchor of a block key": {
-			// The document reads the key as "", but go-yaml reads
-			// "? !!str\t&x" as a null key, so the text writes `""` after
-			// the anchor in place of the tag.
+			// The document reads the key as "", but go-yaml reads "?
+			// !!str\t&x" as a null key, so the text writes `""` after the
+			// anchor in place of the tag.
 			input: "v:\n  ? !!str\t&x\n  : 1\n",
 			want:  "? &x \"\"\n: 1\n",
 		},
@@ -40261,9 +40295,9 @@ func TestDocument_Decode_TextOfTabInPlainScalar(t *testing.T) {
 func TestDocument_Decode_TextOfTabAfterQuotedKey(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets a space for each tab between the
-	// closing quote of a quoted scalar and the next token on its line.
-	// Go-yaml refuses a tab between a quoted key and its colon.
+	// A type that reads text gets a space for each tab between the closing
+	// quote of a quoted scalar and the next token on its line. Go-yaml
+	// refuses a tab between a quoted key and its colon.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -40599,9 +40633,9 @@ func TestDocument_Decode_TextOfExplicitKeyLineCommentBelowCommentLine(t *testing
 	t.Parallel()
 
 	// A type that reads text gets the line comment of the node of an
-	// explicit key after the node when comment lines stand between the
-	// "?" and the node. The colon stays on its own line, and the text reads
-	// as the document reads. Go-yaml refuses a flow collection key, so the
+	// explicit key after the node when comment lines stand between the "?"
+	// and the node. The colon stays on its own line, and the text reads as
+	// the document reads. Go-yaml refuses a flow collection key, so the
 	// document rereads the text.
 	tcs := map[string]struct {
 		input string
@@ -40780,12 +40814,12 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 	// block mapping. A flow collection lets a line of the pair start left
 	// of the first token of the pair. The text moves such lines right, so
 	// that each starts past the column of that token. The lines before the
-	// colon and the lines after it keep their place relative to each other.
-	// The content of a block scalar with an indentation indicator starts at
-	// the indicator past that column. The line comment of an alias of such
-	// a scalar follows the indicator. Properties that end the line of the
-	// "?" move to the line of the node. Niceyaml and go-yaml read the text
-	// as the document reads the entry.
+	// colon and the lines after it keep their place relative to each
+	// other. The content of a block scalar with an indentation indicator
+	// starts at the indicator past that column. The line comment of an
+	// alias of such a scalar follows the indicator. Properties that end
+	// the line of the "?" move to the line of the node. Niceyaml and
+	// go-yaml read the text as the document reads the entry.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -41373,12 +41407,12 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 	// key before a block scalar. A type that reads text gets such a key as
 	// an implicit key, without its anchor and its str tag. An alias key
 	// writes the quoted scalar of its anchor. A key on several lines
-	// becomes a double-quoted key on one line. Each comment between the `?`
-	// and the key moves above the key, also a comment after the props. A
-	// comment between the key and the colon keeps the explicit key, and so
-	// does a value other than a block scalar. A key under another tag keeps
-	// its `?` and its props, and an empty comment follows it unless a
-	// comment stands before its colon. A "!!" tag outside the secondary
+	// becomes a double-quoted key on one line. Each comment between the
+	// `?` and the key moves above the key, also a comment after the props.
+	// A comment between the key and the colon keeps the explicit key, and
+	// so does a value other than a block scalar. A key under another tag
+	// keeps its `?` and its props, and an empty comment follows it unless
+	// a comment stands before its colon. A "!!" tag outside the secondary
 	// scalar tags takes its verbatim form. Go-yaml and an UnmarshalJSON
 	// method read the text as the document reads it.
 	tcs := map[string]struct {
@@ -41824,11 +41858,11 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 	// A compact collection on the line of the colon moves to the next line
 	// after its props. A key of a flow mapping keeps its `?`, and its
 	// comments move in front of the "<<". Go-yaml and an UnmarshalJSON
-	// method read the text as the document
-	// reads it. Go-yaml refuses an anchored merge key beside another entry
-	// of its mapping. So the rows of refused check the refusal of go-yaml
-	// in place of its reading. A "<<" string key keeps its explicit key,
-	// and an alias key of a "<<" string quotes the "<<".
+	// method read the text as the document reads it. Go-yaml refuses an
+	// anchored merge key beside another entry of its mapping. So the rows
+	// of refused check the refusal of go-yaml in place of its reading. A
+	// "<<" string key keeps its explicit key, and an alias key of a "<<"
+	// string quotes the "<<".
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -42134,14 +42168,14 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 	// block scalar, also with an anchor. A type that reads text gets such
 	// a key with a plain scalar under a `?`, with its tag and its anchor.
 	// A "!!" tag outside the secondary scalar tags takes its verbatim form
-	// there, because go-yaml refuses its shorthand under a `?`.
-	// Go-yaml refuses a quoted key under a `?` before a block scalar, so a
-	// quoted key under a str tag leaves out its props instead. A quoted key
-	// under another tag keeps its props under a `?`, because the tag changes
-	// how the key reads, and an empty comment follows it. Go-yaml reads a
+	// there, because go-yaml refuses its shorthand under a `?`. Go-yaml
+	// refuses a quoted key under a `?` before a block scalar, so a quoted
+	// key under a str tag leaves out its props instead. A quoted key under
+	// another tag keeps its props under a `?`, because the tag changes how
+	// the key reads, and an empty comment follows it. Go-yaml reads a
 	// collection tag on the line of the key of its mapping, and the key
-	// starts the next line at the column of the tag. Go-yaml and niceyaml's
-	// decoder read the text as the document reads it.
+	// starts the next line at the column of the tag. Go-yaml and
+	// niceyaml's decoder read the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -42415,8 +42449,8 @@ func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 
 	// A type that reads text gets "null" and a space before the line
 	// comment of an implicit key without a value in a flow mapping, and it
-	// gets that comment once. Go-yaml reads
-	// the text as the document reads it.
+	// gets that comment once. Go-yaml reads the text as the document reads
+	// it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -42519,9 +42553,9 @@ func TestDocument_Decode_TextOfFlowPlainKeyAboveColon(t *testing.T) {
 	// its colon. Go-yaml refuses a plain key whose colon sits on a later
 	// line, so a type that reads text gets the colon right after the key.
 	// A line comment of the key follows that colon, with the blanks before
-	// it. The value starts its line at the indent of the colon line.
-	// Other keys keep their layout, which go-yaml reads. A `<<` key keeps
-	// its layout too, because go-yaml reads "<<:" as a merge key, where the
+	// it. The value starts its line at the indent of the colon line. Other
+	// keys keep their layout, which go-yaml reads. A `<<` key keeps its
+	// layout too, because go-yaml reads "<<:" as a merge key, where the
 	// document reads the string key "<<". The text parses to the value of
 	// the node.
 	tcs := map[string]struct {
@@ -42981,9 +43015,9 @@ func TestDocument_Decode_TextOfFlowPlainScalarOnSeveralLines(t *testing.T) {
 	t.Parallel()
 
 	// In a flow collection, a type that reads text gets each plain scalar
-	// on several lines as a double-quoted scalar on one line, as in
-	// {a: "b c"}. The text keeps the document column of each later line,
-	// and go-yaml's scanner ends a plain scalar at a line that starts at or
+	// on several lines as a double-quoted scalar on one line, as in {a: "b
+	// c"}. The text keeps the document column of each later line, and
+	// go-yaml's scanner ends a plain scalar at a line that starts at or
 	// left of the last key or "?" that it read, also inside a flow
 	// collection. A plain scalar on several lines in a block collection
 	// and a quoted scalar keep their text. Go-yaml reads each text as the
@@ -43206,9 +43240,9 @@ func TestDocument_Decode_TextOfFlowKeyCommentAboveColon(t *testing.T) {
 	// end its line with a line comment, with the colon on a later line. A
 	// type that reads text gets the colon of a quoted key right after the
 	// key. The value starts the next line at the indent of the colon line.
-	// The colon of an explicit key keeps its line and its column.
-	// Under a block node, that line stays past the node. The text parses
-	// to the value of the node, and go-yaml reads it too.
+	// The colon of an explicit key keeps its line and its column. Under a
+	// block node, that line stays past the node. The text parses to the
+	// value of the node, and go-yaml reads it too.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -43340,8 +43374,8 @@ func TestDocument_Decode_TextOfFlowExplicitKeyComment(t *testing.T) {
 	}
 
 	// A type that reads text gets ": null" before the line comment of an
-	// explicit key in a flow collection that the document writes without
-	// a colon, on the line of the key, and it gets that comment once.
+	// explicit key in a flow collection that the document writes without a
+	// colon, on the line of the key, and it gets that comment once.
 	// Go-yaml reads the text as the document reads it.
 	tcs := map[string]struct {
 		input string
@@ -43582,9 +43616,9 @@ func TestDocument_Decode_TextOfFlowExplicitKeyEmptyAnchor(t *testing.T) {
 
 	// A type that reads text gets the default value of the tag of an
 	// explicit flow key that holds only a tag and an anchor without
-	// content, in either order. A key without a colon gets ": null"
-	// before its line comment, on the line of the key, and it gets that
-	// comment once. Go-yaml reads the text as the document reads it.
+	// content, in either order. A key without a colon gets ": null" before
+	// its line comment, on the line of the key, and it gets that comment
+	// once. Go-yaml reads the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -43875,9 +43909,10 @@ func TestDocument_Decode_ExplicitKeyAnchorAboveNodeEndsDocument(t *testing.T) {
 func TestNode_Decode_AnchorBeforeNodeReadsReference(t *testing.T) {
 	t.Parallel()
 
-	// The decode of a Node below the body reads the anchors of the document
-	// before the node that its aliases need. Such an anchor can hold an
-	// alias to a reference document, which the decode then reads too.
+	// The decode of a Node below the body reads the anchors of the
+	// document before the node that its aliases need. Such an anchor can
+	// hold an alias to a reference document, which the decode then reads
+	// too.
 	ref := "s2: &r2 a b\n"
 
 	tcs := map[string]struct {
@@ -43990,10 +44025,10 @@ func TestNode_Decode_AliasKeyOfTypedAnchor(t *testing.T) {
 	t.Parallel()
 
 	// An alias key takes the value that the decoder kept for its anchor. A
-	// field that the decoder decodes before the map keeps a value of its own
-	// type. A struct decodes its fields in the order that it declares them,
-	// so a field after the map leaves the key at the value of the anchor's
-	// text.
+	// field that the decoder decodes before the map keeps a value of its
+	// own type. A struct decodes its fields in the order that it declares
+	// them, so a field after the map leaves the key at the value of the
+	// anchor's text.
 	tcs := map[string]struct {
 		input  string
 		decode func(*testing.T, *niceyaml.Node) (any, error)
@@ -44071,8 +44106,7 @@ func TestDocument_Decode_TextOfHeadCommentBeforeFlowMapping(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets the comment lines above a flow mapping
-	// before its opening brace. A Source reads that text without an
-	// error.
+	// before its opening brace. A Source reads that text without an error.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -44336,8 +44370,8 @@ func TestDocument_Decode_TextOfCommentLineInFlowSequence(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets each comment line before a "," or the
-	// "]" of a flow sequence in its place. A Source reads that text without
-	// an error, and it decodes to the value of the input.
+	// "]" of a flow sequence in its place. A Source reads that text
+	// without an error, and it decodes to the value of the input.
 	tcs := map[string]struct {
 		input string
 		// The text of a Source that the input reads as a reference.
@@ -44561,9 +44595,9 @@ func TestDocument_Decode_TextOfLineCommentAfterFlowSequenceEntry(t *testing.T) {
 
 	// A type that reads text gets the line comment after the value of a
 	// flow sequence entry where the document puts it. That holds when
-	// comment lines stand above the value and when the value spans
-	// lines. A Source reads that text without an error, and it decodes
-	// to the value of the input.
+	// comment lines stand above the value and when the value spans lines.
+	// A Source reads that text without an error, and it decodes to the
+	// value of the input.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -45073,18 +45107,18 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 	// The node of each tag with a line comment in that anchor starts the
 	// line after the comment. Under the `?` of an explicit key, a scalar
 	// shares the line of its props, so the comment ends the line of the
-	// `?`. An implicit key sits on one line, so the text of an implicit key
-	// leaves the comment out. Go-yaml types a plain scalar by a custom tag
-	// only when the tag comes right before the scalar. The comment can end
-	// the line of such a tag above a plain scalar. The tag then goes right
-	// before the scalar, and an anchor of the scalar goes in the place of
-	// the tag. Go-yaml reads a verbatim tag and a tag of a named handle as
-	// a local tag. So the text writes the shorthand of a core tag in such
-	// a form, such as "!!str" for "!<tag:yaml.org,2002:str>", or for
-	// "!e!str" under a %TAG line that gives "!e!" the core prefix. That
-	// tag types its scalar in any place, so it stays above the scalar.
-	// Under a %TAG line that declares the "!!" handle, such a tag keeps
-	// its text. A str tag in such a form then moves before a plain
+	// `?`. An implicit key sits on one line, so the text of an implicit
+	// key leaves the comment out. Go-yaml types a plain scalar by a custom
+	// tag only when the tag comes right before the scalar. The comment can
+	// end the line of such a tag above a plain scalar. The tag then goes
+	// right before the scalar, and an anchor of the scalar goes in the
+	// place of the tag. Go-yaml reads a verbatim tag and a tag of a named
+	// handle as a local tag. So the text writes the shorthand of a core
+	// tag in such a form, such as "!!str" for "!<tag:yaml.org,2002:str>",
+	// or for "!e!str" under a %TAG line that gives "!e!" the core prefix.
+	// That tag types its scalar in any place, so it stays above the
+	// scalar. Under a %TAG line that declares the "!!" handle, such a tag
+	// keeps its text. A str tag in such a form then moves before a plain
 	// integer, float, boolean, or null too. Upstream marks the rows whose
 	// text go-yaml reads as the same value.
 	tcs := map[string]struct {
@@ -45410,7 +45444,8 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 			upstream: true,
 		},
 		"str tag without a value before a comment": {
-			// The text reads back as "", not as the text of a written null.
+			// The text reads back as "", not as the text of a written
+			// null.
 			input:    "v:\n  k: !!str # c\n",
 			want:     "k: \"\" # c\n",
 			upstream: true,
@@ -45683,17 +45718,17 @@ func TestDocument_Decode_TextOfNestedAnchorLineComment(t *testing.T) {
 func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets the anchor of a node in the place of
-	// its tag, and the tag in the place of the anchor, when the tag comes
+	// A type that reads text gets the anchor of a node in the place of its
+	// tag, and the tag in the place of the anchor, when the tag comes
 	// first in the input. Go-yaml refuses a collection tag before an
 	// anchor. An anchor without a node after a collection tag keeps the
 	// order of the input in a block collection, without "null". In a flow
 	// collection, a mapping or a set tag over such an anchor leaves the
 	// text, and "null" takes its place. A "!!seq" or "!!omap" tag over
-	// such an anchor writes "[]" after the tag, as the text of
-	// "[&x !!seq]" does. Under a %TAG line that gives the "!!" handle a
-	// custom prefix, the text leaves out such a tag in its verbatim form.
-	// It writes "[]" after the anchor there. Upstream marks the rows whose
+	// such an anchor writes "[]" after the tag, as the text of "[&x
+	// !!seq]" does. Under a %TAG line that gives the "!!" handle a custom
+	// prefix, the text leaves out such a tag in its verbatim form. It
+	// writes "[]" after the anchor there. Upstream marks the rows whose
 	// text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		input    string
@@ -45865,14 +45900,12 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			upstream: true,
 		},
 		"no node on an explicit block key under a sequence tag": {
-			// Go-yaml refuses an anchor on an explicit key without a
-			// node.
+			// Go-yaml refuses an anchor on an explicit key without a node.
 			input: "v:\n  ? !!seq &x\n  : c\n",
 			want:  "? !!seq &x\n: c\n",
 		},
 		"empty sequence on an explicit flow key": {
-			// Go-yaml refuses an anchor on an explicit key without a
-			// node.
+			// Go-yaml refuses an anchor on an explicit key without a node.
 			input: "v:\n  {? !!seq &x : c}\n",
 			want:  "{? &x !!seq : c}\n",
 		},
@@ -46030,10 +46063,10 @@ func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
 
 	// A type that reads text gets an anchor that follows a tag in the
 	// place of the tag, and the tag in the place of the anchor. The
-	// document types a scalar after a tag and an anchor by the tag. Go-yaml
-	// reads a local tag before an anchor as a tag without content, so it
-	// reads "!t &x 1" as the integer 1. Go-yaml reads the text as the
-	// document reads it.
+	// document types a scalar after a tag and an anchor by the tag.
+	// Go-yaml reads a local tag before an anchor as a tag without content,
+	// so it reads "!t &x 1" as the integer 1. Go-yaml reads the text as
+	// the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -46320,8 +46353,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				want: `3:7: $.tier: unknown tier "mid"`,
 			},
 			// The decoder reads no field of a struct from a mapping that
-			// holds a key it does not read as a string, so the tier under s
-			// reported nothing.
+			// holds a key it does not read as a string, so the tier under
+			// s reported nothing.
 			"field of a mapping with a key of another kind": {
 				input: "s: {1: a, tier: mid}\nt: mid\n",
 				decode: decodeAs[struct {
@@ -46346,9 +46379,9 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				want: `3:4: $.t: unknown tier "mid"`,
 			},
 			// A struct whose inline field reads the anchor of a merge key
-			// reads none of the entries the merge key brings in. That field
-			// takes the value the decoder holds for the anchor, so base
-			// decodes into its type.
+			// reads none of the entries the merge key brings in. That
+			// field takes the value the decoder holds for the anchor, so
+			// base decodes into its type.
 			"field a merge brings in to a struct that ignores merges": {
 				input: stringtest.LinesLF(
 					"base: &base {tier: mid}",
@@ -46507,8 +46540,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				}](),
 				want: `1:22: $.servers[1].timeout: time: invalid duration "soon"`,
 			},
-			// The alias of the merge key stands for the entry that it brings
-			// in, as for a value at an alias.
+			// The alias of the merge key stands for the entry that it
+			// brings in, as for a value at an alias.
 			"value that a merge key brings in from a reference document": {
 				input:  "main: {<<: *api, name: main}\n",
 				source: []niceyaml.SourceOption{yamltest.References("api: &api {timeout: soon}\n")},
@@ -46518,7 +46551,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				want: `1:12: $.main.timeout: time: invalid duration "soon"`,
 			},
 			// The decode reads the value of the anchor in place of the
-			// alias, so the UnmarshalText method gets the text of the value.
+			// alias, so the UnmarshalText method gets the text of the
+			// value.
 			"text unmarshaler at a scoped alias to a reference document": {
 				input:  "name: api\ntier: *mid\n",
 				source: []niceyaml.SourceOption{yamltest.References("mid: &mid mid\n")},
@@ -46662,8 +46696,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 			input  string
 			want   string
 		}{
-			// The fields of the value mirror nothing, so the error binds at
-			// the mapping the decode reads.
+			// The fields of the value mirror nothing, so the error binds
+			// at the mapping the decode reads.
 			"mapping the decode reads": {
 				input:  "a: 1\nb: bad\n",
 				decode: decodeAs[opaqueValue](),
@@ -46687,8 +46721,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				},
 				want: "2:4: $.b: unmarshaler rejected the value",
 			},
-			// The unmarshaler panics at a second call, and the decode calls
-			// it once.
+			// The unmarshaler panics at a second call, and the decode
+			// calls it once.
 			"unmarshaler that panics at a second call": {
 				input: "a: 1\nv: x\n",
 				decode: func(ctx context.Context, dd *niceyaml.Node) error {
@@ -46823,8 +46857,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 		}
 	})
 
-	// The decoder stops at the first problem and reads no value past it, so
-	// each warning that an unmarshaler returns fails the decode.
+	// The decoder stops at the first problem and reads no value past it,
+	// so each warning that an unmarshaler returns fails the decode.
 	t.Run("reports each warning that an unmarshaler returns as an error", func(t *testing.T) {
 		t.Parallel()
 
@@ -47140,8 +47174,8 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 	})
 
 	// An error that heads several problems names no place itself. The
-	// places of its problems tell the error a value rebased from the
-	// error of its field, so each path goes under the value once.
+	// places of its problems tell the error a value rebased from the error
+	// of its field, so each path goes under the value once.
 	t.Run("puts the problems a value rebased under that value once", func(t *testing.T) {
 		t.Parallel()
 
@@ -47262,8 +47296,9 @@ type anyText struct {
 func TestDocument_Decode_TextUnderTagDirective(t *testing.T) {
 	t.Parallel()
 
-	// The text that a value that reads text gets starts with the %TAG lines
-	// of its document, so each tag in it reads as the document reads it.
+	// The text that a value that reads text gets starts with the %TAG
+	// lines of its document, so each tag in it reads as the document reads
+	// it.
 	const directive = "%TAG !! tag:a,2000:\n---\n"
 
 	customAny := niceyaml.OverrideTypeRules(
@@ -47412,10 +47447,11 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	t.Parallel()
 
 	// Under a "%TAG !!" directive with a custom prefix, a "!!" tag without
-	// content on an explicit key reads as the key "". The text that a value
-	// that reads text gets writes `""` after such a tag, with an anchor of
-	// the key before the tag. An alias of such a key writes the same props
-	// and `""`. Go-yaml reads that text as the document reads it.
+	// content on an explicit key reads as the key "". The text that a
+	// value that reads text gets writes `""` after such a tag, with an
+	// anchor of the key before the tag. An alias of such a key writes the
+	// same props and `""`. Go-yaml reads that text as the document reads
+	// it.
 	//
 	// Go-yaml reads the token after such a tag as its string, and its
 	// parser panics when no token follows the tag in the key. It also
@@ -47655,10 +47691,10 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 	// the text keeps that tag. In block context, the text writes
 	// "!<tag:yaml.org,2002:str>" as "!!str", and so it does for "!e!str"
 	// under a %TAG line that gives "!e!" the core prefix. So such a key
-	// keeps that tag too. Go-yaml refuses a key with an anchor and
-	// without content, so such a key under any string tag gets `""` after
-	// its anchor. An alias of the anchor gets `""` too, also when it is
-	// the whole text and the tag stands before the anchor.
+	// keeps that tag too. Go-yaml refuses a key with an anchor and without
+	// content, so such a key under any string tag gets `""` after its
+	// anchor. An alias of the anchor gets `""` too, also when it is the
+	// whole text and the tag stands before the anchor.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -47797,8 +47833,8 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 	// it reads in flow style. A null in that collection under a tag that
 	// makes the decoder read it as "" gets `""` in place of the tag, after
 	// its anchor. Such tags are the string tag in each spelling, and a
-	// "!!" tag under a %TAG line with a custom prefix. Go-yaml reads "null"
-	// as a null, and the key "null" as the string "null".
+	// "!!" tag under a %TAG line with a custom prefix. Go-yaml reads
+	// "null" as a null, and the key "null" as the string "null".
 	const custom = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -47904,8 +47940,8 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	// write "null" in place of the tag of the anchor, as in "[null]".
 	// Inside a flow collection, the text writes `""` in place of such a
 	// tag too, also on an explicit key in a flow sequence. Go-yaml's
-	// scanner ends a tag at the "," of "tag:yaml.org,2002:str" there, so it
-	// refuses the tag.
+	// scanner ends a tag at the "," of "tag:yaml.org,2002:str" there, so
+	// it refuses the tag.
 	const str = "!<tag:yaml.org,2002:str>"
 
 	tcs := map[string]struct {
@@ -48124,9 +48160,9 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 
 	// A type that reads text gets the shorthand of a verbatim core tag,
 	// such as "!!int" for "!<tag:yaml.org,2002:int>". Go-yaml reads a
-	// verbatim tag as a local tag, so it reads the verbatim text of
-	// "a: !<tag:yaml.org,2002:int> 3" as {a: "3"}. Go-yaml's scanner ends
-	// a tag at a "," inside a flow collection, also inside the "<>" of a
+	// verbatim tag as a local tag, so it reads the verbatim text of "a:
+	// !<tag:yaml.org,2002:int> 3" as {a: "3"}. Go-yaml's scanner ends a
+	// tag at a "," inside a flow collection, also inside the "<>" of a
 	// verbatim tag. So it refuses the verbatim tag there. Under a %TAG
 	// line that declares the "!!" handle, the shorthand names another tag.
 	// So the tag keeps its text there. Inside a flow collection, go-yaml
@@ -48137,17 +48173,16 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	// scalar, a str tag without content on a key keeps the tag alone, also
 	// after an anchor, and the text leaves out the anchor. Go-yaml refuses
 	// every key with an anchor and a scalar before a block scalar, as in
-	// "&x a: |", so a key with content goes under a `?` there, as in
-	// "? &x !!str a\n: |". The text of an alias of the anchor in
-	// "!!str &x : |" stands in a value, and it writes `""` after the tag,
-	// as in "&x !!str \"\"". Inside a flow collection, a verbatim tag
-	// outside the core schema with a "," takes the shorthand of a handle
-	// that a %TAG line of the text declares, as in "[!t1!2000:x foo]" when
-	// the line gives "!t1!" the prefix "tag:example.com,". Go-yaml refuses
-	// a text with more than one directive line. So in a document with a
-	// %TAG line, the tag keeps
-	// its text, and go-yaml refuses the text. A row sets refused for such
-	// a text.
+	// "&x a: |", so a key with content goes under a `?` there, as in "? &x
+	// !!str a\n: |". The text of an alias of the anchor in "!!str &x : |"
+	// stands in a value, and it writes `""` after the tag, as in "&x !!str
+	// \"\"". Inside a flow collection, a verbatim tag outside the core
+	// schema with a "," takes the shorthand of a handle that a %TAG line
+	// of the text declares, as in "[!t1!2000:x foo]" when the line gives
+	// "!t1!" the prefix "tag:example.com,". Go-yaml refuses a text with
+	// more than one directive line. So in a document with a %TAG line, the
+	// tag keeps its text, and go-yaml refuses the text. A row sets refused
+	// for such a text.
 	const (
 		str = "!<tag:yaml.org,2002:str>"
 		num = "!<tag:yaml.org,2002:int>"
@@ -48535,20 +48570,20 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml refuses an implicit key with an anchor and a scalar before
-	// a block scalar, as in "&x a: |\n  x\n". So the text that a type
-	// that reads text gets leaves out the anchor of such a key. The text
-	// writes each alias of the anchor as the node of the anchor, so no
-	// alias in the text names the anchor. A key without content after a
-	// custom tag and an anchor, as in "!t &x : |", becomes "null" too.
-	// Under a "%TAG !!" directive with a custom prefix, such a key after a
-	// "!!" tag becomes `""`, which the decoder reads as the key.
-	// Go-yaml also refuses such a key with a tag, as in "&x !!str a: |".
-	// It refuses a tag on the key without an anchor too, as in
-	// "!!str a: |". It reads such a key under a `?`, so the text writes a
-	// tagged key with a plain scalar there, and the key keeps its anchor,
-	// as in "? &x !!str a\n: |". A row sets decoded when niceyaml's
-	// decoder also reads the text as the document does.
+	// Go-yaml refuses an implicit key with an anchor and a scalar before a
+	// block scalar, as in "&x a: |\n  x\n". So the text that a type that
+	// reads text gets leaves out the anchor of such a key. The text writes
+	// each alias of the anchor as the node of the anchor, so no alias in
+	// the text names the anchor. A key without content after a custom tag
+	// and an anchor, as in "!t &x : |", becomes "null" too. Under a "%TAG
+	// !!" directive with a custom prefix, such a key after a "!!" tag
+	// becomes `""`, which the decoder reads as the key. Go-yaml also
+	// refuses such a key with a tag, as in "&x !!str a: |". It refuses a
+	// tag on the key without an anchor too, as in "!!str a: |". It reads
+	// such a key under a `?`, so the text writes a tagged key with a plain
+	// scalar there, and the key keeps its anchor, as in "? &x !!str a\n:
+	// |". A row sets decoded when niceyaml's decoder also reads the text
+	// as the document does.
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -48855,8 +48890,8 @@ func TestDocument_Decode_TextOfCoreTagUnderNamedHandle(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets the "!!" shorthand of a tag whose handle
-	// a %TAG line gives the prefix of the YAML core schema, such as "!!int"
-	// for "!e!int" when the line gives "!e!" the prefix
+	// a %TAG line gives the prefix of the YAML core schema, such as
+	// "!!int" for "!e!int" when the line gives "!e!" the prefix
 	// "tag:yaml.org,2002:". The text keeps the %TAG line. Go-yaml reads a
 	// tag of a named handle as a local tag, so it reads "a: !e!int 3" as
 	// {a: "3"}. A tag of a handle with another prefix keeps its text.
@@ -49053,9 +49088,9 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	t.Parallel()
 
 	// Under a "%TAG !!" directive with a custom prefix, a "!!" tag without
-	// content reads as the string "". The text that a value that reads text
-	// gets writes `""` after such a tag, with an anchor of the node before
-	// the tag. Go-yaml reads that text as the document reads it.
+	// content reads as the string "". The text that a value that reads
+	// text gets writes `""` after such a tag, with an anchor of the node
+	// before the tag. Go-yaml reads that text as the document reads it.
 	//
 	// Go-yaml reads the token after such a tag as its string, and its
 	// parser panics when no token follows the tag. It refuses a tag that
@@ -49388,9 +49423,9 @@ func TestDocument_Decode_WrittenNullUnderStringTag(t *testing.T) {
 	}
 
 	// A written null under "!!str" is a string for every target, so a
-	// mapping or a sequence target refuses it, as it refuses "!!str ''".
-	// A null that the document leaves out under the tag leaves such a
-	// target at its start.
+	// mapping or a sequence target refuses it, as it refuses "!!str ''". A
+	// null that the document leaves out under the tag leaves such a target
+	// at its start.
 	type (
 		mapField struct{ K map[string]int }
 		seqField struct{ K []int }
@@ -49447,9 +49482,9 @@ func TestDocument_Decode_WrittenNullUnderStringTag(t *testing.T) {
 func TestDocument_Decode_AliasOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
-	// An alias of an anchor that comes after a tag reads the node with
-	// the tag, as an alias of an anchor before the tag does. So q reads
-	// as p does.
+	// An alias of an anchor that comes after a tag reads the node with the
+	// tag, as an alias of an anchor before the tag does. So q reads as p
+	// does.
 	tcs := map[string]struct {
 		want  any
 		input string
@@ -49680,8 +49715,8 @@ func TestDocument_Decode_AliasOfMergedTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
 	// An anchor that a merge key's value defines after a tag binds its
-	// aliases to the tag, as an anchor before the tag does. So "!!str"
-	// on the merged mapping fails at the merge key.
+	// aliases to the tag, as an anchor before the tag does. So "!!str" on
+	// the merged mapping fails at the merge key.
 	tcs := map[string]struct {
 		input string
 		err   string
@@ -49942,13 +49977,13 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets the default value of a secondary scalar
-	// tag after the tag, when an implicit block key holds only that tag and
-	// its colon follows on the same line. Go-yaml refuses the bare tag of
-	// such a key before another pair, as in "!!int : 1\nb: 2". A key before
-	// a block scalar keeps the bare tag, with or without a comment, because
-	// go-yaml refuses a tag with content there, as in "!!int 0 : |". A key
-	// with an anchor keeps the bare tag before a block scalar as well, and
-	// the text leaves out the anchor, because go-yaml refuses
+	// tag after the tag, when an implicit block key holds only that tag
+	// and its colon follows on the same line. Go-yaml refuses the bare tag
+	// of such a key before another pair, as in "!!int : 1\nb: 2". A key
+	// before a block scalar keeps the bare tag, with or without a comment,
+	// because go-yaml refuses a tag with content there, as in "!!int 0 :
+	// |". A key with an anchor keeps the bare tag before a block scalar as
+	// well, and the text leaves out the anchor, because go-yaml refuses
 	// "&x !!int 0 : |". A key with an anchor and content goes under a `?`
 	// before a block scalar, as in "? &x !!int 1\n: |". Go-yaml and
 	// niceyaml's decoder read each text as the document does.
@@ -50122,12 +50157,12 @@ func TestDocument_Decode_TextOfSecondaryTagKeyBeforeColon(t *testing.T) {
 func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets the indent of the colon of the empty
-	// key of a block mapping whose tag stands on a line above that colon.
-	// The text writes the key as null, as it does for a mapping whose
-	// anchor stands there, and it reads back as the value of the node.
-	// Under a %TAG directive of the "!!" handle, go-yaml reads the token
-	// after any tag as its string, so the text leaves out the tag.
+	// A type that reads text gets the indent of the colon of the empty key
+	// of a block mapping whose tag stands on a line above that colon. The
+	// text writes the key as null, as it does for a mapping whose anchor
+	// stands there, and it reads back as the value of the node. Under a
+	// %TAG directive of the "!!" handle, go-yaml reads the token after any
+	// tag as its string, so the text leaves out the tag.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -50356,11 +50391,11 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 	// value of the node in go-yaml and in niceyaml's decoder. Inside a
 	// flow collection, a "!!" tag keeps its text when its verbatim form
 	// holds a ",". Go-yaml refuses that text, where goYAMLRefuses is set.
-	// Go-yaml reads a block scalar under a core tag other than "!!str"
-	// as its indicator, and a plain scalar under the verbatim binary tag
-	// as its text, where goYAMLReads holds what it reads. The decoder
-	// reads an alias of binary data under a "!!" tag as the bytes, so the
-	// text leaves out that tag.
+	// Go-yaml reads a block scalar under a core tag other than "!!str" as
+	// its indicator, and a plain scalar under the verbatim binary tag as
+	// its text, where goYAMLReads holds what it reads. The decoder reads
+	// an alias of binary data under a "!!" tag as the bytes, so the text
+	// leaves out that tag.
 	const directive = "%TAG !! tag:x,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -50784,13 +50819,13 @@ func TestDocument_Decode_TextOfCustomTagKeyBeforeColon(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets a block mapping key that holds only a
-	// custom tag right before its colon on one line as an explicit key, with
-	// a `?` before the tag. Go-yaml refuses the bare tag of such a key in
-	// every layout, as in "!t : 1" and "!t : 1\nc: 3". The colon starts the
-	// next line at the column of the tag, and the lines of the value keep
-	// their columns. An anchor before the tag drops out of the text, and
-	// each alias of it in the text becomes "null". A key with
-	// an anchor after the tag and a key under a "%TAG !!" directive do not
+	// custom tag right before its colon on one line as an explicit key,
+	// with a `?` before the tag. Go-yaml refuses the bare tag of such a
+	// key in every layout, as in "!t : 1" and "!t : 1\nc: 3". The colon
+	// starts the next line at the column of the tag, and the lines of the
+	// value keep their columns. An anchor before the tag drops out of the
+	// text, and each alias of it in the text becomes "null". A key with an
+	// anchor after the tag and a key under a "%TAG !!" directive do not
 	// take a `?`. The first becomes "&x null", and under the directive the
 	// tag gives way to "null". Go-yaml and niceyaml's decoder read each
 	// text as the document reads the value.
@@ -50979,15 +51014,15 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// A type that reads text gets an alias under a tag outside the
 	// secondary scalar tags without the tag. The decoder reads such an
 	// alias as if the tag were not there, so it reads "c: !u *x" with the
-	// value of the anchor. Go-yaml and niceyaml's decoder read "c: !u 1" as
-	// the string "1" and "c: !u null" as the string "null". The line
+	// value of the anchor. Go-yaml and niceyaml's decoder read "c: !u 1"
+	// as the string "1" and "c: !u null" as the string "null". The line
 	// comment of the tag stays. A secondary scalar tag, such as "!!str",
 	// converts the value of the alias, so it stays. When the anchor holds
 	// a tag of its own, such a tag takes the place of the props of the
-	// anchor, because go-yaml and the decoder refuse two tags on one
-	// node. So does a "!!" tag of a "%TAG !!" directive with a custom
-	// prefix on a scalar, under which the decoder reads the value as a
-	// string. Go-yaml refuses such a tag before a scalar unless it names a
+	// anchor, because go-yaml and the decoder refuse two tags on one node.
+	// So does a "!!" tag of a "%TAG !!" directive with a custom prefix on
+	// a scalar, under which the decoder reads the value as a string.
+	// Go-yaml refuses such a tag before a scalar unless it names a
 	// secondary scalar tag, so the text writes it in its verbatim form.
 	// The decoder reads a collection under such a tag as the collection,
 	// and go-yaml refuses the tag there, so the text leaves it out. After
@@ -51421,10 +51456,10 @@ func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {
 	// under "!!str" double-quoted when the text of the scalar differs from
 	// the string of its value. The decoder reads such a scalar as the text
 	// that the document writes, as in "0x10". Go-yaml resolves the plain
-	// scalar first, so it reads "!!str 0x10" as "16", and it reads
-	// "!!str \"0x10\"" as "0x10". A scalar whose text is the string of
-	// its value keeps its text. Go-yaml and niceyaml's decoder read each
-	// text as the document reads the value.
+	// scalar first, so it reads "!!str 0x10" as "16", and it reads "!!str
+	// \"0x10\"" as "0x10". A scalar whose text is the string of its value
+	// keeps its text. Go-yaml and niceyaml's decoder read each text as the
+	// document reads the value.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -51878,12 +51913,12 @@ func TestDocument_Decode_TextOfFlowKeyWithoutColonLineBreak(t *testing.T) {
 	// the start of the next line, where a reader that checks the indent of
 	// a flow collection refuses it under a block node. The text reads back
 	// as the node, and go-yaml reads it too. A plain "<<" key, alone or
-	// under an anchor, keeps its line break, because on the line of the key
-	// the colon makes it a merge key. Its colon takes the indent of the
-	// token after the key, also when a blank or a line comment ends the
-	// line of the key. Go-yaml refuses the text of a "<<" key without an
-	// anchor. A key whose anchor or tag writes its line comment keeps that
-	// comment on its line too, also when the key spans lines, and its
+	// under an anchor, keeps its line break, because on the line of the
+	// key the colon makes it a merge key. Its colon takes the indent of
+	// the token after the key, also when a blank or a line comment ends
+	// the line of the key. Go-yaml refuses the text of a "<<" key without
+	// an anchor. A key whose anchor or tag writes its line comment keeps
+	// that comment on its line too, also when the key spans lines, and its
 	// colon takes the same indent. A "!!seq" or "!!omap" tag before an
 	// anchor without content writes "[]" before the colon, so the key
 	// reads as an empty sequence and not as a null. A comment after the
@@ -52394,8 +52429,8 @@ func TestDocument_Decode_TextOfCommentLineBeforeFlowMappingKey(t *testing.T) {
 
 	// The parser refuses a comment line where a flow mapping expects a
 	// key. So niceyaml leaves the line out of the tokens that the parser
-	// reads. A type that reads text gets each such line in its place, where
-	// go-yaml writes an empty line. The text reads back as the node.
+	// reads. A type that reads text gets each such line in its place,
+	// where go-yaml writes an empty line. The text reads back as the node.
 	tcs := map[string]struct {
 		input string
 		want  string

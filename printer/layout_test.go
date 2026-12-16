@@ -351,8 +351,8 @@ func TestPrinter_Layout(t *testing.T) {
 		assert.Equal(t, []int{6, 2}, layoutRows(t, l))
 
 		// The layout speaks in the indices of the content, as the view
-		// does, so line 2 of the content starts after the six rows of
-		// line 0 and line 1, which the slice dropped, takes no rows.
+		// does, so line 2 of the content starts after the six rows of line
+		// 0 and line 1, which the slice dropped, takes no rows.
 		assert.Equal(t, 0, lineStart(t, l, 0))
 		assert.Equal(t, 6, lineStart(t, l, 2))
 		assert.Equal(t, 6, l.LineRows(0))
@@ -505,8 +505,8 @@ func TestPrinter_Layout_LineLead(t *testing.T) {
 	t.Parallel()
 
 	// The content wraps to 12 cells. The second line has two annotation
-	// rows above its first content row. The third has one above its
-	// second wrapped row, which is not a lead.
+	// rows above its first content row. The third has one above its second
+	// wrapped row, which is not a lead.
 	view := niceyaml.NewSourceFromString(stringtest.LinesLF(
 		"a: 1",
 		"b: one two three",
@@ -680,8 +680,8 @@ func TestPrinter_Layout_GutterWidth(t *testing.T) {
 
 			assert.Equal(t, tc.want, got)
 
-			// Every rendered row starts with a gutter of that width, so the
-			// first row is at least that wide.
+			// Every rendered row starts with a gutter of that width, so
+			// the first row is at least that wide.
 			if tc.view.Count() > 0 {
 				first, _, _ := strings.Cut(p.Print(tc.view), "\n")
 				assert.GreaterOrEqual(t, lipgloss.Width(first), got)
@@ -735,8 +735,8 @@ func TestPrinter_Layout_Width(t *testing.T) {
 			view: annotated,
 			want: 27,
 		},
-		// The style pads the annotation row past the content, and the layout
-		// measures that row styled, as Print renders it.
+		// The style pads the annotation row past the content, and the
+		// layout measures that row styled, as Print renders it.
 		"annotation row its style pads": {
 			view: noted,
 			opts: []printer.Option{printer.WithStyles(style.New(
@@ -866,8 +866,8 @@ func TestPrinter_Layout_MultiLineAnnotation(t *testing.T) {
 func TestPrinter_Layout_StyledAnnotationRows(t *testing.T) {
 	t.Parallel()
 
-	// A style with a width, vertical padding, a margin, or a border lays an
-	// annotation out over more rows than the wrap gives it. The layout
+	// A style with a width, vertical padding, a margin, or a border lays
+	// an annotation out over more rows than the wrap gives it. The layout
 	// counts and measures those rows as Print writes them, and Print puts
 	// the gutter on each of them.
 	tcs := map[string]struct {
@@ -1776,9 +1776,8 @@ func TestPrinter_Layout_PositionAt_Inverse(t *testing.T) {
 			view = view.Clip(tc.clip)
 			l := tc.printer.Layout(view)
 
-			// Every position a cell gives sits on that row, at that
-			// cell or in the cells before it that its cluster or its
-			// run takes.
+			// Every position a cell gives sits on that row, at that cell
+			// or in the cells before it that its cluster or its run takes.
 			var hits int
 
 			for row := range l.Rows() {
@@ -1797,9 +1796,9 @@ func TestPrinter_Layout_PositionAt_Inverse(t *testing.T) {
 
 			assert.Positive(t, hits)
 
-			// The cell of every rune a row shows gives back a column
-			// that takes the same cell: the one where the cluster of the
-			// rune starts, or the next one when the rune has no width.
+			// The cell of every rune a row shows gives back a column that
+			// takes the same cell: the one where the cluster of the rune
+			// starts, or the next one when the rune has no width.
 			for i, ln := range view.All() {
 				for col, r := range ln.Runes() {
 					if r == '\n' {
@@ -1812,9 +1811,9 @@ func TestPrinter_Layout_PositionAt_Inverse(t *testing.T) {
 
 					got, ok := l.PositionAt(row, cell)
 					if !ok {
-						// Only a space the wrapper dropped at a break and a
-						// column a clipped line leaves out take no cell. A
-						// tab that a tab width draws as spaces is such a
+						// Only a space the wrapper dropped at a break and
+						// a column a clipped line leaves out take no cell.
+						// A tab that a tab width draws as spaces is such a
 						// space.
 						if !clipped(view, pos) {
 							dropped := r == ' ' || r == '\t' && tc.printer.TabWidth() > 0

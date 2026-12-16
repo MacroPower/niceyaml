@@ -27,9 +27,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// TestRootCmdProfileFlags checks that each profile flag writes its profile.
-// It also checks that a run samples blocking events only when it writes a
-// block profile, and contention events only when it writes a mutex profile.
+// TestRootCmdProfileFlags checks that each profile flag writes its
+// profile. It also checks that a run samples blocking events only when it
+// writes a block profile, and contention events only when it writes a
+// mutex profile.
 //
 // The profiler configures process-wide runtime settings, so these tests do
 // not run in parallel.
@@ -63,7 +64,8 @@ func TestRootCmdProfileFlags(t *testing.T) {
 
 			yamlPath := yamltest.WriteFile(t, dir, "doc.yaml", "name: a\n")
 
-			// An explicit schema keeps validate from fetching the SchemaStore catalog.
+			// An explicit schema keeps validate from fetching the
+			// SchemaStore catalog.
 			schemaPath := yamltest.WriteFile(t, dir, "schema.json", `{"type": "object"}`)
 
 			profilePath := filepath.Join(dir, "out.prof")
@@ -84,16 +86,16 @@ func TestRootCmdProfileFlags(t *testing.T) {
 			// current fraction and keeps it.
 			gotMutex := runtime.SetMutexProfileFraction(-1)
 
-			// The runtime offers no getter for the block profile rate, so the
-			// test waits on a channel once and checks whether the block
-			// profile counted the wait. At rate 0 the runtime records no
-			// blocking events.
+			// The runtime offers no getter for the block profile rate, so
+			// the test waits on a channel once and checks whether the
+			// block profile counted the wait. At rate 0 the runtime
+			// records no blocking events.
 			before := blockEvents()
 
 			// The runtime counts the wait only if the receive parks. In a
 			// synctest bubble the sleep ends only once every goroutine in
-			// the bubble has durably blocked, so done closes only after the
-			// receive has parked on it.
+			// the bubble has durably blocked, so done closes only after
+			// the receive has parked on it.
 			synctest.Test(t, func(*testing.T) {
 				done := make(chan struct{})
 				go func() {
@@ -301,8 +303,8 @@ func TestExitCode(t *testing.T) {
 }
 
 // TestRootCmdStopWithoutStart covers a command that never reaches
-// PersistentPreRunE, such as --help or a flag parse error, and so leaves no
-// profiler behind.
+// PersistentPreRunE, such as --help or a flag parse error, and so leaves
+// no profiler behind.
 //
 //nolint:paralleltest // See above.
 func TestRootCmdStopWithoutStart(t *testing.T) {

@@ -209,8 +209,8 @@ func TestReader_Read_Budget(t *testing.T) {
 		},
 		"nested aliases past the byte bound": {
 			// The aliases of b take 204 bytes. Each *b writes about 210
-			// bytes, and the aliases inside its copy take most of them,
-			// so the second *b passes 600 bytes.
+			// bytes, and the aliases inside its copy take most of them, so
+			// the second *b passes 600 bytes.
 			input:  stringtest.LinesLF("a: &a "+strings.Repeat("x", 100), "b: &b [*a, *a]", "l: [*b, *b]"),
 			budget: aliasing.Budget{Bytes: 600},
 			err:    &aliasing.ExpansionError{Limit: 600},

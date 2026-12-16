@@ -238,7 +238,8 @@ func TestPath_Selectors(t *testing.T) {
 	})
 }
 
-// buildPath appends each of sels to the root with the builder for its kind.
+// buildPath appends each of sels to the root with the builder for its
+// kind.
 func buildPath(t *testing.T, sels iter.Seq[paths.Selector]) paths.Path {
 	t.Helper()
 

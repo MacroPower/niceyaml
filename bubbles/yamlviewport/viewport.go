@@ -31,36 +31,37 @@ import (
 
 const defaultHorizontalStep = 6
 
-// Searcher builds an [Index] over the content of a view. The viewport calls
-// Load the first time it searches for a term after its content changes or
-// after a call to [Model.SetSearcher]. It runs every term through the Index
-// it gets back until the next such change. A side-by-side diff has two
-// panes, and the viewport calls Load once for each of them.
+// Searcher builds an [Index] over the content of a view. The viewport
+// calls Load the first time it searches for a term after its content
+// changes or after a call to [Model.SetSearcher]. It runs every term
+// through the Index it gets back until the next such change. A
+// side-by-side diff has two panes, and the viewport calls Load once for
+// each of them.
 //
 // Load receives the view as a [line.Sequence], which yields the lines the
 // view holds, each with its index in the content of the view. The ranges
-// the Index finds are in the coordinates of that content. A match on a line
-// of a hunk therefore reports the index that line has in the unified diff.
-// In hunks mode the view skips the lines between the hunks, so a match does
-// not start on one of them. A nil Index, or one holding a nil pointer, does
-// not match any term.
+// the Index finds are in the coordinates of that content. A match on a
+// line of a hunk therefore reports the index that line has in the unified
+// diff. In hunks mode the view skips the lines between the hunks, so a
+// match does not start on one of them. A nil Index, or one holding a nil
+// pointer, does not match any term.
 //
 // The viewport keeps the matches of a term until the content or the term
 // changes, or until a call to [Model.SetSearcher]. Between calls to
-// [Model.SetSearcher], a Searcher must therefore find the same matches each
-// time it searches the same content for the same term. To change how terms
-// match, a parent calls [Model.SetSearcher] with another Searcher, or with
-// the same one after it changes its behavior. Each call loads the content
-// again and searches again.
+// [Model.SetSearcher], a Searcher must therefore find the same matches
+// each time it searches the same content for the same term. To change how
+// terms match, a parent calls [Model.SetSearcher] with another Searcher,
+// or with the same one after it changes its behavior. Each call loads the
+// content again and searches again.
 //
 // [WithFinder] adapts a [finder.Finder] to this interface.
 type Searcher interface {
 	Load(lines line.Sequence) Index
 }
 
-// Index finds each [position.Range] that matches a search string in the lines
-// it indexes. Find can return the ranges in any order, because the viewport
-// sorts them into document order.
+// Index finds each [position.Range] that matches a search string in the
+// lines it indexes. Find can return the ranges in any order, because the
+// viewport sorts them into document order.
 //
 // See [finder.Index] for an implementation.
 type Index interface {
@@ -89,16 +90,16 @@ func (s finderSearcher) Load(lines line.Sequence) Index {
 //
 // The viewport reads the view of a revision it shows without a diff when
 // the revision changes, or when [Model.SetDiffMode] turns the diff off. It
-// never decorates the view. It computes the diff between two revisions from
-// their views. It keeps the diff until it compares another pair,
+// never decorates the view. It computes the diff between two revisions
+// from their views. It keeps the diff until it compares another pair,
 // [Model.ReplaceRevision] swaps one of the two, or [Model.SetRevisions] or
 // [Model.ClearRevisions] replaces the history. The marks the views carry
-// then stay with the diff. A change of view mode or hunk context reuses the
-// diff and its marks without reading the views again. Search highlights go
-// on a clone, so the marks a caller adds stay, and the caller's view stays
-// as the caller left it. Marks that a caller adds after the viewport read
-// the view show after the caller passes the revision to
-// [Model.ReplaceRevision]:
+// then stay with the diff. A change of view mode or hunk context reuses
+// the diff and its marks without reading the views again. Search
+// highlights go on a clone, so the marks a caller adds stay, and the
+// caller's view stays as the caller left it. Marks that a caller adds
+// after the viewport read the view show after the caller passes the
+// revision to [Model.ReplaceRevision]:
 //
 //	// A validation result for revision i arrives after the first render.
 //	view := sources[i].View()
@@ -107,20 +108,20 @@ func (s finderSearcher) Load(lines line.Sequence) Index {
 //
 // A diff shows lines of two revisions, and each line carries the overlays
 // and annotations it has in the view of the revision that holds it. For a
-// deleted line, and for every line of the left pane of [ViewModeSideBySide],
-// that is the revision the diff compares with, at [Model.DiffBaseIndex].
-// For any other line it is the current revision. Outside that pane an
-// unchanged line comes from the current revision, so a mark it has in the
-// other revision does not show.
-// [ViewModeHunks] shows the lines around each change, and a mark on any
-// other line stays hidden with its line. The diff sets the flag of each
-// line and shows the line whole. The flags of a view and the clip that
-// [line.View.Clip] sets therefore show only without a diff.
+// deleted line, and for every line of the left pane of
+// [ViewModeSideBySide], that is the revision the diff compares with, at
+// [Model.DiffBaseIndex]. For any other line it is the current revision.
+// Outside that pane an unchanged line comes from the current revision, so
+// a mark it has in the other revision does not show. [ViewModeHunks] shows
+// the lines around each change, and a mark on any other line stays hidden
+// with its line. The diff sets the flag of each line and shows the line
+// whole. The flags of a view and the clip that [line.View.Clip] sets
+// therefore show only without a diff.
 //
 // The viewport renders the lines the view holds in the order
-// [line.View.All] yields them, which is content order, and windows them
-// by index. A search reads the lines the view holds, and the viewport
-// drops a match that a [Searcher] reports on any other line.
+// [line.View.All] yields them, which is content order, and windows them by
+// index. A search reads the lines the view holds, and the viewport drops a
+// match that a [Searcher] reports on any other line.
 //
 // See [ViewRevision] and [niceyaml.Source] for implementations.
 type Revision interface {
@@ -187,9 +188,9 @@ func (r ViewRevision) View() *line.View {
 // type counts the text that the aliases of the decoded value write out
 // against the alias limit. It also counts the text that it writes for the
 // aliases of each DiffMode against the document byte limit and the depth
-// limit. The Decoding section of [niceyaml] describes both counts. A config
-// loader whose documents repeat large anchors decodes the mode as a string
-// and calls [DiffMode.UnmarshalText] itself.
+// limit. The Decoding section of [niceyaml] describes both counts. A
+// config loader whose documents repeat large anchors decodes the mode as a
+// string and calls [DiffMode.UnmarshalText] itself.
 type DiffMode int
 
 const (
@@ -247,10 +248,9 @@ func (d *DiffMode) UnmarshalText(text []byte) error {
 	return fmt.Errorf("%w %q, want adjacent, origin, or none", ErrUnknownDiffMode, text)
 }
 
-// ViewMode specifies how the viewport renders diff content. A view mode
-// is a presentation of a diff. Without a diff every mode renders the
-// revision as [ViewModeFull] does, and the mode takes effect when a diff
-// shows.
+// ViewMode specifies how the viewport renders diff content. A view mode is
+// a presentation of a diff. Without a diff every mode renders the revision
+// as [ViewModeFull] does, and the mode takes effect when a diff shows.
 //
 // Use [Model.SetViewMode] to change the mode, or [Model.ToggleViewMode] to
 // cycle through modes.
@@ -269,9 +269,9 @@ func (d *DiffMode) UnmarshalText(text []byte) error {
 // type counts the text that the aliases of the decoded value write out
 // against the alias limit. It also counts the text that it writes for the
 // aliases of each ViewMode against the document byte limit and the depth
-// limit. The Decoding section of [niceyaml] describes both counts. A config
-// loader whose documents repeat large anchors decodes the mode as a string
-// and calls [ViewMode.UnmarshalText] itself.
+// limit. The Decoding section of [niceyaml] describes both counts. A
+// config loader whose documents repeat large anchors decodes the mode as a
+// string and calls [ViewMode.UnmarshalText] itself.
 type ViewMode int
 
 const (
@@ -280,7 +280,8 @@ const (
 	ViewModeFull ViewMode = iota
 	// ViewModeHunks displays only changed lines with surrounding context.
 	ViewModeHunks
-	// ViewModeSideBySide displays before and after content in separate panes.
+	// ViewModeSideBySide displays before and after content in separate
+	// panes.
 	ViewModeSideBySide
 )
 
@@ -333,13 +334,13 @@ func (v *ViewMode) UnmarshalText(text []byte) error {
 // scrolls the viewport to a Hit.
 type Hit struct {
 	// Position is the place in the revision, in the coordinates of the
-	// content of the view the revision hands out. For a
-	// [*niceyaml.Source] those are the coordinates of
-	// [niceyaml.Source.Lines], so the position goes to
-	// [niceyaml.Node.PathAt] or [niceyaml.Source.Offset] as it is.
+	// content of the view the revision hands out. For a [*niceyaml.Source]
+	// those are the coordinates of [niceyaml.Source.Lines], so the
+	// position goes to [niceyaml.Node.PathAt] or [niceyaml.Source.Offset]
+	// as it is.
 	Position position.Position
-	// Revision is the index in the history of the revision that holds
-	// the position, as [Model.RevisionIndex] counts.
+	// Revision is the index in the history of the revision that holds the
+	// position, as [Model.RevisionIndex] counts.
 	Revision int
 }
 
@@ -380,10 +381,11 @@ type config struct {
 }
 
 // WithPrinter is an [Option] that sets the [*printer.Printer] the viewport
-// renders with. Without it, the viewport creates a printer that renders with
-// the theme from [theme.Charm] inside the box of [printer.WithBox]. A nil p
-// selects that same default. Pass [printer.WithBox] to a printer of your own
-// to draw the same box, with one cell of padding at the right of each row.
+// renders with. Without it, the viewport creates a printer that renders
+// with the theme from [theme.Charm] inside the box of [printer.WithBox]. A
+// nil p selects that same default. Pass [printer.WithBox] to a printer of
+// your own to draw the same box, with one cell of padding at the right of
+// each row.
 //
 // The viewport never modifies the printer. Each render derives a copy with
 // [printer.Printer.With] and the viewport's wrap width, so other renderers
@@ -396,8 +398,8 @@ func WithPrinter(p *printer.Printer) Option {
 }
 
 // WithContainerStyle is an [Option] that sets the [lipgloss.Style] the
-// viewport renders around its content, as [printer.WithContainerStyle] does
-// for a printer. See [Model.SetContainerStyle].
+// viewport renders around its content, as [printer.WithContainerStyle]
+// does for a printer. See [Model.SetContainerStyle].
 //
 //nolint:gocritic // hugeParam: Copying.
 func WithContainerStyle(s lipgloss.Style) Option {
@@ -425,9 +427,9 @@ func containerFrame(s lipgloss.Style) lipgloss.Style {
 		UnsetString()
 }
 
-// WithSearcher is an [Option] that sets the [Searcher] that search terms run
-// through. Without it, and without [WithFinder], the viewport creates a
-// [finder.Finder] with [finder.New], which folds case and ignores
+// WithSearcher is an [Option] that sets the [Searcher] that search terms
+// run through. Without it, and without [WithFinder], the viewport creates
+// a [finder.Finder] with [finder.New], which folds case and ignores
 // diacritics. A nil s, or one holding a nil pointer, selects that same
 // default. [Model.SetSearcher] swaps the searcher at runtime.
 func WithSearcher(s Searcher) Option {
@@ -464,8 +466,9 @@ func finderAdapter(f *finder.Finder) Searcher {
 // [go.jacobcolvin.com/niceyaml/diff/lcs.Hirschberg]. A nil d selects that
 // same default. A differ from [diff.New] can compare lines by another key,
 // as [diff.WithLineKey] sets, or align them with another algorithm, as
-// [diff.WithAlgorithm] sets. This differ ignores spaces and tabs at the end
-// of each line, and it keeps the indentation that sets the nesting of YAML:
+// [diff.WithAlgorithm] sets. This differ ignores spaces and tabs at the
+// end of each line, and it keeps the indentation that sets the nesting of
+// YAML:
 //
 //	yamlviewport.WithDiffer(diff.New(diff.WithLineKey(func(l *line.Line) string {
 //		return strings.TrimRight(l.Content(), " \t")
@@ -474,12 +477,11 @@ func finderAdapter(f *finder.Finder) Searcher {
 // The viewport computes the diff of a pair of revisions once and keeps the
 // result until the pair, the history, or the differ changes. The differ
 // must therefore return the same diff each time it compares the same two
-// revisions.
-// [Model.SetDiffer] swaps the differ at runtime.
+// revisions. [Model.SetDiffer] swaps the differ at runtime.
 //
 // The viewport calls [diff.Differ.Diff] with a context that never ends, on
-// the goroutine that calls [Model.Update], [Model.View], or the method that
-// reads the diff. It panics when the differ returns an error.
+// the goroutine that calls [Model.Update], [Model.View], or the method
+// that reads the diff. It panics when the differ returns an error.
 // [diff.Differ.Diff] panics when its algorithm returns ops that break the
 // rule of [go.jacobcolvin.com/niceyaml/diff/lcs.Algorithm]. A custom
 // algorithm must therefore return valid ops and a nil error for every pair
@@ -503,13 +505,13 @@ func New(opts ...Option) Model {
 	return m
 }
 
-// Model is the Bubble Tea model for the YAML viewport.
-// Create instances with [New].
+// Model is the Bubble Tea model for the YAML viewport. Create instances
+// with [New].
 //
 // A zero Model does not have a printer, keymap, or searcher. It does not
 // have rows, so [Model.View] returns "" and both scroll offsets stay at 0.
-// Searching needs a searcher, which [New] or [Model.SetSearcher] sets, so a
-// zero Model does not match any term until one of them runs. Construct
+// Searching needs a searcher, which [New] or [Model.SetSearcher] sets, so
+// a zero Model does not match any term until one of them runs. Construct
 // every Model with [New] and any [Option] values.
 //
 // # Rows
@@ -521,157 +523,158 @@ func New(opts ...Option) Model {
 // reachable. [printer.WithContainerStyle] gives the printer a container
 // style, and the frame of that style adds rows above the first line and
 // below the last. The methods named after rows, such as
-// [Model.TotalRowCount] and [Model.VisibleRowCount], count rows. The methods
-// named after lines, such as [Model.TotalLineCount] and
+// [Model.TotalRowCount] and [Model.VisibleRowCount], count rows. The
+// methods named after lines, such as [Model.TotalLineCount] and
 // [Model.VisibleLineCount], count the lines of the view.
 //
 // A layout change, such as a new width, style, printer, or wrap setting,
-// keeps the same line at the top of the view. The top row stays at the same
-// row of that line, or at its last row when the line has fewer rows than
-// that. A top row in the container frame stays at the same row of that frame
-// in the same way. A view at the top stays at the top, so a frame that
-// appears or grows shows its outer row. A change of view mode without a diff
-// is a layout change too, because every mode shows the same lines.
-// [Model.ReplaceRevision] counts as a layout change as well, whatever the
-// revision it swaps in holds.
+// keeps the same line at the top of the view. The top row stays at the
+// same row of that line, or at its last row when the line has fewer rows
+// than that. A top row in the container frame stays at the same row of
+// that frame in the same way. A view at the top stays at the top, so a
+// frame that appears or grows shows its outer row. A change of view mode
+// without a diff is a layout change too, because every mode shows the same
+// lines. [Model.ReplaceRevision] counts as a layout change as well,
+// whatever the revision it swaps in holds.
 //
-// A change of content scrolls to the top, or to the first search match when
-// the term has one. [Model.SetRevisions] changes the content, and so does a
-// move to another revision. So does [Model.SetDiffer] with another differ
-// while a diff shows. [Model.AppendRevision] changes the content only when
-// the history is empty.
+// A change of content scrolls to the top, or to the first search match
+// when the term has one. [Model.SetRevisions] changes the content, and so
+// does a move to another revision. So does [Model.SetDiffer] with another
+// differ while a diff shows. [Model.AppendRevision] changes the content
+// only when the history is empty.
 //
 // A presentation change shows the current revision in other rows. A diff
-// mode that changes [Model.DiffBaseIndex] is one. So are a view mode while a
-// diff shows and a hunk context while hunks of a diff show.
+// mode that changes [Model.DiffBaseIndex] is one. So are a view mode while
+// a diff shows and a hunk context while hunks of a diff show.
 //
-// A presentation change repeats the last search scroll or [Model.Reveal] in
-// the new rows while the line the scroll left at the top stays at the top.
-// A search step, a new search term, and a change of content each scroll to
-// the selected match. After such a scroll, the change scrolls to the
-// selected match of the new rows. After a Reveal, it reveals the same [Hit]
-// in the new rows. A later scroll that brings another line to the top, such
-// as one from [Model.GotoTop], ends the repeat. A layout change keeps the
-// same line at the top, so the repeat stays.
+// A presentation change repeats the last search scroll or [Model.Reveal]
+// in the new rows while the line the scroll left at the top stays at the
+// top. A search step, a new search term, and a change of content each
+// scroll to the selected match. After such a scroll, the change scrolls to
+// the selected match of the new rows. After a Reveal, it reveals the same
+// [Hit] in the new rows. A later scroll that brings another line to the
+// top, such as one from [Model.GotoTop], ends the repeat. A layout change
+// keeps the same line at the top, so the repeat stays.
 //
 // Without a scroll to repeat, a presentation change keeps the line of the
 // current revision at the top of the view. It keeps that line too when the
 // new rows do not hold a match to scroll to, or do not show the Hit to
 // reveal. The horizontal offset stays. The view shows the line from the
 // first row of its block. That block holds the rows above the content of
-// the line, such as a hunk header. Hunks that do not cover the line put the
-// first line of the hunks after it at the top, or the last line of the last
-// hunk when no hunk follows. A view that ends before it can put the line at
-// the top scrolls to its bottom.
+// the line, such as a hunk header. Hunks that do not cover the line put
+// the first line of the hunks after it at the top, or the last line of the
+// last hunk when no hunk follows. A view that ends before it can put the
+// line at the top scrolls to its bottom.
 //
-// The line at the top is the line that owns the top row. Some rows show only
-// a line of the revision the diff compares with, such as a deleted line.
-// Such a row stands for the first line of the current revision on a later
-// row of the diff. When no later row shows one, it stands for the last one
-// on an earlier row. A row of the bottom frame of the container stands for
-// the last line of the view. A view at its first row or in the top frame
-// starts the new view at its first row, and so does a diff without lines of
-// the current revision.
+// The line at the top is the line that owns the top row. Some rows show
+// only a line of the revision the diff compares with, such as a deleted
+// line. Such a row stands for the first line of the current revision on a
+// later row of the diff. When no later row shows one, it stands for the
+// last one on an earlier row. A row of the bottom frame of the container
+// stands for the last line of the view. A view at its first row or in the
+// top frame starts the new view at its first row, and so does a diff
+// without lines of the current revision.
 //
 // A presentation change records the line that it means to put at the top.
-// The next presentation change starts from the recorded line instead of the
-// top row. It does so while the same line of the view stays at the top and
-// the current revision holds the line. Hunks that fit the screen stay at
-// their first row, for example, and hunks of a diff without changes do not
-// show any line. The next view mode then starts from the line that the hunks
-// did not show at the top.
+// The next presentation change starts from the recorded line instead of
+// the top row. It does so while the same line of the view stays at the top
+// and the current revision holds the line. Hunks that fit the screen stay
+// at their first row, for example, and hunks of a diff without changes do
+// not show any line. The next view mode then starts from the line that the
+// hunks did not show at the top.
 //
-// A change that keeps the line at the top in place of a scroll records that
-// scroll with the line. The next change repeats the scroll in new rows that
-// hold a match, or that show the Hit of the Reveal. Hunks that do not cover
-// the revealed line keep the line at the top, for example, and the next
-// view mode reveals the line again.
+// A change that keeps the line at the top in place of a scroll records
+// that scroll with the line. The next change repeats the scroll in new
+// rows that hold a match, or that show the Hit of the Reveal. Hunks that
+// do not cover the revealed line keep the line at the top, for example,
+// and the next view mode reveals the line again.
 //
 // A change of content drops the recorded line, and its scroll to the first
 // match starts a new repeat. [Model.GotoTop] at the first row leaves the
-// same line at the top, so the recorded line or scroll stays. A parent that
-// wants the new view at its first row calls GotoTop after the presentation
-// change.
+// same line at the top, so the recorded line or scroll stays. A parent
+// that wants the new view at its first row calls GotoTop after the
+// presentation change.
 //
 // With a match in the new rows, a presentation change keeps the selected
 // match when the new rows show it at the Hit that [Model.SearchMatch]
-// reports. Otherwise it selects the first match at or after the place of the
-// old match in the current revision. The change selects the first match when
-// no match follows that place, or when the change does not have a place.
-// [Model.SearchNext] wraps from the last match to the first in the same way.
-// A change that repeats a search scroll then scrolls to the selected match.
-// Any other change does not scroll to it, so the view might not show the
-// selected match.
+// reports. Otherwise it selects the first match at or after the place of
+// the old match in the current revision. The change selects the first
+// match when no match follows that place, or when the change does not have
+// a place. [Model.SearchNext] wraps from the last match to the first in
+// the same way. A change that repeats a search scroll then scrolls to the
+// selected match. Any other change does not scroll to it, so the view
+// might not show the selected match.
 //
-// The place of a match on a line that the current revision holds is the line
-// and the column of the match. An unchanged line of a diff is such a line,
-// whichever revision the Hit of the match names. A match on any other line,
-// such as a deleted line, stands for the first line of the current revision
-// on its row or on a later row of the diff. Its place is the start of that
-// line, and a match without such a line does not have a place. Without a
-// selected match, the place is the start of the line that the change starts
-// from, the recorded line or the line at the top. A change that starts the
-// new view at its first row does not have a place.
+// The place of a match on a line that the current revision holds is the
+// line and the column of the match. An unchanged line of a diff is such a
+// line, whichever revision the Hit of the match names. A match on any
+// other line, such as a deleted line, stands for the first line of the
+// current revision on its row or on a later row of the diff. Its place is
+// the start of that line, and a match without such a line does not have a
+// place. Without a selected match, the place is the start of the line that
+// the change starts from, the recorded line or the line at the top. A
+// change that starts the new view at its first row does not have a place.
 //
-// A search or [Model.Reveal] waits to scroll while the content area does not
-// have room for a row, such as before the parent sizes the viewport from the
-// first [tea.WindowSizeMsg]. When the area has room, the viewport centers
-// the current match or the revealed position in the layout it has then. A
-// search without a current match at that point leaves the view in place.
-// The scroll sets the offsets, so a layout change before that point does not
-// keep the top line. Reveal reports its result at the call, before the
-// scroll runs.
+// A search or [Model.Reveal] waits to scroll while the content area does
+// not have room for a row, such as before the parent sizes the viewport
+// from the first [tea.WindowSizeMsg]. When the area has room, the viewport
+// centers the current match or the revealed position in the layout it has
+// then. A search without a current match at that point leaves the view in
+// place. The scroll sets the offsets, so a layout change before that point
+// does not keep the top line. Reveal reports its result at the call,
+// before the scroll runs.
 //
 // [Model.SetYOffset], [Model.SetXOffset], and the scroll methods drop a
 // scroll that waits, and so does a change of content. A change of content
 // waits again to scroll to its first match, when the term has one.
-// [Model.ReplaceRevision] and presentation changes keep a scroll that waits.
-// A presentation change replaces a search scroll that waits with a scroll to
-// the match that it selects in the new rows. It drops the search scroll when
-// the new rows do not hold a match.
+// [Model.ReplaceRevision] and presentation changes keep a scroll that
+// waits. A presentation change replaces a search scroll that waits with a
+// scroll to the match that it selects in the new rows. It drops the search
+// scroll when the new rows do not hold a match.
 //
 // A Reveal that waits scrolls to the place its [Hit] has in the views the
-// viewport shows when the scroll runs. A Reveal whose Hit those views do not
-// show leaves the view in place. A Reveal that waits takes the place of the
-// recorded line and the recorded scroll. A presentation change thus starts
-// from the line at the top row, and it keeps the selected match without a
-// scroll to it. The Reveal sets the offsets when it runs, so the view might
-// not show the selected match.
+// viewport shows when the scroll runs. A Reveal whose Hit those views do
+// not show leaves the view in place. A Reveal that waits takes the place
+// of the recorded line and the recorded scroll. A presentation change thus
+// starts from the line at the top row, and it keeps the selected match
+// without a scroll to it. The Reveal sets the offsets when it runs, so the
+// view might not show the selected match.
 type Model struct {
 	config
 
-	// Index over the lines on display. The Model loads it from the searcher
-	// on the first search after the lines or the searcher change. In
-	// side-by-side mode, index covers the left pane and indexRight covers
-	// the right one.
+	// Index over the lines on display. The Model loads it from the
+	// searcher on the first search after the lines or the searcher change.
+	// In side-by-side mode, index covers the left pane and indexRight
+	// covers the right one.
 	index      Index
 	indexRight Index
-	// Revision history. The revIndex field selects the revision on display.
+	// Revision history. The revIndex field selects the revision on
+	// display.
 	revisions []Revision
-	// Cached diff between the base and current revisions at the indexes that
-	// diffKey holds.
+	// Cached diff between the base and current revisions at the indexes
+	// that diffKey holds.
 	diffResult *diff.Result
 	// Copies of the views of the base and current revisions, by
 	// [diff.Side], that the Model took when it computed diffResult from
 	// them. They hold every line the diff shows and the marks each line
 	// carries into the views of the diff.
 	diffViews [2]*line.View
-	// The content on display before search highlights, for the left pane or
-	// main content and for the right pane of a side-by-side diff.
-	// In ViewModeFull: the unified diff, or the view of the revision.
-	// In ViewModeHunks with diff: the hunks of the diff with their headers.
-	// In ViewModeSideBySide with diff: the Before and After views.
-	// Without a diff, every mode shows the view of the revision on the
-	// left and nil on the right.
+	// The content on display before search highlights, for the left pane
+	// or main content and for the right pane of a side-by-side diff. In
+	// ViewModeFull: the unified diff, or the view of the revision. In
+	// ViewModeHunks with diff: the hunks of the diff with their headers.
+	// In ViewModeSideBySide with diff: the Before and After views. Without
+	// a diff, every mode shows the view of the revision on the left and
+	// nil on the right.
 	//
-	// A base is the model's own copy of the view the Revision hands out, or
-	// the view of the diff. A base never carries search highlights. A
-	// layout or a render slices the lines it needs from a base and adds the
-	// highlights of those lines to the slice. Each term or selection
+	// A base is the model's own copy of the view the Revision hands out,
+	// or the view of the diff. A base never carries search highlights. A
+	// layout or a render slices the lines it needs from a base and adds
+	// the highlights of those lines to the slice. Each term or selection
 	// therefore starts without the highlights of the last.
 	baseLeft, baseRight *line.View
-	// The indexes in leftMatches and rightMatches of the matches that cover
-	// each line, keyed by the index of the line in the content, in
+	// The indexes in leftMatches and rightMatches of the matches that
+	// cover each line, keyed by the index of the line in the content, in
 	// ascending order. A slice of a pane finds the highlights of its lines
 	// here.
 	leftLines, rightLines map[int][]int
@@ -683,8 +686,8 @@ type Model struct {
 	rows *rowCache
 	// The scroll that scrollTo deferred because the content area did not
 	// have room for a row, or nil. The first call to ensureRows with room
-	// runs it. Every change that gives the area room calls ensureRows, so a
-	// scroll waits only while the area does not have room.
+	// runs it. Every change that gives the area room calls ensureRows, so
+	// a scroll waits only while the area does not have room.
 	pending *scrollTarget
 	// Current search query.
 	searchTerm string
@@ -701,8 +704,8 @@ type Model struct {
 	revIndex       int
 	diffMode       DiffMode
 	diffKey        [2]int
-	// MouseWheelDelta is the number of rows to scroll per mouse wheel tick.
-	// Default: 3.
+	// MouseWheelDelta is the number of rows to scroll per mouse wheel
+	// tick. Default: 3.
 	MouseWheelDelta int
 	width           int
 	searchIndex     int
@@ -712,24 +715,23 @@ type Model struct {
 	viewMode        ViewMode
 	hunkContext     int
 	// The line at the top of the view and the row within it when a layout
-	// change dropped the row counts. A presentation change sets them to the
-	// first row of the line it keeps. A line of -1 stands for the top of the
-	// view or the container frame above the first line. A line one past the
-	// last stands for the frame below the last line. For either frame, the
-	// row counts from the first row of the frame.
+	// change dropped the row counts. A presentation change sets them to
+	// the first row of the line it keeps. A line of -1 stands for the top
+	// of the view or the container frame above the first line. A line one
+	// past the last stands for the frame below the last line. For either
+	// frame, the row counts from the first row of the frame.
 	anchorLine int
 	anchorRow  int
 	// What the next presentation change repeats in the new views. That is
 	// the last scroll to a search match or to the Hit of a Reveal, or the
 	// line that the last presentation change put at the top. Each scroll
-	// that scrollTo runs writes it. A presentation change reads it and then
-	// writes it, and every rebuild of the views clears it.
+	// that scrollTo runs writes it. A presentation change reads it and
+	// then writes it, and every rebuild of the views clears it.
 	held heldPlace
 	// Reports that the base views or the searcher changed since the
 	// searcher last loaded them.
 	searcherStale bool
-	// MouseWheelEnabled enables mouse wheel scrolling.
-	// Default: true.
+	// MouseWheelEnabled enables mouse wheel scrolling. Default: true.
 	MouseWheelEnabled bool
 	// Wraps lines to the viewport width when true.
 	wrapEnabled bool
@@ -739,9 +741,9 @@ type Model struct {
 }
 
 // heldPlace is what the next presentation change repeats in the new views.
-// It applies while [Model.TopLine] returns the index that the scroll or the
-// change that wrote it saw. A record of the kind heldTop also needs the
-// current revision to hold its line.
+// It applies while [Model.TopLine] returns the index that the scroll or
+// the change that wrote it saw. A record of the kind heldTop also needs
+// the current revision to hold its line.
 type heldPlace struct {
 	// The Hit of a Reveal, for the kind heldReveal.
 	hit Hit
@@ -816,8 +818,8 @@ func defaultPrinter() *printer.Printer {
 }
 
 // Init returns the command that starts the viewport. The viewport does not
-// need one, so Init returns nil. Its signature matches [tea.Model.Init], so
-// a parent model can call it from its own Init.
+// need one, so Init returns nil. Its signature matches [tea.Model.Init],
+// so a parent model can call it from its own Init.
 //
 //nolint:gocritic // hugeParam: value receivers match the Bubble Tea update loop.
 func (m Model) Init() tea.Cmd {
@@ -829,8 +831,8 @@ func (m *Model) Height() int {
 	return m.height
 }
 
-// SetHeight sets the height of the viewport and clamps the scroll offsets to
-// the new bounds.
+// SetHeight sets the height of the viewport and clamps the scroll offsets
+// to the new bounds.
 func (m *Model) SetHeight(h int) {
 	m.height = h
 
@@ -847,8 +849,9 @@ func (m *Model) Width() int {
 }
 
 // SetWidth sets the width of the viewport and clamps the scroll offsets to
-// the new bounds. A width that leaves the content width as it is leaves the
-// view where it is. The current width leaves the content width as it is.
+// the new bounds. A width that leaves the content width as it is leaves
+// the view where it is. The current width leaves the content width as it
+// is.
 func (m *Model) SetWidth(w int) {
 	old := m.paneWidth()
 
@@ -869,15 +872,15 @@ func (m *Model) SetWidth(w int) {
 }
 
 // relayout responds to a layout change, such as a new printer, style, wrap
-// setting, or width, without rebuilding the view. It gives the Model an empty
-// row count cache and leaves any copy that shares the old cache untouched.
-// The next read of the scroll bounds fills the new cache.
+// setting, or width, without rebuilding the view. It gives the Model an
+// empty row count cache and leaves any copy that shares the old cache
+// untouched. The next read of the scroll bounds fills the new cache.
 //
-// Row offsets from the old cache point at other lines after the rows reflow,
-// so relayout calls anchorTop to record the top line as the old layout shows
-// it. The next call to ensureRows scrolls back to that line. A scroll that
-// waits for room replaces the anchor, so anchorTop does not record the top
-// line then.
+// Row offsets from the old cache point at other lines after the rows
+// reflow, so relayout calls anchorTop to record the top line as the old
+// layout shows it. The next call to ensureRows scrolls back to that line.
+// A scroll that waits for room replaces the anchor, so anchorTop does not
+// record the top line then.
 func (m *Model) relayout() {
 	m.anchorTop()
 
@@ -955,9 +958,9 @@ func (m *Model) remeasure(ranges ...position.Range) {
 
 // anchorTop records the line at the top of the view and the row within it
 // for ensureRows to restore after the rows reflow. It reads the top line
-// from the vertical offset clamped to the bounds of the current layout.
-// An anchor that ensureRows has not restored yet stays, so several changes
-// in sequence keep the original top line.
+// from the vertical offset clamped to the bounds of the current layout. An
+// anchor that ensureRows has not restored yet stays, so several changes in
+// sequence keep the original top line.
 //
 // A frame row does not belong to any line, so a top row in the container
 // frame anchors to the frame instead. The first row of the view anchors to
@@ -999,18 +1002,18 @@ func (m *Model) anchorTop() {
 // style in that width, so a wrapped line and the frame around it together
 // fit the content area.
 //
-// The printer's container takes the given width, so the box it draws covers
-// the same columns for every window. A container without that width shrinks
-// to the widest row of the window. A window of short lines then draws its
-// border inside the edge of the content area.
+// The printer's container takes the given width, so the box it draws
+// covers the same columns for every window. A container without that width
+// shrinks to the widest row of the window. A window of short lines then
+// draws its border inside the edge of the content area.
 //
-// A render prints a slice of the view, so renderPrinter sizes the gutter for
-// the largest line number of the whole view rather than of the window. Every
-// window then lines up with the layout. In side-by-side mode both panes get
-// the gutter of the longer revision, so the one horizontal offset lands on
-// the same content column in both. The row cache holds that number. The
-// fillRows method computes it whenever the lines, the printer, or the panes
-// change, so the caller fills the cache first.
+// A render prints a slice of the view, so renderPrinter sizes the gutter
+// for the largest line number of the whole view rather than of the window.
+// Every window then lines up with the layout. In side-by-side mode both
+// panes get the gutter of the longer revision, so the one horizontal
+// offset lands on the same content column in both. The row cache holds
+// that number. The fillRows method computes it whenever the lines, the
+// printer, or the panes change, so the caller fills the cache first.
 func (m *Model) renderPrinter(width int) *printer.Printer {
 	wrapWidth := 0
 	if m.wrapEnabled {
@@ -1047,15 +1050,15 @@ func (m *Model) SetPrinter(p *printer.Printer) {
 }
 
 // SetSearcher sets the [Searcher] that search terms run through. See
-// [WithSearcher]. A nil s, or one holding a nil pointer, selects the default
-// searcher, as a nil [WithSearcher] does.
+// [WithSearcher]. A nil s, or one holding a nil pointer, selects the
+// default searcher, as a nil [WithSearcher] does.
 //
-// SetSearcher drops the indexes the old searcher loaded, so the next search
-// loads the content through s. With a search term set, it runs the term
-// through s at once, as a new term does in [Model.SetSearchTerm]. The search
-// then starts at the first match and scrolls to it. The revisions, the diff,
-// and the view settings stay as they are. A key binding can thus switch
-// between a search that folds case and one that does not:
+// SetSearcher drops the indexes the old searcher loaded, so the next
+// search loads the content through s. With a search term set, it runs the
+// term through s at once, as a new term does in [Model.SetSearchTerm]. The
+// search then starts at the first match and scrolls to it. The revisions,
+// the diff, and the view settings stay as they are. A key binding can thus
+// switch between a search that folds case and one that does not:
 //
 //	if exact {
 //		m.viewport.SetFinder(finder.New(finder.Exact()))
@@ -1127,11 +1130,11 @@ func (m *Model) SetDiffer(d *diff.Differ) {
 }
 
 // SetRevisions replaces the revision history with rs and shows the last
-// revision. The call is a change of content, as the [Model] doc defines one.
-// The view therefore starts at the top, or at the first search match when
-// the search term has one. SetRevisions builds only the view and diff of the
-// last revision, so loading a history costs one diff. Without arguments it
-// leaves the history empty, as [Model.ClearRevisions] does.
+// revision. The call is a change of content, as the [Model] doc defines
+// one. The view therefore starts at the top, or at the first search match
+// when the search term has one. SetRevisions builds only the view and diff
+// of the last revision, so loading a history costs one diff. Without
+// arguments it leaves the history empty, as [Model.ClearRevisions] does.
 //
 // The viewport displays the view each revision hands out, decoration
 // included. It adds its search highlights to a clone of the view, so the
@@ -1140,9 +1143,9 @@ func (m *Model) SetDiffer(d *diff.Differ) {
 // SetRevisions reports whether it set the history. It reports false and
 // leaves the viewport as it is when rs holds a nil revision, or one that
 // holds a nil pointer or nil func, such as a nil [*niceyaml.Source]. The
-// index of a revision in the history is therefore its index in rs. A parent
-// that keeps its documents in a slice of its own reads that slice at
-// [Hit.Revision].
+// index of a revision in the history is therefore its index in rs. A
+// parent that keeps its documents in a slice of its own reads that slice
+// at [Hit.Revision].
 func (m *Model) SetRevisions(rs ...Revision) bool {
 	if slices.ContainsFunc(rs, func(r Revision) bool { return isNil(r) }) {
 		return false
@@ -1159,11 +1162,11 @@ func (m *Model) SetRevisions(rs ...Revision) bool {
 	return true
 }
 
-// AppendRevision adds r to the end of the history and leaves the view as it
-// is. The revision on display, both scroll offsets, the selected search
-// match, and a scroll that waits all stay. On an empty history the viewport
-// shows r, as [Model.SetRevisions] does. A parent that follows the latest
-// revision moves to it after the call:
+// AppendRevision adds r to the end of the history and leaves the view as
+// it is. The revision on display, both scroll offsets, the selected search
+// match, and a scroll that waits all stay. On an empty history the
+// viewport shows r, as [Model.SetRevisions] does. A parent that follows
+// the latest revision moves to it after the call:
 //
 //	following := m.AtLatestRevision()
 //	m.AppendRevision(r)
@@ -1172,15 +1175,16 @@ func (m *Model) SetRevisions(rs ...Revision) bool {
 //	}
 //
 // AppendRevision reports whether it added r. It reports false and leaves
-// the history as it is for a nil r, or an r that holds a nil pointer or nil
-// func.
+// the history as it is for a nil r, or an r that holds a nil pointer or
+// nil func.
 func (m *Model) AppendRevision(r Revision) bool {
 	if isNil(r) {
 		return false
 	}
 
-	// Copies of a Model share the backing array of revisions, so the append
-	// must not write into spare capacity that another copy can reach.
+	// Copies of a Model share the backing array of revisions, so the
+	// append must not write into spare capacity that another copy can
+	// reach.
 	m.revisions = append(slices.Clip(m.revisions), r)
 
 	if len(m.revisions) == 1 {
@@ -1198,19 +1202,20 @@ func (m *Model) AppendRevision(r Revision) bool {
 //
 // When the viewport shows revision i, as the current revision or as the
 // revision a diff compares with, it reads the views again and computes the
-// diff again. The marks a caller added to a view after the viewport read it
-// then show. The swap counts as a layout change, as the [Model] doc defines
-// one. The line at the top of the view keeps its index, and the top row
-// keeps its place in that line. The horizontal offset stays, and the
-// selected search match keeps its index. A scroll that waits keeps waiting.
-// A view without a line at the index of the top line scrolls to the bottom.
-// A search without a match at the selected index selects the first match.
+// diff again. The marks a caller added to a view after the viewport read
+// it then show. The swap counts as a layout change, as the [Model] doc
+// defines one. The line at the top of the view keeps its index, and the
+// top row keeps its place in that line. The horizontal offset stays, and
+// the selected search match keeps its index. A scroll that waits keeps
+// waiting. A view without a line at the index of the top line scrolls to
+// the bottom. A search without a match at the selected index selects the
+// first match.
 //
 // The viewport keeps the index of the top line and not its text. For an r
 // with the content of the revision it replaces, such as a view with other
 // marks, the index names the same line. For an r with other content it
-// names whichever line has that index. A caller that swaps in other content
-// calls [Model.GotoTop] or [Model.Reveal] after the swap.
+// names whichever line has that index. A caller that swaps in other
+// content calls [Model.GotoTop] or [Model.Reveal] after the swap.
 //
 // For any other index ReplaceRevision only stores r, and the view stays as
 // it is.
@@ -1226,8 +1231,8 @@ func (m *Model) ReplaceRevision(i int, r Revision) bool {
 	m.revisions = slices.Clone(m.revisions)
 	m.revisions[i] = r
 
-	// The cached diff can compare a pair that is not on display, such as the
-	// pair that showed before SetDiffMode turned the diff off.
+	// The cached diff can compare a pair that is not on display, such as
+	// the pair that showed before SetDiffMode turned the diff off.
 	if slices.Contains(m.diffKey[:], i) {
 		m.diffResult = nil
 	}
@@ -1284,9 +1289,10 @@ func (m *Model) RevisionNames() []string {
 	return names
 }
 
-// GotoRevision navigates to the revision at index, clamped to the valid range.
-// Index 0 always shows the first revision without diff markers. Indexes 1
-// through N-1, inclusive, show a diff based on the current [DiffMode].
+// GotoRevision navigates to the revision at index, clamped to the valid
+// range. Index 0 always shows the first revision without diff markers.
+// Indexes 1 through N-1, inclusive, show a diff based on the current
+// [DiffMode].
 func (m *Model) GotoRevision(index int) {
 	if !m.hasRevision() {
 		return
@@ -1346,9 +1352,9 @@ func (m *Model) DiffStats() diff.Stats {
 // revisions, or until a change of the history, such as
 // [Model.ReplaceRevision], or a call to [Model.SetDiffer] drops it. A
 // parent can walk the changes with the Result, such as to count them or to
-// reveal the next one. Each [diff.Origin] of the Result names a line of one
-// of the two revisions on display, and [Model.Reveal] takes that line as a
-// [Hit]:
+// reveal the next one. Each [diff.Origin] of the Result names a line of
+// one of the two revisions on display, and [Model.Reveal] takes that line
+// as a [Hit]:
 //
 //	rev := m.viewport.RevisionIndex()
 //	if origin.Side == diff.Before {
@@ -1425,9 +1431,9 @@ func (m *Model) SetDiffMode(mode DiffMode) {
 	m.rebuildPresentation(func() { m.diffMode = mode })
 }
 
-// ToggleDiffMode cycles between diff modes, in the order [DiffModeAdjacent],
-// [DiffModeOrigin], [DiffModeNone]. The view rebuilds as it does for
-// [Model.SetDiffMode].
+// ToggleDiffMode cycles between diff modes, in the order
+// [DiffModeAdjacent], [DiffModeOrigin], [DiffModeNone]. The view rebuilds
+// as it does for [Model.SetDiffMode].
 func (m *Model) ToggleDiffMode() {
 	switch m.diffMode {
 	case DiffModeAdjacent:
@@ -1469,9 +1475,9 @@ func (m *Model) SetViewMode(mode ViewMode) {
 	m.rebuildPresentation(func() { m.viewMode = mode })
 }
 
-// ToggleViewMode cycles through the view modes in the order [ViewModeFull],
-// [ViewModeHunks], [ViewModeSideBySide]. The view rebuilds as it does for
-// [Model.SetViewMode].
+// ToggleViewMode cycles through the view modes in the order
+// [ViewModeFull], [ViewModeHunks], [ViewModeSideBySide]. The view rebuilds
+// as it does for [Model.SetViewMode].
 func (m *Model) ToggleViewMode() {
 	switch m.viewMode {
 	case ViewModeFull:
@@ -1512,9 +1518,9 @@ func (m *Model) WordWrap() bool {
 	return m.wrapEnabled
 }
 
-// SetWordWrap turns word wrapping on or off. Enabling it returns the view to
-// its first column. The setting already in place leaves the view where it
-// is. The default is on.
+// SetWordWrap turns word wrapping on or off. Enabling it returns the view
+// to its first column. The setting already in place leaves the view where
+// it is. The default is on.
 func (m *Model) SetWordWrap(enabled bool) {
 	if enabled == m.wrapEnabled {
 		return
@@ -1534,13 +1540,14 @@ func (m *Model) ToggleWordWrap() {
 	m.SetWordWrap(!m.wrapEnabled)
 }
 
-// ContainerStyle returns the container style applied to the viewport frame,
-// without the properties that [Model.SetContainerStyle] ignores.
+// ContainerStyle returns the container style applied to the viewport
+// frame, without the properties that [Model.SetContainerStyle] ignores.
 func (m *Model) ContainerStyle() lipgloss.Style {
 	return m.style
 }
 
-// SetContainerStyle sets the container style applied to the viewport frame.
+// SetContainerStyle sets the container style applied to the viewport
+// frame.
 //
 // The viewport owns the size and the alignment of the container, as
 // [printer.WithContainerStyle] does for a printer. It ignores the width,
@@ -1575,8 +1582,8 @@ func (m *Model) SetContainerStyle(s lipgloss.Style) {
 		return
 	}
 
-	// The style sets the content height that bounds the offset, so anchorTop
-	// reads the top line under the old style.
+	// The style sets the content height that bounds the offset, so
+	// anchorTop reads the top line under the old style.
 	m.style = prev
 	m.anchorTop()
 
@@ -1597,29 +1604,29 @@ func (m *Model) NextRevision() { m.GotoRevision(m.revIndex + 1) }
 // revision, index 0, it leaves the viewport as it is.
 func (m *Model) PreviousRevision() { m.GotoRevision(m.revIndex - 1) }
 
-// rebuildViews rebuilds the displayed views from the revision, diff mode, and
-// view mode, as resetViews does. It then scrolls to the first search match
-// in the new content when the search term has one. Rendering itself waits
-// for View, which renders only the visible window.
+// rebuildViews rebuilds the displayed views from the revision, diff mode,
+// and view mode, as resetViews does. It then scrolls to the first search
+// match in the new content when the search term has one. Rendering itself
+// waits for View, which renders only the visible window.
 //
 // Every change of content goes through rebuildViews. A match index or row
 // offset from the old content points at an arbitrary line of the new
 // content. The view therefore scrolls to the top, or to the first match in
 // the new content. A presentation change goes through rebuildPresentation
-// instead. It selects a match from the place of the match that the old views
-// selected, and it repeats the held place in the new views.
+// instead. It selects a match from the place of the match that the old
+// views selected, and it repeats the held place in the new views.
 // ReplaceRevision goes through reloadViews.
 func (m *Model) rebuildViews() {
 	m.resetViews()
 	m.scrollToCurrentMatch()
 }
 
-// resetViews rebuilds the displayed views from the revision, diff mode, and
-// view mode, then refreshes the search state at its first match. It drops
-// both offsets, the cached row counts, and a deferred scroll, because they
-// name rows of the old views. The held place describes the old views too,
-// so resetViews drops it. The caller selects a match and scrolls, and that
-// scroll writes the held place for the new views.
+// resetViews rebuilds the displayed views from the revision, diff mode,
+// and view mode, then refreshes the search state at its first match. It
+// drops both offsets, the cached row counts, and a deferred scroll,
+// because they name rows of the old views. The held place describes the
+// old views too, so resetViews drops it. The caller selects a match and
+// scrolls, and that scroll writes the held place for the new views.
 func (m *Model) resetViews() {
 	m.searchIndex = -1
 	m.held = heldPlace{}
@@ -1642,10 +1649,10 @@ func (m *Model) resetViews() {
 
 // rebuildPresentation runs set, which changes how the views present the
 // current revision. It then rebuilds the views, as the [Model] doc
-// describes a presentation change. Only the old diff and modes map the rows
-// of the views on display to lines of the revision. It therefore reads the
-// held place that applies, the start line, and the place of the selected
-// search match from those views before set runs.
+// describes a presentation change. Only the old diff and modes map the
+// rows of the views on display to lines of the revision. It therefore
+// reads the held place that applies, the start line, and the place of the
+// selected search match from those views before set runs.
 //
 // When the new views hold a search match, selectPlace selects one. A held
 // search match then scrolls to the selected match, and a held Reveal
@@ -1728,13 +1735,14 @@ func (m *Model) rebuildPresentation(set func()) {
 // A search scroll that waits for room counts as a held search match that
 // applies. The change thus scrolls to the match that it selects, and that
 // scroll waits again. A Reveal that waits is the last scroll the caller
-// asked for, so no held place applies. The caller keeps the Reveal waiting.
+// asked for, so no held place applies. The caller keeps the Reveal
+// waiting.
 func (m *Model) appliedPlace() heldPlace {
 	h := m.held
 
 	// The scroll or the change that held the place measured the rows
-	// already, so the check of the place can measure them. A view without a
-	// held place leaves the measure to topRevisionLine.
+	// already, so the check of the place can measure them. A view without
+	// a held place leaves the measure to topRevisionLine.
 	applies := h.kind != heldNone && m.TopLine() == h.top
 	if applies && h.kind == heldTop {
 		_, applies = m.revisionRow(h.line)
@@ -1761,8 +1769,8 @@ type matchPlace struct {
 	// The Hit of the match, as [Model.SearchMatch] reports it, when hasHit
 	// is set.
 	hit Hit
-	// The place in the current revision that the new views select the first
-	// match at or after, when ok is set.
+	// The place in the current revision that the new views select the
+	// first match at or after, when ok is set.
 	pos    position.Position
 	hasHit bool
 	ok     bool
@@ -1770,9 +1778,9 @@ type matchPlace struct {
 
 // selectedPlace returns the selected search match of the views on display.
 // The place of the match is its place in the current revision, as
-// currentPlace returns it. When the views do not have a selected match, the
-// place is column 0 of line start, the line that the change starts from. It
-// has a place only when startOK is set.
+// currentPlace returns it. When the views do not have a selected match,
+// the place is column 0 of line start, the line that the change starts
+// from. It has a place only when startOK is set.
 func (m *Model) selectedPlace(start int, startOK bool) matchPlace {
 	i := m.searchIndex
 	if i < 0 || i >= len(m.searchMatches) {
@@ -1796,10 +1804,10 @@ func (m *Model) selectedPlace(start int, startOK bool) matchPlace {
 // one when right is true. A row that shows a line of the current revision
 // in that pane gives the line and the column of pos. Rows of the unified
 // diff and of the right pane show a line of the current revision unless
-// they show a deleted line or a placeholder. Rows of the left pane show one
-// when the line is unchanged, as equalLine reports. Any other row gives the
-// start of the line that nextRevisionLine returns for it. When no such line
-// follows, currentPlace reports false.
+// they show a deleted line or a placeholder. Rows of the left pane show
+// one when the line is unchanged, as equalLine reports. Any other row
+// gives the start of the line that nextRevisionLine returns for it. When
+// no such line follows, currentPlace reports false.
 func (m *Model) currentPlace(right bool, pos position.Position) (position.Position, bool) {
 	if !m.ShowingDiff() {
 		return pos, true
@@ -1832,8 +1840,8 @@ func (m *Model) currentPlace(right bool, pos position.Position) (position.Positi
 
 // selectPlace selects the search match of the views on display that p
 // names. That is the match with the Hit of p, or else the first match that
-// starts at or after the place of p. The place maps to a row of the views as
-// revisionRow maps a line. Without either match, the first match stays
+// starts at or after the place of p. The place maps to a row of the views
+// as revisionRow maps a line. Without either match, the first match stays
 // selected.
 func (m *Model) selectPlace(p matchPlace) {
 	if p.hasHit {
@@ -1869,8 +1877,8 @@ func (m *Model) selectPlace(p matchPlace) {
 }
 
 // startLine returns the line of the current revision that a presentation
-// change puts at the top of the new views, and true. It returns the line of
-// h, the held place that applies, when h has a line and the views on
+// change puts at the top of the new views, and true. It returns the line
+// of h, the held place that applies, when h has a line and the views on
 // display map it, as revisionRow does. A presentation change writes that
 // line. In every other case startLine reads the line at the top row, as
 // topRevisionLine does.
@@ -1887,13 +1895,13 @@ func (m *Model) startLine(h heldPlace) (int, bool) {
 // topRevisionLine returns the line of the current revision that a
 // presentation change keeps at the top, and true. That is the line that
 // revisionLine maps the top row of the views on display to. A top row in
-// the bottom frame stands for the last line of the view, as [Model.TopLine]
-// picks it. It reports false when the view stands at its first row or does
-// not hold any lines. It also reports false when the top row lies in the
-// top frame of the container.
+// the bottom frame stands for the last line of the view, as
+// [Model.TopLine] picks it. It reports false when the view stands at its
+// first row or does not hold any lines. It also reports false when the top
+// row lies in the top frame of the container.
 func (m *Model) topRevisionLine() (int, bool) {
-	// Parents set the modes before the first render, so a view at its first
-	// row reports false without measuring any rows.
+	// Parents set the modes before the first render, so a view at its
+	// first row reports false without measuring any rows.
 	if m.yOffset == 0 && !m.anchored {
 		return 0, false
 	}
@@ -1935,8 +1943,8 @@ func (m *Model) revisionLine(i int) (int, bool) {
 }
 
 // nextRevisionLine returns the first line of the current revision on row i
-// of the diff on display or on a later row, and true. It reports false when
-// no such row shows one. The rows of the diff are the rows of
+// of the diff on display or on a later row, and true. It reports false
+// when no such row shows one. The rows of the diff are the rows of
 // [diff.Result.Unified], or of the panes in side-by-side mode, whether or
 // not a hunk holds them. The caller checks [Model.ShowingDiff] first.
 func (m *Model) nextRevisionLine(i int) (int, bool) {
@@ -1953,9 +1961,9 @@ func (m *Model) nextRevisionLine(i int) (int, bool) {
 }
 
 // rowRevisionLine returns three results for a row of the diff on display.
-// They are the line of the current revision that the row shows, whether the
-// row shows one, and whether the diff has the row. In side-by-side mode the
-// row shows the line of the right pane. The caller checks
+// They are the line of the current revision that the row shows, whether
+// the row shows one, and whether the diff has the row. In side-by-side
+// mode the row shows the line of the right pane. The caller checks
 // [Model.ShowingDiff] first.
 func (m *Model) rowRevisionLine(row int) (int, bool, bool) {
 	result := m.getDiffResult()
@@ -1998,14 +2006,14 @@ func (m *Model) revisionRow(l int) (int, bool) {
 
 // anchorRevisionLine anchors the top of the views on display to line l of
 // the current revision. It returns the line of the current revision that
-// the anchor names. The next call to ensureRows measures the rows
-// of the views and restores the anchor. The top row becomes the first row
-// of the block of the line. That block holds the rows the layout puts above
-// the content of the line, such as a hunk header.
+// the anchor names. The next call to ensureRows measures the rows of the
+// views and restores the anchor. The top row becomes the first row of the
+// block of the line. That block holds the rows the layout puts above the
+// content of the line, such as a hunk header.
 //
-// Hunks that do not cover the line put the first line of the hunks after it
-// at the top, or the last line of the last hunk when no hunk follows. The
-// line it returns is then the line of the current revision that
+// Hunks that do not cover the line put the first line of the hunks after
+// it at the top, or the last line of the last hunk when no hunk follows.
+// The line it returns is then the line of the current revision that
 // revisionLine maps that line of the hunks to. A view without lines stays
 // at its first row, and the line it returns is l.
 func (m *Model) anchorRevisionLine(l int) int {
@@ -2042,12 +2050,12 @@ func (m *Model) anchorRevisionLine(l int) int {
 	return l
 }
 
-// reloadViews reads the views on display again after ReplaceRevision swapped
-// one of their revisions. Unlike rebuildViews, it treats the swap as a
-// layout change. The top line keeps its index as relayout keeps it, and the
-// horizontal offset and a deferred scroll stay. The selected match keeps its
-// index while the new matches reach it, and the search starts over at the
-// first match otherwise.
+// reloadViews reads the views on display again after ReplaceRevision
+// swapped one of their revisions. Unlike rebuildViews, it treats the swap
+// as a layout change. The top line keeps its index as relayout keeps it,
+// and the horizontal offset and a deferred scroll stay. The selected match
+// keeps its index while the new matches reach it, and the search starts
+// over at the first match otherwise.
 func (m *Model) reloadViews() {
 	// The old views set the rows the offset counts, so anchorTop reads the
 	// top line before they change.
@@ -2084,14 +2092,14 @@ func (m *Model) loadViews() {
 	m.refreshSearch()
 }
 
-// refreshSearch recomputes the search matches of the current base views and
-// the lines each match covers, without rebuilding the views. A zero Model
-// has no searcher until [Model.SetSearcher] sets one, so refreshSearch does
-// not find a match for any term there.
+// refreshSearch recomputes the search matches of the current base views
+// and the lines each match covers, without rebuilding the views. A zero
+// Model has no searcher until [Model.SetSearcher] sets one, so
+// refreshSearch does not find a match for any term there.
 //
 // The caller updates the row counts for the new highlights. They change
-// only on the lines of the old and the new matches, so a caller that changes
-// the term measures only those lines again.
+// only on the lines of the old and the new matches, so a caller that
+// changes the term measures only those lines again.
 func (m *Model) refreshSearch() {
 	switch {
 	case m.baseLeft == nil, m.searcher == nil, m.searchTerm == "":
@@ -2106,9 +2114,8 @@ func (m *Model) refreshSearch() {
 
 	// Every caller but reloadViews resets searchIndex before a new term,
 	// new content, or a new searcher, so the search starts over at the
-	// first match.
-	// SetSearchTerm returns before this point for the term already set,
-	// which keeps its match.
+	// first match. SetSearchTerm returns before this point for the term
+	// already set, which keeps its match.
 	switch {
 	case len(m.searchMatches) == 0:
 		m.searchIndex = -1
@@ -2166,10 +2173,10 @@ func matchLines(view *line.View, matches position.Ranges) map[int][]int {
 
 // highlightedWithin returns a slice of the base view of the left pane, or
 // of the right one when right is true. The slice holds the lines within
-// spans with the search highlights of the matches that cover them.
-// Without spans, the slice is empty. The base view does not keep
-// highlights. A move of the selection therefore costs the lines a caller
-// lays out or renders, not every match of the document.
+// spans with the search highlights of the matches that cover them. Without
+// spans, the slice is empty. The base view does not keep highlights. A
+// move of the selection therefore costs the lines a caller lays out or
+// renders, not every match of the document.
 func (m *Model) highlightedWithin(right bool, spans ...position.Span) *line.View {
 	base := m.baseLeft
 	if right {
@@ -2244,9 +2251,9 @@ func (m *Model) selectedMatch(right bool) func(k int) bool {
 }
 
 // equalLine reports whether both side-by-side panes hold line l unchanged.
-// The padding a diff puts opposite an inserted or deleted line is empty and
-// carries the default flag too. One pane alone therefore cannot distinguish
-// the padding from an unchanged line.
+// The padding a diff puts opposite an inserted or deleted line is empty
+// and carries the default flag too. One pane alone therefore cannot
+// distinguish the padding from an unchanged line.
 func (m *Model) equalLine(l int) bool {
 	return m.baseLeft.Contains(l) && m.baseRight.Contains(l) &&
 		m.baseLeft.Flag(l) == line.FlagDefault && m.baseRight.Flag(l) == line.FlagDefault
@@ -2258,13 +2265,13 @@ type searchMatch struct {
 	inLeft bool
 }
 
-// updateSideBySideSearchState gathers the matches of a non-empty search term
-// in side-by-side mode. It needs a searcher, and it leaves the match index
-// to refreshSearch.
+// updateSideBySideSearchState gathers the matches of a non-empty search
+// term in side-by-side mode. It needs a searcher, and it leaves the match
+// index to refreshSearch.
 //
-// It combines the matches from both panes and deduplicates them. A match on
-// an equal line counts once, but each match on a deleted or inserted line
-// counts on its own.
+// It combines the matches from both panes and deduplicates them. A match
+// on an equal line counts once, but each match on a deleted or inserted
+// line counts on its own.
 func (m *Model) updateSideBySideSearchState() {
 	// Load both panes once per change of content or of searcher, as the
 	// unified path does. Typing a term then does not rebuild the indexes
@@ -2284,7 +2291,8 @@ func (m *Model) updateSideBySideSearchState() {
 	// panes at the same position, so we deduplicate by (row, startCol).
 	// For deleted/inserted lines, the match only appears in one pane.
 	//
-	// Track equal-line match positions from the left pane for deduplication.
+	// Track equal-line match positions from the left pane for
+	// deduplication.
 	equalLinePositions := make(map[position.Position]bool)
 
 	combined := make([]searchMatch, 0, len(m.leftMatches)+len(m.rightMatches))
@@ -2384,7 +2392,8 @@ func heldMatches(view *line.View, matches position.Ranges) position.Ranges {
 	return held
 }
 
-// currentRevision returns the revision on display, or nil without revisions.
+// currentRevision returns the revision on display, or nil without
+// revisions.
 func (m *Model) currentRevision() Revision {
 	return m.revision(m.revIndex)
 }
@@ -2400,11 +2409,11 @@ func (m *Model) revision(index int) Revision {
 }
 
 // getDisplayLines returns the base view to display for the current
-// revision and [DiffMode]. With a diff, that is a new unified diff with the
-// marks of its revisions. Without one, it is a copy of the view the revision
-// hands out. The copy holds the marks the view carried when the content
-// changed, so marks the caller adds later stay off the display. It returns
-// nil without a revision.
+// revision and [DiffMode]. With a diff, that is a new unified diff with
+// the marks of its revisions. Without one, it is a copy of the view the
+// revision hands out. The copy holds the marks the view carried when the
+// content changed, so marks the caller adds later stay off the display. It
+// returns nil without a revision.
 func (m *Model) getDisplayLines() *line.View {
 	if m.ShowingDiff() {
 		return m.carryMarks(m.getDiffResult().Unified())
@@ -2417,9 +2426,9 @@ func (m *Model) getDisplayLines() *line.View {
 	return nil
 }
 
-// getDiffResult returns the [diff.Result] between the base revision for the
-// current [DiffMode] and the current revision. It caches the result by the
-// pair of revision indexes. It computes the diff again when the pair
+// getDiffResult returns the [diff.Result] between the base revision for
+// the current [DiffMode] and the current revision. It caches the result by
+// the pair of revision indexes. It computes the diff again when the pair
 // changes, or when a change of the history or [Model.SetDiffer] drops the
 // cache.
 //
@@ -2449,8 +2458,9 @@ func (m *Model) getDiffResult() *diff.Result {
 	return m.diffResult
 }
 
-// computeDiff compares before with after using the differ that [WithDiffer]
-// or [Model.SetDiffer] set, or with [diff.Diff] when neither set one.
+// computeDiff compares before with after using the differ that
+// [WithDiffer] or [Model.SetDiffer] set, or with [diff.Diff] when neither
+// set one.
 func (m *Model) computeDiff(before, after *line.View) (*diff.Result, error) {
 	if m.differ == nil {
 		return diff.Diff(context.Background(), before, after) //nolint:wrapcheck // Passed to panic as it is.
@@ -2483,14 +2493,14 @@ func (m *Model) paneWidth() int {
 	return m.maxWidth()
 }
 
-// rowCache holds the layout of a view: the row count and width the
-// printer reports for each line of each pane, and the prefix sums that
-// place every line.
+// rowCache holds the layout of a view: the row count and width the printer
+// reports for each line of each pane, and the prefix sums that place every
+// line.
 //
 // The Models that share a cache can fill it from separate goroutines, so
 // fillRows and filled hold the lock while they write or test the counts. A
-// filled cache never changes, so a read after either call does not need the
-// lock.
+// filled cache never changes, so a read after either call does not need
+// the lock.
 type rowCache struct {
 	// Row counts of each line the view renders, in content order, for the
 	// left and right panes. The right counts are nil outside side-by-side
@@ -2510,10 +2520,10 @@ type rowCache struct {
 	// Prefix sums of the rows of each line after the top frame. In
 	// side-by-side mode a line takes the larger block of rows above its
 	// first content row and the larger rest of the two panes, as
-	// printer.Printer.PrintSideBySide aligns them. The entry sums[k] is the
-	// first row of the k-th rendered line, and the last entry is the first
-	// row of the bottom frame. The slice stays nil until fillRows fills the
-	// cache.
+	// printer.Printer.PrintSideBySide aligns them. The entry sums[k] is
+	// the first row of the k-th rendered line, and the last entry is the
+	// first row of the bottom frame. The slice stays nil until fillRows
+	// fills the cache.
 	sums []int
 	// Width in cells of the widest row of either pane.
 	width int
@@ -2540,9 +2550,9 @@ func (c *rowCache) filled() bool {
 }
 
 // clone returns a copy of a filled cache with row counts and widths of its
-// own. A change to the copy therefore leaves every Model that shares c as it
-// was. It copies each field rather than the whole struct, so the copy starts
-// with a lock of its own.
+// own. A change to the copy therefore leaves every Model that shares c as
+// it was. It copies each field rather than the whole struct, so the copy
+// starts with a lock of its own.
 func (c *rowCache) clone() *rowCache {
 	return &rowCache{
 		left:        slices.Clone(c.left),
@@ -2633,12 +2643,13 @@ func (c *rowCache) differs(layout printer.Layout, view *line.View, rows, widths,
 	return false
 }
 
-// ensureRows fills the row count cache when it is empty and scrolls back to
-// the row that anchorTop or a presentation change recorded. It clamps both
-// scroll offsets to the cache's bounds. When the content area has room for
-// a row, it then runs the scroll that scrollTo deferred, which replaces the
-// restored row. It checks on every call, because a copy of the Model can
-// fill a shared cache without restoring or clamping this Model's offsets.
+// ensureRows fills the row count cache when it is empty and scrolls back
+// to the row that anchorTop or a presentation change recorded. It clamps
+// both scroll offsets to the cache's bounds. When the content area has
+// room for a row, it then runs the scroll that scrollTo deferred, which
+// replaces the restored row. It checks on every call, because a copy of
+// the Model can fill a shared cache without restoring or clamping this
+// Model's offsets.
 func (m *Model) ensureRows() {
 	m.fillRows()
 
@@ -2646,8 +2657,8 @@ func (m *Model) ensureRows() {
 		m.anchored = false
 
 		// The anchored row keeps its place in the line or frame, up to the
-		// new last row of that line or frame. A frame that is gone leaves the
-		// row at the edge of the lines it stood beside.
+		// new last row of that line or frame. A frame that is gone leaves
+		// the row at the edge of the lines it stood beside.
 		if n := len(m.rows.left); n > 0 {
 			switch k := m.anchorLine; {
 			case k < 0:
@@ -2663,9 +2674,10 @@ func (m *Model) ensureRows() {
 	m.yOffset = clamp(m.yOffset, 0, m.rowOffsetLimit())
 	m.xOffset = clamp(m.xOffset, 0, m.maxXOffset())
 
-	// The anchor keeps the top line of an earlier layout. A deferred scroll
-	// waited for the first layout with room, so it wins. Clearing it first
-	// keeps the ensureRows calls inside scrollTo from running it again.
+	// The anchor keeps the top line of an earlier layout. A deferred
+	// scroll waited for the first layout with room, so it wins. Clearing
+	// it first keeps the ensureRows calls inside scrollTo from running it
+	// again.
 	if p := m.pending; p != nil && m.canRender() {
 		m.pending = nil
 
@@ -2683,9 +2695,9 @@ func (m *Model) ensureRows() {
 //
 // Copies of the Model that share the cache can fill it at the same time,
 // so fillRows holds the lock of the cache. It leaves a filled cache as it
-// is. A layout change gives a Model a cache of its own, so every Model that
-// shares a cache has the same layout. The first fill therefore holds the
-// counts of them all.
+// is. A layout change gives a Model a cache of its own, so every Model
+// that shares a cache has the same layout. The first fill therefore holds
+// the counts of them all.
 func (m *Model) fillRows() {
 	if m.rows == nil {
 		m.rows = &rowCache{}
@@ -2722,8 +2734,9 @@ func (m *Model) fillRows() {
 			_, c.right, c.rightWidths, c.rightAbove = layoutRows(p.Layout(right), right)
 		}
 
-		// A layout counts the rows before the container style applies. Print
-		// adds the container's frame above and below the lines it renders.
+		// A layout counts the rows before the container style applies.
+		// Print adds the container's frame above and below the lines it
+		// renders.
 		if len(c.left) > 0 {
 			frame := p.ContainerStyle()
 			c.top = frame.GetMarginTop() + frame.GetBorderTopSize() + frame.GetPaddingTop()
@@ -2735,15 +2748,15 @@ func (m *Model) fillRows() {
 }
 
 // lineRows returns the number of rows the k-th rendered line takes. In
-// side-by-side mode, the count is the larger block of rows above the
-// first content row in either pane, plus the larger number of rows from
-// that row on.
+// side-by-side mode, the count is the larger block of rows above the first
+// content row in either pane, plus the larger number of rows from that row
+// on.
 func (m *Model) lineRows(k int) int {
 	return m.rows.sums[k+1] - m.rows.sums[k]
 }
 
-// rowWindow returns the rendered lines [first, last) that own the rows of the
-// visible window. The window starts at the vertical offset and is one
+// rowWindow returns the rendered lines [first, last) that own the rows of
+// the visible window. The window starts at the vertical offset and is one
 // content height tall.
 //
 // The range holds at least one line whenever the view has lines. A frame
@@ -2783,8 +2796,8 @@ func (m *Model) window(first, last int) position.Span {
 }
 
 // trimWindow drops the rows above and below the visible window from rows,
-// which hold the rendered lines starting at the first line of the window. For
-// the first line of the view, rows start with the top frame.
+// which hold the rendered lines starting at the first line of the window.
+// For the first line of the view, rows start with the top frame.
 func (m *Model) trimWindow(rows []string, first int) []string {
 	start := m.rows.sums[first]
 	if first == 0 {
@@ -2797,9 +2810,9 @@ func (m *Model) trimWindow(rows []string, first int) []string {
 	return rows[:min(len(rows), m.maxHeight())]
 }
 
-// trimFrame drops from rows the container frame rows that Print adds around
-// the lines [first, last). It keeps the top frame above the first line of
-// the view and the bottom frame below its last line.
+// trimFrame drops from rows the container frame rows that Print adds
+// around the lines [first, last). It keeps the top frame above the first
+// line of the view and the bottom frame below its last line.
 func (m *Model) trimFrame(rows []string, first, last int) []string {
 	if first > 0 {
 		rows = rows[min(m.rows.top, len(rows)):]
@@ -2822,8 +2835,9 @@ func (m *Model) AtBottom() bool {
 	return !m.hasContent() || m.YOffset() >= m.maxYOffset()
 }
 
-// ScrollPercent returns the vertical scroll position as a float between 0 and
-// 1, inclusive. It is 1 at the bottom, where [Model.AtBottom] reports true.
+// ScrollPercent returns the vertical scroll position as a float between 0
+// and 1, inclusive. It is 1 at the bottom, where [Model.AtBottom] reports
+// true.
 func (m *Model) ScrollPercent() float64 {
 	if m.baseLeft == nil {
 		return 1.0
@@ -2832,10 +2846,10 @@ func (m *Model) ScrollPercent() float64 {
 	return scrollPercent(m.YOffset(), m.maxYOffset())
 }
 
-// HorizontalScrollPercent returns the horizontal scroll position as a float
-// between 0 and 1, inclusive. It is 1 when every row fits the content width.
-// Wrapped rows fit unless an annotation column past the end of its line lies
-// past the wrap width, or a style transform widens a row.
+// HorizontalScrollPercent returns the horizontal scroll position as a
+// float between 0 and 1, inclusive. It is 1 when every row fits the
+// content width. Wrapped rows fit unless an annotation column past the end
+// of its line lies past the wrap width, or a style transform widens a row.
 func (m *Model) HorizontalScrollPercent() float64 {
 	if m.baseLeft == nil || m.printer == nil {
 		return 1.0
@@ -2845,8 +2859,8 @@ func (m *Model) HorizontalScrollPercent() float64 {
 }
 
 // scrollPercent returns offset as a fraction of limit, the largest offset
-// the view can reach, clamped between 0 and 1, inclusive. It is 1 when limit
-// is 0 or less.
+// the view can reach, clamped between 0 and 1, inclusive. It is 1 when
+// limit is 0 or less.
 func scrollPercent(offset, limit int) float64 {
 	if limit <= 0 {
 		return 1.0
@@ -2866,8 +2880,8 @@ func (m *Model) maxYOffset() int {
 // cache. That row brings the last row of the view to the bottom of the
 // content area. The content area has a height of 0 when the height is 0 or
 // the container frame is as tall as the height. For such an area, that row
-// lies one row past the end of the view, so rowOffsetLimit returns the last
-// row of the view instead.
+// lies one row past the end of the view, so rowOffsetLimit returns the
+// last row of the view instead.
 func (m *Model) rowOffsetLimit() int {
 	total := m.rows.total()
 
@@ -2880,9 +2894,9 @@ func (m *Model) lineCount() int {
 }
 
 // maxXOffset returns the maximum X offset, which brings the last column of
-// the widest rendered row into view. It is 0 when every row fits the content
-// width. Wrapped rows fit unless an annotation column past the end of its
-// line lies past the wrap width, or a style transform widens a row.
+// the widest rendered row into view. It is 0 when every row fits the
+// content width. Wrapped rows fit unless an annotation column past the end
+// of its line lies past the wrap width, or a style transform widens a row.
 func (m *Model) maxXOffset() int {
 	if m.baseLeft == nil || m.printer == nil {
 		return 0
@@ -2891,14 +2905,14 @@ func (m *Model) maxXOffset() int {
 	return max(0, m.rowWidth()-m.scrollWidth())
 }
 
-// rowWidth returns the width in cells of the widest row the printer renders
-// for the view before the container frame applies, across both panes in
-// side-by-side mode. It reads the line widths the layouts report, so
-// annotation rows and wide characters count toward the horizontal scroll
-// bound.
+// rowWidth returns the width in cells of the widest row the printer
+// renders for the view before the container frame applies, across both
+// panes in side-by-side mode. It reads the line widths the layouts report,
+// so annotation rows and wide characters count toward the horizontal
+// scroll bound.
 func (m *Model) rowWidth() int {
-	// Fill the cache without ensureRows, which clamps the horizontal offset
-	// through this method.
+	// Fill the cache without ensureRows, which clamps the horizontal
+	// offset through this method.
 	m.fillRows()
 
 	return m.rows.width
@@ -2923,9 +2937,9 @@ func layoutRows(layout printer.Layout, view *line.View) ([]int, []int, []int, []
 	return indices, rows, widths, above
 }
 
-// scrollWidth returns the number of row columns a pane shows at a time: the
-// pane width minus the horizontal frame of the printer's container. The
-// cutRow method keeps that frame in place.
+// scrollWidth returns the number of row columns a pane shows at a time:
+// the pane width minus the horizontal frame of the printer's container.
+// The cutRow method keeps that frame in place.
 func (m *Model) scrollWidth() int {
 	return max(0, m.paneWidth()-m.printer.ContainerStyle().GetHorizontalFrameSize())
 }
@@ -2956,8 +2970,8 @@ func (m *Model) canRender() bool {
 	return m.maxHeight() > 0 && m.paneWidth() > 0
 }
 
-// visibleRows renders the rows of the visible window, trimmed to the content
-// height and without the padding renderContent adds.
+// visibleRows renders the rows of the visible window, trimmed to the
+// content height and without the padding renderContent adds.
 func (m *Model) visibleRows() []string {
 	if !m.canRender() || !m.hasContent() {
 		return nil
@@ -2997,11 +3011,11 @@ func (m *Model) rowOffset(r int) int {
 	return m.xOffset
 }
 
-// cutRow fits a rendered row to width by cutting its content columns to the
-// horizontal window that starts at offset. The columns of the printer's
-// container frame on either side stay in place, so a border keeps its edges
-// and the content between them scrolls. A wide character that an edge of
-// the window cuts shows as spaces in its style.
+// cutRow fits a rendered row to width by cutting its content columns to
+// the horizontal window that starts at offset. The columns of the
+// printer's container frame on either side stay in place, so a border
+// keeps its edges and the content between them scrolls. A wide character
+// that an edge of the window cuts shows as spaces in its style.
 func (m *Model) cutRow(row string, offset, width int) string {
 	left, right := m.printerFrame()
 
@@ -3022,8 +3036,8 @@ func (m *Model) cutRow(row string, offset, width int) string {
 	return printer.Cut(row, 0, left) + content + printer.Cut(row, left+inner, left+inner+right)
 }
 
-// printerFrame returns the cells the frame of the printer's container style
-// takes on the left and on the right of every row.
+// printerFrame returns the cells the frame of the printer's container
+// style takes on the left and on the right of every row.
 func (m *Model) printerFrame() (int, int) {
 	frame := m.printer.ContainerStyle()
 	left := frame.GetMarginLeft() + frame.GetBorderLeftSize() + frame.GetPaddingLeft()
@@ -3039,8 +3053,8 @@ func (m *Model) SetYOffset(n int) {
 	m.yOffset = clamp(n, 0, m.maxYOffset())
 }
 
-// YOffset returns the vertical offset, the index of the rendered row at the
-// top of the viewport.
+// YOffset returns the vertical offset, the index of the rendered row at
+// the top of the viewport.
 func (m *Model) YOffset() int {
 	m.ensureRows()
 
@@ -3085,8 +3099,8 @@ func (m *Model) PageUp() {
 	m.ScrollUp(m.maxHeight())
 }
 
-// HalfPageDown moves the view down by half a page, and by one row when half
-// a page rounds down to 0 rows.
+// HalfPageDown moves the view down by half a page, and by one row when
+// half a page rounds down to 0 rows.
 func (m *Model) HalfPageDown() {
 	if h := m.maxHeight(); h > 0 {
 		m.ScrollDown(max(1, h/2))
@@ -3149,17 +3163,16 @@ func (m *Model) TopLine() int {
 
 // TopHit returns the [Hit] of the first column of the line that owns the
 // top row of the view, and true. It names the line as [Model.TopLine]
-// picks it, so a row in the frame of the container style gives the
-// nearest line. The Hit is one that [Model.Reveal] takes, so a parent
-// that keeps it can scroll back to the line, and one that
-// [niceyaml.Node.PathAt] takes, so a status bar can show the path at the
-// top of the screen.
+// picks it, so a row in the frame of the container style gives the nearest
+// line. The Hit is one that [Model.Reveal] takes, so a parent that keeps
+// it can scroll back to the line, and one that [niceyaml.Node.PathAt]
+// takes, so a status bar can show the path at the top of the screen.
 //
 // A diff names the revision of the line as [Model.HitAt] does. In
 // [ViewModeSideBySide] the Hit names the line of the left pane, or the
-// line of the right pane when the left one shows a placeholder beside
-// it. TopHit reports false for a view without lines, such as that of a
-// zero Model.
+// line of the right pane when the left one shows a placeholder beside it.
+// TopHit reports false for a view without lines, such as that of a zero
+// Model.
 func (m *Model) TopHit() (Hit, bool) {
 	if m.printer == nil || !m.hasContent() {
 		return Hit{}, false
@@ -3183,8 +3196,8 @@ func (m *Model) TopHit() (Hit, bool) {
 // screen. It returns 0 when the content area does not have room for a row,
 // such as at a height of 0 or when the container frame fills the width.
 // Otherwise it reports at least 1 whenever the view has lines, because a
-// window that lies wholly inside the container frame still renders around a
-// line.
+// window that lies wholly inside the container frame still renders around
+// a line.
 func (m *Model) VisibleLineCount() int {
 	if !m.canRender() || !m.hasContent() {
 		return 0
@@ -3204,8 +3217,8 @@ func (m *Model) TotalRowCount() int {
 	return m.rows.total()
 }
 
-// VisibleRowCount returns the number of rendered rows on screen, without the
-// padding that fills the rest of the viewport height.
+// VisibleRowCount returns the number of rendered rows on screen, without
+// the padding that fills the rest of the viewport height.
 func (m *Model) VisibleRowCount() int {
 	if !m.canRender() {
 		return 0
@@ -3240,11 +3253,11 @@ func (m *Model) VisibleRowCount() int {
 // HitAt reports false for a cell that does not show content of a revision.
 // Such a cell lies in the frame of either container style, in the gutter,
 // in the separator between two panes, or on an annotation row such as a
-// hunk header. The filler past the end of a row, beside a shorter pane, and
-// below the last row does not show content either. A wide character that an
-// edge of the window cuts shows as spaces in its style, and HitAt reports
-// that character for each of them. It reports false for every cell of a
-// zero Model.
+// hunk header. The filler past the end of a row, beside a shorter pane,
+// and below the last row does not show content either. A wide character
+// that an edge of the window cuts shows as spaces in its style, and HitAt
+// reports that character for each of them. It reports false for every cell
+// of a zero Model.
 //
 // [line.View.Clip] returns a view that clips its lines. A revision with
 // such a view shows part of each long line, with "..." for the columns the
@@ -3316,8 +3329,8 @@ func (m *Model) HitAt(x, y int) (Hit, bool) {
 // paneHit returns the position in the content of a pane that a cell of the
 // pane shows, and true. The pane is the right one when right is true, and
 // the left one otherwise. The cell counts from the left edge of the pane,
-// which is width cells wide, on the given row of the k-th rendered line. It
-// reports false for a cell that does not show content, as [Model.HitAt]
+// which is width cells wide, on the given row of the k-th rendered line.
+// It reports false for a cell that does not show content, as [Model.HitAt]
 // lists them.
 func (m *Model) paneHit(right bool, k, row, cell, width int) (position.Position, bool) {
 	left, rightFrame := m.printerFrame()
@@ -3395,19 +3408,19 @@ func (m *Model) revisionHit(right bool, pos position.Position) (Hit, bool) {
 //
 // Before the content area has room for a row, Reveal reports its result at
 // the call and scrolls when the area has room, as the [Model] doc
-// describes. A [Model.ReplaceRevision] or a presentation change before that
-// point keeps the Reveal waiting. The Reveal then scrolls to hit in the
-// views on display when the area has room. Either change can take the
+// describes. A [Model.ReplaceRevision] or a presentation change before
+// that point keeps the Reveal waiting. The Reveal then scrolls to hit in
+// the views on display when the area has room. Either change can take the
 // position out of the view, and the viewport then stays in place. A
 // presentation change before that point keeps the selected search match
 // without a scroll to it, so the Reveal wins over the match.
 //
-// A presentation change, such as a new [ViewMode], reveals hit again in its
-// new views while the line the scroll left at the top stays at the top. New
-// views that do not show hit keep the line at the top instead. A later
-// presentation change to views that show hit then reveals it again. The
-// next search scroll or Reveal takes the place of this one, as the [Model]
-// doc describes.
+// A presentation change, such as a new [ViewMode], reveals hit again in
+// its new views while the line the scroll left at the top stays at the
+// top. New views that do not show hit keep the line at the top instead. A
+// later presentation change to views that show hit then reveals it again.
+// The next search scroll or Reveal takes the place of this one, as the
+// [Model] doc describes.
 //
 // Reveal does not change the revision on display, the [ViewMode], or the
 // [DiffMode]. It reports false and leaves the viewport as it is when the
@@ -3471,9 +3484,9 @@ func (m *Model) Shows(hit Hit) bool {
 
 	// The end of a line as wide as the content takes the cell past the
 	// right edge of the content. A zero-width rune at the end of that line
-	// takes the same cell. No X offset brings that cell on screen, so the last cell of the
-	// content stands in for it. The cell of every other column lies inside
-	// the content, so the clamp keeps it.
+	// takes the same cell. No X offset brings that cell on screen, so the
+	// last cell of the content stands in for it. The cell of every other
+	// column lies inside the content, so the clamp keeps it.
 	cell, _ := layout.CellOf(pos) // The layout holds the line, as paneRow reports.
 	x := min(layout.GutterWidth()+cell, max(0, m.rowWidth()-1))
 
@@ -3488,8 +3501,8 @@ func (m *Model) locate(hit Hit) (bool, position.Position, bool) {
 	pos := hit.Position
 
 	if !m.ShowingDiff() {
-		// Without a diff the view shows the current revision once, and
-		// the left base view holds it.
+		// Without a diff the view shows the current revision once, and the
+		// left base view holds it.
 		return false, pos, hit.Revision == m.revIndex && holds(m.baseLeft, pos)
 	}
 
@@ -3528,8 +3541,8 @@ func (m *Model) locate(hit Hit) (bool, position.Position, bool) {
 	return false, position.New(row, pos.Col), ok && m.baseLeft.Contains(row)
 }
 
-// holds reports whether view holds the line of pos and the line reaches the
-// column of pos. That column can be the end of the line.
+// holds reports whether view holds the line of pos and the line reaches
+// the column of pos. That column can be the end of the line.
 func holds(view *line.View, pos position.Position) bool {
 	return pos.Col >= 0 && view.Contains(pos.Line) && pos.Col <= view.Line(pos.Line).Width()
 }
@@ -3537,25 +3550,25 @@ func holds(view *line.View, pos position.Position) bool {
 // SetSearchTerm sets the search term and updates highlights. An empty term
 // clears all search highlights, as [Model.ClearSearch] does.
 //
-// The term stays set across changes of content and presentation changes, as
-// the [Model] doc defines them. A change of content restarts the search at
-// the first match in the new content and scrolls to it. A presentation
+// The term stays set across changes of content and presentation changes,
+// as the [Model] doc defines them. A change of content restarts the search
+// at the first match in the new content and scrolls to it. A presentation
 // change keeps the current match, or selects the first match at or after
 // its place. It selects the first match when no match follows.
 //
 // A presentation change scrolls to the selected match when the last scroll
 // of the view went to the selected match. A search step, a new term, and a
-// change of content each make such a scroll. The change repeats it while the
-// line the scroll left at the top stays at the top. After a scroll to
+// change of content each make such a scroll. The change repeats it while
+// the line the scroll left at the top stays at the top. After a scroll to
 // another line, the change keeps that line at the top. After a
 // [Model.Reveal], it reveals the same [Hit]. The view then might not show
 // the selected match.
 //
 // A new term starts at its first match, but setting the same term again
 // keeps the current match. To restart the search at its first match, call
-// [Model.SetSearchIndex] with 0 after SetSearchTerm. Before the content area
-// has room for a row, the scroll to the match waits until the area has
-// room, as the [Model] doc describes.
+// [Model.SetSearchIndex] with 0 after SetSearchTerm. Before the content
+// area has room for a row, the scroll to the match waits until the area
+// has room, as the [Model] doc describes.
 //
 // [Model.ReplaceRevision] searches the views it reads again, keeps the
 // index of the current match, and does not scroll.
@@ -3566,11 +3579,11 @@ func (m *Model) SetSearchTerm(term string) {
 		return
 	}
 
-	// The same term keeps the current match, its highlights, and the scroll
-	// position, so a parent that pushes the term on every update does not
-	// snap the view back to the match or lay out the content again. Every
-	// change of content refreshes the search, and so does SetSearcher, so
-	// the matches of the same term still hold.
+	// The same term keeps the current match, its highlights, and the
+	// scroll position, so a parent that pushes the term on every update
+	// does not snap the view back to the match or lay out the content
+	// again. Every change of content refreshes the search, and so does
+	// SetSearcher, so the matches of the same term still hold.
 	if term == m.searchTerm {
 		return
 	}
@@ -3640,8 +3653,8 @@ func (m *Model) SetSearchIndex(i int) bool {
 	return true
 }
 
-// navigateSearch moves the search index by delta and wraps around at either
-// end of the matches.
+// navigateSearch moves the search index by delta and wraps around at
+// either end of the matches.
 func (m *Model) navigateSearch(delta int) {
 	if len(m.searchMatches) == 0 {
 		return
@@ -3650,8 +3663,8 @@ func (m *Model) navigateSearch(delta int) {
 	m.selectMatch((m.searchIndex + delta + len(m.searchMatches)) % len(m.searchMatches))
 }
 
-// selectMatch makes match i the current search match and scrolls to it. The
-// caller checks that i indexes a match.
+// selectMatch makes match i the current search match and scrolls to it.
+// The caller checks that i indexes a match.
 func (m *Model) selectMatch(i int) {
 	prev := m.searchMatches[m.searchIndex]
 	m.searchIndex = i
@@ -3804,10 +3817,10 @@ func (m *Model) paneRow(right bool, pos position.Position) (int, printer.Layout,
 // on, and leaves both offsets as they are when it does not.
 //
 // A content area without room for a row does not have a center row or a
-// first screen, so scrollTo defers both offsets. The first call to ensureRows
-// with room runs the scroll, and a search target scrolls to the match that
-// is current then. The row counts fill at any size, so scrollTo reports its
-// result at the call.
+// first screen, so scrollTo defers both offsets. The first call to
+// ensureRows with room runs the scroll, and a search target scrolls to the
+// match that is current then. The row counts fill at any size, so scrollTo
+// reports its result at the call.
 //
 // After it sets the offsets, scrollTo holds the scroll for the next
 // presentation change to repeat, as the [Model] doc describes. A search
@@ -3844,9 +3857,9 @@ func (m *Model) scrollTo(target scrollTarget) bool {
 	return true
 }
 
-// center sets both offsets for scrollTo. It centers row, the row that holds
-// the start of rng. The range lies in the content of view, and layout is
-// the layout of its first line alone in the pane of view.
+// center sets both offsets for scrollTo. It centers row, the row that
+// holds the start of rng. The range lies in the content of view, and
+// layout is the layout of its first line alone in the pane of view.
 func (m *Model) center(rng position.Range, view *line.View, row int, layout printer.Layout) {
 	i := rng.Start.Line
 
@@ -3990,15 +4003,15 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// renderContent applies styling and renders lines into final output. It cuts
-// each row to contentW and pads it to contentW, so the style fills only the
-// rows below them. On a viewport of only a few columns, the printer's gutter
-// can force a row past contentW.
+// renderContent applies styling and renders lines into final output. It
+// cuts each row to contentW and pads it to contentW, so the style fills
+// only the rows below them. On a viewport of only a few columns, the
+// printer's gutter can force a row past contentW.
 func (m *Model) renderContent(lines []string, contentW, contentH int) string {
 	textStyle := m.printer.Style(kind.Text)
 
-	// The style pads the rows it adds to the width of the widest row, so an
-	// empty window renders one empty row to carry the width.
+	// The style pads the rows it adds to the width of the widest row, so
+	// an empty window renders one empty row to carry the width.
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
@@ -4034,9 +4047,10 @@ func (m *Model) renderContent(lines []string, contentW, contentH int) string {
 //
 // The rendering behavior depends on the current [ViewMode]:
 //   - [ViewModeFull]: Renders all lines (default behavior).
-//   - [ViewModeHunks]: Renders only changed lines, with [Model.HunkContext]
-//     lines of context around each change.
-//   - [ViewModeSideBySide]: Renders before and after content in separate panes.
+//   - [ViewModeHunks]: Renders only changed lines, with
+//     [Model.HunkContext] lines of context around each change.
+//   - [ViewModeSideBySide]: Renders before and after content in separate
+//     panes.
 //
 // Without a diff every mode renders the revision as ViewModeFull does.
 //
@@ -4101,10 +4115,10 @@ func (m *Model) renderSideBySide(contentW, contentH int) string {
 
 	var li, ri int
 
-	// Join the next count rows of the panes. Show blank rows for the
-	// first leftTop rows of the left pane, then take at most leftCount
-	// rows from it, and do the same for the right pane. Scroll the content
-	// columns of each row to offset.
+	// Join the next count rows of the panes. Show blank rows for the first
+	// leftTop rows of the left pane, then take at most leftCount rows from
+	// it, and do the same for the right pane. Scroll the content columns
+	// of each row to offset.
 	appendRows := func(count, leftTop, leftCount, rightTop, rightCount, offset int) {
 		for i := range count {
 			// A pane out of rows shows the blank row, which carries the
@@ -4207,8 +4221,9 @@ func isNil(v any) bool {
 	}
 }
 
-// splitLines splits content by newlines. Unlike [strings.Split], it does not
-// produce an empty trailing element when the content ends with a newline.
+// splitLines splits content by newlines. Unlike [strings.Split], it does
+// not produce an empty trailing element when the content ends with a
+// newline.
 func splitLines(content string) []string {
 	if content == "" {
 		return nil

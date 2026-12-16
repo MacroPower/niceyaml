@@ -23,18 +23,19 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// SelfValidate runs the self-validation step of [Node.DecodeInto] on its own.
-// It walks v and calls Validate on every value in it that implements
+// SelfValidate runs the self-validation step of [Node.DecodeInto] on its
+// own. It walks v and calls Validate on every value in it that implements
 // [SelfValidator]. It calls ValidateContext with ctx on every value that
 // implements [SelfValidatorContext]. It also runs each function of
-// [WithValueCheck] and [WithNodeCheck] in opts on the values of its type. Each
-// function of WithNodeCheck gets the Node of its value below this Node, as
-// WithNodeCheck describes. It binds what they report as [Node.Bind] binds an
-// error, with each `@` path under the path of its value in the node. It returns
-// nil when every check passes. It runs the walk whatever [WithSelfValidation]
-// says, and it does not run a [Validator]. A program that fills v after the
-// decode, such as from its environment, calls SelfValidate after v is complete,
-// as the Validation section of the package documentation describes:
+// [WithValueCheck] and [WithNodeCheck] in opts on the values of its type.
+// Each function of WithNodeCheck gets the Node of its value below this
+// Node, as WithNodeCheck describes. It binds what they report as
+// [Node.Bind] binds an error, with each `@` path under the path of its
+// value in the node. It returns nil when every check passes. It runs the
+// walk whatever [WithSelfValidation] says, and it does not run a
+// [Validator]. A program that fills v after the decode, such as from its
+// environment, calls SelfValidate after v is complete, as the Validation
+// section of the package documentation describes:
 //
 //	if err := doc.DecodeInto(ctx, &cfg, settings, niceyaml.WithSelfValidation(false)); err != nil {
 //		return err
@@ -49,28 +50,28 @@ import (
 // [go.jacobcolvin.com/niceyaml/schema.Schema.ValidateValue] and binds the
 // result with Node.Bind.
 //
-// On a value that did not change after the decode, SelfValidate returns what
-// the decode with the walk on returns, given the same functions of
-// WithValueCheck and WithNodeCheck. To spell each map key as the document does,
-// the walk decodes the keys with the settings of the [Source], the rules of
-// [WithTypeRules] among them. A program that gives its rules to the Source
-// thus does not pass them here. The decodes of the keys drop the
-// warnings that every unmarshaler they run hands to its context.
+// On a value that did not change after the decode, SelfValidate returns
+// what the decode with the walk on returns, given the same functions of
+// WithValueCheck and WithNodeCheck. To spell each map key as the document
+// does, the walk decodes the keys with the settings of the [Source], the
+// rules of [WithTypeRules] among them. A program that gives its rules to
+// the Source thus does not pass them here. The decodes of the keys drop
+// the warnings that every unmarshaler they run hands to its context.
 //
 // The walk also applies the options in opts that say how a value decodes:
-// [OverrideTypeRules], [WithUnknownFields], [WithAllowedFieldPrefixes], and
-// [WithYAMLOrderedMaps]. It skips the methods of each type that
-// [WithSelfValidationOf] turns off. It does not read any other option.
-// The walk does not report an unknown field, even under
-// [UnknownFieldsWarn]. A caller passes the options of the decode again.
+// [OverrideTypeRules], [WithUnknownFields], [WithAllowedFieldPrefixes],
+// and [WithYAMLOrderedMaps]. It skips the methods of each type that
+// [WithSelfValidationOf] turns off. It does not read any other option. The
+// walk does not report an unknown field, even under [UnknownFieldsWarn]. A
+// caller passes the options of the decode again.
 //
 // In a document that did not parse, every error binds without a position.
 // SelfValidate returns those errors rather than the error that [Node.Err]
 // returns. Any v works except nil and a nil pointer. For those two,
 // SelfValidate returns an error wrapping [ErrSelfValidateTarget], bound to
-// the source. A v that is not a pointer validates as a copy. The walk stops
-// when ctx ends, as the Cancellation section of the package documentation
-// describes.
+// the source. A v that is not a pointer validates as a copy. The walk
+// stops when ctx ends, as the Cancellation section of the package
+// documentation describes.
 func (n *Node) SelfValidate(ctx context.Context, v any, opts ...DecodeOption) error {
 	return n.selfValidate(ctx, v, newDecodeConfig(n.source, opts))
 }
@@ -99,13 +100,13 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 	return failure
 }
 
-// SelfValidateValue runs the self-validation step of [Node.DecodeInto]
-// on a value that did not come from a document, such as one the program
-// built or the body of a request. It walks v as [Node.SelfValidate] does
-// and binds the result as [BindValue] binds an error. The text thus names
-// each failing path from v, as in "$.servers[1].port: port is required",
-// and a document can still place the error. It returns nil when every
-// check passes.
+// SelfValidateValue runs the self-validation step of [Node.DecodeInto] on
+// a value that did not come from a document, such as one the program built
+// or the body of a request. It walks v as [Node.SelfValidate] does and
+// binds the result as [BindValue] binds an error. The text thus names each
+// failing path from v, as in "$.servers[1].port: port is required", and a
+// document can still place the error. It returns nil when every check
+// passes.
 //
 // The walk names a field as a YAML decode names it, by its yaml tag, its
 // json tag, or its lowercased name, as [FieldKey] returns it. A map key
@@ -132,17 +133,17 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 // document. SelfValidateValue recognizes a type that decodes itself
 // through its own unmarshaler method or through a [CustomUnmarshaler] of
 // [OverrideTypeRules] in opts. It skips the methods of each type that
-// [WithSelfValidationOf] in opts turns off.
-// It does not read any other option. The value does not have a [Source],
-// so the rules of [WithTypeRules] do not reach the walk. A caller passes
-// them in opts with OverrideTypeRules instead.
+// [WithSelfValidationOf] in opts turns off. It does not read any other
+// option. The value does not have a [Source], so the rules of
+// [WithTypeRules] do not reach the walk. A caller passes them in opts with
+// OverrideTypeRules instead.
 //
 // A ValidateContext method of a [SelfValidatorContext] whose value holds
-// fields a decode does not reach, such as one tagged `yaml:"-"`,
-// validates them with SelfValidateValue and its own context. It passes a
-// struct that holds each field under its name, so each path of the call
-// reads from the value of the method. The walk then places the errors that
-// the method returns and the warnings that the call hands to the context:
+// fields a decode does not reach, such as one tagged `yaml:"-"`, validates
+// them with SelfValidateValue and its own context. It passes a struct that
+// holds each field under its name, so each path of the call reads from the
+// value of the method. The walk then places the errors that the method
+// returns and the warnings that the call hands to the context:
 //
 //	func (p Proxy) ValidateContext(ctx context.Context) error {
 //		return niceyaml.SelfValidateValue(ctx, struct {
@@ -153,8 +154,9 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 // A method can also pass p.Upstreams alone. It then collects the warnings
 // of the call with a [Warnings] of its own and returns them beside its
 // errors. It moves the result under the path of the field with [Rebase],
-// and the walk places both. A Validate method of a [SelfValidator] does not
-// get a context, so it derives its collector from [context.Background]:
+// and the walk places both. A Validate method of a [SelfValidator] does
+// not get a context, so it derives its collector from
+// [context.Background]:
 //
 //	warnings := niceyaml.NewWarnings()
 //	err := niceyaml.SelfValidateValue(warnings.Context(context.Background()), p.Upstreams)
@@ -167,9 +169,9 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 // method also returns once, at the path of the result.
 //
 // A method must not pass its own receiver to SelfValidateValue, because
-// the call then runs that method again without end. A method that passes
-// a field the decode reaches reports each error of that field twice,
-// because the walk validates that field too.
+// the call then runs that method again without end. A method that passes a
+// field the decode reaches reports each error of that field twice, because
+// the walk validates that field too.
 //
 // Any v works except nil and a nil pointer, for which SelfValidateValue
 // returns an error wrapping [ErrSelfValidateTarget]. The walk stops when
@@ -189,13 +191,14 @@ func SelfValidateValue(ctx context.Context, v any, opts ...DecodeOption) error {
 }
 
 // walkSelfValidators runs the method of every [SelfValidator] and
-// [SelfValidatorContext] in v, which is a non-nil pointer or a value that is
-// not a pointer. It also runs the functions of cfg from [WithValueCheck] and
-// [WithNodeCheck] on the values of their types. It joins the errors under the
-// path of each value in the document of n. It returns a release function,
-// the failures, and then the warnings. A nil n stands for a value outside any
-// document. The warnings are those that each check returns and those that
-// each check hands to its context, whether the check passes or fails.
+// [SelfValidatorContext] in v, which is a non-nil pointer or a value that
+// is not a pointer. It also runs the functions of cfg from
+// [WithValueCheck] and [WithNodeCheck] on the values of their types. It
+// joins the errors under the path of each value in the document of n. It
+// returns a release function, the failures, and then the warnings. A nil n
+// stands for a value outside any document. The warnings are those that
+// each check returns and those that each check hands to its context,
+// whether the check passes or fails.
 //
 // The walk of a document translates the names of decoded data in each
 // error as the binding of the errors reads them, as [typedNames]
@@ -232,11 +235,12 @@ func walkSelfValidators(ctx context.Context, v any, n *Node, cfg decodeConfig) (
 }
 
 // selfWalker collects the errors of the [SelfValidator] and
-// [SelfValidatorContext] values in a decoded value, and of the functions from
-// [WithValueCheck] and [WithNodeCheck]. It runs every check on every value it
-// reaches, whatever the other checks return. It walks each pointer, map, and
-// slice once. A value that two paths share thus reports its errors under the
-// first path, and the walk does not follow a back edge of a cycle.
+// [SelfValidatorContext] values in a decoded value, and of the functions
+// from [WithValueCheck] and [WithNodeCheck]. It runs every check on every
+// value it reaches, whatever the other checks return. It walks each
+// pointer, map, and slice once. A value that two paths share thus reports
+// its errors under the first path, and the walk does not follow a back
+// edge of a cycle.
 type selfWalker struct {
 	// The error of ctx, which is nil until [selfWalker.stopped] finds that
 	// ctx ended.
@@ -280,8 +284,8 @@ type selfWalker struct {
 	// The node of the value the walk starts at, held as a [step] holds the
 	// node of its own value, after [selfWalker.nodeOf] resolves it.
 	start step
-	// The settings of the decode, which name the types its options give
-	// an unmarshaler and hold the functions from [WithValueCheck] and
+	// The settings of the decode, which name the types its options give an
+	// unmarshaler and hold the functions from [WithValueCheck] and
 	// [WithNodeCheck].
 	cfg decodeConfig
 	// Whether the walk is below a map entry whose path names the entries
@@ -294,8 +298,8 @@ type selfWalker struct {
 }
 
 // visit names a pointer, map, or slice by type and address, because a
-// struct and its first field share an address. It also names it by
-// length, because two slices of one type can share an address too.
+// struct and its first field share an address. It also names it by length,
+// because two slices of one type can share an address too.
 //
 //nolint:unused // The fields tell the keys of the walker's maps apart.
 type visit struct {
@@ -324,8 +328,8 @@ type step struct {
 	resolved bool
 }
 
-// child returns the place of the field or map entry name of the value
-// at p.
+// child returns the place of the field or map entry name of the value at
+// p.
 func (p place) child(name string) place {
 	return p.then(paths.Current().Child(name), false)
 }
@@ -361,8 +365,8 @@ func (p place) path() paths.Path {
 }
 
 // walk validates v and everything below it at the place at. For an inline
-// struct, or a pointer to one, shadowed names the fields of its parent that
-// are not inline.
+// struct, or a pointer to one, shadowed names the fields of its parent
+// that are not inline.
 func (w *selfWalker) walk(v reflect.Value, at place, shadowed map[string]bool) {
 	if !v.IsValid() {
 		return
@@ -387,8 +391,9 @@ func (w *selfWalker) walk(v reflect.Value, at place, shadowed map[string]bool) {
 	case reflect.Pointer, reflect.Map, reflect.Slice:
 		switch {
 		case v.IsNil():
-			// A nil map or slice validates here rather than through walked,
-			// where every nil value of its type would share one record.
+			// A nil map or slice validates here rather than through
+			// walked, where every nil value of its type would share one
+			// record.
 			if v.Kind() != reflect.Pointer {
 				w.validate(v, at)
 			}
@@ -461,8 +466,8 @@ func (w *selfWalker) enter(kind reflect.Kind, at place) {
 }
 
 // fallback returns where an error of the value the walk is at binds when
-// the path of the error does not bind at any node of the document, such
-// as a wildcard path. The nearest node that the document holds along that
+// the path of the error does not bind at any node of the document, such as
+// a wildcard path. The nearest node that the document holds along that
 // path wins over it. The result lists the paths of the values that the
 // walk is inside of and that decode themselves, the nearest first.
 func (w *selfWalker) fallback() fallback {
@@ -478,9 +483,10 @@ func (w *selfWalker) fallback() fallback {
 	return fallback{at: at, only: w.sealed}
 }
 
-// exposed returns v, or a view of v when v is an unexported embedded field,
-// which go-yaml can fill through a method it promotes. The view shares the
-// memory of v, so v must be addressable, as [selfWalker.walkValue] ensures.
+// exposed returns v, or a view of v when v is an unexported embedded
+// field, which go-yaml can fill through a method it promotes. The view
+// shares the memory of v, so v must be addressable, as
+// [selfWalker.walkValue] ensures.
 func exposed(v reflect.Value) reflect.Value {
 	if v.CanInterface() {
 		return v
@@ -559,11 +565,10 @@ func visitOf(v reflect.Value) visit {
 //
 // Its Check method returns only the error of a document that did not
 // parse. [Source.ValidateDocuments] with the Validator from NoValidator
-// thus checks the syntax of a file. Every call returns an equal
-// Validator, so a program compares a Validator with NoValidator() to
-// learn whether the check is off.
-// [go.jacobcolvin.com/niceyaml/schema.AcceptAll] returns the schema that
-// passes every document.
+// thus checks the syntax of a file. Every call returns an equal Validator,
+// so a program compares a Validator with NoValidator() to learn whether
+// the check is off. [go.jacobcolvin.com/niceyaml/schema.AcceptAll] returns
+// the schema that passes every document.
 func NoValidator() Validator {
 	return noValidator{}
 }
@@ -581,8 +586,8 @@ var (
 // [WithNodeCheck] check, with the answers about each type that the walk
 // prunes by. A validator of the walk is a value that implements
 // [SelfValidator] or [SelfValidatorContext], or whose type the set holds.
-// [checkedTypesOf] returns one instance for each set, so every walk with the
-// same set shares the answers. The walks without a function share the
+// [checkedTypesOf] returns one instance for each set, so every walk with
+// the same set shares the answers. The walks without a function share the
 // answers of [noCheckedTypes].
 type checkedTypes struct {
 	// Maps each type t that sorts after types to the set that holds types
@@ -706,12 +711,13 @@ func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]boo
 		}
 
 	case reflect.Map:
-		// [datapath.MapGroups] orders the entries by key, so the errors come
-		// back in one order however the map iterates.
+		// [datapath.MapGroups] orders the entries by key, so the errors
+		// come back in one order however the map iterates.
 		names := maps.Clone(w.keyNames(w.nodeOf(at.last), v.Type().Key()))
 
 		// Keys that share a segment share a path, which can locate one of
-		// their entries at most, so the errors under it bind with no position.
+		// their entries at most, so the errors under it bind with no
+		// position.
 		for _, group := range datapath.MapGroups(v, names) {
 			w.walkEntries(at.child(group.Seg), group.Entries, group.Ambiguous)
 		}
@@ -721,8 +727,8 @@ func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]boo
 }
 
 // walkEntries walks entries, which share the place at. It sorts the errors
-// of each entry as a group by their text, because the keys share a text and
-// formatting a value might not end. A value that several entries share
+// of each entry as a group by their text, because the keys share a text
+// and formatting a value might not end. A value that several entries share
 // walks once, under the first entry that the map yields. When ambiguous is
 // true, it binds the errors first so the text names paths.
 func (w *selfWalker) walkEntries(at place, entries []datapath.MapEntry, ambiguous bool) {
@@ -730,7 +736,8 @@ func (w *selfWalker) walkEntries(at place, entries []datapath.MapEntry, ambiguou
 	groups := make([][]error, 0, len(entries))
 
 	// Every path below an ambiguous entry is ambiguous too, except below a
-	// sealed value, where errors bind at that value and no path locates them.
+	// sealed value, where errors bind at that value and no path locates
+	// them.
 	outer := w.ambiguous
 	w.ambiguous = outer || (ambiguous && !w.sealed)
 
@@ -845,8 +852,8 @@ func (c *checkedTypes) entriesMayHold(t reflect.Type) bool {
 }
 
 // holdsBelow reports whether a value below v, a map the walk is inside of,
-// is a validator where the walk validates it. The scan reads each
-// pointer, map, and slice once, however many paths lead there.
+// is a validator where the walk validates it. The scan reads each pointer,
+// map, and slice once, however many paths lead there.
 func (w *selfWalker) holdsBelow(v reflect.Value) bool {
 	defer clear(w.scanning)
 
@@ -875,8 +882,8 @@ func (w *selfWalker) holdsBelow(v reflect.Value) bool {
 	return held
 }
 
-// scanValue reports whether the walk validates v or a value below it.
-// Its second result is false when the scan met a value it was still reading,
+// scanValue reports whether the walk validates v or a value below it. Its
+// second result is false when the scan met a value it was still reading,
 // so a false first result then holds for this scan alone.
 func (w *selfWalker) scanValue(v reflect.Value) (bool, bool) {
 	if !v.IsValid() || !w.checked.mayHold(v.Type()) {
@@ -991,9 +998,10 @@ func (w *selfWalker) scanChildren(v reflect.Value) (bool, bool) {
 		t := v.Type()
 		scanKeys, scanValues := w.checked.mayHold(t.Key()), w.checked.mayHold(t.Elem())
 
-		// One holder each for the keys and values saves the copy iter.Key and
-		// iter.Value make per entry, but SetIterKey and SetIterValue panic on
-		// a map read through an unexported field, so such a map reads copies.
+		// One holder each for the keys and values saves the copy iter.Key
+		// and iter.Value make per entry, but SetIterKey and SetIterValue
+		// panic on a map read through an unexported field, so such a map
+		// reads copies.
 		var key, value reflect.Value
 
 		if v.Len() != 0 && v.CanInterface() {
@@ -1074,17 +1082,18 @@ func selfCheckOf(t reflect.Type) selfCheck {
 	})
 }
 
-// validate runs the method of v that [selfCheckOf] names, through a copy when v
-// is not addressable, unless [WithSelfValidationOf] turned the methods of its
-// type off. It runs ValidateContext as it runs a function of
-// [WithValueCheck]. It then runs each function of the walk from WithValueCheck
-// and [WithNodeCheck] for the type of v, in order. Every check runs and reports
-// its own failure, whatever the checks before it return. A panic in a check is
-// its failure, as [guard] returns it. Rebasing the error of the method or of a
-// function under at presumes every problem invalid, unless an Error from
-// [Unchecked] sits on its cause chain. Each such problem matches [errInvalid]
-// whether it has a location or not. [selfWalker.report] describes the errors
-// that the presumption skips.
+// validate runs the method of v that [selfCheckOf] names, through a copy
+// when v is not addressable, unless [WithSelfValidationOf] turned the
+// methods of its type off. It runs ValidateContext as it runs a function
+// of [WithValueCheck]. It then runs each function of the walk from
+// WithValueCheck and [WithNodeCheck] for the type of v, in order. Every
+// check runs and reports its own failure, whatever the checks before it
+// return. A panic in a check is its failure, as [guard] returns it.
+// Rebasing the error of the method or of a function under at presumes
+// every problem invalid, unless an Error from [Unchecked] sits on its
+// cause chain. Each such problem matches [errInvalid] whether it has a
+// location or not. [selfWalker.report] describes the errors that the
+// presumption skips.
 func (w *selfWalker) validate(v reflect.Value, at place) {
 	if !w.checked.validates(v.Type()) || w.stopped() {
 		return
@@ -1184,13 +1193,13 @@ func (w *selfWalker) nodeAt(at place) *Node {
 //
 // The names of decoded data that an error reads from v, as [AtData] sets
 // them, read from v itself in the walk of a document, as
-// [selfWalker.dataPath] reads them. So do the names under an `@` base.
-// The names below a value that decodes itself read from the document,
-// unless v is or lies below a slice, an array, or a map that decodes
-// itself. The names there keep the path that the error shows for them. In
-// the walk of a value outside any document, the place of v becomes names
-// of decoded data in turn, so a later binding reads the whole location as
-// AtData reads names. An `@` base of `.name` and `[n]` selectors between the
+// [selfWalker.dataPath] reads them. So do the names under an `@` base. The
+// names below a value that decodes itself read from the document, unless v
+// is or lies below a slice, an array, or a map that decodes itself. The
+// names there keep the path that the error shows for them. In the walk of
+// a value outside any document, the place of v becomes names of decoded
+// data in turn, so a later binding reads the whole location as AtData
+// reads names. An `@` base of `.name` and `[n]` selectors between the
 // place and the names of an error stays a path between them, as
 // [dataLocus.over] keeps it.
 //
@@ -1212,10 +1221,10 @@ func (w *selfWalker) report(failure, warnings error, v reflect.Value, at place, 
 	m := move{base: at.path(), ambiguous: w.ambiguous, fallback: w.fallback(), seals: w.sealed}
 
 	if w.node == nil {
-		// Every error below a slice, an array, or a map that decodes itself
-		// binds at that value, and the keys and indices below it need not
-		// name its entries in the document. So the names end at such a
-		// value, and the steps below it stay a path.
+		// Every error below a slice, an array, or a map that decodes
+		// itself binds at that value, and the keys and indices below it
+		// need not name its entries in the document. So the names end at
+		// such a value, and the steps below it stay a path.
 		depth := at.depth()
 		if w.sealed {
 			depth = w.within[len(w.within)-1].depth()
@@ -1307,11 +1316,11 @@ type keyTextsID struct {
 	typ  reflect.Type
 }
 
-// keyNames maps each key of the mapping at node, by the value it decodes to
-// as type t, to the text a path resolves it by, such as 0x10 for 16. Of the
-// entries that set one key, merges included, the one that the decode keeps
-// wins. The walk reads each mapping once for each t, and every caller
-// shares the result, so a caller must not change it.
+// keyNames maps each key of the mapping at node, by the value it decodes
+// to as type t, to the text a path resolves it by, such as 0x10 for 16. Of
+// the entries that set one key, merges included, the one that the decode
+// keeps wins. The walk reads each mapping once for each t, and every
+// caller shares the result, so a caller must not change it.
 func (w *selfWalker) keyNames(node ast.Node, t reflect.Type) map[any]string {
 	id := keyTextsID{node: node, typ: t}
 	if names, ok := w.keyTexts[id]; ok {
@@ -1341,8 +1350,7 @@ func (w *selfWalker) keyNames(node ast.Node, t reflect.Type) map[any]string {
 	return names
 }
 
-// pathResolver returns the [paths.Resolver] for the document of the
-// walk.
+// pathResolver returns the [paths.Resolver] for the document of the walk.
 func (w *selfWalker) pathResolver() *paths.Resolver {
 	return w.node.doc.pathResolver()
 }
@@ -1426,8 +1434,8 @@ func (w *selfWalker) decodeKey(key ast.MapKeyNode, node ast.Node, t reflect.Type
 	return decoded.Elem(), true
 }
 
-// valueNode returns the node that node decodes from, past each `?` and anchor
-// and through each alias. Each tag stays around it.
+// valueNode returns the node that node decodes from, past each `?` and
+// anchor and through each alias. Each tag stays around it.
 //
 // At an alias of an anchor in a reference document, valueNode stops and
 // returns that alias inside its tags. The [paths.Resolver] does not hold
@@ -1542,10 +1550,10 @@ func wrapTags(node ast.Node, tags []*ast.TagNode) ast.Node {
 // SelfValidator is a type that validates itself after a decode.
 // [Node.Decode] and [Node.DecodeInto] call Validate on every value in the
 // result that implements it, through a value or a pointer receiver.
-// [WithSelfValidation] set to false disables these calls. Validate reports a
-// problem as an [*Error] with an `@` path, which reads from the value. A
-// type thus checks its invariants in one place and reports the right
-// lines in any document:
+// [WithSelfValidation] set to false disables these calls. Validate reports
+// a problem as an [*Error] with an `@` path, which reads from the value. A
+// type thus checks its invariants in one place and reports the right lines
+// in any document:
 //
 //	func (h Hours) Validate() error {
 //		if h.Close.Before(h.Open) {
@@ -1587,8 +1595,8 @@ func wrapTags(node ast.Node, tags []*ast.TagNode) ast.Node {
 // over locates the entry with [AtData] by its decoded key instead, as the
 // Validation section describes.
 //
-// A type whose check needs the context of the call, such as one that
-// does I/O, implements [SelfValidatorContext] instead.
+// A type whose check needs the context of the call, such as one that does
+// I/O, implements [SelfValidatorContext] instead.
 //
 // The walk calls Validate on every type that declares it, including a type
 // of another module. Such a method might not follow these rules, or it
@@ -1601,8 +1609,8 @@ type SelfValidator interface {
 
 // SelfValidatorContext is a type that validates itself after a decode, as
 // a [SelfValidator] does, with the context of the call. It does not need a
-// Validate method. The self-validation walk calls ValidateContext wherever it
-// calls Validate, and it passes the context as it does to a function of
+// Validate method. The self-validation walk calls ValidateContext wherever
+// it calls Validate, and it passes the context as it does to a function of
 // [WithValueCheck]. A check thus stops when the caller cancels the
 // context, and it reads the deadline and the values of that context:
 //
@@ -1633,9 +1641,10 @@ type SelfValidator interface {
 // The walk reads a result of ValidateContext as it reads a result of
 // Validate. The decode presumes a fault for each error that does not
 // declare one. It reports a timeout of the method at the value. The walk
-// returns a panic in ValidateContext as an error that holds a [PanicError],
-// bound at the value. The walk stops when the context of the call ends, as
-// the Cancellation section of the package documentation describes.
+// returns a panic in ValidateContext as an error that holds a
+// [PanicError], bound at the value. The walk stops when the context of the
+// call ends, as the Cancellation section of the package documentation
+// describes.
 type SelfValidatorContext interface {
 	ValidateContext(ctx context.Context) error
 }
@@ -1647,8 +1656,8 @@ type SelfValidatorContext interface {
 // See [ValidatorFunc], [MultiValidator], [ChainValidator], [SkipEmpty],
 // [Each], [go.jacobcolvin.com/niceyaml/schema.Schema], and
 // [go.jacobcolvin.com/niceyaml/schema.Registry] for implementations.
-// [NoValidator] returns the ready-made Validator that passes every
-// Node, for a caller that does not have a check to run.
+// [NoValidator] returns the ready-made Validator that passes every Node,
+// for a caller that does not have a check to run.
 //
 // Check gets the Node that runs it, the root of a document or a Node from
 // [Node.At] or [Node.Nodes]. An `@` path in an error of Check reads from
@@ -1660,22 +1669,23 @@ type SelfValidatorContext interface {
 //
 // Node.Validate and a decode presume the document at fault for each error
 // and each warning of Check that does not declare anything, as they do for
-// a Validate method. A Validator thus returns a plain error for a fault
-// of the document. It returns the error of a check that could not run,
-// such as a failed lookup, inside [Unchecked]. The Errors section of the
+// a Validate method. A Validator thus returns a plain error for a fault of
+// the document. It returns the error of a check that could not run, such
+// as a failed lookup, inside [Unchecked]. The Errors section of the
 // package documentation describes the rule.
 //
-// A direct call to Check returns the error as Check wrote it, without
-// the presumption. A Check that runs Node.Validate gets the presumption
-// from that call. [Each] runs its validator through Node.Validate, so a
-// direct call to its Check presumes the fault for the errors and warnings
-// of that validator.
+// A direct call to Check returns the error as Check wrote it, without the
+// presumption. A Check that runs Node.Validate gets the presumption from
+// that call. [Each] runs its validator through Node.Validate, so a direct
+// call to its Check presumes the fault for the errors and warnings of that
+// validator.
 //
 // The validators of this module bind in Check itself. They return their
 // errors bound at the Node that Check got, and nil when they have only
 // warnings. A direct call to Check of one of them thus places its errors
-// where Node.Validate places them. A rule that checks each element of a list
-// can return those results as its own, and each error names its element:
+// where Node.Validate places them. A rule that checks each element of a
+// list can return those results as its own, and each error names its
+// element:
 //
 //	for _, item := range items {
 //		errs = append(errs, portSchema.Check(ctx, item))
@@ -1685,8 +1695,8 @@ type SelfValidatorContext interface {
 // wrote them, because the Node that runs the type binds them. A validator
 // of the root that returns such a result for `$.items[1]` as its own
 // reports `@.name` at `$.name` rather than at `$.items[1].name`. A type
-// whose Check binds its result places its errors as the validators of
-// this module place them:
+// whose Check binds its result places its errors as the validators of this
+// module place them:
 //
 //	func (r priceRule) Check(ctx context.Context, n *niceyaml.Node) error {
 //		return n.Bind(r.check(ctx, n))
@@ -1694,8 +1704,8 @@ type SelfValidatorContext interface {
 //
 // Node.Bind keeps each warning of that result in the error it returns. A
 // type that reports warnings thus hands them to [Node.Warn], or runs its
-// body in a [ValidatorFunc]. [ValidatorFunc.Check] hands the warnings
-// that the body returns to the collector of its context.
+// body in a [ValidatorFunc]. [ValidatorFunc.Check] hands the warnings that
+// the body returns to the collector of its context.
 //
 // A validator that runs a validator it did not write on a different Node
 // passes that validator to [Each] or to the Validate method of that Node.
@@ -1712,9 +1722,9 @@ type SelfValidatorContext interface {
 // one checks decoded data.
 //
 // A decode and Node.Validate return the error of a document that did not
-// parse before any validator runs. A caller that calls Check itself on such a
-// Node gets that error from Node.Decode, Node.At, and Node.Nodes. The
-// validators of this module return it before they read the Node.
+// parse before any validator runs. A caller that calls Check itself on
+// such a Node gets that error from Node.Decode, Node.At, and Node.Nodes.
+// The validators of this module return it before they read the Node.
 type Validator interface {
 	Check(ctx context.Context, n *Node) error
 }
@@ -1751,11 +1761,11 @@ type ValidatorFunc func(ctx context.Context, n *Node) error
 // them, as Validator describes. It returns nil when f returns warnings
 // alone or a nil [*Error] or [*SourceError] pointer. The [Warnings]
 // collector of ctx gets the warnings that f returns and the warnings that
-// f hands to its context, bound the same way. An error that f bound
-// itself comes back as it is, unless it also holds a warning. The
-// Warnings section of the package documentation describes a failure that
-// holds both. For a document that did not parse, Check returns the error
-// that [Node.Err] returns without calling f.
+// f hands to its context, bound the same way. An error that f bound itself
+// comes back as it is, unless it also holds a warning. The Warnings
+// section of the package documentation describes a failure that holds
+// both. For a document that did not parse, Check returns the error that
+// [Node.Err] returns without calling f.
 func (f ValidatorFunc) Check(ctx context.Context, n *Node) error {
 	if n.doc.err != nil {
 		return n.doc.err
@@ -1780,9 +1790,9 @@ func mustValidator(fn string, v Validator) {
 	}
 }
 
-// mustValidators panics if one of validators is nil or holds a nil
-// pointer or func. The panic names fn, the function of the package that
-// got the validators, and the index of the first such validator.
+// mustValidators panics if one of validators is nil or holds a nil pointer
+// or func. The panic names fn, the function of the package that got the
+// validators, and the index of the first such validator.
 func mustValidators(fn string, validators []Validator) {
 	for i, v := range validators {
 		if nilness.IsNil(v) {
@@ -1791,30 +1801,30 @@ func mustValidators(fn string, validators []Validator) {
 	}
 }
 
-// MultiValidator returns a [Validator] that runs every validator in
-// order and reports every failure. [ChainValidator] instead stops at the
-// first. MultiValidator suits rules that check a document independently,
-// as the rules of a linter do:
+// MultiValidator returns a [Validator] that runs every validator in order
+// and reports every failure. [ChainValidator] instead stops at the first.
+// MultiValidator suits rules that check a document independently, as the
+// rules of a linter do:
 //
 //	err := doc.Validate(ctx, niceyaml.MultiValidator(schema, names))
 //
-// Each validator sees the node whatever the ones before it reported.
-// When every validator passes, the run returns nil. A lone failure comes
-// back as the Node binds the failure of its validator alone. A failure
-// that its validator bound itself comes back as it is, unless it also
-// holds a warning, as the Warnings section of the package documentation
-// describes. Two or more failures come back as one error, and
-// [errors.Is] matches any one of them. Each failure binds at its own
-// location in the Node that the MultiValidator got, as [Node.Bind]
-// describes. The message lists the failures in the order of their
-// positions, whatever the order of their validators:
+// Each validator sees the node whatever the ones before it reported. When
+// every validator passes, the run returns nil. A lone failure comes back
+// as the Node binds the failure of its validator alone. A failure that its
+// validator bound itself comes back as it is, unless it also holds a
+// warning, as the Warnings section of the package documentation describes.
+// Two or more failures come back as one error, and [errors.Is] matches any
+// one of them. Each failure binds at its own location in the Node that the
+// MultiValidator got, as [Node.Bind] describes. The message lists the
+// failures in the order of their positions, whatever the order of their
+// validators:
 //
 //	svc.yaml:1:7: $.name: reserved name
 //	svc.yaml:2:7: $.port: 0 is less than 1
 //
 // A context that ends stops the run, as the Cancellation section of the
-// package documentation describes. MultiValidator copies the validators
-// it gets, so a caller that edits the slice it passed does not change the
+// package documentation describes. MultiValidator copies the validators it
+// gets, so a caller that edits the slice it passed does not change the
 // Validator.
 //
 // MultiValidator panics if a validator is nil, including one that holds a
@@ -1834,8 +1844,8 @@ func MultiValidator(validators ...Validator) Validator {
 				return err //nolint:wrapcheck // The context names the reason, and [ValidatorFunc.Check] binds it.
 			}
 
-			// A typed nil pointer is no failure, as [Node.Bind] reads it, and
-			// neither is a result of warnings alone.
+			// A typed nil pointer is no failure, as [Node.Bind] reads it,
+			// and neither is a result of warnings alone.
 			err = n.checkWith(ctx, dv.Check, false)
 			if err == nil {
 				continue
@@ -1855,8 +1865,8 @@ func MultiValidator(validators ...Validator) Validator {
 // ChainValidator returns a [Validator] that runs the validators in order
 // and stops at the first that fails. [MultiValidator] instead runs every
 // one. ChainValidator suits a check that needs an earlier one to pass,
-// such as a check that follows the references of a document after a
-// schema has accepted the document:
+// such as a check that follows the references of a document after a schema
+// has accepted the document:
 //
 //	err := doc.Validate(ctx, niceyaml.ChainValidator(schema, refs))
 //
@@ -1869,9 +1879,9 @@ func MultiValidator(validators ...Validator) Validator {
 // The failure comes back as the Node binds the failure of that validator
 // alone. A failure that its validator bound itself comes back as it is,
 // unless it also holds a warning. The Warnings section of the package
-// documentation describes a failure that holds a warning.
-// ChainValidator copies the validators it gets, so a caller that edits
-// the slice it passed does not change the Validator.
+// documentation describes a failure that holds a warning. ChainValidator
+// copies the validators it gets, so a caller that edits the slice it
+// passed does not change the Validator.
 //
 // ChainValidator panics if a validator is nil, including one that holds a
 // nil pointer or func. [NoValidator] returns the validator that passes
@@ -1896,10 +1906,10 @@ func ChainValidator(validators ...Validator) Validator {
 //	err := source.ValidateDocuments(ctx, niceyaml.SkipEmpty(reg))
 //
 // A document that holds any value runs v, so v still checks an explicit
-// null such as `--- null` and an alias without an anchor before it. A
-// Node that [Node.At] or [Node.Nodes] scopes below the root is not a
-// document, so v runs on it. A document that did not parse returns the
-// error of its parse.
+// null such as `--- null` and an alias without an anchor before it. A Node
+// that [Node.At] or [Node.Nodes] scopes below the root is not a document,
+// so v runs on it. A document that did not parse returns the error of its
+// parse.
 //
 // SkipEmpty returns the errors of v bound at the Node, as
 // [ValidatorFunc.Check] returns the errors of its function. SkipEmpty
@@ -1923,9 +1933,9 @@ func SkipEmpty(v Validator) Validator {
 
 // Each returns a [Validator] that runs v on every Node that path selects
 // from the Node it gets, as [Node.Nodes] selects them. It runs v through
-// the Validate method of each such Node, so each failure binds at the
-// Node that v checked. A rule written for one element of a list thus
-// checks every element, and its errors name the element they came from:
+// the Validate method of each such Node, so each failure binds at the Node
+// that v checked. A rule written for one element of a list thus checks
+// every element, and its errors name the element they came from:
 //
 //	items := paths.Current().Child("items").IndexAll()
 //	err := doc.Validate(ctx, niceyaml.MultiValidator(schema, niceyaml.Each(items, reserved)))
@@ -1943,25 +1953,25 @@ func SkipEmpty(v Validator) Validator {
 //
 // Where path selects an alias that reads a reference document of
 // [WithReferences], Each hands v the Node of that alias, as Node.Nodes
-// scopes it. A v that decodes the Node it gets reads the anchor through the
-// reference documents. An error at a path below the Node binds at the
-// alias. A v that calls [Node.DecodeAt] with a path below the Node, such as
-// @.price, gets an error that wraps [paths.ErrReferenceAlias] instead. A
-// path of Each that goes below such an alias, such as @.items[*].price,
+// scopes it. A v that decodes the Node it gets reads the anchor through
+// the reference documents. An error at a path below the Node binds at the
+// alias. A v that calls [Node.DecodeAt] with a path below the Node, such
+// as @.price, gets an error that wraps [paths.ErrReferenceAlias] instead.
+// A path of Each that goes below such an alias, such as @.items[*].price,
 // returns that error before v runs on any Node. A rule for a value inside
 // each element thus selects the element and reads below it in v, as the
 // References section of the package documentation describes.
 //
-// Each reports every failure in document order, as [MultiValidator] reports
-// the failures of its validators. It hands the warnings of v to the
-// [Warnings] collector of its context, bound at the Node that v checked.
-// Each presumes the document at fault for each error and each warning of v
-// that does not declare anything, as Node.Validate does, even for a
-// direct call to its Check. A path that does not select a Node passes. An
-// error from Node.Nodes comes back as Node.Nodes returns it, and a
-// document that did not parse returns the error of its parse. A context
-// that ends stops the run, as the Cancellation section of the package
-// documentation describes.
+// Each reports every failure in document order, as [MultiValidator]
+// reports the failures of its validators. It hands the warnings of v to
+// the [Warnings] collector of its context, bound at the Node that v
+// checked. Each presumes the document at fault for each error and each
+// warning of v that does not declare anything, as Node.Validate does, even
+// for a direct call to its Check. A path that does not select a Node
+// passes. An error from Node.Nodes comes back as Node.Nodes returns it,
+// and a document that did not parse returns the error of its parse. A
+// context that ends stops the run, as the Cancellation section of the
+// package documentation describes.
 //
 // Each panics if v is nil, including a v that holds a nil pointer or func.
 func Each(path paths.Path, v Validator) Validator {
@@ -2012,18 +2022,18 @@ func Each(path paths.Path, v Validator) Validator {
 // renders its location with its `@` paths read from the node. It presumes
 // the document at fault for each error of v that does not declare
 // anything, as [Validator] describes. An error that v bound itself comes
-// back as it is when the document is at fault for each of its problems
-// and it does not hold a warning. Validate hands the warnings of v to the
+// back as it is when the document is at fault for each of its problems and
+// it does not hold a warning. Validate hands the warnings of v to the
 // [Warnings] collector of ctx, as the Warnings section of the package
 // documentation describes.
 //
-// A Node from [Node.At] or [Node.Nodes] points an error without a
-// location at its own value. A validator that runs another on a Node of
-// its choosing calls Validate on that Node, so the error binds there even
-// when the Check method of the other validator leaves it unbound. [Each]
-// runs a validator that way on every Node a path selects, such as each
-// element of a list. The validators of this module also bind in Check, as
-// [Validator] describes.
+// A Node from [Node.At] or [Node.Nodes] points an error without a location
+// at its own value. A validator that runs another on a Node of its
+// choosing calls Validate on that Node, so the error binds there even when
+// the Check method of the other validator leaves it unbound. [Each] runs a
+// validator that way on every Node a path selects, such as each element of
+// a list. The validators of this module also bind in Check, as [Validator]
+// describes.
 //
 // A document that did not parse returns the error that [Node.Err] returns
 // before v runs. A validator that returns a nil [*Error] or [*SourceError]
@@ -2039,10 +2049,10 @@ func (n *Node) Validate(ctx context.Context, v Validator) error {
 }
 
 // validate runs validators in order on n, and binds the first error with n
-// when the validator left it unbound. It presumes the document at fault for
-// that error, as [presume] marks it. A document that did not parse returns
-// the error of its parse, and validate does not run a validator. The
-// warnings of the validators go to the collectors of ctx.
+// when the validator left it unbound. It presumes the document at fault
+// for that error, as [presume] marks it. A document that did not parse
+// returns the error of its parse, and validate does not run a validator.
+// The warnings of the validators go to the collectors of ctx.
 func (n *Node) validate(ctx context.Context, validators []Validator) error {
 	if n.doc.err != nil {
 		return n.doc.err
@@ -2056,8 +2066,8 @@ func (n *Node) validate(ctx context.Context, validators []Validator) error {
 // fault does not reach a problem that holds an Error from [Unchecked], as
 // [declaration.on] puts it. An err that matches the error of a context
 // that ended or holds a [PanicError] comes back as it is, as
-// [selfWalker.report] leaves such an error. Only a problem that declares
-// a fault of its own then stays one. An err that the document is at fault
+// [selfWalker.report] leaves such an error. Only a problem that declares a
+// fault of its own then stays one. An err that the document is at fault
 // for already comes back as it is too, so a validator that binds its own
 // faults gets its error back.
 func presume(err error) error {
@@ -2068,10 +2078,10 @@ func presume(err error) error {
 	return markFault(err, presumed)
 }
 
-// firstFailure runs validators in order on n and returns the errors of
-// the first failure, as [Node.checkWith] returns them, or nil when each
-// of them passes. With presumes set, it presumes the fault on the
-// warnings of each validator, as [presume] marks them. [WithValidator],
+// firstFailure runs validators in order on n and returns the errors of the
+// first failure, as [Node.checkWith] returns them, or nil when each of
+// them passes. With presumes set, it presumes the fault on the warnings of
+// each validator, as [presume] marks them. [WithValidator],
 // [ChainValidator], and [Node.Validate] reject a nil validator before the
 // run, so none of the validators is nil.
 func (n *Node) firstFailure(ctx context.Context, validators []Validator, presumes bool) error {
@@ -2090,10 +2100,10 @@ func (n *Node) firstFailure(ctx context.Context, validators []Validator, presume
 // checkWith runs check on n, as [runHook] runs a hook. It returns the
 // errors of the result as [splitWarnings] splits them, or nil when the
 // result does not hold such an error. The collectors of ctx get the
-// warnings of the result and the warnings that check hands to its
-// context, bound as [Node.Bind] binds them. With presumes set, those
-// warnings take the fault that [presume] puts on them first, as the
-// warnings of a hook do.
+// warnings of the result and the warnings that check hands to its context,
+// bound as [Node.Bind] binds them. With presumes set, those warnings take
+// the fault that [presume] puts on them first, as the warnings of a hook
+// do.
 func (n *Node) checkWith(ctx context.Context, check func(context.Context, *Node) error, presumes bool) error {
 	failure, warnings := runHook(ctx, "validator", func(ctx context.Context) error {
 		return check(ctx, n)

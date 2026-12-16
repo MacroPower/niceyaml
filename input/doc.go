@@ -77,29 +77,28 @@
 // returns for the link, so a file that the link and its own path both
 // reach reads twice.
 //
-// A listing can also describe a link as a regular file or as a
-// directory. The walk then reads the entry as that file, and a recursive
-// walk enters the entry as that directory. A file reads once for each
-// path that reaches it through one of those entries, with or without
-// WithOutsideLinks. A file that one entry and its own path both reach
-// thus reads twice.
+// A listing can also describe a link as a regular file or as a directory.
+// The walk then reads the entry as that file, and a recursive walk enters
+// the entry as that directory. A file reads once for each path that
+// reaches it through one of those entries, with or without
+// WithOutsideLinks. A file that one entry and its own path both reach thus
+// reads twice.
 //
 // The walk of a [Path] input lists each directory and opens each file
 // inside it through an [os.Root] of the input directory. Without
 // WithOutsideLinks, the walk thus refuses a link that leads outside even
-// when another process changes the directory during the read. The
-// refusal covers symbolic links only, so the walk reads a file that a
-// hard link names. An [FS] input that reads "." of the FS of an [os.Root]
-// opened on the directory keeps the same refusal.
+// when another process changes the directory during the read. The refusal
+// covers symbolic links only, so the walk reads a file that a hard link
+// names. An [FS] input that reads "." of the FS of an [os.Root] opened on
+// the directory keeps the same refusal.
 //
 // # Sources
 //
 // Each Source that a read builds takes the options of [WithSourceOptions],
 // such as the limits of [niceyaml.WithByteLimit],
 // [niceyaml.WithDocumentByteLimit], [niceyaml.WithDepthLimit], and
-// [niceyaml.WithAliasLimit]. A file longer
-// than the byte limit gets a [File] with an error that matches
-// [niceyaml.ErrLimit].
+// [niceyaml.WithAliasLimit]. A file longer than the byte limit gets a
+// [File] with an error that matches [niceyaml.ErrLimit].
 //
 // A Path or FS input names each Source by the path of its file. A Path
 // input also gives the Source the absolute path of the file, as

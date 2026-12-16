@@ -483,7 +483,8 @@ func TestNode_SetHeadComment(t *testing.T) {
 			is:     edit.ErrUnsupported,
 		},
 		"entry whose value holds an explicit key": {
-			// The call reaches the entry and not its value, as SetKey does.
+			// The call reaches the entry and not its value, as SetKey
+			// does.
 			before: stringtest.LinesLF("z: 1", "a:", "  ? k", "  : 1", "b: 1"),
 			path:   paths.MustParse("$.a"),
 			lines:  []string{"n"},
@@ -510,7 +511,8 @@ func TestNode_SetHeadComment(t *testing.T) {
 			is:     edit.ErrUnsupported,
 		},
 		"first entry of an item that a merge of an alias brings in": {
-			// The lines go above the "-" of the item of the anchored value.
+			// The lines go above the "-" of the item of the anchored
+			// value.
 			before: stringtest.LinesLF(
 				"z: 1", "s: &s", "  # old", "  - x: 1", "    w: 3", "# m", "m:", "  <<: *s", "  y: 2",
 			),
@@ -747,9 +749,9 @@ func TestNode_SetLineComment(t *testing.T) {
 			want:   "z: 1\na: !!str",
 		},
 		"remove after a tag at the end of a text with a reference document": {
-			// Go-yaml's decoder alone drops the tag, and it reads null where
-			// the decode of the text reads "". The check does not count that
-			// difference.
+			// Go-yaml's decoder alone drops the tag, and it reads null
+			// where the decode of the text reads "". The check does not
+			// count that difference.
 			before: "a: &x 1\nb: *x\ne: !!str # c",
 			ref:    "r: &r 1\n",
 			path:   paths.MustParse("$.e"),
@@ -857,7 +859,8 @@ func TestNode_SetLineComment(t *testing.T) {
 			err:    "a key that reads as 3.1 rather than as its text",
 		},
 		"entry whose value holds an explicit key": {
-			// The call reaches the entry and not its value, as SetKey does.
+			// The call reaches the entry and not its value, as SetKey
+			// does.
 			before: stringtest.LinesLF("z: 1", "a:", "  ? k", "  : 1", "b: 1"),
 			path:   paths.MustParse("$.a"),
 			text:   "n",
@@ -1034,7 +1037,8 @@ func TestNode_LineComment_BeforeSets(t *testing.T) {
 	t.Parallel()
 
 	// Each call reads the comment before its Set, so the read finds no
-	// waiting Set of its value, and the Sets wait for the end of the Apply.
+	// waiting Set of its value, and the Sets wait for the end of the
+	// Apply.
 	text := stringtest.LinesLF("ports:", "  # web", "  a: 80 # http", "  b: 81", "  c: 82 # http")
 	path := paths.MustParse("$.ports.*")
 

@@ -13,16 +13,16 @@ import (
 // ErrUnsupported indicates a document or a call that reaches YAML that the
 // engine does not edit, as the Supported YAML section of the package
 // documentation lists it. A detail says what the user can write instead.
-// An error that matches ErrUnsupported holds an [*UnsupportedError], and it
-// never matches [ErrEngine]. The error of [New] holds a problem for each
-// instance that New refuses, and [errors.As] finds the first
+// An error that matches ErrUnsupported holds an [*UnsupportedError], and
+// it never matches [ErrEngine]. The error of [New] holds a problem for
+// each instance that New refuses, and [errors.As] finds the first
 // UnsupportedError in the text. A program reads the kind of each problem
 // from the Err field of each row that [niceyaml.Problems] yields.
 //
 // The user can fix the text, so [niceyaml.IsInvalid] reports true for the
 // error. It reports false for a refusal that the program decides, such as
-// one that matches [ErrUsage], [ErrValue], or [ErrProtected]. A program can
-// write the paths and the values of its calls itself. Its server then
+// one that matches [ErrUsage], [ErrValue], or [ErrProtected]. A program
+// can write the paths and the values of its calls itself. Its server then
 // classifies the errors of the package with IsInvalid alone:
 //
 //	switch {
@@ -33,13 +33,13 @@ import (
 //		status = 500 // a bug in the program or the engine, among other faults
 //	}
 //
-// A server that passes a path or a value of the request to a call lets
-// the request decide more refusals. Such a server tests for ErrUsage,
-// ErrValue, and ErrProtected before the default case. It also tests for
-// an [*UnsupportedError] whose InValue field is true, which a value of
-// the request with an anchor or a tag fails with. A typed key of the
-// request that a [Node.SetKey] writes fails that way too when a decode
-// reads it as another value, as 1.0 reads as 1.
+// A server that passes a path or a value of the request to a call lets the
+// request decide more refusals. Such a server tests for ErrUsage,
+// ErrValue, and ErrProtected before the default case. It also tests for an
+// [*UnsupportedError] whose InValue field is true, which a value of the
+// request with an anchor or a tag fails with. A typed key of the request
+// that a [Node.SetKey] writes fails that way too when a decode reads it as
+// another value, as 1.0 reads as 1.
 var ErrUnsupported = errors.New("the engine does not edit this YAML")
 
 // Construct names a YAML construct that the engine does not edit, as the
@@ -78,22 +78,22 @@ const (
 	ConstructLineBreaks
 	// ConstructKeyText is a key that a decode reads as another value than
 	// its text, as 0x10 reads as 16, or that reads as the null value, as
-	// null and ~ do. A call that reaches the entry of such a key fails with
-	// it, other than a Remove of the entry. Such a key in the YAML of a
-	// value that a Set writes is one as well, and its problem has InValue
-	// set. So is a key of another kind than a string that a SetKey writes
-	// as such text, as the float 1.0 writes 1.0, which reads as 1.
+	// null and ~ do. A call that reaches the entry of such a key fails
+	// with it, other than a Remove of the entry. Such a key in the YAML of
+	// a value that a Set writes is one as well, and its problem has
+	// InValue set. So is a key of another kind than a string that a SetKey
+	// writes as such text, as the float 1.0 writes 1.0, which reads as 1.
 	ConstructKeyText
 	// ConstructMergeForm is a << merge key in another form than one alias
 	// of an anchored mapping of the document without a merge key of its
 	// own. Such forms are a sequence of aliases, a mapping written in
 	// place, a scalar, an empty value, and a tag on the value or on the
 	// key. An alias of a mapping that holds a merge key is one too, and so
-	// is a mapping with two merge keys. So is a merge key that a call leaves
-	// reading something other than a mapping. A merge key in the YAML of a
-	// value that a Set writes is one as well, and its problem has InValue
-	// set. A merge key whose value is one alias of a reference document is
-	// not such a form.
+	// is a mapping with two merge keys. So is a merge key that a call
+	// leaves reading something other than a mapping. A merge key in the
+	// YAML of a value that a Set writes is one as well, and its problem
+	// has InValue set. A merge key whose value is one alias of a reference
+	// document is not such a form.
 	ConstructMergeForm
 	// ConstructMergeKeys is a change to the keys of a merging mapping that
 	// hides or reveals an entry that its merge key brings in.
@@ -113,8 +113,8 @@ const (
 	// flow collection.
 	ConstructFlowLayout
 	// ConstructAliasCopy is an anchor that a call takes away from an alias
-	// that reads it, or a Move after which an alias comes before the anchor
-	// that it reads.
+	// that reads it, or a Move after which an alias comes before the
+	// anchor that it reads.
 	ConstructAliasCopy
 	// ConstructValueAlias is an anchor or an alias in the YAML of a value
 	// that a call sets.
@@ -166,16 +166,16 @@ func (c Construct) String() string {
 }
 
 // UnsupportedError is the problem of a document or a call that reaches a
-// construct that the engine does not edit. It matches [ErrUnsupported]. The
-// problem binds at the first token of the construct in the user's text. The
-// user changes the text there so that the call passes. Each other site of
-// the construct comes as a detail. The document is at fault for a construct
-// of its own text, so [niceyaml.IsInvalid] reports such a problem. A
-// construct in the YAML of a value that a Set writes comes from the
-// program. So does a key that a SetKey repeats in its mapping. So does a
-// typed key of a SetKey that a decode reads as another value, such as the
-// float 1.0. Its problem binds at the place of the call, InValue is true,
-// and IsInvalid does not report it.
+// construct that the engine does not edit. It matches [ErrUnsupported].
+// The problem binds at the first token of the construct in the user's
+// text. The user changes the text there so that the call passes. Each
+// other site of the construct comes as a detail. The document is at fault
+// for a construct of its own text, so [niceyaml.IsInvalid] reports such a
+// problem. A construct in the YAML of a value that a Set writes comes from
+// the program. So does a key that a SetKey repeats in its mapping. So does
+// a typed key of a SetKey that a decode reads as another value, such as
+// the float 1.0. Its problem binds at the place of the call, InValue is
+// true, and IsInvalid does not report it.
 type UnsupportedError struct {
 	// The message of the problem.
 	msg string
@@ -185,13 +185,12 @@ type UnsupportedError struct {
 	Fix string
 	// Related holds the paths of the sites of the construct in text order,
 	// such as the first anchor of a name that the document defines twice.
-	// Each path names its site in the user's text, as the Errors section of
-	// the package documentation describes.
-	// For an anchor that a call takes away, it holds each alias that reads
-	// the anchor and the mapping of each merge key that reads it. The first
-	// of them is the reader where the problem binds. For a merge key in a
-	// refused form, it holds each anchored mapping that an alias of the
-	// merge key reads.
+	// Each path names its site in the user's text, as the Errors section
+	// of the package documentation describes. For an anchor that a call
+	// takes away, it holds each alias that reads the anchor and the
+	// mapping of each merge key that reads it. The first of them is the
+	// reader where the problem binds. For a merge key in a refused form,
+	// it holds each anchored mapping that an alias of the merge key reads.
 	Related []paths.Path
 	// Construct is the construct that the document or the call reaches.
 	Construct Construct
@@ -211,8 +210,8 @@ func (e *UnsupportedError) Unwrap() error {
 	return ErrUnsupported
 }
 
-// site is a place of the user's text: the range that a problem marks there,
-// and the path of the value that holds it.
+// site is a place of the user's text: the range that a problem marks
+// there, and the path of the value that holds it.
 type site struct {
 	// The note of the call that wrote the value at the site, or nil where
 	// the user wrote it. A detail names that call, as [Doc.callDetails]
@@ -221,8 +220,8 @@ type site struct {
 	path   paths.Path
 	at     position.Range
 	// The origin of the first byte of the site in the current text, for a
-	// site that [Doc.site] or [Doc.offsetSite] gives, which tells who wrote
-	// the site.
+	// site that [Doc.site] or [Doc.offsetSite] gives, which tells who
+	// wrote the site.
 	origin int
 	// Whether the token of the site lies in the key of the entry that path
 	// names, so that the path of that key ends in `~`.

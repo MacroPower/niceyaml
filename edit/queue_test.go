@@ -80,14 +80,14 @@ func setTime(t *testing.T, text string, path paths.Path, fails bool) time.Durati
 }
 
 // turnTimes runs one and then all in each turn, for the given number of
-// turns. It returns the median of the durations that one returns, then
-// the median of the durations that all returns. Tests time a smaller
-// Apply in one and a larger Apply in all. They bound the median time of
-// the larger Apply by a multiple of the median time of the smaller one.
-// A load on the machine that lasts for several turns slows both Applies,
-// so it scales the bound too. A shorter burst of load slows only the
-// Applies that run during it. The burst moves a median only when it lasts
-// for more than half of the turns of one of them.
+// turns. It returns the median of the durations that one returns, then the
+// median of the durations that all returns. Tests time a smaller Apply in
+// one and a larger Apply in all. They bound the median time of the larger
+// Apply by a multiple of the median time of the smaller one. A load on the
+// machine that lasts for several turns slows both Applies, so it scales
+// the bound too. A shorter burst of load slows only the Applies that run
+// during it. The burst moves a median only when it lasts for more than
+// half of the turns of one of them.
 func turnTimes(turns int, one, all func() time.Duration) (time.Duration, time.Duration) {
 	ones := make([]time.Duration, 0, turns)
 	alls := make([]time.Duration, 0, turns)
@@ -248,8 +248,8 @@ func TestDoc_Apply_Queue(t *testing.T) {
 			err: "protected",
 		},
 		"set that the decode of the user's text fails": {
-			// The decode after the Set of $.b fails on $.a, and the problem
-			// names the Set of $.b, which came first.
+			// The decode after the Set of $.b fails on $.a, and the
+			// problem names the Set of $.b, which came first.
 			before: stringtest.LinesLF("a: !!bool x", "b: 1", "c: 2"),
 			path:   "$.*",
 			fn:     setBy(map[string]any{"b": 5, "c": 6}),
@@ -628,19 +628,19 @@ func TestDoc_Apply_Queue_Deadline(t *testing.T) {
 	t.Parallel()
 
 	// A Set of each of 1,500 counts in 140 KiB of text parses and checks
-	// the text once. So the Apply takes a few times as long as a Set of one
-	// count and ends well before a deadline of 100 times the time of that
-	// Set. A parse and a check of the whole text after each Set takes about
-	// 1,500 times as long.
+	// the text once. So the Apply takes a few times as long as a Set of
+	// one count and ends well before a deadline of 100 times the time of
+	// that Set. A parse and a check of the whole text after each Set takes
+	// about 1,500 times as long.
 	//
 	// Each turn times a Set of one count and then runs the Apply with the
 	// deadline that the Set gives it. The test requires the Apply to end
 	// before its deadline in more than half of the turns. A load on the
 	// machine that lasts for several turns slows both the Set and the
-	// Apply of each turn. A shorter burst of load makes the Apply of a turn
-	// miss its deadline only when the burst slows that Apply and not its
-	// Set. So the burst fails the test only when it lasts for more than
-	// half of the turns.
+	// Apply of each turn. A shorter burst of load makes the Apply of a
+	// turn miss its deadline only when the burst slows that Apply and not
+	// its Set. So the burst fails the test only when it lasts for more
+	// than half of the turns.
 	const turns = 5
 
 	before := services(1500)
@@ -712,8 +712,8 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 		"keys of a mapping": {
 			// The Set of one key costs more on a mapping of many keys than
 			// the Set of one item costs on a sequence of as many items. So
-			// the whole Apply takes fewer times as long as that Set, and the
-			// bound is lower.
+			// the whole Apply takes fewer times as long as that Set, and
+			// the bound is lower.
 			before: strings.ReplaceAll(keys(20000), " # count", ""),
 			path:   "$.*",
 			one:    "$.k0",
@@ -769,8 +769,8 @@ func TestDoc_Apply_Queue_Reads(t *testing.T) {
 	// wait, and a read of an item that no Set wrote keeps the queue. The
 	// check costs about the same whatever the number of Sets that wait. So
 	// the reads of one of the last 2,000 items take about as long as the
-	// reads of one of the first 2,000, when fewer than 2,000 Sets waited. A
-	// check that compares the bytes of the read with those of each Set
+	// reads of one of the first 2,000, when fewer than 2,000 Sets waited.
+	// A check that compares the bytes of the read with those of each Set
 	// that waits makes the last reads take many times as long.
 	//
 	// The test compares the median time of the reads of an item in the two
@@ -828,13 +828,13 @@ func TestDoc_Apply_Queue_FailedSets(t *testing.T) {
 	// For each of 200 small scalars, the Func sets the protected kind of
 	// the document and ignores the error. Each such Set fails before it
 	// joins the queue, so it leaves no queue behind it. A Set that fails
-	// costs the same whatever the size of the text. So a Set on a text with
-	// a long string after the scalars takes about as long as a Set on the
-	// text without it. A Set that fails but still takes memory that grows
-	// with the text takes several times as long on the longer text, even
-	// under the race detector. The longer text holds 1 MiB of string. That
-	// string is more than the default byte limit, so both Docs turn the
-	// limits off.
+	// costs the same whatever the size of the text. So a Set on a text
+	// with a long string after the scalars takes about as long as a Set on
+	// the text without it. A Set that fails but still takes memory that
+	// grows with the text takes several times as long on the longer text,
+	// even under the race detector. The longer text holds 1 MiB of string.
+	// That string is more than the default byte limit, so both Docs turn
+	// the limits off.
 	//
 	// The test compares the median time of a Set on the two texts. The
 	// Applies on the two texts take turns, so a load on the machine that
@@ -938,8 +938,8 @@ func TestDoc_Apply_Queue_ContextEndedLater(t *testing.T) {
 	// A Set of a key after $.k0 fails the check, and the call of $.x ends
 	// the context. The Sets of $.k0 to $.k9 wait, so the Apply finds the
 	// problem only after the context ended. The Set of $.k0 runs again and
-	// passes, and the Apply then fails with the error of the context. A Doc
-	// whose Sets do not wait fails at the Set, before the call of $.x.
+	// passes, and the Apply then fails with the error of the context. A
+	// Doc whose Sets do not wait fails at the Set, before the call of $.x.
 	before := keys(10) + "x: !!bool y\n"
 
 	run := func(d *edit.Doc, calls *[]string) error {
@@ -1060,12 +1060,12 @@ func (m tallyMarshaler) MarshalYAML() (any, error) {
 func TestDoc_Apply_Queue_Marshaler(t *testing.T) {
 	t.Parallel()
 
-	// Each Set writes a value with a MarshalYAML method, so the Set does not
-	// wait. The decode of the text fails on $.x after the Set of a key
-	// after $.k0, so that Set fails. Sets that wait run one at a time again
-	// after their check fails, so a Set of such a value that waited runs the
-	// method again. The method runs as many times on a Doc whose Sets wait
-	// as on a Doc whose Sets do not.
+	// Each Set writes a value with a MarshalYAML method, so the Set does
+	// not wait. The decode of the text fails on $.x after the Set of a key
+	// after $.k0, so that Set fails. Sets that wait run one at a time
+	// again after their check fails, so a Set of such a value that waited
+	// runs the method again. The method runs as many times on a Doc whose
+	// Sets wait as on a Doc whose Sets do not.
 	before := keys(10) + "x: !!bool y\n"
 
 	run := func(d *edit.Doc) (int, error) {
@@ -1099,14 +1099,14 @@ func TestDoc_Apply_Queue_FirstProblem(t *testing.T) {
 	t.Parallel()
 
 	// The decode after the Set of $.k0 fails on $.x, so the check of the
-	// 800 Sets that wait fails. The Sets run again one at a time only until
-	// the first of them fails, and the Apply fails with its problem. An
-	// Apply of the Set of $.k0 alone does the same parses and checks, so
-	// the Apply takes a few times as long. A run of each of the 800 Sets
-	// with a parse and a check of the text takes hundreds of times as
+	// 800 Sets that wait fails. The Sets run again one at a time only
+	// until the first of them fails, and the Apply fails with its problem.
+	// An Apply of the Set of $.k0 alone does the same parses and checks,
+	// so the Apply takes a few times as long. A run of each of the 800
+	// Sets with a parse and a check of the text takes hundreds of times as
 	// long. The test compares the median time of each Apply in several
-	// turns. The Apply fails, so the Doc keeps its text, and each turn runs
-	// the Apply on the same Doc.
+	// turns. The Apply fails, so the Doc keeps its text, and each turn
+	// runs the Apply on the same Doc.
 	const turns = 5
 
 	before := "x: !!bool y\n" + keys(800)
@@ -1148,13 +1148,13 @@ func TestDoc_Apply_Queue_ReplayDeadline(t *testing.T) {
 
 	// The decode after the Set of a key near the end fails on $.x, so the
 	// check of the 800 Sets that wait fails. The Sets would then run again
-	// one at a time, each with a parse and a check of the text, which takes
-	// hundreds of times as long as an Apply of the Set of $.k0 alone. The
-	// Func cancels the context of the Apply at $.x, the last place, so the
-	// run of the Sets one at a time stops a Set after it starts. The test
-	// compares the median time of each Apply in several turns. The Apply
-	// fails, so the Doc keeps its text, and each turn runs the Apply on the
-	// same Doc.
+	// one at a time, each with a parse and a check of the text, which
+	// takes hundreds of times as long as an Apply of the Set of $.k0
+	// alone. The Func cancels the context of the Apply at $.x, the last
+	// place, so the run of the Sets one at a time stops a Set after it
+	// starts. The test compares the median time of each Apply in several
+	// turns. The Apply fails, so the Doc keeps its text, and each turn
+	// runs the Apply on the same Doc.
 	const turns = 5
 
 	before := keys(800) + "x: !!bool y\n"

@@ -59,9 +59,9 @@ type Registry struct {
 	plain   []*kindEntry
 	removed []*removal
 	cfg     registryConfig
-	// Whether the messages of a load name the version field. They do
-	// under [WithVersionOnly], when a kind lists a version that [Version]
-	// names, and in a registry without kinds.
+	// Whether the messages of a load name the version field. They do under
+	// [WithVersionOnly], when a kind lists a version that [Version] names,
+	// and in a registry without kinds.
 	versioned bool
 }
 
@@ -151,11 +151,11 @@ func WithAppName(name string) RegistryOption {
 }
 
 // WithMigrateHint is a [RegistryOption] that sets the detail that comes
-// last on each problem that a rewrite clears, such as
-// `run "cafe config migrate" to update this file`. Only the problems of the
-// files of an [input.Path] input carry it, because [WriteAtomic], the
-// default writer of [Plan.Apply], rewrites only those. A file that a link leads
-// to outside the input directory does not carry it either.
+// last on each problem that a rewrite clears, such as `run "cafe config
+// migrate" to update this file`. Only the problems of the files of an
+// [input.Path] input carry it, because [WriteAtomic], the default writer
+// of [Plan.Apply], rewrites only those. A file that a link leads to
+// outside the input directory does not carry it either.
 func WithMigrateHint(hint string) RegistryOption {
 	return func(c *registryConfig) {
 		c.migrateHint = hint
@@ -164,8 +164,8 @@ func WithMigrateHint(hint string) RegistryOption {
 
 // WithDecodeOptions is a [RegistryOption] that adds options to each decode
 // of a manifest. They apply after the option that rejects unknown fields
-// and before the options of [DecodeOptions]. A [niceyaml.TypeDefaults] in a
-// [niceyaml.OverrideTypeRules] among the DecodeOptions of a kind thus
+// and before the options of [DecodeOptions]. A [niceyaml.TypeDefaults] in
+// a [niceyaml.OverrideTypeRules] among the DecodeOptions of a kind thus
 // replaces one in WithDecodeOptions for the same type. Both apply over the
 // rules of [WithTypeRules]. With
 // niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn) among them, the
@@ -192,12 +192,12 @@ func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 // that [input.Sources] reads. The decode of a manifest, the decode inside
 // a validator, and [go.jacobcolvin.com/niceyaml/edit.Node.Decode] and
 // [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in a step thus apply
-// them. So does a decode of [Object.Current].
-// [Object.Original] from a Source that Sources reads keeps the rules of
-// that Source alone. The load thus parses each document of such a Source
-// again, into a copy that holds both lists, and [Object.Current] holds
-// that copy. A Source that the load builds itself holds the rules
-// already, so its documents do not get that copy.
+// them. So does a decode of [Object.Current]. [Object.Original] from a
+// Source that Sources reads keeps the rules of that Source alone. The load
+// thus parses each document of such a Source again, into a copy that holds
+// both lists, and [Object.Current] holds that copy. A Source that the load
+// builds itself holds the rules already, so its documents do not get that
+// copy.
 //
 // The defaults of a [niceyaml.TypeDefaults] among the rules reach the
 // decode of each migration step too. A step that decodes a value and sets
@@ -209,8 +209,8 @@ func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 // [input.WithSourceOptions], or from the program that built a Source that
 // [input.Sources] reads. A [niceyaml.OverrideTypeRules] in
 // [WithDecodeOptions] or [DecodeOptions] applies over both in the decode
-// of a manifest. Each WithTypeRules adds to the ones before it, so a
-// later function for a type replaces an earlier one.
+// of a manifest. Each WithTypeRules adds to the ones before it, so a later
+// function for a type replaces an earlier one.
 func WithTypeRules(rules ...niceyaml.TypeRule) RegistryOption {
 	return func(c *registryConfig) {
 		c.typeRules = append(c.typeRules, rules...)
@@ -271,10 +271,10 @@ func WithVersionOnly(p paths.Path) RegistryOption {
 // Each WithIgnore adds a matcher, and a load skips each document that one
 // of the matchers accepts. The load asks the matchers in the order given,
 // and stops at the first that accepts the document or returns an error. A
-// matcher that returns an error fails the document with that error.
-// The load adds the warnings of each match to the warnings of a document
-// that it keeps. It drops them for a document that it skips.
-// [NewRegistry] rejects a nil matcher.
+// matcher that returns an error fails the document with that error. The
+// load adds the warnings of each match to the warnings of a document that
+// it keeps. It drops them for a document that it skips. [NewRegistry]
+// rejects a nil matcher.
 func WithIgnore(m matcher.Matcher) RegistryOption {
 	return func(c *registryConfig) {
 		c.ignores = append(c.ignores, m)
@@ -309,9 +309,9 @@ func WithRemoved(version, kind string, details ...string) RegistryOption {
 // error. Each error and warning that check returns joins the report of the
 // load. An error that check binds in a document, such as through
 // [Object.Bind] or [Object.Current], leaves that manifest out of
-// [Checked.Set]. Several checks
-// run in the order given, and each one runs even when an earlier one
-// returns an error. [NewRegistry] rejects a nil function.
+// [Checked.Set]. Several checks run in the order given, and each one runs
+// even when an earlier one returns an error. [NewRegistry] rejects a nil
+// function.
 func WithCheck(check func(ctx context.Context, set *Set) error) RegistryOption {
 	return func(c *registryConfig) {
 		c.checks = append(c.checks, check)
@@ -327,9 +327,9 @@ func WithCheck(check func(ctx context.Context, set *Set) error) RegistryOption {
 // [schema.Registry.Invalidate] on r, and the next load reads the file
 // again. A nil r keeps the registry that NewRegistry builds.
 //
-// A load asks r only for the schema that the [Schema] option of a
-// version names, with [schema.Registry.Schema]. The resolvers of r do
-// not take part in a load.
+// A load asks r only for the schema that the [Schema] option of a version
+// names, with [schema.Registry.Schema]. The resolvers of r do not take
+// part in a load.
 func WithSchemaRegistry(r *schema.Registry) RegistryOption {
 	return func(c *registryConfig) {
 		c.schemas = r
@@ -384,8 +384,8 @@ func NewRegistry(opts ...RegistryOption) (*Registry, error) {
 }
 
 // MustNewRegistry is like [NewRegistry] but panics on options that
-// contradict each other. Use it for a registry that a package declares, and
-// call [NewRegistry] in a test to catch the mistake.
+// contradict each other. Use it for a registry that a package declares,
+// and call [NewRegistry] in a test to catch the mistake.
 func MustNewRegistry(opts ...RegistryOption) *Registry {
 	r, err := NewRegistry(opts...)
 	if err != nil {
@@ -654,10 +654,10 @@ func (b *registryBuilder) checkSteps(k *Kind, vc *versionConfig, i int, label st
 			b.failf("kind %s: step %d of %s takes a path without ~, not %s", k.name, j+1, label, s.path)
 		}
 
-		// The load protects the type fields. A step whose path of names and
-		// indexes names a type field, or a place inside one, thus cannot
-		// edit the place of its calls. A path that selects more than one
-		// value passes over the type fields.
+		// The load protects the type fields. A step whose path of names
+		// and indexes names a type field, or a place inside one, thus
+		// cannot edit the place of its calls. A path that selects more
+		// than one value passes over the type fields.
 		if !plainPath(s.path) {
 			continue
 		}
@@ -698,7 +698,8 @@ func (b *registryBuilder) claimName(entry *kindEntry, name, label string) {
 	}
 }
 
-// addRemovals checks each removal and ties it to the version that it names.
+// addRemovals checks each removal and ties it to the version that it
+// names.
 func (b *registryBuilder) addRemovals() {
 	seen := make(map[[2]string]bool)
 
@@ -806,8 +807,8 @@ func (b *registryBuilder) checkWritten(entry *kindEntry) {
 	}
 }
 
-// checkLoosened checks [Loosened] on the current version of entry, which
-// a rewrite writes when no version of entry carries [Written].
+// checkLoosened checks [Loosened] on the current version of entry, which a
+// rewrite writes when no version of entry carries [Written].
 func (b *registryBuilder) checkLoosened(entry *kindEntry) {
 	w := entry.written
 	if w == nil || w.cfg.written || !w.cfg.loosened || w.index == 0 {
@@ -851,13 +852,13 @@ func loosenedAdvice(w *versionEntry, older []*versionEntry) string {
 		return "drop manifest.Loosened"
 	}
 
-	// The removals alone keep Written off the older versions. Let x be
-	// the newest kept version that Written can mark. The mark fits on x
-	// when the kind stops listing each removed version after x, and the
+	// The removals alone keep Written off the older versions. Let x be the
+	// newest kept version that Written can mark. The mark fits on x when
+	// the kind stops listing each removed version after x, and the
 	// versions before x stay listed. A load of a document older than a
 	// removed version runs the steps of that version and checks its
-	// schema. The advice offers the unlisting only when no removed
-	// version after x carries steps or a schema.
+	// schema. The advice offers the unlisting only when no removed version
+	// after x carries steps or a schema.
 	x := keptVs[len(keptVs)-1]
 
 	var unlist []string
@@ -921,9 +922,9 @@ func deprecatedAdvice(entry *kindEntry, v *versionEntry) string {
 	return advice
 }
 
-// writtenAdvice returns the change that clears a problem of where [Written]
-// sits on w, a version of entry. When neither dropping the mark nor moving
-// it clears the problem, the change also drops [Loosened].
+// writtenAdvice returns the change that clears a problem of where
+// [Written] sits on w, a version of entry. When neither dropping the mark
+// nor moving it clears the problem, the change also drops [Loosened].
 func writtenAdvice(entry *kindEntry, w *versionEntry) string {
 	vs, drop := writtenFixes(entry)
 
@@ -942,10 +943,10 @@ func writtenAdvice(entry *kindEntry, w *versionEntry) string {
 	}
 }
 
-// writtenFixes returns the versions of entry that [Written] can move to, and
-// whether the kind can drop the mark. Without the mark, a rewrite writes the
-// current version, which checkLoosened rejects when it carries [Loosened]
-// and follows an older version.
+// writtenFixes returns the versions of entry that [Written] can move to,
+// and whether the kind can drop the mark. Without the mark, a rewrite
+// writes the current version, which checkLoosened rejects when it carries
+// [Loosened] and follows an older version.
 func writtenFixes(entry *kindEntry) ([]*versionEntry, bool) {
 	current := entry.versions[len(entry.versions)-1]
 
@@ -972,8 +973,8 @@ func writableVersions(older []*versionEntry) []*versionEntry {
 	return vs
 }
 
-// labelList returns the labels of vs as a list in prose, as in "v1, v2,
-// or v3".
+// labelList returns the labels of vs as a list in prose, as in "v1, v2, or
+// v3".
 func labelList(vs []*versionEntry) string {
 	labels := make([]string, len(vs))
 	for i, v := range vs {

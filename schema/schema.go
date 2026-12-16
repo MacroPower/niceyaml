@@ -35,15 +35,14 @@ import (
 var (
 	// ErrValidate indicates an unexpected, non-validation failure while
 	// validating against a schema, such as a reference resolution problem
-	// or a Go value that the encoder does not write.
-	// A [Schema] returns each schema constraint violation as a
-	// [*niceyaml.Error] with path information. Such an error matches
-	// [ErrViolation] and does not wrap this sentinel. [niceyaml.IsInvalid]
-	// reports a violation. An error that wraps ErrValidate means that the
-	// validation could not run, so it comes inside [niceyaml.Unchecked].
-	// IsInvalid does not report such an error wherever it goes, even when
-	// a check returns it as it is or a scoped [niceyaml.Node.Bind] places
-	// it at the value it checked.
+	// or a Go value that the encoder does not write. A [Schema] returns
+	// each schema constraint violation as a [*niceyaml.Error] with path
+	// information. Such an error matches [ErrViolation] and does not wrap
+	// this sentinel. [niceyaml.IsInvalid] reports a violation. An error
+	// that wraps ErrValidate means that the validation could not run, so
+	// it comes inside [niceyaml.Unchecked]. IsInvalid does not report such
+	// an error wherever it goes, even when a check returns it as it is or
+	// a scoped [niceyaml.Node.Bind] places it at the value it checked.
 	ErrValidate = errors.New("validate schema")
 
 	// ErrViolation indicates a value that breaks a constraint of a schema.
@@ -63,12 +62,11 @@ var (
 	// whose aliases make the decoder itself read that much. The text that
 	// the encoder writes for a typed value is such a document when its
 	// aliases expand that far. [Schema.Check] and [Schema.ValidateValue]
-	// return it. A [matcher.Content] or
-	// [matcher.Text] guard refuses such a document with it too, and
-	// [Registry.Lookup] then returns it wrapped together with [ErrResolve].
-	// The document or the value is at fault in every case, so
-	// [niceyaml.IsInvalid] reports each of these errors, and they do not
-	// wrap [ErrValidate].
+	// return it. A [matcher.Content] or [matcher.Text] guard refuses such
+	// a document with it too, and [Registry.Lookup] then returns it
+	// wrapped together with [ErrResolve]. The document or the value is at
+	// fault in every case, so [niceyaml.IsInvalid] reports each of these
+	// errors, and they do not wrap [ErrValidate].
 	//
 	// [niceyaml.WithAliasLimit] on the source of a document turns the
 	// limit off for Check and for the guard. ValidateValue does not take a
@@ -78,8 +76,8 @@ var (
 
 	// ErrCompile indicates a schema document that does not compile.
 	// [Compile] returns it, and a [Registry] returns it as the Phase of a
-	// [*LoadError]. Without a ref resolver, a schema with a $ref to another
-	// document fails to compile, as [WithRequireRefs] describes.
+	// [*LoadError]. Without a ref resolver, a schema with a $ref to
+	// another document fails to compile, as [WithRequireRefs] describes.
 	ErrCompile = errors.New("compile schema")
 
 	// ErrDeprecated indicates the warning about a value that a schema with
@@ -152,11 +150,10 @@ func newCompileConfig(opts []CompileOption) compileConfig {
 //
 // A [Registry] resolves the $refs of a schema from [File], [FileFS], or
 // [URL] with a resolver of its own. A [jsonschema.WithRefResolver] given
-// here does not replace that resolver. Such a ref resolver serves
-// the $refs of [Compile] and of a registry schema from [Embedded] or
-// [Loadable], as [WithCompileOptions] describes. A compile does not
-// check which documents such a resolver serves, as [WithRequireRefs]
-// describes.
+// here does not replace that resolver. Such a ref resolver serves the
+// $refs of [Compile] and of a registry schema from [Embedded] or
+// [Loadable], as [WithCompileOptions] describes. A compile does not check
+// which documents such a resolver serves, as [WithRequireRefs] describes.
 //
 // The option keeps its own copy of opts. A later write to the caller's
 // slice does not change the option, even for a [Registry] that compiles
@@ -169,21 +166,21 @@ func WithJSONSchemaOptions(opts ...jsonschema.ValidateOption) CompileOption {
 	}
 }
 
-// WithRequireRefs is a [CompileOption] that sets whether a schema
-// compiles only when each $ref to another document resolves. The default
-// is true. A compile resolves every $ref in the schema, whether or not a
-// document can reach it. A schema with a $ref that does not resolve
-// therefore fails once, when it compiles. [Compile] does not have a ref
-// resolver of its own. It returns an error wrapping [ErrCompile] for such
-// a $ref unless [WithJSONSchemaOptions] gives it a resolver. A
-// [Registry] returns an error wrapping [ErrLoad] for a document it cannot
-// load, as [Registry.Schema] describes.
+// WithRequireRefs is a [CompileOption] that sets whether a schema compiles
+// only when each $ref to another document resolves. The default is true. A
+// compile resolves every $ref in the schema, whether or not a document can
+// reach it. A schema with a $ref that does not resolve therefore fails
+// once, when it compiles. [Compile] does not have a ref resolver of its
+// own. It returns an error wrapping [ErrCompile] for such a $ref unless
+// [WithJSONSchemaOptions] gives it a resolver. A [Registry] returns an
+// error wrapping [ErrLoad] for a document it cannot load, as
+// [Registry.Schema] describes.
 //
 // With false, such a schema compiles. Each document whose validation
 // reaches the $ref then fails with an error wrapping [ErrValidate], and a
-// document that never reaches it passes. A registry of schemas the
-// program does not maintain takes false, because a public schema might
-// name a missing document under a rare branch:
+// document that never reaches it passes. A registry of schemas the program
+// does not maintain takes false, because a public schema might name a
+// missing document under a rare branch:
 //
 //	reg := schema.NewRegistry(
 //	    schema.WithAccess(schema.Unrestricted()),
@@ -195,21 +192,20 @@ func WithJSONSchemaOptions(opts ...jsonschema.ValidateOption) CompileOption {
 // Schema library itself, so the compile cannot tell which documents that
 // resolver serves. A schema with a $ref to a document that the resolver
 // does not serve compiles under either setting. Each document whose
-// validation reaches that $ref fails with an error wrapping
-// [ErrValidate]. Such a resolver serves [Compile] and the schemas of a
-// registry that do not have a location, such as one from [Embedded]. A
-// registry resolves the $refs of a schema from [File], [FileFS], or
-// [URL] itself, so the option holds for such a schema whatever resolver
-// the options give.
+// validation reaches that $ref fails with an error wrapping [ErrValidate].
+// Such a resolver serves [Compile] and the schemas of a registry that do
+// not have a location, such as one from [Embedded]. A registry resolves
+// the $refs of a schema from [File], [FileFS], or [URL] itself, so the
+// option holds for such a schema whatever resolver the options give.
 func WithRequireRefs(require bool) CompileOption {
 	return func(cfg *compileConfig) {
 		cfg.requireRefs = require
 	}
 }
 
-// Compile creates a new [*Schema] from a JSON schema document. The
-// context reaches the reference resolver for references it resolves
-// while compiling. Each error Compile returns wraps [ErrCompile].
+// Compile creates a new [*Schema] from a JSON schema document. The context
+// reaches the reference resolver for references it resolves while
+// compiling. Each error Compile returns wraps [ErrCompile].
 //
 // Compile suits a program that holds one schema, such as one embedded in
 // the binary:
@@ -238,21 +234,21 @@ func WithRequireRefs(require bool) CompileOption {
 // The data is at fault for that error, and a document that the schema
 // validates is not. So every error of Compile comes inside
 // [niceyaml.Unchecked], and [niceyaml.IsInvalid] does not report it, even
-// from a check that returns it as it is. A YAML schema holds the values
-// a decode into any yields. The package documentation says how that
-// decode reads numbers such as 1e3 and 010.
+// from a check that returns it as it is. A YAML schema holds the values a
+// decode into any yields. The package documentation says how that decode
+// reads numbers such as 1e3 and 010.
 //
-// The go-yaml decoder takes several hundred times the size of the text
-// in memory, so Compile refuses YAML of more than [DefaultLoadLimit]
-// bytes. Its error matches [niceyaml.ErrLimit], and IsInvalid does not
-// report it either. Compile reads JSON of any size. A [Registry] refuses
-// YAML from [Embedded] of more than the limit [WithLoadLimit] sets, and
-// it reads JSON from Embedded of any size.
+// The go-yaml decoder takes several hundred times the size of the text in
+// memory, so Compile refuses YAML of more than [DefaultLoadLimit] bytes.
+// Its error matches [niceyaml.ErrLimit], and IsInvalid does not report it
+// either. Compile reads JSON of any size. A [Registry] refuses YAML from
+// [Embedded] of more than the limit [WithLoadLimit] sets, and it reads
+// JSON from Embedded of any size.
 //
-// A schema known valid at build time compiles with [MustCompile] at package
-// scope. A registry compiles the schemas its resolvers name as bytes the
-// same way, with the options [WithCompileOptions] gives it. It takes a
-// compiled Schema as it is.
+// A schema known valid at build time compiles with [MustCompile] at
+// package scope. A registry compiles the schemas its resolvers name as
+// bytes the same way, with the options [WithCompileOptions] gives it. It
+// takes a compiled Schema as it is.
 //
 // Compile does not read files or fetch URLs. A $ref to another document,
 // such as "server.json" or an https URL, resolves only through a ref
@@ -264,8 +260,8 @@ func WithRequireRefs(require bool) CompileOption {
 // The schema fails wherever the $ref stands, even under a branch that
 // documents never take. [WithRequireRefs] lets such a schema compile and
 // leaves the $ref to fail the documents that reach it. A $ref to a
-// document the schema holds under an $id resolves there and does not
-// need a resolver. A $ref to a location the document lacks, such as
+// document the schema holds under an $id resolves there and does not need
+// a resolver. A $ref to a location the document lacks, such as
 // "#/$defs/missing", fails the compile under either setting.
 //
 // A schema whose $refs name files or URLs beside it loads through a
@@ -320,9 +316,9 @@ func compileDocument(ctx context.Context, data []byte, limit int, opts []Compile
 	return FromJSONSchema(compiled), nil
 }
 
-// parseDocument reads data as one schema document without compiling it.
-// It reads data that [isJSONObject] reports as JSON, and any other data
-// as YAML through [decodeYAML] within limit. One byte picks the reader, so
+// parseDocument reads data as one schema document without compiling it. It
+// reads data that [isJSONObject] reports as JSON, and any other data as
+// YAML through [decodeYAML] within limit. One byte picks the reader, so
 // parseDocument never hands data that one reader refused to the other.
 // Some malformed JSON is also valid YAML, which reads a member without a
 // value as null. The schema library reads a null keyword as absent. The
@@ -351,24 +347,23 @@ func isJSONObject(data []byte) bool {
 	return bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("{"))
 }
 
-// decodeYAML decodes data, the text of a schema document in YAML, into
-// the value a decode into any yields. The text must be one document of at
-// most limit bytes, or of any size when limit is [niceyaml.NoLimit]. The
-// decode refuses a duplicate key and aliases past the limit
+// decodeYAML decodes data, the text of a schema document in YAML, into the
+// value a decode into any yields. The text must be one document of at most
+// limit bytes, or of any size when limit is [niceyaml.NoLimit]. The decode
+// refuses a duplicate key and aliases past the limit
 // [niceyaml.WithAliasLimit] describes.
 //
 // The error of a text past limit wraps the error of [httpfetch.TooLarge],
 // which matches [niceyaml.ErrLimit] and does not declare a fault. The
-// schema is at fault for any other decode error, not the document that
-// the schema validates. The error that decodeYAML returns for it holds
-// the text of the decode error but does not wrap it. [niceyaml.IsInvalid]
+// schema is at fault for any other decode error, not the document that the
+// schema validates. The error that decodeYAML returns for it holds the
+// text of the decode error but does not wrap it. [niceyaml.IsInvalid]
 // therefore does not report that error.
 //
-// The decode takes the context without its cancellation. Each decode
-// error becomes text here, and the error of a context that has ended must
-// not become text. A JSON read does not check the context either, so a
-// context that ends stops the compile at the same step for JSON and for
-// YAML.
+// The decode takes the context without its cancellation. Each decode error
+// becomes text here, and the error of a context that has ended must not
+// become text. A JSON read does not check the context either, so a context
+// that ends stops the compile at the same step for JSON and for YAML.
 func decodeYAML(ctx context.Context, data []byte, limit int) (any, error) {
 	// The go-yaml decoder takes several hundred times the size of the text
 	// in memory, so the decode refuses text past limit.
@@ -376,8 +371,8 @@ func decodeYAML(ctx context.Context, data []byte, limit int) (any, error) {
 		return nil, fmt.Errorf("YAML decode: %w", httpfetch.TooLarge("text", limit))
 	}
 
-	// The text is one document, so the document byte limit takes the
-	// limit too.
+	// The text is one document, so the document byte limit takes the limit
+	// too.
 	source := niceyaml.NewSourceFromBytes(data, niceyaml.WithByteLimit(limit), niceyaml.WithDocumentByteLimit(limit))
 
 	doc, err := source.Decode[any](context.WithoutCancel(ctx))
@@ -388,9 +383,9 @@ func decodeYAML(ctx context.Context, data []byte, limit int) (any, error) {
 	return doc, nil
 }
 
-// noRefResolver is the ref resolver of a compile whose options do not
-// hold one. Like the schema library without a resolver, it does not serve
-// any document, but its error says why the $ref does not resolve.
+// noRefResolver is the ref resolver of a compile whose options do not hold
+// one. Like the schema library without a resolver, it does not serve any
+// document, but its error says why the $ref does not resolve.
 func noRefResolver(_ context.Context, uri string) (*jsonschema.Schema, error) {
 	return nil, fmt.Errorf("no ref resolver for $ref to %q: %w", httpfetch.Redacted(uri), jsonschema.ErrNotResolved)
 }
@@ -398,8 +393,8 @@ func noRefResolver(_ context.Context, uri string) (*jsonschema.Schema, error) {
 // refRecorder records the errors a ref resolver returns while a schema
 // compiles. The schema library compiles a schema whose $ref names a
 // document the resolver does not serve. It reports the $ref only to a
-// validation that reaches it. The recorder lets the compile fail for
-// such a document instead. The compiled schema keeps the resolver for its
+// validation that reaches it. The recorder lets the compile fail for such
+// a document instead. The compiled schema keeps the resolver for its
 // validations, which run concurrently. [refRecorder.stop] therefore ends
 // the recording when the compile returns.
 type refRecorder struct {
@@ -432,8 +427,8 @@ func (rec *refRecorder) record(err error) {
 	}
 }
 
-// stop ends the recording and returns the errors recorded as one error,
-// or nil when the resolver did not return an error.
+// stop ends the recording and returns the errors recorded as one error, or
+// nil when the resolver did not return an error.
 func (rec *refRecorder) stop() error {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
@@ -483,8 +478,8 @@ func FromJSONSchema(v *jsonschema.Validator) *Schema {
 }
 
 // Schema is a compiled JSON schema. It is a [niceyaml.Validator] that
-// checks a document against the schema. It reports constraint violations as
-// [*niceyaml.Error] values that carry the YAML path to each failing
+// checks a document against the schema. It reports constraint violations
+// as [*niceyaml.Error] values that carry the YAML path to each failing
 // location. The errors bind to the source, so
 // [go.jacobcolvin.com/niceyaml/printer.Printer] can display them. Each one
 // wraps a [*Violation] that names the keyword the value fails, so it
@@ -494,16 +489,16 @@ func FromJSONSchema(v *jsonschema.Validator) *Schema {
 // so it matches [ErrDeprecated].
 //
 // [Schema.Check] checks a node. The root [niceyaml.Node] of a document
-// stands for the whole document, and a Node from [niceyaml.Node.At]
-// stands for one value inside it. [Schema.ValidateValue] checks a Go
-// value, such as the body of a request or a configuration that the
-// program changed after its decode. It checks a typed value as the
-// document that the encoder writes for it, so each path names a key of
-// that document. [niceyaml.Node.Bind] then places the result. The text of
-// its error names the path of each violation. A caller that knows where
-// the value stands inside a document places that error there with
-// [niceyaml.Rebase] and Node.Bind. It places the warnings the same way,
-// as the Placement section of ValidateValue describes.
+// stands for the whole document, and a Node from [niceyaml.Node.At] stands
+// for one value inside it. [Schema.ValidateValue] checks a Go value, such
+// as the body of a request or a configuration that the program changed
+// after its decode. It checks a typed value as the document that the
+// encoder writes for it, so each path names a key of that document.
+// [niceyaml.Node.Bind] then places the result. The text of its error names
+// the path of each violation. A caller that knows where the value stands
+// inside a document places that error there with [niceyaml.Rebase] and
+// Node.Bind. It places the warnings the same way, as the Placement section
+// of ValidateValue describes.
 //
 // A Schema is the validator for a program that holds one schema and
 // compiles it itself. It is also a [Resolver] that names itself for every
@@ -519,9 +514,9 @@ func FromJSONSchema(v *jsonschema.Validator) *Schema {
 //	))
 //
 // [Schema.JSONSchema] returns the compiled validator, for a program that
-// reads the schema itself, such as an editor that completes keys from
-// its properties. [Schema.WithoutDeprecations] returns a Schema that
-// checks with the same validator and does not hand over deprecations.
+// reads the schema itself, such as an editor that completes keys from its
+// properties. [Schema.WithoutDeprecations] returns a Schema that checks
+// with the same validator and does not hand over deprecations.
 // [Schema.WithoutFields] returns a Schema that checks with the same
 // validator and does not see the fields it names.
 //
@@ -533,9 +528,9 @@ type Schema struct {
 	// The documents that the compile of a registry, and each validation
 	// since, reached, or nil for a schema that no registry compiled.
 	reach *reach
-	// The fields that a check removes from the value before the
-	// validator reads it, as [Schema.WithoutFields] sets. Each holds the
-	// selectors of its path.
+	// The fields that a check removes from the value before the validator
+	// reads it, as [Schema.WithoutFields] sets. Each holds the selectors
+	// of its path.
 	hidden [][]paths.Selector
 	// Whether the schema passes every document and value without reading
 	// it, as the schema that a "$schema=none" directive names does.
@@ -574,12 +569,11 @@ func (s *Schema) AcceptsAll() bool {
 // WithoutDeprecations returns a [*Schema] that checks with the same
 // compiled validator as s and does not hand deprecations to the
 // [niceyaml.Warnings] collector of the context. The returned schema
-// returns the same violations as s, and [Schema.JSONSchema] on it
-// returns the validator of s. A program that checks a document against
-// the schema of a version it has moved past uses it. So the deprecated
-// keywords of that version do not warn. A server that reads no warnings
-// uses it to skip the work of the deprecation records. The schema s
-// stays as it is.
+// returns the same violations as s, and [Schema.JSONSchema] on it returns
+// the validator of s. A program that checks a document against the schema
+// of a version it has moved past uses it. So the deprecated keywords of
+// that version do not warn. A server that reads no warnings uses it to
+// skip the work of the deprecation records. The schema s stays as it is.
 func (s *Schema) WithoutDeprecations() *Schema {
 	derived := *s
 	derived.noDeprecations = true
@@ -591,10 +585,10 @@ func (s *Schema) WithoutDeprecations() *Schema {
 // validator as s, and removes the entry at each of fields from the value
 // before the validator reads it. [Schema.Check] removes the entries from
 // the value that it decodes, and [Schema.ValidateValue] removes them from
-// a copy of the data that it takes. A closed schema that does not
-// declare such a field thus passes a value that holds it. A program
-// whose documents carry envelope keys, such as apiVersion and kind,
-// checks the rest of each document against a schema of the body:
+// a copy of the data that it takes. A closed schema that does not declare
+// such a field thus passes a value that holds it. A program whose
+// documents carry envelope keys, such as apiVersion and kind, checks the
+// rest of each document against a schema of the body:
 //
 //	body := sch.WithoutFields(paths.Doc().Child("apiVersion"), paths.Doc().Child("kind"))
 //
@@ -602,14 +596,14 @@ func (s *Schema) WithoutDeprecations() *Schema {
 //
 // Each path reads from the value that the call checks, whether the path
 // starts at `$` or `@`. The path holds the `.name` and `[n]` selectors
-// alone, and it ends in a `.name` selector. Each name matches a key of
-// the value as the decoder spells it, such as 16 for a key that the
-// document spells 0x10. A path that the value does not hold removes
-// nothing. The removal leaves the node of [Schema.Check] as it is, so
-// every other violation keeps its location. The value loses the entry
-// with every other value of its key, such as one that a `<<` merge key
-// brings in. A mapping that held only the removed fields becomes an empty
-// mapping. The schema does not report a deprecation of a removed field.
+// alone, and it ends in a `.name` selector. Each name matches a key of the
+// value as the decoder spells it, such as 16 for a key that the document
+// spells 0x10. A path that the value does not hold removes nothing. The
+// removal leaves the node of [Schema.Check] as it is, so every other
+// violation keeps its location. The value loses the entry with every other
+// value of its key, such as one that a `<<` merge key brings in. A mapping
+// that held only the removed fields becomes an empty mapping. The schema
+// does not report a deprecation of a removed field.
 //
 // The returned schema also removes the fields that s removes.
 // [Schema.JSONSchema] on it returns the validator of s. The schema s stays
@@ -644,9 +638,9 @@ func (s *Schema) WithoutFields(fields ...paths.Path) *Schema {
 }
 
 // withoutFields returns data without the entry at each of fields, which
-// [Schema.WithoutFields] checked. It copies each map and slice on the
-// path to an entry that it removes, and returns the rest of data as it
-// is. So it never writes into data.
+// [Schema.WithoutFields] checked. It copies each map and slice on the path
+// to an entry that it removes, and returns the rest of data as it is. So
+// it never writes into data.
 func withoutFields(data any, fields [][]paths.Selector) any {
 	for _, sels := range fields {
 		data, _ = withoutField(data, sels)
@@ -655,8 +649,8 @@ func withoutFields(data any, fields [][]paths.Selector) any {
 	return data
 }
 
-// withoutField returns data without the entry at sels, and reports
-// whether data held the entry.
+// withoutField returns data without the entry at sels, and reports whether
+// data held the entry.
 func withoutField(data any, sels []paths.Selector) (any, bool) {
 	sel := sels[0]
 
@@ -720,23 +714,22 @@ func withoutField(data any, sels []paths.Selector) (any, bool) {
 // Each Ref spells its document as the registry reads it, so
 // Registry.Invalidate drops the schema for it whatever path or URL the
 // request named. A Ref from [File] holds the absolute path that the
-// registry reads, a Ref from [FileFS] holds the file system and the
-// path in it, and a Ref from [URL] holds the URL without its userinfo.
-// The schema of a Ref from [Loadable] or [Embedded] depends on that Ref
-// alone.
+// registry reads, a Ref from [FileFS] holds the file system and the path
+// in it, and a Ref from [URL] holds the URL without its userinfo. The
+// schema of a Ref from [Loadable] or [Embedded] depends on that Ref alone.
 //
-// The result is a snapshot. When [WithRequireRefs] is false, a
-// validation can load a $ref document that the compile could not, and a
-// $ref in that document can reach further documents. So a program reads
-// Dependencies again after each check. The result holds a document that
-// did not load too, so a program watches a file that a $ref names before
-// the file exists.
+// The result is a snapshot. When [WithRequireRefs] is false, a validation
+// can load a $ref document that the compile could not, and a $ref in that
+// document can reach further documents. So a program reads Dependencies
+// again after each check. The result holds a document that did not load
+// too, so a program watches a file that a $ref names before the file
+// exists.
 //
 // Dependencies returns nil for a schema that no [Registry] compiled, such
 // as one from [Compile] or [FromJSONSchema]. A schema that a registry
 // returned keeps the registry state that Dependencies reads, and for a
-// schema from FileFS its file system, for as long as the program holds
-// the schema.
+// schema from FileFS its file system, for as long as the program holds the
+// schema.
 func (s *Schema) Dependencies() []Ref {
 	if s.reach == nil {
 		return nil
@@ -757,9 +750,9 @@ func (s *Schema) Dependencies() []Ref {
 //	    return schema.Ref{}, fmt.Errorf("%w: not a pod file", schema.ErrNoMatch)
 //	})
 //
-// The [Ref.Key] of the Ref is empty, because the registry does not load
-// or cache anything for it. [Registry.Schema] returns the schema as it
-// is, and [Registry.Load] returns an error wrapping [ErrLoad].
+// The [Ref.Key] of the Ref is empty, because the registry does not load or
+// cache anything for it. [Registry.Schema] returns the schema as it is,
+// and [Registry.Load] returns an error wrapping [ErrLoad].
 func (s *Schema) Ref() Ref {
 	return Ref{schema: s}
 }
@@ -773,16 +766,16 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // Check implements [niceyaml.Validator]. It reads n as any through
 // [niceyaml.Node.Decode] and checks the result against the schema as
 // [Schema.ValidateValue] does. [niceyaml.WithValidator] runs the schema
-// before a decode, and [niceyaml.Node.Validate] runs it on its own. A
-// Node from [niceyaml.Node.At] decodes to the node it selects, so the
-// schema checks that node and a violation's `@` path reads from it.
-// Check binds each violation at n, as [niceyaml.Node.Bind] binds an
-// error, so a direct call returns the error that Node.Validate returns
-// for the schema. A validator that runs the schema on a node it picks,
-// such as each element of a list, thus returns the result of Check as
-// its own. For a document past the alias limit, Check returns an error
-// matching [ErrExcessiveAliasing]. [Schema.ValidateValue] checks data
-// for a caller that places the violations itself.
+// before a decode, and [niceyaml.Node.Validate] runs it on its own. A Node
+// from [niceyaml.Node.At] decodes to the node it selects, so the schema
+// checks that node and a violation's `@` path reads from it. Check binds
+// each violation at n, as [niceyaml.Node.Bind] binds an error, so a direct
+// call returns the error that Node.Validate returns for the schema. A
+// validator that runs the schema on a node it picks, such as each element
+// of a list, thus returns the result of Check as its own. For a document
+// past the alias limit, Check returns an error matching
+// [ErrExcessiveAliasing]. [Schema.ValidateValue] checks data for a caller
+// that places the violations itself.
 //
 // # Deprecations
 //
@@ -794,9 +787,9 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 //
 // # Unparsed Documents
 //
-// A document that did not parse does not have data to check. Check
-// returns the error that [niceyaml.Node.Err] returns for it, whatever the
-// schema accepts.
+// A document that did not parse does not have data to check. Check returns
+// the error that [niceyaml.Node.Err] returns for it, whatever the schema
+// accepts.
 //
 // # Empty Documents
 //
@@ -808,52 +801,52 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 //
 // # Key Spelling
 //
-// Check holds the node, so it spells each key in a violation's path as
-// the source does. A key the decoder respells, such as the hexadecimal
-// 0x10 for the member name 16, still names its member. Where another key
-// with the same spelling wins a path lookup, a path through that spelling
+// Check holds the node, so it spells each key in a violation's path as the
+// source does. A key the decoder respells, such as the hexadecimal 0x10
+// for the member name 16, still names its member. Where another key with
+// the same spelling wins a path lookup, a path through that spelling
 // selects that key. Such a key can be a later key of the mapping, which a
 // Source allows only under [niceyaml.WithAllowDuplicateKeys]. It can also
 // be a key of the mapping beside the merge key that brings in the member,
-// or a key of an earlier merge source. The path then names the
-// member and each key below it as the decoder does. Such a path does not
-// select the member, so the violation carries the position of the value
-// beside the path and binds there.
+// or a key of an earlier merge source. The path then names the member and
+// each key below it as the decoder does. Such a path does not select the
+// member, so the violation carries the position of the value beside the
+// path and binds there.
 //
 // A violation about a member that the mapping omits, such as one of
 // required, carries the path of the missing member, as [Violation]
 // describes. The path names the member as the schema does, because the
-// source does not spell a key for it. The mapping can hold a key with
-// that spelling for a member of another name, as the key 0x10 sets the
-// member 16 under a schema that requires 0x10. The path then selects the
-// entry of that key, so the violation carries the position of the
-// mapping beside the path and binds there.
+// source does not spell a key for it. The mapping can hold a key with that
+// spelling for a member of another name, as the key 0x10 sets the member
+// 16 under a schema that requires 0x10. The path then selects the entry of
+// that key, so the violation carries the position of the mapping beside
+// the path and binds there.
 //
 // To tell which key a spelling selects, Check reads the sources of the
-// `<<` merge keys of a mapping that does not write that spelling itself. For the
-// violations of one call, Check can read as many nodes that way as
+// `<<` merge keys of a mapping that does not write that spelling itself.
+// For the violations of one call, Check can read as many nodes that way as
 // [paths.ErrExcessiveMerging] allows one path selector. Past that limit,
-// Check still reports every violation. A path through such a key names
-// the member and each key below it as the decoder does. With
+// Check still reports every violation. A path through such a key names the
+// member and each key below it as the decoder does. With
 // [niceyaml.WithAliasLimit] set to false on the [niceyaml.Source], Check
 // reads every merge source that it looks up.
 //
 // # Timestamps
 //
 // The node also shows which !!timestamp values the source wrote as a bare
-// date. Check hands the schema each of those as an RFC 3339 full-date,
-// so !!timestamp 2001-12-14 matches format "date" as the untagged
-// 2001-12-14 does. Check finds that scalar behind an alias or a merge
-// key as it finds the key it spells in a violation's path. Where Check
-// cannot tell which scalar a timestamp came from, the timestamp keeps the
-// date-time spelling that [Schema.ValidateValue] gives it. A timestamp
-// behind an alias that does not resolve keeps that spelling. So does a
-// timestamp under a mapping, at any depth, where the mapping holds a key
-// whose member name Check cannot tell, and that key might set the member
-// that leads to the timestamp. A key of the mapping after that member
-// might, and so might any such key of the mapping when a `<<` merge key
-// brings in the member. A merge key whose sources do not resolve might set
-// each member that the mapping and the earlier merge keys do not set.
+// date. Check hands the schema each of those as an RFC 3339 full-date, so
+// !!timestamp 2001-12-14 matches format "date" as the untagged 2001-12-14
+// does. Check finds that scalar behind an alias or a merge key as it finds
+// the key it spells in a violation's path. Where Check cannot tell which
+// scalar a timestamp came from, the timestamp keeps the date-time spelling
+// that [Schema.ValidateValue] gives it. A timestamp behind an alias that
+// does not resolve keeps that spelling. So does a timestamp under a
+// mapping, at any depth, where the mapping holds a key whose member name
+// Check cannot tell, and that key might set the member that leads to the
+// timestamp. A key of the mapping after that member might, and so might
+// any such key of the mapping when a `<<` merge key brings in the member.
+// A merge key whose sources do not resolve might set each member that the
+// mapping and the earlier merge keys do not set.
 //
 // # Alias Limit
 //
@@ -861,25 +854,24 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // anything. [niceyaml.WithAliasLimit] on the source of n turns the limit
 // off.
 //
-// The decoder writes the whole content of an alias it spells as text,
-// such as an alias used as a key. It also reads the sources of a merge
-// key again at every merge. A small document can cost far more to decode
-// than the decoded value shows. The decode that Check runs therefore
-// counts before it reads. For a node that holds an alias, it counts the
-// nodes that a decode of the whole document reads. In that count, each
-// alias reads its content in full, as [niceyaml.Node.DecodeInto]
-// describes. The count covers the whole document even for a node below
-// the root, so every node in a document that holds an alias gets the same
-// verdict. The decode applies the alias limit of [Schema.ValidateValue]
-// to the count.
+// The decoder writes the whole content of an alias it spells as text, such
+// as an alias used as a key. It also reads the sources of a merge key
+// again at every merge. A small document can cost far more to decode than
+// the decoded value shows. The decode that Check runs therefore counts
+// before it reads. For a node that holds an alias, it counts the nodes
+// that a decode of the whole document reads. In that count, each alias
+// reads its content in full, as [niceyaml.Node.DecodeInto] describes. The
+// count covers the whole document even for a node below the root, so every
+// node in a document that holds an alias gets the same verdict. The decode
+// applies the alias limit of [Schema.ValidateValue] to the count.
 //
 // An alias to a text tag, such as !!binary or !!str, counts one node per
-// byte of the text under the tag. So does an alias that reaches a
-// !!binary scalar through another tagged alias, as *s does for
-// `&s !foo *b`. Each copy of a scalar that the decoder writes as text,
-// such as in a key that holds a sequence, counts the same way. Any other
-// alias to a scalar counts as one unaliased node. For a document past the
-// limit, Check returns the error of that decode. That error matches
+// byte of the text under the tag. So does an alias that reaches a !!binary
+// scalar through another tagged alias, as *s does for `&s !foo *b`. Each
+// copy of a scalar that the decoder writes as text, such as in a key that
+// holds a sequence, counts the same way. Any other alias to a scalar
+// counts as one unaliased node. For a document past the limit, Check
+// returns the error of that decode. That error matches
 // [ErrExcessiveAliasing] and binds at the alias of the document that
 // repeats the most nodes, which can lie outside the node:
 //
@@ -888,13 +880,13 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // The aliases of the document are the cause, so [niceyaml.IsInvalid]
 // reports the error, and it does not wrap [ErrValidate]. Check does not
 // put a limit of its own on the result of the decode. A node below the
-// root then passes the limit wherever its document does, even when
-// aliases make up a larger share of the node than of the document.
+// root then passes the limit wherever its document does, even when aliases
+// make up a larger share of the node than of the document.
 //
 // A decode resolves an alias without an anchor of its name before it
-// against a reference document, such as one of
-// [niceyaml.WithReferences]. The count reads through such an alias, so
-// the alias counts what the anchor of the reference document holds.
+// against a reference document, such as one of [niceyaml.WithReferences].
+// The count reads through such an alias, so the alias counts what the
+// anchor of the reference document holds.
 //
 // With the limit off, Check reads every use of every alias, at the cost
 // that WithAliasLimit describes.
@@ -918,11 +910,11 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 		return err
 	}
 
-	// The count of that decode takes each alias as the validator reads
-	// the value a decode shares at it, which is a mapping or a sequence
-	// in full and a !!binary scalar by its text. An expansion check of
-	// data would repeat that count for the node alone, and could give a
-	// node below the root a verdict apart from its document's.
+	// The count of that decode takes each alias as the validator reads the
+	// value a decode shares at it, which is a mapping or a sequence in
+	// full and a !!binary scalar by its text. An expansion check of data
+	// would repeat that count for the node alone, and could give a node
+	// below the root a verdict apart from its document's.
 	warnings, err := s.validate(ctx, data, n)
 
 	for _, w := range warnings {
@@ -937,13 +929,13 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // holds only the types a decode into any yields checks as it is. Those
 // types are maps with string keys, slices, strings, bools, nil, and
 // numbers, nested as a document nests them. Any other value passes when
-// the document that [encoder.Marshal] writes for it passes
-// [Schema.Check], as the Typed Values section describes.
+// the document that [encoder.Marshal] writes for it passes [Schema.Check],
+// as the Typed Values section describes.
 //
 // ValidateValue returns nil when data conforms. For a value that breaks a
 // constraint, it returns a [*niceyaml.SourceError] that is not bound to a
-// document. The text of that error names the path of each violation, as
-// in "$.port: 0 is less than 1". When the check cannot run, such as for a
+// document. The text of that error names the path of each violation, as in
+// "$.port: 0 is less than 1". When the check cannot run, such as for a
 // $ref the validator cannot resolve, ValidateValue returns an error
 // wrapping [ErrValidate] inside [niceyaml.Unchecked]. A Validate method, a
 // ValidateContext method, or a [niceyaml.WithValueCheck] function thus
@@ -954,11 +946,11 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 //
 // ValidateValue first converts the YAML-native values the JSON Schema
 // validator does not accept into the JSON spelling of the same data,
-// anywhere in the value. A !!binary becomes its base64 text. A
-// !!timestamp becomes its RFC 3339 date-time text, even when the source
-// wrote it as a bare date, because a [time.Time] does not record the
-// spelling. [Schema.Check] reads the source and spells such a timestamp
-// as a full-date where it can. The [yaml.MapSlice] that a decode with
+// anywhere in the value. A !!binary becomes its base64 text. A !!timestamp
+// becomes its RFC 3339 date-time text, even when the source wrote it as a
+// bare date, because a [time.Time] does not record the spelling.
+// [Schema.Check] reads the source and spells such a timestamp as a
+// full-date where it can. The [yaml.MapSlice] that a decode with
 // [niceyaml.WithYAMLOrderedMaps] yields for each mapping becomes a map
 // with the same members. Where two items share a key, the later one wins,
 // as it does in a decode into a map.
@@ -990,10 +982,10 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // scalar decodes to, or that a []byte in the decoded form converts to.
 // Each call costs one encode and one decode for each typed value in data.
 //
-// ValidateValue does not take encoder options. A type that writes its
-// YAML through [encoder.WithMarshalers] thus encodes without that
-// marshaler. A caller that needs the options passes them to
-// encoder.Marshal, decodes the text into any, and checks the result.
+// ValidateValue does not take encoder options. A type that writes its YAML
+// through [encoder.WithMarshalers] thus encodes without that marshaler. A
+// caller that needs the options passes them to encoder.Marshal, decodes
+// the text into any, and checks the result.
 //
 // # Violations
 //
@@ -1013,11 +1005,11 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 //
 // ValidateValue reports each value that a schema with the deprecated
 // keyword applies to as a warning, as the Deprecations section of the
-// package documentation describes. It hands each warning to the
-// collector that [niceyaml.Warnings.Context] put on ctx, whether data
-// passes or fails. Each warning binds as [niceyaml.BindValue] binds an
-// error. ValidateValue returns only its errors, and
-// [niceyaml.Warnings.Report] puts the warnings beside them:
+// package documentation describes. It hands each warning to the collector
+// that [niceyaml.Warnings.Context] put on ctx, whether data passes or
+// fails. Each warning binds as [niceyaml.BindValue] binds an error.
+// ValidateValue returns only its errors, and [niceyaml.Warnings.Report]
+// puts the warnings beside them:
 //
 //	1 error, 1 warning
 //	$.port: 0 is less than 1
@@ -1029,19 +1021,18 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // one, through [niceyaml.BindValue]. The binding puts each path in the
 // text of the error. The error therefore names every failing location
 // through %v, inside a wrapper from [fmt.Errorf], in a join from
-// [errors.Join], and in a log. One violation reads
-// "$.port: 0 is less than 1", and several read as the summary with one
-// violation per line:
+// [errors.Join], and in a log. One violation reads "$.port: 0 is less than
+// 1", and several read as the summary with one violation per line:
 //
 //	2 schema violations
 //	$.port: 0 is less than 1
 //	$.name: missing required property "name"
 //
-// Each path starts at `$`, which here names the value data stands for.
-// No position stands in front of a path. [niceyaml.IsInvalid] reports
-// the error of a violation, and [errors.As] finds the [*Violation] in it,
-// or the first of several. [niceyaml.FormatError] prints the same errors
-// as a tree.
+// Each path starts at `$`, which here names the value data stands for. No
+// position stands in front of a path. [niceyaml.IsInvalid] reports the
+// error of a violation, and [errors.As] finds the [*Violation] in it, or
+// the first of several. [niceyaml.FormatError] prints the same errors as a
+// tree.
 //
 // # Placement
 //
@@ -1050,29 +1041,29 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // error bound to a document as it is. They read this result as the errors
 // that ValidateValue built it from. The paths of those errors start at
 // `@`, the value data stands for. A caller that knows where the value
-// stands in a document puts the errors under that path. A
-// [niceyaml.Node] of the document then binds them:
+// stands in a document puts the errors under that path. A [niceyaml.Node]
+// of the document then binds them:
 //
 //	err := s.ValidateValue(ctx, data)
 //
 //	return doc.Bind(niceyaml.Rebase(err, paths.Doc().Child("request")))
 //
 // The bound error reads "app.yaml:2:9: $.request.port: 0 is less than 1".
-// The same holds for a result that a Validate or ValidateContext method
-// of a type or a [niceyaml.Validator] returns. A decode places such a
-// result at the value it checked.
+// The same holds for a result that a Validate or ValidateContext method of
+// a type or a [niceyaml.Validator] returns. A decode places such a result
+// at the value it checked.
 //
 // A wrapper such as [fmt.Errorf] around the result keeps its text through
-// both calls, behind the position and the path, as in
-// "app.yaml:2:9: $.request.port: check: 0 is less than 1". BindValue
-// describes a wrapper that rewrites the text of the result, and a result
-// inside [niceyaml.Invalid], [niceyaml.Unchecked], or [niceyaml.Locate].
-// A Bind places the violations inside each of them too. The result itself
-// never changes.
+// both calls, behind the position and the path, as in "app.yaml:2:9:
+// $.request.port: check: 0 is less than 1". BindValue describes a wrapper
+// that rewrites the text of the result, and a result inside
+// [niceyaml.Invalid], [niceyaml.Unchecked], or [niceyaml.Locate]. A Bind
+// places the violations inside each of them too. The result itself never
+// changes.
 //
 // Each violation the result heads places the same way on its own, so a
-// caller that drops some of them places the rest. The violations are
-// the problems [niceyaml.Problems] yields for the result:
+// caller that drops some of them places the rest. The violations are the
+// problems [niceyaml.Problems] yields for the result:
 //
 //	for violation := range niceyaml.Problems(bound) {
 //		errs = append(errs, doc.Bind(niceyaml.Rebase(violation.Err, base)))
@@ -1080,12 +1071,11 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 //
 // The warnings place the same way. A caller outside a call of niceyaml
 // collects them with a [niceyaml.Warnings] of its own and places what
-// [niceyaml.Warnings.Err] returns. A function of
-// [niceyaml.WithValueCheck] passes its context to ValidateValue, and the
-// decode places each warning that ValidateValue reports at the value
-// that the function checked. A [niceyaml.Validator] passes its context
-// the same way, and the Node that runs the validator places each warning
-// at that Node.
+// [niceyaml.Warnings.Err] returns. A function of [niceyaml.WithValueCheck]
+// passes its context to ValidateValue, and the decode places each warning
+// that ValidateValue reports at the value that the function checked. A
+// [niceyaml.Validator] passes its context the same way, and the Node that
+// runs the validator places each warning at that Node.
 //
 // # Key Names
 //
@@ -1106,13 +1096,13 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // the error of the encoder in its chain. A string that is not UTF-8 is
 // such a value too. ValidateValue also returns an error wrapping
 // ErrValidate when the text that the encoder writes does not decode, such
-// as the text of a marshaler that writes a merge key of a scalar. The
-// text of that error names the problem.
+// as the text of a marshaler that writes a merge key of a scalar. The text
+// of that error names the problem.
 //
-// Go-yaml's encoder panics on some values, such as a struct that embeds
-// an unexported named slice. For such a value, ValidateValue returns an
-// error wrapping ErrValidate that holds the [*niceyaml.PanicError] of the
-// panic. ValidateValue returns such an error too when a MarshalYAML or
+// Go-yaml's encoder panics on some values, such as a struct that embeds an
+// unexported named slice. For such a value, ValidateValue returns an error
+// wrapping ErrValidate that holds the [*niceyaml.PanicError] of the panic.
+// ValidateValue returns such an error too when a MarshalYAML or
 // MarshalText method of the value or of a part of it panics.
 //
 // YAML aliases make a decode share maps, slices, and byte slices. A typed
@@ -1122,48 +1112,47 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // [ErrExcessiveAliasing]. The value is at fault for that error, so
 // [niceyaml.IsInvalid] reports it, and it does not wrap [ErrValidate].
 //
-// Both checks follow a typed value as the encoder does, before the
-// encode. They skip each struct field that the encoder does not write.
-// They stop at a value that the encoder writes through a MarshalText
-// method or a MarshalYAML method that returns text. For a MarshalYAML
-// method that returns a value, they call the method and follow what it
-// returns, so the encode calls that method a second time. A chain of more
-// than 1000 such calls, each inside the value that the one before it
-// returned, returns an error wrapping ErrValidate. The encoder does not
-// call a function that [yaml.RegisterCustomMarshaler] registers, so the
-// checks follow the fields of its type as they follow those of any other
-// type.
+// Both checks follow a typed value as the encoder does, before the encode.
+// They skip each struct field that the encoder does not write. They stop
+// at a value that the encoder writes through a MarshalText method or a
+// MarshalYAML method that returns text. For a MarshalYAML method that
+// returns a value, they call the method and follow what it returns, so the
+// encode calls that method a second time. A chain of more than 1000 such
+// calls, each inside the value that the one before it returned, returns an
+// error wrapping ErrValidate. The encoder does not call a function that
+// [yaml.RegisterCustomMarshaler] registers, so the checks follow the
+// fields of its type as they follow those of any other type.
 //
 // A [*niceyaml.Node] or a [*niceyaml.Source] writes its decoded value.
 // That value shares the value of each anchor among its aliases, so the
 // limit applies to it before the encode. The text that a MarshalYAML
-// method or a registered function writes can hold aliases too. The
-// encoder applies the limit to that text, and ValidateValue returns an
-// error matching ErrExcessiveAliasing for text past the limit.
+// method or a registered function writes can hold aliases too. The encoder
+// applies the limit to that text, and ValidateValue returns an error
+// matching ErrExcessiveAliasing for text past the limit.
 //
-// The limit follows the rule that gopkg.in/yaml.v3 applies to the share
-// of aliased nodes in a document. The yaml.v3 decoder applies the rule to
+// The limit follows the rule that gopkg.in/yaml.v3 applies to the share of
+// aliased nodes in a document. The yaml.v3 decoder applies the rule to
 // each node during its decode, but ValidateValue applies it once to the
 // whole value. It counts each use of an aliased scalar other than a
-// !!binary as an unaliased node, so it accepts some documents that
-// yaml.v3 rejects. ValidateValue does not take a source, so it applies
-// the limit to every value, even one decoded from a source that
+// !!binary as an unaliased node, so it accepts some documents that yaml.v3
+// rejects. ValidateValue does not take a source, so it applies the limit
+// to every value, even one decoded from a source that
 // [niceyaml.WithAliasLimit] turned the limit off for.
 //
-// The limit counts a []byte as one node per character of its base64
-// text. It counts the bytes of a !!binary in the value of a Node the same
-// way, because the encoder writes them as that text. It counts every
-// other value that the encoder writes through a MarshalText method or a
+// The limit counts a []byte as one node per character of its base64 text.
+// It counts the bytes of a !!binary in the value of a Node the same way,
+// because the encoder writes them as that text. It counts every other
+// value that the encoder writes through a MarshalText method or a
 // MarshalYAML method that returns text as one node, such as a [net.IP].
 //
 // # Context
 //
 // The context reaches the underlying [jsonschema.Validator], and the
-// resolution of remote references honors its cancellation and deadline.
-// It also reaches the encode and decode of each typed value, and each
-// MarshalYAML method that takes a context. For a typed value checked
-// after the context ended, ValidateValue returns an error wrapping
-// ErrValidate with the error of the context in its chain.
+// resolution of remote references honors its cancellation and deadline. It
+// also reaches the encode and decode of each typed value, and each
+// MarshalYAML method that takes a context. For a typed value checked after
+// the context ended, ValidateValue returns an error wrapping ErrValidate
+// with the error of the context in its chain.
 func (s *Schema) ValidateValue(ctx context.Context, data any) error {
 	warnings, err := s.checkValue(ctx, data)
 
@@ -1197,11 +1186,10 @@ func (s *Schema) checkValue(ctx context.Context, data any) ([]error, error) {
 
 // validate checks data against the schema as [Schema.checkValue] does
 // after data passes its expansion check. It takes the node a decode read
-// data from, which [Schema.Check] has and [Schema.ValidateValue] does
-// not. A violation at a key the decoder respells, such as the hexadecimal
-// 0x10, needs the node to spell the key in its path as the source does. A
-// !!timestamp needs the node to show whether the source wrote only a
-// date.
+// data from, which [Schema.Check] has and [Schema.ValidateValue] does not.
+// A violation at a key the decoder respells, such as the hexadecimal 0x10,
+// needs the node to spell the key in its path as the source does. A
+// !!timestamp needs the node to show whether the source wrote only a date.
 //
 // It returns the warnings of data beside the error of a value that fails,
 // each unbound.
@@ -1241,8 +1229,8 @@ func (s *Schema) validate(ctx context.Context, data any, n *niceyaml.Node) ([]er
 	}
 
 	// A structured validation failure carries per-location paths, so it
-	// converts to a niceyaml.Error. Anything else is an unexpected internal
-	// failure.
+	// converts to a niceyaml.Error. Anything else is an unexpected
+	// internal failure.
 	ve, ok := errors.AsType[*jsonschema.ValidationError](err)
 	if !ok {
 		return nil, niceyaml.Unchecked(fmt.Errorf("%w: %w", ErrValidate, err))
@@ -1264,8 +1252,8 @@ func (s *Schema) validate(ctx context.Context, data any, n *niceyaml.Node) ([]er
 // when a resolver returned an error. When no resolver served the
 // reference, its message says so. A reference keyword that is itself a
 // leaf for any other reason names a target that does not allow any value,
-// such as false or {"not": {}}. Its failure is the document's, so it
-// stays a violation.
+// such as false or {"not": {}}. Its failure is the document's, so it stays
+// a violation.
 func unresolvedRefs(ve *jsonschema.ValidationError) []error {
 	var errs []error
 
@@ -1283,12 +1271,12 @@ func unresolvedRefs(ve *jsonschema.ValidationError) []error {
 
 // unresolvedRefError is the failure of a $ref or $dynamicRef the validator
 // could not resolve. Its message is the message of the failure, which
-// states the error of the resolver when one returned an error. The
-// failure unwraps to a list that holds that error. An error tree gives
-// each error of such a list a row of its own. A tree of the bare failure
-// therefore shows the error of the resolver twice. An unresolvedRefError
-// unwraps to that error alone, as a wrapper from [fmt.Errorf] does. The
-// tree then shows the failure in one row. [errors.As] still finds the
+// states the error of the resolver when one returned an error. The failure
+// unwraps to a list that holds that error. An error tree gives each error
+// of such a list a row of its own. A tree of the bare failure therefore
+// shows the error of the resolver twice. An unresolvedRefError unwraps to
+// that error alone, as a wrapper from [fmt.Errorf] does. The tree then
+// shows the failure in one row. [errors.As] still finds the
 // [*jsonschema.ValidationError].
 type unresolvedRefError struct {
 	leaf *jsonschema.ValidationError
@@ -1298,9 +1286,9 @@ func (e unresolvedRefError) Error() string {
 	return e.leaf.Error()
 }
 
-// Unwrap returns the error of the resolver, or nil when no resolver
-// served the reference. The failure of a reference keyword that is a leaf
-// does not have causes, so it holds at most one error.
+// Unwrap returns the error of the resolver, or nil when no resolver served
+// the reference. The failure of a reference keyword that is a leaf does
+// not have causes, so it holds at most one error.
 func (e unresolvedRefError) Unwrap() error {
 	if attached := e.leaf.Unwrap(); len(attached) > 0 {
 		return attached[0]
@@ -1332,21 +1320,21 @@ func rootOf(n *niceyaml.Node) ast.Node {
 // sourcePath converts instance-location segments to a [paths.Path] that
 // resolves in root, and returns it in a [datapath.Target] with the node
 // the walk reached. Each [jsonschema.Segment] already distinguishes an
-// array index from a property name, so sourcePath never guesses whether
-// a segment is an index.
+// array index from a property name, so sourcePath never guesses whether a
+// segment is an index.
 //
-// A property name is the name the decoder produced, which the source
-// might spell another way, such as 0x10 for the member name 16. The walk
-// writes the source spelling of each key into the path wherever a path
-// selector with that spelling selects the entry of the member, as
+// A property name is the name the decoder produced, which the source might
+// spell another way, such as 0x10 for the member name 16. The walk writes
+// the source spelling of each key into the path wherever a path selector
+// with that spelling selects the entry of the member, as
 // [datapath.Index.Member] describes. Where it cannot, the segment and
 // every segment below keep their decoded names, and
 // [datapath.Target.Token] locates the violation at the node the walk
 // reached. Every segment keeps its decoded name when root is nil.
 //
-// The walks that share idx share its limit on the merge sources they
-// read, which is the limit of one [paths.EntryFinder]. A resolver without
-// that limit lets the walks read any count of merge sources.
+// The walks that share idx share its limit on the merge sources they read,
+// which is the limit of one [paths.EntryFinder]. A resolver without that
+// limit lets the walks read any count of merge sources.
 func sourcePath(root ast.Node, idx *datapath.Index, segments []jsonschema.Segment) datapath.Target {
 	t, _ := sourceRoute(root, idx, segments, false)
 
@@ -1393,8 +1381,8 @@ func sourceRoute(
 // Each [yaml.MapSlice] that a decode with [niceyaml.WithYAMLOrderedMaps]
 // yields becomes a map with the same members. A later item replaces an
 // earlier one with the same key, as a decode into a map does. Each value
-// that [typed] reports becomes the value that [encodeTree] returns for
-// it, converted the same way. The walk covers maps, slices, and ordered
+// that [typed] reports becomes the value that [encodeTree] returns for it,
+// converted the same way. The walk covers maps, slices, and ordered
 // mappings, so it converts each of these values anywhere in a document.
 // Every other value comes back unchanged, non-finite floats included,
 // because the validator treats those as numbers.
@@ -1550,8 +1538,8 @@ func (w *normalizer) child(seg jsonschema.Segment, elem any) (any, bool, error) 
 
 // typed reports whether data is a Go value that neither the validator nor
 // [normalizeJSON] reads as it is. A struct, a pointer, a typed map or
-// slice, and a named scalar are such values. Every other value is one
-// that a decode into any yields, a value of a Go numeric kind, or a
+// slice, and a named scalar are such values. Every other value is one that
+// a decode into any yields, a value of a Go numeric kind, or a
 // [json.Number].
 func typed(data any) bool {
 	switch data.(type) {
@@ -1573,8 +1561,8 @@ func typed(data any) bool {
 // matching [ErrExcessiveAliasing], as [marshalValue] does.
 //
 // It returns an error wrapping [ErrValidate] inside [niceyaml.Unchecked]
-// when v does not encode for any other reason or its text does not
-// decode. The error of the encode is in the chain, and so is the
+// when v does not encode for any other reason or its text does not decode.
+// The error of the encode is in the chain, and so is the
 // [*niceyaml.PanicError] of a panic in the encode. The error of the decode
 // declares the encoded text at fault, so it stays out of the chain, and
 // [niceyaml.IsInvalid] does not report the result. Its message is in the
@@ -1604,8 +1592,8 @@ func encodeTree(ctx context.Context, v any) (any, error) {
 	case err == nil:
 		return tree, nil
 	case ctx.Err() != nil:
-		// The text is not at fault when the context ended, so the error
-		// of the context stays in the chain.
+		// The text is not at fault when the context ended, so the error of
+		// the context stays in the chain.
 		return nil, niceyaml.Unchecked(fmt.Errorf("%w: decode the encoded %T: %w", ErrValidate, v, ctx.Err()))
 	}
 
@@ -1646,10 +1634,10 @@ func marshalValue(ctx context.Context, v any) ([]byte, error) {
 }
 
 // node returns the content of the node that a decode read the visited
-// value from. It follows each alias on the way through the resolver of
-// the index. It returns nil when root is nil or when an alias on the way
-// does not resolve. It also returns nil when the index does not find a
-// value node for a member name.
+// value from. It follows each alias on the way through the resolver of the
+// index. It returns nil when root is nil or when an alias on the way does
+// not resolve. It also returns nil when the index does not find a value
+// node for a member name.
 func (w *normalizer) node() ast.Node {
 	for len(w.nodes) <= len(w.path) {
 		parent := w.nodes[len(w.nodes)-1]
@@ -1735,26 +1723,24 @@ func checkExpansion(ctx context.Context, data any) error {
 
 // expansionWalker counts the nodes of a decoded value the way the
 // validator reads them, which is every use of a shared value in full. A
-// decode shares the map, slice, or byte slice that an anchor holds
-// between its aliases. A byte slice counts as one node per character of
-// the base64 text that normalizeJSON builds from it. The walker holds the
-// size of each shared value it has walked, so it walks one once and adds
-// that size at every later use. It also holds the shared values on the
-// path it is walking down, so a value that contains itself stops the
-// walk.
+// decode shares the map, slice, or byte slice that an anchor holds between
+// its aliases. A byte slice counts as one node per character of the base64
+// text that normalizeJSON builds from it. The walker holds the size of
+// each shared value it has walked, so it walks one once and adds that size
+// at every later use. It also holds the shared values on the path it is
+// walking down, so a value that contains itself stops the walk.
 //
-// The walker counts the nodes it visits as distinct, and a later use of
-// a shared value counts as one distinct node. The walker counts the nodes
+// The walker counts the nodes it visits as distinct, and a later use of a
+// shared value counts as one distinct node. The walker counts the nodes
 // that such a use repeats as aliased.
 //
 // The validator reads a typed value as the decode of the document that
 // [encoder.Marshal] writes for it. The encoder writes every use of a
-// pointer, map, or slice in full. The walker thus counts the nodes of
-// that document, as [expansionWalker.walkTyped] describes. It shares each
+// pointer, map, or slice in full. The walker thus counts the nodes of that
+// document, as [expansionWalker.walkTyped] describes. It shares each
 // pointer, map, and slice of a typed value as it shares a map or slice of
-// a decode. The count runs before the encode, so neither a value
-// that contains itself nor one that expands past the limit reaches the
-// encoder.
+// a decode. The count runs before the encode, so neither a value that
+// contains itself nor one that expands past the limit reaches the encoder.
 type expansionWalker struct {
 	// The context of each MarshalYAML method that the walk calls.
 	ctx      context.Context //nolint:containedctx // The walk lives for one call.
@@ -1784,9 +1770,9 @@ type sharedKey struct {
 	len int
 }
 
-// sharedKeyOf returns the key that names data when it is a map, slice,
-// or byte slice. It returns false for any other value and for an empty
-// one, which does not hold anything to share.
+// sharedKeyOf returns the key that names data when it is a map, slice, or
+// byte slice. It returns false for any other value and for an empty one,
+// which does not hold anything to share.
 func sharedKeyOf(data any) (sharedKey, bool) {
 	switch data.(type) {
 	case map[string]any, []any, yaml.MapSlice, []byte:
@@ -1851,9 +1837,9 @@ func (w *expansionWalker) walk(data any) (int, error) {
 
 	case yaml.MapSlice:
 		for _, item := range v {
-			// The key is a node of its own, and datapath.MemberName prints a key
-			// that is no string in full, so the walk reads the key as it
-			// reads a value.
+			// The key is a node of its own, and datapath.MemberName prints
+			// a key that is no string in full, so the walk reads the key
+			// as it reads a value.
 			kn, err := w.walk(item.Key)
 			if err != nil {
 				return 0, err
@@ -1883,11 +1869,11 @@ func (w *expansionWalker) walk(data any) (int, error) {
 	return size, nil
 }
 
-// walkTyped returns the size of the document that [encoder.Marshal]
-// writes for v, a value that [typed] reports or a part of one. It
-// follows the encoder through each pointer, interface, map, slice, and
-// array, and through each field of a struct that [encodedField] reports.
-// A part that a decode into any yields goes to [expansionWalker.walk].
+// walkTyped returns the size of the document that [encoder.Marshal] writes
+// for v, a value that [typed] reports or a part of one. It follows the
+// encoder through each pointer, interface, map, slice, and array, and
+// through each field of a struct that [encodedField] reports. A part that
+// a decode into any yields goes to [expansionWalker.walk].
 //
 // A value that the encoder writes through a method has the size that
 // [expansionWalker.marshaled] returns for it. Each pointer, and each map
@@ -2011,9 +1997,9 @@ func (w *expansionWalker) typedSize(v reflect.Value) (int, error) {
 }
 
 // elemsSize returns the size of v, a slice or an array, for
-// [expansionWalker.typedSize]. An element of a scalar kind whose type
-// the encoder does not write through a method is one node, so the walk
-// counts such elements without a visit to each.
+// [expansionWalker.typedSize]. An element of a scalar kind whose type the
+// encoder does not write through a method is one node, so the walk counts
+// such elements without a visit to each.
 func (w *expansionWalker) elemsSize(v reflect.Value) (int, error) {
 	n := v.Len()
 	elem := v.Type().Elem()
@@ -2048,15 +2034,15 @@ func (w *expansionWalker) elemsSize(v reflect.Value) (int, error) {
 // method that returns text, a MarshalText method, and a [time.Duration]
 // each write one scalar, which has the size that
 // [expansionWalker.scalarSize] gives it. For a MarshalYAML method that
-// returns a value, marshaled calls the method and returns the size of
-// that value. A method that returns an error counts as one node, because
-// the encode calls it again and returns its error.
+// returns a value, marshaled calls the method and returns the size of that
+// value. A method that returns an error counts as one node, because the
+// encode calls it again and returns its error.
 //
 // For a MarshalYAML call nested inside [maxMarshalerDepth] others,
 // marshaled returns an error wrapping [ErrValidate]. For a MarshalYAML
 // method that panics, it returns an error wrapping ErrValidate that holds
-// the [*niceyaml.PanicError] of the panic. The message of that error
-// names the method and the type of v, as in "the MarshalYAML method of
+// the [*niceyaml.PanicError] of the panic. The message of that error names
+// the method and the type of v, as in "the MarshalYAML method of
 // config.Listen panicked: boom".
 func (w *expansionWalker) marshaled(v reflect.Value) (int, bool, error) {
 	if !v.CanInterface() {
@@ -2112,15 +2098,15 @@ func (w *expansionWalker) marshaled(v reflect.Value) (int, bool, error) {
 	return size, true, err
 }
 
-// scalarSize returns the size of v, a value that the encoder writes as
-// one scalar through a method of its type, for [expansionWalker.marshaled].
-// A [taggedscalar.Binary] has the size that [expansionWalker.walk] gives
-// a []byte, one per character of the base64 text of its bytes. A decode
+// scalarSize returns the size of v, a value that the encoder writes as one
+// scalar through a method of its type, for [expansionWalker.marshaled]. A
+// [taggedscalar.Binary] has the size that [expansionWalker.walk] gives a
+// []byte, one per character of the base64 text of its bytes. A decode
 // shares the bytes of a !!binary among its aliases, and the value that
 // [niceyaml.Node.MarshalYAML] returns writes those bytes as a Binary. So
 // each use of them adds that size. Every other value has a size of one,
-// because the decode of its text yields one scalar. The caller counted
-// the first node of v as distinct, and scalarSize counts the rest.
+// because the decode of its text yields one scalar. The caller counted the
+// first node of v as distinct, and scalarSize counts the rest.
 func (w *expansionWalker) scalarSize(v reflect.Value) int {
 	b, ok := reflect.TypeAssert[taggedscalar.Binary](v)
 	if !ok {
@@ -2144,9 +2130,9 @@ func hasMarshaler(t reflect.Type) bool {
 		t.Implements(reflect.TypeFor[encoding.TextMarshaler]())
 }
 
-// typedKeyOf returns the key that names v when it is a pointer that is
-// not nil, or a map or slice that is not empty. It returns false for any
-// other value.
+// typedKeyOf returns the key that names v when it is a pointer that is not
+// nil, or a map or slice that is not empty. It returns false for any other
+// value.
 func typedKeyOf(v reflect.Value) (sharedKey, bool) {
 	switch v.Kind() {
 	case reflect.Pointer:
@@ -2169,9 +2155,9 @@ func typedKeyOf(v reflect.Value) (sharedKey, bool) {
 }
 
 // encodedField reports whether go-yaml's encoder writes f, a field of a
-// struct. It writes an exported field and an embedded one, unless the
-// yaml tag of the field is "-". A field without a yaml tag reads its json
-// tag instead.
+// struct. It writes an exported field and an embedded one, unless the yaml
+// tag of the field is "-". A field without a yaml tag reads its json tag
+// instead.
 func encodedField(f reflect.StructField) bool {
 	if !f.IsExported() && !f.Anonymous {
 		return false

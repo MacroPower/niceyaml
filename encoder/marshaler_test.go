@@ -49,8 +49,8 @@ func (j jsonText) MarshalJSON() ([]byte, error) {
 	return json.Marshal(j.v)
 }
 
-// rawJSON writes JSON alone, as its own text, whether that text is JSON
-// or not.
+// rawJSON writes JSON alone, as its own text, whether that text is JSON or
+// not.
 type rawJSON string
 
 func (r rawJSON) MarshalJSON() ([]byte, error) {
@@ -326,8 +326,9 @@ func TestCustomMarshaler(t *testing.T) {
 			))},
 			err: errSecret,
 		},
-		// The encoder writes a key of a MapSlice or a MapItem by the rule of
-		// a Go map key. So the function applies to a string key of each.
+		// The encoder writes a key of a MapSlice or a MapItem by the rule
+		// of a Go map key. So the function applies to a string key of
+		// each.
 		"a string key of a map": {
 			input: map[string]int{"abc": 1},
 			opts:  []encoder.Option{encoder.WithMarshalers(strLen)},
@@ -351,8 +352,8 @@ func TestCustomMarshaler(t *testing.T) {
 			err: encoder.ErrEncode,
 		},
 		"a function whose value encodes to no node": {
-			// The encode of the value already labels its error, so the error
-			// keeps one label.
+			// The encode of the value already labels its error, so the
+			// error keeps one label.
 			input: tenNet,
 			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
 				func(context.Context, net.IPNet) (any, error) { return emptyMarshaler{}, nil },

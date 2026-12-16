@@ -1,23 +1,22 @@
 // Package aliaslimit holds the limit on how much YAML aliases can make a
-// reader read. A reader counts the nodes that it reads once, as
-// distinct, and the nodes that the aliases repeat, as aliased. [Excessive]
-// reports whether the aliased nodes make up too large a share, under the
-// rule that gopkg.in/yaml.v3 applies to the aliases in a document that it
-// decodes.
+// reader read. A reader counts the nodes that it reads once, as distinct,
+// and the nodes that the aliases repeat, as aliased. [Excessive] reports
+// whether the aliased nodes make up too large a share, under the rule that
+// gopkg.in/yaml.v3 applies to the aliases in a document that it decodes.
 //
 // The decode check of the aliasing package applies the limit to what a
-// decode of a document reads. The schema validator applies it to a
-// decoded value that a caller hands it, whose maps and slices a decode
-// shares between aliases. The paths package applies it to the nodes that
-// one selector of a path reaches. Each refuses a count past the limit
-// with [ErrExcessiveAliasing].
+// decode of a document reads. The schema validator applies it to a decoded
+// value that a caller hands it, whose maps and slices a decode shares
+// between aliases. The paths package applies it to the nodes that one
+// selector of a path reaches. Each refuses a count past the limit with
+// [ErrExcessiveAliasing].
 //
 // With niceyaml.WithAliasLimit, the source of a document turns the limit
 // off for a decode of the document, including the decode that the schema
-// validator runs, and for the selectors of a path that reads the
-// document. A resolver from paths.NewResolver turns it off for the
-// selectors of a path with paths.WithAliasLimit. The limit stays on for a
-// value that a caller hands the validator.
+// validator runs, and for the selectors of a path that reads the document.
+// A resolver from paths.NewResolver turns it off for the selectors of a
+// path with paths.WithAliasLimit. The limit stays on for a value that a
+// caller hands the validator.
 package aliaslimit
 
 import (
@@ -26,8 +25,8 @@ import (
 )
 
 // ErrExcessiveAliasing indicates a document or a value whose aliases make
-// up too large a share of what a reader of it reads. The niceyaml,
-// paths, and schema packages export the same error value.
+// up too large a share of what a reader of it reads. The niceyaml, paths,
+// and schema packages export the same error value.
 var ErrExcessiveAliasing = errors.New("excessive aliasing")
 
 // The limits on shared values follow the rule that gopkg.in/yaml.v3
@@ -63,10 +62,10 @@ func Excessive(distinct, aliased int) bool {
 		float64(aliased)/float64(expanded) > allowedAliasRatio(expanded)
 }
 
-// Allows reports whether the limit allows aliased nodes beside any count of
-// distinct nodes, so that [Excessive] reports false for them. A reader that
-// knows a bound on the aliased nodes can thus leave the distinct nodes
-// uncounted when the limit allows that bound.
+// Allows reports whether the limit allows aliased nodes beside any count
+// of distinct nodes, so that [Excessive] reports false for them. A reader
+// that knows a bound on the aliased nodes can thus leave the distinct
+// nodes uncounted when the limit allows that bound.
 func Allows(aliased int) bool {
 	return aliased <= minAliased
 }

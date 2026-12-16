@@ -150,8 +150,8 @@ var parsedInputs = map[string]parsedInput{
 		patch: "11-scanner-tokens",
 	},
 	// "[flow]: block": the parser copy reads a flow collection that starts
-	// a block entry as the implicit key of a pair of a block mapping when a
-	// ":" follows it on its line.
+	// a block entry as the implicit key of a pair of a block mapping when
+	// a ":" follows it on its line.
 	"implicit-flow-mapping-key-on-one-line": {
 		patch:   "04-key-properties-and-duplicates",
 		decodes: true,
@@ -213,14 +213,14 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "08-empty-and-compact-keys",
 		decodes: true,
 	},
-	// ": a\n: b": the parser copy reads two pairs with an empty key, and it
-	// refuses the second null key as a repeat of the first. Go-yaml refuses
-	// the first ":".
+	// ": a\n: b": the parser copy reads two pairs with an empty key, and
+	// it refuses the second null key as a repeat of the first. Go-yaml
+	// refuses the first ":".
 	"block-mapping-with-missing-keys": {
 		patch: "08-empty-and-compact-keys",
 	},
-	// "key: &x\n!!map\n  a: b": the parser copy gives the anchor a null. It
-	// refuses the tag at the column of the key as a node that does not
+	// "key: &x\n!!map\n  a: b": the parser copy gives the anchor a null.
+	// It refuses the tag at the column of the key as a node that does not
 	// start a pair. Go-yaml refuses the tag in the value of the key.
 	"node-anchor-not-indented": {
 		patch: "08-empty-and-compact-keys",
@@ -234,8 +234,8 @@ var parsedInputs = map[string]parsedInput{
 		upstreamDecodes: true,
 	},
 	// "implicit: entry,\n?\n}": the parser copy reads the "?" before a
-	// line break as the indicator of an explicit key without a node, so
-	// it decodes the key null. Go-yaml's lexer reads that "?" as a plain
+	// line break as the indicator of an explicit key without a node, so it
+	// decodes the key null. Go-yaml's lexer reads that "?" as a plain
 	// scalar, and go-yaml decodes the key "?".
 	"spec-example-7-16-flow-mapping-entries": {
 		patch:           "11-scanner-tokens",
@@ -252,8 +252,8 @@ var parsedInputs = map[string]parsedInput{
 		decodes: true,
 	},
 	// "- ? : x": both decoders refuse the input at the same token. The
-	// snippet of the error of the copy keeps the space between the "-"
-	// and the "?". Go-yaml's lexer leaves that space out of its tokens.
+	// snippet of the error of the copy keeps the space between the "-" and
+	// the "?". Go-yaml's lexer leaves that space out of its tokens.
 	"question-mark-edge-cases/00": {
 		patch: "11-scanner-tokens",
 	},
@@ -296,9 +296,9 @@ var parsedInputs = map[string]parsedInput{
 		decodes: true,
 	},
 	// The scanner of internal/yamlscan refuses each of these inputs at
-	// another token or with another message than go-yaml's lexer. It
-	// names the token of a fault in a quoted scalar or a tag, where
-	// go-yaml names the rune of the fault, as in "---\n\"\\.\"".
+	// another token or with another message than go-yaml's lexer. It names
+	// the token of a fault in a quoted scalar or a tag, where go-yaml
+	// names the rune of the fault, as in "---\n\"\\.\"".
 	"double-quoted-scalar-with-escaped-single-quote": {
 		patch: "11-scanner-tokens",
 	},
@@ -346,8 +346,8 @@ var parsedInputs = map[string]parsedInput{
 	},
 	// The scanner reads each of these inputs as YAML does, and go-yaml's
 	// lexer refuses them: a pair after a quoted key without a blank before
-	// its value, as in "[ \"JSON like\":adjacent ]", a block scalar at
-	// the root that holds a line at column 0, and a line of only a tab.
+	// its value, as in "[ \"JSON like\":adjacent ]", a block scalar at the
+	// root that holds a line at column 0, and a line of only a tab.
 	"single-pair-implicit-entries": {
 		patch:   "11-scanner-tokens",
 		decodes: true,
@@ -403,14 +403,14 @@ var parsedInputs = map[string]parsedInput{
 }
 
 // TestDecoderDecodeSuite compares the copy with go-yaml's decoder on every
-// input of the YAML test suite. Each input decodes as a stream into an any,
-// with plain maps and with ordered maps. On the inputs of parsedInputs,
-// the test checks that go-yaml's decoder refuses the input. It checks that
-// the copy decodes the input, or that the copy refuses it with another
-// error, so each entry stays needed. On an entry with upstreamDecodes, it
-// checks that go-yaml's decoder decodes the input. It then checks that the
-// copy refuses the input, or, when the entry also sets decodes, that the
-// copy decodes the input to another value.
+// input of the YAML test suite. Each input decodes as a stream into an
+// any, with plain maps and with ordered maps. On the inputs of
+// parsedInputs, the test checks that go-yaml's decoder refuses the input.
+// It checks that the copy decodes the input, or that the copy refuses it
+// with another error, so each entry stays needed. On an entry with
+// upstreamDecodes, it checks that go-yaml's decoder decodes the input. It
+// then checks that the copy refuses the input, or, when the entry also
+// sets decodes, that the copy decodes the input to another value.
 func TestDecoderDecodeSuite(t *testing.T) {
 	t.Parallel()
 
@@ -432,8 +432,8 @@ func TestDecoderDecodeSuite(t *testing.T) {
 	// The last row of the snippet of an error, when that row shows the
 	// empty line after the line break that ends the input. The scanner of
 	// internal/yamlscan gives that line break to the last token, so the
-	// snippet of an error of the copy shows the empty line, as in
-	// "   4 | ". Go-yaml's lexer leaves the line break out of its tokens.
+	// snippet of an error of the copy shows the empty line, as in "   4 |
+	// ". Go-yaml's lexer leaves the line break out of its tokens.
 	endRow := regexp.MustCompile(`\n +\d+ \| $`)
 
 	modes := map[string]struct {
@@ -471,8 +471,8 @@ func TestDecoderDecodeSuite(t *testing.T) {
 
 // assertParsedInput checks the decodes of the input name of the YAML test
 // suite, an entry of parsedInputs, as TestDecoderDecodeSuite describes.
-// Want and wantErr hold the decode of go-yaml's decoder, and got and gotErr
-// hold the decode of the copy.
+// Want and wantErr hold the decode of go-yaml's decoder, and got and
+// gotErr hold the decode of the copy.
 func assertParsedInput(t *testing.T, in parsedInput, name string, want, got []any, wantErr, gotErr string) {
 	t.Helper()
 

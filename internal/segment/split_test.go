@@ -86,8 +86,8 @@ func assertOffsetsIncrease(t *testing.T, lines []segment.Line) {
 	}
 }
 
-// assertFirstTextParts checks that the first part of each token that
-// holds text carries the token's own Line, Column, and Offset.
+// assertFirstTextParts checks that the first part of each token that holds
+// text carries the token's own Line, Column, and Offset.
 func assertFirstTextParts(t *testing.T, lines []segment.Line) {
 	t.Helper()
 
@@ -116,8 +116,8 @@ func TestSplit_Lines(t *testing.T) {
 		input string
 		want  []string // The content of each line.
 	}{
-		// The cases down to the next comment cover the line ending after
-		// a tag. Split keeps one line per source line, including real blank
+		// The cases down to the next comment cover the line ending after a
+		// tag. Split keeps one line per source line, including real blank
 		// lines that follow the tag. A line that holds a tab alone becomes
 		// a token that shares the position of the text after it. The lone
 		// newline an empty block scalar holds opens a line of its own.
@@ -237,9 +237,9 @@ func TestSplit_Lines(t *testing.T) {
 		// The cases down to the next comment cover the line endings. The
 		// lexer advances Position.Line on "\n", "\r\n", and a bare "\r",
 		// and Split cuts lines at the same three endings. Where the lexer
-		// spreads one CRLF over two tokens, the two halves stay on one line,
-		// and the line the lexer skipped there stays out of every later
-		// line number, however many such splits a file holds.
+		// spreads one CRLF over two tokens, the two halves stay on one
+		// line, and the line the lexer skipped there stays out of every
+		// later line number, however many such splits a file holds.
 		"bare cr between keys": {
 			input: "a: 1\rb: 2\r",
 			want:  []string{"a: 1", "b: 2"},
@@ -301,8 +301,8 @@ func TestSplit_Lines(t *testing.T) {
 		// The remaining cases cover the blank lines the lexer drops. It
 		// drops the blank lines between a comment, a quoted scalar, or a
 		// flow collection and a "?" or ":" indicator after it, and a blank
-		// line from a run of them after a double-quoted scalar that holds a
-		// tab. Tokenize keeps them with the spaces they hold, so Split
+		// line from a run of them after a double-quoted scalar that holds
+		// a tab. Tokenize keeps them with the spaces they hold, so Split
 		// keeps every line, its number, and its content.
 		"key after a comment": {
 			input: stringtest.LinesLF("# c", "", "? b", ": c"),
@@ -383,8 +383,8 @@ func TestSplit_Lines(t *testing.T) {
 
 			assert.Equal(t, tc.want, lineContents(lines))
 
-			// The lines number from 1, and every part on a line reports that
-			// line's number.
+			// The lines number from 1, and every part on a line reports
+			// that line's number.
 			for i, l := range lines {
 				assert.Equal(t, i+1, l.Number)
 			}
@@ -405,8 +405,8 @@ func TestSplit_PartPosition(t *testing.T) {
 		wantColumn int
 		wantOffset int
 	}{
-		// The tag keeps the line ending that closes its line, and the
-		// line after it starts with the indentation of the key.
+		// The tag keeps the line ending that closes its line, and the line
+		// after it starts with the indentation of the key.
 		"line after a tag": {
 			input:      stringtest.LinesLF("a: !t", "  b: 1"),
 			origin:     "  b",
@@ -453,9 +453,9 @@ func TestSplit_PartPosition(t *testing.T) {
 			wantColumn: 1,
 			wantOffset: 7,
 		},
-		// The line ending after a tag counts once. "a: !t\n" (6) +
-		// "  b: 1\n" (7) + "c: \"x\n" (6) puts the continuation at
-		// 1-indexed offset 20.
+		// The line ending after a tag counts once. "a: !t\n" (6) + "  b:
+		// 1\n" (7) + "c: \"x\n" (6) puts the continuation at 1-indexed
+		// offset 20.
 		"quoted continuation after a tag": {
 			input: stringtest.LinesLF(
 				"a: !t",
@@ -577,8 +577,8 @@ func TestSplit_Invariants(t *testing.T) {
 
 	// Every part on a line reports the number of that line. Offsets grow
 	// from part to part through the whole stream, such as across the
-	// tokens after a comment or a tag, and across a CRLF. The first part of
-	// a token that holds text carries the token's own Line, Column, and
+	// tokens after a comment or a tag, and across a CRLF. The first part
+	// of a token that holds text carries the token's own Line, Column, and
 	// Offset, whatever whitespace and line endings the Origin opens with.
 	tcs := map[string]string{
 		"comments": stringtest.LinesLF(
@@ -636,8 +636,9 @@ func TestSplit_ResetDocument(t *testing.T) {
 	// A stream cut from a longer one and passed through
 	// [tokens.ResetPositions] numbers its lines from 1. The cut opens with
 	// the invalid token that the lexer makes of a tab that indents a key.
-	// That token holds whitespace alone and shares the position of the text
-	// after it, so the line breaks of both tokens come before that text.
+	// That token holds whitespace alone and shares the position of the
+	// text after it, so the line breaks of both tokens come before that
+	// text.
 	tcs := map[string]struct {
 		input       string
 		wantContent []string
@@ -747,8 +748,9 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 	t.Parallel()
 
 	// Every part of a line carries the indentation of that line, whatever
-	// its token carries. The empty content of a block scalar holds no rune,
-	// so the part after it sets the indentation of the line it opens.
+	// its token carries. The empty content of a block scalar holds no
+	// rune, so the part after it sets the indentation of the line it
+	// opens.
 	tcs := map[string]struct {
 		input           string
 		line            int
@@ -794,8 +796,8 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 			wantIndentLevel: 1,
 		},
 		"single-line block scalar under explicit key": {
-			// The lexer gives the content the IndentNum of the line
-			// after it, which starts at column 1.
+			// The lexer gives the content the IndentNum of the line after
+			// it, which starts at column 1.
 			input:           stringtest.LinesLF("? |", "  k", ": v"),
 			line:            1,
 			wantOrigins:     []string{"  k\n"},
@@ -835,9 +837,10 @@ func TestSplit_PartsTakeLineIndent(t *testing.T) {
 func TestSplit_BlockScalarTrailingIndent(t *testing.T) {
 	t.Parallel()
 
-	// The lexer bundles the indentation of the line after a block scalar into
-	// the scalar's Origin ("    x\n\n  "). That fragment is not content, so the
-	// Value and the original Position stay on the last content line.
+	// The lexer bundles the indentation of the line after a block scalar
+	// into the scalar's Origin ("    x\n\n  "). That fragment is not
+	// content, so the Value and the original Position stay on the last
+	// content line.
 	lines := segment.Split(tokens.Tokenize(stringtest.LinesLF(
 		"a:",
 		"  k: |",

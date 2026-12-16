@@ -11,16 +11,17 @@ import (
 
 // Sentinel errors for line validation.
 var (
-	// ErrLineNumberNotIncreasing indicates that a line number is not greater
-	// than the number of the line before it.
+	// ErrLineNumberNotIncreasing indicates that a line number is not
+	// greater than the number of the line before it.
 	ErrLineNumberNotIncreasing = errors.New("line number not greater than previous")
-	// ErrLineNumberMismatch indicates that the line of a token differs from
-	// the number of the line that holds it.
+	// ErrLineNumberMismatch indicates that the line of a token differs
+	// from the number of the line that holds it.
 	ErrLineNumberMismatch = errors.New("token line differs from line number")
-	// ErrColumnNotIncreasing indicates that a column is not greater than the
-	// column before it.
+	// ErrColumnNotIncreasing indicates that a column is not greater than
+	// the column before it.
 	ErrColumnNotIncreasing = errors.New("column not greater than previous")
-	// ErrEmptyLineNumbered indicates that a line without tokens has a number.
+	// ErrEmptyLineNumbered indicates that a line without tokens has a
+	// number.
 	ErrEmptyLineNumbered = errors.New("line with no tokens has a number")
 )
 
@@ -32,15 +33,15 @@ var (
 //   - The columns of the tokens on a line strictly increase. The check
 //     skips tokens with an empty Origin.
 //
-// A line without tokens must be a placeholder without a number, such as the
-// blank row that a side-by-side diff inserts. ValidateLines rejects such a
-// line when it has a number and otherwise leaves it out of the numbering
-// check.
+// A line without tokens must be a placeholder without a number, such as
+// the blank row that a side-by-side diff inserts. ValidateLines rejects
+// such a line when it has a number and otherwise leaves it out of the
+// numbering check.
 //
 // It returns an error that wraps [ErrEmptyLineNumbered],
 // [ErrLineNumberNotIncreasing], [ErrLineNumberMismatch], or
-// [ErrColumnNotIncreasing] for the first check that fails. A nil token or a
-// token without a Position yields an error that wraps a
+// [ErrColumnNotIncreasing] for the first check that fails. A nil token or
+// a token without a Position yields an error that wraps a
 // [*TokenValidationError], whose Reason is [ErrNilToken] or
 // [ErrNilPosition].
 func ValidateLines(ls line.Lines) error {
@@ -77,7 +78,8 @@ func ValidateLines(ls line.Lines) error {
 
 		prevLineNum = lineNum
 
-		// Check: every token carries the line's number and columns are strictly increasing.
+		// Check: every token carries the line's number and columns are
+		// strictly increasing.
 		prevCol := 0
 
 		for j, tk := range l.Tokens() {
@@ -111,10 +113,10 @@ func ValidateLines(ls line.Lines) error {
 
 			// Check columns strictly increasing.
 			//
-			// Skip check for zero-width tokens (empty Origin) as they don't
-			// occupy column space. The lexer places such a token where the
-			// next one starts, as it does the empty content of a block
-			// scalar.
+			// Skip check for zero-width tokens (empty Origin) as they
+			// don't occupy column space. The lexer places such a token
+			// where the next one starts, as it does the empty content of a
+			// block scalar.
 			if tk.Origin != "" {
 				if tk.Position.Column <= prevCol {
 					return fmt.Errorf(
@@ -149,9 +151,9 @@ func LineNumbers(seq line.Sequence) []int {
 }
 
 // ErrorAnnotation returns the [line.Annotation] that the binding of an
-// error leaves below a line that it marks. A printer draws a caret under each
-// column of cols with msg beside the carets, or the carets alone when msg
-// is empty.
+// error leaves below a line that it marks. A printer draws a caret under
+// each column of cols with msg beside the carets, or the carets alone when
+// msg is empty.
 func ErrorAnnotation(cols position.Span, msg string) line.Annotation {
 	return line.Annotation{Content: msg, Kind: kind.TextError, Placement: line.Below, Cols: cols}
 }

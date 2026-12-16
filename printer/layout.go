@@ -25,16 +25,16 @@ import (
 // takes a pointer maps the cell under it back to a position.
 //
 // A Layout styles and wraps each line as [Printer.Print] does, because a
-// style can transform the text it styles and change its width. It does
-// not assemble output, so one Layout replaces a render for every question
+// style can transform the text it styles and change its width. It does not
+// assemble output, so one Layout replaces a render for every question
 // about rows. It stays valid until the view or the printer changes.
 //
 // [Layout.CellOf] and [Layout.PositionAt] measure the cells of a line the
 // first time a call asks about that line. The layout keeps the measures,
-// and each later call searches them. A viewer can thus ask for the cell
-// of every match on a line of any length. Every copy of a Layout shares
-// the measures, and goroutines can call the methods of one Layout at the
-// same time.
+// and each later call searches them. A viewer can thus ask for the cell of
+// every match on a line of any length. Every copy of a Layout shares the
+// measures, and goroutines can call the methods of one Layout at the same
+// time.
 //
 // A viewer that draws the rows too takes them with their layout from
 // [Printer.Render]. Both then come from one pass over the view, and row n
@@ -43,16 +43,15 @@ import (
 //
 // The layout speaks in the coordinates of the view. [Layout.LineRows],
 // [Layout.LineWidth], [Layout.LineStart], and [Layout.LineAt] take and
-// return the index of a line in the content of the view. Every
-// [line.View] method takes that same index, so a viewer that finds the
-// line at a row reaches its decoration through the view with it.
-// [Layout.RowOf] and [Layout.CellOf] take a position in the content, as a
-// search yields one, and [Layout.PositionAt] returns one.
+// return the index of a line in the content of the view. Every [line.View]
+// method takes that same index, so a viewer that finds the line at a row
+// reaches its decoration through the view with it. [Layout.RowOf] and
+// [Layout.CellOf] take a position in the content, as a search yields one,
+// and [Layout.PositionAt] returns one.
 //
-// On a line the view clips, as a view from [line.View.Clip] does, a
-// column the row leaves out takes the row and the cell of the "..." that
-// stands for it. [Layout.PositionAt] does not return that column for any
-// cell.
+// On a line the view clips, as a view from [line.View.Clip] does, a column
+// the row leaves out takes the row and the cell of the "..." that stands
+// for it. [Layout.PositionAt] does not return that column for any cell.
 //
 // A line the view does not hold takes zero rows and does not start on any
 // row. [Layout.LineStart], [Layout.RowOf], and [Layout.CellOf] report
@@ -73,12 +72,11 @@ import (
 //	}
 //
 // [Printer.Print] draws the frame of the container style around those
-// rows. A top margin, border, or padding of the frame puts rows before
-// the first row, and a left one puts cells before each row. The printed
-// rows and cells then sit that far past the rows and cells of the layout.
-// A frame that has neither leaves them in place. The box of [WithBox]
-// adds only right padding, so its printed rows and cells match the
-// layout.
+// rows. A top margin, border, or padding of the frame puts rows before the
+// first row, and a left one puts cells before each row. The printed rows
+// and cells then sit that far past the rows and cells of the layout. A
+// frame that has neither leaves them in place. The box of [WithBox] adds
+// only right padding, so its printed rows and cells match the layout.
 //
 // Those offsets hold under every container style, because the printer
 // ignores the properties of [WithContainerStyle] that size or align the
@@ -117,10 +115,10 @@ func (ll lineLayout) col(col int) int {
 	return ll.clip.Col(col)
 }
 
-// lineCol returns the column of the line that col, a column of the
-// content of the row, shows, and true. It reports false for a column of
-// a "..." on a line the view clips, because a "..." does not show a
-// column of the line.
+// lineCol returns the column of the line that col, a column of the content
+// of the row, shows, and true. It reports false for a column of a "..." on
+// a line the view clips, because a "..." does not show a column of the
+// line.
 func (ll lineLayout) lineCol(col int) (int, bool) {
 	return ll.clip.LineCol(col)
 }
@@ -140,9 +138,9 @@ type shownLine struct {
 }
 
 // shownMeasures holds the runes of the shown text of one line and the
-// measures of the cells that those runes take on each row. It keeps what
-// a call makes, so a later call that asks for the same cells reads them
-// and does not measure the text again. It does not measure a line that no
+// measures of the cells that those runes take on each row. It keeps what a
+// call makes, so a later call that asks for the same cells reads them and
+// does not measure the text again. It does not measure a line that no
 // caller asks about.
 //
 // It keeps three things:
@@ -230,9 +228,8 @@ func (sl shownLine) cellsBefore(r, offset int) int {
 	// thus counts the cells before offset as a measure of the whole text
 	// does. The offset of a column that the row holds does not pass the
 	// start of the next row. A measure that ends one rune past that start
-	// therefore serves every such column, and its size follows the row
-	// and not the line. Any other offset takes a measure of the whole
-	// text.
+	// therefore serves every such column, and its size follows the row and
+	// not the line. Any other offset takes a measure of the whole text.
 	end := len(shown)
 	if slot+1 < len(sl.starts) && offset <= sl.starts[slot+1] {
 		end = min(end, sl.starts[slot+1]+1)
@@ -324,8 +321,8 @@ type laidLine struct {
 // the work that only the row structure reads.
 func (p *Printer) layLine(vl viewLine, gutterWidth int, measure bool) laidLine {
 	// The content wraps as the rendered line does, styles included,
-	// because the transform of a style can change the shown text. The
-	// wrap is ANSI-aware and measures the shown cells.
+	// because the transform of a style can change the shown text. The wrap
+	// is ANSI-aware and measures the shown cells.
 	rendered, runs := p.renderRuns(vl)
 	w := wrappedLine{pieces: p.wrapContent(rendered, gutterWidth)}
 
@@ -380,15 +377,15 @@ type wrappedLine struct {
 	shown  shownLine // The shown text of the line.
 }
 
-// mapRows returns pieces with the columns of the content each piece
-// shows. The pieces are the rows the wrap cut from rendered, the rendered
-// content of a line that holds contentLen columns. The slice runs holds
-// the runs that style rendered.
+// mapRows returns pieces with the columns of the content each piece shows.
+// The pieces are the rows the wrap cut from rendered, the rendered content
+// of a line that holds contentLen columns. The slice runs holds the runs
+// that style rendered.
 func mapRows(contentLen int, rendered string, runs []runSpan, pieces []string) wrappedLine {
 	// The wrap cuts the pieces from the shown text of the line, so each
-	// piece matches the shown text at the offset where it begins. The
-	// runs then map each offset back to a column of the content, which
-	// confines a transform that rewrites its text to the run it styles.
+	// piece matches the shown text at the offset where it begins. The runs
+	// then map each offset back to a column of the content, which confines
+	// a transform that rewrites its text to the run it styles.
 	plain := make([]string, len(pieces))
 	for i, piece := range pieces {
 		plain[i] = ansi.Strip(piece)
@@ -427,10 +424,10 @@ func mapRows(contentLen int, rendered string, runs []runSpan, pieces []string) w
 // content maps to the end of shown.
 //
 // In a run that shows as many runes as it covers, the offset moves rune
-// for rune. The first column of any other run begins where the run
-// begins. It thus takes the runes a transform adds before the text of the
-// run, such as an opening bracket. A later column of a run that shows its
-// text verbatim begins at its rune within that text. The textAt field of
+// for rune. The first column of any other run begins where the run begins.
+// It thus takes the runes a transform adds before the text of the run,
+// such as an opening bracket. A later column of a run that shows its text
+// verbatim begins at its rune within that text. The textAt field of
 // [runSpan] holds the offset where that text starts. In a run whose
 // transform rewrites the text, the shown runes match against the text of
 // the run as sourceCol matches them.
@@ -482,16 +479,15 @@ func shownOffset(runs []runSpan, shown []rune, col, contentLen int) int {
 // Offset 0 is column 0, and an offset at or past the end of shown is
 // contentLen.
 //
-// The run that shows the rune at offset decides the column, and the
-// column stays within the run. A run that shows as many runes as it
-// covers maps rune for rune, as a style that only colors its text or
-// changes its case does. A run that shows its text verbatim among runes
-// a transform adds maps rune for rune from the textAt field of
-// [runSpan]. That field holds the offset where the text starts. An added
-// rune before the text takes the first column of the run, and one after
-// it takes the column past the run. In a run whose transform rewrites the
-// text, the shown runes before offset match against the text of the run
-// as [rowBounds] matches pieces.
+// The run that shows the rune at offset decides the column, and the column
+// stays within the run. A run that shows as many runes as it covers maps
+// rune for rune, as a style that only colors its text or changes its case
+// does. A run that shows its text verbatim among runes a transform adds
+// maps rune for rune from the textAt field of [runSpan]. That field holds
+// the offset where the text starts. An added rune before the text takes
+// the first column of the run, and one after it takes the column past the
+// run. In a run whose transform rewrites the text, the shown runes before
+// offset match against the text of the run as [rowBounds] matches pieces.
 func sourceCol(runs []runSpan, shown []rune, offset, contentLen int) int {
 	switch {
 	case offset <= 0:
@@ -593,8 +589,8 @@ func rowBounds(text string, pieces []string) ([]int, []int) {
 			starts[i] = next
 		}
 
-		// The spaces the wrapper drops after the piece come after next,
-		// so the piece ends before them.
+		// The spaces the wrapper drops after the piece come after next, so
+		// the piece ends before them.
 		ends[i] = next
 	}
 
@@ -705,8 +701,8 @@ func (l Layout) LineStart(i int) (int, bool) {
 }
 
 // LineLead returns the number of rows line i of the content takes above
-// its first content row, such as the rows of the annotations above it.
-// The first content row of the line is thus row [Layout.LineStart] plus
+// its first content row, such as the rows of the annotations above it. The
+// first content row of the line is thus row [Layout.LineStart] plus
 // LineLead. A line the layout does not hold has a lead of 0.
 func (l Layout) LineLead(i int) int {
 	k, ok := l.position(i)
@@ -735,17 +731,17 @@ func (l Layout) LineAt(row int) (int, bool) {
 }
 
 // RowOf returns the row that holds column pos.Col of line pos.Line of the
-// content, and true. The row is the content row the column wraps onto.
-// The line's annotation rows sit beside the wrapped rows that hold their
+// content, and true. The row is the content row the column wraps onto. The
+// line's annotation rows sit beside the wrapped rows that hold their
 // columns. The rows before the content row thus include the earlier
 // wrapped rows with their annotation rows, and the annotation rows above
 // the content row.
 //
-// A column in the spaces the wrapper dropped at a break belongs to the
-// row before the break. A column past the end of the content belongs to
-// the last row. A column a clipped line leaves out belongs to the row
-// that holds the "..." in its place. RowOf reports false when the layout
-// does not hold the line.
+// A column in the spaces the wrapper dropped at a break belongs to the row
+// before the break. A column past the end of the content belongs to the
+// last row. A column a clipped line leaves out belongs to the row that
+// holds the "..." in its place. RowOf reports false when the layout does
+// not hold the line.
 func (l Layout) RowOf(pos position.Position) (int, bool) {
 	k, ok := l.position(pos.Line)
 	if !ok {
@@ -761,8 +757,8 @@ func (l Layout) RowOf(pos position.Position) (int, bool) {
 // content takes on the row that [Layout.RowOf] puts it on, and true. The
 // cell counts from the start of that row with the gutter left out. A
 // viewer that scrolls horizontally adds [Layout.GutterWidth] to find the
-// cell of a column. CellOf reports false when the layout does not hold
-// the line.
+// cell of a column. CellOf reports false when the layout does not hold the
+// line.
 //
 // The cell comes from the shown text, so it counts the cells a style's
 // transform adds or removes before the column. The first column of a run
@@ -791,39 +787,39 @@ func (l Layout) CellOf(pos position.Position) (int, bool) {
 	return cell + min(past, math.MaxInt-cell), true
 }
 
-// PositionAt returns the position in the content of the column that
-// cell of row shows, and true. It inverts [Layout.LineAt],
-// [Layout.RowOf], and [Layout.CellOf], so a viewer finds the content
-// under a pointer with it. The cell counts from the start of the row with
-// the gutter left out, as [Layout.CellOf] counts it. A viewer thus
-// subtracts [Layout.GutterWidth] from a cell of the rendered row.
+// PositionAt returns the position in the content of the column that cell
+// of row shows, and true. It inverts [Layout.LineAt], [Layout.RowOf], and
+// [Layout.CellOf], so a viewer finds the content under a pointer with it.
+// The cell counts from the start of the row with the gutter left out, as
+// [Layout.CellOf] counts it. A viewer thus subtracts [Layout.GutterWidth]
+// from a cell of the rendered row.
 //
 // Any cell of a grapheme cluster gives the column where the cluster
 // starts. The second cell of a wide rune thus gives the column of that
-// rune. [Cut] shows a cluster that an edge of a window splits as spaces
-// in its style, and each of those cells gives the column of that cluster
-// too. A style's transform can add runes around the run it styles, such
-// as brackets. A cell that shows such a rune gives a column of that run.
-// A rune before the text of the run gives its first column, and a rune
-// after the text gives its last.
+// rune. [Cut] shows a cluster that an edge of a window splits as spaces in
+// its style, and each of those cells gives the column of that cluster too.
+// A style's transform can add runes around the run it styles, such as
+// brackets. A cell that shows such a rune gives a column of that run. A
+// rune before the text of the run gives its first column, and a rune after
+// the text gives its last.
 //
 // PositionAt reports false for a cell that does not show content. Such a
-// cell lies on a row outside the layout, on an annotation row, or past
-// the last rune the row shows. The line ending, the spaces the wrapper
-// dropped at a break, and every rune of zero width, such as a zero-width
-// space, do not take a cell. PositionAt thus never returns their columns.
+// cell lies on a row outside the layout, on an annotation row, or past the
+// last rune the row shows. The line ending, the spaces the wrapper dropped
+// at a break, and every rune of zero width, such as a zero-width space, do
+// not take a cell. PositionAt thus never returns their columns.
 //
-// A negative cell reports false too. The cell counts in the layout, not
-// in a window that a viewer shows of it. A viewer whose gutter scrolls
-// with the content subtracts [Layout.GutterWidth] from the cell of the
-// printed row, so a cell of the gutter comes out negative. A viewer that
-// keeps the gutter in place and scrolls the content beside it tests for a
-// cell of the gutter before it adds its scroll offset. After the offset,
-// a cell of the gutter lands on content.
+// A negative cell reports false too. The cell counts in the layout, not in
+// a window that a viewer shows of it. A viewer whose gutter scrolls with
+// the content subtracts [Layout.GutterWidth] from the cell of the printed
+// row, so a cell of the gutter comes out negative. A viewer that keeps the
+// gutter in place and scrolls the content beside it tests for a cell of
+// the gutter before it adds its scroll offset. After the offset, a cell of
+// the gutter lands on content.
 //
-// On a line the view clips, a cell gives the column of the line it
-// shows, whatever the row leaves out before it. A cell of a "..." does
-// not show a column of the line, so PositionAt reports false for it.
+// On a line the view clips, a cell gives the column of the line it shows,
+// whatever the row leaves out before it. A cell of a "..." does not show a
+// column of the line, so PositionAt reports false for it.
 // [line.View.Windows] returns the columns the row keeps.
 func (l Layout) PositionAt(row, cell int) (position.Position, bool) {
 	if row < 0 || row >= l.Rows() || cell < 0 {
@@ -833,8 +829,8 @@ func (l Layout) PositionAt(row, cell int) (position.Position, bool) {
 	k := rowIndex(l.starts[:len(l.lines)], row)
 	ll := l.lines[k]
 
-	// The content rows of the line sit at the offsets, and every other
-	// row of the line belongs to an annotation.
+	// The content rows of the line sit at the offsets, and every other row
+	// of the line belongs to an annotation.
 	j, ok := slices.BinarySearch(ll.offsets, row-l.starts[k])
 	if !ok {
 		return position.Position{}, false

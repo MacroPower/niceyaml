@@ -80,9 +80,9 @@ func BenchmarkResolver_Nodes_RecursiveChained(b *testing.B) {
 	}
 }
 
-// BenchmarkResolver_Node_WideMapping resolves every key of one wide mapping
-// through one Resolver. The time per key should stay flat as the mapping
-// grows.
+// BenchmarkResolver_Node_WideMapping resolves every key of one wide
+// mapping through one Resolver. The time per key should stay flat as the
+// mapping grows.
 func BenchmarkResolver_Node_WideMapping(b *testing.B) {
 	for _, keys := range []int{1000, 4000, 16000} {
 		doc := documentOf(b, yamltest.GenerateYAML(keys), yamltest.NoSizeLimits()...)
@@ -156,11 +156,11 @@ func BenchmarkNewResolver_NestedOpenMerges(b *testing.B) {
 	}
 }
 
-// BenchmarkResolver_Matches_MissingMergeFirst walks a mapping whose keys come
-// before a merge list that starts with an alias that does not resolve and
-// then lists as many aliases as the mapping has keys. The lookup of each
-// key stops at that alias, so the time per key should stay flat as the
-// mapping grows.
+// BenchmarkResolver_Matches_MissingMergeFirst walks a mapping whose keys
+// come before a merge list that starts with an alias that does not resolve
+// and then lists as many aliases as the mapping has keys. The lookup of
+// each key stops at that alias, so the time per key should stay flat as
+// the mapping grows.
 func BenchmarkResolver_Matches_MissingMergeFirst(b *testing.B) {
 	path := paths.Doc().Recursive("nope")
 
@@ -187,8 +187,8 @@ func BenchmarkResolver_Matches_MissingMergeFirst(b *testing.B) {
 // BenchmarkResolver_Matches_MergedRecords walks a sequence of records that
 // each hold 20 keys and then merge a list of ten aliases. The lookup of
 // each key reads that list, so the walk reads the same multiple of the
-// nodes of the document however many records it holds. The time per
-// record should stay flat as the sequence grows.
+// nodes of the document however many records it holds. The time per record
+// should stay flat as the sequence grows.
 func BenchmarkResolver_Matches_MergedRecords(b *testing.B) {
 	path := paths.Doc().Recursive("name")
 

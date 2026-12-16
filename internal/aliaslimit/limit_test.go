@@ -53,8 +53,8 @@ func TestAllows(t *testing.T) {
 
 			assert.Equal(t, tc.want, aliaslimit.Allows(tc.aliased))
 
-			// Excessive reports false for each count of distinct nodes beside
-			// aliased nodes that the limit allows.
+			// Excessive reports false for each count of distinct nodes
+			// beside aliased nodes that the limit allows.
 			if tc.want {
 				for _, distinct := range []int{0, 1, 1000, 400_000, 4_000_000, aliaslimit.CountCap} {
 					assert.False(t, aliaslimit.Excessive(distinct, tc.aliased), "distinct %d", distinct)

@@ -403,8 +403,8 @@ func TestParseDocumentDirective_Tokens(t *testing.T) {
 	t.Run("directive position is set from token", func(t *testing.T) {
 		t.Parallel()
 
-		// The comment starts at column 5 of line 3. The token counts
-		// from 1 and the directive from 0.
+		// The comment starts at column 5 of line 3. The token counts from
+		// 1 and the directive from 0.
 		got := schema.ParseDocumentDirective(tokens.Tokenize(stringtest.LinesLF("", "", "    #"+comment, "key: value")))
 
 		require.NotNil(t, got)
@@ -757,7 +757,8 @@ func TestDirective_Resolve(t *testing.T) {
 	t.Run("returns ErrNoFilePath for a relative path without a file path", func(t *testing.T) {
 		t.Parallel()
 
-		// Create a document with a directive but no file path (from string input).
+		// Create a document with a directive but no file path (from string
+		// input).
 		doc := yamltest.FirstDocument(t, yamltest.SchemaDirective("./schema.json", "kind: Deployment"))
 		res := schema.Directive()
 		_, err := res.Resolve(t.Context(), doc)
@@ -837,9 +838,9 @@ func TestDirective_Resolve(t *testing.T) {
 				assert.Nil(t, sch.JSONSchema())
 				assert.Empty(t, ref.Key())
 
-				// A schema that rejects every document follows the directive,
-				// so the document passes only if the lookup ends at the
-				// directive.
+				// A schema that rejects every document follows the
+				// directive, so the document passes only if the lookup
+				// ends at the directive.
 				reg := schema.NewRegistry(schema.WithAccess(schema.Unrestricted()), schema.WithResolvers(
 					schema.Directive(),
 					compileSchema(t, "false"),
@@ -853,8 +854,8 @@ func TestDirective_Resolve(t *testing.T) {
 		t.Parallel()
 
 		// The document names its schema, but the reference cannot name a
-		// file, so no check of the document runs. Each case gives the
-		// path of the document and the sentinel of the error.
+		// file, so no check of the document runs. Each case gives the path
+		// of the document and the sentinel of the error.
 		tcs := map[string]struct {
 			is   error
 			path string
@@ -888,9 +889,9 @@ func TestDirective_Resolve(t *testing.T) {
 func TestDirective_ErrorDrawsControlCharacters(t *testing.T) {
 	t.Parallel()
 
-	// A comment cannot hold a raw control character, so the file URL spells
-	// U+001B with a percent escape. The loader decodes the path, and the
-	// message draws the U+001B of the path it reads.
+	// A comment cannot hold a raw control character, so the file URL
+	// spells U+001B with a percent escape. The loader decodes the path,
+	// and the message draws the U+001B of the path it reads.
 	dir := t.TempDir()
 	doc := yamltest.FirstDocumentWithPath(t,
 		yamltest.SchemaDirective(plainFileURL(dir)+"/a%1B%5B2J.json", "a: 1\n"),
@@ -909,12 +910,12 @@ func TestDirective_ErrorDrawsControlCharacters(t *testing.T) {
 func TestDirective_EmbeddedNameMatchesPath(t *testing.T) {
 	t.Parallel()
 
-	// A document in testdata names schemas/name.json in its directive, which
-	// joins to testdata/schemas/name.json. An embedded schema names its bytes
-	// by their digest rather than by that path, so the two never share a cache
-	// entry. The file requires a string name and the embedded schema requires
-	// an integer, so each document passes only when the registry validates it
-	// against its own schema.
+	// A document in testdata names schemas/name.json in its directive,
+	// which joins to testdata/schemas/name.json. An embedded schema names
+	// its bytes by their digest rather than by that path, so the two never
+	// share a cache entry. The file requires a string name and the
+	// embedded schema requires an integer, so each document passes only
+	// when the registry validates it against its own schema.
 	embedded := []byte(`{"type": "object", "properties": {"name": {"type": "integer"}}}`)
 
 	tcs := map[string]struct {
@@ -1123,9 +1124,9 @@ func TestDirective_LeadingCommentDocument(t *testing.T) {
 
 // A directive resolves beside the file its document came from, wherever
 // the process stands by the time the registry reads the schema, since
-// NewSourceFromFile gives the document the absolute path of the file.
-// The test changes the process's working directory, so it does not run
-// in parallel.
+// NewSourceFromFile gives the document the absolute path of the file. The
+// test changes the process's working directory, so it does not run in
+// parallel.
 //
 //nolint:paralleltest // See above.
 func TestDirective_ResolvesAfterChdir(t *testing.T) {

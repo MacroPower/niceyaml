@@ -21,8 +21,8 @@
 // [First] measures each cluster, both for a [Row] and for the cut of a
 // styled row. It applies the width policy of
 // [github.com/charmbracelet/x/ansi.StringWidth], the measure that lipgloss
-// lays out rows by. The policy reads the RUNEWIDTH_EASTASIAN variable when the
-// program starts, and a true value widens each rune of ambiguous East
+// lays out rows by. The policy reads the RUNEWIDTH_EASTASIAN variable when
+// the program starts, and a true value widens each rune of ambiguous East
 // Asian width to two cells. The tests of the package check that the two
 // measures agree. The package does not import that ansi package, so the
 // packages that place carets in plain text do not link it.
@@ -67,18 +67,18 @@ func First(s string) (string, int) {
 //
 // Create instances with [NewRow].
 type Row struct {
-	// For each column up to the end of the content, before holds the
-	// cells that the columns before it take.
+	// For each column up to the end of the content, before holds the cells
+	// that the columns before it take.
 	before []int
 	starts []int
 }
 
-// Tabs sets how a [Row] measures a tab. The zero Tabs measures each tab
-// as its one-cell picture.
+// Tabs sets how a [Row] measures a tab. The zero Tabs measures each tab as
+// its one-cell picture.
 type Tabs struct {
 	// Width is the distance between two tab stops, in cells. A tab takes
-	// the cells up to the next tab stop, between 1 and Width, inclusive.
-	// A Width of 0 or less measures each tab as its picture.
+	// the cells up to the next tab stop, between 1 and Width, inclusive. A
+	// Width of 0 or less measures each tab as its picture.
 	Width int
 	// Start is the cell of the line at which the content starts. The tab
 	// stops fall on the multiples of Width counted from the start of the
@@ -151,8 +151,8 @@ func (r Row) Start(col int) int {
 }
 
 // Cells returns the cells that col takes. The first rune of a cluster
-// takes the width of its cluster, and every other rune of it takes zero.
-// A column past the end of the content takes one.
+// takes the width of its cluster, and every other rune of it takes zero. A
+// column past the end of the content takes one.
 func (r Row) Cells(col int) int {
 	col = max(0, col)
 	if col < len(r.starts) {
@@ -222,11 +222,11 @@ func (r Row) total() int {
 // TrimLastCluster returns s without its last grapheme cluster, the
 // character that a user sees. It splits s at the grapheme cluster
 // boundaries of the raw text. These match the boundaries that [NewRow]
-// uses except around control characters and the bidirectional
-// embeddings, overrides, and isolates. NewRow segments each of those runes
-// as the rune that [escape.Control] puts in its place. A CR LF pair is
-// thus one cluster here but two in a [Row]. U+202E followed by a
-// combining mark is two clusters here but one in a Row.
+// uses except around control characters and the bidirectional embeddings,
+// overrides, and isolates. NewRow segments each of those runes as the rune
+// that [escape.Control] puts in its place. A CR LF pair is thus one
+// cluster here but two in a [Row]. U+202E followed by a combining mark is
+// two clusters here but one in a Row.
 func TrimLastCluster(s string) string {
 	var cluster string
 

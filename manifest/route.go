@@ -53,8 +53,8 @@ func fieldName(p paths.Path) string {
 // document doc. A path that passes through an alias or a `<<` merge key
 // fails at that alias or merge key. The read cannot follow an alias into a
 // reference document, and a rewrite of the field reaches every value that
-// shares the anchor. A path through a key that a merge key brings in from a
-// reference document fails at that merge key too. A path through a key
+// shares the anchor. A path through a key that a merge key brings in from
+// a reference document fails at that merge key too. A path through a key
 // whose place a decode reads from another key of the mapping fails at that
 // key, such as 0x10 for 16. So does a path through a key before a key that
 // does not decode, because the decode might read that key in its place. A
@@ -63,10 +63,10 @@ func fieldName(p paths.Path) string {
 // document reads them, with the anchors of the reference documents of its
 // Source. The field reads as go-yaml's decoder reads its value into a
 // string, under its tags. So "!!null x" reads as a field that the document
-// leaves out, as any null does, and the number 2 reads "2". A value that the
-// decoder does not read into a string, such as a mapping or a timestamp, is
-// not text. The read also notes a scalar that the decoder reads as another
-// string than its text, such as 1.10 as "1.1".
+// leaves out, as any null does, and the number 2 reads "2". A value that
+// the decoder does not read into a string, such as a mapping or a
+// timestamp, is not text. The read also notes a scalar that the decoder
+// reads as another string than its text, such as 1.10 as "1.1".
 func readField(doc *niceyaml.Node, p paths.Path) fieldRead {
 	res := doc.DocumentResolver()
 	keys := hook.Keys(doc)
@@ -198,9 +198,9 @@ func misreadProblem(p paths.Path, node ast.Node, own, text string) error {
 //
 // A key that does not decode might read as the key of the entry, so the
 // function returns such a later key of the mapping with readsUndecoded.
-// Without the entry, it returns such a key of the mapping, or the merge key
-// that brings in such a key before any merge key brings in the key, with
-// readsUndecoded. A merge key that brings in either from a reference
+// Without the entry, it returns such a key of the mapping, or the merge
+// key that brings in such a key before any merge key brings in the key,
+// with readsUndecoded. A merge key that brings in either from a reference
 // document gives readsReference, and so does one whose reference document
 // the lookup cannot read. The decode reads the keys there by their decoded
 // keys, so 0x10 there counts as 16. A reference document that holds the
@@ -265,10 +265,10 @@ type laterSearch struct {
 	doc  *niceyaml.Node
 	res  *paths.Resolver
 	keys *mapkey.Keys
-	// The least merge depth at which [laterSearch.mergeHolds] has read each
-	// mapping outside a reference document, and inside one. A mapping that
-	// the merge keys of a document reach on many paths thus costs one read
-	// at each depth at most.
+	// The least merge depth at which [laterSearch.mergeHolds] has read
+	// each mapping outside a reference document, and inside one. A mapping
+	// that the merge keys of a document reach on many paths thus costs one
+	// read at each depth at most.
 	seen, seenReference map[ast.Node]int
 	name                string
 	key                 string
@@ -349,8 +349,8 @@ type mergeFind struct {
 // the key of the search. It also reports whether such a mapping holds a
 // key that does not decode, which might read as the key, when none holds
 // such an entry. The reference argument tells whether e lies in a
-// reference document. Without references, mergeHolds skips each mapping
-// of a reference document.
+// reference document. Without references, mergeHolds skips each mapping of
+// a reference document.
 func (s laterSearch) mergeHolds(e *ast.MappingValueNode, reference bool, depth int) mergeFind {
 	var found mergeFind
 
@@ -432,8 +432,8 @@ func (s laterSearch) mergeHolds(e *ast.MappingValueNode, reference bool, depth i
 	return found
 }
 
-// aliasProblem returns the problem of the field name at p, which comes from
-// alias.
+// aliasProblem returns the problem of the field name at p, which comes
+// from alias.
 func aliasProblem(p paths.Path, name string, alias *ast.AliasNode) error {
 	return newProblem(ErrFieldAlias, name+" must not come from an alias",
 		niceyaml.AtPath(p), atAlias(alias),
@@ -507,9 +507,9 @@ func undecodedProblem(p paths.Path, name string, other *ast.MappingValueNode) er
 }
 
 // unreadProblem returns the problem of the field name at p, which the
-// merge key at tk might bring in. The merge key reads a reference document.
-// The detail asks for the key, the last selector of the path of the field,
-// in the document itself.
+// merge key at tk might bring in. The merge key reads a reference
+// document. The detail asks for the key, the last selector of the path of
+// the field, in the document itself.
 func unreadProblem(p paths.Path, name, key string, tk *token.Token) error {
 	return newProblem(ErrFieldAlias, name+" might come from a merge key that reads a reference document",
 		niceyaml.AtPath(p), niceyaml.AtToken(tk),
@@ -738,9 +738,9 @@ func distance(a, b string) int {
 }
 
 // unknownVersion returns the problem of a document that declares version,
-// which the kind of entry does not have. The parameter wrote holds the kind
-// name that the document writes, or "" when the document does not have a
-// kind field.
+// which the kind of entry does not have. The parameter wrote holds the
+// kind name that the document writes, or "" when the document does not
+// have a kind field.
 func (r *Registry) unknownVersion(entry *kindEntry, version, wrote string) error {
 	var reads []string
 
@@ -826,9 +826,9 @@ func gives(entry *kindEntry, name string) *versionEntry {
 }
 
 // missingTypeFields returns the problem of a document that lacks a type
-// field. The flags version and kind report whether the document holds
-// each field. The problem of a document without type fields names the
-// version field only in a registry whose messages name it.
+// field. The flags version and kind report whether the document holds each
+// field. The problem of a document without type fields names the version
+// field only in a registry whose messages name it.
 func (r *Registry) missingTypeFields(doc *niceyaml.Node, version, kind bool, details []error) error {
 	vName, kName := fieldName(r.cfg.versionField), fieldName(r.cfg.kindField)
 
@@ -875,9 +875,9 @@ func (r *Registry) missingKind(doc *niceyaml.Node, names []string, details []err
 	return newProblem(ErrMissingTypeField, "missing "+kName, startOf(doc), niceyaml.WithDetails(details...))
 }
 
-// adopts reports whether a load can read a document without type fields
-// as the kind of entry. It can when the kind carries a [Claim], and when
-// the kind is the one kind that takes such a document without a claim.
+// adopts reports whether a load can read a document without type fields as
+// the kind of entry. It can when the kind carries a [Claim], and when the
+// kind is the one kind that takes such a document without a claim.
 func (r *Registry) adopts(entry *kindEntry) bool {
 	return len(entry.kind.cfg.claims) > 0 || len(r.plain) == 1 && r.plain[0] == entry
 }

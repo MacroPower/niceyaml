@@ -51,8 +51,8 @@ func oneLine(items int) line.Lines {
 	return newLines(yamltest.FlowSequence(`{"id": 0, "name": "u"}`, items) + "\n")
 }
 
-// The time for each token stays level as the line grows when a lookup
-// does not walk the line.
+// The time for each token stays level as the line grows when a lookup does
+// not walk the line.
 func BenchmarkLinesContentRanges_OneLine(b *testing.B) {
 	for _, items := range oneLineItems {
 		lines := oneLine(items)

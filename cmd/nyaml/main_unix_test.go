@@ -166,9 +166,9 @@ type terminalRun struct {
 
 // startOnTerminal starts the test binary on an 80 by 24 pseudo-terminal,
 // where it runs main with args in place of the test named test. The test
-// must call [runMainHelper] first. The process gets the environment of
-// the test with TERM=xterm-256color and the variables of env, but without
-// the variables that pick a color profile.
+// must call [runMainHelper] first. The process gets the environment of the
+// test with TERM=xterm-256color and the variables of env, but without the
+// variables that pick a color profile.
 func startOnTerminal(t *testing.T, test string, env []string, args ...string) *terminalRun {
 	t.Helper()
 
@@ -334,9 +334,9 @@ func TestViewSignal(t *testing.T) {
 				_ = ptmx.Close() //nolint:errcheck // Best effort.
 			})
 
-			// The viewer blocks once the terminal buffer fills, so the test
-			// reads everything it draws. The first output shows that the
-			// viewer has started.
+			// The viewer blocks once the terminal buffer fills, so the
+			// test reads everything it draws. The first output shows that
+			// the viewer has started.
 			drawn := make(chan struct{})
 
 			go func() {

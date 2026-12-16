@@ -7,9 +7,9 @@ import (
 	"github.com/goccy/go-yaml/token"
 )
 
-// DepthError is the failure of a run that holds a document that nests
-// more levels than the limit allows. [Parse] reports it in place of a
-// parse of the run, so the parser never reads such a document.
+// DepthError is the failure of a run that holds a document that nests more
+// levels than the limit allows. [Parse] reports it in place of a parse of
+// the run, so the parser never reads such a document.
 type DepthError struct {
 	// Token is the token that opens the first level past the limit.
 	Token *token.Token
@@ -32,8 +32,8 @@ type blockLevel struct {
 
 // TooDeep returns the first token of run that opens a level past limit,
 // and true, or nil and false when the documents of run do not nest that
-// deep. A limit of [math.MaxInt] disables the check. [ParseLimits] runs the
-// check on each run of documents.
+// deep. A limit of [math.MaxInt] disables the check. [ParseLimits] runs
+// the check on each run of documents.
 //
 // A flow collection opens a level at its "[" or "{". A block collection
 // opens one at its first key or "-" when that token stands in a column

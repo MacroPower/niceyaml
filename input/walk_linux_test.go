@@ -79,18 +79,18 @@ func TestPath_ExchangedDirectory(t *testing.T) {
 
 // TestPath_ExchangedEntry reads a directory while another goroutine keeps
 // exchanging an entry, or a directory on its path, with another entry. The
-// entry holds hoursV1Doc, or it leads to a file that the walk must not read
-// under its name, or to a directory that the walk skips. A read must never
-// take in another text under the name of the entry.
+// entry holds hoursV1Doc, or it leads to a file that the walk must not
+// read under its name, or to a directory that the walk skips. A read must
+// never take in another text under the name of the entry.
 //
-// The checks that these reads exercise catch an entry that changes
-// between two steps of the walk, so only a race reaches them. The test
-// pins what each check prevents, a read of another file or a read of a
-// directory. It also pins that the walk skips a directory that became a
-// link to a directory inside the walk, because a retry reports that link.
-// A directory that the link replaced in each try reads as changed, even
-// when the open of a try met the link for a moment. The test cannot tell
-// a retry apart from the skip of a link that leads out of the walk. So it
+// The checks that these reads exercise catch an entry that changes between
+// two steps of the walk, so only a race reaches them. The test pins what
+// each check prevents, a read of another file or a read of a directory. It
+// also pins that the walk skips a directory that became a link to a
+// directory inside the walk, because a retry reports that link. A
+// directory that the link replaced in each try reads as changed, even when
+// the open of a try met the link for a moment. The test cannot tell a
+// retry apart from the skip of a link that leads out of the walk. So it
 // does not pin that skip, or how many times the walk tries an entry.
 func TestPath_ExchangedEntry(t *testing.T) {
 	t.Parallel()
@@ -98,19 +98,20 @@ func TestPath_ExchangedEntry(t *testing.T) {
 	tcs := map[string]struct {
 		tree tree
 		opts []input.Option
-		// The two paths that the goroutine exchanges, below the directory of
-		// the test.
+		// The two paths that the goroutine exchanges, below the directory
+		// of the test.
 		exchange [2]string
 		// The entry that the read names, below the directory of the test.
 		entry string
 		// The reason in each problem of a read. The walk can find a change
-		// in each of its tries, so a read can fail even when the entry leads
-		// to no file that the walk refuses. A case without a reason lets a
-		// read fail for any reason, because its entry also leads to such a
-		// file.
+		// in each of its tries, so a read can fail even when the entry
+		// leads to no file that the walk refuses. A case without a reason
+		// lets a read fail for any reason, because its entry also leads to
+		// such a file.
 		reason string
-		// The entry whose problems carry the reason, below the directory of
-		// the test. A case without it holds every problem to the reason.
+		// The entry whose problems carry the reason, below the directory
+		// of the test. A case without it holds every problem to the
+		// reason.
 		problem string
 	}{
 		"file and a link to a file the patterns do not select": {

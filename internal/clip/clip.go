@@ -5,11 +5,11 @@
 // each window in order, with [Ellipsis] in place of each run of columns
 // left out. A [Map] holds that layout.
 //
-// A Map cuts the text of the row from the text of the line. It also maps
-// a column of the line to the column of the row that shows it. A renderer
+// A Map cuts the text of the row from the text of the line. It also maps a
+// column of the line to the column of the row that shows it. A renderer
 // then draws a caret or a style under the rune that it marks. The Map also
-// maps a column of the row back to the column of the line that it shows.
-// A viewer then finds the rune under a pointer.
+// maps a column of the row back to the column of the line that it shows. A
+// viewer then finds the rune under a pointer.
 //
 //	m := clip.New(26, []position.Span{position.NewSpan(0, 4), position.NewSpan(20, 26)})
 //	m.Content("abcdefghijklmnopqrstuvwxyz") // "abcd...uvwxyz"
@@ -57,13 +57,13 @@ func (p Piece) cols() int {
 	return p.Cols.Len()
 }
 
-// Map is the layout of the row of one line that keeps some of its
-// columns. Its methods treat a negative column as column 0.
+// Map is the layout of the row of one line that keeps some of its columns.
+// Its methods treat a negative column as column 0.
 //
 // Create instances with [New].
 type Map struct {
-	// The pieces of the row in order, which cover every column of the
-	// line once.
+	// The pieces of the row in order, which cover every column of the line
+	// once.
 	pieces []Piece
 	// The number of columns of the line.
 	width int
@@ -72,9 +72,9 @@ type Map struct {
 }
 
 // New creates a new [*Map] for a line of width columns whose row keeps
-// windows, the runs of columns to show, in ascending order. It clamps
-// each window to the line and to the end of the window before it, and
-// drops one that does not hold a column there.
+// windows, the runs of columns to show, in ascending order. It clamps each
+// window to the line and to the end of the window before it, and drops one
+// that does not hold a column there.
 func New(width int, windows []position.Span) *Map {
 	m := &Map{width: max(0, width)}
 
@@ -125,10 +125,10 @@ func (m *Map) Width() int {
 	return m.shown
 }
 
-// Col returns the column of the row that shows col, a column of the
-// line. A column that the row leaves out maps to the start of the ellipsis
-// that stands for it. A column past the end of the line maps as far past
-// the end of the row, and the result saturates at [math.MaxInt].
+// Col returns the column of the row that shows col, a column of the line.
+// A column that the row leaves out maps to the start of the ellipsis that
+// stands for it. A column past the end of the line maps as far past the
+// end of the row, and the result saturates at [math.MaxInt].
 func (m *Map) Col(col int) int {
 	col = max(0, col)
 	if col >= m.width {
@@ -167,11 +167,11 @@ func (m *Map) LineCol(col int) (int, bool) {
 	return p.Cols.Start + col - p.At, true
 }
 
-// Spans returns the columns of the row that show cols, a run of columns
-// of the line: one span for each window that holds some of them, in
-// order. Spans does not map the columns that the row leaves out or the
-// columns past the end of the line. A run that an ellipsis cuts in two
-// therefore yields two spans.
+// Spans returns the columns of the row that show cols, a run of columns of
+// the line: one span for each window that holds some of them, in order.
+// Spans does not map the columns that the row leaves out or the columns
+// past the end of the line. A run that an ellipsis cuts in two therefore
+// yields two spans.
 func (m *Map) Spans(cols position.Span) position.Spans {
 	var out position.Spans
 
@@ -187,8 +187,8 @@ func (m *Map) Spans(cols position.Span) position.Spans {
 	return out
 }
 
-// Span returns a single run of columns of the row that covers what the
-// row shows of cols, a run of columns of the line. The run starts at the
+// Span returns a single run of columns of the row that covers what the row
+// shows of cols, a run of columns of the line. The run starts at the
 // column that [Map.Col] maps the start of cols to. It ends after the last
 // column of the row that shows one of cols, and it holds each ellipsis
 // between them. A run of the line that the row does not show any of, such

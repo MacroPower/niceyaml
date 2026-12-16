@@ -112,8 +112,9 @@ func runViewer(ctx context.Context, tty io.Writer, m tea.Model) error {
 	// The context that notifyContext in main cancels on SIGINT or SIGTERM
 	// ends the viewer the way it ends validate. The program runs without
 	// Bubble Tea's own signal handler, because that handler turns SIGTERM
-	// into a clean quit with exit status 0. Ctrl+C at the keyboard still reaches the model as a key press,
-	// because Bubble Tea puts the terminal in raw mode.
+	// into a clean quit with exit status 0. Ctrl+C at the keyboard still
+	// reaches the model as a key press, because Bubble Tea puts the
+	// terminal in raw mode.
 	p := tea.NewProgram(m,
 		tea.WithContext(ctx),
 		tea.WithoutSignalHandler(),
@@ -137,8 +138,8 @@ func runViewer(ctx context.Context, tty io.Writer, m tea.Model) error {
 // them, so loadSources reads each file with [niceyaml.WithoutLimits]. The
 // limits of a Source bound the cost of the go-yaml parser, and validate,
 // the command that parses, takes them as flags. A Source holds many times
-// the bytes of its text, so the memory of a run grows with the size of
-// its files.
+// the bytes of its text, so the memory of a run grows with the size of its
+// files.
 func loadSources(paths []string) ([]*niceyaml.Source, error) {
 	labels := revisionLabels(paths)
 	sources := make([]*niceyaml.Source, 0, len(paths))
@@ -150,7 +151,8 @@ func loadSources(paths []string) ([]*niceyaml.Source, error) {
 		}
 
 		// The label replaces the path only after the read, so a read error
-		// names the file as the user typed it rather than by its base name.
+		// names the file as the user typed it rather than by its base
+		// name.
 		source = source.WithText(source.Text(), niceyaml.WithName(labels[i]))
 
 		sources = append(sources, source)
@@ -206,11 +208,11 @@ func printFiles(ctx context.Context, w io.Writer, lineNumbers bool, paths []stri
 //
 // The printer draws the theme from [theme.Charm] on a dark terminal and
 // the theme from [theme.CharmLight] on a light one. It leaves out the
-// surface of each theme, so the text shows the terminal's own
-// background. When w is not a terminal, or when the terminal does not
-// report its background, the printer draws the theme from
-// [theme.Charm]. The gutter shows line numbers and diff markers, or
-// diff markers alone when lineNumbers is false.
+// surface of each theme, so the text shows the terminal's own background.
+// When w is not a terminal, or when the terminal does not report its
+// background, the printer draws the theme from [theme.Charm]. The gutter
+// shows line numbers and diff markers, or diff markers alone when
+// lineNumbers is false.
 func newPrintOutput(w io.Writer, lineNumbers bool) (*colorprofile.Writer, *printer.Printer) {
 	out := colorprofile.NewWriter(w, os.Environ())
 

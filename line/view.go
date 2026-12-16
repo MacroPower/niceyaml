@@ -39,9 +39,9 @@ import (
 //
 // [View.All] yields the lines the View holds with their indices, and
 // [View.Contains] reports whether it holds a line. [View.Index] finds the
-// index of a line it holds, and [View.Count] returns the number of lines it
-// holds. A View from [View.Clip] shows a long line in part, and the columns
-// it takes and yields are still those of the content.
+// index of a line it holds, and [View.Count] returns the number of lines
+// it holds. A View from [View.Clip] shows a long line in part, and the
+// columns it takes and yields are still those of the content.
 //
 // Index-taking methods panic when the index is outside the content, as
 // indexing a slice does. A View keeps decoration on a line it does not
@@ -69,8 +69,8 @@ type View struct {
 
 // NewView creates a new [*View] over lines without decoration. The view
 // holds every line, in content order. [NewViewWithin] creates a view that
-// holds the lines of some spans, such as one document of a file that
-// holds several.
+// holds the lines of some spans, such as one document of a file that holds
+// several.
 func NewView(lines Lines) *View {
 	v := &View{lines: lines, held: make([]int, 0, lines.Len())}
 
@@ -234,8 +234,8 @@ func (v *View) All() iter.Seq2[int, *Line] {
 // the given spans. It yields them in content order and yields each line
 // one time, whatever order the spans come in and however they overlap.
 // Without spans, the iterator is empty, so the nil result of
-// [position.ContextSpans] does not select any line. [View.All] yields every
-// line the View holds.
+// [position.ContextSpans] does not select any line. [View.All] yields
+// every line the View holds.
 //
 // Each iteration yields the index of the line in the content and the
 // [*Line], as View.All does. A span that reaches outside the content
@@ -264,8 +264,8 @@ func (v *View) Within(spans ...position.Span) iter.Seq2[int, *Line] {
 }
 
 // mergeSpans clamps spans to [0, n), sorts them by start, and merges each
-// group of spans that overlap or touch into one. Every index of
-// [0, n) that some span contains lies in exactly one span of the result.
+// group of spans that overlap or touch into one. Every index of [0, n)
+// that some span contains lies in exactly one span of the result.
 func mergeSpans(spans []position.Span, n int) position.Spans {
 	clamped := position.Spans(spans).Clamp(0, n)
 	slices.SortFunc(clamped, func(a, b position.Span) int {
@@ -317,8 +317,8 @@ func (v *View) SetFlag(i int, f Flag) {
 // read-only and add to it with [View.Annotate] or [View.AnnotateLine].
 //
 // The columns of each annotation are those of the whole line, whatever
-// [View.Clip] set. [View.Row] returns the annotations of a clipped line
-// in the columns of the row it shows.
+// [View.Clip] set. [View.Row] returns the annotations of a clipped line in
+// the columns of the row it shows.
 func (v *View) Annotations(i int) Annotations {
 	_ = v.lines.lines[i]
 
@@ -359,14 +359,14 @@ func (v *View) AnnotateLine(i int, ann ...Annotation) {
 // renderer draws the carets alone. SliceLines clamps the columns to the
 // width of the line and skips lines outside the content.
 //
-// A range that does not cover a column of any line still gets a label
-// when its start line is inside the content. An empty range does not
-// cover a column. Neither does a range that ends before its start, or
-// one that covers only a line break. Annotate then adds one annotation
-// of zero width at the start of the range, with the column clamped to
-// the line. A renderer draws a single caret there, so a diagnostic at a
-// point keeps its message. Annotate skips such a range when its start
-// line is outside the content.
+// A range that does not cover a column of any line still gets a label when
+// its start line is inside the content. An empty range does not cover a
+// column. Neither does a range that ends before its start, or one that
+// covers only a line break. Annotate then adds one annotation of zero
+// width at the start of the range, with the column clamped to the line. A
+// renderer draws a single caret there, so a diagnostic at a point keeps
+// its message. Annotate skips such a range when its start line is outside
+// the content.
 //
 // An annotation on a line the View does not hold never renders. The
 // content of a therefore does not render for a range whose first covered
@@ -442,8 +442,8 @@ func (v *View) AddLineOverlay(i int, o ...Overlay) {
 // SliceLines clamps the columns to the width of the line and skips lines
 // outside the content. A caller can therefore safely apply a range
 // computed against longer content. AddOverlay adds an overlay to a line
-// only where the range covers at least one of its columns. An overlay on
-// a line the View does not hold never renders.
+// only where the range covers at least one of its columns. An overlay on a
+// line the View does not hold never renders.
 func (v *View) AddOverlay(s kind.Kind, ranges ...position.Range) {
 	for _, r := range ranges {
 		v.addOverlayRange(s, false, r)
@@ -531,15 +531,14 @@ func (v *View) Slice(spans ...position.Span) *View {
 	return out
 }
 
-// Hunks returns a [*View] that holds the decorated lines of the View,
-// with context lines of unchanged content on either side of each one. A
-// caller that marks a document thus shows the marked parts alone. A
-// decorated line carries a [Flag] other than [FlagDefault], an [Overlay],
-// or an [Annotation] that [Annotation.Marks]. Decorated lines whose
-// context windows overlap or touch share a hunk, and distant ones become
-// separate hunks. A negative context shows the decorated lines alone, as 0
-// does. A View without decorated lines yields an empty View, as a nil View
-// does.
+// Hunks returns a [*View] that holds the decorated lines of the View, with
+// context lines of unchanged content on either side of each one. A caller
+// that marks a document thus shows the marked parts alone. A decorated
+// line carries a [Flag] other than [FlagDefault], an [Overlay], or an
+// [Annotation] that [Annotation.Marks]. Decorated lines whose context
+// windows overlap or touch share a hunk, and distant ones become separate
+// hunks. A negative context shows the decorated lines alone, as 0 does. A
+// View without decorated lines yields an empty View, as a nil View does.
 //
 // A "..." annotation of kind [kind.UISeparator] sits above the first line
 // after each gap between two lines the result holds. The separator
@@ -552,8 +551,8 @@ func (v *View) Slice(spans ...position.Span) *View {
 // recompute the header of a diff hunk, so the result does not have one.
 // [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf] returns hunks of a
 // diff with a header above each. A separator below a line labels that line
-// and not a gap, so the result keeps it. The hunks of one side-by-side pane
-// of a diff do not pair with the other pane, so
+// and not a gap, so the result keeps it. The hunks of one side-by-side
+// pane of a diff do not pair with the other pane, so
 // [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunks] returns the hunks of
 // both panes.
 //
@@ -604,10 +603,10 @@ func (v *View) Hunks(context int) *View {
 	}
 
 	// The separator goes above every line the hunks hold that follows a
-	// line they skip. That is the first line of each hunk after the
-	// first, and the first line after a gap the View itself skips inside
-	// a hunk. It sits ahead of the annotations the line already carries,
-	// because the separator marks the top of what follows the gap.
+	// line they skip. That is the first line of each hunk after the first,
+	// and the first line after a gap the View itself skips inside a hunk.
+	// It sits ahead of the annotations the line already carries, because
+	// the separator marks the top of what follows the gap.
 	// Annotations.Groups puts the groups above a line in the order their
 	// kinds first appear, so the printer draws the separator first.
 	separator := Annotation{
@@ -646,8 +645,8 @@ func (v *View) decorated(i int) bool {
 // leaves out. Clip cuts columns as [View.Hunks] cuts lines. A long encoded
 // value on the line an error marks thus renders as a row of about cols
 // columns. Clip bounds each window and not the row, so the row of a line
-// grows with the marks on it. A document minified onto one line renders one
-// window for each mark that lies apart from the others.
+// grows with the marks on it. A document minified onto one line renders
+// one window for each mark that lies apart from the others.
 //
 // A mark is the first column of an [Overlay], or of the [Annotation.Cols]
 // of an annotation that [Annotation.Marks]. A line without a mark keeps
@@ -665,11 +664,11 @@ func (v *View) decorated(i int) bool {
 // decoration, so a range from the content still applies to it. It picks
 // the windows when it renders, from the decoration it carries then. A mark
 // that a caller adds after the clip therefore gets a window too.
-// [View.Windows] returns the windows of a line, and [View.Row] returns
-// the row they lay out, which [View.String] and the printer render.
+// [View.Windows] returns the windows of a line, and [View.Row] returns the
+// row they lay out, which [View.String] and the printer render.
 // [View.Slice], [View.Hunks], and [View.Clone] keep the clip, and
-// [View.ClipCols] reports it. A cols of zero or less shows
-// every line whole, so it undoes a clip.
+// [View.ClipCols] reports it. A cols of zero or less shows every line
+// whole, so it undoes a clip.
 //
 // An error excerpt clips its hunks this way, and a caller that marks a
 // view of its own does the same:
@@ -700,13 +699,13 @@ func (v *View) ClipCols() int {
 	return v.clip
 }
 
-// Windows returns the runs of columns of line i that the [View] shows,
-// in order, as [View.Clip] picks them. It returns nil for a line that the
+// Windows returns the runs of columns of line i that the [View] shows, in
+// order, as [View.Clip] picks them. It returns nil for a line that the
 // View shows whole, such as every line of a View without a clip and every
 // line that fits within the clip. The spans count columns of the content.
 // A renderer shows "..." for each run of columns between two of them,
-// before the first, and after the last. [View.Row] lays that row out,
-// and [View.ClipMap] maps the columns of the line to its columns.
+// before the first, and after the last. [View.Row] lays that row out, and
+// [View.ClipMap] maps the columns of the line to its columns.
 func (v *View) Windows(i int) position.Spans {
 	ln := v.lines.lines[i]
 
@@ -749,9 +748,9 @@ func (v *View) Windows(i int) position.Spans {
 		start := min(max(0, mark-v.clip/2), width-v.clip)
 		w := position.NewSpan(row.Start(start), row.Next(start+v.clip))
 
-		// The marks ascend, so the windows do too, and a window joins
-		// the one before it when the ellipsis between them would take as
-		// many columns as the cut saves.
+		// The marks ascend, so the windows do too, and a window joins the
+		// one before it when the ellipsis between them would take as many
+		// columns as the cut saves.
 		if last := len(windows) - 1; last >= 0 && w.Start-windows[last].End <= clip.EllipsisCols {
 			windows[last].End = max(windows[last].End, w.End)
 
@@ -785,8 +784,8 @@ func (v *View) Windows(i int) position.Spans {
 // itself.
 //
 // A bar separates the number from the content. On a line with a [Flag]
-// whose [Flag.Marker] is not blank, the marker takes the place of the
-// bar. The text of a diff thus tells a deleted line from an inserted one:
+// whose [Flag.Marker] is not blank, the marker takes the place of the bar.
+// The text of a diff thus tells a deleted line from an inserted one:
 //
 //	fmt.Println(view.String())
 //	//    1 | name: web
@@ -797,23 +796,23 @@ func (v *View) Windows(i int) position.Spans {
 // line. A marker is as wide as the bar, so the carets of a flagged line
 // stay under the columns they mark.
 //
-// Above a line, each kind of annotation with content gets one row, in
-// the order the kinds first appear, as [Annotations.Groups] groups them.
-// The row holds their contents joined with "; " in column order, from the
+// Above a line, each kind of annotation with content gets one row, in the
+// order the kinds first appear, as [Annotations.Groups] groups them. The
+// row holds their contents joined with "; " in column order, from the
 // first column they start at.
 //
 // Below a line, each run of columns that the [Annotation.Cols] of its
 // annotations label gets a row of its own. The row holds a caret under
 // each cell of the run and the contents of its annotations after the
-// carets. Annotations of one kind that label the same columns share a
-// row, with their contents joined with "; ". An annotation without
-// content draws its carets alone. A run that does not cover any column of
-// the content, such as an empty one, gets a single caret at its start.
+// carets. Annotations of one kind that label the same columns share a row,
+// with their contents joined with "; ". An annotation without content
+// draws its carets alone. A run that does not cover any column of the
+// content, such as an empty one, gets a single caret at its start.
 //
 // Below a line, the rows of [kind.TextError] annotations come first, then
-// those of [kind.TextWarn], then those of the other kinds in the order
-// the kinds first appear. The rows of one kind come in the order their
-// runs start, and runs that start at one column come shorter first.
+// those of [kind.TextWarn], then those of the other kinds in the order the
+// kinds first appear. The rows of one kind come in the order their runs
+// start, and runs that start at one column come shorter first.
 //
 // String shows the flags and the annotations of the view. Overlays alone
 // need color. They do not render a row, so a line with overlays but
@@ -826,12 +825,12 @@ func (v *View) Windows(i int) position.Spans {
 // An error excerpt counts the problems it does not mark on a line this
 // way, as "and 5 more on this line".
 //
-// Annotations that start more than [MaxColPastEnd] columns past the end
-// of the content start at that bound, as the printer starts them.
-// Each control character renders as
+// Annotations that start more than [MaxColPastEnd] columns past the end of
+// the content start at that bound, as the printer starts them. Each
+// control character renders as
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws it. A rune that takes
-// two cells in a terminal gets two carets, so the carets stay under the runes
-// they mark in a fixed-width font. The output does not hold escape
+// two cells in a terminal gets two carets, so the carets stay under the
+// runes they mark in a fixed-width font. The output does not hold escape
 // sequences, so it goes into a log or a golden file unchanged.
 // [go.jacobcolvin.com/niceyaml.FormatError] prints the excerpt of a bound
 // error this way.
@@ -839,15 +838,14 @@ func (v *View) Windows(i int) position.Spans {
 // A printer renders the same view with styles.
 // [go.jacobcolvin.com/niceyaml/printer.DefaultAnnotation] lays out the
 // rows below a line as String does, and the printer wraps the line and
-// those rows to its width. The printer puts the marker of each line in
-// its gutter and does not draw a bar.
+// those rows to its width. The printer puts the marker of each line in its
+// gutter and does not draw a bar.
 //
 // A line that [View.Clip] clips renders as the [Row] that [View.Row]
 // returns: the windows [View.Windows] returns, with "..." in place of each
-// run of columns it leaves out. The carets and the annotations of the
-// line sit under the columns of that row. An annotation that starts at a
-// column the row leaves out starts at the "..." that stands for the
-// column.
+// run of columns it leaves out. The carets and the annotations of the line
+// sit under the columns of that row. An annotation that starts at a column
+// the row leaves out starts at the "..." that stands for the column.
 func (v *View) String() string {
 	width := 4
 	for _, ln := range v.All() {
@@ -870,12 +868,12 @@ func (v *View) String() string {
 			cellRow = cells.NewRow(row.Content, cells.Tabs{})
 		}
 
-		// Each kind of annotation above the line gets a row of its own,
-		// in the order the kinds first appear, as the printer renders
-		// them. An annotation without content adds nothing to its row,
-		// and a kind with no content adds no row. The row starts at the
-		// column of its annotations as the content row renders it, so it
-		// lines up on a line holding wide or control characters.
+		// Each kind of annotation above the line gets a row of its own, in
+		// the order the kinds first appear, as the printer renders them.
+		// An annotation without content adds nothing to its row, and a
+		// kind with no content adds no row. The row starts at the column
+		// of its annotations as the content row renders it, so it lines up
+		// on a line holding wide or control characters.
 		for _, group := range anns.Groups(Above) {
 			kept := group.WithContent()
 			if len(kept) == 0 {

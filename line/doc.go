@@ -2,8 +2,8 @@
 //
 // # Token Splitting
 //
-// YAML tokens such as block scalars and multiline strings can span multiple
-// lines. Operations such as diffing and printing are simpler with
+// YAML tokens such as block scalars and multiline strings can span
+// multiple lines. Operations such as diffing and printing are simpler with
 // line-by-line access.
 //
 // [NewLines] cuts [token.Tokens] into one [Line] per source line, and the
@@ -76,21 +76,21 @@
 //
 // The lines never change after [NewLines] creates them, and code outside
 // this package cannot add to, remove from, or reorder a Lines value. The
-// finder and diff packages read one as it is, and any number of views share
-// it. [Collect] builds a Lines value from lines taken from others, as a
-// diff does to interleave two revisions. The result shares the lines with
-// the values they came from.
+// finder and diff packages read one as it is, and any number of views
+// share it. [Collect] builds a Lines value from lines taken from others,
+// as a diff does to interleave two revisions. The result shares the lines
+// with the values they came from.
 //
 // A [Line] exposes its tokens in two forms. [Line.Tokens] returns the
 // per-line parts, whose positions describe the line. [Line.SourceTokens]
 // returns the lexer's original tokens, so a token cut across several lines
-// comes back from every line it touches. [Line.TokenAt] looks up the source
-// token at a column, and [Line.TokenSpan] and [Line.ContentSpan] find the
-// columns a token occupies on the line.
+// comes back from every line it touches. [Line.TokenAt] looks up the
+// source token at a column, and [Line.TokenSpan] and [Line.ContentSpan]
+// find the columns a token occupies on the line.
 //
-// [Line.Runes] iterates the line's runes by column. It yields the line ending
-// as a single '\n' whether the source used LF or CRLF, so the columns it
-// reports match [Line.Width].
+// [Line.Runes] iterates the line's runes by column. It yields the line
+// ending as a single '\n' whether the source used LF or CRLF, so the
+// columns it reports match [Line.Width].
 //
 // [Line.Kind] returns the [kind.Kind] the text of each token renders with.
 // It reads the kind from the token's type and its neighbors. A string
@@ -129,10 +129,10 @@
 //	}, errorRange)
 //
 // A range that spans several lines gets an annotation on each line it
-// covers, and the first of them carries the content. A range that does
-// not cover any column, such as the point of a diagnostic, gets one
-// annotation of zero width at its start. [View.AnnotateLine] adds an
-// annotation to one line with the Cols the caller sets:
+// covers, and the first of them carries the content. A range that does not
+// cover any column, such as the point of a diagnostic, gets one annotation
+// of zero width at its start. [View.AnnotateLine] adds an annotation to
+// one line with the Cols the caller sets:
 //
 //	view.AnnotateLine(i, line.Annotation{
 //	    Content:   "Bestseller.",
@@ -140,11 +140,11 @@
 //	    Cols:      position.NewSpan(6, 6),
 //	})
 //
-// [Overlays] define column ranges with associated styles. Their main use is
-// highlighting. An [Overlay] replaces the style underneath it. With Blend
-// set, it mixes with that style instead, so a search highlight keeps the
-// token color it covers. [View.AddOverlay] adds overlays across a range of
-// lines, and [View.BlendOverlay] adds them with Blend set:
+// [Overlays] define column ranges with associated styles. Their main use
+// is highlighting. An [Overlay] replaces the style underneath it. With
+// Blend set, it mixes with that style instead, so a search highlight keeps
+// the token color it covers. [View.AddOverlay] adds overlays across a
+// range of lines, and [View.BlendOverlay] adds them with Blend set:
 //
 //	view.AddOverlay(kind.GenericError, errorRange)
 //	view.BlendOverlay(kind.GenericHighlight, matches...)
@@ -161,8 +161,8 @@
 // overlays, and annotations of a line as the printer shows them. Their
 // columns are those of the row that a clip leaves of the line.
 //
-// [Flag] values categorize lines for special handling. A diff marks lines with
-// [FlagInserted] and [FlagDeleted]:
+// [Flag] values categorize lines for special handling. A diff marks lines
+// with [FlagInserted] and [FlagDeleted]:
 //
 //	view.SetFlag(i, line.FlagInserted) // Show with a "+" marker.
 //	view.SetFlag(i, line.FlagDeleted)  // Show with a "-" marker.
@@ -186,9 +186,10 @@
 // nil, so a slice by them is empty and does not render anything.
 //
 // The finder and diff packages read a [Sequence]. Both Lines and a [*View]
-// implement it. A view yields the lines it holds with the indices they have
-// in its content. A search of a slice therefore returns ranges that apply
-// to the slice, and a diff of two slices compares the lines they hold.
+// implement it. A view yields the lines it holds with the indices they
+// have in its content. A search of a slice therefore returns ranges that
+// apply to the slice, and a diff of two slices compares the lines they
+// hold.
 //
 // [View.String] renders a view as plain text, without escape sequences.
 // Each line sits behind its number, with the annotations above it on rows

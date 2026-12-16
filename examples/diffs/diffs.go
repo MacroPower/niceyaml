@@ -55,8 +55,8 @@ func main() {
 	fmt.Println(result.Hunks(2).String())
 
 	// Each change spans the lines it deletes and inserts. The spans are
-	// half-open and count lines from zero, so a program can report or apply
-	// the changes without printing the diff.
+	// half-open and count lines from zero, so a program can report or
+	// apply the changes without printing the diff.
 	fmt.Println("\nList the changes:")
 
 	for _, c := range result.Changes() {

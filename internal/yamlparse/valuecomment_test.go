@@ -73,15 +73,15 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 
 	// With comments, a scalar, flow collection, block scalar, or alias
 	// value of a pair of a block mapping keeps its first comment, and the
-	// foot comment of the pair takes the others. The printer writes them at
-	// the column of the key. Go-yaml writes them at column 0, and a block
-	// sequence cuts the "#" off.
+	// foot comment of the pair takes the others. The printer writes them
+	// at the column of the key. Go-yaml writes them at column 0, and a
+	// block sequence cuts the "#" off.
 	tcs := map[string]struct {
 		input string
 		// The text of the file with comments.
 		want string
-		// The text of the file that go-yaml gives with comments, or
-		// empty when it is the same as want.
+		// The text of the file that go-yaml gives with comments, or empty
+		// when it is the same as want.
 		upstream string
 	}{
 		"sequence item": {
@@ -188,8 +188,8 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			want:     "- b: | # k\n      lit\n",
 			upstream: "- b # k: | # t\n  u\n      lit\n",
 		},
-		// A flow collection writes the comments of a scalar where the
-		// text of the collection goes on.
+		// A flow collection writes the comments of a scalar where the text
+		// of the collection goes on.
 		"flow mapping": {
 			input: "- {b:\n    # t\n    # u\n    1}\n",
 			want:  "- {b: 1 # t\n  # u}\n",
@@ -225,9 +225,9 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			want:     "- ? j:\n    [b] # c\n  # d\n",
 			upstream: "- ? j:\n    [b] # c\n  d\n",
 		},
-		// The parse moves the comment after the closing bracket of a
-		// flow collection when the comment after its opening bracket
-		// comes first.
+		// The parse moves the comment after the closing bracket of a flow
+		// collection when the comment after its opening bracket comes
+		// first.
 		"comments after the brackets of a flow sequence": {
 			input:    "- a: [ # c\n    b] # e\n",
 			want:     "- a: [b] # c\n  # e\n",
@@ -259,8 +259,8 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			upstream: "- a:\n    [b] # c\n  d\n",
 		},
 		// A flow collection writes the comments of a nested flow
-		// collection where the text of the collection goes on, so the
-		// copy keeps them.
+		// collection where the text of the collection goes on, so the copy
+		// keeps them.
 		"comments after the brackets of a nested flow sequence": {
 			input:    "- a: [ # c\n    [ # c2\n     b] # e2\n    ] # e\n",
 			want:     "- a: [[b] # c2\n  e2] # c\n  # e\n",

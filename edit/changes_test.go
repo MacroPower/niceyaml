@@ -202,8 +202,8 @@ func TestDoc_Changes(t *testing.T) {
 			},
 		},
 		"edits that rebuild text next to another edit": {
-			// The lines of a and b read as the user wrote them, so only the
-			// Set of c changes the text.
+			// The lines of a and b read as the user wrote them, so only
+			// the Set of c changes the text.
 			text: stringtest.LinesLF("c: 5", "a: 1", "b: 1"),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				err := n.At(paths.Current().Child("a")).Remove()
@@ -226,9 +226,10 @@ func TestDoc_Changes(t *testing.T) {
 			want: []edit.Change{change(0, 3, 0, 4, "6")},
 		},
 		"edit inside an entry that edits rebuild": {
-			// The new entry of a takes the origins of the lines of b, and the
-			// new entry of b writes the lines of b again. The Changes hold
-			// only the bytes that read differently from the user's text.
+			// The new entry of a takes the origins of the lines of b, and
+			// the new entry of b writes the lines of b again. The Changes
+			// hold only the bytes that read differently from the user's
+			// text.
 			text: stringtest.LinesLF("a:", "  x: 1", "  y: 2", "b:", "  x: 1", "  y: 2"),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				err := n.At(paths.Current().Child("a")).Remove()
@@ -274,8 +275,8 @@ func TestDoc_Changes(t *testing.T) {
 		},
 		"move that keeps its order": {
 			// The Move writes the space after "w:" again, and the space it
-			// writes matches the space of the user's text, so it stays out of
-			// the Changes.
+			// writes matches the space of the user's text, so it stays out
+			// of the Changes.
 			text: stringtest.LinesLF("r:", "  x: 1", "", "w: v # c", "", "m: 2"),
 			fn: func(_ context.Context, n *edit.Node) error {
 				return n.At(paths.Current().Child("w")).Move(paths.Doc().Child("r").Child("w"))

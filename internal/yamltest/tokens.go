@@ -22,9 +22,11 @@ var (
 	ErrNilToken = errors.New("token is nil")
 	// ErrNilPosition indicates that the position of a token is nil.
 	ErrNilPosition = errors.New("token position is nil")
-	// ErrTokenCountMismatch indicates that two token slices differ in length.
+	// ErrTokenCountMismatch indicates that two token slices differ in
+	// length.
 	ErrTokenCountMismatch = errors.New("token count mismatch")
-	// ErrTokenLink indicates a token whose Prev or Next is not its neighbor.
+	// ErrTokenLink indicates a token whose Prev or Next is not its
+	// neighbor.
 	ErrTokenLink = errors.New("token link mismatch")
 )
 
@@ -252,10 +254,10 @@ func CompareTokenSlices(want, got token.Tokens) TokensDiff {
 	}
 }
 
-// RequireTokensEqual fails the test unless want and got hold the same tokens.
-// It checks both slices with [ValidateTokens] and then compares them with
-// [CompareTokenSlices]. The failure message then names the token count
-// mismatch, the nil token or position, or the fields that differ.
+// RequireTokensEqual fails the test unless want and got hold the same
+// tokens. It checks both slices with [ValidateTokens] and then compares
+// them with [CompareTokenSlices]. The failure message then names the token
+// count mismatch, the nil token or position, or the fields that differ.
 func RequireTokensEqual(tb testing.TB, want, got token.Tokens) {
 	tb.Helper()
 
@@ -265,9 +267,9 @@ func RequireTokensEqual(tb testing.TB, want, got token.Tokens) {
 	require.True(tb, diff.Equal(), diff.String())
 }
 
-// CompareContent compares two strings for equality and returns a [ContentDiff].
-// It converts CRLF and bare CR line endings to LF and trims leading and
-// trailing newlines in both strings before comparing.
+// CompareContent compares two strings for equality and returns a
+// [ContentDiff]. It converts CRLF and bare CR line endings to LF and trims
+// leading and trailing newlines in both strings before comparing.
 func CompareContent(want, got string) ContentDiff {
 	return ContentDiff{
 		Want: normalizeContent(want),
@@ -276,11 +278,11 @@ func CompareContent(want, got string) ContentDiff {
 }
 
 // DiffTokenFields returns the names of the fields that differ between two
-// tokens. It compares Type, Value, Origin, CharacterType, Indicator, Error,
-// and each Position field. It skips the Next and Prev links, because
-// tokens built apart never point at the same neighbors. It assumes that
-// both tokens are non-nil and carry positions. [ValidateTokens] checks
-// those assumptions for token slices.
+// tokens. It compares Type, Value, Origin, CharacterType, Indicator,
+// Error, and each Position field. It skips the Next and Prev links,
+// because tokens built apart never point at the same neighbors. It assumes
+// that both tokens are non-nil and carry positions. [ValidateTokens]
+// checks those assumptions for token slices.
 func DiffTokenFields(want, got *token.Token) []string {
 	var diffs []string
 
@@ -333,12 +335,12 @@ func DiffTokenFields(want, got *token.Token) []string {
 
 // TokenBuilder builds test tokens.
 //
-// Chain methods to set fields, then call [TokenBuilder.Build] to get the final
-// token. The builder is mutable. Each setter modifies the internal state and
-// returns the same builder for chaining.
+// Chain methods to set fields, then call [TokenBuilder.Build] to get the
+// final token. The builder is mutable. Each setter modifies the internal
+// state and returns the same builder for chaining.
 //
-// [TokenBuilder.Build] returns a clone, so you can call it multiple times at
-// different points in the chain to produce independent tokens. Use
+// [TokenBuilder.Build] returns a clone, so you can call it multiple times
+// at different points in the chain to produce independent tokens. Use
 // [TokenBuilder.Clone] to branch from a common base configuration.
 //
 // Create instances with [NewTokenBuilder].
@@ -346,8 +348,8 @@ type TokenBuilder struct {
 	token *token.Token
 }
 
-// NewTokenBuilder creates a new [*TokenBuilder] with default values.
-// All position fields start at zero.
+// NewTokenBuilder creates a new [*TokenBuilder] with default values. All
+// position fields start at zero.
 func NewTokenBuilder() *TokenBuilder {
 	return &TokenBuilder{
 		token: &token.Token{
@@ -356,8 +358,8 @@ func NewTokenBuilder() *TokenBuilder {
 	}
 }
 
-// Clone returns a new [*TokenBuilder] with a copy of the current token state.
-// Use Clone to branch from a common base configuration.
+// Clone returns a new [*TokenBuilder] with a copy of the current token
+// state. Use Clone to branch from a common base configuration.
 func (b *TokenBuilder) Clone() *TokenBuilder {
 	return &TokenBuilder{
 		token: b.token.Clone(),
@@ -448,8 +450,8 @@ func (b *TokenBuilder) PositionIndentLevel(indentLevel int) *TokenBuilder {
 	return b
 }
 
-// Build returns a clone of the current token state.
-// You can call Build multiple times to produce independent tokens.
+// Build returns a clone of the current token state. You can call Build
+// multiple times to produce independent tokens.
 func (b *TokenBuilder) Build() *token.Token {
 	return b.token.Clone()
 }
@@ -464,11 +466,11 @@ func (b *TokenBuilder) Build() *token.Token {
 // result keeps every byte order mark but loses more of the source. It
 // loses the final line ending, trailing spaces, and the spaces of
 // whitespace-only lines. It also loses the letter and hex digits of a
-// "\x", "\u", or "\U" escape, and a tag that ends a file after other
-// text. It repeats the line ending after a tag that ends its line and
-// after text that follows a block scalar header. It repeats the last rune
-// of such text when that text ends the file. It also repeats a tab that
-// indents a later line of a quoted scalar.
+// "\x", "\u", or "\U" escape, and a tag that ends a file after other text.
+// It repeats the line ending after a tag that ends its line and after text
+// that follows a block scalar header. It repeats the last rune of such
+// text when that text ends the file. It also repeats a tab that indents a
+// later line of a quoted scalar.
 //
 // A nil token does not add text or a placeholder such as "<nil>", so the
 // output holds only source text.
@@ -499,8 +501,8 @@ func FormatTokenPosition(pos *token.Position) string {
 // TokenPlace returns the Value of tk and the place where it starts, as
 // "value@line:column". A test can then name the token it expects in one
 // string. The line and the column count from 1, as those of a
-// [token.Position] do. A nil token and a token without a Position give
-// the empty string.
+// [token.Position] do. A nil token and a token without a Position give the
+// empty string.
 func TokenPlace(tk *token.Token) string {
 	if tk == nil || tk.Position == nil {
 		return ""

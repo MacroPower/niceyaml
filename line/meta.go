@@ -95,21 +95,20 @@ func annotationCol(col, width int) int {
 
 // Annotation represents extra content around a [Line].
 //
-// An annotation adds comments or notes to the rendered output, outside
-// the token stream. Kind names the style the printer renders the
-// annotation with, as [Overlay.Kind] does for an overlay. For example, an
-// error message below a line renders in [kind.TextError], and a hunk
-// header above one renders in [kind.UIHunkHeader]. The zero Kind renders
-// as [kind.UIAnnotation].
+// An annotation adds comments or notes to the rendered output, outside the
+// token stream. Kind names the style the printer renders the annotation
+// with, as [Overlay.Kind] does for an overlay. For example, an error
+// message below a line renders in [kind.TextError], and a hunk header
+// above one renders in [kind.UIHunkHeader]. The zero Kind renders as
+// [kind.UIAnnotation].
 //
 // Cols names the columns of the line the annotation labels. Below the
 // line, a renderer draws a caret under each cell of those columns, so a
 // rune that takes two cells gets two carets. The content follows the
-// carets, so it sits beside the run it labels. A span that does not
-// cover any column of the content, such as an empty one, gets a single
-// caret at its start. An annotation without content draws its carets
-// alone. Above the line, the content starts at the column Cols starts
-// at.
+// carets, so it sits beside the run it labels. A span that does not cover
+// any column of the content, such as an empty one, gets a single caret at
+// its start. An annotation without content draws its carets alone. Above
+// the line, the content starts at the column Cols starts at.
 //
 // An annotation of kind [kind.UISeparator] or [kind.UIHunkHeader] labels
 // the lines a view holds and not a column of its line. The "..." above a
@@ -120,15 +119,16 @@ func annotationCol(col, width int) int {
 // window on it. [View.Hunks],
 // [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf], and
 // [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunksOf] do not form a hunk
-// around it. Each drops the ones above a line before it adds its own, so
-// a separator or a header never states a gap or a count that the result
-// does not have. A caller that wants a mark of its own to look like a
-// separator gives it a kind of its own below [kind.UISeparator], such as
+// around it. Each drops the ones above a line before it adds its own, so a
+// separator or a header never states a gap or a count that the result does
+// not have. A caller that wants a mark of its own to look like a separator
+// gives it a kind of its own below [kind.UISeparator], such as
 // kind.UISeparator.Child("mark"), and the kind then takes the separator's
 // style.
 //
 // Add annotations to a [View] with [View.Annotate], which sets Cols from a
-// [position.Range], or with [View.AnnotateLine], which keeps Cols as given.
+// [position.Range], or with [View.AnnotateLine], which keeps Cols as
+// given.
 type Annotation struct {
 	Content   string
 	Kind      kind.Kind
@@ -139,9 +139,9 @@ type Annotation struct {
 	// before it with
 	// [go.jacobcolvin.com/niceyaml/printer.AnnotationContext.ColWidth].
 	// Like the printer, that method stops at [MaxColPastEnd] columns past
-	// the end.
-	// [go.jacobcolvin.com/niceyaml/printer.DefaultAnnotation] draws a caret
-	// for each cell of the columns. View.String and the printer do both.
+	// the end. [go.jacobcolvin.com/niceyaml/printer.DefaultAnnotation]
+	// draws a caret for each cell of the columns. View.String and the
+	// printer do both.
 	Cols position.Span
 }
 
@@ -204,15 +204,15 @@ func (a Annotations) Filter(p Placement) Annotations {
 // group can mix annotations of the zero Kind with ones of that kind.
 //
 // Below a line, the group of [kind.TextError] comes first, then the group
-// of [kind.TextWarn], then the other groups in the order their kinds
-// first appear. The groups of [kind.UISeparator] and [kind.UIHunkHeader]
-// come last in that order, because they label the line and their rows
-// follow the caret rows. At any other placement, such as [Above], the
-// groups come in the order their kinds first appear.
+// of [kind.TextWarn], then the other groups in the order their kinds first
+// appear. The groups of [kind.UISeparator] and [kind.UIHunkHeader] come
+// last in that order, because they label the line and their rows follow
+// the caret rows. At any other placement, such as [Above], the groups come
+// in the order their kinds first appear.
 //
-// [View.String] and the printer draw each group as rows of its own in
-// this order. A renderer of its own that ranges over Groups thus draws
-// the rows of a line in the same order.
+// [View.String] and the printer draw each group as rows of its own in this
+// order. A renderer of its own that ranges over Groups thus draws the rows
+// of a line in the same order.
 func (a Annotations) Groups(p Placement) []Annotations {
 	var (
 		groups []Annotations
@@ -313,14 +313,13 @@ func (a Annotations) Contents() []string {
 	return contents
 }
 
-// String returns the combined annotation content for debugging.
-// It joins the annotations with "; " in column order, as
-// [Annotations.WithContent] sorts them. The result starts at the first
-// column that an annotation with content starts at, and the padding stops
-// at [MaxColPastEnd] spaces, as in [Annotation.String]. Annotations
-// without content do not add any text. For a set without content, String
-// returns the empty string, as [Annotation.String] does for a single such
-// annotation.
+// String returns the combined annotation content for debugging. It joins
+// the annotations with "; " in column order, as [Annotations.WithContent]
+// sorts them. The result starts at the first column that an annotation
+// with content starts at, and the padding stops at [MaxColPastEnd] spaces,
+// as in [Annotation.String]. Annotations without content do not add any
+// text. For a set without content, String returns the empty string, as
+// [Annotation.String] does for a single such annotation.
 func (a Annotations) String() string {
 	kept := a.WithContent()
 	if len(kept) == 0 {
@@ -335,19 +334,21 @@ func (a Annotations) String() string {
 // Overlay represents a styled column range within a single [Line].
 //
 // Overlays apply visual styles, such as highlighting and coloring, to
-// specific portions of a line. Kind names the style the printer renders the
-// columns with, as its [go.jacobcolvin.com/niceyaml/style.Styles] resolves
-// it. An overlay does not draw a caret, so a range shows in plain output
-// only when an [Annotation] labels the same columns. [View.Annotate] labels
-// the range that [View.AddOverlay] takes, on every line the range covers.
+// specific portions of a line. Kind names the style the printer renders
+// the columns with, as its [go.jacobcolvin.com/niceyaml/style.Styles]
+// resolves it. An overlay does not draw a caret, so a range shows in plain
+// output only when an [Annotation] labels the same columns.
+// [View.Annotate] labels the range that [View.AddOverlay] takes, on every
+// line the range covers.
 //
 // Add overlays to a [View] with [View.AddOverlay], [View.BlendOverlay], or
 // [View.AddLineOverlay].
 type Overlay struct {
 	Kind kind.Kind
 	Cols position.Span
-	// Blend mixes the overlay style with the style underneath it instead of
-	// replacing it, so a highlight keeps the token or diff color it covers.
+	// Blend mixes the overlay style with the style underneath it instead
+	// of replacing it, so a highlight keeps the token or diff color it
+	// covers.
 	Blend bool
 }
 

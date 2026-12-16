@@ -22,10 +22,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// bundleLoader serves each URL as the file in files that the last
-// segment of its path names, and records each URL that it serves. A URL
-// whose file files does not hold fails with [fs.ErrNotExist]. The
-// function beside the loader returns the number of loads of each URL.
+// bundleLoader serves each URL as the file in files that the last segment
+// of its path names, and records each URL that it serves. A URL whose file
+// files does not hold fails with [fs.ErrNotExist]. The function beside the
+// loader returns the number of loads of each URL.
 func bundleLoader(files map[string]string) (schema.LoaderFunc, func() map[string]int) {
 	var (
 		mu    sync.Mutex
@@ -78,8 +78,8 @@ func TestWithLoader(t *testing.T) {
 	const (
 		prefix  = "https://schemas.example.com/v1/"
 		defsURL = prefix + "defs.json"
-		// A schema whose $id is the URL where its author publishes it.
-		// Its relative $ref therefore names a URL under prefix.
+		// A schema whose $id is the URL where its author publishes it. Its
+		// relative $ref therefore names a URL under prefix.
 		rootSchema = `{
 			"$id": "https://schemas.example.com/v1/root.json",
 			"properties": {"port": {"$ref": "defs.json#/$defs/port"}}
@@ -202,8 +202,8 @@ func TestWithLoader(t *testing.T) {
 			}
 		}
 
-		// A URL that no loader serves goes to the client of the
-		// registry, under an access that allows no URL.
+		// A URL that no loader serves goes to the client of the registry,
+		// under an access that allows no URL.
 		reg := schema.NewRegistry(
 			schema.WithAccess(schema.NoAccess()),
 			schema.WithHTTPClient(refusingClient(t)),

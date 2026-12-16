@@ -50,8 +50,8 @@ const wrapOnCharacters = " " + breakpoints
 // # Rendering
 //
 // Use [Printer.Print] to render every line of a view. To render part of a
-// document, such as the lines around an error or the hunks of a diff, print
-// the view [line.View.Slice] returns. Its lines keep their numbers:
+// document, such as the lines around an error or the hunks of a diff,
+// print the view [line.View.Slice] returns. Its lines keep their numbers:
 //
 //	p.Print(view)                       // All lines.
 //	p.Print(view.Slice(span1, span2))   // The lines of two spans.
@@ -73,20 +73,19 @@ const wrapOnCharacters = " " + breakpoints
 // [Printer.PrintError] renders any error as a tree, with a connector in
 // front of each error below another. It adds the source excerpt of every
 // [niceyaml.SourceError] in the error. It draws both with the printer's
-// styles and width, and it cuts each excerpt as the [niceyaml.ExcerptOption]
-// values it receives set.
-// A program configures one printer with its terminal width and theme and
-// prints its errors through it.
+// styles and width, and it cuts each excerpt as the
+// [niceyaml.ExcerptOption] values it receives set. A program configures
+// one printer with its terminal width and theme and prints its errors
+// through it.
 type Printer struct {
 	config
 }
 
-// New creates a new [*Printer].
-// By default it uses the dark palette of [style.Default], the gutter
-// from [DefaultGutter], [DefaultAnnotation], and an empty container
-// style, so each row of the output is as wide as its content.
-// [WithContainerWidth] pins a width instead. [WithStyles] covers the
-// styles for a light terminal.
+// New creates a new [*Printer]. By default it uses the dark palette of
+// [style.Default], the gutter from [DefaultGutter], [DefaultAnnotation],
+// and an empty container style, so each row of the output is as wide as
+// its content. [WithContainerWidth] pins a width instead. [WithStyles]
+// covers the styles for a light terminal.
 func New(opts ...Option) *Printer {
 	p := &Printer{
 		styles:         style.Default(true),
@@ -101,12 +100,13 @@ func New(opts ...Option) *Printer {
 }
 
 // With returns a copy of the [Printer] with the given options applied. The
-// receiver is unchanged, so callers can specialize a shared Printer per call:
+// receiver is unchanged, so callers can specialize a shared Printer per
+// call:
 //
 //	wrapped := p.With(printer.WithWrapWidth(80))
 //
-// The copy shares the receiver's cache of blended styles unless [WithStyles]
-// is among the options. The cache is safe for concurrent use.
+// The copy shares the receiver's cache of blended styles unless
+// [WithStyles] is among the options. The cache is safe for concurrent use.
 func (p *Printer) With(opts ...Option) *Printer {
 	c := *p
 	c.apply(opts)
@@ -134,8 +134,8 @@ func (p *Printer) apply(opts []Option) {
 // boxStyle returns frame filled as the box of [WithBox] fills it. The
 // properties that frame sets win, and text fills the rest, apart from the
 // margins and the padding. The box adds one cell to the right padding of
-// frame. The background of text fills the area inside the margins, and
-// it leaves the margins as frame colors them.
+// frame. The background of text fills the area inside the margins, and it
+// leaves the margins as frame colors them.
 //
 //nolint:gocritic // hugeParam: Copying.
 func boxStyle(frame, text lipgloss.Style) lipgloss.Style {
@@ -237,14 +237,13 @@ type config struct {
 // built-in gutters leave the line number and the diff marker off such a
 // row.
 //
-// Soft marks a row that continues the one above it. On a content row,
-// Soft marks a wrapped continuation of the line. On an annotation row,
-// Soft marks every row after the first in its block. A block holds the
-// annotation rows of a line at one placement beside one wrapped row of
-// its content. The soft rows include the first row of a later
-// [AnnotationRow] and a row that starts at a newline in its Text. A
-// gutter that draws a wrap marker only beside wrapped content checks
-// Annotation before Soft.
+// Soft marks a row that continues the one above it. On a content row, Soft
+// marks a wrapped continuation of the line. On an annotation row, Soft
+// marks every row after the first in its block. A block holds the
+// annotation rows of a line at one placement beside one wrapped row of its
+// content. The soft rows include the first row of a later [AnnotationRow]
+// and a row that starts at a newline in its Text. A gutter that draws a
+// wrap marker only beside wrapped content checks Annotation before Soft.
 type GutterContext struct {
 	Styles     style.Styler
 	Index      int
@@ -257,8 +256,8 @@ type GutterContext struct {
 
 // styler returns the styles a gutter renders with. It returns the styles
 // the context carries, or the dark palette of [style.Default] when the
-// context carries nil or a nil pointer. A gutter called with a zero context
-// thus renders rather than panics.
+// context carries nil or a nil pointer. A gutter called with a zero
+// context thus renders rather than panics.
 func (c GutterContext) styler() style.Styler {
 	if nilness.IsNil(c.Styles) {
 		return style.Default(true)
@@ -292,16 +291,16 @@ func (c GutterContext) styler() style.Styler {
 //	})
 //	p := printer.New(printer.WithGutter(marker))
 //
-// [DefaultGutter], [DiffGutter], [LineNumberGutter], and [NoGutter]
-// return ready-made gutters. [FixedGutter] and [GutterFunc] adapt a
-// function. [WithGutter] sets the gutter a printer uses.
+// [DefaultGutter], [DiffGutter], [LineNumberGutter], and [NoGutter] return
+// ready-made gutters. [FixedGutter] and [GutterFunc] adapt a function.
+// [WithGutter] sets the gutter a printer uses.
 type Gutter interface {
 	// Width returns the width in cells of the gutter on every row of a
 	// view. The context holds the styles the gutter renders with. Both
 	// Number and MaxNumber hold the number the gutter sizes for, the
-	// larger of the view's largest line number and the one
-	// [WithMaxNumber] sets. The printer leaves every other field zero,
-	// because the width must not depend on the row.
+	// larger of the view's largest line number and the one [WithMaxNumber]
+	// sets. The printer leaves every other field zero, because the width
+	// must not depend on the row.
 	Width(ctx GutterContext) int
 	// Render returns the gutter text for a row. The printer keeps its
 	// first row and pads or cuts that row to Width.
@@ -339,8 +338,8 @@ func (f GutterFunc) Render(ctx GutterContext) string {
 // negative width counts as zero. A nil fn renders nothing, so the gutter
 // is a blank column of width cells.
 //
-// A gutter that shows line numbers takes [GutterFunc] instead, because
-// the width of the largest number depends on the view.
+// A gutter that shows line numbers takes [GutterFunc] instead, because the
+// width of the largest number depends on the view.
 func FixedGutter(width int, fn func(GutterContext) string) Gutter {
 	return fixedGutter{width: max(0, width), fn: fn}
 }
@@ -374,11 +373,11 @@ func (g fixedGutter) Render(ctx GutterContext) string {
 // styles each one.
 //
 // Every column the context holds counts runes of Content. Content,
-// Overlays, and Annotations come from the [line.Row] that
-// [line.View.Row] returns for the line. For a line the view clips, as a
-// view from [line.View.Clip] does, Content is the text of the row.
-// Overlays, Annotations, RowStarts, and RowEnds then hold the columns of
-// that row. A func thus marks a clipped line as it marks any other.
+// Overlays, and Annotations come from the [line.Row] that [line.View.Row]
+// returns for the line. For a line the view clips, as a view from
+// [line.View.Clip] does, Content is the text of the row. Overlays,
+// Annotations, RowStarts, and RowEnds then hold the columns of that row. A
+// func thus marks a clipped line as it marks any other.
 type AnnotationContext struct {
 	// Content is the text of the annotated line, without its line ending.
 	// Annotation columns count runes of this text. The display width of
@@ -389,8 +388,8 @@ type AnnotationContext struct {
 	Content string
 
 	// Overlays are the overlays of the annotated line, the styles its
-	// columns render in. [DefaultAnnotation] does not read the overlays.
-	// A func can read them to match the colors of the line. Each context
+	// columns render in. [DefaultAnnotation] does not read the overlays. A
+	// func can read them to match the colors of the line. Each context
 	// holds a copy, so the func can change it without changing the view.
 	Overlays line.Overlays
 
@@ -418,10 +417,11 @@ type AnnotationContext struct {
 	Placement   line.Placement
 
 	// TabWidth is the tab width of the printer, as [WithTabWidth] sets it.
-	// A tab in Content takes the cells up to the next multiple of TabWidth,
-	// counted from the start of Content. A TabWidth of 0 measures each tab
-	// as its one-cell picture. [AnnotationContext.ColWidth] and
-	// [DefaultAnnotation] measure with it.
+	// A tab in Content takes the cells up to the next multiple of
+	// TabWidth, counted from the start of Content. A TabWidth of 0
+	// measures each tab as its one-cell picture.
+	// [AnnotationContext.ColWidth] and [DefaultAnnotation] measure with
+	// it.
 	TabWidth int
 }
 
@@ -430,8 +430,8 @@ type AnnotationContext struct {
 // A marker padded by that width lands under the rune at col, whatever the
 // width of the runes before it. On a line that fits one row, the printer
 // pads an [AnnotationRow] whose Col is col by that width. On a wrapped
-// line, the printer measures the padding from the start of the wrapped
-// row that holds Col instead, as the AnnotationRow doc describes. Like the
+// line, the printer measures the padding from the start of the wrapped row
+// that holds Col instead, as the AnnotationRow doc describes. Like the
 // printer, ColWidth stops at [line.MaxColPastEnd] columns past the end, so
 // a stray column such as [math.MaxInt] pads a bounded row. It measures by
 // the rules of [ColWidth], except that a tab takes the cells that
@@ -453,8 +453,8 @@ func annotationCol(content string, col int) int {
 // is the text of a line without its line ending.
 //
 // The width is that of the row the printer renders. In that row, each
-// control character and each bidirectional embedding, override, or
-// isolate shows as the one-cell rune that
+// control character and each bidirectional embedding, override, or isolate
+// shows as the one-cell rune that
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws for it. A grapheme
 // cluster, such as a letter with a combining mark or an emoji ZWJ
 // sequence, takes its display width once. A column inside a cluster does
@@ -477,8 +477,8 @@ func ColWidth(content string, col int) int {
 // counts the cells of the row as [Layout.CellOf] and [Layout.GutterWidth]
 // do, so cell left+k of the row is cell k of the result. A viewer that
 // scrolls horizontally thus cuts each row to its window from the cells
-// those methods return. Every rune in the window keeps the cell the
-// layout gives it.
+// those methods return. Every rune in the window keeps the cell the layout
+// gives it.
 //
 // A grapheme cluster that straddles either edge, such as a wide rune that
 // the window shows half of, becomes a space for each of its cells inside
@@ -488,17 +488,16 @@ func ColWidth(content string, col int) int {
 // at cell right falls outside the result. A keycap takes two cells here,
 // but [ansi.Cut] counts one for its ASCII base. Every escape sequence
 // stays, so a style the row opens still closes. The result spans
-// right-left cells when the row reaches cell right, and fewer when the
-// row ends before it. [Printer.Pad] pads such a result to the window.
+// right-left cells when the row reaches cell right, and fewer when the row
+// ends before it. [Printer.Pad] pads such a result to the window.
 func Cut(row string, left, right int) string {
 	return cellcut.Cut(row, left, right)
 }
 
 // CutWidth returns what [Cut] returns along with its width in cells. Like
 // Cut, it counts a negative left as 0. The width is right-left when the
-// row reaches cell right, and the cells the row has past left otherwise.
-// A viewer that pads the cut to its window pads right-left less that
-// width.
+// row reaches cell right, and the cells the row has past left otherwise. A
+// viewer that pads the cut to its window pads right-left less that width.
 func CutWidth(row string, left, right int) (string, int) {
 	return cellcut.CutWidth(row, left, right)
 }
@@ -510,8 +509,8 @@ func CutWidth(row string, left, right int) (string, int) {
 //
 // The printer pads the row to Col as [AnnotationContext.ColWidth] measures
 // it, writes Marker, then Text, and styles the row in the kind the
-// annotations render in. The func thus decides what the row says and
-// where it starts, and the printer decides how it looks.
+// annotations render in. The func thus decides what the row says and where
+// it starts, and the printer decides how it looks.
 //
 // When the content wraps, the printer writes the row beside the wrapped
 // row that holds Col, above it for [line.Above] and below it for
@@ -553,14 +552,14 @@ type AnnotationRow struct {
 
 // AnnotationFunc renders the annotations an [AnnotationContext] holds as
 // [AnnotationRow]s, in the order the printer writes them. A func that
-// returns zero rows leaves the annotations out of the output. A func
-// that describes the annotations returns one row. The printer writes
-// each row beside one wrapped row. A func that marks columns of a wrapped
-// line thus returns a row for each wrapped row it marks, as
-// [DefaultAnnotation] does.
+// returns zero rows leaves the annotations out of the output. A func that
+// describes the annotations returns one row. The printer writes each row
+// beside one wrapped row. A func that marks columns of a wrapped line thus
+// returns a row for each wrapped row it marks, as [DefaultAnnotation]
+// does.
 //
-// The printer pads, escapes, wraps, and styles each row, so a func
-// returns the text of each row and the column it starts under:
+// The printer pads, escapes, wraps, and styles each row, so a func returns
+// the text of each row and the column it starts under:
 //
 //	func(ctx printer.AnnotationContext) []printer.AnnotationRow {
 //		kept := ctx.Annotations.WithContent()
@@ -587,43 +586,42 @@ func NoAnnotation(AnnotationContext) []AnnotationRow {
 //
 // Above the line, it joins the contents of the annotations with "; " in
 // column order, as [line.Annotations.WithContent] sorts them. The row
-// starts at the first column they start at, which
-// [line.Annotations.Start] reports. Annotations without content do not
-// render above the line. [line.Annotation.String] also returns "" for
-// them.
+// starts at the first column they start at, which [line.Annotations.Start]
+// reports. Annotations without content do not render above the line.
+// [line.Annotation.String] also returns "" for them.
 //
 // Below the line, each run of columns that the annotations label in their
 // [line.Annotation.Cols] gets a row of its own. A marked range thus shows
-// its extent without color. The row holds a caret under each cell that
-// the columns of the run take. A rune two cells wide thus gets two
-// carets, and a combining mark gets none of its own. The contents of its
-// annotations follow the carets after a space. Annotations that label
-// the same columns share a row, with their contents joined with "; ". An
-// annotation without content gets its carets alone. A run that does not
-// cover a column of the content, such as an empty one, gets a single
-// caret at its start.
+// its extent without color. The row holds a caret under each cell that the
+// columns of the run take. A rune two cells wide thus gets two carets, and
+// a combining mark gets none of its own. The contents of its annotations
+// follow the carets after a space. Annotations that label the same columns
+// share a row, with their contents joined with "; ". An annotation without
+// content gets its carets alone. A run that does not cover a column of the
+// content, such as an empty one, gets a single caret at its start.
 //
 // The rows below the line come in the order their runs start, and runs
 // that start at the same column come shorter first. [line.View.String]
 // arranges the rows below a line the same way. DefaultAnnotation does not
 // read the overlays, so the overlays of the line do not get carets.
 //
-// When the line wraps, a run gets a caret row beside each wrapped row
-// that shows some of its columns. The contents follow the carets beside
-// the wrapped row that holds the start of the run. That wrapped row might
-// not show any column of the run, as when the run starts on a space the
-// wrap drops. The contents then follow a single caret at the start of the
-// run. A tab that [AnnotationContext.TabWidth] draws as spaces counts as
-// such a space. Apart from that single caret, a space the wrap drops, at a
-// break or at the end of the line, does not get a caret.
+// When the line wraps, a run gets a caret row beside each wrapped row that
+// shows some of its columns. The contents follow the carets beside the
+// wrapped row that holds the start of the run. That wrapped row might not
+// show any column of the run, as when the run starts on a space the wrap
+// drops. The contents then follow a single caret at the start of the run.
+// A tab that [AnnotationContext.TabWidth] draws as spaces counts as such a
+// space. Apart from that single caret, a space the wrap drops, at a break
+// or at the end of the line, does not get a caret.
 //
 // An annotation of kind [kind.UISeparator] or [kind.UIHunkHeader] labels
 // its line and not a column of it, as [line.Annotation] describes. Below
 // the line, each of those kinds gets one row without carets. The row holds
 // the contents of its annotations joined with "; ". It starts at the first
-// column of the last wrapped row of the line, so it follows every caret row
-// of the line. The row that counts the problems an error excerpt does not
-// mark on a line, such as "and 5 more on this line", is such an annotation.
+// column of the last wrapped row of the line, so it follows every caret
+// row of the line. The row that counts the problems an error excerpt does
+// not mark on a line, such as "and 5 more on this line", is such an
+// annotation.
 //
 // Every control character in an annotation renders as
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws it, so a newline does
@@ -803,9 +801,9 @@ func renderDiffMarker(ctx GutterContext) string {
 	return ctx.styler().Style(k).Render(marker)
 }
 
-// numberWidth returns the width of the line number column for a view
-// whose largest line number is maxNumber. The width is the larger of four
-// and the number of digits in maxNumber.
+// numberWidth returns the width of the line number column for a view whose
+// largest line number is maxNumber. The width is the larger of four and
+// the number of digits in maxNumber.
 func numberWidth(maxNumber int) int {
 	return max(4, len(strconv.Itoa(maxNumber)))
 }
@@ -891,13 +889,13 @@ func (noGutter) Render(GutterContext) string {
 // container that sets any property the printer keeps, such as a border, a
 // background, or bold text, pads every row to the widest one.
 //
-// The printer owns the size and the alignment of the container. It
-// ignores the width, the height, the maximum width and height, the
-// alignment, Inline, the transform, and the string that
-// [lipgloss.Style.SetString] sets. It draws s with every other property,
-// such as the margins, the border, the padding, the colors, and the text
-// attributes. Each row of a [Layout] thus prints as one row of
-// [Printer.Print]. Use [WithContainerWidth] to pin the width.
+// The printer owns the size and the alignment of the container. It ignores
+// the width, the height, the maximum width and height, the alignment,
+// Inline, the transform, and the string that [lipgloss.Style.SetString]
+// sets. It draws s with every other property, such as the margins, the
+// border, the padding, the colors, and the text attributes. Each row of a
+// [Layout] thus prints as one row of [Printer.Print]. Use
+// [WithContainerWidth] to pin the width.
 //
 // The box of [WithBox] fills the frame of s, in either order of the two
 // options. To set the theme, which styles the tokens inside, use
@@ -915,10 +913,10 @@ func WithContainerStyle(s lipgloss.Style) Option {
 // padding to the container. Every row reaches the width of the widest row
 // plus one cell. When [WithContainerWidth] pins a width, every row reaches
 // that width instead. A theme that sets a surface, such as the one from
-// [go.jacobcolvin.com/niceyaml/style/theme.Charm], fills the box with
-// that color. Use WithBox for a full-screen viewer, where the document
-// shows as one block of the theme's background. WithBox(false), the
-// default, turns the box off.
+// [go.jacobcolvin.com/niceyaml/style/theme.Charm], fills the box with that
+// color. Use WithBox for a full-screen viewer, where the document shows as
+// one block of the theme's background. WithBox(false), the default, turns
+// the box off.
 //
 // The box fills the frame of [WithContainerStyle], so a border goes around
 // a filled box:
@@ -988,12 +986,12 @@ func WithStyles(s style.Styler) Option {
 	}
 }
 
-// WithGutter is an [Option] that sets the [Gutter] the printer renders with.
-// By default, the gutter from [DefaultGutter] renders line numbers and
-// diff markers. A nil g, or a g that is itself a nil func or nil
+// WithGutter is an [Option] that sets the [Gutter] the printer renders
+// with. By default, the gutter from [DefaultGutter] renders line numbers
+// and diff markers. A nil g, or a g that is itself a nil func or nil
 // pointer such as a nil [GutterFunc], selects that same default. A
-// [FixedGutter] with a nil function keeps its blank column of the width
-// it declares instead. The gutter from [NoGutter] turns the gutter off.
+// [FixedGutter] with a nil function keeps its blank column of the width it
+// declares instead. The gutter from [NoGutter] turns the gutter off.
 func WithGutter(g Gutter) Option {
 	return func(c *config) {
 		if nilness.IsNil(g) {
@@ -1028,18 +1026,18 @@ func WithAnnotation(fn AnnotationFunc) Option {
 // [Printer.PrintError] fits its tree and each excerpt to the same width.
 //
 // A width of 0, the default, disables wrapping, and a negative width
-// counts as 0. [WithContainerWidth] pins the container to a width
-// instead of wrapping to it.
+// counts as 0. [WithContainerWidth] pins the container to a width instead
+// of wrapping to it.
 func WithWrapWidth(width int) Option {
 	return func(c *config) {
 		c.wrap = max(0, width)
 	}
 }
 
-// WithMaxNumber is an [Option] that sets the smallest line number the gutter
-// sizes itself for. The gutter fits the larger of n and the largest number
-// in the view, so a number the view holds never overflows it. A max number
-// of 0, the default, takes the number from the view alone.
+// WithMaxNumber is an [Option] that sets the smallest line number the
+// gutter sizes itself for. The gutter fits the larger of n and the largest
+// number in the view, so a number the view holds never overflows it. A max
+// number of 0, the default, takes the number from the view alone.
 //
 // Use it to give two views the same gutter width, as a viewer that draws a
 // side-by-side diff itself needs when one revision is longer than the
@@ -1050,51 +1048,50 @@ func WithMaxNumber(n int) Option {
 	}
 }
 
-// WithFlagBlend is an [Option] that sets how the printer draws a line
-// that carries [line.FlagInserted] or [line.FlagDeleted]. By default, and
-// with WithFlagBlend(false), each segment of such a line takes the style
-// of [kind.GenericInserted] or [kind.GenericDeleted] in place of the
-// style of its own Kind. The line thus loses the colors of its keys,
-// strings, and comments.
+// WithFlagBlend is an [Option] that sets how the printer draws a line that
+// carries [line.FlagInserted] or [line.FlagDeleted]. By default, and with
+// WithFlagBlend(false), each segment of such a line takes the style of
+// [kind.GenericInserted] or [kind.GenericDeleted] in place of the style of
+// its own Kind. The line thus loses the colors of its keys, strings, and
+// comments.
 //
 // With WithFlagBlend(true), each segment keeps the style of its own Kind,
 // and the diff kind of the flag tints it before the overlays of the
-// segment apply. The tint mixes the foreground and underline colors of
-// the diff kind into those of the token, so the line keeps its token
-// colors. The background of the diff kind replaces the background of the
-// token. The line thus keeps the full diff fill, even under a theme that
-// gives every kind the background of its surface.
+// segment apply. The tint mixes the foreground and underline colors of the
+// diff kind into those of the token, so the line keeps its token colors.
+// The background of the diff kind replaces the background of the token.
+// The line thus keeps the full diff fill, even under a theme that gives
+// every kind the background of its surface.
 //
 // Like a blending overlay, the tint also turns on each text attribute the
-// diff kind sets, such as bold or italic. It composes the transform of
-// the diff kind with the one of the token as well. A theme with a bold
+// diff kind sets, such as bold or italic. It composes the transform of the
+// diff kind with the one of the token as well. A theme with a bold
 // [kind.GenericInserted] thus draws every token of an inserted line in
 // bold. The overlays of the view apply over the tint, as they apply over
-// the diff kind by default. The option does not change the gutter, so
-// the gutter from [DefaultGutter] draws the marker of the flag in the
-// diff kind. The marker sits on the same fill as the line.
+// the diff kind by default. The option does not change the gutter, so the
+// gutter from [DefaultGutter] draws the marker of the flag in the diff
+// kind. The marker sits on the same fill as the line.
 //
-// The tint suits a theme that gives the two diff kinds a background,
-// such as [style.Default]. A theme that sets only a foreground for them
-// mixes that color into each token color and keeps the token background,
-// so changed lines look much like the lines around them. A program that
-// wants the token colors unmixed sets each diff kind to a style with only
-// a background.
+// The tint suits a theme that gives the two diff kinds a background, such
+// as [style.Default]. A theme that sets only a foreground for them mixes
+// that color into each token color and keeps the token background, so
+// changed lines look much like the lines around them. A program that wants
+// the token colors unmixed sets each diff kind to a style with only a
+// background.
 func WithFlagBlend(enabled bool) Option {
 	return func(c *config) {
 		c.flagBlend = enabled
 	}
 }
 
-// WithTabWidth is an [Option] that sets the distance between the tab
-// stops of the content, in cells. With a positive n, each tab in the
-// content of a line renders as the spaces up to the next multiple of n
-// cells. The stops count from the start of the content, after the
-// gutter. The spaces take the colors of the segment that holds the tab,
-// but not its transform. A width of 0, the default, draws each tab as its
-// picture "␉" in one cell, as
-// [go.jacobcolvin.com/niceyaml/escape.Control] draws it. A negative width
-// counts as 0.
+// WithTabWidth is an [Option] that sets the distance between the tab stops
+// of the content, in cells. With a positive n, each tab in the content of
+// a line renders as the spaces up to the next multiple of n cells. The
+// stops count from the start of the content, after the gutter. The spaces
+// take the colors of the segment that holds the tab, but not its
+// transform. A width of 0, the default, draws each tab as its picture "␉"
+// in one cell, as [go.jacobcolvin.com/niceyaml/escape.Control] draws it. A
+// negative width counts as 0.
 //
 // Use it for a viewer of a valid document. In such a document, a tab in a
 // block scalar aligns the text after it, as in an embedded Makefile or a
@@ -1105,20 +1102,20 @@ func WithFlagBlend(enabled bool) Option {
 // A tab stays one column of the content, and it takes between 1 and n
 // cells, inclusive, as a wide rune takes two. Positions, overlays, and
 // annotations thus keep the columns of the source. [Layout.CellOf] gives
-// the cell where a tab starts, and [Layout.PositionAt] gives the column
-// of the tab for each of its cells. [AnnotationContext.TabWidth] carries
-// the width to an [AnnotationFunc], so the carets of [DefaultAnnotation]
-// stay under their columns.
+// the cell where a tab starts, and [Layout.PositionAt] gives the column of
+// the tab for each of its cells. [AnnotationContext.TabWidth] carries the
+// width to an [AnnotationFunc], so the carets of [DefaultAnnotation] stay
+// under their columns.
 //
-// The tab stops count the cells of the content, without the cells that
-// the transform of a style adds or removes. On a line that wraps, each
-// tab keeps the cells it takes on the whole line. The wrap drops the
-// spaces of a tab at a break, as it drops any other space there. An
-// annotation that starts on such a tab gets a single caret.
+// The tab stops count the cells of the content, without the cells that the
+// transform of a style adds or removes. On a line that wraps, each tab
+// keeps the cells it takes on the whole line. The wrap drops the spaces of
+// a tab at a break, as it drops any other space there. An annotation that
+// starts on such a tab gets a single caret.
 //
-// The tab width applies to every view the printer renders, the excerpts
-// of [Printer.PrintError] included, so an excerpt shows a tab as blank
-// space. An error such as the one a YAML parser reports for a tab in the
+// The tab width applies to every view the printer renders, the excerpts of
+// [Printer.PrintError] included, so an excerpt shows a tab as blank space.
+// An error such as the one a YAML parser reports for a tab in the
 // indentation points at such a tab. A program that prints both derives a
 // printer that shows the picture for its errors:
 //
@@ -1179,17 +1176,17 @@ func (p *Printer) Style(s kind.Kind) lipgloss.Style {
 }
 
 // Segments returns an iterator over the segments of line i of view, as
-// [line.View.Row] returns them, each with the style [Printer.Print]
-// draws it in. The style starts from the style of the Kind of the
-// segment. On a line that carries [line.FlagInserted] or
-// [line.FlagDeleted], it starts from [kind.GenericInserted] or
-// [kind.GenericDeleted] instead. With [WithFlagBlend] enabled, it keeps
-// the style of the Kind and mixes the foreground of the diff kind into it.
-// It then takes the background of the diff kind and turns on the text
-// attributes the diff kind sets, such as bold. Each overlay of the segment
-// then applies in order. A replacing overlay sets the properties its
-// style sets. A blending overlay mixes its colors with the style under
-// it, so a search highlight keeps the token color it covers.
+// [line.View.Row] returns them, each with the style [Printer.Print] draws
+// it in. The style starts from the style of the Kind of the segment. On a
+// line that carries [line.FlagInserted] or [line.FlagDeleted], it starts
+// from [kind.GenericInserted] or [kind.GenericDeleted] instead. With
+// [WithFlagBlend] enabled, it keeps the style of the Kind and mixes the
+// foreground of the diff kind into it. It then takes the background of the
+// diff kind and turns on the text attributes the diff kind sets, such as
+// bold. Each overlay of the segment then applies in order. A replacing
+// overlay sets the properties its style sets. A blending overlay mixes its
+// colors with the style under it, so a search highlight keeps the token
+// color it covers.
 //
 // A renderer that writes another format, such as HTML with inline colors,
 // reads the colors of each segment from its style. Its output then shows
@@ -1208,8 +1205,8 @@ func (p *Printer) Style(s kind.Kind) lipgloss.Style {
 // returns for the line, so on a line the view clips, as a view from
 // [line.View.Clip] does, it yields what Print shows. Each "..." the clip
 // inserts is a segment in [kind.UISeparator], and Print draws it in the
-// style Segments yields for it. [line.View.Segments] yields the segments of
-// the whole line instead. Segments panics if i is outside the content.
+// style Segments yields for it. [line.View.Segments] yields the segments
+// of the whole line instead. Segments panics if i is outside the content.
 func (p *Printer) Segments(view *line.View, i int) iter.Seq2[line.Segment, lipgloss.Style] {
 	segs := view.Row(i).Segments
 	base := flagKind(view.Flag(i))
@@ -1241,9 +1238,9 @@ func flagKind(f line.Flag) kind.Kind {
 
 // flagged returns seg as the printer styles it on a line whose flag has
 // the kind base, which [flagKind] returns. It also returns the kind that
-// tints seg ahead of its overlays, as [Printer.blended] applies it. A
-// base of "" leaves seg unchanged with no tint. Otherwise base replaces
-// the Kind of seg, or with [WithFlagBlend] it becomes the tint.
+// tints seg ahead of its overlays, as [Printer.blended] applies it. A base
+// of "" leaves seg unchanged with no tint. Otherwise base replaces the
+// Kind of seg, or with [WithFlagBlend] it becomes the tint.
 func (p *Printer) flagged(seg line.Segment, base kind.Kind) (line.Segment, kind.Kind) {
 	switch {
 	case base == "":
@@ -1263,17 +1260,17 @@ func (p *Printer) flagged(seg line.Segment, base kind.Kind) (line.Segment, kind.
 // rows, and [Printer.Render] returns them without the container. Print
 // returns the [Rendered.String] of that render.
 //
-// To print part of a document, pass the view [line.View.Slice] returns.
-// An empty view renders as the container around one empty row. The
-// output ends with its last row and no line feed, as [line.View.String]
-// does. A program that writes it into a file or a fenced block adds that
-// line feed itself.
+// To print part of a document, pass the view [line.View.Slice] returns. An
+// empty view renders as the container around one empty row. The output
+// ends with its last row and no line feed, as [line.View.String] does. A
+// program that writes it into a file or a fenced block adds that line feed
+// itself.
 //
 // A line the view clips, as a view from [line.View.Clip] does, renders as
 // the [line.Row] that [line.View.Row] returns: the windows
-// [line.View.Windows] returns, with a "..." in [kind.UISeparator] in
-// place of each run of columns that the windows leave out. The overlays
-// and the annotations of the line follow its columns onto that row.
+// [line.View.Windows] returns, with a "..." in [kind.UISeparator] in place
+// of each run of columns that the windows leave out. The overlays and the
+// annotations of the line follow its columns onto that row.
 //
 // The default container leaves each row as wide as its content. A
 // container that sets any property the printer keeps, such as the box of
@@ -1286,53 +1283,53 @@ func (p *Printer) Print(view *line.View) string {
 // PrintSideBySide renders left and right as two panes beside each other,
 // as a side-by-side diff shows the panes that
 // [go.jacobcolvin.com/niceyaml/diff.Result.Before] and
-// [go.jacobcolvin.com/niceyaml/diff.Result.After] return, or the hunks
-// of both that [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunks]
-// returns. The views pair their lines by index, as the panes of a diff
-// do, so line i of left sits beside line i of right. A line that one view
-// holds and the other does not gets blank rows in the other pane.
+// [go.jacobcolvin.com/niceyaml/diff.Result.After] return, or the hunks of
+// both that [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunks] returns.
+// The views pair their lines by index, as the panes of a diff do, so line
+// i of left sits beside line i of right. A line that one view holds and
+// the other does not gets blank rows in the other pane.
 //
-// The rows above the first content row of a line, such as the
-// annotations above it, end on one row in both panes. A pane with fewer
-// rows there gets blank rows at the top, and a pane with fewer rows after
-// the first content row gets blank rows at the bottom. Each line thus
-// takes the larger block of rows above its first content row, plus the
-// larger number of rows from that row to the end of the line. A line can
-// take more rows than it takes in either pane alone. The first content
-// row of line i in each pane sits on one output row, and line i+1 starts
-// on one row in both panes.
+// The rows above the first content row of a line, such as the annotations
+// above it, end on one row in both panes. A pane with fewer rows there
+// gets blank rows at the top, and a pane with fewer rows after the first
+// content row gets blank rows at the bottom. Each line thus takes the
+// larger block of rows above its first content row, plus the larger number
+// of rows from that row to the end of the line. A line can take more rows
+// than it takes in either pane alone. The first content row of line i in
+// each pane sits on one output row, and line i+1 starts on one row in both
+// panes.
 //
 // Annotations, wrapped rows, and the marks that
-// [go.jacobcolvin.com/niceyaml/diff.Result.Carry] copies keep the lines
-// of the panes side by side. The rows within a line that wraps need not
-// line up, because an annotation sits beside the wrapped row that holds
-// its column.
+// [go.jacobcolvin.com/niceyaml/diff.Result.Carry] copies keep the lines of
+// the panes side by side. The rows within a line that wraps need not line
+// up, because an annotation sits beside the wrapped row that holds its
+// column.
 //
 // Both gutters size for the larger [Printer.MaxNumber] of the two views.
 // With [WithWrapWidth], each pane wraps to half the width that the
 // separator and the frame of the container leave. The left pane pads each
 // of its rows in [kind.Text] to the wider of its widest row and that pane
-// width, so the separator keeps its column on every row. The separator
-// " │ " in [kind.UISeparator] joins the panes. The container style wraps
-// the joined rows, and [WithContainerWidth] pins their width, as in
+// width, so the separator keeps its column on every row. The separator " │
+// " in [kind.UISeparator] joins the panes. The container style wraps the
+// joined rows, and [WithContainerWidth] pins their width, as in
 // [Printer.Print]. The output ends with its last row and no line feed, as
 // [Printer.Print] describes.
 //
 // PrintSideBySide returns the [SideBySide.String] of
 // [Printer.RenderSideBySide]. A viewer that scrolls the panes or maps a
-// pointer to them takes the rows and their geometry from the
-// [*SideBySide] instead.
+// pointer to them takes the rows and their geometry from the [*SideBySide]
+// instead.
 func (p *Printer) PrintSideBySide(left, right *line.View) string {
 	return p.renderSideBySide(left, right, false).String()
 }
 
-// Pad returns row with spaces in [kind.Text] after it, out to width
-// cells, as [WithContainerWidth] pads each row that [Printer.Print]
-// renders. A theme that sets a surface, such as the one from
-// [go.jacobcolvin.com/niceyaml/style/theme.Charm], fills the spaces
-// with its background, which a plain space leaves out. A row that takes
-// width cells or more comes back as it is, so Pad never cuts. A viewer
-// that scrolls horizontally pads each row it cuts to its window:
+// Pad returns row with spaces in [kind.Text] after it, out to width cells,
+// as [WithContainerWidth] pads each row that [Printer.Print] renders. A
+// theme that sets a surface, such as the one from
+// [go.jacobcolvin.com/niceyaml/style/theme.Charm], fills the spaces with
+// its background, which a plain space leaves out. A row that takes width
+// cells or more comes back as it is, so Pad never cuts. A viewer that
+// scrolls horizontally pads each row it cuts to its window:
 //
 //	window := p.Pad(printer.Cut(row, left, right), right-left)
 func (p *Printer) Pad(row string, width int) string {
@@ -1496,9 +1493,9 @@ func (p *Printer) renderLine(
 
 // viewLine is one line of a view as the printer shows it: the [line.Row]
 // that [line.View.Row] returns for it, with the view and the index that
-// reach its flag. Everything the printer lays out for the line counts
-// the columns of that row, which are those of the line unless the view
-// clips it, as a view from [line.View.Clip] does.
+// reach its flag. Everything the printer lays out for the line counts the
+// columns of that row, which are those of the line unless the view clips
+// it, as a view from [line.View.Clip] does.
 //
 // Create instances with [newViewLine].
 type viewLine struct {
@@ -1543,15 +1540,15 @@ type runSpan struct {
 }
 
 // renderRuns renders the content of vl with its overlays, one styled run
-// per run of its segments that style the same. Each segment takes the
-// kind and the tint that [Printer.flagged] gives it for the flag of the
-// line. A run never ends inside a grapheme cluster, so an escape sequence
-// never splits one. A cluster that segments of different styles share
-// renders in the style of the segment holding its first rune, the one
-// [cells.Row] measures it by. With a tab width, each tab is a run of its
-// own that covers one column and shows the spaces up to its tab stop, in
-// the style of its segment without the transform. It returns the rendered
-// content and a [runSpan] for each run, in order.
+// per run of its segments that style the same. Each segment takes the kind
+// and the tint that [Printer.flagged] gives it for the flag of the line. A
+// run never ends inside a grapheme cluster, so an escape sequence never
+// splits one. A cluster that segments of different styles share renders in
+// the style of the segment holding its first rune, the one [cells.Row]
+// measures it by. With a tab width, each tab is a run of its own that
+// covers one column and shows the spaces up to its tab stop, in the style
+// of its segment without the transform. It returns the rendered content
+// and a [runSpan] for each run, in order.
 func (p *Printer) renderRuns(vl viewLine) (string, []runSpan) {
 	base := flagKind(vl.view.Flag(vl.idx))
 
@@ -1669,9 +1666,9 @@ func (p *Printer) renderRuns(vl viewLine) (string, []runSpan) {
 }
 
 // annotationGutters puts an annotation gutter for the line gutterCtx
-// describes in front of each of rows, the annotation rows at one
-// placement beside one wrapped row of the line's content. Every row after
-// the first is a continuation, whatever kind it renders in.
+// describes in front of each of rows, the annotation rows at one placement
+// beside one wrapped row of the line's content. Every row after the first
+// is a continuation, whatever kind it renders in.
 func (p *Printer) annotationGutters(rows []string, gutterCtx GutterContext, gutterWidth int) []string {
 	out := make([]string, 0, len(rows))
 
@@ -1686,8 +1683,8 @@ func (p *Printer) annotationGutters(rows []string, gutterCtx GutterContext, gutt
 	return out
 }
 
-// rowsAt returns the rows blocks holds for wrapped row j of a line, or
-// nil when blocks does not hold an entry for j.
+// rowsAt returns the rows blocks holds for wrapped row j of a line, or nil
+// when blocks does not hold an entry for j.
 func rowsAt(blocks [][]string, j int) []string {
 	if j < len(blocks) {
 		return blocks[j]
@@ -1728,11 +1725,11 @@ func (p *Printer) annotationRows(vl viewLine, gutterWidth int, placement line.Pl
 	content := []rune(text)
 	out := make([][]string, max(1, len(starts)))
 
-	// Each wrapped row gets a [cells.Row] of its own text the first time
-	// a row of annotations sits beside it, so the work stays linear in
-	// the length of the line. A tab on a wrapped row keeps the cells it
-	// takes on the whole line, so the row starts at the cell that the line
-	// takes before it.
+	// Each wrapped row gets a [cells.Row] of its own text the first time a
+	// row of annotations sits beside it, so the work stays linear in the
+	// length of the line. A tab on a wrapped row keeps the cells it takes
+	// on the whole line, so the row starts at the cell that the line takes
+	// before it.
 	rowCells := make([]*cells.Row, len(out))
 
 	var lineCells *cells.Row
@@ -1757,8 +1754,8 @@ func (p *Printer) annotationRows(vl viewLine, gutterWidth int, placement line.Pl
 			// The row sits beside the wrapped row that holds its column,
 			// and its padding runs from the start of that wrapped row, so
 			// the marker lands in the cell the column takes on it. The
-			// column stops at line.MaxColPastEnd columns past the end, so a
-			// stray column such as math.MaxInt pads a bounded row.
+			// column stops at line.MaxColPastEnd columns past the end, so
+			// a stray column such as math.MaxInt pads a bounded row.
 			col := annotationCol(text, row.Col)
 
 			j, from, to := 0, 0, len(content)
@@ -1773,9 +1770,9 @@ func (p *Printer) annotationRows(vl viewLine, gutterWidth int, placement line.Pl
 
 			// The padding measures the text of the wrapped row on its own,
 			// as the terminal draws it. When the wrap drops the space that
-			// begins a grapheme cluster, the rest of the cluster starts the
-			// next row, and the padding counts the cells that rest takes
-			// alone, such as none for a combining accent.
+			// begins a grapheme cluster, the rest of the cluster starts
+			// the next row, and the padding counts the cells that rest
+			// takes alone, such as none for a combining accent.
 			if rowCells[j] == nil {
 				tabs := cells.Tabs{Width: p.tabWidth}
 				if p.tabWidth > 0 && from > 0 {
@@ -1807,8 +1804,8 @@ func (p *Printer) annotationRows(vl viewLine, gutterWidth int, placement line.Pl
 func (p *Printer) renderAnnotationRow(row AnnotationRow, kindStyle lipgloss.Style, pad, gutterWidth int) []string {
 	// The printer escapes the text, so a control character in a message
 	// shows as the rune that escape.Control draws for it, and the wrap
-	// measures the cells the terminal shows. The escape keeps each newline,
-	// and the wrap starts a new row at each one.
+	// measures the cells the terminal shows. The escape keeps each
+	// newline, and the wrap starts a new row at each one.
 	marker := escape.Control(row.Marker)
 	mark := strings.TrimRight(marker, " ")
 	padding := strings.Repeat(" ", pad)
@@ -1889,13 +1886,13 @@ func widestWord(text string) int {
 	return widest
 }
 
-// blendKey returns the cache key of the effective style of seg under
-// tint, the kind [Printer.flagged] returns for it. The key holds the kind
-// of seg, then the tint when there is one, then each overlay that covers
-// seg, in order. A marker in front of the tint and of each overlay tells
-// how it layers over the style underneath. Two segments with the same key
-// render with the same style. The key quotes each name, so a name that
-// contains a marker cannot collide with a different layer sequence.
+// blendKey returns the cache key of the effective style of seg under tint,
+// the kind [Printer.flagged] returns for it. The key holds the kind of
+// seg, then the tint when there is one, then each overlay that covers seg,
+// in order. A marker in front of the tint and of each overlay tells how it
+// layers over the style underneath. Two segments with the same key render
+// with the same style. The key quotes each name, so a name that contains a
+// marker cannot collide with a different layer sequence.
 func blendKey(seg line.Segment, tint kind.Kind) string {
 	var sb strings.Builder
 
@@ -1920,16 +1917,16 @@ func blendKey(seg line.Segment, tint kind.Kind) string {
 }
 
 // blended returns the style for key, which [blendKey] built from seg and
-// tint. It computes the style on the first request for key and returns
-// the cached style after that. A tint other than "" applies first. It
-// blends its foreground and underline colors with the style of the kind
-// of seg, and its background replaces the one of that style. The diff
-// fill of a flagged line thus stays the fill the gutter marker sits on,
-// even under a theme that gives every kind the background of its surface.
-// Like a blending overlay, the tint also adds the text attributes it sets
-// and composes its transform with the one of that style. The overlays
-// then apply in order. A blending overlay mixes with the result so far,
-// and any other replaces it.
+// tint. It computes the style on the first request for key and returns the
+// cached style after that. A tint other than "" applies first. It blends
+// its foreground and underline colors with the style of the kind of seg,
+// and its background replaces the one of that style. The diff fill of a
+// flagged line thus stays the fill the gutter marker sits on, even under a
+// theme that gives every kind the background of its surface. Like a
+// blending overlay, the tint also adds the text attributes it sets and
+// composes its transform with the one of that style. The overlays then
+// apply in order. A blending overlay mixes with the result so far, and any
+// other replaces it.
 func (p *Printer) blended(key string, seg line.Segment, tint kind.Kind) lipgloss.Style {
 	if st, ok := p.blends.get(key); ok {
 		return st
@@ -1996,8 +1993,8 @@ func (c *blendCache) put(key string, st lipgloss.Style) lipgloss.Style {
 // contentWidth returns the width left for the content of a row inside the
 // container, after the horizontal frame of the container and a gutter
 // gutterWidth wide. A positive printer width always wraps, so the result
-// is at least one column even when the frame and the gutter alone fill
-// the width. It returns 0 when the printer does not wrap.
+// is at least one column even when the frame and the gutter alone fill the
+// width. It returns 0 when the printer does not wrap.
 func (p *Printer) contentWidth(gutterWidth int) int {
 	if p.wrap <= 0 {
 		return 0
@@ -2006,10 +2003,10 @@ func (p *Printer) contentWidth(gutterWidth int) int {
 	return max(1, p.wrap-p.style.GetHorizontalFrameSize()-gutterWidth)
 }
 
-// textWidth returns the width left for text outside the container, such
-// as the tree of an error, after indent columns in front of it. Like
-// [Printer.contentWidth], it is at least one column when the printer
-// wraps and 0 when it does not.
+// textWidth returns the width left for text outside the container, such as
+// the tree of an error, after indent columns in front of it. Like
+// [Printer.contentWidth], it is at least one column when the printer wraps
+// and 0 when it does not.
 func (p *Printer) textWidth(indent int) int {
 	if p.wrap <= 0 {
 		return 0
@@ -2024,8 +2021,8 @@ func (p *Printer) wrapContent(content string, gutterWidth int) []string {
 	return p.wrapTo(content, p.contentWidth(gutterWidth))
 }
 
-// wrapTo splits content into rows of at most cw cells, or only at
-// newlines when cw is 0 or less.
+// wrapTo splits content into rows of at most cw cells, or only at newlines
+// when cw is 0 or less.
 func (p *Printer) wrapTo(content string, cw int) []string {
 	if cw <= 0 {
 		// A newline in the content is a row of its own with or without
@@ -2043,8 +2040,8 @@ func (p *Printer) wrapTo(content string, cw int) []string {
 }
 
 // wrapText wraps text, a line without a newline, to rows of at most cw
-// cells. It keeps every grapheme cluster whole on one row. A cluster
-// wider than cw takes a row of its own and runs past the width.
+// cells. It keeps every grapheme cluster whole on one row. A cluster wider
+// than cw takes a row of its own and runs past the width.
 func wrapText(text string, cw int) []string {
 	rows := wrapRows(text, cw, wrapOnCharacters)
 
@@ -2112,8 +2109,7 @@ func wrapText(text string, cw int) []string {
 		kept = append(kept, row)
 	}
 
-	// Text with nothing to show, such as an empty line, still takes a
-	// row.
+	// Text with nothing to show, such as an empty line, still takes a row.
 	if len(kept) == 0 {
 		return out[:1]
 	}
@@ -2152,8 +2148,8 @@ func cutText(row string, n int) string {
 	return b.String()
 }
 
-// hardwrap breaks row before each grapheme cluster that takes the row
-// past cw cells, and returns the rows joined by newlines. It measures each
+// hardwrap breaks row before each grapheme cluster that takes the row past
+// cw cells, and returns the rows joined by newlines. It measures each
 // cluster as [lipgloss.Width] does, so a keycap counts its two cells, but
 // [ansi.Hardwrap] counts one for its ASCII base. A cluster wider than cw
 // stays whole on a row of its own. The escape sequences stay where they
@@ -2195,14 +2191,14 @@ func hardwrap(row string, cw int) string {
 // the runes that continue the cluster that ends the row before. The
 // combining accent of an "e" and the rest of a keycap are two such runs.
 //
-// Those runes move back onto the last row with text on it. The move
-// keeps the cluster whole even when the wrap puts empty rows between
-// them, and wrapRows drops a row that the move leaves empty. The runes
-// move only when that row ends where theirs begins in text. When the wrap
-// drops a space between the two rows, as it does at a break, the runes
-// continue the space rather than the last cluster of the row. They then
-// stay at the start of their row. A newline in text, such as one
-// [hardwrap] adds, ends a row and does not drop anything.
+// Those runes move back onto the last row with text on it. The move keeps
+// the cluster whole even when the wrap puts empty rows between them, and
+// wrapRows drops a row that the move leaves empty. The runes move only
+// when that row ends where theirs begins in text. When the wrap drops a
+// space between the two rows, as it does at a break, the runes continue
+// the space rather than the last cluster of the row. They then stay at the
+// start of their row. A newline in text, such as one [hardwrap] adds, ends
+// a row and does not drop anything.
 func wrapRows(text string, cw int, breaks string) []string {
 	rows := strings.Split(lipgloss.Wrap(text, cw, breaks), "\n")
 
@@ -2238,13 +2234,13 @@ func wrapRows(text string, cw int, breaks string) []string {
 	return out
 }
 
-// rejoinCluster moves the runes at the start of row that continue the
-// last grapheme cluster of prev onto the end of that cluster. It reports
+// rejoinCluster moves the runes at the start of row that continue the last
+// grapheme cluster of prev onto the end of that cluster. It reports
 // whether it moved any. The runes go ahead of any escape sequences that
 // close prev, so an escape sequence never splits the cluster. The cluster
-// thus measures as the terminal draws it. The escape sequences among
-// those runes stay at the start of row, so the style they open still
-// covers the rest of row.
+// thus measures as the terminal draws it. The escape sequences among those
+// runes stay at the start of row, so the style they open still covers the
+// rest of row.
 func rejoinCluster(prev, row string) (string, string, bool) {
 	plainPrev, plainRow := ansi.Strip(prev), ansi.Strip(row)
 	if plainPrev == "" || plainRow == "" {

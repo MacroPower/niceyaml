@@ -15,8 +15,8 @@
 //	lipgloss.Println(p.Print(result.Hunks(3)))
 //
 // Each revision is the [line.Lines] of a whole file, or a [*line.View] for
-// the lines it holds. When a file holds several documents, the views of one
-// document in two revisions of the file diff that document alone. The
+// the lines it holds. When a file holds several documents, the views of
+// one document in two revisions of the file diff that document alone. The
 // gutter and hunk headers then show the line numbers of the file:
 //
 //	result, err := diff.Diff(ctx, before[1].View(), after[1].View())
@@ -40,11 +40,12 @@
 // A [Result] renders the diff in several layouts:
 //
 //   - [Result.Unified] interleaves the lines of both inputs.
-//   - [Result.Hunks] keeps only the changes, with context lines around each
-//     and a hunk header above it.
+//   - [Result.Hunks] keeps only the changes, with context lines around
+//     each and a hunk header above it.
 //   - [Result.Before] and [Result.After] return aligned views for
 //     side-by-side rendering, which
-//     [go.jacobcolvin.com/niceyaml/printer.Printer.PrintSideBySide] prints.
+//     [go.jacobcolvin.com/niceyaml/printer.Printer.PrintSideBySide]
+//     prints.
 //   - [Result.PaneHunks] keeps only the changes of both panes, with the
 //     same context rows and hunk headers in each, so the panes stay
 //     aligned.
@@ -136,21 +137,22 @@
 //	result, err := differ.Diff(ctx, before.Lines(), after.Lines())
 //
 // The key decides only which lines the diff pairs, and every rendering
-// shows each line as its revision wrote it. An unchanged row of the unified
-// view shows the line of the after revision. [WithAlgorithm] sets the
-// algorithm that aligns the lines, and the algorithm receives the keys.
+// shows each line as its revision wrote it. An unchanged row of the
+// unified view shows the line of the after revision. [WithAlgorithm] sets
+// the algorithm that aligns the lines, and the algorithm receives the
+// keys.
 //
 // Diff output is a [line.View] rather than a YAML document, because the
-// interleaved lines of two revisions do not parse as one. Each line carries a
-// [line.Flag] that marks it as inserted, deleted, or unchanged. Each hunk
-// header is a [line.Annotation] that [Result.Hunks] places [line.Above] the
-// first line of its hunk. A header does not mark its line, as
-// [line.Annotation.Marks] reports. [line.View.Hunks] cannot recompute a
-// header, so it drops the headers of a view. [Result.HunksOf] narrows a view
-// of hunks with a new header above each, and [Result.PaneHunksOf] does the
-// same for the panes.
+// interleaved lines of two revisions do not parse as one. Each line
+// carries a [line.Flag] that marks it as inserted, deleted, or unchanged.
+// Each hunk header is a [line.Annotation] that [Result.Hunks] places
+// [line.Above] the first line of its hunk. A header does not mark its
+// line, as [line.Annotation.Marks] reports. [line.View.Hunks] cannot
+// recompute a header, so it drops the headers of a view. [Result.HunksOf]
+// narrows a view of hunks with a new header above each, and
+// [Result.PaneHunksOf] does the same for the panes.
 //
-// A Differ is safe for concurrent use when its [lcs.Algorithm] and its line
-// key are, as [lcs.Hirschberg] and the default key are. A Result is safe
-// for concurrent use.
+// A Differ is safe for concurrent use when its [lcs.Algorithm] and its
+// line key are, as [lcs.Hirschberg] and the default key are. A Result is
+// safe for concurrent use.
 package diff

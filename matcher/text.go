@@ -13,8 +13,8 @@ type textMatcher struct {
 	path  paths.Path
 }
 
-// Text creates a new [Matcher] that matches documents whose scalar at
-// path holds text that match accepts.
+// Text creates a new [Matcher] that matches documents whose scalar at path
+// holds text that match accepts.
 //
 // Match calls match with the string that the scalar holds, quoted or
 // plain. A plain number or bool keeps its spelling, so swagger: 2.0 gives
@@ -28,8 +28,8 @@ type textMatcher struct {
 // Nulls, mappings, and sequences do not hold text, so they do not match,
 // and Match does not call match for them. The same goes for a document
 // without the path. The path resolves as it does for [Content]. Match
-// returns an error where [Content] does, and it refuses the documents
-// that [Content] refuses for their aliases.
+// returns an error where [Content] does, and it refuses the documents that
+// [Content] refuses for their aliases.
 //
 // [niceyaml.Node.Scalar] returns the text of a scalar as the document
 // writes it, and the text that Match passes differs from it in two ways.
@@ -78,8 +78,8 @@ func (m *textMatcher) Match(ctx context.Context, doc *niceyaml.Node) (bool, erro
 		return false, err
 	}
 
-	// A decode that fails means the node holds no text, as a mapping or
-	// a sequence does not, which is a no rather than a failure.
+	// A decode that fails means the node holds no text, as a mapping or a
+	// sequence does not, which is a no rather than a failure.
 	decoded, err := decodeScalar[string](ctx, node)
 	if declines(err) {
 		return false, nil

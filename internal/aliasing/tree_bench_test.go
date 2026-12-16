@@ -9,11 +9,11 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// BenchmarkCheckDecode_TaggedAliasChain checks documents where each
-// anchor holds a tag over an alias to the anchor before it, such as
-// `&s2 !t *s1`, and a sequence lists the last anchor once per anchor.
-// The check follows each alias of the chain once, however many aliases
-// lead into it, so the time per alias stays flat as the chain grows.
+// BenchmarkCheckDecode_TaggedAliasChain checks documents where each anchor
+// holds a tag over an alias to the anchor before it, such as `&s2 !t *s1`,
+// and a sequence lists the last anchor once per anchor. The check follows
+// each alias of the chain once, however many aliases lead into it, so the
+// time per alias stays flat as the chain grows.
 func BenchmarkCheckDecode_TaggedAliasChain(b *testing.B) {
 	sizes := []struct {
 		name    string

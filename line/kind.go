@@ -93,9 +93,10 @@ func tokenKind(tk, src *token.Token) kind.Kind {
 // visualType returns the token type the kind lookup uses, which differs
 // from tk.Type when a neighbor changes how the token reads.
 //
-// The part chain stops at the line boundary. Where tk lacks a neighbor, the
-// lookup reads the neighbor of src, whose chain spans the whole stream. A
-// key whose colon sits on the next line still reads as a key that way.
+// The part chain stops at the line boundary. Where tk lacks a neighbor,
+// the lookup reads the neighbor of src, whose chain spans the whole
+// stream. A key whose colon sits on the next line still reads as a key
+// that way.
 //
 // Only a scalar that [isKeyType] accepts becomes a key before a colon, and
 // the lookup skips comments on the way to that colon. Every other token
@@ -141,10 +142,10 @@ func isKeyType(typ token.Type) bool {
 	}
 }
 
-// nextSignificantType returns the type of the first token after tk that
-// is not a comment. Where the chain of tk ends, the walk continues from
-// src, whose chain spans the whole stream. It returns [token.UnknownType]
-// when the walk does not find such a token.
+// nextSignificantType returns the type of the first token after tk that is
+// not a comment. Where the chain of tk ends, the walk continues from src,
+// whose chain spans the whole stream. It returns [token.UnknownType] when
+// the walk does not find such a token.
 func nextSignificantType(tk, src *token.Token) token.Type {
 	next := skipComments(tk.Next)
 	if next == nil && src != nil {

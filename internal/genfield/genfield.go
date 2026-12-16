@@ -1,18 +1,17 @@
-// Package genfield holds the rules that find where the schema generator
-// of go.jacobcolvin.com/x/jsonschema and the go-yaml decoder disagree on
-// the fields of a struct. Messages call the generator gen, after the
-// name of its go:generate tool.
+// Package genfield holds the rules that find where the schema generator of
+// go.jacobcolvin.com/x/jsonschema and the go-yaml decoder disagree on the
+// fields of a struct. Messages call the generator gen, after the name of
+// its go:generate tool.
 //
-// Gen follows encoding/json. It names the property of a field by the
-// json tag, or by the Go name of the field when the tag does not name
-// one. It leaves out a field whose json tag is "-". It reads inline each
-// embedded struct without a JSON name, and each struct field with the
-// embed option of encoding/json/v2. It merges the entries of a map field
-// with the embed option into the parent. The decoder follows
-// [yamlfield.Name]. It reads the yaml tag, or the json tag when the field
-// does not have a yaml tag. It lowercases the Go name when the tag it
-// reads does not name one. It reads a struct inline only for a field
-// with an inline option.
+// Gen follows encoding/json. It names the property of a field by the json
+// tag, or by the Go name of the field when the tag does not name one. It
+// leaves out a field whose json tag is "-". It reads inline each embedded
+// struct without a JSON name, and each struct field with the embed option
+// of encoding/json/v2. It merges the entries of a map field with the embed
+// option into the parent. The decoder follows [yamlfield.Name]. It reads
+// the yaml tag, or the json tag when the field does not have a yaml tag.
+// It lowercases the Go name when the tag it reads does not name one. It
+// reads a struct inline only for a field with an inline option.
 //
 // Where the two disagree, a schema that gen writes for a type rejects
 // documents that the decoder reads, or passes documents whose values the
@@ -32,16 +31,16 @@ import (
 )
 
 // Check returns a message for each field where gen and the decoder
-// disagree. Gen and the decoder disagree on a field when one of them
-// reads it inline and the other nests it, when the property name that
-// gen gives differs from the key that the decoder reads, or when only one
-// of the two reads the field. Check reads the fields of each struct that
-// a decode into t under the unmarshalers o reads field by field. It
-// skips each type that o decodes whole, as [unmarshaler.Options.Whole]
-// reports, and each type that supplies its own schema through a
-// JSONSchema method, because gen does not read the fields of such a type.
-// Each message names the struct and the field, as in "Spec.Common: ...",
-// and says how gen and the decoder read the field.
+// disagree. Gen and the decoder disagree on a field when one of them reads
+// it inline and the other nests it, when the property name that gen gives
+// differs from the key that the decoder reads, or when only one of the two
+// reads the field. Check reads the fields of each struct that a decode
+// into t under the unmarshalers o reads field by field. It skips each type
+// that o decodes whole, as [unmarshaler.Options.Whole] reports, and each
+// type that supplies its own schema through a JSONSchema method, because
+// gen does not read the fields of such a type. Each message names the
+// struct and the field, as in "Spec.Common: ...", and says how gen and the
+// decoder read the field.
 func Check(t reflect.Type, o unmarshaler.Options) []string {
 	var out []string
 
@@ -67,8 +66,8 @@ func Check(t reflect.Type, o unmarshaler.Options) []string {
 	return out
 }
 
-// fieldProblem returns how gen and the decoder disagree on f, or ""
-// when they agree.
+// fieldProblem returns how gen and the decoder disagree on f, or "" when
+// they agree.
 func fieldProblem(f reflect.StructField) string {
 	name, inline, skip := yamlfield.Name(f)
 	if skip {
@@ -87,8 +86,8 @@ func fieldProblem(f reflect.StructField) string {
 }
 
 // inlineProblem returns how gen and the decoder disagree on whether f is
-// inline, or "" when they agree. The decoder reads f inline when inline
-// is true.
+// inline, or "" when they agree. The decoder reads f inline when inline is
+// true.
 func inlineProblem(f reflect.StructField, inline bool) string {
 	_, genSkips := jsonName(f)
 
@@ -116,8 +115,8 @@ func inlineProblem(f reflect.StructField, inline bool) string {
 }
 
 // nameProblem returns how gen and the decoder disagree on the name of f,
-// or "" when they agree. Neither of them reads f inline. The decoder
-// reads f under name.
+// or "" when they agree. Neither of them reads f inline. The decoder reads
+// f under name.
 func nameProblem(f reflect.StructField, name string) string {
 	genName, skip := jsonName(f)
 
@@ -142,8 +141,8 @@ func nameProblem(f reflect.StructField, name string) string {
 	return ""
 }
 
-// skipProblem returns how gen and the decoder disagree on f, a field
-// that the decoder skips, or "" when gen leaves it out too.
+// skipProblem returns how gen and the decoder disagree on f, a field that
+// the decoder skips, or "" when gen leaves it out too.
 func skipProblem(f reflect.StructField) string {
 	genName, skip := jsonName(f)
 
@@ -165,11 +164,11 @@ func skipProblem(f reflect.StructField) string {
 	return fmt.Sprintf(`field needs json:"-", because the decode skips it and gen names it %q`, genName)
 }
 
-// promotes reports whether gen reads the fields of f beside the fields
-// of the struct that holds f. Gen does so for an embedded field, or one
-// with the embed option, whose json tag is not "-" and does not name a
-// property. It does so only when the type of f is a struct or a pointer
-// to one.
+// promotes reports whether gen reads the fields of f beside the fields of
+// the struct that holds f. Gen does so for an embedded field, or one with
+// the embed option, whose json tag is not "-" and does not name a
+// property. It does so only when the type of f is a struct or a pointer to
+// one.
 func promotes(f reflect.StructField) bool {
 	tag := f.Tag.Get("json")
 	if tag == "-" {
@@ -207,11 +206,11 @@ func jsonName(f reflect.StructField) (string, bool) {
 	return f.Name, false
 }
 
-// nameFix returns the tag that makes gen and the decoder read f under
-// the same name, where the decoder reads it under name. A yaml tag that
-// holds only options hides a json tag that names f, so the fix moves that
-// name into the yaml tag. Every other fix is a json tag that names f as
-// the decoder does. It keeps the options of the json tag of f.
+// nameFix returns the tag that makes gen and the decoder read f under the
+// same name, where the decoder reads it under name. A yaml tag that holds
+// only options hides a json tag that names f, so the fix moves that name
+// into the yaml tag. Every other fix is a json tag that names f as the
+// decoder does. It keeps the options of the json tag of f.
 func nameFix(f reflect.StructField, name string) string {
 	jsonTagName, jsonOptions, _ := strings.Cut(f.Tag.Get("json"), ",")
 

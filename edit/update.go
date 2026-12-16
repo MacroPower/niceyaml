@@ -42,11 +42,11 @@ import (
 //     whose key v lacks, with its comments, as [Node.Remove] does. It
 //     removes such entries of one mapping in one removal. A change of an
 //     entry between them splits that removal. A blank line between two
-//     removed entries that follow each other goes with them. A comment line
-//     between them that belongs to neither stays. Update compares the
+//     removed entries that follow each other goes with them. A comment
+//     line between them that belongs to neither stays. Update compares the
 //     values of each pair. It creates each entry of v that the mapping
-//     lacks after the entry of the key before it in v, or first when no key
-//     comes before it.
+//     lacks after the entry of the key before it in v, or first when no
+//     key comes before it.
 //   - Two sequences pair the items that decode equal, in order, as many of
 //     them as they can. Update compares the other items between two such
 //     pairs at the same index. It removes the items that the text holds
@@ -75,10 +75,10 @@ import (
 // for any call. An alias inside the place can read a value that Update
 // changes. Update then replaces the alias with its part of v, as a Set of
 // the alias does, so the place holds v. A merge key inside the place that
-// reads such a value fails the Update with ErrUnsupported. Update makes its
-// edits from the end of the text to its start. An alias follows its anchor
-// in the text. So Update removes or replaces a value that holds an alias or
-// a merge key before it changes the anchor that the alias reads.
+// reads such a value fails the Update with ErrUnsupported. Update makes
+// its edits from the end of the text to its start. An alias follows its
+// anchor in the text. So Update removes or replaces a value that holds an
+// alias or a merge key before it changes the anchor that the alias reads.
 //
 // At the root of the document, a Set replaces the root. So Update fails
 // there when the root holds a value of another kind than v, or a scalar
@@ -328,8 +328,8 @@ type updatePlan struct {
 	enc   *Doc
 	dirty map[*value]bool
 	same  map[[2]*value]bool
-	// The value as a decode into any reads it, for each value that the plan
-	// compared that way.
+	// The value as a decode into any reads it, for each value that the
+	// plan compared that way.
 	plains map[*value]any
 	named  string
 	// The edits that replace an alias, and the other edits, in the order
@@ -350,8 +350,8 @@ func (pl *updatePlan) changed() bool {
 
 // walk compares ov, the value of the text at path, with nv, its part of
 // the new value, and plans the edits that they differ by. The edge te
-// holds ov, and ne holds nv. Te is nil at the root of the document, and ne is nil at
-// the root of the encode.
+// holds ov, and ne holds nv. Te is nil at the root of the document, and ne
+// is nil at the root of the encode.
 func (pl *updatePlan) walk(path paths.Path, te *edge, ov *value, ne *edge, nv *value) error {
 	if pl.equal(ov, nv) {
 		pl.kept = append(pl.kept, keptPart{path: path, te: te, ov: ov, ne: ne, nv: nv})
@@ -387,8 +387,8 @@ func (pl *updatePlan) walk(path paths.Path, te *edge, ov *value, ne *edge, nv *v
 
 // mark records that the plan changes the values that hold the place that
 // the walk compares. It also records the whole of old, a value of the text
-// that an edit replaces or removes, or nil. An alias that reads such a value no
-// longer reads the value that it read.
+// that an edit replaces or removes, or nil. An alias that reads such a
+// value no longer reads the value that it read.
 func (pl *updatePlan) mark(old *value) {
 	for _, v := range pl.stack {
 		pl.dirty[v] = true
@@ -633,8 +633,8 @@ func mergeInto(m map[string]any, own map[string][]*edge, src any) {
 
 // mergeProblem returns the problem of an Update of the mapping at path,
 // whose `<<` merge keys are merges. The new value changes the entry of key
-// that a merge key brings in. What says how the new value differs,
-// as in "with another value".
+// that a merge key brings in. What says how the new value differs, as in
+// "with another value".
 func (pl *updatePlan) mergeProblem(path paths.Path, merges []*edge, key, what string) error {
 	d := pl.d
 	at := d.nodeSite(merges[0].entry.Key, true)
@@ -731,8 +731,8 @@ func (pl *updatePlan) sequence(path paths.Path, ov, nv *value) error {
 }
 
 // maxAlign is the most pairs of items that [updatePlan.align] compares
-// between the items that two sequences do not share at their ends. The
-// doc of [Node.Update] states its value.
+// between the items that two sequences do not share at their ends. The doc
+// of [Node.Update] states its value.
 const maxAlign = 1 << 20
 
 // align returns the pairs of the indexes of olds and news, the items of
@@ -978,17 +978,17 @@ func (pl *updatePlan) scan(path paths.Path, te *edge, ov *value, ne *edge, nv *v
 }
 
 // run makes the edits of the plan, each through a node at its path, as a
-// call of Set, Insert, or Remove there makes it. The edits go from the last
-// offset of the text to the first, and two edits at one offset keep the
-// order of the plan. So no edit moves the index of an item that a later
-// edit reaches. An alias follows its anchor in the text. So an edit that
-// removes or replaces an alias, or a `<<` merge key, comes before an edit
-// that changes the anchor that it reads.
+// call of Set, Insert, or Remove there makes it. The edits go from the
+// last offset of the text to the first, and two edits at one offset keep
+// the order of the plan. So no edit moves the index of an item that a
+// later edit reaches. An alias follows its anchor in the text. So an edit
+// that removes or replaces an alias, or a `<<` merge key, comes before an
+// edit that changes the anchor that it reads.
 //
-// The Removes of entries or items of one collection that follow each
-// other in the order of the edits make one removal, as [Doc.removeRun]
-// makes it, which parses the text once. Values that the Update keeps as
-// they are can lie between their values in the text.
+// The Removes of entries or items of one collection that follow each other
+// in the order of the edits make one removal, as [Doc.removeRun] makes it,
+// which parses the text once. Values that the Update keeps as they are can
+// lie between their values in the text.
 //
 // Some Sets replace a scalar of the text without an anchor with a scalar.
 // Each such Set writes inside the bytes of its scalar. So the places and
@@ -1088,8 +1088,8 @@ func (pl *updatePlan) run(ctx context.Context) error {
 
 // ownerRemoves returns the Removes at the start of ops, edits in the order
 // of [updatePlan.run], that one removal makes, as [Doc.removeRun] makes
-// it. They remove entries or items of one collection of the text, from
-// the last to the first.
+// it. They remove entries or items of one collection of the text, from the
+// last to the first.
 func ownerRemoves(ops []*updateOp) []*updateOp {
 	n := 1
 	for n < len(ops) && ops[n].kind == opRemove && ops[n].owner == ops[0].owner {

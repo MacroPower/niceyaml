@@ -53,8 +53,8 @@ var (
 // for a control character or a bidirectional embedding, override, or
 // isolate. The escape `\n` is a line feed, `\r` is a carriage return, and
 // `\t` is a tab. The escape `\u` with four hexadecimal digits is the
-// character with that code, such as `\u001b` for the escape character.
-// Any other character after `\` stands for itself.
+// character with that code, such as `\u001b` for the escape character. Any
+// other character after `\` stands for itself.
 //
 // An unquoted name ends at the next `.`, `[`, or `~`, and it must be a
 // name that [Path.String] writes without quotes. Parse thus rejects an
@@ -66,9 +66,9 @@ var (
 // does not need them are valid, so `$.'a'` parses to the path that prints
 // as `$.a`.
 //
-// An index is a decimal without a sign or a leading zero. Brackets hold
-// an index or `*` and never a quoted name, so the JSONPath form `['name']`
-// is malformed. [Path.Key] appends the `~` selector.
+// An index is a decimal without a sign or a leading zero. Brackets hold an
+// index or `*` and never a quoted name, so the JSONPath form `['name']` is
+// malformed. [Path.Key] appends the `~` selector.
 //
 // Returns an error wrapping [ErrInvalidPath] for a malformed expression.
 func Parse(expr string) (Path, error) {
@@ -238,8 +238,8 @@ func quotedSelector(kind segmentKind, name string) string {
 // A name that starts with `*` is a wildcard selector with text after it,
 // such as the line feed at the end of `.*\n`. The error for it names the
 // first character after the `*` that needs the quotes, and the `*` itself
-// only when no later character does. It shows the wildcard selector
-// before the quoted one.
+// only when no later character does. It shows the wildcard selector before
+// the quoted one.
 func unquotedNameError(seg segment) error {
 	text := seg.name
 
@@ -286,9 +286,9 @@ func parseQuoted(rest string, kind segmentKind) (segment, string, error) {
 	return segment{kind: kind, name: name}, remaining, nil
 }
 
-// readQuoted reads a name up to the quote character that closes it, and
-// it returns the name and the text after that character. Inside the name,
-// `\` escapes the next character as [Parse] describes, so an escaped quote
+// readQuoted reads a name up to the quote character that closes it, and it
+// returns the name and the text after that character. Inside the name, `\`
+// escapes the next character as [Parse] describes, so an escaped quote
 // character does not close the name.
 func readQuoted(rest string, quote byte) (string, string, error) {
 	var sb strings.Builder
@@ -334,8 +334,8 @@ func readQuoted(rest string, quote byte) (string, string, error) {
 	return "", "", errors.New("unterminated quoted selector")
 }
 
-// unicodeEscapeDigits is the number of hexadecimal digits after `\u` in
-// a quoted selector.
+// unicodeEscapeDigits is the number of hexadecimal digits after `\u` in a
+// quoted selector.
 const unicodeEscapeDigits = 4
 
 // parseUnicodeEscape reads the [unicodeEscapeDigits] hexadecimal digits
@@ -400,8 +400,8 @@ func parseIndex(rest string) (segment, string, error) {
 	}
 
 	// An index is a canonical decimal: digits only, with no sign and no
-	// leading zero, so every index has one spelling and a parsed path prints
-	// as the caller wrote it.
+	// leading zero, so every index has one spelling and a parsed path
+	// prints as the caller wrote it.
 	if !isCanonicalIndex(body) {
 		return segment{}, "", fmt.Errorf("index %q: %w", body, errInvalidIndex)
 	}

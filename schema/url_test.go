@@ -60,9 +60,9 @@ func handlerTransport(handler http.Handler) yamltest.RoundTripFunc {
 	}
 }
 
-// memoryClient returns a client that answers through [schemaHandler]
-// from memory, as [handlerTransport] does, and the count of the requests
-// it answered.
+// memoryClient returns a client that answers through [schemaHandler] from
+// memory, as [handlerTransport] does, and the count of the requests it
+// answered.
 func memoryClient(files map[string]string) (*http.Client, *atomic.Int32) {
 	return yamltest.CountingClient(handlerTransport(schemaHandler(files)))
 }
@@ -70,8 +70,8 @@ func memoryClient(files map[string]string) (*http.Client, *atomic.Int32) {
 // nonceServer starts a server that answers one path with a schema and
 // returns the URL of that path and the count of the requests for it. The
 // path holds a random nonce, so a fetch of the URL counts whatever client
-// or context sends it, and a stray request that another process sends to
-// a reused port gets 404 and leaves the count alone. The handler never
+// or context sends it, and a stray request that another process sends to a
+// reused port gets 404 and leaves the count alone. The handler never
 // blocks, and the server closes each connection after one response and
 // closes itself when the test ends.
 func nonceServer(t *testing.T) (string, *atomic.Int32) {
@@ -127,12 +127,12 @@ func TestURL(t *testing.T) {
 		// bubble would wait on forever.
 		schemaURL, requests := nonceServer(t)
 
-		// Resolve runs in a bubble. A goroutine that waits on the network is
-		// not durably blocked, so Wait returns only after a fetch that
+		// Resolve runs in a bubble. A goroutine that waits on the network
+		// is not durably blocked, so Wait returns only after a fetch that
 		// Resolve left running has finished, before the bubble cancels its
-		// context. Test then waits for every goroutine in the bubble to exit
-		// and panics when one stays blocked, such as one that sleeps before
-		// it fetches.
+		// context. Test then waits for every goroutine in the bubble to
+		// exit and panics when one stays blocked, such as one that sleeps
+		// before it fetches.
 		var ref schema.Ref
 
 		synctest.Test(t, func(t *testing.T) {
@@ -158,15 +158,16 @@ func TestURL(t *testing.T) {
 		// Every entry point shares one cache key, so URL lowercases the
 		// scheme at the start of a reference when "://" follows it and
 		// leaves the rest of the URL alone. URL leaves any other reference
-		// as written, such as one with no scheme and "://" in its query, or
-		// an opaque mailto: URL.
+		// as written, such as one with no scheme and "://" in its query,
+		// or an opaque mailto: URL.
 		//
 		// Each fragment names a subschema of its own, so the key keeps it.
 		// An empty fragment names the whole document, and the key drops
 		// it, so both spellings share one cache entry.
 		tcs := map[string]struct {
 			ref string
-			// The key, or empty for a key that is the reference as written.
+			// The key, or empty for a key that is the reference as
+			// written.
 			want string
 		}{
 			"uppercase http scheme": {
@@ -208,8 +209,9 @@ func TestURL(t *testing.T) {
 	t.Run("context cancellation", func(t *testing.T) {
 		t.Parallel()
 
-		// A Load that ignores its context fetches a valid schema and returns
-		// no error, so the checks below fail at once rather than hang.
+		// A Load that ignores its context fetches a valid schema and
+		// returns no error, so the checks below fail at once rather than
+		// hang.
 		schemaURL, requests := nonceServer(t)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -293,9 +295,9 @@ func TestURL(t *testing.T) {
 			// The transport serves the 404 from memory. The default
 			// transport pools the connection of a response with no body
 			// before it hands the response over, and a sibling that closes
-			// its httptest server closes the idle connections of the default
-			// transport. A close at that moment would turn a 404 from a
-			// server into a broken connection.
+			// its httptest server closes the idle connections of the
+			// default transport. A close at that moment would turn a 404
+			// from a server into a broken connection.
 			"not found": {
 				transport: yamltest.Respond(http.StatusNotFound, ""),
 				want:      "fetch http://example.com/schema.json: status 404",

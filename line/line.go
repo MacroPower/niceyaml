@@ -41,17 +41,17 @@ import (
 // The zero value is an empty line without a number. A side-by-side diff
 // uses it as the placeholder opposite an inserted or deleted line.
 //
-// Create instances with [NewLines], which cuts a token stream into one Line
-// per source line.
+// Create instances with [NewLines], which cuts a token stream into one
+// Line per source line.
 type Line struct {
 	segments segment.Segments
 
 	// The offset of the source and of the part token of each segment, with
 	// the index of the segment. Each pair occurs once, and the pairs sort
 	// by offset and then by segment. A token without a position counts at
-	// offset 0. The first lookup of a token builds the pairs, so creating a
-	// Line does not build them. A line of [maxScan] segments or fewer never
-	// builds them.
+	// offset 0. The first lookup of a token builds the pairs, so creating
+	// a Line does not build them. A line of [maxScan] segments or fewer
+	// never builds them.
 	byOffset []offsetSegment
 	once     sync.Once
 
@@ -59,16 +59,16 @@ type Line struct {
 	number int
 }
 
-// maxScan is the largest number of segments that a [Line] reads one by
-// one to find a token. Most lines of a document with one value on each
-// line hold fewer segments. A test of each segment of such a line takes
-// less time than a search of a token index. The line also does not
-// allocate an index.
+// maxScan is the largest number of segments that a [Line] reads one by one
+// to find a token. Most lines of a document with one value on each line
+// hold fewer segments. A test of each segment of such a line takes less
+// time than a search of a token index. The line also does not allocate an
+// index.
 const maxScan = 8
 
-// inOrder names the first [maxScan] segments of a line in the order of
-// the line. A line that does not index its tokens reads its segments
-// through inOrder. The offsets in inOrder do not carry a meaning.
+// inOrder names the first [maxScan] segments of a line in the order of the
+// line. A line that does not index its tokens reads its segments through
+// inOrder. The offsets in inOrder do not carry a meaning.
 var inOrder = func() [maxScan]offsetSegment {
 	var pairs [maxScan]offsetSegment
 
@@ -89,11 +89,11 @@ type offsetSegment struct {
 // order of the line. The callers read only the index of each segment.
 //
 // On a line of [maxScan] segments or fewer, they are every segment of the
-// line. On a longer line, they are the segments whose source or part
-// token sits at the offset of p. The first call on such a line builds its
-// token index. A segment of a token at another position with the same
-// offset can be among them. On a line of either length, the segments that
-// match a token come in the same order, so the first match is the same.
+// line. On a longer line, they are the segments whose source or part token
+// sits at the offset of p. The first call on such a line builds its token
+// index. A segment of a token at another position with the same offset can
+// be among them. On a line of either length, the segments that match a
+// token come in the same order, so the first match is the same.
 func (l *Line) segmentsAt(p *token.Position) []offsetSegment {
 	if len(l.segments) <= maxScan {
 		return inOrder[:len(l.segments)]
@@ -103,8 +103,8 @@ func (l *Line) segmentsAt(p *token.Position) []offsetSegment {
 
 	off := offsetOf(p)
 
-	// The segments at one offset can be every segment of the line, as on
-	// a line of tokens without positions. A search thus finds each end of
+	// The segments at one offset can be every segment of the line, as on a
+	// line of tokens without positions. A search thus finds each end of
 	// them. The second search looks for a larger offset and not for off+1,
 	// because off+1 overflows when off is the largest int.
 	lo := sort.Search(len(l.byOffset), func(i int) bool { return l.byOffset[i].off >= off })
@@ -114,9 +114,9 @@ func (l *Line) segmentsAt(p *token.Position) []offsetSegment {
 	return at[:n]
 }
 
-// offsetSegments returns the offset of the source and of the part token
-// of each segment of segs with the index of the segment, sorted by offset
-// and then by segment.
+// offsetSegments returns the offset of the source and of the part token of
+// each segment of segs with the index of the segment, sorted by offset and
+// then by segment.
 func offsetSegments(segs segment.Segments) []offsetSegment {
 	n := 0
 
@@ -146,8 +146,8 @@ func offsetSegments(segs segment.Segments) []offsetSegment {
 
 // segmentOffsets returns the offsets of the source and of the part token
 // of seg, and the number of offsets it returns. It skips a nil token. A
-// segment whose source and part token share an offset, such as the
-// segment of a token on one line, has one offset.
+// segment whose source and part token share an offset, such as the segment
+// of a token on one line, has one offset.
 func segmentOffsets(seg segment.Segment) ([2]int, int) {
 	var (
 		offs [2]int
@@ -192,8 +192,8 @@ func (l *Line) Content() string {
 }
 
 // Tokens returns the [token.Tokens] for this [Line] with line-adjusted
-// positions. Each token links to its neighbors on the line through Next and
-// Prev, and the chain stops at the line boundary.
+// positions. Each token links to its neighbors on the line through Next
+// and Prev, and the chain stops at the line boundary.
 //
 // The slice is new, but the tokens belong to the line. Treat them as
 // read-only.
@@ -202,8 +202,8 @@ func (l *Line) Tokens() token.Tokens {
 }
 
 // Token returns the [*token.Token] at the given index. The token belongs
-// to the line, so treat it as read-only.
-// Token panics if idx is out of range.
+// to the line, so treat it as read-only. Token panics if idx is out of
+// range.
 func (l *Line) Token(idx int) *token.Token {
 	return l.segments[idx].Part()
 }
@@ -241,21 +241,21 @@ func (l *Line) TokenAt(col int) *token.Token {
 	return l.segments.SourceTokenAt(col)
 }
 
-// TokenSpan returns the columns tk occupies on this [Line]. The token can be
-// a lexer token, one of the per-line parts from [Line.Tokens], or a copy of
-// either. Any token on this line with tk's type, value, origin, and
-// position matches, even one from the other revision of a diff, which
+// TokenSpan returns the columns tk occupies on this [Line]. The token can
+// be a lexer token, one of the per-line parts from [Line.Tokens], or a
+// copy of either. Any token on this line with tk's type, value, origin,
+// and position matches, even one from the other revision of a diff, which
 // [Lines.TokenRanges] skips. The second result is false when tk is nil or
 // does not have a part on this line.
 func (l *Line) TokenSpan(tk *token.Token) (position.Span, bool) {
 	return l.span(tk, wholeSpan)
 }
 
-// ContentSpan returns the columns of tk's content on this [Line], excluding
-// leading and trailing spaces and tabs. The span is empty when tk holds only
-// spaces and tabs on this line. The token can be a lexer token or one of the
-// per-line parts, as for [Line.TokenSpan]. The second result is false when
-// tk is nil or does not have a part on this line.
+// ContentSpan returns the columns of tk's content on this [Line],
+// excluding leading and trailing spaces and tabs. The span is empty when
+// tk holds only spaces and tabs on this line. The token can be a lexer
+// token or one of the per-line parts, as for [Line.TokenSpan]. The second
+// result is false when tk is nil or does not have a part on this line.
 func (l *Line) ContentSpan(tk *token.Token) (position.Span, bool) {
 	return l.span(tk, segment.Segment.ContentSpan)
 }
@@ -316,8 +316,8 @@ func (l *Line) find(
 	return sp, found, false
 }
 
-// spanOnLine returns the columns that span picks within seg, offset to
-// the line of seg.
+// spanOnLine returns the columns that span picks within seg, offset to the
+// line of seg.
 func spanOnLine(seg segment.Segment, span func(segment.Segment) position.Span) position.Span {
 	col, in := seg.Start(), span(seg)
 

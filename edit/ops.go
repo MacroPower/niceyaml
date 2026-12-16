@@ -27,8 +27,8 @@ type KeyValue interface {
 }
 
 // SetKey renames the key of the entry to key. The value and its comments
-// stay in place. SetKey fails with [ErrUsage] on a sequence item and on the
-// root of the document, because neither has a key.
+// stay in place. SetKey fails with [ErrUsage] on a sequence item and on
+// the root of the document, because neither has a key.
 //
 // A string key keeps the quotes of the old key. A decode then reads the
 // key that SetKey writes as the string key. So SetKey quotes a key that a
@@ -40,8 +40,8 @@ type KeyValue interface {
 //
 // A key of another kind than a string takes the text that go-yaml's
 // encoder writes for its value as a key of a map. That encode runs no
-// marshaler, including those of [WithMarshalers], so SetKey(404) writes the
-// plain key 404 under a marshaler that writes each int as a string.
+// marshaler, including those of [WithMarshalers], so SetKey(404) writes
+// the plain key 404 under a marshaler that writes each int as a string.
 // SetKey(true) writes true. A path selects the entry by that text. SetKey
 // leaves the text as it is when the old key is a plain scalar of that text
 // and a path by that text selects the entry already. Every other old key
@@ -57,16 +57,16 @@ type KeyValue interface {
 // the root of an empty document and at a path that ends in an index, as at
 // any root or item.
 //
-// The parse of a Source refuses two keys of one mapping that a decode reads
-// under one name. SetKey fails when the new key has the text of another key
-// of its mapping. The problem binds at the key that the call renames, where
-// the package documentation places an error at a renamed key. It does not
-// match [ErrEngine], and a detail binds at the other key. Under
-// [niceyaml.WithAllowDuplicateKeys], such a rename fails with
-// [ErrUnsupported], as [ConstructRepeatedKey] names it. Without the option,
-// a rename to a key that its mapping repeats fails in the same way. Such a
-// mapping holds two keys of one text that a decode names apart, such as ~
-// and "~".
+// The parse of a Source refuses two keys of one mapping that a decode
+// reads under one name. SetKey fails when the new key has the text of
+// another key of its mapping. The problem binds at the key that the call
+// renames, where the package documentation places an error at a renamed
+// key. It does not match [ErrEngine], and a detail binds at the other key.
+// Under [niceyaml.WithAllowDuplicateKeys], such a rename fails with
+// [ErrUnsupported], as [ConstructRepeatedKey] names it. Without the
+// option, a rename to a key that its mapping repeats fails in the same
+// way. Such a mapping holds two keys of one text that a decode names
+// apart, such as ~ and "~".
 //
 // A key of the mapping that a decode reads as another value than its text,
 // such as 3.10, changes these failures. A rename of that key fails with
@@ -82,9 +82,10 @@ type KeyValue interface {
 //
 // A rename in a mapping with a `<<` merge key that hides or reveals a
 // merged entry fails with ErrUnsupported too, as the package documentation
-// describes. A reference document of [niceyaml.WithReferences] that a merge
-// key of the mapping reads decides which names the mapping reads. A rename
-// there fails with a problem that matches [paths.ErrReferenceAlias].
+// describes. A reference document of [niceyaml.WithReferences] that a
+// merge key of the mapping reads decides which names the mapping reads. A
+// rename there fails with a problem that matches
+// [paths.ErrReferenceAlias].
 func (n *Node) SetKey[K KeyValue](key K) error {
 	k := newKeyArg(reflect.ValueOf(key))
 	c := n.d.modelStart(n, fmt.Sprintf("renames %s to %s", n.path, k.shown()), false)
@@ -128,11 +129,11 @@ var basicKinds = map[reflect.Kind]reflect.Type{
 }
 
 // newKeyArg returns the key of a SetKey whose argument is v, a [KeyValue].
-// A typed key takes the text that go-yaml's encoder writes for its value as
-// the key of a map. The parse of niceyaml of that text must take it, and
-// the message of a refusal names the reader that refuses it, as [refuser]
-// names it. The parse must read back the kind of the value, as [readsBack]
-// checks for a Set.
+// A typed key takes the text that go-yaml's encoder writes for its value
+// as the key of a map. The parse of niceyaml of that text must take it,
+// and the message of a refusal names the reader that refuses it, as
+// [refuser] names it. The parse must read back the kind of the value, as
+// [readsBack] checks for a Set.
 //
 //nolint:contextcheck // The encode of a basic value runs no marshaler, so it reads no context.
 func newKeyArg(v reflect.Value) keyArg {
@@ -194,8 +195,8 @@ func newKeyArg(v reflect.Value) keyArg {
 	return k
 }
 
-// shown returns the words that name k in a message. A string takes
-// quotes, and a typed key shows its text, such as 404.
+// shown returns the words that name k in a message. A string takes quotes,
+// and a typed key shows its text, such as 404.
 func (k keyArg) shown() string {
 	if k.typed {
 		return cut(k.name)
@@ -219,8 +220,8 @@ func (n *Node) setKey(c *modelCall, k keyArg) (renaming, error) {
 		return kept, err
 	}
 
-	// The path decides these problems whatever the text holds, so they come
-	// first, also for a place that does not hold a value.
+	// The path decides these problems whatever the text holds, so they
+	// come first, also for a place that does not hold a value.
 	switch {
 	case p.root:
 		return kept, d.failAs(ErrUsage, n, "%s renames the root of the document, which has no key", d.subject())
@@ -228,8 +229,8 @@ func (n *Node) setKey(c *modelCall, k keyArg) (renaming, error) {
 		return kept, d.failAs(ErrUsage, n, "%s renames this item, but an item of a sequence has no key", d.subject())
 	}
 
-	// The text lacks the place, so the rename does nothing, unless a step of
-	// the path reaches a zone of the Apply.
+	// The text lacks the place, so the rename does nothing, unless a step
+	// of the path reaches a zone of the Apply.
 	if !p.exists {
 		return kept, n.stepProblem()
 	}
@@ -295,7 +296,8 @@ func (n *Node) setKey(c *modelCall, k keyArg) (renaming, error) {
 	}
 
 	// The key comes from the program, so its problem comes after the zones
-	// of the text, as the problem of a key in the YAML of a Set value does.
+	// of the text, as the problem of a key in the YAML of a Set value
+	// does.
 	if k.odd != nil {
 		return kept, d.typedKeyRefusal(p.entry, k.odd, named)
 	}
@@ -315,9 +317,9 @@ func (n *Node) setKey(c *modelCall, k keyArg) (renaming, error) {
 	// PathAt gives a path that ends in `~` for a key, and so does the note
 	// of a key that an earlier call renamed. The note of a key that a move
 	// wrote holds the path of the moved value, so a value that the user
-	// wrote under a key gets the `~` of that key. An item of the user's text
-	// does not have a key, and the note of a created value names the value
-	// that holds it, so both keep their path.
+	// wrote under a key gets the `~` of that key. An item of the user's
+	// text does not have a key, and the note of a created value names the
+	// value that holds it, so both keep their path.
 	note := d.keptNote(ks.start, ks.end)
 	if last, ok := note.path.Last(); note.hasPath && note.detail == "" && ok && last.Kind == paths.SelectorChild {
 		note.path = note.path.Key()
@@ -343,10 +345,10 @@ func (n *Node) setKey(c *modelCall, k keyArg) (renaming, error) {
 	return r, nil
 }
 
-// typedKeyRefusal returns the problem of a rename of the entry e that named
-// names to a typed key, which a decode reads as another value than its
-// text, as odd tells. The problem binds at the key of e, and InValue is
-// true.
+// typedKeyRefusal returns the problem of a rename of the entry e that
+// named names to a typed key, which a decode reads as another value than
+// its text, as odd tells. The problem binds at the key of e, and InValue
+// is true.
 func (d *Doc) typedKeyRefusal(e *ast.MappingValueNode, odd *oddKey, named string) error {
 	in := instance{
 		construct: ConstructKeyText,
@@ -362,13 +364,13 @@ func (d *Doc) typedKeyRefusal(e *ast.MappingValueNode, odd *oddKey, named string
 
 // keeps reports whether a rename of p, an entry, to k leaves the text as
 // it is. It does so when the key of p has the name of k and a path by that
-// name selects p, as p reads it with [Doc.resolveFrom]. The name of the key
-// is its text as a path names it, as [keyOf] gives it. So keeps does not
-// compare the value that a decode gives the key. A typed key keeps only a
-// plain scalar whose text is its name. A decode
-// into a map names the key null by its text, though it reads the key as
-// the null value. That value is no string, so a rename never keeps a key
-// that [Doc.oddKey] reads as another value than its text.
+// name selects p, as p reads it with [Doc.resolveFrom]. The name of the
+// key is its text as a path names it, as [keyOf] gives it. So keeps does
+// not compare the value that a decode gives the key. A typed key keeps
+// only a plain scalar whose text is its name. A decode into a map names
+// the key null by its text, though it reads the key as the null value.
+// That value is no string, so a rename never keeps a key that [Doc.oddKey]
+// reads as another value than its text.
 func (d *Doc) keeps(p *place, k keyArg) bool {
 	key := k.name
 	old := plainKey(p.entry)
@@ -461,14 +463,14 @@ func (d *Doc) ownRepeat(h *Node, v *value, origin int) error {
 		niceyaml.WithDetails(details...))
 }
 
-// parsedRepeat returns the problem of c, a rename in the mapping m to a key
-// that r.other, another entry of m in the model of x, reads already. The
-// parse of the Source refuses a mapping that repeats a key, so the rename
-// fails as [Doc.repeatProblem] tells, at the path at. A rename to the text
-// of a key of m that reads as another value than its text reaches the zone
-// of that key first, as [Doc.reachProblem] tells. The model reads such a
-// rename as a repeat only when a decode into a map names the key by its
-// text, as it names the key null.
+// parsedRepeat returns the problem of c, a rename in the mapping m to a
+// key that r.other, another entry of m in the model of x, reads already.
+// The parse of the Source refuses a mapping that repeats a key, so the
+// rename fails as [Doc.repeatProblem] tells, at the path at. A rename to
+// the text of a key of m that reads as another value than its text reaches
+// the zone of that key first, as [Doc.reachProblem] tells. The model reads
+// such a rename as a repeat only when a decode into a map names the key by
+// its text, as it names the key null.
 func (d *Doc) parsedRepeat(x *model, r repeated, c reachCall, m ast.Node, at paths.Path) error {
 	entries, _ := readEntries(m)
 
@@ -488,13 +490,13 @@ func (d *Doc) parsedRepeat(x *model, r repeated, c reachCall, m ast.Node, at pat
 }
 
 // repeatProblem returns the problem of the call of rec, as [model.repeat]
-// finds it in r. The call makes w, an entry of the model whose key the call
-// writes, read the key of other, another entry of its mapping. The problem
-// binds at the key of the entry of the text that pairs with w, under the
-// path of the key, as [Doc.keyPlace] places it. That key is a renamed key,
-// a moved key, or a key that the call created. The detail of the problem
-// binds at the key of other. Without such an entry, the problem binds at
-// the path at.
+// finds it in r. The call makes w, an entry of the model whose key the
+// call writes, read the key of other, another entry of its mapping. The
+// problem binds at the key of the entry of the text that pairs with w,
+// under the path of the key, as [Doc.keyPlace] places it. That key is a
+// renamed key, a moved key, or a key that the call created. The detail of
+// the problem binds at the key of other. Without such an entry, the
+// problem binds at the path at.
 func (d *Doc) repeatProblem(x *model, r repeated, rec editRecord, at paths.Path) error {
 	w, other := r.w, r.other
 
@@ -567,9 +569,9 @@ func (d *Doc) keptNote(start, end int) note {
 	n := note{at: rng, located: true}
 
 	// The lexer bundles the spaces after the text of a token into the
-	// token, and [niceyaml.Node.PathAt] reports false in them. The start of
-	// the token gives the path there, such as the path of an empty value
-	// for a byte past its ":".
+	// token, and [niceyaml.Node.PathAt] reports false in them. The start
+	// of the token gives the path there, such as the path of an empty
+	// value for a byte past its ":".
 	at := rng.Start
 	if tk := d.user.Source().Lines().TokenAt(at); tk != nil && tk.Position != nil {
 		at = position.NewFromToken(tk)
@@ -634,9 +636,9 @@ func WithReason(reason string) RemoveOption {
 // or "[]" keeps it in flow style, as in "- &x {}". A root whose anchor or
 // tag has a line of its own takes the block lines below that line.
 //
-// Remove fails with [ErrUnsupported] when an alias outside the entry or the
-// item reads an anchor inside it, as [ConstructAliasCopy] names it. The
-// engine does not write a copy of the value at the alias, so a program
+// Remove fails with [ErrUnsupported] when an alias outside the entry or
+// the item reads an anchor inside it, as [ConstructAliasCopy] names it.
+// The engine does not write a copy of the value at the alias, so a program
 // removes the aliases first, as the package documentation describes. A
 // Remove of an entry of a mapping fails with a problem that matches
 // [paths.ErrReferenceAlias] when a reference document of
@@ -702,8 +704,9 @@ func (d *Doc) removeRun(run []*Node, reason string) error {
 		}
 
 		// The text lacks the place, so the removal does nothing, unless a
-		// step of the path reaches a zone of the Apply. The root of an empty
-		// document holds no value either, but the removal of a root fails.
+		// step of the path reaches a zone of the Apply. The root of an
+		// empty document holds no value either, but the removal of a root
+		// fails.
 		if !p.exists && !p.root {
 			return n.stepProblem()
 		}
@@ -849,15 +852,16 @@ func (d *Doc) recordRemoval(fallback paths.Path, p *place, reason string) {
 
 	end := d.valueEnd(p)
 
-	// The removal binds at the key or the "-" of the value, or at the first
-	// byte of an item of a flow sequence. When an edit wrote that byte with
-	// a note of its own, as for a key that Move created, the removal binds
-	// at the first text of the user in the value. The first byte of a value
-	// that an edit wrote can hold the note of the key, the "-", or the item
-	// that held the value, as [Doc.heldAt] finds it. The removal then binds
-	// at that byte. So does a first byte that an edit wrote with the origin
-	// of a byte of the user, such as the bracket or the null that a write
-	// in flow style gives the origin of the "-" or the alias of the item.
+	// The removal binds at the key or the "-" of the value, or at the
+	// first byte of an item of a flow sequence. When an edit wrote that
+	// byte with a note of its own, as for a key that Move created, the
+	// removal binds at the first text of the user in the value. The first
+	// byte of a value that an edit wrote can hold the note of the key, the
+	// "-", or the item that held the value, as [Doc.heldAt] finds it. The
+	// removal then binds at that byte. So does a first byte that an edit
+	// wrote with the origin of a byte of the user, such as the bracket or
+	// the null that a write in flow style gives the origin of the "-" or
+	// the alias of the item.
 	at := -1
 
 	for i := start; i < end && i < len(d.origin); i++ {
@@ -895,15 +899,15 @@ func (d *Doc) removalAt(fallback paths.Path, p *place, off, start int, reason st
 	switch last, _ := path.Last(); last.Kind {
 	case paths.SelectorIndex:
 		// An item runs from its "-" through its value, as the user's text
-		// holds them. A move into a flow sequence leaves no "-" of a scalar
-		// item in the current text, so the range starts at the "-" of the
-		// user's text. The range ends where the user's text of the value
-		// ends. An edit inside the value that took some of its text or
-		// moved other text into it does not change that end. An item of a
-		// flow sequence starts where the user's text of its value starts.
-		// For a mapping that the user wrote without braces, that start
-		// comes before the tag, the anchor, or the "?" of its first key.
-		// The "{" that a move gives such a mapping binds at that key.
+		// holds them. A move into a flow sequence leaves no "-" of a
+		// scalar item in the current text, so the range starts at the "-"
+		// of the user's text. The range ends where the user's text of the
+		// value ends. An edit inside the value that took some of its text
+		// or moved other text into it does not change that end. An item of
+		// a flow sequence starts where the user's text of its value
+		// starts. For a mapping that the user wrote without braces, that
+		// start comes before the tag, the anchor, or the "?" of its first
+		// key. The "{" that a move gives such a mapping binds at that key.
 		r.Item = true
 
 		span, spanned := d.userSpan(path)
@@ -1113,8 +1117,8 @@ func (d *Doc) userValue(path paths.Path) (ast.Node, bool) {
 
 // removePlaces removes the entries or the items of places, which one
 // collection holds in the order of the text, with one parse. It returns
-// the problem of the parse of the text without them, which leaves the
-// text as it was.
+// the problem of the parse of the text without them, which leaves the text
+// as it was.
 func (d *Doc) removePlaces(places []*place) error {
 	index, ok := d.indexes(places)
 	if !ok {
@@ -1139,9 +1143,9 @@ type cutRun struct {
 
 // blockRuns returns the runs of places, entries or items of a block
 // collection in the order of the text, at the indexes index. Two of them
-// share a run when they follow each other and only blank lines lie
-// between their lines, as [Doc.blockRegion] finds them. Other lines, such
-// as a comment that belongs to neither, split the run, so they stay.
+// share a run when they follow each other and only blank lines lie between
+// their lines, as [Doc.blockRegion] finds them. Other lines, such as a
+// comment that belongs to neither, split the run, so they stay.
 func (d *Doc) blockRuns(places []*place, index []int) []cutRun {
 	var runs []cutRun
 
@@ -1272,9 +1276,8 @@ func (d *Doc) blockCut(r region) edit {
 // with them, as [Doc.blankCut] finds them. A cut of the last lines of the
 // text leaves the text ending as the text of the user ends. When that text
 // lacks a final newline, as [Doc.userBare] tells, the line before the cut
-// loses its line break. A
-// block scalar that needs that line break takes one back, as
-// [Doc.keepStrings] writes it.
+// loses its line break. A block scalar that needs that line break takes
+// one back, as [Doc.keepStrings] writes it.
 func (d *Doc) lineCut(r region) (int, int) {
 	start, end := d.blankCut(r)
 
@@ -1382,14 +1385,14 @@ func (d *Doc) blankCut(r region) (int, int) {
 }
 
 // emptiedNote returns the note of the "{}" or "[]" that a removal writes
-// for a collection that it empties. The text stands for the collection,
-// so an error there binds where an error at the collection binds. Holder
-// is the entry or the item that holds the collection, and the note binds
-// at its key or its "-", under the path of the collection. An item of a
-// flow sequence has neither, so the note binds at the item. For a nil
-// holder, the collection is the root, which binds at its first key or
-// item in the user's text. A key that an edit created gives its note, so
-// an error there names that edit.
+// for a collection that it empties. The text stands for the collection, so
+// an error there binds where an error at the collection binds. Holder is
+// the entry or the item that holds the collection, and the note binds at
+// its key or its "-", under the path of the collection. An item of a flow
+// sequence has neither, so the note binds at the item. For a nil holder,
+// the collection is the root, which binds at its first key or item in the
+// user's text. A key that an edit created gives its note, so an error
+// there names that edit.
 func (d *Doc) emptiedNote(holder *place) note {
 	if holder == nil {
 		s, ok := d.userRootSite()
@@ -1421,8 +1424,8 @@ func (d *Doc) emptiedNote(holder *place) note {
 	return n
 }
 
-// holderOf returns the entry or the item whose value is node, a
-// collection of the current text, under its anchors and tags.
+// holderOf returns the entry or the item whose value is node, a collection
+// of the current text, under its anchors and tags.
 func (d *Doc) holderOf(node ast.Node) (*place, bool) {
 	up := d.ancestors(node)
 	value := node
@@ -1543,8 +1546,8 @@ func (d *Doc) contentAfter(line int) bool {
 	return false
 }
 
-// contentBefore reports whether a line before line holds content: any
-// text other than spaces, a "---" document header, and a directive.
+// contentBefore reports whether a line before line holds content: any text
+// other than spaces, a "---" document header, and a directive.
 func (d *Doc) contentBefore(line int) bool {
 	for l := line - 1; l >= 0; l-- {
 		text := strings.TrimSpace(d.lineText(l))
@@ -1556,8 +1559,8 @@ func (d *Doc) contentBefore(line int) bool {
 	return false
 }
 
-// isHeader reports whether text, a line without the spaces around it, is
-// a "---" document header or a directive.
+// isHeader reports whether text, a line without the spaces around it, is a
+// "---" document header or a directive.
 func isHeader(text string) bool {
 	return text == headerMarker || strings.HasPrefix(text, headerMarker+" ") || strings.HasPrefix(text, "%")
 }
@@ -1704,9 +1707,9 @@ func (d *Doc) removeFlow(places []*place, index []int) error {
 // the comma after it, or the comma before it for the last one. A comment
 // can come between the text and the comma. When the comma comes before p,
 // a comment between that comma and p belongs to the entry or the item
-// before p. That comment stays, so the comma takes an edit of its own.
-// The second result is the start of the comment that goes with p, or -1
-// for none.
+// before p. That comment stays, so the comma takes an edit of its own. The
+// second result is the start of the comment that goes with p, or -1 for
+// none.
 func (d *Doc) flowCuts(p *place, start, end int) ([]edit, int) {
 	itemEnd := end
 
@@ -1831,9 +1834,9 @@ func (d *Doc) flowCut(start, end int) edit {
 // cutBefore returns the edit that deletes the bytes [start, end) of a flow
 // collection. A "#" starts a comment only after a space, a tab, or the
 // start of its line. So when a "#" follows those bytes and other text
-// comes right before them, a space stays in their place. It is the last
-// of the bytes when they end in one. Without it, the comment becomes part
-// of a plain scalar or an alias before it.
+// comes right before them, a space stays in their place. It is the last of
+// the bytes when they end in one. Without it, the comment becomes part of
+// a plain scalar or an alias before it.
 func (d *Doc) cutBefore(start, end int) edit {
 	cut := edit{start: start, end: end}
 
@@ -1852,8 +1855,8 @@ func (d *Doc) cutBefore(start, end int) edit {
 	return cut
 }
 
-// bug returns the problem of an edit whose text the engine cannot
-// parse, which shows a bug in the engine.
+// bug returns the problem of an edit whose text the engine cannot parse,
+// which shows a bug in the engine.
 func (d *Doc) bug(h *Node, err error) error {
 	at, err := d.refusedCall(err)
 	if at != nil {
@@ -1905,8 +1908,8 @@ func (d *Doc) refusedCall(err error) ([]niceyaml.ErrorOption, error) {
 		return nil, fmt.Errorf("%s %s, and %w", d.subject(), d.callNamed, err)
 	}
 
-	// The problem takes the place of the refusal, so it holds the message of
-	// the refusal without its place.
+	// The problem takes the place of the refusal, so it holds the message
+	// of the refusal without its place.
 	refused := &callRefusalError{
 		msg: fmt.Sprintf("%s %s, and %s", d.subject(), d.callNamed,
 			strings.Replace(err.Error(), b.Error(), b.Unwrap().Error(), 1)),
@@ -1939,8 +1942,8 @@ func (d *Doc) refusedCall(err error) ([]niceyaml.ErrorOption, error) {
 }
 
 // callRefusalError is the refusal of the parser of niceyaml of the text
-// that the call running wrote, as [Doc.refusedCall] gives it, with what the
-// user can write so that the parser takes the text, or "".
+// that the call running wrote, as [Doc.refusedCall] gives it, with what
+// the user can write so that the parser takes the text, or "".
 type callRefusalError struct {
 	msg, fix string
 }
@@ -2014,9 +2017,9 @@ func (d *Doc) engineIn(path paths.Path, err error) (error, bool) {
 	return d.bindOwn(d.engineProblem(err, opts...)), true
 }
 
-// engineOpts returns the options that bind a problem at the place of path in
-// the current text, as [Doc.engineIn] binds it. It reports false when the
-// current text does not hold path.
+// engineOpts returns the options that bind a problem at the place of path
+// in the current text, as [Doc.engineIn] binds it. It reports false when
+// the current text does not hold path.
 func (d *Doc) engineOpts(path paths.Path) ([]niceyaml.ErrorOption, bool) {
 	opts := []niceyaml.ErrorOption{niceyaml.AtPath(path)}
 
@@ -2033,8 +2036,8 @@ func (d *Doc) engineOpts(path paths.Path) ([]niceyaml.ErrorOption, bool) {
 		return nil, false
 	}
 
-	// An empty value has no range, so the problem binds past the ":" of its
-	// key or past its "-", as an error at the value binds.
+	// An empty value has no range, so the problem binds past the ":" of
+	// its key or past its "-", as an error at the value binds.
 	rs, err := d.node.Ranges(path)
 
 	held = err == nil
@@ -2055,10 +2058,10 @@ func (d *Doc) engineOpts(path paths.Path) ([]niceyaml.ErrorOption, bool) {
 // there binds at the "-" of that item. A first item that holds a
 // collection binds at the first token of the collection under its anchors
 // and tags. That token is the first "-" of a block sequence, or the "{" or
-// the "[" of a flow collection. Ranges gives the "{" or the "[" of a flow root, so an
-// error there binds past it, at the key of the first entry or at the first
-// item. Each of those comes from the syntax tree, so a later entry that
-// repeats the first key does not take its place.
+// the "[" of a flow collection. Ranges gives the "{" or the "[" of a flow
+// root, so an error there binds past it, at the key of the first entry or
+// at the first item. Each of those comes from the syntax tree, so a later
+// entry that repeats the first key does not take its place.
 func rootRange(doc *niceyaml.Node) (position.Range, bool) {
 	var first *token.Token
 
@@ -2123,8 +2126,8 @@ func rootRange(doc *niceyaml.Node) (position.Range, bool) {
 // place that opts give. The problem has the message of err and matches
 // [ErrEngine]. Its detail asks the user to report the problem, unless err
 // holds a [*misreadError] of the user's text, a [*callRefusalError] with a
-// fix, or a [*marshalerError], whose fix the detail gives. The details that
-// opts give come after it.
+// fix, or a [*marshalerError], whose fix the detail gives. The details
+// that opts give come after it.
 func (d *Doc) engineProblem(err error, opts ...niceyaml.ErrorOption) error {
 	// A misread of go-yaml in the user's text is no bug, and the user can
 	// rewrite the text as the misread tells.

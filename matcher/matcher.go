@@ -24,10 +24,10 @@ import (
 // [Described], and [Func] for implementations.
 type Matcher interface {
 	// Match reports whether the document satisfies the matcher. Match
-	// returns an error only when it cannot decide, such as when its context
-	// ended or when an alias in the document leaves its path unresolved.
-	// For a document that does not match, Match returns false and a nil
-	// error.
+	// returns an error only when it cannot decide, such as when its
+	// context ended or when an alias in the document leaves its path
+	// unresolved. For a document that does not match, Match returns false
+	// and a nil error.
 	Match(ctx context.Context, doc *niceyaml.Node) (bool, error)
 }
 
@@ -65,8 +65,8 @@ func (f Func) Match(ctx context.Context, doc *niceyaml.Node) (bool, error) {
 
 // Describer describes the documents that a [Matcher] accepts.
 //
-// [All], [Any], and [Not] read the descriptions of their matchers to
-// build their own. Of the APIs outside this package that take a Matcher, only
+// [All], [Any], and [Not] read the descriptions of their matchers to build
+// their own. Of the APIs outside this package that take a Matcher, only
 // [go.jacobcolvin.com/niceyaml/schema.When] reads its description. It
 // gives the description as the reason of each decline, so the error of a
 // [go.jacobcolvin.com/niceyaml/schema.Registry] that no resolver applies
@@ -77,9 +77,9 @@ func (f Func) Match(ctx context.Context, doc *niceyaml.Node) (bool, error) {
 // See [Content] for an implementation.
 type Describer interface {
 	// Describe returns the condition that each document the Matcher
-	// accepts meets, as a clause in the present tense such as
-	// `$.kind is "Deployment"`. It returns "" for a Matcher that does not
-	// have a description.
+	// accepts meets, as a clause in the present tense such as `$.kind is
+	// "Deployment"`. It returns "" for a Matcher that does not have a
+	// description.
 	Describe() string
 }
 
@@ -97,8 +97,8 @@ func describe(m Matcher) string {
 // describeJoined returns the descriptions of matchers joined by
 // conjunction, such as " and ". It puts the description of a child in
 // parentheses when that child joins two or more descriptions of its own
-// and stands beside another child. It returns "" when matchers is empty
-// or when a child does not have a description.
+// and stands beside another child. It returns "" when matchers is empty or
+// when a child does not have a description.
 func describeJoined(matchers []Matcher, conjunction string) string {
 	if len(matchers) == 0 {
 		return ""
@@ -123,9 +123,9 @@ func describeJoined(matchers []Matcher, conjunction string) string {
 }
 
 // joins reports whether the description of m joins two or more
-// descriptions, as that of an [All] or an [Any] with two or more
-// matchers does. An All or Any with one matcher describes itself as that
-// matcher does.
+// descriptions, as that of an [All] or an [Any] with two or more matchers
+// does. An All or Any with one matcher describes itself as that matcher
+// does.
 func joins(m Matcher) bool {
 	var children []Matcher
 

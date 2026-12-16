@@ -27,10 +27,10 @@ var (
 	// each value of these types starts from the same defaults wherever the
 	// program decodes it.
 	rules = []niceyaml.TypeRule{
-		// The decode builds each field of a config from the defaults of its
-		// own type, and then this function runs. The function of the parent
-		// thus decides each value it writes, so the kitchen printer listens
-		// on 9101 and every other printer listens on 9100.
+		// The decode builds each field of a config from the defaults of
+		// its own type, and then this function runs. The function of the
+		// parent thus decides each value it writes, so the kitchen printer
+		// listens on 9101 and every other printer listens on 9100.
 		niceyaml.TypeDefaults(func(c *config) {
 			c.Cafe.Seats = 20
 			c.Kitchen.Port = 9101
@@ -112,10 +112,11 @@ func main() {
 	fmt.Println("\nStart DecodeInto from the defaults:")
 
 	// DecodeInto starts from the value that the caller passes, so a zero
-	// config keeps the seats, wifi, and kitchen port at zero. Each menu item
-	// and printer that the decode creates still starts from its defaults.
-	// Source.Defaults returns the value that Decode starts from with the
-	// same options, and DecodeInto from that value matches Decode.
+	// config keeps the seats, wifi, and kitchen port at zero. Each menu
+	// item and printer that the decode creates still starts from its
+	// defaults. Source.Defaults returns the value that Decode starts from
+	// with the same options, and DecodeInto from that value matches
+	// Decode.
 	starts := []struct {
 		name string
 		cfg  config
@@ -145,9 +146,9 @@ func main() {
 
 	fmt.Println("\nLabel each problem:")
 
-	// A labeled problem matches ErrDecode and a label such as ErrWrongKind.
-	// A program thus distinguishes the kinds without the error types of
-	// go-yaml.
+	// A labeled problem matches ErrDecode and a label such as
+	// ErrWrongKind. A program thus distinguishes the kinds without the
+	// error types of go-yaml.
 	for problem := range niceyaml.Problems(err) {
 		path, _ := problem.Path()
 		fmt.Printf("%-24s %s\n", path, label(problem.Err))
@@ -155,10 +156,10 @@ func main() {
 
 	fmt.Println("\nDecode one value of each document:")
 
-	// DecodeIfPresent decodes the value at one path, so it reads the wifi of
-	// the second document although the whole document does not decode. The
-	// caller fills the variable with its default, and DecodeIfPresent keeps
-	// that default when the path selects nothing.
+	// DecodeIfPresent decodes the value at one path, so it reads the wifi
+	// of the second document although the whole document does not decode.
+	// The caller fills the variable with its default, and DecodeIfPresent
+	// keeps that default when the path selects nothing.
 	wifiPath := paths.Doc().Child("wifi")
 
 	for _, doc := range docs {
@@ -193,12 +194,13 @@ func main() {
 
 	// The check servesFika returns an error that is not bound to a source,
 	// and menuNode.Bind binds it to the menu. Bind resolves each `@` path
-	// from the menu, and the bound error names the `$` path from the root of
-	// the document.
+	// from the menu, and the bound error names the `$` path from the root
+	// of the document.
 	lipgloss.Println(p.PrintError(menuNode.Bind(servesFika(menu))))
 }
 
-// servesFika rejects a menu that does not sell Kanelbulle, which a fika needs.
+// servesFika rejects a menu that does not sell Kanelbulle, which a fika
+// needs.
 func servesFika(menu []item) error {
 	i := slices.IndexFunc(menu, func(it item) bool { return it.Item == "Kanelbulle" })
 	switch {
@@ -215,7 +217,8 @@ func servesFika(menu []item) error {
 
 // label names the kind of a decode problem.
 func label(err error) string {
-	// Every labeled problem also matches ErrDecode, so that case comes last.
+	// Every labeled problem also matches ErrDecode, so that case comes
+	// last.
 	switch {
 	case errors.Is(err, niceyaml.ErrWrongKind):
 		return "wrong kind"

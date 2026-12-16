@@ -17,7 +17,8 @@ const (
 	SelectorChild SelectorKind = iota + 1
 	// SelectorIndex is the `[n]` selector, which [Path.Index] appends.
 	SelectorIndex
-	// SelectorChildAll is the `.*` selector, which [Path.ChildAll] appends.
+	// SelectorChildAll is the `.*` selector, which [Path.ChildAll]
+	// appends.
 	SelectorChildAll
 	// SelectorIndexAll is the `[*]` selector, which [Path.IndexAll]
 	// appends.
@@ -32,10 +33,10 @@ const (
 	SelectorKey
 )
 
-// String returns the name of the kind in kebab case: "child",
-// "index", "child-all", "index-all", "recursive", "recursive-all", or
-// "key". It returns "SelectorKind(n)" for any other value n, such as the
-// kind of the zero [Selector].
+// String returns the name of the kind in kebab case: "child", "index",
+// "child-all", "index-all", "recursive", "recursive-all", or "key". It
+// returns "SelectorKind(n)" for any other value n, such as the kind of the
+// zero [Selector].
 func (k SelectorKind) String() string {
 	switch k {
 	case SelectorChild:
@@ -58,9 +59,9 @@ func (k SelectorKind) String() string {
 }
 
 // Selector is one selector of a [Path], as [Path.Selectors] and
-// [Path.Last] give it. Kind says which selector it is. Name holds the
-// name of a selector of kind [SelectorChild] or [SelectorRecursive], and
-// Index holds the index of one of kind [SelectorIndex].
+// [Path.Last] give it. Kind says which selector it is. Name holds the name
+// of a selector of kind [SelectorChild] or [SelectorRecursive], and Index
+// holds the index of one of kind [SelectorIndex].
 //
 // Name is the text that the selector matches a key by. That text can
 // differ from the way the source spells the key. A path that a caller
@@ -68,21 +69,20 @@ func (k SelectorKind) String() string {
 // thus holds the name 16 whether or not a key of the document spells it
 // that way.
 //
-// A path that the library resolves holds the text that
-// [Resolver.KeyName] gives each key. The path of a [Match] is such a
-// path, and so is the path of a Node from
-// [go.jacobcolvin.com/niceyaml.Node.Nodes]. That text is the source text
-// of a scalar that is not a string, such as 0x10, True, or ~. For a
-// string, it is the unquoted and unescaped text. For an alias key, it is
-// the text of the content of its anchor.
+// A path that the library resolves holds the text that [Resolver.KeyName]
+// gives each key. The path of a [Match] is such a path, and so is the path
+// of a Node from [go.jacobcolvin.com/niceyaml.Node.Nodes]. That text is
+// the source text of a scalar that is not a string, such as 0x10, True, or
+// ~. For a string, it is the unquoted and unescaped text. For an alias
+// key, it is the text of the content of its anchor.
 //
-// A JSON Pointer built from the names thus spells a key as the YAML
-// source does. That spelling can differ from the key that the JSON form
-// of the document holds. The key 0x10 gives /ports/0x10, but JSON holds
-// the key 16. [go.jacobcolvin.com/niceyaml.AtData] locates an error by the
+// A JSON Pointer built from the names thus spells a key as the YAML source
+// does. That spelling can differ from the key that the JSON form of the
+// document holds. The key 0x10 gives /ports/0x10, but JSON holds the
+// key 16. [go.jacobcolvin.com/niceyaml.AtData] locates an error by the
 // names of decoded data instead, and
-// [go.jacobcolvin.com/niceyaml.Node.DataLocator] maps those names to a path
-// of the document.
+// [go.jacobcolvin.com/niceyaml.Node.DataLocator] maps those names to a
+// path of the document.
 type Selector struct {
 	Name  string
 	Index int
@@ -104,10 +104,10 @@ func (s Selector) String() string {
 	return seg.String()
 }
 
-// segment returns the internal form of s, and reports false for a
-// selector of an unknown kind. It keeps Name and Index only for the kinds
-// that hold them, so two selectors of a kind without a name or an index
-// give equal segments.
+// segment returns the internal form of s, and reports false for a selector
+// of an unknown kind. It keeps Name and Index only for the kinds that hold
+// them, so two selectors of a kind without a name or an index give equal
+// segments.
 func (s Selector) segment() (segment, bool) {
 	switch s.Kind {
 	case SelectorChild:
@@ -129,8 +129,8 @@ func (s Selector) segment() (segment, bool) {
 	}
 }
 
-// selector returns the exported form of s. It sets Name and Index only
-// for the kinds that hold them.
+// selector returns the exported form of s. It sets Name and Index only for
+// the kinds that hold them.
 func (s segment) selector() Selector {
 	switch s.kind {
 	case segmentChild:
@@ -156,8 +156,8 @@ func (s segment) selector() Selector {
 // starts. The `$` or `@` that the path starts at is not a selector, so
 // Selectors leaves it out. A path with no selectors, such as [Doc] or
 // [Current], yields an empty sequence. A caller that needs a form other
-// than the path expression can read the selectors one by one, for
-// example to build a JSON Pointer:
+// than the path expression can read the selectors one by one, for example
+// to build a JSON Pointer:
 //
 //	escape := strings.NewReplacer("~", "~0", "/", "~1")
 //
@@ -202,13 +202,13 @@ func (p Path) Selectors() iter.Seq[Selector] {
 //
 // Append reads Name only for the kinds [SelectorChild] and
 // [SelectorRecursive], and Index only for the kind [SelectorIndex]. It
-// ignores them for the other kinds, so the result equals the path that
-// the matching builder, such as [Path.IndexAll], gives.
+// ignores them for the other kinds, so the result equals the path that the
+// matching builder, such as [Path.IndexAll], gives.
 //
 // Panics on a selector of an unknown kind, such as the zero [Selector].
 // Also panics on a selector of kind SelectorIndex with a negative Index,
-// as [Path.Index] does. A caller that builds selectors from untrusted input
-// should check the kind and the index before it calls Append.
+// as [Path.Index] does. A caller that builds selectors from untrusted
+// input should check the kind and the index before it calls Append.
 func (p Path) Append(sels ...Selector) Path {
 	segs := make([]segment, 0, len(sels))
 
@@ -231,8 +231,8 @@ func (p Path) Append(sels ...Selector) Path {
 // Last returns the last selector of the path and true, or the zero
 // [Selector] and false for a path with no selectors, such as [Doc] or
 // [Current]. In the path of a match of a `.*` or `[*]` selector, the last
-// selector names the entry or the element that the match is. It thus
-// gives the key name of a job or the index of an item:
+// selector names the entry or the element that the match is. It thus gives
+// the key name of a job or the index of an item:
 //
 //	for _, job := range jobs { // $.jobs.*
 //		sel, _ := job.Path().Last()

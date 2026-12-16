@@ -63,8 +63,8 @@ func BenchmarkLayout_PositionAt_OneLine(b *testing.B) {
 		layout, width := oneLineLayout(sz.items, sz.wrap)
 
 		// Each row but the last of a wrapped layout shows at least 40
-		// cells. The first 40 cells thus hold content on every row but
-		// the last.
+		// cells. The first 40 cells thus hold content on every row but the
+		// last.
 		rows, cells := 1, width
 		if sz.wrap > 0 {
 			rows, cells = layout.Rows()-1, 40

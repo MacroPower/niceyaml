@@ -20,8 +20,8 @@ import (
 // stands apart from its value. The copy reads the line after the value, as
 // a decode of niceyaml reads it, and it drops every comment. A decode of
 // its output thus reads the value of the input. A decode refuses a
-// collection under such a tag, so a decode of the output then fails as
-// the decode of the input does.
+// collection under such a tag, so a decode of the output then fails as the
+// decode of the input does.
 func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 	t.Parallel()
 
@@ -109,9 +109,8 @@ func TestMarshal_anchoredValueUnderScalarTag(t *testing.T) {
 			want:  stringtest.LinesLF("{a: !!str &k [1], b: 2}"),
 		},
 		"comment line after an anchor without a value": {
-			// The copy drops the comment, and the anchor at the end of
-			// the text holds a null under the tag, which a decode reads
-			// as "".
+			// The copy drops the comment, and the anchor at the end of the
+			// text holds a null under the tag, which a decode reads as "".
 			input: stringtest.LinesLF("k1: !!str &e", "# c"),
 			inMap: true,
 			want:  stringtest.LinesLF("a:", "  k1: !!str &e", "z: 1"),

@@ -80,12 +80,12 @@ func Clamped(c color.Color) color.Color {
 	return c
 }
 
-// BlendStyles blends two [lipgloss.Style] values. It blends the foreground,
-// background, and underline colors in LAB color space and composes
-// transforms so overlay wraps base. Text attributes that the overlay sets,
-// such as bold or italic, apply on top of the attributes of the base. An
-// underline style or a hyperlink that the overlay sets replaces the one of
-// the base.
+// BlendStyles blends two [lipgloss.Style] values. It blends the
+// foreground, background, and underline colors in LAB color space and
+// composes transforms so overlay wraps base. Text attributes that the
+// overlay sets, such as bold or italic, apply on top of the attributes of
+// the base. An underline style or a hyperlink that the overlay sets
+// replaces the one of the base.
 //
 //nolint:gocritic // hugeParam: value semantics match lipgloss.
 func BlendStyles(base, overlay lipgloss.Style) lipgloss.Style {

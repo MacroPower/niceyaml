@@ -52,8 +52,8 @@ func TestRegistry_Kinds(t *testing.T) {
 	got := reg.Kinds()
 	require.Len(t, got, 4)
 
-	// A schema.Ref holds functions, which never compare equal, so the
-	// test compares the key of each ref and then clears it.
+	// A schema.Ref holds functions, which never compare equal, so the test
+	// compares the key of each ref and then clears it.
 	assert.Equal(t, itemRef.Key(), got[1].Versions[2].Schema.Key())
 
 	got[1].Versions[2].Schema = schema.Ref{}

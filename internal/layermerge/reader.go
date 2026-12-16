@@ -28,34 +28,34 @@ var errNoScalarText = errors.New("node has no text to merge")
 //
 // An alias reads the anchor that the [paths.Resolver] of the document
 // binds it to. A decode of the layer reads the same anchor. When the
-// resolver does not bind an alias to an anchor, the alias reads the
-// anchor that the [*reftable.Table] of the reference documents of the
-// layer holds for its name. Every alias inside a reference document
-// reads its anchor the same way. An alias inside the anchor it refers
-// to reads as null, as the decoder reads it.
+// resolver does not bind an alias to an anchor, the alias reads the anchor
+// that the [*reftable.Table] of the reference documents of the layer holds
+// for its name. Every alias inside a reference document reads its anchor
+// the same way. An alias inside the anchor it refers to reads as null, as
+// the decoder reads it.
 //
 // The merged document holds the values of several documents under the
-// preamble of one of them. So each tag of the value names the tag that
-// it names in its own document, whatever the %TAG directives of the
-// merged document declare. A tag whose handle a directive of its own
-// document declares reads in its verbatim form. So "!e!y" reads as
-// "!<tag:x,2000:y>" when a directive gives "!e!" the prefix
-// "tag:x,2000:". The parser gives each "!!" tag under a "%TAG !!"
-// directive with a custom prefix that directive, and such a tag reads
-// in its verbatim form too. Every other tag keeps its text.
+// preamble of one of them. So each tag of the value names the tag that it
+// names in its own document, whatever the %TAG directives of the merged
+// document declare. A tag whose handle a directive of its own document
+// declares reads in its verbatim form. So "!e!y" reads as
+// "!<tag:x,2000:y>" when a directive gives "!e!" the prefix "tag:x,2000:".
+// The parser gives each "!!" tag under a "%TAG !!" directive with a custom
+// prefix that directive, and such a tag reads in its verbatim form too.
+// Every other tag keeps its text.
 //
 // The read counts the text that [Text] writes for the content that each
 // alias of the layer copies, against Budget. An alias at the place of a
-// value takes the bytes that Text writes for its copy at that place,
-// less the bytes that the aliases inside the copy took. An alias under
-// a `<<` merge key takes the bytes that Text writes for each entry that
-// it brings into the mapping, less the bytes that the aliases inside
-// the value of the entry took. An alias at the key of an entry takes
-// the bytes of the key that Text writes for it. So each byte of alias
-// text counts once. The levels of the layer above the place of an alias
-// and the levels of its copy count against the depth bound. A read past
-// a bound fails with an [*aliasing.ExpansionError] at the outermost
-// alias of the layer whose text passed the bound.
+// value takes the bytes that Text writes for its copy at that place, less
+// the bytes that the aliases inside the copy took. An alias under a `<<`
+// merge key takes the bytes that Text writes for each entry that it brings
+// into the mapping, less the bytes that the aliases inside the value of
+// the entry took. An alias at the key of an entry takes the bytes of the
+// key that Text writes for it. So each byte of alias text counts once. The
+// levels of the layer above the place of an alias and the levels of its
+// copy count against the depth bound. A read past a bound fails with an
+// [*aliasing.ExpansionError] at the outermost alias of the layer whose
+// text passed the bound.
 type Reader struct {
 	// Ctx cancels the read. The read can run long, because it copies the
 	// anchor of each alias in full.
@@ -63,11 +63,10 @@ type Reader struct {
 	// UnnamedKey is the error of a key without a name. The read wraps it
 	// in a [NodeError].
 	UnnamedKey error
-	// Handles returns the handles that the %TAG directives of the
-	// document holding tk declare, or nil when no document of the layer
-	// or of its reference documents holds tk. When Handles is nil, or
-	// returns nil, each tag other than a "!!" tag with a Directive keeps
-	// its text.
+	// Handles returns the handles that the %TAG directives of the document
+	// holding tk declare, or nil when no document of the layer or of its
+	// reference documents holds tk. When Handles is nil, or returns nil,
+	// each tag other than a "!!" tag with a Directive keeps its text.
 	Handles func(tk *token.Token) *yamlscan.TagHandles
 	// Enclosed holds each alias of the layer that lies inside the anchor
 	// it refers to. Each such alias reads as null.
@@ -136,10 +135,10 @@ func (r *Reader) Read(node ast.Node) (*Value, error) {
 }
 
 // value returns the value under node. The ref flag says that node lies in
-// a reference document, where an alias reads only the reference
-// documents. It returns the error of Ctx when Ctx is done. It checks Ctx
-// for each value it reads, because the read copies the anchor of each
-// alias in full.
+// a reference document, where an alias reads only the reference documents.
+// It returns the error of Ctx when Ctx is done. It checks Ctx for each
+// value it reads, because the read copies the anchor of each alias in
+// full.
 func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 	err := r.Ctx.Err()
 	if err != nil {
@@ -263,8 +262,8 @@ func (r *Reader) enter(element bool) func() {
 	return func() { r.level, r.element = level, inside }
 }
 
-// takenTag is the tag that [Reader.follow] takes on its way to the
-// content under a node.
+// takenTag is the tag that [Reader.follow] takes on its way to the content
+// under a node.
 type takenTag struct {
 	// The first alias that follow passed, or nil when it passed none.
 	alias *ast.AliasNode
@@ -273,8 +272,8 @@ type takenTag struct {
 	text string
 	// Whether the tag is the "!!str" tag of the YAML core schema.
 	str bool
-	// Whether follow passed an alias after it took a "!!str" tag, with
-	// no "!!str" tag after that alias.
+	// Whether follow passed an alias after it took a "!!str" tag, with no
+	// "!!str" tag after that alias.
 	aliased bool
 }
 
@@ -422,14 +421,14 @@ func stringTag(tag *ast.TagNode) bool {
 // tagsNoValue reports whether tag stands over a missing or null value and
 // the go-yaml decoder reads it as null, as [astnode.IsTaggedNull]
 // describes. The merged document writes that null as text. Behind a local
-// tag the text reads as a string, and behind a tag such as "!!map" it
-// does not parse.
+// tag the text reads as a string, and behind a tag such as "!!map" it does
+// not parse.
 func tagsNoValue(tag *ast.TagNode) bool {
 	return astnode.IsTaggedNull(tag) && (astnode.IsNil(tag.Value) || tag.Value.Type() == ast.NullType)
 }
 
-// anchor returns the anchor alias reads, and whether that anchor lies in
-// a reference document. An alias of the document reads the anchor the
+// anchor returns the anchor alias reads, and whether that anchor lies in a
+// reference document. An alias of the document reads the anchor the
 // resolver binds it to. An alias that the resolver does not bind to an
 // anchor reads the anchor that References holds for its name. Every alias
 // of a reference document reads that anchor too.
@@ -519,11 +518,11 @@ func (r *Reader) content(content ast.Node, ref bool) (*Value, error) {
 	return v, nil
 }
 
-// invalid returns err as the [*NodeError] of node, a node the layer
-// cannot merge: an alias, a scalar, or the key of an entry. The error lies
-// at the token that [astnode.PathToken] gives node without a parent. A
-// node of a reference document does not have a position in the layer, so
-// its error does not lie at a token.
+// invalid returns err as the [*NodeError] of node, a node the layer cannot
+// merge: an alias, a scalar, or the key of an entry. The error lies at the
+// token that [astnode.PathToken] gives node without a parent. A node of a
+// reference document does not have a position in the layer, so its error
+// does not lie at a token.
 func (*Reader) invalid(err error, node ast.Node, ref bool) error {
 	if ref {
 		return &NodeError{Err: err}
@@ -533,9 +532,9 @@ func (*Reader) invalid(err error, node ast.Node, ref bool) error {
 }
 
 // flatEntry is an entry of a mapping as [Reader.flatten] finds it:
-// the key and the value, whether they lie in a reference document, and
-// the alias of the `<<` merge key that brought the entry into the
-// mapping, or nil.
+// the key and the value, whether they lie in a reference document, and the
+// alias of the `<<` merge key that brought the entry into the mapping, or
+// nil.
 type flatEntry struct {
 	key   ast.Node
 	value ast.Node
@@ -628,13 +627,13 @@ func (f *flattened) set(name string, entry flatEntry, own bool) {
 }
 
 // flatten fills f with each entry of entries under its key name, in
-// document order, and with the entries of each `<<` merge key at the
-// place where that key stands. The decoder reads the merge keys in the
-// order of YAML's merge spec. An entry of the mapping wins over every
-// merge key, and the later of two such entries wins. An earlier merge key
-// wins over a later one, and so does an earlier source of one merge key.
-// So f holds the entry that the decoder keeps, as [paths.Resolver.Entry]
-// finds it. It returns an error for a key without a name.
+// document order, and with the entries of each `<<` merge key at the place
+// where that key stands. The decoder reads the merge keys in the order of
+// YAML's merge spec. An entry of the mapping wins over every merge key,
+// and the later of two such entries wins. An earlier merge key wins over a
+// later one, and so does an earlier source of one merge key. So f holds
+// the entry that the decoder keeps, as [paths.Resolver.Entry] finds it. It
+// returns an error for a key without a name.
 func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool) error {
 	for _, entry := range entries {
 		if entry == nil {
@@ -661,12 +660,11 @@ func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool
 	return nil
 }
 
-// merged fills f with the entries the value of a `<<` merge key brings
-// in, as [Reader.flatten] describes. The value is a mapping, or a sequence
-// of mappings that apply in order. It skips any other value, and each
-// element of the sequence that is not a mapping. It reads each mapping by
-// itself, so the entries of a mapping win over those of its own merge
-// keys.
+// merged fills f with the entries the value of a `<<` merge key brings in,
+// as [Reader.flatten] describes. The value is a mapping, or a sequence of
+// mappings that apply in order. It skips any other value, and each element
+// of the sequence that is not a mapping. It reads each mapping by itself,
+// so the entries of a mapping win over those of its own merge keys.
 //
 // Each entry that a mapping of an alias brings in records the outermost
 // alias on the way to it, as [flatEntry] describes.
@@ -757,10 +755,10 @@ func (r *Reader) key(key ast.Node, ref bool) (string, error) {
 	return text, err
 }
 
-// unwrittenNull reports whether content, which [Reader.follow] passes
-// with tag, reads as a null that the document leaves out under that tag.
-// That holds for an implicit null, and for a written null behind an alias
-// after the tag, as [takenTag] describes.
+// unwrittenNull reports whether content, which [Reader.follow] passes with
+// tag, reads as a null that the document leaves out under that tag. That
+// holds for an implicit null, and for a written null behind an alias after
+// the tag, as [takenTag] describes.
 func unwrittenNull(content ast.Node, tag takenTag) bool {
 	null, ok := content.(*ast.NullNode)
 	if !ok {
@@ -774,9 +772,9 @@ func unwrittenNull(content ast.Node, tag takenTag) bool {
 
 // scalarText returns the YAML text that reads as the scalar node on one
 // line of a block collection. It reports false for a node that is not a
-// scalar. A scalar that is not a string keeps the text of the source,
-// such as 0x10 or 1.50. A string keeps its text and its quotes where they
-// read the same on one line, and takes double quotes otherwise.
+// scalar. A scalar that is not a string keeps the text of the source, such
+// as 0x10 or 1.50. A string keeps its text and its quotes where they read
+// the same on one line, and takes double quotes otherwise.
 func scalarText(node ast.Node) (string, bool) {
 	switch n := node.(type) {
 	case nil:
@@ -827,8 +825,7 @@ func notPrintable(r rune) bool {
 // plainSafe reports whether the text s of a plain scalar reads as that
 // scalar on a line of a block collection, as a key or as a value. A flow
 // collection accepts some plain scalars that a block collection reads as
-// something else. The root of a document reads "---" and "..." as
-// markers.
+// something else. The root of a document reads "---" and "..." as markers.
 func plainSafe(s string) bool {
 	if s == "" || strings.TrimSpace(s) != s {
 		return false

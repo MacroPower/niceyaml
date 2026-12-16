@@ -16,12 +16,12 @@ import (
 // queue holds the Sets of the Apply running whose edits wait for one parse
 // and one check of the text. [Doc.queues] tells which Sets wait. Each Set
 // of the queue read the text that the first one found. It wrote its edits
-// inside the bytes of one scalar on one line of that text. So no Set of the
-// queue moves the bytes or the places that another one reads. The edits of
-// all of them thus make the text that the Sets make one after the other.
-// [Doc.flush] makes the edits and checks the text once, as the end of a
-// call checks it. When that check fails, the Sets run again one at a time,
-// as [Doc.replay] runs them, so each problem names its call.
+// inside the bytes of one scalar on one line of that text. So no Set of
+// the queue moves the bytes or the places that another one reads. The
+// edits of all of them thus make the text that the Sets make one after the
+// other. [Doc.flush] makes the edits and checks the text once, as the end
+// of a call checks it. When that check fails, the Sets run again one at a
+// time, as [Doc.replay] runs them, so each problem names its call.
 type queue struct {
 	// The record of the last edit before the first Set, and the merges and
 	// the texts of the protected values of the text that it found.
@@ -91,10 +91,10 @@ func (q *queue) touches(s span) bool {
 }
 
 // mightReach returns the nodes of the Apply that might reach the place of
-// s, a spot that only its own path reaches, as [Doc.reach] tells. Those are
-// the nodes whose paths start with the path of s, and each node that reads
-// through a hidden entry. It first takes the nodes of the Apply that the
-// index does not hold yet.
+// s, a spot that only its own path reaches, as [Doc.reach] tells. Those
+// are the nodes whose paths start with the path of s, and each node that
+// reads through a hidden entry. It first takes the nodes of the Apply that
+// the index does not hold yet.
 func (q *queue) mightReach(d *Doc, s *spot) []*Node {
 	x := &q.reach
 	if x.below == nil {
@@ -334,10 +334,10 @@ func (d *Doc) queueSet(ctx context.Context, n *Node, v any, s span) error {
 	q.sets = append(q.sets, set)
 	q.touched.add(set.touched)
 
-	// A Set that writes the bytes that it replaces leaves the text, so
-	// its bytes keep their origins, as [Doc.keepOrigins] keeps them. When
-	// the edits of two Sets overlap, [Doc.apply] refuses them at the flush,
-	// so the Sets run again one at a time.
+	// A Set that writes the bytes that it replaces leaves the text, so its
+	// bytes keep their origins, as [Doc.keepOrigins] keeps them. When the
+	// edits of two Sets overlap, [Doc.apply] refuses them at the flush, so
+	// the Sets run again one at a time.
 	if !sameText(d.cur, mine) {
 		q.edits = append(q.edits, mine...)
 	}
@@ -558,12 +558,12 @@ func (d *Doc) rollback(q *queue) {
 }
 
 // replay runs each Set of q again on its own, in order, as a Set that does
-// not wait runs. Each Set parses and checks the text that it leaves. So the
-// problem of the first Set that fails names that Set, and the Apply fails
-// with it. A Set that fails before it writes leaves the Doc as it found it
-// too. The [Func] saw no problem from such a Set, so the Apply fails with
-// that problem as well. The Apply fails whatever the Sets after the first
-// failure do, so replay stops there.
+// not wait runs. Each Set parses and checks the text that it leaves. So
+// the problem of the first Set that fails names that Set, and the Apply
+// fails with it. A Set that fails before it writes leaves the Doc as it
+// found it too. The [Func] saw no problem from such a Set, so the Apply
+// fails with that problem as well. The Apply fails whatever the Sets after
+// the first failure do, so replay stops there.
 //
 // Each Set that runs again costs a parse and a check of the whole text. So
 // replay checks the context of the Apply before each Set after the first.

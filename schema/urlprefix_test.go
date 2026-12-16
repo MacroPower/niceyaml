@@ -26,9 +26,9 @@ import (
 const objectSchema = `{"type": "object", "$defs": {"a": {"type": "object"}}}`
 
 // recordingClient returns a client that answers each request from memory
-// through handler, as [handlerTransport] does, and a function that
-// returns the URL of each request the client has sent, in order. No
-// request leaves the process, so a test names any host.
+// through handler, as [handlerTransport] does, and a function that returns
+// the URL of each request the client has sent, in order. No request leaves
+// the process, so a test names any host.
 func recordingClient(handler http.Handler) (*http.Client, func() []string) {
 	var (
 		mu   sync.Mutex
@@ -473,8 +473,9 @@ func TestAllowURLPrefixes(t *testing.T) {
 				require.ErrorIs(t, err, schema.ErrURLNotAllowed)
 				assert.Contains(t, err.Error(), "fetch https://schemas.test/v1/s.json: redirect: URL not allowed")
 
-				// The FetchError of the requested URL holds the refused hop.
-				// Its Err wraps the sentinel, because the request went out.
+				// The FetchError of the requested URL holds the refused
+				// hop. Its Err wraps the sentinel, because the request
+				// went out.
 				found := fetchErrors(err)
 				require.Len(t, found, 1)
 				assert.Equal(t, "https://schemas.test/v1/s.json", found[0].URL)

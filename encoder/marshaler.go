@@ -13,9 +13,9 @@ import (
 // Marshaler sets how the types of the program write YAML. It is the
 // counterpart of the [go.jacobcolvin.com/niceyaml.TypeRule] values that
 // [go.jacobcolvin.com/niceyaml.CustomUnmarshaler] and
-// [go.jacobcolvin.com/niceyaml.JSONUnmarshalers] return.
-// [CustomMarshaler] gives one type a function, and [JSONMarshalers] turns
-// the MarshalJSON methods of the types on or off.
+// [go.jacobcolvin.com/niceyaml.JSONUnmarshalers] return. [CustomMarshaler]
+// gives one type a function, and [JSONMarshalers] turns the MarshalJSON
+// methods of the types on or off.
 //
 // An encode takes marshalers with [WithMarshalers]. The edits of a
 // [go.jacobcolvin.com/niceyaml/edit.Doc] take them with
@@ -38,8 +38,8 @@ import (
 //
 // Create instances with [CustomMarshaler] or [JSONMarshalers].
 type Marshaler struct {
-	// Sets the marshaler in the settings of an encode, or nil for the
-	// zero Marshaler.
+	// Sets the marshaler in the settings of an encode, or nil for the zero
+	// Marshaler.
 	apply func(*marshaler.Options)
 }
 
@@ -54,8 +54,8 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 // type T through fn, for a type the program cannot give a MarshalYAML
 // method, such as one of another package. The function returns the value
 // that the encoder writes in place of the value of T. The encoder writes
-// that value with the same options and marshalers. The cidr
-// Marshaler writes a [net.IPNet] as its CIDR text:
+// that value with the same options and marshalers. The cidr Marshaler
+// writes a [net.IPNet] as its CIDR text:
 //
 //	cidr := encoder.CustomMarshaler(func(ctx context.Context, n net.IPNet) (any, error) {
 //		return n.String(), nil
@@ -70,10 +70,10 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 // The function gets the context of the encode. An error that fn returns
 // fails the encode, also for a map key, and the error matches [ErrEncode].
 // A panic in fn fails the encode too, as [Encoder.Encode] describes. The
-// encoder writes the value that fn returns as text and places that text
-// as it places the YAML that a marshaler returns, as [Encoder.Encode]
-// describes. A value of type T or *T from fn fails the encode, because
-// the encoder writes such a value through fn again, without end.
+// encoder writes the value that fn returns as text and places that text as
+// it places the YAML that a marshaler returns, as [Encoder.Encode]
+// describes. A value of type T or *T from fn fails the encode, because the
+// encoder writes such a value through fn again, without end.
 //
 // The encoder writes each value of fn as text and parses that text again.
 // A value of fn that holds further values of functions thus goes through
@@ -84,8 +84,8 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 //
 // A nil fn removes the function that an earlier Marshaler gave the type.
 // An encode does not call a function that
-// [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers, so give the
-// function to CustomMarshaler.
+// [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers, so give
+// the function to CustomMarshaler.
 //
 // CustomMarshaler panics for a pointer type T. The encoder writes a *T
 // through T, so the function for T already writes a pointer to T. It also
@@ -117,7 +117,8 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 			return nil, err
 		}
 
-		// The encoder writes a T through fn again, so the encode never ends.
+		// The encoder writes a T through fn again, so the encode never
+		// ends.
 		if ot := reflect.TypeOf(out); ot != nil && (ot == t || ot == reflect.PointerTo(t)) {
 			return nil, fmt.Errorf("the function for %v returns a value of type %T, which it writes again", t, out)
 		}
@@ -190,9 +191,9 @@ func CustomMarshaler[T any](fn func(ctx context.Context, v T) (any, error)) Mars
 // uint64, float64, [github.com/goccy/go-yaml.MapSlice], or []any. They
 // apply to the keys of each object and to the elements of each array too.
 //
-// A program whose types write their documents through
-// MarshalJSON, such as Kubernetes types, gives JSONMarshalers(true) to
-// each encode and edit that writes them, beside the
+// A program whose types write their documents through MarshalJSON, such as
+// Kubernetes types, gives JSONMarshalers(true) to each encode and edit
+// that writes them, beside the
 // [go.jacobcolvin.com/niceyaml.JSONUnmarshalers] that reads them.
 func JSONMarshalers(enabled bool) Marshaler {
 	return Marshaler{apply: func(o *marshaler.Options) {

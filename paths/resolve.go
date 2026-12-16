@@ -61,8 +61,7 @@ func (m match) with(node ast.Node, entry *ast.MappingValueNode, seg segment, ord
 }
 
 // element returns the match at element i of seq that extends m, as
-// [match.with] extends it, with the `[n]` selector that names the
-// element.
+// [match.with] extends it, with the `[n]` selector that names the element.
 func (m match) element(seq *ast.SequenceNode, i int) match {
 	next := m.with(seq.Values[i], nil, segment{kind: segmentIndex, index: i}, i)
 	next.seq, next.index = seq, i
@@ -138,8 +137,8 @@ type resolver struct {
 // it refers to, other than one that a `<<` merge key names. The decoder
 // reads such an alias as null, so the alias does not resolve.
 //
-// The holders map holds the tag right above each anchor that comes after
-// a tag, as in `!!str &k 5`. The parser puts such an anchor under the tag,
+// The holders map holds the tag right above each anchor that comes after a
+// tag, as in `!!str &k 5`. The parser puts such an anchor under the tag,
 // but YAML puts the tag and the anchor on one node. An alias of the anchor
 // thus reads the tag too, as [resolver.aliasValue] gives it.
 //
@@ -243,9 +242,9 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // bindAliases returns the [*aliasBinding] of doc.
 //
 // It binds each alias to the last anchor of its name before it in doc. An
-// anchor counts from where it starts and again where its content ends.
-// For the aliases after it, the anchor thus wins over an anchor of the
-// same name inside its content.
+// anchor counts from where it starts and again where its content ends. For
+// the aliases after it, the anchor thus wins over an anchor of the same
+// name inside its content.
 //
 // At each `<<` merge key, newResolver reads again each mapping that the
 // merge key brings in, so the anchors of that mapping count again there.
@@ -362,8 +361,8 @@ func (s anchorSet) add(other anchorSet) {
 	maps.Copy(s.values, other.values)
 }
 
-// aliasBinder binds aliases to anchors while [ast.Walk] visits a document in
-// order. The anchors set holds the anchors that the walk has visited so
+// aliasBinder binds aliases to anchors while [ast.Walk] visits a document
+// in order. The anchors set holds the anchors that the walk has visited so
 // far, and the targets map holds the anchor each visited alias refers to.
 // Walk visits an anchor before its content, so an alias inside that
 // content refers to the anchor around it. The binder records the anchor
@@ -373,10 +372,10 @@ func (s anchorSet) add(other anchorSet) {
 // The merged map holds the anchors that merging a mapping records, from
 // [aliasBinder.mergedAnchors], for each mapping that a merge key has
 // brought in through an alias. It holds them only when that result holds
-// for every later merge. The pending map holds the other results
-// that mergedAnchors has read, each with the state it depends on. The open
-// map holds the anchored and merged mappings that the walk is inside of,
-// and the ones that mergedAnchors is reading. A merge that reaches an open
+// for every later merge. The pending map holds the other results that
+// mergedAnchors has read, each with the state it depends on. The open map
+// holds the anchored and merged mappings that the walk is inside of, and
+// the ones that mergedAnchors is reading. A merge that reaches an open
 // mapping closes a cycle of merges, and it brings in nothing there.
 //
 // The watched set holds each mapping and alias that a result in the
@@ -384,8 +383,8 @@ func (s anchorSet) add(other anchorSet) {
 // state of a watched node. A result that held at one version thus holds
 // until the next, as [aliasBinder.holds] describes.
 //
-// The merges set holds each alias that a `<<` merge key names and that
-// the binder has bound.
+// The merges set holds each alias that a `<<` merge key names and that the
+// binder has bound.
 //
 // The inside set holds the anchors whose content the walk is inside. The
 // enclosed set holds each alias that the binder bound to an anchor in the
@@ -430,8 +429,8 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 			}
 		})
 
-		// An anchor counts again where its content ends, over any anchor of
-		// the same name inside it.
+		// An anchor counts again where its content ends, over any anchor
+		// of the same name inside it.
 		b.anchors.record(name, n)
 
 		return nil
@@ -500,8 +499,8 @@ type mergeSource struct {
 // FindSources also stops at an alias in the enclosed set of the binder.
 // Such an alias lies inside the content of the anchor it refers to. The
 // decoder rejects a merge key that names such an alias, so the merge
-// brings in nothing through the alias, as for the merge of *a in
-// "a: &a [{<<: *a}]".
+// brings in nothing through the alias, as for the merge of *a in "a: &a
+// [{<<: *a}]".
 //
 // With bind set, findSources binds each alias of value itself to the
 // anchor of its name in nodes. It also walks any other node of value where
@@ -623,8 +622,8 @@ func (b *aliasBinder) bind(alias *ast.AliasNode, target *ast.AnchorNode) {
 }
 
 // within calls walk with each of anchors in the inside set, and then
-// removes the ones that were not in the set before. The walk is inside
-// the content of each of anchors.
+// removes the ones that were not in the set before. The walk is inside the
+// content of each of anchors.
 func (b *aliasBinder) within(anchors []*ast.AnchorNode, walk func()) {
 	var added []*ast.AnchorNode
 
@@ -662,8 +661,8 @@ func (b *aliasBinder) touch(node ast.Node) {
 	}
 }
 
-// mergedRead is the result of [aliasBinder.mergedAnchors]. The anchors
-// set holds the anchors that merging a mapping records. The final field
+// mergedRead is the result of [aliasBinder.mergedAnchors]. The anchors set
+// holds the anchors that merging a mapping records. The final field
 // reports whether they hold for every later merge of the mapping.
 //
 // The mapping field holds the mapping that the result is for. The unbound
@@ -692,9 +691,9 @@ type mergedRead struct {
 
 // mergedAnchors returns the anchors that count again when a `<<` merge key
 // brings mapping in. Those are the last anchor of each name in mapping, in
-// document order. A `<<` merge key inside mapping counts the anchors of the
-// mappings it merges. MergedAnchors finds the mappings that those merge
-// keys bring in through the aliases as Visit bound them.
+// document order. A `<<` merge key inside mapping counts the anchors of
+// the mappings it merges. MergedAnchors finds the mappings that those
+// merge keys bring in through the aliases as Visit bound them.
 //
 // A merge that reaches a mapping that the walk or mergedAnchors is inside
 // closes a cycle of merges, and the decoder rejects the document. The
@@ -963,7 +962,8 @@ func (r *resolver) selected(node ast.Node) (ast.Node, error) {
 // unwrap does what [resolver.deref] does and then strips tags, so the
 // result is a mapping, sequence, or scalar that selectors can apply to. It
 // stops at a nil node, including a typed nil that a hand-built tree might
-// hold. It returns an untyped nil for that node, as [resolver.follow] does.
+// hold. It returns an untyped nil for that node, as [resolver.follow]
+// does.
 func (r *resolver) unwrap(node ast.Node) (ast.Node, error) {
 	_, content, err := r.content(node, false)
 
@@ -971,10 +971,11 @@ func (r *resolver) unwrap(node ast.Node) (ast.Node, error) {
 }
 
 // selectable does what [resolver.unwrap] does, but it stops at a tag that
-// converts the value under it, as [astnode.Converted] reads such a tag. The
-// decoder does not read that value as a collection, so a selector does not
-// select anything below it. A `<<` merge key reads its mappings through
-// every tag, so the lookup of merge sources reads them with unwrap.
+// converts the value under it, as [astnode.Converted] reads such a tag.
+// The decoder does not read that value as a collection, so a selector does
+// not select anything below it. A `<<` merge key reads its mappings
+// through every tag, so the lookup of merge sources reads them with
+// unwrap.
 func (r *resolver) selectable(node ast.Node) (ast.Node, error) {
 	_, content, err := r.content(node, true)
 
@@ -982,10 +983,10 @@ func (r *resolver) selectable(node ast.Node) (ast.Node, error) {
 }
 
 // collectionContent does what [resolver.unwrap] does. But where the value
-// under every tag is a mapping or a sequence, it returns the first tag that
-// converts that value. The decoder does not read a collection under such a
-// tag, so collectionContent stops there, as [resolver.selectable] does.
-// Unlike selectable, it gives the scalar under a converting tag on a
+// under every tag is a mapping or a sequence, it returns the first tag
+// that converts that value. The decoder does not read a collection under
+// such a tag, so collectionContent stops there, as [resolver.selectable]
+// does. Unlike selectable, it gives the scalar under a converting tag on a
 // scalar, such as `!!str 5`. It checks every alias that unwrap checks, so
 // it fails exactly where [resolver.deref] fails.
 func (r *resolver) collectionContent(node ast.Node) (ast.Node, error) {
@@ -1046,18 +1047,17 @@ func (r *resolver) content(node ast.Node, converts bool) (ast.Node, ast.Node, er
 	}
 }
 
-// follow looks through anchors and aliases from node and adds each alias it
-// follows to followed. It returns an [*AliasError] wrapping [ErrAlias] for
-// an alias that leads back to itself, that does not have an anchor, or
+// follow looks through anchors and aliases from node and adds each alias
+// it follows to followed. It returns an [*AliasError] wrapping [ErrAlias]
+// for an alias that leads back to itself, that does not have an anchor, or
 // that does not have a name. An alias leads back to itself when it is
 // already in followed. It also leads back to itself when it lies inside
 // the content of the anchor it refers to, unless a `<<` merge key names
-// it. Follow goes on from an alias to the node that
-// [resolver.aliasValue] gives. It thus stops at a tag that comes before
-// the anchor of the alias. Follow stops at a nil node, including a typed
-// nil that a hand-built tree might hold. It returns an untyped nil for
-// that node, so a type assertion on the result never yields a nil
-// pointer.
+// it. Follow goes on from an alias to the node that [resolver.aliasValue]
+// gives. It thus stops at a tag that comes before the anchor of the alias.
+// Follow stops at a nil node, including a typed nil that a hand-built tree
+// might hold. It returns an untyped nil for that node, so a type assertion
+// on the result never yields a nil pointer.
 func (r *resolver) follow(node ast.Node, followed map[*ast.AliasNode]bool) (ast.Node, error) {
 	for {
 		if astnode.IsNil(node) {
@@ -1101,8 +1101,8 @@ func (r *resolver) follow(node ast.Node, followed map[*ast.AliasNode]bool) (ast.
 // aliasValue returns the node that an alias of target, an anchor of the
 // document, reads. That node is the tag right above target where a tag
 // comes before the anchor, as in `!!str &k 5`. YAML puts the tag and the
-// anchor on one node, so the alias reads the tag too, as it does where
-// the anchor comes first. For any other anchor, the node is the value of
+// anchor on one node, so the alias reads the tag too, as it does where the
+// anchor comes first. For any other anchor, the node is the value of
 // target.
 func (r *resolver) aliasValue(target *ast.AnchorNode) ast.Node {
 	if tag, ok := r.binding().holders[target]; ok {
@@ -1326,8 +1326,8 @@ func (r *resolver) resolve(root ast.Node, segs []segment) ([]match, error) {
 			}
 		}
 
-		// A selector applied to a match that lies inside another can
-		// reach a node before the ones it reaches from the outer match.
+		// A selector applied to a match that lies inside another can reach
+		// a node before the ones it reaches from the outer match.
 		slices.SortStableFunc(next, func(a, b match) int {
 			return slices.Compare(a.order, b.order)
 		})
@@ -1377,9 +1377,9 @@ type lookupReads struct {
 // lookupSource is one mapping that a `<<` merge key brings in, as the key
 // lookups of [lookupReads] read it. The via field is nil for a mapping of
 // the document. For a mapping of a reference document, it holds the error
-// of the alias of the document through which the merge reads that
-// mapping. That error wraps [ErrReferenceAlias]. Every merge source below
-// such a mapping holds that error too.
+// of the alias of the document through which the merge reads that mapping.
+// That error wraps [ErrReferenceAlias]. Every merge source below such a
+// mapping holds that error too.
 type lookupSource struct {
 	mapping *ast.MappingNode
 	via     *AliasError
@@ -1455,16 +1455,17 @@ type matchID struct {
 // apply applies one `.name`, `.*`, `[n]`, or `[*]` selector to the node of
 // m and returns the matches. Each match holds the selectors of m followed
 // by the selector that names that match. A `.name` adds the nodes that its
-// lookup reads under merge keys to the count of reads, as [resolver.lookup]
-// describes. A `.*` adds the nodes that [resolver.entries] reads. Apply
-// does not select anything from a nil node, including a typed nil.
+// lookup reads under merge keys to the count of reads, as
+// [resolver.lookup] describes. A `.*` adds the nodes that
+// [resolver.entries] reads. Apply does not select anything from a nil
+// node, including a typed nil.
 func (r *resolver) apply(seg segment, m match, reads *lookupReads) ([]match, error) {
 	content, err := r.selectable(m.node)
 
 	switch {
 	case readsNull(err) && (seg.kind == segmentChildAll || seg.kind == segmentIndexAll):
-		// The decoder reads an alias inside the content of its own anchor as
-		// null, and a `.*` or `[*]` selector selects nothing there.
+		// The decoder reads an alias inside the content of its own anchor
+		// as null, and a `.*` or `[*]` selector selects nothing there.
 		return nil, nil
 	case err != nil || astnode.IsNil(content):
 		return nil, err
@@ -1610,9 +1611,9 @@ func (r *resolver) entries(mapping *ast.MappingNode, m match, reads *lookupReads
 	return matches, nil
 }
 
-// placedEntry is the entry that [resolver.lookup] finds for one name in the
-// mapping that [resolver.entries] lists, with the place of that entry in
-// the mapping. The zero value stands for a name that does not have an
+// placedEntry is the entry that [resolver.lookup] finds for one name in
+// the mapping that [resolver.entries] lists, with the place of that entry
+// in the mapping. The zero value stands for a name that does not have an
 // entry to list.
 type placedEntry struct {
 	entry *ast.MappingValueNode
@@ -1726,17 +1727,17 @@ func (r *resolver) mergedNames(
 // them. Lookup leaves the sources stack of reads at the length it found
 // it.
 //
-// A merge key can read a mapping of a reference document through an
-// alias, as [WithReferenceAnchors] gives those mappings. Lookup reads the
-// keys of that mapping and the merge keys inside it, with the same seen
-// set and count of reads. When the entry that wins lies in a reference
-// document, lookup returns the error of the alias of the document that
-// reads it, which wraps [ErrReferenceAlias]. It returns that error too
-// when it cannot read a mapping of a reference document, such as one that
-// merges an alias whose anchor no reference document defines. Otherwise,
-// the entry of the document wins, or no entry has the key. The via
-// argument holds that error when mapping itself lies in a reference
-// document, and it is nil for a mapping of the document.
+// A merge key can read a mapping of a reference document through an alias,
+// as [WithReferenceAnchors] gives those mappings. Lookup reads the keys of
+// that mapping and the merge keys inside it, with the same seen set and
+// count of reads. When the entry that wins lies in a reference document,
+// lookup returns the error of the alias of the document that reads it,
+// which wraps [ErrReferenceAlias]. It returns that error too when it
+// cannot read a mapping of a reference document, such as one that merges
+// an alias whose anchor no reference document defines. Otherwise, the
+// entry of the document wins, or no entry has the key. The via argument
+// holds that error when mapping itself lies in a reference document, and
+// it is nil for a mapping of the document.
 //
 // The int result is the index in mapping of the entry that lookup found.
 // For an entry that a merge source holds, it is the index of the `<<`
@@ -1794,16 +1795,16 @@ func (r *resolver) lookup(
 // key bring in. The value argument is the value of that merge key.
 // LookupMerge pushes the sources onto the stack of reads and leaves them
 // there for [resolver.lookup] to pop. An earlier source wins over a later
-// one, so lookupMerge searches them in order. It adds to the
-// count of reads and returns [ErrExcessiveMerging] as lookup describes.
-// It reads the sources of a reference document and returns the error of
-// the alias that reads one, as lookup describes. The via argument is that
-// of lookup. The bool result reports whether lookupMerge found an entry.
+// one, so lookupMerge searches them in order. It adds to the count of
+// reads and returns [ErrExcessiveMerging] as lookup describes. It reads
+// the sources of a reference document and returns the error of the alias
+// that reads one, as lookup describes. The via argument is that of lookup.
+// The bool result reports whether lookupMerge found an entry.
 func (r *resolver) lookupMerge(
 	value ast.Node, name string, seen map[*ast.MappingNode]bool, reads *lookupReads, via *AliasError,
 ) (*ast.MappingValueNode, bool, error) {
-	// A caller that goes on after the error would otherwise read the
-	// whole value again on each lookup past the limit.
+	// A caller that goes on after the error would otherwise read the whole
+	// value again on each lookup past the limit.
 	if r.excessiveMerging(reads.count) {
 		return nil, false, ErrExcessiveMerging
 	}
@@ -1825,7 +1826,8 @@ func (r *resolver) lookupMerge(
 
 	// A lookup in one source pushes its own sources and may move the stack
 	// to a larger array, so the loop reads each source from the stack of
-	// reads rather than from sources. Each such lookup pops what it pushed.
+	// reads rather than from sources. Each such lookup pops what it
+	// pushed.
 	for i := top; i < len(sources); i++ {
 		src := reads.sources[i]
 		if seen[src.mapping] {
@@ -1838,8 +1840,8 @@ func (r *resolver) lookupMerge(
 		}
 
 		// A merge key in a source is not a key the merge brings in. An
-		// entry of a reference document lies outside the document, so
-		// the lookup stops at the alias that reads it.
+		// entry of a reference document lies outside the document, so the
+		// lookup stops at the alias that reads it.
 		switch {
 		case !ok || astnode.IsMergeKey(found.Key):
 		case src.via != nil:
@@ -1858,11 +1860,12 @@ func (r *resolver) lookupMerge(
 // [resolver.lookup] describes, so only the last merge key can lose. A real
 // `<<` key that one of the merge sources holds wins over it. When the
 // merge keys do not resolve, a path through name does not select any
-// entry, so overridden also reports true. Its lookup adds to the count of reads as
-// [resolver.lookup] describes. Overridden returns the [ErrExcessiveMerging]
-// that lookup returns. It also returns the error of lookup at an alias that
-// reads a reference document. A path through name then selects an entry of
-// that document, or lookup cannot read the document.
+// entry, so overridden also reports true. Its lookup adds to the count of
+// reads as [resolver.lookup] describes. Overridden returns the
+// [ErrExcessiveMerging] that lookup returns. It also returns the error of
+// lookup at an alias that reads a reference document. A path through name
+// then selects an entry of that document, or lookup cannot read the
+// document.
 func (r *resolver) overridden(
 	mapping *ast.MappingNode, name string, i int, reads *lookupReads,
 ) (bool, error) {
@@ -1890,14 +1893,14 @@ func (r *resolver) overridden(
 //
 // With references set, mergeSources reads an alias that reads a reference
 // document, as [resolver.mergeRead] reads it. Each mapping of a reference
-// document holds the error of the alias of the document that reads it.
-// The via argument holds that error when value lies in a reference
-// document. Without references, such an alias does not resolve.
+// document holds the error of the alias of the document that reads it. The
+// via argument holds that error when value lies in a reference document.
+// Without references, such an alias does not resolve.
 //
 // The int result counts the nodes that mergeSources reads. It counts one
 // for the value, and one more for each element when the value is a
-// sequence, whether or not that element is a mapping. When the value or
-// an element is an alias that does not resolve, the count ends with that
+// sequence, whether or not that element is a mapping. When the value or an
+// element is an alias that does not resolve, the count ends with that
 // node. The buffer then holds the sources before that node.
 func (r *resolver) mergeSources(
 	buf []lookupSource, value ast.Node, via *AliasError, references bool,
@@ -1948,9 +1951,9 @@ func (r *resolver) mergeSources(
 // that reads a reference document, as [resolver.referenceContent] reads
 // it. The via result is then the error of that alias. A node of a
 // reference document reads that way too. When mergeRead cannot read the
-// content of such a node, it returns via as the error. Without
-// references, it returns the error of the alias that reads a reference
-// document, as unwrap does.
+// content of such a node, it returns via as the error. Without references,
+// it returns the error of the alias that reads a reference document, as
+// unwrap does.
 func (r *resolver) mergeRead(node ast.Node, via *AliasError, references bool) (ast.Node, *AliasError, error) {
 	if via == nil {
 		content, err := r.unwrap(node)
@@ -2015,8 +2018,8 @@ func (r *resolver) recurse(matches []match, seg segment) ([]match, error) {
 
 		switch {
 		case readsNull(err):
-			// The decoder reads an alias inside the content of its own anchor
-			// as null, so the walk visits nothing below it.
+			// The decoder reads an alias inside the content of its own
+			// anchor as null, so the walk visits nothing below it.
 			continue
 		case err != nil:
 			return nil, err
@@ -2034,9 +2037,9 @@ func (r *resolver) recurse(matches []match, seg segment) ([]match, error) {
 			continue
 		}
 
-		// Clipped, the selectors and the order of the match have no
-		// spare capacity, so the first push copies them rather than
-		// writing past the end of the match.
+		// Clipped, the selectors and the order of the match have no spare
+		// capacity, so the first push copies them rather than writing past
+		// the end of the match.
 		w.cur = i
 		w.segs = slices.Clip(m.segs)
 		w.order = slices.Clip(m.order)
@@ -2054,9 +2057,9 @@ func (r *resolver) recurse(matches []match, seg segment) ([]match, error) {
 // covers reports whether a walk that reaches a node at order a finds each
 // entry below the node no later than a walk that reaches it at order b
 // does. Covers reports true when the orders are equal, or when they first
-// differ at a place both hold and a is lower there. When one order
-// extends the other, the entry decides which walk finds it first, so
-// covers reports false.
+// differ at a place both hold and a is lower there. When one order extends
+// the other, the entry decides which walk finds it first, so covers
+// reports false.
 func covers(a, b []int) bool {
 	for i := range min(len(a), len(b)) {
 		if a[i] != b[i] {
@@ -2109,18 +2112,18 @@ type recursiveWalk struct {
 }
 
 // descend collects every mapping entry keyed name at any depth below node,
-// in document order. For a `..*` selector it collects every entry and every
-// element of a sequence instead, each before the nodes below it. It looks
-// through anchors and tags but not aliases, so it visits an entry of the
-// source at most one time, at its definition. It stops at a tag that
+// in document order. For a `..*` selector it collects every entry and
+// every element of a sequence instead, each before the nodes below it. It
+// looks through anchors and tags but not aliases, so it visits an entry of
+// the source at most one time, at its definition. It stops at a tag that
 // converts the collection under it, as [astnode.ConvertsCollection] reads
 // such a tag, because the decoder does not read that collection as a
-// collection. It skips a mapping or sequence that the walk of another match
-// covers, as [resolver.recurse] describes.
+// collection. It skips a mapping or sequence that the walk of another
+// match covers, as [resolver.recurse] describes.
 //
-// The sources flag reports whether node is the value of a `<<` merge key. A
-// `..*` selector leaves out the entry of a merge key and each element of a
-// sequence that lists the sources of one. Those are sources of entries
+// The sources flag reports whether node is the value of a `<<` merge key.
+// A `..*` selector leaves out the entry of a merge key and each element of
+// a sequence that lists the sources of one. Those are sources of entries
 // rather than entries. Descend still walks them, through every tag, as a
 // merge key reads them, so it lists the entries of a mapping written
 // inline there.
@@ -2149,11 +2152,10 @@ type recursiveWalk struct {
 // reference document, or it can fail to read such a document, as
 // [resolver.lookup] describes. Its error then wraps [ErrReferenceAlias],
 // and it means only that a path through `<<` does not select the merge
-// key. The walk fails at that merge key
-// when it lists it, and at the first entry or listed element that it would
-// visit in the value of the merge key. It does not fail at the value of
-// the merge key otherwise, because an alias there brings in nothing that
-// the walk visits.
+// key. The walk fails at that merge key when it lists it, and at the first
+// entry or listed element that it would visit in the value of the merge
+// key. It does not fail at the value of the merge key otherwise, because
+// an alias there brings in nothing that the walk visits.
 func (w *recursiveWalk) descend(node ast.Node, sources bool) error {
 	if astnode.IsNil(node) {
 		return nil
@@ -2262,8 +2264,8 @@ func (w *recursiveWalk) lists(entry *ast.MappingValueNode, key string) bool {
 	return key == w.name
 }
 
-// covered reports whether the walk of an earlier match covers node, so
-// the current walk leaves out everything below it, as [resolver.recurse]
+// covered reports whether the walk of an earlier match covers node, so the
+// current walk leaves out everything below it, as [resolver.recurse]
 // describes. It marks each later match that starts at node and that the
 // current walk covers, so recurse skips it.
 func (w *recursiveWalk) covered(node ast.Node) bool {

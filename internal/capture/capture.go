@@ -12,9 +12,9 @@
 //
 // Reraise matches only the error that Run returned, never an error that
 // wraps it. Code that keeps a captured error, such as a cached fetch
-// error, might later report it wrapped to callers that never waited on
-// the work. Those callers get an ordinary error, even when a Reraise
-// further up the stack sees it.
+// error, might later report it wrapped to callers that never waited on the
+// work. Those callers get an ordinary error, even when a Reraise further
+// up the stack sees it.
 package capture
 
 import (
@@ -41,8 +41,8 @@ func (p *PanicError) Error() string {
 // Run calls fn on a goroutine of its own, waits for fn to finish, and
 // returns the error that fn returned. When fn panics, Run returns a
 // [*PanicError] with the panic value. When fn calls [runtime.Goexit], Run
-// returns [ErrGoexit]. In both cases the goroutine that called Run
-// keeps running.
+// returns [ErrGoexit]. In both cases the goroutine that called Run keeps
+// running.
 func Run(fn func() error) error {
 	// A call to runtime.Goexit skips the assignment of fn's result, and
 	// recover returns nil while it unwinds the goroutine, so err keeps

@@ -15,37 +15,37 @@ import (
 // Tokenize returns the token stream for the given YAML source. It reads
 // the tokens with niceyaml's copy of the go-yaml scanner. The tokens that
 // the go-yaml parser reads have the types and values that the go-yaml
-// lexer gives them, except where the copy reads a construct as YAML
-// does, and in the documents after an unclosed flow collection. Their
-// Origins join to the source without its byte order
-// marks. Every token's Line, Column, and Offset count from 1 and name the
-// rune of the joined Origins where its text starts. [ForParser] returns
-// the stream to hand the go-yaml parser.
+// lexer gives them, except where the copy reads a construct as YAML does,
+// and in the documents after an unclosed flow collection. Their Origins
+// join to the source without its byte order marks. Every token's Line,
+// Column, and Offset count from 1 and name the rune of the joined Origins
+// where its text starts. [ForParser] returns the stream to hand the
+// go-yaml parser.
 //
 // # Origins
 //
 // Every token stream the module works with comes through Tokenize. The
-// copy of the scanner keeps the text that the go-yaml lexer drops from
-// the Origins. It keeps the spaces and tabs that end a line or fill a
-// blank line. It keeps the whitespace in front of a ":" or "?" indicator.
-// It keeps the letter and hex digits of a "\x", "\u", or "\U" escape in a
-// double-quoted scalar. It ends the last token with the text that ends
-// the source, such as the final line ending. It reads each line ending
-// once. The lexer repeats the line ending after a tag at the start of the
-// next token. The copy also leaves out the tokens that the lexer repeats.
-// One is the end of the invalid token that the lexer makes of text after
-// a block scalar header, and another is the tab that cuts a quoted scalar.
+// copy of the scanner keeps the text that the go-yaml lexer drops from the
+// Origins. It keeps the spaces and tabs that end a line or fill a blank
+// line. It keeps the whitespace in front of a ":" or "?" indicator. It
+// keeps the letter and hex digits of a "\x", "\u", or "\U" escape in a
+// double-quoted scalar. It ends the last token with the text that ends the
+// source, such as the final line ending. It reads each line ending once.
+// The lexer repeats the line ending after a tag at the start of the next
+// token. The copy also leaves out the tokens that the lexer repeats. One
+// is the end of the invalid token that the lexer makes of text after a
+// block scalar header, and another is the tab that cuts a quoted scalar.
 //
 // The whitespace between the text of two tokens opens the Origin of the
 // later token, as the go-yaml lexer places it. Tags, the names of anchors
 // and aliases, "<<" merge keys, quoted scalars, and the "]" or "}" that
 // ends a flow collection are the exception. Each of them takes the spaces
-// and tabs after it through the last tab, unless those blanks run to a line
-// break. So in "a: &x \t1" the Origin of the name holds "x \t", and the
-// Origin of the value holds "1". When a space follows the last tab and a
-// ":" indicator follows the blanks on the same line, the ":" takes all of
-// them instead. So in "*x\t : 1" the Origin of the name holds "x", and the
-// Origin of the ":" holds "\t :".
+// and tabs after it through the last tab, unless those blanks run to a
+// line break. So in "a: &x \t1" the Origin of the name holds "x \t", and
+// the Origin of the value holds "1". When a space follows the last tab and
+// a ":" indicator follows the blanks on the same line, the ":" takes all
+// of them instead. So in "*x\t : 1" the Origin of the name holds "x", and
+// the Origin of the ":" holds "\t :".
 //
 // Where the lexer drops the spaces and tabs that end a line, the earlier
 // token ends with the line breaks in front of the later token. The later
@@ -58,41 +58,40 @@ import (
 // lexer reads them otherwise. So a decode of the stream of Tokenize reads
 // these constructs as YAML does, and not as yaml.Unmarshal reads them:
 //
-//   - A tag that ends the source is a token, where the lexer drops it.
-//     A decode reads "b: !!str" as an empty string, as it reads the same
-//     text with a final line break. A space, a tab, or a line break
-//     closes a tag. So in a file of "a: !t:" the tag "!t:" ends the
-//     source.
+//   - A tag that ends the source is a token, where the lexer drops it. A
+//     decode reads "b: !!str" as an empty string, as it reads the same
+//     text with a final line break. A space, a tab, or a line break closes
+//     a tag. So in a file of "a: !t:" the tag "!t:" ends the source.
 //   - In a flow collection, a ",", a "]", or a "}" closes a tag. The lexer
 //     reads a "]" into the tag, and it refuses a "}" there. So a decode
 //     reads "[a: !t]" as [{a: null}] and "{a: !t}" as {a: null}, and
 //     yaml.Unmarshal refuses both. A "," between the "!<" and the first
-//     ">" of a verbatim tag stays in the tag, where the lexer ends the tag.
-//     So a decode reads "[!<tag:yaml.org,2002:str> x]" as ["x"], and
+//     ">" of a verbatim tag stays in the tag, where the lexer ends the
+//     tag. So a decode reads "[!<tag:yaml.org,2002:str> x]" as ["x"], and
 //     yaml.Unmarshal refuses it.
-//   - A verbatim tag that does not match the production
-//     "!<" ns-uri-char+ ">" of YAML is an invalid token, where the lexer
-//     reads it as a local tag. Such a tag lacks its ">", holds a rune that
-//     is not a URI character, or holds text after its ">", as in
-//     "a: !<a>x b". So the decode of "a: !<a b" fails, and yaml.Unmarshal
-//     reads it as {a: b}. A verbatim tag that names neither a local tag
-//     nor a URI is an invalid token too. A local tag starts with "!" and
-//     is not "!" alone, and a URI starts with a scheme and a ":". So the
-//     decodes of "- !<!> a", "- !<$:?> a", and "a: !<a> b" fail, and
-//     yaml.Unmarshal reads them as ["a"], ["a"], and {a: b}.
+//   - A verbatim tag that does not match the production "!<" ns-uri-char+
+//     ">" of YAML is an invalid token, where the lexer reads it as a local
+//     tag. Such a tag lacks its ">", holds a rune that is not a URI
+//     character, or holds text after its ">", as in "a: !<a>x b". So the
+//     decode of "a: !<a b" fails, and yaml.Unmarshal reads it as {a: b}. A
+//     verbatim tag that names neither a local tag nor a URI is an invalid
+//     token too. A local tag starts with "!" and is not "!" alone, and a
+//     URI starts with a scheme and a ":". So the decodes of "- !<!> a", "-
+//     !<$:?> a", and "a: !<a> b" fail, and yaml.Unmarshal reads them as
+//     ["a"], ["a"], and {a: b}.
 //   - A tag shorthand that does not match the production
 //     c-ns-shorthand-tag of YAML is an invalid token, where the lexer
 //     reads it as a local tag. Such a tag has a handle and no suffix, as
-//     "!!" does, or its suffix holds a rune that is not a URI character,
-//     a "!", a ",", a "[", a "]", or a "%" without two hex digits after
-//     it. So the decodes of "a: !café b", "a: !e!a!b b", and "a: !a,b b"
-//     fail, and yaml.Unmarshal reads each of them as {a: b}.
+//     "!!" does, or its suffix holds a rune that is not a URI character, a
+//     "!", a ",", a "[", a "]", or a "%" without two hex digits after it.
+//     So the decodes of "a: !café b", "a: !e!a!b b", and "a: !a,b b" fail,
+//     and yaml.Unmarshal reads each of them as {a: b}.
 //   - A tab after a tag closes the tag, as a space does. The lexer reads
 //     the tab and the text after it up to the next space, line break, or
-//     "," in a flow collection into the tag. So the lexer reads
-//     "a: !t\t&x 1" as the tag "!t\t&x" on 1, without the anchor x. It
-//     reads "a: !!str\t|" as the tag "!!str\t|" on the plain scalar of
-//     the next line, and not as a literal block scalar.
+//     "," in a flow collection into the tag. So the lexer reads "a: !t\t&x
+//     1" as the tag "!t\t&x" on 1, without the anchor x. It reads "a:
+//     !!str\t|" as the tag "!!str\t|" on the plain scalar of the next
+//     line, and not as a literal block scalar.
 //   - A tab after the name of an anchor or an alias closes the name, as a
 //     space does. The lexer reads the tab and the text after it into the
 //     name, up to the next space, line break, or comment. In a flow
@@ -105,8 +104,8 @@ import (
 //     an unknown version. yaml.Unmarshal ignores both as unknown
 //     directives, and it refuses "%TAG !e!\ttag:x:".
 //   - A quote, a "@", or a "`" inside a directive is a rune of a word,
-//     because YAML reads each word of a directive as a run of ns-char.
-//     So a decode reads "%FOO a 'x" followed by "---" as YAML does.
+//     because YAML reads each word of a directive as a run of ns-char. So
+//     a decode reads "%FOO a 'x" followed by "---" as YAML does.
 //     yaml.Unmarshal opens a quoted scalar at the quote and refuses the
 //     "---" inside it, and it refuses "%FOO a @x" as a reserved character.
 //   - Spaces and tabs after a tag, or after the name of an anchor or an
@@ -122,9 +121,9 @@ import (
 //     space is. The lexer refuses a key or a ":" after that tab as a tab
 //     used as indentation, also on a line below a comment. So the lexer
 //     refuses "{\tb: 2}", and the copy reads it as {b: 2}. A tab before a
-//     "-" there is separation too. So the copy reports the "-" of
-//     "[\t- a]" as an invalid token, because a flow collection does not
-//     hold a sequence entry, and the lexer refuses the tab.
+//     "-" there is separation too. So the copy reports the "-" of "[\t-
+//     a]" as an invalid token, because a flow collection does not hold a
+//     sequence entry, and the lexer refuses the tab.
 //   - A tab that indents a block mapping key or a block sequence "-" is
 //     invalid on every line. The lexer accepts the tab on the line after a
 //     "---" line, a blank line, a comment that ends with a CRLF, or a line
@@ -132,18 +131,17 @@ import (
 //     space inside a block collection. So the lexer reads "---\n\tb: 2" as
 //     {b: 2} and "!t\n\ta: 1" as {a: 1}, and the copy refuses both. The
 //     copy refuses the tab after any number of spaces, but the lexer
-//     refuses it only after one space at most. So the lexer reads
-//     "  \tb: 1" as {b: 1} and "-  \tb: 1" as [{b: 1}].
-//     The copy also refuses the tab when a quoted scalar, a tag, an
-//     anchor, or an alias opens the key, or when tags and anchors alone
-//     form the key. The lexer reads "\t'b': 2" and "\t!t b: 2" as
-//     {b: 2}, and "\t!!null : a" as {null: a}.
+//     refuses it only after one space at most. So the lexer reads "  \tb:
+//     1" as {b: 1} and "-  \tb: 1" as [{b: 1}]. The copy also refuses the
+//     tab when a quoted scalar, a tag, an anchor, or an alias opens the
+//     key, or when tags and anchors alone form the key. The lexer reads
+//     "\t'b': 2" and "\t!t b: 2" as {b: 2}, and "\t!!null : a" as {null:
+//     a}.
 //   - A tab that indents the "?" of a block explicit key is invalid, also
 //     after a "-", a "?", or a ":" on its line. The lexer accepts the tab,
-//     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as
-//     [{a: 1}]. The copy refuses both. Inside a flow collection a tab
-//     before a "?" is separation, so the copy reads "{\t? a : 1}" as
-//     {a: 1}.
+//     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as [{a: 1}].
+//     The copy refuses both. Inside a flow collection a tab before a "?"
+//     is separation, so the copy reads "{\t? a : 1}" as {a: 1}.
 //   - A "---" or "..." marker at the start of a line ends a block scalar,
 //     also on the first line of its text. The lexer ends the scalar at a
 //     marker only on a later line of its text. So the lexer reads a "|"
@@ -161,36 +159,36 @@ import (
 //     below it. A tag that go-yaml does not reserve, such as "!t", types
 //     the next token as a string on its own line, as in "a: !t 0x10". The
 //     lexer types the key below the tag as a string too, so it reads the
-//     key 0x10 below "a: !t" as "0x10" and not as 16. In a flow mapping,
-//     a tag on the line above an implicit key types the key, as the lexer
+//     key 0x10 below "a: !t" as "0x10" and not as 16. In a flow mapping, a
+//     tag on the line above an implicit key types the key, as the lexer
 //     does. So the copy reads the key of "{!t\n0x10: 1}" as "0x10".
 //   - Inside a flow collection, a line folds into the plain scalar on the
-//     line above. YAML folds it only when the spaces that open the line pass
-//     the indent of the block node that holds the collection. The lexer cuts
-//     the scalar at a line that starts at or left of the last ":", "?", or
-//     "-" indicator. It reads a "-" there as a sequence entry. It reads a
-//     "-" that starts a line right of that indicator as the start of a
-//     folded block scalar, which takes the rest of the text. So the lexer
-//     reads "{a: b\n - c}" as the scalar b, a "-", and the scalar c, and the
-//     copy reads the one scalar "b - c". A tab that opens a folded line
-//     belongs to the indent of the line, and the copy drops it from the
-//     scalar. The lexer reads the tab into the scalar, so it reads
-//     "{a: b\n \tc}" as "b \tc", where the copy reads "b c". YAML refuses
-//     the scalar as the key of a ":" on a folded line where the scalar is
-//     the value of another key or an implicit key in a flow sequence. There
-//     the copy cuts the scalar at the start of that line, and it reads a "-"
-//     or "?" that opens the line as an indicator. It reports such a "-" as
-//     an invalid token, because a flow collection does not hold a sequence
-//     entry. So the go-yaml parser
-//     refuses "{a: b\n c: d}" and "{a: b\n    c: d}". The lexer reads the
-//     second of those as the one scalar "b c: d". A ":" that a character
-//     other than a blank or a flow indicator follows stays in a value or in
-//     an item of a flow sequence that spans lines, as YAML keeps it. So the
-//     copy reads "{a: !t b\n c :d}" as the one scalar "b c :d", and the
-//     lexer cuts the scalar at the line and reads the ":" as an indicator.
-//     Such a ":" ends a key of a flow mapping that spans lines, as the lexer
-//     reads it in a key on one line. So the copy and the lexer read
-//     "{a\n b:c}" as the key "a b" and the value c.
+//     line above. YAML folds it only when the spaces that open the line
+//     pass the indent of the block node that holds the collection. The
+//     lexer cuts the scalar at a line that starts at or left of the last
+//     ":", "?", or "-" indicator. It reads a "-" there as a sequence
+//     entry. It reads a "-" that starts a line right of that indicator as
+//     the start of a folded block scalar, which takes the rest of the
+//     text. So the lexer reads "{a: b\n - c}" as the scalar b, a "-", and
+//     the scalar c, and the copy reads the one scalar "b - c". A tab that
+//     opens a folded line belongs to the indent of the line, and the copy
+//     drops it from the scalar. The lexer reads the tab into the scalar,
+//     so it reads "{a: b\n \tc}" as "b \tc", where the copy reads "b c".
+//     YAML refuses the scalar as the key of a ":" on a folded line where
+//     the scalar is the value of another key or an implicit key in a flow
+//     sequence. There the copy cuts the scalar at the start of that line,
+//     and it reads a "-" or "?" that opens the line as an indicator. It
+//     reports such a "-" as an invalid token, because a flow collection
+//     does not hold a sequence entry. So the go-yaml parser refuses "{a:
+//     b\n c: d}" and "{a: b\n    c: d}". The lexer reads the second of
+//     those as the one scalar "b c: d". A ":" that a character other than
+//     a blank or a flow indicator follows stays in a value or in an item
+//     of a flow sequence that spans lines, as YAML keeps it. So the copy
+//     reads "{a: !t b\n c :d}" as the one scalar "b c :d", and the lexer
+//     cuts the scalar at the line and reads the ":" as an indicator. Such
+//     a ":" ends a key of a flow mapping that spans lines, as the lexer
+//     reads it in a key on one line. So the copy and the lexer read "{a\n
+//     b:c}" as the key "a b" and the value c.
 //   - YAML reads a line of a flow collection only when the spaces that
 //     open the line pass the indent of the block node that holds the
 //     collection. The lexer does not check that indent inside a flow
@@ -208,42 +206,41 @@ import (
 //     after the first only when the spaces that open the line pass the
 //     indent of the block node that holds the scalar. The lexer does not
 //     check that indent, so the go-yaml parser reads "key: 'a\nb'" as the
-//     string "a b". The copy reports such a scalar as one invalid token, so
-//     the decode of "key: 'a\nb'" and of "key: \"a\n\"" fails. A blank
-//     line of the scalar can start at any column, and so can each line of a
-//     scalar that is the root node of its document.
-//   - Outside a flow collection, YAML indents a block scalar past the block
-//     node that holds it. The lexer refuses a block scalar header at the
-//     column of its key only in column 1, when a line left of the block
-//     follows it. So the go-yaml parser reads "a:\n  b:\n  |\n   foo\n" as
-//     {a: {b: "foo\n"}} and "a:\n|\n foo\n" as {a: "foo\n"}. The copy
-//     reports a header at or left of the column of the key, "?", or "-"
-//     that holds the scalar as an invalid token that holds the header
-//     line, when only spaces, tags, and anchors stand before the header on
-//     its line. A header that opens its document holds the root node, so
-//     the check skips it.
+//     string "a b". The copy reports such a scalar as one invalid token,
+//     so the decode of "key: 'a\nb'" and of "key: \"a\n\"" fails. A blank
+//     line of the scalar can start at any column, and so can each line of
+//     a scalar that is the root node of its document.
+//   - Outside a flow collection, YAML indents a block scalar past the
+//     block node that holds it. The lexer refuses a block scalar header at
+//     the column of its key only in column 1, when a line left of the
+//     block follows it. So the go-yaml parser reads
+//     "a:\n  b:\n  |\n   foo\n" as {a: {b: "foo\n"}} and "a:\n|\n foo\n"
+//     as {a: "foo\n"}. The copy reports a header at or left of the column
+//     of the key, "?", or "-" that holds the scalar as an invalid token
+//     that holds the header line, when only spaces, tags, and anchors
+//     stand before the header on its line. A header that opens its
+//     document holds the root node, so the check skips it.
 //   - Inside a flow mapping, a ":" that a blank or a flow indicator
 //     follows ends the plain value of a key on one line, as YAML ends it.
 //     The lexer keeps each ":" of that value in the scalar, so it reads
 //     "{a: b c: d}" as the value "b c: d". YAML refuses the text, because
 //     a "," must come before the next key. The copy reports the value and
 //     the second ":" as an invalid token. So the decode of "{a: b c: d}"
-//     and of "{a: b c: d, e: f}" fails. A tag or an anchor in front of
-//     the value does not change where it ends. The lexer reads the ":"
-//     after a tagged or anchored value as an indicator. So the parser
-//     reads "{a: !t b c: d, e: f}" as a nested mapping. The copy reports
-//     that ":" as an invalid token too. A ":" that another character
-//     follows stays in the value, as in "{a: 12:30}". It also stays in a
-//     value after a tag or an anchor and in an item of a flow sequence,
-//     where the lexer reads it as an indicator. So the lexer reads
-//     "{a: [b c:d]}" as the key "b c" and the value d, and the copy reads
-//     the item "b c:d".
+//     and of "{a: b c: d, e: f}" fails. A tag or an anchor in front of the
+//     value does not change where it ends. The lexer reads the ":" after a
+//     tagged or anchored value as an indicator. So the parser reads "{a:
+//     !t b c: d, e: f}" as a nested mapping. The copy reports that ":" as
+//     an invalid token too. A ":" that another character follows stays in
+//     the value, as in "{a: 12:30}". It also stays in a value after a tag
+//     or an anchor and in an item of a flow sequence, where the lexer
+//     reads it as an indicator. So the lexer reads "{a: [b c:d]}" as the
+//     key "b c" and the value d, and the copy reads the item "b c:d".
 //   - A ":" right before a "," or a "]" ends the plain scalar of an
 //     explicit key in a flow sequence, as it ends a key inside a flow
-//     mapping. The lexer keeps that ":" in the scalar, so it reads
-//     "[? a:]" as the key "a:". The copy reads the key a, and the ":" as
-//     an indicator, also below a comment line above the key or above its
-//     tag or anchor, as in "[? # c\n a:]" and "[? # c\n &x a:]". After a
+//     mapping. The lexer keeps that ":" in the scalar, so it reads "[?
+//     a:]" as the key "a:". The copy reads the key a, and the ":" as an
+//     indicator, also below a comment line above the key or above its tag
+//     or anchor, as in "[? # c\n a:]" and "[? # c\n &x a:]". After a
 //     quoted key, an alias, or a comment after the key, as in "[? 'a':]"
 //     and "[? a # c\n:]", the lexer reads that ":" as a plain scalar, and
 //     the copy reads it as an indicator.
@@ -253,25 +250,25 @@ import (
 //     reads a pair with an empty key and an empty value.
 //   - A tab after the text of a plain scalar on its line stays in the
 //     value of the scalar, as a space does. The lexer keeps such a tab in
-//     the Origin alone and drops it from the value. So the lexer reads
-//     "a: b\tc" as the value "bc" and "a: 1\t2" as the integer 12, and the
+//     the Origin alone and drops it from the value. So the lexer reads "a:
+//     b\tc" as the value "bc" and "a: 1\t2" as the integer 12, and the
 //     copy reads the strings "b\tc" and "1\t2". A tab that opens a line
 //     stays out of the scalar as part of the indent.
 //   - A "?" before a line break or the end of the text is the indicator of
 //     an explicit key, as a "?" before a space is. A plain scalar starts
 //     with "?" only when a character of the scalar follows it. The lexer
 //     reads that "?" as a plain scalar, so it reads "[?\n]" and "?\n" as
-//     the string "?" and "[?\n a]" as "? a". The copy reads an explicit key
-//     without a node in the first two and the key a in the last. Inside a
-//     flow collection, the copy reports a "?" right before a ",", "]", or
-//     "}" as an invalid token, because YAML reads it neither as a key
-//     indicator nor as the start of a plain scalar. So the decode of "[?]"
-//     and of "{x: ?}" fails, where the lexer reads the plain scalar "?".
+//     the string "?" and "[?\n a]" as "? a". The copy reads an explicit
+//     key without a node in the first two and the key a in the last.
+//     Inside a flow collection, the copy reports a "?" right before a ",",
+//     "]", or "}" as an invalid token, because YAML reads it neither as a
+//     key indicator nor as the start of a plain scalar. So the decode of
+//     "[?]" and of "{x: ?}" fails, where the lexer reads the plain scalar
+//     "?".
 //   - A "-" right after a tag or an anchor on its line is an invalid
 //     token, because YAML puts a line break between the properties of a
-//     block sequence and its first "-". The go-yaml parser reads
-//     "a: !t - 1" as {a: [1]}, so the decode of "a: !t - 1" fails with the
-//     copy.
+//     block sequence and its first "-". The go-yaml parser reads "a: !t -
+//     1" as {a: [1]}, so the decode of "a: !t - 1" fails with the copy.
 //   - Inside a flow collection, a "-" that starts a sequence entry is an
 //     invalid token, because a flow collection does not hold a block
 //     sequence. The go-yaml parser reads "[- 1]" as [[1]].
@@ -289,41 +286,40 @@ import (
 //     lexer reads "a: &x, 1" as the anchor "x," on the value 1.
 //   - Inside a flow collection, the header of a literal or a folded block
 //     scalar is an invalid token, because YAML allows a block scalar only
-//     in block context. The go-yaml parser reads "[x, >\n  a\n]" as
-//     ["x", "a\n"].
+//     in block context. The go-yaml parser reads "[x, >\n  a\n]" as ["x",
+//     "a\n"].
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the text, as it folds the line break above
-//     any other line. The lexer keeps that line break. So it reads
-//     "a: >\n  x\n  y" as the value "x\ny", and the copy reads "x y".
-//   - A block scalar keeps the spaces and tabs that end its last line.
-//     The lexer drops the spaces under the strip indicator, and the spaces
-//     and tabs at the end of the text without a line break. So it reads
-//     "a: |-\n  x \n" as the value "x" and "a: |\n  x\t" as "x", and the
-//     copy reads "x " and "x\t".
+//     any other line. The lexer keeps that line break. So it reads "a:
+//     >\n  x\n  y" as the value "x\ny", and the copy reads "x y".
+//   - A block scalar keeps the spaces and tabs that end its last line. The
+//     lexer drops the spaces under the strip indicator, and the spaces and
+//     tabs at the end of the text without a line break. So it reads "a:
+//     |-\n  x \n" as the value "x" and "a: |\n  x\t" as "x", and the copy
+//     reads "x " and "x\t".
 //   - A "..." at the start of a line is a document end marker only when a
-//     blank, a line break, or the end of the text follows it. The same rule
-//     holds for a "---" header. The lexer reads the marker whatever follows
-//     it. So it reads "...x" as a marker and the string "x", and "...x: 1"
-//     as a marker and the key x. The copy reads the plain scalar "...x" in
-//     both.
+//     blank, a line break, or the end of the text follows it. The same
+//     rule holds for a "---" header. The lexer reads the marker whatever
+//     follows it. So it reads "...x" as a marker and the string "x", and
+//     "...x: 1" as a marker and the key x. The copy reads the plain scalar
+//     "...x" in both.
 //   - A tab inside the indent of the last line of a block scalar is
 //     invalid also when it ends the text. The lexer drops that tab, so it
-//     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an
-//     invalid token, as both read for "a: |\n  x\n\t\n".
-//   - The content of a block scalar sits right of its parent. So until
-//     the first content line sets the indent of the block, a tab at or
-//     left of the column of the parent key or entry is inside the indent.
-//     The lexer reads such a tab as content unless it sits in column 1.
-//     So it reads "a:\n  b: |\n  \tfoo\n" as the value "\tfoo\n", and
-//     the copy reads an invalid token. The copy also reads the invalid
-//     token for such a line at the end of the text, as in
-//     "a:\n  b: |\n  \t\n". The YAML grammar reads that line as a
-//     comment after the document.
+//     reads "a: |\n  x\n\t" as the value "x\n". The copy reads an invalid
+//     token, as both read for "a: |\n  x\n\t\n".
+//   - The content of a block scalar sits right of its parent. So until the
+//     first content line sets the indent of the block, a tab at or left of
+//     the column of the parent key or entry is inside the indent. The
+//     lexer reads such a tab as content unless it sits in column 1. So it
+//     reads "a:\n  b: |\n  \tfoo\n" as the value "\tfoo\n", and the copy
+//     reads an invalid token. The copy also reads the invalid token for
+//     such a line at the end of the text, as in "a:\n  b: |\n  \t\n". The
+//     YAML grammar reads that line as a comment after the document.
 //   - A leading blank line of a block scalar with more spaces than the
 //     first content line is invalid also when that content line holds one
-//     rune that ends the text. The lexer skips that check, so it reads
-//     "a: |\n    \n  x" as the value "\nx". The copy reads an invalid
-//     token, as both read for "a: |\n    \n  x\n".
+//     rune that ends the text. The lexer skips that check, so it reads "a:
+//     |\n    \n  x" as the value "\nx". The copy reads an invalid token,
+//     as both read for "a: |\n    \n  x\n".
 //   - A block scalar with keep chomping that holds no line reads as "",
 //     because keep chomping keeps one line feed for each empty line. The
 //     lexer reads that block as "\n", so it reads "a: |+\n" as the value
@@ -332,44 +328,41 @@ import (
 //     holds one empty line reads as "\n" in both, as in "a: |+\n\n".
 //   - A line left of a block scalar with keep chomping that holds empty
 //     lines alone, or no line, ends the scalar. The lexer refuses that
-//     line with "could not find multi-line content", as in
-//     "a: |+\n\nb: 1\n" and "a: |+\nb: 1\n". The copy reads the values
-//     "\n" and "" and the key b. A block scalar header in column 1 under
-//     a key stays invalid. The copy refuses it also where the lexer reads it,
-//     when the blank line holds spaces or ends with a CRLF, as in
-//     "a:\n|+\n  \nb: 1\n".
-//   - A tab in the blanks that open a blank or comment line separates as
-//     a space does, so the line does not indent anything. Inside a block
+//     line with "could not find multi-line content", as in "a: |+\n\nb:
+//     1\n" and "a: |+\nb: 1\n". The copy reads the values "\n" and "" and
+//     the key b. A block scalar header in column 1 under a key stays
+//     invalid. The copy refuses it also where the lexer reads it, when the
+//     blank line holds spaces or ends with a CRLF, as in "a:\n|+\n  \nb:
+//     1\n".
+//   - A tab in the blanks that open a blank or comment line separates as a
+//     space does, so the line does not indent anything. Inside a block
 //     collection, the lexer refuses such a tab at or left of the last key
-//     or "-" entry as a tab used as indentation. So the lexer refuses
-//     "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2", and the copy reads
-//     {a: 1, b: 2}. The token before the line takes the line into its
-//     Origin, as it takes a line of spaces. The tab line stays invalid
-//     inside a plain scalar that the next line continues, as in
-//     "a: x\n\t\n  y".
+//     or "-" entry as a tab used as indentation. So the lexer refuses "a:
+//     1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2", and the copy reads {a: 1, b:
+//     2}. The token before the line takes the line into its Origin, as it
+//     takes a line of spaces. The tab line stays invalid inside a plain
+//     scalar that the next line continues, as in "a: x\n\t\n  y".
 //   - Outside a flow collection, a line that opens with "-" right of the
 //     indent continues a plain scalar as any other line does. The lexer
 //     reads the rest of the scalar as a folded block there. So it keeps
 //     the spaces and tabs that end each line, and the line break above a
-//     line that a tab or more spaces open. It also reads a comment or a
-//     ": " on those lines as text. The lexer reads "a: b\n  -c  \n  dd" as
+//     line that a tab or more spaces open. It also reads a comment or a ":
+//     " on those lines as text. The lexer reads "a: b\n  -c  \n  dd" as
 //     the value "b -c   dd" and "a: b\n  -c #x\n" as "b -c #x". The copy
 //     reads "b -c dd", and the value "b -c" before a comment. The lexer
-//     reads "a: b\n  -c: d" as the one value "b -c: d", and the copy
-//     reads the ":" as an indicator, which the go-yaml parser refuses. A
-//     tab line after such a scalar reads as after any other plain scalar.
-//     So the lexer refuses "a: b\n  -c\n\t\n" and reads
-//     "a: b\n  -c\n  \t\n" as the value "b -c\n\t", and the copy reads
-//     "b -c" for both.
+//     reads "a: b\n  -c: d" as the one value "b -c: d", and the copy reads
+//     the ":" as an indicator, which the go-yaml parser refuses. A tab
+//     line after such a scalar reads as after any other plain scalar. So
+//     the lexer refuses "a: b\n  -c\n\t\n" and reads "a: b\n  -c\n  \t\n"
+//     as the value "b -c\n\t", and the copy reads "b -c" for both.
 //   - A tab before the ":" of a "<<" key makes it a merge key, as a space
 //     does. The lexer reads "<<\t: *a" with the string key "<<", and the
 //     copy reads a merge key.
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space
 //     does. The lexer reads "<<:\t*a" with the string key "<<", and the
 //     copy reads a merge key.
-//   - An explicit "<<" key is a merge key, as "<<:" is. The lexer reads
-//     "? <<\n: *a" with the string key "<<", and the copy reads a merge
-//     key.
+//   - An explicit "<<" key is a merge key, as "<<:" is. The lexer reads "?
+//     <<\n: *a" with the string key "<<", and the copy reads a merge key.
 //   - A comment after the header of a block scalar must follow a space or
 //     a tab. The lexer reads a "#" right after the chomping or indentation
 //     indicator of the header, as in "a: >-#c", as the start of a comment.
@@ -379,18 +372,18 @@ import (
 //     "a: |#" and "a: >-x" without a line break as an empty value, and the
 //     copy reports both headers as invalid tokens.
 //   - A plain value or a block scalar below an implicit key with a tag or
-//     an anchor ends at the column of the first of them. The lexer ends the
-//     value at the column of the key's scalar. So it cuts "&k a: b\n  c"
-//     into the values "b" and "c", and it ends the block scalar of
-//     "&k a: |\n  x" before its content. The copy reads them as
-//     {a: "b c"} and {a: "x\n"}, and go-yaml refuses both.
+//     an anchor ends at the column of the first of them. The lexer ends
+//     the value at the column of the key's scalar. So it cuts "&k a:
+//     b\n  c" into the values "b" and "c", and it ends the block scalar of
+//     "&k a: |\n  x" before its content. The copy reads them as {a: "b c"}
+//     and {a: "x\n"}, and go-yaml refuses both.
 //   - The text of a block scalar at the root of a document can start in
-//     column 1, and it takes every later line up to a document marker.
-//     The lexer reads a line in column 1 below a header in column 1 as
-//     the end of the block, so it refuses "|\nfoo\n", "&a\n|\nfoo\n", and
+//     column 1, and it takes every later line up to a document marker. The
+//     lexer reads a line in column 1 below a header in column 1 as the end
+//     of the block, so it refuses "|\nfoo\n", "&a\n|\nfoo\n", and
 //     "|\n...\n". It also refuses a tab in column 1 of a root block, as in
-//     "|\n\tx\n". The copy reads "foo\n", "foo\n", "", and "\tx\n", and
-//     it reads "|\nfoo\nbar: 1\n" as "foo\nbar: 1\n". A header in column 1
+//     "|\n\tx\n". The copy reads "foo\n", "foo\n", "", and "\tx\n", and it
+//     reads "|\nfoo\nbar: 1\n" as "foo\nbar: 1\n". A header in column 1
 //     below a key or an entry does not hold the root node, so the copy
 //     refuses it at the column of its key, as in "a:\n|\nfoo\n". The copy
 //     refuses "|+\n  \n# c\n", whose leading empty line holds more spaces
@@ -400,38 +393,36 @@ import (
 //     from column 0 after "---" or a tag on the line of the header, so it
 //     reads "!!str |2\n   x\n" as "  x\n". The copy reads " x\n", as both
 //     read for "|2\n   x\n".
-//   - The value after an alias key, or after an empty key with a tag or
-//     an anchor, ends at the column of the "*" or of the first tag or
-//     anchor of the key on its line. The lexer ends the value at the
-//     column of the last key or indicator before the key, or at no
-//     column. So the lexer reads "*x : b\nc: d" and "!!str : b\nc: d"
-//     with the value "b c", and the copy reads the next line as the key
-//     c. The lexer reads the block of "*x : |2\n   x\n" as "  x\n" and
-//     that of "a:\n  !!str : |2\n     x\n" as "   x\n", and the copy
-//     reads " x\n" for both.
-//   - An empty key can stand right after a "-" or a "?" on its line, as
-//     in "- : b" and "? : b". The value of that key ends at the column of
-//     its ":". The lexer ends the value at the column of the "-" or the
-//     "?". So the lexer reads "- : b\n  c: d" and "? : b\n  c: d" with
-//     the value "b c". The copy reads the next line as the key c. The
-//     lexer reads the block of "- : |2\n    x\n" and of "? : |2\n    x\n"
-//     as "  x\n", and the copy reads "x\n".
+//   - The value after an alias key, or after an empty key with a tag or an
+//     anchor, ends at the column of the "*" or of the first tag or anchor
+//     of the key on its line. The lexer ends the value at the column of
+//     the last key or indicator before the key, or at no column. So the
+//     lexer reads "*x : b\nc: d" and "!!str : b\nc: d" with the value "b
+//     c", and the copy reads the next line as the key c. The lexer reads
+//     the block of "*x : |2\n   x\n" as "  x\n" and that of "a:\n  !!str :
+//     |2\n     x\n" as "   x\n", and the copy reads " x\n" for both.
+//   - An empty key can stand right after a "-" or a "?" on its line, as in
+//     "- : b" and "? : b". The value of that key ends at the column of its
+//     ":". The lexer ends the value at the column of the "-" or the "?".
+//     So the lexer reads "- : b\n  c: d" and "? : b\n  c: d" with the
+//     value "b c". The copy reads the next line as the key c. The lexer
+//     reads the block of "- : |2\n    x\n" and of "? : |2\n    x\n" as
+//     "  x\n", and the copy reads "x\n".
 //   - The value after a flow collection key of a block mapping ends at the
 //     column of the "[" or the "{" of the key, or of the first tag or
 //     anchor in front of it on its line. The lexer ends the value at the
 //     column of the last key inside the collection, or at no column. So
 //     the lexer reads "[a]: b\nc: d" with the value "b c", and the copy
-//     reads {[a]: b, c: d}. The lexer reads the block of
-//     "{a: b}: |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as
-//     "  x\n", and the copy reads " x\n" for both.
-//   - A "..." marker clears the indent state of the document before it,
-//     as a "---" marker does. The lexer keeps that state after "...". So
-//     it ends a root scalar of the next document at a line at or left of
-//     the last ":", "?", or "-" indicator of the document before. The
-//     lexer reads an empty string before "foo" in
-//     "a: 1\n...\n!!str |\nfoo\n". It cuts the scalar of
-//     "a:\n  b: 1\n...\nfoo\n bar\n" into "foo" and "bar". The copy reads
-//     "foo\n" and "foo bar".
+//     reads {[a]: b, c: d}. The lexer reads the block of "{a: b}:
+//     |2\n   x\n" as "x\n" and that of "[a]: |2\n   x\n" as "  x\n", and
+//     the copy reads " x\n" for both.
+//   - A "..." marker clears the indent state of the document before it, as
+//     a "---" marker does. The lexer keeps that state after "...". So it
+//     ends a root scalar of the next document at a line at or left of the
+//     last ":", "?", or "-" indicator of the document before. The lexer
+//     reads an empty string before "foo" in "a: 1\n...\n!!str |\nfoo\n".
+//     It cuts the scalar of "a:\n  b: 1\n...\nfoo\n bar\n" into "foo" and
+//     "bar". The copy reads "foo\n" and "foo bar".
 //   - A block scalar with an indentation indicator reads an empty line, or
 //     a line of spaces, that ends the text as YAML does. The lexer checks
 //     that line against the indent that the indicator sets, so it reads
@@ -439,51 +430,51 @@ import (
 //     reads "x\n" and "\n".
 //   - The blank lines after a block scalar without text under clip or
 //     strip chomping belong to the scalar, and chomping drops them. The
-//     lexer reads them as text of the next token. So it reads
-//     "? |\n\n: 1\n" with a second key "\n", and it reads "? b" in
-//     "? |\n\n? b\n" as a plain scalar. It reads a comment line after
-//     them, as in "a: |\n\n# c\nb: 1\n", with a string "\n" in front,
-//     which go-yaml's parser refuses. The copy reads the next line as it
-//     reads it without the blank lines.
+//     lexer reads them as text of the next token. So it reads "? |\n\n:
+//     1\n" with a second key "\n", and it reads "? b" in "? |\n\n? b\n" as
+//     a plain scalar. It reads a comment line after them, as in "a: |\n\n#
+//     c\nb: 1\n", with a string "\n" in front, which go-yaml's parser
+//     refuses. The copy reads the next line as it reads it without the
+//     blank lines.
 //   - A CRLF inside a quoted scalar is one line break, so it folds to a
 //     space as a line feed does. The lexer reads the "\r" and the "\n" as
 //     two line breaks, so it reads "a: \"b\r\n  c\"" as {a: "b\nc"}. The
 //     copy reads {a: "b c"}.
-//   - A "#" opens a comment only after a space, a tab, or a line break,
-//     or at the start of the source. Outside a plain scalar, the copy
-//     reports a "#" that another rune precedes as an invalid token that
-//     runs to the end of its line. Such a rune can be a ",", "[", "{",
-//     "]", or "}", a closing quote, or the ":" of a JSON-like key. The
-//     lexer reads a comment there. So the decode of "[a,#c\n]" and of
-//     "key: \"v\"#c" fails.
+//   - A "#" opens a comment only after a space, a tab, or a line break, or
+//     at the start of the source. Outside a plain scalar, the copy reports
+//     a "#" that another rune precedes as an invalid token that runs to
+//     the end of its line. Such a rune can be a ",", "[", "{", "]", or
+//     "}", a closing quote, or the ":" of a JSON-like key. The lexer reads
+//     a comment there. So the decode of "[a,#c\n]" and of "key: \"v\"#c"
+//     fails.
 //   - A block scalar without an indentation indicator refuses a leading
 //     blank line that holds more spaces than its first content line. The
 //     lexer counts every rune of that line, tabs included, and refuses the
 //     line only when it holds two or more runes more than the content. It
-//     checks only the last leading blank line. So yaml.Unmarshal reads
-//     "a: |\n   \n  foo\n" as {a: "\nfoo\n"}. The copy makes an invalid
-//     token of the blank line and the first rune of the content.
+//     checks only the last leading blank line. So yaml.Unmarshal reads "a:
+//     |\n   \n  foo\n" as {a: "\nfoo\n"}. The copy makes an invalid token
+//     of the blank line and the first rune of the content.
 //   - A block scalar without an indentation indicator takes its indent
 //     from the spaces that open its first line with a rune other than a
 //     space, a line that holds a tab included. The lexer takes the indent
 //     from the first rune after the tab that is not a space, or from the
-//     next line when the tab ends its line. So it reads
-//     "a: |\n  \tfoo\n   bar\n" with the value "\tfoo\nbar\n" and
-//     "a: |\n \t\n  foo\n" with "\t\nfoo\n", and the copy reads
-//     "\tfoo\n bar\n" and "\t\n foo\n". The lexer cuts the block of
-//     "a: |\n  \tfoo\n  bar\nx: 1\n" above "bar", and the copy keeps
-//     "bar" in the block. The copy refuses "a: |\n   \n  \tfoo\n", whose
-//     leading blank line holds more spaces than the tab line. The lexer
-//     counts a tab as a space, so it refuses "a: |\n  \t\t\n  foo\n",
-//     and the copy reads the value "\t\t\nfoo\n".
+//     next line when the tab ends its line. So it reads "a:
+//     |\n  \tfoo\n   bar\n" with the value "\tfoo\nbar\n" and "a: |\n
+//     \t\n  foo\n" with "\t\nfoo\n", and the copy reads "\tfoo\n bar\n"
+//     and "\t\n foo\n". The lexer cuts the block of "a:
+//     |\n  \tfoo\n  bar\nx: 1\n" above "bar", and the copy keeps "bar" in
+//     the block. The copy refuses "a: |\n   \n  \tfoo\n", whose leading
+//     blank line holds more spaces than the tab line. The lexer counts a
+//     tab as a space, so it refuses "a: |\n  \t\t\n  foo\n", and the copy
+//     reads the value "\t\t\nfoo\n".
 //
 // A tab used as indentation makes the lexer read an invalid token when one
-// space at most comes before the tab. The copy makes the invalid token after
-// any number of spaces. When a "-" or ":" indicator follows the tab, the
-// invalid token holds it. The copy also makes the invalid token for a tab
-// that indents the "?" of a block explicit key, where the token holds the
-// "?". It also makes the invalid token on the line after a tag, after a
-// comment that ends with a CRLF, and after a block scalar header that an
+// space at most comes before the tab. The copy makes the invalid token
+// after any number of spaces. When a "-" or ":" indicator follows the tab,
+// the invalid token holds it. The copy also makes the invalid token for a
+// tab that indents the "?" of a block explicit key, where the token holds
+// the "?". It also makes the invalid token on the line after a tag, after
+// a comment that ends with a CRLF, and after a block scalar header that an
 // invalid token ends, where the lexer accepts the tab. It also makes the
 // invalid token for a tab that indents the last line of a block scalar at
 // the end of the text, where the lexer drops the tab. A tab at or left of
@@ -504,21 +495,21 @@ import (
 // # Unclosed Flow Collections
 //
 // The go-yaml lexer counts the flow collections it has open, and a "---"
-// or "..." marker does not reset the counts. After an unclosed "{" or
-// "[", the lexer reads every later document as the inside of a flow
-// collection, where a "," splits a plain scalar. The copy closes every
-// open flow collection at a marker, so each document after it reads as it
-// does in a source that starts at the marker.
+// or "..." marker does not reset the counts. After an unclosed "{" or "[",
+// the lexer reads every later document as the inside of a flow collection,
+// where a "," splits a plain scalar. The copy closes every open flow
+// collection at a marker, so each document after it reads as it does in a
+// source that starts at the marker.
 //
 // # Positions
 //
 // Every token's Line, Column, and Offset name the rune of the joined
 // Origins where its text starts, which is the rune of the source without
-// its byte order marks. Lines, columns, and offsets count
-// from 1, and offsets count runes. The Origin can open with whitespace
-// and line endings before that rune. The text of a token is its Origin
-// without the whitespace around it. For a token cut across lines, such as
-// a block scalar, the position names the first line that holds text.
+// its byte order marks. Lines, columns, and offsets count from 1, and
+// offsets count runes. The Origin can open with whitespace and line
+// endings before that rune. The text of a token is its Origin without the
+// whitespace around it. For a token cut across lines, such as a block
+// scalar, the position names the first line that holds text.
 //
 // A token whose Origin does not hold text, such as the empty content of a
 // block scalar, sits where the next text starts. It thus shares the
@@ -542,9 +533,9 @@ import (
 // of the fault, so "a: \"xyz \\q\"" fails there at 1:10, the "q".
 //
 // The lexer does not emit a token for a source of whitespace alone.
-// Tokenize gives such a source one token that holds the whole text, so
-// the file stays visible. The token sits at line 1, column 1.
-// [IsPlaceholder] tells that token apart from one the lexer makes.
+// Tokenize gives such a source one token that holds the whole text, so the
+// file stays visible. The token sits at line 1, column 1. [IsPlaceholder]
+// tells that token apart from one the lexer makes.
 //
 // # Parser Input
 //
@@ -560,12 +551,11 @@ func Tokenize(src string) token.Tokens {
 
 // IsPlaceholder reports whether tk is the token [Tokenize] made for a
 // source of whitespace alone, which the lexer does not emit a token for.
-// The parser reads that token as a plain scalar that holds the
-// text. The go-yaml Unmarshal does not read a value from the text, so a
-// decoder that wants to agree with Unmarshal treats the token as empty.
-// Tokenize makes the placeholder as the only token of its stream, so a
-// token linked to a neighbor, such as the content of a block scalar, is
-// never one.
+// The parser reads that token as a plain scalar that holds the text. The
+// go-yaml Unmarshal does not read a value from the text, so a decoder that
+// wants to agree with Unmarshal treats the token as empty. Tokenize makes
+// the placeholder as the only token of its stream, so a token linked to a
+// neighbor, such as the content of a block scalar, is never one.
 func IsPlaceholder(tk *token.Token) bool {
 	if tk == nil || tk.Type != token.StringType || tk.Origin != tk.Value || tk.Prev != nil || tk.Next != nil {
 		return false
@@ -604,17 +594,17 @@ func IsPlaceholder(tk *token.Token) bool {
 //
 // The parser builds from the clones the tree that go-yaml builds from the
 // text, not the tree of [go.jacobcolvin.com/niceyaml.Source.File]. That
-// method leaves out comments in some places where the parser rejects
-// them. The parser rejects a stream with such a comment, but Source.File
-// accepts its text.
+// method leaves out comments in some places where the parser rejects them.
+// The parser rejects a stream with such a comment, but Source.File accepts
+// its text.
 func ForParser(tks token.Tokens) token.Tokens {
 	result := make(token.Tokens, 0, len(tks))
 
 	shaped := false
 
 	// The last clone that is not a comment. A clone of whitespace alone
-	// that follows a block scalar header, with only comments between
-	// them, is the content of that scalar.
+	// that follows a block scalar header, with only comments between them,
+	// is the content of that scalar.
 	var lastBody *token.Token
 
 	for _, clone := range clones(tks) {
@@ -647,8 +637,8 @@ func ForParser(tks token.Tokens) token.Tokens {
 
 // clones returns a clone of each token of tks that is not nil, in order,
 // as [token.Token.Clone] makes it: a copy of the token with a copy of its
-// position. The clones and their positions take one allocation each in all,
-// however many tokens tks holds.
+// position. The clones and their positions take one allocation each in
+// all, however many tokens tks holds.
 func clones(tks token.Tokens) []*token.Token {
 	n, positions := 0, 0
 

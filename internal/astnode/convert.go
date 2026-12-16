@@ -11,12 +11,12 @@ import (
 // value that [Content] returns, except under a tag that converts a
 // collection, as [ConvertsCollection] reports. A decode does not read the
 // collection under such a tag as a collection, so Converted returns the
-// tag. The parser takes such a tag right before a collection, as in
-// "!!str {a: 1}" or "&k !!str {a: 1}", and before the anchor of one, as in
-// "!!str &k {a: 1}". It also takes one on an alias of a collection, as in
-// "!!str *k". A caller reads the tag as a scalar and does not look through
-// it, as [Content] and [Entries] do. A `<<` merge key reads its mappings
-// through every tag, so a lookup of merge sources reads them with Content.
+// tag. The parser takes such a tag right before a collection, as in "!!str
+// {a: 1}" or "&k !!str {a: 1}", and before the anchor of one, as in "!!str
+// &k {a: 1}". It also takes one on an alias of a collection, as in "!!str
+// *k". A caller reads the tag as a scalar and does not look through it, as
+// [Content] and [Entries] do. A `<<` merge key reads its mappings through
+// every tag, so a lookup of merge sources reads them with Content.
 func Converted(node ast.Node) ast.Node {
 	for !IsNil(node) {
 		switch n := node.(type) {
@@ -70,16 +70,16 @@ func probeTag(tag *ast.TagNode) (any, bool) {
 	return v, err == nil
 }
 
-// StringTagValue returns a copy of the value of tag in which a written null
-// becomes a string node of its text. It reports false, and returns nil,
-// unless tag is the "!!str" tag of the YAML core schema over a written
-// null, also under anchors below the tag. A decode reads such a null by
-// its text, so "!!str ~" reads "~". The go-yaml printer writes every null
-// node as "null", which reads back as "null", but it writes the string
-// node by its text. The string node keeps the token of the null. The copy
-// shares no node that it changes with tag, so tag stays as it was. The
-// null that the parser puts where the text writes no value, as in "!!str"
-// alone, is no written null.
+// StringTagValue returns a copy of the value of tag in which a written
+// null becomes a string node of its text. It reports false, and returns
+// nil, unless tag is the "!!str" tag of the YAML core schema over a
+// written null, also under anchors below the tag. A decode reads such a
+// null by its text, so "!!str ~" reads "~". The go-yaml printer writes
+// every null node as "null", which reads back as "null", but it writes the
+// string node by its text. The string node keeps the token of the null.
+// The copy shares no node that it changes with tag, so tag stays as it
+// was. The null that the parser puts where the text writes no value, as in
+// "!!str" alone, is no written null.
 func StringTagValue(tag *ast.TagNode) (ast.Node, bool) {
 	if tag == nil || tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return nil, false

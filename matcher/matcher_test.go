@@ -58,8 +58,8 @@ func recording(called *bool) matcher.Matcher {
 	})
 }
 
-// description returns the description of m. The test fails when m does
-// not implement [matcher.Describer].
+// description returns the description of m. The test fails when m does not
+// implement [matcher.Describer].
 func description(t *testing.T, m matcher.Matcher) string {
 	t.Helper()
 
@@ -280,8 +280,8 @@ func testAliasBomb(t *testing.T, m matcher.Matcher) {
 				// document is at fault for the refusal.
 				assert.True(t, niceyaml.IsInvalid(err))
 
-				// The decode binds the refusal in the document, as it binds
-				// the refusal of any decode.
+				// The decode binds the refusal in the document, as it
+				// binds the refusal of any decode.
 				var bound *niceyaml.SourceError
 
 				require.ErrorAs(t, err, &bound)

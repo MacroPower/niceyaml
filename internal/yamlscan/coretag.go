@@ -123,10 +123,9 @@ func (h *TagHandles) Track(tk *token.Token) {
 // Tag returns the shorthand of text, the text of a tag in the current
 // document, when the tag names a tag of the YAML core schema, such as
 // "!!int" for "!e!int" when a directive gives "!e!" the prefix
-// "tag:yaml.org,2002:". Every other
-// text resolves as [CoreTag] resolves it. So the non-specific tag "!",
-// each "!!" tag, and each tag whose handle no directive declares keep
-// their text.
+// "tag:yaml.org,2002:". Every other text resolves as [CoreTag] resolves
+// it. So the non-specific tag "!", each "!!" tag, and each tag whose
+// handle no directive declares keep their text.
 func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 	handle, suffix, ok := splitShorthand(text)
 	if !ok {
@@ -148,12 +147,11 @@ func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 // Verbatim returns the verbatim form of text, the text of a tag in the
 // current document, when a directive of that document declares the handle
 // of the tag. So "!e!y" gives "!<tag:x,2000:y>" when a directive gives
-// "!e!" the prefix "tag:x,2000:". The verbatim form names the same tag
-// in any document, whatever directives that document has. It escapes
-// each byte that is not a URI character, as [VerbatimTag] does. Verbatim
-// reports false for the non-specific tag "!", for a verbatim tag, for
-// each "!!" tag, and for each tag whose handle the directives do not
-// declare.
+// "!e!" the prefix "tag:x,2000:". The verbatim form names the same tag in
+// any document, whatever directives that document has. It escapes each
+// byte that is not a URI character, as [VerbatimTag] does. Verbatim
+// reports false for the non-specific tag "!", for a verbatim tag, for each
+// "!!" tag, and for each tag whose handle the directives do not declare.
 func (h *TagHandles) Verbatim(text string) (string, bool) {
 	handle, suffix, ok := splitShorthand(text)
 	if !ok {
@@ -169,8 +167,8 @@ func (h *TagHandles) Verbatim(text string) (string, bool) {
 }
 
 // VerbatimTag returns the verbatim tag that names uri, as in
-// "!<tag:x,2000:y>" for "tag:x,2000:y". YAML allows only the characters
-// of a URI between the "!<" and the ">" of a verbatim tag. The scanner
+// "!<tag:x,2000:y>" for "tag:x,2000:y". YAML allows only the characters of
+// a URI between the "!<" and the ">" of a verbatim tag. The scanner
 // refuses a verbatim tag with any other byte. So VerbatimTag escapes each
 // byte of uri that is not such a character as "%" and two hex digits, as
 // in "!<tag:x:caf%C3%A9>" for "tag:x:café" and "!<tag:a%3Eb:x>" for
@@ -243,11 +241,11 @@ func (h *TagHandles) Resolve(text string) (string, bool) {
 	return prefix + suffix, true
 }
 
-// NodeTag returns the shorthand of tag, as [TagHandles.Tag] resolves it
-// in the document of tag. The parser sets the Directive of a tag whose
-// %TAG handle makes it a core tag, so NodeTag resolves such a tag
-// through the handle and the prefix of that directive. It resolves every
-// other tag as [CoreTag] does.
+// NodeTag returns the shorthand of tag, as [TagHandles.Tag] resolves it in
+// the document of tag. The parser sets the Directive of a tag whose %TAG
+// handle makes it a core tag, so NodeTag resolves such a tag through the
+// handle and the prefix of that directive. It resolves every other tag as
+// [CoreTag] does.
 func NodeTag(tag *ast.TagNode) token.ReservedTagKeyword {
 	if name, ok := directiveTag(tag); ok {
 		return name
@@ -271,10 +269,9 @@ func CoreDirective(tag *ast.TagNode) bool {
 }
 
 // directiveTag returns the shorthand of tag, as the handle and the prefix
-// of its Directive resolve it. It reports false when tag has no
-// Directive, when the Directive declares the "!!" handle or another
-// handle than the handle of tag, or when the tag does not resolve to a
-// core tag.
+// of its Directive resolve it. It reports false when tag has no Directive,
+// when the Directive declares the "!!" handle or another handle than the
+// handle of tag, or when the tag does not resolve to a core tag.
 func directiveTag(tag *ast.TagNode) (token.ReservedTagKeyword, bool) {
 	if tag == nil || tag.Directive == nil || tag.Start == nil || len(tag.Directive.Values) != 2 {
 		return "", false

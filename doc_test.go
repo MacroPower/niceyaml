@@ -18,22 +18,21 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// dependencyPolicy is the rule for one third-party library the exported API
-// names. The package documentation states the rule for go-yaml, and this
-// test applies the same rule to every library it lists.
+// dependencyPolicy is the rule for one third-party library the exported
+// API names. The package documentation states the rule for go-yaml, and
+// this test applies the same rule to every library it lists.
 type dependencyPolicy struct {
 	// The library, for the report.
 	name string
 	// The import paths whose identifiers the policy covers.
 	packages []string
-	// The local name of an import path whose base is not its package
-	// name.
+	// The local name of an import path whose base is not its package name.
 	localNames map[string]string
 	// The identifiers the exported API may name, as "pkg.Name".
 	types []string
 	// The identifiers that pass the library's own values through, as
-	// "pkg.Name". The exported API may name one only in an identifier
-	// that carries the prefix.
+	// "pkg.Name". The exported API may name one only in an identifier that
+	// carries the prefix.
 	passThrough []string
 	// The prefix an identifier must carry to pass one of the library's
 	// values through.
@@ -135,10 +134,11 @@ func TestExportedAPI_DependencyPolicy(t *testing.T) {
 	require.Empty(t, violations, "exported API names third-party types outside the policy")
 }
 
-// TestDependencies_RenderingBoundary checks that each public package of the
-// module outside the rendering packages links none of the charm libraries.
-// A program that only loads YAML then does not link them. The test skips the
-// internal and example packages, because no program can import them.
+// TestDependencies_RenderingBoundary checks that each public package of
+// the module outside the rendering packages links none of the charm
+// libraries. A program that only loads YAML then does not link them. The
+// test skips the internal and example packages, because no program can
+// import them.
 func TestDependencies_RenderingBoundary(t *testing.T) {
 	t.Parallel()
 
@@ -186,8 +186,8 @@ func TestDependencies_RenderingBoundary(t *testing.T) {
 }
 
 // TestCheckFile_Coverage checks that checkFile reads the declarations that
-// expose a type outside a named field or a plain receiver: embedded fields,
-// untyped vars, and methods on generic receivers.
+// expose a type outside a named field or a plain receiver: embedded
+// fields, untyped vars, and methods on generic receivers.
 func TestCheckFile_Coverage(t *testing.T) {
 	t.Parallel()
 
@@ -398,11 +398,12 @@ func checkFile(t *testing.T, path string) []string {
 	return violations
 }
 
-// reportType reports the third-party references in an exported type. A struct
-// contributes only its exported fields, each under a "Type.Field" name, so
-// the prefix rule reads the field's name along with the type's. An embedded
-// field counts under the name of the type it embeds, exported or not,
-// because the struct promotes that type's exported fields and methods.
+// reportType reports the third-party references in an exported type. A
+// struct contributes only its exported fields, each under a "Type.Field"
+// name, so the prefix rule reads the field's name along with the type's.
+// An embedded field counts under the name of the type it embeds, exported
+// or not, because the struct promotes that type's exported fields and
+// methods.
 func reportType(report func(string, ast.Node), spec *ast.TypeSpec) {
 	st, ok := spec.Type.(*ast.StructType)
 	if !ok {
@@ -427,9 +428,10 @@ func reportType(report func(string, ast.Node), spec *ast.TypeSpec) {
 }
 
 // valueType returns the part of an untyped var or const value that decides
-// its type. A function literal yields its signature and a composite literal
-// its type, so neither a function body nor the elements of a literal count.
-// A call yields its function, which also covers a conversion.
+// its type. A function literal yields its signature and a composite
+// literal its type, so neither a function body nor the elements of a
+// literal count. A call yields its function, which also covers a
+// conversion.
 func valueType(expr ast.Expr) ast.Node {
 	switch e := expr.(type) {
 	case *ast.ParenExpr:
@@ -476,11 +478,12 @@ func receiverExported(recv *ast.FieldList) bool {
 	return len(recv.List) > 0 && token.IsExported(typeName(recv.List[0].Type))
 }
 
-// TestDocFiles_PackageDocumentationOnly checks that each doc.go file in the
-// repository holds only comments and the package clause. The repository
-// reserves the name doc.go for package documentation, so code belongs in
-// another file of the package. The walk starts at the repository root, so it
-// also reads the doc.go files of the nested modules.
+// TestDocFiles_PackageDocumentationOnly checks that each doc.go file in
+// the repository holds only comments and the package clause. The
+// repository reserves the name doc.go for package documentation, so code
+// belongs in another file of the package. The walk starts at the
+// repository root, so it also reads the doc.go files of the nested
+// modules.
 func TestDocFiles_PackageDocumentationOnly(t *testing.T) {
 	t.Parallel()
 
@@ -489,8 +492,8 @@ func TestDocFiles_PackageDocumentationOnly(t *testing.T) {
 		"doc.go holds only the package documentation, so move each declaration to another file of the package")
 }
 
-// TestCheckDocFiles checks that checkDocFiles reports each declaration in a
-// doc.go file, whatever its build constraints. It also checks that
+// TestCheckDocFiles checks that checkDocFiles reports each declaration in
+// a doc.go file, whatever its build constraints. It also checks that
 // checkDocFiles ignores other files and the directories it skips.
 func TestCheckDocFiles(t *testing.T) {
 	t.Parallel()
@@ -756,10 +759,10 @@ func TestCheckDocFiles(t *testing.T) {
 // checkDocFiles returns a violation for each declaration in a doc.go file
 // under root. Each violation reads "file:line:col: kind declaration in
 // doc.go", with the file relative to root. The walk skips the directories
-// named testdata or vendor and each directory whose name starts with "." or
-// "_", as the go command does. Unlike the go command, it enters nested
-// modules. It parses every doc.go file it finds, so a build constraint does
-// not hide one.
+// named testdata or vendor and each directory whose name starts with "."
+// or "_", as the go command does. Unlike the go command, it enters nested
+// modules. It parses every doc.go file it finds, so a build constraint
+// does not hide one.
 func checkDocFiles(t *testing.T, root string) []string {
 	t.Helper()
 

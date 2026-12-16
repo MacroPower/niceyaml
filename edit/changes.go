@@ -23,9 +23,9 @@ type Change struct {
 	Range position.Range
 }
 
-// Changes returns the replacements that turn the user's text into the
-// text of the document as the edits leave it. Each [Change] holds a range
-// of the user's text, as the Range of a [Removal] does, and the text that
+// Changes returns the replacements that turn the user's text into the text
+// of the document as the edits leave it. Each [Change] holds a range of
+// the user's text, as the Range of a [Removal] does, and the text that
 // replaces it. The list holds the net result of every Apply that passed,
 // in the order of the user's text, and no two Changes overlap. A program
 // that edits a document for an editor or a review thus hands each Change
@@ -40,28 +40,28 @@ type Change struct {
 // End. Applying the Changes of every Doc that [FileText] takes to that
 // text gives the text that FileText returns.
 //
-// Changes reads from the origin of each byte which bytes the edits kept
-// in place, in the order of the user's text. It leaves those bytes out of
-// the Changes. No Change starts or ends with bytes that match the bytes of
-// the user's text that it replaces. So a Set back to the old value leaves
-// no Change. A Set of one scalar changes no more than the scalar and keeps
+// Changes reads from the origin of each byte which bytes the edits kept in
+// place, in the order of the user's text. It leaves those bytes out of the
+// Changes. No Change starts or ends with bytes that match the bytes of the
+// user's text that it replaces. So a Set back to the old value leaves no
+// Change. A Set of one scalar changes no more than the scalar and keeps
 // the comment after it. A Set of 2 to 20 inserts "0" after the 2.
 //
 // An edit can write bytes with the origins of other bytes, as
 // [Node.SetKey] does when it keeps the rest of an entry. The origins then
-// place those bytes away from the text that reads as the user wrote it.
-// So Changes also diffs the lines of the user's text against the lines of
-// the document. It splits the text where the two lists of replacements
-// agree. Between two such splits, it takes the list that removes and
-// writes fewer bytes, and the origins win a tie. Edits that rebuild an
-// entry from the origins of another entry thus leave no Change where the
-// text reads as the user wrote it. A Set of a scalar inside that entry
-// changes no more than the scalar.
+// place those bytes away from the text that reads as the user wrote it. So
+// Changes also diffs the lines of the user's text against the lines of the
+// document. It splits the text where the two lists of replacements agree.
+// Between two such splits, it takes the list that removes and writes fewer
+// bytes, and the origins win a tie. Edits that rebuild an entry from the
+// origins of another entry thus leave no Change where the text reads as
+// the user wrote it. A Set of a scalar inside that entry changes no more
+// than the scalar.
 //
 // A Change can therefore cover bytes that the edits kept, where fewer
-// replaced bytes give the same text. Two Changes in a row never write
-// back the user's text from the start of the first to the end of the
-// second, with the kept bytes between them.
+// replaced bytes give the same text. Two Changes in a row never write back
+// the user's text from the start of the first to the end of the second,
+// with the kept bytes between them.
 //
 // Changes reads the text as the edits leave it, and not the calls that
 // made it. One Change can hold the writes of several calls or Applies. A
@@ -69,9 +69,9 @@ type Change struct {
 // at another. The pair holds the moved text, or the text that the Move
 // passed when that text gives fewer replaced bytes. A Move that keeps its
 // order relative to the kept text can keep its bytes in place and change
-// only the text around them. [Doc.Removals] names the values of the
-// user's text that the calls record as removed. A program that needs the
-// Changes of each Apply reads them after each one and compares them.
+// only the text around them. [Doc.Removals] names the values of the user's
+// text that the calls record as removed. A program that needs the Changes
+// of each Apply reads them after each one and compares them.
 //
 // A Change can take bytes that the edits kept, so that each Range starts
 // and ends where a position of the user's text points. The bytes of a
@@ -89,9 +89,9 @@ func (d *Doc) Changes() []Change {
 
 	// A Range cannot end between a byte order mark and the line that it
 	// stands before. So a mark at the start of the first line after the
-	// document joins the text, as a part that the edits kept. That line can
-	// be a comment line above the "---" of the next document, or the "---"
-	// itself.
+	// document joins the text, as a part that the edits kept. That line
+	// can be a comment line above the "---" of the next document, or the
+	// "---" itself.
 	end := d.end
 	if pos, ok := src.PositionAt(end); ok {
 		if off, ok := src.Offset(pos); ok && off > end {
@@ -173,8 +173,8 @@ func (r replacement) size() int {
 // leaves no replacement. Each join can let the replacement before it join
 // too, so joined runs until no pair joins.
 //
-// A deletion before kept text and an insertion after it can write the
-// same bytes back, and the join then drops both.
+// A deletion before kept text and an insertion after it can write the same
+// bytes back, and the join then drops both.
 func joined(src *niceyaml.Source, reps []replacement) []replacement {
 	text := src.Text()
 
@@ -387,9 +387,9 @@ func cheaper(a, b []replacement) []replacement {
 	return out
 }
 
-// markedText returns the text that [Doc.Text] returns. It also returns
-// the offset in the text of the user's Source that each byte of that text
-// came from, or -1 for a byte that an edit wrote.
+// markedText returns the text that [Doc.Text] returns. It also returns the
+// offset in the text of the user's Source that each byte of that text came
+// from, or -1 for a byte that an edit wrote.
 func (d *Doc) markedText() (string, []int) {
 	places := d.textMarks()
 	text := d.withMarks(places)
@@ -470,9 +470,9 @@ func sourcePosition(src *niceyaml.Source, off int) position.Position {
 }
 
 // keptRun is a run of n bytes of the text of a [Doc] that came from the
-// text of the user's Source in order. Each byte holds the byte that it came
-// from. The run starts at new in the text of the Doc and at old in the
-// text of the Source.
+// text of the user's Source in order. Each byte holds the byte that it
+// came from. The run starts at new in the text of the Doc and at old in
+// the text of the Source.
 type keptRun struct {
 	old, new, n int
 }
@@ -570,9 +570,9 @@ func longestKept(runs []keptRun, start, end int) []keptRun {
 }
 
 // snapped returns r without the bytes at its ends that a position of the
-// lines of src does not point between. The bytes of a byte order mark
-// that the tokenizer dropped are such bytes, and so are the bytes inside
-// a rune or a "\r\n". It reports false when no byte of r stays.
+// lines of src does not point between. The bytes of a byte order mark that
+// the tokenizer dropped are such bytes, and so are the bytes inside a rune
+// or a "\r\n". It reports false when no byte of r stays.
 func (r keptRun) snapped(src *niceyaml.Source) (keptRun, bool) {
 	start, end := r.old, r.old+r.n
 

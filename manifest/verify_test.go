@@ -54,8 +54,8 @@ func TestRegistry_Verify(t *testing.T) {
 	}
 }
 
-// verifyMarks holds the sentinels that the rows of [manifest.Registry.Verify]
-// match.
+// verifyMarks holds the sentinels that the rows of
+// [manifest.Registry.Verify] match.
 var verifyMarks = []error{
 	schema.ErrLoad,
 	schema.ErrCompile,

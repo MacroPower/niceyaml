@@ -62,8 +62,8 @@ func main() {
 
 // capped rejects a menu that lists more than two breakfasts.
 func capped(_ context.Context, n *niceyaml.Node) error {
-	// A validator selects the nodes it checks, and the decode that runs
-	// it reads the menu.
+	// A validator selects the nodes it checks, and the decode that runs it
+	// reads the menu.
 	breakfasts, err := n.Nodes(paths.Current().Child("breakfast").IndexAll())
 	if err != nil {
 		return fmt.Errorf("select breakfasts: %w", err)

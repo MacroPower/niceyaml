@@ -51,23 +51,22 @@ func (e *DirectiveError) Is(target error) bool {
 	return target == ErrDirective
 }
 
-// ParseDocument returns the node of the one document of doc, the YAML
-// text of a marshaler, as the encoder reads it. It parses doc as
+// ParseDocument returns the node of the one document of doc, the YAML text
+// of a marshaler, as the encoder reads it. It parses doc as
 // [parseDocument] describes, and it takes the node of the parse as
 // [documentBody] describes.
 //
-// The error of a text that the parser panics on matches
-// [ErrParserPanic]. The error of a text with a directive is a
-// [*DirectiveError], and the error of a text with more than one
-// document that holds a node matches [ErrDocuments]. The error of a
-// text in which no document holds a node, such as a comment alone,
-// matches [ErrNoNode]. The error of a second key of a single pair of a
-// flow sequence matches [docparse.ErrFlowPair]. The error of some invalid
-// tokens of the tokenizer matches a sentinel of docparse, as
-// [docparse.Failure] describes. Each such error but the panic, the error
-// of more than one document, and the error of a text without a node
-// unwraps to the [*yaml.SyntaxError] of the refusal or holds the
-// directive. Each other error is the syntax error of the parse.
+// The error of a text that the parser panics on matches [ErrParserPanic].
+// The error of a text with a directive is a [*DirectiveError], and the
+// error of a text with more than one document that holds a node matches
+// [ErrDocuments]. The error of a text in which no document holds a node,
+// such as a comment alone, matches [ErrNoNode]. The error of a second key
+// of a single pair of a flow sequence matches [docparse.ErrFlowPair]. The
+// error of some invalid tokens of the tokenizer matches a sentinel of
+// docparse, as [docparse.Failure] describes. Each such error but the
+// panic, the error of more than one document, and the error of a text
+// without a node unwraps to the [*yaml.SyntaxError] of the refusal or
+// holds the directive. Each other error is the syntax error of the parse.
 func ParseDocument(doc []byte) (ast.Node, error) {
 	f, err := parseDocument(doc)
 	if err != nil {
@@ -77,21 +76,21 @@ func ParseDocument(doc []byte) (ast.Node, error) {
 	return documentBody(f)
 }
 
-// documentBody returns the node of the one document of f, the parse of
-// the YAML text of a marshaler. A value is one node, so documentBody
-// returns an error that matches [ErrDocuments] when more than one document
-// of f holds a node. Go-yaml's encoder writes the first of them and drops
-// the others. It returns an error that matches [ErrNoNode] when no
-// document of f holds a node, as for a comment alone, the empty text, or
-// "---". Go-yaml's encoder returns a nil node for such a text, which its
-// printer and its encode of a struct field do not handle.
+// documentBody returns the node of the one document of f, the parse of the
+// YAML text of a marshaler. A value is one node, so documentBody returns
+// an error that matches [ErrDocuments] when more than one document of f
+// holds a node. Go-yaml's encoder writes the first of them and drops the
+// others. It returns an error that matches [ErrNoNode] when no document of
+// f holds a node, as for a comment alone, the empty text, or "---".
+// Go-yaml's encoder returns a nil node for such a text, which its printer
+// and its encode of a struct field do not handle.
 //
 // Each directive of a text fails the encode with a [*DirectiveError] of
-// the first directive. The parser reads a directive as the body of a document
-// of its own, before the document that the directive belongs to. So
-// go-yaml's encoder writes the directive alone for a text with one before
-// its value, though a decode reads the value after the directive. A %TAG
-// directive also sets the meaning of the tags of its document, so the
+// the first directive. The parser reads a directive as the body of a
+// document of its own, before the document that the directive belongs to.
+// So go-yaml's encoder writes the directive alone for a text with one
+// before its value, though a decode reads the value after the directive. A
+// %TAG directive also sets the meaning of the tags of its document, so the
 // value without the directive can read back as another value.
 //
 // The node keeps the text of each written null under a "!!str" tag, as
@@ -132,13 +131,13 @@ func documentBody(f *ast.File) (ast.Node, error) {
 	return body, nil
 }
 
-// keepStringTagNulls replaces the value of each "!!str" tag over a
-// written null in node with the value that [astnode.StringTagValue]
-// returns, so the null becomes a string node of its text. A decode reads
-// such a null by its text, so "!!str ~" reads "~". Go-yaml's printer
-// writes every null node as "null", which would read back as "null". The
-// null that the parser puts where the text writes no value, as in "!!str"
-// alone, stays a null.
+// keepStringTagNulls replaces the value of each "!!str" tag over a written
+// null in node with the value that [astnode.StringTagValue] returns, so
+// the null becomes a string node of its text. A decode reads such a null
+// by its text, so "!!str ~" reads "~". Go-yaml's printer writes every null
+// node as "null", which would read back as "null". The null that the
+// parser puts where the text writes no value, as in "!!str" alone, stays a
+// null.
 func keepStringTagNulls(node ast.Node) {
 	astnode.Inspect(node, func(n ast.Node) bool {
 		if tag, ok := n.(*ast.TagNode); ok {
@@ -151,25 +150,25 @@ func keepStringTagNulls(node ast.Node) {
 	})
 }
 
-// parseDocument returns the parse of doc, the YAML text of a marshaler.
-// It reads doc as a decode of niceyaml reads a text, without its comments.
+// parseDocument returns the parse of doc, the YAML text of a marshaler. It
+// reads doc as a decode of niceyaml reads a text, without its comments.
 // The scanner copy in internal/yamlscan tokenizes doc, as
 // [tokens.Tokenize] does, and [docparse.ParseWithoutComments] parses the
 // tokens with the parser copy in internal/yamlparse. A text of whitespace
-// alone does not hold a node, as in a decode. The parse fails with the error of
-// the first run of documents that [docparse] refuses. A panic of the
-// parser comes back as an error that matches [ErrParserPanic]. When the
-// parse fails, parseDocument parses doc again with its comments, as a
-// decode does. When that parse fails too, parseDocument returns its
-// error, which is the error of a decode. The parse of
-// "[a: b\n   c\n   # x\n   d: e]" without comments fails with "value
-// is not allowed in this context". ParseDocument refuses that text with
-// "',' or ']' must be specified", as a decode refuses it.
+// alone does not hold a node, as in a decode. The parse fails with the
+// error of the first run of documents that [docparse] refuses. A panic of
+// the parser comes back as an error that matches [ErrParserPanic]. When
+// the parse fails, parseDocument parses doc again with its comments, as a
+// decode does. When that parse fails too, parseDocument returns its error,
+// which is the error of a decode. The parse of "[a: b\n   c\n   # x\n   d:
+// e]" without comments fails with "value is not allowed in this context".
+// ParseDocument refuses that text with "',' or ']' must be specified", as
+// a decode refuses it.
 //
 // Both parses take a tag with a named handle such as "!e!" that no %TAG
 // directive of doc declares, with [yamlparse.AnyTagHandle]. The document
-// that gets the value can declare the handle, and the edit package
-// checks the handles of the edited document.
+// that gets the value can declare the handle, and the edit package checks
+// the handles of the edited document.
 func parseDocument(doc []byte) (*ast.File, error) {
 	tks := tokens.Tokenize(string(doc))
 	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
@@ -191,8 +190,8 @@ func parseDocument(doc []byte) (*ast.File, error) {
 	return f, nil
 }
 
-// parseTokens returns the parse of tks, as
-// [docparse.ParseWithoutComments] parses them, or the error of the parse.
+// parseTokens returns the parse of tks, as [docparse.ParseWithoutComments]
+// parses them, or the error of the parse.
 func parseTokens(tks token.Tokens) (*ast.File, error) {
 	r := docparse.ParseWithoutComments(tks, yamlparse.AnyTagHandle())
 

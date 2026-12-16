@@ -29,9 +29,9 @@ func init() {
 }
 
 // setField sets the type field at path to text, as [edithook.SetField]
-// describes. The limits of the Source and the model of the write then check
-// the text, as the check of an Apply does after its last call. A failed
-// write leaves the Doc as it found it, as a failed Apply does.
+// describes. The limits of the Source and the model of the write then
+// check the text, as the check of an Apply does after its last call. A
+// failed write leaves the Doc as it found it, as a failed Apply does.
 func (d *Doc) setField(ctx context.Context, path paths.Path, text string) error {
 	d.settle()
 
@@ -94,8 +94,8 @@ func (d *Doc) setField(ctx context.Context, path paths.Path, text string) error 
 type fieldChange struct {
 	// The place that the write sets, as the model reads it, or nil.
 	at *modelCall
-	// The value that the write writes, as the model reads it. It is nil for
-	// a value that the model cannot read.
+	// The value that the write writes, as the model reads it. It is nil
+	// for a value that the model cannot read.
 	value *value
 	// Where the entry that the write creates goes in its mapping.
 	place modelPlace
@@ -120,8 +120,8 @@ func (d *Doc) writeTypeField(ctx context.Context, path paths.Path, text string) 
 	n := &Node{d: d, path: path}
 
 	// A lookup through an alias of a reference document fails as a read of
-	// path does, because the document does not hold the text that the write
-	// would go in.
+	// path does, because the document does not hold the text that the
+	// write would go in.
 	p, err := d.resolve(path)
 	if errors.Is(err, paths.ErrReferenceAlias) || errors.As(err, new(*aliasError)) {
 		return fieldChange{}, d.readFail(n, fmt.Errorf("%s sets %s, which %w", d.subject(), path, err))
@@ -131,8 +131,8 @@ func (d *Doc) writeTypeField(ctx context.Context, path paths.Path, text string) 
 		return fieldChange{}, d.bug(n, fmt.Errorf("%s %w", path, err))
 	}
 
-	// The write replaces or creates the value as Set does, so it fails where
-	// it reaches a zone of the text, as Set fails there.
+	// The write replaces or creates the value as Set does, so it fails
+	// where it reaches a zone of the text, as Set fails there.
 	c := reachCall{kind: callSet, path: path, named: "sets " + path.String()}
 
 	err = d.reachProblem(c)
@@ -153,9 +153,9 @@ func (d *Doc) writeTypeField(ctx context.Context, path paths.Path, text string) 
 
 // fieldScalar returns the value of the model for a type field that holds
 // the string text. A load of the field reads the string that go-yaml's
-// decoder reads from its scalar, as [readsAs] reads it. So the
-// field holds text, whatever style the write gives it, when that string is
-// text, as [sameScalar] compares it.
+// decoder reads from its scalar, as [readsAs] reads it. So the field holds
+// text, whatever style the write gives it, when that string is text, as
+// [sameScalar] compares it.
 func fieldScalar(text string) *value {
 	return newScalarValue(vScalar, nil, scalar{val: text, decoded: true, field: true})
 }
@@ -163,8 +163,9 @@ func fieldScalar(text string) *value {
 // replaceField replaces the value of p, the place of the type field of n,
 // with text. It returns the change as [Doc.writeTypeField] describes.
 func (d *Doc) replaceField(ctx context.Context, n *Node, p *place, text string) (fieldChange, error) {
-	// The field holds the string that go-yaml's decoder reads, as a load of
-	// the field reads it, so a block scalar that holds text keeps its text.
+	// The field holds the string that go-yaml's decoder reads, as a load
+	// of the field reads it, so a block scalar that holds text keeps its
+	// text.
 	if readsAs(p.value, text) {
 		return fieldChange{}, nil
 	}
@@ -189,10 +190,11 @@ func (d *Doc) replaceField(ctx context.Context, n *Node, p *place, text string) 
 		d.model.keepsAnchor = true
 	}
 
-	// The new value stands for the old one, as the value of a Set does, and
-	// its note names the write as the call that wrote it. The write checks
-	// its text before it writes, as a Set checks its value, so a character
-	// that YAML does not allow fails the write where it fails a Set.
+	// The new value stands for the old one, as the value of a Set does,
+	// and its note names the write as the call that wrote it. The write
+	// checks its text before it writes, as a Set checks its value, so a
+	// character that YAML does not allow fails the write where it fails a
+	// Set.
 	origin := d.addNote(d.setNote(p, "sets "+n.path.String()))
 
 	if what, ok := invalidByteIn(newText); ok {

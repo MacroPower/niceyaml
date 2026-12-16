@@ -21,9 +21,9 @@
 //
 // The store matches a relative path as written, as a
 // [go.jacobcolvin.com/niceyaml/matcher.FilePath] matcher does, and never
-// joins it to the working directory. A relative path matches
-// a pattern that names directories only when it carries those directories
-// itself. A file on disk should carry an absolute path, which
+// joins it to the working directory. A relative path matches a pattern
+// that names directories only when it carries those directories itself. A
+// file on disk should carry an absolute path, which
 // [go.jacobcolvin.com/niceyaml.NewSourceFromFile] sets.
 //
 // The store drops some patterns from the catalog:
@@ -90,19 +90,19 @@
 //	    return ref, err
 //	})
 //
-// The wrapper formats the error of the store with %v, not %w. The
-// registry ends the lookup on any error that matches
+// The wrapper formats the error of the store with %v, not %w. The registry
+// ends the lookup on any error that matches
 // [go.jacobcolvin.com/niceyaml/schema.ErrLoad] even when it wraps
 // [go.jacobcolvin.com/niceyaml/schema.ErrNoMatch]. The error of a
 // [go.jacobcolvin.com/niceyaml/schema.Loadable] that loads the catalog
 // from another registry matches ErrLoad.
 //
 // A long-running program can take control of the catalog load. A call to
-// [Store.Entries] at startup fetches the catalog before the first
-// document and returns the entries that the store matches against. Calls
-// to [Store.Refresh] on a ticker fetch the catalog at once and report
-// each failed fetch. Lookups hide such a failure while an earlier catalog
-// stays in use:
+// [Store.Entries] at startup fetches the catalog before the first document
+// and returns the entries that the store matches against. Calls to
+// [Store.Refresh] on a ticker fetch the catalog at once and report each
+// failed fetch. Lookups hide such a failure while an earlier catalog stays
+// in use:
 //
 //	store := schemastore.New()
 //

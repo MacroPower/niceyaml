@@ -31,7 +31,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema/schemastore"
 )
 
-// catalogURL is the URL the stores of these tests fetch their catalog from.
+// catalogURL is the URL the stores of these tests fetch their catalog
+// from.
 const catalogURL = "https://example.com/catalog.json"
 
 // The URLs of the schemas that testCatalog and workflowCatalog name.
@@ -59,8 +60,8 @@ var (
 		},
 	}
 
-	// A one-entry catalog whose pattern matches the YAML files of a
-	// GitHub workflows directory.
+	// A one-entry catalog whose pattern matches the YAML files of a GitHub
+	// workflows directory.
 	workflowCatalog = schemastore.Catalog{
 		Schemas: []schemastore.CatalogEntry{
 			{
@@ -615,7 +616,8 @@ func TestStore_Refresh(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			store, requests, release := newHeldStore(t, 0)
 
-			// This lookup starts the first fetch, which the transport holds.
+			// This lookup starts the first fetch, which the transport
+			// holds.
 			lookup := findMatchAsync(t.Context(), store)
 
 			synctest.Wait()
@@ -750,7 +752,8 @@ func TestStore_ConcurrentFirstFetch(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		// Concurrent lookups before the catalog has loaded share one fetch.
+		// Concurrent lookups before the catalog has loaded share one
+		// fetch.
 		const goroutines = 10
 
 		// The transport holds the fetch open until every caller waits on
@@ -785,10 +788,10 @@ func TestStore_ConcurrentFirstFetch(t *testing.T) {
 func TestStore_SlowFetch(t *testing.T) {
 	t.Parallel()
 
-	// Each subtest runs in a synctest bubble, whose clock stands still until
-	// every goroutine in it waits. A lookup therefore reaches the store before
-	// its own deadline, and synctest.Wait marks the moment a held fetch has
-	// reached the transport.
+	// Each subtest runs in a synctest bubble, whose clock stands still
+	// until every goroutine in it waits. A lookup therefore reaches the
+	// store before its own deadline, and synctest.Wait marks the moment a
+	// held fetch has reached the transport.
 
 	t.Run("serves the previous catalog during a refresh", func(t *testing.T) {
 		t.Parallel()
@@ -807,7 +810,8 @@ func TestStore_SlowFetch(t *testing.T) {
 			synctest.Wait()
 			require.Equal(t, int32(2), requests.Load())
 
-			// A lookup during the refresh gets the previous catalog at once.
+			// A lookup during the refresh gets the previous catalog at
+			// once.
 			requireFound(t, findMatchAsync(t.Context(), store), "Catalog 1")
 
 			// The lookup that started the refresh waits for it.
@@ -824,14 +828,15 @@ func TestStore_SlowFetch(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			store, requests, release := newHeldStore(t, 0)
 
-			// This lookup starts the first fetch, which the transport holds.
+			// This lookup starts the first fetch, which the transport
+			// holds.
 			first := findMatchAsync(t.Context(), store)
 
 			synctest.Wait()
 			require.Equal(t, int32(1), requests.Load())
 
-			// With no catalog to fall back on, a second lookup waits for the
-			// fetch until its own deadline and no longer.
+			// With no catalog to fall back on, a second lookup waits for
+			// the fetch until its own deadline and no longer.
 			const timeout = 50 * time.Millisecond
 
 			start := time.Now()
@@ -867,9 +872,9 @@ func TestStore_SlowFetch(t *testing.T) {
 
 			requireDeadlineExceeded(t, abandoned)
 
-			// The fetch outlives the lookup that started it and records its
-			// catalog, so the next lookup gets that catalog rather than
-			// sending a second request.
+			// The fetch outlives the lookup that started it and records
+			// its catalog, so the next lookup gets that catalog rather
+			// than sending a second request.
 			release()
 			synctest.Wait()
 
@@ -882,16 +887,16 @@ func TestStore_SlowFetch(t *testing.T) {
 		t.Parallel()
 
 		synctest.Test(t, func(t *testing.T) {
-			// The timeout stays below the five seconds receive waits, which
-			// the default would exceed.
+			// The timeout stays below the five seconds receive waits,
+			// which the default would exceed.
 			const timeout = 50 * time.Millisecond
 
 			store, requests, _ := newHeldStore(t, 0, schemastore.WithRefreshTimeout(timeout))
 
 			start := time.Now()
 
-			// The lookup context has no deadline, so only the refresh timeout
-			// can end the fetch the transport holds.
+			// The lookup context has no deadline, so only the refresh
+			// timeout can end the fetch the transport holds.
 			requireDeadlineExceeded(t, findMatchAsync(t.Context(), store))
 			assert.Equal(t, timeout, time.Since(start), "fetch should end at the refresh timeout")
 			assert.Equal(t, int32(1), requests.Load())
@@ -957,8 +962,8 @@ func TestStore_FetchPanicReachesCaller(t *testing.T) {
 	// The fetch runs on a goroutine the store starts, so a panic during it
 	// must reach the lookup that waits for the fetch rather than end the
 	// process. A fetch that calls runtime.Goexit, as t.FailNow does, must
-	// end the goroutine of that lookup the same way, rather than leave every
-	// lookup waiting on a fetch that never finishes.
+	// end the goroutine of that lookup the same way, rather than leave
+	// every lookup waiting on a fetch that never finishes.
 	tcs := map[string]struct {
 		transport yamltest.RoundTripFunc
 		filter    func(schemastore.CatalogEntry) bool
@@ -1035,9 +1040,9 @@ func TestStore_RecordedFetchPanicLoadsAsError(t *testing.T) {
 				return nil, fmt.Errorf("find catalog match: %w", err)
 			})
 
-			// A Schema that raised the failure again would make capturedRun
-			// report the panic or the Goexit, neither of which matches the
-			// errors of a failed load.
+			// A Schema that raised the failure again would make
+			// capturedRun report the panic or the Goexit, neither of which
+			// matches the errors of a failed load.
 			err := capturedRun(t, func() error {
 				_, err := reg.Schema(t.Context(), ref)
 
@@ -1053,8 +1058,8 @@ func TestStore_ContextEndsAfterFetch(t *testing.T) {
 	t.Parallel()
 
 	// The lookup's context ends only after the fetch has finished, so both
-	// cases of the lookup's wait are ready at once. The fetch's outcome must
-	// count every time.
+	// cases of the lookup's wait are ready at once. The fetch's outcome
+	// must count every time.
 	tcs := map[string]struct {
 		transport yamltest.RoundTripFunc
 		filter    func(schemastore.CatalogEntry) bool
@@ -1087,8 +1092,9 @@ func TestStore_ContextEndsAfterFetch(t *testing.T) {
 				ctx := &endsAfterFetchContext{
 					Context: t.Context(),
 					wait: func() {
-						// A second lookup waits on the same fetch, so the fetch
-						// has finished once the lookup returns or panics.
+						// A second lookup waits on the same fetch, so the
+						// fetch has finished once the lookup returns or
+						// panics.
 						//nolint:errcheck // The panic only signals the end of the fetch.
 						defer func() { _ = recover() }()
 
@@ -1122,9 +1128,9 @@ func TestStore_ContextEndsAfterFetch(t *testing.T) {
 }
 
 // endsAfterFetchContext is a context that ends once a lookup waits on it.
-// Err reports nil until then, so the lookup starts a fetch. Done calls wait,
-// which returns once that fetch has finished, and then reports the context
-// as canceled.
+// Err reports nil until then, so the lookup starts a fetch. Done calls
+// wait, which returns once that fetch has finished, and then reports the
+// context as canceled.
 type endsAfterFetchContext struct {
 	context.Context
 
@@ -1174,8 +1180,8 @@ func TestWithCatalog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 
-	// Each Ref serves the catalog without a request. The client of the store
-	// counts any request that it sends.
+	// Each Ref serves the catalog without a request. The client of the
+	// store counts any request that it sends.
 	tcs := map[string]struct {
 		ref schema.Ref
 	}{
@@ -1247,8 +1253,8 @@ func TestWithCatalog_Error(t *testing.T) {
 
 	errDownload := errors.New("download broke")
 
-	// The store's registry has no schema.Access, so it refuses a Ref that a
-	// document names.
+	// The store's registry has no schema.Access, so it refuses a Ref that
+	// a document names.
 	doc := yamltest.FirstDocument(t, "kind: App\n",
 		niceyaml.WithFilePath("configs/app.yaml"), niceyaml.WithFS(yamltest.MapFS(map[string]string{
 			"configs/catalog.json": marshalCatalog(t, testCatalog),
@@ -1307,8 +1313,8 @@ func TestWithCatalog_Error(t *testing.T) {
 			ref:  schema.Loadable("catalog", func(context.Context) ([]byte, error) { return []byte(`{}`), nil }),
 			want: "fetch schema catalog: parse catalog from catalog: no schemas array",
 		},
-		// The error of a URL that does not parse quotes the URL already, so
-		// the store does not name the catalog again.
+		// The error of a URL that does not parse quotes the URL already,
+		// so the store does not name the catalog again.
 		"invalid URL": {
 			ref:  schema.URL("http://\x00invalid"),
 			want: `fetch schema catalog: parse URL "http://\x00invalid": net/url: invalid control character in URL`,
@@ -1425,7 +1431,8 @@ func TestStore_NilHTTPClient(t *testing.T) {
 func TestStore_FetchError(t *testing.T) {
 	t.Parallel()
 
-	// With no catalog ever loaded, a failed fetch surfaces from the lookup.
+	// With no catalog ever loaded, a failed fetch surfaces from the
+	// lookup.
 	tcs := map[string]*schemastore.Store{
 		"server error": newStore(serverError.Client()),
 		"invalid json": newStore(yamltest.Respond(http.StatusOK, "not json").Client()),
@@ -1660,8 +1667,8 @@ func TestStore_CanceledContext(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
-			// FindMatch skips the refresh with a canceled context but still
-			// returns cached data.
+			// FindMatch skips the refresh with a canceled context but
+			// still returns cached data.
 			entry, err := store.FindMatch(ctx, "config.yaml")
 			require.NoError(t, err)
 			assert.Equal(t, "Test", entry.Name)
@@ -1863,8 +1870,8 @@ func TestStore_Resolve(t *testing.T) {
 			catalogURL: marshalCatalog(t, testCatalog),
 		})
 
-		// The path matches, so Resolve names the schema. Only the load fails,
-		// and a failed load is not a no-match.
+		// The path matches, so Resolve names the schema. Only the load
+		// fails, and a failed load is not a no-match.
 		ref := requireRef(t, newStore(client), "config.yaml", testSchemaURL)
 
 		_, err := schema.NewRegistry(schema.WithHTTPClient(client)).Load(t.Context(), ref)
@@ -2041,8 +2048,8 @@ func newStore(client *http.Client, opts ...schemastore.Option) *schemastore.Stor
 	}, opts...)...)
 }
 
-// newCatalogStore creates a [*schemastore.Store] whose client answers every
-// URL with catalog as JSON, with opts applied after.
+// newCatalogStore creates a [*schemastore.Store] whose client answers
+// every URL with catalog as JSON, with opts applied after.
 func newCatalogStore(tb testing.TB, catalog schemastore.Catalog, opts ...schemastore.Option) *schemastore.Store {
 	tb.Helper()
 
@@ -2078,8 +2085,8 @@ func newFailingRefreshStore(tb testing.TB, opts ...schemastore.Option) (*schemas
 	}), opts...)
 }
 
-// respondCatalog returns a transport function that answers every URL
-// with catalog as JSON.
+// respondCatalog returns a transport function that answers every URL with
+// catalog as JSON.
 //
 // Tests in this package fetch through transport functions like this one
 // rather than from test servers on http.DefaultTransport. Closing a test
@@ -2135,11 +2142,11 @@ func raisedByLookup(t *testing.T, store *schemastore.Store) error {
 	})
 }
 
-// capturedRun returns what [capture.Run] returns for fn: the error of fn, a
-// [*capture.PanicError], or [capture.ErrGoexit]. It calls capture.Run on a
-// goroutine of its own and waits for the result with receive, so the test
-// fails rather than hangs when fn does not end within the time receive
-// waits.
+// capturedRun returns what [capture.Run] returns for fn: the error of fn,
+// a [*capture.PanicError], or [capture.ErrGoexit]. It calls capture.Run on
+// a goroutine of its own and waits for the result with receive, so the
+// test fails rather than hangs when fn does not end within the time
+// receive waits.
 func capturedRun(t *testing.T, fn func() error) error {
 	t.Helper()
 
@@ -2176,8 +2183,8 @@ func marshalCatalog(tb testing.TB, catalog schemastore.Catalog) string {
 }
 
 // newHeldStore creates a [*schemastore.Store] whose transport answers
-// every URL with a one-entry catalog whose pattern matches every YAML file,
-// with opts applied after. The entry takes its name from the request
+// every URL with a one-entry catalog whose pattern matches every YAML
+// file, with opts applied after. The entry takes its name from the request
 // count, so the first reads "Catalog 1". The transport answers the first
 // immediate requests at once and holds each later one until the caller
 // calls release or the request's context ends. The returned counter
@@ -2227,8 +2234,8 @@ func newHeldStore(
 	return newStore(client, opts...), &requests, release
 }
 
-// requireEntry looks config.yaml up in store and requires the entry
-// named want.
+// requireEntry looks config.yaml up in store and requires the entry named
+// want.
 func requireEntry(t *testing.T, store *schemastore.Store, want string) {
 	t.Helper()
 
@@ -2268,8 +2275,8 @@ type findMatchResult struct {
 	entry schemastore.CatalogEntry
 }
 
-// findMatchAsync looks up config.yaml with FindMatch in a new goroutine and
-// sends the result on the returned channel.
+// findMatchAsync looks up config.yaml with FindMatch in a new goroutine
+// and sends the result on the returned channel.
 func findMatchAsync(ctx context.Context, store *schemastore.Store) <-chan findMatchResult {
 	results := make(chan findMatchResult, 1)
 
@@ -2302,10 +2309,10 @@ func requireDeadlineExceeded(t *testing.T, results <-chan findMatchResult) {
 	require.ErrorIs(t, result.err, context.DeadlineExceeded)
 }
 
-// receive returns the next value from ch and fails the test if none arrives
-// within five seconds. Inside a synctest bubble the five seconds pass on the
-// bubble's clock, which moves only once every goroutine waits, so a failure
-// there means the value could never arrive.
+// receive returns the next value from ch and fails the test if none
+// arrives within five seconds. Inside a synctest bubble the five seconds
+// pass on the bubble's clock, which moves only once every goroutine waits,
+// so a failure there means the value could never arrive.
 func receive[T any](t *testing.T, ch <-chan T) T {
 	t.Helper()
 

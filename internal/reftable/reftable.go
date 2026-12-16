@@ -16,9 +16,9 @@ import (
 // The anchors of the documents of a table hide those of the tables it
 // reads, and a later table among those hides an earlier one. Within the
 // documents, the last anchor of a name in the text wins, even one after
-// the alias that reads it. An anchor inside another anchor comes after
-// it in the text. In a document, the rule decides each alias that does
-// not follow an anchor of its name. It also decides every alias inside a
+// the alias that reads it. An anchor inside another anchor comes after it
+// in the text. In a document, the rule decides each alias that does not
+// follow an anchor of its name. It also decides every alias inside a
 // reference document, wherever a decode reads it.
 //
 // [Table.Weights] weighs an alias by the anchor that the rule picks for
@@ -32,8 +32,8 @@ import (
 type Table struct {
 	// The anchors of the documents of the table, the last of each name.
 	own map[string]*ast.AnchorNode
-	// The tag right above each anchor of own that comes after a tag, as
-	// in `!!str &k 5`.
+	// The tag right above each anchor of own that comes after a tag, as in
+	// `!!str &k 5`.
 	holders map[*ast.AnchorNode]*ast.TagNode
 	// The weights of the anchors that the table holds, as [Table.Weights]
 	// returns them.
@@ -106,9 +106,9 @@ func (t *Table) Anchor(name string) (*ast.AnchorNode, bool) {
 // the table holds for name, as [Table.Anchor] finds it. It reports false
 // when the table does not hold one. That node is the tag right above the
 // anchor where a tag comes before the anchor, as in `!!str &k 5`. YAML
-// puts the tag and the anchor on one node, so the alias reads the tag
-// too, as it does where the anchor comes first. For any other anchor, the
-// node is the value of the anchor.
+// puts the tag and the anchor on one node, so the alias reads the tag too,
+// as it does where the anchor comes first. For any other anchor, the node
+// is the value of the anchor.
 func (t *Table) Value(name string) (ast.Node, bool) {
 	if t == nil {
 		return nil, false
@@ -135,8 +135,8 @@ func (t *Table) Value(name string) (ast.Node, bool) {
 // table holds, as [aliasing.ReferenceWeights] describes. An alias under
 // one of those anchors reads the anchor that this table holds for its
 // name. The weights thus belong to this table and not to a table that it
-// reads. Every document that reads the table shares them. The Weights of
-// a nil Table are nil.
+// reads. Every document that reads the table shares them. The Weights of a
+// nil Table are nil.
 func (t *Table) Weights() *aliasing.ReferenceWeights {
 	if t == nil {
 		return nil
@@ -156,10 +156,9 @@ const maxPlaces = 2
 // place of the token. Places counts the places under the anchor of each
 // name once for a read as a value, and once for a read as a merge source.
 // Later lookups reuse the counts, and each lookup stops at the second
-// place. A lookup
-// thus reads each anchor of the reference documents at most a few times,
-// however many aliases repeat it. A Places is not safe for concurrent
-// use.
+// place. A lookup thus reads each anchor of the reference documents at
+// most a few times, however many aliases repeat it. A Places is not safe
+// for concurrent use.
 //
 // The counts read an anchor without the anchors that the path to it goes
 // through. They match the paths when the anchors do not form a loop. The
@@ -180,9 +179,9 @@ type Places struct {
 	counting map[countKey]bool
 }
 
-// countKey names the anchor of a name, read as a value or, with merge
-// set, as the value of a `<<` merge key. The fields together form the key
-// of the counts of [Places].
+// countKey names the anchor of a name, read as a value or, with merge set,
+// as the value of a `<<` merge key. The fields together form the key of
+// the counts of [Places].
 //
 //nolint:unused // The fields tell the keys of the map apart.
 type countKey struct {
@@ -217,9 +216,9 @@ func (t *Table) Places(tk *token.Token) *Places {
 // key brings in read as entries of the mapping that holds the merge key,
 // at every depth of merge keys. The decoder reads an alias inside the
 // anchor that it reads as null, so Paths does not follow such an alias,
-// and a loop of anchors ends. It does not return a path through a key
-// that does not have text a selector can match, as
-// [paths.Resolver.KeyName] spells keys.
+// and a loop of anchors ends. It does not return a path through a key that
+// does not have text a selector can match, as [paths.Resolver.KeyName]
+// spells keys.
 func (p *Places) Paths(node ast.Node) []paths.Path {
 	w := p.walk(true)
 	w.find(node, paths.Current())
@@ -229,9 +228,9 @@ func (p *Places) Paths(node ast.Node) []paths.Path {
 
 // MergePaths returns the paths that [Places.Paths] returns, for node read
 // as the value of a `<<` merge key. The paths then start at the mapping
-// that holds the merge key. Node brings in the entries of a mapping, or
-// of each mapping of a sequence, as entries of that mapping. A path thus
-// does not name the index of such a sequence.
+// that holds the merge key. Node brings in the entries of a mapping, or of
+// each mapping of a sequence, as entries of that mapping. A path thus does
+// not name the index of such a sequence.
 func (p *Places) MergePaths(node ast.Node) []paths.Path {
 	w := p.walk(true)
 	w.merged(node, paths.Current())
@@ -455,8 +454,8 @@ func (w *placeWalk) through(alias *ast.AliasNode, merge bool, at paths.Path) {
 	}
 }
 
-// inside calls read with the value of anchor, with the path the walk
-// reads going through anchor.
+// inside calls read with the value of anchor, with the path the walk reads
+// going through anchor.
 func (w *placeWalk) inside(anchor *ast.AnchorNode, read func(ast.Node)) {
 	if !w.open[anchor] {
 		w.open[anchor] = true

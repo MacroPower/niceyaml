@@ -401,8 +401,8 @@ func TestParse_FlowCollectionImplicitKeyNodes(t *testing.T) {
 	require.Len(t, pair.Values, 1)
 
 	// The parser reads the key as an explicit key. Its "?" does not stand
-	// in the text, so its origin is empty, and it takes the position
-	// of the anchor.
+	// in the text, so its origin is empty, and it takes the position of
+	// the anchor.
 	key, ok := pair.Values[0].Key.(*ast.MappingKeyNode)
 	require.True(t, ok)
 	assert.Empty(t, key.Start.Origin)
@@ -416,8 +416,8 @@ func TestParse_FlowCollectionImplicitKeyNodes(t *testing.T) {
 	inner, ok := anchor.Value.(*ast.MappingNode)
 	require.True(t, ok)
 	assert.Equal(t, "{a: b}", inner.String())
-	// The nodes inside the key take paths through "?", as the nodes
-	// inside an explicit key do.
+	// The nodes inside the key take paths through "?", as the nodes inside
+	// an explicit key do.
 	require.Len(t, inner.Values, 1)
 	assert.Equal(t, "$[1].?.a", inner.Values[0].Key.GetPath())
 
@@ -516,8 +516,9 @@ func TestParse_FlowCollectionImplicitKeyInBlockMapping(t *testing.T) {
 			input: "? [a]\n: b\n  c\n",
 			want:  "? [a]: b c",
 		},
-		// The indentation indicator of a block scalar counts from the column
-		// of the key, and each line of the value stands right of it.
+		// The indentation indicator of a block scalar counts from the
+		// column of the key, and each line of the value stands right of
+		// it.
 		"with a block scalar with an indentation indicator": {
 			input: "[a]: |2\n  x\n",
 			want:  "? [a]: |2\n  x",
@@ -858,8 +859,8 @@ func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
 			input: "? [a]: b\n : c\n",
 			msg:   "value is not allowed in this context",
 		},
-		// A block mapping cannot start on the line of the ":" of its parent
-		// key, or on the line of a document header.
+		// A block mapping cannot start on the line of the ":" of its
+		// parent key, or on the line of a document header.
 		"in the value of a pair": {
 			input: "a: ? [b]: c\n",
 			msg:   "found an invalid key for this map",
@@ -986,12 +987,13 @@ func TestParse_FlowCollectionKeyOfCompactMappingInExplicitKey(t *testing.T) {
 func TestParse_FlowCollectionKeyInNestedExplicitKey(t *testing.T) {
 	t.Parallel()
 
-	// The node of an explicit key in a block mapping can be a block mapping
-	// whose first key is an explicit key, and the node of that inner key
-	// can be a compact mapping whose first key is a flow collection. So
-	// "? ? [a]: b" reads as {{{[a]: b}: null}: null}. Go-yaml refuses the
-	// ":" after the collection. Go-yaml's ast package prints the ":" of an
-	// explicit key on the last line of its node, so want holds that text.
+	// The node of an explicit key in a block mapping can be a block
+	// mapping whose first key is an explicit key, and the node of that
+	// inner key can be a compact mapping whose first key is a flow
+	// collection. So "? ? [a]: b" reads as {{{[a]: b}: null}: null}.
+	// Go-yaml refuses the ":" after the collection. Go-yaml's ast package
+	// prints the ":" of an explicit key on the last line of its node, so
+	// want holds that text.
 	tcs := map[string]struct {
 		input string
 		// The text of the document, when the input parses.
@@ -1170,11 +1172,11 @@ func TestParse_FlowCollectionKeyInNestedExplicitKey(t *testing.T) {
 func TestParse_FlowCollectionKeyBelowCommentLine(t *testing.T) {
 	t.Parallel()
 
-	// Comment lines can stand between the properties of a flow
-	// collection key and the collection, with or without a "?". They can
-	// also stand between a "?" and its collection, and before the key of
-	// a single pair in a flow sequence. Each parse mode gives the same
-	// key. Go-yaml refuses each input.
+	// Comment lines can stand between the properties of a flow collection
+	// key and the collection, with or without a "?". They can also stand
+	// between a "?" and its collection, and before the key of a single
+	// pair in a flow sequence. Each parse mode gives the same key. Go-yaml
+	// refuses each input.
 	tcs := map[string]struct {
 		input string
 		// The tags and the anchors of the key, in the order of the text.
@@ -1367,8 +1369,8 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 		input string
 		// The text of the document, when the input parses.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 		// The message of the error, when the input does not parse.
 		msg string
@@ -1675,8 +1677,8 @@ func TestParse_FlowCollectionKeyInBlockMapping(t *testing.T) {
 			input: "? [ New York Yankees,\n    Atlanta Braves ]\n: [ 2001-07-02, 2001-08-12,\n    2001-08-14 ]\n",
 			want:  "? [New York Yankees, Atlanta Braves]: [2001-07-02, 2001-08-12, 2001-08-14]",
 		},
-		// The block sequence of the first key is the node of that key,
-		// and go-yaml's ast package prints its ":" on the last line of the
+		// The block sequence of the first key is the node of that key, and
+		// go-yaml's ast package prints its ":" on the last line of the
 		// key.
 		"spec example 2.11": {
 			input: "? - Detroit Tigers\n  - Chicago cubs\n:\n  - 2001-07-23\n\n" +
@@ -1815,12 +1817,12 @@ func TestParse_FlowCollectionKeyInBlockMappingNodes(t *testing.T) {
 func TestParse_CommaAtKeyColumn(t *testing.T) {
 	t.Parallel()
 
-	// The column of a "," in a flow collection does not matter, so the
-	// "," ends the single pair of a flow sequence wherever it sits.
+	// The column of a "," in a flow collection does not matter, so the ","
+	// ends the single pair of a flow sequence wherever it sits.
 	tcs := map[string]struct {
 		input string
-		// The text of each item of the sequence, with "key: value" for
-		// the key and the value of a pair.
+		// The text of each item of the sequence, with "key: value" for the
+		// key and the value of a pair.
 		want []string
 	}{
 		"at the column of the key": {
@@ -1910,9 +1912,9 @@ func TestParse_EmptyValueInFlowSequence(t *testing.T) {
 	// key without a value, with or without its ":".
 	tcs := map[string]struct {
 		input string
-		// The text of each item of the sequence, with "key: value" for
-		// the key and the value of a pair, and "key: <null>" for a pair
-		// whose value is a null.
+		// The text of each item of the sequence, with "key: value" for the
+		// key and the value of a pair, and "key: <null>" for a pair whose
+		// value is a null.
 		want []string
 	}{
 		"before the end of the sequence": {
@@ -2010,11 +2012,11 @@ func TestParse_EmptyValueInFlowSequencePosition(t *testing.T) {
 	t.Parallel()
 
 	// The null of an empty value sits one column after the ":" of the
-	// pair. A pair without a ":" takes the null one column after the
-	// first character of its key, past any tag or anchor of the key.
-	// The line and the column count from 1, as go-yaml counts them. The
-	// test reads the tokens of the scanner, because the go-yaml lexer
-	// places a scalar after a tag one column early.
+	// pair. A pair without a ":" takes the null one column after the first
+	// character of its key, past any tag or anchor of the key. The line
+	// and the column count from 1, as go-yaml counts them. The test reads
+	// the tokens of the scanner, because the go-yaml lexer places a scalar
+	// after a tag one column early.
 	tcs := map[string]struct {
 		input string
 		line  int
@@ -2079,10 +2081,10 @@ func TestParse_EmptyValueOfKeyInFlowMappingPosition(t *testing.T) {
 	t.Parallel()
 
 	// A key without a value in a flow mapping takes a null, with or
-	// without a "?". The null sits one column after the first character
-	// of the scalar or the alias name of the key, past any tag or anchor
-	// of the key. The line and the column count from 1, as go-yaml
-	// counts them.
+	// without a "?". The null sits one column after the first character of
+	// the scalar or the alias name of the key, past any tag or anchor of
+	// the key. The line and the column count from 1, as go-yaml counts
+	// them.
 	tcs := map[string]struct {
 		input string
 		line  int
@@ -2181,9 +2183,9 @@ func TestParse_EmptyValueOfKeyInFlowMappingPosition(t *testing.T) {
 func TestParse_TagAboveExplicitKey(t *testing.T) {
 	t.Parallel()
 
-	// In a flow collection, a tag at the end of the line of a "?" tags
-	// the scalar of the key on a line below. A "!!merge" or "!" tag takes
-	// a "<<" merge key there.
+	// In a flow collection, a tag at the end of the line of a "?" tags the
+	// scalar of the key on a line below. A "!!merge" or "!" tag takes a
+	// "<<" merge key there.
 	tcs := map[string]struct {
 		input string
 		// The tag and the text of the key.
@@ -2359,11 +2361,11 @@ func TestParse_TagAboveExplicitKeyRefused(t *testing.T) {
 	t.Parallel()
 
 	// YAML does not let an alias carry a tag. So in a flow collection, a
-	// tag at the end of the line of a "?" refuses an alias on a line below,
-	// also after comment lines. The refusal holds for every tag, the merge
-	// tag, the collection tags, and verbatim tags included. Go-yaml reads
-	// "[? !t\n *y]" with the tag on a null key and the alias in the value of
-	// the pair.
+	// tag at the end of the line of a "?" refuses an alias on a line
+	// below, also after comment lines. The refusal holds for every tag,
+	// the merge tag, the collection tags, and verbatim tags included.
+	// Go-yaml reads "[? !t\n *y]" with the tag on a null key and the alias
+	// in the value of the pair.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -2426,9 +2428,9 @@ func TestParse_SecondTagInFlowRefused(t *testing.T) {
 	// YAML gives a node one tag at most. So in a flow collection, the copy
 	// refuses a tag that follows a tag at the second tag. Comments and one
 	// anchor can stand between the tags. Go-yaml reads "[? !t !u a]" and
-	// "[!t\n !u a]", and it drops one of the tags. The copy read
-	// "[? !t\n !u a]" with the first tag on a null key, where go-yaml
-	// refuses the text.
+	// "[!t\n !u a]", and it drops one of the tags. The copy read "[? !t\n
+	// !u a]" with the first tag on a null key, where go-yaml refuses the
+	// text.
 	tcs := map[string]struct {
 		input string
 		// The position of the error, as line:column.
@@ -2548,11 +2550,11 @@ func TestParse_SecondTagInBlockRefused(t *testing.T) {
 	t.Parallel()
 
 	// YAML gives a node one tag at most. So outside a flow collection, the
-	// copy refuses a tag that follows a tag at the second tag. Comments and
-	// one anchor can stand between the tags. Go-yaml reads "a: !t\n  !u b"
-	// as the scalar b with both tags, and its decoder drops one of them. It
-	// reads a tag right after a secondary tag on one line the same way, as
-	// in "d: !!timestamp !!int 2001-12-14".
+	// copy refuses a tag that follows a tag at the second tag. Comments
+	// and one anchor can stand between the tags. Go-yaml reads "a:
+	// !t\n  !u b" as the scalar b with both tags, and its decoder drops
+	// one of them. It reads a tag right after a secondary tag on one line
+	// the same way, as in "d: !!timestamp !!int 2001-12-14".
 	tcs := map[string]struct {
 		input string
 		// The position of the error, as line:column.
@@ -2715,9 +2717,10 @@ func TestParse_SecondTagInBlockRefused(t *testing.T) {
 func TestParse_TagAboveTaggedBlockKey(t *testing.T) {
 	t.Parallel()
 
-	// Outside a flow collection, a tag on a line of its own can tag a block
-	// mapping whose first key has a tag of its own. So the copy reads a
-	// second tag on a later line, before the ":" of a pair on that line.
+	// Outside a flow collection, a tag on a line of its own can tag a
+	// block mapping whose first key has a tag of its own. So the copy
+	// reads a second tag on a later line, before the ":" of a pair on that
+	// line.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -2797,10 +2800,10 @@ func TestParse_TagAboveTaggedBlockKey(t *testing.T) {
 func TestParse_TagOfExplicitKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
-	// A tag at the end of the line of a "?" in a block mapping tags a
-	// null key, as in go-yaml, when no node stands right of the "?" on a
-	// later line and no "-" follows at the column of the "?". It does not
-	// take the key of the next pair.
+	// A tag at the end of the line of a "?" in a block mapping tags a null
+	// key, as in go-yaml, when no node stands right of the "?" on a later
+	// line and no "-" follows at the column of the "?". It does not take
+	// the key of the next pair.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -2880,8 +2883,8 @@ func TestParse_PropertiesAboveBlockExplicitKey(t *testing.T) {
 		input string
 		// The text of the document, when the input parses.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 		// The message and the position of the error, when the input does
 		// not parse.
@@ -3224,8 +3227,8 @@ func TestParse_PropertiesAboveFlowCollectionKeyOfCompactMapping(t *testing.T) {
 		input string
 		// The text of the document.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 	}{
 		"tag": {
@@ -3465,8 +3468,8 @@ func TestParse_ValueLeftOfKeyInFlowSequence(t *testing.T) {
 	// The column of the key of an explicit key is the column of its "?".
 	tcs := map[string]struct {
 		input string
-		// The nodes of the key of the pair, without the "?" of an
-		// explicit key, as nodeTexts lists them.
+		// The nodes of the key of the pair, without the "?" of an explicit
+		// key, as nodeTexts lists them.
 		key []string
 		// The nodes of the value of the pair, as nodeTexts lists them.
 		value []string
@@ -3804,10 +3807,10 @@ func TestParse_ExplicitKeyWithoutNode(t *testing.T) {
 func TestParse_ExplicitKeyWithoutNodePosition(t *testing.T) {
 	t.Parallel()
 
-	// The null of a key without a node sits one column after its "?".
-	// The null of an empty value sits one column after the ":" of the
-	// pair, or after the null of the key when the pair has no ":". The
-	// line and the column count from 1, as go-yaml counts them.
+	// The null of a key without a node sits one column after its "?". The
+	// null of an empty value sits one column after the ":" of the pair, or
+	// after the null of the key when the pair has no ":". The line and the
+	// column count from 1, as go-yaml counts them.
 	tcs := map[string]struct {
 		input string
 		// The line and the column of the null of the key, then those of
@@ -3985,9 +3988,8 @@ func TestParse_ExplicitKeyWithoutNodeInBlockMapping(t *testing.T) {
 			input: "? \n- a\n: b\n",
 			want:  "? - a: b\n",
 		},
-		// No key starts on the line of an anchor or a tag, because a
-		// block mapping cannot start on the line of the properties of its
-		// node.
+		// No key starts on the line of an anchor or a tag, because a block
+		// mapping cannot start on the line of the properties of its node.
 		"after a tag": {
 			input: "!t ? \n",
 			msg:   "mapping keys are not allowed after tag on the same line",
@@ -4184,10 +4186,10 @@ func TestParse_KeyIndicatorBeforeFlowIndicatorRefused(t *testing.T) {
 func TestParse_ExplicitKeyNodeSpanningLinesBeforeColon(t *testing.T) {
 	t.Parallel()
 
-	// In a block mapping, a ":" on the last line of the node of an explicit
-	// key that spans lines starts an implicit key inside the node. YAML
-	// limits an implicit key to one line, so the parse refuses the text at
-	// the first token of the content of the node.
+	// In a block mapping, a ":" on the last line of the node of an
+	// explicit key that spans lines starts an implicit key inside the
+	// node. YAML limits an implicit key to one line, so the parse refuses
+	// the text at the first token of the content of the node.
 	tcs := map[string]struct {
 		input string
 		// The text of the file, when the input parses.
@@ -5200,8 +5202,8 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 				"String  x\n",
 			},
 		},
-		// The value of an explicit key can be a compact mapping whose first
-		// key is empty.
+		// The value of an explicit key can be a compact mapping whose
+		// first key is empty.
 		"after the colon of an explicit key": {
 			input: "? a\n: : 1\n",
 			want: []string{
@@ -5687,8 +5689,8 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 			msg:   "block sequence entries are not allowed in this context",
 			pos:   "2:5",
 		},
-		// The value of an implicit key cannot be a mapping on the line
-		// of its ":", as in "key: : b".
+		// The value of an implicit key cannot be a mapping on the line of
+		// its ":", as in "key: : b".
 		"after a tag of a value on its line": {
 			input: "a: !t : b\n",
 			msg:   "found an invalid key for this map",
@@ -5813,9 +5815,9 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 				"String b",
 			},
 		},
-		// An anchor without content on a line above the ":" belongs to
-		// the mapping that the ":" starts, at any column, as it does in
-		// YAML. Its key is empty.
+		// An anchor without content on a line above the ":" belongs to the
+		// mapping that the ":" starts, at any column, as it does in YAML.
+		// Its key is empty.
 		"anchor above the colon": {
 			input: "&x\n: 1\n",
 			want: []string{
@@ -5983,8 +5985,8 @@ func TestParse_ColonColumnOfExplicitKey(t *testing.T) {
 		input string
 		// The text of the document, when the input parses.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 		// The message of the error, when the input does not parse.
 		msg string
@@ -6132,8 +6134,8 @@ func TestParse_ColonColumnOfExplicitKey(t *testing.T) {
 			input: "x:\n  ? \n: b\n",
 			want:  "x:\n  ? :\n: b",
 		},
-		// The ":" of an implicit flow collection key follows the key on its
-		// line.
+		// The ":" of an implicit flow collection key follows the key on
+		// its line.
 		"after an implicit flow sequence key": {
 			input: "[a]: b\n",
 			want:  "? [a]: b",
@@ -6428,14 +6430,14 @@ func TestParse_AnchorAboveExplicitKeyRefused(t *testing.T) {
 	// when a second anchor or an alias stands on the line below, also
 	// after a tag or a comment line. In a flow collection, a tag and an
 	// anchor of an explicit key, in either order, refuse an alias or a
-	// second tag after them. A tag before the anchor also refuses an
-	// alias after them in a block mapping, and a second anchor after them
-	// in a block mapping and in a flow collection. The refusal holds also
-	// when go-yaml reads the tag on a null key and the anchored node in
-	// the value of the pair, as in "[? !t &x\n *y]", "[? !t &x !u a]",
-	// "? !t &x\n  *y\n: c", and "? !t &x\n  &y a\n: c". In a block
-	// mapping, the refusal also holds when a ":" in a flow collection
-	// follows the alias on its line, as in "? !t &x\n  *y {a: 1}\n: c".
+	// second tag after them. A tag before the anchor also refuses an alias
+	// after them in a block mapping, and a second anchor after them in a
+	// block mapping and in a flow collection. The refusal holds also when
+	// go-yaml reads the tag on a null key and the anchored node in the
+	// value of the pair, as in "[? !t &x\n *y]", "[? !t &x !u a]", "? !t
+	// &x\n  *y\n: c", and "? !t &x\n  &y a\n: c". In a block mapping, the
+	// refusal also holds when a ":" in a flow collection follows the alias
+	// on its line, as in "? !t &x\n  *y {a: 1}\n: c".
 	tcs := map[string]struct {
 		input string
 		// The message of the refusal, or "" for "could not find anchor
@@ -6629,13 +6631,13 @@ func TestParse_AnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// In a block mapping, an explicit key whose node holds only an anchor
-	// and tags on the line of its "?" holds a null under them, as
-	// "? !t\n: 1" holds a null under the tag. The node ends at the
-	// properties when the next token stands on a later line at or left
-	// of the column of the "?", or when the document ends. Go-yaml refuses
-	// "? &x\nb: 1" and "? &x\n: 1", and it reads "? !t &x\nb: 2" with the
-	// anchor on the null value of the key. A node at the column of the
-	// "?" below such a key is not a key, so the parse refuses it.
+	// and tags on the line of its "?" holds a null under them, as "? !t\n:
+	// 1" holds a null under the tag. The node ends at the properties when
+	// the next token stands on a later line at or left of the column of
+	// the "?", or when the document ends. Go-yaml refuses "? &x\nb: 1" and
+	// "? &x\n: 1", and it reads "? !t &x\nb: 2" with the anchor on the
+	// null value of the key. A node at the column of the "?" below such a
+	// key is not a key, so the parse refuses it.
 	keyNodes := []string{"MappingKey ?", "Anchor &", "String x", "Null null"}
 	tcs := map[string]struct {
 		input string
@@ -7341,10 +7343,10 @@ func TestParse_PropertiesOfExplicitKeyBelowIndicatorWithoutContent(t *testing.T)
 		"comment line between an anchor and a tag with a comment": {
 			input: "? &x\n  # c\n  !t # e\n: 1\n",
 			want:  "? &x !t : 1\n",
-			// The tag keeps its line comment after the comment line
-			// above it. The printer writes the ":" right after the
-			// null of the tag, so a comment of the null would turn the
-			// ":" and the value into comment text.
+			// The tag keeps its line comment after the comment line above
+			// it. The printer writes the ":" right after the null of the
+			// tag, so a comment of the null would turn the ":" and the
+			// value into comment text.
 			comments: []string{"Tag !t: # c\n# e"},
 		},
 		"comment line between a tag and an anchor before a colon": {
@@ -7491,9 +7493,9 @@ func TestParse_SecondAnchorOfExplicitKeyWithoutContentInBlockMapping(t *testing.
 	t.Parallel()
 
 	// In a block mapping, the properties of an explicit key without
-	// content hold one anchor at most, as the properties of every node
-	// do. So the parse refuses a second anchor, even with a tag between
-	// the two, at the line of the "?" and on the lines below it.
+	// content hold one anchor at most, as the properties of every node do.
+	// So the parse refuses a second anchor, even with a tag between the
+	// two, at the line of the "?" and on the lines below it.
 	tcs := map[string]struct {
 		input string
 		// The position of the refusal, as "L:C".
@@ -7764,9 +7766,8 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 	// A tag or an anchor that a "," or the end of a flow collection
 	// follows holds an empty node. A secondary scalar tag holds the
 	// default value of its type, and every other tag or anchor holds a
-	// null. A key of a flow mapping with only properties and neither a
-	// "?" nor a ":" reads as its explicit form, as "{&x }" reads as
-	// "{? &x }".
+	// null. A key of a flow mapping with only properties and neither a "?"
+	// nor a ":" reads as its explicit form, as "{&x }" reads as "{? &x }".
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -8213,10 +8214,10 @@ func TestParse_PropertiesWithoutContent(t *testing.T) {
 func TestParse_PropertiesWithoutContentPosition(t *testing.T) {
 	t.Parallel()
 
-	// The null of a tag or an anchor without content sits one column
-	// after the start of the tag or the anchor, as go-yaml places the
-	// null of a tag or an anchor without a value in a block mapping. The
-	// line and the column count from 1, as go-yaml counts them.
+	// The null of a tag or an anchor without content sits one column after
+	// the start of the tag or the anchor, as go-yaml places the null of a
+	// tag or an anchor without a value in a block mapping. The line and
+	// the column count from 1, as go-yaml counts them.
 	tcs := map[string]struct {
 		input string
 		// The line and the column of each null, in the order of
@@ -8287,8 +8288,8 @@ func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
 	// and tags without content before the ":" of the pair, as it can
 	// before a "," or the end of the collection. The properties hold the
 	// same empty node there, and the ":" takes the value of the key.
-	// Go-yaml refuses each of these keys that has an anchor or a tag
-	// other than a secondary tag. It gives a secondary tag a null.
+	// Go-yaml refuses each of these keys that has an anchor or a tag other
+	// than a secondary tag. It gives a secondary tag a null.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -8421,9 +8422,8 @@ func TestParse_KeyPropertiesBeforeColon(t *testing.T) {
 			msg:   "found an invalid key for this map",
 		},
 		"anchor before the question mark": {
-			// Go-yaml reads the tag on the key. The copy refuses an
-			// anchor or a tag before the "?" of any pair in a flow
-			// collection.
+			// Go-yaml reads the tag on the key. The copy refuses an anchor
+			// or a tag before the "?" of any pair in a flow collection.
 			input: "[&x ? !!str : 1]\n",
 			msg:   "mapping keys are not allowed after anchor in a flow collection",
 		},
@@ -8522,8 +8522,8 @@ func TestParse_ImplicitKeyPropertiesBeforeColon(t *testing.T) {
 	t.Parallel()
 
 	// The implicit key of an entry of a flow mapping, or of a single pair
-	// of a flow sequence, can hold only anchors and tags before the ":"
-	// of the pair. The key reads as its explicit form reads, as in
+	// of a flow sequence, can hold only anchors and tags before the ":" of
+	// the pair. The key reads as its explicit form reads, as in
 	// TestParse_KeyPropertiesBeforeColon, but the AST does not hold a
 	// MappingKey node for a "?" that the text lacks. Go-yaml refuses each
 	// of these keys that has an anchor or a tag other than a secondary
@@ -8835,10 +8835,10 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 	// The implicit key of a block mapping can hold only anchors and tags
 	// before the ":" of the pair, on the line of the ":". The key then
 	// holds a null, or the default value of a secondary scalar tag. The
-	// properties start their line or follow a "-". Go-yaml refuses each
-	// of these keys that has an anchor or a tag other than a secondary
-	// scalar tag. It also refuses a later pair, because its lexer folds
-	// the next line into the plain value of the first pair.
+	// properties start their line or follow a "-". Go-yaml refuses each of
+	// these keys that has an anchor or a tag other than a secondary scalar
+	// tag. It also refuses a later pair, because its lexer folds the next
+	// line into the plain value of the first pair.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -8999,8 +8999,8 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			input: "- ? a\n  : &x : b\n",
 			msg:   "found an invalid key for this map",
 		},
-		// In a flow collection, a pair cannot hold a mapping that starts on
-		// a line below its ":".
+		// In a flow collection, a pair cannot hold a mapping that starts
+		// on a line below its ":".
 		"tag after the colon of a pair in a flow sequence above a colon": {
 			input: "[a: !t\n : b]\n",
 			msg:   "mapping value is not allowed in this context",
@@ -9145,10 +9145,10 @@ func TestParse_BlockAliasKeyBeforePair(t *testing.T) {
 	// The plain value of an alias key of a block mapping ends at the line
 	// break before a line at or left of the column of the key, as for a
 	// key of only anchors and tags. Go-yaml's lexer takes the column of a
-	// key from a scalar before the ":", and it keeps the column of the last
-	// key or indicator before an alias key. So when the alias key opens
-	// its block mapping, the lexer folds the next line into the value, and
-	// go-yaml refuses the ":" after it.
+	// key from a scalar before the ":", and it keeps the column of the
+	// last key or indicator before an alias key. So when the alias key
+	// opens its block mapping, the lexer folds the next line into the
+	// value, and go-yaml refuses the ":" after it.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them.
@@ -9247,14 +9247,14 @@ func TestParse_PropertiesAboveEmptyKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// Anchors and tags alone on lines above a ":" that starts an empty key
-	// are properties of the block mapping that the ":" starts, as YAML reads
-	// them. So the key takes a null, whatever the column of the ":". A
-	// secondary scalar tag cannot tag a mapping. It takes its default value
-	// at the ":", and the parse refuses the ":" after it. After an earlier
-	// pair of the mapping, the properties cannot belong to the mapping, so
-	// the parse refuses them. Go-yaml reads a tag there as the key of the
-	// ":", and it refuses the ":" after an anchor or a tag other than a
-	// secondary scalar tag.
+	// are properties of the block mapping that the ":" starts, as YAML
+	// reads them. So the key takes a null, whatever the column of the ":".
+	// A secondary scalar tag cannot tag a mapping. It takes its default
+	// value at the ":", and the parse refuses the ":" after it. After an
+	// earlier pair of the mapping, the properties cannot belong to the
+	// mapping, so the parse refuses them. Go-yaml reads a tag there as the
+	// key of the ":", and it refuses the ":" after an anchor or a tag
+	// other than a secondary scalar tag.
 	tcs := map[string]struct {
 		input string
 		// The text of the file, when the input parses.
@@ -9437,9 +9437,10 @@ func TestParse_PropertiesAboveEmptyKeyInBlockMapping(t *testing.T) {
 		},
 		// A ":" at or left of the column of the "-", the key, or the ":"
 		// of the entry around the tag belongs to that collection or to one
-		// around it. So the tag cannot start a mapping there. The tag holds
-		// a null, and the ":" starts a pair of the outer mapping, as YAML
-		// reads it. After a sequence at the root, no mapping holds the ":".
+		// around it. So the tag cannot start a mapping there. The tag
+		// holds a null, and the ":" starts a pair of the outer mapping, as
+		// YAML reads it. After a sequence at the root, no mapping holds
+		// the ":".
 		"tag after the outer colon above a colon of the outer mapping": {
 			input: "a: !t\n: b\n",
 			want:  "a: !t \n: b\n",
@@ -9471,8 +9472,8 @@ func TestParse_PropertiesAboveEmptyKeyInBlockMapping(t *testing.T) {
 			want:  "a:\n  b: !!str \n  : c\n",
 		},
 		// The value of the ":" starts after the ":". So it cannot open a
-		// compact mapping on the line of the ":", as the value of
-		// "a: b: c" cannot.
+		// compact mapping on the line of the ":", as the value of "a: b:
+		// c" cannot.
 		"tag after the outer colon and a compact mapping": {
 			input: "a: !t\n : b: c\n",
 			err:   "[2:4] mapping value is not allowed in this context",
@@ -9553,14 +9554,14 @@ func TestParse_BlockKeyPropertiesBeforeColonPosition(t *testing.T) {
 	t.Parallel()
 
 	// The null of the properties of an implicit key of a block mapping
-	// sits one column after the start of the last tag or anchor, as for
-	// an explicit key. So does the default value of a secondary scalar
-	// tag, and the null of a converting tag. The line and the column
-	// count from 1, as go-yaml counts them.
+	// sits one column after the start of the last tag or anchor, as for an
+	// explicit key. So does the default value of a secondary scalar tag,
+	// and the null of a converting tag. The line and the column count from
+	// 1, as go-yaml counts them.
 	tcs := map[string]struct {
 		input string
-		// The line and the column of the null or the default value of
-		// the key.
+		// The line and the column of the null or the default value of the
+		// key.
 		want string
 	}{
 		"anchor": {
@@ -10455,9 +10456,9 @@ func TestParse_TypedImplicitKeyAboveColonInFlowMapping(t *testing.T) {
 	t.Parallel()
 
 	// The implicit key of an entry of a flow mapping can stand on a line
-	// above its ":" whatever its type, as a plain key can. An explicit
-	// key can too, in a flow mapping and in a flow sequence. A key that
-	// spans lines but ends on the line of its ":" passes the check.
+	// above its ":" whatever its type, as a plain key can. An explicit key
+	// can too, in a flow mapping and in a flow sequence. A key that spans
+	// lines but ends on the line of its ":" passes the check.
 	tcs := map[string]struct {
 		input string
 		// The text of the document.
@@ -10549,9 +10550,9 @@ func nodeProperties(n ast.Node) (string, string, ast.Node) {
 }
 
 // nullPairInSequence returns the nodes, as nodesOf lists them, of a flow
-// sequence at the root whose first item pairs a key without a node with
-// an empty value. The pair takes the text of its token from colon, which
-// is ":" for a pair with a ":" and "null" for a pair without one.
+// sequence at the root whose first item pairs a key without a node with an
+// empty value. The pair takes the text of its token from colon, which is
+// ":" for a pair with a ":" and "null" for a pair without one.
 func nullPairInSequence(colon string) []string {
 	return []string{
 		"Document [", "Sequence [", "Mapping " + colon, "MappingValue " + colon,
@@ -10580,8 +10581,8 @@ func emptyKeyPair(value ...string) []string {
 }
 
 // pairInSequence returns the nodes, as nodesOf lists them, of a flow
-// sequence at the root whose first item is a pair with the key, up to
-// the nodes of the value.
+// sequence at the root whose first item is a pair with the key, up to the
+// nodes of the value.
 func pairInSequence(key string) []string {
 	return []string{
 		"Document [", "Sequence [", "Mapping :", "MappingValue :", "String " + key,
@@ -10607,22 +10608,22 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 	// comment, and a quoted key without properties that spans lines. The
 	// copy refuses each key whose first scalar, alias, or block scalar
 	// header stands on a line above the ":", at the first token of the
-	// key. Properties alone on a line above the ":" are not a key. They
-	// go to the mapping that the ":" starts, which must be the first node
-	// of the properties.
+	// key. Properties alone on a line above the ":" are not a key. They go
+	// to the mapping that the ":" starts, which must be the first node of
+	// the properties.
 	tcs := map[string]struct {
 		input string
 		// The text of the document, when the input parses.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 		// The message of the error, when the input does not parse.
 		msg string
 		// The position of the error, as line:column.
 		pos string
-		// The error in the named readings, as "line:column message",
-		// where it differs from msg and pos.
+		// The error in the named readings, as "line:column message", where
+		// it differs from msg and pos.
 		readingErr map[string]string
 	}{
 		"tagged key": {
@@ -11041,8 +11042,8 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 			want:    "? a: b",
 			comment: "# c\n# d",
 		},
-		// The value keeps its line comment after the comment lines
-		// between the key and the ":". Go-yaml drops it.
+		// The value keeps its line comment after the comment lines between
+		// the key and the ":". Go-yaml drops it.
 		"value with a line comment": {
 			input:   "? a\n# c\n: b # d\n",
 			want:    "? a: b",
@@ -11131,7 +11132,8 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 					pair = inner.Values[0]
 				}
 
-				// A mapping value holds its head comment on its first pair.
+				// A mapping value holds its head comment on its first
+				// pair.
 				node := pair.Value
 				if inner, ok := node.(*ast.MappingNode); ok {
 					node = inner.Values[0]
@@ -11139,9 +11141,9 @@ func TestParse_CommentLinesBeforeColonOfExplicitKey(t *testing.T) {
 
 				var comment string
 
-				// The parse moves the comments after the first of a value to
-				// the foot comment of its pair, and ValueComment gives them
-				// back.
+				// The parse moves the comments after the first of a value
+				// to the foot comment of its pair, and ValueComment gives
+				// them back.
 				if cm := yamlparse.ValueComment(node); cm != nil {
 					comment = cm.String()
 				}
@@ -11821,9 +11823,9 @@ func TestParseBytes_MergeKeyAfterMergeTag(t *testing.T) {
 func TestParseBytes_KeyIndicatorAfterInvalidUTF8(t *testing.T) {
 	t.Parallel()
 
-	// The scanner reads a byte that is not valid UTF-8 as the rune
-	// U+FFFD, which takes three bytes. After such a byte, ParseBytes keeps
-	// a literal key whole, and it reads a "?" before a line break as the
+	// The scanner reads a byte that is not valid UTF-8 as the rune U+FFFD,
+	// which takes three bytes. After such a byte, ParseBytes keeps a
+	// literal key whole, and it reads a "?" before a line break as the
 	// indicator of an explicit key.
 	tcs := map[string]struct {
 		input string
@@ -12062,8 +12064,8 @@ func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
 	}
 }
 
-// nodeOffsets lists the offset of the token of each node of f that
-// nodesOf lists.
+// nodeOffsets lists the offset of the token of each node of f that nodesOf
+// lists.
 func nodeOffsets(f *ast.File) []int {
 	v := &offsetLister{}
 	for _, doc := range f.Docs {
@@ -12359,8 +12361,8 @@ func TestParseBytes_CommentCRLF(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tc.stock, tokenLines(f))
 
-				// The scanner of internal/yamlscan numbers the lines of the
-				// input as ParseBytes does.
+				// The scanner of internal/yamlscan numbers the lines of
+				// the input as ParseBytes does.
 				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
 				require.NoError(t, err)
 				assert.Equal(t, tc.lines, tokenLines(f))
@@ -12584,8 +12586,8 @@ func TestParseBytes_QuoteCRLF(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tc.stock, tokenLines(f))
 
-				// The scanner of internal/yamlscan numbers the lines of the
-				// input as ParseBytes does.
+				// The scanner of internal/yamlscan numbers the lines of
+				// the input as ParseBytes does.
 				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, tokenLines(f))
@@ -12647,8 +12649,8 @@ func TestParseBytes_QuoteCRLFAfterHexEscapeInError(t *testing.T) {
 	// Go-yaml's lexer leaves the "x41" of a "\\x41" escape out of the
 	// Origin of a double-quoted scalar, so the Origin of the scalar below
 	// holds "\\\\\r\n" as for an escaped "\\" before a CRLF. ParseBytes
-	// reads the escaped CRLF in the input, and it counts that CRLF once, as
-	// the lexer does.
+	// reads the escaped CRLF in the input, and it counts that CRLF once,
+	// as the lexer does.
 	input := "a: \"\\x41\\\r\n  b\"\r\nz: 1\r\nz: 2\r\n"
 	want := "[4:1] mapping key \"z\" already defined at [3:1]"
 
@@ -12669,9 +12671,9 @@ func TestParseBytes_EscapedCRLFTokenColumns(t *testing.T) {
 	t.Parallel()
 
 	// Go-yaml's lexer numbered the column of each token after a CRLF that
-	// a "\\" escapes, on the line of that CRLF, two too high. The tokens of
-	// ParseBytes number those columns as the scanner of internal/yamlscan
-	// numbers them.
+	// a "\\" escapes, on the line of that CRLF, two too high. The tokens
+	// of ParseBytes number those columns as the scanner of
+	// internal/yamlscan numbers them.
 	tcs := map[string]struct {
 		input string
 		// The column of each token, in order.
@@ -12921,8 +12923,8 @@ func TestParseBytes_QuoteTabSkippedBreak(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tc.stock, tokenLines(f))
 
-				// The scanner of internal/yamlscan numbers the lines of the
-				// input as ParseBytes does.
+				// The scanner of internal/yamlscan numbers the lines of
+				// the input as ParseBytes does.
 				f, err = yamlparse.Parse(yamlscan.Tokenize(tc.input), mode)
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, tokenLines(f))
@@ -12934,11 +12936,11 @@ func TestParseBytes_QuoteTabSkippedBreak(t *testing.T) {
 func TestParseBytes_QuoteTabSkippedBreakInErrorSnippet(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml's lexer can skip the line break after a double-quoted
-	// scalar with a tab. So the position of an error below blank lines
-	// after such a scalar named the line above the line of the error, and
-	// the snippet left out one of the blank lines. ParseBytes counts that
-	// line break, and the snippet shows each line of the input.
+	// Go-yaml's lexer can skip the line break after a double-quoted scalar
+	// with a tab. So the position of an error below blank lines after such
+	// a scalar named the line above the line of the error, and the snippet
+	// left out one of the blank lines. ParseBytes counts that line break,
+	// and the snippet shows each line of the input.
 	tcs := map[string]struct {
 		input string
 		// The text of the error.
@@ -13086,7 +13088,8 @@ func TestParseBytes_QuoteTabSkippedRunes(t *testing.T) {
 			want:  "[\"a\\tb c\",      d e: f]\n",
 			stock: "[2:5] ',' or ']' must be specified",
 		},
-		// The lexer skips the opening quote of each scalar after the first.
+		// The lexer skips the opening quote of each scalar after the
+		// first.
 		"entries without a space": {
 			input: "[\"a\tb\tc\",\"a\tb\tc\",\"a\tb\tc\",\"a\tb\tc\"]\n",
 			want:  "[\"a\\tb\\tc\", \"a\\tb\\tc\", \"a\\tb\\tc\", \"a\\tb\\tc\"]\n",
@@ -13119,8 +13122,8 @@ func TestParseBytes_QuoteTabSkippedRunes(t *testing.T) {
 			assert.Equal(t, tc.want, scanned.String())
 
 			// ParseBytes places each token as it places the token of the
-			// input with an "x" in place of each tab, which the lexer reads
-			// without a skip.
+			// input with an "x" in place of each tab, which the lexer
+			// reads without a skip.
 			plain, err := yamlparse.ParseBytes([]byte(strings.ReplaceAll(tc.input, "\t", "x")), 0)
 			require.NoError(t, err)
 			assert.Equal(t, tokenLines(plain), tokenLines(f))
@@ -13140,11 +13143,11 @@ func TestParseBytes_QuoteTabSkippedBlanks(t *testing.T) {
 	// Go-yaml's lexer skips a rune after a double-quoted scalar for each
 	// tab in the scalar that some rune other than a blank follows on its
 	// line. Each input of the table holds blanks right after the closing
-	// quote, or a line break before a blank line. Go-yaml reads those runes
-	// in another way than YAML when it does not skip them. It refuses a tab
-	// before a ":" and a line that holds only a tab, for example.
-	// ParseBytes reads each input as the scanner of internal/yamlscan
-	// does.
+	// quote, or a line break before a blank line. Go-yaml reads those
+	// runes in another way than YAML when it does not skip them. It
+	// refuses a tab before a ":" and a line that holds only a tab, for
+	// example. ParseBytes reads each input as the scanner of
+	// internal/yamlscan does.
 	tcs := map[string]struct {
 		input string
 		// The parsed input.
@@ -13229,9 +13232,9 @@ func TestParseBytes_CommentOffset(t *testing.T) {
 	t.Parallel()
 
 	// Go-yaml's lexer leaves the "#" of each comment out of the offsets of
-	// the later tokens. So it gives each token after a comment an offset one
-	// too low, and one more too low for each later comment. The tokens of
-	// ParseBytes count the "#" of each comment before them.
+	// the later tokens. So it gives each token after a comment an offset
+	// one too low, and one more too low for each later comment. The tokens
+	// of ParseBytes count the "#" of each comment before them.
 	tcs := map[string]struct {
 		input string
 		// The offset of each token, in order.
@@ -13588,8 +13591,8 @@ func TestParseBytes_BlockScalarTextPosition(t *testing.T) {
 	}
 }
 
-// blockScalarText returns the text token of the first block scalar of
-// the first document of f.
+// blockScalarText returns the text token of the first block scalar of the
+// first document of f.
 func blockScalarText(t *testing.T, f *ast.File) *token.Token {
 	t.Helper()
 
@@ -13733,9 +13736,9 @@ func TestParseBytes_TagOffset(t *testing.T) {
 
 	// Go-yaml's lexer counts one rune fewer than each tag holds. So it
 	// gives each token after a tag an offset one too low, and one more too
-	// low for each later tag. It also gives each later token on the line of
-	// the tag a column one too low. The tokens of ParseBytes count each tag
-	// in full.
+	// low for each later tag. It also gives each later token on the line
+	// of the tag a column one too low. The tokens of ParseBytes count each
+	// tag in full.
 	tcs := map[string]struct {
 		input string
 		// The offset and the column of each token, in order.
@@ -13879,8 +13882,8 @@ func tokenColumns(f *ast.File) []int {
 func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
 	t.Parallel()
 
-	// A comment on the line of the "?" of an explicit key goes to the
-	// node of the key, also when a ":" follows the key. Go-yaml keeps the
+	// A comment on the line of the "?" of an explicit key goes to the node
+	// of the key, also when a ":" follows the key. Go-yaml keeps the
 	// comment only for a key without a ":", and drops it when a ":"
 	// follows. A line comment of the ":" replaces it in both parsers.
 	tcs := map[string]struct {
@@ -13943,8 +13946,8 @@ func TestParse_LineCommentOfExplicitKeyIndicator(t *testing.T) {
 			comments: []string{"MappingKey ?: # x", "String a: # t"},
 			stock:    []string{"String a: # t"},
 		},
-		// The printer writes the comment of the key after the ":" when
-		// the value starts on the next line.
+		// The printer writes the comment of the key after the ":" when the
+		// value starts on the next line.
 		"block mapping value": {
 			input:    "? # x\n  a\n:\n  b: 1\n",
 			want:     "? a: # x\n  b: 1\n",
@@ -14029,9 +14032,10 @@ func TestParse_NodeAtKeyColumnBelowKey(t *testing.T) {
 
 	// In a block mapping, a node on a line below a key, at the column of
 	// the key, starts a new entry. So the key takes a null when it has no
-	// ":", or when nothing but a comment follows its ":". A "-" there holds
-	// the value only after a ":". The parse then refuses a node that does
-	// not start a pair. Go-yaml reads the node as the value of the key.
+	// ":", or when nothing but a comment follows its ":". A "-" there
+	// holds the value only after a ":". The parse then refuses a node that
+	// does not start a pair. Go-yaml reads the node as the value of the
+	// key.
 	tcs := map[string]struct {
 		input string
 		// The position of the error, as "line:column".
@@ -14481,11 +14485,11 @@ func TestParse_NodeAtKeyColumnBelowEmptyPropertiesKept(t *testing.T) {
 	t.Parallel()
 
 	// Node properties keep the go-yaml reading when a "-" after a ":"
-	// stands at the column of the key below them, or a key of the
-	// mapping below a lone anchor on the line of its key. They keep it as
-	// well when a node shares the line of their
-	// last property, or when the next node stands right of the column of
-	// the key. A flow collection ignores the column of a value.
+	// stands at the column of the key below them, or a key of the mapping
+	// below a lone anchor on the line of its key. They keep it as well
+	// when a node shares the line of their last property, or when the next
+	// node stands right of the column of the key. A flow collection
+	// ignores the column of a value.
 	tcs := map[string]struct {
 		input string
 		// The text of the file in the parse modes without comments.
@@ -14794,9 +14798,9 @@ func TestParse_EmptyPropertiesBeforeOuterNode(t *testing.T) {
 			err:   "3:1 non-map value is specified",
 		},
 		// These keep the go-yaml reading. A lone anchor on the line of its
-		// key, a "-" at the column of a key after its ":", and a node right
-		// of that column do not end the properties. A flow collection
-		// ignores the columns.
+		// key, a "-" at the column of a key after its ":", and a node
+		// right of that column do not end the properties. A flow
+		// collection ignores the columns.
 		"anchor alone before a key": {
 			input: "a: &x\nb: 1\n",
 			want:  "a: &x\nb: 1\n",
@@ -14907,10 +14911,10 @@ func TestParse_EmptyPropertiesBeforeOuterNode(t *testing.T) {
 func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 	t.Parallel()
 
-	// A block collection cannot start on the line of the properties of
-	// its node, so a "?" after an anchor or a tag on its line does not
-	// start a block mapping. The parse fails at the "?", as it fails at a
-	// "-" there.
+	// A block collection cannot start on the line of the properties of its
+	// node, so a "?" after an anchor or a tag on its line does not start a
+	// block mapping. The parse fails at the "?", as it fails at a "-"
+	// there.
 	const (
 		anchorMsg = "mapping keys are not allowed after anchor on the same line"
 		tagMsg    = "mapping keys are not allowed after tag on the same line"
@@ -14923,8 +14927,8 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 		// The message of the error, when the input does not parse.
 		msg string
 		// The line and the column of the "?", counted from 1, in the
-		// tokens of the scanner. Go-yaml's lexer puts a "?" after a tag
-		// on its line one column left of its place.
+		// tokens of the scanner. Go-yaml's lexer puts a "?" after a tag on
+		// its line one column left of its place.
 		pos string
 		// The text of the document in a reading whose text differs from
 		// want.
@@ -15096,8 +15100,8 @@ func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 			msg:   anchorMsg,
 			pos:   "1:6",
 		},
-		// Control: a "?" on a later line starts the block mapping that
-		// the properties hold.
+		// Control: a "?" on a later line starts the block mapping that the
+		// properties hold.
 		"below an anchor": {
 			input: "a: &x\n  ? b\n",
 			want:  "a: &x\n  ? b:",
@@ -16044,8 +16048,8 @@ func TestParse_DirectivesBeforeHeader(t *testing.T) {
 		input string
 		// The texts of the documents in each reading.
 		want []string
-		// The comment of the first directive node in the readings that keep
-		// comments.
+		// The comment of the first directive node in the readings that
+		// keep comments.
 		comment string
 	}{
 		"yaml and tag directives": {
@@ -16389,9 +16393,9 @@ func TestParse_RepeatedKeyName(t *testing.T) {
 	t.Parallel()
 
 	// The message of a repeated key names the later key by its node. It
-	// names an alias by "*" and the name of its anchor, and a scalar by its
-	// text without its tag, anchor, or quotes. Go-yaml names the key by its
-	// first token, such as "*", "!!str", or "&".
+	// names an alias by "*" and the name of its anchor, and a scalar by
+	// its text without its tag, anchor, or quotes. Go-yaml names the key
+	// by its first token, such as "*", "!!str", or "&".
 	tcs := map[string]struct {
 		input string
 		msg   string
@@ -16673,16 +16677,16 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 
 	// A pair in a flow collection cannot carry node properties before its
 	// "?", on the line of the properties or on a later line. The parse
-	// fails at the "?". The value of an entry of a flow mapping cannot hold
-	// an explicit key at all, so the parse refuses such a value at its
-	// first token before it reads the properties.
+	// fails at the "?". The value of an entry of a flow mapping cannot
+	// hold an explicit key at all, so the parse refuses such a value at
+	// its first token before it reads the properties.
 	const (
 		anchorMsg = "mapping keys are not allowed after anchor in a flow collection"
 		tagMsg    = "mapping keys are not allowed after tag in a flow collection"
 		// The message of a key in the value of a flow mapping entry.
 		valueKeyMsg = "a value of a flow mapping cannot hold an explicit key"
-		// The parse of a flow mapping refuses properties before the "?"
-		// of its first pair before the check reads them.
+		// The parse of a flow mapping refuses properties before the "?" of
+		// its first pair before the check reads them.
 		flowMapMsg = "could not find flow map content"
 	)
 
@@ -16692,11 +16696,11 @@ func TestParse_PropertiesBeforeFlowExplicitKey(t *testing.T) {
 		want string
 		// The message of the error, when the input does not parse.
 		msg string
-		// The line and the column of the token of the error, counted
-		// from 1, in the tokens of the scanner. That token is the "?",
-		// or the first token of the value of a flow mapping entry.
-		// Go-yaml's lexer puts a "?" after a tag on its line one column
-		// left of its place.
+		// The line and the column of the token of the error, counted from
+		// 1, in the tokens of the scanner. That token is the "?", or the
+		// first token of the value of a flow mapping entry. Go-yaml's
+		// lexer puts a "?" after a tag on its line one column left of its
+		// place.
 		pos string
 	}{
 		"below a tag": {
@@ -17041,8 +17045,8 @@ func TestParse_SecondKeyOfFlowPair(t *testing.T) {
 		input string
 		// The message of the error.
 		msg string
-		// The line and the column of the token of the error, counted from
-		// 1.
+		// The line and the column of the token of the error, counted
+		// from 1.
 		pos string
 		// Whether the error matches yamlparse.ErrFlowPair.
 		pair bool
@@ -17306,17 +17310,17 @@ func TestParse_BlockSequenceKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// The node of an explicit key in a block mapping can be a block
-	// sequence. The sequence starts on the line of the "?", on a later line
-	// right of the "?", or on a later line at its column. A ":" at the
-	// column of the "?" takes the value of the key. Go-yaml refuses each
-	// input. Go-yaml's ast package prints the ":" of such a key on the last
-	// line of the key, so want holds that text.
+	// sequence. The sequence starts on the line of the "?", on a later
+	// line right of the "?", or on a later line at its column. A ":" at
+	// the column of the "?" takes the value of the key. Go-yaml refuses
+	// each input. Go-yaml's ast package prints the ":" of such a key on
+	// the last line of the key, so want holds that text.
 	tcs := map[string]struct {
 		input string
 		// The text of the document, when the input parses.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 		// The message of the error, when the input does not parse.
 		msg string
@@ -17484,14 +17488,14 @@ func TestParse_PropertiesAboveBlockSequenceKeyAtColumn(t *testing.T) {
 	// later lines right of its column, belong to a block sequence whose
 	// "-" stands on a later line at the column of the "?". Go-yaml reads
 	// such a tag on a null key, with the sequence as its value, and it
-	// refuses such an anchor. Go-yaml's ast package prints the ":" of
-	// such a key on the last line of the key, so want holds that text.
+	// refuses such an anchor. Go-yaml's ast package prints the ":" of such
+	// a key on the last line of the key, so want holds that text.
 	tcs := map[string]struct {
 		input string
 		// The text of the document.
 		want string
-		// The text of the document in the named readings, where it
-		// differs from want.
+		// The text of the document in the named readings, where it differs
+		// from want.
 		readingWant map[string]string
 		// The text of the document in go-yaml's reading, when go-yaml
 		// accepts the input.
@@ -17785,8 +17789,8 @@ func TestParse_UnreservedSecondaryTag(t *testing.T) {
 	}
 }
 
-// TestParse_BlockMappingAllocations checks that the bytes that the parse of
-// a block mapping allocates grow in proportion to its pairs. Go-yaml's
+// TestParse_BlockMappingAllocations checks that the bytes that the parse
+// of a block mapping allocates grow in proportion to its pairs. Go-yaml's
 // parser copies the pairs after each pair into the mapping of that pair.
 // Four times the pairs then take more than ten times the bytes. The test
 // counts the allocations of the whole process, so it does not run in
@@ -17889,8 +17893,8 @@ func TestParse_LeadingCommaInFlowMappingRefused(t *testing.T) {
 
 	// A flow mapping holds an entry before its first ",". So the copy
 	// refuses a "," right after the "{", as both parses refuse one right
-	// after the "[" of a flow sequence. Go-yaml reads "{, a: 1}" as
-	// {a: 1} and "{,}" as {}.
+	// after the "[" of a flow sequence. Go-yaml reads "{, a: 1}" as {a: 1}
+	// and "{,}" as {}.
 	tcs := map[string]struct {
 		input string
 		// The position of the error, as line:column.
@@ -18017,12 +18021,12 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
 	// The node of an explicit key in a block mapping can be a compact
-	// mapping, on the line of the "?" or on a later line right of it. A ":"
-	// at the column of the "?" takes the value of the key. Go-yaml reads the
-	// first key of the mapping as the node of the explicit key, and its
-	// value as the value of that key. Go-yaml's ast package prints the ":"
-	// of an explicit key on the last line of its node, so want holds that
-	// text.
+	// mapping, on the line of the "?" or on a later line right of it. A
+	// ":" at the column of the "?" takes the value of the key. Go-yaml
+	// reads the first key of the mapping as the node of the explicit key,
+	// and its value as the value of that key. Go-yaml's ast package prints
+	// the ":" of an explicit key on the last line of its node, so want
+	// holds that text.
 	tcs := map[string]struct {
 		input string
 		// The text of the file, when the input parses.
@@ -18102,7 +18106,8 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			input: "? \n  # c\n  a: b\n: d\n",
 			want:  "?   a: b: d\n",
 		},
-		// YAML puts the ":" of an explicit key at the indent of the mapping.
+		// YAML puts the ":" of an explicit key at the indent of the
+		// mapping.
 		"with a colon right of the indicator": {
 			input: "? a: b\n : c\n",
 			msg:   "value is not allowed in this context",
@@ -18132,9 +18137,9 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 			input: "? &k\n  a: b\n: c\n",
 			want:  "? &k\n  a: b: c\n",
 		},
-		// The first key can be a "<<" merge key. Go-yaml reads the "?"
-		// and the "<<" as one key, so it merges {a: 1} into the outer
-		// mapping, or it refuses the ":" of the explicit key.
+		// The first key can be a "<<" merge key. Go-yaml reads the "?" and
+		// the "<<" as one key, so it merges {a: 1} into the outer mapping,
+		// or it refuses the ":" of the explicit key.
 		"with a merge key": {
 			input: "? <<: {a: 1}\n: c\n",
 			want:  "?   <<: {a: 1}: c\n",
@@ -18223,11 +18228,11 @@ func TestParse_CompactMappingKeyInBlockMapping(t *testing.T) {
 func TestParse_ExplicitKeyNodeOfExplicitKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 
-	// The node of an explicit key in a block mapping can be a block mapping
-	// whose first key is an explicit key, on the line of the "?" or on a
-	// later line right of it. A ":" at the column of the outer "?" takes
-	// the value of the outer key. Go-yaml groups the outer "?" with the
-	// inner one, and it refuses the inner "?" as a scalar.
+	// The node of an explicit key in a block mapping can be a block
+	// mapping whose first key is an explicit key, on the line of the "?"
+	// or on a later line right of it. A ":" at the column of the outer "?"
+	// takes the value of the outer key. Go-yaml groups the outer "?" with
+	// the inner one, and it refuses the inner "?" as a scalar.
 	tcs := map[string]struct {
 		input string
 		// The text of the file, when the input parses.
@@ -18563,8 +18568,8 @@ func TestParse_PropertiesAboveExplicitKeyNodeOfExplicitKey(t *testing.T) {
 func TestParse_BlockScalarBelowScalarTag(t *testing.T) {
 	t.Parallel()
 
-	// A block scalar header on a line below a reserved scalar tag, such
-	// as "!!str", gives the tag the block scalar. Go-yaml parses the block
+	// A block scalar header on a line below a reserved scalar tag, such as
+	// "!!str", gives the tag the block scalar. Go-yaml parses the block
 	// scalar, but it refuses its header with "value is not allowed in this
 	// context".
 	tcs := map[string]struct {
@@ -18732,10 +18737,10 @@ func TestParse_TagUnderSecondaryTagDirective(t *testing.T) {
 	// its document the directive, and the tag reads its content as it
 	// reads it without the directive. A typed scalar under such a tag
 	// reads as a string. A tag with another handle keeps a nil directive.
-	// Go-yaml reads the token after every tag of the document as a
-	// string. So it panics on a tag without content, reads a "-" or a ","
-	// as the content, and refuses a collection after the tag. It also
-	// keeps the directive for the later documents of the stream.
+	// Go-yaml reads the token after every tag of the document as a string.
+	// So it panics on a tag without content, reads a "-" or a "," as the
+	// content, and refuses a collection after the tag. It also keeps the
+	// directive for the later documents of the stream.
 	const prefix = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -18927,8 +18932,8 @@ func TestParse_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
 	t.Parallel()
 
 	// Under a "%TAG !!" directive with a custom prefix, a name that
-	// go-yaml reserves, such as "!!map", "!!int", or "!!merge", names a tag
-	// of that prefix. So it reads its content as "!!x" does. Under the
+	// go-yaml reserves, such as "!!map", "!!int", or "!!merge", names a
+	// tag of that prefix. So it reads its content as "!!x" does. Under the
 	// directive, go-yaml refuses a scalar under "!!map" or "!!seq" and
 	// "!!merge" without a merge key. It reads the "," after "!!int"
 	// without content in a flow collection as the content of the tag.
@@ -19060,9 +19065,9 @@ func TestParse_ReservedTagUnderSecondaryTagDirective(t *testing.T) {
 		}
 	}
 
-	// The reserved names keep the go-yaml refusals in a document that
-	// the directive does not govern, and under a directive that restates
-	// the default prefix of "!!".
+	// The reserved names keep the go-yaml refusals in a document that the
+	// directive does not govern, and under a directive that restates the
+	// default prefix of "!!".
 	refused := map[string]struct {
 		input string
 		// The message of the error, with its position.
@@ -19186,8 +19191,8 @@ func TestParse_VerbatimCoreTag(t *testing.T) {
 			want:  []string{"!<tag:yaml.org,2002:int> Integer"},
 		},
 		"anchored mapping under a mapping tag": {
-			// The anchor after the tag holds the mapping, as it does
-			// after "!!map".
+			// The anchor after the tag holds the mapping, as it does after
+			// "!!map".
 			input: "a: !<tag:yaml.org,2002:map> &x {b: c}\n",
 			want:  []string{"!<tag:yaml.org,2002:map> Anchor Mapping"},
 		},
@@ -19618,9 +19623,10 @@ func TestParse_HeaderAfterHeader(t *testing.T) {
 func TestParse_ScalarAfterDocumentEnd(t *testing.T) {
 	t.Parallel()
 
-	// A scalar on a line after a "..." marker opens a bare document. Go-yaml
-	// refuses it with "unexpected end content". A scalar on the line of the
-	// marker stays refused, because YAML allows only a comment there.
+	// A scalar on a line after a "..." marker opens a bare document.
+	// Go-yaml refuses it with "unexpected end content". A scalar on the
+	// line of the marker stays refused, because YAML allows only a comment
+	// there.
 	tcs := map[string]struct {
 		input string
 		// The text of each document, when the input parses.
@@ -19877,11 +19883,11 @@ func TestParse_ExplicitKeyNodePath(t *testing.T) {
 
 	tcs := map[string]struct {
 		input string
-		// The path of the key, which its node, the tags and anchors
-		// around that node, and their comment groups take.
+		// The path of the key, which its node, the tags and anchors around
+		// that node, and their comment groups take.
 		want string
-		// The path of the first node inside a collection key, when the
-		// key holds a collection.
+		// The path of the first node inside a collection key, when the key
+		// holds a collection.
 		inner string
 	}{
 		"flow mapping in a block mapping": {
@@ -20023,8 +20029,8 @@ func TestParse_AliasKeyNodePath(t *testing.T) {
 	t.Parallel()
 
 	// The alias node of a key, its name node, and the comment on its name
-	// take the path of the key. Go-yaml gives the name node the path of the
-	// mapping.
+	// take the path of the key. Go-yaml gives the name node the path of
+	// the mapping.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -20096,10 +20102,10 @@ func TestParse_AliasKeyNodePath(t *testing.T) {
 func TestParse_ContentOnDocumentEndLine(t *testing.T) {
 	t.Parallel()
 
-	// YAML allows only a comment on the line of a "..." marker, so the copy
-	// refuses any content there with "unexpected end content". Go-yaml
-	// refuses only a scalar there, and it reads other content as the next
-	// document.
+	// YAML allows only a comment on the line of a "..." marker, so the
+	// copy refuses any content there with "unexpected end content".
+	// Go-yaml refuses only a scalar there, and it reads other content as
+	// the next document.
 	tcs := map[string]struct {
 		input string
 		// The text of each document, when the input parses.
@@ -20216,10 +20222,11 @@ func TestParse_ContentOnDocumentEndLine(t *testing.T) {
 func TestParse_AnchorAboveAlias(t *testing.T) {
 	t.Parallel()
 
-	// YAML does not let an alias carry an anchor. Go-yaml refuses an anchor
-	// before an alias on one line, but it reads an anchor on a line above an
-	// alias as a property of the alias. The copy refuses both. A tag on an
-	// alias stays accepted, and so does an anchor over a tagged alias.
+	// YAML does not let an alias carry an anchor. Go-yaml refuses an
+	// anchor before an alias on one line, but it reads an anchor on a line
+	// above an alias as a property of the alias. The copy refuses both. A
+	// tag on an alias stays accepted, and so does an anchor over a tagged
+	// alias.
 	tcs := map[string]struct {
 		input string
 		// The text of the document, when the input parses.
@@ -20363,8 +20370,7 @@ func TestParse_CommentAfterFlowCollectionEnd(t *testing.T) {
 		input string
 		// The text of the document body with comments.
 		want string
-		// The text of the document body that go-yaml gives with
-		// comments.
+		// The text of the document body that go-yaml gives with comments.
 		upstream string
 	}{
 		"empty sequence at the root": {
@@ -20425,15 +20431,15 @@ func TestParse_CommentAfterFlowCollectionEnd(t *testing.T) {
 func TestParse_CommentAfterFlowMappingStart(t *testing.T) {
 	t.Parallel()
 
-	// With comments, a flow mapping keeps the comment after its "{" in
-	// its comment group, as a flow sequence keeps the comment after its
-	// "[". Go-yaml drops the comment after the "{".
+	// With comments, a flow mapping keeps the comment after its "{" in its
+	// comment group, as a flow sequence keeps the comment after its "[".
+	// Go-yaml drops the comment after the "{".
 	tcs := map[string]struct {
 		input string
 		// The text of the document body with comments.
 		want string
-		// The text of the document body that go-yaml gives with
-		// comments, or empty when go-yaml refuses the input.
+		// The text of the document body that go-yaml gives with comments,
+		// or empty when go-yaml refuses the input.
 		upstream string
 	}{
 		"empty mapping at the root": {
@@ -20601,8 +20607,8 @@ func TestParse_EmptyScalarTagInBlockCollection(t *testing.T) {
 
 	// A secondary scalar tag without content in a block collection holds a
 	// null, as it does at the end of the document. An anchor can stand
-	// before the tag. Go-yaml reads the next entry or key as the content of
-	// the tag, and it refuses that token.
+	// before the tag. Go-yaml reads the next entry or key as the content
+	// of the tag, and it refuses that token.
 	tcs := map[string]struct {
 		input string
 		// The text of the document, when the input parses.
@@ -20776,9 +20782,9 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 	t.Parallel()
 
 	// An anchor before a "<<" merge key on its line anchors the key, as an
-	// anchor before any other key does. Go-yaml anchors the mapping, and it
-	// refuses the anchor after a "?". An anchor at the end of the line of
-	// a "?", or of the start of an entry of a flow mapping, anchors the
+	// anchor before any other key does. Go-yaml anchors the mapping, and
+	// it refuses the anchor after a "?". An anchor at the end of the line
+	// of a "?", or of the start of an entry of a flow mapping, anchors the
 	// "<<" on a later line too, as it anchors another scalar there.
 	tcs := map[string]struct {
 		input string
@@ -20870,8 +20876,8 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 			want:  "a: &x <<\n",
 		},
 		"implicit key on the line of a colon": {
-			// YAML refuses a block mapping on the line of a key, as in
-			// "m: a: 1". Go-yaml reads {m: {a: 1}}.
+			// YAML refuses a block mapping on the line of a key, as in "m:
+			// a: 1". Go-yaml reads {m: {a: 1}}.
 			input: "m: &q <<: {a: 1}\n",
 			msg:   "mapping value is not allowed in this context",
 		},
@@ -20895,9 +20901,9 @@ func TestParse_AnchoredMergeKey(t *testing.T) {
 			want:  "? &x\n  <<: {a: 1}: 2\n",
 		},
 		"string tag before an anchored merge key": {
-			// A core scalar tag makes the "<<" a scalar, as in
-			// "!!str <<: {a: 1}", whether or not an anchor sits between.
-			// The scanner copy reads it as a plain scalar.
+			// A core scalar tag makes the "<<" a scalar, as in "!!str <<:
+			// {a: 1}", whether or not an anchor sits between. The scanner
+			// copy reads it as a plain scalar.
 			input: "!!str &x <<: {a: 1}\n",
 			want:  "!!str &x <<: {a: 1}\n",
 		},
@@ -20932,15 +20938,15 @@ func TestParse_ColonCommentAboveValue(t *testing.T) {
 	t.Parallel()
 
 	// With comments, the line comment after the ":" of an implicit block
-	// key whose value starts on a later line goes to the node of the
-	// value that the printer writes last on the line of the key. Go-yaml
-	// gives it to the key, and the printer writes it before the ":".
+	// key whose value starts on a later line goes to the node of the value
+	// that the printer writes last on the line of the key. Go-yaml gives
+	// it to the key, and the printer writes it before the ":".
 	tcs := map[string]struct {
 		input string
 		// The text of the file with comments.
 		want string
-		// The text of the file that go-yaml gives with comments, or
-		// empty when it is the same as want.
+		// The text of the file that go-yaml gives with comments, or empty
+		// when it is the same as want.
 		upstream string
 	}{
 		"scalar": {
@@ -21108,9 +21114,9 @@ func TestParse_ColonCommentAboveValue(t *testing.T) {
 func TestParse_AliasKeyText(t *testing.T) {
 	t.Parallel()
 
-	// The copy compares an alias key by its anchor name, so two alias
-	// keys to different anchors are two keys. Go-yaml gives every alias
-	// key the same empty text and refuses the second one.
+	// The copy compares an alias key by its anchor name, so two alias keys
+	// to different anchors are two keys. Go-yaml gives every alias key the
+	// same empty text and refuses the second one.
 	tcs := map[string]struct {
 		input string
 		// The end of the message of the error, or empty when the parse
@@ -21209,8 +21215,8 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 	// their text, so it accepts "{null: 1, ~: 2}" and "{1: a, 0x1: b}".
 	tcs := map[string]struct {
 		input string
-		// The message of the error and the position of its token, as
-		// the lexer gives it, or empty when the parse accepts the input.
+		// The message of the error and the position of its token, as the
+		// lexer gives it, or empty when the parse accepts the input.
 		err string
 	}{
 		"null and tilde in a flow mapping": {
@@ -21543,8 +21549,8 @@ func TestParse_DuplicateKeyOfNestedKey(t *testing.T) {
 	// keys apart, and it still refuses two keys of one mapping.
 	tcs := map[string]struct {
 		input string
-		// The message of the error and the position of its token, as
-		// the lexer gives it, or empty when the parse accepts the input.
+		// The message of the error and the position of its token, as the
+		// lexer gives it, or empty when the parse accepts the input.
 		err string
 	}{
 		"key of a nested block mapping": {
@@ -21811,8 +21817,8 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 		input string
 		// The text of the file with comments.
 		want string
-		// The text of the file that go-yaml gives with comments, or
-		// empty when it is the same as want.
+		// The text of the file that go-yaml gives with comments, or empty
+		// when it is the same as want.
 		upstream string
 		// Whether go-yaml refuses the input.
 		upstreamRefuses bool
@@ -21856,16 +21862,16 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 			comments: []string{"Null null: # l"},
 		},
 		"tag below a commented colon": {
-			// The null takes the comment of the tag, and the comment
-			// after the ":" goes before it.
+			// The null takes the comment of the tag, and the comment after
+			// the ":" goes before it.
 			input:    "a: # d\n  !t # l\n",
 			want:     "a: !t # d\n# l\n",
 			upstream: "a # d: !t \n",
 			comments: []string{"Null null: # d\n# l"},
 		},
 		// The comment lines below the tag stay off the null, so the null
-		// takes the line comment. Go-yaml gives the lines to the null,
-		// and the printer writes them in place of the line comment.
+		// takes the line comment. Go-yaml gives the lines to the null, and
+		// the printer writes them in place of the line comment.
 		"tag above a comment line": {
 			input:    "a: !t # l\n# c\n",
 			want:     "a: !t # l\n# c\n",
@@ -21878,15 +21884,15 @@ func TestParse_LineCommentOfTagOnNull(t *testing.T) {
 			upstream: "a: !t # c\n",
 			comments: []string{"Null null: # l"},
 		},
-		// Only an implicit null takes the comment, so the tag of a null
-		// on a later line keeps it.
+		// Only an implicit null takes the comment, so the tag of a null on
+		// a later line keeps it.
 		"tag above a null on a later line": {
 			input:    "a: !!null # l\n  ~\n",
 			want:     "a: !!null null\n",
 			comments: []string{"Tag !!null: # l"},
 		},
-		// Inside a flow collection the tag keeps the comment, because
-		// the printer writes the collection on one line.
+		// Inside a flow collection the tag keeps the comment, because the
+		// printer writes the collection on one line.
 		"tag in a flow sequence": {
 			upstreamRefuses: true,
 			input:           "a: [!t # l\n  ]\n",
@@ -22173,10 +22179,10 @@ func TestParse_CommentLinesBelowTagInUnclosedFlow(t *testing.T) {
 func TestParse_CommentAfterLaterDash(t *testing.T) {
 	t.Parallel()
 
-	// With comments, the comment after a later "-" of a block sequence goes
-	// to the item after it as a head comment, after the comment lines above
-	// that "-". The printer writes it above the "-". Go-yaml gives it only
-	// to the entry of the "-", and the printer drops it.
+	// With comments, the comment after a later "-" of a block sequence
+	// goes to the item after it as a head comment, after the comment lines
+	// above that "-". The printer writes it above the "-". Go-yaml gives
+	// it only to the entry of the "-", and the printer drops it.
 	tcs := map[string]struct {
 		input string
 		// The text of the document with comments.
@@ -22226,8 +22232,8 @@ func TestParse_CommentAfterLaterDash(t *testing.T) {
 			upstream: "v:\n# a\n- 1\n- - 2",
 		},
 		"comment lines below the dash": {
-			// The scalar takes the comment line below the "-" as its
-			// line comment.
+			// The scalar takes the comment line below the "-" as its line
+			// comment.
 			input:    "v:\n- 1\n- # i\n  # j\n  2\n",
 			want:     "v:\n- 1\n# i\n- 2 # j",
 			upstream: "v:\n- 1\n- 2 # j",
@@ -22467,8 +22473,8 @@ func TestParse_KeyInFlowMappingValue(t *testing.T) {
 			input: "{!t\n: ? a : b, y: c}\n",
 			err:   &refusal{explicitKey, 2, 3},
 		},
-		// A flow collection can be the key of an entry, with or without
-		// a "?". The value of such an entry cannot hold a key either.
+		// A flow collection can be the key of an entry, with or without a
+		// "?". The value of such an entry cannot hold a key either.
 		// Go-yaml refuses a flow collection key, so only the copy read
 		// these texts as nested mappings.
 		"quoted key in the value of a flow sequence key": {
@@ -22968,13 +22974,13 @@ func TestParse_NullAfterKeyAtDocumentEnd(t *testing.T) {
 	t.Parallel()
 
 	// The null of an explicit key without a value at the end of the
-	// document follows the last token of the node of the key. So the
-	// chain of Next links keeps the whole node, with its properties and
-	// its content.
+	// document follows the last token of the node of the key. So the chain
+	// of Next links keeps the whole node, with its properties and its
+	// content.
 	tcs := map[string]struct {
 		input string
-		// The origins of the tokens, joined in the order of the Next
-		// links from the first token.
+		// The origins of the tokens, joined in the order of the Next links
+		// from the first token.
 		want string
 	}{
 		"literal with keep chomping": {
@@ -23080,8 +23086,8 @@ func TestParse_LineCommentAfterScalarOnSeveralLines(t *testing.T) {
 			printed:  "? \"k m\" # d: 1\n",
 			comments: []string{"String k m: # d"},
 		},
-		// The null of the key without a colon holds the comment too, as
-		// it does for a key on one line.
+		// The null of the key without a colon holds the comment too, as it
+		// does for a key on one line.
 		"explicit key without a colon": {
 			input:    "? k\n  m # d\n",
 			printed:  "? k m # d",
@@ -23502,12 +23508,12 @@ func TestParse_AnchorAfterCollectionTag(t *testing.T) {
 	t.Parallel()
 
 	// YAML takes the tag and the anchor of a node in either order. An
-	// anchor after a !!map, !!set, !!seq, or !!omap tag holds the node that
-	// the tag holds without it, and the tag holds the anchor. Go-yaml wants
-	// the collection right after such a tag, so it refuses each text. A
-	// "&" whose name does not follow it on its line keeps the refusal. A
-	// refusal of a node on the line of the anchor names the node, at line
-	// and col of the parse with comments.
+	// anchor after a !!map, !!set, !!seq, or !!omap tag holds the node
+	// that the tag holds without it, and the tag holds the anchor. Go-yaml
+	// wants the collection right after such a tag, so it refuses each
+	// text. A "&" whose name does not follow it on its line keeps the
+	// refusal. A refusal of a node on the line of the anchor names the
+	// node, at line and col of the parse with comments.
 	tcs := map[string]struct {
 		input     string
 		want      []string
@@ -24223,10 +24229,9 @@ func TestParse_LineCommentBelowCommentLines(t *testing.T) {
 	// after its first "-", and a flow collection keeps the comment after
 	// its opening bracket. A block scalar keeps go-yaml's group, because
 	// go-yaml's printer writes the whole group on its header line. The
-	// parse moves the line comment of a scalar value in a block mapping
-	// to the foot comment of its pair, and [yamlparse.ValueComment] gives
-	// it back. The parse without comments finds the nodes that go-yaml
-	// finds.
+	// parse moves the line comment of a scalar value in a block mapping to
+	// the foot comment of its pair, and [yamlparse.ValueComment] gives it
+	// back. The parse without comments finds the nodes that go-yaml finds.
 	tcs := map[string]struct {
 		input string
 		// The nodes that hold a comment, as valueCommentedNodes lists
@@ -24342,17 +24347,16 @@ func TestParse_NodeAfterColonlessFlowKey(t *testing.T) {
 
 	// An explicit key without a ":" in a flow collection ends at a ",", or
 	// at the end of the collection. A node after the node of the key, also
-	// after a collection tag or a quoted scalar, belongs to the node of the
-	// key. YAML refuses such a node, as it refuses "[!!seq b]". Go-yaml
-	// reads the node as the value of the key, so it reads "{? !!seq b}"
-	// as {null: b}.
+	// after a collection tag or a quoted scalar, belongs to the node of
+	// the key. YAML refuses such a node, as it refuses "[!!seq b]".
+	// Go-yaml reads the node as the value of the key, so it reads "{?
+	// !!seq b}" as {null: b}.
 	tcs := map[string]struct {
 		input string
 		msg   string
-		// The position of the node that the refusal names, as
-		// line:column, in the tokens of the scanner. Go-yaml's lexer
-		// puts a token after a tag on its line one column left of its
-		// place.
+		// The position of the node that the refusal names, as line:column,
+		// in the tokens of the scanner. Go-yaml's lexer puts a token after
+		// a tag on its line one column left of its place.
 		pos string
 	}{
 		"scalar after a sequence tag in a flow mapping": {
@@ -24494,7 +24498,8 @@ func TestParse_NodeAfterColonlessFlowKeyKept(t *testing.T) {
 	t.Parallel()
 
 	// A ",", the end of the collection, a ":", or a comment after the node
-	// of an explicit key in a flow collection keeps the reading of the key.
+	// of an explicit key in a flow collection keeps the reading of the
+	// key.
 	tcs := map[string]struct {
 		input string
 		want  []string
@@ -25132,8 +25137,8 @@ func TestParseBytes_AliasNameTab(t *testing.T) {
 		})
 	}
 
-	// The token after the name holds the tab in its Origin, so the
-	// snippet of the error shows the line as the input holds it.
+	// The token after the name holds the tab in its Origin, so the snippet
+	// of the error shows the line as the input holds it.
 	t.Run("origin", func(t *testing.T) {
 		t.Parallel()
 
@@ -25370,10 +25375,10 @@ func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 	// plain scalar. It counts the column only when the tab stands at or
 	// before the column that it keeps from the last mapping key, "-", or
 	// "?" before the tab. It still counts a skipped tab in the offset and
-	// in the indent of its line. So it gives the scalar an offset one
-	// too high for each skipped tab on its first line. It adds those tabs
-	// to the IndentNum of the scalar. It gives each later token on the
-	// last line of the scalar a column one too low for each skipped tab. It
+	// in the indent of its line. So it gives the scalar an offset one too
+	// high for each skipped tab on its first line. It adds those tabs to
+	// the IndentNum of the scalar. It gives each later token on the last
+	// line of the scalar a column one too low for each skipped tab. It
 	// adds the tabs to the IndentNum of the token too. The tokens of
 	// ParseBytes count each such tab as the scanner of internal/yamlscan
 	// counts it.
@@ -25555,8 +25560,8 @@ func TestParseBytes_PlainScalarTabPosition(t *testing.T) {
 		}
 	}
 
-	// The position of an error after such a scalar names the column of
-	// its token. Go-yaml names a column one too low for each tab.
+	// The position of an error after such a scalar names the column of its
+	// token. Go-yaml names a column one too low for each tab.
 	input := "[a\tb, c\td] x\n"
 
 	_, err := yamlparse.ParseBytes([]byte(input), 0)
@@ -26300,9 +26305,9 @@ func TestParseBytes_BlankInput(t *testing.T) {
 	t.Parallel()
 
 	// The scanner of internal/yamlscan gives a text of blanks and line
-	// breaks alone one placeholder token, where go-yaml's lexer gives none.
-	// ParseBytes drops that token, so the document holds no value, as in
-	// go-yaml.
+	// breaks alone one placeholder token, where go-yaml's lexer gives
+	// none. ParseBytes drops that token, so the document holds no value,
+	// as in go-yaml.
 	tcs := map[string]string{
 		"empty":                   "",
 		"line break":              "\n",
@@ -26331,8 +26336,8 @@ func TestParseBytes_BlankInput(t *testing.T) {
 func TestParseBytes_SourceErrorPlace(t *testing.T) {
 	t.Parallel()
 
-	// ParseBytes refuses a tab in the indent of a block scalar at the place
-	// where the parse of a Source refuses it. An invalid token of
+	// ParseBytes refuses a tab in the indent of a block scalar at the
+	// place where the parse of a Source refuses it. An invalid token of
 	// whitespace alone stands where the scanner puts it.
 	tcs := map[string]struct {
 		input string
@@ -26373,13 +26378,13 @@ func TestParseBytes_LineCommentOfAnchorAboveNode(t *testing.T) {
 
 	// With comments, the comment after an anchor whose node starts on a
 	// later line goes to the anchor, not to the name of the anchor, when
-	// the node prints on the line of the anchor. Go-yaml writes the comment
-	// of the name right after the name and then the node on the same line,
-	// so the comment took the node, as in "a: &x # l 1". It does not write
-	// the comment of the anchor, so the tree prints the node after the
-	// anchor and leaves the comment out. A block collection, a node without
-	// text, and the node of an anchor in a flow collection keep the comment
-	// on the name.
+	// the node prints on the line of the anchor. Go-yaml writes the
+	// comment of the name right after the name and then the node on the
+	// same line, so the comment took the node, as in "a: &x # l 1". It
+	// does not write the comment of the anchor, so the tree prints the
+	// node after the anchor and leaves the comment out. A block
+	// collection, a node without text, and the node of an anchor in a flow
+	// collection keep the comment on the name.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -26474,20 +26479,20 @@ func TestParse_InsertedTokenInErrorSnippet(t *testing.T) {
 	t.Parallel()
 
 	// The parser inserts some tokens without a Prev, such as the null of
-	// an empty node or the value of a tag without content, as in
-	// "!!null". The token before the inserted token keeps its Next to the
-	// token after it. The snippet of an error walks back from the token
-	// of the error through the Prev links, so it stopped at the inserted
-	// token. It then showed the text of that token, such as " null", in
-	// the place of the lines of the input before it. It also numbered
-	// each later line from the line of the inserted token.
+	// an empty node or the value of a tag without content, as in "!!null".
+	// The token before the inserted token keeps its Next to the token
+	// after it. The snippet of an error walks back from the token of the
+	// error through the Prev links, so it stopped at the inserted token.
+	// It then showed the text of that token, such as " null", in the place
+	// of the lines of the input before it. It also numbered each later
+	// line from the line of the inserted token.
 	//
-	// For an error at the null of an empty key, the snippet showed
-	// " null: b". The parser also appends the null of an empty value at
-	// the end of the tokens at times, as for a flow collection without
-	// its closing bracket. The snippet then showed " null" on a line
-	// below the input. The snippet of the copy shows the lines of the
-	// input around each inserted token.
+	// For an error at the null of an empty key, the snippet showed " null:
+	// b". The parser also appends the null of an empty value at the end of
+	// the tokens at times, as for a flow collection without its closing
+	// bracket. The snippet then showed " null" on a line below the input.
+	// The snippet of the copy shows the lines of the input around each
+	// inserted token.
 	tcs := map[string]struct {
 		input string
 		// The text of the error.

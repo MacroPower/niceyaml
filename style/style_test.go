@@ -207,7 +207,8 @@ func TestStyles_With(t *testing.T) {
 			},
 		},
 		"re-resolves inheritance": {
-			// Overriding a parent kind reaches the children that inherit it.
+			// Overriding a parent kind reaches the children that inherit
+			// it.
 			opts: []style.Option{style.Set(kind.LiteralNumber, redStyle)},
 			want: map[kind.Kind]lipgloss.Style{kind.LiteralNumberFloat: redStyle},
 		},

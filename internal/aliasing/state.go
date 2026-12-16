@@ -9,17 +9,16 @@ import (
 )
 
 // StateOf returns the [*State] of the document of n, which must be a
-// *niceyaml.Node, or nil for a nil Node. The niceyaml package sets it
-// when it loads, because this package cannot import niceyaml.
+// *niceyaml.Node, or nil for a nil Node. The niceyaml package sets it when
+// it loads, because this package cannot import niceyaml.
 var StateOf func(n any) *State
 
-// State is what one YAML document keeps for the checks of this package.
-// It holds whether the alias limit applies to the document and the
-// [Budget] of the text that its aliases write out. It also holds the
-// [Facts] of its anchors and aliases, the [ReferenceWeights] of its
-// reference documents, and the result of each count. Every Node of the
-// document shares it, so a check of each item of a list counts the
-// document once.
+// State is what one YAML document keeps for the checks of this package. It
+// holds whether the alias limit applies to the document and the [Budget]
+// of the text that its aliases write out. It also holds the [Facts] of its
+// anchors and aliases, the [ReferenceWeights] of its reference documents,
+// and the result of each count. Every Node of the document shares it, so a
+// check of each item of a list counts the document once.
 //
 // Create instances with [NewState].
 type State struct {
@@ -33,13 +32,13 @@ type State struct {
 	limit     bool
 }
 
-// NewState creates a new [*State] for a document. The alias limit
-// applies to the document when limit is set, and the text that its
-// aliases write out must fit budget. The first call of [State.Facts] calls
-// doc for the body of the document and the resolver that its aliases
-// resolve through. [State.References] calls refs for the weights of the
-// reference documents that the aliases of the document read. A nil refs
-// stands for a document without reference documents.
+// NewState creates a new [*State] for a document. The alias limit applies
+// to the document when limit is set, and the text that its aliases write
+// out must fit budget. The first call of [State.Facts] calls doc for the
+// body of the document and the resolver that its aliases resolve through.
+// [State.References] calls refs for the weights of the reference documents
+// that the aliases of the document read. A nil refs stands for a document
+// without reference documents.
 func NewState(
 	limit bool, budget Budget, doc func() (ast.Node, *paths.Resolver), refs func() *ReferenceWeights,
 ) *State {
@@ -56,8 +55,8 @@ func (s *State) AliasLimit() bool {
 	return s.limit
 }
 
-// Budget returns the [Budget] of the text that the aliases of the
-// document write out.
+// Budget returns the [Budget] of the text that the aliases of the document
+// write out.
 func (s *State) Budget() Budget {
 	return s.budget
 }
@@ -79,9 +78,9 @@ func (s *State) References() *ReferenceWeights {
 	return s.refs()
 }
 
-// ExcessiveAliasing returns the error of count, which checks what a
-// decode of the document reads. The first call runs count, and every
-// later call returns its error.
+// ExcessiveAliasing returns the error of count, which checks what a decode
+// of the document reads. The first call runs count, and every later call
+// returns its error.
 func (s *State) ExcessiveAliasing(count func() error) error {
 	s.aliasOnce.Do(func() {
 		s.aliasErr = count()
@@ -91,9 +90,9 @@ func (s *State) ExcessiveAliasing(count func() error) error {
 }
 
 // ExcessiveTextAliasing returns the error of count, which checks the text
-// that the decoder writes out for the document. The first call runs count, and
-// every later call returns its error. The State keeps it apart from the
-// error of [State.ExcessiveAliasing].
+// that the decoder writes out for the document. The first call runs count,
+// and every later call returns its error. The State keeps it apart from
+// the error of [State.ExcessiveAliasing].
 func (s *State) ExcessiveTextAliasing(count func() error) error {
 	s.textOnce.Do(func() {
 		s.textErr = count()

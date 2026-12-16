@@ -89,8 +89,8 @@ func TestResult_Documents(t *testing.T) {
 				},
 			},
 		},
-		// The parser reads each directive as a document of its own, but the
-		// splitter puts them all in the group above the header. So the
+		// The parser reads each directive as a document of its own, but
+		// the splitter puts them all in the group above the header. So the
 		// document below the header holds that group once.
 		"two directives above a header": {
 			input: stringtest.LinesLF("%YAML 1.2", "%TAG !e! tag:e.com,2000:", "---", "a: 1"),

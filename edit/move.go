@@ -18,13 +18,13 @@ import (
 )
 
 // Move moves the value and its comments to target, a `$` path, which it
-// creates as [Node.Set] does. A target at the index past the last item of a
-// sequence thus appends an item, and [Node.Len] gives that index. A target
-// at an index that holds an item puts the value before that item, as
-// [Node.Insert] puts a new item. The index names the item in the text that
-// the call found. So on the items [a, b, c], a Move of the item at 0 to
-// the index 2 gives [b, a, c], where the value lands at index 1. A Move of
-// an item to the index after its own keeps the order of the items. It
+// creates as [Node.Set] does. A target at the index past the last item of
+// a sequence thus appends an item, and [Node.Len] gives that index. A
+// target at an index that holds an item puts the value before that item,
+// as [Node.Insert] puts a new item. The index names the item in the text
+// that the call found. So on the items [a, b, c], a Move of the item at 0
+// to the index 2 gives [b, a, c], where the value lands at index 1. A Move
+// of an item to the index after its own keeps the order of the items. It
 // still deletes the blank lines next to the item, as each Move does.
 //
 // The entry that the move creates goes after the last entry of its
@@ -40,20 +40,21 @@ import (
 // value that it moves.
 //
 // Every other entry that the move creates takes a string key, so a target
-// that ends in the name 443 writes the key "443". To write a key of another
-// kind, a [Func] calls [Node.SetKey] after the Move on a Node at the path
-// of that key. SetKey(443) on the same Node renames the key of the target.
-// A parent that the Move created takes another kind through a Node at its
-// own path, as [Node.Set] describes.
+// that ends in the name 443 writes the key "443". To write a key of
+// another kind, a [Func] calls [Node.SetKey] after the Move on a Node at
+// the path of that key. SetKey(443) on the same Node renames the key of
+// the target. A parent that the Move created takes another kind through a
+// Node at its own path, as [Node.Set] describes.
 //
 // A move to the path of its own entry keeps the keys of the mapping. So a
 // `<<` merge key that brings in the key of the entry does not refuse the
-// move, wherever the entry goes, because the entry wins over the merge key.
+// move, wherever the entry goes, because the entry wins over the merge
+// key.
 //
 // A place that does not hold a value stays as it is. A Move fails with
-// [ErrUsage] there too when its arguments alone decide the refusal, such as
-// a Move of the root, also at the root of an empty document, or to a path
-// inside the value. The comments include the comment lines that
+// [ErrUsage] there too when its arguments alone decide the refusal, such
+// as a Move of the root, also at the root of an empty document, or to a
+// path inside the value. The comments include the comment lines that
 // [Node.Remove] takes with the entry or the item, such as those that the
 // user indented past its key or its "-". Move deletes blank lines next to
 // the old lines of the value as Remove does.
@@ -66,15 +67,15 @@ import (
 //   - Target lies inside the value, through an alias too. The path of the
 //     value itself lies inside it, unless a placement option comes with
 //     the path of an entry, and so does the index of an item.
-//   - The deepest value on target that holds content cannot take the
-//     rest of target, such as a scalar, or a sequence where target names a
-//     key. A null takes the rest of target, as [Node.Set] describes.
+//   - The deepest value on target that holds content cannot take the rest
+//     of target, such as a scalar, or a sequence where target names a key.
+//     A null takes the rest of target, as [Node.Set] describes.
 //   - Target is the path of an entry that a `<<` merge key brings in, with
 //     a placement option.
 //
-// Move fails with [ErrUnsupported] where it reaches a construct outside the
-// YAML that the package documentation supports, as each call does. It also
-// fails with ErrUnsupported where:
+// Move fails with [ErrUnsupported] where it reaches a construct outside
+// the YAML that the package documentation supports, as each call does. It
+// also fails with ErrUnsupported where:
 //
 //   - Target lies in a flow collection, and the value is a block value
 //     that holds a byte of the user's text, such as a scalar or a comment,
@@ -97,20 +98,20 @@ import (
 // text after the move so. Otherwise the Move fails with [ErrEngine], and
 // the error names go-yaml's decoder.
 //
-// A value that Move reaches through an alias or a `<<` merge key leaves the
-// anchored value, for every place that reads it, as it does for Remove. A
-// target through one goes into the anchored value, as a Set there does.
-// Target is a `$` path. A target in a mapping that only merges the anchored
-// value gives the value to that mapping alone. To keep the value for every
-// reader, build target from [Node.Own], whose parent names the mapping or
-// the sequence that holds the value.
+// A value that Move reaches through an alias or a `<<` merge key leaves
+// the anchored value, for every place that reads it, as it does for
+// Remove. A target through one goes into the anchored value, as a Set
+// there does. Target is a `$` path. A target in a mapping that only merges
+// the anchored value gives the value to that mapping alone. To keep the
+// value for every reader, build target from [Node.Own], whose parent names
+// the mapping or the sequence that holds the value.
 //
-// A reference document of [go.jacobcolvin.com/niceyaml.WithReferences] that
-// a merge key reads decides which names the mapping of the merge key reads.
-// A Move of an entry of such a mapping to another path fails with a
+// A reference document of [go.jacobcolvin.com/niceyaml.WithReferences]
+// that a merge key reads decides which names the mapping of the merge key
+// reads. A Move of an entry of such a mapping to another path fails with a
 // problem that matches [paths.ErrReferenceAlias]. So does a Move into it,
-// by a name whose entry the merge key brings in. A Move of the entry to its
-// own path passes, because it keeps the names of the mapping.
+// by a name whose entry the merge key brings in. A Move of the entry to
+// its own path passes, because it keeps the names of the mapping.
 //
 // The value keeps its text, indented for its new place, with its anchors
 // and its aliases. An empty value does not have text, so its key or its
@@ -122,11 +123,10 @@ import (
 // of the entry and of the value. A value of several lines goes on one line
 // there. Each string there, as a key or a value, takes the text that
 // go-yaml's flow encoder writes for it, unless the user quoted it on one
-// line. Such a string keeps its quotes. So x:y and
-// the YAML 1.1 words y, n, yes, and no take double quotes. A scalar of
-// several lines, and a block scalar that the engine wrote, can come out
-// plain. Each other scalar, such as 0x10, keeps its text, and an empty
-// value becomes null.
+// line. Such a string keeps its quotes. So x:y and the YAML 1.1 words y,
+// n, yes, and no take double quotes. A scalar of several lines, and a
+// block scalar that the engine wrote, can come out plain. Each other
+// scalar, such as 0x10, keeps its text, and an empty value becomes null.
 //
 // The value leaves its place before it goes in at target. The path to
 // target can read an alias of an anchor that the value takes, such as a
@@ -158,8 +158,8 @@ func (n *Node) Move(target paths.Path, opts ...SetOption) error {
 // entry that it creates at the place that at gives. It returns that place
 // as the model reads it. The move makes each refusal that it can find
 // before it changes the text, and then it resolves the placement. A
-// refusal that the move finds only after it changes the text comes after
-// a problem of the placement.
+// refusal that the move finds only after it changes the text comes after a
+// problem of the placement.
 //
 //nolint:contextcheck // A move decodes the text after it, which reads no state that a context carries.
 func (n *Node) move(target paths.Path, at placement) (modelPlace, error) {
@@ -257,16 +257,16 @@ func (n *Node) move(target paths.Path, at placement) (modelPlace, error) {
 	switch {
 	case occupied || reorder:
 	case tp.exists && p.entry != nil:
-		// The problem is about the key that the move writes, so it binds at
-		// the key of the entry.
+		// The problem is about the key that the move writes, so it binds
+		// at the key of the entry.
 		err := d.entryProblem(p.entry, n.path.Key(),
 			fmt.Sprintf("%s moves %s to %s, which already exists", d.subject(), name, target))
 
 		return modelPlace{}, err
 
 	case tp.exists:
-		// The problem is about the "-" that the move writes for the value, so
-		// it binds where the "-" of the item binds.
+		// The problem is about the "-" that the move writes for the value,
+		// so it binds where the "-" of the item binds.
 		at := d.holderSite(p)
 
 		err := d.user.Bind(niceyaml.NewError(
@@ -337,11 +337,11 @@ func (n *Node) move(target paths.Path, at placement) (modelPlace, error) {
 		return modelPlace{}, err
 	}
 
-	// The entry leaves its mapping before the new entry goes in, so the new
-	// entry cannot go before or after it. A placement that names the key of
-	// the entry in its own mapping failed in [Node.moveUsage]. Here the text,
-	// such as through an alias, puts target in the mapping of the entry, so
-	// the document decides the problem.
+	// The entry leaves its mapping before the new entry goes in, so the
+	// new entry cannot go before or after it. A placement that names the
+	// key of the entry in its own mapping failed in [Node.moveUsage]. Here
+	// the text, such as through an alias, puts target in the mapping of
+	// the entry, so the document decides the problem.
 	if p.entry != nil && where.entry == p.entry {
 		return modelPlace{}, d.fail(n, "%s %s %s %q, which is the entry that moves",
 			d.subject(), named, at.side(), at.key)
@@ -405,8 +405,8 @@ func (n *Node) move(target paths.Path, at placement) (modelPlace, error) {
 		items.shift(index+1, -1)
 	}
 
-	// The items from the place of the value on take the index after theirs,
-	// as for an Insert.
+	// The items from the place of the value on take the index after
+	// theirs, as for an Insert.
 	if targets != nil {
 		for m := range moving.nodes {
 			delete(targets.nodes, m)
@@ -444,12 +444,12 @@ func (d *Doc) movePlace(n *Node, th moveHolder, named string, at placement) (mod
 }
 
 // moveValue moves the text of the value of p, the place of n, to target,
-// as [Node.Move] describes, and puts the entry that it creates at the place
-// that where gives. Target does not hold a value, unless occupied tells
-// that it holds an item, which the value goes before, or reorder tells
-// that it is the place of n. Named says what the Move does, as in "moves
-// $.a to $.b". MoveValue returns target as the text after the move spells
-// it, and the index of the item of p in its sequence.
+// as [Node.Move] describes, and puts the entry that it creates at the
+// place that where gives. Target does not hold a value, unless occupied
+// tells that it holds an item, which the value goes before, or reorder
+// tells that it is the place of n. Named says what the Move does, as in
+// "moves $.a to $.b". MoveValue returns target as the text after the move
+// spells it, and the index of the item of p in its sequence.
 func (d *Doc) moveValue(
 	n *Node, p *place, target paths.Path, named string, where modelPlace, occupied, reorder bool,
 ) (paths.Path, int, error) {
@@ -541,8 +541,8 @@ func (d *Doc) shiftedTarget(target paths.Path, seq *ast.SequenceNode, index int)
 	return paths.Doc().Append(sels...)
 }
 
-// holderID names the value that holds a place across the edits of a
-// call: the origin of the key or the "-" that holds it, and the number of
+// holderID names the value that holds a place across the edits of a call:
+// the origin of the key or the "-" that holds it, and the number of
 // selectors of the path of the place that resolve.
 type holderID struct {
 	origin, found int
@@ -557,8 +557,8 @@ func (h holderID) same(o holderID) bool {
 
 // targetHolderID returns the [holderID] of the place at target, a place
 // that the current text does not hold, or an item when occupied is true.
-// It reports false when the text holds another value at target, or when
-// no key or "-" holds the value that holds target.
+// It reports false when the text holds another value at target, or when no
+// key or "-" holds the value that holds target.
 func (d *Doc) targetHolderID(target paths.Path, occupied bool) (holderID, bool) {
 	p, err := d.resolve(target)
 	if err != nil || p.exists && (!occupied || p.seq == nil) {
@@ -600,11 +600,11 @@ func (d *Doc) removePlace(p *place) error {
 	return d.removePlaces([]*place{p})
 }
 
-// moveUsage returns the problem of a move of n to target with the placement
-// at, when the arguments of the move decide it whatever the text holds. The
-// problem matches [ErrUsage]. A message names the value that moves as name
-// and the move as named. MoveUsage returns nil for a move that the text
-// decides.
+// moveUsage returns the problem of a move of n to target with the
+// placement at, when the arguments of the move decide it whatever the text
+// holds. The problem matches [ErrUsage]. A message names the value that
+// moves as name and the move as named. MoveUsage returns nil for a move
+// that the text decides.
 func (n *Node) moveUsage(target paths.Path, at placement, name, named string) error {
 	d := n.d
 	last, keyed := n.path.Last()
@@ -631,8 +631,8 @@ func (n *Node) moveUsage(target paths.Path, at placement, name, named string) er
 		return d.failAs(ErrUsage, n, "%s moves %s to %s, which lies inside it", d.subject(), name, target)
 	}
 
-	// The entry leaves its mapping before the new entry goes in, so the new
-	// entry cannot go before or after it.
+	// The entry leaves its mapping before the new entry goes in, so the
+	// new entry cannot go before or after it.
 	from, _ := n.path.Parent()
 	to, _ := target.Parent()
 
@@ -690,15 +690,15 @@ func (d *Doc) extract(p *place) payload {
 		pl.lines = d.keptLines(keyLine+1, reg.last, keyCol)
 
 	case isBlockCollection(p.value) && d.lineOf(d.contentStart(p)) == keyLine:
-		// A block collection of an item starts on the line of its "-", even
-		// when it fits on that line.
+		// A block collection of an item starts on the line of its "-",
+		// even when it fits on that line.
 		first := line{text: d.keptRun(vs, d.trimEnd(vs, d.lineEnd(keyLine))), indent: d.column(vs) - keyCol}
 		pl.lines = append([]line{first}, d.keptLines(keyLine+1, reg.last, keyCol)...)
 
 	case d.lineOf(max(vs, ve-1)) == keyLine:
 		// The comment lines after the line that the user indented past the
-		// key or the "-" belong to the entry or the item, so they move with
-		// it, as a removal takes them.
+		// key or the "-" belong to the entry or the item, so they move
+		// with it, as a removal takes them.
 		r := d.keptRun(vs, ve)
 		pl.inline = &r
 		pl.comment = d.lineComment(ve, keyLine)
@@ -819,9 +819,9 @@ func (d *Doc) flowPayload(p *place, pl payload, start, vs, ve int) payload {
 
 	switch first, last := d.lineOf(vs), d.lineOf(max(vs, ve-1)); {
 	case ve <= vs:
-		// An empty value has no text, so nothing follows its key or its "-"
-		// at a block place. Its flow text is null, as for an empty value of
-		// a block collection.
+		// An empty value has no text, so nothing follows its key or its
+		// "-" at a block place. Its flow text is null, as for an empty
+		// value of a block collection.
 		pl.inline, pl.flow = nil, d.emptyFlow(p, start, pl.holder)
 
 	case last > first:
@@ -937,15 +937,15 @@ func (d *Doc) heldRun(r run, value ast.Node, holder int) run {
 // edit stands for a key or a "-" that the edit wrote. The move writes its
 // own key for it, and that note gives the writer of the key.
 //
-// An item of a flow sequence has neither. Its first byte can stand for
-// the key or the "-" that held it before an earlier move, as the bracket
-// of a collection does. The note of the token of the item, which an edit
-// wrote, can hold that key or "-" too, as [Doc.itemHolder] reads it.
-// Otherwise, the key or "-" stands for the key or the "-" that holds the
-// text of the item in the user's text, as [Doc.userHolder] finds it. A
-// value that the user wrote as an item of a flow sequence has neither
-// there, so the key or "-" stands for the item. For an item that an edit
-// wrote, the note of the token of the item gives the writer.
+// An item of a flow sequence has neither. Its first byte can stand for the
+// key or the "-" that held it before an earlier move, as the bracket of a
+// collection does. The note of the token of the item, which an edit wrote,
+// can hold that key or "-" too, as [Doc.itemHolder] reads it. Otherwise,
+// the key or "-" stands for the key or the "-" that holds the text of the
+// item in the user's text, as [Doc.userHolder] finds it. A value that the
+// user wrote as an item of a flow sequence has neither there, so the key
+// or "-" stands for the item. For an item that an edit wrote, the note of
+// the token of the item gives the writer.
 //
 // It reports false for the root.
 func (d *Doc) standIn(p *place) (note, bool) {
@@ -996,8 +996,8 @@ func (d *Doc) writtenToken(p *place) (note, bool) {
 	return n, n.detail != ""
 }
 
-// itemHolder returns the origin of the key or the "-" that the token of the
-// value of p holds, or 0 for none. The place p is an item of a flow
+// itemHolder returns the origin of the key or the "-" that the token of
+// the value of p holds, or 0 for none. The place p is an item of a flow
 // sequence, and [Doc.heldRun] and a Set over the item write that origin.
 // The token lies under the tags of the value, as [Doc.tokenOf] finds it.
 func (d *Doc) itemHolder(p *place) int {
@@ -1009,13 +1009,13 @@ func (d *Doc) itemHolder(p *place) int {
 	return d.notes[-1-d.origin[off]].held
 }
 
-// userHolder returns the note of the text of the user that holds the
-// value whose first byte is the byte at off of the current text. That
-// text is the key of the entry of the value in the user's text, or the
-// "-" of its item in a block sequence. An item of a flow sequence has
-// neither, so for such an item, the note names the item. It reports false
-// when the byte does not come from the user's text, and when the user's
-// text gives no path there.
+// userHolder returns the note of the text of the user that holds the value
+// whose first byte is the byte at off of the current text. That text is
+// the key of the entry of the value in the user's text, or the "-" of its
+// item in a block sequence. An item of a flow sequence has neither, so for
+// such an item, the note names the item. It reports false when the byte
+// does not come from the user's text, and when the user's text gives no
+// path there.
 func (d *Doc) userHolder(off int) (note, bool) {
 	if off >= len(d.origin) || d.origin[off] < 0 {
 		return note{}, false
@@ -1115,8 +1115,8 @@ func (d *Doc) keptLines(first, last, col int) []line {
 
 // keptLine returns line l as a line of a payload, with its indentation
 // relative to col. A block scalar reads the spaces of a line of spaces
-// alone past its indentation. So such a line deeper than col keeps its last
-// space as its text, and the spaces before it as its indentation.
+// alone past its indentation. So such a line deeper than col keeps its
+// last space as its text, and the spaces before it as its indentation.
 func (d *Doc) keptLine(l, col int) line {
 	indent := d.indentOf(l)
 	start, end := d.lineStart(l)+indent, d.lineEnd(l)
@@ -1182,8 +1182,8 @@ func bareItemIn(doc *niceyaml.Node, path paths.Path) paths.Path {
 		return path
 	}
 
-	// A block mapping is a mapping without braces too, so the item must lie
-	// in a flow sequence.
+	// A block mapping is a mapping without braces too, so the item must
+	// lie in a flow sequence.
 	seqPath, _ := item.Parent()
 
 	seq, err := r.Node(seqPath)
@@ -1254,9 +1254,9 @@ func (d *Doc) targetHolder(target paths.Path, tp *place) (moveHolder, string, bo
 	return h, d.createProblem(holder, h.path, h.content, h.rest), true
 }
 
-// parentHolder returns the value that holds target, a path of a name or
-// an index, as the value of the parent of target. It reports false when
-// that value does not resolve.
+// parentHolder returns the value that holds target, a path of a name or an
+// index, as the value of the parent of target. It reports false when that
+// value does not resolve.
 func (d *Doc) parentHolder(target paths.Path) (moveHolder, bool) {
 	sels := slices.Collect(target.Selectors())
 	h := moveHolder{path: target.Prefix(len(sels) - 1), rest: sels[len(sels)-1:]}
@@ -1276,9 +1276,9 @@ func (d *Doc) parentHolder(target paths.Path) (moveHolder, bool) {
 	return h, true
 }
 
-// entryKeyText returns the text of the key of the entry of p as the current
-// text spells it. It returns "" for a key whose text spans more than one
-// line, such as a block scalar after a "?".
+// entryKeyText returns the text of the key of the entry of p as the
+// current text spells it. It returns "" for a key whose text spans more
+// than one line, such as a block scalar after a "?".
 func (d *Doc) entryKeyText(p *place) string {
 	s, ok := d.nodeSpan(p.entry.Key)
 	if !ok || s.end <= s.start {
@@ -1418,8 +1418,8 @@ func (d *Doc) insertAt(h *Node, target paths.Path, pl payload, named string, whe
 }
 
 // targetCollections creates the collections that a move of h to target
-// puts the value in, where the names of target alone cannot give them,
-// as a Set creates them. Th is the value that holds target, as
+// puts the value in, where the names of target alone cannot give them, as
+// a Set creates them. Th is the value that holds target, as
 // [Doc.targetHolder] gives it, and named says what the Move does. A null
 // there becomes the empty collection that the rest of target selects into,
 // as [Doc.fillNull] writes it. A sequence that the move creates below th,

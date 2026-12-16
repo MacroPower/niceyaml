@@ -505,8 +505,8 @@ func TestNode_DecodeInto_Defaults(t *testing.T) {
 		Spare:    &defaultsPrinter{Host: "x", Port: 9100},
 	}, got)
 
-	// A pointer the caller sets starts its target there, and the target
-	// of the caller stays as it was.
+	// A pointer the caller sets starts its target there, and the target of
+	// the caller stays as it was.
 	spare := &defaultsPrinter{Port: 7}
 	held := defaultsCafe{Spare: spare}
 
@@ -669,8 +669,8 @@ func TestNode_Decode_DefaultsAtAliases(t *testing.T) {
 		require.NoError(t, err)
 
 		// The place r starts from zero, and the place of the anchor does
-		// not, so the decoder decodes the anchor again for r. The value at r
-		// does not hold the name or the labels of s.
+		// not, so the decoder decodes the anchor again for r. The value at
+		// r does not hold the name or the labels of s.
 		assert.Equal(t, plain{Codes: []int{1}}, got.R.Q)
 		assert.Equal(t, plain{Labels: map[string]string{"a": "b"}, Codes: []int{1}, Name: "q"}, got.S.Q)
 	})
@@ -680,8 +680,8 @@ func TestNode_Decode_DefaultsAtAliases(t *testing.T) {
 		*b = defaultsBag{"d": 1}
 	}))
 
-	// Each place below starts from the defaults of the bag, and its
-	// method runs once on that start.
+	// Each place below starts from the defaults of the bag, and its method
+	// runs once on that start.
 	bag := defaultsBag{"d": 1, "name": "n", "calls": 1}
 
 	t.Run("value that writes into its start", func(t *testing.T) {
@@ -835,11 +835,11 @@ func TestNode_Decode_DefaultsAtAliases(t *testing.T) {
 		}](t.Context(), bagDefaults)
 		require.NoError(t, err)
 
-		// The decoder first reads inner into a bag at a.in.deep. The
-		// place y has another type than a, so y decodes outer again, and
-		// reads inner into a value inside the any value at y.in. That
-		// value started from nil, so c decodes inner again from the
-		// defaults of the bag.
+		// The decoder first reads inner into a bag at a.in.deep. The place
+		// y has another type than a, so y decodes outer again, and reads
+		// inner into a value inside the any value at y.in. That value
+		// started from nil, so c decodes inner again from the defaults of
+		// the bag.
 		assert.Equal(t, map[string]defaultsBag{"deep": bag}, got.A.In)
 		assert.Equal(t, map[string]any{"deep": map[string]any{"name": "n"}}, got.Y.In)
 		assert.Equal(t, bag, got.C)
@@ -988,9 +988,9 @@ func TestNode_Decode_DefaultsShareStartsOfAnchors(t *testing.T) {
 
 	// Each place starts from memory that its defaults set. An alias whose
 	// place starts from a value equal to the start of the place of its
-	// anchor takes the value of the anchor, with that memory. An alias that
-	// reads an anchor that no place of the type decodes gets a value of its
-	// own.
+	// anchor takes the value of the anchor, with that memory. An alias
+	// that reads an anchor that no place of the type decodes gets a value
+	// of its own.
 	tcs := map[string]struct {
 		test  func(t *testing.T, doc *niceyaml.Node)
 		input string
@@ -1413,8 +1413,8 @@ func TestNode_Decode_DefaultsInsideReferenceAnchors(t *testing.T) {
 	t.Parallel()
 
 	// Each value that the decoder creates inside the anchor starts from
-	// the defaults of its type, in a decode of the document and in a decode
-	// of the Node of the alias.
+	// the defaults of its type, in a decode of the document and in a
+	// decode of the Node of the alias.
 	doc := yamltest.FirstDocument(t, "stations: *crew\n",
 		yamltest.References("crew: &crew [{host: a}]\n"))
 
@@ -1471,8 +1471,8 @@ func TestNode_Decode_DefaultsReferenceMerges(t *testing.T) {
 			}),
 		},
 		// The reference document does not hold the keys of the entries
-		// before the merge key, so the decoder reads those entries, and the
-		// values it creates there start from their defaults.
+		// before the merge key, so the decoder reads those entries, and
+		// the values it creates there start from their defaults.
 		"entries before a merge key that does not hold their keys": {
 			input: stringtest.LinesLF(
 				"stations: [{host: s}]",
@@ -1579,10 +1579,10 @@ func TestNode_Decode_DefaultsOfFieldsBesideReferenceMerges(t *testing.T) {
 	const anchors = "spare: &o {codes: [1]}\nnums: &n [7]\n"
 
 	// Each struct here merges the reference document. Each named field
-	// that the document writes there takes the value that the same document
-	// without the merge key gives it. Each field that the merge key brings
-	// in starts from the value that its struct holds there, in the struct or
-	// in an inline struct.
+	// that the document writes there takes the value that the same
+	// document without the merge key gives it. Each field that the merge
+	// key brings in starts from the value that its struct holds there, in
+	// the struct or in an inline struct.
 	tcs := map[string]struct {
 		test  func(t *testing.T, doc *niceyaml.Node)
 		input string
@@ -1600,8 +1600,8 @@ func TestNode_Decode_DefaultsOfFieldsBesideReferenceMerges(t *testing.T) {
 					require.Len(t, got.Nums, 1)
 
 					// The decoder reads each alias in the list before the
-					// place of its anchor, so it gives the alias a value of
-					// its own.
+					// place of its anchor, so it gives the alias a value
+					// of its own.
 					assert.IsType(t, map[string]any{}, got.S[0].Meta["k"])
 					assert.NotSame(t, &got.Nums[0], &got.S[0].Copies[0])
 					assert.Equal(t, "h", got.S[0].Host)
@@ -1635,9 +1635,9 @@ func TestNode_Decode_DefaultsOfFieldsBesideReferenceMerges(t *testing.T) {
 				require.Len(t, got.A.Q.Codes, 1)
 				require.Len(t, got.B.Q.Codes, 1)
 
-				// The place of the alias starts from another value than the
-				// place of the anchor, so the decoder decodes the anchor
-				// again from that value.
+				// The place of the alias starts from another value than
+				// the place of the anchor, so the decoder decodes the
+				// anchor again from that value.
 				assert.Equal(t, "q", got.A.Q.Name)
 				assert.Empty(t, got.B.Q.Name)
 				assert.Equal(t, "h", got.B.Host)
@@ -1660,8 +1660,8 @@ func TestNode_Decode_DefaultsOfFieldsBesideReferenceMerges(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, got.S, 1)
 
-				// The decoder calls the method once, on a field that starts
-				// from its defaults.
+				// The decoder calls the method once, on a field that
+				// starts from its defaults.
 				assert.Equal(t, 1, calls)
 				assert.Equal(t, "x", got.S[0].Self.Name)
 				assert.Equal(t, 5, got.S[0].Self.Port)
@@ -1753,9 +1753,9 @@ func TestNode_Decode_DefaultsOfFieldsBesideReferenceMerges(t *testing.T) {
 			},
 		},
 		// Each alias starts from the defaults of its type, as the anchor
-		// does, so it takes the value of the anchor. The function thus runs
-		// for the two elements of the anchor alone, as it does without the
-		// merge key.
+		// does, so it takes the value of the anchor. The function thus
+		// runs for the two elements of the anchor alone, as it does
+		// without the merge key.
 		"start inside an array inside a struct held inline beside a reference merge": {
 			input: "ws: [{<<: *bar, name: w, items: [&a {arr: [{max: 1}, {}], name: x}, *a, *a]}]\n",
 			test: func(t *testing.T, doc *niceyaml.Node) {
@@ -1799,8 +1799,8 @@ func TestNode_Decode_DefaultsOfFieldsBesideReferenceMerges(t *testing.T) {
 				assert.Equal(t, 2, calls)
 			},
 		},
-		// The aliases take the value of the anchor, so the function runs for
-		// the two elements of the anchor alone.
+		// The aliases take the value of the anchor, so the function runs
+		// for the two elements of the anchor alone.
 		"start inside an array inside a map held inline beside a reference merge": {
 			input: "ws: [{<<: *lst, items: [&a {arr: [{max: 1}, {}], name: x}, *a, *a]}]\n",
 			test: func(t *testing.T, doc *niceyaml.Node) {
@@ -1899,9 +1899,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// The decoder reads the list before the place of the anchor
-				// that the alias reads, so it gives the alias a value of its
-				// own.
+				// The decoder reads the list before the place of the
+				// anchor that the alias reads, so it gives the alias a
+				// value of its own.
 				type box struct {
 					Inl  inl    `yaml:",inline"`
 					Name string `yaml:"name"`
@@ -1940,9 +1940,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 					Late  hook  `yaml:"late"`
 				}
 
-				// The decoder reads the list before the place of the anchor
-				// that the alias reads, so it gives the alias a value of its
-				// own.
+				// The decoder reads the list before the place of the
+				// anchor that the alias reads, so it gives the alias a
+				// value of its own.
 				doc := read(t, "late: &l {codes: [1]}\nboxes: [{<<: *n, any: *l}]\n")
 
 				for _, opts := range [][]niceyaml.DecodeOption{nil, {hookDefaults}} {
@@ -1972,7 +1972,8 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// The box names the field too, so the field keeps its start.
+				// The box names the field too, so the field keeps its
+				// start.
 				type named struct {
 					Name string `yaml:"name"`
 					Host string `yaml:"host"`
@@ -2018,8 +2019,8 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// The field starts from its defaults, as it does without the
-				// merge key.
+				// The field starts from its defaults, as it does without
+				// the merge key.
 				type selfInl struct {
 					Self defaultsCounted `yaml:"self"`
 				}
@@ -2088,9 +2089,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// The decoder reads the list before the place of the anchor
-				// that each alias reads, so it gives each alias a value of
-				// its own.
+				// The decoder reads the list before the place of the
+				// anchor that each alias reads, so it gives each alias a
+				// value of its own.
 				type box struct {
 					Inl  *inl   `yaml:",inline"`
 					Name string `yaml:"name"`
@@ -2113,9 +2114,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 					assert.Equal(t, "ref", got.Boxes[0].Name)
 				}
 
-				// The decoder reads the list before the place of the anchor,
-				// so it reads the anchor again for each alias, and the two
-				// aliases hold values of their own.
+				// The decoder reads the list before the place of the
+				// anchor, so it reads the anchor again for each alias, and
+				// the two aliases hold values of their own.
 				doc = read(t, "late: &l {codes: [1]}\nboxes: [{<<: *n, lead: *l}, {<<: *n, lead: *l}]\n")
 
 				for _, opts := range [][]niceyaml.DecodeOption{nil, {hookDefaults}} {
@@ -2134,7 +2135,8 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 						reflect.ValueOf(got.Boxes[1].Inl.Lead.Codes).Pointer())
 				}
 
-				// The target of the lead starts from the defaults of its type.
+				// The target of the lead starts from the defaults of its
+				// type.
 				doc = read(t, "late: &l {codes: [1]}\nboxes: [{<<: *n, any: *l, lead: {codes: [2]}}]\n")
 
 				got, err := doc.Decode[boxes](t.Context(), hookDefaults)
@@ -2164,8 +2166,8 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// The method of the struct reads the whole mapping, and the
-				// decoder calls it once, on the defaults.
+				// The method of the struct reads the whole mapping, and
+				// the decoder calls it once, on the defaults.
 				type box struct {
 					Self defaultsSelf `yaml:",inline"`
 					Num  int          `yaml:"num"`
@@ -2204,9 +2206,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// A function of TypeDefaults of the box sets the target that
-				// the decoder starts from, and the decoder calls the method
-				// once.
+				// A function of TypeDefaults of the box sets the target
+				// that the decoder starts from, and the decoder calls the
+				// method once.
 				type box struct {
 					Self *defaultsSelf `yaml:",inline"`
 					Num  int           `yaml:"num"`
@@ -2245,9 +2247,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 			test: func(t *testing.T) {
 				t.Helper()
 
-				// The decoder starts each value of the map from the defaults
-				// of its type, the value that the merge key brings in
-				// included.
+				// The decoder starts each value of the map from the
+				// defaults of its type, the value that the merge key
+				// brings in included.
 				type bag struct {
 					Rest map[string]hook `yaml:",inline"`
 					More hook            `yaml:"more"`
@@ -2274,9 +2276,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 					}, got.Bags[0].Rest)
 				}
 
-				// The decoder reads the list before the place of the anchor
-				// that each alias reads, so it gives each alias a value of
-				// its own.
+				// The decoder reads the list before the place of the
+				// anchor that each alias reads, so it gives each alias a
+				// value of its own.
 				doc = read(t, "late: &l {codes: [1]}\nbags: [{<<: *extra, own: *l, two: *l}]\n")
 
 				for _, opts := range [][]niceyaml.DecodeOption{nil, {hookDefaults}} {
@@ -2293,9 +2295,9 @@ func TestNode_Decode_DefaultsOfInlineFieldsBesideReferenceMerges(t *testing.T) {
 					assert.NotEqual(t, reflect.ValueOf(own.Codes).Pointer(), reflect.ValueOf(two.Codes).Pointer())
 				}
 
-				// The decoder reads the list before the place of the anchor
-				// that the alias reads, so it gives the alias a value of its
-				// own.
+				// The decoder reads the list before the place of the
+				// anchor that the alias reads, so it gives the alias a
+				// value of its own.
 				type anyBag struct {
 					Rest map[string]any `yaml:",inline"`
 					Name string         `yaml:"name"`
@@ -2337,10 +2339,9 @@ func TestNode_Decode_DefaultsCalls(t *testing.T) {
 	}
 
 	// The function levels returns a list of the given count of levels
-	// after the first.
-	// Each level lists the level before it twice through aliases. With
-	// merge set, each mapping merges the anchor bar of a reference
-	// document first.
+	// after the first. Each level lists the level before it twice through
+	// aliases. With merge set, each mapping merges the anchor bar of a
+	// reference document first.
 	levels := func(t *testing.T, count int, merge bool) *niceyaml.Node {
 		t.Helper()
 
@@ -2870,8 +2871,8 @@ func TestNode_Decode_DefaultsInline(t *testing.T) {
 	}, got)
 }
 
-// defaultsLevel decodes itself, and keeps the default it starts from for
-// a document that names no level.
+// defaultsLevel decodes itself, and keeps the default it starts from for a
+// document that names no level.
 type defaultsLevel struct {
 	Name  string
 	Level int
@@ -2996,8 +2997,8 @@ type defaultsTally struct {
 	Name  string
 }
 
-// UnmarshalYAML decodes a name, and adds one to the first element of
-// Calls when Calls holds one.
+// UnmarshalYAML decodes a name, and adds one to the first element of Calls
+// when Calls holds one.
 func (c *defaultsTally) UnmarshalYAML(_ context.Context, decode func(any) error) error {
 	if len(c.Calls) > 0 {
 		c.Calls[0]++
@@ -3034,8 +3035,8 @@ func defaultsAliasList[T any](t *testing.T, content string, opts ...niceyaml.Dec
 }
 
 // defaultsInArrays decodes the list vals of doc, where each element holds
-// one T in the array arr, and a name. The function fn sets the defaults
-// of T. The result holds the T of each element.
+// one T in the array arr, and a name. The function fn sets the defaults of
+// T. The result holds the T of each element.
 func defaultsInArrays[T any](t *testing.T, doc *niceyaml.Node, fn func(*T)) []T {
 	t.Helper()
 

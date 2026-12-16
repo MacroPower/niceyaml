@@ -19,9 +19,9 @@ import (
 // Result is what [Parse] gives of a stream of tokens. It is also what
 // [Fail] gives of a stream that the caller refuses before the parse.
 type Result struct {
-	// File holds the documents of the runs that parsed, with the
-	// stand-ins of the runs that did not, in file order. The file of
-	// Fail holds one stand-in for the whole stream.
+	// File holds the documents of the runs that parsed, with the stand-ins
+	// of the runs that did not, in file order. The file of Fail holds one
+	// stand-in for the whole stream.
 	File *ast.File
 	// Index maps each copy of a token that Parse hands the parser to the
 	// index of the token in the input. It is empty in a Result of Fail,
@@ -40,14 +40,14 @@ type Result struct {
 
 // Failure is a run of tokens that did not parse. The parser rejected the
 // run or panicked on it, or the run failed before the parser read it. A
-// run past a limit of [ParseLimits] fails that way, and so does the
-// stream of [Fail]. The parser refuses each run that holds an invalid
-// token before it reads the run. [tokens.Tokenize] reports each token that
-// the parser misreads as such a token, as the docs of [TagSequenceMessage]
+// run past a limit of [ParseLimits] fails that way, and so does the stream
+// of [Fail]. The parser refuses each run that holds an invalid token
+// before it reads the run. [tokens.Tokenize] reports each token that the
+// parser misreads as such a token, as the docs of [TagSequenceMessage]
 // through [FlowBlockScalarMessage] describe. So the first invalid token of
-// a run fails it, also before a token that the parser refuses. The
-// parser refuses a run with a second key in a single pair of a flow
-// sequence, as in "[a: b\n c: d]".
+// a run fails it, also before a token that the parser refuses. The parser
+// refuses a run with a second key in a single pair of a flow sequence, as
+// in "[a: b\n c: d]".
 type Failure struct {
 	// Err is the error of the run, or nil after a panic. It is the error
 	// that the parser returned, or the error that the caller handed
@@ -69,9 +69,9 @@ type Failure struct {
 	Run token.Tokens
 }
 
-// standIn describes a node that stands in the file for tokens that did
-// not parse, in place of the nodes of those tokens. [Result.fail] puts one
-// in the file for each token group of a run that did not parse, and [Fail]
+// standIn describes a node that stands in the file for tokens that did not
+// parse, in place of the nodes of those tokens. [Result.fail] puts one in
+// the file for each token group of a run that did not parse, and [Fail]
 // puts in one for a whole stream.
 type standIn struct {
 	// The token that gives the stand-in its place in the file. It is nil
@@ -91,23 +91,22 @@ type standIn struct {
 // returns, each copy takes back the Origin and position of its own token.
 // Result.Tokens keeps the order of tks.
 //
-// Go-yaml's printer drops the empty lines at the end of a block scalar.
-// A scalar with the keep indicator "+" reads each of them as a line break
-// of its value. So in the copy of the content of such a scalar, each of
-// those lines takes the indentation of the scalar. The printed file then
-// reads as tks reads. Before a key or a comment line, the printer can
-// write a blank line that stands for the last of those lines. That line
-// then stays without spaces. A scalar at column 0 keeps its Origin,
-// because a space there makes a line of content.
+// Go-yaml's printer drops the empty lines at the end of a block scalar. A
+// scalar with the keep indicator "+" reads each of them as a line break of
+// its value. So in the copy of the content of such a scalar, each of those
+// lines takes the indentation of the scalar. The printed file then reads
+// as tks reads. Before a key or a comment line, the printer can write a
+// blank line that stands for the last of those lines. That line then stays
+// without spaces. A scalar at column 0 keeps its Origin, because a space
+// there makes a line of content.
 //
-// A scalar with the keep indicator can end at a line of content that
-// holds only spaces, without an empty line after it. The printer measures
-// the gap after such a line from the first line of the content, so it
-// writes a blank line there too. That blank line reads as one more line
-// break of the value. So the copy of the key or the comment after such a
-// scalar links back to the content through a stub token, as
-// [blankline.Drop] adds it. The printer then does not write the blank
-// line.
+// A scalar with the keep indicator can end at a line of content that holds
+// only spaces, without an empty line after it. The printer measures the
+// gap after such a line from the first line of the content, so it writes a
+// blank line there too. That blank line reads as one more line break of
+// the value. So the copy of the key or the comment after such a scalar
+// links back to the content through a stub token, as [blankline.Drop] adds
+// it. The printer then does not write the blank line.
 //
 // Go-yaml's printer writes a flow collection value of a deeper indent
 // level than its key on a line of its own. For an explicit key of a block
@@ -119,8 +118,7 @@ type standIn struct {
 // when the pair stands inside the node of another explicit key. It also
 // keeps its level when the pair has a comment after its ":" and the value
 // starts right of the node on the last printed line of the key, because
-// the printer keeps that comment only with the value on a line of its
-// own.
+// the printer keeps that comment only with the value on a line of its own.
 //
 // Each run of documents parses on its own, so a run the parser rejects
 // costs the file only its own documents. [Result.File] holds stand-ins in
@@ -138,9 +136,9 @@ type Limits struct {
 	// Depth is the most levels that a document can nest, as [TooDeep]
 	// counts them.
 	Depth int
-	// Printable makes a run fail when it holds a character that YAML
-	// does not allow, as [Unprintable] finds it. The zero value turns the
-	// check off.
+	// Printable makes a run fail when it holds a character that YAML does
+	// not allow, as [Unprintable] finds it. The zero value turns the check
+	// off.
 	Printable bool
 }
 
@@ -150,8 +148,8 @@ type Limits struct {
 // of a run, so the parser never reads such a run. A run that holds a
 // document past the depth limit fails with a [*DepthError] in place of a
 // parse. The memory of the parser grows with the square of the depth, so
-// the parser never reads such a run either. With [Limits.Printable], a
-// run that holds a character that YAML does not allow fails with a
+// the parser never reads such a run either. With [Limits.Printable], a run
+// that holds a character that YAML does not allow fails with a
 // [*CharacterError] in place of a parse. The check reads every token of
 // the run, so its error wins over the error of the parser. The byte limit
 // goes first, then the depth limit, then the character check.
@@ -267,16 +265,16 @@ func parse(
 }
 
 // Fail returns the [Result] of tks, a stream that fails whole with err
-// before any parse, such as one past a byte limit. The parser does not read
-// tks, so the file does not hold a node for each document of the stream.
-// The file holds one stand-in, which carries err. The Result does not hold
-// any copy of tks.
+// before any parse, such as one past a byte limit. The parser does not
+// read tks, so the file does not hold a node for each document of the
+// stream. The file holds one stand-in, which carries err. The Result does
+// not hold any copy of tks.
 //
 // [Result.Documents] gives the document of that stand-in every token of
 // tks when every token has a position, as the tokens of [tokens.Tokenize]
 // do. Documents places a document by the positions of its tokens. The
-// document might thus lack tokens of a stream that holds a token without
-// a position.
+// document might thus lack tokens of a stream that holds a token without a
+// position.
 func Fail(tks token.Tokens, err error) *Result {
 	in := standIn{failure: 0}
 
@@ -294,13 +292,13 @@ func Fail(tks token.Tokens, err error) *Result {
 	}
 }
 
-// fail records f, a run that did not parse. It adds a stand-in to the
-// file for each token group of the run, as [SplitGroups] splits it. The
-// documents of the run thus keep their places and tokens. The
-// stand-in of a group that [isDocumentGroup] reports carries f. Any other
-// stand-in folds into a document, as a node that the parser separates
-// from its document does. A run without a document group carries f on its
-// first group, so f always names a document.
+// fail records f, a run that did not parse. It adds a stand-in to the file
+// for each token group of the run, as [SplitGroups] splits it. The
+// documents of the run thus keep their places and tokens. The stand-in of
+// a group that [isDocumentGroup] reports carries f. Any other stand-in
+// folds into a document, as a node that the parser separates from its
+// document does. A run without a document group carries f on its first
+// group, so f always names a document.
 func (r *Result) fail(f Failure) {
 	r.Failures = append(r.Failures, f)
 
@@ -335,8 +333,8 @@ func (r *Result) fail(f Failure) {
 		if isDocumentGroup(group) || !holdsDocument && i == 0 {
 			in.failure = failure
 
-			// SplitGroups starts a group at each header, so a header
-			// is the first token of its group.
+			// SplitGroups starts a group at each header, so a header is
+			// the first token of its group.
 			if len(group) > 0 && group[0].Type == token.DocumentHeaderType {
 				node.Start = group[0]
 			}
@@ -349,9 +347,9 @@ func (r *Result) fail(f Failure) {
 
 // parseRun parses run, one run of [splitDocumentRuns], in mode with opts,
 // with the copy of go-yaml's parser in internal/yamlparse. It returns the
-// [Failure] of a run the parser rejects or panics on. The
-// deferred function that recovers a panic takes the stack, so the stack
-// still holds the frames of the parser.
+// [Failure] of a run the parser rejects or panics on. The deferred
+// function that recovers a panic takes the stack, so the stack still holds
+// the frames of the parser.
 func parseRun(run token.Tokens, mode yamlparse.Mode, opts []yamlparse.Option) (*ast.File, *Failure) {
 	var (
 		f       *ast.File
@@ -385,11 +383,11 @@ func parseRun(run token.Tokens, mode yamlparse.Mode, opts []yamlparse.Option) (*
 // the run matches [ErrTagSequence].
 const TagSequenceMessage = "sequence entries are not allowed after tag on the same line"
 
-// AnchorSequenceMessage is the message of the [*yaml.SyntaxError] of a
-// "-" right after an anchor on its line, as in "a: &x - 1".
-// [tokens.Tokenize] reports the "-" as an invalid token with this message,
-// and the error of the run matches [ErrAnchorSequence]. The message
-// matches the message of the go-yaml parser for that "-".
+// AnchorSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
+// right after an anchor on its line, as in "a: &x - 1". [tokens.Tokenize]
+// reports the "-" as an invalid token with this message, and the error of
+// the run matches [ErrAnchorSequence]. The message matches the message of
+// the go-yaml parser for that "-".
 const AnchorSequenceMessage = "sequence entries are not allowed after anchor on the same line"
 
 // FlowSequenceMessage is the message of the [*yaml.SyntaxError] of a "-"
@@ -399,9 +397,9 @@ const AnchorSequenceMessage = "sequence entries are not allowed after anchor on 
 const FlowSequenceMessage = "sequence entries are not allowed in a flow collection"
 
 // FlowIndicatorMessage is the message of the [*yaml.SyntaxError] of a
-// plain scalar that starts with a "-" right before a flow indicator, as
-// in "[-]". [tokens.Tokenize] reports the "-" as an invalid token with
-// this message, and the error of the run matches [ErrFlowIndicator].
+// plain scalar that starts with a "-" right before a flow indicator, as in
+// "[-]". [tokens.Tokenize] reports the "-" as an invalid token with this
+// message, and the error of the run matches [ErrFlowIndicator].
 const FlowIndicatorMessage = "a plain scalar cannot start with a \"-\" before a flow indicator"
 
 // FlowScalarMessage is the message of the [*yaml.SyntaxError] of a plain
@@ -411,16 +409,16 @@ const FlowIndicatorMessage = "a plain scalar cannot start with a \"-\" before a 
 const FlowScalarMessage = "a plain scalar in a flow collection cannot hold a flow indicator"
 
 // NameIndicatorMessage is the message of the [*yaml.SyntaxError] of the
-// name of an anchor or an alias that holds a flow indicator, as in
-// "[&x} 1]". [tokens.Tokenize] reports the "&" or the "*" of the name as
-// an invalid token with this message, and the error of the run matches
+// name of an anchor or an alias that holds a flow indicator, as in "[&x}
+// 1]". [tokens.Tokenize] reports the "&" or the "*" of the name as an
+// invalid token with this message, and the error of the run matches
 // [ErrNameIndicator].
 const NameIndicatorMessage = "the name of an anchor or an alias cannot hold a flow indicator"
 
 // FlowBlockScalarMessage is the message of the [*yaml.SyntaxError] of a
-// literal or a folded block scalar inside a flow collection, as in
-// "[x, |\n  a\n]". [tokens.Tokenize] reports the header of the scalar as
-// an invalid token with this message, and the error of the run matches
+// literal or a folded block scalar inside a flow collection, as in "[x,
+// |\n  a\n]". [tokens.Tokenize] reports the header of the scalar as an
+// invalid token with this message, and the error of the run matches
 // [ErrFlowBlockScalar].
 const FlowBlockScalarMessage = "a flow collection cannot hold a block scalar"
 
@@ -455,17 +453,17 @@ const SplitKeyMessage = "an implicit key of a flow sequence cannot stand below i
 const SpaceOnlyIndentMessage = "invalid number of indent is specified after space only"
 
 // FlowValueKeyMessage is the message of the [*yaml.SyntaxError] of an
-// implicit key in the value of a flow mapping entry. YAML does not let such
-// a value hold a key. [tokens.Tokenize] reports a plain value and its ":"
-// as an invalid token with this message, as in "{x: a: b, y: c}". The
+// implicit key in the value of a flow mapping entry. YAML does not let
+// such a value hold a key. [tokens.Tokenize] reports a plain value and its
+// ":" as an invalid token with this message, as in "{x: a: b, y: c}". The
 // parser copy refuses each other such key at the first token of the value,
 // as in "{x: \"a\": b, y: c}" and "{x: 'a'\n: b}".
 const FlowValueKeyMessage = "a value of a flow mapping cannot hold an implicit key"
 
 // FlowExplicitKeyMessage is the message of the [*yaml.SyntaxError] of an
-// explicit key in the value of a flow mapping entry, as in
-// "{x: ? \"a\" : b, y: c}". YAML does not let such a value hold a key. The
-// parser copy refuses the value at its first token.
+// explicit key in the value of a flow mapping entry, as in "{x: ? \"a\" :
+// b, y: c}". YAML does not let such a value hold a key. The parser copy
+// refuses the value at its first token.
 const FlowExplicitKeyMessage = "a value of a flow mapping cannot hold an explicit key"
 
 // PairValueKeyMessage is the message of the [*yaml.SyntaxError] of a ":"
@@ -480,11 +478,11 @@ const PairValueKeyMessage = "a value of a pair in a flow sequence cannot hold an
 // key of a flow collection on a line above its ":", as in "[1\n: b]". The
 // key of a flow mapping entry can stand there, but YAML keeps each other
 // implicit key and its ":" on one line. The parser copy refuses such a key
-// of a pair in a flow sequence at the first token of the key, as in
-// "[a\n: b]" and "[1\n: b]". That token is the tag or the
-// anchor when the key has one, as in "[&x a\n: b]". The parser copy
-// refuses such a key in the value of a flow mapping entry with
-// [FlowValueKeyMessage] instead, as in "{x: a\n: b}".
+// of a pair in a flow sequence at the first token of the key, as in "[a\n:
+// b]" and "[1\n: b]". That token is the tag or the anchor when the key has
+// one, as in "[&x a\n: b]". The parser copy refuses such a key in the
+// value of a flow mapping entry with [FlowValueKeyMessage] instead, as in
+// "{x: a\n: b}".
 const KeyBreakMessage = "map key definition includes an implicit line break"
 
 // QuoteIndentMessage is the message of the [*yaml.SyntaxError] of a quoted
@@ -496,10 +494,10 @@ const KeyBreakMessage = "map key definition includes an implicit line break"
 const QuoteIndentMessage = "a line of a quoted scalar must be indented past the block node that holds it"
 
 // InvalidVerbatimTagMessage starts the message of the [*yaml.SyntaxError]
-// of a tag that starts with "!<" and does not match the production
-// "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b", or that names neither
-// a local tag nor a URI, as in "- !<!> a" or "a: !<$:?> b". The message
-// goes on with the quoted tag, as in `found invalid verbatim tag "!<a"`.
+// of a tag that starts with "!<" and does not match the production "!<"
+// ns-uri-char+ ">" of YAML, as in "a: !<a b", or that names neither a
+// local tag nor a URI, as in "- !<!> a" or "a: !<$:?> b". The message goes
+// on with the quoted tag, as in `found invalid verbatim tag "!<a"`.
 // [tokens.Tokenize] reports such a tag as an invalid token with that
 // message.
 const InvalidVerbatimTagMessage = "found invalid verbatim tag"
@@ -508,9 +506,10 @@ const InvalidVerbatimTagMessage = "found invalid verbatim tag"
 // shorthand that does not match the production c-ns-shorthand-tag of YAML,
 // as in "a: !café 1", "a: !e!a!b 1", or "a: !! 1". The message goes on
 // with the quoted tag, as in `found invalid tag "!café"`. It also starts
-// the message of a tag that holds a "{" or a "}" outside a flow collection,
-// which goes on with "character" and the quoted rune. [tokens.Tokenize]
-// reports each such tag as an invalid token with such a message.
+// the message of a tag that holds a "{" or a "}" outside a flow
+// collection, which goes on with "character" and the quoted rune.
+// [tokens.Tokenize] reports each such tag as an invalid token with such a
+// message.
 const InvalidTagMessage = "found invalid tag"
 
 // HeaderIndentMessage is the message of the [*yaml.SyntaxError] of a block
@@ -521,10 +520,10 @@ const InvalidTagMessage = "found invalid tag"
 const HeaderIndentMessage = "a block scalar header must be indented past the block node that holds it"
 
 // CommentSpaceMessage is the message of the [*yaml.SyntaxError] of a "#"
-// that a rune other than a space, a tab, or a line break precedes outside a
-// plain scalar, as in "[a,#c]". YAML opens a comment only after white space.
-// [tokens.Tokenize] reports such a "#" and the rest of its line as an
-// invalid token with this message.
+// that a rune other than a space, a tab, or a line break precedes outside
+// a plain scalar, as in "[a,#c]". YAML opens a comment only after white
+// space. [tokens.Tokenize] reports such a "#" and the rest of its line as
+// an invalid token with this message.
 const CommentSpaceMessage = "a comment must follow white space"
 
 var (
@@ -547,9 +546,9 @@ var (
 	// [FlowSequenceMessage].
 	ErrFlowSequence = errors.New("a sequence entry stands in a flow collection")
 
-	// ErrFlowIndicator matches the error of a run that holds a plain scalar
-	// that starts with a "-" right before a flow indicator, which has
-	// [FlowIndicatorMessage].
+	// ErrFlowIndicator matches the error of a run that holds a plain
+	// scalar that starts with a "-" right before a flow indicator, which
+	// has [FlowIndicatorMessage].
 	ErrFlowIndicator = errors.New("a plain scalar starts with a \"-\" before a flow indicator")
 
 	// ErrFlowScalar matches the error of a run that holds a plain scalar
@@ -557,8 +556,8 @@ var (
 	// [FlowScalarMessage].
 	ErrFlowScalar = errors.New("a plain scalar in a flow collection holds a flow indicator")
 
-	// ErrNameIndicator matches the error of a run that holds the name of an
-	// anchor or an alias that holds a flow indicator, which has
+	// ErrNameIndicator matches the error of a run that holds the name of
+	// an anchor or an alias that holds a flow indicator, which has
 	// [NameIndicatorMessage].
 	ErrNameIndicator = errors.New("the name of an anchor or an alias holds a flow indicator")
 
@@ -566,8 +565,8 @@ var (
 	// scalar inside a flow collection, which has [FlowBlockScalarMessage].
 	ErrFlowBlockScalar = errors.New("a flow collection holds a block scalar")
 
-	// The sentinel of the message of each invalid token of [tokens.Tokenize]
-	// that has one, keyed by that message.
+	// The sentinel of the message of each invalid token of
+	// [tokens.Tokenize] that has one, keyed by that message.
 	refusalSentinels = map[string]error{
 		TagSequenceMessage:     ErrTagSequence,
 		AnchorSequenceMessage:  ErrAnchorSequence,
@@ -666,7 +665,8 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 
 			switch {
 			case last.Type == token.DocumentEndType && startsBelow(tk, last):
-				// The comments on lines below the marker open the next run.
+				// The comments on lines below the marker open the next
+				// run.
 				cut := i
 				for cut > prev+1 && startsBelow(tks[cut-1], last) {
 					cut--
@@ -711,12 +711,11 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // collection. It drops them when the value after that ":" is a block
 // scalar header that ends in a line comment. Below a "&" without a name,
 // it keeps every comment. Outside a flow collection, the comments between
-// the name of an anchor and a ":" below it do not drop for the ":" when
-// no ":" or "?" stands before the anchor on its line. The parser takes
-// that anchor as a property of the mapping. The ":" of an explicit key
-// still drops them.
-// The dropped comments stay among the tokens of the input, where
-// [SplitGroups] still hands them to their documents.
+// the name of an anchor and a ":" below it do not drop for the ":" when no
+// ":" or "?" stands before the anchor on its line. The parser takes that
+// anchor as a property of the mapping. The ":" of an explicit key still
+// drops them. The dropped comments stay among the tokens of the input,
+// where [SplitGroups] still hands them to their documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
 	kept := make(token.Tokens, 0, len(run))
 
@@ -808,19 +807,18 @@ func (s *scan) drops(next int) bool {
 	// A "&" with no name ends the content.
 	bare := s.last != nil && s.last.Type == token.AnchorType
 
-	// The name of an anchor ends the content when the anchor has no
-	// value.
+	// The name of an anchor ends the content when the anchor has no value.
 	anchored := s.beforeLast != nil && s.beforeLast.Type == token.AnchorType
 
 	// Outside a flow collection, the parser takes a comment before a ":"
 	// as a key. It does not when the ":" follows a tag, ends an explicit
 	// key, starts an empty key, or follows an anchor that is a property of
 	// its mapping. The anchor at the end of an explicit key is not a
-	// property of a mapping. The comments before the ":" of an explicit key
-	// also drop when the key ends in an anchor. They drop as well above a
-	// block scalar header with a line comment, because they take the place
-	// of that comment. The parser reads every comment line inside a flow
-	// collection.
+	// property of a mapping. The comments before the ":" of an explicit
+	// key also drop when the key ends in an anchor. They drop as well
+	// above a block scalar header with a line comment, because they take
+	// the place of that comment. The parser reads every comment line
+	// inside a flow collection.
 	stranded := len(s.flows) == 0 && next < len(run) && run[next].Type == token.MappingValueType &&
 		(s.last == nil ||
 			s.last.Type != token.TagType &&
@@ -854,8 +852,8 @@ func nextBody(tks token.Tokens, i int) int {
 }
 
 // endsExplicitKey reports whether the ":" at run[colon], outside a flow
-// collection, ends the explicit key of a block mapping. That ":" stands
-// at the column of the "?" of its key, and no token other than a comment
+// collection, ends the explicit key of a block mapping. That ":" stands at
+// the column of the "?" of its key, and no token other than a comment
 // starts at that column between them. It skips the tokens inside a flow
 // collection, so the "?" of "{? A}" never pairs with a ":" on a later
 // line. It reports false for a key that holds a ":" outside a flow
@@ -867,8 +865,8 @@ func endsExplicitKey(run token.Tokens, colon int) bool {
 		return false
 	}
 
-	// The depth of the flow collections that hold run[k], counted from
-	// the ":".
+	// The depth of the flow collections that hold run[k], counted from the
+	// ":".
 	depth := 0
 
 	for k := colon - 1; k >= 0; k-- {
@@ -903,9 +901,8 @@ func endsExplicitKey(run token.Tokens, colon int) bool {
 // the header of a block scalar that ends in a line comment. The parser
 // gives the comment lines before the ":" of an explicit key to the value
 // as its head comment. On the header line of a block scalar, that head
-// comment takes the place of the line comment, as in
-// "? [a]\n# c\n: | # v\n  b". A scalar, a flow collection, or an alias
-// keeps both comments.
+// comment takes the place of the line comment, as in "? [a]\n# c\n: | #
+// v\n  b". A scalar, a flow collection, or an alias keeps both comments.
 func endsInLineComment(run token.Tokens, colon int) bool {
 	end := nextBody(run, colon)
 	if end+1 >= len(run) || run[end+1].Type != token.CommentType {
@@ -1040,9 +1037,9 @@ func nodeStart(run token.Tokens, end int) int {
 }
 
 // mappingAnchor reports whether the last token before the comments that
-// end at run[next] is the name of an anchor with no ":" or "?" before it on
-// its line. The parser takes such an anchor above a ":" as a property of
-// the block mapping that the ":" starts.
+// end at run[next] is the name of an anchor with no ":" or "?" before it
+// on its line. The parser takes such an anchor above a ":" as a property
+// of the block mapping that the ":" starts.
 func mappingAnchor(run token.Tokens, next int) bool {
 	k := next - 1
 	for k >= 0 && run[k].Type == token.CommentType {
@@ -1080,8 +1077,7 @@ func startsBelow(tk, mark *token.Token) bool {
 // of tk. A plain or quoted scalar on several lines takes the comment on
 // its last line, as the parser reads it. Every other token takes the
 // comment on the line where it starts. So does the content of a block
-// scalar, as the parser copy reads it. The position of tk must not be
-// nil.
+// scalar, as the parser copy reads it. The position of tk must not be nil.
 func lineCommentLine(tk *token.Token) int {
 	switch tk.Type {
 	case token.SingleQuoteType, token.DoubleQuoteType:

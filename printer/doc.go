@@ -8,8 +8,9 @@
 //	p := printer.New()
 //	lipgloss.Println(p.Print(source.View()))
 //
-// Every setting is an [Option]. A Printer never changes after construction,
-// so [Printer.With] derives a copy with more options applied.
+// Every setting is an [Option]. A Printer never changes after
+// construction, so [Printer.With] derives a copy with more options
+// applied.
 //
 // # Backgrounds
 //
@@ -25,8 +26,8 @@
 //	p := printer.New(printer.WithStyles(style.Default(isDark)))
 //
 // A theme that sets a surface, such as the one from
-// [go.jacobcolvin.com/niceyaml/style/theme.Charm], paints it behind
-// each token. For a full-screen viewer, [WithBox] fills the rest of the
+// [go.jacobcolvin.com/niceyaml/style/theme.Charm], paints it behind each
+// token. For a full-screen viewer, [WithBox] fills the rest of the
 // rectangle around the rows with the surface:
 //
 //	p := printer.New(printer.WithStyles(theme.Charm()), printer.WithBox(true))
@@ -56,9 +57,9 @@
 // A program that chooses the profile itself, such as one with a --color
 // flag, sets the Profile field of the
 // [github.com/charmbracelet/colorprofile.Writer] it prints through.
-// [lipgloss.Print], [lipgloss.Println], and [lipgloss.Printf] print through
-// [lipgloss.Writer], which detects the profile of stdout when the program
-// starts. A program that prints with them sets the field there:
+// [lipgloss.Print], [lipgloss.Println], and [lipgloss.Printf] print
+// through [lipgloss.Writer], which detects the profile of stdout when the
+// program starts. A program that prints with them sets the field there:
 //
 //	if forceColor {
 //		lipgloss.Writer.Profile = colorprofile.TrueColor
@@ -77,9 +78,9 @@
 //	}
 //	fmt.Fprintln(w, p.PrintError(err))
 //
-// NewWriter detects the profile when it builds a writer. Inside tmux,
-// each detection starts a process, so a program that prints many views
-// builds one writer and prints them all through it.
+// NewWriter detects the profile when it builds a writer. Inside tmux, each
+// detection starts a process, so a program that prints many views builds
+// one writer and prints them all through it.
 //
 // Under the 16-color and 256-color profiles, a theme's surface and the
 // text or highlights on it can become the same color. The Surfaces section
@@ -145,16 +146,17 @@
 //	p := printer.New(printer.WithFlagBlend(true))
 //	lipgloss.Println(p.Print(result.Unified()))
 //
-// Either way, the gutter from [DefaultGutter] draws the marker of the
-// flag in the diff kind, on the same background as the line.
+// Either way, the gutter from [DefaultGutter] draws the marker of the flag
+// in the diff kind, on the same background as the line.
 //
 // # Overlays
 //
 // The printer renders the [line.Overlays] a view carries. An overlay
 // styles a column span. [line.View.AddOverlay] adds an overlay that
-// replaces the style underneath, and [line.View.BlendOverlay] adds one that
-// blends with it. Error positions replace the style and search highlights
-// blend with it, so a match keeps the token or diff color it covers.
+// replaces the style underneath, and [line.View.BlendOverlay] adds one
+// that blends with it. Error positions replace the style and search
+// highlights blend with it, so a match keeps the token or diff color it
+// covers.
 //
 // The printer draws each grapheme cluster, such as an emoji ZWJ sequence,
 // whole in the style of its first rune. An overlay that covers part of a
@@ -163,14 +165,13 @@
 //
 // # Tabs
 //
-// By default the printer draws each tab of the content as its picture
-// "␉" in one cell, so an excerpt shows the tab that a YAML parser
-// rejects. [WithTabWidth] draws each tab as spaces up to the next tab
-// stop instead, which keeps the alignment of text that a block scalar
-// holds, such as a Makefile or tab-separated values. A tab stays one
-// column of the content either way, so positions, overlays, and
-// annotations keep the columns of the source, and [Layout] counts the
-// cells that each tab takes.
+// By default the printer draws each tab of the content as its picture "␉"
+// in one cell, so an excerpt shows the tab that a YAML parser rejects.
+// [WithTabWidth] draws each tab as spaces up to the next tab stop instead,
+// which keeps the alignment of text that a block scalar holds, such as a
+// Makefile or tab-separated values. A tab stays one column of the content
+// either way, so positions, overlays, and annotations keep the columns of
+// the source, and [Layout] counts the cells that each tab takes.
 //
 // # Annotations
 //
@@ -204,11 +205,11 @@
 // viewer that takes a pointer finds the position a cell of a row shows
 // with [Layout.PositionAt].
 //
-// [Printer.Render] returns the rows of a view with their layout, both
-// from one pass over the view. The rows leave out the container, so row n
-// of the rows is row n of the layout whatever frame the container draws.
-// A viewer draws a window of those rows. [Printer.Print] joins the same
-// rows inside the container as one string.
+// [Printer.Render] returns the rows of a view with their layout, both from
+// one pass over the view. The rows leave out the container, so row n of
+// the rows is row n of the layout whatever frame the container draws. A
+// viewer draws a window of those rows. [Printer.Print] joins the same rows
+// inside the container as one string.
 //
 // A viewer that scrolls horizontally shows a window of each row.
 // [Layout.CellOf] gives the cell of a column, and [Cut] cuts a row to a
@@ -223,9 +224,9 @@
 //		// ...
 //	}
 //
-// [Printer.RenderSideBySide] renders two views as panes beside each
-// other. Its [*SideBySide] holds the zipped rows, the rows of each pane,
-// and the layout of each pane. It maps a line to its zipped rows and a
-// zipped row to the row of a pane. A viewer thus scrolls the panes and
-// maps a pointer to them without zipping the panes itself.
+// [Printer.RenderSideBySide] renders two views as panes beside each other.
+// Its [*SideBySide] holds the zipped rows, the rows of each pane, and the
+// layout of each pane. It maps a line to its zipped rows and a zipped row
+// to the row of a pane. A viewer thus scrolls the panes and maps a pointer
+// to them without zipping the panes itself.
 package printer

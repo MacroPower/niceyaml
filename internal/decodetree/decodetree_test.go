@@ -17,8 +17,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// newTree returns the tree of the one document of input, with the
-// document and its facts.
+// newTree returns the tree of the one document of input, with the document
+// and its facts.
 func newTree(tb testing.TB, input string) (*decodetree.Tree, *niceyaml.Node, *aliasing.Facts) {
 	tb.Helper()
 

@@ -9,9 +9,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// FirstDocument creates the root [*niceyaml.Node] of the first document
-// of a YAML input for testing, from a [*niceyaml.Source] created with
-// opts, such as [niceyaml.WithReferences]. It reads the documents that
+// FirstDocument creates the root [*niceyaml.Node] of the first document of
+// a YAML input for testing, from a [*niceyaml.Source] created with opts,
+// such as [niceyaml.WithReferences]. It reads the documents that
 // [niceyaml.Source.Documents] returns, which leaves out an empty document
 // beside one with content.
 //
@@ -80,8 +80,8 @@ func AllDocuments(tb testing.TB, source *niceyaml.Source, n int) []*niceyaml.Nod
 
 // Document returns the root [*niceyaml.Node] of the single document of
 // source, through [niceyaml.Source.Document]. The test fails when the
-// source does not hold exactly one document, or when that document did
-// not parse.
+// source does not hold exactly one document, or when that document did not
+// parse.
 func Document(tb testing.TB, source *niceyaml.Source) *niceyaml.Node {
 	tb.Helper()
 
@@ -101,8 +101,8 @@ func Bind(tb testing.TB, source *niceyaml.Source, err error) error {
 }
 
 // Layers merges layers through [niceyaml.NewSourceFromLayers] with the
-// context of the test, and returns the merged [*niceyaml.Source]. The
-// test fails when the merge cannot read a value from a layer.
+// context of the test, and returns the merged [*niceyaml.Source]. The test
+// fails when the merge cannot read a value from a layer.
 func Layers(tb testing.TB, layers ...niceyaml.Layer) *niceyaml.Source {
 	tb.Helper()
 
@@ -124,8 +124,8 @@ func FirstDocumentWithPath(tb testing.TB, input, filePath string) *niceyaml.Node
 }
 
 // UnparsedDocument creates the [*niceyaml.Node] of the single document of
-// a YAML input that does not parse, from a [*niceyaml.Source] created
-// with opts. It reads the documents that [niceyaml.Source.AllDocuments]
+// a YAML input that does not parse, from a [*niceyaml.Source] created with
+// opts. It reads the documents that [niceyaml.Source.AllDocuments]
 // returns. The test fails when the input does not hold exactly one
 // document, or when that document parsed.
 func UnparsedDocument(tb testing.TB, input string, opts ...niceyaml.SourceOption) *niceyaml.Node {

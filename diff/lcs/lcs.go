@@ -5,13 +5,14 @@ import (
 	"strconv"
 )
 
-// Algorithm computes a sequence of operations to transform before into after.
+// Algorithm computes a sequence of operations to transform before into
+// after.
 //
 // See [*Hirschberg] for the default implementation.
 type Algorithm interface {
 	// Diff returns operations that transform before into after. Operations
-	// reference indices in the original slices, and the returned slice is the
-	// caller's to keep.
+	// reference indices in the original slices, and the returned slice is
+	// the caller's to keep.
 	//
 	// The operations must hold every element of each slice once, in order.
 	// The Before indices of the [OpEqual] and [OpDelete] operations count
@@ -22,8 +23,8 @@ type Algorithm interface {
 	//
 	// An Algorithm should check ctx while it works and return the error of
 	// ctx after ctx ends, so a deadline bounds a costly diff. The diff
-	// package returns a non-nil error as it is, and it reads the operations
-	// only when the error is nil.
+	// package returns a non-nil error as it is, and it reads the
+	// operations only when the error is nil.
 	Diff(ctx context.Context, before, after []string) ([]Op, error)
 }
 
@@ -34,9 +35,11 @@ type OpKind int
 const (
 	// OpEqual indicates that the element exists in both sequences.
 	OpEqual OpKind = iota
-	// OpDelete indicates that the element exists only in the before sequence.
+	// OpDelete indicates that the element exists only in the before
+	// sequence.
 	OpDelete
-	// OpInsert indicates that the element exists only in the after sequence.
+	// OpInsert indicates that the element exists only in the after
+	// sequence.
 	OpInsert
 )
 
@@ -59,10 +62,10 @@ func (k OpKind) String() string {
 //
 // Kind is one of [OpEqual], [OpDelete], or [OpInsert], and consumers such
 // as the diff package reject any other value. Before is the index into the
-// before sequence, and After is the index into the after sequence. The side
-// that an operation does not touch holds -1, so an [OpInsert] holds -1 in
-// Before and an [OpDelete] holds -1 in After. An [OpEqual] holds an index
-// in both.
+// before sequence, and After is the index into the after sequence. The
+// side that an operation does not touch holds -1, so an [OpInsert] holds
+// -1 in Before and an [OpDelete] holds -1 in After. An [OpEqual] holds an
+// index in both.
 type Op struct {
 	Kind   OpKind
 	Before int

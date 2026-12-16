@@ -8,21 +8,20 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// KindInfo describes a kind that a [Registry] reads, as
-// [Registry.Kinds] lists it. A test, a command that lists the kinds of
-// an app, or a generator of docs reads the declaration of the registry
-// through it.
+// KindInfo describes a kind that a [Registry] reads, as [Registry.Kinds]
+// lists it. A test, a command that lists the kinds of an app, or a
+// generator of docs reads the declaration of the registry through it.
 type KindInfo struct {
 	// Type is the Go type of the current version, as [NewKind] gives it.
 	// Several kinds can share a type.
 	Type reflect.Type
 	// Name is the name of the kind, as [NewKind] gives it.
 	Name string
-	// Versions lists the versions of the kind oldest first, so the last
-	// is the current version.
+	// Versions lists the versions of the kind oldest first, so the last is
+	// the current version.
 	Versions []VersionInfo
-	// NameField is the path that [NameField] gives the kind. It holds
-	// the zero [paths.Path] when HasNameField is false.
+	// NameField is the path that [NameField] gives the kind. It holds the
+	// zero [paths.Path] when HasNameField is false.
 	NameField paths.Path
 	// HasNameField reports whether the kind carries [NameField].
 	HasNameField bool
@@ -34,15 +33,15 @@ type KindInfo struct {
 	Deprecated bool
 }
 
-// VersionInfo describes a version of a kind, as [KindInfo.Versions]
-// lists it.
+// VersionInfo describes a version of a kind, as [KindInfo.Versions] lists
+// it.
 type VersionInfo struct {
 	// Name is the name of the version, as [Version] gives it. It is empty
 	// for the layout of [Unversioned], as [Object.Version] is.
 	Name string
-	// KindName is the name of the kind that documents of the version
-	// write in the kind field. It is the name that [KindName] gives the
-	// version, or else the name of the kind. Under [WithVersionOnly],
+	// KindName is the name of the kind that documents of the version write
+	// in the kind field. It is the name that [KindName] gives the version,
+	// or else the name of the kind. Under [WithVersionOnly],
 	// [Registry.KindField] reports false and documents do not write the
 	// name, but KindName still holds it.
 	KindName string
@@ -70,9 +69,9 @@ type VersionInfo struct {
 // Kinds returns the kinds that the registry reads, in the order of
 // [WithKinds]. Each call returns a new slice that the caller may change.
 //
-// The list leaves out the claims and the decode options of each kind,
-// and the functions of its steps. It also leaves out each version or kind
-// that [WithRemoved] names but the registry does not list.
+// The list leaves out the claims and the decode options of each kind, and
+// the functions of its steps. It also leaves out each version or kind that
+// [WithRemoved] names but the registry does not list.
 func (r *Registry) Kinds() []KindInfo {
 	kinds := make([]KindInfo, len(r.kinds))
 
@@ -109,8 +108,8 @@ func (r *Registry) Kinds() []KindInfo {
 	return slices.Clip(kinds)
 }
 
-// VersionField returns the path of the version field of each document,
-// as [WithVersionField] or [WithVersionOnly] names it. It returns
+// VersionField returns the path of the version field of each document, as
+// [WithVersionField] or [WithVersionOnly] names it. It returns
 // `$.apiVersion` without either option.
 func (r *Registry) VersionField() paths.Path {
 	return r.cfg.versionField

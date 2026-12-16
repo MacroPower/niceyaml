@@ -96,8 +96,8 @@ func TestSymlinkOrSkip(t *testing.T) {
 	assert.Equal(t, "a: 1\n", yamltest.ReadFile(t, link))
 }
 
-// TestRemoveWorkingDirectory removes the working directory of the
-// process, so it does not run in parallel.
+// TestRemoveWorkingDirectory removes the working directory of the process,
+// so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestRemoveWorkingDirectory(t *testing.T) {

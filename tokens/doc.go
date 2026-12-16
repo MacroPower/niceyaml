@@ -15,9 +15,8 @@
 // # Parser Input
 //
 // The go-yaml parser rejects some valid documents in a stream from
-// [Tokenize], and in the tokens of a
-// [go.jacobcolvin.com/niceyaml.Source]. Hand the parser the stream that
-// [ForParser] returns:
+// [Tokenize], and in the tokens of a [go.jacobcolvin.com/niceyaml.Source].
+// Hand the parser the stream that [ForParser] returns:
 //
 //	f, err := parser.Parse(tokens.ForParser(src.Tokens()), parser.ParseComments)
 //
@@ -34,11 +33,11 @@
 //
 // # Multi-Document YAML
 //
-// This package does not split a stream into documents, because the
-// bounds of a document depend on the parse. The root package builds the
-// documents from the parse. It moves the comments and directives above a
-// "---" header into the document that the header opens. A cut at the
-// markers alone gives different documents.
+// This package does not split a stream into documents, because the bounds
+// of a document depend on the parse. The root package builds the documents
+// from the parse. It moves the comments and directives above a "---"
+// header into the document that the header opens. A cut at the markers
+// alone gives different documents.
 // [go.jacobcolvin.com/niceyaml.Source.AllDocuments] returns each document,
 // including the documents the parser rejects. The
 // [go.jacobcolvin.com/niceyaml.Node.Tokens] of a document hold its tokens

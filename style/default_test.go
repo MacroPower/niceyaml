@@ -17,7 +17,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// tokenKinds lists the kinds that the default styles color in YAML content.
+// tokenKinds lists the kinds that the default styles color in YAML
+// content.
 var tokenKinds = []kind.Kind{
 	kind.Text,
 	kind.Comment,
@@ -85,8 +86,8 @@ func TestDefault_Readable(t *testing.T) {
 	// The default styles draw on the terminal's own background. The test
 	// takes that background to be white for a light terminal and black for
 	// a dark one. The light palette keeps the WCAG AA 4.5:1 for every
-	// token. The dark palette dims its comments on purpose, so its floor is
-	// the 3:1 that WCAG asks of large text.
+	// token. The dark palette dims its comments on purpose, so its floor
+	// is the 3:1 that WCAG asks of large text.
 	tcs := map[string]struct {
 		background color.Color
 		isDark     bool
@@ -152,9 +153,9 @@ func TestDefault_HighlightsReadable(t *testing.T) {
 
 	// The default styles draw on the terminal's own background. The test
 	// takes that background to be black for the dark palette and white for
-	// the light one. The themes theme.Charm() and theme.CharmLight() draw the
-	// same palettes on a Pepper surface and a Salt surface, and a blended
-	// highlight mixes into each.
+	// the light one. The themes theme.Charm() and theme.CharmLight() draw
+	// the same palettes on a Pepper surface and a Salt surface, and a
+	// blended highlight mixes into each.
 	dark, light := style.Default(true), style.Default(false)
 	pepper := dark.With(style.WithSurface(charmtone.Pepper))
 	salt := light.With(style.WithSurface(charmtone.Salt))
@@ -219,10 +220,11 @@ func TestDefault_HighlightsReadable(t *testing.T) {
 			}
 
 			// The viewport fills every match but the selected one with the
-			// dim highlight, so that fill stands apart from the background.
-			// The selected match stands apart from the other matches. A
-			// palette without a surface has nothing to blend a fill into,
-			// so its blend keeps the distance of a painted highlight.
+			// dim highlight, so that fill stands apart from the
+			// background. The selected match stands apart from the other
+			// matches. A palette without a surface has nothing to blend a
+			// fill into, so its blend keeps the distance of a painted
+			// highlight.
 			current := tc.apply(styles.Style(kind.Text), styles.Style(kind.GenericHighlight)).GetBackground()
 			other := tc.apply(styles.Style(kind.Text), styles.Style(kind.GenericHighlightDim)).GetBackground()
 
@@ -271,11 +273,12 @@ func TestDefault_HeadingFillsShow(t *testing.T) {
 func TestDefault_AccentDimMovesAwayFromBackground(t *testing.T) {
 	t.Parallel()
 
-	// A program sets the dimmed accent beside the accent. The dimmed accent
-	// is a shade of the accent that moves away from the background. It
-	// reads brighter on a dark terminal and darker on a light one. Each
-	// palette keeps that relation against the terminal's own background and
-	// against the surface that theme.Charm() or theme.CharmLight() paints.
+	// A program sets the dimmed accent beside the accent. The dimmed
+	// accent is a shade of the accent that moves away from the background.
+	// It reads brighter on a dark terminal and darker on a light one. Each
+	// palette keeps that relation against the terminal's own background
+	// and against the surface that theme.Charm() or theme.CharmLight()
+	// paints.
 	tcs := map[string]struct {
 		background color.Color
 		isDark     bool
@@ -337,9 +340,9 @@ func TestDefault_ANSI256(t *testing.T) {
 		kind.Punctuation,
 	}
 
-	// The table holds few entries of each hue, so the nearest one sits a few
-	// degrees from the color it stands for. A token keeps its hue within
-	// this many degrees.
+	// The table holds few entries of each hue, so the nearest one sits a
+	// few degrees from the color it stands for. A token keeps its hue
+	// within this many degrees.
 	const hueDrift = 25
 
 	// Each palette keeps the floor that TestDefault_Readable gives it in

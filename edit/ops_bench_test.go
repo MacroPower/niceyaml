@@ -25,8 +25,8 @@ func BenchmarkNode_Remove(b *testing.B) {
 	base := paths.MustParse("$.base")
 
 	for _, sz := range sizes {
-		// Each item reads the anchor, so the removal copies the value to the
-		// first item and reads back every item.
+		// Each item reads the anchor, so the removal copies the value to
+		// the first item and reads back every item.
 		var text strings.Builder
 
 		text.WriteString("base: &b\n  k: 1\nitems:\n")

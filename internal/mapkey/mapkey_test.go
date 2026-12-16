@@ -203,8 +203,8 @@ func TestKeys_Share(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		// The documents whose Keys share one Plain, which name their keys in
-		// order.
+		// The documents whose Keys share one Plain, which name their keys
+		// in order.
 		inputs []string
 		// The keys of the entries of each document, in the order of the
 		// text.
@@ -337,8 +337,8 @@ func TestKeys_KeyMerged(t *testing.T) {
 		ref string
 		// The root key of the mapping of the last merge key of the text.
 		in string
-		// The keys of the entries that the last merge key of the text brings
-		// in, in the order of the text.
+		// The keys of the entries that the last merge key of the text
+		// brings in, in the order of the text.
 		want []string
 	}{
 		"plain keys": {
@@ -412,8 +412,8 @@ func TestKeys_KeyMerged(t *testing.T) {
 
 			assert.Equal(t, tc.want, got)
 
-			// The decode of the document names the entries of the merge key by
-			// the same keys.
+			// The decode of the document names the entries of the merge
+			// key by the same keys.
 			v, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
 
@@ -435,11 +435,12 @@ func TestKeys_ValueOf(t *testing.T) {
 
 	tcs := map[string]struct {
 		want any
-		// The YAML of the node, whose aliases read the anchors inside it and
-		// those of the reference document ref.
+		// The YAML of the node, whose aliases read the anchors inside it
+		// and those of the reference document ref.
 		node string
 		ref  string
-		// Whether ValueOf returns an error, for a node that does not decode.
+		// Whether ValueOf returns an error, for a node that does not
+		// decode.
 		err bool
 	}{
 		"mapping": {

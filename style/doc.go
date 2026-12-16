@@ -1,18 +1,18 @@
 // Package style maps the kinds of text in a rendering to lipgloss styles.
 //
-// A YAML rendering gives each kind of token, such as keys, strings, numbers,
-// and punctuation, a style of its own. A [Styles] value maps each
+// A YAML rendering gives each kind of token, such as keys, strings,
+// numbers, and punctuation, a style of its own. A [Styles] value maps each
 // [kind.Kind] to the [lipgloss.Style] it renders with. The kind package
 // declares the kinds and their hierarchy and does not depend on a terminal
-// library. The packages that mark content, such as line and diff, therefore
-// name kinds without depending on lipgloss. This package puts the styles
-// behind them.
+// library. The packages that mark content, such as line and diff,
+// therefore name kinds without depending on lipgloss. This package puts
+// the styles behind them.
 //
-// Rather than requiring themes to define every possible kind, a Styles value
-// resolves inheritance. A kind that is not set falls back to its parent in
-// the hierarchy. For example, [kind.LiteralNumberFloat] inherits from
-// [kind.LiteralNumber], which inherits from [kind.Literal], which inherits
-// from [kind.Text].
+// Rather than requiring themes to define every possible kind, a Styles
+// value resolves inheritance. A kind that is not set falls back to its
+// parent in the hierarchy. For example, [kind.LiteralNumberFloat] inherits
+// from [kind.LiteralNumber], which inherits from [kind.Literal], which
+// inherits from [kind.Text].
 //
 // # Construction
 //
@@ -31,7 +31,8 @@
 // [kind.LiteralNumberInteger] inherit the cyan foreground from
 // [kind.LiteralNumber], but [kind.LiteralString] falls back to white.
 // [Styles.With] derives a new value with more overrides and resolves
-// inheritance again, so overriding a parent later reaches its children too.
+// inheritance again, so overriding a parent later reaches its children
+// too.
 //
 // [Update] adjusts a kind relative to the style it already has, where
 // [Set] replaces the whole style. Its function takes the style that the
@@ -105,11 +106,11 @@
 // Pygments-style strings specify text styling. Syntax highlighting
 // configurations and theme files commonly use them.
 //
-// A Pygments-style string holds space-separated tokens, and [Parse] applies
-// them left to right. A later foreground color replaces an earlier one, and
-// a later background color does the same. A no* keyword clears the
-// attribute only when it follows the keyword that set it, so "bold nobold"
-// leaves bold off and "nobold bold" turns it on.
+// A Pygments-style string holds space-separated tokens, and [Parse]
+// applies them left to right. A later foreground color replaces an earlier
+// one, and a later background color does the same. A no* keyword clears
+// the attribute only when it follows the keyword that set it, so "bold
+// nobold" leaves bold off and "nobold bold" turns it on.
 //
 // Colors use hex format:
 //
@@ -123,8 +124,8 @@
 //   - italic and noitalic turn italic text on and off.
 //   - underline and nounderline turn underlined text on and off.
 //
-// For Pygments compatibility, [Parse] accepts and ignores the noinherit and
-// border:#rrggbb tokens. A malformed border color still returns
+// For Pygments compatibility, [Parse] accepts and ignores the noinherit
+// and border:#rrggbb tokens. A malformed border color still returns
 // [ErrInvalidColor].
 //
 // [ParseColor] reads one color in the same form, for a color that a

@@ -34,13 +34,12 @@ type Document struct {
 	Failure int
 }
 
-// Documents returns each YAML document of the file r holds, in file
-// order. The file holds a stand-in for each document the parser rejected,
-// so that document is one too, and its Failure names its run. The
-// argument tks holds the tokens r parsed, and lines is the number of lines
-// they cover. The comments and directives the parser cut into nodes of
-// their own join the document below them, or the last document when they
-// sit below it.
+// Documents returns each YAML document of the file r holds, in file order.
+// The file holds a stand-in for each document the parser rejected, so that
+// document is one too, and its Failure names its run. The argument tks
+// holds the tokens r parsed, and lines is the number of lines they cover.
+// The comments and directives the parser cut into nodes of their own join
+// the document below them, or the last document when they sit below it.
 func (r *Result) Documents(tks token.Tokens, lines int) []Document {
 	docs := foldPreambles(r.File.Docs, alignDocumentTokens(r.File, tks, r.standIns), r.standIns)
 	liftHeaderComments(docs)
@@ -114,10 +113,10 @@ func foldPreambles(
 }
 
 // liftHeaderComments moves the whole-line comments that close the tokens
-// of each document to the front of the document below when that one has
-// a "---" header. The parser leaves them with the document above.
-// Without the move, a schema directive written above a header misses the
-// preamble of the document it describes.
+// of each document to the front of the document below when that one has a
+// "---" header. The parser leaves them with the document above. Without
+// the move, a schema directive written above a header misses the preamble
+// of the document it describes.
 func liftHeaderComments(docs []*Document) {
 	for i := 1; i < len(docs); i++ {
 		if docs[i].Root.Start == nil {
@@ -145,8 +144,8 @@ func returnSameLineComments(docs []*Document) {
 	for i := 1; i < len(docs); i++ {
 		prev, cur := docs[i-1], docs[i]
 
-		// The lexer gives an empty block scalar a token with no text at the
-		// position of the token after it, so the last token that holds
+		// The lexer gives an empty block scalar a token with no text at
+		// the position of the token after it, so the last token that holds
 		// text sets the line.
 		var last *token.Token
 
@@ -254,11 +253,11 @@ func documentSpans(groups []token.Tokens, total int) []position.Span {
 		end = start
 	}
 
-	// The lines above the first group's first token, such as blank lines or
-	// a comment the lexer hangs off a later token, belong to no later group.
-	// The first group takes them the way the last group takes the lines
-	// below its last token. A first group with no tokens takes them too,
-	// which keeps the spans covering every line of the view.
+	// The lines above the first group's first token, such as blank lines
+	// or a comment the lexer hangs off a later token, belong to no later
+	// group. The first group takes them the way the last group takes the
+	// lines below its last token. A first group with no tokens takes them
+	// too, which keeps the spans covering every line of the view.
 	if len(groups) > 0 {
 		spans[0] = position.NewSpan(0, spans[0].End)
 	}

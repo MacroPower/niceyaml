@@ -73,18 +73,19 @@ func main() {
 
 	fmt.Println("\nPrint the kinds the theme derives:")
 
-	// A kind that neither the file nor Derive styles takes the style of its
-	// parent. The double-quoted strings thus take the token of
+	// A kind that neither the file nor Derive styles takes the style of
+	// its parent. The double-quoted strings thus take the token of
 	// literalString. The line numbers inherit from ui. Derive gives ui the
 	// color of the comments but not their italics.
 	//
 	// Derive gives the highlights the hue of the accent where a tint of
 	// that hue stands apart from the background and keeps the text on it
-	// readable. A dark tint of amber does not stand apart from the brown of
-	// fika, so the highlights turn magenta. A file that wants highlights of
-	// its own sets backgrounds in tokens for genericHighlight and
-	// genericHighlightDim. It also sets them for genericHeadingAccent and
-	// genericHeadingSubtle, which draw on the same tints.
+	// readable. A dark tint of amber does not stand apart from the brown
+	// of fika, so the highlights turn magenta. A file that wants
+	// highlights of its own sets backgrounds in tokens for
+	// genericHighlight and genericHighlightDim. It also sets them for
+	// genericHeadingAccent and genericHeadingSubtle, which draw on the
+	// same tints.
 	fmt.Printf("%-20s %-14s %s\n", "KIND", "PARENT", "STYLE")
 
 	for _, k := range []kind.Kind{
@@ -97,9 +98,9 @@ func main() {
 	fmt.Println("\nReject a broken theme file:")
 
 	// Two optional rules report what a Palette cannot report at its place
-	// in the file. The hasValue rule rejects a key without a value, such as
-	// a color that YAML reads as a comment. The knownKind rule rejects a
-	// misspelled kind, which Theme otherwise reports by name alone. Key
+	// in the file. The hasValue rule rejects a key without a value, such
+	// as a color that YAML reads as a comment. The knownKind rule rejects
+	// a misspelled kind, which Theme otherwise reports by name alone. Key
 	// selects the keys of the tokens rather than their values.
 	//
 	// The validators run before the decoder, and a validator that fails
@@ -135,7 +136,8 @@ func main() {
 	fmt.Println(err)
 }
 
-// decodes rejects a theme file that does not decode into a [theme.Palette].
+// decodes rejects a theme file that does not decode into a
+// [theme.Palette].
 func decodes(ctx context.Context, n *niceyaml.Node) error {
 	_, err := n.Decode[theme.Palette](ctx, strict)
 

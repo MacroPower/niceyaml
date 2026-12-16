@@ -91,8 +91,8 @@ func TestOwnNames(t *testing.T) {
 // target is the type a [yamlfield.Reaches] search looks for.
 type target struct{}
 
-// stopper holds a target below it, where a search that stops at it
-// never looks.
+// stopper holds a target below it, where a search that stops at it never
+// looks.
 type stopper struct {
 	Target target `yaml:"target"`
 }

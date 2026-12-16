@@ -57,9 +57,10 @@ func TestNode_Update(t *testing.T) {
 		"    - https://b.example",
 	)
 
-	// A sequence of more items than the alignment compares, whose new value
-	// takes its last item first. So the two do not share an item at their
-	// start or at their end, and each item keeps its comment at its index.
+	// A sequence of more items than the alignment compares, whose new
+	// value takes its last item first. So the two do not share an item at
+	// their start or at their end, and each item keeps its comment at its
+	// index.
 	const many = 1025
 
 	var manyBefore, manyAfter strings.Builder
@@ -331,8 +332,8 @@ func TestNode_Update(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b:", "  x: 1"),
 		},
 		"anchor of a value that the update replaces": {
-			// The alias reads the anchor inside the value of a, so it takes
-			// its value before the Set of a takes the anchor away.
+			// The alias reads the anchor inside the value of a, so it
+			// takes its value before the Set of a takes the anchor away.
 			before:   stringtest.LinesLF("a: {k: &x 1}", "b: *x"),
 			path:     paths.Doc(),
 			value:    ms("a", 5, "b", 1),
@@ -500,7 +501,8 @@ func TestNode_Update(t *testing.T) {
 			removals: []string{"$.z~"},
 		},
 		"later entry that it removes between a blank line of a block scalar without text and a comment line": {
-			// The removal of b leaves the comment line after the blank line.
+			// The removal of b leaves the comment line after the blank
+			// line.
 			before:   stringtest.LinesLF("x:", "  a: 1", "  s: |", "", "  b: 2", "# note", "  c: 3", "  d: 4"),
 			path:     paths.Doc().Child("x"),
 			value:    ms("s", "", "d", 4),
@@ -542,8 +544,8 @@ func TestNode_Update(t *testing.T) {
 			likeSet: true,
 		},
 		"value whose marshaler writes a control character in a tag": {
-			// YAML allows only URI characters in a tag, so the problem is the
-			// marshaler's.
+			// YAML allows only URI characters in a tag, so the problem is
+			// the marshaler's.
 			before: stringtest.LinesLF("m:", "  a: 1"),
 			path:   paths.Doc().Child("m"),
 			value:  ms("a", yamlMarshaler("!t\x01 v")),
@@ -559,8 +561,8 @@ func TestNode_Update(t *testing.T) {
 			likeSet: true,
 		},
 		"value whose marshaler panics": {
-			// The panic leaves the call of the Func, so the error binds at the
-			// place of that call.
+			// The panic leaves the call of the Func, so the error binds at
+			// the place of that call.
 			before:   stringtest.LinesLF("m:", "  a: 1"),
 			path:     paths.Doc().Child("m"),
 			value:    ms("a", panicYAMLMarshaler{}),
@@ -868,8 +870,8 @@ func TestNode_Update(t *testing.T) {
 
 			require.Equal(t, tc.removals, removed)
 
-			// The document reads as after a Set of the value. A Set fails at
-			// the root, which then reads as the encode of the value.
+			// The document reads as after a Set of the value. A Set fails
+			// at the root, which then reads as the encode of the value.
 			if tc.path.Len() == 0 {
 				enc, err := encoder.Marshal(t.Context(), tc.value)
 				require.NoError(t, err)
@@ -904,8 +906,9 @@ func TestNode_Update_Removals_Failed(t *testing.T) {
 		"update whose call the check after the write undoes": {
 			// The Update drops $.a and records it. The check after the
 			// write then finds the byte order mark that go-yaml reads as
-			// text and undoes the call. The undo drops the removal with the
-			// text of the call. The Update returns nil, and the Apply fails.
+			// text and undoes the call. The undo drops the removal with
+			// the text of the call. The Update returns nil, and the Apply
+			// fails.
 			before: stringtest.LinesLF("a: 1", bom+"b: 2"),
 			path:   paths.Doc(),
 			v:      map[string]int{bom + "b": 2},
@@ -940,8 +943,8 @@ func TestNode_Update_AliasLimit(t *testing.T) {
 
 	const before = "a: 1\nb: 2\n"
 
-	// Each Update at $.b passes a value whose aliases expand past the alias
-	// limit, in a document whose Source sets the limit with limit.
+	// Each Update at $.b passes a value whose aliases expand past the
+	// alias limit, in a document whose Source sets the limit with limit.
 	tcs := map[string]struct {
 		err string
 		// The error that err matches, beside edit.ErrValue or
@@ -987,9 +990,9 @@ func TestNode_Update_AliasLimit(t *testing.T) {
 // grow linearly with the number of entries that it changes or removes. The
 // Update writes all the scalars into the text in one pass, and it removes
 // the entries that follow each other in one removal. A pass or a parse for
-// each entry copies the whole text for each one, which makes the bytes grow
-// with the square of the number. The test reads the allocations of the
-// whole process, so it does not run in parallel.
+// each entry copies the whole text for each one, which makes the bytes
+// grow with the square of the number. The test reads the allocations of
+// the whole process, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestNode_Update_Scaling(t *testing.T) {
@@ -1089,8 +1092,9 @@ func TestNode_Update_Scaling(t *testing.T) {
 
 			small, large := allocated(200), allocated(800)
 
-			// Four times the entries take about four times the bytes. A copy
-			// of the text for each entry takes more than ten times the bytes.
+			// Four times the entries take about four times the bytes. A
+			// copy of the text for each entry takes more than ten times
+			// the bytes.
 			assert.Less(t, large, 6*small, "bytes for 200 entries: %d, for 800: %d", small, large)
 		})
 	}

@@ -29,8 +29,8 @@ func fileOrURL(t *testing.T, baseDir, ref string) schema.Ref {
 	return r
 }
 
-// plainFileURL returns the file URL that spells path with no escapes, as
-// a document or a schema writes one by hand.
+// plainFileURL returns the file URL that spells path with no escapes, as a
+// document or a schema writes one by hand.
 func plainFileURL(path string) string {
 	return "file://" + filepath.ToSlash(path)
 }
@@ -44,11 +44,10 @@ func TestFileOrURL(t *testing.T) {
 		schemaData := []byte(`{"type": "object"}`)
 
 		// Each case writes the schema to file in a temporary directory, or
-		// to schema.json when it names no file.
-		// In baseDir and ref, "{dir}" stands for that directory, "{path}"
-		// for the path of the file, and "{slash}" for that path with
-		// forward slashes. The key is the URL of the file and then
-		// fragment.
+		// to schema.json when it names no file. In baseDir and ref,
+		// "{dir}" stands for that directory, "{path}" for the path of the
+		// file, and "{slash}" for that path with forward slashes. The key
+		// is the URL of the file and then fragment.
 		tcs := map[string]struct {
 			file     string
 			baseDir  string
@@ -94,9 +93,9 @@ func TestFileOrURL(t *testing.T) {
 				ref:      "file://{slash}#/definitions/Foo",
 				fragment: "#/definitions/Foo",
 			},
-			// A colon is a legal character in a POSIX file name, and only a
-			// separator behind it makes a drive letter, so this path joins
-			// baseDir like any other relative one.
+			// A colon is a legal character in a POSIX file name, and only
+			// a separator behind it makes a drive letter, so this path
+			// joins baseDir like any other relative one.
 			"colon in a relative path": {
 				file:    "a:b.json",
 				baseDir: "{dir}",
@@ -134,9 +133,9 @@ func TestFileOrURL(t *testing.T) {
 	t.Run("empty reference", func(t *testing.T) {
 		t.Parallel()
 
-		// An empty reference must not resolve to the base directory itself,
-		// and FileOrURL reports the empty path rather than the missing
-		// base directory.
+		// An empty reference must not resolve to the base directory
+		// itself, and FileOrURL reports the empty path rather than the
+		// missing base directory.
 		for _, baseDir := range []string{"/some/dir", ""} {
 			_, err := schema.FileOrURL(baseDir, "")
 			require.ErrorIs(t, err, schema.ErrEmptyPath, "baseDir %q", baseDir)
@@ -160,8 +159,8 @@ func TestFileOrURL(t *testing.T) {
 			"without a base directory": {
 				scheme: "http",
 			},
-			// The resolved URL keys the registry cache, so the scheme comes
-			// back in lower case however the reference spelled it.
+			// The resolved URL keys the registry cache, so the scheme
+			// comes back in lower case however the reference spelled it.
 			"scheme in upper case": {
 				baseDir: "/some/dir",
 				scheme:  "HTTP",
@@ -186,8 +185,8 @@ func TestFileOrURL(t *testing.T) {
 	t.Run("rooted reference on any platform", func(t *testing.T) {
 		t.Parallel()
 
-		// A rooted reference never joins baseDir and needs none to resolve,
-		// and none picks up the working directory.
+		// A rooted reference never joins baseDir and needs none to
+		// resolve, and none picks up the working directory.
 		tcs := map[string]struct {
 			ref  string
 			want string
@@ -198,23 +197,25 @@ func TestFileOrURL(t *testing.T) {
 				ref:  "file:///schemas/config.json",
 				want: "file:///schemas/config.json",
 			},
-			// Windows reads a rooted path that carries no volume as relative,
-			// so there the path would otherwise land under baseDir, and an
-			// empty baseDir would report ErrNoBaseDir. The key names the path
-			// as File does, on the current drive on Windows.
+			// Windows reads a rooted path that carries no volume as
+			// relative, so there the path would otherwise land under
+			// baseDir, and an empty baseDir would report ErrNoBaseDir. The
+			// key names the path as File does, on the current drive on
+			// Windows.
 			"rooted path": {
 				ref:  "/schemas/config.json",
 				want: fileURL(t, "/schemas/config.json"),
 			},
-			// A drive-letter path is absolute on Windows and names nothing a
-			// POSIX base directory can resolve, so FileOrURL must keep the
-			// reference intact rather than rewrite it against baseDir.
+			// A drive-letter path is absolute on Windows and names nothing
+			// a POSIX base directory can resolve, so FileOrURL must keep
+			// the reference intact rather than rewrite it against baseDir.
 			"windows file URL": {
 				ref:  "file:///C:/schemas/config.json",
 				want: "file:///C:/schemas/config.json",
 			},
-			// A file URL keys the cleaned path, as File keys a drive-letter
-			// path, so both spellings share one registry entry.
+			// A file URL keys the cleaned path, as File keys a
+			// drive-letter path, so both spellings share one registry
+			// entry.
 			"windows file URL with dot segments": {
 				ref:  "file:///C:/schemas/../schemas/config.json",
 				want: "file:///C:/schemas/config.json",
@@ -265,10 +266,10 @@ func TestFileOrURL_BaseDir(t *testing.T) {
 
 	// A path that starts with a drive letter is absolute wherever a
 	// program reads it, so it never joins baseDir, needs none, and names
-	// the schema File names for it. A colon anywhere else is part of a file
-	// name, and the path joins baseDir like any other relative one. A file
-	// URL with a remote host, or with no path, names no local path, so the
-	// whole reference is a relative file path too.
+	// the schema File names for it. A colon anywhere else is part of a
+	// file name, and the path joins baseDir like any other relative one. A
+	// file URL with a remote host, or with no path, names no local path,
+	// so the whole reference is a relative file path too.
 	baseDir := t.TempDir()
 
 	tcs := map[string]struct {
@@ -716,9 +717,9 @@ func TestRefBeside_DotDotAfterSymlink(t *testing.T) {
 }
 
 // A relative file path with no file system names a file on disk only
-// against the working directory, which the author of the document does
-// not pick. A relative reference beside such a path resolves nowhere,
-// even when the working directory holds the file it names.
+// against the working directory, which the author of the document does not
+// pick. A relative reference beside such a path resolves nowhere, even
+// when the working directory holds the file it names.
 // [niceyaml.NewSourceFromFile] makes its path absolute, so its documents
 // still resolve. The test changes the process's working directory, so it
 // does not run in parallel.

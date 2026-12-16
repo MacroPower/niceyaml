@@ -46,8 +46,8 @@ func TestDiffer_Views(t *testing.T) {
 	require.Equal(t, 3, got.Count())
 	assert.Equal(t, map[int]line.Flag{1: line.FlagDeleted, 2: line.FlagInserted}, changedFlags(got))
 
-	// A diff reads the lines of its inputs alone, so the result carries the
-	// flags of the diff and no overlays or annotations.
+	// A diff reads the lines of its inputs alone, so the result carries
+	// the flags of the diff and no overlays or annotations.
 	for _, view := range []*line.View{got, result.Before(), result.After()} {
 		for i := range view.All() {
 			assert.Empty(t, view.Overlays(i))
@@ -966,8 +966,9 @@ func TestDiffResult_HunksOf(t *testing.T) {
 				"  10 | l10: 10",
 			),
 		},
-		// An error excerpt counts the problems it does not mark on a line in
-		// a separator below that line, which labels the line and not a gap.
+		// An error excerpt counts the problems it does not mark on a line
+		// in a separator below that line, which labels the line and not a
+		// gap.
 		"a separator below a row stays with its row": {
 			view: func(result *diff.Result, beforeView, afterView *line.View) *line.View {
 				afterView.AnnotateLine(
@@ -1023,9 +1024,9 @@ func TestDiffResult_HunksOf(t *testing.T) {
 			),
 			context: 3,
 		},
-		// The slice leaves out row 1, the deleted l2, so the context of the
-		// inserted l2 stops there and leaves l1 out. Each header counts
-		// the lines that its hunk holds.
+		// The slice leaves out row 1, the deleted l2, so the context of
+		// the inserted l2 stops there and leaves l1 out. Each header
+		// counts the lines that its hunk holds.
 		"a slice of two spans stops at the gap": {
 			view: func(result *diff.Result, _, _ *line.View) *line.View {
 				return result.Unified().Slice(position.NewSpan(0, 1), position.NewSpan(2, 6))
@@ -1128,8 +1129,8 @@ func TestDiffResult_HunksOf_MarksAgreeWithViewHunks(t *testing.T) {
 	result := yamltest.Diff(t, before, after)
 	hunks := result.Hunks(3)
 
-	// View.Hunks does not count the header as a mark, so it forms the
-	// same hunk as HunksOf. It cannot recompute the header, so it drops it.
+	// View.Hunks does not count the header as a mark, so it forms the same
+	// hunk as HunksOf. It cannot recompute the header, so it drops it.
 	assert.Equal(t, stringtest.JoinLF(
 		"  10 - k10: 10",
 		"  10 + k10: changed",
@@ -1461,8 +1462,8 @@ func TestDiffResult_PaneHunks_HeldLines(t *testing.T) {
 		context int
 		want    []string
 	}{
-		// The panes pair line 2 with line 2 and line 6 with line 6, so
-		// the gap splits them between two rows.
+		// The panes pair line 2 with line 2 and line 6 with line 6, so the
+		// gap splits them between two rows.
 		"changes on both sides of the gap": {
 			after: stringtest.LinesLF(
 				"a: 1",
@@ -1615,7 +1616,8 @@ func TestDiffer_HunksOfPartOfASource(t *testing.T) {
 	)
 
 	tcs := map[string]struct {
-		// Holds the second document of the before side, when it is not body.
+		// Holds the second document of the before side, when it is not
+		// body.
 		before string
 		// Holds the first document of the after side, when it is not head.
 		afterHead string
@@ -1694,8 +1696,8 @@ func TestDiffer_HunksOfPartOfASource(t *testing.T) {
 			got := yamltest.DiffLines(t, beforeDocs[1].View(), afterDocs[1].View()).Hunks(tc.context)
 			assert.Equal(t, tc.want, hunkHeaders(got))
 
-			// With the same first document, a diff of the whole file
-			// names the same lines.
+			// With the same first document, a diff of the whole file names
+			// the same lines.
 			if tc.afterHead == "" {
 				whole := yamltest.DiffLines(t, before.Lines(), after.Lines()).Hunks(tc.context)
 				assert.Equal(t, tc.want, hunkHeaders(whole))
@@ -1803,8 +1805,8 @@ func TestDiffer_HunksOfHeldLines(t *testing.T) {
 			want:       []string{"@@ -1,2 +1,2 @@"},
 		},
 		"changes on both sides of the gap": {
-			// The run of changes deletes lines 2 and 6 before it
-			// inserts them, so it splits wherever a side skips lines.
+			// The run of changes deletes lines 2 and 6 before it inserts
+			// them, so it splits wherever a side skips lines.
 			before:      sevenLines,
 			beforeSpans: gapped,
 			after: stringtest.LinesLF(
@@ -2346,9 +2348,9 @@ func TestDiff_Concurrent(t *testing.T) {
 	wg.Wait()
 }
 
-// contextAlgorithm is an [lcs.Algorithm] that records the value of
-// ctxKey in the context it gets, then returns err, or the ops of
-// [lcs.Hirschberg] when err is nil.
+// contextAlgorithm is an [lcs.Algorithm] that records the value of ctxKey
+// in the context it gets, then returns err, or the ops of [lcs.Hirschberg]
+// when err is nil.
 type contextAlgorithm struct {
 	err    error
 	called bool
@@ -2437,8 +2439,8 @@ func TestDiffer_Diff_Context(t *testing.T) {
 
 		// The lines of both revisions come from three short texts in a
 		// random order, so the revisions share every line in a different
-		// order. The diff then takes seconds without a deadline, though each
-		// revision stays inside the default byte limit of a Source.
+		// order. The diff then takes seconds without a deadline, though
+		// each revision stays inside the default byte limit of a Source.
 		rng := rand.New(rand.NewPCG(5, 6))
 
 		slow := func() line.Lines {
@@ -2610,7 +2612,8 @@ func TestDiffResult_BeforeAfter(t *testing.T) {
 			},
 		},
 		"unbalanced delete insert": {
-			// More deletes than inserts, so the extra rows are placeholders.
+			// More deletes than inserts, so the extra rows are
+			// placeholders.
 			before: stringtest.Input(`
 				keep: 1
 				del1: a
@@ -3160,8 +3163,8 @@ func TestDiffResult_Origins_SharedLines(t *testing.T) {
 	unified := result.Unified()
 	require.Equal(t, 4, unified.Count())
 
-	// Each row names a line of one revision and maps back to itself, though
-	// two rows show one line pointer.
+	// Each row names a line of one revision and maps back to itself,
+	// though two rows show one line pointer.
 	seen := map[diff.Origin]bool{}
 
 	for row := range unified.All() {
@@ -3242,7 +3245,8 @@ func TestDiffResult_Changes(t *testing.T) {
 			after:  lines("a: 1", "B: 2", "c: 3", "d: 4", "e: 5", "f: 6", "new: 1", "new: 2", "g: 7"),
 			want: []diff.Change{
 				change(1, 3, 1, 2, 1, 2),
-				// The inserted lines go in front of the before line at index 6.
+				// The inserted lines go in front of the before line at
+				// index 6.
 				change(7, 9, 6, 6, 6, 8),
 				// The deleted line stood at the end of after.
 				change(10, 11, 7, 8, 9, 9),
@@ -3276,8 +3280,9 @@ func TestDiffResult_Changes(t *testing.T) {
 				change(4, 7, 5, 6, 4, 6),
 			},
 		},
-		// The after view skips indices 1 to 3 of its content, inclusive. The
-		// run deletes three lines and inserts the two lines after the gap.
+		// The after view skips indices 1 to 3 of its content, inclusive.
+		// The run deletes three lines and inserts the two lines after the
+		// gap.
 		"run across a gap splits at the gap": {
 			before: lines("a: 1", "b: 2", "c: 3", "d: 4"),
 			after: niceyaml.NewSourceFromString(stringtest.LinesLF(

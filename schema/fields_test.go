@@ -139,8 +139,8 @@ type (
 	}
 )
 
-// endpoint stands for a type of another package, whose fields the
-// program cannot tag. A [niceyaml.CustomUnmarshaler] decodes it whole.
+// endpoint stands for a type of another package, whose fields the program
+// cannot tag. A [niceyaml.CustomUnmarshaler] decodes it whole.
 type endpoint struct {
 	Host string
 	Port int

@@ -4,10 +4,10 @@
 //
 // Code that pairs the fields of a decoded struct with the entries of the
 // mapping they came from calls [Name] for each field. So it pairs them as
-// the decoder does. The fields of an inline struct sit beside the
-// fields of its parent. Go-yaml zeroes each such field whose name a field
-// of the parent that is not inline also uses. [OwnNames] returns the
-// names of the parent that zero such a field.
+// the decoder does. The fields of an inline struct sit beside the fields
+// of its parent. Go-yaml zeroes each such field whose name a field of the
+// parent that is not inline also uses. [OwnNames] returns the names of the
+// parent that zero such a field.
 //
 // Code that searches for a type the decoder can reach from another, such
 // as a type with a method that a decode calls, uses [Reaches]. [Reaches]
@@ -20,13 +20,13 @@ import (
 	"strings"
 )
 
-// Name returns the name go-yaml decodes field under, whether the field
-// is inline so its own fields sit beside its siblings, and whether
-// go-yaml skips the field. It skips an unexported field that is not
-// embedded, and one whose tag is "-". The name comes from the yaml tag,
-// or the json tag when the field lacks a yaml tag. It is the lowercased
-// field name when the tag that go-yaml reads does not name the field, as
-// go-yaml spells it.
+// Name returns the name go-yaml decodes field under, whether the field is
+// inline so its own fields sit beside its siblings, and whether go-yaml
+// skips the field. It skips an unexported field that is not embedded, and
+// one whose tag is "-". The name comes from the yaml tag, or the json tag
+// when the field lacks a yaml tag. It is the lowercased field name when
+// the tag that go-yaml reads does not name the field, as go-yaml spells
+// it.
 func Name(field reflect.StructField) (string, bool, bool) {
 	tag, skip := fieldTag(field)
 	if skip {
@@ -43,8 +43,8 @@ func Name(field reflect.StructField) (string, bool, bool) {
 	return name, slices.Contains(options[1:], "inline"), false
 }
 
-// fieldTag returns the tag go-yaml reads for field, which is the yaml
-// tag, or the json tag when the field lacks a yaml tag. The second result
+// fieldTag returns the tag go-yaml reads for field, which is the yaml tag,
+// or the json tag when the field lacks a yaml tag. The second result
 // reports whether go-yaml skips the field.
 func fieldTag(field reflect.StructField) (string, bool) {
 	if field.PkgPath != "" && !field.Anonymous {
@@ -76,12 +76,12 @@ func OwnNames(t reflect.Type) map[string]bool {
 
 // Reaches reports whether at finds a type that a decode into t reaches.
 // Those types are t itself and each type that the decoder reaches from t
-// through a pointer, an array or slice element, a map key or element, or
-// a struct field. The search follows only the struct fields that go-yaml
+// through a pointer, an array or slice element, a map key or element, or a
+// struct field. The search follows only the struct fields that go-yaml
 // does not skip, as [Name] reports. For each type, at returns whether it
-// found the type, and whether the search stops there without looking
-// below it. The search reads each type once, so it ends for a type that
-// holds itself.
+// found the type, and whether the search stops there without looking below
+// it. The search reads each type once, so it ends for a type that holds
+// itself.
 func Reaches(t reflect.Type, at func(reflect.Type) (bool, bool)) bool {
 	return reaches(t, at, map[reflect.Type]bool{})
 }

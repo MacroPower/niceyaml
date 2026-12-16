@@ -108,8 +108,8 @@ func TestSegment_Contains(t *testing.T) {
 	t.Run("a copy with other spaces and line endings at its end matches", func(t *testing.T) {
 		t.Parallel()
 
-		// The parse of internal/docparse indents the empty lines at the end
-		// of a block scalar with the keep indicator "+".
+		// The parse of internal/docparse indents the empty lines at the
+		// end of a block scalar with the keep indicator "+".
 		kept := &token.Token{
 			Type:     token.StringType,
 			Value:    "a\n\n\n",
@@ -180,7 +180,8 @@ func TestSegments_SourceTokenAt(t *testing.T) {
 	)
 
 	// The lexer bundles the indentation of the next line into the end of a
-	// plain scalar, so " x\n  " spans two lines and leaves "  " on the second.
+	// plain scalar, so " x\n  " spans two lines and leaves "  " on the
+	// second.
 	prev := &token.Token{Origin: " x\n  "}
 	indent := &token.Token{Origin: "  "}
 	other := &token.Token{Origin: "other"}

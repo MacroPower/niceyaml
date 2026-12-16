@@ -25,8 +25,9 @@ var example string
 
 func main() {
 	// A program lets its user pick the theme and the color profile with
-	// flags. Try -theme dracula, -color 16, or -theme list. No theme has the
-	// name list, so the program prints the names of every theme it knows.
+	// flags. Try -theme dracula, -color 16, or -theme list. No theme has
+	// the name list, so the program prints the names of every theme it
+	// knows.
 	themeName := flag.String("theme", "nord", "name of a built-in theme")
 	profileName := flag.String("color", "auto", "auto, always, 256, 16, or never")
 
@@ -35,9 +36,9 @@ func main() {
 	fmt.Println("\nPick a color profile:")
 
 	// The Profile field of lipgloss.Writer overrides the detected profile
-	// for lipgloss.Println, as the Color Profiles section of the printer docs
-	// describes. A forced profile writes its colors even into a pipe, so
-	// -color always behaves as --color=always does in other tools.
+	// for lipgloss.Println, as the Color Profiles section of the printer
+	// docs describes. A forced profile writes its colors even into a pipe,
+	// so -color always behaves as --color=always does in other tools.
 	profiles := map[string]colorprofile.Profile{
 		"auto":   lipgloss.Writer.Profile,
 		"always": colorprofile.TrueColor,
@@ -96,8 +97,9 @@ func main() {
 
 	fmt.Println("\nPrint in a box:")
 
-	// Without the box, the surface ends where the content of each row ends.
-	// The box fills the rest of the rectangle around the rows with it.
+	// Without the box, the surface ends where the content of each row
+	// ends. The box fills the rest of the rectangle around the rows with
+	// it.
 	boxed := printer.New(printer.WithStyles(styles), printer.WithBox(true))
 	lipgloss.Println(boxed.Print(view))
 
@@ -110,10 +112,9 @@ func main() {
 	// Outside Windows, lipgloss.BackgroundColor cannot ask when stdin or
 	// stdout is not a terminal, such as a pipe. When the terminal answers
 	// but does not report its background, lipgloss.BackgroundColor returns
-	// a nil color without an error.
-	// A Bubble Tea program requests the background with the
-	// tea.RequestBackgroundColor command and receives a
-	// tea.BackgroundColorMsg.
+	// a nil color without an error. A Bubble Tea program requests the
+	// background with the tea.RequestBackgroundColor command and receives
+	// a tea.BackgroundColorMsg.
 	bg, err := lipgloss.BackgroundColor(os.Stdin, os.Stdout)
 
 	switch {

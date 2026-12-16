@@ -82,11 +82,11 @@ func main() {
 	fmt.Printf("default:        +%d -%d\n", exact.Added, exact.Removed)
 
 	// A formatter removed the padding from the after revision, so the
-	// default diff counts every `item:` line as changed. A diff compares the
-	// keys of two lines, and the default key is the content of the line. A
-	// key that ignores the amount of whitespace counts only the edits here.
-	// It also hides a change to the whitespace inside a quoted value. The
-	// rest of the review uses its diff.
+	// default diff counts every `item:` line as changed. A diff compares
+	// the keys of two lines, and the default key is the content of the
+	// line. A key that ignores the amount of whitespace counts only the
+	// edits here. It also hides a change to the whitespace inside a quoted
+	// value. The rest of the review uses its diff.
 	differ := diff.New(diff.WithLineKey(spacing))
 	result, err := differ.Diff(ctx, viewBefore, viewAfter)
 	if err != nil {
@@ -116,8 +116,8 @@ func main() {
 
 	// A position in a revision is not a row of the diff. A row is an index
 	// of the unified view, which counts from 0 at the `---` that opens the
-	// menu document. The hunks keep those rows, but their gutter prints the
-	// lines of the file.
+	// menu document. The hunks keep those rows, but their gutter prints
+	// the lines of the file.
 	//
 	// UnifiedRow maps the line of an error to its row, as a viewer that
 	// scrolls to the error does. The input is a Node view, so an Origin
@@ -144,10 +144,10 @@ func main() {
 
 			// Each problem reports the name of its source. Here each name
 			// comes from sides, but a program that names its sources after
-			// files prints names that it did not write. Such a name can hold
-			// a control character, such as a line feed. Control draws each
-			// control character as one visible rune, so a line feed in a name
-			// cannot split an entry of the listing.
+			// files prints names that it did not write. Such a name can
+			// hold a control character, such as a line feed. Control draws
+			// each control character as one visible rune, so a line feed
+			// in a name cannot split an entry of the listing.
 			name := escape.Control(problem.Name())
 			fmt.Printf("%s:%d\trow %2d\tin a hunk: %t\n", name, pos.Line+1, row, hunks.Contains(row))
 		}
@@ -179,8 +179,8 @@ func main() {
 	// empty row where the other revision holds a line that this one lacks.
 	// Each pane shows every line of its revision and takes the marks of
 	// that revision. PrintSideBySide keeps line i of each pane beside line
-	// i of the other, so an error row below a line in one pane gets a blank
-	// row in the other.
+	// i of the other, so an error row below a line in one pane gets a
+	// blank row in the other.
 	left, right := result.Before(), result.After()
 	result.Carry(left, viewBefore, viewAfter)
 	result.Carry(right, viewBefore, viewAfter)

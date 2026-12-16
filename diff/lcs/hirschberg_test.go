@@ -19,10 +19,10 @@ import (
 func TestHirschberg_Diff(t *testing.T) {
 	t.Parallel()
 
-	// Each letter of before and after is one line. Each rune of want is the
-	// kind of one op: "=" keeps a line, "-" deletes one, and "+" inserts
-	// one. The kinds fix the indices of the ops, and requireValidOps checks
-	// those.
+	// Each letter of before and after is one line. Each rune of want is
+	// the kind of one op: "=" keeps a line, "-" deletes one, and "+"
+	// inserts one. The kinds fix the indices of the ops, and
+	// requireValidOps checks those.
 	tcs := map[string]struct {
 		before string
 		after  string
@@ -227,8 +227,8 @@ func TestHirschberg_DiffScales(t *testing.T) {
 	t.Parallel()
 
 	// Each case holds inputs long enough that a slow search needs seconds
-	// and a fast one needs milliseconds. The after func gives line i of the
-	// after input from the lines of before.
+	// and a fast one needs milliseconds. The after func gives line i of
+	// the after input from the lines of before.
 	tcs := map[string]struct {
 		lines     int
 		after     func(before []string, i int) string
@@ -301,8 +301,9 @@ func TestHirschberg_DiffContext(t *testing.T) {
 	t.Parallel()
 
 	// The lines of both inputs come from three short texts in a random
-	// order, so the inputs share every line in a different order. The search
-	// then takes seconds, and a deadline of a few milliseconds ends it.
+	// order, so the inputs share every line in a different order. The
+	// search then takes seconds, and a deadline of a few milliseconds ends
+	// it.
 	rng := rand.New(rand.NewPCG(3, 4))
 
 	slow := func() []string {
@@ -397,8 +398,8 @@ func numberedLines(n int) []string {
 }
 
 // requireValidOps checks that ops transform before into after. Each index
-// of either input appears once and in order, each [lcs.OpEqual] pairs lines
-// with the same content, and within each run of changes every
+// of either input appears once and in order, each [lcs.OpEqual] pairs
+// lines with the same content, and within each run of changes every
 // [lcs.OpDelete] comes before every [lcs.OpInsert].
 func requireValidOps(t *testing.T, before, after []string, ops []lcs.Op) {
 	t.Helper()
@@ -451,8 +452,8 @@ func requireValidOps(t *testing.T, before, after []string, ops []lcs.Op) {
 	require.Equal(t, len(after), nextAfter, "before=%q after=%q ops=%v", before, after, ops)
 }
 
-// kindsOf returns the kinds of ops as one rune each: "=" for [lcs.OpEqual],
-// "-" for [lcs.OpDelete], and "+" for [lcs.OpInsert].
+// kindsOf returns the kinds of ops as one rune each: "=" for
+// [lcs.OpEqual], "-" for [lcs.OpDelete], and "+" for [lcs.OpInsert].
 func kindsOf(ops []lcs.Op) string {
 	var sb strings.Builder
 

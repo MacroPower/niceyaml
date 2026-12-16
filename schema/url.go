@@ -15,8 +15,8 @@ import (
 // the letter case of its scheme, rather than once per spelling.
 //
 // URL is for a URL written in the program, so it panics on an empty
-// schemaURL, as [Loadable] panics on an empty key. A reference read from
-// a command line might be empty or a file path. Such a reference goes
+// schemaURL, as [Loadable] panics on an empty key. A reference read from a
+// command line might be empty or a file path. Such a reference goes
 // through [FileOrURL], which returns an error instead. A reference that a
 // document holds, such as the one in a directive, goes through
 // [RefBeside]. URL returns a [Ref], the type that a [Resolver] returns. A
@@ -34,25 +34,25 @@ import (
 // it fetches the document once for each fragment that names it. An empty
 // fragment names the whole document, so URL drops a trailing '#'.
 //
-// A $ref in the schema resolves against the URL. The registry fetches
-// each HTTP or HTTPS URL that a reference names with the same client or
-// loader. A reference to a file:// URL does not resolve, so a remote
-// schema cannot read the local disk. A schema with a reference that does
-// not resolve fails to load, as [Registry.Schema] describes.
+// A $ref in the schema resolves against the URL. The registry fetches each
+// HTTP or HTTPS URL that a reference names with the same client or loader.
+// A reference to a file:// URL does not resolve, so a remote schema cannot
+// read the local disk. A schema with a reference that does not resolve
+// fails to load, as [Registry.Schema] describes.
 //
 // The registry sends the userinfo of the URL, such as a password, with
 // each fetch of a URL that a reference names at the same scheme and host.
 // It keeps the password out of the URLs that its errors name. A loader
-// receives the userinfo too, and the registry quotes the error of a
-// loader as it is, as [WithLoader] describes.
+// receives the userinfo too, and the registry quotes the error of a loader
+// as it is, as [WithLoader] describes.
 //
 // A registry rejects a response body of more than the limit of
 // [WithLoadLimit], [DefaultLoadLimit] by default, and a response with any
 // status other than 200 OK. Either one fails to load with a [*LoadError]
 // that holds a [*FetchError]. The client's Timeout and the context of the
-// lookup bound each fetch. [Registry.Load] fetches the URL and returns
-// the bytes of the whole document, whatever its fragment, for a caller
-// that wants them rather than the compiled schema.
+// lookup bound each fetch. [Registry.Load] fetches the URL and returns the
+// bytes of the whole document, whatever its fragment, for a caller that
+// wants them rather than the compiled schema.
 func URL(schemaURL string) Ref {
 	if schemaURL == "" {
 		panic("schema.URL: schema URL is empty")

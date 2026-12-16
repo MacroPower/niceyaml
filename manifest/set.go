@@ -33,15 +33,15 @@ type setObject struct {
 // Object is one manifest of a [Set], where T is the Go type of its kind.
 //
 // A load decodes each document in the layout of the current version.
-// Original holds the document of the file, and Current holds the
-// document that Value decoded from. For a file that declares an older
-// version, the steps of the later versions edit a copy of the document,
-// and the file stays as it is. Current then holds the copy. For a file
-// that declares the current version, Current is Original, except for a
-// Source that [input.Sources] reads under [WithTypeRules]. Value, Name,
-// Current, and Bind follow the layout of the current version, whatever
-// version the file declares. A `$` path of that version thus resolves in
-// Current and in Bind. Only Original follows the layout of Version.
+// Original holds the document of the file, and Current holds the document
+// that Value decoded from. For a file that declares an older version, the
+// steps of the later versions edit a copy of the document, and the file
+// stays as it is. Current then holds the copy. For a file that declares
+// the current version, Current is Original, except for a Source that
+// [input.Sources] reads under [WithTypeRules]. Value, Name, Current, and
+// Bind follow the layout of the current version, whatever version the file
+// declares. A `$` path of that version thus resolves in Current and in
+// Bind. Only Original follows the layout of Version.
 //
 // Current, Original, and Bind keep the [niceyaml.Source] of the file in
 // memory. Current and Bind keep a second copy of the document only for a
@@ -66,11 +66,11 @@ type Object[T any] struct {
 	// Current is a copy of the document in a Source of its own, as
 	// [niceyaml.NewSourceFromDerived] builds one, in two cases. The first
 	// is a migrated document. The second is a document of a Source that
-	// [input.Sources] reads under [WithTypeRules], because only the
-	// copy holds the rules of the registry. Current is Original for
-	// every other document. The copy holds the lines of this document
-	// alone. Each error that binds through Current lands on the line that
-	// the user wrote in the file. Such errors include those of
+	// [input.Sources] reads under [WithTypeRules], because only the copy
+	// holds the rules of the registry. Current is Original for every other
+	// document. The copy holds the lines of this document alone. Each
+	// error that binds through Current lands on the line that the user
+	// wrote in the file. Such errors include those of
 	// [niceyaml.Node.Bind], [niceyaml.Node.Validate],
 	// [niceyaml.Node.DecodeAt], and [niceyaml.Node.At].
 	//
@@ -127,8 +127,8 @@ func (o Object[T]) Bind(err error) error {
 	}
 }
 
-// newSet returns the set of the documents that passed their own checks
-// and that reject did not mark.
+// newSet returns the set of the documents that passed their own checks and
+// that reject did not mark.
 func (l *loader) newSet() *Set {
 	s := &Set{reg: l.reg}
 
@@ -368,8 +368,8 @@ func (d *docState) countAt() niceyaml.ErrorOption {
 	}
 }
 
-// missingDetails returns the details of the problem of a kind that the
-// set lacks. The first detail names the document that the user should add.
+// missingDetails returns the details of the problem of a kind that the set
+// lacks. The first detail names the document that the user should add.
 // Each other detail tells why a directory input did not select a file.
 func (l *loader) missingDetails(entry *kindEntry) []error {
 	reg := l.reg

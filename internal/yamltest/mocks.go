@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 )
 
-// RoundTripFunc adapts a function to the [http.RoundTripper] interface,
-// so a test answers the requests of an [http.Client] itself.
+// RoundTripFunc adapts a function to the [http.RoundTripper] interface, so
+// a test answers the requests of an [http.Client] itself.
 type RoundTripFunc func(r *http.Request) (*http.Response, error)
 
 // RoundTrip implements [http.RoundTripper].
@@ -21,9 +21,9 @@ func (f RoundTripFunc) Client() *http.Client {
 	return &http.Client{Transport: f}
 }
 
-// Respond returns a [RoundTripFunc] that answers every request with
-// status and body. It does not open a socket, so it works inside a
-// synctest bubble, and other processes cannot reach it.
+// Respond returns a [RoundTripFunc] that answers every request with status
+// and body. It does not open a socket, so it works inside a synctest
+// bubble, and other processes cannot reach it.
 func Respond(status int, body string) RoundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -48,10 +48,10 @@ func CountingClient(rt http.RoundTripper) (*http.Client, *atomic.Int32) {
 	return client, &requests
 }
 
-// RespondBody returns a [RoundTripFunc] that answers a request with
-// status 200 and the bytes that body reads. A test uses it to serve a body
-// that fails partway or that runs past a limit. Every response reads from
-// the one body, so a second request gets what the first left unread.
+// RespondBody returns a [RoundTripFunc] that answers a request with status
+// 200 and the bytes that body reads. A test uses it to serve a body that
+// fails partway or that runs past a limit. Every response reads from the
+// one body, so a second request gets what the first left unread.
 func RespondBody(body io.Reader) RoundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		return &http.Response{

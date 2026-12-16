@@ -16,8 +16,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
 
-// Reading names a patch of the copy that changes the token types or
-// values that go-yaml's lexer gives an input.
+// Reading names a patch of the copy that changes the token types or values
+// that go-yaml's lexer gives an input.
 type reading string
 
 const (
@@ -135,10 +135,10 @@ func joined(tks token.Tokens) string {
 }
 
 // wantPlaces returns the place where each token of tks belongs in the
-// joined Origins. A token that holds text belongs at the first rune of
-// its text. A token without text belongs where the next text starts, or
-// at the end of the last line when no text follows it. When the Origins
-// hold whitespace alone, every token belongs at the first rune.
+// joined Origins. A token that holds text belongs at the first rune of its
+// text. A token without text belongs where the next text starts, or at the
+// end of the last line when no text follows it. When the Origins hold
+// whitespace alone, every token belongs at the first rune.
 func wantPlaces(tks token.Tokens) []place {
 	text := joined(tks)
 	if strings.Trim(text, " \t\r\n") == "" {
@@ -610,7 +610,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"value after an explicit flow collection key": {
-			// The ":" opens a line below the key, so the value spans lines.
+			// The ":" opens a line below the key, so the value spans
+			// lines.
 			input: "? [a]\n: b\n  c\n",
 			want: []tok{
 				{token.MappingKeyType, "?"},
@@ -1029,8 +1030,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
-		// The flow key opens on the line above its ":", so the tab
-		// indents no key on the line of the ":".
+		// The flow key opens on the line above its ":", so the tab indents
+		// no key on the line of the ":".
 		"tab before a flow sequence key that spans lines": {
 			input: "\t[a,\nb]: 1\n",
 			want: []tok{
@@ -1050,8 +1051,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
-		// The anchor stands on the line above the key, so the key line
-		// has no tab.
+		// The anchor stands on the line above the key, so the key line has
+		// no tab.
 		"tab before an anchor on the line above a key": {
 			input: "\t&x\nb: 1\n",
 			want: []tok{
@@ -3080,7 +3081,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"tab after an error after an anchor": {
-			// The scan after the error starts at the tab, outside the name.
+			// The scan after the error starts at the tab, outside the
+			// name.
 			input: "a: &!{\t1\n",
 			want: []tok{
 				{token.StringType, "a"},
@@ -3652,8 +3654,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The name of an anchor or an alias does not hold a flow indicator.
-		// The copy reports the "&" or the "*" of such a name.
+		// The name of an anchor or an alias does not hold a flow
+		// indicator. The copy reports the "&" or the "*" of such a name.
 		"brace in an anchor in a flow sequence": {
 			input: "[&x} 1]\n",
 			want: []tok{
@@ -3774,9 +3776,9 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// YAML refuses a key on a line that continues a value, also right
-		// of the key of the value. The copy cuts the value at the line, and
-		// it reports a "-" that opens the line as an invalid token, because
-		// a flow collection does not hold a sequence entry.
+		// of the key of the value. The copy cuts the value at the line,
+		// and it reports a "-" that opens the line as an invalid token,
+		// because a flow collection does not hold a sequence entry.
 		"key on a dash line right of the key of a value": {
 			input: "{a: b\n    - c: d}\n",
 			want: []tok{
@@ -3997,8 +3999,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.InvalidType, "\n\t]\n"},
 			},
 		},
-		// A comment line is not text of the collection, so it can start
-		// at any column.
+		// A comment line is not text of the collection, so it can start at
+		// any column.
 		"comment line at the indent of the key of a flow sequence": {
 			input: "key: [a,\n# c\n b]\n",
 			want: []tok{
@@ -4088,7 +4090,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The line after an escaped line break is a line of the scalar too.
+		// The line after an escaped line break is a line of the scalar
+		// too.
 		"double-quoted item with an escaped line break before a line at the indent of the key of a flow sequence": {
 			input: "key: [\"a\\\nb\"]\n",
 			want: []tok{
@@ -4192,8 +4195,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SingleQuoteType, " 'a\n b'\n"},
 			},
 		},
-		// The key of a mapping on the line of a "-" sets the indent of
-		// the mapping.
+		// The key of a mapping on the line of a "-" sets the indent of the
+		// mapping.
 		"single-quoted value with a line at the indent of its key after a sequence entry": {
 			input: "- key: 'a\n  b'\n",
 			want: []tok{
@@ -4583,7 +4586,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// Upstream reads the ":" after a flow collection as a plain scalar.
+		// Upstream reads the ":" after a flow collection as a plain
+		// scalar.
 		"colon before the end of a flow sequence after a flow mapping as an explicit key": {
 			input: "[? {a: b}:]\n",
 			want: []tok{
@@ -4633,10 +4637,10 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// A flow collection at the start of an entry of a flow sequence
-		// is the implicit key of a single pair when a ":" follows it on
-		// its line, so the ":" is an indicator. Upstream reads it as a
-		// plain scalar.
+		// A flow collection at the start of an entry of a flow sequence is
+		// the implicit key of a single pair when a ":" follows it on its
+		// line, so the ":" is an indicator. Upstream reads it as a plain
+		// scalar.
 		"colon before the end of a flow sequence after a flow mapping after an item": {
 			input: "[? a, {b: c}:]\n",
 			want: []tok{
@@ -4726,9 +4730,10 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// A flow indicator ends the name of an anchor or an alias. Upstream
-		// reads a ":" after the "]" or "}" that ends such a name as a plain
-		// scalar. It reads a ":" after the "," that ends one into the key.
+		// A flow indicator ends the name of an anchor or an alias.
+		// Upstream reads a ":" after the "]" or "}" that ends such a name
+		// as a plain scalar. It reads a ":" after the "," that ends one
+		// into the key.
 		"colon after a flow sequence that ends with an alias": {
 			input: "{? [*x]: 1}\n",
 			want: []tok{
@@ -5019,7 +5024,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		// YAML takes an implicit key on one line only. So a ":" off the
-		// line of the flow collection and its properties stays in a scalar.
+		// line of the flow collection and its properties stays in a
+		// scalar.
 		"colon before text below a flow sequence": {
 			input: "[[a]\n:b]\n",
 			want: []tok{
@@ -5083,9 +5089,9 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// YAML takes an implicit key on one line only. So a ":" on the line
-		// below the key, or after a key that spans two lines, stays in a
-		// scalar, as upstream reads it.
+		// YAML takes an implicit key on one line only. So a ":" on the
+		// line below the key, or after a key that spans two lines, stays
+		// in a scalar, as upstream reads it.
 		"colon before text below a quoted implicit key": {
 			input: "[\"a\"\n :b]\n",
 			want: []tok{
@@ -5149,8 +5155,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// A quoted implicit key that spans lines is no implicit key either,
-		// so the ":" after it stays in a scalar too.
+		// A quoted implicit key that spans lines is no implicit key
+		// either, so the ":" after it stays in a scalar too.
 		"colon before a blank after a quoted implicit key over two lines": {
 			input: "['a\n b': c]\n",
 			want: []tok{
@@ -5160,8 +5166,9 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The tags and anchors of a quoted implicit key stand on the line of
-		// the key too, so the ":" after a key below them stays in a scalar.
+		// The tags and anchors of a quoted implicit key stand on the line
+		// of the key too, so the ":" after a key below them stays in a
+		// scalar.
 		"colon after a quoted implicit key below its anchor": {
 			input: "[&x\n'a': b]\n",
 			want: []tok{
@@ -5208,9 +5215,10 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The tags and anchors of a plain implicit key stand on the line of
-		// the key too. YAML ends the plain key at a ":" before a blank, a
-		// "," or a "]", so the copy reports the key and the ":" as invalid.
+		// The tags and anchors of a plain implicit key stand on the line
+		// of the key too. YAML ends the plain key at a ":" before a blank,
+		// a "," or a "]", so the copy reports the key and the ":" as
+		// invalid.
 		"colon after a plain implicit key below its anchor": {
 			input: "[&x\na: b]\n",
 			want: []tok{
@@ -5304,8 +5312,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// The parser refuses an implicit key of a pair in a flow sequence above
-		// its ":", so the copy leaves the tokens of the key to it.
+		// The parser refuses an implicit key of a pair in a flow sequence
+		// above its ":", so the copy leaves the tokens of the key to it.
 		"colon below a plain implicit key without properties": {
 			input: "[a\n: b]\n",
 			want: []tok{
@@ -5357,8 +5365,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// Text in front of the ":" on its line belongs to the entry, so the
-		// ":" does not stand below the key.
+		// Text in front of the ":" on its line belongs to the entry, so
+		// the ":" does not stand below the key.
 		"colon after the second line of an anchored plain entry": {
 			input: "[&x a\n b: c]\n",
 			want: []tok{
@@ -5384,8 +5392,9 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// An alias implicit key and its ":" stand on one line too. Upstream
-		// reads a ":" below such a key as an indicator before a blank.
+		// An alias implicit key and its ":" stand on one line too.
+		// Upstream reads a ":" below such a key as an indicator before a
+		// blank.
 		"colon before a blank below an alias implicit key": {
 			input: "[&x a, *x\n: b]\n",
 			want: []tok{
@@ -5464,8 +5473,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
-		// Upstream keeps a ":" before a flow indicator after the value of a
-		// pair in the value, so it reads "[a: b:]" as [{a: "b:"}]. YAML
+		// Upstream keeps a ":" before a flow indicator after the value of
+		// a pair in the value, so it reads "[a: b:]" as [{a: "b:"}]. YAML
 		// reads the ":" as an indicator and refuses the text, so the copy
 		// reports the value and the ":" as invalid.
 		"colon before the end of a flow sequence after a value": {
@@ -5632,8 +5641,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " 1\t2\n"},
 			},
 		},
-		// Go-yaml's lexer reads each "?" before a line break or the end
-		// of the input as a plain scalar.
+		// Go-yaml's lexer reads each "?" before a line break or the end of
+		// the input as a plain scalar.
 		"question mark before a line break in a flow sequence": {
 			input: "[?\n]\n",
 			want: []tok{
@@ -5912,8 +5921,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "oo\n"},
 			},
 		},
-		// The tab line sets the content indent, so the deeper line below it
-		// stays in the block.
+		// The tab line sets the content indent, so the deeper line below
+		// it stays in the block.
 		"leading tab line with fewer spaces than the block content": {
 			input: "a: |\n \t\n  foo\n",
 			want: []tok{
@@ -6078,8 +6087,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"comment on a line that opens with a dash inside a plain scalar": {
-			// Go-yaml reads the rest of the scalar as a folded block, so it
-			// reads the comment as text of the scalar.
+			// Go-yaml reads the rest of the scalar as a folded block, so
+			// it reads the comment as text of the scalar.
 			input: "a: b\n  -c #x\n",
 			want: []tok{
 				{token.StringType, "a"},
@@ -6100,8 +6109,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"line that opens with a dash left of the dash line above inside a plain scalar": {
-			// Go-yaml ends the folded block at the second dash line, and its
-			// parser refuses that line.
+			// Go-yaml ends the folded block at the second dash line, and
+			// its parser refuses that line.
 			input: "a: b\n    -c\n  -d",
 			want: []tok{
 				{token.StringType, "a"},
@@ -6301,8 +6310,8 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "foo\n"},
 			},
 		},
-		// A document marker on the line below a root header ends the
-		// empty block. Go-yaml refuses the marker with "could not find
+		// A document marker on the line below a root header ends the empty
+		// block. Go-yaml refuses the marker with "could not find
 		// multi-line content".
 		"document end marker below a root literal scalar header": {
 			input: "|\n...\n",
@@ -6350,8 +6359,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"literal scalar with an indentation indicator whose text ends with an empty line": {
-			// Go-yaml refuses the empty line, which sits left of the indent
-			// that the indicator sets.
+			// Go-yaml refuses the empty line, which sits left of the
+			// indent that the indicator sets.
 			input: "a: |2\n  x\n\n",
 			want: []tok{
 				{token.StringType, "a"},
@@ -6402,7 +6411,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"explicit key after the blank line of an explicit key without text": {
-			// Go-yaml reads the whole line of the second key as one plain scalar.
+			// Go-yaml reads the whole line of the second key as one plain
+			// scalar.
 			input: "? |\n\n? b\n",
 			want: []tok{
 				{token.MappingKeyType, "?"},
@@ -6427,8 +6437,8 @@ func TestTokenize_Patches(t *testing.T) {
 			},
 		},
 		"directive after the blank line of a value without text": {
-			// Go-yaml reads the directive line as the plain scalar
-			// "%YAML 1.2".
+			// Go-yaml reads the directive line as the plain scalar "%YAML
+			// 1.2".
 			input: "a: |\n\n%YAML 1.2\n---\nb\n",
 			want: []tok{
 				{token.StringType, "a"},
@@ -6460,8 +6470,8 @@ func TestTokenize_Patches(t *testing.T) {
 // inputs. The ":" of an alias key, of an empty key with properties, or of
 // a flow collection key sets the delimiter column at the column of the
 // key. The ":" of an empty key right after a "-" or a "?" sets it at the
-// column of the ":". Go-yaml keeps the column of the last key or indicator before
-// the key there, or column 0 when none stands before it.
+// column of the ":". Go-yaml keeps the column of the last key or indicator
+// before the key there, or column 0 when none stands before it.
 func TestTokenize_IndentationIndicator(t *testing.T) {
 	t.Parallel()
 
@@ -6499,8 +6509,8 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 		},
 		"literal scalar under a flow mapping key": {
 			// The ":" after the key sets the delimiter column at the "{".
-			// Go-yaml takes the column of the key inside the mapping, so it
-			// reads "x\n".
+			// Go-yaml takes the column of the key inside the mapping, so
+			// it reads "x\n".
 			input: "{a: b}: |2\n   x\n",
 			want:  " x\n",
 		},
@@ -6596,10 +6606,10 @@ func TestTokenize_IndentationIndicator(t *testing.T) {
 	}
 }
 
-// TestTokenize_KeepChompingBlankLine reads the value of a block scalar with
-// keep chomping whose last line holds spaces alone and ends the input. Such
-// a line is an empty line when it is the only line of the block, as the
-// YAML test suite reads "- |+\n   ".
+// TestTokenize_KeepChompingBlankLine reads the value of a block scalar
+// with keep chomping whose last line holds spaces alone and ends the
+// input. Such a line is an empty line when it is the only line of the
+// block, as the YAML test suite reads "- |+\n   ".
 func TestTokenize_KeepChompingBlankLine(t *testing.T) {
 	t.Parallel()
 

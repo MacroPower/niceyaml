@@ -30,8 +30,9 @@ func main() {
 
 	code := exitCode(err)
 
-	// The error handler of fang.Execute renders only the errors it returns,
-	// so main prints the error of a profile that fails to write this late.
+	// The error handler of fang.Execute renders only the errors it
+	// returns, so main prints the error of a profile that fails to write
+	// this late.
 	stopErr := stopProfiler()
 	if stopErr != nil {
 		fmt.Fprintln(os.Stderr, "stop profiler:", stopErr)
@@ -76,10 +77,10 @@ func exitCode(err error) int {
 }
 
 // notifyContext returns a copy of parent that the first SIGINT or SIGTERM
-// cancels. The run then stops its work, and main still stops the
-// profiler, which writes the profiles. After the cancellation, the signal
-// regains its default action, so a second one kills a run stuck in work
-// that ignores the context. Call the returned function after the command
+// cancels. The run then stops its work, and main still stops the profiler,
+// which writes the profiles. After the cancellation, the signal regains
+// its default action, so a second one kills a run stuck in work that
+// ignores the context. Call the returned function after the command
 // returns.
 func notifyContext(parent context.Context) (context.Context, context.CancelFunc) {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
@@ -92,18 +93,18 @@ func notifyContext(parent context.Context) (context.Context, context.CancelFunc)
 	return ctx, stop
 }
 
-// helpColorScheme colors help output with the theme from [theme.Charm]
-// on a dark terminal and with the theme from [theme.CharmLight] on a
-// light one. Help text sits on the terminal's own background, where the
-// pale text of a dark theme is hard to read on white.
+// helpColorScheme colors help output with the theme from [theme.Charm] on
+// a dark terminal and with the theme from [theme.CharmLight] on a light
+// one. Help text sits on the terminal's own background, where the pale
+// text of a dark theme is hard to read on white.
 func helpColorScheme() fang.ColorSchemeFunc {
 	return fangs.LightDarkColorSchemeFunc(theme.CharmLight(), theme.Charm())
 }
 
-// errorHandler renders errors with the theme from [theme.Charm] on a
-// dark terminal and with the theme from [theme.CharmLight] on a light
-// one, as [helpColorScheme] colors help output. The excerpts of an
-// error wrap to the width of the terminal on stderr.
+// errorHandler renders errors with the theme from [theme.Charm] on a dark
+// terminal and with the theme from [theme.CharmLight] on a light one, as
+// [helpColorScheme] colors help output. The excerpts of an error wrap to
+// the width of the terminal on stderr.
 func errorHandler() fang.ErrorHandler {
 	return fangs.NewErrorHandler(fangs.WithLightDarkStyles(theme.CharmLight(), theme.Charm()))
 }

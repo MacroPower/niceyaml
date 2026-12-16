@@ -39,8 +39,8 @@ var (
 	)
 )
 
-// addBenchmarkOverlays adds n overlays of ten columns to view, one on every
-// fifth line.
+// addBenchmarkOverlays adds n overlays of ten columns to view, one on
+// every fifth line.
 func addBenchmarkOverlays(view *line.View, n int) {
 	for i := range n {
 		lineNum := (i * 5) % view.Count()

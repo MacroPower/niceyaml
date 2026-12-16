@@ -16,11 +16,10 @@ import (
 
 // The JavaScript \s matches \v and the Unicode spaces, such as U+00A0 and
 // U+3000, and yaml-language-server reads a directive with it. The RE2 \s
-// matches only ASCII. The constants in this block spell the JavaScript
-// set out.
+// matches only ASCII. The constants in this block spell the JavaScript set
+// out.
 const (
-	// The characters that the JavaScript \s matches, other than \r and
-	// \n.
+	// The characters that the JavaScript \s matches, other than \r and \n.
 	jsBlank = `\t\v\f \p{Z}\x{FEFF}`
 	// The characters that the JavaScript \s matches.
 	jsSpace = `\r\n` + jsBlank
@@ -57,30 +56,31 @@ var (
 //
 // Create instances with [ParseDirective] or [ParseDocumentDirective].
 type ParsedDirective struct {
-	// Schema is the schema reference that the directive holds, a file
-	// path or a URL.
+	// Schema is the schema reference that the directive holds, a file path
+	// or a URL.
 	Schema string
 
 	// Position is the 0-indexed position of the comment that holds the
 	// directive. [ParseDocumentDirective] fills it from the comment token.
-	// [ParseDirective] reads a bare string and leaves it at the zero value.
+	// [ParseDirective] reads a bare string and leaves it at the zero
+	// value.
 	Position position.Position
 }
 
-// ParseDirective extracts a schema directive from comment text. It
-// returns nil when the comment does not hold a schema directive.
+// ParseDirective extracts a schema directive from comment text. It returns
+// nil when the comment does not hold a schema directive.
 //
-// Pass the comment text without its '#' prefix, as in
-// " yaml-language-server: $schema=./schema.json".
+// Pass the comment text without its '#' prefix, as in "
+// yaml-language-server: $schema=./schema.json".
 //
 // The marker is "yaml-language-server:", with optional whitespace before
 // the colon, or the IntelliJ "$schema:" short form. The marker must open
 // the comment, after any leading whitespace. A comment that mentions the
 // marker after other text is not a directive.
 //
-// The reference follows "$schema=" or "$schema:" anywhere in the
-// comment, so other settings can precede it. The reference runs to the
-// first whitespace, as yaml-language-server reads it, and that whitespace
+// The reference follows "$schema=" or "$schema:" anywhere in the comment,
+// so other settings can precede it. The reference runs to the first
+// whitespace, as yaml-language-server reads it, and that whitespace
 // includes Unicode spaces such as U+00A0. A remark after the reference on
 // the same line is not part of it, and a path cannot contain spaces.
 // ParseDirective returns nil for a directive that does not name a
@@ -100,8 +100,8 @@ func ParseDirective(comment string) *ParsedDirective {
 	}
 }
 
-// ParseDocumentDirective extracts a schema directive from the tokens of
-// a single document, such as those that
+// ParseDocumentDirective extracts a schema directive from the tokens of a
+// single document, such as those that
 // [go.jacobcolvin.com/niceyaml.Node.Tokens] returns.
 //
 // The directive must appear before any non-comment content in the
@@ -134,9 +134,9 @@ type directiveResolver struct{}
 // directives.
 //
 // Resolve reads the directive comment from the document's
-// [niceyaml.Node.Preamble] and names the schema that it references
-// through [RefBeside]. It resolves a relative path against the directory
-// of the document's file. For a relative path, Resolve therefore reports
+// [niceyaml.Node.Preamble] and names the schema that it references through
+// [RefBeside]. It resolves a relative path against the directory of the
+// document's file. For a relative path, Resolve therefore reports
 // [ErrNoFilePath] when the document does not have a file path. It reports
 // [ErrNoBaseDir] when the document has a relative file path and does not
 // have a file system, as RefBeside describes. A URL or an absolute path
@@ -146,57 +146,57 @@ type directiveResolver struct{}
 // The directive names the schema in the text of the document, so each
 // other error carries the position of the comment that holds the
 // directive. A lookup binds there the error of a directive that cannot
-// name a schema, such as [ErrNoFilePath]. It also binds there the error
-// of a schema that the directive names and that does not load or
-// compile, as [Registry.Lookup] describes. The [Ref] that Resolve
-// returns keeps that position for its own document only, as
-// [Ref.NamedAt] describes. A lookup of another document with that Ref
-// binds the error of the schema without a position.
+// name a schema, such as [ErrNoFilePath]. It also binds there the error of
+// a schema that the directive names and that does not load or compile, as
+// [Registry.Lookup] describes. The [Ref] that Resolve returns keeps that
+// position for its own document only, as [Ref.NamedAt] describes. A lookup
+// of another document with that Ref binds the error of the schema without
+// a position.
 //
 // The schema lives where the document does. A document that
 // [niceyaml.NewSourceFromFile] opened names a file on disk. A document
 // that [niceyaml.NewSourceFromFS] opened, or one whose source
-// [niceyaml.WithFS] gave a file system, names a file in that file
-// system. One registry thus validates bundled documents and documents on
-// disk, each against the schema beside it.
+// [niceyaml.WithFS] gave a file system, names a file in that file system.
+// One registry thus validates bundled documents and documents on disk,
+// each against the schema beside it.
 //
-// The registry reads each path that a document in a file system names
-// only through that file system, whatever the [Access] of the registry
-// allows. An [os.DirFS] follows a symbolic link out of its directory, as
-// Access describes. An absolute path does not name a file there and fails
-// to load with [ErrFileNotAllowed]. A URL still goes through the Access.
+// The registry reads each path that a document in a file system names only
+// through that file system, whatever the [Access] of the registry allows.
+// An [os.DirFS] follows a symbolic link out of its directory, as Access
+// describes. An absolute path does not name a file there and fails to load
+// with [ErrFileNotAllowed]. A URL still goes through the Access.
 //
 // A fragment selects a subschema on a path as it does on a URL, and as it
 // does in yaml-language-server. The directive
 // "$schema=./schema.json#/definitions/Foo" names the Foo definition in
-// schema.json. A '#' that opens the reference is part of the file name,
-// as RefBeside describes.
+// schema.json. A '#' that opens the reference is part of the file name, as
+// RefBeside describes.
 //
 // A directive of "$schema=none", in any letter case, turns validation off
 // for the document, as it does in yaml-language-server. Resolve names a
 // schema from [AcceptAll], which passes every document without decoding
-// it, and [Schema.AcceptsAll] reports true for it. The lookup thus
-// ends at the directive, and the document does not need a file path.
-// Such a directive does not name a file or a URL, so it resolves in a
-// registry without [WithAccess] too.
+// it, and [Schema.AcceptsAll] reports true for it. The lookup thus ends at
+// the directive, and the document does not need a file path. Such a
+// directive does not name a file or a URL, so it resolves in a registry
+// without [WithAccess] too.
 //
 // The preamble holds the comments above the "---" header of the document
-// and those below it. A directive in either place names the schema of
-// the document that it opens:
+// and those below it. A directive in either place names the schema of the
+// document that it opens:
 //
 //	# yaml-language-server: $schema=./schema.json
 //	---
 //	key: value
 //
 // The first directive in the preamble wins. The registry fetches the URL
-// that a directive names with the client that [WithHTTPClient] gave it,
-// or with the loader of [WithLoader] whose prefix covers the URL.
+// that a directive names with the client that [WithHTTPClient] gave it, or
+// with the loader of [WithLoader] whose prefix covers the URL.
 //
 // The author of the document picks the file or URL that the directive
 // names. A registry therefore loads the schema of a directive only when
 // [WithAccess] gave it an [Access]. In a registry without the option, the
-// lookup of a document with a directive fails with [ErrAccessNotSet].
-// The registry does not read or fetch anything for it. A program whose
+// lookup of a document with a directive fails with [ErrAccessNotSet]. The
+// registry does not read or fetch anything for it. A program whose
 // documents come from its own user, such as an editor or a command-line
 // tool, passes the Access from [Unrestricted]:
 //
@@ -205,13 +205,12 @@ type directiveResolver struct{}
 //	    schema.WithResolvers(schema.Directive()),
 //	)
 //
-// A directive there can name any file that the process can read,
-// including a path outside the document's directory. It can also name
-// any host that the client can reach. A program whose documents live in
-// a file system passes the Access from [NoAccess], which keeps each
-// directive to the files of that file system. A loader of [WithLoader]
-// sits outside the Access, so a directive can still name any URL under
-// its prefix.
+// A directive there can name any file that the process can read, including
+// a path outside the document's directory. It can also name any host that
+// the client can reach. A program whose documents live in a file system
+// passes the Access from [NoAccess], which keeps each directive to the
+// files of that file system. A loader of [WithLoader] sits outside the
+// Access, so a directive can still name any URL under its prefix.
 //
 // A program that validates documents from another trust domain gives
 // Directive a registry of its own, and confines that registry with
@@ -229,15 +228,15 @@ type directiveResolver struct{}
 //
 // The Untrusted Documents section of the package documentation gives the
 // whole recipe. [AllowRoot] confines a document on disk, whether
-// [niceyaml.NewSourceFromFile] read it or the program built it from
-// bytes with an absolute file path. A program that does not trust any
-// directive leaves Directive out of the resolvers.
+// [niceyaml.NewSourceFromFile] read it or the program built it from bytes
+// with an absolute file path. A program that does not trust any directive
+// leaves Directive out of the resolvers.
 //
-// The path that a directive names can hold control characters. The
-// message of each error from a read of the file replaces them with
-// printable text, as [FetchError] describes. The [LoadError] that holds
-// such an error quotes the name of the schema with Go escapes, such as
-// "\x1b" for an escape. The name of a file on disk is its file URL, which
+// The path that a directive names can hold control characters. The message
+// of each error from a read of the file replaces them with printable text,
+// as [FetchError] describes. The [LoadError] that holds such an error
+// quotes the name of the schema with Go escapes, such as "\x1b" for an
+// escape. The name of a file on disk is its file URL, which
 // percent-encodes each control character of the path, as in "%1B". A
 // document thus cannot start a line of its own or write to a terminal
 // through the path. [errors.As] still finds the error of the file system,
@@ -253,8 +252,8 @@ func (directiveResolver) Resolve(_ context.Context, doc *niceyaml.Node) (Ref, er
 		return Ref{}, ErrNoDirective
 	}
 
-	// Only the bare token turns validation off, as in yaml-language-server;
-	// "./none" and "none.json" still name files.
+	// Only the bare token turns validation off, as in
+	// yaml-language-server; "./none" and "none.json" still name files.
 	if strings.EqualFold(directive.Schema, "none") {
 		return AcceptAll().Ref(), nil
 	}

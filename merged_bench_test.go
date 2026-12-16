@@ -8,9 +8,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// BenchmarkNewSourceFromLayers merges layers of a document that holds
-// 2000 keys, where each layer sets every key, so the merge replaces each
-// value once per layer above the first.
+// BenchmarkNewSourceFromLayers merges layers of a document that holds 2000
+// keys, where each layer sets every key, so the merge replaces each value
+// once per layer above the first.
 func BenchmarkNewSourceFromLayers(b *testing.B) {
 	for _, count := range []int{2, 8} {
 		layers := make([]*niceyaml.Source, count)

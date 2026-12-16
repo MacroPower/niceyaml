@@ -30,8 +30,8 @@ func main() {
 	// The default styles draw on the terminal's own background, and the
 	// printer does not read the terminal. The program asks whether that
 	// background is dark and passes the answer to style.Default, which
-	// returns the palette that reads on it. When it cannot ask, such as
-	// in a pipe, lipgloss.HasDarkBackground answers true.
+	// returns the palette that reads on it. When it cannot ask, such as in
+	// a pipe, lipgloss.HasDarkBackground answers true.
 	isDark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
 	p := printer.New(printer.WithStyles(style.Default(isDark)))
 
@@ -76,10 +76,10 @@ func main() {
 	fmt.Println("\nList each problem as a row:")
 
 	// A detail is no problem of its own, so the walk yields two rows. A
-	// problem holds the name of its source and its message as written,
-	// and either can hold a control character, such as a line feed.
-	// Control replaces each control character with one visible rune, so a
-	// problem takes one row.
+	// problem holds the name of its source and its message as written, and
+	// either can hold a control character, such as a line feed. Control
+	// replaces each control character with one visible rune, so a problem
+	// takes one row.
 	for problem := range niceyaml.Problems(err) {
 		pos, _ := problem.Position()
 		path, _ := problem.Path()

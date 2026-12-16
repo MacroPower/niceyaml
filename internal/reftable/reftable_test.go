@@ -15,8 +15,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// newTable returns a [*reftable.Table] of the documents of each of
-// inputs, in order, over refs.
+// newTable returns a [*reftable.Table] of the documents of each of inputs,
+// in order, over refs.
 func newTable(tb testing.TB, inputs []string, refs ...*reftable.Table) *reftable.Table {
 	tb.Helper()
 
@@ -274,8 +274,8 @@ func TestPlaces_Paths(t *testing.T) {
 			from:  "x", in: "x", token: "bad",
 			want: []string{"@.b"},
 		},
-		// The alias reads the last anchor of its name, not the anchor of its
-		// name that holds it.
+		// The alias reads the last anchor of its name, not the anchor of
+		// its name that holds it.
 		"alias inside an anchor of its name that a later anchor hides": {
 			input: stringtest.LinesLF("o: &o {i: &x {a: *x}}", "z: &x {b: bad}"),
 			from:  "o", in: "x", token: "bad",
@@ -326,8 +326,8 @@ func TestPlaces_MergePaths(t *testing.T) {
 			from:  "x", in: "x", token: "bad",
 			want: []string{"@.a.b"},
 		},
-		// The merge brings in the entries of each element, so the path does
-		// not name the index.
+		// The merge brings in the entries of each element, so the path
+		// does not name the index.
 		"entry of an element of a sequence": {
 			input: "x: &x [{a: 1}, {p: bad}]\n",
 			from:  "x", in: "x", token: "bad",
@@ -343,7 +343,8 @@ func TestPlaces_MergePaths(t *testing.T) {
 			from:  "x", in: "y", token: "bad",
 			want: []string{"@.p"},
 		},
-		// The decoder reports an element that is not a mapping by its token.
+		// The decoder reports an element that is not a mapping by its
+		// token.
 		"element that is not a mapping": {
 			input: "x: &x [{a: 1}, bad]\n",
 			from:  "x", in: "x", token: "bad",

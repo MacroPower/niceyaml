@@ -59,29 +59,29 @@ import (
 // names from such a value on read as Decode[any] of its node gives them.
 // Every error below a slice, an array, or a map that decodes itself binds
 // at that value. So the names that a check of such a value or of a value
-// below it writes keep the form the check wrote.
-// An `@` base that [Rebase] puts in front of the names reads through the
-// typed value in that step too. It matches a key by its source text, as
-// a path does. The names under a `$` base read as Decode[any] of the
-// document gives them. [SelfValidateValue] keeps an `@` base of `.name`
-// and `[n]` selectors as such a path between the names of the value it
-// walks and the names of the error.
+// below it writes keep the form the check wrote. An `@` base that [Rebase]
+// puts in front of the names reads through the typed value in that step
+// too. It matches a key by its source text, as a path does. The names
+// under a `$` base read as Decode[any] of the document gives them.
+// [SelfValidateValue] keeps an `@` base of `.name` and `[n]` selectors as
+// such a path between the names of the value it walks and the names of the
+// error.
 //
 // Before a Node binds the error, [Error.Path] reports the names as an `@`
 // path. The text that [BindValue] writes shows the same names as a `$`
-// path from the value. [Rebase] puts its
-// base in front of that path, and the names then read from the value at
-// the base. A [Node.Bind] translates the names of every problem of the
-// error through one read of the document. A program that binds many errors
-// joins them first, so each mapping decodes its keys once for all of them.
+// path from the value. [Rebase] puts its base in front of that path, and
+// the names then read from the value at the base. A [Node.Bind] translates
+// the names of every problem of the error through one read of the
+// document. A program that binds many errors joins them first, so each
+// mapping decodes its keys once for all of them.
 //
 // When several keys of a mapping decode to one name, which a Source allows
 // only under [WithAllowDuplicateKeys], the names lead to the last of them,
-// whose value the decode keeps. When another key spells the
-// same text, a path cannot select the value. The binding then binds the
-// error at the position of the value, and the path names the member as the
-// decoder does. A position or a range that an option of the error sets
-// wins over that position.
+// whose value the decode keeps. When another key spells the same text, a
+// path cannot select the value. The binding then binds the error at the
+// position of the value, and the path names the member as the decoder
+// does. A position or a range that an option of the error sets wins over
+// that position.
 //
 // Names that lead past the data keep the form the caller wrote from there
 // on. The error binds where that path binds, as [SourceError.Nearest]
@@ -92,15 +92,15 @@ import (
 // A name that the content lacks deeper down binds inside the anchor, at
 // the nearest value that the content holds.
 //
-// A name can lead behind an alias that the document cannot follow, such
-// as an alias to an anchor of a document from [WithReferences]. So can a
-// name in a mapping whose `<<` merge key holds such an alias. That merge
-// key brings in the entry of the name from that document, as the paths
-// package describes. Such a name keeps its form too, and so does
-// each name below it. The error binds where that path binds. A name such
-// as 3.10 there binds where a path through the key 3.10 binds. Elsewhere,
-// a name that does not match a member but whose text a path selects, such
-// as 3.10 for the member 3.1, binds at the last value the names lead to.
+// A name can lead behind an alias that the document cannot follow, such as
+// an alias to an anchor of a document from [WithReferences]. So can a name
+// in a mapping whose `<<` merge key holds such an alias. That merge key
+// brings in the entry of the name from that document, as the paths package
+// describes. Such a name keeps its form too, and so does each name below
+// it. The error binds where that path binds. A name such as 3.10 there
+// binds where a path through the key 3.10 binds. Elsewhere, a name that
+// does not match a member but whose text a path selects, such as 3.10 for
+// the member 3.1, binds at the last value the names lead to.
 func AtData(names ...string) ErrorOption {
 	return newDataNames(names, false).option()
 }
@@ -122,8 +122,8 @@ func AtDataKey(names ...string) ErrorOption {
 	return newDataNames(names, true).option()
 }
 
-// dataNames is a location in decoded data: the names that lead to a
-// value, and whether the location is the key of the entry there.
+// dataNames is a location in decoded data: the names that lead to a value,
+// and whether the location is the key of the entry there.
 type dataNames struct {
 	// The names of decoded data, from the value the location reads from.
 	names []string
@@ -235,8 +235,8 @@ func (d *dataLocus) over(l locus) *dataLocus {
 	return &over
 }
 
-// translate returns l with the names of decoded data it holds written as
-// a `$` path that the document of b spells, and reports whether it wrote
+// translate returns l with the names of decoded data it holds written as a
+// `$` path that the document of b spells, and reports whether it wrote
 // one. The names read from the value at the base of l, as the Decode[any]
 // of that value names its data. Every translation of one bind call reads
 // the mappings through one [datapath.Index]. The path below the names
@@ -246,8 +246,8 @@ func (d *dataLocus) over(l locus) *dataLocus {
 //
 // The result is l as it is when l does not hold names, when its path is
 // ambiguous, and when b binds outside any document. It is l as it is too
-// when the base does not resolve in a document that parsed. The path of
-// l then names the data as the names do, and it binds as [AtPath] of that
+// when the base does not resolve in a document that parsed. The path of l
+// then names the data as the names do, and it binds as [AtPath] of that
 // path binds. Where the data lacks the value that such a locus names, the
 // path of a key loses its `~`, because that value does not have a key.
 func (b binder) translate(l locus) (locus, bool) {
@@ -299,13 +299,13 @@ func (b binder) translate(l locus) (locus, bool) {
 
 // unkeyed returns l, whose base does not resolve in the document of n,
 // without the `~` of a key where the data lacks the value at the base. It
-// reports whether it dropped one. The data lacks that value where the value
-// above the first selector of the base that does not resolve lacks the
-// name of that selector, as [datapath.Index.Lacks] reports. The data of a
-// document with no content is null. So it lacks every value that a name or
-// a selector of the base leads to, and only a key of the whole data keeps
-// its `~`. Where the binding cannot tell, such as behind an alias that does
-// not resolve, the result is l as it is.
+// reports whether it dropped one. The data lacks that value where the
+// value above the first selector of the base that does not resolve lacks
+// the name of that selector, as [datapath.Index.Lacks] reports. The data
+// of a document with no content is null. So it lacks every value that a
+// name or a selector of the base leads to, and only a key of the whole
+// data keeps its `~`. Where the binding cannot tell, such as behind an
+// alias that does not resolve, the result is l as it is.
 func (b binder) unkeyed(n *Node, l locus) (locus, bool) {
 	if !l.data.key {
 		return l, false
@@ -386,8 +386,8 @@ func (b binder) dataIndex(n *Node) *datapath.Index {
 // reads them from the typed value. It keeps each result. Until the walk
 // releases it, only the goroutine of the walk reads it, because each new
 // translation writes its result. After the release, it reads only those
-// results. So it does not keep the value, the walk, or the parse alive, and
-// any number of goroutines can read it.
+// results. So it does not keep the value, the walk, or the parse alive,
+// and any number of goroutines can read it.
 type typedNames struct {
 	// The walk that translates the names, or nil after the release.
 	walker *selfWalker
@@ -418,9 +418,9 @@ type typedRead struct {
 
 // translate returns l with the names of decoded data that it reads from
 // the value of t written as an `@` path from that value. Names below a
-// value that decodes itself stay names of decoded data under that path,
-// as [selfWalker.dataPath] describes. It returns any other l as it is,
-// such as one whose names read from a `$` base.
+// value that decodes itself stay names of decoded data under that path, as
+// [selfWalker.dataPath] describes. It returns any other l as it is, such
+// as one whose names read from a `$` base.
 func (t *typedNames) translate(l locus) locus {
 	if t == nil || l.data == nil || l.data.base.IsAbsolute() {
 		return l
@@ -443,8 +443,8 @@ func (t *typedNames) translate(l locus) locus {
 	return l
 }
 
-// read returns the translation of d. After the walk releases t, a
-// location that the walk did not translate stays as it is.
+// read returns the translation of d. After the walk releases t, a location
+// that the walk did not translate stays as it is.
 func (t *typedNames) read(d *dataLocus) typedRead {
 	id := dataID(d)
 	if r, ok := t.reads[id]; ok {
@@ -793,8 +793,8 @@ func (w *selfWalker) dataStep(v reflect.Value, at place, name string, spelled bo
 // struct itself wins over a field of an inline struct, as in the decode.
 // An inline map holds every entry of the mapping, including the entries
 // that fields read. The search looks in an inline map, through
-// [selfWalker.entryNamed], only after the fields of the struct and of
-// each inline struct that comes before the map in field order.
+// [selfWalker.entryNamed], only after the fields of the struct and of each
+// inline struct that comes before the map in field order.
 func (w *selfWalker) fieldNamed(v reflect.Value, at place, name string, spelled bool) (reflect.Value, place, bool) {
 	var inline []reflect.Value
 
@@ -848,8 +848,8 @@ func (w *selfWalker) fieldNamed(v reflect.Value, at place, name string, spelled 
 // entryNamed returns the value of the entry of v, a map at the place at,
 // whose key prints as name, and the place of that value. With spelled set,
 // it finds the entry whose key the document spells as name instead. The
-// place spells the key as the document does. It reports false where no
-// key or several keys match name.
+// place spells the key as the document does. It reports false where no key
+// or several keys match name.
 func (w *selfWalker) entryNamed(v reflect.Value, at place, name string, spelled bool) (reflect.Value, place, bool) {
 	idx := w.entriesOf(v, at)
 
@@ -988,13 +988,13 @@ type DataLocator struct {
 }
 
 // DataLocator creates a new [*DataLocator] for the data the Node decodes
-// to. The names it reads start at the Node, as the data from
-// [Node.Decode] does. A [Validator] thus creates one from the Node it got,
-// whatever the scope of that Node. Each path it writes starts at `$`, so
-// [Node.At] of any Node of the document resolves it.
+// to. The names it reads start at the Node, as the data from [Node.Decode]
+// does. A [Validator] thus creates one from the Node it got, whatever the
+// scope of that Node. Each path it writes starts at `$`, so [Node.At] of
+// any Node of the document resolves it.
 //
-// A document that did not parse does not decode to any data, as
-// [Node.Err] describes. Every name then leads nowhere.
+// A document that did not parse does not decode to any data, as [Node.Err]
+// describes. Every name then leads nowhere.
 func (n *Node) DataLocator() *DataLocator {
 	return &DataLocator{
 		root: n.valueNode(),
@@ -1010,12 +1010,11 @@ func (n *Node) DataLocator() *DataLocator {
 //	p, ok := loc.Path("ports", "16", "name") // $.ports.0x10.name, true
 //
 // An empty list of names leads to the whole of that data. Path reports
-// false where no path selects the value. The data might lack the value,
-// or the names might lead behind an alias that the document cannot
-// follow. Another key might also spell the text of the member, as
-// [AtData] describes. The path then names the value as AtData writes it
-// for an error, and a binding of such an error binds where AtData
-// describes.
+// false where no path selects the value. The data might lack the value, or
+// the names might lead behind an alias that the document cannot follow.
+// Another key might also spell the text of the member, as [AtData]
+// describes. The path then names the value as AtData writes it for an
+// error, and a binding of such an error binds where AtData describes.
 func (l *DataLocator) Path(names ...string) (paths.Path, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

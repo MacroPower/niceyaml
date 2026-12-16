@@ -37,7 +37,8 @@ func TestLine(t *testing.T) {
 			t.Fatal("zero value must not yield")
 		}
 
-		// The zero value does not hold a token, with or without a position.
+		// The zero value does not hold a token, with or without a
+		// position.
 		for _, tk := range []*token.Token{
 			nil,
 			{Type: token.StringType, Value: "key", Origin: "key"},
@@ -187,7 +188,8 @@ func TestLine_Tokens(t *testing.T) {
 	lines := line.NewLines(src)
 	require.Equal(t, 4, lines.Len())
 
-	// The block scalar content is a single lexer token spanning lines 1 and 2.
+	// The block scalar content is a single lexer token spanning lines 1
+	// and 2.
 	content := lines.Line(1).TokenAt(2)
 	require.NotNil(t, content)
 	assert.Equal(t, "hello\nworld", content.Value)
@@ -381,8 +383,8 @@ func TestLine_TokenSpan_Offsets(t *testing.T) {
 				}
 
 				for i, tk := range tks[:4] {
-					// The lexer token, the part of it on the line, and a copy
-					// of each find the same columns.
+					// The lexer token, the part of it on the line, and a
+					// copy of each find the same columns.
 					for _, found := range []*token.Token{tk, l.Token(i), tk.Clone(), l.Token(i).Clone()} {
 						span, ok := l.TokenSpan(found)
 						require.True(t, ok, "token %d", i)

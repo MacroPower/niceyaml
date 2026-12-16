@@ -1,4 +1,5 @@
-// Package main provides the nyaml CLI for viewing, diffing, and validating YAML files.
+// Package main provides the nyaml CLI for viewing, diffing, and validating
+// YAML files.
 //
 // Install it with go install:
 //

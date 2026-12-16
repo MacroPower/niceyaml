@@ -73,9 +73,9 @@ func main() {
 	// The budget rule applies to this call alone, so the call passes it as
 	// an option and not as a Validate method. WithValueCheck runs the rule
 	// in the step where the items validate themselves. The decode thus
-	// still calls Semla's Validate method, and the seasonal warning reaches
-	// the collector. A Validator that fails ends the decode before that
-	// step.
+	// still calls Semla's Validate method, and the seasonal warning
+	// reaches the collector. A Validator that fails ends the decode before
+	// that step.
 	budget := niceyaml.WithValueCheck(func(_ context.Context, it *item) error {
 		if it.Price > 190 {
 			return niceyaml.NewError("costs more than 190 kr", niceyaml.AtPath(paths.Current().Child("price")))
@@ -86,8 +86,8 @@ func main() {
 
 	// A call hands its warnings to the collector whether it passes or
 	// fails, and it returns only its errors. Report lists both in the
-	// order of the source, under a heading that counts each severity.
-	// When err is nil, Report returns the same warnings that Err returns.
+	// order of the source, under a heading that counts each severity. When
+	// err is nil, Report returns the same warnings that Err returns.
 	warnings = niceyaml.NewWarnings()
 	_, err = source.Decode[menu](warnings.Context(ctx), warnUnknown, budget)
 	report := warnings.Report(err)
@@ -96,8 +96,8 @@ func main() {
 	fmt.Println("\nTreat every warning as an error:")
 
 	// A program in strict mode marks each warning an error. The rows lose
-	// the "warning:" label, and the heading recounts the problems, so
-	// "1 error, 2 warnings" reads "3 errors".
+	// the "warning:" label, and the heading recounts the problems, so "1
+	// error, 2 warnings" reads "3 errors".
 	lipgloss.Println(p.PrintError(niceyaml.AsErrors(report)))
 
 	fmt.Println("\nList each problem with its severity:")
@@ -136,8 +136,8 @@ func (i item) Validate() error {
 			niceyaml.AtPath(paths.Current().Child("price"))))
 	}
 
-	// NewWarning takes the options of NewError, so a warning carries a path
-	// that reads from the item.
+	// NewWarning takes the options of NewError, so a warning carries a
+	// path that reads from the item.
 	if slices.Contains(i.Tags, "seasonal") && i.Until == "" {
 		problems = append(problems, niceyaml.NewWarning("a seasonal item without until stays on the menu all year",
 			niceyaml.AtPath(paths.Current().Child("tags"))))

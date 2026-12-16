@@ -156,9 +156,9 @@ func ExampleFieldKey() {
 		Server Server `yaml:"server"`
 	}
 
-	// The closure returns the `@` path of the field that names reach
-	// from t, one Go field name for each struct along the way. It asks
-	// FieldKey for the key that the document holds.
+	// The closure returns the `@` path of the field that names reach from
+	// t, one Go field name for each struct along the way. It asks FieldKey
+	// for the key that the document holds.
 	pathOf := func(t reflect.Type, names ...string) paths.Path {
 		p := paths.Current()
 

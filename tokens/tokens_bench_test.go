@@ -11,8 +11,8 @@ import (
 )
 
 func BenchmarkTokenize(b *testing.B) {
-	// Each source repeats unit 100, 1000, or 10000 times between head
-	// and tail.
+	// Each source repeats unit 100, 1000, or 10000 times between head and
+	// tail.
 	benchmarks := []struct {
 		name string
 		head string
@@ -59,8 +59,8 @@ func BenchmarkTokenize(b *testing.B) {
 			tail: stringtest.LinesLF("x}"),
 		},
 		// Each unit is a line that holds a tab alone, after a plain
-		// scalar. The lexer looks ahead at each tab for the next line
-		// with text, which ends the scalar.
+		// scalar. The lexer looks ahead at each tab for the next line with
+		// text, which ends the scalar.
 		{
 			name: "TabLinesAfterPlain",
 			head: stringtest.LinesLF("a: x"),

@@ -17,15 +17,15 @@ var (
 	//   - An empty pattern, or one whose braces expand only to empty
 	//     patterns.
 	//   - A pattern whose syntax does not parse.
-	//   - A pattern whose braces expand to more patterns, or take more work
-	//     to expand, than the limits of brace expansion allow.
+	//   - A pattern whose braces expand to more patterns, or take more
+	//     work to expand, than the limits of brace expansion allow.
 	//   - A pattern that keeps a ".." after a glob element such as "*",
 	//     which cannot match any cleaned path.
 	ErrInvalidPattern = filepaths.ErrInvalidPattern
 
 	// ErrUnresolvedBase reports a [FilePath] matcher whose base directory
-	// does not resolve to an absolute path, so the matcher cannot decide. In
-	// a process without a working directory, a relative base does not
+	// does not resolve to an absolute path, so the matcher cannot decide.
+	// In a process without a working directory, a relative base does not
 	// resolve to an absolute path. Pass [WithBaseDir] an absolute path to
 	// avoid it.
 	ErrUnresolvedBase = errors.New("file path pattern base directory does not resolve")
@@ -59,8 +59,8 @@ type filePathConfig struct {
 // A relative dir resolves against the working directory when [FilePath]
 // runs. A ".." in dir steps up from the directory that a symbolic link
 // before it leads to, as [niceyaml.NewSourceFromFile] describes for the
-// file path that it sets. When a caller passes WithBaseDir more than
-// once, the last one wins.
+// file path that it sets. When a caller passes WithBaseDir more than once,
+// the last one wins.
 //
 // WithBaseDir panics if dir is empty.
 func WithBaseDir(dir string) FilePathOption {
@@ -76,8 +76,8 @@ func WithBaseDir(dir string) FilePathOption {
 // filePathMatcher matches documents by file path glob pattern.
 type filePathMatcher struct {
 	// The baseErr field holds the error from the resolution of the base
-	// directory to an absolute path. Match reports it only when it needs the
-	// directory.
+	// directory to an absolute path. Match reports it only when it needs
+	// the directory.
 	baseErr error
 	// The baseDir field holds the base directory as an absolute path.
 	baseDir string
@@ -114,27 +114,26 @@ type filePathMatcher struct {
 // document that NewSourceFromFS read from "configs/app.yaml".
 //
 // [niceyaml.NewSourceFromFile] sets an absolute file path. Match tests a
-// relative pattern against the path that leads to that file from the
-// base directory, and never against the absolute path as written. Under
-// the base "/repo", "configs/*.yaml" matches "/repo/configs/app.yaml",
-// whether the caller spelled the file "configs/app.yaml" or
+// relative pattern against the path that leads to that file from the base
+// directory, and never against the absolute path as written. Under the
+// base "/repo", "configs/*.yaml" matches "/repo/configs/app.yaml", whether
+// the caller spelled the file "configs/app.yaml" or
 // "configs/sub/../app.yaml". There "**/k8s/*.yaml" matches
 // "/repo/deploy/k8s/app.yaml" and does not match "/other/k8s/app.yaml".
 //
 // When a ".." in the path of the file follows a symbolic link,
 // NewSourceFromFile sets a file path with the links of its prefix
 // resolved, as it describes. A relative pattern matches that path only
-// when the base directory spells the same prefix. So when the base
-// reaches its directory through a link, such a file path leaves the
-// base, even for a file under it. To match such a file, pass
-// [WithBaseDir] a base with its links resolved, or set the file path
-// with [niceyaml.WithFilePath].
+// when the base directory spells the same prefix. So when the base reaches
+// its directory through a link, such a file path leaves the base, even for
+// a file under it. To match such a file, pass [WithBaseDir] a base with
+// its links resolved, or set the file path with [niceyaml.WithFilePath].
 //
 // Wildcards match names and never match a "..", and "**" is one of them.
 // So a relative pattern reaches a file outside the base only through the
 // ".." elements that it writes, and "../shared/*.yaml" matches
-// "/shared/app.yaml" under the base "/repo". Match compares the two
-// paths as text and does not follow symbolic links.
+// "/shared/app.yaml" under the base "/repo". Match compares the two paths
+// as text and does not follow symbolic links.
 //
 // A rooted pattern opens with "/" and matches an absolute file path as
 // written, whatever the base directory is. Write a pattern for any
@@ -144,8 +143,8 @@ type filePathMatcher struct {
 // rooted and a relative alternative, as in "{/etc/app,configs}/*.yaml",
 // each alternative follows its own rule.
 //
-// The base directory is the working directory at the time FilePath runs.
-// A later change of directory does not move it.
+// The base directory is the working directory at the time FilePath runs. A
+// later change of directory does not move it.
 // [go.jacobcolvin.com/niceyaml/schema.File] fixes a relative path at the
 // same moment, so a pattern and the schema that
 // [go.jacobcolvin.com/niceyaml/schema.When] pairs with it resolve against
@@ -154,21 +153,21 @@ type filePathMatcher struct {
 // patterns belong to the root of a project.
 //
 // In a process without a working directory, a relative base does not
-// resolve to an absolute path. Match then reports [ErrUnresolvedBase]
-// when it tests an absolute file path against a relative pattern. A
-// rooted pattern and a relative file path do not need the base.
+// resolve to an absolute path. Match then reports [ErrUnresolvedBase] when
+// it tests an absolute file path against a relative pattern. A rooted
+// pattern and a relative file path do not need the base.
 //
 // FilePath also returns [ErrInvalidPattern] for an empty pattern, because
 // such a pattern does not match any path and silently disables the
-// [Matcher]. The same goes for a pattern such as "{,}" whose braces
-// expand only to empty patterns.
+// [Matcher]. The same goes for a pattern such as "{,}" whose braces expand
+// only to empty patterns.
 //
 // FilePath returns [ErrInvalidPattern] for a pattern that keeps a ".."
 // after a glob element, as in "configs/*/../x.yaml", because a cleaned
 // path holds a ".." only at its start. A ".." after "**" stays valid when
-// only ".." and "**" elements come before it in a relative pattern. A
-// "**" can match zero directories, so "**/../x.yaml" matches "../x.yaml".
-// But FilePath returns [ErrInvalidPattern] for a rooted pattern such as
+// only ".." and "**" elements come before it in a relative pattern. A "**"
+// can match zero directories, so "**/../x.yaml" matches "../x.yaml". But
+// FilePath returns [ErrInvalidPattern] for a rooted pattern such as
 // "/**/../x.yaml", and for one with a name before the "**", such as
 // "a/**/../x.yaml".
 //
@@ -176,8 +175,8 @@ type filePathMatcher struct {
 // through [Describer]. That description is the reason that
 // [go.jacobcolvin.com/niceyaml/schema.When] gives when it declines. It
 // holds the pattern as written, with its braces. The base directory does
-// not appear, but an absolute pattern names its own directory.
-// [Described] words a pattern that the reader must not see.
+// not appear, but an absolute pattern names its own directory. [Described]
+// words a pattern that the reader must not see.
 func FilePath(pattern string, opts ...FilePathOption) (Matcher, error) {
 	p, err := filepaths.NewPattern(pattern)
 	if err != nil {
@@ -203,9 +202,9 @@ func FilePath(pattern string, opts ...FilePathOption) (Matcher, error) {
 //
 //	matcher.MustFilePath("**/k8s/*.yaml")
 //
-// Package-level variables initialize before main runs. A MustFilePath
-// call in one takes the directory that the program started in as its
-// base, unless [WithBaseDir] names another.
+// Package-level variables initialize before main runs. A MustFilePath call
+// in one takes the directory that the program started in as its base,
+// unless [WithBaseDir] names another.
 func MustFilePath(pattern string, opts ...FilePathOption) Matcher {
 	m, err := FilePath(pattern, opts...)
 	if err != nil {

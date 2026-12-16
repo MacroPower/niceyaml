@@ -236,16 +236,16 @@ func TestFinder_Find(t *testing.T) {
 			opts:   []finder.Option{finder.WithFold(noSpace)},
 			want:   position.Ranges{yamltest.LineRange(0, 0, 13)},
 		},
-		// The fold maps only the lowercase "a", so the search "A" reaches it
-		// as "a" only when case folding runs first.
+		// The fold maps only the lowercase "a", so the search "A" reaches
+		// it as "a" only when case folding runs first.
 		"fold receives the case-folded character": {
 			input:  "k: b",
 			search: "A",
 			opts:   []finder.Option{finder.WithFold(strings.NewReplacer("a", "b").Replace)},
 			want:   position.Ranges{yamltest.LineRange(0, 3, 4)},
 		},
-		// Case folding expands "ß" to "ss", and the fold receives that whole
-		// expansion as one character.
+		// Case folding expands "ß" to "ss", and the fold receives that
+		// whole expansion as one character.
 		"fold receives the expansion of one character": {
 			input:  "x: ß",
 			search: "z",
@@ -399,8 +399,9 @@ func TestFinder_Find(t *testing.T) {
 			search: "e",
 			want:   position.Ranges{yamltest.LineRange(0, 1, 2), yamltest.LineRange(0, 9, 10)},
 		},
-		// The loaded text reads every line ending as "\n", so a search string
-		// copied out of a CRLF file, line ending included, still matches.
+		// The loaded text reads every line ending as "\n", so a search
+		// string copied out of a CRLF file, line ending included, still
+		// matches.
 		"CRLF source - CRLF search": {
 			input:  stringtest.LinesCRLF("a: 1", "b: 2"),
 			search: "1\r\nb",
@@ -417,10 +418,11 @@ func TestFinder_Find(t *testing.T) {
 			input:  "key: value\n",
 			search: "\u0301",
 		},
-		// The accent is a combining mark that belongs to the "e" before it, and
-		// the default folds drop it. A match ending at that "e" covers the accent,
-		// as a match ending inside an expansion covers the whole character, so
-		// the highlight ends where the next character begins.
+		// The accent is a combining mark that belongs to the "e" before
+		// it, and the default folds drop it. A match ending at that "e"
+		// covers the accent, as a match ending inside an expansion covers
+		// the whole character, so the highlight ends where the next
+		// character begins.
 		"match ending at a dropped combining mark": {
 			input:  "k: cafe\u0301x\n",
 			search: "caf\u00e9",
@@ -431,9 +433,9 @@ func TestFinder_Find(t *testing.T) {
 			search: "ex",
 			want:   position.Ranges{yamltest.LineRange(0, 6, 9)},
 		},
-		// Title casing would produce "Abc" for a whole string but "ABC" rune
-		// by rune. Both sides go through the fold the same way, so the
-		// search still finds the text.
+		// Title casing would produce "Abc" for a whole string but "ABC"
+		// rune by rune. Both sides go through the fold the same way, so
+		// the search still finds the text.
 		"context-sensitive fold - lowercase search": {
 			input:  "k: abc\n",
 			search: "abc",
@@ -447,8 +449,9 @@ func TestFinder_Find(t *testing.T) {
 			want:   position.Ranges{yamltest.LineRange(0, 3, 6)},
 		},
 		// Case folding turns one source rune into two folded chars, so a
-		// one-char needle could match twice inside it and report the same range
-		// twice. Only the match that begins at the source rune counts.
+		// one-char needle could match twice inside it and report the same
+		// range twice. Only the match that begins at the source rune
+		// counts.
 		"needle inside an expansion matches once": {
 			input:  "x: ß",
 			search: "s",
@@ -478,8 +481,8 @@ func TestFinder_Find(t *testing.T) {
 			search: "ss",
 			want:   position.Ranges{yamltest.LineRange(0, 3, 4), yamltest.LineRange(0, 6, 7)},
 		},
-		// A stray continuation byte must not match inside a multi-byte rune and
-		// then report the position of an unrelated rune.
+		// A stray continuation byte must not match inside a multi-byte
+		// rune and then report the position of an unrelated rune.
 		"continuation byte with exact matching": {
 			input:  "x: a\u00e9",
 			search: "\xa9",

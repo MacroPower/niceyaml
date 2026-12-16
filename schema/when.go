@@ -9,8 +9,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/matcher"
 )
 
-// guarded applies a [Resolver] only to documents that a
-// [matcher.Matcher] accepts.
+// guarded applies a [Resolver] only to documents that a [matcher.Matcher]
+// accepts.
 type guarded struct {
 	matcher  matcher.Matcher
 	resolver Resolver
@@ -26,8 +26,8 @@ type guarded struct {
 // r into an error, so the panic reaches the caller of the lookup, as
 // [Registry.Lookup] describes.
 //
-// When pairs a [Ref], which applies to every document, with a matcher
-// that decides which documents the Ref applies to:
+// When pairs a [Ref], which applies to every document, with a matcher that
+// decides which documents the Ref applies to:
 //
 //	kindPath := paths.Doc().Child("kind")
 //	reg := schema.NewRegistry(schema.WithResolvers(schema.When(
@@ -40,8 +40,8 @@ type guarded struct {
 // guard.
 //
 // When r is a [*Registry], or a guard around one, a release such as
-// [Registry.Purge] on the registry that holds the guard reaches r too,
-// as [Registry.Resolve] describes.
+// [Registry.Purge] on the registry that holds the guard reaches r too, as
+// [Registry.Resolve] describes.
 //
 // # Reasons
 //
@@ -49,12 +49,11 @@ type guarded struct {
 // [matcher.Describer], gives that description as the reason of each
 // decline. When every resolver declines a document, the error of the
 // lookup then lists a line such as `applies only when $.kind is
-// "Deployment"`. Each matcher of
-// [go.jacobcolvin.com/niceyaml/matcher] describes itself, except
-// [matcher.Func], and [matcher.Described] gives any matcher a
-// description. When reads the description of m as it builds the guard,
-// not for each document. A matcher without a description declines with
-// a bare [ErrNoMatch], and the error lists no line for it.
+// "Deployment"`. Each matcher of [go.jacobcolvin.com/niceyaml/matcher]
+// describes itself, except [matcher.Func], and [matcher.Described] gives
+// any matcher a description. When reads the description of m as it builds
+// the guard, not for each document. A matcher without a description
+// declines with a bare [ErrNoMatch], and the error lists no line for it.
 //
 // A registry with many guards lists one line for each. A table of kinds
 // reads better as one [ResolverFunc] that declines with the kind that it
@@ -98,8 +97,8 @@ func (g *guarded) Resolve(ctx context.Context, doc *niceyaml.Node) (Ref, error) 
 	return g.resolver.Resolve(ctx, doc)
 }
 
-// release implements releaser, so a release of the registry that holds
-// the guard reaches a registry that the guard holds.
+// release implements releaser, so a release of the registry that holds the
+// guard reaches a registry that the guard holds.
 func (g *guarded) release(rel func(*Registry), seen map[*Registry]struct{}) {
 	if n, ok := g.resolver.(releaser); ok {
 		n.release(rel, seen)

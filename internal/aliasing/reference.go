@@ -10,16 +10,15 @@ import (
 )
 
 // ReferenceWeights keeps what the alias limit weighs for the anchors of
-// reference documents, such as those of
-// niceyaml.WithReferences. A document resolves an alias against its
-// reference documents when it does not define an anchor of that name
-// before the alias. [CheckDecode] and [CheckDecodeText] weigh such an
-// alias by the weight of its name.
+// reference documents, such as those of niceyaml.WithReferences. A
+// document resolves an alias against its reference documents when it does
+// not define an anchor of that name before the alias. [CheckDecode] and
+// [CheckDecodeText] weigh such an alias by the weight of its name.
 //
 // The weight of a name holds what one alias of the name repeats, in nodes
-// for each way that the decoder reads it. An
-// alias under a reference anchor reads the reference documents by name
-// too, so the weight of the anchor holds the weight of that name.
+// for each way that the decoder reads it. An alias under a reference
+// anchor reads the reference documents by name too, so the weight of the
+// anchor holds the weight of that name.
 //
 // The decoder also reads the anchor itself, once for each document whose
 // aliases reach it. The weight holds what that read adds, with the anchors
@@ -45,15 +44,15 @@ import (
 // closes a loop of names therefore weighs [aliaslimit.CountCap], and a
 // document whose aliases reach the loop is past the limit.
 //
-// A decode ends at a loop of one name, whatever its target. In
-// `&m {k: *m}`, the alias is a value inside a collection of the anchor,
-// and an item of a sequence reads the same way. A decode into any or into
-// a Go type takes such an alias as null, a recursive Go type included. A
-// `<<` merge of the anchor does the same, and a decode into a type that
-// reads text writes the alias out as null. Where the alias is the value
-// of a `<<` merge key inside the anchor of its own name, as in
-// `&m {<<: *m}`, the decode fails with an error that says the merge key
-// loops back to its own anchor, in one file too.
+// A decode ends at a loop of one name, whatever its target. In `&m {k:
+// *m}`, the alias is a value inside a collection of the anchor, and an
+// item of a sequence reads the same way. A decode into any or into a Go
+// type takes such an alias as null, a recursive Go type included. A `<<`
+// merge of the anchor does the same, and a decode into a type that reads
+// text writes the alias out as null. Where the alias is the value of a
+// `<<` merge key inside the anchor of its own name, as in `&m {<<: *m}`,
+// the decode fails with an error that says the merge key loops back to its
+// own anchor, in one file too.
 //
 // Where the anchor holds the alias itself, as `&e !t *e` does, a decode
 // takes the alias as null too. A decode of that anchor into a Go map,
@@ -65,22 +64,22 @@ import (
 // that reaches the loop is past the limit for every reader.
 //
 // A decode into any also ends at a loop of more names. It takes an alias
-// as null where it is still reading the anchor of the alias. With x and
-// y, a decode of an alias to x takes the alias *x inside y as null. With
-// `&a {b: &b {k: *a}, c: *b}`, the anchor b of the loop lies inside the
-// anchor a. A decode of an alias to a takes the alias *a under b as
-// null. A decode of an alias to b reads a through the alias *a under b,
-// and it takes the alias *b under a as null. The weights hold one
-// verdict for each of these loops too.
+// as null where it is still reading the anchor of the alias. With x and y,
+// a decode of an alias to x takes the alias *x inside y as null. With `&a
+// {b: &b {k: *a}, c: *b}`, the anchor b of the loop lies inside the anchor
+// a. A decode of an alias to a takes the alias *a under b as null. A
+// decode of an alias to b reads a through the alias *a under b, and it
+// takes the alias *b under a as null. The weights hold one verdict for
+// each of these loops too.
 //
 // The weights depend on the reference documents alone, so every document
 // that reads those documents shares them, and a ReferenceWeights weighs
 // each name once. It also keeps what it found under each anchor. The
 // weight of a name whose anchor lies around that anchor takes what it
 // kept. It does not read the nodes under the inner anchor again. A
-// ReferenceWeights thus reads each node of the reference documents a
-// fixed number of times, however deep the anchors nest and however the
-// anchors reach each other.
+// ReferenceWeights thus reads each node of the reference documents a fixed
+// number of times, however deep the anchors nest and however the anchors
+// reach each other.
 //
 // A ReferenceWeights is safe for concurrent use. A nil ReferenceWeights
 // does not hold any anchors.
@@ -131,17 +130,17 @@ func NewReferenceWeights(
 	}
 }
 
-// refAnchor is an anchor of a reference document with what one walk of
-// its value found. The walk stops at each anchor inside the value,
-// because the refAnchor of that anchor holds what lies under it. Each
-// node under an anchor thus belongs to the walk of one anchor, however
-// deep the anchors nest. A refAnchor does not change after
-// [ReferenceWeights.read] returns it.
+// refAnchor is an anchor of a reference document with what one walk of its
+// value found. The walk stops at each anchor inside the value, because the
+// refAnchor of that anchor holds what lies under it. Each node under an
+// anchor thus belongs to the walk of one anchor, however deep the anchors
+// nest. A refAnchor does not change after [ReferenceWeights.read] returns
+// it.
 type refAnchor struct {
 	anchor *ast.AnchorNode
 	// The aliases and the anchors under anchor and outside every anchor
-	// inside it, in document order. An alias appears at the first alias
-	// of its name among them.
+	// inside it, in document order. An alias appears at the first alias of
+	// its name among them.
 	items []refItem
 }
 
@@ -198,12 +197,12 @@ func (r *ReferenceWeights) read(anchor *ast.AnchorNode) *refAnchor {
 	return a
 }
 
-// refWeight is what the anchor that the reference documents hold for
-// one name weighs, as [ReferenceWeights] describes.
+// refWeight is what the anchor that the reference documents hold for one
+// name weighs, as [ReferenceWeights] describes.
 type refWeight struct {
 	// The anchor that the reference documents hold for the name. The
-	// decoder reads the anchors that its aliases name before it reads
-	// that anchor.
+	// decoder reads the anchors that its aliases name before it reads that
+	// anchor.
 	read *refAnchor
 	// The nodes that one alias of the name repeats in each read mode.
 	sizes [readModes]int
@@ -271,12 +270,12 @@ func (r *ReferenceWeights) weight(name string) *refWeight {
 
 // lookup returns a function that returns the weight of a name, as
 // [ReferenceWeights.weight] does. The check of a document calls the
-// function at every alias that reads the reference documents. The
-// function keeps each weight that it has returned, so it takes the lock
-// of r one time for each name. The checks of many documents can read one
+// function at every alias that reads the reference documents. The function
+// keeps each weight that it has returned, so it takes the lock of r one
+// time for each name. The checks of many documents can read one
 // ReferenceWeights at the same time. A lock at every alias makes each of
-// those checks wait for the others. Only one goroutine at a time can
-// call the function.
+// those checks wait for the others. Only one goroutine at a time can call
+// the function.
 func (r *ReferenceWeights) lookup() func(name string) *refWeight {
 	known := map[string]*refWeight{}
 
@@ -325,14 +324,13 @@ func (r *ReferenceWeights) begin(name string) *weighing {
 	return w
 }
 
-// nextRead returns the next name that an alias under the anchor of w
-// reads and that a call has neither weighed nor opened. It reports false
-// after the last such name. A call has then weighed or opened every name
-// that an alias under the anchor reads. Every alias under the anchor
-// reads the anchor of its name, an alias inside another anchor of its own
-// name too. An alias inside the anchor that its own name reads finds that
-// name open while a call weighs the anchor. Such an alias closes a loop of
-// one name.
+// nextRead returns the next name that an alias under the anchor of w reads
+// and that a call has neither weighed nor opened. It reports false after
+// the last such name. A call has then weighed or opened every name that an
+// alias under the anchor reads. Every alias under the anchor reads the
+// anchor of its name, an alias inside another anchor of its own name too.
+// An alias inside the anchor that its own name reads finds that name open
+// while a call weighs the anchor. Such an alias closes a loop of one name.
 //
 // The calls list the items of each anchor one time, whatever name reaches
 // the anchor. The listed count of an anchor holds how many of its items a
@@ -340,10 +338,10 @@ func (r *ReferenceWeights) begin(name string) *weighing {
 // alias. So the lists read each alias of the reference documents once,
 // however many anchors lie around the alias.
 //
-// Another name on the stack can be in the middle of the list of an
-// anchor under the anchor of w. The last listed item of such an anchor is
-// the alias whose name is open, or an anchor inside that is in the middle
-// of its list. The call goes on with those lists from where they stand.
+// Another name on the stack can be in the middle of the list of an anchor
+// under the anchor of w. The last listed item of such an anchor is the
+// alias whose name is open, or an anchor inside that is in the middle of
+// its list. The call goes on with those lists from where they stand.
 func (r *ReferenceWeights) nextRead(w *weighing) (string, bool) {
 	for {
 		if len(w.path) == 0 {
@@ -417,8 +415,8 @@ func (r *ReferenceWeights) finish(w *weighing) *refWeight {
 	return weight
 }
 
-// weighed returns the weight of name for a counter that reads an anchor
-// of a name that [ReferenceWeights.finish] weighs. A call has weighed or
+// weighed returns the weight of name for a counter that reads an anchor of
+// a name that [ReferenceWeights.finish] weighs. A call has weighed or
 // opened every name that an alias under such an anchor reads. It returns
 // nil for a name without an anchor. It returns [loopWeight] for a name
 // without a weight, which is open, so its alias closes a loop of names.
@@ -434,21 +432,21 @@ func (r *ReferenceWeights) weighed(name string) *refWeight {
 // each anchor of the reference documents. A counter reads the nodes under
 // an anchor one time for each way that it reads the anchor. Where the
 // anchor lies inside other anchors, the counters of those anchors take
-// what it found. The counts thus read each node of the reference
-// documents a fixed number of times, however deep the anchors nest.
+// what it found. The counts thus read each node of the reference documents
+// a fixed number of times, however deep the anchors nest.
 //
-// A counter can read an alias of an open name under an anchor, and it
-// then keeps [loopWeight] as a part of what it found. The open name lies
-// on a loop of names, so the weight that it gets counts the same nodes
-// as loopWeight. A later counter that takes the result
-// thus gets what it counts for the anchor itself.
+// A counter can read an alias of an open name under an anchor, and it then
+// keeps [loopWeight] as a part of what it found. The open name lies on a
+// loop of names, so the weight that it gets counts the same nodes as
+// loopWeight. A later counter that takes the result thus gets what it
+// counts for the anchor itself.
 type anchorCounts struct {
 	counts map[anchorCount]counted
 }
 
-// anchorCount names one way that a counter reads an anchor. The fields
-// are the arguments of [treeCounter.count], and together they form the
-// key of the counts of [anchorCounts].
+// anchorCount names one way that a counter reads an anchor. The fields are
+// the arguments of [treeCounter.count], and together they form the key of
+// the counts of [anchorCounts].
 //
 //nolint:unused // The fields tell the keys of the map apart.
 type anchorCount struct {
@@ -469,8 +467,8 @@ type counted struct {
 // anchor of a reference document, without what the read of the anchor
 // itself adds. Holder is the tag right above the anchor where a tag comes
 // before the anchor, or nil. The alias then reads the tag too. So
-// contentWeight weighs holder in the way that the count of an alias in
-// its own document weighs the content of its anchor.
+// contentWeight weighs holder in the way that the count of an alias in its
+// own document weighs the content of its anchor.
 func (c *treeCounter) contentWeight(read *refAnchor, holder *ast.TagNode) *refWeight {
 	var (
 		node    ast.Node = read.anchor

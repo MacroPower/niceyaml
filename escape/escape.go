@@ -5,9 +5,9 @@ import "strings"
 // The C0 control characters run from nul through us, the C1 control
 // characters from pad through apc, and del is the delete character. The
 // Unicode Control Pictures for the C0 controls start at nulPicture, and
-// delPicture is the picture for del. The C1 controls do not have
-// pictures, so replacementCharacter stands in for each of them, and for
-// each byte that is not valid UTF-8.
+// delPicture is the picture for del. The C1 controls do not have pictures,
+// so replacementCharacter stands in for each of them, and for each byte
+// that is not valid UTF-8.
 //
 // The explicit bidirectional embeddings and overrides run from lre through
 // rlo, and the bidirectional isolates from lri through pdi. Neither group
@@ -29,8 +29,8 @@ const (
 )
 
 // TabWidth is the number of spaces [Tabs] puts in place of a tab. It is
-// the default tab width of a lipgloss style. A renderer that lays its
-// text out with such a style thus draws a tab as Tabs does.
+// the default tab width of a lipgloss style. A renderer that lays its text
+// out with such a style thus draws a tab as Tabs does.
 const TabWidth = 4
 
 // Control returns s with each control character replaced by one visible
@@ -39,8 +39,8 @@ const TabWidth = 4
 //   - A C0 control, U+0000 through U+001F, becomes its Unicode Control
 //     Picture, U+2400 through U+241F.
 //   - DEL, U+007F, becomes its picture, U+2421.
-//   - A C1 control, U+0080 through U+009F, does not have a picture, so
-//     it becomes the replacement character, U+FFFD.
+//   - A C1 control, U+0080 through U+009F, does not have a picture, so it
+//     becomes the replacement character, U+FFFD.
 //   - An explicit bidirectional embedding or override, U+202A through
 //     U+202E, or a bidirectional isolate, U+2066 through U+2069, becomes
 //     U+FFFD too.
@@ -53,11 +53,11 @@ const TabWidth = 4
 //
 // A display that applies the Unicode bidirectional algorithm reorders the
 // runes of a row at an embedding, override, or isolate. Text that a
-// program did not write can thus make a name or a key read as another,
-// so Control replaces those runes. It leaves the implicit direction marks
-// U+200E, U+200F, and U+061C as they are, because right-to-left text
-// needs them. A mark can move the digits and punctuation next to it. It
-// never reorders the letters of left-to-right text.
+// program did not write can thus make a name or a key read as another, so
+// Control replaces those runes. It leaves the implicit direction marks
+// U+200E, U+200F, and U+061C as they are, because right-to-left text needs
+// them. A mark can move the digits and punctuation next to it. It never
+// reorders the letters of left-to-right text.
 //
 // Control leaves every other rune as it is. Among them are the other
 // Unicode format characters, such as U+200B, and the line and paragraph
@@ -86,8 +86,8 @@ func Control(s string) string {
 	return sb.String()
 }
 
-// Rows is like [Control], but it keeps each line feed in s as a line
-// break and replaces the control characters of the rows between them.
+// Rows is like [Control], but it keeps each line feed in s as a line break
+// and replaces the control characters of the rows between them.
 //
 // For example, "\x1b[31m\nred" becomes "␛[31m\nred".
 func Rows(s string) string {
@@ -99,10 +99,10 @@ func Rows(s string) string {
 	return strings.Join(rows, "\n")
 }
 
-// Tabs replaces each tab in s with [TabWidth] spaces, as a lipgloss
-// style does, and leaves every other rune of s as it is. A tab takes
-// that width wherever it falls, so a text reads the same after a prefix
-// of any width, such as the name of a source.
+// Tabs replaces each tab in s with [TabWidth] spaces, as a lipgloss style
+// does, and leaves every other rune of s as it is. A tab takes that width
+// wherever it falls, so a text reads the same after a prefix of any width,
+// such as the name of a source.
 //
 // For example, "ab\tc" becomes "ab    c".
 func Tabs(s string) string {
@@ -110,21 +110,21 @@ func Tabs(s string) string {
 }
 
 // Message is like [Rows], but it formats s as the text of a message, such
-// as the message of an error. A tab in a message aligns the text after
-// it, so Message replaces each tab as [Tabs] does.
-// [go.jacobcolvin.com/niceyaml.FormatError] draws each message of its
-// tree this way.
+// as the message of an error. A tab in a message aligns the text after it,
+// so Message replaces each tab as [Tabs] does.
+// [go.jacobcolvin.com/niceyaml.FormatError] draws each message of its tree
+// this way.
 //
-// For example, "did you mean this?\n\tvalidate" becomes
-// "did you mean this?\n    validate".
+// For example, "did you mean this?\n\tvalidate" becomes "did you mean
+// this?\n    validate".
 func Message(s string) string {
 	return Rows(Tabs(s))
 }
 
 // Line is like [Control], but it formats s as one line of text, such as
 // the name of a source or a message on a row of its own. It first replaces
-// each tab as [Tabs] does. [*go.jacobcolvin.com/niceyaml.SourceError] draws
-// the name of its source this way.
+// each tab as [Tabs] does. [*go.jacobcolvin.com/niceyaml.SourceError]
+// draws the name of its source this way.
 //
 // For example, "a\tb\n" becomes "a    b␊".
 func Line(s string) string {

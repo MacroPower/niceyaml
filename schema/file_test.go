@@ -41,7 +41,8 @@ func TestFile(t *testing.T) {
 	t.Run("missing file", func(t *testing.T) {
 		t.Parallel()
 
-		// Resolve names the file without touching it, and only Load reads it.
+		// Resolve names the file without touching it, and only Load reads
+		// it.
 		url, _, err := load(t, schema.File("/nonexistent/path/schema.json"))
 		assert.Equal(t, "file:///nonexistent/path/schema.json", url)
 		require.ErrorIs(t, err, os.ErrNotExist)
@@ -72,7 +73,8 @@ func TestFile(t *testing.T) {
 		}
 
 		// The null device reads as empty, but a device such as /dev/zero
-		// never ends, so the loader refuses every file that is not regular.
+		// never ends, so the loader refuses every file that is not
+		// regular.
 		_, data, err := load(t, schema.File(os.DevNull))
 		requireLoadError(t, err, fs.ErrInvalid)
 		assert.Nil(t, data)
@@ -91,8 +93,8 @@ func TestFile(t *testing.T) {
 // linkedSchemas returns a temporary directory in which the symlink link
 // leads to real/sub, and the directory with its links resolved. The
 // schemas real/schema.json and real/sub/x.json accept a string, and the
-// schema.json beside link accepts an integer. It skips the test where
-// the OS makes no symlink, and on Windows, which drops a ".." as text.
+// schema.json beside link accepts an integer. It skips the test where the
+// OS makes no symlink, and on Windows, which drops a ".." as text.
 func linkedSchemas(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -278,8 +280,8 @@ func TestFile_URL(t *testing.T) {
 			want: "file:///C:/schemas/config.json",
 		},
 		// Off Windows, /C: is an ordinary directory at the root, and a
-		// different file from the drive path C:/schemas/config.json, so the
-		// two must not share a cache entry.
+		// different file from the drive path C:/schemas/config.json, so
+		// the two must not share a cache entry.
 		"rooted directory named like a drive": {
 			path: "/C:/schemas/config.json",
 			want: "file:///C%3A/schemas/config.json",
@@ -302,8 +304,8 @@ func TestFile_URL(t *testing.T) {
 func TestFile_RelativePath(t *testing.T) {
 	t.Parallel()
 
-	// A relative path names the same schema as the absolute path it resolves
-	// to against the working directory.
+	// A relative path names the same schema as the absolute path it
+	// resolves to against the working directory.
 	wd, err := os.Getwd()
 	require.NoError(t, err)
 
@@ -357,10 +359,10 @@ func TestFile_HashInName(t *testing.T) {
 }
 
 // File has no working directory to make a relative path absolute against
-// once the directory is gone, and it builds a Ref all the same. A
-// registry under WithFS reads the path as written, so the Ref loads
-// there and nowhere else. The test removes the process's working
-// directory, so it does not run in parallel.
+// once the directory is gone, and it builds a Ref all the same. A registry
+// under WithFS reads the path as written, so the Ref loads there and
+// nowhere else. The test removes the process's working directory, so it
+// does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestFile_NoWorkingDirectory(t *testing.T) {
@@ -433,7 +435,8 @@ func TestFile_NoWorkingDirectory(t *testing.T) {
 
 	//nolint:paralleltest // See above.
 	t.Run("a relative path never takes the schema of the path under the root", func(t *testing.T) {
-		// The two Refs share a key, and only the absolute one names a file.
+		// The two Refs share a key, and only the absolute one names a
+		// file.
 		rooted := loading(fileURL(t, "/schemas/root.json"), []byte(`{"type": "object"}`), nil)
 
 		reg := schema.NewRegistry()

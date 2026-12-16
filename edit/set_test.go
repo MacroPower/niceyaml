@@ -161,17 +161,17 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: \"x\ty\"\nb: 2\n",
 		},
 		"value after a value after a tab after an anchor": {
-			// Go-yaml's lexer reads the anchor "x1" on an empty value, so it
-			// does not find the anchor that b aliases. The check reads the
-			// text as YAML does.
+			// Go-yaml's lexer reads the anchor "x1" on an empty value, so
+			// it does not find the anchor that b aliases. The check reads
+			// the text as YAML does.
 			before: "a: &x\t1\nb: *x\nc: 1\n",
 			path:   paths.Doc().Child("c"),
 			value:  2,
 			want:   "a: &x\t1\nb: *x\nc: 2\n",
 		},
 		"value after a plain value with a tab inside it": {
-			// Go-yaml's lexer drops the tab from the value. The check reads
-			// the text as YAML does.
+			// Go-yaml's lexer drops the tab from the value. The check
+			// reads the text as YAML does.
 			before: "a: b\tc\nb: 1\n",
 			path:   paths.Doc().Child("b"),
 			value:  2,
@@ -186,16 +186,16 @@ func TestNode_Set(t *testing.T) {
 			want:   "{\tb: 2, c: 4}\n",
 		},
 		"value after a quoted key with a tab before its colon": {
-			// Go-yaml's lexer refuses the ":" after the tab. The check reads
-			// the text as YAML does.
+			// Go-yaml's lexer refuses the ":" after the tab. The check
+			// reads the text as YAML does.
 			before: "\"a\"\t: 1\nb: 2\n",
 			path:   paths.Doc().Child("b"),
 			value:  3,
 			want:   "\"a\"\t: 1\nb: 3\n",
 		},
 		"value after a flow sequence key with a tab before its colon": {
-			// Go-yaml's lexer refuses the ":" after the tab. The check reads
-			// the text as YAML does.
+			// Go-yaml's lexer refuses the ":" after the tab. The check
+			// reads the text as YAML does.
 			before: "{[a]\t: 1, b: 2}\n",
 			path:   paths.Doc().Child("b"),
 			value:  3,
@@ -208,8 +208,8 @@ func TestNode_Set(t *testing.T) {
 			want:   "m:\n  x: {{a: b}\t: 1}\n  b: 3\n",
 		},
 		"value after an explicit key without a value in a flow sequence": {
-			// Go-yaml's parser refuses the explicit key without a value. The
-			// check reads the text as YAML does.
+			// Go-yaml's parser refuses the explicit key without a value.
+			// The check reads the text as YAML does.
 			before: "a: [? x]\nb: 1\n",
 			path:   paths.Doc().Child("b"),
 			value:  2,
@@ -230,24 +230,26 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: !!map &x\n  k: w\nb: *x\n",
 		},
 		"mapping with a map tag before its anchor and a comment after them": {
-			// The Set keeps the anchor and the line comment, as it keeps them
-			// after "&x !!map", and drops the tag, as it drops any tag.
+			// The Set keeps the anchor and the line comment, as it keeps
+			// them after "&x !!map", and drops the tag, as it drops any
+			// tag.
 			before: "a: !!map &x # old\n  k: v\nb: *x\n",
 			path:   paths.Doc().Child("a"),
 			value:  map[string]int{"z": 1},
 			want:   "a: &x # old\n  z: 1\nb: *x\n",
 		},
 		"anchored value after a tab after its anchor": {
-			// The Set replaces the tab and 1, as it replaces a space and 1.
+			// The Set replaces the tab and 1, as it replaces a space
+			// and 1.
 			before: "a: &x\t1\nb: *x\n",
 			path:   paths.Doc().Child("a"),
 			value:  2,
 			want:   "a: &x 2\nb: *x\n",
 		},
 		"value after an anchor after a tab after a tag": {
-			// Go-yaml's lexer reads the tab and the anchor into the tag, so
-			// it does not find the anchor that b aliases. The check reads the
-			// text as YAML does.
+			// Go-yaml's lexer reads the tab and the anchor into the tag,
+			// so it does not find the anchor that b aliases. The check
+			// reads the text as YAML does.
 			before: "a: !t\t&x 1\nb: *x\nc: 1\n",
 			path:   paths.Doc().Child("c"),
 			value:  2,
@@ -261,9 +263,9 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: !!str\t|\n  x\nb: 2\n",
 		},
 		"value after a tag directive whose words tabs separate": {
-			// Go-yaml's lexer reads the directive as one unknown word, so it
-			// drops the directive and reads a as the integer 0. The check
-			// reads the text as YAML does.
+			// Go-yaml's lexer reads the directive as one unknown word, so
+			// it drops the directive and reads a as the integer 0. The
+			// check reads the text as YAML does.
 			before: "%TAG\t!!\ttag:example.com,2000:app/\n---\na: !!int 1 - 3\nb: 1\n",
 			path:   paths.Doc().Child("b"),
 			value:  2,
@@ -287,8 +289,9 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: 6\nb: 1\n",
 		},
 		"value after a double-quoted scalar of two lines with a tab on its first line": {
-			// The text after the tab on its line makes go-yaml's lexer skip
-			// the line break after the closing quote on the next line.
+			// The text after the tab on its line makes go-yaml's lexer
+			// skip the line break after the closing quote on the next
+			// line.
 			before: "a: \"x\tz\n  y\"\nb: 1\n",
 			path:   paths.Doc().Child("b"),
 			value:  2,
@@ -296,24 +299,24 @@ func TestNode_Set(t *testing.T) {
 		},
 		"string of several lines at the end of a document before a comment line deeper than its text": {
 			// The comment line above the next "---" belongs to the next
-			// document, so the new entry goes above it. The lines of the block
-			// scalar go one space past the comment line.
+			// document, so the new entry goes above it. The lines of the
+			// block scalar go one space past the comment line.
 			before: stringtest.LinesLF("a:", "  b: 1", "    # d", "---", "y: 3"),
 			path:   paths.MustParse("$.a.c"),
 			value:  "x\n",
 			want:   stringtest.LinesLF("a:", "  b: 1", "  c: |", "     x"),
 		},
 		"string of several lines in place of the last value of a document before a comment line deeper than its text": {
-			// The lines of the block scalar go one space past the comment line
-			// of the next document, as at the end of a file.
+			// The lines of the block scalar go one space past the comment
+			// line of the next document, as at the end of a file.
 			before: stringtest.LinesLF("a: 1", "    # d", "---", "y: 3"),
 			path:   paths.Doc().Child("a"),
 			value:  "x\n",
 			want:   stringtest.LinesLF("a: |", "     x"),
 		},
 		"string of several lines in a new last item before a comment line of the next document deeper than its text": {
-			// The lines of the block scalar go one space past the comment line
-			// of the next document.
+			// The lines of the block scalar go one space past the comment
+			// line of the next document.
 			before: stringtest.LinesLF("s:", "  - 1", "      # d", "---", "y: 3"),
 			path:   paths.MustParse("$.s[1]"),
 			value:  "x\n",
@@ -327,8 +330,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: |+", "  q", ""),
 		},
 		"string with a line of spaces": {
-			// A block scalar reads the spaces of a line of spaces alone past
-			// its indent, so the line keeps them.
+			// A block scalar reads the spaces of a line of spaces alone
+			// past its indent, so the line keeps them.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  "a\n \nb\n",
@@ -365,16 +368,16 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: |\r\n  a\r\n   \r\n  b\r\nb: 2\r\n",
 		},
 		"string with a line of spaces before a comment line that its lines go past": {
-			// The lines go one space past the comment line, the line of spaces
-			// too, so the comment line stays out of the scalar.
+			// The lines go one space past the comment line, the line of
+			// spaces too, so the comment line stays out of the scalar.
 			before: stringtest.LinesLF("a: 1", "   # d", "b: 2"),
 			path:   paths.Doc().Child("a"),
 			value:  "a\n \nb\n",
 			want:   stringtest.LinesLF("a: |", "    a", "     ", "    b", "   # d", "b: 2"),
 		},
 		"value of a key without a value in a flow mapping": {
-			// Control: the value goes after a ":" that the Set writes right
-			// after the key.
+			// Control: the value goes after a ":" that the Set writes
+			// right after the key.
 			before: "{a, b: 1}\n",
 			path:   paths.Doc().Child("a"),
 			value:  "v",
@@ -387,33 +390,33 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:1: $.'k\\n': cafe.jacobcolvin.com/v1 sets $.z, which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it",
 		},
 		"key that a lookup through a merge key finds in an entry with an explicit key": {
-			// The lookup of p meets the merge key and the explicit key at one
-			// step, and the explicit key comes first in the text.
+			// The lookup of p meets the merge key and the explicit key at
+			// one step, and the explicit key comes first in the text.
 			before: stringtest.LinesLF("p0: &x0", "  ? p", "  : {k: 1}", "<<: [*x0, *x0]"),
 			path:   paths.MustParse("$.p.z"),
 			value:  1,
 			err:    "test.yaml:2:3: $.p0.p: cafe.jacobcolvin.com/v1 sets $.p.z, which reaches an entry with an explicit key",
 		},
 		"key below a scalar that an alias of an explicit key reads from the value of a merge key": {
-			// The path fails at the scalar 2. The step of r3 meets the explicit
-			// key and the value of the merge key through the alias, and the
-			// merge key comes first in the text.
+			// The path fails at the scalar 2. The step of r3 meets the
+			// explicit key and the value of the merge key through the
+			// alias, and the merge key comes first in the text.
 			before: stringtest.LinesLF("<<: &x0 {b: 2}", "? r3", ": *x0"),
 			path:   paths.MustParse("$.r3.b.z"),
 			value:  1,
 			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.r3.b.z, which goes through a merge key whose value has an anchor",
 		},
 		"key below an explicit key that a later step looks up through a merge key": {
-			// Control: the step of r1 meets the explicit key before the step
-			// of c looks c up through the merge key.
+			// Control: the step of r1 meets the explicit key before the
+			// step of c looks c up through the merge key.
 			before: stringtest.LinesLF("r0: &x0", "  <<: {c: {a: 2}}", "? r1", ": *x0"),
 			path:   paths.MustParse("$.r1.c.z"),
 			value:  1,
 			err:    "test.yaml:3:1: $.r1: cafe.jacobcolvin.com/v1 sets $.r1.c.z, which reaches an entry with an explicit key",
 		},
 		"key that an explicit merge key brings in": {
-			// The explicit "<<" key is a merge key, so the path reaches the
-			// entry that it brings in.
+			// The explicit "<<" key is a merge key, so the path reaches
+			// the entry that it brings in.
 			before: stringtest.LinesLF("s: &s {a: 1}", "m:", "  ? <<", "  : *s", "  b: 2"),
 			path:   paths.MustParse("$.m.a"),
 			value:  3,
@@ -511,8 +514,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("m:", "  x:", "    a: !GetAZs", "  nk: 9"),
 		},
 		"new key after a block scalar that ends with a line of spaces, in a text without a final newline": {
-			// The new key gives the line of spaces a line break, which changes
-			// the string of the scalar.
+			// The new key gives the line of spaces a line break, which
+			// changes the string of the scalar.
 			before: stringtest.JoinLF("a: |+", "  x", "", "   "),
 			path:   paths.Doc().Child("b"),
 			value:  1,
@@ -535,23 +538,24 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "x: |+", "", "z: 1"),
 		},
 		"new key after a block scalar with keep chomping that holds an empty line alone, with CRLF": {
-			// A control: go-yaml's parser reads a key after such a scalar in
-			// a text with "\r\n" line breaks.
+			// A control: go-yaml's parser reads a key after such a scalar
+			// in a text with "\r\n" line breaks.
 			before: stringtest.LinesCRLF("a: 1", "x: |+", ""),
 			path:   paths.Doc().Child("z"),
 			value:  1,
 			want:   stringtest.LinesCRLF("a: 1", "x: |+", "", "z: 1"),
 		},
 		"literal scalar with \"\\r\\n\" lines that a marshaler writes": {
-			// The encoder writes the string of the block, so the block takes
-			// the line breaks of the document.
+			// The encoder writes the string of the block, so the block
+			// takes the line breaks of the document.
 			before: "a: 1\r\n",
 			path:   paths.Doc().Child("a"),
 			value:  yamlMarshaler("|\r\n  p\r\n  q\r\n"),
 			want:   stringtest.LinesCRLF("a: |", "  p", "  q"),
 		},
 		"folded scalar with \"\\r\\n\" lines that a marshaler writes in a mapping": {
-			// The encoder writes the string of the block as a literal block.
+			// The encoder writes the string of the block as a literal
+			// block.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  yamlMarshaler("x: >\r\n  p\r\n  q\r\n"),
@@ -569,8 +573,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"literal scalar with an indentation indicator that a marshaler writes in a block sequence in a flow mapping": {
 			// The encoder writes the block sequence in flow style and the
-			// string of the block in double quotes, without the indentation
-			// indicator.
+			// string of the block in double quotes, without the
+			// indentation indicator.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value: struct {
@@ -613,8 +617,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "z:", `  "-1E+3": 1`),
 		},
 		"block scalar of the user whose last line ends with a space under strip chomping": {
-			// The spaces at the end of the last line belong to the scalar, so
-			// the new value replaces them.
+			// The spaces at the end of the last line belong to the scalar,
+			// so the new value replaces them.
 			before: stringtest.LinesLF("a: |-", "  x ", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  "z",
@@ -737,8 +741,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a:", "  x:y: 1.0"),
 		},
 		"mapping with a key that holds a colon in flow style": {
-			// Go-yaml's flow encoder quotes the key, which go-yaml reads as a
-			// key and a value otherwise.
+			// Go-yaml's flow encoder quotes the key, which go-yaml reads
+			// as a key and a value otherwise.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  map[string]any{"x:y": 1.0},
@@ -765,32 +769,32 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: 1\nx: 2001-12-14T21:59:43.1Z\n",
 		},
 		"time in a new entry of a flow mapping": {
-			// A time.Time is not a Go string, so its flow text is the text of
-			// the encoder too.
+			// A time.Time is not a Go string, so its flow text is the text
+			// of the encoder too.
 			before: "a: {b: 1}\n",
 			path:   paths.MustParse("$.a.x"),
 			value:  time.Date(2001, 12, 14, 21, 59, 43, 1e8, time.UTC),
 			want:   "a: {b: 1, x: 2001-12-14T21:59:43.1Z}\n",
 		},
 		"mapping of a time and a string in a new item of a flow sequence": {
-			// The string takes the text of go-yaml's flow encoder, and the time
-			// keeps the text of the encoder.
+			// The string takes the text of go-yaml's flow encoder, and the
+			// time keeps the text of the encoder.
 			before: "a: [1]\n",
 			path:   paths.MustParse("$.a[1]"),
 			value:  map[string]any{"t": time.Date(2001, 12, 14, 21, 59, 43, 1e8, time.UTC), "s": "x:y"},
 			want:   "a: [1, {s: \"x:y\", t: 2001-12-14T21:59:43.1Z}]\n",
 		},
 		"string that reads as a time": {
-			// Go-yaml's encoder quotes a Go string that a decode would read as
-			// a timestamp.
+			// Go-yaml's encoder quotes a Go string that a decode would
+			// read as a timestamp.
 			before: "a: {b: 1}\n",
 			path:   paths.MustParse("$.a.x"),
 			value:  "2001-12-14T21:59:43.1Z",
 			want:   "a: {b: 1, x: \"2001-12-14T21:59:43.1Z\"}\n",
 		},
 		"map that holds itself": {
-			// Go-yaml's encoder would write the map without end, so the Set
-			// fails before the encoder runs.
+			// Go-yaml's encoder would write the map without end, so the
+			// Set fails before the encoder runs.
 			before: stringtest.LinesLF("a: 1", "b: x # c"),
 			path:   paths.Doc().Child("b"),
 			value:  selfMap(),
@@ -821,8 +825,8 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:1: $.a: cafe.jacobcolvin.com/v1 cannot write the value of $.a.z.y: it refers to itself",
 		},
 		"marshaler that returns a map that holds itself": {
-			// The check calls the marshaler and reads the map that it returns,
-			// which go-yaml's encoder would write without end.
+			// The check calls the marshaler and reads the map that it
+			// returns, which go-yaml's encoder would write without end.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  valueMarshaler{selfMap()},
@@ -881,8 +885,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b:", "  - 1", "  - x"),
 		},
 		"nil pointer with a marshaler": {
-			// Go-yaml's encoder writes a nil pointer as null without a call of
-			// its marshaler.
+			// Go-yaml's encoder writes a nil pointer as null without a
+			// call of its marshaler.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  (*copyMarshaler)(nil),
@@ -914,7 +918,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", `b: "*zz"`),
 		},
 		"YAML marshaler that writes an alias of an anchor that its text lacks": {
-			// The program wrote the alias, so the problem is not the document's.
+			// The program wrote the alias, so the problem is not the
+			// document's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("*zz"),
@@ -927,7 +932,8 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the alias *zz, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes text that the parser of niceyaml refuses": {
-			// The refusal is the engine's, whether YAML allows the text or not.
+			// The refusal is the engine's, whether YAML allows the text or
+			// not.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: ["),
@@ -937,7 +943,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a flow mapping that opens with a comma": {
 			// Go-yaml's parser reads {a: 1}, but the parser of niceyaml
-			// refuses the text, so the message names the parser of niceyaml.
+			// refuses the text, so the message names the parser of
+			// niceyaml.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("{, a: 1}"),
@@ -946,9 +953,9 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that writes a tab in the indent of the last line of a block scalar": {
-			// Go-yaml drops a tab that ends the input and reads {a: "x\n"},
-			// but the tokenizer of niceyaml refuses the tab, so the message
-			// names the tokenizer of niceyaml.
+			// Go-yaml drops a tab that ends the input and reads {a:
+			// "x\n"}, but the tokenizer of niceyaml refuses the tab, so
+			// the message names the tokenizer of niceyaml.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: |\n  x\n\t"),
@@ -995,7 +1002,8 @@ func TestNode_Set(t *testing.T) {
 				"and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes a mapping that repeats a key": {
-			// YAML does not allow the text, so the problem is the marshaler's.
+			// YAML does not allow the text, so the problem is the
+			// marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: 1\na: 2\n"),
@@ -1003,8 +1011,8 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a mapping that repeats the key a, which YAML does not allow",
 		},
 		"YAML marshaler that writes a sequence entry on the line of a tag": {
-			// Go-yaml's parser takes the text, but YAML does not allow it, so
-			// the problem is the marshaler's.
+			// Go-yaml's parser takes the text, but YAML does not allow it,
+			// so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!t - 1\n"),
@@ -1012,9 +1020,9 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" on the line of a tag at 1:4 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a repeated key and a sequence entry on the line of a tag": {
-			// The tokenizer refuses the "-" after the tag, so the parse fails
-			// at that invalid token, also after the repeated key. YAML allows
-			// neither, so the problem is the marshaler's.
+			// The tokenizer refuses the "-" after the tag, so the parse
+			// fails at that invalid token, also after the repeated key.
+			// YAML allows neither, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: 1\na: 2\nb: !t - 1\n"),
@@ -1022,8 +1030,8 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" on the line of a tag at 3:7 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a sequence entry in a flow collection": {
-			// Go-yaml's parser takes the text, but YAML does not allow it, so
-			// the problem is the marshaler's.
+			// Go-yaml's parser takes the text, but YAML does not allow it,
+			// so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("{x: - 1}\n"),
@@ -1031,9 +1039,9 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" in a flow collection at 1:5 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a dash on a key line below a value of a flow mapping": {
-			// The tokenizer cuts the "-" out of the plain scalar at the line
-			// of the key and refuses it. YAML does not allow it, so the
-			// problem is the marshaler's.
+			// The tokenizer cuts the "-" out of the plain scalar at the
+			// line of the key and refuses it. YAML does not allow it, so
+			// the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("{a: b", " - c: d}")),
@@ -1041,8 +1049,8 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" in a flow collection at 2:2 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a dash before a flow indicator": {
-			// Go-yaml's parser reads the string "-", but YAML does not allow
-			// the text, so the problem is the marshaler's.
+			// Go-yaml's parser reads the string "-", but YAML does not
+			// allow the text, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("{x: [1, -]}\n"),
@@ -1050,8 +1058,8 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" before a flow indicator at 1:9 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a malformed verbatim tag": {
-			// Go-yaml's parser reads the local tag "!<a", but YAML does not
-			// allow the text, so the problem is the marshaler's.
+			// Go-yaml's parser reads the local tag "!<a", but YAML does
+			// not allow the text, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!<a b"),
@@ -1059,8 +1067,8 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a malformed tag shorthand": {
-			// Go-yaml's parser reads the local tag "!e!café", but YAML does
-			// not allow a rune of the suffix, so the problem is the
+			// Go-yaml's parser reads the local tag "!e!café", but YAML
+			// does not allow a rune of the suffix, so the problem is the
 			// marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1069,8 +1077,8 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a brace in a tag": {
-			// Go-yaml's parser refuses the "{" in the tag, and YAML does not
-			// allow it either, so the problem is the marshaler's.
+			// Go-yaml's parser refuses the "{" in the tag, and YAML does
+			// not allow it either, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!a{b v"),
@@ -1085,8 +1093,8 @@ func TestNode_Set(t *testing.T) {
 				"marshaler of *ast.TagNode writes a malformed tag at 1:1 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a malformed verbatim tag in a flow sequence": {
-			// Go-yaml's parser refuses the text, and YAML does not allow it
-			// either, so the problem is the marshaler's.
+			// Go-yaml's parser refuses the text, and YAML does not allow
+			// it either, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[!<a>x, y]"),
@@ -1094,8 +1102,8 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a malformed tag at 1:2 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a question mark before a flow indicator": {
-			// Go-yaml's parser reads the string "?", but YAML does not allow
-			// the text, so the problem is the marshaler's.
+			// Go-yaml's parser reads the string "?", but YAML does not
+			// allow the text, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("{x: [1, ?]}\n"),
@@ -1103,8 +1111,8 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "?" before a flow indicator at 1:9 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a flow indicator in a plain scalar of a flow sequence": {
-			// Go-yaml's parser reads the string "b}", but YAML does not allow
-			// the text, so the problem is the marshaler's.
+			// Go-yaml's parser reads the string "b}", but YAML does not
+			// allow the text, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[a, b}]\n"),
@@ -1113,8 +1121,8 @@ func TestNode_Set(t *testing.T) {
 				"at 1:5 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a flow indicator in the name of an anchor": {
-			// Go-yaml's parser reads [1, 1], but YAML does not allow the text,
-			// so the problem is the marshaler's.
+			// Go-yaml's parser reads [1, 1], but YAML does not allow the
+			// text, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[&x} 1, *x}]\n"),
@@ -1134,8 +1142,8 @@ func TestNode_Set(t *testing.T) {
 				"at 1:5 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a block scalar in a flow sequence that go-yaml refuses": {
-			// Go-yaml's parser refuses the text at its second line, but the
-			// block scalar already breaks YAML, so the problem is the
+			// Go-yaml's parser refuses the text at its second line, but
+			// the block scalar already breaks YAML, so the problem is the
 			// marshaler's and not the engine's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1145,9 +1153,9 @@ func TestNode_Set(t *testing.T) {
 				"at 1:7 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a flow indicator in the name of an anchor that go-yaml refuses": {
-			// Go-yaml's parser refuses the "]" after the name "x}", but the
-			// name already breaks YAML, so the problem is the marshaler's
-			// and not the engine's.
+			// Go-yaml's parser refuses the "]" after the name "x}", but
+			// the name already breaks YAML, so the problem is the
+			// marshaler's and not the engine's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[&x}]\n"),
@@ -1175,8 +1183,8 @@ func TestNode_Set(t *testing.T) {
 				"explicit key, and cafe does not write explicit keys",
 		},
 		"YAML marshaler that writes a sequence entry after a key in a flow sequence": {
-			// Go-yaml's parser refuses the "-", and so does the finder. YAML
-			// does not allow it, so the problem is the marshaler's.
+			// Go-yaml's parser refuses the "-", and so does the finder.
+			// YAML does not allow it, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[x: - 1]\n"),
@@ -1184,8 +1192,8 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" in a flow collection at 1:5 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a sequence entry after an anchor in a flow sequence": {
-			// Go-yaml's parser refuses the "-", and so does the finder. YAML
-			// does not allow it, so the problem is the marshaler's.
+			// Go-yaml's parser refuses the "-", and so does the finder.
+			// YAML does not allow it, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("[&x - 1]\n"),
@@ -1193,8 +1201,8 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "-" on the line of an anchor at 1:5 of that YAML, which YAML does not allow`,
 		},
 		"YAML marshaler that writes a sequence entry on the line of an anchor": {
-			// Go-yaml's parser refuses the "-", and so does the finder. YAML
-			// does not allow it, so the problem is the marshaler's.
+			// Go-yaml's parser refuses the "-", and so does the finder.
+			// YAML does not allow it, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: &x - 1\n"),
@@ -1210,8 +1218,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: {x: y - z}"),
 		},
 		"YAML marshaler that writes a key on a line that continues a value of a flow mapping": {
-			// Go-yaml's parser reads {x: "y z: w"}, but YAML ends the value at
-			// the ":" of z, so the problem is the marshaler's.
+			// Go-yaml's parser reads {x: "y z: w"}, but YAML ends the
+			// value at the ":" of z, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("{x: y", "    z: w}")),
@@ -1220,9 +1228,9 @@ func TestNode_Set(t *testing.T) {
 				"at 2:5 of that YAML",
 		},
 		"YAML marshaler that writes a key on two lines of a flow sequence": {
-			// Go-yaml's parser reads a pair of the key "x y", but YAML does
-			// not take a key on two lines in a flow sequence, so the problem
-			// is the marshaler's.
+			// Go-yaml's parser reads a pair of the key "x y", but YAML
+			// does not take a key on two lines in a flow sequence, so the
+			// problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[x", " y: z]")),
@@ -1230,8 +1238,8 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or ']' must be specified " +
 				"at 2:2 of that YAML",
 		},
-		// YAML does not let the plain value of a flow mapping entry or of a
-		// pair in a flow sequence hold a key, so the problem is the
+		// YAML does not let the plain value of a flow mapping entry or of
+		// a pair in a flow sequence hold a key, so the problem is the
 		// marshaler's.
 		"YAML marshaler that writes a key in the value of a flow mapping entry": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
@@ -1306,8 +1314,8 @@ func TestNode_Set(t *testing.T) {
 				"an implicit key at 1:5 of that YAML",
 		},
 		// YAML holds one key in a single pair of a flow sequence, so the
-		// parser refuses the second key of each of these texts. The problem
-		// is the marshaler's.
+		// parser refuses the second key of each of these texts. The
+		// problem is the marshaler's.
 		"YAML marshaler that writes a key below a plain value of a single pair in a flow sequence": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1349,8 +1357,8 @@ func TestNode_Set(t *testing.T) {
 				"at 2:3 of that YAML",
 		},
 		"YAML marshaler that writes a key on a line that continues a value of a flow mapping with a comment": {
-			// The comment does not cause the refusal, so the problem is still
-			// the marshaler's.
+			// The comment does not cause the refusal, so the problem is
+			// still the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("{x: y", "    z: w} # c")),
@@ -1358,10 +1366,10 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes YAML that YAML does not allow: ',' or '}' must be specified " +
 				"at 2:5 of that YAML",
 		},
-		// A comment ends a plain scalar, and YAML does not fold the next line
-		// into a quoted scalar, a flow collection, or an alias. So an entry
-		// on the next line of each of these texts follows a whole node
-		// without a ",", and the problem is the marshaler's.
+		// A comment ends a plain scalar, and YAML does not fold the next
+		// line into a quoted scalar, a flow collection, or an alias. So an
+		// entry on the next line of each of these texts follows a whole
+		// node without a ",", and the problem is the marshaler's.
 		"YAML marshaler that writes a key below a commented entry of a flow sequence": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1519,9 +1527,9 @@ func TestNode_Set(t *testing.T) {
 				"at 2:2 of that YAML",
 		},
 		"YAML marshaler that writes a scalar at the start of a line below a plain value of a single pair in a flow sequence": {
-			// Control: YAML folds c into the plain scalar and reads
-			// [{a: b c}], and so does the parse of the YAML, so the Set fails
-			// at the pair.
+			// Control: YAML folds c into the plain scalar and reads [{a: b
+			// c}], and so does the parse of the YAML, so the Set fails at
+			// the pair.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[a: b", "c]")),
@@ -1733,9 +1741,9 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: !!str |", "  foo"),
 		},
 		"YAML marshaler that writes a line right of a key below a block scalar": {
-			// Control: YAML refuses the text, but the check does not tell a
-			// block scalar that the scanner ends too early from one that YAML
-			// ends, so the refusal is the engine's.
+			// Control: YAML refuses the text, but the check does not tell
+			// a block scalar that the scanner ends too early from one that
+			// YAML ends, so the refusal is the engine's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("a: |", "  q", " c")),
@@ -1770,8 +1778,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: [x y]"),
 		},
 		"YAML marshaler that writes an explicit key on two lines of a flow sequence": {
-			// YAML reads [{"x y": null}], and so does the parse of the YAML,
-			// so the Set fails at the explicit key.
+			// YAML reads [{"x y": null}], and so does the parse of the
+			// YAML, so the Set fails at the explicit key.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[? x", " y]")),
@@ -1779,9 +1787,9 @@ func TestNode_Set(t *testing.T) {
 				"and cafe does not write explicit keys",
 		},
 		"YAML marshaler that writes a dash line at the indent of the key of a flow mapping": {
-			// Go-yaml's parser reads {y: [z]} after the explicit key, but YAML
-			// does not fold a line at the indent of x into the key, so the
-			// problem is the marshaler's.
+			// Go-yaml's parser reads {y: [z]} after the explicit key, but
+			// YAML does not fold a line at the indent of x into the key,
+			// so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("x: {? y", "- z}")),
@@ -1798,8 +1806,8 @@ func TestNode_Set(t *testing.T) {
 				"of the block node of the collection at 2:1 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a line of a quoted scalar at the indent of its key": {
-			// Go-yaml's parser reads {x: "y z"}, but YAML reads each line of
-			// the scalar past the indent of x, so the problem is the
+			// Go-yaml's parser reads {x: "y z"}, but YAML reads each line
+			// of the scalar past the indent of x, so the problem is the
 			// marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1820,8 +1828,8 @@ func TestNode_Set(t *testing.T) {
 				"which YAML does not allow",
 		},
 		"YAML marshaler that writes a block scalar header at the indent of its key": {
-			// Go-yaml's parser reads {x: "y\n"}, but YAML indents the block
-			// scalar past the indent of x, so the problem is the
+			// Go-yaml's parser reads {x: "y\n"}, but YAML indents the
+			// block scalar past the indent of x, so the problem is the
 			// marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
@@ -1831,9 +1839,9 @@ func TestNode_Set(t *testing.T) {
 				"of the block node of the scalar at 2:1 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a plain key of a flow sequence below its anchor": {
-			// Go-yaml's parser reads [{a: b}], but YAML keeps the anchor of an
-			// implicit key of a flow sequence on the line of the key, so the
-			// problem is the marshaler's.
+			// Go-yaml's parser reads [{a: b}], but YAML keeps the anchor
+			// of an implicit key of a flow sequence on the line of the
+			// key, so the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[&x", " a: b]")),
@@ -1850,8 +1858,8 @@ func TestNode_Set(t *testing.T) {
 				"at 2:2 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a plain key of a flow sequence below its anchor and a comment": {
-			// The refusal names the problem of the marshaler before the check
-			// of the comments.
+			// The refusal names the problem of the marshaler before the
+			// check of the comments.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[&x # c", " a: b]")),
@@ -1868,9 +1876,9 @@ func TestNode_Set(t *testing.T) {
 				"at 2:3 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a block scalar with a leading blank line past its content": {
-			// Go-yaml's parser reads "\nfoo\n". YAML refuses a leading blank
-			// line with more spaces than the first content line, so the
-			// problem is the marshaler's.
+			// Go-yaml's parser reads "\nfoo\n". YAML refuses a leading
+			// blank line with more spaces than the first content line, so
+			// the problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("|", "   ", "  foo")),
@@ -1888,8 +1896,8 @@ func TestNode_Set(t *testing.T) {
 				"first content line at 4:3 of that YAML, which YAML does not allow",
 		},
 		"YAML marshaler that writes a block scalar with a leading blank line that go-yaml refuses": {
-			// Go-yaml's parser refuses this text too, and the problem is still
-			// the marshaler's.
+			// Go-yaml's parser refuses this text too, and the problem is
+			// still the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("|", "    ", "  foo")),
@@ -1905,21 +1913,21 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: |", "  ", "  foo"),
 		},
 		"YAML marshaler that writes a block scalar with a leading tab line short of its content": {
-			// YAML takes the indent from the tab line and reads "\t\n foo\n",
-			// and so does the Set. Go-yaml's lexer takes the indent from the
-			// next line and reads "\t\nfoo\n".
+			// YAML takes the indent from the tab line and reads "\t\n
+			// foo\n", and so does the Set. Go-yaml's lexer takes the
+			// indent from the next line and reads "\t\nfoo\n".
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("|", " \t", "  foo")),
 			want:   stringtest.LinesLF("a: 1", `b: "\t\n foo\n"`),
 		},
-		// YAML keeps an implicit key of a flow collection and its ":" on one
-		// line, outside the key of a flow mapping entry, so the problem of each
-		// of these texts is the marshaler's.
+		// YAML keeps an implicit key of a flow collection and its ":" on
+		// one line, outside the key of a flow mapping entry, so the
+		// problem of each of these texts is the marshaler's.
 		"YAML marshaler that writes a string key of a flow sequence above its colon": {
-			// Go-yaml's parser refuses the key too. YAML keeps an implicit key of
-			// a flow sequence and its ":" on one line, so the problem is the
-			// marshaler's.
+			// Go-yaml's parser refuses the key too. YAML keeps an implicit
+			// key of a flow sequence and its ":" on one line, so the
+			// problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[a", ": b]")),
@@ -1928,9 +1936,9 @@ func TestNode_Set(t *testing.T) {
 				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes a number key of a flow sequence above its colon": {
-			// Go-yaml's parser reads [{1: b}], but YAML keeps an implicit key of a
-			// flow sequence and its ":" on one line, so the problem is the
-			// marshaler's.
+			// Go-yaml's parser reads [{1: b}], but YAML keeps an implicit
+			// key of a flow sequence and its ":" on one line, so the
+			// problem is the marshaler's.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[1", ": b]")),
@@ -1995,8 +2003,8 @@ func TestNode_Set(t *testing.T) {
 				"map key definition includes an implicit line break at 1:2 of that YAML",
 		},
 		"YAML marshaler that writes a commented number key of a flow sequence above its colon": {
-			// The refusal names the problem of the marshaler before the check of the
-			// comments.
+			// The refusal names the problem of the marshaler before the
+			// check of the comments.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("[1 # c", ": b]")),
@@ -2145,18 +2153,19 @@ func TestNode_Set(t *testing.T) {
 				"',' or ']' must be specified at 2:4 of that YAML",
 		},
 		"YAML marshaler that writes a tab that opens a line of a flow mapping": {
-			// Control: YAML drops the tab from the plain scalar, but go-yaml
-			// reads it into the scalar. The encoder reads the YAML of a
-			// marshaler with the scanner of internal/yamlscan, which drops
-			// the tab with the indent of the folded line, as YAML does.
+			// Control: YAML drops the tab from the plain scalar, but
+			// go-yaml reads it into the scalar. The encoder reads the YAML
+			// of a marshaler with the scanner of internal/yamlscan, which
+			// drops the tab with the indent of the folded line, as YAML
+			// does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("{x: y", " \tz}")),
 			want:   stringtest.LinesLF("a: 1", "b: {x: y z}"),
 		},
 		"YAML marshaler that writes a float key and a string key of one text": {
-			// The parser reads the keys apart, as a decode does, so the Set
-			// refuses the key 1.0, which reads as 1.
+			// The parser reads the keys apart, as a decode does, so the
+			// Set refuses the key 1.0, which reads as 1.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("1.0: a\n\"1.0\": b\n"),
@@ -2164,16 +2173,16 @@ func TestNode_Set(t *testing.T) {
 				"reads as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML",
 		},
 		"YAML marshaler that writes an alias key": {
-			// The encoder writes "*a : 1", and the Set fails with the anchor
-			// in the YAML of the marshaler.
+			// The encoder writes "*a : 1", and the Set fails with the
+			// anchor in the YAML of the marshaler.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("n:\n  x: &a k\n  *a : 1\n  z: 2\n"),
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &a, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes a tagged alias inside its own anchor": {
-			// Go-yaml's decoder reads a value without end there, which the merge
-			// key of the YAML of the marshaler explains.
+			// Go-yaml's decoder reads a value without end there, which the
+			// merge key of the YAML of the marshaler explains.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("k0:\n  <<: &a !!str *a\n"),
@@ -2200,7 +2209,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a block scalar with keep chomping at its end": {
 			// The encoder writes the string of the block as it writes a Go
-			// string, so the block keeps the blank line that the string holds.
+			// string, so the block keeps the blank line that the string
+			// holds.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("a: |+\n  x\n\n"),
@@ -2208,8 +2218,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"YAML marshaler that writes a block scalar without text before a blank line and an indented comment line": {
 			// The encoder writes the empty string of the block in double
-			// quotes, so the comment line that indents past the key stays a
-			// comment.
+			// quotes, so the comment line that indents past the key stays
+			// a comment.
 			before: stringtest.LinesLF("a: 1", "", "  # c", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  yamlMarshaler("|\n"),
@@ -2284,23 +2294,24 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: !!str 'x'"),
 		},
 		"YAML marshaler that writes a core tag alone before a line break": {
-			// The YAML holds an empty string under the tag, which the engine
-			// writes in quotes, as go-yaml and YAML read it.
+			// The YAML holds an empty string under the tag, which the
+			// engine writes in quotes, as go-yaml and YAML read it.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!!str\n"),
 			want:   stringtest.LinesLF("a: 1", "b: !!str ''"),
 		},
 		"YAML marshaler that writes a core tag on a plain scalar": {
-			// Go-yaml's decoder reads the string 1 under the tag, as YAML does.
+			// Go-yaml's decoder reads the string 1 under the tag, as YAML
+			// does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!!str 1"),
 			want:   stringtest.LinesLF("a: 1", "b: !!str 1"),
 		},
 		"YAML marshaler that writes a local tag before a comment and a number": {
-			// The comment does not hide the tag, so the YAML holds the string
-			// "1" under the tag, as "!t 1" does.
+			// The comment does not hide the tag, so the YAML holds the
+			// string "1" under the tag, as "!t 1" does.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("!t # c\n1\n"),
@@ -2319,8 +2330,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: !t", "  a: 1"),
 		},
 		"YAML marshaler that writes a tag alone on the line before a block sequence, as an item of a sequence at the column of its key": {
-			// YAML nests the sequence below the "-" only past its column, though
-			// the sequence of l starts at the column of its key.
+			// YAML nests the sequence below the "-" only past its column,
+			// though the sequence of l starts at the column of its key.
 			before: stringtest.LinesLF("l:", "- x"),
 			path:   paths.MustParse("$.l[0]"),
 			value:  yamlMarshaler("!t\n- 1\n- 2"),
@@ -2378,8 +2389,9 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that writes an anchor alone on the line before a block mapping below a new entry": {
-			// Go-yaml's encoder writes the mapping at the column of the new key,
-			// which the anchor in the YAML of the marshaler explains.
+			// Go-yaml's encoder writes the mapping at the column of the
+			// new key, which the anchor in the YAML of the marshaler
+			// explains.
 			before: "a: 1\n",
 			path:   paths.MustParse("$.x.y"),
 			value:  yamlMarshaler("&z\na: 1"),
@@ -2394,8 +2406,9 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the anchor &z, and cafe does not write anchors or aliases",
 		},
 		"YAML marshaler that panics": {
-			// The check of the value calls the marshaler. The panic leaves the
-			// call of the Func, so the error binds at the place of that call.
+			// The check of the value calls the marshaler. The panic leaves
+			// the call of the Func, so the error binds at the place of
+			// that call.
 			before:   stringtest.LinesLF("a: 1", "b: 2"),
 			path:     paths.Doc().Child("b"),
 			value:    panicYAMLMarshaler{},
@@ -2424,8 +2437,8 @@ func TestNode_Set(t *testing.T) {
 			panicked: true,
 		},
 		"text marshaler that panics": {
-			// Go-yaml's encoder alone calls the method, and its panic fails the
-			// Apply as the panic of any other marshaler does.
+			// Go-yaml's encoder alone calls the method, and its panic
+			// fails the Apply as the panic of any other marshaler does.
 			before:   stringtest.LinesLF("a: 1", "b: 2"),
 			path:     paths.Doc().Child("b"),
 			value:    panicTextMarshaler{},
@@ -2433,8 +2446,8 @@ func TestNode_Set(t *testing.T) {
 			panicked: true,
 		},
 		"struct with a zero omitempty field whose text marshaler panics on the zero value": {
-			// Go-yaml's encoder leaves out the field, so it does not call the
-			// method, and neither does the check of the value.
+			// Go-yaml's encoder leaves out the field, so it does not call
+			// the method, and neither does the check of the value.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  omitsZeroText{Name: "cafe"},
@@ -2502,9 +2515,9 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"YAML marshaler that writes a %YAML directive": {
-			// Go-yaml reads that YAML alone as x, but the encoder refuses YAML
-			// with a directive, so the message names the directive in that
-			// YAML (fix19 P58).
+			// Go-yaml reads that YAML alone as x, but the encoder refuses
+			// YAML with a directive, so the message names the directive in
+			// that YAML (fix19 P58).
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler("%YAML 1.2\n---\nx\n"),
@@ -2621,8 +2634,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "  x", "b: 1"),
 		},
 		"block mapping that ends with a block scalar with keep chomping, by a block scalar": {
-			// The blank line after the old block scalar belongs to its string,
-			// so the new value takes its place.
+			// The blank line after the old block scalar belongs to its
+			// string, so the new value takes its place.
 			before: stringtest.LinesLF("r0:", "  p: |+", "    q", "", "z: 1"),
 			path:   paths.Doc().Child("r0"),
 			value:  "w\n\n",
@@ -2635,8 +2648,9 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("r0: w", "z: 1"),
 		},
 		"value that holds two keys of one text": {
-			// A decode reads the float key 1.0 as 1, which the finder of the
-			// YAML of the value refuses. The parser reads the two keys apart.
+			// A decode reads the float key 1.0 as 1, which the finder of
+			// the YAML of the value refuses. The parser reads the two keys
+			// apart.
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.x"),
 			value:  map[any]any{1.0: "a", "1.0": "b"},
@@ -2650,16 +2664,16 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:1: $.m: cafe.jacobcolvin.com/v1 sets $.m.x to a value whose YAML holds a key that reads as another value than its text, such as 1.0, which reads as 1, and cafe does not write such YAML",
 		},
 		"string of several lines at an entry with a line comment": {
-			// The comment goes on the line of the indicator, because the lines
-			// after it hold the text of the block scalar.
+			// The comment goes on the line of the indicator, because the
+			// lines after it hold the text of the block scalar.
 			before: "a: x # note\n",
 			path:   paths.Doc().Child("a"),
 			value:  "line1\nline2",
 			want:   stringtest.LinesLF("a: |- # note", "  line1", "  line2"),
 		},
 		"string with a line break at its end, at the end of a text without a final newline": {
-			// The string of the block scalar ends with the line break of its
-			// last line, so that line takes one.
+			// The string of the block scalar ends with the line break of
+			// its last line, so that line takes one.
 			before: "a: x",
 			path:   paths.Doc().Child("a"),
 			value:  "x\n",
@@ -2672,8 +2686,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "z: |", "  y", "   z"),
 		},
 		"string of several lines at an entry with a deeper comment line after it": {
-			// A block scalar reads each line after it that indents as deep as
-			// its lines, so its lines go past the comment line.
+			// A block scalar reads each line after it that indents as deep
+			// as its lines, so its lines go past the comment line.
 			before: stringtest.LinesLF("a: x", "  # note", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  "line1\nline2",
@@ -2716,8 +2730,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: |-", "   line1", "   line2", "", "  # note", "b: 1"),
 		},
 		"new string of several lines after a deeper comment line of the entry before it": {
-			// The comment line that the user indented past the key of a belongs
-			// to a, so the new entry goes after it.
+			// The comment line that the user indented past the key of a
+			// belongs to a, so the new entry goes after it.
 			before: stringtest.LinesLF("a: 1", "  # note"),
 			path:   paths.Doc().Child("z"),
 			value:  "line1\nline2",
@@ -2760,8 +2774,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("- |- # note", "  line1", "  line2", "- y"),
 		},
 		"string with blank lines at its end over a block scalar that keeps its blank lines": {
-			// The blank lines after the old block scalar belong to it, so the
-			// new one takes their place.
+			// The blank lines after the old block scalar belong to it, so
+			// the new one takes their place.
 			before: stringtest.LinesLF("a: |+", "  x", "", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  "q\n\n",
@@ -2774,25 +2788,26 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: w # note", "b: 1"),
 		},
 		"string of several lines over a block scalar with a comment after its indicator": {
-			// The blank line belongs to the old block scalar, so it goes with
-			// it.
+			// The blank line belongs to the old block scalar, so it goes
+			// with it.
 			before: stringtest.LinesLF("a: |+ # note", "  x", "", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  "w\nz",
 			want:   stringtest.LinesLF("a: |- # note", "  w", "  z", "b: 1"),
 		},
 		"control: value beside a mapping whose merge key holds a tagged mapping": {
-			// Control: the check of the merge keys after the Set compares the
-			// tagged mapping of the merge key with the one that the Apply
-			// found, through its tag.
+			// Control: the check of the merge keys after the Set compares
+			// the tagged mapping of the merge key with the one that the
+			// Apply found, through its tag.
 			before: stringtest.LinesLF("m:", "  <<: !!map {x: 1}", "  y: 2", "z: 1"),
 			path:   paths.Doc().Child("z"),
 			value:  2,
 			want:   stringtest.LinesLF("m:", "  <<: !!map {x: 1}", "  y: 2", "z: 2"),
 		},
 		"value that holds two keys that a decode reads as one, at a flow root that repeats its first key": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3).
 			before: "{a: 1, a: 2}\n",
 			path:   paths.Doc().Child("b"),
 			value:  map[any]any{1: "x", "1": "y"},
@@ -2800,26 +2815,29 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:2: $: cafe.jacobcolvin.com/v1 sets $.b, but",
 		},
 		"value that holds two keys that a decode reads as one, at a block root mapping": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3). The root has no key, so the problem binds at its first key under the
-			// path $.
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3). The root has no key, so the problem binds at its first
+			// key under the path $.
 			before: stringtest.LinesLF("a:", "b:", "  d: 1"),
 			path:   paths.Doc().Child("c"),
 			value:  map[any]any{1: "x", "1": "y"},
 			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 sets $.c, but",
 		},
 		"value that holds two keys that a decode reads as one, at a block root sequence": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3).
 			before: stringtest.LinesLF("- q", "- d: 1"),
 			path:   paths.Doc().Index(2),
 			value:  map[any]any{1: "x", "1": "y"},
 			err:    "test.yaml:1:3: $: cafe.jacobcolvin.com/v1 sets $[2], but",
 		},
 		"value that holds two keys that a decode reads as one, at a block root sequence with an empty first item": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
-			// The first item has no text, so the problem binds at its "-".
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3). The first item has no text, so the problem binds at its
+			// "-".
 			before: stringtest.LinesLF("-", "- d: 1"),
 			path:   paths.Doc().Index(2),
 			value:  map[any]any{1: "x", "1": "y"},
@@ -2878,11 +2896,11 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:5: $: cafe.jacobcolvin.com/v1 replaces the root of the document",
 		},
 		"value that holds two keys that a decode reads as one": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
-			// The int 1 and the float 1.0 read as the key "1". The problem of
-			// the value comes before the float key, which reads as another
-			// value than its text.
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3). The int 1 and the float 1.0 read as the key "1". The
+			// problem of the value comes before the float key, which reads
+			// as another value than its text.
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.x"),
 			value:  map[any]any{1: "a", 1.0: "b"},
@@ -2890,8 +2908,8 @@ func TestNode_Set(t *testing.T) {
 				`that a decode reads as "1"`,
 		},
 		"string with a byte that is not UTF-8 through a merge key of a mapping written in place": {
-			// The encoder refuses the string, which fails the Set before the
-			// merge key in a refused form does.
+			// The encoder refuses the string, which fails the Set before
+			// the merge key in a refused form does.
 			before: "<<: {8: {}, p: 2}\n",
 			path:   paths.MustParse("$.8"),
 			value:  "\xff",
@@ -2899,8 +2917,8 @@ func TestNode_Set(t *testing.T) {
 			err:    "value does not encode: string holds the byte 0xff, which is not UTF-8",
 		},
 		"string with a byte that is not UTF-8 that go-yaml's encoder writes in double quotes": {
-			// The quotes write the byte as the escape \xff, which YAML reads
-			// as U+00FF, so the encoder refuses the string.
+			// The quotes write the byte as the escape \xff, which YAML
+			// reads as U+00FF, so the encoder refuses the string.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  "x: \xff",
@@ -2909,8 +2927,9 @@ func TestNode_Set(t *testing.T) {
 				"string holds the byte 0xff, which is not UTF-8",
 		},
 		"new key with a byte that is not UTF-8 that go-yaml's encoder writes in double quotes": {
-			// The encoder refuses the key, so the key takes the double quotes
-			// that keep the byte as it is, and the check of the text names it.
+			// The encoder refuses the key, so the key takes the double
+			// quotes that keep the byte as it is, and the check of the
+			// text names it.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("x: \xff"),
 			value:  1,
@@ -2935,8 +2954,9 @@ func TestNode_Set(t *testing.T) {
 				"string holds the byte 0xff, which is not UTF-8",
 		},
 		"key with a byte that is not UTF-8 and a line break that the encoder writes in double quotes": {
-			// Go-yaml's encoder leaves the key unquoted, and the encoder puts
-			// it in double quotes, because a key cannot be a literal block.
+			// Go-yaml's encoder leaves the key unquoted, and the encoder
+			// puts it in double quotes, because a key cannot be a literal
+			// block.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			value:  map[string]int{"\xff\n": 1},
@@ -2962,8 +2982,8 @@ func TestNode_Set(t *testing.T) {
 				"and cafe does not write anchors or aliases",
 		},
 		"string with a byte that is not UTF-8 beside the YAML of a marshaler that the parser of niceyaml refuses": {
-			// The check of the value reads the YAML of the marshaler before
-			// the encode refuses the string.
+			// The check of the value reads the YAML of the marshaler
+			// before the encode refuses the string.
 			before: "a: q\n",
 			path:   paths.Doc().Child("a"),
 			value:  map[string]any{"m": yamlMarshaler("["), "s": "\xff"},
@@ -2972,16 +2992,17 @@ func TestNode_Set(t *testing.T) {
 			engine: true,
 		},
 		"string with a control character in place of a quoted scalar through a merge key of a mapping written in place": {
-			// Control: the string keeps the double quotes, which escape the
-			// character, so the merge key in a refused form fails the Set.
+			// Control: the string keeps the double quotes, which escape
+			// the character, so the merge key in a refused form fails the
+			// Set.
 			before: "<<: {a: \"x\", p: 2}\n",
 			path:   paths.MustParse("$.a"),
 			value:  "\x01",
 			err:    "which goes through a merge key that merges a mapping written in place",
 		},
 		"value of a marshaler with an anchor beside a key that go-yaml's encoder writes as a collection key": {
-			// The key fails the round trip of the encode, whatever the YAML of
-			// the marshaler holds.
+			// The key fails the round trip of the encode, whatever the
+			// YAML of the marshaler holds.
 			before: "a: 1\n",
 			path:   paths.MustParse("$.b"),
 			value:  map[string]any{"x": yamlMarshaler("&q 1\n"), "y": map[[1]int]int{{1}: 1}},
@@ -2989,16 +3010,16 @@ func TestNode_Set(t *testing.T) {
 			err:    `go-yaml's encoder writes a key of type [1]int as a collection key, which does not read back as a key of that type`,
 		},
 		"value of a marshaler with an alias that the YAML does not anchor": {
-			// Control: the alias makes go-yaml's decoder refuse the text of the
-			// encode, and the Set fails with the alias.
+			// Control: the alias makes go-yaml's decoder refuse the text
+			// of the encode, and the Set fails with the alias.
 			before: "a: 1\n",
 			path:   paths.MustParse("$.b"),
 			value:  map[string]any{"x": yamlMarshaler("*q\n"), "y": 1},
 			err:    "sets $.b to a value whose YAML holds the alias *q",
 		},
 		"string of the text of a block scalar and a line break at the end of a text without a line break": {
-			// Go-yaml reads the scalar as "x", so the Set writes the line break
-			// that ends the string.
+			// Go-yaml reads the scalar as "x", so the Set writes the line
+			// break that ends the string.
 			before: stringtest.JoinLF("a: |", "  x"),
 			path:   paths.MustParse("$.a"),
 			value:  "x\n",
@@ -3012,9 +3033,10 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "  y"),
 		},
 		"value that holds two keys of one text that a decode reads as one": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
-			// Control: the int 1 and the string "1" read as the key "1".
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3). Control: the int 1 and the string "1" read as the key
+			// "1".
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.x"),
 			value:  map[any]any{1: "a", "1": "b"},
@@ -3026,8 +3048,8 @@ func TestNode_Set(t *testing.T) {
 			),
 		},
 		"value below an alias that holds two keys of one text that a decode reads as one": {
-			// The detail names the place where the text holds it once the Set
-			// writes it, below the anchored value (fix19 F6).
+			// The detail names the place where the text holds it once the
+			// Set writes it, below the anchored value (fix19 F6).
 			before: stringtest.LinesLF("base: &b", "  sub: {k: 1}", "md: *b"),
 			path:   paths.MustParse("$.md.sub.z"),
 			value:  map[any]any{1: "a", "1": "b"},
@@ -3039,8 +3061,9 @@ func TestNode_Set(t *testing.T) {
 			),
 		},
 		"value at an existing place that holds two keys that a decode reads as one": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3).
 			before: "m: 1\n",
 			path:   paths.MustParse("$.m"),
 			value:  map[any]any{1.0: "a", 1: "b"},
@@ -3048,8 +3071,9 @@ func TestNode_Set(t *testing.T) {
 				`that a decode reads as "1"`,
 		},
 		"value at a new nested place that holds two keys that a decode reads as one": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3).
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.n.o"),
 			value:  map[any]any{1.0: "a", 1: "b"},
@@ -3057,8 +3081,9 @@ func TestNode_Set(t *testing.T) {
 				`keys that a decode reads as "1"`,
 		},
 		"value that holds a mapping of two keys that a decode reads as one": {
-			// The key has no text in the user's text, so the problem binds where an error at the value that the
-			// Set writes binds (fix19 A3).
+			// The key has no text in the user's text, so the problem binds
+			// where an error at the value that the Set writes binds (fix19
+			// A3).
 			before: stringtest.LinesLF("m:", "  a: 1"),
 			path:   paths.MustParse("$.m.y"),
 			value:  map[string]any{"x": map[any]any{16: "a", 16.0: "b"}},
@@ -3195,8 +3220,8 @@ func TestNode_Set(t *testing.T) {
 			encode: true,
 		},
 		"marshaler whose tag holds a control character": {
-			// YAML allows only URI characters in a tag, so the problem is the
-			// marshaler's.
+			// YAML allows only URI characters in a tag, so the problem is
+			// the marshaler's.
 			before: "a: 1\n",
 			path:   paths.MustParse("$.a"),
 			value:  yamlMarshaler("!t\x01 v\n"),
@@ -3606,8 +3631,9 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:7: $.spec: cafe.jacobcolvin.com/v1 sets $.spec.currency.code, but spec holds a scalar",
 		},
 		"two levels below a scalar that a merge key brings in": {
-			// The path looks k up in a mapping that a refused merge key holds,
-			// before it meets the scalar, so the refusal comes first.
+			// The path looks k up in a mapping that a refused merge key
+			// holds, before it meets the scalar, so the refusal comes
+			// first.
 			before: stringtest.LinesLF("8:", "  <<: &x0 {c: q, k: q}", "<<: *x0"),
 			path:   paths.MustParse("$.k.16.y"),
 			value:  1,
@@ -3615,8 +3641,8 @@ func TestNode_Set(t *testing.T) {
 				"value has an anchor",
 		},
 		"two levels below a scalar that a kept merge key brings in": {
-			// The problem binds at the value that the merge key brings in, under
-			// the path of that value in the user's text (fix19 P56).
+			// The problem binds at the value that the merge key brings in,
+			// under the path of that value in the user's text (fix19 P56).
 			before: stringtest.LinesLF("x0: &x0 {c: q, k: q}", "<<: *x0"),
 			path:   paths.MustParse("$.k.16.y"),
 			value:  1,
@@ -3636,8 +3662,8 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("spec:", "  currency: SEK"),
 		},
 		"below a null whose entries are comment lines": {
-			// The comment lines stay below the new entry, as a Set of an empty
-			// mapping and then of the entry leave them.
+			// The comment lines stay below the new entry, as a Set of an
+			// empty mapping and then of the entry leave them.
 			before: stringtest.LinesLF("securityContext:", "  # runAsUser: 1000", "name: web"),
 			path:   paths.MustParse("$.securityContext.runAsNonRoot"),
 			value:  true,
@@ -3691,8 +3717,8 @@ func TestNode_Set(t *testing.T) {
 		},
 		"below an anchored null item": {
 			// An anchor on the line of a collection in an item keeps the
-			// collection in flow style, as for a Set of an empty mapping there
-			// and then of the entry.
+			// collection in flow style, as for a Set of an empty mapping
+			// there and then of the entry.
 			before: stringtest.LinesLF("- &x ~", "- *x"),
 			path:   paths.MustParse("$[1].c"),
 			value:  1,
@@ -3718,8 +3744,8 @@ func TestNode_Set(t *testing.T) {
 			err:    "cafe.jacobcolvin.com/v1 sets $.tags[0] first, but $.tags[0] is an item",
 		},
 		"below a null in a flow mapping with a comment inside it": {
-			// The call reaches the flow mapping before it fills the null, so
-			// the zone of the mapping refuses it.
+			// The call reaches the flow mapping before it fills the null,
+			// so the zone of the mapping refuses it.
 			before: stringtest.LinesLF("a: {", "  b: ~, # c", "  d: 1", " }"),
 			path:   paths.MustParse("$.a.b.k"),
 			value:  1,
@@ -3762,8 +3788,8 @@ func TestNode_Set(t *testing.T) {
 			err:    "test.yaml:1:1: $.a: cafe.jacobcolvin.com/v1 sets $.a[0], which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it",
 		},
 		"below an explicit key without a value": {
-			// A fill of the null writes text that reads as another key, so the
-			// zone of the entry refuses the call before the fill.
+			// A fill of the null writes text that reads as another key, so
+			// the zone of the entry refuses the call before the fill.
 			before: stringtest.LinesLF("? a", "b: 1"),
 			path:   paths.MustParse("$.a.c"),
 			value:  1,
@@ -4042,8 +4068,8 @@ func TestNode_Set(t *testing.T) {
 		// goes into the document as the encoder reads it, with the scanner
 		// and the parser of a decode of niceyaml. Each row compares the
 		// value at the place with niceyaml's decode of that YAML alone and
-		// with niceyaml's decode of the whole document after the Set, so no
-		// row names the value that go-yaml reads.
+		// with niceyaml's decode of the whole document after the Set, so
+		// no row names the value that go-yaml reads.
 		tcs := map[string]struct {
 			yaml string
 			want string
@@ -4055,7 +4081,8 @@ func TestNode_Set(t *testing.T) {
 		}{
 			"block scalar under the int tag": {
 				// The decoder refuses a block scalar under the tag, so the
-				// encoder refuses it, and the Set leaves the text as it was.
+				// encoder refuses it, and the Set leaves the text as it
+				// was.
 				yaml:   "!!int |\n  5\n",
 				encode: true,
 			},
@@ -4090,9 +4117,10 @@ func TestNode_Set(t *testing.T) {
 				want: "a: \"x \"\n",
 			},
 			"int tag on an integer past the range of an int64": {
-				// A control: yaml.Unmarshal reads the integer otherwise than
-				// niceyaml's decode does. The Set either writes a text that reads
-				// as the YAML of the marshaler or fails with ErrEngine.
+				// A control: yaml.Unmarshal reads the integer otherwise
+				// than niceyaml's decode does. The Set either writes a
+				// text that reads as the YAML of the marshaler or fails
+				// with ErrEngine.
 				yaml:   "!!int 18446744073709551615",
 				engine: true,
 			},
@@ -4155,8 +4183,8 @@ func TestNode_Set_Anchor(t *testing.T) {
 		before string
 		path   string
 		want   string
-		// The paths of the aliases of the anchor, each of which must decode
-		// as the value at path does.
+		// The paths of the aliases of the anchor, each of which must
+		// decode as the value at path does.
 		aliases []string
 	}{
 		"scalar": {
@@ -4167,8 +4195,8 @@ func TestNode_Set_Anchor(t *testing.T) {
 			aliases: []string{"$.b"},
 		},
 		"mapping": {
-			// The anchor stays on the line of the key, and the mapping goes
-			// below it.
+			// The anchor stays on the line of the key, and the mapping
+			// goes below it.
 			before:  stringtest.LinesLF("a: &v 1", "b: *v"),
 			path:    "$.a",
 			value:   map[string]any{"x": 1},
@@ -4218,8 +4246,8 @@ func TestNode_Set_Anchor(t *testing.T) {
 			aliases: []string{"$.b"},
 		},
 		"mapping as an item": {
-			// The mapping goes below the "-", so the anchor does not land on
-			// its first key.
+			// The mapping goes below the "-", so the anchor does not land
+			// on its first key.
 			before:  stringtest.LinesLF("l:", "  - &v 1", "b: *v"),
 			path:    "$.l[0]",
 			value:   map[string]any{"a": 1, "b": 2},
@@ -4234,8 +4262,8 @@ func TestNode_Set_Anchor(t *testing.T) {
 			aliases: []string{"$.b"},
 		},
 		"sequence as an item of a sequence at the column of its key": {
-			// YAML nests the sequence below the "-" only past its column, though
-			// the sequence of l starts at the column of its key.
+			// YAML nests the sequence below the "-" only past its column,
+			// though the sequence of l starts at the column of its key.
 			before:  stringtest.LinesLF("l:", "- &v 1", "b: *v"),
 			path:    "$.l[0]",
 			value:   []any{1, 2},
@@ -4330,8 +4358,8 @@ func TestNode_Set_Anchor(t *testing.T) {
 			aliases: []string{"$.b"},
 		},
 		"tagged block mapping of a marshaler": {
-			// The tag stays on the line of the anchor, and the mapping goes
-			// below them.
+			// The tag stays on the line of the anchor, and the mapping
+			// goes below them.
 			before:  stringtest.LinesLF("a: &v 1", "b: *v"),
 			path:    "$.a",
 			value:   yamlMarshaler("!t\nk: 1\n"),
@@ -4397,8 +4425,8 @@ func TestNode_Set_Unsupported(t *testing.T) {
 			construct: edit.ConstructValueAlias,
 		},
 		"alias in the YAML of a marshaler": {
-			// The YAML lacks the anchor of the alias, so the encoder refuses
-			// the alias, and the alias explains the failure.
+			// The YAML lacks the anchor of the alias, so the encoder
+			// refuses the alias, and the alias explains the failure.
 			value:     yamlMarshaler("[*zz]"),
 			err:       "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds the alias *zz, and cafe does not write anchors or aliases",
 			construct: edit.ConstructValueAlias,
@@ -4444,8 +4472,8 @@ func TestNode_Set_Unsupported(t *testing.T) {
 			construct: edit.ConstructExplicitKey,
 		},
 		"comment inside a flow collection in the YAML of a marshaler": {
-			// The encoder drops the comment, and the finder reads the YAML of
-			// the marshaler.
+			// The encoder drops the comment, and the finder reads the YAML
+			// of the marshaler.
 			value:     yamlMarshaler("[1, # c\n 2]\n"),
 			err:       "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 sets $.b to a value whose YAML holds a comment inside a flow collection, and cafe does not write comments inside flow collections",
 			construct: edit.ConstructFlowLayout,
@@ -4677,10 +4705,10 @@ type anchoredFields struct {
 	B map[string]int `yaml:"b,alias=x"`
 }
 
-// anchorChain is a struct whose yaml tags write a chain of anchors past the
-// alias limit of a decode. Each level after L0 lists ten pointers to the
-// level before it, and the encoder writes each such pointer as an alias of
-// the anchor of that level.
+// anchorChain is a struct whose yaml tags write a chain of anchors past
+// the alias limit of a decode. Each level after L0 lists ten pointers to
+// the level before it, and the encoder writes each such pointer as an
+// alias of the anchor of that level.
 type anchorChain struct {
 	L0 *[]string             `yaml:"l0,anchor"`
 	L1 *[]*[]string          `yaml:"l1,anchor"`
@@ -4831,7 +4859,8 @@ func TestNode_Set_Empty(t *testing.T) {
 			want:   "# a\na: 1\n...\n# b\n",
 		},
 		"document between two documents": {
-			// The comment lines before the next header belong to the document.
+			// The comment lines before the next header belong to the
+			// document.
 			before: "a: 1\n---\n# c\n---\nb: 2\n",
 			doc:    1,
 			path:   port,
@@ -5095,7 +5124,8 @@ func TestNode_Set_CreatedPlace(t *testing.T) {
 			before: alias,
 			path:   "$.md.z",
 			value:  yamlMarshaler("&q 1"),
-			// An alias binds at itself, as an error at its value does (fix20 B2).
+			// An alias binds at itself, as an error at its value does
+			// (fix20 B2).
 			err:    "test.yaml:3:5: $.md: cafe.jacobcolvin.com/v1 sets $.md.z to a value whose YAML holds the anchor &q",
 			detail: "test.yaml:3:5: $.md: cafe.jacobcolvin.com/v1 sets $.md.z to a value whose YAML holds the anchor &q, and cafe does not write anchors or aliases\n",
 		},
@@ -5132,8 +5162,9 @@ func TestNode_Set_CreatedPlace(t *testing.T) {
 			engine: true,
 		},
 		"key that the encoder misreads through an alias of a value that a merge key brings in": {
-			// No path names the value of a << merge entry, and $.m.z reads the
-			// own z, so the detail names the place by the path of the Set.
+			// No path names the value of a << merge entry, and $.m.z reads
+			// the own z, so the detail names the place by the path of the
+			// Set.
 			before: "m:\n  <<: &b {a: 1}\n  z: 0\nl:\n  - *b\n",
 			path:   "$.l[0].z",
 			value:  map[[1]int]int{{1}: 1},
@@ -5250,8 +5281,8 @@ func (z zeroPanicText) MarshalText() ([]byte, error) {
 	return []byte(z), nil
 }
 
-// omitsZeroText holds a zeroPanicText that go-yaml's encoder leaves out when
-// it is the empty string.
+// omitsZeroText holds a zeroPanicText that go-yaml's encoder leaves out
+// when it is the empty string.
 type omitsZeroText struct {
 	Name string        `yaml:"name"`
 	Text zeroPanicText `yaml:"text,omitempty"`
@@ -5614,8 +5645,8 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   stringtest.LinesLF("a:", "  - 80", "  - 443", "b: 1"),
 		},
 		"sequence over a flow sequence with an item": {
-			// The user wrote the old sequence in flow style, so the new one
-			// keeps it.
+			// The user wrote the old sequence in flow style, so the new
+			// one keeps it.
 			before: stringtest.LinesLF("ports: [80] # web", "b: 1"),
 			path:   paths.Doc().Child("ports"),
 			value:  []int{80, 443},
@@ -5665,7 +5696,8 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   stringtest.LinesLF("s:", "  - j: 2", "    k: 1", "  - y"),
 		},
 		"mapping over an item with a comment": {
-			// The comment keeps the line of the "-", so the lines go below it.
+			// The comment keeps the line of the "-", so the lines go below
+			// it.
 			before: stringtest.LinesLF("s:", "  - x # c", "  - y"),
 			path:   paths.MustParse("$.s[0]"),
 			value:  two,
@@ -5684,8 +5716,8 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   stringtest.LinesLF("s:", "  - - 1", "    - 2", "  - y"),
 		},
 		"first entry of an empty flow mapping": {
-			// The user wrote the empty mapping, which takes block lines all the
-			// same.
+			// The user wrote the empty mapping, which takes block lines
+			// all the same.
 			before: stringtest.LinesLF("m: {}", "b: 1"),
 			path:   paths.MustParse("$.m.z"),
 			value:  1,
@@ -5787,7 +5819,8 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   stringtest.LinesLF("---", "z: 1"),
 		},
 		"first entry of an empty flow mapping at the root below its anchor": {
-			// Only an anchor on the line of the mapping keeps it in flow style.
+			// Only an anchor on the line of the mapping keeps it in flow
+			// style.
 			before: stringtest.LinesLF("&x", "{}"),
 			path:   paths.MustParse("$.z"),
 			value:  1,
@@ -5812,8 +5845,8 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   "- &x {z: 1}\n",
 		},
 		"first entry of an empty flow mapping after a tab": {
-			// The tab goes with the mapping, so the line of the key ends at the
-			// ":".
+			// The tab goes with the mapping, so the line of the key ends
+			// at the ":".
 			before: stringtest.LinesLF("m:\t{}", "b: 1"),
 			path:   paths.MustParse("$.m.z"),
 			value:  1,
@@ -5882,16 +5915,16 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   "--- &x {z: 1}\n",
 		},
 		"mapping with a block scalar over a scalar before a line of spaces": {
-			// The block scalar reads the spaces as text otherwise, so the line
-			// goes empty.
+			// The block scalar reads the spaces as text otherwise, so the
+			// line goes empty.
 			before: stringtest.LinesLF("a: x", "   ", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  map[string]string{"s": "x\n"},
 			want:   stringtest.LinesLF("a:", "  s: |", "    x", "", "b: 1"),
 		},
 		"mapping with a block scalar over a scalar before a deeper comment line": {
-			// The lines of the block scalar go one space past the comment line,
-			// which the scalar reads as text otherwise.
+			// The lines of the block scalar go one space past the comment
+			// line, which the scalar reads as text otherwise.
 			before: stringtest.LinesLF("a: x", "      # deep", "b: 1"),
 			path:   paths.Doc().Child("a"),
 			value:  map[string]string{"s": "x\n"},
@@ -5948,7 +5981,8 @@ func TestNode_Set_Style(t *testing.T) {
 			want:   stringtest.LinesLF("s:", "  - 1", "  - {k: 1}"),
 		},
 		"flow in a new entry of an empty flow mapping": {
-			// The mapping opens to block lines, and the value takes flow style.
+			// The mapping opens to block lines, and the value takes flow
+			// style.
 			before: "m: {}\n",
 			path:   paths.MustParse("$.m.z"),
 			value:  one,
@@ -6052,16 +6086,17 @@ func TestNode_Set_Removals(t *testing.T) {
 		}
 	}
 
-	// The Func that renameTo returns renames the key of the entry at path to
-	// key.
+	// The Func that renameTo returns renames the key of the entry at path
+	// to key.
 	renameTo := func(path, key string) edit.Func {
 		return func(_ context.Context, n *edit.Node) error {
 			return n.At(paths.MustParse(path)).SetKey(key)
 		}
 	}
 
-	// The Func that failing returns runs fn, which must fail. It returns nil
-	// when fn fails, so the Apply goes on, and an error when fn passes.
+	// The Func that failing returns runs fn, which must fail. It returns
+	// nil when fn fails, so the Apply goes on, and an error when fn
+	// passes.
 	failing := func(fn edit.Func) edit.Func {
 		return func(ctx context.Context, n *edit.Node) error {
 			if fn(ctx, n) == nil {
@@ -6648,10 +6683,10 @@ func TestNode_Set_Removals(t *testing.T) {
 			},
 		},
 		"set that fails": {
-			// The Set drops the anchor that the alias reads, so it fails when
-			// it checks its value, before it compares the mappings. It thus
-			// records nothing. TestNode_Set_Removals_Failed covers a call
-			// that fails after its Set records a removal.
+			// The Set drops the anchor that the alias reads, so it fails
+			// when it checks its value, before it compares the mappings.
+			// It thus records nothing. TestNode_Set_Removals_Failed covers
+			// a call that fails after its Set records a removal.
 			before: anchoredSpec,
 			calls:  []edit.Func{failing(setAt("$.spec", map[string]int{"b": 2}))},
 			want:   anchoredSpec,
@@ -6738,8 +6773,8 @@ func TestNode_Set_Removals_Failed(t *testing.T) {
 		err string
 	}{
 		"func that fails after the set": {
-			// The Apply fails after the Set, so it drops the removal of the
-			// Set with its text.
+			// The Apply fails after the Set, so it drops the removal of
+			// the Set with its text.
 			before:   stringtest.LinesLF("spec:", "  seats: 4", "  motto: hi"),
 			path:     spec,
 			v:        map[string]int{"seats": 4},

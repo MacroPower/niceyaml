@@ -118,8 +118,8 @@ func TestHasContent(t *testing.T) {
 	}
 }
 
-// step walks from node to the value of the entry named by a string
-// step, or to the element at an int step, and returns that node with the
+// step walks from node to the value of the entry named by a string step,
+// or to the element at an int step, and returns that node with the
 // [astnode.Parent] that holds it.
 func step(t *testing.T, node ast.Node, steps ...any) (ast.Node, astnode.Parent) {
 	t.Helper()
@@ -851,8 +851,8 @@ func TestBoundsFinder(t *testing.T) {
 	})
 }
 
-// places returns the place of each token, as [yamltest.TokenPlace]
-// writes it.
+// places returns the place of each token, as [yamltest.TokenPlace] writes
+// it.
 func places(tks token.Tokens) []string {
 	var out []string
 

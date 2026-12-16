@@ -36,8 +36,8 @@ type Kind struct {
 // Several kinds of a registry can share T. [Set.All] then yields the
 // manifests of each of them, and [Set.One] and [Set.Get] panic on T.
 //
-// [NewRegistry] checks the kind, so a kind that contradicts itself, such as
-// one that lists a version twice, fails there.
+// [NewRegistry] checks the kind, so a kind that contradicts itself, such
+// as one that lists a version twice, fails there.
 func NewKind[T any](name string, opts ...KindOption) *Kind {
 	k := &Kind{
 		typ:  reflect.TypeFor[T](),
@@ -82,10 +82,10 @@ type kindConfig struct {
 }
 
 // Version is a [KindOption] that adds the version named name to the kind,
-// after the versions before it. The name is the text that the version field
-// of a document holds, such as "cafe.jacobcolvin.com/v1", or "2" under
-// [WithVersionOnly]. Versions compare by their place in the list, never by
-// their text.
+// after the versions before it. The name is the text that the version
+// field of a document holds, such as "cafe.jacobcolvin.com/v1", or "2"
+// under [WithVersionOnly]. Versions compare by their place in the list,
+// never by their text.
 func Version(name string, opts ...VersionOption) KindOption {
 	return func(c *kindConfig) {
 		v := &versionConfig{name: name}
@@ -183,10 +183,10 @@ func Singleton() KindOption {
 
 // DeprecatedKind is a [KindOption] that marks the whole kind deprecated. A
 // load warns about each document of the kind, whatever version it
-// declares, with details after the headline that niceyaml writes. The
-// mark belongs to the kind, so it stays when the author adds a version.
-// A rewrite does not clear the warning, so [NewRegistry] rejects the mark
-// on a [Required] kind.
+// declares, with details after the headline that niceyaml writes. The mark
+// belongs to the kind, so it stays when the author adds a version. A
+// rewrite does not clear the warning, so [NewRegistry] rejects the mark on
+// a [Required] kind.
 func DeprecatedKind(details ...string) KindOption {
 	return func(c *kindConfig) {
 		c.deprecated, c.details = true, details
@@ -233,8 +233,8 @@ type versionConfig struct {
 
 // Schema is a [VersionOption] that gives the version the schema that ref
 // names. A load checks each document that declares the version, or that
-// passes through it on the way to the current version, against the
-// schema. A version without a schema skips the check.
+// passes through it on the way to the current version, against the schema.
+// A version without a schema skips the check.
 func Schema(ref schema.Ref) VersionOption {
 	return func(c *versionConfig) {
 		c.schema, c.hasSchema = ref, true
@@ -272,27 +272,27 @@ type step struct {
 }
 
 // Migrate is a [VersionOption] that adds a step to the version, after the
-// steps before it. The steps of a version bring a document from the version
-// before it, so the oldest version must not take a step. The step calls fn
-// once for each place that p selects, in document order, and zero times
-// when p selects zero places. The path must start at `$` and must not hold
-// a `~`. The Versions section of the package documentation describes the
-// calls.
+// steps before it. The steps of a version bring a document from the
+// version before it, so the oldest version must not take a step. The step
+// calls fn once for each place that p selects, in document order, and zero
+// times when p selects zero places. The path must start at `$` and must
+// not hold a `~`. The Versions section of the package documentation
+// describes the calls.
 //
 // The load protects the type fields with [edit.WithProtected], so a step
 // cannot edit them. A path that selects more than one value, such as `.*`
 // or `..name`, passes over each type field. [NewRegistry] refuses a step
 // whose path of names and indexes names a type field or a place inside
 // one. Such a path can still reach a type field through an alias or a `<<`
-// merge key of a document. The step then runs there, and each edit that
-// fn makes there fails with an error that matches [edit.ErrProtected]. A
-// step that returns that error fails the document.
+// merge key of a document. The step then runs there, and each edit that fn
+// makes there fails with an error that matches [edit.ErrProtected]. A step
+// that returns that error fails the document.
 //
 // An edit that fn makes through an alias or a `<<` merge key changes the
 // anchored value, for every place of the document that reads it.
 // [edit.Node.Own] returns the path of the place in that value. It differs
-// from [edit.Node.Path] when the path of the node leads through an alias or
-// a merge key. The two paths are equal at a place in the anchored value
+// from [edit.Node.Path] when the path of the node leads through an alias
+// or a merge key. The two paths are equal at a place in the anchored value
 // itself, where every reader still reads an edit.
 //
 // The step runs as one [edit.Doc.Apply], whose messages name the version.

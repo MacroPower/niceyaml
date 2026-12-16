@@ -17,18 +17,19 @@ var (
 	// [Parse] reports a malformed one with ErrInvalidColor rather than
 	// [ErrUnknownKeyword].
 	ErrInvalidColor = errors.New("invalid color")
-	// ErrUnknownKeyword reports a token that is neither a known keyword nor
-	// a color.
+	// ErrUnknownKeyword reports a token that is neither a known keyword
+	// nor a color.
 	ErrUnknownKeyword = errors.New("unknown keyword")
 )
 
 // Parse parses a Pygments-style string into a [lipgloss.Style].
 //
 // The input string contains space-separated tokens that specify colors and
-// modifiers. See the package documentation for the full format specification.
+// modifiers. See the package documentation for the full format
+// specification.
 //
-// Parse returns an error that wraps [ErrInvalidColor] or [ErrUnknownKeyword]
-// when a token is invalid.
+// Parse returns an error that wraps [ErrInvalidColor] or
+// [ErrUnknownKeyword] when a token is invalid.
 func Parse(s string) (lipgloss.Style, error) {
 	style := lipgloss.NewStyle()
 
@@ -193,7 +194,8 @@ func applyToken(style lipgloss.Style, token string) (lipgloss.Style, error) {
 	return style.Foreground(lipgloss.Color(token)), nil
 }
 
-// isValidColor reports whether s is a hex color in the #rgb or #rrggbb form.
+// isValidColor reports whether s is a hex color in the #rgb or #rrggbb
+// form.
 func isValidColor(s string) bool {
 	if !strings.HasPrefix(s, "#") {
 		return false
@@ -237,8 +239,9 @@ func colorToHex(c color.Color) string {
 		return ""
 	}
 
-	// RGBA wraps a colorful.Color channel that lies outside the sRGB gamut,
-	// so a negative channel would encode bright. Clamp the color first.
+	// RGBA wraps a colorful.Color channel that lies outside the sRGB
+	// gamut, so a negative channel would encode bright. Clamp the color
+	// first.
 	c = colors.Clamped(c)
 
 	// RGBA premultiplies the channels by alpha, so a translucent color

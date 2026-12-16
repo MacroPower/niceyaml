@@ -36,9 +36,9 @@ import (
 //		}
 //	}
 //
-// A check gives each node at most one warning, as the Deprecations
-// section of the package describes. So one Deprecation lists every
-// deprecated schema that reaches its node.
+// A check gives each node at most one warning, as the Deprecations section
+// of the package describes. So one Deprecation lists every deprecated
+// schema that reaches its node.
 //
 // Every Deprecation matches [ErrDeprecated], and so do warnings that a
 // schema did not produce. A load of [go.jacobcolvin.com/niceyaml/manifest]
@@ -59,8 +59,8 @@ type Deprecation struct {
 	// key once for each use, and Schemas lists each SchemaPath once.
 	Schemas []DeprecatedSchema
 
-	// Key reports whether the schemas mark the key of a member. When it
-	// is false, they mark the value.
+	// Key reports whether the schemas mark the key of a member. When it is
+	// false, they mark the value.
 	Key bool
 }
 
@@ -70,13 +70,13 @@ type DeprecatedSchema struct {
 	// SchemaPath is the JSON Pointer to the schema, along the path that
 	// the validator took to reach it. It names the schema and not its
 	// deprecated keyword, so the root schema has the empty pointer. The
-	// path steps through each $ref on the way, as
-	// [Violation.SchemaPath] does. A schema in a definition that several
-	// references reach therefore has one SchemaPath per reference.
+	// path steps through each $ref on the way, as [Violation.SchemaPath]
+	// does. A schema in a definition that several references reach
+	// therefore has one SchemaPath per reference.
 	SchemaPath string
 
-	// Message is the deprecationMessage keyword of the schema. It is
-	// empty for a schema without that keyword.
+	// Message is the deprecationMessage keyword of the schema. It is empty
+	// for a schema without that keyword.
 	Message string
 }
 
@@ -90,8 +90,8 @@ func (d *Deprecation) Error() string {
 	return d.Message
 }
 
-// Is reports whether target is [ErrDeprecated]. A nil Deprecation does
-// not match any target.
+// Is reports whether target is [ErrDeprecated]. A nil Deprecation does not
+// match any target.
 func (d *Deprecation) Is(target error) bool {
 	return d != nil && target == ErrDeprecated
 }
@@ -101,21 +101,21 @@ func (d *Deprecation) Is(target error) bool {
 type deprecated struct {
 	// The record that the check evaluated first, which gives the headline.
 	first jsonschema.Deprecation
-	// The token at each step of the path of target. [compareRoutes]
-	// orders the paths to one node by these tokens.
+	// The token at each step of the path of target. [compareRoutes] orders
+	// the paths to one node by these tokens.
 	route []*token.Token
-	// The schemas of the records, each once per schema path, in the
-	// order that the check evaluated them.
+	// The schemas of the records, each once per schema path, in the order
+	// that the check evaluated them.
 	schemas []DeprecatedSchema
 	// The target of the path that comes first in document order.
 	target datapath.Target
 }
 
 // nodeID names the node of the text that a record reaches. For a record
-// that marks the key of a member, the node is the entry of the member.
-// For any other record, the node is the content of the value. A record
-// that does not reach a node, such as a record of a value that no
-// document holds, takes its path in place of the node.
+// that marks the key of a member, the node is the entry of the member. For
+// any other record, the node is the content of the value. A record that
+// does not reach a node, such as a record of a value that no document
+// holds, takes its path in place of the node.
 //
 //nolint:unused // The fields tell the keys of a map apart.
 type nodeID struct {
@@ -276,8 +276,8 @@ func instanceText(instance any, segments []jsonschema.Segment) (string, bool) {
 	}
 }
 
-// deprecationMessage returns the deprecationMessage keyword of s, or "" for
-// a schema without one.
+// deprecationMessage returns the deprecationMessage keyword of s, or ""
+// for a schema without one.
 func deprecationMessage(s *jsonschema.Schema) string {
 	if s == nil {
 		return ""
@@ -288,9 +288,9 @@ func deprecationMessage(s *jsonschema.Schema) string {
 	return msg
 }
 
-// compareRoutes orders two paths that reach one node by document order.
-// It compares the position of the token at each step in turn, and puts a
-// step without a token last.
+// compareRoutes orders two paths that reach one node by document order. It
+// compares the position of the token at each step in turn, and puts a step
+// without a token last.
 func compareRoutes(a, b []*token.Token) int {
 	for i := range min(len(a), len(b)) {
 		if c := compareTokens(a[i], b[i]); c != 0 {

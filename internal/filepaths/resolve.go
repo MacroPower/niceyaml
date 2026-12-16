@@ -36,20 +36,20 @@ func Abs(path string) (string, error) {
 	return Clean(path), nil
 }
 
-// Clean returns a clean path that names the file the OS opens for path.
-// It cleans path as [filepath.Clean] does, except at a ".." that follows
-// a symbolic link. The OS steps up from the directory that the link
-// leads to. Clean therefore replaces the path up to that link with its
-// target, all of its links resolved by [filepath.EvalSymlinks], and steps
-// up from there. A relative path keeps its leading ".." elements, which
-// the OS resolves against the working directory.
+// Clean returns a clean path that names the file the OS opens for path. It
+// cleans path as [filepath.Clean] does, except at a ".." that follows a
+// symbolic link. The OS steps up from the directory that the link leads
+// to. Clean therefore replaces the path up to that link with its target,
+// all of its links resolved by [filepath.EvalSymlinks], and steps up from
+// there. A relative path keeps its leading ".." elements, which the OS
+// resolves against the working directory.
 //
 // Clean calls [os.Lstat] once for each ".." that follows a name, and
 // leaves a path without one as [filepath.Clean] leaves it. A path whose
-// ".." elements follow no link thus keeps every element as written.
-// Clean returns the [filepath.Clean] form when a call fails, and for
-// every path on Windows, because Windows drops each ".." element as text
-// before it follows a link.
+// ".." elements follow no link thus keeps every element as written. Clean
+// returns the [filepath.Clean] form when a call fails, and for every path
+// on Windows, because Windows drops each ".." element as text before it
+// follows a link.
 func Clean(path string) string {
 	lexical := filepath.Clean(path)
 	if runtime.GOOS == "windows" || !hasDotDot(path) {

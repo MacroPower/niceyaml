@@ -64,8 +64,8 @@ type Hours struct {
 	Days []string `json:"days" jsonschema:"title=Days,enum=monday|tuesday|wednesday|thursday|friday|saturday|sunday"`
 }
 
-// Validate checks that both times parse and that open is before close.
-// A decode calls it wherever a document holds the hours. Validate writes
+// Validate checks that both times parse and that open is before close. A
+// decode calls it wherever a document holds the hours. Validate writes
 // each error path from `@`, the hours themselves, so the decode reports
 // each problem under the field that holds them, such as $.spec.hours.open.
 func (h Hours) Validate() error {
@@ -121,9 +121,9 @@ func (d Duration) MarshalText() ([]byte, error) {
 
 // UnmarshalText parses the duration with [time.ParseDuration]. The schema
 // pattern checks the form of a duration but not its range. A value too
-// large for a [time.Duration], such as "99999999999h", therefore passes the
-// schema and fails here. A decode binds that failure at the path of the
-// value.
+// large for a [time.Duration], such as "99999999999h", therefore passes
+// the schema and fails here. A decode binds that failure at the path of
+// the value.
 func (d *Duration) UnmarshalText(b []byte) error {
 	v, err := time.ParseDuration(string(b))
 	if err != nil {

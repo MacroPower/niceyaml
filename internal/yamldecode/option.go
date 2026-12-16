@@ -1,6 +1,6 @@
 // The decode options below are copies of go-yaml's option.go. Go-yaml's
-// options set unexported fields of go-yaml's Decoder, so they cannot set the
-// fields of the copy.
+// options set unexported fields of go-yaml's Decoder, so they cannot set
+// the fields of the copy.
 
 package yamldecode
 
@@ -19,7 +19,8 @@ import (
 // DecodeOption functional option type for Decoder
 type DecodeOption func(d *Decoder) error
 
-// ReferenceReaders pass to Decoder that reference to anchor defined by passed readers
+// ReferenceReaders pass to Decoder that reference to anchor defined by
+// passed readers
 func ReferenceReaders(readers ...io.Reader) DecodeOption {
 	return func(d *Decoder) error {
 		d.referenceReaders = append(d.referenceReaders, readers...)
@@ -27,7 +28,8 @@ func ReferenceReaders(readers ...io.Reader) DecodeOption {
 	}
 }
 
-// ReferenceFiles pass to Decoder that reference to anchor defined by passed files
+// ReferenceFiles pass to Decoder that reference to anchor defined by
+// passed files
 func ReferenceFiles(files ...string) DecodeOption {
 	return func(d *Decoder) error {
 		d.referenceFiles = files
@@ -35,7 +37,8 @@ func ReferenceFiles(files ...string) DecodeOption {
 	}
 }
 
-// ReferenceDirs pass to Decoder that reference to anchor defined by files under the passed dirs
+// ReferenceDirs pass to Decoder that reference to anchor defined by files
+// under the passed dirs
 func ReferenceDirs(dirs ...string) DecodeOption {
 	return func(d *Decoder) error {
 		d.referenceDirs = dirs
@@ -43,7 +46,8 @@ func ReferenceDirs(dirs ...string) DecodeOption {
 	}
 }
 
-// RecursiveDir search yaml file recursively from passed dirs by ReferenceDirs option
+// RecursiveDir search yaml file recursively from passed dirs by
+// ReferenceDirs option
 func RecursiveDir(isRecursive bool) DecodeOption {
 	return func(d *Decoder) error {
 		d.isRecursiveDir = isRecursive
@@ -67,9 +71,9 @@ func Strict() DecodeOption {
 	}
 }
 
-// DisallowUnknownField causes the Decoder to return an error when the destination
-// is a struct and the input contains object keys which do not match any
-// non-ignored, exported fields in the destination.
+// DisallowUnknownField causes the Decoder to return an error when the
+// destination is a struct and the input contains object keys which do not
+// match any non-ignored, exported fields in the destination.
 func DisallowUnknownField() DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
@@ -77,8 +81,8 @@ func DisallowUnknownField() DecodeOption {
 	}
 }
 
-// AllowFieldPrefixes, when paired with [DisallowUnknownField], allows fields
-// with the specified prefixes to bypass the unknown field check.
+// AllowFieldPrefixes, when paired with [DisallowUnknownField], allows
+// fields with the specified prefixes to bypass the unknown field check.
 func AllowFieldPrefixes(prefixes ...string) DecodeOption {
 	return func(d *Decoder) error {
 		d.allowedFieldPrefixes = append(d.allowedFieldPrefixes, prefixes...)
@@ -104,7 +108,8 @@ func AllowUnknownField(allow func(key ast.Node, name string) bool) DecodeOption 
 	}
 }
 
-// AllowDuplicateMapKey ignore syntax error when mapping keys that are duplicates.
+// AllowDuplicateMapKey ignore syntax error when mapping keys that are
+// duplicates.
 func AllowDuplicateMapKey() DecodeOption {
 	return func(d *Decoder) error {
 		d.allowDuplicateMapKey = true
@@ -112,8 +117,8 @@ func AllowDuplicateMapKey() DecodeOption {
 	}
 }
 
-// UseOrderedMap can be interpreted as a map,
-// and uses MapSlice ( ordered map ) aggressively if there is no type specification
+// UseOrderedMap can be interpreted as a map, and uses MapSlice ( ordered
+// map ) aggressively if there is no type specification
 func UseOrderedMap() DecodeOption {
 	return func(d *Decoder) error {
 		d.useOrderedMap = true
@@ -121,8 +126,10 @@ func UseOrderedMap() DecodeOption {
 	}
 }
 
-// UseJSONUnmarshaler if neither `BytesUnmarshaler` nor `InterfaceUnmarshaler` is implemented
-// and `UnmashalJSON([]byte)error` is implemented, convert the argument from `YAML` to `JSON` and then call it.
+// UseJSONUnmarshaler if neither `BytesUnmarshaler` nor
+// `InterfaceUnmarshaler` is implemented and `UnmashalJSON([]byte)error` is
+// implemented, convert the argument from `YAML` to `JSON` and then call
+// it.
 func UseJSONUnmarshaler() DecodeOption {
 	return func(d *Decoder) error {
 		d.useJSONUnmarshaler = true
@@ -130,10 +137,12 @@ func UseJSONUnmarshaler() DecodeOption {
 	}
 }
 
-// CustomUnmarshaler overrides any decoding process for the type specified in generics.
+// CustomUnmarshaler overrides any decoding process for the type specified
+// in generics.
 //
-// NOTE: If RegisterCustomUnmarshaler and CustomUnmarshaler of DecodeOption are specified for the same type,
-// the CustomUnmarshaler specified in DecodeOption takes precedence.
+// NOTE: If RegisterCustomUnmarshaler and CustomUnmarshaler of DecodeOption
+// are specified for the same type, the CustomUnmarshaler specified in
+// DecodeOption takes precedence.
 func CustomUnmarshaler[T any](unmarshaler func(*T, []byte) error) DecodeOption {
 	return func(d *Decoder) error {
 		var typ *T
@@ -144,8 +153,9 @@ func CustomUnmarshaler[T any](unmarshaler func(*T, []byte) error) DecodeOption {
 	}
 }
 
-// CustomUnmarshalerContext overrides any decoding process for the type specified in generics.
-// Similar to CustomUnmarshaler, but allows passing a context to the unmarshaler function.
+// CustomUnmarshalerContext overrides any decoding process for the type
+// specified in generics. Similar to CustomUnmarshaler, but allows passing
+// a context to the unmarshaler function.
 func CustomUnmarshalerContext[T any](unmarshaler func(context.Context, *T, []byte) error) DecodeOption {
 	return func(d *Decoder) error {
 		var typ *T
@@ -156,7 +166,8 @@ func CustomUnmarshalerContext[T any](unmarshaler func(context.Context, *T, []byt
 	}
 }
 
-// CommentToMap apply the position and content of comments in a YAML document to a CommentMap.
+// CommentToMap apply the position and content of comments in a YAML
+// document to a CommentMap.
 func CommentToMap(cm CommentMap) DecodeOption {
 	return func(d *Decoder) error {
 		if cm == nil {
@@ -201,15 +212,15 @@ func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 // unmarshaler.
 //
 // The decoder then holds each anchor by the node that its aliases read and
-// not by its name.
-// So two anchors of one name stay apart, and the decoder reads an anchor
-// outside the node that it decodes without an earlier pass over that
-// anchor. It keeps the value of an anchor that an alias reads into an any
-// value, as it keeps the value of an anchor that it reads. Each later alias
-// of the anchor takes that value. The decoder does not keep the value
-// of a read in which an alias inside its open anchor read as null, because
-// that null depends on where the read starts. An inline field with the alias
-// option reads the anchor of its merge key in the same way.
+// not by its name. So two anchors of one name stay apart, and the decoder
+// reads an anchor outside the node that it decodes without an earlier pass
+// over that anchor. It keeps the value of an anchor that an alias reads
+// into an any value, as it keeps the value of an anchor that it reads.
+// Each later alias of the anchor takes that value. The decoder does not
+// keep the value of a read in which an alias inside its open anchor read
+// as null, because that null depends on where the read starts. An inline
+// field with the alias option reads the anchor of its merge key in the
+// same way.
 func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOption {
 	return func(d *Decoder) error {
 		d.resolveAlias = resolve
@@ -223,14 +234,14 @@ func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOpt
 // of such an alias holds. The function returns the node that the alias
 // reads, as one from [ResolveAlias] does. That node is the tag right above
 // the anchor where a tag comes before the anchor, as in "!!str &k 5", and
-// the value of the anchor otherwise. For an alias that
-// resolve does not bind, the decoder asks the resolver from ResolveAlias.
-// The option takes effect only beside ResolveAlias.
+// the value of the anchor otherwise. For an alias that resolve does not
+// bind, the decoder asks the resolver from ResolveAlias. The option takes
+// effect only beside ResolveAlias.
 //
 // So a resolver from ResolveAlias can bind an alias inside its own anchor
-// to a null, and resolve can bind it to the anchor. A merge that reads such
-// an alias inside the anchor then fails with a [MergeLoopError], and every
-// read outside a merge still reads the null.
+// to a null, and resolve can bind it to the anchor. A merge that reads
+// such an alias inside the anchor then fails with a [MergeLoopError], and
+// every read outside a merge still reads the null.
 func ResolveMergeAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOption {
 	return func(d *Decoder) error {
 		d.resolveMergeAlias = resolve
@@ -253,13 +264,13 @@ func CollectErrors() DecodeOption {
 	}
 }
 
-// ReportUnknownField has a decode find the unknown fields of each struct, as
-// [DisallowUnknownField] does, and hand the error of each one to fn. The
-// decode does not return those errors, so an unknown field does not fail
-// it, and an unmarshaler whose callback reads a mapping with such a field
-// does not see the error. Each struct hands its fields in the order of the
-// document. Under [CollectErrors], each error comes in a [PathError] with
-// the path on which the decoder read the key.
+// ReportUnknownField has a decode find the unknown fields of each struct,
+// as [DisallowUnknownField] does, and hand the error of each one to fn.
+// The decode does not return those errors, so an unknown field does not
+// fail it, and an unmarshaler whose callback reads a mapping with such a
+// field does not see the error. Each struct hands its fields in the order
+// of the document. Under [CollectErrors], each error comes in a
+// [PathError] with the path on which the decoder read the key.
 //
 // The decode hands fn the same fields that [DisallowUnknownField] fails
 // for. An alias that takes the value that the decoder read for its anchor
@@ -276,38 +287,37 @@ func ReportUnknownField(fn func(err error)) DecodeOption {
 	}
 }
 
-// StartValue has the decoder start each value that it creates from the value
-// that start returns for its type. The decoder creates each element of a
-// slice or an array, and each key and value of a map. It also creates the
-// target of each pointer that it fills, such as an inline field behind a nil
-// pointer. The decoder passes start the node that it reads into the value.
-// For an inline field, that node is the mapping of the struct that holds the
-// field. A value that decodes itself sees that start. An invalid value
-// from start, or one of another type, means the zero value. A struct field
-// still starts from the value that the field holds, and a pointer that holds
-// a value decodes from that value. A null sets a pointer to nil and leaves
-// any other value at its start. A field of an inline struct that the struct
-// that holds it names too keeps the value that it started from, where
-// go-yaml sets it to zero.
+// StartValue has the decoder start each value that it creates from the
+// value that start returns for its type. The decoder creates each element
+// of a slice or an array, and each key and value of a map. It also creates
+// the target of each pointer that it fills, such as an inline field behind
+// a nil pointer. The decoder passes start the node that it reads into the
+// value. For an inline field, that node is the mapping of the struct that
+// holds the field. A value that decodes itself sees that start. An invalid
+// value from start, or one of another type, means the zero value. A struct
+// field still starts from the value that the field holds, and a pointer
+// that holds a value decodes from that value. A null sets a pointer to nil
+// and leaves any other value at its start. A field of an inline struct
+// that the struct that holds it names too keeps the value that it started
+// from, where go-yaml sets it to zero.
 //
 // The decoder gives an alias the value that it decoded for the anchor when
-// the place of the alias starts from the value that the place of the anchor
-// started from. A place that starts from another value decodes the anchor
-// again from its own start. Two places of one type that do not hold a value
-// of their own, such as two elements, count as places with one start. The
-// decoder does not call start to compare them. An anchor that the decoder
-// read into an any value started from nil. Places of two types start from
-// one value only when both start from zero. An interface value takes the
-// value of the anchor as go-yaml gives it.
+// the place of the alias starts from the value that the place of the
+// anchor started from. A place that starts from another value decodes the
+// anchor again from its own start. Two places of one type that do not hold
+// a value of their own, such as two elements, count as places with one
+// start. The decoder does not call start to compare them. An anchor that
+// the decoder read into an any value started from nil. Places of two types
+// start from one value only when both start from zero. An interface value
+// takes the value of the anchor as go-yaml gives it.
 //
 // The decoder compares the start of the place of the alias with a copy of
 // the start of the place of the anchor, made before it decodes the anchor.
-// The copy shares funcs, channels, and the unexported fields of structs with
-// the start. An unmarshaler that writes into an unexported map or pointer
-// target of its start thus can make an alias after it decode the anchor
-// again.
-// Two funcs count as equal when they have one code pointer, and two NaN
-// floats count as equal.
+// The copy shares funcs, channels, and the unexported fields of structs
+// with the start. An unmarshaler that writes into an unexported map or
+// pointer target of its start thus can make an alias after it decode the
+// anchor again. Two funcs count as equal when they have one code pointer,
+// and two NaN floats count as equal.
 func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {
 	return func(d *Decoder) error {
 		d.startValue = start
@@ -318,8 +328,8 @@ func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {
 // anyTagHandle makes the decoder read a tag with a named handle, such as
 // "!e!" in "!e!int", that no %TAG directive of its document declares. The
 // decoder reads the text that it writes from a node for an unmarshaler
-// with it, because the text can lack the directives of the document of
-// the node.
+// with it, because the text can lack the directives of the document of the
+// node.
 func anyTagHandle() DecodeOption {
 	return func(d *Decoder) error {
 		d.anyTagHandle = true
@@ -328,9 +338,9 @@ func anyTagHandle() DecodeOption {
 }
 
 // Directives gives the decoder the %TAG lines of the document of the node
-// that it decodes with [Decoder.DecodeFromNode], each line ending in a line
-// break. The text that the decoder hands an unmarshaler then starts with
-// those lines and a "---" line, so each tag in the text reads as the
+// that it decodes with [Decoder.DecodeFromNode], each line ending in a
+// line break. The text that the decoder hands an unmarshaler then starts
+// with those lines and a "---" line, so each tag in the text reads as the
 // document reads it. The text leaves out a "%TAG !!" line with the prefix
 // "tag:yaml.org,2002:", because go-yaml reads the token after every tag as
 // a string under any "%TAG !!" line. Empty text, or text of only such a
@@ -356,10 +366,10 @@ func Directives(text string) DecodeOption {
 // prefix prefix, when handle is "!!" and prefix is "tag:yaml.org,2002:",
 // the default prefix of that handle. The parser reads such a directive as
 // no directive, so a tag such as "!!int" reads as it does without the
-// directive. Go-yaml reads the token after every tag as a string under
-// any "%TAG !!" line, so it reads "a: !!int 1" under such a line as
-// {a: "1"}. The text that the decoder hands an unmarshaler therefore
-// leaves the line out.
+// directive. Go-yaml reads the token after every tag as a string under any
+// "%TAG !!" line, so it reads "a: !!int 1" under such a line as {a: "1"}.
+// The text that the decoder hands an unmarshaler therefore leaves the line
+// out.
 func coreSecondaryDirective(handle, prefix string) bool {
 	return handle == "!!" && prefix == "tag:yaml.org,2002:"
 }
@@ -367,11 +377,11 @@ func coreSecondaryDirective(handle, prefix string) bool {
 // TagText has the decoder ask text for the text of each tag token that it
 // writes in the text that it hands an unmarshaler. The function returns
 // the text that the decoder writes in place of the text of the token, or
-// false to keep the text of the token. An alias can read a node of
-// another document, such as a reference document, whose %TAG directives
-// the text does not hold. So the function can return a form of each tag of
-// such a node that names its tag under the directives of the text, such
-// as "!<tag:x,2000:x>" for "!e!x" when a directive of that document gives
+// false to keep the text of the token. An alias can read a node of another
+// document, such as a reference document, whose %TAG directives the text
+// does not hold. So the function can return a form of each tag of such a
+// node that names its tag under the directives of the text, such as
+// "!<tag:x,2000:x>" for "!e!x" when a directive of that document gives
 // "!e!" the prefix "tag:x,2000:".
 func TagText(text func(tag *token.Token) (string, bool)) DecodeOption {
 	return func(d *Decoder) error {

@@ -80,10 +80,10 @@ import (
 //	MenuItem v1: $.kind: a branch or a $ref to another document might read it
 //
 // A load fails each document that declares such a version or passes
-// through it, because it cannot tell whether the check sees the field.
-// The report and the error of the load both match [ErrSchemaTypeField].
-// Verify gives such a field only this report, even when the schema also
-// requires the field outside every branch.
+// through it, because it cannot tell whether the check sees the field. The
+// report and the error of the load both match [ErrSchemaTypeField]. Verify
+// gives such a field only this report, even when the schema also requires
+// the field outside every branch.
 //
 // [SchemaTypeFields] on a version states whether its schema reads the type
 // fields, so Verify leaves out both reports for that version. With false,
@@ -94,11 +94,11 @@ import (
 //
 // That report matches [ErrUndeclaredTypeField] too.
 //
-// For the layout that [Unversioned] adds, Verify gives these reports
-// about the kind field alone. A document of that layout might write the
-// kind field, and it does not write the version field. When a branch or
-// such a $ref might read the kind field, a load fails only the documents
-// of that layout that write the field.
+// For the layout that [Unversioned] adds, Verify gives these reports about
+// the kind field alone. A document of that layout might write the kind
+// field, and it does not write the version field. When a branch or such a
+// $ref might read the kind field, a load fails only the documents of that
+// layout that write the field.
 //
 // # Deprecations
 //
@@ -141,10 +141,10 @@ import (
 //
 // # Defaults
 //
-// Verify also reports each property that the schema of the current
-// version requires, that the document replaces whole, and whose default
-// is not zero. Every file must then write the property, so the default
-// never applies:
+// Verify also reports each property that the schema of the current version
+// requires, that the document replaces whole, and whose default is not
+// zero. Every file must then write the property, so the default never
+// applies:
 //
 //	Cafe v1: $.spec.seats: required, so its default 20 never applies
 //
@@ -155,16 +155,16 @@ import (
 // decode options of the registry and the kind. A document replaces every
 // value whole, except a struct and a pointer to a struct, which a mapping
 // merges into field by field. The walk follows properties, items, and
-// additionalProperties through the chains of schemas. Under an item, a
-// map value, or a nil pointer, it reads the defaults of the type. Under a
+// additionalProperties through the chains of schemas. Under an item, a map
+// value, or a nil pointer, it reads the defaults of the type. Under a
 // pointer that a parent function sets, it reads the value that the
 // function set.
 //
 // A function of a parent type might set a field of a child type, as the
 // function of CafeSpec sets the port of its kitchen Printer. A detail then
 // names the default that the child type gives itself, when the default at
-// the place differs. The omitzero option on the field makes it optional
-// at each place of the child type. A panic in a function of TypeDefaults
+// the place differs. The omitzero option on the field makes it optional at
+// each place of the child type. A panic in a function of TypeDefaults
 // reaches the caller.
 //
 // [schema.CheckType] runs the same check for one schema and one Go type,
@@ -316,8 +316,8 @@ func authorError(mark error, msg string, details ...string) error {
 // verifyDefaults returns the problems of the defaults of entry, as the
 // Defaults section of [Registry.Verify] describes. Each problem names a
 // property that the schema of the current version requires, that the
-// document replaces whole, and whose default is not zero. The compiled
-// map holds the validator of each version whose schema compiled.
+// document replaces whole, and whose default is not zero. The compiled map
+// holds the validator of each version whose schema compiled.
 func (r *Registry) verifyDefaults(entry *kindEntry, compiled map[*versionEntry]*jsonschema.Validator) []error {
 	current := entry.versions[len(entry.versions)-1]
 

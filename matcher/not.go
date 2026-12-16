@@ -14,12 +14,11 @@ type notMatcher struct {
 
 // Not creates a new [Matcher] that matches each document that m declines
 // (NOT logic). When m cannot decide, Match returns false and the error of
-// m unchanged, so a registry stops at the document rather than routing
-// it.
+// m unchanged, so a registry stops at the document rather than routing it.
 //
-// Not accepts every document that m declines. [Content] and [Text]
-// decline a document without the path, a node that is not a scalar, and
-// a different value alike. So Not(Content(kind, "Service")) accepts a
+// Not accepts every document that m declines. [Content] and [Text] decline
+// a document without the path, a node that is not a scalar, and a
+// different value alike. So Not(Content(kind, "Service")) accepts a
 // document that has no kind. Pair Not with [Exists] in an [All] to accept
 // a document that has the field with another value:
 //
@@ -37,11 +36,11 @@ type notMatcher struct {
 //	)
 //
 // The Matcher describes itself through [Describer] as "not" and the
-// description of m in parentheses, so Not(Exists(kind)) reads
-// `not ($.kind exists)`. The parentheses keep the scope of "not" clear
-// when an [All] or an [Any] joins the description with others. The
-// description is "" when m does not have one, such as a [Func].
-// [Described] gives the Matcher other words.
+// description of m in parentheses, so Not(Exists(kind)) reads `not ($.kind
+// exists)`. The parentheses keep the scope of "not" clear when an [All] or
+// an [Any] joins the description with others. The description is "" when m
+// does not have one, such as a [Func]. [Described] gives the Matcher other
+// words.
 //
 // Not panics if m is nil, including a nil pointer or a nil [Func].
 func Not(m Matcher) Matcher {

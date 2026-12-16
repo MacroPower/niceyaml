@@ -150,9 +150,10 @@ func TestBlend_Symmetric(t *testing.T) {
 func TestBlend_InGamut(t *testing.T) {
 	t.Parallel()
 
-	// The LAB midpoint of two in-gamut colors can leave the sRGB gamut, and
-	// a negative channel wraps to a huge uint32 in RGBA, which lipgloss then
-	// prints as an invalid SGR sequence. Blend clamps every channel.
+	// The LAB midpoint of two in-gamut colors can leave the sRGB gamut,
+	// and a negative channel wraps to a huge uint32 in RGBA, which
+	// lipgloss then prints as an invalid SGR sequence. Blend clamps every
+	// channel.
 	tcs := map[string]struct {
 		c1 color.Color
 		c2 color.Color
@@ -227,9 +228,9 @@ func TestBlend_ClampsInputs(t *testing.T) {
 
 	// The blend reads each color through an RGBA roundtrip. The roundtrip
 	// wraps a negative channel to a bright one and keeps a channel above 1
-	// as it is. An out-of-gamut color would then pull the midpoint somewhere
-	// the clamped color never reaches. Blend clamps each color before
-	// mixing, the way the paths that hand one color back do.
+	// as it is. An out-of-gamut color would then pull the midpoint
+	// somewhere the clamped color never reaches. Blend clamps each color
+	// before mixing, the way the paths that hand one color back do.
 	black := color.RGBA{A: 255}
 
 	tcs := map[string]colorful.Color{

@@ -200,8 +200,8 @@ func TestNode_Exists(t *testing.T) {
 			err: "test.yaml:1:1: $.m: the edit reads $.m.a through a node that lost its place to an earlier edit",
 		},
 		"node that lost its place to a Set of its parent": {
-			// The Set writes the place again, but the node does not take it
-			// back.
+			// The Set writes the place again, but the node does not take
+			// it back.
 			before: stringtest.LinesLF("m:", "  port: 1"),
 			node: func(ctx context.Context, root *edit.Node) *edit.Node {
 				port := root.At(paths.MustParse("$.m.port"))
@@ -281,8 +281,8 @@ func TestNode_Exists(t *testing.T) {
 			require.ErrorContains(t, gotErr, tc.err)
 			require.NotErrorIs(t, gotErr, edit.ErrEnded)
 
-			// The problem names the read in its details, as the problem of a
-			// Decode through the node does.
+			// The problem names the read in its details, as the problem of
+			// a Decode through the node does.
 			assert.Contains(t, niceyaml.FormatError(gotErr), "`-- the edit reads ")
 			assert.Equal(t, niceyaml.FormatError(decodeErr), niceyaml.FormatError(gotErr))
 
@@ -506,7 +506,8 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry below a value that a move copies": {
 			// At $.t.w, the alias *x comes before its anchor, so the move
-			// writes a copy, and the held node takes its place in the copy.
+			// writes a copy, and the held node takes its place in the
+			// copy.
 			before: stringtest.LinesLF("t: {}", "m: &x 5", "z:", "  k: a", "  b: *x"),
 			held:   "$.z.k",
 			edit: func(_ context.Context, root *edit.Node) error {
@@ -525,8 +526,8 @@ func TestNode_Path(t *testing.T) {
 			want: stringtest.LinesLF("b: &x0", "  j:", "    m: x", "al0: *x0"),
 		},
 		"item through an alias that a removal through the anchor takes away": {
-			// The problem binds where a problem at the item that the removal
-			// took away binds, at its value (fix20 G2-3).
+			// The problem binds where a problem at the item that the
+			// removal took away binds, at its value (fix20 G2-3).
 			before: list,
 			held:   "$.al0[0]",
 			edit:   removeAt("$.b[0]"),
@@ -534,8 +535,8 @@ func TestNode_Path(t *testing.T) {
 			none:   true,
 		},
 		"renamed entry below a mapping that a set replaces": {
-			// The problem binds at the key of the place of the set, under the
-			// path of that place (fix19 G2-2).
+			// The problem binds at the key of the place of the set, under
+			// the path of that place (fix19 G2-2).
 			before: stringtest.LinesLF("r0:", "  t: x"),
 			held:   "$.r0.t",
 			edit:   both(renameAt("$.r0.t", "n"), setAt("$.r0", map[string]any{"c": 1})),
@@ -604,20 +605,22 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"entry through an alias that a set of the alias replaces": {
-			// Read fuzz case 28709/5709. The anchored value keeps its entry k,
-			// but the node reached it through the alias that the set replaced.
+			// Read fuzz case 28709/5709. The anchored value keeps its
+			// entry k, but the node reached it through the alias that the
+			// set replaced.
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.al0.k",
 			edit:   setAt("$.al0", map[string]any{"k": 2}),
-			// The path is that of the place of the set (fix19 G2-2), and the
-			// problem binds where a problem at that place binds, at the alias
-			// (fix20 G2-3).
+			// The path is that of the place of the set (fix19 G2-2), and
+			// the problem binds where a problem at that place binds, at
+			// the alias (fix20 G2-3).
 			err:  "test.yaml:3:6: $.al0: the edit sets $.al0.k through a node that lost its place to an earlier edit",
 			none: true,
 		},
 		"entry through an alias of a mapping that a set through its anchor replaces": {
-			// The set keeps the anchor, so the alias reads the new mapping, and
-			// the entry that the node reached through the alias is gone.
+			// The set keeps the anchor, so the alias reads the new
+			// mapping, and the entry that the node reached through the
+			// alias is gone.
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.al0.k",
 			edit:   setAt("$.b", map[string]any{"k": 2}),
@@ -626,9 +629,9 @@ func TestNode_Path(t *testing.T) {
 			again:  true,
 		},
 		"entry that a set of the mapping above writes again": {
-			// The text holds the place again, but the node does not take it
-			// back, so the problem says that the node lost its place (fix21
-			// B8).
+			// The text holds the place again, but the node does not take
+			// it back, so the problem says that the node lost its place
+			// (fix21 B8).
 			before: stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			held:   "$.m.b",
 			edit:   setAt("$.m", map[string]any{"b": 1}),
@@ -653,8 +656,8 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"entry through the anchor that a set replaces, where an alias keeps a copy": {
-			// The copy at al0 keeps the place that a path through al0 reaches.
-			// The node reached its place through the anchor.
+			// The copy at al0 keeps the place that a path through al0
+			// reaches. The node reached its place through the anchor.
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.b.k",
 			edit:   setAt("$.b", 5),
@@ -670,9 +673,9 @@ func TestNode_Path(t *testing.T) {
 			err:    "test.yaml:3:6: $.al0: the edit removes $.b, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry of the root that a removal takes away": {
-			// The root holds no key or "-", so the problem binds at the value
-			// that the removal took away, not at the root, where a problem at
-			// that value binds (fix20 G2-3).
+			// The root holds no key or "-", so the problem binds at the
+			// value that the removal took away, not at the root, where a
+			// problem at that value binds (fix20 G2-3).
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			held:   "$.a",
 			edit:   removeAt("$.a"),
@@ -681,7 +684,8 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry below a value of the root that a set replaces": {
 			// The path of the problem is that of the place of the set, the
-			// value that holds the key where the problem binds (fix19 G2-2).
+			// value that holds the key where the problem binds (fix19
+			// G2-2).
 			before: stringtest.LinesLF("a:", "  c: 1", "b: 2"),
 			held:   "$.a.c",
 			edit: func(ctx context.Context, root *edit.Node) error {
@@ -691,8 +695,9 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"created entry that a removal of the created value above it takes away": {
-			// An earlier call created the place, so the problem shows the path of the nearest value above it
-			// that the user wrote, not the part that the removed value created (fix19 A2).
+			// An earlier call created the place, so the problem shows the
+			// path of the nearest value above it that the user wrote, not
+			// the part that the removed value created (fix19 A2).
 			before: stringtest.LinesLF("a: 1"),
 			held:   "$.n.m",
 			edit:   both(setAt("$.n.m", 1), removeAt("$.n")),
@@ -700,8 +705,9 @@ func TestNode_Path(t *testing.T) {
 			none:   true,
 		},
 		"created entry below the created value that a removal takes away": {
-			// An earlier call created the place, so the problem shows the path of the nearest value above it
-			// that the user wrote (fix19 A2).
+			// An earlier call created the place, so the problem shows the
+			// path of the nearest value above it that the user wrote
+			// (fix19 A2).
 			before: stringtest.LinesLF("a: 1"),
 			held:   "$.n.m.o",
 			edit:   both(setAt("$.n.m.o", 1), removeAt("$.n.m")),
@@ -709,8 +715,9 @@ func TestNode_Path(t *testing.T) {
 			none:   true,
 		},
 		"created item below a created value that a removal takes away": {
-			// An earlier call created the place, so the problem shows the path of the nearest value above it
-			// that the user wrote (fix19 A2).
+			// An earlier call created the place, so the problem shows the
+			// path of the nearest value above it that the user wrote
+			// (fix19 A2).
 			before: stringtest.LinesLF("a: 1"),
 			held:   "$.n[0]",
 			edit:   both(setAt("$.n", []any{1}), removeAt("$.n")),
@@ -719,9 +726,9 @@ func TestNode_Path(t *testing.T) {
 		},
 		"created entry of a created item that a removal takes away": {
 			// The removal takes away an item that the Set created. So the
-			// problem binds under the path of the nearest value above it that
-			// the user wrote. Its details name the Set that wrote the item and
-			// the Set through the held node.
+			// problem binds under the path of the nearest value above it
+			// that the user wrote. Its details name the Set that wrote the
+			// item and the Set through the held node.
 			before: stringtest.LinesLF("z0: 0", "l:", "  - 0"),
 			held:   "$.l[1].a.b",
 			edit:   both(setAt("$.l[1]", map[string]any{"a": map[string]int{"b": 1}}), removeAt("$.l[1]")),
@@ -731,9 +738,9 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"entry that a rename of a merged entry to its key hides": {
-			// The held node keeps its own entry, though $.m.a reads the merged
-			// entry, so the set acts on it. The rename hides the entry, which
-			// the check of the merges finds.
+			// The held node keeps its own entry, though $.m.a reads the
+			// merged entry, so the set acts on it. The rename hides the
+			// entry, which the check of the merges finds.
 			before: stringtest.LinesLF("m:", "  a: 1", "  <<: {b: 2}"),
 			held:   "$.m.a",
 			edit: func(_ context.Context, root *edit.Node) error {
@@ -800,8 +807,8 @@ func TestNode_Path_Renamed(t *testing.T) {
 	t.Parallel()
 
 	// Each case holds the node at held and runs fn with it. A rename can
-	// make the path of the held node read another entry, which a later `<<`
-	// merge key brings in. The node keeps its own entry, so each call
+	// make the path of the held node read another entry, which a later
+	// `<<` merge key brings in. The node keeps its own entry, so each call
 	// through it reads and edits that entry.
 	tcs := map[string]struct {
 		fn     func(ctx context.Context, root, held *edit.Node) error
@@ -811,8 +818,8 @@ func TestNode_Path_Renamed(t *testing.T) {
 		err    string
 	}{
 		"rename and removal of an anchored entry that a later merge key reads": {
-			// The removal writes the anchored value at the alias of the merge
-			// key.
+			// The removal writes the anchored value at the alias of the
+			// merge key.
 			before: stringtest.LinesLF("r0: a b", "r1: &x0 {c: 2, b: q}", "<<: *x0"),
 			held:   "$.r1",
 			fn: func(_ context.Context, _, held *edit.Node) error {
@@ -839,8 +846,8 @@ func TestNode_Path_Renamed(t *testing.T) {
 			err: `test.yaml:1:1: $.r1: the edit renames $.r1 to "b", but <<: *x0 at 2:1 also brings in b, so $ then hides the b of $.r1`,
 		},
 		"two renames of an entry, the first to a key that a later merge key brings in": {
-			// The second rename reveals the merged entry again, so the merge
-			// check finds no change.
+			// The second rename reveals the merged entry again, so the
+			// merge check finds no change.
 			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
 			held:   "$.m.b",
 			fn: func(_ context.Context, _, held *edit.Node) error {
@@ -854,8 +861,8 @@ func TestNode_Path_Renamed(t *testing.T) {
 			err: `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
 		},
 		"read of an entry that a rename gives the key of a later merged entry": {
-			// The decode reads the held entry, though $.m.a reads the merged
-			// entry. The check of the merges then finds the rename.
+			// The decode reads the held entry, though $.m.a reads the
+			// merged entry. The check of the merges then finds the rename.
 			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
 			held:   "$.m.b",
 			fn: func(ctx context.Context, root, held *edit.Node) error {
@@ -931,11 +938,11 @@ func TestNode_Own(t *testing.T) {
 		"g: *n",
 	)
 
-	// The mapping of c writes the entry z itself, so it hides the entry z of
-	// the anchored mapping of m at its merge key. The mapping of f writes the
-	// entry y itself, so it hides the entry y at its merge key, whose value
-	// is the anchored mapping of n. The entries e and g are aliases of those
-	// mappings.
+	// The mapping of c writes the entry z itself, so it hides the entry z
+	// of the anchored mapping of m at its merge key. The mapping of f
+	// writes the entry y itself, so it hides the entry y at its merge key,
+	// whose value is the anchored mapping of n. The entries e and g are
+	// aliases of those mappings.
 	mergeHidden := stringtest.LinesLF(
 		"c: {<<: &m {z: {w: 1}}, z: 1}",
 		"e: *m",
@@ -944,8 +951,8 @@ func TestNode_Own(t *testing.T) {
 	)
 
 	// The last entry of k hides the first one, whose value holds the
-	// anchored mapping of m. The last entry of j hides the anchored mapping
-	// of n.
+	// anchored mapping of m. The last entry of j hides the anchored
+	// mapping of n.
 	hidden := stringtest.LinesLF(
 		"k: {i: &m {x: 1}}",
 		"k: 2",
@@ -1043,8 +1050,8 @@ func TestNode_Own(t *testing.T) {
 			before: written, path: "$.g.q", want: "$.g.q",
 		},
 		"entry at a merge key that its mapping hides, below an alias": {
-			// The path $.c.z names the entry z that the mapping of c writes
-			// itself, so no path without an alias names the entry.
+			// The path $.c.z names the entry z that the mapping of c
+			// writes itself, so no path without an alias names the entry.
 			before: mergeHidden, path: "$.e.z", want: "$.e.z",
 		},
 		"entry below an entry at a merge key that its mapping hides, below an alias": {
@@ -1118,8 +1125,8 @@ func TestNode_Own_Selected(t *testing.T) {
 		Own  string
 	}
 
-	// Each case reads the node that the Apply at path gives, or the node at
-	// rel below it.
+	// Each case reads the node that the Apply at path gives, or the node
+	// at rel below it.
 	tcs := map[string]struct {
 		before string
 		path   string
@@ -1203,15 +1210,16 @@ func TestNode_Own_Edited(t *testing.T) {
 
 	list := stringtest.LinesLF("l: &l", "  - 1", "  - 2", "m: *l")
 
-	// The mapping of m merges the anchored mapping of base, and its entry a
-	// is an alias of the anchored mapping of other.
+	// The mapping of m merges the anchored mapping of base, and its entry
+	// a is an alias of the anchored mapping of other.
 	renamed := stringtest.LinesLF(
 		"other: &other {d: 5}",
 		"base: &base {b: {d: q}}",
 		"m: {<<: *base, a: *other}",
 	)
 
-	// The document of the cases that set ref reads this reference document.
+	// The document of the cases that set ref reads this reference
+	// document.
 	ref := niceyaml.NewSourceFromString("r: &r {x: 1}\n", niceyaml.WithName("ref.yaml"))
 
 	// The entry v is an alias of the anchored mapping of the reference
@@ -1229,8 +1237,8 @@ func TestNode_Own_Edited(t *testing.T) {
 		// The path and the own path of the held node after fn.
 		path  string
 		after string
-		// A part of the message of the error of the held node after fn,
-		// or "" for nil.
+		// A part of the message of the error of the held node after fn, or
+		// "" for nil.
 		err string
 		// The error that the error of the held node matches after fn, or
 		// nil for none.
@@ -1379,8 +1387,8 @@ func TestNode_Own_Edited(t *testing.T) {
 		},
 		"rename that makes the path of a node read another value": {
 			// The rename gives the node the path $.m.a.d. The mapping of m
-			// writes an entry a, so that path reads the value at $.other.d,
-			// and the node cannot read its place.
+			// writes an entry a, so that path reads the value at
+			// $.other.d, and the node cannot read its place.
 			before: renamed,
 			held:   "$.m.b.d",
 			own:    "$.base.b.d",
@@ -1414,8 +1422,8 @@ func TestNode_Own_Edited(t *testing.T) {
 			want:  stringtest.LinesLF("base: &b {k: 1, b: *r}", "c: *b"),
 		},
 		"rename that puts an alias of a reference document on the path of a node": {
-			// The rename leaves the alias *r at $.base.w, so the path of the
-			// held node reads the reference document.
+			// The rename leaves the alias *r at $.base.w, so the path of
+			// the held node reads the reference document.
 			before: stringtest.LinesLF("base: &b {k: 1, v: *r}", "c: *b"),
 			ref:    true,
 			held:   "$.c.w.z",
@@ -1508,8 +1516,8 @@ func TestNode_Own_FailedCall(t *testing.T) {
 func TestNode_Own_UnresolvedAlias(t *testing.T) {
 	t.Parallel()
 
-	// Exists returns the problem of an alias that does not resolve, but Own
-	// still returns the path where the text writes the alias.
+	// Exists returns the problem of an alias that does not resolve, but
+	// Own still returns the path where the text writes the alias.
 	tcs := map[string]struct {
 		before string
 		path   string
@@ -1562,9 +1570,9 @@ func TestNode_Own_Reference(t *testing.T) {
 	ref := niceyaml.NewSourceFromString("r: &r {x: 1, k: 2, j: 3}\n", niceyaml.WithName("ref.yaml"))
 
 	// The mapping of x writes the entry k before its merge key of the
-	// reference document. The own entry wins, so the path $.x.k selects it.
-	// The entry c is an alias of the anchored mapping of k, and the mapping
-	// of d merges it.
+	// reference document. The own entry wins, so the path $.x.k selects
+	// it. The entry c is an alias of the anchored mapping of k, and the
+	// mapping of d merges it.
 	before := stringtest.LinesLF(
 		"x:",
 		"  k: &m",
@@ -1593,23 +1601,25 @@ func TestNode_Own_Reference(t *testing.T) {
 	// anchored mapping.
 	listed := stringtest.LinesLF("x: {<<: [&m {a: 1}, *r]}", "c: *m")
 
-	// The anchored mapping in the sequence of the merge key writes the name
-	// k, which the reference document holds too. The alias of that document
-	// comes first, so its entry k wins, and that document decides the path
-	// $.x.k.
+	// The anchored mapping in the sequence of the merge key writes the
+	// name k, which the reference document holds too. The alias of that
+	// document comes first, so its entry k wins, and that document decides
+	// the path $.x.k.
 	listedHeld := stringtest.LinesLF("x: {<<: [*r, &m {a: 1, k: {b: 2}}]}", "c: *m")
 
-	// The anchored mapping comes before the alias of the reference document,
-	// so its entry k wins, and the path $.x.k selects that entry.
+	// The anchored mapping comes before the alias of the reference
+	// document, so its entry k wins, and the path $.x.k selects that
+	// entry.
 	listedLast := stringtest.LinesLF("x: {<<: [&m {k: {b: 2}}, *r]}", "c: *m")
 
 	// The mapping of x and the mapping of top both write an entry before
 	// their merge key of the reference document, and each own entry wins.
 	twice := stringtest.LinesLF("top:", "  x:", "    k: &m {a: 1}", "    <<: *r", "  <<: *r", "c: *m")
 
-	// The mapping of x writes the entry k in a mapping in the sequence of its
-	// merge key, after the alias of the reference document. So the entry k
-	// of that document wins, and that document decides the path $.x.k.
+	// The mapping of x writes the entry k in a mapping in the sequence of
+	// its merge key, after the alias of the reference document. So the
+	// entry k of that document wins, and that document decides the path
+	// $.x.k.
 	listedEntry := stringtest.LinesLF("x: {<<: [*r, {k: &m {a: 1}}]}", "c: *m")
 
 	// The entry k holds an anchored sequence.
@@ -1629,8 +1639,8 @@ func TestNode_Own_Reference(t *testing.T) {
 		path   string
 		want   string
 		dup    bool
-		// Whether the reference document decides the own path, so At
-		// fails there.
+		// Whether the reference document decides the own path, so At fails
+		// there.
 		decided bool
 	}{
 		"entry below an alias": {
@@ -1902,7 +1912,8 @@ func TestNode_Scalar(t *testing.T) {
 		ok     bool
 	}{
 		"merge key": {
-			// A path never selects a merge key, so it reads no value there.
+			// A path never selects a merge key, so it reads no value
+			// there.
 			before: stringtest.LinesLF("b: &b {x: 1}", "a:", "  <<: *b"),
 			at:     paths.MustParse("$.a.<<"),
 			kind:   niceyaml.NodeNone,
@@ -1914,7 +1925,8 @@ func TestNode_Scalar(t *testing.T) {
 			ok:     true,
 		},
 		"hexadecimal integer": {
-			// The text keeps the spelling that a decode into a string drops.
+			// The text keeps the spelling that a decode into a string
+			// drops.
 			before: "a: 0x10\n",
 			want:   "0x10",
 			kind:   niceyaml.NodeScalar,
@@ -1926,7 +1938,8 @@ func TestNode_Scalar(t *testing.T) {
 			ok:     true,
 		},
 		"entry without a value": {
-			// The decode reads a null, but the document does not write one.
+			// The decode reads a null, but the document does not write
+			// one.
 			before: "a:\n",
 			kind:   niceyaml.NodeScalar,
 		},
@@ -2078,9 +2091,9 @@ func TestNode_Scalar(t *testing.T) {
 func TestNode_Decode_Ignored(t *testing.T) {
 	t.Parallel()
 
-	// Each case decodes the node at read, ignores the error of the
-	// decode, and then sets $.b. The error of a read belongs to the
-	// Func, so the Apply passes.
+	// Each case decodes the node at read, ignores the error of the decode,
+	// and then sets $.b. The error of a read belongs to the Func, so the
+	// Apply passes.
 	tcs := map[string]struct {
 		before string
 		read   string
@@ -2146,8 +2159,9 @@ func TestNode_Decode(t *testing.T) {
 			err:    "test.yaml:2:13: $.spec.position:",
 		},
 		"path through the key of a merge key": {
-			// No path selects a merge entry, so the problem binds at the deepest
-			// value that the path holds, the mapping of the merge key.
+			// No path selects a merge entry, so the problem binds at the
+			// deepest value that the path holds, the mapping of the merge
+			// key.
 			before: stringtest.LinesLF("s: &s {position: 1}", "spec:", "  <<: *s", "  b: 2"),
 			path:   spec.Child("<<").Child("position"),
 			err:    "test.yaml:2:1: $.spec: cafe.jacobcolvin.com/v1 cannot decode $.spec.<<.position, which holds no value",
@@ -2206,8 +2220,8 @@ func TestNode_Decode(t *testing.T) {
 	t.Run("node that an earlier edit took away or displaced", func(t *testing.T) {
 		t.Parallel()
 
-		// Each case holds the node at held, runs edit on the root, and then
-		// decodes the held node. The problem names the read.
+		// Each case holds the node at held, runs edit on the root, and
+		// then decodes the held node. The problem names the read.
 		tcs := map[string]struct {
 			edit   edit.Func
 			before string
@@ -2223,9 +2237,9 @@ func TestNode_Decode(t *testing.T) {
 				err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 reads $.a through a node that lost its place to an earlier edit",
 			},
 			"node on an entry that a rename hides": {
-				// The held node reads its own entry, though $.m.a reads the
-				// entry that the merge key brings in. The check of the merges
-				// then finds the rename.
+				// The held node reads its own entry, though $.m.a reads
+				// the entry that the merge key brings in. The check of the
+				// merges then finds the rename.
 				before: stringtest.LinesLF("x: &x {a: 1}", "m:", "  b: 2", "  <<: *x"),
 				held:   "$.m.b",
 				edit: func(_ context.Context, root *edit.Node) error {
@@ -2301,8 +2315,8 @@ func TestNode_Decode_Renamed(t *testing.T) {
 	price := schema.MustCompile([]byte(`{"properties":{"q":{"properties":{"price":{"type":"string"}}}}}`))
 
 	// After a rename of spec to q, each error of a decode keeps the path
-	// that it names in the current text, whoever raised it, and binds where
-	// the user wrote the price (fix21 B1).
+	// that it names in the current text, whoever raised it, and binds
+	// where the user wrote the price (fix21 B1).
 	tcs := map[string]struct {
 		decode func(ctx context.Context, n *edit.Node) error
 		want   string
@@ -2453,7 +2467,8 @@ func TestNode_DecodeInto(t *testing.T) {
 				return err
 			}
 
-			// The value of a nil pointer inside v starts from the defaults.
+			// The value of a nil pointer inside v starts from the
+			// defaults.
 			return root.DecodeInto(ctx, &nested)
 		}, label)
 		require.NoError(t, err)
@@ -2540,8 +2555,8 @@ func TestNode_DecodeInto(t *testing.T) {
 	t.Run("node that cannot decode", func(t *testing.T) {
 		t.Parallel()
 
-		// Each case holds the node at held, runs edit on the root, and then
-		// decodes into a value through the held node.
+		// Each case holds the node at held, runs edit on the root, and
+		// then decodes into a value through the held node.
 		tcs := map[string]struct {
 			edit   edit.Func
 			is     error
@@ -2743,8 +2758,8 @@ func TestNode_MarshalYAML(t *testing.T) {
 			if tc.err != "" {
 				assert.Contains(t, niceyaml.FormatError(err), "cannot decode "+tc.from+", which holds no value")
 				assert.Equal(t, tc.before, d.Text())
-				// The node reads the document, so the document is at fault, as
-				// for the error of the decode that it holds.
+				// The node reads the document, so the document is at
+				// fault, as for the error of the decode that it holds.
 				require.NotErrorIs(t, err, edit.ErrValue)
 				assert.True(t, niceyaml.IsInvalid(err))
 			}
@@ -2883,8 +2898,8 @@ func TestNode_At(t *testing.T) {
 			want:   stringtest.LinesLF("spec:", "  currency: EUR"),
 		},
 		"path that selects more than one value": {
-			// A read returns its answer to the Func and records nothing on the
-			// Apply.
+			// A read returns its answer to the Func and records nothing on
+			// the Apply.
 			before: stringtest.LinesLF("spec:", "  tags: [a, b]"),
 			fn: func(_ context.Context, n *edit.Node) error {
 				_, err := n.At(paths.MustParse("$.spec.tags[*]")).Exists()
@@ -3032,10 +3047,10 @@ func TestNode_At(t *testing.T) {
 					"which goes through <<: *b at 3:3, a merge key that reads a reference document, so that document decides which names $.spec reads",
 			},
 			"each entry of a mapping that merges a reference document and that the root merges": {
-				// The problem shows the path of the value that holds the alias (fix19 B6).
-				// The lookup of k in the root reads the merge key of k through
-				// the merge key of the root, and the problem binds at the inner
-				// merge key.
+				// The problem shows the path of the value that holds the
+				// alias (fix19 B6). The lookup of k in the root reads the
+				// merge key of k through the merge key of the root, and
+				// the problem binds at the inner merge key.
 				before: stringtest.LinesLF("k: &k0", "  <<: *b", "  n: 1", "<<: *k0"),
 				path:   paths.Doc().Child("k").ChildAll(),
 				err: "test.yaml:2:7: $.k: cafe.jacobcolvin.com/v1 reads $.k.*, " +
@@ -3092,8 +3107,9 @@ func TestNode_At(t *testing.T) {
 			err    string
 		}{
 			"new key first that the reference document writes as another key": {
-				// The merge key brings in 0x10, which a decode reads as 16. The
-				// new entry wins over it, wherever the mapping writes it.
+				// The merge key brings in 0x10, which a decode reads
+				// as 16. The new entry wins over it, wherever the mapping
+				// writes it.
 				before: stringtest.LinesLF("spec:", "  cost: 3", "  <<: *b"),
 				ref:    "base: &b {0x10: 9}\n",
 				path:   spec.Child("16"),
@@ -3108,8 +3124,8 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  \"16\": 5", "  cost: 3", "  <<: *b"),
 			},
 			"new key after an entry before the merge key that the reference document writes as another key": {
-				// The new entry goes after cost, so before the merge key, which
-				// brings in 0x10.
+				// The new entry goes after cost, so before the merge key,
+				// which brings in 0x10.
 				before: stringtest.LinesLF("spec:", "  cost: 3", "  <<: *b"),
 				ref:    "base: &b {0x10: 9}\n",
 				path:   spec.Child("16"),
@@ -3132,8 +3148,8 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  cost: 3", "  \"16\": 1", "  <<: *b"),
 			},
 			"reorder of an entry to before the merge key": {
-				// A decode reads 0x10 as 16, but the own entry wins over it at
-				// its new place too.
+				// A decode reads 0x10 as 16, but the own entry wins over
+				// it at its new place too.
 				before: stringtest.LinesLF("spec:", "  cost: 3", "  <<: *b", "  16: 1"),
 				ref:    "base: &b {0x10: 9}\n",
 				path:   spec.Child("16"),
@@ -3142,8 +3158,8 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  cost: 3", "  16: 1", "  <<: *b"),
 			},
 			"reorder of an entry that the reference document holds to before the merge key": {
-				// While the entry is away, the merge key brings in cost. The
-				// entry goes back in and wins over the merge key.
+				// While the entry is away, the merge key brings in cost.
+				// The entry goes back in and wins over the merge key.
 				before: stringtest.LinesLF("spec:", "  <<: *b", "  cost: 3"),
 				path:   spec.Child("cost"),
 				move:   spec.Child("cost"),
@@ -3222,7 +3238,8 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  <<: *b", "  cost: 3", "  tls: 5"),
 			},
 			"key before the merge key": {
-				// The merge key brings in cost, but the own entry wins over it.
+				// The merge key brings in cost, but the own entry wins
+				// over it.
 				before: stringtest.LinesLF("spec:", "  cost: 3", "  <<: *b"),
 				path:   spec.Child("cost"),
 				want:   stringtest.LinesLF("spec:", "  cost: 5", "  <<: *b"),
@@ -3238,8 +3255,8 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  <<: *b", "  cost: 5"),
 			},
 			"key before the merge key that the reference document writes as another key": {
-				// A decode reads 0x10 as 16, but the own entry wins over the
-				// entry of the reference document.
+				// A decode reads 0x10 as 16, but the own entry wins over
+				// the entry of the reference document.
 				before: stringtest.LinesLF("spec:", "  16: 3", "  <<: *b"),
 				ref:    "base: &b {0x10: 9}\n",
 				path:   spec.Child("16"),
@@ -3439,9 +3456,9 @@ func TestNode_At_LargeMapping(t *testing.T) {
 	// Each run times its lookups in batches that each spread across the
 	// whole mapping, and the fastest batch of each mapping counts. A batch
 	// takes less than a millisecond, so the scheduler of a loaded machine
-	// rarely stops the test inside one of many batches. The runs of the two
-	// mappings take turns, so a load that lasts slows both. The check that
-	// each lookup found its key runs after the timed loops.
+	// rarely stops the test inside one of many batches. The runs of the
+	// two mappings take turns, so a load that lasts slows both. The check
+	// that each lookup found its key runs after the timed loops.
 	const (
 		count   = 16000
 		batches = 32
@@ -3626,8 +3643,8 @@ func TestNode_Append(t *testing.T) {
 
 	tcs := map[string]struct {
 		value any
-		// The edit runs after the Func takes the node at path and before the
-		// Append through that node.
+		// The edit runs after the Func takes the node at path and before
+		// the Append through that node.
 		edit   edit.Func
 		before string
 		path   paths.Path
@@ -3662,8 +3679,8 @@ func TestNode_Append(t *testing.T) {
 			want:   "args: [a, b, c]\n",
 		},
 		"empty flow sequence": {
-			// An empty sequence has no style of its own, so the item goes on
-			// a block line.
+			// An empty sequence has no style of its own, so the item goes
+			// on a block line.
 			before: "args: []\n",
 			path:   paths.Doc().Child("args"),
 			value:  "a",
@@ -3886,8 +3903,8 @@ func TestNode_Nodes(t *testing.T) {
 			want:   []string{"$"},
 		},
 		"entry that an alias reaches too": {
-			// The alias reaches the entry of the anchor, so the entry takes
-			// one node.
+			// The alias reaches the entry of the anchor, so the entry
+			// takes one node.
 			before: stringtest.LinesLF("a: &a {x: 1}", "b: *a"),
 			path:   paths.MustParse("$.*.x"),
 			want:   []string{"$.a.x"},
@@ -4179,9 +4196,9 @@ func TestNode_Nodes(t *testing.T) {
 	t.Run("after a call that leaves the text apart from the model", func(t *testing.T) {
 		t.Parallel()
 
-		// As in TestNode_Own_FailedCall, the check after the write of a Set
-		// of a new key refuses it. Nodes then reads the text as the Set
-		// found it, and the Apply fails with ErrUnsupported.
+		// As in TestNode_Own_FailedCall, the check after the write of a
+		// Set of a new key refuses it. Nodes then reads the text as the
+		// Set found it, and the Apply fails with ErrUnsupported.
 		before := stringtest.JoinLF("x: &d {k: 1}", "c: *d", "a: |", "  x")
 
 		d := newDoc(t, before)

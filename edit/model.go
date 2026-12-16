@@ -51,8 +51,8 @@ type diff struct {
 	kind diffKind
 }
 
-// id returns the name of d across the alignments of an Apply: the value
-// of the model, the kind, and the key of an entry.
+// id returns the name of d across the alignments of an Apply: the value of
+// the model, the kind, and the key of an entry.
 func (d *diff) id() string {
 	key := ""
 	if d.e != nil {
@@ -79,7 +79,8 @@ type model struct {
 	text   *graph
 	synced *niceyaml.Node
 	// The places where the text differs from the model, after the last
-	// alignment, and the number of the call after which each first differed.
+	// alignment, and the number of the call after which each first
+	// differed.
 	since map[string]int
 	diffs []*diff
 	// The calls of the Apply, as messages name them.
@@ -180,21 +181,21 @@ func twinsOf(g *graph) map[*edge]twin {
 	return twins
 }
 
-// align pairs the values of the model with the values of g, the graph of the
-// text after the call numbered call. It pairs each value at its own place in
-// the text first, where the text writes the value rather than read it
-// through an alias. The engine writes no copy of a shared value of the
-// model. A value that the text writes at a second place is thus a
+// align pairs the values of the model with the values of g, the graph of
+// the text after the call numbered call. It pairs each value at its own
+// place in the text first, where the text writes the value rather than
+// read it through an alias. The engine writes no copy of a shared value of
+// the model. A value that the text writes at a second place is thus a
 // difference, and so is a value that the text writes where the model reads
 // it through an alias. Its place stays on the shared value, and the call
 // fails, as [Doc.differProblem] describes.
 //
 // Then each alias of the text must read the value of the model that pairs
-// with its anchor. An alias of a value that is a difference passes, because
-// that difference fails the call already. Any other alias reads another
-// value, so the call changed what the alias reads, and align records the
-// alias as a difference too. The places where the text differs from the
-// model go in the diffs.
+// with its anchor. An alias of a value that is a difference passes,
+// because that difference fails the call already. Any other alias reads
+// another value, so the call changed what the alias reads, and align
+// records the alias as a difference too. The places where the text differs
+// from the model go in the diffs.
 func (x *model) align(g *graph, call int) {
 	x.epoch++
 	x.text = g
@@ -344,8 +345,8 @@ type modelCall struct {
 	x *model
 	// The edge of the model at the place, or nil when the place does not
 	// hold a value. The owner is the value of the model that holds the
-	// edge, or nil for the root. For an entry, text is the edge of the text
-	// that pairs with edge.
+	// edge, or nil for the root. For an entry, text is the edge of the
+	// text that pairs with edge.
 	edge  *edge
 	owner *value
 	text  *edge
@@ -353,9 +354,9 @@ type modelCall struct {
 	// holds the place. The selectors of rest lead from it to the place.
 	holder *value
 	// For a place below a null, the edge of the model that holds the null,
-	// in place of holder. The call fills the null with the empty collection
-	// that the first selector of rest selects into, as [Doc.fillNull]
-	// writes it.
+	// in place of holder. The call fills the null with the empty
+	// collection that the first selector of rest selects into, as
+	// [Doc.fillNull] writes it.
 	null *edge
 	// The record of the last edit before the call.
 	before *editRecord
@@ -373,8 +374,9 @@ type modelCall struct {
 	// in the text before the call.
 	via  []hiddenEntry
 	path paths.Path
-	// Whether the model maps the place. It then holds the edge at the place,
-	// or the value that holds the place when the place does not hold a value.
+	// Whether the model maps the place. It then holds the edge at the
+	// place, or the value that holds the place when the place does not
+	// hold a value.
 	mapped bool
 	// Whether the place lies below the root of an empty document, where a
 	// Set writes the root with the collections above its value, as
@@ -523,12 +525,12 @@ func (c *modelCall) call() int {
 	return len(c.x.calls)
 }
 
-// set replaces the value at the place of c with the value of e, or
-// creates the place with it, as [Node.Set] does. The entry that the call
-// creates goes where the place gives, as [model.place] puts it. The place
-// drops its tag and takes the tag of e, the tag that the encode of the
-// value writes on a collection. It reports false when the model cannot
-// take the call.
+// set replaces the value at the place of c with the value of e, or creates
+// the place with it, as [Node.Set] does. The entry that the call creates
+// goes where the place gives, as [model.place] puts it. The place drops
+// its tag and takes the tag of e, the tag that the encode of the value
+// writes on a collection. It reports false when the model cannot take the
+// call.
 func (c *modelCall) set(e *edge, where modelPlace) bool {
 	switch {
 	case !c.mapped || e == nil || e.val == nil:
@@ -546,8 +548,8 @@ func (c *modelCall) set(e *edge, where modelPlace) bool {
 		return true
 
 	case c.bare:
-		// The value of e holds the collections above the place, and it takes
-		// the place of the root.
+		// The value of e holds the collections above the place, and it
+		// takes the place of the root.
 		c.x.top.val, c.x.top.tag = e.val, e.tag
 		c.x.wroteIn(e.val)
 
@@ -764,9 +766,9 @@ type wrote struct {
 	renamed bool
 }
 
-// created records that the call running created e, an entry of the
-// mapping owner, or an item of the sequence owner. It reports false for a
-// nil e, which shows that the model cannot take the call.
+// created records that the call running created e, an entry of the mapping
+// owner, or an item of the sequence owner. It reports false for a nil e,
+// which shows that the model cannot take the call.
 func (x *model) created(owner *value, e *edge) bool {
 	if e == nil {
 		return false
@@ -981,10 +983,10 @@ func (d *Doc) alignModel(x *model) {
 	x.synced = d.node
 }
 
-// modelStart returns the place of n as the model reads it before a call
-// of an edit through n, which named names as [modelCall] holds it. It
-// returns nil for a node whose Apply returned. A Set, as sets tells, starts
-// as [Doc.startCall] describes.
+// modelStart returns the place of n as the model reads it before a call of
+// an edit through n, which named names as [modelCall] holds it. It returns
+// nil for a node whose Apply returned. A Set, as sets tells, starts as
+// [Doc.startCall] describes.
 func (d *Doc) modelStart(n *Node, named string, sets bool) *modelCall {
 	d.settle()
 
@@ -999,8 +1001,8 @@ func (d *Doc) modelStart(n *Node, named string, sets bool) *modelCall {
 		d.model.keepsAnchor = false
 	}
 
-	// A node whose path reads another value selects its own entry first, as
-	// the edit of the call reads it.
+	// A node whose path reads another value selects its own entry first,
+	// as the edit of the call reads it.
 	var (
 		at    *place
 		moved bool
@@ -1140,12 +1142,12 @@ func (d *Doc) failApply(problem error) {
 	}
 }
 
-// endModel ends c, a call of an edit that returned err, in the model.
-// When the edit passed, change makes the change of the call in the model,
-// and endModel reads the text after the call, as [model.align] describes.
-// The problem of an alias whose value the call changed fails the call. So
-// does a change that the model cannot make, which shows a call that the
-// model does not describe. So do a character that YAML does not allow, as
+// endModel ends c, a call of an edit that returned err, in the model. When
+// the edit passed, change makes the change of the call in the model, and
+// endModel reads the text after the call, as [model.align] describes. The
+// problem of an alias whose value the call changed fails the call. So does
+// a change that the model cannot make, which shows a call that the model
+// does not describe. So do a character that YAML does not allow, as
 // [Doc.printableProblem] describes, and a byte order mark that the call
 // moved to a place where the tokenizer of the Source drops it, as
 // [Doc.madeMisread] describes. A call that fails leaves the Doc as it
@@ -1181,9 +1183,9 @@ func (d *Doc) endModel(c *modelCall, err error, change func() bool) (problem err
 	h := &Node{d: d, path: c.path, hidden: c.via}
 
 	// A block scalar that the call wrote keeps its string first. The call
-	// can write the text that it found, as a Set of "x\n" over a scalar "x"
-	// at the end of a text without a line break, and the scalar then takes
-	// the line break back.
+	// can write the text that it found, as a Set of "x\n" over a scalar
+	// "x" at the end of a text without a line break, and the scalar then
+	// takes the line break back.
 	err = d.keepStrings(context.Background(), h)
 	if err == nil {
 		d.keepOrigins()
@@ -1261,10 +1263,11 @@ func (d *Doc) endModel(c *modelCall, err error, change func() bool) (problem err
 
 // differProblem returns the problem of a call after which the current text
 // differs from x, the model of the calls. The engine can write a text that
-// does not decode, and a call that the engine wrote wrong can make an alias
-// read another value. Either shows a bug in the engine, so the problem
-// fails the Apply, as [Doc.Apply] describes. The problem names the first
-// difference. A text that does not decode gives the problem of its decode.
+// does not decode, and a call that the engine wrote wrong can make an
+// alias read another value. Either shows a bug in the engine, so the
+// problem fails the Apply, as [Doc.Apply] describes. The problem names the
+// first difference. A text that does not decode gives the problem of its
+// decode.
 //
 //nolint:contextcheck // The decode of a text that differs from the model reads no state that a context carries.
 func (d *Doc) differProblem(x *model) error {
@@ -1337,8 +1340,8 @@ func (d *Doc) displaced(n *Node) bool {
 // readdress makes the path of n select the entry at the place of n, as
 // [Doc.slotPlace] finds it, by the place of its key, as a node on an entry
 // that a later entry of its key hides selects it. An earlier edit can give
-// the name of the entry to another entry that its mapping reads in place of
-// it, as a rename of another key of the mapping to that name does. The
+// the name of the entry to another entry that its mapping reads in place
+// of it, as a rename of another key of the mapping to that name does. The
 // node then keeps reading and editing its own entry. It reports false, and
 // leaves n as it is, when the path through that place does not select the
 // entry.
@@ -1376,8 +1379,8 @@ const (
 	useEdit use = iota
 	// The call edits the key of the entry at its place, as SetKey does.
 	useKey
-	// The call creates its place when the text does not hold it, as Set and
-	// the target of a move do.
+	// The call creates its place when the text does not hold it, as Set
+	// and the target of a move do.
 	useCreate
 	// The call reads the value at its place, as a decode does.
 	useRead
@@ -1416,8 +1419,8 @@ func (d *Doc) displacedProblem(n *Node, u use) error {
 	}
 
 	if p, ok := d.slotPlace(n); ok {
-		// The problem binds under the path that the user's text spells where
-		// it binds. No path of the current text selects the place.
+		// The problem binds under the path that the user's text spells
+		// where it binds. No path of the current text selects the place.
 		s := d.placeRange(n, p)
 
 		err := d.user.Bind(displacedError(msg, niceyaml.AtPath(s.path), niceyaml.AtRange(s.at),

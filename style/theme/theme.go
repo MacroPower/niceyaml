@@ -16,8 +16,8 @@ import (
 )
 
 // Mode is the background a theme targets. Its text form is "light" or
-// "dark", so a Mode decodes from a YAML or JSON string, and
-// [flag.TextVar] reads one from a flag.
+// "dark", so a Mode decodes from a YAML or JSON string, and [flag.TextVar]
+// reads one from a flag.
 //
 // The zero Mode is unset and names neither background. A decoder does not
 // call [Mode.UnmarshalText] for a missing or null value, so a Mode that a
@@ -27,11 +27,11 @@ import (
 //
 // A type that holds a Mode reads text. A niceyaml decode into such a type
 // counts the text that the aliases of the decoded value write out against
-// the alias limit. It also counts the text that it writes for the aliases of
-// each Mode against the document byte limit and the depth limit. The
-// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts. A
-// config loader whose documents repeat large anchors decodes the mode as a
-// string and calls [Mode.UnmarshalText] itself.
+// the alias limit. It also counts the text that it writes for the aliases
+// of each Mode against the document byte limit and the depth limit. The
+// Decoding section of [go.jacobcolvin.com/niceyaml] describes both counts.
+// A config loader whose documents repeat large anchors decodes the mode as
+// a string and calls [Mode.UnmarshalText] itself.
 type Mode int
 
 // Background modes.
@@ -111,8 +111,8 @@ type Theme struct {
 	// them, and copies of the Theme share the result. It is nil for the
 	// zero value.
 	styles func() style.Styles
-	// Name is the kebab-case identifier for the theme, such as "monokai" or
-	// "dracula".
+	// Name is the kebab-case identifier for the theme, such as "monokai"
+	// or "dracula".
 	Name string
 	// Mode is the background the theme targets, light or dark. The zero
 	// Theme holds the unset [Mode].
@@ -123,8 +123,8 @@ type Theme struct {
 // and returns the same value afterwards. A nil build gives a Theme whose
 // Styles returns a zero [style.Styles].
 //
-// New keeps mode as it is, so a mode other than [Light] and [Dark] gives
-// a Theme that [Catalog.Mode] lists for neither background.
+// New keeps mode as it is, so a mode other than [Light] and [Dark] gives a
+// Theme that [Catalog.Mode] lists for neither background.
 //
 // The theme styles only the kinds that build sets, and every other kind
 // takes the style of its closest set ancestor. [FromColors] derives the
@@ -139,8 +139,8 @@ func New(name string, mode Mode, build func() style.Styles) Theme {
 	return t
 }
 
-// Styles returns the [style.Styles] for the theme. The first call builds it
-// and every later call, on this value or a copy of it, returns the same
+// Styles returns the [style.Styles] for the theme. The first call builds
+// it and every later call, on this value or a copy of it, returns the same
 // result. The zero Theme returns a zero [style.Styles].
 func (t Theme) Styles() style.Styles {
 	if t.styles == nil {
@@ -174,8 +174,8 @@ func (t Theme) With(opts ...style.Option) Theme {
 	})
 }
 
-// Style returns the [lipgloss.Style] for st from [Theme.Styles], so a Theme
-// is a [style.Styler] and goes to
+// Style returns the [lipgloss.Style] for st from [Theme.Styles], so a
+// Theme is a [style.Styler] and goes to
 // [go.jacobcolvin.com/niceyaml/printer.WithStyles] as it is. The zero
 // Theme returns an empty style for every kind.
 func (t Theme) Style(st kind.Kind) lipgloss.Style {
@@ -221,10 +221,10 @@ func Charm() Theme {
 	return charm
 }
 
-// CharmLight returns the theme of CharmTone colors for a light
-// background. It paints the light palette of [style.Default] on a Salt
-// surface, which [style.Default] leaves out. The catalog of [Builtin]
-// lists it under the name "charm-light".
+// CharmLight returns the theme of CharmTone colors for a light background.
+// It paints the light palette of [style.Default] on a Salt surface, which
+// [style.Default] leaves out. The catalog of [Builtin] lists it under the
+// name "charm-light".
 func CharmLight() Theme {
 	return charmLight
 }

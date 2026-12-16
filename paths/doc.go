@@ -18,9 +18,9 @@
 //	key, err := r.Token(p.Key())      // the key token "name"
 //
 // [Resolver.Token] gives the one token a path points at, and an error at
-// the path binds to that token. A scalar is its own token, and a value that
-// holds a tag alone, as in "a: !!null", points at its tag. A mapping or a
-// sequence spans many lines, so its path points at the token that
+// the path binds to that token. A scalar is its own token, and a value
+// that holds a tag alone, as in "a: !!null", points at its tag. A mapping
+// or a sequence spans many lines, so its path points at the token that
 // introduces it. The value of a mapping entry points at the key of the
 // entry, and an element of a block sequence points at its "-". Any other
 // flow mapping or flow sequence points at its own "{" or "[". A block
@@ -53,9 +53,9 @@
 //
 // A Resolver resolves within a single document, so a caller with a
 // multi-document file must pick the document first. [NewResolver] walks
-// the document once to bind its aliases. Every path resolves through
-// those bindings, so a caller should create one Resolver for a document
-// and resolve each of its paths through it:
+// the document once to bind its aliases. Every path resolves through those
+// bindings, so a caller should create one Resolver for a document and
+// resolve each of its paths through it:
 //
 //	r := paths.NewResolver(doc)
 //	for _, p := range fields {
@@ -73,8 +73,8 @@
 // that holds one node, such as one that [Resolver.MergeSources] returns,
 // gets its path from [go.jacobcolvin.com/niceyaml.Node.PathOf]. The
 // position of the token of a node does not name every node. The parser
-// gives a block mapping the token of its first entry, such as its ":",
-// and a block sequence the "-" of its first element. The path at that position
+// gives a block mapping the token of its first entry, such as its ":", and
+// a block sequence the "-" of its first element. The path at that position
 // thus names the first entry or element.
 //
 // A [go.jacobcolvin.com/niceyaml.Node] holds a Resolver for its document,
@@ -101,10 +101,10 @@
 // the document resolves such a path to the same node.
 //
 // An `@` path needs a current node to read from. [Resolver.NodeFrom] and
-// [Resolver.MatchesFrom] take that node. The other [Resolver] methods
-// that resolve a path start at the document root. They return an error
-// wrapping [ErrNoCurrentNode] for an `@` path. To resolve an `@` path
-// below a node with them, join the `$` path of the node with it:
+// [Resolver.MatchesFrom] take that node. The other [Resolver] methods that
+// resolve a path start at the document root. They return an error wrapping
+// [ErrNoCurrentNode] for an `@` path. To resolve an `@` path below a node
+// with them, join the `$` path of the node with it:
 //
 //	spec := paths.Doc().Child("spec")
 //	tk, err := r.Token(spec.Join(paths.Current().Child("replicas")))
@@ -116,25 +116,26 @@
 // # Resolution
 //
 // Selectors apply to the content of a node. An anchor (`&name`) on a value
-// is transparent, and an alias (`*name`) resolves to the anchor it names. A
-// tag is transparent when the decoder reads the collection under it as a
+// is transparent, and an alias (`*name`) resolves to the anchor it names.
+// A tag is transparent when the decoder reads the collection under it as a
 // collection, as it does for a local tag such as `!t` and for `!!map`. A
 // tag that converts a collection, such as `!!str`, `!!null`, or `!!int`,
 // holds a scalar. The decoder refuses the collection under such a tag,
 // because YAML defines those tags for scalars. A selector thus selects
 // nothing below it, on the collection itself or on an alias of one, as in
 // `!!str *k`. A `<<` merge key reads its mappings through every tag. A
-// mapping key lookup sees the entries a `<<` merge key brings in. Where the
-// mapping and a merge both define a key, the entry of the mapping wins,
-// wherever the mapping writes it, as YAML's merge spec reads it and as the
-// decoder fills a map.
+// mapping key lookup sees the entries a `<<` merge key brings in. Where
+// the mapping and a merge both define a key, the entry of the mapping
+// wins, wherever the mapping writes it, as YAML's merge spec reads it and
+// as the decoder fills a map.
 //
 // A caller that walks the document itself reads the node that selectors
 // apply to with [Resolver.Content]. It returns a mapping or a sequence
-// exactly where a selector applies below the node, even when the collection
-// is empty. Where a tag converts a collection, as `!!str *k` does, it
-// returns that tag, because the decoder does not read a collection there. A
-// tag on a scalar, such as `!!str 5`, gives the scalar.
+// exactly where a selector applies below the node, even when the
+// collection is empty. Where a tag converts a collection, as `!!str *k`
+// does, it returns that tag, because the decoder does not read a
+// collection there. A tag on a scalar, such as `!!str 5`, gives the
+// scalar.
 //
 // A child selector matches an alias key by the content of its anchor, so
 // `*k` after `&k name` matches `.name`. It matches a block scalar key (`|`
@@ -155,9 +156,9 @@
 //
 // When `<<` lists several sources, the earlier source wins, as YAML's
 // merge spec reads it and as the decoder of niceyaml reads it. The decoder
-// of goccy/go-yaml takes the later source instead. A token found through an
-// alias or merge key sits where the anchor defines it. That place holds the
-// offending text.
+// of goccy/go-yaml takes the later source instead. A token found through
+// an alias or merge key sits where the anchor defines it. That place holds
+// the offending text.
 //
 // A mapping can also hold a merge key next to a real key with the text
 // `<<`, such as an alias key whose anchor holds that text. The decoder
@@ -182,11 +183,10 @@
 // The decoder rejects a merge key that names an alias inside the content
 // of the anchor it refers to, as in "a: &a [{<<: *a}]". Such a merge key
 // brings in nothing, and the anchors behind it do not count again. The
-// decoder also rejects a cycle of merges, as in
-// "m: {<<: [&p {<<: *q}, &q {<<: *p}]}". In such a cycle the merges of a
-// mapping lead back to that mapping. The merge key that closes the cycle
-// brings in nothing, also where a later merge key brings in the mapping
-// that holds it.
+// decoder also rejects a cycle of merges, as in "m: {<<: [&p {<<: *q}, &q
+// {<<: *p}]}". In such a cycle the merges of a mapping lead back to that
+// mapping. The merge key that closes the cycle brings in nothing, also
+// where a later merge key brings in the mapping that holds it.
 //
 // The decodes of go.jacobcolvin.com/niceyaml read each alias at the anchor
 // that a Resolver binds it to, and so do the keys that a decode names and
@@ -194,42 +194,42 @@
 // goccy/go-yaml binds some aliases of reused anchor names otherwise, so
 // yaml.Unmarshal reads some documents apart from niceyaml:
 //
-//   - An alias after an anchor on a merge value reads the last other anchor
-//     of its name in the document, even one after the alias. In
-//     "m: {<<: &x {p: 1}}", "b: *x", and "c: &x 2", go-yaml reads b as 2,
-//     and niceyaml reads b as {p: 1}.
+//   - An alias after an anchor on a merge value reads the last other
+//     anchor of its name in the document, even one after the alias. In "m:
+//     {<<: &x {p: 1}}", "b: *x", and "c: &x 2", go-yaml reads b as 2, and
+//     niceyaml reads b as {p: 1}.
 //   - At a merge key, go-yaml looks up again each alias inside the mapping
-//     that the merge key brings in. In "k1: &k 1", "b: &b {v: *k}",
-//     "k2: &k 2", and "m: {<<: *b}", go-yaml reads m.v as 2, and niceyaml
-//     reads m.v as 1.
+//     that the merge key brings in. In "k1: &k 1", "b: &b {v: *k}", "k2:
+//     &k 2", and "m: {<<: *b}", go-yaml reads m.v as 2, and niceyaml reads
+//     m.v as 1.
 //   - An alias inside the content of an anchor of its name reads null in
-//     go-yaml, even after an inner anchor of that name. In
-//     "r1: &x0 {z1: [&x0 d, *x0]}", go-yaml reads z1 as [d, null], and
-//     niceyaml reads z1 as [d, d].
+//     go-yaml, even after an inner anchor of that name. In "r1: &x0 {z1:
+//     [&x0 d, *x0]}", go-yaml reads z1 as [d, null], and niceyaml reads z1
+//     as [d, d].
 //   - An alias key inside the content of its anchor reads that anchor
-//     where a merge key brings it in. In "b: &b {*b : 1}" and
-//     "m: {<<: *b}", go-yaml reads m as {"map[null:1]": 1}, and niceyaml
-//     reads m as {null: 1}.
+//     where a merge key brings it in. In "b: &b {*b : 1}" and "m: {<<:
+//     *b}", go-yaml reads m as {"map[null:1]": 1}, and niceyaml reads m as
+//     {null: 1}.
 //
 // When the decoder fills a struct, it resolves aliases in the order of the
 // struct's fields. A path does not follow that order.
 //
-// An alias does not resolve when it leads back to itself or when the document
-// does not define an anchor of its name before it. A resolve through such an
-// alias returns an [*AliasError] wrapping [ErrAlias], which reads as in
-// "resolve $.a.b: alias does not resolve: *x forms a cycle". The AliasError
-// carries the alias, and [AliasError.Position] gives its position. The
-// error wraps the reason too, [ErrAliasCycle] or [ErrAnchorMissing]. An
-// alias inside the content of the anchor it refers to leads back to
-// itself, unless a `<<` merge key names it. The decoder reads such an
-// alias as null. A path that ends at the alias thus selects it, or the
-// tag on it, as it selects an alias that reads a reference document. So
-// does a path that ends at an alias of an anchor
-// that holds such an alias, as "&x !t *x" does. A `..*` selector lists
-// such an alias and does not descend below it. A `.*`, `[*]`, or `..`
-// selector at the alias selects nothing, as on any other null. Any other
-// selector below the alias returns an error wrapping ErrAlias.
-// [Resolver.Token] finds the token of every alias at the end of a path.
+// An alias does not resolve when it leads back to itself or when the
+// document does not define an anchor of its name before it. A resolve
+// through such an alias returns an [*AliasError] wrapping [ErrAlias],
+// which reads as in "resolve $.a.b: alias does not resolve: *x forms a
+// cycle". The AliasError carries the alias, and [AliasError.Position]
+// gives its position. The error wraps the reason too, [ErrAliasCycle] or
+// [ErrAnchorMissing]. An alias inside the content of the anchor it refers
+// to leads back to itself, unless a `<<` merge key names it. The decoder
+// reads such an alias as null. A path that ends at the alias thus selects
+// it, or the tag on it, as it selects an alias that reads a reference
+// document. So does a path that ends at an alias of an anchor that holds
+// such an alias, as "&x !t *x" does. A `..*` selector lists such an alias
+// and does not descend below it. A `.*`, `[*]`, or `..` selector at the
+// alias selects nothing, as on any other null. Any other selector below
+// the alias returns an error wrapping ErrAlias. [Resolver.Token] finds the
+// token of every alias at the end of a path.
 //
 // A document can read the anchors of reference documents that the Resolver
 // does not hold, such as those of niceyaml.WithReferences.
@@ -259,14 +259,14 @@
 //     error wraps ErrNotFound.
 //
 // A path also returns an error that wraps ErrReferenceAlias when the
-// Resolver cannot read the keys of the reference document, such as when its
-// mapping merges an alias that no reference document defines. A `.*`
-// selector on the mapping returns that error when it would list an entry of
-// the reference document. At the last merge key of a mapping, a real `<<`
-// key that the reference document brings in wins over the merge key. A
-// `..name` or `..*` selector then returns the error when it lists the merge
-// key, or when it reaches an entry or an element in the value of the merge
-// key.
+// Resolver cannot read the keys of the reference document, such as when
+// its mapping merges an alias that no reference document defines. A `.*`
+// selector on the mapping returns that error when it would list an entry
+// of the reference document. At the last merge key of a mapping, a real
+// `<<` key that the reference document brings in wins over the merge key.
+// A `..name` or `..*` selector then returns the error when it lists the
+// merge key, or when it reaches an entry or an element in the value of the
+// merge key.
 //
 // A `.*` selector selects every entry of a mapping, as `[*]` selects every
 // element of a sequence. One path thus reaches each job of a workflow or
@@ -283,26 +283,26 @@
 // A `..*` selector selects every node below the one it starts from, at any
 // depth. One path thus reaches each entry and each element of a document.
 // The `..*` selector visits what a `..name` selector visits, so it lists
-// each node once, where the source writes it, and does not follow
-// aliases. It leaves out the entry of a `<<` merge key and the sources
-// that key lists, as `.*` leaves out the merge key. It still lists the
-// entries of a mapping written inline there.
+// each node once, where the source writes it, and does not follow aliases.
+// It leaves out the entry of a `<<` merge key and the sources that key
+// lists, as `.*` leaves out the merge key. It still lists the entries of a
+// mapping written inline there.
 //
 // The wildcard selectors `.*`, `[*]`, `..name`, and `..*` select any
 // number of nodes, so [Resolver.Token] and [Resolver.Node] reject them
 // with [ErrWildcard]. [Path.HasWildcard] reports whether a path holds one.
-// Use [Resolver.Nodes] to list every match.
-// [ErrNotFound] means that the document does not hold a node at the path.
-// [ErrAlias] means an alias on the path forms a cycle or does not have an
-// anchor of its name before it, and [ErrReferenceAlias] means that the
-// value at the path lies in a reference document.
+// Use [Resolver.Nodes] to list every match. [ErrNotFound] means that the
+// document does not hold a node at the path. [ErrAlias] means an alias on
+// the path forms a cycle or does not have an anchor of its name before it,
+// and [ErrReferenceAlias] means that the value at the path lies in a
+// reference document.
 //
 // When the document does not have content to resolve in, Resolver.Token
 // and Resolver.Node return an error for a `$` path that wraps both
 // [ErrNoDocument] and ErrNotFound. Resolver.Nodes returns that error only
-// for a nil document. In any other document without content, it returns
-// an empty result, as it does for a path that does not select any node.
-// For an `@` path, each of these methods returns an error wrapping
+// for a nil document. In any other document without content, it returns an
+// empty result, as it does for a path that does not select any node. For
+// an `@` path, each of these methods returns an error wrapping
 // [ErrNoCurrentNode] instead, whatever the document holds.
 //
 // A `[*]` selector lists the elements of a sequence once for each alias
@@ -326,8 +326,8 @@
 // looks up each key of its mapping and of the mappings it merges. Each of
 // these can make one selector read a chain many times. A resolve stops
 // with [ErrExcessiveMerging] when those reads come to many times the
-// number of nodes in the document. One lookup alone can read that many,
-// so [Resolver.Node] and [Resolver.Token] return the error as well.
+// number of nodes in the document. One lookup alone can read that many, so
+// [Resolver.Node] and [Resolver.Token] return the error as well.
 //
 // [WithAliasLimit] set to false turns off both limits for a document that
 // the program trusts.
@@ -352,7 +352,8 @@
 //
 //	p, err := paths.Parse("$.metadata.name")
 //
-// [MustParse] panics on invalid input, so it suits package-level variables:
+// [MustParse] panics on invalid input, so it suits package-level
+// variables:
 //
 //	var namePath = paths.MustParse("$.items[0].name")
 //
@@ -371,8 +372,8 @@
 //	// parse path "$.spec.name ": invalid path: whitespace in unquoted
 //	// selector "name "; write .'name ' to keep it
 //
-// An expression that a program reads from a rule file or a flag can hold
-// a space at its end or the quotes of another path syntax. Such an
+// An expression that a program reads from a rule file or a flag can hold a
+// space at its end or the quotes of another path syntax. Such an
 // expression returns an error. It does not parse into a path that selects
 // nothing.
 //
@@ -384,8 +385,8 @@
 //   - `@` starts a path at the current node. go-yaml accepts only `$`.
 //   - `~` selects the key of an entry and ends an unquoted name. go-yaml
 //     reads `~` as part of a name, so `$.a~` names the key `a~` there.
-//   - `.*` and `..*` select every entry of a mapping and every node at
-//     any depth. go-yaml rejects both.
+//   - `.*` and `..*` select every entry of a mapping and every node at any
+//     depth. go-yaml rejects both.
 //   - `..'name'` quotes the name of a recursive selector. go-yaml reads
 //     those quotes as part of the name.
 //   - Empty quotes after `.` name the empty key. go-yaml rejects them.
@@ -501,6 +502,6 @@
 // [*yaml.Path]. That syntax does not support `@`, so YAMLPath writes `$`
 // in its place. It does not support the `~`, `.*`, or `..*` selectors
 // either, so YAMLPath returns an error wrapping [ErrNoYAMLPath] for a path
-// that holds one. A caller with the path of a key converts [Path.Value]
-// to name the value of the entry.
+// that holds one. A caller with the path of a key converts [Path.Value] to
+// name the value of the entry.
 package paths

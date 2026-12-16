@@ -45,8 +45,8 @@ func main() {
 	fmt.Println("\nPrint the view as plain text:")
 
 	// String renders the decoration without styles, as a log or a golden
-	// file wants it. An overlay does not draw a caret, so the highlight does
-	// not show.
+	// file wants it. An overlay does not draw a caret, so the highlight
+	// does not show.
 	fmt.Println(view.String())
 
 	fmt.Println("\nRender the same view as HTML:")
@@ -69,9 +69,9 @@ func main() {
 }
 
 // renderHTML renders a view as HTML from the decoration it carries. It
-// reads the flag of each line it holds and the row that View.Row lays
-// out for it. The row holds the segments, overlays, and annotations of
-// the line in its own columns.
+// reads the flag of each line it holds and the row that View.Row lays out
+// for it. The row holds the segments, overlays, and annotations of the
+// line in its own columns.
 func renderHTML(view *line.View) string {
 	var sb strings.Builder
 
@@ -84,9 +84,9 @@ func renderHTML(view *line.View) string {
 	// content, and every decoration method takes that index.
 	for i, ln := range view.All() {
 		// A diff flags the lines it inserts and deletes, and every other
-		// line has the default flag. The class of a changed line names
-		// its flag. Marker returns the diff marker of the flag, which
-		// follows the number, as in the printer.
+		// line has the default flag. The class of a changed line names its
+		// flag. Marker returns the diff marker of the flag, which follows
+		// the number, as in the printer.
 		flag := view.Flag(i)
 
 		class := "line"
@@ -114,12 +114,12 @@ func renderHTML(view *line.View) string {
 		// line is a segment of its own in kind.UISeparator.
 		//
 		// By default, the printer draws every segment of a changed line in
-		// the diff kind of its flag, with the overlays over that. The class
-		// of the line carries that color, so the segments of a changed line
-		// leave out the spans of their kinds. A printer with
-		// printer.WithFlagBlend keeps the kind of each segment and tints it
-		// with the diff kind. A renderer that matches that printer keeps
-		// the spans of the kinds inside the class of the line.
+		// the diff kind of its flag, with the overlays over that. The
+		// class of the line carries that color, so the segments of a
+		// changed line leave out the spans of their kinds. A printer with
+		// printer.WithFlagBlend keeps the kind of each segment and tints
+		// it with the diff kind. A renderer that matches that printer
+		// keeps the spans of the kinds inside the class of the line.
 		tokens := flag == line.FlagDefault
 
 		for _, seg := range row.Segments {
@@ -136,8 +136,8 @@ func renderHTML(view *line.View) string {
 	return sb.String()
 }
 
-// writeNotes writes the rows of the annotations on one side of a line.
-// The class of each row is the kind its annotations render in, and the row
+// writeNotes writes the rows of the annotations on one side of a line. The
+// class of each row is the kind its annotations render in, and the row
 // starts past the gutter.
 func writeNotes(sb *strings.Builder, gutter int, content string, notes line.Annotations, placement line.Placement) {
 	// DefaultAnnotation lays out the rows that the printer writes for the

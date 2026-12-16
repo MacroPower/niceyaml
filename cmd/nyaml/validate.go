@@ -128,7 +128,8 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				store = schemastore.New(storeOpts...)
 			}
 
-			// Build the registry once, so every file shares its schema cache.
+			// Build the registry once, so every file shares its schema
+			// cache.
 			reg, err := buildRegistry(cmd.Context(), schemaRef, access, store)
 			if err != nil {
 				return err
@@ -146,9 +147,9 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 					break
 				}
 
-				// The warnings of a file that passes print on stderr before
-				// its result line, and the run still passes. A file that
-				// fails reports its warnings among its errors.
+				// The warnings of a file that passes print on stderr
+				// before its result line, and the run still passes. A file
+				// that fails reports its warnings among its errors.
 				warnings := niceyaml.NewWarnings()
 
 				// The run holds the error of each file until the run ends.
@@ -174,8 +175,8 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 
 				// A run canceled during the file stops there. The error of
 				// the file reports the cancellation once it has read the
-				// file, so the bare cancellation joins only when no error of
-				// the file wraps it.
+				// file, so the bare cancellation joins only when no error
+				// of the file wraps it.
 				ctxErr = cmd.Context().Err()
 				if ctxErr != nil {
 					if err != nil {
@@ -266,13 +267,13 @@ func fileResult(diag io.Writer, name string, err error, warnings *niceyaml.Warni
 	return result, nil
 }
 
-// validateFile validates every document of the file at yamlPath against the
-// registry with [niceyaml.Source.ValidateDocuments]. That method returns
-// what every document reports in one error, so one run names each invalid
-// document. A document that does not parse reports its syntax error, and
-// the documents around it validate as they do in a file that parses.
-// After ctx is canceled, the remaining documents do not validate, and the
-// error reports the cancellation once.
+// validateFile validates every document of the file at yamlPath against
+// the registry with [niceyaml.Source.ValidateDocuments]. That method
+// returns what every document reports in one error, so one run names each
+// invalid document. A document that does not parse reports its syntax
+// error, and the documents around it validate as they do in a file that
+// parses. After ctx is canceled, the remaining documents do not validate,
+// and the error reports the cancellation once.
 //
 // Each error it returns is bound to the source. The source takes yamlPath
 // as the user typed it for its name. A message draws the name as
@@ -289,15 +290,15 @@ func fileResult(diag io.Writer, name string, err error, warnings *niceyaml.Warni
 //
 // The source takes its file path from [niceyaml.NewSourceFromFile], the
 // absolute path of the file that the read opened. SchemaStore patterns
-// that name parent directories, such as "**/.github/workflows/*.yml",
-// then match whatever the working directory is. Schema directives
-// resolve against the directory of that file. When the read fails, the
-// error of NewSourceFromFile names the file already, as [escape.Line]
-// draws it, so validateFile does not add a name of its own. A glob match
-// takes its name from the file system. The escape keeps a line feed in
-// that name from starting a row of its own in the output of the error
-// handler in main. The error of a file past the byte limit ends with a
-// hint that names --byte-limit.
+// that name parent directories, such as "**/.github/workflows/*.yml", then
+// match whatever the working directory is. Schema directives resolve
+// against the directory of that file. When the read fails, the error of
+// NewSourceFromFile names the file already, as [escape.Line] draws it, so
+// validateFile does not add a name of its own. A glob match takes its name
+// from the file system. The escape keeps a line feed in that name from
+// starting a row of its own in the output of the error handler in main.
+// The error of a file past the byte limit ends with a hint that names
+// --byte-limit.
 func validateFile(ctx context.Context, yamlPath string, reg *schema.Registry, extra ...niceyaml.SourceOption) error {
 	// WithName keeps messages naming the file as the user typed it. The
 	// read uses the typed path, so a read error names the file that way
@@ -351,15 +352,15 @@ func newAccess(root *os.Root, offline bool) (*schema.Access, error) {
 // --schema flag. The registry reads and fetches each schema under access,
 // except the schemas that store names. A nil store leaves SchemaStore out.
 //
-// When schemaRef is not empty, buildRegistry loads and compiles that schema
-// once, before the command reads any file. The compiled schema is then the
-// only resolver, so every document validates against it, and store goes
-// unused. A schema that does not load or compile fails the command with
-// one "--schema:" error. A schema path resolves relative to the current
-// working directory, as [schema.FileOrURL] resolves it, so it names the
-// file that the OS opens for it. A $ref inside the schema resolves
-// relative to the schema's own file or URL. A $ref that names a file or
-// URL that does not load, or that access does not allow, fails the
+// When schemaRef is not empty, buildRegistry loads and compiles that
+// schema once, before the command reads any file. The compiled schema is
+// then the only resolver, so every document validates against it, and
+// store goes unused. A schema that does not load or compile fails the
+// command with one "--schema:" error. A schema path resolves relative to
+// the current working directory, as [schema.FileOrURL] resolves it, so it
+// names the file that the OS opens for it. A $ref inside the schema
+// resolves relative to the schema's own file or URL. A $ref that names a
+// file or URL that does not load, or that access does not allow, fails the
 // command the same way.
 //
 // Otherwise a registry of its own resolves the schema directives under

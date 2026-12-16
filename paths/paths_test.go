@@ -312,8 +312,9 @@ func TestPath_Index_Negative(t *testing.T) {
 func TestPath_YAMLPath_NoEquivalent(t *testing.T) {
 	t.Parallel()
 
-	// The goccy syntax has no selector for the key of an entry or for every
-	// entry of a mapping. A path without either would name another node:
+	// The goccy syntax has no selector for the key of an entry or for
+	// every entry of a mapping. A path without either would name another
+	// node:
 	// the value or the mapping. The goccy syntax takes a name alone after
 	// `..`, so it has no form for every node below one either.
 	tcs := map[string]struct {

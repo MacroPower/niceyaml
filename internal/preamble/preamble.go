@@ -19,9 +19,9 @@ import "github.com/goccy/go-yaml/token"
 // each nil token. A stream without content is all preamble.
 //
 // The lexer splits a directive line into a directive token and the tokens
-// that hold its value. Those value tokens read as content on their own,
-// so Len counts every token on the line of a directive as preamble. The
-// first token on a later line ends the directive line. A token without a
+// that hold its value. Those value tokens read as content on their own, so
+// Len counts every token on the line of a directive as preamble. The first
+// token on a later line ends the directive line. A token without a
 // position leaves the line open. Len cannot place such a token on the
 // line, so the token counts as preamble only when it is a comment or a
 // marker. A directive token without a position does not open a line.

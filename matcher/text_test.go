@@ -94,8 +94,8 @@ func TestText(t *testing.T) {
 func TestText_Reads(t *testing.T) {
 	t.Parallel()
 
-	// The text the function receives. A string want of Content matches
-	// the same text.
+	// The text the function receives. A string want of Content matches the
+	// same text.
 	tcs := map[string]struct {
 		input string
 		// The text of a reference document, or empty for none.

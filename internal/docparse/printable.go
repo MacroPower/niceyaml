@@ -35,8 +35,8 @@ func (e *CharacterError) Error() string {
 // characters of production [1] c-printable. Those are the tab, LF, CR,
 // U+0085, and the ranges U+0020 to U+007E, U+00A0 to U+D7FF, U+E000 to
 // U+FFFD, and U+10000 to U+10FFFF, each inclusive. Inside such a scalar,
-// YAML refuses only a C0 control character other than the tab, LF, and
-// CR. Production [2] nb-json allows every other character there for JSON
+// YAML refuses only a C0 control character other than the tab, LF, and CR.
+// Production [2] nb-json allows every other character there for JSON
 // compatibility. An invalid token whose Origin starts with a quote after
 // its leading spaces, tabs, and line breaks counts as a quoted scalar, so
 // the scanner's error for a quoted scalar that lacks its closing quote

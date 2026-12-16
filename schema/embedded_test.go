@@ -26,8 +26,8 @@ func TestEmbedded(t *testing.T) {
 	t.Run("copies the caller's bytes", func(t *testing.T) {
 		t.Parallel()
 
-		// The key is a digest taken at construction time, so a write to the
-		// caller's slice must not reach the bytes that key names.
+		// The key is a digest taken at construction time, so a write to
+		// the caller's slice must not reach the bytes that key names.
 		original := `{"type": "object"}`
 		mutable := []byte(original)
 		ref := schema.Embedded(mutable)
@@ -41,8 +41,8 @@ func TestEmbedded(t *testing.T) {
 	t.Run("copies the bytes it serves", func(t *testing.T) {
 		t.Parallel()
 
-		// A write to the bytes one load returned must not reach the
-		// bytes a later load returns.
+		// A write to the bytes one load returned must not reach the bytes
+		// a later load returns.
 		original := `{"type": "object"}`
 		ref := schema.Embedded([]byte(original))
 

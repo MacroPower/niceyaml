@@ -23,8 +23,8 @@ type StepID struct {
 	Step int
 }
 
-// String returns the step as a message names it, such as
-// "Hours cafe.jacobcolvin.com/v2 step 3".
+// String returns the step as a message names it, such as "Hours
+// cafe.jacobcolvin.com/v2 step 3".
 func (id StepID) String() string {
 	return fmt.Sprintf("%s %s step %d", id.Kind, id.Version, id.Step)
 }
@@ -173,8 +173,8 @@ func (d *docState) setTypeFields(ctx context.Context, ed *edit.Doc, v *versionEn
 // that reads a reference document on the path of the field matches
 // [ErrFieldAlias] too, as [edithook.SetField] describes it. Every other
 // error stays as it is. Such errors include the error of a bug in the
-// engine and the problem of a write that changes what an alias reads.
-// They also include the problem of a field whose key repeats a key of its
+// engine and the problem of a write that changes what an alias reads. They
+// also include the problem of a field whose key repeats a key of its
 // mapping, of a field that a `<<` merge key hides, and of a field that no
 // mapping of the document can hold.
 func unwritten(err error) error {
@@ -186,10 +186,10 @@ func unwritten(err error) error {
 }
 
 // removals adds the warning of each value that a step of v removed. A
-// value that a rewrite deletes carries the migrate hint. A rewrite does not
-// delete a value that a step of a version later than the written version
-// removes. The warning about such a value thus stays a warning in strict
-// mode.
+// value that a rewrite deletes carries the migrate hint. A rewrite does
+// not delete a value that a step of a version later than the written
+// version removes. The warning about such a value thus stays a warning in
+// strict mode.
 func (d *docState) removals(removed []edit.Removal, v *versionEntry) {
 	written := v.index <= d.route.kind.written.index
 

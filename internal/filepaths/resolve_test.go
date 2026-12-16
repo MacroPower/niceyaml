@@ -189,10 +189,10 @@ func TestClean(t *testing.T) {
 }
 
 // TestAbs_SymlinkedWorkDir builds absolute paths in a working directory
-// that the shell names by cwdlink, a link to real/sub. A ".." that
-// climbs out of the working directory climbs from real/sub, as the OS
-// climbs. A ".." that follows a plain directory keeps the working
-// directory as the shell names it, so a relative pattern still matches.
+// that the shell names by cwdlink, a link to real/sub. A ".." that climbs
+// out of the working directory climbs from real/sub, as the OS climbs. A
+// ".." that follows a plain directory keeps the working directory as the
+// shell names it, so a relative pattern still matches.
 //
 //nolint:paralleltest // t.Chdir does not work in a parallel test.
 func TestAbs_SymlinkedWorkDir(t *testing.T) {
@@ -245,11 +245,11 @@ func TestAbs_SymlinkedWorkDir(t *testing.T) {
 	}
 }
 
-// TestClean_RelativeLink cleans paths relative to a working directory
-// that holds links with relative targets. [filepath.EvalSymlinks] then
-// returns "." or a path of ".." elements, and the step up from it must
-// climb as the OS climbs. The test changes the working directory, so it
-// does not run in parallel.
+// TestClean_RelativeLink cleans paths relative to a working directory that
+// holds links with relative targets. [filepath.EvalSymlinks] then returns
+// "." or a path of ".." elements, and the step up from it must climb as
+// the OS climbs. The test changes the working directory, so it does not
+// run in parallel.
 //
 //nolint:paralleltest // t.Chdir does not work in a parallel test.
 func TestClean_RelativeLink(t *testing.T) {

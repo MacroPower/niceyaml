@@ -30,8 +30,8 @@ var warningCafe = stringtest.LinesLF(
 	"wifi: open",
 )
 
-// warnAtKey returns a validator that warns msg at the key name of the
-// node it checks, and passes.
+// warnAtKey returns a validator that warns msg at the key name of the node
+// it checks, and passes.
 func warnAtKey(name, msg string) niceyaml.Validator {
 	return niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
 		n.Warn(ctx, niceyaml.NewWarning(msg, niceyaml.AtPath(paths.Current().Child(name).Key())))
@@ -87,8 +87,8 @@ func (mixedSpec) Validate() error {
 }
 
 // wrappedSpec is a type whose Validate method returns its problems below
-// one wrapper. Seats that are not set give an error, and so do tables
-// that are not set. A patio that is not set gives a warning.
+// one wrapper. Seats that are not set give an error, and so do tables that
+// are not set. A patio that is not set gives a warning.
 type wrappedSpec struct {
 	Seats  int `yaml:"seats"`
 	Tables int `yaml:"tables"`
@@ -202,8 +202,8 @@ func (e notedError) Error() string { return strings.Join(e.notes, ", ") + ": " +
 
 func (e notedError) Unwrap() error { return e.err }
 
-// contextSpec is a [warningSpec] whose check takes the context of the
-// call and returns its warnings beside its errors.
+// contextSpec is a [warningSpec] whose check takes the context of the call
+// and returns its warnings beside its errors.
 type contextSpec struct {
 	Seats int `yaml:"seats"`
 }
@@ -639,8 +639,8 @@ func TestAsErrors(t *testing.T) {
 			assert.True(t, niceyaml.HasErrors(got))
 
 			if tc.wrapper {
-				// The result matches the wrapper, and the type of a wrapper
-				// of a caller's own.
+				// The result matches the wrapper, and the type of a
+				// wrapper of a caller's own.
 				require.ErrorIs(t, got, tc.err)
 
 				if errors.As(tc.err, new(*yamltest.CheckError)) {
@@ -1012,7 +1012,8 @@ func TestWithoutWarnings(t *testing.T) {
 		},
 		"type with a WithoutWarnings method": {
 			// The method splits each finding, and the type keeps its
-			// heading over the error that a finding holds beside a warning.
+			// heading over the error that a finding holds beside a
+			// warning.
 			err:     &ruleSetError{set: "net", errs: []error{old, errors.Join(warn, fail)}},
 			want:    "ruleset net",
 			ruleSet: true,
@@ -1672,8 +1673,8 @@ func TestWarnings(t *testing.T) {
 				kept: true,
 			},
 			"bound aggregate with a WithoutWarnings method": {
-				// Node.Bind puts a SourceError on top, which does not split
-				// itself, so the type is lost.
+				// Node.Bind puts a SourceError on top, which does not
+				// split itself, so the type is lost.
 				run: func(ctx context.Context) error {
 					return doc.Validate(ctx, niceyaml.ValidatorFunc(func(_ context.Context, n *niceyaml.Node) error {
 						return n.Bind(&ruleSetError{set: "net", errs: problems()})
@@ -1816,8 +1817,9 @@ func TestWarnings(t *testing.T) {
 		// problems of one severity, or errors beside warnings.
 		tcs := map[string]struct {
 			run func(ctx context.Context) error
-			// The context and the message of each problem of the error that
-			// the call returns, and of each warning that the collector holds.
+			// The context and the message of each problem of the error
+			// that the call returns, and of each warning that the
+			// collector holds.
 			err      []string
 			warnings []string
 		}{
@@ -1920,7 +1922,8 @@ func TestWarnings(t *testing.T) {
 			},
 			"validator wrappers around errors and around a wrapper of several warnings": {
 				// The call takes two wrappers away from the wrapper around
-				// the warnings, and the text of the outer one stays in front.
+				// the warnings, and the text of the outer one stays in
+				// front.
 				run: func(ctx context.Context) error {
 					return doc.Validate(ctx, returns(fmt.Errorf("check: %w", errors.Join(badExtra(),
 						fmt.Errorf("lint: %w", errors.Join(badSeats(),
@@ -1973,8 +1976,8 @@ func TestWarnings(t *testing.T) {
 				warnings: []string{"[check] old spec", "[check] old layout"},
 			},
 			"validator wrapper around an error and warnings that BindValue bound": {
-				// The document places the warnings again, and they keep the
-				// text of the wrapper.
+				// The document places the warnings again, and they keep
+				// the text of the wrapper.
 				run: func(ctx context.Context) error {
 					return doc.Validate(ctx, returns(fmt.Errorf("check: %w",
 						errors.Join(badExtra(), niceyaml.BindValue(errors.Join(oldSpec(), oldLayout()))))))
@@ -2407,8 +2410,9 @@ func TestWarnings(t *testing.T) {
 		// message without a position names its document only in a file of
 		// several documents. In a file of one document, a warning that the
 		// source binds outside the document thus reads alike with the same
-		// warning that the document binds. The collector keeps the row that
-		// reaches it first, unless a live row follows a detached copy.
+		// warning that the document binds. The collector keeps the row
+		// that reaches it first, unless a live row follows a detached
+		// copy.
 		tcs := map[string]struct {
 			warn func(ctx context.Context)
 			want string
@@ -2526,8 +2530,8 @@ func TestWarnings(t *testing.T) {
 		// that holds a warning alone writes its text in that line, and a
 		// wrapper that heads several warnings does not. The lines that the
 		// collector prints thus must not repeat, and must not change with
-		// the order in which the warnings reach it. A row that two headings
-		// share keeps the context of the warning that came first.
+		// the order in which the warnings reach it. A row that two
+		// headings share keeps the context of the warning that came first.
 		tcs := map[string]struct {
 			first  error
 			second error
@@ -2536,9 +2540,9 @@ func TestWarnings(t *testing.T) {
 			// The lines of the report of the collector for failure, in
 			// either order.
 			report []string
-			// The context and the message of each warning that the collector
-			// holds after first and then second, and after second and then
-			// first.
+			// The context and the message of each warning that the
+			// collector holds after first and then second, and after
+			// second and then first.
 			held     []string
 			reversed []string
 		}{
@@ -2659,9 +2663,9 @@ func TestWarnings(t *testing.T) {
 					got := warnings.Err()
 					require.Error(t, got, order)
 
-					// Two rows at one position keep the order in which they
-					// reached the collector, so the test compares the lines
-					// without that order.
+					// Two rows at one position keep the order in which
+					// they reached the collector, so the test compares the
+					// lines without that order.
 					assert.ElementsMatch(t, tc.want, strings.Split(got.Error(), "\n"), order)
 					assert.ElementsMatch(t, o.held, heldContextRows(warnings), order)
 					assert.ElementsMatch(t, o.held, contextRows(got), order)
@@ -2767,9 +2771,10 @@ func TestWarnings_Context(t *testing.T) {
 			inner := niceyaml.NewWarnings()
 			innermost := niceyaml.NewWarnings()
 
-			// The hook collects the warnings of each check it runs, and the
-			// call still gets them. A collector derived from the one of the
-			// hook hands its warnings to the call, but not to that one.
+			// The hook collects the warnings of each check it runs, and
+			// the call still gets them. A collector derived from the one
+			// of the hook hands its warnings to the call, but not to that
+			// one.
 			err := tc.call(outer.Context(t.Context()), func(ctx context.Context) error {
 				ctx = inner.Context(ctx)
 
@@ -3084,8 +3089,8 @@ func TestWarnings_Report(t *testing.T) {
 			),
 		},
 		"a located detached copy of a held warning shows once": {
-			// The detached copy counts as a binding of cafe.yaml, so its row
-			// reads as the row of the live copy does.
+			// The detached copy counts as a binding of cafe.yaml, so its
+			// row reads as the row of the live copy does.
 			err: doc.Bind(errors.Join(
 				niceyaml.Locate(niceyaml.Detach(doc.Bind(oldDeep)), niceyaml.AtPath(paths.Doc().Child("spec"))),
 				badExtra,
@@ -3125,8 +3130,8 @@ func TestWarnings_Report(t *testing.T) {
 			),
 		},
 		"a warning that wraps a bound error keeps its label": {
-			// The wrapper adds its text to the row of the binding inside it,
-			// and the row takes the severity of the wrapper.
+			// The wrapper adds its text to the row of the binding inside
+			// it, and the row takes the severity of the wrapper.
 			err:  doc.Bind(badExtra),
 			warn: []error{fmt.Errorf("check: %w", doc.Bind(badSeats))},
 			is:   fs.ErrPermission,
@@ -3312,9 +3317,10 @@ func TestWarnings_Report(t *testing.T) {
 
 				assert.Equal(t, tc.text, got.Error())
 
-				// Each problem reads in the report as it reads in the error.
-				// A document that binds the report later places each
-				// problem that no document bound, and keeps its context.
+				// Each problem reads in the report as it reads in the
+				// error. A document that binds the report later places
+				// each problem that no document bound, and keeps its
+				// context.
 				assert.ElementsMatch(t, tc.want[1:], contextRows(tc.err))
 				assert.ElementsMatch(t, tc.want, contextRows(doc.Bind(got)))
 

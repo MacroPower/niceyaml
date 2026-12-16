@@ -35,9 +35,10 @@ var (
 	// [niceyaml.IsInvalid] reports the ErrResolve around it.
 	//
 	// When a resolver error already matches ErrResolve, [ErrLoad], or
-	// [ErrCompile], the lookup returns it unchanged and does not wrap it in
-	// a second ErrResolve. Every error that a [Registry] returns as a
-	// resolver of another registry, other than a decline, is such an error.
+	// [ErrCompile], the lookup returns it unchanged and does not wrap it
+	// in a second ErrResolve. Every error that a [Registry] returns as a
+	// resolver of another registry, other than a decline, is such an
+	// error.
 	ErrResolve = errors.New("resolve schema")
 
 	// ErrLoad indicates that the registry could not load the schema, or a
@@ -69,32 +70,30 @@ const defaultRetryAfter = 1 * time.Minute
 // order. The first [Resolver] that does not decline wins, as Resolver
 // describes.
 //
-// The registry caches the schemas that it compiles by [Ref.Key], and a
-// Ref from [FileFS] by its file system too. It caches a Ref from
-// [Loadable] or [Embedded] apart from a Ref that names a file or a URL
-// with the same Key, as Loadable describes. It consults that cache
-// before loading. So after a schema compiles, the registry serves it to
-// every later document that names it without loading it again. With
-// [WithRefreshAfter], the registry loads a schema that reached a URL
-// again after an interval.
+// The registry caches the schemas that it compiles by [Ref.Key], and a Ref
+// from [FileFS] by its file system too. It caches a Ref from [Loadable] or
+// [Embedded] apart from a Ref that names a file or a URL with the same
+// Key, as Loadable describes. It consults that cache before loading. So
+// after a schema compiles, the registry serves it to every later document
+// that names it without loading it again. With [WithRefreshAfter], the
+// registry loads a schema that reached a URL again after an interval.
 //
 // The registry remembers a failed load or compile for the interval that
-// [WithRetryAfter] sets, one minute by default. Every document that
-// names the schema inside the interval gets the error of that attempt.
-// The first document after the interval loads the schema again.
+// [WithRetryAfter] sets, one minute by default. Every document that names
+// the schema inside the interval gets the error of that attempt. The first
+// document after the interval loads the schema again.
 //
 // The registry drops a failure after its interval has passed. It keeps
-// every schema that it compiles until [WithCacheLimit] drops the schema
-// to make room or the program drops it. With [WithRefreshAfter], it also
-// loads a schema again when a document that the schema reached from a
-// URL is older than the interval of that option. [Registry.Invalidate]
-// drops the schemas of the documents that a program names,
-// [Registry.Forget] the schemas of a file system, and [Registry.Purge]
-// every schema. The registry holds each file system for as long as it
-// keeps an entry from that file system, as [FileFS] describes. Each
-// distinct Key adds an entry, whether its schema compiled or failed. A
-// URL that differs from another only in its query string or fragment is
-// a Key of its own.
+// every schema that it compiles until [WithCacheLimit] drops the schema to
+// make room or the program drops it. With [WithRefreshAfter], it also
+// loads a schema again when a document that the schema reached from a URL
+// is older than the interval of that option. [Registry.Invalidate] drops
+// the schemas of the documents that a program names, [Registry.Forget] the
+// schemas of a file system, and [Registry.Purge] every schema. The
+// registry holds each file system for as long as it keeps an entry from
+// that file system, as [FileFS] describes. Each distinct Key adds an
+// entry, whether its schema compiled or failed. A URL that differs from
+// another only in its query string or fragment is a Key of its own.
 //
 // A schema stays in the cache after the file or URL that it came from
 // changes, and so does each document that its $refs name. A program that
@@ -107,9 +106,9 @@ const defaultRetryAfter = 1 * time.Minute
 //
 // The registry compiles every schema with the options that
 // [WithCompileOptions] gave it. [Registry.Schema] returns the compiled
-// schema that a [Ref] names, through that cache, to a caller that holds
-// a Ref of its own. A [*Schema] compiled elsewhere is a resolver too,
-// and the registry validates with it unchanged.
+// schema that a [Ref] names, through that cache, to a caller that holds a
+// Ref of its own. A [*Schema] compiled elsewhere is a resolver too, and
+// the registry validates with it unchanged.
 //
 // Example:
 //
@@ -129,18 +128,18 @@ const defaultRetryAfter = 1 * time.Minute
 //	    ),
 //	)
 //
-// The registry loads the schema that a document names, as [Directive]
-// and [RefBeside] build it, only when [WithAccess] gave it an [Access].
-// Without the option, such a schema fails to load with
-// [ErrAccessNotSet]. The registry does not need the option for the
-// schemas that the resolvers of the program name. An Access that the
-// registry holds applies to those schemas too.
+// The registry loads the schema that a document names, as [Directive] and
+// [RefBeside] build it, only when [WithAccess] gave it an [Access].
+// Without the option, such a schema fails to load with [ErrAccessNotSet].
+// The registry does not need the option for the schemas that the resolvers
+// of the program name. An Access that the registry holds applies to those
+// schemas too.
 //
-// A Registry is a [Resolver] too. So a registry that an [Access]
-// confines can load the schemas that documents pick and serve them to a
-// registry that holds the program's own schemas, as [Registry.Resolve]
-// describes. A release of the outer registry, such as Invalidate,
-// reaches the confined registry too.
+// A Registry is a [Resolver] too. So a registry that an [Access] confines
+// can load the schemas that documents pick and serve them to a registry
+// that holds the program's own schemas, as [Registry.Resolve] describes. A
+// release of the outer registry, such as Invalidate, reaches the confined
+// registry too.
 //
 // Only the cache of a Registry changes after construction, so a Registry
 // is safe for concurrent use. Create instances with [NewRegistry].
@@ -165,8 +164,8 @@ type Registry struct {
 //   - [WithLoader]
 type RegistryOption func(*registryConfig)
 
-// registryConfig holds the settings that a [RegistryOption] configures.
-// An option takes it in place of the [Registry] that embeds it, so only
+// registryConfig holds the settings that a [RegistryOption] configures. An
+// option takes it in place of the [Registry] that embeds it, so only
 // [NewRegistry] can apply one.
 type registryConfig struct {
 	client      *http.Client // fetches the schemas that URL refs name
@@ -191,9 +190,9 @@ type registryConfig struct {
 // registry fetches schemas with. The registry fetches every [Ref] from
 // [URL] with it, whether a resolver holds the Ref or [Directive] and
 // [FileOrURL] build it from a reference in the input. The Timeout of the
-// client bounds each fetch, beside the context of the lookup. So a
-// schema host that accepts a connection and never answers cannot hang a
-// caller whose context does not have a deadline:
+// client bounds each fetch, beside the context of the lookup. So a schema
+// host that accepts a connection and never answers cannot hang a caller
+// whose context does not have a deadline:
 //
 //	client := &http.Client{Timeout: 10 * time.Second}
 //
@@ -206,13 +205,13 @@ type registryConfig struct {
 //	    ),
 //	)
 //
-// The default client bounds each fetch at 30 seconds and otherwise
-// matches [http.DefaultClient]. A nil client keeps the default. A
+// The default client bounds each fetch at 30 seconds and otherwise matches
+// [http.DefaultClient]. A nil client keeps the default. A
 // [go.jacobcolvin.com/niceyaml/schema/schemastore.Store] fetches its
 // catalog with a client of its own, because the catalog is not a schema
 // that the registry loads. The client reaches the catalog only through
-// [go.jacobcolvin.com/niceyaml/schema/schemastore.WithHTTPClient], as
-// the example shows.
+// [go.jacobcolvin.com/niceyaml/schema/schemastore.WithHTTPClient], as the
+// example shows.
 //
 // An [Access] from [WithAccess] can limit the URLs that the registry
 // fetches with the client. The registry then fetches with a copy of the
@@ -233,27 +232,27 @@ func WithHTTPClient(client *http.Client) RegistryOption {
 // Until the interval passes, every request for the schema returns the
 // error of that attempt and does not load anything. The documents that
 // name a broken schema, or a host that never answers, then cost one
-// attempt per interval between them. The first request after the
-// interval loads the schema again. For the same interval, the registry
-// remembers each document that a $ref names and that failed to load, as
+// attempt per interval between them. The first request after the interval
+// loads the schema again. For the same interval, the registry remembers
+// each document that a $ref names and that failed to load, as
 // [Registry.Schema] describes.
 //
 // After the interval has passed, the registry drops the failure from
 // memory. Some documents name an unbounded number of distinct missing
-// schemas, such as one file with a new fragment each time. Those
-// documents then hold memory for one interval of failures at most.
+// schemas, such as one file with a new fragment each time. Those documents
+// then hold memory for one interval of failures at most.
 //
-// The interval covers failures. The registry keeps a schema that
-// compiled until [WithCacheLimit] drops it to make room, until
-// [Registry.Invalidate], [Registry.Forget], or [Registry.Purge] drops
-// it, or until the interval of [WithRefreshAfter] has passed. Each of
-// those methods also drops the failures that it matches before their
-// interval has passed. The registry does not remember the failure of a
-// request whose context ended.
+// The interval covers failures. The registry keeps a schema that compiled
+// until [WithCacheLimit] drops it to make room, until
+// [Registry.Invalidate], [Registry.Forget], or [Registry.Purge] drops it,
+// or until the interval of [WithRefreshAfter] has passed. Each of those
+// methods also drops the failures that it matches before their interval
+// has passed. The registry does not remember the failure of a request
+// whose context ended.
 //
 // A refresh of [WithRefreshAfter] that fails leaves the copy that the
-// registry holds in place. The registry serves that copy for this
-// interval and then tries the refresh again.
+// registry holds in place. The registry serves that copy for this interval
+// and then tries the refresh again.
 //
 // Defaults to 1 minute. An interval of zero or less keeps the default,
 // because an interval that short loads a broken schema again for every
@@ -267,11 +266,10 @@ func WithRetryAfter(interval time.Duration) RegistryOption {
 }
 
 // WithRefreshAfter is a [RegistryOption] that sets how long the registry
-// serves a document that it loaded from a URL before it loads the
-// document again. Such a document is the schema that a [Ref] from [URL]
-// names, or a document that a $ref names. The option covers the URLs
-// that the HTTP client fetches and the URLs that a loader from
-// [WithLoader] serves:
+// serves a document that it loaded from a URL before it loads the document
+// again. Such a document is the schema that a [Ref] from [URL] names, or a
+// document that a $ref names. The option covers the URLs that the HTTP
+// client fetches and the URLs that a loader from [WithLoader] serves:
 //
 //	reg := schema.NewRegistry(
 //	    schema.WithRefreshAfter(time.Hour),
@@ -281,11 +279,11 @@ func WithRetryAfter(interval time.Duration) RegistryOption {
 // The interval starts when the compile that loaded the document starts.
 // For a document that a validation loads, the interval starts when that
 // load starts. A schema falls due with the first URL document that its
-// compile, or a validation with it, reached. So a schema from [File]
-// whose $ref names a URL compiles again with the new copy of that URL.
-// The compile reads the schema itself again too, with each of its
-// documents that has fallen due. A [*Schema] that the registry returned
-// before the refresh stays unchanged.
+// compile, or a validation with it, reached. So a schema from [File] whose
+// $ref names a URL compiles again with the new copy of that URL. The
+// compile reads the schema itself again too, with each of its documents
+// that has fallen due. A [*Schema] that the registry returned before the
+// refresh stays unchanged.
 //
 // The first request for a schema that has fallen due starts a refresh,
 // which loads and compiles the schema again. That request waits for the
@@ -315,22 +313,22 @@ func WithRetryAfter(interval time.Duration) RegistryOption {
 //
 // The interval covers only URLs. A program that watches its schema files
 // passes each file that changes to Invalidate. A Ref from [Loadable] or
-// [Embedded] never falls due, because its load returns the same bytes
-// for one key.
+// [Embedded] never falls due, because its load returns the same bytes for
+// one key.
 //
 // By default the registry never loads a URL document again, so a
-// short-lived program validates every document of one run against one
-// copy of each schema. An interval of zero or less keeps that default.
-// Given more than once, the last option wins.
+// short-lived program validates every document of one run against one copy
+// of each schema. An interval of zero or less keeps that default. Given
+// more than once, the last option wins.
 func WithRefreshAfter(interval time.Duration) RegistryOption {
 	return func(c *registryConfig) {
 		c.refreshAfter = max(interval, 0)
 	}
 }
 
-// WithResolvers is a [RegistryOption] that appends resolvers to the end
-// of the lookup order. Lookup tries them in the order given, and the
-// first that does not report [ErrNoMatch] wins. So a program should list
+// WithResolvers is a [RegistryOption] that appends resolvers to the end of
+// the lookup order. Lookup tries them in the order given, and the first
+// that does not report [ErrNoMatch] wins. So a program should list
 // explicit user intent before content matching, and content matching
 // before file path conventions:
 //
@@ -372,9 +370,9 @@ func WithResolvers(res ...Resolver) RegistryOption {
 
 // WithRequireSchema is a [RegistryOption] that sets whether
 // [Registry.Check] reports a document that every resolver declines. The
-// default is true, and such a document then fails with [ErrNoMatch].
-// With false, Check accepts the document. So a registry that validates
-// what it recognizes and passes the rest runs inside a decode through
+// default is true, and such a document then fails with [ErrNoMatch]. With
+// false, Check accepts the document. So a registry that validates what it
+// recognizes and passes the rest runs inside a decode through
 // [niceyaml.WithValidator]:
 //
 //	reg := schema.NewRegistry(
@@ -385,15 +383,14 @@ func WithResolvers(res ...Resolver) RegistryOption {
 //
 //	config, err := doc.Decode[Config](ctx, niceyaml.WithValidator(reg))
 //
-// [Directive] lets each document pick its own schema, and the Access
-// from [Unrestricted] lets that schema be any file or URL. A program
-// that decodes documents from another trust domain should confine the
-// registry instead, as the Untrusted Documents section of the package
-// documentation describes.
+// [Directive] lets each document pick its own schema, and the Access from
+// [Unrestricted] lets that schema be any file or URL. A program that
+// decodes documents from another trust domain should confine the registry
+// instead, as the Untrusted Documents section of the package documentation
+// describes.
 //
-// [Registry.Lookup] reports [ErrNoMatch] either way, because a caller
-// that asks for the validator must learn when the lookup does not find
-// one.
+// [Registry.Lookup] reports [ErrNoMatch] either way, because a caller that
+// asks for the validator must learn when the lookup does not find one.
 func WithRequireSchema(require bool) RegistryOption {
 	return func(c *registryConfig) {
 		c.requireSchema = require
@@ -401,8 +398,8 @@ func WithRequireSchema(require bool) RegistryOption {
 }
 
 // WithCompileOptions is a [RegistryOption] that sets the [CompileOption]
-// values that the registry compiles every schema with, as [Compile]
-// takes them:
+// values that the registry compiles every schema with, as [Compile] takes
+// them:
 //
 //	reg := schema.NewRegistry(schema.WithCompileOptions(
 //	    schema.WithJSONSchemaOptions(jsonschema.WithFormats(true)),
@@ -414,28 +411,28 @@ func WithRequireSchema(require bool) RegistryOption {
 // against that schema. The registry uses a [*Schema] compiled elsewhere
 // unchanged, with the options of its own compile.
 //
-// When these options set [WithRequireRefs] to false, the registry
-// compiles a schema whose $ref names a document that does not load, as
+// When these options set [WithRequireRefs] to false, the registry compiles
+// a schema whose $ref names a document that does not load, as
 // [Registry.Schema] describes.
 //
 // The registry resolves each $ref of a schema from [File], [FileFS], or
-// [URL] itself, against the location of the schema. It does so whether
-// the [Ref] names the whole document or a subschema by a fragment. A
+// [URL] itself, against the location of the schema. It does so whether the
+// [Ref] names the whole document or a subschema by a fragment. A
 // [jsonschema.WithRefResolver] or [jsonschema.WithBaseURI] among these
-// options does not apply to such a schema. So [WithRequireRefs] holds
-// for it, and a $ref that the registry cannot load fails the schema with
-// [ErrLoad]. A program that serves some URLs from elsewhere, such as
-// from a bundle in the binary, gives the registry [WithLoader] instead.
+// options does not apply to such a schema. So [WithRequireRefs] holds for
+// it, and a $ref that the registry cannot load fails the schema with
+// [ErrLoad]. A program that serves some URLs from elsewhere, such as from
+// a bundle in the binary, gives the registry [WithLoader] instead.
 //
 // A schema from [Embedded] or [Loadable] does not have a location. A ref
-// resolver among these options is the only resolver of such a schema,
-// and it serves each $ref there. The registry cannot tell which
-// documents that resolver serves, as WithRequireRefs describes.
+// resolver among these options is the only resolver of such a schema, and
+// it serves each $ref there. The registry cannot tell which documents that
+// resolver serves, as WithRequireRefs describes.
 //
-// The option keeps its own copy of opts, so a later write to the
-// caller's slice does not change the option, even for a registry built
-// later. Given more than once, each call appends after the options of
-// the one before it.
+// The option keeps its own copy of opts, so a later write to the caller's
+// slice does not change the option, even for a registry built later. Given
+// more than once, each call appends after the options of the one before
+// it.
 func WithCompileOptions(opts ...CompileOption) RegistryOption {
 	opts = slices.Clone(opts)
 
@@ -502,8 +499,8 @@ func NewRegistry(opts ...RegistryOption) *Registry {
 // that the inner registry chose, as [Registry.Resolve] describes.
 //
 // [Ref.Key] does not tell every schema apart. A Ref from [FileFS] and a
-// Ref from [File] for one path share a Key, and the Name of the FileFS
-// Ref is the path as given.
+// Ref from [File] for one path share a Key, and the Name of the FileFS Ref
+// is the path as given.
 type Match struct {
 	// Schema is the compiled schema that Ref names, which the document
 	// validates against.
@@ -517,13 +514,12 @@ type Match struct {
 // the document.
 //
 // Returns [ErrNoMatch] if every resolver declines the document, with a
-// detail from [niceyaml.WithDetails] for each resolver that gave a
-// reason, as ErrNoMatch describes. The lookup failed once, so the
-// message of the error is one line. The error matches each reason as
-// well as ErrNoMatch, so [errors.Is] finds a reason such as
-// [ErrNoDirective], except the error of a context. A rendering of the
-// error lists the reasons below the message.
-// [go.jacobcolvin.com/niceyaml/printer.Printer.PrintError] draws:
+// detail from [niceyaml.WithDetails] for each resolver that gave a reason,
+// as ErrNoMatch describes. The lookup failed once, so the message of the
+// error is one line. The error matches each reason as well as ErrNoMatch,
+// so [errors.Is] finds a reason such as [ErrNoDirective], except the error
+// of a context. A rendering of the error lists the reasons below the
+// message. [go.jacobcolvin.com/niceyaml/printer.Printer.PrintError] draws:
 //
 //	app.yaml: no matching schema
 //	├── no schema directive
@@ -533,35 +529,34 @@ type Match struct {
 //
 // In a file that holds several documents, the message names the document
 // that the lookup ran for. Its first line stands in front, as
-// "app.yaml:11: document 3: no matching schema". The error does not have
-// a position, so a report reads that line from
+// "app.yaml:11: document 3: no matching schema". The error does not have a
+// position, so a report reads that line from
 // [niceyaml.SourceError.DocumentSpan]. A registry among the resolvers
 // gives the reason of each of its own resolvers, as [Registry.Resolve]
 // describes.
 //
 // Returns [ErrResolve] if a resolver applied but could not name the
 // schema. A resolver error that holds a [*niceyaml.PanicError] does not
-// decline the document, even when the value of the panic wraps
-// ErrNoMatch. So Lookup returns ErrResolve wrapping that error. Returns
-// an error that holds a [*LoadError] matching [ErrLoad]
-// or [ErrCompile] if loading or compiling the schema fails. Each error
-// but ErrNoMatch comes inside [niceyaml.Unchecked], because the lookup
-// could not name a schema to check the document with. So
-// [niceyaml.IsInvalid] does not report it, even from a check that returns
-// it as it is, such as a [niceyaml.WithValueCheck] function. A problem
-// that a resolver declares as a fault of the document stays one.
+// decline the document, even when the value of the panic wraps ErrNoMatch.
+// So Lookup returns ErrResolve wrapping that error. Returns an error that
+// holds a [*LoadError] matching [ErrLoad] or [ErrCompile] if loading or
+// compiling the schema fails. Each error but ErrNoMatch comes inside
+// [niceyaml.Unchecked], because the lookup could not name a schema to
+// check the document with. So [niceyaml.IsInvalid] does not report it,
+// even from a check that returns it as it is, such as a
+// [niceyaml.WithValueCheck] function. A problem that a resolver declares
+// as a fault of the document stays one.
 //
 // When ctx ends before a resolver names a schema, or before Lookup finds
 // that every resolver declines, Lookup returns [ErrResolve] wrapping the
-// context's error, even when the resolvers ignore their context. When
-// ctx ends after that, before the named schema finishes loading, Lookup
+// context's error, even when the resolvers ignore their context. When ctx
+// ends after that, before the named schema finishes loading, Lookup
 // returns [ErrLoad] wrapping the context's error without waiting for the
 // load. Either way [errors.Is] finds the context's error, such as
 // [context.Canceled] or [context.DeadlineExceeded]. A resolver that is a
-// [Registry] returns the errors of its own lookup, and Lookup returns
-// them unchanged, as [Registry.Resolve] describes. So when ctx ends
-// during the load of that registry, Lookup returns the ErrLoad of that
-// registry.
+// [Registry] returns the errors of its own lookup, and Lookup returns them
+// unchanged, as [Registry.Resolve] describes. So when ctx ends during the
+// load of that registry, Lookup returns the ErrLoad of that registry.
 //
 // An empty document, such as one that holds only comments, is the null
 // document, and a resolver sees it as it sees any other. A document that
@@ -570,12 +565,12 @@ type Match struct {
 // resolver.
 //
 // The resolvers pick a schema for a whole document, from its file path,
-// its preamble, or its content, so n must be the root [niceyaml.Node] of
-// a document. A Node below the root fails with an error that matches
+// its preamble, or its content, so n must be the root [niceyaml.Node] of a
+// document. A Node below the root fails with an error that matches
 // [niceyaml.ErrScopedNode]. The schema that Lookup picks belongs to the
-// document, so a caller who applies it to the node checks the node
-// against the wrong schema. Validate one node against a schema of its
-// own with a [Schema].
+// document, so a caller who applies it to the node checks the node against
+// the wrong schema. Validate one node against a schema of its own with a
+// [Schema].
 //
 // Lookup binds every error to the root of the document through
 // [niceyaml.Node.Bind], so its message names the file that the document
@@ -594,19 +589,19 @@ type Match struct {
 //
 // An error that a resolver returns bound in the document keeps its
 // position. A [matcher.Content] or [matcher.Text] guard that refuses the
-// document for its aliases returns such an error, bound at the alias
-// that repeats the most. So does a matcher.Content guard whose want type
-// fails its Validate or ValidateContext method, bound at the value.
+// document for its aliases returns such an error, bound at the alias that
+// repeats the most. So does a matcher.Content guard whose want type fails
+// its Validate or ValidateContext method, bound at the value.
 //
 // A lookup does not turn a panic into an error. A panic in a resolver, in
 // a matcher of [When], or in the load of the schema that the lookup names
-// reaches the caller of Lookup, [Registry.Check], or [Registry.Resolve]
-// as a panic. A panic in a load reaches the caller of [Registry.Schema]
-// or [Registry.Load] the same way. A call of [niceyaml] that runs the
+// reaches the caller of Lookup, [Registry.Check], or [Registry.Resolve] as
+// a panic. A panic in a load reaches the caller of [Registry.Schema] or
+// [Registry.Load] the same way. A call of [niceyaml] that runs the
 // registry as a [niceyaml.Validator], such as [niceyaml.Node.Validate],
-// returns the panic as an error that holds a [*niceyaml.PanicError]. For
-// a panic with the value "boom", the error reads
-// "app.yaml: validator panicked: boom".
+// returns the panic as an error that holds a [*niceyaml.PanicError]. For a
+// panic with the value "boom", the error reads "app.yaml: validator
+// panicked: boom".
 //
 // A resolver or a matcher can recover a panic itself and return an error
 // that holds a PanicError, as [matcher.Content] does for the decode that
@@ -634,21 +629,21 @@ func (r *Registry) Lookup(ctx context.Context, n *niceyaml.Node) (Match, error) 
 	return m, nil
 }
 
-// Resolve implements [Resolver], so one registry is a resolver of
-// another. Resolve names the schema that [Registry.Lookup] finds for
-// doc, as a [Ref] that carries the compiled schema, which [Ref.Schema]
-// returns. This registry loads and compiles that schema under its own
-// [Access], cache, and limits. The registry that asked validates with
-// the schema unchanged and does not load anything for it. So it does not
-// need an Access of its own for the schemas that this registry names. A
-// $ref that the validation reaches loads through this registry too.
+// Resolve implements [Resolver], so one registry is a resolver of another.
+// Resolve names the schema that [Registry.Lookup] finds for doc, as a
+// [Ref] that carries the compiled schema, which [Ref.Schema] returns. This
+// registry loads and compiles that schema under its own [Access], cache,
+// and limits. The registry that asked validates with the schema unchanged
+// and does not load anything for it. So it does not need an Access of its
+// own for the schemas that this registry names. A $ref that the validation
+// reaches loads through this registry too.
 //
-// The Ref keeps the [Ref.Name] of the Ref that this registry chose, so
-// the [Match] of the registry that asked names the schema too. Its
-// [Ref.Key] is empty, because the registry that asked does not cache
-// anything for it. [Registry.Load] thus fails for the Ref, and
-// [Registry.Invalidate] ignores it. A program that needs the Ref that
-// this registry chose calls [Registry.Lookup] of this registry.
+// The Ref keeps the [Ref.Name] of the Ref that this registry chose, so the
+// [Match] of the registry that asked names the schema too. Its [Ref.Key]
+// is empty, because the registry that asked does not cache anything for
+// it. [Registry.Load] thus fails for the Ref, and [Registry.Invalidate]
+// ignores it. A program that needs the Ref that this registry chose calls
+// [Registry.Lookup] of this registry.
 //
 // So a program can confine the schemas that its documents pick and trust
 // its own schemas and those of a catalog, each in a registry of its own:
@@ -670,29 +665,28 @@ func (r *Registry) Lookup(ctx context.Context, n *niceyaml.Node) (Match, error) 
 // # Releases
 //
 // The registry that asked does not keep the schemas that this registry
-// names. So [Registry.Invalidate], [Registry.Forget], and
-// [Registry.Purge] act on their own registry and then on each registry
-// among its resolvers, at any depth. They
-// reach a registry that [When] guards too. A program that holds only reg
-// thus releases the schemas that untrusted keeps:
+// names. So [Registry.Invalidate], [Registry.Forget], and [Registry.Purge]
+// act on their own registry and then on each registry among its resolvers,
+// at any depth. They reach a registry that [When] guards too. A program
+// that holds only reg thus releases the schemas that untrusted keeps:
 //
 //	reg.Invalidate(schema.File(path)) // drops the schema in untrusted too
 //
-// A registry that several registries hold as a resolver loses its
-// schemas when the program releases any of them. A release does not
-// reach a registry that a [Resolver] of the program calls, such as a
-// [ResolverFunc] that asks a registry for a Ref. The program releases
-// such a registry itself.
+// A registry that several registries hold as a resolver loses its schemas
+// when the program releases any of them. A release does not reach a
+// registry that a [Resolver] of the program calls, such as a
+// [ResolverFunc] that asks a registry for a Ref. The program releases such
+// a registry itself.
 //
 // # Errors
 //
 // When every resolver of this registry declines doc, Resolve returns the
-// error that Lookup returns, unbound. That error matches [ErrNoMatch].
-// The registry that asked then moves on to its next resolver. It lists
-// the reason that each resolver of this registry gave among the reasons
-// of its own resolvers, as Lookup describes. A resolver that wraps that
-// error in context of its own, such as a [ResolverFunc] that calls
-// Resolve, gives one reason with that context.
+// error that Lookup returns, unbound. That error matches [ErrNoMatch]. The
+// registry that asked then moves on to its next resolver. It lists the
+// reason that each resolver of this registry gave among the reasons of its
+// own resolvers, as Lookup describes. A resolver that wraps that error in
+// context of its own, such as a [ResolverFunc] that calls Resolve, gives
+// one reason with that context.
 //
 // Any other error ends the lookup of the registry that asked, and that
 // registry returns it without adding an ErrResolve of its own. An error
@@ -704,10 +698,9 @@ func (r *Registry) Lookup(ctx context.Context, n *niceyaml.Node) (Match, error) 
 //
 // Lookup binds its error to the document, but Resolve returns the error
 // unbound, because the registry that asked binds it. An error at a
-// directive, or at the place that [Ref.NamedAt] gave the Ref, carries
-// that location, so it binds there.
-// For a document that did not parse, Resolve returns the error that
-// [niceyaml.Node.Err] returns.
+// directive, or at the place that [Ref.NamedAt] gave the Ref, carries that
+// location, so it binds there. For a document that did not parse, Resolve
+// returns the error that [niceyaml.Node.Err] returns.
 func (r *Registry) Resolve(ctx context.Context, doc *niceyaml.Node) (Ref, error) {
 	err := doc.Err()
 	if err != nil {
@@ -725,14 +718,13 @@ func (r *Registry) Resolve(ctx context.Context, doc *niceyaml.Node) (Ref, error)
 
 // lookup is [Registry.Lookup] before Lookup binds the error to the
 // document. It reports true when every resolver declined the document. A
-// load error might wrap [ErrNoMatch] too, so the error alone cannot
-// tell.
+// load error might wrap [ErrNoMatch] too, so the error alone cannot tell.
 //
 // Every error but the decline of every resolver comes inside
 // [niceyaml.Unchecked], because the lookup could not name a schema to
 // check the document with. A problem that declares a fault of its own,
-// such as the error of a resolver that found the document at fault,
-// stays a fault inside it.
+// such as the error of a resolver that found the document at fault, stays
+// a fault inside it.
 func (r *Registry) lookup(ctx context.Context, doc *niceyaml.Node) (Match, bool, error) {
 	m, unmatched, err := r.lookupSchema(ctx, doc)
 	if err != nil && !unmatched {
@@ -768,8 +760,8 @@ func (r *Registry) lookupSchema(ctx context.Context, doc *niceyaml.Node) (Match,
 		if ctxErr != nil {
 			// A resolver that honors its context may fail with the
 			// context's error and detail of its own, and the lookup keeps
-			// that error. The context's error replaces anything else,
-			// even a decline that wraps it, since a canceled lookup never
+			// that error. The context's error replaces anything else, even
+			// a decline that wraps it, since a canceled lookup never
 			// matches ErrNoMatch.
 			if err == nil || isDecline(err) || !errors.Is(err, ctxErr) {
 				err = ctxErr
@@ -805,14 +797,14 @@ func (r *Registry) lookupSchema(ctx context.Context, doc *niceyaml.Node) (Match,
 
 // isDecline reports whether err, the error of a resolver, declines the
 // document. A decline matches [ErrNoMatch] and does not match
-// [ErrResolve], [ErrLoad], or [ErrCompile]. The error of a [Registry]
-// that is a resolver can match ErrNoMatch beside one of those, as a load
-// error does. Such an error is not a decline.
+// [ErrResolve], [ErrLoad], or [ErrCompile]. The error of a [Registry] that
+// is a resolver can match ErrNoMatch beside one of those, as a load error
+// does. Such an error is not a decline.
 //
-// An error that holds a [*niceyaml.PanicError] is not a decline either.
-// A PanicError unwraps to the value of its panic, so it matches
-// ErrNoMatch when that value wraps ErrNoMatch. A panic is a bug in code
-// rather than an answer about the document.
+// An error that holds a [*niceyaml.PanicError] is not a decline either. A
+// PanicError unwraps to the value of its panic, so it matches ErrNoMatch
+// when that value wraps ErrNoMatch. A panic is a bug in code rather than
+// an answer about the document.
 func isDecline(err error) bool {
 	var p *niceyaml.PanicError
 
@@ -838,11 +830,11 @@ func isLookupError(err error) bool {
 }
 
 // declineReasons returns the reasons that a lookup lists for err, the
-// decline of a resolver. A [Registry] that is a resolver declines with
-// the reasons of its own resolvers. The lookup lists each of them in
-// place of that decline. A decline that adds context of its own around
-// the decline of a Registry is one reason, so the lookup keeps that
-// context. Any other decline is a reason of its own too.
+// decline of a resolver. A [Registry] that is a resolver declines with the
+// reasons of its own resolvers. The lookup lists each of them in place of
+// that decline. A decline that adds context of its own around the decline
+// of a Registry is one reason, so the lookup keeps that context. Any other
+// decline is a reason of its own too.
 func declineReasons(err error) []error {
 	declined, ok := errors.AsType[noMatchError](err)
 	if !ok || err.Error() != ErrNoMatch.Error() {
@@ -853,12 +845,12 @@ func declineReasons(err error) []error {
 }
 
 // noMatch returns the error that a lookup reports when every resolver
-// declined. The error is a [noMatchError] inside a [*niceyaml.Error]
-// from [niceyaml.Invalid]. The reason of each resolver that said more
-// than ErrNoMatch becomes a detail from [niceyaml.WithDetails], in
-// lookup order. The document does not name a schema that the registry
-// knows, so [niceyaml.IsInvalid] reports the error. The lookup failed
-// once, so the error is one problem, and its message is one line.
+// declined. The error is a [noMatchError] inside a [*niceyaml.Error] from
+// [niceyaml.Invalid]. The reason of each resolver that said more than
+// ErrNoMatch becomes a detail from [niceyaml.WithDetails], in lookup
+// order. The document does not name a schema that the registry knows, so
+// [niceyaml.IsInvalid] reports the error. The lookup failed once, so the
+// error is one problem, and its message is one line.
 // [niceyaml.FormatError] lists the reasons below the message.
 func noMatch(reasons []error) error {
 	var details []error
@@ -873,11 +865,10 @@ func noMatch(reasons []error) error {
 }
 
 // noMatchError is the [ErrNoMatch] that a lookup reports when every
-// resolver declined. Its message is the message of ErrNoMatch. The
-// reasons that the resolvers gave show as details of the
-// [*niceyaml.Error] around it. [errors.Is] and [errors.As] pass over
-// details, so noMatchError matches each reason itself, as its Is and As
-// methods describe.
+// resolver declined. Its message is the message of ErrNoMatch. The reasons
+// that the resolvers gave show as details of the [*niceyaml.Error] around
+// it. [errors.Is] and [errors.As] pass over details, so noMatchError
+// matches each reason itself, as its Is and As methods describe.
 type noMatchError struct {
 	// The error that each resolver declined with, in lookup order.
 	reasons []error
@@ -896,8 +887,8 @@ func (e noMatchError) Error() string {
 // neither [context.Canceled] nor [context.DeadlineExceeded]. A reason can
 // wrap such an error when a context ended inside a resolver with a
 // deadline of its own. The lookup continued past that resolver, so the
-// call did not stop. [niceyaml.Invalid] declares the document at fault
-// for every no-match, but not for an error that matches the error of a
+// call did not stop. [niceyaml.Invalid] declares the document at fault for
+// every no-match, but not for an error that matches the error of a
 // context.
 func (e noMatchError) Is(target error) bool {
 	if target == ErrNoMatch {
@@ -911,17 +902,17 @@ func (e noMatchError) Is(target error) bool {
 	return slices.ContainsFunc(e.reasons, func(reason error) bool { return errors.Is(reason, target) })
 }
 
-// As reports whether [errors.As] finds target in a reason, and sets
-// target from the first reason that holds it.
+// As reports whether [errors.As] finds target in a reason, and sets target
+// from the first reason that holds it.
 func (e noMatchError) As(target any) bool {
 	return slices.ContainsFunc(e.reasons, func(reason error) bool { return errors.As(reason, target) })
 }
 
 // reasonError is the reason that one resolver declined a document, a
-// detail of the [ErrNoMatch] that the lookup reports. The decline of
-// each resolver wraps ErrNoMatch, so its message repeats the sentinel
-// that the message of the lookup states already. The reason reads
-// without that sentinel.
+// detail of the [ErrNoMatch] that the lookup reports. The decline of each
+// resolver wraps ErrNoMatch, so its message repeats the sentinel that the
+// message of the lookup states already. The reason reads without that
+// sentinel.
 type reasonError struct {
 	err error
 }
@@ -934,27 +925,26 @@ func (e reasonError) Unwrap() error {
 	return e.err
 }
 
-// Check validates a document using the first matching schema. It
-// combines schema lookup and validation into a single call. Use
-// [Registry.Lookup] when you need the schema for custom processing, or
-// the [Ref] that names it.
-// Check takes the root [niceyaml.Node] of a document. It returns the
-// violations of a document that does not conform to its schema. It
-// returns [ErrNoMatch] when every resolver declines the document, unless
-// [WithRequireSchema] set false. Check implements [niceyaml.Validator],
-// so [niceyaml.WithValidator] runs it before a decode and
+// Check validates a document using the first matching schema. It combines
+// schema lookup and validation into a single call. Use [Registry.Lookup]
+// when you need the schema for custom processing, or the [Ref] that names
+// it. Check takes the root [niceyaml.Node] of a document. It returns the
+// violations of a document that does not conform to its schema. It returns
+// [ErrNoMatch] when every resolver declines the document, unless
+// [WithRequireSchema] set false. Check implements [niceyaml.Validator], so
+// [niceyaml.WithValidator] runs it before a decode and
 // [niceyaml.Node.Validate] runs it on its own:
 //
 //	config, err := doc.Decode[Config](ctx, niceyaml.WithValidator(reg))
 //
 // # Scoped Nodes
 //
-// The resolvers pick a schema for a whole document, so n must be the
-// root [niceyaml.Node] of one. A Node below the root fails with an error
-// that matches [niceyaml.ErrScopedNode], as it does in [Registry.Lookup].
-// A registry therefore validates a document once, at its root. A loop
-// that decodes several nodes of that document runs without the registry,
-// or with a [Schema] for the node:
+// The resolvers pick a schema for a whole document, so n must be the root
+// [niceyaml.Node] of one. A Node below the root fails with an error that
+// matches [niceyaml.ErrScopedNode], as it does in [Registry.Lookup]. A
+// registry therefore validates a document once, at its root. A loop that
+// decodes several nodes of that document runs without the registry, or
+// with a [Schema] for the node:
 //
 //	if err := doc.Validate(ctx, reg); err != nil {
 //		return err
@@ -975,8 +965,8 @@ func (e reasonError) Unwrap() error {
 // Returns [ErrNoMatch] if every resolver declines the document. The
 // document does not name a schema that the registry knows, so
 // [niceyaml.IsInvalid] reports that error. A caller that wants such a
-// document to pass builds the registry with [WithRequireSchema] set
-// false. Check then accepts the document:
+// document to pass builds the registry with [WithRequireSchema] set false.
+// Check then accepts the document:
 //
 //	reg := schema.NewRegistry(
 //	    schema.WithAccess(schema.Unrestricted()),
@@ -989,15 +979,15 @@ func (e reasonError) Unwrap() error {
 // registry that someone else built to require a schema checks for the
 // error at its own call site instead.
 //
-// When the load error of such a document wraps ErrNoMatch, it matches
-// both [ErrLoad] and ErrNoMatch. When a resolver error holds a
+// When the load error of such a document wraps ErrNoMatch, it matches both
+// [ErrLoad] and ErrNoMatch. When a resolver error holds a
 // [*niceyaml.PanicError] whose value wraps ErrNoMatch, the lookup error
 // matches both [ErrResolve] and ErrNoMatch. [niceyaml.Node.Validate]
 // returns a panic in a resolver, in a matcher of [When], or in a load as
 // an error that holds a PanicError. That error matches ErrLoad,
 // ErrResolve, or ErrNoMatch only when the value of the panic wraps that
-// sentinel. So the check tests for the PanicError, ErrLoad, and
-// ErrResolve first:
+// sentinel. So the check tests for the PanicError, ErrLoad, and ErrResolve
+// first:
 //
 //	err := doc.Validate(ctx, reg)
 //	_, panicked := errors.AsType[*niceyaml.PanicError](err)
@@ -1008,13 +998,12 @@ func (e reasonError) Unwrap() error {
 // # Empty Documents
 //
 // An empty document validates as any other does, so it fails with
-// ErrNoMatch when every resolver declines it.
-// [niceyaml.Source.Documents] and [niceyaml.Source.ValidateDocuments]
-// leave out the empty documents of a file that holds a document with
-// content, such as the one that a trailing "---" leaves at the end of a
-// file. [niceyaml.SkipEmpty] wraps the registry to pass an empty
-// document wherever the registry runs, such as on a file that is empty
-// as a whole:
+// ErrNoMatch when every resolver declines it. [niceyaml.Source.Documents]
+// and [niceyaml.Source.ValidateDocuments] leave out the empty documents of
+// a file that holds a document with content, such as the one that a
+// trailing "---" leaves at the end of a file. [niceyaml.SkipEmpty] wraps
+// the registry to pass an empty document wherever the registry runs, such
+// as on a file that is empty as a whole:
 //
 //	err := source.ValidateDocuments(ctx, niceyaml.SkipEmpty(reg))
 //
@@ -1023,10 +1012,10 @@ func (e reasonError) Unwrap() error {
 // Returns validation errors if the document does not conform to the
 // schema. Returns resolution, loading, or compilation errors if schema
 // preparation fails, inside [niceyaml.Unchecked], as [Registry.Lookup]
-// returns them. When ctx ends before the lookup finishes, Check
-// returns the error that [Registry.Lookup] returns for it, even with
-// [WithRequireSchema] set false. For a document that did not parse,
-// Check returns the error that [niceyaml.Node.Err] returns, even with
+// returns them. When ctx ends before the lookup finishes, Check returns
+// the error that [Registry.Lookup] returns for it, even with
+// [WithRequireSchema] set false. For a document that did not parse, Check
+// returns the error that [niceyaml.Node.Err] returns, even with
 // [WithRequireSchema] set false. So a loop that validates every document
 // of a file reports the error of each document that did not parse beside
 // the violations of the documents that parsed.
@@ -1034,21 +1023,20 @@ func (e reasonError) Unwrap() error {
 // A panic in a resolver, in a matcher of [When], or in the load of the
 // schema that the lookup names reaches the caller of Check as a panic, as
 // [Registry.Lookup] describes. Check validates through
-// [niceyaml.Node.Validate], so it returns a panic during the validation
-// as an error that holds a [*niceyaml.PanicError]. Check returns a panic
-// in the load of a $ref document that the validation reaches the same
-// way.
+// [niceyaml.Node.Validate], so it returns a panic during the validation as
+// an error that holds a [*niceyaml.PanicError]. Check returns a panic in
+// the load of a $ref document that the validation reaches the same way.
 //
 // Check binds every error that it returns. It binds the error of the
 // lookup through the root of the document, as [Registry.Lookup] does. An
 // error at a [Directive] of the document thus binds at the comment that
-// holds the directive, and the error of a schema that does not load
-// binds where [Ref.NamedAt] marks its Ref. An error that a resolver
-// bound in the document keeps its position, and every other error of the
-// lookup binds without one. Check runs the schema through
-// [niceyaml.Node.Validate], which binds each violation. So a direct call
-// returns the error that Node.Validate returns for the registry, as a
-// direct call to [Schema.Check] does for the schema.
+// holds the directive, and the error of a schema that does not load binds
+// where [Ref.NamedAt] marks its Ref. An error that a resolver bound in the
+// document keeps its position, and every other error of the lookup binds
+// without one. Check runs the schema through [niceyaml.Node.Validate],
+// which binds each violation. So a direct call returns the error that
+// Node.Validate returns for the registry, as a direct call to
+// [Schema.Check] does for the schema.
 func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 	err := n.Err()
 	if err != nil {
@@ -1062,8 +1050,8 @@ func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 			return nil
 		}
 
-		// The root of the document gives the error no location, as it
-		// does in [Registry.Lookup].
+		// The root of the document gives the error no location, as it does
+		// in [Registry.Lookup].
 		//nolint:wrapcheck // Binding names the document; the error keeps its own context.
 		return n.Document().Bind(err)
 	}
@@ -1077,21 +1065,20 @@ func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 // [Registry.Resolve], Schema returns that schema unchanged, whatever
 // [Ref.Name] the Ref has. For any other Ref, Schema compiles the bytes
 // that [Registry.Load] loads for it on the first request for its cache
-// key.
-// It compiles with the options that [WithCompileOptions] gave the
+// key. It compiles with the options that [WithCompileOptions] gave the
 // registry, and it serves the result from the cache after that.
 //
 // The cache key is the [Ref.Key], plus the file system for a Ref from
-// [FileFS]. So one path in two file systems is two schemas. The cache
-// key of a Ref from [Loadable] or [Embedded] also differs from the cache
-// key of each Ref that names a file or a URL, whatever Key the two Refs
-// share. So a Ref from Loadable and a Ref from [URL] with one Key are
-// two schemas, as Loadable describes.
+// [FileFS]. So one path in two file systems is two schemas. The cache key
+// of a Ref from [Loadable] or [Embedded] also differs from the cache key
+// of each Ref that names a file or a URL, whatever Key the two Refs share.
+// So a Ref from Loadable and a Ref from [URL] with one Key are two
+// schemas, as Loadable describes.
 //
 // A load that fails returns an error matching [ErrLoad], and a compile
-// that fails returns one matching [ErrCompile]. [Registry.Lookup] gets
-// the schema that it validates with from Schema. So a caller that holds
-// a Ref of its own, such as one that checks a Go value with
+// that fails returns one matching [ErrCompile]. [Registry.Lookup] gets the
+// schema that it validates with from Schema. So a caller that holds a Ref
+// of its own, such as one that checks a Go value with
 // [Schema.ValidateValue], shares the same load and compile:
 //
 //	s, err := reg.Schema(ctx, schema.URL(schemaURL))
@@ -1111,32 +1098,32 @@ func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 //
 // The zero Ref does not name a schema, so it fails with [ErrResolve]. A
 // failed load returns [ErrLoad], and a failed compile returns
-// [ErrCompile]. The registry remembers either failure under the cache
-// key for the interval that [WithRetryAfter] sets. Every request for the
-// key inside the interval returns the error of that attempt and does not
-// load anything. So a schema that many documents name costs one attempt
-// per interval. The first request after the interval loads again.
+// [ErrCompile]. The registry remembers either failure under the cache key
+// for the interval that [WithRetryAfter] sets. Every request for the key
+// inside the interval returns the error of that attempt and does not load
+// anything. So a schema that many documents name costs one attempt per
+// interval. The first request after the interval loads again.
 //
-// When ctx ends before the schema loads, Schema returns [ErrLoad]
-// wrapping the context's error without waiting for the load to finish. A
-// load that fails under a context that ended does not say anything about
-// the schema. So the registry does not remember the failure, and the
-// next request loads again.
+// When ctx ends before the schema loads, Schema returns [ErrLoad] wrapping
+// the context's error without waiting for the load to finish. A load that
+// fails under a context that ended does not say anything about the schema.
+// So the registry does not remember the failure, and the next request
+// loads again.
 //
-// The error of a failed load or compile is a [*LoadError] that names
-// ref. It holds a [*FetchError] for each file or URL that the registry
-// could not read, such as one past the limit of [WithLoadLimit] or a
-// response with a status other than 200 OK.
+// The error of a failed load or compile is a [*LoadError] that names ref.
+// It holds a [*FetchError] for each file or URL that the registry could
+// not read, such as one past the limit of [WithLoadLimit] or a response
+// with a status other than 200 OK.
 //
-// The document is not at fault for any error of Schema, so each one
-// comes inside [niceyaml.Unchecked]. [niceyaml.IsInvalid] does not report
-// it, even from a check that returns it as it is.
+// The document is not at fault for any error of Schema, so each one comes
+// inside [niceyaml.Unchecked]. [niceyaml.IsInvalid] does not report it,
+// even from a check that returns it as it is.
 //
 // A Ref that a document names, as [RefBeside] and [Directive] build it,
 // loads only in a registry that [WithAccess] gave an [Access]. In any
-// other registry, Schema returns [ErrLoad] wrapping [ErrAccessNotSet]
-// and does not read or fetch anything. Schema refuses before it checks
-// the cache, so the registry does not remember the refusal. A Ref of the
+// other registry, Schema returns [ErrLoad] wrapping [ErrAccessNotSet] and
+// does not read or fetch anything. Schema refuses before it checks the
+// cache, so the registry does not remember the refusal. A Ref of the
 // program with the same key still loads, and the schema that it cached
 // does not answer the Ref of the document.
 //
@@ -1145,51 +1132,50 @@ func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 // A schema from [File], [FileFS], or [URL] loads only when each document
 // that its $refs name loads too. The compile resolves every $ref in the
 // schema and in each document that it loads for a $ref, whether or not a
-// document can reach the $ref. When one of those documents does not
-// load, Schema returns an error wrapping [ErrLoad] that names the schema
-// and holds the error of each such document:
+// document can reach the $ref. When one of those documents does not load,
+// Schema returns an error wrapping [ErrLoad] that names the schema and
+// holds the error of each such document:
 //
 //	load schema: "file:///srv/root.json": cannot resolve $ref: read /srv/defs.json: ...
 //
-// The registry remembers those errors as it does any other failed load.
-// A request inside the retry interval returns them and does not load
+// The registry remembers those errors as it does any other failed load. A
+// request inside the retry interval returns them and does not load
 // anything. The first request after the interval loads the schema and
-// those documents again. When a document failed to load because ctx
-// ended, the registry does not remember anything, and the next request
-// compiles again.
+// those documents again. When a document failed to load because ctx ended,
+// the registry does not remember anything, and the next request compiles
+// again.
 //
-// When the options of [WithCompileOptions] set [WithRequireRefs] to
-// false, the registry compiles such a schema. A validation that reaches
-// the $ref then fails with an error wrapping [ErrValidate]. For the
-// retry interval, the registry remembers the document that failed to
-// load. So the validations inside the interval do not load anything, and
-// the first one after it loads the document again.
+// When the options of [WithCompileOptions] set [WithRequireRefs] to false,
+// the registry compiles such a schema. A validation that reaches the $ref
+// then fails with an error wrapping [ErrValidate]. For the retry interval,
+// the registry remembers the document that failed to load. So the
+// validations inside the interval do not load anything, and the first one
+// after it loads the document again.
 //
-// A schema that the registry holds as bytes, such as one from
-// [Embedded], does not have a location to resolve a $ref against. So a
-// $ref to another document fails its compile with [ErrCompile], as it
-// does in [Compile].
+// A schema that the registry holds as bytes, such as one from [Embedded],
+// does not have a location to resolve a $ref against. So a $ref to another
+// document fails its compile with [ErrCompile], as it does in [Compile].
 //
 // # Concurrent Requests
 //
-// Concurrent requests for one cache key share a single load and compile.
-// A request that starts after [Registry.Purge] returns does not share a
-// load that started before the call. Neither does one that starts after
+// Concurrent requests for one cache key share a single load and compile. A
+// request that starts after [Registry.Purge] returns does not share a load
+// that started before the call. Neither does one that starts after
 // [Registry.Invalidate] returns, when the call named a document that the
 // registry knows.
 //
 // Each caller waits for the shared load only until its own context ends.
-// The shared load runs under the context of the caller that started it
-// and reports whether that context ended before the load failed. When it
-// did, a caller with a live context loads again, and a caller whose
-// context has ended returns [ErrLoad] wrapping its own context's error.
-// Any other failure reaches every caller that shared the load, including
-// a timeout inside the load whose error wraps a context error.
+// The shared load runs under the context of the caller that started it and
+// reports whether that context ended before the load failed. When it did,
+// a caller with a live context loads again, and a caller whose context has
+// ended returns [ErrLoad] wrapping its own context's error. Any other
+// failure reaches every caller that shared the load, including a timeout
+// inside the load whose error wraps a context error.
 //
-// A panic or a call to [runtime.Goexit] in the load happens again in
-// every caller that shared it. The registry does not remember a panic or
-// a Goexit, so the next request runs the load again. A call of
-// [niceyaml] that runs the registry as a [niceyaml.Validator], such as
+// A panic or a call to [runtime.Goexit] in the load happens again in every
+// caller that shared it. The registry does not remember a panic or a
+// Goexit, so the next request runs the load again. A call of [niceyaml]
+// that runs the registry as a [niceyaml.Validator], such as
 // [niceyaml.Node.Validate], returns the panic of a load as an error, as
 // [Registry.Lookup] describes.
 //
@@ -1276,12 +1262,13 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 
 		select {
 		case <-ctx.Done():
-			// The load this caller waits on might have finished in the same
-			// instant the context ended. Its result counts when it is ready,
-			// so the outcome does not depend on which case the select picks.
-			// A schema that a later load cached does not count, because this
-			// caller's context ended before that load began. A caller that
-			// started a refresh gets the schema that the cache holds.
+			// The load this caller waits on might have finished in the
+			// same instant the context ended. Its result counts when it is
+			// ready, so the outcome does not depend on which case the
+			// select picks. A schema that a later load cached does not
+			// count, because this caller's context ended before that load
+			// began. A caller that started a refresh gets the schema that
+			// the cache holds.
 			select {
 			case <-call.done:
 			default:
@@ -1325,22 +1312,22 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 // decides which files Load reads. For a Ref from [FileFS], it reads the
 // file from the file system of the Ref. For a Ref from [URL], it fetches
 // the URL with the client that [WithHTTPClient] gave the registry. It
-// refuses a URL that the Access does not allow. A loader from
-// [WithLoader] whose prefix covers the URL serves it instead, whatever
-// the Access allows. For a Ref from [Loadable], it returns the bytes
-// that the load function of the Ref returns.
+// refuses a URL that the Access does not allow. A loader from [WithLoader]
+// whose prefix covers the URL serves it instead, whatever the Access
+// allows. For a Ref from [Loadable], it returns the bytes that the load
+// function of the Ref returns.
 //
 // Load reads the bytes on every call. It does not cache anything, and it
 // reads again after a failure without waiting for the interval of
 // [WithRetryAfter]. [Registry.Schema] loads the same bytes once and
-// compiles them, so Load is for a caller that wants the bytes
-// themselves, such as one that prints a schema. For a file or URL whose
-// fragment selects a subschema, Load returns the bytes of the whole
-// document. A file or URL larger than the limit of [WithLoadLimit] fails
-// to load. Each error is a [*LoadError] that matches [ErrLoad], with a
-// [*FetchError] inside it for a file or URL that Load could not read.
-// The LoadError comes inside [niceyaml.Unchecked], as the errors of
-// [Registry.Schema] do.
+// compiles them, so Load is for a caller that wants the bytes themselves,
+// such as one that prints a schema. For a file or URL whose fragment
+// selects a subschema, Load returns the bytes of the whole document. A
+// file or URL larger than the limit of [WithLoadLimit] fails to load. Each
+// error is a [*LoadError] that matches [ErrLoad], with a [*FetchError]
+// inside it for a file or URL that Load could not read. The LoadError
+// comes inside [niceyaml.Unchecked], as the errors of [Registry.Schema]
+// do.
 //
 // The bytes are the text that the file, the URL, or the load holds, in
 // JSON or YAML. Load does not convert one format into the other, so a
@@ -1348,16 +1335,16 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 // [Compile] does.
 //
 // The zero Ref does not name any bytes. A Ref that carries a compiled
-// schema, such as one from [Schema.Ref] or [Registry.Resolve], holds
-// that schema rather than bytes, and [Ref.Schema] returns it. Load
-// returns an error for both kinds of Ref, even when the Ref has a
-// [Ref.Name]. A program reads the bytes of a schema that a nested
-// registry chose from that registry.
+// schema, such as one from [Schema.Ref] or [Registry.Resolve], holds that
+// schema rather than bytes, and [Ref.Schema] returns it. Load returns an
+// error for both kinds of Ref, even when the Ref has a [Ref.Name]. A
+// program reads the bytes of a schema that a nested registry chose from
+// that registry.
 //
 // A Ref that a document names, as [RefBeside] and [Directive] build it,
-// loads only in a registry that [WithAccess] gave an Access. In any
-// other registry, Load returns an error wrapping [ErrAccessNotSet] and
-// does not read or fetch anything.
+// loads only in a registry that [WithAccess] gave an Access. In any other
+// registry, Load returns an error wrapping [ErrAccessNotSet] and does not
+// read or fetch anything.
 func (r *Registry) Load(ctx context.Context, ref Ref) ([]byte, error) {
 	err := r.checkNamed(ref)
 	if err != nil {
@@ -1372,13 +1359,13 @@ func (r *Registry) Load(ctx context.Context, ref Ref) ([]byte, error) {
 	return data, nil
 }
 
-// Invalidate drops each schema, remembered failure, and $ref document
-// that the registry keeps from the documents that refs name. It also
-// drops each schema or remembered failure whose compile, or a validation
-// with it, reached one of those documents through a $ref. The next
-// request for a schema that Invalidate dropped loads and compiles it
-// again. A program that watches its schema files, such as an editor,
-// calls Invalidate for the files that change:
+// Invalidate drops each schema, remembered failure, and $ref document that
+// the registry keeps from the documents that refs name. It also drops each
+// schema or remembered failure whose compile, or a validation with it,
+// reached one of those documents through a $ref. The next request for a
+// schema that Invalidate dropped loads and compiles it again. A program
+// that watches its schema files, such as an editor, calls Invalidate for
+// the files that change:
 //
 //	reg.Invalidate(schema.File(path))
 //
@@ -1388,56 +1375,56 @@ func (r *Registry) Load(ctx context.Context, ref Ref) ([]byte, error) {
 // files that the program watches. Each Ref in those lists names its
 // document as Invalidate matches it.
 //
-// Invalidate acts on every registry among the resolvers of the
-// registry too, as [Registry.Resolve] describes. So one call reaches
-// the schemas that a nested registry compiled for this one.
+// Invalidate acts on every registry among the resolvers of the registry
+// too, as [Registry.Resolve] describes. So one call reaches the schemas
+// that a nested registry compiled for this one.
 //
-// Invalidate matches schemas by the document that they reached, not by
-// the Ref that a request named. Two schemas whose $refs name one
-// defs.json share the document. Invalidate for defs.json drops both
-// schemas and the document, so every schema that the registry compiles
-// after the call reads the new defs.json.
+// Invalidate matches schemas by the document that they reached, not by the
+// Ref that a request named. Two schemas whose $refs name one defs.json
+// share the document. Invalidate for defs.json drops both schemas and the
+// document, so every schema that the registry compiles after the call
+// reads the new defs.json.
 //
 // A Ref names its document by its [Ref.Key] without the fragment, so
 // Invalidate drops the schema of every fragment of the document. A Ref
-// from [FileFS] names the document in its file system. A $ref names a
-// file by the path that the registry reads, whatever query or localhost
-// authority its URL carries. A URL names its document whatever userinfo
-// it carries. It names the same document in every spelling that the
-// normal form of RFC 3986 section 6.2.2 makes one URL, such as one with
-// an upper-case host or dot segments.
+// from [FileFS] names the document in its file system. A $ref names a file
+// by the path that the registry reads, whatever query or localhost
+// authority its URL carries. A URL names its document whatever userinfo it
+// carries. It names the same document in every spelling that the normal
+// form of RFC 3986 section 6.2.2 makes one URL, such as one with an
+// upper-case host or dot segments.
 //
 // A Ref from [Loadable] names a document of its own, apart from the file
-// or URL that its key spells. Invalidate for that URL keeps the schema
-// of the Ref from Loadable, and Invalidate for the Ref from Loadable
-// keeps what the registry fetched from the URL.
+// or URL that its key spells. Invalidate for that URL keeps the schema of
+// the Ref from Loadable, and Invalidate for the Ref from Loadable keeps
+// what the registry fetched from the URL.
 //
 // Invalidate matches a file by its path as the Ref spells it. A symbolic
 // link to the file, or its path in another letter case, names another
 // document. The Refs of Schema.Dependencies spell each path as the
 // registry reads it. Invalidate ignores the zero Ref and a Ref that does
 // not name a file that the registry can read. A Ref from FileFS does not
-// name such a file when its path leaves the file system, or when the
-// file system does not have an identity, as FileFS describes.
+// name such a file when its path leaves the file system, or when the file
+// system does not have an identity, as FileFS describes.
 //
 // Invalidate ignores a Ref that carries a compiled schema, such as one
-// from [Schema.Ref] or [Registry.Resolve], even when its [Ref.Name]
-// spells a file. The registry did not load anything for such a Ref. A
-// program reloads a schema that a nested registry chose through that
-// registry, or through the outer registry with the Ref of the file.
+// from [Schema.Ref] or [Registry.Resolve], even when its [Ref.Name] spells
+// a file. The registry did not load anything for such a Ref. A program
+// reloads a schema that a nested registry chose through that registry, or
+// through the outer registry with the Ref of the file.
 //
 // Invalidate also ignores a Ref from [URL] whose key is not an HTTP or
 // HTTPS URL. The registry does not load anything for such a Ref. A file
-// URL in a Ref from URL does not name the file, so a program passes a
-// Ref from [File] for a file.
+// URL in a Ref from URL does not name the file, so a program passes a Ref
+// from [File] for a file.
 //
 // Invalidate for a URL drops that document and each schema that reached
-// it. It does not drop the documents that its $refs name. A program
-// passes the Refs of Schema.Dependencies to drop those documents too.
-// A program that needs fresh copies of its remote schemas can instead
-// give the registry [WithRefreshAfter]. The registry then loads each URL
-// document again after the interval of that option, with the documents
-// that its $refs name.
+// it. It does not drop the documents that its $refs name. A program passes
+// the Refs of Schema.Dependencies to drop those documents too. A program
+// that needs fresh copies of its remote schemas can instead give the
+// registry [WithRefreshAfter]. The registry then loads each URL document
+// again after the interval of that option, with the documents that its
+// $refs name.
 //
 // Invalidate acts only on the cache. A [*Schema] that the registry
 // returned before Invalidate stays unchanged, so a caller that holds one
@@ -1446,12 +1433,12 @@ func (r *Registry) Load(ctx context.Context, ref Ref) ([]byte, error) {
 // When one of refs names a document that the registry knows, Invalidate
 // also discards the loads and compiles in flight. The registry knows a
 // document that it keeps, that a schema it keeps reached, or that a load
-// in flight reads or has read. A discarded load still answers the
-// requests that share it, but the registry keeps nothing from it,
-// whatever documents it names. A request that starts after Invalidate
-// returns does not share that load. A program that sees several files
-// change at once, such as an editor that waits for a burst of saves to
-// end, passes them all to one call.
+// in flight reads or has read. A discarded load still answers the requests
+// that share it, but the registry keeps nothing from it, whatever
+// documents it names. A request that starts after Invalidate returns does
+// not share that load. A program that sees several files change at once,
+// such as an editor that waits for a burst of saves to end, passes them
+// all to one call.
 //
 // For any other document, Invalidate does not change the registry. A
 // program can therefore pass every file that changes, whether or not the
@@ -1464,8 +1451,8 @@ func (r *Registry) Invalidate(refs ...Ref) {
 			continue
 		}
 
-		// A Ref that has no cache key names no file the registry reads
-		// and no URL it fetches, so the registry keeps nothing under it.
+		// A Ref that has no cache key names no file the registry reads and
+		// no URL it fetches, so the registry keeps nothing under it.
 		key, err := keyOf(refs[i])
 		if err != nil {
 			continue
@@ -1483,9 +1470,9 @@ func (r *Registry) Invalidate(refs ...Ref) {
 
 // Forget drops every schema, remembered failure, and $ref document that
 // the registry keeps from fsys, so the registry stops holding fsys. A
-// service that opens each upload in a file system of its own calls
-// Forget when it finishes with an upload. The registry then stops
-// holding the upload without waiting for the limit of [WithCacheLimit]:
+// service that opens each upload in a file system of its own calls Forget
+// when it finishes with an upload. The registry then stops holding the
+// upload without waiting for the limit of [WithCacheLimit]:
 //
 //	source, err := niceyaml.NewSourceFromFS(upload, "app.yaml")
 //	if err != nil {
@@ -1498,23 +1485,22 @@ func (r *Registry) Invalidate(refs ...Ref) {
 //
 // The next request for a schema in fsys loads it again. Forget acts on
 // every registry among the resolvers of the registry too, as
-// [Registry.Resolve] describes. So a program calls it on the registry
-// that it validates with. Forget acts on the file system of a Ref from
-// [FileFS], or of a document in a file system, as [RefBeside]
-// describes. The registry knows every file that
-// it reads through a root of [AllowRoot] as a file on disk, so Forget
-// leaves those schemas in place. For a nil fsys, or a file system that
-// the registry does not keep anything from, Forget does not change the
-// registry.
+// [Registry.Resolve] describes. So a program calls it on the registry that
+// it validates with. Forget acts on the file system of a Ref from
+// [FileFS], or of a document in a file system, as [RefBeside] describes.
+// The registry knows every file that it reads through a root of
+// [AllowRoot] as a file on disk, so Forget leaves those schemas in place.
+// For a nil fsys, or a file system that the registry does not keep
+// anything from, Forget does not change the registry.
 //
 // Forget acts only on the cache, as [Registry.Invalidate] does, so a
 // [*Schema] that the registry returned before Forget stays unchanged.
 // Unlike Invalidate, Forget does not discard the loads in flight, so the
-// schemas that other uploads load at the same time still enter the
-// cache. When a load from fsys runs at the same time as Forget, the
-// registry might keep what that load returns after Forget returns. A
-// validation with a Schema from fsys after Forget might load a $ref
-// document from fsys again, and the registry then holds fsys again.
+// schemas that other uploads load at the same time still enter the cache.
+// When a load from fsys runs at the same time as Forget, the registry
+// might keep what that load returns after Forget returns. A validation
+// with a Schema from fsys after Forget might load a $ref document from
+// fsys again, and the registry then holds fsys again.
 func (r *Registry) Forget(fsys fs.FS) {
 	if fsys == nil {
 		return
@@ -1528,20 +1514,20 @@ func (r *Registry) Forget(fsys fs.FS) {
 	r.releaseAll(func(reg *Registry) { reg.cache.forget(id) })
 }
 
-// Purge drops every schema, remembered failure, and $ref document that
-// the registry keeps. It empties every registry among the resolvers of
-// the registry too, as [Registry.Resolve] describes. The registry then
-// stops holding every file system. The next request for any schema loads
-// and compiles it again. Every holder of the registry, such as a
+// Purge drops every schema, remembered failure, and $ref document that the
+// registry keeps. It empties every registry among the resolvers of the
+// registry too, as [Registry.Resolve] describes. The registry then stops
+// holding every file system. The next request for any schema loads and
+// compiles it again. Every holder of the registry, such as a
 // [niceyaml.WithValidator] option, sees the emptied cache. So a program
 // calls Purge instead of building a new registry and giving it to every
 // holder again.
 //
-// Purge acts only on the cache, as [Registry.Invalidate] does. A
-// [*Schema] that the registry returned before Purge stays unchanged. The
-// registry does not keep anything from a load or compile that runs when
-// Purge starts. A validation with a Schema from before Purge might load
-// a $ref document again, and the registry then keeps it.
+// Purge acts only on the cache, as [Registry.Invalidate] does. A [*Schema]
+// that the registry returned before Purge stays unchanged. The registry
+// does not keep anything from a load or compile that runs when Purge
+// starts. A validation with a Schema from before Purge might load a $ref
+// document again, and the registry then keeps it.
 func (r *Registry) Purge() {
 	r.releaseAll(func(reg *Registry) { reg.cache.purge() })
 }
@@ -1561,9 +1547,9 @@ func (r *Registry) releaseAll(rel func(*Registry)) {
 }
 
 // release implements releaser. A registry fixes its resolvers when
-// [NewRegistry] builds it, so the walk never comes back to a registry
-// that it started from. The seen set keeps a registry that several
-// paths reach to one call of rel.
+// [NewRegistry] builds it, so the walk never comes back to a registry that
+// it started from. The seen set keeps a registry that several paths reach
+// to one call of rel.
 func (r *Registry) release(rel func(*Registry), seen map[*Registry]struct{}) {
 	if _, ok := seen[r]; ok {
 		return
@@ -1580,12 +1566,12 @@ func (r *Registry) release(rel func(*Registry), seen map[*Registry]struct{}) {
 	}
 }
 
-// checkNamed returns [ErrAccessNotSet] for a ref that a document named,
-// as [RefBeside] marks it, when [WithAccess] did not give the registry
-// its access. The author of the document picked what such a Ref reads or
-// fetches. So the program must say what the registry can reach before
-// the registry loads anything for it. For any other ref, and in a
-// registry with an access, checkNamed returns nil.
+// checkNamed returns [ErrAccessNotSet] for a ref that a document named, as
+// [RefBeside] marks it, when [WithAccess] did not give the registry its
+// access. The author of the document picked what such a Ref reads or
+// fetches. So the program must say what the registry can reach before the
+// registry loads anything for it. For any other ref, and in a registry
+// with an access, checkNamed returns nil.
 func (r *Registry) checkNamed(ref Ref) error {
 	if ref.named && !r.accessSet {
 		return ErrAccessNotSet
@@ -1629,11 +1615,11 @@ func (r *Registry) load(ctx context.Context, ref Ref) ([]byte, error) {
 	}
 }
 
-// fetch returns the body of rawURL, an HTTP or HTTPS URL, within the
-// load limit of the registry. A loader from [WithLoader] whose prefix
-// covers rawURL returns the body. For any other URL, the registry fetches
-// it with its client. A fetch that fails after the URL passes the checks
-// of [httpfetch.Get] returns a [*FetchError].
+// fetch returns the body of rawURL, an HTTP or HTTPS URL, within the load
+// limit of the registry. A loader from [WithLoader] whose prefix covers
+// rawURL returns the body. For any other URL, the registry fetches it with
+// its client. A fetch that fails after the URL passes the checks of
+// [httpfetch.Get] returns a [*FetchError].
 func (r *Registry) fetch(ctx context.Context, rawURL string) ([]byte, error) {
 	if load := r.loaderFor(rawURL); load != nil {
 		return r.loadURL(ctx, load, rawURL)
@@ -1649,17 +1635,15 @@ func (r *Registry) fetch(ctx context.Context, rawURL string) ([]byte, error) {
 }
 
 // localFileURL returns the first file URL that the schema document data
-// names in a $id, $ref, or $dynamicRef member, or "" when it does not
-// name one. A member name matches in any case, because the schema
-// decoder reads "$REF" as $ref. The search covers every object in the
-// document, not only its subschemas, because a JSON pointer $ref can
-// reach an object under an unknown keyword and resolve the references
-// there.
+// names in a $id, $ref, or $dynamicRef member, or "" when it does not name
+// one. A member name matches in any case, because the schema decoder reads
+// "$REF" as $ref. The search covers every object in the document, not only
+// its subschemas, because a JSON pointer $ref can reach an object under an
+// unknown keyword and resolve the references there.
 //
 // It reads data as JSON or as YAML by the rule that [parseDocument]
-// follows, with YAML text within limit. For YAML, it searches the
-// decoded value, where each alias, merge key, and escape holds what it
-// stands for.
+// follows, with YAML text within limit. For YAML, it searches the decoded
+// value, where each alias, merge key, and escape holds what it stands for.
 func localFileURL(ctx context.Context, data []byte, limit int) (string, error) {
 	if !isJSONObject(data) {
 		doc, err := decodeYAML(ctx, data, limit)
@@ -1723,9 +1707,9 @@ func isRefKeyword(key string) bool {
 }
 
 // refDoc is what the registry keeps for a document that a $ref names:
-// the document, or the error of the last attempt to load and parse it.
-// The registry answers with the error until the retry interval has
-// passed since the attempt ended.
+// the document, or the error of the last attempt to load and parse it. The
+// registry answers with the error until the retry interval has passed
+// since the attempt ended.
 type refDoc struct {
 	// The error of an attempt that did not load a document, or nil for a
 	// document that loaded.
@@ -1738,33 +1722,32 @@ type refDoc struct {
 	// receives.
 	schema *jsonschema.Schema
 	// The first file URL that an HTTP or HTTPS document names, as
-	// [localFileURL] finds it. The fileURL and fileURLErr fields stay empty
-	// for a document from any other scheme.
+	// [localFileURL] finds it. The fileURL and fileURLErr fields stay
+	// empty for a document from any other scheme.
 	fileURL string
 }
 
-// refDocument returns the document that a $ref names by uri, a URI
-// without a fragment, for the schema whose reach is rc. It records in rc
-// that the schema reached the document. The registry keeps the document
-// under key.
+// refDocument returns the document that a $ref names by uri, a URI without
+// a fragment, for the schema whose reach is rc. It records in rc that the
+// schema reached the document. The registry keeps the document under key.
 //
 // The first call whose load succeeds and whose bytes parse keeps the
 // document in the registry. Every later call for key returns the kept
-// document instead of calling load. The registry keeps the document
-// until [WithCacheLimit] or a release such as [Registry.Invalidate]
-// drops it. When two calls load one document at once, both return the
-// document that the first of them kept. A document from a URL that has
-// fallen due, as [WithRefreshAfter] describes, loads again. When that
-// load fails, the call returns the document that the registry holds.
+// document instead of calling load. The registry keeps the document until
+// [WithCacheLimit] or a release such as [Registry.Invalidate] drops it.
+// When two calls load one document at once, both return the document that
+// the first of them kept. A document from a URL that has fallen due, as
+// [WithRefreshAfter] describes, loads again. When that load fails, the
+// call returns the document that the registry holds.
 //
 // The registry remembers a load that fails, and bytes that do not parse,
 // for the retry interval. A call inside the interval returns that error
 // instead of calling load, and the first call after the interval loads
-// again. A failure under a context that ended does not say anything
-// about the document, so the registry does not remember the failure.
-// When the registry holds a document that loaded before, such as one that
-// has fallen due, the call returns that document instead. A document
-// that loads takes the place of a failure.
+// again. A failure under a context that ended does not say anything about
+// the document, so the registry does not remember the failure. When the
+// registry holds a document that loaded before, such as one that has
+// fallen due, the call returns that document instead. A document that
+// loads takes the place of a failure.
 func (r *Registry) refDocument(
 	ctx context.Context, key cacheKey, uri string, load func() ([]byte, error), rc *reach,
 ) (refDoc, error) {
@@ -1799,10 +1782,10 @@ func (r *Registry) refDocument(
 	return doc, doc.err
 }
 
-// loadRefDoc calls load for the bytes of the document that a $ref names
-// by uri and parses them, with YAML text within limit. For an HTTP or
-// HTTPS uri, it also searches the document for a file URL, as
-// [localFileURL] describes.
+// loadRefDoc calls load for the bytes of the document that a $ref names by
+// uri and parses them, with YAML text within limit. For an HTTP or HTTPS
+// uri, it also searches the document for a file URL, as [localFileURL]
+// describes.
 func loadRefDoc(ctx context.Context, uri string, load func() ([]byte, error), limit int) (refDoc, error) {
 	data, err := load()
 	if err != nil {
@@ -1824,58 +1807,58 @@ func loadRefDoc(ctx context.Context, uri string, load func() ([]byte, error), li
 
 // refOptions returns the compile options for the schema that ref names.
 // They are the options that [WithCompileOptions] gave the registry, and
-// options that let a $ref in a schema from [File] or [URL] name a
-// document beside it. Such a schema takes base as the base URI of its
-// references. The base is the URL that the registry caches a file under,
-// or the key of a URL without its userinfo.
+// options that let a $ref in a schema from [File] or [URL] name a document
+// beside it. Such a schema takes base as the base URI of its references.
+// The base is the URL that the registry caches a file under, or the key of
+// a URL without its userinfo.
 //
-// The registry reads each document that a reference names as it reads
-// the schema, so a relative $ref resolves against the file or URL that
-// holds it. The registry loads each such document once and keeps it for
-// every schema that references it, at compile time and during
-// validation. It keeps the document until [WithCacheLimit] or a release
-// such as [Registry.Invalidate] drops it, or until a document from a URL
-// falls due, as [WithRefreshAfter] describes. The resolver records each
-// document in rc, the reach of the schema, so a release of the document
-// finds the schema.
+// The registry reads each document that a reference names as it reads the
+// schema, so a relative $ref resolves against the file or URL that holds
+// it. The registry loads each such document once and keeps it for every
+// schema that references it, at compile time and during validation. It
+// keeps the document until [WithCacheLimit] or a release such as
+// [Registry.Invalidate] drops it, or until a document from a URL falls
+// due, as [WithRefreshAfter] describes. The resolver records each document
+// in rc, the reach of the schema, so a release of the document finds the
+// schema.
 //
-// For the retry interval, the registry remembers a document that fails
-// to load, as [WithRetryAfter] describes. So a validation that reaches
-// the reference loads it again only after the interval has passed. A
-// non-nil rec records the error of each such load for a registry that
-// requires every $ref to resolve. Such a registry then does not return a
-// schema to validate with.
+// For the retry interval, the registry remembers a document that fails to
+// load, as [WithRetryAfter] describes. So a validation that reaches the
+// reference loads it again only after the interval has passed. A non-nil
+// rec records the error of each such load for a registry that requires
+// every $ref to resolve. Such a registry then does not return a schema to
+// validate with.
 //
 // A schema from [File] reaches local files and URLs, and one from [URL]
 // reaches only URLs. So a remote schema cannot read the local disk, even
-// when a schema from [File] loaded the file first. The resolver refuses
-// a document fetched over HTTP or HTTPS that names a file URL. So a
-// remote document that a schema from [File] reaches cannot read the
-// local disk either. The refusal holds whatever order the compiler
-// reaches documents in, and it covers a document that the registry kept
-// for a schema from [URL]. The resolver refuses a URL that the [Access]
-// of the registry does not allow before it looks for a kept document.
+// when a schema from [File] loaded the file first. The resolver refuses a
+// document fetched over HTTP or HTTPS that names a file URL. So a remote
+// document that a schema from [File] reaches cannot read the local disk
+// either. The refusal holds whatever order the compiler reaches documents
+// in, and it covers a document that the registry kept for a schema from
+// [URL]. The resolver refuses a URL that the [Access] of the registry does
+// not allow before it looks for a kept document.
 //
 // The argument user holds the userinfo of a key from [URL], such as a
-// password. That userinfo stays out of every URI that the compiler and
-// the validator resolve, so an error that quotes such a URI never holds
-// the password. The registry adds user to each fetch of a URL that names
-// the scheme and host of the key and does not carry userinfo of its own.
-// It keeps the document under that URL with user in it, so a document
-// fetched with the password stays apart from one fetched without it.
+// password. That userinfo stays out of every URI that the compiler and the
+// validator resolve, so an error that quotes such a URI never holds the
+// password. The registry adds user to each fetch of a URL that names the
+// scheme and host of the key and does not carry userinfo of its own. It
+// keeps the document under that URL with user in it, so a document fetched
+// with the password stays apart from one fetched without it.
 //
 // When ref names a subschema by a fragment, doc is the parsed document
 // that the registry loaded for ref, and its URL is base without the
-// fragment. A reference to that URL resolves to doc without a second
-// load, and a relative $ref in doc resolves against it. The compiler
-// passes each URI to a resolver in its RFC 3986 normal form, so the
-// registry compares the two in that form. A key that spells the URL
-// another way, such as with an upper-case host, then still resolves to
-// doc. A nil doc means that ref names a whole document.
+// fragment. A reference to that URL resolves to doc without a second load,
+// and a relative $ref in doc resolves against it. The compiler passes each
+// URI to a resolver in its RFC 3986 normal form, so the registry compares
+// the two in that form. A key that spells the URL another way, such as
+// with an upper-case host, then still resolves to doc. A nil doc means
+// that ref names a whole document.
 //
-// The options from [WithCompileOptions] come first and the registry's
-// own come last. So the registry's base URI and resolver win for every
-// ref that names a file or a URL.
+// The options from [WithCompileOptions] come first and the registry's own
+// come last. So the registry's base URI and resolver win for every ref
+// that names a file or a URL.
 func (r *Registry) refOptions(
 	ref Ref, base string, user keyUserinfo, doc *jsonschema.Schema, rec *refRecorder, rc *reach,
 ) []CompileOption {
@@ -1897,9 +1880,9 @@ func (r *Registry) refOptions(
 
 		// The scheme decides what a schema may reach before the registry
 		// looks for a kept document, so a schema from URL never receives a
-		// local file that a schema from File loaded. The registry keeps the
-		// document under key, which holds uri and, for a file, the identity
-		// of the file system that holds the file.
+		// local file that a schema from File loaded. The registry keeps
+		// the document under key, which holds uri and, for a file, the
+		// identity of the file system that holds the file.
 		var (
 			load func() ([]byte, error)
 			key  cacheKey
@@ -1907,11 +1890,11 @@ func (r *Registry) refOptions(
 
 		switch {
 		case httpfetch.IsHTTPURL(uri):
-			// The access judges the URL as the schema names it, before
-			// the registry adds the userinfo of the key. A loader serves
-			// the URLs under its prefix whatever the access allows. The
-			// reach records a URL that the access refuses too, as it
-			// records a file that the access refuses.
+			// The access judges the URL as the schema names it, before the
+			// registry adds the userinfo of the key. A loader serves the
+			// URLs under its prefix whatever the access allows. The reach
+			// records a URL that the access refuses too, as it records a
+			// file that the access refuses.
 			err := r.checkFetch(uri)
 			if err != nil {
 				r.cache.record(cacheKey{kind: keyURL, uri: uri}, rc)
@@ -1972,9 +1955,9 @@ func (r *Registry) refOptions(
 	}
 
 	// The schema that names the fragment takes the empty base URI, so it
-	// has no base, even when the caller's options set one. A base equal
-	// to the document's URL points its $ref at itself. The document takes
-	// its URL as its base, as a whole document does.
+	// has no base, even when the caller's options set one. A base equal to
+	// the document's URL points its $ref at itself. The document takes its
+	// URL as its base, as a whole document does.
 	if doc != nil {
 		docURL := canonicalURL(base)
 
@@ -2004,25 +1987,25 @@ func (r *Registry) refOptions(
 // document that a $ref names. The registry keeps a file in a file system
 // apart from the file of the same URL in another file system. So the key
 // holds the identity of the file system beside the URI. A key keeps the
-// file system that it names alive, as [fsID] describes, for as long as
-// the registry keeps an entry or runs a load under the key.
+// file system that it names alive, as [fsID] describes, for as long as the
+// registry keeps an entry or runs a load under the key.
 //
 // The key also holds its [keyKind]. The kind keeps the schema of a Ref
 // from [Loadable] apart from the file or URL that its key spells.
 //
 //nolint:unused // The fields tell the keys of the registry apart.
 type cacheKey struct {
-	// The file system that uri names a file in, or the zero fsID for a file
-	// on disk and for every key that does not name a file.
+	// The file system that uri names a file in, or the zero fsID for a
+	// file on disk and for every key that does not name a file.
 	fs   fsID
 	uri  string
 	kind keyKind
 }
 
-// A keyKind says how the registry loads the bytes that a [cacheKey]
-// names. Two keys of different kinds are different entries, whatever
-// URI they share. So the Ref that a request names decides which bytes
-// answer it, and the order of the requests does not.
+// A keyKind says how the registry loads the bytes that a [cacheKey] names.
+// Two keys of different kinds are different entries, whatever URI they
+// share. So the Ref that a request names decides which bytes answer it,
+// and the order of the requests does not.
 type keyKind uint8
 
 const (
@@ -2032,18 +2015,18 @@ const (
 	// The key is an HTTP URL that the registry fetches, for a Ref from
 	// [URL] or for a $ref.
 	keyURL
-	// The key is the URL of a file that the registry reads, for a Ref
-	// from [File] or [FileFS] or for a $ref.
+	// The key is the URL of a file that the registry reads, for a Ref from
+	// [File] or [FileFS] or for a $ref.
 	keyFile
 )
 
-// keyOf returns the key that the registry caches the schema of ref
-// under. Its URI is [Ref.Key], except for a [Ref] that names a file,
-// whose URI is the URL that [fileBase] returns for it. For a file in a
-// file system, the key holds the identity of the file system too, so one
-// path in two file systems is two entries. A Ref that does not name a
-// file that the registry can read does not have a key. For such a Ref,
-// keyOf returns the error that its read reports.
+// keyOf returns the key that the registry caches the schema of ref under.
+// Its URI is [Ref.Key], except for a [Ref] that names a file, whose URI is
+// the URL that [fileBase] returns for it. For a file in a file system, the
+// key holds the identity of the file system too, so one path in two file
+// systems is two entries. A Ref that does not name a file that the
+// registry can read does not have a key. For such a Ref, keyOf returns the
+// error that its read reports.
 //
 // The kind of the key follows the constructor of ref, as [keyKind]
 // describes. A Ref from [URL] whose key is not an HTTP or HTTPS URL does
@@ -2092,12 +2075,12 @@ func fileBase(ref Ref) (string, error) {
 // the registry. The zero fsID stands for the disk.
 //
 // The registry knows a file system by its value when Go can compare the
-// value. Go can compare an [embed.FS], a pointer, and the file system
-// that [os.DirFS] returns. The registry knows a map, such as an
-// [fstest.MapFS], by the address of the map, which the key holds as a
-// [mapAddr]. Either way, a key keeps its file system alive. While the
-// registry keeps an entry or runs a load under the key of a map, another
-// map cannot take the address of that map.
+// value. Go can compare an [embed.FS], a pointer, and the file system that
+// [os.DirFS] returns. The registry knows a map, such as an [fstest.MapFS],
+// by the address of the map, which the key holds as a [mapAddr]. Either
+// way, a key keeps its file system alive. While the registry keeps an
+// entry or runs a load under the key of a map, another map cannot take the
+// address of that map.
 //
 //nolint:unused // The field tells the keys of the registry apart.
 type fsID struct {
@@ -2131,9 +2114,9 @@ func identify(fsys fs.FS) (fsID, error) {
 }
 
 // fileFragment returns the fragment of the key of ref, a [Ref] from
-// [File], behind its '#', or "" when the key does not have one.
-// [fileURL] escapes a '#' in a file name, so the first one in the key
-// opens the fragment that [FileOrURL] or [Ref.WithFragment] put there.
+// [File], behind its '#', or "" when the key does not have one. [fileURL]
+// escapes a '#' in a file name, so the first one in the key opens the
+// fragment that [FileOrURL] or [Ref.WithFragment] put there.
 func fileFragment(ref Ref) string {
 	i := strings.IndexByte(ref.key, '#')
 	if i < 0 {
@@ -2144,24 +2127,23 @@ func fileFragment(ref Ref) string {
 }
 
 // A cacheEntry is what the registry keeps for a cache key. It holds the
-// compiled schema, or the failure of the last attempt to load and
-// compile one, with the reach of that attempt. The registry keeps a
-// schema until [WithCacheLimit] or a release such as
-// [Registry.Invalidate] drops it, or until a compile takes the place of
-// a schema that has fallen due, as [WithRefreshAfter] describes. It
-// answers with a failure until the retry interval has passed since the
-// attempt, so the requests inside the interval do not load anything.
-// After the interval, it drops the failure.
+// compiled schema, or the failure of the last attempt to load and compile
+// one, with the reach of that attempt. The registry keeps a schema until
+// [WithCacheLimit] or a release such as [Registry.Invalidate] drops it, or
+// until a compile takes the place of a schema that has fallen due, as
+// [WithRefreshAfter] describes. It answers with a failure until the retry
+// interval has passed since the attempt, so the requests inside the
+// interval do not load anything. After the interval, it drops the failure.
 type cacheEntry struct {
 	schema *Schema
 	failed *failure
 	reach  *reach
 }
 
-// A failure is why an attempt to load and compile a schema did not
-// produce one. Two Refs that share a cache key can name one file by two
-// paths, and each request reads its own Ref in the message. So a failure
-// does not hold a name.
+// A failure is why an attempt to load and compile a schema did not produce
+// one. Two Refs that share a cache key can name one file by two paths, and
+// each request reads its own Ref in the message. So a failure does not
+// hold a name.
 type failure struct {
 	// The sentinel that the error of a request wraps, [ErrLoad] or
 	// [ErrCompile].
@@ -2199,34 +2181,33 @@ type flightKey struct {
 	refresh bool
 }
 
-// A flight carries the result of a shared load to every caller that
-// joined it. It holds the schema that the load compiled and whether the
-// context of the caller that started the load ended before the load
-// failed.
+// A flight carries the result of a shared load to every caller that joined
+// it. It holds the schema that the load compiled and whether the context
+// of the caller that started the load ended before the load failed.
 type flight struct {
 	schema       *Schema
 	starterEnded bool
 }
 
-// compile loads and compiles the schema that ref names, keeps the
-// outcome under key, and returns the outcome. The key is the one that
-// [keyOf] returns for ref. When an earlier flight left an entry under
-// key that the cache still answers with, compile answers with that
-// entry. An entry that has fallen due does not answer, and compile loads
-// the schema again. The group runs one compile per key and generation at
-// a time, and each compile checks the cache first. So every caller sees
-// one schema per key while the cache keeps it.
+// compile loads and compiles the schema that ref names, keeps the outcome
+// under key, and returns the outcome. The key is the one that [keyOf]
+// returns for ref. When an earlier flight left an entry under key that the
+// cache still answers with, compile answers with that entry. An entry that
+// has fallen due does not answer, and compile loads the schema again. The
+// group runs one compile per key and generation at a time, and each
+// compile checks the cache first. So every caller sees one schema per key
+// while the cache keeps it.
 //
 // The compile started in gen, a generation of the cache. When a release
-// has started a new generation since then, compile does not keep
-// anything, and the callers that share the compile get what it compiled.
+// has started a new generation since then, compile does not keep anything,
+// and the callers that share the compile get what it compiled.
 //
 // A failure goes into the cache with the time that it happened, for the
 // requests of the retry interval. When the cache holds a schema that has
-// fallen due, the failure leaves that schema in place, and compile
-// answers with it. A failure under a context that ended does not say
-// anything about the schema, so compile does not keep that failure, and
-// the next request tries again.
+// fallen due, the failure leaves that schema in place, and compile answers
+// with it. A failure under a context that ended does not say anything
+// about the schema, so compile does not keep that failure, and the next
+// request tries again.
 func (r *Registry) compile(ctx context.Context, ref Ref, key cacheKey, gen uint64) (*Schema, error) {
 	if e, _, h := r.cache.schema(key); h == hitFresh {
 		return r.answer(ref, e)
@@ -2259,19 +2240,19 @@ func (r *Registry) compile(ctx context.Context, ref Ref, key cacheKey, gen uint6
 // the schema or the [failure] of the attempt. It records in rc each
 // document that a $ref of the schema reaches.
 //
-// In a registry that requires every $ref to resolve, a schema whose
-// $refs name documents that failed to load fails with the errors of
-// those loads behind [ErrLoad].
+// In a registry that requires every $ref to resolve, a schema whose $refs
+// name documents that failed to load fails with the errors of those loads
+// behind [ErrLoad].
 func (r *Registry) attempt(ctx context.Context, ref Ref, rc *reach) (*Schema, *failure) {
 	data, err := r.load(ctx, ref)
 	if err != nil {
 		return nil, &failure{kind: ErrLoad, cause: err}
 	}
 
-	// The compiler resolves the references of the schema against base.
-	// For a file, that is the URL of its path, on disk or in the file
-	// system of the Ref. For a URL, it is the key without its userinfo,
-	// and the resolver adds the userinfo back to each fetch.
+	// The compiler resolves the references of the schema against base. For
+	// a file, that is the URL of its path, on disk or in the file system
+	// of the Ref. For a URL, it is the key without its userinfo, and the
+	// resolver adds the userinfo back to each fetch.
 	base, user := ref.Key(), keyUserinfo{}
 
 	switch {
@@ -2355,8 +2336,8 @@ type keyUserinfo struct {
 	host   string
 }
 
-// splitUserinfo returns rawURL without its userinfo, and that userinfo.
-// A URL that does not carry userinfo, or does not parse, comes back
+// splitUserinfo returns rawURL without its userinfo, and that userinfo. A
+// URL that does not carry userinfo, or does not parse, comes back
 // unchanged with the zero keyUserinfo.
 func splitUserinfo(rawURL string) (string, keyUserinfo) {
 	u, err := url.Parse(rawURL)
@@ -2390,11 +2371,11 @@ func (k keyUserinfo) apply(uri string) string {
 
 // canonicalURL returns rawURL without its fragment, in the normal form of
 // RFC 3986 section 6.2.2. The compiler passes each URI to a resolver in
-// that form. The form spells the scheme and host in lower case. It
-// decodes each percent-encoded octet that encodes an unreserved character
-// and spells the rest in upper-case hex. The path in that form does not
-// hold dot segments. A URL that does not parse comes back without its
-// fragment and otherwise as written.
+// that form. The form spells the scheme and host in lower case. It decodes
+// each percent-encoded octet that encodes an unreserved character and
+// spells the rest in upper-case hex. The path in that form does not hold
+// dot segments. A URL that does not parse comes back without its fragment
+// and otherwise as written.
 func canonicalURL(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -2433,9 +2414,9 @@ func canonicalURL(rawURL string) string {
 	return u.String()
 }
 
-// canonicalEscapes returns s with each percent-encoded octet decoded
-// where it encodes an RFC 3986 unreserved character and spelled in
-// upper-case hex otherwise. A malformed escape stays unchanged.
+// canonicalEscapes returns s with each percent-encoded octet decoded where
+// it encodes an RFC 3986 unreserved character and spelled in upper-case
+// hex otherwise. A malformed escape stays unchanged.
 func canonicalEscapes(s string) string {
 	if !strings.Contains(s, "%") {
 		return s

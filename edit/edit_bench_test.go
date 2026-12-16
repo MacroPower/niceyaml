@@ -117,8 +117,8 @@ func BenchmarkDoc_Apply_KeyText(b *testing.B) {
 	ids := paths.Doc().Child("ids")
 
 	// Each Apply removes a sequence of mappings, so the Remove takes the
-	// mapping of each key whole. The time of the quoted keys is the time to
-	// compare with, because the engine edits such a key.
+	// mapping of each key whole. The time of the quoted keys is the time
+	// to compare with, because the engine edits such a key.
 	items := []struct {
 		name, item string
 	}{
@@ -196,8 +196,8 @@ func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 		})
 	}
 
-	// Each Apply sets a value of the anchored mapping a and then removes a.
-	// The aliases outside a read the value ten times as often at each
+	// Each Apply sets a value of the anchored mapping a and then removes
+	// a. The aliases outside a read the value ten times as often at each
 	// level, and each of them reads the copy of a after the removal.
 	for _, levels := range []int{1, 2, 3} {
 		text := aliasFan("", levels)

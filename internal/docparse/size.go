@@ -6,13 +6,13 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/quantity"
 )
 
-// SizeError is the failure of a run that holds more bytes of text than
-// the limit allows. [ParseLimits] reports it in place of a parse of the
-// run, so the parser never reads such a run.
+// SizeError is the failure of a run that holds more bytes of text than the
+// limit allows. [ParseLimits] reports it in place of a parse of the run,
+// so the parser never reads such a run.
 type SizeError struct {
-	// Token is the first token of the run that has a position and is not
-	// a comment. It is the first token with a position for a run of
-	// comments alone, and nil for a run without any position.
+	// Token is the first token of the run that has a position and is not a
+	// comment. It is the first token with a position for a run of comments
+	// alone, and nil for a run without any position.
 	Token *token.Token
 	// Limit is the number of bytes that a run can hold.
 	Limit int
@@ -26,8 +26,8 @@ func (e *SizeError) Error() string {
 
 // Run is a run of documents that [ParseLimits] parses on its own.
 type Run struct {
-	// Tokens holds the tokens of the run, a part of the stream that
-	// [Runs] cuts.
+	// Tokens holds the tokens of the run, a part of the stream that [Runs]
+	// cuts.
 	Tokens token.Tokens
 	// Size is the number of bytes of text that the run holds, which
 	// ParseLimits checks against [Limits.Bytes].

@@ -880,8 +880,8 @@ func TestUnclosedClasses(t *testing.T) {
 	t.Parallel()
 
 	// Each "[" in a long run opens a class that nothing closes, so each
-	// reads as a literal. The scans must stay linear in the pattern
-	// length rather than look for a "]" again at every "[".
+	// reads as a literal. The scans must stay linear in the pattern length
+	// rather than look for a "]" again at every "[".
 	run := strings.Repeat("[", 200000)
 
 	tcs := map[string]struct {

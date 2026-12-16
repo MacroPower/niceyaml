@@ -8,10 +8,10 @@
 //     which then names its schema only for the documents that the matcher
 //     accepts.
 //   - [go.jacobcolvin.com/niceyaml/manifest.Claim] loads each document
-//     that the matcher accepts as a kind, when the document does not have a
-//     kind field.
-//   - [go.jacobcolvin.com/niceyaml/manifest.WithIgnore] skips each document
-//     that the matcher accepts.
+//     that the matcher accepts as a kind, when the document does not have
+//     a kind field.
+//   - [go.jacobcolvin.com/niceyaml/manifest.WithIgnore] skips each
+//     document that the matcher accepts.
 //
 // A matcher that cannot decide returns an error. The causes include a
 // context that ended, an alias in the document that the path cannot
@@ -21,26 +21,26 @@
 //
 // # Matching Strategies
 //
-// Match documents by the scalar at a YAML path using [Content] or
-// [Text]. Each scalar has two readings, and they differ when the scalar
-// looks like a number. Its text is the string that the document writes,
-// so the text of version: 1.10 is "1.10". Its value is what YAML reads
-// from that text, so the value of version: 1.10 is the number 1.1.
+// Match documents by the scalar at a YAML path using [Content] or [Text].
+// Each scalar has two readings, and they differ when the scalar looks like
+// a number. Its text is the string that the document writes, so the text
+// of version: 1.10 is "1.10". Its value is what YAML reads from that text,
+// so the value of version: 1.10 is the number 1.1.
 //
 // Fields that name something, such as kind or apiVersion, are text even
-// when they look like a number. [Content] compares a string with the
-// text, and [Text] passes the text to a function that can test it for a
-// prefix or a pattern. [Content] compares a number or a bool with the
-// value, so 16 matches replicas: 0x10 and 1.0 matches version: 1. A
-// quoted "2" is a string and does not match any number.
+// when they look like a number. [Content] compares a string with the text,
+// and [Text] passes the text to a function that can test it for a prefix
+// or a pattern. [Content] compares a number or a bool with the value, so
+// 16 matches replicas: 0x10 and 1.0 matches version: 1. A quoted "2" is a
+// string and does not match any number.
 //
 // Use [Exists] to match documents that hold a node at a path, whatever its
 // value, when the presence of a field matters more than its content.
 //
 // Match documents by their source file using [FilePath], which tests the
 // file path of the document against a glob pattern. [FilePath] suits
-// directory conventions in which the location of a file implies its
-// schema or its kind.
+// directory conventions in which the location of a file implies its schema
+// or its kind.
 //
 // A relative pattern such as "configs/*.yaml" applies under a base
 // directory. Documents read from disk carry the absolute path of their
@@ -52,20 +52,20 @@
 //
 // The base is the working directory at the time [FilePath] runs.
 // [WithBaseDir] names another base, such as the root of a project or the
-// directory of a configuration file. A pattern that starts with "**"
-// stays under the base too. So "**/values.yaml" matches that file at any
-// depth of the project and in no other project. A rooted pattern such as
+// directory of a configuration file. A pattern that starts with "**" stays
+// under the base too. So "**/values.yaml" matches that file at any depth
+// of the project and in no other project. A rooted pattern such as
 // "/**/k8s/*.yaml" does not use the base, so it matches a file in any
 // location.
 //
-// Documents that carry a relative path, such as those from an
-// [io/fs.FS], match by that path as written.
+// Documents that carry a relative path, such as those from an [io/fs.FS],
+// match by that path as written.
 //
 // # Composing Matchers
 //
-// Combine matchers with [All] (AND) and [Any] (OR) to build conditions from
-// several matchers. For example, a matcher for a Kubernetes Deployment
-// accepts one pair of apiVersion and kind:
+// Combine matchers with [All] (AND) and [Any] (OR) to build conditions
+// from several matchers. For example, a matcher for a Kubernetes
+// Deployment accepts one pair of apiVersion and kind:
 //
 //	apiVersion := paths.Doc().Child("apiVersion")
 //	kind := paths.Doc().Child("kind")
@@ -74,8 +74,8 @@
 //	    matcher.Content(kind, "Deployment"),
 //	)
 //
-// Negate a matcher with [Not] (NOT) to match the absence of a field, or
-// to exclude a pattern:
+// Negate a matcher with [Not] (NOT) to match the absence of a field, or to
+// exclude a pattern:
 //
 //	m := matcher.All(
 //	    matcher.MustFilePath("k8s/**"),
@@ -91,10 +91,10 @@
 //
 // A resolver that [go.jacobcolvin.com/niceyaml/schema.When] guards reports
 // [go.jacobcolvin.com/niceyaml/schema.ErrNoMatch] for each document that
-// the matcher declines, so a
-// [go.jacobcolvin.com/niceyaml/schema.Registry] moves on to its next
-// resolver. When the matcher returns an error, the registry stops at that
-// document rather than routing it to a later resolver.
+// the matcher declines, so a [go.jacobcolvin.com/niceyaml/schema.Registry]
+// moves on to its next resolver. When the matcher returns an error, the
+// registry stops at that document rather than routing it to a later
+// resolver.
 //
 // When the matcher declines a document,
 // [go.jacobcolvin.com/niceyaml/schema.When] gives the description of the
@@ -113,8 +113,7 @@
 // [go.jacobcolvin.com/niceyaml/schema.When] reads the description, as the
 // Schema Routing section shows.
 //
-// Each matcher of this package builds its description from its
-// arguments:
+// Each matcher of this package builds its description from its arguments:
 //
 //   - [Content] reads `$.kind is "Deployment"`, with a string want in
 //     quotes and any other want as Go formats it, such as 3, true, or 5s.
@@ -128,20 +127,19 @@
 //   - [Not] reads `not ($.metadata exists)`, with the description of its
 //     matcher in parentheses.
 //
-// A [Func] does not have a description. An All or an Any does not have
-// one either when it holds no matcher, or when one of its matchers does
-// not have one. A Not does not have one when its matcher does not.
-// [Described] gives any matcher a description in the words of the
-// caller, and it replaces the description of a matcher of this package.
-// A custom matcher describes itself by implementing Describer.
+// A [Func] does not have a description. An All or an Any does not have one
+// either when it holds no matcher, or when one of its matchers does not
+// have one. A Not does not have one when its matcher does not. [Described]
+// gives any matcher a description in the words of the caller, and it
+// replaces the description of a matcher of this package. A custom matcher
+// describes itself by implementing Describer.
 //
-// A description holds only the text that the program wrote: the path,
-// the want, and the pattern. The base directory of [FilePath] does not
-// appear, but an absolute pattern names its own directory. The error of
-// a registry that no resolver applies to declares the document at fault,
-// so a server can show it to the author of the document. Such a server
-// keeps absolute patterns out of its guards, or words them with
-// Described.
+// A description holds only the text that the program wrote: the path, the
+// want, and the pattern. The base directory of [FilePath] does not appear,
+// but an absolute pattern names its own directory. The error of a registry
+// that no resolver applies to declares the document at fault, so a server
+// can show it to the author of the document. Such a server keeps absolute
+// patterns out of its guards, or words them with Described.
 //
 // # Custom Matching Logic
 //

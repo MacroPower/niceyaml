@@ -1,5 +1,5 @@
-// Package reposition shifts the positions of a token stream in place, so
-// a stream cut from a longer one counts its lines from 1.
+// Package reposition shifts the positions of a token stream in place, so a
+// stream cut from a longer one counts its lines from 1.
 //
 // [go.jacobcolvin.com/niceyaml/tokens.ResetPositions] clones a stream and
 // shifts the clones with this package. A caller that holds the only
@@ -56,10 +56,11 @@ func Reset(tks token.Tokens) token.Tokens {
 			continue
 		}
 
-		// The position points past the whitespace and line breaks that open
-		// the Origin, and the text still holds them. An Origin holding
-		// whitespace alone has no such split, so it anchors nothing, but its
-		// whitespace still comes before the anchor's text.
+		// The position points past the whitespace and line breaks that
+		// open the Origin, and the text still holds them. An Origin
+		// holding whitespace alone has no such split, so it anchors
+		// nothing, but its whitespace still comes before the anchor's
+		// text.
 		trimmed := strings.TrimLeft(tk.Origin, " \t\r\n")
 		if trimmed == "" {
 			ws.WriteString(tk.Origin)

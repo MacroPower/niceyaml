@@ -20,8 +20,8 @@ import (
 //
 // The first entry of a mapping that starts on the line of the "-" of an
 // item has no comment lines of its own. The lines above that "-" belong to
-// the item, so HeadComment of the entry returns the lines of the item. That
-// item holds the mapping in the text. A path that reaches the mapping
+// the item, so HeadComment of the entry returns the lines of the item.
+// That item holds the mapping in the text. A path that reaches the mapping
 // through an alias or a `<<` merge key thus reads the lines of that item.
 // Comment lines that reach the top of the document belong to the document.
 // So HeadComment returns none for the first entry or item of the document.
@@ -98,8 +98,8 @@ func (n *Node) LineComment() string {
 // SetHeadComment fails with [ErrUsage] at the root. It also fails so for a
 // line that holds a line break, or a character that YAML does not allow in
 // a text. A place inside a flow collection fails with [ErrUnsupported], as
-// [ConstructFlowLayout] names it. A protected value of [WithProtected], and
-// a place inside one, fail with [ErrProtected]. A call fails with
+// [ConstructFlowLayout] names it. A protected value of [WithProtected],
+// and a place inside one, fail with [ErrProtected]. A call fails with
 // ErrUnsupported where its path reaches a construct of the Supported YAML
 // section of the package documentation, as a call of [Node.SetKey] does.
 func (n *Node) SetHeadComment(lines ...string) error {
@@ -154,8 +154,8 @@ func (n *Node) setHeadComment(lines []string, named string) error {
 
 	owner, err := d.headOwner(p)
 	if err != nil {
-		// The ":" of an explicit key comes before its value on its line, and
-		// the call refuses such an entry.
+		// The ":" of an explicit key comes before its value on its line,
+		// and the call refuses such an entry.
 		refusal := n.commentReach(p, p, named)
 		if refusal != nil {
 			return refusal
@@ -269,11 +269,11 @@ func (n *Node) setLineComment(text, named string) error {
 
 // commentPlace returns the place of n for a call that writes a comment of
 // texts, which named names. It returns the problem of a node that cannot
-// take the call and the problem of the root. It also returns the problem of
-// a text that the call cannot write, of a protected place, and of a place
-// inside a flow collection. The call does nothing at a place that does not
-// hold a value. CommentPlace then returns a nil place and the problem of a
-// step of the path, as [Node.stepProblem] gives it.
+// take the call and the problem of the root. It also returns the problem
+// of a text that the call cannot write, of a protected place, and of a
+// place inside a flow collection. The call does nothing at a place that
+// does not hold a value. CommentPlace then returns a nil place and the
+// problem of a step of the path, as [Node.stepProblem] gives it.
 func (n *Node) commentPlace(texts []string, named string) (*place, error) {
 	d := n.d
 	verb := strings.TrimSuffix(named, " "+n.path.String())
@@ -355,8 +355,8 @@ func (n *Node) ownerProtection(p, owner *place, named string) error {
 // commentReach returns the problem of a call through n that writes a
 // comment of owner for p, the place of n, which named names, when it
 // reaches a zone of the Apply, as [Doc.reachProblem] tells. The call
-// reaches the path of n. When owner is another place, the call reaches
-// the path of owner too, so a call through an item reaches the first entry
+// reaches the path of n. When owner is another place, the call reaches the
+// path of owner too, so a call through an item reaches the first entry
 // whose comment it writes.
 func (n *Node) commentReach(p, owner *place, named string) error {
 	err := n.d.reachProblem(reachCall{kind: callComment, path: n.path, hidden: n.hidden, named: named})

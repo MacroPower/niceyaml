@@ -155,8 +155,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		// Quit on ctrl+c from every state, including the theme picker and the
-		// search prompt, which otherwise consume every key.
+		// Quit on ctrl+c from every state, including the theme picker and
+		// the search prompt, which otherwise consume every key.
 		if key.Matches(msg, key.NewBinding(key.WithKeys("ctrl+c"))) {
 			return m, tea.Quit
 		}
@@ -439,9 +439,9 @@ func (m *model) titleLine() string {
 
 	// The match line counts the lines of the revision that holds the
 	// match, and the top line counts the lines of the view. Both count
-	// from 1. A view of a diff holds lines of two revisions. The hunks view
-	// also holds only the lines inside its hunks. In those views the two
-	// numbers thus count different lines.
+	// from 1. A view of a diff holds lines of two revisions. The hunks
+	// view also holds only the lines inside its hunks. In those views the
+	// two numbers thus count different lines.
 	match, matched := m.viewport.SearchMatch(m.viewport.SearchIndex())
 
 	switch {
@@ -501,7 +501,8 @@ func (m *model) clampWidth(row string) string {
 }
 
 // revisionLabel returns the revision position for the title line, numbered
-// 1-based, or an empty string when the viewport holds at most one revision.
+// 1-based, or an empty string when the viewport holds at most one
+// revision.
 func (m *model) revisionLabel() string {
 	count := m.viewport.RevisionCount()
 	if count <= 1 {

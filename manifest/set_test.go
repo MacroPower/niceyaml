@@ -361,8 +361,8 @@ func TestObject_Bind(t *testing.T) {
 		assert.Equal(t, CafeSpec{Seats: 4, Currency: "SEK"}, cafe.Value.Spec)
 
 		// The merge key writes the seats, so no detail says that the file
-		// leaves them out. The problem binds at the alias of the merge key,
-		// because the reference document holds the line of the seats.
+		// leaves them out. The problem binds at the alias of the merge
+		// key, because the reference document holds the line of the seats.
 		got := niceyaml.FormatError(cafe.Bind(niceyaml.NewError("too few seats", niceyaml.AtPath(spec.Child("seats")))))
 		assert.Equal(t, stringtest.JoinLF(
 			"cafe.yaml:6:7: $.spec.seats: too few seats",
@@ -412,8 +412,8 @@ func TestObject_Layouts(t *testing.T) {
 		require.EqualError(t, hours.Current.Bind(problem), "config/hours.yaml:6:10: $.spec.open: too early")
 		require.EqualError(t, hours.Bind(problem), "config/hours.yaml:6:10: $.spec.open: too early")
 
-		// Original reads the layout of the version that the file
-		// declares, so it does not hold the path of the current version.
+		// Original reads the layout of the version that the file declares,
+		// so it does not hold the path of the current version.
 		got, err = hours.Original.DecodeAt[string](t.Context(), spec.Child("opens"))
 		require.NoError(t, err)
 		assert.Equal(t, "07:00", got)
@@ -499,8 +499,8 @@ func TestObject_Layouts(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "6:8-6:15", yamltest.RangeOf(t, value).String())
 
-		// An error that binds through Current still lands in the file,
-		// and its binding holds the position there.
+		// An error that binds through Current still lands in the file, and
+		// its binding holds the position there.
 		bound := hours.Current.Bind(niceyaml.NewError("too early", niceyaml.AtPath(open)))
 		require.EqualError(t, bound, "cafe.yaml:13:10: $.spec.open: too early")
 		require.EqualError(t, hours.Current.Bind(errors.New("too early")), "cafe.yaml:7: document 2: too early")
@@ -576,8 +576,8 @@ func TestObject_Layouts(t *testing.T) {
 		alarm, ok := set.Get[Alarm]("smoke")
 		require.True(t, ok)
 
-		// The load built the Source with the unmarshalers of the
-		// registry, so Current is Original.
+		// The load built the Source with the unmarshalers of the registry,
+		// so Current is Original.
 		assert.Same(t, alarm.Original, alarm.Current)
 
 		got, err := alarm.Original.DecodeAt[AlarmLevel](t.Context(), spec.Child("level"))

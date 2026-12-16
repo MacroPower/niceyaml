@@ -32,7 +32,8 @@ func ErrorHandler(w io.Writer, styles fang.Styles, err error) {
 // line [printer.Printer.PrintReport] renders.
 const Indent = 2
 
-// Option configures the [fang.ErrorHandler] that [NewErrorHandler] returns.
+// Option configures the [fang.ErrorHandler] that [NewErrorHandler]
+// returns.
 //
 // Available options:
 //   - [WithPrinter]
@@ -82,9 +83,8 @@ func newConfig(opts []Option) config {
 //
 // The handler indents every line by [Indent] columns and wraps what
 // [printer.Printer.PrintReport] renders to the width less those columns.
-// The output then fits a terminal of that width. A printer without a
-// width fits the terminal of the error stream, as [NewErrorHandler]
-// describes.
+// The output then fits a terminal of that width. A printer without a width
+// fits the terminal of the error stream, as [NewErrorHandler] describes.
 func WithPrinter(p *printer.Printer) Option {
 	return func(cfg *config) {
 		cfg.printer = p
@@ -115,8 +115,8 @@ func WithPrinter(p *printer.Printer) Option {
 // and the printer keeps its other settings, such as its gutter and its
 // width. The handler removes the surface of each theme, as
 // [style.WithSurface] does with nil, so the text shows the terminal's own
-// background, as help output does. That removal covers a [style.Styles],
-// a [*style.Styles], and a styler with a Styles method that returns
+// background, as help output does. That removal covers a [style.Styles], a
+// [*style.Styles], and a styler with a Styles method that returns
 // [style.Styles], such as a theme. Any other styler renders as it is. A
 // nil light or dark, or one holding a nil pointer, selects the palette of
 // [style.Default] for that background.
@@ -198,8 +198,8 @@ func WithExcerptOptions(opts ...niceyaml.ExcerptOption) Option {
 //
 // The warnings in the error render as the errors do. They include the
 // warnings that [niceyaml.Warnings.Report] puts beside the errors of a
-// call. Each has the "warning:" label after its position and its
-// location marked in the warning styles of the printer.
+// call. Each has the "warning:" label after its position and its location
+// marked in the warning styles of the printer.
 //
 // The handler indents each line by [Indent] columns and ends the output
 // with a blank line. An error without a SourceError in its tree renders as
@@ -213,12 +213,12 @@ func WithExcerptOptions(opts ...niceyaml.ExcerptOption) Option {
 //
 // Fang hands the handler a [*colorprofile.Writer] that holds the color
 // profile of the error stream and forwards to that stream. When that
-// profile does not support color, as in a pipe, a file, or a terminal
-// with NO_COLOR set, the handler replaces the PrintReport output. It
-// writes what [niceyaml.FormatError] renders with the same options. The
-// carets of FormatError then mark each range that color marks in a
-// terminal, and its lines do not wrap. A writer of any other type gets the
-// PrintReport output.
+// profile does not support color, as in a pipe, a file, or a terminal with
+// NO_COLOR set, the handler replaces the PrintReport output. It writes
+// what [niceyaml.FormatError] renders with the same options. The carets of
+// FormatError then mark each range that color marks in a terminal, and its
+// lines do not wrap. A writer of any other type gets the PrintReport
+// output.
 //
 // [fang.DefaultErrorHandler] wraps errors in a lipgloss style that breaks
 // multi-line output. This handler styles only the error header and leaves
@@ -243,8 +243,8 @@ func handleError(w io.Writer, styles fang.Styles, err error, cfg config) {
 
 	// A blank line of the handler's own follows the message, so the line
 	// breaks that end a message, such as the one after the suggestions
-	// Cobra lists, would add only blank lines before it. The output for
-	// an error bound to a source may end with an excerpt, which keeps the
+	// Cobra lists, would add only blank lines before it. The output for an
+	// error bound to a source may end with an excerpt, which keeps the
 	// blank lines of the document it shows.
 	if !isBound(err) {
 		msg = strings.TrimRight(msg, "\n")
@@ -338,8 +338,8 @@ func terminal(w io.Writer) (term.File, bool) {
 }
 
 // isBound reports whether the tree of err holds an error bound to a
-// source, for which [printer.Printer.PrintReport] renders an excerpt
-// after the tree.
+// source, for which [printer.Printer.PrintReport] renders an excerpt after
+// the tree.
 func isBound(err error) bool {
 	for range niceyaml.Bindings(err) {
 		return true
@@ -366,8 +366,7 @@ var argCountError = regexp.MustCompile(
 // to a source. So an error that holds a binding does not get a usage hint
 // either, even when its message opens with a source name that matches a
 // pattern. These patterns are a workaround until Cobra exposes a usage
-// error type.
-// See: https://github.com/spf13/cobra/pull/2266
+// error type. See: https://github.com/spf13/cobra/pull/2266
 func isUsageError(err error) bool {
 	if err == nil {
 		return false

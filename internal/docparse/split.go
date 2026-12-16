@@ -10,11 +10,11 @@ import (
 // group is not a document. [Result.Documents] folds and moves groups into
 // the documents it returns.
 //
-// A "---" header that follows any token starts a new group and opens it.
-// A "..." marker closes the current group and ends it, so the tokens after
+// A "---" header that follows any token starts a new group and opens it. A
+// "..." marker closes the current group and ends it, so the tokens after
 // it start a new group. These are the cuts the go-yaml parser makes in a
-// well-formed stream. The comments and directives above a first "---",
-// and the comments after a "...", thus form groups of their own.
+// well-formed stream. The comments and directives above a first "---", and
+// the comments after a "...", thus form groups of their own.
 //
 // Each group holds its tokens in their original order and with their
 // original positions. The tokens are the caller's, not copies. They keep

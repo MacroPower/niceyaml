@@ -36,9 +36,9 @@ import (
 // problem does not block. A program that migrates the other files thus
 // tests the plan for nil, not the error. PlanMigration returns a nil plan
 // only when it cannot finish. One such case is a ctx that ends. The other
-// is a load of the same input that fails before it reads a file. A
-// pattern that Load rejects and an input path that does not exist each
-// fail a load that way.
+// is a load of the same input that fails before it reads a file. A pattern
+// that Load rejects and an input path that does not exist each fail a load
+// that way.
 func (r *Registry) PlanMigration(ctx context.Context, in input.Input, opts ...LoadOption) (*Plan, error) {
 	cfg := newLoadConfig(opts)
 	cfg.plan = true
@@ -103,8 +103,8 @@ type PlanFile struct {
 // Receive instances from [PlanFile.Documents].
 type PlanDocument struct {
 	// Kind is the registered name of the kind of the document, as
-	// [NewKind] gives it, also for a document that writes an old name
-	// from [KindName].
+	// [NewKind] gives it, also for a document that writes an old name from
+	// [KindName].
 	Kind string
 	// Name is the name that the document holds in its [NameField], or ""
 	// when the kind has no NameField. The name comes from the text of the
@@ -118,20 +118,20 @@ type PlanDocument struct {
 	To string
 	// Removals holds each value that the steps of the rewrite remove from
 	// the document, or nil when they remove none. The Versions section of
-	// the package docs names those values. The path and the range of
-	// each value are in the text of [PlanFile.Source]. [PlanFile.Removals]
+	// the package docs names those values. The path and the range of each
+	// value are in the text of [PlanFile.Source]. [PlanFile.Removals]
 	// returns the same values as warnings bound in that text.
 	Removals []edit.Removal
-	// Index is the place of the document among the documents of the
-	// file, from 0.
+	// Index is the place of the document among the documents of the file,
+	// from 0.
 	Index int
 }
 
 // String returns the document as a line of [PlanFile.Header] names it:
-// the kind and the quoted name, as in `Hours "weekday"`, or the kind
-// alone when the document has no name. A header puts the place of a
-// document without a name before it when the file holds several
-// documents, as in `document 2: Hours`.
+// the kind and the quoted name, as in `Hours "weekday"`, or the kind alone
+// when the document has no name. A header puts the place of a document
+// without a name before it when the file holds several documents, as in
+// `document 2: Hours`.
 func (d PlanDocument) String() string {
 	if d.Name != "" {
 		return fmt.Sprintf("%s %q", d.Kind, d.Name)
@@ -213,8 +213,8 @@ func (p *Plan) Files() []*PlanFile {
 // Blocked returns the names of the files that a problem blocks, in load
 // order. Each name is as the input gives it, as [niceyaml.Source.Name]
 // returns it, so a program can match it against the names of
-// [Plan.Sources]. A name can hold control characters, so a renderer
-// passes each through [escape.Line] before it prints the name.
+// [Plan.Sources]. A name can hold control characters, so a renderer passes
+// each through [escape.Line] before it prints the name.
 //
 // Every call returns the same names in a new slice, so a caller that
 // reorders or filters the slice does not change the plan.
@@ -231,10 +231,10 @@ func (p *Plan) Sources() []*niceyaml.Source {
 	return slices.Clone(p.sources)
 }
 
-// Summary returns a line that counts the files of the plan, as in
-// "2 files to migrate, 1 up to date, nothing written". The line also
-// counts the documents that fail to route as not migrated. [Plan.Counts]
-// returns the same numbers.
+// Summary returns a line that counts the files of the plan, as in "2 files
+// to migrate, 1 up to date, nothing written". The line also counts the
+// documents that fail to route as not migrated. [Plan.Counts] returns the
+// same numbers.
 func (p *Plan) Summary() string {
 	return p.counts.text("to migrate") + ", nothing written"
 }
@@ -289,9 +289,9 @@ func (f *PlanFile) Removals() error {
 	return newLoadError(namedSource(f.f.name), f.removals)
 }
 
-// Documents returns each document of the file that migrates, in the
-// order of the file. A document that is up to date or that fails to route
-// does not appear.
+// Documents returns each document of the file that migrates, in the order
+// of the file. A document that is up to date or that fails to route does
+// not appear.
 //
 // Every call returns the same documents in a new slice, so a caller that
 // changes the slice or the removals of a document does not change the
@@ -305,8 +305,8 @@ func (f *PlanFile) Documents() []PlanDocument {
 	return docs
 }
 
-// Header returns a line for each document of the file that migrates, as
-// in `config/hours.yaml: Hours "weekday" from cafe.jacobcolvin.com/v1alpha1
+// Header returns a line for each document of the file that migrates, as in
+// `config/hours.yaml: Hours "weekday" from cafe.jacobcolvin.com/v1alpha1
 // to cafe.jacobcolvin.com/v1`. An indented row below the line of a
 // document names each value that a step of the rewrite removes, with the
 // reason of its step. When the file holds documents that fail to route,
@@ -345,17 +345,17 @@ func (f *PlanFile) Header() string {
 
 // Diff returns the change of the file as a view of its hunks, with the
 // line numbers of the file and lines of context around each hunk. When
-// [niceyaml.Source.ShowsExcerpts] reports false, as [niceyaml.WithExcerpts]
-// and [niceyaml.WithPositions] set it, the view holds no rows, and
-// [PlanFile.Stats] still counts the lines that change.
+// [niceyaml.Source.ShowsExcerpts] reports false, as
+// [niceyaml.WithExcerpts] and [niceyaml.WithPositions] set it, the view
+// holds no rows, and [PlanFile.Stats] still counts the lines that change.
 //
-// A printer renders the view with styles. [line.View.String] renders it
-// as plain text for a log, with a "-" beside each line the plan removes
-// and a "+" beside each line it adds.
+// A printer renders the view with styles. [line.View.String] renders it as
+// plain text for a log, with a "-" beside each line the plan removes and a
+// "+" beside each line it adds.
 //
-// Diff passes ctx to [diff.Diff], so a deadline bounds the diff of a
-// large file. When ctx ends, Diff returns a nil view with the error of
-// ctx, which matches [context.Canceled] or [context.DeadlineExceeded].
+// Diff passes ctx to [diff.Diff], so a deadline bounds the diff of a large
+// file. When ctx ends, Diff returns a nil view with the error of ctx,
+// which matches [context.Canceled] or [context.DeadlineExceeded].
 func (f *PlanFile) Diff(ctx context.Context, lines int) (*line.View, error) {
 	result, err := f.diff(ctx)
 	if err != nil {
@@ -369,9 +369,9 @@ func (f *PlanFile) Diff(ctx context.Context, lines int) (*line.View, error) {
 	return result.Hunks(lines), nil
 }
 
-// Stats counts the lines that the plan removes from the file and the
-// lines that it adds, from the diff that [PlanFile.Diff] shows. It counts
-// them whether or not [niceyaml.Source.ShowsExcerpts] reports true, so a
+// Stats counts the lines that the plan removes from the file and the lines
+// that it adds, from the diff that [PlanFile.Diff] shows. It counts them
+// whether or not [niceyaml.Source.ShowsExcerpts] reports true, so a
 // program that hides the excerpts of the Source can still print a count
 // for each file:
 //
@@ -393,8 +393,8 @@ func (f *PlanFile) Stats(ctx context.Context) (diff.Stats, error) {
 	return result.Stats(), nil
 }
 
-// diff returns the diff of the text that the plan read and the new text
-// of the file.
+// diff returns the diff of the text that the plan read and the new text of
+// the file.
 func (f *PlanFile) diff(ctx context.Context) (*diff.Result, error) {
 	result, err := diff.Diff(ctx, f.f.src.Lines(), f.f.src.WithText(f.after).Lines())
 	if err != nil {
@@ -404,8 +404,8 @@ func (f *PlanFile) diff(ctx context.Context) (*diff.Result, error) {
 	return result, nil
 }
 
-// docLabel returns d as a line of a header names it. A document without
-// a name follows its place when the file holds several documents.
+// docLabel returns d as a line of a header names it. A document without a
+// name follows its place when the file holds several documents.
 func (f *PlanFile) docLabel(d PlanDocument) string {
 	if d.Name == "" && len(f.f.src.Documents()) > 1 {
 		return fmt.Sprintf("document %d: %s", d.Index+1, d)
@@ -532,11 +532,11 @@ func newText(text string, docs []*docState) string {
 // src, when it holds more bytes than the byte limit of src. The edits of
 // each document keep the limits of src, the document byte limit among
 // them. The documents of one file can still each grow within those limits
-// and hold more bytes together than the byte limit allows. The check
-// keeps every file that Apply writes readable by the next load. The
-// problem wraps a [*niceyaml.LimitError] of [niceyaml.LimitBytes], so it
-// matches [niceyaml.ErrLimit]. A load of the file passes, so
-// [niceyaml.IsInvalid] does not report the problem.
+// and hold more bytes together than the byte limit allows. The check keeps
+// every file that Apply writes readable by the next load. The problem
+// wraps a [*niceyaml.LimitError] of [niceyaml.LimitBytes], so it matches
+// [niceyaml.ErrLimit]. A load of the file passes, so [niceyaml.IsInvalid]
+// does not report the problem.
 func checkLimits(src *niceyaml.Source, after string) error {
 	bytes := src.ByteLimit()
 	if len(after) <= bytes {

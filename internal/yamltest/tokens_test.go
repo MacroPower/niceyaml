@@ -564,8 +564,8 @@ type recordingTB struct {
 
 func (r *recordingTB) Helper() {}
 
-// Name overrides the embedded TB because testify adds the test name to every
-// failure message when t has a Name method.
+// Name overrides the embedded TB because testify adds the test name to
+// every failure message when t has a Name method.
 func (r *recordingTB) Name() string {
 	return "recordingTB"
 }

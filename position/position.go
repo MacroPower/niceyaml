@@ -40,8 +40,8 @@ func New(line, col int) Position {
 // from a parse over such tokens. The Line and Column of such a token name
 // the rune where its text starts, so the result names the same rune in the
 // lines of the source. NewFromToken returns the zero position when tk or
-// its position is nil. That position names the first rune of the text.
-// To locate an error at a token that might be nil, use
+// its position is nil. That position names the first rune of the text. To
+// locate an error at a token that might be nil, use
 // [go.jacobcolvin.com/niceyaml.AtToken]. AtToken sets no position for such
 // a token.
 func NewFromToken(tk *token.Token) Position {
@@ -95,8 +95,8 @@ func oneBased(n int) string {
 	return strconv.Itoa(n + 1)
 }
 
-// Range represents a half-open range [Start, End) between two [Position] values.
-// Create instances with [NewRange].
+// Range represents a half-open range [Start, End) between two [Position]
+// values. Create instances with [NewRange].
 type Range struct {
 	Start Position `json:"start"`
 	End   Position `json:"end"`
@@ -114,8 +114,8 @@ func (r Range) Contains(pos Position) bool {
 	return pos.Compare(r.Start) >= 0 && pos.Compare(r.End) < 0
 }
 
-// String returns the range as "startLine:startCol-endLine:endCol" with
-// the fields unchanged and counted from 0, like [Position.String].
+// String returns the range as "startLine:startCol-endLine:endCol" with the
+// fields unchanged and counted from 0, like [Position.String].
 func (r Range) String() string {
 	return fmt.Sprintf("%s-%s", r.Start.String(), r.End.String())
 }
@@ -169,8 +169,7 @@ func (r Range) inverted() bool {
 }
 
 // Span represents a half-open range [Start, End) of integers, such as a
-// span of columns or a span of lines.
-// Create instances with [NewSpan].
+// span of columns or a span of lines. Create instances with [NewSpan].
 type Span struct {
 	Start int `json:"start"`
 	End   int `json:"end"`
@@ -194,8 +193,8 @@ func (s Span) Contains(v int) bool {
 	return v >= s.Start && v < s.End
 }
 
-// Overlaps reports whether this [Span] overlaps with another.
-// Empty spans, whose Start equals their End, never overlap any span.
+// Overlaps reports whether this [Span] overlaps with another. Empty spans,
+// whose Start equals their End, never overlap any span.
 func (s Span) Overlaps(other Span) bool {
 	if s.Start >= s.End || other.Start >= other.End {
 		return false
@@ -209,15 +208,16 @@ func (s Span) String() string {
 	return fmt.Sprintf("%d-%d", s.Start, s.End)
 }
 
-// Spans represents a slice of [Span] values with chainable transformation methods.
+// Spans represents a slice of [Span] values with chainable transformation
+// methods.
 type Spans []Span
 
-// Expand returns new spans with each span expanded by amount on both sides.
-// It decreases Start by amount and increases End by amount, and each value
-// saturates at the int limits rather than wrapping around. A negative amount
-// shrinks the spans and can invert one.
-// Expand does not clamp the spans, so call [Spans.Clamp] afterward to keep
-// them within bounds.
+// Expand returns new spans with each span expanded by amount on both
+// sides. It decreases Start by amount and increases End by amount, and
+// each value saturates at the int limits rather than wrapping around. A
+// negative amount shrinks the spans and can invert one. Expand does not
+// clamp the spans, so call [Spans.Clamp] afterward to keep them within
+// bounds.
 func (s Spans) Expand(amount int) Spans {
 	if len(s) == 0 {
 		return nil
@@ -311,13 +311,12 @@ func (rs Ranges) UniqueValues() Ranges {
 	return result
 }
 
-// LineIndices returns all line indices the [Ranges] cover.
-// Each range contributes the lines from its start line through
-// [Range.LastLine], inclusive. A multi-line range therefore skips an end
-// line that it touches only at column 0, and an empty range contributes
-// the line it sits on. A range that ends before its start does not
-// contribute any line. A line that multiple ranges cover appears once per
-// range.
+// LineIndices returns all line indices the [Ranges] cover. Each range
+// contributes the lines from its start line through [Range.LastLine],
+// inclusive. A multi-line range therefore skips an end line that it
+// touches only at column 0, and an empty range contributes the line it
+// sits on. A range that ends before its start does not contribute any
+// line. A line that multiple ranges cover appears once per range.
 func (rs Ranges) LineIndices() []int {
 	if len(rs) == 0 {
 		return nil
@@ -326,8 +325,8 @@ func (rs Ranges) LineIndices() []int {
 	var result []int
 
 	for _, r := range rs {
-		// LastLine cannot come before math.MinInt, so an inverted range
-		// on that line would still cover it by LastLine alone. Every other
+		// LastLine cannot come before math.MinInt, so an inverted range on
+		// that line would still cover it by LastLine alone. Every other
 		// range starts at or before its last line.
 		if r.inverted() {
 			continue
@@ -388,10 +387,11 @@ func GroupIndices(indices []int, context int) Spans {
 
 	context = max(0, context)
 
-	// Merge indices when their context windows would be adjacent or overlapping.
-	// Index at I1 has context [I1-C, I1+C], index at I2 has context [I2-C, I2+C].
-	// Merge if I2-C <= I1+C+1, i.e., I2 < I1 + 2C + 2.
-	// Since spans are half-open [Start, End), we use End (which is I1+1) + threshold.
+	// Merge indices when their context windows would be adjacent or
+	// overlapping. Index at I1 has context [I1-C, I1+C], index at I2 has
+	// context [I2-C, I2+C]. Merge if I2-C <= I1+C+1, i.e., I2 < I1 +
+	// 2C + 2. Since spans are half-open [Start, End), we use End (which is
+	// I1+1) + threshold.
 	threshold := addSat(addSat(context, context), 1)
 
 	indices = slices.Clone(indices)
@@ -420,8 +420,8 @@ func GroupIndices(indices []int, context int) Spans {
 // each index context lines on either side, merges windows that overlap or
 // touch, and clamps the result to [0, total). It runs [GroupIndices],
 // [Spans.Expand], and [Spans.Clamp] in turn. Error excerpts and diff hunks
-// use it to pick the lines they render. A negative context counts as 0, and
-// a context of at least total covers every line. Every span it returns
+// use it to pick the lines they render. A negative context counts as 0,
+// and a context of at least total covers every line. Every span it returns
 // holds at least one index of [0, total), so an index outside that range
 // does not add any line. ContextSpans returns nil when indices does not
 // hold an index of [0, total), such as when indices is empty.

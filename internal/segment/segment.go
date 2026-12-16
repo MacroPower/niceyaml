@@ -70,8 +70,8 @@ func (s Segment) Part() *token.Token {
 	return s.part
 }
 
-// Contains reports whether tk is this segment's source or part token, or
-// a copy of either as [token.Token.Clone] makes one. Such a copy has the
+// Contains reports whether tk is this segment's source or part token, or a
+// copy of either as [token.Token.Clone] makes one. Such a copy has the
 // same type, value, origin, and position. The AST a parser builds holds
 // such copies, so a token taken from a node finds its segment.
 func (s Segment) Contains(tk *token.Token) bool {
@@ -207,14 +207,14 @@ func (s Segments) PartTokens() token.Tokens {
 // columns where the segments start, so it does not walk the line.
 //
 // The lexer bundles a line's indentation into the token that ends on the
-// line before. So a column in that indentation resolves to the token
-// whose text follows it on this line instead. The result is nil when such
-// a token does not follow, as on a line that holds only whitespace before
+// line before. So a column in that indentation resolves to the token whose
+// text follows it on this line instead. The result is nil when such a
+// token does not follow, as on a line that holds only whitespace before
 // the line ending of the next token.
 func (s Segments) SourceTokenAt(col int) *token.Token {
 	// A segment ends where the next one starts, so the ends ascend. The
-	// first segment that ends past col is thus the only one that can
-	// cover it. A segment without width does not cover any column.
+	// first segment that ends past col is thus the only one that can cover
+	// it. A segment without width does not cover any column.
 	i := sort.Search(len(s), func(i int) bool { return s[i].start+s[i].width > col })
 	if i == len(s) || col < s[i].start {
 		return nil

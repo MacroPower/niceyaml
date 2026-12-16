@@ -1,13 +1,13 @@
-// Package bom holds the rule for which UTF-8 byte order marks the tokenizer
-// drops from YAML text.
+// Package bom holds the rule for which UTF-8 byte order marks the
+// tokenizer drops from YAML text.
 //
 // YAML allows a mark at the start of a document. The go-yaml lexer reads
 // one as text and puts it in the first key. The tokenizer drops each mark
 // that YAML allows before it lexes, so every position counts the text
 // without them. Code that maps a position back to the text that it came
-// from calls this package to learn where the text lost a mark. An
-// [Index] maps a line and a column to a byte offset in that text, and to
-// a column in UTF-16 code units.
+// from calls this package to learn where the text lost a mark. An [Index]
+// maps a line and a column to a byte offset in that text, and to a column
+// in UTF-16 code units.
 //
 //	text, marks := bom.Drop("\ufeffa: 1\n")
 //	fmt.Printf("%q %v", text, marks) // "a: 1\n" [0]
@@ -84,8 +84,8 @@ func ContentStart(src string) int {
 	return len(src)
 }
 
-// isDocumentMarker reports whether line opens with a "---" or "..."
-// marker followed by a space, a tab, or the end of the line.
+// isDocumentMarker reports whether line opens with a "---" or "..." marker
+// followed by a space, a tab, or the end of the line.
 func isDocumentMarker(line string) bool {
 	if !strings.HasPrefix(line, "---") && !strings.HasPrefix(line, "...") {
 		return false
@@ -104,19 +104,19 @@ func isBlankOrComment(line string) bool {
 	return strings.TrimRight(text, "\r\n") == "" || strings.HasPrefix(text, "#")
 }
 
-// Index maps a line and a column of the text that the tokenizer reads to
-// a byte offset in the text before the drop. The text that the tokenizer
-// reads does not hold the marks that it dropped. The lexer counts its lines and
-// columns in the text without the marks, so the index counts in that text
-// and then adds the marks back.
+// Index maps a line and a column of the text that the tokenizer reads to a
+// byte offset in the text before the drop. The text that the tokenizer
+// reads does not hold the marks that it dropped. The lexer counts its
+// lines and columns in the text without the marks, so the index counts in
+// that text and then adds the marks back.
 //
 // Create instances with [NewIndex].
 type Index struct {
 	// The text without the marks that the tokenizer dropped.
 	text string
 	// The offset in text where each line starts, as the lexer cuts lines.
-	// The end of a text that is empty or ends with a line ending starts
-	// a last line that is empty.
+	// The end of a text that is empty or ends with a line ending starts a
+	// last line that is empty.
 	starts []int
 	// The offset in text of each place where the tokenizer dropped a mark,
 	// in ascending order.
@@ -157,8 +157,8 @@ func NewIndex(src string) Index {
 // final line ending is the length of the text.
 //
 // A mark that the tokenizer dropped lies before column 0 of its line.
-// Offset reports false for a negative line or column, a line that the
-// text does not hold, and a column past the end of its line.
+// Offset reports false for a negative line or column, a line that the text
+// does not hold, and a column past the end of its line.
 //
 // Offset reads the start of the line from the index and then walks the
 // runes of the line up to col. The index does not hold the offsets of the
@@ -200,8 +200,8 @@ func (x Index) Offset(line, col int) (int, bool) {
 // UTF16Column returns the column in UTF-16 code units of the rune at line
 // and col, both 0-indexed, and true. It counts the content of the line in
 // front of col in UTF-16, so a rune outside the Basic Multilingual Plane
-// takes two units and every other rune takes one. A line ending takes
-// one unit, and so does a byte that is not valid UTF-8. A mark that the
+// takes two units and every other rune takes one. A line ending takes one
+// unit, and so does a byte that is not valid UTF-8. A mark that the
 // tokenizer dropped lies before unit 0 of its line.
 //
 // UTF16Column reports false where [Index.Offset] does. It walks the runes
@@ -279,9 +279,8 @@ func (x Index) ColumnAtUTF16(line, units int) (int, bool) {
 }
 
 // line returns the offsets in the text of the start of line and of the
-// start of the line after it, the content of line without its line
-// ending, and true. It reports false for a line that the text does not
-// hold.
+// start of the line after it, the content of line without its line ending,
+// and true. It reports false for a line that the text does not hold.
 func (x Index) line(line int) (int, int, string, bool) {
 	if line < 0 || line >= len(x.starts) {
 		return 0, 0, "", false
@@ -300,17 +299,17 @@ func trimLineEnding(s string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
 }
 
-// Position returns the line and the column of the rune that holds the
-// byte at off in the text before the drop, both 0-indexed, and true. A
-// column counts runes as [Index.Offset] counts them, so each byte of a
-// multi-byte rune has the column of that rune, and each byte of a line
-// ending has the column after the content of its line. A byte of a mark
-// that the tokenizer dropped has column 0 of its line. The length of the
-// text has the column past the last rune, or column 0 of the empty last
-// line of a text that ends with a line ending.
+// Position returns the line and the column of the rune that holds the byte
+// at off in the text before the drop, both 0-indexed, and true. A column
+// counts runes as [Index.Offset] counts them, so each byte of a multi-byte
+// rune has the column of that rune, and each byte of a line ending has the
+// column after the content of its line. A byte of a mark that the
+// tokenizer dropped has column 0 of its line. The length of the text has
+// the column past the last rune, or column 0 of the empty last line of a
+// text that ends with a line ending.
 //
-// Position reports false for a negative off and for one past the length
-// of the text.
+// Position reports false for a negative off and for one past the length of
+// the text.
 //
 // Position finds the line by search and then walks the runes of the line
 // up to off, as [Index.Offset] walks them up to a column.

@@ -35,7 +35,8 @@ type Place struct {
 	// with a location binds in the home document.
 	Details []error
 	// Path is the path that the message shows in place of the path of
-	// [Located], when HasPath is set. An error without a path shows it too.
+	// [Located], when HasPath is set. An error without a path shows it
+	// too.
 	Path paths.Path
 	// Range is the range of the text that the error marks in the home
 	// document, when HasRange is set. Without it, the error binds to the
@@ -54,27 +55,27 @@ type Place struct {
 // derives such a text. Every error bound in the Source binds in home
 // instead, at the place that locate gives for the location that the error
 // resolved in text. A message, an excerpt, and [ErrorTree.Name] thus show
-// the document that the user wrote. A nil locate keeps each location as
-// it is, for a text that keeps every line and column of home. Home can be
-// a document of a derived Source too. An error then binds in home, and it
+// the document that the user wrote. A nil locate keeps each location as it
+// is, for a text that keeps every line and column of home. Home can be a
+// document of a derived Source too. An error then binds in home, and it
 // moves on from there to the home of that Source, until it reaches a
 // Source that no program derived.
 //
-// The Source starts from the settings of the Source of home, its name,
-// its file path, its references, its type rules, and its limits among
-// them. It applies opts over them, as [Source.WithText] does. The rules
-// of a [WithTypeRules] in opts thus apply over those of home. A function
-// of opts for a type replaces one of home, and a nil function removes
-// it. A program that puts rules of its own under those of home passes
-// both lists in that order:
+// The Source starts from the settings of the Source of home, its name, its
+// file path, its references, its type rules, and its limits among them. It
+// applies opts over them, as [Source.WithText] does. The rules of a
+// [WithTypeRules] in opts thus apply over those of home. A function of
+// opts for a type replaces one of home, and a nil function removes it. A
+// program that puts rules of its own under those of home passes both lists
+// in that order:
 //
 //	niceyaml.WithTypeRules(slices.Concat(own, doc.Source().TypeRules())...)
 //
 // The limits stay those of home, as [Source.ByteLimit],
-// [Source.DocumentByteLimit], and [Source.DepthLimit] report them. A text that
-// grows past them fails as the text of home fails. [WithoutLimits] turns
-// them off for a copy that passed them already. Such a Source keeps the
-// bounds that the limits of home put on its aliases, because the text
+// [Source.DocumentByteLimit], and [Source.DepthLimit] report them. A text
+// that grows past them fails as the text of home fails. [WithoutLimits]
+// turns them off for a copy that passed them already. Such a Source keeps
+// the bounds that the limits of home put on its aliases, because the text
 // holds the aliases of home.
 //
 // The example expands environment variables before the parse and binds
@@ -135,10 +136,10 @@ type relocation struct {
 	locate func(Located) Place
 }
 
-// relocate moves e from a derived Source to the home document of r. In
-// the derived Source, e binds at its location, under path when hasPath
-// is true. It returns the path that e shows in the home document, whether
-// e shows one, and the details that the place of the location adds.
+// relocate moves e from a derived Source to the home document of r. In the
+// derived Source, e binds at its location, under path when hasPath is
+// true. It returns the path that e shows in the home document, whether e
+// shows one, and the details that the place of the location adds.
 func (e *SourceError) relocate(r *relocation, path paths.Path, hasPath bool) (paths.Path, bool, []error) {
 	var at Located
 
@@ -163,9 +164,9 @@ func (e *SourceError) relocate(r *relocation, path paths.Path, hasPath bool) (pa
 		e.loc, e.locErr = location{}, errUnlocated
 	}
 
-	// The path that the message shows names the value as the home
-	// document spells it. The place can give a path to an error without
-	// one, such as a refusal of the parser at a byte that an edit wrote.
+	// The path that the message shows names the value as the home document
+	// spells it. The place can give a path to an error without one, such
+	// as a refusal of the parser at a byte that an edit wrote.
 	if place.HasPath {
 		e.err = relocated(e.err, AtPath(place.Path))
 		path, hasPath = place.Path, true
@@ -186,8 +187,8 @@ type relocatedDetails struct {
 // to a derived Source too. Then e moves on to the home of that Source, and
 // on from there, until it binds in a Source without a relocation. In the
 // first Source, e binds under path when hasPath is true. RelocateAll
-// returns the details that the place of each relocation adds, in the
-// order of the relocations.
+// returns the details that the place of each relocation adds, in the order
+// of the relocations.
 func (e *SourceError) relocateAll(path paths.Path, hasPath bool) []relocatedDetails {
 	var all []relocatedDetails
 
@@ -203,8 +204,8 @@ func (e *SourceError) relocateAll(path paths.Path, hasPath bool) []relocatedDeta
 	return all
 }
 
-// addRelocatedDetails binds each detail of all in the home document of
-// its relocation and adds it to e as a detail.
+// addRelocatedDetails binds each detail of all in the home document of its
+// relocation and adds it to e as a detail.
 func (e *SourceError) addRelocatedDetails(all []relocatedDetails) {
 	for _, rd := range all {
 		for _, d := range rd.details {

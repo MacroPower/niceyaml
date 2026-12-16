@@ -44,7 +44,8 @@ func TestTagHandles_Tag(t *testing.T) {
 
 	tcs := map[string]struct {
 		input string
-		// The text of each tag of the input, with the name of its shorthand.
+		// The text of each tag of the input, with the name of its
+		// shorthand.
 		want map[string]token.ReservedTagKeyword
 	}{
 		"named handle of the core prefix": {
@@ -162,8 +163,8 @@ func TestTagHandles_Verbatim(t *testing.T) {
 
 	tcs := map[string]struct {
 		input string
-		// The verbatim form of the text of each tag of the input, or "" for
-		// a tag that does not have one.
+		// The verbatim form of the text of each tag of the input, or ""
+		// for a tag that does not have one.
 		want map[string]string
 	}{
 		"named handle": {

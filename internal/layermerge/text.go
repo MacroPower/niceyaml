@@ -2,10 +2,10 @@ package layermerge
 
 import "strings"
 
-// Text returns the YAML text of a document that holds v below preamble,
-// in block style, with one entry or element on each line. An entry that a
-// layer removed does not take a line. For a nil v, the document holds
-// only the preamble.
+// Text returns the YAML text of a document that holds v below preamble, in
+// block style, with one entry or element on each line. An entry that a
+// layer removed does not take a line. For a nil v, the document holds only
+// the preamble.
 func Text(preamble string, v *Value) string {
 	var b builder
 
@@ -128,9 +128,9 @@ func (w *writer) document(v *Value) {
 }
 
 // block writes the lines of v, a mapping or a sequence that is not empty,
-// at indent. With first set, the first line continues the current line,
-// as the first entry of a mapping follows the "-" of its element. An
-// entry that a layer removed does not take a line.
+// at indent. With first set, the first line continues the current line, as
+// the first entry of a mapping follows the "-" of its element. An entry
+// that a layer removed does not take a line.
 func (w *writer) block(v *Value, indent int, first bool) {
 	for _, entry := range v.entries {
 		if entry.removed {
@@ -164,11 +164,11 @@ func (w *writer) pad(indent int, started bool) {
 	}
 }
 
-// nested writes v behind the ":" of its key or the "-" of its element,
-// and ends the line. A block goes on the lines below at indent. With
-// compact set, v is an element, and a block without a tag starts on the
-// line itself. Under a key, a null with empty text does not add anything
-// to the line, as [Value.inline] describes.
+// nested writes v behind the ":" of its key or the "-" of its element, and
+// ends the line. A block goes on the lines below at indent. With compact
+// set, v is an element, and a block without a tag starts on the line
+// itself. Under a key, a null with empty text does not add anything to the
+// line, as [Value.inline] describes.
 func (w *writer) nested(v *Value, indent int, compact bool) {
 	switch {
 	case !v.block():

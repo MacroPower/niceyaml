@@ -56,8 +56,8 @@ func CountBreaks(s string) int {
 }
 
 // Advance returns the line and column reached by moving from line and col
-// across s. A line break moves to column 1 of the next line, and any
-// other rune moves one column to the right.
+// across s. A line break moves to column 1 of the next line, and any other
+// rune moves one column to the right.
 func Advance(line, col int, s string) (int, int) {
 	for ln := range Lines(s) {
 		text := strings.TrimRight(ln, "\r\n")
@@ -73,8 +73,8 @@ func Advance(line, col int, s string) (int, int) {
 	return line, col
 }
 
-// Trim returns s without its trailing line ending: "\n", "\r\n", or a
-// bare "\r".
+// Trim returns s without its trailing line ending: "\n", "\r\n", or a bare
+// "\r".
 func Trim(s string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r")
 }

@@ -29,8 +29,8 @@ func main() {
 	reg := schema.NewRegistry(
 		// A registry loads the schema of a directive only under an Access.
 		// The files of the café live in the embedded file system, which
-		// serves each file that a directive names. The Access from NoAccess
-		// keeps the disk and the network out of reach.
+		// serves each file that a directive names. The Access from
+		// NoAccess keeps the disk and the network out of reach.
 		schema.WithAccess(schema.NoAccess()),
 		schema.WithResolvers(
 			schema.Directive(),
@@ -44,24 +44,25 @@ func main() {
 
 	fmt.Println("\nName a subschema in a directive:")
 
-	// The directive names a YAML schema by a path relative to the file, and
-	// its fragment picks the hours definition from that schema.
+	// The directive names a YAML schema by a path relative to the file,
+	// and its fragment picks the hours definition from that schema.
 	validate(ctx, p, reg, "hours.yaml")
 
 	fmt.Println("\nRoute a file by its path:")
 
-	// The path pattern matches menus/fika.yaml, so the menu schema applies.
-	// That schema takes its price from cafe.schema.yaml through a $ref. The
-	// registry resolves the $ref against the path of the menu schema and
-	// reads cafe.schema.yaml from the same file system. The price definition
-	// there accepts only whole kr, so the 64.50 of the Semla fails.
+	// The path pattern matches menus/fika.yaml, so the menu schema
+	// applies. That schema takes its price from cafe.schema.yaml through a
+	// $ref. The registry resolves the $ref against the path of the menu
+	// schema and reads cafe.schema.yaml from the same file system. The
+	// price definition there accepts only whole kr, so the 64.50 of the
+	// Semla fails.
 	validate(ctx, p, reg, "menus/fika.yaml")
 
 	fmt.Println("\nTurn validation off with a directive:")
 
-	// The path pattern matches this file too, but the directive comes first.
-	// The "none" directive passes the document, so the menu schema never
-	// runs.
+	// The path pattern matches this file too, but the directive comes
+	// first. The "none" directive passes the document, so the menu schema
+	// never runs.
 	validate(ctx, p, reg, "menus/draft.yaml")
 
 	fmt.Println("\nRoute a file by its kind:")
@@ -82,9 +83,9 @@ func main() {
 // against the schema that reg resolves for that document.
 func validate(ctx context.Context, p *printer.Printer, reg *schema.Registry, name string) {
 	// NewSourceFromFS gives each document the path of its file in the
-	// embedded file system. The path pattern matches that path. A directive
-	// names a schema relative to that path, and the registry reads the
-	// schema from the same file system.
+	// embedded file system. The path pattern matches that path. A
+	// directive names a schema relative to that path, and the registry
+	// reads the schema from the same file system.
 	source, err := niceyaml.NewSourceFromFS(files, name)
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -102,8 +103,8 @@ func validate(ctx context.Context, p *printer.Printer, reg *schema.Registry, nam
 	fmt.Printf("%s: valid\n", name)
 }
 
-// byKind names the schema that the kind of a document picks, so
-// kind: Rota names schemas/rota.schema.yaml.
+// byKind names the schema that the kind of a document picks, so kind: Rota
+// names schemas/rota.schema.yaml.
 func byKind(ctx context.Context, doc *niceyaml.Node) (schema.Ref, error) {
 	var kind string
 

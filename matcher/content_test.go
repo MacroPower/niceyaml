@@ -46,7 +46,8 @@ func TestContent(t *testing.T) {
 			input:   `kind: Deployment`,
 		},
 		"string tag on an alias inside its own anchor": {
-			// The decoder reads the alias as null, and !!str reads null as "".
+			// The decoder reads the alias as null, and !!str reads null as
+			// "".
 			matcher: matcher.Content(kindPath, ""),
 			input:   `kind: &a !!str *a`,
 			want:    true,
@@ -635,8 +636,8 @@ func TestContent(t *testing.T) {
 	t.Run("scalar behind an alias to a reference reads as its anchor writes it", func(t *testing.T) {
 		t.Parallel()
 
-		// The matcher decodes the Node at the alias, and reads the scalar of
-		// the anchor in the reference for its spelling and its quotes.
+		// The matcher decodes the Node at the alias, and reads the scalar
+		// of the anchor in the reference for its spelling and its quotes.
 		tcs := map[string]struct {
 			matcher matcher.Matcher
 			input   string
@@ -749,10 +750,10 @@ func TestContent(t *testing.T) {
 	t.Run("scalar aliases written out as text", func(t *testing.T) {
 		t.Parallel()
 
-		// A type that decodes itself from text or from YAML bytes gets
-		// the node written out, with a copy of the long scalar for each
-		// alias. A plain string reads the list as a value, which shares
-		// the scalar, so it does not match.
+		// A type that decodes itself from text or from YAML bytes gets the
+		// node written out, with a copy of the long scalar for each alias.
+		// A plain string reads the list as a value, which shares the
+		// scalar, so it does not match.
 		input := stringtest.LinesLF(
 			"a: &a "+strings.Repeat("x", 2000),
 			"kind: "+yamltest.FlowSequence("*a", 500),
@@ -924,8 +925,8 @@ func TestContent_UnmarshalerError(t *testing.T) {
 	t.Run("panic in a value comes back", func(t *testing.T) {
 		t.Parallel()
 
-		// A panic is a bug in the method and no answer about the value,
-		// so the matcher cannot decide.
+		// A panic is a bug in the method and no answer about the value, so
+		// the matcher cannot decide.
 		ok, err := matcher.Content(kindPath, panicking("")).Match(t.Context(), doc)
 		require.EqualError(t, err, "1:7: decoder panicked: kind registry is empty")
 		require.NotErrorIs(t, err, niceyaml.ErrDecode)
@@ -954,11 +955,11 @@ func TestContent_UnmarshalerError(t *testing.T) {
 func TestContent_SelfValidator(t *testing.T) {
 	t.Parallel()
 
-	// A want with a Validate method validates the value the matcher
-	// reads, as a decode of its type does. A value that fails is the
-	// fault of the document, so the matcher returns the error rather
-	// than a no, whatever the want holds. A panic in the method is a bug
-	// in code, so the matcher returns it as an error that is no fault.
+	// A want with a Validate method validates the value the matcher reads,
+	// as a decode of its type does. A value that fails is the fault of the
+	// document, so the matcher returns the error rather than a no,
+	// whatever the want holds. A panic in the method is a bug in code, so
+	// the matcher returns it as an error that is no fault.
 	tcs := map[string]struct {
 		matcher matcher.Matcher
 		err     error
@@ -1074,8 +1075,8 @@ func TestContent_SelfValidator(t *testing.T) {
 	}
 }
 
-// versionIs returns a [matcher.Content] for the version of a document,
-// for a want of any type [matcher.Scalar] admits.
+// versionIs returns a [matcher.Content] for the version of a document, for
+// a want of any type [matcher.Scalar] admits.
 func versionIs[T matcher.Scalar](want T) matcher.Matcher {
 	return matcher.Content(versionPath, want)
 }
@@ -1133,8 +1134,8 @@ func (p *prefixedString) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// lowerString decodes itself from the text the decoder hands it, in
-// lower case.
+// lowerString decodes itself from the text the decoder hands it, in lower
+// case.
 type lowerString string
 
 func (l *lowerString) UnmarshalText(text []byte) error {
@@ -1143,10 +1144,9 @@ func (l *lowerString) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// forwardedText decodes its node into a list of [prefixedString]
-// through the function go-yaml hands its UnmarshalYAML, and joins the
-// list. Its type reaches no text type, so only its method leads the
-// decoder to one.
+// forwardedText decodes its node into a list of [prefixedString] through
+// the function go-yaml hands its UnmarshalYAML, and joins the list. Its
+// type reaches no text type, so only its method leads the decoder to one.
 type forwardedText string
 
 func (f *forwardedText) UnmarshalYAML(unmarshal func(any) error) error {
@@ -1164,8 +1164,8 @@ func (f *forwardedText) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// The named types below have no methods, so each decodes as the basic
-// type of its kind does.
+// The named types below have no methods, so each decodes as the basic type
+// of its kind does.
 type (
 	namedBool    bool
 	namedInt     int
@@ -1228,8 +1228,8 @@ func (*rejecting) UnmarshalYAML([]byte) error {
 	return errRejecting
 }
 
-// stopping decodes itself and reports the error of a deadline of its
-// own, which the context of the match has not reached.
+// stopping decodes itself and reports the error of a deadline of its own,
+// which the context of the match has not reached.
 type stopping string
 
 func (*stopping) UnmarshalYAML([]byte) error {
@@ -1243,8 +1243,8 @@ func (*panicking) UnmarshalText([]byte) error {
 	panic("kind registry is empty")
 }
 
-// nesting decodes itself with a decode of its own and returns the error
-// of that decode, which holds a panic beside a rejection.
+// nesting decodes itself with a decode of its own and returns the error of
+// that decode, which holds a panic beside a rejection.
 type nesting string
 
 func (*nesting) UnmarshalYAML(ctx context.Context, _ []byte) error {
@@ -1292,8 +1292,8 @@ func (s share) Validate() error {
 	return nil
 }
 
-// checkedString decodes itself from the text the decoder hands it with
-// a "v:" in front, and validates the value that gives.
+// checkedString decodes itself from the text the decoder hands it with a
+// "v:" in front, and validates the value that gives.
 type checkedString string
 
 func (c *checkedString) UnmarshalText(text []byte) error {

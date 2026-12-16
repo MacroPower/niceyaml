@@ -61,8 +61,8 @@ func TestPrinter_Render(t *testing.T) {
 			opts: []printer.Option{printer.WithBox(true)},
 			want: []string{"   1  a: 1", "   2  longer: 2"},
 		},
-		// The frame takes 6 of the 24 cells and the gutter takes 6, so
-		// the content wraps to 12 cells.
+		// The frame takes 6 of the 24 cells and the gutter takes 6, so the
+		// content wraps to 12 cells.
 		"wrapped line with annotations inside a frame": {
 			view: func() *line.View {
 				v := niceyaml.NewSourceFromString(stringtest.LinesLF("a: one two three", "b: 2")).View()
@@ -112,8 +112,8 @@ func TestPrinter_Render(t *testing.T) {
 			framed := got.String()
 			assert.Equal(t, p.Print(v), framed)
 
-			// String pads and frames a copy of the rows, so the rows and
-			// a second String match the first.
+			// String pads and frames a copy of the rows, so the rows and a
+			// second String match the first.
 			assert.Equal(t, tc.want, got.Rows())
 			assert.Equal(t, framed, got.String())
 		})

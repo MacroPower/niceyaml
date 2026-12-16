@@ -68,8 +68,8 @@ func SymlinkOrSkip(tb testing.TB, target, link string) {
 
 // RemoveWorkingDirectory changes the working directory of the test to a
 // new directory and removes that directory, so the process runs without a
-// working directory. It skips the test when the platform refuses to
-// remove the directory or when [os.Getwd] still names it.
+// working directory. It skips the test when the platform refuses to remove
+// the directory or when [os.Getwd] still names it.
 //
 // The change goes through [testing.TB.Chdir], which restores the working
 // directory when the test ends and panics in a parallel test.

@@ -51,9 +51,10 @@ func (d *Doc) madeMisread(named string) error {
 // madeMark returns the first byte order mark of the current text that the
 // tokenizer of the Source drops, as [bom.Drop] finds it. The tokenizer
 // dropped each such mark of the user's text before the parse, as [New]
-// reads the text. So a call moved the mark to such a place, as a removal of
-// the lines before a mark at the start of a line does. The tokenizer then
-// drops a byte that go-yaml read as text of the document before the call.
+// reads the text. So a call moved the mark to such a place, as a removal
+// of the lines before a mark at the start of a line does. The tokenizer
+// then drops a byte that go-yaml read as text of the document before the
+// call.
 func (d *Doc) madeMark() (misreadFound, bool) {
 	_, marks := bom.Drop(d.cur)
 	if len(marks) == 0 {

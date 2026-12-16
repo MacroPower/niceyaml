@@ -14,10 +14,10 @@ import (
 // index of each line break whose line upstream cut that way. Where the
 // whitespace between two tokens that hold text holds such a line break,
 // the earlier token takes the line breaks and the lines they close. The
-// later token keeps the indentation of its own line. A ":" on a later
-// line than its key keeps the line breaks, and the key takes only the
-// spaces and tabs that end its line. Any other whitespace stays where the
-// scanner put it.
+// later token keeps the indentation of its own line. A ":" on a later line
+// than its key keeps the line breaks, and the key takes only the spaces
+// and tabs that end its line. Any other whitespace stays where the scanner
+// put it.
 func settleWhitespace(tks token.Tokens, drops []int) {
 	var (
 		prev    *token.Token

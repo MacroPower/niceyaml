@@ -1,13 +1,13 @@
 // Package astnode holds the nil and wrapper rules for go-yaml abstract
 // syntax tree (AST) nodes. It also holds the rule for which document
-// bodies hold a value and the rule for which token a path to a node
-// points at.
+// bodies hold a value and the rule for which token a path to a node points
+// at.
 //
-// A tree built by hand might hold a typed nil behind a non-nil
-// [ast.Node], where the parser always puts a node. Code that walks a tree
-// calls [IsNil] rather than comparing a node with nil. It calls [Content]
-// to reach the value behind a document, an anchor, a tag, or the `?` of
-// an explicit key. Every walk then agrees on what a node holds.
+// A tree built by hand might hold a typed nil behind a non-nil [ast.Node],
+// where the parser always puts a node. Code that walks a tree calls
+// [IsNil] rather than comparing a node with nil. It calls [Content] to
+// reach the value behind a document, an anchor, a tag, or the `?` of an
+// explicit key. Every walk then agrees on what a node holds.
 //
 //	if m, ok := astnode.Content(node).(*ast.MappingNode); ok {
 //		// node is a mapping, or wraps one.
@@ -16,21 +16,21 @@
 // The parser gives some documents a body that does not hold a value. Such
 // a document is empty or holds only comments, only a directive, or only
 // whitespace. Code that reads a document checks its body with
-// [HasContent], so a decode and a path lookup agree on which documents
-// are empty.
+// [HasContent], so a decode and a path lookup agree on which documents are
+// empty.
 //
 // A path points at one token of the document. [PathToken] returns that
-// token for the node that the path selects and the [Parent] that holds
-// the node. A scalar is its own token, and a value that holds a tag alone
-// points at its tag. A mapping or a sequence spans many lines, so it points
-// at the token that introduces it. That token is the
-// key of the entry whose value it is, or the "-" of the block sequence
-// element that it is. Code that points at a node that it reached without
-// a path calls PathToken too, so both name the same place for one node.
+// token for the node that the path selects and the [Parent] that holds the
+// node. A scalar is its own token, and a value that holds a tag alone
+// points at its tag. A mapping or a sequence spans many lines, so it
+// points at the token that introduces it. That token is the key of the
+// entry whose value it is, or the "-" of the block sequence element that
+// it is. Code that points at a node that it reached without a path calls
+// PathToken too, so both name the same place for one node.
 //
-// A walk of a tree goes through [Inspect], which skips the typed nils
-// that a hand-built tree might hold. The offsets that a node spans come
-// from [ExtentOf], and the tokens at its ends from [Bounds]. Both count the
+// A walk of a tree goes through [Inspect], which skips the typed nils that
+// a hand-built tree might hold. The offsets that a node spans come from
+// [ExtentOf], and the tokens at its ends from [Bounds]. Both count the
 // token that closes a flow collection and the "-" of each block sequence
 // element, even though the walk does not visit a node for either token.
 package astnode
@@ -45,11 +45,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
-// Content looks through the nodes that wrap a value and returns the
-// value behind a document, an anchor, a tag, or the `?` of an explicit
-// key. It returns any other node unchanged. Content returns nil for
-// a nil node, including a typed nil, whether that node wraps a value or
-// is one.
+// Content looks through the nodes that wrap a value and returns the value
+// behind a document, an anchor, a tag, or the `?` of an explicit key. It
+// returns any other node unchanged. Content returns nil for a nil node,
+// including a typed nil, whether that node wraps a value or is one.
 func Content(node ast.Node) ast.Node {
 	for !IsNil(node) {
 		switch n := node.(type) {
@@ -76,8 +75,8 @@ func IsNil(node ast.Node) bool {
 	return nilness.IsNil(node)
 }
 
-// HasContent reports whether node holds a YAML value. It returns false
-// for a nil node, including a typed nil, and for a comment group or a
+// HasContent reports whether node holds a YAML value. It returns false for
+// a nil node, including a typed nil, and for a comment group or a
 // directive. Those are the bodies of an empty document, a document of
 // comments alone, and a document of a %YAML directive alone. It also
 // returns false for a scalar that holds the placeholder token of
@@ -102,9 +101,9 @@ func HasContent(node ast.Node) bool {
 }
 
 // Parent names what holds a node in a tree: the mapping entry whose value
-// is the node, or the sequence that holds the node as an element. The
-// zero Parent holds the root of a document, the key of an entry, and any
-// node whose place in the tree the caller does not know.
+// is the node, or the sequence that holds the node as an element. The zero
+// Parent holds the root of a document, the key of an entry, and any node
+// whose place in the tree the caller does not know.
 type Parent struct {
 	// The entry whose value is the node, or nil.
 	Entry *ast.MappingValueNode
@@ -117,19 +116,19 @@ type Parent struct {
 // PathToken returns the token that a path to node points at, where in
 // holds node. A scalar is its own token, and so is an alias, whatever its
 // anchor holds. A value that holds a tag alone, as in "a: !!null", points
-// at its tag. A mapping or a sequence points at the token that
-// introduces it, under the anchors and tags on node. The first of these
-// rules that fits the node gives that token.
+// at its tag. A mapping or a sequence points at the token that introduces
+// it, under the anchors and tags on node. The first of these rules that
+// fits the node gives that token.
 //
 //   - The value of a mapping entry points at the key of the entry, as
 //     [KeyToken] gives it, whether the value is in block or flow style.
 //   - An element of a block sequence points at its "-".
-//   - A flow mapping or a flow sequence points at its own "{" or "[".
-//     One at the root of a document does, and so does an element of a
-//     flow sequence or the key of an entry.
-//   - A block mapping or a block sequence points at the token that
-//     starts its content, which is its first key or its first element.
-//     One at the root of a document does.
+//   - A flow mapping or a flow sequence points at its own "{" or "[". One
+//     at the root of a document does, and so does an element of a flow
+//     sequence or the key of an entry.
+//   - A block mapping or a block sequence points at the token that starts
+//     its content, which is its first key or its first element. One at the
+//     root of a document does.
 //
 // An entry without a key does not introduce a token, so PathToken handles
 // its value as it handles a value outside an entry. PathToken returns nil
@@ -165,10 +164,10 @@ func PathToken(node ast.Node, in Parent) *token.Token {
 	return firstToken(node)
 }
 
-// KeyToken returns the token that a path to the key of entry points at,
-// as a path that ends in a `~` selector resolves it. It leaves out the
-// `?` of an explicit key, and looks through the anchors and tags on the
-// key. It returns nil for a nil entry and for an entry without a key.
+// KeyToken returns the token that a path to the key of entry points at, as
+// a path that ends in a `~` selector resolves it. It leaves out the `?` of
+// an explicit key, and looks through the anchors and tags on the key. It
+// returns nil for a nil entry and for an entry without a key.
 func KeyToken(entry *ast.MappingValueNode) *token.Token {
 	if entry == nil || Content(entry.Key) == nil {
 		return nil
@@ -182,9 +181,9 @@ func KeyToken(entry *ast.MappingValueNode) *token.Token {
 	return PathToken(key, Parent{})
 }
 
-// unwrapped returns the node under the anchors and tags on node. It
-// stops at an alias, which is a token of its own. It does not look
-// through a document or the `?` of an explicit key, but [Content] does.
+// unwrapped returns the node under the anchors and tags on node. It stops
+// at an alias, which is a token of its own. It does not look through a
+// document or the `?` of an explicit key, but [Content] does.
 func unwrapped(node ast.Node) ast.Node {
 	for !IsNil(node) {
 		switch n := node.(type) {
@@ -211,10 +210,10 @@ func flowStart(flow bool, start *token.Token, kind token.Type) *token.Token {
 	return start
 }
 
-// entryToken returns the "-" of element index of seq, or nil when seq
-// does not write one for it. The parser does not give a flow sequence a
-// token for its first element, and it gives the "," for each later one. A
-// tree built by hand might not hold any entries.
+// entryToken returns the "-" of element index of seq, or nil when seq does
+// not write one for it. The parser does not give a flow sequence a token
+// for its first element, and it gives the "," for each later one. A tree
+// built by hand might not hold any entries.
 func entryToken(seq *ast.SequenceNode, index int) *token.Token {
 	if seq == nil || index < 0 || index >= len(seq.Entries) {
 		return nil
@@ -298,9 +297,9 @@ func unwritten(node ast.Node, tag *token.Token) bool {
 
 // Inspect calls f for node and for each node below it, in the order that
 // [ast.Walk] visits them. That order puts a node before the nodes that it
-// holds and the comment group of a node before its children. It goes
-// below a node only when f returns true for it. It skips a nil node,
-// including a typed nil, and everything below one.
+// holds and the comment group of a node before its children. It goes below
+// a node only when f returns true for it. It skips a nil node, including a
+// typed nil, and everything below one.
 func Inspect(node ast.Node, f func(ast.Node) bool) {
 	ast.Walk(inspector(f), node)
 }
@@ -397,17 +396,16 @@ func (e Extent) Holds(off int) bool {
 	return e.OK && e.Lo <= off && off <= e.Hi
 }
 
-// ExtentOf returns the offsets of the first and the last token under
-// node, as [Bounds] finds them. With comments unset, it leaves out the
-// comments, as [StartToken] does. A comment group counts its first
-// token.
+// ExtentOf returns the offsets of the first and the last token under node,
+// as [Bounds] finds them. With comments unset, it leaves out the comments,
+// as [StartToken] does. A comment group counts its first token.
 func ExtentOf(node ast.Node, comments bool) Extent {
 	return Extent{}.of(node, comments)
 }
 
 // of returns e widened to hold the tokens under node, as [ExtentOf]
-// describes. It reads the nodes that [ast.Walk] reaches, in its own
-// switch rather than through a visitor, so it does not allocate.
+// describes. It reads the nodes that [ast.Walk] reaches, in its own switch
+// rather than through a visitor, so it does not allocate.
 func (e Extent) of(node ast.Node, comments bool) Extent {
 	if IsNil(node) {
 		return e
@@ -537,9 +535,9 @@ func StartToken(node ast.Node) *token.Token {
 // Tokens returns the tokens under node that carry a position, comments
 // left out, in the order that [Inspect] visits their nodes. It counts the
 // token that closes a flow collection and the "-" of each block sequence
-// element, as [Bounds] does. The order is not the order of their
-// offsets, because the token that closes a collection comes before the
-// tokens of its entries.
+// element, as [Bounds] does. The order is not the order of their offsets,
+// because the token that closes a collection comes before the tokens of
+// its entries.
 func Tokens(node ast.Node) token.Tokens {
 	var tks token.Tokens
 
@@ -581,12 +579,12 @@ func Tokens(node ast.Node) token.Tokens {
 // when n does not hold the comment of a colon.
 //
 // The parser gives the line comment of the ":" of an implicit block key
-// whose value starts on a later line to a node of the value, as in
-// "a: # c\n  b". That comment belongs to the line of the key, and the
-// lines of the value do not hold it. It comes first in the group of the
-// node that holds it, and it stands on the line of the ":" above the token
-// of the node. A block scalar that holds that comment does not hold
-// another one, and its value holds the comments of the block scalar.
+// whose value starts on a later line to a node of the value, as in "a: #
+// c\n  b". That comment belongs to the line of the key, and the lines of
+// the value do not hold it. It comes first in the group of the node that
+// holds it, and it stands on the line of the ":" above the token of the
+// node. A block scalar that holds that comment does not hold another one,
+// and its value holds the comments of the block scalar.
 //
 // The comments of n are those of the group that [yamlparse.ValueComment]
 // gives n, with the comments that the parser moved off a value.
@@ -653,11 +651,11 @@ func CommentToken(n ast.Node) *token.Token {
 // tokens that [BoundsFinder.Add] gets, all of them when several share the
 // offset.
 //
-// A caller that knows the bounds of a node hands them to Add in place of
-// a walk below that node. The first token at each bound is then the one
-// that Bounds puts first, when the caller hands the nodes and the tokens
-// over in the order that [Inspect] visits them. The zero BoundsFinder
-// does not hold a token.
+// A caller that knows the bounds of a node hands them to Add in place of a
+// walk below that node. The first token at each bound is then the one that
+// Bounds puts first, when the caller hands the nodes and the tokens over
+// in the order that [Inspect] visits them. The zero BoundsFinder does not
+// hold a token.
 type BoundsFinder struct {
 	// The comment group of the node that Visit got last, when that group
 	// starts with the comment of the colon above the node, as
@@ -670,19 +668,19 @@ type BoundsFinder struct {
 	skipComments bool
 }
 
-// Visit widens the bounds to the tokens that node itself holds, and not
-// to those of the nodes below it. It reports whether a walk goes below
-// node, so a caller can pass it to [Inspect] as the function. The
-// argument node must not be nil.
+// Visit widens the bounds to the tokens that node itself holds, and not to
+// those of the nodes below it. It reports whether a walk goes below node,
+// so a caller can pass it to [Inspect] as the function. The argument node
+// must not be nil.
 func (b *BoundsFinder) Visit(node ast.Node) bool {
 	if node.Type() == ast.CommentType {
 		if b.skipComments {
 			return false
 		}
 
-		// The comment of the colon above a node stands on the line of
-		// the key, outside the node, so the group of the node counts the
-		// token that [CommentToken] gives.
+		// The comment of the colon above a node stands on the line of the
+		// key, outside the node, so the group of the node counts the token
+		// that [CommentToken] gives.
 		if group, ok := node.(*ast.CommentGroupNode); ok && group == b.colonGroup {
 			b.colonGroup = nil
 			b.Add(b.colonToken)
@@ -720,9 +718,9 @@ func (b *BoundsFinder) Visit(node ast.Node) bool {
 	return true
 }
 
-// Add widens the bounds to tk, or adds tk to the tokens at a bound that
-// it shares the offset of. A nil token, or one without a position, does
-// not change the bounds.
+// Add widens the bounds to tk, or adds tk to the tokens at a bound that it
+// shares the offset of. A nil token, or one without a position, does not
+// change the bounds.
 func (b *BoundsFinder) Add(tk *token.Token) {
 	if tk == nil || tk.Position == nil {
 		return
@@ -746,15 +744,15 @@ func (b *BoundsFinder) Add(tk *token.Token) {
 }
 
 // Bounds returns the tokens with the lowest and the highest offset that
-// the finder has recorded, as [Bounds] returns them. Both are nil when
-// the finder does not hold a token.
+// the finder has recorded, as [Bounds] returns them. Both are nil when the
+// finder does not hold a token.
 func (b *BoundsFinder) Bounds() (token.Tokens, token.Tokens) {
 	return b.first, b.last
 }
 
-// IsMergeKey reports whether key is a `<<` merge key. It looks through
-// the `?` indicator, anchors, and tags. A nil key, including a typed nil,
-// is not a merge key.
+// IsMergeKey reports whether key is a `<<` merge key. It looks through the
+// `?` indicator, anchors, and tags. A nil key, including a typed nil, is
+// not a merge key.
 func IsMergeKey(key ast.Node) bool {
 	_, ok := Content(key).(*ast.MergeKeyNode)
 
@@ -889,8 +887,8 @@ func ScalarText(node ast.Node) (string, bool) {
 }
 
 // IsScalar reports whether node is any node but a mapping, a sequence, or
-// nil. A node that wraps another, such as an anchor or a tag, counts as
-// a scalar whatever it holds.
+// nil. A node that wraps another, such as an anchor or a tag, counts as a
+// scalar whatever it holds.
 func IsScalar(node ast.Node) bool {
 	switch node.(type) {
 	case nil, *ast.MappingNode, *ast.SequenceNode:

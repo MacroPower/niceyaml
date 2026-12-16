@@ -56,8 +56,8 @@ func TestNode_SetKey(t *testing.T) {
 			err:       `test.yaml:11:5: $.m: cafe.jacobcolvin.com/v1 renames $.m.x to "k", which changes the keys of a merge through a merge key that merges a mapping with a merge key of its own, and cafe does not change the keys of such a merge`,
 		},
 		"rename to a key that a chain of 10 merges brings in": {
-			// The merge check reads the mapping whatever share of its reads
-			// the aliases make.
+			// The merge check reads the mapping whatever share of its
+			// reads the aliases make.
 			before:    chain(10),
 			unlimited: true,
 			path:      paths.MustParse("$.m.x"),
@@ -92,8 +92,8 @@ func TestNode_SetKey(t *testing.T) {
 			want:   stringtest.LinesLF("spec:", "  'price': 45"),
 		},
 		"key that needs quotes before a tab before its colon": {
-			// Go-yaml's lexer refuses the ":" after the tab after the quoted
-			// key. The check reads the text as YAML does.
+			// Go-yaml's lexer refuses the ":" after the tab after the
+			// quoted key. The check reads the text as YAML does.
 			before: "x\t: 1\nb: 2\n",
 			path:   paths.Doc().Child("x"),
 			key:    "1",
@@ -185,15 +185,17 @@ func TestNode_SetKey(t *testing.T) {
 			err:    `test.yaml:2:1: $.z~: cafe.jacobcolvin.com/v1 renames "z" to "a", which already exists`,
 		},
 		"rename of a key that the text spells and the decode reads": {
-			// The text holds the key already, so the rename leaves the text.
+			// The text holds the key already, so the rename leaves the
+			// text.
 			before: stringtest.LinesLF("m:", `  "16": 10`, "  x: 1"),
 			path:   paths.MustParse("$.m.16"),
 			key:    "16",
 			want:   stringtest.LinesLF("m:", `  "16": 10`, "  x: 1"),
 		},
 		"rename to a key that a merge key brings in through an alias key of a reference document": {
-			// The reference document decides which names m reads, so the rename
-			// fails whatever the alias key *x of the reference document reads.
+			// The reference document decides which names m reads, so the
+			// rename fails whatever the alias key *x of the reference
+			// document reads.
 			before: "x: &x d\nm: {<<: *r, q: 2}\n",
 			ref:    "r: &r {*x : 1}\nx: &x k\n",
 			path:   paths.MustParse("$.m.q"),
@@ -202,8 +204,8 @@ func TestNode_SetKey(t *testing.T) {
 				`a reference document, which decides which names $.m reads`,
 		},
 		"rename in a merge source to a key that the merging mapping holds after its merge key": {
-			// The own entry c of m wins over the c that the merge key brings
-			// in, before the rename and after it.
+			// The own entry c of m wins over the c that the merge key
+			// brings in, before the rename and after it.
 			before: "s: &s {z: 1}\nm: {<<: *s, c: 2}\n",
 			path:   paths.MustParse("$.s.z"),
 			key:    "c",
@@ -238,17 +240,18 @@ func TestNode_SetKey(t *testing.T) {
 				"merge through a merge key that merges a mapping written in place",
 		},
 		"rename of an explicit key before a merge key that merges a mapping written in place": {
-			// Control: the rename meets the explicit key and the merge at the
-			// step that looks r1 up in m, and the explicit key comes first in
-			// the text.
+			// Control: the rename meets the explicit key and the merge at
+			// the step that looks r1 up in m, and the explicit key comes
+			// first in the text.
 			before: stringtest.LinesLF("m:", "  ? r1", "  : 2", "  <<: {b: 1}"),
 			path:   paths.MustParse("$.m.r1"),
 			key:    "x",
 			err: `test.yaml:2:3: $.m.r1: cafe.jacobcolvin.com/v1 renames $.m.r1 to "x", which reaches an entry ` +
 				"with an explicit key",
 		}, "rename to a key with a byte that is not UTF-8 that go-yaml's encoder writes in double quotes": {
-			// The encoder refuses the key, so the key takes the double quotes
-			// that keep the byte as it is, and the check of the text names it.
+			// The encoder refuses the key, so the key takes the double
+			// quotes that keep the byte as it is, and the check of the
+			// text names it.
 			before: "a: 1\n",
 			path:   paths.Doc().Child("a"),
 			key:    "x: \xff",
@@ -285,8 +288,9 @@ func TestNode_SetKey(t *testing.T) {
 				return n.SetKey(tc.key)
 			})
 
-			// An error of the table is a problem of the rename that the user
-			// asks for, unless go-yaml refuses the text of the rename.
+			// An error of the table is a problem of the rename that the
+			// user asks for, unless go-yaml refuses the text of the
+			// rename.
 			if tc.err != "" && !tc.engine {
 				require.NotErrorIs(t, err, edit.ErrEngine)
 			}
@@ -356,7 +360,8 @@ func TestNode_SetKey_Typed(t *testing.T) {
 		err    string
 		opts   []edit.Option
 		// The construct and the fix of an error that matches
-		// edit.ErrUnsupported, and whether the error matches edit.ErrEngine.
+		// edit.ErrUnsupported, and whether the error matches
+		// edit.ErrEngine.
 		construct edit.Construct
 		fix       string
 		engine    bool
@@ -507,8 +512,8 @@ func TestNode_SetKey_Typed(t *testing.T) {
 			err:       "renames $.a to .nan, which writes the key .nan",
 		},
 		"int as the first key under a tag": {
-			// The tag on the mapping does not type its first key, so the key
-			// reads as an int.
+			// The tag on the mapping does not type its first key, so the
+			// key reads as an int.
 			before: "a: !t\n  b: 1\n  c: 2\n",
 			fn:     at("$.a.b", func(_ context.Context, n *edit.Node) error { return n.SetKey(16) }),
 			want:   "a: !t\n  16: 1\n  c: 2\n",
@@ -547,8 +552,8 @@ func TestNode_SetKey_Typed(t *testing.T) {
 			want: "a: !t\n  9: 1\n  b: 1\n",
 		},
 		"float with an exponent": {
-			// The encoder writes the key as 1.0e+30, which reads back as the
-			// float, and a decode into a string key reads it as 1e+30.
+			// The encoder writes the key as 1.0e+30, which reads back as
+			// the float, and a decode into a string key reads it as 1e+30.
 			before:    "a: 1\n",
 			fn:        at("$.a", func(_ context.Context, n *edit.Node) error { return n.SetKey(1e30) }),
 			construct: edit.ConstructKeyText,
@@ -624,9 +629,9 @@ func TestNode_Remove(t *testing.T) {
 			want:   "k:\t[]\n",
 		},
 		"last entry of an anchored mapping with a tab after its anchor": {
-			// Go-yaml's lexer reads a tab after an anchor into its name, so
-			// the "{}" takes a space after the anchor, and the tab stays after
-			// it.
+			// Go-yaml's lexer reads a tab after an anchor into its name,
+			// so the "{}" takes a space after the anchor, and the tab
+			// stays after it.
 			before: stringtest.LinesLF("a: &x\t", "  y: 1", "b: *x"),
 			path:   paths.MustParse("$.a.y"),
 			want:   stringtest.LinesLF("a: &x {}\t", "b: *x"),
@@ -655,16 +660,17 @@ func TestNode_Remove(t *testing.T) {
 			want:   "a: !t x\n",
 		},
 		"entry of the value of a merge key that an alias of an explicit key reads": {
-			// The step of r3 meets the explicit key and the value of the merge
-			// key through the alias, and the merge key comes first in the text.
+			// The step of r3 meets the explicit key and the value of the
+			// merge key through the alias, and the merge key comes first
+			// in the text.
 			before: stringtest.LinesLF("<<: &x0 {b: 2}", "? r3", ": *x0"),
 			path:   paths.MustParse("$.r3.b"),
 			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 removes $.r3.b, which goes through a merge key whose value has an anchor",
 		},
 		"entry before a merge list of a mapping and of the merge value inside it": {
-			// The decoder does not find an anchor inside the value of a merge
-			// key, but the check reads x1 as the decode does, so p reads the d
-			// that both merge values bring in.
+			// The decoder does not find an anchor inside the value of a
+			// merge key, but the check reads x1 as the decode does, so p
+			// reads the d that both merge values bring in.
 			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {d: q}", "p:", "  <<: [*x0, *x1]", "  d: null"),
 			path:   paths.MustParse("$.p.d"),
 			err:    "test.yaml:4:3: $.p: cafe.jacobcolvin.com/v1 removes $.p.d, which changes the keys of a merge through a merge key that merges a sequence of aliases, and cafe does not change the keys of such a merge",
@@ -720,8 +726,9 @@ func TestNode_Remove(t *testing.T) {
 			value:  map[string]any{"r1": []any{"w\n\n"}},
 		},
 		"entry before a blank line that a block scalar above it would hold": {
-			// The line of spaces holds more spaces than the lines of a, so the
-			// parser would read it as a line of a. It stays as an empty line.
+			// The line of spaces holds more spaces than the lines of a, so
+			// the parser would read it as a line of a. It stays as an
+			// empty line.
 			before: stringtest.LinesLF("a: |", "  x", "b: 1", "   ", "c: 2"),
 			path:   paths.Doc().Child("b"),
 			want:   stringtest.LinesLF("a: |", "  x", "", "c: 2"),
@@ -734,9 +741,9 @@ func TestNode_Remove(t *testing.T) {
 			value:  map[string]any{"a": "  x\n\n"},
 		},
 		"item between a scalar and its deeper line, before another document": {
-			// Go-yaml's lexer and the tokenizer give the text the same tokens.
-			// The lexer places them so that go-yaml's parser refuses the text
-			// with the document after it.
+			// Go-yaml's lexer and the tokenizer give the text the same
+			// tokens. The lexer places them so that go-yaml's parser
+			// refuses the text with the document after it.
 			before: stringtest.LinesLF("- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[1]"),
 			err: "test.yaml:1:3: $[0]: the parser of niceyaml refuses the edited text without its comments: " +
@@ -745,8 +752,8 @@ func TestNode_Remove(t *testing.T) {
 		},
 		"item between a scalar and its deeper line, after a double-quoted scalar and a tab": {
 			// The tab after the closing quote does not move the tokens of
-			// go-yaml's lexer, so the check parses them as it parses the text
-			// without the tab.
+			// go-yaml's lexer, so the check parses them as it parses the
+			// text without the tab.
 			before: stringtest.LinesLF("- \"q\"\t", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
 			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
@@ -754,8 +761,8 @@ func TestNode_Remove(t *testing.T) {
 			engine: true,
 		},
 		"item between a scalar and its deeper line, after a double-quoted scalar with a tab before its closing quote": {
-			// The lexer skips no rune after the scalar, so the check parses its
-			// tokens.
+			// The lexer skips no rune after the scalar, so the check
+			// parses its tokens.
 			before: stringtest.LinesLF("- \"x\t\"", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
 			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
@@ -763,8 +770,8 @@ func TestNode_Remove(t *testing.T) {
 			engine: true,
 		},
 		"item between a scalar and its deeper line, after a double-quoted scalar with a tab and a space": {
-			// The lexer skips the space after the scalar, which keeps the line
-			// break, so the check parses its tokens.
+			// The lexer skips the space after the scalar, which keeps the
+			// line break, so the check parses its tokens.
 			before: stringtest.LinesLF("- \"q\ty\" ", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
 			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
@@ -772,8 +779,9 @@ func TestNode_Remove(t *testing.T) {
 			engine: true,
 		},
 		"item between a scalar and its deeper line, after a key below a tag": {
-			// Go-yaml's lexer reads the key 0x10 as a string, but it places
-			// each token as the tokenizer does, so the check parses its tokens.
+			// Go-yaml's lexer reads the key 0x10 as a string, but it
+			// places each token as the tokenizer does, so the check parses
+			// its tokens.
 			before: stringtest.LinesLF("- !t", "  0x10: 1", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
 			err: "test.yaml:3:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
@@ -781,8 +789,8 @@ func TestNode_Remove(t *testing.T) {
 			engine: true,
 		},
 		"item between a scalar and its deeper line, after a double-quoted scalar with a tab and a CRLF": {
-			// The lexer skips the "\r" of the CRLF after the scalar and reads
-			// its "\n", so the check parses its tokens.
+			// The lexer skips the "\r" of the CRLF after the scalar and
+			// reads its "\n", so the check parses its tokens.
 			before: stringtest.LinesCRLF("- \"q\ty\"", "- y", "  - x", "- z", "---", "b: 1"),
 			path:   paths.MustParse("$[2]"),
 			err: "test.yaml:2:3: $[1]: the parser of niceyaml refuses the edited text without its comments: " +
@@ -805,7 +813,8 @@ func TestNode_Remove(t *testing.T) {
 			),
 		},
 		"last entry of the root before a comment line": {
-			// The comment line stays below the "{}" that the removal leaves.
+			// The comment line stays below the "{}" that the removal
+			// leaves.
 			before: stringtest.LinesLF("a: 1", "# tail"),
 			path:   paths.Doc().Child("a"),
 			want:   stringtest.LinesLF("{}", "# tail"),
@@ -1368,8 +1377,8 @@ func TestNode_Remove(t *testing.T) {
 			err:    "test.yaml:5:4: $.b: cafe.jacobcolvin.com/v1 removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"inner anchor of a copy after an earlier copy of that anchor": {
-			// Probe finding #22 of verify 12. The removal takes &f, which *f at k2
-			// reads.
+			// Probe finding #22 of verify 12. The removal takes &f, which
+			// *f at k2 reads.
 			before: stringtest.LinesLF("k1: &g [&f 6]", "k2: *f", "k4: *g"),
 			path:   paths.Doc().Child("k1"),
 			err:    "test.yaml:2:5: $.k2: cafe.jacobcolvin.com/v1 removes $.k1, which holds the anchor &f that this alias reads, and cafe does not write a copy of a value at its alias",
@@ -1644,8 +1653,8 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 		details []string
 	}{
 		// The Set fails before it writes the value, at the value that it
-		// replaces, so the detail that names the Set says "from this value"
-		// (P74).
+		// replaces, so the detail that names the Set says "from this
+		// value" (P74).
 		"set of a key that go-yaml's encoder writes as a collection key": {
 			before: "a: 1\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
@@ -1656,9 +1665,9 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 		},
 		"move whose text the parser of niceyaml refuses": {
 			// The engine wrote the text that the parser refuses, so the
-			// document is not at fault for the refusal. The parser compares
-			// a quoted key and the merge key by their text, so it refuses the
-			// quoted key "<<" beside the merge key.
+			// document is not at fault for the refusal. The parser
+			// compares a quoted key and the merge key by their text, so it
+			// refuses the quoted key "<<" beside the merge key.
 			before: stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
 			fn: func(_ context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.r2")).Move(paths.MustParse("$.<<.y"))
@@ -1699,8 +1708,8 @@ func TestDoc_Apply_EngineProblem(t *testing.T) {
 func TestNode_Remove_Empty(t *testing.T) {
 	t.Parallel()
 
-	// A Remove at the root of an empty document fails as at any root, and a
-	// Remove below it leaves the text as it is.
+	// A Remove at the root of an empty document fails as at any root, and
+	// a Remove below it leaves the text as it is.
 	tcs := map[string]struct {
 		path paths.Path
 		err  string
@@ -1732,8 +1741,8 @@ func TestNode_Remove_Empty(t *testing.T) {
 func TestNode_SetKey_Empty(t *testing.T) {
 	t.Parallel()
 
-	// A SetKey at the root of an empty document fails as at any root, and a
-	// SetKey below it leaves the text as it is.
+	// A SetKey at the root of an empty document fails as at any root, and
+	// a SetKey below it leaves the text as it is.
 	tcs := map[string]struct {
 		path paths.Path
 		err  string

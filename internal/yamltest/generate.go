@@ -13,11 +13,10 @@ func GenerateYAML(lines int) string {
 	return GenerateLines(lines, "key_%[1]d: value_%[1]d")
 }
 
-// GenerateLines creates content with the given number of lines. It
-// formats each line with format and the index of the line, counted from
-// 0, as the one argument. For example, three lines of "k%d: v" are
-// "k0: v", "k1: v", and "k2: v". A count of zero or less yields the empty
-// string.
+// GenerateLines creates content with the given number of lines. It formats
+// each line with format and the index of the line, counted from 0, as the
+// one argument. For example, three lines of "k%d: v" are "k0: v", "k1: v",
+// and "k2: v". A count of zero or less yields the empty string.
 func GenerateLines(lines int, format string) string {
 	var sb strings.Builder
 
@@ -154,9 +153,9 @@ func AliasKey(key string, level int) string {
 	return fmt.Sprintf("%s:\n  ? *l%d\n  : v\n", key, level)
 }
 
-// SchemaDirective returns body under the comment line
-// "# yaml-language-server: $schema=<ref>", which names ref as the schema
-// of the document. An empty body leaves the comment line alone.
+// SchemaDirective returns body under the comment line "#
+// yaml-language-server: $schema=<ref>", which names ref as the schema of
+// the document. An empty body leaves the comment line alone.
 func SchemaDirective(ref, body string) string {
 	return "# yaml-language-server: $schema=" + ref + "\n" + body
 }

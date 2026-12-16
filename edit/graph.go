@@ -50,7 +50,8 @@ type value struct {
 	// The entries of a mapping in the order of the text, merge keys
 	// included, or the items of a sequence.
 	edges []*edge
-	// In the model, the number of the alignment that last paired the value.
+	// In the model, the number of the alignment that last paired the
+	// value.
 	epoch int
 	kind  vkind
 	// In a text graph, whether the alignment keeps the model on another
@@ -65,7 +66,8 @@ type value struct {
 type edge struct {
 	val *value
 	// In a text graph, the entry of the text and the value that holds the
-	// edge. The alignment pairs the edge with the edge of the model in pair.
+	// edge. The alignment pairs the edge with the edge of the model in
+	// pair.
 	entry *ast.MappingValueNode
 	owner *value
 	pair  *edge
@@ -83,8 +85,8 @@ type edge struct {
 	// [paths.Resolver.KeyName] gives it, or "". It names the entry in a
 	// path, and in nothing else.
 	name string
-	// The tag of a collection at the edge, as [graph.placeTag] reads it, or
-	// "".
+	// The tag of a collection at the edge, as [graph.placeTag] reads it,
+	// or "".
 	tag  string
 	seen int
 	// In the model, the number of the last call that renamed the entry or
@@ -104,11 +106,11 @@ type scalar struct {
 	// The value that a decode into any reads, once decoded is true.
 	val any
 	// The node of the text that decodes to the value, or nil. For a
-	// reference, it is the alias under the tags that a decode applies, which
-	// decodes with the reference documents alone.
+	// reference, it is the alias under the tags that a decode applies,
+	// which decodes with the reference documents alone.
 	node ast.Node
-	// The decodes of the scalars that hold no alias, which the graphs of an
-	// Apply share, as [mapkey.Plain.Value] keeps them.
+	// The decodes of the scalars that hold no alias, which the graphs of
+	// an Apply share, as [mapkey.Plain.Value] keeps them.
 	plain *mapkey.Plain
 	// The reader of the keys of the text, which decodes a reference with
 	// the reference documents, as [mapkey.Keys.ValueOf] reads it, or nil.
@@ -198,19 +200,19 @@ type graph struct {
 	// to, as [Doc.enclosedAliases] gives them.
 	enclosed map[*ast.AliasNode]bool
 	root     *value
-	// The value of each node of the text under its anchors, and the edge of
-	// each entry.
+	// The value of each node of the text under its anchors, and the edge
+	// of each entry.
 	values  map[ast.Node]*value
 	entries map[*ast.MappingValueNode]*edge
 	// The tag of the root, as [graph.placeTag] reads it.
 	tag string
 }
 
-// newGraph returns the graph of body, the body of a document whose
-// aliases res reads. The key of each entry comes from keys, a reader of
-// the keys of body. Enclosed holds the aliases of body that lie inside the
-// anchor that each refers to. The maps of the graph start with room for
-// size nodes.
+// newGraph returns the graph of body, the body of a document whose aliases
+// res reads. The key of each entry comes from keys, a reader of the keys
+// of body. Enclosed holds the aliases of body that lie inside the anchor
+// that each refers to. The maps of the graph start with room for size
+// nodes.
 func newGraph(
 	body ast.Node,
 	res *paths.Resolver,
@@ -256,7 +258,8 @@ func (g *graph) value(node ast.Node) *value {
 
 	switch x := node.(type) {
 	case *ast.AliasNode:
-		// A decode reads an alias inside the value of its own anchor as null.
+		// A decode reads an alias inside the value of its own anchor as
+		// null.
 		if g.enclosed[x] {
 			return nullValue()
 		}

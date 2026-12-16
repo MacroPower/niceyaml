@@ -12,9 +12,9 @@ import (
 // BenchmarkUnmarshal_MergeChainMapSlice decodes chains of mappings into
 // MapSlice values. Each mapping of a chain merges the mapping before it
 // and adds a key of its own. So a chain of m mappings holds m*(m+1)/2
-// keys. The decoder writes the items of each merged mapping straight
-// into the MapSlice that merges it. So the time per key stays flat as
-// the chain grows.
+// keys. The decoder writes the items of each merged mapping straight into
+// the MapSlice that merges it. So the time per key stays flat as the chain
+// grows.
 func BenchmarkUnmarshal_MergeChainMapSlice(b *testing.B) {
 	for _, m := range []int{60, 120, 240} {
 		var sb strings.Builder

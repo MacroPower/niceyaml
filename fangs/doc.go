@@ -1,5 +1,5 @@
-// Package fangs provides CLI utilities for applications built with [fang], a
-// Cobra companion library.
+// Package fangs provides CLI utilities for applications built with [fang],
+// a Cobra companion library.
 //
 // # Error Handling
 //
@@ -23,8 +23,8 @@
 // [WithLightDarkStyles] colors the excerpts with one theme on a light
 // terminal and another on a dark one. It reads the background of the
 // terminal behind the error stream. [LightDarkColorSchemeFunc] picks the
-// theme of help output from the background that fang detects, so help
-// and errors can take the same pair of themes:
+// theme of help output from the background that fang detects, so help and
+// errors can take the same pair of themes:
 //
 //	err := fang.Execute(ctx, rootCmd,
 //	    fang.WithErrorHandler(fangs.NewErrorHandler(

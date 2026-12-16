@@ -51,8 +51,8 @@ func edited(t *testing.T, in, from, to string) string {
 	return strings.Replace(in, from, to, 1)
 }
 
-// TestCafeFields checks that gen names each property of the Config
-// schema as the decoder names its key.
+// TestCafeFields checks that gen names each property of the Config schema
+// as the decoder names its key.
 func TestCafeFields(t *testing.T) {
 	t.Parallel()
 
@@ -95,8 +95,8 @@ func TestCafeBrokenConfig(t *testing.T) {
 	), "broken config should fail schema validation")
 
 	// Both bad values also fail the plain decode, so the paths confirm
-	// that the schema rejected each one. The SLA schema admits a string
-	// or null, and the bad string is no null, so the schema reports the
+	// that the schema rejected each one. The SLA schema admits a string or
+	// null, and the bad string is no null, so the schema reports the
 	// pattern the string breaks and nothing for the null.
 	assert.ElementsMatch(t,
 		[]string{"$.spec.sla", "$.spec.hours.days"},
@@ -143,8 +143,8 @@ func TestCafeSLA(t *testing.T) {
 				return
 			}
 
-			// A decode failure inside UnmarshalText binds at the value too,
-			// so the Violation confirms that the schema rejected it.
+			// A decode failure inside UnmarshalText binds at the value
+			// too, so the Violation confirms that the schema rejected it.
 			var violation *schema.Violation
 
 			require.ErrorAs(t, err, &violation)

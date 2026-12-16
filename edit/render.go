@@ -45,8 +45,8 @@ type rendered struct {
 	// collection or a block scalar. A plain or quoted scalar does not have
 	// block lines.
 	block []string
-	// The instances of the constructs that a Set does not write, which
-	// the finder finds in the YAML of the value, first those of the YAML of
+	// The instances of the constructs that a Set does not write, which the
+	// finder finds in the YAML of the value, first those of the YAML of
 	// its marshalers and then those of the text of the encode, as
 	// [Doc.valueInstances] gives them.
 	refused []instance
@@ -82,26 +82,26 @@ type renderedHeader struct {
 // ms. The encode refuses a value whose aliases expand past the alias limit
 // when aliasLimit is true, as [encoder.WithAliasLimit] describes. A block
 // collection indents by step, and a block sequence under a key indents its
-// "-" by step when seqIndent is true. The flow text and the
-// value of the model come from the same encode. Each Go string of the flow
-// text takes the text that go-yaml's flow encoder writes for that string
-// alone, as [Doc.flowRun] describes. Each other scalar keeps the text of
-// the encode, such as the plain timestamp of a [time.Time]. The model holds
-// the value that go-yaml's encoder meant, as the node of the encode holds
-// it, and the text holds what the parse of niceyaml of the encoded text
-// reads. When the two differ, render returns an error that matches
-// errEncoder. So does a refusal of the encoded text by the tokenizer or the
-// parser of niceyaml, which the message names as [refuser] names it. So
-// does a byte order mark there, as [Doc.valueMisread] finds it. So do line
-// breaks of both kinds in the encoded text where the YAML of no
-// marshaler of v holds both. The encoder wrote them then, as it writes the
-// header of a block scalar of "\r\n" lines with a "\n". After those
-// checks, the finder reads the text, and the rendered value holds the
-// instances that it finds. A failed check leaves the instances that the
-// finder found in the YAML of the marshalers of v, because a construct
-// there can fail the encode. The encoder refuses an alias whose anchor the
-// YAML lacks, for example. A panic of a marshaler of v or of go-yaml's
-// encoder goes on as it is, as [encode] lets it.
+// "-" by step when seqIndent is true. The flow text and the value of the
+// model come from the same encode. Each Go string of the flow text takes
+// the text that go-yaml's flow encoder writes for that string alone, as
+// [Doc.flowRun] describes. Each other scalar keeps the text of the encode,
+// such as the plain timestamp of a [time.Time]. The model holds the value
+// that go-yaml's encoder meant, as the node of the encode holds it, and
+// the text holds what the parse of niceyaml of the encoded text reads.
+// When the two differ, render returns an error that matches errEncoder. So
+// does a refusal of the encoded text by the tokenizer or the parser of
+// niceyaml, which the message names as [refuser] names it. So does a byte
+// order mark there, as [Doc.valueMisread] finds it. So do line breaks of
+// both kinds in the encoded text where the YAML of no marshaler of v holds
+// both. The encoder wrote them then, as it writes the header of a block
+// scalar of "\r\n" lines with a "\n". After those checks, the finder reads
+// the text, and the rendered value holds the instances that it finds. A
+// failed check leaves the instances that the finder found in the YAML of
+// the marshalers of v, because a construct there can fail the encode. The
+// encoder refuses an alias whose anchor the YAML lacks, for example. A
+// panic of a marshaler of v or of go-yaml's encoder goes on as it is, as
+// [encode] lets it.
 //
 // The value goes in flow style from the depth fd on, as [flowDepth]
 // describes. The block lines then end with the flow text of the value at
@@ -217,8 +217,8 @@ const noFlow flowDepth = -1
 // flowFrom writes the value at depth in r, the text of body, the parse of
 // an encode in enc, in flow style. Depth counts the collections above that
 // value, as [flowDepth] describes. The value at depth 0 is r itself, which
-// then has no block lines. Otherwise the block lines end on the line of the
-// key or the "-" of the value, with its flow text after the ":" or the
+// then has no block lines. Otherwise the block lines end on the line of
+// the key or the "-" of the value, with its flow text after the ":" or the
 // "-".
 func (r *rendered) flowFrom(enc *Doc, body ast.Node, depth int) {
 	if depth == 0 {
@@ -353,11 +353,12 @@ type valueCheck struct {
 	// The references that hold the value that the walk reads, each as its
 	// type, its address, and its length.
 	open map[[3]any]bool
-	// The values on the way whose marshalers return the value that the walk
-	// reads, in order.
+	// The values on the way whose marshalers return the value that the
+	// walk reads, in order.
 	marshaling []reflect.Value
 	// The instances of the constructs that a Set does not write, which the
-	// finder finds in the YAML of each marshaler, in the order of the walk.
+	// finder finds in the YAML of each marshaler, in the order of the
+	// walk.
 	refused []instance
 	// The options of the encode, with which the walk asks for the node of
 	// a key of a map or of a go-yaml MapItem.
@@ -376,20 +377,19 @@ type valueCheck struct {
 // calls it, and reads what it returns instead. The encoder calls it again,
 // so each such method or function runs twice. The encoder gives the types
 // of AST node that can hold a mapping, and the node of a literal or folded
-// block, a marshaler of its own, ahead of their MarshalYAML method. At such
-// a node, the check reads the YAML of that marshaler, which writes a space
-// after each alias that is a key and keeps the line breaks at the end of
-// each block.
-// The encoder alone calls a MarshalText method. Under the JSON marshalers
-// of opts, the check calls the MarshalJSON method of a value and reads the
-// value that the encoder decodes from that JSON, as it reads the value of
-// a MarshalYAML method.
+// block, a marshaler of its own, ahead of their MarshalYAML method. At
+// such a node, the check reads the YAML of that marshaler, which writes a
+// space after each alias that is a key and keeps the line breaks at the
+// end of each block. The encoder alone calls a MarshalText method. Under
+// the JSON marshalers of opts, the check calls the MarshalJSON method of a
+// value and reads the value that the encoder decodes from that JSON, as it
+// reads the value of a MarshalYAML method.
 //
 // A value that holds itself through a map, a slice, or a pointer returns
 // errSelfReference. Go-yaml's encoder writes the value of each reference
 // again at each place. Such a value thus has no end, and the encoder
-// overflows the stack. Each reference counts as its type, its address,
-// and its length, so a slice is the same reference as a slice of the same
+// overflows the stack. Each reference counts as its type, its address, and
+// its length, so a slice is the same reference as a slice of the same
 // elements. Two places can hold one reference without a cycle. A value
 // whose marshaler returns a value that holds it returns errSelfReference
 // too. So does a marshaler that returns a value equal to one that a
@@ -400,8 +400,8 @@ type valueCheck struct {
 //
 // The YAML that a marshaler writes, as MarshalYAML of
 // [yaml.BytesMarshaler] does, must be a value of YAML that the encoder
-// reads, as [marshaledYAML] checks. The check returns the instances that the
-// finder finds in that YAML, as marshaledYAML finds them.
+// reads, as [marshaledYAML] checks. The check returns the instances that
+// the finder finds in that YAML, as marshaledYAML finds them.
 func checkValue(ctx context.Context, v any, opts []encoder.Option) ([]instance, error) {
 	c := &valueCheck{ctx: ctx, marshalers: hook.Marshalers(opts), opts: opts, open: make(map[[3]any]bool)}
 
@@ -519,15 +519,15 @@ func (c *valueCheck) walk(v reflect.Value) error {
 // key returns the problem of k, a key of a map or the Key of a go-yaml
 // MapItem of the value, when go-yaml's encoder writes k as a key that a
 // decode does not read back as k, under the marshalers of the encode. The
-// encoder writes both by one rule. The encoder writes a key whose
-// node is a bare collection, such as an array, a struct, or a go-yaml
-// MapItem, as an explicit collection key. The check asks the encoder for
-// the node of k alone, as the encoder asks for it before it writes the
-// key, and the problem matches errScalarKind. When the encode of k fails,
-// such as with an error of the MarshalYAML method of k, key returns no
-// problem, because the encode of the value then fails with that error. A
-// panic of the encode of k returns no problem, because the encode of the
-// value then panics.
+// encoder writes both by one rule. The encoder writes a key whose node is
+// a bare collection, such as an array, a struct, or a go-yaml MapItem, as
+// an explicit collection key. The check asks the encoder for the node of k
+// alone, as the encoder asks for it before it writes the key, and the
+// problem matches errScalarKind. When the encode of k fails, such as with
+// an error of the MarshalYAML method of k, key returns no problem, because
+// the encode of the value then fails with that error. A panic of the
+// encode of k returns no problem, because the encode of the value then
+// panics.
 func (c *valueCheck) key(k reflect.Value) (err error) {
 	if !k.CanInterface() {
 		return nil
@@ -627,8 +627,8 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 
 // marshaledYAML returns the problem of doc, the YAML that the marshaler of
 // v writes, as [marshaledYAML] gives it, with the error of the marshaler.
-// Name names the marshaler, as in "MarshalYAML method". The walk keeps
-// the instances that the finder finds in doc.
+// Name names the marshaler, as in "MarshalYAML method". The walk keeps the
+// instances that the finder finds in doc.
 func (c *valueCheck) marshaledYAML(v reflect.Value, name string, doc []byte, err error) error {
 	refused, err := marshaledYAML(v, name, doc, err)
 	c.refused = append(c.refused, refused...)
@@ -685,17 +685,17 @@ func readsAs(node ast.Node, text string) bool {
 // readsBack returns an error that matches errEncoder when go-yaml's
 // decoder refuses body, the parse of niceyaml of the text of an encode, or
 // when body reads a value of another kind than meant holds at its place.
-// Meant is the node that go-yaml's encoder made. The decoder refuses an alias
-// inside its own anchor, as in "&a !!str *a", whose value has no end.
-// The error names the first scalar of meant that the parse reads so, by
-// the type of its node and its text. For a scalar of the YAML of a
+// Meant is the node that go-yaml's encoder made. The decoder refuses an
+// alias inside its own anchor, as in "&a !!str *a", whose value has no
+// end. The error names the first scalar of meant that the parse reads so,
+// by the type of its node and its text. For a scalar of the YAML of a
 // marshaler, a block scalar among them, the error is a [*marshalerError].
 // It names the scalar at its place in that YAML and the text that the
-// encoder writes for it, with its tags.
-// The scalars of meant do not hold the values that a decode reads, because
-// go-yaml's encoder keeps the quotes of a string in its value. The decoder
-// still reads each of them as a value of the kind that the encoder meant,
-// so the check compares the kinds of the two decodes.
+// encoder writes for it, with its tags. The scalars of meant do not hold
+// the values that a decode reads, because go-yaml's encoder keeps the
+// quotes of a string in its value. The decoder still reads each of them as
+// a value of the kind that the encoder meant, so the check compares the
+// kinds of the two decodes.
 func readsBack(meant, body ast.Node) error {
 	var got any
 
@@ -743,10 +743,10 @@ func readsBack(meant, body ast.Node) error {
 			errEncoder, strings.ToLower(m.Type().String()), cut(shown(got)))
 	}
 
-	// Go-yaml's encoder makes each token of a Go value alone, and its parser
-	// links the tokens of the YAML of a marshaler. The message then names the
-	// scalar at its place in that YAML, and the text that the encoder writes
-	// for it.
+	// Go-yaml's encoder makes each token of a Go value alone, and its
+	// parser links the tokens of the YAML of a marshaler. The message then
+	// names the scalar at its place in that YAML, and the text that the
+	// encoder writes for it.
 	if tk != nil && (tk.Prev != nil || tk.Next != nil) {
 		written := cut(strconv.Quote(withProperties(body, b)))
 		at := "of"
@@ -758,8 +758,8 @@ func readsBack(meant, body ast.Node) error {
 		fix := fmt.Sprintf("write the scalar as %s in the YAML of the marshaler, so that go-yaml reads it as "+
 			"it reads the text that the encoder writes", written)
 
-		// The encoder writes a double-quoted string as go-yaml reads it, so
-		// a block scalar can take that form and keep its string.
+		// The encoder writes a double-quoted string as go-yaml reads it,
+		// so a block scalar can take that form and keep its string.
 		if isLiteral {
 			fix = fmt.Sprintf("write the string as %s in the YAML of the marshaler, a double-quoted string that "+
 				"go-yaml's encoder writes as go-yaml reads it", cut(strconv.Quote(lit.Value.Value)))
@@ -778,8 +778,8 @@ func readsBack(meant, body ast.Node) error {
 
 // marshalerError is the problem of a scalar of the YAML of a marshaler
 // that go-yaml reads as another value from the text that go-yaml's encoder
-// writes for it, as [readsBack] finds it. It matches errScalarKind. The fix
-// says what the author of the marshaler can write.
+// writes for it, as [readsBack] finds it. It matches errScalarKind. The
+// fix says what the author of the marshaler can write.
 type marshalerError struct {
 	msg, fix string
 }
@@ -818,8 +818,8 @@ func withProperties(body, node ast.Node) string {
 }
 
 // misread returns the first node of meant whose decode has another type
-// than the decode of its place in body, with that node of body. Meant is
-// a node that go-yaml's encoder made, and body is the parse of its text. A
+// than the decode of its place in body, with that node of body. Meant is a
+// node that go-yaml's encoder made, and body is the parse of its text. A
 // collection whose node of body is not a collection of its kind and size
 // differs whole. An alias differs when body does not hold an alias of the
 // same name there. A tag differs when body does not hold the same tag
@@ -863,9 +863,9 @@ func misread(meant, body ast.Node) (ast.Node, ast.Node) {
 		pairs = [][2]ast.Node{{m.Value, b.Value}}
 
 	case *ast.TagNode:
-		// One tag reads the values below it the same way, so they compare as
-		// values without the tag do. A decode of the tagged node alone does
-		// not find the anchors of its aliases outside it.
+		// One tag reads the values below it the same way, so they compare
+		// as values without the tag do. A decode of the tagged node alone
+		// does not find the anchors of its aliases outside it.
 		b, ok := body.(*ast.TagNode)
 		if !ok || b.Start.Value != m.Start.Value {
 			return meant, body
@@ -886,8 +886,9 @@ func misread(meant, body ast.Node) (ast.Node, ast.Node) {
 		pairs = [][2]ast.Node{{m.Key, b.Key}, {m.Value, b.Value}}
 
 	case *ast.AliasNode:
-		// An alias reads the value of its anchor, which the walk compares at
-		// the anchor. A decode of the alias alone does not find the anchor.
+		// An alias reads the value of its anchor, which the walk compares
+		// at the anchor. A decode of the alias alone does not find the
+		// anchor.
 		if b, ok := body.(*ast.AliasNode); !ok || b.Value.GetToken().Value != m.Value.GetToken().Value {
 			return meant, body
 		}
@@ -960,15 +961,15 @@ func cut(s string) string {
 // encodedDoc returns a [Doc] that holds text, the encode of a value or the
 // YAML of a marshaler, so the writers of the edits read it as they read
 // the current text. The Doc reads text as the user's text too, so the
-// words of its problems name the places of text. The parse takes a
-// key that the text repeats. The parse of the document then refuses such
-// a key, unless its Source allows it. The document of the Doc is the
-// first document of text with content, as go-yaml's encoder reads the
-// YAML of a marshaler. The parse reads a character that YAML does not
-// allow, as the encoder does. The encoder repairs such a character in a
-// scalar of a marshaler. The parse also reads a tag with a named handle
-// that no %TAG directive of text declares, as the encoder does, because
-// the document of the edit can declare the handle.
+// words of its problems name the places of text. The parse takes a key
+// that the text repeats. The parse of the document then refuses such a
+// key, unless its Source allows it. The document of the Doc is the first
+// document of text with content, as go-yaml's encoder reads the YAML of a
+// marshaler. The parse reads a character that YAML does not allow, as the
+// encoder does. The encoder repairs such a character in a scalar of a
+// marshaler. The parse also reads a tag with a named handle that no %TAG
+// directive of text declares, as the encoder does, because the document of
+// the edit can declare the handle.
 func encodedDoc(text string) (*Doc, error) {
 	anyChar, _ := hook.AnyCharacter.(niceyaml.SourceOption) //nolint:errcheck // The hook holds a SourceOption.
 	anyTag, _ := hook.AnyTagHandle.(niceyaml.SourceOption)  //nolint:errcheck // The hook holds a SourceOption.
@@ -1099,10 +1100,10 @@ func renderKey(ctx context.Context, key string, old *token.Token, flow bool) str
 	return encodedString(ctx, key, true, flow)
 }
 
-// encodedString returns s as go-yaml's encoder writes a string, as a key of
-// a mapping when key is true, and in flow style when flow is true. A string
-// that is not a key is an item of a sequence. The encoder quotes a string
-// that reads back as another value there, such as "x:y" in a flow
+// encodedString returns s as go-yaml's encoder writes a string, as a key
+// of a mapping when key is true, and in flow style when flow is true. A
+// string that is not a key is an item of a sequence. The encoder quotes a
+// string that reads back as another value there, such as "x:y" in a flow
 // collection. A string has no marshaler, so the encode fails only on a
 // string that is not UTF-8 or after ctx ended. The text of a string that
 // the encode does not write is the string in double quotes, as
@@ -1154,8 +1155,8 @@ func encodedString(ctx context.Context, s string, key, flow bool) string {
 // YAML. A type field thus keeps the plain style of the text that it
 // replaces where a load reads it back. The parse of text runs go-yaml's
 // own parser, and not the copy in internal/yamlparse, because plainText
-// asks what a program that reads the text with go-yaml reads, as the decode
-// with [astnode.StockNodeToValue] does.
+// asks what a program that reads the text with go-yaml reads, as the
+// decode with [astnode.StockNodeToValue] does.
 func plainText(ctx context.Context, text string) bool {
 	file, err := parser.ParseBytes([]byte(text), 0)
 	if err != nil || len(file.Docs) != 1 || file.Docs[0] == nil || file.Docs[0].Body == nil {

@@ -35,8 +35,8 @@ type funcValue struct{}
 
 func (*funcValue) UnmarshalYAML(func(any) error) error { return nil }
 
-// funcContextValue decodes its node through the function go-yaml hands
-// it with a context.
+// funcContextValue decodes its node through the function go-yaml hands it
+// with a context.
 type funcContextValue struct{}
 
 func (*funcContextValue) UnmarshalYAML(context.Context, func(any) error) error { return nil }
@@ -102,8 +102,7 @@ func (*nodeJSONValue) UnmarshalYAML(ast.Node) error { return nil }
 
 func (*nodeJSONValue) UnmarshalJSON([]byte) error { return nil }
 
-// plainValue has no method, so only a function of a decode reads its
-// text.
+// plainValue has no method, so only a function of a decode reads its text.
 type plainValue struct{}
 
 func TestDecodesText(t *testing.T) {

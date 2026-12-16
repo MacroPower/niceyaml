@@ -33,8 +33,8 @@ import (
 // testOverlayHighlight is a custom kind.Kind constant for test highlights.
 const testOverlayHighlight kind.Kind = "testOverlayHighlight"
 
-// bracketStyle returns a style that wraps content in open and end for
-// easy verification.
+// bracketStyle returns a style that wraps content in open and end for easy
+// verification.
 func bracketStyle(open, end string) lipgloss.Style {
 	return lipgloss.NewStyle().Transform(func(s string) string { return open + s + end })
 }
@@ -43,13 +43,15 @@ func bracketStyle(open, end string) lipgloss.Style {
 // takes five digits.
 var tenThousandLines = strings.Repeat("k: v\n", 10000)
 
-// testPrinter returns a printer without styles or padding for predictable output.
+// testPrinter returns a printer without styles or padding for predictable
+// output.
 func testPrinter() *printer.Printer {
 	return testPrinterWithGutter(printer.NoGutter())
 }
 
 // testPrinterWithGutter returns a printer without styles but with a custom
-// gutter. A nil gutter renders none, as the tables of these tests write it.
+// gutter. A nil gutter renders none, as the tables of these tests write
+// it.
 func testPrinterWithGutter(gutter printer.Gutter) *printer.Printer {
 	return yamltest.NewPlainPrinter(
 		printer.WithStyles(style.New(
@@ -70,8 +72,8 @@ func orNoGutter(gutter printer.Gutter) printer.Gutter {
 	return gutter
 }
 
-// testPrinterWithStyles returns a printer without a gutter or padding whose
-// styles are the empty style with opts applied.
+// testPrinterWithStyles returns a printer without a gutter or padding
+// whose styles are the empty style with opts applied.
 func testPrinterWithStyles(opts ...style.Option) *printer.Printer {
 	return yamltest.NewPlainPrinter(printer.WithStyles(style.New(lipgloss.NewStyle(), opts...)))
 }
@@ -243,7 +245,8 @@ func TestPrinter_CRLF(t *testing.T) {
 			want:        stringtest.JoinLF("a: b # c", "d: e"),
 			wantOverlay: stringtest.JoinLF("[a][:][ ][b][ ][# c]", "[d][:][ ][e]"),
 		},
-		// The lexer gives the CRLF after a quoted value a token of its own.
+		// The lexer gives the CRLF after a quoted value a token of its
+		// own.
 		"line ending token": {
 			input:       stringtest.LinesCRLF("a: 'x'", "b: 'y'"),
 			want:        stringtest.JoinLF("a: 'x'", "b: 'y'"),
@@ -289,8 +292,8 @@ func TestPrinter_CRLF(t *testing.T) {
 func TestNewPrinter(t *testing.T) {
 	t.Parallel()
 
-	// The default gutter adds line numbers, and the default container
-	// adds nothing around the rows.
+	// The default gutter adds line numbers, and the default container adds
+	// nothing around the rows.
 	p := printer.New(printer.WithStyles(style.Styles{}))
 	view := niceyaml.NewSourceFromString("key: value").View()
 
@@ -1038,8 +1041,8 @@ func TestPrinter_PrintTokenDiff(t *testing.T) {
 				" words here\"",
 			),
 		},
-		// Each tab prints as a control picture, so a wrap point cannot drop
-		// the run as whitespace.
+		// Each tab prints as a control picture, so a wrap point cannot
+		// drop the run as whitespace.
 		"wrapped tab run": {
 			gutter: printer.DiffGutter(),
 			before: "b: x\n",
@@ -1171,8 +1174,8 @@ func TestPrinter_WordWrap(t *testing.T) {
 			input:  "key: this is a very long value",
 			width:  22,
 			gutter: printer.LineNumberGutter(),
-			// Wraps at word boundaries within width.
-			// Width 22 - 5 (line number gutter) = 17 for content.
+			// Wraps at word boundaries within width. Width 22 - 5 (line
+			// number gutter) = 17 for content.
 			want: stringtest.JoinLF(
 				"   1 key: this is a",
 				"   - very long value",
@@ -1185,8 +1188,8 @@ func TestPrinter_WordWrap(t *testing.T) {
 			),
 			width:  30,
 			gutter: printer.LineNumberGutter(),
-			// First line fits, second line wraps.
-			// Width 30 - 5 (line number gutter) = 25 for content.
+			// First line fits, second line wraps. Width 30 - 5 (line
+			// number gutter) = 25 for content.
 			want: stringtest.JoinLF(
 				"   1 first: short",
 				"   2 second: this is a very",
@@ -1231,9 +1234,9 @@ func TestPrinter_WordWrap(t *testing.T) {
 			rows:  map[int]int{5: 0},
 		},
 
-		// The wrap emits empty rows for the word after a run of breakpoints
-		// longer than the width, and for a word wider than the width after
-		// leading spaces. Those rows hold no text, so they go.
+		// The wrap emits empty rows for the word after a run of
+		// breakpoints longer than the width, and for a word wider than the
+		// width after leading spaces. Those rows hold no text, so they go.
 		"word wider than the width after leading spaces": {
 			input: stringtest.LinesLF(
 				"k: |",
@@ -1258,9 +1261,9 @@ func TestPrinter_WordWrap(t *testing.T) {
 			want:  stringtest.JoinLF("x: -------", "----------", "--------ab", "c"),
 		},
 
-		// A row that fills the width and then meets a space and a breakpoint
-		// drops the space at the break, as it drops the space at any other
-		// break, rather than showing it on a row of its own.
+		// A row that fills the width and then meets a space and a
+		// breakpoint drops the space at the break, as it drops the space
+		// at any other break, rather than showing it on a row of its own.
 		"hyphen after a full row": {
 			gutter: printer.DefaultGutter(),
 			input:  "key: value -x",
@@ -1312,9 +1315,9 @@ func TestPrinter_WordWrap(t *testing.T) {
 			),
 			rows: map[int]int{4: 0, 6: 0, 8: 0, 9: 1, 14: 1},
 		},
-		// The wrapper drops a Unicode space at a break as it drops an ASCII
-		// one, so each separator column belongs to the row before the break
-		// and the next word starts the next row.
+		// The wrapper drops a Unicode space at a break as it drops an
+		// ASCII one, so each separator column belongs to the row before
+		// the break and the next word starts the next row.
 		"ideographic spaces dropped at each break": {
 			input: "k: aaaa\u3000bbbb\u3000cccc\u3000dddd",
 			width: 7,
@@ -1380,8 +1383,9 @@ func TestPrinter_WordWrap_RowsFit(t *testing.T) {
 		width int
 		want  int // Width every row fits.
 	}{
-		// Only a width of 0 turns wrapping off. A positive width at or below
-		// the gutter width still wraps, at one column of content per row.
+		// Only a width of 0 turns wrapping off. A positive width at or
+		// below the gutter width still wraps, at one column of content per
+		// row.
 		"width below the gutter":    {input: short, width: 3, want: 6},
 		"width equal to the gutter": {input: short, width: 5, want: 6},
 		"width one past the gutter": {input: short, width: 6, want: 6},
@@ -1414,8 +1418,8 @@ func TestPrinter_WordWrap_RowOfRunes(t *testing.T) {
 	t.Parallel()
 
 	// The layout must map the column of each rune a case keeps, such as
-	// each wide rune of line 0, to the printed row that holds it. When
-	// the wrap drops a row that holds a rune of the content, the layout
+	// each wide rune of line 0, to the printed row that holds it. When the
+	// wrap drops a row that holds a rune of the content, the layout
 	// matches the rows after it to the wrong columns.
 	wide := func(r rune) bool { return lipgloss.Width(string(r)) >= 2 }
 
@@ -1456,16 +1460,16 @@ func TestPrinter_WordWrap_RowOfRunes(t *testing.T) {
 		},
 		"no-break space ahead of a wide cluster": {
 			keep: wide,
-			// The wrap breaks only on an ASCII space, so the no-break space
-			// is content and keeps its row.
+			// The wrap breaks only on an ASCII space, so the no-break
+			// space is content and keeps its row.
 			input: "k: a\u00a0日本語",
 			width: 1,
 			want:  stringtest.JoinLF("k", ":", "a", "\u00a0", "日", "本", "語"),
 		},
 		"zero-width space ahead of a wide cluster": {
 			keep: wide,
-			// The zero-width space takes no cells, but it is content, so it
-			// keeps its row.
+			// The zero-width space takes no cells, but it is content, so
+			// it keeps its row.
 			input: "k: \u200b日本",
 			width: 1,
 			want:  stringtest.JoinLF("k", ":", "\u200b", "日", "本"),
@@ -1491,10 +1495,10 @@ func TestPrinter_WordWrap_RowOfRunes(t *testing.T) {
 			want:        stringtest.JoinLF("日", "本", "k", ":", "v"),
 		},
 		// The wrap keeps at most the space of a cluster that starts with a
-		// non-ASCII space and drops the runes after it, so the rows show no
-		// mark after such a space. Every row after the cluster still starts
-		// at its own column of the content, so each letter shows on the row
-		// RowOf names.
+		// non-ASCII space and drops the runes after it, so the rows show
+		// no mark after such a space. Every row after the cluster still
+		// starts at its own column of the content, so each letter shows on
+		// the row RowOf names.
 		"ideographic space with a combining mark": {
 			input:       "k: a\u3000\u0301b cccc dddd eeee",
 			width:       9,
@@ -2009,7 +2013,8 @@ func TestGutterFunctions(t *testing.T) {
 					ctx:  printer.GutterContext{},
 					want: "     " + " ",
 				},
-				// A context holding a nil pointer renders like a zero context.
+				// A context holding a nil pointer renders like a zero
+				// context.
 				"nil pointer styles": {
 					ctx:  printer.GutterContext{Styles: (*style.Styles)(nil)},
 					want: "     " + " ",
@@ -2084,7 +2089,8 @@ func TestGutterFunctions(t *testing.T) {
 					ctx:  printer.GutterContext{Flag: line.FlagDeleted, Soft: true, Styles: styles},
 					want: " ",
 				},
-				// With tagged styles, each row names the kind it renders in.
+				// With tagged styles, each row names the kind it renders
+				// in.
 				"tagged default": {
 					ctx:  printer.GutterContext{Flag: line.FlagDefault, Styles: tagged},
 					want: "<text> </text>",
@@ -2176,8 +2182,8 @@ func TestGutterFunctions(t *testing.T) {
 
 					got := tc.gutter.Render(cc.ctx)
 
-					// The default styles of a zero context carry colors, which
-					// the text under test does not.
+					// The default styles of a zero context carry colors,
+					// which the text under test does not.
 					assert.Equal(t, cc.want, ansi.Strip(got))
 				})
 			}
@@ -2729,8 +2735,8 @@ func TestPrinter_Segments_Clip(t *testing.T) {
 
 	// A document minified onto one line of 305 runes, clipped to 40
 	// columns around each of two marks, shows "...000...000...". Segments
-	// yields the segments of that row, so a renderer that reads them
-	// draws what Print draws.
+	// yields the segments of that row, so a renderer that reads them draws
+	// what Print draws.
 	zeros := func(n int) string { return strings.Repeat("0", n) }
 	long := "key: " + zeros(300)
 	marks := []position.Span{position.NewSpan(100, 101), position.NewSpan(250, 251)}
@@ -2819,8 +2825,9 @@ func TestPrinter_Segments_Clip(t *testing.T) {
 func TestPrinter_Print_Tokens(t *testing.T) {
 	t.Parallel()
 
-	// A printer with tagged styles wraps each token in the tag of its kind,
-	// and a printer without styles prints the text of the tokens it gets.
+	// A printer with tagged styles wraps each token in the tag of its
+	// kind, and a printer without styles prints the text of the tokens it
+	// gets.
 
 	tcs := map[string]struct {
 		input string
@@ -3681,7 +3688,8 @@ func TestWithFlagBlend_Colors(t *testing.T) {
 					assert.Equal(t, fg[seg.Text], st.GetForeground(), "segment %q", seg.Text)
 				}
 
-				// A copy without the option draws the line in the diff kind.
+				// A copy without the option draws the line in the diff
+				// kind.
 				for seg, st := range p.With(printer.WithFlagBlend(false)).Segments(view, 0) {
 					assert.Equal(t, diffStyle.GetForeground(), st.GetForeground(), "segment %q", seg.Text)
 				}
@@ -3695,8 +3703,8 @@ func TestWithFlagBlend_MarkerFill(t *testing.T) {
 
 	sgr := regexp.MustCompile(`\x1b\[([0-9;]*)m`)
 
-	// Backgrounds returns the background each SGR sequence of row sets,
-	// as the parameters that follow 48;2.
+	// Backgrounds returns the background each SGR sequence of row sets, as
+	// the parameters that follow 48;2.
 	backgrounds := func(row string) []string {
 		var bgs []string
 
@@ -3777,7 +3785,8 @@ func TestPrinter_Golden(t *testing.T) {
 			),
 			gutter: printer.NoGutter(),
 			setupFunc: func(view *line.View) {
-				// Search for "日本" (Japan) which appears multiple times in full.yaml.
+				// Search for "日本" (Japan) which appears multiple times in
+				// full.yaml.
 				ranges := finder.New().Load(view).Find("日本")
 				view.AddOverlay(testOverlayHighlight, ranges...)
 			},
@@ -3852,7 +3861,8 @@ func TestPrinter_BlendStyles(t *testing.T) {
 			want: "<hl>key</hl>: value",
 		},
 		"full line range": {
-			// Each token renders on its own, so transforms apply per-token.
+			// Each token renders on its own, so transforms apply
+			// per-token.
 			input: "key: value",
 			ranges: []overlayRange{
 				{kindAll, yamltest.LineRange(0, 0, 10)},
@@ -3877,8 +3887,8 @@ func TestPrinter_BlendStyles(t *testing.T) {
 		},
 		"overlapping ranges - transforms compose": {
 			// First range [0,5) gets override, second range [2,7) blends.
-			// Blending composes transforms: overlay(base(text)).
-			// Each token renders on its own.
+			// Blending composes transforms: overlay(base(text)). Each
+			// token renders on its own.
 			input: "key: value",
 			ranges: []overlayRange{
 				{kindA, yamltest.LineRange(0, 0, 5)},
@@ -3891,8 +3901,8 @@ func TestPrinter_BlendStyles(t *testing.T) {
 			want: "<a>ke</a><b><a>y</a></b><b><a>:</a></b><b><a> </a></b><b>va</b>lue",
 		},
 		"three overlapping ranges": {
-			// Ranges: a=[0,6), b=[2,8), c=[4,10)
-			// Each token renders on its own with overlapping transforms.
+			// Ranges: a=[0,6), b=[2,8), c=[4,10) Each token renders on its
+			// own with overlapping transforms.
 			input: "key: value",
 			ranges: []overlayRange{
 				{kindA, yamltest.LineRange(0, 0, 6)},
@@ -3906,7 +3916,8 @@ func TestPrinter_BlendStyles(t *testing.T) {
 			want: "<a>ke</a><b><a>y</a></b><b><a>:</a></b><c><b><a> </a></b></c><c><b><a>v</a></b></c><c><b>al</b></c><c>ue</c>",
 		},
 		"partial character overlap": {
-			// "abcdef" is a single token that the printer styles character-by-character.
+			// "abcdef" is a single token that the printer styles
+			// character-by-character.
 			input: "abcdef",
 			ranges: []overlayRange{
 				{kindX, yamltest.LineRange(0, 1, 4)},
@@ -3971,7 +3982,8 @@ func TestPrinter_ColorBlending_Golden(t *testing.T) {
 		overlays []overlayDef
 	}{
 		"ForegroundBlend": {
-			// Where the two ranges overlap, the printer blends the colors via LAB.
+			// Where the two ranges overlap, the printer blends the colors
+			// via LAB.
 			overlays: []overlayDef{
 				{lipgloss.NewStyle().Foreground(lipgloss.Color("#FF0000")), yamltest.LineRange(0, 0, 5)},
 				{lipgloss.NewStyle().Foreground(lipgloss.Color("#0000FF")), yamltest.LineRange(0, 3, 10)},
@@ -3992,21 +4004,24 @@ func TestPrinter_ColorBlending_Golden(t *testing.T) {
 			},
 		},
 		"SecondColorOnly": {
-			// The first style has NoColor, so the printer uses the second color.
+			// The first style has NoColor, so the printer uses the second
+			// color.
 			overlays: []overlayDef{
 				{lipgloss.NewStyle(), yamltest.LineRange(0, 0, 5)},
 				{lipgloss.NewStyle().Foreground(lipgloss.Color("#0000FF")), yamltest.LineRange(0, 3, 10)},
 			},
 		},
 		"BothNoColor": {
-			// Both styles have NoColor, so the blend yields nil and applies no color.
+			// Both styles have NoColor, so the blend yields nil and
+			// applies no color.
 			overlays: []overlayDef{
 				{lipgloss.NewStyle(), yamltest.LineRange(0, 0, 5)},
 				{lipgloss.NewStyle(), yamltest.LineRange(0, 3, 10)},
 			},
 		},
 		"ThreeOverlapping": {
-			// Three ranges overlap, so the printer blends all three colors.
+			// Three ranges overlap, so the printer blends all three
+			// colors.
 			overlays: []overlayDef{
 				{lipgloss.NewStyle().Foreground(lipgloss.Color("#FF0000")), yamltest.LineRange(0, 0, 6)},
 				{lipgloss.NewStyle().Foreground(lipgloss.Color("#00FF00")), yamltest.LineRange(0, 2, 8)},
@@ -4014,7 +4029,8 @@ func TestPrinter_ColorBlending_Golden(t *testing.T) {
 			},
 		},
 		"MixedFgBg": {
-			// The printer blends foreground and background colors independently.
+			// The printer blends foreground and background colors
+			// independently.
 			overlays: []overlayDef{
 				{
 					lipgloss.NewStyle().
@@ -4331,8 +4347,9 @@ func TestDefaultAnnotation(t *testing.T) {
 				{Col: 20, Marker: "^^^^"},
 			},
 		},
-		// A message sits beside the wrapped row that holds the start of its
-		// own run, so each message of a wrapped line reads under its run.
+		// A message sits beside the wrapped row that holds the start of
+		// its own run, so each message of a wrapped line reads under its
+		// run.
 		"wrapped content puts each message beside its own row": {
 			content:     "key: aaaa bbbb cccc dddd",
 			annotations: line.Annotations{below(20, 24, "third"), below(5, 9, "first"), below(10, 14, "second")},
@@ -4826,9 +4843,9 @@ func TestPrinter_Annotation(t *testing.T) {
 			),
 		},
 		"hyphenated word wider than the room beside the marker hangs": {
-			// The wrap keeps the hyphen with the word before it, so
-			// "abc-" needs four cells and the three beside the marker
-			// would split "def".
+			// The wrap keeps the hyphen with the word before it, so "abc-"
+			// needs four cells and the three beside the marker would split
+			// "def".
 			input:      "key: value",
 			width:      10,
 			annotation: line.Annotation{Content: "abc-def", Placement: line.Below, Cols: position.NewSpan(5, 5)},
@@ -5007,8 +5024,8 @@ func TestPrinter_Annotation(t *testing.T) {
 		"below annotation under wide runes": {
 			input:      "日本語: 値",
 			annotation: line.Annotation{Content: "bad value", Placement: line.Below, Cols: position.NewSpan(5, 5)},
-			// The three wide runes take six cells, so the marker sits eight
-			// cells in, under the value, as wide as the value.
+			// The three wide runes take six cells, so the marker sits
+			// eight cells in, under the value, as wide as the value.
 			want: stringtest.JoinLF(
 				"日本語: 値",
 				"        ^^ bad value",
@@ -5118,8 +5135,8 @@ func TestPrinter_Annotation(t *testing.T) {
 			annotation: line.Annotation{Content: "custom header", Placement: line.Above},
 			want:       stringtest.JoinLF("=== custom header", "key: value"),
 		},
-		// A column more than 1024 columns past the end of the content starts
-		// 1024 columns past it, after every cell of the content.
+		// A column more than 1024 columns past the end of the content
+		// starts 1024 columns past it, after every cell of the content.
 		"max column": {
 			input: "k: v",
 			annotation: line.Annotation{
@@ -5163,9 +5180,9 @@ func TestPrinter_Annotation(t *testing.T) {
 			want:       stringtest.JoinLF("k: v", strings.Repeat(" ", 4+1024)+"^ x"),
 		},
 
-		// The carets under a wrapped line take a row below each wrapped row
-		// they mark, padded from that row's start, so every caret sits under
-		// the column it marks.
+		// The carets under a wrapped line take a row below each wrapped
+		// row they mark, padded from that row's start, so every caret sits
+		// under the column it marks.
 		//
 		// The wrap drops the indent when the first word does not fit
 		// beside it, so the first row starts at the word, and so does the
@@ -5248,9 +5265,9 @@ func TestPrinter_Annotation(t *testing.T) {
 				"^",
 			),
 		},
-		// The wrap drops the space before the accent, so the row after
-		// the break starts with the accent alone, which takes no cell,
-		// and the carets start under the first "b".
+		// The wrap drops the space before the accent, so the row after the
+		// break starts with the accent alone, which takes no cell, and the
+		// carets start under the first "b".
 		"combining accent after a space at a break": {
 			input: "k: aaaa \u0301bbbb",
 			marks: []position.Range{yamltest.LineRange(0, 9, 13)},
@@ -5262,8 +5279,8 @@ func TestPrinter_Annotation(t *testing.T) {
 			),
 		},
 		// The caret row draws the dropped space and the accent as one
-		// cluster at the space, which no row shows, so a range over
-		// either still starts its carets under the first "b".
+		// cluster at the space, which no row shows, so a range over either
+		// still starts its carets under the first "b".
 		"combining accent after a space at a break under a range over the space": {
 			input: "k: aaaa \u0301bbbb",
 			marks: []position.Range{yamltest.LineRange(0, 7, 13)},
@@ -5399,8 +5416,8 @@ func TestPrinter_Annotation(t *testing.T) {
 				view.AnnotateLine(tc.line, tc.annotation)
 			}
 
-			// A nil func selects DefaultAnnotation rather than panicking on
-			// the first annotated line.
+			// A nil func selects DefaultAnnotation rather than panicking
+			// on the first annotated line.
 			p := testPrinterWithGutter(tc.gutter).With(
 				printer.WithWrapWidth(tc.width),
 				printer.WithAnnotation(tc.annFunc),
@@ -5515,8 +5532,8 @@ func TestPrinter_LineNumbers_MaxNumber(t *testing.T) {
 func TestPrinter_LineNumbers_Placeholder(t *testing.T) {
 	t.Parallel()
 
-	// A side-by-side diff pads the shorter side with zero-value lines, which
-	// have no number. The gutter renders a blank column for them.
+	// A side-by-side diff pads the shorter side with zero-value lines,
+	// which have no number. The gutter renders a blank column for them.
 	result := yamltest.Diff(t, stringtest.JoinLF(
 		"a: 1",
 		"b: 2",
@@ -5569,8 +5586,9 @@ func TestPrinter_BlendKey_StyleNames(t *testing.T) {
 func TestPrinter_Overlay_Attributes(t *testing.T) {
 	t.Parallel()
 
-	// An overlay style that sets only text attributes must still change the
-	// rendered output, whether it replaces or blends with the style beneath.
+	// An overlay style that sets only text attributes must still change
+	// the rendered output, whether it replaces or blends with the style
+	// beneath.
 	const underlined kind.Kind = "underlined"
 
 	single := lipgloss.NewStyle().Underline(true).Bold(true)
@@ -5694,8 +5712,8 @@ func TestPrinter_WithGutter_Nil(t *testing.T) {
 	want := yamltest.NewPlainPrinter(printer.WithGutter(printer.DefaultGutter())).Print(view)
 
 	// A nil Gutter, or one that is a nil func or nil pointer, selects the
-	// gutter from DefaultGutter rather than panicking on the first Width or
-	// Render call. The gutter from NoGutter turns the gutter off.
+	// gutter from DefaultGutter rather than panicking on the first Width
+	// or Render call. The gutter from NoGutter turns the gutter off.
 	tcs := map[string]struct {
 		gutter printer.Gutter
 	}{
@@ -5810,9 +5828,10 @@ func TestPrinter_WithStyles_Nil(t *testing.T) {
 func TestPrinter_ContainerWidth(t *testing.T) {
 	t.Parallel()
 
-	// Without a container width the border box shrinks to the widest row, so
-	// a window of short lines draws a narrower box than a window of long
-	// ones. A container width pins the box to the same columns for both.
+	// Without a container width the border box shrinks to the widest row,
+	// so a window of short lines draws a narrower box than a window of
+	// long ones. A container width pins the box to the same columns for
+	// both.
 	src := niceyaml.NewSourceFromString(stringtest.LinesLF("a: 1", "b: this value is much longer", "c: 3"))
 
 	border := printer.WithContainerStyle(lipgloss.NewStyle().Border(lipgloss.NormalBorder()))
@@ -5942,8 +5961,8 @@ func TestPrinter_WrapWidth_FitsFrame(t *testing.T) {
 
 			got := p.PrintError(longLine)
 
-			// The tree, the blank row after it, the three source lines, and
-			// the caret row would fit in six rows without wrapping.
+			// The tree, the blank row after it, the three source lines,
+			// and the caret row would fit in six rows without wrapping.
 			require.Greater(t, lipgloss.Height(got), 6, "the excerpt wraps")
 			assertRowsFit(t, got, tc.width)
 		})
@@ -6073,9 +6092,9 @@ func TestColWidth(t *testing.T) {
 func TestAnnotationContext_ColWidth(t *testing.T) {
 	t.Parallel()
 
-	// The context pads a row as the printer does, so a column far past
-	// the end stops at line.MaxColPastEnd columns past it. TestColWidth
-	// covers the columns within that bound.
+	// The context pads a row as the printer does, so a column far past the
+	// end stops at line.MaxColPastEnd columns past it. TestColWidth covers
+	// the columns within that bound.
 	tcs := map[string]struct {
 		content  string
 		col      int
@@ -6201,10 +6220,10 @@ func TestCut_LayoutCells(t *testing.T) {
 func TestCut_KeepsCells(t *testing.T) {
 	t.Parallel()
 
-	// The row holds a wide rune, a keycap, and a highlight. Every window of
-	// it keeps each whole cluster at the cell the layout gives it, less the
-	// left edge of the window. The window takes right-left cells up to the
-	// end of the row.
+	// The row holds a wide rune, a keycap, and a highlight. Every window
+	// of it keeps each whole cluster at the cell the layout gives it, less
+	// the left edge of the window. The window takes right-left cells up to
+	// the end of the row.
 	keycap := "1\ufe0f\u20e3"
 	content := "k: ab日本" + keycap + "c🥒x"
 	runes := []rune(content)
@@ -6251,8 +6270,8 @@ func TestCut_KeepsCells(t *testing.T) {
 	assert.Equal(t, strings.Replace(printer.Cut(row, 5, 7), "日", " ", 1), printer.Cut(row, 6, 7))
 }
 
-// clipLetters is a line long enough for a clip of ten columns to cut it
-// at both ends and between two marks.
+// clipLetters is a line long enough for a clip of ten columns to cut it at
+// both ends and between two marks.
 const clipLetters = "key: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 // newClippedView returns a view of input, one line, clipped to cols
@@ -6482,8 +6501,8 @@ func TestPrinter_Clip_AnnotationContext(t *testing.T) {
 		position.NewSpan(16, 23),
 		position.NewSpan(21, 22),
 	), ctx.Overlays)
-	// An annotation labels the run of the row that shows its columns,
-	// with the ellipsis inside it.
+	// An annotation labels the run of the row that shows its columns, with
+	// the ellipsis inside it.
 	assert.Equal(t, line.Annotations{
 		{Content: "first", Placement: line.Below, Cols: position.NewSpan(21, 22)},
 		{Content: "second", Placement: line.Below, Cols: position.NewSpan(8, 23)},

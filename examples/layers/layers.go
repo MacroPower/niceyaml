@@ -56,8 +56,8 @@ func main() {
 	prod := niceyaml.NewSourceFromString(exampleProd, niceyaml.WithName("prod.yaml"))
 
 	// Pass the layers lowest first. A mapping merges key by key, a
-	// sequence or a scalar replaces what the layer below holds, and a
-	// null that a layer writes removes its key.
+	// sequence or a scalar replaces what the layer below holds, and a null
+	// that a layer writes removes its key.
 	merged, err := niceyaml.NewSourceFromLayers(ctx, []*niceyaml.Source{base, prod})
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -87,12 +87,14 @@ func main() {
 	}
 
 	for _, node := range nodes {
-		// A mapping can hold keys from several layers, so trace scalars alone.
+		// A mapping can hold keys from several layers, so trace scalars
+		// alone.
 		if node.Kind() != niceyaml.NodeScalar {
 			continue
 		}
 
-		// Origin returns the Node that holds the value in the file of its layer.
+		// Origin returns the Node that holds the value in the file of its
+		// layer.
 		origin, err := node.Origin()
 		if err != nil {
 			lipgloss.Println(p.PrintError(err))
@@ -143,8 +145,8 @@ func main() {
 
 	fmt.Println("\nDecode with an optional file:")
 
-	// No such file exists, so NewSourceFromFile returns a nil Source. A nil
-	// layer adds nothing, so the Source goes in as it is.
+	// No such file exists, so NewSourceFromFile returns a nil Source. A
+	// nil layer adds nothing, so the Source goes in as it is.
 	user, err := niceyaml.NewSourceFromFile("user.yaml")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		lipgloss.Println(p.PrintError(err))
@@ -226,7 +228,8 @@ func appendMenu(ctx context.Context, layers ...*niceyaml.Source) error {
 // environment, one of which is a secret.
 func environment(ctx context.Context, closing string) (*niceyaml.Source, error) {
 	// Encode a map of the keys the environment sets. A struct would write
-	// each nil pointer field as null, which removes the value the files set.
+	// each nil pointer field as null, which removes the value the files
+	// set.
 	data, err := encoder.Marshal(ctx, map[string]any{
 		"hours": map[string]any{"close": closing},
 		"wifi":  map[string]any{"password": "kanelbulle"},

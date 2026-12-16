@@ -10,11 +10,11 @@ import (
 // knows a failing value by its Go field thus names the key that an `@`
 // path must hold.
 //
-// The key comes from the yaml tag, or from the json tag when field lacks
-// a yaml tag. It is the lowercased field name when that tag does not name
+// The key comes from the yaml tag, or from the json tag when field lacks a
+// yaml tag. It is the lowercased field name when that tag does not name
 // the field. The second result reports an inline field, whose own fields
-// sit beside its siblings, so a path leaves out the key of that field.
-// The third result is false for a field that the decode skips. The decode
+// sit beside its siblings, so a path leaves out the key of that field. The
+// third result is false for a field that the decode skips. The decode
 // skips an unexported field that is not embedded and a field whose tag is
 // "-".
 //

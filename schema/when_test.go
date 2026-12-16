@@ -89,7 +89,8 @@ func TestWhen(t *testing.T) {
 			if tc.err != nil {
 				_, err := r.Resolve(t.Context(), doc)
 				require.ErrorIs(t, err, tc.err)
-				// Only a matcher that rejects the document reports ErrNoMatch.
+				// Only a matcher that rejects the document reports
+				// ErrNoMatch.
 				assert.Equal(t, errors.Is(tc.err, schema.ErrNoMatch), errors.Is(err, schema.ErrNoMatch))
 				assert.Equal(t, tc.wantCalled, called)
 

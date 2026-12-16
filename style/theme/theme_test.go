@@ -120,8 +120,8 @@ func TestMode_UnmarshalText(t *testing.T) {
 func TestMode_Encoding(t *testing.T) {
 	t.Parallel()
 
-	// A Mode reads and writes its name through any decoder that honors
-	// the text methods.
+	// A Mode reads and writes its name through any decoder that honors the
+	// text methods.
 	t.Run("JSON round trip", func(t *testing.T) {
 		t.Parallel()
 
@@ -249,8 +249,9 @@ func TestCharm(t *testing.T) {
 func TestCharmLight_ReadableOnSurface(t *testing.T) {
 	t.Parallel()
 
-	// The light palette targets a white terminal, and its Salt surface is a
-	// shade darker, so every token must keep the WCAG AA 4.5:1 there too.
+	// The light palette targets a white terminal, and its Salt surface is
+	// a shade darker, so every token must keep the WCAG AA 4.5:1 there
+	// too.
 	tokens := []kind.Kind{
 		kind.Text,
 		kind.Comment,
@@ -464,10 +465,10 @@ func TestBuiltin_Surface(t *testing.T) {
 
 			assert.Equal(t, surface, styles.Style(kind.Text).GetBackground())
 
-			// Without the surface, every kind keeps its foreground and
-			// any fill of its own. The kinds that took the surface show
-			// the terminal's own background. No fill repeats the surface,
-			// so none of them paints it.
+			// Without the surface, every kind keeps its foreground and any
+			// fill of its own. The kinds that took the surface show the
+			// terminal's own background. No fill repeats the surface, so
+			// none of them paints it.
 			plain := styles.With(style.WithSurface(nil))
 
 			assert.Nil(t, plain.Surface())
@@ -819,8 +820,8 @@ func TestPalette_KindStyles(t *testing.T) {
 		"ui token reaches children": {theme: "vim", kind: kind.UILineNumber, want: "#7f7f7f bg:#000000"},
 
 		// Storm and Night share every syntax color and part ways on their
-		// surfaces, so Storm renders on #24283b with #1f2335 behind the diff
-		// marks, where Night renders on #1a1b26.
+		// surfaces, so Storm renders on #24283b with #1f2335 behind the
+		// diff marks, where Night renders on #1a1b26.
 		"night text":     {theme: "tokyonight-night", kind: kind.Text, want: "#c0caf5 bg:#1a1b26"},
 		"storm text":     {theme: "tokyonight-storm", kind: kind.Text, want: "#c0caf5 bg:#24283b"},
 		"storm deleted":  {theme: "tokyonight-storm", kind: kind.GenericDeleted, want: "#db4b4b bg:#1f2335"},
@@ -844,10 +845,10 @@ func TestPalette_KindStyles(t *testing.T) {
 func TestPalette_ErrorMarkShowsOnEveryToken(t *testing.T) {
 	t.Parallel()
 
-	// The printer marks an error by drawing the GenericError style over the
-	// token's own style, so every built-in theme must draw a marked token
-	// apart from the same token unmarked. A foreground a shade away from
-	// the token's own color does not count.
+	// The printer marks an error by drawing the GenericError style over
+	// the token's own style, so every built-in theme must draw a marked
+	// token apart from the same token unmarked. A foreground a shade away
+	// from the token's own color does not count.
 	tokens := []kind.Kind{
 		kind.Text,
 		kind.Comment,
@@ -1019,8 +1020,8 @@ func TestPalette_HeadingsCarryForeground(t *testing.T) {
 	t.Parallel()
 
 	// A heading paints a background, so every built-in theme must pair it
-	// with a foreground of its own rather than leaving the terminal default
-	// to land on the painted surface.
+	// with a foreground of its own rather than leaving the terminal
+	// default to land on the painted surface.
 	headings := []kind.Kind{
 		kind.GenericHeading,
 		kind.GenericHeadingAccent,
@@ -1121,15 +1122,16 @@ func TestPalette_HighlightsReadable(t *testing.T) {
 				kind.Comment: yamltest.Contrast(styles.Style(kind.Comment).GetForeground(), bg) / maxContrastLoss,
 			}
 
-			// The printer paints diff lines and error marks in these kinds,
-			// and a theme may draw each on a fill of its own. A blended
-			// highlight mixes the fill halfway toward a surface near the
-			// background, so the text keeps about the contrast that blending
-			// the background itself into the fill leaves it, and at least
-			// that contrast divided by maxContrastLoss. A painted highlight
-			// replaces the fill, and text drawn in the background color
-			// keeps little contrast on a surface near the background, so
-			// the test asks only that the text differ from the surface.
+			// The printer paints diff lines and error marks in these
+			// kinds, and a theme may draw each on a fill of its own. A
+			// blended highlight mixes the fill halfway toward a surface
+			// near the background, so the text keeps about the contrast
+			// that blending the background itself into the fill leaves it,
+			// and at least that contrast divided by maxContrastLoss. A
+			// painted highlight replaces the fill, and text drawn in the
+			// background color keeps little contrast on a surface near the
+			// background, so the test asks only that the text differ from
+			// the surface.
 			fills := map[kind.Kind]float64{}
 
 			for _, k := range []kind.Kind{kind.GenericInserted, kind.GenericDeleted, kind.GenericError} {
@@ -1240,8 +1242,8 @@ func hue(c color.Color) float64 {
 func TestPalette_SurfaceHeadingsReadable(t *testing.T) {
 	t.Parallel()
 
-	// The accent and subtle headings paint the highlight surfaces, so their
-	// text keeps the contrast that body text keeps on a highlight.
+	// The accent and subtle headings paint the highlight surfaces, so
+	// their text keeps the contrast that body text keeps on a highlight.
 	for _, th := range paletteThemes() {
 		t.Run(th.Name, func(t *testing.T) {
 			t.Parallel()

@@ -52,9 +52,9 @@ func fetchErrors(err error) []*schema.FetchError {
 	return found
 }
 
-// routes returns a [yamltest.RoundTripFunc] that answers each URL path
-// in bodies with status 200 and its body, and each path in statuses with
-// its status and no body. Any other path answers with status 404.
+// routes returns a [yamltest.RoundTripFunc] that answers each URL path in
+// bodies with status 200 and its body, and each path in statuses with its
+// status and no body. Any other path answers with status 404.
 func routes(bodies map[string]string, statuses map[string]int) yamltest.RoundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		if body, ok := bodies[r.URL.Path]; ok {
@@ -317,9 +317,8 @@ func TestLoadError(t *testing.T) {
 	}
 }
 
-// requireLoadErrorOf fails the test unless err holds a
-// [*schema.LoadError] for ref in phase, and matches phase alone of the
-// two phases.
+// requireLoadErrorOf fails the test unless err holds a [*schema.LoadError]
+// for ref in phase, and matches phase alone of the two phases.
 func requireLoadErrorOf(t *testing.T, err error, ref schema.Ref, phase error) {
 	t.Helper()
 
@@ -701,9 +700,9 @@ func TestFetchError_FileRead(t *testing.T) {
 func TestFetchError_RefusedURL(t *testing.T) {
 	t.Parallel()
 
-	// The registry refuses a URL outside its prefixes before any fetch. The
-	// error still holds a FetchError that names the URL, as it does for a
-	// refused path.
+	// The registry refuses a URL outside its prefixes before any fetch.
+	// The error still holds a FetchError that names the URL, as it does
+	// for a refused path.
 	client := routes(map[string]string{
 		"/root.json": `{"properties": {"a": {"$ref": "https://user:secret@evil.test/defs.json#/x"}}}`,
 	}, nil).Client()
@@ -755,9 +754,10 @@ func TestFetchError_RefusedURL(t *testing.T) {
 func TestFetchError_UnparsableURL(t *testing.T) {
 	t.Parallel()
 
-	// An HTTP URL that does not parse fails before any fetch. An Access that
-	// does not allow every URL refuses it with a FetchError. Under one that
-	// allows every URL, the fetch refuses it without a FetchError.
+	// An HTTP URL that does not parse fails before any fetch. An Access
+	// that does not allow every URL refuses it with a FetchError. Under
+	// one that allows every URL, the fetch refuses it without a
+	// FetchError.
 	tcs := map[string]struct {
 		access []schema.AccessOption
 		url    string

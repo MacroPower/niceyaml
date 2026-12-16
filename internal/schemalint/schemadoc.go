@@ -31,8 +31,8 @@ type Property struct {
 	// Required reports whether a required keyword in the chain of the
 	// parent schema names the property.
 	Required bool
-	// Deprecated reports whether a schema in the chain of a property schema
-	// holds the deprecated keyword, as [Doc.Marked] reads it.
+	// Deprecated reports whether a schema in the chain of a property
+	// schema holds the deprecated keyword, as [Doc.Marked] reads it.
 	Deprecated bool
 }
 
@@ -192,8 +192,8 @@ type Field struct {
 
 // Field returns what the document says about the value at p. The walk
 // follows the properties of each name of p and the items of each index,
-// through the chain of each schema on the way, as [Doc.Marked] describes
-// a chain. A value that the walk does not reach is neither declared nor
+// through the chain of each schema on the way, as [Doc.Marked] describes a
+// chain. A value that the walk does not reach is neither declared nor
 // required. Beside the chains, the walk follows the branches of each
 // schema on the way, to tell whether one of them reads the value. A branch
 // is a schema under anyOf, oneOf, not, if, then, else, or
@@ -278,8 +278,8 @@ func (d *Doc) below(s *jsonschema.Schema, sel paths.Selector) ([]*jsonschema.Sch
 // branches returns the chain of each branch of a schema in group, and of
 // each branch of a schema that such a chain holds. A branch is a schema
 // under anyOf, oneOf, not, if, then, else, or dependentSchemas. Its
-// keywords apply to a value in some documents and not in others. The
-// chain already holds the other branch of the anyOf that [nullable] reads
+// keywords apply to a value in some documents and not in others. The chain
+// already holds the other branch of the anyOf that [nullable] reads
 // through, so that anyOf does not add a branch. The result also reports
 // whether a chain holds a ref that the document does not resolve.
 func (d *Doc) branches(group []*jsonschema.Schema) ([]*jsonschema.Schema, bool) {
@@ -369,9 +369,9 @@ func (d *Doc) Properties() []*Property {
 	return out
 }
 
-// collect records what the chain of s says about each property under
-// path, and walks each property schema in turn. The walk stops at a
-// schema on its own path, so a recursive type adds its properties once.
+// collect records what the chain of s says about each property under path,
+// and walks each property schema in turn. The walk stops at a schema on
+// its own path, so a recursive type adds its properties once.
 func (d *Doc) collect(
 	s *jsonschema.Schema,
 	path paths.Path,

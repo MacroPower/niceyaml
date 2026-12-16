@@ -16,9 +16,9 @@ var (
 	// ErrInvalidPattern indicates that the pattern syntax is invalid.
 	ErrInvalidPattern = errors.New("invalid glob pattern")
 
-	// ErrBraceLimit indicates that the braces of a pattern expand to
-	// more than [MaxBraceExpansions] patterns, or that expanding them
-	// takes too much work.
+	// ErrBraceLimit indicates that the braces of a pattern expand to more
+	// than [MaxBraceExpansions] patterns, or that expanding them takes too
+	// much work.
 	ErrBraceLimit = errors.New("braces expand past the limit")
 )
 
@@ -35,31 +35,31 @@ type Pattern struct {
 // NewPattern creates a new [Pattern] from a glob pattern string. It
 // returns [ErrInvalidPattern] when the pattern syntax is invalid. It also
 // returns [ErrInvalidPattern], wrapping [ErrBraceLimit], when
-// [ExpandBraces] reports that the braces expand past its limits. A
-// cleaned path is never empty, so NewPattern returns [ErrInvalidPattern]
-// for an empty pattern. It does the same for a pattern such as "{,}"
-// whose braces expand only to empty patterns.
+// [ExpandBraces] reports that the braces expand past its limits. A cleaned
+// path is never empty, so NewPattern returns [ErrInvalidPattern] for an
+// empty pattern. It does the same for a pattern such as "{,}" whose braces
+// expand only to empty patterns.
 //
 // NewPattern drops "." elements such as a leading "./", repeated
 // separators, and a trailing separator from the pattern, as
-// [Pattern.Match] does for the path. So those spellings do not change
-// what the pattern matches. It also resolves a ".." that follows an
-// element without glob syntax, so "configs/../*.yaml" matches "x.yaml"
-// as "*.yaml" does. It normalizes each pattern [ExpandBraces] yields, so
-// "{.,configs}/*.yaml" matches "values.yaml" as "./*.yaml" does. A "/"
-// or "." inside a character class, as in "a[/.]b", stays part of the
-// class. An escaped "/" or "." outside a class reads as the bare
-// character, so "a\/b/../*.yaml" matches "a/x.yaml" as "a/b/../*.yaml"
-// does, and "a\/**" matches "a" as "a/**" does.
+// [Pattern.Match] does for the path. So those spellings do not change what
+// the pattern matches. It also resolves a ".." that follows an element
+// without glob syntax, so "configs/../*.yaml" matches "x.yaml" as "*.yaml"
+// does. It normalizes each pattern [ExpandBraces] yields, so
+// "{.,configs}/*.yaml" matches "values.yaml" as "./*.yaml" does. A "/" or
+// "." inside a character class, as in "a[/.]b", stays part of the class.
+// An escaped "/" or "." outside a class reads as the bare character, so
+// "a\/b/../*.yaml" matches "a/x.yaml" as "a/b/../*.yaml" does, and "a\/**"
+// matches "a" as "a/**" does.
 //
-// A cleaned path holds a ".." only at its start. So a pattern that keeps
-// a ".." after a glob element such as "*" does not match any path, and
+// A cleaned path holds a ".." only at its start. So a pattern that keeps a
+// ".." after a glob element such as "*" does not match any path, and
 // NewPattern returns [ErrInvalidPattern] for it. A ".." after "**" stays
 // valid when only ".." and "**" elements come before it in a relative
 // pattern, because "**" can match zero directories. So "**/../x.yaml"
-// matches "../x.yaml". NewPattern returns [ErrInvalidPattern] for a
-// rooted pattern such as "/**/../x.yaml", and for a pattern with a name
-// before the "**", such as "a/**/../x.yaml".
+// matches "../x.yaml". NewPattern returns [ErrInvalidPattern] for a rooted
+// pattern such as "/**/../x.yaml", and for a pattern with a name before
+// the "**", such as "a/**/../x.yaml".
 func NewPattern(pattern string) (Pattern, error) {
 	if !doublestar.ValidatePattern(pattern) {
 		return Pattern{}, ErrInvalidPattern
@@ -101,11 +101,11 @@ func rooted(glob string) bool {
 	return strings.HasPrefix(glob, "/") || filepath.VolumeName(glob) != ""
 }
 
-// parentsMatchable reports whether every ".." element of glob sits in
-// a leading run of ".." and "**" elements of a relative pattern. A ".."
-// of a cleaned path can pair with a pattern element only in that run. A
-// "**" in that run matches zero directories there, so a ".." after it
-// can still pair with a ".." at the start of the path.
+// parentsMatchable reports whether every ".." element of glob sits in a
+// leading run of ".." and "**" elements of a relative pattern. A ".." of a
+// cleaned path can pair with a pattern element only in that run. A "**" in
+// that run matches zero directories there, so a ".." after it can still
+// pair with a ".." at the start of the path.
 func parentsMatchable(glob string) bool {
 	leading := !strings.HasPrefix(glob, "/")
 
@@ -137,8 +137,8 @@ func parentsMatchable(glob string) bool {
 // Every wildcard matches only the name of a file or a directory, and "**"
 // matches any number of directory names. So "*/x.yaml" and "**/x.yaml"
 // match "a/x.yaml" but not "../x.yaml". A pattern reaches a path outside
-// that directory only through the ".." elements that it writes. A "**"
-// can match zero directories, so "**/../x.yaml" matches "../x.yaml".
+// that directory only through the ".." elements that it writes. A "**" can
+// match zero directories, so "**/../x.yaml" matches "../x.yaml".
 func (p Pattern) Match(path string) bool {
 	return p.MatchRooted(path) || p.MatchRelative(path)
 }
@@ -159,8 +159,8 @@ func (p Pattern) MatchRelative(path string) bool {
 	return matchGlobs(p.relative, path)
 }
 
-// matchGlobs reports whether path matches one of globs, as
-// [Pattern.Match] describes.
+// matchGlobs reports whether path matches one of globs, as [Pattern.Match]
+// describes.
 func matchGlobs(globs []string, path string) bool {
 	if path == "" {
 		return false
@@ -200,9 +200,9 @@ func cutParents(path string) (int, string) {
 
 // matchParents reports whether glob matches the cleaned path made of
 // parents ".." elements followed by rest, as [Pattern.Match] describes.
-// Doublestar matches a ".." of the path with any element that matches
-// its two dots. So matchParents pairs those elements with the ".."
-// elements of glob itself and hands doublestar the rest of both.
+// Doublestar matches a ".." of the path with any element that matches its
+// two dots. So matchParents pairs those elements with the ".." elements of
+// glob itself and hands doublestar the rest of both.
 func matchParents(glob string, parents int, rest string) bool {
 	elems := splitElements(glob)
 
@@ -234,11 +234,11 @@ func trimDoubleStars(elems []string) []string {
 	return elems
 }
 
-// Relative reports whether any pattern the braces expand to is relative.
-// A relative pattern does not open with a separator, or with a volume
-// name on Windows. It matches a path that leads from some directory. So
-// a caller that holds an absolute path must know that directory to match
-// the two through [Pattern.MatchRelative].
+// Relative reports whether any pattern the braces expand to is relative. A
+// relative pattern does not open with a separator, or with a volume name
+// on Windows. It matches a path that leads from some directory. So a
+// caller that holds an absolute path must know that directory to match the
+// two through [Pattern.MatchRelative].
 func (p Pattern) Relative() bool {
 	return len(p.relative) > 0
 }
@@ -278,10 +278,9 @@ func (p Pattern) DotElement() (string, bool) {
 }
 
 // CleanPath returns path cleaned and with forward slashes as separators.
-// The patterns match against paths in that form. Cleaning drops a
-// leading "./", collapses repeated separators, and resolves ".."
-// elements, so the spelling of a path does not decide whether it
-// matches.
+// The patterns match against paths in that form. Cleaning drops a leading
+// "./", collapses repeated separators, and resolves ".." elements, so the
+// spelling of a path does not decide whether it matches.
 func CleanPath(path string) string {
 	return filepath.ToSlash(filepath.Clean(path))
 }
@@ -303,9 +302,9 @@ func expandPattern(pattern string, rewrite func(string) string) ([]string, error
 
 // normalizePattern returns pattern without "." elements, repeated
 // separators, or a trailing separator. A cleaned path does not carry any
-// of them, so a pattern that kept them does not match any path. A
-// pattern left without any other element reads as "." or "/", as
-// [filepath.Clean] reads it.
+// of them, so a pattern that kept them does not match any path. A pattern
+// left without any other element reads as "." or "/", as [filepath.Clean]
+// reads it.
 //
 // It also resolves ".." elements as [filepath.Clean] does for a path. It
 // drops a ".." and the element before it when that element is a plain
@@ -316,8 +315,8 @@ func expandPattern(pattern string, rewrite func(string) string) ([]string, error
 // pattern.
 //
 // It first writes each escaped "/" and "." bare, as
-// [unescapeSeparatorsAndDots] does, so these rules see the separators
-// and elements doublestar matches.
+// [unescapeSeparatorsAndDots] does, so these rules see the separators and
+// elements doublestar matches.
 //
 // It reads a brace group as plain text, so the caller must expand the
 // braces first.
@@ -359,18 +358,17 @@ func normalizePattern(pattern string) string {
 	}
 }
 
-// unescapeSeparatorsAndDots returns pattern with each escaped "/" and
-// "." outside a character class written bare, and keeps every other
-// escape. Doublestar matches an escaped "/" as a separator and an
-// escaped "." as a dot, so the bare spelling matches the same paths
-// except at the end of the pattern. There doublestar lets a bare "/**"
-// or "**/" match zero directories, so "a/**" matches "a" but "a\/**"
-// does not.
+// unescapeSeparatorsAndDots returns pattern with each escaped "/" and "."
+// outside a character class written bare, and keeps every other escape.
+// Doublestar matches an escaped "/" as a separator and an escaped "." as a
+// dot, so the bare spelling matches the same paths except at the end of
+// the pattern. There doublestar lets a bare "/**" or "**/" match zero
+// directories, so "a/**" matches "a" but "a\/**" does not.
 //
-// Doublestar reads a "**" element as a single "*" when an escaped "/"
-// ends it. So unescapeSeparatorsAndDots writes that element as "*"
-// before the bare "/", because a "**" before a bare "/" matches any
-// number of directories.
+// Doublestar reads a "**" element as a single "*" when an escaped "/" ends
+// it. So unescapeSeparatorsAndDots writes that element as "*" before the
+// bare "/", because a "**" before a bare "/" matches any number of
+// directories.
 func unescapeSeparatorsAndDots(pattern string) string {
 	var (
 		out      = make([]byte, 0, len(pattern))
@@ -422,9 +420,9 @@ func unescapeSeparatorsAndDots(pattern string) string {
 	return string(out)
 }
 
-// isPlainName reports whether elem names one directory, as a path
-// element other than ".." does. An element with an unescaped glob
-// character or brace can match many names, so it does not count.
+// isPlainName reports whether elem names one directory, as a path element
+// other than ".." does. An element with an unescaped glob character or
+// brace can match many names, so it does not count.
 func isPlainName(elem string) bool {
 	if elem == ".." {
 		return false
@@ -442,8 +440,8 @@ func isPlainName(elem string) bool {
 	return true
 }
 
-// splitElements splits pattern on its separators. An escaped "/" and a
-// "/" inside a character class belong to the element around them.
+// splitElements splits pattern on its separators. An escaped "/" and a "/"
+// inside a character class belong to the element around them.
 func splitElements(pattern string) []string {
 	var (
 		elems    []string
@@ -481,8 +479,8 @@ func splitElements(pattern string) []string {
 // A pattern with a leading "!" excludes the paths the rest of it matches,
 // wherever it sits in the list, as yaml-language-server reads it. So
 // "*.yml" and "!docker-compose.yml" together match every ".yml" file
-// except "docker-compose.yml". A list that holds only exclusions does
-// not match any path.
+// except "docker-compose.yml". A list that holds only exclusions does not
+// match any path.
 //
 // The zero value does not hold any patterns, so it does not match any
 // path.
@@ -499,19 +497,19 @@ type anyDepthGlob struct {
 	specificity int
 }
 
-// NewAnyDepthPatterns creates a new [AnyDepthPatterns] from the given
-// glob patterns. It normalizes each pattern upfront, as [NewPattern]
-// does, so matching many paths against the patterns does not repeat that
-// work. It drops a pattern that holds only "!".
+// NewAnyDepthPatterns creates a new [AnyDepthPatterns] from the given glob
+// patterns. It normalizes each pattern upfront, as [NewPattern] does, so
+// matching many paths against the patterns does not repeat that work. It
+// drops a pattern that holds only "!".
 //
 // It also drops each pattern for which [ExpandBraces] returns
-// [ErrBraceLimit]. Matching such a pattern against a path takes time
-// that doubles with each of its brace groups. A dropped pattern does not
-// match any path, and a dropped exclusion does not exclude any path. For
-// an exclusion, it hands [ExpandBraces] the text after the leading "!".
+// [ErrBraceLimit]. Matching such a pattern against a path takes time that
+// doubles with each of its brace groups. A dropped pattern does not match
+// any path, and a dropped exclusion does not exclude any path. For an
+// exclusion, it hands [ExpandBraces] the text after the leading "!".
 //
-// NewAnyDepthPatterns keeps every other pattern, including invalid
-// ones. [AnyDepthPatterns.SpecificityClean] skips each pattern it cannot
+// NewAnyDepthPatterns keeps every other pattern, including invalid ones.
+// [AnyDepthPatterns.SpecificityClean] skips each pattern it cannot
 // interpret, so a typo in a SchemaStore catalog entry does not break
 // validation. To validate a pattern upfront, use [NewPattern] instead.
 func NewAnyDepthPatterns(patterns []string) AnyDepthPatterns {
@@ -551,13 +549,13 @@ func NewAnyDepthPatterns(patterns []string) AnyDepthPatterns {
 
 // SpecificityClean reports whether path matches any of the patterns but
 // does not match any exclusion. It also returns the specificity of the
-// most specific pattern that matches the path. The path must already be
-// in the form [CleanPath] returns, so a caller matching one path against
-// many pattern sets cleans it once.
+// most specific pattern that matches the path. The path must already be in
+// the form [CleanPath] returns, so a caller matching one path against many
+// pattern sets cleans it once.
 //
 // The specificity counts the characters a pattern requires literally in
-// the names of a path. Every character counts except a separator, a
-// "*", a "?", and a character class. So "**/.moon/tasks/**/*.yml" matches
+// the names of a path. Every character counts except a separator, a "*", a
+// "?", and a character class. So "**/.moon/tasks/**/*.yml" matches
 // ".moon/tasks/node.yml" with a specificity of 14, and "**/tasks/*.yml"
 // matches it with 9. Each brace alternative counts on its own.
 func (p AnyDepthPatterns) SpecificityClean(path string) (int, bool) {
@@ -585,18 +583,18 @@ func matchAnyGlob(globs []string, path string) bool {
 func matchGlob(glob, path string) bool {
 	// Whether Match reports a pattern error depends on the path, since
 	// doublestar.ValidatePattern accepts some patterns that Match rejects
-	// for a multi-segment path, such as a "{" inside a character class.
-	// A pattern that errors for this path matches nothing.
+	// for a multi-segment path, such as a "{" inside a character class. A
+	// pattern that errors for this path matches nothing.
 	matched, err := doublestar.Match(glob, path)
 
 	return err == nil && matched
 }
 
-// specificity returns the number of characters glob requires literally
-// in the names of a path. It counts every character but a separator, a
-// "*", a "?", or a character class, and it counts an escaped character
-// once. An unclosed "[" is a literal and counts. As with
-// [normalizePattern], the caller must expand the braces first.
+// specificity returns the number of characters glob requires literally in
+// the names of a path. It counts every character but a separator, a "*", a
+// "?", or a character class, and it counts an escaped character once. An
+// unclosed "[" is a literal and counts. As with [normalizePattern], the
+// caller must expand the braces first.
 func specificity(glob string) int {
 	var (
 		n        int
@@ -651,24 +649,22 @@ func anyDepth(pattern string) string {
 const MaxBraceExpansions = 1024
 
 // maxBraceWork is the most bytes of intermediate patterns [ExpandBraces]
-// builds for one pattern. Each brace group rebuilds the pattern around
-// it. So without the limit, a long pattern with many groups can cost time
-// and memory quadratic in its length even when it expands to few
-// patterns.
+// builds for one pattern. Each brace group rebuilds the pattern around it.
+// So without the limit, a long pattern with many groups can cost time and
+// memory quadratic in its length even when it expands to few patterns.
 const maxBraceWork = 1 << 20
 
-// ExpandBraces returns the patterns that the brace alternatives of
-// pattern stand for. For example, "*.{yml,yaml}" yields "*.yml" and
-// "*.yaml". Nested groups multiply out. A backslash escapes the
-// character after it. A pattern without a brace group, or with an
-// unclosed one, yields itself.
+// ExpandBraces returns the patterns that the brace alternatives of pattern
+// stand for. For example, "*.{yml,yaml}" yields "*.yml" and "*.yaml".
+// Nested groups multiply out. A backslash escapes the character after it.
+// A pattern without a brace group, or with an unclosed one, yields itself.
 //
 // ExpandBraces returns [ErrBraceLimit] for a pattern that expands to more
 // than [MaxBraceExpansions] patterns. It also returns [ErrBraceLimit] for
-// a pattern that takes too much work to expand, such as a long pattern
-// or one with many brace groups. A caller should not hand such a pattern
-// to doublestar either. Doublestar expands the braces again on every
-// match by backtracking, at a cost that can double with each brace group.
+// a pattern that takes too much work to expand, such as a long pattern or
+// one with many brace groups. A caller should not hand such a pattern to
+// doublestar either. Doublestar expands the braces again on every match by
+// backtracking, at a cost that can double with each brace group.
 func ExpandBraces(pattern string) ([]string, error) {
 	work := maxBraceWork
 
@@ -681,9 +677,9 @@ func ExpandBraces(pattern string) ([]string, error) {
 }
 
 // expandBraces is [ExpandBraces] with a budget of patterns left to
-// produce. The work argument points to the bytes of intermediate
-// patterns left to build, and all calls of one expansion share it. It
-// reports false when the expansion outgrows either limit.
+// produce. The work argument points to the bytes of intermediate patterns
+// left to build, and all calls of one expansion share it. It reports false
+// when the expansion outgrows either limit.
 func expandBraces(pattern string, budget int, work *int) ([]string, bool) {
 	open, closing := braceGroup(pattern)
 	if open < 0 {
@@ -713,10 +709,10 @@ func expandBraces(pattern string, budget int, work *int) ([]string, bool) {
 	return expanded, true
 }
 
-// braceGroup returns the indexes of the first unescaped "{" in pattern
-// and of the "}" that closes it, or -1 for both when pattern does not
-// hold a closed brace group. A brace inside a character class is part
-// of the class, as [Pattern.Match] reads it.
+// braceGroup returns the indexes of the first unescaped "{" in pattern and
+// of the "}" that closes it, or -1 for both when pattern does not hold a
+// closed brace group. A brace inside a character class is part of the
+// class, as [Pattern.Match] reads it.
 func braceGroup(pattern string) (int, int) {
 	var unclosed bool
 
@@ -793,9 +789,9 @@ func splitAlternatives(body string) []string {
 // opening at pattern[i]. When the class is unclosed, it returns i, so a
 // scan that reads the "[" as a literal moves on by one byte. It sets
 // unclosed when a class lacks a "]", and then returns i for every later
-// "[" without a search. The scans that call it skip escapes as
-// [classEnd] does. So after one unclosed "[", every later "[" is unclosed
-// too, and a long run of them costs time linear in the pattern length.
+// "[" without a search. The scans that call it skip escapes as [classEnd]
+// does. So after one unclosed "[", every later "[" is unclosed too, and a
+// long run of them costs time linear in the pattern length.
 func skipClass(pattern string, i int, unclosed *bool) int {
 	if *unclosed {
 		return i
@@ -813,8 +809,8 @@ func skipClass(pattern string, i int, unclosed *bool) int {
 
 // classEnd returns the index of the "]" that closes the character class
 // opening at pattern[i]. It returns -1 for an unclosed class, whose "["
-// reads as a literal. A "]" immediately after the "[", or after a
-// leading "!" or "^", is a member of the class rather than its end.
+// reads as a literal. A "]" immediately after the "[", or after a leading
+// "!" or "^", is a member of the class rather than its end.
 func classEnd(pattern string, i int) int {
 	j := i + 1
 

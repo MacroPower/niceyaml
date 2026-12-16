@@ -51,8 +51,8 @@ type Hirschberg struct {
 	pool sync.Pool
 }
 
-// NewHirschberg creates a new [*Hirschberg]. Buffers grow on the first call
-// to [Hirschberg.Diff] and stay pooled for later calls.
+// NewHirschberg creates a new [*Hirschberg]. Buffers grow on the first
+// call to [Hirschberg.Diff] and stay pooled for later calls.
 func NewHirschberg() *Hirschberg {
 	return &Hirschberg{}
 }
@@ -104,8 +104,8 @@ type buffers struct {
 	// diagonal.
 	fwdDiag, bwdDiag []int
 
-	// Line IDs of the lines the search covers, in input order. Equal
-	// lines share one ID, so the search compares ints instead of strings.
+	// Line IDs of the lines the search covers, in input order. Equal lines
+	// share one ID, so the search compares ints instead of strings.
 	beforeIDs, afterIDs []int
 
 	// Index in its input of the line behind each entry of beforeIDs and
@@ -116,8 +116,8 @@ type buffers struct {
 	inBefore, inAfter []bool
 
 	// ID of each line while intern runs. The map is empty between calls,
-	// so the pool does not hold a reference to the caller's lines. Clearing
-	// a map keeps its capacity.
+	// so the pool does not hold a reference to the caller's lines.
+	// Clearing a map keeps its capacity.
 	ids map[string]int
 
 	// Changed lines of each input. The search marks them, and compact
@@ -150,8 +150,8 @@ func (b *buffers) reset(beforeLen, afterLen, bLen, aLen int) {
 	b.changedAfter = cleared(b.changedAfter, afterLen)
 }
 
-// intern stores an ID for each line of before and after in b.beforeIDs
-// and b.afterIDs. Equal lines get the same ID. It returns the number of
+// intern stores an ID for each line of before and after in b.beforeIDs and
+// b.afterIDs. Equal lines get the same ID. It returns the number of
 // distinct lines, and every ID is less than that number.
 func (b *buffers) intern(before, after []string) int {
 	// Inserting into a map and clearing it take time that grows with its
@@ -243,8 +243,8 @@ func keepShared(ids, idx []int, inOther, changed []bool, offset int) ([]int, []i
 }
 
 // commonEnds returns the number of lines that before and after share at
-// the start. Its second result is the number they share at the end of
-// what remains.
+// the start. Its second result is the number they share at the end of what
+// remains.
 func commonEnds(before, after []string) (int, int) {
 	prefix := 0
 	for prefix < len(before) && prefix < len(after) && before[prefix] == after[prefix] {
@@ -329,7 +329,8 @@ func (b *buffers) recurse(ctx context.Context, bStart, bEnd, aStart, aEnd int) e
 //
 // Midpoint checks ctx before each round of the two walks and returns the
 // error of ctx after ctx ends. Each round costs time in proportion to the
-// number of diagonals the walks cover, so a round ends soon after ctx ends.
+// number of diagonals the walks cover, so a round ends soon after ctx
+// ends.
 func (b *buffers) midpoint(ctx context.Context, before, after []int) (int, int, error) {
 	n, m := len(before), len(after)
 

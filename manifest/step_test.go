@@ -486,15 +486,16 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			matches: []error{manifest.ErrRemoved},
 		},
 		"field that a Set drops after a Set that kept it and changed the text": {
-			// The Set of v2 writes each entry of the spec anew, so the motto
-			// that v3 drops is not text of the file.
+			// The Set of v2 writes each entry of the spec anew, so the
+			// motto that v3 drops is not text of the file.
 			opts:  seatOptions(keepMotto(1, false), dropMotto),
 			files: map[string]string{"cafe.yaml": seatedDoc},
 			load:  []manifest.LoadOption{manifest.WithWarningsAsErrors(true)},
 			want:  []string{`Cafe "" v1 up-to-date=false`},
 		},
 		"field that a Set drops after a Set that left the text as it found it": {
-			// The Set of v2 is no edit, so the motto stays text of the file.
+			// The Set of v2 is no edit, so the motto stays text of the
+			// file.
 			opts:  seatOptions(keepMotto(0, false), dropMotto),
 			files: map[string]string{"cafe.yaml": seatedDoc},
 			want:  []string{`Cafe "" v1 up-to-date=false`},
@@ -573,8 +574,9 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			),
 		},
 		"value that a merge key shares changes twice": {
-			// The calls of the step act in order. The call on soy reads the price
-			// that the call on oat wrote through the merge key, and raises it again.
+			// The calls of the step act in order. The call on soy reads
+			// the price that the call on oat wrote through the merge key,
+			// and raises it again.
 			opts: prices,
 			files: map[string]string{
 				"menu.yaml": stringtest.LinesLF(
@@ -589,9 +591,9 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			want: []string{`MenuItem "" cafe.jacobcolvin.com/v1beta1 up-to-date=false`},
 		},
 		"value that two entries of a path share through an alias": {
-			// Each entry takes a call of its own, and the calls act in order. The
-			// call on soy reads the price that the call on oat wrote through the
-			// alias, and raises it again.
+			// Each entry takes a call of its own, and the calls act in
+			// order. The call on soy reads the price that the call on oat
+			// wrote through the alias, and raises it again.
 			opts: prices,
 			files: map[string]string{
 				"menu.yaml": stringtest.LinesLF(
@@ -605,8 +607,8 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			},
 			want: []string{`MenuItem "" cafe.jacobcolvin.com/v1beta1 up-to-date=false`},
 		},
-		// The write of the version field writes a label that holds U+0001 in
-		// double quotes, with an escape for the character.
+		// The write of the version field writes a label that holds U+0001
+		// in double quotes, with an escape for the character.
 		"write of a version field whose label holds a control character": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
@@ -618,10 +620,10 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			files: map[string]string{"hours.yaml": stringtest.LinesLF("apiVersion: v1", "kind: Hours", "x: 1")},
 			want:  []string{`Hours "" v1 up-to-date=false`},
 		},
-		// The write of the version field is a call too, so its problem names
-		// it. The label holds a byte that is not UTF-8, which the encoder
-		// refuses. The message draws the U+0001 of the label as U+2401 and
-		// the byte as U+FFFD (fix23 G23-2).
+		// The write of the version field is a call too, so its problem
+		// names it. The label holds a byte that is not UTF-8, which the
+		// encoder refuses. The message draws the U+0001 of the label as
+		// U+2401 and the byte as U+FFFD (fix23 G23-2).
 		"G23-2: engine error of the write of the version field at a field of the user": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
@@ -687,10 +689,10 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"   2 | x: 1",
 			),
 		},
-		// The write of the version field over a field of the user writes the
-		// token of the field, as a Set does. A later problem at the field
-		// names that write, and the next write checks its text before it
-		// writes, as a Set checks its value (fix24 G24-2).
+		// The write of the version field over a field of the user writes
+		// the token of the field, as a Set does. A later problem at the
+		// field names that write, and the next write checks its text
+		// before it writes, as a Set checks its value (fix24 G24-2).
 		"G24-2: engine error of the write of the version field over the write of an earlier version": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),

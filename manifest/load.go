@@ -51,8 +51,8 @@ func newLoadConfig(opts []LoadOption) loadConfig {
 // functions of [WithWarningFilter] keep into an error, as
 // [niceyaml.AsErrors] does. The load then fails on a deprecation, and each
 // message loses its "warning:" label. An app sets it from a flag, so a CI
-// pipeline catches a deprecated file before a release removes support
-// for it.
+// pipeline catches a deprecated file before a release removes support for
+// it.
 func WithWarningsAsErrors(strict bool) LoadOption {
 	return func(c *loadConfig) {
 		c.strict = strict
@@ -79,21 +79,21 @@ func WithWarningFilter(keep func(*Problem) bool) LoadOption {
 
 // WithSetChecks is a [LoadOption] that sets whether a load runs the checks
 // across the set: duplicate names, [Required], [Singleton], and
-// [WithCheck]. An app turns them off when its input holds part of the
-// set, such as the files that a commit changes.
+// [WithCheck]. An app turns them off when its input holds part of the set,
+// such as the files that a commit changes.
 func WithSetChecks(enabled bool) LoadOption {
 	return func(c *loadConfig) {
 		c.noSetChecks = !enabled
 	}
 }
 
-// Load reads the documents of in and returns the [Set] of their
-// manifests. It checks every file and every document before it returns,
-// and a problem in one does not stop the others. A load that fails returns
-// a nil set and a [*LoadError] that holds every error and every warning in
-// load order. A load that passes returns its warnings from
-// [Set.Warnings]. [Registry.Check] runs the same checks and returns the
-// manifests that pass beside the problems.
+// Load reads the documents of in and returns the [Set] of their manifests.
+// It checks every file and every document before it returns, and a problem
+// in one does not stop the others. A load that fails returns a nil set and
+// a [*LoadError] that holds every error and every warning in load order. A
+// load that passes returns its warnings from [Set.Warnings].
+// [Registry.Check] runs the same checks and returns the manifests that
+// pass beside the problems.
 //
 // Load also hands each warning that it keeps to the [niceyaml.Warnings]
 // collector on ctx, whether the load passes or fails. A warning that
@@ -110,8 +110,8 @@ func WithSetChecks(enabled bool) LoadOption {
 // Load fails before it reads a file for each problem that fails
 // [input.Input.Files]: a pattern that the input rejects, which matches
 // [input.ErrInvalidPattern], and an input path that does not exist, which
-// matches [fs.ErrNotExist]. A load whose ctx ends fails with an error
-// that matches ctx.Err().
+// matches [fs.ErrNotExist]. A load whose ctx ends fails with an error that
+// matches ctx.Err().
 func (r *Registry) Load(ctx context.Context, in input.Input, opts ...LoadOption) (*Set, error) {
 	c, err := r.Check(ctx, in, opts...)
 	if err != nil {
@@ -195,8 +195,8 @@ type Checked struct {
 }
 
 // Set returns the manifests of the documents that do not hold an error, in
-// load order. A document holds an error when one of its own checks fails, or
-// when a later error binds in it.
+// load order. A document holds an error when one of its own checks fails,
+// or when a later error binds in it.
 //
 // The checks across the set bind an error in each manifest of a
 // [Singleton] kind after the first. They also bind one in each manifest
@@ -244,15 +244,14 @@ type loader struct {
 	empty []string
 	files []*file
 	docs  []*docState
-	// The documents of docs, by the index of the file and of the
-	// document.
+	// The documents of docs, by the index of the file and of the document.
 	byPlace map[docPlace]*docState
 	rows    []*row
 	cfg     loadConfig
 }
 
-// docPlace names a document of a load: the index of its file and its
-// index within the file.
+// docPlace names a document of a load: the index of its file and its index
+// within the file.
 //
 //nolint:unused // The fields tell the keys of a map apart.
 type docPlace struct {
@@ -326,8 +325,8 @@ func (l *loader) checkFile(ctx context.Context, i int, f *file) {
 	docs := f.src.Documents()
 	typed := slices.ContainsFunc(docs, l.writesTypeField)
 
-	// Each document takes its index among every document of the file, as
-	// a binding reports it, which counts the empty documents that docs
+	// Each document takes its index among every document of the file, as a
+	// binding reports it, which counts the empty documents that docs
 	// leaves out.
 	for _, doc := range docs {
 		d := &docState{l: l, f: f, file: i, index: doc.DocumentIndex(), doc: doc, typedFile: typed}
@@ -515,8 +514,8 @@ func (l *loader) finishRows(rows []*row) []*row {
 	return out
 }
 
-// keeps reports whether every function of [WithWarningFilter] keeps p.
-// The functions run in order, and the first that drops p ends the check.
+// keeps reports whether every function of [WithWarningFilter] keeps p. The
+// functions run in order, and the first that drops p ends the check.
 func (l *loader) keeps(p *Problem) bool {
 	for _, keep := range l.cfg.filters {
 		if keep != nil && !keep(p) {
@@ -561,8 +560,8 @@ func (l *loader) outcome(rows []*row) (error, error) {
 }
 
 // deliver hands each warning of rows, the finished rows of a load, to the
-// collectors of ctx. Strict mode has turned some warnings into errors,
-// and those rows do not reach the collectors.
+// collectors of ctx. Strict mode has turned some warnings into errors, and
+// those rows do not reach the collectors.
 func deliver(ctx context.Context, rows []*row) {
 	for _, r := range rows {
 		if !niceyaml.HasErrors(r.err) {

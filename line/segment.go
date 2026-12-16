@@ -15,10 +15,10 @@ import (
 //
 // Receive instances from [View.Segments] or [View.Row].
 type Segment struct {
-	// Text is the content of the line on Cols, without the line ending.
-	// It holds the source as written, control characters included, such
-	// as a tab or an escape. The printer and [View.String] draw each
-	// control character as one visible rune, as
+	// Text is the content of the line on Cols, without the line ending. It
+	// holds the source as written, control characters included, such as a
+	// tab or an escape. The printer and [View.String] draw each control
+	// character as one visible rune, as
 	// [go.jacobcolvin.com/niceyaml/escape.Control] does. A renderer that
 	// draws the text as the printer does passes it through escape.Control
 	// before any escaping its format needs. The text then cannot move the
@@ -38,13 +38,13 @@ type Segment struct {
 	// the style of Kind, or by default over [kind.GenericInserted] or
 	// [kind.GenericDeleted] on a line that carries [FlagInserted] or
 	// [FlagDeleted]. Where two overlays set the same property, the one the
-	// caller added last thus wins. A blending overlay mixes its colors with
-	// the style under it instead, as [Overlay.Blend] describes. A printer
-	// with [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps Kind
-	// on a flagged line and tints it with the kind of the flag before it
-	// applies these overlays. The slice belongs to the segment and holds
-	// copies of the view's overlays, so changing it does not change the
-	// view or the other segments.
+	// caller added last thus wins. A blending overlay mixes its colors
+	// with the style under it instead, as [Overlay.Blend] describes. A
+	// printer with [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend]
+	// keeps Kind on a flagged line and tints it with the kind of the flag
+	// before it applies these overlays. The slice belongs to the segment
+	// and holds copies of the view's overlays, so changing it does not
+	// change the view or the other segments.
 	Overlays Overlays
 	// Cols are the columns of the line the segment covers, counted in
 	// runes.
@@ -65,11 +65,11 @@ type Segment struct {
 // Adjacent segments with the same style stay separate, so a renderer that
 // wants them joined joins them itself.
 //
-// A renderer of any kind reads the segments in place of the tokens and
-// the overlays, so it styles the line without reading either. The
-// printer applies the overlays of a segment in order, so the last one
-// wins. In CSS the innermost element wins, so an HTML renderer nests the
-// last overlay innermost, inside a span for the token kind:
+// A renderer of any kind reads the segments in place of the tokens and the
+// overlays, so it styles the line without reading either. The printer
+// applies the overlays of a segment in order, so the last one wins. In CSS
+// the innermost element wins, so an HTML renderer nests the last overlay
+// innermost, inside a span for the token kind:
 //
 //	for i := range view.All() {
 //		for seg := range view.Segments(i) {
@@ -99,10 +99,10 @@ type Segment struct {
 //
 // The snippet passes the text through escape.Control first, as
 // [Segment.Text] describes. A rule for an overlay span sets only the
-// properties it names. The token span thus shows through for the rest,
-// as a replacing overlay does in the printer. A stylesheet gives a blend
-// span a translucent background, so a search highlight keeps the token
-// color under it.
+// properties it names. The token span thus shows through for the rest, as
+// a replacing overlay does in the printer. A stylesheet gives a blend span
+// a translucent background, so a search highlight keeps the token color
+// under it.
 //
 // On a line that carries [FlagInserted] or [FlagDeleted], the printer
 // draws each segment in [kind.GenericInserted] or [kind.GenericDeleted] in
@@ -110,24 +110,24 @@ type Segment struct {
 // [View.Flag] for each line and does the same. A printer with
 // [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps the Kind
 // instead and tints it with the diff kind. A renderer that matches it
-// keeps the token span and mixes the foreground of the diff kind into
-// the token color. It fills the span with the background of the diff
-// kind and applies each text attribute the diff kind sets, such as bold.
-// The overlays apply over all of these. A renderer that writes the
-// colors themselves, blends included, reads each segment with the style
-// the printer draws it in from
+// keeps the token span and mixes the foreground of the diff kind into the
+// token color. It fills the span with the background of the diff kind and
+// applies each text attribute the diff kind sets, such as bold. The
+// overlays apply over all of these. A renderer that writes the colors
+// themselves, blends included, reads each segment with the style the
+// printer draws it in from
 // [go.jacobcolvin.com/niceyaml/printer.Printer.Segments].
 //
-// An overlay can start or end inside a grapheme cluster, such as between
-// a letter and its combining mark, so a segment can hold part of a
-// cluster. The printer draws each cluster whole, in the style of the
-// segment that holds its first rune. A renderer that matches the printer
-// styles the whole cluster by its first rune.
+// An overlay can start or end inside a grapheme cluster, such as between a
+// letter and its combining mark, so a segment can hold part of a cluster.
+// The printer draws each cluster whole, in the style of the segment that
+// holds its first rune. A renderer that matches the printer styles the
+// whole cluster by its first rune.
 //
 // Segments covers the whole line, whatever [View.Clip] set. A renderer
-// that shows a clipped line as the printer does reads the segments of
-// the [Row] that [View.Row] returns. Those keep the columns
-// [View.Windows] returns and hold a "..." segment in place of the rest.
+// that shows a clipped line as the printer does reads the segments of the
+// [Row] that [View.Row] returns. Those keep the columns [View.Windows]
+// returns and hold a "..." segment in place of the rest.
 //
 // Segments yields an empty sequence for an empty line. It panics if i is
 // outside the content.
@@ -147,10 +147,10 @@ func (v *View) Segments(i int) iter.Seq[Segment] {
 			// text, whether that text is a plain scalar, a quoted string,
 			// an anchor, a comment, or the continuation of a multiline
 			// scalar. The trailer is the whitespace it carries after that
-			// text, which the lexer hands to the token preceding a comment.
-			// Neither is part of the text, so both are Text. The content
-			// span of the segment covers the text between them. A token of
-			// nothing but whitespace is all separator.
+			// text, which the lexer hands to the token preceding a
+			// comment. Neither is part of the text, so both are Text. The
+			// content span of the segment covers the text between them. A
+			// token of nothing but whitespace is all separator.
 			pieces := [...]struct {
 				kind kind.Kind
 				end  int

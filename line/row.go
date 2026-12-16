@@ -8,13 +8,12 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// Row is one line of a [View] as the printer and [View.String] show it.
-// It holds the text of the row and the segments, overlays, and
-// annotations of the line in the columns of that text. For a line the
-// View shows whole, the row is the line itself. For a line that
-// [View.Clip] clips, the row holds the windows [View.Windows] returns,
-// with "..." in place of each run of columns the windows leave out. A
-// renderer that writes HTML, or
+// Row is one line of a [View] as the printer and [View.String] show it. It
+// holds the text of the row and the segments, overlays, and annotations of
+// the line in the columns of that text. For a line the View shows whole,
+// the row is the line itself. For a line that [View.Clip] clips, the row
+// holds the windows [View.Windows] returns, with "..." in place of each
+// run of columns the windows leave out. A renderer that writes HTML, or
 // any other format, draws a row and so shows the excerpt the terminal
 // shows.
 //
@@ -60,9 +59,9 @@ type Row struct {
 }
 
 // Row returns line i of the [View] as the printer and [View.String] show
-// it. The slices of the result belong to the caller, so changing them
-// does not change the View. Row panics if i is outside the content, as
-// the other index-taking methods do.
+// it. The slices of the result belong to the caller, so changing them does
+// not change the View. Row panics if i is outside the content, as the
+// other index-taking methods do.
 func (v *View) Row(i int) Row {
 	row, m := v.layoutRow(i)
 	segs := slices.Collect(v.Segments(i))
@@ -87,12 +86,11 @@ func (v *View) Row(i int) Row {
 	return row
 }
 
-// layoutRow returns the [Row] of line i without its segments and
-// overlays, and the layout of that row. The layout is nil for a line the
-// View shows whole. The annotations of such a line are the slice the View
-// holds, so a caller that hands the row out clones them. [View.String]
-// renders from this row, and [View.Row] adds the segments and the
-// overlays to it.
+// layoutRow returns the [Row] of line i without its segments and overlays,
+// and the layout of that row. The layout is nil for a line the View shows
+// whole. The annotations of such a line are the slice the View holds, so a
+// caller that hands the row out clones them. [View.String] renders from
+// this row, and [View.Row] adds the segments and the overlays to it.
 func (v *View) layoutRow(i int) (Row, *clip.Map) {
 	ln := v.lines.lines[i]
 
@@ -120,9 +118,9 @@ func (v *View) layoutRow(i int) (Row, *clip.Map) {
 	return row, m
 }
 
-// clipSegments returns the segments of the row that m lays out from
-// segs, the segments of the whole line. Each window keeps the part of
-// each segment it holds, and each ellipsis is a segment of its own in
+// clipSegments returns the segments of the row that m lays out from segs,
+// the segments of the whole line. Each window keeps the part of each
+// segment it holds, and each ellipsis is a segment of its own in
 // [kind.UISeparator]. The overlays of each kept segment move to the
 // columns of the row with it.
 func clipSegments(m *clip.Map, segs []Segment) []Segment {
@@ -168,9 +166,9 @@ func clipSegments(m *clip.Map, segs []Segment) []Segment {
 	return out
 }
 
-// clipSegmentOverlays returns the overlays that cover a segment of the
-// row on cols, the columns of the row it covers, from overlays, those of
-// the segment of the line it comes from. A segment ends where an overlay
+// clipSegmentOverlays returns the overlays that cover a segment of the row
+// on cols, the columns of the row it covers, from overlays, those of the
+// segment of the line it comes from. A segment ends where an overlay
 // starts or ends. The window that holds the segment therefore holds one
 // run of each overlay, and that run covers cols.
 func clipSegmentOverlays(m *clip.Map, overlays Overlays, cols position.Span) Overlays {

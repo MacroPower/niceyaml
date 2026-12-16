@@ -19,9 +19,9 @@ import (
 // errUnnamed stands for the error of a key with no name.
 var errUnnamed = errors.New("unnamed key")
 
-// read returns the value a [layermerge.Reader] reads from the document
-// of input, as the layer at index layer. The first document of each of
-// refs is a reference document of the layer.
+// read returns the value a [layermerge.Reader] reads from the document of
+// input, as the layer at index layer. The first document of each of refs
+// is a reference document of the layer.
 func read(tb testing.TB, input string, layer int, refs ...string) (*layermerge.Value, error) {
 	tb.Helper()
 
@@ -343,7 +343,8 @@ func TestValue_LayerPath(t *testing.T) {
 		})
 	}
 
-	// Each element names its own layer, and the sequence names the highest.
+	// Each element names its own layer, and the sequence names the
+	// highest.
 	for i, layer := range []int{0, 0, 1, 2, 2} {
 		v, found := root.Find(list.Index(i))
 		require.True(t, found)
@@ -539,8 +540,8 @@ func TestValue_Carry(t *testing.T) {
 func TestValue_Carry_Positions(t *testing.T) {
 	t.Parallel()
 
-	// The merged layers hold a file below a generated layer. The file holds
-	// a, and the generated layer alone holds e.
+	// The merged layers hold a file below a generated layer. The file
+	// holds a, and the generated layer alone holds e.
 	held := mergePositions(t, layermerge.Appends{}, []bool{true, false},
 		stringtest.LinesLF("a: {b: 1}"),
 		stringtest.LinesLF("a: {c: 2}", "e: {k: 1}"),

@@ -33,11 +33,11 @@ type Value struct {
 	// append to.
 	Layer int
 	// The index of the value in the sequence that holds it in its own
-	// layer. A sequence that several layers append to holds the element
-	// at another index.
+	// layer. A sequence that several layers append to holds the element at
+	// another index.
 	index int
-	// The index of the highest layer that holds the value and whose
-	// errors report positions, when shows is set.
+	// The index of the highest layer that holds the value and whose errors
+	// report positions, when shows is set.
 	shown   int
 	kind    valueKind
 	written bool
@@ -59,8 +59,8 @@ func (v *Value) ErrorLayer() int {
 
 // Appends names the sequences that [Value.Merge] appends to the sequence
 // below them. It holds paths of names and `.*` selectors, and each path
-// reads from the value that Merge merges. The zero Appends does not name
-// a sequence.
+// reads from the value that Merge merges. The zero Appends does not name a
+// sequence.
 //
 // Create instances with [NewAppends].
 type Appends struct {
@@ -70,9 +70,9 @@ type Appends struct {
 }
 
 // NewAppends creates a new [Appends] that names the sequence at each of
-// rels. Each path reads from the value that [Value.Merge] merges. It
-// holds `.name` and `.*` selectors only, and Merge does not match a path
-// that holds any other selector.
+// rels. Each path reads from the value that [Value.Merge] merges. It holds
+// `.name` and `.*` selectors only, and Merge does not match a path that
+// holds any other selector.
 func NewAppends(rels ...paths.Path) Appends {
 	var a Appends
 
@@ -114,8 +114,8 @@ type mapEntry struct {
 	// The text a `.name` selector matches the key by, as
 	// [paths.Resolver.KeyName] gives it.
 	name string
-	// The YAML text of the key, with its tag, as the layer of value
-	// spells it.
+	// The YAML text of the key, with its tag, as the layer of value spells
+	// it.
 	key string
 	// Whether a written null of a layer keeps the entry out of the merged
 	// document. Such a null removes the entry that the layers below hold,
@@ -129,9 +129,9 @@ type mapEntry struct {
 // merge puts upper, the entry a higher layer holds under the name of e,
 // over e. A removed upper removes e, and so does a null that removes, as
 // [Value.removes] reports. Any other null keeps a removed e and a null of
-// e that removes. Any other value replaces a removed e, or merges over
-// the value of e as [Value.Merge] describes, with the sequences that
-// appends names below e.
+// e that removes. Any other value replaces a removed e, or merges over the
+// value of e as [Value.Merge] describes, with the sequences that appends
+// names below e.
 func (e *mapEntry) merge(upper *mapEntry, appends Appends) {
 	value := upper.value
 
@@ -172,16 +172,16 @@ func (v *Value) removes() bool {
 // merged document takes whole. The layers below do not hold a value for
 // such a null to remove, and the null does not add its key either. The
 // entries of each mapping inside v take the same mark. A sequence keeps
-// each null it holds, because an element never merges with an element of
-// a layer below.
+// each null it holds, because an element never merges with an element of a
+// layer below.
 func (v *Value) strip() {
 	for _, entry := range v.entries {
 		entry.strip()
 	}
 }
 
-// strip marks e as removed when its null removes, and otherwise strips
-// its value as [Value.strip] describes.
+// strip marks e as removed when its null removes, and otherwise strips its
+// value as [Value.strip] describes.
 func (e *mapEntry) strip() {
 	if e.value.removes() {
 		e.removed = true
@@ -193,16 +193,16 @@ func (e *mapEntry) strip() {
 }
 
 // Merge returns upper merged over v, where upper comes from a higher
-// layer. Two mappings merge entry by entry, as [mapEntry.merge]
-// describes, and v then holds the result. Two sequences that appends
-// names put the elements of upper behind the elements of v, and v then
-// holds them all. Each element keeps its own layer, and the sequence
-// takes the layer of upper. A null in upper keeps v, unless v is a null
-// too. Any other upper replaces v. Either value can be nil. A nil value
-// stands for a layer that does not hold a value there.
+// layer. Two mappings merge entry by entry, as [mapEntry.merge] describes,
+// and v then holds the result. Two sequences that appends names put the
+// elements of upper behind the elements of v, and v then holds them all.
+// Each element keeps its own layer, and the sequence takes the layer of
+// upper. A null in upper keeps v, unless v is a null too. Any other upper
+// replaces v. Either value can be nil. A nil value stands for a layer that
+// does not hold a value there.
 //
-// The paths of appends read from v. Merge matches them against the name
-// of each entry on the way down, so they name sequences under the keys of
+// The paths of appends read from v. Merge matches them against the name of
+// each entry on the way down, so they name sequences under the keys of
 // mappings only.
 //
 // For a nil v, the result is upper as its layer wrote it, with each null
@@ -213,8 +213,8 @@ func (e *mapEntry) strip() {
 // removed one. A null inside a sequence of upper stays.
 //
 // Merge does not let a null remove v itself. [mapEntry.merge] decides
-// removal for the value under a key, and the root of a layer does not
-// have a key.
+// removal for the value under a key, and the root of a layer does not have
+// a key.
 func (v *Value) Merge(upper *Value, appends Appends) *Value {
 	switch {
 	case v == nil:
@@ -264,8 +264,8 @@ func (v *Value) Merge(upper *Value, appends Appends) *Value {
 	return v
 }
 
-// block reports whether v takes lines of its own in the merged document.
-// A sequence that is not empty does, and so does a mapping that holds an
+// block reports whether v takes lines of its own in the merged document. A
+// sequence that is not empty does, and so does a mapping that holds an
 // entry that is not removed.
 func (v *Value) block() bool {
 	return len(v.items) > 0 || slices.ContainsFunc(v.entries, func(e *mapEntry) bool { return !e.removed })
@@ -274,9 +274,9 @@ func (v *Value) block() bool {
 // inline returns the text of a value that is not a block, with its tag in
 // front. An unwritten null under a tag takes the tag alone, as its layer
 // spells it, so "a: !!str" stays "a: !!str" and reads "". With keyed set,
-// the text goes behind the ":" of a key. There an unwritten null without
-// a tag has empty text, as its layer spells it. A written null there
-// removes a value when the merged document is a layer.
+// the text goes behind the ":" of a key. There an unwritten null without a
+// tag has empty text, as its layer spells it. A written null there removes
+// a value when the merged document is a layer.
 func (v *Value) inline(keyed bool) string {
 	text := v.text
 
@@ -300,10 +300,10 @@ func (v *Value) inline(keyed bool) string {
 	return text
 }
 
-// Find returns the value rel selects in v, where rel is a path relative
-// to v, and true. It follows rel while each value holds the next
-// selector. When a value does not hold it, Find returns the last value
-// it reached and false. For a nil v, Find returns nil and false.
+// Find returns the value rel selects in v, where rel is a path relative to
+// v, and true. It follows rel while each value holds the next selector.
+// When a value does not hold it, Find returns the last value it reached
+// and false. For a nil v, Find returns nil and false.
 func (v *Value) Find(rel paths.Path) (*Value, bool) {
 	if v == nil {
 		return nil, false
@@ -349,11 +349,11 @@ func (v *Value) LayerPath(rel paths.Path, layer int) paths.Path {
 	return held
 }
 
-// Element returns the first value on rel, a path relative to v, that is
-// an element of a sequence that appends names. Every value at or below
-// that element comes from the layer of the element. Element returns nil
-// when rel does not go through such an element, and when v does not hold
-// the element.
+// Element returns the first value on rel, a path relative to v, that is an
+// element of a sequence that appends names. Every value at or below that
+// element comes from the layer of the element. Element returns nil when
+// rel does not go through such an element, and when v does not hold the
+// element.
 func (v *Value) Element(rel paths.Path, appends Appends) *Value {
 	at := v
 
@@ -412,10 +412,10 @@ func (v *Value) child(sel paths.Selector) *Value {
 	return nil
 }
 
-// Carry copies onto v what the layers of a merged document know about
-// it, where v is a value a [Reader] read for the layer at the given
-// index. It serves a layer that is a node of a merged document, and held
-// is the value that the layers of that document hold at the node.
+// Carry copies onto v what the layers of a merged document know about it,
+// where v is a value a [Reader] read for the layer at the given index. It
+// serves a layer that is a node of a merged document, and held is the
+// value that the layers of that document hold at the node.
 //
 // V and each value of its mappings report positions, for
 // [Value.ErrorLayer], when held does at the same place: when a layer of
@@ -425,10 +425,10 @@ func (v *Value) child(sel paths.Selector) *Value {
 // [Value.Merge] never merges an element of a sequence with the value of
 // another layer, so Carry leaves the elements as the reader read them.
 //
-// The reader read v from the merged text, which leaves out each key that
-// a layer removed. Carry puts each such entry where held has it, as an
-// entry that the layer removes, so the layer removes what its own layers
-// do. Carry does not change v for a nil held.
+// The reader read v from the merged text, which leaves out each key that a
+// layer removed. Carry puts each such entry where held has it, as an entry
+// that the layer removes, so the layer removes what its own layers do.
+// Carry does not change v for a nil held.
 func (v *Value) Carry(held *Value, layer int) {
 	if held == nil {
 		return

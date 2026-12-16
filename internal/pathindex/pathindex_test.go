@@ -200,8 +200,8 @@ func TestIndex_OwnerPath(t *testing.T) {
 	t.Run("a scalar below a tag that converts its collection", func(t *testing.T) {
 		t.Parallel()
 
-		// The resolver selects nothing below the tag, so the path spells the
-		// node without selecting it.
+		// The resolver selects nothing below the tag, so the path spells
+		// the node without selecting it.
 		doc := yamltest.FirstDocument(t, "a: !!str &k [x, 4]\n")
 		idx := pathindex.New(doc.AST())
 

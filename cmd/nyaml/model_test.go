@@ -346,8 +346,8 @@ func TestInitialSearchScrollsLikeALaterOne(t *testing.T) {
 	t.Parallel()
 
 	// The model sets the term of --search before the first window size
-	// message gives the viewport any rows. The match lands on the same
-	// row as a search after that message.
+	// message gives the viewport any rows. The match lands on the same row
+	// as a search after that message.
 	sources := sourcesOf(yamltest.GenerateYAML(40))
 	size := tea.WindowSizeMsg{Width: 40, Height: 14}
 
@@ -473,7 +473,8 @@ func TestBaseViewFillsTerminal(t *testing.T) {
 	t.Parallel()
 
 	// The viewport and the status bar each render rows as wide as the
-	// terminal, so baseView stacks them with a newline and needs no padding.
+	// terminal, so baseView stacks them with a newline and needs no
+	// padding.
 	tcs := map[string]struct {
 		width  int
 		height int
@@ -569,9 +570,9 @@ func TestStatusBarWidth(t *testing.T) {
 	t.Parallel()
 
 	// Both status bar rows fill the terminal exactly. One cell over and a
-	// row wraps onto another row, which pushes the rows below it out of the
-	// alt screen. So a terminal narrower than the fixed segments truncates
-	// them.
+	// row wraps onto another row, which pushes the rows below it out of
+	// the alt screen. So a terminal narrower than the fixed segments
+	// truncates them.
 	tcs := map[string]struct {
 		width int
 	}{
@@ -600,9 +601,9 @@ func TestStatusBarWidth(t *testing.T) {
 func TestTitleLinePosition(t *testing.T) {
 	t.Parallel()
 
-	// The bracket shows the line at the top of the view, in the same unit as
-	// the line count beside it. Each line of the first two cases wraps onto
-	// several rows.
+	// The bracket shows the line at the top of the view, in the same unit
+	// as the line count beside it. Each line of the first two cases wraps
+	// onto several rows.
 	long := strings.Repeat("word ", 60)
 	wrapped := []string{stringtest.LinesLF("a: "+long, "b: "+long, "c: "+long)}
 
@@ -664,9 +665,9 @@ func TestTitleLinePosition(t *testing.T) {
 func TestTextLineEscapesRevisionName(t *testing.T) {
 	t.Parallel()
 
-	// A glob match takes its name from the file system. A control character
-	// in it thus reaches the status bar as a visible rune rather than as a
-	// byte the terminal acts on.
+	// A glob match takes its name from the file system. A control
+	// character in it thus reaches the status bar as a visible rune rather
+	// than as a byte the terminal acts on.
 	tcs := map[string]struct {
 		name string
 		want string
@@ -726,7 +727,8 @@ func TestThemePicker(t *testing.T) {
 	tcs := map[string]struct {
 		// Messages sent after the key that opens the picker.
 		msgs []tea.Msg
-		// How far the selection ends from the theme the picker opened with.
+		// How far the selection ends from the theme the picker opened
+		// with.
 		want int
 		// Leaves the picker open.
 		picking bool

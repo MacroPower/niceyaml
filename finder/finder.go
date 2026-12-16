@@ -50,8 +50,8 @@ import (
 // [position.Ranges] of a search can highlight matches in rendered output.
 //
 // The typical use case is search-as-you-type highlighting. The user views
-// YAML content, types a search term, and sees matching text highlighted
-// in place.
+// YAML content, types a search term, and sees matching text highlighted in
+// place.
 //
 // Finder uses a load-once, search-many design. [Finder.Load] reads the
 // lines once and returns an [Index] that maps offsets in the loaded text
@@ -79,9 +79,8 @@ type Finder struct {
 	config
 }
 
-// New creates a new [*Finder].
-// Call [Finder.Load] to build an [Index] over a [line.Sequence] before
-// searching.
+// New creates a new [*Finder]. Call [Finder.Load] to build an [Index] over
+// a [line.Sequence] before searching.
 //
 // Without options, the Finder folds case and ignores diacritics.
 func New(opts ...Option) *Finder {
@@ -152,8 +151,8 @@ func WithCaseFold(enabled bool) Option {
 //
 // Diacritic folding also composes each character to one canonical
 // spelling. When enabled is false, a precomposed character and its
-// decomposed spelling do not match each other, so "é" does not find
-// "e" followed by U+0301.
+// decomposed spelling do not match each other, so "é" does not find "e"
+// followed by U+0301.
 func WithDiacriticFold(enabled bool) Option {
 	return func(c *config) {
 		c.keepDiacritics = !enabled
@@ -201,8 +200,8 @@ func WithWidthFold(enabled bool) Option {
 // on surrounding characters does not see any, and it behaves as it does on
 // a one-character string. Title casing is one such fold.
 //
-// Line endings reach the fold as "\n" too. A fold that drops "\n", such
-// as one that removes all whitespace, lets a match run from the end of one
+// Line endings reach the fold as "\n" too. A fold that drops "\n", such as
+// one that removes all whitespace, lets a match run from the end of one
 // line into the next.
 //
 // The [Finder] and every [Index] it builds share fold. When goroutines use
@@ -261,9 +260,9 @@ func (c *config) folder() func(char string) string {
 // such a node loads that whole line, so a search of it for "port" finds a
 // match there.
 //
-// A view can skip lines of its content, as the hunks of a diff do.
-// Matches never run from the line before the skipped lines into the line
-// after them.
+// A view can skip lines of its content, as the hunks of a diff do. Matches
+// never run from the line before the skipped lines into the line after
+// them.
 //
 // Each call builds a new Index and leaves the Finder as it was. Load once
 // per distinct content and call [Index.Find] for each search. The lines
@@ -279,9 +278,9 @@ func (f *Finder) Load(lines line.Sequence) *Index {
 
 // Index is the loaded text of one [line.Sequence] together with the map
 // from its characters back to [position.Position] values in the lines. It
-// never changes after [Finder.Load] builds it, so it is safe for concurrent
-// use when every fold that [WithFold] adds to the Finder is. Every Index
-// from one Finder shares those folds.
+// never changes after [Finder.Load] builds it, so it is safe for
+// concurrent use when every fold that [WithFold] adds to the Finder is.
+// Every Index from one Finder shares those folds.
 //
 // Create instances with [Finder.Load].
 type Index struct {
@@ -297,17 +296,17 @@ type Index struct {
 //
 // The search string goes through the same per-character folds as the
 // loaded text. Find then finds any run of whole characters that appears in
-// the source, as [WithFold] defines a character. Bytes
-// that are not valid UTF-8 read as U+FFFD on both sides. A CRLF or bare CR
-// line ending reads as "\n" on both sides.
+// the source, as [WithFold] defines a character. Bytes that are not valid
+// UTF-8 read as U+FFFD on both sides. A CRLF or bare CR line ending reads
+// as "\n" on both sides.
 //
 // Every loaded line but the last reads as ending in "\n", even one without
 // a line ending of its own. The last line of a diff revision and a
-// placeholder row are such lines. A match joins two lines only when a
-// fold drops that "\n". A fold that removes all whitespace drops it, so
-// "1b" then matches across the lines "a: 1" and "b: 2". Where the loaded
-// lines skip lines of their content, as a [line.View] of hunks does,
-// matches never join the lines on either side, whatever the folds drop.
+// placeholder row are such lines. A match joins two lines only when a fold
+// drops that "\n". A fold that removes all whitespace drops it, so "1b"
+// then matches across the lines "a: 1" and "b: 2". Where the loaded lines
+// skip lines of their content, as a [line.View] of hunks does, matches
+// never join the lines on either side, whatever the folds drop.
 //
 // Every match starts at a source character, and every range covers whole
 // characters. An exact search for "cafe" in a "café" that spells its
@@ -317,12 +316,12 @@ type Index struct {
 // "ß" into "ss", a search string that matches only the tail of the
 // expansion is not a match. A match that ends inside an expansion covers
 // the whole character. When a fold drops a character, as a fold that
-// removes whitespace drops a space, a match that ends
-// immediately before the dropped character covers it too. The range then
-// ends where the next character begins.
+// removes whitespace drops a space, a match that ends immediately before
+// the dropped character covers it too. The range then ends where the next
+// character begins.
 //
-// Find returns nil when the search string is empty or folds to empty,
-// and when the Index is nil or its loaded text is empty.
+// Find returns nil when the search string is empty or folds to empty, and
+// when the Index is nil or its loaded text is empty.
 func (i *Index) Find(search string) position.Ranges {
 	if i == nil || search == "" || i.text == "" {
 		return nil
@@ -375,9 +374,8 @@ func (i *Index) Find(search string) position.Ranges {
 
 // foldText folds s the way [Finder.Load] folds the loaded text, one
 // character at a time. A search string and the text that Find compares it
-// against then pass through the folds identically. Line
-// endings collapse to "\n" first, because the loaded text reads every line
-// ending that way.
+// against then pass through the folds identically. Line endings collapse
+// to "\n" first, because the loaded text reads every line ending that way.
 func (i *Index) foldText(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
@@ -393,12 +391,12 @@ func (i *Index) foldText(s string) string {
 	return sb.String()
 }
 
-// eachCharacter calls fn with each character of rs in order, along with the
-// half-open range [start, end) of the indexes its runes hold in rs. A
-// character is a unit that Unicode normalization composes as a whole: a rune
-// with the combining marks that follow it, or the conjoining jamo of one
-// Hangul syllable. A "\n" always ends a character, as it ends a line of the
-// loaded text, so a search string splits the same way the lines do.
+// eachCharacter calls fn with each character of rs in order, along with
+// the half-open range [start, end) of the indexes its runes hold in rs. A
+// character is a unit that Unicode normalization composes as a whole: a
+// rune with the combining marks that follow it, or the conjoining jamo of
+// one Hangul syllable. A "\n" always ends a character, as it ends a line
+// of the loaded text, so a search string splits the same way the lines do.
 func eachCharacter(rs []rune, fn func(char string, start, end int)) {
 	s := string(rs)
 	start := 0
@@ -417,9 +415,9 @@ func eachCharacter(rs []rune, fn func(char string, start, end int)) {
 	}
 }
 
-// writeRunes writes s to sb rune by rune. A fold might emit a byte
-// that is not valid UTF-8, and writing rune by rune turns that byte into
-// U+FFFD on both sides.
+// writeRunes writes s to sb rune by rune. A fold might emit a byte that is
+// not valid UTF-8, and writing rune by rune turns that byte into U+FFFD on
+// both sides.
 func writeRunes(sb *strings.Builder, s string) {
 	for _, r := range s {
 		sb.WriteRune(r)
@@ -434,8 +432,8 @@ func writeRunes(sb *strings.Builder, s string) {
 //
 // The position map records a gap at the start of each line whose index
 // does not follow the index of the line before it. [Index.Find] skips
-// every match that crosses a gap. The lines on either side of a skipped run
-// of lines therefore never join, even when a fold drops "\n".
+// every match that crosses a gap. The lines on either side of a skipped
+// run of lines therefore never join, even when a fold drops "\n".
 //
 // Fold transforms the returned text one character at a time, as
 // [eachCharacter] splits each line. The position map records where each
@@ -478,13 +476,13 @@ func buildTextAndPositionMap(lines line.Sequence, fold func(char string) string)
 			}
 
 			// Record the byte offset where this source character begins in
-			// the folded text, so every byte of its folded form resolves to
-			// the same position. The offset comes from the builder because
-			// WriteRune writes a byte that is not valid UTF-8 as the 3-byte
-			// U+FFFD. The entry runs over the rest of the character's runes.
-			// A character that folds to nothing has no entry of its own, so
-			// the character before it on the line extends over it and a
-			// match ending there covers it too.
+			// the folded text, so every byte of its folded form resolves
+			// to the same position. The offset comes from the builder
+			// because WriteRune writes a byte that is not valid UTF-8 as
+			// the 3-byte U+FFFD. The entry runs over the rest of the
+			// character's runes. A character that folds to nothing has no
+			// entry of its own, so the character before it on the line
+			// extends over it and a match ending there covers it too.
 			for col := start; col < end; col++ {
 				if col == start && folded != "" {
 					pm.add(sb.Len(), position.New(i, col))
@@ -528,9 +526,9 @@ func buildTextAndPositionMap(lines line.Sequence, fold func(char string) string)
 // positionMap maps byte offsets in the loaded text to original
 // [position.Position] values in the loaded lines. It holds one entry per
 // source character whose folded form is non-empty, at the offset where
-// that form begins, in increasing order. A character that folds to
-// nothing does not get an entry of its own and extends the entry before it
-// on its line.
+// that form begins, in increasing order. A character that folds to nothing
+// does not get an entry of its own and extends the entry before it on its
+// line.
 type positionMap struct {
 	offsets   []int
 	positions []position.Position
@@ -560,10 +558,10 @@ func (m *positionMap) add(offset int, pos position.Position) {
 }
 
 // extend records a source rune at pos that lacks an entry of its own, so
-// the entry before it on the same line runs past it. Such a rune is a later
-// rune of the character before it, or a rune of a character that
-// folds to nothing. Matches never start at a rune without an entry
-// before it on its line, so extend leaves the map unchanged for that rune.
+// the entry before it on the same line runs past it. Such a rune is a
+// later rune of the character before it, or a rune of a character that
+// folds to nothing. Matches never start at a rune without an entry before
+// it on its line, so extend leaves the map unchanged for that rune.
 func (m *positionMap) extend(pos position.Position) {
 	last := len(m.positions) - 1
 	if last >= 0 && m.positions[last].Line == pos.Line {
@@ -571,9 +569,9 @@ func (m *positionMap) extend(pos position.Position) {
 	}
 }
 
-// end returns the position after the source character that holds the
-// byte at offset, past any characters after it on the line that fold
-// to nothing. The offset must lie at or after the first entry.
+// end returns the position after the source character that holds the byte
+// at offset, past any characters after it on the line that fold to
+// nothing. The offset must lie at or after the first entry.
 func (m *positionMap) end(offset int) position.Position {
 	idx := m.floor(offset)
 
@@ -591,8 +589,8 @@ func (m *positionMap) floor(offset int) int {
 	return idx - 1
 }
 
-// at returns the entry of the source character whose folded form begins
-// at offset. It reports whether an entry begins at offset.
+// at returns the entry of the source character whose folded form begins at
+// offset. It reports whether an entry begins at offset.
 func (m *positionMap) at(offset int) (int, bool) {
 	idx := m.floor(offset)
 

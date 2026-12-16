@@ -16,9 +16,9 @@ func init() {
 	}
 }
 
-// keyReader returns a new [*mapkey.Keys] of the keys of the document of
-// n. It names each key as a decode of the document reads it, with each
-// alias bound as [document.resolveAlias] binds it.
+// keyReader returns a new [*mapkey.Keys] of the keys of the document of n.
+// It names each key as a decode of the document reads it, with each alias
+// bound as [document.resolveAlias] binds it.
 func (n *Node) keyReader() *mapkey.Keys {
 	var refs mapkey.Resolver
 

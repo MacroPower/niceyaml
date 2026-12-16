@@ -137,8 +137,8 @@ func main() {
 	fmt.Println("\nValidate the third document in an unrestricted registry:")
 
 	// Under the Access from Unrestricted, a registry reads any file that a
-	// directive names. The violation then tells the author the limit that the
-	// private schema sets.
+	// directive names. The violation then tells the author the limit that
+	// the private schema sets.
 	unrestricted := schema.NewRegistry(
 		schema.WithAccess(schema.Unrestricted()),
 		schema.WithResolvers(schema.Directive()),

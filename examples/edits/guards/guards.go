@@ -149,7 +149,8 @@ func main() {
 
 	// The program owns the type fields, so it writes the version that the
 	// edits migrate to in an Apply of its own. WithoutProtection lifts the
-	// guard for that one Apply, and the next Apply guards the fields again.
+	// guard for that one Apply, and the next Apply guards the fields
+	// again.
 	version := paths.Doc().Child("apiVersion")
 
 	err = d.Apply(ctx, version, func(ctx context.Context, n *edit.Node) error {
@@ -218,9 +219,9 @@ func main() {
 
 	fmt.Println("\nRemove an anchored value:")
 
-	// Both drinks still read the milk through their aliases, and the engine
-	// does not write a copy of the milk at an alias. So the Remove fails
-	// with ErrUnsupported, and the Doc stays as it was.
+	// Both drinks still read the milk through their aliases, and the
+	// engine does not write a copy of the milk at an alias. So the Remove
+	// fails with ErrUnsupported, and the Doc stays as it was.
 	remove := func(_ context.Context, n *edit.Node) error {
 		return n.Remove()
 	}
@@ -264,9 +265,9 @@ func main() {
 		return
 	}
 
-	// Each Apply that failed left the Doc as it was. So the price rise, the
-	// new version, the new milk, the Sets of the aliases, and the removal
-	// are the only changes to the file. The Kaffe keeps the key cost, and
-	// the milk costs 7.
+	// Each Apply that failed left the Doc as it was. So the price rise,
+	// the new version, the new milk, the Sets of the aliases, and the
+	// removal are the only changes to the file. The Kaffe keeps the key
+	// cost, and the milk costs 7.
 	show()
 }

@@ -97,8 +97,8 @@ func TestEncoderMarshalerInsideInterface(t *testing.T) {
 }
 
 // TestEncoderMarshalerInField checks that the copy calls the marshaler of
-// the options for the type of a value in a field of an interface type.
-// The value has a MarshalYAML method, which go-yaml's encoder calls.
+// the options for the type of a value in a field of an interface type. The
+// value has a MarshalYAML method, which go-yaml's encoder calls.
 func TestEncoderMarshalerInField(t *testing.T) {
 	t.Parallel()
 
@@ -203,11 +203,11 @@ func (seqKey) MarshalYAML() (any, error) {
 	return []string{"a"}, nil
 }
 
-// TestEncoderCollectionKey checks that the copy writes a map key whose node
-// is a bare sequence or mapping as an explicit key, in flow style. Go-yaml's
-// encoder writes the key as fmt.Sprint formats it. The go-yaml printer puts
-// the ":" of the explicit key on the line of the key. The encoder package
-// moves it to the line below.
+// TestEncoderCollectionKey checks that the copy writes a map key whose
+// node is a bare sequence or mapping as an explicit key, in flow style.
+// Go-yaml's encoder writes the key as fmt.Sprint formats it. The go-yaml
+// printer puts the ":" of the explicit key on the line of the key. The
+// encoder package moves it to the line below.
 func TestEncoderCollectionKey(t *testing.T) {
 	t.Parallel()
 
@@ -325,8 +325,8 @@ func TestEncoderMapItemKey(t *testing.T) {
 	}
 }
 
-// TestEncoderNilMapKey checks that the copy writes a nil interface key of a
-// Go map as null. Go-yaml's encoder looks the value up by the key and
+// TestEncoderNilMapKey checks that the copy writes a nil interface key of
+// a Go map as null. Go-yaml's encoder looks the value up by the key and
 // panics.
 func TestEncoderNilMapKey(t *testing.T) {
 	t.Parallel()

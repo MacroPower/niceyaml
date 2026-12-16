@@ -29,8 +29,8 @@ const noFormMessage = "value matches none of the allowed forms"
 //
 // [errors.Is] with [ErrViolation] tells a violation from the other errors
 // of a check. A caller reads the constraint from the Violation instead of
-// matching on the text of the message. Some reports suppress a rule, reword a
-// message, or write a format such as the Static Analysis Results
+// matching on the text of the message. Some reports suppress a rule,
+// reword a message, or write a format such as the Static Analysis Results
 // Interchange Format (SARIF). Such a report walks the problems of the
 // error and reads the Violation of each:
 //
@@ -48,32 +48,32 @@ const noFormMessage = "value matches none of the allowed forms"
 // [niceyaml.NewSummary], which does not wrap a Violation.
 // [niceyaml.Problems] passes over the summary and yields one node per
 // violation. [errors.As] on the error of a node searches that violation
-// and passes over its details. So the loop over [niceyaml.Problems]
-// finds the Violation of each problem once. [errors.As] on the summary
-// itself also searches the violations that it heads, and it finds the
-// Violation of the first.
+// and passes over its details. So the loop over [niceyaml.Problems] finds
+// the Violation of each problem once. [errors.As] on the summary itself
+// also searches the violations that it heads, and it finds the Violation
+// of the first.
 //
 // # Branches
 //
-// A value that does not match any branch of an anyOf or oneOf fails
-// every branch at once. The failures of a branch say what is wrong with
-// the value only when the author of the document meant the value for
-// that branch. The report leaves out each branch that fails only because
-// the value itself has another type, when at least one branch fails
-// another way. So a malformed string under a schema that allows a string
-// with a pattern or null reports the pattern alone. When every branch
-// fails by the type of the value, the report keeps every branch.
+// A value that does not match any branch of an anyOf or oneOf fails every
+// branch at once. The failures of a branch say what is wrong with the
+// value only when the author of the document meant the value for that
+// branch. The report leaves out each branch that fails only because the
+// value itself has another type, when at least one branch fails another
+// way. So a malformed string under a schema that allows a string with a
+// pattern or null reports the pattern alone. When every branch fails by
+// the type of the value, the report keeps every branch.
 //
 // When one branch remains, its failures are violations of their own, as
-// though the schema held that branch alone. When several remain, the
-// value has one violation. That violation carries the path to the value
-// and wraps a Violation with the keyword anyOf or oneOf. It holds one
-// detail per branch, from [niceyaml.WithDetails]. The position of the
-// branch in the schema names each detail, as "form 2" names the second.
-// Forms do not carry a location or wrap a Violation. The details of each
-// form are the violations of its branch, each with a path and a
-// Violation of its own. For a string that must hold three characters or
-// start with x, the error reads:
+// though the schema held that branch alone. When several remain, the value
+// has one violation. That violation carries the path to the value and
+// wraps a Violation with the keyword anyOf or oneOf. It holds one detail
+// per branch, from [niceyaml.WithDetails]. The position of the branch in
+// the schema names each detail, as "form 2" names the second. Forms do not
+// carry a location or wrap a Violation. The details of each form are the
+// violations of its branch, each with a path and a Violation of its own.
+// For a string that must hold three characters or start with x, the error
+// reads:
 //
 //	1:4: $.v: value matches none of the allowed forms
 //	    form 1
@@ -81,25 +81,25 @@ const noFormMessage = "value matches none of the allowed forms"
 //	    form 2
 //	        1:4: $.v: string does not match pattern "^x"
 //
-// The loop over [niceyaml.Problems] reaches every binding, so it emits
-// the violation of the value and each violation under its forms. A report
-// that wants one row per problem walks [niceyaml.ErrorTree.Problems]
-// instead. It yields the violation of the value once, with the forms as
-// the Children of its node. So the rows of a validation match the count
-// that its summary states.
+// The loop over [niceyaml.Problems] reaches every binding, so it emits the
+// violation of the value and each violation under its forms. A report that
+// wants one row per problem walks [niceyaml.ErrorTree.Problems] instead.
+// It yields the violation of the value once, with the forms as the
+// Children of its node. So the rows of a validation match the count that
+// its summary states.
 //
 // # Missing Members
 //
 // When a mapping leaves out a member that the schema requires, the
-// violation does not have a value to point at. The violation of
-// required, of dependentRequired, or of the list form of dependencies
-// carries the path of the missing member. So a report reads the missing
-// field from the path and not from the message:
+// violation does not have a value to point at. The violation of required,
+// of dependentRequired, or of the list form of dependencies carries the
+// path of the missing member. So a report reads the missing field from the
+// path and not from the message:
 //
 //	2:1: $.server.name: missing required property "name"
 //
-// The path names the member as the schema does. It does not select a
-// node, so the error binds at the key of the mapping, here server.
+// The path names the member as the schema does. It does not select a node,
+// so the error binds at the key of the mapping, here server.
 // [niceyaml.SourceError.Nearest] returns the path of that mapping.
 //
 //nolint:errname // Named for the constraint the value breaks, which a [*niceyaml.Error] reports.
@@ -110,12 +110,12 @@ type Violation struct {
 	Keyword string
 
 	// SchemaPath is the JSON Pointer to Keyword in the schema, along the
-	// path that the validator took to reach it. The path steps through each
-	// $ref on the way and does not name the definition that the $ref points
-	// at. So a pattern in the definition behind the $ref of spec reads
-	// /properties/spec/$ref/properties/sla/pattern. A keyword in a
-	// definition that several references reach therefore has one SchemaPath
-	// per reference, and the paths agree after the last $ref.
+	// path that the validator took to reach it. The path steps through
+	// each $ref on the way and does not name the definition that the $ref
+	// points at. So a pattern in the definition behind the $ref of spec
+	// reads /properties/spec/$ref/properties/sla/pattern. A keyword in a
+	// definition that several references reach therefore has one
+	// SchemaPath per reference, and the paths agree after the last $ref.
 	SchemaPath string
 
 	// Message describes the failure, such as `expected "array", got
@@ -154,10 +154,10 @@ func newViolation(e *jsonschema.ValidationError) *Violation {
 	}
 }
 
-// converter turns the failures of one validation into violations. Its
-// root is the root of the tree that the validated value came from, or
-// nil for a value without a node. Its idx finds the members of the
-// mappings in that document.
+// converter turns the failures of one validation into violations. Its root
+// is the root of the tree that the validated value came from, or nil for a
+// value without a node. Its idx finds the members of the mappings in that
+// document.
 type converter struct {
 	root ast.Node
 	idx  *datapath.Index
@@ -168,11 +168,11 @@ type converter struct {
 //
 // The conversion reduces the error tree to its violations, as
 // [converter.violations] finds them. A single violation becomes the main
-// error and carries its own path, so the printer highlights that
-// location and [niceyaml.Error.Path] reports it. Several violations
-// become a count summary from [niceyaml.NewSummary], which does not have
-// a path of its own. Each violation that it heads carries the path to
-// one failing location.
+// error and carries its own path, so the printer highlights that location
+// and [niceyaml.Error.Path] reports it. Several violations become a count
+// summary from [niceyaml.NewSummary], which does not have a path of its
+// own. Each violation that it heads carries the path to one failing
+// location.
 func (c converter) validationError(ve *jsonschema.ValidationError) error {
 	found := c.violations(ve)
 	if len(found) == 0 {
@@ -185,11 +185,10 @@ func (c converter) validationError(ve *jsonschema.ValidationError) error {
 // violations returns the violations in the error tree of e, each a
 // [*niceyaml.Error] that wraps a [*Violation].
 //
-// A concrete failure is one violation. A failed anyOf or oneOf becomes
-// the violations that [converter.union] reduces it to. Any other keyword
-// that wraps the failures of its subschemas, such as allOf, $ref, or
-// then, does not add anything to them. So those failures stand in its
-// place.
+// A concrete failure is one violation. A failed anyOf or oneOf becomes the
+// violations that [converter.union] reduces it to. Any other keyword that
+// wraps the failures of its subschemas, such as allOf, $ref, or then, does
+// not add anything to them. So those failures stand in its place.
 func (c converter) violations(e *jsonschema.ValidationError) []error {
 	switch {
 	case e == nil:
@@ -216,8 +215,8 @@ func (c converter) all(causes []*jsonschema.ValidationError) []error {
 	return out
 }
 
-// isConcrete reports whether e is a failure to report itself, rather
-// than a wrapper around the failures of its subschemas.
+// isConcrete reports whether e is a failure to report itself, rather than
+// a wrapper around the failures of its subschemas.
 // [jsonschema.ValidationError.Leaves] distinguishes the two.
 func isConcrete(e *jsonschema.ValidationError) bool {
 	leaves := e.Leaves()
@@ -230,17 +229,17 @@ func isConcrete(e *jsonschema.ValidationError) bool {
 // The value failed every branch. The failures of a branch say what is
 // wrong with the value only when the author meant the value for that
 // branch. The author did not mean the value for a branch that fails only
-// by the type of the value itself, as [branch.typeOnly] reports. So
-// union drops such a branch when another branch fails some other way.
-// When every branch fails by type, union keeps every branch.
+// by the type of the value itself, as [branch.typeOnly] reports. So union
+// drops such a branch when another branch fails some other way. When every
+// branch fails by type, union keeps every branch.
 //
 // When a single branch remains, its failures stand in place of e, as
-// though the schema held that branch alone. When several branches
-// remain, they become one violation at the value, which wraps a
-// [*Violation] with the keyword of e. That violation nests one error per
-// branch. The position of the branch in the schema names each error, as
-// "form 2" names the second. Form errors do not carry a location, and
-// each nests the violations of its branch.
+// though the schema held that branch alone. When several branches remain,
+// they become one violation at the value, which wraps a [*Violation] with
+// the keyword of e. That violation nests one error per branch. The
+// position of the branch in the schema names each error, as "form 2" names
+// the second. Form errors do not carry a location, and each nests the
+// violations of its branch.
 //
 // When [branches] cannot group the failures by branch, the failures of e
 // stand in its place, as those of any other wrapper do.
@@ -294,9 +293,9 @@ type branch struct {
 // first causes appear in e. The validator reports the failures of every
 // branch in one list, so the group of a cause comes from its schema path.
 // The schema path of e ends at its keyword, and the path of each cause
-// continues from there with the index of its branch. When e does not
-// have any causes, branches reports false. It also reports false when the
-// path of a cause does not name a branch at that point, as the path of a
+// continues from there with the index of its branch. When e does not have
+// any causes, branches reports false. It also reports false when the path
+// of a cause does not name a branch at that point, as the path of a
 // hand-built error might not.
 func branches(e *jsonschema.ValidationError) ([]branch, bool) {
 	at := len(e.SchemaSegments())
@@ -327,11 +326,11 @@ func branches(e *jsonschema.ValidationError) ([]branch, bool) {
 	return out, len(out) > 0
 }
 
-// typeOnly reports whether the branch fails only by the type of the
-// value that e is about. The branch fails that way when every concrete
-// failure in it is a type failure at the instance location of e. A type
-// failure below that location, such as at a member of the value, belongs
-// to a value whose type the branch accepts. So it does not count.
+// typeOnly reports whether the branch fails only by the type of the value
+// that e is about. The branch fails that way when every concrete failure
+// in it is a type failure at the instance location of e. A type failure
+// below that location, such as at a member of the value, belongs to a
+// value whose type the branch accepts. So it does not count.
 func (b branch) typeOnly(e *jsonschema.ValidationError) bool {
 	for _, cause := range b.causes {
 		for _, leaf := range cause.Leaves() {
@@ -355,23 +354,22 @@ func (c converter) leaf(e *jsonschema.ValidationError) error {
 	return niceyaml.Invalid(newViolation(e), c.at(e)...)
 }
 
-// at returns the options that give an error the location that e fails
-// at. The first is the YAML path to that location. A failure that
-// constrains the key of a member, as [constrainsKey] reports, points at
-// the key through [paths.Path.Key]. Any other failure points at the
-// value. A failure about a member that the mapping leaves out, as
-// [missingMember] finds one, takes the location that
-// [converter.atMissing] gives it instead.
+// at returns the options that give an error the location that e fails at.
+// The first is the YAML path to that location. A failure that constrains
+// the key of a member, as [constrainsKey] reports, points at the key
+// through [paths.Path.Key]. Any other failure points at the value. A
+// failure about a member that the mapping leaves out, as [missingMember]
+// finds one, takes the location that [converter.atMissing] gives it
+// instead.
 //
 // A failure about the size or the elements of a mapping or a sequence,
-// such as one of maxItems, carries the path of that value. The error
-// binds at the key of the entry that holds the value, or at the "-" of
-// the value when it is a sequence element, as [niceyaml.AtPath]
-// describes.
+// such as one of maxItems, carries the path of that value. The error binds
+// at the key of the entry that holds the value, or at the "-" of the value
+// when it is a sequence element, as [niceyaml.AtPath] describes.
 //
 // The path spells each key as the source does. So a key that the decoder
-// respells, such as 0x10 for the member name 16, still names its member.
-// A caller of [Schema.ValidateValue] does not pass a root. Without a root,
+// respells, such as 0x10 for the member name 16, still names its member. A
+// caller of [Schema.ValidateValue] does not pass a root. Without a root,
 // the option locates the error by the names of decoded data, as
 // [niceyaml.AtData] does, and the path shows each key as the decoder
 // spells it.
@@ -392,8 +390,8 @@ func (c converter) at(e *jsonschema.ValidationError) []niceyaml.ErrorOption {
 	return c.atTarget(target, constrainsKey(e))
 }
 
-// atTarget returns the options that give an error the location target,
-// at the key of its member when key is set, as [converter.at] describes.
+// atTarget returns the options that give an error the location target, at
+// the key of its member when key is set, as [converter.at] describes.
 func (c converter) atTarget(target datapath.Target, key bool) []niceyaml.ErrorOption {
 	path := target.Path
 	if key {
@@ -411,8 +409,8 @@ func (c converter) atTarget(target datapath.Target, key bool) []niceyaml.ErrorOp
 
 // constrainsKey reports whether e is a failure of a keyword that
 // constrains the key of the member at its instance location, rather than
-// the value. The keywords are additionalProperties, which does not allow
-// a member of that name, and propertyNames, which the name of the member
+// the value. The keywords are additionalProperties, which does not allow a
+// member of that name, and propertyNames, which the name of the member
 // breaks.
 func constrainsKey(e *jsonschema.ValidationError) bool {
 	switch e.Keyword {
@@ -425,20 +423,19 @@ func constrainsKey(e *jsonschema.ValidationError) bool {
 
 // atMissing returns the options that locate a failure about the member
 // name, which the mapping at target leaves out. The first is the path of
-// the missing member, so the path of the violation names that member.
-// That path does not select a node, and the error binds at the key of
-// the mapping, as [niceyaml.SourceError.Nearest] describes. The source
-// does not spell a key for the member, so the path names it as the
-// schema does.
+// the missing member, so the path of the violation names that member. That
+// path does not select a node, and the error binds at the key of the
+// mapping, as [niceyaml.SourceError.Nearest] describes. The source does
+// not spell a key for the member, so the path names it as the schema does.
 //
 // When the path binds somewhere other than the mapping, a second option
-// gives the position of the mapping, and the error binds at that
-// position. The path binds elsewhere when the path to the mapping
-// selects another entry, as [datapath.Target.Token] describes. It also
-// binds elsewhere when a selector with name selects a key of the
-// mapping, as [datapath.Index.SelectsEntry] reports. The member that
-// such a key sets has another name. For example, the key 0x10 sets the
-// member 16 under a schema that requires 0x10.
+// gives the position of the mapping, and the error binds at that position.
+// The path binds elsewhere when the path to the mapping selects another
+// entry, as [datapath.Target.Token] describes. It also binds elsewhere
+// when a selector with name selects a key of the mapping, as
+// [datapath.Index.SelectsEntry] reports. The member that such a key sets
+// has another name. For example, the key 0x10 sets the member 16 under a
+// schema that requires 0x10.
 func (c converter) atMissing(target datapath.Target, name string) []niceyaml.ErrorOption {
 	if c.root == nil {
 		return []niceyaml.ErrorOption{atData(target.Path.Child(name), false)}
@@ -485,15 +482,15 @@ const (
 	dependentInfix  = " requires property "
 )
 
-// missingMember returns the name of the member that e reports missing
-// from the mapping at its instance location, and true. Such a failure
-// comes from required, from dependentRequired, and from the list form of
-// the legacy dependencies. It reports false for any other failure.
+// missingMember returns the name of the member that e reports missing from
+// the mapping at its instance location, and true. Such a failure comes
+// from required, from dependentRequired, and from the list form of the
+// legacy dependencies. It reports false for any other failure.
 //
 // The validator carries the name only in the message, so missingMember
 // reads it from there. The message reads `missing required property
-// "name"` for required, and `property "port" requires property "name"`
-// for dependentRequired and dependencies. For a message of another form,
+// "name"` for required, and `property "port" requires property "name"` for
+// dependentRequired and dependencies. For a message of another form,
 // missingMember reports false.
 func missingMember(e *jsonschema.ValidationError) (string, bool) {
 	var (

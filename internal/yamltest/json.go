@@ -35,8 +35,8 @@ func RequireReadsAsJSON(tb testing.TB, js, yml string) {
 }
 
 // sameNumbers returns v, a value that encoding/json or a decode of
-// niceyaml reads, with each integer as an int64 when an int64 holds it.
-// It returns every other integer as a uint64 and each other number as a
+// niceyaml reads, with each integer as an int64 when an int64 holds it. It
+// returns every other integer as a uint64 and each other number as a
 // float64.
 func sameNumbers(tb testing.TB, v any) any {
 	tb.Helper()

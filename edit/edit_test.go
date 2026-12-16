@@ -38,10 +38,10 @@ var (
 	// The label that the tests give their edits.
 	label = edit.WithLabel("cafe.jacobcolvin.com/v1")
 
-	// The option of a Doc that parses and checks the text after each call of
-	// an edit. A Doc with a marshaler does so, because a Set whose value a
-	// marshaler can write does not wait for the end of its Apply. The zero
-	// marshaler writes nothing.
+	// The option of a Doc that parses and checks the text after each call
+	// of an edit. A Doc with a marshaler does so, because a Set whose
+	// value a marshaler can write does not wait for the end of its Apply.
+	// The zero marshaler writes nothing.
 	eachCall = edit.WithMarshalers(encoder.Marshaler{})
 
 	// The marshaler that writes a net.IPNet as its CIDR text.
@@ -150,8 +150,8 @@ func applyAt(t *testing.T, d *edit.Doc, path paths.Path, fn edit.Func) error {
 
 // failsWith checks err, the error of an Apply of a row that expects an
 // Apply to fail with an error that holds want, or every Apply to pass when
-// want is "". It reports whether the Apply failed as the row expects, which
-// ends the row.
+// want is "". It reports whether the Apply failed as the row expects,
+// which ends the row.
 func failsWith(t *testing.T, err error, want string) bool {
 	t.Helper()
 
@@ -168,8 +168,9 @@ func failsWith(t *testing.T, err error, want string) bool {
 
 // requireEdit checks the outcome of an Apply of d that returned err. With
 // wantErr set, the formatted err must hold wantErr. Otherwise the Apply
-// must pass and leave d holding the text want. For a Doc of [newSourceDoc],
-// the Changes of d must give that text too, as [requireChanges] checks.
+// must pass and leave d holding the text want. For a Doc of
+// [newSourceDoc], the Changes of d must give that text too, as
+// [requireChanges] checks.
 func requireEdit(t *testing.T, d *edit.Doc, err error, wantErr, want string) {
 	t.Helper()
 
@@ -202,8 +203,8 @@ func TestNew(t *testing.T) {
 		doc  *niceyaml.Node
 		opts []edit.Option
 		err  string
-		// Whether the error matches edit.ErrUsage, because the program is at
-		// fault.
+		// Whether the error matches edit.ErrUsage, because the program is
+		// at fault.
 		usage bool
 		// Whether the error matches niceyaml.ErrScopedNode, because the
 		// program passed a Node below the root.
@@ -256,11 +257,11 @@ func TestNew_Refusals(t *testing.T) {
 		// The heading of the error of New, or "" for an error of one
 		// problem.
 		summary string
-		// The rows of the problems of the error of New, each as its line, its
-		// column, and its message.
+		// The rows of the problems of the error of New, each as its line,
+		// its column, and its message.
 		want []string
-		// The construct of the first [*edit.UnsupportedError] of the error,
-		// or zero for an error that holds none.
+		// The construct of the first [*edit.UnsupportedError] of the
+		// error, or zero for an error that holds none.
 		construct edit.Construct
 	}{
 		"one anchor defined twice": {
@@ -314,8 +315,8 @@ func TestNew_Refusals(t *testing.T) {
 			},
 		},
 		"second mark and a construct": {
-			// The tokenizer drops the first mark and reads the second one as
-			// text of the key.
+			// The tokenizer drops the first mark and reads the second one
+			// as text of the key.
 			text:    stringtest.LinesLF("\ufeff\ufeffa: &x 1", "b: &x 2"),
 			summary: "this program does not edit this document, for 2 reasons",
 			want: []string{
@@ -325,8 +326,8 @@ func TestNew_Refusals(t *testing.T) {
 			construct: edit.ConstructReusedAnchor,
 		},
 		"three marks side by side before the document": {
-			// The marks after the first share one place in the text that the
-			// Source reads.
+			// The marks after the first share one place in the text that
+			// the Source reads.
 			text: "\ufeff\ufeff\ufeffa: 1\n",
 			want: []string{
 				"1:1 a byte order mark at 1:1 after another one, which the tokenizer of the Source reads as text",
@@ -340,14 +341,15 @@ func TestNew_Refusals(t *testing.T) {
 			},
 		},
 		"marks in the prefix of the document and a construct": {
-			// The tokenizer drops each mark in the prefix, so New takes them.
+			// The tokenizer drops each mark in the prefix, so New takes
+			// them.
 			text:      stringtest.LinesLF("", "\ufeff", "\ufeff# x", "a: &x 1", "b: &x 2"),
 			want:      []string{"5:4 this program does not edit a document that defines the anchor &x twice"},
 			construct: edit.ConstructReusedAnchor,
 		},
 		"construct after an anchored empty item": {
-			// The anchor holds a null, and r1 stands beside r0, so the list
-			// goes on after the anchor.
+			// The anchor holds a null, and r1 stands beside r0, so the
+			// list goes on after the anchor.
 			text:    stringtest.LinesLF("r0:", "- &x0", "r1: !t *x0"),
 			summary: "this program does not edit this document, for 2 reasons",
 			want: []string{
@@ -412,7 +414,8 @@ func TestNew_Refusals(t *testing.T) {
 			construct: edit.ConstructReusedAnchor,
 		},
 		"construct after an anchored empty value": {
-			// Go-yaml leaves b and c beside a, so the list goes on after &x.
+			// Go-yaml leaves b and c beside a, so the list goes on after
+			// &x.
 			text:    stringtest.LinesLF("a: &x", "b: &y 1", "c: &y 2"),
 			summary: "this program does not edit this document, for 2 reasons",
 			want: []string{
@@ -429,8 +432,8 @@ func TestNew_Refusals(t *testing.T) {
 			construct: edit.ConstructConvertingTag,
 		},
 		"anchored empty items before a key": {
-			// Both anchors hold a null, and r1 stands beside r0, so the list
-			// goes on after them.
+			// Both anchors hold a null, and r1 stands beside r0, so the
+			// list goes on after them.
 			text:    stringtest.LinesLF("r0:", "- &x0", "- &x1", "r1: !t *x0"),
 			summary: "this program does not edit this document, for 3 reasons",
 			want: []string{
@@ -498,8 +501,8 @@ func TestNew_RootPath(t *testing.T) {
 
 	doc := yamltest.FirstDocument(t, text)
 
-	// A path that selects the root gives the root itself, so New takes
-	// the Node, and the Doc holds the whole text.
+	// A path that selects the root gives the root itself, so New takes the
+	// Node, and the Doc holds the whole text.
 	blank, ok := doc.NodeAt(position.New(3, 0))
 	require.True(t, ok)
 
@@ -555,8 +558,8 @@ func TestNew_TagAlone(t *testing.T) {
 			text: "!t # c\n",
 		},
 		"control: tag, a tab and a space": {
-			// Go-yaml's lexer reads the tab into the tag, and the space ends
-			// the tag (fix25 G25-3).
+			// Go-yaml's lexer reads the tab into the tag, and the space
+			// ends the tag (fix25 G25-3).
 			text: "!t\t ",
 		},
 		"control: core string tag and a line break": {
@@ -624,8 +627,8 @@ func TestNew_Empty(t *testing.T) {
 func TestDoc_Apply_Empty(t *testing.T) {
 	t.Parallel()
 
-	// The root of an empty document is the one place without a value that a
-	// path selects.
+	// The root of an empty document is the one place without a value that
+	// a path selects.
 	tcs := map[string]struct {
 		path      paths.Path
 		protected []paths.Path
@@ -690,8 +693,8 @@ func TestDoc_Apply_Empty(t *testing.T) {
 			require.NoError(t, err)
 			assert.Nil(t, v)
 
-			// A place below the root holds no value, and its Decode fails as
-			// at any such place.
+			// A place below the root holds no value, and its Decode fails
+			// as at any such place.
 			_, err = n.At(paths.Doc().Child("a")).Decode[any](ctx)
 			require.ErrorContains(t, err, "cannot decode $.a, which holds no value")
 			require.ErrorIs(t, err, paths.ErrNotFound)
@@ -797,9 +800,9 @@ func TestDoc_Apply_WithoutProtection(t *testing.T) {
 	t.Run("one Doc of a file", func(t *testing.T) {
 		t.Parallel()
 
-		// A framework runs a step under the protection, then writes the type
-		// field it protects in the same Doc. The Doc keeps one list of
-		// removals, and FileText writes the whole file.
+		// A framework runs a step under the protection, then writes the
+		// type field it protects in the same Doc. The Doc keeps one list
+		// of removals, and FileText writes the whole file.
 		src := niceyaml.NewSourceFromString(
 			stringtest.LinesLF("first: doc", "---", "apiVersion: v1", "old: 1", "---", "third: doc"),
 			niceyaml.WithName("test.yaml"),
@@ -838,30 +841,33 @@ func TestNew_Unparsed(t *testing.T) {
 			text: "a: [b\n",
 		},
 		"byte order mark before a comment line and the header of a later document": {
-			// The tokenizer keeps the mark for go-yaml's parser, which refuses
-			// it.
+			// The tokenizer keeps the mark for go-yaml's parser, which
+			// refuses it.
 			text: stringtest.LinesLF("a: 1", "\ufeff# c", "---", "b: 1"),
 		},
 		"sequence entry on the line of a tag": {
-			// Go-yaml's parser reads a as [1], and the Source refuses the text.
+			// Go-yaml's parser reads a as [1], and the Source refuses the
+			// text.
 			text: stringtest.LinesLF("a: !t - 1", "b: 1"),
 		},
 		"sequence entry in a flow sequence": {
-			// Go-yaml's parser reads the text as [[1]], and the Source refuses
-			// it.
+			// Go-yaml's parser reads the text as [[1]], and the Source
+			// refuses it.
 			text: "[- 1]\n",
 		},
 		"sequence entry in a flow mapping": {
-			// Go-yaml's parser reads a as [1], and the Source refuses the text.
+			// Go-yaml's parser reads a as [1], and the Source refuses the
+			// text.
 			text: "{a: - 1}\n",
 		},
 		"dash before the end of a flow sequence": {
-			// Go-yaml's parser reads the text as ["-"], and the Source refuses
-			// it.
+			// Go-yaml's parser reads the text as ["-"], and the Source
+			// refuses it.
 			text: "[-]\n",
 		},
 		"dash before the end of a flow mapping": {
-			// Go-yaml's parser reads a as "-", and the Source refuses the text.
+			// Go-yaml's parser reads a as "-", and the Source refuses the
+			// text.
 			text: "{a: -}\n",
 		},
 		"flow indicator in the name of an anchor of a flow sequence": {
@@ -870,13 +876,13 @@ func TestNew_Unparsed(t *testing.T) {
 			text: "[&x} 1, *x}]\n",
 		},
 		"flow indicator in a plain scalar of a flow sequence": {
-			// Go-yaml's parser reads the text as ["a}"], and the Source refuses
-			// it.
+			// Go-yaml's parser reads the text as ["a}"], and the Source
+			// refuses it.
 			text: "[a}]\n",
 		},
 		"block scalar in a flow sequence": {
-			// Go-yaml's parser reads the text as ["x", "a\n"], and the Source
-			// refuses it.
+			// Go-yaml's parser reads the text as ["x", "a\n"], and the
+			// Source refuses it.
 			text: "[x, >\n  a\n]\n",
 		},
 		"control character in a plain scalar": {
@@ -896,7 +902,8 @@ func TestNew_Unparsed(t *testing.T) {
 			doc := docs[0]
 			require.Error(t, doc.Err())
 
-			// New fails with the error of the parse, as the Source gives it.
+			// New fails with the error of the parse, as the Source gives
+			// it.
 			_, err := edit.New(doc)
 			require.ErrorIs(t, err, niceyaml.ErrSyntax)
 			require.NotErrorIs(t, err, edit.ErrEngine)
@@ -908,8 +915,8 @@ func TestNew_Unparsed(t *testing.T) {
 		t.Parallel()
 
 		// Each decode of the document fails with the error of the parse of
-		// the reference document, so New fails with it, even where no alias
-		// of the document reads it.
+		// the reference document, so New fails with it, even where no
+		// alias of the document reads it.
 		ref := niceyaml.NewSourceFromString("s: &s {a: 1}\n  bad: [\n", niceyaml.WithName("ref.yaml"))
 		doc := yamltest.FirstDocument(t, "x: 1\n", niceyaml.WithName("test.yaml"), niceyaml.WithReferences(ref))
 
@@ -1197,11 +1204,11 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 	}
 
 	// Each row runs on text alone and on text before a later document. The
-	// comment lines at the end of a file belong to the document above them,
-	// and the comment lines above a "---" belong to the document below it,
-	// as niceyaml.Node.Span gives them. Want is the text of the file alone,
-	// and later is the text before the later document, or the error of the
-	// Apply there.
+	// comment lines at the end of a file belong to the document above
+	// them, and the comment lines above a "---" belong to the document
+	// below it, as niceyaml.Node.Span gives them. Want is the text of the
+	// file alone, and later is the text before the later document, or the
+	// error of the Apply there.
 	tcs := map[string]struct {
 		fn       edit.Func
 		text     string
@@ -1212,10 +1219,10 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 		laterIs error
 	}{
 		"removal of the last entry before a comment line indented past its key": {
-			// At the end of a file, the comment line belongs to d, the last
-			// entry of r0, so the removal takes it. Before a later document,
-			// the comment line belongs to that document, so it stays below
-			// the "{}" that the removal leaves.
+			// At the end of a file, the comment line belongs to d, the
+			// last entry of r0, so the removal takes it. Before a later
+			// document, the comment line belongs to that document, so it
+			// stays below the "{}" that the removal leaves.
 			text:  stringtest.LinesLF("r0:", "  d: 1", "   # d"),
 			fn:    at("$.r0", remove),
 			want:  "{}\n",
@@ -1234,35 +1241,37 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 			later: stringtest.LinesLF("r2: 1", "z: x", "    # d"),
 		},
 		"new block scalar after a comment line indented past the last key": {
-			// Before a later document, the lines of the scalar go one space
-			// past the comment line, which the scalar would read as text.
+			// Before a later document, the lines of the scalar go one
+			// space past the comment line, which the scalar would read as
+			// text.
 			text:  stringtest.LinesLF("r2: 1", "    # d"),
 			fn:    at("$.z", set("y\n z\n")),
 			want:  stringtest.LinesLF("r2: 1", "    # d", "z: |", "  y", "   z"),
 			later: stringtest.LinesLF("r2: 1", "z: |", "     y", "      z", "    # d"),
 		},
 		"block scalar in place of the last value before a comment line indented past its key": {
-			// The lines of the scalar go one space past the comment line in
-			// both texts.
+			// The lines of the scalar go one space past the comment line
+			// in both texts.
 			text:  stringtest.LinesLF("a: 1", "    # d"),
 			fn:    at("$.a", set("x\n")),
 			want:  stringtest.LinesLF("a: |", "     x", "    # d"),
 			later: stringtest.LinesLF("a: |", "     x", "    # d"),
 		},
 		"move of the last entry before a comment line at the first column": {
-			// At the end of a file, the comment line stays at the end with the
-			// blank line before it. Before a later document, the blank line
-			// ends the document, and it goes with the entry, as at the end of
-			// a file without the comment line.
+			// At the end of a file, the comment line stays at the end with
+			// the blank line before it. Before a later document, the blank
+			// line ends the document, and it goes with the entry, as at
+			// the end of a file without the comment line.
 			text:  stringtest.LinesLF("a: 1", "", "b: 2", "# tail"),
 			fn:    at("$.b", move("$.z")),
 			want:  stringtest.LinesLF("a: 1", "z: 2", "", "# tail"),
 			later: stringtest.LinesLF("a: 1", "z: 2", "# tail"),
 		},
 		"removal of the last entry after a block scalar before a comment line as deep as its lines": {
-			// Before a later document, the scalar of the user's text ends the
-			// document, and it reads the comment line as text. So its lines go
-			// one space past the comment line, and its string stays "x\n".
+			// Before a later document, the scalar of the user's text ends
+			// the document, and it reads the comment line as text. So its
+			// lines go one space past the comment line, and its string
+			// stays "x\n".
 			text:  stringtest.LinesLF("a: |", "  x", "b: 1", "  # c"),
 			fn:    at("$.b", remove),
 			want:  stringtest.LinesLF("a: |", "  x"),
@@ -1282,9 +1291,9 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 			later: stringtest.LinesLF("a: |3", "   x", "  # c"),
 		},
 		"removal of the last entry after a block scalar whose indicator cannot grow": {
-			// The indicator cannot grow past 9, the largest that the parser
-			// takes. So the scalar reads the comment line as text, and the
-			// Apply fails.
+			// The indicator cannot grow past 9, the largest that the
+			// parser takes. So the scalar reads the comment line as text,
+			// and the Apply fails.
 			text:     stringtest.LinesLF("a: |9", "         x", "b: 1", "          # c"),
 			fn:       at("$.b", remove),
 			want:     stringtest.LinesLF("a: |9", "         x"),
@@ -1292,17 +1301,17 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 			laterErr: `test.yaml:1:4: $.a: the edit removes $.b, after which this block scalar reads "x\n # c\n", not "x\n"`,
 		},
 		"removal of the last entry after a block scalar with a line of spaces past its indent": {
-			// The line of five spaces holds text of the scalar, so it moves
-			// with the other lines, and the string stays "x\n   \n".
+			// The line of five spaces holds text of the scalar, so it
+			// moves with the other lines, and the string stays "x\n   \n".
 			text:  stringtest.LinesLF("a: |", "  x", "     ", "b: 1", "   # c"),
 			fn:    at("$.b", remove),
 			want:  stringtest.LinesLF("a: |", "  x", "     "),
 			later: stringtest.LinesLF("a: |", "    x", "       ", "   # c"),
 		},
 		"removal of the last entry after an empty block scalar": {
-			// The scalar has no lines to move past the comment line. Go-yaml
-			// refuses an indentation indicator there, so the scalar reads the
-			// comment line as text, and the Apply fails.
+			// The scalar has no lines to move past the comment line.
+			// Go-yaml refuses an indentation indicator there, so the
+			// scalar reads the comment line as text, and the Apply fails.
 			text:     stringtest.LinesLF("a: |", "b: 1", "  # c"),
 			fn:       at("$.b", remove),
 			want:     stringtest.LinesLF("a: |"),
@@ -1336,9 +1345,9 @@ func TestDoc_Apply_DocumentEnd(t *testing.T) {
 			later: stringtest.LinesLF("s:", "  - |", "     x", "    # c"),
 		},
 		"move of the last entry after a block scalar": {
-			// At the end of a file, the comment line belongs to b, so it moves
-			// with b. Before a later document, it stays, and the lines of the
-			// scalar go past it.
+			// At the end of a file, the comment line belongs to b, so it
+			// moves with b. Before a later document, it stays, and the
+			// lines of the scalar go past it.
 			text:  stringtest.LinesLF("m:", "  k: 0", "a: |", "  x", "b: 1", "  # c"),
 			fn:    at("$.b", move("$.m.b")),
 			want:  stringtest.LinesLF("m:", "  k: 0", "  b: 1", "    # c", "a: |", "  x"),
@@ -1411,8 +1420,8 @@ func TestDoc_Apply(t *testing.T) {
 		"    milk: *oat",
 	)
 
-	// The item a[1] reads the item a[0], which holds a block scalar with keep
-	// chomping, through an alias, and z reads a[1].
+	// The item a[1] reads the item a[0], which holds a block scalar with
+	// keep chomping, through an alias, and z reads a[1].
 	nested := stringtest.LinesLF("a:", "  - &x0", "    - |+", "      x", "", "", "  - &x1", "    - *x0", "z: *x1")
 
 	var (
@@ -1496,7 +1505,8 @@ func TestDoc_Apply(t *testing.T) {
 
 	// The Func refusedRead decodes the node it gets and asks whether the
 	// node exists. It fails unless the Decode and Exists each return an
-	// error that matches paths.ErrReferenceAlias, and Exists reports false.
+	// error that matches paths.ErrReferenceAlias, and Exists reports
+	// false.
 	refusedRead := func(ctx context.Context, n *edit.Node) error {
 		_, err := n.Decode[any](ctx)
 		if !errors.Is(err, paths.ErrReferenceAlias) {
@@ -1515,9 +1525,9 @@ func TestDoc_Apply(t *testing.T) {
 	// with the indent of the scalar and the space after it.
 	spaced := "a\n \nb\n"
 	// The move of b writes no copy, so *y lands inside the value of its
-	// anchor &y. The move fails with ConstructRecursiveAlias at the anchor,
-	// so the text never differs from the model, and the calls after it do
-	// not run.
+	// anchor &y. The move fails with ConstructRecursiveAlias at the
+	// anchor, so the text never differs from the model, and the calls
+	// after it do not run.
 	unread := stringtest.LinesLF("a: &y {c: &k !t 1}", "b: &x {a: *y, e: 1}", "c: !t []")
 	differ, mend := at(paths.Doc().Child("b"), move("$.a.q")), at(paths.Doc().Child("a"), set(1))
 	// A line that a call adds after a block scalar at the end of a text
@@ -1547,8 +1557,8 @@ func TestDoc_Apply(t *testing.T) {
 		// The Func of an Apply at the root that runs before the Apply of
 		// fn, when set.
 		earlier edit.Func
-		// Whether the document allows duplicate keys, and whether the alias
-		// limit does not apply to it.
+		// Whether the document allows duplicate keys, and whether the
+		// alias limit does not apply to it.
 		dup, unlimited bool
 		// The text of a reference document of the Source, when set.
 		ref string
@@ -1561,8 +1571,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("{}", "", "# note"),
 		},
 		"update that empties the root before a comment line": {
-			// The comment line stays below the "{}" that the removal of the
-			// entries leaves.
+			// The comment line stays below the "{}" that the removal of
+			// the entries leaves.
 			before: stringtest.LinesLF("# head", "a: 1", "b: 2", "# foot"),
 			path:   paths.Doc(),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -1578,10 +1588,10 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("c: 1", "# foot"),
 		},
 		"value that go-yaml's encoder misreads at a new item after the removal of an earlier item": {
-			// The call creates $.l[1], so the problem binds at the key of the
-			// nearest value that the user wrote, under its path, with a detail
-			// that names the call. The user's text spells $.l[1] for the item
-			// 1, so that path would name another value.
+			// The call creates $.l[1], so the problem binds at the key of
+			// the nearest value that the user wrote, under its path, with
+			// a detail that names the call. The user's text spells $.l[1]
+			// for the item 1, so that path would name another value.
 			before: stringtest.LinesLF("l:", "  - 0", "  - 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.l[0]"), remove), at(paths.MustParse("$.l[1]"), set(misread))),
@@ -1612,8 +1622,9 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("m:", "  a: 1", `  z: "x\x01y"`),
 		},
 		"value with two keys that a decode reads as one, after the removal of an earlier item": {
-			// The Set creates the keys, so the problem binds at the value that
-			// it replaces, under the path that the user's text spells for it.
+			// The Set creates the keys, so the problem binds at the value
+			// that it replaces, under the path that the user's text spells
+			// for it.
 			before: stringtest.LinesLF("z0: 0", "l:", "  - 0", "  - x: 1"),
 			path:   paths.Doc(),
 			fn: both(at(paths.MustParse("$.l[0]"), remove),
@@ -1630,9 +1641,9 @@ func TestDoc_Apply(t *testing.T) {
 				"reads as \"1\"\n|-- remove one of the two\n`-- the edit sets $.m2.x from this value",
 		},
 		"value with two keys that a decode reads as one, at a key that an inline merge mapping brings in": {
-			// No path names a << merge entry, so the problem binds at the value
-			// that the Set replaces, under the path of the mapping that holds the
-			// merge entry (fix19 P56).
+			// No path names a << merge entry, so the problem binds at the
+			// value that the Set replaces, under the path of the mapping
+			// that holds the merge entry (fix19 P56).
 			before: stringtest.LinesLF("z0: 0", "m:", "  <<: {a: 1}"),
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$.m.a"), set(map[any]any{1: "a", "1": "b"})),
@@ -1647,8 +1658,8 @@ func TestDoc_Apply(t *testing.T) {
 				"reads as \"1\"",
 		},
 		"set through a merge key of a reference document in an item after the removal of an earlier item": {
-			// The problem binds at the alias, under the path of the item that
-			// holds the merge entry in the user's text.
+			// The problem binds at the alias, under the path of the item
+			// that holds the merge entry in the user's text.
 			before: stringtest.LinesLF("z0: 0", "l:", "  - 0", "  - y: 1", "    <<: *r"),
 			ref:    "r: &r {x: 9}\n",
 			path:   paths.Doc(),
@@ -1665,9 +1676,9 @@ func TestDoc_Apply(t *testing.T) {
 			errIs:  paths.ErrReferenceAlias,
 		},
 		"set of an entry through a mapping that merges a mapping whose merge key reads a reference document": {
-			// The alias of the reference document lies in the merge entry of
-			// $.b.d, so the problem binds under that path, not under the path
-			// of the mapping whose lookup reads it.
+			// The alias of the reference document lies in the merge entry
+			// of $.b.d, so the problem binds under that path, not under
+			// the path of the mapping whose lookup reads it.
 			before: stringtest.LinesLF("b:", "  d: &n2 {<<: *r, k1: 1}", "q:", "  a: 1", "  <<: *n2"),
 			ref:    "r: &r {a: 9, z: 9}\n",
 			path:   paths.Doc(),
@@ -1677,8 +1688,9 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"set through a node below a created key that a removal took away, after the removal of an earlier item": {
 			// The removal takes away a key that the Set created. So the
-			// problem binds under the path of the nearest value above it that
-			// the user wrote, the item 1, with a detail that names the Set.
+			// problem binds under the path of the nearest value above it
+			// that the user wrote, the item 1, with a detail that names
+			// the Set.
 			before: stringtest.LinesLF("z0: 0", "l:", "  - 0", "  - x: 1"),
 			path:   paths.Doc(),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -1702,9 +1714,9 @@ func TestDoc_Apply(t *testing.T) {
 				"`-- the edit sets $.l[0].new.a.b",
 		},
 		"rename onto a key that a created mapping holds": {
-			// Both keys come from the Set, so the problem and its detail bind
-			// at the nearest value that the user wrote, and each names the
-			// edit and the path of its key.
+			// Both keys come from the Set, so the problem and its detail
+			// bind at the nearest value that the user wrote, and each
+			// names the edit and the path of its key.
 			before: stringtest.LinesLF("z0: 0", "m:", "  x: 1"),
 			path:   paths.Doc(),
 			fn: both(at(paths.MustParse("$.m.new"), set(map[string]int{"a": 1, "b": 2})),
@@ -1715,8 +1727,8 @@ func TestDoc_Apply(t *testing.T) {
 				"`-- the edit renames $.m.new.b to \"a\"",
 		},
 		"rename onto a key of an inline merge mapping": {
-			// No path names a key inside a merge entry, so the problem shows
-			// the path of the mapping that holds it, without a `~`.
+			// No path names a key inside a merge entry, so the problem
+			// shows the path of the mapping that holds it, without a `~`.
 			before: stringtest.LinesLF("m:", "  <<: {d: 2, b: 1}"),
 			path:   paths.MustParse("$.m.d"),
 			fn:     rename("b"),
@@ -1736,17 +1748,17 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:2:10: $.l[0]: the edit renames \"d\" to \"b\", which already exists",
 		},
 		"rename onto a key that an alias merge mapping holds": {
-			// A control: the key lies in the anchored mapping, whose path names
-			// it.
+			// A control: the key lies in the anchored mapping, whose path
+			// names it.
 			before: stringtest.LinesLF("x: &x {d: 2, b: 1}", "m:", "  <<: *x"),
 			path:   paths.MustParse("$.m.d"),
 			fn:     rename("b"),
 			err:    "test.yaml:1:8: $.x.d~: the edit renames \"d\" to \"b\", which already exists",
 		},
 		"move onto a key of an inline merge mapping": {
-			// The key d lies inside the merge entry, so the problem shows the
-			// path of the mapping that holds the entry, without a `~`, as for a
-			// call before any edit (fix19 G1-2).
+			// The key d lies inside the merge entry, so the problem shows
+			// the path of the mapping that holds the entry, without a `~`,
+			// as for a call before any edit (fix19 G1-2).
 			before: stringtest.LinesLF("m:", "  <<: {d: 2, b: 1}"),
 			path:   paths.MustParse("$.m.d"),
 			fn:     func(_ context.Context, n *edit.Node) error { return n.Move(paths.MustParse("$.m.b")) },
@@ -1773,8 +1785,8 @@ func TestDoc_Apply(t *testing.T) {
 			engine: true,
 		},
 		"set past the end of a root sequence whose first item holds a sequence": {
-			// The root binds at the first token of its first item, the "-" of
-			// the sequence that the item holds.
+			// The root binds at the first token of its first item, the "-"
+			// of the sequence that the item holds.
 			before: stringtest.LinesLF("-", "  - {k: x}", "- a"),
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$[5].x"), set(1)),
@@ -1794,15 +1806,16 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:1:3: $: the edit sets $[5].x, but the document holds 2 items",
 		},
 		"move of an item to a later item that holds a scalar": {
-			// A message names an item by its path, and a key by its quoted name.
+			// A message names an item by its path, and a key by its quoted
+			// name.
 			before: stringtest.LinesLF("l:", "  - 1", "  - 2"),
 			path:   paths.MustParse("$.l[0]"),
 			fn:     move("$.l[1].q"),
 			err:    "test.yaml:2:5: $.l[0]: the edit moves $.l[0] to $.l[1].q, but $.l[1] holds a scalar",
 		},
 		"set of a key after a tab line": {
-			// Go-yaml's lexer refuses the tab line, so the check parses the
-			// tokens of the tokenizer.
+			// Go-yaml's lexer refuses the tab line, so the check parses
+			// the tokens of the tokenizer.
 			before: stringtest.LinesLF("a: 1", "\t", "b: 2"),
 			path:   paths.MustParse("$.b"),
 			fn:     set(3),
@@ -1823,8 +1836,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:1:7: $.p: the edit sets $.p.z, but p holds a scalar",
 		},
 		"removal of the last entry of an anchored mapping, then a new key through its alias": {
-			// The new key goes at the anchor of the mapping, below the key that
-			// holds it, and not below the key of the alias.
+			// The new key goes at the anchor of the mapping, below the key
+			// that holds it, and not below the key of the alias.
 			before: stringtest.LinesLF("r1:", "  m: &x0", "    a: 2", "r2: *x0"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.r1.m.a"), remove), at(paths.MustParse("$.r2.z"), set(2))),
@@ -1837,8 +1850,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("r1:", "  m: &x0", "    - 2", "r2: *x0"),
 		},
 		"removal of the last entry of an anchored mapping, then a new key through its alias in a flow sequence": {
-			// The mapping lies in block context, so the new key takes a line
-			// of its own there.
+			// The mapping lies in block context, so the new key takes a
+			// line of its own there.
 			before: stringtest.LinesLF("r1:", "  m: &x0", "    a: 2", "r2: [*x0]"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.r1.m.a"), remove), at(paths.MustParse("$.r2[0].z"), set(2))),
@@ -1851,8 +1864,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:2:3: $.r1: the edit moves $.r2.a to $.r2.z, which goes through a merge key whose value has an anchor, and cafe does not edit through such a merge key",
 		},
 		"rename to a key whose path the parser spells as the path of a key of another mapping": {
-			// The node path of 'b' under the new key 'a' spells the path of
-			// the root key a'.'b, but the two keys sit in two mappings.
+			// The node path of 'b' under the new key 'a' spells the path
+			// of the root key a'.'b, but the two keys sit in two mappings.
 			before: stringtest.LinesLF(`"a'.'b": 0`, "c:", `  "'b'": 1`),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("c"), rename("'a'")),
@@ -1865,17 +1878,17 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF(`"'a'":`, `  "'b'": 1`, `a'.'b: 2`),
 		},
 		"move of an entry that hides a merged key, then a set by its path": {
-			// After the move, the path $.a reaches the a that the merge key
-			// brings in, and the mapping reads it. The move made that change,
-			// so the problem names the move.
+			// After the move, the path $.a reaches the a that the merge
+			// key brings in, and the mapping reads it. The move made that
+			// change, so the problem names the move.
 			before: stringtest.LinesLF("<<: {a: 1}", "a: 2"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("a"), move("$.z")), at(paths.Doc().Child("a"), set(3))),
 			err:    "test.yaml:1:1: $: the edit moves $.a to $.z, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
 		},
 		"move of an entry that hides a merged entry, then a set elsewhere": {
-			// The move makes m read the x of the merge key. The problem names
-			// the move, not the later set.
+			// The move makes m read the x of the merge key. The problem
+			// names the move, not the later set.
 			before: stringtest.LinesLF("b: &b {x: 1}", "m:", "  <<: *b", "  x: 2", "q: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.m.x"), move("$.z")), at(paths.Doc().Child("q"), set(5))),
@@ -1940,16 +1953,16 @@ func TestDoc_Apply(t *testing.T) {
 			want:  stringtest.LinesLF("A: &x 1", "B: *x", "C: 2"),
 		},
 		"removal of each entry of a mapping whose values an alias shares": {
-			// The wildcard meets the anchor first, which *x at b still reads, so
-			// the first call fails.
+			// The wildcard meets the anchor first, which *x at b still
+			// reads, so the first call fails.
 			before: stringtest.LinesLF("a: &x 1", "b: *x", "c: 2"),
 			path:   paths.Doc().ChildAll(),
 			fn:     func(_ context.Context, n *edit.Node) error { return n.Remove() },
 			err:    "test.yaml:2:4: $.b: the edit removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"read after the write of an earlier call through an alias": {
-			// The call on a keeps the anchor, so the call on b reads the value
-			// that the call on a wrote through the alias.
+			// The call on a keeps the anchor, so the call on b reads the
+			// value that the call on a wrote through the alias.
 			before: stringtest.LinesLF("a: &x 1", "b: *x"),
 			path:   paths.Doc().ChildAll(),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -2009,8 +2022,9 @@ func TestDoc_Apply(t *testing.T) {
 			want: "apiVersion: v1\nkind: Cafe\nspec:\n  cost: 45 # kr\n  tags: [b]\n",
 		},
 		"refused removal that the func skips": {
-			// The removal of the anchored defaults fails, because an alias reads
-			// them. The calls before and after it keep their removals.
+			// The removal of the anchored defaults fails, because an alias
+			// reads them. The calls before and after it keep their
+			// removals.
 			before: stringtest.LinesLF(
 				"jobs:",
 				"  build:",
@@ -2048,8 +2062,9 @@ func TestDoc_Apply(t *testing.T) {
 			),
 		},
 		"refused removal that the func retries after it sets each related alias": {
-			// The Remove names each alias that reads the milk. A Set at each of
-			// them replaces the alias, so the Remove passes in the same Apply.
+			// The Remove names each alias that reads the milk. A Set at
+			// each of them replaces the alias, so the Remove passes in the
+			// same Apply.
 			before: drinks,
 			path:   paths.Doc().Child("milk"),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -2087,9 +2102,9 @@ func TestDoc_Apply(t *testing.T) {
 			),
 		},
 		"refused set over a value that a merge key brings in, which the func ignores": {
-			// The Set of $.r0 brings in the protected kind through the merge
-			// key. The check after its write finds that, so the Set returns
-			// nil, and the Apply fails once the Func returns.
+			// The Set of $.r0 brings in the protected kind through the
+			// merge key. The check after its write finds that, so the Set
+			// returns nil, and the Apply fails once the Func returns.
 			before: stringtest.LinesLF("r0: &x {a: 1}", "<<: *x"),
 			path:   paths.Doc().ChildAll(),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -2108,9 +2123,9 @@ func TestDoc_Apply(t *testing.T) {
 			err:   "the edit sets $.r0, which creates the protected value $.kind",
 		},
 		"refused set over a value that a merge key brings in, then a set through a node held before": {
-			// The refused Set leaves the Doc as it found it, so the held node
-			// reads $.a through the merge key, and its Set passes. The Apply
-			// still fails with the problem of the refused Set.
+			// The refused Set leaves the Doc as it found it, so the held
+			// node reads $.a through the merge key, and its Set passes.
+			// The Apply still fails with the problem of the refused Set.
 			before: stringtest.LinesLF("r0: &x {a: 1}", "<<: *x"),
 			path:   paths.Doc(),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -2141,8 +2156,9 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "the edit renames this item, but an item of a sequence has no key",
 		},
 		"set through an anchor, then a removal through its alias": {
-			// The calls act in order, so the Remove through the alias takes
-			// away the entry that the Set through the anchor created.
+			// The calls act in order, so the Remove through the alias
+			// takes away the entry that the Set through the anchor
+			// created.
 			before: stringtest.LinesLF("r0: &x0 {c: x}", "r1: *x0"),
 			path:   paths.Doc(),
 			fn: both(
@@ -2215,16 +2231,16 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"control: recursive wildcard past a sequence and a merge key, through an alias without an anchor": {
 			// Control: the search for the alias reads the items of the
-			// sequence and the mapping that the merge key brings in, which hold
-			// no alias, before the alias after them.
+			// sequence and the mapping that the merge key brings in, which
+			// hold no alias, before the alias after them.
 			before: stringtest.LinesLF("a: [1]", "m: {<<: {c: 1}}", "b: *q"),
 			path:   paths.MustParse("$..*"),
 			fn:     remove,
 			err:    "test.yaml:3:4: $.b: the edit reads $..*, which goes through *q, an alias that does not resolve",
 		},
 		"control: recursive wildcard past an entry that a later entry hides, which holds an alias without an anchor": {
-			// Control: the search for the alias skips the entry that the later
-			// entry hides, and the alias there stops nothing.
+			// Control: the search for the alias skips the entry that the
+			// later entry hides, and the alias there stops nothing.
 			before: stringtest.LinesLF("b:", "  c: 1", "  c: *q"),
 			dup:    true,
 			path:   paths.MustParse("$..*"),
@@ -2232,8 +2248,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:3:6: $.b.c: the edit reads $..*, which goes through *q, an alias that does not resolve",
 		},
 		"recursive wildcard through an alias without an anchor before a mapping": {
-			// The search for the alias goes on past the alias to the mapping
-			// after it, and that mapping holds no alias.
+			// The search for the alias goes on past the alias to the
+			// mapping after it, and that mapping holds no alias.
 			before: stringtest.LinesLF("x: *q", "y: {b: 1}"),
 			path:   paths.MustParse("$..*"),
 			fn:     remove,
@@ -2258,9 +2274,9 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:1:11: $.m.a: the edit reads $.b.*, which goes through *q, an alias that does not resolve",
 		},
 		"set below a merge of an alias that reads a sequence with an alias without an anchor": {
-			// The merge key reads a sequence of sources through *g, which the
-			// subset refuses. The lookup meets that merge key before the item
-			// that does not resolve.
+			// The merge key reads a sequence of sources through *g, which
+			// the subset refuses. The lookup meets that merge key before
+			// the item that does not resolve.
 			before: stringtest.LinesLF("k2: &g [*q]", "meta:", "  <<: *g"),
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$.meta.version"), set("v2")),
@@ -2363,8 +2379,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    `test.yaml:1:1: $.A: the edit sets $.A.X.y, which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
 		"rename of each entry of a key under a recursive wildcard": {
-			// The recursive wildcard selects each entry of A, as `.*` does, so
-			// the two entries take the new key in one Apply.
+			// The recursive wildcard selects each entry of A, as `.*`
+			// does, so the two entries take the new key in one Apply.
 			before: stringtest.LinesLF("A: 1", "A: 2", "B: 3"),
 			dup:    true,
 			path:   paths.MustParse("$..*"),
@@ -2379,8 +2395,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    `test.yaml:2:3: $.m.A: the edit renames $.m.A to "a", which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
 		"rename under a recursive wildcard below an entry that a later entry hides": {
-			// The wildcard reads below each entry of A, and so it selects the
-			// entries of X in each.
+			// The wildcard reads below each entry of A, and so it selects
+			// the entries of X in each.
 			before: stringtest.LinesLF("A:", "  X: 1", "  X: 2", "A:", "  X: 3"),
 			dup:    true,
 			path:   paths.MustParse("$..*"),
@@ -2388,8 +2404,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    `test.yaml:1:1: $.A: the edit renames $.A to "a", which reaches "A", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
 		"recursive wildcard over an entry that a later entry hides, which holds an alias": {
-			// A recursive selector does not follow an alias below its start,
-			// so it selects the entry and nothing below it.
+			// A recursive selector does not follow an alias below its
+			// start, so it selects the entry and nothing below it.
 			before: stringtest.LinesLF("k: &k {b: 1}", "x:", "  A: *k", "  A: 1"),
 			dup:    true,
 			path:   paths.MustParse("$..*"),
@@ -2459,8 +2475,8 @@ func TestDoc_Apply(t *testing.T) {
 				"`-- 3:3: $.a.x: no owner",
 		},
 		"value that a merge key shares changes twice": {
-			// The call at soy sets the price that the merge key brings in from oat,
-			// after the call at oat set it.
+			// The call at soy sets the price that the merge key brings in
+			// from oat, after the call at oat set it.
 			before: stringtest.LinesLF(
 				"extras:",
 				"  oat: &milk { price: 5 }",
@@ -2558,8 +2574,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   strings.Replace(drinks, "cost: 5", "price: 7", 1),
 		},
 		"rename in one call and set through another alias in the next": {
-			// The second call sets the key that the first call wrote, through the
-			// other alias.
+			// The second call sets the key that the first call wrote,
+			// through the other alias.
 			before: drinks,
 			path:   paths.MustParse("$.drinks[*]"),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -2579,7 +2595,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   strings.Replace(drinks, "cost: 5", "cost: 7", 1),
 		},
 		"set through an alias then move directly": {
-			// The Move takes the value that the Set through the alias wrote.
+			// The Move takes the value that the Set through the alias
+			// wrote.
 			before: drinks,
 			path:   paths.Doc(),
 			fn: both(at(firstCost, set(6)), at(cost, func(_ context.Context, n *edit.Node) error {
@@ -2588,8 +2605,8 @@ func TestDoc_Apply(t *testing.T) {
 			want: strings.Replace(drinks, "cost: 5", "price: 6", 1),
 		},
 		"create through an alias, then set through another alias": {
-			// The second call reads the value that the first call created through the
-			// other alias.
+			// The second call reads the value that the first call created
+			// through the other alias.
 			before: drinks,
 			path:   paths.MustParse("$.drinks[*]"),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -2631,8 +2648,8 @@ func TestDoc_Apply(t *testing.T) {
 			),
 		},
 		"direct edit, then a move of the anchored value, then an edit through the copy at its alias": {
-			// The move writes no copy, so the first alias would come before the
-			// anchor.
+			// The move writes no copy, so the first alias would come
+			// before the anchor.
 			before: drinks,
 			path:   paths.Doc(),
 			opts:   []edit.ApplyOption{label},
@@ -2648,8 +2665,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:6:11: $.drinks[0].milk: cafe.jacobcolvin.com/v1 removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"alias edit, then a move of the anchored value, then an edit through the alias at its target": {
-			// The move writes no copy, so the first alias would come before the
-			// anchor.
+			// The move writes no copy, so the first alias would come
+			// before the anchor.
 			before: drinks,
 			path:   paths.Doc(),
 			opts:   []edit.ApplyOption{label},
@@ -2667,8 +2684,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:6:11: $.drinks[0].milk: the edit removes $.milk, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"alias edit, then its item leaves, then an edit through the next item's alias": {
-			// Each call doubles the cost that both aliases read before it removes its
-			// item.
+			// Each call doubles the cost that both aliases read before it
+			// removes its item.
 			before: drinks,
 			path:   paths.MustParse("$.drinks[*]"),
 			opts:   []edit.ApplyOption{label},
@@ -2690,8 +2707,8 @@ func TestDoc_Apply(t *testing.T) {
 			want: stringtest.LinesLF("milk: &oat", "  name: x", "  cost: 20", "drinks: []"),
 		},
 		"alias edit, then its item moves out, then an edit through the next item's alias": {
-			// The last Set reaches the milk through the alias of the item that took
-			// the index of the moved one.
+			// The last Set reaches the milk through the alias of the item
+			// that took the index of the moved one.
 			before: drinks,
 			path:   paths.Doc(),
 			opts:   []edit.ApplyOption{label},
@@ -2715,8 +2732,8 @@ func TestDoc_Apply(t *testing.T) {
 			),
 		},
 		"alias edit, then a rename above it, then an edit through another alias": {
-			// The rename keeps the alias, so the last Set changes the milk that the
-			// first Set changed.
+			// The rename keeps the alias, so the last Set changes the milk
+			// that the first Set changed.
 			before: drinks,
 			path:   paths.Doc(),
 			opts:   []edit.ApplyOption{label},
@@ -3027,8 +3044,8 @@ func TestDoc_Apply(t *testing.T) {
 			earlier: at(paths.MustParse("$.base.z"), move("$.svc.w0")),
 			path:    paths.MustParse("$.base.x"),
 			fn:      move("$.base.w0"),
-			// The moves leave base empty, so the new entry opens it to block
-			// lines.
+			// The moves leave base empty, so the new entry opens it to
+			// block lines.
 			want: stringtest.LinesLF("base: &b", "  w0: 1", "svc: {<<: *b, z: 3, w0: 2}"),
 		},
 		"rename to a key that a later merge key brings in": {
@@ -3074,7 +3091,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("r1:", "  a: &x1 {c: q, a: z}", "  <<: *x1"),
 		},
 		"new key through an alias that a later merge key brings in too, then a rename of the key": {
-			// The message names the entry by its path in the edited text (fix19 B7).
+			// The message names the entry by its path in the edited text
+			// (fix19 B7).
 			before: stringtest.LinesLF("x: &x {b: q}", "r1: *x", "<<: *x"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3085,7 +3103,8 @@ func TestDoc_Apply(t *testing.T) {
 			err: `test.yaml:2:1: $.r1: the edit renames $.z to "n", but <<: *x at 3:1 also brings in z, so $ still reads z`,
 		},
 		"new key of an anchored entry that a later merge key brings in too, then a removal of the key": {
-			// The message names the entry by its path in the edited text (fix19 B7).
+			// The message names the entry by its path in the edited text
+			// (fix19 B7).
 			before: stringtest.LinesLF("r0: &x0", "  c: 1", "<<: *x0"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3096,9 +3115,11 @@ func TestDoc_Apply(t *testing.T) {
 			err: "test.yaml:1:1: $.r0: the edit removes $.z, but <<: *x0 at 3:1 also brings in z, so $ still reads z",
 		},
 		"new key through a renamed alias that a later merge key brings in too, with a value that go-yaml's encoder misreads": {
-			// The call creates the place, so the problem binds at the nearest value above it that the user
-			// wrote, under its path (fix19 G1-1): at the alias, as an error at the value of the renamed key
-			// binds (fix20 B2), with the path of the place in the anchored mapping in the detail (fix19 F6).
+			// The call creates the place, so the problem binds at the
+			// nearest value above it that the user wrote, under its path
+			// (fix19 G1-1): at the alias, as an error at the value of the
+			// renamed key binds (fix20 B2), with the path of the place in
+			// the anchored mapping in the detail (fix19 F6).
 			before: stringtest.LinesLF("x: &x", "  b: 1", "", "r1: *x", "<<: *x"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3132,8 +3153,8 @@ func TestDoc_Apply(t *testing.T) {
 			err: `test.yaml:3:1: $: the edit renames $.r0 to "n", which changes the keys of a merge through a merge key that merges a sequence of aliases, and cafe does not change the keys of such a merge`,
 		},
 		"new key below a renamed key that a later merge key brings in, with a value that go-yaml's encoder misreads": {
-			// The problem binds where the user wrote the renamed key, under the
-			// path that the user's text spells.
+			// The problem binds where the user wrote the renamed key,
+			// under the path that the user's text spells.
 			before: stringtest.LinesLF("r0: &x0", "  <<: &x1 {}", "", "<<: [*x0, *x1]"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3168,17 +3189,17 @@ func TestDoc_Apply(t *testing.T) {
 					return err
 				}
 
-				// The node reads another value than its place after the first
-				// rename, so the second rename leaves its path, which reads
-				// its place again.
+				// The node reads another value than its place after the
+				// first rename, so the second rename leaves its path,
+				// which reads its place again.
 				return n.Set(ctx, "y")
 			},
 			err: `test.yaml:2:3: $.m: the edit renames $.m.c to "a", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
 		},
 		"node inside an entry that a rename lets a merged entry hide, then a removal of the merged entry and a set": {
-			// After the rename, $.n reads the n that the merge brings in. The
-			// removal takes that entry away, and the node keeps its place,
-			// which $.n.b reads again.
+			// After the rename, $.n reads the n that the merge brings in.
+			// The removal takes that entry away, and the node keeps its
+			// place, which $.n.b reads again.
 			before: stringtest.LinesLF("16: &k {n: x, b: 1}", "<<: *k"),
 			path:   paths.MustParse("$.16.b"),
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -3234,8 +3255,8 @@ func TestDoc_Apply(t *testing.T) {
 
 				return n.Set(ctx, 3)
 			},
-			// The node keeps its own entry, so the set acts on it. The check
-			// of the merges finds the rename that hides it.
+			// The node keeps its own entry, so the set acts on it. The
+			// check of the merges finds the rename that hides it.
 			err: `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which goes through a merge key that merges a mapping written in place, and cafe does not edit through such a merge key`,
 		},
 		"value that a rename of a merged entry hides, until a rename of that entry": {
@@ -3269,16 +3290,16 @@ func TestDoc_Apply(t *testing.T) {
 			err: `test.yaml:2:1: $: the edit renames $.r0 to "d", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
 		},
 		"string with blank lines at its end, set twice over a value with a comment after it": {
-			// The first Set writes the comment after the indicator of the block
-			// scalar, and the second one keeps it there.
+			// The first Set writes the comment after the indicator of the
+			// block scalar, and the second one keeps it there.
 			before: stringtest.LinesLF("a: x # note", "b: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("a"), set("q\n\n")), at(paths.Doc().Child("a"), set("w\n\n"))),
 			want:   stringtest.LinesLF("a: |+ # note", "  w", "", "b: 1"),
 		},
 		"string over a block scalar that keeps its blank lines, then a new key with blank lines": {
-			// The blank line of the old block scalar goes with it, so the block
-			// scalar of the new entry does not read it.
+			// The blank line of the old block scalar goes with it, so the
+			// block scalar of the new entry does not read it.
 			before: stringtest.LinesLF("a: |+", "  x", ""),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("a"), set("y\n z\n")), at(paths.Doc().Child("m"), set("q\n\n"))),
@@ -3286,8 +3307,8 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"string of several lines over a value with a comment after it, then renames through a merge key": {
 			// The comment goes on the line of the indicator of the block
-			// scalar. The last rename reaches the merged entry k0, which the
-			// merge key after the own entry k0 brings in.
+			// scalar. The last rename reaches the merged entry k0, which
+			// the merge key after the own entry k0 brings in.
 			before: stringtest.LinesLF("r0: [x] # f", "<<: {d: 2}"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3382,8 +3403,8 @@ func TestDoc_Apply(t *testing.T) {
 			errIs:  niceyaml.ErrExcessiveAliasing,
 		},
 		"removal in a document past the alias limit": {
-			// The calls do not run, so the removal of the alias that takes the
-			// document past the limit fails too.
+			// The calls do not run, so the removal of the alias that takes
+			// the document past the limit fails too.
 			before: mergeLists(9),
 			path:   paths.MustParse("$.m9"),
 			fn:     remove,
@@ -3398,8 +3419,8 @@ func TestDoc_Apply(t *testing.T) {
 			unlimited: true,
 		},
 		"set in a document that aliases to a reference document take past the alias limit": {
-			// The 500 aliases each read the 1000 scalars of the anchor of the
-			// reference document.
+			// The 500 aliases each read the 1000 scalars of the anchor of
+			// the reference document.
 			before: "v: " + yamltest.FlowSequence("*d", 500) + "\nz: 0\n",
 			ref:    "d: &d " + yamltest.FlowSequence("x", 1000) + "\n",
 			path:   paths.Doc().Child("z"),
@@ -3536,16 +3557,16 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:3:5: $.b[0]: the edit removes $.a, which holds the anchor &x that this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"set and removal of a new key after a block scalar that a quoted text replaced": {
-			// The new key gives the line of spaces at the end of the scalar a
-			// line break, which changes the string of the scalar.
+			// The new key gives the line of spaces at the end of the
+			// scalar a line break, which changes the string of the scalar.
 			before: stringtest.JoinLF("a: |+", "  x", "", "   "),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("b"), set(1)), at(paths.Doc().Child("b"), remove)),
 			err:    "test.yaml:1:4: $.a: " + endsText + "sets $.b",
 		},
 		"removal of the last key after a block scalar that a set wrote, in a text without a final newline": {
-			// The removal takes the line break before the key, and the scalar
-			// that the set wrote takes it back.
+			// The removal takes the line break before the key, and the
+			// scalar that the set wrote takes it back.
 			before: stringtest.JoinLF("a: 1", "b: 2"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("a"), set("x\n")), at(paths.Doc().Child("b"), remove)),
@@ -3583,7 +3604,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    recursive,
 		},
 		"move that copies a scalar that go-yaml reads without its tag": {
-			// The move writes the text of b with *y inside the value of &y.
+			// The move writes the text of b with *y inside the value of
+			// &y.
 			before: unread,
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("b"), move("$.a.q")),
@@ -3676,18 +3698,18 @@ func TestDoc_Apply(t *testing.T) {
 			err:    recursive,
 		},
 		"set over a block scalar with a line of spaces that an earlier set wrote": {
-			// The second set replaces the scalar, and the final newline that
-			// the scalar gave the text stays.
+			// The second set replaces the scalar, and the final newline
+			// that the scalar gave the text stays.
 			before: "a: 1",
 			path:   paths.Doc().Child("a"),
 			fn:     both(set(spaced), set(5)),
 			want:   "a: 5\n",
 		},
 		"value that go-yaml's encoder misreads after a root item without a value": {
-			// The call creates the place, so the problem binds at the nearest value above it that the user
-			// wrote, under its path (fix19 G1-1).
-			// The first item has no text, so the problem at the root binds at
-			// its "-".
+			// The call creates the place, so the problem binds at the
+			// nearest value above it that the user wrote, under its path
+			// (fix19 G1-1). The first item has no text, so the problem at
+			// the root binds at its "-".
 			before: "-",
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$[1]"), set(misread)),
@@ -3701,8 +3723,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:3:6: $: the edit sets $.r0, which holds the anchor &x1 that the merge key at 3:1 of $ reads, and cafe does not write a copy of a value at its alias",
 		},
 		"removal of an alias of an anchored value, then of the value, whose copies hold an inner anchor": {
-			// Probe finding #22 of verify 12. The removal of k1 takes &f, which
-			// *f at k2 reads, in either order of the two removals.
+			// Probe finding #22 of verify 12. The removal of k1 takes &f,
+			// which *f at k2 reads, in either order of the two removals.
 			before: stringtest.LinesLF("k0: 8", "k1: &g [&f 6]", "k2: *f", "k3: *g", "k4: &e [*g]", "k5: 5"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("k3"), remove), at(paths.Doc().Child("k1"), remove)),
@@ -3740,8 +3762,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    `test.yaml:4:3: $.r1.c: the edit renames $.r1.c to "k0", but <<: *x0 at 3:3 also brings in c, so $.r1 still reads c`,
 		},
 		"rename of a key of an anchored value that merges, before a set that copies the value and a rename in the copy": {
-			// The copy at r2 hides the merged entry that r0 read as b, which
-			// the last rename names k0.
+			// The copy at r2 hides the merged entry that r0 read as b,
+			// which the last rename names k0.
 			before: stringtest.LinesLF("r0: &x0", "  c:", "  <<: {b: 2}", "  k: w", "r2: *x0"),
 			path:   paths.Doc(),
 			fn: both(
@@ -3906,8 +3928,8 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.MustParse("$.defaults.host"), set("db")),
 				at(paths.Doc().Child("defaults"), remove),
 			),
-			// The removal takes the anchor that the merge key of development
-			// reads.
+			// The removal takes the anchor that the merge key of
+			// development reads.
 			err: "test.yaml:5:7: $.development: the edit removes $.defaults, which the merge key at 5:3 of $.development reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry that a set wrote in an anchored mapping, which a set leaves at a merge that hides it": {
@@ -3924,8 +3946,9 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.MustParse("$.defaults.host"), set("db")),
 				at(paths.Doc().Child("defaults"), set(map[string]any{"adapter": "mysql"})),
 			),
-			// The second set keeps the anchor, so the merge key of development
-			// reads the new mapping, and development keeps its own host.
+			// The second set keeps the anchor, so the merge key of
+			// development reads the new mapping, and development keeps its
+			// own host.
 			want: stringtest.LinesLF(
 				"defaults: &defaults",
 				"  adapter: mysql",
@@ -3941,8 +3964,8 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:4:8: $.m: the edit removes $.a, which the merge key at 4:3 of $.m reads, and cafe does not write a copy of a value at its alias",
 		},
 		"entry that a set through an alias wrote in a merge value, which a removal of the alias keeps at the merging mapping": {
-			// The block scalar holds the blank line after it, and the blank
-			// lines after the alias go with it.
+			// The block scalar holds the blank line after it, and the
+			// blank lines after the alias go with it.
 			before: stringtest.LinesLF("<<: &x", "  a: w", "r0: *x", "", "", "z: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.MustParse("$.r0.a"), set("q\n\n")), at(paths.Doc().Child("r0"), remove)),
@@ -3971,8 +3994,8 @@ func TestDoc_Apply(t *testing.T) {
 				at(paths.MustParse("$.r2[0]"), set(map[string]any{"k": "q"})),
 				at(paths.Doc().Child("r2"), set(1)),
 			),
-			// The new item goes at the anchor of the sequence, in flow style
-			// after the anchor.
+			// The new item goes at the anchor of the sequence, in flow
+			// style after the anchor.
 			want: stringtest.LinesLF("r0:", "  - &x0 [{k: q}]", "  - *x0", "r2: 1"),
 		},
 		"entry that a set through an alias wrote in a merge value, which a removal of the alias keeps": {
@@ -4133,7 +4156,8 @@ func TestDoc_Apply(t *testing.T) {
 		},
 		"wildcard set of an anchored mapping before the entry that a merge key brings in from it": {
 			// The set keeps the anchor, so the merge key brings in the new
-			// mapping, and the visit of the entry that it brought in skips.
+			// mapping, and the visit of the entry that it brought in
+			// skips.
 			before: stringtest.LinesLF("r0: &x {c: 1}", "<<: *x"),
 			path:   paths.MustParse("$.*"),
 			fn:     set(map[string]any{"z": 1}),
@@ -4160,24 +4184,24 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "  x", "b: 1"),
 		},
 		"block scalar at the end of a text without a final newline": {
-			// The string of the block scalar ends with a line break, so the
-			// text takes a final newline.
+			// The string of the block scalar ends with a line break, so
+			// the text takes a final newline.
 			before: "a: 1",
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("b"), set("q\nr\n")),
 			want:   stringtest.LinesLF("a: 1", "b: |", "  q", "  r"),
 		},
 		"removal between a block scalar with keep chomping and a blank line": {
-			// The blank line after the entry goes with it, so that the block
-			// scalar does not take it.
+			// The blank line after the entry goes with it, so that the
+			// block scalar does not take it.
 			before: stringtest.LinesLF("a: |+", "  x", "b: 1", "", "c: 2"),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("b"), remove),
 			want:   stringtest.LinesLF("a: |+", "  x", "c: 2"),
 		},
 		"removal of the last line after a block scalar, without a final newline": {
-			// The string of the block scalar ends with the line break of its
-			// line, so the line break stays.
+			// The string of the block scalar ends with the line break of
+			// its line, so the line break stays.
 			before: stringtest.JoinLF("a: |", "  x", "b: 1"),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("b"), remove),
@@ -4198,8 +4222,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   stringtest.LinesLF("- |+", "  q", ""),
 		},
 		"move of the last item to its own place after a block scalar with keep chomping and its blank line": {
-			// The blank line stays with the scalar, and the text ends without
-			// a final newline, as the user's text does.
+			// The blank line stays with the scalar, and the text ends
+			// without a final newline, as the user's text does.
 			before: stringtest.JoinLF("-", "- >+", "    x", "", "- w"),
 			path:   paths.MustParse("$[2]"),
 			fn:     move("$[3]"),
@@ -4225,8 +4249,9 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:2:5: $.rz: " + endsText + "sets $.z",
 		},
 		"new key at the end of a text without a final newline after a block scalar that an earlier call wrote": {
-			// The block scalar needs the line break at the end of its line,
-			// and the new line ends the text as the user's text ends.
+			// The block scalar needs the line break at the end of its
+			// line, and the new line ends the text as the user's text
+			// ends.
 			before: "a: 1",
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("b"), set("x\n")), at(paths.Doc().Child("c"), set(1))),
@@ -4256,7 +4281,8 @@ func TestDoc_Apply(t *testing.T) {
 			before: stringtest.JoinLF("f: {t: 0}", "s: 1"),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("s"), set(spaced)), at(paths.Doc().Child("s"), move("$.f.s"))),
-			// The text ends without a final newline, as the user's text does.
+			// The text ends without a final newline, as the user's text
+			// does.
 			want: stringtest.JoinLF("f: {t: 0, s: \"a\\n \\nb\\n\"}"),
 		},
 		"copy in flow style of a block scalar that an earlier call changed": {
@@ -4266,9 +4292,9 @@ func TestDoc_Apply(t *testing.T) {
 			err:    "test.yaml:4:5: $.b[0]: the edit removes $.a, which this alias reads, and cafe does not write a copy of a value at its alias",
 		},
 		"removal of a new entry after a line of spaces that a block scalar holds at the end of a text without a final newline": {
-			// The line of spaces holds more spaces than the lines of a, so it
-			// holds text of a. The set gives it a line break, which changes the
-			// string of a.
+			// The line of spaces holds more spaces than the lines of a, so
+			// it holds text of a. The set gives it a line break, which
+			// changes the string of a.
 			before: stringtest.JoinLF("a: |", "  x", "   "),
 			path:   paths.Doc(),
 			fn:     both(at(paths.Doc().Child("b"), set(1)), at(paths.Doc().Child("b"), remove)),
@@ -4342,13 +4368,13 @@ func TestDoc_Apply(t *testing.T) {
 			before: stringtest.LinesLF("a: |+", "  x", "", "b: 1"),
 			path:   paths.Doc(),
 			fn:     at(paths.Doc().Child("a"), set("y\n")),
-			// The blank line belongs to the old block scalar, so it goes with
-			// it.
+			// The blank line belongs to the old block scalar, so it goes
+			// with it.
 			want: stringtest.LinesLF("a: |", "  y", "b: 1"),
 		},
 		"rename that a merge key reveals, in the copy of an alias that a move writes": {
-			// The copy writes the value of *x in place of the alias, so its
-			// entries are copies of the entries of m.
+			// The copy writes the value of *x in place of the alias, so
+			// its entries are copies of the entries of m.
 			before: stringtest.LinesLF("t: {}", "m: &x {n: 1}", "z:", "  <<: *x", "  n: 2"),
 			path:   paths.Doc(),
 			fn: both(
@@ -4358,8 +4384,8 @@ func TestDoc_Apply(t *testing.T) {
 			err: "test.yaml:4:3: $.z: the edit moves $.z to $.t.w, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
 		},
 		"removal inside a value that a set writes again": {
-			// The second set leaves the text as it finds it, and the removal
-			// then edits the value that both sets wrote.
+			// The second set leaves the text as it finds it, and the
+			// removal then edits the value that both sets wrote.
 			before: stringtest.LinesLF("r0: x"),
 			path:   paths.Doc(),
 			fn: both(
@@ -4460,8 +4486,9 @@ func TestDoc_Apply(t *testing.T) {
 			errIs: encoder.ErrEncode,
 		},
 		"set of a string with a byte that is not UTF-8 in a new entry of a flow mapping": {
-			// The call creates the place, so the problem binds at the nearest value above it that the user
-			// wrote, under its path (fix19 G1-1).
+			// The call creates the place, so the problem binds at the
+			// nearest value above it that the user wrote, under its path
+			// (fix19 G1-1).
 			before: "a: {b: 1}\n",
 			path:   paths.Doc(),
 			fn:     at(paths.MustParse("$.a.c"), set("x\xffy")),
@@ -4530,8 +4557,8 @@ func TestDoc_Apply(t *testing.T) {
 			want:   "x\u0085y: 1\n",
 		},
 		"rename of a single-quoted key to a key with a control character": {
-			// A single-quoted scalar has no escapes, so the key takes double
-			// quotes.
+			// A single-quoted scalar has no escapes, so the key takes
+			// double quotes.
 			before: "'a': 1\n",
 			path:   paths.Doc().Child("a"),
 			fn:     rename("x\x01y"),
@@ -4546,16 +4573,16 @@ func TestDoc_Apply(t *testing.T) {
 			want:   `b: [1, "x\x01 y"]` + "\n",
 		},
 		"move of a string with a control character of the user into a flow sequence": {
-			// The move keeps the user's double-quoted text, so the check of
-			// the written text skips the U+007F.
+			// The move keeps the user's double-quoted text, so the check
+			// of the written text skips the U+007F.
 			before: "a: \"x\x7fy\"\nb: [1]\n",
 			path:   paths.Doc().Child("a"),
 			fn:     move("$.b[1]"),
 			want:   "b: [1, \"x\x7fy\"]\n",
 		},
 		"set beside a string with a control character of the user": {
-			// The U+007F is the user's and stays at its place, so the check
-			// of the written text skips it.
+			// The U+007F is the user's and stays at its place, so the
+			// check of the written text skips it.
 			before: "a: \"x\x7fy\"\nb: 1\n",
 			path:   paths.Doc().Child("b"),
 			fn:     set(2),
@@ -4691,7 +4718,8 @@ func TestDoc_Apply(t *testing.T) {
 					"which goes through *kaffe, an alias of a reference document",
 			},
 			"Remove below the alias fails": {
-				// The problem of the path names what the call does with it.
+				// The problem of the path names what the call does with
+				// it.
 				path: first,
 				fn:   at(paths.Current().Child("price"), remove),
 				err: "test.yaml:2:5: $.items[0]: cafe.jacobcolvin.com/v1 removes $.items[0].price, " +
@@ -4717,11 +4745,12 @@ func TestDoc_Apply(t *testing.T) {
 				err: "test.yaml:2:5: $.items[0].price: too expensive",
 			},
 			"reads below the alias that the Func ignores": {
-				// The text of the document does not hold the value below the
-				// alias. Decode and Exists return the problem of the path,
-				// which matches paths.ErrReferenceAlias, and Text and Kind
-				// answer as at a place without a value. Each read records
-				// nothing on the Apply, so the edit after them passes.
+				// The text of the document does not hold the value below
+				// the alias. Decode and Exists return the problem of the
+				// path, which matches paths.ErrReferenceAlias, and Text
+				// and Kind answer as at a place without a value. Each read
+				// records nothing on the Apply, so the edit after them
+				// passes.
 				path: paths.Doc(),
 				fn: both(
 					at(paths.MustParse("$.items[0].price"), refusedRead),
@@ -4732,10 +4761,10 @@ func TestDoc_Apply(t *testing.T) {
 				want: stringtest.LinesLF("items:", "  - *kaffe # shared", "  - {item: Te, price: 31}"),
 			},
 			"reads through a merge key of the alias": {
-				// A name that the mapping does not write after the merge key
-				// reads as a name below the alias does. A name that it writes
-				// there reads its own entry, and a Decode of the mapping reads
-				// the entries that the merge key brings in.
+				// A name that the mapping does not write after the merge
+				// key reads as a name below the alias does. A name that it
+				// writes there reads its own entry, and a Decode of the
+				// mapping reads the entries that the merge key brings in.
 				path: paths.Doc(),
 				fn: both(
 					at(paths.MustParse("$.extra.item"), refusedRead),
@@ -4750,7 +4779,8 @@ func TestDoc_Apply(t *testing.T) {
 				want:   stringtest.LinesLF("items:", "  - *kaffe # shared", "extra:", "  <<: *kaffe", "  size: L"),
 			},
 			"decode below the alias whose error the Func returns": {
-				// The problem binds at the alias, as niceyaml's Node.At binds it.
+				// The problem binds at the alias, as niceyaml's Node.At
+				// binds it.
 				path: paths.Doc(),
 				fn: at(paths.MustParse("$.items[0].item"), func(ctx context.Context, n *edit.Node) error {
 					_, err := n.Decode[int](ctx)
@@ -4761,8 +4791,8 @@ func TestDoc_Apply(t *testing.T) {
 					"which goes through *kaffe, an alias of a reference document",
 			},
 			"decode through a merge key of the alias whose error the Func returns": {
-				// The problem binds at the alias of the merge key, under the path
-				// of its mapping.
+				// The problem binds at the alias of the merge key, under
+				// the path of its mapping.
 				before: stringtest.LinesLF("extra:", "  <<: *deep", "  cost: 3"),
 				path:   paths.Doc(),
 				fn: at(paths.MustParse("$.extra.size"), func(ctx context.Context, n *edit.Node) error {
@@ -4774,9 +4804,9 @@ func TestDoc_Apply(t *testing.T) {
 					"which goes through <<: *deep at 2:3, a merge key that reads the reference document ref.yaml, so that document decides which names $.extra reads",
 			},
 			"decode of the mapping of a merge key of the alias": {
-				// A control: the Decode of the mapping reads the entries that the
-				// merge key brings in, through the merge keys of the reference
-				// document.
+				// A control: the Decode of the mapping reads the entries
+				// that the merge key brings in, through the merge keys of
+				// the reference document.
 				before: stringtest.LinesLF("extra:", "  <<: *deep", "  cost: 3"),
 				path:   paths.Doc(),
 				fn: both(
@@ -4788,8 +4818,9 @@ func TestDoc_Apply(t *testing.T) {
 				want: stringtest.LinesLF("extra:", "  <<: *deep", "  cost: 3"),
 			},
 			"reads an own key before a merge key of the alias": {
-				// The merge key brings in the key of the own entry, but the own
-				// entry wins over it, so the path selects the own entry.
+				// The merge key brings in the key of the own entry, but
+				// the own entry wins over it, so the path selects the own
+				// entry.
 				before: stringtest.LinesLF("extra:", "  price: 9", "  <<: *kaffe"),
 				path:   paths.Doc(),
 				fn: both(
@@ -4814,8 +4845,8 @@ func TestDoc_Apply(t *testing.T) {
 				calls:  []string{"$.extra.price"},
 			},
 			"set of an own key before a merge key of the alias that lacks it": {
-				// The merge key does not bring in size, so the path selects the
-				// own entry.
+				// The merge key does not bring in size, so the path
+				// selects the own entry.
 				before: stringtest.LinesLF("extra:", "  size: S", "  <<: *kaffe"),
 				path:   paths.Doc(),
 				fn: both(
@@ -4825,8 +4856,8 @@ func TestDoc_Apply(t *testing.T) {
 				want: stringtest.LinesLF("extra:", "  size: M", "  <<: *kaffe"),
 			},
 			"Apply at a name that a merge key of the alias brings in": {
-				// A control: an edit there fails, as an edit through the alias
-				// does.
+				// A control: an edit there fails, as an edit through the
+				// alias does.
 				before: stringtest.LinesLF("extra:", "  size: S", "  <<: *kaffe"),
 				path:   paths.MustParse("$.extra.item"),
 				fn:     set("Te"),
@@ -4835,8 +4866,8 @@ func TestDoc_Apply(t *testing.T) {
 					"decides which names $.extra reads",
 			},
 			"Apply of a descent below an own key before a merge key of the alias": {
-				// The merge key brings in price, but the own entry wins over it,
-				// so the descent reaches x.
+				// The merge key brings in price, but the own entry wins
+				// over it, so the descent reaches x.
 				before: stringtest.LinesLF("m:", "  price: {x: 1}", "  <<: *kaffe"),
 				path:   paths.MustParse("$..x"),
 				fn:     set(5),
@@ -4872,8 +4903,8 @@ func TestDoc_Apply(t *testing.T) {
 				calls: []string{"$.services.web.environment", "$.services.db.environment"},
 			},
 			"Apply of a descent below an own key after a merge key of the alias": {
-				// A control: the entry after the merge key wins over every entry
-				// that the merge key brings in.
+				// A control: the entry after the merge key wins over every
+				// entry that the merge key brings in.
 				before: stringtest.LinesLF("m:", "  <<: *kaffe", "  own: {x: 1}"),
 				path:   paths.MustParse("$..x"),
 				fn:     set(5),
@@ -4881,8 +4912,8 @@ func TestDoc_Apply(t *testing.T) {
 				calls:  []string{"$.m.own.x"},
 			},
 			"Apply of a descent that passes a merge key of the alias that decides nothing": {
-				// The own entry item of c wins over the entry of the merge key
-				// of c, so the descent reaches it.
+				// The own entry item of c wins over the entry of the merge
+				// key of c, so the descent reaches it.
 				before: stringtest.LinesLF("<<: *codes", "c:", "  item: 1", "  <<: *kaffe"),
 				path:   paths.MustParse("$..item"),
 				fn:     set(5),
@@ -4899,8 +4930,8 @@ func TestDoc_Apply(t *testing.T) {
 				calls: []string{},
 			},
 			"Apply of each item of each entry, where an alias of an entry stops the selector": {
-				// A [*] selector reads no entry of the mapping, so the alias of n
-				// stops it.
+				// A [*] selector reads no entry of the mapping, so the
+				// alias of n stops it.
 				before: stringtest.LinesLF("m: {a: 1, <<: *kaffe}", "n: *forms"),
 				path:   paths.MustParse("$.*[*]"),
 				fn:     set(5),
@@ -4909,8 +4940,9 @@ func TestDoc_Apply(t *testing.T) {
 				calls: []string{},
 			},
 			"Apply at a name of a mapping whose merge sequence holds the alias second": {
-				// The lookup reads the merge key of h through *h, but the alias
-				// of the reference document that brings in item is *kaffe.
+				// The lookup reads the merge key of h through *h, but the
+				// alias of the reference document that brings in item is
+				// *kaffe.
 				before: stringtest.LinesLF("h: &h", "  <<: *codes", "m:", "  <<: [*h, *kaffe]", "  x: 1"),
 				path:   paths.MustParse("$.m.item"),
 				fn:     set(5),
@@ -4921,8 +4953,9 @@ func TestDoc_Apply(t *testing.T) {
 			},
 			"reads an anchor that the reference document defines twice": {
 				// Niceyaml's decode reads the anchor that the reference
-				// document defines last, and so does a Decode at the alias. A
-				// path below the alias reads as it does below any such alias.
+				// document defines last, and so does a Decode at the
+				// alias. A path below the alias reads as it does below any
+				// such alias.
 				before: stringtest.LinesLF("t: *twice", "u:", "  <<: *twice"),
 				path:   paths.Doc(),
 				fn: both(
@@ -5000,19 +5033,21 @@ func TestDoc_Apply(t *testing.T) {
 
 		const block = "spec:\n  <<: *b\n  cost: 3\n"
 
-		// The reference document decides which names the mapping of the merge
-		// key reads, so an edit that changes the names that the mapping writes
-		// fails, as a path through the alias does, whatever the reference
-		// document holds. So does an edit that changes the names of a mapping
-		// that the mapping of the merge key reads through a merge key of its
-		// own. A Set of the value of an own entry passes, and so does each
-		// edit below it. An edit through a merge key that merges a mapping
-		// with a merge key of its own fails, as it does in the document.
+		// The reference document decides which names the mapping of the
+		// merge key reads, so an edit that changes the names that the
+		// mapping writes fails, as a path through the alias does, whatever
+		// the reference document holds. So does an edit that changes the
+		// names of a mapping that the mapping of the merge key reads
+		// through a merge key of its own. A Set of the value of an own
+		// entry passes, and so does each edit below it. An edit through a
+		// merge key that merges a mapping with a merge key of its own
+		// fails, as it does in the document.
 		tcs := map[string]struct {
 			fn     edit.Func
 			path   string
 			before string
-			// The reference documents, the first one alone when refs is nil.
+			// The reference documents, the first one alone when refs is
+			// nil.
 			ref  string
 			refs []string
 			want string
@@ -5125,8 +5160,8 @@ func TestDoc_Apply(t *testing.T) {
 					"reads a reference document, which decides which names $.spec reads",
 			},
 			"move into the mapping of the merge key": {
-				// A control: the merge key brings in z, so the path of the target
-				// fails as a path through the alias does.
+				// A control: the merge key brings in z, so the path of the
+				// target fails as a path through the alias does.
 				before: block + "z: 1\n",
 				path:   "$.z",
 				ref:    "base: &b {other: 4, z: 2}\n",
@@ -5472,8 +5507,8 @@ func TestDoc_Apply_Fault(t *testing.T) {
 			err:      `cafe.jacobcolvin.com/v1 moves $.zz to $.b before "zz", which is the entry that moves`,
 		},
 		"move before the key that moves through an alias": {
-			// The alias puts $.n.b in the mapping of $.m.a, so the document
-			// decides the problem.
+			// The alias puts $.n.b in the mapping of $.m.a, so the
+			// document decides the problem.
 			before: "m: &x {a: 1, c: 2}\nn: *x\n",
 			call: func(_ context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.m.a")).Move(paths.MustParse("$.n.b"), edit.Before("a"))
@@ -5509,8 +5544,8 @@ func TestDoc_Apply_Fault(t *testing.T) {
 				"value does not encode: open x: file does not exist",
 		},
 		"node of the document at a place that holds no value": {
-			// The document decides the problem, because the Set passes when
-			// the text holds $.missing.
+			// The document decides the problem, because the Set passes
+			// when the text holds $.missing.
 			before: "a: 1\n",
 			call: func(ctx context.Context, root *edit.Node) error {
 				return root.At(a).Set(ctx, root.At(paths.Doc().Child("missing")))
@@ -5520,8 +5555,8 @@ func TestDoc_Apply_Fault(t *testing.T) {
 				"which holds no value",
 		},
 		"node of another document at a place that holds no value": {
-			// The values of the other document decide the problem, not those
-			// of the user's document.
+			// The values of the other document decide the problem, not
+			// those of the user's document.
 			before: "a: 1\n",
 			call: func(ctx context.Context, root *edit.Node) error {
 				return other.Apply(ctx, paths.Doc(), func(ctx context.Context, on *edit.Node) error {
@@ -5533,9 +5568,9 @@ func TestDoc_Apply_Fault(t *testing.T) {
 				"value does not encode: other.yaml:1:1: $: the edit cannot decode $.missing, which holds no value",
 		},
 		"node of another document that lost its place": {
-			// An earlier edit of the other document decides the problem, so
-			// the error of the Set does not match the sentinel of a lost
-			// place.
+			// An earlier edit of the other document decides the problem,
+			// so the error of the Set does not match the sentinel of a
+			// lost place.
 			before: "a: 1\n",
 			call: func(ctx context.Context, root *edit.Node) error {
 				o := newDoc(t, "m:\n  b: 1\n", niceyaml.WithName("other.yaml"))
@@ -5602,8 +5637,8 @@ func TestDoc_Apply_Fault(t *testing.T) {
 			call: func(ctx context.Context, root *edit.Node) error {
 				return root.At(a).Set(ctx, errorMarshaler{err: niceyaml.NewError("the input is bad")})
 			},
-			// The problem of the marshaler does not decide the place or the
-			// fault of the Set.
+			// The problem of the marshaler does not decide the place or
+			// the fault of the Set.
 			sentinel: edit.ErrValue,
 			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 cannot write the value of $.a: " +
 				"value does not encode: the input is bad",
@@ -5619,9 +5654,9 @@ func TestDoc_Apply_Fault(t *testing.T) {
 				"value does not encode: other.yaml:1:4: $.x: x is stale",
 		},
 		"marshaler that returns an error that matches ErrEngine": {
-			// The error of the Set does not match ErrEngine through the error
-			// of the marshaler. So the Apply fails with the error that the
-			// Func returns.
+			// The error of the Set does not match ErrEngine through the
+			// error of the marshaler. So the Apply fails with the error
+			// that the Func returns.
 			before: "a: 1\n",
 			call: func(ctx context.Context, root *edit.Node) error {
 				return root.At(a).Set(ctx, errorMarshaler{err: errLookupEngine})
@@ -5874,8 +5909,8 @@ func TestDoc_Apply_MarshalerErrorAs(t *testing.T) {
 		}, label)
 		require.ErrorIs(t, err, edit.ErrValue)
 
-		// The problem that errors.As finds is that of the Set, not that
-		// of the marshaler.
+		// The problem that errors.As finds is that of the Set, not that of
+		// the marshaler.
 		got, ok := errors.AsType[*niceyaml.Error](err)
 		require.True(t, ok)
 		assert.NotSame(t, inner, got)
@@ -6080,11 +6115,11 @@ func numbered(n int, format string) string {
 	return text.String()
 }
 
-// aliasFan returns the lines of a mapping, indented by indent, whose
-// entry a holds an anchored mapping. The entries b0 to b<levels-1> follow.
-// Each one is a flow sequence of ten aliases of the entry before it, and
-// each one but the last has an anchor. The aliases of the last entry thus
-// read a 10^levels times.
+// aliasFan returns the lines of a mapping, indented by indent, whose entry
+// a holds an anchored mapping. The entries b0 to b<levels-1> follow. Each
+// one is a flow sequence of ten aliases of the entry before it, and each
+// one but the last has an anchor. The aliases of the last entry thus read
+// a 10^levels times.
 func aliasFan(indent string, levels int) string {
 	var text strings.Builder
 
@@ -6233,9 +6268,9 @@ func TestDoc_Apply_Panic(t *testing.T) {
 	pass := func(context.Context, *edit.Node) error { return nil }
 	stop := func(context.Context, *edit.Node) error { return errors.New("stop") }
 
-	// The Func of recovering recovers the panic of a Set of v at $.name, and
-	// then it returns what the Func rest returns. It fails when the Set does
-	// not panic.
+	// The Func of recovering recovers the panic of a Set of v at $.name,
+	// and then it returns what the Func rest returns. It fails when the
+	// Set does not panic.
 	recovering := func(v any, rest edit.Func) edit.Func {
 		return func(ctx context.Context, n *edit.Node) error {
 			var (
@@ -6266,11 +6301,11 @@ func TestDoc_Apply_Panic(t *testing.T) {
 		// passes and leaves the text want.
 		err  string
 		want string
-		// The value of the panic, as fmt prints it, or "" for an error that
-		// holds no panic.
+		// The value of the panic, as fmt prints it, or "" for an error
+		// that holds no panic.
 		value string
-		// The sentinel that the value of the panic matches, and so the error
-		// of the Apply too, or nil.
+		// The sentinel that the value of the panic matches, and so the
+		// error of the Apply too, or nil.
 		is error
 		// A sentinel of the niceyaml package that the value of the panic
 		// matches and the error of the Apply does not, or nil.
@@ -6296,8 +6331,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			value: "late",
 		},
 		"func that panics after a set that waits": {
-			// The Set of a string waits for the end of the Apply, and the panic
-			// comes first, so the Set never runs.
+			// The Set of a string waits for the end of the Apply, and the
+			// panic comes first, so the Set never runs.
 			path: name,
 			fn: func(ctx context.Context, n *edit.Node) error {
 				err := n.Set(ctx, "y")
@@ -6311,8 +6346,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			value: "late",
 		},
 		"func that panics after it ignores a set that fails with ErrEngine": {
-			// The problem of the Set fails the Apply whatever the Func returns,
-			// and the panic wins over it.
+			// The problem of the Set fails the Apply whatever the Func
+			// returns, and the panic wins over it.
 			path: name,
 			fn: func(ctx context.Context, n *edit.Node) error {
 				err := n.Set(ctx, yamlMarshaler("%YAML 1.2\n---\nx\n"))
@@ -6337,8 +6372,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			is: edit.ErrValue,
 		},
 		"func that panics with the error of a failed decode": {
-			// The error of the Apply does not match the decode sentinels that
-			// the value matches.
+			// The error of the Apply does not match the decode sentinels
+			// that the value matches.
 			path: name,
 			fn: func(ctx context.Context, n *edit.Node) error {
 				_, err := n.Decode[int](ctx)
@@ -6349,8 +6384,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			refused: niceyaml.ErrDecode,
 		},
 		"second call that panics": {
-			// The Set of the first call writes the item on two lines, and the
-			// Apply drops it.
+			// The Set of the first call writes the item on two lines, and
+			// the Apply drops it.
 			path: paths.MustParse("$.items[*]"),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				if n.Path().Equal(second) {
@@ -6388,8 +6423,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			value: "edit_test.panicTextMarshaler",
 		},
 		"text method in a set below the place of the call": {
-			// The error binds at the place of the call, not at the place of
-			// the Set.
+			// The error binds at the place of the call, not at the place
+			// of the Set.
 			path: paths.Doc(),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				return n.At(name).Set(ctx, panicTextMarshaler{})
@@ -6419,8 +6454,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			value:      "secret panics",
 		},
 		"func that recovers the panic of a set": {
-			// The Func owns the panic. The Set did not change the Doc, so the
-			// text holds the second Set alone.
+			// The Func owns the panic. The Set did not change the Doc, so
+			// the text holds the second Set alone.
 			path: paths.Doc(),
 			fn: recovering(panicTextMarshaler{}, func(ctx context.Context, n *edit.Node) error {
 				return n.At(count).Set(ctx, 2)
@@ -6444,8 +6479,8 @@ func TestDoc_Apply_Panic(t *testing.T) {
 			err:  "test.yaml:1:1: $: stop",
 		},
 		"second call that fails after the first recovers the panic of a set": {
-			// No detail of the problem of the second call names the Set that
-			// the panic cut short in the first.
+			// No detail of the problem of the second call names the Set
+			// that the panic cut short in the first.
 			path: paths.MustParse("$.items[*]"),
 			fn: func(ctx context.Context, n *edit.Node) error {
 				if n.Path().Equal(second) {
@@ -6517,9 +6552,10 @@ func TestDoc_Apply_Panic(t *testing.T) {
 				require.NotErrorIs(t, err, tc.refused)
 			}
 
-			// The problem of a later Apply reads as on a new Doc, so no state
-			// of a call that a panic cut short reaches it. The problem binds
-			// in the user's text, at a place that no row sets.
+			// The problem of a later Apply reads as on a new Doc, so no
+			// state of a call that a panic cut short reaches it. The
+			// problem binds in the user's text, at a place that no row
+			// sets.
 			_, fresh := newSourceDocWith(t, before, eds)
 
 			assert.Equal(t,
@@ -6614,8 +6650,8 @@ func TestDoc_Apply_ContextEnded(t *testing.T) {
 func TestDoc_Apply_FailedCall(t *testing.T) {
 	t.Parallel()
 
-	// Each row runs a call that fails, then reads the Doc in the same Func.
-	// The reads find the text as the call found it.
+	// Each row runs a call that fails, then reads the Doc in the same
+	// Func. The reads find the text as the call found it.
 	tcs := map[string]struct {
 		call edit.Func
 		// The path of a node that the Func takes before the call, and the
@@ -6628,8 +6664,8 @@ func TestDoc_Apply_FailedCall(t *testing.T) {
 		engine bool
 	}{
 		"set of a key that go-yaml's encoder misreads": {
-			// Go-yaml's encoder writes the key as the collection key "? [1]",
-			// and the Set refuses the value before it writes.
+			// Go-yaml's encoder writes the key as the collection key "?
+			// [1]", and the Set refuses the value before it writes.
 			text: stringtest.LinesLF("a: 1", "z: 1"),
 			call: func(ctx context.Context, n *edit.Node) error {
 				return n.At(paths.Doc().Child("a")).Set(ctx, map[[1]int]int{{1}: 1})
@@ -6774,12 +6810,12 @@ func TestDoc_Apply_NodeAfterItsApply(t *testing.T) {
 func TestDoc_Apply_Limits(t *testing.T) {
 	t.Parallel()
 
-	// The Source of each text holds at most 64 bytes and 3 levels. An Apply
-	// whose last text breaks a limit fails with the error of the Source.
-	// The byte limit is a limit of the whole file. Its error binds where an
-	// error at the path $ binds, at the site of the root, and names no call
-	// (fix27 P83). The depth-limit error binds at the token that opens the
-	// first level past the limit.
+	// The Source of each text holds at most 64 bytes and 3 levels. An
+	// Apply whose last text breaks a limit fails with the error of the
+	// Source. The byte limit is a limit of the whole file. Its error binds
+	// where an error at the path $ binds, at the site of the root, and
+	// names no call (fix27 P83). The depth-limit error binds at the token
+	// that opens the first level past the limit.
 	tcs := map[string]struct {
 		fn     edit.Func
 		before string
@@ -6794,10 +6830,10 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			err: "test.yaml:1:1: $: document nests more than 3 levels",
 		},
 		"value that nests past the depth limit below a value of the user": {
-			// The level past the limit lies in a value that the Set created
-			// inside the mapping that it wrote over the 2. So the problem binds
-			// at the site of that mapping, its key n, as an error at a created
-			// value binds (fix25 P78).
+			// The level past the limit lies in a value that the Set
+			// created inside the mapping that it wrote over the 2. So the
+			// problem binds at the site of that mapping, its key n, as an
+			// error at a created value binds (fix25 P78).
 			before: "a: 1\nm:\n  n: 2\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.m.n")).Set(ctx, map[string]any{"x": []any{1}})
@@ -6825,10 +6861,10 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			},
 			err: "test.yaml:1:1: $: file is larger than 64 bytes\n\n",
 		},
-		// Control: the move takes the key a, so the site of the root is the
-		// next key that the user wrote and the edits kept, b. The check after
-		// the last call names no call, so the problem has no detail that
-		// names the Move that created the mapping.
+		// Control: the move takes the key a, so the site of the root is
+		// the next key that the user wrote and the edits kept, b. The
+		// check after the last call names no call, so the problem has no
+		// detail that names the Move that created the mapping.
 		"mapping that a Move created past the byte limit": {
 			before: "a: 1\nb: " + strings.Repeat("x", 56),
 			fn: func(_ context.Context, root *edit.Node) error {
@@ -6836,8 +6872,8 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			},
 			err: "test.yaml:2:1: $: file is larger than 64 bytes\n\n",
 		},
-		// The removal takes the key a, so the site of the root is the key b,
-		// which the Set keeps.
+		// The removal takes the key a, so the site of the root is the key
+		// b, which the Set keeps.
 		"value past the byte limit after a removal of the first key": {
 			before: "a: 1\nb: 2\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
@@ -6864,8 +6900,8 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			},
 			err: "test.yaml:1:1: $: file is larger than 64 bytes\n\n",
 		},
-		// The limit counts the comment line and the header, and the site of
-		// the root is the first key of the document, a.
+		// The limit counts the comment line and the header, and the site
+		// of the root is the first key of the document, a.
 		"value past the byte limit in a document after a header": {
 			before: "# c\n---\na: 1\nb: 2\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
@@ -6873,7 +6909,8 @@ func TestDoc_Apply_Limits(t *testing.T) {
 			},
 			err: "test.yaml:3:1: $: file is larger than 64 bytes\n\n",
 		},
-		// The site of a root sequence is the first token of its first item.
+		// The site of a root sequence is the first token of its first
+		// item.
 		"item past the byte limit in a root sequence": {
 			before: "- 1\n- 2\n",
 			fn: func(ctx context.Context, root *edit.Node) error {
@@ -6927,8 +6964,8 @@ func TestDoc_Apply_Limits(t *testing.T) {
 
 		// The other document holds 46 bytes, so the file passes 64 bytes
 		// with each edit. The document byte limit counts the edited
-		// document alone, and its error binds where an error at the path
-		// $ binds.
+		// document alone, and its error binds where an error at the path $
+		// binds.
 		other := "---\nb: " + strings.Repeat("y", 40) + "\n"
 
 		tcs := map[string]struct {
@@ -6973,11 +7010,11 @@ func TestDoc_Apply_Limits(t *testing.T) {
 	t.Run("the document byte limit counts the run of the document", func(t *testing.T) {
 		t.Parallel()
 
-		// The parse counts each run of documents against the document
-		// byte limit. A run ends before the "---" that opens the next
-		// document, and after a "..." marker. The comments below the
-		// marker open the next run. A "---" after an anchor without a
-		// value opens a run of its own, as it does after any other node.
+		// The parse counts each run of documents against the document byte
+		// limit. A run ends before the "---" that opens the next document,
+		// and after a "..." marker. The comments below the marker open the
+		// next run. A "---" after an anchor without a value opens a run of
+		// its own, as it does after any other node.
 		tcs := map[string]struct {
 			text  string
 			key   string
@@ -7187,7 +7224,8 @@ func TestDoc_Locate_Ranges(t *testing.T) {
 }
 
 // A sequence element and the root do not have a key. An error at a path
-// that ends in a `~` after either binds where the path before the `~` points.
+// that ends in a `~` after either binds where the path before the `~`
+// points.
 func TestDoc_Locate_WithoutKey(t *testing.T) {
 	t.Parallel()
 
@@ -7374,7 +7412,8 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 
 	tcs := map[string]struct {
 		before string
-		// The path of the error, and of the value that a last Apply removes.
+		// The path of the error, and of the value that a last Apply
+		// removes.
 		at   string
 		want string
 		// The detail of the error, or "" for an error without one.
@@ -7392,8 +7431,8 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			before:  stringtest.LinesLF("l:", "  - 1", "f: 0"),
 			applies: []edit.Func{remove("$.l[0]"), set("$.l", map[string]any{"z": 1})},
 			at:      "$.l.z",
-			// The Set creates the value inside the one that it writes, so a
-			// caller's error there keeps its path (fix20 B1).
+			// The Set creates the value inside the one that it writes, so
+			// a caller's error there keeps its path (fix20 B1).
 			want:   "test.yaml:1:1: $.l.z: bad",
 			detail: "cafe.jacobcolvin.com/v1 sets $.l from this value",
 		},
@@ -7436,7 +7475,8 @@ func TestDoc_Locate_Emptied(t *testing.T) {
 			want:    "test.yaml:1:1: $: bad",
 		},
 		// With no item kept, the root binds at the first byte of its
-		// content in the user's text, the "-" of a block sequence (fix20 B4).
+		// content in the user's text, the "-" of a block sequence (fix20
+		// B4).
 		"emptied sequence at the root": {
 			before:  stringtest.LinesLF("- 1"),
 			applies: []edit.Func{remove("$[0]")},
@@ -7759,10 +7799,11 @@ func TestDoc_Locate_Created(t *testing.T) {
 
 	tcs := map[string]struct {
 		before string
-		// The Func of an Apply at the root that runs before the Set, or nil.
+		// The Func of an Apply at the root that runs before the Set, or
+		// nil.
 		earlier edit.Func
-		// The path of the value that the Set creates or replaces, and of the
-		// error.
+		// The path of the value that the Set creates or replaces, and of
+		// the error.
 		at   paths.Path
 		want string
 		// The key that a later Apply gives the created value, or "".
@@ -7771,9 +7812,10 @@ func TestDoc_Locate_Created(t *testing.T) {
 		wantKey string
 	}{
 		// The user's text holds no token for a value that an edit created,
-		// so a caller's error there binds at the nearest value above that the
-		// user wrote (fix20 P61). It keeps the path that the caller gave,
-		// also where an edit renamed or moved a value on it (fix21 P65).
+		// so a caller's error there binds at the nearest value above that
+		// the user wrote (fix20 P61). It keeps the path that the caller
+		// gave, also where an edit renamed or moved a value on it (fix21
+		// P65).
 		"value in a mapping of the user": {
 			before: text,
 			at:     spec.Child("new"),
@@ -7811,8 +7853,8 @@ func TestDoc_Locate_Created(t *testing.T) {
 			want:   "test.yaml:1:1: $.x.y: bad",
 		},
 		// A value that a Set writes over a value of the user binds where
-		// the old value binds, and a collection binds at its key or its "-"
-		// (fix20 G1-3).
+		// the old value binds, and a collection binds at its key or its
+		// "-" (fix20 G1-3).
 		"value over a block mapping": {
 			before: text,
 			at:     spec,
@@ -7892,8 +7934,8 @@ func TestDoc_Locate_Through(t *testing.T) {
 
 	tcs := map[string]struct {
 		before string
-		// The Func of an Apply at the root that runs before the error binds,
-		// or nil.
+		// The Func of an Apply at the root that runs before the error
+		// binds, or nil.
 		earlier edit.Func
 		// The path of the error.
 		at   paths.Path
@@ -7922,9 +7964,9 @@ func TestDoc_Locate_Through(t *testing.T) {
 			at:     paths.MustParse("$.m.e"),
 			want:   "test.yaml:4:7: $.m.e: bad",
 		},
-		// The user's text holds no token for a missing field, so a caller's
-		// error there keeps its path and binds at the nearest value above
-		// that the user wrote (fix20 P61).
+		// The user's text holds no token for a missing field, so a
+		// caller's error there keeps its path and binds at the nearest
+		// value above that the user wrote (fix20 P61).
 		"missing field below a value through an alias": {
 			before: aliasMissing,
 			at:     paths.MustParse("$.svc.sub.missing"),
@@ -8184,8 +8226,8 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			before:  stringtest.LinesLF("a: 1", text),
 			applies: [][]step{{{from: spec, to: paths.MustParse("$.x.q")}}},
 			at:      paths.Doc().Child("x"),
-			// The move created $.x, so the error keeps its path (fix20 P61),
-			// and the detail names the Move (fix21 P65).
+			// The move created $.x, so the error keeps its path (fix20
+			// P61), and the detail names the Move (fix21 P65).
 			want:    "test.yaml:1:1: $.x: bad",
 			detail:  "cafe.jacobcolvin.com/v1 moves $.spec to $.x.q",
 			removal: `$.spec~ "cafe.jacobcolvin.com/v1" "" key="spec" item=false 1:0-1:4`,
@@ -8396,8 +8438,9 @@ func TestDoc_Locate_Moved(t *testing.T) {
 				{{from: paths.MustParse("$.q.b"), value: map[string]int{"p": 1}}},
 			},
 			at: paths.MustParse("$.q.b.p"),
-			// The caller's error keeps the path that it gives (fix21 P65), and
-			// binds at the key of the mapping that the Set wrote (fix20 B1).
+			// The caller's error keeps the path that it gives (fix21 P65),
+			// and binds at the key of the mapping that the Set wrote
+			// (fix20 B1).
 			want:   "test.yaml:4:3: $.q.b.p: bad",
 			detail: "cafe.jacobcolvin.com/v1 sets $.q.b from this value",
 		},
@@ -8655,8 +8698,8 @@ func TestDoc_Locate_Moved(t *testing.T) {
 			removal: `$.f[1] "cafe.jacobcolvin.com/v1" "" key="" item=true 0:7-0:8`,
 		},
 		"tagged item of a flow sequence moved to a new key": {
-			// Go-yaml reads a plain scalar under a local tag without an anchor
-			// as YAML does.
+			// Go-yaml reads a plain scalar under a local tag without an
+			// anchor as YAML does.
 			before:  stringtest.LinesLF("f: [0, !t x]"),
 			applies: [][]step{{{from: f1, to: q}}},
 			at:      q,
@@ -9764,11 +9807,11 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		// Whether the Source takes repeated keys.
 		dup bool
 	}{
-		// A value that a Set writes over a value of the user stands for the
-		// value that it replaces, and a collection binds at its key or its
-		// "-". The values that the Set creates inside the new value bind at
-		// the site of the value that holds them, and a caller's error there
-		// keeps its path (fix20 G1-3, B1).
+		// A value that a Set writes over a value of the user stands for
+		// the value that it replaces, and a collection binds at its key or
+		// its "-". The values that the Set creates inside the new value
+		// bind at the site of the value that holds them, and a caller's
+		// error there keeps its path (fix20 G1-3, B1).
 		"G1-3: caller error below a scalar that a Set wrote over a mapping": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  s:", "    k: 1", "  t: x"),
 			applies: []edit.Func{both(at("$.m.s", set(5)), fail("$.m.s.zz"))},
@@ -9822,8 +9865,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err:     "test.yaml:2:1: $.m: bad",
 		},
 		// An error of the engine at a value that an earlier call created
-		// names the edit that wrote the value, and then the call that failed
-		// and the place that it asked for (fix22 B2, P74).
+		// names the edit that wrote the value, and then the call that
+		// failed and the place that it asked for (fix22 B2, P74).
 		"B2: engine error at a value that an earlier Apply created inside the mapping that it wrote": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(map[string]int{"q": 1})), at("$.b.q", set(misread))},
@@ -9843,9 +9886,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"test.yaml:1:1: $: "+wrote, report, "|-- v1 sets $.m.k", "`-- v2 renames $.m.k to \"x\\xffy\"",
 			),
 		},
-		// The key that a Move writes keeps the writer of the key or the "-"
-		// that held the value, as the key that a rename writes keeps the
-		// writer of the old key. It binds where the text that the Move
+		// The key that a Move writes keeps the writer of the key or the
+		// "-" that held the value, as the key that a rename writes keeps
+		// the writer of the old key. It binds where the text that the Move
 		// creates binds (fix24 G24-1).
 		"G24-1: engine error at a key that a Move wrote for a key that an earlier Apply created": {
 			before:  "a: 0\n",
@@ -9904,8 +9947,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{at("$.b", set(map[string]int{"q": 1})), at("$.b.z", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.b: "+engine, report, "`-- v2 sets $.b.z"),
 		},
-		// A renamed key stands for the key of the user, so no call wrote its
-		// token, and the detail names the rename as the call that runs
+		// A renamed key stands for the key of the user, so no call wrote
+		// its token, and the detail names the rename as the call that runs
 		// (fix23 G23-1).
 		"G23-1: engine error at a key of the user that a rename writes": {
 			before:  stringtest.LinesLF("m:", "  k: 1"),
@@ -9913,10 +9956,10 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err:     "test.yaml:2:3: $.m.k~: " + wrote + "\n|-- report this to the authors of cafe\n`-- v1 renames $.m.k to \"x\\xffy\"",
 		},
 		// A Set checks its value with go-yaml's encoder before it writes.
-		// Where the Set replaces a value with a token, the error binds where
-		// the user error of the same Set binds, and its details name the same
-		// calls: the call that wrote the value, and then the Set (fix22 GL1,
-		// P74).
+		// Where the Set replaces a value with a token, the error binds
+		// where the user error of the same Set binds, and its details name
+		// the same calls: the call that wrote the value, and then the Set
+		// (fix22 GL1, P74).
 		"GL1: engine error at a value of the user that an earlier Apply set": {
 			before:  "b: 0\n",
 			applies: []edit.Func{at("$.b", set(5)), at("$.b", set(misread))},
@@ -9989,8 +10032,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{at("$.b", set(5)), both(at("$.b", set(6)), fail("$.b"))},
 			err:     stringtest.JoinLF("test.yaml:1:4: $.b: bad", "`-- v2 sets $.b from this value"),
 		},
-		// An item that holds a tag alone binds past its "-", where the user
-		// error of a Set over it binds.
+		// An item that holds a tag alone binds past its "-", where the
+		// user error of a Set over it binds.
 		"GL1: engine error at an item of the user that holds a tag alone": {
 			before:  "- !!null\n",
 			applies: []edit.Func{at("$[0]", set(misread))},
@@ -10000,11 +10043,12 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $[0] from this value",
 			),
 		},
-		// A mapping of the user whose first entry an earlier call created is
-		// the value of the user that a later Set of the mapping replaces, so
-		// the detail says "from this value" (gate23 note 3). A path through a
-		// `<<` merge key names no place of the edit. The error names the Set
-		// at both, as the user error of the same Set does.
+		// A mapping of the user whose first entry an earlier call created
+		// is the value of the user that a later Set of the mapping
+		// replaces, so the detail says "from this value" (gate23 note 3).
+		// A path through a `<<` merge key names no place of the edit. The
+		// error names the Set at both, as the user error of the same Set
+		// does.
 		"GL1: engine error at a mapping of the user whose first entry an earlier Apply created": {
 			before: stringtest.LinesLF("t:", "  b: 1", "r: 1"),
 			applies: []edit.Func{
@@ -10052,10 +10096,10 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $[0] from this value",
 			),
 		},
-		// A refusal of the parser at text that an edit created binds at the
-		// site of that text under its path (fix20 G1-4).
-		// The parser compares a quoted key and the merge key by their text,
-		// so it refuses the quoted key "<<" that the move writes beside the
+		// A refusal of the parser at text that an edit created binds at
+		// the site of that text under its path (fix20 G1-4). The parser
+		// compares a quoted key and the merge key by their text, so it
+		// refuses the quoted key "<<" that the move writes beside the
 		// merge key.
 		"G1-4: refusal of the parser at a key that a move creates at the root": {
 			before:  stringtest.LinesLF("r0: 1", "s: &s {a: 1}", "<<: *s", `r2: "x"`),
@@ -10219,8 +10263,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err: "test.yaml:1:8: $: v1 cannot decode $.zz, which holds no value\n" +
 				"`-- v1 reads $.zz",
 		},
-		// Fix20 P61: for an empty flow root, the root binds past its "{" or
-		// "[".
+		// Fix20 P61: for an empty flow root, the root binds past its "{"
+		// or "[".
 		"engine error at a key created in an empty flow mapping": {
 			before:  "{}\n",
 			applies: []edit.Func{at("$.a", set(misread))},
@@ -10252,9 +10296,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{at("$.a", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:1:2: $: "+engine, report, "`-- v1 sets $.a"),
 		},
-		// Fix20 P61: an error that a caller binds by a path keeps the path,
-		// and binds at the site of the nearest value above it that the user
-		// wrote.
+		// Fix20 P61: an error that a caller binds by a path keeps the
+		// path, and binds at the site of the nearest value above it that
+		// the user wrote.
 		"Func error at a missing field below a value of an inline merge": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: {s: {k: 1}}", "  g: 2"),
 			applies: []edit.Func{fail("$.m.s.missing")},
@@ -10371,8 +10415,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{both(at("$.a", remove), fail("$.zz"))},
 			err:     "test.yaml:2:1: $.zz: bad",
 		},
-		// Fix20 P61: a problem in an item binds under the path of the item,
-		// a pair without braces included.
+		// Fix20 P61: a problem in an item binds under the path of the
+		// item, a pair without braces included.
 		"move of a pair item of a flow sequence onto a key that exists": {
 			before:  stringtest.LinesLF("l: [a: 1, x]", "m:", "  b: 1"),
 			applies: []edit.Func{move("$.l[0]", "$.m.b")},
@@ -10402,8 +10446,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err: "test.yaml:1:5: $.l[0]: v1 moves $.l[0] to $.m.b, which already exists\n" +
 				"`-- v1 moves $.l[0] to $.m.b",
 		},
-		// Fix20 P61: a detail names the edit that writes the place it names,
-		// with the path of that place after the edits.
+		// Fix20 P61: a detail names the edit that writes the place it
+		// names, with the path of that place after the edits.
 		"refusal at a place below a value that an earlier Apply created": {
 			before: stringtest.LinesLF("z0: 0", "m:", "  a: 1"),
 			applies: []edit.Func{
@@ -10431,7 +10475,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				at("$.md.n", set(map[string]any{"p": 1})),
 				at("$.md.n.z", set(misread)),
 			},
-			// The alias binds at itself, as an error at it does (fix20 B2).
+			// The alias binds at itself, as an error at it does (fix20
+			// B2).
 			err: stringtest.JoinLF(
 				"test.yaml:3:5: $.md: "+engine,
 				report,
@@ -10499,8 +10544,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.a from this value",
 			),
 		},
-		// A Set replaces an alias at its place, and the detail names the path
-		// that the call was given (fix21 P65).
+		// A Set replaces an alias at its place, and the detail names the
+		// path that the call was given (fix21 P65).
 		"control: repeated key in a value set over an alias": {
 			before:  stringtest.LinesLF("r0:", "  b: &x0 1e3", "r1: *x0"),
 			applies: []edit.Func{at("$.r1", set(dupMap))},
@@ -10528,10 +10573,11 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.m.a.x from this value",
 			),
 		},
-		// A collection that a Set writes binds at its key or its "-", which
-		// the Set keeps. Its first key or "-" belongs to a value that the Set
-		// creates inside it, so a caller's error at that value keeps its path
-		// and binds at the key of the collection (fix20 G2-1, G2-2).
+		// A collection that a Set writes binds at its key or its "-",
+		// which the Set keeps. Its first key or "-" belongs to a value
+		// that the Set creates inside it, so a caller's error at that
+		// value keeps its path and binds at the key of the collection
+		// (fix20 G2-1, G2-2).
 		"G2-1: caller error at the first key of a mapping that a Set wrote, where the key holds a mapping": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  a: 1"),
 			applies: []edit.Func{both(at("$.m", set(map[string]any{"b": map[string]int{"c": 1}})), fail("$.m.b"))},
@@ -10595,8 +10641,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			},
 			err: stringtest.JoinLF("test.yaml:2:1: $.a.zz.yy: bad", "`-- v1 sets $.a from this value"),
 		},
-		// The root binds at its first item, and a collection that a Set wrote
-		// over that item binds at the "-" of the item.
+		// The root binds at its first item, and a collection that a Set
+		// wrote over that item binds at the "-" of the item.
 		"G2-1: caller error past the end of a root sequence whose first item a Set replaced with a mapping": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{both(at("$[0]", set(map[string]int{"x": 1})), fail("$[5]"))},
@@ -10613,11 +10659,11 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{both(at("$[0]", set(5)), fail("$[5]"))},
 			err:     "test.yaml:1:3: $[5]: bad",
 		},
-		// A value that a Set writes over an item of a flow sequence stands for
-		// that item, and an item that a Move takes into a flow sequence keeps
-		// the place of the entry or the item that held it (fix20 F3, F4). A
-		// caller's error below either keeps the path that the caller gave
-		// (fix21 P65).
+		// A value that a Set writes over an item of a flow sequence stands
+		// for that item, and an item that a Move takes into a flow
+		// sequence keeps the place of the entry or the item that held it
+		// (fix20 F3, F4). A caller's error below either keeps the path
+		// that the caller gave (fix21 P65).
 		"F3: caller error below a mapping that a Set wrote over an item of a flow sequence, after a removal": {
 			before: "l: [x, y]\n",
 			applies: []edit.Func{both(
@@ -10676,10 +10722,10 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{both(move("$.m[0]", "$.l[2]"), fail("$.l[2].zz"))},
 			err:     "test.yaml:4:5: $.l[2].zz: bad",
 		},
-		// An error at a name that a merge key of a reference document brings
-		// in binds at its alias, as a read there does (fix20 F5). An error at
-		// a name that neither the document nor the reference document holds
-		// binds at the mapping, as a read there does.
+		// An error at a name that a merge key of a reference document
+		// brings in binds at its alias, as a read there does (fix20 F5).
+		// An error at a name that neither the document nor the reference
+		// document holds binds at the mapping, as a read there does.
 		"F5: caller error at a name beside a merge key of a reference document that lacks it": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  <<: *r", "  b: 1"),
 			ref:     "r: &r {x: 2}\n",
@@ -10699,9 +10745,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{fail("$.m.x")},
 			err:     "test.yaml:3:7: $.m.x: bad",
 		},
-		// A value that a Set created inside the value that it wrote and that
-		// a Move took elsewhere binds at the site of its new place, which the
-		// Set did not replace (fix20 F7).
+		// A value that a Set created inside the value that it wrote and
+		// that a Move took elsewhere binds at the site of its new place,
+		// which the Set did not replace (fix20 F7).
 		"F7: caller error at a value that a Set created and a Move took away": {
 			before: stringtest.LinesLF("o: 0", "m:", "  a: 1", "n:", "  b: 2"),
 			applies: []edit.Func{both(
@@ -10715,8 +10761,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{both(at("$.m", set(map[string]any{"x": map[string]int{"y": 1}})), fail("$.m.x.y"))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m.x.y: bad", "`-- v1 sets $.m from this value"),
 		},
-		// A call through a node whose place an earlier call took away binds
-		// where a problem at that place binds (fix20 G2-3).
+		// A call through a node whose place an earlier call took away
+		// binds where a problem at that place binds (fix20 G2-3).
 		"G2-3: call through a node whose item a removal took away": {
 			before:  stringtest.LinesLF("- 1", "- 2"),
 			applies: []edit.Func{held("$[0]", at("$[0]", remove))},
@@ -10729,9 +10775,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			err: "test.yaml:1:7: $.a: v1 sets $.a through a node that lost its place to an earlier edit\n" +
 				"`-- v1 sets $.a",
 		},
-		// A problem at a scalar that a Set wrote binds at the scalar and names
-		// the Set, so a call through a node whose place a removal then took
-		// away does too.
+		// A problem at a scalar that a Set wrote binds at the scalar and
+		// names the Set, so a call through a node whose place a removal
+		// then took away does too.
 		"G2-3: call through a node whose entry a Set wrote and a removal took away": {
 			before:  stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{held("$.a", both(at("$.a", set("v")), at("$.a", remove)))},
@@ -10747,8 +10793,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.a",
 		},
 		// The refusal of a call through a node whose place an earlier call
-		// took comes before every other check of the call, and it names the
-		// place that the call asked for (fix21 P66).
+		// took comes before every other check of the call, and it names
+		// the place that the call asked for (fix21 P66).
 		"G3-4: call through a node below an entry that a removal took away": {
 			before:  stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			applies: []edit.Func{held("$.m.b", at("$.m", remove))},
@@ -10788,8 +10834,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 		},
 		// A value that a Set writes over a value that an edit created is a
 		// value that an edit created too. A caller's error there keeps its
-		// path and binds at the nearest value above that the user wrote, and
-		// the detail does not say "from this value" (fix20 C2, C3).
+		// path and binds at the nearest value above that the user wrote,
+		// and the detail does not say "from this value" (fix20 C2, C3).
 		"C3: caller error at a scalar that a Set wrote over a created scalar": {
 			before:  stringtest.LinesLF("m:", "  a: 1"),
 			applies: []edit.Func{both(both(at("$.m.n", set(9)), at("$.m.n", set(5))), fail("$.m.n"))},
@@ -10865,9 +10911,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{both(at("$.n.p", set(0)), fail("$.n.q"))},
 			err:     stringtest.JoinLF("test.yaml:1:1: $.n.q: bad", "`-- v1 sets $.n.p"),
 		},
-		// A Set over a mapping that a Move created writes over a value that
-		// an edit created, so the detail does not say "from this value", as
-		// after a Set that created the mapping (fix21 F3).
+		// A Set over a mapping that a Move created writes over a value
+		// that an edit created, so the detail does not say "from this
+		// value", as after a Set that created the mapping (fix21 F3).
 		"F3: caller error below a mapping that a Set wrote over a mapping that a Move created": {
 			before: stringtest.LinesLF("o: 0", "a: 1"),
 			applies: []edit.Func{both(
@@ -10903,10 +10949,10 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			)},
 			err: stringtest.JoinLF("test.yaml:1:1: $.n.p.q: bad", "`-- v1 sets $.n.p from this value"),
 		},
-		// A Move writes the bracket of a flow collection that it puts into a
-		// flow mapping for the key that held the collection. The value that
-		// a Set writes there still stands for the user's value, as in a
-		// block mapping (fix21 C4).
+		// A Move writes the bracket of a flow collection that it puts into
+		// a flow mapping for the key that held the collection. The value
+		// that a Set writes there still stands for the user's value, as in
+		// a block mapping (fix21 C4).
 		"C4: caller error below a mapping that a Set wrote over a flow sequence moved into a flow mapping": {
 			before: stringtest.LinesLF("o: [1]", "t: {a: 1}"),
 			applies: []edit.Func{both(
@@ -10958,8 +11004,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				both(at("$.m.x", set(1)), move("$.m.x", "$.m.y")),
 				rename("$.m.a", "y"),
 			)},
-			// The key that the Move wrote keeps the writer of the key that the
-			// Set created (fix24 G24-1).
+			// The key that the Move wrote keeps the writer of the key that
+			// the Set created (fix24 G24-1).
 			err: stringtest.JoinLF(
 				`test.yaml:3:3: $.m.a~: v1 renames "a" to "y", which already exists`,
 				`|-- 2:1: $.m: "y" is defined here`,
@@ -11008,8 +11054,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		"G23-4: Set through a node at an empty value that an earlier Apply moved, after a removal": {
-			// The node lost its place, so the problem binds where an error at
-			// the place of the removal bound before it ran, at the key of a.
+			// The node lost its place, so the problem binds where an error
+			// at the place of the removal bound before it ran, at the key
+			// of a.
 			before:  stringtest.LinesLF("a:", "b: 1"),
 			applies: []edit.Func{move("$.a", "$.nn.p"), held("$.nn.p", at("$.nn.p", remove))},
 			err: stringtest.JoinLF(
@@ -11017,9 +11064,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.nn.p",
 			),
 		},
-		// No token of the text is the place of a merge key, so a Set of one
-		// below the root binds at the site of the mapping that holds it, as
-		// a place that the text does not hold does (fix23 G23-5).
+		// No token of the text is the place of a merge key, so a Set of
+		// one below the root binds at the site of the mapping that holds
+		// it, as a place that the text does not hold does (fix23 G23-5).
 		"G23-5: engine error at a merge key written in place": {
 			before:  stringtest.LinesLF("m:", "  <<: {a: 1}", "b: 1"),
 			applies: []edit.Func{at("$.m.<<", set(misread))},
@@ -11071,8 +11118,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		// A block mapping binds at its first key, which an earlier call
-		// created here, but the mapping is the value of the user that the Set
-		// replaces (gate23 note 3).
+		// created here, but the mapping is the value of the user that the
+		// Set replaces (gate23 note 3).
 		"note 3: caller error at a mapping of the user whose first entry an earlier Apply created": {
 			before: stringtest.LinesLF("t:", "  b: 1", "r2: 1"),
 			applies: []edit.Func{
@@ -11096,9 +11143,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 sets $.t from this value",
 			),
 		},
-		// The parser writes the null of a value that holds a tag alone, so an
-		// error at the value binds at the first byte of the tag, the token
-		// that the user wrote (gate23 note 4).
+		// The parser writes the null of a value that holds a tag alone, so
+		// an error at the value binds at the first byte of the tag, the
+		// token that the user wrote (gate23 note 4).
 		"note 4: caller error at a value that holds a tag alone": {
 			before:  "a: !!null\n",
 			applies: []edit.Func{fail("$.a")},
@@ -11143,9 +11190,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.a from this value",
 			),
 		},
-		// The token of a value that the YAML of a marshaler writes under a tag
-		// stands for the value that it replaces, so a problem at the value
-		// binds where the user wrote the old value (fix24 G24-3).
+		// The token of a value that the YAML of a marshaler writes under a
+		// tag stands for the value that it replaces, so a problem at the
+		// value binds where the user wrote the old value (fix24 G24-3).
 		"G24-3: engine error at a tagged scalar that a marshaler wrote over a value of the user": {
 			before:  stringtest.LinesLF("m:", "  a: 1", "  b: 2"),
 			applies: []edit.Func{at("$.m.b", set(yamlMarshaler("!t x"))), at("$.m.b", set(misread))},
@@ -11212,9 +11259,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			applies: []edit.Func{at("$.m.<<", set(misread))},
 			err:     stringtest.JoinLF("test.yaml:2:1: $.m: "+engine, report, "`-- v1 sets $.m.<<"),
 		},
-		// The key that a move writes for an item of a flow sequence stands for
-		// the item. Its site names the item, and its writer is the Set that
-		// wrote the item, as before the move (fix24 R24-2, R24-6).
+		// The key that a move writes for an item of a flow sequence stands
+		// for the item. Its site names the item, and its writer is the Set
+		// that wrote the item, as before the move (fix24 R24-2, R24-6).
 		"R24-2: engine error below a pair without braces that a Set replaced and a Move took": {
 			before: "l: [a: 0]\nb: 1\n",
 			applies: []edit.Func{
@@ -11268,8 +11315,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		"R24-6: caller error at a mapping that a Set wrote in a flow entry and a Move took": {
-			// The key that the move writes stands for the key of the user, so
-			// no call wrote its token, as before the move.
+			// The key that the move writes stands for the key of the user,
+			// so no call wrote its token, as before the move.
 			before: "m: {a: 0, b: 1}\n",
 			applies: []edit.Func{
 				at("$.m.a", set(map[string]int{"q": 1})),
@@ -11287,11 +11334,11 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			},
 			err: stringtest.JoinLF("test.yaml:1:5: $.nn: bad", "`-- v1 sets $.l[0] from this value"),
 		},
-		// A read in the MarshalYAML method of the value of a Set runs inside
-		// the Set, and the problems of the Set name the Set after the read
-		// (fix24 R24-5). Both rows are controls, because they pass at FIX23.
-		// They guard against the regression of d1b8d652, where the read ended
-		// the Set.
+		// A read in the MarshalYAML method of the value of a Set runs
+		// inside the Set, and the problems of the Set name the Set after
+		// the read (fix24 R24-5). Both rows are controls, because they
+		// pass at FIX23. They guard against the regression of d1b8d652,
+		// where the read ended the Set.
 		"R24-5 control: engine error of a Set whose marshaler reads another node": {
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{func(ctx context.Context, n *edit.Node) error {
@@ -11314,11 +11361,12 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 sets $.a from this value",
 			),
 		},
-		// Every problem of a call at a place binds at the site of the place in
-		// the current text, whatever the kind of the problem. A value that an
-		// edit created has no token of the user. So it binds at the site of
-		// the nearest value above it whose token the user wrote and the edits
-		// kept, also after a move took it elsewhere (fix25 P78, GT2-1).
+		// Every problem of a call at a place binds at the site of the
+		// place in the current text, whatever the kind of the problem. A
+		// value that an edit created has no token of the user. So it binds
+		// at the site of the nearest value above it whose token the user
+		// wrote and the edits kept, also after a move took it elsewhere
+		// (fix25 P78, GT2-1).
 		"P78: two keys at a value that an edit created and a Move took": {
 			before: stringtest.LinesLF("o: 0", "m:", "  z: 1"),
 			applies: []edit.Func{
@@ -11422,9 +11470,9 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v2 renames $.a.w to \"x\\xffy\"",
 			),
 		},
-		// The key that a move writes for an item of a flow sequence keeps the
-		// writer of the token of the item. A problem at the key itself names
-		// that writer too (fix25 P79, GT2-2).
+		// The key that a move writes for an item of a flow sequence keeps
+		// the writer of the token of the item. A problem at the key itself
+		// names that writer too (fix25 P79, GT2-2).
 		"P79: rename to a key that the mapping holds, at a key that a Move wrote for an item that a Set wrote": {
 			before: stringtest.LinesLF("l: [0, 1]", "b: 2"),
 			applies: []edit.Func{
@@ -11477,8 +11525,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 				"`-- v1 renames $.n to \"b\"",
 			),
 		},
-		// A decode of the user's text that fails while a call runs names the
-		// call, as every other problem of the call does (fix25 P79).
+		// A decode of the user's text that fails while a call runs names
+		// the call, as every other problem of the call does (fix25 P79).
 		"P79: decode error of the user's text while a Set runs": {
 			before:  stringtest.LinesLF("a: !!bool x", "b: 1"),
 			applies: []edit.Func{at("$.b", set(2))},
@@ -11499,7 +11547,8 @@ func TestDoc_Locate_Tokenless(t *testing.T) {
 			),
 		},
 		"control: caller error after the last call": {
-			// No call runs when the Func returns, so the problem names no call.
+			// No call runs when the Func returns, so the problem names no
+			// call.
 			before:  stringtest.LinesLF("a: 1", "b: 2"),
 			applies: []edit.Func{both(at("$.a", set(5)), fail("$.b"))},
 			err:     "test.yaml:2:4: $.b: bad",
@@ -11595,8 +11644,8 @@ func TestFileText(t *testing.T) {
 		"c: 3 # third",
 	)
 
-	// Edited returns a Doc of each of the documents at indexes of a
-	// Source of text, each with its value set to 20.
+	// Edited returns a Doc of each of the documents at indexes of a Source
+	// of text, each with its value set to 20.
 	edited := func(t *testing.T, src *niceyaml.Source, indexes ...int) []*edit.Doc {
 		t.Helper()
 
@@ -11686,8 +11735,8 @@ func TestFileText(t *testing.T) {
 			want: stringtest.JoinLF("a: 0", "---", "{}"),
 		},
 		"byte order mark of a later document that no Doc edits": {
-			// New refuses the document with the mark inside it, so FileText
-			// writes that document as the user wrote it.
+			// New refuses the document with the mark inside it, so
+			// FileText writes that document as the user wrote it.
 			docs: func(t *testing.T) (*niceyaml.Source, []*edit.Doc) {
 				t.Helper()
 
@@ -11887,30 +11936,30 @@ func TestDoc_Text(t *testing.T) {
 			want:   "a: 20\n",
 		},
 		"byte order mark after a comment line of the first document": {
-			// The tokenizer drops the mark in the prefix of the document, and
-			// the text keeps it before the line of the key.
+			// The tokenizer drops the mark in the prefix of the document,
+			// and the text keeps it before the line of the key.
 			text:   stringtest.LinesLF("# c", "\ufeffa: 1"),
 			before: stringtest.LinesLF("# c", "\ufeffa: 1"),
 			want:   stringtest.LinesLF("# c", "\ufeffa: 20"),
 		},
 		"byte order mark before the header of the next document": {
-			// The mark belongs to the line of the header, so the edit writes
-			// after the last line of the document.
+			// The mark belongs to the line of the header, so the edit
+			// writes after the last line of the document.
 			text:   stringtest.LinesLF("a: 1", "\ufeff---", "a: 2"),
 			before: "a: 1\n",
 			want:   "a: 20\n",
 		},
 		"byte order mark after a comment line of a later document": {
-			// The tokenizer drops the mark, and the text keeps it before the line
-			// of the key, which the Set rewrites.
+			// The tokenizer drops the mark, and the text keeps it before
+			// the line of the key, which the Set rewrites.
 			text:   stringtest.LinesLF("a: 1", "...", "# c", "\ufeffa: 2"),
 			doc:    1,
 			before: stringtest.LinesLF("# c", "\ufeffa: 2"),
 			want:   stringtest.LinesLF("# c", "\ufeffa: 20"),
 		},
 		"byte order mark after the end of a document": {
-			// The mark lies in the prefix of the next document, which holds
-			// the comment line after the "..." line.
+			// The mark lies in the prefix of the next document, which
+			// holds the comment line after the "..." line.
 			text:   stringtest.LinesLF("a: 1", "...", "\ufeff# c", "---", "a: 2"),
 			before: stringtest.LinesLF("a: 1", "..."),
 			want:   stringtest.LinesLF("a: 20", "..."),
@@ -12112,8 +12161,9 @@ func TestDoc_Text_PrefixMark(t *testing.T) {
 		doc int
 	}{
 		"key first before a mark after a comment line": {
-			// The tokenizer drops the mark only in the prefix of the document,
-			// so the mark goes before the key that the Set writes.
+			// The tokenizer drops the mark only in the prefix of the
+			// document, so the mark goes before the key that the Set
+			// writes.
 			text: stringtest.LinesLF("# c", "\ufeffa: 1", "b: 2"),
 			fn:   setZ(edit.First()),
 			want: stringtest.LinesLF("# c", "\ufeffz: 0", "a: 1", "b: 2"),
@@ -12160,7 +12210,8 @@ func TestDoc_Text_PrefixMark(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 
-			// The Source reads each key of the edited text without the mark.
+			// The Source reads each key of the edited text without the
+			// mark.
 			reread := niceyaml.NewSourceFromString(got).Documents()
 			require.Len(t, reread, len(docs))
 
@@ -12227,9 +12278,9 @@ func TestDoc_Text_DuringApply(t *testing.T) {
 
 	a := paths.Doc().Child("a")
 
-	// Each read runs on the Doc between two Sets, so it reads the text that
-	// the first Set wrote: a block scalar whose line of one space keeps its
-	// space past the indent of the scalar.
+	// Each read runs on the Doc between two Sets, so it reads the text
+	// that the first Set wrote: a block scalar whose line of one space
+	// keeps its space past the indent of the scalar.
 	tcs := map[string]struct {
 		read func(t *testing.T, ctx context.Context, src *niceyaml.Source, d *edit.Doc) any
 		// The value of the read.
@@ -12457,8 +12508,8 @@ func TestDoc_Removals_Items(t *testing.T) {
 		path    paths.Path
 		// The removal of the item at path, as Doc.Removals lists it last.
 		want string
-		// The error of the earlier Apply, when it fails. The row then checks
-		// nothing else.
+		// The error of the earlier Apply, when it fails. The row then
+		// checks nothing else.
 		err string
 	}{
 		"item of a block sequence": {
@@ -12798,8 +12849,8 @@ func (m *milli) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// jsonLink writes JSON alone. Its field can hold the jsonLink itself, which the
-// JSON does not write.
+// jsonLink writes JSON alone. Its field can hold the jsonLink itself,
+// which the JSON does not write.
 type jsonLink struct {
 	Next *jsonLink
 }
@@ -13111,8 +13162,8 @@ func TestWithMarshalers(t *testing.T) {
 			want: "x:\n  h: b\n",
 		},
 		"a function ahead of a failing MarshalYAML method inside an interface": {
-			// The method fails, so the encode passes only when it calls the
-			// function in its place.
+			// The method fails, so the encode passes only when it calls
+			// the function in its place.
 			before: "x:\n  h: a\n",
 			marshalers: []encoder.Marshaler{
 				encoder.CustomMarshaler(func(context.Context, failingMarshaler) (any, error) {
@@ -13133,8 +13184,9 @@ func TestWithMarshalers(t *testing.T) {
 			want: "a:\n  b: |\n    x\n    y\n",
 		},
 		"a function that returns a string with a byte that is not UTF-8": {
-			// Go-yaml reads the YAML of the function, where the byte becomes
-			// U+FFFD, so the encoder refuses the string before that read.
+			// Go-yaml reads the YAML of the function, where the byte
+			// becomes U+FFFD, so the encoder refuses the string before
+			// that read.
 			before:     "hop: x\n",
 			marshalers: []encoder.Marshaler{names},
 			fn: func(ctx context.Context, n *edit.Node) error {
@@ -13213,8 +13265,9 @@ func TestWithMarshalers(t *testing.T) {
 func TestDoc_Apply_duplicateKeys(t *testing.T) {
 	t.Parallel()
 
-	// A later entry of each key hides the entries of that key before it, so
-	// a path of the key selects the last entry. A `.*` selects each entry.
+	// A later entry of each key hides the entries of that key before it,
+	// so a path of the key selects the last entry. A `.*` selects each
+	// entry.
 	const dups = "a: 1\na: 2\nb: 3\n"
 
 	tcs := map[string]struct {
@@ -13223,8 +13276,8 @@ func TestDoc_Apply_duplicateKeys(t *testing.T) {
 		before string
 		want   string
 		err    string
-		// The texts and the decodes that the Func reads, in the order of its
-		// calls, when set.
+		// The texts and the decodes that the Func reads, in the order of
+		// its calls, when set.
 		texts []string
 		ints  []int
 	}{
@@ -13248,13 +13301,14 @@ func TestDoc_Apply_duplicateKeys(t *testing.T) {
 		},
 		"set of each entry": {
 			// The Func gets a node on the hidden entry, so it writes there
-			// through that node, not through a path that selects another entry.
+			// through that node, not through a path that selects another
+			// entry.
 			fn:  func(ctx context.Context, n *edit.Node) error { return n.Set(ctx, 9) },
 			err: `test.yaml:1:1: $.a: the edit sets $.a, which reaches "a", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
 		"rename of each entry to upper case": {
-			// The two entries of a read one key before the Apply, so they can
-			// read one key again.
+			// The two entries of a read one key before the Apply, so they
+			// can read one key again.
 			fn:  func(_ context.Context, n *edit.Node) error { return n.SetKey(strings.ToUpper(n.Key())) },
 			err: `test.yaml:1:1: $.a: the edit renames $.a to "A", which reaches "a", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
@@ -13270,9 +13324,9 @@ func TestDoc_Apply_duplicateKeys(t *testing.T) {
 			err: `test.yaml:1:1: $.a: the edit renames $.b to "a", which reaches "a", a key that its mapping repeats, and cafe does not edit the entries of a repeated key`,
 		},
 		"path below an entry that a later entry hides": {
-			// The path reads below the node of the entry, which holds a scalar.
-			// It steps through the repeated key first, so the refusal of that
-			// key decides the problem.
+			// The path reads below the node of the entry, which holds a
+			// scalar. It steps through the repeated key first, so the
+			// refusal of that key decides the problem.
 			fn: func(ctx context.Context, n *edit.Node) error {
 				if text, _ := n.Scalar(); text != "1" {
 					return nil
@@ -13334,9 +13388,9 @@ func TestDoc_Apply_duplicateKeys(t *testing.T) {
 
 		require.ErrorAs(t, err, &site)
 
-		// The location that With sets replaces the site, which replaces the
-		// location of the summary below the Rebase. The summary and each of
-		// its problems thus bind at the location that With sets.
+		// The location that With sets replaces the site, which replaces
+		// the location of the summary below the Rebase. The summary and
+		// each of its problems thus bind at the location that With sets.
 		var located *niceyaml.Error
 
 		require.ErrorAs(t, niceyaml.Locate(site, niceyaml.AtPath(paths.Doc().Child("a"))), &located)
@@ -13361,7 +13415,8 @@ func TestDoc_Apply_duplicateKeys(t *testing.T) {
 
 		// The site replaces the base of a Rebase below it that no located
 		// Error lies below, and With passes that replacement on. The
-		// problems of the summary thus bind at the location that With sets.
+		// problems of the summary thus bind at the location that With
+		// sets.
 		d = newDoc(t, stringtest.LinesLF("o: 0", "a:", "  x: {k: 1, m: {z: 3}}", "a:", "  y: 2"),
 			niceyaml.WithAllowDuplicateKeys(true))
 
@@ -13624,8 +13679,8 @@ func TestNew_MergeOrder(t *testing.T) {
 				return
 			}
 
-			// The text of the Doc leaves out a byte order mark at the start
-			// of the file.
+			// The text of the Doc leaves out a byte order mark at the
+			// start of the file.
 			assert.Equal(t, strings.TrimPrefix(tc.text, "\ufeff"), d.Text())
 
 			whole, err := doc.Decode[any](t.Context())
@@ -13652,11 +13707,11 @@ func TestDoc_Apply_MergeOrder(t *testing.T) {
 		}
 	}
 
-	// Each call writes a text with `<<` merge keys. The engine reads them in
-	// the order of YAML's merge spec, so the call passes, and $.m reads what
-	// niceyaml's decode of the edited text holds. Go-yaml's decoder reads
-	// the merge keys of each text otherwise, unless the case says that it
-	// reads them alike.
+	// Each call writes a text with `<<` merge keys. The engine reads them
+	// in the order of YAML's merge spec, so the call passes, and $.m reads
+	// what niceyaml's decode of the edited text holds. Go-yaml's decoder
+	// reads the merge keys of each text otherwise, unless the case says
+	// that it reads them alike.
 	tcs := map[string]struct {
 		fn     edit.Func
 		before string
@@ -13685,7 +13740,8 @@ func TestDoc_Apply_MergeOrder(t *testing.T) {
 			want:   map[string]any{"k": uint64(1)},
 		},
 		// The alias of a reference document makes the engine compare the
-		// edited text with go-yaml's reading, which differs at the merge key.
+		// edited text with go-yaml's reading, which differs at the merge
+		// key.
 		"new key in a merge source that an own key before the merge key holds, beside a reference alias": {
 			before: stringtest.LinesLF("s: &s {b: 1}", "m: {a: 5, <<: *s, q: *base}"),
 			refs:   "base: &base {x: 1}\n",
@@ -13695,9 +13751,9 @@ func TestDoc_Apply_MergeOrder(t *testing.T) {
 				"a": uint64(5), "b": uint64(1), "q": map[string]any{"x": uint64(1)},
 			},
 		},
-		// Go-yaml's decoder and the merge spec both keep the own entry of a
-		// key after the merge key, so the engine compares the edited text
-		// with go-yaml's reading, and the two agree.
+		// Go-yaml's decoder and the merge spec both keep the own entry of
+		// a key after the merge key, so the engine compares the edited
+		// text with go-yaml's reading, and the two agree.
 		"new key in a merge source that an own key after the merge key holds, beside a reference alias": {
 			before: stringtest.LinesLF("s: &s {b: 1}", "m: {<<: *s, a: 5, q: *base}"),
 			refs:   "base: &base {x: 1}\n",
@@ -13776,8 +13832,8 @@ func TestWithProtected(t *testing.T) {
 		fn     edit.Func
 		path   paths.Path
 		before string
-		// The text after the Apply, or the error of the Apply, which leaves
-		// the text as it was.
+		// The text after the Apply, or the error of the Apply, which
+		// leaves the text as it was.
 		want, err string
 		// The text of a reference document, or "".
 		ref       string
@@ -13840,8 +13896,8 @@ func TestWithProtected(t *testing.T) {
 			err:       "cafe.jacobcolvin.com/v1 sets $.m, which holds a protected value",
 		},
 		"set of an own entry after the merge key of a mapping with a protected own entry beside a reference merge": {
-			// A control: the reference document lacks a, so $.m.a selects the
-			// own entry, and an edit of another entry keeps it.
+			// A control: the reference document lacks a, so $.m.a selects
+			// the own entry, and an edit of another entry keeps it.
 			before:    stringtest.LinesLF("m:", "  a: 1", "  <<: *r", "  b: 3"),
 			ref:       "r: &r {c: 2}\n",
 			protected: []paths.Path{paths.MustParse("$.m.a")},
@@ -13906,8 +13962,8 @@ func TestWithProtected(t *testing.T) {
 			err: "cafe.jacobcolvin.com/v1 sets $.q, which holds a protected value",
 		},
 		"set of the anchored mapping whose merge key of a reference document decides a protected path through an alias": {
-			// The lookup of $.m.x reads *r at the merge key of h, so h holds
-			// the protected value.
+			// The lookup of $.m.x reads *r at the merge key of h, so h
+			// holds the protected value.
 			before:    stringtest.LinesLF("h: &h", "  <<: *r", "  a: 1", "m: *h"),
 			ref:       "r: &r {x: 2}\n",
 			protected: []paths.Path{paths.MustParse("$.m.x")},
@@ -13932,8 +13988,8 @@ func TestWithProtected(t *testing.T) {
 			err:       "cafe.jacobcolvin.com/v1 sets $.h, which holds a protected value",
 		},
 		"set of an alias that reads a mapping whose merge key of a reference document decides the protected path": {
-			// The alias only reads the mapping that holds the protected value,
-			// so the Set leaves that mapping in the text.
+			// The alias only reads the mapping that holds the protected
+			// value, so the Set leaves that mapping in the text.
 			before:    stringtest.LinesLF("h: &h", "  <<: *r", "  a: 1", "m: *h"),
 			ref:       "r: &r {x: 2}\n",
 			protected: []paths.Path{paths.MustParse("$.m.x")},
@@ -14030,8 +14086,9 @@ func TestWithProtected(t *testing.T) {
 				"which lies inside a protected value",
 		},
 		"set through an alias": {
-			// The problem binds at the token that the call reaches, under the path of
-			// the value that holds it in the user's text (fix19 P56).
+			// The problem binds at the token that the call reaches, under
+			// the path of the value that holds it in the user's text
+			// (fix19 P56).
 			before:    shared,
 			protected: version,
 			path:      otherVersion,
@@ -14101,8 +14158,9 @@ func TestWithProtected(t *testing.T) {
 			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 sets $.a, which creates the protected value $.a.kind",
 		},
 		"set of a protected path that the text lacks": {
-			// The call creates the place, so the problem binds at the nearest value above it that the user
-			// wrote, under its path (fix19 G1-1).
+			// The call creates the place, so the problem binds at the
+			// nearest value above it that the user wrote, under its path
+			// (fix19 G1-1).
 			before:    "a: 1\n",
 			protected: []paths.Path{paths.Doc().Child("kind")},
 			path:      paths.Doc().Child("kind"),
@@ -14111,9 +14169,9 @@ func TestWithProtected(t *testing.T) {
 				"which creates the protected value $.kind",
 		},
 		"set of a protected path below a mapping that the text lacks": {
-			// The Set creates the key, so the problem binds at the key of the
-			// nearest value that the user wrote, under its path, with a
-			// detail that names the call.
+			// The Set creates the key, so the problem binds at the key of
+			// the nearest value that the user wrote, under its path, with
+			// a detail that names the call.
 			before:    stringtest.LinesLF("m:", "  a: 1"),
 			protected: []paths.Path{paths.MustParse("$.m.z")},
 			path:      paths.MustParse("$.m"),
@@ -14159,8 +14217,9 @@ func TestWithProtected(t *testing.T) {
 			protected: []paths.Path{paths.Doc().Child("kind")},
 			path:      paths.Doc().Child("a"),
 			fn:        func(_ context.Context, n *edit.Node) error { return n.SetKey("kind") },
-			// The problem binds where a problem at $.a binds, at its value, as
-			// the refusal of a rename of a protected value does (fix20 G2-3).
+			// The problem binds where a problem at $.a binds, at its
+			// value, as the refusal of a rename of a protected value does
+			// (fix20 G2-3).
 			err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 renames $.a to \"kind\", " +
 				"which creates the protected value $.kind",
 		},
@@ -14202,9 +14261,9 @@ func TestWithProtected(t *testing.T) {
 			want: "- w\n- z\n",
 		},
 		"set below an item that a protected path reaches through an alias, where a reference document decides the path of its sequence": {
-			// The reference document holds k, so it decides $.x.k. The guard
-			// keeps the protected path, and a path through the other alias
-			// reaches the protected item.
+			// The reference document holds k, so it decides $.x.k. The
+			// guard keeps the protected path, and a path through the other
+			// alias reaches the protected item.
 			before:    stringtest.LinesLF("x:", "  k: &m", "    - 1", "    - {z: 2}", "  <<: *r", "c: *m", "e: *m"),
 			ref:       "r: &r {k: 2}\n",
 			protected: []paths.Path{paths.MustParse("$.c[1]")},
@@ -14298,8 +14357,8 @@ func TestWithProtected_Spellings(t *testing.T) {
 			want:      "a:\n  <<: &m {version: v1}\n  version: v0\n",
 		},
 		"rename of an alias that reads a value that a mapping hides": {
-			// A control: the rename keeps the bytes of the protected value, so
-			// it passes however the guard finds that value.
+			// A control: the rename keeps the bytes of the protected
+			// value, so it passes however the guard finds that value.
 			before:    shadowed,
 			protected: []paths.Path{md.Child("version")},
 			path:      md,
@@ -14307,8 +14366,9 @@ func TestWithProtected_Spellings(t *testing.T) {
 			want:      "a:\n  <<: &m {version: v1}\n  version: v0\nmm: *m\n",
 		},
 		"set through an alias of a value that a mapping hides": {
-			// The problem binds at the token that the call reaches, under the path of
-			// the value that holds it in the user's text (fix19 P56).
+			// The problem binds at the token that the call reaches, under
+			// the path of the value that holds it in the user's text
+			// (fix19 P56).
 			before:    shadowed,
 			protected: []paths.Path{md.Child("version")},
 			path:      md.Child("version"),
@@ -14386,8 +14446,9 @@ func TestWithProtected_Spellings(t *testing.T) {
 			err:    "test.yaml:1:1: $.base: cafe.jacobcolvin.com/v1 removes $.base, which holds a protected value",
 		},
 		"set through the alias": {
-			// The problem binds at the token that the call reaches, under the path of
-			// the value that holds it in the user's text (fix19 P56).
+			// The problem binds at the token that the call reaches, under
+			// the path of the value that holds it in the user's text
+			// (fix19 P56).
 			before: aliased,
 			path:   md.Child("version"),
 			fn:     func(ctx context.Context, n *edit.Node) error { return n.Set(ctx, "v2") },
@@ -14395,8 +14456,9 @@ func TestWithProtected_Spellings(t *testing.T) {
 				"which is a protected value",
 		},
 		"set through the merge key": {
-			// The problem binds at the token that the call reaches, under the path of
-			// the value that holds it in the user's text (fix19 P56).
+			// The problem binds at the token that the call reaches, under
+			// the path of the value that holds it in the user's text
+			// (fix19 P56).
 			before: merged,
 			path:   md.Child("version"),
 			fn:     func(ctx context.Context, n *edit.Node) error { return n.Set(ctx, "v2") },

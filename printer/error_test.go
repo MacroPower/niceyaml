@@ -34,8 +34,8 @@ func excerptOf(t *testing.T, rendered string) string {
 	return excerpt
 }
 
-// formattedExcerpt returns the excerpt [niceyaml.FormatError] draws for err,
-// without the gutter in front of each row.
+// formattedExcerpt returns the excerpt [niceyaml.FormatError] draws for
+// err, without the gutter in front of each row.
 func formattedExcerpt(t *testing.T, err error, opts ...niceyaml.ExcerptOption) string {
 	t.Helper()
 
@@ -77,8 +77,8 @@ func TestPrinter_PrintError(t *testing.T) {
 	source := niceyaml.NewSourceFromString(stringtest.LinesLF("a: 1", "b: 2"))
 	bound := yamltest.Bind(t, source, yamltest.ErrorAt("bad", "b"))
 
-	// The rows of source as the printer draws them, plain or with an
-	// error mark on the value.
+	// The rows of source as the printer draws them, plain or with an error
+	// mark on the value.
 	rowA := "<nameTag>a</nameTag><punctuationMappingValue>:</punctuationMappingValue><text> </text><literalNumberInteger>1</literalNumberInteger>"
 	rowB := "<nameTag>b</nameTag><punctuationMappingValue>:</punctuationMappingValue><text> </text><literalNumberInteger>2</literalNumberInteger>"
 	markedA := "<nameTag>a</nameTag><punctuationMappingValue>:</punctuationMappingValue><text> </text><genericError>1</genericError>"
@@ -185,8 +185,8 @@ func TestPrinter_PrintError(t *testing.T) {
 				rowB,
 			),
 		},
-		// The caret run starts under the second flag, not under the
-		// second rune of the first flag.
+		// The caret run starts under the second flag, not under the second
+		// rune of the first flag.
 		"bound error after a multi-rune cluster": {
 			err: yamltest.Bind(t, flags, niceyaml.NewError("", niceyaml.AtRange(
 				yamltest.LineRange(0, 9, 11),
@@ -731,10 +731,10 @@ func TestPrinter_PrintError_MarksWithoutStyles(t *testing.T) {
 				"   -  item11]",
 			),
 		},
-		// The message sits below the wrapped row that holds the item, whether
-		// or not that row is the last, so the carets land under the item. On
-		// the earlier row, the message wraps, and its second row starts under
-		// its first word.
+		// The message sits below the wrapped row that holds the item,
+		// whether or not that row is the last, so the carets land under
+		// the item. On the earlier row, the message wraps, and its second
+		// row starts under its first word.
 		"message below an earlier wrapped row": {
 			err:    badItem(5),
 			gutter: printer.DefaultGutter(),
@@ -762,8 +762,8 @@ func TestPrinter_PrintError_MarksWithoutStyles(t *testing.T) {
 				twentyRows[5:],
 			)...),
 		},
-		// The excerpt marks the first items of the line and counts the rest
-		// on a row below the last wrapped row.
+		// The excerpt marks the first items of the line and counts the
+		// rest on a row below the last wrapped row.
 		"more problems on one line than the default marks": {
 			err:    badItems(12),
 			gutter: printer.DefaultGutter(),
@@ -938,8 +938,8 @@ func TestPrinter_PrintError_WrappedAnnotation(t *testing.T) {
 		},
 		// The value starts near the right edge, so the message has too
 		// little room beside the caret and moves to the rows below it. The
-		// header holds the whole message on one row, so these two rows come
-		// from the annotation.
+		// header holds the whole message on one row, so these two rows
+		// come from the annotation.
 		"message below carets near the edge": {
 			source: key + ": value\n",
 			err:    yamltest.ErrorAt("string does not match pattern", key),
@@ -982,8 +982,8 @@ func TestPrinter_PrintError_JoinOfNothing(t *testing.T) {
 	// A bound join whose branches all carry nothing renders as an empty
 	// tree and no excerpt, so the message stands in rather than nothing.
 	// It prints as the tree of one node that holds the message, with
-	// control characters as their pictures, as a plain error with the
-	// same message prints.
+	// control characters as their pictures, as a plain error with the same
+	// message prints.
 	var nilErr *niceyaml.Error
 
 	tcs := map[string]struct {
@@ -1263,8 +1263,8 @@ func TestPrinter_PrintError_Excerpt(t *testing.T) {
 			assert.Equal(t, stringtest.JoinLF(tc.want...), got)
 
 			// PrintError and FormatError draw the same report, so the
-			// excerpt of FormatError shows the same lines behind a gutter of
-			// its own, below a tree with ASCII connectors.
+			// excerpt of FormatError shows the same lines behind a gutter
+			// of its own, below a tree with ASCII connectors.
 			assert.Equal(t, formattedExcerpt(t, tc.err, tc.opts...), excerptOf(t, got))
 		})
 	}
@@ -1402,8 +1402,8 @@ func TestPrinter_PrintReport_SharedReport(t *testing.T) {
 				return niceyaml.NewErrorReport(err, niceyaml.WithProblemLimit(5))
 			},
 		},
-		// The caller keeps the whole array of children behind the cut, as a
-		// program that reslices the tree of a report does.
+		// The caller keeps the whole array of children behind the cut, as
+		// a program that reslices the tree of a report does.
 		"report the caller cut": {
 			report: func() niceyaml.ErrorReport {
 				rep := niceyaml.NewErrorReport(err)
@@ -1447,8 +1447,8 @@ func TestPrinter_PrintReport_SharedReport(t *testing.T) {
 				assert.Equal(t, want, out)
 			}
 
-			// Compare the labels alone. A diff of the whole nodes dumps the
-			// source behind each error and takes minutes to print.
+			// Compare the labels alone. A diff of the whole nodes dumps
+			// the source behind each error and takes minutes to print.
 			assert.Len(t, rep.Tree.Children, 5)
 			assert.Equal(t, treeLabels(before), treeLabels(full))
 		})

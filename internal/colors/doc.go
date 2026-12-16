@@ -13,8 +13,8 @@
 // Blending mixes colors in the CIELAB (LAB) color space for perceptually
 // uniform results.
 //
-// A red syntax color blended with a yellow error highlight produces an orange
-// that visually represents both.
+// A red syntax color blended with a yellow error highlight produces an
+// orange that visually represents both.
 //
 // Blending composes transforms so both apply:
 //
@@ -22,8 +22,8 @@
 //	// The result.Foreground is a 50/50 LAB blend.
 //	// The result.Transform applies base then overlay.
 //
-// Overriding replaces properties entirely.
-// Use it when the overlay should replace the base rather than mix with it:
+// Overriding replaces properties entirely. Use it when the overlay should
+// replace the base rather than mix with it:
 //
 //	result := OverrideStyles(baseStyle, overlayStyle)
 //	// The result.Foreground is overlay's foreground when it sets one.

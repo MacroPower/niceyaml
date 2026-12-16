@@ -80,8 +80,8 @@ func TestWithCacheLimit(t *testing.T) {
 
 		reg := schema.NewRegistry(schema.WithCacheLimit(2))
 
-		// The second request for a makes b the schema used least
-		// recently, so c takes the place of b.
+		// The second request for a makes b the schema used least recently,
+		// so c takes the place of b.
 		loadAll(t, reg, a, b, a, c)
 		assert.Equal(t, []int32{1, 1, 1}, loadCounts(loads))
 
@@ -306,8 +306,8 @@ func TestWithCacheLimit(t *testing.T) {
 		ref := schema.File(filepath.Join(dir, "s.json"))
 		reg := schema.NewRegistry(schema.WithCacheLimit(1))
 
-		// The limit of one lets other.json take the place of s.json,
-		// which then loads again and takes the place of other.json.
+		// The limit of one lets other.json take the place of s.json, which
+		// then loads again and takes the place of other.json.
 		loadAll(t, reg, ref, schema.File(filepath.Join(dir, "other.json")), ref)
 
 		yamltest.WriteFile(t, dir, "defs.json", integerDefs)
