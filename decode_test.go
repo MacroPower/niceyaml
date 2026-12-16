@@ -36181,8 +36181,10 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 	// A type that reads text gets each alias to a block scalar written out
 	// as the scalar with the line breaks of its content. The line breaks
 	// after the alias stay out of the text, so a scalar with keep chomping
-	// reads as the value of the document. An anchor of a reference document
-	// gives the same text.
+	// reads as the value of the document. A comment line in a later flow
+	// sequence keeps the indent of its line and stays between the entries
+	// of the sequence. An anchor of a reference document gives the same
+	// text.
 	tcs := map[string]struct {
 		anchor string
 		input  string
@@ -36233,6 +36235,11 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 			input:  "v:\n  - *m\n        # c\n  - 1\n",
 			want:   "-\n  p: |\n    text\n# c\n- 1\n",
 		},
+		"comment line in a later flow sequence": {
+			anchor: "m: &m |\n  text\n",
+			input:  "v:\n  - *m\n  - [1,\n      # c\n    2]\n",
+			want:   "- |\n  text\n- [1,\n    # c\n  2]\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -36257,28 +36264,6 @@ func TestDocument_Decode_TextOfBlockScalarAlias(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("comment line after a later token keeps its indent", func(t *testing.T) {
-		t.Parallel()
-
-		// The comments that follow the alias text before any other token
-		// drop to the indent of the alias. A comment line in a later flow
-		// sequence keeps the indent of its line. The test checks that line
-		// alone, because the text moves the comment past the last entry of
-		// the sequence.
-		anchor := "m: &m |\n  text\n"
-		input := "v:\n  - *m\n  - [1,\n      # c\n    2]\n"
-
-		docs := map[string]*niceyaml.Node{
-			"same document": yamltest.FirstDocument(t, anchor+input),
-			"reference":     yamltest.FirstDocument(t, input, yamltest.References(anchor)),
-		}
-		for source, doc := range docs {
-			got, err := doc.Decode[map[string]rawString](t.Context())
-			require.NoError(t, err)
-			assert.Contains(t, string(got["v"]), "\n    # c\n", source)
-		}
-	})
 
 	t.Run("comment line in the whole document", func(t *testing.T) {
 		t.Parallel()
