@@ -5912,14 +5912,29 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "oo\n"},
 			},
 		},
+		// The tab line sets the content indent, so the deeper line below it
+		// stays in the block.
 		"leading tab line with fewer spaces than the block content": {
 			input: "a: |\n \t\n  foo\n",
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.LiteralType, " |\n"},
-				{token.InvalidType, " \t\n  f"},
-				{token.StringType, "oo\n"},
+				{token.StringType, " \t\n  foo\n"},
+			},
+		},
+		// Go-yaml takes the indent from the rune after the tab, so it cuts
+		// the block before "bar" and reads "bar" as a value of its own.
+		"first content line of a block scalar that opens with a tab": {
+			input: "a: |\n  \tfoo\n  bar\nx: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |\n"},
+				{token.StringType, "  \tfoo\n  bar\n"},
+				{token.StringType, "x"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
 			},
 		},
 		// Control: a leading tab line that opens with the content indent

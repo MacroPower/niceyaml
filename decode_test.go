@@ -15024,15 +15024,15 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |2\n   \n  foo\n",
 			want:  map[string]any{"a": " \nfoo\n"},
 		},
-		"literal block with a leading blank line that holds a tab": {
+		"literal block with a first line that holds a tab": {
 			input: "a: |\n  \t\n  foo\n",
 			want:  map[string]any{"a": "\t\nfoo\n"},
 		},
-		"literal block with a crlf leading blank line that holds a tab": {
+		"literal block with a crlf first line that holds a tab": {
 			input: "a: |\r\n  \t\r\n  foo\r\n",
 			want:  map[string]any{"a": "\t\nfoo\n"},
 		},
-		"literal block with a leading blank line that holds two tabs": {
+		"literal block with a first line that holds two tabs": {
 			// Go-yaml counts each tab as a space and refuses the block.
 			input: "a: |\n  \t\t\n  foo\n",
 			want:  map[string]any{"a": "\t\t\nfoo\n"},
@@ -15054,6 +15054,159 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"literal block with two leading tab lines at its content indent": {
 			input: "a: |\n  \t\n  \t\n  foo\n",
 			want:  map[string]any{"a": "\t\n\t\nfoo\n"},
+		},
+		// YAML takes the indent of a block scalar from the spaces that open
+		// its first line that is not empty, and a line with a tab is not
+		// empty. Go-yaml takes the indent from the first rune after the tab
+		// that is not a space. So it drops the spaces between the tab and
+		// that rune, and one space too many from each later line.
+		"literal block whose first line opens with a tab": {
+			// Go-yaml reads {a: "\tfoo\nbar\n"}.
+			input: "a: |\n  \tfoo\n   bar\n",
+			want:  map[string]any{"a": "\tfoo\n bar\n"},
+		},
+		"literal block in a sequence whose first line opens with a tab": {
+			// Go-yaml reads ["\tfoo\nbar\n"].
+			input: "- |\n \tfoo\n  bar\n",
+			want:  []any{"\tfoo\n bar\n"},
+		},
+		"literal block whose first line opens with a tab above a deeper line": {
+			// Go-yaml reads {a: "\tfoo\n bar\n"}.
+			input: "a: |\n  \tfoo\n    bar\n",
+			want:  map[string]any{"a": "\tfoo\n  bar\n"},
+		},
+		"literal block whose first line opens with a tab above a key": {
+			// Go-yaml ends the block above "bar" and refuses that line.
+			input: "a: |\n  \tfoo\n  bar\nx: 1\n",
+			want:  map[string]any{"a": "\tfoo\nbar\n", "x": uint64(1)},
+		},
+		"literal block whose first line holds spaces after a tab": {
+			// Go-yaml reads {a: "\tfoo\n"}.
+			input: "a: |\n  \t  foo\n",
+			want:  map[string]any{"a": "\t  foo\n"},
+		},
+		"folded block whose first line opens with a tab": {
+			// Go-yaml ends the block above "bar" and refuses that line.
+			input: "a: >\n  \tfoo\n  bar\n",
+			want:  map[string]any{"a": "\tfoo\nbar\n"},
+		},
+		"folded block whose first line opens with a tab above a deeper line": {
+			// Go-yaml reads {a: "\tfoo bar\n"}.
+			input: "a: >\n  \tfoo\n   bar\n",
+			want:  map[string]any{"a": "\tfoo\n bar\n"},
+		},
+		"literal block whose first two lines open with a tab": {
+			// Go-yaml puts the indent right of the tab, so it refuses the
+			// tab of the second line.
+			input: "a: |\n  \tfoo\n  \tbar\n  baz\n",
+			want:  map[string]any{"a": "\tfoo\n\tbar\nbaz\n"},
+		},
+		"folded block whose first two lines open with a tab": {
+			// Go-yaml puts the indent right of the tab, so it refuses the
+			// tab of the second line.
+			input: "a: >\n  \tfoo\n  \tbar\n  baz\n",
+			want:  map[string]any{"a": "\tfoo\n\tbar\nbaz\n"},
+		},
+		"literal block with a tab line above a line of spaces past its indent": {
+			// Go-yaml reads {a: "\t\n\nbar\n"}.
+			input: "a: |\n  \t\n   \n  bar\n",
+			want:  map[string]any{"a": "\t\n \nbar\n"},
+		},
+		"literal block with a tab line above a line of spaces two past its indent": {
+			// Go-yaml refuses the line of spaces.
+			input: "a: |\n  \t\n    \n  bar\n",
+			want:  map[string]any{"a": "\t\n  \nbar\n"},
+		},
+		"literal block with a tab line short of its next line": {
+			// Go-yaml reads {a: "\t\nfoo\n"}.
+			input: "a: |\n \t\n  foo\n",
+			want:  map[string]any{"a": "\t\n foo\n"},
+		},
+		"literal block with a crlf tab line short of its next line": {
+			input: "a: |\r\n \t\r\n  foo\r\n",
+			want:  map[string]any{"a": "\t\n foo\n"},
+		},
+		"literal block with a two-tab line short of its next line": {
+			input: "a: |\n \t\t\n  foo\n",
+			want:  map[string]any{"a": "\t\t\n foo\n"},
+		},
+		"literal block with a tab line that holds a space short of its next line": {
+			input: "a: |\n \t \t\n  foo\n",
+			want:  map[string]any{"a": "\t \t\n foo\n"},
+		},
+		"folded block with a tab line that holds a space short of its next line": {
+			input: "a: >\n \t \t\n  foo\n",
+			want:  map[string]any{"a": "\t \t\n foo\n"},
+		},
+		"literal block with a tab line short of its deeper next line": {
+			input: "a: |\n  \t\n    foo\n",
+			want:  map[string]any{"a": "\t\n  foo\n"},
+		},
+		"literal block with a tab line short of a content rune that ends the text": {
+			input: "a: |\n \t\n  f",
+			want:  map[string]any{"a": "\t\n f"},
+		},
+		"literal block with a tab line that ends in a space": {
+			input: "a: |\n  \t \n  foo\n",
+			want:  map[string]any{"a": "\t \nfoo\n"},
+		},
+		"literal block with a tab line that holds spaces after the tab": {
+			input: "a: |\n \t  \n  foo\n",
+			want:  map[string]any{"a": "\t  \n foo\n"},
+		},
+		"literal block with a tab line short of a line that opens with a tab": {
+			input: "a: |\n \t\n  \tfoo\n",
+			want:  map[string]any{"a": "\t\n \tfoo\n"},
+		},
+		"root literal block whose first line opens with a tab in column 1": {
+			// Go-yaml refuses a tab in column 1 of a root block.
+			input: "|\n\tfoo\n bar\n",
+			want:  "\tfoo\n bar\n",
+		},
+		"root literal block after a marker whose first line opens with a tab in column 1": {
+			// Go-yaml refuses a tab in column 1 of a root block.
+			input: "--- |\n\tfoo\n bar\n",
+			want:  "\tfoo\n bar\n",
+		},
+		"root literal block whose first line opens with a tab": {
+			// Go-yaml ends the block above "bar" and refuses that line.
+			input: "|\n \tfoo\n bar\n",
+			want:  "\tfoo\nbar\n",
+		},
+		"root literal block after a marker whose first line opens with a tab": {
+			// Go-yaml ends the block above "bar" and refuses that line.
+			input: "--- |\n \tfoo\n bar\n",
+			want:  "\tfoo\nbar\n",
+		},
+		"root literal block whose first line opens with a tab above a line in column 1": {
+			// Go-yaml refuses a tab in column 1 of a root block.
+			input: "|\n\tfoo\nbar\n",
+			want:  "\tfoo\nbar\n",
+		},
+		"root folded block whose first line opens with a tab above a line in column 1": {
+			// Go-yaml refuses a tab in column 1 of a root block.
+			input: ">\n\tfoo\nbar\n",
+			want:  "\tfoo\nbar\n",
+		},
+		"root literal block whose first two lines open with a tab in column 1": {
+			// Go-yaml refuses a tab in column 1 of a root block.
+			input: "|\n\tfoo\n\tbar\n",
+			want:  "\tfoo\n\tbar\n",
+		},
+		"root literal block with a tab line in column 1 above a deeper line": {
+			// Go-yaml refuses a tab in column 1 of a root block.
+			input: "|\n\t\n x\n",
+			want:  "\t\n x\n",
+		},
+		"folded block with a tab line below its first line": {
+			// Control: go-yaml reads the text the same way.
+			input: "a: >\n  x\n  \tfoo\n  bar\n",
+			want:  map[string]any{"a": "x\n\tfoo\nbar\n"},
+		},
+		"folded block with a tab inside its first line": {
+			// Control: go-yaml reads the text the same way.
+			input: "a: >\n  x\tfoo\n  bar\n",
+			want:  map[string]any{"a": "x\tfoo bar\n"},
 		},
 		"plain scalar with a dash line that ends with a tab": {
 			// Go-yaml reads the rest of a plain scalar after a line that

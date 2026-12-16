@@ -463,16 +463,19 @@ import (
 //     checks only the last leading blank line. So yaml.Unmarshal reads
 //     "a: |\n   \n  foo\n" as {a: "\nfoo\n"}. The copy makes an invalid
 //     token of the blank line and the first rune of the content.
-//   - YAML reads a leading line of a block scalar that holds a tab as the
-//     first content line, so the spaces that open that line set the
-//     indent. The copy and the lexer take the indent from the next line.
-//     So the copy refuses a leading line with a tab that does not open
-//     with the indent of the first content line. It also refuses each
-//     leading line from there on that holds more spaces than that indent.
-//     The lexer reads "a: |\n \t\n  foo\n" with the value "\t\nfoo\n",
-//     where YAML reads "\t\n foo\n". The lexer counts a tab as a space, so
-//     it refuses "a: |\n  \t\t\n  foo\n", and the copy reads the value
-//     "\t\t\nfoo\n".
+//   - A block scalar without an indentation indicator takes its indent
+//     from the spaces that open its first line with a rune other than a
+//     space, a line that holds a tab included. The lexer takes the indent
+//     from the first rune after the tab that is not a space, or from the
+//     next line when the tab ends its line. So it reads
+//     "a: |\n  \tfoo\n   bar\n" with the value "\tfoo\nbar\n" and
+//     "a: |\n \t\n  foo\n" with "\t\nfoo\n", and the copy reads
+//     "\tfoo\n bar\n" and "\t\n foo\n". The lexer cuts the block of
+//     "a: |\n  \tfoo\n  bar\nx: 1\n" above "bar", and the copy keeps
+//     "bar" in the block. The copy refuses "a: |\n   \n  \tfoo\n", whose
+//     leading blank line holds more spaces than the tab line. The lexer
+//     counts a tab as a space, so it refuses "a: |\n  \t\t\n  foo\n",
+//     and the copy reads the value "\t\t\nfoo\n".
 //
 // A tab used as indentation makes the lexer read an invalid token when one
 // space at most comes before the tab. The copy makes the invalid token after

@@ -73,15 +73,8 @@ type MultiLineState struct {
 	isLiteral                        bool
 	isFolded                         bool
 	// niceyaml: lineSpaceCount holds the number of spaces on a line before
-	// the first content line, tabs left out. lineTabColumn holds the
-	// column of the first tab on that line, or 0 when the line does not
-	// hold a tab. tabLineColumn holds the least lineTabColumn of the
-	// leading lines, or 0 when none of them holds a tab. tabSpaceCount holds the most spaces
-	// of a leading line from the first leading line with a tab on.
-	// spaceOnlyIndentColumn counts only the leading lines above that line.
-	// Upstream does not have these fields.
-	lineSpaceCount, lineTabColumn int
-	tabLineColumn, tabSpaceCount  int
+	// the first content line. Upstream does not have this field.
+	lineSpaceCount int
 	// niceyaml: root reports whether the block scalar holds the root node
 	// of its document, whose text can start in column 1.
 	root bool
@@ -374,22 +367,6 @@ func (s *MultiLineState) validateIndentAfterSpaceOnly(column int) error {
 	if s.spaceOnlyIndentColumn >= column {
 		return errors.New(spaceOnlyIndentMessage)
 	}
-	// niceyaml: YAML reads a leading line with a tab as the first content
-	// line, so the spaces that open it set the indent, and the line keeps
-	// each space after its tab. The scanner takes the indent from the
-	// next line, and it drops the spaces of a leading line. So it reads
-	// the block as YAML does only when each such line opens with the
-	// content indent and no leading line from the first such line on
-	// holds more spaces. A content line that opens with a tab reaches
-	// this check at the rune after its tab. So the check compares with
-	// the column of that tab. Upstream does not have this check.
-	open := column
-	if s.lineTabColumn != 0 {
-		open = s.lineTabColumn
-	}
-	if s.tabLineColumn != 0 && (s.tabLineColumn != open || s.tabSpaceCount >= open) {
-		return errors.New(tabLineIndentMessage)
-	}
 	return nil
 }
 
@@ -399,14 +376,6 @@ func (s *MultiLineState) validateIndentAfterSpaceOnly(column int) error {
 // go-yaml's scanner. niceyaml: upstream does not have this constant.
 const spaceOnlyIndentMessage = "invalid number of indent is specified after space only"
 
-// tabLineIndentMessage is the message of the invalid token of a block
-// scalar whose leading line with a tab does not open with the indent of
-// its content, as in "a: |\n \t\n  foo\n". The token gets the
-// message too when a leading line from the first such line on holds more
-// spaces than that indent, as in "a: |\n  \t \n  foo\n". niceyaml: upstream does not have this constant.
-const tabLineIndentMessage = "a leading line of a block scalar with a tab must open with the indent of " +
-	"the first content line, and each leading line from there on must not hold more spaces"
-
 // addLineSpace counts a space on a line before the first content line.
 // niceyaml: upstream does not have this method.
 func (s *MultiLineState) addLineSpace() {
@@ -415,32 +384,13 @@ func (s *MultiLineState) addLineSpace() {
 	}
 }
 
-// addLineTab records the column of the first tab on a line before the
-// first content line. niceyaml: upstream does not have this method.
-func (s *MultiLineState) addLineTab(column int) {
-	if s.firstLineIndentColumn == 0 && s.lineTabColumn == 0 {
-		s.lineTabColumn = column
-	}
-}
-
-// endLeadingLine records the spaces and the first tab of a line at its
-// line break, and clears them for the next line. A line before the first
-// leading line with a tab counts toward spaceOnlyIndentColumn. From that
-// line on, each line counts toward tabSpaceCount instead. niceyaml:
-// upstream does not have this method.
+// endLeadingLine records the spaces of a line at its line break, and
+// clears them for the next line. A line before the first content line is
+// a blank line, so its spaces count toward spaceOnlyIndentColumn.
+// niceyaml: upstream does not have this method.
 func (s *MultiLineState) endLeadingLine() {
-	if s.firstLineIndentColumn == 0 {
-		if s.lineTabColumn != 0 && (s.tabLineColumn == 0 || s.lineTabColumn < s.tabLineColumn) {
-			s.tabLineColumn = s.lineTabColumn
-		}
-		if s.tabLineColumn == 0 {
-			s.updateSpaceOnlyIndentColumn(s.lineSpaceCount)
-		} else {
-			s.tabSpaceCount = max(s.tabSpaceCount, s.lineSpaceCount)
-		}
-	}
+	s.updateSpaceOnlyIndentColumn(s.lineSpaceCount)
 	s.lineSpaceCount = 0
-	s.lineTabColumn = 0
 }
 
 func (s *MultiLineState) validateIndentColumn() error {

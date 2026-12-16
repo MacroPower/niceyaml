@@ -642,18 +642,21 @@
 //     line. So go-yaml reads "a: |\n   \n  foo\n" and
 //     "a: |\n    \n\n  foo\n" as {a: "\nfoo\n"} and {a: "\n\nfoo\n"}, and
 //     the copy refuses both.
-//   - YAML reads a leading line of a block scalar that holds a tab as the
-//     first content line, so the spaces that open that line set the
-//     indent. The copy and go-yaml take the indent from the next line,
-//     and they drop the spaces of each leading line. So the copy refuses
-//     a leading line with a tab that does not open with the indent of the
-//     first content line. It also refuses each leading line from there on
-//     that holds more spaces than that indent, spaces after a tab
-//     included. All three read "a: |\n  \t\n  foo\n" as {a: "\t\nfoo\n"}.
-//     Go-yaml reads "a: |\n \t\n  foo\n" as {a: "\t\nfoo\n"} and
-//     "a: |\n  \t\n   \n  foo\n" as {a: "\t\n\nfoo\n"}. YAML reads
-//     {a: "\t\n foo\n"} and {a: "\t\n \nfoo\n"}, and the copy refuses
-//     both. Go-yaml counts a tab as a space, so it refuses
+//   - A block scalar without an indentation indicator takes its indent
+//     from the spaces that open its first line with a rune other than a
+//     space, as YAML does. A line that holds a tab is such a line. Go-yaml
+//     takes the indent from the first rune after the tab that is not a
+//     space, or from the next line when the tab ends its line. So it
+//     drops the spaces after the tab, and one space too many from each
+//     later line. Go-yaml reads "a: |\n  \tfoo\n   bar\n" as
+//     {a: "\tfoo\nbar\n"} and "a: |\n \t\n  foo\n" as {a: "\t\nfoo\n"},
+//     and the copy reads {a: "\tfoo\n bar\n"} and {a: "\t\n foo\n"}. In the
+//     copy, a later line with fewer spaces than the tab line ends the
+//     block, so it reads "a: |\n  \tfoo\n  bar\nx: 1\n" as
+//     {a: "\tfoo\nbar\n", x: 1}, where go-yaml refuses "bar". The tab
+//     line runs the check of the leading blank lines, so the copy refuses
+//     "a: |\n   \n  \tfoo\n", which go-yaml reads as {a: "\n\tfoo\n"}.
+//     Go-yaml counts a tab as a space in that check, so it refuses
 //     "a: |\n  \t\t\n  foo\n", and the copy reads {a: "\t\t\nfoo\n"}.
 //
 // # Sync

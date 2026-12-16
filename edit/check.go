@@ -222,7 +222,9 @@ type finalParse struct {
 // without text under clip or strip chomping as text of the next token, as
 // in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It holds as well where the
 // lexer reads a CRLF inside a quoted scalar as two line breaks, as in
-// "a: \"b\r\n  c\"".
+// "a: \"b\r\n  c\"". It holds as well where the lexer takes the indent of
+// a block scalar whose first line opens with a tab from the rune after the
+// tab, as in "a: |\n  \tfoo\n   bar\n".
 // The parse runs beside the checks of [Doc.check]. The function that
 // parseFinal returns waits for it. A panic of the lexer or the parser
 // comes back as the problem of the parse, as [parseTokens] gives it.
@@ -327,7 +329,10 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // chomping as text of the next token. So it reads a second key "\n" in
 // "? |\n\n: 1\n", and it puts a string "\n" in front of the comment line
 // of "a: |\n\n# c\nb: 1\n". It reads a CRLF inside a quoted scalar as two
-// line breaks, so it reads "b\nc" in "a: \"b\r\n  c\"". ParserTokens then
+// line breaks, so it reads "b\nc" in "a: \"b\r\n  c\"". It takes the indent
+// of a block scalar whose first line opens with a tab from the rune after
+// the tab. So it reads "\tfoo\nbar\n" in "a: |\n  \tfoo\n   bar\n", and it
+// cuts the block of "a: |\n  \tfoo\n  bar\nx: 1\n" above "bar". ParserTokens then
 // returns the copies of tks that
 // [tokens.ForParser] makes. Either way, each token stands at the index of
 // the token of tks that holds its text. A panic of the lexer reaches the

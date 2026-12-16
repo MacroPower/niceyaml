@@ -1329,9 +1329,6 @@ func TestParse_SpaceOnlyIndent(t *testing.T) {
 		// The line and column of the token that the failure binds at, or
 		// nil when the text parses.
 		at *position.Position
-		// Whether the failure names a leading line with a tab, whose
-		// message is not SpaceOnlyIndentMessage.
-		tabLine bool
 	}{
 		"blank line with one space more than the content": {
 			input: stringtest.LinesLF("a: |", "   ", "  foo"),
@@ -1344,17 +1341,17 @@ func TestParse_SpaceOnlyIndent(t *testing.T) {
 		"blank line as long as the content": {
 			input: stringtest.LinesLF("a: |", "  ", "  foo"),
 		},
-		// YAML takes the indent from the tab line and reads "\t\n foo\n",
-		// so YAML does not refuse the text.
+		// YAML takes the indent from a tab line, so the lines below it are
+		// content lines and not leading blank lines.
 		"tab line with fewer spaces than the content": {
-			input:   stringtest.LinesLF("a: |", " \t", "  foo"),
-			at:      new(position.New(2, 2)),
-			tabLine: true,
+			input: stringtest.LinesLF("a: |", " \t", "  foo"),
 		},
 		"long blank line below a tab line": {
-			input:   stringtest.LinesLF("a: |", "  \t", "   ", "  foo"),
-			at:      new(position.New(3, 2)),
-			tabLine: true,
+			input: stringtest.LinesLF("a: |", "  \t", "   ", "  foo"),
+		},
+		"long blank line above a tab line": {
+			input: stringtest.LinesLF("a: |", "   ", "  \tfoo"),
+			at:    new(position.New(2, 3)),
 		},
 	}
 
@@ -1376,11 +1373,7 @@ func TestParse_SpaceOnlyIndent(t *testing.T) {
 
 			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
 
-			if tc.tabLine {
-				assert.NotEqual(t, docparse.SpaceOnlyIndentMessage, syntaxErr.Message)
-			} else {
-				assert.Equal(t, docparse.SpaceOnlyIndentMessage, syntaxErr.Message)
-			}
+			assert.Equal(t, docparse.SpaceOnlyIndentMessage, syntaxErr.Message)
 
 			require.NotNil(t, syntaxErr.Token)
 			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))

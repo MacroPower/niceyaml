@@ -1251,8 +1251,10 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 			keepSpace := c == ' ' || c == '\t'
 			// niceyaml: the rune that ends the input runs the check of
 			// the leading blank lines, as any other first content rune
-			// does. Upstream skips it.
-			if c != ' ' && c != '\t' && c != '\n' {
+			// does, a tab included. Upstream skips it. A tab inside the
+			// indent does not reach the check, because tabInIndent
+			// refuses it above.
+			if c != ' ' && c != '\n' {
 				if err := state.validateIndentAfterSpaceOnly(s.column); err != nil {
 					invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
 					s.progressColumn(ctx, 1)
@@ -1291,10 +1293,9 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		s.progressColumn(ctx, 1)
 	} else if s.isNewLineChar(c) {
 		ctx.addBuf(c)
-		// niceyaml: record the spaces and the first tab of the line, not
-		// the runes before the line break. Upstream records s.column - 1,
-		// which counts a tab as a space and, after a "\r", counts the
-		// "\r" too.
+		// niceyaml: record the spaces of the line, not the runes before
+		// the line break. Upstream records s.column - 1, which, after a
+		// "\r", counts the "\r" too.
 		state.endLeadingLine()
 		state.updateNewLineState()
 		s.progressLine(ctx)
@@ -1308,7 +1309,7 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		}
 	} else if s.isFirstCharAtLine && c == ' ' {
 		// niceyaml: count each space of a line before the first content
-		// line, spaces after a tab included.
+		// line.
 		state.addLineSpace()
 		state.addIndent(ctx, s.column)
 		s.progressColumn(ctx, 1)
@@ -1322,7 +1323,26 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 		s.progressColumn(ctx, 1)
 		return err
 	} else if c == '\t' && !state.isIndentColumn(s.column) {
-		state.addLineTab(s.column) // niceyaml: record the first tab of a leading line.
+		// niceyaml: a tab that opens the first content line sets the
+		// indent at its column, because YAML takes the indent from the
+		// spaces before the tab. The tab runs the check of the leading
+		// blank lines first, as the first rune of any other content line
+		// does. Upstream takes the indent from the next rune that is not
+		// a space, so it drops the spaces after the tab and reads
+		// "a: |\n  \tfoo\n   bar\n" as {a: "\tfoo\nbar\n"}. The tab does
+		// not set lineIndentColumn, so a folded block does not fold the
+		// line break after the tab line.
+		if state.firstLineIndentColumn == 0 {
+			if err := state.validateIndentAfterSpaceOnly(s.column); err != nil {
+				invalidTk := token.Invalid(err.Error(), string(ctx.obuf), s.pos())
+				s.progressColumn(ctx, 1)
+				return ErrInvalidToken(invalidTk)
+			}
+			state.firstLineIndentColumn = s.column
+			if col := state.lastDelimColumn(); col > 0 {
+				s.lastDelimColumn = col
+			}
+		}
 		ctx.addBufWithTab(c)
 		s.progressColumn(ctx, 1)
 	} else {

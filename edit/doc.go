@@ -1049,6 +1049,8 @@
 // with blank lines after a block scalar without text under clip or strip
 // chomping, as in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". They also
 // include one with a CRLF inside a quoted scalar, as in "a: \"b\r\n  c\"".
+// They also include one with a block scalar whose first line opens with a
+// tab, as in "a: |\n  \tfoo\n   bar\n".
 // The decode of yaml.Unmarshal reads such a text apart from niceyaml, so
 // the check against go-yaml's decoder alone skips it.
 //
@@ -1113,7 +1115,9 @@
 // under clip or strip chomping as text of the next token, as in
 // "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It also reads them where the
 // lexer reads a CRLF inside a quoted scalar as two line breaks, as in
-// "a: \"b\r\n  c\"".
+// "a: \"b\r\n  c\"". It also reads them where the lexer takes the indent of
+// a block scalar whose first line opens with a tab from the rune after the
+// tab, as in "a: |\n  \tfoo\n   bar\n".
 // They are the tokenizer's tokens as well where the lexer reads a tab that
 // opens a line of a flow collection into a plain scalar, or a key on such a
 // line, as in "{a: b\n    c: d}". The lexer moves each later token when it

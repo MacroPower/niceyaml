@@ -3234,6 +3234,7 @@ func TestSource_Parse(t *testing.T) {
 			"multibyte rune":                    {input: "a: |\n    \n  é"},
 			"crlf":                              {input: "a: |\r\n    \r\n  x"},
 			"nested literal block":              {input: "a:\n  b: |\n      \n    x"},
+			"tab":                               {input: "a: |\n    \n  \t"},
 		}
 
 		for name, tc := range tcs {
@@ -5217,70 +5218,39 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a: |\n   \n  \t\n  foo\n",
 			want:  []bool{true},
 		},
-		// YAML reads a leading line with a tab as the first content line,
-		// so the spaces that open it set the indent. The scanner takes the
-		// indent from the next line, and it drops the spaces of a leading
-		// line. So it refuses a tab line that does not open with the
-		// content indent, and a leading line from there on with more
-		// spaces than that indent, where it would read a wrong value.
-		"literal block with a tab line past its content": {
+		"literal block with a long leading blank line above a line that opens with a tab": {
+			input: "a: |\n   \n  \tfoo\n",
+			want:  []bool{true},
+		},
+		"root literal block with a leading blank line above a tab in column 1": {
+			input: "|\n  \n\tfoo\n",
+			want:  []bool{true},
+		},
+		"literal block with a long leading blank line above a tab that ends the text": {
+			input: "a: |\n    \n  \t",
+			want:  []bool{true},
+		},
+		// YAML takes the indent of a block scalar from the spaces that open
+		// its first line that is not empty, and a line with a tab is not
+		// empty. So a later line with fewer spaces ends the block.
+		"literal block with a tab line past its next line": {
 			input: "a: |\n   \t\n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a tab line short of its content": {
-			input: "a: |\n \t\n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a crlf tab line short of its content": {
-			input: "a: |\r\n \t\r\n  foo\r\n",
-			want:  []bool{true},
-		},
-		"literal block with a two-tab line short of its content": {
-			input: "a: |\n \t\t\n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a tab line short of its content that holds a space": {
-			input: "a: |\n \t \t\n  foo\n",
-			want:  []bool{true},
-		},
-		"folded block with a tab line short of its content that holds a space": {
-			input: "a: >\n \t \t\n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a tab line short of its deeper content": {
-			input: "a: |\n  \t\n    foo\n",
 			want:  []bool{true},
 		},
 		"literal block with a short tab line below a tab line": {
 			input: "a: |\n  \t\n \t\n  foo\n",
 			want:  []bool{true},
 		},
-		"literal block with a tab line short of a content rune that ends the text": {
-			input: "a: |\n \t\n  f",
-			want:  []bool{true},
-		},
-		"literal block with a long blank line below a tab line": {
-			input: "a: |\n  \t\n   \n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a longer blank line below a tab line": {
-			input: "a: |\n  \t\n    \n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a tab line that ends in a space": {
-			input: "a: |\n  \t \n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a tab line that holds spaces after the tab": {
-			input: "a: |\n \t  \n  foo\n",
-			want:  []bool{true},
-		},
-		"literal block with a tab line past content that opens with a tab": {
+		"literal block with a tab line past a line that opens with a tab": {
 			input: "a: |\n   \t\n  \tfoo\n",
 			want:  []bool{true},
 		},
-		"literal block with a tab line short of content that opens with a tab": {
-			input: "a: |\n \t\n  \tfoo\n",
+		"literal block in a sequence with a tab line past its next line": {
+			input: "- |\n  \t\n x\n",
+			want:  []bool{true},
+		},
+		"nested literal block with a tab line past its next line": {
+			input: "a:\n  b: |\n    \t\n   c\n",
 			want:  []bool{true},
 		},
 		// A comment must follow white space or open a line. The go-yaml

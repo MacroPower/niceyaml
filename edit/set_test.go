@@ -1678,17 +1678,13 @@ func TestNode_Set(t *testing.T) {
 				"at 3:2 of that YAML",
 		},
 		"YAML marshaler that writes a line right of a key below a block scalar whose content opens with a tab": {
-			// Control: YAML reads {a: "\tfoo\nbar\n", x: 1}, but the scanner
-			// ends the block scalar at the tab. The token before the refused
-			// line is the content of a block scalar, so the refusal is
-			// go-yaml's.
+			// YAML reads {a: "\tfoo\nbar\n", x: 1}, and so does the Set.
+			// Go-yaml's lexer takes the indent from the rune after the tab
+			// and ends the block scalar above "bar".
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("a: |", "  \tfoo", "  bar", "x: 1")),
-			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: value is not allowed in this context. map key-value is pre-defined " +
-				"at 3:3 of that YAML",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", "b:", `  a: "\tfoo\nbar\n"`, "  x: 1"),
 		},
 		"YAML marshaler that writes a line right of a key below a plain value that a line opening with a dash continues": {
 			// YAML reads {a: b -c -d}, and so does the parse of the YAML.
@@ -1878,17 +1874,13 @@ func TestNode_Set(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b: |", "  ", "  foo"),
 		},
 		"YAML marshaler that writes a block scalar with a leading tab line short of its content": {
-			// YAML takes the indent from the tab line and reads "\t\n foo\n".
-			// The scanner takes the indent from the next line, so the problem
-			// is the engine's, not the marshaler's.
+			// YAML takes the indent from the tab line and reads "\t\n foo\n",
+			// and so does the Set. Go-yaml's lexer takes the indent from the
+			// next line and reads "\t\nfoo\n".
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  yamlMarshaler(stringtest.LinesLF("|", " \t", "  foo")),
-			err: "test.yaml:2:4: $.b: go-yaml's parser refuses the YAML that the MarshalYAML method of " +
-				"edit_test.yamlMarshaler writes: a leading line of a block scalar with a tab must open with the " +
-				"indent of the first content line, and each leading line from there on must not hold more " +
-				"spaces at 3:3 of that YAML",
-			engine: true,
+			want:   stringtest.LinesLF("a: 1", `b: "\t\n foo\n"`),
 		},
 		// YAML keeps an implicit key of a flow collection and its ":" on one
 		// line, outside the key of a flow mapping entry, so the problem of each
