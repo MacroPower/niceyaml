@@ -640,3 +640,35 @@ func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkNode_Decode_TextOfFlowSequence decodes a long flow sequence
+// into a value that decodes itself from text, so the decoder writes the
+// text of the sequence for that value. Each entry of the sequence is an
+// explicit key with a string tag and without content. The decoder adds
+// each entry to the text without a copy of the entries before it, and it
+// finds the end of the sequence once for all of its entries. So the time
+// and the memory per entry stay flat as the sequence grows.
+func BenchmarkNode_Decode_TextOfFlowSequence(b *testing.B) {
+	for _, count := range []int{1000, 4000, 16000} {
+		doc := yamltest.FirstDocument(
+			b,
+			"v: ["+strings.Repeat("? !!str, ", count)+"1]\n",
+			yamltest.NoSizeLimits()...,
+		)
+
+		b.Run(fmt.Sprintf("entries_%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := doc.Decode[struct {
+					V rawText `yaml:"v"`
+				}](b.Context())
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+
+			yamltest.ReportTimePer(b, count, "entry")
+		})
+	}
+}

@@ -252,6 +252,12 @@
 //     another mapping copies the map or the MapSlice of that mapping in
 //     turn. So with go-yaml, a chain of n merge keys takes time and
 //     memory that grow with the cube of n.
+//   - The text that the decoder hands an unmarshaler for a sequence takes
+//     time and memory that grow in step with the count of its entries.
+//     Go-yaml copies the text that it wrote before each entry of a
+//     sequence when it adds the entry. So with go-yaml, the text of a
+//     sequence of n entries takes time and memory that grow with the
+//     square of n.
 //   - Only a key that two entries of one mapping give is a duplicate key.
 //     A key that a `<<` merge key brings in is not a duplicate of a key
 //     of the mapping that holds the merge key. It is not a duplicate of

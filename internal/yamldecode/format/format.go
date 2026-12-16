@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
@@ -579,6 +580,9 @@ type Formatter struct {
 	// quoted is the token of the plain scalar that origin writes
 	// double-quoted, as quotedScalar reports it.
 	quoted *token.Token
+	// flowEnds holds the token that flowEnd returns for each token that a
+	// walk of flowEnd passed.
+	flowEnds map[*token.Token]*token.Token
 }
 
 // commentLead holds the comments right before a token that follows a
@@ -1521,6 +1525,16 @@ func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 	return f.capCommentIndent(f.afterAlias(text))
 }
 
+// textEnd returns the last character of text that is not a space or a
+// tab. It returns "" when text holds only blanks. unreadLead reads only
+// that character of the text before the lines that it writes. So a caller
+// can pass it in place of a long text.
+func textEnd(text string) string {
+	trimmed := strings.TrimRight(text, " \t")
+	_, size := utf8.DecodeLastRuneInString(trimmed)
+	return trimmed[len(trimmed)-size:]
+}
+
 // claimLead marks the comment lines right before tk, a token that the
 // formatter adds to unread, as lines that unreadLead writes in their place.
 // A node that holds such a line leaves it out of its text, so the line
@@ -1997,7 +2011,7 @@ func (f *Formatter) splitHead(g *ast.CommentGroupNode, tk *token.Token) (*ast.Co
 // so headLineComment writes the comment of that key.
 func (f *Formatter) headLineComment(tk *token.Token) string {
 	cm := f.unheldLineComment(tk)
-	if cm == nil || !f.existsComment || f.dropped[tk] == cm || endsFlowSequenceEntry(tk) {
+	if cm == nil || !f.existsComment || f.dropped[tk] == cm || f.endsFlowSequenceEntry(tk) {
 		return ""
 	}
 	if !f.written[cm] {
@@ -2213,7 +2227,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			value = after + f.origin(null.Token)
 		}
 		if (customStringNull(explicit.Value) || f.directiveNull(explicit.Value)) && isImplicitNull(n.Value) &&
-			strings.TrimSpace(value) == "" && inFlowSequence(explicit.Start) {
+			strings.TrimSpace(value) == "" && f.inFlowSequence(explicit.Start) {
 			// niceyaml: in a flow sequence, go-yaml reads the colon after
 			// the `""` of such a key as the value of the pair when no
 			// value follows the colon, as in "[? !!int \"\"\n  :]". The
@@ -3339,7 +3353,7 @@ func (f *Formatter) droppedLineComment(n *ast.MappingValueNode) (*token.Token, *
 // the value.
 func (f *Formatter) commentAboveValue(n *ast.MappingValueNode) bool {
 	end := lastValueToken(n.Value)
-	return end != nil && !inFlowSequence(n.Start) && len(f.commentsBefore(n.Value, end, false)) > 0
+	return end != nil && !f.inFlowSequence(n.Start) && len(f.commentsBefore(n.Value, end, false)) > 0
 }
 
 // unheldLineComment returns the comment after end on the line of end, when
@@ -3768,7 +3782,7 @@ func groupedTag(tag *ast.TagNode) bool {
 // reads the key as "".
 func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
 	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) ||
-		f.directiveNull(key.Value) || stringNull(key.Value) || inFlowCollection(key.Start) {
+		f.directiveNull(key.Value) || stringNull(key.Value) || f.inFlowCollection(key.Start) {
 		return false
 	}
 	pos := key.Start.Position
@@ -3790,14 +3804,14 @@ func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
 
 // inFlowCollection reports whether tk stands inside a flow collection of
 // the document, as flowEnd finds it.
-func inFlowCollection(tk *token.Token) bool {
-	return flowEnd(tk) != nil
+func (f *Formatter) inFlowCollection(tk *token.Token) bool {
+	return f.flowEnd(tk) != nil
 }
 
 // inFlowSequence reports whether the innermost flow collection that holds
 // tk, as flowEnd finds it, is a flow sequence.
-func inFlowSequence(tk *token.Token) bool {
-	end := flowEnd(tk)
+func (f *Formatter) inFlowSequence(tk *token.Token) bool {
+	end := f.flowEnd(tk)
 	return end != nil && end.Type == token.SequenceEndType
 }
 
@@ -3806,12 +3820,12 @@ func inFlowSequence(tk *token.Token) bool {
 // the "]" of the sequence or a "," in the sequence, as inFlowSequence
 // finds it. Such a tk can close a flow collection of its own, as the "}"
 // of "[{k: 1}]" does.
-func endsFlowSequenceEntry(tk *token.Token) bool {
+func (f *Formatter) endsFlowSequenceEntry(tk *token.Token) bool {
 	next := tokenAfter(tk)
 	if next == nil {
 		return false
 	}
-	return next.Type == token.SequenceEndType || next.Type == token.CollectEntryType && inFlowSequence(next)
+	return next.Type == token.SequenceEndType || next.Type == token.CollectEntryType && f.inFlowSequence(next)
 }
 
 // flowEnd returns the token that closes the innermost flow collection of
@@ -3826,24 +3840,60 @@ func endsFlowSequenceEntry(tk *token.Token) bool {
 // tokens of a stream run on into its later documents, so the walk stops
 // at the "---" or "..." that ends the document of tk. A stray "]" of a
 // later document then leaves the tokens before it outside any collection.
-func flowEnd(tk *token.Token) *token.Token {
+//
+// niceyaml: flowEnd keeps the result for each token that its walk passes,
+// and a later call for such a token reads the kept result. The walk for
+// each of those tokens ends where the walk for tk ends, or before it. So
+// the formatter walks the entries of a flow sequence once, and not once
+// for each entry.
+func (f *Formatter) flowEnd(tk *token.Token) *token.Token {
+	if end, ok := f.flowEnds[tk]; ok {
+		return end
+	}
+	var walked []*token.Token
 	depth := 0
+walk:
 	for p := tk; p != nil; p = p.Next {
 		switch p.Type {
 		case token.DocumentHeaderType, token.DocumentEndType:
 			if p != tk {
-				return nil
+				break walk
 			}
 		case token.SequenceStartType, token.MappingStartType:
 			depth++
 		case token.SequenceEndType, token.MappingEndType:
 			if depth == 0 {
-				return p
+				walked = append(walked, p)
+				break walk
 			}
 			depth--
 		}
+		walked = append(walked, p)
 	}
-	return nil
+	if f.flowEnds == nil {
+		f.flowEnds = make(map[*token.Token]*token.Token)
+	}
+	// open holds the closing brackets after the token that the walk reads,
+	// which no opening bracket after that token pairs with. The last of
+	// them is the nearest, and it closes the collection of the token.
+	var open []*token.Token
+	for i := len(walked) - 1; i >= 0; i-- {
+		p := walked[i]
+		switch p.Type {
+		case token.SequenceEndType, token.MappingEndType:
+			open = append(open, p)
+		case token.SequenceStartType, token.MappingStartType:
+			if len(open) > 0 {
+				open = open[:len(open)-1]
+			}
+		}
+		var end *token.Token
+		if len(open) > 0 {
+			end = open[len(open)-1]
+		}
+		f.flowEnds[p] = end
+	}
+	return f.flowEnds[tk]
 }
 
 // endsWithProp reports whether the text of key, an explicit key, ends
@@ -3991,7 +4041,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 	}
 	if end < 0 {
 		after := line[colon:] + below
-		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !inFlowCollection(explicit.Start) {
+		if isImplicitNull(n.Value) && !endsLine(strings.TrimRight(after, " \t")) && !f.inFlowCollection(explicit.Start) {
 			after += f.lineAfter(keyEnd(explicit))
 		}
 		return text + "\n" + line[:colon], after
@@ -7376,18 +7426,25 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 	// of a line comment. A "}" there starts its line at column 0, outside
 	// the block node that holds the flow sequence.
 	closePair := false
+	// niceyaml: the text of each entry goes to the end of a builder. So the
+	// formatter does not copy the text that it wrote before the entry. The
+	// entry of a flow sequence reads only the end of that text, as textEnd
+	// gives it.
+	var b strings.Builder
+	b.WriteString(ret)
 	for _, entry := range n.Entries {
 		if n.IsFlowStyle {
-			text := f.formatFlowSequenceEntry(ret, entry)
+			text := f.formatFlowSequenceEntry(textEnd(b.String()), entry)
 			if closePair {
 				text = beforeContent(text, "}")
 			}
 			closePair, f.openPair = f.openPair, false
-			ret += text
+			b.WriteString(text)
 		} else {
-			ret += f.formatNode(entry)
+			b.WriteString(f.formatNode(entry))
 		}
 	}
+	ret = b.String()
 	if n.IsFlowStyle {
 		var end string
 		if comma := trailingComma(n.End); comma != nil {
@@ -7525,8 +7582,8 @@ func (f *Formatter) formatSequenceEntry(n *ast.SequenceEntryNode) string {
 
 // formatFlowSequenceEntry writes n, an entry of a flow sequence, as
 // formatSequenceEntry does. It writes the value of n with
-// formatCommentsFirst. Before is the text that the formatter wrote before
-// n.
+// formatCommentsFirst. Before is the end of the text that the formatter
+// wrote before n, as textEnd gives it.
 //
 // The parser gives the comment lines above the value of n to the value as
 // its head comment, as in "[\n# c\n2 # d\n]". That comment takes the
@@ -7553,7 +7610,7 @@ func (f *Formatter) formatFlowSequenceEntry(before string, n *ast.SequenceEntryN
 		f.formatCommentsFirst(n.Value, getFirstToken(n.Value))
 	end := entryValueToken(n.Value)
 	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
-		(endsFlowSequenceEntry(end) || !f.written[cm]) {
+		(f.endsFlowSequenceEntry(end) || !f.written[cm]) {
 		if !f.written[cm] {
 			f.spend(cm)
 		}
