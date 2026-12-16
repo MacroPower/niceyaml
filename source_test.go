@@ -1676,6 +1676,21 @@ func TestSource_File_FlowValueOfExplicitKey(t *testing.T) {
 			want:  "- ? b: # c\n      [1]\n",
 			read:  []any{map[string]any{"map[b:[1]]": nil}},
 		},
+		// The printer moves a block sequence key right. A value right of
+		// the key node in the input can then stand at the printed node of
+		// the key. On a line of its own, that value does not read back. So
+		// the printer writes it on the line of the ":" and drops the
+		// comment.
+		"line comment after the colon with the value at the printed node of a block sequence key": {
+			input: "? - a\n: # c\n      [1]\n",
+			want:  "?   - a: [1]\n",
+			read:  map[string]any{"[map[a:[1]]]": nil},
+		},
+		"line comment after the colon with the value at the printed node of a nested block sequence key": {
+			input: "? - - a\n: # c\n        [1]\n",
+			want:  "?   - - a: [1]\n",
+			read:  map[string]any{"[[map[a:[1]]]]": nil},
+		},
 		// The printer writes the ":" of the outer key after the value of
 		// the inner key, so the inner value stays on a line of its own.
 		"explicit key inside the node of an explicit key": {

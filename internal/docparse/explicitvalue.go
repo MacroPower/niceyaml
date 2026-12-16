@@ -35,6 +35,12 @@ import (
 // ":", the printer drops the comment. The tree of
 // "? A\n: # c\n    [1]\n" prints "? A: # c\n    [1]\n".
 //
+// The check uses the printed node, not the node in the input, because
+// the printer moves a block sequence key right. The tree of
+// "? - A\n: # c\n      [1]\n" prints "?   - A: [1]\n" and drops the
+// comment. On a line of its own, the value stands at the printed column
+// of A, and a Source refuses the text "?   - A: # c\n      [1]\n".
+//
 // The pairs inside the node of an explicit key keep their levels too. The
 // printer writes the ":" of the outer key after the inner value. With the
 // inner value on the line of the inner ":", the tree of
