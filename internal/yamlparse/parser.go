@@ -66,6 +66,12 @@ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
 		before, after = tokens[0].Prev, tokens[len(tokens)-1].Next
 	}
 	f, err := parseTokens(tokens, mode, opts)
+	// niceyaml: after each parse of a part of a longer stream,
+	// keepStreamLinks links tokens to each other and to the tokens around
+	// them in the stream, past each inserted token. The inserted tokens
+	// then stay out of the snippet of an error in another part of the
+	// stream.
+	keepStreamLinks(tokens, before, after)
 	if err != nil {
 		skipInsertedTokens(tokens, before, after, err)
 		bareBlankLines(err)

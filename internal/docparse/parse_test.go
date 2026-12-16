@@ -2304,6 +2304,82 @@ func TestParse_Index(t *testing.T) {
 	}
 }
 
+func TestParse_ErrorSnippetAfterEmptyNode(t *testing.T) {
+	t.Parallel()
+
+	// Parse parses the stream run by run, and the parser inserts a null
+	// into a run that holds an empty key or value, as for "a:". The snippet
+	// of the error of another run walks into that run. It stopped at the
+	// null, showed " null", and left out lines of the input.
+	tcs := map[string]struct {
+		input string
+		// The text of the error of the failed run.
+		want string
+	}{
+		"empty value before a document": {
+			input: stringtest.LinesLF("a:", "---", "b: ["),
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | ---\n>  3 | b: [\n          ^\n",
+		},
+		"empty value between documents": {
+			input: stringtest.LinesLF("a: 1", "---", "b:", "---", "c: ["),
+			want: "[5:4] sequence end token ']' not found\n" +
+				"   2 | ---\n   3 | b:\n   4 | ---\n>  5 | c: [\n          ^\n",
+		},
+		"empty value in a sequence before a document": {
+			input: stringtest.LinesLF("- a:", "---", "b: c: d"),
+			want: "[3:4] mapping value is not allowed in this context\n" +
+				"   1 | - a:\n   2 | ---\n>  3 | b: c: d\n          ^\n",
+		},
+		"empty value before a document end": {
+			input: stringtest.LinesLF("a:", "...", "b: ["),
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | ...\n>  3 | b: [\n          ^\n",
+		},
+		"empty value before a comment": {
+			input: stringtest.LinesLF("a:", "# c", "---", "b: ["),
+			want: "[4:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | # c\n   3 | ---\n>  4 | b: [\n          ^\n",
+		},
+		"empty value before another key": {
+			input: stringtest.LinesLF("a:", "b: 1", "---", "c: ["),
+			want: "[4:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | b: 1\n   3 | ---\n>  4 | c: [\n          ^\n",
+		},
+		"empty value at the end of the stream": {
+			input: stringtest.LinesLF("a: [", "---", "b:"),
+			want: "[1:4] sequence end token ']' not found\n" +
+				">  1 | a: [\n          ^\n   2 | ---\n   3 | b:\n   4 | ",
+		},
+		"empty key between documents": {
+			input: stringtest.LinesLF("a: 1", "---", ": b", "---", "c: ["),
+			want: "[5:4] sequence end token ']' not found\n" +
+				"   2 | ---\n   3 | : b\n   4 | ---\n>  5 | c: [\n          ^\n",
+		},
+		"empty key after a document end": {
+			input: stringtest.LinesLF("a: 1", "...", ": b", "---", "c: ["),
+			want: "[5:4] sequence end token ']' not found\n" +
+				"   2 | ...\n   3 | : b\n   4 | ---\n>  5 | c: [\n          ^\n",
+		},
+		"empty key at the start of the stream": {
+			input: stringtest.LinesLF(": a", "---", "b: ["),
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | : a\n   2 | ---\n>  3 | b: [\n          ^\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			require.Len(t, r.Failures, 1)
+			assert.Equal(t, tc.want, r.Failures[0].Err.Error())
+		})
+	}
+}
+
 func TestParse_Panic(t *testing.T) {
 	t.Parallel()
 

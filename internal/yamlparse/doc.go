@@ -233,12 +233,14 @@
 //     input. So go-yaml's ParseBytes shows "3 |  null" above "4 |     b: 1" for
 //     "a:\n  - b: \n  - b: \n    b: 1", and "1 | [a: null" for "[a: \n".
 //     After a failed parse, the copy links the tokens of the snippet past
-//     the inserted tokens. It does not repair a token that an earlier
-//     Parse of the tokens around the tokens of the call inserted. Take the
+//     the inserted tokens. After each parse of a part of a longer stream,
+//     the copy links the tokens of the call to each other and to the
+//     tokens around them in the stream, past each inserted token. Take the
 //     run "a:" before a document header and the run "b: [" after it. The
-//     package internal/docparse parses "a:" first, so the snippet of the
-//     error in "b: [" shows "1 | a: null" and leaves out the line of the
-//     error.
+//     package internal/docparse parses "a:" first, and the parser appends
+//     a null to it. The snippet of the error in "b: [" shows the three
+//     lines of the input. Go-yaml shows "1 | a: null" and leaves out the
+//     line of the error.
 //   - [ParseBytes] places an error at a fault inside a quoted scalar, a
 //     tag, or another token at the start of that token, as Parse does.
 //     Go-yaml's lexer places it at the rune of the fault. So ParseBytes

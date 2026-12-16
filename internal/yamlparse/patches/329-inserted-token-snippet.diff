@@ -1,6 +1,6 @@
 --- a/parser.go
 +++ b/parser.go
-@@ -48,8 +48,21 @@
+@@ -48,8 +48,27 @@
  	// "\t\na\n: 1". The snippet of the error shows that tab line with
  	// the number of the line of the token. bareBlankLines gives the error
  	// clones of the tokens without the tabs of those lines.
@@ -17,6 +17,12 @@
 +		before, after = tokens[0].Prev, tokens[len(tokens)-1].Next
 +	}
  	f, err := parseTokens(tokens, mode, opts)
++	// niceyaml: after each parse of a part of a longer stream,
++	// keepStreamLinks links tokens to each other and to the tokens around
++	// them in the stream, past each inserted token. The inserted tokens
++	// then stay out of the snippet of an error in another part of the
++	// stream.
++	keepStreamLinks(tokens, before, after)
  	if err != nil {
 +		skipInsertedTokens(tokens, before, after, err)
  		bareBlankLines(err)

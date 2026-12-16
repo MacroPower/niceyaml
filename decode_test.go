@@ -37382,6 +37382,43 @@ func TestDocument_Decode_TextOfNullAfterLastItem(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_TextAfterImplicitNullOfEarlierDocument(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the text of its node in a document after
+	// a document that ends in an empty value. The text matches the text of
+	// the same document alone.
+	tcs := map[string]struct {
+		input string
+		doc   int
+		want  rawString
+	}{
+		"mapping after an empty value": {
+			input: "a:\n---\nx:\n  b: 1\n",
+			doc:   1,
+			want:  "b: 1\n",
+		},
+		"nested mapping between empty values": {
+			input: "y:\n---\nx:\n  a:\n  b:\n    c: 1\n---\nz:\n",
+			doc:   1,
+			want:  "a:\nb:\n  c: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			docs := niceyaml.NewSourceFromString(tc.input).Documents()
+			require.Greater(t, len(docs), tc.doc)
+
+			got, err := docs[tc.doc].Decode[map[string]rawString](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got["x"])
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfCommentAfterLaterDash(t *testing.T) {
 	t.Parallel()
 

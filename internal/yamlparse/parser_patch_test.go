@@ -26687,36 +26687,85 @@ func TestParse_InsertedTokenInErrorSnippetOfRun(t *testing.T) {
 	t.Parallel()
 
 	// The package internal/docparse parses each run of documents of a
-	// stream as a part of the tokens of the stream. The tokens around the
-	// run are not tokens that the parser inserts. So the snippet of an
-	// error in the run shows the lines of the documents around it, and the
-	// links between the run and those tokens stay as they were. Each case
-	// parses only the run of the error. An earlier parse of the run before
-	// can leave an inserted null there, and the snippet then stops at it.
+	// stream as a part of the tokens of the stream, one run after another.
+	// The tokens around a run are not tokens that the parser inserts. So
+	// the snippet of an error in one run shows the lines of the runs
+	// around it, and the links between neighboring tokens of the stream
+	// stay as they were. The parser inserts a null into a run that holds
+	// an empty key or value, as for "a:". The snippet of an error in
+	// another run stopped at that null, showed " null", and left out lines
+	// of the input.
 	tcs := map[string]struct {
-		input string
-		// The text of the error.
+		// The text of each run, in the order of the stream. Each run
+		// starts on a new line.
+		runs []string
+		// The text of the error of the one run that does not parse.
 		want string
-		// Whether the run ends before the document header. Otherwise it
-		// starts at the header.
-		before bool
 	}{
 		"unclosed flow sequence before a document": {
-			input:  "a: [\n---\nb: 1\nc: 2\n",
-			before: true,
+			runs: []string{"a: [\n", "---\nb: 1\nc: 2\n"},
 			want: "[1:4] sequence end token ']' not found\n" +
 				">  1 | a: [\n          ^\n   2 | ---\n   3 | b: 1\n   4 | c: 2\n   5 | ",
 		},
 		"bad indent before a document": {
-			input:  "a: 1\n  b: 2\n---\nc: 3\n",
-			before: true,
+			runs: []string{"a: 1\n  b: 2\n", "---\nc: 3\n"},
 			want: "[1:4] mapping value is not allowed in this context\n" +
 				">  1 | a: 1\n   2 |   b: 2\n          ^\n   3 | ---\n   4 | c: 3\n   5 | ",
 		},
 		"unclosed flow sequence after a document": {
-			input: "a\n---\nb: [\n",
+			runs: []string{"a\n", "---\nb: [\n"},
 			want: "[3:4] sequence end token ']' not found\n" +
 				"   1 | a\n   2 | ---\n>  3 | b: [\n          ^\n",
+		},
+		"empty value before a document": {
+			runs: []string{"a:\n", "---\nb: [\n"},
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | ---\n>  3 | b: [\n          ^\n",
+		},
+		"empty value in a sequence before a document": {
+			runs: []string{"- a:\n", "---\nb: c: d\n"},
+			want: "[3:4] mapping value is not allowed in this context\n" +
+				"   1 | - a:\n   2 | ---\n>  3 | b: c: d\n          ^\n",
+		},
+		"empty value before a document end": {
+			runs: []string{"a:\n...\n", "b: [\n"},
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | ...\n>  3 | b: [\n          ^\n",
+		},
+		"empty value before a comment": {
+			runs: []string{"a:\n# c\n", "---\nb: [\n"},
+			want: "[4:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | # c\n   3 | ---\n>  4 | b: [\n          ^\n",
+		},
+		"empty value before another key": {
+			runs: []string{"a:\nb: 1\n", "---\nc: [\n"},
+			want: "[4:4] sequence end token ']' not found\n" +
+				"   1 | a:\n   2 | b: 1\n   3 | ---\n>  4 | c: [\n          ^\n",
+		},
+		"empty value at the end of the stream": {
+			runs: []string{"a: [\n", "---\nb:\n"},
+			want: "[1:4] sequence end token ']' not found\n" +
+				">  1 | a: [\n          ^\n   2 | ---\n   3 | b:\n   4 | ",
+		},
+		"empty key between documents": {
+			runs: []string{"a: 1\n", "---\n: b\n", "---\nc: [\n"},
+			want: "[5:4] sequence end token ']' not found\n" +
+				"   2 | ---\n   3 | : b\n   4 | ---\n>  5 | c: [\n          ^\n",
+		},
+		"empty key after a document end": {
+			runs: []string{"a: 1\n...\n", ": b\n", "---\nc: [\n"},
+			want: "[5:4] sequence end token ']' not found\n" +
+				"   2 | ...\n   3 | : b\n   4 | ---\n>  5 | c: [\n          ^\n",
+		},
+		"empty key at the start of the stream": {
+			runs: []string{": a\n", "---\nb: [\n"},
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | : a\n   2 | ---\n>  3 | b: [\n          ^\n",
+		},
+		"empty explicit key at the start of the stream": {
+			runs: []string{"? \n", "---\nb: [\n"},
+			want: "[3:4] sequence end token ']' not found\n" +
+				"   1 | ? \n   2 | ---\n>  3 | b: [\n          ^\n",
 		},
 	}
 
@@ -26730,22 +26779,42 @@ func TestParse_InsertedTokenInErrorSnippetOfRun(t *testing.T) {
 			t.Run(name+" "+modeName, func(t *testing.T) {
 				t.Parallel()
 
-				tks := yamlscan.Tokenize(tc.input)
-				header := slices.IndexFunc(tks, func(tk *token.Token) bool {
-					return tk.Type == token.DocumentHeaderType
-				})
-				require.Positive(t, header)
+				tks := yamlscan.Tokenize(strings.Join(tc.runs, ""))
 
-				run := tks[header:]
-				if tc.before {
-					run = tks[:header]
+				// Each run starts at the first token on a line below the
+				// lines of the runs before it.
+				var cuts []int
+
+				lines := 0
+				for _, run := range tc.runs[:len(tc.runs)-1] {
+					lines += strings.Count(run, "\n")
+					cut := slices.IndexFunc(tks, func(tk *token.Token) bool {
+						return tk.Position.Line > lines
+					})
+					require.Positive(t, cut)
+
+					cuts = append(cuts, cut)
 				}
 
-				_, err := yamlparse.Parse(run, mode)
-				require.Error(t, err)
-				assert.Equal(t, tc.want, err.Error())
-				assert.Same(t, tks[header], tks[header-1].Next)
-				assert.Same(t, tks[header-1], tks[header].Prev)
+				var errs []error
+
+				start := 0
+				for _, end := range append(cuts, len(tks)) {
+					_, err := yamlparse.Parse(tks[start:end], mode)
+					if err != nil {
+						errs = append(errs, err)
+					}
+
+					start = end
+				}
+
+				require.Len(t, errs, 1)
+				assert.Equal(t, tc.want, errs[0].Error())
+
+				for _, cut := range cuts {
+					assert.Same(t, tks[cut], tks[cut-1].Next)
+					assert.Same(t, tks[cut-1], tks[cut].Prev)
+				}
 			})
 		}
 	}

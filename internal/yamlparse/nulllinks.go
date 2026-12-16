@@ -6,6 +6,59 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
 )
 
+// keepStreamLinks links the tokens of tks to each other and to before and
+// after, the tokens around tks in the stream of the caller, past each
+// token that the parse inserted. The parser can append a null at the end
+// of tks, as for the empty value of "a:", and make it the Next of the last
+// token. It can insert a null before the first token, as for the empty key
+// of ": a", and make it the Prev of that token. It can also insert a null
+// between two tokens of tks, as for "a:\nb: 1". The parse leaves those
+// links in the stream, whether it fails or not.
+//
+// The package internal/docparse parses a stream run by run. Take a stream
+// of the line "a:", a document header, and the line "b: [". The run "a:"
+// parses first, and the parser appends a null to it. The snippet of the
+// error in "b: [" walks back into "a:" and then forward from there. So it
+// stopped at that null. It showed "1 | a: null" and left out the line of
+// the error. KeepStreamLinks makes the header the Next of "a:" again, so
+// the snippet shows the lines of the input. The decoder reads the text of
+// a node in a later document through the same links. That text then holds
+// the lines of the node, such as "b: 1" for the value of x in the document
+// "x:\n  b: 1" after the document "a:".
+//
+// KeepStreamLinks links a token to the token after it in tks only when
+// one of the two still points at the other. The other link then points at
+// a token that tks does not hold.
+//
+// KeepStreamLinks changes the links only when tks is a part of a longer
+// stream, where before or after is not nil. At an end of the stream, it
+// gives the first token a nil Prev or the last token a nil Next. It keeps
+// the links of a parse of the whole stream as go-yaml leaves them.
+func keepStreamLinks(tks token.Tokens, before, after *token.Token) {
+	if len(tks) == 0 || before == nil && after == nil {
+		return
+	}
+
+	tks[0].Prev = before
+	tks[len(tks)-1].Next = after
+
+	in := make(map[*token.Token]bool, len(tks))
+	for _, tk := range tks {
+		in[tk] = true
+	}
+
+	for i := range len(tks) - 1 {
+		tk, next := tks[i], tks[i+1]
+		if tk.Next != nil && !in[tk.Next] && next.Prev == tk {
+			tk.Next = next
+		}
+
+		if next.Prev != nil && !in[next.Prev] && tk.Next == next {
+			next.Prev = tk
+		}
+	}
+}
+
 // skipInsertedTokens links the tokens that the snippet of the syntax error
 // of err shows past each token that the parser inserts as it reads tks.
 // The snippet then shows the lines of the input around each such token.
@@ -19,13 +72,9 @@ import (
 // They stand in the input, so skipInsertedTokens does not take them as
 // inserted tokens.
 //
-// SkipInsertedTokens repairs only the links of the tokens of tks. An
-// earlier parse of the tokens before tks can leave an inserted token
-// there. Take a stream of the line "a:", a document header, and the line
-// "b: [". The package internal/docparse parses the run "a:" first, and
-// the parser appends a null to that run. The snippet of the error in
-// "b: [" walks back into "a:" and then forward from there. So it stops at
-// that null. It shows "1 | a: null" and leaves out the line of the error.
+// SkipInsertedTokens repairs only the links of the tokens of tks.
+// [keepStreamLinks] links the tokens of an earlier parse of a part of the
+// stream past the tokens that the earlier parse inserted.
 //
 // The parser inserts the implicit null of an empty node, as for the empty
 // value of "- a: # c\n  b". It also inserts the value of a tag without
