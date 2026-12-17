@@ -45,6 +45,8 @@ type docState struct {
 	// rewrite deletes, and the warnings of the values.
 	removedValues []edit.Removal
 	removed       []error
+	// The edits up to the written version that a plan ran or left out.
+	edits []PlanEdit
 	// The warnings that strict mode leaves warnings.
 	lenient []error
 	// The warnings of the checks, in check order.

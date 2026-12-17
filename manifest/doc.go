@@ -61,10 +61,13 @@
 // [go.jacobcolvin.com/niceyaml/edit.Doc.Apply], which calls the Func once
 // for each place that the path selects, in document order. Each call gets
 // a node that reads the value there and changes the document. Each call
-// sees the changes of the calls before it. A document that moves into the
-// next version gets the type fields of that version, so an edit never
-// writes them. An error from an edit fails the document, and a panic in an
-// edit fails it with a [niceyaml.PanicError].
+// sees the changes of the calls before it. A call can also give the edit
+// a title and a reason for the user, with
+// [go.jacobcolvin.com/niceyaml/edit.Node.SetEditTitle] and
+// [go.jacobcolvin.com/niceyaml/edit.Node.SetEditReason]. A document
+// that moves into the next version gets the type fields of that version,
+// so an edit never writes them. An error from an edit fails the document,
+// and a panic in an edit fails it with a [niceyaml.PanicError].
 //
 // The edits change a subset of YAML, as the Supported YAML section of the
 // edit package lists it. A document that migrates fails with an error that
@@ -202,6 +205,21 @@
 //			report.Add(f.Source().Name(), d.Kind, d.Name, d.From, d.To)
 //		}
 //	}
+//
+// A program that reviews a rewrite with its user reads [Plan.Edits]. It
+// holds each edit of the rewrite with the text of its document before and
+// after the edit, and each call of the edit that changed that text. It
+// also holds the title and the reason that the calls of the edit gave it.
+// The program passes the edits that the user turns down to [WithSkips],
+// and it plans again:
+//
+//	plan, err := config.Registry.PlanMigration(ctx, input.Path(dir),
+//		manifest.WithSkips(manifest.Skip{File: e.File, Document: e.Document, Edit: e.ID}))
+//
+// The plan without those edits still runs every check of a load, and
+// [Plan.Apply] still writes each file atomically. A document that needs an
+// edit that the plan left out fails its check and blocks its file. The
+// yamlmigrate bubble of the bubbles module is such a review.
 //
 // By default, Apply writes each file with [WriteAtomic]. It writes each
 // file atomically and keeps its mode. On unix systems, it also keeps the

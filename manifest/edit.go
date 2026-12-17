@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/edit"
@@ -44,12 +45,7 @@ func (d *docState) migrate(ctx context.Context) bool {
 
 	reg := d.l.reg
 
-	ed, err := edit.New(d.doc,
-		edit.WithAppName(reg.app()),
-		edit.WithProtected(reg.typeFields()...),
-		edit.WithTypeRules(reg.cfg.typeRules...),
-		edit.WithMarshalers(reg.cfg.marshalers...),
-	)
+	ed, err := d.editor(d.doc)
 	if err != nil {
 		d.fail(err)
 
@@ -92,29 +88,86 @@ func (d *docState) migrate(ctx context.Context) bool {
 	return true
 }
 
+// editor returns a [edit.Doc] that edits doc with the rules of the
+// registry.
+func (d *docState) editor(doc *niceyaml.Node) (*edit.Doc, error) {
+	reg := d.l.reg
+
+	//nolint:wrapcheck // The caller reports the error as the problem of the document.
+	return edit.New(doc,
+		edit.WithAppName(reg.app()),
+		edit.WithProtected(reg.typeFields()...),
+		edit.WithTypeRules(reg.cfg.typeRules...),
+		edit.WithMarshalers(reg.cfg.marshalers...),
+	)
+}
+
 // runEdits runs the edits of v on ed, each as one [edit.Doc.Apply], and
 // reports whether each passed.
 func (d *docState) runEdits(ctx context.Context, ed *edit.Doc, v *versionEntry) bool {
 	label := edit.WithLabel(d.l.reg.label(v))
 
+	// A plan reports each edit that a rewrite writes, with the text of the
+	// document around it. A load does not keep them.
+	reports := d.l.cfg.plan && v.index <= d.route.kind.written.index
+
 	for i, s := range v.cfg.edits {
 		id := EditID{Kind: v.kind.kind.name, Version: v.cfg.name, Edit: i + 1}
+		skip := d.l.cfg.skips[skipKey{file: d.f.name, id: id, document: d.index}]
 
-		err := ed.Apply(ctx, s.path, func(ctx context.Context, n *edit.Node) error {
-			d.l.countCall(id)
+		if !d.l.cfg.plan {
+			skip = skipped{}
+		}
 
-			warnings := niceyaml.NewWarnings()
+		rep := PlanEdit{
+			Path:     s.path,
+			File:     d.f.name,
+			Document: d.index,
+			ID:       id,
+			Skipped:  skip.whole,
+			Without:  slices.Clone(skip.places),
+		}
 
-			err := callEdit(isolate(ctx, warnings), id, s.fn, n)
+		if reports {
+			rep.Before = ed.Text()
+		}
 
-			d.warn(warnings.Err())
+		if !skip.whole {
+			err := ed.Apply(ctx, s.path, func(ctx context.Context, n *edit.Node) error {
+				d.l.countCall(id)
 
-			return err
-		}, label)
-		if err != nil {
-			d.fail(err)
+				warnings := niceyaml.NewWarnings()
 
-			return false
+				err := callEdit(isolate(ctx, warnings), id, s.fn, n)
+
+				d.warn(warnings.Err())
+
+				return err
+			}, label, edit.WithoutPlaces(skip.places...))
+
+			// The record of an Apply that fails holds its problem, and
+			// the title that its calls gave the edit.
+			if reports {
+				rep.Applied = ed.LastApply()
+			}
+
+			if err != nil {
+				// An edit that fails leaves the document as it found it,
+				// and the plan reports the edit with its problem.
+				if reports {
+					rep.After = rep.Before
+					d.edits = append(d.edits, rep)
+				}
+
+				d.fail(err)
+
+				return false
+			}
+		}
+
+		if reports {
+			rep.After = ed.Text()
+			d.edits = append(d.edits, rep)
 		}
 	}
 

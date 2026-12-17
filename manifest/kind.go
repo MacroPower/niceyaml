@@ -279,6 +279,25 @@ type versionEdit struct {
 // not hold a `~`. The Versions section of the package documentation
 // describes the calls.
 //
+// Fn names the edit and says why the version makes it, for a program that
+// reviews a rewrite with its user. [edit.Node.SetEditTitle] and
+// [edit.Node.SetEditReason] take both from the node of a call, so they can
+// name what the document holds:
+//
+//	manifest.Migrate(spec.Child("cost"), func(_ context.Context, n *edit.Node) error {
+//		n.SetEditTitle("Rename cost to price")
+//		n.SetEditReason("v1 reads the price of each item from price")
+//
+//		return n.SetKey("price")
+//	})
+//
+// The reason of an edit is the reason of each value that the edit removes
+// without a reason of its own, so the warning about the value shows it.
+// [Plan.Edits] returns the title and the reason of each edit that a plan
+// runs. An edit that does not call fn does not have either, so the plan
+// reports an edit that it left out, or whose path did not select a place,
+// without a title.
+//
 // The load protects the type fields with [edit.WithProtected], so an edit
 // cannot change them. A path that selects more than one value, such as `.*`
 // or `..name`, passes over each type field. [NewRegistry] refuses an edit

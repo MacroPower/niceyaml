@@ -22,10 +22,13 @@ import (
 //   - [WithWarningsAsErrors]
 //   - [WithWarningFilter]
 //   - [WithSetChecks]
+//   - [WithSkips]
 type LoadOption func(*loadConfig)
 
 // loadConfig holds the settings that each [LoadOption] configures.
 type loadConfig struct {
+	// The edits and the places that [WithSkips] leaves out of a plan.
+	skips map[skipKey]skipped
 	// The functions of WithWarningFilter, in the order given.
 	filters     []func(*Problem) bool
 	strict      bool
@@ -34,6 +37,66 @@ type loadConfig struct {
 	// version that a removal names. The load reports each file after it
 	// knows whether the plan rewrites the file.
 	plan bool
+}
+
+// skipKey names one edit of one document of a file.
+//
+//nolint:unused // The fields make up the key of a map, which compares them.
+type skipKey struct {
+	file     string
+	id       EditID
+	document int
+}
+
+// skipped is what a plan leaves out of one edit of one document.
+type skipped struct {
+	// The places that the plan leaves out.
+	places []int
+	// Whether the plan leaves out the whole edit.
+	whole bool
+}
+
+// Skip names one edit that a plan leaves out of one document, or places of
+// that edit, as [WithSkips] takes it.
+type Skip struct {
+	// File is the name of the file that holds the document, as
+	// [niceyaml.Source.Name] returns it and as [PlanEdit.File] holds it.
+	File string
+	// Edit names the edit.
+	Edit EditID
+	// Places holds the index of each place of the edit that the plan
+	// leaves out, as [edit.Op.Place] counts the places. A Skip without
+	// places leaves out the whole edit.
+	Places []int
+	// Document is the index of the document among the documents of the
+	// file, from 0, as [PlanEdit.Document] holds it.
+	Document int
+}
+
+// WithSkips is a [LoadOption] that leaves edits, or places of edits, out
+// of the plan of [Registry.PlanMigration]. A program that reviews a
+// migration with its user passes the edits that the user turns down. The
+// plan still moves each document to its written version, and it still
+// runs every check of a load on the result. A document that needs an edit
+// that the plan left out thus fails its check and blocks its file, so
+// [Plan.Apply] never writes a file that a load then rejects.
+//
+// A load ignores the option, because a load reads each file as every edit
+// leaves it.
+func WithSkips(skips ...Skip) LoadOption {
+	return func(c *loadConfig) {
+		if c.skips == nil {
+			c.skips = make(map[skipKey]skipped, len(skips))
+		}
+
+		for _, s := range skips {
+			k := skipKey{file: s.File, id: s.Edit, document: s.Document}
+			was := c.skips[k]
+			was.places = append(was.places, s.Places...)
+			was.whole = was.whole || len(s.Places) == 0
+			c.skips[k] = was
+		}
+	}
 }
 
 // newLoadConfig returns the settings of opts.

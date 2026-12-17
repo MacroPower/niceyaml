@@ -2,6 +2,7 @@ package manifest_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -6935,4 +6936,134 @@ func TestRegistry_Load_EncodingOfEachInput(t *testing.T) {
 			assert.Contains(t, filepath.ToSlash(niceyaml.FormatError(err)), tc.want)
 		})
 	}
+}
+
+func TestWithSkips(t *testing.T) {
+	t.Parallel()
+
+	skip := func(index int, places ...int) manifest.Skip {
+		return manifest.Skip{File: "config/a.yaml", Edit: editID(index), Places: places}
+	}
+
+	tcs := map[string]struct {
+		want string
+		// The title of the edit of the hosts, which the last call names,
+		// or "none" for an edit that does not make a call.
+		title   string
+		skips   []manifest.Skip
+		skipped []bool
+		blocked bool
+	}{
+		"no skip": {
+			want:    "version: \"2\"\nlisten: 80\nhosts: [aa, bb, cc]\n",
+			skipped: []bool{false, false, false, false},
+		},
+		"an edit": {
+			skips:   []manifest.Skip{skip(2)},
+			want:    "version: \"2\"\nlisten: 80\ndebug: true\nhosts: [aa, bb, cc]\n",
+			skipped: []bool{false, true, false, false},
+		},
+		"places of an edit": {
+			skips:   []manifest.Skip{skip(3, 0, 2)},
+			title:   "Double b",
+			want:    "version: \"2\"\nlisten: 80\nhosts: [a, bb, c]\n",
+			skipped: []bool{false, false, false, false},
+		},
+		"places of an edit in two skips": {
+			skips:   []manifest.Skip{skip(3, 0), skip(3, 1)},
+			want:    "version: \"2\"\nlisten: 80\nhosts: [a, b, cc]\n",
+			skipped: []bool{false, false, false, false},
+		},
+		"every place of an edit": {
+			skips:   []manifest.Skip{skip(3, 0, 1, 2)},
+			title:   "none",
+			want:    "version: \"2\"\nlisten: 80\nhosts: [a, b, c]\n",
+			skipped: []bool{false, false, false, false},
+		},
+		"an edit and places of it": {
+			skips:   []manifest.Skip{skip(3, 0), skip(3)},
+			want:    "version: \"2\"\nlisten: 80\nhosts: [a, b, c]\n",
+			skipped: []bool{false, false, true, false},
+		},
+		"an edit that the schema needs": {
+			skips:   []manifest.Skip{skip(1)},
+			skipped: []bool{true, false, false, false},
+			blocked: true,
+		},
+		"another file": {
+			skips:   []manifest.Skip{{File: "config/b.yaml", Edit: editID(1)}},
+			want:    "version: \"2\"\nlisten: 80\nhosts: [aa, bb, cc]\n",
+			skipped: []bool{false, false, false, false},
+		},
+		"another document": {
+			skips:   []manifest.Skip{{File: "config/a.yaml", Document: 1, Edit: editID(1)}},
+			want:    "version: \"2\"\nlisten: 80\nhosts: [aa, bb, cc]\n",
+			skipped: []bool{false, false, false, false},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := manifest.MustNewRegistry(reviewOptions()...)
+			files := configFS(map[string]string{"a.yaml": reviewDoc})
+
+			plan, err := reg.PlanMigration(t.Context(), files, manifest.WithSkips(tc.skips...))
+			require.NotNil(t, plan)
+
+			// A plan reports each edit, also for a file that it blocks.
+			var (
+				skipped []bool
+				titles  []string
+			)
+
+			for _, s := range plan.Edits() {
+				skipped = append(skipped, s.Skipped)
+				titles = append(titles, s.Title)
+			}
+
+			assert.Equal(t, tc.skipped, skipped)
+
+			// The calls of an edit name it. An edit that the plan leaves
+			// out, or whose every place it leaves out, does not make a
+			// call, so it does not have a title.
+			want := []string{"Rename port to listen", "Remove debug", cmp.Or(tc.title, "Double c"), ""}
+			if tc.title == "none" {
+				want[2] = ""
+			}
+
+			for i, left := range tc.skipped {
+				if left {
+					want[i] = ""
+				}
+			}
+
+			assert.Equal(t, want, titles)
+
+			if tc.blocked {
+				require.Error(t, err)
+				assert.Equal(t, []string{"config/a.yaml"}, plan.Blocked())
+				assert.Empty(t, plan.Files())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.want}, afters(plan))
+		})
+	}
+}
+
+func TestWithSkips_Load(t *testing.T) {
+	t.Parallel()
+
+	// A load reads each file as every edit leaves it, so it ignores the
+	// skips.
+	reg := manifest.MustNewRegistry(reviewOptions()...)
+	skip := manifest.WithSkips(manifest.Skip{File: "config/a.yaml", Edit: editID(1)})
+
+	set, err := reg.Load(t.Context(), configFS(map[string]string{"a.yaml": reviewDoc}), skip)
+	require.NoError(t, err)
+	require.NotNil(t, set)
 }

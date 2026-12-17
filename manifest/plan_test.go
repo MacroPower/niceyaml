@@ -1679,3 +1679,166 @@ func configOptions(extra ...manifest.RegistryOption) []manifest.RegistryOption {
 		)),
 	}, extra...)
 }
+
+// reviewOptions returns the options of a registry of one kind, Config,
+// whose documents write a version field alone. Version 2 renames port to
+// listen, removes debug, and doubles each host. Its schema refuses a
+// document that still writes port.
+func reviewOptions() []manifest.RegistryOption {
+	// The edits name themselves, and double takes its title from the host
+	// that it reads.
+	listen := func(_ context.Context, n *edit.Node) error {
+		n.SetEditTitle("Rename port to listen")
+		n.SetEditReason("2 reads the port from listen")
+
+		return n.SetKey("listen")
+	}
+
+	remove := func(_ context.Context, n *edit.Node) error {
+		n.SetEditTitle("Remove " + n.Key())
+		n.SetEditReason("2 logs through the flag")
+
+		return n.Remove()
+	}
+
+	double := func(ctx context.Context, n *edit.Node) error {
+		host, _ := n.Scalar()
+		n.SetEditTitle("Double " + host)
+
+		return n.Set(ctx, host+host)
+	}
+
+	return []manifest.RegistryOption{
+		manifest.WithVersionOnly(paths.Doc().Child("version")),
+		manifest.WithKinds(manifest.NewKind[map[string]any]("Config",
+			manifest.Version("1"),
+			manifest.Version("2",
+				manifest.Schema(schema.Embedded([]byte(`{"not": {"required": ["port"]}}`))),
+				manifest.Migrate(paths.Doc().Child("port"), listen),
+				manifest.Migrate(paths.Doc().Child("debug"), remove),
+				manifest.Migrate(paths.MustParse("$.hosts[*]"), double),
+				manifest.Migrate(paths.Doc().Child("absent"), remove),
+			),
+		)),
+	}
+}
+
+// reviewDoc is a document of version 1 that each edit of [reviewOptions]
+// edits.
+const reviewDoc = "version: \"1\"\nport: 80\ndebug: true\nhosts: [a, b, c]\n"
+
+// editID returns the ID of edit i of version 2 of Config.
+func editID(i int) manifest.EditID {
+	return manifest.EditID{Kind: "Config", Version: "2", Edit: i}
+}
+
+func TestPlan_Edits(t *testing.T) {
+	t.Parallel()
+
+	plan := planOf(t, reviewOptions(), map[string]string{"a.yaml": reviewDoc, "b.yaml": "version: \"2\"\n"})
+	require.NoError(t, plan.Err())
+
+	edits := plan.Edits()
+	require.Len(t, edits, 4)
+
+	// An edit holds the title and the reason that its calls give it. The
+	// last call names the edit, and an edit without a call holds neither.
+	titles := make([]string, 0, len(edits))
+	for _, s := range edits {
+		assert.Equal(t, "config/a.yaml", s.File)
+		assert.Equal(t, 0, s.Document)
+		assert.Equal(t, "Config", s.ID.Kind)
+		assert.False(t, s.Skipped)
+		assert.Empty(t, s.Without)
+
+		titles = append(titles, s.Title+": "+s.Reason)
+	}
+
+	assert.Equal(t, []string{
+		"Rename port to listen: 2 reads the port from listen",
+		"Remove debug: 2 logs through the flag",
+		"Double c: ",
+		": ",
+	}, titles)
+	assert.Equal(t, []manifest.EditID{editID(1), editID(2), editID(3), editID(4)}, []manifest.EditID{
+		edits[0].ID, edits[1].ID, edits[2].ID, edits[3].ID,
+	})
+
+	// Each edit holds the text of the document around it, so the text
+	// after one edit is the text before the next.
+	assert.Equal(t, reviewDoc, edits[0].Before)
+	assert.Equal(t, "version: \"1\"\nlisten: 80\ndebug: true\nhosts: [a, b, c]\n", edits[0].After)
+	assert.Equal(t, edits[0].After, edits[1].Before)
+	assert.Equal(t, edits[1].After, edits[2].Before)
+	assert.Equal(t, "version: \"1\"\nlisten: 80\nhosts: [aa, bb, cc]\n", edits[2].After)
+	assert.Equal(t, edits[2].After, edits[3].After)
+	assert.Empty(t, edits[3].Ops)
+
+	// The Ops of an edit name what its calls did, with the index of each
+	// place. An Op holds the reason of its own call alone.
+	require.Len(t, edits[0].Ops, 1)
+	assert.Equal(t, edit.OpRename, edits[0].Ops[0].Kind)
+	assert.Equal(t, "$.port", edits[0].Ops[0].From.String())
+	assert.Equal(t, "$.listen", edits[0].Ops[0].To.String())
+	assert.Empty(t, edits[0].Ops[0].Reason)
+	assert.Equal(t, "version 2", edits[0].Label)
+
+	// An edit holds each place that its path selected, with the path of
+	// the place before the edit and after it.
+	require.Len(t, edits[0].Places, 1)
+	assert.Equal(t, "$.port", edits[0].Places[0].Before.String())
+	assert.Equal(t, "$.listen", edits[0].Places[0].After.String())
+	require.Len(t, edits[2].Places, 3)
+
+	require.Len(t, edits[2].Ops, 3)
+	assert.Equal(t, 2, edits[2].Ops[2].Place)
+	assert.Equal(t, "$.hosts[*]", edits[2].Path.String())
+
+	// The reason of an edit is the reason of the value that it removes.
+	docs := plan.Files()[0].Documents()
+	require.Len(t, docs, 1)
+	require.Len(t, docs[0].Removals, 1)
+	assert.Equal(t, "2 logs through the flag", docs[0].Removals[0].Reason)
+
+	// The slice belongs to the caller.
+	edits[0].Title = "changed"
+	assert.Equal(t, "Rename port to listen", plan.Edits()[0].Title)
+}
+
+func TestPlan_Edits_Problem(t *testing.T) {
+	t.Parallel()
+
+	// The rename fails on a document that holds the new key already. The
+	// plan reports the edit with its problem, and it does not hold the
+	// edits after it.
+	text := "version: \"1\"\nport: 80\nlisten: 81\ndebug: true\n"
+	reg := manifest.MustNewRegistry(reviewOptions()...)
+
+	plan, err := reg.PlanMigration(t.Context(), configFS(map[string]string{"a.yaml": text}))
+	require.Error(t, err)
+	require.NotNil(t, plan)
+
+	edits := plan.Edits()
+	require.Len(t, edits, 1)
+	require.Error(t, edits[0].Err)
+	assert.Equal(t, "Rename port to listen", edits[0].Title)
+	assert.Equal(t, "2 reads the port from listen", edits[0].Reason)
+	assert.Equal(t, text, edits[0].Before)
+	assert.Equal(t, text, edits[0].After)
+	assert.Empty(t, edits[0].Ops)
+
+	// A plan without the edit runs the edits after it. The schema of the
+	// version still refuses the document, which writes port.
+	plan, err = reg.PlanMigration(t.Context(), configFS(map[string]string{"a.yaml": text}),
+		manifest.WithSkips(manifest.Skip{File: "config/a.yaml", Edit: editID(1)}))
+	require.Error(t, err)
+	require.NotNil(t, plan)
+	require.Len(t, plan.Edits(), 4)
+	require.NoError(t, plan.Edits()[1].Err)
+
+	// An edit that the plan leaves out does not run, so the plan does not
+	// hold its title or its problem.
+	assert.Empty(t, plan.Edits()[0].Title)
+	assert.Empty(t, plan.Edits()[0].Reason)
+	require.NoError(t, plan.Edits()[0].Err)
+}

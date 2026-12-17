@@ -72,6 +72,7 @@ type Plan struct {
 	files    []*PlanFile
 	blocked  []string
 	sources  []*niceyaml.Source
+	edits    []PlanEdit
 	// The rows of the plan, finished, in load order.
 	rows   []*row
 	counts Counts
@@ -173,6 +174,16 @@ func (l *loader) newPlan() *Plan {
 		if f.src != nil {
 			p.sources = append(p.sources, f.src)
 		}
+
+		// A load reads the name of a document after its edits, in the
+		// layout of the current version.
+		for _, d := range f.docs {
+			for i := range d.edits {
+				d.edits[i].Name = d.name
+			}
+
+			p.edits = append(p.edits, d.edits...)
+		}
 	}
 
 	for _, f := range l.files {
@@ -258,6 +269,61 @@ func (p *Plan) Warnings() error {
 // [Registry.PlanMigration] returns.
 func (p *Plan) Err() error {
 	return p.err
+}
+
+// PlanEdit is one edit that a plan ran on one document, or left out of it,
+// as [Plan.Edits] returns it. A program that reviews a migration with its
+// user shows each edit from these facts, and it passes the edits that the
+// user turns down to [WithSkips].
+type PlanEdit struct {
+	// File is the name of the file that holds the document, as
+	// [niceyaml.Source.Name] returns it. The name comes from the input, so
+	// it can hold control characters.
+	File string
+	// Name is the name that the document holds in its [NameField], or
+	// "". The ID holds the kind of the document.
+	Name string
+	// Before is the text of the document before the edit, and After is
+	// its text after the edit. The two are equal for an edit that the plan
+	// left out, for an edit that failed, and for an edit that did not
+	// change the document.
+	Before, After string
+	// ID names the edit.
+	ID EditID
+	// Without holds the places that [WithSkips] left out of the edit.
+	Without []int
+	// Applied is the record of the Apply that ran the edit, as
+	// [edit.Doc.LastApply] returns it. It holds the title and the reason
+	// that the calls of the edit gave it, each place that its path
+	// selected, and each call that changed the document. The paths of
+	// its places and its Ops read the document in Before and in After.
+	// The [edit.Op.Place] of an Op names its place for the Places of a
+	// [Skip].
+	//
+	// An edit that does not make a call cannot name itself, so the record
+	// of an edit that the plan left out holds its Path alone. The Err of
+	// the record is the problem that failed the edit, or nil. An edit
+	// that fails fails its document, so the plan does not hold the edits
+	// after it.
+	edit.Applied
+	// Document is the index of the document among the documents of the
+	// file, from 0.
+	Document int
+	// Skipped reports whether [WithSkips] left out the whole edit.
+	Skipped bool
+}
+
+// Edits returns each edit of the rewrite, in the order that the plan ran
+// them: by file in load order, by document, and then by edit. It holds
+// the edits of each version after the one that a document declares, up to
+// the written version of its kind. A document that fails at an edit holds
+// the edits up to that one, which holds the problem. A document that fails
+// a check after its edits still holds them all, so a review shows the
+// edits of a file that the plan blocks.
+//
+// Every call returns the same edits in a new slice.
+func (p *Plan) Edits() []PlanEdit {
+	return slices.Clone(p.edits)
 }
 
 // EditCalls returns the number of calls of each edit of the registry that

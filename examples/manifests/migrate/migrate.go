@@ -64,7 +64,9 @@ var (
 				// A load warns about each value that an edit removes, and
 				// the reason of the edit becomes a detail of the warning.
 				manifest.Migrate(spec.Child("color"), func(_ context.Context, n *edit.Node) error {
-					return n.Remove(edit.WithReason("the theme sets the menu colors"))
+					n.SetEditReason("the theme sets the menu colors")
+
+					return n.Remove()
 				}),
 			),
 		)),
