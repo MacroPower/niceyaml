@@ -1,0 +1,24 @@
+---
+# Café Yamüll, as the owner wrote it for v1 of the menu board.
+version: 1
+restaurant:
+  name: Café Yamüll
+  stars: 4 # From the 2019 guide.
+  hours:
+    open: "07:00"
+    close: "17:00" # Fika is over by then.
+
+wifi: yamull-guest # Ask at the counter for the password.
+
+menu:
+  breakfast:
+    # Swedish cookies with coffee
+    - item: "Småkakor & Kaffe"
+      cost: "200 kr"
+    - item: Kanelbulle
+      cost: "45 kr" # Bestseller.
+  lunch:
+    - item: Räksmörgås
+      cost: "180 kr"
+    - item: Prinsesstårta
+      cost: "8 EUR" # Priced for the ferry guests.
