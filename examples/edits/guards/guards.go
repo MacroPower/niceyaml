@@ -87,8 +87,8 @@ func main() {
 	// Both drinks read the milk through the alias *oat, so the first call
 	// raises the cost of the milk for every drink. The calls act in order,
 	// so the call for the Latte reads the cost that the first call wrote
-	// and raises it again. A price rise is not a step of v2, so it takes a
-	// label of its own.
+	// and raises it again. A price rise does not belong to the migration
+	// to v2, so it takes a label of its own.
 	err = d.Apply(ctx, drinks, func(ctx context.Context, n *edit.Node) error {
 		cost := n.At(paths.Current().Child("milk", "cost"))
 

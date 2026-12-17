@@ -68,7 +68,7 @@ type Plan struct {
 	l        *loader
 	warnings error
 	err      error
-	calls    map[StepID]int
+	calls    map[EditID]int
 	files    []*PlanFile
 	blocked  []string
 	sources  []*niceyaml.Source
@@ -115,7 +115,7 @@ type PlanDocument struct {
 	// To is the name of the version that the rewrite writes, the written
 	// version of the kind.
 	To string
-	// Removals holds each value that the steps of the rewrite remove from
+	// Removals holds each value that the edits of the rewrite remove from
 	// the document, or nil when they remove none. The Versions section of
 	// the package docs names those values. The path and the range of each
 	// value are in the text of [PlanFile.Source]. [PlanFile.Removals]
@@ -165,7 +165,7 @@ type Counts struct {
 
 // newPlan returns the plan of the files that l checked.
 func (l *loader) newPlan() *Plan {
-	p := &Plan{reg: l.reg, l: l, calls: l.reg.stepIDs()}
+	p := &Plan{reg: l.reg, l: l, calls: l.reg.editIDs()}
 
 	maps.Copy(p.calls, l.calls)
 
@@ -260,11 +260,11 @@ func (p *Plan) Err() error {
 	return p.err
 }
 
-// StepCalls returns the number of calls of each step of the registry that
-// the plan made, with 0 for a step that never ran. A test that plans the
-// files of each release can thus find a step whose path never selects a
+// EditCalls returns the number of calls of each edit of the registry that
+// the plan made, with 0 for an edit that never ran. A test that plans the
+// files of each release can thus find an edit whose path never selects a
 // value.
-func (p *Plan) StepCalls() map[StepID]int {
+func (p *Plan) EditCalls() map[EditID]int {
 	return maps.Clone(p.calls)
 }
 
@@ -278,7 +278,7 @@ func (f *PlanFile) After() string {
 	return f.after
 }
 
-// Removals returns the values that the steps of the rewrite remove from
+// Removals returns the values that the edits of the rewrite remove from
 // the file, or nil when they remove none. The Versions section of the
 // package docs names those values. Removals returns them as a [*LoadError]
 // of the warnings that a load reports for them, bound in the text that the
@@ -307,8 +307,8 @@ func (f *PlanFile) Documents() []PlanDocument {
 // Header returns a line for each document of the file that migrates, as in
 // `config/hours.yaml: Hours "weekday" from cafe.jacobcolvin.com/v1alpha1
 // to cafe.jacobcolvin.com/v1`. An indented row below the line of a
-// document names each value that a step of the rewrite removes, with the
-// reason of its step. When the file holds documents that fail to route,
+// document names each value that an edit of the rewrite removes, with the
+// reason of its edit. When the file holds documents that fail to route,
 // which the rewrite leaves as they are, a last line counts them as not
 // migrated. A document that is up to date does not get a line.
 //
@@ -590,14 +590,14 @@ func (c Counts) text(verb string) string {
 	return strings.Join(parts, ", ")
 }
 
-// stepIDs returns each step of the registry with a count of 0.
-func (r *Registry) stepIDs() map[StepID]int {
-	ids := make(map[StepID]int)
+// editIDs returns each edit of the registry with a count of 0.
+func (r *Registry) editIDs() map[EditID]int {
+	ids := make(map[EditID]int)
 
 	for _, entry := range r.kinds {
 		for _, v := range entry.versions {
-			for i := range v.cfg.steps {
-				ids[StepID{Kind: entry.kind.name, Version: v.cfg.name, Step: i + 1}] = 0
+			for i := range v.cfg.edits {
+				ids[EditID{Kind: entry.kind.name, Version: v.cfg.name, Edit: i + 1}] = 0
 			}
 		}
 	}

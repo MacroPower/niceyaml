@@ -29,7 +29,7 @@ type docState struct {
 	// The document as the user wrote it.
 	doc *niceyaml.Node
 	// The working copy of the document, in the layout of the current
-	// version after the steps ran, or nil. The checks of the document read
+	// version after the edits ran, or nil. The checks of the document read
 	// it. It is doc itself, unless the document migrated or startWork
 	// built a copy.
 	work *niceyaml.Node
@@ -37,11 +37,11 @@ type docState struct {
 	// version with a name that is a non-empty string.
 	name string
 	// The text of the document at the written version, for a document that
-	// declares an older version and passed the steps up to it.
+	// declares an older version and passed the edits up to it.
 	after    string
 	route    route
 	nameRead fieldRead
-	// The values that the steps up to the written version removed, which a
+	// The values that the edits up to the written version removed, which a
 	// rewrite deletes, and the warnings of the values.
 	removedValues []edit.Removal
 	removed       []error
@@ -54,7 +54,7 @@ type docState struct {
 	// The index of the document within its file, and of the file.
 	index int
 	file  int
-	// The number of warnings in warned that the steps up to the written
+	// The number of warnings in warned that the edits up to the written
 	// version produced, which a rewrite clears.
 	earlyWarned int
 	// The bytes [afterStart, afterEnd) of the text of the file that after
@@ -162,9 +162,9 @@ func (d *docState) warn(w error) {
 //
 // A plan sets migrated for a document that it rewrites. The report then
 // leaves out the warnings that the rewrite clears. These are the
-// deprecation of the version, the warnings of the steps up to the written
+// deprecation of the version, the warnings of the edits up to the written
 // version, and the removals. The plan lists the removals with the file.
-// The migrated text stays a migrated text, so the warnings of the steps
+// The migrated text stays a migrated text, so the warnings of the edits
 // after the written version stay.
 func (d *docState) report(migrated bool) {
 	adoption := d.route.adoption

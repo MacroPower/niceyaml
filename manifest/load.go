@@ -238,8 +238,8 @@ type loader struct {
 	// The empty Source that a problem of the whole set binds to, named as
 	// the heading of the load.
 	named *niceyaml.Source
-	// The number of calls of each step that ran.
-	calls map[StepID]int
+	// The number of calls of each edit that ran.
+	calls map[EditID]int
 	// The details of each directory input that did not select a file.
 	empty []string
 	files []*file

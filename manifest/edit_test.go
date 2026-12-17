@@ -57,8 +57,8 @@ type greeted struct {
 }
 
 // drinkOptions returns the options of a registry with one kind, Drink,
-// whose v1 holds the steps of the size example, the color removal, and a
-// step that panics. The written version is v1beta1 when lagging is set,
+// whose v1 holds the edits of the size example, the color removal, and an
+// edit that panics. The written version is v1beta1 when lagging is set,
 // and v1 otherwise.
 func drinkOptions(lagging bool) []manifest.RegistryOption {
 	var mark []manifest.VersionOption
@@ -139,12 +139,12 @@ func shiftOptions() []manifest.RegistryOption {
 }
 
 // seatOptions returns the options of a registry with one kind, Cafe. Each
-// step migrates the spec to the next version after v1, so the first step
+// edit migrates the spec to the next version after v1, so the first edit
 // gives v2.
-func seatOptions(steps ...edit.Func) []manifest.RegistryOption {
+func seatOptions(fns ...edit.Func) []manifest.RegistryOption {
 	versions := []manifest.KindOption{manifest.Version("v1")}
-	for i, step := range steps {
-		versions = append(versions, manifest.Version(fmt.Sprintf("v%d", i+2), manifest.Migrate(spec, step)))
+	for i, fn := range fns {
+		versions = append(versions, manifest.Version(fmt.Sprintf("v%d", i+2), manifest.Migrate(spec, fn)))
 	}
 
 	return []manifest.RegistryOption{
@@ -153,7 +153,7 @@ func seatOptions(steps ...edit.Func) []manifest.RegistryOption {
 	}
 }
 
-// dropMotto is a step that decodes the spec into [seated] and sets it
+// dropMotto is an edit that decodes the spec into [seated] and sets it
 // back, so the Set drops the motto.
 func dropMotto(ctx context.Context, n *edit.Node) error {
 	old, err := n.Decode[seated](ctx)
@@ -164,8 +164,8 @@ func dropMotto(ctx context.Context, n *edit.Node) error {
 	return n.Set(ctx, old)
 }
 
-// keepMotto returns a step that decodes the spec into [greeted], adds
-// seats to its seats, and writes it back. The step writes with Update when
+// keepMotto returns an edit that decodes the spec into [greeted], adds
+// seats to its seats, and writes it back. The edit writes with Update when
 // update is set, and with Set otherwise.
 func keepMotto(seats int, update bool) edit.Func {
 	return func(ctx context.Context, n *edit.Node) error {
@@ -184,17 +184,17 @@ func keepMotto(seats int, update bool) edit.Func {
 	}
 }
 
-func TestStepID_String(t *testing.T) {
+func TestEditID_String(t *testing.T) {
 	t.Parallel()
 
-	id := manifest.StepID{Kind: "Hours", Version: "cafe.jacobcolvin.com/v2", Step: 3}
-	assert.Equal(t, "Hours cafe.jacobcolvin.com/v2 step 3", id.String())
+	id := manifest.EditID{Kind: "Hours", Version: "cafe.jacobcolvin.com/v2", Edit: 3}
+	assert.Equal(t, "Hours cafe.jacobcolvin.com/v2 edit 3", id.String())
 }
 
-func TestRegistry_Load_Steps(t *testing.T) {
+func TestRegistry_Load_Edits(t *testing.T) {
 	t.Parallel()
 
-	// A price step, which reaches each price through At, so a price that a
+	// A price edit, which reaches each price through At, so a price that a
 	// merge key or an alias shares changes once for each entry.
 	prices := []manifest.RegistryOption{
 		manifest.WithAppName("cafe"),
@@ -279,7 +279,7 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"   7 |   tags: vegan",
 			),
 		},
-		"decode error of a step": {
+		"decode error of an edit": {
 			opts: cafeOptions(),
 			files: map[string]string{
 				"cafe.yaml": cafeDoc,
@@ -368,7 +368,7 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				`     |   ^^^^^ cafe.jacobcolvin.com/v1 renames "opens" to "open", which already exists`,
 			),
 		},
-		"error of a step": {
+		"error of an edit": {
 			opts:  drinkOptions(false),
 			files: map[string]string{"drink.yaml": drinkDoc + "  size: XL\n"},
 			err: stringtest.JoinLF(
@@ -381,11 +381,11 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"     |         ^^",
 			),
 		},
-		"panic in a step": {
+		"panic in an edit": {
 			opts:  drinkOptions(false),
 			files: map[string]string{"drink.yaml": drinkDoc + "  boom: 1\n"},
 			err: stringtest.JoinLF(
-				"config/drink.yaml:6:9: $.spec.boom: Drink cafe.jacobcolvin.com/v1 step 3 panicked: boom",
+				"config/drink.yaml:6:9: $.spec.boom: Drink cafe.jacobcolvin.com/v1 edit 3 panicked: boom",
 				"",
 				"   4 |   name: kaffe",
 				"   5 | spec:",
@@ -574,7 +574,7 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			),
 		},
 		"value that a merge key shares changes twice": {
-			// The calls of the step act in order. The call on soy reads
+			// The calls of the edit act in order. The call on soy reads
 			// the price that the call on oat wrote through the merge key,
 			// and raises it again.
 			opts: prices,
@@ -716,7 +716,7 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"   3 | x: 1",
 			),
 		},
-		"G24-2: step that sets the version field after the write of an earlier version": {
+		"G24-2: edit that sets the version field after the write of an earlier version": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithKinds(manifest.NewKind[map[string]any]("Hours",
@@ -738,12 +738,12 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"   2 | kind: Hours",
 				"   3 | x: 1",
 			),
-			// The step is at fault, not the file.
+			// The edit is at fault, not the file.
 			matches: []error{edit.ErrProtected},
 		},
-		"step that sets the version field through an alias of its mapping": {
+		"edit that sets the version field through an alias of its mapping": {
 			// The version field is the value that the alias reads, so the
-			// step cannot change it there either. The problem binds at the
+			// edit cannot change it there either. The problem binds at the
 			// field, under its path in the user's text (fix19 P56).
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
@@ -771,12 +771,12 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"     |            ^^",
 				"   4 | other: *m",
 			),
-			// The step is at fault, not the file.
+			// The edit is at fault, not the file.
 			matches: []error{edit.ErrProtected},
 		},
-		"step whose path reaches the version field through an alias": {
+		"edit whose path reaches the version field through an alias": {
 			// A path of names and indexes selects the protected value, so
-			// the step runs there, and its edit fails as an edit through
+			// the edit runs there, and its call fails as a call through
 			// Node.At fails.
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
@@ -807,10 +807,10 @@ func TestRegistry_Load_Steps(t *testing.T) {
 			),
 			matches: []error{edit.ErrProtected},
 		},
-		"step that drops the error of an edit of the version field": {
-			// The edit fails, but the document fails only when the step
-			// returns the error. The step then names the document, so the
-			// name shows that the step ran.
+		"edit that drops the error of an edit of the version field": {
+			// The edit fails, but the document fails only when the edit
+			// returns the error. The edit then names the document, so the
+			// name shows that the edit ran.
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithVersionField(paths.MustParse("$.metadata.version")),
@@ -865,7 +865,7 @@ func TestRegistry_Load_Steps(t *testing.T) {
 				"  <<: *summer",
 				`  closes: "19:00"`,
 			)},
-			// The failed step removes nothing, so no removal warns.
+			// The failed edit removes nothing, so no removal warns.
 			err: stringtest.JoinLF(
 				"config/hours.yaml:7:3: $.spec.closes: v2 removes $.spec.closes, but <<: *summer at 6:3 also brings "+
 					"in closes, so $.spec still reads closes",
@@ -964,7 +964,7 @@ func TestRegistry_Load_Steps(t *testing.T) {
 	}
 }
 
-func TestRegistry_Load_StepValues(t *testing.T) {
+func TestRegistry_Load_EditValues(t *testing.T) {
 	t.Parallel()
 
 	set := loadExample(t)

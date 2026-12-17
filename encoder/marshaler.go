@@ -19,8 +19,8 @@ import (
 //
 // An encode takes marshalers with [WithMarshalers]. The edits of a
 // [go.jacobcolvin.com/niceyaml/edit.Doc] take them with
-// [go.jacobcolvin.com/niceyaml/edit.WithMarshalers], and the migration
-// steps of a manifest registry take them with
+// [go.jacobcolvin.com/niceyaml/edit.WithMarshalers], and the edits of
+// the versions of a manifest registry take them with
 // [go.jacobcolvin.com/niceyaml/manifest.WithMarshalers]. Each place takes
 // the same value:
 //

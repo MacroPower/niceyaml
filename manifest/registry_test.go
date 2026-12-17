@@ -112,14 +112,14 @@ var (
 	spec = paths.Doc().Child("spec")
 )
 
-// rename returns a step that renames the key of each value it gets.
+// rename returns an edit that renames the key of each value it gets.
 func rename(key string) edit.Func {
 	return func(_ context.Context, n *edit.Node) error {
 		return n.SetKey(key)
 	}
 }
 
-// tagList is a step that turns a single tag into a list of one.
+// tagList is an edit that turns a single tag into a list of one.
 func tagList(ctx context.Context, n *edit.Node) error {
 	tag, err := n.Decode[string](ctx)
 	if err != nil {
@@ -230,56 +230,56 @@ func TestNewRegistry(t *testing.T) {
 			)),
 			err: "kind Hours: v2 carries manifest.Loosened",
 		},
-		"step on the oldest version": {
+		"edit on the oldest version": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1", manifest.Migrate(spec.Child("opens"), rename("open"))),
 			)),
 			err: "kind Hours: v1 is the oldest version, so it takes no manifest.Migrate",
 		},
-		"step on the unversioned layout": {
+		"edit on the unversioned layout": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Unversioned(manifest.Migrate(spec.Child("opens"), rename("open"))),
 			)),
 			err: "kind Hours: the unversioned layout takes no manifest.Migrate, because no version comes before it",
 		},
-		"step with a relative path": {
+		"edit with a relative path": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1"),
 				manifest.Version("v2", manifest.Migrate(paths.Current().Child("opens"), rename("open"))),
 			)),
-			err: "kind Hours: step 1 of v2 takes a $ path, not @.opens",
+			err: "kind Hours: edit 1 of v2 takes a $ path, not @.opens",
 		},
-		"step with a key path": {
+		"edit with a key path": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1"),
 				manifest.Version("v2", manifest.Migrate(spec.Child("opens").Key(), rename("open"))),
 			)),
-			err: "kind Hours: step 1 of v2 takes a path without ~, not $.spec.opens~",
+			err: "kind Hours: edit 1 of v2 takes a path without ~, not $.spec.opens~",
 		},
-		"step without a function": {
+		"edit without a function": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1"),
 				manifest.Version("v2", manifest.Migrate(spec.Child("opens"), nil)),
 			)),
-			err: "kind Hours: step 1 of v2 has a nil function",
+			err: "kind Hours: edit 1 of v2 has a nil function",
 		},
-		"step at a type field": {
+		"edit at a type field": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1"),
 				manifest.Version("v2", manifest.Migrate(paths.Doc().Child("kind"), rename("type"))),
 			)),
-			err: "kind Hours: step 1 of v2 takes $.kind, " +
-				"but manifest.WithKindField protects the type field $.kind from every step",
+			err: "kind Hours: edit 1 of v2 takes $.kind, " +
+				"but manifest.WithKindField protects the type field $.kind from every edit",
 		},
-		"step inside a type field": {
+		"edit inside a type field": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1"),
 				manifest.Version("v2", manifest.Migrate(paths.Doc().Child("apiVersion", "x"), rename("y"))),
 			)),
-			err: "kind Hours: step 1 of v2 takes $.apiVersion.x, " +
-				"but manifest.WithVersionField protects the type field $.apiVersion from every step",
+			err: "kind Hours: edit 1 of v2 takes $.apiVersion.x, " +
+				"but manifest.WithVersionField protects the type field $.apiVersion from every edit",
 		},
-		"step that sweeps the type fields": {
+		"edit that sweeps the type fields": {
 			opts: withKinds(manifest.NewKind[Hours]("Hours",
 				manifest.Version("v1"),
 				manifest.Version("v2", manifest.Migrate(paths.Doc().ChildAll(), rename("y"))),
@@ -810,7 +810,7 @@ func TestNewRegistry_Advice(t *testing.T) {
 			err: "manifest: kind Hours: v2 " + loosened +
 				"stop listing the versions that manifest.WithRemoved names, or drop manifest.Loosened",
 		},
-		"loosened current version with steps beside a removal of the older one": {
+		"loosened current version with edits beside a removal of the older one": {
 			opts: []manifest.RegistryOption{
 				manifest.WithRemoved("v1", "Hours"),
 				manifest.WithKinds(manifest.NewKind[Hours]("Hours",
@@ -819,7 +819,7 @@ func TestNewRegistry_Advice(t *testing.T) {
 				)),
 			},
 			err: "manifest: kind Hours: v2 " + loosened +
-				"stop listing the versions that manifest.WithRemoved names and drop the manifest.Migrate steps of v2, " +
+				"stop listing the versions that manifest.WithRemoved names and drop the manifest.Migrate edits of v2, " +
 				"or drop manifest.Loosened",
 		},
 		"loosened current version beside a removal of the version before it": {
@@ -848,7 +848,7 @@ func TestNewRegistry_Advice(t *testing.T) {
 			err: "manifest: kind Hours: v4 " + loosened +
 				"stop listing v2 and v3 and mark v1 with manifest.Written, or drop manifest.Loosened",
 		},
-		"loosened current version beside a removal of a version with steps": {
+		"loosened current version beside a removal of a version with edits": {
 			opts: []manifest.RegistryOption{
 				manifest.WithRemoved("v2", "Hours"),
 				manifest.WithKinds(manifest.NewKind[Hours]("Hours",
@@ -870,7 +870,7 @@ func TestNewRegistry_Advice(t *testing.T) {
 			},
 			err: "manifest: kind Hours: v3 " + loosened + "drop manifest.Loosened",
 		},
-		"loosened current version beside removals around a version with steps": {
+		"loosened current version beside removals around a version with edits": {
 			opts: []manifest.RegistryOption{
 				manifest.WithRemoved("v1", "Hours"),
 				manifest.WithRemoved("v3", "Hours"),
@@ -884,7 +884,7 @@ func TestNewRegistry_Advice(t *testing.T) {
 			err: "manifest: kind Hours: v4 " + loosened +
 				"stop listing v3 and mark v2 with manifest.Written, or drop manifest.Loosened",
 		},
-		"loosened current version beside a removal with steps and a removal without": {
+		"loosened current version beside a removal with edits and a removal without": {
 			opts: []manifest.RegistryOption{
 				manifest.WithRemoved("v2", "Hours"),
 				manifest.WithRemoved("v4", "Hours"),
@@ -1062,12 +1062,12 @@ func TestWithMarshalers(t *testing.T) {
 		want string
 		opts []manifest.RegistryOption
 	}{
-		"a step writes the level by name": {
+		"an edit writes the level by name": {
 			opts: []manifest.RegistryOption{manifest.WithMarshalers(levelText)},
 			want: "high",
 		},
-		"without marshalers a step writes the level as a number": {
-			// The load then cannot read the level that the step wrote.
+		"without marshalers an edit writes the level as a number": {
+			// The load then cannot read the level that the edit wrote.
 			err: errUnknownAlarmLevel,
 		},
 	}
@@ -1082,7 +1082,7 @@ func TestWithMarshalers(t *testing.T) {
 				manifest.WithKinds(manifest.NewKind[Alarm]("Alarm", manifest.NameField(meta.Child("name")),
 					manifest.Version("alarm.jacobcolvin.com/v1"),
 					manifest.Version("alarm.jacobcolvin.com/v2",
-						// The step decodes the level through the
+						// The edit decodes the level through the
 						// unmarshalers of the registry and writes it back
 						// one level higher.
 						manifest.Migrate(level, func(ctx context.Context, n *edit.Node) error {

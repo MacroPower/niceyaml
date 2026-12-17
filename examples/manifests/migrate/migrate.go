@@ -40,9 +40,9 @@ var (
 
 	spec = paths.Doc().Child("spec")
 
-	// A kind lists its versions oldest first. The steps of each version
+	// A kind lists its versions oldest first. The edits of each version
 	// move a document from the version before it. The author of a new
-	// version thus writes steps only for the previous version.
+	// version thus writes edits only for the previous version.
 	registry = manifest.MustNewRegistry(
 		manifest.WithAppName("cafe"),
 		manifest.WithMigrateHint(`run "cafe config migrate" to update this file`),
@@ -58,11 +58,11 @@ var (
 				manifest.Migrate(spec.Child("diet"), func(_ context.Context, n *edit.Node) error {
 					return n.SetKey("dietary")
 				}),
-				// Each step sees the edits of the steps before it, so
+				// Each edit sees the changes of the edits before it, so
 				// dietaryList finds the value under its new key.
 				manifest.Migrate(spec.Child("dietary"), dietaryList),
-				// A load warns about each value that a step removes, and
-				// the reason of the step becomes a detail of the warning.
+				// A load warns about each value that an edit removes, and
+				// the reason of the edit becomes a detail of the warning.
 				manifest.Migrate(spec.Child("color"), func(_ context.Context, n *edit.Node) error {
 					return n.Remove(edit.WithReason("the theme sets the menu colors"))
 				}),
@@ -97,7 +97,7 @@ func main() {
 
 	fmt.Println("\nLoad files that declare an older version:")
 
-	// The steps run in memory, so the user's file stays as it is, and
+	// The edits run in memory, so the user's file stays as it is, and
 	// kanelbulle still declares v1beta1.
 	set, err := registry.Load(ctx, input.Path("config"))
 	if err != nil {
@@ -108,18 +108,18 @@ func main() {
 
 	listMenu(set)
 
-	fmt.Println("\nWarn about each value that a step removes:")
+	fmt.Println("\nWarn about each value that an edit removes:")
 
 	// Warnings returns the warnings of a load that passes. The hint of
 	// WithMigrateHint comes last on each warning that a rewrite clears.
 	lipgloss.Println(p.PrintError(set.Warnings()))
 	fmt.Println("Matches ErrRemoved:", errors.Is(set.Warnings(), manifest.ErrRemoved))
 
-	fmt.Println("\nCheck the result of the steps against the schema:")
+	fmt.Println("\nCheck the result of the edits against the schema:")
 
-	// The schema of v1 checks each document after the steps run, so it
+	// The schema of v1 checks each document after the edits run, so it
 	// rejects the value that dietaryList set from Lactose. The detail of
-	// that error names the version of the step.
+	// that error names the version of the edit.
 	_, err = registry.Load(ctx, input.Path("broken.yaml"))
 	lipgloss.Println(p.PrintError(err))
 
@@ -140,7 +140,7 @@ func main() {
 		fmt.Println(f.Header())
 
 		// The rewrite writes the type fields of v1 and the changes of the
-		// steps. It keeps every other byte, such as the comments and the
+		// edits. It keeps every other byte, such as the comments and the
 		// place of each key.
 		hunks, err := f.Diff(ctx, 1)
 		if err != nil {
@@ -178,13 +178,13 @@ func main() {
 	}
 
 	// Every file declares v1 after the rewrite, so each document is up to
-	// date and the load does not run any step.
+	// date and the load does not run any edit.
 	listMenu(set)
 }
 
 // dietaryList turns the single value of v1beta1 into the list of v1. A
-// later change to MenuItem must not change what this step writes, so the
-// step sets a []string and not a type of the app. The files of the menu
+// later change to MenuItem must not change what this edit writes, so the
+// edit sets a []string and not a type of the app. The files of the menu
 // write their lists in flow style, so [edit.Flow] keeps the new list in
 // that style.
 func dietaryList(ctx context.Context, n *edit.Node) error {

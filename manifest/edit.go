@@ -12,24 +12,24 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// StepID names one step of a version, as [Migrate] adds it.
-type StepID struct {
+// EditID names one edit of a version, as [Migrate] adds it.
+type EditID struct {
 	// Kind is the name of the kind, as [NewKind] gives it.
 	Kind string
-	// Version is the name of the version that holds the step.
+	// Version is the name of the version that holds the edit.
 	Version string
-	// Step counts the steps of the version from 1, in the order of
+	// Edit counts the edits of the version from 1, in the order of
 	// [Migrate].
-	Step int
+	Edit int
 }
 
-// String returns the step as a message names it, such as "Hours
-// cafe.jacobcolvin.com/v2 step 3".
-func (id StepID) String() string {
-	return fmt.Sprintf("%s %s step %d", id.Kind, id.Version, id.Step)
+// String returns the edit as a message names it, such as "Hours
+// cafe.jacobcolvin.com/v2 edit 3".
+func (id EditID) String() string {
+	return fmt.Sprintf("%s %s edit %d", id.Kind, id.Version, id.Edit)
 }
 
-// migrate runs the steps of each version after the one that the document
+// migrate runs the edits of each version after the one that the document
 // declares, and checks the result against the schema of each. The working
 // copy then holds the document in the layout of the current version. It
 // reports whether the document reached the current version.
@@ -58,7 +58,7 @@ func (d *docState) migrate(ctx context.Context) bool {
 
 	for _, v := range entry.versions[from.index+1:] {
 		seen := len(ed.Removals())
-		ok := d.runSteps(ctx, ed, v) && d.setTypeFields(ctx, ed, v)
+		ok := d.runEdits(ctx, ed, v) && d.setTypeFields(ctx, ed, v)
 
 		d.removals(ed.Removals()[seen:], v)
 
@@ -92,20 +92,20 @@ func (d *docState) migrate(ctx context.Context) bool {
 	return true
 }
 
-// runSteps runs the steps of v on ed, each as one [edit.Doc.Apply], and
+// runEdits runs the edits of v on ed, each as one [edit.Doc.Apply], and
 // reports whether each passed.
-func (d *docState) runSteps(ctx context.Context, ed *edit.Doc, v *versionEntry) bool {
+func (d *docState) runEdits(ctx context.Context, ed *edit.Doc, v *versionEntry) bool {
 	label := edit.WithLabel(d.l.reg.label(v))
 
-	for i, s := range v.cfg.steps {
-		id := StepID{Kind: v.kind.kind.name, Version: v.cfg.name, Step: i + 1}
+	for i, s := range v.cfg.edits {
+		id := EditID{Kind: v.kind.kind.name, Version: v.cfg.name, Edit: i + 1}
 
 		err := ed.Apply(ctx, s.path, func(ctx context.Context, n *edit.Node) error {
 			d.l.countCall(id)
 
 			warnings := niceyaml.NewWarnings()
 
-			err := callStep(isolate(ctx, warnings), id, s.fn, n)
+			err := callEdit(isolate(ctx, warnings), id, s.fn, n)
 
 			d.warn(warnings.Err())
 
@@ -121,18 +121,18 @@ func (d *docState) runSteps(ctx context.Context, ed *edit.Doc, v *versionEntry) 
 	return true
 }
 
-// countCall counts one call of the step id.
-func (l *loader) countCall(id StepID) {
+// countCall counts one call of the edit id.
+func (l *loader) countCall(id EditID) {
 	if l.calls == nil {
-		l.calls = make(map[StepID]int)
+		l.calls = make(map[EditID]int)
 	}
 
 	l.calls[id]++
 }
 
-// callStep calls fn with n, and returns its error, or the
+// callEdit calls fn with n, and returns its error, or the
 // [niceyaml.PanicError] of a panic in it.
-func callStep(ctx context.Context, id StepID, fn edit.Func, n *edit.Node) (err error) {
+func callEdit(ctx context.Context, id EditID, fn edit.Func, n *edit.Node) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			err = &panicError{in: id.String(), p: &niceyaml.PanicError{Value: v, Stack: debug.Stack()}}
@@ -186,9 +186,9 @@ func unwritten(err error) error {
 	return markProblem(ErrFieldAlias, err)
 }
 
-// removals adds the warning of each value that a step of v removed. A
+// removals adds the warning of each value that an edit of v removed. A
 // value that a rewrite deletes carries the migrate hint. A rewrite does
-// not delete a value that a step of a version later than the written
+// not delete a value that an edit of a version later than the written
 // version removes. The warning about such a value thus stays a warning in
 // strict mode.
 func (d *docState) removals(removed []edit.Removal, v *versionEntry) {

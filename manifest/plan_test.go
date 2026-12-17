@@ -280,7 +280,7 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			)},
 			summary: "1 file to migrate, nothing written",
 		},
-		"deprecations that no step fixes": {
+		"deprecations that no edit fixes": {
 			opts:  deprecationOptions(),
 			files: map[string]string{"menu.yaml": deprecatedMenu},
 			headers: []string{
@@ -367,7 +367,7 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			afters:  []string{stringtest.LinesLF("kind: Cafe", "meta:", "  version: v2", "x: 1")},
 			summary: "1 file to migrate, nothing written",
 		},
-		"step error blocks the file": {
+		"edit error blocks the file": {
 			opts:    drinkOptions(false),
 			files:   map[string]string{"drink.yaml": drinkDoc + "  size: XL\n"},
 			blocked: []string{"config/drink.yaml"},
@@ -1112,17 +1112,17 @@ func TestRegistry_PlanMigration_SetChecks(t *testing.T) {
 	require.NoError(t, plan.Err())
 }
 
-func TestPlan_StepCalls(t *testing.T) {
+func TestPlan_EditCalls(t *testing.T) {
 	t.Parallel()
 
 	plan := planOf(t, cafeOptions(), map[string]string{"hours.yaml": hoursDoc})
 
-	assert.Equal(t, map[manifest.StepID]int{
-		{Kind: "Hours", Version: "cafe.jacobcolvin.com/v1", Step: 1}:    1,
-		{Kind: "Hours", Version: "cafe.jacobcolvin.com/v1", Step: 2}:    1,
-		{Kind: "MenuItem", Version: "cafe.jacobcolvin.com/v1", Step: 1}: 0,
-		{Kind: "MenuItem", Version: "cafe.jacobcolvin.com/v1", Step: 2}: 0,
-	}, plan.StepCalls())
+	assert.Equal(t, map[manifest.EditID]int{
+		{Kind: "Hours", Version: "cafe.jacobcolvin.com/v1", Edit: 1}:    1,
+		{Kind: "Hours", Version: "cafe.jacobcolvin.com/v1", Edit: 2}:    1,
+		{Kind: "MenuItem", Version: "cafe.jacobcolvin.com/v1", Edit: 1}: 0,
+		{Kind: "MenuItem", Version: "cafe.jacobcolvin.com/v1", Edit: 2}: 0,
+	}, plan.EditCalls())
 }
 
 func TestPlan_Sources(t *testing.T) {

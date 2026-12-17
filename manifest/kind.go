@@ -219,7 +219,7 @@ type versionConfig struct {
 	name        string
 	kindName    string
 	details     []string
-	steps       []step
+	edits       []versionEdit
 	unversioned bool
 	hasSchema   bool
 	// Whether [SchemaTypeFields] states the answer, and the answer.
@@ -265,37 +265,37 @@ func SchemaTypeFields(visible bool) VersionOption {
 	}
 }
 
-// step is one step of a version, which [Migrate] adds.
-type step struct {
+// versionEdit is one edit of a version, which [Migrate] adds.
+type versionEdit struct {
 	fn   edit.Func
 	path paths.Path
 }
 
-// Migrate is a [VersionOption] that adds a step to the version, after the
-// steps before it. The steps of a version bring a document from the
-// version before it, so the oldest version must not take a step. The step
+// Migrate is a [VersionOption] that adds an edit to the version, after the
+// edits before it. The edits of a version bring a document from the
+// version before it, so the oldest version must not take an edit. The edit
 // calls fn once for each place that p selects, in document order, and zero
 // times when p selects zero places. The path must start at `$` and must
 // not hold a `~`. The Versions section of the package documentation
 // describes the calls.
 //
-// The load protects the type fields with [edit.WithProtected], so a step
-// cannot edit them. A path that selects more than one value, such as `.*`
-// or `..name`, passes over each type field. [NewRegistry] refuses a step
+// The load protects the type fields with [edit.WithProtected], so an edit
+// cannot change them. A path that selects more than one value, such as `.*`
+// or `..name`, passes over each type field. [NewRegistry] refuses an edit
 // whose path of names and indexes names a type field or a place inside
 // one. Such a path can still reach a type field through an alias or a `<<`
-// merge key of a document. The step then runs there, and each edit that fn
-// makes there fails with an error that matches [edit.ErrProtected]. A step
+// merge key of a document. The edit then runs there, and each change that
+// fn makes there fails with an error that matches [edit.ErrProtected]. An edit
 // that returns that error fails the document.
 //
-// An edit that fn makes through an alias or a `<<` merge key changes the
-// anchored value, for every place of the document that reads it.
+// A call of fn through an alias or a `<<` merge key changes the anchored
+// value, for every place of the document that reads it.
 // [edit.Node.Own] returns the path of the place in that value. It differs
 // from [edit.Node.Path] when the path of the node leads through an alias
 // or a merge key. The two paths are equal at a place in the anchored value
-// itself, where every reader still reads an edit.
+// itself, where every reader still reads the change.
 //
-// The step runs as one [edit.Doc.Apply], whose messages name the version.
+// The edit runs as one [edit.Doc.Apply], whose messages name the version.
 // [edit.Node.Decode] and [edit.Node.DecodeInto] in fn apply the rules of
 // [WithTypeRules], the defaults among them included. Those defaults reach
 // the value that Decode returns and each value that DecodeInto creates
@@ -306,7 +306,7 @@ type step struct {
 // warnings of the decode join the warnings of the load.
 func Migrate(p paths.Path, fn edit.Func) VersionOption {
 	return func(c *versionConfig) {
-		c.steps = append(c.steps, step{path: p, fn: fn})
+		c.edits = append(c.edits, versionEdit{path: p, fn: fn})
 	}
 }
 
@@ -346,7 +346,7 @@ func Written() VersionOption {
 }
 
 // Loosened is a [VersionOption] that marks a version whose schema admits
-// more than its release did, because a step stopped removing a value.
+// more than its release did, because an edit stopped removing a value.
 // [NewRegistry] rejects [Written] on such a version. It also rejects
 // Loosened on the current version of a kind whose versions do not carry
 // Written, when the kind lists an older version. A rewrite of such a kind

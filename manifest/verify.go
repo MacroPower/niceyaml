@@ -132,7 +132,7 @@ import (
 // schema of the version and each schema that such a chain reaches from it.
 //
 // Verify matches the properties of two versions by path, so it misses a
-// property that a step renames between them. It follows each $ref inside
+// property that an edit renames between them. It follows each $ref inside
 // the schema document, and skips a $ref to another document.
 //
 // [schema.CheckType] reports the first of these problems for one schema

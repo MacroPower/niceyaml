@@ -38,18 +38,18 @@ import (
 //     alias limit of [niceyaml.WithAliasLimit] matches
 //     [niceyaml.ErrExcessiveAliasing], so a program that refuses oversized
 //     input tests for both.
-//   - A document that a step cannot edit keeps the error of the edit
+//   - A document that an edit cannot change keeps the error of the edit
 //     package, as the Versions section of the package documentation
 //     describes. A refusal of YAML outside the subset that the package
 //     edits matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported], for
-//     example. A step that passes an argument that the edit package does
-//     not take matches [go.jacobcolvin.com/niceyaml/edit.ErrUsage]. A step
+//     example. An edit that passes an argument that the edit package does
+//     not take matches [go.jacobcolvin.com/niceyaml/edit.ErrUsage]. An edit
 //     that sets a Go value that the engine cannot write matches
-//     [go.jacobcolvin.com/niceyaml/edit.ErrValue]. A step that edits a
+//     [go.jacobcolvin.com/niceyaml/edit.ErrValue]. An edit that changes a
 //     type field matches [go.jacobcolvin.com/niceyaml/edit.ErrProtected].
-//     The author of the step is at fault for those three, so
+//     The author of the edit is at fault for those three, so
 //     [niceyaml.IsInvalid] does not report them.
-//   - An error that a step, a validator, a matcher of [WithIgnore] or
+//   - An error that an edit, a validator, a matcher of [WithIgnore] or
 //     [Claim], or a function of [WithCheck] returns keeps what it matched.
 //     The error of a panic in any of them, or in a hook of a decode such
 //     as an unmarshaler or a value check, wraps a [*niceyaml.PanicError].
@@ -212,7 +212,7 @@ var (
 	// [DeprecatedKind] marks. The warning also matches [ErrDeprecated].
 	ErrDeprecatedKind = errors.New("deprecated kind")
 
-	// ErrRemoved indicates the warning about a value that a step removed.
+	// ErrRemoved indicates the warning about a value that an edit removed.
 	ErrRemoved = errors.New("removed by a migration")
 )
 
@@ -317,9 +317,9 @@ type Problem struct { //nolint:errname // A Problem describes a row, and wraps t
 	// as `$.spec.legacyPricing~`. It is the zero Path when HasPath is
 	// false. A `~` at its end marks a problem about a key. The warning of
 	// a decode or a schema names the value by its path in the current
-	// version, in a load and in a plan. The warning of a value that a step
+	// version, in a load and in a plan. The warning of a value that an edit
 	// removes names the value as the text that the load or the plan read
-	// spells it. A step that renames a key above such a value thus changes
+	// spells it. An edit that renames a key above such a value thus changes
 	// the path that a load after Apply shows.
 	Path paths.Path
 	// HasPath reports whether the row names a path. The zero Path is also
@@ -403,7 +403,7 @@ func (e *LoadError) AsErrors() error {
 // DetachErrors returns a LoadError over the problems of e, with each
 // binding detached by detach. Detach also reaches the [*Problem] of each
 // row and each binding below it that it can rebuild. Such a binding can be
-// a detail in another document, or the error that a check or a step
+// a detail in another document, or the error that a check or an edit
 // panicked with. [niceyaml.Detach] keeps each error that it cannot rebuild
 // as it is, such as an error type of the program without a DetachErrors
 // method. Such an error keeps the Source of each binding below it in the
@@ -412,8 +412,8 @@ func (e *LoadError) DetachErrors(detach func(error) error) error {
 	return &LoadError{err: detach(e.err)}
 }
 
-// panicError is the error of a panic in a function of the app, such as a
-// step, with a message such as "check panicked: boom".
+// panicError is the error of a panic in a function of the app, such as an
+// edit, with a message such as "check panicked: boom".
 type panicError struct {
 	p *niceyaml.PanicError
 	// The name of the function that panicked.

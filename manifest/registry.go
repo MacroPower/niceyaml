@@ -16,7 +16,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// Registry holds the kinds of an app: their versions, schemas, and steps,
+// Registry holds the kinds of an app: their versions, schemas, and edits,
 // and the fields that name them. [Registry.Load] reads manifests into a
 // [Set], and [Registry.Verify] checks the schemas in a test.
 // [Registry.Check] returns the manifests that pass beside the problems of
@@ -191,7 +191,7 @@ func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 // document applies them ahead of the rules of its Source, even a Source
 // that [input.Sources] reads. The decode of a manifest, the decode inside
 // a validator, and [go.jacobcolvin.com/niceyaml/edit.Node.Decode] and
-// [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in a step thus apply
+// [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in an edit thus apply
 // them. So does a decode of [Object.Current]. [Object.Original] from a
 // Source that Sources reads keeps the rules of that Source alone. The load
 // thus parses each document of such a Source again, into a copy that holds
@@ -200,7 +200,7 @@ func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 // copy.
 //
 // The defaults of a [niceyaml.TypeDefaults] among the rules reach the
-// decode of each migration step too. A step that decodes a value and sets
+// decode inside each edit too. An edit that decodes a value and sets
 // it back then writes the defaults into the file. Give the defaults of a
 // kind to [niceyaml.OverrideTypeRules] in [WithDecodeOptions] or
 // [DecodeOptions] instead, so they reach the decode of a manifest alone.
@@ -225,11 +225,11 @@ func WithTypeRules(rules ...niceyaml.TypeRule) RegistryOption {
 //		return n.String(), nil
 //	}))
 //
-// A migration step passes the marshalers to the
+// An edit passes the marshalers to the
 // [go.jacobcolvin.com/niceyaml/edit.Doc] of the document through
 // [go.jacobcolvin.com/niceyaml/edit.WithMarshalers]. Each
 // [go.jacobcolvin.com/niceyaml/edit.Node.Set] and
-// [go.jacobcolvin.com/niceyaml/edit.Node.Insert] in a step thus writes a
+// [go.jacobcolvin.com/niceyaml/edit.Node.Insert] in an edit thus writes a
 // value that it read through the rules of [WithTypeRules] the way the
 // document holds it. Each WithMarshalers adds to the ones before it, so a
 // later function for a type replaces an earlier one.
@@ -599,7 +599,7 @@ func (b *registryBuilder) addVersions(entry *kindEntry) {
 			}
 		}
 
-		b.checkSteps(k, vc, i, label)
+		b.checkEdits(k, vc, i, label)
 
 		if vc.hasSchema && vc.schema.Key() == "" && vc.schema.Schema() == nil {
 			b.failf("kind %s: %s has a schema.Ref that names no schema", k.name, label)
@@ -633,10 +633,10 @@ func (b *registryBuilder) addVersions(entry *kindEntry) {
 	}
 }
 
-// checkSteps checks the steps of vc, the version of k at index i.
-func (b *registryBuilder) checkSteps(k *Kind, vc *versionConfig, i int, label string) {
+// checkEdits checks the edits of vc, the version of k at index i.
+func (b *registryBuilder) checkEdits(k *Kind, vc *versionConfig, i int, label string) {
 	switch {
-	case len(vc.steps) == 0:
+	case len(vc.edits) == 0:
 		return
 	case vc.unversioned:
 		b.failf("kind %s: the unversioned layout takes no manifest.Migrate, because no version comes before it", k.name)
@@ -644,19 +644,19 @@ func (b *registryBuilder) checkSteps(k *Kind, vc *versionConfig, i int, label st
 		b.failf("kind %s: %s is the oldest version, so it takes no manifest.Migrate", k.name, label)
 	}
 
-	for j, s := range vc.steps {
+	for j, s := range vc.edits {
 		switch {
 		case s.fn == nil:
-			b.failf("kind %s: step %d of %s has a nil function", k.name, j+1, label)
+			b.failf("kind %s: edit %d of %s has a nil function", k.name, j+1, label)
 		case !s.path.IsAbsolute():
-			b.failf("kind %s: step %d of %s takes a $ path, not %s", k.name, j+1, label, s.path)
+			b.failf("kind %s: edit %d of %s takes a $ path, not %s", k.name, j+1, label, s.path)
 		case holdsKey(s.path):
-			b.failf("kind %s: step %d of %s takes a path without ~, not %s", k.name, j+1, label, s.path)
+			b.failf("kind %s: edit %d of %s takes a path without ~, not %s", k.name, j+1, label, s.path)
 		}
 
-		// The load protects the type fields. A step whose path of names
+		// The load protects the type fields. An edit whose path of names
 		// and indexes names a type field, or a place inside one, thus
-		// cannot edit the place of its calls. A path that selects more
+		// cannot change the place of its calls. A path that selects more
 		// than one value passes over the type fields.
 		if !plainPath(s.path) {
 			continue
@@ -664,7 +664,7 @@ func (b *registryBuilder) checkSteps(k *Kind, vc *versionConfig, i int, label st
 
 		for _, f := range b.r.cfg.typeFields() {
 			if _, ok := s.path.CutPrefix(f.path); ok {
-				b.failf("kind %s: step %d of %s takes %s, but %s protects the type field %s from every step",
+				b.failf("kind %s: edit %d of %s takes %s, but %s protects the type field %s from every edit",
 					k.name, j+1, label, s.path, f.option, f.path)
 			}
 		}
@@ -837,11 +837,11 @@ func loosenedAdvice(w *versionEntry, older []*versionEntry) string {
 
 	if len(kept) == 0 {
 		// WithRemoved names every older version. Without them, the kind
-		// lists the current version alone. Loosened fits there, but a step
-		// does not, because the oldest version does not take a step.
-		if len(w.cfg.steps) > 0 {
+		// lists the current version alone. Loosened fits there, but an edit
+		// does not, because the oldest version does not take an edit.
+		if len(w.cfg.edits) > 0 {
 			return "stop listing the versions that manifest.WithRemoved names and drop the manifest.Migrate " +
-				"steps of " + w.label() + ", or drop manifest.Loosened"
+				"edits of " + w.label() + ", or drop manifest.Loosened"
 		}
 
 		return "stop listing the versions that manifest.WithRemoved names, or drop manifest.Loosened"
@@ -856,9 +856,9 @@ func loosenedAdvice(w *versionEntry, older []*versionEntry) string {
 	// newest kept version that Written can mark. The mark fits on x when
 	// the kind stops listing each removed version after x, and the
 	// versions before x stay listed. A load of a document older than a
-	// removed version runs the steps of that version and checks its
+	// removed version runs the edits of that version and checks its
 	// schema. The advice offers the unlisting only when no removed version
-	// after x carries steps or a schema.
+	// after x carries edits or a schema.
 	x := keptVs[len(keptVs)-1]
 
 	var unlist []string
@@ -867,7 +867,7 @@ func loosenedAdvice(w *versionEntry, older []*versionEntry) string {
 		switch {
 		case v.removal == nil:
 			continue
-		case len(v.cfg.steps) > 0 || v.cfg.hasSchema:
+		case len(v.cfg.edits) > 0 || v.cfg.hasSchema:
 			return "drop manifest.Loosened"
 		}
 

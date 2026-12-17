@@ -26,8 +26,8 @@ var (
 	// SetField sets the protected type field at path of d, a *edit.Doc, to
 	// the string text, outside any Apply. The write reaches a value of
 	// edit.WithProtected, as an Apply with edit.WithoutProtection does, so
-	// the manifest package writes the type fields that its steps cannot
-	// touch. Messages name that edit by label. A scalar that the document
+	// the manifest package writes the type fields that its edits cannot
+	// touch. Messages name that write by label. A scalar that the document
 	// writes keeps its style where text allows it, and it keeps its
 	// anchor, so each alias of the anchor reads the new value. A field
 	// that the document lacks goes first in its mapping, as edit.Node.Set

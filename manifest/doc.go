@@ -43,11 +43,11 @@
 //
 // # Versions
 //
-// Each version except the oldest can hold steps that bring a document from
-// the version before it. [Migrate] adds each step. A load runs the steps
+// Each version except the oldest can hold edits that bring a document from
+// the version before it. [Migrate] adds each edit. A load runs the edits
 // of each version after the one that a document declares, in order. The
 // app thus reads one version of each kind, and the file of the user stays
-// as it is. The author of a new version writes its steps against the
+// as it is. The author of a new version writes its edits against the
 // previous version alone:
 //
 //	manifest.Version("cafe.jacobcolvin.com/v1",
@@ -56,59 +56,60 @@
 //		}),
 //	),
 //
-// A step is a [go.jacobcolvin.com/niceyaml/edit.Func]. Each step of a
-// version runs as one [go.jacobcolvin.com/niceyaml/edit.Doc.Apply], which
-// calls the step once for each place that its path selects, in document
-// order. Each call gets a node that reads the value there and edits the
-// document. Each call sees the edits of the calls before it. A document
-// that moves into the next version gets the type fields of that version,
-// so a step never writes them. An error from a step fails the document,
-// and a panic in a step fails it with a [niceyaml.PanicError].
+// An edit is a path and a [go.jacobcolvin.com/niceyaml/edit.Func]. Each
+// edit of a version runs as one
+// [go.jacobcolvin.com/niceyaml/edit.Doc.Apply], which calls the Func once
+// for each place that the path selects, in document order. Each call gets
+// a node that reads the value there and changes the document. Each call
+// sees the changes of the calls before it. A document that moves into the
+// next version gets the type fields of that version, so an edit never
+// writes them. An error from an edit fails the document, and a panic in an
+// edit fails it with a [niceyaml.PanicError].
 //
-// The steps edit a subset of YAML, as the Supported YAML section of the
+// The edits change a subset of YAML, as the Supported YAML section of the
 // edit package lists it. A document that migrates fails with an error that
 // matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported] in each of
 // these cases:
 //
 //   - It holds a construct that [go.jacobcolvin.com/niceyaml/edit.New]
 //     refuses.
-//   - A step returns the error of a call that refuses a construct.
+//   - An edit returns the error of a call that refuses a construct.
 //   - The check of the text after a call refuses a construct that the call
 //     wrote.
 //
-// A step reads and edits the document as niceyaml's decode reads it.
+// An edit reads and changes the document as niceyaml's decode reads it.
 //
-// A step must make the same edits for the same document. A load runs it at
-// each load of an older document, and a plan runs it again. A step that
+// An edit must make the same changes for the same document. A load runs it at
+// each load of an older document, and a plan runs it again. An edit that
 // reads the clock, the environment, or a random source thus gives each run
 // a different document.
 //
-// A step should build the values that it sets from types that it declares
+// An edit should build the values that it sets from types that it declares
 // itself and from the standard library. A Go type of the app might change
-// in a later version, and the step must still write what it wrote before.
+// in a later version, and the edit must still write what it wrote before.
 //
 // Every error and every warning about a migrated document binds at the
 // line that the user wrote. The decode, [Object.Current], and
 // [Object.Bind] read the document in the layout of the current version.
 // Their errors and warnings thus show the path of the value in that
 // version. The schema of each version checks the layout of that version,
-// and its errors and warnings show the path there. So after a step renames
+// and its errors and warnings show the path there. So after an edit renames
 // old to spec, a decode error at the port shows $.spec.port. An error of
-// the schema of the version before the step shows $.old.port.
+// the schema of the version before the edit shows $.old.port.
 //
-// An error that a step returns shows the path that the step reads, such as
+// An error that an edit returns shows the path that the edit reads, such as
 // the path of its node. So does an error of
 // [go.jacobcolvin.com/niceyaml/edit.Node.Decode] or
-// [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in the step. Each
-// other problem that the edit package finds in a step shows the path that
+// [go.jacobcolvin.com/niceyaml/edit.Node.DecodeInto] in the edit. Each
+// other problem that the edit package finds in an edit shows the path that
 // the file spells, as the Errors section of that package describes. Such
 // problems include a refusal of YAML outside the subset and the error of a
-// limit. A value that a step removes warns under the path that the file
-// spells, and the warning matches [ErrRemoved]. A reason that the step
+// limit. A value that an edit removes warns under the path that the file
+// spells, and the warning matches [ErrRemoved]. A reason that the edit
 // gives with [go.jacobcolvin.com/niceyaml/edit.WithReason] appears as a
 // detail of the warning.
 //
-// A step removes a value of the file with
+// An edit removes a value of the file with
 // [go.jacobcolvin.com/niceyaml/edit.Node.Remove], with
 // [go.jacobcolvin.com/niceyaml/edit.Node.Update], or with a
 // [go.jacobcolvin.com/niceyaml/edit.Node.Set] that drops an entry of a
@@ -118,22 +119,22 @@
 //
 //   - An item of a sequence, and each value inside an item.
 //   - An entry that a `<<` merge key brings into a mapping.
-//   - An entry of a value that an earlier step wrote with a Set that
+//   - An entry of a value that an earlier edit wrote with a Set that
 //     changed the text. Such a Set writes each entry anew, so the entry is
 //     not a value of the file.
 //
-// So a step that writes a decoded value back and keeps its entries uses
-// Update, and a later step that removes one of those entries then warns. A
-// step that renames or relocates a field calls SetKey or Move before a Set
-// of the mapping. A step that drops a field on purpose calls Remove with
+// So an edit that writes a decoded value back and keeps its entries uses
+// Update, and a later edit that removes one of those entries then warns. An
+// edit that renames or relocates a field calls SetKey or Move before a Set
+// of the mapping. An edit that drops a field on purpose calls Remove with
 // WithReason before the Set.
 //
-// An error at a value that a step set carries a detail that names the
-// step, as in "cafe.jacobcolvin.com/v1 sets $.spec.dietary from this
-// value". The detail gives the version of the step and the path that the
-// step gave its call. It keeps that path when a later step moves or
+// An error at a value that an edit set carries a detail that names the
+// edit, as in "cafe.jacobcolvin.com/v1 sets $.spec.dietary from this
+// value". The detail gives the version of the edit and the path that the
+// edit gave its call. It keeps that path when a later edit moves or
 // renames the value. The error shows the path where its check found the
-// problem, such as $.spec.dietary[0] for an item of the list that the step
+// problem, such as $.spec.dietary[0] for an item of the list that the edit
 // set.
 //
 // Versions compare by their place in the list and never by their text. A
@@ -146,14 +147,14 @@
 // [niceyaml.OverrideTypeRules] in the options of [WithDecodeOptions] and
 // [DecodeOptions]. The defaults belong to the current version, so they
 // stay out of [WithTypeRules], whose rules reach the decodes of the
-// migration steps too. A changed default changes the meaning of every file
+// edits too. A changed default changes the meaning of every file
 // that leaves the field out. The author thus ships the change as a new
-// version, whose step writes the old default where the field is missing.
+// version, whose edit writes the old default where the field is missing.
 //
 // # Rewriting Files
 //
 // A rewrite moves each document to the written version of its kind. A user
-// who upgrades thus gets files that the new release reads without steps.
+// who upgrades thus gets files that the new release reads without edits.
 // [Registry.PlanMigration] runs the checks of a load on each document and
 // computes the new text of each file, but it does not write a file.
 // [Plan.Apply] writes the files that change. When a document holds a
@@ -181,12 +182,12 @@
 //
 //	return err
 //
-// A rewrite keeps every byte that a step leaves alone: the comments, the
+// A rewrite keeps every byte that an edit leaves alone: the comments, the
 // blank lines, the key order, the quoting, and the line endings. A
 // document that fails a check blocks its file, so a rewrite never writes a
-// document that a load then rejects. A value that a step removes appears
+// document that a load then rejects. A value that an edit removes appears
 // in [PlanFile.Header] and [PlanFile.Removals]. The Versions section names
-// the calls of a step that remove a value, and the values that a Set
+// the calls of an edit that remove a value, and the values that a Set
 // deletes without a row.
 //
 // Header, [Plan.Summary], and [Result.Summary] write lines for a terminal.
@@ -272,7 +273,7 @@
 // A load applies the limits of each Source, as [niceyaml.WithByteLimit],
 // [niceyaml.WithDocumentByteLimit], [niceyaml.WithDepthLimit], and
 // [niceyaml.WithAliasLimit] describe. The migration of a document fails
-// with an error that matches [niceyaml.ErrLimit] when its steps take the
+// with an error that matches [niceyaml.ErrLimit] when its edits take the
 // file past the byte limit. It fails the same way when they take the
 // document past the document byte limit or the depth limit.
 // [niceyaml.IsInvalid] does not report that error, because the text that
@@ -282,12 +283,12 @@
 // type of another package that a document writes as text. A load gives the
 // rules to each Source that it builds. Every decode that the load runs on
 // a document applies them too. The decode of a manifest, the decode inside
-// a validator, and the decode of a migration step thus read the types
+// a validator, and the decode inside an edit thus read the types
 // alike. So does a decode of [Object.Current]. [Object.Original] from a
 // Source that [input.Sources] reads keeps the rules of that Source alone.
 //
 // [WithMarshalers] sets how the Go types of the kinds write YAML. Each
-// migration step writes its values through them, so a step that decodes a
+// edit writes its values through them, so an edit that decodes a
 // value through the rules and sets it back writes the text that the rules
 // read.
 //
@@ -411,7 +412,7 @@
 //     kind and a version that the registry holds and that [WithRemoved]
 //     does not name.
 //  3. The document must pass the schema of the version that it declares.
-//  4. For each later version in turn, up to the current version, the steps
+//  4. For each later version in turn, up to the current version, the edits
 //     of the version run. The result must pass the schema of the version.
 //  5. The result decodes into the Go type of its kind, and every value
 //     that implements [niceyaml.SelfValidator] or
@@ -482,7 +483,7 @@
 // options. The [niceyaml.Node.FilePath] and [niceyaml.Node.FS] of such a
 // Node name the file of the user, and the [niceyaml.Node.Path] follows the
 // layout of the current version. Its lines and positions belong to the
-// copy, and they can differ from those of the file after a step rewrote
+// copy, and they can differ from those of the file after an edit rewrote
 // the document.
 //
 // A merged Source that [input.Sources] reads has the file path and the
@@ -545,7 +546,7 @@
 // [Object.Original] holds the document as the file writes it, in the
 // layout of [Object.Version]. It gives the name of the file and the place
 // of the document there. A path of the current version might not resolve
-// in it, because a step might have renamed or moved the value.
+// in it, because an edit might have renamed or moved the value.
 //
 // For a document that declares the current version, the two layouts match,
 // and Current is Original, except for a Source that [input.Sources] reads
@@ -652,12 +653,12 @@
 //	set, err := config.Registry.Load(ctx, input.Path(dir),
 //		manifest.WithWarningsAsErrors(strict))
 //
-// When [Written] marks a version older than the current one, a step of a
+// When [Written] marks a version older than the current one, an edit of a
 // later version can remove a value. The warning about that value stays a
 // warning in strict mode, because a rewrite does not delete the value
-// before [Written] moves. Every other value that a step removes fails a
+// before [Written] moves. Every other value that an edit removes fails a
 // strict load, because a rewrite deletes it. The Versions section names
-// the calls of a step that remove a value.
+// the calls of an edit that remove a value.
 //
 // The schema of the current version marks a field or a value deprecated
 // with the deprecated keyword, as the Deprecations section of

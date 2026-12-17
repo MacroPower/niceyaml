@@ -77,7 +77,7 @@ func TestRegistry_Kinds(t *testing.T) {
 			Name: "MenuItem",
 			Versions: []manifest.VersionInfo{
 				{Name: "v1", KindName: "Dish", Deprecated: true},
-				{Name: "v2", KindName: "MenuItem", Steps: 2, Written: true},
+				{Name: "v2", KindName: "MenuItem", Edits: 2, Written: true},
 				{Name: "v3", KindName: "MenuItem", HasSchema: true},
 			},
 		},
@@ -86,7 +86,7 @@ func TestRegistry_Kinds(t *testing.T) {
 			Name: "Hours",
 			Versions: []manifest.VersionInfo{
 				{Name: "v1", KindName: "Hours", Removed: true},
-				{Name: "v2", KindName: "Hours", Steps: 1, Written: true},
+				{Name: "v2", KindName: "Hours", Edits: 1, Written: true},
 			},
 		},
 		{

@@ -45,7 +45,7 @@
 // [CustomMarshaler] writes one type as another value, such as a
 // [net.IPNet] as its CIDR text, and [JSONMarshalers] writes the types with
 // a MarshalJSON method through that method. The edits of the edit package
-// and the migration steps of the manifest package take the same
+// and of the versions of the manifest package take the same
 // marshalers. It does not call a function that
 // [github.com/goccy/go-yaml.RegisterCustomMarshaler] registers.
 //

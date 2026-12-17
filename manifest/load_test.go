@@ -2924,7 +2924,7 @@ func TestRegistry_Load_KindOnly(t *testing.T) {
 		},
 		"kind that gains a version": {
 			// The files that leave the version out keep loading, and reach
-			// the layout of the version through its step.
+			// the layout of the version through its edit.
 			opts: grown,
 			files: map[string]string{"pipe.yaml": stringtest.LinesLF(
 				"type: source", "id: in",
@@ -4049,7 +4049,7 @@ func TestRegistry_Load_Unmarshalers(t *testing.T) {
 
 	levelPath := paths.Current().Child("spec", "level")
 
-	// Neither the validator nor the step passes an option to its decode,
+	// Neither the validator nor the edit passes an option to its decode,
 	// so each reads a level name only through the unmarshalers of the
 	// load.
 	options := func(us []niceyaml.TypeRule, decodeOpts []niceyaml.DecodeOption) []manifest.RegistryOption {
@@ -4114,12 +4114,12 @@ func TestRegistry_Load_Unmarshalers(t *testing.T) {
 			us:   []niceyaml.TypeRule{levelNames},
 			want: alarmHigh,
 		},
-		"the step of a file the load reads": {
+		"the edit of a file the load reads": {
 			in:   configFS(map[string]string{"alarm.yaml": older}),
 			us:   []niceyaml.TypeRule{levelNames},
 			want: alarmHigh,
 		},
-		"the step of a Source the program built": {
+		"the edit of a Source the program built": {
 			in:   input.Sources(niceyaml.NewSourceFromString(older, niceyaml.WithName("alarm.yaml"))),
 			us:   []niceyaml.TypeRule{levelNames},
 			want: alarmHigh,
@@ -4151,7 +4151,7 @@ func TestRegistry_Load_Unmarshalers(t *testing.T) {
 			in:  configFS(map[string]string{"alarm.yaml": current}),
 			err: "config/alarm.yaml:6:10: $.spec.level: expected integer, got string",
 		},
-		"without them, the step reads a level as an integer": {
+		"without them, the edit reads a level as an integer": {
 			in:  input.Sources(niceyaml.NewSourceFromString(older, niceyaml.WithName("alarm.yaml"))),
 			err: "alarm.yaml:6:13: $.spec.severity: expected integer, got string",
 		},
@@ -4436,12 +4436,12 @@ func TestLoadError_Detach(t *testing.T) {
 		}))
 	}
 
-	// The options of a registry whose Hours v1 runs step on the opens
+	// The options of a registry whose Hours v1 runs edit on the opens
 	// field.
-	stepped := func(step func(ctx context.Context, n *edit.Node) error) []manifest.RegistryOption {
+	migrated := func(fn func(ctx context.Context, n *edit.Node) error) []manifest.RegistryOption {
 		return withKinds(manifest.NewKind[Hours]("Hours", manifest.NameField(meta.Child("name")),
 			manifest.Version("cafe.jacobcolvin.com/v1alpha1"),
-			manifest.Version("cafe.jacobcolvin.com/v1", manifest.Migrate(spec.Child("opens"), step)),
+			manifest.Version("cafe.jacobcolvin.com/v1", manifest.Migrate(spec.Child("opens"), fn)),
 		))
 	}
 
@@ -4496,14 +4496,14 @@ func TestLoadError_Detach(t *testing.T) {
 			files: cafeFiles,
 			want:  "check panicked: ",
 		},
-		// The error of the step comes from the edit package, which keeps
+		// The error of the edit comes from the edit package, which keeps
 		// the error of the marshaler as its cause. That error binds in the
 		// loaded document.
-		"step whose marshaler fails with a binding": {
+		"edit whose marshaler fails with a binding": {
 			opts: func(t *testing.T) []manifest.RegistryOption {
 				t.Helper()
 
-				return stepped(func(ctx context.Context, n *edit.Node) error {
+				return migrated(func(ctx context.Context, n *edit.Node) error {
 					_, err := n.Decode[int](ctx)
 					require.Error(t, err)
 
@@ -5056,14 +5056,14 @@ func TestRegistry_Load_Warnings(t *testing.T) {
 			file:  shift("cafe.jacobcolvin.com/v1", "07:00", "12:00"),
 			warns: "config/shift.yaml:4:9: warning: $.spec.open: open moves to hours",
 		},
-		"a step whose decode warns": {
+		"an edit whose decode warns": {
 			opts: shiftOptions(
 				manifest.Version("cafe.jacobcolvin.com/v1alpha1"),
 				manifest.Version("cafe.jacobcolvin.com/v1",
 					manifest.Migrate(spec.Child("open"), func(ctx context.Context, n *edit.Node) error {
 						_, err := n.Decode[string](ctx, niceyaml.WithValidator(openWarning))
 
-						return err //nolint:wrapcheck // The load binds the error of a step.
+						return err //nolint:wrapcheck // The load binds the error of an edit.
 					}),
 				),
 			),
@@ -5076,7 +5076,7 @@ func TestRegistry_Load_Warnings(t *testing.T) {
 			warns: "config/shift.yaml:4:9: warning: $.spec.open: open moves to hours",
 		},
 		"a check that runs a validator on a migrated document": {
-			// The file writes opens, which the step renames to open. The
+			// The file writes opens, which the edit renames to open. The
 			// validator reads the layout of the current version, and its
 			// warning binds where the file writes opens.
 			opts: append(shiftOptions(
@@ -5303,14 +5303,14 @@ func TestRegistry_Load_Collector(t *testing.T) {
 				files: configFS(map[string]string{"shift.yaml": stringtest.LinesLF("spec:", `  open: "07:00"`)}),
 				want:  "config/shift.yaml:2:9: warning: $.spec.open: open moves to hours",
 			},
-			"a migration step": {
+			"an edit of a version": {
 				opts: []manifest.RegistryOption{shiftKind(
 					manifest.Version("cafe.jacobcolvin.com/v1alpha1"),
 					manifest.Version("cafe.jacobcolvin.com/v1",
 						manifest.Migrate(spec.Child("open"), func(ctx context.Context, n *edit.Node) error {
 							_, err := n.Decode[string](ctx, niceyaml.WithValidator(openWarning))
 
-							return err //nolint:wrapcheck // The load binds the error of a step.
+							return err //nolint:wrapcheck // The load binds the error of an edit.
 						}),
 					),
 				)},

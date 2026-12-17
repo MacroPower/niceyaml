@@ -50,9 +50,9 @@ type VersionInfo struct {
 	// the [schema.Registry] of [WithSchemaRegistry], or with one of its
 	// own.
 	Schema schema.Ref
-	// Steps counts the steps that [Migrate] adds to the version. The
-	// [StepID.Step] of each step runs from 1 to Steps, inclusive.
-	Steps int
+	// Edits counts the edits that [Migrate] adds to the version. The
+	// [EditID.Edit] of each edit runs from 1 to Edits, inclusive.
+	Edits int
 	// HasSchema reports whether the version carries [Schema].
 	HasSchema bool
 	// Deprecated reports whether the version carries [Deprecated].
@@ -70,7 +70,7 @@ type VersionInfo struct {
 // [WithKinds]. Each call returns a new slice that the caller may change.
 //
 // The list leaves out the claims and the decode options of each kind, and
-// the functions of its steps. It also leaves out each version or kind that
+// the functions of its edits. It also leaves out each version or kind that
 // [WithRemoved] names but the registry does not list.
 func (r *Registry) Kinds() []KindInfo {
 	kinds := make([]KindInfo, len(r.kinds))
@@ -94,7 +94,7 @@ func (r *Registry) Kinds() []KindInfo {
 				Schema:     v.cfg.schema,
 				Name:       v.cfg.name,
 				KindName:   v.kindName,
-				Steps:      len(v.cfg.steps),
+				Edits:      len(v.cfg.edits),
 				HasSchema:  v.cfg.hasSchema,
 				Deprecated: v.cfg.deprecated,
 				Written:    v == entry.written,

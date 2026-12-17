@@ -35,7 +35,7 @@ type setObject struct {
 // A load decodes each document in the layout of the current version.
 // Original holds the document of the file, and Current holds the document
 // that Value decoded from. For a file that declares an older version, the
-// steps of the later versions edit a copy of the document, and the file
+// edits of the later versions change a copy of the document, and the file
 // stays as it is. Current then holds the copy. For a file that declares
 // the current version, Current is Original, except for a Source that
 // [input.Sources] reads under [WithTypeRules]. Value, Name, Current, and
