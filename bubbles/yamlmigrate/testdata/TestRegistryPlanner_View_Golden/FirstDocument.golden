@@ -1,0 +1,24 @@
+ config/api.yaml                                                      +1  -1  step 1 of 4 
+ STEPS                         │  RENAME  $.port → listen                         1 place 
+ 1 of 2                        │ 2 reads the port from listen.                            
+ config/api.yaml: Config api   │──────────────────────────────────────────────────────────
+                               │   1  version: "1"                                        
+ ▸ Rename port to listen       │   2  name: api                                           
+ ○ $.debug                     │   3 -port: 80                                            
+                               │   3 +listen: 80                                          
+ ○ Summary                     │   4  debug: true                                         
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+ y accept · n skip · u undo · enter places · v view                                       

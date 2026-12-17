@@ -1,0 +1,6 @@
+ menu.yaml                                                            +3  -3  step 1 of 5 
+ STEPS                         │  RENAME  $.menu[*].cost → price            3 of 3 places 
+                               │ v2 reads the price of each item from price.              
+ ▸ Rename cost to price        │──────────────────────────────────────────────────────────
+ ○ Make prices numbers         │   1  # The menu of the cafe.                             
+ y accept · n skip · u undo · enter places · v view                                       

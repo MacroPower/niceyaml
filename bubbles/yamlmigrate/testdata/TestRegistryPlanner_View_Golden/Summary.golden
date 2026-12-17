@@ -1,0 +1,24 @@
+ config/api.yaml                                                          +2  -3  summary 
+ FILES                         │  SUMMARY  3 accepted                                     
+                               │ ✗ Removes $.debug: 2 logs through the flag               
+ ✓ config/api.yaml             │ The diff shows what the plan writes.                     
+ ✓ config/web.yaml             │──────────────────────────────────────────────────────────
+                               │   1 -version: "1"                                        
+ ▸ Summary                     │   1 +version: "2"                                        
+                               │   2  name: api                                           
+                               │   3 -port: 80                                            
+                               │   4 -debug: true                                         
+                               │   3 +listen: 80                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+ y confirm · u undo · v view · ↑/↓ file                                                   

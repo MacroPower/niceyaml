@@ -1,0 +1,24 @@
+ menu.yaml                                                                                          +3  -3  step 1 of 5 
+ STEPS                         │  RENAME  $.menu[*].cost → price                                          3 of 3 places 
+                               │ v2 reads the price of each item from price.                                            
+ ▸ Rename cost to price        │────────────────────────────────────────────────────────────────────────────────────────
+ ○ Make prices numbers         │   1  # The menu of the cafe.              │     1  # The menu of the cafe.             
+ ○ Move wifi                   │   2  version: 1                           │     2  version: 1                          
+ ○ Remove stars                │   3  stars: 4 # From the guide.           │     3  stars: 4 # From the guide.          
+ ○ Set the version             │   4  wifi: guest                          │     4  wifi: guest                         
+                               │   5  restaurant:                          │     5  restaurant:                         
+ ○ Summary                     │   6    name: Cafe                         │     6    name: Cafe                        
+                               │   7  menu:                                │     7  menu:                               
+                               │   8    - item: Bulle                      │     8    - item: Bulle                     
+                               │   9 -    cost: "45 kr" # Bestseller.      │     9 +    price: "45 kr" # Bestseller.    
+                               │  10    - item: Semla                      │    10    - item: Semla                     
+                               │  11 -    cost: "55 kr"                    │    11 +    price: "55 kr"                  
+                               │  12    - item: Tårta                      │    12    - item: Tårta                     
+                               │  13 -    cost: "8 EUR"                    │    13 +    price: "8 EUR"                  
+                               │                                                                                        
+                               │                                                                                        
+                               │                                                                                        
+                               │                                                                                        
+                               │                                                                                        
+                               │                                                                                        
+ y accept · n skip · u undo · enter places · v view                                                                     

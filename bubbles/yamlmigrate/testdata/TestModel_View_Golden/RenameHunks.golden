@@ -1,0 +1,24 @@
+ menu.yaml                                                            +3  -3  step 1 of 5 
+ STEPS                         │  RENAME  $.menu[*].cost → price            3 of 3 places 
+                               │ v2 reads the price of each item from price.              
+ ▸ Rename cost to price        │──────────────────────────────────────────────────────────
+ ○ Make prices numbers         │      @@ -6,8 +6,8 @@                                     
+ ○ Move wifi                   │   6    name: Cafe                                        
+ ○ Remove stars                │   7  menu:                                               
+ ○ Set the version             │   8    - item: Bulle                                     
+                               │   9 -    cost: "45 kr" # Bestseller.                     
+ ○ Summary                     │   9 +    price: "45 kr" # Bestseller.                    
+                               │  10    - item: Semla                                     
+                               │  11 -    cost: "55 kr"                                   
+                               │  11 +    price: "55 kr"                                  
+                               │  12    - item: Tårta                                     
+                               │  13 -    cost: "8 EUR"                                   
+                               │  13 +    price: "8 EUR"                                  
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+ y accept · n skip · u undo · enter places · v view                                       

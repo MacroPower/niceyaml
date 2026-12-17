@@ -1,0 +1,24 @@
+ menu.yaml                                                            +2  -2  step 1 of 5 
+ STEPS                         │  RENAME  $.menu[*].cost → price            2 of 3 places 
+                               │ v2 reads the price of each item from price.              
+ ▸ Rename cost to price        │                                                          
+ ○ Make prices numbers         │   [x] $.menu[0].cost  → price                            
+ ○ Move wifi                   │ › [ ] $.menu[1].cost  skipped                            
+ ○ Remove stars                │   [x] $.menu[2].cost  → price                            
+ ○ Set the version             │──────────────────────────────────────────────────────────
+                               │   2  version: 1                                          
+ ○ Summary                     │   3  stars: 4 # From the guide.                          
+                               │   4  wifi: guest                                         
+                               │   5  restaurant:                                         
+                               │   6    name: Cafe                                        
+                               │   7  menu:                                               
+                               │   8    - item: Bulle                                     
+                               │   9 -    cost: "45 kr" # Bestseller.                     
+                               │   9 +    price: "45 kr" # Bestseller.                    
+                               │  10    - item: Semla                                     
+                               │  11      cost: "55 kr"                                   
+                               │                ^^^^^^^ skipped                           
+                               │  12    - item: Tårta                                     
+                               │  13 -    cost: "8 EUR"                                   
+                               │  13 +    price: "8 EUR"                                  
+ ↑/↓ select · space toggle · a all on · y accept · n skip · esc close                     

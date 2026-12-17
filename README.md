@@ -24,7 +24,7 @@ It enables **friendly and predictable handling of YAML-compatible documents** in
 - Document [`edit`][niceyaml/edit]s that keep comments and formatting, with errors bound at the lines the user wrote
 - [`input`][niceyaml/input] discovery of the YAML files in a path, a directory tree, or standard input, with link containment
 - [`manifest`][niceyaml/manifest] loading and migration of configuration that declares its `apiVersion` and `kind`, as Kubernetes manifests do
-- Bubble [`yamlviewport`][niceyaml/bubbles/yamlviewport] for Bubble Tea, in a module of its own
+- Bubbles [`yamlviewport`][niceyaml/bubbles/yamlviewport] and [`yamlmigrate`][niceyaml/bubbles/yamlmigrate] for Bubble Tea, in a module of their own
 - [`fangs`][niceyaml/fangs] adapters for CLIs built with fang, in a module of their own
 - Generic building blocks for your own bubbles
 
@@ -242,6 +242,7 @@ See [cmd/nyaml](cmd/nyaml) for a complete Bubble Tea application that loads, pag
 [niceyaml/style/theme.Palette]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/style/theme#Palette
 [niceyaml/style/kind.Kind]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/style/kind#Kind
 [niceyaml/bubbles/yamlviewport]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/bubbles/yamlviewport
+[niceyaml/bubbles/yamlmigrate]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/bubbles/yamlmigrate
 [niceyaml/fangs]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/fangs
 [niceyaml/schema.CheckFields]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/schema#CheckFields
 [niceyaml/schema.CheckType]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/schema#CheckType

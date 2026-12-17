@@ -1,0 +1,24 @@
+ menu.yaml                                                            +1  -1  step 3 of 5 
+ STEPS                         │  MOVE  $.wifi → $.restaurant.wifi                1 place 
+                               │ v2 keeps the settings of the venue under restaurant.     
+ – Rename cost to price   skip │──────────────────────────────────────────────────────────
+ · Make prices numbers    none │   1  # The menu of the cafe.                             
+ ▸ Move wifi                   │   2  version: 1                                          
+ ○ Remove stars                │   3  stars: 4 # From the guide.                          
+ ○ Set the version             │   4 -wifi: guest                                         
+                               │   4  restaurant:                                         
+ ○ Summary                     │   5    name: Cafe                                        
+                               │   6 +  wifi: guest                                       
+                               │        ^^^^ moved from $.wifi                            
+                               │   7  menu:                                               
+                               │   8    - item: Bulle                                     
+                               │   9      cost: "45 kr" # Bestseller.                     
+                               │  10    - item: Semla                                     
+                               │  11      cost: "55 kr"                                   
+                               │  12    - item: Tårta                                     
+                               │  13      cost: "8 EUR"                                   
+                               │                                                          
+                               │                                                          
+                               │                                                          
+                               │                                                          
+ y accept · n skip · u undo · enter places · v view                                       
