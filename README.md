@@ -200,8 +200,9 @@ The error of `edit.New` holds a problem for each instance that it refuses, in th
 
 - [examples/manifests/load](examples/manifests/load)
 - [examples/manifests/migrate](examples/manifests/migrate)
+- [examples/manifests/review](examples/manifests/review)
 
-[`manifest.Registry`][niceyaml/manifest.Registry] declares the kinds of an app once and loads a directory of manifests into typed Go values. The [`input`][niceyaml/input] package names the files to load, and a tool without kinds, such as a linter, reads the same files with `input.Input.Files`. The load example reports every problem of a broken directory in one error. The migrate example reads files of version `v1beta1` as the current Go type, then plans, diffs, and applies the rewrite to `v1`.
+[`manifest.Registry`][niceyaml/manifest.Registry] declares the kinds of an app once and loads a directory of manifests into typed Go values. The [`input`][niceyaml/input] package names the files to load, and a tool without kinds, such as a linter, reads the same files with `input.Input.Files`. The load example reports every problem of a broken directory in one error. The migrate example reads files of version `v1beta1` as the current Go type, then plans, diffs, and applies the rewrite to `v1`. The review example asks its user about each edit of that rewrite before it plans the write.
 
 ### Viewport
 

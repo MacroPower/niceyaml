@@ -1,0 +1,18 @@
+---
+# Fika menu, updated each season.
+apiVersion: cafe.jacobcolvin.com/v1beta1
+kind: MenuItem
+metadata:
+  name: kanelbulle
+spec:
+  cost: 45 # kr
+  diet: gluten
+  color: brown
+---
+apiVersion: cafe.jacobcolvin.com/v1beta1
+kind: MenuItem
+metadata:
+  name: semla
+spec:
+  cost: 65
+  diet: nuts

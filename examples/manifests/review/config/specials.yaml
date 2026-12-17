@@ -1,0 +1,9 @@
+---
+apiVersion: cafe.jacobcolvin.com/v1beta1
+kind: MenuItem
+metadata:
+  name: prinsesstarta
+spec:
+  cost: 75
+  diet: lactose
+  color: green

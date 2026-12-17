@@ -4,8 +4,9 @@
 # Test fixtures, some intentionally malformed for negative tests.
 **/testdata/**
 
-# Emitted by go:generate in examples/schemas/cafe, which owns its formatting.
+# Emitted by go:generate, which owns the formatting of each file.
 examples/schemas/cafe/cafe.v1.json
+examples/manifests/review/menu/menu-item.v1.json
 
 # Claude Code worktrees checked out under the repo carry their own copies.
 .claude/
