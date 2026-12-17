@@ -360,7 +360,9 @@ type modelCall struct {
 	null *edge
 	// The record of the last edit before the call.
 	before *editRecord
-	rest   []paths.Selector
+	// The node of the call.
+	node *Node
+	rest []paths.Selector
 	// The text of each protected value before the call, as
 	// [Doc.guardTexts] gives it. It is nil for the write of a protected
 	// field, which changes such a value.
@@ -369,11 +371,19 @@ type modelCall struct {
 	// an edit at another place. A call that leaves the text as it found it
 	// does not record an edit, so a message names it by named.
 	named string
+	// The text before the call.
+	was string
+	// The path of the value of the call in the text before the Apply, as
+	// [Doc.records] notes it for the [Op] of the call.
+	from paths.Path
 	// Each entry that a later entry of its key hides on the path of the
 	// place, as the node of the call holds them. Also the path of the
 	// place in the text before the call.
 	via  []hiddenEntry
 	path paths.Path
+	// The kind of the [Op] that the call leaves, or 0 for a call without
+	// one.
+	kind OpKind
 	// Whether the model maps the place. It then holds the edge at the
 	// place, or the value that holds the place when the place does not
 	// hold a value.
@@ -382,6 +392,8 @@ type modelCall struct {
 	// Set writes the root with the collections above its value, as
 	// [Doc.setFirst] writes them.
 	bare bool
+	// Whether the place held a value before the call.
+	existed bool
 }
 
 // placeOf returns the place p of the current text as a call of the model
@@ -990,6 +1002,8 @@ func (d *Doc) alignModel(x *model) {
 func (d *Doc) modelStart(n *Node, named string, sets bool) *modelCall {
 	d.settle()
 
+	d.callReason = ""
+
 	if n.ended || !d.applying {
 		return nil
 	}
@@ -1017,6 +1031,7 @@ func (d *Doc) modelStart(n *Node, named string, sets bool) *modelCall {
 		return p, err
 	})
 	c.guards, c.named, c.before, c.via = d.guardTexts(), named, d.lastEdit, n.hidden
+	c.node, c.was, c.existed = n, d.cur, at != nil && at.exists
 
 	if !sets || n.gone || n.err != nil || moved {
 		at = nil
@@ -1128,6 +1143,11 @@ func (d *Doc) modelEnd(c *modelCall, err error, change func() bool) error {
 		d.failApply(problem)
 
 		return nil
+	}
+
+	// A call that leaves the text as it found it does not have an Op.
+	if wrote && d.cur != c.was {
+		d.recordOp(c)
 	}
 
 	return problem

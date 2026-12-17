@@ -1180,7 +1180,7 @@ func (n *Node) Len() int {
 // that Insert does. It fails where that Insert fails, such as at a place
 // that holds a mapping or a scalar. Like each other edit, it fails through
 // a node that lost its place to an earlier edit, as [Node] describes.
-func (n *Node) Append(ctx context.Context, v any) error {
+func (n *Node) Append(ctx context.Context, v any, opts ...EditOption) error {
 	// A node that lost its place reports a Len of 0. A node that At makes
 	// from it reads the place again, so the node takes its place as an
 	// edit first.
@@ -1189,7 +1189,7 @@ func (n *Node) Append(ctx context.Context, v any) error {
 		return err
 	}
 
-	return n.At(paths.Current().Index(n.Len())).Insert(ctx, v)
+	return n.At(paths.Current().Index(n.Len())).Insert(ctx, v, opts...)
 }
 
 // Scalar returns the text of the scalar at the place as the document

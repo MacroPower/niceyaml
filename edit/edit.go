@@ -420,11 +420,14 @@ func WithMarshalers(ms ...encoder.Marshaler) Option {
 //
 // Options:
 //   - [WithLabel]
+//   - [WithoutPlaces]
 //   - [WithoutProtection]
 type ApplyOption func(*applyConfig)
 
 // applyConfig holds the settings that each [ApplyOption] gives an Apply.
 type applyConfig struct {
+	// The places that [WithoutPlaces] passes over, or nil.
+	skip  map[int]bool
 	label string
 	// Whether the Apply runs without the guards of [WithProtected].
 	unprotected bool
@@ -515,8 +518,10 @@ type Doc struct {
 	// of [Node] and the write of a type field run, as [Doc.callDetails]
 	// names them.
 	running string
-	cfg     config
-	notes   []note
+	// The reason of the call running.
+	callReason string
+	cfg        config
+	notes      []note
 	// The line starts of orig and of cur.
 	origLines []int
 	curLines  []int
@@ -532,6 +537,12 @@ type Doc struct {
 	// found it, which a call that fails restores.
 	found    map[*Node]Node
 	removals []Removal
+	// Each call of the Apply running that changed the text, and each
+	// place that its path selected.
+	ops []opEntry
+	sel []placeEntry
+	// The record of the last Apply, as [Doc.LastApply] returns it.
+	last Applied
 	// The model of the calls of the Apply running, or nil before its first
 	// call.
 	model *model
@@ -583,6 +594,8 @@ type Doc struct {
 	// The bytes [start, end) of the text of the user's Source that orig
 	// holds, with its byte order mark.
 	start, end int
+	// The index of the place whose call of the [Func] runs.
+	place int
 	// Whether an Apply is running, and whether a call of an edit runs.
 	applying, calling bool
 	// Whether the Set running replaces a value, as replaced holds its
@@ -613,6 +626,7 @@ type state struct {
 	curLines []int
 	notes    int
 	removals int
+	ops      int
 }
 
 // save returns the text of d as it stands.
@@ -625,6 +639,7 @@ func (d *Doc) save() state {
 		curLines: d.curLines,
 		notes:    len(d.notes),
 		removals: len(d.removals),
+		ops:      len(d.ops),
 	}
 }
 
@@ -635,6 +650,7 @@ func (d *Doc) restore(s state) {
 
 	d.notes = d.notes[:s.notes]
 	d.removals = d.removals[:s.removals]
+	d.ops = d.ops[:s.ops]
 }
 
 // show replaces the text of d with the text that s saved, and keeps the
@@ -672,6 +688,7 @@ func (d *Doc) undoCall(changed bool) {
 	d.show(d.callStart)
 
 	d.removals = d.removals[:d.callStart.removals]
+	d.ops = d.ops[:d.callStart.ops]
 
 	for n, was := range d.found {
 		*n = was
@@ -690,8 +707,11 @@ func (d *Doc) undoCall(changed bool) {
 // other text into it. Key, Path, Range, and Item still describe the value
 // as the user's text holds it.
 type Removal struct {
-	// Reason is the reason that [WithReason] gave, or "". The Removal of a
-	// [Node.Set] has no reason.
+	// Reason is the reason that [WithReason] gave the call, or else the
+	// reason of the Apply of the call, as [Node.SetEditReason] gave it,
+	// or "". The Removal of a value that a [Node.Set] drops takes the
+	// reason of that Set. A Removal holds the reason of its Apply after
+	// the Apply returns.
 	Reason string
 	// Label is the label that [WithLabel] gave the Apply that removed the
 	// value, or "".
@@ -1112,17 +1132,22 @@ func (d *Doc) Apply(ctx context.Context, path paths.Path, fn Func, opts ...Apply
 		return ErrNested
 	}
 
-	if !path.IsAbsolute() || holdsKey(path) {
-		return fmt.Errorf("%w, not %s", errPath, path)
-	}
-
 	var cfg applyConfig
 
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 
+	d.last = Applied{Label: cfg.label, Path: path}
+
+	if !path.IsAbsolute() || holdsKey(path) {
+		d.last.Err = fmt.Errorf("%w, not %s", errPath, path)
+
+		return d.last.Err
+	}
+
 	d.applying = true
+	d.ops = nil
 	saved := d.save()
 	passed := false
 
@@ -1137,6 +1162,8 @@ func (d *Doc) Apply(ctx context.Context, path paths.Path, fn Func, opts ...Apply
 
 	err := d.run(ctx, path, fn, cfg)
 	passed = err == nil
+
+	d.finish(saved, err)
 
 	return err
 }
@@ -1167,10 +1194,17 @@ func (d *Doc) run(ctx context.Context, path paths.Path, fn Func, cfg applyConfig
 		return err
 	}
 
-	for _, n := range nodes {
-		if n.gone || d.displaced(n) {
+	d.sel = make([]placeEntry, len(nodes))
+	for i, n := range nodes {
+		d.sel[i] = placeEntry{node: n, before: n.path, skipped: cfg.skip[i]}
+	}
+
+	for i, n := range nodes {
+		if cfg.skip[i] || n.gone || d.displaced(n) {
 			continue
 		}
+
+		d.place = i
 
 		// Each call that does not wait parses and checks the whole text,
 		// so the context bounds the number of such calls.
@@ -1268,6 +1302,7 @@ func (d *Doc) endApply() {
 	d.applying = false
 	d.queue, d.queueing, d.replaying, d.deferring, d.deferred = nil, false, false, false, nil
 	d.applyCtx = nil
+	d.callReason, d.place, d.sel = "", 0, nil
 	d.endCalls()
 }
 

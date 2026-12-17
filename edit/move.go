@@ -137,10 +137,11 @@ func (n *Node) Move(target paths.Path, opts ...SetOption) error {
 	var cfg setConfig
 
 	for _, opt := range opts {
-		opt(&cfg)
+		opt.applySet(&cfg)
 	}
 
 	c := n.d.modelStart(n, fmt.Sprintf("moves %s to %s", n.path, target), false)
+	n.d.records(c, OpMove, cfg.reason)
 
 	var to *modelCall
 

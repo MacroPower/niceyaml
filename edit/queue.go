@@ -77,6 +77,8 @@ type queuedSet struct {
 	rec editRecord
 	// The bytes of the text of the queue that the Set reads and writes.
 	touched span
+	// The index of the place of the Apply whose call made the Set.
+	place int
 }
 
 // errQueueModel is the problem of a queue whose text differs from the
@@ -275,6 +277,8 @@ func (d *Doc) queueSet(ctx context.Context, n *Node, v any, s span) error {
 	d.queueing, d.deferring = true, true
 
 	c := d.modelStart(n, "sets "+n.path.String(), true)
+	d.records(c, OpSet, "")
+
 	mv, where, err := n.set(ctx, v, false, setConfig{}, "sets")
 	mine := d.deferred
 
@@ -312,6 +316,7 @@ func (d *Doc) queueSet(ctx context.Context, n *Node, v any, s span) error {
 		rec:    rec,
 		named:  c.named,
 		path:   c.path,
+		place:  d.place,
 	}
 
 	fits := mv != nil && mv.val != nil && mv.val.kind == vScalar
@@ -342,6 +347,8 @@ func (d *Doc) queueSet(ctx context.Context, n *Node, v any, s span) error {
 	// the Sets run again one at a time.
 	if !sameText(d.cur, mine) {
 		q.edits = append(q.edits, mine...)
+
+		d.recordOp(c)
 	}
 
 	if !fits {
@@ -547,6 +554,7 @@ func (d *Doc) rollback(q *queue) {
 	d.show(q.start)
 
 	d.removals = d.removals[:q.start.removals]
+	d.ops = d.ops[:q.start.ops]
 	d.lastEdit = q.before
 	d.deferred = nil
 
@@ -592,7 +600,15 @@ func (d *Doc) replay(q *queue) {
 			}
 		}
 
+		// The Set runs again as a call of its own place, so its Op names
+		// that place.
+		place := d.place
+		d.place = set.place
+
 		err := set.n.Set(context.WithoutCancel(set.ctx), set.v)
+
+		d.place = place
+
 		if err != nil {
 			d.failApply(err)
 		}

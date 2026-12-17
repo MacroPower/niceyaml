@@ -107,10 +107,11 @@ func (n *Node) Update(ctx context.Context, v any, opts ...SetOption) error {
 	var cfg setConfig
 
 	for _, opt := range opts {
-		opt(&cfg)
+		opt.applySet(&cfg)
 	}
 
 	c := n.d.modelStart(n, "updates "+n.path.String(), false)
+	n.d.records(c, OpSet, cfg.reason)
 
 	change, err := n.update(ctx, v, cfg, c)
 
@@ -1029,7 +1030,7 @@ func (pl *updatePlan) run(ctx context.Context) error {
 				nodes[len(run)-1-j] = &Node{d: d, path: r.path, hidden: slices.Clone(pl.n.hidden)}
 			}
 
-			err := d.removeRun(nodes, "")
+			err := d.removeRun(nodes)
 			if err != nil {
 				return err
 			}

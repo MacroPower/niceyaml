@@ -6075,7 +6075,7 @@ func TestNode_Set_Removals(t *testing.T) {
 	}
 
 	// The Func that removeAt returns removes the value at path.
-	removeAt := func(path string, opts ...edit.RemoveOption) edit.Func {
+	removeAt := func(path string, opts ...edit.EditOption) edit.Func {
 		return func(_ context.Context, n *edit.Node) error {
 			return n.At(paths.MustParse(path)).Remove(opts...)
 		}

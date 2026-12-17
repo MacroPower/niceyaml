@@ -146,6 +146,43 @@
 // document. [Doc.Node] reads the text as a parse of the text of FileText
 // reads the document.
 //
+// # Review
+//
+// A program that shows its edits to its user gives each Apply a title and
+// a reason. The Func sets both from the node that it gets, so they can
+// name what the document holds:
+//
+//	err = d.Apply(ctx, paths.MustParse("$.menu.*[*].cost"), func(_ context.Context, n *edit.Node) error {
+//		n.SetEditTitle("Rename " + n.Key() + " to price")
+//		n.SetEditReason("v2 reads the price of each item from price")
+//
+//		return n.SetKey("price")
+//	})
+//
+// A program thus describes an edit one time, in the Func that makes it.
+// Each package that runs the Func reads the same facts. A version of a
+// registry of [go.jacobcolvin.com/niceyaml/manifest] reports them in its
+// plan, and a review asks the user about each edit.
+//
+// [Doc.LastApply] returns the record of the last Apply, an [Applied]. It
+// holds the title and the reason of the edit, each place that the path
+// selected, each call that changed the text, and each value that the
+// Apply removed. An [Op] holds what its call did and the path of its
+// value in the text before the Apply and in the text after it. A call
+// that edits a value takes [WithReason] for a reason of its own. A review
+// thus shows the user what each edit did and why, without a second
+// description of the edit:
+//
+//	last := d.LastApply()
+//
+//	for _, op := range last.Ops {
+//		fmt.Printf("%s %s: %s\n", op.Kind, op.From, cmp.Or(op.Reason, last.Reason))
+//	}
+//
+// An Op holds the index of the place of its call, and [WithoutPlaces]
+// takes that index. So a program that lets its user turn down one place of
+// an edit runs the Apply again without that place.
+//
 // # Empty Documents
 //
 // [New] takes an empty document, as
@@ -450,9 +487,10 @@
 // text first differed.
 //
 // [WithLabel] gives the edits of one Apply a name for its messages, such
-// as the version of a migration step. Without a label, a message names
-// "the edit". [WithReason] gives a removal a reason, and [Doc.Removals]
-// lists each removal with its label and its reason.
+// as the version of a migration. Without a label, a message names
+// "the edit". [WithReason] gives a call a reason. [Doc.Removals] lists each
+// removal with its label and its reason, and [Doc.LastApply] returns the
+// label of the last Apply with each call that changed the text.
 //
 // The document is at fault for a refusal that its values decide, so
 // [go.jacobcolvin.com/niceyaml.IsInvalid] reports true for it. Such

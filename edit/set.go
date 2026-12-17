@@ -450,10 +450,11 @@ func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 	var cfg setConfig
 
 	for _, opt := range opts {
-		opt(&cfg)
+		opt.applySet(&cfg)
 	}
 
 	c := n.d.modelStart(n, "sets "+n.path.String(), true)
+	n.d.records(c, OpSet, cfg.reason)
 
 	mv, where, err := n.set(ctx, v, false, cfg, "sets")
 
@@ -470,11 +471,23 @@ func (n *Node) Set(ctx context.Context, v any, opts ...SetOption) error {
 //   - [Before]
 //   - [After]
 //   - [Flow]
-type SetOption func(*setConfig)
+//   - [WithReason]
+type SetOption interface {
+	applySet(c *setConfig)
+}
+
+// setOption is a [SetOption] that a function makes.
+type setOption func(*setConfig)
+
+func (f setOption) applySet(c *setConfig) {
+	f(c)
+}
 
 // setConfig holds the settings that each [SetOption] gives a Set.
 type setConfig struct {
-	at placement
+	// The reason of the call, as [WithReason] gives it.
+	reason string
+	at     placement
 	// Whether the value goes in flow style, as [Flow] writes it.
 	flow bool
 }
@@ -538,9 +551,9 @@ func (p placement) words() string {
 // mapping, as [Node.Set] describes, does not hold another entry. The last
 // placement option of a call wins.
 func First() SetOption {
-	return func(c *setConfig) {
+	return setOption(func(c *setConfig) {
 		c.at = placement{kind: placeFirst}
-	}
+	})
 }
 
 // Before is a [SetOption] that puts the entry that the call creates before
@@ -553,9 +566,9 @@ func First() SetOption {
 // a `<<` merge key brings key in. The last placement option of a call
 // wins.
 func Before(key string) SetOption {
-	return func(c *setConfig) {
+	return setOption(func(c *setConfig) {
 		c.at = placement{kind: placeBefore, key: key}
-	}
+	})
 }
 
 // After is a [SetOption] that puts the entry that the call creates after
@@ -564,9 +577,9 @@ func Before(key string) SetOption {
 // fails the same way when the mapping does not write key. The last
 // placement option of a call wins.
 func After(key string) SetOption {
-	return func(c *setConfig) {
+	return setOption(func(c *setConfig) {
 		c.at = placement{kind: placeAfter, key: key}
-	}
+	})
 }
 
 // Flow is a [SetOption] that writes the value of a Set in flow style on
@@ -578,9 +591,9 @@ func After(key string) SetOption {
 // block style, and the value goes in flow style inside them. A [Node.Move]
 // ignores the option and keeps the style of the value that it moves.
 func Flow() SetOption {
-	return func(c *setConfig) {
+	return setOption(func(c *setConfig) {
 		c.flow = true
-	}
+	})
 }
 
 // set is [Node.Set], but it also sets a protected value when protected is
@@ -662,8 +675,9 @@ func (n *Node) set(
 // describes. The new item goes above the comment lines that belong to the
 // item that it goes before. In a flow sequence, it goes before that item
 // with a comma of its own.
-func (n *Node) Insert(ctx context.Context, v any) error {
+func (n *Node) Insert(ctx context.Context, v any, opts ...EditOption) error {
 	c := n.d.modelStart(n, "inserts "+n.path.String(), false)
+	n.d.records(c, OpAdd, reasonOf(opts))
 
 	mv, err := n.insert(ctx, v)
 
@@ -1633,7 +1647,7 @@ func (d *Doc) dropEntry(at paths.Path, content ast.Node, e, last *ast.MappingVal
 		}
 	}
 
-	d.removals = append(d.removals, d.removalAt(fallback, p, start, start, ""))
+	d.removals = append(d.removals, d.removalAt(fallback, p, start, start))
 }
 
 // keptAnchorSpan returns the bytes of the anchor of the value of p, which

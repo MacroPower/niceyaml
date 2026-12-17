@@ -86,9 +86,11 @@ type KeyValue interface {
 // merge key of the mapping reads decides which names the mapping reads. A
 // rename there fails with a problem that matches
 // [paths.ErrReferenceAlias].
-func (n *Node) SetKey[K KeyValue](key K) error {
+func (n *Node) SetKey[K KeyValue](key K, opts ...EditOption) error {
 	k := newKeyArg(reflect.ValueOf(key))
 	c := n.d.modelStart(n, fmt.Sprintf("renames %s to %s", n.path, k.shown()), false)
+	n.d.records(c, OpRename, reasonOf(opts))
+
 	r, err := n.setKey(c, k)
 
 	return n.d.modelEnd(c, err, func() bool { return r.kept || c.rename(&r) })
@@ -584,24 +586,53 @@ func (d *Doc) keptNote(start, end int) note {
 	return n
 }
 
-// RemoveOption configures one call of [Node.Remove].
+// EditOption configures one call of [Node.SetKey], [Node.Insert],
+// [Node.Append], or [Node.Remove].
 //
 // Options:
 //   - [WithReason]
-type RemoveOption func(*removeConfig)
+type EditOption interface {
+	applyEdit(c *editConfig)
+}
 
-// removeConfig holds the settings that each [RemoveOption] gives a
-// removal.
-type removeConfig struct {
+// editConfig holds the settings that each [EditOption] gives a call.
+type editConfig struct {
 	reason string
 }
 
-// WithReason is a [RemoveOption] that gives the reason for the removal,
-// which [Removal.Reason] holds.
-func WithReason(reason string) RemoveOption {
-	return func(c *removeConfig) {
-		c.reason = reason
+// reasonOf returns the reason that opts give a call.
+func reasonOf(opts []EditOption) string {
+	var cfg editConfig
+
+	for _, opt := range opts {
+		opt.applyEdit(&cfg)
 	}
+
+	return cfg.reason
+}
+
+// ReasonOption is the option that [WithReason] returns. It is a
+// [SetOption] and an [EditOption], so each call that edits a value takes
+// it.
+type ReasonOption struct {
+	reason string
+}
+
+func (o ReasonOption) applySet(c *setConfig) {
+	c.reason = o.reason
+}
+
+func (o ReasonOption) applyEdit(c *editConfig) {
+	c.reason = o.reason
+}
+
+// WithReason is a [SetOption] and an [EditOption] that gives the reason
+// for one call, as the [ReasonOption] that it returns describes. The [Op]
+// of the call holds the reason, and so does each [Removal] of the call.
+// The last reason of a call wins. A Removal of a call without the option
+// takes the reason of its Apply, as [Node.SetEditReason] gives it.
+func WithReason(reason string) ReasonOption {
+	return ReasonOption{reason: reason}
 }
 
 // Remove removes the entry or the item, with its comments. [Doc.Removals]
@@ -651,22 +682,13 @@ func WithReason(reason string) RemoveOption {
 // its line instead. A place that does not hold a value stays as it is. A
 // Remove of the root fails with [ErrUsage], also at the root of an empty
 // document, which does not hold a value.
-func (n *Node) Remove(opts ...RemoveOption) error {
+func (n *Node) Remove(opts ...EditOption) error {
 	c := n.d.modelStart(n, "removes "+n.path.String(), false)
-	err := n.remove(opts...)
+	n.d.records(c, OpRemove, reasonOf(opts))
+
+	err := n.d.removeRun([]*Node{n})
 
 	return n.d.modelEnd(c, err, c.remove)
-}
-
-// remove removes the entry or the item, as [Node.Remove] describes.
-func (n *Node) remove(opts ...RemoveOption) error {
-	var cfg removeConfig
-
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-
-	return n.d.removeRun([]*Node{n}, cfg.reason)
 }
 
 // taking is what the removal of one value of a run, as [Doc.removeRun]
@@ -689,7 +711,7 @@ type taking struct {
 // later value of run goes with it, so it does not read an anchor of an
 // earlier one. The removal then deletes the text of all of them with one
 // parse, as [Doc.removePlaces] deletes it.
-func (d *Doc) removeRun(run []*Node, reason string) error {
+func (d *Doc) removeRun(run []*Node) error {
 	places := make([]*place, len(run))
 	takes := make([]taking, len(run))
 
@@ -742,7 +764,7 @@ func (d *Doc) removeRun(run []*Node, reason string) error {
 
 		s := d.spotOf(n.path, p)
 
-		d.recordRemoval(n.path, p, reason)
+		d.recordRemoval(n.path, p)
 
 		// The paths that reach the value go, and those below the later
 		// items of its sequence take the index before them.
@@ -844,7 +866,7 @@ func (d *Doc) indexes(places []*place) ([]int, bool) {
 // fallback, the path of the value in the current text. The removal takes
 // that path where the user's text gives the value no path, as
 // [Doc.removalAt] describes.
-func (d *Doc) recordRemoval(fallback paths.Path, p *place, reason string) {
+func (d *Doc) recordRemoval(fallback paths.Path, p *place) {
 	start, ok := d.startOf(p)
 	if !ok {
 		return
@@ -876,17 +898,20 @@ func (d *Doc) recordRemoval(fallback paths.Path, p *place, reason string) {
 		return
 	}
 
-	d.removals = append(d.removals, d.removalAt(fallback, p, at, start, reason))
+	d.removals = append(d.removals, d.removalAt(fallback, p, at, start))
 }
 
-// removalAt returns the removal of the value of p, with reason, that binds
-// at the byte at off, as [Doc.removedAt] reads that byte. The key or the
-// "-" of p starts at start. The removal names the value as the user's text
-// holds it. Where that text gives the byte no path, the removal takes the
-// path fallback that the caller gives. For an entry, it takes the path of
-// the key of fallback, as [paths.Path.Key] gives it.
-func (d *Doc) removalAt(fallback paths.Path, p *place, off, start int, reason string) Removal {
-	r := Removal{Reason: reason, Label: d.label}
+// removalAt returns the removal of the value of p, with the reason of the
+// call running, that binds at the byte at off, as [Doc.removedAt] reads
+// that byte. The key or the "-" of p starts at start. The removal names
+// the value as the user's text holds it. Where that text gives the byte no
+// path, the removal takes the path fallback that the caller gives. For an
+// entry, it takes the path of the key of fallback, as [paths.Path.Key]
+// gives it.
+func (d *Doc) removalAt(fallback paths.Path, p *place, off, start int) Removal {
+	// The Apply gives a removal without a reason the reason of its edit
+	// when it ends.
+	r := Removal{Reason: d.callReason, Label: d.label}
 
 	rng, path, ok := d.removedAt(p, off, start)
 	if !ok {

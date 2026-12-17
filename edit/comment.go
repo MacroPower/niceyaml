@@ -105,6 +105,8 @@ func (n *Node) LineComment() string {
 func (n *Node) SetHeadComment(lines ...string) error {
 	named := "sets the head comment of " + n.path.String()
 	c := n.d.modelStart(n, named, false)
+	n.d.records(c, OpComment, "")
+
 	err := n.setHeadComment(lines, named)
 
 	return n.d.modelEnd(c, err, func() bool { return true })
@@ -137,6 +139,8 @@ func (n *Node) SetHeadComment(lines ...string) error {
 func (n *Node) SetLineComment(text string) error {
 	named := "sets the line comment of " + n.path.String()
 	c := n.d.modelStart(n, named, false)
+	n.d.records(c, OpComment, "")
+
 	err := n.setLineComment(text, named)
 
 	return n.d.modelEnd(c, err, func() bool { return true })

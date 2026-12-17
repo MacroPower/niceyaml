@@ -186,6 +186,8 @@ The resolvers of a registry run in order, and the first one that does not declin
 
 [`edit.Doc`][niceyaml/edit.Doc] renames keys, sets, moves, and removes values, and reads and writes the comments of an entry or an item. It keeps every byte that an edit leaves alone. The rewrite example edits a file and validates the result, so each error points at the line that the owner wrote. The guards example shows the checks that keep an edit from damaging a file. When an `Apply` fails, it drops every edit it made. Wildcards skip the protected keys, and only an `Apply` with `edit.WithoutProtection` can change them.
 
+An `edit.Func` names its `Apply` for the user of the program with `edit.Node.SetEditTitle` and `edit.Node.SetEditReason`. Both take what the node reads, so a title can name a value of the file. `edit.Doc.LastApply` returns the record of the last `Apply`: its title and its reason, each place that its path selected, and each call that changed the text, with its kind and its path before and after the `Apply`. Every call that edits takes `edit.WithReason` for a reason of its own.
+
 `edit.Node.Set` replaces a value whole, and it drops the comments inside the old value. `edit.Node.Update` writes a decoded and changed Go value back and rewrites only the text that changed, so the comments inside the value stay.
 
 Edits through an alias or a `<<` merge key change the anchored value, so every alias of that anchor reads the change. `edit.Node.Own` returns the path of the place in the anchored value. It differs from `edit.Node.Path` when the path of the node leads through an alias or a merge key. Edits at a path in the anchored value itself change what every alias reads too, and `Own` equals `Path` there.
