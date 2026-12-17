@@ -10,15 +10,18 @@ vars:
   TAPES_DIR: docs/tapes
 
 tasks:
-  # tapes declares no `sources`. A recording depends on the nyaml build, the
-  # testdata, and the tapes project, and a skipped run would leave stale GIFs.
+  # tapes declares no `sources`. A recording depends on the builds of nyaml
+  # and the walkthrough example, the testdata, and the tapes project, and a
+  # skipped run would leave stale GIFs.
   tapes:
     desc: Records the demo GIFs from docs/tapes with vhs
     summary: |
-      Builds dist/nyaml, then records each tape in docs/tapes with vhs. The
-      devbox project in docs/tapes pins vhs, an interactive bash, and the
-      fonts that docs/tapes/fonts.conf gives Chromium, so every host renders
-      the same glyphs. devbox installs that project on the first run.
+      Builds dist/nyaml and dist/walkthrough, the migration walkthrough of
+      examples/edits/walkthrough, then records each tape in docs/tapes with
+      vhs. The devbox project in docs/tapes pins vhs, an interactive bash,
+      and the fonts that docs/tapes/fonts.conf gives Chromium, so every host
+      renders the same glyphs. devbox installs that project on the first
+      run.
 
       Args:
         TAPE: Name of one tape to record, e.g. view (default: every tape)
@@ -31,6 +34,7 @@ tasks:
         msg: "No tape named {{.TAPE}} in {{.TAPES_DIR}}."
     cmds:
       - go build -o dist/nyaml ./cmd/nyaml
+      - go build -o dist/walkthrough ./examples/edits/walkthrough
       # devbox runs the command in the tapes project directory, and the tapes
       # use paths relative to the repo root.
       - for: { var: TAPES, split: "\n" }

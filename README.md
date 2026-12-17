@@ -50,6 +50,10 @@ Every part of `niceyaml` shares one **positioning system**. Each position names 
 
 ![validate](./docs/assets/validate.gif)
 
+### Migrations
+
+![migrate](./docs/assets/migrate.gif)
+
 ## Installation
 
 ```sh
@@ -211,6 +215,17 @@ The error of `edit.New` holds a problem for each instance that it refuses, in th
 See [cmd/nyaml](cmd/nyaml) for a complete Bubble Tea application that loads, pages, searches, diffs, and validates YAML documents. Install it with `go install go.jacobcolvin.com/niceyaml/cmd/nyaml@latest`.
 
 [`yamlviewport`][niceyaml/bubbles/yamlviewport] builds on the public API of `niceyaml` alone, so your own bubble has every building block it uses. [`Printer.Render`][niceyaml/printer.Printer.Render] returns the rows of a view with the [`printer.Layout`][niceyaml/printer.Layout] that measures them. The layout maps each position to its row and cell and each cell back to its position. [`printer.Cut`][niceyaml/printer.Cut] cuts a row to a window of those cells. [`Printer.RenderSideBySide`][niceyaml/printer.Printer.RenderSideBySide] returns the same for the two panes of a side-by-side diff.
+
+### Migration Walkthrough
+
+- [examples/edits/walkthrough](examples/edits/walkthrough)
+- [examples/manifests/review](examples/manifests/review)
+
+[`yamlmigrate`][niceyaml/bubbles/yamlmigrate] walks a user through the steps of a migration, and the decisions of the user make the plan that the program writes. A program declares each edit one time: a path and an `edit.Func`. The Func gives the edit its title and its reason with `n.SetEditTitle` and `n.SetEditReason`, from what the node reads. `manifest.Migrate` takes an edit for a version of a registry, `yamlmigrate.WithStep` takes one for a single document, and the bubble shows each edit as a step that the user accepts or skips.
+
+The bubble shows the diff of each step with a badge for what the step does. It reads that from `edit.Doc.LastApply`, which records each call that changed the text, so the program does not describe an edit a second time. A note marks what the diff alone does not show, such as the old path of a moved value or the reason that a call gave with `edit.WithReason`. The user can turn single places of a step off, undo a step, and review the diff of each file before the program writes.
+
+A `yamlmigrate.Planner` plans the migration without what the user turned down. The walkthrough example plans a list of steps on one document. The review example plans with a `manifest.Registry` through `manifest.WithSkips`, so each view shows what `manifest.Plan.Apply` writes, and that write stays atomic. A plan without an edit that a document needs fails the checks of a load, and the summary shows the problem before the user confirms. Run `go run ./examples/edits/walkthrough` to migrate a menu file from v1 to v2.
 
 [goccy/go-yaml]: https://github.com/goccy/go-yaml
 [lipgloss]: https://github.com/charmbracelet/lipgloss
