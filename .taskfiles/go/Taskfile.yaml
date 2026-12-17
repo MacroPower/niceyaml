@@ -6,17 +6,17 @@ shopt: [globstar]
 # Go tasks call the local toolchain (go, golangci-lint) directly, and devbox
 # provides both on PATH. The repo is a Go workspace (go.work). It holds the
 # library module at the root, the bubbles and fangs adapter modules under
-# bubbles and fangs, and the nyaml CLI module under cmd/nyaml. The ./...
-# pattern stops at a nested module, so GO_PKGS names every tree. go mod tidy
-# ignores the workspace, so the tidy tasks visit each module directory in
-# GO_MODULES. Outside the repo, Go builds each module in GO_PINNED_MODULES
-# against the module versions that its go.mod requires, and build:pinned
-# builds them that way. Users install each module in GO_INSTALL_MODULES with
-# `go install`, which refuses a go.mod that has a replace or an exclude
-# directive.
+# bubbles and fangs, the nyaml CLI module under cmd/nyaml, and the module of
+# the examples under examples. The ./... pattern stops at a nested module, so
+# GO_PKGS names every tree. go mod tidy ignores the workspace, so the tidy
+# tasks visit each module directory in GO_MODULES. Outside the repo, Go builds
+# each module in GO_PINNED_MODULES against the module versions that its go.mod
+# requires, and build:pinned builds them that way. Users install each module
+# in GO_INSTALL_MODULES with `go install`, which refuses a go.mod that has a
+# replace or an exclude directive.
 vars:
-  GO_PKGS: ./... ./bubbles/... ./fangs/... ./cmd/nyaml/...
-  GO_MODULES: [".", "bubbles", "fangs", "cmd/nyaml"]
+  GO_PKGS: ./... ./bubbles/... ./fangs/... ./cmd/nyaml/... ./examples/...
+  GO_MODULES: [".", "bubbles", "fangs", "cmd/nyaml", "examples"]
   GO_PINNED_MODULES: ["bubbles", "fangs", "cmd/nyaml"]
   GO_INSTALL_MODULES: ["cmd/nyaml"]
   GO_LIBRARY: go.jacobcolvin.com/niceyaml

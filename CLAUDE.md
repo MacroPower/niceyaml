@@ -31,6 +31,13 @@ the commit that adds the package, then require it in `cmd/nyaml/go.mod`. The
 `replace` directives in `bubbles/go.mod` and `fangs/go.mod` keep `go mod tidy`
 on the checkout for those two modules.
 
+The examples are a module of their own at `examples`, so an example can import
+`bubbles` and Bubble Tea, which the library module does not require. Its
+`go.mod` replaces niceyaml and `bubbles` with the checkout. Keep the versions
+that it requires of the other dependencies equal to those of the root and
+`bubbles` modules, because the workspace builds every module against the
+highest version that one of them requires.
+
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
 toolchain (`dagger call ci <task>`), so local and CI execute identical commands.
 The `ci` module composes the shared toolchains from github.com/MacroPower/x

@@ -4,5 +4,6 @@ use (
 	.
 	./bubbles
 	./cmd/nyaml
+	./examples
 	./fangs
 )
