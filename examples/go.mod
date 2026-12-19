@@ -9,8 +9,8 @@ replace go.jacobcolvin.com/niceyaml/bubbles => ../bubbles
 tool go.jacobcolvin.com/x/jsonschema/cmd/gen
 
 require (
-	charm.land/bubbles/v2 v2.2.1
-	charm.land/bubbletea/v2 v2.1.0
+	charm.land/bubbles/v2 v2.2.2
+	charm.land/bubbletea/v2 v2.1.1
 	charm.land/lipgloss/v2 v2.0.6
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/goccy/go-yaml v1.19.3-0.20260407131736-edee2f91616c
@@ -34,7 +34,7 @@ require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
-	github.com/rivo/uniseg v0.4.7 // indirect
+	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/xo/terminfo v1.2.0 // indirect
 	go.jacobcolvin.com/x/jsonschema v0.4.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
