@@ -165,7 +165,7 @@ func report(p *printer.Printer, doc *niceyaml.Node, err error) {
 	case err == nil:
 		fmt.Printf("%s: document %d: valid\n", doc.Source().Name(), doc.DocumentIndex()+1)
 
-	// The examples/limits program shows why the switch asks IsInvalid
+	// The examples/decoding/limits program shows why the switch asks IsInvalid
 	// before it tests for ErrLoad and ErrCompile.
 	case niceyaml.IsInvalid(err):
 		lipgloss.Println(p.PrintError(err))

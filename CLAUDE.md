@@ -38,6 +38,9 @@ that it requires of the other dependencies equal to those of the root and
 `bubbles` modules, because the workspace builds every module against the
 highest version that one of them requires.
 
+Each example sits two directories deep, at `examples/<group>/<name>`, and most
+groups take the name of the package that their examples show.
+
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
 toolchain (`dagger call ci <task>`), so local and CI execute identical commands.
 The `ci` module composes the shared toolchains from github.com/MacroPower/x

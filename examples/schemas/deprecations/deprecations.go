@@ -96,7 +96,7 @@ func main() {
 		// Each problem holds the name of its source as written, and each
 		// schema holds text from the schema file. Either can hold a
 		// control character, such as a line feed. Control replaces each
-		// control character with one visible rune, as in examples/errors,
+		// control character with one visible rune, as in examples/errors/render,
 		// so each fix takes one row.
 		name := escape.Control(problem.Name())
 

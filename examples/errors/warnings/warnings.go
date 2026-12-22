@@ -104,7 +104,7 @@ func main() {
 
 	// The errors.Is function matches a warning as it matches an error, so
 	// the loop reads the severity of each problem from its Warning field.
-	// Control keeps each problem on one row, as in examples/errors.
+	// Control keeps each problem on one row, as in examples/errors/render.
 	for problem := range niceyaml.Problems(report) {
 		severity := "error"
 		if problem.Warning {

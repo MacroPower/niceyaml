@@ -91,9 +91,9 @@ flowchart LR
 
 ### Printer
 
-- [examples/printer](examples/printer)
-- [examples/annotations](examples/annotations)
-- [examples/renderer](examples/renderer)
+- [examples/printer/basics](examples/printer/basics)
+- [examples/printer/annotations](examples/printer/annotations)
+- [examples/printer/renderer](examples/printer/renderer)
 
 A [`line.View`][niceyaml/line.View] carries the notes and marks of one rendering, and the printer decides how they look. The annotations example annotates lines, marks ranges, and prints the same view wrapped to a width and with a gutter of its own.
 
@@ -108,8 +108,8 @@ The catalog example looks up a [theme][niceyaml/style/theme] by name for a `-the
 
 ### Diffs
 
-- [examples/diffs](examples/diffs)
-- [examples/review](examples/review)
+- [examples/diffs/formats](examples/diffs/formats)
+- [examples/diffs/review](examples/diffs/review)
 
 The diffs example prints a diff in full, as hunks, and as plain text for a log. It then lists each run of changes from `Result.Changes` as the lines it deletes and inserts.
 
@@ -117,18 +117,18 @@ The review example diffs one document of a file, so the gutter keeps the line nu
 
 ### Finder
 
-- [examples/finder](examples/finder)
+- [examples/search/finder](examples/search/finder)
 
 ### Paths
 
-- [examples/paths](examples/paths)
+- [examples/search/paths](examples/search/paths)
 
 A [`paths.Path`][niceyaml/paths] such as `$.menu.lunch[0].price` names one node of a document, and a path with a wildcard names several. A [`Node`][niceyaml.Node] decodes the value at a path, lists the nodes a path selects, and returns the path at a position.
 
 ### Errors
 
-- [examples/errors](examples/errors)
-- [examples/reports](examples/reports)
+- [examples/errors/render](examples/errors/render)
+- [examples/errors/reports](examples/errors/reports)
 
 An [`Error`][niceyaml.Error] names a path and holds no source. The errors example binds such errors to a `Source`. It then renders them as a styled excerpt, as plain text for a log, as marks on the whole document, and as one row per problem.
 
@@ -136,20 +136,20 @@ The reports example checks several files and keeps each error after [`niceyaml.D
 
 ### Warnings
 
-- [examples/warnings](examples/warnings)
+- [examples/errors/warnings](examples/errors/warnings)
 
 [`niceyaml.Warnings`][niceyaml.Warnings] collects the problems that do not fail a decode. The example reports warnings beside errors, turns them into errors for a strict mode, and reads the severity of each problem.
 
 ### Decoding
 
-- [examples/decoding](examples/decoding)
-- [examples/limits](examples/limits)
+- [examples/decoding/defaults](examples/decoding/defaults)
+- [examples/decoding/limits](examples/decoding/limits)
 
 The decoding example starts each value that a document leaves out from the defaults of its type. It also reports every problem of a document at once. The limits example decodes uploads that a server does not trust. It caps the size, depth, and aliases of each upload, and it reads shared anchors from a file that the server ships. It then maps each error to an HTTP status with [`niceyaml.IsInvalid`][niceyaml.IsInvalid].
 
 ### Validators
 
-- [examples/validators](examples/validators)
+- [examples/decoding/validators](examples/decoding/validators)
 
 A validator checks a document before the decoder reads it. The example rejects an unknown field at decode time. It then runs rules of its own with `MultiValidator`, which reports every failure, and with `ChainValidator`, which stops at the first. One rule checks a single breakfast, and `Each` runs it on every breakfast, so its error names the breakfast that failed.
 
@@ -173,13 +173,13 @@ The resolvers of a registry run in order, and the first one that does not declin
 
 ### Encoder
 
-- [examples/encoder](examples/encoder)
+- [examples/encoder/comments](examples/encoder/comments)
 
 [`encoder.Marshal`][niceyaml/encoder] writes a Go value as YAML. `encoder.Pretty` gives it the layout prettier writes, and `encoder.WithYAMLComments` puts a comment at each YAML path you name. A `Source` reads the result as it reads any document, so the printer highlights it. A `Node` encodes as the value that it decodes to, so `encoder.Marshal(ctx, nodes)` prints the nodes that a path selects, and `to.Set(ctx, from)` copies a value inside an edit. `encoder.WithMarshalers` sets how types you do not own write YAML, such as a `net.IPNet` as CIDR text or a JSON-only Kubernetes type through its `MarshalJSON` method, and `edit.WithMarshalers` and `manifest.WithMarshalers` take the same values.
 
 ### Layers
 
-- [examples/layers](examples/layers)
+- [examples/decoding/layers](examples/decoding/layers)
 
 [`niceyaml.NewSourceFromLayers`][niceyaml.NewSourceFromLayers] merges several files into one document, such as a base file with the file of one environment over it. The example merges two files and traces each value to the file that set it. It appends a list of one file to the list of the other. It then validates the merged document, overrides a value from the environment, skips a missing optional file, and decodes the result over defaults. The docs of `NewSourceFromLayers` list the merge rules.
 
@@ -210,7 +210,7 @@ The error of `edit.New` holds a problem for each instance that it refuses, in th
 
 ### Viewport
 
-- [examples/viewport](examples/viewport)
+- [examples/printer/viewport](examples/printer/viewport)
 
 See [cmd/nyaml](cmd/nyaml) for a complete Bubble Tea application that loads, pages, searches, diffs, and validates YAML documents. Install it with `go install go.jacobcolvin.com/niceyaml/cmd/nyaml@latest`.
 
