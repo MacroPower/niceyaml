@@ -3,39 +3,46 @@ version: "3"
 set: [errexit, nounset, pipefail]
 shopt: [globstar]
 
-# The tapes in TAPES_DIR record the demo GIFs that README.md embeds. vhs and the
-# fonts it renders with come from the devbox project in TAPES_DIR, so the root
-# devbox project does not install them.
+# Each tape sits beside the program that it records, and it writes its image
+# beside itself. The tape of a program that prints and exits takes a
+# screenshot, and the tape of a Bubble Tea program records a GIF. The tapes in
+# examples record the examples, and the tapes in cmd/nyaml record the CLI. vhs
+# and the fonts it renders with come from the devbox project in VHS_DIR, so the
+# root devbox project does not install them.
 vars:
-  TAPES_DIR: docs/tapes
+  VHS_DIR: .taskfiles/docs/vhs
 
 tasks:
   # tapes declares no `sources`. A recording depends on the builds of nyaml
-  # and the walkthrough example, the testdata, and the tapes project, and a
-  # skipped run would leave stale GIFs.
+  # and the examples, the testdata, and the vhs project, and a skipped run
+  # would leave stale images.
   tapes:
-    desc: Records the demo GIFs from docs/tapes with vhs
+    desc: Records the demo screenshots and GIFs from the tapes with vhs
     summary: |
-      Builds dist/nyaml and dist/walkthrough, the migration walkthrough of
-      examples/edits/walkthrough, then records each tape in docs/tapes with
-      vhs. The devbox project in docs/tapes pins vhs, an interactive bash,
-      and the fonts that docs/tapes/fonts.conf gives Chromium, so every host
-      renders the same glyphs. devbox installs that project on the first
-      run.
+      Builds dist/nyaml and every example, then records each tape in the
+      repository with vhs. The tapes of the examples type `go run`, which
+      reuses those builds. The devbox project in .taskfiles/docs/vhs pins
+      vhs, an interactive bash, and the fonts that its fonts.conf gives
+      Chromium, so every host renders the same glyphs. pngquant then reduces
+      each screenshot of a tape to a palette of 256 colors. devbox installs
+      that project on the first run.
 
       Args:
-        TAPE: Name of one tape to record, e.g. view (default: every tape)
+        TAPE: Path of one tape to record, e.g. examples/printer/basics/demo.tape (default: every tape)
     vars:
       TAPE: '{{.TAPE | default ""}}'
+      # --others lists the tapes that git does not track yet.
       TAPES:
-        sh: '{{if .TAPE}}echo {{.TAPES_DIR}}/{{.TAPE}}.tape{{else}}git ls-files "{{.TAPES_DIR}}/*.tape"{{end}}'
+        sh: '{{if .TAPE}}echo {{.TAPE}}{{else}}git ls-files --cached --others --exclude-standard "*.tape"{{end}}'
     preconditions:
-      - sh: "{{if .TAPE}}test -f {{.TAPES_DIR}}/{{.TAPE}}.tape{{end}}"
-        msg: "No tape named {{.TAPE}} in {{.TAPES_DIR}}."
+      - sh: "{{if .TAPE}}test -f {{.TAPE}}{{end}}"
+        msg: "No tape at {{.TAPE}}."
     cmds:
       - go build -o dist/nyaml ./cmd/nyaml
-      - go build -o dist/walkthrough ./examples/edits/walkthrough
-      # devbox runs the command in the tapes project directory, and the tapes
+      - go build ./examples/...
+      # devbox runs the command in the vhs project directory, and the tapes
       # use paths relative to the repo root.
       - for: { var: TAPES, split: "\n" }
-        cmd: devbox run -c {{.TAPES_DIR}} -- 'cd "{{.ROOT_DIR}}" && vhs "{{.ITEM}}"'
+        cmd: >-
+          devbox run -c {{.VHS_DIR}} -- 'cd "{{.ROOT_DIR}}" && vhs "{{.ITEM}}" &&
+          sed -n "s/^Screenshot //p" "{{.ITEM}}" | xargs -r pngquant --force --ext .png --strip'

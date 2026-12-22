@@ -55,8 +55,9 @@
 #   Hide                            Hide the subsequent commands from the output
 #   Show                            Show the subsequent commands in the output
 
-Output docs/assets/themes.gif
+Output cmd/nyaml/view.gif
 
+Set Theme "OneDark"
 Set Shell "bash"
 Set Padding 20
 Set FontSize 24
@@ -66,15 +67,21 @@ Set Rows 30
 
 Hide
   Type `alias nyaml=./dist/nyaml`  Enter
-  Type `nyaml view testdata/full.yaml`  Sleep 500ms Enter
-  Sleep 1
-  Down 52
-  Type "t"
-  Up 50
+  Type `clear`  Enter
+  Sleep 500ms
 Show
 
 Sleep 500ms
-Down@500ms 37
+
+Type `nyaml diff testdata/full.yaml testdata/full-modified.yaml`  Sleep 500ms Enter
+
+Sleep 2
+
+Type "/" Sleep 1
+Type "yamull" Sleep 1 Enter
+Sleep 1
+Type@1 "nnnnnnn"
+Sleep 2
 
 Hide
 Type "q"

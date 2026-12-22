@@ -55,36 +55,26 @@
 #   Hide                            Hide the subsequent commands from the output
 #   Show                            Show the subsequent commands in the output
 
-Output docs/assets/validate.gif
+Output cmd/nyaml/themes.gif
 
-Set Theme "OneDark"
 Set Shell "bash"
 Set Padding 20
 Set FontSize 24
 Set FontFamily "Fira Code"
 Set Columns 98
-Set Rows 22
+Set Rows 30
 
 Hide
   Type `alias nyaml=./dist/nyaml`  Enter
-  Type `export CAFE="examples/schemas/cafe"`  Enter
-  Type `clear`  Enter
+  Type `nyaml view testdata/full.yaml`  Sleep 500ms Enter
   Sleep 1
-  Type `nyaml validate testdata/broken.yaml`  Enter
-  Sleep 1
-  Type `clear`  Enter
-  Sleep 500ms
+  Down 52
+  Type "t"
+  Up 50
 Show
 
 Sleep 500ms
+Down@500ms 37
 
-Type `nyaml validate testdata/broken.yaml`  Sleep 500ms Enter
-Sleep 2
-
-Type `clear`  Sleep 500ms Enter
-Sleep 500ms
-
-Type `nyaml validate --schema $CAFE/cafe.v1.json $CAFE/broken.yaml`  Sleep 500ms Enter
-Sleep 2
-
-Type `clear`  Sleep 500ms Enter
+Hide
+Type "q"

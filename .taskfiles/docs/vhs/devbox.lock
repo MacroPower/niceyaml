@@ -296,6 +296,74 @@
         }
       }
     },
+    "pngquant@3.0.3": {
+      "last_modified": "2026-12-17T07:46:21Z",
+      "resolved": "github:NixOS/nixpkgs/1e69be93f90631933f1b6cb823bc985c152d2575#pngquant",
+      "source": "devbox-search",
+      "version": "3.0.3",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/skpw7k8gxwd1anip09gsqjhmvnlnqwr4-pngquant-3.0.3",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/5nv656j0pd4can7j6xpvxci1vfn5wqh7-pngquant-3.0.3-man",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/skpw7k8gxwd1anip09gsqjhmvnlnqwr4-pngquant-3.0.3"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/44abmq4xyxx4z71mxqv97bjvw3hmxwpv-pngquant-3.0.3",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/riyvv3c9x9si3x2pmf3v9q4fqdczi0z5-pngquant-3.0.3-man",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/44abmq4xyxx4z71mxqv97bjvw3hmxwpv-pngquant-3.0.3"
+        },
+        "x86_64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/70n726z722i3hc83svrb8i5h96l9q9wm-pngquant-3.0.3",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/x7iz02g6wh6y9fch80h339v0rr1xzwsj-pngquant-3.0.3-man",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/70n726z722i3hc83svrb8i5h96l9q9wm-pngquant-3.0.3"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/alsrbgvhf67cvx6cxk2q3i3v3a7vyybl-pngquant-3.0.3",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/90xgnjdl51mgc09v0wkl9axx86ij12yz-pngquant-3.0.3-man",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/alsrbgvhf67cvx6cxk2q3i3v3a7vyybl-pngquant-3.0.3"
+        }
+      }
+    },
     "vhs@0.12.1": {
       "last_modified": "2026-10-08T19:21:32Z",
       "resolved": "github:NixOS/nixpkgs/8edc0c72e3a38faf5434e40d1f19431125fe4b30#vhs",

@@ -36,23 +36,23 @@ Every part of `niceyaml` shares one **positioning system**. Each position names 
 
 ### Search
 
-![view](./docs/assets/view.gif)
+![view](./cmd/nyaml/view.gif)
 
 ### Revision Diffs
 
-![revisions](./docs/assets/revisions.gif)
+![revisions](./cmd/nyaml/revisions.gif)
 
 ### Themes
 
-![themes](./docs/assets/themes.gif)
+![themes](./cmd/nyaml/themes.gif)
 
 ### Validation
 
-![validate](./docs/assets/validate.gif)
+![validate](./cmd/nyaml/validate.gif)
 
 ### Migrations
 
-![migrate](./docs/assets/migrate.gif)
+![migrate](./examples/edits/walkthrough/demo.gif)
 
 ## Installation
 

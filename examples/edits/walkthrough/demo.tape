@@ -1,4 +1,4 @@
-Output docs/assets/migrate.gif
+Output examples/edits/walkthrough/demo.gif
 
 Set Theme "OneDark"
 Set Shell "bash"
@@ -8,9 +8,10 @@ Set FontFamily "Fira Code"
 Set Columns 98
 Set Rows 30
 
+# The recording starts when the walkthrough shows its first step.
 Hide
-  Type `./dist/walkthrough` Enter
-  Sleep 500ms
+  Type "go run ./examples/edits/walkthrough" Enter
+  Wait+Screen /y accept/
 Show
 
 # Read the first step, then accept the rename of every place.

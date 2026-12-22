@@ -12,6 +12,7 @@ task check     # Local gate: lint + test (tools on the devbox PATH, no Dagger)
 task check:all # Everything CI runs (adds security + GitHub config via Dagger, and go:build:pinned)
 
 task go:build:pinned # Build bubbles, fangs, and nyaml against the module versions each requires
+task docs:tapes      # Record the screenshots and GIFs of the examples and of nyaml with vhs
 ```
 
 Devbox provides all required tools on PATH automatically.
@@ -39,7 +40,18 @@ that it requires of the other dependencies equal to those of the root and
 highest version that one of them requires.
 
 Each example sits two directories deep, at `examples/<group>/<name>`, and most
-groups take the name of the package that their examples show.
+groups take the name of the package that their examples show. Each example has
+a `README.md` and one or more vhs tapes beside its code. Each tape writes an
+image of the same name beside itself, and the README embeds that image. The
+tape of an example that prints and exits takes a PNG screenshot, and the tape
+of a Bubble Tea example records a GIF. The tapes of the `nyaml` CLI sit in
+`cmd/nyaml`.
+
+`task docs:tapes` records every tape, and
+`task docs:tapes TAPE=examples/printer/basics/demo.tape` records one. The tape
+of an example that prints and exits sets `Rows` to the rows of the output plus
+two. When the output of such an example changes, set `Rows` again and record
+the tape.
 
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
 toolchain (`dagger call ci <task>`), so local and CI execute identical commands.

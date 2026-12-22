@@ -1,4 +1,4 @@
-Output docs/assets/revisions.gif
+Output cmd/nyaml/revisions.gif
 
 Set Theme "OneDark"
 Set Shell "bash"
