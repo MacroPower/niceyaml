@@ -10,5 +10,5 @@
 ["","oci-sha",["ghcr.io/aquasecurity/trivy:0.77.0"],"sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"]
 ["","oci-sha",["ghcr.io/zizmorcore/zizmor:1.33.1"],"sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"]
 ["","oci-sha",["public.ecr.aws/docker/library/debian:13-slim"],"sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"]
-["","oci-sha",["public.ecr.aws/docker/library/node:24-slim"],"sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202"]
+["","oci-sha",["public.ecr.aws/docker/library/node:26-slim"],"sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"]
 ["","vanity-url",["https://dagger.io/sdk/helpers"],"https://github.com/dagger/sdk-helpers"]
