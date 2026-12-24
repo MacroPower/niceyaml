@@ -3,7 +3,7 @@
   // This project holds the tools that record the demos, so the root
   // project does not install them. `task docs:tapes` runs vhs through it.
   "packages": {
-    "vhs": "0.12.1",
+    "vhs": "2.0.1",
     // The vhs prompt needs readline, which the plain bash package lacks.
     "bashInteractive": "5.3p15",
     // fonts.conf limits Chromium to these fonts, so every host renders the
