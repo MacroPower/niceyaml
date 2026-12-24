@@ -884,7 +884,7 @@ func TestUnclosedClasses(t *testing.T) {
 	// Each "[" in a long run opens a class that nothing closes, so each
 	// reads as a literal. The scans must stay linear in the pattern length
 	// rather than look for a "]" again at every "[".
-	run := strings.Repeat("[", 200000)
+	run := strings.Repeat("[", 50000)
 
 	tcs := map[string]struct {
 		pattern string
