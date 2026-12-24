@@ -48,10 +48,17 @@ of a Bubble Tea example records a GIF. The tapes of the `nyaml` CLI sit in
 `cmd/nyaml`.
 
 `task docs:tapes` records every tape, and
-`task docs:tapes TAPE=examples/printer/basics/demo.tape` records one. The tape
+`task docs:tapes TAPE=examples/printer/basics/demo.tape` records one. Both run
+only on Linux, because vhs does not find the pinned fonts on macOS. The tape
 of an example that prints and exits sets `Rows` to the rows of the output plus
 two. When the output of such an example changes, set `Rows` again and record
 the tape.
+
+GitHub shows README images at most 838 px wide. The tapes of the GIFs
+therefore set the font size, the letter spacing, and 98 columns for a width of
+1646 px, so a 2x screen draws about one GIF pixel per screen pixel. When a vhs
+update changes the width, adjust `LetterSpacing` in every tape and record them
+again.
 
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
 toolchain (`dagger call ci <task>`), so local and CI execute identical commands.

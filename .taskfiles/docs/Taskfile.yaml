@@ -22,10 +22,12 @@ tasks:
       Builds dist/nyaml and every example, then records each tape in the
       repository with vhs. The tapes of the examples type `go run`, which
       reuses those builds. The devbox project in .taskfiles/docs/vhs pins
-      vhs, an interactive bash, and the fonts that its fonts.conf gives
-      Chromium, so every host renders the same glyphs. pngquant then reduces
-      each screenshot of a tape to a palette of 256 colors. devbox installs
-      that project on the first run.
+      vhs, an interactive bash, and the fonts of the recordings. pngquant
+      then reduces each screenshot of a tape to a palette of 256 colors.
+      devbox installs that project on the first run.
+
+      The task runs only on Linux. On macOS, vhs reads only the fonts that
+      the system has installed, so it would not find the pinned fonts.
 
       Args:
         TAPE: Path of one tape to record, e.g. examples/printer/basics/demo.tape (default: every tape)
@@ -35,6 +37,8 @@ tasks:
       TAPES:
         sh: '{{if .TAPE}}echo {{.TAPE}}{{else}}git ls-files --cached --others --exclude-standard "*.tape"{{end}}'
     preconditions:
+      - sh: '[ "{{OS}}" = linux ]'
+        msg: "Record the tapes on Linux. On macOS, vhs does not find the pinned fonts."
       - sh: "{{if .TAPE}}test -f {{.TAPE}}{{end}}"
         msg: "No tape at {{.TAPE}}."
     cmds:

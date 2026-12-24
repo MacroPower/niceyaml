@@ -5,6 +5,7 @@ Set Shell "bash"
 Set Padding 20
 Set FontSize 24
 Set FontFamily "Fira Code"
+Set LetterSpacing 2
 Set Columns 98
 Set Rows 30
 

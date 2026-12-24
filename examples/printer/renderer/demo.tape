@@ -3,6 +3,7 @@ Set Shell "bash"
 Set Padding 20
 Set FontSize 16
 Set FontFamily "Fira Code"
+Set LetterSpacing 2
 # A cursor that does not blink keeps the screenshot the same on each run.
 Set CursorBlink false
 Set Columns 110
@@ -14,7 +15,4 @@ Type "go run ./examples/printer/renderer" Sleep 500ms Enter
 Wait
 Sleep 500ms
 
-# vhs saves the screenshot with the next frame that it captures, so the tape
-# must not end here.
 Screenshot examples/printer/renderer/demo.png
-Sleep 500ms
