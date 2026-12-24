@@ -31,13 +31,15 @@ tasks:
   # a no-op `task check`. lint and format additionally read
   # .golangci.yaml and depend on the golangci-lint binary, so devbox.lock is a
   # source (a Go or golangci-lint version bump invalidates their cache). tidy
-  # reads neither, so its sources stop at the module files.
+  # reads neither, so its sources stop at the module files. All four exclude
+  # ci, because go.work does not list that module and these tasks skip it.
   lint:
     desc: Lints Go code with golangci-lint
     sources: &go-lint-sources
       - "**/*.go"
       - "**/go.mod"
       - "**/go.sum"
+      - exclude: "ci/**"
       - go.work
       - .golangci.yaml
       - devbox.lock
@@ -54,6 +56,7 @@ tasks:
       - "**/*.go"
       - "**/go.mod"
       - "**/go.sum"
+      - exclude: "ci/**"
     cmds:
       - for: { var: GO_MODULES }
         cmd: go -C {{.ITEM}} mod tidy

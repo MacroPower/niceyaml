@@ -60,9 +60,10 @@ not on the devbox PATH call Dagger locally. The commit-msg hook runs
 `commitlint` from devbox.
 
 The `ci` module composes the shared toolchains from github.com/MacroPower/x
-(devbox, security, zizmor), pinned in `ci/dagger.json` and the root
-`dagger.json`. The `dagger` CLI must be on PATH and match the pinned
-`engineVersion`.
+(devbox, security, zizmor). The root `dagger.toml` lists them, and `dagger.lock`
+pins their commits. Dagger loads the `ci` module from its committed bindings, so
+run `dagger generate -y` after you change a function signature, and commit the
+result. `task dagger:update VERSION=<tag>` bumps every Dagger version pin.
 
 ## Architecture
 

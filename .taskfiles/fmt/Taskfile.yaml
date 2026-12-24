@@ -5,8 +5,8 @@ shopt: [globstar]
 
 # Prettier checks and formats YAML, JSON, and Markdown. Devbox provides it on
 # PATH with its own bundled Node runtime. The patterns carry quotes so that
-# prettier expands the globs itself. .prettierignore excludes dagger.json
-# files, testdata, and the schemas that go:generate emits.
+# prettier expands the globs itself. .prettierignore excludes testdata and the
+# schemas that go:generate emits.
 vars:
   PRETTIER_CONFIG: ./.prettierrc.yaml
   PRETTIER_PATTERNS: '"*.yaml" "*.md" "*.json" "**/*.yaml" "**/*.md" "**/*.json"'

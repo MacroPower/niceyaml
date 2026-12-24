@@ -17,13 +17,22 @@
   packageRules: [
     // This rule stops Renovate from updating the Dagger CLI version that
     // workflows pass to dagger-for-github. That version moves in lockstep
-    // with the engineVersion in each dagger.json and the dagger/nix commit
-    // in devbox.json, so `task dagger:update` bumps all of them and reruns
-    // `dagger develop`. Renovate still updates the action ref itself.
+    // with the engineVersion in ci/dagger-module.toml and the dagger/nix
+    // commit in devbox.json, so `task dagger:update` bumps all of them and
+    // reruns `dagger generate`. Renovate still updates the action ref itself.
     {
       matchManagers: ["github-actions"],
       matchDepTypes: ["uses-with"],
       matchPackageNames: ["dagger/dagger"],
+      enabled: false,
+    },
+    // The telemetry of the Dagger Go SDK builds only against the
+    // OpenTelemetry versions that the SDK pins. `task dagger:update` moves
+    // these packages with the SDK.
+    {
+      matchManagers: ["gomod"],
+      matchFileNames: ["ci/**"],
+      matchPackageNames: ["go.opentelemetry.io/otel", "go.opentelemetry.io/otel/**"],
       enabled: false,
     },
   ],

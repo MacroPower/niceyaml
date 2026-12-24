@@ -1,7 +1,7 @@
 # ci
 
 This directory holds the repository's own CI module, which the root
-`dagger.json` registers as `ci`. It serves only this repository. It
+`dagger.toml` installs as `ci`. It serves only this repository. It
 orchestrates the repo's `dagger -> devbox -> task` flow so CI runs the same
 commands as `task check:all` runs locally.
 
@@ -54,11 +54,17 @@ module has no release pipeline.
 
 - `main.go` defines the `Ci` module (Go module path `dagger/ci`) and the check
   functions.
-- `dagger.json` depends on toolchains from `github.com/MacroPower/x`. The
-  `devbox` toolchain runs the task checks, the `security` toolchain runs
-  the vulnerability scan, and the `zizmor` toolchain lints the Actions workflows.
+- The `ci` scope in the root `dagger.toml` lists the toolchains from
+  `github.com/MacroPower/x` under `clients`. The `devbox` toolchain runs the
+  task checks, the `security` toolchain runs the vulnerability scan, and the
+  `zizmor` toolchain lints the Actions workflows. `dagger.lock` pins the commit
+  of each toolchain.
+- `dagger.gen.go` and `internal/dagger/` hold the generated bindings. Commit
+  them, because Dagger loads the module from them. After you change a function
+  signature here, or update a toolchain, run `dagger generate -y`.
 - The module has no `tests/` submodule.
 
-The `engineVersion` in `dagger.json` must match the root `dagger.json` and the
-CLI version in `.github/workflows`. Bump all three together with
-`task dagger:update VERSION=<tag>`.
+`task dagger:update VERSION=<tag>` bumps the `engineVersion` in
+`dagger-module.toml` together with the CLI version in `.github/workflows` and
+the Dagger package in `devbox.json`. It also moves the toolchains to the latest
+commit of their repository.

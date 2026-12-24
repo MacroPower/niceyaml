@@ -1,0 +1,23 @@
+[modules.ci]
+source = "ci"
+
+[modules.devbox]
+source = "github.com/MacroPower/x/toolchains/devbox@main"
+
+[modules.devbox.settings]
+source = "dag://#Ci.source"
+cacheNamespace = "go.jacobcolvin.com/niceyaml/ci"
+
+[modules.dagger-go-sdk]
+source = "github.com/dagger/go-sdk"
+
+[sdks.go]
+module = "dagger-go-sdk"
+
+[sdks.go.scopes.ci]
+clients = [
+  "github.com/MacroPower/x/toolchains/devbox@main",
+  "github.com/MacroPower/x/toolchains/security@main",
+  "github.com/MacroPower/x/toolchains/zizmor@main",
+]
+is-module = true
