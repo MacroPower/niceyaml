@@ -14,9 +14,9 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
-	go.jacobcolvin.com/niceyaml v0.0.0-20261112054121-ffcd17088c47
-	go.jacobcolvin.com/niceyaml/bubbles v0.0.0-20261112054121-ffcd17088c47
-	go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261112054121-ffcd17088c47
+	go.jacobcolvin.com/niceyaml v0.0.0-20261222145742-191bab9d9260
+	go.jacobcolvin.com/niceyaml/bubbles v0.0.0-20261222145742-191bab9d9260
+	go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261222145742-191bab9d9260
 	go.jacobcolvin.com/x/cobras v0.1.0
 	go.jacobcolvin.com/x/stringtest v0.2.0
 )

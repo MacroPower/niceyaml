@@ -16,7 +16,7 @@ require (
 	github.com/goccy/go-yaml v1.19.3-0.20260407131736-edee2f91616c
 	github.com/lucasb-eyer/go-colorful v1.4.1
 	github.com/stretchr/testify v1.12.1
-	go.jacobcolvin.com/niceyaml v0.0.0-20261112054121-ffcd17088c47
+	go.jacobcolvin.com/niceyaml v0.0.0-20261222145742-191bab9d9260
 	go.jacobcolvin.com/niceyaml/bubbles v0.0.0-00010101000000-000000000000
 	go.jacobcolvin.com/x/stringtest v0.2.0
 )
