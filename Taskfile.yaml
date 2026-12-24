@@ -45,19 +45,20 @@ tasks:
     deps: [go:docs]
 
   # check is the fast local gate. lint and test invoke their tools straight off
-  # the devbox PATH, so check needs no Dagger engine. check:ci adds the gates
-  # that run through Dagger because their tools (Trivy, zizmor,
-  # renovate-config-validator) are not on the devbox PATH. check:all runs both
-  # and go:build:pinned, so it matches the gates in the validate.yaml matrix.
-  # go:build:pinned stays out of check because it passes only after the
-  # commits that bubbles, fangs, and the nyaml CLI require are pushed.
+  # the devbox PATH, so check does not need a Dagger engine. check:ci adds the
+  # gates that run through Dagger. Trivy, zizmor, and renovate-config-validator
+  # are not on the devbox PATH, and Dagger itself checks that the generated
+  # bindings are up to date. check:all runs check, check:ci, and
+  # go:build:pinned, so it matches the gates in validate.yaml. check leaves out
+  # go:build:pinned, because that task passes only after the commits that
+  # bubbles, fangs, and the nyaml CLI require are pushed.
   check:
     desc: Runs the local checks using devbox
     deps: [lint, test]
 
   check:ci:
     desc: Runs the Dagger-backed checks
-    deps: [security:scan, gh:lint]
+    deps: [security:scan, gh:lint, dagger:generate:check]
 
   check:all:
     desc: Runs every check, local and Dagger-backed

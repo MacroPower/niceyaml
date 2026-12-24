@@ -9,7 +9,7 @@ task format    # Format and tidy code, run generators
 task lint      # golangci-lint, go mod tidy check, prettier
 task test      # Run all tests (unit + integration)
 task check     # Local gate: lint + test (tools on the devbox PATH, no Dagger)
-task check:all # Everything CI runs (adds security + GitHub config via Dagger, and go:build:pinned)
+task check:all # Everything CI runs (adds security, GitHub config, and generated bindings via Dagger, and go:build:pinned)
 
 task go:build:pinned # Build bubbles, fangs, and nyaml against the module versions each requires
 task docs:tapes      # Record the screenshots and GIFs of the examples and of nyaml with vhs

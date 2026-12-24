@@ -8,6 +8,10 @@ vars:
   NIX_CLONE: .tmp/dagger-nix
 
 tasks:
+  generate:check:
+    desc: Verifies that the committed Dagger bindings are up to date
+    cmd: dagger check WorkspaceSDK.generate.stale
+
   update:
     desc: Updates the Dagger version pins and regenerates the ci module
     summary: |

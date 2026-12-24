@@ -61,7 +61,8 @@ module has no release pipeline.
   of each toolchain.
 - `dagger.gen.go` and `internal/dagger/` hold the generated bindings. Commit
   them, because Dagger loads the module from them. After you change a function
-  signature here, or update a toolchain, run `dagger generate -y`.
+  signature here, or update a toolchain, run `dagger generate -y`. The
+  `generated` job in CI fails when the bindings are stale.
 - The module has no `tests/` submodule.
 
 `task dagger:update VERSION=<tag>` bumps the `engineVersion` in
