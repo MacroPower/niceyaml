@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"charm.land/tone"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/exp/charmtone"
 	"github.com/lucasb-eyer/go-colorful"
 	"github.com/stretchr/testify/assert"
 
@@ -69,8 +69,8 @@ func TestDefault_Background(t *testing.T) {
 
 	dark, light := style.Default(true), style.Default(false)
 
-	assert.Equal(t, charmtone.Smoke, dark.Style(kind.Text).GetForeground())
-	assert.Equal(t, charmtone.Char, light.Style(kind.Text).GetForeground())
+	assert.Equal(t, tone.Smoke, dark.Style(kind.Text).GetForeground())
+	assert.Equal(t, tone.Char, light.Style(kind.Text).GetForeground())
 
 	// Neither palette paints a surface, so both draw on the terminal's own
 	// background.
@@ -157,8 +157,8 @@ func TestDefault_HighlightsReadable(t *testing.T) {
 	// the same palettes on a Pepper surface and a Salt surface, and a
 	// blended highlight mixes into each.
 	dark, light := style.Default(true), style.Default(false)
-	pepper := dark.With(style.WithSurface(charmtone.Pepper))
-	salt := light.With(style.WithSurface(charmtone.Salt))
+	pepper := dark.With(style.WithSurface(tone.Pepper))
+	salt := light.With(style.WithSurface(tone.Salt))
 
 	// A reader tells two fills apart from a distance of about 0.05. A
 	// painted highlight keeps the 0.135 that the catalog themes keep. A
@@ -182,10 +182,10 @@ func TestDefault_HighlightsReadable(t *testing.T) {
 			apply: colors.BlendStyles, styles: dark, background: color.Black, apart: overrideApart,
 		},
 		"dark override on pepper": {
-			apply: colors.OverrideStyles, styles: pepper, background: charmtone.Pepper, apart: overrideApart,
+			apply: colors.OverrideStyles, styles: pepper, background: tone.Pepper, apart: overrideApart,
 		},
 		"dark blend on pepper": {
-			apply: colors.BlendStyles, styles: pepper, background: charmtone.Pepper, apart: blendApart,
+			apply: colors.BlendStyles, styles: pepper, background: tone.Pepper, apart: blendApart,
 		},
 		"light override": {
 			apply: colors.OverrideStyles, styles: light, background: color.White, apart: overrideApart,
@@ -194,10 +194,10 @@ func TestDefault_HighlightsReadable(t *testing.T) {
 			apply: colors.BlendStyles, styles: light, background: color.White, apart: overrideApart,
 		},
 		"light override on salt": {
-			apply: colors.OverrideStyles, styles: salt, background: charmtone.Salt, apart: overrideApart,
+			apply: colors.OverrideStyles, styles: salt, background: tone.Salt, apart: overrideApart,
 		},
 		"light blend on salt": {
-			apply: colors.BlendStyles, styles: salt, background: charmtone.Salt, apart: blendApart,
+			apply: colors.BlendStyles, styles: salt, background: tone.Salt, apart: blendApart,
 		},
 	}
 
@@ -249,9 +249,9 @@ func TestDefault_HeadingFillsShow(t *testing.T) {
 		isDark     bool
 	}{
 		"dark on black":  {isDark: true, background: color.Black},
-		"dark on pepper": {isDark: true, background: charmtone.Pepper},
+		"dark on pepper": {isDark: true, background: tone.Pepper},
 		"light on white": {isDark: false, background: color.White},
-		"light on salt":  {isDark: false, background: charmtone.Salt},
+		"light on salt":  {isDark: false, background: tone.Salt},
 	}
 
 	for name, tc := range tcs {
@@ -284,9 +284,9 @@ func TestDefault_AccentDimMovesAwayFromBackground(t *testing.T) {
 		isDark     bool
 	}{
 		"dark on black":  {isDark: true, background: color.Black},
-		"dark on pepper": {isDark: true, background: charmtone.Pepper},
+		"dark on pepper": {isDark: true, background: tone.Pepper},
 		"light on white": {isDark: false, background: color.White},
-		"light on salt":  {isDark: false, background: charmtone.Salt},
+		"light on salt":  {isDark: false, background: tone.Salt},
 	}
 
 	// A lighter or a darker shade turns its hue by a few degrees. The

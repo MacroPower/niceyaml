@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/exp/charmtone"
+	"charm.land/tone"
 	"github.com/lucasb-eyer/go-colorful"
 
 	"go.jacobcolvin.com/niceyaml/style/kind"
@@ -58,53 +58,53 @@ func Default(isDark bool) Styles {
 // buildDefaultDark builds the [Styles] that [Default] returns for a dark
 // background.
 func buildDefaultDark() Styles {
-	base := lipgloss.NewStyle().Foreground(charmtone.Smoke)
+	base := lipgloss.NewStyle().Foreground(tone.Smoke)
 
 	return New(
 		base,
-		Set(kind.Comment, base.Foreground(charmtone.Oyster)),
-		Set(kind.CommentPreproc, base.Foreground(charmtone.Smoke)),
+		Set(kind.Comment, base.Foreground(tone.Oyster)),
+		Set(kind.CommentPreproc, base.Foreground(tone.Smoke)),
 		// The chrome takes the comment color alone, so a later Comment
 		// override leaves the gutter as it was.
-		Set(kind.UI, base.Foreground(charmtone.Oyster)),
-		Set(kind.GenericDeleted, base.Foreground(charmtone.Cherry).Background(charmtone.Toast)),
-		Set(kind.GenericInserted, base.Foreground(charmtone.Julep).Background(charmtone.Spinach)),
-		Set(kind.GenericError, base.Foreground(charmtone.Butter).Background(charmtone.Sriracha)),
-		Set(kind.GenericWarn, base.Foreground(charmtone.Pepper).Background(charmtone.Cumin)),
-		Set(kind.LiteralBoolean, base.Foreground(charmtone.Malibu)),
-		Set(kind.LiteralNull, base.Foreground(charmtone.Malibu)),
-		Set(kind.LiteralNumber, base.Foreground(charmtone.Julep)),
-		Set(kind.LiteralString, base.Foreground(charmtone.Cumin)),
-		Set(kind.NameAlias, base.Foreground(charmtone.Bengal)),
-		Set(kind.NameAnchor, base.Foreground(charmtone.Bengal)),
-		Set(kind.NameDecorator, base.Foreground(charmtone.Bengal)),
-		Set(kind.NameTag, base.Foreground(charmtone.Mauve)),
-		Set(kind.Punctuation, base.Foreground(charmtone.Zest)),
-		Set(kind.PunctuationHeading, base.Foreground(charmtone.Smoke)),
-		Set(kind.GenericHeading, base.Foreground(charmtone.Pepper).Background(charmtone.Mauve).Bold(true)),
-		Set(kind.GenericHeadingAccent, base.Background(charmtone.Iron).Foreground(charmtone.Salt)),
-		Set(kind.GenericHeadingSubtle, base.Background(charmtone.Charcoal)),
-		Set(kind.TextAccentDim, base.Foreground(lipgloss.Lighten(charmtone.Mauve, 0.15))),
-		Set(kind.TextAccent, base.Foreground(charmtone.Mauve)),
-		Set(kind.TextSubtleDim, base.Foreground(charmtone.Iron)),
-		Set(kind.TextSubtle, base.Foreground(charmtone.Oyster)),
-		Set(kind.GenericHighlightDim, lipgloss.NewStyle().Background(charmtone.Iron)),
-		Set(kind.GenericHighlight, lipgloss.NewStyle().Background(charmtone.Ox)),
+		Set(kind.UI, base.Foreground(tone.Oyster)),
+		Set(kind.GenericDeleted, base.Foreground(tone.Cherry).Background(tone.Toast)),
+		Set(kind.GenericInserted, base.Foreground(tone.Julep).Background(tone.Spinach)),
+		Set(kind.GenericError, base.Foreground(tone.Butter).Background(tone.Sriracha)),
+		Set(kind.GenericWarn, base.Foreground(tone.Pepper).Background(tone.Cumin)),
+		Set(kind.LiteralBoolean, base.Foreground(tone.Malibu)),
+		Set(kind.LiteralNull, base.Foreground(tone.Malibu)),
+		Set(kind.LiteralNumber, base.Foreground(tone.Julep)),
+		Set(kind.LiteralString, base.Foreground(tone.Cumin)),
+		Set(kind.NameAlias, base.Foreground(tone.Bengal)),
+		Set(kind.NameAnchor, base.Foreground(tone.Bengal)),
+		Set(kind.NameDecorator, base.Foreground(tone.Bengal)),
+		Set(kind.NameTag, base.Foreground(tone.Mauve)),
+		Set(kind.Punctuation, base.Foreground(tone.Zest)),
+		Set(kind.PunctuationHeading, base.Foreground(tone.Smoke)),
+		Set(kind.GenericHeading, base.Foreground(tone.Pepper).Background(tone.Mauve).Bold(true)),
+		Set(kind.GenericHeadingAccent, base.Background(tone.Iron).Foreground(tone.Salt)),
+		Set(kind.GenericHeadingSubtle, base.Background(tone.Char)),
+		Set(kind.TextAccentDim, base.Foreground(lipgloss.Lighten(tone.Mauve, 0.15))),
+		Set(kind.TextAccent, base.Foreground(tone.Mauve)),
+		Set(kind.TextSubtleDim, base.Foreground(tone.Iron)),
+		Set(kind.TextSubtle, base.Foreground(tone.Oyster)),
+		Set(kind.GenericHighlightDim, lipgloss.NewStyle().Background(tone.Iron)),
+		Set(kind.GenericHighlight, lipgloss.NewStyle().Background(tone.Ox)),
 		Set(
 			kind.GenericHeadingOK,
-			lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Julep).Bold(true),
+			lipgloss.NewStyle().Foreground(tone.Pepper).Background(tone.Julep).Bold(true),
 		),
 		Set(
 			kind.GenericHeadingWarn,
-			lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Cumin).Bold(true),
+			lipgloss.NewStyle().Foreground(tone.Pepper).Background(tone.Cumin).Bold(true),
 		),
 		Set(
 			kind.GenericHeadingError,
-			lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Cherry).Bold(true),
+			lipgloss.NewStyle().Foreground(tone.Pepper).Background(tone.Cherry).Bold(true),
 		),
-		Set(kind.TextOK, base.Foreground(charmtone.Julep)),
-		Set(kind.TextWarn, base.Foreground(charmtone.Cumin)),
-		Set(kind.TextError, base.Foreground(charmtone.Cherry)),
+		Set(kind.TextOK, base.Foreground(tone.Julep)),
+		Set(kind.TextWarn, base.Foreground(tone.Cumin)),
+		Set(kind.TextError, base.Foreground(tone.Cherry)),
 	)
 }
 
@@ -117,7 +117,7 @@ func buildDefaultDark() Styles {
 // match with indigo, which hides the dark text of this palette. The
 // selected match takes a yellow fill here.
 func buildDefaultLight() Styles {
-	base := lipgloss.NewStyle().Foreground(charmtone.Char)
+	base := lipgloss.NewStyle().Foreground(tone.Char)
 
 	// A terminal with 256 colors draws each color as the nearest entry of
 	// its table. A muted shade lands on a gray entry beside the comments
@@ -137,29 +137,29 @@ func buildDefaultLight() Styles {
 	// palette's does. It is thus a darker shade of the purple, and it
 	// lands on an entry apart from the purple's.
 	var (
-		green     = lipgloss.Darken(charmtone.Guac, 0.4)
-		brown     = lipgloss.Darken(charmtone.Tang, 0.5)
-		brick     = lipgloss.Darken(charmtone.Bengal, 0.35)
-		olive     = lipgloss.Darken(charmtone.Citron, 0.55)
-		purple    = lipgloss.Darken(charmtone.Prince, 0.12)
-		purpleDim = lipgloss.Darken(charmtone.Prince, 0.4)
+		green     = lipgloss.Darken(tone.Guac, 0.4)
+		brown     = lipgloss.Darken(tone.Tang, 0.5)
+		brick     = lipgloss.Darken(tone.Bengal, 0.35)
+		olive     = lipgloss.Darken(tone.Citron, 0.55)
+		purple    = lipgloss.Darken(tone.Prince, 0.12)
+		purpleDim = lipgloss.Darken(tone.Prince, 0.4)
 	)
 
 	return New(
 		base,
-		Set(kind.Comment, base.Foreground(charmtone.Oyster)),
-		Set(kind.CommentPreproc, base.Foreground(charmtone.Char)),
+		Set(kind.Comment, base.Foreground(tone.Oyster)),
+		Set(kind.CommentPreproc, base.Foreground(tone.Char)),
 		// The chrome takes the comment color alone, so a later Comment
 		// override leaves the gutter as it was.
-		Set(kind.UI, base.Foreground(charmtone.Oyster)),
+		Set(kind.UI, base.Foreground(tone.Oyster)),
 		// A diff line fills its whole row, so each fill is a pale tint
 		// that stays close to a light background.
-		Set(kind.GenericDeleted, base.Foreground(charmtone.Pom).Background(tint(charmtone.Cherry, 0.2))),
-		Set(kind.GenericInserted, base.Foreground(charmtone.Gator).Background(tint(charmtone.Guac, 0.3))),
-		Set(kind.GenericError, base.Foreground(charmtone.Butter).Background(charmtone.Pom)),
-		Set(kind.GenericWarn, base.Foreground(charmtone.Pepper).Background(charmtone.Cumin)),
-		Set(kind.LiteralBoolean, base.Foreground(charmtone.Oceania)),
-		Set(kind.LiteralNull, base.Foreground(charmtone.Oceania)),
+		Set(kind.GenericDeleted, base.Foreground(tone.Pom).Background(tint(tone.Cherry, 0.2))),
+		Set(kind.GenericInserted, base.Foreground(tone.Gator).Background(tint(tone.Guac, 0.3))),
+		Set(kind.GenericError, base.Foreground(tone.Butter).Background(tone.Pom)),
+		Set(kind.GenericWarn, base.Foreground(tone.Pepper).Background(tone.Cumin)),
+		Set(kind.LiteralBoolean, base.Foreground(tone.Oceania)),
+		Set(kind.LiteralNull, base.Foreground(tone.Oceania)),
 		Set(kind.LiteralNumber, base.Foreground(green)),
 		Set(kind.LiteralString, base.Foreground(brown)),
 		Set(kind.NameAlias, base.Foreground(brick)),
@@ -167,35 +167,35 @@ func buildDefaultLight() Styles {
 		Set(kind.NameDecorator, base.Foreground(brick)),
 		Set(kind.NameTag, base.Foreground(purple)),
 		Set(kind.Punctuation, base.Foreground(olive)),
-		Set(kind.PunctuationHeading, base.Foreground(charmtone.Char)),
-		Set(kind.GenericHeading, base.Foreground(charmtone.Butter).Background(purple).Bold(true)),
+		Set(kind.PunctuationHeading, base.Foreground(tone.Char)),
+		Set(kind.GenericHeading, base.Foreground(tone.Butter).Background(purple).Bold(true)),
 		// The dim highlight and the two quiet headings are fills that a
 		// reader must tell from the background. Smoke is the palest
 		// CharmTone gray that shows after a blend into a Salt surface.
 		// Steep is the palest that shows on Salt without a blend.
-		Set(kind.GenericHeadingAccent, base.Background(charmtone.Smoke).Foreground(charmtone.Pepper)),
-		Set(kind.GenericHeadingSubtle, base.Background(charmtone.Steep)),
+		Set(kind.GenericHeadingAccent, base.Background(tone.Smoke).Foreground(tone.Pepper)),
+		Set(kind.GenericHeadingSubtle, base.Background(tone.Steep)),
 		Set(kind.TextAccentDim, base.Foreground(purpleDim)),
 		Set(kind.TextAccent, base.Foreground(purple)),
-		Set(kind.TextSubtleDim, base.Foreground(charmtone.Squid)),
-		Set(kind.TextSubtle, base.Foreground(charmtone.Oyster)),
-		Set(kind.GenericHighlightDim, lipgloss.NewStyle().Background(charmtone.Smoke)),
-		Set(kind.GenericHighlight, lipgloss.NewStyle().Background(charmtone.Mustard)),
+		Set(kind.TextSubtleDim, base.Foreground(tone.Squid)),
+		Set(kind.TextSubtle, base.Foreground(tone.Oyster)),
+		Set(kind.GenericHighlightDim, lipgloss.NewStyle().Background(tone.Smoke)),
+		Set(kind.GenericHighlight, lipgloss.NewStyle().Background(tone.Mustard)),
 		Set(
 			kind.GenericHeadingOK,
-			lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Guac).Bold(true),
+			lipgloss.NewStyle().Foreground(tone.Pepper).Background(tone.Guac).Bold(true),
 		),
 		Set(
 			kind.GenericHeadingWarn,
-			lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Cumin).Bold(true),
+			lipgloss.NewStyle().Foreground(tone.Pepper).Background(tone.Cumin).Bold(true),
 		),
 		Set(
 			kind.GenericHeadingError,
-			lipgloss.NewStyle().Foreground(charmtone.Pepper).Background(charmtone.Cherry).Bold(true),
+			lipgloss.NewStyle().Foreground(tone.Pepper).Background(tone.Cherry).Bold(true),
 		),
 		Set(kind.TextOK, base.Foreground(green)),
 		Set(kind.TextWarn, base.Foreground(brown)),
-		Set(kind.TextError, base.Foreground(charmtone.Pom)),
+		Set(kind.TextError, base.Foreground(tone.Pom)),
 	)
 }
 

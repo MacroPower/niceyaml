@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/exp/charmtone"
+	"charm.land/tone"
 	"github.com/lucasb-eyer/go-colorful"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -215,14 +215,14 @@ func TestCharm(t *testing.T) {
 			name:    "charm",
 			mode:    theme.Dark,
 			isDark:  true,
-			surface: charmtone.Pepper,
+			surface: tone.Pepper,
 		},
 		"CharmLight()": {
 			theme:   theme.CharmLight(),
 			name:    "charm-light",
 			mode:    theme.Light,
 			isDark:  false,
-			surface: charmtone.Salt,
+			surface: tone.Salt,
 		},
 	}
 

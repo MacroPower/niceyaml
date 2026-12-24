@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/exp/charmtone"
+	"charm.land/tone"
 
 	"go.jacobcolvin.com/niceyaml/style"
 	"go.jacobcolvin.com/niceyaml/style/kind"
@@ -190,10 +190,10 @@ var (
 	// The themes behind [Charm] and [CharmLight]. Every copy of a Theme
 	// shares the styles it builds, so each one builds them once.
 	charm = New("charm", Dark, func() style.Styles {
-		return style.Default(true).With(style.WithSurface(charmtone.Pepper))
+		return style.Default(true).With(style.WithSurface(tone.Pepper))
 	})
 	charmLight = New("charm-light", Light, func() style.Styles {
-		return style.Default(false).With(style.WithSurface(charmtone.Salt))
+		return style.Default(false).With(style.WithSurface(tone.Salt))
 	})
 
 	// The catalog of every palette plus the charm themes, built once.
