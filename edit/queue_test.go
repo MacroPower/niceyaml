@@ -693,6 +693,10 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 	// each Apply in three turns. Under the race detector, a turn on the
 	// mapping takes more than 10 seconds. So the test takes fewer turns
 	// than the cheaper tests of the queue.
+	//
+	// The coverage counters of a coverage run slow the queue more than the
+	// parse, so they about double the ratio. The bounds leave room for
+	// them.
 	const turns = 3
 
 	tcs := map[string]struct {
@@ -707,7 +711,7 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 			path:   "$.s[*]",
 			one:    "$.s[0]",
 			want:   "s:\n" + strings.Repeat("  - 3\n", 20000),
-			bound:  20,
+			bound:  30,
 		},
 		"keys of a mapping": {
 			// The Set of one key costs more on a mapping of many keys than
@@ -718,7 +722,7 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 			path:   "$.*",
 			one:    "$.k0",
 			want:   strings.ReplaceAll(strings.ReplaceAll(keys(20000), " # count", ""), ": 1\n", ": 3\n"),
-			bound:  8,
+			bound:  12,
 		},
 	}
 
