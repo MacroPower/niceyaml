@@ -55,8 +55,12 @@ the tape.
 
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
 toolchain (`dagger call ci <task>`), so local and CI execute identical commands.
+Use the devbox tools directly for local work. Only the checks whose tools are
+not on the devbox PATH call Dagger locally. The commit-msg hook runs
+`commitlint` from devbox.
+
 The `ci` module composes the shared toolchains from github.com/MacroPower/x
-(commitlint, devbox, security, zizmor), pinned in `ci/dagger.json` and the root
+(devbox, security, zizmor), pinned in `ci/dagger.json` and the root
 `dagger.json`. The `dagger` CLI must be on PATH and match the pinned
 `engineVersion`.
 
