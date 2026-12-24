@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.18.0/.schema/devbox.schema.json",
+  "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.23.2/.schema/devbox.schema.json",
   // This project holds the tools that record the demos, so the root
   // project does not install them. `task docs:tapes` runs vhs through it.
   "packages": {
