@@ -33,10 +33,12 @@ var (
 //	isDark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
 //	p := printer.New(printer.WithStyles(style.Default(isDark)))
 //
-// A Bubble Tea program reads the same answer from the IsDark method of a
-// [charm.land/bubbletea/v2.BackgroundColorMsg]. A program that does not
-// detect the background passes true. A printer without styles renders with
-// that same dark palette.
+// A Bubble Tea program reads the background from the IsDark method of a
+// [charm.land/bubbletea/v2.BackgroundColorMsg]. That method measures
+// lightness in HSL and lipgloss measures it in CIELAB, so the two can
+// disagree on a background of medium lightness or of a saturated color. A
+// program that does not detect the background passes true. A printer
+// without styles renders with that same dark palette.
 //
 // The theme from [go.jacobcolvin.com/niceyaml/style/theme.Charm] paints
 // the dark palette on a Pepper surface, and the theme from

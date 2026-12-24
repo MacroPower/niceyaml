@@ -141,11 +141,11 @@ func main() {
 	lipgloss.Println(inline.Print(view))
 }
 
-// isDark reports whether the HSL lightness of c is less than one half, the
-// test that lipgloss.HasDarkBackground applies to a background.
+// isDark reports whether the CIELAB lightness of c is less than one half,
+// the test that lipgloss.HasDarkBackground applies to a background.
 func isDark(c color.Color) bool {
 	col, _ := colorful.MakeColor(c)
-	_, _, lightness := col.Hsl()
+	lightness, _, _ := col.Lab()
 
 	return lightness < 0.5
 }
