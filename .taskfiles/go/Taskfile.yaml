@@ -134,7 +134,7 @@ tasks:
             exit 1
           fi
 
-  # test, test:integration, and test:cover deliberately declare no `sources`.
+  # test, test:integration, test:all, and test:cover declare no `sources`.
   # Go's build and test cache is content-addressed and re-runs the packages
   # that changed. A file-glob fingerprint would be coarser and could skip a
   # stale test.
@@ -152,6 +152,15 @@ tasks:
     desc: Runs Go integration tests with the race detector
     cmds:
       - go test -timeout={{.TEST_TIMEOUT}} -run {{.INTEGRATION_PATTERN}} -race {{.GO_PKGS}}
+
+  # test:all runs the tests of test and test:integration in one `go test`
+  # run. Two runs each load every package and link every race-enabled test
+  # binary that changed, so one run finishes sooner. CI calls test and
+  # test:integration to report them as separate checks.
+  test:all:
+    desc: Runs all Go tests (unit and integration) with the race detector
+    cmds:
+      - go test -timeout={{.TEST_TIMEOUT}} -race {{.GO_PKGS}}
 
   test:cover:
     desc: Runs all Go tests with coverage profiling
