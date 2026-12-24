@@ -231,7 +231,7 @@ func (m *model) updateSearchInput(msg tea.KeyPressMsg) {
 		m.searching = false
 		m.searchInput = ""
 
-	case key.Matches(msg, key.NewBinding(key.WithKeys("backspace"))):
+	case key.Matches(msg, key.NewBinding(key.WithKeys("backspace", "shift+backspace"))):
 		// The key decoder delivers a character built from several runes,
 		// such as an emoji with a skin tone modifier, as one key press. So
 		// backspace removes the whole character rather than its last rune.

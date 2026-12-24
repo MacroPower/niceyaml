@@ -57,6 +57,7 @@ func TestUpdateSearchInput(t *testing.T) {
 	t.Parallel()
 
 	backspace := tea.KeyPressMsg{Code: tea.KeyBackspace}
+	shiftBackspace := tea.KeyPressMsg{Code: tea.KeyBackspace, Mod: tea.ModShift}
 
 	tcs := map[string]struct {
 		msg tea.Msg
@@ -67,6 +68,7 @@ func TestUpdateSearchInput(t *testing.T) {
 		closed bool
 	}{
 		"backspace over ascii":                          {input: "abc", msg: backspace, want: "ab"},
+		"shift+backspace over ascii":                    {input: "abc", msg: shiftBackspace, want: "ab"},
 		"backspace over a multibyte rune":               {input: "caf\u00e9", msg: backspace, want: "caf"},
 		"backspace over the only multibyte rune":        {input: "\u00e9", msg: backspace, want: ""},
 		"backspace over an emoji with a skin tone":      {input: "a\U0001F44D\U0001F3FD", msg: backspace, want: "a"},
