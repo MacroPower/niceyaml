@@ -49,6 +49,12 @@ const (
 	devboxUser = "devbox"
 )
 
+// scanExclude lists the source paths that [Ci.Security] and
+// [Ci.SecuritySourceSarif] leave out of the Trivy scan. The ci module only
+// drives CI and never ships, and its Go SDK dependencies move with
+// `task dagger:update` rather than with the vulnerability database.
+var scanExclude = []string{"ci"}
+
 // Ci provides CI functions for the niceyaml repository. Create instances
 // with [New].
 type Ci struct {
@@ -78,7 +84,7 @@ func New(
 			CacheNamespace: cacheNamespace,
 		}),
 		Scanner: dag.Security(dagger.SecurityOpts{
-			Source:         source,
+			Source:         source.Filter(dagger.DirectoryFilterOpts{Exclude: scanExclude}),
 			CacheNamespace: cacheNamespace + ":security",
 		}),
 		Zizmor: dag.Zizmor(dagger.ZizmorOpts{
@@ -170,9 +176,8 @@ func (m *Ci) TestCoverage() *dagger.File {
 
 // Security scans source dependencies for known vulnerabilities by
 // composing the security toolchain directly. That toolchain runs Trivy.
-// Security scans the source of the `ci` toolchain, and the customization
-// of that toolchain in the root dagger.json excludes the build and cache
-// directories.
+// The scan covers the project source without the ci module (see
+// [scanExclude]).
 //
 // +check
 func (m *Ci) Security(ctx context.Context) error {

@@ -42,6 +42,8 @@ through devbox, because their tools are not on the devbox PATH.
   non-gating counterpart. It returns a SARIF file for upload to GitHub Code
   Scanning rather than failing on findings.
 
+Both `security` functions leave out this module, because it never ships.
+
 The commit-msg hook in `.lefthook.yaml` runs `commitlint` from the devbox PATH,
 so a commit does not need a Dagger engine.
 
