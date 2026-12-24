@@ -224,6 +224,8 @@ linters:
         - charm.land/lipgloss/v2.Print
         - charm.land/lipgloss/v2.Printf
         - charm.land/lipgloss/v2.Println
+        # The iterator yields the bindings of an error, not failures to handle.
+        - go.jacobcolvin.com/niceyaml.Bindings
 
     grouper:
       import-require-single-import: true
@@ -289,8 +291,9 @@ linters:
       - text: "\\*go\\.jacobcolvin\\.com/niceyaml\\.Source"
         linters:
           - wrapcheck
-      # NewSummary builds a new error from others, as errors.Join does.
-      - text: "go\\.jacobcolvin\\.com/niceyaml\\.NewSummary"
+      # NewError and NewWarning build a new error, as errors.New does.
+      # NewSummary builds one from others, as errors.Join does.
+      - text: "go\\.jacobcolvin\\.com/niceyaml\\.(NewError|NewWarning|NewSummary)"
         linters:
           - wrapcheck
       # Invalid, Unchecked, and Locate build a new error around another, as

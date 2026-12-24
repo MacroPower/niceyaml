@@ -177,14 +177,14 @@ func (d *Doc) valueInstances(typ string) []instance {
 		return fmt.Sprintf("return the YAML of %s without %s", typ, object)
 	}
 
-	add := func(node ast.Node, rank int, in instance) {
+	add := func(node ast.Node, in instance) {
 		s, ok := d.tokenSpan(astnode.Token(node))
 		if !ok {
 			return
 		}
 
 		in.inValue = true
-		out = append(out, found{at: d.userPos(s.start), rank: rank, in: in})
+		out = append(out, found{at: d.userPos(s.start), in: in})
 	}
 
 	const aliases = "anchors and aliases"
@@ -200,26 +200,26 @@ func (d *Doc) valueInstances(typ string) []instance {
 		switch x := n.(type) {
 		case *ast.AnchorNode:
 			name, _ := astnode.Name(x.Name)
-			add(x, 0, instance{
+			add(x, instance{
 				construct: ConstructValueAlias, reach: "the anchor &" + name, object: "anchors or aliases",
 				fix: aliasFix,
 			})
 
 		case *ast.AliasNode:
 			name, _ := astnode.Name(x.Value)
-			add(x, 0, instance{
+			add(x, instance{
 				construct: ConstructValueAlias, reach: "the alias *" + name, object: "anchors or aliases",
 				fix: aliasFix,
 			})
 
 		case *ast.MappingValueNode:
 			if _, ok := x.Key.(*ast.MappingKeyNode); ok {
-				add(x.Key, 0, instance{
+				add(x.Key, instance{
 					construct: ConstructExplicitKey, reach: "an explicit key", object: "explicit keys",
 					fix: fix("explicit keys"),
 				})
 			} else if astnode.IsMergeKey(x.Key) {
-				add(x.Key, 0, instance{
+				add(x.Key, instance{
 					construct: ConstructMergeForm, reach: "a merge key", object: "merge keys", fix: fix("merge keys"),
 				})
 			}
