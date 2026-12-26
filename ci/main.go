@@ -33,7 +33,7 @@ const (
 	// renovateVersion constant pins the Renovate release that provides
 	// renovate-config-validator.
 	renovateImage   = "public.ecr.aws/docker/library/node:26-slim" // renovate: datasource=docker depName=public.ecr.aws/docker/library/node
-	renovateVersion = "45.53.0"                                    // renovate: datasource=npm depName=renovate
+	renovateVersion = "45.54.4"                                    // renovate: datasource=npm depName=renovate
 
 	// zizmorConfig is the zizmor configuration file that [Ci.LintActions]
 	// uses, relative to the source root.
