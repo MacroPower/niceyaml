@@ -11,7 +11,9 @@
     "**/testdata/**",
   ],
   postUpdateOptions: [
-    "gomodTidy",
+    // A dependency update of the root module also changes the go.mod of each
+    // module that replaces it with the checkout.
+    "gomodTidyAll",
     "gomodUpdateImportPaths",
   ],
   packageRules: [
