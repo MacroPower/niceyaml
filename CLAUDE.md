@@ -61,16 +61,17 @@ update changes the width, adjust `LetterSpacing` in every tape and record them
 again.
 
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
-toolchain (`dagger call ci <task>`), so local and CI execute identical commands.
-Use the devbox tools directly for local work. Only the checks whose tools are
-not on the devbox PATH call Dagger locally. The commit-msg hook runs
+module (`dagger call ci <task>`), so local and CI execute identical
+commands. Use the devbox tools directly for local work. Only the checks whose
+tools are not on the devbox PATH call Dagger locally. The commit-msg hook runs
 `commitlint` from devbox.
 
 The `ci` module composes the shared toolchains from github.com/MacroPower/x
 (devbox, security, zizmor). The root `dagger.toml` lists them, and `dagger.lock`
-pins their commits. Dagger loads the `ci` module from its committed bindings, so
-run `dagger generate -y` after you change a function signature, and commit the
-result. `task dagger:update VERSION=<tag>` bumps every Dagger version pin.
+pins their commits. Dagger loads the `ci` module from its committed generated
+code, so run `dagger generate -y` after you change a function signature, and
+commit the result. `task dagger:update VERSION=<tag>` bumps every Dagger version
+pin.
 
 ## Architecture
 

@@ -59,13 +59,16 @@ module has no release pipeline.
   task checks, the `security` toolchain runs the vulnerability scan, and the
   `zizmor` toolchain lints the Actions workflows. `dagger.lock` pins the commit
   of each toolchain.
-- `dagger.gen.go` and `internal/dagger/` hold the generated bindings. Commit
-  them, because Dagger loads the module from them. After you change a function
-  signature here, or update a toolchain, run `dagger generate -y`. The
-  `generated` job in CI fails when the bindings are stale.
+- `.gitattributes` lists the generated code. Commit it, because Dagger loads
+  the module from it. After you change a function signature here, or update a
+  toolchain, run `dagger generate -y`. The `generated` job in CI fails when the
+  generated code is stale.
+- The code calls the Dagger API through `dagger.io/dagger/core`, and it calls
+  each toolchain through its package in `internal/dagger/clients/`. The module
+  does not have a global `dag` client.
 - The module has no `tests/` submodule.
 
-`task dagger:update VERSION=<tag>` bumps the `engineVersion` in
-`dagger-module.toml` together with the CLI version in `.github/workflows` and
-the Dagger package in `devbox.json`. It also moves the toolchains to the latest
-commit of their repository.
+The Go SDK that `dagger.lock` pins sets the Dagger API version that the module
+targets. `task dagger:update VERSION=<tag>` bumps that SDK together with the CLI
+version in `.github/workflows` and the Dagger package in `devbox.json`. It also
+moves the toolchains to the latest commit of their repository.

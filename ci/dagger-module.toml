@@ -1,17 +1,5 @@
 name = "ci"
-engineVersion = "v1.0.0"
 
-[runtime]
-source = "go"
-
-[[dependencies]]
-name = "devbox"
-source = "github.com/MacroPower/x/toolchains/devbox@main"
-
-[[dependencies]]
-name = "security"
-source = "github.com/MacroPower/x/toolchains/security@main"
-
-[[dependencies]]
-name = "zizmor"
-source = "github.com/MacroPower/x/toolchains/zizmor@main"
+[entrypoint]
+kind = "dang"
+source = "./internal/dagger/entrypoint"
