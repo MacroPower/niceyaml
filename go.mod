@@ -12,7 +12,7 @@ require (
 	github.com/clipperhouse/displaywidth v0.11.0
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/goccy/go-yaml v1.19.3-0.20260407131736-edee2f91616c
-	github.com/lucasb-eyer/go-colorful v1.4.1
+	github.com/lucasb-eyer/go-colorful v1.5.0
 	github.com/stretchr/testify v1.12.1
 	go.jacobcolvin.com/x/jsonschema v0.4.0
 	go.jacobcolvin.com/x/stringtest v0.2.0
