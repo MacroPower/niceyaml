@@ -29,65 +29,65 @@ type Entrypoint implements ModuleEntrypoint {
 
   pub types: [TypeDef!]! {
     [
-      typeDef.withObject("Ci", description: "Ci provides CI functions for the niceyaml repository. Create instances\nwith [New].", sourceMap: sourceMap("main.go", 66, 6))
+      typeDef.withObject("Ci", description: "Ci provides CI functions for the niceyaml repository. Create instances\nwith [New].", sourceMap: sourceMap("main.go", 67, 6))
         .withFunction(
           function("BuildPinned", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("BuildPinned builds and vets the bubbles, fangs, and cmd/nyaml modules\nthrough `task go:build:pinned` inside the devbox environment. The target\ndisables the workspace and drops the replace directive that bubbles and\nfangs hold for niceyaml. Each module then builds against the module\nversions its go.mod requires, as Go builds it outside the repository.\nThe target also fails when the go.mod of cmd/nyaml has a replace or an\nexclude directive, because `go install` refuses a module that has one.")
-            .withSourceMap(sourceMap("main.go", 156, 1))
+            .withSourceMap(sourceMap("main.go", 157, 1))
             .withCheck
         )
         .withFunction(
           function("Lint", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("Lint runs `task lint` inside the devbox environment. The target runs\ngolangci-lint, the go mod tidy check, and prettier.")
-            .withSourceMap(sourceMap("main.go", 143, 1))
+            .withSourceMap(sourceMap("main.go", 144, 1))
             .withCheck
         )
         .withFunction(
           function("LintActions", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("LintActions lints the GitHub Actions workflows for security issues by\ncomposing the zizmor toolchain directly. zizmor is not on the devbox\nPATH, so this gate does not run through devbox. It pins\n.github/zizmor.yaml as the config path rather than relying on zizmor's\nauto-discovery.")
-            .withSourceMap(sourceMap("main.go", 210, 1))
+            .withSourceMap(sourceMap("main.go", 211, 1))
             .withCheck
         )
         .withFunction(
           function("LintRenovate", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("LintRenovate validates the Renovate configuration with\nrenovate-config-validator. It installs the validator at a pinned version\nin a Node container, so the gate is self-contained. Renovate can then\nupdate the version of its own validator. It is the one gate that does\nnot compose devbox or a shared toolchain.")
-            .withSourceMap(sourceMap("main.go", 238, 1))
+            .withSourceMap(sourceMap("main.go", 239, 1))
             .withCheck
         )
         .withFunction(
           function("Security", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("Security scans source dependencies for known vulnerabilities by\ncomposing the security toolchain directly. That toolchain runs Trivy.\nThe scan covers the project source without the ci module (see\n[scanExclude]).")
-            .withSourceMap(sourceMap("main.go", 189, 1))
+            .withSourceMap(sourceMap("main.go", 190, 1))
             .withCheck
         )
         .withFunction(
           function("SecuritySourceSarif", typeDef.withObject("File"))
             .withDescription("SecuritySourceSarif scans source dependencies for known vulnerabilities\nand returns the results as a Static Analysis Results Interchange Format\n(SARIF) file for upload to GitHub Code Scanning. Unlike [Ci.Security],\nit does not fail on findings. The SARIF capture must produce the file\neven when the scan finds vulnerabilities, so that GitHub can show them\nin the Security tab. It scans the same source as [Ci.Security].")
-            .withSourceMap(sourceMap("main.go", 199, 1))
+            .withSourceMap(sourceMap("main.go", 200, 1))
         )
         .withFunction(
           function("Test", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("Test runs the unit tests with the race detector through `task go:test`\ninside the devbox environment.")
-            .withSourceMap(sourceMap("main.go", 164, 1))
+            .withSourceMap(sourceMap("main.go", 165, 1))
             .withCheck
         )
         .withFunction(
           function("TestCoverage", typeDef.withObject("File"))
             .withDescription("TestCoverage runs all tests with coverage profiling through `task\ngo:test:cover` inside the devbox environment and returns the coverage\nprofile file.")
-            .withSourceMap(sourceMap("main.go", 179, 1))
+            .withSourceMap(sourceMap("main.go", 180, 1))
         )
         .withFunction(
           function("TestIntegration", typeDef.withKind(TypeDefKind.VOID_KIND).withOptional(true))
             .withDescription("TestIntegration runs the integration tests with the race detector\nthrough `task go:test:integration` inside the devbox environment.")
-            .withSourceMap(sourceMap("main.go", 172, 1))
+            .withSourceMap(sourceMap("main.go", 173, 1))
             .withCheck
         )
-        .withField("Source", typeDef.withObject("Directory"), description: "Source is the project source directory.", sourceMap: sourceMap("main.go", 68, 2))
+        .withField("Source", typeDef.withObject("Directory"), description: "Source is the project source directory.", sourceMap: sourceMap("main.go", 69, 2))
         .withConstructor(
           function("", typeDef.withObject("Ci"))
             .withDescription("New creates a new [Ci] module with the given project source directory.")
-            .withSourceMap(sourceMap("main.go", 80, 1))
-            .withArg("source", typeDef.withObject("Directory").withOptional(true), description: "Project source directory.", defaultPath: "/", ignore: [".git", ".claude", ".worktrees", ".devbox", ".task", ".test", ".tmp", "dist"], sourceMap: sourceMap("main.go", 84, 2))
+            .withSourceMap(sourceMap("main.go", 81, 1))
+            .withArg("source", typeDef.withObject("Directory").withOptional(true), description: "Project source directory.", defaultPath: "/", ignore: [".git", ".claude", ".worktrees", ".devbox", ".task", ".test", ".tmp", "dist"], sourceMap: sourceMap("main.go", 85, 2))
         )
     ]
   }
