@@ -35,6 +35,16 @@
       matchPackageNames: ["go.opentelemetry.io/otel", "go.opentelemetry.io/otel/**"],
       enabled: false,
     },
+    // The modules of this repo require each other at pushed commits. Every
+    // push to main creates a newer commit, so Renovate would propose an
+    // update after each one. A module needs a newer commit only when it
+    // starts to use code that the required one lacks, and the author of that
+    // change moves the version.
+    {
+      matchManagers: ["gomod"],
+      matchPackageNames: ["go.jacobcolvin.com/niceyaml", "go.jacobcolvin.com/niceyaml/**"],
+      enabled: false,
+    },
   ],
   customManagers: [
     // This manager updates the tool and image versions that the ci module
