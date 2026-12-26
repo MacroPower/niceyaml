@@ -16,7 +16,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	go.jacobcolvin.com/x/jsonschema v0.4.0
 	go.jacobcolvin.com/x/stringtest v0.2.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.44.0
 )
 
