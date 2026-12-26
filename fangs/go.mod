@@ -11,7 +11,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/creack/pty v1.1.24
 	github.com/stretchr/testify v1.12.1
-	go.jacobcolvin.com/niceyaml v0.0.0-20261226003257-ba967c3970d0
+	go.jacobcolvin.com/niceyaml v0.0.0-20261226005507-f1cab0330f81
 	go.jacobcolvin.com/x/stringtest v0.2.0
 )
 

@@ -73,8 +73,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/xo/terminfo v1.3.2 h1:DgUh0gM335rFN69FVaWQEMZmtFRcFIg3YwSJaR0wa6c=
 github.com/xo/terminfo v1.3.2/go.mod h1:lGzkSo8Fe7IRh/w+Gqz7n5mDog4FVXCj3gy/DYTBqio=
-go.jacobcolvin.com/niceyaml v0.0.0-20261226003257-ba967c3970d0 h1:XH+rVuIqiY9XjuhGnF/n75DSrA+NbiDQDRYQKI5SwyY=
-go.jacobcolvin.com/niceyaml v0.0.0-20261226003257-ba967c3970d0/go.mod h1:BGrzh0Do5T5GB4qXFmXSsP50T5vYH9OVgpSZg2+UqVo=
+go.jacobcolvin.com/niceyaml v0.0.0-20261226005507-f1cab0330f81 h1:s372NxtrnKKlwWWjBzU3C2ISxKgKWc2XgtxKxH2vb00=
+go.jacobcolvin.com/niceyaml v0.0.0-20261226005507-f1cab0330f81/go.mod h1:H5Vii+CVZXf6IQLdO9lDsnQYOiYmrhUPOdw5f/P3Fo4=
 go.jacobcolvin.com/niceyaml/bubbles v0.0.0-20261226003257-ba967c3970d0 h1:9+G9hx/NYv/8csSuFyJRbBBfupOlC+5DduQBsz/v85g=
 go.jacobcolvin.com/niceyaml/bubbles v0.0.0-20261226003257-ba967c3970d0/go.mod h1:bw9cgtyqNzJIjYL4dP+0ezWf9TQQ5Zu0c32BndoI6M4=
 go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261226003257-ba967c3970d0 h1:6wrJ5SpVQ+RnSNXNR1oxGA9t0jNDA/OVBOgvPs3MPMo=
