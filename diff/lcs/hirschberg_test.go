@@ -3,6 +3,7 @@ package lcs_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -226,11 +227,25 @@ func TestHirschberg_DiffIsMinimal(t *testing.T) {
 func TestHirschberg_DiffScales(t *testing.T) {
 	t.Parallel()
 
-	// Each case holds inputs long enough that a slow search needs seconds
-	// and a fast one needs milliseconds. The after func gives line i of
-	// the after input from the lines of before.
+	// Each case times one diff of a large input against many diffs of a
+	// small one. Both timings cover the same number of lines, so they take
+	// about as long when the time of a diff grows with the number of its
+	// lines. When the time grows with the square of that number, the large
+	// diff takes about 16 times as long. The test fails at 5 times as long.
+	//
+	// The two timings take turns, and the fastest of each counts. A load on
+	// the machine that lasts slows both, and a short one leaves some turns
+	// alone.
+	const (
+		large = 16000
+		times = 16
+		small = large / times
+		turns = 8
+	)
+
+	// The after func gives line i of the after input from the lines of
+	// before.
 	tcs := map[string]struct {
-		lines     int
 		after     func(before []string, i int) string
 		wantEqual int
 	}{
@@ -239,7 +254,6 @@ func TestHirschberg_DiffScales(t *testing.T) {
 		// product of the input lengths is slow here, and one that scales
 		// with the number of changed lines is fast.
 		"far_edits": {
-			lines: 40000,
 			after: func(before []string, i int) string {
 				switch i {
 				case 0:
@@ -250,20 +264,18 @@ func TestHirschberg_DiffScales(t *testing.T) {
 
 				return before[i]
 			},
-			wantEqual: 40000 - 2,
+			wantEqual: large - 2,
 		},
 		// A line that only one input holds is always a change. When most
 		// lines are such changes, a search that walks through each of them
 		// is slow, and one that leaves them out is fast.
 		"no_shared_lines": {
-			lines: 60000,
 			after: func(_ []string, i int) string {
 				return fmt.Sprintf("other%d", i)
 			},
 			wantEqual: 0,
 		},
 		"every_other_line_shared": {
-			lines: 60000,
 			after: func(before []string, i int) string {
 				if i%2 == 0 {
 					return before[i]
@@ -271,7 +283,7 @@ func TestHirschberg_DiffScales(t *testing.T) {
 
 				return fmt.Sprintf("other%d", i)
 			},
-			wantEqual: 60000 / 2,
+			wantEqual: large / 2,
 		},
 	}
 
@@ -279,20 +291,46 @@ func TestHirschberg_DiffScales(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			before := numberedLines(tc.lines)
+			inputs := func(lines int) ([]string, []string) {
+				before := numberedLines(lines)
 
-			after := make([]string, tc.lines)
-			for i := range after {
-				after[i] = tc.after(before, i)
+				after := make([]string, lines)
+				for i := range after {
+					after[i] = tc.after(before, i)
+				}
+
+				return before, after
 			}
 
-			start := time.Now()
-			got := requireDiff(t, lcs.NewHirschberg(), before, after)
-			elapsed := time.Since(start)
+			smallBefore, smallAfter := inputs(small)
+			largeBefore, largeAfter := inputs(large)
 
-			requireValidOps(t, before, after, got)
+			// Each size has its own instance, so its diffs reuse buffers
+			// that fit it.
+			smallDiffer, largeDiffer := lcs.NewHirschberg(), lcs.NewHirschberg()
+
+			smallFastest := time.Duration(math.MaxInt64)
+			largeFastest := smallFastest
+
+			var got []lcs.Op
+
+			for range turns {
+				start := time.Now()
+
+				for range times {
+					requireDiff(t, smallDiffer, smallBefore, smallAfter)
+				}
+
+				smallFastest = min(smallFastest, time.Since(start))
+
+				start = time.Now()
+				got = requireDiff(t, largeDiffer, largeBefore, largeAfter)
+				largeFastest = min(largeFastest, time.Since(start))
+			}
+
+			requireValidOps(t, largeBefore, largeAfter, got)
 			assert.Equal(t, tc.wantEqual, equalOps(got))
-			assert.Less(t, elapsed, time.Second)
+			assert.Less(t, largeFastest, 5*smallFastest)
 		})
 	}
 }

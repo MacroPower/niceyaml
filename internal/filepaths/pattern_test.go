@@ -1,6 +1,7 @@
 package filepaths_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -884,19 +885,33 @@ func TestUnclosedClasses(t *testing.T) {
 	// Each "[" in a long run opens a class that nothing closes, so each
 	// reads as a literal. The scans must stay linear in the pattern length
 	// rather than look for a "]" again at every "[".
-	run := strings.Repeat("[", 50000)
+	//
+	// Each case times one scan of a long run against many scans of a short
+	// one. Both timings cover the same number of bytes, so linear scans
+	// take about as long for both. Quadratic scans take about 16 times as
+	// long for the long run. The test fails at 5 times as long.
+	//
+	// The two timings take turns, and the fastest of each counts. A load on
+	// the machine that lasts slows both, and a short one leaves some turns
+	// alone.
+	const (
+		large = 8000
+		times = 16
+		small = large / times
+		turns = 8
+	)
 
 	tcs := map[string]struct {
-		pattern string
-		want    []string
+		suffix string
+		want   []string
 	}{
 		"run of unclosed classes": {
-			pattern: run + ".yaml",
-			want:    []string{run + ".yaml"},
+			suffix: ".yaml",
+			want:   []string{".yaml"},
 		},
 		"run of unclosed classes before braces": {
-			pattern: run + ".{a,b}",
-			want:    []string{run + ".a", run + ".b"},
+			suffix: ".{a,b}",
+			want:   []string{".a", ".b"},
 		},
 	}
 
@@ -904,17 +919,48 @@ func TestUnclosedClasses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			start := time.Now()
+			// The scan func scans a run of n unclosed classes the given
+			// number of times, and it returns how long the scans took.
+			scan := func(n, times int) time.Duration {
+				run := strings.Repeat("[", n)
+				pattern := run + tc.suffix
 
-			got, err := filepaths.ExpandBraces(tc.pattern)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+				var (
+					got []string
+					err error
+					ok  bool
+				)
 
-			p := filepaths.NewAnyDepthPatterns([]string{tc.pattern})
-			_, ok := p.SpecificityClean("x.yaml")
-			assert.False(t, ok)
+				start := time.Now()
 
-			assert.Less(t, time.Since(start), 2*time.Second)
+				for range times {
+					got, err = filepaths.ExpandBraces(pattern)
+					_, ok = filepaths.NewAnyDepthPatterns([]string{pattern}).SpecificityClean("x.yaml")
+				}
+
+				elapsed := time.Since(start)
+
+				want := make([]string, len(tc.want))
+				for i, suffix := range tc.want {
+					want[i] = run + suffix
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, want, got)
+				assert.False(t, ok)
+
+				return elapsed
+			}
+
+			smallFastest := time.Duration(math.MaxInt64)
+			largeFastest := smallFastest
+
+			for range turns {
+				smallFastest = min(smallFastest, scan(small, times))
+				largeFastest = min(largeFastest, scan(large, 1))
+			}
+
+			assert.Less(t, largeFastest, 5*smallFastest)
 		})
 	}
 }
