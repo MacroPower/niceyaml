@@ -21,6 +21,7 @@ type Directory = core.Directory
 type ID = core.ID
 type Node = core.Node
 type NodeClient = core.NodeClient
+type Workspace = core.Workspace
 
 // Client borrows a shared connection. Its API contains only the bound module.
 type Client struct{ *Query }
@@ -44,7 +45,7 @@ func Connect(connections ...*dagger.Client) *Client {
 	if len(connections) == 1 {
 		connection = connections[0]
 	}
-	q := querybuilder.Query().Client(dagger.ModuleGraphQLClient(connection, "github.com/MacroPower/x/toolchains/zizmor@main", "45c9665c306657a3d9583db7d4ff5e15c28c355a"))
+	q := querybuilder.Query().Client(dagger.ModuleGraphQLClient(connection, "github.com/MacroPower/x/toolchains/zizmor@main", "57c7908bbb52fa9eee032c820a2f8bf06b415759"))
 	return &Client{Query: &Query{query: q}}
 }
 

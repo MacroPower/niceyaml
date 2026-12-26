@@ -12,42 +12,52 @@ import (
 // SecurityOpts contains options for Query.Security
 type SecurityOpts struct {
 	//
-	// Project source directory. To exclude paths, the consuming project passes
-	// a filtered directory, such as through a setting in its dagger.toml.
+	// Workspace to read the project source from when source is unset. The
+	// Dagger CLI supplies it.
 	//
-	Source *Directory // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L63)
+	Ws *Workspace // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L68)
+	//
+	// Project source directory, which defaults to the workspace root. To
+	// exclude paths, the consuming project passes a filtered directory, such as
+	// through a setting in its dagger.toml.
+	//
+	Source *Directory // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L73)
 	//
 	// Trivy container image.
 	//
-	Image string // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L66)
+	Image string // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L76)
 	//
 	// Comma-separated Trivy severity filter applied to all scan functions.
 	//
-	Severity string // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L69)
+	Severity string // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L79)
 	//
 	// Trivy --scanners value applied to all scans (source and image).
 	//
-	Scanners string // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L72)
+	Scanners string // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L82)
 	//
 	// Trivy --pkg-types value for source/filesystem scans.
 	//
-	SourcePkgTypes string // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L75)
+	SourcePkgTypes string // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L85)
 	//
 	// Trivy --pkg-types value for image scans.
 	//
-	ImagePkgTypes string // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L78)
+	ImagePkgTypes string // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L88)
 	//
 	// Name of the Trivy cache volume (vulnerability database cache),
 	// mounted at /root/.cache with locked sharing. Override to namespace
 	// the cache when multiple toolchains share an engine.
 	//
-	CacheNamespace string // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L83)
+	CacheNamespace string // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L93)
 }
 
 // New creates a new [Security] module.
-func (r *Query) Security(opts ...SecurityOpts) *Security { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L59)
+func (r *Query) Security(opts ...SecurityOpts) *Security { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L64)
 	q := r.query.Select("security")
 	for i := len(opts) - 1; i >= 0; i-- {
+		// `ws` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Ws) {
+			q = q.Arg("ws", opts[i].Ws)
+		}
 		// `source` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Source) {
 			q = q.Arg("source", opts[i].Source)
@@ -94,7 +104,7 @@ func New(opts ...SecurityOpts) *Security {
 
 // Security scans source dependencies and container images for known
 // vulnerabilities using Trivy. Create instances with [New].
-type Security struct { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L39)
+type Security struct { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L44)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
 	// @reevaluate: it fetches its ID on every use, so each use evaluates that
@@ -176,7 +186,7 @@ func (r *Security) UnmarshalJSON(bs []byte) error {
 }
 
 // Trivy container image reference.
-func (r *Security) Image(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L43)
+func (r *Security) Image(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L48)
 	if r.image != nil {
 		return *r.image, nil
 	}
@@ -189,7 +199,7 @@ func (r *Security) Image(ctx context.Context) (string, error) { // security (htt
 }
 
 // Trivy --pkg-types value for image scans.
-func (r *Security) ImagePkgTypes(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L53)
+func (r *Security) ImagePkgTypes(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L58)
 	if r.imagePkgTypes != nil {
 		return *r.imagePkgTypes, nil
 	}
@@ -203,7 +213,7 @@ func (r *Security) ImagePkgTypes(ctx context.Context) (string, error) { // secur
 
 // ScanImage scans a container image for known vulnerabilities in both
 // OS packages and application libraries. Reports the configured severities.
-func (r *Security) ScanImage(ctx context.Context, target *Container) error { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L151)
+func (r *Security) ScanImage(ctx context.Context, target *Container) error { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L167)
 	assertNotNil("target", target)
 	if r.scanImage != nil {
 		return nil
@@ -223,7 +233,7 @@ func (r *Security) ScanImage(ctx context.Context, target *Container) error { // 
 // SARIF output is intended to capture results as structured data for
 // consumption by GitHub Code Scanning; failing the pipeline here would
 // prevent the SARIF file from being produced and uploaded.
-func (r *Security) ScanImageSarif(target *Container) *File { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L204)
+func (r *Security) ScanImageSarif(target *Container) *File { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L220)
 	assertNotNil("target", target)
 	q := r.query.Select("scanImageSarif")
 	q = q.Arg("target", target)
@@ -235,7 +245,7 @@ func (r *Security) ScanImageSarif(target *Container) *File { // security (https:
 // Reports the configured severities. Trivy auto-discovers a .trivyignore
 // file in the scanned directory for CVE suppression, but ignores a trivy.yaml
 // there.
-func (r *Security) ScanSource(ctx context.Context) error { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L133)
+func (r *Security) ScanSource(ctx context.Context) error { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L149)
 	if r.scanSource != nil {
 		return nil
 	}
@@ -252,7 +262,7 @@ func (r *Security) ScanSource(ctx context.Context) error { // security (https://
 // SARIF output is intended to capture results as structured data for
 // consumption by GitHub Code Scanning; failing the pipeline here would
 // prevent the SARIF file from being produced and uploaded.
-func (r *Security) ScanSourceSarif() *File { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L179)
+func (r *Security) ScanSourceSarif() *File { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L195)
 	q := r.query.Select("scanSourceSarif")
 
 	return new(File).WithGraphQLQuery(q)
@@ -261,7 +271,7 @@ func (r *Security) ScanSourceSarif() *File { // security (https://github.com/Mac
 // Trivy --scanners value applied to all scans (source and image). Defaults
 // to vuln only, so neither scan gates on Trivy's image-default secret
 // scanner.
-func (r *Security) Scanners(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L49)
+func (r *Security) Scanners(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L54)
 	if r.scanners != nil {
 		return *r.scanners, nil
 	}
@@ -274,7 +284,7 @@ func (r *Security) Scanners(ctx context.Context) (string, error) { // security (
 }
 
 // Comma-separated Trivy severity filter applied to all scans.
-func (r *Security) Severity(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L45)
+func (r *Security) Severity(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L50)
 	if r.severity != nil {
 		return *r.severity, nil
 	}
@@ -287,14 +297,14 @@ func (r *Security) Severity(ctx context.Context) (string, error) { // security (
 }
 
 // Source directory to scan for dependency vulnerabilities.
-func (r *Security) Source() *Directory { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L41)
+func (r *Security) Source() *Directory { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L46)
 	q := r.query.Select("source")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
 // Trivy --pkg-types value for source/filesystem scans.
-func (r *Security) SourcePkgTypes(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/security/main.go#L51)
+func (r *Security) SourcePkgTypes(ctx context.Context) (string, error) { // security (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L56)
 	if r.sourcePkgTypes != nil {
 		return *r.sourcePkgTypes, nil
 	}

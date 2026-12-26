@@ -12,29 +12,39 @@ import (
 // ZizmorOpts contains options for Query.Zizmor
 type ZizmorOpts struct {
 	//
-	// Project source directory. To exclude paths, the consuming project passes
-	// a filtered directory, such as through a setting in its dagger.toml.
+	// Workspace to read the project source from when source is unset. The
+	// Dagger CLI supplies it.
 	//
-	Source *Directory // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L37)
+	Ws *Workspace // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L42)
+	//
+	// Project source directory, which defaults to the workspace root. To
+	// exclude paths, the consuming project passes a filtered directory, such as
+	// through a setting in its dagger.toml.
+	//
+	Source *Directory // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L47)
 	//
 	// zizmor container image.
 	//
-	Image string // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L40)
+	Image string // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L50)
 	//
 	// Path to the zizmor config file, relative to the source root. When empty,
 	// zizmor auto-discovers a config or uses its built-in defaults.
 	//
-	ConfigPath string // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L44)
+	ConfigPath string // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L54)
 	//
 	// Directory of workflows to lint, relative to the source root.
 	//
-	WorkflowsDir string // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L47)
+	WorkflowsDir string // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L57)
 }
 
 // New creates a new [Zizmor] module.
-func (r *Query) Zizmor(opts ...ZizmorOpts) *Zizmor { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L33)
+func (r *Query) Zizmor(opts ...ZizmorOpts) *Zizmor { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L38)
 	q := r.query.Select("zizmor")
 	for i := len(opts) - 1; i >= 0; i-- {
+		// `ws` optional argument
+		if !querybuilder.IsZeroValue(opts[i].Ws) {
+			q = q.Arg("ws", opts[i].Ws)
+		}
 		// `source` optional argument
 		if !querybuilder.IsZeroValue(opts[i].Source) {
 			q = q.Arg("source", opts[i].Source)
@@ -69,7 +79,7 @@ func New(opts ...ZizmorOpts) *Zizmor {
 
 // Zizmor lints GitHub Actions workflows for security issues using zizmor.
 // Create instances with [New].
-type Zizmor struct { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L18)
+type Zizmor struct { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L23)
 	query *querybuilder.Selection
 	// refetchID is set when this object is built through a field marked
 	// @reevaluate: it fetches its ID on every use, so each use evaluates that
@@ -95,7 +105,7 @@ func (r *Zizmor) WithGraphQLQuery(q *querybuilder.Selection) *Zizmor {
 // zizmor auto-discovers a config (e.g. .github/zizmor.yml) or falls back to
 // its built-in audit defaults, so the module drops into projects that have
 // no config file.
-func (r *Zizmor) ConfigPath(ctx context.Context) (string, error) { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L27)
+func (r *Zizmor) ConfigPath(ctx context.Context) (string, error) { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L32)
 	if r.configPath != nil {
 		return *r.configPath, nil
 	}
@@ -163,7 +173,7 @@ func (r *Zizmor) UnmarshalJSON(bs []byte) error {
 }
 
 // zizmor container image reference.
-func (r *Zizmor) Image(ctx context.Context) (string, error) { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L22)
+func (r *Zizmor) Image(ctx context.Context) (string, error) { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L27)
 	if r.image != nil {
 		return *r.image, nil
 	}
@@ -178,7 +188,7 @@ func (r *Zizmor) Image(ctx context.Context) (string, error) { // zizmor (https:/
 // Lint runs zizmor against the workflows directory. The config file is passed
 // only when [Zizmor.ConfigPath] is set; otherwise zizmor auto-discovers a
 // config or uses its built-in defaults.
-func (r *Zizmor) Lint() *Check { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L78)
+func (r *Zizmor) Lint() *Check { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L94)
 	q := r.query.Select("lint")
 
 	return new(Check).WithGraphQLQuery(q)
@@ -187,21 +197,21 @@ func (r *Zizmor) Lint() *Check { // zizmor (https://github.com/MacroPower/x/tree
 // LintBase returns the zizmor container with the project source mounted at
 // /src. It is exposed so consumers can wrap it (e.g. with a cache-bust) for
 // benchmarks without pulling in another toolchain dependency.
-func (r *Zizmor) LintBase() *Container { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L66)
+func (r *Zizmor) LintBase() *Container { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L82)
 	q := r.query.Select("lintBase")
 
 	return new(Container).WithGraphQLQuery(q)
 }
 
 // Project source directory.
-func (r *Zizmor) Source() *Directory { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L20)
+func (r *Zizmor) Source() *Directory { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L25)
 	q := r.query.Select("source")
 
 	return new(Directory).WithGraphQLQuery(q)
 }
 
 // Directory of workflows to lint, relative to the source root.
-func (r *Zizmor) WorkflowsDir(ctx context.Context) (string, error) { // zizmor (https://github.com/MacroPower/x/tree/45c9665c306657a3d9583db7d4ff5e15c28c355a/toolchains/zizmor/main.go#L29)
+func (r *Zizmor) WorkflowsDir(ctx context.Context) (string, error) { // zizmor (https://github.com/MacroPower/x/tree/57c7908bbb52fa9eee032c820a2f8bf06b415759/main.go#L34)
 	if r.workflowsDir != nil {
 		return *r.workflowsDir, nil
 	}

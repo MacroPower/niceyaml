@@ -1,7 +1,7 @@
 {
   "version": 1,
   "files": {
-    "dagger.gen.go": "7eb4dae3bb1c7aeeff5d3879637ed5d4ce4c548b1d87d5b6ffa47cfe6b07ff11",
-    "zizmor.gen.go": "b150273ec711d28b8a72077877aba835d1306f05a8a61bcce63c8db01c77c377"
+    "dagger.gen.go": "1cf8476e324856205c2c18d125cda734b9918f43739d0c219c9b3813cda4e8e1",
+    "zizmor.gen.go": "ae3c507eff7a057e14b3bd41ba2eed85d3ad0c2cadf3015ad6c6cff143f0c702"
   }
 }
