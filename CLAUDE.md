@@ -61,7 +61,7 @@ update changes the width, adjust `LetterSpacing` in every tape and record them
 again.
 
 CI runs these same tasks inside the devbox environment via the `ci` Dagger
-module (`dagger call ci <task>`), so local and CI execute identical
+module (`dagger check dag://ci/<task>`), so local and CI execute identical
 commands. Use the devbox tools directly for local work. Only the checks whose
 tools are not on the devbox PATH call Dagger locally. The commit-msg hook runs
 `commitlint` from devbox.
