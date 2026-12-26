@@ -77,8 +77,8 @@ go.jacobcolvin.com/niceyaml v0.0.0-20261226003257-ba967c3970d0 h1:XH+rVuIqiY9Xju
 go.jacobcolvin.com/niceyaml v0.0.0-20261226003257-ba967c3970d0/go.mod h1:BGrzh0Do5T5GB4qXFmXSsP50T5vYH9OVgpSZg2+UqVo=
 go.jacobcolvin.com/niceyaml/bubbles v0.0.0-20261226003257-ba967c3970d0 h1:9+G9hx/NYv/8csSuFyJRbBBfupOlC+5DduQBsz/v85g=
 go.jacobcolvin.com/niceyaml/bubbles v0.0.0-20261226003257-ba967c3970d0/go.mod h1:bw9cgtyqNzJIjYL4dP+0ezWf9TQQ5Zu0c32BndoI6M4=
-go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261226003257-ba967c3970d0 h1:6wrJ5SpVQ+RnSNXNR1oxGA9t0jNDA/OVBOgvPs3MPMo=
-go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261226003257-ba967c3970d0/go.mod h1:fw6z7NB81BZHyi6KB/i0Sjul82C8n/tS/aeLVpgjYqk=
+go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261226005507-f1cab0330f81 h1:fmQ4D+KbYpmVXXOHnCSVjFbV/3RXARLDM4tF9f/2pdw=
+go.jacobcolvin.com/niceyaml/fangs v0.0.0-20261226005507-f1cab0330f81/go.mod h1:z28lEgMUKh7NiEVjtuGaW442//yRR7Y+e3v3YKDLbaI=
 go.jacobcolvin.com/x/cobras v0.1.0 h1:oSyOR1Hpx7gGaCPCma7Y2bqngfhvbuYAbEocGVwkuqU=
 go.jacobcolvin.com/x/cobras v0.1.0/go.mod h1:6y8CxzhC4ces5/tLVRRy02sb//SXfevkrc7Ijxl0Xcg=
 go.jacobcolvin.com/x/jsonschema v0.4.0 h1:zT5rTiinyVT5cam14q6am8byHbyr2HaUJoUSPmhHepk=
