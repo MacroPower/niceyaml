@@ -32,7 +32,7 @@ const (
 	// Registry (ECR) Public to avoid Docker Hub pull rate limits. The
 	// renovateVersion constant pins the Renovate release that provides
 	// renovate-config-validator.
-	renovateImage   = "public.ecr.aws/docker/library/node:24-slim" // renovate: datasource=docker depName=public.ecr.aws/docker/library/node
+	renovateImage   = "public.ecr.aws/docker/library/node:26-slim" // renovate: datasource=docker depName=public.ecr.aws/docker/library/node
 	renovateVersion = "44.264.1"                                   // renovate: datasource=npm depName=renovate
 
 	// zizmorConfig is the zizmor configuration file that [Ci.LintActions]
