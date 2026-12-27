@@ -40713,6 +40713,202 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml refuses a block scalar with an indentation indicator when the
+	// input ends with an empty line of the scalar. So the text of such a
+	// scalar leaves out the empty lines at its end, or it indents the last
+	// of them under the keep indicator "+". Go-yaml reads the text as the
+	// document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal before another entry": {
+			input: "v: |2\n   x\n\nw: 1\n",
+			want:  "|2\n   x\n",
+		},
+		"literal at the end of the document": {
+			input: "v: |2\n   x\n\n",
+			want:  "|2\n   x\n",
+		},
+		"comment after the empty line": {
+			input: "v: |2\n   x\n\n# d\nw: 1\n",
+			want:  "|2\n   x\n",
+		},
+		"folded scalar before two empty lines": {
+			input: "v: >2\n   x\n\n\nw: 1\n",
+			want:  ">2\n   x\n",
+		},
+		"strip indicator": {
+			input: "v: |2-\n   x\n\nw: 1\n",
+			want:  "|2-\n   x\n",
+		},
+		"empty line that holds a space": {
+			input: "v: |2\n   x\n \nw: 1\n",
+			want:  "|2\n   x\n",
+		},
+		"empty line after a content line of spaces": {
+			input: "v: |2\n   x\n    \n\nw: 1\n",
+			want:  "|2\n   x\n    \n",
+		},
+		"spaces without a line break at the end": {
+			input: "v: |2\n   x\n\n ",
+			want:  "|2\n   x\n",
+		},
+		"indentation without a line break at the end": {
+			input: "v: |2\n   x\n  ",
+			want:  "|2\n   x\n",
+		},
+		"strip indicator with indentation without a line break at the end": {
+			input: "v: |2-\n   x\n  ",
+			want:  "|2-\n   x\n",
+		},
+		"carriage returns": {
+			input: "v: |2\r\n   x\r\n\r\nw: 1\r\n",
+			want:  "|2\n   x\n",
+		},
+		"empty lines without content": {
+			input: "v: |2\n\n\n",
+			want:  "|\n\n\n",
+		},
+		"indented empty line at the end": {
+			input: "v: |2\n   x\n\n  \nw: 1\n",
+			want:  "|2\n   x\n\n  \n",
+		},
+		"keep indicator": {
+			input: "v: |2+\n   x\n\n",
+			want:  "|2+\n   x\n  \n",
+		},
+		"keep indicator before the indentation indicator": {
+			input: "v: |+2\n   x\n\nw: 1\n",
+			want:  "|+2\n   x\n  \n",
+		},
+		"keep indicator before two empty lines": {
+			input: "v: >1+ # c\n  x\n\n\nw: 1\n",
+			want:  ">1+ # c\n  x\n\n \n",
+		},
+		"keep indicator with content that holds the header": {
+			input: "v: |2+\n   |2+\n\nw: 1\n",
+			want:  "|2+\n   |2+\n  \n",
+		},
+		"keep indicator with content of spaces": {
+			input: "v: |2+\n    \n\nw: 1\n",
+			want:  "|2+\n    \n  \n",
+		},
+		"keep indicator with spaces without a line break at the end": {
+			input: "v: |2+\n   x\n\n ",
+			want:  "|2+\n   x\n  \n",
+		},
+		"keep indicator with indentation without a line break at the end": {
+			input: "v: |2+\n   x\n\n  ",
+			want:  "|2+\n   x\n  \n",
+		},
+		"keep indicator without content": {
+			input: "v: |2+\n\nw: 1\n",
+			want:  "|+\n\n",
+		},
+		"str tag": {
+			input: "v: !!str |2\n   x\n\nw: 1\n",
+			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"local tag with a keep indicator": {
+			input: "v: !t |2+\n   x\n\nw: 1\n",
+			want:  "!t\n|2+\n   x\n  \n",
+		},
+		"alias": {
+			input: "a: &x |2\n   x\n\nv: *x\n",
+			want:  "|2\n   x\n",
+		},
+		"last entry of a sequence": {
+			input: "v:\n  - |2+\n     x\n\n  - |2+\n     x\n\nw: 1\n",
+			want:  "- |2+\n   x\n\n- |2+\n   x\n  \n",
+		},
+		"last entry of a mapping in a sequence": {
+			input: "v:\n  - k: |2+\n       x\n\nw: 1\n",
+			want:  "- k: |2+\n     x\n    \n",
+		},
+		"last entry of a mapping": {
+			input: "v:\n  k: |2\n     x\n\nw: 1\n",
+			want:  "k: |2\n   x\n",
+		},
+		"last entry of a mapping with indentation without a line break at the end": {
+			input: "v:\n  k: |2\n     x\n    ",
+			want:  "k: |2\n   x\n",
+		},
+		"last entry of a mapping without content": {
+			input: "v:\n  k: |2+\n\nw: 1\n",
+			want:  "k: |+\n\n",
+		},
+		"comment after a scalar without content in a sequence": {
+			input: "v:\n  - |2\n  # d\n\n",
+			want:  "- |2\n# d\n\n",
+		},
+		"comment after a scalar without content in a mapping": {
+			input: "v:\n  k: |2\n  # d\n\n",
+			want:  "k: |2\n# d\n\n",
+		},
+		"alias in the last entry of a mapping": {
+			input: "a: &x |2+\n   x\n\nv:\n  k: *x\n",
+			want:  "k: |2+\n   x\n  \n",
+		},
+		"entry after the scalar": {
+			input: "v:\n  k: |2\n     x\n\n  l: |\n    y\n\nw: 1\n",
+			want:  "k: |2\n   x\n\nl: |\n  y\n\n",
+		},
+		"plain scalar that holds the header of the scalar before it": {
+			input: "v:\n  a: |2-\n\n  b: run |2-\n\nw: 1\n",
+			want:  "a: |2-\n\nb: run |2-\n\n",
+		},
+		"plain scalar with a line that holds the header of the scalar before it": {
+			input: "v:\n  a: |1\n\n  b: cat x\n    |1\n\nw: 1\n",
+			want:  "a: |1\n\nb: cat x\n  |1\n\n",
+		},
+		"plain scalar that holds the header of the kept scalar before it": {
+			input: "v:\n  a: |2+\n     x\n\n  b: a |2+\n    c\n\nw: 1\n",
+			want:  "a: |2+\n   x\n\nb: a |2+\n  c\n\n",
+		},
+		"alias of a plain scalar that holds the header of the scalar before it": {
+			input: "a: &x run |2-\n\nv:\n  - |2-\n  - *x\n\nw: 1\n",
+			want:  "- |2-\n- run |2-\n\n",
+		},
+		"no indentation indicator": {
+			input: "v: |+\n  x\n\nw: 1\n",
+			want:  "|+\n  x\n\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
 	t.Parallel()
 

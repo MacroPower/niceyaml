@@ -20823,6 +20823,57 @@ func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesBlockScalarWithIndicatorBeforeEmptyLine(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml refuses a block scalar with an indentation indicator when the
+	// input ends with an empty line of the scalar. The text that an
+	// unmarshaler gets then ends at the content. Under the keep indicator
+	// "+", it indents the last empty line. Without content, it leaves out
+	// the indentation indicator.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"clip": {
+			src:  "v: |2\n   x\n\nw: 1\n",
+			want: "|2\n   x\n",
+		},
+		"keep": {
+			src:  "v: |2+\n   x\n\n\nw: 1\n",
+			want: "|2+\n   x\n\n  \n",
+		},
+		"keep without content": {
+			src:  "v: |2+\n\nw: 1\n",
+			want: "|+\n\n",
+		},
+		"keep in a nested sequence": {
+			src:  "v:\n  - - |2+\n       x\n\nw: 1\n",
+			want: "- - |2+\n     x\n    \n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineAboveBlockScalarAtHeaderColumn(t *testing.T) {
 	t.Parallel()
 

@@ -548,6 +548,9 @@ type Formatter struct {
 	// formatMapping sets it. formatMappingValue reads it and sets it to
 	// "", so a pair outside such a loop reads "".
 	entryText string
+	// lastLiteral is the node that the formatter wrote last when that node
+	// is a block scalar, and nil otherwise. placeLastLine reads it.
+	lastLiteral ast.Node
 	// keyPair is the pair of a block mapping that formatMappingValue
 	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
 	// It is nil otherwise.
@@ -825,12 +828,102 @@ func (f *Formatter) format(n ast.Node) string {
 		// in another collection.
 		text = placeIndicator(text, lit, indent, column)
 	}
-	return f.placeHeader(n, f.trimSpacePrefix(
+	return f.placeLastLine(f.placeHeader(n, f.trimSpacePrefix(
 		f.trimIndentSpace(
 			indent,
 			f.trimNewLineCharPrefix(text),
 		),
-	))
+	)))
+}
+
+// placeLastLine returns text with a last line that go-yaml reads when a
+// block scalar with an indentation indicator ends the text.
+//
+// niceyaml: go-yaml refuses such a scalar when the last line of the text
+// holds only spaces, and fewer of them than the indentation of the
+// scalar. So it refuses "|2\n   x\n\n", and it reads the same lines before
+// another entry. When no line break ends the last line, go-yaml also
+// refuses a line of as many spaces as the indentation, as in
+// "|2\n   x\n  ".
+//
+// Without the keep indicator "+", the empty lines at the end do not change
+// the value, so placeLastLine leaves them out, as in "|2\n   x\n". With a
+// "+", each of them counts, so placeLastLine indents the last of them, as
+// in "|2+\n   x\n  \n". A scalar that holds only line breaks reads the same
+// without its indicator. Its lines do not show its indentation, so
+// placeLastLine leaves out the indicator, as in "|+\n\n" for "|2+\n\n".
+func (f *Formatter) placeLastLine(text string) string {
+	lit, _, ok := indicatorOf(f.lastLiteral)
+	if !ok {
+		return text
+	}
+	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	last := len(lines) - 1
+	if lines[last] == "" {
+		last--
+	}
+	if last < 0 || strings.Trim(lines[last], " ") != "" {
+		return text
+	}
+	header := lit.Start.Value
+	head := linesToText(lines) - linesToText(strings.Split(normalizeNewLineChars(lit.Value.Token.Origin), "\n")) - 1
+	if head < 0 || !holdsHeader(lines[head], header) {
+		return text
+	}
+	value := lit.Value.Value
+	indent, ok := blankline.Indent(strings.Join(lines[head+1:], "\n"), value)
+	if !ok {
+		longest := longestLine(strings.Split(value, "\n"))
+		if longest == 0 {
+			lines[head] = withoutIndicator(lines[head], header)
+			return strings.Join(lines, "\n")
+		}
+		indent = longestLine(lines[head+1:]) - longest
+	}
+	if len(lines[last]) > indent || len(lines[last]) == indent && last < len(lines)-1 {
+		return text
+	}
+	if strings.Contains(header, "+") {
+		if last == len(lines)-1 {
+			// The spaces after the last line break do not end a line, so
+			// the value does not count them.
+			return f.placeLastLine(strings.Join(lines[:last], "\n") + "\n")
+		}
+		lines[last] = strings.Repeat(" ", indent)
+		return strings.Join(lines, "\n")
+	}
+	for strings.Trim(lines[last], " ") == "" && len(lines[last]) <= indent {
+		last--
+	}
+	return strings.Join(lines[:last+1], "\n") + "\n"
+}
+
+// linesToText returns the count of lines up to the last one that holds a
+// character other than a space. It returns 0 when no line holds one.
+func linesToText(lines []string) int {
+	for i, line := range slices.Backward(lines) {
+		if strings.Trim(line, " ") != "" {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// longestLine returns the length in bytes of the longest line in lines.
+func longestLine(lines []string) int {
+	longest := 0
+	for _, line := range lines {
+		longest = max(longest, len(line))
+	}
+	return longest
+}
+
+// withoutIndicator returns line without the indentation indicator of
+// header, the header of a block scalar that line holds as headerIndex finds
+// it. So "|2-" becomes "|-".
+func withoutIndicator(line, header string) string {
+	at := headerIndex(line, header)
+	return line[:at] + header[:1] + strings.Trim(header[1:], "123456789") + line[at+len(header):]
 }
 
 // placeHeader returns text, the text of n, with the header of a block
@@ -876,8 +969,7 @@ func (f *Formatter) placeHeader(n ast.Node, text string) string {
 		head[j] = head[j][:col] + yamlscan.VerbatimTag("tag:yaml.org,2002:str") + head[j][col+len(tag):]
 	default:
 		if trimToLeast(lines[i+1 : min(i+1+contentLines(lit), len(lines))]) {
-			// The header loses its indicator, as in "|-" for "|2-".
-			lines[i] = lines[i][:at] + header[:1] + strings.Trim(header[1:], "123456789") + rest[len(header):]
+			lines[i] = withoutIndicator(lines[i], header)
 		}
 		return strings.Join(lines, "\n")
 	}
@@ -2244,8 +2336,11 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // end of a block scalar with the keep indicator "+". Go-yaml's printer
 // then writes them. The last of them stays bare when the printer writes
 // a blank line after the scalar. The formatter writes each of those lines
-// bare, so the text of the scalar does not depend on its place.
+// bare, wherever the scalar sits. When a scalar with an indentation
+// indicator ends the text, placeLastLine then indents the last of them or
+// leaves out the indicator.
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
+	f.lastLiteral = n
 	content := f.origin(n.Value.Token)
 	if strings.Contains(n.Start.Value, "+") {
 		if indent, ok := blankline.Indent(n.Value.Token.Origin, n.Value.Value); ok {
@@ -9087,6 +9182,7 @@ func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 }
 
 func (f *Formatter) formatNode(n ast.Node) string {
+	f.lastLiteral = nil
 	switch nn := n.(type) {
 	case *ast.DocumentNode:
 		return f.formatDocument(nn)
