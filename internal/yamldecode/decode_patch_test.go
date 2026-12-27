@@ -9098,6 +9098,34 @@ func TestCollectErrorsLongArray(t *testing.T) {
 	assert.Equal(t, []string{"1:11 $.x[2]", "2:4 $.n"}, got)
 }
 
+func TestCollectErrorsInterfaceWithMethods(t *testing.T) {
+	t.Parallel()
+
+	// An interface with methods rejects a value whose Go type lacks them,
+	// and the decode reads the fields after it. Go-yaml panics there.
+	var v struct {
+		V fmt.Stringer `yaml:"v"`
+		N int          `yaml:"n"`
+	}
+
+	err := yaml.UnmarshalWithOptions([]byte("v: 5\nn: x\n"), &v, yaml.CollectErrors())
+
+	var all yaml.Errors
+
+	require.ErrorAs(t, err, &all)
+
+	got := make([]string, 0, len(all))
+	for _, e := range all {
+		got = append(got, errorAt(t, e)+" "+errorMessage(e))
+	}
+
+	assert.Equal(t, []string{
+		"1:4 cannot unmarshal uint64 into Go struct field .V of type fmt.Stringer",
+		"2:4 cannot unmarshal string into Go struct field .N of type int",
+	}, got)
+	assert.Nil(t, v.V)
+}
+
 // panicText panics when it decodes.
 type panicText struct{}
 

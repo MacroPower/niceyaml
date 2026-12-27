@@ -2695,6 +2695,9 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		}
 		v := reflect.ValueOf(srcVal)
 		if v.IsValid() {
+			if !v.Type().AssignableTo(valueType) {
+				return errors.ErrTypeMismatch(valueType, v.Type(), ValueToken(src))
+			}
 			dst.Set(v)
 		} else {
 			dst.Set(reflect.Zero(valueType))

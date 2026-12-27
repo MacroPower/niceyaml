@@ -54,12 +54,8 @@ const (
 	kindBoolean  = "boolean"
 	kindNull     = "null"
 
-	// The name of a value whose kind its type does not tell, as for a
-	// value an interface holds.
-	kindValue = "value"
-
 	// The name a target takes when only a null decodes into it, as for a
-	// channel.
+	// channel. An interface that rejects a value takes this name too.
 	kindNone = "no value"
 )
 
@@ -132,9 +128,10 @@ func RefusesMapping(err yaml.Error) bool {
 
 // kindOfType returns the kind of YAML value that the Go type t holds, for
 // the message of a rejection, and never a Go type name. A nil t is a null,
-// a pointer names what it points to, and an interface is [kindValue]. A
-// channel, a function, a complex number, or an unsafe pointer takes only a
-// null, so it is [kindNone].
+// and a pointer names what it points to. A channel, a function, a complex
+// number, or an unsafe pointer takes only a null, so it is [kindNone]. An
+// interface is [kindNone] too. The decoder rejects a value for an interface
+// only when the interface has methods that the Go type of the value lacks.
 func kindOfType(t reflect.Type) string {
 	if t == nil {
 		return kindNull
@@ -167,8 +164,6 @@ func kindOfType(t reflect.Type) string {
 		return kindSequence
 	case reflect.Map, reflect.Struct:
 		return kindMapping
-	case reflect.Interface:
-		return kindValue
 	default:
 		return kindNone
 	}

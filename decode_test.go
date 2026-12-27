@@ -35622,6 +35622,48 @@ func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 			input: "v: 5\n",
 			want:  "1:4: $.v: expected no value, got integer",
 		},
+		"interface with methods at an integer": {
+			decode: decodeAs[struct {
+				V fmt.Stringer `yaml:"v"`
+			}](),
+			input: "v: 5\n",
+			want:  "1:4: $.v: expected no value, got integer",
+		},
+		"interface with methods at a mapping": {
+			decode: decodeAs[struct {
+				V fmt.Stringer `yaml:"v"`
+			}](),
+			input: "v: {a: 1}\n",
+			want:  "1:1: $.v: expected no value, got mapping",
+		},
+		"interface with methods at a mapping with an explicit key": {
+			decode: decodeAs[struct {
+				V fmt.Stringer `yaml:"v"`
+			}](),
+			input: "v:\n  ? a\n  : 1\n",
+			want:  "1:1: $.v: expected no value, got mapping",
+		},
+		"interface with methods after other fields": {
+			decode: decodeAs[struct {
+				V fmt.Stringer `yaml:"v"`
+			}](),
+			input: "a: 1\nb: 2\nv: x\n",
+			want:  "3:4: $.v: expected no value, got string",
+		},
+		"pointer to an interface with methods": {
+			decode: decodeAs[struct {
+				V *fmt.Stringer `yaml:"v"`
+			}](),
+			input: "v: 5\n",
+			want:  "1:4: $.v: expected no value, got integer",
+		},
+		"value of a map of interfaces with methods": {
+			decode: decodeAs[struct {
+				V map[string]fmt.Stringer `yaml:"v"`
+			}](),
+			input: "v: {k: 5}\n",
+			want:  "1:8: $.v.k: expected no value, got integer",
+		},
 		"endless pointer type at a string": {
 			decode: decodeAs[struct {
 				V endless `yaml:"v"`
@@ -35679,6 +35721,61 @@ func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDocument_Decode_InterfaceWithMethods(t *testing.T) {
+	t.Parallel()
+
+	type target struct {
+		V fmt.Stringer `yaml:"v"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		want  fmt.Stringer
+	}{
+		"value that implements the interface": {
+			input: "v: !!timestamp 2020-01-01\n",
+			want:  time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC),
+		},
+		"null": {
+			input: "v: ~\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got target
+
+			require.NoError(t, yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), &got))
+			assert.Equal(t, target{V: tc.want}, got)
+		})
+	}
+
+	t.Run("rejection does not hide other problems", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A fmt.Stringer `yaml:"A"`
+			C fmt.Stringer `yaml:"C"`
+			D int          `yaml:"D"`
+		}
+
+		err := niceyaml.NewSourceFromString("A: 5\nC: 6\nD: x\n").DecodeInto(t.Context(), &got)
+		require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+		require.NotErrorAs(t, err, new(*niceyaml.PanicError))
+		assert.True(t, niceyaml.IsInvalid(err))
+
+		for _, want := range []string{
+			"1:4: $.A: expected no value, got integer",
+			"2:4: $.C: expected no value, got integer",
+			"3:4: $.D: expected integer, got string",
+		} {
+			assert.ErrorContains(t, err, want)
+		}
+	})
 }
 
 func TestDocument_Decode_Rejection_ExplicitKeyWithoutColon(t *testing.T) {

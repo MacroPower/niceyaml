@@ -1,6 +1,7 @@
 package rejection_test
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -55,6 +56,11 @@ func TestClassify(t *testing.T) {
 		},
 		"target that takes no value": {
 			err:   &yaml.TypeError{DstType: reflect.TypeFor[chan int](), SrcType: reflect.TypeFor[string]()},
+			want:  "expected no value, got string",
+			label: rejection.WrongKind,
+		},
+		"interface with methods": {
+			err:   &yaml.TypeError{DstType: reflect.TypeFor[fmt.Stringer](), SrcType: reflect.TypeFor[string]()},
 			want:  "expected no value, got string",
 			label: rejection.WrongKind,
 		},

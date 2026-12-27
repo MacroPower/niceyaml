@@ -2514,6 +2514,16 @@
  	case reflect.Interface:
  		if dst.Type() == astNodeType {
  			dst.Set(reflect.ValueOf(src))
+@@ -942,6 +2510,9 @@
+ 		}
+ 		v := reflect.ValueOf(srcVal)
+ 		if v.IsValid() {
++			if !v.Type().AssignableTo(valueType) {
++				return errors.ErrTypeMismatch(valueType, v.Type(), ValueToken(src))
++			}
+ 			dst.Set(v)
+ 		} else {
+ 			dst.Set(reflect.Zero(valueType))
 @@ -965,6 +2533,10 @@
  		if err != nil {
  			return err
