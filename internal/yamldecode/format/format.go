@@ -409,6 +409,7 @@ type Formatter struct {
 	tokenToOriginMap map[*token.Token]string
 	anchorNodeMap    map[string]ast.Node
 	expanding        map[string]bool
+	ends             map[string]scalarEnd
 	aliasKey         func(*ast.AliasNode) string
 	budget           *Budget
 	// charged counts the bytes of alias text that the formatter took off
@@ -6072,16 +6073,31 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 // alias on that way. It returns false at an anchor that the formatter
 // does not hold or is writing out, at an alias that it followed already,
 // and at an alias under any other tag.
+//
+// The formatter calls aliasScalar at each level of a chain of aliases, so
+// aliasScalar keeps its result in ends under the key of each anchor that it
+// followed. It reads a kept result only when the anchor where that walk
+// stopped is open now if and only if it was open then. The formatter opens
+// an anchor for the time that it writes the anchor out. An earlier anchor of
+// the chain holds only the next alias, so no alias inside it leads back to
+// it, unless the chain is a loop.
 func (f *Formatter) aliasScalar(alias *ast.AliasNode) (ast.Node, *ast.TagNode, bool, bool) {
 	var (
-		tagged bool
+		keys   []string
+		tagged []bool
+		end    scalarEnd
 		seen   = map[string]bool{}
 	)
-	for {
+	for alias != nil {
 		key := f.aliasKey(alias)
+		if kept, ok := f.ends[key]; ok && !seen[key] && f.expanding[kept.at] == kept.open {
+			end = kept
+			break
+		}
 		node := f.anchorNodeMap[key]
-		if node == nil || f.expanding[key] || seen[key] {
-			return nil, nil, false, false
+		end = scalarEnd{at: key, open: f.expanding[key]}
+		if node == nil || end.open || seen[key] {
+			break
 		}
 		seen[key] = true
 		var tags []*ast.TagNode
@@ -6095,22 +6111,42 @@ func (f *Formatter) aliasScalar(alias *ast.AliasNode) (ast.Node, *ast.TagNode, b
 				break
 			}
 		}
-		tagged = tagged || len(tags) > 0
+		keys = append(keys, key)
+		tagged = append(tagged, len(tags) > 0)
 		next, ok := node.(*ast.AliasNode)
 		if !ok {
-			var tag *ast.TagNode
+			end.node, end.ok = node, true
 			if len(tags) > 0 {
-				tag = tags[len(tags)-1]
+				end.tag = tags[len(tags)-1]
 			}
-			return node, tag, tagged, true
 		}
 		for _, tag := range tags {
 			if !throughTag(tag) {
-				return nil, nil, false, false
+				next = nil
 			}
 		}
 		alias = next
 	}
+	if f.ends == nil {
+		f.ends = map[string]scalarEnd{}
+	}
+	for i, key := range slices.Backward(keys) {
+		end.tagged = end.ok && (end.tagged || tagged[i])
+		f.ends[key] = end
+	}
+	return end.node, end.tag, end.tagged, end.ok
+}
+
+// scalarEnd holds the result of aliasScalar for the anchor of an alias.
+type scalarEnd struct {
+	node ast.Node
+	tag  *ast.TagNode
+	// at is the key of the anchor where aliasScalar stopped, and open
+	// reports whether the formatter was writing out that anchor.
+	at     string
+	open   bool
+	tagged bool
+	ok     bool
 }
 
 // throughTag reports whether the decoder reads an alias of a scalar under

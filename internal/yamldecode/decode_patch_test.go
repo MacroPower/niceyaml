@@ -3299,6 +3299,102 @@ func TestResolveAliasDocumentOrder(t *testing.T) {
 	}
 }
 
+func TestResolveAliasUnmarshalerBytesOfAliasChain(t *testing.T) {
+	t.Parallel()
+
+	// Each entry aN of a chain reads the entry before it through a tagged
+	// alias. The text of an entry writes out the rest of the chain, so the
+	// texts of n entries hold n*n aliases. The decoder follows each alias of
+	// a text a fixed number of times, so twice the entries take about 4
+	// times the calls to the resolver. The calls stand in for the time of
+	// the decode.
+	chain := func(start, indent string, n int) string {
+		var sb strings.Builder
+
+		sb.WriteString(start)
+
+		for i := range n {
+			fmt.Fprintf(&sb, "%sa%d: &a%d !t *a%d\n", indent, i+1, i+1, i)
+		}
+
+		return sb.String()
+	}
+
+	entries := func() any { return &map[string]bytesValue{} }
+
+	tcs := map[string]struct {
+		target func() any
+		start  string
+		indent string
+	}{
+		"end at a string": {
+			start:  "a0: &a0 x\n",
+			target: entries,
+		},
+		"end at a null": {
+			start:  "a0: &a0 ~\n",
+			target: entries,
+		},
+		"end at a mapping": {
+			start:  "a0: &a0 {a: 1}\n",
+			target: entries,
+		},
+		"end at an alias under a string tag": {
+			start:  "z: &z x\na0: &a0 !!str *z\n",
+			target: entries,
+		},
+		"end at an alias under an integer tag": {
+			start:  "z: &z 1\na0: &a0 !!int *z\n",
+			target: entries,
+		},
+		"end at an alias of its own anchor": {
+			start:  "a0: &a0 !t *a0\n",
+			target: entries,
+		},
+		"end at the anchor around each text": {
+			start:  "r: &r\n  a0: &a0 !t *r\n",
+			indent: "  ",
+			target: func() any { return &map[string]map[string]bytesValue{} },
+		},
+		"end at the anchor of the text": {
+			start:  "r: &r\n  a0: &a0 !t *r\n",
+			indent: "  ",
+			target: entries,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := func(n int) int {
+				body := parseBody(t, chain(tc.start, tc.indent, n))
+				b := &binder{last: map[string]ast.Node{}, bound: map[*ast.AliasNode]ast.Node{}, nulls: map[int]bool{}}
+				ast.Walk(b, body)
+
+				count := 0
+				dec := yaml.NewDecoder(
+					bytes.NewReader(nil),
+					yaml.ResolveAlias(func(alias *ast.AliasNode) (ast.Node, bool) {
+						count++
+
+						node, ok := b.bound[alias]
+
+						return node, ok
+					}),
+				)
+				require.NoError(t, dec.DecodeFromNode(body, tc.target()))
+
+				return count
+			}
+
+			small, large := calls(50), calls(100)
+			t.Logf("%d calls for 50 aliases, %d calls for 100 aliases", small, large)
+			assert.Less(t, large, 5*small)
+		})
+	}
+}
+
 func TestResolveAliasBelowDocument(t *testing.T) {
 	t.Parallel()
 
