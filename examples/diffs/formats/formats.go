@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"time"
 
 	"charm.land/lipgloss/v2"
@@ -62,5 +64,14 @@ func main() {
 	for _, c := range result.Changes() {
 		fmt.Printf("lines [%d, %d) of before become lines [%d, %d) of after\n",
 			c.Before.Start, c.Before.End, c.After.Start, c.After.End)
+	}
+
+	// The result encodes to JSON as its changes, each with its spans and
+	// the text of its lines, for another program to read.
+	fmt.Println("\nEncode the changes as JSON:")
+
+	err = json.NewEncoder(os.Stdout).Encode(result)
+	if err != nil {
+		lipgloss.Println(p.PrintError(err))
 	}
 }

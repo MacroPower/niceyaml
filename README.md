@@ -101,7 +101,7 @@ Each example has a README that describes it and shows a screenshot or a recordin
 | [printer/viewport](examples/printer/viewport)         | Draws the window of a viewer, scrolls to a match, and maps a click to a path.                  |
 | [themes/catalog](examples/themes/catalog)             | Picks a built-in theme and a color profile from flags.                                         |
 | [themes/custom](examples/themes/custom)               | Decodes a theme from a YAML file and checks it.                                                |
-| [diffs/formats](examples/diffs/formats)               | Prints a diff in full, as hunks, and as plain text.                                            |
+| [diffs/formats](examples/diffs/formats)               | Prints a diff in full, as hunks, as plain text, and as JSON.                                   |
 | [diffs/review](examples/diffs/review)                 | Diffs one document of a file and carries its validation errors onto the diff.                  |
 | [search/finder](examples/search/finder)               | Searches a document and highlights each match.                                                 |
 | [search/paths](examples/search/paths)                 | Decodes the value at a path, selects nodes with a wildcard, and finds the path at a position.  |

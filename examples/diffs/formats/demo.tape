@@ -9,7 +9,7 @@ Set CursorBlink false
 Set Columns 80
 
 # Rows holds the command, each row of its output, and the prompt after it.
-Set Rows 38
+Set Rows 42
 
 Type "go run ./examples/diffs/formats" Sleep 500ms Enter
 Wait

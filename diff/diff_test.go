@@ -1,8 +1,10 @@
 package diff_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -3384,6 +3386,135 @@ func TestDiffResult_Changes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDiffResult_MarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	lines := func(ls ...string) line.Sequence {
+		return niceyaml.NewSourceFromString(stringtest.LinesLF(ls...)).Lines()
+	}
+
+	tcs := map[string]struct {
+		before line.Sequence
+		after  line.Sequence
+		// Holds the algorithm of the diff, when it is not the default.
+		algo lcs.Algorithm
+		// Holds the elements of the "changes" array, one for each change.
+		want []string
+	}{
+		"empty inputs": {},
+		"identical inputs": {
+			before: lines("a: 1", "b: 2"),
+			after:  lines("a: 1", "b: 2"),
+		},
+		"replace": {
+			before: lines("a: 1", "b: [1, 2]", "c: 3"),
+			after:  lines("a: 1", "b: [1, 3]", "c: 3"),
+			want: []string{
+				`{"deleted":["b: [1, 2]"],"inserted":["b: [1, 3]"],"before":{"start":1,"end":2},"after":{"start":1,"end":2}}`,
+			},
+		},
+		"insert": {
+			before: lines("a: 1", "c: 3"),
+			after:  lines("a: 1", "b:", "  - 2", "c: 3"),
+			want: []string{
+				`{"deleted":[],"inserted":["b:","  - 2"],"before":{"start":1,"end":1},"after":{"start":1,"end":3}}`,
+			},
+		},
+		"delete": {
+			before: lines("a: 1", "b:", "  - 2", "c: 3"),
+			after:  lines("a: 1", "c: 3"),
+			want: []string{
+				`{"deleted":["b:","  - 2"],"inserted":[],"before":{"start":1,"end":3},"after":{"start":1,"end":1}}`,
+			},
+		},
+		"several changes": {
+			before: lines("a: 1", "b: 2", "c: 3", "d: 4", "e: 5"),
+			after:  lines("a: 1", "B: 2", "c: 3", "new: 1", "d: 4"),
+			want: []string{
+				`{"deleted":["b: 2"],"inserted":["B: 2"],"before":{"start":1,"end":2},"after":{"start":1,"end":2}}`,
+				`{"deleted":[],"inserted":["new: 1"],"before":{"start":3,"end":3},"after":{"start":3,"end":4}}`,
+				`{"deleted":["e: 5"],"inserted":[],"before":{"start":4,"end":5},"after":{"start":5,"end":5}}`,
+			},
+		},
+		// The after view skips indices 1 to 3 of its content, inclusive,
+		// so the spans after the gap do not count the held lines.
+		"run across a gap": {
+			before: lines("a: 1", "b: 2", "c: 3", "d: 4"),
+			after: niceyaml.NewSourceFromString(stringtest.LinesLF(
+				"a: 1", "w: 0", "x: 0", "y: 0", "q: 1", "r: 2",
+			)).View().Slice(position.NewSpan(0, 1), position.NewSpan(4, 6)),
+			want: []string{
+				`{"deleted":["b: 2","c: 3","d: 4"],"inserted":[],"before":{"start":1,"end":4},"after":{"start":1,"end":1}}`,
+				`{"deleted":[],"inserted":["q: 1","r: 2"],"before":{"start":4,"end":4},"after":{"start":4,"end":6}}`,
+			},
+		},
+		"CRLF line endings": {
+			before: niceyaml.NewSourceFromString("a: 1\r\nb: 2\r\n").Lines(),
+			after:  niceyaml.NewSourceFromString("a: 1\r\nb: 3\r\nc: 4\r\n").Lines(),
+			want: []string{
+				`{"deleted":["b: 2"],"inserted":["b: 3","c: 4"],"before":{"start":1,"end":2},"after":{"start":1,"end":3}}`,
+			},
+		},
+		"algorithm that interleaves deletes and inserts": {
+			before: lines("a: 1", "b: 2"),
+			after:  lines("c: 3", "d: 4"),
+			algo: opsAlgorithm{
+				{Kind: lcs.OpInsert, Before: -1, After: 0},
+				{Kind: lcs.OpDelete, Before: 0, After: -1},
+				{Kind: lcs.OpInsert, Before: -1, After: 1},
+				{Kind: lcs.OpDelete, Before: 1, After: -1},
+			},
+			want: []string{
+				`{"deleted":["a: 1","b: 2"],"inserted":["c: 3","d: 4"],"before":{"start":0,"end":2},"after":{"start":0,"end":2}}`,
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			result, err := diff.New(diff.WithAlgorithm(tc.algo)).Diff(t.Context(), tc.before, tc.after)
+			require.NoError(t, err)
+
+			got, err := json.Marshal(result)
+			require.NoError(t, err)
+			assert.Equal(t, `{"changes":[`+strings.Join(tc.want, ",")+`]}`, string(got))
+		})
+	}
+
+	t.Run("the caller sets the escaping of HTML characters", func(t *testing.T) {
+		t.Parallel()
+
+		result := yamltest.DiffLines(t, lines("a: 1"), lines("a: 1", "b: <&>"))
+
+		// The json.Marshal function escapes the characters.
+		got, err := json.Marshal(result)
+		require.NoError(t, err)
+		assert.Contains(t, string(got), `"inserted":["b: \u003c\u0026\u003e"]`)
+
+		var buf bytes.Buffer
+
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		require.NoError(t, enc.Encode(result))
+		assert.Contains(t, buf.String(), `"inserted":["b: <&>"]`)
+	})
+
+	t.Run("changes encode without the text", func(t *testing.T) {
+		t.Parallel()
+
+		result := yamltest.DiffLines(t, lines("a: 1", "b: 2"), lines("a: 1", "b: 3", "c: 4"))
+
+		got, err := json.Marshal(result.Changes())
+		require.NoError(t, err)
+		assert.JSONEq(t,
+			`[{"rows":{"start":1,"end":4},"before":{"start":1,"end":2},"after":{"start":1,"end":3}}]`,
+			string(got),
+		)
+	})
 }
 
 func TestDiffResult_Carry(t *testing.T) {

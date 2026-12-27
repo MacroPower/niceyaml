@@ -1,7 +1,9 @@
 package diff
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -373,8 +375,9 @@ type Origin struct {
 //
 // [Result.Changes] returns the changes as data for a caller that reports
 // or applies them instead of printing them. Each [Change] spans the lines
-// that one run of changes deletes and inserts. [Result.Stats] counts the
-// added and removed lines.
+// that one run of changes deletes and inserts. [Result.MarshalJSON]
+// encodes the changes with the text of their lines. [Result.Stats] counts
+// the added and removed lines.
 //
 // A diff is not a YAML document, so the views do not carry parsing or
 // decoding behavior.
@@ -900,14 +903,17 @@ func (r *Result) Stats() Stats {
 // lines has an empty After span at the place in [After] where the lines
 // stood.
 //
+// A Change encodes to JSON as its three spans, without the text of the
+// lines. [Result.MarshalJSON] writes the text of each Change as well.
+//
 // Receive instances from [Result.Changes].
 type Change struct {
 	// Rows spans the rows of [Result.Unified] that show the run.
-	Rows position.Span
+	Rows position.Span `json:"rows"`
 	// Before spans the lines of [Before] that the run deletes.
-	Before position.Span
+	Before position.Span `json:"before"`
 	// After spans the lines of [After] that the run inserts.
-	After position.Span
+	After position.Span `json:"after"`
 }
 
 // Changes returns the changes of the diff in order. Each [Change] is one
@@ -1018,6 +1024,91 @@ func (r *Result) Changes() []Change {
 	closeRun([2]lineMark{})
 
 	return changes
+}
+
+// resultJSON holds the fields that [Result.MarshalJSON] writes for a
+// [Result].
+type resultJSON struct {
+	Changes []changeJSON `json:"changes"`
+}
+
+// changeJSON holds the fields that [Result.MarshalJSON] writes for a
+// [Change].
+type changeJSON struct {
+	Deleted  []string      `json:"deleted"`
+	Inserted []string      `json:"inserted"`
+	Before   position.Span `json:"before"`
+	After    position.Span `json:"after"`
+}
+
+// MarshalJSON implements [json.Marshaler]. It writes the diff as an object
+// whose "changes" field holds an object for each [Change] of
+// [Result.Changes], in the same order:
+//
+//   - "deleted" holds the text of each line that the change deletes.
+//   - "inserted" holds the text of each line that the change inserts.
+//   - "before" and "after" hold the Before and After spans of the Change.
+//
+// The text of a line is its [line.Line.Content], which does not hold the
+// line ending. Each list keeps the order of its revision. The spans count
+// lines from 0 and are half-open. The object leaves out the Rows of the
+// Change, because they index a rendering and not a revision. This diff
+// replaces the line at index 1 of each revision:
+//
+//	{"changes":[{"deleted":["b: 2"],"inserted":["b: 3"],"before":{"start":1,"end":2},"after":{"start":1,"end":2}}]}
+//
+// Every list is an array and never null. A change that only inserts lines
+// writes "deleted":[], and a diff that does not change any line writes
+// {"changes":[]}.
+//
+// [json.Marshal] and a default [json.Encoder] escape the characters <, >,
+// and & in the text. To write them as they are, call
+// [json.Encoder.SetEscapeHTML] with false on the encoder:
+//
+//	enc := json.NewEncoder(w)
+//	enc.SetEscapeHTML(false)
+//	err := enc.Encode(result)
+func (r *Result) MarshalJSON() ([]byte, error) {
+	out := resultJSON{Changes: []changeJSON{}}
+
+	for _, c := range r.Changes() {
+		change := changeJSON{
+			Deleted:  []string{},
+			Inserted: []string{},
+			Before:   c.Before,
+			After:    c.After,
+		}
+
+		// An algorithm can interleave the deletes and the inserts of a
+		// run, so the kind of each row picks its list.
+		for row := c.Rows.Start; row < c.Rows.End; row++ {
+			text := r.unified.Line(row).Content()
+
+			if r.ops[row].kind == lcs.OpDelete {
+				change.Deleted = append(change.Deleted, text)
+			} else {
+				change.Inserted = append(change.Inserted, text)
+			}
+		}
+
+		out.Changes = append(out.Changes, change)
+	}
+
+	// The encoder leaves <, >, and & as they are. The encoding/json
+	// package compacts the bytes of a Marshaler with the escaping that its
+	// caller set. A caller that wants them escaped still gets them
+	// escaped.
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+
+	err := enc.Encode(out)
+	if err != nil {
+		return nil, fmt.Errorf("marshal result: %w", err)
+	}
+
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 // lineMark is an index of a line in the content of an input. The ok field

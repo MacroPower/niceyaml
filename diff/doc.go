@@ -98,6 +98,13 @@
 //		fmt.Println(c.Before, c.After)
 //	}
 //
+// A Result encodes to JSON for a program that reads the changes, and
+// [Result.MarshalJSON] describes the fields. Each change holds the text of
+// the lines that it deletes and inserts beside its two spans:
+//
+//	err := json.NewEncoder(w).Encode(result)
+//	// {"changes":[{"deleted":["b: 2"],"inserted":["b: 3"],"before":{"start":1,"end":2},"after":{"start":1,"end":2}}]}
+//
 // A diff ignores the decoration of its inputs. [Result.Carry] copies the
 // overlays and annotations of the input views onto a rendering, so the
 // marks of a revision, such as its errors, show in the diff. An unchanged
