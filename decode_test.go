@@ -36760,20 +36760,21 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : {*z : 1}}"),
 			want:       "2:17: " + wrong,
 		},
-		// The reads of both entries end at one path, so the error does not
-		// guess the alias.
+		// The paths of both reads end at one mapping, and the nodes that the
+		// decoder read tell the aliases apart.
 		"keys below two collection keys at one path": {
 			decode:     pointLayers,
 			references: []string{z, "w: &w {*z : 1}", "x: &x {i: {? {a: 1} : {*z : 1}}}"},
 			input:      stringtest.LinesLF("i: {? {a: 2} : *w}", "<<: *x"),
-			want:       stringtest.JoinLF("2 problems", wrong, wrong),
+			want:       stringtest.JoinLF("2 problems", "1:16: "+wrong, "2:5: $.<<.i: "+wrong),
 		},
-		// The alias at the first key reads the token as a valid value.
+		// The alias at the first key reads the token as a valid value, and
+		// the decoder read the token as a key.
 		"value and key below two collection keys": {
 			decode:     decodeAs[map[string]map[point]map[int]string](),
 			references: []string{z, "w: &w {1: *z}", "x: &x {*z : 1}"},
 			input:      stringtest.LinesLF("i: {? {a: 2} : *w, ? {a: 1} : *x}"),
-			want:       wrong,
+			want:       "1:31: " + wrong,
 		},
 		// The value at i holds the token as a valid value, and the merge key
 		// led the decoder to the key.
@@ -36863,16 +36864,42 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 		L []map[point]int `yaml:"l"`
 	}
 
+	type override struct {
+		Q map[point]int `yaml:"q"`
+	}
+
+	type inlined struct {
+		M *override `yaml:",omitempty,inline,alias"`
+	}
+
+	type nested struct {
+		M *inlined `yaml:",omitempty,inline,alias"`
+	}
+
+	type counts struct {
+		M map[int]string `yaml:",omitempty,inline,alias"`
+	}
+
+	type listed struct {
+		M []map[point]int `yaml:",omitempty,inline,alias"`
+	}
+
 	const (
-		wrong = "expected integer, got string"
-		other = "y: &y 1"
-		z     = "z: &z foo"
-		below = "w: &w {? {a: 1} : *z}"
-		named = "x: &x {b: *z}"
+		wrong  = "expected integer, got string"
+		other  = "y: &y 1"
+		z      = "z: &z foo"
+		below  = "w: &w {? {a: 1} : *z}"
+		named  = "x: &x {b: *z}"
+		merged = "x: &x {q: *w}"
 	)
 
 	ints := decodeAs[config[map[point]int]]()
 	layers := decodeAs[config[map[point]map[string]int]]()
+	groups := decodeAs[config[map[string]map[point]int]]()
+	fields := decodeAs[config[override]]()
+	texts := decodeAs[config[map[point]struct {
+		Q map[point]string `yaml:"q"`
+	}]]()
 
 	tcs := map[string]struct {
 		decode     func(context.Context, *niceyaml.Node) error
@@ -36953,6 +36980,288 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			references: []string{z, below},
 			input:      stringtest.LinesLF("e: &e", "  - *w", "  - &f {? {a: 1} : *z}", "k: *f", "j: *w"),
 			want:       "3:20: " + wrong,
+		},
+		// The value at j holds the token under a named key. It is valid,
+		// because its type is any.
+		"alias inside the key beside a named key": {
+			decode:     ints,
+			references: []string{z, "x: &x", "  ? {a: *z}", "  : 1", "y: &y {b: *z}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"merge key inside the key beside a named key": {
+			decode:     ints,
+			references: []string{"z: &z {a: foo}", "x: &x", "  ? <<: *z", "  : 1", "y: &y {b: *z}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"value of the key beside a named key": {
+			decode:     ints,
+			references: []string{z, below, named},
+			input:      stringtest.LinesLF("j: *x", "i: *w"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"alias inside the key beside an alias to the token": {
+			decode:     ints,
+			references: []string{z, "x: &x", "  ? {a: *z}", "  : 1"},
+			input:      stringtest.LinesLF("j: *z", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"value of the key beside an alias to the token": {
+			decode:     ints,
+			references: []string{z, below},
+			input:      stringtest.LinesLF("j: *z", "i: *w"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"entries of a merge that the document overrides": {
+			decode:     decodeAs[map[string][]map[point]int](),
+			references: []string{z, "x: &x {i: [{}, {? {a: 1} : *z}]}", "y: &y {q: [{? {a: 1} : *z}]}"},
+			input:      stringtest.LinesLF("<<: [*y, *x]", "i: []", "q: []"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:6: $.<<[0].q[0]: "+wrong,
+				"1:10: $.<<[1].i[1]: "+wrong,
+			),
+		},
+		"alias below the key beside an alias to the token": {
+			decode:     ints,
+			references: []string{z, other},
+			input:      stringtest.LinesLF("j: *z", "i: {? {a: 1} : *z}"),
+			want:       "2:16: " + wrong,
+		},
+		"merge of an anchor of the document": {
+			decode:     decodeAs[map[string]map[point]int](),
+			references: []string{z},
+			input:      stringtest.LinesLF("e: &e {? {a: 1} : *z}", "i: {<<: *e, ? {a: 2} : 5}", "j: {? {a: *z} : 1}"),
+			want: stringtest.JoinLF(
+				"3 problems",
+				"1:19: "+wrong,
+				"1:19: "+wrong,
+				"3:11: "+wrong,
+			),
+		},
+		"alias key to a collection beside a named key": {
+			decode:     ints,
+			references: []string{z, "k: &k {a: *z}", "x: &x {? *k : 1}", "y: &y {b: *z}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		// Two keys of the mapping lack a name, and the nodes that the decoder
+		// read tell the aliases apart.
+		"values at two paths below two collection keys": {
+			decode:     layers,
+			references: []string{z},
+			input:      stringtest.LinesLF("i: {? {a: 1} : {b: *z}, ? {a: 2} : {c: *z}}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:20: "+wrong,
+				"1:40: "+wrong,
+			),
+		},
+		"values at one path below two collection keys": {
+			decode:     ints,
+			references: []string{z},
+			input:      stringtest.LinesLF("i: {? {a: 1} : *z, ? {a: 2} : *z}"),
+			want:       stringtest.JoinLF("2 problems", "1:16: "+wrong, "1:31: "+wrong),
+		},
+		// One alias leads to both values.
+		"values of two collection keys in one anchor": {
+			decode:     ints,
+			references: []string{z, "x: &x {? {a: 1} : *z, ? {a: 2} : *z}"},
+			input:      stringtest.LinesLF("j: *x", "i: *x"),
+			want:       stringtest.JoinLF("2 problems", "2:4: $.i: "+wrong, "2:4: $.i: "+wrong),
+		},
+		"values at one path below three collection keys": {
+			decode:     layers,
+			references: []string{z},
+			input:      stringtest.LinesLF("i: {? {a: 1} : {b: *z}, ? {a: 2} : {b: *z}, ? {a: 3} : {b: *z}}"),
+			want: stringtest.JoinLF(
+				"3 problems",
+				"1:20: "+wrong,
+				"1:40: "+wrong,
+				"1:60: "+wrong,
+			),
+		},
+		// The anchor y holds the token deep in a value that the decoder reads
+		// without an error.
+		"value beside a valid value that holds the token": {
+			decode:     texts,
+			references: []string{z, "y: &y {? {a: 1} : *z}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : *z, ? {a: 2} : {q: *y}}"),
+			want:       "1:16: expected mapping, got string",
+		},
+		"value after a valid value that holds the token": {
+			decode:     texts,
+			references: []string{z, "y: &y {? {a: 1} : *z}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : {q: *y}, ? {a: 2} : *z}"),
+			want:       "1:36: expected mapping, got string",
+		},
+		// The anchor x holds the mapping of the first error in the value of
+		// the second one.
+		"value beside a rejected value that holds it": {
+			decode:     decodeAs[config[map[point][]int]](),
+			references: []string{"s: &s {q: 1}", "x: &x {? {a: 1} : *s}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : *s, ? {a: 2} : *x}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:16: expected sequence, got mapping",
+				"1:31: expected sequence, got mapping",
+			),
+		},
+		// The anchor y does not hold the token.
+		"alias to another anchor below a collection key": {
+			decode:     layers,
+			references: []string{z, "y: &y {b: 1}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : *y, ? {a: 2} : {b: *z}, ? {a: 3} : {c: *z}}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:35: "+wrong,
+				"1:55: "+wrong,
+			),
+		},
+		"entry of an overridden merge beside a named key of the anchor": {
+			decode: decodeAs[map[string]struct {
+				M map[point]int `yaml:"m"`
+				C string        `yaml:"c"`
+			}](),
+			references: []string{z, "x: &x {i: {m: {? {a: 1} : *z}}, b: {c: *z}}"},
+			input:      stringtest.LinesLF("i: {}", "<<: *x"),
+			want:       "2:5: " + wrong,
+		},
+		"entry of an overridden merge beside a named key of the anchor that the document reads twice": {
+			decode: decodeAs[map[string]struct {
+				M map[point]int `yaml:"m"`
+				C string        `yaml:"c"`
+			}](),
+			references: []string{z, "x: &x {i: {m: {? {a: 1} : *z}}, b: {c: *z}}"},
+			input:      stringtest.LinesLF("i: {}", "<<: *x", "j: *x"),
+			want:       "2:5: " + wrong,
+		},
+		// The decoder does not read the merged entry of a field that the
+		// mapping sets itself.
+		"field after a merge that it overrides": {
+			decode:     fields,
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: *x, q: {? {a: 2} : *z}}"),
+			want:       "1:28: " + wrong,
+		},
+		"field before a merge that it overrides": {
+			decode:     fields,
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {q: {? {a: 2} : *z}, <<: *x}"),
+			want:       "1:20: " + wrong,
+		},
+		"field that overrides a merged alias to the same anchor": {
+			decode:     fields,
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: *x, q: *w}"),
+			want:       "1:16: $.i.q: " + wrong,
+		},
+		"field that two mappings of a merge bring in": {
+			decode:     fields,
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: [*x, {q: *w}]}"),
+			want:       "1:10: $.i.q: " + wrong,
+		},
+		// Both aliases lead to the node that the decoder read, and the first
+		// mapping of the merge wins.
+		"field that a merge brings in through two aliases of one anchor": {
+			decode:     fields,
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: [*x, *x]}"),
+			want:       "1:10: $.i.q: " + wrong,
+		},
+		"field that a merge brings in before an anchor that merges it too": {
+			decode:     fields,
+			references: []string{z, "x: &x {q: {? {a: 1} : *z}, b: *z}"},
+			input:      stringtest.LinesLF("e: &e {<<: *x, r: {}}", "i: {<<: [*x, *e]}"),
+			want:       "2:10: $.i.q: " + wrong,
+		},
+		"field that a merge brings in after an anchor that merges it too": {
+			decode:     fields,
+			references: []string{z, "x: &x {q: {? {a: 1} : *z}, b: *z}"},
+			input:      stringtest.LinesLF("e: &e {<<: *x, r: {}}", "i: {<<: [*e, *x]}"),
+			want:       "1:12: $.i.q: " + wrong,
+		},
+		// The decoder reads the merged entry of a Go map too, and the error
+		// is that of the merged entry.
+		"map entry that overrides a merged entry": {
+			decode:     groups,
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: *x, q: {? {a: 2} : *z}}"),
+			want:       "1:9: $.i.<<.q: " + wrong,
+		},
+		// Below a merge, the decoder reads a sequence of mappings at a named
+		// key as merged entries.
+		"sequence below a merge": {
+			decode:     groups,
+			references: []string{z},
+			input:      stringtest.LinesLF("j: *z", "i: {<<: {r: [{? {a: 1} : *z}]}}"),
+			want:       "2:26: " + wrong,
+		},
+		"sequence of an anchor below a merge": {
+			decode:     groups,
+			references: []string{z, "x: &x [{? {a: 1} : *z}]"},
+			input:      stringtest.LinesLF("j: *x", "i: {<<: {r: *x}}"),
+			want:       "2:13: $.i.r: " + wrong,
+		},
+		"entry of an inline map that overrides a merged entry": {
+			decode: decodeAs[config[struct {
+				M map[string]map[point]int `yaml:",inline"`
+			}]](),
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: *x, q: {? {a: 2} : *z}}"),
+			want:       "1:28: " + wrong,
+		},
+		// The inline alias field reads the merged entry, and not the entry
+		// that overrides it.
+		"field below an inline alias that the mapping overrides": {
+			decode:     decodeAs[config[inlined]](),
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("i: {<<: *x, q: {? {a: 2} : *z}}"),
+			want:       "1:9: $.i.<<.q: " + wrong,
+		},
+		// The inline alias field reads the anchor e as a struct, so the entry
+		// of e wins over the entry that e merges.
+		"field below an inline alias whose anchor overrides a merge": {
+			decode:     decodeAs[config[inlined]](),
+			references: []string{z, below, merged},
+			input:      stringtest.LinesLF("e: &e {<<: *x, q: {? {a: 2} : *z}}", "i: {<<: *e}"),
+			want:       "1:31: " + wrong,
+		},
+		"field below two inline aliases that the mappings override": {
+			decode:     decodeAs[config[nested]](),
+			references: []string{z, below, merged},
+			input: stringtest.LinesLF(
+				"e: &e {<<: *x, q: {? {a: 2} : *z}}",
+				"i: {<<: *e, q: {? {a: 3} : *z}}",
+			),
+			want: "1:12: $.e.<<.q: " + wrong,
+		},
+		"key below an inline alias that the mapping overrides": {
+			decode:     decodeAs[config[map[point]counts]](),
+			references: []string{z, "x: &x {*z : a}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : {<<: *x, *z : b}}"),
+			want:       "1:21: " + wrong,
+		},
+		"element below an inline alias to a sequence": {
+			decode:     decodeAs[config[map[point]listed]](),
+			references: []string{z, "x: &x [{? {a: 1} : *z}]"},
+			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : {<<: *x}, ? {a: 2} : {q: *x}}"),
+			want:       "2:21: " + wrong,
+		},
+		// The error is at the key that the struct does not declare.
+		"unknown fields below two collection keys": {
+			decode: decodeAs[config[map[point]struct{}]](
+				niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject),
+			),
+			references: []string{"x: &x {no: 1}"},
+			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : *x, ? {a: 2} : {<<: *x}}"),
+			want: stringtest.JoinLF(
+				"2 unknown fields",
+				`2:16: unknown field "no"`,
+				`2:36: unknown field "no"`,
+			),
 		},
 	}
 

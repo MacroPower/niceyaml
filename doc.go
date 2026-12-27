@@ -1902,6 +1902,18 @@
 // spell the path of the read. When no alias does, the error binds without
 // a position.
 //
+// No path spells a key that is a collection, such as `? {a: 1}`. For a
+// token inside such a key or in its value, the error binds at the alias
+// that leads to the token on the way that the decoder read it. When merged
+// aliases lead to the same node of a reference document, such as when a
+// `<<` merge key lists two aliases of one anchor, the error binds at the
+// first of those aliases in the order of the merges.
+//
+// The decoder does not report the way to a token inside a value that it
+// reads into an interface, or to a `<<` merge of a value that is not a
+// mapping. When the token of such an error lies inside a collection key or
+// in its value, the error can name another alias that reaches the token.
+//
 // The decoder returns the error of a value that decodes itself, such as a
 // [time.Duration], without a token. The error binds at the path on which
 // the decoder read the value, which passes the alias of the reference

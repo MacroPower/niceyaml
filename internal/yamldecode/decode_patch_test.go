@@ -8873,7 +8873,8 @@ func TestCollectErrorsInlineMapOrder(t *testing.T) {
 }
 
 // pathOf returns the path of a PathError in err, with "~" after the name
-// of a key, or "(no path)". A key without a name reads "(unnamed)".
+// of a key, or "(no path)". A key without a name reads "(unnamed)". The
+// step of an inline alias field reads "(merge)".
 func pathOf(err error) string {
 	located, ok := errors.AsType[*yaml.PathError](err)
 	if !ok {
@@ -8886,6 +8887,8 @@ func pathOf(err error) string {
 
 	for _, step := range located.Path {
 		switch {
+		case step.Merge:
+			b.WriteString(".(merge)")
 		case step.IsIndex:
 			fmt.Fprintf(&b, "[%d]", step.Index)
 		case step.Unnamed && step.IsKey:
@@ -8955,6 +8958,58 @@ byKey: {k: *b}
 	}, got)
 }
 
+func TestCollectErrorsPathOfInlineAlias(t *testing.T) {
+	t.Parallel()
+
+	// An inline alias field adds the step of the merge that it reads, also
+	// for an unknown field that a later alias of the anchor reports again.
+	// Another inline field does not add a step.
+	type Base struct {
+		Port int `yaml:"port"`
+	}
+
+	type mid struct {
+		B *Base `yaml:",omitempty,inline,alias"`
+	}
+
+	var v struct {
+		X any `yaml:"x"`
+		E mid `yaml:"e"`
+		I struct {
+			M *mid `yaml:",omitempty,inline,alias"`
+		} `yaml:"i"`
+		J mid `yaml:"j"`
+		K struct {
+			Base `yaml:",inline"`
+		} `yaml:"k"`
+	}
+
+	const src = `x: &x {port: 1, no: 2}
+e: &e {<<: *x}
+i: {<<: *e}
+j: *e
+k: {<<: {port: b}}
+`
+
+	err := yaml.UnmarshalWithOptions([]byte(src), &v, yaml.CollectErrors(), yaml.DisallowUnknownField())
+
+	var all yaml.Errors
+
+	require.ErrorAs(t, err, &all)
+
+	got := make([]string, 0, len(all))
+	for _, e := range all {
+		got = append(got, errorAt(t, e)+" "+pathOf(e))
+	}
+
+	assert.Equal(t, []string{
+		"1:17 $.e.(merge).no~",
+		"1:17 $.i.(merge).(merge).no~",
+		"1:17 $.j.(merge).no~",
+		"5:16 $.k.port",
+	}, got)
+}
+
 func TestCollectErrorsPathOfKeys(t *testing.T) {
 	t.Parallel()
 
@@ -8988,6 +9043,16 @@ func TestCollectErrorsPathOfKeys(t *testing.T) {
 	assert.True(t, bare, "%T", err)
 }
 
+// withoutNodes returns a copy of steps without the node of each step.
+func withoutNodes(steps []yaml.Step) []yaml.Step {
+	steps = slices.Clone(steps)
+	for i := range steps {
+		steps[i].Node = nil
+	}
+
+	return steps
+}
+
 func TestCollectErrorsPathOfAnchoredOrTaggedKey(t *testing.T) {
 	t.Parallel()
 
@@ -9010,7 +9075,7 @@ func TestCollectErrorsPathOfAnchoredOrTaggedKey(t *testing.T) {
 
 			located, ok := errors.AsType[*yaml.PathError](err)
 			require.True(t, ok, "%T: %v", err, err)
-			assert.Equal(t, []yaml.Step{{Key: "3", IsKey: true}}, located.Path)
+			assert.Equal(t, []yaml.Step{{Key: "3", IsKey: true}}, withoutNodes(located.Path))
 		})
 	}
 }
@@ -9032,7 +9097,7 @@ func TestCollectErrorsPathOfAliasKey(t *testing.T) {
 
 		located, ok := errors.AsType[*yaml.PathError](all[1])
 		require.True(t, ok, "%T: %v", all[1], all[1])
-		assert.Equal(t, []yaml.Step{{Key: "b"}, {Key: "3"}}, located.Path)
+		assert.Equal(t, []yaml.Step{{Key: "b"}, {Key: "3"}}, withoutNodes(located.Path))
 	})
 
 	// An alias key inside its own anchor does not have a name, because the
@@ -9046,7 +9111,7 @@ func TestCollectErrorsPathOfAliasKey(t *testing.T) {
 
 		located, ok := errors.AsType[*yaml.PathError](err)
 		require.True(t, ok, "%T: %v", err, err)
-		assert.Equal(t, []yaml.Step{{Key: "a"}, {Unnamed: true}}, located.Path)
+		assert.Equal(t, []yaml.Step{{Key: "a"}, {Unnamed: true}}, withoutNodes(located.Path))
 	})
 }
 

@@ -573,38 +573,6 @@ func (x *Index) MergedOwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path,
 	return x.spell(r, at, key, true)
 }
 
-// MergedCutPath returns the path of the mapping that holds the outermost
-// entry around tk whose key lacks a name, such as a collection, with r
-// resolving the keys of the document. The path reads through the `<<`
-// merge keys of the document, as [Index.MergedOwnerPath] does. No path
-// spells the way below that entry, so the path of the mapping is the most
-// that a path tells about tk. It reports false when every entry around tk
-// has a key with a name, or when the body does not hold tk.
-func (x *Index) MergedCutPath(r *paths.Resolver, tk *token.Token) (paths.Path, bool) {
-	if tk == nil || tk.Position == nil || !x.body.Holds(tk.Position.Offset) {
-		return paths.Path{}, false
-	}
-
-	cut, at := false, -1
-
-	for i := x.stepAt(tk.Position.Offset); i >= 0; i = x.steps[i].parent {
-		entry := x.steps[i].entry()
-		if entry == nil {
-			continue
-		}
-
-		if _, named := r.KeyName(entry.Key); !named {
-			cut, at = true, x.steps[i].parent
-		}
-	}
-
-	if !cut {
-		return paths.Path{}, false
-	}
-
-	return x.spell(r, at, false, true)
-}
-
 // OwnerToken returns the token that a path to the node that
 // [Index.OwnerPath] names for tk points at, as [paths.Resolver.Token]
 // gives it for a path that selects that node. For a path that ends in `~`,

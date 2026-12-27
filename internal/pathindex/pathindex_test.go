@@ -374,52 +374,6 @@ func TestIndex_MergedOwnerPath(t *testing.T) {
 	}
 }
 
-func TestIndex_MergedCutPath(t *testing.T) {
-	t.Parallel()
-
-	doc := yamltest.FirstDocument(t, stringtest.LinesLF(
-		"m:",
-		"  ? {k1: v1}",
-		"  : v2",
-		"  r: v3",
-		"n:",
-		"  <<: {q: {? [k2] : {? [k3] : v4}}}",
-		"? [k4]",
-		": {s: v5}",
-		"t: [{? [k5] : v6}]",
-	))
-	idx := pathindex.New(doc.AST())
-	tks := doc.Tokens()
-
-	tcs := map[string]struct {
-		tk   *token.Token
-		want string
-		ok   bool
-	}{
-		"inside a collection key":              {tk: find(t, tks, "v1"), want: "$.m", ok: true},
-		"the value of a collection key":        {tk: find(t, tks, "v2"), want: "$.m", ok: true},
-		"an entry beside a collection key":     {tk: find(t, tks, "v3")},
-		"below two collection keys in a merge": {tk: find(t, tks, "v4"), want: "$.n.q", ok: true},
-		"a named entry below a collection key": {tk: find(t, tks, "v5"), want: "$", ok: true},
-		"below a collection key in a sequence": {tk: find(t, tks, "v6"), want: "$.t[0]", ok: true},
-		"a token of no node":                   {tk: foreign(t)},
-		"a nil token":                          {},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			path, ok := idx.MergedCutPath(doc.DocumentResolver(), tc.tk)
-			assert.Equal(t, tc.ok, ok)
-
-			if tc.ok {
-				assert.Equal(t, tc.want, path.String())
-			}
-		})
-	}
-}
-
 func TestIndex_InKey(t *testing.T) {
 	t.Parallel()
 

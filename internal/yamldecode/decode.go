@@ -1001,7 +1001,8 @@ func (d *Decoder) finish(err error) error {
 }
 
 // Step is one step on the way from the node of a decode to a value below
-// it: the entry of a key, the element at an index, or the key of an entry.
+// it: the entry of a key, the element at an index, the key of an entry, or
+// the merge that an inline alias field reads.
 type Step struct {
 	// The name of the key, for an entry or a key.
 	Key string
@@ -1013,13 +1014,24 @@ type Step struct {
 	// Whether the key does not have a name, because it is a collection. Key
 	// is then empty.
 	Unnamed bool
+	// Whether the step leads from a mapping to the value of its first `<<`
+	// merge key that names a single alias, as an inline alias field reads
+	// it. No other field except Node is then set. The decoder reads the
+	// entries of that value also when the mapping overrides them.
+	Merge bool
+	// The node of the value or the key that the step leads to. Several
+	// entries can have the same name or no name, and the node tells which
+	// one the decoder read. It is nil for an element past the end of an
+	// array.
+	Node ast.Node
 }
 
 // PathError is an error of a decode under [CollectErrors] with the path of
 // the value that it is about. The path names the way the decode read the
 // value, through each alias and each `<<` merge key, so a value that
 // several aliases read gives one error for each of them, each with its own
-// path. An inline field does not add a step.
+// path. An inline alias field adds a step with Merge set, and another
+// inline field does not add a step.
 type PathError struct {
 	Err  error
 	Path []Step
@@ -1095,6 +1107,7 @@ func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 func (d *Decoder) below(
 	ctx context.Context, step Step, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
 ) (reflect.Value, error) {
+	step.Node = node
 	var v reflect.Value
 	err := d.at(step, func() (err error) {
 		v, err = d.createDecodedNewValue(ctx, typ, defaultVal, node)
@@ -4517,7 +4530,7 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 					}
 					// The field reads the anchor as a field at a plain
 					// alias of the anchor does.
-					value, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mergeAlias)
+					value, err := d.below(ctx, Step{Merge: true}, fieldValue.Type(), fieldValue, mergeAlias)
 					if err != nil {
 						d.noteField(&found, err, structType.Name(), field.Name, true)
 						continue
@@ -4633,15 +4646,17 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 				ok = d.allowUnknownField(unknownFields[key], key)
 			}
 			if !ok {
-				err := errors.ErrUnknownField(fmt.Sprintf(`unknown field "%s"`, key), keyNodeOf(unknownFields[key]).GetToken())
+				keyNode := keyNodeOf(unknownFields[key])
+				step := Step{Key: key, IsKey: true, Node: keyNode}
+				err := errors.ErrUnknownField(fmt.Sprintf(`unknown field "%s"`, key), keyNode.GetToken())
 				if d.unknownField != nil {
-					d.unknownField(d.located(err, Step{Key: key, IsKey: true}))
+					d.unknownField(d.located(err, step))
 					continue
 				}
 				if !d.collectErrors {
 					return err
 				}
-				found = append(found, d.located(err, Step{Key: key, IsKey: true}))
+				found = append(found, d.located(err, step))
 			}
 		}
 	}
@@ -5011,7 +5026,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		keyNode := keyNodeOf(key)
 		valueStep := d.keyStep(ctx, keyNode)
 		keyStep := valueStep
-		keyStep.IsKey = true
+		keyStep.IsKey, keyStep.Node = true, keyNode
 		k := d.createDecodableValue(keyType, keyNode)
 		// A key of a pointer type decodes as a pointer value does, so a
 		// null gives a nil pointer and an alias takes the pointer of its
