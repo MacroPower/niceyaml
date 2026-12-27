@@ -1112,9 +1112,9 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) 
 	// A block of a marshaler's YAML keeps its line comment in the output.
 	node = commentBlocks(node, blocks)
 
-	// A block of a marshaler's YAML that keeps its final line breaks reads
-	// back with the same number of them.
-	unlinkKeep(blocks)
+	// A block that keeps its final line breaks reads back with the same
+	// number of them.
+	unlinkKeep(node)
 
 	text := render(node)
 
@@ -1444,12 +1444,12 @@ func (d *docEncoder) marshalText(ctx context.Context, v any) ([]byte, error) {
 	// The anchor of an alias in v can sit outside v, so the check of the
 	// scalar tags does not read the reference documents here. The check of
 	// the whole document reads them.
-	node, blocks, err := d.node(ctx, v, nil)
+	node, _, err := d.node(ctx, v, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	unlinkKeep(blocks)
+	unlinkKeep(node)
 
 	return render(node), nil
 }

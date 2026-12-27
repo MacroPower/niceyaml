@@ -1832,6 +1832,45 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: []any{"x\n\n\n", map[string]any{"z": "s"}},
 			want:    stringtest.LinesLF("- |+", "  x", "", "", "- z: s"),
 		},
+		"marshaled literal block that keeps its final line breaks before blank line in sequence entry": {
+			input:   rawYAML("- |+\n  x\n\n-\n\n  z: s\n"),
+			decoded: []any{"x\n\n", map[string]any{"z": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "- z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before empty sequence and mapping entry": {
+			input:   rawYAML("- |+\n  x\n\n- []\n\n- z: s\n"),
+			decoded: []any{"x\n\n", []any{}, map[string]any{"z": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "- []", "", "- z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before empty mapping and mapping entry": {
+			input:   rawYAML("- |+\n  x\n\n- {}\n\n- z: s\n"),
+			decoded: []any{"x\n\n", map[string]any{}, map[string]any{"z": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "- {}", "", "- z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before integer and mapping entry": {
+			input:   rawYAML("- |+\n  x\n\n- 1\n\n- z: s\n"),
+			decoded: []any{"x\n\n", uint64(1), map[string]any{"z": "s"}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "- 1", "", "- z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks at end of explicit key": {
+			input: rawYAML("? - |+\n    x\n\n:\n\n  z: s\n"),
+			decoded: yaml.MapSlice{
+				{Key: []any{"x\n\n"}, Value: map[string]any{"z": "s"}},
+			},
+			want: stringtest.LinesLF("? ", "  - |+", "    x", "", ":", "", "  z: s"),
+		},
+		"marshaled literal block that keeps its final line breaks before mapping entry in explicit key": {
+			input: rawYAML("? - |+\n    x\n\n  - z: s\n: 1\n"),
+			decoded: yaml.MapSlice{
+				{Key: []any{"x\n\n", map[string]any{"z": "s"}}, Value: uint64(1)},
+			},
+			want: stringtest.LinesLF("? ", "  - |+", "    x", "", "  - z: s", ": 1"),
+		},
+		"marshaled literal block that keeps its final line breaks before explicit key with mapping value": {
+			input:   rawYAML("- |+\n  x\n\n- ? [a]\n  :\n\n    z: s\n"),
+			decoded: []any{"x\n\n", map[string]any{"[a]": map[string]any{"z": "s"}}},
+			want:    stringtest.LinesLF("- |+", "  x", "", "- ? [a]", "  :", "", "    z: s"),
+		},
 		"marshaled folded block that keeps its final line breaks before key": {
 			input:   rawYAML("k: >+\n  x\n\n\nz: s\n"),
 			decoded: map[string]string{"k": "x\n\n\n", "z": "s"},
@@ -3007,6 +3046,111 @@ func TestMarshal(t *testing.T) {
 
 			require.NoError(t, encoder.New(&buf, tc.opts...).Encode(ctx, tc.input))
 			assert.Equal(t, buf.String(), string(got), "Marshal returns what Encode writes")
+		})
+	}
+}
+
+// TestMarshal_keptBlockBeforeReplacedEntry checks that a block that keeps
+// its final line breaks reads back with the same number of them when a
+// field of the struct replaces an entry after the block.
+func TestMarshal_keptBlockBeforeReplacedEntry(t *testing.T) {
+	t.Parallel()
+
+	type raw struct {
+		V rawYAML `yaml:",inline"`
+		C int     `yaml:"c"`
+	}
+
+	type fields struct {
+		D string `yaml:"d"`
+	}
+
+	type afterFields struct {
+		U fields  `yaml:",inline"`
+		V rawYAML `yaml:",inline"`
+		C int     `yaml:"c"`
+	}
+
+	// Each input replaces the entry c of the marshaler with 4.
+	tcs := map[string]struct {
+		input any
+		opts  []encoder.Option
+		want  string
+		// The value of every other entry in a decode of want.
+		decoded map[string]any
+	}{
+		"blank line after the replaced entry": {
+			input:   raw{V: "d: |+\n  a\n\nc: 1\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"replaced entry of more than one line": {
+			input:   raw{V: "d: |+\n  a\n\nc:\n  x: 1\n  y: 2\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"replaced entry with a kept block": {
+			input:   raw{V: "d: |+\n  a\n\nc: |+\n  b\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"explicit key after the replaced entry": {
+			input:   raw{V: "d: |+\n  a\n\nc: 1\n\n? f\n: 1", C: 4},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"kept block at the end of a sequence": {
+			input:   raw{V: "d:\n- |+\n  a\n\nc: 1\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d:", "- |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": []any{"a\n\n"}, "f": 1},
+		},
+		"kept block of another field": {
+			input:   afterFields{U: fields{D: "a\n\n"}, V: "c: 1\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		// The printer leaves out the line comment of a string that it writes
+		// as a literal block.
+		"commented kept block of another field": {
+			input: afterFields{U: fields{D: "a\n\n"}, V: "c: 1\n\nf: 1", C: 4},
+			opts: []encoder.Option{
+				encoder.WithYAMLComments(yaml.CommentMap{"$.d": {yaml.LineComment(" hi")}}),
+			},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		// The blank line before f does not follow a kept block, so the
+		// encoder keeps it.
+		"clipped block": {
+			input:   raw{V: "d: |\n  a\n\nc: 1\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d: |", "  a", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n", "f": 1},
+		},
+		"double-quoted string": {
+			input:   raw{V: "d: \"a\\n\\n\"\n\nc: 1\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF(`d: "a\n\n"`, "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"entry between the kept block and the replaced entry": {
+			input:   raw{V: "d: |+\n  a\n\ne: []\nc: 1\n\nf: 1", C: 4},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "e: []", "", "f: 1", "c: 4"),
+			decoded: map[string]any{"d": "a\n\n", "e": []any{}, "f": 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.input, tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			decoded, err := yamltest.FirstDocument(t, string(got)).Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			tc.decoded["c"] = 4
+			assert.EqualValues(t, wideInts(tc.decoded), wideInts(decoded))
 		})
 	}
 }
