@@ -395,21 +395,6 @@ var patchedInputs = map[string]patchedInput{
 	"ny/e0f0ad04b0abc752.yaml": {
 		patch: "01-flow-and-explicit-keys",
 	},
-	// "x\nx\n<<: *an": the scanner of internal/yamlscan reads the lines
-	// before the ":" as the merge key "<<" at 1:1, and the copy refuses
-	// that key on a line above its ":". Go-yaml reads "<<: *an" from those
-	// tokens.
-	"ny/1969605d538f4b9b.yaml": {
-		patch: "01-flow-and-explicit-keys",
-	},
-	// "x\n*a\n\n<<: *an": the same reading as in ny/1969605d538f4b9b.yaml.
-	"ny/20c58616970d86e2.yaml": {
-		patch: "01-flow-and-explicit-keys",
-	},
-	// "  text\n<<: *an": the same reading as in ny/1969605d538f4b9b.yaml.
-	"ny/7ded788bd03ad325.yaml": {
-		patch: "01-flow-and-explicit-keys",
-	},
 	// `---\n# Empty\n...\n%YAML 1.2\n---\n`: without comments, the "..."
 	// follows the header. The copy reads the directive as a document of
 	// its own. Go-yaml loses the marker and reads the directive into the

@@ -39,14 +39,19 @@ import (
 //
 // The whitespace between the text of two tokens opens the Origin of the
 // later token, as the go-yaml lexer places it. Tags, the names of anchors
-// and aliases, "<<" merge keys, quoted scalars, and the "]" or "}" that
-// ends a flow collection are the exception. Each of them takes the spaces
-// and tabs after it through the last tab, unless those blanks run to a
-// line break. So in "a: &x \t1" the Origin of the name holds "x \t", and
-// the Origin of the value holds "1". When a space follows the last tab and
-// a ":" indicator follows the blanks on the same line, the ":" takes all
-// of them instead. So in "*x\t : 1" the Origin of the name holds "x", and
-// the Origin of the ":" holds "\t :".
+// and aliases, quoted scalars, and the "]" or "}" that ends a flow
+// collection are an exception. Each of them takes the spaces and tabs
+// after it through the last tab, unless those blanks run to a line break.
+// So in "a: &x \t1" the Origin of the name holds "x \t", and the Origin of
+// the value holds "1". When a space follows the last tab and a ":"
+// indicator follows the blanks on the same line, the ":" takes all of them
+// instead. So in "*x\t : 1" the Origin of the name holds "x", and the
+// Origin of the ":" holds "\t :".
+//
+// Plain scalars are an exception too, and so are "<<" merge keys. Each of
+// them takes all the spaces and tabs between its text and the next
+// indicator or comment on its line. So in "<<\t : *a" the Origin of the
+// "<<" holds "<<\t ", and the Origin of the ":" holds ":".
 //
 // Where the lexer drops the spaces and tabs that end a line, the earlier
 // token ends with the line breaks in front of the later token. The later
@@ -137,7 +142,8 @@ import (
 //     tab when a quoted scalar, a tag, an anchor, or an alias opens the
 //     key, or when tags and anchors alone form the key. The lexer reads
 //     "\t'b': 2" and "\t!t b: 2" as {b: 2}, and "\t!!null : a" as {null:
-//     a}.
+//     a}. The copy also refuses the tab before a "<<" key, and the lexer
+//     reads "\t<<: {a: 1}" as a merge.
 //   - A tab that indents the "?" of a block explicit key is invalid, also
 //     after a "-", a "?", or a ":" on its line. The lexer accepts the tab,
 //     so it reads "\t? a\n: 1" as {a: 1} and "- \t? a\n  : 1" as [{a: 1}].
@@ -362,6 +368,15 @@ import (
 //   - A tab after the ":" of a "<<" key makes it a merge key, as a space
 //     does. The lexer reads "<<:\t*a" with the string key "<<", and the
 //     copy reads a merge key.
+//   - A "<<" key whose ":" ends the text or stands before a flow indicator
+//     is a merge key. The lexer reads "{<<:{q: 1}}" with the string key
+//     "<<", and the copy reads a merge key.
+//   - A longer plain key that holds "<<" is a string key. The lexer reads
+//     the "<<" of "x<<: *a" and of "<<:: 1" as a merge key, and the copy
+//     reads the string keys "x<<" and "<<:".
+//   - The name of an anchor or an alias keeps its "<<" and its ":". The
+//     lexer cuts the name "a<<:" of "&a<<: b" into a merge key and the
+//     string ":", and the copy reads it whole.
 //   - An explicit "<<" key is a merge key, as "<<:" is. The lexer reads "?
 //     <<\n: *a" with the string key "<<", and the copy reads a merge key.
 //   - A comment after the header of a block scalar must follow a space or

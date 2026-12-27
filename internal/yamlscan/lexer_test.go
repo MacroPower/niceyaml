@@ -63,6 +63,9 @@ const (
 	// The copy reads a CRLF inside a quoted scalar as one line break, but
 	// go-yaml's lexer reads the "\r" and the "\n" as two.
 	readCRLF reading = "CRLF inside a quoted scalar"
+	// The copy reads a "<<" that ends a plain scalar on several lines as
+	// text of the scalar, but go-yaml's lexer reads it as a merge key.
+	readMergeText reading = "plain scalar that ends in <<"
 )
 
 // Readings holds each input of the corpus whose token types or values
@@ -74,8 +77,10 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/0a63f443bad091c2.yaml":                                    readFlow,
 	"testdata/corpus/ny/170ab8343bfa65b2.yaml":                                    readFlow,
 	"testdata/corpus/ny/17f762b9c537e335.yaml":                                    readEmptyBlock,
+	"testdata/corpus/ny/1969605d538f4b9b.yaml":                                    readMergeText,
 	"testdata/corpus/ny/1c1e6fbd6da10194.yaml":                                    readFlow,
 	"testdata/corpus/ny/1c811ebbe7b2f54a.yaml":                                    readFlow,
+	"testdata/corpus/ny/20c58616970d86e2.yaml":                                    readMergeText,
 	"testdata/corpus/ny/2e75ad2905deeab3.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/311777353507d156.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/372d2e9802b34509.yaml":                                    readTag,
@@ -89,6 +94,7 @@ var readings = map[string]reading{
 	"testdata/corpus/ny/6fe609943a0f0183.yaml":                                    readFlow,
 	"testdata/corpus/ny/7616ef43fae08e8b.yaml":                                    readKeepEmpty,
 	"testdata/corpus/ny/7639c9a81a881762.yaml":                                    readFlow,
+	"testdata/corpus/ny/7ded788bd03ad325.yaml":                                    readMergeText,
 	"testdata/corpus/ny/8389eaccdfc90948.yaml":                                    readTag,
 	"testdata/corpus/ny/873ef8d7ce64ae87.yaml":                                    readFlow,
 	"testdata/corpus/ny/8c8891b0297506d0.yaml":                                    readFlow,
@@ -2421,6 +2427,102 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.MappingValueType, ":"},
 				{token.IntegerType, " 1"},
 				{token.MappingEndType, "}\n"},
+			},
+		},
+		"tab and a space before the colon of a merge key": {
+			input: "<<\t : {a: 1}\n",
+			want: []tok{
+				{token.MergeKeyType, "<<\t "},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, " {"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}\n"},
+			},
+		},
+		"merge key without a value at the end of the text": {
+			// Go-yaml reads the string key "<<".
+			input: "<<:",
+			want: []tok{
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+			},
+		},
+		"merge key without a value in a flow mapping": {
+			input: "{<<:}",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.MappingEndType, "}"},
+			},
+		},
+		"merge key without a value in a flow sequence": {
+			input: "[<<:]",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.SequenceEndType, "]"},
+			},
+		},
+		"merge key before a flow mapping that touches its colon": {
+			input: "{<<:{q: 1}}",
+			want: []tok{
+				{token.MappingStartType, "{"},
+				{token.MergeKeyType, "<<"},
+				{token.MappingValueType, ":"},
+				{token.MappingStartType, "{"},
+				{token.StringType, "q"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1"},
+				{token.MappingEndType, "}"},
+				{token.MappingEndType, "}"},
+			},
+		},
+		"key that ends in <<": {
+			// Go-yaml reads the "<<" as a merge key.
+			input: "b<<: 1\n",
+			want: []tok{
+				{token.StringType, "b<<"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key that ends in <<<": {
+			input: "b<<<: 1\n",
+			want: []tok{
+				{token.StringType, "b<<<"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"anchor name that ends in << and a colon": {
+			// Go-yaml cuts the name at the "<<".
+			input: "a: &a<<: b\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "a<<:"},
+				{token.StringType, " b\n"},
+			},
+		},
+		"key << and a colon": {
+			// Go-yaml reads the "<<" as a merge key and the first ":" as a string.
+			input: "<<:: 1\n",
+			want: []tok{
+				{token.StringType, "<<:"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"key << and a colon without a value": {
+			input: "<<::\n",
+			want: []tok{
+				{token.StringType, "<<:"},
+				{token.MappingValueType, ":\n"},
 			},
 		},
 		"space and a tab before the colon of a merge key": {

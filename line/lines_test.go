@@ -757,19 +757,18 @@ func TestNewLines_LineNumbers(t *testing.T) {
 			),
 		},
 
-		// The lexer folds the lines before a merge key into its token and
-		// positions the token on the line of the key, so the lines start
-		// that many lines earlier. Other first tokens open on an earlier
-		// line the same way.
-		"plain lines before a merge key": {
+		// A "<<" after plain lines continues their scalar. So the lexer
+		// gives one string token that spans the lines and stands at the
+		// first of them.
+		"plain lines before a <<": {
 			input: stringtest.LinesLF(
 				"x",
 				"x",
 				"<<: *an",
 			),
 		},
-		"indented text before a merge key": {input: stringtest.LinesLF("  text", "<<: *an")},
-		"alias and blank line before a merge key": {
+		"indented text before a <<": {input: stringtest.LinesLF("  text", "<<: *an")},
+		"alias and blank line before a <<": {
 			input: stringtest.LinesLF(
 				"x",
 				"*a",
@@ -777,6 +776,8 @@ func TestNewLines_LineNumbers(t *testing.T) {
 				"<<: *an",
 			),
 		},
+		// The blank lines open the Origin of the first token, which stands
+		// at the line of its text.
 		"blank lines before the first key": {
 			input: stringtest.LinesLF(
 				"",

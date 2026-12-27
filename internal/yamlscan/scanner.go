@@ -859,34 +859,6 @@ func (s *Scanner) scanWhiteSpace(ctx *Context) bool {
 	return true
 }
 
-func (s *Scanner) isMergeKey(ctx *Context) bool {
-	if ctx.repeatNum('<') != 2 {
-		return false
-	}
-	src := ctx.src
-	size := len(src)
-	for idx := ctx.idx + 2; idx < size; idx++ {
-		c := src[idx]
-		// niceyaml: a tab before the ":" is separation, as a space is.
-		// Upstream reads "<<\t:" as the string key "<<".
-		if c == ' ' || c == '\t' {
-			continue
-		}
-		if c != ':' {
-			return false
-		}
-		if idx+1 < size {
-			nc := src[idx+1]
-			// niceyaml: a tab after the ":" is separation, as a space is.
-			// Upstream reads "<<:\t" as the string key "<<".
-			if nc == ' ' || nc == '\t' || s.isNewLineChar(nc) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() || s.isDirective {
 		return false, nil
@@ -1730,6 +1702,25 @@ func (s *Scanner) scanMapDelim(ctx *Context) (bool, error) {
 		s.lastDelimColumn = tk.Position.Column
 		if tk.Position.Line == s.line {
 			s.lastDelimColumn = propertiesColumn(ctx.tokens, tk.Position)
+			// niceyaml: a plain scalar that is exactly "<<" is a merge key
+			// when a ":" ends it on its line. Upstream decides at the first
+			// "<", before it knows where the scalar ends, so it looks ahead
+			// for a ":" before a space or a line break. So it reads the
+			// string key "<<" in "{<<:{q: 1}}", at the end of the text in
+			// "<<:", and beside a tab, as in "<<\t: *a" and "<<:\t*a". It
+			// also cuts the "<<" of the longer keys "x<<: 1" and "<<:: 1"
+			// and of the name in "&a<<: b" into a merge key.
+			//
+			// A tag other than "!" or "!!merge" makes the "<<" a string,
+			// as in "!!str <<: x" and "!t <<: x". Upstream makes a merge
+			// key of it. Its parser refuses a core scalar tag before that
+			// key, and it merges after any other tag.
+			//
+			// A "<<" on a line above its ":", as in "{<<\n: {a: 1}}", is a
+			// string key, as upstream reads it.
+			if tk.Type == token.StringType && tk.Value == "<<" && !s.nonMergeTagged(ctx) {
+				tk = token.MergeKey(tk.Origin, tk.Position)
+			}
 		}
 		ctx.addToken(tk)
 	} else if tk := ctx.lastToken(); tk != nil {
@@ -1864,37 +1855,11 @@ func (s *Scanner) scanDocumentEnd(ctx *Context) bool {
 	return true
 }
 
-func (s *Scanner) scanMergeKey(ctx *Context) bool {
-	// niceyaml: a tag other than "!" or "!!merge" makes the "<<" a scalar.
-	// So the scan reads it as a plain scalar, as in "!!str <<: x" and
-	// "!t <<: x". Upstream makes a merge key of it. Its parser refuses a
-	// core scalar tag before that key, and it merges after any other tag.
-	if !s.isMergeKey(ctx) || s.nonMergeTagged(ctx) {
-		return false
-	}
-
-	// niceyaml: the value of the key ends at the column of the first tag or
-	// anchor in front of the "<<" on its line, as after any other key.
-	// Upstream takes the column of the "<<", so it ends the value of
-	// "&x <<: |\n  x" at the "<<" and refuses the line below it.
-	s.lastDelimColumn = propertiesColumn(ctx.tokens, s.pos())
-	// niceyaml: the token takes the spaces and tabs after the "<<" through
-	// the last tab, as the token of a tag or a name does. So the origin of
-	// the ":" does not open with a tab, which the scan of the ":" would
-	// refuse as a tab used as indentation.
-	end := blankRunTabEnd(ctx, ctx.idx+2)
-	tk := token.MergeKey(string(ctx.obuf)+"<<", s.pos())
-	tk.Origin += ctx.source(ctx.idx+2, end)
-	ctx.addToken(tk)
-	s.progressColumn(ctx, end-ctx.idx)
-	ctx.clear()
-	return true
-}
-
 // nonMergeTagged reports whether a tag that [mergeKeyTag] refuses types
-// the node at the scan position, as in "!t <<: x" and "!!str &x <<: x". In
-// block context, the tag must stand on the line of the node. A tag on an
-// earlier line belongs to the mapping of the key, as in "!t\n<<: *a".
+// the key that the ":" at the scan position ends, as in "!t <<: x" and
+// "!!str &x <<: x". In block context, the tag must stand on the line of the
+// key. A tag on an earlier line belongs to the mapping of the key, as in
+// "!t\n<<: *a".
 // niceyaml: upstream does not have this method.
 func (s *Scanner) nonMergeTagged(ctx *Context) bool {
 	tag := ctx.pendingTag()
@@ -3332,10 +3297,6 @@ func (s *Scanner) scan(ctx *Context) error {
 			}
 		case '.':
 			if s.scanDocumentEnd(ctx) {
-				continue
-			}
-		case '<':
-			if s.scanMergeKey(ctx) {
 				continue
 			}
 		case '-':

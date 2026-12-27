@@ -191,44 +191,49 @@ type finalParse struct {
 // string key. It holds as well where the lexer reads the "<<" key of
 // "<<:\t*a" as a string key. It holds as well where the lexer reads the
 // explicit "<<" key of "? <<\n: *a" as a string key. It holds as well
-// where the lexer refuses the ":" after a tab after a quoted scalar, as in
-// "'a'\t: 1". It holds as well where the lexer refuses the ":" after a tab
-// after a flow collection, as in "{[a]\t: 1}". Some implicit keys have a
-// tag or an anchor, as in "&k a: b\n  c" and "&k a: |\n  x". It holds as
-// well where the lexer ends a plain value or a block scalar below such a
-// key at the column of the key's scalar. It holds as well where the lexer
-// refuses the text of a root block scalar that starts in column 1, as in
-// "|\nfoo\n". It holds as well where the lexer counts the indentation
-// indicator of a root block from column 0, as in "!!str |2\n   x\n". It
-// holds as well where the lexer ends the value of an alias key at the
-// column of the last key or indicator before the key, or at no column. It
-// holds as well where the lexer ends the value of an empty key with a tag
-// or an anchor the same way. Examples are "*x : b\nc: d" and "a:\n  !!str
-// : |2\n     x\n". It holds as well where the lexer ends the value of a
-// flow collection key of a block mapping at the column of a key inside the
-// collection, or at no column. Examples are "{a: b}: |2\n   x\n", "[a]:
-// |2\n   x\n", and "[a]: b\nc: d". It holds as well where the lexer ends
-// the value of an empty key right after a "-" or a "?" on its line at the
-// column of that indicator. Examples are "- : |2\n    x\n", "- : b\n  c:
-// d", and "? : b\n  c: d". It holds as well where the lexer keeps the
-// indent state of a document after a "..." marker, as in "a: 1\n...\n!!str
-// |\nfoo\n". The lexer then ends a root scalar of the next document at a
-// line at or left of the last indicator of the document before. An empty
-// line, or a line of spaces, can end both a block scalar with an
-// indentation indicator and the text, as in "a: |2\n  x\n\n". It holds as
-// well where the lexer refuses such a line. It holds as well where the
-// lexer reads the blank lines after a block scalar without text under clip
-// or strip chomping as text of the next token, as in "? |\n\n: 1\n" and
-// "a: |\n\n# c\nb: 1\n". It holds as well where the lexer reads a CRLF
-// inside a quoted scalar as two line breaks, as in "a: \"b\r\n  c\"". The
-// first line of a block scalar can open with a tab, as in "a:
-// |\n  \tfoo\n   bar\n". It holds as well where the lexer takes the indent
-// of such a scalar from the rune after the tab. The parse runs beside the
-// checks of [Doc.check]. The function that parseFinal returns waits for
-// it. A panic of the lexer or the parser comes back as the problem of the
-// parse, as [parseTokens] gives it. The parse takes a key that the text
-// repeats. The parse of the edits already reads the keys as the Source
-// does.
+// where the lexer reads a "<<" key as a string key because its ":" ends
+// the text or stands before a flow indicator, as in "{<<:{q: 1}}". It
+// holds as well where the lexer reads the "<<" of a longer plain key as a
+// merge key, as in "x<<: *a" and "<<:: 1". It holds as well where the
+// lexer cuts the name of an anchor or an alias at a "<<", as in "&a<<: b".
+// It holds as well where the lexer refuses the ":" after a tab after a
+// quoted scalar, as in "'a'\t: 1". It holds as well where the lexer
+// refuses the ":" after a tab after a flow collection, as in "{[a]\t: 1}".
+// Some implicit keys have a tag or an anchor, as in "&k a: b\n  c" and "&k
+// a: |\n  x". It holds as well where the lexer ends a plain value or a
+// block scalar below such a key at the column of the key's scalar. It
+// holds as well where the lexer refuses the text of a root block scalar
+// that starts in column 1, as in "|\nfoo\n". It holds as well where the
+// lexer counts the indentation indicator of a root block from column 0, as
+// in "!!str |2\n   x\n". It holds as well where the lexer ends the value
+// of an alias key at the column of the last key or indicator before the
+// key, or at no column. It holds as well where the lexer ends the value of
+// an empty key with a tag or an anchor the same way. Examples are "*x :
+// b\nc: d" and "a:\n  !!str : |2\n     x\n". It holds as well where the
+// lexer ends the value of a flow collection key of a block mapping at the
+// column of a key inside the collection, or at no column. Examples are
+// "{a: b}: |2\n   x\n", "[a]: |2\n   x\n", and "[a]: b\nc: d". It holds as
+// well where the lexer ends the value of an empty key right after a "-" or
+// a "?" on its line at the column of that indicator. Examples are "- :
+// |2\n    x\n", "- : b\n  c: d", and "? : b\n  c: d". It holds as well
+// where the lexer keeps the indent state of a document after a "..."
+// marker, as in "a: 1\n...\n!!str |\nfoo\n". The lexer then ends a root
+// scalar of the next document at a line at or left of the last indicator
+// of the document before. An empty line, or a line of spaces, can end both
+// a block scalar with an indentation indicator and the text, as in "a:
+// |2\n  x\n\n". It holds as well where the lexer refuses such a line. It
+// holds as well where the lexer reads the blank lines after a block scalar
+// without text under clip or strip chomping as text of the next token, as
+// in "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n". It holds as well where the
+// lexer reads a CRLF inside a quoted scalar as two line breaks, as in "a:
+// \"b\r\n  c\"". The first line of a block scalar can open with a tab, as
+// in "a: |\n  \tfoo\n   bar\n". It holds as well where the lexer takes the
+// indent of such a scalar from the rune after the tab. The parse runs
+// beside the checks of [Doc.check]. The function that parseFinal returns
+// waits for it. A panic of the lexer or the parser comes back as the
+// problem of the parse, as [parseTokens] gives it. The parse takes a key
+// that the text repeats. The parse of the edits already reads the keys as
+// the Source does.
 func (d *Doc) parseFinal(start string) func() finalParse {
 	if d.cur == start {
 		return func() finalParse { return finalParse{} }
@@ -299,18 +304,22 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // comment line inside a block collection, as in "a: 1\n\t\nb: 2". It reads
 // the "<<" key of "<<\t: *a" as a string key. It reads the "<<" key of
 // "<<:\t*a" as a string key. It reads the explicit "<<" key of "? <<\n:
-// *a" as a string key. It refuses the ":" after a tab after a quoted
-// scalar, as in "'a'\t: 1". It refuses the ":" after a tab after a flow
-// collection, as in "{[a]\t: 1}". It ends a plain value or a block scalar
-// below an implicit key with a tag or an anchor at the column of the key's
-// scalar. So it cuts the value of "&k a: b\n  c" in two, and it empties
-// the block scalar of "&k a: |\n  x". It refuses the text of a root block
-// scalar that starts in column 1, as in "|\nfoo\n". It counts the
-// indentation indicator of a root block from column 0, as in "!!str
-// |2\n   x\n". It ends the value of an alias key at the column of the last
-// key or indicator before the key, or at no column. It ends the value of
-// an empty key with a tag or an anchor the same way. So it reads the block
-// of "a:\n  !!str : |2\n     x\n" as "   x\n", and it folds "c" into the
+// *a" as a string key. It reads a "<<" key as a string key when the ":"
+// ends the text or stands before a flow indicator, as in "{<<:{q: 1}}". It
+// reads the "<<" of a longer plain key as a merge key, as in "x<<: *a" and
+// "<<:: 1". It cuts the name of an anchor or an alias at a "<<", as in
+// "&a<<: b". It refuses the ":" after a tab after a quoted scalar, as in
+// "'a'\t: 1". It refuses the ":" after a tab after a flow collection, as
+// in "{[a]\t: 1}". It ends a plain value or a block scalar below an
+// implicit key with a tag or an anchor at the column of the key's scalar.
+// So it cuts the value of "&k a: b\n  c" in two, and it empties the block
+// scalar of "&k a: |\n  x". It refuses the text of a root block scalar
+// that starts in column 1, as in "|\nfoo\n". It counts the indentation
+// indicator of a root block from column 0, as in "!!str |2\n   x\n". It
+// ends the value of an alias key at the column of the last key or
+// indicator before the key, or at no column. It ends the value of an empty
+// key with a tag or an anchor the same way. So it reads the block of
+// "a:\n  !!str : |2\n     x\n" as "   x\n", and it folds "c" into the
 // value of "*x : b\nc: d". It ends the value of a flow collection key of a
 // block mapping at the column of a key inside the collection, or at no
 // column. So it reads the block of "{a: b}: |2\n   x\n" as "x\n" and that

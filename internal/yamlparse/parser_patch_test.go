@@ -10950,19 +10950,19 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 			msg:   "unexpected key name",
 			pos:   "1:1",
 		},
-		// The scanner reads the lines before the ":" as a merge key at the
-		// first line.
-		"plain lines above a merge key": {
+		// The scanner reads the lines before the ":" as one plain string key
+		// at the first line, and the "<<" ends its text.
+		"plain lines above a <<": {
 			input: "x\nx\n<<: *an",
 			msg:   "unexpected key name",
 			pos:   "1:1",
 		},
-		"plain line and an alias above a merge key": {
+		"plain line and an alias above a <<": {
 			input: "x\n*a\n\n<<: *an",
 			msg:   "unexpected key name",
 			pos:   "1:1",
 		},
-		"indented plain line above a merge key": {
+		"indented plain line above a <<": {
 			input: "  text\n<<: *an",
 			msg:   "unexpected key name",
 			pos:   "1:3",

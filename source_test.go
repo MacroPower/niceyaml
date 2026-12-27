@@ -3954,6 +3954,14 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			),
 			want: []bool{true},
 		},
+		"tab indents a merge key": {
+			input: "\t<<: {q: 1}\n",
+			want:  []bool{true},
+		},
+		"tab indents a merge key after a sequence entry": {
+			input: "-\t<<: {q: 1}\n",
+			want:  []bool{true},
+		},
 		"tab indents a key after a document header": {
 			input: "---\n\tb: 2\n",
 			want:  []bool{true},

@@ -13538,6 +13538,92 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "<<\t :\t{a: 1}\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"merge key before a flow mapping that touches its colon": {
+			// Go-yaml reads the string key "<<".
+			input: "m: {<<:{q: 1}}\n",
+			want:  map[string]any{"m": map[string]any{"q": uint64(1)}},
+		},
+		"merge key before a flow sequence that touches its colon": {
+			input: "m: {<<:[{q: 1}]}\n",
+			want:  map[string]any{"m": map[string]any{"q": uint64(1)}},
+		},
+		"merge key after a tab in a flow mapping": {
+			input: "{\t<<: {q: 1}}\n",
+			want:  map[string]any{"q": uint64(1)},
+		},
+		"key that ends in << before an alias": {
+			// Go-yaml reads the "<<" as a merge key.
+			input: "base: &b {q: 1}\nx<<: *b\n",
+			want: map[string]any{
+				"base": map[string]any{"q": uint64(1)},
+				"x<<":  map[string]any{"q": uint64(1)},
+			},
+		},
+		"key that ends in << before a flow mapping": {
+			input: "x: 1\ny<<: {x: 2}\n",
+			want:  map[string]any{"x": uint64(1), "y<<": map[string]any{"x": uint64(2)}},
+		},
+		"key that ends in << before a scalar": {
+			input: "b<<: 1\n",
+			want:  map[string]any{"b<<": uint64(1)},
+		},
+		"two keys that end in <<": {
+			// Go-yaml refuses the second "<<" as a repeat of the first.
+			input: "a<<: 1\nb<<: 2\n",
+			want:  map[string]any{"a<<": uint64(1), "b<<": uint64(2)},
+		},
+		"key that ends in <<<": {
+			input: "b<<<: 1\n",
+			want:  map[string]any{"b<<<": uint64(1)},
+		},
+		"key << and a colon": {
+			// Go-yaml refuses the text after the first ":".
+			input: "<<:: 1\n",
+			want:  map[string]any{"<<:": uint64(1)},
+		},
+		"key << and two colons": {
+			input: "<<::: 1\n",
+			want:  map[string]any{"<<::": uint64(1)},
+		},
+		"key << and a colon without a value": {
+			input: "<<::\n",
+			want:  map[string]any{"<<:": nil},
+		},
+		"key <<, a space, and a colon": {
+			input: "<< :: 1\n",
+			want:  map[string]any{"<< :": uint64(1)},
+		},
+		"anchor name that ends in << and a colon": {
+			// Go-yaml cuts the name at the "<<".
+			input: "a: &a<<: b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"anchor name << and two colons": {
+			input: "a: &<<:: b\n",
+			want:  map[string]any{"a": "b"},
+		},
+		"key that ends in << at the end of the text": {
+			// Control: no blank follows the ":", and go-yaml reads the
+			// same key.
+			input: "x<<:",
+			want:  map[string]any{"x<<": nil},
+		},
+		"key that ends in << before the end of a flow mapping": {
+			input: "{x<<:}\n",
+			want:  map[string]any{"x<<": nil},
+		},
+		"key << and a colon at the end of the text": {
+			input: "<<::",
+			want:  map[string]any{"<<:": nil},
+		},
+		"key << and a colon before the end of a flow sequence": {
+			input: "[<<::]\n",
+			want:  []any{map[string]any{"<<:": nil}},
+		},
+		"anchor name << and a colon at the end of the text": {
+			input: "a: &<<:",
+			want:  map[string]any{"a": nil},
+		},
 		"explicit merge key": {
 			// Go-yaml reads the string key "<<".
 			input: "? <<\n: {a: 1}\n",
@@ -19216,12 +19302,22 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 func TestDocument_Decode_ExplicitMergeKeyErrors(t *testing.T) {
 	t.Parallel()
 
-	// An explicit "<<" key without a value is a merge of null, as "<<:"
-	// is.
+	// A "<<" key without a value is a merge of null, whether the key is
+	// explicit or implicit and whatever follows the ":".
 	t.Run("merge of null", func(t *testing.T) {
 		t.Parallel()
 
-		for _, input := range []string{"? <<\n", "{? <<}\n", "{? !!merge\n <<}\n"} {
+		for _, input := range []string{
+			"? <<\n",
+			"{? <<}\n",
+			"{? !!merge\n <<}\n",
+			"a: 1\n<<:",
+			"a: 1\n<<:\n",
+			"m: {a: 1, <<:}\n",
+			"m: {a: 1, <<: }\n",
+			"m: {<<:, a: 1}\n",
+			"m: [<<:]\n",
+		} {
 			_, err := yamltest.FirstDocument(t, input).Decode[any](t.Context())
 			require.ErrorIs(t, err, niceyaml.ErrDecode, input)
 			require.ErrorContains(t, err, "expected mapping, got null", input)
@@ -43561,7 +43657,8 @@ func TestDocument_Decode_TextOfTabBesideMergeKeyColon(t *testing.T) {
 	// its colon. Go-yaml reads a merge key only when no tab stands before
 	// the colon and a space or a line break follows it. So a type that
 	// reads text gets the colon right after the "<<", and a space in place
-	// of a tab right after the colon. A text that has a space or a line
+	// of a tab right after the colon or before a value that touches the
+	// colon. A text that has a space or a line
 	// break there keeps it, and a quoted key keeps its tab. Go-yaml and an
 	// UnmarshalJSON method read the text as the document reads it.
 	tcs := map[string]struct {
@@ -43599,6 +43696,14 @@ func TestDocument_Decode_TextOfTabBesideMergeKeyColon(t *testing.T) {
 		"pair of a flow sequence": {
 			input: "v: [<<\t: {a: 1}]\n",
 			want:  "[{<<: {a: 1}}]\n",
+		},
+		"blanks that end in a space before the colon": {
+			input: "v:\n  << \t : {a: 1}\n",
+			want:  "<<: {a: 1}\n",
+		},
+		"value that touches the colon": {
+			input: "v: {<<:{a: 1}}\n",
+			want:  "{<<: {a: 1}}\n",
 		},
 		"anchored key": {
 			input: "v:\n  &x <<\t: {a: 1}\n",

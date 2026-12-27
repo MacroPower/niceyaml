@@ -207,6 +207,19 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			// Go-yaml's lexer reads the string key "<<".
 			text: stringtest.LinesLF("s: &s {a: 1}", "m:", "  <<\t: *s", "  b: 2"),
 		},
+		"merge key before a flow mapping that touches its colon": {
+			// Go-yaml's lexer reads the string key "<<".
+			text: "m: {<<:{a: 1}, b: 2}\n",
+		},
+		"keys that end in <<": {
+			// Go-yaml's lexer reads each "<<" as a merge key.
+			text: stringtest.LinesLF("s: &s {a: 1}", "m:", "  x<<: *s", "  y<<: 2"),
+		},
+		"key << and a colon": {
+			// Go-yaml's lexer reads the "<<" as a merge key, and its
+			// parser refuses the text after the ":".
+			text: stringtest.LinesLF("m:", "  <<:: 1", "  b: 2"),
+		},
 		"quoted key with a tab before its colon": {
 			// Go-yaml's lexer refuses the ":" after the tab.
 			text: stringtest.LinesLF("m:", "  'a'\t: 1", "  b: 2"),

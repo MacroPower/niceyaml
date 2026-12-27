@@ -428,6 +428,12 @@ func TestNode_Set(t *testing.T) {
 			value:  3,
 			want:   stringtest.LinesLF("s: &s {a: 1}", "m:", "  ? <<", "  : *s", "  b: 3"),
 		},
+		"value of a key << and a colon at the end of the text": {
+			before: "<<::",
+			path:   paths.Doc().Child("<<:"),
+			value:  7,
+			want:   "<<:: 7",
+		},
 		"mapping in place of a mapping under a << key with a tab after its colon": {
 			before: stringtest.LinesLF("<<:\t", "  x: q"),
 			path:   paths.MustParse("$.<<"),
