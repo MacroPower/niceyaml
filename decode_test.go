@@ -34818,6 +34818,28 @@ func (p *prefixedCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
+// wrapKey is the context key of the function that a [wrappedCallback]
+// applies to the error of its callback.
+type wrapKey struct{}
+
+// wrappedCallback decodes itself as a T through the callback of the
+// decoder. It returns the error of the callback as the function that the
+// context of the decode holds under wrapKey wraps it.
+type wrappedCallback[T any] struct {
+	V T
+}
+
+func (w *wrappedCallback[T]) UnmarshalYAML(ctx context.Context, unmarshal func(any) error) error {
+	err := unmarshal(&w.V)
+
+	wrap, ok := ctx.Value(wrapKey{}).(func(error) error)
+	if err == nil || !ok {
+		return err
+	}
+
+	return wrap(err)
+}
+
 // addrHolder holds a field that decodes itself from text.
 type addrHolder struct {
 	A netip.Addr `yaml:"a"`
@@ -35823,6 +35845,305 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 			requireSentinels(t, problem.Err, want[i]...)
 		}
 	})
+}
+
+// An UnmarshalYAML method can wrap the error of its callback in an
+// [*niceyaml.Error]. The rejection inside reads, matches, and binds as it
+// does inside an error from [fmt.Errorf].
+func TestDocument_Decode_Rejection_WrappedInError(t *testing.T) {
+	t.Parallel()
+
+	type holder[T any] struct {
+		Other int                `yaml:"other"`
+		I     wrappedCallback[T] `yaml:"i"`
+	}
+
+	type viaFunction struct {
+		H holder[rejectionServer]
+	}
+
+	child := func(name string) niceyaml.ErrorOption {
+		return niceyaml.AtPath(paths.Current().Child(name))
+	}
+
+	invalid := func(err error) error { return niceyaml.Invalid(err) }
+	invalidText := func(err error) error { return niceyaml.Invalid(fmt.Errorf("w: %w", err)) }
+
+	wrongKind := []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind}
+
+	refs := yamltest.References("base: &base {port: abc}\n")
+
+	// The function decodes a value whose field I is a wrappedCallback. The
+	// decode of the function reads the text of the value alone.
+	function := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+		func(_ context.Context, v *viaFunction, decode func(any) error) error {
+			return decode(&v.H)
+		},
+	))
+
+	tcs := map[string]struct {
+		wrap   func(error) error
+		decode func(ctx context.Context, doc *niceyaml.Node) error
+		input  string
+		// The rendering of the error without an excerpt.
+		want string
+		// The sentinels that the error matches.
+		err  []error
+		opts []niceyaml.SourceOption
+	}{
+		"Invalid": {
+			wrap:   invalid,
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want:   "1:4: $.i: expected integer, got string",
+			err:    wrongKind,
+		},
+		"Invalid around a wrapper": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want:   "1:4: $.i: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"Invalid below a wrapper": {
+			wrap:   func(err error) error { return fmt.Errorf("w: %w", niceyaml.Invalid(err)) },
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want:   "1:4: $.i: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"Invalid below a wrapper of several errors": {
+			wrap:   func(err error) error { return fmt.Errorf("%w: %w", errUnmarshal, niceyaml.Invalid(err)) },
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want:   "1:4: $.i: unmarshaler rejected the value: expected integer, got string",
+			err:    wrongKind,
+		},
+		"Unchecked": {
+			wrap:   func(err error) error { return niceyaml.Unchecked(err) },
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want:   "1:4: $.i: expected integer, got string",
+			err:    wrongKind,
+		},
+		"BindValue": {
+			wrap:   func(err error) error { return fmt.Errorf("w: %w", niceyaml.BindValue(niceyaml.Invalid(err))) },
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want:   "1:4: $.i: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"BindValue in a join": {
+			wrap: func(err error) error {
+				return errors.Join(niceyaml.BindValue(niceyaml.Invalid(err)), errUnmarshal)
+			},
+			decode: decodeAs[holder[int]](),
+			input:  "i: abc\n",
+			want: stringtest.JoinLF(
+				"|-- 1:4: $.i: expected integer, got string",
+				"`-- 1:4: $.i: unmarshaler rejected the value",
+			),
+			err: wrongKind,
+		},
+		"overflow": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[int8]](),
+			input:  "i: 300\n",
+			want:   "1:4: $.i: w: expected integer from -128 to 127, got 300",
+			err:    []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
+		},
+		"text type": {
+			wrap:   invalid,
+			decode: decodeAs[holder[netip.Addr]](),
+			input:  "i: [1]\n",
+			want:   "1:1: $.i: expected string, got sequence",
+			err:    wrongKind,
+		},
+		"alias": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[int]](),
+			input:  "x: &x abc\ni: *x\n",
+			want:   "1:7: $.i: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"field below an alias": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "x: &x {port: abc}\ni: *x\n",
+			want:   "1:14: $.i.port: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"field below a merge key": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "x: &x {port: abc}\ni: {<<: *x}\n",
+			want:   "1:14: $.i.port: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"field in a reference document": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "i: *base\n",
+			want:   "1:4: $.i.port: w: expected integer, got string",
+			err:    wrongKind,
+			opts:   []niceyaml.SourceOption{refs},
+		},
+		"methods that wrap each other": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[holder[int]]](),
+			input:  "i: {i: abc}\n",
+			want:   "1:8: $.i.i: w: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		// The path of the rejection lies nearer the problem than the path
+		// of the Error around it.
+		"path on the Error": {
+			wrap:   func(err error) error { return niceyaml.Invalid(err, child("host")) },
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "i: {host: h, port: abc}\n",
+			want:   "1:20: $.i.port: expected integer, got string",
+			err:    wrongKind,
+		},
+		"path that With sets": {
+			wrap: func(err error) error {
+				located, ok := errors.AsType[*niceyaml.Error](niceyaml.Invalid(err))
+				if !ok {
+					return err
+				}
+
+				return located.With(child("host"))
+			},
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "i: {host: h, port: abc}\n",
+			want:   "1:11: $.i.host: expected integer, got string",
+			err:    wrongKind,
+		},
+		"Rebase": {
+			wrap:   func(err error) error { return niceyaml.Rebase(err, paths.Current().Child("host")) },
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "i: {host: h, port: abc}\n",
+			want:   "1:20: $.i.port: expected integer, got string",
+			err:    wrongKind,
+		},
+		"several rejections": {
+			wrap:   invalidText,
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "i: {port: abc, small: 300}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: w:",
+				"|-- 1:11: $.i.port: expected integer, got string",
+				"`-- 1:23: $.i.small: expected integer from -128 to 127, got 300",
+			),
+			err: []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind, niceyaml.ErrOverflow},
+		},
+		"problem of a summary": {
+			wrap: func(err error) error {
+				return niceyaml.NewSummary("two", err, niceyaml.NewError("no host", child("host")))
+			},
+			decode: decodeAs[holder[rejectionServer]](),
+			input:  "i: {port: abc, host: h}\n",
+			want: stringtest.JoinLF(
+				"two",
+				"|-- 1:11: $.i.port: expected integer, got string",
+				"`-- 1:22: $.i.host: no host",
+			),
+			err: wrongKind,
+		},
+		// A detail does not match for the problem it explains.
+		"detail": {
+			wrap:   func(err error) error { return niceyaml.NewError("bad", niceyaml.WithDetails(err)) },
+			decode: decodeAs[holder[int]](),
+			input:  "x: &x abc\ni: *x\n",
+			want: stringtest.JoinLF(
+				"2:4: $.i: bad",
+				"`-- 1:7: $.i: expected integer, got string",
+			),
+			err: []error{niceyaml.ErrDecode},
+		},
+		"detail in the decode of a function": {
+			wrap:   func(err error) error { return niceyaml.NewError("bad", niceyaml.WithDetails(err)) },
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {port: abc}}\n",
+			want: stringtest.JoinLF(
+				"1:5: $.v.i: bad",
+				"`-- 1:15: $.v.i.port: expected integer, got string",
+			),
+			err: []error{niceyaml.ErrDecode},
+		},
+		"field in the decode of a function": {
+			wrap:   invalidText,
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {port: abc}}\n",
+			want:   "1:15: $.v.i.port: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"field in the decode of a function without an Error": {
+			wrap:   func(err error) error { return fmt.Errorf("w: %w", err) },
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {port: abc}}\n",
+			want:   "1:15: $.v.i.port: w: expected integer, got string",
+			err:    wrongKind,
+		},
+		"field in the decode of a function below a Rebase": {
+			wrap:   func(err error) error { return niceyaml.Rebase(err, paths.Current().Child("port")) },
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {port: abc}}\n",
+			want:   "1:15: $.v.i.port: expected integer, got string",
+			err:    wrongKind,
+		},
+		// The rejection has an `@` path in the decode of a function, and a
+		// Rebase moves such a path. The base does not hold the rejected
+		// value, so the rejection gets the path of the base.
+		"field in the decode of a function below a Rebase onto another field": {
+			wrap:   func(err error) error { return niceyaml.Rebase(err, paths.Current().Child("host")) },
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {host: h, port: abc}}\n",
+			want:   "1:15: $.v.i.host: expected integer, got string",
+			err:    wrongKind,
+		},
+		// The Rebase moves its own branch of the join alone.
+		"field in the decode of a function beside a Rebase": {
+			wrap: func(err error) error {
+				return errors.Join(niceyaml.Rebase(err, paths.Current().Child("host")), err)
+			},
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {host: h, port: abc}}\n",
+			want: stringtest.JoinLF(
+				"|-- 1:15: $.v.i.host: expected integer, got string",
+				"`-- 1:24: $.v.i.port: expected integer, got string",
+			),
+			err: wrongKind,
+		},
+		"several rejections in the decode of a function": {
+			wrap:   invalidText,
+			decode: decodeAs[map[string]viaFunction](function),
+			input:  "v: {i: {port: abc, small: 300}, other: x}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.v: 2 problems",
+				"|-- 1:5: $.v.i: w:",
+				"|   |-- 1:15: $.v.i.port: expected integer, got string",
+				"|   `-- 1:27: $.v.i.small: expected integer from -128 to 127, got 300",
+				"`-- 1:40: $.v.other: expected integer, got string",
+			),
+			err: []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind, niceyaml.ErrOverflow},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := append([]niceyaml.SourceOption{niceyaml.WithExcerpts(false)}, tc.opts...)
+
+			doc, err := niceyaml.NewSourceFromString(tc.input, opts...).Document()
+			require.NoError(t, err)
+
+			err = tc.decode(context.WithValue(t.Context(), wrapKey{}, tc.wrap), doc)
+			require.Error(t, err)
+			assert.Equal(t, tc.want, niceyaml.FormatError(err))
+			requireSentinels(t, err, tc.err...)
+		})
+	}
 }
 
 func TestDocument_Decode_Rejection_Scoped(t *testing.T) {

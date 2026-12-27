@@ -1361,6 +1361,7 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 		// The decoder wrote the text from a node of a document whose
 		// directives can declare a named tag handle of the node.
 		c.anyTagHandle = true
+		c.valueText = true
 
 		// The decoder wrote the text from a node that passed the limits of
 		// its own Source. It counted the text of the aliases of that node
@@ -4311,12 +4312,13 @@ func (n *Node) unmarshalerProblem(
 		base, node = at, held
 	}
 
-	var placed placedRejections
+	placed := placedRejections{base: base}
 
 	read := own.Err
 	if pathed {
-		read = n.placeRejections(own.Err, scope, &placed)
-		if placed.count != 0 {
+		found := n.placeRejections(own.Err, scope, &placed)
+		if placed.total() != 0 {
+			read = found
 			cause = asDecodeError(read)
 		}
 	}
@@ -4343,10 +4345,34 @@ func (n *Node) unmarshalerProblem(
 }
 
 // placedRejections counts the rejections that [Node.placeRejections]
-// placed, and holds the position of the first one.
+// placed, and holds the position of the first one. A rejection inside a
+// detail from [WithDetails] is not a problem of the unmarshaler, so it
+// counts in details alone and does not set the position.
 type placedRejections struct {
-	at    position.Position
-	count int
+	// The path that an `@` path at this point of the walk reads from. It
+	// starts as the path that [Node.unmarshalerProblem] rebases the error
+	// of the unmarshaler onto.
+	base    paths.Path
+	at      position.Position
+	count   int
+	details int
+}
+
+// total returns the number of rejections placed, with those in details.
+func (p *placedRejections) total() int {
+	return p.count + p.details
+}
+
+// below returns the path of a value that the decoder read on steps, from
+// the value at the base of p. A value outside that base gets the path of
+// the base.
+func (p *placedRejections) below(steps []yamldecode.Step) paths.Path {
+	rel, ok := stepsPath(steps).CutPrefix(p.base)
+	if !ok {
+		return paths.Current()
+	}
+
+	return rel
 }
 
 // placeRejections returns err, the error of an unmarshaler, with each
@@ -4359,15 +4385,41 @@ type placedRejections struct {
 // gets the path of the anchor. Each wrapper above a placed rejection
 // becomes a stand-in whose message holds the text of the placed rejection.
 //
+// In the text of a value that a [CustomUnmarshaler] function got, the
+// rejection gets an `@` path from the value of the unmarshaler. The decode
+// that called the function then moves that path under the path of the
+// value, as it moves the path that [valueProblem] writes.
+//
 // A rejection of a mapping that the decoder built for an inline field does
 // not have a token. The walk does not place it, so it binds at the value
-// of the unmarshaler. The walk stops at an [*Error] and at a
-// [*SourceError], which carry locations of their own. The argument scope
-// is the node that the decoder read.
+// of the unmarshaler. For an [*Error], such as one from [Invalid], the
+// walk places the rejections that [Node.placeInError] describes. It stops
+// at a [*SourceError], because a source bound the errors in it. A document
+// places an error from [BindValue], so the walk reads the error that
+// BindValue bound. The argument scope is the node that the decoder read.
 func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejections) error {
 	switch x := err.(type) { //nolint:errorlint // Walks the chain one node at a time.
-	case nil, *Error, *SourceError:
+	case nil:
+		return nil
+
+	case *SourceError:
+		if x == nil || x.free == nil {
+			return err
+		}
+
+		held := placed.total()
+		if read := n.placeRejections(x.free, scope, placed); placed.total() != held {
+			return read
+		}
+
 		return err
+
+	case *Error:
+		if x == nil {
+			return err
+		}
+
+		return n.placeInError(x, scope, placed)
 
 	case *yamldecode.PathError:
 		yamlErr, ok := x.Err.(yaml.Error) //nolint:errorlint // The decoder returns it unwrapped.
@@ -4381,6 +4433,10 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 		}
 
 		placed.count++
+
+		if n.source.valueText {
+			return relocated(problem.err, AtPath(placed.below(x.Path)))
+		}
 
 		return problem.err
 	}
@@ -4400,10 +4456,10 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 		return err
 	}
 
-	inner, held := w.Unwrap(), placed.count
+	inner, held := w.Unwrap(), placed.total()
 
 	read := n.placeRejections(inner, scope, placed)
-	if placed.count == held {
+	if placed.total() == held {
 		return err
 	}
 
@@ -4413,6 +4469,46 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 	}
 
 	return multierr.Replace(err, read, msg, nil)
+}
+
+// placeInError returns x, an [*Error] that an unmarshaler built, with each
+// rejection in it placed by [Node.placeRejections]. The rejections are
+// those in the error that x wraps, in the problems that x heads, and in
+// the details of x. When it places one, it returns a copy of x, which
+// keeps the location, the move, and the declaration of x. The location of
+// a placed rejection lies nearer the problem than the location of x, so it
+// wins as [Locate] describes. Otherwise placeInError returns x.
+func (n *Node) placeInError(x *Error, scope ast.Node, placed *placedRejections) error {
+	held, base := placed.total(), placed.base
+
+	// The move of a [Rebase] applies to every path below x too.
+	if x.move != nil {
+		placed.base = base.Join(x.move.base)
+	}
+
+	c := *x
+	c.err = n.placeRejections(x.err, scope, placed)
+
+	c.errors = slices.Clone(x.errors)
+	for i, problem := range c.errors {
+		c.errors[i] = n.placeRejections(problem, scope, placed)
+	}
+
+	below := placedRejections{base: placed.base}
+
+	c.details = slices.Clone(x.details)
+	for i, detail := range c.details {
+		c.details[i] = n.placeRejections(detail, scope, &below)
+	}
+
+	placed.base = base
+	placed.details += below.total()
+
+	if placed.total() == held {
+		return x
+	}
+
+	return &c
 }
 
 // placeBranches returns wrapper, an error that [fmt.Errorf] builds with
@@ -4430,17 +4526,17 @@ func (n *Node) placeBranches(
 ) error {
 	msg := wrapper.Error()
 	mapped := slices.Clone(branches)
-	held := placed.count
+	held := placed.total()
 
 	for i, branch := range branches {
 		if isNothing(branch) {
 			continue
 		}
 
-		before := placed.count
+		before := placed.total()
 
 		m := n.placeRejections(branch, scope, placed)
-		if placed.count != before {
+		if placed.total() != before {
 			if link := branch.Error(); link != "" {
 				msg = strings.ReplaceAll(msg, link, m.Error())
 			}
@@ -4449,7 +4545,7 @@ func (n *Node) placeBranches(
 		}
 	}
 
-	if placed.count == held {
+	if placed.total() == held {
 		return wrapper
 	}
 

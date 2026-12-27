@@ -93,8 +93,8 @@ var (
 	//     number that overflows its type, an alias with no anchor, or a
 	//     field the target lacks under [UnknownFieldsReject].
 	//   - The error that a value's own UnmarshalYAML or UnmarshalText
-	//     method returns, unless it holds an Error from [Unchecked]. That
-	//     error stays in the chain.
+	//     method returns, unless it holds an Error from [Unchecked] around
+	//     an error that does not match. That error stays in the chain.
 	//   - The error for a target type whose definition the decoder
 	//     refuses, such as a struct with two fields of one name.
 	//
@@ -102,9 +102,10 @@ var (
 	// unmarshaler wraps it. Neither does a [PanicError],
 	// [ErrDecodeTarget], [ErrNoWarnings], or [ErrExcessiveAliasing]. An
 	// error from [Unchecked] that an unmarshaler or a [CustomUnmarshaler]
-	// function returns does not match either. Neither does an error that a
-	// [Validator], a [SelfValidator], a [SelfValidatorContext], or a
-	// function from [WithValueCheck] reports about the value it checks.
+	// function returns matches only when the error inside it matches, such
+	// as a rejection of the decoder. An error that a [Validator], a
+	// [SelfValidator], a [SelfValidatorContext], or a function from
+	// [WithValueCheck] reports about the value it checks does not match.
 	//
 	// Text the parser rejects matches [ErrSyntax] instead.
 	// [ErrUnknownField], [ErrWrongKind], and [ErrOverflow] label some of
@@ -135,10 +136,8 @@ var (
 	// [time.Duration] are such problems. A [CustomUnmarshaler] function
 	// that returns or wraps the rejection of its decode function keeps the
 	// label of that rejection. So does an UnmarshalYAML method that returns
-	// the rejection of its callback, or that wraps it in an error other
-	// than an [*Error], such as one from [fmt.Errorf]. A rejection that the
-	// method wraps in an Error, such as one from [Invalid], keeps the text
-	// of go-yaml and does not match any label.
+	// or wraps the rejection of its callback, such as with [fmt.Errorf] or
+	// [Invalid].
 	//
 	// [errors.Is] reports whether any problem of an error matches a label.
 	// A caller that sorts the problems of a decode thus tests the Err of

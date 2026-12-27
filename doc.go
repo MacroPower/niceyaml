@@ -1090,17 +1090,19 @@
 // For a value inside an anchor of a reference document, the error binds at
 // the alias that reads the anchor, as the References section describes.
 //
-// When an UnmarshalYAML method wraps a problem of the decoder in an
-// [*Error], such as one from [Invalid], the problem keeps the text of
-// go-yaml and binds at its token. For a value inside an anchor of the same
-// document, the error thus names the path of the anchor, not the path of
-// the alias.
+// A location from [Invalid], [Unchecked], or [Locate] around a problem
+// that the decoder found at a token does not move the problem, as Locate
+// describes. A [Rebase] around such a problem moves it only in a
+// [CustomUnmarshaler] function, or in a method that the decode of such a
+// function calls. The path of the problem reads from the value of the
+// unmarshaler there.
 //
 // An `@` path in an [*Error] from an unmarshaler reads from the value of
 // that unmarshaler. The error stays in the chain beside ErrDecode, unless
-// it holds an Error from [Unchecked], as the Errors section describes. An
-// error of an unmarshaler that holds the error of an ended context comes
-// back as it is, without a location.
+// it holds an Error from [Unchecked] around an error that does not match
+// ErrDecode, as the Errors section describes. An error of an unmarshaler
+// that holds the error of an ended context comes back as it is, without a
+// location.
 //
 // The self-validation walk decodes map keys again to spell them. Each
 // unmarshaler that such a decode runs gets a context without the

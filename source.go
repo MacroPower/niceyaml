@@ -200,6 +200,10 @@ type sourceConfig struct {
 	// writes from a value. The document that gets the value can declare
 	// the handle.
 	anyTagHandle bool
+	// Whether the text is the value that a [CustomUnmarshaler] function
+	// got. A `$` path of such a text names a place below the value and not
+	// a place in the document that holds the value.
+	valueText bool
 }
 
 // The limits a [Source] applies when its options do not set them.
@@ -450,6 +454,7 @@ func (c *sourceConfig) pinned() sourceConfig {
 	// The text of the new Source is a text of its own, so its parse checks
 	// each named tag handle against its own directives.
 	out.anyTagHandle = false
+	out.valueText = false
 
 	return out
 }
