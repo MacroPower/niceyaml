@@ -3152,17 +3152,16 @@
  				f.existsComment = exists
  			}
  			f.aliases--
-@@ -4774,6 +6744,30 @@
+@@ -4774,6 +6744,28 @@
  	return f.origin(n.Start) + f.formatNode(n.Value)
  }
  
 +// nameBreaks returns the line breaks that the scanner gives to the name of
 +// the anchor of node, as in "&x \n  k: 1". It leaves out the blanks around
 +// them, because go-yaml refuses a line of only a tab before a block
-+// collection, as in "&x\n\t\n  k: 1". Each "\r\n" and each lone "\r" comes
-+// back as "\n", because the alias indents only text that holds a "\n". It
-+// returns "" when the name does not end its line, or when the first token
-+// after the name holds the line break, as in "&x\n  k: 1".
++// collection, as in "&x\n\t\n  k: 1". It returns "" when the name does not
++// end its line, or when the first token after the name holds the line
++// break, as in "&x\n  k: 1".
 +func nameBreaks(node ast.Node) string {
 +	first := getFirstToken(node)
 +	if first == nil {
@@ -3176,8 +3175,7 @@
 +		return ""
 +	}
 +	text := strings.TrimRight(name.Origin, " \t\r\n")
-+	breaks := strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
-+	return normalizeNewLineChars(breaks)
++	return strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
 +}
 +
  // placeAliasComment returns text, the text of the anchor of an alias, with

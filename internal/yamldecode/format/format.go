@@ -1404,15 +1404,13 @@ type aliasLayout struct {
 	// block scalar with an indentation indicator. Each of them takes by
 	// more spaces than it holds, or none when that sum is below zero.
 	from, to, by int
-	// raw reports that lines keep the carriage returns of the text, as
-	// addIndentSpace keeps them at an indent of zero.
-	raw bool
 }
 
 // indentAlias lays out text, the text of the anchor of an alias at indent,
 // with the indent of the alias. The first line follows the alias on its
 // line, or it is empty when text starts with a line break, so it stays as
-// it is. Each later line that is not empty takes indent spaces.
+// it is. Each later line that is not empty takes indent spaces. Each
+// "\r\n" and each lone "\r" of text ends a line as "\n" does.
 //
 // The indent of the line of the alias places the later lines of the
 // anchor only when the block node that holds the alias starts its line.
@@ -1422,10 +1420,7 @@ type aliasLayout struct {
 // there, or reads it as an entry of an outer collection. So the alias
 // shifts the later lines past that node, as indentPast shifts them.
 func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
-	if indent != 0 {
-		text = normalizeNewLineChars(text)
-	}
-	l := aliasLayout{lines: strings.Split(text, "\n"), add: indent, raw: indent == 0}
+	l := aliasLayout{lines: strings.Split(normalizeNewLineChars(text), "\n"), add: indent}
 	if least, ok := leastIndent(l.lines[1:]); ok {
 		l.add = max(indent, f.block+1-least)
 	}
@@ -1433,26 +1428,19 @@ func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
 }
 
 // placeIndicator moves the content lines of lit, a block scalar with an
-// indentation indicator, in text, the text that l lays out, so that the
+// indentation indicator, in the text that l lays out, so that the
 // leftmost of them starts at column. The function placeIndicator moves
 // them the same way after the alias indents them. The content lines of l
 // then never take the indent of the alias, which can run to many times the
-// size of the document. It reports false when text does not hold the
-// header of lit, or when the lines of l keep a carriage return. The
-// function placeIndicator reads such a carriage return as a line break
-// only after the alias indents the line that holds it.
-func (l *aliasLayout) placeIndicator(text string, lit *ast.LiteralNode, column int) bool {
-	if l.raw && strings.Contains(text, "\r") {
-		return false
-	}
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
-	for i, line := range lines {
+// size of the document. It reports false when the lines of l do not hold
+// the header of lit.
+func (l *aliasLayout) placeIndicator(lit *ast.LiteralNode, column int) bool {
+	for i, line := range l.lines {
 		if !holdsHeader(line, lit.Start.Value) {
 			continue
 		}
-		l.lines = lines
-		from, to := i+1, min(i+1+contentLines(lit), len(lines))
-		if least, ok := leastIndent(lines[from:to]); ok {
+		from, to := i+1, min(i+1+contentLines(lit), len(l.lines))
+		if least, ok := leastIndent(l.lines[from:to]); ok {
 			l.from, l.to, l.by = from, to, column-least-l.add
 		}
 		return true
@@ -8535,10 +8523,11 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 			}
 			placed := false
 			// If formatted text contains newline characters, indentation needs to be considered.
-			if strings.Contains(formatted, "\n") {
+			// niceyaml: a lone carriage return ends a line too.
+			if strings.ContainsAny(formatted, "\r\n") {
 				layout := f.indentAlias(formatted, indent)
 				if indicator {
-					placed = layout.placeIndicator(formatted, lit, f.block+column)
+					placed = layout.placeIndicator(lit, f.block+column)
 				}
 				if f.budget != nil && (!indicator || placed) {
 					// The text of an alias deep in its line can run to
@@ -8585,10 +8574,9 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 // nameBreaks returns the line breaks that the scanner gives to the name of
 // the anchor of node, as in "&x \n  k: 1". It leaves out the blanks around
 // them, because go-yaml refuses a line of only a tab before a block
-// collection, as in "&x\n\t\n  k: 1". Each "\r\n" and each lone "\r" comes
-// back as "\n", because the alias indents only text that holds a "\n". It
-// returns "" when the name does not end its line, or when the first token
-// after the name holds the line break, as in "&x\n  k: 1".
+// collection, as in "&x\n\t\n  k: 1". It returns "" when the name does not
+// end its line, or when the first token after the name holds the line
+// break, as in "&x\n  k: 1".
 func nameBreaks(node ast.Node) string {
 	first := getFirstToken(node)
 	if first == nil {
@@ -8602,8 +8590,7 @@ func nameBreaks(node ast.Node) string {
 		return ""
 	}
 	text := strings.TrimRight(name.Origin, " \t\r\n")
-	breaks := strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
-	return normalizeNewLineChars(breaks)
+	return strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
 }
 
 // placeAliasComment returns text, the text of the anchor of an alias, with

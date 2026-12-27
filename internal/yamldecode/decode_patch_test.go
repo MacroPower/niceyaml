@@ -20177,6 +20177,100 @@ func TestUnmarshalerBytesAliasOfNameWithBlankLoneCarriageReturns(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAliasLoneCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	// The text of an alias in a document whose lines end with lone carriage
+	// returns is the text of the same document with line feeds, so each
+	// source holds line feeds, and the test replaces them.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"mapping before an entry": {
+			src:  "a: &x\n  k: 1\n  l: 2\nv:\n  c: *x\n  d: 3\n",
+			want: "c:\n  k: 1\n  l: 2\nd: 3",
+		},
+		"mapping in a sequence entry": {
+			src:  "a: &x\n  k: 1\nv:\n  - *x\n  - 2\n",
+			want: "-\n  k: 1\n- 2",
+		},
+		"sequence": {
+			src:  "a: &x\n  - 1\n  - 2\nv:\n  c: *x\n",
+			want: "c:\n  - 1\n  - 2\n",
+		},
+		"sequence entries at the first column": {
+			src:  "a: &x\n- 1\n- 2\nv:\n- *x\n- 3\n",
+			want: "-\n - 1\n - 2\n- 3",
+		},
+		"alias right of the indent of its line": {
+			src:  "a: &x\n  k: 1\n  l: 2\nv:\n  - - c: *x\n      d: 3\n",
+			want: "- - c:\n     k: 1\n     l: 2\n    d: 3",
+		},
+		"alias under a tag": {
+			src:  "a: &x\n  k: 1\n  l: 2\nv:\n  c: !t *x\n",
+			want: "c:\n  k: 1\n  l: 2\n",
+		},
+		"alias inside the anchor of an alias": {
+			src:  "a: &x\n  k: 1\nb: &y\n  s: *x\n  t: 2\nv:\n  c: *y\n",
+			want: "c:\n  s:\n    k: 1\n  t: 2\n",
+		},
+		"line comment of the alias": {
+			src:  "a: &x\n  k: 1\nv:\n  - *x # d\n  - 2\n",
+			want: "- # d\n  k: 1\n- 2",
+		},
+		"block scalar": {
+			src:  "a: &x |\n  p\n  q\nv:\n  c: *x\n  d: 3\n",
+			want: "c: |\n  p\n  q\nd: 3",
+		},
+		"block scalar with an indentation indicator at the first column": {
+			src:  "a: &x |2\n   p\n  q\nv:\n- *x\n- 3\n",
+			want: "- |2\n   p\n  q\n- 3",
+		},
+		"quoted scalar on two lines": {
+			src:  "a: &x \"p\n  q\"\nv:\n  c: *x\n",
+			want: "c: \"p\n  q\"",
+		},
+		"flow collection on two lines": {
+			src:  "a: &x [1,\n  2]\nv:\n  c: *x\n",
+			want: "c: [1,\n  2]",
+		},
+	}
+
+	breaks := map[string]string{
+		"line feeds":            "\n",
+		"lone carriage returns": "\r",
+	}
+
+	for name, tc := range tcs {
+		for lineBreak, text := range breaks {
+			t.Run(name+"/"+lineBreak, func(t *testing.T) {
+				t.Parallel()
+
+				src := []byte(strings.ReplaceAll(tc.src, "\n", text))
+
+				var want struct{ V any }
+
+				require.NoError(t, yaml.Unmarshal(src, &want))
+
+				var got struct{ V bytesValue }
+
+				// With CommentToMap, the text keeps the comments.
+				opt := yaml.CommentToMap(yaml.CommentMap{})
+				require.NoError(t, yaml.UnmarshalWithOptions(src, &got, opt))
+				assert.Equal(t, tc.want, got.V.s)
+
+				var reread, stock any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+				assert.Equal(t, want.V, reread)
+				require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+				assert.Equal(t, want.V, stock)
+			})
+		}
+	}
+}
+
 func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	t.Parallel()
 
