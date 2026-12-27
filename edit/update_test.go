@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -1254,18 +1253,15 @@ func TestNode_Update_Scaling(t *testing.T) {
 
 				v := tc.value(count)
 
-				var before, after runtime.MemStats
-
-				runtime.ReadMemStats(&before)
-
-				err = d.Apply(t.Context(), paths.Doc().Child("m"), func(ctx context.Context, n *edit.Node) error {
-					return n.Update(ctx, v)
+				got := yamltest.AllocatedBytes(func() {
+					err = d.Apply(t.Context(), paths.Doc().Child("m"), func(ctx context.Context, n *edit.Node) error {
+						return n.Update(ctx, v)
+					})
 				})
 
-				runtime.ReadMemStats(&after)
 				require.NoError(t, err)
 
-				return after.TotalAlloc - before.TotalAlloc
+				return got
 			}
 
 			small, large := allocated(200), allocated(800)

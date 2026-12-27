@@ -3,7 +3,6 @@ package yamlparse_test
 import (
 	"fmt"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +17,7 @@ import (
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
 func TestParse_FlowCollectionKey(t *testing.T) {
@@ -18001,13 +18001,15 @@ func TestParse_BlockMappingAllocations(t *testing.T) {
 
 				tks := yamlscan.Tokenize(b.String())
 
-				var before, after runtime.MemStats
+				var (
+					f   *ast.File
+					err error
+				)
 
-				runtime.ReadMemStats(&before)
+				got := yamltest.AllocatedBytes(func() {
+					f, err = yamlparse.Parse(tks, yamlparse.ParseComments)
+				})
 
-				f, err := yamlparse.Parse(tks, yamlparse.ParseComments)
-
-				runtime.ReadMemStats(&after)
 				require.NoError(t, err)
 				require.Len(t, f.Docs, 1)
 
@@ -18015,7 +18017,7 @@ func TestParse_BlockMappingAllocations(t *testing.T) {
 				require.True(t, ok, "body %T", f.Docs[0].Body)
 				require.Len(t, m.Values, 2*count)
 
-				return after.TotalAlloc - before.TotalAlloc
+				return got
 			}
 
 			small, large := allocated(500), allocated(2000)

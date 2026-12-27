@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"iter"
 	"math"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -985,18 +984,20 @@ func TestView_Slice(t *testing.T) {
 	})
 }
 
+// TestView_Slice_CostIndependentOfContent checks that a slice of a view
+// allocates about the same in a long view as in a short one. The test
+// reads the allocations of the whole process, so it does not run in
+// parallel.
+//
+//nolint:paralleltest // See above.
 func TestView_Slice_CostIndependentOfContent(t *testing.T) {
-	t.Parallel()
-
 	const (
 		smallLen = 1000
 		largeLen = 20000
-		runs     = 1000
 	)
 
 	// SliceBytes returns the bytes one slice of the same 50-line window of
-	// a decorated view over n lines allocates, averaged over many runs so
-	// that allocations by tests running alongside spread thin.
+	// a decorated view over n lines allocates.
 	sliceBytes := func(t *testing.T, n int) int64 {
 		t.Helper()
 
@@ -1005,25 +1006,18 @@ func TestView_Slice_CostIndependentOfContent(t *testing.T) {
 		view.AddLineOverlay(120, line.Overlay{Cols: position.NewSpan(0, 3), Kind: kind.GenericHighlight})
 		view.AnnotateLine(130, line.Annotation{Content: "note", Placement: line.Below})
 
-		var (
-			before, after runtime.MemStats
-			got           *line.View
-		)
+		var got *line.View
 
-		runtime.ReadMemStats(&before)
-
-		for range runs {
+		allocated := yamltest.AllocatedBytes(func() {
 			got = view.Slice(position.NewSpan(100, 150))
-		}
-
-		runtime.ReadMemStats(&after)
+		})
 
 		require.Equal(t, 50, got.Count())
 		assert.Equal(t, line.FlagInserted, got.Flag(110))
 		assert.Len(t, got.Overlays(120), 1)
 		assert.Len(t, got.Annotations(130), 1)
 
-		return int64(after.TotalAlloc-before.TotalAlloc) / runs
+		return int64(allocated)
 	}
 
 	small := sliceBytes(t, smallLen)

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -485,17 +484,11 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 			// The moveBytes closure returns the bytes one move of the
 			// selection allocates, averaged over a batch of moves.
 			moveBytes := func(m *yamlviewport.Model) uint64 {
-				var before, after runtime.MemStats
-
-				runtime.ReadMemStats(&before)
-
-				for range runs {
-					m.SearchNext()
-				}
-
-				runtime.ReadMemStats(&after)
-
-				return (after.TotalAlloc - before.TotalAlloc) / runs
+				return yamltest.AllocatedBytes(func() {
+					for range runs {
+						m.SearchNext()
+					}
+				}) / runs
 			}
 
 			// The bytes per move vary from one batch to the next, so each

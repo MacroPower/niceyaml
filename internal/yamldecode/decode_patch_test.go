@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -2489,52 +2488,6 @@ func TestAliasBudget(t *testing.T) {
 			err:  yaml.ErrAliasBudget,
 			line: 2004,
 		},
-		"indent of an alias far right in its line past the text budget": {
-			decode: func() error {
-				var v struct{ B bytesValue }
-
-				alloc, err := allocated(func() error {
-					return yaml.UnmarshalWithOptions(
-						[]byte(deepAlias("- x", 200_000)),
-						&v,
-						yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt),
-					)
-				})
-				if alloc > 256<<20 {
-					return fmt.Errorf("the decode allocated %d MiB", alloc>>20)
-				}
-
-				return err
-			},
-			err:  yaml.ErrAliasBudget,
-			line: 2004,
-		},
-		"block scalar with an indentation indicator far right in its line": {
-			decode: func() error {
-				var v struct{ B bytesValue }
-
-				alloc, err := allocated(func() error {
-					return yaml.UnmarshalWithOptions(
-						[]byte(strings.Replace(deepAlias("x", 200_000), "&a", "&a |2", 1)),
-						&v,
-						yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt),
-					)
-				})
-				if alloc > 256<<20 {
-					return fmt.Errorf("the decode allocated %d MiB", alloc>>20)
-				}
-
-				// The text drops the indent of the mapping of k. The
-				// content of the scalar starts two columns past that
-				// mapping, as the indicator asks, and not past the alias.
-				want := "k:\n" + strings.Repeat(" ", 200_000-2) + "|2\n" + strings.Repeat("  x\n", 2000)
-				if err == nil && v.B.s != want {
-					return fmt.Errorf("got %d bytes of text, want %d", len(v.B.s), len(want))
-				}
-
-				return err
-			},
-		},
 		"nested aliases at the text budget": {
 			decode: func() error {
 				var v struct{ D bytesValue }
@@ -2685,6 +2638,78 @@ func TestAliasBudget(t *testing.T) {
 	}
 }
 
+// TestAliasBudgetAllocations checks that the decoder does not write the
+// indent of an alias in front of each line of its text before it counts
+// the text against the budget or drops the indent. Each document holds an
+// alias of 2000 lines behind 200,000 spaces, so such a text takes about
+// 400 MB. The test reads the allocations of the whole process, so it does
+// not run in parallel.
+//
+//nolint:paralleltest // See above.
+func TestAliasBudgetAllocations(t *testing.T) {
+	const spaces = 200_000
+
+	tcs := map[string]struct {
+		err  error
+		src  string
+		want string
+		// Line is the line of the alias of the *AliasBudgetError, or 0.
+		line int
+	}{
+		"indent of an alias past the text budget": {
+			src:  deepAlias("- x", spaces),
+			err:  yaml.ErrAliasBudget,
+			line: 2004,
+		},
+		"block scalar with an indentation indicator": {
+			src: strings.Replace(deepAlias("x", spaces), "&a", "&a |2", 1),
+			// The text drops the indent of the mapping of k. The content
+			// of the scalar starts two columns past that mapping, as the
+			// indicator asks, and not past the alias.
+			want: "k:\n" + strings.Repeat(" ", spaces-2) + "|2\n" + strings.Repeat("  x\n", 2000),
+		},
+	}
+
+	for name, tc := range tcs {
+		//nolint:paralleltest // See above.
+		t.Run(name, func(t *testing.T) {
+			var (
+				v   struct{ B bytesValue }
+				err error
+			)
+
+			got := yamltest.AllocatedBytes(func() {
+				err = yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt))
+			})
+
+			assert.Less(t, got, uint64(256<<20))
+
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+
+				var list yaml.Errors
+
+				require.NotErrorAs(t, err, &list)
+
+				budget, ok := errors.AsType[*yaml.AliasBudgetError](err)
+				require.True(t, ok, "got %T", err)
+				require.NotNil(t, budget.Alias)
+				assert.Equal(t, tc.line, budget.Alias.GetToken().Position.Line)
+				assert.False(t, budget.Depth)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			// The text is too long for the output of a failed assert.Equal.
+			if v.B.s != tc.want {
+				t.Errorf("got %d bytes of text, want %d", len(v.B.s), len(tc.want))
+			}
+		})
+	}
+}
+
 // deepAlias returns a document whose key a holds the anchor of 2000 lines
 // of item, each indented by two spaces. The key k under b holds an alias
 // of a after spaces spaces, on line 2004. Each line of the text of that
@@ -2692,20 +2717,6 @@ func TestAliasBudget(t *testing.T) {
 // 17017 bytes writes about 10 MB of text.
 func deepAlias(item string, spaces int) string {
 	return "a: &a\n" + strings.Repeat("  "+item+"\n", 2000) + "b:\n  k:\n" + strings.Repeat(" ", spaces) + "*a\n"
-}
-
-// allocated runs decode and returns the bytes that the process allocated
-// while it ran, and the error of decode.
-func allocated(decode func() error) (uint64, error) {
-	var before, after runtime.MemStats
-
-	runtime.ReadMemStats(&before)
-
-	err := decode()
-
-	runtime.ReadMemStats(&after)
-
-	return after.TotalAlloc - before.TotalAlloc, err
 }
 
 // chainedAliases returns a document whose key a holds the anchor of a
@@ -11897,17 +11908,6 @@ func TestUnmarshalExplicitKeyNode(t *testing.T) {
 func TestUnmarshalMergeChain(t *testing.T) {
 	const n = 360
 
-	// Allocated returns the bytes that the process allocates during f.
-	allocated := func(f func()) uint64 {
-		var before, after runtime.MemStats
-
-		runtime.ReadMemStats(&before)
-		f()
-		runtime.ReadMemStats(&after)
-
-		return after.TotalAlloc - before.TotalAlloc
-	}
-
 	type chain struct {
 		lastKey string
 		src     []byte
@@ -12031,10 +12031,10 @@ func TestUnmarshalMergeChain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var last map[string]int
 
-			longBytes := allocated(func() { last = tc.decode(t, long) })
+			longBytes := yamltest.AllocatedBytes(func() { last = tc.decode(t, long) })
 
 			reps := long.keys / short.keys
-			shortBytes := allocated(func() {
+			shortBytes := yamltest.AllocatedBytes(func() {
 				for range reps {
 					tc.decode(t, short)
 				}
@@ -18823,23 +18823,19 @@ func TestUnmarshalerBytesCollectionTextGrowth(t *testing.T) {
 
 			var got struct{ V bytesValue }
 
-			longBytes, err := allocated(func() error { return yaml.Unmarshal(longSrc, &got) })
-			require.NoError(t, err)
+			longBytes := yamltest.AllocatedBytes(func() {
+				require.NoError(t, yaml.Unmarshal(longSrc, &got))
+			})
+
 			assert.Equal(t, long, strings.Count(got.V.s, "\n")+1)
 
-			shortBytes, err := allocated(func() error {
+			shortBytes := yamltest.AllocatedBytes(func() {
 				for range long / short {
 					var v struct{ V bytesValue }
 
-					err := yaml.Unmarshal(shortSrc, &v)
-					if err != nil {
-						return err
-					}
+					require.NoError(t, yaml.Unmarshal(shortSrc, &v))
 				}
-
-				return nil
 			})
-			require.NoError(t, err)
 
 			perLong := float64(longBytes) / long
 			perShort := float64(shortBytes) / long

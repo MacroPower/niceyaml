@@ -140,7 +140,10 @@
 //	input := yamltest.GenerateLines(200, "k%d: v")
 //
 // A benchmark that does several units of work in each iteration reports
-// the time of one unit through [ReportTimePer].
+// the time of one unit through [ReportTimePer]. [AllocatedBytes] returns
+// the bytes that a function allocates, for a test of how that number grows
+// with the input. It panics while a parallel test runs, so such a test
+// does not run in parallel.
 //
 // [SameValue] compares two decoded values that can hold a NaN, which does
 // not equal itself. [HoldsBytesOrTime] finds the values that do not read
