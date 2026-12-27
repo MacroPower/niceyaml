@@ -178,7 +178,9 @@ var (
 	// "&a: c". It also keeps the line breaks at the end of each literal or
 	// folded block, which the method of the node drops. It holds a
 	// single-quoted string with a line break in double quotes, because YAML
-	// folds the line breaks that the method writes in single quotes. For a
+	// folds the line breaks that the method writes in single quotes. In a
+	// flow collection, it holds a plain string with a line break in double
+	// quotes too, because the method writes a literal block there. For a
 	// node that contains itself, the function returns an error that matches
 	// yamlencode.ErrSelfReference, where the method overflows the stack.
 	NodeMarshaler func(t reflect.Type) (func(node ast.Node) ([]byte, error), bool)

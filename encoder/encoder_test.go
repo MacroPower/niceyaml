@@ -1603,6 +1603,56 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]string{"k": "a b"},
 			want:    stringtest.LinesLF("k: 'a b'"),
 		},
+		"AST plain line break in flow sequence": {
+			input:   yamltest.FirstDocument(t, "k: [a\n\n  b, c]\n").AST(),
+			decoded: map[string][]string{"k": {"a\nb", "c"}},
+			want:    stringtest.LinesLF(`k: ["a\nb", c]`),
+		},
+		"AST plain line break in root flow sequence": {
+			input:   yamltest.FirstDocument(t, "[a\n\n  b]\n").AST(),
+			decoded: []string{"a\nb"},
+			want:    stringtest.LinesLF(`["a\nb"]`),
+		},
+		"AST plain line break in flow mapping": {
+			input:   yamltest.FirstDocument(t, "k: {a: a\n\n  b, b: c}\n").AST(),
+			decoded: map[string]map[string]string{"k": {"a": "a\nb", "b": "c"}},
+			want:    stringtest.LinesLF(`k: {a: "a\nb", b: c}`),
+		},
+		"AST plain line break in explicit key in flow mapping": {
+			input:   yamltest.FirstDocument(t, "{? a\n\n  b : c}\n").AST(),
+			decoded: map[string]string{"a\nb": "c"},
+			want:    stringtest.LinesLF(`{? "a\nb": c}`),
+		},
+		"AST plain line break in flow sequence as explicit key": {
+			input:   yamltest.FirstDocument(t, "? [a\n\n  b]\n: c\n").AST(),
+			decoded: map[[1]string]string{{"a\nb"}: "c"},
+			want:    stringtest.LinesLF(`? ["a\nb"]`, ": c"),
+		},
+		"AST plain line break in nested flow collection": {
+			input:   yamltest.FirstDocument(t, "- [a, {b: c\n\n  d}]\n").AST(),
+			decoded: [][]any{{"a", map[string]any{"b": "c\nd"}}},
+			want:    stringtest.LinesLF(`- [a, {b: "c\nd"}]`),
+		},
+		"AST plain line break under tag and anchor in flow sequence": {
+			input:   yamltest.FirstDocument(t, "[!!str &a a\n\n  b, *a]\n").AST(),
+			decoded: []string{"a\nb", "a\nb"},
+			want:    stringtest.LinesLF(`[!!str &a "a\nb", *a]`),
+		},
+		"AST plain line break with CRLF line breaks in flow sequence": {
+			input:   yamltest.FirstDocument(t, "[a\r\n\r\n  b]\r\n").AST(),
+			decoded: []string{"a\nb"},
+			want:    stringtest.LinesLF(`["a\nb"]`),
+		},
+		"AST plain line break in flow sequence in a map": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "[a\n\n  b]\n").AST()},
+			decoded: map[string][]string{"k": {"a\nb"}},
+			want:    stringtest.LinesLF(`k: ["a\nb"]`),
+		},
+		"AST plain line break in block sequence": {
+			input:   yamltest.FirstDocument(t, "- a\n\n  b\n").AST(),
+			decoded: []string{"a\nb"},
+			want:    stringtest.LinesLF("- |-", "  a", "  b"),
+		},
 		"AST with explicit key as a map value": {
 			input:   map[string]any{"k": explicitKey},
 			decoded: map[string]map[string]string{"k": {"a": "c"}},

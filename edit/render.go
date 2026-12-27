@@ -382,12 +382,12 @@ type valueCheck struct {
 // the node of a string, and to the node of a literal or folded block. It
 // calls that marshaler ahead of their MarshalYAML method. At such a node,
 // the check reads the YAML of that marshaler. That marshaler writes a
-// space after each alias that is a key, and it keeps the line breaks at
-// the end of each block and in each single-quoted string.
-// The encoder alone calls a MarshalText method. Under the JSON marshalers
-// of opts, the check calls the MarshalJSON method of a value. It reads the
-// value that the encoder decodes from that JSON, as it reads the value of
-// a MarshalYAML method.
+// space after each alias that is a key. It keeps the line breaks at the
+// end of each block, in each single-quoted string, and in each plain
+// string in a flow collection. The encoder alone calls a MarshalText
+// method. Under the JSON marshalers of opts, the check calls the
+// MarshalJSON method of a value. It reads the value that the encoder
+// decodes from that JSON, as it reads the value of a MarshalYAML method.
 //
 // A value that holds itself through a map, a slice, or a pointer
 // returns errSelfReference. Go-yaml's encoder writes the value of each

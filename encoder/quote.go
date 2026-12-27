@@ -592,15 +592,16 @@ func spaceAlias(key ast.MapKeyNode) {
 // the mapping {[a]: c}. It drops line breaks at the end of a literal or
 // folded block, as [blockLines] describes. It writes the line breaks of a
 // single-quoted string as they are, and the parse folds them, as
-// [foldsBreaks] describes. It writes the comment of a key before the ":"
-// of the key when the value is a scalar, an alias, an anchor, or a tag, as
-// in "a # c: b". It does the same for a flow or empty collection on the
-// line of the key. YAML reads the ":" and the value on that line as
-// comment text. The options name each type of node in [astNodeTypes]. The
-// encoder calls their functions for a node in a slot of the type of the
-// node and for a node inside an interface, such as an entry of a
-// map[string]any. The functions refuse a node that contains itself, as
-// [printedYAML] describes.
+// [foldsBreaks] describes. It writes a plain string with a line break as a
+// literal block, which the parse refuses in a flow collection. It writes
+// the comment of a key before the ":" of the key when the value is a
+// scalar, an alias, an anchor, or a tag, as in "a # c: b". It does the
+// same for a flow or empty collection on the line of the key. YAML reads
+// the ":" and the value on that line as comment text. The options name
+// each type of node in [astNodeTypes]. The encoder calls their functions
+// for a node in a slot of the type of the node and for a node inside an
+// interface, such as an entry of a map[string]any. The functions refuse a
+// node that contains itself, as [printedYAML] describes.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -904,10 +905,12 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // key, as in "? A: |". Each literal or folded block prints in a
 // [blockLines], so it reads back with the line breaks at the end of its
 // value. Each single-quoted string whose value holds a line break prints
-// in double quotes, as [foldsBreaks] describes. Each written null under a
-// "!!str" tag prints as the string of its text, as
-// [astnode.StringTagValue] returns it. A decode reads "!!str ~" as "~",
-// and the printer writes the null as "null".
+// in double quotes, as [foldsBreaks] describes. In a flow collection, each
+// plain string whose value holds a line break prints in double quotes too.
+// The printer writes such a string as a literal block, which a flow
+// collection cannot hold. Each written null under a "!!str" tag prints as
+// the string of its text, as [astnode.StringTagValue] returns it. A decode
+// reads "!!str ~" as "~", and the printer writes the null as "null".
 //
 // Outside a flow collection, each key that holds a comment and whose value
 // is not a block collection prints as a copy without the comment. For a
@@ -970,7 +973,9 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return lines, true
 
 	case *ast.StringNode:
-		if !foldsBreaks(n) {
+		// The printer writes a plain string with a line break as a literal
+		// block, which a flow collection cannot hold.
+		if !foldsBreaks(n) && (!flow || !strings.ContainsAny(n.Value, "\n\r")) {
 			*keep = n.Token.Type != token.SingleQuoteType && n.Token.Type != token.DoubleQuoteType &&
 				token.LiteralBlockHeader(n.Value) == "|+"
 

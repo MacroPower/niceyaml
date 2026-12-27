@@ -731,16 +731,17 @@ func newDocEncoder(c config) *docEncoder {
 // as a literal block wherever a literal block of its text reads back. It
 // does so even where go-yaml double-quotes a Go string of the same text,
 // such as one that holds ": ". Encode double-quotes the string in a flow
-// collection and as a key with a line break. It also double-quotes the
-// string where a literal block of its text does not read back. Outside a
-// flow collection, it writes a string without a line break as it writes a
-// Go string of that text. So the block reads back wherever it sits. The
-// string loses the folded style and the indentation indicator of the
-// block. A line comment from [WithYAMLComments] on such a block goes after
-// the header of the block, as that option describes. Encode also
-// double-quotes a single-quoted string with a line break in a marshaler's
-// YAML or in an AST node in v, because YAML folds a line break in single
-// quotes.
+// collection and as a key with a line break. It does the same with a plain
+// string with a line break in the YAML or in the node. It also
+// double-quotes the string where a literal block of its text does not read
+// back. Outside a flow collection, it writes a string without a line break
+// as it writes a Go string of that text. So the block reads back wherever
+// it sits. The string loses the folded style and the indentation indicator
+// of the block. A line comment from [WithYAMLComments] on such a block
+// goes after the header of the block, as that option describes. Encode
+// also double-quotes a single-quoted string with a line break in a
+// marshaler's YAML or in an AST node in v, because YAML folds a line break
+// in single quotes.
 //
 // A block collection in a marshaler's YAML is an exception. Go-yaml can
 // leave such a collection at or left of the column of its key, as it does
