@@ -3291,6 +3291,41 @@ func TestMarshal_inlineMergeKey(t *testing.T) {
 	require.ErrorContains(t, err, "inline fields put two merge keys into one mapping")
 }
 
+// TestMarshal_inlineRepeatedKey checks that a decode reads one entry into two
+// inline fields that hold it, and that the encode fails when the values of the
+// key differ.
+func TestMarshal_inlineRepeatedKey(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type pointers struct {
+		V *fields `yaml:",inline"`
+		U *fields `yaml:",inline"`
+	}
+
+	type structs struct {
+		V fields `yaml:",inline"`
+		U fields `yaml:",inline"`
+	}
+
+	value := pointers{V: &fields{W: 1}, U: &fields{W: 1}}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, "w: 1\n", string(got))
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[pointers](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, value, decoded)
+
+	_, err = encoder.Marshal(t.Context(), structs{V: fields{W: 1}, U: fields{W: 2}})
+	require.ErrorIs(t, err, encoder.ErrEncode)
+	require.ErrorContains(t, err, `inline fields put two different entries for the key "w" into one mapping`)
+}
+
 func TestMarshal_inlineNamedAnchor(t *testing.T) {
 	t.Parallel()
 

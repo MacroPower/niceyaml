@@ -2696,12 +2696,11 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			value: mergeDoc[marshalerAlias]{A: p, B: q, C: marshalerAlias{V: p}},
 			err:   twoError,
 		},
-		// The quoted key is a string, so it does not stand in for the merge
-		// key of the pointer in full.
+		// The quoted key is a string, but a decode reads it and the merge
+		// key of the pointer in full as one key.
 		"merge key beside a quoted key": {
-			value:    quotes,
-			want:     "a: &x\n  w: 1\ne: &anchor\n  <<: *x\n  s: 2\nc:\n  '<<': 5\n  <<: *x\n",
-			textOnly: true,
+			value: quotes,
+			err:   `inline fields put two different entries for the key "<<" into one mapping`,
 		},
 	}
 
@@ -2710,6 +2709,595 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			t.Parallel()
 
 			got, err := yaml.Marshal(tc.value)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			if tc.textOnly {
+				return
+			}
+
+			back := reflect.New(reflect.TypeOf(tc.value))
+			require.NoError(t, niceyaml.NewSourceFromBytes(got).DecodeInto(t.Context(), back.Interface()))
+			assert.Equal(t, tc.value, back.Elem().Interface())
+		})
+	}
+}
+
+// yamlText is a marshaler that returns its text.
+type yamlText string
+
+func (y yamlText) MarshalYAML() ([]byte, error) {
+	return []byte(y), nil
+}
+
+// taggedText is a marshaler that returns its text under the tag !t.
+type taggedText string
+
+func (y taggedText) MarshalYAML() ([]byte, error) {
+	return []byte("!t\n" + string(y)), nil
+}
+
+type repeatInt struct {
+	W int `yaml:"w"`
+}
+
+type repeatInt64 struct {
+	W int64 `yaml:"w"`
+	Z int   `yaml:"z"`
+}
+
+type repeatString struct {
+	W string `yaml:"w"`
+}
+
+type repeatNumber struct {
+	One string `yaml:"1"`
+}
+
+type repeatAnchor struct {
+	K *repeatInt `yaml:"k,anchor=x"`
+}
+
+type repeatAlias struct {
+	K struct {
+		A *repeatInt `yaml:"a"`
+	} `yaml:"k"`
+}
+
+type repeatRebind struct {
+	A repeatAlias `yaml:",inline"`
+	B *repeatInt  `yaml:"b,anchor=x"`
+}
+
+type repeatOption struct {
+	K struct {
+		A *repeatInt `yaml:"a,anchor=x"`
+	} `yaml:"k"`
+}
+
+// repeatField holds one value under the key "k".
+type repeatField struct {
+	K any `yaml:"k"`
+}
+
+type repeatFlow[T any] struct {
+	K T `yaml:"k,flow"`
+}
+
+type repeatNested struct {
+	F repeatInt `yaml:",inline"`
+}
+
+// repeatQuoted has a key that the encoder quotes beside an inline map.
+type repeatQuoted struct {
+	Type string            `yaml:"@type"`
+	M    map[string]string `yaml:",inline"`
+}
+
+// repeatFlowName has the text of a flow mapping as a key.
+type repeatFlowName struct {
+	Own int               `yaml:"{w: 1}"`
+	M   map[repeatInt]int `yaml:",inline"`
+}
+
+// repeatText has the keys w and 1 beside an inline marshaler.
+type repeatText struct {
+	W   int      `yaml:"w"`
+	One int      `yaml:"1"`
+	T   yamlText `yaml:",inline"`
+}
+
+// repeatCopy anchors a pointer ahead of inline fields. The marshaler of T
+// makes the encoder write the pointer of U in full.
+type repeatCopy[P any] struct {
+	P *P `yaml:"p,anchor=x"`
+	C struct {
+		V repeatInt `yaml:",inline"`
+		U *P        `yaml:",inline"`
+		T yamlText  `yaml:",inline"`
+	} `yaml:"c"`
+}
+
+// repeatPair holds two inline fields.
+type repeatPair[A, B any] struct {
+	V A `yaml:",inline"`
+	U B `yaml:",inline"`
+}
+
+// repeatDoc anchors a pointer ahead of two inline fields.
+type repeatDoc[A, B any] struct {
+	P *repeatInt       `yaml:"p,anchor=x"`
+	C repeatPair[A, B] `yaml:"c"`
+}
+
+// repeatLater uses a pointer after two inline fields.
+type repeatLater struct {
+	C repeatPair[repeatAnchor, repeatAnchor] `yaml:"c"`
+	L []*repeatInt                           `yaml:"l"`
+}
+
+// TestEncoderInlineRepeatedKeys checks that the copy writes an entry that two
+// inline fields share once, and that it refuses two different entries of one
+// key. Go-yaml's encoder writes both entries, and a decode refuses the second.
+func TestEncoderInlineRepeatedKeys(t *testing.T) {
+	t.Parallel()
+
+	differs := func(key string) string {
+		return "inline fields put two different entries for the key \"" + key + "\" into one mapping"
+	}
+
+	p, q, r := &repeatInt{W: 1}, &repeatInt{W: 1}, &repeatInt{W: 2}
+	shared := &repeatAnchor{K: p}
+
+	var first, second repeatAlias
+
+	first.K.A, second.K.A = p, r
+
+	var anchorOption repeatOption
+
+	anchorOption.K.A = p
+
+	copied := repeatCopy[repeatInt]{P: r}
+	copied.C.V, copied.C.U, copied.C.T = *p, r, "z: 1"
+
+	nested := repeatCopy[repeatNested]{P: &repeatNested{F: *r}}
+	nested.C.V, nested.C.U, nested.C.T = *p, nested.P, "z: 1"
+
+	tcs := map[string]struct {
+		value any
+		opts  []yaml.EncodeOption
+		want  string
+		err   string
+		// Reports whether the value does not read back into its own type.
+		textOnly bool
+	}{
+		"equal pointers": {
+			value: repeatPair[*repeatInt, *repeatInt]{V: p, U: q},
+			want:  "w: 1\n",
+		},
+		"one pointer": {
+			value: repeatPair[*repeatInt, *repeatInt]{V: p, U: p},
+			want:  "w: 1\n",
+		},
+		"different structs": {
+			value: repeatPair[repeatInt, repeatInt]{V: *p, U: *r},
+			err:   differs("w"),
+		},
+		"equal values of two types": {
+			value: repeatPair[repeatInt, repeatInt64]{V: *p, U: repeatInt64{W: 1, Z: 3}},
+			want:  "w: 1\nz: 3\n",
+		},
+		"number and string": {
+			value: repeatPair[repeatInt, repeatString]{V: *p, U: repeatString{W: "1"}},
+			err:   differs("w"),
+		},
+		"different values at two depths": {
+			value: repeatPair[repeatInt, repeatPair[repeatInt, repeatString]]{
+				V: *p,
+				U: repeatPair[repeatInt, repeatString]{V: *r, U: repeatString{W: "a"}},
+			},
+			err: differs("w"),
+		},
+		"equal values at two depths": {
+			value: repeatPair[repeatPair[repeatInt, repeatInt], repeatInt64]{
+				V: repeatPair[repeatInt, repeatInt]{V: *p, U: *q},
+				U: repeatInt64{W: 1},
+			},
+			want: "w: 1\nz: 0\n",
+		},
+		// The second field writes an alias of the anchor in the first.
+		"one anchored pointer below the key": {
+			value: repeatPair[repeatAnchor, repeatAnchor]{V: repeatAnchor{K: p}, U: repeatAnchor{K: p}},
+			want:  "k: &x\n  w: 1\n",
+		},
+		"one struct with an anchored pointer": {
+			value: repeatPair[*repeatAnchor, *repeatAnchor]{V: shared, U: shared},
+			want:  "k: &x\n  w: 1\n",
+		},
+		"anchor beside another type": {
+			value: repeatPair[repeatAnchor, map[string]map[string]int]{
+				V: repeatAnchor{K: p},
+				U: map[string]map[string]int{"k": {"w": 1}},
+			},
+			want: "k: &x\n  w: 1\n",
+		},
+		// The text does not hold the anchor of q.
+		"pointers of the entries after the mapping": {
+			value: repeatLater{
+				C: repeatPair[repeatAnchor, repeatAnchor]{V: repeatAnchor{K: p}, U: repeatAnchor{K: q}},
+				L: []*repeatInt{p, q},
+			},
+			want: "c:\n  k: &x\n    w: 1\nl:\n- *x\n- w: 1\n",
+		},
+		// The entry that the mapping leaves out does not use the pointer a
+		// second time.
+		"one pointer with smart anchors": {
+			value:    repeatPair[map[string]any, map[string]any]{V: map[string]any{"k": p}, U: map[string]any{"k": p}},
+			opts:     []yaml.EncodeOption{yaml.WithSmartAnchor()},
+			want:     "k:\n  w: 1\n",
+			textOnly: true,
+		},
+		// The text does not hold the first use of q.
+		"pointer after its entry with smart anchors": {
+			value: repeatPair[map[string]any, map[string]any]{
+				V: map[string]any{"k": map[string]any{"a": *q}},
+				U: map[string]any{"k": map[string]*repeatInt{"a": q}, "z": q},
+			},
+			opts:     []yaml.EncodeOption{yaml.WithSmartAnchor()},
+			want:     "k:\n  a:\n    w: 1\nz:\n  w: 1\n",
+			textOnly: true,
+		},
+		// Both entries have the text "k: {a: *x}", but b holds another anchor
+		// x between them.
+		"alias of a reused name": {
+			value: repeatDoc[repeatRebind, repeatAlias]{
+				P: p,
+				C: repeatPair[repeatRebind, repeatAlias]{
+					V: repeatRebind{A: first, B: r},
+					U: second,
+				},
+			},
+			err: differs("k"),
+		},
+		"map after a struct": {
+			value:    repeatPair[repeatInt, map[string]int]{V: *p, U: map[string]int{"a": 2, "w": 1}},
+			want:     "w: 1\na: 2\n",
+			textOnly: true,
+		},
+		"different value in a map": {
+			value: repeatPair[repeatInt, map[string]int]{V: *p, U: map[string]int{"w": 2}},
+			err:   differs("w"),
+		},
+		"map slices": {
+			value: repeatPair[yaml.MapSlice, yaml.MapSlice]{
+				V: yaml.MapSlice{{Key: "a", Value: 1}, {Key: "b", Value: nil}},
+				U: yaml.MapSlice{{Key: "b", Value: nil}, {Key: "c", Value: 3}},
+			},
+			want:     "a: 1\nb: null\nc: 3\n",
+			textOnly: true,
+		},
+		"different value in a map slice": {
+			value: repeatPair[repeatInt, yaml.MapSlice]{V: *p, U: yaml.MapSlice{{Key: "w", Value: 2}}},
+			err:   differs("w"),
+		},
+		"quoted key": {
+			value: repeatPair[repeatNumber, map[string]string]{
+				V: repeatNumber{One: "a"},
+				U: map[string]string{"1": "a"},
+			},
+			want: "\"1\": a\n",
+		},
+		// A decode reads both keys as one.
+		"number key and string key": {
+			value: repeatPair[map[int]string, map[string]string]{
+				V: map[int]string{1: "a"},
+				U: map[string]string{"1": "a"},
+			},
+			err: differs("1"),
+		},
+		// The keys 1 and "1" lie in one map, so the encoder writes both.
+		"two keys of one map": {
+			value:    repeatPair[map[any]int, repeatInt]{V: map[any]int{1: 1, "1": 2}, U: *p},
+			want:     "1: 1\n\"1\": 2\nw: 1\n",
+			textOnly: true,
+		},
+		"marshaler after a struct": {
+			value:    repeatPair[repeatString, yamlText]{V: repeatString{W: "1"}, U: "'w': '1'\nr: 3"},
+			want:     "w: \"1\"\nr: 3\n",
+			textOnly: true,
+		},
+		"struct after a marshaler": {
+			value:    repeatPair[yamlText, repeatInt]{V: "w: 1\nr: 3", U: *p},
+			want:     "w: 1\nr: 3\n",
+			textOnly: true,
+		},
+		"different value in a marshaler": {
+			value: repeatPair[repeatInt, yamlText]{V: *p, U: "w: 2"},
+			err:   differs("w"),
+		},
+		"anchor in a marshaler": {
+			value: repeatPair[yamlText, yamlText]{V: "w: &a 1", U: "w: &a 1"},
+			err:   differs("w"),
+		},
+		"explicit key": {
+			value: repeatPair[yamlText, map[string]int]{V: "? w\n: 1", U: map[string]int{"w": 2}},
+			err:   differs("w"),
+		},
+		"equal entry of an explicit key": {
+			value:    repeatPair[map[string]int, yamlText]{V: map[string]int{"w": 1}, U: "? w\n: 1"},
+			want:     "w: 1\n",
+			textOnly: true,
+		},
+		"equal entry of a block scalar key": {
+			value:    repeatPair[map[string]int, yamlText]{V: map[string]int{"w": 1}, U: "? |-\n  w\n: 1"},
+			want:     "w: 1\n",
+			textOnly: true,
+		},
+		// Without its tag or its anchor, the key can read as another value, or
+		// an alias can lose its anchor.
+		"tagged key": {
+			value: repeatPair[yamlText, map[string]int]{V: "!!str w: 1", U: map[string]int{"w": 1}},
+			err:   differs("w"),
+		},
+		"anchored key": {
+			value: repeatPair[yamlText, map[string]int]{V: "&a w: 1", U: map[string]int{"w": 1}},
+			err:   differs("w"),
+		},
+		"number under a string tag": {
+			value: repeatPair[yamlText, map[string]int]{V: "!!str 1: 1", U: map[string]int{"1": 1}},
+			err:   differs("1"),
+		},
+		// The tag reads the number by its text, so the mapping holds two keys.
+		"hexadecimal number under a string tag": {
+			value:    repeatPair[yamlText, map[string]int]{V: "!!str &a 0x1: 1", U: map[string]int{"1": 1}},
+			want:     "!!str &a 0x1: 1\n\"1\": 1\n",
+			textOnly: true,
+		},
+		"hexadecimal number key": {
+			value: repeatPair[yamlText, map[string]int]{V: "0x1: 1", U: map[string]int{"1": 1}},
+			err:   differs("1"),
+		},
+		"null key": {
+			value: repeatPair[map[any]int, map[string]int]{V: map[any]int{nil: 1}, U: map[string]int{"null": 1}},
+			err:   differs("null"),
+		},
+		"string key and number key of a marshaler": {
+			value: repeatPair[map[string]string, yamlText]{V: map[string]string{"1": "a"}, U: "1: a"},
+			err:   differs("1"),
+		},
+		"sequence key": {
+			value: repeatPair[yamlText, map[[1]string]int]{V: "? ['a']\n: 1", U: map[[1]string]int{{"a"}: 2}},
+			err:   differs("[a]"),
+		},
+		"equal entry of a sequence key": {
+			value:    repeatPair[yamlText, map[[1]string]int]{V: "? ['a']\n: 1", U: map[[1]string]int{{"a"}: 1}},
+			want:     "? ['a']: 1\n",
+			textOnly: true,
+		},
+		"empty string in a sequence key": {
+			value: repeatPair[yamlText, map[[0]string]int]{
+				V: "? ['']\n: 1",
+				U: map[[0]string]int{{}: 2},
+			},
+			want:     "? ['']: 1\n? []: 2\n",
+			textOnly: true,
+		},
+		"missing null under a string tag": {
+			value: repeatPair[yamlText, map[string]int]{V: "? !!str\n: 1", U: map[string]int{"": 1}},
+			err:   differs(""),
+		},
+		"null in a sequence key": {
+			value: repeatPair[yamlText, map[[1]any]int]{V: "? [~]\n: 1", U: map[[1]any]int{{nil}: 2}},
+			err:   differs("[<nil>]"),
+		},
+		// The encoder package quotes the item "b, c" of the second key.
+		"two sequence keys": {
+			value: repeatPair[yamlText, map[[2]string]int]{
+				V: "? [a, b, c]\n: 1",
+				U: map[[2]string]int{{"a", "b, c"}: 2},
+			},
+			want:     "? [a, b, c]: 1\n? [a, b, c]: 2\n",
+			textOnly: true,
+		},
+		"mapping key": {
+			value: repeatPair[yamlText, map[repeatInt]int]{V: "? {'w': 1}\n: 1", U: map[repeatInt]int{{W: 1}: 2}},
+			err:   differs("{w: 1}"),
+		},
+		"alias key": {
+			value: repeatPair[yamlText, yamlText]{V: "a: &x w\n*x : 1", U: "b: &x w\n*x : 1"},
+			err:   differs("*x"),
+		},
+		"string key beside a merge key": {
+			value: repeatPair[yamlText, map[string]int]{V: "<<: {w: 1}", U: map[string]int{"<<": 2}},
+			err:   differs("<<"),
+		},
+		"merge key beside a string key": {
+			value: repeatPair[map[string]int, yamlText]{V: map[string]int{"<<": 2}, U: "<<: {w: 1}"},
+			err:   differs("<<"),
+		},
+		"merge of an alias beside a string key": {
+			value: repeatDoc[map[string]int, *repeatInt]{
+				P: p,
+				C: repeatPair[map[string]int, *repeatInt]{V: map[string]int{"<<": 2}, U: p},
+			},
+			err: differs("<<"),
+		},
+		"string key beside a merge of an alias": {
+			value: repeatDoc[*repeatInt, map[string]int]{
+				P: p,
+				C: repeatPair[*repeatInt, map[string]int]{V: p, U: map[string]int{"<<": 2}},
+			},
+			err: differs("<<"),
+		},
+		// The later anchor y makes the encoder write the pointer of T in full,
+		// and that text holds the merge key.
+		"string key beside the merge key of a pointer in full": {
+			value: func() any {
+				type merged struct {
+					V *repeatInt `yaml:",inline,alias"`
+					S int        `yaml:"s"`
+				}
+
+				type inline struct {
+					M map[string]int `yaml:",inline"`
+					T *merged        `yaml:",inline"`
+				}
+
+				m := &merged{V: p, S: 2}
+
+				return struct {
+					A *repeatInt `yaml:"a,anchor=x"`
+					E *merged    `yaml:"e,anchor=y"`
+					B *int       `yaml:"b,anchor=y"`
+					C inline     `yaml:"c"`
+				}{A: p, E: m, B: new(int), C: inline{M: map[string]int{"<<": 5}, T: m}}
+			}(),
+			err: differs("<<"),
+		},
+		// The field of the struct replaces the entry of its inline field.
+		// A decode reads the string and the mapping as two keys.
+		"name of a struct field with the text of a mapping key": {
+			value:    repeatFlowName{Own: 1, M: map[repeatInt]int{{W: 1}: 2}},
+			want:     "\"{w: 1}\": 1\n? {w: 1}: 2\n",
+			textOnly: true,
+		},
+		"quoted name of a struct field": {
+			value:    repeatQuoted{Type: "a", M: map[string]string{"@type": "b"}},
+			want:     "\"@type\": a\n",
+			textOnly: true,
+		},
+		"quoted name of a struct field in an inline field": {
+			value: repeatPair[repeatInt, repeatQuoted]{
+				V: *p,
+				U: repeatQuoted{Type: "a", M: map[string]string{"@type": "b"}},
+			},
+			want:     "w: 1\n\"@type\": a\n",
+			textOnly: true,
+		},
+		"names of struct fields with a tag and in another form": {
+			value:    repeatText{W: 1, One: 2, T: "!!str w: 3\n0x1: 4\n!!str 0x1: 5"},
+			want:     "w: 1\n\"1\": 2\n!!str 0x1: 5\n",
+			textOnly: true,
+		},
+		"tagged mappings of two marshalers": {
+			value: repeatPair[map[string]yamlText, map[string]taggedText]{
+				V: map[string]yamlText{"k": "!t\na: 1"},
+				U: map[string]taggedText{"k": "a: 1"},
+			},
+			want:     "k: !t\n  a: 1\n",
+			textOnly: true,
+		},
+		"two tags": {
+			value: repeatPair[repeatField, yamlText]{V: repeatField{K: yamlText("!t 1")}, U: "k: !u 1"},
+			err:   differs("k"),
+		},
+		"two nulls under a string tag": {
+			value: repeatPair[repeatField, yamlText]{V: repeatField{K: yamlText("!!str ~")}, U: "k: !!str null"},
+			err:   differs("k"),
+		},
+		"two forms of null": {
+			value:    repeatPair[repeatField, yamlText]{U: "k: ~"},
+			want:     "k: null\n",
+			textOnly: true,
+		},
+		"block scalar of a string": {
+			value:    repeatPair[repeatField, yamlText]{V: repeatField{K: "a\nb\n"}, U: "k: |\n  a\n  b\n"},
+			want:     "k: |\n  a\n  b\n",
+			textOnly: true,
+		},
+		"block scalar and a number": {
+			value: repeatPair[yamlText, repeatField]{V: "k: |-\n  1", U: repeatField{K: 1}},
+			err:   differs("k"),
+		},
+		"another layout of a marshaler": {
+			value: repeatPair[repeatField, yamlText]{
+				V: repeatField{K: map[string]any{"a": []any{1, "b"}}},
+				U: "k: {'a': [1, 'b']} # c",
+			},
+			want:     "k:\n  a:\n  - 1\n  - b\n",
+			textOnly: true,
+		},
+		"longer sequence": {
+			value: repeatPair[repeatField, repeatField]{V: repeatField{K: []int{1}}, U: repeatField{K: []int64{1, 2}}},
+			err:   differs("k"),
+		},
+		"longer mapping": {
+			value: repeatPair[repeatField, repeatField]{
+				V: repeatField{K: map[string]int{"a": 1}},
+				U: repeatField{K: map[string]int64{"a": 1, "b": 2}},
+			},
+			err: differs("k"),
+		},
+		"shorter mapping": {
+			value: repeatPair[repeatField, repeatField]{
+				V: repeatField{K: map[string]int{"a": 1, "b": 2}},
+				U: repeatField{K: map[string]int64{"a": 1}},
+			},
+			err: differs("k"),
+		},
+		"flow option on two types": {
+			value: repeatPair[repeatFlow[[]int], repeatFlow[[]int64]]{
+				V: repeatFlow[[]int]{K: []int{1}},
+				U: repeatFlow[[]int64]{K: []int64{1}},
+			},
+			want: "k: [1]\n",
+		},
+		// The entry that the mapping leaves out does not write its anchor.
+		"anchor option on the repeated entry": {
+			value: repeatPair[map[string]any, repeatOption]{
+				V: map[string]any{"k": map[string]any{"a": map[string]int{"w": 1}}},
+				U: anchorOption,
+			},
+			want:     "k:\n  a:\n    w: 1\n",
+			textOnly: true,
+		},
+		// The pointer of u encodes in full beside the marshaler, and its entry
+		// stands in for a merge, so the entry of v replaces it.
+		"pointer in full after another field": {
+			value:    copied,
+			want:     "p: &x\n  w: 2\nc:\n  w: 1\n  z: 1\n",
+			textOnly: true,
+		},
+		"inline field of a pointer in full": {
+			value:    nested,
+			want:     "p: &x\n  w: 2\nc:\n  w: 1\n  z: 1\n",
+			textOnly: true,
+		},
+		// The pointer of v encodes in full beside the marshaler, and its key
+		// gives way to that of u.
+		"number key beside a string key of a pointer in full": {
+			value: func() any {
+				m := &map[string]int{"1": 1}
+
+				return struct {
+					M *map[string]int `yaml:"m,anchor=x"`
+					C struct {
+						V *map[string]int `yaml:",inline"`
+						U map[int]int     `yaml:",inline"`
+						T yamlText        `yaml:",inline"`
+					} `yaml:"c"`
+				}{M: m, C: struct {
+					V *map[string]int `yaml:",inline"`
+					U map[int]int     `yaml:",inline"`
+					T yamlText        `yaml:",inline"`
+				}{V: m, U: map[int]int{1: 1}, T: "2: 2"}}
+			}(),
+			want:     "m: &x\n  \"1\": 1\nc:\n  1: 1\n  2: 2\n",
+			textOnly: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.MarshalWithOptions(tc.value, tc.opts...)
 			if tc.err != "" {
 				require.EqualError(t, err, tc.err)
 

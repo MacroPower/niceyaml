@@ -86,6 +86,12 @@ type replacedKeys struct {
 	copied copiedKeys
 	// The merge key of the mapping, which the fields of outer share.
 	merge *mergeKey
+	// The entries that inline fields wrote into the mapping, which the
+	// fields of outer share.
+	written writtenEntries
+	// Reports whether the encoder checked each entry of the field against
+	// written. It does not check the YAML of a marshaler.
+	checked bool
 }
 
 // mergeKey is the "<<" key of the mapping of a struct. A decode refuses a
@@ -129,6 +135,102 @@ func (m *mergeKey) set(key ast.MapKeyNode, ref anchorRef) error {
 	return nil
 }
 
+// writtenEntry is an entry that an inline field wrote into the mapping of a
+// struct.
+type writtenEntry struct {
+	// The inline field that wrote the entry.
+	field *replacedKeys
+	key   ast.MapKeyNode
+	// The value of the entry, or the zero value for the YAML of a marshaler.
+	value reflect.Value
+	// The node of the value, without the anchor that the option of its field
+	// or of its map entry puts on it.
+	node ast.Node
+}
+
+// writtenEntries holds the entries that the inline fields of a struct wrote
+// into its mapping. A decode refuses a second entry of one key. The map does
+// not hold the entries of a pointer in full, because dropCopiedEntries removes
+// each repeated one or returns an error for it.
+type writtenEntries map[entryKey]writtenEntry
+
+// earlier returns the entry of key that another inline field wrote into the
+// mapping ahead of the field of r.
+func (r *replacedKeys) earlier(key ast.MapKeyNode) (writtenEntry, bool) {
+	if r == nil || r.isInCopy() {
+		return writtenEntry{}, false
+	}
+	entry, exists := r.written[newEntryKey(key)]
+	return entry, exists && entry.field != r
+}
+
+// record adds the entry of key to the entries of the mapping.
+func (r *replacedKeys) record(key ast.MapKeyNode, value reflect.Value, node ast.Node) {
+	if r == nil || r.isInCopy() {
+		return
+	}
+	id := newEntryKey(key)
+	if _, exists := r.written[id]; !exists {
+		r.written[id] = writtenEntry{field: r, key: key, value: value, node: node}
+	}
+}
+
+// isInCopy reports whether the encoder writes the pointer of the field of r,
+// or of an inline field around it, in full.
+func (r *replacedKeys) isInCopy() bool {
+	for ; r != nil; r = r.outer {
+		if r.isCopy {
+			return true
+		}
+	}
+	return false
+}
+
+// errTwoEntries returns the error for two inline fields that write different
+// entries for key into one mapping.
+func errTwoEntries(key ast.MapKeyNode) error {
+	return fmt.Errorf("inline fields put two different entries for the key %q into one mapping", newEntryKey(key).text)
+}
+
+// repeatsEntry reports whether an earlier inline field wrote the entry of key
+// and v, an entry of the inline field of replaced, into the mapping. The
+// encoder then leaves out the entry, because a decode reads the first one into
+// both fields. repeatsEntry returns an error when the first entry of the key
+// differs, because no mapping holds both.
+//
+// Two equal Go values of one type write one value, also when an anchor in the
+// first makes the second an alias. For any other two values, repeatsEntry
+// compares the YAML of v with that of the first entry, as sameNode does. The
+// encode of that YAML does not write an anchor or record one, because the YAML
+// does not reach the document.
+func (e *Encoder) repeatsEntry(ctx context.Context, replaced *replacedKeys, key ast.MapKeyNode, v reflect.Value, column int) (bool, error) {
+	first, exists := replaced.earlier(key)
+	if !exists {
+		return false, nil
+	}
+	if !sameNode(first.key, key) {
+		return false, errTwoEntries(key)
+	}
+	if !equalValues(first.value, v) {
+		ve := *e
+		ve.noAnchors, ve.enableSmartAnchor = true, false
+		node, err := ve.encodeValue(ctx, v, column)
+		if err != nil {
+			return false, err
+		}
+		if !sameNode(first.node, node) {
+			return false, errTwoEntries(key)
+		}
+	}
+	return true, nil
+}
+
+// equalValues reports whether a and b hold deeply equal values of one type.
+func equalValues(a, b reflect.Value) bool {
+	return a.IsValid() && b.IsValid() && a.CanInterface() && b.CanInterface() &&
+		reflect.DeepEqual(a.Interface(), b.Interface())
+}
+
 // copiedKeys holds the keys of the entries that a pointer in full wrote into
 // the mapping of a struct. Each key maps to the anchor of the inline field
 // that holds the entry, or to nil when the field does not have one.
@@ -137,9 +239,9 @@ type copiedKeys map[ast.MapKeyNode]*inlineAnchor
 // replace reports whether r holds key, and it records that the encoder
 // leaves out the entry of the key.
 func (r *replacedKeys) replace(key ast.MapKeyNode) bool {
-	name := key.GetToken().Value
-	for ; r != nil; r = r.outer {
-		if r.fieldMap.isIncludedRenderName(name) {
+	id := newEntryKey(key)
+	for ; r != nil && id.isScalar; r = r.outer {
+		if r.fieldMap.isIncludedRenderName(id.text) {
 			r.found = true
 			return true
 		}
@@ -148,10 +250,14 @@ func (r *replacedKeys) replace(key ast.MapKeyNode) bool {
 }
 
 // takeReplaced returns the keys to leave out of the mapping that e starts,
-// and it clears them for the values inside the mapping.
+// and it clears them for the values inside the mapping. The caller checks each
+// entry of the mapping with repeatsEntry.
 func (e *Encoder) takeReplaced() *replacedKeys {
 	replaced := e.replaced
 	e.replaced = nil
+	if replaced != nil {
+		replaced.checked = true
+	}
 	return replaced
 }
 
@@ -861,10 +967,17 @@ func (e *Encoder) encodeMapSlice(ctx context.Context, value MapSlice, column int
 		if replaced.replace(keyNode) {
 			continue
 		}
+		itemValue := reflect.ValueOf(item.Value)
+		if repeated, err := e.repeatsEntry(ctx, replaced, keyNode, itemValue, column); err != nil {
+			return nil, err
+		} else if repeated {
+			continue
+		}
 		encoded, err := e.encodeMapItemValue(ctx, keyNode, item, column)
 		if err != nil {
 			return nil, err
 		}
+		replaced.record(keyNode, itemValue, encoded.Value)
 		node.Values = append(node.Values, encoded)
 	}
 	return node, nil
@@ -967,6 +1080,11 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 		if replaced.replace(keyNode) {
 			continue
 		}
+		if repeated, err := e.repeatsEntry(ctx, replaced, keyNode, v, column); err != nil {
+			return nil, err
+		} else if repeated {
+			continue
+		}
 		encoded, err := e.encodeValue(ctx, v, column)
 		if err != nil {
 			return nil, err
@@ -977,6 +1095,7 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 		if e.isTagAndMapNode(encoded) {
 			encoded.AddColumn(e.indentNum)
 		}
+		replaced.record(keyNode, v, encoded)
 		keyText := fmt.Sprint(key)
 		vRef := e.toPointer(v)
 
@@ -1501,47 +1620,39 @@ func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool) bool {
 // dropCopiedEntries removes from node each entry of copied whose key another
 // entry repeats. The entries of copied stand in for a merge of an alias, and
 // a key of the mapping overrides a merged one. When only entries of copied
-// share a key, it keeps the first of them. It keeps a merge key beside a
-// quoted "<<" key of a marshaler's YAML, because that key is a string.
-func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) {
+// share a key, it keeps the first of them. It returns an error in place of the
+// removal of a merge key that a string key "<<" repeats.
+func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) error {
 	if len(copied) == 0 {
-		return
+		return nil
 	}
 	// The keys that a later entry of copied must not repeat.
-	own := make(map[string]struct{})
+	own := make(map[entryKey]struct{})
 	for _, entry := range node.Values {
 		if _, exists := copied[entry.Key]; !exists {
-			own[keyText(entry.Key)] = struct{}{}
+			own[newEntryKey(entry.Key)] = struct{}{}
 		}
 	}
 	values := make([]*ast.MappingValueNode, 0, len(node.Values))
 	for _, entry := range node.Values {
 		anchor, isCopied := copied[entry.Key]
-		if isCopied && !entry.Key.IsMergeKey() {
-			text := keyText(entry.Key)
-			if _, exists := own[text]; exists {
+		if isCopied {
+			key := newEntryKey(entry.Key)
+			if _, exists := own[key]; exists {
+				if entry.Key.IsMergeKey() {
+					return errTwoEntries(entry.Key)
+				}
 				if anchor != nil {
 					anchor.replaced = true
 				}
 				continue
 			}
-			own[text] = struct{}{}
+			own[key] = struct{}{}
 		}
 		values = append(values, entry)
 	}
 	node.Values = values
-}
-
-// keyText returns the text that tells key from the other keys of its
-// mapping. The first token of a key that is not a plain scalar holds only
-// an indicator, such as the "*" of an alias.
-func keyText(key ast.MapKeyNode) string {
-	switch key.(type) {
-	case *ast.AliasNode, *ast.AnchorNode, *ast.MappingKeyNode, *ast.TagNode:
-		return key.String()
-	default:
-		return key.GetToken().Value
-	}
+	return nil
 }
 
 // checkAliasName returns an error when the alias option of the field sf names
@@ -1569,8 +1680,9 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 	autoInlineRef := e.anchorNameToRef[autoInlineAnchorName]
 	e.forgetInlineAnchorNames(value, fieldMap)
 	merge := &mergeKey{}
+	var written writtenEntries
 	if replaced != nil {
-		merge = replaced.merge
+		merge, written = replaced.merge, replaced.written
 	}
 	var autoAnchor, namedAnchor *inlineAnchor
 	copied := make(copiedKeys)
@@ -1588,6 +1700,13 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		if !sf.IsInline && replaced.replace(key) {
 			continue
 		}
+		if !sf.IsInline {
+			if repeated, err := e.repeatsEntry(ctx, replaced, key, fieldValue, column); err != nil {
+				return nil, err
+			} else if repeated {
+				continue
+			}
+		}
 		ve := e
 		if !e.isFlowStyle && sf.IsFlow {
 			ve = &Encoder{}
@@ -1596,7 +1715,17 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		}
 		var fieldReplaced *replacedKeys
 		if sf.IsInline {
-			fieldReplaced = &replacedKeys{value: value, fieldMap: fieldMap, field: sf, outer: replaced, merge: merge}
+			if written == nil {
+				written = make(writtenEntries)
+			}
+			fieldReplaced = &replacedKeys{
+				value:    value,
+				fieldMap: fieldMap,
+				field:    sf,
+				outer:    replaced,
+				merge:    merge,
+				written:  written,
+			}
 			inline := *ve
 			inline.replaced = fieldReplaced
 			ve = &inline
@@ -1632,6 +1761,9 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		if e.isMapNode(encoded) {
 			encoded.AddColumn(e.indentNum)
 		}
+		if !sf.IsInline {
+			replaced.record(key, fieldValue, encoded)
+		}
 		switch {
 		case encoded.Type() == ast.AliasType:
 			if sf.AliasName != "" {
@@ -1654,6 +1786,11 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				if err := merge.set(key, ref); err != nil {
 					return nil, err
 				}
+				if _, exists := fieldReplaced.earlier(key); exists {
+					// a string key takes the name of the merge key.
+					return nil, errTwoEntries(key)
+				}
+				fieldReplaced.record(key, reflect.Value{}, encoded)
 			}
 		case sf.AnchorName != "" && !sf.IsInline:
 			anchorNode, err := e.encodeAnchor(sf.AnchorName, encoded, fieldValue, column)
@@ -1701,6 +1838,16 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				}
 				mapKey.AddColumn(-e.indentNum)
 				mapValue.AddColumn(-e.indentNum)
+				if !fieldReplaced.checked {
+					if first, exists := fieldReplaced.earlier(mapKey); !exists {
+						fieldReplaced.record(mapKey, reflect.Value{}, mapValue)
+					} else if sameNode(first.key, mapKey) && sameNode(first.node, mapValue) {
+						// the mapping holds the same entry.
+						continue
+					} else {
+						return nil, errTwoEntries(mapKey)
+					}
+				}
 				node.Values = append(node.Values, ast.MappingValue(nil, mapKey, mapValue))
 				if _, isCopied := fieldReplaced.copied[mapKey]; isCopied || fieldReplaced.isCopy {
 					copied[mapKey] = fieldAnchor
@@ -1722,7 +1869,9 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		}
 		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
 	}
-	dropCopiedEntries(node, copied)
+	if err := dropCopiedEntries(node, copied); err != nil {
+		return nil, err
+	}
 	if replaced != nil {
 		replaced.copied = copied
 	}

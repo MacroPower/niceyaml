@@ -103,11 +103,37 @@
 // encoder compares the name x with the anchor of the pointer also when the
 // field leaves the merge key to another field.
 //
+// The diffs make the encoder write an entry that two inline fields share once,
+// because a decode refuses a second entry of one key and reads the first one
+// into both fields. The encode fails when the two entries of the key differ.
+// Two entries are equal when their Go values are deeply equal, or when their
+// nodes hold the same YAML without an anchor or an alias. The layout of the
+// YAML, such as its quotes and its flow style, does not count. So the encode
+// can also fail for two values of different types that a decode reads as one
+// value, such as the int 1 and the float 1.0.
+//
+// The entries that a merge of an alias reads do not make the encode fail,
+// because a key of the mapping overrides a merged one. The entries of a
+// pointer in full stand in for a merge, so they do not make the encode fail
+// either. The mapping keeps the entry of the other field, or the first of two
+// entries of pointers in full. The encode still fails when a string key "<<"
+// would replace the merge key of a pointer in full.
+//
+// The encoder compares the keys of a mapping as the duplicate-key check of
+// internal/yamlparse does, so a quoted key, a tagged key, and an anchored key
+// can equal a plain one. That check does not follow an alias, and it reads the
+// sequence [a] and the string "[a]" as two keys. A decode into a map gives the
+// keys of such a pair one name and refuses the second, and the encoder still
+// writes both. The entry.go file, which sync.sh does not write, holds the
+// comparisons.
+//
 // The diffs make the encoder skip each entry of an inline field whose key
 // another field of the struct replaces. Go-yaml's encoder encodes the entry
 // before it drops it, so a later pointer can encode as an alias of an anchor
-// that the text does not hold. The diffs also make the encoder encode the
-// key of a map entry before the value, in the order of the text.
+// that the text does not hold. Go-yaml's encoder also writes such an entry
+// when the name of the field needs quotes, as "@type" does. The diffs also
+// make the encoder encode the key of a map entry before the value, in the
+// order of the text.
 //
 // The tests of this package hold a case for each difference from go-yaml's
 // encoder.

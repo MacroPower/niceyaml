@@ -908,6 +908,20 @@ func newDocEncoder(c config) *docEncoder {
 // in full leaves out each key that another field of the struct has, also
 // when Encode omits that field.
 //
+// Two fields of a struct tagged `yaml:",inline"` can hold the same key. When
+// both hold the same value, Encode writes the entry once, and a decode reads
+// it into both fields. When the values differ, Encode returns an error that
+// names the key. Encode compares two values of different types by the YAML that
+// it writes for them, so the int 1 and the float 1.0 differ. Two such values
+// also differ when that YAML holds an anchor or an alias.
+//
+// Encode does not compare the entries of a pointer that an anchor holds,
+// whether it writes the pointer as a merge of an alias or in full. An entry of
+// the other field then replaces the entry of the pointer, so a decode reads
+// the value of the other field into both. A field tagged
+// `yaml:",inline,alias"` still reads its own value, because a decode reads the
+// field only from the merge.
+//
 // A mapping holds one "<<" key, so Encode writes the pointer of one inline
 // field of a struct as a merge of an alias, as in "<<: *x". It writes the
 // pointer of each later inline field in full. When two pointers in full hold
