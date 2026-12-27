@@ -36786,6 +36786,137 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.T) {
+	t.Parallel()
+
+	// The token of the rejection lies inside a collection key or in the value
+	// of one. The error binds at the alias of the document that led the
+	// decoder to the token, although the document reads another anchor too.
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	type config[T any] struct {
+		I T   `yaml:"i"`
+		J any `yaml:"j"`
+	}
+
+	type anchored struct {
+		E any             `yaml:"e"`
+		J any             `yaml:"j"`
+		K map[point]int   `yaml:"k"`
+		L []map[point]int `yaml:"l"`
+	}
+
+	const (
+		wrong = "expected integer, got string"
+		other = "y: &y 1"
+		z     = "z: &z foo"
+		below = "w: &w {? {a: 1} : *z}"
+		named = "x: &x {b: *z}"
+	)
+
+	ints := decodeAs[config[map[point]int]]()
+	layers := decodeAs[config[map[point]map[string]int]]()
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		references []string
+		input      string
+		want       string
+	}{
+		"alias inside the key": {
+			decode:     ints,
+			references: []string{z, "x: &x", "  ? {a: *z}", "  : 1", other},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"merge key inside the key": {
+			decode:     ints,
+			references: []string{"z: &z {a: foo}", "x: &x", "  ? <<: *z", "  : 1", other},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"value of the key": {
+			decode:     ints,
+			references: []string{"x: &x", "  ? {a: 1}", "  : foo", other},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"value of the key that a merge key brings in": {
+			decode:     ints,
+			references: []string{"x: &x", "  i:", "    ? {a: 1}", "    : foo", other},
+			input:      stringtest.LinesLF("j: *y", "<<: *x"),
+			want:       "2:5: $.i: " + wrong,
+		},
+		// The anchor w at j holds the token too, below a collection key of
+		// its own.
+		"alias below a collection key of the document": {
+			decode:     layers,
+			references: []string{z, below, named},
+			input:      stringtest.LinesLF("j: *w", "i:", "  ? {a: 1}", "  : *x"),
+			want:       "4:5: " + wrong,
+		},
+		"alias to the token below a collection key of the document": {
+			decode:     layers,
+			references: []string{z, below, named},
+			input:      stringtest.LinesLF("j: *w", "i:", "  ? {a: 1}", "  : {b: *z}"),
+			want:       "4:9: " + wrong,
+		},
+		"elements of a merged value that an entry of the document overrides": {
+			decode:     decodeAs[map[string][]int](),
+			references: []string{z, below, "x: &x", "  i: [*z, *z, *z, *z]"},
+			input:      stringtest.LinesLF("i: [1]", "<<: *x", "j: *w"),
+			want: stringtest.JoinLF(
+				"4 problems",
+				"2:5: "+wrong,
+				"2:5: "+wrong,
+				"2:5: "+wrong,
+				"2:5: "+wrong,
+			),
+		},
+		"anchor of the document that no alias reads": {
+			decode:     decodeAs[anchored](),
+			references: []string{z, below},
+			input:      stringtest.LinesLF("e: &e {q: *w}", "k: {? {a: 1} : *z}"),
+			want:       "2:16: " + wrong,
+		},
+		"anchor of the document that another key reads": {
+			decode:     decodeAs[anchored](),
+			references: []string{z, below},
+			input:      stringtest.LinesLF("e: &e {q: *w}", "j: *e", "k: {? {a: 1} : *z}"),
+			want:       "3:16: " + wrong,
+		},
+		"element of a sequence beside an anchor of the document": {
+			decode:     decodeAs[anchored](),
+			references: []string{z, below},
+			input:      stringtest.LinesLF("e: &e {q: *w}", "l: [{? {a: 1} : *z}]"),
+			want:       "2:17: " + wrong,
+		},
+		"anchor inside an anchor of the document": {
+			decode:     decodeAs[anchored](),
+			references: []string{z, below},
+			input:      stringtest.LinesLF("e: &e", "  - *w", "  - &f {? {a: 1} : *z}", "k: *f", "j: *w"),
+			want:       "3:20: " + wrong,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(stringtest.LinesLF(tc.references...))),
+			))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
 func TestDocument_Decode_UnmarshalerError_BlockScalarKey(t *testing.T) {
 	t.Parallel()
 
