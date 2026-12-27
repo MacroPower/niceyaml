@@ -2111,12 +2111,18 @@
 // below holds a value or writes a null under its key. A layer above the
 // lowest one thus sets a null with `proxy:`, and only there.
 //
-// Two keys are one key when a path selects them by the same name, as
-// [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName] gives it. The keys
-// 80 and "80" thus merge, but 80 and 0x50 stay apart. The merged document
-// spells a key as the highest layer that holds a value under it does. A
-// key that is a sequence or a mapping does not have a name, and the merge
-// fails with [ErrUnnamedKey].
+// Two keys are one key when a path selects them in the merged document by
+// the same name, as [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName]
+// gives it. The keys 80 and "80" thus merge, but 80 and 0x50 stay apart.
+// The merged document spells a key as the highest layer that holds a value
+// under it does. A key that is a sequence or a mapping does not have a
+// name, and the merge fails with [ErrUnnamedKey].
+//
+// A tag on an alias can convert the key, and the key then takes the name
+// of the converted value. So when x anchors 0x10, the key `!!str *x`
+// merges with "16" and not with "0x10". A path in the merged document
+// selects it by 16, and a path in the file of the layer selects it by
+// 0x10. An error and [Node.Origin] each give the path in that file.
 //
 // The merged Source stands for one layer, which is the layer that
 // [MergeAs] names or else the lowest layer. It holds the merged value as
@@ -2125,6 +2131,14 @@
 // does not keep any other comment. Each scalar keeps the spelling of its
 // layer, such as 0x10 or 1.50, except that a block scalar or a string of
 // several lines becomes one double-quoted line.
+//
+// A tag on an alias of a scalar reads the value of the anchor, and the
+// merged document reads the same value. When the tag reads the spelling of
+// the scalar as another value, the merged text holds the value in quotes.
+// So `a: !!str *x` becomes `a: !!str "16"` when x anchors 0x10. An alias
+// under a tag that does not convert scalars, such as `!t *x`, reads as the
+// alias alone. The merged text leaves out such a tag where the tag turns
+// the scalar into a string.
 //
 // The merged text leaves out the %TAG directives of that preamble, because
 // they do not govern the tags of the other layers. Each tag whose handle a

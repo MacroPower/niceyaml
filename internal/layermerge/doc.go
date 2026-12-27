@@ -15,7 +15,8 @@
 // names the layer that an error at it binds in, which prefers a layer
 // whose errors report positions. [Value.Find] finds the value at a path. A
 // sequence that several layers append to holds an element at another index
-// than the layer of the element does. [Value.LayerPath] gives a path as
-// one layer holds it, and [Value.Element] finds the element that a path
+// than the layer of the element does. A layer can also name a key
+// otherwise than the merged document does. [Value.LayerPath] gives a path
+// as one layer holds it, and [Value.Element] finds the element that a path
 // goes through. [Text] writes the merged value as YAML.
 package layermerge

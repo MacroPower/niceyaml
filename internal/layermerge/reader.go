@@ -14,6 +14,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/reftable"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
@@ -43,6 +44,11 @@ var errNoScalarText = errors.New("node has no text to merge")
 // The parser gives each "!!" tag under a "%TAG !!" directive with a custom
 // prefix that directive, and such a tag reads in its verbatim form too.
 // Every other tag keeps its text.
+//
+// A tag on an alias of a scalar reads the value of the anchor, but a tag on
+// the scalar itself reads its text. So after "x: &x 0x10", the value of
+// "!!str *x" takes the text `!!str "16"` and not "!!str 0x10".
+// [Reader.respell] gives that text.
 //
 // The read counts the text that [Text] writes for the content that each
 // alias of the layer copies, against Budget. An alias at the place of a
@@ -76,6 +82,12 @@ type Reader struct {
 	// References holds the anchors of the reference documents of the
 	// layer, or nil when the layer does not have any.
 	References *reftable.Table
+	// The node that each alias that the read followed reads.
+	followed map[*ast.AliasNode]ast.Node
+	// The results of [Reader.respell], by the outermost tag.
+	respelled map[*ast.TagNode]respelling
+	// The decoder of [Reader.decode], or nil before its first call.
+	dec *yamldecode.Decoder
 	// Resolver resolves the aliases and the key names of the layer.
 	Resolver *paths.Resolver
 	// The outermost alias of the layer whose content the read copies, or
@@ -164,20 +176,18 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 		}
 
 		// A decode reads a written null under "!!str" by its text, so the
-		// value is a string, which replaces what lies below it. A "!!str"
-		// tag on an alias of a written null reads as the tag over a null
-		// that the document leaves out. That null is "" in a scalar and a
-		// null in a collection. So the value stays such a null, and keeps
-		// what lies below it.
+		// value is a string, which replaces what lies below it.
 		if tag.str && v.kind == kindNull && v.written {
-			if tag.aliased {
-				v.written = false
-			} else {
-				v.kind = kindScalar
-			}
+			v.kind = kindScalar
 		}
 
 		v.tag = tag.text
+
+		// Nil content is an alias inside its own anchor, which reads as
+		// null. The tag stands alone there.
+		if tag.aliased > 0 && content != nil {
+			r.retag(v, tag)
+		}
 
 		if tag.alias != nil {
 			return r.spend(v, start)
@@ -187,6 +197,37 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 	})
 
 	return v, err
+}
+
+// retag gives v, the content of an alias under tag, the tag and the text
+// that [Reader.respell] finds. It does not change a mapping or a sequence,
+// because every tag that a layer can hold there reads as the collection.
+//
+// A tag on an alias of a null reads as the tag over a null that the
+// document leaves out. For "!!str", that null is "" in a scalar and a null
+// in a collection. So v remains a null, which keeps the value below it. The
+// tags on the way can also give a value with content, as when "!!str" reads
+// the empty bytes of "!!binary" as "[]". Then v becomes a scalar.
+func (r *Reader) retag(v *Value, tag takenTag) {
+	if v.kind != kindNull && v.kind != kindScalar {
+		return
+	}
+
+	null := v.kind == kindNull
+
+	s, ok := r.respell(tag, v.text, null)
+	if !ok {
+		return
+	}
+
+	v.tag, v.text = s.tag, s.text
+
+	if null {
+		v.written = s.text != ""
+		if !s.holdsNull() {
+			v.kind = kindScalar
+		}
+	}
 }
 
 // enterCopy notes that the read copies the content of alias, and returns
@@ -271,11 +312,14 @@ type takenTag struct {
 	// The text of the tag, as [Reader.tagText] gives it, or empty when
 	// follow does not take a tag.
 	text string
-	// Whether the tag is the "!!str" tag of the YAML core schema.
+	// The tag and each tag that follow passed after it, outermost first.
+	tags []*ast.TagNode
+	// The count of the tags that lie on an alias, or above a tag that does.
+	// They come first in tags.
+	aliased int
+	// Whether follow passed the "!!str" tag of the YAML core schema and no
+	// alias after it. A written null then reads by its text.
 	str bool
-	// Whether follow passed an alias after it took a "!!str" tag, with no
-	// "!!str" tag after that alias.
-	aliased bool
 }
 
 // follow calls visit with the content behind the anchors, aliases, tags,
@@ -285,10 +329,8 @@ type takenTag struct {
 // way stays open while visit runs. An alias inside its own anchor gives
 // nil content.
 //
-// After follow holds a "!!str" tag, it reports each alias that it passes
-// after that tag, as [takenTag] describes. A "!!str" tag that it passes
-// after that alias clears the report. The anchor then holds a string of
-// its own, as in "n: &n !!str null\nk: !!str *n".
+// Follow also records in the followed map the node that each alias on the
+// way reads, for [Reader.decode].
 func (r *Reader) follow(
 	node ast.Node, ref bool, outer takenTag, visit func(content ast.Node, tag takenTag, ref bool) error,
 ) error {
@@ -321,7 +363,17 @@ func (r *Reader) follow(
 			return err
 		}
 
-		outer.aliased = outer.str
+		if r.followed == nil {
+			r.followed = map[*ast.AliasNode]ast.Node{}
+		}
+
+		// The decoder takes the value of an anchor for an alias of it.
+		r.followed[n] = anchor
+		if a, ok := anchor.(*ast.AnchorNode); ok {
+			r.followed[n] = a.Value
+		}
+
+		outer.aliased, outer.str = len(outer.tags), false
 		if outer.alias == nil {
 			outer.alias = n
 		}
@@ -329,13 +381,13 @@ func (r *Reader) follow(
 		return r.follow(anchor, inRef, outer, visit)
 
 	case *ast.TagNode:
-		str := stringTag(n)
+		if outer.text == "" && !tagsNoValue(n) {
+			outer.text = r.tagText(n)
+		}
 
-		switch {
-		case outer.text == "" && !tagsNoValue(n):
-			outer = takenTag{text: r.tagText(n), str: str, alias: outer.alias}
-		case str:
-			outer.aliased = false
+		if outer.text != "" {
+			outer.tags = append(outer.tags, n)
+			outer.str = outer.str || stringTag(n)
 		}
 
 		return r.follow(n.Value, ref, outer, visit)
@@ -534,13 +586,15 @@ func (*Reader) invalid(err error, node ast.Node, ref bool) error {
 
 // flatEntry is an entry of a mapping as [Reader.flatten] finds it. It
 // holds the key and the value, and whether they lie in a reference
-// document. It also holds the alias of the `<<` merge key that brought the
-// entry into the mapping, or nil.
+// document. It also holds the name that a path in the layer selects the
+// key by, and the alias of the `<<` merge key that brought the entry into
+// the mapping, or nil.
 type flatEntry struct {
-	key   ast.Node
-	value ast.Node
-	merge *ast.AliasNode
-	ref   bool
+	key       ast.Node
+	value     ast.Node
+	merge     *ast.AliasNode
+	layerName string
+	ref       bool
 }
 
 // mapping fills v with the entries of a mapping: its own entries and the
@@ -565,7 +619,13 @@ func (r *Reader) mapping(v *Value, entries []*ast.MappingValueNode, ref bool) er
 		}
 
 		v.names[name] = len(v.entries)
-		v.entries = append(v.entries, &mapEntry{name: name, key: key, value: value})
+		merged := &mapEntry{name: name, key: key, value: value}
+
+		if entry.layerName != name {
+			merged.layerNames = map[int]string{r.Layer: entry.layerName}
+		}
+
+		v.entries = append(v.entries, merged)
 	}
 
 	return nil
@@ -627,14 +687,15 @@ func (f *flattened) set(name string, entry flatEntry, own bool) {
 	f.kept[name] = entry
 }
 
-// flatten fills f with each entry of entries under its key name, in
-// document order. It adds the entries of each `<<` merge key at the place
-// where that key stands. The decoder reads the merge keys in the order of
-// YAML's merge spec. An entry of the mapping wins over every merge key,
-// and the later of two such entries wins. An earlier merge key wins over a
-// later one, and so does an earlier source of one merge key. So f holds
-// the entry that the decoder keeps, as [paths.Resolver.Entry] finds it. It
-// returns an error for a key without a name.
+// flatten fills f with each entry of entries under the name of its key in
+// the merged document, as [Reader.keyName] gives it, in document order. It
+// adds the entries of each `<<` merge key at the place where that key
+// stands. The decoder reads the merge keys in the order of YAML's merge
+// spec. An entry of the mapping wins over every merge key, and the later
+// of two such entries wins. An earlier merge key wins over a later one,
+// and so does an earlier source of one merge key. So f holds the entry
+// that the decoder keeps. Flatten returns an error for a key without a
+// name.
 func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool) error {
 	for _, entry := range entries {
 		if entry == nil {
@@ -650,12 +711,17 @@ func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool
 			continue
 		}
 
-		name, ok := r.Resolver.KeyName(entry.Key)
+		layerName, ok := r.Resolver.KeyName(entry.Key)
 		if !ok {
 			return r.invalid(r.UnnamedKey, entry.Key, ref)
 		}
 
-		f.set(name, flatEntry{key: entry.Key, value: entry.Value, ref: ref}, true)
+		name, err := r.keyName(entry.Key, layerName, ref)
+		if err != nil {
+			return err
+		}
+
+		f.set(name, flatEntry{key: entry.Key, value: entry.Value, layerName: layerName, ref: ref}, true)
 	}
 
 	return nil
@@ -731,17 +797,7 @@ func (r *Reader) key(key ast.Node, ref bool) (string, error) {
 			return r.invalid(r.UnnamedKey, key, ref)
 		}
 
-		// A "!!str" tag over a null that the document leaves out, or on an
-		// alias of a written null, reads "". A block key cannot write the
-		// tag alone, so the key writes that empty string.
-		if tag.str && unwrittenNull(content, tag) {
-			scalar = `""`
-		}
-
-		text = scalar
-		if tag.text != "" {
-			text = tag.text + " " + scalar
-		}
+		text = r.spellKey(content, scalar, tag).String()
 
 		if tag.alias != nil {
 			start := r.enterCopy(tag.alias)
@@ -756,11 +812,61 @@ func (r *Reader) key(key ast.Node, ref bool) (string, error) {
 	return text, err
 }
 
-// unwrittenNull reports whether content, which [Reader.follow] passes with
-// tag, reads as a null that the document leaves out under that tag. That
-// holds for an implicit null, and for a written null behind an alias after
-// the tag, as [takenTag] describes.
-func unwrittenNull(content ast.Node, tag takenTag) bool {
+// keyName returns the name that a path selects key by in the merged
+// document, where layerName is the name that a path in the layer selects
+// it by. The two differ for a key that the merged document writes as a
+// converted value in quotes. So after "x: &x 0x10", the name of "!!str *x"
+// is "16", and its layerName is "0x10".
+func (r *Reader) keyName(key ast.Node, layerName string, ref bool) (string, error) {
+	name := layerName
+
+	err := r.follow(key, ref, takenTag{}, func(content ast.Node, tag takenTag, _ bool) error {
+		// A key without a tag keeps its text.
+		if tag.text == "" {
+			return nil
+		}
+
+		scalar, ok := scalarText(content)
+		if !ok {
+			return r.invalid(r.UnnamedKey, key, ref)
+		}
+
+		if s := r.spellKey(content, scalar, tag); s.quoted {
+			name = s.unquoted
+		}
+
+		return nil
+	})
+
+	return name, err
+}
+
+// spellKey returns the text of a key, where [Reader.follow] passes content
+// with tag, and scalar is the text that [scalarText] gives content.
+func (r *Reader) spellKey(content ast.Node, scalar string, tag takenTag) spelling {
+	s := spelling{tag: tag.text, text: scalar}
+
+	// A "!!str" tag over a null that the document leaves out reads "". A
+	// block key cannot write the tag alone, so the key writes that empty
+	// string.
+	if tag.str && unwrittenNull(content) {
+		s.text, s.quoted = `""`, true
+	}
+
+	if tag.aliased > 0 {
+		if respelled, ok := r.respell(tag, s.text, false); ok {
+			respelled.quoted = respelled.quoted || (s.quoted && respelled.text == s.text)
+
+			return respelled
+		}
+	}
+
+	return s
+}
+
+// unwrittenNull reports whether content is a null that the document leaves
+// out.
+func unwrittenNull(content ast.Node) bool {
 	null, ok := content.(*ast.NullNode)
 	if !ok {
 		return false
@@ -768,7 +874,7 @@ func unwrittenNull(content ast.Node, tag takenTag) bool {
 
 	tk := null.GetToken()
 
-	return tag.aliased || tk == nil || tk.Type == token.ImplicitNullType
+	return tk == nil || tk.Type == token.ImplicitNullType
 }
 
 // scalarText returns the YAML text that reads as the scalar node on one

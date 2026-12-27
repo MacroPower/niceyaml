@@ -882,6 +882,343 @@ func TestNewSourceFromLayers_Decode_AliasOfTagBeforeAnchor(t *testing.T) {
 	assert.Equal(t, map[string]any{"p": "5", "q": "5", "r": uint64(1)}, got)
 }
 
+func TestNewSourceFromLayers_Decode_TaggedAliasChains(t *testing.T) {
+	t.Parallel()
+
+	// Each layer anchors one of the scalars under one of the tags. It puts
+	// an alias of it, or of an alias of it under a second tag, under a
+	// third tag. The merged document reads the entry of that alias as the
+	// layer alone reads it.
+	scalars := []string{
+		"null", "1234", `"null"`, "0x10", "1e3", "yes", "true", "hi", "aGk=", ".nan", "2001-12-14", `""`, "",
+	}
+	tags := []string{
+		"!x", "!!str", "!!null", "!!binary", "!!int", "!!float", "!!bool", "!!timestamp", "!!map",
+	}
+
+	// Returns the entry of the alias that src reads, as text, which
+	// compares two NaN as equal.
+	entry := func(t *testing.T, src *niceyaml.Source) (string, error) {
+		t.Helper()
+
+		var v map[string]any
+
+		err := src.DecodeInto(t.Context(), &v)
+
+		for _, other := range []string{"low", "n", "m"} {
+			delete(v, other)
+		}
+
+		return fmt.Sprintf("%#v", v), err //nolint:wrapcheck // The test reads the error.
+	}
+
+	check := func(t *testing.T, lower, layer string) {
+		t.Helper()
+
+		want, err := entry(t, niceyaml.NewSourceFromString(layer))
+		if err != nil {
+			// A tag of the layer refuses the value of the scalar.
+			return
+		}
+
+		merged := layerFiles(t, lower, layer)
+
+		got, err := entry(t, merged)
+		require.NoError(t, err, merged.Text())
+		assert.Equal(t, want, got, "%s\nmerged:\n%s", layer, merged.Text())
+	}
+
+	// Checks a layer whose last entry has the alias under the tag last as
+	// its key. The merged document reads it over a lower layer that lacks
+	// that key and over one that holds it. The value has its origin in the
+	// entry of the layer.
+	checkKey := func(t *testing.T, last, layer string) {
+		t.Helper()
+
+		var v map[string]any
+
+		err := niceyaml.NewSourceFromString(layer).DecodeInto(t.Context(), &v)
+		if err != nil {
+			return
+		}
+
+		check(t, "low: 1\n", layer)
+
+		merged := layerFiles(t, "low: 1\n", layer)
+
+		nodes, err := yamltest.Document(t, merged).Nodes(paths.MustParse("$.*"))
+		require.NoError(t, err)
+
+		node := nodes[len(nodes)-1]
+
+		origin, err := node.Origin()
+		require.NoError(t, err, "%s\nmerged:\n%s", layer, merged.Text())
+		assert.Equal(t, "prod.yaml", origin.Source().Name())
+
+		value, err := origin.Decode[any](t.Context())
+		require.NoError(t, err)
+		assert.EqualValues(t, 1, value, "%s\nmerged:\n%s", layer, merged.Text())
+
+		sel, ok := node.Path().Last()
+		require.True(t, ok)
+
+		if last == "!!str" {
+			assert.Contains(t, v, sel.Name, "%s\nmerged:\n%s", layer, merged.Text())
+		}
+
+		check(t, fmt.Sprintf("%q: low\n", sel.Name), layer)
+	}
+
+	for _, scalar := range scalars {
+		for _, first := range append([]string{""}, tags...) {
+			t.Run(first+" "+scalar, func(t *testing.T) {
+				t.Parallel()
+
+				anchor := fmt.Sprintf("n: &n %s %s\n", first, scalar)
+
+				// The value of the layer below. A tag on an alias of a null
+				// keeps that value, as a tag without a value does.
+				lower := "k: 5\n"
+				if scalar == "" || (scalar == "null" && (first == "" || first == "!!null" || first == "!!binary")) {
+					lower = "low: 1\n"
+				}
+
+				for _, last := range tags {
+					check(t, lower, fmt.Sprintf("%sk: %s *n\n", anchor, last))
+					checkKey(t, last, fmt.Sprintf("%s? %s *n\n: 1\n", anchor, last))
+
+					for _, second := range tags {
+						chain := fmt.Sprintf("%sm: &m %s *n\n", anchor, second)
+
+						check(t, lower, fmt.Sprintf("%sk: %s *m\n", chain, last))
+						checkKey(t, last, fmt.Sprintf("%s? %s *m\n: 1\n", chain, last))
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestNewSourceFromLayers_Decode_TaggedAliasKeys(t *testing.T) {
+	t.Parallel()
+
+	// The key of the entry under m reads as "16".
+	hex := stringtest.LinesLF("x: &x 0x10", "m:", "  !!str *x : 5")
+
+	tcs := map[string]struct {
+		// The decoded document.
+		decoded map[string]any
+		// The error that an error at each path binds as. Its path is the
+		// path that the file of the layer has for the value.
+		binds map[string]string
+		// The text of the merged document.
+		want string
+		// The documents of the layers, lowest first.
+		layers []string
+		// The paths of [niceyaml.MergeAppend].
+		at []paths.Path
+	}{
+		"a converted key takes the place of the key that it reads as": {
+			layers: []string{`m: {"16": 1}` + "\n", hex},
+			want:   stringtest.LinesLF("m:", `  !!str "16": 5`, "x: 0x10"),
+			decoded: map[string]any{
+				"m": map[string]any{"16": uint64(5)}, "x": uint64(16),
+			},
+			binds: map[string]string{
+				"$.m.16":  "prod.yaml:3:14: $.m.0x10: here",
+				"$.m.16~": "prod.yaml:3:9: $.m.0x10~: here",
+				"$.m":     "prod.yaml:2:1: $.m: here",
+			},
+		},
+		"a converted key stays apart from the key of its spelling": {
+			layers: []string{`m: {"0x10": 1}` + "\n", hex},
+			want:   stringtest.LinesLF("m:", `  "0x10": 1`, `  !!str "16": 5`, "x: 0x10"),
+			decoded: map[string]any{
+				"m": map[string]any{"0x10": uint64(1), "16": uint64(5)}, "x": uint64(16),
+			},
+			binds: map[string]string{
+				"$.m.0x10": "base.yaml:1:13: $.m.0x10: here",
+				"$.m.16":   "prod.yaml:3:14: $.m.0x10: here",
+			},
+		},
+		"a converted key stays apart from the key of its spelling in one layer": {
+			layers: []string{stringtest.LinesLF("x: &x 0x10", "m:", `  "0x10": a`, "  !!str *x : b")},
+			want:   stringtest.LinesLF("x: 0x10", "m:", `  "0x10": a`, `  !!str "16": b`),
+			decoded: map[string]any{
+				"m": map[string]any{"0x10": "a", "16": "b"}, "x": uint64(16),
+			},
+		},
+		"a scalar under a null tag gives the empty key": {
+			layers: []string{
+				`m: {"": 1, hi: 2}` + "\n",
+				stringtest.LinesLF("x: &x !!null hi", "m:", "  !!str *x : 5"),
+			},
+			want: stringtest.LinesLF("m:", `  !!str "": 5`, "  hi: 2", "x: !!null hi"),
+			decoded: map[string]any{
+				"m": map[string]any{"": uint64(5), "hi": uint64(2)}, "x": nil,
+			},
+			binds: map[string]string{"$.m.''": "prod.yaml:3:14: $.m.hi: here"},
+		},
+		"a string tag without a value gives the empty key": {
+			layers:  []string{`m: {"": 1}` + "\n", stringtest.LinesLF("m:", "  ? !!str", "  : 5")},
+			want:    stringtest.LinesLF("m:", `  !!str "": 5`),
+			decoded: map[string]any{"m": map[string]any{"": uint64(5)}},
+			binds:   map[string]string{"$.m.''": "prod.yaml:3:5: $.m.null: here"},
+		},
+		"a tag on an alias of a string tag without a value gives the empty key": {
+			layers: []string{
+				`m: {"": 1}` + "\n",
+				stringtest.LinesLF("x: &x !!str", "m:", "  ? !!binary *x", "  : 5"),
+			},
+			want:    stringtest.LinesLF("m:", `  !!binary "": 5`, "x: !!str"),
+			decoded: map[string]any{"m": map[string]any{"[]": uint64(5)}, "x": ""},
+		},
+		"binary data gives the key of its bytes": {
+			layers: []string{
+				`m: {"[104 105]": 1}` + "\n",
+				stringtest.LinesLF("x: &x !!binary aGk=", "m:", "  !!str *x : 5"),
+			},
+			want: stringtest.LinesLF("m:", `  !!str "[104 105]": 5`, "x: !!binary aGk="),
+			decoded: map[string]any{
+				"m": map[string]any{"[104 105]": uint64(5)}, "x": []byte("hi"),
+			},
+			binds: map[string]string{"$.m.'[104 105]'": "prod.yaml:3:14: $.m.aGk=: here"},
+		},
+		"a null under a converted key removes the key that it reads as": {
+			layers: []string{
+				`m: {"16": 1, "0x10": 2}` + "\n",
+				stringtest.LinesLF("x: &x 0x10", "m:", "  !!str *x : ~"),
+			},
+			want: stringtest.LinesLF("m:", `  "0x10": 2`, "x: 0x10"),
+			decoded: map[string]any{
+				"m": map[string]any{"0x10": uint64(2)}, "x": uint64(16),
+			},
+			binds: map[string]string{"$.m.16": "prod.yaml:3:14: $.m.0x10: here"},
+		},
+		"each layer names the key as its file does": {
+			layers: []string{
+				stringtest.LinesLF("m:", `  "16": {a: 1}`),
+				stringtest.LinesLF("x: &x 0x10", "m:", "  !!str *x : {b: 2}"),
+				stringtest.LinesLF("y: &y 0b10000", "m:", "  !!str *y : {c: 3}"),
+			},
+			want: stringtest.LinesLF(
+				"m:", `  !!str "16":`, "    a: 1", "    b: 2", "    c: 3", "x: 0x10", "y: 0b10000",
+			),
+			decoded: map[string]any{
+				"m": map[string]any{"16": map[string]any{"a": uint64(1), "b": uint64(2), "c": uint64(3)}},
+				"x": uint64(16),
+				"y": uint64(16),
+			},
+			binds: map[string]string{
+				"$.m.16.a": "base.yaml:2:13: $.m.16.a: here",
+				"$.m.16.b": "mid.yaml:3:18: $.m.0x10.b: here",
+				"$.m.16.c": "prod.yaml:3:18: $.m.0b10000.c: here",
+			},
+		},
+		"an entry of the mapping wins over a converted key that a merge brings in": {
+			layers: []string{
+				stringtest.LinesLF("x: &x 0x10", "b: &b {!!str *x : 5}", "m:", "  <<: *b", `  "16": 3`),
+			},
+			want: stringtest.LinesLF("x: 0x10", "b:", `  !!str "16": 5`, "m:", `  "16": 3`),
+			decoded: map[string]any{
+				"x": uint64(16),
+				"b": map[string]any{"16": uint64(5)},
+				"m": map[string]any{"16": uint64(3)},
+			},
+			binds: map[string]string{
+				"$.b.16": "base.yaml:2:19: $.b.0x10: here",
+				"$.m.16": "base.yaml:5:9: $.m.16: here",
+			},
+		},
+		"a sequence under a converted key appends": {
+			layers: []string{
+				`m: {"16": [a]}` + "\n",
+				stringtest.LinesLF("x: &x 0x10", "m:", "  !!str *x : [b]"),
+			},
+			at:   []paths.Path{paths.Doc().Child("m", "16")},
+			want: stringtest.LinesLF("m:", `  !!str "16":`, "    - a", "    - b", "x: 0x10"),
+			decoded: map[string]any{
+				"m": map[string]any{"16": []any{"a", "b"}}, "x": uint64(16),
+			},
+			binds: map[string]string{
+				"$.m.16[0]": "base.yaml:1:12: $.m.16[0]: here",
+				"$.m.16[1]": "prod.yaml:3:15: $.m.0x10[0]: here",
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			layers, err := niceyaml.NewSourceFromLayers(
+				t.Context(), layerSources(t, tc.layers...), niceyaml.MergeAppend(tc.at...),
+			)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.want, mergedText(t, layers))
+
+			got, err := layers.Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.decoded, got)
+
+			for path, want := range tc.binds {
+				err := layers.Bind(niceyaml.NewError("here", niceyaml.AtPath(paths.MustParse(path))))
+				require.EqualError(t, err, want, path)
+			}
+		})
+	}
+
+	t.Run("the origin of the value is the entry of the layer", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.Document(t, layerFiles(t, `m: {"16": 1}`+"\n", hex))
+
+		origin, err := yamltest.At(t, doc, paths.Doc().Child("m", "16")).Origin()
+		require.NoError(t, err)
+		assert.Equal(t, "prod.yaml", origin.Source().Name())
+		assert.Equal(t, "$.m.0x10", origin.Path().String())
+		assert.Equal(t, "  !!str *x : 5", origin.View().Held().Content())
+	})
+
+	t.Run("a decode error at the value binds at its entry", func(t *testing.T) {
+		t.Parallel()
+
+		var v struct {
+			M map[string][]int `yaml:"m"`
+		}
+
+		err := layerFiles(t, "low: 1\n", hex).DecodeInto(t.Context(), &v)
+		require.EqualError(t, err, "prod.yaml:3:14: $.m.0x10: expected sequence, got integer")
+	})
+
+	t.Run("a merged layer keeps the name of the key in its files", func(t *testing.T) {
+		t.Parallel()
+
+		nodes := layerNodes(t,
+			stringtest.LinesLF("m:", `  "16": 1`, `  "17": 2`),
+			stringtest.LinesLF("y: &y 0x11", "m:", "  !!str *y : 3"),
+			stringtest.LinesLF("x: &x 0x10", "y: &y 0x11", "m:", "  !!str *x : 5", "  !!str *y : ~"),
+		)
+
+		// The merged text of the upper two files does not hold 17.
+		layers := yamltest.Layers(t, nodes[0], layersDocument(t, nodes[1], nodes[2]))
+
+		assert.Equal(t,
+			stringtest.LinesLF("m:", `  !!str "16": 5`, "y: 0x11", "x: 0x10"),
+			mergedText(t, layers),
+		)
+
+		for path, want := range map[string]string{
+			"$.m.16": "prod.yaml:4:14: $.m.0x10: here",
+			"$.m.17": "prod.yaml:5:14: $.m.0x11: here",
+		} {
+			err := layers.Bind(niceyaml.NewError("here", niceyaml.AtPath(paths.MustParse(path))))
+			require.EqualError(t, err, want, path)
+		}
+	})
+}
+
 func TestNewSourceFromLayers_Decode_ReferenceAliasOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -983,6 +1320,20 @@ func TestNewSourceFromLayers_Tags(t *testing.T) {
 			refs:    []string{"%TAG !! tag:a,2000:\n---\nx: &r !!int 3\n"},
 			want:    "a: 1\nb: !<tag:a,2000:int> 3\n",
 			decoded: map[string]any{"a": uint64(1), "b": "3"},
+		},
+		"a secondary handle of another prefix on an alias": {
+			base: "a: 1\n",
+			top:  "%TAG !! tag:a,2000:\n---\nx: &x 0x10\nn: &n\nb: !!int *x\nc: !!int *n\n",
+			want: "a: 1\nx: 0x10\nn:\nb: !<tag:a,2000:int> \"16\"\nc: !<tag:a,2000:int> \"\"\n",
+			decoded: map[string]any{
+				"a": uint64(1), "x": uint64(16), "n": nil, "b": "16", "c": "",
+			},
+		},
+		"a named handle of the core prefix on an alias": {
+			base:    "a: 1\n",
+			top:     "%TAG !e! tag:yaml.org,2002:\n---\nx: &x 0x10\nb: !e!str *x\n",
+			want:    "a: 1\nx: 0x10\nb: !<tag:yaml.org,2002:str> \"16\"\n",
+			decoded: map[string]any{"a": uint64(1), "x": uint64(16), "b": "16"},
 		},
 		"a named handle in a reference document": {
 			base: "a: 1\n",

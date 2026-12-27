@@ -222,7 +222,7 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 // Each path reads from the root of the merged document, whether it starts
 // at `$` or at `@`. It holds `.name` and `.*` selectors only, where `.*`
 // matches every key of a mapping. The merge matches a path against the
-// names of the keys that merge, as
+// names of the keys in the merged document, as
 // [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName] gives them.
 //
 // For a path that holds any other selector, NewSourceFromLayers returns an
@@ -405,7 +405,8 @@ func (l *layering) home() resolvedLayer {
 // layerPath returns a `$` path of a merged document as one layer of it
 // holds that path. The layer holds the merged value at the path of its own
 // Node. It holds each element of a sequence that several layers append to
-// at the index the element has in its own file.
+// at the index the element has in its own file. It holds each key under the
+// name that a path in its own file selects the key by.
 type layerPath func(paths.Path) paths.Path
 
 // layer returns the layer that an error at path binds in, where path is a
@@ -453,8 +454,8 @@ func (l *layering) layer(doc *Node, path, through paths.Path) (resolvedLayer, la
 
 // held returns path, a `$` path of the merged document, as the layer at
 // index holds it. The layer holds the merged value at the path of its
-// Node. It holds each element of a sequence at the index that
-// [layermerge.Value.LayerPath] gives.
+// Node. It holds each element of a sequence at the index, and each key
+// under the name, that [layermerge.Value.LayerPath] gives.
 func (l *layering) held(index int, path paths.Path) paths.Path {
 	rel, _ := path.CutPrefix(paths.Doc())
 

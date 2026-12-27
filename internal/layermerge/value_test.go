@@ -356,6 +356,46 @@ func TestValue_LayerPath(t *testing.T) {
 	assert.Equal(t, 2, v.Layer)
 }
 
+func TestValue_LayerPath_ConvertedKey(t *testing.T) {
+	t.Parallel()
+
+	var (
+		key  = paths.Current().Child("m", "16")
+		list = key.Child("l")
+	)
+
+	// The layers above the lowest spell the key "16" as a tagged alias.
+	root := mergeAppending(t, layermerge.NewAppends(list),
+		stringtest.LinesLF("m:", `  "16": {l: [a]}`),
+		stringtest.LinesLF("x: &x 0x10", "m:", "  !!str *x : {l: [b]}"),
+		stringtest.LinesLF("x: &x 0b10000", "m:", "  !!str *x : {c: 1}"),
+	)
+
+	tcs := map[string]struct {
+		path  paths.Path
+		want  string
+		layer int
+	}{
+		"the layer that writes the name":      {path: key, layer: 0, want: "@.m.16"},
+		"a layer that converts the key":       {path: key, layer: 1, want: "@.m.0x10"},
+		"another layer that converts it":      {path: key, layer: 2, want: "@.m.0b10000"},
+		"the key itself":                      {path: key.Key(), layer: 1, want: "@.m.0x10~"},
+		"an element under the key":            {path: list.Index(1), layer: 1, want: "@.m.0x10.l[0]"},
+		"a value that the entry lacks":        {path: key.Child("z"), layer: 2, want: "@.m.0b10000.z"},
+		"a name that the mapping lacks":       {path: paths.Current().Child("m", "0x10"), layer: 1, want: "@.m.0x10"},
+		"the name under a recursive one":      {path: paths.Current().Recursive("16"), layer: 1, want: "@..16"},
+		"the name below a value it is not in": {path: paths.Current().Child("z", "16"), layer: 1, want: "@.z.16"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, root.LayerPath(tc.path, tc.layer).String())
+		})
+	}
+}
+
 func TestValue_Element(t *testing.T) {
 	t.Parallel()
 

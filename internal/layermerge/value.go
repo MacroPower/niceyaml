@@ -1,6 +1,7 @@
 package layermerge
 
 import (
+	"maps"
 	"slices"
 
 	"go.jacobcolvin.com/niceyaml/paths"
@@ -111,11 +112,18 @@ func (a Appends) under(name string) Appends {
 // mapEntry is an entry of a mapping in a [Value].
 type mapEntry struct {
 	value *Value
-	// The text a `.name` selector matches the key by, as
-	// [paths.Resolver.KeyName] gives it.
+	// The text that a `.name` selector matches the key by in the document
+	// of a layer, for each layer where it is not name. The map holds it by
+	// the index of the layer. After "x: &x 0x10", it is "0x10" for the key
+	// "!!str *x", and name is "16".
+	layerNames map[int]string
+	// The text that a `.name` selector matches key by in the merged
+	// document, as [paths.Resolver.KeyName] gives it. Two layers hold one
+	// key when the merged document gives their keys this one name.
 	name string
 	// The YAML text of the key, with its tag, as the layer of value spells
-	// it.
+	// it. An alias takes the text of its scalar, or the text that
+	// [Reader.respell] gives a tagged alias.
 	key string
 	// Whether a written null of a layer keeps the entry out of the merged
 	// document. Such a null removes the entry that the layers below hold,
@@ -151,10 +159,15 @@ func (e *mapEntry) merge(upper *mapEntry, appends Appends) {
 		e.value = e.value.Merge(value, appends)
 	}
 
-	// The key reads as the layer of the value spells it, so a path to the
-	// key resolves in that layer.
+	// The key takes the spelling of the layer of the value.
 	if e.value.Layer == value.Layer {
 		e.key = upper.key
+	}
+
+	if e.layerNames == nil {
+		e.layerNames = upper.layerNames
+	} else {
+		maps.Copy(e.layerNames, upper.layerNames)
 	}
 }
 
@@ -327,17 +340,23 @@ func (v *Value) Find(rel paths.Path) (*Value, bool) {
 // index holds it. A sequence that several layers append to holds each
 // element at another index than the layer of that element does. So each
 // `[n]` selector of rel that selects an element of that layer takes the
-// index the element has there. Every other selector stays as it is. The
-// result differs from rel only when rel goes through such an element.
+// index the element has there. The layer can also name a key otherwise
+// than the merged document does, as a tagged alias of a scalar. So each
+// `.name` selector of rel that selects such a key takes the name that the
+// layer gives it. LayerPath does not change any other selector.
 func (v *Value) LayerPath(rel paths.Path, layer int) paths.Path {
 	var held paths.Path
 
 	at := v
 
 	for sel := range rel.Selectors() {
+		name := at.layerName(sel, layer)
+
 		if at != nil {
 			at = at.child(sel)
 		}
+
+		sel.Name = name
 
 		if sel.Kind == paths.SelectorIndex && at != nil && at.Layer == layer {
 			sel.Index = at.index
@@ -347,6 +366,24 @@ func (v *Value) LayerPath(rel paths.Path, layer int) paths.Path {
 	}
 
 	return held
+}
+
+// layerName returns the name of sel as the layer at the given index holds
+// it. That is the name that the layer gives the entry of v that sel
+// selects, where it differs. For any other sel, and for a nil v, it is the
+// name of sel itself.
+func (v *Value) layerName(sel paths.Selector, layer int) string {
+	if v == nil || sel.Kind != paths.SelectorChild {
+		return sel.Name
+	}
+
+	if i, ok := v.names[sel.Name]; ok {
+		if name, ok := v.entries[i].layerNames[layer]; ok {
+			return name
+		}
+	}
+
+	return sel.Name
 }
 
 // Element returns the first value on rel, a path relative to v, that is an
