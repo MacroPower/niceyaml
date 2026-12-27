@@ -135,6 +135,20 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			// Go-yaml's lexer refuses the "@" as a reserved character.
 			text: stringtest.LinesLF("%FOO a @x", "---", "a: 1", "b: 2"),
 		},
+		"pipe inside a directive": {
+			// Go-yaml's lexer refuses the "|x" as the header of a block
+			// scalar.
+			text: stringtest.LinesLF("%FOO |x", "---", "a: 1", "b: 2"),
+		},
+		"ampersand at the end of a directive": {
+			// Go-yaml's lexer opens an anchor at the "&", and its parser
+			// takes the "---" as the name.
+			text: stringtest.LinesLF("%FOO &", "---", "a: 1", "b: 2"),
+		},
+		"bracket inside a directive": {
+			// Go-yaml's lexer opens a flow collection at the "[".
+			text: stringtest.LinesLF("%FOO [ a}", "---", "a: 1", "b: 2"),
+		},
 		"verbatim tag with a comma in a flow sequence": {
 			// Go-yaml's lexer ends the tag at its ",", and its parser
 			// refuses the text.

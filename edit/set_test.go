@@ -1159,6 +1159,26 @@ func TestNode_Set(t *testing.T) {
 				"edit_test.yamlMarshaler writes a block scalar in a flow collection " +
 				"at 1:7 of that YAML, which YAML does not allow",
 		},
+		"YAML marshaler that writes a percent sign in a flow sequence": {
+			// Go-yaml's parser refuses the "%" too, but YAML does not
+			// allow the text, so the problem is the marshaler's and not
+			// the engine's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[%x]\n"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a directive in a flow collection " +
+				"at 1:2 of that YAML, which YAML does not allow",
+		},
+		"YAML marshaler that writes a percent sign before a flow indicator in a flow sequence": {
+			// YAML refuses the "}" as well, but the "%" comes first.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("[%x, a}]\n"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				"edit_test.yamlMarshaler writes a directive in a flow collection " +
+				"at 1:2 of that YAML, which YAML does not allow",
+		},
 		"YAML marshaler that writes a flow indicator in the name of an anchor that go-yaml refuses": {
 			// Go-yaml's parser refuses the "]" after the name "x}", but
 			// the name already breaks YAML, so the problem is the

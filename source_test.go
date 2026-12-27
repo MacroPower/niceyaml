@@ -3807,6 +3807,12 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "%TAG !e! 'tag:x:'\n---\na: !e!x 1\n",
 			want:  []bool{true},
 		},
+		"unknown version after an unknown directive that ends with a pipe": {
+			// Go-yaml reads the %YAML directive as the text of a block
+			// scalar.
+			input: "%FOO |\n%YAML 9.9\n---\na: 1\n",
+			want:  []bool{true},
+		},
 		"empty verbatim tag": {
 			input: "a: !<> b\n",
 			want:  []bool{true},
@@ -8669,6 +8675,33 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			input: "%YAML\t9.9\n---\na: 1\n",
 			want:  []string{"f.yaml:1:7: unknown YAML version \"9.9\""},
 			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"unknown version after an unknown directive that ends with a pipe": {
+			input: "%FOO |\n%YAML 9.9\n---\na: 1\n",
+			want:  []string{"f.yaml:2:7: unknown YAML version \"9.9\""},
+			spans: []position.Span{position.NewSpan(0, 4)},
+		},
+		"version directive with a word after the version": {
+			input: "%YAML 1.2 |x\n---\na: 1\n",
+			want:  []string{"f.yaml:1:1: unexpected format YAML directive"},
+			spans: []position.Span{position.NewSpan(0, 3)},
+		},
+		"percent sign in a flow sequence": {
+			input: "[%x]\n",
+			want:  []string{"f.yaml:1:2: a flow collection cannot hold a directive"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		// The scan refuses a token after the "%" as well, but the error
+		// names the "%", which comes first.
+		"percent sign before a reserved character in a flow mapping": {
+			input: "{% @ %}\n",
+			want:  []string{"f.yaml:1:2: a flow collection cannot hold a directive"},
+			spans: []position.Span{position.NewSpan(0, 1)},
+		},
+		"percent sign before an unclosed quote in a flow mapping": {
+			input: "{% 'a %}\n",
+			want:  []string{"f.yaml:1:2: a flow collection cannot hold a directive"},
+			spans: []position.Span{position.NewSpan(0, 1)},
 		},
 		// YAML allows a named tag handle only under a %TAG directive of
 		// its document that declares it.

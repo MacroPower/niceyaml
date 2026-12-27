@@ -21,8 +21,9 @@
 // The files that niceyaml owns hold the passes that end [Tokenize]. The
 // pass in position.go counts the positions, and the pass in settle.go
 // moves whitespace to the token where niceyaml expects it. The pass in
-// misread.go refuses the tokens that the go-yaml parser misreads.
-// [FaultPlace] and [CoreTag] serve the readers of the tokens.
+// misread.go refuses the tokens that the go-yaml parser misreads, and the
+// "%" of a directive in a flow collection. [FaultPlace] and [CoreTag]
+// serve the readers of the tokens.
 //
 // # Sync
 //

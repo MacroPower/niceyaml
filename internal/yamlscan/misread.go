@@ -43,15 +43,22 @@ const nameIndicatorMessage = "the name of an anchor or an alias cannot hold a fl
 // niceyaml: upstream does not have this constant.
 const flowBlockScalarMessage = "a flow collection cannot hold a block scalar"
 
+// flowDirectiveMessage is the message of the invalid token of the "%" of a
+// directive inside a flow collection.
+// niceyaml: upstream does not have this constant.
+const flowDirectiveMessage = "a flow collection cannot hold a directive"
+
 // flowIndicators holds the flow indicators of YAML. A plain scalar inside
 // a flow collection does not hold any of them, and neither does the name
 // of an anchor or an alias.
 const flowIndicators = ",[]{}"
 
-// refuseMisreads turns each token of tks that the go-yaml parser misreads
-// into an invalid token. The token keeps its Origin and its position, and
-// its Value becomes its Origin, as in the other invalid tokens of the
-// scan. Such a token is one of these:
+// refuseMisreads turns each token of tks that YAML refuses, but that the
+// scan takes, into an invalid token. The go-yaml parser misreads each of
+// them, except the "%" of a flow collection, which it refuses itself. The
+// token keeps its Origin and its position, and its Value becomes its
+// Origin, as in the other invalid tokens of the scan. Such a token is one
+// of these:
 //
 //   - A "-" right after a tag or an anchor on its line, as in "a: !t - 1"
 //     and "a: &x - 1". YAML puts a line break between the properties of a
@@ -81,6 +88,12 @@ const flowIndicators = ",[]{}"
 //   - The header of a block scalar inside a flow collection, as in "[x,
 //     |\n  a\n]". YAML allows a block scalar only in block context. The
 //     parser reads "[x, >\n  a\n]" as ["x", "a\n"].
+//   - The "%" of a directive inside a flow collection, as in "[%x]". A
+//     flow collection does not hold a directive. The parser refuses the
+//     "%" too, but the text after it scans as content, and the scan can
+//     refuse a token there, as in "{% @ %}". A parse fails at its first
+//     invalid token, so the pass refuses the "%", which comes before the
+//     "@".
 //
 // The name of an anchor or an alias is not a plain scalar, and neither is
 // the content of a block scalar. A "---" or "..." marker closes the flow
@@ -153,6 +166,11 @@ func refuseMisreads(tks token.Tokens) {
 		case token.LiteralType, token.FoldedType:
 			if inFlow {
 				refused[i] = flowBlockScalarMessage
+			}
+
+		case token.DirectiveType:
+			if inFlow {
+				refused[i] = flowDirectiveMessage
 			}
 
 		case token.AnchorType, token.AliasType:

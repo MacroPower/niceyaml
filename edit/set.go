@@ -382,8 +382,9 @@ type payload struct {
 // them. So the entries lack a "," again. Outside every flow collection, so
 // does a line below a whole node, right of the key or the "-" that holds
 // the node, as in "a: 'b'\n c" and "a: [b]\n c". YAML does not continue a
-// whole node onto the next line. The problem names the path of the Set and
-// the marshaler, and it matches ErrValue.
+// whole node onto the next line. So does a "%" that the scanner reads as a
+// directive in a flow collection, as in "[%x]". The problem names the path
+// of the Set and the marshaler, and it matches ErrValue.
 //
 // The check parses the text as the encoder parses it, with the scanner and
 // the parser of a decode of niceyaml. So the parse of the check refuses

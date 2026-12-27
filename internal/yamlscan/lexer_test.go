@@ -66,12 +66,16 @@ const (
 	// The copy reads a "<<" that ends a plain scalar on several lines as
 	// text of the scalar, but go-yaml's lexer reads it as a merge key.
 	readMergeText reading = "plain scalar that ends in <<"
+	// The copy reads an indicator inside a directive as a rune of a word,
+	// but go-yaml's lexer reads it as in content.
+	readDirective reading = "indicator inside a directive"
 )
 
 // Readings holds each input of the corpus whose token types or values
 // differ from those of go-yaml's lexer, with the patch that makes them
 // differ.
 var readings = map[string]reading{
+	"testdata/corpus/goyaml/2121a7c2c099b713.yaml":                                readDirective,
 	"testdata/corpus/ny/00120d396df24ffe.yaml":                                    readPlainTab,
 	"testdata/corpus/ny/020e1d155680ba18.yaml":                                    readTab,
 	"testdata/corpus/ny/0a63f443bad091c2.yaml":                                    readFlow,
@@ -2162,23 +2166,23 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.CommentType, " \t# c\n"},
 			},
 		},
-		"sequence entry after a tab between the words of a directive": {
-			// The tab is separation, so it indents nothing.
+		"dash after a tab between the words of a directive": {
+			// Go-yaml reads the "-" as an entry of a block sequence.
 			input: "%FOO a\t-\n",
 			want: []tok{
 				{token.DirectiveType, "%"},
 				{token.StringType, "FOO"},
 				{token.StringType, " a"},
-				{token.SequenceEntryType, "\t-\n"},
+				{token.StringType, "\t-\n"},
 			},
 		},
-		"mapping key after a tab between the words of a directive": {
+		"question mark after a tab between the words of a directive": {
 			input: "%FOO a\t?\n",
 			want: []tok{
 				{token.DirectiveType, "%"},
 				{token.StringType, "FOO"},
 				{token.StringType, " a"},
-				{token.MappingKeyType, "\t?\n"},
+				{token.StringType, "\t?\n"},
 			},
 		},
 		"quote after a tab between the words of a directive": {
@@ -3852,8 +3856,111 @@ func TestTokenize_Patches(t *testing.T) {
 			want: []tok{
 				{token.DirectiveType, "%"},
 				{token.StringType, "FOO"},
-				{token.AnchorType, " &"},
+				{token.StringType, " &"},
 				{token.StringType, " x\n"},
+			},
+		},
+		"block scalar header with an unknown option in a directive": {
+			// Go-yaml refuses the header.
+			input: "%FOO |x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " |x\n"},
+			},
+		},
+		"folded header with an unknown option in a directive": {
+			input: "%FOO a >x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " a"},
+				{token.StringType, " >x\n"},
+			},
+		},
+		"block scalar header at the end of a directive": {
+			// Go-yaml reads the next directive as the text of a block
+			// scalar.
+			input: "%FOO |\n%TAG !e! x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " |"},
+				{token.DirectiveType, "\n%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !e!"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"ampersand at the end of a directive": {
+			input: "%FOO &\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " &\n"},
+			},
+		},
+		"asterisk at the end of a directive": {
+			input: "%FOO *\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " *\n"},
+			},
+		},
+		"ampersand before a comment after a directive": {
+			input: "%FOO & #c\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " &"},
+				{token.CommentType, " #c\n"},
+			},
+		},
+		"ampersand and a comma in a word of a directive": {
+			input: "%FOO &x,\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " &x,\n"},
+			},
+		},
+		"bracket between the words of a directive": {
+			// Go-yaml opens a flow collection at the "[".
+			input: "%FOO [ a}\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " ["},
+				{token.StringType, " a}\n"},
+			},
+		},
+		"hash after a brace in a word of a directive": {
+			input: "%FOO {#b\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " {#b\n"},
+			},
+		},
+		"percent sign after a space in a directive": {
+			// Go-yaml reads a second directive.
+			input: "%FOO %a\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " %a\n"},
+			},
+		},
+		"percent sign in a flow sequence": {
+			// A flow collection cannot hold a directive, so the copy
+			// reports the "%", and the "]" is not a rune of a word.
+			input: "[%x]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "%"},
+				{token.StringType, "x"},
+				{token.SequenceEndType, "]\n"},
 			},
 		},
 		// YAML allows a block scalar only in block context. The copy

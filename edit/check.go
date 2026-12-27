@@ -165,12 +165,12 @@ type finalParse struct {
 // lexer reads a tab after the name of an anchor or an alias into the name.
 // It holds as well where the lexer reads a tab between the words of a
 // directive into one word, as in "%TAG\t!!\ttag:x:". It holds as well
-// where the lexer opens a quoted scalar at a quote inside a directive, as
-// in "%FOO a 'x", or refuses a "@" or a "`" there. It holds as well where
-// the lexer cuts a plain scalar of a flow collection at a line, or reads a
-// key on such a line into the scalar. It holds as well where the lexer
-// reads the rest of a plain scalar as a folded block after a line that
-// opens with "-", as in "a: b\n  -c #x\n". It holds as well where the
+// where the lexer reads an indicator inside a directive as in content, as
+// in "%FOO a 'x", "%FOO @", "%FOO |x", and "%FOO &". It holds as well
+// where the lexer cuts a plain scalar of a flow collection at a line, or
+// reads a key on such a line into the scalar. It holds as well where the
+// lexer reads the rest of a plain scalar as a folded block after a line
+// that opens with "-", as in "a: b\n  -c #x\n". It holds as well where the
 // lexer drops a tab inside a plain scalar from its value. It holds as well
 // where the lexer keeps the line break above the last line of a folded
 // block, as in "a: >\n  x\n  y". That line holds one rune and ends the
@@ -276,24 +276,26 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 // tokens where it reads a tab after a tag into the tag, or a tab after the
 // name of an anchor or an alias into the name. It drops them as well where
 // it reads a tab between the words of a directive into one word, as in
-// "%TAG\t!!\ttag:x:". It opens a quoted scalar at a quote inside a
-// directive, as in "%FOO a 'x", and it refuses a "@" or a backquote there
-// as a reserved character. It cuts a plain scalar that continues on a
-// later line of a flow collection into more tokens, as in `"{a: b\n -
-// c}"`. It reads a key on such a line into the scalar, as in "{a:
-// b\n    c: d}". It reads the rest of a plain scalar as a folded block
-// after a line that opens with "-". So it keeps the spaces that end the
-// line "  -c  " of "a: b\n  -c  \n  d", and it reads the comment of "a:
-// b\n  -c #x\n" into the scalar. It drops a tab inside a plain scalar from
-// the value, as in "a: b\tc". It reads a "?" before a line break as a
-// plain scalar, as in "[?\n]" and "?\n". It keeps the line break above the
-// last line of a folded block, as in "a: >\n  x\n  y". That line holds one
-// rune and ends the text. It drops the spaces that end the last line of a
-// block scalar under the strip indicator, as in "a: |-\n  x \n". It drops
-// the spaces or tabs at the end of the text too, as in "a: |\n  x\t". It
-// reads a "..." as a document end marker when a rune other than a blank
-// follows it, as in "...x". It reads a "]" right after a tag in a flow
-// collection into the tag, and it refuses a "}" there, as in "[!t]" and
+// "%TAG\t!!\ttag:x:". It reads an indicator inside a directive as in
+// content. So it opens a quoted scalar in "%FOO a 'x", an anchor in "%FOO
+// &", and a flow collection in "%FOO [ a}". It refuses "%FOO @" and "%FOO
+// |x", and the block scalar of "%FOO |" takes the next directive. It cuts
+// a plain scalar that continues on a later line of a flow collection into
+// more tokens, as in `"{a: b\n - c}"`. It reads a key on such a line
+// into the scalar, as in "{a: b\n    c: d}". It reads the rest of a plain
+// scalar as a folded block after a line that opens with "-". So it keeps
+// the spaces that end the line "  -c  " of "a: b\n  -c  \n  d", and it
+// reads the comment of "a: b\n  -c #x\n" into the scalar. It drops a tab
+// inside a plain scalar from the value, as in "a: b\tc". It reads a "?"
+// before a line break as a plain scalar, as in "[?\n]" and "?\n". It keeps
+// the line break above the last line of a folded block, as in
+// "a: >\n  x\n  y". That line holds one rune and ends the text. It drops
+// the spaces that end the last line of a block scalar under the strip
+// indicator, as in "a: |-\n  x \n". It drops the spaces or tabs at
+// the end of the text too, as in "a: |\n  x\t". It reads a "..." as a
+// document end marker when a rune other than a blank follows it, as in
+// "...x". It reads a "]" right after a tag in a flow collection
+// into the tag, and it refuses a "}" there, as in "[!t]" and
 // "{a: !t}". It ends a verbatim tag at a "," in a flow collection, as in
 // "[!<tag:yaml.org,2002:str> x]", and go-yaml's parser refuses the scalar
 // after that ",". It reads an empty block scalar with keep chomping as

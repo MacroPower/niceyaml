@@ -97,10 +97,10 @@ func TestParse(t *testing.T) {
 			want:    []string{"%YAML 1.2", stringtest.JoinLF("---", "a: 1")},
 			comment: "# c",
 		},
-		// The parser takes the comment as the name of the anchor.
 		"a comment below a '&' without a name in a directive stays": {
-			input: stringtest.LinesLF("%FOO &", "# c", "---", "a: 1"),
-			want:  []string{"%FOO &", stringtest.JoinLF("---", "a: 1")},
+			input:   stringtest.LinesLF("%FOO &", "# c", "---", "a: 1"),
+			want:    []string{"%FOO &", stringtest.JoinLF("---", "a: 1")},
+			comment: "# c",
 		},
 		"a comment before a ',' of a flow sequence stays": {
 			input: stringtest.LinesLF("a: [1", "# c", " , 2]"),
@@ -1552,6 +1552,56 @@ func TestParse_Nameless(t *testing.T) {
 
 			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
 			assert.Equal(t, docparse.NamelessMessage, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
+func TestParse_FlowDirective(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the "%" that the failure binds at, or nil
+		// when the text parses.
+		at *position.Position
+	}{
+		"flow sequence": {
+			input: "[%x]\n",
+			at:    new(position.New(0, 1)),
+		},
+		"flow mapping": {
+			input: "{% x %}\n",
+			at:    new(position.New(0, 1)),
+		},
+		"before another invalid token": {
+			input: "[%x, a}]\n",
+			at:    new(position.New(0, 1)),
+		},
+		"directive before a flow sequence": {
+			input: "%FOO x\n---\n[a]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, docparse.FlowDirectiveMessage, syntaxErr.Message)
 			require.NotNil(t, syntaxErr.Token)
 			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
 		})

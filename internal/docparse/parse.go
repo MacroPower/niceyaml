@@ -533,6 +533,12 @@ const CommentSpaceMessage = "a comment must follow white space"
 // invalid token with this message.
 const NamelessMessage = "an anchor or an alias needs a name"
 
+// FlowDirectiveMessage is the message of the [*yaml.SyntaxError] of a "%"
+// that opens a directive inside a flow collection, as in "[%x]". A flow
+// collection does not hold a directive. [tokens.Tokenize] reports the "%"
+// as an invalid token with this message.
+const FlowDirectiveMessage = "a flow collection cannot hold a directive"
+
 var (
 	// ErrFlowPair matches the error of a key that follows a single pair in
 	// a flow sequence without a "," between them, as in "[a: b\n c: d]".

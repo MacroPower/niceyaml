@@ -26,7 +26,10 @@
 // an alias, or a block scalar header above. The error of such a run
 // matches a sentinel, such as [ErrTagSequence]. The "-" after an explicit
 // key fails with [FlowIndentMessage], and the "&" or the "*" without a
-// name fails with [NamelessMessage]. Neither message has a sentinel.
+// name fails with [NamelessMessage]. The "%" of a directive in a flow
+// collection, as in "[%x]", is an invalid token too, although the parser
+// refuses it itself. It fails with [FlowDirectiveMessage]. None of these
+// messages has a sentinel.
 //
 // [Parse] avoids the faults of the parser. It cuts the stream into runs
 // that each parse on their own, and drops the comments that make the

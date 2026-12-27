@@ -18053,6 +18053,70 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "%FOO & x\n---\na: 1\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"unknown directive with a literal header and an unknown option": {
+			// Go-yaml refuses the header.
+			input: "%FOO |x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a folded header and an unknown option": {
+			input: "%FOO a >x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive that ends with an ampersand": {
+			// Go-yaml reads the "---" as the name of the anchor.
+			input: "%FOO &\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive that ends with an asterisk": {
+			input: "%FOO *\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive that ends with a word and an asterisk": {
+			input: "%FOO a *\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with an ampersand before a comment": {
+			input: "%FOO & #c\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with an ampersand and a word": {
+			input: "%FOO &x y\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with an ampersand and a comma in a word": {
+			input: "%FOO &x,\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with an asterisk and a brace in a word": {
+			input: "%FOO *x}\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with an asterisk and a merge key text in a word": {
+			input: "%FOO *a,<<: x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a bracket before a brace": {
+			input: "%FOO [ a}\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a bracket before a dash": {
+			input: "%FOO [- x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"unknown directive with a brace before a hash": {
+			input: "%FOO {#b\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
+		"tag directive after an unknown directive that ends with a pipe": {
+			// Go-yaml reads the %TAG directive as the text of a block
+			// scalar, so it reads the integer 3.
+			input: "%FOO |\n%TAG !! tag:example.com,2000:\n---\na: !!int \"3\"\n",
+			want:  map[string]any{"a": "3"},
+		},
+		"named tag handle after an unknown directive that ends with a pipe": {
+			input: "%FOO |\n%TAG !e! tag:yaml.org,2002:\n---\na: !e!str 1\n",
+			want:  map[string]any{"a": "1"},
+		},
 		// A block scalar header right of the column of the key, "?", or
 		// "-" that holds it passes the indent of its node.
 		"literal scalar header right of a nested key above a key": {

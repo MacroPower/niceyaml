@@ -109,11 +109,14 @@ import (
 //     "%TAG\t!!\ttag:x:" as a %TAG directive and refuses "%YAML\t9.9" as
 //     an unknown version. yaml.Unmarshal ignores both as unknown
 //     directives, and it refuses "%TAG !e!\ttag:x:".
-//   - A quote, a "@", or a "`" inside a directive is a rune of a word,
-//     because YAML reads each word of a directive as a run of ns-char. So
-//     a decode reads "%FOO a 'x" followed by "---" as YAML does.
-//     yaml.Unmarshal opens a quoted scalar at the quote and refuses the
-//     "---" inside it, and it refuses "%FOO a @x" as a reserved character.
+//   - An indicator inside a directive, such as a quote, a "@", a "|", a
+//     "&", or a "[", is a rune of a word. YAML reads each word of a
+//     directive as a run of ns-char, but the lexer reads the indicator as
+//     in content. So yaml.Unmarshal refuses "%FOO a 'x", "%FOO a @x", "%FOO
+//     |x", and "%FOO &" before a "---", and a decode ignores each of these
+//     directives. In "%FOO |" the lexer opens a block scalar, which takes
+//     the directive on the next line as its text. So a decode applies a
+//     %TAG directive there, and yaml.Unmarshal ignores it.
 //   - Spaces and tabs after a tag, or after the name of an anchor or an
 //     alias, separate it from a key after them. The lexer refuses a key or
 //     a ":" after a space and a tab there as a tab used as indentation. So
@@ -301,6 +304,9 @@ import (
 //     scalar is an invalid token, because YAML allows a block scalar only
 //     in block context. The go-yaml parser reads "[x, >\n  a\n]" as ["x",
 //     "a\n"].
+//   - Inside a flow collection, the "%" of a directive is an invalid
+//     token, because a flow collection does not hold a directive. The
+//     go-yaml parser refuses the "%" of "[%x]" too.
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the text, as it folds the line break above
 //     any other line. The lexer keeps that line break. So it reads "a:
