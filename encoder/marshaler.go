@@ -73,7 +73,9 @@ func (m Marshaler) applyTo(o *marshaler.Options) {
 // encoder writes the value that fn returns as text and places that text as
 // it places the YAML that a marshaler returns, as [Encoder.Encode]
 // describes. A value of type T or *T from fn fails the encode, because the
-// encoder writes such a value through fn again, without end.
+// encoder writes such a value through fn again, without end. So does a
+// value of fn that contains the pointer, the map, or the slice that fn
+// got, and functions that return values for each other without end.
 //
 // The encoder writes each value of fn as text and parses that text again.
 // A value of fn that holds further values of functions thus goes through

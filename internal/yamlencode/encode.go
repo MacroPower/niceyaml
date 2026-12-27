@@ -63,6 +63,8 @@ type Encoder struct {
 	// The keys to leave out of the mapping that the encoder writes next, or
 	// nil. The mapping holds the entries of an inline field.
 	replaced *replacedKeys
+	// The values that the encoder is inside.
+	open *openValues
 }
 
 // replacedKeys holds the keys that replace the entries of an inline field,
@@ -297,6 +299,7 @@ func NewEncoder(w io.Writer, opts ...EncodeOption) *Encoder {
 		anchorNameMap:      make(map[string]struct{}),
 		anchorNameToRef:    make(map[string]anchorRef),
 		aliasRefToName:     make(map[anchorRef]string),
+		open:               &openValues{},
 	}
 }
 
@@ -679,7 +682,21 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 		// of that type.
 		return e.encodeValue(ctx, v.Elem(), column)
 	}
-	if e.canEncodeByMarshaler(v) {
+	content, marshals := v, e.canEncodeByMarshaler(v)
+	if marshals && v.Kind() == reflect.Interface {
+		// the marshaler is a method of the value inside the interface.
+		content = v.Elem()
+	}
+	opened, ok := e.open.enter(content)
+	if !ok {
+		return nil, fmt.Errorf("%w through a %s", ErrSelfReference, content.Type())
+	}
+	defer e.open.leave(opened)
+	if marshals {
+		if err := e.open.enterMarshaler(content.Type()); err != nil {
+			return nil, err
+		}
+		defer e.open.leaveMarshaler()
 		node, err := e.encodeByMarshaler(ctx, v, column)
 		if err != nil {
 			return nil, err
@@ -785,9 +802,14 @@ func (e *Encoder) encodeAlias(ref anchorRef, column int) ast.Node {
 
 // anchoredPointer returns the pointer that encodeValue reaches first in v
 // and that an anchor held. It reports false when v does not lead to such a
-// pointer before a marshaler or a value of another kind.
+// pointer before a marshaler, a value of another kind, or a pointer that leads
+// back to itself.
 func (e *Encoder) anchoredPointer(v reflect.Value) (anchorRef, bool) {
+	var open openValues
 	for !e.isInvalidValue(v) && !e.canEncodeByMarshaler(v) {
+		if _, ok := open.enter(v); !ok {
+			return anchorRef{}, false
+		}
 		switch v.Kind() {
 		case reflect.Ptr:
 			ref := newAnchorRef(v)
@@ -1051,23 +1073,27 @@ func (e *Encoder) encodeMapKey(ctx context.Context, key any, column int) (ast.Ma
 func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
 	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
 	replaced := e.takeReplaced()
-	type entry struct{ k, v reflect.Value }
+	type entry struct {
+		k, v reflect.Value
+		// The text that the entries sort by.
+		text string
+	}
 	entries := make([]entry, 0, value.Len())
 	for iter := value.MapRange(); iter.Next(); {
-		entries = append(entries, entry{iter.Key(), iter.Value()})
+		entries = append(entries, entry{iter.Key(), iter.Value(), sortText("%v", iter.Key().Interface())})
 	}
 	sort.Slice(entries, func(i, j int) bool {
-		ki, kj := entries[i].k.Interface(), entries[j].k.Interface()
-		if a, b := fmt.Sprint(ki), fmt.Sprint(kj); a != b {
+		if a, b := entries[i].text, entries[j].text; a != b {
 			return a < b
 		}
+		ki, kj := entries[i].k.Interface(), entries[j].k.Interface()
 		if a, b := fmt.Sprintf("%T", ki), fmt.Sprintf("%T", kj); a != b {
 			return a < b
 		}
-		if a, b := fmt.Sprintf("%#v", ki), fmt.Sprintf("%#v", kj); a != b {
+		if a, b := sortText("%#v", ki), sortText("%#v", kj); a != b {
 			return a < b
 		}
-		return fmt.Sprintf("%#v", entries[i].v.Interface()) < fmt.Sprintf("%#v", entries[j].v.Interface())
+		return sortText("%#v", entries[i].v.Interface()) < sortText("%#v", entries[j].v.Interface())
 	})
 	for _, ent := range entries {
 		key, v := ent.k.Interface(), ent.v
@@ -1096,7 +1122,7 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 			encoded.AddColumn(e.indentNum)
 		}
 		replaced.record(keyNode, v, encoded)
-		keyText := fmt.Sprint(key)
+		keyText := ent.text
 		vRef := e.toPointer(v)
 
 		// during the second encoding, an anchor is assigned if it is found to be used by an alias.
@@ -1454,7 +1480,7 @@ func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 	if r.merge.key == nil {
 		need = mergeUnneeded
 		for o := r; o != nil; o = o.outer {
-			need = max(need, e.fieldsNeedMergeKey(o.value, o.fieldMap, o.field.FieldName))
+			need = max(need, e.fieldsNeedMergeKey(o.value, o.fieldMap, o.field.FieldName, &openValues{}))
 		}
 	}
 	if need == mergeUnneeded {
@@ -1469,7 +1495,7 @@ func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 	}
 	// a pointer whose text in full reads another value keeps its alias, also
 	// when another field needs the merge key.
-	return !e.copyNeedsAlias(reflect.Indirect(v), need == mergePossible)
+	return !e.copyNeedsAlias(reflect.Indirect(v), need == mergePossible, &openValues{})
 }
 
 // needsMergeKey returns how much v, the value of the inline field sf, needs
@@ -1478,21 +1504,22 @@ func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 // encoder omits the field. An inline struct needs the key as much as its
 // inline fields do. An inline pointer needs the key when an alias reads it
 // back and its text in full does not leave the key to another field or reads
-// another value.
-func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value) mergeNeed {
+// another value. The open values are the pointers around v. The fields of a
+// pointer among them do not count again.
+func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value, open *openValues) mergeNeed {
 	isOmitted := e.isOmittedField(sf, v)
 	switch {
 	case sf.IsAutoAlias && (isOmitted || e.isInvalidValue(v)):
 		return mergePossible
 	case sf.IsAutoAlias:
-		if _, exists := e.mergedPointer(v); exists {
+		if _, exists := e.mergedPointer(v, &openValues{}); exists {
 			return mergeNeeded
 		}
 		return mergePossible
 	case isOmitted:
 		return mergeUnneeded
 	}
-	if ref, anchored := e.anchoredPointer(v); anchored && e.aliasReadsBack(ref) && e.copyNeedsAlias(v, true) {
+	if ref, anchored := e.anchoredPointer(v); anchored && e.aliasReadsBack(ref) && e.copyNeedsAlias(v, true, &openValues{}) {
 		return mergeNeeded
 	}
 	for !e.isInvalidValue(v) {
@@ -1501,12 +1528,17 @@ func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value) mergeNeed {
 		}
 		switch v.Kind() {
 		case reflect.Ptr, reflect.Interface:
+			opened, ok := open.enter(v)
+			if !ok {
+				return mergeUnneeded
+			}
+			defer open.leave(opened)
 			v = v.Elem()
 			continue
 		case reflect.Struct:
 			// encodeStruct returns the error of a type without a field map.
 			if fieldMap, err := structFieldMap(v.Type()); err == nil {
-				return e.fieldsNeedMergeKey(v, fieldMap, "")
+				return e.fieldsNeedMergeKey(v, fieldMap, "", open)
 			}
 		}
 		break
@@ -1515,12 +1547,13 @@ func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value) mergeNeed {
 }
 
 // fieldsNeedMergeKey returns the highest result of needsMergeKey for the
-// inline fields of the struct value other than the one named except.
-func (e *Encoder) fieldsNeedMergeKey(value reflect.Value, fieldMap StructFieldMap, except string) mergeNeed {
+// inline fields of the struct value other than the one named except. The open
+// values are the pointers around the struct.
+func (e *Encoder) fieldsNeedMergeKey(value reflect.Value, fieldMap StructFieldMap, except string, open *openValues) mergeNeed {
 	need := mergeUnneeded
 	for name, sf := range fieldMap {
 		if sf.IsInline && name != except {
-			need = max(need, e.needsMergeKey(sf, value.FieldByName(name)))
+			need = max(need, e.needsMergeKey(sf, value.FieldByName(name), open))
 		}
 	}
 	return need
@@ -1528,8 +1561,9 @@ func (e *Encoder) fieldsNeedMergeKey(value reflect.Value, fieldMap StructFieldMa
 
 // mergedPointer returns the anchored pointer that v, the value of an inline
 // alias field, merges into the mapping. The pointer is v itself, or the value
-// of an inline field of the struct that v leads to, at any inline depth.
-func (e *Encoder) mergedPointer(v reflect.Value) (anchorRef, bool) {
+// of an inline field of the struct that v leads to, at any inline depth. The
+// open values are the pointers around v, whose fields it does not search again.
+func (e *Encoder) mergedPointer(v reflect.Value, open *openValues) (anchorRef, bool) {
 	if ref, anchored := e.anchoredPointer(v); anchored {
 		return ref, true
 	}
@@ -1537,6 +1571,11 @@ func (e *Encoder) mergedPointer(v reflect.Value) (anchorRef, bool) {
 		if e.isInvalidValue(v) || e.canEncodeByMarshaler(v) {
 			return anchorRef{}, false
 		}
+		opened, ok := open.enter(v)
+		if !ok {
+			return anchorRef{}, false
+		}
+		defer open.leave(opened)
 		v = v.Elem()
 	}
 	if v.Kind() != reflect.Struct || e.canEncodeByMarshaler(v) {
@@ -1551,7 +1590,7 @@ func (e *Encoder) mergedPointer(v reflect.Value) (anchorRef, bool) {
 		if !sf.IsInline || e.isOmittedField(sf, v.Field(i)) {
 			continue
 		}
-		if ref, exists := e.mergedPointer(v.Field(i)); exists {
+		if ref, exists := e.mergedPointer(v.Field(i), open); exists {
 			return ref, true
 		}
 	}
@@ -1564,11 +1603,17 @@ func (e *Encoder) mergedPointer(v reflect.Value) (anchorRef, bool) {
 // after a later anchor of the same name. When isInline reports that v writes
 // its entries into the mapping of a struct, the merge also takes the merge
 // key of that mapping, so the text in full does not leave the key to another
-// field.
-func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool) bool {
+// field. The open values are the pointers, the maps, and the slices around v,
+// which it does not search again.
+func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool, open *openValues) bool {
 	if e.isInvalidValue(v) || e.canEncodeByMarshaler(v) {
 		return false
 	}
+	opened, ok := open.enter(v)
+	if !ok {
+		return false
+	}
+	defer open.leave(opened)
 	switch v.Kind() {
 	case reflect.Ptr, reflect.Slice, reflect.Map:
 		if !isInline && e.aliasReadsBack(newAnchorRef(v)) {
@@ -1578,16 +1623,16 @@ func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool) bool {
 	}
 	switch v.Kind() {
 	case reflect.Ptr, reflect.Interface:
-		return e.copyNeedsAlias(v.Elem(), isInline)
+		return e.copyNeedsAlias(v.Elem(), isInline, open)
 	case reflect.Slice, reflect.Array:
 		for i := 0; i < v.Len(); i++ {
-			if e.copyNeedsAlias(v.Index(i), false) {
+			if e.copyNeedsAlias(v.Index(i), false, open) {
 				return true
 			}
 		}
 	case reflect.Map:
 		for iter := v.MapRange(); iter.Next(); {
-			if e.copyNeedsAlias(iter.Key(), false) || e.copyNeedsAlias(iter.Value(), false) {
+			if e.copyNeedsAlias(iter.Key(), false, open) || e.copyNeedsAlias(iter.Value(), false, open) {
 				return true
 			}
 		}
@@ -1602,14 +1647,14 @@ func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool) bool {
 				continue
 			}
 			if sf.IsInline && sf.IsAutoAlias {
-				if ref, exists := e.mergedPointer(fieldValue); exists {
+				if ref, exists := e.mergedPointer(fieldValue, &openValues{}); exists {
 					if isInline || !e.aliasReadsBack(ref) {
 						return true
 					}
 					continue
 				}
 			}
-			if e.copyNeedsAlias(fieldValue, isInline && sf.IsInline) {
+			if e.copyNeedsAlias(fieldValue, isInline && sf.IsInline, open) {
 				return true
 			}
 		}

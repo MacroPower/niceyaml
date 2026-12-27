@@ -103,6 +103,16 @@
 // encoder compares the name x with the anchor of the pointer also when the
 // field leaves the merge key to another field.
 //
+// The diffs make the encoder refuse a value that contains itself with an error
+// that matches [ErrSelfReference]. Go-yaml's encoder overflows the stack on
+// such a value, and the runtime then ends the process. The encoder records each
+// pointer, map, and slice that it is inside, and it limits how deep the values
+// of marshalers nest. An encoder that runs inside a marshaler of another one
+// shares the record through [ShareOpenValues]. The searches for the merge key of
+// a mapping stop at such a value too. The encoder sorts a map key or a map
+// value that fmt prints without end by its type. The open.go file, which
+// sync.sh does not write, holds the record.
+//
 // The diffs make the encoder write an entry that two inline fields share once,
 // because a decode refuses a second entry of one key and reads the first one
 // into both fields. The encode fails when the two entries of the key differ.

@@ -306,8 +306,7 @@ var (
 	// The reason of a value that go-yaml's encoder cannot write so that
 	// go-yaml reads it back. Such a value fails its Set with [ErrEngine].
 	errEncoder = errors.New("go-yaml's encoder")
-	// The problem of a value that holds itself, which go-yaml's encoder
-	// writes without end.
+	// The problem of a value that holds itself, which does not have an end.
 	errSelfReference = errors.New("it refers to itself")
 	// The reason of a value with a scalar whose text go-yaml's decoder
 	// reads as a value of another kind. It is also the reason of a value
@@ -389,18 +388,18 @@ type valueCheck struct {
 // value that the encoder decodes from that JSON, as it reads the value of
 // a MarshalYAML method.
 //
-// A value that holds itself through a map, a slice, or a pointer returns
-// errSelfReference. Go-yaml's encoder writes the value of each reference
-// again at each place. Such a value thus has no end, and the encoder
-// overflows the stack. Each reference counts as its type, its address, and
-// its length, so a slice is the same reference as a slice of the same
-// elements. Two places can hold one reference without a cycle. A value
-// whose marshaler returns a value that holds it returns errSelfReference
-// too. So does a marshaler that returns a value equal to one that a
-// marshaler on the way marshals, as [reflect.DeepEqual] compares them. A
-// chain of marshalers longer than maxMarshalers, in which each marshaler
-// returns the value that the next marshals, returns a problem that names
-// the type of the first and the limit.
+// A value that holds itself through a map, a slice, or a pointer
+// returns errSelfReference. Go-yaml's encoder writes the value of each
+// reference again at each place, so the text of such a value has no
+// end. Each reference counts as its type, its address, and its length,
+// so a slice is the same reference as a slice of the same elements. Two
+// places can hold one reference without a cycle. A value whose
+// marshaler returns a value that holds it returns errSelfReference too.
+// So does a marshaler that returns a value equal to one that a
+// marshaler on the way marshals, as [reflect.DeepEqual] compares them.
+// A chain of marshalers longer than maxMarshalers, in which each
+// marshaler returns the value that the next marshals, returns a problem
+// that names the type of the first and the limit.
 //
 // The YAML that a marshaler writes, as MarshalYAML of
 // [yaml.BytesMarshaler] does, must be a value of YAML that the encoder

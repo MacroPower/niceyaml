@@ -24,6 +24,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
@@ -3823,6 +3824,12 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode, encoder.ErrNoNode},
 			msg:   "value encodes to no YAML node",
 		},
+		"pointer to itself": {
+			input: selfLink(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *encoder_test.selfLinked",
+			wraps: yamlencode.ErrSelfReference,
+		},
 		"value go-yaml cannot encode": {
 			input: make(chan int),
 			errs:  []error{encoder.ErrEncode},
@@ -5380,6 +5387,19 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			assert.Nil(t, got)
 		})
 	}
+}
+
+// selfLinked is a struct that can point to itself.
+type selfLinked struct {
+	Next *selfLinked `yaml:"next,anchor=x"`
+}
+
+// selfLink returns a selfLinked that points to itself.
+func selfLink() *selfLinked {
+	l := &selfLinked{}
+	l.Next = l
+
+	return l
 }
 
 // ctxMarshaler returns the error of its context from its MarshalYAML

@@ -36,6 +36,7 @@ var (
 	//     MarshalJSON method returns, or a function of [CustomMarshaler].
 	//     That error stays in the chain.
 	//   - A value that encodes to no YAML node, which [ErrNoNode] labels.
+	//   - A value that contains itself, as [Encoder.Encode] describes.
 	//   - A string that is not UTF-8, as a value or as a key.
 	//   - A marshaler's YAML of more than one document that holds a node,
 	//     or with a directive.
@@ -653,6 +654,11 @@ func newDocEncoder(c config) *docEncoder {
 	// function of the options for a type of node thus replaces the
 	// marshaler of the encoder.
 	d.opts = append(c.yamlOptions(), astMarshalers()...)
+
+	// The encoder of marshalText runs inside the encoder of the document, so
+	// the two find a value that contains itself through the function of a
+	// type.
+	d.opts = append(d.opts, yamlencode.ShareOpenValues())
 	d.opts = append(d.opts, c.marshalers.YAMLOptions(d.marshalText)...)
 
 	return d
@@ -893,6 +899,16 @@ func newDocEncoder(c config) *docEncoder {
 // edited document. Encode also takes a mapping with two keys that a decode
 // reads as one, such as the int 1 and the string "1" of a map[any]any. The
 // Source that reads the document decides whether it allows such keys.
+//
+// Encode returns an error for a value that contains itself through a
+// pointer, a map, or a slice, or through the value that a marshaler
+// returns. A struct whose field points to the struct is one, also when the
+// field has the anchor option. A decode reads an alias inside its own
+// anchor as null, so such an alias does not read back as the value. An
+// encode nests at most 10,000 marshalers, each inside the value that
+// another returns, so a marshaler that returns an equal value each time
+// fails too. A marshaler that calls [Marshal] starts an encode of its own,
+// so Encode does not find a value that contains itself through that call.
 //
 // Encode writes a later use of a pointer in a struct field with the anchor
 // option, such as `yaml:"a,anchor=x"`, as an alias of the anchor. It does so

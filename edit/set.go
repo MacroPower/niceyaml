@@ -318,13 +318,12 @@ type payload struct {
 // encoder for the node of each key of a map of v alone, under the same
 // marshalers. Each method or function of a key thus runs once more. A
 // value that holds itself through a map, a slice, or a pointer fails the
-// Set before the encoder runs, because the encoder writes such a value
-// without end. So does a value whose marshaler returns a value that holds
-// it, or a value equal to one that a marshaler on the way marshals. A
-// chain of MarshalYAML methods and marshaler functions, in which each
-// returns the value that the next marshals, holds at most 1,000
-// marshalers. A longer chain fails the Set too, and its message names the
-// type of the first. A value of a type that go-yaml's encoder does not
+// Set. So does a value whose marshaler returns a value that holds it, or
+// a value equal to one that a marshaler on the way marshals. A chain of
+// MarshalYAML methods and marshaler functions, in which each returns the
+// value that the next marshals, holds at most 1,000 marshalers. A longer
+// chain fails the Set too, and its message names the type of the first.
+// A value of a type that go-yaml's encoder does not
 // encode, such as a channel or a function, fails the Set too. So does a
 // value that holds one. Each of these problems matches [ErrValue]. The
 // problem of a marshaler that fails keeps the error of the marshaler. So

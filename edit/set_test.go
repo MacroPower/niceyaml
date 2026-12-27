@@ -808,8 +808,8 @@ func TestNode_Set(t *testing.T) {
 			want:   "a: {b: 1, x: \"2001-12-14T21:59:43.1Z\"}\n",
 		},
 		"map that holds itself": {
-			// Go-yaml's encoder would write the map without end, so the
-			// Set fails before the encoder runs.
+			// The text of the map has no end, so the Set fails before the
+			// encoder runs.
 			before: stringtest.LinesLF("a: 1", "b: x # c"),
 			path:   paths.Doc().Child("b"),
 			value:  selfMap(),
@@ -833,6 +833,14 @@ func TestNode_Set(t *testing.T) {
 			value:  selfStruct(),
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: it refers to itself",
 		},
+		"map with a key that holds itself": {
+			// The check asks the encoder for the node of the key, and the
+			// encoder refuses the key.
+			before: stringtest.LinesLF("a: 1", "b: x # c"),
+			path:   paths.Doc().Child("b"),
+			value:  map[*link]int{selfStruct(): 1},
+			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: it refers to itself",
+		},
 		"new value that holds itself": {
 			before: "a: {k: 1}\n",
 			path:   paths.MustParse("$.a.z.y"),
@@ -841,7 +849,7 @@ func TestNode_Set(t *testing.T) {
 		},
 		"marshaler that returns a map that holds itself": {
 			// The check calls the marshaler and reads the map that it
-			// returns, which go-yaml's encoder would write without end.
+			// returns, whose text has no end.
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			path:   paths.Doc().Child("b"),
 			value:  valueMarshaler{selfMap()},

@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
@@ -107,6 +108,16 @@ func TestCustomMarshaler(t *testing.T) {
 		return len(s), nil
 	})
 
+	links := encoder.CustomMarshaler(func(_ context.Context, l selfLinked) (any, error) {
+		return map[string]any{"next": l.Next}, nil
+	})
+	hopOfNote := encoder.CustomMarshaler(func(_ context.Context, n note) (any, error) {
+		return []any{hop{name: n.text}}, nil
+	})
+	noteOfHop := encoder.CustomMarshaler(func(_ context.Context, h hop) (any, error) {
+		return note{text: h.name}, nil
+	})
+
 	tcs := map[string]struct {
 		input any
 		want  string
@@ -119,6 +130,24 @@ func TestCustomMarshaler(t *testing.T) {
 			input: route{Net: tenNet, Via: &tenNet},
 			opts:  []encoder.Option{encoder.WithMarshalers(cidr)},
 			want:  "net: 10.0.0.0/8\nvia: 10.0.0.0/8\ngate: null\n",
+		},
+		"a pointer at two depths": {
+			input: &selfLinked{Next: &selfLinked{}},
+			opts:  []encoder.Option{encoder.WithMarshalers(links)},
+			want:  "next:\n  next: null\n",
+		},
+		"a pointer to itself": {
+			input: selfLink(),
+			opts:  []encoder.Option{encoder.WithMarshalers(links)},
+			err:   yamlencode.ErrSelfReference,
+			msg:   "value does not encode: value contains itself through a *encoder_test.selfLinked",
+		},
+		"functions that return values for each other": {
+			input: note{text: "a"},
+			opts:  []encoder.Option{encoder.WithMarshalers(hopOfNote, noteOfHop)},
+			err:   yamlencode.ErrSelfReference,
+			msg: "value does not encode: value contains itself: " +
+				"the marshaler of encoder_test.note is inside the values of 10000 other marshalers",
 		},
 		"without the marshaler": {
 			input: tenNet,

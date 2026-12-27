@@ -1761,7 +1761,7 @@ type expansionWalker struct {
 // maxMarshalerDepth is the most calls of MarshalYAML methods that
 // [expansionWalker.walkTyped] nests, one inside the value that another
 // returns. A method that returns a new value of its own type each time
-// never ends the walk or the encode without such a bound.
+// never ends the walk without such a bound.
 const maxMarshalerDepth = 1000
 
 // sharedKey names a map, slice, or byte slice by type, address, and
