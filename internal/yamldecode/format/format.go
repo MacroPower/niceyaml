@@ -2649,11 +2649,11 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
 		head := f.formatCommentGroup(n.Comment)
 		defer f.markKey(explicit, before, head)()
-		key, after, inline := f.formatNullKeyWithColon(n, explicit, above)
+		key, after := f.formatNullKeyWithColon(n, explicit, above)
 		value := f.formatAfterColon(after, n.Value)
-		if null, ok := n.Value.(*ast.NullNode); ok && !inline && !hasColon(n) && isImplicitNull(null) {
+		if null, ok := n.Value.(*ast.NullNode); ok && after == "" && !hasColon(n) && isImplicitNull(null) {
 			// The parser copies the comment of the key onto the null.
-			value = after + f.origin(null.Token)
+			value = f.origin(null.Token)
 		}
 		if (customStringNull(explicit.Value) || f.directiveNull(explicit.Value)) && isImplicitNull(n.Value) &&
 			strings.TrimSpace(value) == "" && f.inFlowSequence(explicit.Start) {
@@ -3707,13 +3707,16 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // In a flow collection, a key without a colon can end its line with a
 // line comment. Unless the text of the key ends with a tag, the colon then
 // stays on the line of the key, and formatNullKeyWithColon returns the
-// comment as the text after the colon. It reports true for such a key,
-// and the caller writes the null value before the comment.
+// comment as the text after the colon. The caller writes the null value
+// before that comment. A comment can also stand before the last tag or
+// anchor of the key, as in "[? &x # c\n  !t # d\n  ]". That comment then
+// ends the line of the key, and the line comment follows the null after
+// the colon on the next line, as in "? &x null # c\n  : null # d".
 func (f *Formatter) formatNullKeyWithColon(
 	n *ast.MappingValueNode,
 	key *ast.MappingKeyNode,
 	above []*ast.CommentNode,
-) (string, string, bool) {
+) (string, string) {
 	bare := f.bareNullKey(key)
 	text, comment := f.formatNullKey(key, bare)
 	var after string
@@ -3721,6 +3724,15 @@ func (f *Formatter) formatNullKeyWithColon(
 		(g.Comments[0].Token.Position.Line > key.Start.Position.Line ||
 			hasColon(n) && g.Comments[0].Token.Position.Line >= n.Start.Position.Line) {
 		after = comment
+		if !hasColon(n) {
+			// niceyaml: a key without a colon also holds the line comment
+			// of its last tag or anchor when the "?" stands on a line
+			// above, as in "[? &x\n    !!int # c\n  ]". The formatter
+			// leaves that comment out of the comments of the properties,
+			// so the text holds it once.
+			f.move(g.Comments)
+			defer f.unmove(g.Comments)
+		}
 		_, comment = f.formatNullProps(key.Value, bare)
 		if tk := key.Start.Next; f.existsComment && tk != nil &&
 			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
@@ -3736,6 +3748,9 @@ func (f *Formatter) formatNullKeyWithColon(
 			case comment == "":
 				comment = tk.Origin
 			}
+		}
+		if comment == "" && !hasColon(n) {
+			comment, after = after, ""
 		}
 	}
 	trimmed := strings.TrimRight(text, " \t\r\n")
@@ -3764,7 +3779,7 @@ func (f *Formatter) formatNullKeyWithColon(
 		// a key with a node. The parser refuses a colon on the line of
 		// a key that ends with a tag, as in "[{? !t : null}]", so such a
 		// key keeps the colon on the line after the comment.
-		return trimmed + ":", strings.TrimLeft(comment, " \t"), true
+		return trimmed + ":", strings.TrimLeft(comment, " \t")
 	}
 	if comment != "" {
 		trimmed += " " + strings.Trim(comment, " \t\r\n")
@@ -3772,9 +3787,9 @@ func (f *Formatter) formatNullKeyWithColon(
 		trimmed += " #"
 	}
 	if len(above) > 0 {
-		return f.formatAboveColon(trimmed, above, n.Start) + ":", after, false
+		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
 	}
-	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after, false
+	return trimmed + breaks + strings.Repeat(" ", key.Start.Position.Column-1) + ":", after
 }
 
 // formatAboveColon writes text, the text of a key, and the comment lines

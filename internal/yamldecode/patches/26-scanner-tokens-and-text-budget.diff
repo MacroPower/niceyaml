@@ -852,7 +852,7 @@
  	f.entryText = ""
  	outerPair := f.keyPair
 @@ -2416,7 +2628,7 @@
- 			value = after + f.origin(null.Token)
+ 			value = f.origin(null.Token)
  		}
  		if (customStringNull(explicit.Value) || f.directiveNull(explicit.Value)) && isImplicitNull(n.Value) &&
 -			strings.TrimSpace(value) == "" && inFlowSequence(explicit.Start) {

@@ -561,7 +561,7 @@
 +		trimmed += " #"
  	}
  	if len(above) > 0 {
- 		return f.formatAboveColon(trimmed, above, n.Start) + ":", after, false
+ 		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
 @@ -4020,22 +4281,25 @@
  			// formatNullKeyWithColon writes it.
  			trimmed := strings.TrimRight(text, " \t\r\n")

@@ -19525,7 +19525,10 @@ func TestUnmarshalerBytesFlowNullKeyLineComment(t *testing.T) {
 	// A key without content in a flow collection can end its line with a
 	// line comment in a pair without a colon. The text that an
 	// unmarshaler gets writes the colon and a null before that comment,
-	// once. After a "!!seq" or "!!omap" tag, the key writes "[]".
+	// once. After a "!!seq" or "!!omap" tag, the key writes "[]". A key
+	// that ends with a tag keeps the comment on its line above the colon.
+	// A second comment inside the key ends the line of the key, and the
+	// line comment follows the null on the line of the colon.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -19545,6 +19548,34 @@ func TestUnmarshalerBytesFlowNullKeyLineComment(t *testing.T) {
 		"explicit key without a node": {
 			src:  "v: [? # c\n  ]\n",
 			want: "[{? null: null # c\n  }]",
+		},
+		"tag below the anchor of an explicit key": {
+			src:  "v: [? &x\n    !t # c\n  ]\n",
+			want: "[{? \n    &x null: null # c\n  }]",
+		},
+		"tag below the anchor of an explicit key in a flow mapping": {
+			src:  "v: {? &x\n    !t # c\n  }\n",
+			want: "{? \n    &x null: null # c\n  }",
+		},
+		"secondary tag with a custom prefix below the anchor of an explicit key": {
+			src:  customSecondaryHead + "v: [? &x\n    !!int # c\n  ]\n",
+			want: customSecondaryHead + "[{? \n    &x !!int \"\": null # c\n  }]",
+		},
+		"tag below the indicator": {
+			src:  "v: [?\n    !t # c\n  ]\n",
+			want: "[{? \n    !t # c\n    : null  }]",
+		},
+		"comments after the anchor and the tag of an explicit key": {
+			src:  "v: [? &x # c\n    !t # d\n  ]\n",
+			want: "[{? &x null # c\n    : null # d\n  }]",
+		},
+		"comment line above the tag of an explicit key": {
+			src:  "v: [? &x\n    # c\n    !t # d\n  ]\n",
+			want: "[{? &x null # c\n    : null # d\n  }]",
+		},
+		"comments after the indicator and the tag of an explicit key": {
+			src:  "v: [? # c\n    !t # d\n  ]\n",
+			want: "[{?    !t # c\n    : null # d\n  }]",
 		},
 	}
 
