@@ -610,14 +610,12 @@ func spaceAlias(key ast.MapKeyNode) {
 // single-quoted string as they are, and the parse folds them, as
 // [foldsBreaks] describes. It writes a plain string with a line break as a
 // literal block, which the parse refuses in a flow collection. It writes
-// the comment of a key before the ":" of the key when the value is a
-// scalar, an alias, an anchor, or a tag, as in "a # c: b". It does the
-// same for a flow or empty collection on the line of the key. YAML reads
-// the ":" and the value on that line as comment text. The options name
-// each type of node in [astNodeTypes]. The encoder calls their functions
-// for a node in a slot of the type of the node and for a node inside an
-// interface, such as an entry of a map[string]any. The functions refuse a
-// node that contains itself, as [printedYAML] describes.
+// some comments where they change what the text holds, as [uncommented]
+// describes. The options name each type of node in [astNodeTypes]. The
+// encoder calls their functions for a node in a slot of the type of the
+// node and for a node inside an interface, such as an entry of a
+// map[string]any. The functions refuse a node that contains itself, as
+// [printedYAML] describes.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -659,17 +657,119 @@ func astMarshaler(t reflect.Type) (func(node ast.Node) ([]byte, error), bool) {
 	return nil, false
 }
 
-// printedYAML returns the text of node as [printable] returns it, with a
-// line break at its end. A block at the end of the text ends with that
-// line break, as [blockLines] describes. For a node that contains itself,
-// printedYAML returns an error that matches [yamlencode.ErrSelfReference],
-// because [printable] and the go-yaml printer never return for it.
+// printedYAML returns the text of node as [printable] returns it, without
+// the comments that [uncommented] drops. The text has a line break at its
+// end. A block at the end of the text ends with that line break, as
+// [blockLines] describes. For a node that contains itself, printedYAML
+// returns an error that matches [yamlencode.ErrSelfReference], because
+// [printable] and the go-yaml printer never return for it.
 func printedYAML(node ast.Node) ([]byte, error) {
 	if n := astnode.SelfContaining(node); n != nil {
 		return nil, fmt.Errorf("%w through a %T", yamlencode.ErrSelfReference, n)
 	}
 
-	return []byte(printable(node).String() + "\n"), nil
+	return []byte(printable(uncommented(node, false)).String() + "\n"), nil
+}
+
+// uncommented returns a copy of node that holds only the comments that
+// affect the layout of the output. The parse of the printed text drops
+// every comment, but it reads the blank lines and the columns next to
+// them. The copy holds these comments:
+//
+//   - The head and foot comments of the entries of a block collection. The
+//     parse reads a blank line next to such a comment.
+//   - The head comment of each entry of a flow mapping except the first.
+//     The printer writes the comment after the "," of the entry before it
+//     and starts the entry on the next line at the column of its key, as in
+//     "{a: 1, # h\n  b: 2}". With a comment from [WithYAMLComments] above
+//     the entry, the output holds the key at the column that the parse
+//     reads. Without the comment in the text, that column lies to the right
+//     of the entries before it.
+//
+// The printer writes some of the other comments where they change what the
+// text holds. In a flow collection, it writes the comment of an item before
+// the rest of the collection, as in "[a # c, b]". It writes the head
+// comment of the first entry of a flow mapping right after the "{", where a
+// decode refuses it. It writes the comment of a key before the ":" of the
+// key when the value is a scalar, an alias, an anchor, or a tag, as in
+// "a # c: b". It does the same for a flow or empty collection on the line
+// of the key. For a key with a comment above a block collection, it does
+// not double the quotes in a single-quoted key, as in "'it's': # c". There
+// it also leaves out a tag or an anchor on the key, so "&x a: # c" prints
+// as "a: # c".
+//
+// Flow reports whether node sits in a flow collection. Uncommented does not
+// change node.
+func uncommented[T ast.Node](node T, flow bool) T {
+	if astnode.IsNil(node) {
+		return node
+	}
+
+	var comment *ast.CommentGroupNode
+
+	if !flow && blockCollection(node) {
+		comment = node.GetComment()
+	}
+
+	c, ok := recommended(node, comment)
+	if !ok {
+		return node
+	}
+
+	switch n := ast.Node(c).(type) {
+	case *ast.DocumentNode:
+		n.Body = uncommented(n.Body, flow)
+	case *ast.MappingNode:
+		flow = flow || n.IsFlowStyle
+		entries := n.Values
+		n.Values = uncommentedAll(entries, flow)
+
+		if flow {
+			for i := 1; i < len(entries); i++ {
+				if e := entries[i]; e != nil && e.BaseNode != nil {
+					n.Values[i].Comment = e.Comment
+				}
+			}
+		}
+
+	case *ast.MappingValueNode:
+		flow = flow || n.IsFlowStyle
+		n.Key = uncommented(n.Key, flow)
+		n.Value = uncommented(n.Value, flow)
+
+		if flow {
+			n.FootComment = nil
+		}
+
+	case *ast.MappingKeyNode:
+		n.Value = uncommented(n.Value, flow)
+	case *ast.SequenceNode:
+		// The printer does not write a head or foot comment of a flow
+		// sequence.
+		n.Values = uncommentedAll(n.Values, flow || n.IsFlowStyle)
+	case *ast.AnchorNode:
+		n.Name = uncommented(n.Name, flow)
+		n.Value = uncommented(n.Value, flow)
+
+	case *ast.AliasNode:
+		// The name of an alias holds the comment after the alias.
+		n.Value = uncommented(n.Value, flow)
+	case *ast.TagNode:
+		n.Value = uncommented(n.Value, flow)
+	}
+
+	return c
+}
+
+// uncommentedAll returns a new slice that holds each node of nodes as
+// [uncommented] returns it.
+func uncommentedAll[T ast.Node](nodes []T, flow bool) []T {
+	all := make([]T, len(nodes))
+	for i, n := range nodes {
+		all[i] = uncommented(n, flow)
+	}
+
+	return all
 }
 
 // blockLines is a literal or folded block that prints as a block that
@@ -929,20 +1029,15 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // returns it. A decode reads "!!str ~" as "~", and the printer writes the
 // null as "null".
 //
-// Outside a flow collection, each key that holds a comment and whose value
-// is not a block collection prints as a copy without the comment. For a
-// scalar, an alias, an anchor, or a tag, the printer writes the comment
-// before the ":", as in "a # c: b". It does the same for a flow or empty
-// collection on the line of the key. YAML reads the rest of that line as
-// comment text. For a flow or empty collection below the key, and for a
-// mapping entry in flow style, the printer writes the comment after the
-// ":". The copy drops that comment as well. A key above a block collection
-// keeps its comment, because the printer writes that comment after the
-// ":". In a key above a block collection, a comment with more than one
-// text prints as [indentedComment] writes it. Each later text sits at the
-// column of the first entry of the collection. The value of any other
-// entry of a block mapping prints as [lineCommented] writes it, with each
-// later text at the column of the key.
+// Outside a flow collection, a key above a block collection can hold a
+// comment from [WithYAMLComments]. The printer writes that comment after
+// the ":" of the key. It does not double the quotes in a single-quoted key
+// with such a comment, so the copy of the key holds them doubled. A
+// comment there with more than one text prints as [indentedComment] writes
+// it. Each later text sits at the column of the first entry of the
+// collection. The value of any other entry of a block mapping prints as
+// [lineCommented] writes it, with each later text at the column of the
+// key.
 //
 // The printer writes a blank line before some keys and comments that sit
 // two or more lines after the token that they link to. After a block with
@@ -1226,6 +1321,15 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	switch {
 	case flow:
 	case blockCollection(value):
+		// The printer does not double the quotes in a single-quoted key with
+		// a comment here, so the copy holds them doubled.
+		if str, ok := k.(*ast.StringNode); ok && str.GetComment() != nil &&
+			str.Token.Type == token.SingleQuoteType && strings.Contains(str.Value, "'") {
+			c := *str
+			c.Value = strings.ReplaceAll(str.Value, "'", "''")
+			k, keyCopied = &c, true
+		}
+
 		if comment := indentedComment(k.GetComment(), blockColumn(value)); comment != nil {
 			if c, ok := recommended(k, comment); ok {
 				k, keyCopied = c, true
@@ -1233,12 +1337,6 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 		}
 
 	default:
-		if k.GetComment() != nil {
-			if c, ok := recommended(k, nil); ok {
-				k, keyCopied = c, true
-			}
-		}
-
 		if c, ok := lineCommented(value, k.GetToken().Position.Column-1); ok {
 			value, valueCopied = c, true
 		}
@@ -1497,15 +1595,9 @@ func movedKey(key ast.MapKeyNode, tag *token.Token) ast.MapKeyNode {
 // value of a key, as a block collection below the key. Such a node is a
 // block mapping or a block sequence with entries, or a mapping entry that
 // is not in flow style. The printer writes the comment of the key of such
-// a node after the ":" of the key. It writes the comment before the ":"
-// for a scalar, an alias, an anchor, or a tag, and for a flow or empty
-// collection on the line of the key. For a flow or empty collection below
-// the key, and for a mapping entry in flow style, it writes the comment
-// after the ":". [printable] drops that comment as well. The encoder drops
-// the comments of an AST node when it reads the node back, so the output
-// stays the same. The node of an explicit key that the printer writes as a
-// block collection starts on the line below the "?", as [keyLine]
-// describes.
+// a node after the ":" of the key. The node of an explicit key that the
+// printer writes as a block collection starts on the line below the "?",
+// as [keyLine] describes.
 func blockCollection(node ast.Node) bool {
 	switch n := node.(type) {
 	case *ast.MappingNode:
@@ -1523,9 +1615,10 @@ func blockCollection(node ast.Node) bool {
 // and true. The copy holds a copy of the [ast.BaseNode] of node, so node
 // keeps its comment. A nil comment gives a copy without a comment.
 // Recommended returns node and false when node is not a pointer to a
-// struct that embeds a [*ast.BaseNode]. Each go-yaml node embeds that
-// pointer, and the SetComment method of a node writes the comment to it.
-// So a plain copy of node shares the comment with node.
+// struct that embeds a [*ast.BaseNode]. A program can build a node with a
+// nil BaseNode, and the copy then holds a new one. Each go-yaml node
+// embeds that pointer, and the SetComment method of a node writes the
+// comment to it. So a plain copy of node shares the comment with node.
 func recommended[T ast.Node](node T, comment *ast.CommentGroupNode) (T, bool) {
 	v := reflect.ValueOf(node)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
@@ -1541,11 +1634,16 @@ func recommended[T ast.Node](node T, comment *ast.CommentGroupNode) (T, bool) {
 	}
 
 	base, ok := reflect.TypeAssert[*ast.BaseNode](field)
-	if !ok || base == nil {
+	if !ok {
 		return node, false
 	}
 
-	b := *base
+	var b ast.BaseNode
+
+	if base != nil {
+		b = *base
+	}
+
 	b.Comment = comment
 	field.Set(reflect.ValueOf(&b))
 

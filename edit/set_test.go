@@ -116,6 +116,21 @@ func TestNode_Set(t *testing.T) {
 			value:  map[string]any{"k": aliasFlowKey},
 			err:    anchorRefusal,
 		},
+		"AST node with a comment on an item of a flow sequence": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			value:  yamltest.FirstDocument(t, "[a # c\n  , 1]\n").AST(),
+			want:   "x: [a, 1]\n",
+		},
+		"AST node with a comment above the second entry of a flow mapping": {
+			before: "x: 1\n",
+			path:   paths.Doc().Child("x"),
+			// The YAML of the encoder's marshaler holds the comment, which
+			// places the entry below it.
+			value: yamltest.FirstDocument(t, "{a: 1,\n # h\n b: 2}\n").AST(),
+			err: "test.yaml:1:4: $.x: cafe.jacobcolvin.com/v1 sets $.x to a value whose YAML " +
+				"holds a comment inside a flow collection, and cafe does not write comments inside flow collections",
+		},
 		"AST node that repeats a key": {
 			// The check names the marshaler that the encoder gives the
 			// node, which writes the YAML that the check reads.

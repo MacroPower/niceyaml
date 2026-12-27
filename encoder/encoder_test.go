@@ -1712,6 +1712,97 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: []string{"a\nb"},
 			want:    stringtest.LinesLF("- |-", "  a", "  b"),
 		},
+		"AST comment on a single-quoted key with a quote above a mapping": {
+			input:   yamltest.FirstDocument(t, "'it''s': # c\n  a: 1\n").AST(),
+			decoded: map[string]map[string]int{"it's": {"a": 1}},
+			want:    stringtest.LinesLF("'it''s':", "  a: 1"),
+		},
+		"AST comment on a single-quoted key with a quote at the end above a sequence": {
+			input:   yamltest.FirstDocument(t, "'a''': # c\n  - 1\n").AST(),
+			decoded: map[string][]int{"a'": {1}},
+			want:    stringtest.LinesLF("'a''':", "  - 1"),
+		},
+		"AST comment on a single-quoted key with a quote in a sequence": {
+			input:   yamltest.FirstDocument(t, "- 'it''s': # c\n    a: 1\n").AST(),
+			decoded: []map[string]map[string]int{{"it's": {"a": 1}}},
+			want:    stringtest.LinesLF("- 'it''s':", "    a: 1"),
+		},
+		"AST comment on an anchored key above a mapping": {
+			input:   yamltest.FirstDocument(t, "&x a: # c\n  b: 1\nc: *x\n").AST(),
+			decoded: map[string]any{"a": map[string]any{"b": uint64(1)}, "c": "a"},
+			want:    stringtest.LinesLF("&x a:", "  b: 1", "c: *x"),
+		},
+		"AST comment on a tagged key above a sequence": {
+			input:   yamltest.FirstDocument(t, "!!str 1: # c\n  - b\n").AST(),
+			decoded: map[any]any{"1": []any{"b"}},
+			want:    stringtest.LinesLF("!!str 1:", "  - b"),
+		},
+		"AST comment on an item of a flow sequence": {
+			input:   yamltest.FirstDocument(t, "k: [a # x\n  , 1]\n").AST(),
+			decoded: map[string][]any{"k": {"a", uint64(1)}},
+			want:    stringtest.LinesLF("k: [a, 1]"),
+		},
+		"AST comment on a quoted item of a flow sequence": {
+			input:   yamltest.FirstDocument(t, "k: ['a' # x\n  , 1]\n").AST(),
+			decoded: map[string][]any{"k": {"a", uint64(1)}},
+			want:    stringtest.LinesLF("k: ['a', 1]"),
+		},
+		"AST comment on the last item of a root flow sequence": {
+			input:   yamltest.FirstDocument(t, "[1 # c\n]\n").AST(),
+			decoded: []int{1},
+			want:    stringtest.LinesLF("[1]"),
+		},
+		"AST comment above a quoted item of a flow sequence": {
+			input:   yamltest.FirstDocument(t, "k: [1,\n  # h\n  'a\n\n  b', 1]\n").AST(),
+			decoded: map[string][]any{"k": {uint64(1), "a\nb", uint64(1)}},
+			want:    stringtest.LinesLF(`k: [1, "a\nb", 1]`),
+		},
+		"AST comment on a value of a flow mapping": {
+			input:   yamltest.FirstDocument(t, "k: {a: a # x\n  , b: 1}\n").AST(),
+			decoded: map[string]map[string]any{"k": {"a": "a", "b": uint64(1)}},
+			want:    stringtest.LinesLF("k: {a: a, b: 1}"),
+		},
+		"AST comment on a key of a flow mapping": {
+			input:   yamltest.FirstDocument(t, "k: {a # x\n  : 1}\n").AST(),
+			decoded: map[string]map[string]int{"k": {"a": 1}},
+			want:    stringtest.LinesLF("k: {a: 1}"),
+		},
+		"AST comment on an explicit key of a flow mapping": {
+			input:   yamltest.FirstDocument(t, "{? a # x\n  : 1}\n").AST(),
+			decoded: map[string]int{"a": 1},
+			want:    stringtest.LinesLF("{? a: 1}"),
+		},
+		"AST comment lines in a flow mapping": {
+			input:   yamltest.FirstDocument(t, "k: {\n  # h\n  a: 1,\n  # h2\n  b: 2\n  # f\n  }\n").AST(),
+			decoded: map[string]map[string]int{"k": {"a": 1, "b": 2}},
+			want:    stringtest.LinesLF("k: {a: 1, b: 2}"),
+		},
+		"AST comments on nested flow collections": {
+			input:   yamltest.FirstDocument(t, "[[1] # x\n  , {a: 1} # y\n  , 2]\n").AST(),
+			decoded: []any{[]any{uint64(1)}, map[string]any{"a": uint64(1)}, uint64(2)},
+			want:    stringtest.LinesLF("[[1], {a: 1}, 2]"),
+		},
+		"AST comments on anchor, alias, and tag in a flow sequence": {
+			input:   yamltest.FirstDocument(t, "[&a 1 # x\n  , *a # y\n  , !!str 2 # z\n  ]\n").AST(),
+			decoded: []any{uint64(1), uint64(1), "2"},
+			want:    stringtest.LinesLF("[&a 1, *a, !!str 2]"),
+		},
+		"AST comment in a flow sequence as an explicit key": {
+			input:   yamltest.FirstDocument(t, "? [a # x\n  ]\n: c\n").AST(),
+			decoded: map[[1]string]string{{"a"}: "c"},
+			want:    stringtest.LinesLF("? [a]", ": c"),
+		},
+		"AST comment in a flow sequence in a map": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "[a # x\n  , 1]\n").AST()},
+			decoded: map[string][]any{"k": {"a", uint64(1)}},
+			want:    stringtest.LinesLF("k: [a, 1]"),
+		},
+		// A comment line of a block collection can end above a blank line.
+		"AST blank line between comment and key": {
+			input:   yamltest.FirstDocument(t, "a: 1\n# c\n\nb: 2\n").AST(),
+			decoded: map[string]int{"a": 1, "b": 2},
+			want:    stringtest.LinesLF("a: 1", "", "b: 2"),
+		},
 		"AST with explicit key as a map value": {
 			input:   map[string]any{"k": explicitKey},
 			decoded: map[string]map[string]string{"k": {"a": "c"}},
@@ -4105,6 +4196,172 @@ func TestMarshal_keyCommentAST(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, stringtest.LinesLF("k:", "  a: b", "  c:", "    - f"), string(got))
 	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+}
+
+func TestMarshal_flowCommentAST(t *testing.T) {
+	t.Parallel()
+
+	node := yamltest.FirstDocument(t, "# h\n'it''s': # c\n  a: [&x 1 # d\n    , *x # e\n    ]\n  # f\n").AST()
+	before := node.String()
+
+	got, err := encoder.Marshal(t.Context(), node)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("'it''s':", "  a: [&x 1, *x]"), string(got))
+	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+}
+
+// A program can build a node without a BaseNode, such as the tag here. The
+// node in it can hold a comment of a document.
+func TestMarshal_commentBelowBareTagAST(t *testing.T) {
+	t.Parallel()
+
+	seq, ok := yamltest.FirstDocument(t, "[!t a # c\n  , 1]\n").AST().(*ast.SequenceNode)
+	require.True(t, ok)
+
+	tag, ok := seq.Values[0].(*ast.TagNode)
+	require.True(t, ok)
+
+	seq.Values[0] = &ast.TagNode{Start: tag.Start, Value: tag.Value}
+
+	got, err := encoder.Marshal(t.Context(), seq)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("[!t a, 1]"), string(got))
+}
+
+// The printer writes the string without quotes, as in "k: b: c", which a
+// decode refuses.
+func TestMarshal_unquotedTextAST(t *testing.T) {
+	t.Parallel()
+
+	m, ok := yamltest.FirstDocument(t, "k: b\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	str, ok := m.Values[0].Value.(*ast.StringNode)
+	require.True(t, ok)
+
+	str.Value = "b: c"
+
+	got, err := encoder.Marshal(t.Context(), m)
+	require.ErrorIs(t, err, encoder.ErrEncode)
+	assert.Nil(t, got)
+}
+
+func TestMarshal_blankLineBelowHeadCommentAST(t *testing.T) {
+	t.Parallel()
+
+	doc := yamltest.FirstDocument(t, "# h\n\na: 1\n")
+
+	comments, err := doc.YAMLComments(t.Context())
+	require.NoError(t, err)
+
+	got, err := encoder.Marshal(t.Context(), doc.AST(), encoder.WithYAMLComments(comments))
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("# h", "", "a: 1"), string(got))
+}
+
+func TestMarshal_quotedKeyComments(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"quote at the end above a sequence": {
+			input: "'a''': # c\n  - 1\n",
+		},
+		"quote in the middle above a sequence": {
+			input: "'it''s': # c\n  - 1\n",
+		},
+		"two comment lines above a sequence": {
+			input: "'it''s': # c\n  # d\n  - 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			comments, err := doc.YAMLComments(t.Context())
+			require.NoError(t, err)
+
+			node := doc.AST()
+			before := node.String()
+
+			got, err := encoder.Marshal(t.Context(), node, encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, tc.input, string(got))
+			assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+
+			got, err = encoder.Marshal(t.Context(), rawYAML(tc.input), encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, tc.input, string(got))
+		})
+	}
+}
+
+// An entry of a flow mapping below a comment starts at the column of its
+// key in the document.
+func TestMarshal_flowMappingHeadCommentsAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"below a block key": {
+			input: "k: {\n  a: 1,\n  # h\n  b: 2\n  }\n",
+			want:  stringtest.LinesLF("k: {a: 1, # h", "  b: 2}"),
+		},
+		"three entries in a nested mapping": {
+			input: "x:\n  k: {\n    alpha: one,\n    # head\n    beta: two,\n    # head2\n    gamma: three\n    }\n",
+			want: stringtest.LinesLF(
+				"x:",
+				"  k: {alpha: one, # head",
+				"    beta: two, # head2",
+				"    gamma: three}",
+			),
+		},
+		"mapping on the line below its key": {
+			input: "a:\n  {b: 1, # c\n   c: 2}\n",
+			want:  stringtest.LinesLF("a:", "  {b: 1, # c", "   c: 2}"),
+		},
+		"root mapping": {
+			input: "{a: 1,\n # h\n b: 2}\n",
+			want:  stringtest.LinesLF("{a: 1, # h", " b: 2}"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			comments, err := doc.YAMLComments(t.Context())
+			require.NoError(t, err)
+
+			got, err := encoder.Marshal(t.Context(), doc.AST(), encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
+// A program can build an entry of a flow mapping without a BaseNode, which
+// holds the comment of a node.
+func TestMarshal_flowMappingBareEntryAST(t *testing.T) {
+	t.Parallel()
+
+	m, ok := yamltest.FirstDocument(t, "{a: 1, b: 2}\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
+	entry := m.Values[1]
+	m.Values[1] = &ast.MappingValueNode{Start: entry.Start, Key: entry.Key, Value: entry.Value, IsFlowStyle: true}
+
+	got, err := encoder.Marshal(t.Context(), m)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("{a: 1, b: 2}"), string(got))
 }
 
 func TestEncoder_Encode_keyCommentDocument(t *testing.T) {

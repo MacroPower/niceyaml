@@ -881,9 +881,12 @@ func newDocEncoder(c config) *docEncoder {
 // document from [WithReferences] reads the value of that anchor, so "z:
 // {<<: *n}" fails with the reference "s: &n [1]".
 //
-// An AST node fails when a decode refuses its printed text. The node of
-// "[1 # c\n]\n" in the tree of a Source is one, because go-yaml's printer
-// writes the comment before the "]".
+// Encode drops every comment of an AST node in v, as it drops the comments
+// of a marshaler's YAML. So the node of "[a # c\n, b]" writes as "[a, b]".
+//
+// An AST node fails when a decode refuses its printed text. A program can
+// build such a node, as when it puts the plain string "b: c" under the key
+// k. Go-yaml's printer writes that string without quotes, as in "k: b: c".
 //
 // The decode applies the alias limit of a decode of niceyaml. The Alias
 // Limit section of the [go.jacobcolvin.com/niceyaml] package documentation
@@ -1186,9 +1189,7 @@ func excessiveAliasing(node ast.Node, text []byte, refs []*niceyaml.Source) erro
 // niceyaml refuses text, the text of the document that the encode of c
 // writes. The checks of the encode before it refuse each form that they
 // know with a message that names the form, and selfDecode refuses the
-// rest. The printed text of an AST node can make such a text, as the node
-// of "[1 # c\n]\n" does, because go-yaml's printer writes the comment
-// before the "]".
+// rest.
 //
 // The decode reads the reference documents of c, and it applies the alias
 // limit unless [WithAliasLimit] turned the limit off. For aliases that

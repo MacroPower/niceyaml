@@ -180,7 +180,11 @@ var (
 	// single-quoted string with a line break in double quotes, because YAML
 	// folds the line breaks that the method writes in single quotes. In a
 	// flow collection, it holds a plain string with a line break in double
-	// quotes too, because the method writes a literal block there. For a
+	// quotes too, because the method writes a literal block there. Of the
+	// comments of the node, it holds only those on lines of their own in a
+	// block collection, and those above the second or a later entry of a
+	// flow mapping. The method writes the other comments too, also where
+	// they hide the rest of a flow collection, as in "[a # c, b]". For a
 	// node that contains itself, the function returns an error that matches
 	// yamlencode.ErrSelfReference, where the method overflows the stack.
 	NodeMarshaler func(t reflect.Type) (func(node ast.Node) ([]byte, error), bool)

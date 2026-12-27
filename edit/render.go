@@ -384,7 +384,9 @@ type valueCheck struct {
 // the check reads the YAML of that marshaler. That marshaler writes a
 // space after each alias that is a key. It keeps the line breaks at the
 // end of each block, in each single-quoted string, and in each plain
-// string in a flow collection. The encoder alone calls a MarshalText
+// string in a flow collection. It leaves out each comment of a key and
+// each comment in a flow collection, except a comment above the second or
+// a later entry of a flow mapping. The encoder alone calls a MarshalText
 // method. Under the JSON marshalers of opts, the check calls the
 // MarshalJSON method of a value. It reads the value that the encoder
 // decodes from that JSON, as it reads the value of a MarshalYAML method.
