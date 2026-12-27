@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding"
-	"encoding/base64"
 	stderrors "errors"
 	"fmt"
 	"io"
@@ -1929,7 +1928,11 @@ func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node
 				n.Value.GetToken(),
 			)
 		}
-		b, _ := base64.StdEncoding.DecodeString(str)
+		// The message leaves the text out, because it can hold a secret.
+		b, err := format.DecodeBase64(str)
+		if err != nil {
+			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
+		}
 		return b, nil
 	case token.BooleanTag:
 		v, err := d.nodeToValue(ctx, value)

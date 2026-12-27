@@ -600,6 +600,18 @@ func TestUnmarshalBinaryTagIntoBytes(t *testing.T) {
 			input: "!!binary ''\n",
 			want:  []byte{},
 		},
+		"folded scalar": {
+			input: "!!binary >-\n  aGVs\n  bG8=\n",
+			want:  []byte("hello"),
+		},
+		"scalar that is not base64": {
+			input: "!!binary aGk*\n",
+			err:   "value is not base64",
+		},
+		"anchored scalar that is not base64": {
+			input: "&x !!binary aGk*\n",
+			err:   "value is not base64",
+		},
 		"sequence of integers": {
 			input: "[104, 105]\n",
 			want:  []byte("hi"),

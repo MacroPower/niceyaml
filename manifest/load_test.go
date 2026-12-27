@@ -498,8 +498,7 @@ func TestRegistry_Load(t *testing.T) {
 			matches: []error{manifest.ErrMissingTypeField},
 		},
 		"version under a binary tag": {
-			// The decode reads the text under !!binary as base64, which
-			// stops at the first byte that base64 does not spell.
+			// The decode rejects the text, because it is not base64.
 			files: map[string]string{
 				"cafe.yaml": cafeDoc,
 				"x.yaml": stringtest.LinesLF(
@@ -507,11 +506,29 @@ func TestRegistry_Load(t *testing.T) {
 				),
 			},
 			err: stringtest.JoinLF(
-				`config/x.yaml:1:22: $.apiVersion: go-yaml's decoder reads !!binary cafe.jacobcolvin.com/v1 as `+
-					`"q\xa7\xde"; write "cafe.jacobcolvin.com/v1"`,
+				"config/x.yaml:1:22: $.apiVersion: apiVersion must be text",
 				"",
 				"   1 | apiVersion: !!binary cafe.jacobcolvin.com/v1",
 				"     |                      ^^^^^^^^^^^^^^^^^^^^^^^",
+				"   2 | kind: MenuItem",
+				"   3 | metadata:",
+			),
+			matches: []error{manifest.ErrMissingTypeField},
+		},
+		"version in base64 under a binary tag": {
+			// The decode reads the bytes of the base64 text.
+			files: map[string]string{
+				"cafe.yaml": cafeDoc,
+				"x.yaml": stringtest.LinesLF(
+					"apiVersion: !!binary Y2FmZS5qYWNvYmNvbHZpbi5jb20vdjE=", "kind: MenuItem", "metadata:", "  name: z",
+				),
+			},
+			err: stringtest.JoinLF(
+				"config/x.yaml:1:22: $.apiVersion: go-yaml's decoder reads !!binary Y2FmZS5qYWNvYmNvbHZpbi5jb20vdjE= as "+
+					`"cafe.jacobcolvin.com/v1"; write "Y2FmZS5qYWNvYmNvbHZpbi5jb20vdjE="`,
+				"",
+				"   1 | apiVersion: !!binary Y2FmZS5qYWNvYmNvbHZpbi5jb20vdjE=",
+				"     |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
 				"   2 | kind: MenuItem",
 				"   3 | metadata:",
 			),

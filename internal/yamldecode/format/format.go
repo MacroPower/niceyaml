@@ -6332,11 +6332,19 @@ func coreScalarString(tag *ast.TagNode, value ast.Node) (string, bool) {
 			return fmt.Sprint([]byte{}), true
 		}
 		if s, ok := v.(string); ok {
-			b, _ := base64.StdEncoding.DecodeString(s)
-			return fmt.Sprint(b), true
+			b, err := DecodeBase64(s)
+			return fmt.Sprint(b), err == nil
 		}
 	}
 	return "", false
+}
+
+// DecodeBase64 returns the bytes of text, the base64 text of a scalar
+// under a binary tag. The text can hold spaces, tabs, and line breaks,
+// which have no meaning. Any other character outside the standard base64
+// alphabet and missing padding give an error.
+func DecodeBase64(text string) ([]byte, error) {
+	return base64.StdEncoding.DecodeString(strings.NewReplacer(" ", "", "\t", "").Replace(text))
 }
 
 // scalarFloat returns v, the value of a scalar, as the decoder reads it

@@ -21515,6 +21515,119 @@ func decodeValueAs[T any](opts ...niceyaml.DecodeOption) func(context.Context, *
 	}
 }
 
+func TestDocument_DecodeInto_BinaryTag(t *testing.T) {
+	t.Parallel()
+
+	type stringField struct {
+		A string `yaml:"a"`
+	}
+
+	// Go-yaml drops the error of a text that is not base64, and it stops
+	// at the first space of a text that is. So it reads each invalid text
+	// here, and each text with a space or a tab, as fewer bytes.
+	const notBase64 = "1:13: $.a: value is not base64"
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		err   string
+	}{
+		"missing padding": {
+			input: "a: !!binary aGk\n",
+			err:   notBase64,
+		},
+		"plain text": {
+			input: "a: !!binary hello world\n",
+			err:   notBase64,
+		},
+		"character outside the alphabet": {
+			input: "a: !!binary aGVsbG8*d29ybGQ=\n",
+			err:   notBase64,
+		},
+		"character outside the alphabet before the padding": {
+			input: "a: !!binary aGVs*bG8=\n",
+			err:   notBase64,
+		},
+		"quoted text outside the alphabet": {
+			input: "a: !!binary '*bad*'\n",
+			err:   notBase64,
+		},
+		"url-safe alphabet": {
+			input: "a: !!binary _-8=\n",
+			err:   notBase64,
+		},
+		"no-break space": {
+			// YAML does not count this character as white space.
+			input: "a: !!binary aGVs\u00a0bG8=\n",
+			err:   notBase64,
+		},
+		"one group": {
+			input: "a: !!binary aGk=\n",
+			want:  "hi",
+		},
+		"no content": {
+			input: "a: !!binary\n",
+			want:  "",
+		},
+		"space": {
+			input: "a: !!binary aGVs bG8=\n",
+			want:  "hello",
+		},
+		"tab": {
+			input: "a: !!binary \"aGVs\\tbG8=\"\n",
+			want:  "hello",
+		},
+		"folded block scalar": {
+			input: "a: !!binary >-\n  aGVs\n  bG8=\n",
+			want:  "hello",
+		},
+		"literal block scalar": {
+			input: "a: !!binary |\n  aGVs\n  bG8=\n",
+			want:  "hello",
+		},
+		"plain scalar on several lines": {
+			input: "a: !!binary\n  aGVs\n  bG8=\n",
+			want:  "hello",
+		},
+	}
+
+	targets := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) (any, error)
+		want   func(text string) any
+	}{
+		"any": {
+			decode: decodeValueAs[any](),
+			want:   func(text string) any { return map[string]any{"a": []byte(text)} },
+		},
+		"string field": {
+			decode: decodeValueAs[stringField](),
+			want:   func(text string) any { return stringField{A: text} },
+		},
+	}
+
+	for name, tc := range tcs {
+		for into, target := range targets {
+			t.Run(name+" into "+into, func(t *testing.T) {
+				t.Parallel()
+
+				doc, err := niceyaml.NewSourceFromString(tc.input).Document()
+				require.NoError(t, err)
+
+				got, err := target.decode(t.Context(), doc)
+				if tc.err != "" {
+					require.EqualError(t, err, tc.err)
+					require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+					return
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, target.want(tc.want), got)
+			})
+		}
+	}
+}
+
 func TestDocument_Decode_BinaryTagIntoBytes(t *testing.T) {
 	t.Parallel()
 
@@ -21557,6 +21670,7 @@ func TestDocument_Decode_BinaryTagIntoBytes(t *testing.T) {
 	tcs := map[string]struct {
 		decode func(context.Context, *niceyaml.Node) (any, error)
 		want   any
+		is     error
 		input  string
 		err    string
 	}{
@@ -21660,25 +21774,40 @@ func TestDocument_Decode_BinaryTagIntoBytes(t *testing.T) {
 			input:  "C: [104, 105]\n",
 			want:   bytesField{C: hi},
 		},
+		"folded block scalar": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary >-\n  aGVs\n  bG8=\n",
+			want:   bytesField{C: []byte("hello")},
+		},
+		"text that is not base64": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary aGk*\n",
+			err:    "1:13: $.C: value is not base64",
+			is:     niceyaml.ErrDecode,
+		},
 		"string without the tag": {
 			decode: decodeValueAs[bytesField](),
 			input:  "C: hi\n",
 			err:    "1:4: $.C: expected sequence, got string",
+			is:     niceyaml.ErrWrongKind,
 		},
 		"string under a string tag": {
 			decode: decodeValueAs[bytesField](),
 			input:  "C: !!str hi\n",
 			err:    "1:10: $.C: expected sequence, got string",
+			is:     niceyaml.ErrWrongKind,
 		},
 		"mapping": {
 			decode: decodeValueAs[bytesField](),
 			input:  "C: {a: 1}\n",
 			err:    "1:1: $.C: expected sequence, got mapping",
+			is:     niceyaml.ErrWrongKind,
 		},
 		"slice of another type": {
 			decode: decodeValueAs[[]int](),
 			input:  "!!binary aGk=\n",
 			err:    "1:10: $: expected sequence, got string",
+			is:     niceyaml.ErrWrongKind,
 		},
 	}
 
@@ -21692,7 +21821,7 @@ func TestDocument_Decode_BinaryTagIntoBytes(t *testing.T) {
 			got, err := tc.decode(t.Context(), doc)
 			if tc.err != "" {
 				require.EqualError(t, err, tc.err)
-				require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+				require.ErrorIs(t, err, tc.is)
 
 				return
 			}
@@ -54155,8 +54284,9 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// tag, the string of the value goes double-quoted, because both
 	// readers resolve a plain scalar there. Go-yaml and niceyaml's decoder
 	// read each text as the document reads the value. Go-yaml reads a
-	// written null under "!!str" as "", where niceyaml reads its text, so
-	// goYAMLReads holds what go-yaml reads for such a text. The text keeps
+	// written null under "!!str" as "", where niceyaml reads its text. It
+	// also stops at the first space of base64 text. So goYAMLReads holds
+	// what go-yaml reads for a text with either scalar. The text keeps
 	// both tags where no scalar after the tag reads as the alias, and
 	// niceyaml's decoder refuses it, where niceRefuses is set.
 	tcs := map[string]struct {
@@ -54511,7 +54641,12 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"string tag before an alias of a folded scalar under the binary tag": {
 			input: "v:\n  a: &x !!binary >-\n    aGVs\n    bG8=\n  c: !!str *x\n  d: 3\n",
-			want:  "a: &x !!binary >-\n  aGVs\n  bG8=\nc: !!str \"[104 101 108]\"\nd: 3\n",
+			want:  "a: &x !!binary >-\n  aGVs\n  bG8=\nc: !!str \"[104 101 108 108 111]\"\nd: 3\n",
+			goYAMLReads: map[string]any{
+				"a": []byte("hel"),
+				"c": "[104 101 108 108 111]",
+				"d": uint64(3),
+			},
 		},
 		"string tag before an alias of a block scalar under the binary tag in a flow sequence": {
 			input: "v:\n  a: &x !!binary |\n    aGVsbG8=\n  c: [!!str *x]\n",

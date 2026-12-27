@@ -3945,6 +3945,11 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			errs:  []error{encoder.ErrEncode},
 			msg:   `value does not encode: scalar under the !!binary tag: cannot convert "1" to string`,
 		},
+		"marshaled invalid base64 under binary tag": {
+			input: rawYAML("a: !!binary aGk"),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: scalar under the !!binary tag: value is not base64",
+		},
 		"marshaled float under int tag": {
 			input: rawYAML("a: !!int 1.5"),
 			errs:  []error{encoder.ErrEncode},
