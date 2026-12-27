@@ -46,11 +46,11 @@ func BenchmarkMarshal_comments(b *testing.B) {
 // BenchmarkMarshal_aliasChain encodes a chain of anchors, where each value
 // is an alias of the anchor before it under a string tag. The check of the
 // scalar tags follows each alias to the content of its anchor, and it
-// follows the value of each anchor once. The check of the alias limit
-// follows each alias of the chain once too. The decode of the output
-// checks the string tag over each alias, and it follows the anchor of each
-// alias once for that check. The time of each entry stays flat as the
-// entries grow.
+// follows the value of each anchor once. The decode of the output checks
+// the string tag over each alias, and it follows the anchor of each alias
+// once for that check. The time of each entry stays flat as the entries
+// grow. The encodes turn the alias limit off, because the longer chains
+// are past it.
 func BenchmarkMarshal_aliasChain(b *testing.B) {
 	for _, entries := range []int{100, 1000, 10000} {
 		var chain strings.Builder
@@ -67,7 +67,7 @@ func BenchmarkMarshal_aliasChain(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, err := encoder.Marshal(b.Context(), input)
+				_, err := encoder.Marshal(b.Context(), input, encoder.WithAliasLimit(false))
 				require.NoError(b, err)
 			}
 

@@ -860,11 +860,12 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // again at every merge. A small document can cost far more to decode than
 // the decoded value shows. The decode that Check runs therefore counts
 // before it reads. For a node that holds an alias, it counts the nodes
-// that a decode of the whole document reads. In that count, each alias
-// reads its content in full, as [niceyaml.Node.DecodeInto] describes. The
-// count covers the whole document even for a node below the root. So every
-// node in a document that holds an alias gets the same verdict. The decode
-// applies the alias limit of [Schema.ValidateValue] to the count.
+// that a decode of the whole document reads. In that count, each alias is
+// a node itself and reads its content in full, as
+// [niceyaml.Node.DecodeInto] describes. The count covers the whole
+// document even for a node below the root. So every node in a document
+// that holds an alias gets the same verdict. The decode applies the alias
+// limit of [Schema.ValidateValue] to the count.
 //
 // An alias to a text tag, such as !!binary or !!str, counts one node per
 // byte of the text under the tag. So does an alias that reaches a !!binary

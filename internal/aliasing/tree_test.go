@@ -55,6 +55,22 @@ func anchoredInMapping() string {
 	)
 }
 
+// taggedAliasChain returns the lines of a chain of links tagged aliases.
+// Key a0 holds end, and each later key up to a<links> holds an alias to
+// the key before it under the tag !t. Each key anchors its value under its
+// own name.
+func taggedAliasChain(end string, links int) string {
+	var sb strings.Builder
+
+	fmt.Fprintf(&sb, "a0: &a0 %s\n", end)
+
+	for link := 1; link <= links; link++ {
+		fmt.Fprintf(&sb, "a%d: &a%d !t *a%d\n", link, link, link-1)
+	}
+
+	return sb.String()
+}
+
 // thousandEntries returns the lines of 1000 entries of a block mapping,
 // each indented under a key.
 func thousandEntries() string {
@@ -499,6 +515,41 @@ func TestCheckDecode(t *testing.T) {
 			),
 			err: aliaslimit.ErrExcessiveAliasing,
 		},
+		"chain of 300 tagged aliases over a mapping": {
+			input: taggedAliasChain("{x: 1}", 300),
+		},
+		"chain of 1000 tagged aliases over a mapping": {
+			// Each alias counts the aliases between it and the mapping, so
+			// the count grows with the square of the length of the chain.
+			input: taggedAliasChain("{x: 1}", 1000),
+			err:   aliaslimit.ErrExcessiveAliasing,
+		},
+		"chain of 1000 tagged aliases over a sequence": {
+			input: taggedAliasChain("[1]", 1000),
+			err:   aliaslimit.ErrExcessiveAliasing,
+		},
+		"aliases to the end of a chain of tagged aliases": {
+			input: taggedAliasChain("{x: 1}", 300) +
+				"l: " + yamltest.FlowSequence("!t *a300", 300) + "\n",
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
+		"100 aliases to a sequence of aliases to an empty mapping": {
+			input: stringtest.LinesLF(
+				"a: &a {}",
+				"b: &b "+yamltest.FlowSequence("*a", 100),
+				"c: "+yamltest.FlowSequence("*b", 100),
+			),
+		},
+		"150 aliases to a sequence of aliases to an empty mapping": {
+			// Each *a inside b counts as a node beside the mapping that it
+			// refers to, so each *b repeats 201 nodes.
+			input: stringtest.LinesLF(
+				"a: &a {}",
+				"b: &b "+yamltest.FlowSequence("*a", 100),
+				"c: "+yamltest.FlowSequence("*b", 150),
+			),
+			err: aliaslimit.ErrExcessiveAliasing,
+		},
 		"source with the limit off": {
 			input: yamltest.MergeLevels(7),
 			opts:  []niceyaml.SourceOption{niceyaml.WithAliasLimit(false)},
@@ -675,7 +726,7 @@ func TestRatioError(t *testing.T) {
 		},
 		"aliases past the count cap without a use": {
 			input: yamltest.AliasLevels(11),
-			want:  "13:11",
+			want:  "12:11",
 		},
 		"text of many aliases to a long scalar": {
 			// With the document byte limit off, the text of the aliases

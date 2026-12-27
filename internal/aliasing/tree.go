@@ -275,6 +275,11 @@ const (
 // a mapping that a merge key brings in, which the decoder reads again at
 // every merge.
 //
+// An alias is a node itself, beside the content that it refers to. That
+// holds for an alias inside the content of another alias too. A chain of
+// tagged aliases over a mapping or a sequence therefore counts, at each
+// alias, every alias that a decode follows from there.
+//
 // The tree is the body of a document, or an anchor of a reference document
 // that [ReferenceWeights] weighs. In a document, the resolver binds each
 // alias to its content. An alias that the resolver leaves to the reference
@@ -830,10 +835,11 @@ func (c *treeCounter) countAnchor(anchor *ast.AnchorNode, top bool, mode readMod
 }
 
 // alias returns the number of nodes that a decode of the alias reads as
-// mode. The number is one for an alias that the decoder reads as null.
-// Otherwise it is the size of the mapping or sequence that the alias
-// refers to, or the length of the text of a scalar that it refers to when
-// read as text.
+// mode. The number is one for an alias that the decoder reads as null and
+// for an alias to a shared scalar that it does not read as text. Otherwise
+// it is one for the alias itself, plus the size of what the alias refers
+// to. That is the size of a mapping or a sequence, or the length of the
+// text of a scalar read as text.
 //
 // An alias to a text tag reads the text under the tag in either mode. A
 // !!str tag is such a tag, and so is a "!!" tag over a scalar after a %TAG
@@ -876,7 +882,7 @@ func (c *treeCounter) alias(alias *ast.AliasNode, top bool, mode readMode) int {
 		c.weigh(alias, size)
 	}
 
-	return size
+	return aliaslimit.AddCapped(size, 1)
 }
 
 // contentSize returns the number of nodes that an alias repeats as mode.

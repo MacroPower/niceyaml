@@ -582,7 +582,9 @@ func BenchmarkNode_Decode_OrderedMergeOverride(b *testing.B) {
 // read. The decoder writes each key that a merge brings in one time,
 // straight into the map of the mapping that it decodes. At each merge key,
 // the decoder adds one anchor to the anchors that it has entered. It does
-// not copy them, so the time per key stays flat as the chain grows.
+// not copy them, so the time per key stays flat as the chain grows. The
+// Source of each document turns the alias limit off, because the longest
+// chain is past it.
 func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 	loose := func(opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) error {
 		return func(ctx context.Context, doc *niceyaml.Node) error {
@@ -620,7 +622,7 @@ func BenchmarkNode_Decode_MergeChain(b *testing.B) {
 			fmt.Fprintf(&sb, "a%[1]d: &a%[1]d {<<: *a%[2]d, k%[1]d: %[1]d}\n", i, i-1)
 		}
 
-		doc := yamltest.FirstDocument(b, sb.String(), yamltest.NoSizeLimits()...)
+		doc := yamltest.FirstDocument(b, sb.String(), yamltest.NoSizeLimits(niceyaml.WithAliasLimit(false))...)
 
 		for _, mode := range modes {
 			b.Run(fmt.Sprintf("%s_%d", mode.name, count), func(b *testing.B) {
