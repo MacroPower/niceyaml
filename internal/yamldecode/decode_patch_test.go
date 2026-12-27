@@ -3376,14 +3376,15 @@ func TestResolveAliasUnmarshalerBytesOfAliasChain(t *testing.T) {
 	// texts of n entries hold n*n aliases. The decoder follows each alias of
 	// a text a fixed number of times, so twice the entries take about 4
 	// times the calls to the resolver. The calls stand in for the time of
-	// the decode.
-	chain := func(start, indent string, n int) string {
+	// the decode. The line comment of an entry must not add a walk of the
+	// rest of the chain at each alias of a text.
+	chain := func(start, indent, comment string, n int) string {
 		var sb strings.Builder
 
 		sb.WriteString(start)
 
 		for i := range n {
-			fmt.Fprintf(&sb, "%sa%d: &a%d !t *a%d\n", indent, i+1, i+1, i)
+			fmt.Fprintf(&sb, "%sa%d: &a%d !t *a%d%s\n", indent, i+1, i+1, i, comment)
 		}
 
 		return sb.String()
@@ -3392,9 +3393,10 @@ func TestResolveAliasUnmarshalerBytesOfAliasChain(t *testing.T) {
 	entries := func() any { return &map[string]bytesValue{} }
 
 	tcs := map[string]struct {
-		target func() any
-		start  string
-		indent string
+		target  func() any
+		start   string
+		indent  string
+		comment string
 	}{
 		"end at a string": {
 			start:  "a0: &a0 x\n",
@@ -3430,6 +3432,26 @@ func TestResolveAliasUnmarshalerBytesOfAliasChain(t *testing.T) {
 			indent: "  ",
 			target: entries,
 		},
+		"end at a string with comments": {
+			start:   "a0: &a0 x\n",
+			comment: " # c",
+			target:  entries,
+		},
+		"end at a block scalar with comments": {
+			start:   "a0: &a0 |\n  x\n",
+			comment: " # c",
+			target:  entries,
+		},
+		"end at a block mapping with comments": {
+			start:   "a0: &a0\n  k: 1\n",
+			comment: " # c",
+			target:  entries,
+		},
+		"end at an alias of its own anchor with comments": {
+			start:   "a0: &a0 !t *a0\n",
+			comment: " # c",
+			target:  entries,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -3437,7 +3459,7 @@ func TestResolveAliasUnmarshalerBytesOfAliasChain(t *testing.T) {
 			t.Parallel()
 
 			calls := func(n int) int {
-				body := parseBody(t, chain(tc.start, tc.indent, n))
+				body := parseBody(t, chain(tc.start, tc.indent, tc.comment, n))
 				b := &binder{last: map[string]ast.Node{}, bound: map[*ast.AliasNode]ast.Node{}, nulls: map[int]bool{}}
 				ast.Walk(b, body)
 
@@ -3451,6 +3473,7 @@ func TestResolveAliasUnmarshalerBytesOfAliasChain(t *testing.T) {
 
 						return node, ok
 					}),
+					yaml.CommentToMap(yaml.CommentMap{}),
 				)
 				require.NoError(t, dec.DecodeFromNode(body, tc.target()))
 
@@ -19501,6 +19524,9 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 	// stays on its own line. The flow text of an anchor and an implicit key
 	// of a flow mapping leave the comment out, because each sits on one
 	// line.
+	// When the anchor holds a tagged alias of a block value, the
+	// comment follows the header or the colon, as it does after an alias of
+	// the block value itself.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -19541,6 +19567,50 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 			src:  "y: &y a\nm: &m\n  k: *y # c\nv: [*m]\n",
 			want: "[{k: a}]",
 		},
+		"tagged alias of a tagged alias of a block scalar": {
+			src:  "a: &x |\n  y\nb: &z !t *x\nv: !t *z # c\n",
+			want: "| # c\n  y",
+		},
+		"tagged alias of a tagged alias of a block scalar in a sequence": {
+			src:  "a: &x |\n  y\nb: &z !t *x\nv:\n  - !t *z # c\n",
+			want: "- | # c\n   y",
+		},
+		"alias of a tagged alias of a block scalar": {
+			src:  "a: &x |\n  lit\nb: &y !t *x\nv:\n  c: *y # e\n",
+			want: "c: | # e\n   lit",
+		},
+		"alias of a tagged alias with a comment": {
+			src:  "a: &x |\n  lit\nb: &y !t *x # d\nv:\n  c: *y # e\n",
+			want: "c: | # d # e\n   lit",
+		},
+		"alias of a tagged alias of a mapping": {
+			src:  "a: &x\n  k: |\n    lit\nb: &y !t *x\nv:\n  c: *y # e\n  d: 3\n",
+			want: "c: # e\n   k: |\n     lit\nd: 3",
+		},
+		"alias of a tagged alias of a sequence": {
+			src:  "a: &x\n  - 1\n  - |\n    lit\nb: &y !t *x\nv:\n  c: *y # e\n  d: 3\n",
+			want: "c: # e\n   - 1\n   - |\n     lit\nd: 3",
+		},
+		"alias at the end of a chain of tagged aliases": {
+			src:  "a: &x |\n  lit\nb: &y !t *x\nc: &z !t *y\nv:\n  - *z # e\n  - 2\n",
+			want: "- | # e\n   lit\n- 2",
+		},
+		"alias of a tagged alias of a plain scalar on two lines": {
+			src:  "a: &x p\n  q\nb: &y !t *x\nv:\n  - *y # e\n  - 2\n",
+			want: "- p\n   q # e\n- 2",
+		},
+		"alias of a tagged alias inside its own anchor": {
+			src:  "a: &x\n  k: !t *x\n  m: 1\nb: &y !t *x\nv:\n  - *y # e\n  - 2\n",
+			want: "- # e\n   k: null\n   m: 1\n- 2",
+		},
+		"alias of a loop of two anchors": {
+			src:  "a: &x [1]\nb: &y !t *x\nc: &x !t *y\nv:\n  - *x # e\n  - 2\n",
+			want: "- null # e\n- 2",
+		},
+		"alias of a tagged alias of the anchor around it": {
+			src:  "v: &x\n  p: &y !t # m\n    *x\n  k: *y # e\n  z: 1\n",
+			want: "p: &y # m\n  null\nk: # m\n    null # e\nz: 1",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -19567,6 +19637,28 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 			assert.Equal(t, want.V, stock)
 		})
 	}
+}
+
+func TestUnmarshalerBytesLineCommentAfterAliasInsideAndOutsideAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The mapping under &x holds "*z", which leads back to &x, so that alias
+	// has the text "null" there. After the text of "*x", the same alias
+	// writes out the mapping, and its comment must not reach the block
+	// scalar at the end.
+	src := "a: &x\n  p: &y !t *x\n  q: &z !t *y\n  k: *z # d\n  l: |\n    lit\nv:\n  - *x\n  - *z # e\n"
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+	assert.Contains(t, got.V.s, "- # e\n")
+
+	var reread []map[string]any
+
+	require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+
+	want := map[string]any{"p": nil, "q": nil, "k": nil, "l": "lit\n"}
+	assert.Equal(t, []map[string]any{want, want}, reread)
 }
 
 func TestUnmarshalCoreTagInLongForm(t *testing.T) {

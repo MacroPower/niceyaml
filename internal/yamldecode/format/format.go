@@ -485,6 +485,9 @@ type Formatter struct {
 	// lineEnded reports whether the text of an alias that the formatter
 	// wrote last ends its line, as the content of a block scalar does.
 	lineEnded bool
+	// aliasEnds holds the results of nodeUnderAliases by the key of each
+	// anchor that it followed.
+	aliasEnds map[string]aliasEnd
 	// commentIndent is the indent of the alias whose text ends its line,
 	// when the formatter has written only comments after that text. It is
 	// -1 otherwise. A comment line deeper than the alias would read as the
@@ -8641,12 +8644,16 @@ func nameBreaks(node ast.Node) string {
 // reference document can lack its line break, and it reads brk as content
 // unless its header strips the last line break. So placeAliasComment leaves
 // brk out after such a scalar when no entry of a block collection follows.
+// The anchor can hold another alias under a tag, as in "b: &y !t *x". The
+// text then holds what that alias leads to, so placeAliasComment places
+// comment by the node that nodeUnderAliases finds.
 func (f *Formatter) placeAliasComment(text, comment, brk string, node ast.Node) string {
-	if blockCollection(node) || isLiteral(node) {
+	target := f.nodeUnderAliases(node)
+	if _, literal := target.(*ast.LiteralNode); literal || blockCollection(target) {
 		start := len(text) - len(strings.TrimLeft(text, " \t"))
 		if i := strings.IndexAny(text[start:], "\r\n"); i >= 0 {
 			text = text[:start+i] + comment + text[start+i:]
-			if !endsWithLineBreak(text) && (f.following > 0 || !f.endsInBlockScalar(node)) {
+			if !endsWithLineBreak(text) && (f.following > 0 || !f.endsInBlockScalar(target)) {
 				text += brk
 			}
 			return text
@@ -8698,21 +8705,68 @@ func (f *Formatter) endsInBlockScalar(n ast.Node) bool {
 	}
 }
 
-// isLiteral reports whether n, past its anchors and tags, is a block
-// scalar.
-func isLiteral(n ast.Node) bool {
-	for {
+// nodeUnderAliases returns the node that n leads to, through every anchor,
+// tag, and alias on the way. It stops at an alias of an anchor that the
+// formatter is writing out, whose text is "null", and it returns that
+// alias. It does the same at an alias that it followed already, which ends
+// a loop, and at an alias of an anchor that the formatter does not hold.
+//
+// The formatter calls nodeUnderAliases at each level of a chain of aliases
+// with line comments, so nodeUnderAliases keeps its result in aliasEnds
+// under the key of each anchor that it followed. It reads a kept result
+// only when the anchor of the last alias is open now if and only if it was
+// open then. The formatter opens an anchor for the time that it writes the
+// anchor out. An earlier anchor of the chain holds only the next alias, so
+// no alias inside it leads back to it, unless the chain is a loop. The
+// result of a loop is an alias in each case.
+func (f *Formatter) nodeUnderAliases(n ast.Node) ast.Node {
+	var (
+		keys []string
+		end  aliasEnd
+		seen = map[string]bool{}
+	)
+	for done := false; !done; {
 		switch nn := n.(type) {
 		case *ast.TagNode:
 			n = nn.Value
 		case *ast.AnchorNode:
 			n = nn.Value
-		case *ast.LiteralNode:
-			return true
+		case *ast.AliasNode:
+			key := f.aliasKey(nn)
+			if kept, ok := f.aliasEnds[key]; ok && f.expanding[kept.at] == kept.open {
+				end, done = kept, true
+				break
+			}
+			end.at, end.open = key, f.expanding[key]
+			node := f.anchorNodeMap[key]
+			if node == nil || end.open || seen[key] {
+				end.node, done = n, true
+				break
+			}
+			seen[key] = true
+			keys = append(keys, key)
+			n = node
 		default:
-			return false
+			end.node, done = n, true
 		}
 	}
+	if f.aliasEnds == nil {
+		f.aliasEnds = map[string]aliasEnd{}
+	}
+	for _, key := range keys {
+		f.aliasEnds[key] = end
+	}
+	return end.node
+}
+
+// aliasEnd holds the result of nodeUnderAliases for the anchor of an alias.
+type aliasEnd struct {
+	node ast.Node
+	// at is the key of the anchor of the last alias that nodeUnderAliases
+	// read, and open reports whether the formatter was writing out that
+	// anchor.
+	at   string
+	open bool
 }
 
 // aliasHead returns the comment lines above n, an alias, or nil when n
