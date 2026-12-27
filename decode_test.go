@@ -22633,6 +22633,31 @@ func TestDocument_Decode_AliasErrors(t *testing.T) {
 			input: "A: !!str &k2 [*k1, 4]\n",
 			err:   `1:15: $.A[0]: could not find alias "k1"`,
 		},
+		"null tag over an alias with no anchor as a value": {
+			input: "m: !!null *b\n",
+			err:   `1:11: $.m: could not find alias "b"`,
+		},
+		"null tag over an alias above its anchor": {
+			input: "m: !!null *b\nn: &b 1\n",
+			err:   `1:11: $.m: could not find alias "b"`,
+		},
+		"null tag over an alias with no anchor as an item": {
+			input: "- !!null *b\n",
+			err:   `1:10: $[0]: could not find alias "b"`,
+		},
+		"null tag over an alias with no anchor as a key": {
+			// No path selects the alias, so the error binds at its name.
+			input: "? !!null *b\n: 1\n",
+			err:   `1:11: could not find alias "b"`,
+		},
+		"null tag over an alias with no anchor at the root": {
+			input: "!!null *b\n",
+			err:   `1:8: $: could not find alias "b"`,
+		},
+		"verbatim null tag over an alias with no anchor at the root": {
+			input: "!<tag:yaml.org,2002:null> *b\n",
+			err:   `1:27: $: could not find alias "b"`,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -22661,6 +22686,127 @@ func TestDocument_Decode_AliasErrors(t *testing.T) {
 		require.EqualError(t, err, "1:1: $.c: expected null, got mapping")
 		require.ErrorIs(t, err, niceyaml.ErrDecode)
 	})
+}
+
+func TestDocument_DecodeInto_NullTagOverAliasWithNoAnchor(t *testing.T) {
+	t.Parallel()
+
+	const (
+		value = "m: !!null *b\n"
+		root  = "!!null *b\n"
+	)
+
+	// The error does not depend on the type at the alias.
+	tcs := map[string]struct {
+		target any
+		input  string
+		err    string
+	}{
+		"string field": {
+			input:  value,
+			target: &struct{ M string }{},
+			err:    `1:11: $.m: could not find alias "b"`,
+		},
+		"int field": {
+			input:  value,
+			target: &struct{ M int }{},
+			err:    `1:11: $.m: could not find alias "b"`,
+		},
+		"slice field": {
+			input:  value,
+			target: &struct{ M []int }{},
+			err:    `1:11: $.m: could not find alias "b"`,
+		},
+		"struct field": {
+			input:  value,
+			target: &struct{ M struct{ A int } }{},
+			err:    `1:11: $.m: could not find alias "b"`,
+		},
+		"map field": {
+			input:  value,
+			target: &struct{ M map[string]int }{},
+			err:    `1:11: $.m: could not find alias "b"`,
+		},
+		"pointer field": {
+			input:  value,
+			target: &struct{ M *int }{},
+			err:    `1:11: $.m: could not find alias "b"`,
+		},
+		"struct root": {
+			input:  root,
+			target: &struct{ M int }{},
+			err:    `1:8: $: could not find alias "b"`,
+		},
+		"string root": {
+			input:  root,
+			target: new(string),
+			err:    `1:8: $: could not find alias "b"`,
+		},
+		"slice root": {
+			input:  root,
+			target: &[]int{},
+			err:    `1:8: $: could not find alias "b"`,
+		},
+		"pointer root": {
+			input:  root,
+			target: new(*int),
+			err:    `1:8: $: could not find alias "b"`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target)
+			require.EqualError(t, err, tc.err)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+func TestDocument_DecodeInto_NullTagOverAlias(t *testing.T) {
+	t.Parallel()
+
+	// The tag reads null over an alias that names an anchor.
+	tcs := map[string]struct {
+		start any
+		want  any
+		input string
+		opts  []niceyaml.SourceOption
+	}{
+		"alias of an anchor above it": {
+			input: "a: &b 1\nm: !!null *b\n",
+			want:  map[string]any{"a": uint64(1), "m": nil},
+		},
+		"alias inside its own anchor": {
+			input: "m: &b !!null *b\n",
+			want:  map[string]any{"m": nil},
+		},
+		"alias of a reference anchor whose value does not decode": {
+			input: "m: !!null *b\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("b: &b !!int x\n")},
+			want:  map[string]any{"m": nil},
+		},
+		"alias of a reference anchor at the root of a filled target": {
+			input: "!!null *b\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("b: &b 1\n")},
+			start: "kept",
+			want:  "kept",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tc.start
+
+			err := yamltest.FirstDocument(t, tc.input, tc.opts...).DecodeInto(t.Context(), &got)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestDocument_Decode_AnchoredOrTaggedKeyPath(t *testing.T) {

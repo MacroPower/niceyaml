@@ -42,6 +42,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/nilness"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
@@ -797,6 +798,13 @@ func Entries(node ast.Node) ([]*ast.MappingValueNode, bool) {
 	}
 }
 
+// IsNullTag reports whether tag is the "!!null" tag of the YAML core
+// schema.
+func IsNullTag(tag *ast.TagNode) bool {
+	return (tag.Directive == nil || yamlscan.CoreDirective(tag)) &&
+		yamlscan.NodeTag(tag) == token.NullTag
+}
+
 // IsTaggedNull reports whether node, or the value that an anchor on node
 // names, is a tag that the go-yaml decoder reads as null. The decoder
 // answers, through a decode of the tag on its own. A "!!null" tag over a
@@ -807,8 +815,10 @@ func Entries(node ast.Node) ([]*ast.MappingValueNode, bool) {
 // A tag that converts its value, such as "!!str" or "!!int", reads as a
 // value even when it does not wrap a value. So does a "!!" tag after a
 // %TAG directive that redefines the "!!" handle. A decode of the tag on
-// its own does not know the anchor of an alias. So a tag over an alias is
-// a tagged null only when it is "!!null", whatever the anchor holds.
+// its own does not know the anchor of an alias. So IsTaggedNull reports
+// true for a "!!null" tag over an alias without that decode, whatever the
+// anchor holds and whether or not the alias has one. It reports false for
+// any other tag over an alias.
 func IsTaggedNull(node ast.Node) bool {
 	if anchor, ok := node.(*ast.AnchorNode); ok {
 		node = anchor.Value
@@ -817,6 +827,10 @@ func IsTaggedNull(node ast.Node) bool {
 	tag, ok := node.(*ast.TagNode)
 	if !ok {
 		return false
+	}
+
+	if _, aliased := Content(tag).(*ast.AliasNode); aliased && IsNullTag(tag) {
+		return true
 	}
 
 	var v any

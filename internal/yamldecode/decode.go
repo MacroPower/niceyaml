@@ -845,9 +845,8 @@ func isComparable(key interface{}) bool {
 	return key == nil || reflect.TypeOf(key).Comparable()
 }
 
-// MissingAnchorError is the error of an alias under a merge key, or at a
-// mapping or a sequence of a typed target, that the decoder holds no anchor
-// for. Its message is upstream's.
+// MissingAnchorError is the error of an alias under a merge key that the
+// decoder holds no anchor for. Its message is upstream's.
 type MissingAnchorError struct {
 	Alias *ast.AliasNode
 }
@@ -1907,6 +1906,15 @@ func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node
 	case token.NullTag:
 		if src, ok := d.collectionType(n.Value); ok {
 			return nil, errors.ErrTypeMismatch(nil, src, n.Value.GetToken())
+		}
+		// niceyaml: a "!!null" tag does not read the value of an alias, but
+		// the alias must still name an anchor.
+		if alias, ok := nodeContent(n.Value).(*ast.AliasNode); ok {
+			key := d.aliasKey(alias)
+			if _, exists := d.anchorNodeMap[key]; !exists && !d.isOpen(ctx, key) {
+				tk := alias.Value.GetToken()
+				return nil, errors.ErrSyntax(fmt.Sprintf("could not find alias %q", tk.Value), tk)
+			}
 		}
 		return nil, nil
 	case token.BinaryTag:

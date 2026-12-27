@@ -2134,9 +2134,17 @@ func (f *scalarTagFinder) tagRead(tag *ast.TagNode, aliased bool) scalarRead {
 		cp := *tag
 		cp.Value = read.node
 
-		// An alias of no anchor fails the decode of a tag that reads the
-		// value below it.
-		if read.msg != "" {
+		switch {
+		case read.msg == "":
+			// The tag decodes over the node of the scalar.
+
+		case astnode.IsNullTag(tag):
+			// The tag reads null whatever the value below it fails with.
+			cp.Value = valueNode(nil, tag.GetToken())
+
+		default:
+			// An alias of no anchor fails the decode of a tag that reads
+			// the value below it.
 			pos := tag.GetToken().Position
 			alias := ast.Alias(token.Alias("*", pos))
 			alias.Value = ast.String(token.New("unread", "unread", pos))

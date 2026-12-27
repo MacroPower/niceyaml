@@ -2979,6 +2979,19 @@ func (n *Node) holdsCollection(node ast.Node) bool {
 	}
 }
 
+// holdsUnbound reports whether node holds, under its anchors and its tags,
+// an alias that [document.resolveAlias] does not bind.
+func (n *Node) holdsUnbound(node ast.Node) bool {
+	alias, ok := astnode.Content(node).(*ast.AliasNode)
+	if !ok {
+		return false
+	}
+
+	_, bound := n.doc.resolveAlias(alias)
+
+	return !bound
+}
+
 // reachesSyntaxNode reports whether typ, or a type that typ reaches
 // through its pointers, is a node type of the go-yaml ast package, as
 // [unmarshaler.IsSyntaxNode] reports it. The walk stops at a pointer type
@@ -3034,8 +3047,7 @@ func (n *Node) refusesNullOnWalk(node ast.Node) bool {
 				return true
 			}
 
-			if (v.Directive == nil || yamlscan.CoreDirective(v)) &&
-				yamlscan.NodeTag(v) == token.NullTag {
+			if astnode.IsNullTag(v) {
 				return false
 			}
 
@@ -3103,10 +3115,10 @@ func (n *Node) decodeUnbound(
 	null := astnode.IsNil(value) || value.Type() == ast.NullType
 	kind := reflect.TypeOf(v).Elem().Kind()
 
-	// IsTaggedNull decodes a tag without the anchor of an alias under it,
-	// so it reads "!!null *k" as null. The decoder refuses the tag when k
-	// holds a collection, so that decode runs.
-	tagged := astnode.IsTaggedNull(value) && !n.holdsCollection(value)
+	// IsTaggedNull does not look up an alias, so it reports "!!null *k" as
+	// a null. The decoder refuses the tag when k holds a collection or when
+	// the alias has no anchor, so that decode runs.
+	tagged := astnode.IsTaggedNull(value) && !n.holdsCollection(value) && !n.holdsUnbound(value)
 
 	if !astnode.HasContent(node) || tagged ||
 		null && kind != reflect.Pointer && kind != reflect.Interface {

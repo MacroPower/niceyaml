@@ -3189,6 +3189,38 @@ func TestUnmarshalMissingMergeAnchor(t *testing.T) {
 	}
 }
 
+func TestUnmarshalNullTagOnMissingAnchor(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		target any
+	}{
+		"any":    {target: new(any)},
+		"string": {target: &struct{ M string }{}},
+		"slice":  {target: &struct{ M []int }{}},
+		"struct": {target: &struct{ M struct{ A int } }{}},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yaml.Unmarshal([]byte("m: !!null *b\n"), tc.target)
+			require.ErrorContains(t, err, `could not find alias "b"`)
+
+			var missing *yaml.MissingAnchorError
+
+			assert.NotErrorAs(t, err, &missing)
+		})
+	}
+
+	// The alias reads null when an anchor above it has its name.
+	var v any
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &b 1\nm: !!null *b\n"), &v))
+	assert.Equal(t, map[string]any{"a": uint64(1), "m": nil}, v)
+}
+
 func TestDecodeFromNodeAliasWithComment(t *testing.T) {
 	t.Parallel()
 

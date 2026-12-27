@@ -1084,6 +1084,42 @@ func TestEntries(t *testing.T) {
 	}
 }
 
+func TestIsNullTag(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  bool
+	}{
+		"shorthand":              {input: "a: !!null x\n", want: true},
+		"shorthand on an alias":  {input: "a: !!null *k\n", want: true},
+		"verbatim":               {input: "a: !<tag:yaml.org,2002:null> x\n", want: true},
+		"handle of core schema":  {input: "%TAG !e! tag:yaml.org,2002:\n---\na: !e!null x\n", want: true},
+		"handle of other schema": {input: "%TAG !! tag:example.com,2000:\n---\na: !!null x\n"},
+		"local tag":              {input: "a: !null x\n"},
+		"other core tag":         {input: "a: !!str x\n"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			file, err := yamlparse.ParseBytes([]byte(tc.input), 0)
+			require.NoError(t, err)
+			require.NotEmpty(t, file.Docs)
+
+			// The parser puts a %TAG directive in a document of its own.
+			entries, ok := astnode.Entries(file.Docs[len(file.Docs)-1].Body)
+			require.True(t, ok)
+			require.Len(t, entries, 1)
+
+			tag, ok := entries[0].Value.(*ast.TagNode)
+			require.True(t, ok)
+			assert.Equal(t, tc.want, astnode.IsNullTag(tag))
+		})
+	}
+}
+
 func TestIsTaggedNull(t *testing.T) {
 	t.Parallel()
 
