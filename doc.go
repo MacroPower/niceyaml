@@ -933,9 +933,10 @@
 // without a tag sets a pointer or an interface to nil. A null under a key
 // leaves a struct field as it is too, unless the field is a pointer. The
 // callback that an UnmarshalYAML method gets leaves its target as it is at
-// a null, unless the target is a pointer, an interface, or a value of the
-// type of the node that the method reads. The Defaults section describes the
-// starting value of each value that a decode creates.
+// a null, unless the target is a pointer or an interface. A value of the
+// type of the node that holds the null, such as an [ast.NullNode], gets a
+// copy of the node in each of these places. The Defaults section describes
+// the starting value of each value that a decode creates.
 //
 // A field, an element, or a map entry of type [ast.Node], or of a pointer
 // to a node type of the go-yaml ast package, gets a node of the document.
@@ -946,7 +947,9 @@
 // that type. A value of a node type that is not a pointer, such as
 // [ast.MappingNode], gets a copy of the node of the document. The copy
 // prints the text of the document, but it is not the node that [Node.AST]
-// returns.
+// returns. The value gets the node under an anchor, but not one under a tag.
+// So at `!!null ~`, an [ast.TagNode] gets the tag, and an [ast.NullNode]
+// keeps its value. A null leaves a value of any other node type as it is.
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A

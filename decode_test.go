@@ -26,6 +26,7 @@ import (
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/jsonschema"
@@ -55956,6 +55957,200 @@ func TestDocument_Decode_CallbackAtNull(t *testing.T) {
 		got, err := node.Decode[nullMap](t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, nullMap{}, got)
+	})
+}
+
+// nodeCopies is a struct with a field of type T and a slice and a map of T.
+type nodeCopies[T any] struct {
+	Field T            `yaml:"field"`
+	List  []T          `yaml:"list"`
+	Map   map[string]T `yaml:"map"`
+}
+
+// decodeNodeCopies decodes value into each place of a [nodeCopies], and as
+// the root of a document and of a [niceyaml.Node]. It returns the results
+// by the name of the place.
+func decodeNodeCopies[T any](t *testing.T, value string) map[string]T {
+	t.Helper()
+
+	refs := yamltest.References(stringtest.LinesLF(
+		"n: &n ~",
+		"tn: &tn !!null ~",
+		"ts: &ts !!str",
+		"ta: &ta !t *n",
+	))
+
+	doc := yamltest.FirstDocument(t, stringtest.LinesLF(
+		"field: "+value,
+		"list:",
+		"- "+value,
+		"map:",
+		"  k: "+value,
+	), refs)
+
+	got, err := doc.Decode[nodeCopies[T]](t.Context())
+	require.NoError(t, err)
+	require.Len(t, got.List, 1)
+	require.Contains(t, got.Map, "k")
+
+	at, err := doc.DecodeAt[T](t.Context(), paths.MustParse("$.field"))
+	require.NoError(t, err)
+
+	root, err := yamltest.FirstDocument(t, "--- "+value+"\n", refs).Decode[T](t.Context())
+	require.NoError(t, err)
+
+	return map[string]T{
+		"field":   got.Field,
+		"element": got.List[0],
+		"entry":   got.Map["k"],
+		"node":    at,
+		"root":    root,
+	}
+}
+
+func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
+	t.Parallel()
+
+	// A value of the go-yaml type of the node that holds a null gets a copy
+	// of the node, as such a value does at any other node.
+	tcs := map[string]struct {
+		value string
+		// The text of the null and of the tag that the copies hold, or
+		// "zero" for a value that the null leaves as it is.
+		null string
+		tag  string
+	}{
+		"null":                         {value: "~", null: "null", tag: "zero"},
+		"no value":                     {value: "", null: "", tag: "zero"},
+		"anchored null":                {value: "&a ~", null: "null", tag: "zero"},
+		"anchor without a value":       {value: "&a", null: "", tag: "zero"},
+		"alias of a null":              {value: "*n", null: "null", tag: "zero"},
+		"tagged null":                  {value: "!!null ~", null: "zero", tag: "!!null null"},
+		"anchor before the tag":        {value: "&a !!null ~", null: "zero", tag: "!!null null"},
+		"anchor after the tag":         {value: "!!null &a ~", null: "zero", tag: "!!null &a null"},
+		"local tag without a value":    {value: "!t", null: "zero", tag: "!t "},
+		"alias of a tagged null":       {value: "*tn", null: "zero", tag: "!!null null"},
+		"null tag over an alias":       {value: "!!null *n", null: "zero", tag: "!!null *n"},
+		"anchored tag over an alias":   {value: "&a !!null *n", null: "zero", tag: "!!null *n"},
+		"tag over an alias of a tag":   {value: "!!null *tn", null: "zero", tag: "!!null *tn"},
+		"tag before an anchored empty": {value: "!t &a", null: "zero", tag: "!t &a"},
+		"string tag without a value":   {value: "!!str", null: "zero", tag: "!!str "},
+		"alias of a string tag":        {value: "*ts", null: "zero", tag: "!!str "},
+		"string tag over an alias":     {value: "!!str *n", null: "zero", tag: "!!str *n"},
+		"alias of a tag over an alias": {value: "*ta", null: "zero", tag: "!t *n"},
+		"tag over its own anchor":      {value: "&a !t *a", null: "zero", tag: "!t *a"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for place, got := range decodeNodeCopies[ast.NullNode](t, tc.value) {
+				switch {
+				case tc.null == "zero", place == "root" && tc.value == "":
+					// The body of an empty document is no null.
+					assert.Zero(t, got, place)
+				default:
+					require.NotNil(t, got.Token, place)
+					assert.Equal(t, tc.null, got.String(), place)
+				}
+			}
+
+			for place, got := range decodeNodeCopies[ast.TagNode](t, tc.value) {
+				if tc.tag == "zero" {
+					assert.Zero(t, got, place)
+
+					continue
+				}
+
+				require.NotNil(t, got.Start, place)
+				assert.Equal(t, tc.tag, got.String(), place)
+			}
+
+			// A null leaves a value of another node type as it is.
+			for place, got := range decodeNodeCopies[ast.StringNode](t, tc.value) {
+				assert.Zero(t, got, place)
+			}
+		})
+	}
+
+	t.Run("key", func(t *testing.T) {
+		t.Parallel()
+
+		nulls, err := yamltest.FirstDocument(t, "&a ~: 1\n").Decode[map[ast.NullNode]int](t.Context())
+		require.NoError(t, err)
+		require.Len(t, nulls, 1)
+
+		for key := range nulls {
+			require.NotNil(t, key.Token)
+			assert.Equal(t, "null", key.String())
+		}
+
+		tags, err := yamltest.FirstDocument(t, "!!null ~: 1\n").Decode[map[ast.TagNode]int](t.Context())
+		require.NoError(t, err)
+		require.Len(t, tags, 1)
+
+		for key := range tags {
+			require.NotNil(t, key.Start)
+			assert.Equal(t, "!!null null", key.String())
+		}
+	})
+
+	// The copy replaces the value that the place holds.
+	t.Run("starting value", func(t *testing.T) {
+		t.Parallel()
+
+		got := nodeCopies[ast.NullNode]{Field: ast.NullNode{Token: &token.Token{Value: "start"}}}
+
+		require.NoError(t, yamltest.FirstDocument(t, "field: ~\n").DecodeInto(t.Context(), &got))
+		assert.Equal(t, "~", got.Field.Token.Value)
+
+		root := ast.NullNode{Token: &token.Token{Value: "start"}}
+
+		require.NoError(t, yamltest.FirstDocument(t, "~\n").DecodeInto(t.Context(), &root))
+		assert.Equal(t, "~", root.Token.Value)
+	})
+
+	// An alias of the null in a place of another type still reads a null.
+	t.Run("alias in a place of another type", func(t *testing.T) {
+		t.Parallel()
+
+		type fields struct {
+			A ast.NullNode  `yaml:"a"`
+			B any           `yaml:"b"`
+			C *int          `yaml:"c"`
+			D *ast.NullNode `yaml:"d"`
+		}
+
+		got, err := yamltest.FirstDocument(t, "a: &a ~\nb: *a\nc: *a\nd: *a\n").Decode[fields](t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, got.A.Token)
+		assert.Nil(t, got.B)
+		assert.Nil(t, got.C)
+		require.NotNil(t, got.D)
+		assert.Same(t, got.A.Token, got.D.Token)
+	})
+
+	// A type rule decodes the type in place of the copy, and the decoder
+	// does not call it at a null without an anchor or a tag.
+	t.Run("type rule", func(t *testing.T) {
+		t.Parallel()
+
+		rule := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, n *ast.NullNode, _ func(any) error) error {
+				n.Token = &token.Token{Value: "rule"}
+
+				return nil
+			},
+		))
+
+		field, err := yamltest.FirstDocument(t, "field: ~\n").Decode[nodeCopies[ast.NullNode]](t.Context(), rule)
+		require.NoError(t, err)
+		assert.Zero(t, field.Field)
+
+		root, err := yamltest.FirstDocument(t, "~\n").Decode[ast.NullNode](t.Context(), rule)
+		require.NoError(t, err)
+		assert.Zero(t, root)
 	})
 }
 

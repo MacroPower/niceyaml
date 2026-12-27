@@ -3093,7 +3093,9 @@ func refusesNull(tag *ast.TagNode) bool {
 
 // decodeUnbound decodes node into v with cfg and returns the error for the
 // Node to bind. A node without content or a null leaves v as it is, so
-// defaults survive, but an untagged null clears a pointer or interface.
+// defaults survive, but an untagged null clears a pointer or interface. A
+// v of the go-yaml type of the null, such as [ast.NullNode], gets a copy of
+// it.
 func (n *Node) decodeUnbound(
 	ctx context.Context,
 	node ast.Node,
@@ -3114,15 +3116,18 @@ func (n *Node) decodeUnbound(
 	// there, so the tests for a null read that content, with any tag on
 	// it.
 	null := astnode.IsNil(value) || value.Type() == ast.NullType
-	kind := reflect.TypeOf(v).Elem().Kind()
+	typ := reflect.TypeOf(v).Elem()
+	kind := typ.Kind()
 
 	// IsTaggedNull does not look up an alias, so it reports "!!null *k" as
 	// a null. The decoder refuses the tag when k holds a collection or when
 	// the alias has no anchor, so that decode runs.
 	tagged := astnode.IsTaggedNull(value) && !n.holdsCollection(value) && !n.holdsUnbound(value)
 
-	if !astnode.HasContent(node) || tagged ||
-		null && kind != reflect.Pointer && kind != reflect.Interface {
+	copied := !cfg.unmarshalers.Custom(typ) && yamldecode.CopiesNode(typ, value)
+
+	if !astnode.HasContent(node) || !copied &&
+		(tagged || null && kind != reflect.Pointer && kind != reflect.Interface) {
 		return nil
 	}
 
@@ -3153,6 +3158,7 @@ func (n *Node) decodeUnbound(
 	}
 
 	dec := n.newDecoder(cfg, opts...)
+	pointsToNode := kind == reflect.Pointer && reachesSyntaxNode(typ)
 
 	// The decoder reads a tag over a null as null in a struct, a map, a
 	// slice, an array, or a pointer to one. It does so even when the tag
@@ -3161,11 +3167,11 @@ func (n *Node) decodeUnbound(
 	// under "!!str", as in "!!str ~", is the exception. It reads as its
 	// text, so such a root fails those targets as "!!str ''" does. A tag
 	// that refuses a null, such as "!!int", fails the decode, as it does
-	// below the root. A target of a go-yaml node type, or a pointer to
-	// one, gets a node of the document. So the decoder reads such a root
-	// into it.
-	if astnode.IsConvertedNull(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
-		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
+	// below the root. A pointer to a go-yaml node type gets a node of the
+	// document, so the decoder reads such a root into it. A target of the
+	// type of the tag gets a copy of it, so ReadsNull reports false for it.
+	if astnode.IsConvertedNull(value) && !pointsToNode &&
+		dec.ReadsNull(ctx, typ, n.readRoot(node)) {
 		return nil
 	}
 
@@ -3173,23 +3179,23 @@ func (n *Node) decodeUnbound(
 	// the alias reads a null or leads back to the anchor that it names.
 	// Such a root is a tagged null. So it leaves v as it is, as a root at
 	// "!!null" does. A tag on the way that refuses a null, such as
-	// "!!int", fails the decode, as it does below the root. A target of a
-	// go-yaml node type, or a pointer to one, gets a node of the document.
-	// So the decoder reads such a root into it.
-	if tagsAlias(value) && !reachesSyntaxNode(reflect.TypeOf(v).Elem()) &&
+	// "!!int", fails the decode, as it does below the root. A target of
+	// the type of the tag, or a pointer to a go-yaml node type, gets a node
+	// of the document. So the decoder reads such a root into it.
+	if tagsAlias(value) && !pointsToNode &&
 		!n.refusesNullOnWalk(n.readRoot(node)) &&
-		dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
+		dec.ReadsNull(ctx, typ, n.readRoot(node)) {
 		return nil
 	}
 
 	// A pointer root that the decoder reads as null keeps target at v, so
 	// the decoder can set the pointer to nil. Such a root holds an alias
 	// inside the anchor that it names, or an alias that leads to a null.
-	if kind == reflect.Pointer && dec.ReadsNull(ctx, reflect.TypeOf(v).Elem(), n.readRoot(node)) {
+	if kind == reflect.Pointer && dec.ReadsNull(ctx, typ, n.readRoot(node)) {
 		null = true
 	}
 
-	// For a null, the decoder sets *v to nil.
+	// For a null, the decoder sets *v to nil, or to a copy of the null.
 	target := v
 
 	if !null {

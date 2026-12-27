@@ -335,11 +335,11 @@ func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Contex
 // reads the alias through nodeToValue, which reads an alias inside its
 // anchor as null, and an [ast.Node] interface holds the node itself. A
 // pointer to the type of src, or to the [ast.Node] interface, points to
-// the node itself too. A type that decodes itself, as decodesItself
-// reports it, or a pointer to one, hands that type the text of the alias,
-// as createDecodedNewValue does. So a [time.Time] reads the alias as a
-// struct does, and a [time.Duration] as an integer does, unless a custom
-// unmarshaler reads it.
+// the node itself too. A value of the type of src takes a copy of src. A
+// type that decodes itself, as decodesItself reports it, or a pointer to
+// one, hands that type the text of the alias, as createDecodedNewValue
+// does. So a [time.Time] reads the alias as a struct does, and a
+// [time.Duration] as an integer does, unless a custom unmarshaler reads it.
 func (d *Decoder) readsAliasTarget(dst reflect.Value, src ast.Node) bool {
 	if dst.Kind() == reflect.Interface {
 		return false
@@ -348,6 +348,9 @@ func (d *Decoder) readsAliasTarget(dst reflect.Value, src ast.Node) bool {
 		return false
 	}
 	if baseType(dst.Type()) == astNodeType {
+		return false
+	}
+	if CopiesNode(dst.Type(), src) {
 		return false
 	}
 	_, pointed := pointedNode(dst.Type(), src)
@@ -2554,7 +2557,7 @@ func (c *callbackCalls) decode(v interface{}) error {
 		case reflect.Invalid, reflect.Ptr, reflect.Interface:
 		default:
 			_, null := c.d.readsNull(c.ctx, dst.Type(), c.src)
-			if null && dst.Type() != reflect.TypeOf(c.src).Elem() {
+			if null && !CopiesNode(dst.Type(), c.src) {
 				return c.d.tick(c.ctx)
 			}
 		}
@@ -3366,10 +3369,12 @@ func (d *Decoder) createDecodedNewValue(
 	null := node.Type() == ast.NullType
 	anchors, ok := d.readsNull(ctx, typ, node)
 	if !ok && d.resolveAlias == nil && d.readsOpenAlias(ctx, typ, node) &&
-		d.readsAliasTarget(reflect.Zero(typ), node) {
+		(d.readsAliasTarget(reflect.Zero(typ), node) || CopiesNode(typ, node)) {
 		// With a resolver, the decoder keeps no value for an anchor that
 		// read an open alias, as keeps reports, so only a decode without
-		// a resolver walks the node again here.
+		// a resolver walks the node again here. A value that takes a copy
+		// of the node forgets the anchors too, because a later alias in a
+		// place of another type reads the null.
 		anchors, ok = d.ownAliasAnchors(node)
 	}
 	if ok {
@@ -3391,6 +3396,13 @@ func (d *Decoder) createDecodedNewValue(
 		// node instead.
 		d.openNulls++
 		return reflect.Zero(typ), nil
+	}
+	if null && !d.decodesItself(typ) {
+		// A value of the type of the node takes a copy of the node, as
+		// decodeStruct gives it at any other node.
+		if n, ok := copiedNode(typ, node); ok {
+			return n, nil
+		}
 	}
 	newValue := start
 	switch {
@@ -3641,18 +3653,19 @@ func (d *Decoder) DecodesKeyItself(ctx context.Context, typ reflect.Type) bool {
 
 // ReadsNull reports whether a decode reads node, a value or a key below
 // the document, as a null in a value of type typ. Such a read sets a
-// pointer to nil, and it leaves any other value at its start. The node
-// can be a null, or a node that leads to one through the "?" of an
-// explicit key and through its anchors, tags, and aliases. A pointer
-// also reads an alias inside the anchor that it names as null, unless it
-// points to a type that decodes itself or to the [ast.Node] interface.
-// A value that is not a pointer reads such an alias as null too, unless
-// it is an [ast.Node] or a type that decodes itself. So node can also be
-// the root of a decode. A decoder that has not decoded yet first reads
-// its options and its references with ctx, so an alias can lead to an
-// anchor that the document sets before node. A key of a type that
-// [Decoder.DecodesKeyItself] reports reaches its unmarshaler instead, a
-// null included.
+// pointer to nil, and it leaves any other value at its start. A value that
+// takes a copy of the node, as [CopiesNode] reports it, does not read a
+// null, unless its type decodes itself. The node can be a null, or a node
+// that leads to one through the "?" of an explicit key and through its
+// anchors, tags, and aliases. A pointer also reads an alias inside the
+// anchor that it names as null, unless it points to a type that decodes
+// itself or to the [ast.Node] interface. A value that is not a pointer
+// reads such an alias as null too, unless it is an [ast.Node] or a type
+// that decodes itself. So node can also be the root of a decode. A decoder
+// that has not decoded yet first reads its options and its references with
+// ctx, so an alias can lead to an anchor that the document sets before
+// node. A key of a type that [Decoder.DecodesKeyItself] reports reaches
+// its unmarshaler instead, a null included.
 func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 	if !d.isInitialized() {
 		if err := d.decodeInit(ctx); err != nil {
@@ -3660,6 +3673,9 @@ func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node
 		}
 	}
 	d.noteHolders(node)
+	if !d.decodesItself(typ) && CopiesNode(typ, d.aliased(node)) {
+		return false
+	}
 	if node.Type() == ast.NullType || d.readsOpenNull(ctx, typ, node) {
 		return true
 	}
@@ -3671,6 +3687,29 @@ func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node
 	}
 	_, null := d.readsNull(ctx, typ, node)
 	return null
+}
+
+// aliased returns the node that node leads to through the "?" of an
+// explicit key and through its anchors and aliases. It returns nil when
+// they lead to no node, or back to an alias on the way.
+func (d *Decoder) aliased(node ast.Node) ast.Node {
+	read := map[*ast.AliasNode]bool{}
+	for {
+		switch n := node.(type) {
+		case *ast.MappingKeyNode:
+			node = n.Value
+		case *ast.AnchorNode:
+			node = n.Value
+		case *ast.AliasNode:
+			if read[n] {
+				return nil
+			}
+			read[n] = true
+			node = d.anchorNodeMap[d.aliasKey(n)]
+		default:
+			return node
+		}
+	}
 }
 
 // writtenText returns the text of a number, a boolean, or a written null
@@ -3878,6 +3917,36 @@ func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 			return reflect.Value{}, false
 		}
 	}
+}
+
+// copiedNode returns a copy of node, or of the value of the anchor node,
+// when typ is the type of that node. It does not look under a tag, so an
+// [ast.NullNode] does not take a null under a tag.
+func copiedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
+	for {
+		anchor, ok := node.(*ast.AnchorNode)
+		if !ok {
+			break
+		}
+		node = anchor.Value
+	}
+	v := reflect.ValueOf(node)
+	if v.Kind() != reflect.Ptr || v.IsNil() || v.Type().Elem() != typ {
+		return reflect.Value{}, false
+	}
+	n := reflect.New(typ).Elem()
+	n.Set(v.Elem())
+	return n, true
+}
+
+// CopiesNode reports whether a decode of node into a value of type typ
+// gives the value a copy of node. It does when typ is the type of node, such
+// as [ast.TagNode] for a node with a tag. For an anchor, the decode copies
+// the value of the anchor. CopiesNode does not follow an alias, and it does
+// not know the custom unmarshalers of a decoder.
+func CopiesNode(typ reflect.Type, node ast.Node) bool {
+	_, ok := copiedNode(typ, node)
+	return ok
 }
 
 // readAliasedAnchor reads node, the content of the anchor with the key key

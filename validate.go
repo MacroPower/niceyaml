@@ -1400,8 +1400,10 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 // the node that key decodes from. It reports false when the decode of the
 // key fails. The decoder reads some keys as a null, such as `~`, `&a ~`,
 // or an alias to a null. Such a key leaves a pointer t nil and any other t
-// at its start, as it does in the decode. A key of a type that decodes
-// itself reads the null through its unmarshaler instead, as in the decode.
+// at its start, as it does in the decode. A t of the go-yaml type of the
+// key node, such as [ast.NullNode], gets a copy of that node instead. A key
+// of a type that decodes itself reads the null through its unmarshaler, as
+// in the decode.
 func (w *selfWalker) decodeKey(key ast.MapKeyNode, node ast.Node, t reflect.Type) (reflect.Value, bool) {
 	dec := w.keyDecoder()
 	null := !dec.DecodesKeyItself(w.keyCtx, t) && dec.ReadsNull(w.keyCtx, t, key)

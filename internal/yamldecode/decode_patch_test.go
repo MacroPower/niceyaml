@@ -10992,7 +10992,8 @@ func TestDecoderReadsNull(t *testing.T) {
 	// [ast.Node] interface. It reads as null in a value that is not a
 	// pointer too, unless the value is an [ast.Node] or a type that
 	// decodes itself. A tag over the alias still applies to a pointer to a
-	// scalar.
+	// scalar. A value of the type of the node takes a copy of it, so it
+	// does not read a null.
 	tcs := map[string]struct {
 		typ  reflect.Type
 		node string
@@ -11042,6 +11043,32 @@ func TestDecoderReadsNull(t *testing.T) {
 			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[*bytesValue](),
 		},
+		"null, null node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[ast.NullNode](),
+		},
+		"anchored null, null node": {
+			node: "&e null\n",
+			typ:  reflect.TypeFor[ast.NullNode](),
+		},
+		"tagged null, null node": {
+			node: "!!null null\n",
+			typ:  reflect.TypeFor[ast.NullNode](),
+			want: true,
+		},
+		"tagged null, tag node": {
+			node: "&e !!null null\n",
+			typ:  reflect.TypeFor[ast.TagNode](),
+		},
+		"tagged, tag node": {
+			node: "&e !t *e\n",
+			typ:  reflect.TypeFor[ast.TagNode](),
+		},
+		"null, tag node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[ast.TagNode](),
+			want: true,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -11056,6 +11083,14 @@ func TestDecoderReadsNull(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+
+	// A custom unmarshaler of the decoder makes the node type decode
+	// itself, so a value of the type does not take a copy of the null.
+	dec := yaml.NewDecoder(
+		bytes.NewReader(nil),
+		yaml.CustomUnmarshaler(func(*ast.NullNode, []byte) error { return nil }),
+	)
+	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[ast.NullNode](), ast.Null(nil)))
 }
 
 func TestDecoderDecodesKeyItself(t *testing.T) {
@@ -11438,6 +11473,7 @@ func TestUnmarshalCallbackAtNull(t *testing.T) {
 			"n: &n null\ne: !t *n\n":       "!t",
 			"e: !!null &e null\n":          "!!null",
 			"n: &n null\ne: &e !t\n  *n\n": "!t",
+			"e: &e !t *e\n":                "!t",
 		} {
 			var tag map[string]valueCallback[ast.TagNode]
 
@@ -11446,6 +11482,85 @@ func TestUnmarshalCallbackAtNull(t *testing.T) {
 			assert.Equal(t, want, tag["e"].V.Start.Value, input)
 		}
 	})
+}
+
+func TestDecodeNodeCopyAtNull(t *testing.T) {
+	t.Parallel()
+
+	// A value of the type of the node that holds a null takes a copy of the
+	// node.
+	type nulls struct {
+		E ast.NullNode   `yaml:"e"`
+		L []ast.NullNode `yaml:"l"`
+	}
+
+	for input, want := range map[string]string{
+		"e: null\n":           "null",
+		"e:\n":                "",
+		"e: &e null\n":        "null",
+		"n: &n null\ne: *n\n": "null",
+	} {
+		var got nulls
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		require.NotNil(t, got.E.Token, input)
+		assert.Equal(t, want, got.E.String(), input)
+	}
+
+	for input, want := range map[string]string{
+		"e: !!null null\n":              "!!null null",
+		"e: &e !!null null\n":           "!!null null",
+		"e: !!null &e null\n":           "!!null &e null",
+		"e: !!str\n":                    "!!str ",
+		"n: &n null\ne: !t *n\n":        "!t *n",
+		"n: &n !!null null\ne: *n\n":    "!!null null",
+		"e: &e !t\n  *e\n":              "!t *e",
+		"n: &n !t\n  *n\ne: &e !u *n\n": "!u *n",
+	} {
+		var got struct {
+			E ast.TagNode `yaml:"e"`
+		}
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		require.NotNil(t, got.E.Start, input)
+		assert.Equal(t, want, got.E.String(), input)
+	}
+
+	// The alias inside its anchor reads as a null at the alias.
+	var loop nulls
+
+	require.NoError(t, yaml.Unmarshal([]byte("l: &l\n  - *l\n"), &loop))
+	require.Len(t, loop.L, 1)
+	require.NotNil(t, loop.L[0].Token)
+	assert.Equal(t, 2, loop.L[0].Token.Position.Line)
+
+	// An alias in a place of another type still reads the null.
+	var alias struct {
+		A ast.NullNode `yaml:"a"`
+		B any          `yaml:"b"`
+		C *int         `yaml:"c"`
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &a null\nb: *a\nc: *a\n"), &alias))
+	require.NotNil(t, alias.A.Token)
+	assert.Nil(t, alias.B)
+	assert.Nil(t, alias.C)
+
+	// So does an alias of a tag over an alias of its own anchor.
+	for input, want := range map[string]any{
+		"a: &e !t *e\nb: *e\n":       nil,
+		"a: &e !!str *e\nb: *e\n":    "",
+		"a: &e !!null null\nb: *e\n": nil,
+	} {
+		var tag struct {
+			A ast.TagNode `yaml:"a"`
+			B any         `yaml:"b"`
+		}
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &tag), input)
+		assert.NotNil(t, tag.A.Start, input)
+		assert.Equal(t, want, tag.B, input)
+	}
 }
 
 // nilPointerCallback calls the callback of its unmarshaler with a nil
