@@ -67,8 +67,9 @@ const (
 	// ConstructRecursiveAlias is an alias inside the value of the anchor
 	// that it reads, as in "a: &x [*x]".
 	ConstructRecursiveAlias
-	// ConstructKeyProperties is an alias as a mapping key, or an anchor or
-	// a tag on a key, as in "*k : v", "&k a: v", and "&q <<: *s".
+	// ConstructKeyProperties is an alias as a mapping key or inside one, or
+	// an anchor or a tag on a key, as in "*k : v", "[*k]: v", "&k a: v",
+	// and "&q <<: *s".
 	ConstructKeyProperties
 	// ConstructAnchoredEmpty is an anchor on an empty value or an empty
 	// item, as in "a: &x".

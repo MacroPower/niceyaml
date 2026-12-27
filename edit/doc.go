@@ -226,8 +226,8 @@
 //     twice, or that a reference document defines too
 //   - [ConstructRecursiveAlias]: an alias inside the value of the anchor
 //     that it reads
-//   - [ConstructKeyProperties]: an alias as a mapping key, or an anchor or
-//     a tag on a key other than !!merge on a `<<` key
+//   - [ConstructKeyProperties]: an alias as a mapping key or inside one, or
+//     an anchor or a tag on a key other than !!merge on a `<<` key
 //   - [ConstructAnchoredEmpty]: an anchor on an empty value or an empty
 //     item
 //   - [ConstructLineBreaks]: both "\n" and "\r\n" line breaks in the file,

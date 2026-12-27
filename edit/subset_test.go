@@ -300,17 +300,90 @@ func TestNew_Unsupported(t *testing.T) {
 			before:    stringtest.LinesLF("k: &k a", "*k : v"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:2:1: $: this program does not edit a document with an alias as a mapping key, such as *k",
-				"`-- write the key out in place of *k",
+				"test.yaml:2:1: $: this program does not edit a document with an alias in a mapping key, such as *k",
+				"`-- write the value of &k in place of *k",
 			),
 		},
 		"alias key in a flow mapping": {
 			before:    stringtest.LinesLF("k: &k a", "m: {*k : 1}"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:2:5: $.m: this program does not edit a document with an alias as a mapping key, such as *k",
-				"`-- write the key out in place of *k",
+				"test.yaml:2:5: $.m: this program does not edit a document with an alias in a mapping key, such as *k",
+				"`-- write the value of &k in place of *k",
 			),
+		},
+		"alias in a flow sequence key": {
+			before:    stringtest.LinesLF("c: &x 1", "[*x]: 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:2:2: $: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"alias in a flow mapping key": {
+			before:    stringtest.LinesLF("c: &x 1", "{b: *x}: 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:2:5: $: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"alias in an explicit key of a flow mapping": {
+			before:    stringtest.LinesLF("c: &x 1", "n: {? {b: *x} : 1}"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:2:11: $.n: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"alias in a block sequence key": {
+			before:    stringtest.LinesLF("c: &x 1", "? - *x", ": 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:2:5: $: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"alias of a merge key in a mapping key": {
+			before:    stringtest.LinesLF("a: &y {k: 1}", "{<<: *y}: 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:2:6: $: this program does not edit a document with an alias in a mapping key, such as *y",
+				"`-- write the value of &y in place of *y",
+			),
+		},
+		"alias in a key that reads the value of another anchor through a second alias": {
+			before:    stringtest.LinesLF("a: &y 1", "b: &x {k: *y}", "[*x]: 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:3:2: $: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"alias in a key beside an entry that does not read it": {
+			before:    stringtest.LinesLF("c: &x 1", "d: 2", "[*x]: 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:3:2: $: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"alias in a key inside a key": {
+			// The alias lies in two keys, and New reports it once.
+			before:    stringtest.LinesLF("c: &x 1", "{[*x]: 1}: 2"),
+			construct: edit.ConstructKeyProperties,
+			err: stringtest.JoinLF(
+				"test.yaml:2:3: $: this program does not edit a document with an alias in a mapping key, such as *x",
+				"`-- write the value of &x in place of *x",
+			),
+		},
+		"sequence key without an alias": {
+			// Control.
+			before: stringtest.LinesLF("c: 1", "[1]: 2"),
+		},
+		"anchor in a sequence key": {
+			// Control.
+			before: stringtest.LinesLF("[&x 1]: 2", "c: *x"),
 		},
 		"anchor on a key": {
 			before:    stringtest.LinesLF("&k a: v", "b: *k"),
@@ -401,8 +474,8 @@ func TestNew_Unsupported(t *testing.T) {
 			before:    stringtest.LinesLF("k: &k a", "*k \t: v"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:2:1: $: this program does not edit a document with an alias as a mapping key, such as *k",
-				"`-- write the key out in place of *k",
+				"test.yaml:2:1: $: this program does not edit a document with an alias in a mapping key, such as *k",
+				"`-- write the value of &k in place of *k",
 			),
 		},
 		"anchor on a key after a space and a tab": {
@@ -1079,8 +1152,8 @@ func TestNew_Unsupported(t *testing.T) {
 			before:    stringtest.LinesLF("m: &k0 1", "*k0 : 1"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:2:1: $: this program does not edit a document with an alias as a mapping key, such as *k0",
-				"`-- write the key out in place of *k0",
+				"test.yaml:2:1: $: this program does not edit a document with an alias in a mapping key, such as *k0",
+				"`-- write the value of &k0 in place of *k0",
 			),
 		},
 		"decode of a misread before a set that fails, whose error the Func returns": {
@@ -1120,8 +1193,8 @@ func TestNew_Unsupported(t *testing.T) {
 			refs:      []string{"&k name: 1\n"},
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:1:5: $.m: this program does not edit a document with an alias as a mapping key, such as *k",
-				"`-- write the key out in place of *k",
+				"test.yaml:1:5: $.m: this program does not edit a document with an alias in a mapping key, such as *k",
+				"`-- write the value of &k in place of *k",
 			),
 		},
 		"read of an alias of a reference document after a scalar whose tag go-yaml drops": {
@@ -1137,16 +1210,16 @@ func TestNew_Unsupported(t *testing.T) {
 			before:    stringtest.LinesLF("x: &k a", "m: {*k : *k}"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:2:5: $.m: this program does not edit a document with an alias as a mapping key, such as *k",
-				"`-- write the key out in place of *k",
+				"test.yaml:2:5: $.m: this program does not edit a document with an alias in a mapping key, such as *k",
+				"`-- write the value of &k in place of *k",
 			),
 		},
 		"rename of a key that a merge key brings in through an alias key of an anchor beside it": {
 			before:    stringtest.LinesLF("<<: {k: &a p, *a : x}", "p: y"),
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:1:15: $: this program does not edit a document with an alias as a mapping key, such as *a",
-				"`-- write the key out in place of *a",
+				"test.yaml:1:15: $: this program does not edit a document with an alias in a mapping key, such as *a",
+				"`-- write the value of &a in place of *a",
 			),
 		},
 		"rename of a key with a local tag": {
@@ -1162,8 +1235,8 @@ func TestNew_Unsupported(t *testing.T) {
 			refs:      []string{"&k name: 1\n"},
 			construct: edit.ConstructKeyProperties,
 			err: stringtest.JoinLF(
-				"test.yaml:2:3: $.m: this program does not edit a document with an alias as a mapping key, such as *k",
-				"`-- write the key out in place of *k",
+				"test.yaml:2:3: $.m: this program does not edit a document with an alias in a mapping key, such as *k",
+				"`-- write the value of &k in place of *k",
 			),
 		},
 		"rename of an anchored key that its own value reads to its own name, then a rename": {

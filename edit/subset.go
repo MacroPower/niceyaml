@@ -393,11 +393,14 @@ func scanBreaks(text string) breakScan {
 // of the user's text that [New] refuses. Those are each property on an
 // alias, each tag that converts a collection, and each tag that
 // [ConstructTagKind] names. They are also each key with properties, each
-// alias key, and each anchor on an empty value.
+// alias that is a key or lies inside one, and each anchor on an empty
+// value.
 func (d *Doc) propertyInstances() []instance {
 	var found []instance
 
-	// The anchors on keys, which the key instances cover.
+	// The anchors on keys, which the key instances cover, and the aliases
+	// in keys. An alias inside nested keys, as in "{[*x]: 1}: 2", is in
+	// the set once, so it gives one instance.
 	keyed := make(map[ast.Node]bool)
 
 	d.inspect(func(n ast.Node) bool {
@@ -417,6 +420,11 @@ func (d *Doc) propertyInstances() []instance {
 
 			if anchor, ok := x.(*ast.AnchorNode); ok && !keyed[anchor] && emptyUnder(anchor.Value) {
 				found = append(found, d.anchoredEmpty(anchor))
+			}
+
+		case *ast.AliasNode:
+			if keyed[x] {
+				found = append(found, d.keyAlias(x))
 			}
 
 		case *ast.MappingValueNode:
@@ -442,6 +450,14 @@ func (d *Doc) propertyInstances() []instance {
 
 				k = t.Value
 			}
+
+			astnode.Inspect(key, func(n ast.Node) bool {
+				if alias, ok := n.(*ast.AliasNode); ok {
+					keyed[alias] = true
+				}
+
+				return true
+			})
 
 			if in, ok := d.keyInstance(key); ok {
 				found = append(found, in)
@@ -577,25 +593,31 @@ func (d *Doc) tagInstance(tag *ast.TagNode) (instance, bool) {
 	}, true
 }
 
+// keyAlias returns the instance of [ConstructKeyProperties] of alias, which
+// is a mapping key or lies inside one, as in "[*x]: 1". A decode names the
+// entry of a collection key by the value of the key. A call that changes
+// the value of the anchor thus changes the key too.
+func (d *Doc) keyAlias(alias *ast.AliasNode) instance {
+	name, _ := astnode.Name(alias.Value)
+
+	return instance{
+		construct: ConstructKeyProperties,
+		at:        d.nodeSite(alias, true),
+		what:      "a document with an alias in a mapping key, such as *" + name,
+		fix:       fmt.Sprintf("write the value of &%s in place of *%s", name, name),
+	}
+}
+
 // keyInstance returns the instance of key, the key of an entry of the
-// user's text without its "?". It finds one when key is an alias or has an
-// anchor or a tag. The tag !!merge on a << merge key stays a merge key,
-// which a call checks. A %TAG directive that redefines the "!!" handle
-// makes !!merge a tag of that prefix, so the key keeps that tag as it
-// keeps any other. A directive that maps another handle to the prefix of
-// the YAML core schema makes a tag such as !e!merge the tag !!merge.
+// user's text without its "?". It finds one when key has an anchor or a
+// tag. [Doc.keyAlias] gives the instance of an alias in a key. The tag
+// !!merge on a << merge key stays a merge key, which a call checks. A %TAG
+// directive that redefines the "!!" handle makes !!merge a tag of that
+// prefix, so the key keeps that tag as it keeps any other. A directive
+// that maps another handle to the prefix of the YAML core schema makes a
+// tag such as !e!merge the tag !!merge.
 func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 	switch k := key.(type) {
-	case *ast.AliasNode:
-		name, _ := astnode.Name(k.Value)
-
-		return instance{
-			construct: ConstructKeyProperties,
-			at:        d.nodeSite(k, true),
-			what:      "a document with an alias as a mapping key, such as *" + name,
-			fix:       fmt.Sprintf("write the key out in place of *%s", name),
-		}, true
-
 	case *ast.TagNode:
 		if coreTag(k) && yamlscan.NodeTag(k) == token.MergeTag && astnode.IsMergeKey(k.Value) {
 			if _, ok := k.Value.(*ast.MergeKeyNode); ok {
