@@ -234,6 +234,19 @@ func TestNew_GoYAMLReading(t *testing.T) {
 			// parser refuses the text after the ":".
 			text: stringtest.LinesLF("m:", "  <<:: 1", "  b: 2"),
 		},
+		"anchor and alias names that start with a quote": {
+			// Go-yaml's lexer opens a quoted scalar at each quote, and it
+			// does not find the end of the scalar.
+			text: stringtest.LinesLF("a: &'x 1", "b: *'x"),
+		},
+		"anchor and alias named << and a colon": {
+			// Go-yaml's lexer reads the "<<" as a merge key.
+			text: stringtest.LinesLF("a: &<<: 1", "b: *<<:"),
+		},
+		"anchor named with a pipe": {
+			// Go-yaml's lexer opens a block scalar at the pipe.
+			text: stringtest.LinesLF("a: &|", "  b: 1"),
+		},
 		"quoted key with a tab before its colon": {
 			// Go-yaml's lexer refuses the ":" after the tab.
 			text: stringtest.LinesLF("m:", "  'a'\t: 1", "  b: 2"),

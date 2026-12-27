@@ -2230,6 +2230,21 @@ func (s *Scanner) refuseUnnamed(ctx *Context, indicator rune) error {
 	return ErrInvalidToken(invalidTk)
 }
 
+// openName puts the rune after a "&" or a "*" in the buffer as the first
+// rune of the name. The scans of the other constructs decline while the
+// buffer holds text, so an indicator there, such as a quote, a "!", or a
+// "|", belongs to the name. Upstream reads such an indicator as the start
+// of another construct, so it reads "a: &!x 1" as the tag !x on 1.
+// [Scanner.refuseUnnamed] refuses the indicator when no rune of a name
+// follows it, so the scan stands at one here. niceyaml: upstream does not
+// have this function.
+func (s *Scanner) openName(ctx *Context) {
+	c := ctx.currentChar()
+	ctx.addBuf(c)
+	ctx.addOriginBuf(c)
+	s.progressColumn(ctx, 1)
+}
+
 // niceyaml: upstream returns only the bool.
 func (s *Scanner) scanAnchor(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() {
@@ -2247,6 +2262,7 @@ func (s *Scanner) scanAnchor(ctx *Context) (bool, error) {
 	s.progressColumn(ctx, 1)
 	s.isAnchor = true
 	ctx.clear()
+	s.openName(ctx) // niceyaml: any indicator can open the name.
 	return true, nil
 }
 
@@ -2267,6 +2283,7 @@ func (s *Scanner) scanAlias(ctx *Context) (bool, error) {
 	s.progressColumn(ctx, 1)
 	s.isAlias = true
 	ctx.clear()
+	s.openName(ctx) // niceyaml: any indicator can open the name.
 	return true, nil
 }
 
@@ -3117,10 +3134,10 @@ func addCut(ctx *Context, buf, obuf []rune, pos *token.Position) {
 }
 
 // inName reports whether the scan stands in the name of an anchor or an
-// alias, right after its indicator token. The anchor and alias flags stay
-// set after an error and after a tag that follows the indicator. So the
-// flags alone do not show that the scan stands in a name. niceyaml:
-// upstream does not have this function.
+// alias, right after its indicator token. The anchor and alias flags remain
+// set after a "[" or a "{" that ends a name in a flow collection, as in
+// "[&x[!t 1\t2]]". So the flags alone do not show that the scan stands in
+// a name. niceyaml: upstream does not have this function.
 func (s *Scanner) inName(ctx *Context) bool {
 	if !s.isAnchor && !s.isAlias {
 		return false

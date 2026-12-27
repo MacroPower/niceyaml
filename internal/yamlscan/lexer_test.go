@@ -2513,6 +2513,60 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " b\n"},
 			},
 		},
+		"anchor name that starts with a quote": {
+			// Go-yaml opens a quoted scalar at the quote.
+			input: "a: &'x 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "'x"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"anchor name that starts with an exclamation mark": {
+			// Go-yaml reads the name as a tag.
+			input: "a: &!x 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "!x"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"anchor named with a dash": {
+			// Go-yaml reads the "-" as a sequence entry.
+			input: "a: &- 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "-"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"anchor name << and a colon": {
+			// Go-yaml reads the "<<" as a merge key.
+			input: "a: &<<: b\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.AnchorType, " &"},
+				{token.StringType, "<<:"},
+				{token.StringType, " b\n"},
+			},
+		},
+		"alias name that starts with a quote": {
+			// Go-yaml opens a quoted scalar at the quote.
+			input: "b: *'x\n",
+			want: []tok{
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.AliasType, " *"},
+				{token.StringType, "'x\n"},
+			},
+		},
 		"key << and a colon": {
 			// Go-yaml reads the "<<" as a merge key and the first ":" as a string.
 			input: "<<:: 1\n",
@@ -3186,26 +3240,40 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
-		"tab after an error after an anchor": {
-			// The scan after the error starts at the tab, outside the
-			// name.
+		"tab after an anchor name with an exclamation mark and a brace": {
+			// The name takes the "!" and the brace, and it ends at the
+			// tab. A name cannot hold a brace, so the "&" is invalid.
 			input: "a: &!{\t1\n",
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
-				{token.AnchorType, " &"},
-				{token.InvalidType, "!{"},
-				{token.IntegerType, "\t1\n"},
+				{token.InvalidType, " &"},
+				{token.StringType, "!{\t"},
+				{token.IntegerType, "1\n"},
 			},
 		},
-		"tab in a scalar after a tag after an anchor": {
+		"tab in a scalar after an anchor name that starts with an exclamation mark": {
 			input: "a: &!t 1\t2\n",
 			want: []tok{
 				{token.StringType, "a"},
 				{token.MappingValueType, ":"},
 				{token.AnchorType, " &"},
+				{token.StringType, "!t"},
+				{token.StringType, " 1\t2\n"},
+			},
+		},
+		"tab in a scalar after a tag in a flow sequence right after an anchor name": {
+			// The "[" ends the name, so the scalar keeps its tab.
+			input: "[&x[!t 1\t2]]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.SequenceStartType, "["},
 				{token.TagType, "!t "},
-				{token.StringType, "1\t2\n"},
+				{token.StringType, "1\t2"},
+				{token.SequenceEndType, "]"},
+				{token.SequenceEndType, "]\n"},
 			},
 		},
 		"space after a double-quoted scalar with a tab": {

@@ -13459,63 +13459,6 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 		assert.Equal(t, map[string]any{"d": uint64(1)}, got)
 	})
 
-	t.Run("quoted name spelled like a name with a count in brackets", func(t *testing.T) {
-		t.Parallel()
-
-		tcs := map[string]struct {
-			input string
-			want  any
-			err   string
-		}{
-			"alias reads the anchor it refers to": {
-				input: stringtest.LinesLF(
-					"b: &x {q: 2}",
-					`a: &"x [1]" {p: 1}`,
-					"e: *x",
-					"c: &x {q: 3}",
-				),
-				want: map[string]any{
-					"a": map[string]any{"p": uint64(1)},
-					"b": map[string]any{"q": uint64(2)},
-					"c": map[string]any{"q": uint64(3)},
-					"e": map[string]any{"q": uint64(2)},
-				},
-			},
-			"alias of a quoted name reads its anchor": {
-				input: stringtest.LinesLF(
-					`a: &"x [1]" 1`,
-					"b: &x 2",
-					"c: &x 3",
-					`d: *"x [1]"`,
-				),
-				want: map[string]any{
-					"a": uint64(1),
-					"b": uint64(2),
-					"c": uint64(3),
-					"d": uint64(1),
-				},
-			},
-		}
-
-		for name, tc := range tcs {
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-
-				dd := yamltest.FirstDocument(t, tc.input)
-
-				got, err := dd.Decode[any](t.Context())
-				if tc.err != "" {
-					require.EqualError(t, err, tc.err)
-
-					return
-				}
-
-				require.NoError(t, err)
-				assert.Equal(t, tc.want, got)
-			})
-		}
-	})
-
 	t.Run("text spelled like a name with a count in brackets", func(t *testing.T) {
 		t.Parallel()
 
@@ -14130,6 +14073,109 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"anchor name << and two colons": {
 			input: "a: &<<:: b\n",
 			want:  map[string]any{"a": "b"},
+		},
+		"anchor and alias named << and a colon": {
+			input: "a: &<<: b\nc: *<<:\n",
+			want:  map[string]any{"a": "b", "c": "b"},
+		},
+		// An indicator can open the name of an anchor or an alias. Go-yaml
+		// reads it as the start of another construct.
+		"anchor and alias names that start with a single quote": {
+			input: "a: &'x 1\nb: *'x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with a double quote": {
+			input: "a: &\"x 1\nb: *\"x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with an at sign": {
+			input: "a: &@x 1\nb: *@x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with a backquote": {
+			input: "a: &`x 1\nb: *`x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with an exclamation mark": {
+			input: "a: &!x 1\nb: *!x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with a percent sign": {
+			input: "a: &%x 1\nb: *%x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with a number sign": {
+			input: "a: &#x 1\nb: *#x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with a pipe": {
+			input: "a: &|x 1\nb: *|x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with a greater-than sign": {
+			input: "a: &>x 1\nb: *>x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with an ampersand": {
+			input: "a: &&x 1\nb: *&x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias names that start with an asterisk": {
+			input: "a: &*x 1\nb: **x\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias named a dash": {
+			input: "a: &- 1\nb: *-\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias named a question mark": {
+			input: "a: &? 1\nb: *?\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias named an ampersand": {
+			input: "a: && 1\nb: *&\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias named an asterisk": {
+			input: "a: &* 1\nb: **\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias named an exclamation mark": {
+			input: "a: &! 1\nb: *!\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"anchor and alias named a number sign": {
+			input: "a: &# 1\nb: *#\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(1)},
+		},
+		"mapping below an anchor named a pipe": {
+			input: "a: &|\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"mapping below an anchor named a greater-than sign": {
+			input: "a: &>\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"mapping below an anchor named a pipe and a dash": {
+			input: "a: &|-\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"mapping below an anchor named a greater-than sign and a dash": {
+			input: "a: &>-\n  b: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": uint64(1)}},
+		},
+		"anchor name with a double quote before a space": {
+			// Go-yaml reads the quoted text as the name.
+			input: "a: &\"x y\" 1\n",
+			want:  map[string]any{"a": "y\" 1"},
+		},
+		"anchor and alias names that start with a quote in a flow sequence": {
+			input: "[&'x 1, *'x]\n",
+			want:  []any{uint64(1), uint64(1)},
+		},
+		"anchored key and alias key with names that start with an exclamation mark": {
+			input: "&!x a: 1\nb: {*!x : 2}\n",
+			want:  map[string]any{"a": uint64(1), "b": map[string]any{"a": uint64(2)}},
 		},
 		"key that ends in << at the end of the text": {
 			// Control: no blank follows the ":", and go-yaml reads the

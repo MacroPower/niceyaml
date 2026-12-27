@@ -291,6 +291,15 @@ import (
 //     But the lexer ends it at a "]" only inside a flow sequence and at a
 //     "}" only inside a flow mapping. So the lexer reads "[a}]" as the
 //     string "a}".
+//   - The first character of the name of an anchor or an alias belongs to
+//     the name, also when it is an indicator such as a quote, a "!", or a
+//     "|". YAML excludes only the spaces, the tabs, the line breaks, and
+//     the flow indicators from a name. The lexer reads an indicator there
+//     as the start of another construct. So it refuses "a: &'x 1", and it
+//     reads "a: &!x 1" as the tag "!x" on the string "1". It reads
+//     "a: &\"x y\" 1" as the anchor name x y on the value 1. The copy
+//     reads the name up to the first space there, so the value is the
+//     string "y\" 1".
 //   - The "&" or "*" of a name that holds a flow indicator is an invalid
 //     token. YAML does not allow a flow indicator in such a name, and the
 //     lexer reads "a: &x, 1" as the anchor "x," on the value 1.

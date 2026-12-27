@@ -5568,6 +5568,17 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 			input: "a: &[1]\n",
 			want:  []bool{true},
 		},
+		// A quote after a "&" is the name of the anchor. So the quote on
+		// the second line opens a quoted scalar that does not end. The
+		// go-yaml parser reads the quoted text as the name.
+		"anchor named with a quote above an unterminated quoted scalar": {
+			input: "&'\n'b: 1\n",
+			want:  []bool{true},
+		},
+		"brace right after the ampersand of an anchor": {
+			input: "a: &}x 1\n",
+			want:  []bool{true},
+		},
 		"bracket in an anchor of a flow mapping": {
 			input: "{a: &x] 1}\n",
 			want:  []bool{true},

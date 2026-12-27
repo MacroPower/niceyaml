@@ -255,6 +255,14 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			want:   "a: !t\t&x 1\nb: *x\nc: 2\n",
 		},
+		"value of an anchor whose name starts with an exclamation mark": {
+			// Go-yaml's lexer reads the name as a tag, so it reads the 7
+			// as a string.
+			before: "k: &!r x\n",
+			path:   paths.Doc().Child("k"),
+			value:  7,
+			want:   "k: &!r 7\n",
+		},
 		"value after a literal block scalar after a tab after a tag": {
 			// Go-yaml's lexer reads the tab and the "|" into the tag.
 			before: "a: !!str\t|\n  x\nb: 1\n",
