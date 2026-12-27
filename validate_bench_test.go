@@ -12,6 +12,7 @@ import (
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/paths"
+	"go.jacobcolvin.com/niceyaml/position"
 )
 
 // BenchmarkNode_Decode_SelfValidation decodes several kinds of document
@@ -330,21 +331,19 @@ func (*methodRow) ProtoMessage() {}
 // BenchmarkNode_Validate_EachBesideReferenceMerge validates a list whose
 // items each merge a mapping of the document and a mapping of a reference
 // document, as in `<<: [*big, *ref]`. The validator of each item fails at
-// the key v that the item writes, so each failure binds beside the merge
-// key. In the trusted layout and the reference layout, each binding reads
-// the merge sources and binds at the key. The lookups keep the keys of
-// each merge source that they read. The reference layout merges a
-// reference mapping of 1000 keys alone. The merge keys of both layouts
-// repeat more than the alias limit allows, so their Sources turn the limit
-// off. The past_limit layout keeps the limit on. Its aliases to big take
-// the document past the limit, so its bindings do not read the merge
-// sources. Each failure there binds without a position. Each run checks
-// which of the two ways its first failure binds. The time per item stays
-// flat as the list grows in each layout. The metric retained-B is the heap
-// that the first validation leaves live on a new document and its Source.
-// The documents of each layout read one reference Source. It keeps the
-// keys of its anchor that the validations before the count read, so the
-// count does not hold them.
+// the key v that the item writes, beside the merge key. A key that a
+// mapping writes wins over every merge key. So each binding finds v
+// without a read of the merge sources, and it binds at the value of v. The
+// trusted layout and the reference layout turn the alias limit off,
+// because their merge keys repeat more than the limit allows. The
+// reference layout merges a reference mapping of 1000 keys alone. The
+// past_limit layout keeps the limit on, and its aliases to big take each
+// document past the limit. The binding of v does not read an alias, so the
+// failures of that layout bind as those of the other layouts do. Each run
+// checks where each failure binds and whether the alias limit refuses the
+// document. The time per item remains flat as the list grows in each
+// layout. The metric retained-B is the heap that the first validation
+// leaves live on a new document and its Source.
 func BenchmarkNode_Validate_EachBesideReferenceMerge(b *testing.B) {
 	keys := func(count int) string {
 		parts := make([]string, count)
@@ -360,8 +359,8 @@ func BenchmarkNode_Validate_EachBesideReferenceMerge(b *testing.B) {
 	})
 	v := niceyaml.Each(paths.MustParse("$.items[*]"), item)
 
-	// The bindings of a layout with limited set do not read the merge
-	// sources, because its documents are past the alias limit.
+	// A layout with limited set keeps the alias limit on, and its documents
+	// are past the limit.
 	layouts := []struct {
 		name, big, ref, merge string
 		limited               bool
@@ -395,8 +394,21 @@ func BenchmarkNode_Validate_EachBesideReferenceMerge(b *testing.B) {
 				problems := slices.Collect(niceyaml.Problems(doc.Validate(b.Context(), v)))
 				require.Len(b, problems, items)
 
-				_, bound := problems[0].Position()
-				require.Equal(b, !layout.limited, bound, "position of the first failure")
+				for i, problem := range problems {
+					// The items start on the third line of the document.
+					pos, ok := problem.Position()
+					require.True(b, ok, "failure of item %d binds", i)
+					require.Equal(b, position.New(i+2, 8), pos, "position of the failure of item %d", i)
+				}
+
+				// The check runs on another document, so the validated one
+				// does not hold the count of its aliases.
+				err := newDoc().CheckAliasLimit()
+				if layout.limited {
+					require.ErrorIs(b, err, niceyaml.ErrExcessiveAliasing)
+				} else {
+					require.NoError(b, err)
+				}
 
 				for b.Loop() {
 					validate(doc)
