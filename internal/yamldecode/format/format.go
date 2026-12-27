@@ -541,6 +541,10 @@ type Formatter struct {
 	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
 	// scalar.
 	mergeKey *ast.StringNode
+	// underMerge reports whether the innermost pair that the formatter
+	// writes has a merge key, as enterPair sets it. The value of that pair
+	// is then a mapping that the decoder merges, or a sequence of them.
+	underMerge bool
 	// block is the column, counted from 0, from which the scanner counts
 	// the indentation indicator of a block scalar in the node that the
 	// formatter writes. That column is the column of the block collection
@@ -2419,6 +2423,14 @@ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
 	return f.scalarOrigin(n.Token)
 }
 
+// enterPair sets underMerge for n, a pair that the formatter enters. It
+// returns a func that restores underMerge.
+func (f *Formatter) enterPair(n *ast.MappingValueNode) func() {
+	outer := f.underMerge
+	f.underMerge = n.Key.IsMergeKey()
+	return func() { f.underMerge = outer }
+}
+
 // formatMappingValue writes n, a pair of a mapping.
 //
 // An explicit key in a flow collection that the document writes without
@@ -2462,6 +2474,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	outerPair := f.keyPair
 	f.keyPair = n
 	defer func() { f.keyPair = outerPair }()
+	defer f.enterPair(n)()
 	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && !hasColon(n) {
 		head := f.formatCommentGroup(n.Comment)
 		defer f.markKey(explicit, before, head)()
@@ -6277,6 +6290,14 @@ func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.Anc
 // such as "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
 // "!!w [1]".
 //
+// Under a merge key, the decoder reads the entries of an alias of a
+// collection under any tag, also under a core scalar tag such as "!!str".
+// It refuses such a tag before a collection elsewhere. So the text of the
+// value of a merge key leaves out the tag, as in "<<: !!map {k: 1}" for
+// "<<: !!str *x" when x anchors "!!map {k: 1}". The same holds for each
+// alias in a sequence under a merge key. Go-yaml refuses a core scalar tag
+// before a collection there too.
+//
 // The text also leaves out that tag before an alias of a scalar under a
 // binary tag, which the decoder reads as bytes and not as a string. So
 // under "%TAG !! tag:x,2000:", "c: !!u *x" gives
@@ -6300,7 +6321,7 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	if !ok || f.anchorNodeMap == nil {
 		return false
 	}
-	if customStringTag(n) && f.aliasOfCollection(alias) {
+	if (f.underMerge || customStringTag(n)) && f.aliasOfCollection(alias) {
 		return true
 	}
 	if throughTag(n) {
@@ -9510,6 +9531,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		return "{" + joinFlow(entries) + "}"
 	case *ast.MappingValueNode:
 		defer f.enterLevel()()
+		defer f.enterPair(nn)()
 		key := f.formatFlowKey(nn.Key)
 		value := f.formatFlow(nn.Value)
 		if !strings.HasPrefix(value, " ") {

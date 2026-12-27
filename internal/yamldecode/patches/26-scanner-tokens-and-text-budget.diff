@@ -1482,9 +1482,9 @@
  		return "{" + joinFlow(entries) + "}"
  	case *ast.MappingValueNode:
 +		defer f.enterLevel()()
+ 		defer f.enterPair(nn)()
  		key := f.formatFlowKey(nn.Key)
  		value := f.formatFlow(nn.Value)
- 		if !strings.HasPrefix(value, " ") {
 @@ -8390,6 +8697,7 @@
  		}
  		return key + ":" + value

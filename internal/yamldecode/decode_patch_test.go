@@ -20631,8 +20631,9 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 	// honors writes that tag in place of the tags of the anchor. Go-yaml
 	// resolves a plain scalar after a string tag. So after such a tag, the
 	// text writes the string that the decoder reads for the alias
-	// double-quoted. Upstream marks the rows whose text go-yaml reads as the
-	// document reads the value.
+	// double-quoted. Under a merge key, the text leaves out each tag before
+	// an alias of a collection. Upstream marks the rows whose text go-yaml
+	// reads as the document reads the value.
 	tcs := map[string]struct {
 		comments bool
 		src      string
@@ -21025,6 +21026,21 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		"secondary null tag of a directive through an alias of a null under a secondary tag": {
 			src:      directive + "a: &x null\nb: &y !!u *x\nc: !!null *y\n",
 			want:     directive + "a: &x null\nb: &y \"\"\nc: !!null \"\"",
+			upstream: true,
+		},
+		"string tag under a merge key": {
+			src:      "a: &x !!map {k: 1}\nc:\n  <<: !!str *x\n",
+			want:     "a: &x !!map {k: 1}\nc:\n  <<: !!map {k: 1}",
+			upstream: true,
+		},
+		"null tag in a sequence under a merge key": {
+			src:      "a: &x !!map {k: 1}\nc:\n  <<:\n    - !!null *x\n    - j: 2\n",
+			want:     "a: &x !!map {k: 1}\nc:\n  <<:\n    - !!map {k: 1}\n    - j: 2",
+			upstream: true,
+		},
+		"int tag under a merge key in a flow mapping": {
+			src:      "a: &x !!set {k: null}\nc: {<<: !!int *x, j: 2}\n",
+			want:     "a: &x !!set {k: null}\nc: {<<: !!set {k: null}, j: 2}",
 			upstream: true,
 		},
 		"secondary tag of a directive over an integer": {

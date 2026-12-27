@@ -40417,6 +40417,12 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			want:     "!!str \"5\"\n",
 			upstream: true,
 		},
+		"string tag on a merged alias of a tagged mapping": {
+			ref:      secondary + "x: &r !!map {k: 1}\n",
+			input:    "v:\n  <<: !!str *r\n",
+			want:     "<<: !<tag:x,2000:map> {k: 1}",
+			upstream: true,
+		},
 		"named handle before a tab": {
 			ref:   named + "x: &r\n  k: !e!x\t1\n",
 			input: "v: *r\n",
@@ -58817,7 +58823,10 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// holds the tag of the outer alias alone, with that string after it.
 	// When the anchor holds an alias under "!!null", the decoder reads it
 	// as a null. A string tag or a binary tag of the outer alias then gets
-	// an empty string after it, and a null tag gets a null. The text keeps
+	// an empty string after it, and a null tag gets a null. Under a merge
+	// key, the decoder reads the entries of an alias of a collection under
+	// any tag. So the text of the value of a merge key leaves out each tag
+	// before such an alias, also a secondary scalar tag. The text keeps
 	// both tags where no scalar after the tag reads as the alias, and
 	// niceyaml's decoder refuses it, where niceRefuses is set.
 	tcs := map[string]struct {
@@ -59367,6 +59376,62 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		"string tag before an alias of a block scalar under the string tag": {
 			input: "v:\n  a: &x !!str |\n    abc\n  c: !!str *x\n  d: 3\n",
 			want:  "a: &x !!str |\n  abc\nc: !!str |\n    abc\nd: 3\n",
+		},
+		"string tag before a merged alias of a mapping": {
+			input: "a: &x {k: 1}\nv:\n  <<: !!str *x\n",
+			want:  "<<: {k: 1}",
+		},
+		"string tag before a merged alias of a mapping under the mapping tag": {
+			input: "a: &x !!map {k: 1}\nv:\n  <<: !!str *x\n",
+			want:  "<<: !!map {k: 1}",
+		},
+		"string tag before a merged alias of a set": {
+			input: "a: &x !!set {k}\nv:\n  <<: !!str *x\n",
+			want:  "<<: !!set {k: null}",
+		},
+		"string tag before a merged alias of a block mapping under a local tag": {
+			input: "a: &x !t\n  k: 1\nv:\n  <<: !!str *x\n  d: 3\n",
+			want:  "<<: !t\n  k: 1\nd: 3\n",
+		},
+		"null tag before a merged alias of an anchor of an alias under a local tag": {
+			input: "a: &x !!map {k: 1}\nb: &y !t *x\nv:\n  <<: !!null *y\n  d: 3\n",
+			want:  "<<: !!map {k: 1}\nd: 3\n",
+		},
+		"string tag with a line comment above a merged alias": {
+			input: "a: &x !!map # c\n  k: 1\nv:\n  <<: !!str # d\n    *x\n  e: 3\n",
+			want:  "<<: # d\n  !!map # c\n    k: 1\ne: 3\n",
+		},
+		"anchor and string tag before a merged alias": {
+			input: "a: &x !!map {k: 1}\nv:\n  <<: &y !!str *x\n",
+			want:  "<<: &y  !!map {k: 1}",
+		},
+		"string tag before a merged alias in a flow mapping": {
+			input: "a: &x !!map {k: 1}\nv: {<<: !!str *x, d: 3}\n",
+			want:  "{<<: !!map {k: 1}, d: 3}\n",
+		},
+		"string tag before a merged alias under an explicit key": {
+			input: "a: &x !!map {k: 1}\nv:\n  ? <<\n  : !!str *x\n",
+			want:  "<<: !!map {k: 1}",
+		},
+		"scalar tags before the aliases of a merged sequence": {
+			input: "a: &x !!map {k: 1}\nb: &y !!set {j}\nv:\n  <<: [!!str *x, !!int *y]\n",
+			want:  "<<: [ !!map {k: 1}, !!set {j: null}]\n",
+		},
+		"string tag before a merged alias of a sequence of mappings": {
+			input: "a: &x !!seq [{k: 1}, {j: 2}]\nv:\n  <<: !!str *x\n",
+			want:  "<<: !!seq [{k: 1}, {j: 2}]",
+		},
+		"string tags inside and after a merged mapping": {
+			input: "a: &x !!int 1\nb: &y !!map {k: 1}\nv:\n  <<: {<<: !!str *y, c: !!str *x}\n  d: !!str *x\n",
+			want:  "<<: {<<: !!map {k: 1}, c: !!str \"1\"}\nd: !!str \"1\"\n",
+		},
+		"string tag before a merged alias inside a mapping that an alias writes in flow style": {
+			input: "a: &x !!map {k: 1}\nb: &y\n  <<: !!str *x\nv: [*y]\n",
+			want:  "[{<<: !!map {k: 1}}]\n",
+		},
+		"string tag before a merged alias under a secondary tag directive": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x !!u {k: 1}\nv:\n  <<: !<tag:yaml.org,2002:str> *x\n",
+			want:  "%TAG !! tag:a,2000:\n---\n<<: {k: 1}",
 		},
 	}
 
