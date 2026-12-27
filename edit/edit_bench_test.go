@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/edit"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/paths"
@@ -161,9 +162,14 @@ func BenchmarkDoc_Apply_KeyText(b *testing.B) {
 
 func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 	var (
+		a   = paths.Doc().Child("a")
 		k   = paths.MustParse("$.top.a.k")
 		top = paths.Doc().Child("top")
 	)
+
+	// The aliases of the larger documents repeat more than the alias limit
+	// allows, so each Source turns the limit off.
+	opts := yamltest.NoSizeLimits(niceyaml.WithAliasLimit(false))
 
 	// Each Apply sets a value inside top and then removes top. The aliases
 	// inside top read the value ten times as often at each level, and none
@@ -177,7 +183,7 @@ func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 			for b.Loop() {
 				b.StopTimer()
 
-				doc := yamltest.FirstDocument(b, text, yamltest.NoSizeLimits()...)
+				doc := yamltest.FirstDocument(b, text, opts...)
 
 				d, err := edit.New(doc)
 				require.NoError(b, err)
@@ -196,9 +202,10 @@ func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 		})
 	}
 
-	// Each Apply sets a value of the anchored mapping a and then removes
+	// Each Apply sets a value of the anchored mapping a and then replaces
 	// a. The aliases outside a read the value ten times as often at each
-	// level. Each of them reads the copy of a after the removal.
+	// level. The second Set keeps the anchor, so each alias of a reads the
+	// new mapping.
 	for _, levels := range []int{1, 2, 3} {
 		text := aliasFan("", levels)
 
@@ -208,7 +215,7 @@ func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 			for b.Loop() {
 				b.StopTimer()
 
-				doc := yamltest.FirstDocument(b, text, yamltest.NoSizeLimits()...)
+				doc := yamltest.FirstDocument(b, text, opts...)
 
 				d, err := edit.New(doc)
 				require.NoError(b, err)
@@ -216,12 +223,12 @@ func BenchmarkDoc_Apply_NestedAliases(b *testing.B) {
 				b.StartTimer()
 
 				require.NoError(b, d.Apply(b.Context(), paths.Doc(), func(ctx context.Context, n *edit.Node) error {
-					err := n.At(paths.MustParse("$.a.k")).Set(ctx, 2)
+					err := n.At(a.Child("k")).Set(ctx, 2)
 					if err != nil {
 						return err
 					}
 
-					return n.At(paths.Doc().Child("a")).Remove()
+					return n.At(a).Set(ctx, map[string]int{"k": 3})
 				}))
 			}
 		})
