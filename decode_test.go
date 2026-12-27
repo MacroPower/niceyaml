@@ -13747,7 +13747,7 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 				path: paths.Current().Child("items").Index(1),
 				want: map[string]any{"b": map[string]any{"a": uint64(1)}},
 			},
-			"merge key that records an anchor again": {
+			"merge of an earlier anchor before the aliases": {
 				input: stringtest.LinesLF(
 					"m: &m {k: &b 1}",
 					"b: &b 2",
@@ -13757,7 +13757,16 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					"  r: *b",
 				),
 				path: paths.Current().Child("node"),
-				want: map[string]any{"p": uint64(1), "r": uint64(1)},
+				want: map[string]any{"p": uint64(2), "r": uint64(2)},
+			},
+			"merge of an anchor that holds an anchor of its name before the alias": {
+				input: stringtest.LinesLF(
+					"a: &x {w: 1, c: &x {w: 2}}",
+					"e: {<<: *x}",
+					"b: *x",
+				),
+				path: paths.Current().Child("b"),
+				want: map[string]any{"w": uint64(1), "c": map[string]any{"w": uint64(2)}},
 			},
 			"whole document with an alias to a sibling in an anchor": {
 				input: sibling,
@@ -13788,7 +13797,10 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 				),
 				path: paths.Current().Child("a"),
 				want: map[string]any{
-					"a": []any{"b", uint64(5), map[string]any{"d": "b"}},
+					"a": []any{"b", uint64(5), map[string]any{
+						"a": map[string]any{"d": "b"},
+						"b": map[string]any{"q": nil},
+					}},
 				},
 			},
 		}
@@ -13847,6 +13859,74 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 		got, err := dd.Decode[outer](t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, outer{D: inner{E: 2, F: 3}}, got)
+	})
+
+	t.Run("typed decode reads the same anchor after a merge of an earlier one", func(t *testing.T) {
+		t.Parallel()
+
+		type leaf struct {
+			W int `yaml:"w"`
+		}
+
+		type base struct {
+			C *leaf `yaml:"c"`
+			W int   `yaml:"w"`
+		}
+
+		type merging struct {
+			V *base `yaml:",inline"`
+		}
+
+		type target struct {
+			A *base   `yaml:"a"`
+			B *base   `yaml:"b"`
+			E merging `yaml:"e"`
+			D *base   `yaml:"d"`
+		}
+
+		tcs := map[string]struct {
+			input string
+			want  target
+		}{
+			"later anchor of the name of an inner one": {
+				input: stringtest.LinesLF(
+					"a: &x {c: &y {w: 1}}",
+					"b: &y {w: 2}",
+					"e: {<<: *x}",
+					"d: *y",
+				),
+				want: target{
+					A: &base{C: &leaf{W: 1}},
+					B: &base{W: 2},
+					E: merging{V: &base{C: &leaf{W: 1}}},
+					D: &base{W: 2},
+				},
+			},
+			"inner anchor of the name of the merged one": {
+				input: stringtest.LinesLF(
+					"a: &x {w: 1, c: &x {w: 2}}",
+					"b: *x",
+					"e: {<<: *x}",
+					"d: *x",
+				),
+				want: target{
+					A: &base{W: 1, C: &leaf{W: 2}},
+					B: &base{W: 1, C: &leaf{W: 2}},
+					E: merging{V: &base{W: 1, C: &leaf{W: 2}}},
+					D: &base{W: 1, C: &leaf{W: 2}},
+				},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).Decode[target](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
 	})
 
 	t.Run("typed decode of an anchor reads the anchors of its definition", func(t *testing.T) {

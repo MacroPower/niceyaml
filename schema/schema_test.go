@@ -4390,9 +4390,9 @@ func TestSchema_SourcePath(t *testing.T) {
 			`),
 			want: `2:14: $.c.0x10: expected "string", got "integer"`,
 		},
-		"respelled key behind an anchor a merge brings in again": {
-			// The decoder reads the anchors of a merged mapping again at
-			// the merge key, so *x refers to the &x inside base.
+		"respelled key behind the last anchor of its name after a merge of an earlier one": {
+			// The merge does not define the &x inside base again, so *x
+			// refers to the &x of other.
 			schema: `{
 				"type": "object",
 				"properties": {
@@ -4405,13 +4405,13 @@ func TestSchema_SourcePath(t *testing.T) {
 			}`,
 			input: stringtest.Input(`
 				base: &b
-				  k: &x {0x10: 1}
-				other: &x {16: x}
+				  k: &x {16: x}
+				other: &x {0x10: 1}
 				m:
 				  <<: *b
 				  v: *x
 			`),
-			want: `2:16: $.m.v.0x10: expected "string", got "integer"`,
+			want: `3:18: $.m.v.0x10: expected "string", got "integer"`,
 		},
 	}
 

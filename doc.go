@@ -992,11 +992,11 @@
 // ends, so an alias after it reads it rather than an anchor of its name
 // inside its value. An anchor on the value of a `<<` merge key counts for
 // an alias elsewhere only when the document does not define another anchor
-// of its name before the alias. At each merge key, the anchors inside each
-// mapping that the merge key brings in count again. Each alias keeps the
-// anchor that the rule binds it to, wherever a decode reads it. When the
-// document does not define an anchor of that name before the alias, the
-// alias reads one of a reference document.
+// of its name before the alias. A merge of an alias does not define the
+// anchors inside the merged mapping again. Each alias keeps the anchor that
+// the rule binds it to, wherever a decode reads it. When the document does
+// not define an anchor of that name before the alias, the alias reads one
+// of a reference document.
 //
 // A decode reads each `<<` merge key in the order of YAML's merge spec. A
 // key of the mapping wins over a key that the merge brings in, before or

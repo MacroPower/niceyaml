@@ -3,7 +3,6 @@ package paths
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sync"
 
@@ -246,20 +245,21 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // the aliases after it, the anchor thus wins over an anchor of the same
 // name inside its content.
 //
-// At each `<<` merge key, newResolver reads again each mapping that the
-// merge key brings in, so the anchors of that mapping count again there.
 // Some anchors sit on the value of a `<<` merge key or on an element of a
 // sequence there. Such an anchor counts for the aliases that other merge
 // keys name. It counts for an alias in a value only when doc does not
 // define another anchor of its name before that alias, as [anchorSet]
-// describes.
+// describes. The anchors inside a mapping that a merge brings in through
+// an alias do not count again at the merge key.
 //
 // The decoder of goccy/go-yaml binds some aliases of reused anchor names
 // otherwise. Into an interface, it binds an alias after an anchor on a
 // merge value to the last other anchor of its name, even one after the
 // alias. It looks up each alias of a merged mapping again at the merge
-// key. It reads an alias inside the content of an anchor of its name as
-// null, even after an inner anchor of that name.
+// key. It reads the anchors inside a merged mapping again there. So a
+// later alias reads such an anchor rather than the last one of its name.
+// It reads an alias inside the content of an anchor of its name as null,
+// even after an inner anchor of that name.
 //
 // After it binds every alias, bindAliases counts the nodes of doc,
 // comments included, and records the tag right above each anchor that
@@ -270,14 +270,8 @@ func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 	b := &aliasBinder{
 		anchors:  newAnchorSet(),
 		targets:  map[*ast.AliasNode]*ast.AnchorNode{},
-		merged:   map[*ast.MappingNode]anchorSet{},
-		pending:  map[*ast.MappingNode]*mergedRead{},
-		open:     map[*ast.MappingNode]bool{},
-		watched:  map[ast.Node]bool{},
-		merges:   map[*ast.AliasNode]bool{},
 		inside:   map[*ast.AnchorNode]bool{},
 		enclosed: map[*ast.AliasNode]bool{},
-		version:  1,
 	}
 
 	ast.Walk(b, doc.Body)
@@ -303,15 +297,7 @@ func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 		return true
 	})
 
-	enclosed := map[*ast.AliasNode]bool{}
-
-	for alias := range b.enclosed {
-		if !b.merges[alias] {
-			enclosed[alias] = true
-		}
-	}
-
-	return &aliasBinding{targets: b.targets, enclosed: enclosed, holders: holders, nodes: nodes}
+	return &aliasBinding{targets: b.targets, enclosed: b.enclosed, holders: holders, nodes: nodes}
 }
 
 // anchorSet holds the anchors that the binder has recorded so far, in two
@@ -360,13 +346,6 @@ func (s anchorSet) valueTarget(name string) (*ast.AnchorNode, bool) {
 	return target, ok
 }
 
-// add records every anchor of other over the ones of s, each in the map
-// that holds it in other.
-func (s anchorSet) add(other anchorSet) {
-	maps.Copy(s.nodes, other.nodes)
-	maps.Copy(s.values, other.values)
-}
-
 // aliasBinder binds aliases to anchors while [ast.Walk] visits a document
 // in order. The anchors set holds the anchors that the walk has visited so
 // far, and the targets map holds the anchor each visited alias refers to.
@@ -375,39 +354,15 @@ func (s anchorSet) add(other anchorSet) {
 // again after it walks the content. An alias after the content thus refers
 // to that anchor rather than to one of the same name inside it.
 //
-// The merged map holds the anchors that merging a mapping records, from
-// [aliasBinder.mergedAnchors], for each mapping that a merge key has
-// brought in through an alias. It holds them only when that result holds
-// for every later merge. The pending map holds the other results that
-// mergedAnchors has read, each with the state it depends on. The open map
-// holds the anchored and merged mappings that the walk is inside of, and
-// the ones that mergedAnchors is reading. A merge that reaches an open
-// mapping closes a cycle of merges, and it brings in nothing there.
-//
-// The watched set holds each mapping and alias that a result in the
-// pending map depends on. The version field counts the changes to the
-// state of a watched node. A result that held at one version thus holds
-// until the next, as [aliasBinder.holds] describes.
-//
-// The merges set holds each alias that a `<<` merge key names and that the
-// binder has bound.
-//
 // The inside set holds the anchors whose content the walk is inside. The
 // enclosed set holds each alias that the binder bound to an anchor in the
-// inside set. Each such alias lies inside the content of the anchor it
-// refers to. A `<<` merge key does not bring in a mapping through such an
-// alias, as [aliasBinder.findSources] describes.
+// inside set, other than one that a `<<` merge key names. Each alias in
+// the enclosed set lies inside the content of the anchor it refers to.
 type aliasBinder struct {
 	anchors  anchorSet
 	targets  map[*ast.AliasNode]*ast.AnchorNode
-	merged   map[*ast.MappingNode]anchorSet
-	pending  map[*ast.MappingNode]*mergedRead
-	open     map[*ast.MappingNode]bool
-	watched  map[ast.Node]bool
-	merges   map[*ast.AliasNode]bool
 	inside   map[*ast.AnchorNode]bool
 	enclosed map[*ast.AliasNode]bool
-	version  int
 }
 
 // Visit records an anchor or binds an alias, then returns b so [ast.Walk]
@@ -427,13 +382,7 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 		name := astnode.Token(n.Name)
 		b.anchors.record(name, n)
 
-		b.within([]*ast.AnchorNode{n}, func() {
-			if mapping := anchoredMapping(n.Value); mapping != nil {
-				b.walkOpen(mapping)
-			} else {
-				ast.Walk(b, n.Value)
-			}
-		})
+		b.within([]*ast.AnchorNode{n}, func() { ast.Walk(b, n.Value) })
 
 		// An anchor counts again where its content ends, over any anchor
 		// of the same name inside it.
@@ -464,154 +413,92 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 }
 
 // merge walks the value of a `<<` merge key in the order the decoder reads
-// it. [aliasBinder.findSources] records the anchors and binds the aliases
-// on the way to each mapping the value merges. Then merge walks each
-// inline mapping, and records again the anchors of each mapping an alias
-// brings in.
+// it. It first looks through the anchors and tags on value, and on each
+// element of a sequence there, to the mapping or the alias that each one
+// holds. On the way, it records each anchor in the nodes map of the
+// [anchorSet] of b, and it binds each alias to the anchor of its name in
+// that map. It also walks any other node where the decoder expects a
+// mapping, so the aliases inside that node bind too. Then merge walks each
+// mapping that it found.
+//
+// Merge does not follow an alias. The walk has already recorded the
+// anchors inside the content of the anchor that the alias refers to, and a
+// merge does not define them again.
 func (b *aliasBinder) merge(value ast.Node) {
-	sources, _ := b.findSources(value, b.anchors.nodes, true)
-
-	for _, src := range sources {
-		if src.inline {
-			b.within(src.anchors, func() { b.walkOpen(src.mapping) })
-
-			continue
-		}
-
-		b.anchors.add(b.mergedAnchors(src.mapping).anchors)
-	}
-}
-
-// mergeSource is a mapping a `<<` merge key brings in. The inline field
-// reports whether the value of the merge key holds the mapping itself,
-// rather than an alias to it. For an inline mapping, the anchors slice
-// holds the anchors in the value of the merge key whose content holds the
-// mapping.
-type mergeSource struct {
-	mapping *ast.MappingNode
-	anchors []*ast.AnchorNode
-	inline  bool
-}
-
-// findSources returns the mappings that a `<<` merge key with value brings
-// in, in the order the decoder reads them. It looks through the anchors,
-// tags, and aliases on value and on each element of a sequence of them.
-// The decoder does the same before it reads any of the mappings.
-// FindSources records each anchor on the way into nodes, the nodes map of
-// an [anchorSet]. It follows an alias to the anchor that the alias is
-// bound to, and stops at an alias it has already followed. It also returns
-// each alias it stops at because the alias is not bound.
-//
-// FindSources also stops at an alias in the enclosed set of the binder.
-// Such an alias lies inside the content of the anchor it refers to. The
-// decoder rejects a merge key that names such an alias, so the merge
-// brings in nothing through the alias, as for the merge of *a in "a: &a
-// [{<<: *a}]".
-//
-// With bind set, findSources binds each alias of value itself to the
-// anchor of its name in nodes. It also walks any other node of value where
-// the decoder expects a mapping, so the aliases inside that node bind too.
-func (b *aliasBinder) findSources(
-	value ast.Node, nodes map[string]*ast.AnchorNode, bind bool,
-) ([]mergeSource, []*ast.AliasNode) {
-	var (
-		sources []mergeSource
-		unbound []*ast.AliasNode
-	)
+	var sources []mergeSource
 
 	// The wrap slice holds the anchors in value whose content holds node.
-	var find func(node ast.Node, wrap []*ast.AnchorNode, inline, top bool)
+	var find func(node ast.Node, wrap []*ast.AnchorNode, top bool)
 
-	find = func(node ast.Node, wrap []*ast.AnchorNode, inline, top bool) {
-		var followed []*ast.AliasNode
-
+	find = func(node ast.Node, wrap []*ast.AnchorNode, top bool) {
 		for !astnode.IsNil(node) {
 			switch n := node.(type) {
 			case *ast.AnchorNode:
 				if name := astnode.Token(n.Name); name != nil {
-					nodes[name.Value] = n
+					b.anchors.nodes[name.Value] = n
 				}
 
-				if inline {
-					wrap = append(slices.Clip(wrap), n)
-				}
-
+				wrap = append(slices.Clip(wrap), n)
 				node = n.Value
+
+				continue
 
 			case *ast.TagNode:
 				node = n.Value
+
+				continue
+
 			case *ast.AliasNode:
-				if slices.Contains(followed, n) {
-					return
-				}
+				b.bindMergeAlias(n)
 
-				followed = append(followed, n)
-
-				if bind && inline {
-					b.within(wrap, func() { b.bindMergeAlias(n, nodes) })
-				}
-
-				target, ok := b.targets[n]
-				if !ok {
-					unbound = append(unbound, n)
-
-					return
-				}
-
-				if b.enclosed[n] {
-					return
-				}
-
-				node, inline = target.Value, false
+				return
 
 			case *ast.MappingNode:
-				src := mergeSource{mapping: n, inline: inline}
-				if inline {
-					src.anchors = wrap
-				}
-
-				sources = append(sources, src)
+				sources = append(sources, mergeSource{mapping: n, anchors: wrap})
 
 				return
 
 			case *ast.SequenceNode:
 				if top {
 					for _, v := range n.Values {
-						find(v, wrap, inline, false)
+						find(v, wrap, false)
 					}
-				} else if bind && inline {
-					b.within(wrap, func() { ast.Walk(b, n) })
+
+					return
 				}
-
-				return
-
-			default:
-				if bind && inline {
-					b.within(wrap, func() { ast.Walk(b, n) })
-				}
-
-				return
 			}
+
+			b.within(wrap, func() { ast.Walk(b, node) })
+
+			return
 		}
 	}
 
-	find(value, nil, true, true)
+	find(value, nil, true)
 
-	return sources, unbound
+	for _, src := range sources {
+		b.within(src.anchors, func() { ast.Walk(b, src.mapping) })
+	}
 }
 
-// bindMergeAlias binds alias to the anchor of its name in nodes and adds
-// alias to the merges set. A `<<` merge key names alias, and nodes is the
-// nodes map of an [anchorSet].
-func (b *aliasBinder) bindMergeAlias(alias *ast.AliasNode, nodes map[string]*ast.AnchorNode) {
+// mergeSource is a mapping that the value of a `<<` merge key holds. The
+// anchors slice holds the anchors in that value whose content holds the
+// mapping.
+type mergeSource struct {
+	mapping *ast.MappingNode
+	anchors []*ast.AnchorNode
+}
+
+// bindMergeAlias binds alias, which a `<<` merge key names, to the anchor
+// of its name in the nodes map of the [anchorSet] of b.
+func (b *aliasBinder) bindMergeAlias(alias *ast.AliasNode) {
 	name := astnode.Token(alias.Value)
 	if name == nil {
 		return
 	}
 
-	if target, ok := nodes[name.Value]; ok {
-		b.merges[alias] = true
-		b.bind(alias, target)
+	if target, ok := b.anchors.nodes[name.Value]; ok {
+		b.targets[alias] = target
 	}
 }
 
@@ -623,8 +510,6 @@ func (b *aliasBinder) bind(alias *ast.AliasNode, target *ast.AnchorNode) {
 	if b.inside[target] {
 		b.enclosed[alias] = true
 	}
-
-	b.touch(alias)
 }
 
 // within calls walk with each of anchors in the inside set, and then
@@ -647,269 +532,6 @@ func (b *aliasBinder) within(anchors []*ast.AnchorNode, walk func()) {
 	}()
 
 	walk()
-}
-
-// setOpen records whether the walk, or [aliasBinder.mergedAnchors], is
-// inside mapping.
-func (b *aliasBinder) setOpen(mapping *ast.MappingNode, open bool) {
-	if open {
-		b.open[mapping] = true
-	} else {
-		delete(b.open, mapping)
-	}
-}
-
-// touch starts a new version when a result in the pending map depends on
-// node. Callers call touch after the state of node changes.
-func (b *aliasBinder) touch(node ast.Node) {
-	if b.watched[node] {
-		b.version++
-	}
-}
-
-// mergedRead is the result of [aliasBinder.mergedAnchors]. The anchors set
-// holds the anchors that merging a mapping records. The final field
-// reports whether they hold for every later merge of the mapping.
-//
-// The mapping field holds the mapping that the result is for. The unbound
-// set holds each alias of a merge key that the read found unbound. The
-// reads slice holds the non-final results of the mappings that the read
-// merged. A result that holds any such alias or result is not final.
-//
-// A result that is not final holds as long as the state it read stays the
-// same:
-//
-//   - Its mapping does not have a final result yet.
-//   - Each of its unbound aliases stays unbound.
-//   - Each of its reads holds.
-//
-// The checked field holds the version at which [aliasBinder.holds] last
-// checked the result, and the held field holds what that check found.
-type mergedRead struct {
-	anchors anchorSet
-	mapping *ast.MappingNode
-	unbound map[*ast.AliasNode]bool
-	reads   []*mergedRead
-	checked int
-	final   bool
-	held    bool
-}
-
-// mergedAnchors returns the anchors that count again when a `<<` merge key
-// brings mapping in. Those are the last anchor of each name in mapping, in
-// document order. A `<<` merge key inside mapping counts the anchors of
-// the mappings it merges. MergedAnchors finds the mappings that those
-// merge keys bring in through the aliases as Visit bound them.
-//
-// A merge that reaches a mapping that the walk or mergedAnchors is inside
-// closes a cycle of merges, and the decoder rejects the document. The
-// decoder rejects the merge of an alias whose content it is reading as a
-// merge key that loops back to its anchor. Otherwise, it reads the merges
-// of the cycle until it passes its maximum depth. For an open mapping,
-// mergedAnchors thus returns an empty result that is final, so the merge
-// brings in nothing there. It does not keep that result, because a merge
-// after the walk leaves the mapping brings in all of it. No result depends
-// on which mappings are open, so mergedAnchors reads each mapping at most
-// once at each version.
-//
-// An alias that Visit has not bound yet can bring in a mapping after it
-// binds. The result is not final when one of those merge keys names such
-// an alias.
-//
-// MergedAnchors keeps a final result in the merged map. It keeps any other
-// result in the pending map, and reuses that result as long as the result
-// holds. A result that is not final refers to the results it merged rather
-// than copying what they depend on. Each read thus adds only the merge
-// keys of its own mapping.
-func (b *aliasBinder) mergedAnchors(mapping *ast.MappingNode) *mergedRead {
-	if anchors, ok := b.merged[mapping]; ok {
-		return &mergedRead{anchors: anchors, final: true}
-	}
-
-	if b.open[mapping] {
-		return &mergedRead{anchors: anchorSet{}, final: true}
-	}
-
-	if read, ok := b.pending[mapping]; ok && b.holds(read) {
-		return read
-	}
-
-	b.setOpen(mapping, true)
-
-	r := &anchorReader{
-		binder:  b,
-		anchors: newAnchorSet(),
-		unbound: map[*ast.AliasNode]bool{},
-		final:   true,
-	}
-	ast.Walk(r, mapping)
-
-	b.setOpen(mapping, false)
-
-	read := &mergedRead{
-		anchors: r.anchors,
-		mapping: mapping,
-		unbound: r.unbound,
-		reads:   r.reads,
-		final:   r.final,
-	}
-
-	if read.final {
-		b.merged[mapping] = read.anchors
-		b.touch(mapping)
-
-		return read
-	}
-
-	// The result holds until mapping has a final result or one of its
-	// unbound aliases binds.
-	b.watched[mapping] = true
-	for alias := range read.unbound {
-		b.watched[alias] = true
-	}
-
-	b.pending[mapping] = read
-
-	return read
-}
-
-// holds reports whether read still holds, as [mergedRead] describes. The
-// read argument is a result of [aliasBinder.mergedAnchors] that is not
-// final.
-//
-// Every mapping and alias that a result depends on is in the watched set,
-// so a result that held at the current version still holds. The checked
-// and held fields of each result keep what the last check found. A chain
-// of results that merge the ones before them thus costs one check for each
-// result at each version.
-func (b *aliasBinder) holds(read *mergedRead) bool {
-	if read.checked == b.version {
-		return read.held
-	}
-
-	_, final := b.merged[read.mapping]
-	held := !final
-
-	for alias := range read.unbound {
-		if _, ok := b.targets[alias]; ok {
-			held = false
-		}
-	}
-
-	for _, sub := range read.reads {
-		if !held {
-			break
-		}
-
-		held = b.holds(sub)
-	}
-
-	read.checked, read.held = b.version, held
-
-	return held
-}
-
-// anchorReader collects the anchors that [aliasBinder.mergedAnchors]
-// returns while [ast.Walk] visits a mapping. The anchors set holds the
-// anchors that the reader has recorded so far, and the final field reports
-// whether the result holds for every merge. The unbound set and the reads
-// slice hold the state that the result depends on, as [mergedRead]
-// describes.
-type anchorReader struct {
-	binder  *aliasBinder
-	anchors anchorSet
-	unbound map[*ast.AliasNode]bool
-	reads   []*mergedRead
-	final   bool
-}
-
-// Visit records an anchor, or at a `<<` merge key the anchors of the
-// mappings it merges. It walks the content of an anchor itself and records
-// the anchor again after it, as [aliasBinder.Visit] does.
-//
-// Visit returns nil for an anchor and for the entry of a merge key. It
-// also returns nil for a nil node, including a typed nil that a hand-built
-// tree might hold. It returns nil for an alias because the merge does not
-// record any anchor from the content of an alias. It returns r for any
-// other node, so [ast.Walk] continues into the children of that node.
-func (r *anchorReader) Visit(node ast.Node) ast.Visitor {
-	if astnode.IsNil(node) {
-		return nil
-	}
-
-	switch n := node.(type) {
-	case *ast.AnchorNode:
-		name := astnode.Token(n.Name)
-		r.anchors.record(name, n)
-
-		ast.Walk(r, n.Value)
-
-		r.anchors.record(name, n)
-
-		return nil
-
-	case *ast.AliasNode:
-		return nil
-
-	case *ast.MappingValueNode:
-		if astnode.IsMergeKey(n.Key) {
-			r.merge(n.Value)
-
-			return nil
-		}
-	}
-
-	return r
-}
-
-// merge records the anchors a `<<` merge key with value brings in, in the
-// order [aliasBinder.merge] records them.
-func (r *anchorReader) merge(value ast.Node) {
-	sources, unbound := r.binder.findSources(value, r.anchors.nodes, false)
-
-	for _, alias := range unbound {
-		r.unbound[alias] = true
-		r.final = false
-	}
-
-	for _, src := range sources {
-		read := r.binder.mergedAnchors(src.mapping)
-		r.anchors.add(read.anchors)
-
-		if !read.final {
-			r.reads = append(r.reads, read)
-			r.final = false
-		}
-	}
-}
-
-// walkOpen walks mapping and holds it open while the walk is inside it.
-// The mapping is the content of an anchor or a mapping that a `<<` merge
-// key holds inline.
-func (b *aliasBinder) walkOpen(mapping *ast.MappingNode) {
-	if !b.open[mapping] {
-		b.setOpen(mapping, true)
-		defer b.setOpen(mapping, false)
-	}
-
-	ast.Walk(b, mapping)
-}
-
-// anchoredMapping returns the mapping that an anchor's content holds, or
-// nil when the content is not a mapping. It looks through tags.
-func anchoredMapping(content ast.Node) *ast.MappingNode {
-	for !astnode.IsNil(content) {
-		switch n := content.(type) {
-		case *ast.TagNode:
-			content = n.Value
-		case *ast.MappingNode:
-			return n
-		default:
-			return nil
-		}
-	}
-
-	return nil
 }
 
 // deref looks through anchors and aliases to the content node they carry.

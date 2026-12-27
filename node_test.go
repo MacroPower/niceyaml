@@ -3951,9 +3951,9 @@ func TestDocument_At(t *testing.T) {
 				path: paths.Current().Child("sub"),
 				want: map[string]any{"b": uint64(2), "k": uint64(2)},
 			},
-			"merge key that records an anchor again": {
-				// The merge under q records the anchor b of m again, so p
-				// reads 1. X read b before the merge, as 2.
+			"merge of an earlier anchor before the node": {
+				// The merge under q does not define the anchor b of m again,
+				// so p reads 2, as X does.
 				input: stringtest.Input(`
 					m: &m
 					  x: &b 1
@@ -3967,7 +3967,7 @@ func TestDocument_At(t *testing.T) {
 					  r: *X
 				`),
 				path: paths.Current().Child("node"),
-				want: map[string]any{"p": uint64(1), "r": map[string]any{"z": uint64(2)}},
+				want: map[string]any{"p": uint64(2), "r": map[string]any{"z": uint64(2)}},
 			},
 			// The decoder reads an alias inside the value of its own
 			// anchor as null, as a decode of the whole document does.

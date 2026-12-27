@@ -32,9 +32,9 @@ var (
 		"  own: 1",
 	)
 
-	// Two anchors hold the name x. The decoder reads the anchors of a
-	// merged mapping again at the merge key, so the alias under v refers
-	// to the x of base.
+	// Two anchors hold the name x. The merge brings in the entry of base
+	// but does not define its anchor again, so the alias under v refers to
+	// the x of other.
 	mergedAnchorDoc = stringtest.LinesLF(
 		"base: &b",
 		"  k: &x one",
@@ -110,9 +110,7 @@ func TestResolver_Node(t *testing.T) {
 			path:  "$.m.k",
 			want:  "x",
 		},
-		"anchor a merge brings in again": {
-			// The decoder reads the anchors of a merged mapping again at
-			// the merge key, so &x one is the last &x before *x.
+		"last anchor of its name beside a merge of an earlier one": {
 			input: stringtest.LinesLF(
 				"base: &b",
 				"  k: &x one",
@@ -122,14 +120,33 @@ func TestResolver_Node(t *testing.T) {
 				"  v: *x",
 			),
 			path: "$.m.v",
-			want: "one",
+			want: "two",
 		},
-		"anchor a merge brings in again for a later mapping": {
+		"last anchor of its name after a merge of an earlier one": {
 			input: mergedAnchorDoc,
 			path:  "$.v",
-			want:  "one",
+			want:  "two",
 		},
-		"anchor a nested merge brings in again": {
+		"last anchor of its name after a merge of a mapping that holds one of its name": {
+			input: stringtest.LinesLF(
+				"a: &x {w: 1, c: &x {w: 2}}",
+				"e: {<<: *x}",
+				"v: *x",
+			),
+			path: "$.v.w",
+			want: "1",
+		},
+		"last anchor of its name for a merge after a merge of a sequence": {
+			input: stringtest.LinesLF(
+				"s: &s [&x {k: one}]",
+				"other: &x {k: two}",
+				"m: {<<: *s}",
+				"v: {<<: *x}",
+			),
+			path: "$.v.k",
+			want: "two",
+		},
+		"last anchor of its name beside a nested merge of an earlier one": {
 			input: stringtest.LinesLF(
 				"b1: &b1 {k: &x one}",
 				"b2: &b2 {<<: *b1}",
@@ -139,9 +156,9 @@ func TestResolver_Node(t *testing.T) {
 				"  v: *x",
 			),
 			path: "$.m.v",
-			want: "one",
+			want: "two",
 		},
-		"anchor of the later merge source": {
+		"last anchor of its name beside a merge of two earlier ones": {
 			input: stringtest.LinesLF(
 				"a: &a {k: &x one}",
 				"b: &b {k: &x two}",
@@ -151,7 +168,7 @@ func TestResolver_Node(t *testing.T) {
 				"  v: *x",
 			),
 			path: "$.m.v",
-			want: "one",
+			want: "three",
 		},
 		"anchor of a later inline merge source": {
 			input: stringtest.LinesLF(
@@ -191,7 +208,7 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.c",
 			want: "1",
 		},
-		"earlier anchor over the anchor of a merge source a merge brings in again": {
+		"last anchor of its name after a merge of the anchor of a merge source": {
 			input: stringtest.LinesLF(
 				"base: &b {x: {<<: &m {k: 2}}}",
 				"a: &m 1",
@@ -226,10 +243,8 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.d.k",
 			want: "2",
 		},
-		"anchor of a merge source that merges itself": {
-			// The decoder rejects the merge of a mapping into itself. The
-			// binding does not follow *a inside &a, and still counts &x
-			// one again.
+		"last anchor of its name beside a merge source that merges itself": {
+			// The decoder rejects the merge of a mapping into itself.
 			input: stringtest.LinesLF(
 				"a: &a {k: &x one, i: {<<: *a}}",
 				"other: &x two",
@@ -238,7 +253,7 @@ func TestResolver_Node(t *testing.T) {
 				"  v: *x",
 			),
 			path: "$.m.v",
-			want: "one",
+			want: "two",
 		},
 		"anchor of a sequence that a merge inside it names": {
 			// The decoder rejects the merge of *a inside &a, so the merge
@@ -252,10 +267,8 @@ func TestResolver_Node(t *testing.T) {
 			want: "zero",
 		},
 		"anchor of a merge source behind a cycle of merges": {
-			// The decoder rejects the cycle of merges between c and a. The
-			// merge of *a in c closes the cycle and brings in nothing,
-			// also where n merges *c after the walk leaves a. *x thus
-			// refers to &x two, not to the &x one of a.
+			// The decoder rejects the cycle of merges between c and a.
+			// *x refers to the &x before it, not to the &x of a.
 			input: stringtest.LinesLF(
 				"m:",
 				"  <<:",
@@ -269,9 +282,7 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.n.w",
 			want: "two",
 		},
-		"anchor of a merge source after a merge alias in it binds": {
-			// The first merge of *B reads &B before the walk binds its *C.
-			// So a later merge of *B must read &B again to count &N cval.
+		"last anchor of its name beside a merge source with a merge of an earlier one": {
 			input: stringtest.LinesLF(
 				"c: &C {x: &N cval}",
 				"m:",
@@ -285,7 +296,7 @@ func TestResolver_Node(t *testing.T) {
 				"  w: *N",
 			),
 			path: "$.v.w",
-			want: "cval",
+			want: "other",
 		},
 	}
 
@@ -1198,7 +1209,7 @@ func writeMergeChain(sb *strings.Builder, indent string, links int, other string
 // under the anchor a, the mappings b0 and up, as many as links. Mapping c
 // merges a, and b0 merges c and holds the anchor x. The chain of merges
 // that [writeMergeChain] writes follows b0. The merge of a in c thus
-// reaches a while the walk is inside a.
+// lies outside a, and the merges of c lie inside a.
 func openMerges(links int) string {
 	var sb strings.Builder
 
@@ -1273,7 +1284,7 @@ func TestResolver_NestedMerges(t *testing.T) {
 	// before it four times.
 	var repeated strings.Builder
 
-	repeated.WriteString(stringtest.LinesLF("l0: &l0 {k: &x one}", "other: &x two"))
+	repeated.WriteString(stringtest.LinesLF("other: &x two", "l0: &l0 {k: &x one}"))
 
 	for i := 1; i < 40; i++ {
 		fmt.Fprintf(&repeated, "l%d: &l%d {<<: [*l%d, *l%d, *l%d, *l%d]}\n", i, i, i-1, i-1, i-1, i-1)
@@ -1294,21 +1305,21 @@ func TestResolver_NestedMerges(t *testing.T) {
 		input string
 		path  paths.Path
 	}{
-		// Reading every merge again takes 4^39 reads. The anchors of each
-		// mapping count one time per merge all the same.
+		// Reading each mapping again at every merge takes 4^39 reads.
 		"merges of one mapping": {
 			input: repeated.String(),
 			path:  paths.Doc().Child("v"),
 		},
-		// The merge of *a in c reaches a during the walk inside it. So the
-		// merge brings in nothing there, and the merges of each bN are
-		// final. Reading every merge again takes about 1.6^60 reads.
+		// The merge of *a in c lies outside a, and the merges of *c lie
+		// inside a. Reading each mapping again at every merge takes about
+		// 1.6^60 reads.
 		"merges inside an open anchor": {
 			input: openMerges(60) + "      v: *x\n",
 			path:  paths.Doc().Child("m", "v"),
 		},
-		// No merge of a bN is final until the walk binds *d in c. Reading
-		// every merge again takes about 1.6^60 reads.
+		// The mappings that each bN merges stand after it in the document.
+		// Reading each mapping again at every merge takes about 1.6^60
+		// reads.
 		"merges through an alias that has not bound": {
 			input: pendingMerges(60),
 			path:  paths.Doc().Child("v"),
@@ -1391,9 +1402,9 @@ func TestResolver_Deref(t *testing.T) {
 			input: stringtest.LinesLF("a: &a one", "b: &a two", "v: *a"),
 			want:  "two",
 		},
-		"anchor a merge brings in again": {
+		"last anchor of its name after a merge of an earlier one": {
 			input: mergedAnchorDoc,
-			want:  "one",
+			want:  "two",
 		},
 		"anchor": {
 			input: "v: &a {k: x}\n",
@@ -2169,10 +2180,10 @@ func TestResolver_Anchor(t *testing.T) {
 			want:  "&a two",
 			line:  2,
 		},
-		"anchor a merge brings in again": {
+		"last anchor of its name after a merge of an earlier one": {
 			input: mergedAnchorDoc,
-			want:  "&x one",
-			line:  2,
+			want:  "&x two",
+			line:  3,
 		},
 		"anchor that holds a tagged alias": {
 			// Anchor stops at a, and it does not go on to b.
@@ -4751,6 +4762,21 @@ func TestResolver_GoYAMLAliasBinding(t *testing.T) {
 			key:    "m",
 			want:   map[string]any{"v": uint64(1)},
 			wantUp: map[string]any{"v": uint64(2)},
+		},
+		// Go-yaml reads the anchors inside the merged mapping again at the
+		// merge key.
+		"alias after a merge of an earlier anchor of its name": {
+			input:  stringtest.LinesLF("a: &x {c: &y 1}", "b: &y 2", "c: {<<: *x}", "d: *y"),
+			key:    "d",
+			want:   uint64(2),
+			wantUp: uint64(1),
+		},
+		// Go-yaml reads the inner anchor again at the merge key.
+		"alias after a merge of an anchor that holds one of its name": {
+			input:  stringtest.LinesLF("a: &x {w: 1, c: &x 2}", "e: {<<: *x}", "b: *x"),
+			key:    "b",
+			want:   map[string]any{"w": uint64(1), "c": uint64(2)},
+			wantUp: uint64(2),
 		},
 		// Go-yaml reads null, even after the inner anchor of the name.
 		"alias inside the content of an anchor of its name": {

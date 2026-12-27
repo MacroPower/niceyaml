@@ -154,8 +154,9 @@ func TestKeys_Key(t *testing.T) {
 			input: "a: &a 1\nc: &c [*a, &a 2]\nm:\n  ? *c\n  : v\n  q: w\n",
 			want:  []string{"a", "c", "m", "[1 2]", "q"},
 		},
-		"alias of an anchor that a merge key reads again": {
-			input: "k3: &c {1.0: &c 1}\nm2:\n  <<: *c\n? *c\n: v\nq: w\n", want: []string{"k3", "1", "m2", "1", "q"},
+		"alias after a merge of an anchor that holds an anchor of its name": {
+			input: "k3: &c {1.0: &c 1}\nm2:\n  <<: *c\n? *c\n: v\nq: w\n",
+			want:  []string{"k3", "1", "m2", "map[1:1]", "q"},
 		},
 		"alias without an anchor": {input: "*k : 1\n", want: []string{"!"}},
 		"alias of a reference document": {
