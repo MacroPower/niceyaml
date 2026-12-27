@@ -932,8 +932,10 @@
 // target as it is, unless the target is a pointer or an interface. A null
 // without a tag sets a pointer or an interface to nil. A null under a key
 // leaves a struct field as it is too, unless the field is a pointer. The
-// Defaults section describes the starting value of each value that a
-// decode creates.
+// callback that an UnmarshalYAML method gets leaves its target as it is at
+// a null, unless the target is a pointer, an interface, or a value of the
+// type of the node that the method reads. The Defaults section describes the
+// starting value of each value that a decode creates.
 //
 // A field, an element, or a map entry of type [ast.Node], or of a pointer
 // to a node type of the go-yaml ast package, gets a node of the document.

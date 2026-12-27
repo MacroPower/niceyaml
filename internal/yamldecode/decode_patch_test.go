@@ -11243,6 +11243,213 @@ func TestDecodePointerAtNullChainAnchors(t *testing.T) {
 	}
 }
 
+// valueCallback decodes a value of type T through the callback of an
+// InterfaceUnmarshaler.
+type valueCallback[T any] struct{ V T }
+
+func (v *valueCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&v.V)
+}
+
+func TestUnmarshalCallbackAtNull(t *testing.T) {
+	t.Parallel()
+
+	// The callback of an InterfaceUnmarshaler reads a null under an anchor
+	// or a tag as a place of the type of its target does, and the target
+	// keeps its value.
+	type inner struct{ A int }
+
+	inputs := map[string]string{
+		"anchored":                    "e: &e null\n",
+		"anchored, empty":             "e: &e\n",
+		"tagged":                      "e: !!null null\n",
+		"anchor under a tag":          "e: !!null &e null\n",
+		"alias of a null":             "n: &n null\ne: *n\n",
+		"tagged alias of a null":      "n: &n null\ne: !t *n\n",
+		"anchored alias of a null":    "n: &n null\ne: &e !t\n  *n\n",
+		"string tag on an empty node": "e: !!str\n",
+	}
+
+	targets := map[string]func(t *testing.T, input string){
+		"map":      callbackKeepsStart(map[string]int{"k": 1}),
+		"struct":   callbackKeepsStart(inner{A: 1}),
+		"slice":    callbackKeepsStart([]int{1}),
+		"array":    callbackKeepsStart([1]int{1}),
+		"MapSlice": callbackKeepsStart(yaml.MapSlice{{Key: "k", Value: 1}}),
+		"MapItem":  callbackKeepsStart(yaml.MapItem{Key: "k", Value: 1}),
+	}
+
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for target, check := range targets {
+				t.Run(target, func(t *testing.T) {
+					t.Parallel()
+
+					check(t, input)
+				})
+			}
+		})
+	}
+
+	scalars := map[string]func(t *testing.T, input string){
+		"int":      callbackKeepsStart(1),
+		"time":     callbackKeepsStart(time.Unix(42, 0).UTC()),
+		"duration": callbackKeepsStart(time.Second),
+	}
+
+	for target, check := range scalars {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+
+			for name, input := range inputs {
+				if name != "string tag on an empty node" {
+					check(t, input)
+				}
+			}
+		})
+	}
+
+	// A string tag gives a number the text of the null, and an integer tag
+	// refuses the null.
+	t.Run("converting tag into a number", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{"e: !!str\n", "e: !!int\n"} {
+			var got map[string]valueCallback[int]
+
+			require.Error(t, yaml.Unmarshal([]byte(input), &got), input)
+		}
+	})
+
+	// A written null under "!!str" is a string for every target.
+	t.Run("written null under a string tag", func(t *testing.T) {
+		t.Parallel()
+
+		var got map[string]valueCallback[inner]
+
+		require.ErrorContains(
+			t,
+			yaml.Unmarshal([]byte("e: &e !!str null\n"), &got),
+			"string was used where mapping is expected",
+		)
+	})
+
+	// An alias after the null reads the null, and not the value of an
+	// earlier anchor of the same name.
+	t.Run("anchor name of an earlier anchor", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A *inner               `yaml:"a"`
+			C valueCallback[inner] `yaml:"c"`
+			B *inner               `yaml:"b"`
+		}
+
+		require.NoError(t, yaml.Unmarshal([]byte("a: &x {a: 1}\nc: !!null &x null\nb: *x\n"), &got))
+		assert.Equal(t, &inner{A: 1}, got.A)
+		assert.Equal(t, valueCallback[inner]{}, got.C)
+		assert.Nil(t, got.B)
+	})
+
+	// A pointer and an interface become nil at the null. The decoder does
+	// not call the unmarshaler at an alias without a tag, and a string tag
+	// gives both a string.
+	for name, input := range inputs {
+		if name == "alias of a null" || name == "string tag on an empty node" {
+			continue
+		}
+
+		t.Run("pointer and interface, "+name, func(t *testing.T) {
+			t.Parallel()
+
+			start := 1
+
+			var pointer struct {
+				E valueCallback[*int] `yaml:"e"`
+			}
+
+			pointer.E.V = &start
+
+			require.NoError(t, yaml.Unmarshal([]byte(input), &pointer))
+			assert.Nil(t, pointer.E.V)
+
+			var iface struct {
+				E valueCallback[any] `yaml:"e"`
+			}
+
+			iface.E.V = start
+
+			require.NoError(t, yaml.Unmarshal([]byte(input), &iface))
+			assert.Nil(t, iface.E.V)
+		})
+	}
+
+	// A callback into a nil pointer reads nothing.
+	t.Run("nil pointer", func(t *testing.T) {
+		t.Parallel()
+
+		for name, input := range inputs {
+			var got map[string]nilPointerCallback
+
+			require.NoError(t, yaml.Unmarshal([]byte(input), &got), name)
+			assert.Contains(t, got, "e", name)
+		}
+	})
+
+	// A value of the node type of the null, or of its tag, takes a copy of
+	// the node.
+	t.Run("node type", func(t *testing.T) {
+		t.Parallel()
+
+		var null map[string]valueCallback[ast.NullNode]
+
+		require.NoError(t, yaml.Unmarshal([]byte("e: &e null\n"), &null))
+		require.NotNil(t, null["e"].V.Token)
+		assert.Equal(t, "null", null["e"].V.Token.Value)
+
+		for input, want := range map[string]string{
+			"e: !!null null\n":             "!!null",
+			"e: !!str\n":                   "!!str",
+			"n: &n null\ne: !t *n\n":       "!t",
+			"e: !!null &e null\n":          "!!null",
+			"n: &n null\ne: &e !t\n  *n\n": "!t",
+		} {
+			var tag map[string]valueCallback[ast.TagNode]
+
+			require.NoError(t, yaml.Unmarshal([]byte(input), &tag), input)
+			require.NotNil(t, tag["e"].V.Start, input)
+			assert.Equal(t, want, tag["e"].V.Start.Value, input)
+		}
+	})
+}
+
+// nilPointerCallback calls the callback of its unmarshaler with a nil
+// pointer.
+type nilPointerCallback struct{}
+
+func (*nilPointerCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal((*int)(nil))
+}
+
+// callbackKeepsStart returns a check that a [valueCallback] that starts
+// from start keeps start at the entry "e" of an input.
+func callbackKeepsStart[T any](start T) func(t *testing.T, input string) {
+	return func(t *testing.T, input string) {
+		t.Helper()
+
+		var got struct {
+			E valueCallback[T] `yaml:"e"`
+		}
+
+		got.E.V = start
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		assert.Equal(t, start, got.E.V, input)
+	}
+}
+
 func TestNodeToValueAliasKeyOfInterfaceType(t *testing.T) {
 	t.Parallel()
 

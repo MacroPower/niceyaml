@@ -2291,7 +2291,7 @@
  			}
  			return nil
  		}
-@@ -863,23 +2280,93 @@
+@@ -863,23 +2280,110 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2353,13 +2353,30 @@
 +// An error of src itself holds the path of src when the unmarshaler gets
 +// it, as an error of a value below src does. The path then remains with
 +// the error when the unmarshaler wraps it.
++//
++// The callback reads a null as createDecodedNewValue does for a place below
++// the root. So a map, a struct, or a number keeps its value at a null,
++// where decodeValue refuses the null. A pointer and an interface read the
++// null through decodeValue, which sets them to nil. A value of the node type
++// of src, such as [ast.TagNode] at a tagged null, takes a copy of src
++// through decodeValue. The read that calls the unmarshaler binds the anchors
++// of src, so the callback does not.
 +func (c *callbackCalls) decode(v interface{}) error {
 +	rv := reflect.ValueOf(v)
 +	if rv.Type().Kind() != reflect.Ptr {
 +		return ErrDecodeRequiredPointerType
 +	}
 +	reports, err := c.d.captureUnknown(false, func() error {
-+		return c.d.decodeValue(c.ctx, rv.Elem(), c.src)
++		dst := rv.Elem()
++		switch dst.Kind() {
++		case reflect.Invalid, reflect.Ptr, reflect.Interface:
++		default:
++			_, null := c.d.readsNull(c.ctx, dst.Type(), c.src)
++			if null && dst.Type() != reflect.TypeOf(c.src).Elem() {
++				return c.d.tick(c.ctx)
++			}
++		}
++		return c.d.decodeValue(c.ctx, dst, c.src)
 +	})
 +	if err != nil {
 +		err = c.d.located(c.d.ownError(err, c.src))

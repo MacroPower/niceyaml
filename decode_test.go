@@ -55827,6 +55827,99 @@ func TestDocument_Decode_AliasOfNullBeforeAnchor(t *testing.T) {
 	})
 }
 
+// nullMap decodes itself into a map through the callback of its
+// unmarshaler.
+type nullMap struct{ M map[string]int }
+
+func (m *nullMap) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&m.M)
+}
+
+// nullStruct decodes itself into a struct through the callback of its
+// unmarshaler.
+type nullStruct struct{ S struct{ K int } }
+
+func (s *nullStruct) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&s.S)
+}
+
+func TestDocument_Decode_CallbackAtNull(t *testing.T) {
+	t.Parallel()
+
+	// An anchor or a tag that keeps a null does not change the value of a
+	// null. So a callback into a map or a struct reads the null as it
+	// reads one without the anchor and the tag.
+	tcs := map[string]struct {
+		input string
+		opts  []niceyaml.SourceOption
+		keys  []string
+	}{
+		"null":                   {input: "a: ~\n", keys: []string{"a"}},
+		"anchored":               {input: "a: &a ~\n", keys: []string{"a"}},
+		"anchored, empty":        {input: "a: &a\n", keys: []string{"a"}},
+		"tagged":                 {input: "a: !!null ~\n", keys: []string{"a"}},
+		"alias of a null":        {input: "x: &x ~\na: *x\n", keys: []string{"x", "a"}},
+		"tagged alias of a null": {input: "x: &x ~\na: !t *x\n", keys: []string{"x", "a"}},
+		"alias of a reference null": {
+			input: "a: *x\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("x: &x ~\n")},
+			keys:  []string{"a"},
+		},
+		"tagged alias of a reference null": {
+			input: "a: !t *x\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("x: &x ~\n")},
+			keys:  []string{"a"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, tc.opts...)
+
+			wantMaps := map[string]nullMap{}
+			wantStructs := map[string]nullStruct{}
+
+			for _, key := range tc.keys {
+				wantMaps[key] = nullMap{}
+				wantStructs[key] = nullStruct{}
+			}
+
+			gotMaps, err := doc.Decode[map[string]nullMap](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, wantMaps, gotMaps)
+
+			gotStructs, err := doc.Decode[map[string]nullStruct](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, wantStructs, gotStructs)
+		})
+	}
+
+	t.Run("key", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{"~: 1\n", "&a ~: 1\n", "!!null &a ~: 1\n"} {
+			got, err := yamltest.FirstDocument(t, input).Decode[map[nullStruct]int](t.Context())
+			require.NoError(t, err, input)
+			assert.Equal(t, map[nullStruct]int{{}: 1}, got, input)
+		}
+	})
+
+	t.Run("root of a node at an alias", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "x: &x ~\na: !t *x\n")
+
+		node, err := doc.At(paths.Current().Child("a"))
+		require.NoError(t, err)
+
+		got, err := node.Decode[nullMap](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, nullMap{}, got)
+	})
+}
+
 func TestDocument_DecodeAt_AliasOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
