@@ -12317,6 +12317,349 @@ func TestDocument_Decode_UnmarshalerAtAlias(t *testing.T) {
 	})
 }
 
+// heldAny is a value that decodes itself from the YAML value of its node.
+type heldAny struct {
+	Value any
+}
+
+func (h *heldAny) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&h.Value)
+}
+
+func TestDocument_Decode_AnyAtAlias(t *testing.T) {
+	t.Parallel()
+
+	type xInt struct {
+		X int `yaml:"x"`
+	}
+
+	type inlineAny struct {
+		B any `yaml:",inline,alias"`
+	}
+
+	five := uint64(5)
+	entries := map[string]any{"x": uint64(1), "y": uint64(2)}
+	reject := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
+	anyText := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, a *any, unmarshal func(any) error) error {
+			var s string
+
+			err := unmarshal(&s)
+			if err != nil {
+				return err
+			}
+
+			*a = "any:" + s
+
+			return nil
+		}),
+	)
+
+	// A struct with the fields A and C decodes each input. The field A has
+	// the type of anchor, and the field C has the type of alias. The field
+	// C then holds want, in either order of the two fields.
+	tcs := map[string]struct {
+		anchor any
+		alias  any
+		want   any
+		input  string
+		err    string
+		opts   []niceyaml.DecodeOption
+	}{
+		"any after a type that decodes itself": {
+			anchor: heldAny{},
+			alias:  new(any),
+			input:  "A: &k 5\nC: *k\n",
+			want:   five,
+		},
+		"any under a string tag": {
+			anchor: heldAny{},
+			alias:  new(any),
+			input:  "A: &k 5\nC: !!str *k\n",
+			want:   "5",
+		},
+		"any under a tag of the program": {
+			anchor: heldAny{},
+			alias:  new(any),
+			input:  "A: &k 5\nC: !t *k\n",
+			want:   five,
+		},
+		"sequence in an any": {
+			anchor: heldAny{},
+			alias:  new(any),
+			input:  "A: &k 5\nC: [*k]\n",
+			want:   []any{five},
+		},
+		"any after a string": {
+			anchor: "",
+			alias:  new(any),
+			input:  "A: &k 5\nC: *k\n",
+			want:   five,
+		},
+		"any after a float": {
+			anchor: 0.0,
+			alias:  new(any),
+			input:  "A: &k 5\nC: *k\n",
+			want:   five,
+		},
+		"any after an int": {
+			anchor: 0,
+			alias:  new(any),
+			input:  "A: &k 5\nC: *k\n",
+			want:   five,
+		},
+		"any after a duration": {
+			anchor: time.Duration(0),
+			alias:  new(any),
+			input:  "A: &k 5s\nC: *k\n",
+			want:   "5s",
+		},
+		"any after a struct": {
+			anchor: xInt{},
+			alias:  new(any),
+			input:  "A: &k {x: 1, y: 2}\nC: *k\n",
+			want:   entries,
+		},
+		"slice of any": {
+			anchor: heldAny{},
+			alias:  []any(nil),
+			input:  "A: &k 5\nC: [*k]\n",
+			want:   []any{five},
+		},
+		"map of any": {
+			anchor: heldAny{},
+			alias:  map[string]any(nil),
+			input:  "A: &k 5\nC: {a: *k}\n",
+			want:   map[string]any{"a": five},
+		},
+		"key of a map with any keys": {
+			anchor: heldAny{},
+			alias:  map[any]int(nil),
+			input:  "A: &k 5\nC: {*k : 1}\n",
+			want:   map[any]int{five: 1},
+		},
+		"mapping as a key of a map with any keys": {
+			anchor: xInt{},
+			alias:  map[any]int(nil),
+			input:  "A: &k {x: 1}\nC: {*k : 1}\n",
+			err:    "2:5: cannot use a key of type map[string]interface {} in a map of type map[interface {}]int",
+		},
+		"key of a struct": {
+			anchor: heldAny{},
+			alias:  xInt{},
+			input:  "A: &k x\nC: {*k : 1}\n",
+			opts:   []niceyaml.DecodeOption{reject},
+			want:   xInt{X: 1},
+		},
+		"int under a tag of the program": {
+			anchor: heldAny{},
+			alias:  0,
+			input:  "A: &k 5\nC: !t *k\n",
+			want:   5,
+		},
+		"int under an int tag": {
+			anchor: heldAny{},
+			alias:  0,
+			input:  "A: &k 5\nC: !!int *k\n",
+			want:   5,
+		},
+		"string under a string tag": {
+			anchor: heldAny{},
+			alias:  "",
+			input:  "A: &k 5\nC: !!str *k\n",
+			want:   "5",
+		},
+		"string under a string tag with a function for any": {
+			anchor: new(any),
+			alias:  "",
+			input:  "A: &k foo\nC: !!str *k\n",
+			opts:   []niceyaml.DecodeOption{anyText},
+			want:   "foo",
+		},
+		"inline any that reads a merge key": {
+			anchor: xInt{},
+			alias:  inlineAny{},
+			input:  "A: &k {x: 1, y: 2}\nC: {<<: *k}\n",
+			want:   inlineAny{B: entries},
+		},
+	}
+
+	// The type any does not have a value of its own, so a pointer to it
+	// names the type.
+	typeOf := func(v any) reflect.Type {
+		if _, ok := v.(*any); ok {
+			return reflect.TypeFor[any]()
+		}
+
+		return reflect.TypeOf(v)
+	}
+
+	for name, tc := range tcs {
+		anchor := reflect.StructField{Name: "A", Type: typeOf(tc.anchor), Tag: `yaml:"A"`}
+		alias := reflect.StructField{Name: "C", Type: typeOf(tc.alias), Tag: `yaml:"C"`}
+
+		orders := map[string][]reflect.StructField{
+			"anchor field first": {anchor, alias},
+			"alias field first":  {alias, anchor},
+		}
+
+		for order, fields := range orders {
+			t.Run(name+"/"+order, func(t *testing.T) {
+				t.Parallel()
+
+				target := reflect.New(reflect.StructOf(fields))
+
+				err := niceyaml.NewSourceFromString(tc.input).DecodeInto(t.Context(), target.Interface(), tc.opts...)
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err)
+
+					return
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, target.Elem().FieldByName("C").Interface())
+			})
+		}
+	}
+
+	t.Run("null under a string tag", func(t *testing.T) {
+		t.Parallel()
+
+		var got map[string]heldAny
+
+		err := niceyaml.NewSourceFromString("a: !t &k ~\nd: !!str *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, heldAny{Value: "~"}, got["d"])
+	})
+
+	t.Run("typed places and any places share apart", func(t *testing.T) {
+		t.Parallel()
+
+		type counts struct {
+			X map[string]int `yaml:"x"`
+		}
+
+		var got struct {
+			A counts `yaml:"A"`
+			C any    `yaml:"C"`
+			E counts `yaml:"E"`
+			G any    `yaml:"G"`
+		}
+
+		err := niceyaml.NewSourceFromString("A: &k {x: {a: 1}}\nC: !t *k\nE: *k\nG: *k\n").
+			DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+
+		// A write to one map shows in each place that shares it.
+		got.A.X["b"] = 2
+		assert.Equal(t, map[string]int{"a": 1, "b": 2}, got.E.X)
+
+		c, ok := got.C.(map[string]any)
+		require.True(t, ok)
+
+		c["b"] = "c"
+
+		assert.Equal(t, map[string]any{"x": map[string]any{"a": uint64(1)}, "b": "c"}, got.G)
+	})
+
+	t.Run("an any place does not run an unmarshaler again", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			calls atomic.Int64
+			got   struct {
+				A ranMap `yaml:"A"`
+				C any    `yaml:"C"`
+				E ranMap `yaml:"E"`
+				G any    `yaml:"G"`
+			}
+		)
+
+		ctx := context.WithValue(t.Context(), ranMapCallsKey{}, &calls)
+		err := niceyaml.NewSourceFromString("A: &k {x: {a: 1}}\nC: !t *k\nE: *k\nG: *k\n").DecodeInto(ctx, &got)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), calls.Load())
+		assert.Equal(t, got.A, got.E)
+		assert.Equal(t, map[string]any{"x": map[string]any{"a": uint64(1)}}, got.C)
+		assert.Equal(t, got.C, got.G)
+	})
+
+	t.Run("a map shares the value of an any place", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A any            `yaml:"A"`
+			C map[string]any `yaml:"C"`
+		}
+
+		err := niceyaml.NewSourceFromString("A: {n: &k {x: 1}}\nC: *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+
+		got.C["y"] = uint64(2)
+
+		assert.Equal(t, map[string]any{"n": entries}, got.A)
+	})
+
+	t.Run("an any read of an outer anchor keeps the typed value", func(t *testing.T) {
+		t.Parallel()
+
+		type counts struct {
+			M map[string]int `yaml:"m"`
+			X int            `yaml:"x"`
+		}
+
+		// The field B reads the outer anchor again, along with the anchor
+		// inside it that the field N read before.
+		var got struct {
+			A struct {
+				N counts `yaml:"n"`
+			} `yaml:"A"`
+			B map[string]any `yaml:"B"`
+			E counts         `yaml:"E"`
+			G any            `yaml:"G"`
+		}
+
+		warnings := niceyaml.NewWarnings()
+		err := niceyaml.NewSourceFromString("A: &o {n: &k {x: 1, y: 2, m: {a: 1}}}\nB: *o\nE: *k\nG: *k\n").
+			DecodeInto(warnings.Context(t.Context()), &got,
+				niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))
+		require.NoError(t, err)
+
+		// The fields N and E share one value and its unknown fields.
+		err = warnings.Err()
+		require.ErrorContains(t, err, `$.A.n.y~: unknown field "y"`)
+		require.ErrorContains(t, err, `$.E.y~: unknown field "y"`)
+
+		got.A.N.M["b"] = 2
+		assert.Equal(t, counts{M: map[string]int{"a": 1, "b": 2}, X: 1}, got.E)
+
+		want := map[string]any{"x": uint64(1), "y": uint64(2), "m": map[string]any{"a": uint64(1)}}
+		assert.Equal(t, map[string]any{"n": want}, got.B)
+		assert.Equal(t, want, got.G)
+	})
+
+	t.Run("unknown fields", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A xInt `yaml:"A"`
+			C any  `yaml:"C"`
+			E xInt `yaml:"E"`
+		}
+
+		warnings := niceyaml.NewWarnings()
+		err := niceyaml.NewSourceFromString("A: &k {x: 1, y: 2}\nC: *k\nE: *k\n").
+			DecodeInto(warnings.Context(t.Context()), &got,
+				niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))
+		require.NoError(t, err)
+
+		err = warnings.Err()
+		require.ErrorContains(t, err, `$.A.y~: unknown field "y"`)
+		require.ErrorContains(t, err, `$.E.y~: unknown field "y"`)
+		assert.NotContains(t, err.Error(), "$.C")
+	})
+}
+
 // mergeX is the content of an anchor that declares only the key x.
 type mergeX struct {
 	X int `yaml:"x"`
@@ -46334,11 +46677,10 @@ func TestNode_Decode_AliasKeyOfInterfaceType(t *testing.T) {
 func TestNode_Decode_AliasKeyOfTypedAnchor(t *testing.T) {
 	t.Parallel()
 
-	// An alias key takes the value that the decoder kept for its anchor. A
-	// field that the decoder decodes before the map keeps a value of its
-	// own type. A struct decodes its fields in the order that it declares
-	// them, so a field after the map leaves the key at the value of the
-	// anchor's text.
+	// An alias key of a map[any] reads the YAML value of its anchor,
+	// whichever type a field reads the anchor into. A struct decodes its
+	// fields in the order that it declares them, and a field before the map
+	// gives the same key as a field after it.
 	tcs := map[string]struct {
 		input  string
 		decode func(*testing.T, *niceyaml.Node) (any, error)
@@ -46370,7 +46712,7 @@ func TestNode_Decode_AliasKeyOfTypedAnchor(t *testing.T) {
 
 				return v.S, err
 			},
-			want: map[any]int{16: 1},
+			want: map[any]int{uint64(16): 1},
 		},
 		"int field after the map": {
 			input: "k: &k 0x10\ns:\n  *k : 1\n",

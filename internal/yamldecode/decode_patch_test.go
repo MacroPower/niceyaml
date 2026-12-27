@@ -8480,6 +8480,36 @@ func TestReportUnknownFieldAliases(t *testing.T) {
 	}
 }
 
+func TestReportUnknownFieldAnyAtAlias(t *testing.T) {
+	t.Parallel()
+
+	type named struct{ Name string }
+
+	var got struct {
+		A named
+		B any
+		C named
+	}
+
+	var reported []string
+
+	report := yaml.ReportUnknownField(func(err error) {
+		reported = append(reported, errorAt(t, err)+" "+pathOf(err))
+	})
+
+	// Without ResolveAlias, the any field takes the struct that the first
+	// field read. The struct lacks the undeclared key, so the any field
+	// reports that key too.
+	src := "a: &x {name: n, extra: 1}\nb: *x\nc: *x\n"
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, report, yaml.CollectErrors()))
+	assert.Equal(t, named{Name: "n"}, got.B)
+	assert.Equal(t, []string{
+		"1:17 $.a.extra~",
+		"1:17 $.b.extra~",
+		"1:17 $.c.extra~",
+	}, reported)
+}
+
 // fallbackHolder decodes a mapping into a struct with an int field a
 // through the callback. When that call fails, it decodes the mapping into
 // a map instead, and keeps its error as passing tells it to.
@@ -20467,4 +20497,22 @@ func TestUnmarshalerBytesCommentLineAboveBlockScalarAtHeaderColumn(t *testing.T)
 
 	require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 	assert.Equal(t, map[string]any{"a": "x\n"}, stock)
+}
+
+func TestUnmarshalReusedAnchorNameInAny(t *testing.T) {
+	t.Parallel()
+
+	// Without ResolveAlias, the decoder holds each anchor by its name. An
+	// any field that reads a second anchor of the name replaces the value
+	// that a typed field read from the first one.
+	var got struct {
+		A int `yaml:"a"`
+		B any `yaml:"b"`
+		C int `yaml:"c"`
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &k 1\nb: &k 2\nc: *k\n"), &got))
+	assert.Equal(t, 1, got.A)
+	assert.Equal(t, uint64(2), got.B)
+	assert.Equal(t, 2, got.C)
 }

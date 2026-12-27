@@ -1204,8 +1204,14 @@
 // A place whose type decodes itself takes the value of its anchor only when
 // the place of the anchor has the same type, apart from pointers. Otherwise
 // its unmarshaler reads the anchor. A place of a type that does not decode
-// itself, other than an interface type, does not take a value that the
-// unmarshaler of another type gave. It decodes the anchor again.
+// itself, other than an interface type with methods, does not take a value
+// that the unmarshaler of another type gave. It decodes the anchor again.
+//
+// A place of type any at an alias is an exception. It reads the YAML value
+// of the anchor, whichever type the place of the anchor has. It does not
+// take the value of a place that decoded the anchor into another type. It
+// can share its maps and slices with other places of type any, and with an
+// alias place of type map[string]any or []any.
 //
 // The places that a `<<` merge key fills get values of their own, with
 // TypeDefaults and without it. A field tagged `yaml:",inline,alias"` is the

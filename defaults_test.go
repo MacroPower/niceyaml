@@ -1052,10 +1052,11 @@ func TestNode_Decode_DefaultsShareStartsOfAnchors(t *testing.T) {
 				without, err := doc.Decode[root](t.Context())
 				require.NoError(t, err)
 
-				// The decoder reads first before the place of t, so the
-				// alias in first decodes as a map.
+				// The decoder reads first before the place of t and second
+				// after it. An alias in an any field decodes as a map in
+				// both places.
 				require.IsType(t, map[string]any{}, without.First.Meta)
-				require.IsType(t, plain{}, without.Second.Meta)
+				require.IsType(t, map[string]any{}, without.Second.Meta)
 
 				got, err := doc.Decode[root](t.Context(),
 					niceyaml.OverrideTypeRules(niceyaml.TypeDefaults(func(l *leaf) { l.Max = 3 })))

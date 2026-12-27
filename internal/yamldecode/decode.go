@@ -74,6 +74,11 @@ type Decoder struct {
 	// while it read the value that anchorValueMap keeps under the same
 	// key, with their paths below the anchor.
 	anchorUnknown map[string][]unknownReport
+	// anchorAnyMap holds, under ResolveAlias, the value of each anchor that
+	// the decoder read into an any value, by the keys of anchorValueMap.
+	// anchorValueMap then holds only the values of other places. An any
+	// value is one of a type that isAny reports.
+	anchorAnyMap map[string]reflect.Value
 	// path holds the steps from the node of a decode under CollectErrors
 	// to the value that the decoder reads.
 	path []Step
@@ -83,9 +88,10 @@ type Decoder struct {
 	// startValue, from StartValue, gives the value that each value the
 	// decoder creates starts from.
 	startValue func(reflect.Type, ast.Node) reflect.Value
-	// anchorStarts holds the value that the place of each anchor in
-	// anchorValueMap started from, under StartValue. The map does not hold
-	// an entry for an anchor that the decoder read into an any value.
+	// anchorStarts holds, under StartValue, the value that a place of each
+	// anchor started from. That place gave the value in anchorValueMap, or
+	// the one in anchorAnyMap when anchorValueMap does not hold the anchor.
+	// The map does not hold an entry when nodeToValue gave that value.
 	anchorStarts map[string]placeStart
 	// freshAnchor is set for the decodeValue of an anchor whose place
 	// does not hold a value of its own, so that the place starts from the
@@ -363,7 +369,7 @@ func (d *Decoder) noteMergeKeyAnchor(key ast.Node) {
 			// same name, along with the value that the decoder kept for it.
 			name := d.anchorKey(n)
 			d.anchorNodeMap[name] = d.anchored(n)
-			delete(d.anchorValueMap, name)
+			d.forget(name)
 			key = n.Value
 		default:
 			return
@@ -810,7 +816,7 @@ func (d *Decoder) unmarshaledKey(ctx context.Context, key ast.Node) (context.Con
 			// A later alias reads the node of this anchor, and not a value
 			// that the decoder kept for an earlier anchor of the name.
 			d.anchorNodeMap[name] = bound
-			delete(d.anchorValueMap, name)
+			d.forget(name)
 			ctx = withAnchor(ctx, name)
 			if bound == key {
 				return ctx, key, first, anchor
@@ -1298,6 +1304,7 @@ func NewDecoder(r io.Reader, opts ...DecodeOption) *Decoder {
 		reader:               r,
 		anchorNodeMap:        map[string]ast.Node{},
 		anchorValueMap:       map[string]reflect.Value{},
+		anchorAnyMap:         map[string]reflect.Value{},
 		customUnmarshalerMap: map[reflect.Type]func(context.Context, interface{}, []byte) error{},
 		opts:                 opts,
 		referenceReaders:     []io.Reader{},
@@ -1749,7 +1756,7 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 			d.openNulls++
 			return nil, nil
 		}
-		if v, exists := d.anchorValueMap[text]; exists {
+		if v, exists := d.kept(text, true); exists {
 			if !v.IsValid() {
 				return nil, nil
 			}
@@ -1994,9 +2001,7 @@ func (d *Decoder) anchorToValue(ctx context.Context, anchor *ast.AnchorNode, nod
 	}
 	d.anchorNodeMap[anchorName] = bound
 	if node == bound && d.keeps(mark) {
-		d.anchorValueMap[anchorName] = reflect.ValueOf(anchorValue)
-		d.keepStart(anchorName, placeStart{})
-		delete(d.anchorUnknown, anchorName)
+		d.keepAny(anchorName, reflect.ValueOf(anchorValue), placeStart{})
 	}
 	return anchorValue, nil
 }
@@ -2522,7 +2527,11 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		if err != nil {
 			return err
 		}
-		if node == bound && d.keeps(mark) {
+		switch {
+		case node != bound || !d.keeps(mark):
+		case d.isAny(dst.Type()):
+			d.keepAny(anchorName, dst, start)
+		default:
 			d.anchorValueMap[anchorName] = dst
 			d.keepStart(anchorName, start)
 			d.keepUnknown(anchorName, len(d.path), reports)
@@ -2583,7 +2592,7 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 			for _, anchor := range anchors {
 				key := d.anchorKey(anchor)
 				d.anchorNodeMap[key] = d.anchored(anchor)
-				delete(d.anchorValueMap, key)
+				d.forget(key)
 			}
 			dst.Set(reflect.Zero(valueType))
 			return nil
@@ -2896,6 +2905,55 @@ func (d *Decoder) keepStart(key string, start placeStart) {
 	d.anchorStarts[key] = start
 }
 
+// isAny reports whether a place of type typ reads the YAML value of its
+// node. The type of such an any place is an interface type without methods
+// that no custom unmarshaler of the decoder reads.
+func (d *Decoder) isAny(typ reflect.Type) bool {
+	return typ.Kind() == reflect.Interface && typ.NumMethod() == 0 && !d.decodesItself(typ)
+}
+
+// kept returns the value that the decoder keeps for a place at an alias of
+// the anchor with the key key, and whether it keeps one. The anyPlace
+// argument tells whether isAny reports true for the type of the place. With
+// a resolver from [ResolveAlias], an any place gets only a value that
+// another any place gave. Any other place gets the value of a place that is
+// not an any place, or else the value of an any place.
+func (d *Decoder) kept(key string, anyPlace bool) (reflect.Value, bool) {
+	if d.resolveAlias == nil || !anyPlace {
+		if v, ok := d.anchorValueMap[key]; ok {
+			return v, true
+		}
+	}
+	v, ok := d.anchorAnyMap[key]
+	return v, ok
+}
+
+// keepAny keeps v, which an any place that started from start gave, as the
+// value of the anchor with the key key. With a resolver from
+// [ResolveAlias], it does not replace the value of a place of another type.
+func (d *Decoder) keepAny(key string, v reflect.Value, start placeStart) {
+	if d.resolveAlias == nil {
+		d.anchorValueMap[key] = v
+	} else {
+		d.anchorAnyMap[key] = v
+		if _, typed := d.anchorValueMap[key]; typed {
+			// The start and the unknown fields belong to the typed value.
+			return
+		}
+	}
+	d.keepStart(key, start)
+	delete(d.anchorUnknown, key)
+}
+
+// forget drops the values that the decoder keeps for the anchor with the
+// key key.
+func (d *Decoder) forget(key string) {
+	delete(d.anchorValueMap, key)
+	delete(d.anchorAnyMap, key)
+	delete(d.anchorStarts, key)
+	delete(d.anchorUnknown, key)
+}
+
 // startsApart reports whether a place of type typ that holds held starts
 // from another value than the place of the anchor with the key key did,
 // under [StartValue]. The decoder reads the alias node into the place.
@@ -2905,8 +2963,9 @@ func (d *Decoder) keepStart(key string, start placeStart) {
 // ask StartValue for it. A place that holds a value starts from that
 // value, and startsApart copies it only for a place that starts apart. An anchor that the decoder
 // read into an any value started from nil. Places of two types start from
-// one value only when both start from zero. An interface value takes the
-// value of the anchor as go-yaml gives it.
+// one value only when both start from zero. An interface value does not
+// decode the anchor again for its start. It takes the value that kept
+// returns.
 func (d *Decoder) startsApart(
 	key string, typ reflect.Type, held reflect.Value, node ast.Node,
 ) (reflect.Value, bool) {
@@ -3107,7 +3166,8 @@ func (d *Decoder) createDecodedNewValue(
 				return n, nil
 			}
 		}
-		value := d.anchorValueMap[aliasName]
+		anyPlace := d.isAny(typ)
+		value, _ := d.kept(aliasName, anyPlace)
 		if value.IsValid() && d.takesKept(value, typ) {
 			v, err := d.castToAssignableValue(value, typ, node)
 			// A place that starts from another value than the place of
@@ -3119,7 +3179,10 @@ func (d *Decoder) createDecodedNewValue(
 			if err == nil && !apart {
 				// The alias takes the value and does not read the
 				// anchor, so it reports the unknown fields of that read.
-				d.replayUnknown(aliasName)
+				// An any place takes a value that accepts every key.
+				if d.resolveAlias == nil || !anyPlace {
+					d.replayUnknown(aliasName)
+				}
 				return v, nil
 			}
 		}
@@ -3155,7 +3218,7 @@ func (d *Decoder) createDecodedNewValue(
 		for _, anchor := range anchors {
 			key := d.anchorKey(anchor)
 			d.anchorNodeMap[key] = d.anchored(anchor)
-			delete(d.anchorValueMap, key)
+			d.forget(key)
 		}
 	}
 	newValue := start
@@ -3552,10 +3615,11 @@ func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 // With a resolver from [ResolveAlias], the key names one node. The decoder
 // keeps the value under the rule of [Decoder.keeps], as it keeps the value
 // of an anchor that it reads. Each later alias of the anchor takes the
-// value and does not read the anchor again, except where takesKept
-// refuses the value. The decoder thus treats an anchor outside the node
-// that it decodes as one inside. Without a resolver, the key is a name
-// that a later anchor can take, so the decoder keeps nothing.
+// value and does not read the anchor again, except where kept returns
+// another value or takesKept refuses the value. The decoder thus treats
+// an anchor outside the node that it decodes as one inside. Without a
+// resolver, the key is a name that a later anchor can take, so the decoder
+// keeps nothing.
 func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.Node) (any, error) {
 	d.aliasDepth++
 	defer func() { d.aliasDepth-- }()
@@ -3565,9 +3629,7 @@ func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.No
 		return nil, err
 	}
 	if d.resolveAlias != nil && d.keeps(mark) {
-		d.anchorValueMap[key] = reflect.ValueOf(v)
-		d.keepStart(key, placeStart{})
-		delete(d.anchorUnknown, key)
+		d.keepAny(key, reflect.ValueOf(v), placeStart{})
 	}
 	return v, nil
 }
@@ -4800,6 +4862,7 @@ func (d *Decoder) decodeInit(ctx context.Context) error {
 func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
 	d.decodeDepth = 0
 	d.anchorValueMap = make(map[string]reflect.Value)
+	d.anchorAnyMap = make(map[string]reflect.Value)
 	d.anchorUnknown = nil
 	if len(d.parsedFile.Docs) == 0 {
 		// empty document.
