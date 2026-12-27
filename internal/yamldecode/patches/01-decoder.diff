@@ -152,7 +152,7 @@
  )
  
  // Decoder reads and decodes YAML values from an input stream.
-@@ -47,6 +50,1252 @@
+@@ -47,6 +50,1268 @@
  	parsedFile           *ast.File
  	streamIndex          int
  	decodeDepth          int
@@ -226,6 +226,10 @@
 +	// ends holds the result of endOf for each node that an alias reads
 +	// under ResolveAlias.
 +	ends map[ast.Node]nodeEnd
++	// inlineTokens holds the token of the mapping of a struct, by the
++	// mapping that decodeStruct builds for an inline field of the struct
++	// while the decoder reads that field.
++	inlineTokens map[ast.Node]*token.Token
 +	// through counts, for each anchor in holders, the reads of its tag
 +	// that bind the anchor. Such a read reads the anchor below the tag as
 +	// its value alone.
@@ -865,7 +869,8 @@
 +// keyNodeOf returns it. So the "?" in an error of the decoder names the
 +// mapping alone. For any other node, it is the token of the node. A
 +// mapping that the decoder builds for an inline field does not have a
-+// token, and ValueToken returns nil for it.
++// token, and ValueToken returns nil for it. The decoder finds a token for
++// such a mapping with [Decoder.valueToken].
 +func ValueToken(node ast.Node) *token.Token {
 +	tk := node.GetToken()
 +	m, ok := node.(*ast.MappingNode)
@@ -876,6 +881,17 @@
 +		return explicit.Start
 +	}
 +	return tk
++}
++
++// valueToken returns the token by which an error of d names node, the value
++// that d refuses. For the mapping that decodeStruct builds for an inline
++// field, it is the token of the mapping of the struct that holds the field.
++// For any other node, it is the token that ValueToken returns.
++func (d *Decoder) valueToken(node ast.Node) *token.Token {
++	if tk, ok := d.inlineTokens[node]; ok {
++		return tk
++	}
++	return ValueToken(node)
 +}
 +
 +// taggedToken returns the token by which an error names the value of tag.
@@ -2015,7 +2031,7 @@
  	case *ast.SequenceNode:
  		if !isMerge {
 -			return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, node.GetToken())
-+			return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, ValueToken(node))
++			return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, d.valueToken(node))
  		}
  		var mapNodes []ast.MapNode
  		for _, value := range n.Values {
@@ -2024,7 +2040,7 @@
  		return ast.SequenceMergeValue(mapNodes...), nil
  	}
 -	return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, node.GetToken())
-+	return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, ValueToken(node))
++	return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, d.valueToken(node))
  }
  
  func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
@@ -2046,7 +2062,7 @@
  	arrayNode, ok := node.(ast.ArrayNode)
  	if !ok {
 -		return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.SequenceType, node.GetToken())
-+		return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.SequenceType, ValueToken(node))
++		return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.SequenceType, d.valueToken(node))
  	}
  	return arrayNode, nil
  }
@@ -2055,7 +2071,7 @@
  				}
  			}
 -			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), src.GetToken())
-+			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), ValueToken(src))
++			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), d.valueToken(src))
  		}
  		return v.Convert(typ), nil
  	}
@@ -2064,7 +2080,7 @@
  	default:
  		if !v.Type().ConvertibleTo(typ) {
 -			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), src.GetToken())
-+			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), ValueToken(src))
++			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), d.valueToken(src))
  		}
  		return v.Convert(typ), nil
  	}
@@ -2308,11 +2324,11 @@
 +			return err
 +		}
 +		if _, ok := v.(time.Time); !ok {
-+			return errors.ErrUnexpectedNodeType(src.Type(), ast.StringType, ValueToken(src))
++			return errors.ErrUnexpectedNodeType(src.Type(), ast.StringType, d.valueToken(src))
 +		}
 +		typ = reflect.TypeOf(v)
 +	}
-+	return errors.ErrTypeMismatch(reflect.TypeFor[string](), typ, ValueToken(src))
++	return errors.ErrTypeMismatch(reflect.TypeFor[string](), typ, d.valueToken(src))
 +}
 +
 +// callbackCalls holds the calls of the callback that the decoder hands an
@@ -2501,7 +2517,7 @@
 +			if err != nil {
 +				return err
 +			}
-+			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(srcValue), ValueToken(src))
++			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(srcValue), d.valueToken(src))
 +		}
  		if err := d.decodeValue(ctx, v, src); err != nil {
  			return err
@@ -2519,7 +2535,7 @@
  		v := reflect.ValueOf(srcVal)
  		if v.IsValid() {
 +			if !v.Type().AssignableTo(valueType) {
-+				return errors.ErrTypeMismatch(valueType, v.Type(), ValueToken(src))
++				return errors.ErrTypeMismatch(valueType, v.Type(), d.valueToken(src))
 +			}
  			dst.Set(v)
  		} else {
@@ -2540,14 +2556,14 @@
  				}
  			} else { // couldn't be parsed as float
 -				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
-+				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
++				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
  			}
  		default:
 -			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
-+			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
++			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
  		}
 -		return errors.ErrOverflow(valueType, fmt.Sprint(v), src.GetToken())
-+		return errors.ErrOverflow(valueType, fmt.Sprint(v), ValueToken(src))
++		return errors.ErrOverflow(valueType, fmt.Sprint(v), d.valueToken(src))
  	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
  		v, err := d.nodeToValue(ctx, src)
  		if err != nil {
@@ -2565,15 +2581,15 @@
  				}
  			} else { // couldn't be parsed as float
 -				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
-+				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
++				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
  			}
  
  		default:
 -			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), src.GetToken())
-+			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
++			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
  		}
 -		return errors.ErrOverflow(valueType, fmt.Sprint(v), src.GetToken())
-+		return errors.ErrOverflow(valueType, fmt.Sprint(v), ValueToken(src))
++		return errors.ErrOverflow(valueType, fmt.Sprint(v), d.valueToken(src))
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
@@ -2947,7 +2963,7 @@
  	if target.Kind() != reflect.Ptr {
  		if !value.Type().AssignableTo(target) {
 -			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
-+			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), ValueToken(src))
++			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), d.valueToken(src))
 +		}
 +		if value.Type() != target {
 +			// The value takes the type of the target, as a value that
@@ -2975,7 +2991,7 @@
  	}
  	if !value.Type().AssignableTo(target) {
 -		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), src.GetToken())
-+		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), ValueToken(src))
++		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), d.valueToken(src))
  	}
  	return value, nil
  }
@@ -3866,7 +3882,7 @@
  	s, ok := v.(string)
  	if !ok {
 -		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), src.GetToken())
-+		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), ValueToken(src))
++		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), d.valueToken(src))
  	}
 -	for _, format := range allowedTimestampFormats {
 -		t, err := time.Parse(format, s)
@@ -3878,7 +3894,7 @@
  		return t, nil
  	}
 -	return time.Time{}, nil
-+	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), ValueToken(src))
++	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), d.valueToken(src))
  }
  
  func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
@@ -3887,7 +3903,7 @@
  	s, ok := v.(string)
  	if !ok {
 -		return 0, errors.ErrTypeMismatch(reflect.TypeOf(time.Duration(0)), reflect.TypeOf(v), src.GetToken())
-+		return 0, errors.ErrTypeMismatch(reflect.TypeOf(time.Duration(0)), reflect.TypeOf(v), ValueToken(src))
++		return 0, errors.ErrTypeMismatch(reflect.TypeOf(time.Duration(0)), reflect.TypeOf(v), d.valueToken(src))
  	}
  	t, err := time.ParseDuration(s)
  	if err != nil {
@@ -3943,7 +3959,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,33 +3954,66 @@
+@@ -1354,33 +3954,73 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4017,7 +4033,14 @@
 +				kept = copyStart(start)
  			}
 -			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
++			// The mapping does not have a token, so the rejection of a type
++			// that cannot hold a mapping takes the token of src.
++			if d.inlineTokens == nil {
++				d.inlineTokens = map[ast.Node]*token.Token{}
++			}
++			d.inlineTokens[mapNode] = d.valueToken(src)
 +			newFieldValue, err := d.createDecodedNewValue(withEntryContexts(ctx, valueCtxs), fieldValue.Type(), start, mapNode)
++			delete(d.inlineTokens, mapNode)
  			if d.disallowUnknownField {
  				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
  					return err
@@ -4161,7 +4184,7 @@
 +		if pos == arrayType.Len() {
 +			err := errors.ErrSyntax(
 +				fmt.Sprintf("sequence has %d items, maximum is %d", iter.Len(), pos),
-+				ValueToken(v),
++				d.valueToken(v),
 +			)
 +			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
 +			break

@@ -27743,13 +27743,6 @@ func TestErrDecode(t *testing.T) {
 				}](),
 				msg: "cannot set embedded type as unexported field",
 			},
-			"inline field that cannot hold a mapping": {
-				input: "a: 1\n",
-				decode: decodeIntoAs[struct {
-					N int `yaml:",inline"`
-				}](),
-				msg: "cannot unmarshal map[string]interface {} into Go struct field .N of type int",
-			},
 		}
 
 		for name, tc := range tcs {
@@ -27768,9 +27761,9 @@ func TestErrDecode(t *testing.T) {
 		}
 	})
 
-	// The decoder builds the mapping of an inline field itself, so the
-	// mapping and its keys do not carry a token. The rejection of such a
-	// key binds at the path on which the decoder read it.
+	// The decoder builds the mapping of an inline field itself, so the keys
+	// of that mapping do not carry a token. The rejection of such a key
+	// binds at the path on which the decoder read it.
 	t.Run("key of an inline map binds at its path", func(t *testing.T) {
 		t.Parallel()
 
@@ -35723,6 +35716,141 @@ func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_Rejection_InlineField(t *testing.T) {
+	t.Parallel()
+
+	type inlined[T any] struct {
+		V T   `yaml:",inline"`
+		N int `yaml:"n"`
+	}
+
+	tcs := map[string]struct {
+		decode func(ctx context.Context, dd *niceyaml.Node) error
+		input  string
+		ref    string
+		// The problems of the decode, in order.
+		want []string
+	}{
+		"integer": {
+			decode: decodeAs[inlined[int]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected integer, got mapping"},
+		},
+		"pointer to an integer": {
+			decode: decodeAs[inlined[*int]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected integer, got mapping"},
+		},
+		"string": {
+			decode: decodeAs[inlined[string]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected string, got mapping"},
+		},
+		"channel": {
+			decode: decodeAs[inlined[chan int]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected no value, got mapping"},
+		},
+		"interface with methods": {
+			decode: decodeAs[inlined[fmt.Stringer]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected no value, got mapping"},
+		},
+		"slice": {
+			decode: decodeAs[inlined[[]int]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected sequence, got mapping"},
+		},
+		"array": {
+			decode: decodeAs[inlined[[2]int]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected sequence, got mapping"},
+		},
+		"time": {
+			decode: decodeAs[inlined[time.Time]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected timestamp, got mapping"},
+		},
+		"duration": {
+			decode: decodeAs[inlined[time.Duration]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected duration, got mapping"},
+		},
+		"inline field of an inline struct": {
+			decode: decodeAs[inlined[inlined[int]]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected integer, got mapping"},
+		},
+		"empty mapping": {
+			decode: decodeAs[inlined[int]](),
+			input:  "{}\n",
+			want:   []string{"1:1: $: expected integer, got mapping"},
+		},
+		"mapping with a later first line": {
+			decode: decodeAs[inlined[int]](),
+			input:  "# c\n\nn: 1\n",
+			want:   []string{"3:1: $: expected integer, got mapping"},
+		},
+		"beside another problem": {
+			decode: decodeAs[inlined[int]](),
+			input:  "n: x\n",
+			want: []string{
+				"1:1: $: expected integer, got mapping",
+				"1:4: $.n: expected integer, got string",
+			},
+		},
+		"below a field": {
+			decode: decodeAs[map[string]inlined[int]](),
+			input:  "a: {n: 1}\nb:\n  ? n\n  : 1\n",
+			want: []string{
+				"1:1: $.a: expected integer, got mapping",
+				"2:1: $.b: expected integer, got mapping",
+			},
+		},
+		"at an alias to a reference document": {
+			decode: decodeAs[struct {
+				B inlined[int] `yaml:"b"`
+			}](),
+			input: "a: 1\nb: *base\n",
+			ref:   "base: &base {n: 1}\n",
+			want:  []string{"2:4: $.b: expected integer, got mapping"},
+		},
+		"merge of a reference document": {
+			decode: decodeAs[struct {
+				B inlined[int] `yaml:"b"`
+			}](),
+			input: "a: 1\nb: {<<: *base}\n",
+			ref:   "base: &base {n: 1}\n",
+			want:  []string{"2:1: $.b: expected integer, got mapping"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.ref != "" {
+				opts = append(opts, yamltest.References(tc.ref))
+			}
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input, opts...))
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+			require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+			assert.True(t, niceyaml.IsInvalid(err))
+
+			var got []string
+
+			for problem := range niceyaml.Problems(err) {
+				got = append(got, problem.Err.Error())
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDocument_Decode_InterfaceWithMethods(t *testing.T) {
 	t.Parallel()
 
@@ -37333,8 +37461,8 @@ func requireSentinels(t *testing.T, err error, want ...error) {
 func TestDocument_Decode_Rejection_Label(t *testing.T) {
 	t.Parallel()
 
-	// The decoder builds a mapping for an inline field that decodes itself,
-	// and that mapping does not have a token.
+	// The decoder builds a mapping for an inline field. The rejection of
+	// that mapping takes the token of the mapping of the struct.
 	type inlined[T any] struct {
 		Self T `yaml:",inline"`
 	}
@@ -37453,12 +37581,11 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 			want:   "expected integer from -128 to 127, got 300",
 			err:    []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
 		},
-		// The rejection of a mapping without a token keeps go-yaml's text.
 		"rejection an UnmarshalYAML method of an inline field returns": {
 			input:  "inline: {a: *base}\n",
 			source: []niceyaml.SourceOption{refs},
-			want:   "cannot unmarshal map[string]interface {} into Go value of type int",
-			err:    []error{niceyaml.ErrDecode},
+			want:   "expected integer, got mapping",
+			err:    []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
 		},
 		"error of an UnmarshalYAML method": {
 			input: "self: bad\n",
@@ -37553,8 +37680,8 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 		requireSentinels(t, problem.Err, niceyaml.ErrDecode)
 	})
 
-	// The rejection of the mapping for the inline field does not have a
-	// token, so it binds at the value of the method that wraps it.
+	// The rejection of the inline field binds at the struct that holds the
+	// field, below the value of the method that wraps it.
 	t.Run("rejection of an inline field that an UnmarshalYAML method wraps", func(t *testing.T) {
 		t.Parallel()
 
@@ -37566,8 +37693,8 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 
 		_, err := niceyaml.NewSourceFromString("v: {s: {a: *base}}\n", refs).Decode[config](t.Context())
 		require.EqualError(t, err,
-			"1:1: $.v: prefixed: cannot unmarshal map[string]interface {} into Go struct field .S of type int")
-		requireSentinels(t, err, niceyaml.ErrDecode)
+			"1:5: $.v.s: prefixed: expected integer, got mapping")
+		requireSentinels(t, err, niceyaml.ErrDecode, niceyaml.ErrWrongKind)
 	})
 
 	// A summary matches each label that one of its problems matches, and a

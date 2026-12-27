@@ -4429,9 +4429,9 @@ func (p *placedRejections) below(steps []yamldecode.Step) paths.Path {
 // The error of an inner value that decodes itself came back from the
 // callback the same way, and [Node.placeInnerError] places it below the
 // path of that value. A rejection can also come without a token, such as
-// one of a mapping that the decoder built for an inline field. When the
-// callback returned several errors, placeInnerError places such a rejection
-// too. Otherwise it binds at the value of the unmarshaler.
+// one of a key of a map that a struct holds inline. When the callback
+// returned several errors, placeInnerError places such a rejection too.
+// Otherwise it binds at the value of the unmarshaler.
 //
 // In the text of a value that a [CustomUnmarshaler] function got, the
 // rejection gets an `@` path from the value of the unmarshaler. The decode

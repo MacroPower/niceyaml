@@ -124,6 +124,10 @@ type Decoder struct {
 	// ends holds the result of endOf for each node that an alias reads
 	// under ResolveAlias.
 	ends map[ast.Node]nodeEnd
+	// inlineTokens holds the token of the mapping of a struct, by the
+	// mapping that decodeStruct builds for an inline field of the struct
+	// while the decoder reads that field.
+	inlineTokens map[ast.Node]*token.Token
 	// through counts, for each anchor in holders, the reads of its tag
 	// that bind the anchor. Such a read reads the anchor below the tag as
 	// its value alone.
@@ -774,7 +778,8 @@ func keyNodeOf(key ast.Node) ast.Node {
 // keyNodeOf returns it. So the "?" in an error of the decoder names the
 // mapping alone. For any other node, it is the token of the node. A
 // mapping that the decoder builds for an inline field does not have a
-// token, and ValueToken returns nil for it.
+// token, and ValueToken returns nil for it. The decoder finds a token for
+// such a mapping with [Decoder.valueToken].
 func ValueToken(node ast.Node) *token.Token {
 	tk := node.GetToken()
 	m, ok := node.(*ast.MappingNode)
@@ -785,6 +790,17 @@ func ValueToken(node ast.Node) *token.Token {
 		return explicit.Start
 	}
 	return tk
+}
+
+// valueToken returns the token by which an error of d names node, the value
+// that d refuses. For the mapping that decodeStruct builds for an inline
+// field, it is the token of the mapping of the struct that holds the field.
+// For any other node, it is the token that ValueToken returns.
+func (d *Decoder) valueToken(node ast.Node) *token.Token {
+	if tk, ok := d.inlineTokens[node]; ok {
+		return tk
+	}
+	return ValueToken(node)
 }
 
 // taggedToken returns the token by which an error names the value of tag.
@@ -2094,7 +2110,7 @@ func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
 		return d.getMapNode(n.Value, isMerge)
 	case *ast.SequenceNode:
 		if !isMerge {
-			return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, ValueToken(node))
+			return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, d.valueToken(node))
 		}
 		var mapNodes []ast.MapNode
 		for _, value := range n.Values {
@@ -2106,7 +2122,7 @@ func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
 		}
 		return ast.SequenceMergeValue(mapNodes...), nil
 	}
-	return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, ValueToken(node))
+	return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.MappingType, d.valueToken(node))
 }
 
 func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
@@ -2137,7 +2153,7 @@ func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
 	}
 	arrayNode, ok := node.(ast.ArrayNode)
 	if !ok {
-		return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.SequenceType, ValueToken(node))
+		return nil, errors.ErrUnexpectedNodeType(node.Type(), ast.SequenceType, d.valueToken(node))
 	}
 	return arrayNode, nil
 }
@@ -2160,7 +2176,7 @@ func (d *Decoder) convertValue(v reflect.Value, typ reflect.Type, src ast.Node) 
 					// else, fall through to the error below
 				}
 			}
-			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), ValueToken(src))
+			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), d.valueToken(src))
 		}
 		return v.Convert(typ), nil
 	}
@@ -2177,7 +2193,7 @@ func (d *Decoder) convertValue(v reflect.Value, typ reflect.Type, src ast.Node) 
 		strVal = strconv.FormatBool(v.Bool())
 	default:
 		if !v.Type().ConvertibleTo(typ) {
-			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), ValueToken(src))
+			return reflect.Zero(typ), errors.ErrTypeMismatch(typ, v.Type(), d.valueToken(src))
 		}
 		return v.Convert(typ), nil
 	}
@@ -2490,11 +2506,11 @@ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, sr
 			return err
 		}
 		if _, ok := v.(time.Time); !ok {
-			return errors.ErrUnexpectedNodeType(src.Type(), ast.StringType, ValueToken(src))
+			return errors.ErrUnexpectedNodeType(src.Type(), ast.StringType, d.valueToken(src))
 		}
 		typ = reflect.TypeOf(v)
 	}
-	return errors.ErrTypeMismatch(reflect.TypeFor[string](), typ, ValueToken(src))
+	return errors.ErrTypeMismatch(reflect.TypeFor[string](), typ, d.valueToken(src))
 }
 
 // callbackCalls holds the calls of the callback that the decoder hands an
@@ -2673,7 +2689,7 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 			if err != nil {
 				return err
 			}
-			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(srcValue), ValueToken(src))
+			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(srcValue), d.valueToken(src))
 		}
 		if err := d.decodeValue(ctx, v, src); err != nil {
 			return err
@@ -2696,7 +2712,7 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		v := reflect.ValueOf(srcVal)
 		if v.IsValid() {
 			if !v.Type().AssignableTo(valueType) {
-				return errors.ErrTypeMismatch(valueType, v.Type(), ValueToken(src))
+				return errors.ErrTypeMismatch(valueType, v.Type(), d.valueToken(src))
 			}
 			dst.Set(v)
 		} else {
@@ -2748,12 +2764,12 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 					return nil
 				}
 			} else { // couldn't be parsed as float
-				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
+				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
 			}
 		default:
-			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
+			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
 		}
-		return errors.ErrOverflow(valueType, fmt.Sprint(v), ValueToken(src))
+		return errors.ErrOverflow(valueType, fmt.Sprint(v), d.valueToken(src))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		v, err := d.nodeToValue(ctx, src)
 		if err != nil {
@@ -2786,13 +2802,13 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 					return nil
 				}
 			} else { // couldn't be parsed as float
-				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
+				return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
 			}
 
 		default:
-			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), ValueToken(src))
+			return errors.ErrTypeMismatch(valueType, reflect.TypeOf(v), d.valueToken(src))
 		}
-		return errors.ErrOverflow(valueType, fmt.Sprint(v), ValueToken(src))
+		return errors.ErrOverflow(valueType, fmt.Sprint(v), d.valueToken(src))
 	}
 	srcVal, err := d.nodeToValue(ctx, src)
 	if err != nil {
@@ -3167,7 +3183,7 @@ func sameFloat(x, y float64) bool {
 func (d *Decoder) castToAssignableValue(value reflect.Value, target reflect.Type, src ast.Node) (reflect.Value, error) {
 	if target.Kind() != reflect.Ptr {
 		if !value.Type().AssignableTo(target) {
-			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), ValueToken(src))
+			return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), d.valueToken(src))
 		}
 		if value.Type() != target {
 			// The value takes the type of the target, as a value that
@@ -3197,7 +3213,7 @@ func (d *Decoder) castToAssignableValue(value reflect.Value, target reflect.Type
 		value = value.Addr()
 	}
 	if !value.Type().AssignableTo(target) {
-		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), ValueToken(src))
+		return reflect.Value{}, errors.ErrTypeMismatch(target, value.Type(), d.valueToken(src))
 	}
 	return value, nil
 }
@@ -4104,12 +4120,12 @@ func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, erro
 	}
 	s, ok := v.(string)
 	if !ok {
-		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), ValueToken(src))
+		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), d.valueToken(src))
 	}
 	if t, ok := parseTimestamp(s); ok {
 		return t, nil
 	}
-	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), ValueToken(src))
+	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), d.valueToken(src))
 }
 
 func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
@@ -4134,7 +4150,7 @@ func (d *Decoder) castToDuration(ctx context.Context, src ast.Node) (time.Durati
 	}
 	s, ok := v.(string)
 	if !ok {
-		return 0, errors.ErrTypeMismatch(reflect.TypeOf(time.Duration(0)), reflect.TypeOf(v), ValueToken(src))
+		return 0, errors.ErrTypeMismatch(reflect.TypeOf(time.Duration(0)), reflect.TypeOf(v), d.valueToken(src))
 	}
 	t, err := time.ParseDuration(s)
 	if err != nil {
@@ -4281,7 +4297,14 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			if d.startValue != nil && namesInlineField(fieldValue.Type(), structFieldMap) {
 				kept = copyStart(start)
 			}
+			// The mapping does not have a token, so the rejection of a type
+			// that cannot hold a mapping takes the token of src.
+			if d.inlineTokens == nil {
+				d.inlineTokens = map[ast.Node]*token.Token{}
+			}
+			d.inlineTokens[mapNode] = d.valueToken(src)
 			newFieldValue, err := d.createDecodedNewValue(withEntryContexts(ctx, valueCtxs), fieldValue.Type(), start, mapNode)
+			delete(d.inlineTokens, mapNode)
 			if d.disallowUnknownField {
 				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
 					return err
@@ -4468,7 +4491,7 @@ func (d *Decoder) decodeArray(ctx context.Context, dst reflect.Value, src ast.No
 		if pos == arrayType.Len() {
 			err := errors.ErrSyntax(
 				fmt.Sprintf("sequence has %d items, maximum is %d", iter.Len(), pos),
-				ValueToken(v),
+				d.valueToken(v),
 			)
 			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
 			break

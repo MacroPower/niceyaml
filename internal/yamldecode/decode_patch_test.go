@@ -9126,6 +9126,61 @@ func TestCollectErrorsInterfaceWithMethods(t *testing.T) {
 	assert.Nil(t, v.V)
 }
 
+func TestCollectErrorsInlineFieldWithoutMapping(t *testing.T) {
+	t.Parallel()
+
+	type outer[T any] struct {
+		V T `yaml:",inline"`
+	}
+
+	// The rejection of an inline field that cannot hold a mapping names the
+	// mapping of the struct. Go-yaml gives it no token.
+	tcs := map[string]struct {
+		target any
+		input  string
+		want   string
+	}{
+		"integer": {
+			target: &struct {
+				S outer[int] `yaml:"s"`
+			}{},
+			input: "s: {n: 1}\n",
+			want:  "1:4 cannot unmarshal map[string]interface {} into Go struct field .S of type int",
+		},
+		"sequence": {
+			target: &struct {
+				S outer[[]int] `yaml:"s"`
+			}{},
+			input: "s: {n: 1}\n",
+			want:  "1:4 mapping was used where sequence is expected",
+		},
+		"explicit key": {
+			target: &struct {
+				S outer[int] `yaml:"s"`
+			}{},
+			input: "s:\n  ? n\n  : 1\n",
+			want:  "2:3 cannot unmarshal map[string]interface {} into Go struct field .S of type int",
+		},
+		"inline field of an inline struct": {
+			target: &struct {
+				S outer[outer[int]] `yaml:"s"`
+			}{},
+			input: "s: {n: 1}\n",
+			want:  "1:4 cannot unmarshal map[string]interface {} into Go struct field .S of type int",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yaml.UnmarshalWithOptions([]byte(tc.input), tc.target, yaml.CollectErrors())
+			require.Error(t, err)
+			assert.Equal(t, tc.want, errorAt(t, err)+" "+errorMessage(err))
+		})
+	}
+}
+
 // panicText panics when it decodes.
 type panicText struct{}
 
