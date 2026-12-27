@@ -80,20 +80,18 @@ var bytesType = reflect.TypeFor[[]byte]()
 //     the decoder gave it, labeled [UnknownField]. That message names the
 //     field as the document does.
 //
-// The decoder also rejects a value by its Go type alone. It does so when
-// it hands the value of an anchor to an inline field with an alias option.
-// The two types can then hold the same kind of value, as two struct types
-// do. An anchor that the decoder read into an interface has a type that
-// does not name a kind. A message from kinds alone reads "expected
-// mapping, got mapping", so the message reads "expected mapping, got
-// mapping of another type" and does not name either type.
+// The decoder can also reject a value for its Go type alone. The two types
+// then hold the same kind of value, as int8 and int do. A message from
+// kinds alone reads "expected integer, got integer", so the message reads
+// "expected integer, got integer of another type" and does not name either
+// type.
 //
 // Any other error keeps the message the decoder gave it and gets [None].
 func Classify(err yaml.Error) (string, Label) {
 	switch e := err.(type) { //nolint:errorlint // The decoder returns these types unwrapped.
 	case *yaml.TypeError:
 		want, got := kindOfType(e.DstType), kindOfType(e.SrcType)
-		if want == got || got == kindValue {
+		if want == got {
 			return fmt.Sprintf("expected %s, got %s of another type", want, got), WrongKind
 		}
 

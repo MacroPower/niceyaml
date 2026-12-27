@@ -12307,6 +12307,318 @@ func TestDocument_Decode_UnmarshalerAtAlias(t *testing.T) {
 	})
 }
 
+// mergeX is the content of an anchor that declares only the key x.
+type mergeX struct {
+	X int `yaml:"x"`
+}
+
+// mergeXY is the content of an anchor that declares the keys x and y.
+type mergeXY struct {
+	X int `yaml:"x"`
+	Y int `yaml:"y"`
+}
+
+// mergeInline holds an inline field that reads the anchor a `<<` key names.
+type mergeInline[B any] struct {
+	B B `yaml:",inline,alias"`
+}
+
+// mergeAfter reads the anchor at A before the inline field in C.
+type mergeAfter[A, B any] struct {
+	A A              `yaml:"A"`
+	C mergeInline[B] `yaml:"C"`
+}
+
+// mergeBefore reads the inline field in C before the anchor at A.
+type mergeBefore[A, B any] struct {
+	C mergeInline[B] `yaml:"C"`
+	A A              `yaml:"A"`
+}
+
+// mergeOnly declares the inline field in C and no field for the anchor.
+type mergeOnly[B any] struct {
+	C mergeInline[B] `yaml:"C"`
+}
+
+// decodeMergeBoth decodes n with the anchor in a field of type A, in both
+// orders of the fields A and C. It returns the inline field of each decode.
+func decodeMergeBoth[A, B any](ctx context.Context, n *niceyaml.Node) ([]any, error) {
+	after, err := n.Decode[mergeAfter[A, B]](ctx)
+	if err != nil {
+		return nil, fmt.Errorf("a before c: %w", err)
+	}
+
+	before, err := n.Decode[mergeBefore[A, B]](ctx)
+	if err != nil {
+		return nil, fmt.Errorf("c before a: %w", err)
+	}
+
+	return []any{after.C.B, before.C.B}, nil
+}
+
+// decodeMergeOnly decodes n without a field for the anchor, and returns the
+// inline field.
+func decodeMergeOnly[B any](ctx context.Context, n *niceyaml.Node) ([]any, error) {
+	v, err := n.Decode[mergeOnly[B]](ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return []any{v.C.B}, nil
+}
+
+func TestDocument_Decode_InlineAliasField(t *testing.T) {
+	t.Parallel()
+
+	const (
+		used   = "A: &k {x: 1, y: 2}\nC: {<<: *k}\n"
+		chain  = "A: &k {x: 1}\nB: &j {<<: *k}\nC: {<<: *j}\n"
+		unread = "x-a: &k {x: 1}\nC: {<<: *k}\n"
+	)
+
+	one, two := uint64(1), uint64(2)
+	entries := map[string]any{"x": one, "y": two}
+	ran := ranMap{"x": one, "ran": true}
+
+	// Each decode returns the inline field, once for each order of the
+	// fields of the target.
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) ([]any, error)
+		want   any
+		input  string
+	}{
+		"map with a struct at the anchor": {
+			input:  used,
+			decode: decodeMergeBoth[mergeX, map[string]any],
+			want:   entries,
+		},
+		"struct pointer with a struct at the anchor": {
+			input:  used,
+			decode: decodeMergeBoth[mergeX, *mergeX],
+			want:   &mergeX{X: 1},
+		},
+		"struct pointer with a map at the anchor": {
+			input:  used,
+			decode: decodeMergeBoth[map[string]any, *mergeX],
+			want:   &mergeX{X: 1},
+		},
+		"map with a map of another type at the anchor": {
+			input:  used,
+			decode: decodeMergeBoth[map[string]int, map[string]any],
+			want:   entries,
+		},
+		"struct pointer with an anchor that no field reads": {
+			input:  used,
+			decode: decodeMergeOnly[*mergeX],
+			want:   &mergeX{X: 1},
+		},
+		"struct with an anchor that no field reads": {
+			input:  used,
+			decode: decodeMergeOnly[mergeX],
+			want:   mergeX{X: 1},
+		},
+		"map with an anchor that no field reads": {
+			input:  used,
+			decode: decodeMergeOnly[map[string]any],
+			want:   entries,
+		},
+		"struct pointer at a chain of merges": {
+			input:  chain,
+			decode: decodeMergeOnly[*mergeX],
+			want:   &mergeX{X: 1},
+		},
+		"map that decodes itself": {
+			input:  unread,
+			decode: decodeMergeOnly[ranMap],
+			want:   ran,
+		},
+		"pointer to a map that decodes itself": {
+			input:  unread,
+			decode: decodeMergeOnly[*ranMap],
+			want:   &ran,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.NoError(t, err)
+			require.NotEmpty(t, got)
+
+			for _, b := range got {
+				assert.Equal(t, tc.want, b)
+			}
+		})
+	}
+}
+
+func TestDocument_Decode_InlineAliasField_Embedded(t *testing.T) {
+	t.Parallel()
+
+	type aliased struct {
+		*StrictBase `yaml:",inline,alias"`
+
+		B int `yaml:"b"`
+	}
+
+	type other struct {
+		A int `yaml:"a"`
+	}
+
+	want := aliased{StrictBase: &StrictBase{A: 1}, B: 1}
+
+	// Each target is empty, and the decode makes it equal to want.
+	tcs := map[string]struct {
+		target any
+		want   any
+	}{
+		"anchor read into an interface": {
+			target: &struct {
+				Defs any     `yaml:"defs"`
+				V    aliased `yaml:"v"`
+			}{},
+			want: &struct {
+				Defs any     `yaml:"defs"`
+				V    aliased `yaml:"v"`
+			}{Defs: map[string]any{"a": uint64(1)}, V: want},
+		},
+		"anchor read into another struct": {
+			target: &struct {
+				Defs *other  `yaml:"defs"`
+				V    aliased `yaml:"v"`
+			}{},
+			want: &struct {
+				Defs *other  `yaml:"defs"`
+				V    aliased `yaml:"v"`
+			}{Defs: &other{A: 1}, V: want},
+		},
+		"anchor read into a map": {
+			target: &struct {
+				Defs map[string]int `yaml:"defs"`
+				V    aliased        `yaml:"v"`
+			}{},
+			want: &struct {
+				Defs map[string]int `yaml:"defs"`
+				V    aliased        `yaml:"v"`
+			}{Defs: map[string]int{"a": 1}, V: want},
+		},
+		"anchor read into no field": {
+			target: &struct {
+				V aliased `yaml:"v"`
+			}{},
+			want: &struct {
+				V aliased `yaml:"v"`
+			}{V: want},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, stringtest.LinesLF(
+				"defs: &d",
+				"  a: 1",
+				"v:",
+				"  <<: *d",
+				"  b: 1",
+			))
+
+			err := doc.DecodeInto(t.Context(), tc.target)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, tc.target)
+		})
+	}
+}
+
+func TestDocument_Decode_InlineAliasField_Start(t *testing.T) {
+	t.Parallel()
+
+	const input = "A: &k {x: 1}\nC: {<<: *k}\n"
+
+	t.Run("shares the pointer of an equal start", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, input).Decode[mergeAfter[*mergeX, *mergeX]](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, &mergeX{X: 1}, got.A)
+		assert.Same(t, got.A, got.C.B)
+	})
+
+	t.Run("keeps the value of the target", func(t *testing.T) {
+		t.Parallel()
+
+		got := mergeAfter[*mergeXY, *mergeXY]{
+			C: mergeInline[*mergeXY]{B: &mergeXY{X: 5, Y: 6}},
+		}
+
+		err := yamltest.FirstDocument(t, input).DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, &mergeXY{X: 1}, got.A)
+		assert.Equal(t, &mergeXY{X: 1, Y: 6}, got.C.B)
+	})
+}
+
+func TestDocument_Decode_InlineAliasField_Rejection(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   []string
+	}{
+		"value of the wrong kind in the anchor": {
+			input:  "A: &k {x: abc}\nC: {<<: *k}\n",
+			decode: decodeAs[mergeOnly[*mergeX]](),
+			want:   []string{"1:11: $.C.x: expected integer, got string"},
+		},
+		"value of the wrong kind in the anchor and beside the merge key": {
+			input: "A: &k {x: abc}\nC: {<<: *k, q: abc, w: def}\n",
+			decode: decodeAs[struct {
+				C struct {
+					B mergeX `yaml:",inline,alias"`
+					Q int    `yaml:"q"`
+					W int    `yaml:"w"`
+				} `yaml:"C"`
+			}](),
+			want: []string{
+				"1:11: $.C.x: expected integer, got string",
+				"2:16: $.C.q: expected integer, got string",
+				"2:24: $.C.w: expected integer, got string",
+			},
+		},
+		"unknown field in the anchor": {
+			input: "A: &k {x: 1, y: 2}\nC: {<<: *k}\n",
+			decode: decodeAs[struct {
+				A map[string]any `yaml:"A"`
+				C struct {
+					B *mergeX `yaml:",omitempty,inline,alias"`
+				} `yaml:"C"`
+			}](niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)),
+			want: []string{`1:14: $.C.y~: unknown field "y"`},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+			var got []string
+
+			for problem := range niceyaml.NewErrorTree(err).Problems() {
+				got = append(got, problem.Err.Error())
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 	t.Parallel()
 
@@ -33966,29 +34278,8 @@ func TestDocument_Decode_Rejection_Aliases(t *testing.T) {
 func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 	t.Parallel()
 
-	// An inline field that takes the value of the anchor a `<<` key names.
-	// The decoder assigns the value as it decoded the anchor, and rejects
-	// one of any Go type but the type of the field.
-	type aliased struct {
-		*StrictBase `yaml:",inline,alias"`
-
-		B int `yaml:"b"`
-	}
-
-	type other struct {
-		A int `yaml:"a"`
-	}
-
 	// An endless pointer type never reaches a value that is not a pointer.
 	type endless *endless
-
-	merge := stringtest.LinesLF(
-		"defs: &d",
-		"  a: 1",
-		"v:",
-		"  <<: *d",
-		"  b: 1",
-	)
 
 	tcs := map[string]struct {
 		decode func(context.Context, *niceyaml.Node) error
@@ -34069,37 +34360,6 @@ func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 			decode: decodeAs[endless](),
 			input:  "[1]\n",
 			want:   "1:1: $: expected no value, got sequence",
-		},
-		"anchor read into an interface": {
-			decode: decodeAs[struct {
-				Defs any     `yaml:"defs"`
-				V    aliased `yaml:"v"`
-			}](),
-			input: merge,
-			want:  "1:1: $.defs: expected mapping, got value of another type",
-		},
-		"anchor read into another struct": {
-			decode: decodeAs[struct {
-				Defs *other  `yaml:"defs"`
-				V    aliased `yaml:"v"`
-			}](),
-			input: merge,
-			want:  "1:1: $.defs: expected mapping, got mapping of another type",
-		},
-		"anchor read into a map": {
-			decode: decodeAs[struct {
-				Defs map[string]int `yaml:"defs"`
-				V    aliased        `yaml:"v"`
-			}](),
-			input: merge,
-			want:  "1:1: $.defs: expected mapping, got mapping of another type",
-		},
-		"anchor read into no field": {
-			decode: decodeAs[struct {
-				V aliased `yaml:"v"`
-			}](),
-			input: merge,
-			want:  "1:1: $.defs: expected mapping, got mapping of another type",
 		},
 	}
 
@@ -34605,9 +34865,7 @@ func TestDocument_Decode_Rejection_Scoped(t *testing.T) {
 
 	// An inline field that reads the anchor of a `<<` merge key reads an
 	// anchor outside the scope as the decode of the whole document reads
-	// it. A map takes the entries of the anchor. A struct rejects the
-	// value that the decoder reads for the anchor, as the decode of the
-	// whole document rejects it.
+	// it. A map and a struct both take the entries of the anchor.
 	t.Run("inline alias field reads an anchor outside the scope", func(t *testing.T) {
 		t.Parallel()
 
@@ -34642,12 +34900,15 @@ func TestDocument_Decode_Rejection_Scoped(t *testing.T) {
 		assert.Equal(t, mapped{Base: map[string]any{"a": uint64(1)}, B: 2}, got)
 		assert.Equal(t, whole.V, got)
 
-		_, err = scoped.Decode[aliased](t.Context())
-		require.EqualError(t, err, "s.yaml:1:1: $.defs: expected mapping, got mapping of another type")
-		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		gotStruct, err := scoped.Decode[aliased](t.Context())
+		require.NoError(t, err)
 
-		srcErr := yamltest.RequireSourceError(t, err)
-		assert.Same(t, scoped, yamltest.BoundNode(t, srcErr))
+		wholeStruct, err := doc.Decode[struct {
+			V aliased `yaml:"v"`
+		}](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, aliased{StrictBase: &StrictBase{A: 1}, B: 2}, gotStruct)
+		assert.Equal(t, wholeStruct.V, gotStruct)
 	})
 }
 

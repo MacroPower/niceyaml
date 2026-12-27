@@ -3893,21 +3893,22 @@ func (d *Decoder) decodeDuration(ctx context.Context, dst reflect.Value, src ast
 	return nil
 }
 
-// getMergeAliasName support single alias only
-func (d *Decoder) getMergeAliasName(src ast.Node) string {
+// getMergeAlias returns the alias that a "<<" key of src names, or nil. It
+// supports a single alias only.
+func (d *Decoder) getMergeAlias(src ast.Node) *ast.AliasNode {
 	mapNode, err := d.getMapNode(src, true)
 	if err != nil {
-		return ""
+		return nil
 	}
 	mapIter := mapNode.MapRange()
 	for mapIter.Next() {
 		key := mapIter.Key()
 		value := mapIter.Value()
 		if key.IsMergeKey() && value.Type() == ast.AliasType {
-			return d.aliasKey(value.(*ast.AliasNode))
+			return value.(*ast.AliasNode)
 		}
 	}
-	return ""
+	return nil
 }
 
 func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
@@ -3949,7 +3950,7 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		}
 	}
 
-	aliasName := d.getMergeAliasName(src)
+	mergeAlias := d.getMergeAlias(src)
 	var found []error
 
 	for i := 0; i < structType.NumField(); i++ {
@@ -3961,27 +3962,15 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		if structField.IsInline {
 			fieldValue := dst.FieldByName(field.Name)
 			if structField.IsAutoAlias {
-				if aliasName != "" {
-					newFieldValue := d.anchorValueMap[aliasName]
-					if node := d.anchorNodeMap[aliasName]; !newFieldValue.IsValid() && node != nil && d.resolveAlias != nil {
-						// The resolver can bind the alias to an anchor that
-						// the decoder has not read, such as one outside the
-						// node of the decode. The field takes the anchor as
-						// nodeToValue reads it, as it does after the decoder
-						// reads the anchor itself.
-						v, err := d.readAliasedAnchor(ctx, aliasName, node)
-						if err != nil {
-							return err
-						}
-						newFieldValue = reflect.ValueOf(v)
+				if mergeAlias != nil {
+					// The field reads the anchor as a field at a plain
+					// alias of the anchor does.
+					value, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mergeAlias)
+					if err != nil {
+						d.noteField(&found, err, structType.Name(), field.Name, true)
+						continue
 					}
-					if newFieldValue.IsValid() {
-						value, err := d.castToAssignableValue(newFieldValue, fieldValue.Type(), d.anchorNodeMap[aliasName])
-						if err != nil {
-							return err
-						}
-						fieldValue.Set(value)
-					}
+					fieldValue.Set(value)
 				}
 				continue
 			}

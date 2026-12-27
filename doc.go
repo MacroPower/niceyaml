@@ -1199,7 +1199,9 @@
 // unmarshaler of another type gave. It decodes the anchor again.
 //
 // The places that a `<<` merge key fills get values of their own, with
-// TypeDefaults and without it.
+// TypeDefaults and without it. A field tagged `yaml:",inline,alias"` is the
+// exception. It reads the anchor that the merge key names by the rules of a
+// place at an alias of that anchor, so it can share the value.
 //
 // A panic in a function of TypeDefaults makes the decode return an error
 // that holds a [PanicError].

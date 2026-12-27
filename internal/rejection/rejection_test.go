@@ -43,11 +43,6 @@ func TestClassify(t *testing.T) {
 			want:  "expected mapping, got mapping of another type",
 			label: rejection.WrongKind,
 		},
-		"value of an interface": {
-			err:   &yaml.TypeError{DstType: reflect.TypeFor[pair](), SrcType: reflect.TypeFor[any]()},
-			want:  "expected mapping, got value of another type",
-			label: rejection.WrongKind,
-		},
 		"types named apart from their kind": {
 			err:   &yaml.TypeError{DstType: reflect.TypeFor[time.Duration](), SrcType: reflect.TypeFor[time.Time]()},
 			want:  "expected duration, got timestamp",

@@ -168,7 +168,7 @@ var (
 	// problem reads "expected integer, got string", with the kinds the
 	// Decoding section of the package documentation lists. A value the
 	// decoder rejects for its Go type alone matches too, and reads
-	// "expected mapping, got mapping of another type".
+	// "expected integer, got integer of another type".
 	//
 	// ErrWrongKind is a label on a problem that matches [ErrDecode], as
 	// [ErrUnknownField] describes. A number outside the range of its
