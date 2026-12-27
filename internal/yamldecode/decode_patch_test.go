@@ -20290,6 +20290,101 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			src:  "a: &x !!str null\nc: !!str *x\n",
 			want: "a: &x !!str null\nc: !!str \"null\"",
 		},
+		"string tag over an empty sequence tag": {
+			src:      "a: &x !!seq\nc: !!str *x\n",
+			want:     "a: &x null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over an empty ordered mapping tag": {
+			src:      "a: &x !!omap\nc: !!str *x\n",
+			want:     "a: &x null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over an empty mapping tag": {
+			src:      "a: &x !!map\nc: !!str *x\n",
+			want:     "a: &x null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over an empty set tag": {
+			src:      "a: &x !!set\nc: !!str *x\n",
+			want:     "a: &x null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over an empty sequence tag before the anchor": {
+			src:      "a: !!seq &x\nc: !!str *x\n",
+			want:     "a: &x null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over an empty verbatim mapping tag": {
+			src:      "a: &x !<tag:yaml.org,2002:map>\nc: !!str *x\n",
+			want:     "a: &x null\nc: !!str \"\"",
+			upstream: true,
+		},
+		"string tag over an empty sequence tag in a flow sequence": {
+			src:      "a: &x !!seq\nc: [!!str *x]\n",
+			want:     "a: &x null\nc: [ !!str \"\"]",
+			upstream: true,
+		},
+		"string tag over an empty mapping tag on a flow key": {
+			src:      "a: &x !!map\nc: {!!str *x : 1}\n",
+			want:     "a: &x null\nc: { !!str \"\" : 1}",
+			upstream: true,
+		},
+		"string tag over an empty mapping tag on an implicit key": {
+			src:      "a: &x !!map\n!!str *x : 1\n",
+			want:     "a: &x null\n!!str \"\" : 1",
+			upstream: true,
+		},
+		"flow alias of a string tag over an empty sequence tag": {
+			src:      "a: &x !!seq\nr: &r !!str *x\nc: {k: *r}\n",
+			want:     "a: &x null\nr: &r !!str \"\"\nc: {k: !!str \"\"}",
+			upstream: true,
+		},
+		"string tag and a blank after an alias of an empty sequence tag in a sequence": {
+			src:      "a: &x !!seq\nc:\n  - !!str *x \n  - 3\n",
+			want:     "a: &x null\nc:\n  - !!str \"\"\n  - 3",
+			upstream: true,
+		},
+		"string tag and a blank after an alias of an empty sequence tag in a mapping": {
+			src:      "a: &x !!seq\nc:\n  a: !!str *x \n  b: 3\n",
+			want:     "a: &x null\nc:\n  a: !!str \"\"\n  b: 3",
+			upstream: true,
+		},
+		"string tag and a tab after an alias of an empty mapping tag": {
+			src:      "a: &x !!map\nc:\n  - !!str *x\t\n  - 3\n",
+			want:     "a: &x null\nc:\n  - !!str \"\"\n  - 3",
+			upstream: true,
+		},
+		"string tag and a blank after an alias of an empty sequence tag in an explicit key": {
+			src:      "a: &x !!seq\nc:\n  ? !!str *x \n  : 3\n",
+			want:     "a: &x null\nc:\n  ? !!str \"\"\n  : 3",
+			upstream: true,
+		},
+		"string tag and a blank after an alias of an empty sequence tag in a flow sequence": {
+			src:      "a: &x !!seq\nc: [!!str *x \n  , 3]\n",
+			want:     "a: &x null\nc: [ !!str \"\"  , 3]",
+			upstream: true,
+		},
+		"string tag and a blank after an alias of an empty binary tag": {
+			src:      "a: &x !!binary\nc:\n  - !!str *x \n  - 3\n",
+			want:     "a: &x !!binary \"\"\nc:\n  - !!str \"[]\"\n  - 3",
+			upstream: true,
+		},
+		"blank after an alias of a string tag over an empty sequence tag in a sequence": {
+			src:      "a: &x !!seq\nr: &r !!str *x\nc:\n  - *r \n  - 3\n",
+			want:     "a: &x null\nr: &r !!str \"\"\nc:\n  - !!str \"\"\n  - 3",
+			upstream: true,
+		},
+		"blank after an alias of a string tag over an empty mapping tag in a mapping": {
+			src:      "a: &x !!map\nr: &r !!str *x\nc:\n  k: *r \n  j: 3\n",
+			want:     "a: &x null\nr: &r !!str \"\"\nc:\n  k: !!str \"\"\n  j: 3",
+			upstream: true,
+		},
+		"secondary tag of a directive over an empty sequence tag": {
+			src:      directive + "a: &x !<tag:yaml.org,2002:seq>\nc: !!u *x\n",
+			want:     directive + "a: &x null\nc: \"\"",
+			upstream: true,
+		},
 		"string tag over binary data": {
 			src:      "a: &x !!binary |\n  aGk=\nc: !!str *x\n",
 			want:     "a: &x !!binary |\n  aGk=\nc: !!str \"[104 105]\"",
@@ -20675,20 +20770,24 @@ func TestUnmarshalerBytesAnchoredAliasOfAnchorAfterTag(t *testing.T) {
 func TestUnmarshalerBytesAnchoredStrAliasOfAnchorAfterTag(t *testing.T) {
 	t.Parallel()
 
-	// The text keeps the str tag of an alias of a sequence tag without
-	// content. In flow text, that tag stands between the name of the
-	// anchor of the alias and the text of the anchor that the alias reads.
+	// The decoder reads the str alias of a sequence tag without content as
+	// "". In flow text, the str tag and `""` follow the name of the anchor
+	// of the alias.
 	src := "a: !!seq &x\nb: &y\n  - &z !!str *x\n  - 2\nv: [*y]\n"
 
 	var got struct{ V bytesValue }
 
 	require.NoError(t, yaml.Unmarshal([]byte(src), &got))
-	assert.Equal(t, "[[&z !!str null, 2]]", got.V.s)
+	assert.Equal(t, "[[&z !!str \"\", 2]]", got.V.s)
 
-	var stock any
+	want := []any{[]any{"", uint64(2)}}
 
+	var reread, stock any
+
+	require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+	assert.Equal(t, want, reread)
 	require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
-	assert.Equal(t, []any{[]any{"", uint64(2)}}, stock)
+	assert.Equal(t, want, stock)
 }
 
 func TestUnmarshalerBytesAliasOfNameWithBlank(t *testing.T) {
@@ -20988,9 +21087,11 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// one too, because the scalar reads an added one as content. A scalar
 	// with strip chomping drops the line break, so the text can hold it.
 	// The rows with an entry after the alias end the anchor with strip
-	// chomping or a flow collection. No row has such an entry after a
-	// scalar that keeps the line break, and no row ends the anchor with an
-	// alias of a scalar that lacks its line break.
+	// chomping or with a value that is not a block scalar. No row has such
+	// an entry after a scalar that keeps the line break, and no row ends
+	// the anchor with an alias of a scalar that lacks its line break. A
+	// blank after an alias gives the line break to the name of the alias,
+	// and the text places it by the same rules.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -21040,6 +21141,36 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 			ref:  "a: &x\n  k: [1]",
 			src:  "v:\n  - *x # d\n  - 2\n",
 			want: "- # d\n  k: [1]\n- 2",
+		},
+		"blank before an entry of a sequence": {
+			ref:  "a: &x 1",
+			src:  "v:\n  - *x \n  - 3\n",
+			want: "- 1\n- 3",
+		},
+		"blank before an entry of a mapping": {
+			ref:  "a: &x 1",
+			src:  "v:\n  a: *x \n  b: 3\n",
+			want: "a: 1\nb: 3",
+		},
+		"blank after an alias of a string tag over an empty sequence tag": {
+			ref:  "a: &x !!seq\nr: &r !!str *x",
+			src:  "v:\n  - *r \n  - 3\n",
+			want: "- !!str \"\"\n- 3",
+		},
+		"blank after an alias of a block scalar at the end of the text": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  - *x \nw: 1\n",
+			want: "- |\n  t",
+		},
+		"blank after an alias of a sequence that ends with a block scalar": {
+			ref:  "a: &x\n  - |\n    t",
+			src:  "v:\n  - *x \nw: 1\n",
+			want: "-\n  - |\n    t",
+		},
+		"blank after an alias of a scalar with strip chomping before an entry": {
+			ref:  "a: &x |-\n  t",
+			src:  "v:\n  - *x \n  - 3\n",
+			want: "- |-\n  t\n- 3",
 		},
 	}
 

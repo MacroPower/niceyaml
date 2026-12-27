@@ -1162,7 +1162,7 @@
  		return f.tagWithDefault(n, text) + f.tagLineComment(n)
  	} else if _, ok := tagDefault(n.Value); ok {
  		// An implicit key before a block scalar keeps the tag alone.
-@@ -5803,11 +6060,12 @@
+@@ -5803,11 +6060,14 @@
  // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
  // of customStringText in place of the tag and the null, as in "c: \"\"".
  // The same holds for an alias of a null under a tag that stringTag
@@ -1176,13 +1176,15 @@
 +// anchor, such as "!!binary", gives the string that liftedScalar finds,
 +// after n. So "a: &x !!binary\nc: !!str *x" gives "c: !!str \"[]\"". A
 +// written null under a core string tag of the anchor holds its text, so
-+// "a: &x !!str null\nc: !!str *x" gives "c: !!str \"null\"".
++// "a: &x !!str null\nc: !!str *x" gives "c: !!str \"null\"". A collection
++// tag of the anchor without content, such as "!!seq", holds a null, so
++// "a: &x !!seq\nc: !!str *x" gives "c: !!str \"\"".
  func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
  	alias, ok := n.Value.(*ast.AliasNode)
  	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
 @@ -5915,12 +6173,13 @@
- // "!!bool yes" and 1000 for "!!float 1e3". That holds for a
- // block scalar too, such as [104 105] for "!!binary |\n  aGk=". Under a
+ // block scalar too, such as [104 105] for "!!binary |\n  aGk=". It also
+ // holds for a null under a collection tag, such as "" for "!!seq". Under a
  // tag that textTag reports, it is the text of value, or "" for a null.
 -// Go-yaml and the decoder resolve a plain scalar after a string tag, so
 -// they read

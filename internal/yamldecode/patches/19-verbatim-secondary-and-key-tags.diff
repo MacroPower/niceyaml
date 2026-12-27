@@ -1768,7 +1768,7 @@
  		// The line comment of a tag holds the line break after the tag.
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
-@@ -3656,9 +4618,560 @@
+@@ -3656,9 +4618,565 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -2078,7 +2078,8 @@
 +// outside those that textTag reports, it is the value that
 +// coreScalarString finds for value under that tag, such as true for
 +// "!!bool yes" and 1000 for "!!float 1e3". That holds for a
-+// block scalar too, such as [104 105] for "!!binary |\n  aGk=". Under a
++// block scalar too, such as [104 105] for "!!binary |\n  aGk=". It also
++// holds for a null under a collection tag, such as "" for "!!seq". Under a
 +// tag that textTag reports, it is the text of value, or "" for a null.
 +// Go-yaml and the decoder resolve a plain scalar after a string tag, so
 +// they read
@@ -2128,11 +2129,13 @@
 +
 +// coreScalarString returns the string that the decoder reads under a
 +// string tag for value, a scalar, under tag, a core tag of nulls,
-+// integers, floats, bools, or binary data. The decoder converts the value
-+// of the scalar to the type of tag, and the string tag writes that value
-+// as fmt.Sprint writes it. So "!!bool yes" gives "true", "!!float 1e3"
-+// gives "1000", and "!!null 1" gives "". The value of a block scalar is
-+// its content. It reports false for any other tag, and when the decoder
++// integers, floats, bools, binary data, or collections. The decoder
++// converts the value of the scalar to the type of tag, and the string tag
++// writes that value as fmt.Sprint writes it. So "!!bool yes" gives "true",
++// "!!float 1e3" gives "1000", and "!!null 1" gives "". The value of a block
++// scalar is its content. A collection tag without content, such as "!!seq",
++// "!!omap", "!!map", or "!!set", holds a null, which gives "".
++// coreScalarString reports false for any other tag, and when the decoder
 +// refuses value under tag. A "!!" tag of a %TAG directive with a custom
 +// prefix keeps binary data as bytes, so aliasThroughTag drops that tag
 +// before an alias of binary data.
@@ -2150,6 +2153,8 @@
 +	switch yamlscan.NodeTag(tag) {
 +	case token.NullTag:
 +		return "", true
++	case token.SequenceTag, token.OrderedMapTag, token.MappingTag, token.SetTag:
++		return "", v == nil
 +	case token.IntegerTag:
 +		if s, ok := v.(string); ok {
 +			if num := token.ToNumber(s); num != nil && num.Type != token.NumberTypeFloat {
@@ -3194,7 +3199,26 @@
  				f.existsComment = exists
  			}
  			f.aliases--
-@@ -4783,6 +6794,78 @@
+@@ -4710,6 +6726,18 @@
+ 			if f.flow > 0 {
+ 				return head + formatted + comment + brk
+ 			}
++			if breaks := f.aliasBreaks(n); breaks != "" && !endsWithLineBreak(strings.TrimRight(formatted, " \t")) {
++				// niceyaml: the text of the anchor can end without a line
++				// break, such as a scalar that the alias writes in its
++				// place or the last node of a reference document. The
++				// line breaks after the alias then end its line. A block
++				// scalar at the end of the text reads them as content, so
++				// they follow it only when a later entry needs its own
++				// line.
++				if f.following > 0 || !f.endsInBlockScalar(f.nodeUnderAliases(node)) {
++					formatted += breaks
++				}
++			}
+ 			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
+ 				// The line comment of the alias holds the line break that
+ 				// ends the line of the alias. It takes the place of the
+@@ -4783,6 +6806,100 @@
  	return f.origin(n.Start) + f.formatNode(n.Value)
  }
  
@@ -3266,8 +3290,30 @@
 +	if name == nil || !isAnchorName(name) {
 +		return ""
 +	}
-+	text := strings.TrimRight(name.Origin, " \t\r\n")
-+	return strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
++	return tailBreaks(name)
++}
++
++// aliasBreaks returns the line breaks that the scanner gives to the name of
++// the alias n, as in "*x \n". The scanner gives them to that name when a
++// blank follows it, and to the next token otherwise. When the text of the
++// anchor does not end with a line break, formatAliasHead writes them after
++// it, so the next entry of a block collection starts its own line.
++// aliasBreaks returns "" in an implicit key, because the colon follows the
++// alias on its line there. It also returns "" for an alias that ends its
++// document, because no entry follows it.
++func (f *Formatter) aliasBreaks(n *ast.AliasNode) string {
++	name := n.Value.GetToken()
++	if f.implicitKey > 0 || name.Next == nil {
++		return ""
++	}
++	return tailBreaks(name)
++}
++
++// tailBreaks returns the line breaks at the end of the origin of tk,
++// without the blanks around them.
++func tailBreaks(tk *token.Token) string {
++	text := strings.TrimRight(tk.Origin, " \t\r\n")
++	return strings.NewReplacer(" ", "", "\t", "").Replace(tk.Origin[len(text):])
 +}
 +
  // placeAliasComment returns text, the text of the anchor of an alias, with
