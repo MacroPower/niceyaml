@@ -12626,6 +12626,40 @@ func TestDecoderReadsNull(t *testing.T) {
 			typ:  reflect.TypeFor[*ast.StringNode](),
 			want: true,
 		},
+		"null tag over text, int": {
+			node: "&e !!null x\n",
+			typ:  reflect.TypeFor[int](),
+			want: true,
+		},
+		"null tag over text, pointer to struct": {
+			node: "!!null 5\n",
+			typ:  reflect.TypeFor[*inner](),
+			want: true,
+		},
+		"null tag over text, string node": {
+			node: "!!null x\n",
+			typ:  reflect.TypeFor[ast.StringNode](),
+		},
+		"null tag over text, pointer to null node": {
+			node: "!!null x\n",
+			typ:  reflect.TypeFor[*ast.NullNode](),
+		},
+		"null tag over text, node": {
+			node: "!!null x\n",
+			typ:  reflect.TypeFor[ast.Node](),
+		},
+		"null tag over text, a type that decodes itself": {
+			node: "!!null x\n",
+			typ:  reflect.TypeFor[bytesValue](),
+		},
+		"null tag over a sequence, int": {
+			node: "!!null [1]\n",
+			typ:  reflect.TypeFor[int](),
+		},
+		"local tag over text, int": {
+			node: "!t x\n",
+			typ:  reflect.TypeFor[int](),
+		},
 		"tagged null, null node": {
 			node: "!!null null\n",
 			typ:  reflect.TypeFor[ast.NullNode](),
@@ -12730,6 +12764,120 @@ func TestDecoderReadsNull(t *testing.T) {
 		assert.False(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.TagNode](), node), "%T", node)
 		assert.False(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.NullNode](), node), "%T", node)
 		assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.StringNode](), node), "%T", node)
+	}
+}
+
+func TestDecodeNullTagOverText(t *testing.T) {
+	t.Parallel()
+
+	// A "!!null" tag reads each scalar as null, so no tag on the scalar
+	// applies. A tag before the "!!null" tag still converts the null.
+	tcs := map[string]struct {
+		input string
+		err   string
+	}{
+		"string":                      {input: "v: !!null x\n"},
+		"integer":                     {input: "v: !!null 5\n"},
+		"quoted":                      {input: "v: !!null 'x'\n"},
+		"block":                       {input: "v: !!null |-\n  x\n"},
+		"anchored":                    {input: "v: !!null &a x\n"},
+		"alias":                       {input: "x: &x 5\nv: !!null *x\n"},
+		"alias of a tagged integer":   {input: "x: &x !!int 5\nv: !!null *x\n"},
+		"alias of the text of a null": {input: "x: &x !!str ~\nv: !!null *x\n"},
+		"alias of a tag alone":        {input: "x: &x !!str\nv: !!null *x\n"},
+		"alias of the null":           {input: "x: &x !!null 5\nv: *x\n"},
+		"local tag on the alias":      {input: "x: &x !!null 5\nv: !t *x\n"},
+		"alias inside its own anchor": {input: "v: &v !!null *v\n"},
+		"tag of a core directive":     {input: "%TAG !y! tag:yaml.org,2002:\n---\nv: !y!null x\n"},
+		"string tag on the alias": {
+			input: "x: &x !!null 5\nv: !!str *x\n",
+			err:   "cannot unmarshal string into Go struct field .V of type int",
+		},
+		"mapping": {
+			input: "v: !!null {a: 1}\n",
+			err:   "cannot unmarshal map[string]interface {}",
+		},
+		"alias of a sequence": {
+			input: "x: &x [1]\nv: !!null *x\n",
+			err:   "cannot unmarshal []interface {}",
+		},
+		"alias without an anchor": {
+			input: "v: !!null *x\n",
+			err:   `could not find alias "x"`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var number struct{ V int }
+
+			number.V = 1
+
+			err := yaml.Unmarshal([]byte(tc.input), &number)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, number.V)
+
+			start := "start"
+			pointer := struct{ V *string }{V: &start}
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &pointer))
+			assert.Nil(t, pointer.V)
+
+			var list struct{ V []int }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &list))
+			assert.Nil(t, list.V)
+		})
+	}
+}
+
+func TestDecodeNullTagOverOpenAlias(t *testing.T) {
+	t.Parallel()
+
+	// The anchor x leads back to the anchor a, which holds it. The "!!null"
+	// tag reads the alias of x as null, so the tag on x does not apply.
+	inputs := map[string]string{
+		"string tag":          "a: &a {x: &x !!str *a, v: !!null *x}\n",
+		"anchor over the tag": "a: &a {x: &x !!str *a, v: &v !!null *x}\n",
+		"alias of the tag":    "a: &a {x: &x !!str *a, n: &n !!null *x, v: *n}\n",
+	}
+
+	for name, input := range inputs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var number struct {
+				A struct {
+					X []int
+					V int
+				}
+			}
+
+			number.A.V = 1
+
+			require.NoError(t, yaml.Unmarshal([]byte(input), &number))
+			assert.Equal(t, 1, number.A.V)
+
+			var pointer struct {
+				A struct {
+					X []int
+					V *string
+				}
+			}
+
+			start := "start"
+			pointer.A.V = &start
+
+			require.NoError(t, yaml.Unmarshal([]byte(input), &pointer))
+			assert.Nil(t, pointer.A.V)
+		})
 	}
 }
 

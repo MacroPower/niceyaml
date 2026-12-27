@@ -300,28 +300,27 @@
  			node = anchor
  			ctx = withAnchor(ctx, aliasName)
  			d.aliasDepth++
-@@ -3130,7 +3215,10 @@
+@@ -3662,7 +3747,9 @@
  // pointer to one. So a tag that reads a null as another value, such as
  // "!!str", gives that value there. Maps, structs, slices, and arrays, and
  // pointers to them, read a tagged null as null. They read a tagged alias
--// that reads as null the same way. A type that decodes itself, as
+-// that reads as null the same way. A "!!null" tag
 +// that reads as null the same way. A "!!str" tag over a written null, as
 +// stringOverWrittenNull reports it, is the exception: every target reads
-+// that node as the text of the null, so it is no null. A type that
-+// decodes itself, as
- // decodesItself reports it, or a pointer to one, reads the text of a null
- // under an anchor or a tag. A value of the [ast.Node] interface, or a
- // pointer to one, takes the node. An alias inside the anchor that it
-@@ -3159,6 +3247,9 @@
++// that node as the text of the null, so it is no null. A "!!null" tag
+ // reads every scalar as null, so it also makes a null of a scalar with
+ // text, such as "!!null x", and no tag after it on the way applies. A
+ // go-yaml node type, as isNodeType reports it, or a pointer to one, takes
+@@ -3719,6 +3806,9 @@
  		case *ast.MappingKeyNode:
  			node = n.Value
  		case *ast.TagNode:
 +			if stringOverWrittenNull(n) {
-+				return nil, false
++				return scalar()
 +			}
  			tagged = true
- 			converted = converted || !keepsNull(n)
- 			node = n.Value
+ 			nulled = nulled || isNullTag(n)
+ 			converted = converted || !nulled && !keepsNull(n)
 @@ -3253,16 +3344,23 @@
  	return null
  }

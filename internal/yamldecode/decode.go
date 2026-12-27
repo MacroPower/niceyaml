@@ -83,7 +83,8 @@ type Decoder struct {
 	// to the value that the decoder reads.
 	path []Step
 	// openNulls counts the aliases that read as null because the decoder
-	// was reading their anchor.
+	// was reading their anchor. It also counts each alias under a "!!null"
+	// tag that reads as null because its anchor leads to an open anchor.
 	openNulls int
 	// startValue, from StartValue, gives the value that each value the
 	// decoder creates starts from.
@@ -2856,16 +2857,19 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		// anchor that it names.
 		alias, _ := nodeContent(src).(*ast.AliasNode)
 		key := d.aliasKey(alias)
-		if !d.isOpen(ctx, key) {
+		if !d.isOpen(ctx, key) && !underNullTag(src) {
 			// The alias reads its anchor, which holds another alias. That
 			// alias reads inside the anchor, so an alias that leads back
-			// to the anchor reads as null.
+			// to the anchor reads as null. A "!!null" tag over the alias
+			// reads it as null without the anchor, whose tags do not
+			// apply.
 			d.freshAnchor = fresh
 			return d.decodeValue(withAnchor(ctx, key), dst, d.anchorNodeMap[key])
 		}
 		// An alias inside the anchor it names reads as null, as
-		// nodeToValue reads it. A pointer reads the null as nil, and any
-		// other value stays at its start.
+		// nodeToValue reads it, and so does an alias under a "!!null"
+		// tag. A pointer reads the null as nil, and any other value
+		// stays at its start.
 		d.openNulls++
 		if dst.Kind() != reflect.Ptr {
 			return nil
@@ -3689,7 +3693,8 @@ func (d *Decoder) readsOpenNull(ctx context.Context, typ reflect.Type, node ast.
 // on the walk reads a null as another value, and every tag keeps the
 // null as keepsNull reports it, such as "!t" or "!!null", every target
 // reads the alias as null. A converting tag earlier on the walk still
-// applies after such a tag.
+// applies after such a tag. A tag after a "!!null" tag does not apply,
+// because a "!!null" tag does not read what is under it.
 func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 	if d.resolveAlias != nil {
 		// Only a walk that loops, or that passes a collection, can lead
@@ -3705,11 +3710,12 @@ func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast
 		_, inRead := read[key]
 		return inRead || d.isOpen(ctx, key)
 	}
-	converted := false
+	nulled, converted := false, false
 	for {
 		switch n := node.(type) {
 		case *ast.TagNode:
-			converted = converted || !keepsNull(n)
+			nulled = nulled || isNullTag(n)
+			converted = converted || !nulled && !keepsNull(n)
 			node = n.Value
 		case *ast.AnchorNode:
 			read[d.anchorKey(n)] = struct{}{}
@@ -3743,8 +3749,11 @@ func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast
 // pointers to them, read a tagged null as null. They read a tagged alias
 // that reads as null the same way. A "!!str" tag over a written null, as
 // stringOverWrittenNull reports it, is the exception: every target reads
-// that node as the text of the null, so it is no null. A type that
-// decodes itself, as
+// that node as the text of the null, so it is no null. A "!!null" tag
+// reads every scalar as null, so it also makes a null of a scalar with
+// text, such as "!!null x", and no tag after it on the way applies. A
+// go-yaml node type, as isNodeType reports it, or a pointer to one, takes
+// the node of such a scalar instead. A type that decodes itself, as
 // decodesItself reports it, or a pointer to one, reads the text of a null
 // under an anchor or a tag. A value of the [ast.Node] interface holds the
 // tag of a tagged null, and a pointer to one points to an interface that
@@ -3755,7 +3764,7 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 		read    map[string]struct{}
 		anchors []*ast.AnchorNode
 	)
-	tagged, converted := false, false
+	tagged, nulled, converted := false, false, false
 	if d.resolveAlias != nil {
 		// A walk to a null does not pass an open anchor. The content of
 		// an open anchor holds node, so a walk through that anchor loops
@@ -3768,35 +3777,41 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 			node = key.Value
 		}
 		end := d.endOf(node)
-		if _, ok := end.node.(*ast.NullNode); !ok {
+		_, null := end.node.(*ast.NullNode)
+		if !null && !end.nulled {
 			return nil, false
 		}
 		node, anchors = end.node, end.anchors
-		tagged, converted = end.tagged, end.converted
+		tagged, nulled, converted = end.tagged, end.nulled, end.converted
+	}
+	base := baseType(typ)
+	// scalar returns the result for node, a null or a scalar with text.
+	scalar := func() ([]*ast.AnchorNode, bool) {
+		if _, null := node.(*ast.NullNode); !null && (!nulled || isNodeType(base)) {
+			return nil, false
+		}
+		if d.decodesItself(base) || base == astNodeType && tagged {
+			return nil, false
+		}
+		switch base.Kind() {
+		case reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
+			return anchors, true
+		}
+		return anchors, !converted
 	}
 	for {
 		switch n := node.(type) {
-		case *ast.NullNode:
-			base := baseType(typ)
-			if d.decodesItself(base) || base == astNodeType && tagged {
-				return nil, false
-			}
-			if !tagged {
-				return anchors, true
-			}
-			switch base.Kind() {
-			case reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
-				return anchors, true
-			}
-			return anchors, !converted
+		case nil, *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
+			return nil, false
 		case *ast.MappingKeyNode:
 			node = n.Value
 		case *ast.TagNode:
 			if stringOverWrittenNull(n) {
-				return nil, false
+				return scalar()
 			}
 			tagged = true
-			converted = converted || !keepsNull(n)
+			nulled = nulled || isNullTag(n)
+			converted = converted || !nulled && !keepsNull(n)
 			node = n.Value
 		case *ast.AnchorNode:
 			if read == nil {
@@ -3816,7 +3831,7 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 			read[key] = struct{}{}
 			node = d.anchorNodeMap[key]
 		default:
-			return nil, false
+			return scalar()
 		}
 	}
 }
@@ -3850,11 +3865,13 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 // node for it. A pointer to an [ast.Node] reads only a null without a tag
 // as a null, because it points to an interface that holds any tag. The node
 // can be a null, or a node that leads to one through the "?" of an
-// explicit key and through its anchors, tags, and aliases. A pointer also
-// reads an alias inside the anchor that it names as null, unless it points
-// to a type that decodes itself or to the [ast.Node] interface. A value
-// that is not a pointer reads such an alias as null too, unless it is an
-// [ast.Node] or a type that decodes itself. So node can also be the root
+// explicit key and through its anchors, tags, and aliases. A scalar with
+// text under a "!!null" tag is a null too, unless typ is a go-yaml node
+// type or a pointer to one, which gets the node of the scalar. A pointer
+// also reads an alias inside the anchor that it names as null, unless it
+// points to a type that decodes itself or to the [ast.Node] interface. A
+// value that is not a pointer reads such an alias as null too, unless it is
+// an [ast.Node] or a type that decodes itself. So node can also be the root
 // of a decode. A decoder that has not decoded yet first reads its options
 // and its references with ctx, so an alias can lead to an anchor that the
 // document sets before node. The decode of a map hands a key of a type
@@ -4021,9 +4038,11 @@ type nodeEnd struct {
 	// loops, and at an alias of an anchor that the decoder does not hold
 	// or is reading.
 	node ast.Node
-	// tagged reports a tag on the walk. converted reports a tag on the
-	// walk that does not keep a null, as keepsNull reports it.
-	tagged, converted bool
+	// tagged reports a tag on the walk, and nulled a "!!null" tag.
+	// converted reports a tag on the walk that does not keep a null, as
+	// keepsNull reports it. A tag after a "!!null" tag does not count,
+	// because the decoder does not read what is under a "!!null" tag.
+	tagged, nulled, converted bool
 	// anchors holds the anchors on the walk, in the order of the walk.
 	anchors []*ast.AnchorNode
 }
@@ -4050,9 +4069,9 @@ func (d *Decoder) endOf(node ast.Node) nodeEnd {
 	// part for node, and one for each node that it reaches through an
 	// alias.
 	type part struct {
-		start             ast.Node
-		tagged, converted bool
-		anchors           []*ast.AnchorNode
+		start                     ast.Node
+		tagged, nulled, converted bool
+		anchors                   []*ast.AnchorNode
 	}
 	parts := []part{{start: node}}
 	followed := map[*ast.AliasNode]bool{}
@@ -4067,7 +4086,8 @@ walk:
 				break walk
 			}
 			p.tagged = true
-			p.converted = p.converted || !keepsNull(n)
+			p.nulled = p.nulled || isNullTag(n)
+			p.converted = p.converted || !p.nulled && !keepsNull(n)
 			node = n.Value
 		case *ast.AnchorNode:
 			p.anchors = append(p.anchors, n)
@@ -4093,7 +4113,8 @@ walk:
 	}
 	for i, p := range slices.Backward(parts) {
 		end.tagged = end.tagged || p.tagged
-		end.converted = end.converted || p.converted
+		end.converted = !p.nulled && end.converted || p.converted
+		end.nulled = end.nulled || p.nulled
 		end.anchors = slices.Concat(p.anchors, end.anchors)
 		if i > 0 && d.resolveAlias != nil {
 			if d.ends == nil {
@@ -4119,6 +4140,31 @@ func keepsNull(tag *ast.TagNode) bool {
 		return false
 	}
 	return true
+}
+
+// isNullTag reports whether tag is the "!!null" tag of the YAML core
+// schema. The decoder reads each scalar under it as null.
+func isNullTag(tag *ast.TagNode) bool {
+	return (tag.Directive == nil || yamlscan.CoreDirective(tag)) &&
+		yamlscan.NodeTag(tag) == token.NullTag
+}
+
+// underNullTag reports whether node holds its content under a "!!null" tag,
+// as isNullTag reports it.
+func underNullTag(node ast.Node) bool {
+	for {
+		switch n := node.(type) {
+		case *ast.TagNode:
+			if isNullTag(n) {
+				return true
+			}
+			node = n.Value
+		case *ast.AnchorNode:
+			node = n.Value
+		default:
+			return false
+		}
+	}
 }
 
 // pointedNode returns node, or the value of the anchors and tags around

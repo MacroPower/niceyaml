@@ -36496,8 +36496,8 @@ func TestDocument_Decode_Rejection(t *testing.T) {
 			want:  "1:1: $.wait: expected duration, got sequence",
 		},
 		"tagged null for an integer": {
-			input: "top: !!null x\n",
-			want:  "1:13: $.top: expected integer, got null",
+			input: "top: !!int ~\n",
+			want:  "1:12: $.top: expected integer, got null",
 		},
 		"binary for an integer": {
 			input: "top: !!binary YWJj\n",
@@ -41022,6 +41022,18 @@ func TestDocument_Decode_TagOverAliasOfNullAtRoot(t *testing.T) {
 			input: "!t *b\n",
 			opts:  []niceyaml.SourceOption{yamltest.References("a: &a null\nb: &b !t *a\n")},
 		},
+		"tag over an alias of a null tag over an alias of an int tag": {
+			// A core "!!null" tag stops the walk, so the "!!int" tag after
+			// it does not refuse the null.
+			input: "!t *b\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a !!int\nb: &b !!null *a\n")},
+			times: true,
+		},
+		"tag over an alias of a null tag over text": {
+			input: "!t *a\n",
+			opts:  []niceyaml.SourceOption{yamltest.References("a: &a !!null x\n")},
+			times: true,
+		},
 		"anchor over a tag over an alias of that anchor": {
 			input: "&e !t *e\n",
 			times: true,
@@ -41158,19 +41170,13 @@ func TestDocument_Decode_TagOverAliasOfNullAtRootIntoInt(t *testing.T) {
 	type inner struct{ A int }
 
 	// Each root is a tag over an alias that a struct reads as null, but an
-	// int still refuses. A core "!!null" tag on the way stops the walk, so
-	// the "!!int" tag below it does not refuse the null. A "!!" tag of a
-	// %TAG directive with a custom prefix reads the null as a string.
+	// int still refuses. A "!!" tag of a %TAG directive with a custom prefix
+	// reads the null as a string.
 	tcs := map[string]struct {
 		input string
 		err   string
 		opts  []niceyaml.SourceOption
 	}{
-		"tag over an alias of a null tag over an alias of an int tag": {
-			input: "!t *b\n",
-			err:   "1:4: $: expected integer, got null",
-			opts:  []niceyaml.SourceOption{yamltest.References("a: &a !!int\nb: &b !!null *a\n")},
-		},
 		"custom directive int tag over an alias of a null": {
 			input: "%TAG !! tag:example.com,2000:\n---\n!!int *a\n",
 			err:   "3:7: $: expected integer, got string",
@@ -58041,6 +58047,9 @@ func decodeNodeCopies[T any](t *testing.T, value string, opts ...niceyaml.Decode
 		"tn: &tn !!null ~",
 		"ts: &ts !!str",
 		"ta: &ta !t *n",
+		"five: &five 5",
+		"int: &int !!int",
+		"text: &text !!null x",
 	))
 
 	doc := yamltest.FirstDocument(t, stringtest.LinesLF(
@@ -58336,6 +58345,124 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, node.Field)
 	})
+}
+
+func TestDocument_Decode_NullTagOverText(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ A int }
+
+	// A "!!null" tag reads every scalar as null, whatever its text, so each
+	// value reads as "!!null ~" does at the root and below it.
+	values := []string{
+		"!!null x",
+		"!!null 5",
+		"!!null ''",
+		"!<tag:yaml.org,2002:null> x",
+		"&a !!null x",
+		"!!null &a x",
+		"!!null *five",
+		"!!null *int",
+		"*text",
+		"!t *text",
+	}
+
+	for _, value := range values {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+
+			checkZero[int](t, value)
+			checkZero[string](t, value)
+			checkZero[bool](t, value)
+			checkZero[float64](t, value)
+			checkZero[time.Time](t, value)
+			checkZero[time.Duration](t, value)
+			checkZero[inner](t, value)
+			checkZero[[]int](t, value)
+			checkZero[[1]int](t, value)
+			checkZero[map[string]int](t, value)
+			checkZero[any](t, value)
+
+			checkZero[*int](t, value)
+			checkZero[*string](t, value)
+			checkZero[*time.Time](t, value)
+			checkZero[*inner](t, value)
+			checkZero[*[]int](t, value)
+			checkZero[*any](t, value)
+		})
+	}
+
+	// The null leaves a filled field as it is, unless the field is a
+	// pointer.
+	t.Run("filled fields", func(t *testing.T) {
+		t.Parallel()
+
+		type fields struct {
+			P *int  `yaml:"p"`
+			S inner `yaml:"s"`
+			N int   `yaml:"n"`
+		}
+
+		start := 5
+		got := fields{P: &start, S: inner{A: 1}, N: 2}
+
+		doc := yamltest.FirstDocument(t, "n: !!null x\np: !!null x\ns: !!null x\n")
+		require.NoError(t, doc.DecodeInto(t.Context(), &got))
+		assert.Equal(t, fields{S: inner{A: 1}, N: 2}, got)
+	})
+
+	// An alias reads the null from its anchor, whichever type read the
+	// anchor before.
+	t.Run("alias", func(t *testing.T) {
+		t.Parallel()
+
+		type fields struct {
+			A int     `yaml:"a"`
+			B *string `yaml:"b"`
+			C any     `yaml:"c"`
+		}
+
+		for _, value := range []string{"&k !!null x", "!!null &k x"} {
+			doc := yamltest.FirstDocument(t, "a: "+value+"\nb: *k\nc: *k\n")
+
+			got, err := doc.Decode[fields](t.Context())
+			require.NoError(t, err, value)
+			assert.Zero(t, got, value)
+		}
+	})
+
+	t.Run("key", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "!!null x: 1\n").Decode[map[int]int](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[int]int{0: 1}, got)
+	})
+
+	// The tag refuses a collection in each place.
+	t.Run("collection", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "c: !!null [1]\n")
+
+		_, err := doc.Decode[struct {
+			C int `yaml:"c"`
+		}](t.Context())
+		require.ErrorContains(t, err, "expected null, got sequence")
+
+		_, err = doc.DecodeAt[int](t.Context(), paths.MustParse("$.c"))
+		require.ErrorContains(t, err, "expected null, got sequence")
+	})
+}
+
+// checkZero checks that a T is zero after a decode of value in each place of
+// [decodeNodeCopies].
+func checkZero[T any](t *testing.T, value string) {
+	t.Helper()
+
+	for place, got := range decodeNodeCopies[T](t, value) {
+		assert.Zero(t, got, "%T %s", got, place)
+	}
 }
 
 func TestDocument_Decode_NodePointerAtNull(t *testing.T) {

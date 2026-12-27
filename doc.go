@@ -935,8 +935,9 @@
 // callback that an UnmarshalYAML method gets leaves its target as it is at
 // a null, unless the target is a pointer or an interface. A target that
 // takes a node of the document, such as an [ast.Node], can get the node of
-// the null instead. The Defaults section describes the starting value of
-// each value that a decode creates.
+// the null instead. A scalar under a `!!null` tag is a tagged null whatever
+// its text, such as `!!null x`. The Defaults section describes the starting
+// value of each value that a decode creates.
 //
 // A field, an element, or a map entry of type [ast.Node], or of a pointer
 // to a node type of the go-yaml ast package, gets a node of the document.
@@ -975,10 +976,14 @@
 //     an anchor and at an alias. It points to the tag of a tagged null.
 //
 // A null reads in any other target of a node type as it reads in a struct
-// or in a pointer to one. The [Node] at a path below the root does not hold
-// an anchor on its value, and neither does the value that the callback of an
-// UnmarshalYAML method reads. So a pointer to an [ast.AnchorNode] does not
-// get that anchor from a decode of the Node or from the callback.
+// or in a pointer to one. Under a `!!null` tag, a scalar with text is not a
+// null for a node type or a pointer to one. So an [ast.StringNode] gets the
+// scalar of `!!null x`, and an [ast.NullNode] fails there.
+//
+// The [Node] at a path below the root does not hold an anchor on its value,
+// and neither does the value that the callback of an UnmarshalYAML method
+// reads. So a pointer to an [ast.AnchorNode] does not get that anchor from a
+// decode of the Node or from the callback.
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A
