@@ -19927,6 +19927,293 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAliasOfNameWithBlank(t *testing.T) {
+	t.Parallel()
+
+	// Each "~" of a source takes the place of the blanks after the name of
+	// an anchor. The text is the same as without those blanks, so the
+	// collection starts on the line after a colon.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"mapping": {
+			src:  "a: &x~\n  k: 1\nv:\n  c: *x\n",
+			want: "c:\n  k: 1\n",
+		},
+		"mapping with more than one entry": {
+			src:  "a: &x~\n  k:\n    m: 1\n  l: 2\nv:\n  c: *x\n  d: 3\n",
+			want: "c:\n  k:\n    m: 1\n  l: 2\nd: 3",
+		},
+		"sequence": {
+			src:  "a: &x~\n  - 1\n  - 2\nv:\n  c: *x\n",
+			want: "c:\n  - 1\n  - 2\n",
+		},
+		"sequence at the column of its key": {
+			src:  "a: &x~\n- 1\n- 2\nv:\n  c: *x\n",
+			want: "c:\n - 1\n - 2\n",
+		},
+		"alias in a sequence entry": {
+			src:  "a: &x~\n  k: 1\n  l: 2\nv:\n  - *x\n  - 2\n",
+			want: "-\n  k: 1\n  l: 2\n- 2",
+		},
+		"alias on the line below its key": {
+			src:  "a: &x~\n  k: 1\n  l: 2\nv:\n  c:\n    *x\n",
+			want: "c:\n    k: 1\n    l: 2\n",
+		},
+		"alias under a tag": {
+			src:  "a: &x~\n  k: 1\n  l: 2\nv: !t *x\n",
+			want: "k: 1\nl: 2\n",
+		},
+		"alias of a tagged alias": {
+			src:  "a: &x~\n  k: 1\nb: &y !t *x\nv:\n  c: *y\n",
+			want: "c:\n   k: 1\n",
+		},
+		"alias inside the anchor of an alias": {
+			src:  "a: &x~\n  k: 1\nb: &y~\n  s: *x\nv:\n  c: *y\n",
+			want: "c:\n  s:\n    k: 1\n",
+		},
+		"anchor in a sequence entry": {
+			src:  "a:\n  - &x~\n    k: 1\nv:\n  c: *x\n",
+			want: "c:\n    k: 1\n",
+		},
+		"anchor on the line below its key": {
+			src:  "a:\n  &x~\n  k: 1\nv:\n  c: *x\n",
+			want: "c:\n  k: 1\n",
+		},
+		"tag on the line below the name": {
+			src:  "a: &x~\n  !t\n  k: 1\nv:\n  c: *x\n",
+			want: "c:\n  !t\n  k: 1\n",
+		},
+		"properties on the first key": {
+			src:  "a: &x~\n  &q !!str k: 1\nv:\n  c: *x\n",
+			want: "c:\n  &q !!str k: 1\n",
+		},
+		"explicit key": {
+			src:  "a: &x~\n  ? k\n  : 1\nv:\n  c: *x\n",
+			want: "c:\n  ? k\n  : 1\n",
+		},
+		"empty line below the name": {
+			src:  "a: &x~\n\n  k: 1\nv:\n  c: *x\n",
+			want: "c:\n\n  k: 1\n",
+		},
+		"comment line below the name": {
+			src:  "a: &x~\n  # d\n  k: 1\nv:\n  c: *x\n",
+			want: "c:\n  # d\n  k: 1\n",
+		},
+		"line comment of the alias": {
+			src:  "a: &x~\n  k: 1\nv:\n  c: *x # d\n",
+			want: "c: # d\n  k: 1\n",
+		},
+		"line comment and a flow collection as the last value": {
+			src:  "a: &x~\n  k: [1, 2]\nv:\n  - *x # d\n  - 2\n",
+			want: "- # d\n  k: [1, 2]\n- 2",
+		},
+		"line comment and a flow collection as the last item": {
+			src:  "a: &x~\n  - 1\n  - {m: 1}\nv:\n  - *x # d\n  - 2\n",
+			want: "- # d\n  - 1\n  - {m: 1}\n- 2",
+		},
+		"line comment and a quoted scalar as the last value": {
+			src:  "a: &x~\n  k: \"q\"\nv:\n  c: *x # d\n  d: 3\n",
+			want: "c: # d\n  k: \"q\"\nd: 3",
+		},
+		"line comment and an empty last value": {
+			src:  "a: &x~\n  k:\nv:\n  c: *x # d\n  d: 3\n",
+			want: "c: # d\n  k: null\nd: 3",
+		},
+		"line comment and an empty last item": {
+			src:  "a: &x~\n  - 1\n  -\nv:\n  - *x # d\n  - 3\n",
+			want: "- # d\n  - 1\n  - null\n- 3",
+		},
+		"tab on a line below the name": {
+			src:  "a: &x~\n\t\n  k: 1\nv:\n  c: *x\n",
+			want: "c:\n\n  k: 1\n",
+		},
+		"tab on a line below the name and alias in a sequence entry": {
+			src:  "a: &x~\n\t\n  k: 1\nv:\n  - *x\n",
+			want: "-\n\n  k: 1\n",
+		},
+		"carriage returns": {
+			src:  "a: &x~\r\n  k: 1\r\nv:\r\n  c: *x\r\n",
+			want: "c:\n  k: 1\n",
+		},
+	}
+
+	blanks := map[string]string{
+		"no blank":   "",
+		"space":      " ",
+		"two spaces": "  ",
+		"tab":        "\t",
+		"space, tab": " \t",
+	}
+
+	for name, tc := range tcs {
+		for blank, text := range blanks {
+			t.Run(name+"/"+blank, func(t *testing.T) {
+				t.Parallel()
+
+				src := []byte(strings.ReplaceAll(tc.src, "~", text))
+
+				var want struct{ V any }
+
+				require.NoError(t, yaml.Unmarshal(src, &want))
+
+				var got struct{ V bytesValue }
+
+				// With CommentToMap, the text keeps the comments.
+				opt := yaml.CommentToMap(yaml.CommentMap{})
+				require.NoError(t, yaml.UnmarshalWithOptions(src, &got, opt))
+				assert.Equal(t, tc.want, got.V.s)
+
+				var reread, stock any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+				assert.Equal(t, want.V, reread)
+				require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+				assert.Equal(t, want.V, stock)
+			})
+		}
+	}
+}
+
+func TestUnmarshalerBytesAliasOfNameWithBlankLoneCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	// A lone carriage return ends each line. The name of the anchor holds
+	// the one after it, and the text indents the collection below it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"alias in a sequence entry": {
+			src:  "a: &x \r  k: 1\rv:\r  - *x\r  - 2\r",
+			want: "-\n  k: 1\n- 2",
+		},
+		"alias on the line below its key": {
+			src:  "a: &x \r  k: 1\rv:\r  c:\r    *x\r  d: 3\r",
+			want: "c:\n    k: 1\nd: 3",
+		},
+		"mapping with more than one entry": {
+			src:  "a: &x \r  k: 1\r  l: 2\rv:\r  c: *x\r  d: 3\r",
+			want: "c:\n  k: 1\n  l: 2\nd: 3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
+	t.Parallel()
+
+	// The block scalar of the anchor ends its document without a line
+	// break. The text of an alias with a line comment then ends without
+	// one too, because the scalar reads an added one as content. A scalar
+	// with strip chomping drops the line break, so the text can hold it.
+	// The rows with an entry after the alias end the anchor with strip
+	// chomping or a flow collection. No row has such an entry after a
+	// scalar that keeps the line break, and no row ends the anchor with an
+	// alias of a scalar that lacks its line break.
+	tcs := map[string]struct {
+		ref  string
+		src  string
+		want string
+	}{
+		"block scalar": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  c: *x # d\n",
+			want: "c: | # d\n  t",
+		},
+		"keep chomping": {
+			ref:  "a: &x |+\n  t",
+			src:  "v:\n  c: *x # d\n",
+			want: "c: |+ # d\n  t",
+		},
+		"value outside the text": {
+			ref:  "a: &x >\n  t",
+			src:  "v:\n  c: *x # d\nw: 1\n",
+			want: "c: > # d\n  t",
+		},
+		"last value of a mapping": {
+			ref:  "a: &x\n  k: |\n    t",
+			src:  "v:\n  - *x # d\n",
+			want: "- # d\n  k: |\n    t",
+		},
+		"last item of a sequence": {
+			ref:  "a: &x\n  - 1\n  - !!str |\n    t",
+			src:  "v:\n  - *x # d\n",
+			want: "- # d\n  - 1\n  - !!str |\n    t",
+		},
+		"alias of a scalar that ends its line": {
+			ref:  "z: &z |\n  t\na: &x\n  k: *z",
+			src:  "v:\n  - *x # d\n",
+			want: "- # d\n  k: |\n    t\n",
+		},
+		"strip chomping before an entry": {
+			ref:  "a: &x |-\n  t",
+			src:  "v:\n  c: *x # d\n  d: 3\n",
+			want: "c: |- # d\n  t\nd: 3",
+		},
+		"strip chomping before a comment": {
+			ref:  "a: &x |-\n  t",
+			src:  "v:\n  - *x # d\n  # f\n",
+			want: "- |- # d\n  t\n# f\n",
+		},
+		"flow collection as the last value": {
+			ref:  "a: &x\n  k: [1]",
+			src:  "v:\n  - *x # d\n  - 2\n",
+			want: "- # d\n  k: [1]\n- 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			refs := func() yaml.DecodeOption {
+				return yaml.ReferenceReaders(strings.NewReader(tc.ref))
+			}
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &want, refs()))
+
+			var got struct{ V bytesValue }
+
+			// With CommentToMap, the text keeps the comments.
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, refs(), opt))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalLocalTagOnScalar(t *testing.T) {
 	t.Parallel()
 

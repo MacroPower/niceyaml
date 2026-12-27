@@ -3126,7 +3126,7 @@
  				// string.
  				formatted = f.formatFlow(node)
  			} else {
-@@ -4683,7 +6348,15 @@
+@@ -4683,7 +6348,24 @@
  				for _, cm := range lead {
  					formatted += f.formatComment(cm)
  				}
@@ -3140,9 +3140,49 @@
 +				} else {
 +					formatted += f.formatNode(node)
 +				}
++				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
++					// niceyaml: both readers refuse a block collection on
++					// the line of a colon, as in "c: k: 1". The scanner
++					// gives the line break before the collection to the
++					// name of the anchor when a blank follows the name, as
++					// in "a: &x \n  k: 1". The alias leaves out the name,
++					// so it writes that line break itself.
++					formatted = nameBreaks(node) + formatted
++				}
  				f.existsComment = exists
  			}
  			f.aliases--
+@@ -4774,6 +6744,30 @@
+ 	return f.origin(n.Start) + f.formatNode(n.Value)
+ }
+ 
++// nameBreaks returns the line breaks that the scanner gives to the name of
++// the anchor of node, as in "&x \n  k: 1". It leaves out the blanks around
++// them, because go-yaml refuses a line of only a tab before a block
++// collection, as in "&x\n\t\n  k: 1". Each "\r\n" and each lone "\r" comes
++// back as "\n", because the alias indents only text that holds a "\n". It
++// returns "" when the name does not end its line, or when the first token
++// after the name holds the line break, as in "&x\n  k: 1".
++func nameBreaks(node ast.Node) string {
++	first := getFirstToken(node)
++	if first == nil {
++		return ""
++	}
++	name := first.Prev
++	for name != nil && name.Type == token.CommentType {
++		name = name.Prev
++	}
++	if name == nil || !isAnchorName(name) {
++		return ""
++	}
++	text := strings.TrimRight(name.Origin, " \t\r\n")
++	breaks := strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
++	return normalizeNewLineChars(breaks)
++}
++
+ // placeAliasComment returns text, the text of the anchor of an alias, with
+ // comment, the line comment of the alias, on the line where the alias sits
+ // in the document. After a block scalar header, a dash, or a colon, the
 @@ -4945,9 +6618,11 @@
  }
  

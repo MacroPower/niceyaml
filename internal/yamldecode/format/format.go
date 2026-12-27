@@ -8487,6 +8487,15 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				} else {
 					formatted += f.formatNode(node)
 				}
+				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
+					// niceyaml: both readers refuse a block collection on
+					// the line of a colon, as in "c: k: 1". The scanner
+					// gives the line break before the collection to the
+					// name of the anchor when a blank follows the name, as
+					// in "a: &x \n  k: 1". The alias leaves out the name,
+					// so it writes that line break itself.
+					formatted = nameBreaks(node) + formatted
+				}
 				f.existsComment = exists
 			}
 			f.aliases--
@@ -8567,10 +8576,34 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 			if comment == "" {
 				return head + formatted
 			}
-			return head + placeAliasComment(formatted, comment, brk, node)
+			return head + f.placeAliasComment(formatted, comment, brk, node)
 		}
 	}
 	return f.origin(n.Start) + f.formatNode(n.Value)
+}
+
+// nameBreaks returns the line breaks that the scanner gives to the name of
+// the anchor of node, as in "&x \n  k: 1". It leaves out the blanks around
+// them, because go-yaml refuses a line of only a tab before a block
+// collection, as in "&x\n\t\n  k: 1". Each "\r\n" and each lone "\r" comes
+// back as "\n", because the alias indents only text that holds a "\n". It
+// returns "" when the name does not end its line, or when the first token
+// after the name holds the line break, as in "&x\n  k: 1".
+func nameBreaks(node ast.Node) string {
+	first := getFirstToken(node)
+	if first == nil {
+		return ""
+	}
+	name := first.Prev
+	for name != nil && name.Type == token.CommentType {
+		name = name.Prev
+	}
+	if name == nil || !isAnchorName(name) {
+		return ""
+	}
+	text := strings.TrimRight(name.Origin, " \t\r\n")
+	breaks := strings.NewReplacer(" ", "", "\t", "").Replace(name.Origin[len(text):])
+	return normalizeNewLineChars(breaks)
 }
 
 // placeAliasComment returns text, the text of the anchor of an alias, with
@@ -8579,13 +8612,20 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 // lines of a block scalar or a block collection would read the comment as
 // content, so comment follows the header, the tag, or the start of text
 // there, on the first line of text. Otherwise comment follows the last line
-// of text. When text does not end its line, brk, the line break of the
-// comment, follows the comment.
-func placeAliasComment(text, comment, brk string, node ast.Node) string {
+// of text. When text does not end its line, placeAliasComment adds brk, the
+// line break of the comment, at its end. A block scalar at the end of a
+// reference document can lack its line break, and it reads brk as content
+// unless its header strips the last line break. So placeAliasComment leaves
+// brk out after such a scalar when no entry of a block collection follows.
+func (f *Formatter) placeAliasComment(text, comment, brk string, node ast.Node) string {
 	if blockCollection(node) || isLiteral(node) {
 		start := len(text) - len(strings.TrimLeft(text, " \t"))
 		if i := strings.IndexAny(text[start:], "\r\n"); i >= 0 {
-			return text[:start+i] + comment + text[start+i:]
+			text = text[:start+i] + comment + text[start+i:]
+			if !endsWithLineBreak(text) && (f.following > 0 || !f.endsInBlockScalar(node)) {
+				text += brk
+			}
+			return text
 		}
 	}
 	body := strings.TrimRight(text, "\r\n")
@@ -8593,6 +8633,45 @@ func placeAliasComment(text, comment, brk string, node ast.Node) string {
 		return text + comment + brk
 	}
 	return body + comment + text[len(body):]
+}
+
+// endsInBlockScalar reports whether n is a block scalar that reads a line
+// break after its last line as content, or a block collection whose last
+// value is one. A header with "-", as in "|-", strips that line break.
+// endsInBlockScalar looks through anchors, tags, and aliases.
+func (f *Formatter) endsInBlockScalar(n ast.Node) bool {
+	seen := map[string]bool{}
+	for {
+		switch nn := n.(type) {
+		case *ast.TagNode:
+			n = nn.Value
+		case *ast.AnchorNode:
+			n = nn.Value
+		case *ast.MappingValueNode:
+			n = nn.Value
+		case *ast.MappingNode:
+			if nn.IsFlowStyle || len(nn.Values) == 0 {
+				return false
+			}
+			n = nn.Values[len(nn.Values)-1]
+		case *ast.SequenceNode:
+			if nn.IsFlowStyle || len(nn.Values) == 0 {
+				return false
+			}
+			n = nn.Values[len(nn.Values)-1]
+		case *ast.AliasNode:
+			key := f.aliasKey(nn)
+			if seen[key] {
+				return false
+			}
+			seen[key] = true
+			n = f.anchorNodeMap[key]
+		case *ast.LiteralNode:
+			return !strings.Contains(nn.Start.Value, "-")
+		default:
+			return false
+		}
+	}
 }
 
 // isLiteral reports whether n, past its anchors and tags, is a block
