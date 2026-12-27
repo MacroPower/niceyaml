@@ -130,7 +130,9 @@ func (d *document) newResolver() *paths.Resolver {
 // Receive instances from [Source.Documents], [Source.AllDocuments],
 // [Source.Document], [Node.At], [Node.Nodes], [Node.Document],
 // [SourceError.Node], or [SourceError.Document]. The zero Node is not a
-// valid Node.
+// valid Node. A decode does not fill a Node, so a value for a field of type
+// *Node fails the decode, as the Decoding section of the package
+// documentation describes.
 //
 // A nil Node does not belong to a document. Its readers return zero values
 // or false, and [Node.View] returns a view without lines. The readers are

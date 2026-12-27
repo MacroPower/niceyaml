@@ -105,9 +105,11 @@ var (
 	// [ErrDecodeTarget], [ErrNoWarnings], or [ErrExcessiveAliasing]. An
 	// error from [Unchecked] that an unmarshaler or a [CustomUnmarshaler]
 	// function returns matches only when the error inside it matches, such
-	// as a rejection of the decoder. An error that a [Validator], a
-	// [SelfValidator], a [SelfValidatorContext], or a function from
-	// [WithValueCheck] reports about the value it checks does not match.
+	// as a rejection of the decoder. The error for a target of type [Node]
+	// comes inside Unchecked and does not match. An error that a
+	// [Validator], a [SelfValidator], a [SelfValidatorContext], or a
+	// function from [WithValueCheck] reports about the value it checks does
+	// not match.
 	//
 	// Text the parser rejects matches [ErrSyntax] instead.
 	// [ErrUnknownField], [ErrWrongKind], and [ErrOverflow] label some of

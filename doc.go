@@ -995,6 +995,18 @@
 // reads. So a pointer to an [ast.AnchorNode] does not get that anchor from a
 // decode of the Node or from the callback.
 //
+// A decode does not fill a [Node]. A value of type Node, or a pointer to
+// one, thus fails the decode at the path of the value, unless Node has a
+// [CustomUnmarshaler]. The type is a mistake of the program, so the error
+// comes inside [Unchecked] and does not match [ErrDecode]. The decoder
+// writes the value out as text before it refuses the value, as it does for
+// a CustomUnmarshaler. So a value whose aliases pass a bound of the Limits
+// section fails with the error of that bound instead. A null without a tag
+// or an anchor sets a pointer to a Node to nil and leaves a Node that is
+// not a pointer as it is. A program that needs the Node of a value decodes
+// into a field of type [ast.Node], and [Node.PathOf] then gives the path
+// that [Node.At] takes.
+//
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A
 // node inside an anchor of a reference document from [WithReferences] is a
