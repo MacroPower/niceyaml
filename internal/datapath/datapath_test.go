@@ -1506,6 +1506,17 @@ func TestKeyOf(t *testing.T) {
 	})
 }
 
+// linked is a key that can hold a pointer.
+type linked struct {
+	P *int
+	N int
+}
+
+// timed is a key whose unexported field holds a pointer to a location.
+//
+//nolint:unused // The walk of a key reads the field through reflection.
+type timed struct{ at time.Time }
+
 func TestMapGroups(t *testing.T) {
 	t.Parallel()
 
@@ -1544,6 +1555,38 @@ func TestMapGroups(t *testing.T) {
 		"pointer keys name their type": {
 			value: map[*[]int]int{{1}: 1, {2}: 2},
 			want:  []string{"(*[]int):2:true"},
+		},
+		"keys that hold a pointer name their type": {
+			value: map[linked]int{{P: new(1)}: 1, {P: new(2)}: 2, {N: 3}: 3},
+			want:  []string{"(datapath_test.linked):2:true", "{<nil> 3}:1:false"},
+		},
+		"pointer to a struct that holds a pointer names the pointer type": {
+			value: map[*linked]int{{P: new(1)}: 1},
+			want:  []string{"(*datapath_test.linked):1:false"},
+		},
+		"struct that holds a pointer behind an interface names the struct type": {
+			value: map[any]int{linked{P: new(1)}: 1},
+			want:  []string{"(datapath_test.linked):1:false"},
+		},
+		"array of interfaces that hold a pointer names its type": {
+			value: map[[2]any]int{{1, new(1)}: 1, {1, nil}: 2},
+			want:  []string{"([2]interface {}):1:false", "[1 <nil>]:1:false"},
+		},
+		"channel keys name their type": {
+			value: map[chan int]int{make(chan int): 1, nil: 2},
+			want:  []string{"(chan int):1:false", "<nil>:1:false"},
+		},
+		"key with a String method prints through it": {
+			value: map[time.Time]int{time.Unix(0, 0).In(time.FixedZone("x", 3600)): 1},
+			want:  []string{"1970-01-01 01:00:00 +0100 x:1:false"},
+		},
+		"exported field with a String method prints through it": {
+			value: map[struct{ At time.Time }]int{{At: time.Unix(0, 0).In(time.FixedZone("x", 3600))}: 1},
+			want:  []string{"{1970-01-01 01:00:00 +0100 x}:1:false"},
+		},
+		"unexported field with a String method names the struct type": {
+			value: map[timed]int{{at: time.Unix(0, 0).In(time.FixedZone("x", 3600))}: 1},
+			want:  []string{"(datapath_test.timed):1:false"},
 		},
 	}
 

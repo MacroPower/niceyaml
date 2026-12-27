@@ -987,8 +987,12 @@ type mapEntry struct {
 // through gives its type in parentheses instead, such as (*[]interface
 // {}). So does such a key behind an interface. Formatting such a key
 // prints either a value that might refer back to itself or an address that
-// changes from run to run. Several such keys of one type then share a
-// segment.
+// changes from run to run.
+//
+// A key that prints such an address in one of its parts gives its own type
+// the same way. An example is a key of a go-yaml node type at a sequence,
+// such as (*ast.TagNode) at !!seq [5]. Several keys that give one type
+// share a segment.
 //
 // The names cannot distinguish several keys that KeyOf gives one value,
 // such as several NaN keys, several time keys of one instant and zone, or
@@ -1068,12 +1072,12 @@ func mapKey(key reflect.Value, names map[any]string) string {
 		}
 	}
 
-	key = pointee(key)
-	if key.Kind() == reflect.String {
-		return key.String()
+	held := pointee(key)
+	if held.Kind() == reflect.String {
+		return held.String()
 	}
 
-	v := key
+	v := held
 	if v.Kind() == reflect.Interface && !v.IsNil() {
 		v = v.Elem()
 	}
@@ -1082,7 +1086,51 @@ func mapKey(key reflect.Value, names map[any]string) string {
 		return "(" + v.Type().String() + ")"
 	}
 
-	return fmt.Sprint(key.Interface())
+	if printsAddress(v) {
+		return "(" + keyTypeName(key) + ")"
+	}
+
+	return fmt.Sprint(held.Interface())
+}
+
+// printsAddress reports whether [fmt.Sprint] prints a memory address for v,
+// a value that can key a map, or for a part of v. The fmt package prints
+// the address of each non-nil pointer and channel. It formats a value with
+// a formatting method through that method instead, except in an unexported
+// field, where it cannot call the method.
+func printsAddress(v reflect.Value) bool {
+	if v.IsValid() && v.CanInterface() {
+		switch v.Interface().(type) {
+		case fmt.Formatter, fmt.Stringer, error:
+			return false
+		}
+	}
+
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Chan, reflect.UnsafePointer:
+		return !v.IsNil()
+
+	case reflect.Interface:
+		return printsAddress(v.Elem())
+
+	case reflect.Struct:
+		for _, field := range v.Fields() {
+			if printsAddress(field) {
+				return true
+			}
+		}
+
+	case reflect.Array:
+		for i := range v.Len() {
+			if printsAddress(v.Index(i)) {
+				return true
+			}
+		}
+
+	default:
+	}
+
+	return false
 }
 
 // keyTypeName returns the name of the type a map key holds: the dynamic

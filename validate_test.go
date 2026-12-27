@@ -2741,6 +2741,73 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		}
 	})
 
+	t.Run("a node key at a collection reports its type", func(t *testing.T) {
+		t.Parallel()
+
+		// No path selects a collection key, so the type stands for it. The
+		// text holds no address from inside the node.
+		tcs := map[string]struct {
+			target any
+			input  string
+			want   string
+		}{
+			"pointer to a tag at a sequence": {
+				input:  "? !!seq [5]\n: {price: -1}\n",
+				target: new(map[*ast.TagNode]item),
+				want:   "1:10: $.'(*ast.TagNode)'.price: negative price",
+			},
+			"tag at a sequence": {
+				input:  "? !!seq [5]\n: {price: -1}\n",
+				target: new(map[ast.TagNode]item),
+				want:   "1:10: $.'(ast.TagNode)'.price: negative price",
+			},
+			"tag at a sequence in an interface": {
+				input:  "? !!seq [5]\n: {price: -1}\n",
+				target: new(map[ast.Node]item),
+				want:   "1:10: $.'(*ast.TagNode)'.price: negative price",
+			},
+			"pointer to a tag at a mapping": {
+				input:  "? !!map {a: 5}\n: {price: -1}\n",
+				target: new(map[*ast.TagNode]item),
+				want:   "1:10: $.'(*ast.TagNode)'.price: negative price",
+			},
+			"pointer to a tag above an anchor": {
+				input:  "? !!seq &a [5]\n: {price: -1}\n",
+				target: new(map[*ast.TagNode]item),
+				want:   "1:13: $.'(*ast.TagNode)'.price: negative price",
+			},
+			"pointer to a tag below an anchor": {
+				input:  "? &a !!seq [5]\n: {price: -1}\n",
+				target: new(map[*ast.TagNode]item),
+				want:   "1:13: $.'(*ast.TagNode)'.price: negative price",
+			},
+			"pointer to an anchor at a sequence": {
+				input:  "? &a [5]\n: {price: -1}\n",
+				target: new(map[*ast.AnchorNode]item),
+				want:   "1:7: $.'(*ast.AnchorNode)'.price: negative price",
+			},
+			"anchor at a sequence": {
+				input:  "? &a [5]\n: {price: -1}\n",
+				target: new(map[ast.AnchorNode]item),
+				want:   "1:7: $.'(ast.AnchorNode)'.price: negative price",
+			},
+			"pointer to a sequence": {
+				input:  "? &a [5]\n: {price: -1}\n",
+				target: new(map[*ast.SequenceNode]item),
+				want:   "1:7: $.'(*ast.SequenceNode)'.price: negative price",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target)
+				require.EqualError(t, err, tc.want)
+			})
+		}
+	})
+
 	t.Run("time keys of one instant and zone report no position", func(t *testing.T) {
 		t.Parallel()
 
