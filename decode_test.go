@@ -50735,11 +50735,11 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 		},
 		"map tag that a tag directive drops before a compact mapping": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> a: 1\n",
-			want:  "%TAG !! tag:x,2000:\n---\n<<:\n" + strings.Repeat(" ", 27) + "a: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n<<:\n  a: 1\n",
 		},
 		"anchor and a map tag that a tag directive drops before a compact mapping": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  ? <<\n  : &m !<tag:yaml.org,2002:map> a: 1\n",
-			want:  "%TAG !! tag:x,2000:\n---\n<<: &m\n" + strings.Repeat(" ", 30) + "a: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n<<: &m\n  a: 1\n",
 		},
 		"key in a sequence entry": {
 			input: "v:\n  - ? <<\n    : {a: 1}\n    b: 2\n",
@@ -51432,13 +51432,13 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 	// line up with the later keys. So a type that reads text gets such a key
 	// on the line after the tag of its mapping, at the column of the later
 	// keys. The parser refuses "!t\n!!map\na: 1", so the text leaves out the
-	// collection tag below a local tag. Go-yaml reads the text as the
+	// collection tag below a local tag. Under a %TAG directive of the "!!"
+	// handle, it leaves out the local tag too. Go-yaml reads the text as the
 	// document reads it too, with three exceptions. It refuses a flow
-	// collection as a key. Under a %TAG directive of the "!!" handle, it
-	// refuses a block mapping below a local tag. It also refuses a tagged
-	// block mapping that is itself an explicit key, or it reads that mapping
-	// as the value of a null key when the mapping starts with an explicit
-	// key.
+	// collection as a key. It also refuses a tagged block mapping that is
+	// itself an explicit key, or it reads that mapping as the value of a null
+	// key when the mapping starts with an explicit key. It also reads a plain
+	// "<<" right after a collection tag in block text as a merge key.
 	tcs := map[string]struct {
 		input          string
 		want           string
@@ -51591,7 +51591,7 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 		},
 		"map tag that the text leaves out": {
 			input: "%TAG !! tag:x,1:\n---\na: &x !s k\nv:\n  - &m !<tag:yaml.org,2002:map> *x : 1\n",
-			want:  "%TAG !! tag:x,1:\n---\n- &m !s k: 1\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m\n  !s k: 1\n",
 		},
 		"map tag that the text leaves out before a second key": {
 			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> a :\n                           b: 2\n",
@@ -51626,14 +51626,114 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 			want:  "%TAG !! tag:x,1:\n---\n- &m\n                              \"<<\": {z: 1}\n                              b: 2\n",
 		},
 		"map tag that the text leaves out below a local tag": {
-			input:         "%TAG !! tag:x,1:\n---\nv:\n  - !t\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
-			want:          "%TAG !! tag:x,1:\n---\n- !t\n                           a :\n                           b: 2\n",
-			goYAMLRefuses: true,
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !t\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n                           a :\n                           b: 2\n",
 		},
 		"map tag that the text leaves out below a local tag and an anchor": {
-			input:         "%TAG !! tag:x,1:\n---\nv:\n  - !t &m\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
-			want:          "%TAG !! tag:x,1:\n---\n- &m !t\n                           a :\n                           b: 2\n",
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !t &m\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m\n                           a :\n                           b: 2\n",
+		},
+		"map tag that the text leaves out with an anchor below a local tag": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !t\n    &p !<tag:yaml.org,2002:map> a: 1\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n  &p\n  a: 1\n",
+		},
+		"map tag that the text leaves out with an anchor below a local tag before a string merge key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !t\n    &p !<tag:yaml.org,2002:map> <<: {z: 1}\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n  &p\n  \"<<\": {z: 1}\n",
+		},
+		"map tag that the text leaves out before the only string merge key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> <<: {z: 1}\n",
+			want:  "%TAG !! tag:x,1:\n---\n\"<<\": {z: 1}\n",
+		},
+		"map tag that the text leaves out before the only string merge key with an integer value": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> <<: 1\n",
+			want:  "%TAG !! tag:x,1:\n---\n\"<<\": 1\n",
+		},
+		"map tag that the text leaves out before the only string merge key under an anchor": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> &k <<: {z: 1}\n",
+			want:  "%TAG !! tag:x,1:\n---\n&k \"<<\": {z: 1}\n",
+		},
+		"map tag that the text leaves out before the only string merge key with an alias value": {
+			input: "%TAG !! tag:x,1:\n---\na: &a {z: 1}\nv:\n  !<tag:yaml.org,2002:map> <<: *a\n",
+			want:  "%TAG !! tag:x,1:\n---\n\"<<\": {z: 1}",
+		},
+		"map tag that the text leaves out before the only string merge key after an anchor": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - &m !<tag:yaml.org,2002:map> <<: {z: 1}\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m\n  \"<<\": {z: 1}\n",
+		},
+		"set tag that the text leaves out before the only string merge key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !<tag:yaml.org,2002:set> <<:\n  - 3\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n  \"<<\":\n- 3\n",
+		},
+		"map tag that the text leaves out before the only string merge key in a merged mapping": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> <<: {z: 1}\n",
+			want:  "%TAG !! tag:x,1:\n---\n<<:\n  \"<<\": {z: 1}\n",
+		},
+		"map tag that the text leaves out before the only key after another key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  a: !<tag:yaml.org,2002:map> b: 1\n",
+			want:  "%TAG !! tag:x,1:\n---\na:\n   b: 1\n",
+		},
+		"map tag that the text leaves out before the only key with a flow sequence after another key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  a: !<tag:yaml.org,2002:map> b: [1,\n      2]\n",
+			want:  "%TAG !! tag:x,1:\n---\na:\n   b: [1,\n    2]\n",
+		},
+		"map tag that the text leaves out before the only key with an alias of a sequence after another key": {
+			input:         "%TAG !! tag:x,1:\n---\nx: &x [k]\nv:\n  a: !<tag:yaml.org,2002:map> *x : 1\n",
+			want:          "%TAG !! tag:x,1:\n---\na:\n   [k]: 1\n",
 			goYAMLRefuses: true,
+		},
+		"map tag that the text leaves out before the only key with an anchor after an anchor": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - &m !<tag:yaml.org,2002:map> &k b: 1\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m\n  &k b: 1\n",
+		},
+		"map tag that the text leaves out before the only key after two blanks and before a plain scalar on two lines": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !<tag:yaml.org,2002:map>  a: x\n     y\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n  a: x\n   y\n",
+		},
+		"map tag that the text leaves out before the only key after three blanks and before a quoted scalar on two lines": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !<tag:yaml.org,2002:map>   a: 'x\n     y'\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n  a: 'x\n   y'\n",
+		},
+		"map tag that the text leaves out before a string merge key in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\nv: [!<tag:yaml.org,2002:map> <<: {z: 1}]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[ {\"<<\": {z: 1}}]\n",
+		},
+		"map tag that the text leaves out before a string merge key with an integer value in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\nv: [!<tag:yaml.org,2002:map> <<: 1]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[ {\"<<\": 1}]\n",
+		},
+		"map tag that the text leaves out after an anchor before a string merge key in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\nv: [&p !<tag:yaml.org,2002:map> <<: {z: 1}]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[&p {\"<<\": {z: 1}}]\n",
+		},
+		"map tag that the text leaves out before a string merge key that an alias writes in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\ny: &y\n  !<tag:yaml.org,2002:map> <<: {z: 1}\nv: [*y]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[{\"<<\": {z: 1}}]\n",
+		},
+		"map tag that the text leaves out before a string merge key below an anchor that an alias writes in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\nx: &x\n  - &y !<tag:yaml.org,2002:map> <<: {z: 1}\nv: [*x]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[[&y {\"<<\": {z: 1}}]]\n",
+		},
+		"map tag before a merge key in braces in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\nv: [!<tag:yaml.org,2002:map> {<<: {z: 1}}]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[ {<<: {z: 1}}]\n",
+		},
+		"string merge key in a flow sequence": {
+			input: "v: [!<tag:yaml.org,2002:map> <<: {z: 1}]\n",
+			want:  "[!!map {\"<<\": {z: 1}}]\n",
+		},
+		"string merge key with an integer value in a flow sequence": {
+			input: "v: [!!map <<: 1]\n",
+			want:  "[!!map {\"<<\": 1}]\n",
+		},
+		"string merge key that an alias writes in a flow sequence": {
+			input: "y: &y\n  !!map <<: {z: 1}\nv: [*y]\n",
+			want:  "[!!map {\"<<\": {z: 1}}]\n",
+		},
+		"string merge key that an alias writes in a flow sequence and in a block mapping": {
+			input:          "y: &y\n  !!map <<: {z: 1}\nv:\n  a: [*y]\n  b: *y\n",
+			want:           "a: [!!map {\"<<\": {z: 1}}]\nb:\n  !!map <<: {z: 1}",
+			goYAMLMisreads: true,
 		},
 		"second key after a key without a tag or a value": {
 			input: "v:\n  !!map a :\n        b: 2\n",

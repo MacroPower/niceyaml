@@ -1795,7 +1795,7 @@
  		// The line comment of a tag holds the line break after the tag.
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
-@@ -3738,9 +4705,960 @@
+@@ -3738,9 +4710,972 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -2700,19 +2700,31 @@
 +// directiveDropsTag reports whether the text leaves out n, the tag of a
 +// collection or of a block scalar, as directiveUntagged describes. For a
 +// collection, that holds when the %TAG lines of the text declare the "!!"
-+// handle and n is not a tag of the core string type. It also holds for n, the tag of a block scalar
-+// in block text, when textTag reports n. niceyaml: go-yaml reads
-+// the indicator of a block scalar after a tag as the string of the tag
-+// there. So under "%TAG !! tag:x,2000:" it reads "c: !t |\n  x" as
-+// {c: "|"}, and it refuses "c: !!u |\n  x". It reads "c: |\n  x" as
-+// {c: "x\n"}, as the decoder reads either text. Inside a flow
-+// collection and on the key of an alias, the text writes the block
-+// scalar double-quoted, and go-yaml reads it after the tag.
++// handle and n is not a tag of the core string type. A collection can have
++// two tags, as in "!t\n  !!u a: 1". The text leaves out the outer tag only
++// together with the inner one, because the outer tag alone would stand
++// before the collection too.
++//
++// It also holds for n, the tag of a block scalar in block text, when
++// textTag reports n. niceyaml: go-yaml reads the indicator of a block
++// scalar after a tag as the string of the tag there. So under
++// "%TAG !! tag:x,2000:" it reads "c: !t |\n  x" as {c: "|"}, and it
++// refuses "c: !!u |\n  x". It reads "c: |\n  x" as {c: "x\n"}, as the
++// decoder reads either text. Inside a flow collection and on the key of an
++// alias, the text writes the block scalar double-quoted, and go-yaml reads
++// it after the tag.
 +func (f *Formatter) directiveDropsTag(n *ast.TagNode) bool {
 +	if !f.secondaryHandle {
 +		return false
 +	}
-+	if collectionNode(n.Value) {
++	value := n.Value
++	if anchor, ok := value.(*ast.AnchorNode); ok {
++		value = anchor.Value
++	}
++	if inner, ok := value.(*ast.TagNode); ok && collectionNode(inner.Value) && f.directiveDropsTag(inner) {
++		value = inner.Value
++	}
++	if collectionNode(value) {
 +		return !stringTag(n) || customStringTag(n)
 +	}
 +	return f.flow == 0 && textTag(n) && blockScalarNode(n.Value)
@@ -2793,7 +2805,7 @@
  	}
  	return joinTag(tag+comment, head+body)
  }
-@@ -3769,11 +5663,19 @@
+@@ -3798,11 +5738,19 @@
  // between the tag and the scalar, the comment must end the line of the
  // anchor, which takes the place of the tag. An implicit key sits on one
  // line, and a parse without comments writes none, so neither lifts a tag.
@@ -2802,15 +2814,15 @@
  func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 -	if !f.existsComment || f.implicitKey > 0 {
 +	if f.implicitKey > 0 {
-+		return false
-+	}
+ 		return false
+ 	}
+-	scalar := localScalar(n)
 +	if f.directiveScalar(n) != nil {
 +		return true
 +	}
 +	if !f.existsComment {
- 		return false
- 	}
--	scalar := localScalar(n)
++		return false
++	}
 +	scalar := f.localScalar(n)
  	if scalar == nil {
  		return false

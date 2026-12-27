@@ -3026,16 +3026,19 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 // collectionTagBeforeKey reports whether n, a collection tag of a block
 // mapping, ends right before the first key of the mapping on its line, as
 // keyOnTagLine reports, and the text needs that key on the next line. That
-// holds in three cases:
+// holds in these cases:
 //
+//   - The text leaves out n, as directiveDropsTag reports. The key then
+//     shares a line with whatever stands before n. The parser refuses that
+//     line after another key, as in "a: b: 1", and after an anchor when the
+//     key has an anchor too, as in "- &m &k b: 1".
 //   - The value of the key is a block scalar, as keyAfterCollectionTag
 //     describes.
 //   - The mapping has a later pair. The later keys line up with the first
 //     key in the document, and the text keeps their column. The column of a
 //     key after n can change, because the first line of the text loses its
-//     indent, and a verbatim n takes its short form. The text can also leave
-//     out n, as directiveUntagged describes. A second key then nests under
-//     the first key, or the parser refuses it, as in
+//     indent, and a verbatim n takes its short form. A second key then nests
+//     under the first key, or the parser refuses it, as in
 //     "!!map a : {}\n        b: 2". Go-yaml misreads the second key also
 //     when the two keys line up.
 //   - The mapping is the value of a key that afterShiftedKey reports.
@@ -3047,23 +3050,27 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 // It also returns the plain "<<" of that key when plainMergeKey reports
 // the key, as in "!!map <<: |", and nil otherwise. The scanner reads a
 // "<<" right after a tag as a string. Go-yaml and the decoder read the
-// "<<" at the start of the next line as a merge key. So the callers put
-// the scalar into mergeKey while they write the mapping, and flowPlain
-// quotes it, as in "!!map\n  \"<<\": |".
+// "<<" at the start of the next line as a merge key, also when the text
+// leaves out n and the "<<" starts the text. So the callers put the scalar
+// into mergeKey while they write the mapping, and flowPlain quotes it, as
+// in "!!map\n  \"<<\": |".
 func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *ast.StringNode, ok bool) {
 	pair, column, ok := f.keyOnTagLine(n)
-	if !ok || !hasLaterPair(n.Value) && !f.afterShiftedKey(n) && !f.blockScalarValue(pair.Value) {
+	if !ok || !f.directiveDropsTag(n) && !hasLaterPair(n.Value) && !f.afterShiftedKey(n) && !f.blockScalarValue(pair.Value) {
 		return 0, nil, false
 	}
-	if plainMergeKey(pair.Key) {
-		var key ast.Node = pair.Key
-		if anchor, isAnchor := key.(*ast.AnchorNode); isAnchor {
-			key = anchor.Value
-		}
-		merge, _ = key.(*ast.StringNode)
-	}
 	f.movedPair, f.movedColumn = pair, column
-	return column, merge, true
+	return column, mergeKeyScalar(pair.Key), true
+}
+
+// mergeKeyScalar returns the plain "<<" of key when plainMergeKey reports
+// key, and nil otherwise.
+func mergeKeyScalar(key ast.MapKeyNode) *ast.StringNode {
+	if !plainMergeKey(key) {
+		return nil
+	}
+	s, _ := nodeUnderProps(key).(*ast.StringNode)
+	return s
 }
 
 // afterShiftedKey reports whether n, a collection tag, starts the value of a
@@ -3094,27 +3101,13 @@ func (f *Formatter) afterShiftedKey(n *ast.TagNode) bool {
 // second key. In a mapping with one pair, it takes the column that
 // keyAfterTag returns.
 //
-// The Next link of n finds the key, because the Prev link of the key does
-// not always name n. For a mapping under a `?` without a colon, as in
-// "? !!map a: 1", the parser puts the null value of the `?` into that Prev
-// link.
+// It reports false in flow text, where the key keeps the line of n.
 func (f *Formatter) keyOnTagLine(n *ast.TagNode) (*ast.MappingValueNode, int, bool) {
-	if f.flow > 0 || !collectionTag(n) {
+	if f.flow > 0 {
 		return nil, 0, false
 	}
-	var pair *ast.MappingValueNode
-	switch value := n.Value.(type) {
-	case *ast.MappingNode:
-		if value.IsFlowStyle || len(value.Values) == 0 {
-			return nil, 0, false
-		}
-		pair = value.Values[0]
-	case *ast.MappingValueNode:
-		pair = value
-	default:
-		return nil, 0, false
-	}
-	if tk := getFirstToken(pair.Key); tk == nil || n.Start.Next != tk {
+	pair := pairAfterTag(n)
+	if pair == nil {
 		return nil, 0, false
 	}
 	column, ok := keyAfterTag(pair, n.Start)
@@ -3124,6 +3117,57 @@ func (f *Formatter) keyOnTagLine(n *ast.TagNode) (*ast.MappingValueNode, int, bo
 		}
 	}
 	return pair, column, ok
+}
+
+// pairAfterTag returns the first pair of the mapping under n when n is a
+// collection tag of a block mapping and the first key of the mapping is the
+// token right after n. It returns nil otherwise.
+//
+// The Next link of n finds the key, because the Prev link of the key does
+// not always name n. For a mapping under a `?` without a colon, as in
+// "? !!map a: 1", the parser puts the null value of the `?` into that Prev
+// link.
+func pairAfterTag(n *ast.TagNode) *ast.MappingValueNode {
+	if !collectionTag(n) {
+		return nil
+	}
+	var pair *ast.MappingValueNode
+	switch value := n.Value.(type) {
+	case *ast.MappingNode:
+		if value.IsFlowStyle || len(value.Values) == 0 {
+			return nil
+		}
+		pair = value.Values[0]
+	case *ast.MappingValueNode:
+		pair = value
+	default:
+		return nil
+	}
+	if tk := getFirstToken(pair.Key); tk == nil || n.Start.Next != tk {
+		return nil
+	}
+	return pair
+}
+
+// flowMergeKey returns the plain "<<" that is the first key of the mapping
+// under n, a tag, when the formatter writes that mapping in flow text and
+// pairAfterTag reports the key. It returns nil otherwise.
+//
+// The scanner reads a "<<" right after a collection tag as a string, as in
+// "[!!map <<: {z: 1}]". In flow text, the mapping gets braces, as in
+// "[!!map {\"<<\": {z: 1}}]". Go-yaml and the decoder read a plain "<<"
+// after the "{" as a merge key, so quoteUnder puts the key into mergeKey
+// and the text quotes it. The same holds for a block mapping that an alias
+// writes into a flow collection.
+func (f *Formatter) flowMergeKey(n *ast.TagNode) *ast.StringNode {
+	if f.flow == 0 {
+		return nil
+	}
+	pair := pairAfterTag(n)
+	if pair == nil {
+		return nil
+	}
+	return mergeKeyScalar(pair.Key)
 }
 
 // hasLaterPair reports whether n is a mapping with a pair after its first.
@@ -3699,7 +3743,9 @@ func mergeKeyParts(text string) (comments, props []string, ok bool) {
 // ":\n  a: 1\n  b: 2", ": !!map a: 1" gives ": !!map\n        a: 1", and
 // ": !!str a: 1" gives ":\n  !!str a: 1". A tag that directiveDropsTag
 // reports has no text in value, so it does not count among the props
-// that stay after the colon. It returns value unchanged otherwise.
+// that stay after the colon. It returns value unchanged otherwise, also
+// when the collection already starts a line of its own in value, as
+// collectionTagBeforeKey describes.
 func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
 	if !compactBlockValue(n) {
 		return value
@@ -3730,7 +3776,10 @@ func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) str
 			return value
 		}
 		head += " " + text[:k]
-		text = strings.TrimLeft(text[k:], " \t\r\n")
+		text = strings.TrimLeft(text[k:], " \t")
+	}
+	if strings.HasPrefix(text, "\n") || strings.HasPrefix(text, "\r") {
+		return value
 	}
 	return head + lineBreak + strings.Repeat(" ", start.Position.Column-1) + text
 }
@@ -6413,14 +6462,18 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 }
 
 // quoteUnder makes origin write the scalar under n, a tag, double-quoted
-// when quotedScalar reports it. The returned function restores the scalar
-// that origin quoted before.
+// when quotedScalar reports it. It also puts the "<<" key that flowMergeKey
+// returns into mergeKey. The returned function restores both fields.
 func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
 	prev := f.quoted
 	if tk := quotedScalar(n); tk != nil {
 		f.quoted = tk
 	}
-	return func() { f.quoted = prev }
+	restore := f.quoteMergeKey(f.flowMergeKey(n))
+	return func() {
+		restore()
+		f.quoted = prev
+	}
 }
 
 // quotedScalar returns the token of the plain scalar under n, a tag, or
@@ -7638,9 +7691,10 @@ func nodeUnderProps(n ast.Node) ast.Node {
 // the text keeps its line count.
 //
 // niceyaml: without the tag, a key on the line of the tag moves left, but
-// the later keys of its mapping keep their column. So the key starts the
-// next line when collectionTagBeforeKey reports n, as in
-// "-\n    a:\n    b: 2" for a mapping with such a tag in a sequence.
+// the later keys of its mapping keep their column. The key can also follow
+// another key on its line, as in "a: b: 1", which the parser refuses. So
+// the key starts the next line when collectionTagBeforeKey reports n, as
+// in "-\n    a:\n    b: 2" for a mapping with such a tag in a sequence.
 //
 // niceyaml: an anchor after a "!!seq" or "!!omap" tag without content
 // holds the empty sequence of emptyBlockSequence, as in
@@ -7678,19 +7732,31 @@ func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, b
 // directiveDropsTag reports whether the text leaves out n, the tag of a
 // collection or of a block scalar, as directiveUntagged describes. For a
 // collection, that holds when the %TAG lines of the text declare the "!!"
-// handle and n is not a tag of the core string type. It also holds for n, the tag of a block scalar
-// in block text, when textTag reports n. niceyaml: go-yaml reads
-// the indicator of a block scalar after a tag as the string of the tag
-// there. So under "%TAG !! tag:x,2000:" it reads "c: !t |\n  x" as
-// {c: "|"}, and it refuses "c: !!u |\n  x". It reads "c: |\n  x" as
-// {c: "x\n"}, as the decoder reads either text. Inside a flow
-// collection and on the key of an alias, the text writes the block
-// scalar double-quoted, and go-yaml reads it after the tag.
+// handle and n is not a tag of the core string type. A collection can have
+// two tags, as in "!t\n  !!u a: 1". The text leaves out the outer tag only
+// together with the inner one, because the outer tag alone would stand
+// before the collection too.
+//
+// It also holds for n, the tag of a block scalar in block text, when
+// textTag reports n. niceyaml: go-yaml reads the indicator of a block
+// scalar after a tag as the string of the tag there. So under
+// "%TAG !! tag:x,2000:" it reads "c: !t |\n  x" as {c: "|"}, and it
+// refuses "c: !!u |\n  x". It reads "c: |\n  x" as {c: "x\n"}, as the
+// decoder reads either text. Inside a flow collection and on the key of an
+// alias, the text writes the block scalar double-quoted, and go-yaml reads
+// it after the tag.
 func (f *Formatter) directiveDropsTag(n *ast.TagNode) bool {
 	if !f.secondaryHandle {
 		return false
 	}
-	if collectionNode(n.Value) {
+	value := n.Value
+	if anchor, ok := value.(*ast.AnchorNode); ok {
+		value = anchor.Value
+	}
+	if inner, ok := value.(*ast.TagNode); ok && collectionNode(inner.Value) && f.directiveDropsTag(inner) {
+		value = inner.Value
+	}
+	if collectionNode(value) {
 		return !stringTag(n) || customStringTag(n)
 	}
 	return f.flow == 0 && textTag(n) && blockScalarNode(n.Value)
@@ -10161,6 +10227,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			// niceyaml: the text writes the collection without the tag,
 			// as directiveUntagged describes. One comment ends the
 			// line of the anchor, as it does above a null.
+			defer f.quoteUnder(tag)()
 			tagComment := f.lineComment(tag.Comment, tag.Start)
 			g := joinComments(nameComment, tagComment)
 			return f.flowProps(anchor, f.flowComment(g), f.formatFlow(tag.Value))

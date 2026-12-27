@@ -376,7 +376,7 @@
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -3043,6 +3139,165 @@
+@@ -3297,6 +3393,170 @@
  	return key[:i] + above.String() + text, true
  }
  
@@ -480,7 +480,9 @@
 +// ":\n  a: 1\n  b: 2", ": !!map a: 1" gives ": !!map\n        a: 1", and
 +// ": !!str a: 1" gives ":\n  !!str a: 1". A tag that directiveDropsTag
 +// reports has no text in value, so it does not count among the props
-+// that stay after the colon. It returns value unchanged otherwise.
++// that stay after the colon. It returns value unchanged otherwise, also
++// when the collection already starts a line of its own in value, as
++// collectionTagBeforeKey describes.
 +func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
 +	if !compactBlockValue(n) {
 +		return value
@@ -511,7 +513,10 @@
 +			return value
 +		}
 +		head += " " + text[:k]
-+		text = strings.TrimLeft(text[k:], " \t\r\n")
++		text = strings.TrimLeft(text[k:], " \t")
++	}
++	if strings.HasPrefix(text, "\n") || strings.HasPrefix(text, "\r") {
++		return value
 +	}
 +	return head + lineBreak + strings.Repeat(" ", start.Position.Column-1) + text
 +}

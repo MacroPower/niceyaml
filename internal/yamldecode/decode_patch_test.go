@@ -26443,7 +26443,7 @@ func TestUnmarshalerBytesExplicitMergeKey(t *testing.T) {
 		// the "!!" handle another prefix.
 		"mapping tag under a tag directive": {
 			src:      "%TAG !! tag:example.com,2000:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> a: 1\n",
-			want:     "%TAG !! tag:example.com,2000:\n---\n<<:\n                           a: 1",
+			want:     "%TAG !! tag:example.com,2000:\n---\n<<:\n  a: 1",
 			upstream: true,
 		},
 		"flow mapping": {
