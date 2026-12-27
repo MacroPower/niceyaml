@@ -330,6 +330,127 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, " c\n"},
 			},
 		},
+		"explicit key in line with the first key after a map tag": {
+			// Go-yaml reads the string "1 ? B" and a second ":".
+			input: "!!map a: 1\n      ? b\n      : 2\n",
+			want: []tok{
+				{token.TagType, "!!map "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n      "},
+				{token.MappingKeyType, "?"},
+				{token.StringType, " b\n      "},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"implicit key in line with the first key after a map tag": {
+			input: "!!map a: 1\n      b: 2\n",
+			want: []tok{
+				{token.TagType, "!!map "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n      "},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"later key in line with the anchor of the first key after a map tag": {
+			input: "!!map &x a: 1\r\n      ?\r\n",
+			want: []tok{
+				{token.TagType, "!!map "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\r\n      "},
+				{token.MappingKeyType, "?\r\n"},
+			},
+		},
+		"later key after a verbatim set tag and a tab": {
+			input: "!<tag:yaml.org,2002:set>\ta: !t 1\n                         &x b:\n",
+			want: []tok{
+				{token.TagType, "!<tag:yaml.org,2002:set>\t"},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t "},
+				{token.StringType, "1\n                         "},
+				{token.AnchorType, "&"},
+				{token.StringType, "x"},
+				{token.StringType, " b"},
+				{token.MappingValueType, ":\n"},
+			},
+		},
+		"later quoted keys after a map tag": {
+			// The " #" and the ": " inside the quotes do not end the key.
+			input: "!!map a: 1\n      'b # ''c': 2\n      \"d\\\" # e: f\": 3\n",
+			want: []tok{
+				{token.TagType, "!!map "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n      "},
+				{token.SingleQuoteType, "'b # ''c'"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n      "},
+				{token.DoubleQuoteType, "\"d\\\" # e: f\""},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 3\n"},
+			},
+		},
+		"later key after a map tag of a handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n!e!map a: 1\n       b: 2\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !e!"},
+				{token.StringType, " tag:yaml.org,2002:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.TagType, "\n!e!map "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n       "},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 2\n"},
+			},
+		},
+		"later key after a map tag of a custom secondary handle": {
+			// Control: "!!map" is a local tag here.
+			input: "%TAG !! tag:x,1:\n---\n!!map a: 1\n      ? b\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "TAG"},
+				{token.StringType, " !!"},
+				{token.StringType, " tag:x,1:"},
+				{token.DocumentHeaderType, "\n---"},
+				{token.TagType, "\n!!map "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " 1\n      ? b\n"},
+			},
+		},
+		"later key after a local tag": {
+			// Control: the parser does not read a key in this column.
+			input: "!t a: 1\n   ? b\n",
+			want: []tok{
+				{token.TagType, "!t "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " 1\n   ? b\n"},
+			},
+		},
+		"text that does not start a key in line with the first key after a map tag": {
+			// Control: each line continues the plain value.
+			input: "!!map a: 1\n      ?b\n      - c:d\n      'e # f: g\n",
+			want: []tok{
+				{token.TagType, "!!map "},
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " 1\n      ?b\n      - c:d\n      'e "},
+				{token.CommentType, "# f: g\n"},
+			},
+		},
 		"whitespace alone": {
 			input: "  \n",
 			want:  []tok{{token.StringType, "  \n"}},

@@ -14604,6 +14604,169 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a:\n  -\n!!str k: 1\n",
 			want:  map[string]any{"a": []any{nil}, "k": uint64(1)},
 		},
+		"explicit key after a map tag and a plain value": {
+			// The tag is the tag of the mapping, so the later keys line up
+			// with the first key. Go-yaml refuses the ":" of the second
+			// key.
+			input: "v:\n  !!map a: 1\n        ? b\n        : 2\n",
+			want:  map[string]any{"v": map[string]any{"a": uint64(1), "b": uint64(2)}},
+		},
+		"explicit key without a value after a map tag and a plain value": {
+			// Go-yaml reads {a: "1 ? B"}.
+			input: "v:\n  !!map a: 1\n        ? b\n",
+			want:  map[string]any{"v": map[string]any{"a": uint64(1), "b": nil}},
+		},
+		"implicit key after a map tag and a plain value": {
+			input: "v:\n  - !!map a: 1\n          b: 2\n",
+			want:  map[string]any{"v": []any{map[string]any{"a": uint64(1), "b": uint64(2)}}},
+		},
+		"implicit key after a set tag and a plain value": {
+			input: "!!set a: 1\n      b: 2\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"later keys after a nested map tag and a plain value": {
+			input: "!!map a: !!map b: 1\n               c: 2\n      ? d\n      : 3\n",
+			want: map[string]any{
+				"a": map[string]any{"b": uint64(1), "c": uint64(2)},
+				"d": uint64(3),
+			},
+		},
+		"explicit key after a map tag and a plain value on two lines": {
+			input: "!!map a: x\n      y\n      ? b\n      : 2\n",
+			want:  map[string]any{"a": "x y", "b": uint64(2)},
+		},
+		"text in line with the key after a map tag": {
+			// Control: text that does not start a key continues the value.
+			input: "!!map a: x\n      y\n",
+			want:  map[string]any{"a": "x y"},
+		},
+		"question mark right of the key after a map tag": {
+			// Control: only a line in the column of the first key opens a
+			// later key.
+			input: "!!map a: x\n       ? b\n",
+			want:  map[string]any{"a": "x ? b"},
+		},
+		"question mark left of the key after a map tag": {
+			input: "!!map a: x\n   ? b\n",
+			want:  map[string]any{"a": "x ? b"},
+		},
+		"explicit key after a map tag and an empty key with an anchor": {
+			// Control: the tag and the anchor belong to the empty key, so
+			// the later keys line up with the tag.
+			input: "!!map &x : 1\n      ? b\n",
+			want:  map[string]any{"null": "1 ? b"},
+		},
+		"later key in line with a map tag and an empty key with an anchor": {
+			input: "v:\n  !!map &x : 1\n        ? b\n  c: 3\n",
+			want:  map[string]any{"v": map[string]any{"null": "1 ? b", "c": uint64(3)}},
+		},
+		"later key after a map tag and a comment above the value": {
+			input: "!!map a: # c\n        1\n      b: 2\n",
+			want:  map[string]any{"a": uint64(1), "b": uint64(2)},
+		},
+		"single-quoted key with a quote and a hash after a map tag": {
+			input: "!!map a: 1\n      'b'' # c': 3\n",
+			want:  map[string]any{"a": uint64(1), "b' # c": uint64(3)},
+		},
+		"double-quoted key with a quote and a hash after a map tag": {
+			input: "!!map a: 1\n      \"d\\\" # e\": 3\n",
+			want:  map[string]any{"a": uint64(1), "d\" # e": uint64(3)},
+		},
+		"flow sequence key with a quoted hash after a map tag": {
+			input: "!!map a: 1\n      [\"b # c\"]: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c]": uint64(2)},
+		},
+		"flow sequence key with quoted items after a map tag": {
+			input: "!!map a: 1\n      [b,'c # d', \"e # f\"]: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b c # d e # f]": uint64(2)},
+		},
+		"flow mapping key with quoted hashes after a map tag": {
+			input: "!!map a: 1\n      {\"b # c\":\"d # e\"}: 2\n",
+			want:  map[string]any{"a": uint64(1), "map[b # c:d # e]": uint64(2)},
+		},
+		"quotes inside plain flow text after a map tag": {
+			// Control: the quotes do not open a scalar, so the hash starts
+			// a comment.
+			input: "!!map a: 1\n      [it's # b's]: 2\n",
+			want:  map[string]any{"a": "1 [it's"},
+		},
+		"text after a quoted hash after a map tag": {
+			// Control: the ":" does not follow the quoted scalar, so the line is
+			// plain text and a comment.
+			input: "!!map a: see\n      \"x # y\" z: 2\n",
+			want:  map[string]any{"a": "see \"x"},
+		},
+		"text after a flow sequence with a quoted hash after a map tag": {
+			input: "!!map a: see\n      [\"x # y\"] z: 2\n",
+			want:  map[string]any{"a": "see [\"x"},
+		},
+		"flow mapping with a quoted hash and no value after a map tag": {
+			input: "!!map a: see\n      {\"x # y\": 1}\n",
+			want:  map[string]any{"a": "see {\"x"},
+		},
+		"quote after a word in a flow sequence after a map tag": {
+			// Control: the quote is part of a plain scalar.
+			input: "!!map a: 1\n      [see 'x # y']: ok\n",
+			want:  map[string]any{"a": "1 [see 'x"},
+		},
+		"quote after a colon in a flow sequence after a map tag": {
+			input: "!!map a: 1\n      [b:'c # d']: 2\n",
+			want:  map[string]any{"a": "1 [b:'c"},
+		},
+		"quoted key with a tag and a hash after a map tag": {
+			input: "!!map a: 1\n      !!str 'b # c': 2\n",
+			want:  map[string]any{"a": uint64(1), "b # c": uint64(2)},
+		},
+		"flow key with an anchor and a quoted hash after a map tag": {
+			input: "!!map a: 1\n      &z ['b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c]": uint64(2)},
+		},
+		"flow key with a tag on an item with a quoted hash after a map tag": {
+			input: "!!map a: 1\n      [!!str 'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c]": uint64(2)},
+		},
+		"flow mapping key with an explicit key with a quoted hash after a map tag": {
+			input: "!!map a: 1\n      {? 'b # c' : 1}: 2\n",
+			want:  map[string]any{"a": uint64(1), "map[b # c:1]": uint64(2)},
+		},
+		"quoted key with a hash and a blank after it after a map tag": {
+			input: "!!map a: 1\n      'b # c' : 2\n",
+			want:  map[string]any{"a": uint64(1), "b # c": uint64(2)},
+		},
+		"quoted hash before a colon and text after a map tag": {
+			// Control: a ":" before text does not end a key.
+			input: "!!map a: 1\n      'x # y':z\n",
+			want:  map[string]any{"a": "1 'x"},
+		},
+		"flow key with an anchor and a pair after a map tag": {
+			input: "!!map a: 1\n      [&x 'b # c', d: 'e # f']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c map[d:e # f]]": uint64(2)},
+		},
+		"flow key with a tag before a comma after a map tag": {
+			input: "!!map a: 1\n      [!!str,'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[ b # c]": uint64(2)},
+		},
+		"flow mapping key with a flow sequence key after a map tag": {
+			input: "!!map a: 1\n      {[b]:'c # d'}: 2\n",
+			want:  map[string]any{"a": uint64(1), "map[[b]:c # d]": uint64(2)},
+		},
+		"flow key with a hash inside a word after a map tag": {
+			input: "!!map a: 1\n      [b#c, 'd # e']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b#c d # e]": uint64(2)},
+		},
+		"quote after a question mark in flow text after a map tag": {
+			// Control: the quote is part of a plain scalar.
+			input: "!!map a: 1\n      [b ? 'c # d']: 2\n",
+			want:  map[string]any{"a": "1 [b ? 'c"},
+		},
+		"quote right after a question mark in a flow sequence after a map tag": {
+			input: "!!map a: 1\n      [?'c # d']: 2\n",
+			want:  map[string]any{"a": "1 [?'c"},
+		},
+		"plain key with a hash after a map tag": {
+			input: "!!map a: 1\n      b#c: 2\n",
+			want:  map[string]any{"a": uint64(1), "b#c": uint64(2)},
+		},
 		"tag that ends the text": {
 			// Go-yaml drops the tag and reads null.
 			input: "b: !!str",
@@ -51601,7 +51764,7 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 		},
 		"second key after a plain scalar on two lines": {
 			input: "v:\n  !!map a: x\n         y\n        ? b\n        : 1\n",
-			want:  "!!map\n        a: x\n          y\n         ? b\n        null: 1\n",
+			want:  "!!map\n        a: x\n         y\n        ? b\n        : 1\n",
 		},
 		"local tag and a comment above a map tag with a second key": {
 			input: "v:\n  !t # c\n  !!map a :\n        b: 2\n",

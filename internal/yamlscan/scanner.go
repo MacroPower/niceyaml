@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/token"
 )
@@ -2333,6 +2334,91 @@ func (s *Scanner) continuesFlowPlain(ctx *Context) bool {
 		ctx.lineSpaces() > s.flowIndent
 }
 
+// opensKeyOfTaggedMap reports whether the rune at the scan starts a later
+// key of a mapping whose first key follows the tag of the mapping on its
+// line, as the "?" does in "!!map a: 1\n      ? b". The buffer holds the
+// plain value of the first key. The parser reads the later keys in line
+// with the first key, but the value ends at the column of the tag. So
+// without this check, the value takes the line of the later key as text.
+// The text "!!map a: 1\n      ? b\n      : 2" then reads as
+// {a: "1 ? b", null: 2}.
+// A line in that column that does not start a key continues the value, as
+// in "!!map a: x\n      y". niceyaml: upstream does not have this function.
+func (s *Scanner) opensKeyOfTaggedMap(ctx *Context) bool {
+	if s.isFlowMode() || ctx.isMultiLine() || !ctx.existsBuffer() {
+		return false
+	}
+	key := taggedMapKey(ctx)
+	return key > 0 && ctx.opensBlockKey() && s.column == originColumn(ctx.tokens, key)
+}
+
+// taggedMapKey returns the index of the first token of the block mapping
+// key whose value is the next node after the tokens of ctx. It returns 0
+// unless the tag of the mapping stands right before the key on its line.
+// The key starts at its first tag or anchor after the tag of the mapping,
+// so the key of "!!map &x a: 1" starts at the "&". The function returns 0
+// for an empty key, because the tag is then a property of that key, as in
+// "!!map &x : 1", and the later keys line up with the tag. It also returns
+// 0 for a flow collection as the key, because the parser refuses such a key
+// after the tag. niceyaml: upstream does not have this function.
+func taggedMapKey(ctx *Context) int {
+	tks := ctx.tokens[:propertiesStart(ctx.tokens)]
+	for len(tks) > 0 && tks[len(tks)-1].Type == token.CommentType {
+		tks = tks[:len(tks)-1]
+	}
+	colon := len(tks) - 1
+	if colon < 2 || tks[colon].Type != token.MappingValueType {
+		return 0
+	}
+	last := colon - 1
+	if tks[last-1].Type == token.AnchorType {
+		// The key is empty, so the tag and the anchor are its properties.
+		return 0
+	}
+	for i := linePropertiesStart(tks[:last], tks[colon].Position.Line); i < last; i++ {
+		if tks[i].Type == token.TagType && mappingTag(ctx, tks[i].Value) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// originColumn returns the column where the text of tks[i] starts, counted
+// over the origins of the tokens on its line. The position of a token after
+// a tag or a tab on its line has a smaller column until [Tokenize] counts
+// the positions again. niceyaml: upstream does not have this function.
+func originColumn(tks token.Tokens, i int) int {
+	origin := tks[i].Origin
+	text := origin[:len(origin)-len(strings.TrimLeft(origin, " \t\r\n"))]
+	column := 1
+	for {
+		if end := strings.LastIndexAny(text, "\r\n"); end >= 0 {
+			return column + utf8.RuneCountInString(text[end+1:])
+		}
+		column += utf8.RuneCountInString(text)
+		if i == 0 {
+			return column
+		}
+		i--
+		text = tks[i].Origin
+	}
+}
+
+// mappingTag reports whether text, the text of a tag, names "!!map" or
+// "!!set", the tags that the parser reads on a block mapping whose first
+// key follows on their line. A verbatim tag and a tag with a %TAG handle
+// count too. Under a "%TAG !!" directive with another prefix, "!!map" names
+// a tag of that prefix, so it does not count. niceyaml: upstream does not
+// have this function.
+func mappingTag(ctx *Context, text string) bool {
+	if ctx.handles == nil {
+		tag := CoreTag(text)
+		return tag == token.MappingTag || tag == token.SetTag
+	}
+	uri, ok := ctx.handles.Resolve(text)
+	return ok && (uri == coreTagPrefix+"map" || uri == coreTagPrefix+"set")
+}
+
 // misindentedQuote returns the error of a quoted scalar at pos that the
 // scan read through its closing quote. A line of the scalar does not pass
 // the indent that [Scanner.quoteIndent] gives. The invalid token holds the
@@ -3319,7 +3405,10 @@ func (s *Scanner) scan(ctx *Context) error {
 		// a key on the line cuts the scalar.
 		if lineStart && !s.isFirstCharAtLine && s.continuesFlowPlain(ctx) {
 			ctx.markFold(s.pos())
-		} else if s.isChangedToIndentStateDown() {
+		} else if s.isChangedToIndentStateDown() || lineStart && !s.isFirstCharAtLine && s.opensKeyOfTaggedMap(ctx) {
+			// niceyaml: a later key of a mapping ends the plain value of
+			// the first key also when the first key follows the tag of the
+			// mapping on its line. The later key is then right of the tag.
 			s.addBufferedTokenIfExists(ctx)
 			// niceyaml: a line at or left of the key closes the tag in
 			// block context, so the tag has no value. Indentation does not

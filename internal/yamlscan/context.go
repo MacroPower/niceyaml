@@ -2,6 +2,7 @@ package yamlscan
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,6 +265,141 @@ func (c *Context) opensLine() bool {
 		}
 	}
 	return true
+}
+
+// opensBlockKey reports whether the line of the scan holds a key of a block
+// mapping from the scan on. That is a "?" before a blank, or an implicit
+// key, which a ":" before a blank ends. The end of the line counts as a
+// blank. A quoted scalar or a flow collection that starts the line is a key
+// when that ":" follows it. In any other line, a quote is part of a plain
+// scalar, so the first ": " ends a key and a " #" starts a comment.
+// A flow collection that [flowLen] does not measure is such a line, so the
+// scan misses the key "[!<tag:yaml.org,2002:str> 'b # c']".
+// niceyaml: upstream does not have this method.
+func (c *Context) opensBlockKey() bool {
+	line := c.src[c.idx:c.size]
+	if i := slices.IndexFunc(line, func(r rune) bool { return r == '\n' || r == '\r' }); i >= 0 {
+		line = line[:i]
+	}
+	blank := func(i int) bool { return i >= len(line) || line[i] == ' ' || line[i] == '\t' }
+	if len(line) > 0 && line[0] == '?' && blank(1) {
+		return true
+	}
+	i := 0
+	// The tags and anchors of the key come before its text.
+	for i < len(line) && (line[i] == '!' || line[i] == '&') {
+		for !blank(i) {
+			i++
+		}
+		for i < len(line) && blank(i) {
+			i++
+		}
+	}
+	end := i + quotedLen(line[i:])
+	if end == i {
+		end += flowLen(line[i:])
+	}
+	if end > i {
+		for end < len(line) && blank(end) {
+			end++
+		}
+		if end < len(line) && line[end] == ':' && blank(end+1) {
+			return true
+		}
+	}
+	for ; i < len(line); i++ {
+		switch {
+		case line[i] == ':' && blank(i+1):
+			return true
+		case line[i] == '#' && (i == 0 || blank(i-1)):
+			return false
+		}
+	}
+	return false
+}
+
+// flowLen returns the number of runes of the flow collection that starts
+// line. It returns 0 when line does not start with a flow collection, or
+// when the collection does not end on the line. A quote opens a scalar only
+// where a node can start, so the quotes in "[it's]" and "[b 'c']" are part
+// of plain scalars.
+//
+// The skip of a tag ends at a flow indicator, also inside a verbatim tag.
+// So a comma in the tag, as in "[!<tag:yaml.org,2002:str> 'b # c']", hides
+// the quote after the tag. The " #" inside the quotes then counts as a
+// comment, and flowLen returns 0. niceyaml: upstream does not have this
+// function.
+func flowLen(line []rune) int {
+	if len(line) == 0 || line[0] != '[' && line[0] != '{' {
+		return 0
+	}
+	blank := func(i int) bool { return i >= len(line) || line[i] == ' ' || line[i] == '\t' }
+	depth := 0
+	// A node can start at the scan.
+	opens := true
+	// The last node is a quoted scalar or a flow collection, so a ":" right
+	// after it ends a key without a blank.
+	closed := false
+	for i := 0; i < len(line); {
+		if opens {
+			if n := quotedLen(line[i:]); n > 0 {
+				i += n
+				opens, closed = false, true
+				continue
+			}
+			if line[i] == '!' || line[i] == '&' {
+				for !blank(i) && !strings.ContainsRune(flowIndicators, line[i]) {
+					i++
+				}
+				continue
+			}
+		}
+		switch r := line[i]; {
+		case r == '[' || r == '{':
+			depth++
+			opens, closed = true, false
+		case r == ']' || r == '}':
+			depth--
+			if depth == 0 {
+				return i + 1
+			}
+			opens, closed = false, true
+		case r == ',' || r == ':' && (closed || blank(i+1)):
+			opens, closed = true, false
+		case r == '#' && blank(i-1):
+			return 0
+		case r == ' ' || r == '\t' || r == '?' && blank(i+1):
+			// Blanks and the "?" of a key do not end the wait for a node.
+		default:
+			opens, closed = false, false
+		}
+		i++
+	}
+	return 0
+}
+
+// quotedLen returns the number of runes of the quoted scalar that starts
+// line. It returns 0 when line does not start with a quote, or when the
+// scalar does not end on the line. niceyaml: upstream does not have this
+// function.
+func quotedLen(line []rune) int {
+	if len(line) == 0 || line[0] != '\'' && line[0] != '"' {
+		return 0
+	}
+	quote := line[0]
+	for i := 1; i < len(line); i++ {
+		switch {
+		case quote == '"' && line[i] == '\\':
+			i++
+		case line[i] != quote:
+		case quote == '\'' && i+1 < len(line) && line[i+1] == quote:
+			// Two single quotes are one quote of the text.
+			i++
+		default:
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // cutIndicator drops the indicator that opens the buffer and the origin
