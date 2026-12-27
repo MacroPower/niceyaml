@@ -933,13 +933,10 @@
 // without a tag sets a pointer or an interface to nil. A null under a key
 // leaves a struct field as it is too, unless the field is a pointer. The
 // callback that an UnmarshalYAML method gets leaves its target as it is at
-// a null, unless the target is a pointer or an interface. A value of the
-// type of the node that holds the null, such as an [ast.NullNode], gets a
-// copy of the node in each of these places. A pointer to an [ast.NullNode]
-// gets the node of a null without a tag instead of nil, and so does an
-// [ast.Node] in each of these places. A type with a [CustomUnmarshaler] is
-// the exception for both. The Defaults section describes the starting value
-// of each value that a decode creates.
+// a null, unless the target is a pointer or an interface. A target that
+// takes a node of the document, such as an [ast.Node], can get the node of
+// the null instead. The Defaults section describes the starting value of
+// each value that a decode creates.
 //
 // A field, an element, or a map entry of type [ast.Node], or of a pointer
 // to a node type of the go-yaml ast package, gets a node of the document.
@@ -951,16 +948,37 @@
 // [ast.MappingNode], gets a copy of the node of the document. The copy
 // prints the text of the document, but it is not the node that [Node.AST]
 // returns. The value gets the node under an anchor or a tag too, such as the
-// mapping at `!t {k: 1}`. A node that reads as a null under its tag is the
-// exception. At `!!null ~`, an [ast.TagNode] gets the tag, and an
-// [ast.NullNode] keeps its value. A null leaves a value of any other node
-// type as it is. An [ast.AnchorNode] gets the anchor instead of the node
-// under it when that node does not read as a null. A node of any other type,
-// such as a string at an [ast.SequenceNode], fails the decode of a value of a
-// node type and of a pointer to one. The error names both kinds, as in
-// "expected sequence, got string". A node type with a [CustomUnmarshaler]
-// gets the value that its function sets instead of a node, and so does a
-// pointer to the type.
+// mapping at `!t {k: 1}`. An [ast.AnchorNode] gets the anchor instead of the
+// node under it. A node of any other type, such as a string at an
+// [ast.SequenceNode], fails the decode of a value of a node type and of a
+// pointer to one. The error names both kinds, as in "expected sequence, got
+// string". A node type with a [CustomUnmarshaler] gets the value that its
+// function sets instead of a node, and so does a pointer to the type.
+//
+// These targets read a null by one rule, at the root of a decode and at
+// each place below it:
+//
+//   - An [ast.Node] gets the node of a null without a tag, and the tag of a
+//     tagged null.
+//   - A pointer to a node type gets the node of that type at the null. That
+//     node can be the null, a tag or an anchor on it, or an alias under a
+//     tag. At `&a !!null ~`, pointers to an [ast.AnchorNode], an
+//     [ast.TagNode], and an [ast.NullNode] thus each get a node. The
+//     pointer does not get a node behind an alias under a tag. So a pointer
+//     to an [ast.NullNode] is nil at `!t *n` when n names a null. The
+//     pointer that [Node.DecodeInto] fills at the root keeps its value there
+//     instead, as a pointer to a struct does at a tagged null.
+//   - A value of a node type gets a copy of a null without a tag or of the
+//     tag of a tagged null. So an [ast.NullNode] keeps its value at
+//     `!!null ~`, and an [ast.AnchorNode] keeps its value at every null.
+//   - A pointer to an [ast.Node] is nil at a null without a tag, also under
+//     an anchor and at an alias. It points to the tag of a tagged null.
+//
+// A null reads in any other target of a node type as it reads in a struct
+// or in a pointer to one. The [Node] at a path below the root does not hold
+// an anchor on its value, and neither does the value that the callback of an
+// UnmarshalYAML method reads. So a pointer to an [ast.AnchorNode] does not
+// get that anchor from a decode of the Node or from the callback.
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A

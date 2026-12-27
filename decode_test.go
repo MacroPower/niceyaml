@@ -58322,6 +58322,241 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_NodePointerAtNull(t *testing.T) {
+	t.Parallel()
+
+	// Each target reads a null the same way at the root and below it. A
+	// pointer to a node type points to the node of that type at the null. An
+	// [ast.Node] holds the null or its tag. A pointer to an [ast.Node] is
+	// nil at a null without a tag.
+	tcs := map[string]struct {
+		value string
+		// The text of the node that each target gets, or "nil".
+		node, pointer, null, tag, anchor, alias string
+	}{
+		"null": {
+			value: "~", node: "null", pointer: "nil",
+			null: "null", tag: "nil", anchor: "nil", alias: "nil",
+		},
+		"anchored null": {
+			value: "&a ~", node: "null", pointer: "nil",
+			null: "null", tag: "nil", anchor: "&a null", alias: "nil",
+		},
+		"alias of a null": {
+			value: "*n", node: "null", pointer: "nil",
+			null: "null", tag: "nil", anchor: "nil", alias: "nil",
+		},
+		"tagged null": {
+			value: "!!null ~", node: "!!null null", pointer: "!!null null",
+			null: "null", tag: "!!null null", anchor: "nil", alias: "nil",
+		},
+		"anchor before the tag": {
+			value: "&a !!null ~", node: "!!null null", pointer: "!!null null",
+			null: "null", tag: "!!null null", anchor: "&a !!null null", alias: "nil",
+		},
+		"anchor after the tag": {
+			value: "!!null &a ~", node: "!!null &a null", pointer: "!!null &a null",
+			null: "null", tag: "!!null &a null", anchor: "&a null", alias: "nil",
+		},
+		"alias of a tagged null": {
+			value: "*tn", node: "!!null null", pointer: "!!null null",
+			null: "null", tag: "!!null null", anchor: "nil", alias: "nil",
+		},
+		"null tag over an alias": {
+			value: "!!null *n", node: "!!null *n", pointer: "!!null *n",
+			null: "nil", tag: "!!null *n", anchor: "nil", alias: "*n",
+		},
+		"local tag over an alias": {
+			value: "!t *n", node: "!t *n", pointer: "!t *n",
+			null: "nil", tag: "!t *n", anchor: "nil", alias: "*n",
+		},
+		"local tag without a value": {
+			value: "!t", node: "!t ", pointer: "!t ",
+			null: "", tag: "!t ", anchor: "nil", alias: "nil",
+		},
+		"string tag without a value": {
+			value: "&a !!str", node: "!!str ", pointer: "!!str ",
+			null: "", tag: "!!str ", anchor: "&a !!str ", alias: "nil",
+		},
+		"tag over its own anchor": {
+			value: "&a !t *a", node: "!t *a", pointer: "!t *a",
+			null: "nil", tag: "!t *a", anchor: "&a !t *a", alias: "*a",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			checkNodeText[ast.Node](t, tc.value, tc.node)
+			checkNodeText[*ast.NullNode](t, tc.value, tc.null)
+			checkNodeText[*ast.TagNode](t, tc.value, tc.tag)
+			checkNodeText[*ast.AliasNode](t, tc.value, tc.alias)
+			checkNodeText[*ast.StringNode](t, tc.value, "nil")
+
+			for place, got := range decodeNodeCopies[*ast.Node](t, tc.value) {
+				if tc.pointer == "nil" {
+					assert.Nil(t, got, place)
+
+					continue
+				}
+
+				require.NotNil(t, got, place)
+				assert.Equal(t, tc.pointer, nodeString(*got), place)
+			}
+
+			for place, got := range decodeNodeCopies[*ast.AnchorNode](t, tc.value) {
+				if place == "node" && strings.HasPrefix(tc.value, "&") {
+					// The Node at a path does not hold the anchor on its
+					// value.
+					assert.Nil(t, got, place)
+
+					continue
+				}
+
+				assert.Equal(t, tc.anchor, nodeString(got), place)
+			}
+
+			// A null leaves a value of an anchor as it is.
+			for place, got := range decodeNodeCopies[ast.AnchorNode](t, tc.value) {
+				assert.Zero(t, got, place)
+			}
+		})
+	}
+
+	// The node is the one that the document holds.
+	t.Run("node of the document", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "a: !!null ~\n")
+		want := yamltest.At(t, doc, paths.MustParse("$.a")).AST()
+
+		tag, err := doc.DecodeAt[*ast.TagNode](t.Context(), paths.MustParse("$.a"))
+		require.NoError(t, err)
+		assert.Same(t, want, tag)
+
+		null, err := doc.DecodeAt[*ast.NullNode](t.Context(), paths.MustParse("$.a"))
+		require.NoError(t, err)
+		assert.Same(t, tag.Value, null)
+	})
+
+	// The type that read the anchor before the alias does not change what a
+	// pointer to an [ast.Node] reads.
+	t.Run("pointer to the interface at an alias", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "w: &n ~\na: &a ~\nb: *n\n")
+
+		entries, err := doc.Decode[map[string]*ast.Node](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]*ast.Node{"w": nil, "a": nil, "b": nil}, entries)
+
+		held, err := doc.Decode[struct {
+			W ast.Node  `yaml:"w"`
+			B *ast.Node `yaml:"b"`
+		}](t.Context())
+		require.NoError(t, err)
+		assert.IsType(t, &ast.NullNode{}, held.W)
+		assert.Nil(t, held.B)
+
+		reversed, err := doc.Decode[struct {
+			W *ast.Node `yaml:"w"`
+			B ast.Node  `yaml:"b"`
+		}](t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, reversed.W)
+		assert.IsType(t, &ast.NullNode{}, reversed.B)
+	})
+
+	// A tagged null that does not hold a node of the type leaves a filled
+	// pointer as it is, as it does for a pointer to any other type.
+	t.Run("filled target", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"!!null ~", "!!str"} {
+			doc := yamltest.FirstDocument(t, "--- "+value+"\n")
+
+			start := &ast.StringNode{Value: "start"}
+			held := start
+			require.NoError(t, doc.DecodeInto(t.Context(), &held), value)
+			assert.Same(t, start, held, value)
+
+			var node ast.Node = start
+
+			require.NoError(t, doc.DecodeInto(t.Context(), &node), value)
+			assert.Same(t, doc.AST(), node, value)
+
+			tag := &ast.TagNode{}
+			require.NoError(t, doc.DecodeInto(t.Context(), &tag), value)
+			assert.Same(t, doc.AST(), tag, value)
+		}
+	})
+
+	// A "!!null" tag over a scalar with text gives the node of the scalar.
+	t.Run("null tag over a string", func(t *testing.T) {
+		t.Parallel()
+
+		checkNodeText[ast.Node](t, "!!null x", "!!null x")
+		checkNodeText[*ast.TagNode](t, "!!null x", "!!null x")
+		checkNodeCopy[ast.StringNode](t, "!!null x", "x")
+		checkNodeRefusal[ast.NullNode](t, "!!null x", "expected null, got string")
+	})
+
+	// An alias reads the content of its anchor, also at the root.
+	t.Run("alias of a reference anchor", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "--- *x\n", yamltest.References("x: &x v\n"))
+
+		_, err := doc.Decode[*ast.AnchorNode](t.Context())
+		require.ErrorContains(t, err, "expected anchor, got string")
+
+		// A tag before the anchor is part of what the alias reads.
+		doc = yamltest.FirstDocument(t, "--- *x\n", yamltest.References("x: !!str &x v\n"))
+
+		got, err := doc.Decode[*ast.AnchorNode](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, "&x v", nodeString(got))
+	})
+
+	// A function of the type decodes it in place of the node, and a root at
+	// a "!!null" tag does not reach the function.
+	t.Run("type rule", func(t *testing.T) {
+		t.Parallel()
+
+		rule := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, n *ast.NullNode, _ func(any) error) error {
+				n.Token = &token.Token{Value: "rule"}
+
+				return nil
+			},
+		))
+
+		root, err := yamltest.FirstDocument(t, "!!null ~\n").Decode[*ast.NullNode](t.Context(), rule)
+		require.NoError(t, err)
+		assert.Nil(t, root)
+	})
+}
+
+// nodeString returns the text of n, or "nil" for a nil interface or pointer.
+func nodeString(n ast.Node) string {
+	if n == nil || reflect.ValueOf(n).IsNil() {
+		return "nil"
+	}
+
+	return n.String()
+}
+
+// checkNodeText checks that a T gets the node that prints want at value, in
+// each place of [decodeNodeCopies]. A want of "nil" stands for a nil T.
+func checkNodeText[T ast.Node](t *testing.T, value, want string) {
+	t.Helper()
+
+	for place, got := range decodeNodeCopies[T](t, value) {
+		assert.Equal(t, want, nodeString(got), "%T %s", got, place)
+	}
+}
+
 // checkNodeCopy checks that a value of type T and a pointer to one both get
 // the node that prints want at value, in each place of [decodeNodeCopies].
 func checkNodeCopy[T any](t *testing.T, value, want string) {
@@ -58437,24 +58672,6 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 			pointedRoot, err := doc.Decode[*ast.AnchorNode](t.Context())
 			require.NoError(t, err, value)
 			assert.Equal(t, want, pointedRoot.String(), value)
-		}
-	})
-
-	// A root pointer reads an anchored null as nil, as it reads a null
-	// without an anchor.
-	t.Run("anchored null at the root", func(t *testing.T) {
-		t.Parallel()
-
-		for _, value := range []string{"&a ~", "&a !!null ~", "&a !t *a"} {
-			doc := yamltest.FirstDocument(t, "--- "+value+"\n")
-
-			got, err := doc.Decode[ast.AnchorNode](t.Context())
-			require.NoError(t, err, value)
-			assert.Zero(t, got, value)
-
-			pointed, err := doc.Decode[*ast.AnchorNode](t.Context())
-			require.NoError(t, err, value)
-			assert.Nil(t, pointed, value)
 		}
 	})
 

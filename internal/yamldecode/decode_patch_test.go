@@ -12639,6 +12639,37 @@ func TestDecoderReadsNull(t *testing.T) {
 			node: "!!null null\n",
 			typ:  reflect.TypeFor[*ast.TagNode](),
 		},
+		"tagged null, pointer to null node": {
+			node: "&e !!null null\n",
+			typ:  reflect.TypeFor[*ast.NullNode](),
+		},
+		"tagged null, pointer to string node": {
+			node: "!!null null\n",
+			typ:  reflect.TypeFor[*ast.StringNode](),
+			want: true,
+		},
+		"tagged null, node": {
+			node: "!!null null\n",
+			typ:  reflect.TypeFor[ast.Node](),
+		},
+		"tagged null, pointer to node": {
+			node: "!!null null\n",
+			typ:  reflect.TypeFor[*ast.Node](),
+		},
+		"anchored null, pointer to node": {
+			node: "&e null\n",
+			typ:  reflect.TypeFor[*ast.Node](),
+			want: true,
+		},
+		"anchored null, anchor node": {
+			node: "&e null\n",
+			typ:  reflect.TypeFor[ast.AnchorNode](),
+			want: true,
+		},
+		"anchored null, pointer to anchor node": {
+			node: "&e null\n",
+			typ:  reflect.TypeFor[*ast.AnchorNode](),
+		},
 		"tagged, tag node": {
 			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[ast.TagNode](),
@@ -12677,6 +12708,29 @@ func TestDecoderReadsNull(t *testing.T) {
 		yaml.CustomUnmarshaler(func(*ast.Node, []byte) error { return nil }),
 	)
 	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[ast.Node](), ast.Null(nil)))
+
+	// A pointer to a node type looks behind the "?" of an explicit key and
+	// behind an alias for the node that it points to.
+	f, err := yamlparse.ParseBytes([]byte("? *n\n: *n\n"), 0)
+	require.NoError(t, err)
+
+	m, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	entry := m.Values[0]
+	require.IsType(t, &ast.MappingKeyNode{}, entry.Key)
+	require.IsType(t, &ast.AliasNode{}, entry.Value)
+
+	dec = yaml.NewDecoder(
+		bytes.NewReader(nil),
+		yaml.ReferenceReaders(strings.NewReader("n: &n !!null null\n")),
+	)
+
+	for _, node := range []ast.Node{entry.Value, entry.Key} {
+		assert.False(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.TagNode](), node), "%T", node)
+		assert.False(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.NullNode](), node), "%T", node)
+		assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.StringNode](), node), "%T", node)
+	}
 }
 
 func TestDecodePointerAtNullChain(t *testing.T) {
@@ -13332,6 +13386,49 @@ func TestDecodeAnchorNodeCopy(t *testing.T) {
 		require.NotNil(t, *deep, input)
 		assert.Equal(t, input, (*deep).String()+"\n")
 	}
+}
+
+func TestDecodeNodePointerAtAnchoredNull(t *testing.T) {
+	t.Parallel()
+
+	// A pointer to an anchor points to the anchor of a null, at the root and
+	// below it, and an alias reads the null.
+	for _, input := range []string{"&e null", "&e !!null null", "!t &e"} {
+		f, err := yamlparse.ParseBytes([]byte(input+"\n"), 0)
+		require.NoError(t, err, input)
+
+		var root *ast.AnchorNode
+
+		dec := yaml.NewDecoder(bytes.NewReader(nil))
+		require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &root), input)
+		require.NotNil(t, root, input)
+
+		var below struct {
+			A *ast.AnchorNode `yaml:"a"`
+			B *int            `yaml:"b"`
+		}
+
+		require.NoError(t, yaml.Unmarshal([]byte("a: "+input+"\nb: *e\n"), &below), input)
+		require.NotNil(t, below.A, input)
+		assert.Equal(t, root.String(), below.A.String(), input)
+		assert.Nil(t, below.B, input)
+	}
+
+	// A pointer to the [ast.Node] interface is nil at a null without a tag,
+	// and the interface holds the null.
+	var got struct {
+		A ast.Node  `yaml:"a"`
+		B *ast.Node `yaml:"b"`
+		C *ast.Node `yaml:"c"`
+		D *ast.Node `yaml:"d"`
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &a null\nb: *a\nc: &c null\nd: !!null null\n"), &got))
+	assert.IsType(t, &ast.NullNode{}, got.A)
+	assert.Nil(t, got.B)
+	assert.Nil(t, got.C)
+	require.NotNil(t, got.D)
+	assert.IsType(t, &ast.TagNode{}, *got.D)
 }
 
 // nilPointerCallback calls the callback of its unmarshaler with a nil

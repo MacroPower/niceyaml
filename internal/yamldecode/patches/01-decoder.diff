@@ -138,7 +138,7 @@
  	"fmt"
  	"io"
  	"maps"
-@@ -12,9 +12,11 @@
+@@ -12,9 +13,11 @@
  	"os"
  	"path/filepath"
  	"reflect"
@@ -150,7 +150,7 @@
  	"time"
  
  	"github.com/goccy/go-yaml/ast"
-@@ -22,6 +24,7 @@
+@@ -22,6 +25,7 @@
  	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
  	parser "go.jacobcolvin.com/niceyaml/internal/yamlparse"
  	"github.com/goccy/go-yaml/token"
@@ -158,7 +158,7 @@
  )
  
  // Decoder reads and decodes YAML values from an input stream.
-@@ -47,6 +52,1353 @@
+@@ -47,6 +51,1353 @@
  	parsedFile           *ast.File
  	streamIndex          int
  	decodeDepth          int
@@ -1512,7 +1512,7 @@
  }
  
  // NewDecoder returns a new decoder that reads from r.
-@@ -55,6 +1296,7 @@
+@@ -55,6 +1406,7 @@
  		reader:               r,
  		anchorNodeMap:        map[string]ast.Node{},
  		anchorValueMap:       map[string]reflect.Value{},
@@ -1520,7 +1520,7 @@
  		customUnmarshalerMap: map[reflect.Type]func(context.Context, interface{}, []byte) error{},
  		opts:                 opts,
  		referenceReaders:     []io.Reader{},
-@@ -70,6 +1312,10 @@
+@@ -70,6 +1422,10 @@
  
  const maxDecodeDepth = 10000
  
@@ -1531,7 +1531,7 @@
  func (d *Decoder) stepIn() {
  	d.decodeDepth++
  }
-@@ -82,38 +1328,55 @@
+@@ -82,38 +1438,55 @@
  	return d.decodeDepth > maxDecodeDepth
  }
  
@@ -1604,7 +1604,7 @@
  }
  
  func (d *Decoder) mapKeyNodeToString(ctx context.Context, node ast.MapKeyNode) (string, error) {
-@@ -130,7 +1393,13 @@
+@@ -130,7 +1503,13 @@
  	return fmt.Sprint(key), nil
  }
  
@@ -1619,7 +1619,7 @@
  	d.stepIn()
  	defer d.stepOut()
  	if d.isExceededMaxDepth() {
-@@ -141,41 +1410,44 @@
+@@ -141,41 +1520,44 @@
  	switch n := node.(type) {
  	case *ast.MappingValueNode:
  		if n.Key.IsMergeKey() {
@@ -1677,7 +1677,7 @@
  	d.stepIn()
  	defer d.stepOut()
  	if d.isExceededMaxDepth() {
-@@ -186,30 +1458,27 @@
+@@ -186,30 +1568,27 @@
  	switch n := node.(type) {
  	case *ast.MappingValueNode:
  		if n.Key.IsMergeKey() {
@@ -1715,7 +1715,7 @@
  				return err
  			}
  		}
-@@ -348,6 +1617,9 @@
+@@ -348,6 +1727,9 @@
  	if d.isExceededMaxDepth() {
  		return nil, ErrExceededMaxDepth
  	}
@@ -1725,7 +1725,7 @@
  
  	d.setPathToCommentMap(node)
  	switch n := node.(type) {
-@@ -355,6 +1627,10 @@
+@@ -355,6 +1737,10 @@
  		return nil, nil
  	case *ast.StringNode:
  		return n.GetValue(), nil
@@ -1736,7 +1736,7 @@
  	case *ast.IntegerNode:
  		return n.GetValue(), nil
  	case *ast.FloatNode:
-@@ -366,134 +1753,54 @@
+@@ -366,134 +1752,54 @@
  	case *ast.NanNode:
  		return n.GetValue(), nil
  	case *ast.TagNode:
@@ -1747,10 +1747,7 @@
 -			}
 -			if v == nil {
 -				return "", nil
-+		if anchor := d.heldAnchor(n); anchor != nil {
-+			if d.through[anchor] == 0 {
-+				return d.anchorToValue(ctx, anchor, n)
- 			}
+-			}
 -			return fmt.Sprint(v), nil
 -		}
 -		switch token.ReservedTagKeyword(n.Start.Value) {
@@ -1783,7 +1780,10 @@
 -					fmt.Sprintf("cannot convert %q to string", fmt.Sprint(v)),
 -					n.Value.GetToken(),
 -				)
--			}
++		if anchor := d.heldAnchor(n); anchor != nil {
++			if d.through[anchor] == 0 {
++				return d.anchorToValue(ctx, anchor, n)
+ 			}
 -			b, _ := base64.StdEncoding.DecodeString(str)
 -			return b, nil
 -		case token.BooleanTag:
@@ -1892,7 +1892,7 @@
  			}
  			return m, nil
  		}
-@@ -516,16 +1821,22 @@
+@@ -516,16 +1822,22 @@
  	case *ast.MappingNode:
  		if d.useOrderedMap {
  			m := make(MapSlice, 0, len(n.Values))
@@ -1919,7 +1919,7 @@
  				return nil, err
  			}
  		}
-@@ -544,6 +1742,181 @@
+@@ -544,6 +1856,181 @@
  	return nil, nil
  }
  
@@ -2101,7 +2101,7 @@
  func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
  	d.stepIn()
  	defer d.stepOut()
-@@ -555,21 +1928,24 @@
+@@ -555,21 +2042,24 @@
  	case ast.MapNode:
  		return n, nil
  	case *ast.AnchorNode:
@@ -2132,7 +2132,7 @@
  		}
  		var mapNodes []ast.MapNode
  		for _, value := range n.Values {
-@@ -581,7 +1957,7 @@
+@@ -581,7 +2071,7 @@
  		}
  		return ast.SequenceMergeValue(mapNodes...), nil
  	}
@@ -2141,7 +2141,7 @@
  }
  
  func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
-@@ -598,10 +1974,9 @@
+@@ -598,10 +2088,9 @@
  		return d.getArrayNode(anchor.Value)
  	}
  	if alias, ok := node.(*ast.AliasNode); ok {
@@ -2154,7 +2154,7 @@
  		}
  		return d.getArrayNode(node)
  	}
-@@ -610,7 +1985,7 @@
+@@ -610,7 +2099,7 @@
  	}
  	arrayNode, ok := node.(ast.ArrayNode)
  	if !ok {
@@ -2163,7 +2163,7 @@
  	}
  	return arrayNode, nil
  }
-@@ -633,7 +2008,7 @@
+@@ -633,7 +2122,7 @@
  					// else, fall through to the error below
  				}
  			}
@@ -2172,7 +2172,7 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -650,7 +2025,7 @@
+@@ -650,7 +2139,7 @@
  		strVal = strconv.FormatBool(v.Bool())
  	default:
  		if !v.Type().ConvertibleTo(typ) {
@@ -2181,7 +2181,7 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -663,44 +2151,104 @@
+@@ -663,44 +2152,104 @@
  	return val, nil
  }
  
@@ -2312,7 +2312,7 @@
  		return nil, false
  	}
  	return []byte(v), true
-@@ -762,82 +2276,71 @@
+@@ -762,82 +2311,71 @@
  func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
  	ptrValue := dst.Addr()
  	if unmarshaler, exists := d.unmarshalerFromCustomUnmarshalerMap(ptrValue.Type()); exists {
@@ -2421,7 +2421,7 @@
  		}
  
  		return nil
-@@ -852,10 +2266,13 @@
+@@ -852,10 +2390,13 @@
  	}
  
  	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
@@ -2437,7 +2437,7 @@
  			}
  			return nil
  		}
-@@ -863,77 +2403,395 @@
+@@ -863,77 +2404,395 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2847,7 +2847,7 @@
  			return nil
  		}
  		srcVal, err := d.nodeToValue(ctx, src)
-@@ -942,6 +2568,9 @@
+@@ -942,6 +2801,9 @@
  		}
  		v := reflect.ValueOf(srcVal)
  		if v.IsValid() {
@@ -2857,7 +2857,7 @@
  			dst.Set(v)
  		} else {
  			dst.Set(reflect.Zero(valueType))
-@@ -965,6 +2591,10 @@
+@@ -965,6 +2827,10 @@
  		if err != nil {
  			return err
  		}
@@ -2868,7 +2868,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if !dst.OverflowInt(vv) {
-@@ -988,17 +2618,21 @@
+@@ -988,17 +2854,21 @@
  					return nil
  				}
  			} else { // couldn't be parsed as float
@@ -2893,7 +2893,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if 0 <= vv && !dst.OverflowUint(uint64(vv)) {
-@@ -1022,13 +2667,13 @@
+@@ -1022,13 +2892,13 @@
  					return nil
  				}
  			} else { // couldn't be parsed as float
@@ -2910,7 +2910,7 @@
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
-@@ -1045,21 +2918,374 @@
+@@ -1045,21 +2915,374 @@
  	return nil
  }
  
@@ -3040,8 +3040,7 @@
 +			for i := 0; i < v.Len(); i++ {
 +				c.Index(i).Set(copyValue(v.Index(i), copies))
 +			}
- 		}
--		break
++		}
 +		return c
 +	case reflect.Array:
 +		c := reflect.New(v.Type()).Elem()
@@ -3255,8 +3254,7 @@
 +		return a.Uint() == b.Uint()
 +	case reflect.String:
 +		return a.String() == b.String()
- 	}
--	return reflect.New(typ).Elem()
++	}
 +	return false
 +}
 +
@@ -3266,8 +3264,10 @@
 +	for i := 0; i < a.Len(); i++ {
 +		if !sameStart(a.Index(i), b.Index(i), compared) {
 +			return false
-+		}
-+	}
+ 		}
+-		break
+ 	}
+-	return reflect.New(typ).Elem()
 +	return true
 +}
 +
@@ -3293,7 +3293,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,123 +3297,954 @@
+@@ -1071,123 +3294,981 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -3424,11 +3424,11 @@
 +		return reflect.Zero(typ), nil
 +	}
 +	if null && !d.decodesItself(typ) {
-+		// An [ast.Node] interface holds the node itself, as decodeValue
-+		// gives it at any other node.
++		// An [ast.Node] interface holds the node under the anchors, as
++		// decodeValue gives it at any other node.
 +		if typ == astNodeType {
 +			held := reflect.New(typ).Elem()
-+			held.Set(reflect.ValueOf(node))
++			held.Set(reflect.ValueOf(belowAnchors(node)))
 +			return held, nil
 +		}
 +		// A value of the type of the node takes a copy of the node, as
@@ -3588,9 +3588,10 @@
 +// pointers to them, read a tagged null as null. They read a tagged alias
 +// that reads as null the same way. A type that decodes itself, as
 +// decodesItself reports it, or a pointer to one, reads the text of a null
-+// under an anchor or a tag. A value of the [ast.Node] interface, or a
-+// pointer to one, takes the node. An alias inside the anchor that it
-+// names does not count, because readsOpenAlias reads it.
++// under an anchor or a tag. A value of the [ast.Node] interface holds the
++// tag of a tagged null, and a pointer to one points to an interface that
++// holds it. So neither one takes a tagged null as a null. An alias inside
++// the anchor that it names does not count, because readsOpenAlias reads it.
 +func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
 +	var (
 +		read    map[string]struct{}
@@ -3619,7 +3620,7 @@
 +		switch n := node.(type) {
 +		case *ast.NullNode:
 +			base := baseType(typ)
-+			if base == astNodeType || d.decodesItself(base) {
++			if d.decodesItself(base) || base == astNodeType && tagged {
 +				return nil, false
 +			}
 +			if !tagged {
@@ -3683,19 +3684,20 @@
 +// the document, as a null in a value of type typ. Such a read sets a
 +// pointer to nil, and it leaves any other value at its start. A value that
 +// takes a copy of the node, as [CopiesNode] reports it, does not read a
-+// null, unless its type decodes itself. Nor does a pointer to a value of
-+// that type, which points to the node, or a value of the [ast.Node]
-+// interface, which holds the node. The node can be a null, or a node
-+// that leads to one through the "?" of an explicit key and through its
-+// anchors, tags, and aliases. A pointer also reads an alias inside the
-+// anchor that it names as null, unless it points to a type that decodes
-+// itself or to the [ast.Node] interface. A value that is not a pointer
-+// reads such an alias as null too, unless it is an [ast.Node] or a type
-+// that decodes itself. So node can also be the root of a decode. A decoder
-+// that has not decoded yet first reads its options and its references with
-+// ctx, so an alias can lead to an anchor that the document sets before
-+// node. The decode of a map hands a key of a type that decodes itself to
-+// its unmarshaler instead, a null included.
++// null, unless its type decodes itself. Nor does an [ast.Node], which
++// holds the node. A pointer does not read a null when pointedNode finds a
++// node for it. A pointer to an [ast.Node] reads only a null without a tag
++// as a null, because it points to an interface that holds any tag. The node
++// can be a null, or a node that leads to one through the "?" of an
++// explicit key and through its anchors, tags, and aliases. A pointer also
++// reads an alias inside the anchor that it names as null, unless it points
++// to a type that decodes itself or to the [ast.Node] interface. A value
++// that is not a pointer reads such an alias as null too, unless it is an
++// [ast.Node] or a type that decodes itself. So node can also be the root
++// of a decode. A decoder that has not decoded yet first reads its options
++// and its references with ctx, so an alias can lead to an anchor that the
++// document sets before node. The decode of a map hands a key of a type
++// that decodes itself to its unmarshaler instead, a null included.
 +func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 +	if !d.isInitialized() {
 +		if err := d.decodeInit(ctx); err != nil {
@@ -3706,11 +3708,13 @@
 +	if typ == astNodeType && !d.decodesItself(typ) {
 +		return false
 +	}
-+	copied := typ
 +	if typ.Kind() == reflect.Ptr {
-+		copied = typ.Elem()
-+	}
-+	if !d.decodesItself(copied) && CopiesNode(copied, d.aliased(node)) {
++		// createDecodedNewValue looks behind the first alias for the node
++		// that the pointer points to.
++		if _, ok := d.pointedNode(typ, d.readNode(node)); ok {
++			return false
++		}
++	} else if !d.decodesItself(typ) && CopiesNode(typ, d.aliased(node)) {
 +		return false
 +	}
 +	if node.Type() == ast.NullType || d.readsOpenNull(ctx, typ, node) {
@@ -3724,6 +3728,25 @@
 +	}
 +	_, null := d.readsNull(ctx, typ, node)
 +	return null
++}
++
++// readNode returns the node that a place at node reads: the value of an
++// explicit key, and the node that an alias of either one reads. It returns
++// an alias without an anchor as it is.
++func (d *Decoder) readNode(node ast.Node) ast.Node {
++	for {
++		key, ok := node.(*ast.MappingKeyNode)
++		if !ok {
++			break
++		}
++		node = key.Value
++	}
++	if alias, ok := node.(*ast.AliasNode); ok {
++		if anchor := d.anchorNodeMap[d.aliasKey(alias)]; anchor != nil {
++			return anchor
++		}
++	}
++	return node
 +}
 +
 +// aliased returns the node that node leads to through the "?" of an
@@ -3971,18 +3994,22 @@
 +	dst.Set(reflect.ValueOf(anchor).Elem())
 +}
 +
++// belowAnchors returns the node under the anchors of node.
++func belowAnchors(node ast.Node) ast.Node {
++	for {
++		anchor, ok := node.(*ast.AnchorNode)
++		if !ok {
++			return node
++		}
++		node = anchor.Value
++	}
++}
++
 +// copiedNode returns a copy of node, or of the value of the anchor node,
 +// when typ is the type of that node. It does not look under a tag, so an
 +// [ast.NullNode] does not take a null under a tag.
 +func copiedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
-+	for {
-+		anchor, ok := node.(*ast.AnchorNode)
-+		if !ok {
-+			break
-+		}
-+		node = anchor.Value
-+	}
-+	v := reflect.ValueOf(node)
++	v := reflect.ValueOf(belowAnchors(node))
 +	if v.Kind() != reflect.Ptr || v.IsNil() || v.Type().Elem() != typ {
 +		return reflect.Value{}, false
 +	}
@@ -4223,11 +4250,11 @@
 +		keyVal, err := d.nodeToValue(entryCtx, keyNode)
 +		if err != nil {
 +			return err
- 		}
++		}
 +		num := d.partOf(node, i, num)
 +		if err := d.validateDuplicateKey(keyMap, num, keyVal, keyNode); err != nil {
 +			return err
-+		}
+ 		}
 +		key := f.key(keyVal, num)
 +		if _, held := f.nodes[key]; f.fill.takes(key, num, held) {
 +			f.nodes[key] = entry
@@ -4271,8 +4298,7 @@
  	if err != nil {
 -		return nil, err
 +		return false
- 	}
--	return m, nil
++	}
 +	for i := 0; i < typ.NumField(); i++ {
 +		field := typ.Field(i)
 +		if isIgnoredStructField(field) {
@@ -4282,7 +4308,8 @@
 +		if !structField.IsInline && fieldMap.isIncludedRenderName(structField.RenderName) {
 +			return true
 +		}
-+	}
+ 	}
+-	return m, nil
 +	return false
  }
  
@@ -4304,7 +4331,7 @@
  		return nil
  	}
  	embeddedStructFieldMap, err := structFieldMap(typ)
-@@ -1200,27 +4239,24 @@
+@@ -1200,27 +4281,24 @@
  			continue
  		}
  		structField := embeddedStructFieldMap[field.Name]
@@ -4318,12 +4345,12 @@
 -			fieldValue.Set(reflect.Zero(fieldValue.Type()))
 +		if !fieldValue.CanSet() {
 +			continue
-+		}
+ 		}
 +		// Under StartValue, the field keeps the value it started from.
 +		if d.startValue != nil && start.IsValid() && start.Type() == typ {
 +			fieldValue.Set(start.Field(i))
 +			continue
- 		}
++		}
 +		fieldValue.Set(reflect.Zero(fieldValue.Type()))
  	}
  	return nil
@@ -4341,7 +4368,7 @@
  func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, error) {
  	if src == nil {
  		return time.Time{}, nil
-@@ -1234,17 +3826,12 @@
+@@ -1234,17 +4312,12 @@
  	}
  	s, ok := v.(string)
  	if !ok {
@@ -4362,7 +4389,7 @@
  }
  
  func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1269,7 +3856,7 @@
+@@ -1269,7 +4342,7 @@
  	}
  	s, ok := v.(string)
  	if !ok {
@@ -4371,7 +4398,7 @@
  	}
  	t, err := time.ParseDuration(s)
  	if err != nil {
-@@ -1287,21 +3874,22 @@
+@@ -1287,21 +4360,22 @@
  	return nil
  }
  
@@ -4399,7 +4426,7 @@
  }
  
  func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1315,36 +4382,45 @@
+@@ -1315,36 +4389,45 @@
  	}
  
  	structType := dst.Type()
@@ -4462,7 +4489,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,67 +4442,91 @@
+@@ -1354,67 +4437,91 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4590,7 +4617,7 @@
  		delete(unknownFields, structField.RenderName)
  		fieldValue := dst.FieldByName(field.Name)
  		if fieldValue.Type().Kind() == reflect.Ptr && src.Type() == ast.NullType {
-@@ -1422,43 +4534,75 @@
+@@ -1422,43 +4529,75 @@
  			fieldValue.Set(reflect.Zero(fieldValue.Type()))
  			continue
  		}
@@ -4685,7 +4712,7 @@
  
  	if d.validator != nil {
  		if err := d.validator.Struct(dst.Interface()); err != nil {
-@@ -1474,8 +4572,9 @@
+@@ -1474,8 +4613,9 @@
  					if !exists {
  						continue
  					}
@@ -4696,7 +4723,7 @@
  						// TODO: to make FieldError message cutomizable
  						return errors.ErrSyntax(
  							fmt.Sprintf("%s", err),
-@@ -1494,6 +4616,36 @@
+@@ -1494,6 +4634,36 @@
  	return nil
  }
  
@@ -4733,7 +4760,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,29 +4720,29 @@
+@@ -1545,29 +4715,29 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -4781,7 +4808,7 @@
  }
  
  func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1579,6 +4221,18 @@
+@@ -1579,6 +4749,18 @@
  
  	arrayNode, err := d.getArrayNode(src)
  	if err != nil {
@@ -4800,7 +4827,7 @@
  		return err
  	}
  	if arrayNode == nil {
-@@ -1589,28 +4592,18 @@
+@@ -1589,28 +4771,18 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -4834,7 +4861,7 @@
  }
  
  func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
-@@ -1620,18 +4269,22 @@
+@@ -1620,18 +4792,22 @@
  		return ErrExceededMaxDepth
  	}
  
@@ -4860,7 +4887,7 @@
  			return err
  		}
  		return nil
-@@ -1648,14 +4806,20 @@
+@@ -1648,14 +4824,20 @@
  	return nil
  }
  
@@ -4885,7 +4912,7 @@
  		}
  	}
  	keyMap[k] = struct{}{}
-@@ -1663,32 +4850,57 @@
+@@ -1663,32 +4845,57 @@
  }
  
  func (d *Decoder) decodeMapSlice(ctx context.Context, dst *MapSlice, src ast.Node) error {
@@ -4953,7 +4980,7 @@
  			}
  			continue
  		}
-@@ -1696,101 +4881,156 @@
+@@ -1696,101 +4903,156 @@
  		if err != nil {
  			return err
  		}
@@ -5156,7 +5183,7 @@
  }
  
  func (d *Decoder) fileToReader(file string) (io.Reader, error) {
-@@ -1902,12 +4639,25 @@
+@@ -1902,12 +5164,25 @@
  	if d.allowDuplicateMapKey {
  		opts = append(opts, parser.AllowDuplicateMapKey())
  	}
@@ -5182,7 +5209,7 @@
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -1915,17 +4665,37 @@
+@@ -1915,17 +5190,37 @@
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
@@ -5220,7 +5247,7 @@
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -1951,6 +4721,8 @@
+@@ -1951,6 +5246,8 @@
  func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	d.decodeDepth = 0
  	d.anchorValueMap = make(map[string]reflect.Value)
@@ -5229,7 +5256,7 @@
  	if len(d.parsedFile.Docs) == 0 {
  		// empty document.
  		dst := v.Elem()
-@@ -1968,8 +4740,9 @@
+@@ -1968,8 +5265,9 @@
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
@@ -5240,7 +5267,7 @@
  	}
  	d.streamIndex++
  	return nil
-@@ -1991,6 +4764,7 @@
+@@ -1991,6 +5289,7 @@
  	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -5248,7 +5275,7 @@
  	if d.isInitialized() {
  		if err := d.decode(ctx, rv); err != nil {
  			return err
-@@ -2017,17 +5294,25 @@
+@@ -2017,17 +5316,25 @@
  	if rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}

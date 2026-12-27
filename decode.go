@@ -3046,19 +3046,12 @@ func (n *Node) holdsUnbound(node ast.Node) bool {
 	return !bound
 }
 
-// reachesSyntaxNode reports whether typ, or a type that typ reaches
-// through its pointers, is a node type of the go-yaml ast package, as
-// [unmarshaler.IsSyntaxNode] reports it. The walk stops at a pointer type
-// that it has seen, so a pointer type that points to itself ends it.
-func reachesSyntaxNode(typ reflect.Type) bool {
-	seen := map[reflect.Type]bool{}
-
-	for typ.Kind() == reflect.Pointer && !seen[typ] {
-		seen[typ] = true
-		typ = typ.Elem()
-	}
-
-	return unmarshaler.IsSyntaxNode(typ)
+// takesNode reports whether base, the type that a target reaches through
+// its pointers, holds a node of the document. It reports true for
+// [ast.Node] and for each node type of the go-yaml ast package, as
+// [unmarshaler.IsSyntaxNode] reports it.
+func takesNode(base reflect.Type) bool {
+	return base == reflect.TypeFor[ast.Node]() || unmarshaler.IsSyntaxNode(base)
 }
 
 // tagsAlias reports whether node, under any anchor on it, is a tag over an
@@ -3147,11 +3140,12 @@ func refusesNull(tag *ast.TagNode) bool {
 // decodeUnbound decodes node into v with cfg and returns the error for the
 // Node to bind. A node without content or a null leaves v as it is, so
 // defaults survive, but an untagged null clears a pointer or interface. A
-// v of the go-yaml type of the null, such as [ast.NullNode], gets a copy of
-// it. A pointer to that type and an [ast.Node] get the node itself. An
-// interface whose type has a [CustomUnmarshaler] is nil at an untagged null
-// where [Node.unmarshalsNull] reports false, and the decoder does not call
-// the function. The decoder takes extra after the options of cfg.
+// v of the go-yaml type of the null or of its tag, such as [ast.NullNode] or
+// [ast.TagNode], gets a copy of the node. A pointer to such a type and an
+// [ast.Node] get the node itself. An interface whose type has a
+// [CustomUnmarshaler] is nil at an untagged null where
+// [Node.unmarshalsNull] reports false, and the decoder does not call the
+// function. The decoder takes extra after the options of cfg.
 func (n *Node) decodeUnbound(
 	ctx context.Context,
 	node ast.Node,
@@ -3185,8 +3179,14 @@ func (n *Node) decodeUnbound(
 	custom := cfg.unmarshalers.Custom(typ)
 	copied := !custom && yamldecode.CopiesNode(typ, value)
 
-	if !astnode.HasContent(node) || !copied &&
-		(tagged || null && kind != reflect.Pointer && kind != reflect.Interface) {
+	base := unmarshaler.Base(typ)
+	nodeTarget := takesNode(base) && !custom && !cfg.unmarshalers.Custom(base)
+
+	// A target that takes a node of the document can get the tag of a
+	// tagged null, or a node under the tag. So ReadsNull decides below
+	// whether such a root leaves the target as it is.
+	if !astnode.HasContent(node) || tagged && !nodeTarget ||
+		!copied && null && kind != reflect.Pointer && kind != reflect.Interface {
 		return nil
 	}
 
@@ -3227,7 +3227,14 @@ func (n *Node) decodeUnbound(
 	}
 
 	dec := n.newDecoder(cfg, append(opts, extra...)...)
-	pointsToNode := kind == reflect.Pointer && reachesSyntaxNode(typ)
+	root := n.readRoot(node)
+
+	// An alias reads the content of its anchor. So an [ast.AnchorNode]
+	// target does not get the anchor of a reference document that readRoot
+	// returns for the alias.
+	if _, ok := root.(*ast.AnchorNode); ok && nodeTarget && base == reflect.TypeFor[ast.AnchorNode]() {
+		root = node
+	}
 
 	// The decoder reads a tag over a null as null in a struct, a map, a
 	// slice, an array, or a pointer to one. It does so even when the tag
@@ -3236,11 +3243,9 @@ func (n *Node) decodeUnbound(
 	// under "!!str", as in "!!str ~", is the exception. It reads as its
 	// text, so such a root fails those targets as "!!str ''" does. A tag
 	// that refuses a null, such as "!!int", fails the decode, as it does
-	// below the root. A pointer to a go-yaml node type gets a node of the
-	// document, so the decoder reads such a root into it. A target of the
-	// type of the tag gets a copy of it, so ReadsNull reports false for it.
-	if astnode.IsConvertedNull(value) && !pointsToNode &&
-		dec.ReadsNull(ctx, typ, n.readRoot(node)) {
+	// below the root. ReadsNull reports false for a target that gets the
+	// tag or a node under it, so the decoder reads such a root into it.
+	if (tagged || astnode.IsConvertedNull(value)) && dec.ReadsNull(ctx, typ, root) {
 		return nil
 	}
 
@@ -3248,19 +3253,15 @@ func (n *Node) decodeUnbound(
 	// the alias reads a null or leads back to the anchor that it names.
 	// Such a root is a tagged null. So it leaves v as it is, as a root at
 	// "!!null" does. A tag on the way that refuses a null, such as
-	// "!!int", fails the decode, as it does below the root. A target of
-	// the type of the tag, or a pointer to a go-yaml node type, gets a node
-	// of the document. So the decoder reads such a root into it.
-	if tagsAlias(value) && !pointsToNode &&
-		!n.refusesNullOnWalk(n.readRoot(node)) &&
-		dec.ReadsNull(ctx, typ, n.readRoot(node)) {
+	// "!!int", fails the decode, as it does below the root.
+	if tagsAlias(value) && !n.refusesNullOnWalk(root) && dec.ReadsNull(ctx, typ, root) {
 		return nil
 	}
 
 	// A pointer root that the decoder reads as null keeps target at v, so
 	// the decoder can set the pointer to nil. Such a root holds an alias
 	// inside the anchor that it names, or an alias that leads to a null.
-	if kind == reflect.Pointer && dec.ReadsNull(ctx, typ, n.readRoot(node)) {
+	if kind == reflect.Pointer && dec.ReadsNull(ctx, typ, root) {
 		null = true
 	}
 
@@ -3278,7 +3279,7 @@ func (n *Node) decodeUnbound(
 	// The recover turns a panic in the go-yaml decoder, in a value's own
 	// UnmarshalYAML, or in a function of TypeDefaults into an error that
 	// holds a PanicError.
-	err = decodeWithRecover(ctx, dec, n.readRoot(node), target)
+	err = decodeWithRecover(ctx, dec, root, target)
 
 	n.warnUnknownFields(ctx, unknown.found, node, err)
 
