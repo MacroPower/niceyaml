@@ -260,6 +260,19 @@ func (o Options) Whole(t reflect.Type) (int, bool) {
 	}
 }
 
+// Calls reports whether the decoder calls an unmarshaler for a value of
+// type t: a function of o, or a method of t. Unlike [Options.Whole], it
+// reports false for a node of the go-yaml ast package, which the decoder
+// sets itself. It also reports false for a [time.Time], which the decoder
+// parses ahead of its UnmarshalText method.
+func (o Options) Calls(t reflect.Type) bool {
+	if o.Custom(t) || o.decodesJSON(t) {
+		return true
+	}
+
+	return DecodesItself(t) && !IsSyntaxNode(t) && t != TimeType
+}
+
 // Callback reports whether the decoder decodes a value of type t through an
 // UnmarshalYAML method that takes a decode function, declared on t or on an
 // embedded field. That function decodes from the node of the value, so it

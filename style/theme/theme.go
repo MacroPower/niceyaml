@@ -20,10 +20,11 @@ import (
 // reads one from a flag.
 //
 // The zero Mode is unset and names neither background. A decoder does not
-// call [Mode.UnmarshalText] for a missing or null value, so a Mode that a
-// file leaves out stays unset. [Palette.Theme], [FromColors], and [Derive]
-// reject an unset Mode with [ErrUnknownMode]. [New] does not check the
-// Mode it gets.
+// call [Mode.UnmarshalText] for a missing value, so a Mode that a file
+// leaves out stays unset. Neither does it for a null, unless the null has an
+// anchor or a tag in YAML. The method rejects such a null. [Palette.Theme],
+// [FromColors], and [Derive] reject an unset Mode with [ErrUnknownMode].
+// [New] does not check the Mode it gets.
 //
 // A type that holds a Mode reads text. A niceyaml decode into such a type
 // counts the text that the aliases of the decoded value write out against

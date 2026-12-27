@@ -261,6 +261,54 @@ func TestOptions_Whole(t *testing.T) {
 	}
 }
 
+func TestOptions_Calls(t *testing.T) {
+	t.Parallel()
+
+	syntaxNode := reflect.TypeFor[ast.StringNode]()
+	timeType := reflect.TypeFor[time.Time]()
+	json := unmarshaler.Options{JSON: true}
+
+	tcs := map[string]struct {
+		typ  reflect.Type
+		opts unmarshaler.Options
+		want bool
+	}{
+		"plain":            {typ: reflect.TypeFor[plainValue]()},
+		"callback":         {typ: reflect.TypeFor[callbackValue](), want: true},
+		"embedded method":  {typ: reflect.TypeFor[embedsNode](), want: true},
+		"text":             {typ: reflect.TypeFor[textValue](), want: true},
+		"json":             {typ: reflect.TypeFor[jsonValue]()},
+		"json with option": {typ: reflect.TypeFor[jsonValue](), opts: json, want: true},
+		"syntax node":      {typ: syntaxNode},
+		"duration":         {typ: reflect.TypeFor[time.Duration]()},
+		"time":             {typ: timeType},
+		"time with json":   {typ: timeType, opts: json},
+		"custom function": {
+			typ:  reflect.TypeFor[plainValue](),
+			opts: unmarshaler.Options{}.With(reflect.TypeFor[plainValue](), noOption),
+			want: true,
+		},
+		"custom function for a syntax node": {
+			typ:  syntaxNode,
+			opts: unmarshaler.Options{}.With(syntaxNode, noOption),
+			want: true,
+		},
+		"custom function for a time": {
+			typ:  timeType,
+			opts: unmarshaler.Options{}.With(timeType, noOption),
+			want: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, tc.opts.Calls(tc.typ))
+		})
+	}
+}
+
 func TestOptions_Callback(t *testing.T) {
 	t.Parallel()
 

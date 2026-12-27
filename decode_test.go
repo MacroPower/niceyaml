@@ -58037,6 +58037,209 @@ func TestDocument_Decode_AliasOfNullBeforeAnchor(t *testing.T) {
 	})
 }
 
+// Each marked type has an unmarshaler method that extends S, so S tells
+// whether the decoder called the method and what the value started from.
+type (
+	markedCallback struct{ S string }
+	markedBytes    struct{ S string }
+	markedNode     struct{ S string }
+	markedText     struct{ S string }
+	markedJSON     struct{ S string }
+)
+
+func (m *markedCallback) UnmarshalYAML(func(any) error) error {
+	m.S += ", method"
+
+	return nil
+}
+
+func (m *markedBytes) UnmarshalYAML([]byte) error {
+	m.S += ", method"
+
+	return nil
+}
+
+func (m *markedNode) UnmarshalYAML(ast.Node) error {
+	m.S += ", method"
+
+	return nil
+}
+
+func (m *markedText) UnmarshalText([]byte) error {
+	m.S += ", method"
+
+	return nil
+}
+
+func (m *markedJSON) UnmarshalJSON([]byte) error {
+	m.S += ", method"
+
+	return nil
+}
+
+// checkMethodAtNull asserts that a T and a *T at value hold called at each
+// place that [decodeNodeCopies] fills. Without calls, it asserts that the
+// T holds start and that the *T is nil.
+func checkMethodAtNull[T any](t *testing.T, value string, calls bool, start, called T) {
+	t.Helper()
+
+	rules := niceyaml.OverrideTypeRules(
+		niceyaml.TypeDefaults(func(v *T) { *v = start }),
+		niceyaml.JSONUnmarshalers(true),
+	)
+
+	want := start
+	if calls {
+		want = called
+	}
+
+	for place, got := range decodeNodeCopies[T](t, value, rules) {
+		assert.Equal(t, want, got, "%T at %s", got, place)
+	}
+
+	for place, got := range decodeNodeCopies[*T](t, value, rules) {
+		if calls {
+			assert.Equal(t, &called, got, "%T at %s", got, place)
+		} else {
+			assert.Nil(t, got, "%T at %s", got, place)
+		}
+	}
+}
+
+func TestDocument_Decode_MethodAtNull(t *testing.T) {
+	t.Parallel()
+
+	// The method of a type that decodes itself runs at the same nulls at
+	// the root of a decode as below it.
+	tcs := map[string]struct {
+		value string
+		calls bool
+	}{
+		"null":                           {value: "~"},
+		"no value":                       {value: ""},
+		"anchored null":                  {value: "&a ~", calls: true},
+		"anchor without value":           {value: "&a", calls: true},
+		"null tag":                       {value: "!!null ~", calls: true},
+		"null tag without value":         {value: "!!null", calls: true},
+		"null tag over text":             {value: "!!null x", calls: true},
+		"null tag over an alias":         {value: "!!null *n", calls: true},
+		"anchor over a null tag":         {value: "&a !!null ~", calls: true},
+		"null tag over an anchor":        {value: "!!null &a ~", calls: true},
+		"tagged null":                    {value: "!t ~", calls: true},
+		"tag without value":              {value: "!t", calls: true},
+		"non-specific tag without value": {value: "!", calls: true},
+		"seq tag without value":          {value: "!!seq", calls: true},
+		"map tag without value":          {value: "!!map", calls: true},
+		"str tag without value":          {value: "!!str", calls: true},
+		"tag over an alias":              {value: "!t *n", calls: true},
+		"value":                          {value: "x", calls: true},
+
+		"alias of a null in a reference document":        {value: "*n"},
+		"alias of a tagged null in a reference document": {value: "*tn", calls: true},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			const start, called = "start", "start, method"
+
+			checkMethodAtNull(t, tc.value, tc.calls, markedCallback{S: start}, markedCallback{S: called})
+			checkMethodAtNull(t, tc.value, tc.calls, markedBytes{S: start}, markedBytes{S: called})
+			checkMethodAtNull(t, tc.value, tc.calls, markedNode{S: start}, markedNode{S: called})
+			checkMethodAtNull(t, tc.value, tc.calls, markedText{S: start}, markedText{S: called})
+			checkMethodAtNull(t, tc.value, tc.calls, markedJSON{S: start}, markedJSON{S: called})
+		})
+	}
+
+	t.Run("alias of an anchored null", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "n: &n ~\nb: *n\n")
+		called := markedCallback{S: ", method"}
+
+		entries, err := doc.Decode[map[string]markedCallback](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]markedCallback{"n": called, "b": called}, entries)
+
+		at, err := doc.DecodeAt[markedCallback](t.Context(), paths.MustParse("$.b"))
+		require.NoError(t, err)
+		assert.Equal(t, called, at)
+	})
+
+	t.Run("key", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "~: 1\n")
+		path := paths.MustParse("$.'~'~")
+		called := markedText{S: ", method"}
+
+		keys, err := doc.Decode[map[markedText]int](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[markedText]int{called: 1}, keys)
+
+		key, err := doc.DecodeAt[markedText](t.Context(), path)
+		require.NoError(t, err)
+		assert.Equal(t, called, key)
+
+		pointers, err := doc.Decode[map[*markedText]int](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[*markedText]int{nil: 1}, pointers)
+
+		pointer, err := doc.DecodeAt[*markedText](t.Context(), path)
+		require.NoError(t, err)
+		assert.Nil(t, pointer)
+	})
+
+	// The method fills the value that a pointer holds in place, and a null
+	// that does not reach the method sets the pointer to nil.
+	t.Run("held value", func(t *testing.T) {
+		t.Parallel()
+
+		target := &markedCallback{S: "held"}
+		pointer := target
+
+		require.NoError(t, yamltest.FirstDocument(t, "!!null ~\n").DecodeInto(t.Context(), &pointer))
+		assert.Same(t, target, pointer)
+		assert.Equal(t, &markedCallback{S: "held, method"}, target)
+
+		require.NoError(t, yamltest.FirstDocument(t, "~\n").DecodeInto(t.Context(), &pointer))
+		assert.Nil(t, pointer)
+	})
+
+	t.Run("tag that refuses a null", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "b: !!int\n")
+
+		_, err := doc.Decode[map[string]markedCallback](t.Context())
+		require.EqualError(t, err, "1:4: $.b: expected integer, got null")
+
+		_, err = doc.DecodeAt[markedCallback](t.Context(), paths.MustParse("$.b"))
+		require.EqualError(t, err, "1:4: $.b: expected integer, got null")
+	})
+
+	// The decoder reads a time.Time without its UnmarshalText method, and
+	// it does not call an UnmarshalJSON method without the rule for it.
+	t.Run("type that does not decode itself", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"&a ~", "!!null ~", "!t"} {
+			for place, got := range decodeNodeCopies[time.Time](t, value) {
+				assert.Zero(t, got, "%s at %s", value, place)
+			}
+
+			for place, got := range decodeNodeCopies[*time.Time](t, value) {
+				assert.Nil(t, got, "%s at %s", value, place)
+			}
+
+			for place, got := range decodeNodeCopies[markedJSON](t, value) {
+				assert.Zero(t, got, "%s at %s", value, place)
+			}
+		}
+	})
+}
+
 // nullMap decodes itself into a map through the callback of its
 // unmarshaler.
 type nullMap struct{ M map[string]int }
