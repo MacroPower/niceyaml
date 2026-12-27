@@ -35927,6 +35927,16 @@ func TestDocument_Decode_Rejection_InlineField(t *testing.T) {
 				"1:4: $.n: expected integer, got string",
 			},
 		},
+		"type with an UnmarshalText method": {
+			decode: decodeAs[inlined[plainText]](),
+			input:  "n: 1\n",
+			want:   []string{"1:1: $: expected string, got mapping"},
+		},
+		"pointer to a type with an UnmarshalText method": {
+			decode: decodeAs[inlined[*plainText]](),
+			input:  "{}\n",
+			want:   []string{"1:1: $: expected string, got mapping"},
+		},
 		"below a field": {
 			decode: decodeAs[map[string]inlined[int]](),
 			input:  "a: {n: 1}\nb:\n  ? n\n  : 1\n",
@@ -35974,6 +35984,51 @@ func TestDocument_Decode_Rejection_InlineField(t *testing.T) {
 				got = append(got, problem.Err.Error())
 			}
 
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDocument_Decode_InlineFieldText(t *testing.T) {
+	t.Parallel()
+
+	type target struct {
+		V rawText `yaml:",inline"`
+		N int     `yaml:"n"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		ref   string
+		want  target
+	}{
+		"mapping": {
+			input: "n: 1\nm: 2\n",
+			want:  target{V: rawText{text: "n: 1\nm: 2\n"}, N: 1},
+		},
+		"comments": {
+			input: "# a\nn: 1 # b\n# c\nm: 2\n",
+			want:  target{V: rawText{text: "# a\nn: 1 # b\n# c\nm: 2\n"}, N: 1},
+		},
+		"merge of a reference document": {
+			input: "<<: *base\nm: 2\n",
+			ref:   "base: &base {n: 1}\n",
+			want:  target{V: rawText{text: "<<: {n: 1}\nm: 2\n"}, N: 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.ref != "" {
+				opts = append(opts, yamltest.References(tc.ref))
+			}
+
+			got, err := yamltest.FirstDocument(t, tc.input, opts...).Decode[target](t.Context())
+			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
 	}

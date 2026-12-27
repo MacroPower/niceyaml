@@ -963,6 +963,12 @@
 // node of that reference document, which the resolver of the document does
 // not know.
 //
+// A struct field tagged `yaml:",inline"` reads the mapping of the struct
+// that holds it. When the type of the field decodes itself from text, its
+// unmarshaler gets the text of that whole mapping, including the keys that
+// other fields of the struct read. A type with only an UnmarshalText method
+// fails the decode there, because a mapping does not read as a string.
+//
 // A [DecodeOption] sets how one decode runs, and it applies only to the
 // call that gets it. A setting that describes the documents, such as
 // [WithReferences] or [WithAliasLimit], belongs to the [Source], which

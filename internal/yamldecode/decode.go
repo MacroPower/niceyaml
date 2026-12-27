@@ -124,10 +124,10 @@ type Decoder struct {
 	// ends holds the result of endOf for each node that an alias reads
 	// under ResolveAlias.
 	ends map[ast.Node]nodeEnd
-	// inlineTokens holds the token of the mapping of a struct, by the
+	// inlineSources holds the node that a struct decodes from, by the
 	// mapping that decodeStruct builds for an inline field of the struct
 	// while the decoder reads that field.
-	inlineTokens map[ast.Node]*token.Token
+	inlineSources map[ast.Node]ast.Node
 	// through counts, for each anchor in holders, the reads of its tag
 	// that bind the anchor. Such a read reads the anchor below the tag as
 	// its value alone.
@@ -800,10 +800,17 @@ func ValueToken(node ast.Node) *token.Token {
 // field, it is the token of the mapping of the struct that holds the field.
 // For any other node, it is the token that ValueToken returns.
 func (d *Decoder) valueToken(node ast.Node) *token.Token {
-	if tk, ok := d.inlineTokens[node]; ok {
-		return tk
+	return ValueToken(d.written(node))
+}
+
+// written returns the node of the document that holds the entries of node.
+// For the mapping that decodeStruct builds for an inline field, it is the
+// node that the struct decodes from. For any other node, it is node.
+func (d *Decoder) written(node ast.Node) ast.Node {
+	if src, ok := d.inlineSources[node]; ok {
+		return src
 	}
-	return ValueToken(node)
+	return node
 }
 
 // taggedToken returns the token by which an error names the value of tag.
@@ -2279,7 +2286,11 @@ func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
 // Once a bound runs out, formatUnmarshalable keeps the
 // [*AliasBudgetError] of that bound as the error of the decode and
 // returns it.
+//
+// For the mapping that decodeStruct builds for an inline field, the text is
+// that of the node that the struct decodes from, as written returns it.
 func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (string, error) {
+	node = d.written(node)
 	if !d.bounded {
 		text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.directives, d.tagText)
 		return d.directivePrefix(handles) + text, nil
@@ -4545,14 +4556,15 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			if d.startValue != nil && namesInlineField(fieldValue.Type(), structFieldMap) {
 				kept = copyStart(start)
 			}
-			// The mapping does not have a token, so the rejection of a type
-			// that cannot hold a mapping takes the token of src.
-			if d.inlineTokens == nil {
-				d.inlineTokens = map[ast.Node]*token.Token{}
+			// The mapping and its keys do not have tokens. So the rejection
+			// of a type that cannot hold a mapping takes the token of src,
+			// and an unmarshaler gets the text of src.
+			if d.inlineSources == nil {
+				d.inlineSources = map[ast.Node]ast.Node{}
 			}
-			d.inlineTokens[mapNode] = d.valueToken(src)
+			d.inlineSources[mapNode] = d.written(src)
 			newFieldValue, err := d.createDecodedNewValue(withEntryContexts(ctx, valueCtxs), fieldValue.Type(), start, mapNode)
-			delete(d.inlineTokens, mapNode)
+			delete(d.inlineSources, mapNode)
 			if d.disallowUnknownField {
 				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
 					return err

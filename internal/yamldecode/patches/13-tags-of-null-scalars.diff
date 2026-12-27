@@ -1,8 +1,8 @@
 --- a/decode.go
 +++ b/decode.go
 @@ -2034,7 +2034,7 @@
- // the budget too.
  func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
+ 	node = d.written(node)
  	left := d.aliasBytesLeft
 -	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins)
 +	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives)

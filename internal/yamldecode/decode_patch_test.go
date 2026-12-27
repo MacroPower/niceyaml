@@ -9204,6 +9204,187 @@ func TestCollectErrorsInlineFieldWithoutMapping(t *testing.T) {
 	}
 }
 
+// bytesByCallback decodes itself through the callback of an
+// InterfaceUnmarshaler into a [bytesValue], and holds its text.
+type bytesByCallback struct{ s string }
+
+func (c *bytesByCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	var b bytesValue
+
+	err := unmarshal(&b)
+	c.s = b.s
+
+	return err
+}
+
+func TestUnmarshalInlineFieldText(t *testing.T) {
+	t.Parallel()
+
+	type outer[T any] struct {
+		V T `yaml:",inline"`
+		N int
+	}
+
+	bytesText := func(input string) (string, error) {
+		var v struct {
+			X any
+			S outer[bytesValue]
+		}
+
+		err := yaml.Unmarshal([]byte(input), &v)
+
+		return v.S.V.s, err
+	}
+
+	// An inline field reads the mapping of the struct. Its unmarshaler gets
+	// the text of that mapping, as the unmarshaler of a field that is not
+	// inline gets the text of its node. Go-yaml hands it empty text.
+	tcs := map[string]struct {
+		decode func(input string) (string, error)
+		input  string
+		want   string
+	}{
+		"block mapping": {
+			decode: bytesText,
+			input:  "s:\n  n: 1\n  m: b\n",
+			want:   "n: 1\nm: b",
+		},
+		"flow mapping": {
+			decode: bytesText,
+			input:  "s: {n: 1}\n",
+			want:   "{n: 1}",
+		},
+		"empty mapping": {
+			decode: bytesText,
+			input:  "s: {}\n",
+			want:   "{}",
+		},
+		"explicit key": {
+			decode: bytesText,
+			input:  "s:\n  ? n\n  : 1\n",
+			want:   "? n\n: 1",
+		},
+		"tagged mapping": {
+			decode: bytesText,
+			input:  "s: !t {n: 1}\n",
+			want:   "!t {n: 1}",
+		},
+		"alias of a mapping": {
+			decode: bytesText,
+			input:  "x: &a {n: 1}\ns: *a\n",
+			want:   "{n: 1}",
+		},
+		"alias in the mapping": {
+			decode: bytesText,
+			input:  "x: &a 2\ns: {n: 1, m: *a}\n",
+			want:   "{n: 1, m: 2}",
+		},
+		"merge key": {
+			decode: bytesText,
+			input:  "x: &a {n: 1}\ns:\n  <<: *a\n  m: 2\n",
+			want:   "<<: {n: 1}\nm: 2",
+		},
+		"root": {
+			decode: func(input string) (string, error) {
+				var v outer[bytesValue]
+
+				err := yaml.Unmarshal([]byte(input), &v)
+
+				return v.V.s, err
+			},
+			input: "n: 1\n",
+			want:  "n: 1",
+		},
+		"pointer": {
+			decode: func(input string) (string, error) {
+				var v outer[*bytesValue]
+
+				err := yaml.Unmarshal([]byte(input), &v)
+
+				return v.V.s, err
+			},
+			input: "n: 1\n",
+			want:  "n: 1",
+		},
+		"inline field of an inline struct": {
+			decode: func(input string) (string, error) {
+				var v outer[outer[bytesValue]]
+
+				err := yaml.Unmarshal([]byte(input), &v)
+
+				return v.V.V.s, err
+			},
+			input: "n: 1\n",
+			want:  "n: 1",
+		},
+		"callback of an inline field": {
+			decode: func(input string) (string, error) {
+				var v outer[bytesByCallback]
+
+				err := yaml.Unmarshal([]byte(input), &v)
+
+				return v.V.s, err
+			},
+			input: "n: 1\n",
+			want:  "n: 1",
+		},
+		"function from CustomUnmarshaler": {
+			decode: func(input string) (string, error) {
+				var v outer[customReparsed]
+
+				var got string
+
+				err := yaml.UnmarshalWithOptions([]byte(input), &v,
+					yaml.CustomUnmarshaler(func(_ *customReparsed, b []byte) error {
+						got = string(b)
+
+						return nil
+					}))
+
+				return got, err
+			},
+			input: "n: 1\n",
+			want:  "n: 1",
+		},
+		"UnmarshalJSON method": {
+			decode: func(input string) (string, error) {
+				var v outer[mergedJSONValue]
+
+				err := yaml.UnmarshalWithOptions([]byte(input), &v, yaml.UseJSONUnmarshaler())
+
+				return v.V.s, err
+			},
+			input: "n: 1\n",
+			want:  `{"n": 1}`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tc.decode(tc.input)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("UnmarshalText method", func(t *testing.T) {
+		t.Parallel()
+
+		var v struct {
+			V textValue `yaml:",inline"`
+		}
+
+		err := yaml.UnmarshalWithOptions([]byte("n: 1\n"), &v, yaml.CollectErrors())
+		require.Error(t, err)
+		assert.Equal(t,
+			"1:2 cannot unmarshal map[string]interface {} into Go struct field .V of type string",
+			errorAt(t, err)+" "+errorMessage(err))
+		assert.Empty(t, v.V.s)
+	})
+}
+
 // panicText panics when it decodes.
 type panicText struct{}
 
