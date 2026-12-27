@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 	"testing"
@@ -886,6 +887,157 @@ func TestNode_Update(t *testing.T) {
 				return n.Set(ctx, tc.value, tc.opts...)
 			}))
 			require.Equal(t, decodeText(t, s.Text(), opts...), decodeText(t, d.Text(), opts...))
+		})
+	}
+}
+
+// TestNode_Update_IntegerText checks that an Update compares integers by
+// value. The rows are not in the table of [TestNode_Update], which
+// compares the Go types of the decodes after an Update and after a Set.
+func TestNode_Update_IntegerText(t *testing.T) {
+	t.Parallel()
+
+	merged := stringtest.LinesLF("b: &b {k: !!int 1}", "a:", "  <<: *b", "  c: 2")
+	mergedZero := stringtest.LinesLF("b: &b {k: -0}", "a:", "  <<: *b", "  c: 2")
+
+	decodeAny := func(ctx context.Context, n *edit.Node) (any, error) { return n.Decode[any](ctx) }
+	decodeInt := func(ctx context.Context, n *edit.Node) (any, error) { return n.Decode[int](ctx) }
+	value := func(v any) func(context.Context, *edit.Node) (any, error) {
+		return func(context.Context, *edit.Node) (any, error) { return v, nil }
+	}
+
+	tcs := map[string]struct {
+		// New returns the value that the Update at $.a passes.
+		new    func(ctx context.Context, n *edit.Node) (any, error)
+		before string
+		want   string
+		// The Update fails on a merge key and does not change the text.
+		merge bool
+	}{
+		"tagged integer decoded into any": {
+			before: "a: !!int 1 # c\n",
+			new:    decodeAny,
+			want:   "a: !!int 1 # c\n",
+		},
+		"tagged integer decoded into int": {
+			before: "a: !!int 1 # c\n",
+			new:    decodeInt,
+			want:   "a: !!int 1 # c\n",
+		},
+		"tagged quoted integer decoded into any": {
+			before: "a: !!int \"42\"\n",
+			new:    decodeAny,
+			want:   "a: !!int \"42\"\n",
+		},
+		"tagged quoted integer decoded into int": {
+			before: "a: !!int \"42\"\n",
+			new:    decodeInt,
+			want:   "a: !!int \"42\"\n",
+		},
+		"tagged negative integer decoded into any": {
+			before: "a: !!int -5\n",
+			new:    decodeAny,
+			want:   "a: !!int -5\n",
+		},
+		"negative zero decoded into any": {
+			before: "a: -0\n",
+			new:    decodeAny,
+			want:   "a: -0\n",
+		},
+		"negative zero decoded into int": {
+			before: "a: -0\n",
+			new:    decodeInt,
+			want:   "a: -0\n",
+		},
+		"alias of a tagged integer decoded into any": {
+			before: stringtest.LinesLF("b: &b !!int 1", "a: *b"),
+			new:    decodeAny,
+			want:   stringtest.LinesLF("b: &b !!int 1", "a: *b"),
+		},
+		"alias of a tagged integer decoded into int": {
+			before: stringtest.LinesLF("b: &b !!int 1", "a: *b"),
+			new:    decodeInt,
+			want:   stringtest.LinesLF("b: &b !!int 1", "a: *b"),
+		},
+		"tagged integer in a sequence": {
+			before: "a: [!!int 1, 0x2] # c\n",
+			new:    decodeAny,
+			want:   "a: [!!int 1, 0x2] # c\n",
+		},
+		"tagged integer beside a changed item": {
+			before: "a: [!!int 1, 0x2] # c\n",
+			new:    value([]int{1, 3}),
+			want:   "a: [!!int 1, 3] # c\n",
+		},
+		"tagged integer under a merge key": {
+			before: merged,
+			new:    decodeAny,
+			want:   merged,
+		},
+		"negative zero under a merge key": {
+			before: mergedZero,
+			new:    decodeAny,
+			want:   mergedZero,
+		},
+		"tagged integer under a merge key beside a changed entry": {
+			before: merged,
+			new:    value(ms("k", 1, "c", 3)),
+			want:   stringtest.LinesLF("b: &b {k: !!int 1}", "a:", "  <<: *b", "  c: 3"),
+		},
+		"negative zero under a merge key beside a changed entry": {
+			before: mergedZero,
+			new:    value(ms("k", 0, "c", 3)),
+			want:   stringtest.LinesLF("b: &b {k: -0}", "a:", "  <<: *b", "  c: 3"),
+		},
+		"another integer under a merge key": {
+			before: merged,
+			new:    value(ms("k", 2, "c", 2)),
+			want:   merged,
+			merge:  true,
+		},
+		"another integer": {
+			before: "a: !!int 1\n",
+			new:    value(2),
+			want:   "a: 2\n",
+		},
+		"negative integer and the unsigned integer of its bits": {
+			before: "a: !!int -1\n",
+			new:    value(uint64(math.MaxUint64)),
+			want:   "a: 18446744073709551615\n",
+		},
+		"float of the same value": {
+			before: "a: !!int 1\n",
+			new:    value(1.0),
+			want:   "a: 1.0\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d, err := applyCall(t, tc.before, paths.Doc().Child("a"), nil, false,
+				func(ctx context.Context, n *edit.Node) error {
+					v, err := tc.new(ctx, n)
+					if err != nil {
+						return err
+					}
+
+					return n.Update(ctx, v)
+				})
+
+			assert.Equal(t, tc.want, d.Text())
+
+			if tc.merge {
+				var unsupported *edit.UnsupportedError
+
+				require.ErrorAs(t, err, &unsupported)
+				assert.Equal(t, edit.ConstructMergeKeys, unsupported.Construct)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

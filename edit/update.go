@@ -37,7 +37,11 @@ import (
 // they differ by:
 //
 //   - A value that decodes equal to its part of v stays as it is, with its
-//     comments, its style, its tags, and its aliases.
+//     comments, its style, its tags, and its aliases. Two integers of the
+//     same value decode equal, whatever Go type a decode into any gives
+//     them. So the text "!!int 1" stays for the integer 1, although a
+//     decode into any reads an int there and a uint64 after a Set of 1. An
+//     integer and a float do not decode equal.
 //   - Two mappings pair their entries by key. Update removes each entry
 //     whose key v lacks, with its comments, as [Node.Remove] does. It
 //     removes such entries of one mapping in one removal. A change of an

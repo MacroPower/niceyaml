@@ -639,7 +639,7 @@ func (d *Doc) ownDecodeProblem(ctx context.Context, read any, start state) error
 	}
 
 	own, err := hook.OwnDecode(ctx, d.node, d.cur+d.tail)
-	if err != nil || sameReading(own, read) || !d.lexedAlike() || d.mergesApart() {
+	if err != nil || sameValue(own, read) || !d.lexedAlike() || d.mergesApart() {
 		return nil //nolint:nilerr // A refusal of go-yaml's decoder alone does not count.
 	}
 
@@ -667,7 +667,7 @@ func (d *Doc) readsAlike(ctx context.Context, start state) (bool, bool) {
 
 	read, err := start.node.Decode[any](ctx, niceyaml.WithSelfValidation(false))
 
-	return true, err == nil && sameReading(own, read)
+	return true, err == nil && sameValue(own, read)
 }
 
 // ownApart reports whether go-yaml's decoder alone, as yaml.Unmarshal
@@ -689,7 +689,7 @@ func (d *Doc) ownApart(ctx context.Context) bool {
 	}
 
 	own, err := hook.OwnDecode(ctx, d.node, d.cur+d.tail)
-	if err == nil && sameReading(own, read) || !d.lexedAlike() || d.mergesApart() {
+	if err == nil && sameValue(own, read) || !d.lexedAlike() || d.mergesApart() {
 		return false
 	}
 
@@ -877,46 +877,6 @@ func (d *Doc) lexedAlike() bool {
 	return sameTokens(lexerTokens(d.cur+d.tail), d.tokens())
 }
 
-// sameReading reports whether a and b, two decodes into any, hold equal
-// values, as [sameValue] compares them, with each integer compared by its
-// value. Go-yaml's decoder reads an integer under an !!int tag as an int.
-// The decode of the text reads it as an integer without a tag.
-func sameReading(a, b any) bool {
-	return sameValue(byValue(a), byValue(b))
-}
-
-// byValue returns v, a decode into any, with each integer as an int64, or
-// as a uint64 past the range of an int64.
-func byValue(v any) any {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = byValue(e)
-		}
-
-		return out
-
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = byValue(e)
-		}
-
-		return out
-
-	case int:
-		return int64(x)
-
-	case uint64:
-		if x <= math.MaxInt64 {
-			return int64(x)
-		}
-	}
-
-	return v
-}
-
 // apart is the first place of the current text that go-yaml's decoder
 // alone reads otherwise than the decode of the text, as [Doc.apartAt]
 // finds it.
@@ -988,7 +948,7 @@ func (d *Doc) apartStep(a *apart, node ast.Node) (ast.Node, bool) {
 		}
 
 		for i := range own {
-			if !sameReading(own[i], read[i]) {
+			if !sameValue(own[i], read[i]) {
 				a.path, a.own, a.read = a.path.Index(i), own[i], read[i]
 
 				return seq.Values[i], true
@@ -1007,7 +967,7 @@ func (d *Doc) apartEntry(a *apart, node ast.Node, own, read map[string]any) (ast
 
 	for _, k := range keys {
 		ov, inOwn := own[k]
-		if inOwn && sameReading(ov, read[k]) {
+		if inOwn && sameValue(ov, read[k]) {
 			continue
 		}
 
@@ -1535,17 +1495,24 @@ func boundRange(err error) (position.Range, bool) {
 
 // sameValue reports whether a and b, two values of a decode into any, are
 // deeply equal. Unlike [reflect.DeepEqual], it takes a NaN as equal to a
-// NaN, because a text that writes .nan reads back as a NaN. It takes -0
-// apart from 0, because a decode names them apart as keys.
+// NaN, because a text that writes .nan reads back as a NaN. It takes the
+// float -0 apart from the float 0, because a decode names them apart as
+// keys. It compares two integers by value, whatever their Go types are. A
+// decode reads "!!int 1" as an int, "-0" as an int64, and "1" as a uint64.
+// An integer and a float are not equal.
 func sameValue(a, b any) bool {
 	return sameReflected(reflect.ValueOf(a), reflect.ValueOf(b))
 }
 
-// sameReflected reports whether a and b are deeply equal, with a NaN equal
-// to a NaN.
+// sameReflected reports whether a and b are deeply equal, as [sameValue]
+// compares them.
 func sameReflected(a, b reflect.Value) bool {
 	if !a.IsValid() || !b.IsValid() {
 		return a.IsValid() == b.IsValid()
+	}
+
+	if isInteger(a) && isInteger(b) {
+		return sameInteger(a, b)
 	}
 
 	if a.Type() != b.Type() {
@@ -1595,6 +1562,28 @@ func sameReflected(a, b reflect.Value) bool {
 	default:
 		return reflect.DeepEqual(a.Interface(), b.Interface())
 	}
+}
+
+// isInteger reports whether v is an integer of any Go type.
+func isInteger(v reflect.Value) bool {
+	return v.CanInt() || v.CanUint()
+}
+
+// sameInteger reports whether a and b, two integers of any Go types, have
+// the same value.
+func sameInteger(a, b reflect.Value) bool {
+	switch {
+	case a.CanInt() && b.CanInt():
+		return a.Int() == b.Int()
+	case a.CanUint() && b.CanUint():
+		return a.Uint() == b.Uint()
+	case a.CanUint():
+		a, b = b, a
+	}
+
+	x := a.Int()
+
+	return x >= 0 && uint64(x) == b.Uint()
 }
 
 // liesIn reports whether node, a node of the current text, lies inside
