@@ -5341,6 +5341,138 @@ func TestCustomUnmarshaler(t *testing.T) {
 		require.NoError(t, err)
 		assert.IsType(t, []any{}, got["deep"].value)
 	})
+
+	// The function for an interface type runs at the same nulls at the root
+	// of a decode as below it.
+	t.Run("interface at a null", func(t *testing.T) {
+		t.Parallel()
+
+		set := &ast.StringNode{Value: "rule"}
+		rules := niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *any, _ func(any) error) error {
+				*v = "rule"
+
+				return nil
+			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *ast.Node, _ func(any) error) error {
+				*v = set
+
+				return nil
+			}),
+		)
+
+		tcs := map[string]struct {
+			value string
+			calls bool
+		}{
+			"null":                 {value: "~"},
+			"no value":             {value: ""},
+			"anchored null":        {value: "&a ~", calls: true},
+			"anchor without value": {value: "&a", calls: true},
+			"tagged null":          {value: "!t ~", calls: true},
+			"tag over an alias":    {value: "!t *n", calls: true},
+			"value":                {value: "x", calls: true},
+
+			"alias of a null in a reference document": {value: "*n"},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				var (
+					want     any
+					wantNode ast.Node
+				)
+
+				if tc.calls {
+					want, wantNode = "rule", set
+				}
+
+				for place, got := range decodeNodeCopies[any](t, tc.value, rules) {
+					assert.Equal(t, want, got, place)
+				}
+
+				for place, got := range decodeNodeCopies[ast.Node](t, tc.value, rules) {
+					assert.Equal(t, wantNode, got, place)
+				}
+			})
+		}
+
+		// An alias of an anchored null of the document gives the value that
+		// the function set at the anchor.
+		for _, input := range []string{"n: &n ~\nb: *n\n", "n: &n\nb: *n\n"} {
+			doc := yamltest.FirstDocument(t, input)
+			path := paths.MustParse("$.b")
+
+			entries, err := doc.Decode[map[string]any](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"n": "rule", "b": "rule"}, entries)
+
+			at, err := doc.DecodeAt[any](t.Context(), path, rules)
+			require.NoError(t, err)
+			assert.Equal(t, "rule", at)
+
+			nodes, err := doc.Decode[map[string]ast.Node](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]ast.Node{"n": set, "b": set}, nodes)
+
+			node, err := doc.DecodeAt[ast.Node](t.Context(), path, rules)
+			require.NoError(t, err)
+			assert.Equal(t, set, node)
+		}
+
+		// The function runs at a null key of a map.
+		keyed := yamltest.FirstDocument(t, "~: 1\n")
+		keyPath := paths.MustParse("$.'~'~")
+
+		keys, err := keyed.Decode[map[any]int](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, map[any]int{"rule": 1}, keys)
+
+		key, err := keyed.DecodeAt[any](t.Context(), keyPath, rules)
+		require.NoError(t, err)
+		assert.Equal(t, "rule", key)
+
+		keyNodes, err := keyed.Decode[map[ast.Node]int](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, map[ast.Node]int{set: 1}, keyNodes)
+
+		keyNode, err := keyed.DecodeAt[ast.Node](t.Context(), keyPath, rules)
+		require.NoError(t, err)
+		assert.Equal(t, set, keyNode)
+
+		// An alias inside its own anchor reads as a null.
+		doc := yamltest.FirstDocument(t, "a: &a\n  k: *a\n")
+
+		open, err := doc.DecodeAt[any](t.Context(), paths.MustParse("$.a.k"), rules)
+		require.NoError(t, err)
+		assert.Nil(t, open)
+
+		// The null replaces the value that the target holds.
+		held := any("start")
+
+		require.NoError(t, yamltest.FirstDocument(t, "~\n").DecodeInto(t.Context(), &held, rules))
+		assert.Nil(t, held)
+
+		// The decode function of another function reads the null of a value
+		// under an anchor as the decoder reads that value.
+		inner := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *licenseRef, decode func(any) error) error {
+				var read any
+
+				err := decode(&read)
+				*v = licenseRef(fmt.Sprint(read))
+
+				return err
+			},
+		))
+
+		refs, err := yamltest.FirstDocument(t, "a: &a ~\n").
+			Decode[map[string]licenseRef](t.Context(), rules, inner)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]licenseRef{"a": "rule"}, refs)
+	})
 }
 
 // jsonSize has an UnmarshalJSON method that reads a size such as "4k",
