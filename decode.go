@@ -3291,14 +3291,15 @@ func (n *Node) decodeUnbound(
 	// holds a PanicError.
 	err = decodeWithRecover(ctx, dec, root, target)
 
-	n.warnUnknownFields(ctx, unknown.found, node, err)
+	scope := &decodeScope{doc: n.doc, node: node}
+	n.warnUnknownFields(ctx, unknown.found, scope, err)
 
 	expansion := n.expansionError(err)
 	if expansion != nil {
 		return expansion
 	}
 
-	return n.decodeErrors(err, node)
+	return n.decodeErrors(err, scope)
 }
 
 // unmarshalsNull reports whether a value of type typ below the root, at the
@@ -3398,7 +3399,7 @@ func (u *fieldReports) add(err error) {
 // of a decode of scope reported, to the [Warnings] collector of ctx in the
 // order of the source, as [UnknownFieldsWarn] describes. It does not warn
 // when ctx has ended, or when err, the error of the decode, holds a panic.
-func (n *Node) warnUnknownFields(ctx context.Context, found []error, scope ast.Node, err error) {
+func (n *Node) warnUnknownFields(ctx context.Context, found []error, scope *decodeScope, err error) {
 	if len(found) == 0 || ctx.Err() != nil || holdsPanic(err) {
 		return
 	}
@@ -3505,37 +3506,34 @@ func (n *Node) rootReference(alias *ast.AliasNode) (ast.Node, bool) {
 // token, as [Node.referenceRead] finds it for read. The result is an
 // [*Error] that matches [ErrDecode] and [errPlaced]. Any other err comes
 // back as it is.
-func (n *Node) rejection(err error, scope ast.Node, read rejectedRead) error {
-	if err == nil || astnode.IsNil(scope) || errors.Is(err, errPlaced) || contextEnded(err) {
+func (n *Node) rejection(err error, scope *decodeScope, read rejectedRead) error {
+	if err == nil || astnode.IsNil(scope.node) || errors.Is(err, errPlaced) || contextEnded(err) {
 		return err
 	}
 
 	yamlErr, ok := err.(yaml.Error) //nolint:errorlint // A wrapped error is the unmarshaler's own.
 
-	tree := n.doc.tree()
-
 	var at *token.Token
 
 	if errors.Is(err, yaml.ErrExceededMaxDepth) {
-		at = astnode.StartToken(scope)
+		at = astnode.StartToken(scope.node)
 	} else if rejected := rejectedAlias(err); rejected != nil {
 		// The rejection binds at the alias that the decoder could not
 		// read. An alias of a reference document binds at the alias of the
 		// document that led the decoder to it.
 		if n.holdsToken(rejected.Start) {
 			at = rejected.Start
-		} else if use, found := n.referenceRead(tree.ReferenceAliases(scope), rejected.Start, scope, read); found {
+		} else if use, found := n.referenceRead(rejected.Start, scope, read); found {
 			at = use.alias.Token
 		}
 	}
 
 	if at == nil && ok {
-		refs := tree.ReferenceAliases(scope)
-		if len(refs) == 0 {
+		if len(scope.referenceAliases()) == 0 {
 			return err
 		}
 
-		use, found := n.referenceRead(refs, yamlErr.GetToken(), scope, read)
+		use, found := n.referenceRead(yamlErr.GetToken(), scope, read)
 		if !found {
 			return n.referenceRejection(yamlErr, nil, read)
 		}
@@ -3550,6 +3548,143 @@ func (n *Node) rejection(err error, scope ast.Node, read rejectedRead) error {
 	rejected := markDecode(fmt.Errorf("decoder rejected the value: %w", err), errPlaced)
 
 	return Invalid(rejected, AtToken(at))
+}
+
+// decodeScope is the node that the decoder of one decode read, with what
+// the lookups of its rejections share. [Node.rejection] places each
+// rejection on its own, and a decode can report one for each entry of a
+// large mapping. So the scope lists its aliases once, and the entries of
+// each mapping once. A decodeScope is not safe for concurrent use.
+type decodeScope struct {
+	// The document that holds node.
+	doc *document
+	// The node that the decoder read.
+	node ast.Node
+	// The index in refs of the alias with each token.
+	refAt map[*token.Token]int
+	// The entries of each mapping that a [stepWalk] has read.
+	mappings map[ast.Node]*mappingEntries
+	// The aliases that referenceAliases returns, after its first call.
+	refs []decodetree.ReferenceAlias
+}
+
+// referenceAliases returns the aliases of a reference document that a
+// decode of s reads, as [decodetree.Tree.ReferenceAliases] lists them.
+func (s *decodeScope) referenceAliases() []decodetree.ReferenceAlias {
+	if s.refAt == nil {
+		s.refs = s.doc.tree().ReferenceAliases(s.node)
+
+		s.refAt = make(map[*token.Token]int, len(s.refs))
+		for i, ref := range s.refs {
+			s.refAt[ref.Token] = i
+		}
+	}
+
+	return s.refs
+}
+
+// referenceAliasAt returns the part of [decodeScope.referenceAliases] that
+// holds only the alias with the token tk. It is empty when no alias has tk.
+// Each call for one alias returns the same element, so a [stepWalk]
+// compares aliases by their pointers.
+func (s *decodeScope) referenceAliasAt(tk *token.Token) []decodetree.ReferenceAlias {
+	refs := s.referenceAliases()
+
+	i, ok := s.refAt[tk]
+	if !ok {
+		return nil
+	}
+
+	return refs[i : i+1]
+}
+
+// entriesOn returns the entries of mapping, a node without an anchor or a
+// tag on it, that can lead a read on, as [mappingEntries.on] returns them.
+// It returns nil for a node that is not a mapping.
+func (s *decodeScope) entriesOn(mapping ast.Node, step yamldecode.Step) []*ast.MappingValueNode {
+	entries, ok := s.mappings[mapping]
+	if !ok {
+		list, isMapping := astnode.Entries(mapping)
+		if !isMapping {
+			return nil
+		}
+
+		if s.mappings == nil {
+			s.mappings = map[ast.Node]*mappingEntries{}
+		}
+
+		entries = newMappingEntries(list)
+		s.mappings[mapping] = entries
+	}
+
+	return entries.on(step)
+}
+
+// mappingEntries finds the entries of one mapping that a step of a read
+// can enter.
+//
+// Create instances with [newMappingEntries].
+type mappingEntries struct {
+	// The index in list of the entry that holds each node, as its key
+	// without the `?` indicator or as its value.
+	holding map[ast.Node]int
+	// The entries of the mapping, in document order.
+	list []*ast.MappingValueNode
+	// The indexes in list of the entries with a `<<` merge key, in order.
+	merges []int
+}
+
+// newMappingEntries creates new [*mappingEntries] for list, the entries of
+// a mapping in document order.
+func newMappingEntries(list []*ast.MappingValueNode) *mappingEntries {
+	m := &mappingEntries{list: list, holding: make(map[ast.Node]int, 2*len(list))}
+
+	for i, entry := range list {
+		if astnode.IsMergeKey(entry.Key) {
+			m.merges = append(m.merges, i)
+		}
+
+		for _, node := range []ast.Node{entryKey(entry), entry.Value} {
+			if !astnode.IsNil(node) {
+				m.holding[node] = i
+			}
+		}
+	}
+
+	return m
+}
+
+// on returns the entries through which step can lead, in document order.
+// One is the entry that holds the node of step. The others are those with
+// a `<<` merge key, unless step itself leads to the value of one.
+func (m *mappingEntries) on(step yamldecode.Step) []*ast.MappingValueNode {
+	var at []int
+
+	if !step.Merge {
+		at = m.merges
+	}
+
+	if held, ok := m.holding[step.Node]; ok {
+		if i, found := slices.BinarySearch(at, held); !found {
+			at = slices.Insert(slices.Clone(at), i, held)
+		}
+	}
+
+	entries := make([]*ast.MappingValueNode, len(at))
+	for i, held := range at {
+		entries[i] = m.list[held]
+	}
+
+	return entries
+}
+
+// entryKey returns the key of entry without its `?` indicator.
+func entryKey(entry *ast.MappingValueNode) ast.Node {
+	if explicit, ok := entry.Key.(*ast.MappingKeyNode); ok {
+		return explicit.Value
+	}
+
+	return entry.Key
 }
 
 // rejectedAlias returns the alias that err names. That alias is one that
@@ -3615,19 +3750,29 @@ func (n *Node) referenceRejection(err yaml.Error, use *referenceUse, read reject
 	return Invalid(rejected, n.referenceLocation(*use)...)
 }
 
-// referenceRead returns the alias among refs, the aliases of a reference
-// document that a decode of scope reads, that led the decoder to tk, a
-// token of a reference document, on read. The anchor of that alias reaches
-// tk as [reftable.Table.Places] finds it, and [Node.settleRead] picks one
-// alias when several anchors do.
+// referenceRead returns the alias that led the decoder to tk, a token of a
+// reference document, on read. It is one of the aliases of a reference
+// document that a decode of scope reads. The anchor of that alias reaches
+// tk as [reftable.Table.Places] finds it. When several anchors do,
+// referenceRead returns the alias that the path of the read passes, as
+// [Node.referenceAliasOn] finds it, or else the one that [Node.settleRead]
+// picks.
+//
+// The place of the read names one alias in most cases, so referenceRead
+// tests that alias first. When its anchor reaches tk, the other aliases do
+// not change the result, and referenceRead does not test them. A decode
+// that rejects a value through each alias of a large mapping then does not
+// test every alias for each rejection.
 //
 // For a read whose path is cut, referenceRead looks for the alias among
 // those whose anchor reaches tk at any place, as [reftable.Table.EveryPlace]
-// finds them. [Node.settleCutRead] compares those aliases with the steps of
-// the read, and referenceRead reports false when it cannot pick one. It
-// does not try the places of Table.Places alone, because they leave out
-// some reads below a collection key. An alias that leads to one of them can
-// read tk as a valid value.
+// finds them. A [stepWalk] of the steps of the read finds the alias. When
+// the walk does not find any, referenceRead returns the one alias whose
+// anchor reaches tk. It reports false when the walk finds several aliases,
+// or when it finds none and several anchors reach tk. It does not try the
+// places of Table.Places alone, because they leave out some reads below a
+// collection key. An alias that leads to one of them can read tk as a valid
+// value.
 //
 // When the decoder read a key on a path that is not cut, referenceRead
 // first looks for the alias among those that [Node.keyReads] returns. The
@@ -3637,77 +3782,86 @@ func (n *Node) referenceRejection(err yaml.Error, use *referenceUse, read reject
 // not try the places of Table.Places then, because they leave out the key
 // that the decoder rejected.
 //
-// For such a key, referenceRead first tests only the alias that the path
-// passes, as [Node.referenceAliasOn] finds it. When keyReads returns that
-// alias, settleRead picks it whatever the other aliases reach, so
-// referenceRead does not test them.
-//
 // The decoder does not tell the path below an interface value, so a read
 // there can be the read of a key. When no anchor reaches tk at the places
 // of Table.Places, referenceRead returns the one alias whose anchor reaches
 // tk at any place, as [reftable.Table.EveryPlace] finds them.
 //
-// When refs holds one alias, that alias led to tk, whatever its anchor
-// reaches. Otherwise, referenceRead reports false when it does not find one
-// alias.
-func (n *Node) referenceRead(
-	refs []decodetree.ReferenceAlias, tk *token.Token, scope ast.Node, read rejectedRead,
-) (referenceUse, bool) {
+// When scope holds one such alias, that alias led to tk, whatever its
+// anchor reaches. Otherwise, referenceRead reports false when it does not
+// find one alias.
+func (n *Node) referenceRead(tk *token.Token, scope *decodeScope, read rejectedRead) (referenceUse, bool) {
 	table := n.source.referenceAnchors()
-	every := table.EveryPlace(tk)
-	anywhere := func(decodetree.ReferenceAlias) *reftable.Places { return every }
+	refs := scope.referenceAliases()
+
+	every := newAnchorReach(table, table.EveryPlace(tk))
+	anywhere := func(decodetree.ReferenceAlias) *anchorReach { return every }
 
 	if read.cut {
-		if reached := reachingUses(table, refs, anywhere); len(reached) > 0 {
-			return n.settleCutRead(reached, scope, read.steps)
+		w := stepWalk{n: n, scope: scope, reach: every, seen: map[stepStop]bool{}}
+		w.walk(scope.node, read.steps, nil, false)
+
+		switch len(w.found) {
+		case 0:
+			if reached := reachingUses(refs, anywhere); len(reached) > 0 {
+				return reached[0], len(reached) == 1
+			}
+
+		case 1:
+			return referenceUse{alias: *w.found[0], places: every.places}, true
+
+		default:
+			return referenceUse{}, false
 		}
 	}
 
-	if read.key && !read.cut {
-		on := n.referenceAliasOn(read.path)
+	on := scope.referenceAliasAt(n.referenceAliasOn(read.path))
 
-		i := slices.IndexFunc(refs, func(ref decodetree.ReferenceAlias) bool { return ref.Token == on })
-		if i >= 0 {
-			if keyed := n.keyReads(refs[i:i+1], tk); len(keyed) > 0 {
-				return keyed[0], true
-			}
+	if read.key && !read.cut {
+		keys := newAnchorReach(table, table.KeyPlaces(tk))
+
+		if keyed := n.keyReads(on, keys, every); len(keyed) > 0 {
+			return keyed[0], true
 		}
 
-		if keyed := n.keyReads(refs, tk); len(keyed) > 0 {
+		if keyed := n.keyReads(refs, keys, every); len(keyed) > 0 {
 			return n.settleRead(keyed, read.path)
 		}
 	}
 
-	places := table.Places(tk)
+	spelled := newAnchorReach(table, table.Places(tk))
+	atPlace := func(decodetree.ReferenceAlias) *anchorReach { return spelled }
 
-	reached := reachingUses(table, refs, func(decodetree.ReferenceAlias) *reftable.Places { return places })
-	if len(reached) > 0 {
+	if reached := reachingUses(on, atPlace); len(reached) > 0 {
+		return reached[0], true
+	}
+
+	if reached := reachingUses(refs, atPlace); len(reached) > 0 {
 		return n.settleRead(reached, read.path)
 	}
 
-	reached = reachingUses(table, refs, anywhere)
+	reached := reachingUses(refs, anywhere)
 
 	switch {
 	case len(reached) == 1:
 		return reached[0], true
 	case len(refs) == 1:
-		return referenceUse{alias: refs[0], places: places}, true
+		return referenceUse{alias: refs[0], places: spelled.places}, true
 	default:
 		return referenceUse{}, false
 	}
 }
 
-// keyReads returns each alias of refs that can lead the decoder to tk, a
-// token of a key that it rejected on a path that names every key. An alias
-// in a value of the document leads to the keys in its anchor that have tk,
-// as [reftable.Table.KeyPlaces] finds them. An alias in a key of the
-// document leads to any token in its anchor.
-func (n *Node) keyReads(refs []decodetree.ReferenceAlias, tk *token.Token) []referenceUse {
-	table := n.source.referenceAnchors()
-	keys, every := table.KeyPlaces(tk), table.EveryPlace(tk)
+// keyReads returns each alias of refs that can lead the decoder to a token
+// of a key that it rejected on a path that names every key. An alias in a
+// value of the document leads to the keys in its anchor that have the
+// token, which keys finds through [reftable.Table.KeyPlaces]. An alias in a
+// key of the document leads to any place of the token in its anchor, which
+// every finds through [reftable.Table.EveryPlace].
+func (n *Node) keyReads(refs []decodetree.ReferenceAlias, keys, every *anchorReach) []referenceUse {
 	index := n.doc.pathIndex()
 
-	return reachingUses(table, refs, func(ref decodetree.ReferenceAlias) *reftable.Places {
+	return reachingUses(refs, func(ref decodetree.ReferenceAlias) *anchorReach {
 		if index.InKey(ref.Token) {
 			return every
 		}
@@ -3716,34 +3870,49 @@ func (n *Node) keyReads(refs []decodetree.ReferenceAlias, tk *token.Token) []ref
 	})
 }
 
-// reachingUses returns the use of each alias of refs whose anchor in table
-// holds a place, among the places that the function places returns for the
+// anchorReach tells which anchors of the reference documents hold one of
+// the places of a token. It reads the anchor of each name once.
+//
+// Create instances with [newAnchorReach].
+type anchorReach struct {
+	table  *reftable.Table
+	places *reftable.Places
+	// Whether the anchor of each name that the lookups have read holds a
+	// place.
+	held map[string]bool
+}
+
+// newAnchorReach creates a new [*anchorReach] for places, some places of a
+// token in table.
+func newAnchorReach(table *reftable.Table, places *reftable.Places) *anchorReach {
+	return &anchorReach{table: table, places: places, held: map[string]bool{}}
+}
+
+// holds reports whether the anchor that the table holds for name holds a
+// place.
+func (r *anchorReach) holds(name string) bool {
+	held, ok := r.held[name]
+	if !ok {
+		anchor, found := r.table.Anchor(name)
+		held = found && len(r.places.Paths(anchor)) > 0
+		r.held[name] = held
+	}
+
+	return held
+}
+
+// reachingUses returns the use of each alias of refs whose anchor holds one
+// of the places of the anchorReach that the function reach returns for the
 // alias.
 func reachingUses(
-	table *reftable.Table,
 	refs []decodetree.ReferenceAlias,
-	places func(decodetree.ReferenceAlias) *reftable.Places,
+	reach func(decodetree.ReferenceAlias) *anchorReach,
 ) []referenceUse {
-	// The names whose anchors hold a place, for each Places.
-	reaches := map[*reftable.Places]map[string]bool{}
-
 	var reached []referenceUse
 
 	for _, ref := range refs {
-		at := places(ref)
-		if reaches[at] == nil {
-			reaches[at] = map[string]bool{}
-		}
-
-		found, ok := reaches[at][ref.Name]
-		if !ok {
-			anchor, held := table.Anchor(ref.Name)
-			found = held && len(at.Paths(anchor)) > 0
-			reaches[at][ref.Name] = found
-		}
-
-		if found {
-			reached = append(reached, referenceUse{alias: ref, places: at})
+		if at := reach(ref); at.holds(ref.Name) {
+			reached = append(reached, referenceUse{alias: ref, places: at.places})
 		}
 	}
 
@@ -3751,27 +3920,15 @@ func reachingUses(
 }
 
 // settleRead returns the use among reached, the aliases that can lead the
-// decoder to a token, through which it read the token on path, a `$` path.
-// One alias alone is that use. Among several, it is the alias that path
-// passes, as [Node.referenceAliasOn] finds it. A later entry of the same
-// key can take path, so that it does not pass any alias. The use is then
-// the first alias whose own path and the path of the token below its
-// anchor spell path, as [Node.readsThrough] reports. It reports false when
-// none does.
+// decoder to a token, through which it read the token on path, a `$` path
+// that does not pass any of them. One alias alone is that use. A later
+// entry of the same key can take path, so that it does not pass the alias
+// of the read. So among several, the use is the first alias whose own path
+// and the path of the token below its anchor spell path, as
+// [Node.readsThrough] reports. It reports false when none does.
 func (n *Node) settleRead(reached []referenceUse, path paths.Path) (referenceUse, bool) {
-	switch len(reached) {
-	case 0:
-		return referenceUse{}, false
-	case 1:
+	if len(reached) == 1 {
 		return reached[0], true
-	}
-
-	on := n.referenceAliasOn(path)
-
-	for _, use := range reached {
-		if use.alias.Token == on {
-			return use, true
-		}
 	}
 
 	for _, use := range reached {
@@ -3781,32 +3938,6 @@ func (n *Node) settleRead(reached []referenceUse, path paths.Path) (referenceUse
 	}
 
 	return referenceUse{}, false
-}
-
-// settleCutRead returns the use among reached, the aliases that can lead
-// the decoder to a token, through which it read the token on steps from
-// scope. The argument reached is in document order. One alias alone is that
-// use. Among several, it is the only alias that a [stepWalk] of the steps
-// finds. The walk finds more than one alias when the steps end at a node of
-// the document that holds several. It reports false then, and when the walk
-// does not find any.
-func (n *Node) settleCutRead(reached []referenceUse, scope ast.Node, steps []yamldecode.Step) (referenceUse, bool) {
-	if len(reached) == 1 {
-		return reached[0], true
-	}
-
-	w := stepWalk{
-		n:    n,
-		uses: reached,
-		seen: map[stepStop]bool{},
-	}
-	w.walk(scope, steps, nil, false)
-
-	if len(w.found) != 1 {
-		return referenceUse{}, false
-	}
-
-	return w.found[0], true
 }
 
 // stepWalk finds the aliases of the document through which the decoder can
@@ -3819,16 +3950,19 @@ func (n *Node) settleCutRead(reached []referenceUse, scope ast.Node, steps []yam
 // and because an entry of a mapping and a merged entry can have the same
 // one. Several aliases can still lead to one node of a reference document,
 // such as the aliases of a merge that lists an anchor twice. The walk then
-// finds the first of them in the order of the merges.
+// finds the first of them in the order of the merges. It finds several
+// aliases when the steps end at a node of the document that holds several.
 type stepWalk struct {
 	n *Node
-	// The aliases whose anchors reach the token, in document order.
-	uses []referenceUse
+	// The scope of the decode, whose aliases the walk finds.
+	scope *decodeScope
+	// The anchors that reach the token.
+	reach *anchorReach
 	// The stops that the walk has read. The walk of a loop of aliases ends
 	// at one of them.
 	seen map[stepStop]bool
-	// The aliases that the walk has found.
-	found []referenceUse
+	// The aliases that the walk has found, each one time.
+	found []*decodetree.ReferenceAlias
 	// Whether the walk has found an alias that leads to the token inside a
 	// reference document. The steps name the node that the decoder read, so
 	// every other way ends at that node too. The walk stops there, because
@@ -3843,7 +3977,7 @@ type stepWalk struct {
 type stepStop struct {
 	node ast.Node
 	// The alias of the document that led the walk to the node.
-	via *referenceUse
+	via *decodetree.ReferenceAlias
 	// The count of the steps that are left.
 	left int
 	// Whether the node is the value of a merge key.
@@ -3857,7 +3991,7 @@ type stepStop struct {
 // that leads to the token inside a reference document. It also stops at the
 // second alias below a node of the document, because the read is then
 // ambiguous.
-func (w *stepWalk) walk(node ast.Node, steps []yamldecode.Step, via *referenceUse, merge bool) {
+func (w *stepWalk) walk(node ast.Node, steps []yamldecode.Step, via *decodetree.ReferenceAlias, merge bool) {
 	stop := stepStop{node: node, via: via, left: len(steps), merge: merge}
 	if astnode.IsNil(node) || w.done || len(w.found) > 1 || w.seen[stop] {
 		return
@@ -3894,8 +4028,7 @@ func (w *stepWalk) walk(node ast.Node, steps []yamldecode.Step, via *referenceUs
 		}
 
 	default:
-		entries, _ := astnode.Entries(content)
-		for _, entry := range entries {
+		for _, entry := range w.scope.entriesOn(content, steps[0]) {
 			w.entry(entry, steps, via)
 		}
 	}
@@ -3903,7 +4036,7 @@ func (w *stepWalk) walk(node ast.Node, steps []yamldecode.Step, via *referenceUs
 
 // entry adds the aliases that lead to the token through entry, an entry of
 // the mapping where steps start.
-func (w *stepWalk) entry(entry *ast.MappingValueNode, steps []yamldecode.Step, via *referenceUse) {
+func (w *stepWalk) entry(entry *ast.MappingValueNode, steps []yamldecode.Step, via *decodetree.ReferenceAlias) {
 	step := steps[0]
 
 	if astnode.IsMergeKey(entry.Key) && !step.Merge {
@@ -3914,10 +4047,7 @@ func (w *stepWalk) entry(entry *ast.MappingValueNode, steps []yamldecode.Step, v
 
 	node := entry.Value
 	if step.IsKey {
-		node = entry.Key
-		if explicit, ok := node.(*ast.MappingKeyNode); ok {
-			node = explicit.Value
-		}
+		node = entryKey(entry)
 	}
 
 	if node == step.Node {
@@ -3927,7 +4057,9 @@ func (w *stepWalk) entry(entry *ast.MappingValueNode, steps []yamldecode.Step, v
 
 // through adds the aliases that lead to the token through the node that
 // alias reads.
-func (w *stepWalk) through(alias *ast.AliasNode, steps []yamldecode.Step, via *referenceUse, merge bool) {
+func (w *stepWalk) through(
+	alias *ast.AliasNode, steps []yamldecode.Step, via *decodetree.ReferenceAlias, merge bool,
+) {
 	if via == nil {
 		resolve := w.n.doc.tree().Resolve
 		if merge {
@@ -3940,7 +4072,7 @@ func (w *stepWalk) through(alias *ast.AliasNode, steps []yamldecode.Step, via *r
 			return
 		}
 
-		via = w.use(alias.Start)
+		via = w.reaching(alias.Start)
 		if via == nil {
 			return
 		}
@@ -3953,10 +4085,10 @@ func (w *stepWalk) through(alias *ast.AliasNode, steps []yamldecode.Step, via *r
 
 // end adds the aliases that lead to the token below node, the node where
 // the steps end.
-func (w *stepWalk) end(node ast.Node, via *referenceUse) {
+func (w *stepWalk) end(node ast.Node, via *decodetree.ReferenceAlias) {
 	if via != nil {
-		if len(via.places.Paths(node)) > 0 {
-			w.add(*via)
+		if len(w.reach.places.Paths(node)) > 0 {
+			w.add(via)
 
 			w.done = true
 		}
@@ -3965,33 +4097,27 @@ func (w *stepWalk) end(node ast.Node, via *referenceUse) {
 	}
 
 	for _, ref := range w.n.doc.tree().ReferenceAliases(node) {
-		if use := w.use(ref.Token); use != nil {
-			w.add(*use)
+		if found := w.reaching(ref.Token); found != nil {
+			w.add(found)
 		}
 	}
 }
 
-// use returns the use of the alias with the token tk, or nil when the
-// anchor of that alias does not reach the token.
-func (w *stepWalk) use(tk *token.Token) *referenceUse {
-	if tk == nil || tk.Position == nil {
+// reaching returns the alias of the scope with the token tk, or nil when
+// the anchor of that alias does not reach the token of the walk.
+func (w *stepWalk) reaching(tk *token.Token) *decodetree.ReferenceAlias {
+	at := w.scope.referenceAliasAt(tk)
+	if len(at) == 0 || !w.reach.holds(at[0].Name) {
 		return nil
 	}
 
-	i, ok := slices.BinarySearchFunc(w.uses, tk.Position.Offset, func(use referenceUse, offset int) int {
-		return cmp.Compare(use.alias.Token.Position.Offset, offset)
-	})
-	if !ok {
-		return nil
-	}
-
-	return &w.uses[i]
+	return &at[0]
 }
 
-// add adds use to the aliases that the walk found.
-func (w *stepWalk) add(use referenceUse) {
-	if !slices.Contains(w.found, use) {
-		w.found = append(w.found, use)
+// add adds alias to the aliases that the walk found.
+func (w *stepWalk) add(alias *decodetree.ReferenceAlias) {
+	if !slices.Contains(w.found, alias) {
+		w.found = append(w.found, alias)
 	}
 }
 
@@ -4674,7 +4800,7 @@ func (n *Node) DecodeIfPresent(ctx context.Context, path paths.Path, v any, opts
 //
 // When an unmarshaler returns the error of a context that ended,
 // decodeErrors returns that error alone, without the other problems.
-func (n *Node) decodeErrors(err error, scope ast.Node) error {
+func (n *Node) decodeErrors(err error, scope *decodeScope) error {
 	if err == nil {
 		return nil
 	}
@@ -4720,7 +4846,7 @@ func (n *Node) decodeErrors(err error, scope ast.Node) error {
 //   - Any other error binds at the path of its value. An error of the value
 //     that the decode reads, and an error without a path, come back as they
 //     are.
-func (n *Node) decodeProblem(err error, scope ast.Node) decodeProblem {
+func (n *Node) decodeProblem(err error, scope *decodeScope) decodeProblem {
 	var (
 		read   = readPath{path: paths.Current()}
 		steps  []yamldecode.Step
@@ -4795,7 +4921,7 @@ func (n *Node) unmarshalerProblem(
 	own *yamldecode.UnmarshalerError,
 	at readPath,
 	pathed bool,
-	scope ast.Node,
+	scope *decodeScope,
 ) decodeProblem {
 	// An unmarshaler that saw the context end returns its error as it is,
 	// as the decode returns the error of the context.
@@ -4923,7 +5049,7 @@ func (p *placedRejections) below(steps []yamldecode.Step) paths.Path {
 // [*SourceError], because a source bound the errors in it. A document
 // places an error from [BindValue], so the walk reads the error that
 // BindValue bound. The argument scope is the node that the decoder read.
-func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejections) error {
+func (n *Node) placeRejections(err error, scope *decodeScope, placed *placedRejections) error {
 	switch x := err.(type) { //nolint:errorlint // Walks the chain one node at a time.
 	case nil:
 		return nil
@@ -4995,7 +5121,7 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 // listed is set.
 func (n *Node) placePathError(
 	x *yamldecode.PathError,
-	scope ast.Node,
+	scope *decodeScope,
 	placed *placedRejections,
 	listed bool,
 ) error {
@@ -5034,7 +5160,7 @@ func (n *Node) placePathError(
 // from. The errors that x wraps then get paths from that base.
 func (n *Node) placeInnerError(
 	x *yamldecode.PathError,
-	scope ast.Node,
+	scope *decodeScope,
 	placed *placedRejections,
 	listed bool,
 ) error {
@@ -5097,7 +5223,7 @@ func (n *Node) placeInnerError(
 // keeps the location, the move, and the declaration of x. The location of
 // a placed rejection lies nearer the problem than the location of x, so it
 // wins as [Locate] describes. Otherwise placeInError returns x.
-func (n *Node) placeInError(x *Error, scope ast.Node, placed *placedRejections) error {
+func (n *Node) placeInError(x *Error, scope *decodeScope, placed *placedRejections) error {
 	held, base, moved := placed.total(), placed.base, placed.moved
 
 	// The move of a [Rebase] applies to every path below x too.
@@ -5145,7 +5271,7 @@ func (n *Node) placeInError(x *Error, scope ast.Node, placed *placedRejections) 
 func (n *Node) placeBranches(
 	wrapper error,
 	branches []error,
-	scope ast.Node,
+	scope *decodeScope,
 	placed *placedRejections,
 ) error {
 	msg := wrapper.Error()

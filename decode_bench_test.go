@@ -339,6 +339,41 @@ func BenchmarkNode_DecodeReferenceAliases(b *testing.B) {
 	}
 }
 
+// BenchmarkNode_Decode_RejectionsThroughReferenceAliases decodes a mapping
+// whose every value is an alias of one reference anchor, and the decoder
+// rejects a value in each. The collection layout writes a collection as
+// each key, so no path spells the key. The decode finds the alias of each
+// rejection from the place where the decoder read the value. It does not
+// test the aliases of the other entries, so the time per entry stays flat
+// as the mapping grows.
+func BenchmarkNode_Decode_RejectionsThroughReferenceAliases(b *testing.B) {
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	ref := yamltest.References("z: &z shared\nw: &w {a: *z}\n")
+
+	layouts := []struct {
+		decode      func(context.Context, *niceyaml.Node) error
+		name, entry string
+	}{
+		{name: "collection", entry: "  ? {a: %d}\n  : *w", decode: decodeAs[map[string]map[point]map[string]int]()},
+		{name: "named", entry: "  k%d: *w", decode: decodeAs[map[string]map[string]map[string]int]()},
+	}
+
+	for _, layout := range layouts {
+		for _, count := range []int{500, 2000, 8000} {
+			doc := yamltest.FirstDocument(
+				b,
+				"i:\n"+yamltest.GenerateLines(count, layout.entry),
+				yamltest.NoSizeLimits(ref)...,
+			)
+
+			benchRejected(b, fmt.Sprintf("%s_%d", layout.name, count), count, "entry", layout.decode, doc)
+		}
+	}
+}
+
 // BenchmarkNode_DecodeOverReferences decodes many small files that each
 // read one anchor of a shared file of defaults, each file from a Source of
 // its own. A validator decodes each file too, so each file runs two

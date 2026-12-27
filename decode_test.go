@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -38174,6 +38175,7 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 	tcs := map[string]struct {
 		decode     func(context.Context, *niceyaml.Node) error
 		references []string
+		opts       []niceyaml.SourceOption
 		input      string
 		want       string
 	}{
@@ -38215,6 +38217,19 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 				"2 problems",
 				"1:4: $.i.shared~: "+wrong,
 				"2:4: $.l.shared~: "+wrong,
+			),
+		},
+		// Both aliases have the path that the later entry takes, so the path
+		// of each read passes the alias of that entry.
+		"two entries of one key": {
+			decode:     layers,
+			references: []string{"x: &x {a: 1}"},
+			opts:       []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			input:      stringtest.LinesLF("i: *x", "i: *x"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"2:4: $.i.a~: "+wrong,
+				"2:4: $.i.a~: "+wrong,
 			),
 		},
 		// The value at j is valid, although its anchor holds the token too.
@@ -38338,9 +38353,10 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			references := niceyaml.NewSourceFromString(stringtest.LinesLF(tc.references...))
 			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
 				tc.input,
-				niceyaml.WithReferences(niceyaml.NewSourceFromString(stringtest.LinesLF(tc.references...))),
+				append(tc.opts, niceyaml.WithReferences(references))...,
 			))
 
 			err := tc.decode(t.Context(), doc)
@@ -38758,6 +38774,14 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : {<<: *x}, ? {a: 2} : {q: *x}}"),
 			want:       "2:21: " + wrong,
 		},
+		// Both aliases in the value lead to the rejected key, and the steps of
+		// the read end at the mapping that holds them.
+		"key that two aliases of one value lead to": {
+			decode:     decodeAs[map[string]map[point]map[any]int](),
+			references: []string{"c: &c {? [1] : 2}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : {<<: *c, x: *c}}"),
+			want:       "cannot use a key of type []interface {} in a map of type map[interface {}]int",
+		},
 		// The error is at the key that the struct does not declare.
 		"unknown fields below two collection keys": {
 			decode: decodeAs[config[map[point]struct{}]](
@@ -38785,6 +38809,73 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			err := tc.decode(t.Context(), doc)
 			require.EqualError(t, err, tc.want)
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+// TestDocument_Decode_Rejection_ReferenceAliasScaling checks that the bytes
+// that a decode allocates grow linearly with the number of aliases of a
+// reference anchor that it rejects a key or a value through. A list of all the
+// aliases for each rejection makes the bytes grow with the square of the
+// number. The test reads the allocations of the whole process, so it does
+// not run in parallel.
+//
+//nolint:paralleltest // See above.
+func TestDocument_Decode_Rejection_ReferenceAliasScaling(t *testing.T) {
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		entry  string
+	}{
+		"values below collection keys": {
+			decode: decodeAs[map[string]map[point]map[string]int](),
+			entry:  "  ? {a: %d}\n  : *w",
+		},
+		"values merged below collection keys": {
+			decode: decodeAs[map[string]map[point]map[string]int](),
+			entry:  "  ? {a: %d}\n  : <<: *w",
+		},
+		"values below named keys": {
+			decode: decodeAs[map[string]map[string]map[string]int](),
+			entry:  "  k%d: *w",
+		},
+		"keys below named keys": {
+			decode: decodeAs[map[string]map[string]map[int]string](),
+			entry:  "  k%d: *w",
+		},
+	}
+
+	for name, tc := range tcs {
+		//nolint:paralleltest // See above.
+		t.Run(name, func(t *testing.T) {
+			allocated := func(count int) uint64 {
+				doc := yamltest.FirstDocument(
+					t,
+					"i:\n"+yamltest.GenerateLines(count, tc.entry),
+					yamltest.NoSizeLimits(yamltest.References("z: &z shared\nw: &w {a: *z}\n"))...,
+				)
+
+				var before, after runtime.MemStats
+
+				runtime.ReadMemStats(&before)
+
+				err := tc.decode(t.Context(), doc)
+
+				runtime.ReadMemStats(&after)
+				require.ErrorContains(t, err, fmt.Sprintf("%d problems", count))
+
+				return after.TotalAlloc - before.TotalAlloc
+			}
+
+			small, large := allocated(500), allocated(4000)
+
+			// Eight times the entries take about eight times the bytes. A
+			// list of the aliases for each rejection takes more than 30
+			// times the bytes.
+			assert.Less(t, large, 12*small, "bytes for 500 entries: %d, for 4000: %d", small, large)
 		})
 	}
 }
