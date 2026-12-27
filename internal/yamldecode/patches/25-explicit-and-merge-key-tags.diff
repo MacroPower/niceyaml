@@ -12,7 +12,7 @@
  	explicitKeyTags bool
  	// bareProps makes origin keep the tabs after a tag, while
  	// formatNullProps writes the properties of a key that bareNullKey
-@@ -2083,14 +2082,10 @@
+@@ -2083,14 +2082,21 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -28,10 +28,21 @@
 +	// tags on a scalar under a `?`, as explicitKeyTag describes. So such a
 +	// key writes the tag in its verbatim form.
 +	f.explicitKeyTags = f.explicitScalarKey(n)
++	var after []*ast.CommentNode
++	if g := n.Key.GetComment(); g != nil && hasColon(n) && !commentAboveColon(n) {
++		// niceyaml: the parser can give the comment after the colon to the
++		// key, as in "!!str a: # c\n  b: 1" and "{&x a: # c\n  1}". A tag
++		// or an anchor writes the comment of its node on its own line,
++		// ahead of the rest of the key. So the text of the key leaves this
++		// comment out, and only the code below writes it, after the colon.
++		after = g.Comments
++	}
++	f.move(after)
  	key := f.formatKey(n, above)
++	f.unmove(after)
  	f.explicitKeyTags = false
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
-@@ -2231,12 +2226,14 @@
+@@ -2231,12 +2237,14 @@
  		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
@@ -48,7 +59,7 @@
  		indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
  		if kept {
  			key = commentAfterKey(key)
-@@ -2244,12 +2241,21 @@
+@@ -2244,12 +2252,21 @@
  			key = implicit
  		}
  	}
@@ -70,7 +81,7 @@
  	colon := f.colonText(n)
  	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
  		// niceyaml: go-yaml refuses an implicit key with props and
-@@ -2257,6 +2263,18 @@
+@@ -2257,6 +2274,18 @@
  		// describes.
  		key, colon = text, ":"
  	}
@@ -89,7 +100,7 @@
  	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  }
  
-@@ -2436,25 +2454,48 @@
+@@ -2436,25 +2465,48 @@
  }
  
  // explicitKeyTag returns the verbatim form of prop, a prop of a plain key
@@ -146,7 +157,7 @@
  // blockScalarValue reports whether value, past its anchors and tags, is a
  // block scalar, or an alias whose anchor holds one, which the formatter
  // writes in place of the alias.
-@@ -2475,14 +2504,13 @@
+@@ -2475,14 +2515,13 @@
  
  // quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
  // has an explicit key whose node is a quoted scalar, and a block scalar
@@ -168,7 +179,7 @@
  //
  // niceyaml: go-yaml counts the indent of a block scalar from the column
  // of the quoted scalar right before its colon. Under a `?`, that scalar
-@@ -2509,17 +2537,19 @@
+@@ -2509,17 +2548,19 @@
  // FormatNode and FormatFile write that key. Go-yaml refuses that layout
  // too, but a comment after the key ends the count. So the formatter
  // writes an empty comment there, as in "? !!int '1' #\n: |", and go-yaml
@@ -197,7 +208,7 @@
  	}
  	explicit := n.Key.(*ast.MappingKeyNode)
  	var last *token.Token
-@@ -2534,7 +2564,7 @@
+@@ -2534,7 +2575,7 @@
  			key = k.Value
  		case *ast.AliasNode:
  			if followed || f.anchorNodeMap == nil {
@@ -206,7 +217,7 @@
  			}
  			followed = true
  			last = k.Start
-@@ -2542,12 +2572,12 @@
+@@ -2542,12 +2583,12 @@
  		case *ast.StringNode:
  			s = k
  		default:
@@ -221,7 +232,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -2555,15 +2585,13 @@
+@@ -2555,15 +2596,13 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -240,7 +251,7 @@
  	}
  	value := n.Value
  	for {
-@@ -2581,7 +2609,7 @@
+@@ -2581,7 +2620,7 @@
  		value = f.anchorNodeMap[f.aliasKey(alias)]
  	}
  	_, ok = blockScalarOf(value)
@@ -249,7 +260,7 @@
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -2652,6 +2692,165 @@
+@@ -2652,6 +2703,165 @@
  	return key[:i] + above.String() + text, true
  }
  
@@ -415,7 +426,7 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -3569,7 +3759,9 @@
+@@ -3569,7 +3770,9 @@
  			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
  		}
  	} else {

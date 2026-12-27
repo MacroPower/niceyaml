@@ -44365,6 +44365,124 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfCommentAfterPropsKeyColon(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The parser gives the comment after the colon of a key to the tag or
+	// the anchor of the key when a collection follows on a later line. It
+	// does so for each value of a key in a flow collection. A type that
+	// reads text gets the comment only after the colon, so the tag and the
+	// anchor share the line of the key. Go-yaml and an UnmarshalJSON
+	// method read the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"str tag above a mapping": {
+			input: "v:\n  !!str 1: # f\n    a: 1\n",
+			want:  "!!str 1: # f\n  a: 1\n",
+		},
+		"str tag above a sequence": {
+			input: "v:\n  !!str 1: # f\n    - a\n",
+			want:  "!!str 1: # f\n  - a\n",
+		},
+		"str tag on a quoted key": {
+			input: "v:\n  !!str \"1\": # f\n    a: 1\n",
+			want:  "!!str \"1\": # f\n  a: 1\n",
+		},
+		"str tag above a flow mapping": {
+			input: "v:\n  !!str 1: # f\n    {a: 1}\n",
+			want:  "!!str 1: # f\n  {a: 1}\n",
+		},
+		"anchor on a later key": {
+			input: "v:\n  b: 1\n  &x k: # f\n    a: 1\n",
+			want:  "b: 1\n&x k: # f\n  a: 1\n",
+		},
+		"local tag on a later key": {
+			input: "v:\n  b: 1\n  !t k: # f\n    a: 1\n",
+			want:  "b: 1\n!t k: # f\n  a: 1\n",
+		},
+		"anchor in a sequence item": {
+			input: "v:\n  - &x k: # f\n      a: 1\n    b: 2\n",
+			want:  "- &x k: # f\n    a: 1\n  b: 2\n",
+		},
+		"anchor in a nested mapping": {
+			input: "v:\n  b:\n    &x k: # f\n      a: 1\n",
+			want:  "b:\n  &x k: # f\n    a: 1\n",
+		},
+		"anchor without content": {
+			input: "v:\n  &x : # f\n    a: 1\n",
+			want:  "&x null: # f\n  a: 1\n",
+		},
+		"merge tag": {
+			input: "v:\n  !!merge <<: # f\n    {a: 1}\n  b: 2\n",
+			want:  "!!merge <<: # f\n  {a: 1}\nb: 2\n",
+		},
+		"local tag": {
+			input: "v:\n  !t k: # f\n    a: 1\n",
+			want:  "!t k: # f\n  a: 1\n",
+		},
+		"anchor": {
+			input: "v:\n  &x 1: # f\n    a: 1\n",
+			want:  "&x 1: # f\n  a: 1\n",
+		},
+		"anchor after a str tag": {
+			input: "v:\n  !!str &x 1: # f\n    a: 1\n",
+			want:  "&x !!str 1: # f\n  a: 1\n",
+		},
+		"anchor in a flow mapping": {
+			input: "v: {&x k: # f\n    a}\n",
+			want:  "{&x k: # f\n    a}\n",
+		},
+		"anchor before a str tag in a flow mapping": {
+			input: "v: {&x !!str k: # f\n    a}\n",
+			want:  "{&x !!str k: # f\n    a}\n",
+		},
+		"anchor in a flow sequence": {
+			input: "v: [&x k: # f\n    a]\n",
+			want:  "[{&x k: # f\n    a}]\n",
+		},
+		"anchor in a flow mapping of a sequence item": {
+			input: "v:\n  - {&x k: # f\n        a}\n",
+			want:  "- {&x k: # f\n      a}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 

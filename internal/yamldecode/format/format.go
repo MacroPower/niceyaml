@@ -2264,7 +2264,18 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	// tags on a scalar under a `?`, as explicitKeyTag describes. So such a
 	// key writes the tag in its verbatim form.
 	f.explicitKeyTags = f.explicitScalarKey(n)
+	var after []*ast.CommentNode
+	if g := n.Key.GetComment(); g != nil && hasColon(n) && !commentAboveColon(n) {
+		// niceyaml: the parser can give the comment after the colon to the
+		// key, as in "!!str a: # c\n  b: 1" and "{&x a: # c\n  1}". A tag
+		// or an anchor writes the comment of its node on its own line,
+		// ahead of the rest of the key. So the text of the key leaves this
+		// comment out, and only the code below writes it, after the colon.
+		after = g.Comments
+	}
+	f.move(after)
 	key := f.formatKey(n, above)
+	f.unmove(after)
 	f.explicitKeyTags = false
 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
 		g := f.unclaimed(keyComment(n.Key))
