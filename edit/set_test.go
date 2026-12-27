@@ -4175,6 +4175,18 @@ func TestNode_Set(t *testing.T) {
 	})
 }
 
+func FuzzNode_Set(f *testing.F) {
+	addDocuments(f)
+
+	f.Fuzz(func(t *testing.T, text []byte) {
+		t.Parallel()
+
+		editEntries(t, text, func(ctx context.Context, n *edit.Node) error {
+			return n.Set(ctx, 7)
+		})
+	})
+}
+
 func TestNode_Set_Anchor(t *testing.T) {
 	t.Parallel()
 

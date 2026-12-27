@@ -1840,6 +1840,34 @@ func TestTokenize_InvalidUTF8(t *testing.T) {
 	}
 }
 
+func FuzzTokenize(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"a: 1 # one\nb:\n  - x\n  - {y: z, 'w': \"v\"}\n\n",
+		"lit: |2-\n   one\n\n  two \nfold: >+\n  three\n\n",
+		"a: \"x\\x41\\u00e9\n\ty\"\nb: 'it''s\n  c'\n",
+		"a: &x !!str b \t\nc: *x\n<<: *x\n? d\n: e\n",
+		"%YAML 1.2\n---\na\n...\n--- !t\nb: [c\n---\nd",
+		"a: 1\r\nb: |\r\n  c\r\n\rd: 2\r",
+		"\ufeffa: 1\n---\n\ufeffb: \ufeff2\n-\ufeffb:",
+		"a: \xff\xe2\x82\n\x85\x00",
+		"  \t \n\t- a\n",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, text string) {
+		t.Parallel()
+
+		// The scanner reads each byte that is not UTF-8 as U+FFFD, as the
+		// conversion to runes does. Tokenize keeps a byte order mark inside
+		// a line as text, so both sides drop every mark.
+		want := strings.ReplaceAll(string([]rune(text)), "\ufeff", "")
+		got := strings.ReplaceAll(yamltest.DumpTokenOrigins(tokens.Tokenize(text)), "\ufeff", "")
+		require.Equal(t, want, got)
+	})
+}
+
 func TestTokenize_OpenFlowAtMarker(t *testing.T) {
 	t.Parallel()
 

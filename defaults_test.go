@@ -3210,3 +3210,54 @@ func TestNode_Decode_DefaultsPanic(t *testing.T) {
 		assert.ErrorContains(t, err, "1:3: the defaults of niceyaml_test.defaultsPrinter panicked: boom")
 	})
 }
+
+// defaultsTree nests itself through a pointer, a slice, and a map. Its keys
+// are short, so a fuzz test finds them soon.
+type defaultsTree struct {
+	Ptr  *defaultsTree           `yaml:"p"`
+	Map  map[string]defaultsTree `yaml:"m"`
+	Any  any                     `yaml:"a"`
+	Free any                     `yaml:"f"`
+	Str  string                  `yaml:"s"`
+	List []defaultsTree          `yaml:"l"`
+	Num  int                     `yaml:"n"`
+}
+
+func FuzzTypeDefaults(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"~",
+		"a: 1\nn: 2\ns: x\n",
+		"p: {n: 1, p: {s: x}}\nl: [{n: 1}, {}, ~]\nm: {x: {n: 1}, y: }\n",
+		"p: &x {n: 1, a: [1, .nan]}\nl: [*x, {<<: *x, n: 2}]\nm: {k: *x}\n",
+		"p: &x\n  a: &y {s: z}\n  m: {k: *y}\nf: *x\na: [*x, *y]\n",
+		"m: &x {k: {n: 1}}\np: {m: *x}\nl:\n  - m: {<<: *x, j: {}}\n",
+		"<<: {n: 1, p: {n: 2}}\np: {s: x}\n",
+		"<<: [{n: 1}, {s: x, l: [{n: 3}]}]\n",
+		"n: &n 1\ns: &s x\np: {n: *n, s: *s}\na: !!str 1\nf: !!binary aGk=\n",
+		"n: x\n",
+		"unknown: 1\n---\nn: 1\n",
+	} {
+		f.Add([]byte(seed))
+	}
+
+	rules := niceyaml.OverrideTypeRules(niceyaml.TypeDefaults(func(*defaultsTree) {}))
+
+	f.Fuzz(func(t *testing.T, text []byte) {
+		t.Parallel()
+
+		for _, doc := range niceyaml.NewSourceFromBytes(text).Documents() {
+			want, wantErr := doc.Decode[defaultsTree](t.Context())
+			got, err := doc.Decode[defaultsTree](t.Context(), rules)
+
+			if wantErr != nil {
+				require.Error(t, err)
+
+				continue
+			}
+
+			require.NoError(t, err)
+			require.True(t, yamltest.SameValue(want, got), "want %#v, got %#v", want, got)
+		}
+	})
+}

@@ -189,9 +189,9 @@ tasks:
     cmds:
       - go generate {{.GO_PKGS}}
 
-  # deadcode, bench, and docs are advisory tasks that exist to print a report
-  # to stdout. They deliberately declare no `sources`, because a cache hit
-  # would skip the command and suppress the report. Run them on demand.
+  # deadcode, bench, fuzz, and docs are advisory tasks that exist to print a
+  # report to stdout. They deliberately declare no `sources`, because a cache
+  # hit would skip the command and suppress the report. Run them on demand.
   deadcode:
     desc: Reports unreachable Go functions (advisory)
     label: "go:deadcode {{.PKG}}"
@@ -225,6 +225,37 @@ tasks:
       FLAGS: '{{.FLAGS | default ""}}'
     cmds:
       - go test -bench=. -benchmem {{.FLAGS}} {{.PKG}}
+
+  fuzz:
+    desc: Fuzzes one Go fuzz test on the host
+    label: "go:fuzz {{.FUZZ}}"
+    summary: |
+      Fuzzes one Go fuzz test on the host. Go accepts one package and one
+      fuzz test for each run. The test tasks run only the seeds of each fuzz
+      test.
+
+      The run stops at the first input that fails, and Go writes that input
+      to testdata/fuzz/<FUZZ> in the package. Do not commit the file, because
+      each later run of the tests runs the input again. Delete it after you
+      copy the input into the report of the defect. The fix adds the input as
+      a row of a table test.
+
+      Args:
+        PKG: Go package that holds the fuzz test (required)
+        FUZZ: Name of the fuzz test (required)
+        TIME: How long to fuzz, as a duration or as a count of runs such as
+          1000x (default: 60s)
+
+      Examples:
+        task go:fuzz PKG=./tokens FUZZ=FuzzTokenize TIME=10s
+    requires:
+      vars: [PKG, FUZZ]
+    vars:
+      TIME: '{{.TIME | default "60s"}}'
+    cmds:
+      # -fuzzminimizetime limits the runs that shrink one input. The default
+      # of 60 seconds for each input takes that time away from new inputs.
+      - go test -run '^$' -fuzz '^{{.FUZZ}}$' -fuzztime {{.TIME}} -fuzzminimizetime 20x {{.PKG}}
 
   docs:
     desc: Prints Go documentation for all packages

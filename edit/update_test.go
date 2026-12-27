@@ -890,6 +890,32 @@ func TestNode_Update(t *testing.T) {
 	}
 }
 
+func FuzzNode_Update(f *testing.F) {
+	addDocuments(f)
+
+	f.Fuzz(func(t *testing.T, text []byte) {
+		t.Parallel()
+
+		got := editEntries(t, text, func(ctx context.Context, n *edit.Node) error {
+			v, err := n.Decode[any](ctx)
+			if err != nil {
+				return err
+			}
+
+			// An Update writes a []byte and a time.Time as other values.
+			if yamltest.HoldsBytesOrTime(v) {
+				return nil
+			}
+
+			return n.Update(ctx, v)
+		})
+
+		// An Update with the value that the text holds has nothing to
+		// change, and an Apply that fails drops its edits.
+		require.Equal(t, string(text), got)
+	})
+}
+
 func TestNode_Update_Removals_Failed(t *testing.T) {
 	t.Parallel()
 

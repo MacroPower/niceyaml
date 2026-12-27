@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"reflect"
 	"slices"
@@ -2997,6 +2998,85 @@ func TestMarshal(t *testing.T) {
 			require.NoError(t, encoder.New(&buf, tc.opts...).Encode(ctx, tc.input))
 			assert.Equal(t, buf.String(), string(got), "Marshal returns what Encode writes")
 		})
+	}
+}
+
+func FuzzMarshal(f *testing.F) {
+	for _, seed := range []string{
+		"",
+		"a: 1\nb: [x, 2.5, true, null, -3]\nc: {d: {}, e: []}\n",
+		"- .nan\n- -.inf\n- 0x1F\n- 1e300\n- 1.0\n- 18446744073709551615\n",
+		"- !!int \"42\"\n- !!str 42\n- !!float 1\n- !!bool \"true\"\n",
+		"- !!binary aGk=\n- !!timestamp 2020-01-01\n",
+		"- \"\"\n- ' a '\n- \"#b\"\n- 'c: d'\n- \"- e\"\n- 'null'\n- '1'\n- 'yes'\n- '<<'\n",
+		"- \"a\\tb\\x07\\u0085\\u2028\\ufeff\\\\\"\n- \"\\n\\n x\\n\"\n- \"\\r\\n\"\n",
+		"lit: |+\n  one\n\n   two\n\nfold: >-\n  three\n  four\n",
+		"a: &a {b: 1}\nc: {<<: *a, d: *a}\n? 'x y'\n: z\n1: 2\ntrue: 3\n",
+		"a: 1\n---\nb\n",
+	} {
+		f.Add([]byte(seed))
+	}
+
+	f.Fuzz(func(t *testing.T, text []byte) {
+		t.Parallel()
+
+		for _, doc := range niceyaml.NewSourceFromBytes(text).Documents() {
+			want, err := doc.Decode[any](t.Context())
+			if err != nil {
+				continue
+			}
+
+			// Marshal writes a []byte and a time.Time as other values.
+			if yamltest.HoldsBytesOrTime(want) {
+				continue
+			}
+
+			out, err := encoder.Marshal(t.Context(), want)
+			require.NoError(t, err)
+
+			// The output writes out each alias of text, so it can be longer
+			// than the byte limit.
+			got, err := yamltest.FirstDocument(t, string(out), yamltest.NoSizeLimits()...).Decode[any](t.Context())
+			require.NoError(t, err, "decode the output %q", out)
+			require.True(t, yamltest.SameValue(wideInts(want), wideInts(got)),
+				"the output %q of %#v decodes to %#v", out, want, got)
+		}
+	})
+}
+
+// wideInts returns v, a value of a decode into any, with each integer that
+// an int64 holds as an int64. Such a decode reads the integer 42 as a
+// uint64 and "!!int 42" as an int, and wideInts makes the two equal.
+func wideInts(v any) any {
+	switch x := v.(type) {
+	case int:
+		return int64(x)
+
+	case uint64:
+		if x <= math.MaxInt64 {
+			return int64(x)
+		}
+
+		return x
+
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = wideInts(e)
+		}
+
+		return out
+
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = wideInts(e)
+		}
+
+		return out
+
+	default:
+		return v
 	}
 }
 

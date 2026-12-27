@@ -191,6 +191,89 @@ func requireEdit(t *testing.T, d *edit.Doc, err error, wantErr, want string) {
 	}
 }
 
+// addDocuments adds seed texts to f, a fuzz test that edits each entry of a
+// document.
+func addDocuments(f *testing.F) {
+	f.Helper()
+
+	for _, seed := range []string{
+		"",
+		"# no value\n",
+		"a: 1 # one\nb: two\nc:\n",
+		"# head\na:\n  - x # first\n  - {y: z}\n\nb:\n  c: [1, 2.5, true, null]\n",
+		"- a\n- b: 1\n  c: 2\n-\n  - d\n",
+		"{a: 1, 'b c': [x, y], \"d\": {e: f}}\n",
+		"base: &base {port: 80}\nserver:\n  <<: *base\n  host: a\nlist: [*base, *base]\n",
+		"lit: |\n  one\n  two\nfold: >-\n  three\n  four\nlast: \"\\u00e9\\n\"\n",
+		"a: !!str 1\nb: !!binary aGk=\nc: !!timestamp 2020-01-01\nd: !local x\n",
+		"? a\n: 1\n? [b, c]\n: 2\n1: 3\n",
+		"a: 1\r\nb:\r\n  - 2\r\n",
+		"\ufeffa: 1\n---\nb: 2\n...\n# end\n---\n- caf\u00e9\n",
+		": 1\nb: 2\n",
+		"a: 1\n\ufeffb: 2\nc: x\ufeffy\n",
+		"a: .nan\nb: 0x1F\nc: 1e3\nd: ~\ne: 'it''s'\nf: plain\n  text",
+	} {
+		f.Add([]byte(seed))
+	}
+}
+
+// editEntries applies fn to each entry of the root of each document of
+// text that [edit.New] takes, with one Doc and one Apply for each document.
+// Each Apply must pass or fail for a reason that the text gives, as
+// [requireNoFault] checks. The text of the Docs must match text before the
+// edits, and [requireChanges] checks their Changes after the edits. The
+// result is the text after the edits.
+func editEntries(t *testing.T, text []byte, fn edit.Func) string {
+	t.Helper()
+
+	src := niceyaml.NewSourceFromBytes(text)
+
+	var docs []*edit.Doc
+
+	for _, doc := range src.Documents() {
+		d, err := edit.New(doc)
+		if err == nil {
+			docs = append(docs, d)
+		}
+	}
+
+	got, err := edit.FileText(src, docs...)
+	require.NoError(t, err)
+	require.Equal(t, string(text), got, "the text without edits")
+
+	for _, d := range docs {
+		requireNoFault(t, d.Apply(t.Context(), paths.MustParse("$.*"), fn))
+	}
+
+	requireChanges(t, src, docs...)
+
+	got, err = edit.FileText(src, docs...)
+	require.NoError(t, err)
+
+	return got
+}
+
+// requireNoFault fails the test when err, the error of an Apply, reports a
+// panic or a fault of the engine. It passes an [edit.ErrEngine] error about
+// a key without text or a byte order mark inside the text. The engine
+// refuses both by design.
+func requireNoFault(t *testing.T, err error) {
+	t.Helper()
+
+	if p, ok := errors.AsType[*niceyaml.PanicError](err); ok {
+		require.NoError(t, err, "stack of the panic:\n%s", p.Stack)
+	}
+
+	if !errors.Is(err, edit.ErrEngine) {
+		return
+	}
+
+	msg := err.Error()
+	if !strings.Contains(msg, "has no text") && !strings.Contains(msg, "byte order mark") {
+		require.NoError(t, err)
+	}
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 

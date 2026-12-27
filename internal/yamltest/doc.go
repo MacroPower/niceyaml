@@ -142,6 +142,10 @@
 // A benchmark that does several units of work in each iteration reports
 // the time of one unit through [ReportTimePer].
 //
+// [SameValue] compares two decoded values that can hold a NaN, which does
+// not equal itself. [HoldsBytesOrTime] finds the values that do not read
+// back as themselves after an encode, for a test of a round trip.
+//
 // [SchemaDirective] puts a document under the comment that names its
 // schema, for tests of schema directives. [Diff] diffs the lines of two
 // YAML inputs, for tests of code that renders or searches a diff.
