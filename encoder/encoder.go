@@ -584,6 +584,16 @@ func WithAutoInt(enabled bool) Option {
 //     of the key, as in `b: 1 # x` above `# y` at the column of `b`. Above
 //     a block sequence under a key, it starts the line at the column of
 //     the `-`.
+//   - [yaml.WithComment] misplaces the line comment of a block mapping below
+//     a blank line. The YAML of a marshaler can hold such a blank line
+//     between a key and its mapping, or above an item of a block sequence.
+//     For a mapping under a key, it writes the comment at the first column.
+//     When that key is in an item of a block sequence, the output loses the
+//     "#" of the comment or the whole comment. For a mapping that is an
+//     item, it writes the comment after the `-` and the entries too far to
+//     the right. The encoder writes the comment above the blank line, at
+//     the column of the first key or after the `-` of the item, and the
+//     entries keep their columns.
 //   - [yaml.WithComment] keeps one of the comments that go to one place.
 //     It keeps the last comment of a path. For two paths, it keeps the
 //     comment of the path it applies last, which changes from run to run.

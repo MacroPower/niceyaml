@@ -1037,7 +1037,9 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // it. Each later text sits at the column of the first entry of the
 // collection. The value of any other entry of a block mapping prints as
 // [lineCommented] writes it, with each later text at the column of the
-// key.
+// key. The comment of a block mapping whose first entry sits below a blank
+// line prints as the head comment of that entry, as [commentedEntry]
+// describes.
 //
 // The printer writes a blank line before some keys and comments that sit
 // two or more lines after the token that they link to. After a block with
@@ -1187,6 +1189,24 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 			values[i] = entry
 		}
 
+		moved := false
+
+		if comment != nil && blockCollection(n) {
+			first := n.Values[0]
+			if values != nil {
+				first = values[0]
+			}
+
+			if entry, ok := commentedEntry(first, comment); ok {
+				if values == nil {
+					values = slices.Clone(n.Values)
+				}
+
+				values[0] = entry
+				comment, moved = nil, true
+			}
+		}
+
 		if values == nil && !unlinked {
 			return node, false
 		}
@@ -1196,7 +1216,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 			c.Values = values
 		}
 
-		if unlinked {
+		if unlinked || moved {
 			return recommended(&c, comment)
 		}
 
@@ -1207,6 +1227,54 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 	}
 
 	return node, false
+}
+
+// commentedEntry returns a copy of mv that holds the texts of comment above
+// those of its own head comment, and true. Mv is the first entry of a block
+// mapping, and comment is the comment of the mapping. The printer indents
+// comment by the spaces at the start of the text of mv. A text that starts
+// with a blank line does not have spaces there, so comment starts at the
+// first column. A block sequence around the mapping removes its indentation
+// from each line, so it removes the "#" of comment. The printer writes the
+// head comment of an entry at the column of its key, above the blank line.
+// CommentedEntry returns mv and false when the text of mv does not start
+// with a blank line. It does not change mv or comment.
+func commentedEntry(mv *ast.MappingValueNode, comment *ast.CommentGroupNode) (*ast.MappingValueNode, bool) {
+	if !blankLineAbove(mv) {
+		return mv, false
+	}
+
+	if head := mv.GetComment(); head != nil {
+		c := *comment
+		c.Comments = slices.Concat(comment.Comments, head.Comments)
+		comment = &c
+	}
+
+	return recommended(mv, comment)
+}
+
+// blankLineAbove reports whether the text that the go-yaml printer writes
+// for mv, an entry of a block mapping, starts with a blank line. It prints
+// the key with a null in place of the value, so its cost does not grow with
+// the value.
+func blankLineAbove(mv *ast.MappingValueNode) bool {
+	if mv == nil {
+		return false
+	}
+
+	if head := mv.GetComment(); head != nil {
+		// The printer writes a line break after the comment, and a comment
+		// without texts has no text before it.
+		return strings.HasPrefix(head.StringWithSpace(0)+"\n", "\n")
+	}
+
+	bare := &ast.MappingValueNode{
+		BaseNode: &ast.BaseNode{},
+		Key:      mv.Key,
+		Value:    ast.Null(token.New("null", "null", &token.Position{})),
+	}
+
+	return strings.HasPrefix(bare.String(), "\n")
 }
 
 // printableSequence returns n, or a copy of n as [printable] returns it.

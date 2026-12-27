@@ -4259,6 +4259,34 @@ func TestMarshal_blankLineBelowHeadCommentAST(t *testing.T) {
 	assert.Equal(t, stringtest.LinesLF("# h", "", "a: 1"), string(got))
 }
 
+// A program can put a comment on a mapping whose first entry has a comment
+// of its own below a blank line.
+func TestMarshal_commentAboveCommentedEntryAST(t *testing.T) {
+	t.Parallel()
+
+	root := yamltest.FirstDocument(t, "- k:\n    z: 1\n\n    # h\n    a: 1\n").AST()
+
+	seq, ok := root.(*ast.SequenceNode)
+	require.True(t, ok)
+
+	item, ok := seq.Values[0].(*ast.MappingNode)
+	require.True(t, ok)
+
+	m, ok := item.Values[0].Value.(*ast.MappingNode)
+	require.True(t, ok)
+
+	m.Values = m.Values[1:]
+	require.NotNil(t, m.Values[0].GetComment())
+	require.NoError(t, m.SetComment(ast.CommentGroup([]*token.Token{token.New(" c", " c", nil)})))
+
+	before := m.String()
+
+	got, err := encoder.Marshal(t.Context(), root)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("- k:", "    a: 1"), string(got))
+	assert.Equal(t, before, m.String(), "Marshal leaves the AST of the value as it is")
+}
+
 func TestMarshal_quotedKeyComments(t *testing.T) {
 	t.Parallel()
 
@@ -8091,6 +8119,55 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    map[string]map[[1]string]int{"m": {{"a"}: 1}},
 			comments: yaml.CommentMap{"$.m.'[a]'": {yaml.LineComment(" c")}},
 			want:     stringtest.LinesLF("m:", "  ? [a]", "  : 1"),
+		},
+		"line comment on a mapping below a blank line": {
+			input:    rawYAML("k:\n\n  a: 1\n"),
+			comments: yaml.CommentMap{"$.k": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("k:", "  # c", "", "  a: 1"),
+		},
+		"line comment on a mapping below a blank line in a sequence": {
+			input:    rawYAML("- k:\n\n    a: 1\n"),
+			comments: yaml.CommentMap{"$[0].k": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("- k:", "    # c", "", "    a: 1"),
+		},
+		"line comment of two texts on a mapping below a blank line in a sequence": {
+			input: rawYAML("- k:\n\n    a: 1\n"),
+			comments: yaml.CommentMap{
+				"$[0].k": {{Texts: []string{" x", " y"}, Position: yaml.CommentLinePosition}},
+			},
+			want: stringtest.LinesLF("- k:", "    # x", "    # y", "", "    a: 1"),
+		},
+		"line comment on a mapping below a blank line in a nested sequence": {
+			input:    rawYAML("- - k:\n\n      a: 1\n"),
+			comments: yaml.CommentMap{"$[0][0].k": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("- - k:", "      # c", "", "      a: 1"),
+		},
+		"line comment on an item below a blank line in a nested sequence": {
+			input:    rawYAML("- k:\n\n    -\n\n      a: 1\n"),
+			comments: yaml.CommentMap{"$[0].k[0]": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("- k:", "    - # c", "", "      a: 1"),
+		},
+		"line comment on a mapping above a blank line and an explicit key": {
+			input:    rawYAML("- k:\n\n    ? [a]\n    : 1\n"),
+			comments: yaml.CommentMap{"$[0].k": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("- k:", "    # c", "", "    ? [a]", "    : 1"),
+		},
+		"line and head comment on a mapping below a blank line in a sequence": {
+			input: rawYAML("- k:\n\n    a: 1\n"),
+			comments: yaml.CommentMap{
+				"$[0].k":   {yaml.LineComment(" c")},
+				"$[0].k.a": {yaml.HeadComment(" h")},
+			},
+			want: stringtest.LinesLF("- k:", "    # c", "    # h", "", "    a: 1"),
+		},
+		// The printer writes a comment without texts as a blank line.
+		"line comment on a mapping above a head comment without texts": {
+			input: rawYAML("- k:\n    a: 1\n"),
+			comments: yaml.CommentMap{
+				"$[0].k":   {yaml.LineComment(" c")},
+				"$[0].k.a": {yaml.HeadComment()},
+			},
+			want: stringtest.LinesLF("- k:", "    # c", "    a: 1"),
 		},
 		"line comment on an explicit key in an AST node": {
 			input:    map[string]any{"k": explicitKey},
