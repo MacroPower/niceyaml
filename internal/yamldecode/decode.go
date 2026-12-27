@@ -2767,8 +2767,9 @@ var (
 // which counts the text below the alias as repeated text. A go-yaml node
 // type, as isNodeType reports it, takes a copy of the node under the tag, so
 // it reads an alias of any content that way. taggedAlias returns nil for any
-// other place, for any other type at an alias of any other content, and for
-// a struct of the type of src, which takes the tag itself.
+// other place, and for any other type at an alias of any other content. It
+// also returns nil for an [ast.TagNode], which takes the tag itself, and for
+// an [ast.AliasNode], which takes the alias.
 func (d *Decoder) taggedAlias(typ reflect.Type, src ast.Node) *ast.AliasNode {
 	if _, ok := src.(*ast.TagNode); !ok {
 		return nil
@@ -2778,11 +2779,11 @@ func (d *Decoder) taggedAlias(typ reflect.Type, src ast.Node) *ast.AliasNode {
 	default:
 		return nil
 	}
-	if typ == reflect.TypeOf(src).Elem() {
-		return nil
-	}
 	alias, ok := nodeContent(src).(*ast.AliasNode)
 	if !ok {
+		return nil
+	}
+	if _, ok := d.pointedNode(reflect.PointerTo(typ), src); ok {
 		return nil
 	}
 	if _, ok := d.collectionType(alias); !ok && !isNodeType(typ) {

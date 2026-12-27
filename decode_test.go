@@ -58980,6 +58980,106 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 		assert.Same(t, first, second)
 	})
 
+	// A pointer to the alias type points to the alias under the tag. A value of
+	// the type gets a copy of the alias, but it keeps its contents when the
+	// anchor holds a null. An alias without a tag reads the content of its
+	// anchor.
+	t.Run("alias node at a tagged alias", func(t *testing.T) {
+		t.Parallel()
+
+		type aliases[T any] struct {
+			B T `yaml:"b"`
+			C T `yaml:"c"`
+			D T `yaml:"d"`
+		}
+
+		for _, content := range []string{"x", "{k: 1}", "[1]"} {
+			doc := yamltest.FirstDocument(t, "a: &a "+content+"\nb: &b !t *a\nc: !u *b\nd: *b\n")
+
+			copied, err := doc.Decode[aliases[ast.AliasNode]](t.Context())
+			require.NoError(t, err, content)
+
+			pointed, err := doc.Decode[aliases[*ast.AliasNode]](t.Context())
+			require.NoError(t, err, content)
+
+			for path, tc := range map[string]struct {
+				copied  ast.AliasNode
+				pointed *ast.AliasNode
+				want    string
+			}{
+				"$.b": {copied: copied.B, pointed: pointed.B, want: "*a"},
+				"$.c": {copied: copied.C, pointed: pointed.C, want: "*b"},
+				"$.d": {copied: copied.D, pointed: pointed.D, want: "*a"},
+			} {
+				at := paths.MustParse(path)
+
+				require.NotNil(t, tc.copied.Start, content+path)
+				assert.Equal(t, tc.want, tc.copied.String(), content+path)
+
+				require.NotNil(t, tc.pointed, content+path)
+				assert.Equal(t, tc.want, tc.pointed.String(), content+path)
+
+				copiedRoot, err := doc.DecodeAt[ast.AliasNode](t.Context(), at)
+				require.NoError(t, err, content+path)
+				assert.Equal(t, tc.copied, copiedRoot, content+path)
+
+				pointedRoot, err := doc.DecodeAt[*ast.AliasNode](t.Context(), at)
+				require.NoError(t, err, content+path)
+				assert.Same(t, tc.pointed, pointedRoot, content+path)
+			}
+
+			// The read of an anchor into an alias node does not change what a
+			// later alias of the anchor reads.
+			mixed, err := doc.Decode[struct {
+				B *ast.AliasNode `yaml:"b"`
+				D any            `yaml:"d"`
+			}](t.Context())
+			require.NoError(t, err, content)
+
+			value, err := doc.DecodeAt[any](t.Context(), paths.MustParse("$.a"))
+			require.NoError(t, err, content)
+			assert.Equal(t, value, mixed.D, content)
+		}
+
+		for place, got := range decodeNodeCopies[*ast.AliasNode](t, "!t *five") {
+			require.NotNil(t, got, place)
+			assert.Equal(t, "*five", got.String(), place)
+		}
+
+		null := yamltest.FirstDocument(t, "a: &a ~\nc: !t *a\n")
+
+		nulls, err := null.Decode[struct {
+			C ast.AliasNode `yaml:"c"`
+		}](t.Context())
+		require.NoError(t, err)
+		assert.Zero(t, nulls.C)
+
+		nullRoot, err := null.DecodeAt[ast.AliasNode](t.Context(), paths.MustParse("$.c"))
+		require.NoError(t, err)
+		assert.Zero(t, nullRoot)
+
+		pointers, err := null.Decode[struct {
+			C *ast.AliasNode `yaml:"c"`
+		}](t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, pointers.C)
+		assert.Equal(t, "*a", pointers.C.String())
+
+		pointerRoot, err := null.DecodeAt[*ast.AliasNode](t.Context(), paths.MustParse("$.c"))
+		require.NoError(t, err)
+		assert.Same(t, pointers.C, pointerRoot)
+
+		plain := yamltest.FirstDocument(t, "a: &a x\nb: *a\n")
+
+		_, err = plain.DecodeAt[ast.AliasNode](t.Context(), paths.MustParse("$.b"))
+		require.ErrorContains(t, err, "expected alias, got string")
+
+		_, err = plain.Decode[struct {
+			B *ast.AliasNode `yaml:"b"`
+		}](t.Context())
+		require.ErrorContains(t, err, "expected alias, got string")
+	})
+
 	// A pointer at a tagged alias of a null is nil. It does not point to the
 	// node of the null, as the pointer at the anchor does.
 	t.Run("pointer at a tagged alias of a null", func(t *testing.T) {

@@ -950,11 +950,13 @@
 // prints the text of the document, but it is not the node that [Node.AST]
 // returns. The value gets the node under an anchor or a tag too, such as the
 // mapping at `!t {k: 1}`. An [ast.AnchorNode] gets the anchor instead of the
-// node under it. A node of any other type, such as a string at an
-// [ast.SequenceNode], fails the decode of a value of a node type and of a
-// pointer to one. The error names both kinds, as in "expected sequence, got
-// string". A node type with a [CustomUnmarshaler] gets the value that its
-// function sets instead of a node, and so does a pointer to the type.
+// node under it. An [ast.AliasNode] gets an alias only under a tag, as at
+// `!t *a`, and so does a pointer to one. A node of any other type, such as a
+// string at an [ast.SequenceNode], fails the decode of a value of a node
+// type and of a pointer to one. The error names both kinds, as in "expected
+// sequence, got string". A node type with a [CustomUnmarshaler] gets the
+// value that its function sets instead of a node, and so does a pointer to
+// the type.
 //
 // These targets read a null by one rule, at the root of a decode and at
 // each place below it:
