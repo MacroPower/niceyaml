@@ -908,6 +908,31 @@ func newDocEncoder(c config) *docEncoder {
 // in full leaves out each key that another field of the struct has, also
 // when Encode omits that field.
 //
+// A mapping holds one "<<" key, so Encode writes the pointer of one inline
+// field of a struct as a merge of an alias, as in "<<: *x". It writes the
+// pointer of each later inline field in full. When two pointers in full hold
+// the same key, the mapping keeps the first entry of the key. Encode fails
+// when these rules still put two "<<" keys into the mapping, such as for two
+// `yaml:",inline,alias"` fields that hold two different anchored pointers.
+//
+// Encode can also fail for a value that one "<<" key reads back equal. The
+// failure needs a `yaml:",inline"` field and a `yaml:",inline,alias"` field
+// that hold one anchored pointer, whose struct has a `yaml:",inline,alias"`
+// field with an anchored pointer of its own. Encode writes the pointer of the
+// `yaml:",inline"` field in full, and that text takes the "<<" key for the
+// inner pointer. The `yaml:",inline,alias"` field then needs a second "<<"
+// key for the outer pointer.
+//
+// A field tagged `yaml:",inline"` or `yaml:",inline,alias=x"` leaves the
+// "<<" key to an inline field that is tagged `yaml:",inline,alias"` or has a
+// marshaler. An inline field inside a `yaml:",inline,alias"` field does not
+// leave the key, because a decode reads it only from a merge.
+//
+// The text in full of a pointer can hold an alias that takes the "<<" key or
+// reads another value. An earlier inline field leaves the "<<" key to such a
+// pointer. The pointer also encodes as a merge beside a marshaler or a
+// `yaml:",inline,alias"` field that does not write a "<<" key.
+//
 // Encode writes an alias that might read another value in two cases, and it
 // does not return an error for either:
 //

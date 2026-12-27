@@ -3237,6 +3237,60 @@ func TestMarshal_anchorInMapKey(t *testing.T) {
 	}
 }
 
+// TestMarshal_inlineMergeKey checks that a decode reads two inline pointers
+// that anchors hold, and that the encode fails when each needs a merge key.
+func TestMarshal_inlineMergeKey(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type quota struct {
+		Q int `yaml:"q"`
+	}
+
+	type inline struct {
+		V *fields `yaml:",inline"`
+		U *quota  `yaml:",inline"`
+	}
+
+	type inlineAlias struct {
+		V *fields `yaml:",inline,alias"`
+		U *quota  `yaml:",inline,alias"`
+	}
+
+	type root struct {
+		A *fields      `yaml:"a,anchor=x"`
+		B *quota       `yaml:"b,anchor=y"`
+		C *inline      `yaml:"c,omitempty"`
+		D *inlineAlias `yaml:"d,omitempty"`
+	}
+
+	p, q := &fields{W: 1}, &quota{Q: 5}
+	value := root{A: p, B: q, C: &inline{V: p, U: q}}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF(
+		"a: &x",
+		"  w: 1",
+		"b: &y",
+		"  q: 5",
+		"c:",
+		"  <<: *x",
+		"  q: 5",
+	), string(got))
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, value, decoded)
+
+	_, err = encoder.Marshal(t.Context(), root{A: p, B: q, D: &inlineAlias{V: p, U: q}})
+	require.ErrorIs(t, err, encoder.ErrEncode)
+	require.ErrorContains(t, err, "inline fields put two merge keys into one mapping")
+}
+
 func TestMarshal_inlineNamedAnchor(t *testing.T) {
 	t.Parallel()
 

@@ -59,6 +59,50 @@
 // field that was nil, or it reads the key of a sibling field in place of the
 // same key of the merge.
 //
+// The diffs make the encoder write at most one merge key into the mapping of
+// a struct with inline fields, because a decode refuses a second one. The
+// first inline field whose pointer encodes as an alias takes the merge key,
+// and the encoder writes the pointer of a later inline field in full. Two
+// pointers in full can hold the same key, and the mapping then keeps the
+// first entry of the key. The encode fails when these rules still put a
+// second merge key into the mapping, such as for two inline alias fields with
+// different pointers. Two inline alias fields with one pointer share the
+// merge key.
+//
+// An inline field without the alias option does not always share the merge key
+// with an inline alias field that holds the same pointer. The struct of that
+// pointer can have an inline alias field with an anchored pointer of its own.
+// The encoder then writes the field without the alias option in full, and that
+// text takes the merge key for the inner pointer. The inline alias field needs
+// a second merge key for the outer pointer, so the encode fails. The text with
+// one merge key for the outer pointer reads back equal, but the encoder does
+// not write it.
+//
+// A pointer in full can hold an inline alias field of its own. That field
+// takes the merge key itself, or it reads a later anchor of the same name.
+// So an earlier inline field leaves the merge key to such a pointer. When the
+// text in full reads another value, the pointer encodes as an alias in any
+// case. The encode then fails when another field needs the merge key for
+// another pointer.
+//
+// A field tagged `yaml:",inline"` leaves the merge key to an inline field
+// tagged `yaml:",inline,alias"` and to an inline field with a marshaler. The
+// inline fields of an inline struct count too. The encoder does not know
+// ahead of the marshaler whether its YAML holds a merge key, so the field
+// leaves the key in both cases. It also leaves the key to an alias field
+// that is nil or whose pointer no anchor holds, because a decode of the merge
+// sets that field. Beside such an alias field or a marshaler, a pointer with
+// an inline alias field of its own still encodes as an alias.
+//
+// A decode reads an inline alias field, and each inline field inside it, only
+// from the merge key. So a field tagged `yaml:",inline"` inside an inline
+// alias field does not leave the merge key to another field.
+//
+// A field tagged `yaml:",inline,alias=x"` follows the rules of a field
+// tagged `yaml:",inline"`, because a decode reads both from plain keys. The
+// encoder compares the name x with the anchor of the pointer also when the
+// field leaves the merge key to another field.
+//
 // The diffs make the encoder skip each entry of an inline field whose key
 // another field of the struct replaces. Go-yaml's encoder encodes the entry
 // before it drops it, so a later pointer can encode as an alias of an anchor

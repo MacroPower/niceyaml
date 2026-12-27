@@ -1757,8 +1757,8 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 			want: "a: &anchor\n  ? [1]: 1\n  ? [2]: 2\n  s: 2\n" +
 				"b:\n  ? [2]: 2\n  ? [3]: 3\n  ? [1]: 1\n",
 		},
-		// A decode refuses the two merge keys. The text keeps them, because
-		// each holds its own entries.
+		// The mapping holds one merge key, so the encoder writes v in full.
+		// The w of u and the w of v differ, so no text holds both.
 		"in an inline field beside another merge key": {
 			value: struct {
 				P *fields      `yaml:"p,anchor=x"`
@@ -1767,7 +1767,7 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 				B inlineInline `yaml:"b"`
 			}{P: p, G: pk, A: autoInline{V: ik, S: 2}, B: inlineInline{U: pk, V: ik}},
 			want: "p: &x\n  w: 1\ng: &y\n  w: 4\n  z: 4\na: &anchor\n  <<: *x\n  s: 2\n" +
-				"b:\n  <<: *y\n  <<: *x\n",
+				"b:\n  <<: *y\n  w: 1\n",
 		},
 		// The decode reads a map into the any field.
 		"in an interface after a later anchor of the name": {
@@ -2090,6 +2090,642 @@ func TestEncoderInlineAliasField(t *testing.T) {
 			if tc.readsBack {
 				assert.Equal(t, tc.value, back.Elem().Interface())
 			}
+		})
+	}
+}
+
+// quotedText is a marshaler whose YAML holds the string "<<" as a key.
+type quotedText struct{}
+
+func (quotedText) MarshalYAML() ([]byte, error) {
+	return []byte("'<<': 5"), nil
+}
+
+// plainText is a marshaler whose YAML does not hold a merge key.
+type plainText struct{}
+
+func (plainText) MarshalYAML() ([]byte, error) {
+	return []byte("r: 3"), nil
+}
+
+type mergeFields struct {
+	W int `yaml:"w"`
+}
+
+type mergeQuota struct {
+	Q int `yaml:"q"`
+}
+
+// mergeDoc anchors two pointers ahead of a value that uses them again.
+type mergeDoc[T any] struct {
+	A *mergeFields `yaml:"a,anchor=x"`
+	B *mergeQuota  `yaml:"b,anchor=y"`
+	C T            `yaml:"c"`
+}
+
+// mergeHolder holds an inline alias field.
+type mergeHolder struct {
+	W *mergeFields `yaml:",inline,alias"`
+	Z int          `yaml:"z"`
+}
+
+// mergeNested holds an inline alias field in the value of a key.
+type mergeNested struct {
+	K []map[string]mergeHolder `yaml:"k"`
+}
+
+// mergeReuse anchors two pointers under the name x, and a value between them.
+type mergeReuse[P, T any] struct {
+	A *mergeFields `yaml:"a,anchor=x"`
+	V P            `yaml:"v,anchor=v"`
+	B *mergeFields `yaml:"b,anchor=x,omitempty"`
+	C T            `yaml:"c"`
+}
+
+// TestEncoderInlineMergeKeys checks that the copy writes at most one merge
+// key into the mapping of a struct with inline fields. Go-yaml's encoder
+// writes one for each inline pointer that an anchor holds, and a decode
+// refuses the second.
+func TestEncoderInlineMergeKeys(t *testing.T) {
+	t.Parallel()
+
+	type two struct {
+		V *mergeFields `yaml:",inline"`
+		U *mergeQuota  `yaml:",inline"`
+	}
+
+	type same struct {
+		V *mergeFields `yaml:",inline"`
+		U *mergeFields `yaml:",inline"`
+	}
+
+	type three struct {
+		V *mergeFields `yaml:",inline"`
+		U *mergeFields `yaml:",inline"`
+		T *mergeFields `yaml:",inline"`
+	}
+
+	type sameNested struct {
+		V *mergeFields `yaml:",inline"`
+		N same         `yaml:",inline"`
+	}
+
+	type sameBesideAlias struct {
+		V *mergeFields `yaml:",inline"`
+		U *mergeFields `yaml:",inline"`
+		T *mergeQuota  `yaml:",inline,alias"`
+	}
+
+	type sameBesideMarshaler struct {
+		V *mergeFields `yaml:",inline"`
+		U *mergeFields `yaml:",inline"`
+		M plainText    `yaml:",inline"`
+	}
+
+	type holderBesideMarshaler struct {
+		V *mergeHolder `yaml:",inline"`
+		M plainText    `yaml:",inline"`
+	}
+
+	type nestedHolder struct {
+		N struct {
+			V *mergeHolder `yaml:",inline"`
+		} `yaml:",inline"`
+		M plainText `yaml:",inline"`
+	}
+
+	type holderBesideAlias struct {
+		V *mergeHolder `yaml:",inline"`
+		T *mergeFields `yaml:",inline,alias"`
+	}
+
+	type nestedBesideMarshaler struct {
+		V *mergeNested `yaml:",inline"`
+		M plainText    `yaml:",inline"`
+	}
+
+	type nestedBesideMerge struct {
+		V *mergeNested `yaml:",inline"`
+		M mergeText    `yaml:",inline"`
+	}
+
+	type aliasName struct {
+		U *mergeQuota  `yaml:",inline"`
+		V *mergeFields `yaml:",inline,alias=x"`
+	}
+
+	type wrongName struct {
+		U *mergeQuota  `yaml:",inline"`
+		V *mergeFields `yaml:",inline,alias=wrong"`
+	}
+
+	type iface struct {
+		V *mergeFields `yaml:",inline"`
+		U any          `yaml:",inline"`
+	}
+
+	type aliasFirst struct {
+		V *mergeFields `yaml:",inline,alias"`
+		U *mergeQuota  `yaml:",inline"`
+	}
+
+	type aliasLast struct {
+		U *mergeQuota  `yaml:",inline"`
+		V *mergeFields `yaml:",inline,alias"`
+	}
+
+	type aliasOmitempty struct {
+		U *mergeQuota  `yaml:",inline"`
+		V *mergeFields `yaml:",inline,alias,omitempty"`
+	}
+
+	type single struct {
+		V *mergeFields `yaml:",inline"`
+	}
+
+	type alias struct {
+		V *mergeFields `yaml:",inline,alias"`
+	}
+
+	type singleAlias struct {
+		T *single   `yaml:",inline,alias"`
+		M plainText `yaml:",inline"`
+	}
+
+	type singleValueAlias struct {
+		T single    `yaml:",inline,alias"`
+		M plainText `yaml:",inline"`
+	}
+
+	type sameInAlias struct {
+		T *same `yaml:",inline,alias"`
+	}
+
+	type twoInAlias struct {
+		T *two `yaml:",inline,alias"`
+	}
+
+	type aliasHolder struct {
+		T *single `yaml:",inline,alias"`
+	}
+
+	type aliasHolderBesideMarshaler struct {
+		V *aliasHolder `yaml:",inline"`
+		M plainText    `yaml:",inline"`
+	}
+
+	type holderBesideQuota struct {
+		V *mergeHolder `yaml:",inline"`
+		T *mergeQuota  `yaml:",inline,alias"`
+	}
+
+	type nestedBesideQuota struct {
+		V *mergeNested `yaml:",inline"`
+		T *mergeQuota  `yaml:",inline,alias"`
+	}
+
+	type nestedAfterPointer struct {
+		U *mergeFields `yaml:",inline"`
+		V *mergeNested `yaml:",inline"`
+	}
+
+	type nestedBesideAlias struct {
+		V *mergeNested `yaml:",inline"`
+		T *mergeFields `yaml:",inline,alias"`
+	}
+
+	type sameNestedHolder struct {
+		V *mergeNested `yaml:",inline"`
+		U *mergeNested `yaml:",inline"`
+	}
+
+	type nestedFirst struct {
+		N single      `yaml:",inline"`
+		U *mergeQuota `yaml:",inline"`
+	}
+
+	type nestedLast struct {
+		U *mergeQuota `yaml:",inline"`
+		N single      `yaml:",inline"`
+	}
+
+	type nestedAlias struct {
+		U *mergeQuota `yaml:",inline"`
+		N *alias      `yaml:",inline"`
+	}
+
+	type besideAlias struct {
+		N struct {
+			U *mergeQuota `yaml:",inline"`
+			S int         `yaml:"s"`
+		} `yaml:",inline"`
+		V *mergeFields `yaml:",inline,alias"`
+	}
+
+	type omittedAlias struct {
+		U *mergeQuota `yaml:",inline"`
+		N *alias      `yaml:",inline,omitempty"`
+	}
+
+	type twoAliases struct {
+		V *mergeFields `yaml:",inline,alias"`
+		U *mergeQuota  `yaml:",inline,alias"`
+	}
+
+	type sameAlias struct {
+		V *mergeFields `yaml:",inline,alias"`
+		B *mergeFields `yaml:"b,anchor=x"`
+		U *mergeFields `yaml:",inline,alias"`
+	}
+
+	type nestedSameAlias struct {
+		V *mergeFields `yaml:",inline,alias"`
+		N alias        `yaml:",inline"`
+	}
+
+	type marshalerFirst struct {
+		M mergeText    `yaml:",inline"`
+		V *mergeFields `yaml:",inline"`
+	}
+
+	type marshalerLast struct {
+		V *mergeFields `yaml:",inline"`
+		M mergeText    `yaml:",inline"`
+	}
+
+	type marshalerPointers struct {
+		M ptrMarshaler `yaml:",inline"`
+		N ptrMarshaler `yaml:",inline"`
+	}
+
+	type marshalerAlias struct {
+		V *mergeFields `yaml:",inline,alias"`
+		M mergeText    `yaml:",inline"`
+	}
+
+	type quoted struct {
+		M quotedText   `yaml:",inline"`
+		V *alias       `yaml:",inline"`
+		T *mergeFields `yaml:",inline,alias"`
+	}
+
+	type quotedDoc struct {
+		A *mergeFields `yaml:"a,anchor=x"`
+		N struct {
+			V *alias `yaml:",inline,anchor"`
+			S int    `yaml:"s"`
+		} `yaml:"e"`
+		C quoted `yaml:"c"`
+	}
+
+	p, q := &mergeFields{W: 1}, &mergeQuota{Q: 5}
+
+	const (
+		head     = "a: &x\n  w: 1\nb: &y\n  q: 5\nc:\n"
+		twoError = "inline fields put two merge keys into one mapping"
+	)
+
+	beside := besideAlias{V: p}
+	beside.N.U, beside.N.S = q, 3
+
+	quotes := quotedDoc{A: p, C: quoted{V: &alias{V: p}, T: p}}
+	quotes.N.V, quotes.N.S = quotes.C.V, 2
+
+	first, second := &mergeFields{W: 1}, &mergeFields{W: 9}
+	holder := &mergeHolder{W: first, Z: 3}
+	nested := &mergeNested{K: []map[string]mergeHolder{{"m": {W: first, Z: 3}}}}
+
+	var inlineHolder nestedHolder
+
+	inlineHolder.N.V = holder
+
+	const (
+		holderHead = "a: &x\n  w: 1\nv: &v\n  <<: *x\n  z: 3\nb: &x\n  w: 9\nc:\n"
+		nestedHead = "a: &x\n  w: 1\nv: &v\n  k:\n  - m:\n      <<: *x\n      z: 3\nb: &x\n  w: 9\nc:\n"
+	)
+
+	tcs := map[string]struct {
+		value any
+		want  string
+		err   string
+		// Reports whether the value does not read back into its own type.
+		textOnly bool
+	}{
+		"two pointers": {
+			value: mergeDoc[two]{A: p, B: q, C: two{V: p, U: q}},
+			want:  head + "  <<: *x\n  q: 5\n",
+		},
+		"one pointer in two fields": {
+			value: mergeDoc[same]{A: p, B: q, C: same{V: p, U: p}},
+			want:  head + "  <<: *x\n  w: 1\n",
+		},
+		"one pointer in three fields": {
+			value: mergeDoc[three]{A: p, B: q, C: three{V: p, U: p, T: p}},
+			want:  head + "  <<: *x\n  w: 1\n",
+		},
+		"one pointer in three fields at two depths": {
+			value: mergeDoc[sameNested]{A: p, B: q, C: sameNested{V: p, N: same{V: p, U: p}}},
+			want:  head + "  <<: *x\n  w: 1\n",
+		},
+		"one pointer in two fields beside a nil alias field": {
+			value: mergeDoc[sameBesideAlias]{A: p, B: q, C: sameBesideAlias{V: p, U: p}},
+			want:  head + "  w: 1\n",
+		},
+		"one pointer in two fields beside an alias field": {
+			value: mergeDoc[sameBesideAlias]{A: p, B: q, C: sameBesideAlias{V: p, U: p, T: q}},
+			want:  head + "  w: 1\n  <<: *y\n",
+		},
+		// The alias of the second anchor reads u back, but the marshaler
+		// might need the merge key.
+		"equal pointers beside a marshaler": {
+			value: mergeReuse[*mergeFields, sameBesideMarshaler]{
+				A: first,
+				V: second,
+				B: p,
+				C: sameBesideMarshaler{V: p, U: first},
+			},
+			want: "a: &x\n  w: 1\nv: &v\n  w: 9\nb: &x\n  w: 1\nc:\n  w: 1\n  r: 3\n",
+		},
+		// The text of v in full holds the merge key too, and that key reads
+		// the second anchor x.
+		"pointer with an alias field beside a marshaler": {
+			value: mergeReuse[*mergeHolder, holderBesideMarshaler]{
+				A: first,
+				V: holder,
+				B: second,
+				C: holderBesideMarshaler{V: holder},
+			},
+			want: holderHead + "  <<: *v\n  r: 3\n",
+		},
+		"pointer with an alias field in an inline struct": {
+			value: mergeReuse[*mergeHolder, nestedHolder]{
+				A: first,
+				V: holder,
+				B: second,
+				C: inlineHolder,
+			},
+			want: holderHead + "  <<: *v\n  r: 3\n",
+		},
+		// A decode gives the alias to the nil field too. The merge key of the
+		// text in full does the same.
+		"pointer with an alias field beside a nil alias field": {
+			value: mergeReuse[*mergeHolder, holderBesideAlias]{
+				A: first,
+				V: holder,
+				B: second,
+				C: holderBesideAlias{V: holder},
+			},
+			want:     holderHead + "  <<: *v\n",
+			textOnly: true,
+		},
+		"pointer with an alias field beside an alias field": {
+			value: mergeDoc[holderBesideAlias]{
+				A: p,
+				B: q,
+				C: holderBesideAlias{V: &mergeHolder{W: p, Z: 3}, T: p},
+			},
+			want: head + "  <<: *x\n  z: 3\n",
+		},
+		// The text of v in full reads the second anchor x below its key k.
+		"pointer with a reused name below a key beside a marshaler": {
+			value: mergeReuse[*mergeNested, nestedBesideMarshaler]{
+				A: first,
+				V: nested,
+				B: second,
+				C: nestedBesideMarshaler{V: nested},
+			},
+			want: nestedHead + "  <<: *v\n  r: 3\n",
+		},
+		// The anchor x still holds the pointer below the key k, so v reads
+		// back in full.
+		"pointer with an alias field below a key beside a marshaler": {
+			value: mergeReuse[*mergeNested, nestedBesideMerge]{
+				A: first,
+				V: nested,
+				C: nestedBesideMerge{V: nested},
+			},
+			want: "a: &x\n  w: 1\nv: &v\n  k:\n  - m:\n      <<: *x\n      z: 3\n" +
+				"c:\n  k:\n  - m:\n      <<: *x\n      z: 3\n  <<: {q: 5}\n  r: 1\n",
+		},
+		// A decode reads the alias field, and the pointer inside it, only
+		// from the merge key.
+		"pointer in an alias field beside a marshaler": {
+			value: mergeDoc[singleAlias]{A: p, B: q, C: singleAlias{T: &single{V: p}}},
+			want:  head + "  <<: *x\n  r: 3\n",
+		},
+		"pointer in an alias field without a pointer beside a marshaler": {
+			value: mergeDoc[singleValueAlias]{A: p, B: q, C: singleValueAlias{T: single{V: p}}},
+			want:  head + "  <<: *x\n  r: 3\n",
+		},
+		"one pointer twice in an alias field": {
+			value: mergeDoc[sameInAlias]{A: p, B: q, C: sameInAlias{T: &same{V: p, U: p}}},
+			want:  head + "  <<: *x\n",
+		},
+		"two pointers in an alias field": {
+			value: mergeDoc[twoInAlias]{A: p, B: q, C: twoInAlias{T: &two{V: p, U: q}}},
+			err:   twoError,
+		},
+		// The text of v in full cannot merge the first anchor x.
+		"pointer with a pointer in an alias field beside a marshaler": {
+			value: func() any {
+				v := &aliasHolder{T: &single{V: first}}
+
+				return mergeReuse[*aliasHolder, aliasHolderBesideMarshaler]{
+					A: first,
+					V: v,
+					B: second,
+					C: aliasHolderBesideMarshaler{V: v},
+				}
+			}(),
+			want: "a: &x\n  w: 1\nv: &v\n  <<: *x\nb: &x\n  w: 9\nc:\n  <<: *v\n  r: 3\n",
+		},
+		// No anchor holds the pointer of the alias field, so the field does
+		// not take the merge key, and a decode does not read it back.
+		"pointer with an alias field beside an alias field without an anchor": {
+			value: mergeReuse[*mergeHolder, holderBesideQuota]{
+				A: first,
+				V: holder,
+				B: second,
+				C: holderBesideQuota{V: holder, T: q},
+			},
+			want:     holderHead + "  <<: *v\n  q: 5\n",
+			textOnly: true,
+		},
+		"pointer with a reused name beside an alias field without an anchor": {
+			value: mergeReuse[*mergeNested, nestedBesideQuota]{
+				A: first,
+				V: nested,
+				B: second,
+				C: nestedBesideQuota{V: nested, T: q},
+			},
+			want:     nestedHead + "  <<: *v\n  q: 5\n",
+			textOnly: true,
+		},
+		// Only the alias reads v back, so the first field leaves the merge
+		// key to it.
+		"pointer with a reused name after a pointer": {
+			value: mergeReuse[*mergeNested, nestedAfterPointer]{
+				A: first,
+				V: nested,
+				B: second,
+				C: nestedAfterPointer{U: second, V: nested},
+			},
+			want: nestedHead + "  w: 9\n  <<: *v\n",
+		},
+		"pointer with a reused name in two fields": {
+			value: mergeReuse[*mergeNested, sameNestedHolder]{
+				A: first,
+				V: nested,
+				B: second,
+				C: sameNestedHolder{V: nested, U: nested},
+			},
+			want: nestedHead + "  <<: *v\n",
+		},
+		"pointer with a reused name beside an alias field": {
+			value: mergeReuse[*mergeNested, nestedBesideAlias]{
+				A: first,
+				V: nested,
+				B: second,
+				C: nestedBesideAlias{V: nested, T: second},
+			},
+			err: twoError,
+		},
+		"named alias field after a pointer": {
+			value: mergeDoc[aliasName]{A: p, B: q, C: aliasName{U: q, V: p}},
+			want:  head + "  <<: *y\n  w: 1\n",
+		},
+		"wrong alias name after a pointer": {
+			value: mergeDoc[wrongName]{A: p, B: q, C: wrongName{U: q, V: p}},
+			err:   `expected alias name is "wrong" but got "x"`,
+		},
+		"nil pointer before a pointer": {
+			value:    mergeDoc[two]{A: p, B: q, C: two{U: q}},
+			want:     head + "  <<: *y\n",
+			textOnly: true,
+		},
+		"pointer in an interface": {
+			value:    mergeDoc[iface]{A: p, B: q, C: iface{V: p, U: q}},
+			want:     head + "  <<: *x\n  q: 5\n",
+			textOnly: true,
+		},
+		// A decode reads the field with the alias option only from the merge
+		// key, so the other field leaves the key to it.
+		"alias field before a pointer": {
+			value: mergeDoc[aliasFirst]{A: p, B: q, C: aliasFirst{V: p, U: q}},
+			want:  head + "  <<: *x\n  q: 5\n",
+		},
+		"alias field after a pointer": {
+			value: mergeDoc[aliasLast]{A: p, B: q, C: aliasLast{U: q, V: p}},
+			want:  head + "  q: 5\n  <<: *x\n",
+		},
+		"alias field with omitempty": {
+			value: mergeDoc[aliasOmitempty]{A: p, B: q, C: aliasOmitempty{U: q, V: p}},
+			want:  head + "  q: 5\n  <<: *x\n",
+		},
+		// A decode gives the alias of a merge key to the nil field too.
+		"nil alias field": {
+			value: mergeDoc[aliasLast]{A: p, B: q, C: aliasLast{U: q}},
+			want:  head + "  q: 5\n",
+		},
+		"omitted alias field": {
+			value: mergeDoc[aliasOmitempty]{A: p, B: q, C: aliasOmitempty{U: q}},
+			want:  head + "  q: 5\n",
+		},
+		"pointer in an inline struct before a pointer": {
+			value: mergeDoc[nestedFirst]{A: p, B: q, C: nestedFirst{N: single{V: p}, U: q}},
+			want:  head + "  <<: *x\n  q: 5\n",
+		},
+		"pointer in an inline struct after a pointer": {
+			value: mergeDoc[nestedLast]{A: p, B: q, C: nestedLast{U: q, N: single{V: p}}},
+			want:  head + "  <<: *y\n  w: 1\n",
+		},
+		"alias field in an inline struct": {
+			value: mergeDoc[nestedAlias]{A: p, B: q, C: nestedAlias{U: q, N: &alias{V: p}}},
+			want:  head + "  q: 5\n  <<: *x\n",
+		},
+		"alias field beside an inline struct": {
+			value: mergeDoc[besideAlias]{A: p, B: q, C: beside},
+			want:  head + "  q: 5\n  s: 3\n  <<: *x\n",
+		},
+		// The decode allocates the omitted pointer.
+		"alias field in an omitted struct": {
+			value:    mergeDoc[omittedAlias]{A: p, B: q, C: omittedAlias{U: q}},
+			want:     head + "  <<: *y\n",
+			textOnly: true,
+		},
+		"two alias fields": {
+			value: mergeDoc[twoAliases]{A: p, B: q, C: twoAliases{V: p, U: q}},
+			err:   twoError,
+		},
+		// Each alias field reads the one merge key. The anchor of b takes the
+		// name x between the two fields.
+		"one pointer in two alias fields": {
+			value: mergeDoc[sameAlias]{A: p, B: q, C: sameAlias{V: p, B: &mergeFields{W: 2}, U: p}},
+			want:  head + "  <<: *x\n  b: &x\n    w: 2\n",
+		},
+		"one anchor name in two alias fields": {
+			value: func() any {
+				r := &mergeFields{W: 2}
+
+				return mergeDoc[sameAlias]{A: p, B: q, C: sameAlias{V: p, B: r, U: r}}
+			}(),
+			err: twoError,
+		},
+		"one pointer in an alias field of an inline struct": {
+			value: mergeDoc[nestedSameAlias]{A: p, B: q, C: nestedSameAlias{V: p, N: alias{V: p}}},
+			want:  head + "  <<: *x\n",
+		},
+		"pointer after a marshaler with a merge key": {
+			value: mergeDoc[marshalerFirst]{A: p, B: q, C: marshalerFirst{V: p}},
+			want:  head + "  <<: {q: 5}\n  r: 1\n  w: 1\n",
+		},
+		"pointer before a marshaler with a merge key": {
+			value: mergeDoc[marshalerLast]{A: p, B: q, C: marshalerLast{V: p}},
+			want:  head + "  w: 1\n  <<: {q: 5}\n  r: 1\n",
+		},
+		"pointers from two marshalers": {
+			value: mergeDoc[marshalerPointers]{
+				A: p,
+				B: q,
+				C: marshalerPointers{M: ptrMarshaler{p: p}, N: ptrMarshaler{p: q}},
+			},
+			want:     head + "  w: 1\n  q: 5\n",
+			textOnly: true,
+		},
+		"alias field before a marshaler with a merge key": {
+			value: mergeDoc[marshalerAlias]{A: p, B: q, C: marshalerAlias{V: p}},
+			err:   twoError,
+		},
+		// The quoted key is a string, so it does not stand in for the merge
+		// key of the pointer in full.
+		"merge key beside a quoted key": {
+			value:    quotes,
+			want:     "a: &x\n  w: 1\ne: &anchor\n  <<: *x\n  s: 2\nc:\n  '<<': 5\n  <<: *x\n",
+			textOnly: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			if tc.textOnly {
+				return
+			}
+
+			back := reflect.New(reflect.TypeOf(tc.value))
+			require.NoError(t, niceyaml.NewSourceFromBytes(got).DecodeInto(t.Context(), back.Interface()))
+			assert.Equal(t, tc.value, back.Elem().Interface())
 		})
 	}
 }
