@@ -17530,6 +17530,10 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "%FOO a\t@\n---\na: 1\n",
 			want:  map[string]any{"a": uint64(1)},
 		},
+		"unknown directive with an ampersand between spaces": {
+			input: "%FOO & x\n---\na: 1\n",
+			want:  map[string]any{"a": uint64(1)},
+		},
 		// A block scalar header right of the column of the key, "?", or
 		// "-" that holds it passes the indent of its node.
 		"literal scalar header right of a nested key above a key": {

@@ -1834,6 +1834,17 @@ func TestNode_Set(t *testing.T) {
 				`edit_test.yamlMarshaler writes a "#" that no white space precedes at 1:4 of that YAML, ` +
 				"which YAML does not allow",
 		},
+		"YAML marshaler that writes an anchor without a name": {
+			// Go-yaml's parser takes the 1 as the name of the anchor, but
+			// YAML puts the name right after the "&", so the problem is
+			// the marshaler's.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  yamlMarshaler("x: & 1\n"),
+			err: "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: the MarshalYAML method of " +
+				`edit_test.yamlMarshaler writes a "&" or a "*" without a name at 1:4 of that YAML, ` +
+				"which YAML does not allow",
+		},
 		"YAML marshaler that writes a block scalar header at the indent of its key": {
 			// Go-yaml's parser reads {x: "y\n"}, but YAML indents the
 			// block scalar past the indent of x, so the problem is the

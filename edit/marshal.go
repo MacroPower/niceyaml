@@ -97,10 +97,11 @@ func refusal(err error, text string) string {
 // node that holds the scalar. So is a block scalar header that does not
 // pass the indent of the block node that holds the scalar. So are the name
 // of an anchor or an alias that holds a flow indicator and a block scalar
-// in a flow collection. So is a plain implicit key of a flow sequence on a
-// line below its tag or anchor, as in "[&x\na: b]". So is a leading blank
-// line of a block scalar with more spaces than its first content line, as
-// in "|\n   \n  foo\n". So is a "#" that no white space precedes outside a
+// in a flow collection. So is a "&" or a "*" without a name, as in
+// "x: & 1". So is a plain implicit key of a flow sequence on a line below
+// its tag or anchor, as in "[&x\na: b]". So is a leading blank line of a
+// block scalar with more spaces than its first content line, as in
+// "|\n   \n  foo\n". So is a "#" that no white space precedes outside a
 // plain scalar, as in "[a,#c]". So is a verbatim tag that does not match
 // the production "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x,
 // y]", or that names neither a local tag nor a URI, as in "!<!> a". So is
@@ -279,6 +280,8 @@ func refuser(err error) string {
 //     first content line, as in "|\n   \n  foo\n".
 //   - A "#" that no white space precedes outside a plain scalar, as in
 //     "[a,#c]".
+//   - A "&" or a "*" without the name of an anchor or an alias, as in "a:
+//     & 1" and "[*]".
 //   - A verbatim tag that does not match the production "!<" ns-uri-char+
 //     ">" of YAML, as in "!<a b", or that names neither a local tag nor a
 //     URI, as in "!<!> a".
@@ -327,6 +330,8 @@ func refusedProblem(err error, who string) error {
 		what = "a leading blank line of a block scalar with more spaces than its first content line"
 	case syntax.Message == docparse.CommentSpaceMessage:
 		what = `a "#" that no white space precedes`
+	case syntax.Message == docparse.NamelessMessage:
+		what = `a "&" or a "*" without a name`
 
 	// The message of a malformed tag goes on with the tag, or with
 	// "character" and the rune that the tag must not hold.

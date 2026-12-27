@@ -2207,9 +2207,38 @@ func (s *Scanner) scanDirective(ctx *Context) bool {
 	return true
 }
 
-func (s *Scanner) scanAnchor(ctx *Context) bool {
+// refuseUnnamed returns the error of indicator, the "&" or the "*" at the
+// position of the scan, when no character of a name follows it. It returns
+// nil otherwise. YAML puts the name of an anchor or an alias right after
+// the indicator, and the name does not hold a flow indicator. Upstream
+// takes the next token as the name, so it reads "a: & 1\nb: 2" as {a:
+// null, b: 2}. A "&" or a "*" inside a directive is a word of the
+// directive, so it does not need a name. niceyaml: upstream does not have
+// this function.
+func (s *Scanner) refuseUnnamed(ctx *Context, indicator rune) error {
+	if s.isDirective {
+		return nil
+	}
+
+	nc := ctx.nextChar()
+	if !ctx.isNextEOS() && nc != ' ' && nc != '\t' && !s.isNewLineChar(nc) && !strings.ContainsRune(flowIndicators, nc) {
+		return nil
+	}
+
+	invalidTk := token.Invalid(namelessMessage, string(ctx.obuf)+string(indicator), s.pos())
+	s.progressColumn(ctx, 1)
+	return ErrInvalidToken(invalidTk)
+}
+
+// niceyaml: upstream returns only the bool.
+func (s *Scanner) scanAnchor(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() {
-		return false
+		return false, nil
+	}
+
+	// niceyaml: an anchor needs a name.
+	if err := s.refuseUnnamed(ctx, '&'); err != nil {
+		return false, err
 	}
 
 	s.addBufferedTokenIfExists(ctx)
@@ -2218,12 +2247,18 @@ func (s *Scanner) scanAnchor(ctx *Context) bool {
 	s.progressColumn(ctx, 1)
 	s.isAnchor = true
 	ctx.clear()
-	return true
+	return true, nil
 }
 
-func (s *Scanner) scanAlias(ctx *Context) bool {
+// niceyaml: upstream returns only the bool.
+func (s *Scanner) scanAlias(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() {
-		return false
+		return false, nil
+	}
+
+	// niceyaml: an alias needs a name.
+	if err := s.refuseUnnamed(ctx, '*'); err != nil {
+		return false, err
 	}
 
 	s.addBufferedTokenIfExists(ctx)
@@ -2232,7 +2267,7 @@ func (s *Scanner) scanAlias(ctx *Context) bool {
 	s.progressColumn(ctx, 1)
 	s.isAlias = true
 	ctx.clear()
-	return true
+	return true, nil
 }
 
 // continuesFlowPlain reports whether the line that the scan opens
@@ -2287,6 +2322,11 @@ const flowKeyMessage = `a "?" in a flow collection cannot stand right before ","
 // rune other than a space, a tab, or a line break precedes outside a plain
 // scalar, as in "[a,#c]". niceyaml: upstream does not have this constant.
 const commentSpaceMessage = "a comment must follow white space"
+
+// namelessMessage is the message of the invalid token of a "&" or a "*"
+// without a name, as in "a: & 1" and "[*]". niceyaml: upstream does not
+// have this constant.
+const namelessMessage = "an anchor or an alias needs a name"
 
 // flowValueKeyMessage is the message of the invalid token of a ":" that
 // ends a plain scalar in the value of a flow mapping entry, as in
@@ -3366,11 +3406,23 @@ func (s *Scanner) scan(ctx *Context) error {
 				continue
 			}
 		case '&':
-			if s.scanAnchor(ctx) {
+			// niceyaml: scanAnchor returns the error of a "&" without a
+			// name.
+			scanned, err := s.scanAnchor(ctx)
+			if err != nil {
+				return err
+			}
+			if scanned {
 				continue
 			}
 		case '*':
-			if s.scanAlias(ctx) {
+			// niceyaml: scanAlias returns the error of a "*" without a
+			// name.
+			scanned, err := s.scanAlias(ctx)
+			if err != nil {
+				return err
+			}
+			if scanned {
 				continue
 			}
 		case '#':

@@ -5835,6 +5835,14 @@ func TestDoc_Apply_Fault(t *testing.T) {
 			sentinel: edit.ErrValue,
 			err:      `writes a "#" that no white space precedes at 1:4 of that YAML, which YAML does not allow`,
 		},
+		"marshaler YAML with an anchor without a name": {
+			before: "a: 1\n",
+			call: func(ctx context.Context, root *edit.Node) error {
+				return root.At(a).Set(ctx, yamlMarshaler("x: & 1\n"))
+			},
+			sentinel: edit.ErrValue,
+			err:      `writes a "&" or a "*" without a name at 1:4 of that YAML, which YAML does not allow`,
+		},
 		"chain of 1,001 marshalers": {
 			before: "a: 1\n",
 			call: func(ctx context.Context, root *edit.Node) error {

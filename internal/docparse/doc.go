@@ -13,18 +13,20 @@
 // flow indicator as a plain scalar, as in "[-]". It reads a plain scalar
 // in a flow collection that holds a flow indicator, as in "[a}]". It reads
 // a flow indicator into the name of an anchor or an alias, as in "[&x} 1]"
-// and "a: &x, 1". It takes a block scalar in a flow collection, as in "[x,
-// |\n  a\n]". After an explicit key, it takes a "-" that starts a line of
-// a flow collection at or left of an indent. That indent is the indent of
-// the block node that holds the collection, as in "key: {? A\n- b}".
-// [tokens.Tokenize] reports each such token as an invalid token. The
-// parser refuses a run with an invalid token before it reads the run. So
-// the first invalid token of a run fails the run, also when the parser
-// refuses an earlier token of the run. The parser can refuse a run at the
-// invalid token of a "-", a plain scalar, an anchor, an alias, or a block
-// scalar header above. The error of such a run matches a sentinel, such as
-// [ErrTagSequence]. The "-" after an explicit key fails with
-// [FlowIndentMessage], which has no sentinel.
+// and "a: &x, 1". It takes the token after a "&" or a "*" without a name
+// as the name, as in "a: & 1". It takes a block scalar in a flow
+// collection, as in "[x, |\n  a\n]". After an explicit key, it takes a "-"
+// that starts a line of a flow collection at or left of an indent. That
+// indent is the indent of the block node that holds the collection, as in
+// "key: {? A\n- b}". [tokens.Tokenize] reports each such token as an
+// invalid token. The parser refuses a run with an invalid token before it
+// reads the run. So the first invalid token of a run fails the run, also
+// when the parser refuses an earlier token of the run. The parser can
+// refuse a run at the invalid token of a "-", a plain scalar, an anchor,
+// an alias, or a block scalar header above. The error of such a run
+// matches a sentinel, such as [ErrTagSequence]. The "-" after an explicit
+// key fails with [FlowIndentMessage], and the "&" or the "*" without a
+// name fails with [NamelessMessage]. Neither message has a sentinel.
 //
 // [Parse] avoids the faults of the parser. It cuts the stream into runs
 // that each parse on their own, and drops the comments that make the

@@ -5961,8 +5961,8 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 		},
 		"empty anchor of a tagged key above its pair": {
 			input: "key: !!map & # c\n  a: b\n",
-			msg:   "found an invalid key for this map",
-			pos:   "2:4",
+			msg:   "an anchor or an alias needs a name",
+			pos:   "1:12",
 		},
 	}
 
@@ -23946,11 +23946,15 @@ func TestParse_AnchorAfterCollectionTag(t *testing.T) {
 		},
 		"no name, comment after a mapping tag": {
 			input: "key: !!map & # c\n  {a: b}\n",
-			err:   "could not find map",
+			err:   "an anchor or an alias needs a name",
+			line:  1,
+			col:   12,
 		},
 		"no name, comment after a sequence tag": {
 			input: "- !!seq & # c\n  - a\n",
-			err:   "value is not allowed in this context",
+			err:   "an anchor or an alias needs a name",
+			line:  1,
+			col:   9,
 		},
 	}
 

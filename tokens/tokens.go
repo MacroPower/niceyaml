@@ -291,6 +291,12 @@ import (
 //   - The "&" or "*" of a name that holds a flow indicator is an invalid
 //     token. YAML does not allow a flow indicator in such a name, and the
 //     lexer reads "a: &x, 1" as the anchor "x," on the value 1.
+//   - A "&" or a "*" without a name is an invalid token, except in a
+//     directive. YAML puts the name of an anchor or an alias right after
+//     the indicator, so a space, a tab, a line break, a flow indicator, or
+//     the end of the text there leaves the indicator without a name. The
+//     go-yaml parser takes the next token as the name. So it reads
+//     "a: & 1\nb: 2" as {a: null, b: 2}.
 //   - Inside a flow collection, the header of a literal or a folded block
 //     scalar is an invalid token, because YAML allows a block scalar only
 //     in block context. The go-yaml parser reads "[x, >\n  a\n]" as ["x",

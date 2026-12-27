@@ -527,6 +527,12 @@ const HeaderIndentMessage = "a block scalar header must be indented past the blo
 // an invalid token with this message.
 const CommentSpaceMessage = "a comment must follow white space"
 
+// NamelessMessage is the message of the [*yaml.SyntaxError] of a "&" or a
+// "*" without the name of an anchor or an alias right after it, as in
+// "a: & 1" and "[*]". [tokens.Tokenize] reports the "&" or the "*" as an
+// invalid token with this message.
+const NamelessMessage = "an anchor or an alias needs a name"
+
 var (
 	// ErrFlowPair matches the error of a key that follows a single pair in
 	// a flow sequence without a "," between them, as in "[a: b\n c: d]".
@@ -710,13 +716,13 @@ func splitDocumentRuns(tks token.Tokens) []token.Tokens {
 // mapping. It also keeps the comments before the ":" of an explicit key
 // that neither ends in an anchor nor holds a ":" outside a flow
 // collection. It drops them when the value after that ":" is a block
-// scalar header that ends in a line comment. Below a "&" without a name,
-// it keeps every comment. Outside a flow collection, the comments between
-// the name of an anchor and a ":" below it do not drop for the ":" when no
-// ":" or "?" stands before the anchor on its line. The parser takes that
-// anchor as a property of the mapping. The ":" of an explicit key still
-// drops them. The dropped comments stay among the tokens of the input,
-// where [SplitGroups] still hands them to their documents.
+// scalar header that ends in a line comment. Outside a flow collection,
+// the comments between the name of an anchor and a ":" below it do not
+// drop for the ":" when no ":" or "?" stands before the anchor on its
+// line. The parser takes that anchor as a property of the mapping. The ":"
+// of an explicit key still drops them. The dropped comments stay among the
+// tokens of the input, where [SplitGroups] still hands them to their
+// documents.
 func dropStrandedComments(run token.Tokens) token.Tokens {
 	kept := make(token.Tokens, 0, len(run))
 
@@ -805,9 +811,6 @@ func (s *scan) read(i int) {
 func (s *scan) drops(next int) bool {
 	run := s.run
 
-	// A "&" with no name ends the content.
-	bare := s.last != nil && s.last.Type == token.AnchorType
-
 	// The name of an anchor ends the content when the anchor has no value.
 	anchored := s.beforeLast != nil && s.beforeLast.Type == token.AnchorType
 
@@ -820,25 +823,12 @@ func (s *scan) drops(next int) bool {
 	// above a block scalar header with a line comment, because they take
 	// the place of that comment. The parser reads every comment line
 	// inside a flow collection.
-	stranded := len(s.flows) == 0 && next < len(run) && run[next].Type == token.MappingValueType &&
+	return len(s.flows) == 0 && next < len(run) && run[next].Type == token.MappingValueType &&
 		(s.last == nil ||
 			s.last.Type != token.TagType &&
 				(anchored || !endsExplicitKey(run, next) || endsInLineComment(run, next))) &&
 		(endsExplicitKey(run, next) || !mappingAnchor(run, next)) &&
 		!emptyKeyColon(run, next)
-
-	// Without the comments below a "&" with no name, the parser takes the
-	// token below them as the name of the anchor.
-	return !bare && stranded
-}
-
-// anchorName reports whether name is the name of the anchor at amp. The
-// name is not a comment, and it starts on the line of the "&", right after
-// it. The parser takes the token after a "&" as its name, even when a
-// comment or a line break comes between them.
-func anchorName(amp, name *token.Token) bool {
-	return name.Type != token.CommentType && sameLine(name, amp) &&
-		name.Position.Column == amp.Position.Column+1
 }
 
 // nextBody returns the index of the first token after tks[i] that is not a
@@ -969,7 +959,7 @@ func emptyKeyColon(run token.Tokens, next int) bool {
 	// Below an anchor without a value after a ":" on its line, the parser
 	// reads a ":" right or left of that ":" correctly only without the
 	// comments.
-	if k > 0 && run[k-1].Type == token.AnchorType && anchorName(run[k-1], run[k]) {
+	if k > 0 && run[k-1].Type == token.AnchorType {
 		a := k - 1
 		for a > 0 && sameLine(run[a-1], run[a]) &&
 			(run[a-1].Type == token.TagType || run[a-1].Type == token.AnchorType) {
@@ -1025,8 +1015,7 @@ func nodeStart(run token.Tokens, end int) int {
 		case prev.Type == token.TagType || prev.Type == token.AnchorType || prev.Type == token.AliasType:
 			start--
 
-		case start > 1 && (run[start-2].Type == token.AnchorType || run[start-2].Type == token.AliasType) &&
-			anchorName(run[start-2], prev):
+		case start > 1 && (run[start-2].Type == token.AnchorType || run[start-2].Type == token.AliasType):
 			start -= 2
 
 		default:

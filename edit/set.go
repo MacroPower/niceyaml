@@ -343,36 +343,37 @@ type payload struct {
 // entry inside a flow collection. So does a "-" there right before a flow
 // indicator, as in "[-]". So do a plain scalar there that holds a flow
 // indicator, as in "[a}]", and the name of an anchor or an alias that
-// holds a flow indicator, as in "[&x} 1]". So does a block scalar in a
-// flow collection, as in "[x, |\n  a\n]". YAML does not allow any of them.
-// So does a "?" in a flow collection right before a ",", a "]", or a "}",
-// as in "{x: [1, ?]}". YAML reads such a "?" neither as a key indicator
-// nor as the start of a plain scalar. So does a line of a flow collection
-// that does not pass the indent of the block node that holds the
-// collection, as in "x: [y\n]". So does a line of a quoted scalar that
-// does not pass the indent of the block node that holds the scalar, as in
-// "x: 'y\nz'". So does a block scalar header that does not pass that
-// indent, as in "x:\n|\n y". So does a plain implicit key of a flow
-// sequence on a line below its tag or anchor, as in "[&x\na: b]". So does
-// a leading blank line of a block scalar with more spaces than its first
-// content line, as in "|\n   \n  foo\n". So does a "#" that no white space
-// precedes outside a plain scalar, as in "[a,#c]", because YAML opens a
-// comment only after white space. So does a verbatim tag that does not
-// match the production "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and
-// "[!<a>x, y]", or that names neither a local tag nor a URI, as in "!<!>
-// a". So does a key on a line that continues a plain scalar in a flow
-// collection, as in "{x: y\n    z: w}" and "[x\n y: z]". The parse refuses
-// that key. YAML ends the scalar at the ":" of such a key, so the entries
-// lack a ",". So does a plain implicit key of a flow sequence on a line
-// above its ":", as in "[1\n: b]" and "[a\n: b]". YAML keeps such a key
-// and its ":" on one line. So does a key in the value of a flow mapping
-// entry, as in "{x: a: b, y: c}", "{x: \"a\": b, y: c}", "{x: a\n: b}",
-// and "{x: ? \"a\" : b, y: c}". So does a ":" after the plain value of a
-// pair in a flow sequence, as in "[a: b:]". YAML does not let either value
-// hold a key. So does a key on the line below a single pair of a flow
-// sequence, as in "[a: 'b'\n c: d]", which the parser refuses. YAML holds
-// one key in such a pair, so the entries lack a "," there too. So does an
-// entry right of the key of such a pair on the line below its value, as in
+// holds a flow indicator, as in "[&x} 1]". So does a "&" or a "*" without
+// a name, as in "x: & 1". So does a block scalar in a flow collection, as
+// in "[x, |\n  a\n]". YAML does not allow any of them. So does a "?" in a
+// flow collection right before a ",", a "]", or a "}", as in "{x: [1,
+// ?]}". YAML reads such a "?" neither as a key indicator nor as the start
+// of a plain scalar. So does a line of a flow collection that does not
+// pass the indent of the block node that holds the collection, as in "x:
+// [y\n]". So does a line of a quoted scalar that does not pass the indent
+// of the block node that holds the scalar, as in "x: 'y\nz'". So does a
+// block scalar header that does not pass that indent, as in "x:\n|\n y".
+// So does a plain implicit key of a flow sequence on a line below its tag
+// or anchor, as in "[&x\na: b]". So does a leading blank line of a block
+// scalar with more spaces than its first content line, as in
+// "|\n   \n  foo\n". So does a "#" that no white space precedes outside a
+// plain scalar, as in "[a,#c]", because YAML opens a comment only after
+// white space. So does a verbatim tag that does not match the production
+// "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x, y]", or that
+// names neither a local tag nor a URI, as in "!<!> a". So does a key on a
+// line that continues a plain scalar in a flow collection, as in
+// "{x: y\n    z: w}" and "[x\n y: z]". The parse refuses that key. YAML
+// ends the scalar at the ":" of such a key, so the entries lack a ",". So
+// does a plain implicit key of a flow sequence on a line above its ":", as
+// in "[1\n: b]" and "[a\n: b]". YAML keeps such a key and its ":" on one
+// line. So does a key in the value of a flow mapping entry, as in "{x: a:
+// b, y: c}", "{x: \"a\": b, y: c}", "{x: a\n: b}", and "{x: ? \"a\" : b,
+// y: c}". So does a ":" after the plain value of a pair in a flow
+// sequence, as in "[a: b:]". YAML does not let either value hold a key. So
+// does a key on the line below a single pair of a flow sequence, as in
+// "[a: 'b'\n c: d]", which the parser refuses. YAML holds one key in such
+// a pair, so the entries lack a "," there too. So does an entry right of
+// the key of such a pair on the line below its value, as in
 // "[a: 'b'\n   c: d]". YAML holds one value in the pair, so the entries
 // lack a "," there as well. So does an entry of a flow collection right
 // after a whole node, as in "[x # c\n y]" and "[[a]\n b]". A quoted

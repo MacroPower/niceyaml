@@ -247,7 +247,7 @@ func TestParse(t *testing.T) {
 			want:     []string{""},
 			failures: 1,
 		},
-		"a comment below a '&' with no name stays, and the run fails": {
+		"a '&' without a name above a comment fails the run": {
 			input:    stringtest.LinesLF("a: &", "# c", "b: 1"),
 			want:     []string{""},
 			failures: 1,
@@ -1455,6 +1455,103 @@ func TestParse_FlowKey(t *testing.T) {
 
 			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
 			assert.Equal(t, docparse.FlowKeyMessage, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
+func TestParse_Nameless(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the token that the failure binds at, or
+		// nil when the text parses.
+		at *position.Position
+	}{
+		"block mapping value": {
+			input: "a: & 1\nb: 2\n",
+			at:    new(position.New(0, 3)),
+		},
+		"quoted scalar after the anchor": {
+			input: "a: & \"s\"\n",
+			at:    new(position.New(0, 3)),
+		},
+		"block sequence entry": {
+			input: "- & 1\n- 2\n",
+			at:    new(position.New(0, 2)),
+		},
+		"anchor before a key": {
+			input: "&  a: 1\n",
+			at:    new(position.New(0, 0)),
+		},
+		"tag after the anchor": {
+			input: "y: & !p\n x",
+			at:    new(position.New(0, 3)),
+		},
+		"alias before a space": {
+			input: "x: &x 1\na: * x\n",
+			at:    new(position.New(1, 3)),
+		},
+		"anchor at the end of a line": {
+			input: "a: &\n",
+			at:    new(position.New(0, 3)),
+		},
+		"anchor at the end of a flow sequence": {
+			input: "[&]\n",
+			at:    new(position.New(0, 1)),
+		},
+		"anchor before a comma": {
+			input: "[&, 1]\n",
+			at:    new(position.New(0, 1)),
+		},
+		"anchor at the end of a flow mapping": {
+			input: "{a: &}\n",
+			at:    new(position.New(0, 4)),
+		},
+		"alias at the end of a flow sequence": {
+			input: "[*]\n",
+			at:    new(position.New(0, 1)),
+		},
+		"anchor before a flow sequence": {
+			input: "a: &[1]\n",
+			at:    new(position.New(0, 3)),
+		},
+		"alias before a flow sequence": {
+			input: "a: *[x]\n",
+			at:    new(position.New(0, 3)),
+		},
+		"anchor before a comma in block context": {
+			input: "a: &, 1\n",
+			at:    new(position.New(0, 3)),
+		},
+		"anchor and alias with names": {
+			input: "a: &x 1\nb: *x\n",
+		},
+		"word of a directive": {
+			input: "%FOO & x\n---\na: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.Len(t, r.Failures, 1)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, docparse.NamelessMessage, syntaxErr.Message)
 			require.NotNil(t, syntaxErr.Token)
 			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
 		})

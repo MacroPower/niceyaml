@@ -224,8 +224,9 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // block node that holds the scalar. It also matches ErrSyntax for a block
 // scalar header that does not pass that indent. It matches ErrSyntax for
 // the name of an anchor or an alias that holds a flow indicator, and for a
-// block scalar in a flow collection. It matches ErrSyntax for a "#" that
-// no white space precedes outside a plain scalar, as in "[a,#c]". It
+// block scalar in a flow collection. It also matches ErrSyntax for a "&"
+// or a "*" without a name, as in "a: & 1". It matches ErrSyntax for a "#"
+// that no white space precedes outside a plain scalar, as in "[a,#c]". It
 // matches ErrSyntax for a verbatim tag that does not match the production
 // "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b". It also matches
 // ErrSyntax for a verbatim tag that names neither a local tag nor a URI,

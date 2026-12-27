@@ -115,13 +115,14 @@ var (
 	// YAML of a marshaler with a verbatim tag that names neither a local
 	// tag nor a URI, as in "!<!> a". So does YAML of a marshaler with the
 	// name of an anchor or an alias that holds a flow indicator, as in
-	// "[&x} 1]". So does YAML of a marshaler with a block scalar in a flow
-	// collection, as in "[x, |\n  a\n]". So does YAML of a marshaler that
-	// holds a key on a line that continues a plain scalar in a flow
-	// collection, as in "{x: y\n    z: w}". The parse refuses that key. So
-	// does YAML of a marshaler with a key on the line below a single pair
-	// of a flow sequence and without a "," before the key. The parser
-	// refuses such a key, as in "[a: b\n c: d]". So does YAML of a
+	// "[&x} 1]". So does YAML of a marshaler with a "&" or a "*" without a
+	// name, as in "x: & 1". So does YAML of a marshaler with a block
+	// scalar in a flow collection, as in "[x, |\n  a\n]". So does YAML of
+	// a marshaler that holds a key on a line that continues a plain scalar
+	// in a flow collection, as in "{x: y\n    z: w}". The parse refuses
+	// that key. So does YAML of a marshaler with a key on the line below a
+	// single pair of a flow sequence and without a "," before the key. The
+	// parser refuses such a key, as in "[a: b\n c: d]". So does YAML of a
 	// marshaler with an entry of a flow collection without a "," before
 	// it, as in "[x # c\n y]". The node before such an entry is a quoted
 	// scalar, a flow collection, an alias, or a plain scalar that a

@@ -242,6 +242,7 @@ var (
 	// "?" in a flow collection right before a ",", a "]", or a "}", as in
 	// "[?]" and "{x: ?}". So does the name of an anchor or an alias that
 	// holds a flow indicator, as in "[&x} 1]" and "a: &x, 1". So does a
+	// "&" or a "*" without a name, as in "a: & 1" and "[*]". So does a
 	// block scalar in a flow collection, as in "[x, |\n  a\n]". So does a
 	// line of a flow collection that does not pass the indent of the block
 	// node that holds the collection, as in "key: [a\n]". So does a quoted

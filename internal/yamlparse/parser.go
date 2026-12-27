@@ -3476,34 +3476,20 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 	return p.parseToken(ctx, tk)
 }
 
-// niceyaml: namesAnchor reports whether tk is an anchor whose name starts
-// on the line of its "&", right after it, or such an anchor without a node
-// at the end of the document. The parse takes the token after a "&" as its
-// name, even past a comment or a line break, so a "&" without such a name
-// keeps the reading of the token after the tag.
+// niceyaml: namesAnchor reports whether tk is the "&" and the name of an
+// anchor, or an anchor without a node at the end of the document.
 func namesAnchor(tk *Token) bool {
-	if isAnchoredImplicitNull(tk) {
-		tk = tk.Group.First()
-	}
-	if tk.GroupType() != TokenGroupAnchorName || len(tk.Group.Tokens) != 2 {
-		return false
-	}
-	amp, name := tk.Group.Tokens[0].RawToken(), tk.Group.Tokens[1].RawToken()
-	return name.Type != token.CommentType && name.Position.Line == amp.Position.Line &&
-		name.Position.Column == amp.Position.Column+1
+	return tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)
 }
 
 // niceyaml: anchoredNodeOnLine returns the first token of the node that
-// tk groups with an anchor that namesAnchor accepts, as in "&x b", where
-// a scalar, an alias, or a second anchor stands on the line of the anchor.
+// tk groups with an anchor, as in "&x b", where a scalar, an alias, or a
+// second anchor stands on the line of the anchor.
 // Such a node cannot be the collection of a !!map, !!set, !!seq, or !!omap
 // tag, so the refusal names it and not the anchor. It returns nil for any
 // other token, and for an anchor that holds a null or a "<<" merge key.
 func anchoredNodeOnLine(tk *Token) *token.Token {
 	if tk.GroupType() != TokenGroupAnchor || isAnchoredImplicitNull(tk) || isAnchoredMergeKey(tk) {
-		return nil
-	}
-	if !namesAnchor(tk.Group.First()) {
 		return nil
 	}
 	return tk.Group.Last().RawToken()

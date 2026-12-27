@@ -2549,11 +2549,9 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			),
 			err: "3:1: value is not allowed in this context",
 		},
-		// The go-yaml parser takes the token after a "&" as the name of
-		// the anchor, so it rejects a "&" with no name above a comment.
-		// The Source keeps that comment in the parser input wherever it
-		// sits. Without the comment, the parser would name the anchor
-		// after the token below it.
+		// YAML puts the name of an anchor right after the "&", so the
+		// parse fails at a "&" with no name. The comment and the token
+		// below the "&" do not change the error.
 		"no name, comment left of the key above a scalar": {
 			input: stringtest.LinesLF(
 				"p:",
@@ -2561,7 +2559,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				"   1",
 			),
-			err: "3:1: unexpected scalar value type",
+			err: "2:6: an anchor or an alias needs a name",
 		},
 		"no name, comment left of the key above a scalar and the next key": {
 			input: stringtest.LinesLF(
@@ -2571,7 +2569,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"   1",
 				"z: 2",
 			),
-			err: "3:1: unexpected scalar value type",
+			err: "2:6: an anchor or an alias needs a name",
 		},
 		"no name, comment in the column of the key above a tagged scalar left of it": {
 			input: stringtest.LinesLF(
@@ -2581,7 +2579,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"   # c",
 				"!t 1",
 			),
-			err: "4:4: unexpected scalar value type",
+			err: "3:7: an anchor or an alias needs a name",
 		},
 		"no name, comment left of the entry above a scalar and the next entry": {
 			input: stringtest.LinesLF(
@@ -2590,7 +2588,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    1",
 				"- 2",
 			),
-			err: "2:1: unexpected scalar value type",
+			err: "1:5: an anchor or an alias needs a name",
 		},
 		"no name, comment above the end of a flow sequence": {
 			input: stringtest.LinesLF(
@@ -2598,7 +2596,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				"]",
 			),
-			err: "2:1: unexpected scalar value type",
+			err: "1:2: an anchor or an alias needs a name",
 		},
 		"no name, comment above a colon": {
 			input: stringtest.LinesLF(
@@ -2606,7 +2604,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				": 1",
 			),
-			err: "2:1: unexpected scalar value type",
+			err: "1:4: an anchor or an alias needs a name",
 		},
 		"no name, closing comment left of the root above a header": {
 			input: stringtest.LinesLF(
@@ -2614,31 +2612,30 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"# c",
 				"---",
 			),
-			err: "2:1: unexpected scalar value type",
+			err: "1:6: an anchor or an alias needs a name",
 		},
-		// The parser takes an anchor after a collection tag only when the
-		// name follows the "&" on its line. So it rejects a "&" with no
-		// name after the tag, as go-yaml does.
+		// The parse also fails at a "&" with no name after a collection
+		// tag, and not at the tag or at the collection below it.
 		"no name, comment after a map tag above a key": {
 			input: stringtest.LinesLF(
 				"key: !!map & # c",
 				"  a: b",
 			),
-			err: "2:4: found an invalid key for this map",
+			err: "1:12: an anchor or an alias needs a name",
 		},
 		"no name, comment after a map tag above a flow mapping": {
 			input: stringtest.LinesLF(
 				"key: !!map & # c",
 				"  {a: b}",
 			),
-			err: "1:12: could not find map",
+			err: "1:12: an anchor or an alias needs a name",
 		},
 		"no name, comment after a seq tag above an entry": {
 			input: stringtest.LinesLF(
 				"- !!seq & # c",
 				"  - a",
 			),
-			err: "1:9: value is not allowed in this context",
+			err: "1:9: an anchor or an alias needs a name",
 		},
 	}
 
@@ -5547,6 +5544,22 @@ func TestSource_File_ErrSyntax(t *testing.T) {
 		// refuses the name.
 		"brace in an anchor and an alias of a flow sequence": {
 			input: "[&x} 1, *x}]\n",
+			want:  []bool{true},
+		},
+		"anchor without a name in a block mapping": {
+			input: "a: & 1\nb: 2\n",
+			want:  []bool{true},
+		},
+		"anchor without a name in a flow sequence": {
+			input: "[&, 1]\n",
+			want:  []bool{true},
+		},
+		"alias without a name": {
+			input: "x: &x 1\na: * x\n",
+			want:  []bool{true},
+		},
+		"anchor without a name before a flow sequence": {
+			input: "a: &[1]\n",
 			want:  []bool{true},
 		},
 		"bracket in an anchor of a flow mapping": {

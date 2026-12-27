@@ -3778,6 +3778,84 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.IntegerType, " 1\n"},
 			},
 		},
+		// The name of an anchor or an alias stands right after the
+		// indicator. The copy reports a "&" or a "*" without a name.
+		"anchor without a name before a scalar": {
+			input: "a: & 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " &"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"anchor without a name before a tab": {
+			input: "a: &\t1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " &"},
+				{token.IntegerType, "\t1\n"},
+			},
+		},
+		"anchor without a name at a line break": {
+			input: "a: &\r\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " &"},
+				{token.StringType, "\r\nb"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"anchor without a name at the end of the text": {
+			input: "a: &",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " &"},
+			},
+		},
+		"anchor without a name in a flow sequence": {
+			input: "[&, 1]\n",
+			want: []tok{
+				{token.SequenceStartType, "["},
+				{token.InvalidType, "&"},
+				{token.CollectEntryType, ","},
+				{token.IntegerType, " 1"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"anchor without a name before a flow sequence": {
+			input: "a: &[1]\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " &"},
+				{token.SequenceStartType, "["},
+				{token.IntegerType, "1"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"alias without a name": {
+			input: "a: * x\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " *"},
+				{token.StringType, " x\n"},
+			},
+		},
+		"ampersand between the words of a directive": {
+			input: "%FOO & x\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.AnchorType, " &"},
+				{token.StringType, " x\n"},
+			},
+		},
 		// YAML allows a block scalar only in block context. The copy
 		// reports the header of the scalar.
 		"block scalar in a flow sequence": {
