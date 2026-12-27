@@ -181,23 +181,21 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.m.v",
 			want: "three",
 		},
-		"earlier anchor over the anchor of an inline merge source": {
-			// The decoder records an anchor on a merge value only for the
-			// aliases other merge keys name, so *m reads the value &m.
+		"anchor of an inline merge source over an earlier anchor": {
 			input: stringtest.LinesLF("a: &m 1", "b: {<<: &m {k: 2}}", "c: *m"),
-			path:  "$.c",
-			want:  "1",
+			path:  "$.c.k",
+			want:  "2",
 		},
-		"earlier anchor over the anchor of an inline merge source in a sequence": {
+		"anchor of an inline merge source in a sequence over an earlier anchor": {
 			input: stringtest.LinesLF(
 				"a: &m 1",
 				"b: {<<: [&m {k: 2}]}",
 				"c: *m",
 			),
-			path: "$.c",
-			want: "1",
+			path: "$.c.k",
+			want: "2",
 		},
-		"earlier anchor over the anchor of a block merge source": {
+		"anchor of a block merge source over an earlier anchor": {
 			input: stringtest.LinesLF(
 				"a: &m 1",
 				"b:",
@@ -205,8 +203,22 @@ func TestResolver_Node(t *testing.T) {
 				"    k: 2",
 				"c: *m",
 			),
-			path: "$.c",
-			want: "1",
+			path: "$.c.k",
+			want: "2",
+		},
+		"anchor of a merge source over the anchor of the mapping that holds it": {
+			input: stringtest.LinesLF(
+				"a: &m",
+				"  <<: &m {k: 2}",
+				"  c: *m",
+			),
+			path: "$.a.c.k",
+			want: "2",
+		},
+		"later anchor over the anchor of an inline merge source": {
+			input: stringtest.LinesLF("b: {<<: &m {k: 2}}", "a: &m {k: 1}", "c: *m"),
+			path:  "$.c.k",
+			want:  "1",
 		},
 		"last anchor of its name after a merge of the anchor of a merge source": {
 			input: stringtest.LinesLF(
@@ -231,7 +243,7 @@ func TestResolver_Node(t *testing.T) {
 				"c: *m",
 			),
 			path: "$.c.k",
-			want: "1",
+			want: "2",
 		},
 		"merge alias to the anchor of an inline merge source": {
 			input: stringtest.LinesLF(
@@ -3596,6 +3608,13 @@ func TestResolver_UnresolvedAlias(t *testing.T) {
 			at:     position.Position{Line: 0, Col: 15},
 			reason: paths.ErrAliasCycle,
 		},
+		"alias inside its own anchor on a merge value after an earlier anchor of its name": {
+			input:  "a: &m {j: 2}\nx: {<<: &m {k: *m, j: 1}}\n",
+			path:   paths.Doc().Child("x", "k", "j"),
+			want:   "*m forms a cycle",
+			at:     position.Position{Line: 1, Col: 15},
+			reason: paths.ErrAliasCycle,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -4813,6 +4832,12 @@ func TestResolver_GoYAMLAliasBinding(t *testing.T) {
 			key:    "b",
 			want:   map[string]any{"p": uint64(1)},
 			wantUp: uint64(2),
+		},
+		"alias after an anchor on a merge value and an earlier anchor of its name": {
+			input:  stringtest.LinesLF("a: &m {k: 1}", "b: {<<: &m {k: 2}}", "c: *m"),
+			key:    "c",
+			want:   map[string]any{"k": uint64(2)},
+			wantUp: map[string]any{"k": uint64(1)},
 		},
 		// Go-yaml looks up each alias of the merged mapping again at the
 		// merge key.

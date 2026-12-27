@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/aliaslimit"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
@@ -243,14 +242,10 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // It binds each alias to the last anchor of its name before it in doc. An
 // anchor counts from where it starts and again where its content ends. For
 // the aliases after it, the anchor thus wins over an anchor of the same
-// name inside its content.
-//
-// Some anchors sit on the value of a `<<` merge key or on an element of a
-// sequence there. Such an anchor counts for the aliases that other merge
-// keys name. It counts for an alias in a value only when doc does not
-// define another anchor of its name before that alias, as [anchorSet]
-// describes. The anchors inside a mapping that a merge brings in through
-// an alias do not count again at the merge key.
+// name inside its content. An anchor on the value of a `<<` merge key, or
+// on an element of a sequence there, counts as any other anchor does. The
+// anchors inside a mapping that a merge brings in through an alias do not
+// count again at the merge key.
 //
 // The decoder of goccy/go-yaml binds some aliases of reused anchor names
 // otherwise. Into an interface, it binds an alias after an anchor on a
@@ -270,7 +265,7 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // than one that a `<<` merge key names.
 func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 	b := &aliasBinder{
-		anchors:  newAnchorSet(),
+		anchors:  map[string]*ast.AnchorNode{},
 		targets:  map[*ast.AliasNode]*ast.AnchorNode{},
 		inside:   map[*ast.AnchorNode]bool{},
 		enclosed: map[*ast.AliasNode]bool{},
@@ -302,75 +297,21 @@ func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 	return &aliasBinding{targets: b.targets, enclosed: b.enclosed, holders: holders, nodes: nodes}
 }
 
-// anchorSet holds the anchors that the binder has recorded so far, in two
-// maps. The nodes map holds the last anchor of each name. The values map
-// holds the last anchor of each name outside the values of `<<` merge
-// keys. Some anchors sit on the value of a merge key or on an element of a
-// sequence there. Such an anchor goes into the nodes map alone, because it
-// counts for an alias in a value only when no other anchor of its name
-// comes before the alias.
-//
-// An alias in a value refers to the anchor in the values map. When the
-// values map does not hold an anchor of its name, the alias refers to the
-// one in the nodes map. An alias that a merge key names refers to the
-// anchor in the nodes map.
-//
-// Create instances with [newAnchorSet].
-type anchorSet struct {
-	nodes  map[string]*ast.AnchorNode
-	values map[string]*ast.AnchorNode
-}
-
-// newAnchorSet creates a new empty [anchorSet].
-func newAnchorSet() anchorSet {
-	return anchorSet{nodes: map[string]*ast.AnchorNode{}, values: map[string]*ast.AnchorNode{}}
-}
-
-// record records anchor under name in both maps. It skips a nil name.
-func (s anchorSet) record(name *token.Token, anchor *ast.AnchorNode) {
-	if name == nil {
-		return
-	}
-
-	s.nodes[name.Value] = anchor
-	s.values[name.Value] = anchor
-}
-
-// recordMerge records anchor, which sits on the value of a `<<` merge key or
-// on an element of a sequence there, under name in the nodes map. It skips
-// a nil name.
-func (s anchorSet) recordMerge(name *token.Token, anchor *ast.AnchorNode) {
-	if name != nil {
-		s.nodes[name.Value] = anchor
-	}
-}
-
-// valueTarget returns the anchor that an alias in a value refers to when
-// it names name, and whether it refers to any.
-func (s anchorSet) valueTarget(name string) (*ast.AnchorNode, bool) {
-	if target, ok := s.values[name]; ok {
-		return target, true
-	}
-
-	target, ok := s.nodes[name]
-
-	return target, ok
-}
-
 // aliasBinder binds aliases to anchors while [ast.Walk] visits a document
-// in order. The anchors set holds the anchors that the walk has visited so
-// far, and the targets map holds the anchor each visited alias refers to.
-// Walk visits an anchor before its content, so an alias inside that
-// content refers to the anchor around it. The binder records the anchor
-// again after it walks the content. An alias after the content thus refers
-// to that anchor rather than to one of the same name inside it.
+// in order. The anchors map holds the last anchor of each name that the
+// walk has visited so far, and the targets map holds the anchor each
+// visited alias refers to. Walk visits an anchor before its content, so an
+// alias inside that content refers to the anchor around it. The binder
+// records the anchor again after it walks the content. An alias after the
+// content thus refers to that anchor rather than to one of the same name
+// inside it.
 //
 // The inside set holds the anchors whose content the walk is inside. The
 // enclosed set holds each alias that the binder bound to an anchor in the
 // inside set, other than one that a `<<` merge key names. Each alias in
 // the enclosed set lies inside the content of the anchor it refers to.
 type aliasBinder struct {
-	anchors  anchorSet
+	anchors  map[string]*ast.AnchorNode
 	targets  map[*ast.AliasNode]*ast.AnchorNode
 	inside   map[*ast.AnchorNode]bool
 	enclosed map[*ast.AliasNode]bool
@@ -390,25 +331,15 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 
 	switch n := node.(type) {
 	case *ast.AnchorNode:
-		name := astnode.Token(n.Name)
-		b.anchors.record(name, n)
-
-		b.within(n, func() { ast.Walk(b, n.Value) })
-
-		// An anchor counts again where its content ends, over any anchor
-		// of the same name inside it.
-		b.anchors.record(name, n)
+		b.anchor(n, func() { ast.Walk(b, n.Value) })
 
 		return nil
 
 	case *ast.AliasNode:
-		name := astnode.Token(n.Value)
-		if name == nil {
-			return b
-		}
-
-		if target, ok := b.anchors.valueTarget(name.Value); ok {
-			b.bind(n, target)
+		// An alias inside the content of the anchor it refers to is
+		// enclosed.
+		if target, ok := b.bind(n); ok && b.inside[target] {
+			b.enclosed[n] = true
 		}
 
 	case *ast.MappingValueNode:
@@ -425,14 +356,11 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 
 // merge walks node, the value of a `<<` merge key, in the order of the
 // text. It looks through the anchors and tags on node to the content that
-// they hold. It binds an alias there to the anchor of its name in the nodes
-// map of the [anchorSet] of b. With top set, it calls itself without top on
-// each element of a sequence there. It walks any other content with
-// [ast.Walk], so an alias after a mapping of the sequence can refer to an
-// anchor inside that mapping.
-//
-// Merge records each anchor that it looks through in the nodes map, where
-// the anchor starts and again where its content ends.
+// they hold. It binds an alias there as [aliasBinder.Visit] does, but it
+// never adds that alias to the enclosed set. With top set, it calls itself
+// without top on each element of a sequence there. It walks any other
+// content with [ast.Walk], so an alias after a mapping of the sequence can
+// refer to an anchor inside that mapping.
 //
 // Merge does not follow an alias. The walk has already recorded the
 // anchors inside the content of the anchor that the alias refers to, and a
@@ -444,12 +372,7 @@ func (b *aliasBinder) merge(node ast.Node, top bool) {
 
 	switch n := node.(type) {
 	case *ast.AnchorNode:
-		name := astnode.Token(n.Name)
-		b.anchors.recordMerge(name, n)
-
-		b.within(n, func() { b.merge(n.Value, top) })
-
-		b.anchors.recordMerge(name, n)
+		b.anchor(n, func() { b.merge(n.Value, top) })
 
 		return
 
@@ -459,7 +382,7 @@ func (b *aliasBinder) merge(node ast.Node, top bool) {
 		return
 
 	case *ast.AliasNode:
-		b.bindMergeAlias(n)
+		b.bind(n)
 
 		return
 
@@ -476,32 +399,36 @@ func (b *aliasBinder) merge(node ast.Node, top bool) {
 	ast.Walk(b, node)
 }
 
-// bindMergeAlias binds alias, which a `<<` merge key names, to the anchor
-// of its name in the nodes map of the [anchorSet] of b.
-func (b *aliasBinder) bindMergeAlias(alias *ast.AliasNode) {
+// bind binds alias to the last anchor of its name that the walk has
+// visited. It returns that anchor, and reports false when the walk has not
+// visited one or alias does not have a name.
+func (b *aliasBinder) bind(alias *ast.AliasNode) (*ast.AnchorNode, bool) {
 	name := astnode.Token(alias.Value)
 	if name == nil {
-		return
+		return nil, false
 	}
 
-	if target, ok := b.anchors.nodes[name.Value]; ok {
+	target, ok := b.anchors[name.Value]
+	if ok {
 		b.targets[alias] = target
 	}
+
+	return target, ok
 }
 
-// bind binds alias to target. It adds alias to the enclosed set when the
-// walk is inside the content of target.
-func (b *aliasBinder) bind(alias *ast.AliasNode, target *ast.AnchorNode) {
-	b.targets[alias] = target
-
-	if b.inside[target] {
-		b.enclosed[alias] = true
+// anchor records anchor under its name and calls walk, which walks the
+// content of anchor. An anchor counts again where its content ends, so the
+// method then records anchor over any anchor of the same name inside it.
+// It does not record an anchor without a name.
+//
+// The inside set holds anchor during the walk. The method then removes
+// anchor, unless the set held it before.
+func (b *aliasBinder) anchor(anchor *ast.AnchorNode, walk func()) {
+	if name := astnode.Token(anchor.Name); name != nil {
+		b.anchors[name.Value] = anchor
+		defer func() { b.anchors[name.Value] = anchor }()
 	}
-}
 
-// within calls walk, which walks the content of anchor, with anchor in the
-// inside set. It then removes anchor, unless the set held it before.
-func (b *aliasBinder) within(anchor *ast.AnchorNode, walk func()) {
 	if !b.inside[anchor] {
 		b.inside[anchor] = true
 		defer delete(b.inside, anchor)

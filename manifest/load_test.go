@@ -2083,20 +2083,20 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			),
 			matches: []error{manifest.ErrFieldAlias},
 		},
-		"version that a later alias key reads past an anchor on a merge value": {
-			// The anchor on the merge value does not hide the anchor of a
-			// from *x, so *x reads 0x10.
+		"version that a later alias key reads after an anchor on a merge value": {
+			// The anchor on the merge value comes before the anchor of a,
+			// so *x reads 0x10.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
-				"a: &x 0x10", "m:", "  <<: &x {p: 1}", "16: cafe.jacobcolvin.com/v1", "kind: Cafe", "? *x", ": other",
+				"m:", "  <<: &x {p: 1}", "a: &x 0x10", "16: cafe.jacobcolvin.com/v1", "kind: Cafe", "? *x", ": other",
 			)},
 			err: stringtest.JoinLF(
 				"config/cafe.yaml:6:3: $.16: 16 must not come from the key *x",
 				"|-- 4:1: a decode reads *x in place of this 16",
 				"`-- remove one of the two",
 				"",
-				"   2 | m:",
-				"   3 |   <<: &x {p: 1}",
+				"   2 |   <<: &x {p: 1}",
+				"   3 | a: &x 0x10",
 				"   4 | 16: cafe.jacobcolvin.com/v1",
 				"     | ^^ a decode reads *x in place of this 16",
 				"   5 | kind: Cafe",

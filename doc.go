@@ -990,13 +990,12 @@
 // describes. An alias reads the last anchor of its name before it, inside
 // the decoded node or outside it. An anchor counts again where its value
 // ends, so an alias after it reads it rather than an anchor of its name
-// inside its value. An anchor on the value of a `<<` merge key counts for
-// an alias elsewhere only when the document does not define another anchor
-// of its name before the alias. A merge of an alias does not define the
-// anchors inside the merged mapping again. Each alias keeps the anchor that
-// the rule binds it to, wherever a decode reads it. When the document does
-// not define an anchor of that name before the alias, the alias reads one
-// of a reference document.
+// inside its value. An anchor on the value of a `<<` merge key counts as
+// any other anchor does. A merge of an alias does not define the anchors
+// inside the merged mapping again. Each alias keeps the anchor that the
+// rule binds it to, wherever a decode reads it. When the document does not
+// define an anchor of that name before the alias, the alias reads one of a
+// reference document.
 //
 // A decode reads each `<<` merge key in the order of YAML's merge spec. A
 // key of the mapping wins over a key that the merge brings in, before or

@@ -13783,6 +13783,29 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					"m": map[string]any{"a": map[string]any{"p": uint64(1)}, "p": uint64(1)},
 				},
 			},
+			"anchor on a merge value after an earlier anchor of its name": {
+				input: stringtest.LinesLF("a: &m {k: 1}", "b: {<<: &m {k: 2}}", "c: *m"),
+				want: map[string]any{
+					"a": map[string]any{"k": uint64(1)},
+					"b": map[string]any{"k": uint64(2)},
+					"c": map[string]any{"k": uint64(2)},
+				},
+			},
+			"anchor on an element of a merge value after an earlier anchor of its name": {
+				input: stringtest.LinesLF("a: &m {k: 1}", "b: {<<: [&m {k: 2}, {j: *m}]}", "c: *m"),
+				want: map[string]any{
+					"a": map[string]any{"k": uint64(1)},
+					"b": map[string]any{"k": uint64(2), "j": map[string]any{"k": uint64(2)}},
+					"c": map[string]any{"k": uint64(2)},
+				},
+			},
+			"alias inside its own anchor on a merge value after an earlier anchor of its name": {
+				input: stringtest.LinesLF("a: &m {k: 1}", "b: {<<: &m {j: *m}}"),
+				want: map[string]any{
+					"a": map[string]any{"k": uint64(1)},
+					"b": map[string]any{"j": nil},
+				},
+			},
 			"merge source with an alias before an anchor on a later element": {
 				input: stringtest.LinesLF(
 					"y: &y {p: 0}",
@@ -13884,7 +13907,7 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 		assert.Equal(t, outer{D: inner{E: 2, F: 3}}, got)
 	})
 
-	t.Run("typed decode reads the same anchor after a merge of an earlier one", func(t *testing.T) {
+	t.Run("typed decode reads the last anchor of the name after a merge", func(t *testing.T) {
 		t.Parallel()
 
 		type leaf struct {
@@ -13934,6 +13957,20 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 				want: target{
 					A: &base{W: 1},
 					E: merging{V: &base{W: 2, C: &leaf{W: 2}}},
+					D: &base{W: 2},
+				},
+			},
+			"anchor on the merge value": {
+				input: stringtest.LinesLF(
+					"a: &y {w: 1}",
+					"b: *y",
+					"e: {<<: &y {w: 2}}",
+					"d: *y",
+				),
+				want: target{
+					A: &base{W: 1},
+					B: &base{W: 1},
+					E: merging{V: &base{W: 2}},
 					D: &base{W: 2},
 				},
 			},

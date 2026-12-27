@@ -148,7 +148,8 @@ func TestKeys_Key(t *testing.T) {
 			input: "a: &x 1\nb: {*x : 1}\nc: &x 2\n", want: []string{"a", "b", "1", "c"},
 		},
 		"alias after an anchor on a merge value": {
-			input: "a: &x 1\nm:\n  <<: &x {p: 1}\n  ? *x\n  : v\n  q: w\n", want: []string{"a", "m", "p", "1", "q"},
+			input: "a: &x 1\nm:\n  <<: &x {p: 1}\n  ? *x\n  : v\n  q: w\n",
+			want:  []string{"a", "m", "p", "map[p:1]", "q"},
 		},
 		"alias of a sequence whose alias reads an earlier anchor": {
 			input: "a: &a 1\nc: &c [*a, &a 2]\nm:\n  ? *c\n  : v\n  q: w\n",
