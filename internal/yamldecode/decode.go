@@ -4212,23 +4212,29 @@ func isNodeType(typ reflect.Type) bool {
 	return typ.PkgPath() == anchorNodeType.PkgPath() && reflect.PointerTo(typ).Implements(astNodeType)
 }
 
-// refusesMapping returns the error for a value of type typ at node when typ
-// is a go-yaml node type, as isNodeType reports it, and node leads to a
-// mapping. A node type does not name its Go fields in the document, so a
-// read of the entries leaves such a value at its start and drops the
-// mapping. A value that takes a copy of the node, as pointedNode finds it,
-// does not read the entries. refusesMapping returns nil for any other type
-// and node.
-func (d *Decoder) refusesMapping(typ reflect.Type, node ast.Node) error {
+// refusesNode returns the error for a value of type typ at node when typ is
+// a go-yaml node type, as isNodeType reports it. The error names typ as the
+// expected node type. A node type does not name its Go fields in the
+// document, so a read of the entries of a mapping leaves such a value at its
+// start and drops the mapping. Call refusesNode only for a value that does
+// not take a copy of the node, as pointedNode finds it. An alias without an
+// anchor keeps the error of getMapNode. refusesNode returns nil for any
+// other type.
+func (d *Decoder) refusesNode(typ reflect.Type, node ast.Node) error {
 	if !isNodeType(typ) {
 		return nil
 	}
-	want := reflect.New(typ).Interface().(ast.Node)
+	want := reflect.New(typ).Interface().(ast.Node).Type()
 	switch got := d.endOf(node).node.(type) {
 	case *ast.MappingNode, *ast.MappingValueNode:
-		return errors.ErrUnexpectedNodeType(got.Type(), want.Type(), d.valueToken(node))
+		return errors.ErrUnexpectedNodeType(got.Type(), want, d.valueToken(node))
 	}
-	return nil
+	_, err := d.getMapNode(node, false)
+	var unexpected *errors.UnexpectedNodeTypeError
+	if errors.As(err, &unexpected) {
+		unexpected.Expected = want
+	}
+	return err
 }
 
 // readAliasedAnchor reads node, the content of the anchor with the key key
@@ -4584,7 +4590,7 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		dst.Set(n.Elem())
 		return nil
 	}
-	if err := d.refusesMapping(structType, src); err != nil {
+	if err := d.refusesNode(structType, src); err != nil {
 		return err
 	}
 	structFieldMap, err := structFieldMap(structType)

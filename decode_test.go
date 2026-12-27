@@ -58345,20 +58345,24 @@ func checkNodeCopy[T any](t *testing.T, value, want string) {
 }
 
 // checkNodeRefusal checks that a value of type T and a pointer to one both
-// refuse the mapping at value, with an error that names want.
+// refuse value, with an error that reads want.
 func checkNodeRefusal[T any](t *testing.T, value, want string) {
 	t.Helper()
 
 	doc := yamltest.FirstDocument(t, "a: "+value+"\n")
-	msg := "$.a: expected " + want + ", got mapping"
+	at := paths.MustParse("$.a")
 
-	_, err := doc.Decode[map[string]T](t.Context())
-	require.ErrorIs(t, err, niceyaml.ErrDecode)
-	require.ErrorContains(t, err, msg)
+	_, valueErr := doc.Decode[map[string]T](t.Context())
+	_, pointerErr := doc.Decode[map[string]*T](t.Context())
+	_, rootErr := doc.DecodeAt[T](t.Context(), at)
+	_, pointerRootErr := doc.DecodeAt[*T](t.Context(), at)
 
-	_, err = doc.Decode[map[string]*T](t.Context())
-	require.ErrorIs(t, err, niceyaml.ErrDecode)
-	require.ErrorContains(t, err, msg)
+	for _, err := range []error{valueErr, pointerErr, rootErr, pointerRootErr} {
+		require.ErrorIs(t, err, niceyaml.ErrWrongKind, value)
+
+		_, msg, _ := strings.Cut(err.Error(), "$.a: ")
+		assert.Equal(t, want, msg, value)
+	}
 }
 
 func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
@@ -58672,14 +58676,74 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 		t.Parallel()
 
 		for _, value := range []string{"{k: 1}", "!t {k: 1}", "!t {}"} {
-			checkNodeRefusal[ast.SequenceNode](t, value, "sequence")
-			checkNodeRefusal[ast.StringNode](t, value, "string")
-			checkNodeRefusal[ast.NullNode](t, value, "null")
-			checkNodeRefusal[ast.AnchorNode](t, value, "anchor")
-			checkNodeRefusal[ast.MappingValueNode](t, value, "mapping entry")
+			checkNodeRefusal[ast.SequenceNode](t, value, "expected sequence, got mapping")
+			checkNodeRefusal[ast.StringNode](t, value, "expected string, got mapping")
+			checkNodeRefusal[ast.NullNode](t, value, "expected null, got mapping")
+			checkNodeRefusal[ast.AnchorNode](t, value, "expected anchor, got mapping")
+			checkNodeRefusal[ast.MappingValueNode](t, value, "expected mapping entry, got mapping")
 		}
 
-		checkNodeRefusal[ast.TagNode](t, "{k: 1}", "tag")
+		checkNodeRefusal[ast.TagNode](t, "{k: 1}", "expected tag, got mapping")
+	})
+
+	// The error at a scalar or a sequence names the node type too.
+	t.Run("another node type at a scalar or a sequence", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"x", "!t x"} {
+			checkNodeRefusal[ast.SequenceNode](t, value, "expected sequence, got string")
+			checkNodeRefusal[ast.IntegerNode](t, value, "expected integer, got string")
+			checkNodeRefusal[ast.AnchorNode](t, value, "expected anchor, got string")
+			checkNodeRefusal[ast.MappingNode](t, value, "expected mapping, got string")
+			checkNodeRefusal[ast.MappingValueNode](t, value, "expected mapping entry, got string")
+		}
+
+		for _, value := range []string{"[1]", "!t [1]"} {
+			checkNodeRefusal[ast.StringNode](t, value, "expected string, got sequence")
+			checkNodeRefusal[ast.MappingNode](t, value, "expected mapping, got sequence")
+		}
+
+		checkNodeRefusal[ast.SequenceNode](t, "&a !t x", "expected sequence, got string")
+		checkNodeRefusal[ast.SequenceNode](t, "!!str ~", "expected sequence, got string")
+		checkNodeRefusal[ast.TagNode](t, "x", "expected tag, got string")
+		checkNodeRefusal[ast.TagNode](t, "[1]", "expected tag, got sequence")
+
+		// The parser reads the text under a local tag as a string.
+		checkNodeRefusal[ast.NullNode](t, "!t ~", "expected null, got string")
+
+		// A block scalar has a node type of its own.
+		checkNodeRefusal[ast.StringNode](t, "|\n  x", "expected string, got string of another type")
+	})
+
+	t.Run("another node type at an alias", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "b: *a\nc: !t *a\n", yamltest.References("a: &a x\n"))
+
+		for _, path := range []string{"$.b", "$.c"} {
+			_, err := doc.DecodeAt[ast.SequenceNode](t.Context(), paths.MustParse(path))
+			require.ErrorContains(t, err, path+": expected sequence, got string")
+		}
+	})
+
+	t.Run("another node type for a key", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := yamltest.FirstDocument(t, "? [5]\n: 1\n").
+			Decode[map[*ast.AnchorNode]int](t.Context())
+		require.EqualError(t, err, "1:3: expected anchor, got sequence")
+	})
+
+	// The error for an alias without an anchor names the alias.
+	t.Run("alias without an anchor", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"*nope", "!t *nope"} {
+			doc := yamltest.FirstDocument(t, "a: "+value+"\n")
+
+			_, err := doc.Decode[map[string]ast.SequenceNode](t.Context())
+			require.ErrorContains(t, err, `$.a: could not find alias "nope"`, value)
+		}
 	})
 
 	// An [ast.File] is not a node, so it reads a mapping as any struct does.

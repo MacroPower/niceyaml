@@ -74,6 +74,11 @@ func TestClassify(t *testing.T) {
 			want:  "expected mapping entry, got mapping",
 			label: rejection.WrongKind,
 		},
+		"node types of one kind": {
+			err:   &yaml.UnexpectedNodeTypeError{Expected: ast.StringType, Actual: ast.LiteralType},
+			want:  "expected string, got string of another type",
+			label: rejection.WrongKind,
+		},
 		"node that holds no value": {
 			err:   &yaml.UnexpectedNodeTypeError{Expected: ast.StringType, Actual: ast.AnchorType},
 			want:  "expected string, got anchor",

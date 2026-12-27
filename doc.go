@@ -955,10 +955,12 @@
 // exception. At `!!null ~`, an [ast.TagNode] gets the tag, and an
 // [ast.NullNode] keeps its value. A null leaves a value of any other node
 // type as it is. An [ast.AnchorNode] gets the anchor instead of the node
-// under it when that node does not read as a null. A mapping fails the decode
-// of a value of another node type, such as an [ast.SequenceNode], and of a
-// pointer to one. A node type with a [CustomUnmarshaler] gets the value that
-// its function sets instead of a node, and so does a pointer to the type.
+// under it when that node does not read as a null. A node of any other type,
+// such as a string at an [ast.SequenceNode], fails the decode of a value of a
+// node type and of a pointer to one. The error names both kinds, as in
+// "expected sequence, got string". A node type with a [CustomUnmarshaler]
+// gets the value that its function sets instead of a node, and so does a
+// pointer to the type.
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A
@@ -1030,12 +1032,13 @@
 //
 // The kinds that a message names are mapping, sequence, string, integer,
 // float, boolean, null, timestamp, binary for a value under a !!binary
-// tag, and duration for a [time.Duration]. The message for a number
-// outside the range of its type reads "expected integer from 0 to 65535,
-// got 70000". A sequence with more elements than the Go array that it
-// decodes into gets one error, at the first element that does not fit. Its
-// message reads "sequence has 3 items, maximum is 2". A shorter sequence
-// leaves the other elements of the array at zero.
+// tag, and duration for a [time.Duration]. For a target of a go-yaml node
+// type, a message can also name another node, such as a tag or an anchor.
+// The message for a number outside the range of its type reads "expected
+// integer from 0 to 65535, got 70000". A sequence with more elements than
+// the Go array that it decodes into gets one error, at the first element
+// that does not fit. Its message reads "sequence has 3 items, maximum is 2".
+// A shorter sequence leaves the other elements of the array at zero.
 //
 // The rejection of a key, such as an unknown field, carries a path that
 // ends in `~`. The error for a value of the wrong kind matches

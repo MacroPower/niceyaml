@@ -84,18 +84,15 @@ var bytesType = reflect.TypeFor[[]byte]()
 // then hold the same kind of value, as int8 and int do. A message from
 // kinds alone reads "expected integer, got integer", so the message reads
 // "expected integer, got integer of another type" and does not name either
-// type.
+// type. A target of a go-yaml node type can refuse a node of its own kind
+// too, such as an [ast.StringNode] at a block scalar, and that message
+// reads the same way.
 //
 // Any other error keeps the message the decoder gave it and gets [None].
 func Classify(err yaml.Error) (string, Label) {
 	switch e := err.(type) { //nolint:errorlint // The decoder returns these types unwrapped.
 	case *yaml.TypeError:
-		want, got := kindOfType(e.DstType), kindOfType(e.SrcType)
-		if want == got {
-			return fmt.Sprintf("expected %s, got %s of another type", want, got), WrongKind
-		}
-
-		return fmt.Sprintf("expected %s, got %s", want, got), WrongKind
+		return wrongKind(kindOfType(e.DstType), kindOfType(e.SrcType)), WrongKind
 
 	case *yaml.UnexpectedNodeTypeError:
 		want, got := kindOfNode(e.Expected), kindOfNode(e.Actual)
@@ -105,7 +102,7 @@ func Classify(err yaml.Error) (string, Label) {
 			want = kindMappingEntry
 		}
 
-		return fmt.Sprintf("expected %s, got %s", want, got), WrongKind
+		return wrongKind(want, got), WrongKind
 
 	case *yaml.OverflowError:
 		lo, hi, ok := integerRange(e.DstType)
@@ -121,6 +118,16 @@ func Classify(err yaml.Error) (string, Label) {
 	default:
 		return err.GetMessage(), None
 	}
+}
+
+// wrongKind returns the message for a value of the kind got where the target
+// takes the kind want.
+func wrongKind(want, got string) string {
+	if want == got {
+		return fmt.Sprintf("expected %s, got %s of another type", want, got)
+	}
+
+	return fmt.Sprintf("expected %s, got %s", want, got)
 }
 
 // RefusesMapping reports whether err refuses a mapping for its kind. That

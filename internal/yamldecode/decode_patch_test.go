@@ -13205,6 +13205,34 @@ func TestDecodeNodeCopyUnderTag(t *testing.T) {
 		assert.Equal(t, ast.SequenceType, refused.Expected, input)
 	}
 
+	// A value of another node type refuses a scalar and a sequence too, and
+	// so does a pointer to one.
+	for input, actual := range map[string]ast.NodeType{
+		"e: x\n":              ast.StringType,
+		"e: !t x\n":           ast.StringType,
+		"e: !!str ~\n":        ast.StringType,
+		"n: &n 5\ne: *n\n":    ast.IntegerType,
+		"n: &n 5\ne: !t *n\n": ast.IntegerType,
+		"e: [1]\n":            ast.SequenceType,
+		"e: &e !t [1]\n":      ast.SequenceType,
+	} {
+		var other struct {
+			E ast.BoolNode `yaml:"e"`
+		}
+
+		var pointed struct {
+			E *ast.BoolNode `yaml:"e"`
+		}
+
+		for _, target := range []any{&other, &pointed} {
+			var refused *up.UnexpectedNodeTypeError
+
+			require.ErrorAs(t, yaml.Unmarshal([]byte(input), target), &refused, input)
+			assert.Equal(t, actual, refused.Actual, input)
+			assert.Equal(t, ast.BoolType, refused.Expected, input)
+		}
+	}
+
 	// A struct that embeds a node type reads the mapping into its fields.
 	var embedded struct {
 		E struct {
