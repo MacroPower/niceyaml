@@ -4409,6 +4409,18 @@ func TestMarshal_explicitKeyAST(t *testing.T) {
 	assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
 }
 
+// The encoder writes the explicit key as an implicit key, so its tag stands
+// on the line below an empty value of a nested mapping.
+func TestMarshal_taggedExplicitKeyAST(t *testing.T) {
+	t.Parallel()
+
+	node := yamltest.FirstDocument(t, "a:\n  b:\n? !t k\n: 1\n").AST()
+
+	got, err := encoder.Marshal(t.Context(), node)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF("a:", "  b:", "!t k: 1"), string(got))
+}
+
 func TestMarshal_compactMappingKeyAST(t *testing.T) {
 	t.Parallel()
 

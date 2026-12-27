@@ -14590,6 +14590,20 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 				"'a":  map[string]any{"b'": "w"},
 			},
 		},
+		"tagged key below a nested empty value": {
+			// Go-yaml refuses the tag.
+			input: "a:\n  b:\n!t k: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": nil}, "k": uint64(1)},
+		},
+		"tagged key below a nested empty value in an item": {
+			input: "- a:\n    b:\n  !t k: 1\n",
+			want:  []any{map[string]any{"a": map[string]any{"b": nil}, "k": uint64(1)}},
+		},
+		"tagged key below an empty item": {
+			// Go-yaml refuses the tag.
+			input: "a:\n  -\n!!str k: 1\n",
+			want:  map[string]any{"a": []any{nil}, "k": uint64(1)},
+		},
 		"tag that ends the text": {
 			// Go-yaml drops the tag and reads null.
 			input: "b: !!str",

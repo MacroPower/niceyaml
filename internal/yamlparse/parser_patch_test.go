@@ -15048,6 +15048,125 @@ func TestParse_EmptyPropertiesBeforeOuterNode(t *testing.T) {
 	}
 }
 
+func TestParse_TaggedKeyBelowEmptyValue(t *testing.T) {
+	t.Parallel()
+
+	// A tag that starts a key ends an empty value or an empty item, as a
+	// key without a tag does, when it stands left of the column of the key
+	// of the value, or at or left of the column of the "-". The value takes
+	// a null, and the tag belongs to the key of the mapping around it.
+	// Go-yaml refuses the tag. The parse refuses a tag alone on its line
+	// there, a tagged node that is not a key, and a tagged key at a column
+	// where no mapping has a key.
+	tcs := map[string]struct {
+		input string
+		// The text of the file in the parse mode without comments.
+		want string
+		// The error of each parse mode, as "line:column message".
+		err string
+	}{
+		"below a nested key": {
+			input: "a:\n  b:\n!t k: 1\n",
+			want:  "a:\n  b:\n!t k: 1\n",
+		},
+		"string tag below a nested key": {
+			input: "a:\n  b:\n!!str k: 1\n",
+			want:  "a:\n  b:\n!!str k: 1\n",
+		},
+		"tag and anchor below a nested key": {
+			input: "a:\n  b:\n!t &x k: 1\n",
+			want:  "a:\n  b:\n!t &x k: 1\n",
+		},
+		"key without a value below a nested key": {
+			input: "a:\n  b:\n!t k:\n",
+			want:  "a:\n  b:\n!t k:\n",
+		},
+		"key of a block mapping below a nested key": {
+			input: "a:\n  b:\n!t k:\n  c: 1\n",
+			want:  "a:\n  b:\n!t k:\n  c: 1\n",
+		},
+		"below a key two mappings deeper": {
+			input: "a:\n  b:\n    c:\n!t k: 1\n",
+			want:  "a:\n  b:\n    c:\n!t k: 1\n",
+		},
+		"below a nested key and a comment line": {
+			input: "a:\n  b:\n# c\n!t k: 1\n",
+			want:  "a:\n  b:\n!t k: 1\n",
+		},
+		"below a nested explicit key without a colon": {
+			input: "a:\n  ? b\n!t k: 1\n",
+			want:  "a:\n  ? b:\n!t k: 1\n",
+		},
+		"below a nested key in an item": {
+			input: "- a:\n    b:\n  !t k: 1\n",
+			want:  "- a:\n    b:\n  !t k: 1\n",
+		},
+		"below an indented item": {
+			input: "a:\n  -\n!t k: 1\n",
+			want:  "a:\n  - \n!t k: 1\n",
+		},
+		"below an item at the column of its key": {
+			input: "a:\n-\n!t k: 1\n",
+			want:  "a:\n- \n!t k: 1\n",
+		},
+		"below an item and a comment line": {
+			input: "a:\n  -\n# c\n!t k: 1\n",
+			want:  "a:\n  - \n!t k: 1\n",
+		},
+		"tag alone below a nested key": {
+			input: "a:\n  b:\n!t\nk: 1\n",
+			err:   "3:1 tag is not allowed in this context",
+		},
+		"tag alone below an item": {
+			input: "a:\n  -\n!t\nk: 1\n",
+			err:   "3:1 tag is not allowed in this sequence context",
+		},
+		"tagged scalar below a nested key": {
+			input: "a:\n  b:\n!t k\n",
+			err:   "3:1 tag is not allowed in this context",
+		},
+		"tagged scalar below an item": {
+			input: "a:\n  -\n!t k\n",
+			err:   "3:1 tag is not allowed in this sequence context",
+		},
+		"between the columns of two mappings": {
+			input: "a:\n    b:\n  !t k: 1\n",
+			err:   "3:3 value is not allowed in this context",
+		},
+		"below an item at the root": {
+			input: "-\n!t k: 1\n",
+			err:   "2:1 value is not allowed in this context",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, plainErr := yamlparse.ParseBytes([]byte(tc.input), 0)
+			comments, commentsErr := yamlparse.ParseBytes([]byte(tc.input), yamlparse.ParseComments)
+
+			if tc.err != "" {
+				for _, err := range []error{plainErr, commentsErr} {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr)
+
+					pos := syntaxErr.Token.Position
+					assert.Equal(t, tc.err, fmt.Sprintf("%d:%d %s", pos.Line, pos.Column, syntaxErr.Message))
+				}
+
+				return
+			}
+
+			require.NoError(t, plainErr)
+			require.NoError(t, commentsErr)
+			assert.Equal(t, tc.want, plain.String())
+			assert.Equal(t, nodesOf(plain), nodesOf(comments))
+		})
+	}
+}
+
 func TestParse_ExplicitKeyAfterPropertiesOnTheirLine(t *testing.T) {
 	t.Parallel()
 

@@ -345,7 +345,7 @@
  // groupComments returns the comment lines that g holds, as the group of an
  // explicit key and its ":" holds those between them in "? a\n# c\n: b". It
  // returns nil when g does not hold a comment. The comment lines between a
-@@ -2144,10 +2324,12 @@
+@@ -2145,10 +2325,12 @@
  	if ctx.isComment() {
  		tk = ctx.nextNotCommentToken()
  	}
@@ -359,7 +359,23 @@
  		// The key of a pair without a ":" stands in for colonTk, and a tag
  		// or an anchor makes it a group. The null follows the last token.
  		return newNullNode(ctx, ctx.insertNullToken(lastGroupToken(colonTk)))
-@@ -2306,6 +2488,39 @@
+@@ -2246,7 +2428,14 @@
+ 		// &anchor
+ 		return nil, errors.ErrSyntax("anchor is not allowed in this context", tk.RawToken())
+ 	}
+-	if tk.Column() <= keyCol && tk.Type() == token.TagType {
++	// niceyaml: a tag that starts a key left of the column of the key tags
++	// a key of a mapping around the value. The key then takes a null, as it
++	// does above a key without a tag. Go-yaml refuses the tag.
++	//
++	// a:
++	//   b:
++	// !t k: 1 <=
++	if tk.Column() <= keyCol && tk.Type() == token.TagType && !p.isBlockMapToken(ctx, tk) {
+ 		// key: <value does not defined>
+ 		// !!tag
+ 		return nil, errors.ErrSyntax("tag is not allowed in this context", tk.RawToken())
+@@ -2307,6 +2496,39 @@
  		return p.parseEmptyScalarTagNode(ctx, props)
  	}
  
@@ -399,7 +415,7 @@
  	value, err := p.parseToken(ctx, ctx.currentToken())
  	if err != nil {
  		return nil, err
-@@ -2316,6 +2531,54 @@
+@@ -2317,6 +2539,54 @@
  	return value, nil
  }
  
@@ -454,7 +470,7 @@
  // pairKeyInValue returns the token that starts a key in the value of a
  // pair of a flow sequence, or nil. The value starts at the current token,
  // past comments, anchors, and tags without a group. The single pair of a
-@@ -2767,6 +3030,28 @@
+@@ -2768,6 +3038,28 @@
  		}
  		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
  	}
@@ -483,7 +499,7 @@
  	switch p.reservedTag(tagRawTk) {
  	case token.MappingTag, token.SetTag:
  		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
-@@ -2778,6 +3063,14 @@
+@@ -2779,6 +3071,14 @@
  			// in a block mapping.
  			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
  		}
@@ -498,7 +514,7 @@
  		if !p.isBlockMapToken(ctx, tk) {
  			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
  		}
-@@ -2863,6 +3156,14 @@
+@@ -2864,6 +3164,14 @@
  		ctx.goNext()
  		return scalar, nil
  	case token.SequenceTag, token.OrderedMapTag:
@@ -513,7 +529,7 @@
  		if tk.Type() == token.SequenceStartType {
  			return p.parseFlowSequence(ctx.withFlowSequence())
  		}
-@@ -2962,7 +3263,7 @@
+@@ -2963,7 +3271,7 @@
  		} else if p.startsEmptyKey(ctx) {
  			// A single pair with an empty key, as in "[: b]".
  			cm := p.parseHeadComment(ctx)
@@ -522,7 +538,7 @@
  			if err != nil {
  				return nil, err
  			}
-@@ -3028,12 +3329,15 @@
+@@ -3029,12 +3337,15 @@
  	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
  }
  
@@ -544,7 +560,7 @@
  	colonTk := ctx.currentToken()
  	pos := *colonTk.RawToken().Position
  	nullTk := token.New("null", " null", &pos)
-@@ -3055,11 +3359,17 @@
+@@ -3056,11 +3367,17 @@
  
  	ctx = p.withKey(ctx, key)
  	ctx.goNext() // skip mapping value token
@@ -563,7 +579,23 @@
  }
  
  func (p *parser) parseSequence(ctx *context) (*ast.SequenceNode, error) {
-@@ -3252,6 +3562,26 @@
+@@ -3211,7 +3528,14 @@
+ 		// &anchor
+ 		return nil, errors.ErrSyntax("anchor is not allowed in this sequence context", tk.RawToken())
+ 	}
+-	if tk.Column() <= seqCol && tk.Type() == token.TagType {
++	// niceyaml: a tag that starts a key at or left of the column of the "-"
++	// tags a key of a mapping around the sequence. The item then takes a
++	// null, as it does above a key without a tag. Go-yaml refuses the tag.
++	//
++	// a:
++	// -
++	// !t k: 1 <=
++	if tk.Column() <= seqCol && tk.Type() == token.TagType && !p.isBlockMapToken(ctx, tk) {
+ 		// - <value does not defined>
+ 		// !!tag
+ 		return nil, errors.ErrSyntax("tag is not allowed in this sequence context", tk.RawToken())
+@@ -3253,6 +3577,26 @@
  		return p.parseEmptyScalarTagNode(ctx, props)
  	}
  

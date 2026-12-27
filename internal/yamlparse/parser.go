@@ -2548,7 +2548,14 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// &anchor
 		return nil, errors.ErrSyntax("anchor is not allowed in this context", tk.RawToken())
 	}
-	if tk.Column() <= keyCol && tk.Type() == token.TagType {
+	// niceyaml: a tag that starts a key left of the column of the key tags
+	// a key of a mapping around the value. The key then takes a null, as it
+	// does above a key without a tag. Go-yaml refuses the tag.
+	//
+	// a:
+	//   b:
+	// !t k: 1 <=
+	if tk.Column() <= keyCol && tk.Type() == token.TagType && !p.isBlockMapToken(ctx, tk) {
 		// key: <value does not defined>
 		// !!tag
 		return nil, errors.ErrSyntax("tag is not allowed in this context", tk.RawToken())
@@ -3899,7 +3906,14 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 		// &anchor
 		return nil, errors.ErrSyntax("anchor is not allowed in this sequence context", tk.RawToken())
 	}
-	if tk.Column() <= seqCol && tk.Type() == token.TagType {
+	// niceyaml: a tag that starts a key at or left of the column of the "-"
+	// tags a key of a mapping around the sequence. The item then takes a
+	// null, as it does above a key without a tag. Go-yaml refuses the tag.
+	//
+	// a:
+	// -
+	// !t k: 1 <=
+	if tk.Column() <= seqCol && tk.Type() == token.TagType && !p.isBlockMapToken(ctx, tk) {
 		// - <value does not defined>
 		// !!tag
 		return nil, errors.ErrSyntax("tag is not allowed in this sequence context", tk.RawToken())
