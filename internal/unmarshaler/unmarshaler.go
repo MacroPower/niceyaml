@@ -41,6 +41,12 @@ var (
 		reflect.TypeFor[encoding.TextUnmarshaler](),
 	}
 
+	// The elements of [Interfaces] whose method takes a decode function.
+	callbackInterfaces = []reflect.Type{
+		reflect.TypeFor[yaml.InterfaceUnmarshalerContext](),
+		reflect.TypeFor[yaml.InterfaceUnmarshaler](),
+	}
+
 	// TimeType is [time.Time]. The go-yaml decoder parses one from the
 	// value of a scalar itself, ahead of its UnmarshalText method, and
 	// reads a !!timestamp tag as one.
@@ -252,6 +258,21 @@ func (o Options) Whole(t reflect.Type) (int, bool) {
 	default:
 		return -1, false
 	}
+}
+
+// Callback reports whether the decoder decodes a value of type t through an
+// UnmarshalYAML method that takes a decode function, declared on t or on an
+// embedded field. That function decodes from the node of the value, so it
+// reads each alias as the decode of any other value does. Every other
+// unmarshaler gets the text of the value or its node.
+func (o Options) Callback(t reflect.Type) bool {
+	if o.Custom(t) {
+		return false
+	}
+
+	k := slices.IndexFunc(Interfaces, reflect.PointerTo(t).Implements)
+
+	return k >= 0 && slices.Contains(callbackInterfaces, Interfaces[k])
 }
 
 // ReportsOwnError reports whether the decoder can return an error for a

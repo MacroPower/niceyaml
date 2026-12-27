@@ -865,6 +865,89 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				}),
 				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b, port: 3}"),
 			},
+			// A decode function reads the alias, so the inline struct reads
+			// the anchor.
+			"an anchor struct inside a struct with a decode function validates a shared field": {
+				target: new(struct {
+					B any            `yaml:"b"`
+					A anchorCallback `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "1:14: $.b.port: must be positive",
+			},
+			"an anchor struct inside a struct with a decode function and a context validates a shared field": {
+				target: new(struct {
+					B any                   `yaml:"b"`
+					A anchorCallbackContext `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "1:14: $.b.port: must be positive",
+			},
+			"an anchor struct inside a struct with a decode function does not validate without a merge key": {
+				target: new(anchorCallback),
+				input:  "port: 3\n",
+			},
+			"an anchor struct inside a struct with a decode function does not validate a key its anchor leaves out": {
+				target: new(struct {
+					B any            `yaml:"b"`
+					A anchorCallback `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {host: a}", "a: {<<: *b, port: 3}"),
+			},
+			"an anchor struct inside an embedded struct with a decode function validates a shared field": {
+				target: new(struct {
+					B any                    `yaml:"b"`
+					A anchorCallbackEmbedded `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "1:14: $.b.port: must be positive",
+			},
+			"an anchor struct inside an inline struct with a decode function validates a shared field": {
+				target: new(struct {
+					B any `yaml:"b"`
+					A struct {
+						Inner anchorCallback `yaml:",inline"`
+					} `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "1:14: $.b.port: must be positive",
+			},
+			// The elements of a slice that decodes itself do not have to
+			// stand where the document writes them. Here the element
+			// without a merge key stands at the index of the other.
+			"an anchor struct inside a slice that decodes itself does not validate a field it did not read": {
+				target: new(struct {
+					B any            `yaml:"b"`
+					A anchorReversed `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: [{<<: *b}, {port: 3}]"),
+			},
+			// Nor do the elements of a slice that a struct with a decode
+			// function holds.
+			"an anchor struct inside a slice of a struct with a decode function does not validate a field it did not read": {
+				target: new(struct {
+					B any                 `yaml:"b"`
+					A anchorItemsReversed `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {items: [{<<: *b}, {port: 3}]}"),
+			},
+			"an anchor struct inside a map of a struct with a decode function does not validate a field it did not read": {
+				target: new(struct {
+					B any              `yaml:"b"`
+					A anchorMapSwapped `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {items: {x: {<<: *b}, y: {port: 3}}}"),
+			},
+			// The slice around a value that decodes itself does not hide
+			// what the value reads.
+			"an anchor struct with a decode function inside a slice validates a shared field": {
+				target: new(struct {
+					B any              `yaml:"b"`
+					A []anchorCallback `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: [{<<: *b, port: 3}]"),
+				err:   "1:14: $.b.port: must be positive",
+			},
 			"a field below an inline struct that reads an anchor validates": {
 				target: new(struct {
 					B any          `yaml:"b"`
@@ -3825,11 +3908,16 @@ func TestDocument_Decode_SelfValidatorInlineAlias(t *testing.T) {
 			},
 			err: "2:1: $.b.port.q[*]: fallback",
 		},
-		// The document does not say what a value that decodes itself read
-		// from an anchor.
 		"anchor below a value that decodes itself": {
 			target: new(anchorBelowSelf),
 			input:  stringtest.LinesLF("b: &b {port: -1}", "a: {inner: {<<: *b, port: 3}}"),
+			err:    "1:14: $.b.port: must be positive",
+		},
+		// The document does not say what a value that decodes itself from
+		// text read from an anchor.
+		"anchor below a value that decodes itself from text": {
+			target: new(anchorBelowText),
+			input:  stringtest.LinesLF("b: &b {port: 1}", "a: {inner: {<<: *b, port: 3}}"),
 		},
 		"anchor below a value of the anchor that decodes itself": {
 			target: new(anchorBelowService),
@@ -3838,6 +3926,7 @@ func TestDocument_Decode_SelfValidatorInlineAlias(t *testing.T) {
 				"c: &c {inner: {<<: *b, port: 3}}",
 				"a: {<<: *c, inner: 1}",
 			),
+			err: "1:14: $.b.port: must be positive",
 		},
 	}
 
@@ -6204,6 +6293,110 @@ func (a *anchorSelf) UnmarshalYAML(ctx context.Context, b []byte) error {
 
 	//nolint:wrapcheck // The test reads the error as it is.
 	return niceyaml.NewSourceFromString(string(b)).DecodeInto(ctx, (*plain)(a))
+}
+
+// anchorCallback has the fields of [anchorSelf] and decodes itself through a
+// decode function, which reads the alias.
+type anchorCallback struct {
+	Base struct {
+		Port positive `yaml:"port"`
+	} `yaml:",inline,alias"`
+	Port int `yaml:"port"`
+}
+
+func (a *anchorCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain anchorCallback
+
+	return unmarshal((*plain)(a))
+}
+
+// anchorCallbackContext is an [anchorCallback] whose method also takes a
+// context.
+type anchorCallbackContext struct {
+	Base struct {
+		Port positive `yaml:"port"`
+	} `yaml:",inline,alias"`
+	Port int `yaml:"port"`
+}
+
+func (a *anchorCallbackContext) UnmarshalYAML(_ context.Context, unmarshal func(any) error) error {
+	type plain anchorCallbackContext
+
+	return unmarshal((*plain)(a))
+}
+
+// anchorCallbackEmbedded decodes itself through the method of the field that
+// it embeds.
+type anchorCallbackEmbedded struct {
+	anchorCallback
+}
+
+// anchorBelowText decodes itself from its text. Its inner struct decodes
+// itself through a decode function, which reads that text.
+type anchorBelowText struct {
+	Inner anchorCallback `yaml:"inner"`
+}
+
+func (a *anchorBelowText) UnmarshalYAML(ctx context.Context, b []byte) error {
+	type plain anchorBelowText
+
+	//nolint:wrapcheck // The test reads the error as it is.
+	return niceyaml.NewSourceFromString(string(b)).DecodeInto(ctx, (*plain)(a))
+}
+
+// anchorReversed decodes itself through a decode function and reverses its
+// elements.
+type anchorReversed []anchorCallback
+
+func (a *anchorReversed) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain anchorReversed
+
+	err := unmarshal((*plain)(a))
+	slices.Reverse(*a)
+
+	return err
+}
+
+// anchorItem has the fields of [anchorCallback] and does not decode itself.
+type anchorItem struct {
+	Base struct {
+		Port positive `yaml:"port"`
+	} `yaml:",inline,alias"`
+	Port int `yaml:"port"`
+}
+
+// anchorItemsReversed decodes itself through a decode function and reverses
+// the elements of its slice.
+type anchorItemsReversed struct {
+	Items []anchorItem `yaml:"items"`
+}
+
+func (a *anchorItemsReversed) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain anchorItemsReversed
+
+	err := unmarshal((*plain)(a))
+	slices.Reverse(a.Items)
+
+	return err
+}
+
+// anchorMapSwapped decodes itself through a decode function and swaps the
+// entries "x" and "y" of its map.
+type anchorMapSwapped struct {
+	Items map[string]anchorItem `yaml:"items"`
+}
+
+func (a *anchorMapSwapped) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain anchorMapSwapped
+
+	err := unmarshal((*plain)(a))
+	if err != nil {
+		return err
+	}
+
+	a.Items["x"], a.Items["y"] = a.Items["y"], a.Items["x"]
+
+	return nil
 }
 
 // anchorBelowSelf decodes itself through a second type with the same

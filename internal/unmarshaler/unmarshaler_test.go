@@ -1,6 +1,7 @@
 package unmarshaler_test
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -21,6 +22,30 @@ func (*textValue) UnmarshalText([]byte) error { return nil }
 type nodeValue struct{}
 
 func (*nodeValue) UnmarshalYAML(ast.Node) error { return nil }
+
+// callbackValue decodes itself through a decode function.
+type callbackValue struct{}
+
+func (*callbackValue) UnmarshalYAML(func(any) error) error { return nil }
+
+// callbackContextValue decodes itself through a decode function and the
+// context of the decode.
+type callbackContextValue struct{}
+
+func (*callbackContextValue) UnmarshalYAML(context.Context, func(any) error) error { return nil }
+
+// bytesValue decodes itself from its YAML text.
+type bytesValue struct{}
+
+func (*bytesValue) UnmarshalYAML([]byte) error { return nil }
+
+// embedsCallback gets its UnmarshalYAML from the field it embeds. The
+// decoder prefers that method over the UnmarshalText it declares.
+type embedsCallback struct {
+	callbackValue
+}
+
+func (*embedsCallback) UnmarshalText([]byte) error { return nil }
 
 // jsonValue decodes itself from JSON alone.
 type jsonValue struct{}
@@ -232,6 +257,38 @@ func TestOptions_Whole(t *testing.T) {
 			field, whole := tc.opts.Whole(tc.typ)
 			assert.Equal(t, tc.field, field)
 			assert.Equal(t, tc.whole, whole)
+		})
+	}
+}
+
+func TestOptions_Callback(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		typ  reflect.Type
+		opts unmarshaler.Options
+		want bool
+	}{
+		"callback":              {typ: reflect.TypeFor[callbackValue](), want: true},
+		"callback with context": {typ: reflect.TypeFor[callbackContextValue](), want: true},
+		"embedded callback":     {typ: reflect.TypeFor[embedsCallback](), want: true},
+		"bytes":                 {typ: reflect.TypeFor[bytesValue]()},
+		"node":                  {typ: reflect.TypeFor[nodeValue]()},
+		"text":                  {typ: reflect.TypeFor[textValue]()},
+		"plain":                 {typ: reflect.TypeFor[plainValue]()},
+		"syntax node":           {typ: reflect.TypeFor[ast.StringNode]()},
+		"json with option":      {typ: reflect.TypeFor[jsonValue](), opts: unmarshaler.Options{JSON: true}},
+		"custom function ahead of a callback": {
+			typ:  reflect.TypeFor[callbackValue](),
+			opts: unmarshaler.Options{}.With(reflect.TypeFor[callbackValue](), noOption),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, tc.opts.Callback(tc.typ))
 		})
 	}
 }

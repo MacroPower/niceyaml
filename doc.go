@@ -1496,6 +1496,17 @@
 // reports `$.a.<<.x`. So does the error of an anchor in a reference
 // document.
 //
+// The struct that such a field sets can share a key with the struct that
+// holds the field. The value at the shared key validates when the anchor
+// holds that key. Inside a value that decodes itself, the walk can tell
+// what the anchor set only for a struct whose UnmarshalYAML method takes a
+// decode function. The walk presumes that the function filled that struct
+// by the tags of its fields. Any other unmarshaler gets the text or the
+// node of its value, so the value at the shared key does not validate
+// there. It also does not validate below a slice, an array, or a map that
+// decodes itself or lies inside a value that does, because the unmarshaler
+// can store the elements in another order.
+//
 // A struct field that the document leaves out validates too, with the
 // value that the decode left in it, such as its zero value. A field that
 // go-yaml never decodes, such as one tagged `yaml:"-"`, does not validate.

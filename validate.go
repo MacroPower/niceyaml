@@ -343,8 +343,15 @@ type place struct {
 	merges int
 
 	// Whether the document does not say what an inline alias field at or
-	// below the place read. It is set below a value that decodes itself and
-	// below a map entry whose path names the entries of several keys.
+	// below the place read. It is set in these places:
+	//
+	//   - Below a value that decodes itself, unless its unmarshaler takes a
+	//     decode function. Any other unmarshaler can read text that holds
+	//     the content of an anchor in place of its alias.
+	//   - Below a slice, an array, or a map that decodes itself or lies
+	//     inside a value that does. The unmarshaler can store the elements
+	//     in another order, so their paths do not say what they read.
+	//   - Below a map entry whose path names the entries of several keys.
 	opaque bool
 }
 
@@ -596,9 +603,9 @@ func (w *selfWalker) walkValue(v reflect.Value, at place, shadowed map[string]bo
 	if whole {
 		w.enter(v.Kind(), at)
 
-		// An unmarshaler can read text that holds the content of an anchor
-		// in place of its alias.
-		below.opaque = true
+		// A decode function reads each alias of the document. The walk
+		// presumes that it filled v by the tags of the fields of v.
+		below.opaque = at.opaque || !w.cfg.unmarshalers.Callback(v.Type())
 		shadowed = nil
 	}
 
@@ -858,6 +865,11 @@ func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]boo
 			return
 		}
 
+		// An unmarshaler at or around v can store the elements in another
+		// order than the document, so the index or key of an element does
+		// not say what it read.
+		at.opaque = at.opaque || len(w.within) > 0
+
 	default:
 	}
 
@@ -1030,11 +1042,8 @@ func (w *selfWalker) anchorShadows(own map[string]bool, anchor *ast.MappingNode)
 //
 //   - The struct, or an inline struct around it, is itself an inline alias
 //     field that did not read an anchor.
-//   - The struct lies inside a value that decodes itself. An unmarshaler
-//     can read text that holds the content of the anchor in place of the
-//     alias, so the document does not say what the field read.
-//   - The path of the struct names the entries of several map keys, so the
-//     walk cannot find its mapping.
+//   - The document does not say what the field read, as the opaque field of
+//     [place] describes.
 func (w *selfWalker) anchorMapping(at place) *ast.MappingNode {
 	if w.node == nil || at.opaque {
 		return nil
