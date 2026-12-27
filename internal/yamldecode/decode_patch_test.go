@@ -20277,11 +20277,11 @@ func TestUnmarshalerBytesCoreTagFormOfKey(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes a "!!" tag outside the
-	// secondary scalar tags in its verbatim form only on an explicit
-	// scalar key of a block mapping. A key of a flow collection keeps the
-	// "!!" form, and so does a collection key and a key without a node.
-	// Go-yaml refuses the first two under either form. Upstream marks the
-	// rows whose text go-yaml reads as the same value.
+	// secondary scalar tags in its verbatim form only on a scalar key of a
+	// block mapping. A key of a flow collection keeps the "!!" form, and
+	// so does a collection key and a key without a node. Go-yaml refuses
+	// the first two under either form. Upstream marks the rows whose text
+	// go-yaml reads as the same value.
 	tcs := map[string]struct {
 		src      string
 		want     string
@@ -20314,6 +20314,29 @@ func TestUnmarshalerBytesCoreTagFormOfKey(t *testing.T) {
 			src:      "x: &k !!foo a\nv:\n  ? *k\n  : x\n",
 			want:     "? !<tag:yaml.org,2002:foo> a\n: x",
 			upstream: true,
+		},
+		"implicit key": {
+			src:      "v:\n  !!foo a: x\n  b: y\n",
+			want:     "!<tag:yaml.org,2002:foo> a: x\nb: y",
+			upstream: true,
+		},
+		"implicit alias key whose anchor holds the tag": {
+			src:      "x: &k !!foo a\nv:\n  *k : x\n  b: y\n",
+			want:     "!<tag:yaml.org,2002:foo> a: x\nb: y",
+			upstream: true,
+		},
+		"implicit key without a node": {
+			src:      "v:\n  !!foo : x\n  b: y\n",
+			want:     "? !!foo\n: x\nb: y",
+			upstream: true,
+		},
+		"implicit key of a flow mapping": {
+			src:  "v: {!!foo a: x, b: y}\n",
+			want: "{!!foo a: x, b: y}",
+		},
+		"implicit collection key": {
+			src:  "v:\n  !!foo [a]: x\n  b: y\n",
+			want: "!!foo [a]: x\nb: y",
 		},
 	}
 

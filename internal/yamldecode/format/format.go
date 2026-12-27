@@ -551,10 +551,10 @@ type Formatter struct {
 	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
 	// It is nil otherwise.
 	keyPair *ast.MappingValueNode
-	// explicitKeyTags makes tagValue write the verbatim form that
-	// explicitKeyTag returns for a tag, while formatMappingValue writes an
-	// explicit key that explicitScalarKey reports.
-	explicitKeyTags bool
+	// verbatimKeyTags makes tagValue write the verbatim form that
+	// verbatimKeyTag returns for a tag, while the formatter writes a key
+	// that scalarKey reports.
+	verbatimKeyTags bool
 	// bareProps makes origin keep the tabs after a tag, while
 	// formatNullProps writes the properties of a key that bareNullKey
 	// reports.
@@ -1596,13 +1596,13 @@ func (f *Formatter) propOrigin(tk *token.Token) string {
 // token, that is the text that tagText returns, or the value of tk when
 // tagText has none. directiveVerbatim can then replace a "!!" tag in that
 // text with its verbatim form, and coreShorthand can replace a core tag,
-// such as a verbatim core tag, with its shorthand. While explicitKeyTags
-// is set, explicitKeyTag can then replace a "!!" tag with its verbatim
+// such as a verbatim core tag, with its shorthand. While verbatimKeyTags
+// is set, verbatimKeyTag can then replace a "!!" tag with its verbatim
 // form. For any other token, it is the value of tk.
 func (f *Formatter) tagValue(tk *token.Token) string {
 	value := f.tagShorthand(tk)
-	if f.explicitKeyTags && tk.Type == token.TagType {
-		if verbatim, ok := f.explicitKeyTag(value); ok {
+	if f.verbatimKeyTags && tk.Type == token.TagType {
+		if verbatim, ok := f.verbatimKeyTag(value); ok {
 			return verbatim
 		}
 	}
@@ -1610,7 +1610,7 @@ func (f *Formatter) tagValue(tk *token.Token) string {
 }
 
 // tagShorthand returns the value that tagValue returns for tk before
-// explicitKeyTags applies.
+// verbatimKeyTags applies.
 func (f *Formatter) tagShorthand(tk *token.Token) string {
 	if tk.Type != token.TagType {
 		return tk.Value
@@ -2266,9 +2266,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			f.formatCommentGroup(yamlparse.ValueFootComment(n))
 	}
 	// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
-	// tags on a scalar under a `?`, as explicitKeyTag describes. So such a
-	// key writes the tag in its verbatim form.
-	f.explicitKeyTags = f.explicitScalarKey(n)
+	// tags on a scalar key, as verbatimKeyTag describes. So such a key
+	// writes the tag in its verbatim form.
+	f.verbatimKeyTags = f.scalarKey(n)
 	var after []*ast.CommentNode
 	if g := n.Key.GetComment(); g != nil && hasColon(n) && !commentAboveColon(n) {
 		// niceyaml: the parser can give the comment after the colon to the
@@ -2281,7 +2281,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	f.move(after)
 	key := f.formatKey(n, above)
 	f.unmove(after)
-	f.explicitKeyTags = false
+	f.verbatimKeyTags = false
 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
 		g := f.unclaimed(keyComment(n.Key))
 		c := commentText(g)
@@ -2482,10 +2482,11 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 //
 // A plain key goes under a `?`, and the colon starts the next line at
 // the column of the key, as in "? !!str a\n: |\n  x" and
-// "- ? !!str a\n  : |\n    x". A "!!" tag outside the secondary scalar
-// tags takes its verbatim form there, as explicitKeyTag describes. So
-// "!!foo a: |" gives "? !<tag:yaml.org,2002:foo> a\n: |". Go-yaml reads
-// that text as the decoder reads the key, with its tag and its anchor.
+// "- ? !!str a\n  : |\n    x". The text of the key already holds the
+// verbatim form that verbatimKeyTag returns for a "!!" tag outside the
+// secondary scalar tags. So "!!foo a: |" gives
+// "? !<tag:yaml.org,2002:foo> a\n: |". Go-yaml reads that text as the
+// decoder reads the key, with its tag and its anchor.
 //
 // Go-yaml also refuses a quoted key under a `?` before a block scalar, as
 // in "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as
@@ -2530,12 +2531,6 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 		column = c
 	}
 	text := strings.TrimRight(key[start:], " \t")
-	for i, prop := range props {
-		if verbatim, ok := f.explicitKeyTag(prop); ok {
-			props[i] = verbatim
-			text = strings.Join(props, " ") + " " + body
-		}
-	}
 	if quoted {
 		text += " #"
 	}
@@ -2647,21 +2642,21 @@ func keyAfterCollectionTag(n *ast.MappingValueNode) (int, bool) {
 	return first.Position.Column - 1, true
 }
 
-// explicitKeyTag returns the verbatim form of prop, a prop of a plain key
-// that propsKeyBeforeBlockScalar puts under a `?` or a tag of an explicit
-// key that explicitScalarKey reports, when prop is a "!!" tag outside the
-// secondary scalar tags, as in "!<tag:yaml.org,2002:foo>" for "!!foo".
-// niceyaml: go-yaml refuses such a tag before a scalar under a `?` with
-// "mapping value is not allowed in this context", as in "? !!foo a\n: x",
-// and it reads the verbatim form. When the %TAG lines of the text declare
-// the "!!" handle, directiveVerbatim has written the tag already, so the
-// prop keeps its text.
+// verbatimKeyTag returns the verbatim form of prop, a tag of a key that
+// scalarKey reports, when prop is a "!!" tag outside the secondary scalar
+// tags, as in "!<tag:yaml.org,2002:foo>" for "!!foo". niceyaml: go-yaml
+// does not read such a tag together with the scalar after it. So it
+// refuses the tag on an implicit key of a mapping with more than one
+// pair, as in "!!foo a: x\nb: y", and before a scalar under a `?`, as in
+// "? !!foo a\n: x". It reads the verbatim form in both places. When the
+// %TAG lines of the text declare the "!!" handle, directiveVerbatim has
+// written the tag already, so the prop keeps its text.
 //
 // A "!!merge" tag keeps its text too. The decoder reads "? !!merge <<" as
 // a merge key, but go-yaml reads the verbatim form as a "<<" string key
 // that merges nothing. implicitMergeKey writes the key under the "!!"
 // form as an implicit key, which go-yaml reads as a merge.
-func (f *Formatter) explicitKeyTag(prop string) (string, bool) {
+func (f *Formatter) verbatimKeyTag(prop string) (string, bool) {
 	if f.secondaryHandle || !strings.HasPrefix(prop, "!!") {
 		return "", false
 	}
@@ -2673,21 +2668,27 @@ func (f *Formatter) explicitKeyTag(prop string) (string, bool) {
 	return yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:]), true
 }
 
-// explicitScalarKey reports whether n, a pair of a block mapping, has an
-// explicit key whose node is a scalar under its props, as in
+// scalarKey reports whether n, a pair of a block mapping, has a key whose
+// node is a scalar under its props, as in "!!foo a: x" and
 // "? !!foo a\n: x". The key can also be an alias of such a scalar, which
 // the formatter writes in place of the alias. The tags of such a key take
-// the verbatim form that explicitKeyTag returns.
-func (f *Formatter) explicitScalarKey(n *ast.MappingValueNode) bool {
-	if f.flow > 0 || !isExplicitKey(n.Key) {
+// the verbatim form that verbatimKeyTag returns. scalarKey does not report
+// a key without content, as in "!!foo : x", because go-yaml reads the
+// "!!" form that explicitKeyBeforeColon writes for it.
+func (f *Formatter) scalarKey(n *ast.MappingValueNode) bool {
+	if f.flow > 0 {
 		return false
 	}
-	key := nodeUnderProps(n.Key.(*ast.MappingKeyNode).Value)
+	var key ast.Node = n.Key
+	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok {
+		key = explicit.Value
+	}
+	key = nodeUnderProps(key)
 	if alias, ok := key.(*ast.AliasNode); ok && f.anchorNodeMap != nil {
 		key = nodeUnderProps(f.anchorNodeMap[f.aliasKey(alias)])
 	}
 	_, ok := key.(ast.ScalarNode)
-	return ok
+	return ok && !isImplicitNull(key)
 }
 
 // blockScalarValue reports whether value, past its anchors and tags, is a
@@ -2750,8 +2751,8 @@ func (f *Formatter) blockScalarValue(value ast.Node) bool {
 // key and the colon too, and it sets commented for such a key. That
 // comment ends the count, so the key keeps its text and its comment. In
 // each of these layouts, a "!!" tag outside the secondary scalar tags
-// takes the verbatim form that explicitKeyTag returns, as
-// explicitScalarKey describes. So "? !!foo 'a' # c\n: |" gives
+// takes the verbatim form that verbatimKeyTag returns, as scalarKey
+// describes. So "? !!foo 'a' # c\n: |" gives
 // "? !<tag:yaml.org,2002:foo> 'a' # c\n: |".
 func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.StringNode, kept, commented, ok bool) {
 	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) {
@@ -4022,9 +4023,9 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
 		}
 	} else {
-		f.explicitKeyTags = f.explicitScalarKey(n)
+		f.verbatimKeyTags = f.scalarKey(n)
 		text = f.formatKeyText(n.Key)
-		f.explicitKeyTags = false
+		f.verbatimKeyTags = false
 		comment = f.formatCommentGroup(n.Key.GetComment())
 	}
 	colon := explicit.Start.Position.Column

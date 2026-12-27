@@ -45212,6 +45212,168 @@ func TestDocument_Decode_TextOfCoreTagOfExplicitKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfCoreTagOfImplicitKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The text that an unmarshaler gets writes a "!!" tag outside the
+	// secondary scalar tags on an implicit scalar key of a block mapping
+	// in its verbatim form. Go-yaml refuses the "!!" form on such a key
+	// when the mapping holds another pair. Go-yaml and an UnmarshalJSON
+	// method read the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"key before another pair": {
+			input: "v:\n  !!foo k : 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k : 1\nb: 2\n",
+		},
+		"key after another pair": {
+			input: "v:\n  a: 0\n  !!foo k: 1\n",
+			want:  "a: 0\n!<tag:yaml.org,2002:foo> k: 1\n",
+		},
+		"only pair": {
+			input: "v:\n  !!foo k: 1\n",
+			want:  "!<tag:yaml.org,2002:foo> k: 1\n",
+		},
+		"anchor after the tag": {
+			input: "v:\n  !!foo &x k : 1\n  b: 2\n",
+			want:  "&x !<tag:yaml.org,2002:foo> k : 1\nb: 2\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  &x !!foo k: 1\n  b: 2\n",
+			want:  "&x !<tag:yaml.org,2002:foo> k: 1\nb: 2\n",
+		},
+		"quoted key": {
+			input: "v:\n  !!foo 'k': 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> 'k': 1\nb: 2\n",
+		},
+		"empty quoted key": {
+			input: "v:\n  !!foo \"\": 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> \"\": 1\nb: 2\n",
+		},
+		"integer key": {
+			input: "v:\n  !!foo 1: x\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> 1: x\nb: 2\n",
+		},
+		"null key": {
+			input: "v:\n  !!foo null: 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> null: 1\nb: 2\n",
+		},
+		"merge indicator": {
+			input: "v:\n  !!foo <<: 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> \"<<\": 1\nb: 2\n",
+		},
+		"tab after the tag": {
+			input: "v:\n  !!foo\tk: 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k: 1\nb: 2\n",
+		},
+		"escape in the tag": {
+			input: "v:\n  !!f%21o k: 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:f%21o> k: 1\nb: 2\n",
+		},
+		"alias key": {
+			input: "m: &m !!foo k\nv:\n  *m : 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k: 1\nb: 2\n",
+		},
+		"key in an alias": {
+			input: "m: &m\n  !!foo k: 1\n  b: 2\nv:\n  - *m\n",
+			want:  "-\n  !<tag:yaml.org,2002:foo> k: 1\n  b: 2\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - !!foo k: 1\n    b: 2\n  - 3\n",
+			want:  "- !<tag:yaml.org,2002:foo> k: 1\n  b: 2\n- 3\n",
+		},
+		"nested keys": {
+			input: "v:\n  !!foo k:\n    !!bar j: 1\n    c: 3\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k:\n  !<tag:yaml.org,2002:bar> j: 1\n  c: 3\nb: 2\n",
+		},
+		"tagged value": {
+			input: "v:\n  !!foo k: !!foo 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k: !!foo 1\nb: 2\n",
+		},
+		"no value": {
+			input: "v:\n  !!foo k:\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k:\nb: 2\n",
+		},
+		"block sequence at the column of the key": {
+			input: "v:\n  !!foo k:\n  - 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k:\n- 1\nb: 2\n",
+		},
+		"block scalar": {
+			input: "v:\n  !!foo  k: |\n    x\n  b: 2\n",
+			want:  "? !<tag:yaml.org,2002:foo>  k\n: |\n  x\nb: 2\n",
+		},
+		"line comment after the colon": {
+			input: "v:\n  !!foo k: # c\n    1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k: # c\n  1\nb: 2\n",
+		},
+		"verbatim tag": {
+			input: "v:\n  !<tag:yaml.org,2002:foo> k: 1\n  b: 2\n",
+			want:  "!<tag:yaml.org,2002:foo> k: 1\nb: 2\n",
+		},
+		"tag of a %TAG handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  !e!foo k: 1\n  b: 2\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n!<tag:yaml.org,2002:foo> k: 1\nb: 2\n",
+		},
+		"%TAG directive of the secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  !!foo k: 1\n  b: 2\n",
+			want:  "%TAG !! tag:x,2000:\n---\n!<tag:x,2000:foo> k: 1\nb: 2\n",
+		},
+		"int tag": {
+			input: "v:\n  !!int 1: x\n  b: 2\n",
+			want:  "!!int 1: x\nb: 2\n",
+		},
+		"local tag": {
+			input: "v:\n  !t k: 1\n  b: 2\n",
+			want:  "!t k: 1\nb: 2\n",
+		},
+		"merge tag": {
+			input: "v:\n  !!merge <<: {a: 1}\n  b: 2\n",
+			want:  "!!merge <<: {a: 1}\nb: 2\n",
+		},
+		"key without a node": {
+			input: "v:\n  !!foo : 1\n  b: 2\n",
+			want:  "? !!foo\n: 1\nb: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 	t.Parallel()
 
