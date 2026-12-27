@@ -116,13 +116,6 @@ func Classify(err yaml.Error) (string, Label) {
 	}
 }
 
-// ExpectedString returns the message for a string target that rejects a
-// node of type t, worded as [Classify] words a value of the wrong kind,
-// such as "expected string, got sequence".
-func ExpectedString(t ast.NodeType) string {
-	return fmt.Sprintf("expected %s, got %s", kindString, kindOfNode(t))
-}
-
 // kindOfType returns the kind of YAML value that the Go type t holds, for
 // the message of a rejection, and never a Go type name. A nil t is a null,
 // a pointer names what it points to, and an interface is [kindValue]. A

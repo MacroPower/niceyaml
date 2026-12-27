@@ -2976,16 +2976,6 @@ func TestUnmarshalUnmarshalerErrorNode(t *testing.T) {
 			line:  2,
 			col:   5,
 		},
-		"mapping for a text type": {
-			decode: func() error {
-				var v struct{ T failingText }
-
-				return yaml.Unmarshal([]byte("t: {a: 1}\n"), &v)
-			},
-			cause: yaml.ErrTextOnly,
-			line:  1,
-			col:   4,
-		},
 	}
 
 	for name, tc := range tcs {

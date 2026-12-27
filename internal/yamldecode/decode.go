@@ -2420,7 +2420,24 @@ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, sr
 		}
 	}
 
-	return ErrTextOnly
+	// A mapping, a sequence, or a "!!timestamp" does not have a text to
+	// hand to an UnmarshalText method, so the decoder refuses it as it
+	// refuses one for a string. A few tagged aliases do not have a text
+	// either, such as an alias under a tag whose anchor is an alias under
+	// another tag. A string reads such an alias, so the error names the
+	// node and not the kind of its value.
+	typ, ok := d.collectionType(src)
+	if !ok {
+		v, err := d.nodeToValue(ctx, src)
+		if err != nil {
+			return err
+		}
+		if _, ok := v.(time.Time); !ok {
+			return errors.ErrUnexpectedNodeType(src.Type(), ast.StringType, src.GetToken())
+		}
+		typ = reflect.TypeOf(v)
+	}
+	return errors.ErrTypeMismatch(reflect.TypeFor[string](), typ, src.GetToken())
 }
 
 // callbackCalls holds the calls of the callback that the decoder hands an
@@ -2475,12 +2492,6 @@ func (c *callbackCalls) failed(err error) error {
 	}
 	return c.d.unmarshalerError(err, c.src, c.passed...)
 }
-
-// ErrTextOnly is the error of a mapping or a sequence for a type that
-// decodes itself from text alone, through an UnmarshalText method. The
-// decoder does not call the method for such a node. Its message is
-// go-yaml's.
-var ErrTextOnly = errors.New("does not implemented Unmarshaler")
 
 var (
 	astNodeType = reflect.TypeOf((*ast.Node)(nil)).Elem()

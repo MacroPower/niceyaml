@@ -4270,9 +4270,7 @@ func (n *Node) decodeProblem(err error, scope ast.Node) decodeProblem {
 // itself, as a problem at rel, the `@` path on which the decoder read the
 // value. Without such a path, the problem binds at the path of the node of
 // own in the document. The cause keeps the `@` paths that the unmarshaler
-// wrote, from the value. The decoder refuses a mapping or a sequence for a
-// type that decodes itself from text alone, and the problem names the kind
-// of that node, as [textRejection] writes it.
+// wrote, from the value.
 //
 // An unmarshaler can wrap the error that its callback returned for a value
 // inside it, as [innerValue] finds it. When that error carries a location,
@@ -4295,9 +4293,6 @@ func (n *Node) unmarshalerProblem(
 	}
 
 	cause := asDecodeError(own.Err)
-	if errors.Is(own.Err, yamldecode.ErrTextOnly) {
-		cause = textRejection(own.Node)
-	}
 
 	base, node := rel, own.Node
 	if !pathed {
@@ -4696,13 +4691,6 @@ func (n *Node) rejectionLocation(tk *token.Token) []ErrorOption {
 	}
 
 	return []ErrorOption{AtPath(path), AtToken(index.OwnerToken(tk))}
-}
-
-// textRejection returns the rejection of content, a mapping or sequence
-// that the decoder refuses for a text type. It replaces the decoder's
-// error, which names neither the value nor its kind.
-func textRejection(content ast.Node) error {
-	return markDecode(errors.New(rejection.ExpectedString(content.Type())), ErrWrongKind)
 }
 
 // valueError returns err, from [Node.decodeValue], for the outer decode to

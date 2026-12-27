@@ -105,10 +105,3 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
-
-func TestExpectedString(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, "expected string, got sequence", rejection.ExpectedString(ast.SequenceType))
-	assert.Equal(t, "expected string, got mapping", rejection.ExpectedString(ast.MappingValueType))
-}

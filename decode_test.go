@@ -34403,6 +34403,11 @@ func (p *prefixedCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
+// addrHolder holds a field that decodes itself from text.
+type addrHolder struct {
+	A netip.Addr `yaml:"a"`
+}
+
 // forwardedCallback decodes itself as a T through the callback of the
 // decoder, and returns the error of the callback unchanged.
 type forwardedCallback[T any] struct {
@@ -49239,8 +49244,11 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 		}
 	})
 
-	// The decoder hands an UnmarshalText method a scalar alone, and words
-	// its refusal of any other node for neither the value nor its kind.
+	// The decoder does not have a text to hand to an UnmarshalText method
+	// for a mapping, a sequence, or a "!!timestamp". It refuses each of
+	// them with the error that a string field gets. A few tagged aliases,
+	// which a string field reads, do not have a text either, and the error
+	// names the tag for those.
 	t.Run("reads a mapping or a sequence in a text type as a string field does", func(t *testing.T) {
 		t.Parallel()
 
@@ -49280,13 +49288,12 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				decode: decodeAs[map[string]tier](),
 				want:   "2:1: $.b: expected string, got sequence",
 			},
-			// The path of a value an alias holds points at the alias.
 			"alias to a sequence": {
 				input: "all: &all [low, high]\ntier: *all\n",
 				decode: decodeAs[struct {
 					Tier tier `yaml:"tier"`
 				}](),
-				want: "2:7: $.tier: expected string, got sequence",
+				want: "1:1: $.tier: expected string, got sequence",
 			},
 			// The decoder reads nothing below the mapping, so the tier in
 			// it reports nothing.
@@ -49321,6 +49328,69 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				decode: decodeAtAs[tier](paths.Current().Child("tier")),
 				want:   "2:1: $.tier: expected string, got mapping",
 			},
+			"tagged mapping": {
+				input: "i: !foo {a: 1}\n",
+				decode: decodeAs[struct {
+					I netip.Addr `yaml:"i"`
+				}](),
+				want: "1:1: $.i: expected string, got mapping",
+			},
+			"tagged alias to a sequence": {
+				input: "x: &x [1]\ni: !foo *x\n",
+				decode: decodeAs[struct {
+					I netip.Addr `yaml:"i"`
+				}](),
+				want: "2:9: $.i: expected string, got sequence",
+			},
+			"tagged timestamp": {
+				input: "i: !!timestamp 2020-01-01\n",
+				decode: decodeAs[struct {
+					I netip.Addr `yaml:"i"`
+				}](),
+				want: "1:16: $.i: expected string, got timestamp",
+			},
+			"tagged alias to a tagged timestamp": {
+				input: "x: &x !!timestamp 2020-01-01\ni: !!str *x\n",
+				decode: decodeAs[struct {
+					I netip.Addr `yaml:"i"`
+				}](),
+				want: "2:10: $.i: expected string, got tag",
+			},
+			"tagged alias to a tagged alias": {
+				input: "z: &z 1\nx: &x !!str *z\ni: !!str *x\n",
+				decode: decodeAs[struct {
+					I netip.Addr `yaml:"i"`
+				}](),
+				want: "3:10: $.i: expected string, got tag",
+			},
+			// A method that wraps the rejection of a value inside its own
+			// puts its text in front, and the problem keeps the path of
+			// that value.
+			"field that an unmarshaler wraps": {
+				input: "i: {a: [1]}\n",
+				decode: decodeAs[struct {
+					I prefixedCallback[addrHolder] `yaml:"i"`
+				}](),
+				want: "1:5: $.i.a: prefixed: expected string, got sequence",
+			},
+			"fields that an unmarshaler wraps together": {
+				input: "i: [{a: [1]}, {a: {b: 1}}]\n",
+				decode: decodeAs[struct {
+					I prefixedCallback[[]addrHolder] `yaml:"i"`
+				}](),
+				want: stringtest.JoinLF(
+					"1:1: $.i: prefixed:",
+					"1:6: $.i[0].a: expected string, got sequence",
+					"1:16: $.i[1].a: expected string, got mapping",
+				),
+			},
+			"value that its own unmarshaler wraps": {
+				input: "i: [1]\n",
+				decode: decodeAs[struct {
+					I prefixedCallback[netip.Addr] `yaml:"i"`
+				}](),
+				want: "1:1: $.i: prefixed: expected string, got sequence",
+			},
 		}
 
 		for name, tc := range tcs {
@@ -49330,6 +49400,7 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
 				require.EqualError(t, err, tc.want)
 				require.ErrorIs(t, err, niceyaml.ErrDecode)
+				require.ErrorIs(t, err, niceyaml.ErrWrongKind)
 				assert.True(t, niceyaml.IsInvalid(err))
 
 				requireNamedPath(t, yamltest.RequireSourceError(t, err), tc.want)

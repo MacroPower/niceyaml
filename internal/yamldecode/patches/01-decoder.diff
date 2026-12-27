@@ -2169,7 +2169,7 @@
  			}
  			return nil
  		}
-@@ -863,66 +2231,209 @@
+@@ -863,66 +2231,220 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2193,7 +2193,24 @@
  	}
  
 -	return errors.New("does not implemented Unmarshaler")
-+	return ErrTextOnly
++	// A mapping, a sequence, or a "!!timestamp" does not have a text to
++	// hand to an UnmarshalText method, so the decoder refuses it as it
++	// refuses one for a string. A few tagged aliases do not have a text
++	// either, such as an alias under a tag whose anchor is an alias under
++	// another tag. A string reads such an alias, so the error names the
++	// node and not the kind of its value.
++	typ, ok := d.collectionType(src)
++	if !ok {
++		v, err := d.nodeToValue(ctx, src)
++		if err != nil {
++			return err
++		}
++		if _, ok := v.(time.Time); !ok {
++			return errors.ErrUnexpectedNodeType(src.Type(), ast.StringType, src.GetToken())
++		}
++		typ = reflect.TypeOf(v)
++	}
++	return errors.ErrTypeMismatch(reflect.TypeFor[string](), typ, src.GetToken())
 +}
 +
 +// callbackCalls holds the calls of the callback that the decoder hands an
@@ -2249,12 +2266,6 @@
 +	return c.d.unmarshalerError(err, c.src, c.passed...)
  }
  
-+// ErrTextOnly is the error of a mapping or a sequence for a type that
-+// decodes itself from text alone, through an UnmarshalText method. The
-+// decoder does not call the method for such a node. Its message is
-+// go-yaml's.
-+var ErrTextOnly = errors.New("does not implemented Unmarshaler")
-+
  var (
  	astNodeType = reflect.TypeOf((*ast.Node)(nil)).Elem()
  )
@@ -2393,7 +2404,7 @@
  		if err := d.decodeValue(ctx, v, src); err != nil {
  			return err
  		}
-@@ -931,6 +2442,7 @@
+@@ -931,6 +2453,7 @@
  			return err
  		}
  		dst.Set(castedValue)
@@ -2401,7 +2412,7 @@
  	case reflect.Interface:
  		if dst.Type() == astNodeType {
  			dst.Set(reflect.ValueOf(src))
-@@ -965,6 +2477,10 @@
+@@ -965,6 +2488,10 @@
  		if err != nil {
  			return err
  		}
@@ -2412,7 +2423,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if !dst.OverflowInt(vv) {
-@@ -999,6 +2515,10 @@
+@@ -999,6 +2526,10 @@
  		if err != nil {
  			return err
  		}
@@ -2423,7 +2434,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if 0 <= vv && !dst.OverflowUint(uint64(vv)) {
-@@ -1015,174 +2535,1079 @@
+@@ -1015,174 +2546,1079 @@
  				dst.SetUint(uint64(vv))
  				return nil
  			}
@@ -3607,7 +3618,7 @@
  	for v.Type().Kind() == reflect.Ptr {
  		v = v.Elem()
  	}
-@@ -1205,20 +3630,64 @@
+@@ -1205,20 +3641,64 @@
  		}
  		// if declared same key name, set default value
  		fieldValue := v.Field(i)
@@ -3681,7 +3692,7 @@
  }
  
  func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, error) {
-@@ -1236,15 +3705,10 @@
+@@ -1236,15 +3716,10 @@
  	if !ok {
  		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), src.GetToken())
  	}
@@ -3699,7 +3710,7 @@
  }
  
  func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1287,21 +3751,22 @@
+@@ -1287,21 +3762,22 @@
  	return nil
  }
  
@@ -3727,7 +3738,7 @@
  }
  
  func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1331,7 +3796,7 @@
+@@ -1331,7 +3807,7 @@
  		return err
  	}
  	ignoreMergeKey := structFieldMap.hasMergeProperty()
@@ -3736,7 +3747,7 @@
  	if err != nil {
  		return err
  	}
-@@ -1343,8 +3808,8 @@
+@@ -1343,8 +3819,8 @@
  		}
  	}
  
@@ -3747,7 +3758,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1355,15 +3820,15 @@
+@@ -1355,15 +3831,15 @@
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
  			if structField.IsAutoAlias {
@@ -3771,7 +3782,7 @@
  				}
  				continue
  			}
-@@ -1375,12 +3840,32 @@
+@@ -1375,12 +3851,32 @@
  				fieldValue.Set(reflect.Zero(fieldValue.Type()))
  				continue
  			}
@@ -3807,7 +3818,7 @@
  			if d.disallowUnknownField {
  				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
  					return err
-@@ -1388,26 +3873,10 @@
+@@ -1388,26 +3884,10 @@
  			}
  
  			if err != nil {
@@ -3836,7 +3847,7 @@
  			fieldValue.Set(newFieldValue)
  			continue
  		}
-@@ -1422,31 +3891,38 @@
+@@ -1422,31 +3902,38 @@
  			fieldValue.Set(reflect.Zero(fieldValue.Type()))
  			continue
  		}
@@ -3890,7 +3901,7 @@
  			var ok bool
  			for _, prefix := range d.allowedFieldPrefixes {
  				if strings.HasPrefix(key, prefix) {
-@@ -1454,11 +3930,25 @@
+@@ -1454,11 +3941,25 @@
  					break
  				}
  			}
@@ -3917,7 +3928,7 @@
  
  	if d.validator != nil {
  		if err := d.validator.Struct(dst.Interface()); err != nil {
-@@ -1494,6 +3984,15 @@
+@@ -1494,6 +3995,15 @@
  	return nil
  }
  
@@ -3933,7 +3944,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,18 +4044,18 @@
+@@ -1545,18 +4055,18 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -3958,7 +3969,7 @@
  				continue
  			}
  			arrayValue.Index(idx).Set(dstValue)
-@@ -1564,10 +4063,7 @@
+@@ -1564,10 +4074,7 @@
  		idx++
  	}
  	dst.Set(arrayValue)
@@ -3970,7 +3981,7 @@
  }
  
  func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1579,6 +4075,18 @@
+@@ -1579,6 +4086,18 @@
  
  	arrayNode, err := d.getArrayNode(src)
  	if err != nil {
@@ -3989,7 +4000,7 @@
  		return err
  	}
  	if arrayNode == nil {
-@@ -1589,28 +4097,23 @@
+@@ -1589,28 +4108,23 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -4023,7 +4034,7 @@
  }
  
  func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
-@@ -1620,18 +4123,22 @@
+@@ -1620,18 +4134,22 @@
  		return ErrExceededMaxDepth
  	}
  
@@ -4049,7 +4060,7 @@
  			return err
  		}
  		return nil
-@@ -1648,47 +4155,73 @@
+@@ -1648,47 +4166,73 @@
  	return nil
  }
  
@@ -4138,7 +4149,7 @@
  			}
  			continue
  		}
-@@ -1703,94 +4236,152 @@
+@@ -1703,94 +4247,152 @@
  		if err != nil {
  			return err
  		}
@@ -4331,7 +4342,7 @@
  }
  
  func (d *Decoder) fileToReader(file string) (io.Reader, error) {
-@@ -1902,12 +4493,25 @@
+@@ -1902,12 +4504,25 @@
  	if d.allowDuplicateMapKey {
  		opts = append(opts, parser.AllowDuplicateMapKey())
  	}
@@ -4357,7 +4368,7 @@
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -1915,17 +4519,37 @@
+@@ -1915,17 +4530,37 @@
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
@@ -4395,7 +4406,7 @@
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -1951,6 +4575,8 @@
+@@ -1951,6 +4586,8 @@
  func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	d.decodeDepth = 0
  	d.anchorValueMap = make(map[string]reflect.Value)
@@ -4404,7 +4415,7 @@
  	if len(d.parsedFile.Docs) == 0 {
  		// empty document.
  		dst := v.Elem()
-@@ -1968,8 +4594,9 @@
+@@ -1968,8 +4605,9 @@
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
@@ -4415,7 +4426,7 @@
  	}
  	d.streamIndex++
  	return nil
-@@ -1991,6 +4618,7 @@
+@@ -1991,6 +4629,7 @@
  	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -4423,7 +4434,7 @@
  	if d.isInitialized() {
  		if err := d.decode(ctx, rv); err != nil {
  			return err
-@@ -2017,17 +4645,20 @@
+@@ -2017,17 +4656,20 @@
  	if rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
