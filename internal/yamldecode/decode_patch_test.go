@@ -10329,6 +10329,15 @@ func TestUnmarshalInlineFieldUnknownFields(t *testing.T) {
 			want: []string{"$.x~"},
 			err:  true,
 		},
+		"map and key of another kind": {
+			v:   calls(func() []any { return []any{&map[string]int{}} }),
+			src: "n: 1\n3: 1\n",
+		},
+		"two structs and keys of other kinds": {
+			v:    calls(func() []any { return []any{&named{}, &struct{ X int }{}} }),
+			src:  "n: 1\n3: 1\nx: 1\n[a]: 1\n.nan: 1\n",
+			want: []string{"$.3~", "$.(unnamed)~", "$..nan~"},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -11271,9 +11280,10 @@ func TestUnmarshalMergeStructKeyNotString(t *testing.T) {
 		J int `yaml:"j"`
 	}
 
-	// A mapping with a key that does not read as a string does not set any
-	// field of a struct. A merged mapping with such a key does not bring
-	// in any key.
+	// A key that does not read as a string does not set any field of a
+	// struct. The other keys of its mapping set their fields, also when a
+	// merge key brings the mapping in. Go-yaml drops every key of such a
+	// mapping.
 	tcs := map[string]struct {
 		src  string
 		want kj
@@ -11288,10 +11298,35 @@ func TestUnmarshalMergeStructKeyNotString(t *testing.T) {
 		},
 		"later mapping of a merge key": {
 			src:  "{<<: [{j: 2}, {k: 3, 0: 3}]}",
-			want: kj{J: 2},
+			want: kj{K: 3, J: 2},
+		},
+		"earlier mapping of a merge key": {
+			src:  "{<<: [{0: 3, k: 3}, {k: 4, j: 2}]}",
+			want: kj{K: 3, J: 2},
 		},
 		"mapping": {
-			src: "{k: 1, 0: 3}",
+			src:  "{k: 1, 0: 3}",
+			want: kj{K: 1},
+		},
+		"key before the fields": {
+			src:  "{0: 3, k: 1, j: 2}",
+			want: kj{K: 1, J: 2},
+		},
+		"null key": {
+			src:  "{~: 3, k: 1}",
+			want: kj{K: 1},
+		},
+		"collection key": {
+			src:  "{[a]: 3, k: 1}",
+			want: kj{K: 1},
+		},
+		"merged collection key": {
+			src:  "{[a]: 3, <<: {[a]: 4, k: 1}}",
+			want: kj{K: 1},
+		},
+		"infinite and NaN keys": {
+			src:  "{.nan: 3, .inf: 4, k: 1, <<: {.nan: 5}}",
+			want: kj{K: 1},
 		},
 	}
 
@@ -11305,6 +11340,360 @@ func TestUnmarshalMergeStructKeyNotString(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte("m: "+tc.src+"\n"), &got))
 			assert.Equal(t, tc.want, got.M)
+		})
+	}
+}
+
+func TestUnmarshalStructKeyNotStringFieldName(t *testing.T) {
+	t.Parallel()
+
+	// A field reads the string key of its name, and not a key of another
+	// kind with the same text.
+	var got struct {
+		One  string `yaml:"1"`
+		Null string `yaml:"null"`
+		Yes  string `yaml:"true"`
+	}
+
+	src := "1: a\nnull: b\n<<: {\"1\": c, \"null\": d}\ntrue: e\n"
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &got))
+	assert.Equal(t, "c", got.One)
+	assert.Equal(t, "d", got.Null)
+	assert.Empty(t, got.Yes)
+}
+
+func TestUnmarshalStructDuplicateKeyNotString(t *testing.T) {
+	t.Parallel()
+
+	// Two keys of one value are a duplicate key, as in a map. The parser
+	// compares the texts of the keys and does not refuse these.
+	doc := &ast.MappingNode{}
+
+	for _, src := range []string{"1: a\n", "x: 2\n", "0x1: b\n"} {
+		mapping, ok := parseBody(t, src).(*ast.MappingNode)
+		require.True(t, ok)
+
+		doc.Values = append(doc.Values, mapping.Values...)
+	}
+
+	doc.Start = doc.Values[0].Start
+
+	var got struct{ X int }
+
+	err := yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(doc, &got)
+
+	var duplicate *up.DuplicateKeyError
+
+	require.ErrorAs(t, err, &duplicate)
+	assert.Equal(t, `duplicate key "1"`, duplicate.Message)
+}
+
+func TestUnmarshalInlineKeyNotString(t *testing.T) {
+	t.Parallel()
+
+	// An inline map reads each entry of the mapping as the same map does in
+	// a field that is not inline. So two keys that the map reads as one
+	// follow the merge rules, and not the order of the document.
+	tcs := map[string]struct {
+		src     string
+		strings map[string]any
+		anys    map[any]any
+	}{
+		"integer key": {
+			src:     "x: 2\n1: a\n",
+			strings: map[string]any{"x": uint64(2), "1": "a"},
+			anys:    map[any]any{"x": uint64(2), uint64(1): "a"},
+		},
+		"float and boolean keys": {
+			src:     "x: 2\n1.5: a\ntrue: b\n",
+			strings: map[string]any{"x": uint64(2), "1.5": "a", "true": "b"},
+			anys:    map[any]any{"x": uint64(2), 1.5: "a", true: "b"},
+		},
+		"string key before a merged integer key": {
+			src:     "\"1\": b\nx: 2\n<<: {1: a}\n",
+			strings: map[string]any{"x": uint64(2), "1": "b"},
+			anys:    map[any]any{"x": uint64(2), "1": "b", uint64(1): "a"},
+		},
+		"string key after a merged integer key": {
+			src:     "<<: {1: a}\nx: 2\n\"1\": b\n",
+			strings: map[string]any{"x": uint64(2), "1": "b"},
+			anys:    map[any]any{"x": uint64(2), "1": "b", uint64(1): "a"},
+		},
+		"keys of two merged mappings": {
+			src:     "x: 2\n<<: [{1: a}, {\"1\": b}]\n",
+			strings: map[string]any{"x": uint64(2), "1": "a"},
+			anys:    map[any]any{"x": uint64(2), uint64(1): "a", "1": "b"},
+		},
+		"key of a merge inside a merge": {
+			src:     "x: 2\n<<: {<<: {\"1\": b}, 1: a}\n",
+			strings: map[string]any{"x": uint64(2), "1": "a"},
+			anys:    map[any]any{"x": uint64(2), uint64(1): "a", "1": "b"},
+		},
+		"merged mappings in the reverse order of the document": {
+			src: "x: {<<: &b {1: b, k: 1}}\ny: &a {\"1\": a}\n<<: [*a, *b]\n",
+			strings: map[string]any{
+				"x": map[string]any{"1": "b", "k": uint64(1)},
+				"y": map[string]any{"1": "a"},
+				"1": "a",
+				"k": uint64(1),
+			},
+			anys: map[any]any{
+				"x":       map[string]any{"1": "b", "k": uint64(1)},
+				"y":       map[string]any{"1": "a"},
+				"1":       "a",
+				uint64(1): "b",
+				"k":       uint64(1),
+			},
+		},
+	}
+
+	type inline[T any] struct {
+		V T `yaml:",inline"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			strict := yaml.DisallowUnknownField()
+
+			var alone map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &alone))
+			require.Equal(t, tc.strings, alone)
+
+			var typed inline[map[string]any]
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &typed, strict))
+			assert.Equal(t, tc.strings, typed.V)
+
+			var nested inline[inline[map[string]any]]
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &nested, strict))
+			assert.Equal(t, tc.strings, nested.V.V)
+
+			var value inline[any]
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &value, strict))
+			assert.Equal(t, tc.strings, value.V)
+
+			var ordered inline[any]
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &ordered, strict, yaml.UseOrderedMap()))
+
+			items, ok := ordered.V.(yaml.MapSlice)
+			require.True(t, ok)
+			assert.Len(t, items, len(tc.strings))
+
+			for _, item := range items {
+				assert.Contains(t, tc.strings, item.Key)
+			}
+
+			assert.Equal(t, tc.strings["1"], items.ToMap()["1"])
+
+			var anys inline[map[any]any]
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &anys, strict))
+			assert.Equal(t, tc.anys, anys.V)
+
+			var slice inline[yaml.MapSlice]
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &slice, strict))
+			assert.Equal(t, tc.anys, slice.V.ToMap())
+		})
+	}
+
+	t.Run("collection keys", func(t *testing.T) {
+		t.Parallel()
+
+		// A MapSlice takes each key that a Go map cannot hold.
+		var got inline[yaml.MapSlice]
+
+		src := "[a]: 1\nx: 2\n<<: {[a]: 3}\n"
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.DisallowUnknownField()))
+		assert.Equal(t, yaml.MapSlice{
+			{Key: []any{"a"}, Value: uint64(1)},
+			{Key: "x", Value: uint64(2)},
+			{Key: []any{"a"}, Value: uint64(3)},
+		}, got.V)
+
+		var refused inline[map[any]any]
+
+		err := yaml.Unmarshal([]byte(src), &refused)
+		require.ErrorContains(t, err, "cannot use a key of type []interface {}")
+	})
+
+	t.Run("equal timestamp keys of a zone", func(t *testing.T) {
+		t.Parallel()
+
+		// The key of the mapping wins over the merged one, as in a MapSlice
+		// that is not inline.
+		var (
+			got   inline[yaml.MapSlice]
+			alone yaml.MapSlice
+		)
+
+		src := "<<: {!!timestamp \"2020-01-01T00:00:00+02:00\": 1}\n" +
+			"!!timestamp \"2020-01-01T00:00:00+02:00\": 2\nx: 3\n"
+
+		require.NoError(t, yaml.Unmarshal([]byte(src), &alone))
+		require.Len(t, alone, 2)
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, yaml.DisallowUnknownField()))
+		assert.Equal(t, alone, got.V)
+		assert.Equal(t, uint64(2), got.V[0].Value)
+	})
+}
+
+func TestDisallowUnknownFieldKeyNotString(t *testing.T) {
+	t.Parallel()
+
+	type inlineStruct struct {
+		In struct{ X int } `yaml:",inline"`
+	}
+
+	type inlineAnchor struct {
+		In struct{ X int } `yaml:",inline,alias"`
+	}
+
+	type nestedAnchor struct {
+		P any
+		R struct {
+			In inlineAnchor `yaml:",inline"`
+		}
+	}
+
+	// Each case gives the place, the path, and the message of each error.
+	tcs := map[string]struct {
+		v    any
+		src  string
+		want []string
+	}{
+		"integer key": {
+			v:    &struct{ X int }{},
+			src:  "x: 2\n1: a\n",
+			want: []string{`2:1 $.1~ unknown field "1"`},
+		},
+		"scalar keys of other kinds": {
+			v:   &struct{ X int }{},
+			src: "0x1F: a\n~: b\nx: 2\n.nan: c\n!!binary aGk=: d\n",
+			want: []string{
+				`1:1 $.0x1F~ unknown field "0x1F"`,
+				`2:1 $.~~ unknown field "~"`,
+				`4:1 $..nan~ unknown field ".nan"`,
+				`5:1 $.aGk=~ unknown field "aGk="`,
+			},
+		},
+		"collection keys": {
+			v:   &struct{ X int }{},
+			src: "x: 2\n? [1, 2]\n: a\n? {b: c}\n: d\n",
+			want: []string{
+				`2:3 $.(unnamed)~ unknown field "[1 2]"`,
+				`4:3 $.(unnamed)~ unknown field "map[b:c]"`,
+			},
+		},
+		"merged mapping": {
+			v:   &struct{ X int }{},
+			src: "x: 2\n<<: {1: a, y: b}\n",
+			want: []string{
+				`2:6 $.1~ unknown field "1"`,
+				`2:12 $.y~ unknown field "y"`,
+			},
+		},
+		"beside an inline struct": {
+			v:    &inlineStruct{},
+			src:  "x: 2\n1: a\n[b]: c\n",
+			want: []string{`2:1 $.1~ unknown field "1"`, `3:1 $.(unnamed)~ unknown field "[b]"`},
+		},
+		"timestamp keys beside an inline struct": {
+			v: &inlineStruct{},
+			src: "x: 1\n!!timestamp 2020-01-01T00:00:00+05:30: a\n" +
+				"!!timestamp 2020-01-01T00:00:00+02:00: b\n!!timestamp 2020-01-01T00:00:00Z: c\n",
+			want: []string{
+				`2:1 $.2020-01-01T00:00:00+05:30~ unknown field "2020-01-01T00:00:00+05:30"`,
+				`3:1 $.2020-01-01T00:00:00+02:00~ unknown field "2020-01-01T00:00:00+02:00"`,
+				`4:1 $.2020-01-01T00:00:00Z~ unknown field "2020-01-01T00:00:00Z"`,
+			},
+		},
+		"merged timestamp key beside an inline struct": {
+			v:   &inlineStruct{},
+			src: "x: 1\n<<: {!!timestamp \"2020-01-01T00:00:00+05:30\": a}\n",
+			want: []string{
+				`2:6 $.2020-01-01T00:00:00+05:30~ unknown field "2020-01-01T00:00:00+05:30"`,
+			},
+		},
+		"beside an inline struct that reads an anchor": {
+			v: &struct {
+				B any
+				A inlineAnchor
+			}{},
+			src: "b: &b {x: 2, [c]: d, 3: e}\na: {<<: *b, 1: a, [c]: f}\n",
+			want: []string{
+				`1:14 $.a.(merge).(unnamed)~ unknown field "[c]"`,
+				`1:22 $.a.(merge).3~ unknown field "3"`,
+				`2:13 $.a.1~ unknown field "1"`,
+				`2:19 $.a.(unnamed)~ unknown field "[c]"`,
+			},
+		},
+		"nested inline struct that reads an anchor with an equal collection key": {
+			v:   &nestedAnchor{},
+			src: "p: &a\n  [a]: 1\nr:\n  [a]: 2\n  <<: *a\n",
+			want: []string{
+				`2:3 $.r.(merge).(unnamed)~ unknown field "[a]"`,
+				`4:3 $.r.(unnamed)~ unknown field "[a]"`,
+			},
+		},
+		"nested inline struct that reads an anchor with an equal NaN key": {
+			v:   &nestedAnchor{},
+			src: "p: &a\n  .nan: 1\nr:\n  .nan: 2\n  <<: *a\n",
+			want: []string{
+				`2:3 $.r.(merge)..nan~ unknown field ".nan"`,
+				`4:3 $.r..nan~ unknown field ".nan"`,
+			},
+		},
+		"collection key that two merged mappings bring in": {
+			v: &struct {
+				P any
+				R struct{ X int }
+			}{},
+			src:  "p: &a {[a]: 1, x: 2}\nr: {<<: [*a, {<<: *a}]}\n",
+			want: []string{`1:8 $.r.(unnamed)~ unknown field "[a]"`},
+		},
+		"alias inside its own anchor": {
+			v:    &struct{ X int }{},
+			src:  "&a {*a : b, x: 1}\n",
+			want: []string{`1:5 $.(unnamed)~ unknown field "null"`},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got []string
+
+			err := yaml.UnmarshalWithOptions([]byte(tc.src), tc.v, yaml.ReportUnknownField(func(err error) {
+				var unknown *up.UnknownFieldError
+
+				if assert.ErrorAs(t, err, &unknown) {
+					got = append(got, fmt.Sprintf("%s %s %s", errorAt(t, err), pathOf(err), unknown.Message))
+				}
+			}), yaml.CollectErrors())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+
+			err = yaml.UnmarshalWithOptions([]byte(tc.src), tc.v, yaml.DisallowUnknownField())
+			require.ErrorAs(t, err, new(*up.UnknownFieldError))
+
+			// An empty prefix accepts every key.
+			err = yaml.UnmarshalWithOptions(
+				[]byte(tc.src),
+				tc.v,
+				yaml.DisallowUnknownField(),
+				yaml.AllowFieldPrefixes(""),
+			)
+			require.NoError(t, err)
 		})
 	}
 }

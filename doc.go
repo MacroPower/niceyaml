@@ -965,6 +965,11 @@
 // node of that reference document, which the resolver of the document does
 // not know.
 //
+// A struct field reads the string key of its name. A key of another kind,
+// such as an integer, a boolean, or a null, does not set any field, also one
+// whose name is the text of the key. [WithUnknownFields] sets whether the
+// decode reports such a key.
+//
 // A struct field tagged `yaml:",inline"` reads the mapping of the struct
 // that holds it. When the type of the field decodes itself from text, its
 // unmarshaler gets the text of that whole mapping, including the keys that

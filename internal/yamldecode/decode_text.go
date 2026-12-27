@@ -53,9 +53,9 @@ func DecodeText(ctx context.Context, read func(opts ...DecodeOption) error) erro
 		return read()
 	}
 
-	var unread map[string]ast.Node
+	var unread map[any]ast.Node
 
-	leave := func(keys map[string]ast.Node) { unread = keys }
+	leave := func(keys map[any]ast.Node) { unread = keys }
 
 	err := read(leaveRootKeys(leave, calls.warns))
 	calls.count(err, nil, unread)
@@ -67,7 +67,7 @@ func DecodeText(ctx context.Context, read func(opts ...DecodeOption) error) erro
 // mapping at that node and hand those keys to leave, as leaveUnread records
 // them. The decoder still rejects the unknown fields below that mapping, or
 // drops them when drop is set.
-func leaveRootKeys(leave func(map[string]ast.Node), drop bool) DecodeOption {
+func leaveRootKeys(leave func(map[any]ast.Node), drop bool) DecodeOption {
 	return func(d *Decoder) error {
 		d.rootUnread = leave
 

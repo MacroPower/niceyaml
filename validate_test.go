@@ -735,16 +735,23 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				}),
 				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: [*b], port: 3}"),
 			},
-			// The decoder reads no field from a mapping with a key that is
-			// not a string.
-			"an inline struct does not validate a shared field of an anchor with an integer key": {
+			// A key that is not a string does not hide the other keys of its
+			// mapping.
+			"an inline struct validates a shared field of an anchor with an integer key": {
 				target: new(struct {
 					B any         `yaml:"b"`
 					A anchorValue `yaml:"a"`
 				}),
-				input: stringtest.LinesLF("b: &b {port: 1, 8: x}", "a: {<<: *b, port: 3}"),
+				input: stringtest.LinesLF("b: &b {8: x, port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "1:20: $.b.port: must be positive",
 			},
-			// The decoder drops only the merged mapping that holds such a key.
+			"an inline struct does not validate a shared field that an anchor with an integer key leaves out": {
+				target: new(struct {
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {8: x}", "a: {<<: *b, port: 3}"),
+			},
 			"an inline struct validates a shared field of an anchor that merges an integer key": {
 				target: new(struct {
 					C any         `yaml:"c"`
@@ -754,13 +761,14 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				input: stringtest.LinesLF("c: &c {8: x}", "b: &b {<<: *c, port: -1}", "a: {<<: *b}"),
 				err:   "2:22: $.a.port: must be positive",
 			},
-			"an inline struct does not validate a shared field merged beside an integer key": {
+			"an inline struct validates a shared field merged beside an integer key": {
 				target: new(struct {
 					C any         `yaml:"c"`
 					B any         `yaml:"b"`
 					A anchorValue `yaml:"a"`
 				}),
-				input: stringtest.LinesLF("c: &c {8: x, port: 1}", "b: &b {<<: *c}", "a: {<<: *b, port: 3}"),
+				input: stringtest.LinesLF("c: &c {8: x, port: -1}", "b: &b {<<: *c}", "a: {<<: *b, port: 3}"),
+				err:   "1:20: $.c.port: must be positive",
 			},
 			"an inline struct validates a shared field that its anchor merges": {
 				target: new(struct {

@@ -1866,7 +1866,7 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			// the key 16, but the entry 16 of the mapping wins over it.
 			opts: sixteenOptions(),
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
-				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "b: &b {0x10: a}", "<<: *b", "seats: 9",
+				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "<<: [&b {0x10: a}, *b]", "seats: 9",
 			)},
 			want: []string{`Cafe "" cafe.jacobcolvin.com/v1 up-to-date=true`},
 		},
@@ -1920,6 +1920,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			),
 		},
 		"version before a merge key whose reference document holds other keys": {
+			// The entry 16 of the mapping gives the version, and the
+			// strict decode then finds the key 0x11, which no field reads.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -1929,7 +1931,15 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			files: map[string]string{"cafe.yaml": stringtest.LinesLF(
 				"16: cafe.jacobcolvin.com/v1", "kind: Cafe", "<<: *b", "seats: 9",
 			)},
-			want: []string{`Cafe "" cafe.jacobcolvin.com/v1 up-to-date=true`},
+			err: stringtest.JoinLF(
+				`config/cafe.yaml:3:5: $.0x11~: unknown field "0x11"`,
+				"",
+				"   1 | 16: cafe.jacobcolvin.com/v1",
+				"   2 | kind: Cafe",
+				"   3 | <<: *b",
+				"     |     ^",
+				"   4 | seats: 9",
+			),
 		},
 		"no version and a merge key whose reference document holds it under another key text": {
 			// The decode reads the 0x10 of the reference document as the

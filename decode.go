@@ -612,9 +612,15 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 //     value that the decode function of a [CustomUnmarshaler] decodes, as
 //     [WithAllowedFields] describes.
 //   - A key below a field of an interface type.
-//   - A key in a mapping that holds a key that the decoder does not read
-//     as a string.
 //   - A key in a mapping whose `<<` merge key the decoder refuses.
+//
+// A field reads only a key that reads as a string. A key of another kind,
+// such as an integer, a boolean, or a null, is thus an unknown field, even
+// where a field has the text of the key as its name. The other keys of the
+// mapping set their fields as they do without such a key. An entry of the
+// mapping does not replace a merged entry with an equal key when the keys
+// are collections, binary data, NaNs, or `!!timestamp` values with a zone
+// offset. Both modes then report both entries.
 //
 // A map that a struct holds inline takes every key of the mapping,
 // including the keys that other fields of the struct read. The struct thus

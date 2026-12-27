@@ -21,12 +21,14 @@
 // niceyaml builds on. The decoder reads a text as the parser copy reads
 // it, and the patch tests of internal/yamlparse pin those readings. It
 // reads aliases, tags, and `<<` merge keys as YAML does where go-yaml
-// loops, panics, or misreads them. The text that it hands an unmarshaler
-// reads as the value of its node, with the comments of the document. The
-// text leaves out the comment lines below the header of a block scalar
-// without content when that scalar is the whole node of the text or of an
-// alias in it. The diffs also add the options and error types of this
-// package. The tests in decode_patch_test.go pin each case.
+// loops, panics, or misreads them. A struct reads the string keys of a
+// mapping that also holds a key of another kind, where go-yaml reads none
+// of the keys. The text that the decoder hands an unmarshaler reads as the
+// value of its node, with the comments of the document. The text leaves
+// out the comment lines below the header of a block scalar without content
+// when that scalar is the whole node of the text or of an alias in it. The
+// diffs also add the options and error types of this package. The tests in
+// decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. They also hold [DecodeText],

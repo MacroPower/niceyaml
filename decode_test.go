@@ -29784,8 +29784,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				`4:1: $.ppp~: unknown field "ppp"`,
 			),
 		},
-		// The decoder decodes no field from a mapping with a key it does
-		// not read as a string, and rejects none of its keys.
+		// A key that does not read as a string is an unknown field, and the
+		// decoder rejects each other unknown key of its mapping too.
 		"mapping with a key that is no string": {
 			decode: decodeAs[struct {
 				A strictInner `yaml:"a"`
@@ -29802,11 +29802,10 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 			want: stringtest.JoinLF(
 				`2:3: $.a.zzz~: unknown field "zzz"`,
 				`3:3: $.a.yyy~: unknown field "yyy"`,
+				`5:3: $.b.1~: unknown field "1"`,
+				`6:3: $.b.www~: unknown field "www"`,
 			),
 		},
-		// The decoder does not take any key from such a mapping that a
-		// merge key brings in either. So it rejects the keys of the struct
-		// itself and neither www nor the key under in.
 		"merged mapping with a key that is no string": {
 			decode: decodeAs[struct {
 				V struct {
@@ -29822,9 +29821,48 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				"  zzz: 3",
 			),
 			want: stringtest.JoinLF(
+				`2:8: $.v.1~: unknown field "1"`,
+				`2:19: $.v.in.qqq~: unknown field "qqq"`,
+				`2:28: $.v.www~: unknown field "www"`,
 				`4:3: $.v.yyy~: unknown field "yyy"`,
 				`5:3: $.v.zzz~: unknown field "zzz"`,
 			),
+		},
+		// No path spells a collection key, so its error has no path.
+		"collection key": {
+			decode: decodeAs[strictInner](strict),
+			input:  "a: 1\n? [1, 2]\n: x\n",
+			want:   `2:3: unknown field "[1 2]"`,
+		},
+		// The alias reads as a null, and no path spells its key.
+		"alias key inside its own anchor": {
+			decode: decodeAs[struct{ X int }](strict),
+			input:  "&a {*a : b, x: 1}\n",
+			want:   `1:5: unknown field "null"`,
+		},
+		// The allowed path admits the key of the anchor and not the equal
+		// key of r itself.
+		"allowed binary key of an anchor that a nested inline struct reads": {
+			decode: decodeAs[struct {
+				P any
+				R struct {
+					V struct {
+						In strictInner `yaml:",inline,alias"`
+					} `yaml:",inline"`
+				}
+			}](strict, niceyaml.WithAllowedFields(paths.MustParse("$.p.*"))),
+			input: "p: &a\n  !!binary aGk=: 1\nr:\n  !!binary aGk=: 2\n  <<: *a\n",
+			want:  `4:12: $.r.aGk=~: unknown field "aGk="`,
+		},
+		"allowed key that is no string": {
+			decode: decodeAs[strictInner](strict, niceyaml.WithAllowedFields(paths.MustParse("$.1"))),
+			input:  "a: 1\n1: x\n2: x\n",
+			want:   `3:1: $.2~: unknown field "2"`,
+		},
+		"allowed prefix of a key that is no string": {
+			decode: decodeAs[strictInner](strict, niceyaml.WithAllowedFieldPrefixes("1")),
+			input:  "a: 1\n10: x\n2: x\n",
+			want:   `3:1: $.2~: unknown field "2"`,
 		},
 		// The paths read from the root of the document.
 		"scoped decode": {
@@ -30172,6 +30210,26 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 		})
 	}
 
+	// The two references hold keys at one offset. The decoder rejects each
+	// entry once, although two mappings of the merge bring in that of a.
+	t.Run("equal collection keys of two references", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "r:\n  <<: [*a, *b, {<<: *a}]\n", niceyaml.WithReferences(
+			niceyaml.NewSourceFromString("a: &a\n  [k]: 1\n"),
+			niceyaml.NewSourceFromString("b: &b\n  [k]: 2\n"),
+		))
+
+		_, err := doc.Decode[struct {
+			R struct{ X int } `yaml:"r"`
+		}](t.Context(), strict)
+		require.EqualError(t, err, stringtest.JoinLF(
+			"2 unknown fields",
+			`2:8: $.r.<<[0]: unknown field "[k]"`,
+			`2:12: $.r.<<[1]: unknown field "[k]"`,
+		))
+	})
+
 	// The error of the callback holds the unknown fields of a field that is
 	// not inline, so an unmarshaler that wraps it keeps them. A warning
 	// comes only from a call whose error comes back unchanged.
@@ -30268,6 +30326,12 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				input:  "n: 1\nzzz: 3\nm: 2\n",
 				want:   `2:1: $.zzz~: unknown field "zzz"`,
 				warned: `2:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"key that is no string": {
+				fn:     byFields,
+				input:  "n: 1\n3: 3\nm: 2\n",
+				want:   `2:1: $.3~: unknown field "3"`,
+				warned: `2:1: warning: $.3~: unknown field "3"`,
 			},
 			"keys of a merge key": {
 				fn:     byFields,
@@ -31046,39 +31110,38 @@ func TestDocument_Decode_UnknownFields_KeyKinds(t *testing.T) {
 
 	strict := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
 
-	// The decoder reads the keys of a struct as strings. It decodes
-	// nothing from a mapping that holds a key of another kind, and rejects
-	// none of its keys, so www reports only beside a key that reads as a
-	// string.
+	// The decoder reads the keys of a struct as strings. A key of another
+	// kind is an unknown field, and it does not hide www beside it. Each
+	// name is the one that the error gives for the key.
 	tcs := map[string]struct {
 		key  string
-		want bool
+		name string
 	}{
-		"plain string":          {key: "k: x", want: true},
-		"double quoted":         {key: `"k": x`, want: true},
-		"single quoted":         {key: "'k': x", want: true},
-		"anchored string":       {key: "&anc k: x", want: true},
-		"explicit string":       {key: "? k\n  : x", want: true},
-		"string tag on an int":  {key: "!!str 1: x", want: true},
-		"local tag on a string": {key: "!custom k: x", want: true},
-		"local tag on a number": {key: "!custom 1: x", want: true},
-		"date without a tag":    {key: "2020-01-01: x", want: true},
-		"alias to a string":     {key: "*s : x", want: true},
-		"merge key":             {key: "<<: {a: 1}", want: true},
-		"integer":               {key: "1: x"},
-		"hexadecimal integer":   {key: "0x10: x"},
-		"float":                 {key: "1.5: x"},
-		"infinity":              {key: ".inf: x"},
-		"boolean":               {key: "true: x"},
-		"null":                  {key: "~: x"},
-		"explicit integer":      {key: "? 1\n  : x"},
-		"integer tag":           {key: "!!int 1: x"},
-		"float tag":             {key: "!!float 1: x"},
-		"boolean tag":           {key: "!!bool true: x"},
-		"null tag":              {key: "!!null k: x"},
-		"binary tag":            {key: "!!binary YQ==: x"},
-		"timestamp tag":         {key: "!!timestamp 2020-01-01: x"},
-		"alias to an integer":   {key: "*i : x"},
+		"plain string":          {key: "k: x", name: "k"},
+		"double quoted":         {key: `"k": x`, name: "k"},
+		"single quoted":         {key: "'k': x", name: "k"},
+		"anchored string":       {key: "&anc k: x", name: "k"},
+		"explicit string":       {key: "? k\n  : x", name: "k"},
+		"string tag on an int":  {key: "!!str 1: x", name: "1"},
+		"local tag on a string": {key: "!custom k: x", name: "k"},
+		"local tag on a number": {key: "!custom 1: x", name: "1"},
+		"date without a tag":    {key: "2020-01-01: x", name: "2020-01-01"},
+		"alias to a string":     {key: "*s : x", name: "str"},
+		"merge key":             {key: "<<: {a: 1}"},
+		"integer":               {key: "1: x", name: "1"},
+		"hexadecimal integer":   {key: "0x10: x", name: "0x10"},
+		"float":                 {key: "1.5: x", name: "1.5"},
+		"infinity":              {key: ".inf: x", name: ".inf"},
+		"boolean":               {key: "true: x", name: "true"},
+		"null":                  {key: "~: x", name: "~"},
+		"explicit integer":      {key: "? 1\n  : x", name: "1"},
+		"integer tag":           {key: "!!int 1: x", name: "1"},
+		"float tag":             {key: "!!float 1: x", name: "1"},
+		"boolean tag":           {key: "!!bool true: x", name: "true"},
+		"null tag":              {key: "!!null k: x", name: "k"},
+		"binary tag":            {key: "!!binary YQ==: x", name: "YQ=="},
+		"timestamp tag":         {key: "!!timestamp 2020-01-01: x", name: "2020-01-01"},
+		"alias to an integer":   {key: "*i : x", name: "5"},
 	}
 
 	// The anchors s and i, which the alias keys name.
@@ -31090,28 +31153,25 @@ func TestDocument_Decode_UnknownFields_KeyKinds(t *testing.T) {
 
 			b := stringtest.LinesLF("b:", "  www: 2", "  "+tc.key)
 
-			// The decoder alone says whether it rejects www beside the
-			// key.
-			var v keyKinds
-
-			err := yamltest.FirstDocument(t, anchors+b).DecodeInto(t.Context(), &v, strict)
-			if tc.want {
-				require.ErrorContains(t, err, `unknown field`)
-			} else {
-				require.NoError(t, err)
-			}
-
-			// The report agrees with it.
 			var w keyKinds
 
 			a := stringtest.LinesLF("a:", "  zzz: 1")
 
-			err = yamltest.FirstDocument(t, anchors+a+b).DecodeInto(t.Context(), &w, strict)
+			err := yamltest.FirstDocument(t, anchors+a+b).DecodeInto(t.Context(), &w, strict)
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 
 			rows := rejectionRows(err)
 			assert.Contains(t, rows, `$.a.zzz~: unknown field "zzz"`)
-			assert.Equal(t, tc.want, strings.Contains(rows, `$.b.www~: unknown field "www"`), rows)
+			assert.Contains(t, rows, `$.b.www~: unknown field "www"`)
+
+			if tc.name == "" {
+				assert.Equal(t, 1, strings.Count(rows, "\n"), rows)
+
+				return
+			}
+
+			assert.Contains(t, rows, fmt.Sprintf("~: unknown field %q", tc.name))
+			assert.Equal(t, 2, strings.Count(rows, "\n"), rows)
 		})
 	}
 }
@@ -33265,9 +33325,8 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"4:4: $.n: expected integer, got string",
 			),
 		},
-		// The decoder does not decode any field from a mapping that holds
-		// a key that it does not read as a string. It does not take any
-		// entry from one that a merge key brings in either.
+		// A key that does not read as a string does not hide the other keys
+		// of its mapping.
 		"mappings with a key that is no string": {
 			decode: decodeAs[struct {
 				V strictInner `yaml:"v"`
@@ -33284,7 +33343,9 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"n: z",
 			),
 			want: stringtest.JoinLF(
-				"2 problems",
+				"4 problems",
+				"3:6: $.v.a: expected integer, got string",
+				"5:20: $.w.a: expected integer, got string",
 				"6:6: $.w.b: expected integer, got string",
 				"7:4: $.n: expected integer, got string",
 			),
@@ -54215,31 +54276,28 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				}](),
 				want: `3:7: $.tier: unknown tier "mid"`,
 			},
-			// The decoder does not read any field of a struct from a
-			// mapping that holds a key it does not read as a string. So
-			// the tier under s reported nothing.
+			// A key that does not read as a string does not hide the other
+			// keys of its mapping.
 			"field of a mapping with a key of another kind": {
-				input: "s: {1: a, tier: mid}\nt: mid\n",
+				input: "s: {1: a, tier: mid}\nt: low\n",
 				decode: decodeAs[struct {
 					S tierServer `yaml:"s"`
 					T tier       `yaml:"t"`
 				}](),
-				want: `2:4: $.t: unknown tier "mid"`,
+				want: `1:17: $.s.tier: unknown tier "mid"`,
 			},
-			// The decoder gathers nothing from a merge source that holds a
-			// key it does not read as a string.
-			"field a dropped merge source holds": {
+			"field of a merge source with a key of another kind": {
 				input: stringtest.LinesLF(
 					"base: &base {1: a, tier: mid}",
 					"s: {<<: *base, name: api}",
-					"t: mid",
+					"t: low",
 				),
 				decode: decodeAs[struct {
 					Base any        `yaml:"base"`
 					S    tierServer `yaml:"s"`
 					T    tier       `yaml:"t"`
 				}](),
-				want: `3:4: $.t: unknown tier "mid"`,
+				want: `1:26: $.s.tier: unknown tier "mid"`,
 			},
 			// A struct whose inline field reads the anchor of a merge key
 			// reads none of the entries the merge key brings in. That

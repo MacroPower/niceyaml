@@ -2,6 +2,7 @@ package yamldecode
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding"
 	stderrors "errors"
@@ -129,17 +130,18 @@ type Decoder struct {
 	// mapping that decodeStruct builds for an inline field of the struct
 	// while the decoder reads that field. With rootUnread, it also holds
 	// the content of the node of the decode, by itself.
-	inlineSources map[ast.Node]ast.Node
+	inlineSources map[ast.Node]inlineSource
 	// inlineUnread holds the keys that the read of an inline field left,
 	// by the mapping that decodeStruct builds for the field. Those are the
 	// keys that the struct read from the mapping does not declare, and the
 	// map is empty when the struct declares every key. A read that does not
 	// decode a struct takes every key and does not leave a map, such as the
-	// read of a map or of an unmarshaler that parses its text.
-	inlineUnread map[ast.Node]map[string]ast.Node
+	// read of a map or of an unmarshaler that parses its text. Each key is
+	// one that nodeFill.key returns.
+	inlineUnread map[ast.Node]map[any]ast.Node
 	// rootUnread, from leaveRootKeys, takes the keys that the read of the
 	// node of the decode left, as inlineUnread holds them.
-	rootUnread func(map[string]ast.Node)
+	rootUnread func(map[any]ast.Node)
 	// through counts, for each anchor in holders, the reads of its tag
 	// that bind the anchor. Such a read reads the anchor below the tag as
 	// its value alone.
@@ -151,6 +153,17 @@ type Decoder struct {
 	// tagText, from TagText, returns the text that the decoder writes in
 	// place of the text of a tag token in the text of an unmarshaler.
 	tagText func(*token.Token) (string, bool)
+}
+
+// inlineSource describes the mapping that decodeStruct builds for an inline
+// field.
+type inlineSource struct {
+	// node is the node that the struct decodes from.
+	node ast.Node
+	// parts holds, for each entry of the mapping, the number of the mapping
+	// that the entry comes from, as [mapFill] numbers the mappings of the
+	// merge keys of node. It is nil when every entry comes from node itself.
+	parts []int
 }
 
 // placeStart is the value that the place of an anchor started from under
@@ -569,6 +582,13 @@ func (d *Decoder) mergeToMapValue(ctx context.Context, value ast.Node, m map[str
 // number that set a key is one that it reached through the merge keys of
 // that mapping, and every one with a lower number wins over it, as
 // mergeParts describes. K is the type of the keys of the map.
+//
+// The mapping that decodeStruct builds for an inline field holds the entries
+// of merged mappings beside those of the mapping itself, in the order of the
+// document. The decoder reads each entry of it under the number that
+// inlineSource.parts gives. So two of its keys that a map reads as one, such
+// as 1 and "1" in a map of string keys, replace each other as they do where
+// the map reads the merge keys itself.
 type mapFill[K comparable] struct {
 	// from holds, for each key that a merged mapping set, the number of
 	// the mapping that set it last.
@@ -577,14 +597,11 @@ type mapFill[K comparable] struct {
 	parts int
 	// own holds the keys of the entries of each mapping, as setToMapValue
 	// checks them.
-	own map[ownKey]struct{}
+	own map[ownKey[string]]struct{}
 }
 
 // newPart numbers the next merged mapping.
 func (f *mapFill[K]) newPart() int {
-	if f.from == nil {
-		f.from = map[K]int{}
-	}
 	f.parts++
 	return f.parts
 }
@@ -595,6 +612,8 @@ func (f *mapFill[K]) newPart() int {
 // that from does not hold comes from the mapping itself.
 func (f *mapFill[K]) takes(key K, num int, held bool) bool {
 	if num == 0 {
+		// The key comes from the mapping itself from here on.
+		delete(f.from, key)
 		return true
 	}
 	if from, ok := f.from[key]; ok {
@@ -604,6 +623,9 @@ func (f *mapFill[K]) takes(key K, num int, held bool) bool {
 	} else if held {
 		return false
 	}
+	if f.from == nil {
+		f.from = map[K]int{}
+	}
 	f.from[key] = num
 	return true
 }
@@ -611,7 +633,7 @@ func (f *mapFill[K]) takes(key K, num int, held bool) bool {
 // takesValue reports whether the entry with key of the mapping that num
 // numbers sets the key in m, a typed map, as [mapFill.takes] does.
 func takesValue(fill *mapFill[any], m, key reflect.Value, num int) bool {
-	if num == 0 {
+	if num == 0 && len(fill.from) == 0 {
 		return true
 	}
 	return fill.takes(key.Interface(), num, m.MapIndex(key).IsValid())
@@ -653,7 +675,7 @@ type mergedItems struct {
 	parts int
 	// own holds the keys of the entries of each mapping, as
 	// setToOrderedMapValue checks them.
-	own map[ownKey]struct{}
+	own map[ownKey[string]]struct{}
 }
 
 // mergedKey is a key of the MapSlice that [mergedItems] tracks.
@@ -749,10 +771,10 @@ func (r *mergedItems) replace(m *MapSlice, item MapItem, at []int, num int) {
 // number of the mapping, as [mapFill] numbers them. A key that two entries
 // of one mapping give is a duplicate key. A key that a mapping and a
 // mapping that it merges both give is not, and neither is a key that two
-// mappings of one merge give.
-type ownKey struct {
+// mappings of one merge give. K is the type of the keys.
+type ownKey[K comparable] struct {
 	num int
-	key string
+	key K
 }
 
 // validateOwnKey records key, the key of an entry of the mapping that num
@@ -760,16 +782,16 @@ type ownKey struct {
 // mapping of a merge. A key that own holds for num is a duplicate key, at
 // the node of keyNode. The decoder that allows duplicate keys records
 // nothing.
-func (d *Decoder) validateOwnKey(own *map[ownKey]struct{}, num int, key string, keyNode ast.MapKeyNode) error {
+func (d *Decoder) validateOwnKey(own *map[ownKey[string]]struct{}, num int, key string, keyNode ast.MapKeyNode) error {
 	if d.allowDuplicateMapKey {
 		return nil
 	}
-	k := ownKey{num: num, key: key}
+	k := ownKey[string]{num: num, key: key}
 	if _, exists := (*own)[k]; exists {
 		return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%s"`, key), keyNodeOf(keyNode).GetToken())
 	}
 	if *own == nil {
-		*own = map[ownKey]struct{}{}
+		*own = map[ownKey[string]]struct{}{}
 	}
 	(*own)[k] = struct{}{}
 	return nil
@@ -820,9 +842,21 @@ func (d *Decoder) valueToken(node ast.Node) *token.Token {
 // node that the struct decodes from. For any other node, it is node.
 func (d *Decoder) written(node ast.Node) ast.Node {
 	if src, ok := d.inlineSources[node]; ok {
-		return src
+		return src.node
 	}
 	return node
+}
+
+// partOf returns the number of the mapping that the entry at index i of node
+// comes from, as [mapFill] numbers it. For an entry of the mapping that
+// decodeStruct builds for an inline field, it is the one that
+// inlineSource.parts holds. For an entry of any other node, it is num, the
+// number of node.
+func (d *Decoder) partOf(node ast.Node, i, num int) int {
+	if src, ok := d.inlineSources[node]; ok && i < len(src.parts) {
+		return src.parts[i]
+	}
+	return num
 }
 
 // taggedToken returns the token by which an error names the value of tag.
@@ -1078,11 +1112,13 @@ func (d *Decoder) located(err error, steps ...Step) error {
 // it. A literal or folded block scalar key takes its content as its name, and
 // not its header. An alias key takes the name of the node of its anchor. A key
 // that is a collection does not have a name. Neither does an alias that reads
-// its anchor from inside it, because that anchor holds a collection.
+// its anchor from inside it, because that anchor holds a collection. A
+// resolver from ResolveAlias can bind such an alias to a null of its own
+// token, so the step does not take the text of that token as the name.
 func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 	if alias, ok := key.(*ast.AliasNode); ok {
 		if text := d.aliasKey(alias); !d.isOpen(ctx, text) {
-			if node := d.anchorNodeMap[text]; node != nil {
+			if node := d.anchorNodeMap[text]; node != nil && node.GetToken() != alias.Start {
 				key = node
 			}
 		}
@@ -1919,8 +1955,12 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 		if d.useOrderedMap {
 			m := make(MapSlice, 0, len(n.Values))
 			merged := &mergedItems{}
-			for _, value := range n.Values {
-				if err := d.setToOrderedMapValue(ctx, value, &m, merged, 0); err != nil {
+			for i, value := range n.Values {
+				num := d.partOf(n, i, 0)
+				if num > 0 && merged.keys == nil {
+					merged.newPart(m)
+				}
+				if err := d.setToOrderedMapValue(ctx, value, &m, merged, num); err != nil {
 					return nil, err
 				}
 			}
@@ -1928,8 +1968,8 @@ func (d *Decoder) nodeToValue(ctx context.Context, node ast.Node) (any, error) {
 		}
 		m := make(map[string]interface{}, len(n.Values))
 		fill := &mapFill[string]{}
-		for _, value := range n.Values {
-			if err := d.setToMapValue(ctx, value, m, fill, 0); err != nil {
+		for i, value := range n.Values {
+			if err := d.setToMapValue(ctx, value, m, fill, d.partOf(n, i, 0)); err != nil {
 				return nil, err
 			}
 		}
@@ -2271,19 +2311,19 @@ func (d *Decoder) readsInline(node ast.Node) bool {
 // leaveUnread records unread as the keys that a read of node left, when
 // node holds the mapping that an inline field reads. A nil unread is that
 // of a read that did not decode a struct.
-func (d *Decoder) leaveUnread(node ast.Node, unread map[string]ast.Node) {
+func (d *Decoder) leaveUnread(node ast.Node, unread map[any]ast.Node) {
 	if unread == nil || !d.readsInline(node) {
 		return
 	}
 	if d.inlineUnread == nil {
-		d.inlineUnread = map[ast.Node]map[string]ast.Node{}
+		d.inlineUnread = map[ast.Node]map[any]ast.Node{}
 	}
 	d.inlineUnread[nodeContent(node)] = unread
 }
 
 // takeUnread returns the keys that leaveUnread recorded for node, and
 // removes the record.
-func (d *Decoder) takeUnread(node ast.Node) map[string]ast.Node {
+func (d *Decoder) takeUnread(node ast.Node) map[any]ast.Node {
 	if len(d.inlineUnread) == 0 {
 		return nil
 	}
@@ -2294,8 +2334,8 @@ func (d *Decoder) takeUnread(node ast.Node) map[string]ast.Node {
 }
 
 // keepUnread removes each key from keys that unread does not hold.
-func keepUnread(keys, unread map[string]ast.Node) {
-	maps.DeleteFunc(keys, func(key string, _ ast.Node) bool {
+func keepUnread(keys, unread map[any]ast.Node) {
+	maps.DeleteFunc(keys, func(key any, _ ast.Node) bool {
 		_, ok := unread[key]
 		return !ok
 	})
@@ -2603,13 +2643,13 @@ type callbackCalls struct {
 	// does not decode a struct holds nil and does not count, because the
 	// unmarshaler can read the mapping into a map beside a struct. When no
 	// call decodes a struct, unread remains nil.
-	heldUnread []map[string]ast.Node
-	unread     map[string]ast.Node
+	heldUnread []map[any]ast.Node
+	unread     map[any]ast.Node
 }
 
 // count adds a call that returned err, reported the unknown fields of
 // reports, and left the keys unread.
-func (c *callbackCalls) count(err error, reports []error, unread map[string]ast.Node) {
+func (c *callbackCalls) count(err error, reports []error, unread map[any]ast.Node) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil {
@@ -2624,7 +2664,7 @@ func (c *callbackCalls) count(err error, reports []error, unread map[string]ast.
 
 // readKeys counts a call that left the keys unread, which is nil when the
 // call did not decode a struct. The caller must hold mu.
-func (c *callbackCalls) readKeys(unread map[string]ast.Node) {
+func (c *callbackCalls) readKeys(unread map[any]ast.Node) {
 	switch {
 	case unread == nil:
 	case c.unread == nil:
@@ -4208,11 +4248,11 @@ func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.No
 	return v, nil
 }
 
-// keyToNodeMap returns each entry of node by its key, and the context for
-// the read of each entry by the value node of that entry. The decoder reads
-// the entries that a merge key brings in inside the anchor of the merge,
-// and the entries of a mapping built for an inline field as entryContext
-// gives them.
+// keyToNodeMap reads the entries of node. The result holds each entry by its
+// key, as nodeFill.key returns it, and the context for the read of each
+// entry by the value node of that entry. The decoder reads the entries that
+// a merge key brings in inside the anchor of the merge, and the entries of a
+// mapping built for an inline field as entryContext gives them.
 //
 // A key of a mapping wins over a key that a merge key of the mapping
 // brings in, and a key of an earlier mapping of a merge wins over a key
@@ -4220,23 +4260,19 @@ func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.No
 // one mapping set is a duplicate key, as in a decode into a map. A key
 // that a merge key brings in is not a duplicate of a key of the mapping
 // that holds the merge key, or of a key of another mapping of the merge.
-// A mapping with a key
-// that does not read as a string gives no nodes. So a merged mapping with
-// such a key adds no nodes and no keys to the mapping that merges it.
-func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]*ast.MappingValueNode, map[ast.Node]context.Context, error) {
+//
+// A struct field reads only a key that reads as a string. Every other key
+// is one that no field declares.
+func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (*nodeFill, error) {
 	f := &nodeFill{
-		nodes:          map[string]*ast.MappingValueNode{},
+		nodes:          map[any]*ast.MappingValueNode{},
 		ctxs:           map[ast.Node]context.Context{},
 		ignoreMergeKey: ignoreMergeKey,
 	}
-	read, err := d.fillNodeMap(ctx, node, f, 0, 0)
-	if err != nil {
-		return nil, nil, err
+	if err := d.fillNodeMap(ctx, node, f, 0); err != nil {
+		return nil, err
 	}
-	if !read {
-		return nil, f.ctxs, nil
-	}
-	return f.nodes, f.ctxs, nil
+	return f, nil
 }
 
 // nodeFill holds the state of one keyToNodeMap read. The decoder writes
@@ -4244,44 +4280,85 @@ func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKe
 // nodes, under a number from fill, as setToMapValue does. So a key that a
 // chain of merges brings in costs the same however long the chain grows.
 type nodeFill struct {
-	nodes map[string]*ast.MappingValueNode
+	nodes map[any]*ast.MappingValueNode
 	ctxs  map[ast.Node]context.Context
-	fill  mapFill[string]
-	// undo holds the changes that the read made inside a merged mapping,
-	// so that it can drop a merged mapping with a key that does not read
-	// as a string.
-	undo           []nodeUndo
+	fill  mapFill[any]
+	// texts counts, for each unmatchedKey with an n of 0, the keys with its
+	// text in its mapping.
+	texts          map[unmatchedKey]int
 	ignoreMergeKey bool
 }
 
-// nodeUndo holds the state of a key before a keyToNodeMap read of one
-// entry of a merged mapping.
-type nodeUndo struct {
-	node    *ast.MappingValueNode
-	key     string
-	from    int
-	hasNode bool
-	hasFrom bool
+// unmatchedKey stands in a nodeFill for a key that might not equal the same
+// key of a Go map: a collection, binary data, a NaN, or a timestamp with
+// a zone offset. Two reads of such a timestamp can give two values that
+// differ, because each holds a pointer to a zone of its own. The text names
+// the value of the key, and num numbers the mapping that holds the key, as
+// [mapFill] numbers it. N counts the earlier keys with that text in that
+// mapping. So each such key keeps an entry of its own. The read of a mapping
+// and the read of the one that decodeStruct builds from it for an inline
+// field give a key the same unmatchedKey, although they can meet the merged
+// mappings in another order.
+type unmatchedKey struct {
+	text string
+	num  int
+	n    int
+}
+
+// key returns the key of nodes for value, the value of the key of an entry
+// of the mapping that num numbers. That is value itself, or an unmatchedKey.
+func (f *nodeFill) key(value any, num int) any {
+	at, zoned := value.(time.Time)
+	zoned = zoned && at.Location() != time.UTC
+	if !zoned && isComparable(value) && value == value { //nolint:gocritic,staticcheck // A NaN differs from itself.
+		return value
+	}
+	key := unmatchedKey{text: fmt.Sprint(value), num: num}
+	n := f.texts[key]
+	if f.texts == nil {
+		f.texts = map[unmatchedKey]int{}
+	}
+	f.texts[key]++
+	key.n = n
+	return key
+}
+
+// inDocumentOrder returns the keys of nodes in the order of their values in
+// the document. Values at one offset, such as those of two documents, take
+// the order of the texts of their keys.
+func (f *nodeFill) inDocumentOrder() []any {
+	return slices.SortedFunc(maps.Keys(f.nodes), func(a, b any) int {
+		if c := cmp.Compare(nodeOffset(f.nodes[a].Value), nodeOffset(f.nodes[b].Value)); c != 0 {
+			return c
+		}
+		return compareKeys(a, b)
+	})
+}
+
+// compareKeys orders two keys from nodeFill.key by their texts.
+func compareKeys(a, b any) int {
+	return cmp.Or(
+		cmp.Compare(fmt.Sprint(a), fmt.Sprint(b)),
+		cmp.Compare(fmt.Sprintf("%T", a), fmt.Sprintf("%T", b)),
+	)
 }
 
 // fillNodeMap writes the nodes of the entries of node into f. Node belongs
-// to the mapping that num numbers in f.fill, and depth counts the merge
-// keys between node and the mapping that keyToNodeMap reads. The read
-// result reports whether node holds only keys that read as strings.
-func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, num, depth int) (read bool, err error) {
+// to the mapping that num numbers in f.fill.
+func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, num int) error {
 	d.stepIn()
 	defer d.stepOut()
 	if d.isExceededMaxDepth() {
-		return false, ErrExceededMaxDepth
+		return ErrExceededMaxDepth
 	}
 
 	mapNode, err := d.getMapNode(node, false)
 	if err != nil {
-		return false, err
+		return err
 	}
-	keyMap := map[interface{}]struct{}{}
+	keyMap := map[ownKey[any]]struct{}{}
 	mapIter := mapNode.MapRange()
-	for mapIter.Next() {
+	for i := 0; mapIter.Next(); i++ {
 		keyNode := mapIter.Key()
 		if keyNode.IsMergeKey() {
 			if f.ignoreMergeKey {
@@ -4290,23 +4367,15 @@ func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, n
 			value := mapIter.Value()
 			mergeCtx, err := d.enterMerge(ctx, value)
 			if err != nil {
-				return false, err
+				return err
 			}
 			parts, err := d.mergeParts(mergeCtx, value)
 			if err != nil {
-				return false, err
+				return err
 			}
 			for _, part := range parts {
-				mark := len(f.undo)
-				read, err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart(), depth+1)
-				if err != nil {
-					return false, err
-				}
-				if !read {
-					f.rollback(mark)
-				}
-				if depth == 0 {
-					f.undo = f.undo[:0]
+				if err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart()); err != nil {
+					return err
 				}
 			}
 			continue
@@ -4315,49 +4384,19 @@ func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, n
 		entryCtx := entryContext(ctx, entry.Value)
 		keyVal, err := d.nodeToValue(entryCtx, keyNode)
 		if err != nil {
-			return false, err
+			return err
 		}
-		key, ok := keyVal.(string)
-		if !ok {
-			return false, nil
+		num := d.partOf(node, i, num)
+		if err := d.validateDuplicateKey(keyMap, num, keyVal, keyNode); err != nil {
+			return err
 		}
-		if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
-			return false, err
-		}
-		prev, held := f.nodes[key]
-		if depth > 0 {
-			from, hasFrom := f.fill.from[key]
-			f.undo = append(f.undo, nodeUndo{
-				node: prev, hasNode: held,
-				key:  key,
-				from: from, hasFrom: hasFrom,
-			})
-		}
-		if f.fill.takes(key, num, held) {
+		key := f.key(keyVal, num)
+		if _, held := f.nodes[key]; f.fill.takes(key, num, held) {
 			f.nodes[key] = entry
 		}
 		f.ctxs[entry.Value] = entryCtx
 	}
-	return true, nil
-}
-
-// rollback drops each change that f made after the undo log held mark
-// changes.
-func (f *nodeFill) rollback(mark int) {
-	for i := len(f.undo) - 1; i >= mark; i-- {
-		u := f.undo[i]
-		if u.hasNode {
-			f.nodes[u.key] = u.node
-		} else {
-			delete(f.nodes, u.key)
-		}
-		if u.hasFrom {
-			f.fill.from[u.key] = u.from
-		} else {
-			delete(f.fill.from, u.key)
-		}
-	}
-	f.undo = f.undo[:mark]
+	return nil
 }
 
 // readsFieldsByKey reports whether the decoder reads each Go field of a
@@ -4602,13 +4641,14 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		// Only the written node tells its own entries from the merged ones.
 		entries = d.written(src)
 	}
-	keyToNodeMap, valueCtxs, err := d.keyToNodeMap(ctx, entries, ignoreMergeKey)
+	read, err := d.keyToNodeMap(ctx, entries, ignoreMergeKey)
 	if err != nil {
 		return err
 	}
-	var unknownFields map[string]ast.Node
+	keyToNodeMap, valueCtxs := read.nodes, read.ctxs
+	var unknownFields map[any]ast.Node
 	if d.disallowUnknownField {
-		unknownFields = make(map[string]ast.Node, len(keyToNodeMap))
+		unknownFields = make(map[any]ast.Node, len(keyToNodeMap))
 		for key, entry := range keyToNodeMap {
 			unknownFields[key] = entry.Key
 		}
@@ -4634,13 +4674,16 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 						// anchor that the field does not declare. A key of
 						// the mapping itself or of another merge remains.
 						entry := ast.MappingValue(nil, ast.MergeKey(nil), mergeAlias)
-						merged, _, err := d.keyToNodeMap(ctx, entry, false)
+						anchor, err := d.keyToNodeMap(ctx, entry, false)
 						if err != nil {
 							return err
 						}
-						maps.DeleteFunc(unknownFields, func(key string, _ ast.Node) bool {
-							node, ok := merged[key]
-							return ok && node == keyToNodeMap[key]
+						merged := make(map[*ast.MappingValueNode]bool, len(anchor.nodes))
+						for _, node := range anchor.nodes {
+							merged[node] = true
+						}
+						maps.DeleteFunc(unknownFields, func(key any, _ ast.Node) bool {
+							return merged[keyToNodeMap[key]]
 						})
 					}
 					// The field reads the anchor as a field at a plain
@@ -4665,17 +4708,13 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			// the nodes of their keys, and a rejection of a key has a token.
 			// The entries keep the order of the document, so each decode
 			// reads them, and finds their errors, in the same order.
-			names := slices.Collect(maps.Keys(keyToNodeMap))
-			sort.Slice(names, func(i, j int) bool {
-				a, b := nodeOffset(keyToNodeMap[names[i]].Value), nodeOffset(keyToNodeMap[names[j]].Value)
-				if a == b {
-					return names[i] < names[j]
-				}
-				return a < b
-			})
 			mapNode := ast.Mapping(nil, false)
-			for _, k := range names {
+			var parts []int
+			for _, k := range read.inDocumentOrder() {
 				mapNode.Values = append(mapNode.Values, keyToNodeMap[k])
+				if len(read.fill.from) != 0 {
+					parts = append(parts, read.fill.from[k])
+				}
 			}
 			// A field that the struct names too keeps the value that the
 			// inline field started from there. The decode might write into
@@ -4691,9 +4730,9 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			// unmarshaler gets the text of src or src itself, and a field of
 			// a node type gets src too.
 			if d.inlineSources == nil {
-				d.inlineSources = map[ast.Node]ast.Node{}
+				d.inlineSources = map[ast.Node]inlineSource{}
 			}
-			d.inlineSources[mapNode] = d.written(src)
+			d.inlineSources[mapNode] = inlineSource{node: d.written(src), parts: parts}
 			newFieldValue, err := d.createDecodedNewValue(withEntryContexts(ctx, valueCtxs), fieldValue.Type(), start, mapNode)
 			delete(d.inlineSources, mapNode)
 			keepUnread(unknownFields, d.takeUnread(mapNode))
@@ -4739,32 +4778,39 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 	if len(unknownFields) != 0 && d.disallowUnknownField && !d.readsInline(src) {
 		// The keys go in the order of the document, so the decoder names
 		// the same field at every decode.
-		keys := make([]string, 0, len(unknownFields))
-		for key := range unknownFields {
-			keys = append(keys, key)
-		}
-		sort.Slice(keys, func(i, j int) bool {
-			a, b := unknownFields[keys[i]].GetToken(), unknownFields[keys[j]].GetToken()
+		keys := slices.SortedFunc(maps.Keys(unknownFields), func(x, y any) int {
+			a, b := unknownFields[x].GetToken(), unknownFields[y].GetToken()
 			if a == nil || b == nil || a.Position.Offset == b.Position.Offset {
-				return keys[i] < keys[j]
+				return compareKeys(x, y)
 			}
-			return a.Position.Offset < b.Position.Offset
+			return cmp.Compare(a.Position.Offset, b.Position.Offset)
+		})
+		// Several mappings of a merge can bring in one entry, and each gives
+		// its unmatchedKey another number.
+		seen := make(map[ast.Node]bool, len(keys))
+		keys = slices.DeleteFunc(keys, func(key any) bool {
+			value := unknownFields[key]
+			if seen[value] {
+				return true
+			}
+			seen[value] = true
+			return false
 		})
 		for _, key := range keys {
+			keyNode := keyNodeOf(unknownFields[key])
+			step, name := d.unknownStep(ctx, key, keyNode)
 			var ok bool
 			for _, prefix := range d.allowedFieldPrefixes {
-				if strings.HasPrefix(key, prefix) {
+				if strings.HasPrefix(name, prefix) {
 					ok = true
 					break
 				}
 			}
 			if !ok && d.allowUnknownField != nil {
-				ok = d.allowUnknownField(unknownFields[key], key)
+				ok = d.allowUnknownField(unknownFields[key], name)
 			}
 			if !ok {
-				keyNode := keyNodeOf(unknownFields[key])
-				step := Step{Key: key, IsKey: true, Node: keyNode}
-				err := errors.ErrUnknownField(fmt.Sprintf(`unknown field "%s"`, key), keyNode.GetToken())
+				err := errors.ErrUnknownField(fmt.Sprintf(`unknown field "%s"`, name), keyNode.GetToken())
 				if d.unknownField != nil {
 					d.unknownField(d.located(err, step))
 					continue
@@ -4813,6 +4859,27 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		}
 	}
 	return nil
+}
+
+// unknownStep returns the [Step] of keyNode, the node of a key that no field
+// of a struct declares, and the name of the key for an error. Key is the key
+// of the entry, as nodeFill.key returns it. A string names itself. Any other
+// key takes the name that keyStep gives it, as in a decode into a map. A key
+// without such a name takes the text of its value, as in a map of string
+// keys.
+func (d *Decoder) unknownStep(ctx context.Context, key any, keyNode ast.Node) (Step, string) {
+	if name, ok := key.(string); ok {
+		return Step{Key: name, IsKey: true, Node: keyNode}, name
+	}
+	step := d.keyStep(ctx, keyNode)
+	step.IsKey, step.Node = true, keyNode
+	if !step.Unnamed {
+		return step, step.Key
+	}
+	if k, ok := key.(unmatchedKey); ok {
+		return step, k.text
+	}
+	return step, "null"
 }
 
 // nodeOffset returns the offset of the token of node in the document, or
@@ -4984,22 +5051,23 @@ func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node)
 	return nil
 }
 
-// validateDuplicateKey records key, the key of an entry of a mapping, in
-// keyMap, which holds the keys of the earlier entries of that mapping. A
-// key that keyMap holds is a duplicate key, at the node that keyNodeOf
+// validateDuplicateKey records key, the key of an entry of the mapping that
+// num numbers, in keyMap, which holds the keys of the earlier entries. A
+// key that keyMap holds for num is a duplicate key, at the node that keyNodeOf
 // returns for keyNode, unless the decoder allows duplicate keys. The check
 // compares the keys as Go values, so it reaches a key of any comparable
 // type, and it skips a key that a Go map cannot hold.
-func (d *Decoder) validateDuplicateKey(keyMap map[interface{}]struct{}, key interface{}, keyNode ast.Node) error {
+func (d *Decoder) validateDuplicateKey(keyMap map[ownKey[any]]struct{}, num int, key interface{}, keyNode ast.Node) error {
 	if !isComparable(key) {
 		return nil
 	}
+	k := ownKey[any]{num: num, key: key}
 	if !d.allowDuplicateMapKey {
-		if _, exists := keyMap[key]; exists {
+		if _, exists := keyMap[k]; exists {
 			return errors.ErrDuplicateKey(fmt.Sprintf(`duplicate key "%v"`, key), keyNodeOf(keyNode).GetToken())
 		}
 	}
-	keyMap[key] = struct{}{}
+	keyMap[k] = struct{}{}
 	return nil
 }
 
@@ -5029,8 +5097,12 @@ func (d *Decoder) fillMapSlice(ctx context.Context, mapSlice *MapSlice, src ast.
 	if err != nil {
 		return err
 	}
-	keyMap := map[interface{}]struct{}{}
-	for mapIter.Next() {
+	keyMap := map[ownKey[any]]struct{}{}
+	for i := 0; mapIter.Next(); i++ {
+		num := d.partOf(src, i, num)
+		if num > 0 && merged.keys == nil {
+			merged.newPart(*mapSlice)
+		}
 		ctx := mapIter.ctx
 		key := mapIter.Key()
 		value := mapIter.Value()
@@ -5058,7 +5130,7 @@ func (d *Decoder) fillMapSlice(ctx context.Context, mapSlice *MapSlice, src ast.
 		if err != nil {
 			return err
 		}
-		if err := d.validateDuplicateKey(keyMap, k, key); err != nil {
+		if err := d.validateDuplicateKey(keyMap, num, k, key); err != nil {
 			return err
 		}
 		v, err := d.nodeToValue(ctx, value)
@@ -5100,9 +5172,10 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 	}
 	keyType := mapValue.Type().Key()
 	valueType := mapValue.Type().Elem()
-	keyMap := map[interface{}]struct{}{}
+	keyMap := map[ownKey[any]]struct{}{}
 	var found []error
-	for mapIter.Next() {
+	for i := 0; mapIter.Next(); i++ {
+		num := d.partOf(src, i, num)
 		key := mapIter.Key()
 		value := mapIter.Value()
 		ctx := entryContext(mapIter.ctx, value)
@@ -5181,7 +5254,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 			))
 		}
 		if k.IsValid() {
-			if err := d.validateDuplicateKey(keyMap, k.Interface(), keyNode); err != nil {
+			if err := d.validateDuplicateKey(keyMap, num, k.Interface(), keyNode); err != nil {
 				return false, d.noted(found, err)
 			}
 		}
@@ -5549,7 +5622,7 @@ func (d *Decoder) DecodeFromNodeContext(ctx context.Context, node ast.Node, v in
 	}
 	if d.rootUnread != nil {
 		root := nodeContent(node)
-		d.inlineSources = map[ast.Node]ast.Node{root: root}
+		d.inlineSources = map[ast.Node]inlineSource{root: {node: root}}
 		defer func() { d.rootUnread(d.takeUnread(root)) }()
 	}
 	if err := d.decodeValue(ctx, rv.Elem(), node); err != nil {

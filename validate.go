@@ -965,10 +965,8 @@ func (w *selfWalker) anchorMapping(at place) *ast.MappingNode {
 // anchorKeysOf returns the keys that a struct reads from anchor, the
 // mapping of an anchor, and from the mappings that its merge keys bring in.
 //
-// The decoder does not read anything from a mapping with a key that is not
-// a string, also not from the merge keys of that mapping. So the result is
-// empty when anchor holds such a key. A merged mapping that holds one adds
-// no keys, but the other keys of the mapping that merges it still count.
+// A field reads only a key that is a string, so the result leaves out every
+// other key.
 //
 // The walk reads each mapping once, and every caller shares the result, so
 // a caller must not change it.
@@ -986,8 +984,6 @@ func (w *selfWalker) anchorKeysOf(anchor *ast.MappingNode) map[string]bool {
 	// The entry exists before the recursion, so a loop of merge keys ends.
 	w.anchorKeys[anchor] = keys
 
-	var merged []*ast.MappingNode
-
 	for _, entry := range anchor.Values {
 		if entry == nil || entry.Key == nil {
 			continue
@@ -995,8 +991,12 @@ func (w *selfWalker) anchorKeysOf(anchor *ast.MappingNode) map[string]bool {
 
 		if astnode.IsMergeKey(entry.Key) {
 			sources, err := w.pathResolver().MergeSourcesWithReferences(ast.Mapping(nil, false, entry))
-			if err == nil {
-				merged = append(merged, sources...)
+			if err != nil {
+				continue
+			}
+
+			for _, m := range sources {
+				maps.Copy(keys, w.anchorKeysOf(m))
 			}
 
 			continue
@@ -1009,17 +1009,9 @@ func (w *selfWalker) anchorKeysOf(anchor *ast.MappingNode) map[string]bool {
 			decoded = decoded.Elem()
 		}
 
-		if decoded.Kind() != reflect.String {
-			clear(keys)
-
-			return keys
+		if decoded.Kind() == reflect.String {
+			keys[decoded.String()] = true
 		}
-
-		keys[decoded.String()] = true
-	}
-
-	for _, m := range merged {
-		maps.Copy(keys, w.anchorKeysOf(m))
 	}
 
 	return keys
