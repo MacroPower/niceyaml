@@ -30,10 +30,13 @@ import (
 func init() {
 	aliasing.StateOf = documentState
 
-	// A type with a Node field is a mistake of the program and no fault of
-	// the document, so the error comes inside Unchecked.
+	// A type with a Node or a Source field is a mistake of the program and
+	// no fault of the document, so each error comes inside Unchecked.
 	unmarshaler.Refuse[Node](func() error {
 		return Unchecked(errors.New("a decode does not fill a niceyaml.Node: decode into an ast.Node instead"))
+	})
+	unmarshaler.Refuse[Source](func() error {
+		return Unchecked(errors.New("a decode does not fill a niceyaml.Source: decode into an ast.Node instead"))
 	})
 }
 

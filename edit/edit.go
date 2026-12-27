@@ -463,7 +463,10 @@ func WithoutProtection() ApplyOption {
 // Doc is the text of one YAML document as the edits leave it. A Doc is not
 // safe for concurrent use.
 //
-// Create instances with [New].
+// Create instances with [New]. A decode does not fill a Doc, so a value for
+// a field of type *Doc fails the decode by the rule that the Decoding
+// section of the [niceyaml] package documentation gives for a
+// [niceyaml.Node].
 type Doc struct {
 	// The first problem of the Apply running that fails it whatever the
 	// Func returns, as [Doc.failApply] keeps it. Such a problem matches

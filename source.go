@@ -68,7 +68,9 @@ import (
 //
 // Create instances with [NewSourceFromFile], [NewSourceFromFS],
 // [NewSourceFromReader], [NewSourceFromBytes], [NewSourceFromString], or
-// [NewSourceFromLayers].
+// [NewSourceFromLayers]. A decode does not fill a Source, so a value for a
+// field of type *Source fails the decode, as the Decoding section of the
+// package documentation describes.
 type Source struct {
 	// Holds the layers [NewSourceFromLayers] merged into the Source, or
 	// nil. An error bound in the merged document binds in a layer instead.

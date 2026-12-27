@@ -16,16 +16,21 @@ import (
 	"go.jacobcolvin.com/niceyaml/position"
 )
 
-// init has every decode refuse a value of type [Node], as
-// [unmarshaler.Refuse] describes. A type with a Node field is a mistake of
-// the program and no fault of the document, so the error comes inside
-// [niceyaml.Unchecked].
+// init has every decode refuse a value of type [Node] or [Doc], as
+// [unmarshaler.Refuse] describes. A type with a field of either type is a
+// mistake of the program and no fault of the document, so each error comes
+// inside [niceyaml.Unchecked].
 //
-//nolint:gochecknoinits // The niceyaml package cannot import edit, so edit names the type when it loads.
+//nolint:gochecknoinits // The niceyaml package cannot import edit, so edit names the types when it loads.
 func init() {
 	unmarshaler.Refuse[Node](func() error {
 		return niceyaml.Unchecked(errors.New(
 			"a decode does not fill an edit.Node: get the node of a value from Node.At instead",
+		))
+	})
+	unmarshaler.Refuse[Doc](func() error {
+		return niceyaml.Unchecked(errors.New(
+			"a decode does not fill an edit.Doc: create the Doc of a document with edit.New instead",
 		))
 	})
 }

@@ -23367,6 +23367,86 @@ func TestDocument_Decode_NodeTarget(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_SourceTarget(t *testing.T) {
+	t.Parallel()
+
+	const refusal = "a decode does not fill a niceyaml.Source: decode into an ast.Node instead"
+
+	type pointer struct {
+		X *niceyaml.Source `yaml:"x"`
+	}
+
+	refused := map[string]struct {
+		target any
+		input  string
+		err    string
+	}{
+		"mapping": {
+			target: new(pointer),
+			input:  "x:\n  a: 1\n",
+			err:    "1:1: $.x: " + refusal,
+		},
+		"scalar": {
+			target: new(pointer),
+			input:  "x: 1\n",
+			err:    "1:4: $.x: " + refusal,
+		},
+		"field that is no pointer": {
+			target: new(struct {
+				X niceyaml.Source `yaml:"x"`
+			}),
+			input: "x: {a: 1}\n",
+			err:   "1:1: $.x: " + refusal,
+		},
+		"element": {
+			target: new([]*niceyaml.Source),
+			input:  "- ~\n- {a: 1}\n",
+			err:    "2:1: $[1]: " + refusal,
+		},
+		"root": {
+			target: new(niceyaml.Source),
+			input:  "a: 1\n",
+			err:    "1:1: $: " + refusal,
+		},
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target)
+			require.EqualError(t, err, tc.err)
+			require.NotErrorIs(t, err, niceyaml.ErrDecode)
+			assert.False(t, niceyaml.IsInvalid(err))
+		})
+	}
+
+	t.Run("null", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "x: ~\n").Decode[pointer](t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, got.X)
+	})
+
+	t.Run("a function of the program fills the field", func(t *testing.T) {
+		t.Parallel()
+
+		calls := 0
+		fill := niceyaml.CustomUnmarshaler(func(context.Context, *niceyaml.Source, func(any) error) error {
+			calls++
+
+			return nil
+		})
+
+		_, err := yamltest.FirstDocument(t, "x: {a: 1}\n").Decode[pointer](
+			t.Context(), niceyaml.OverrideTypeRules(fill),
+		)
+		require.NoError(t, err)
+		assert.Equal(t, 1, calls)
+	})
+}
+
 func TestDocument_Decode_SyntaxNodes(t *testing.T) {
 	t.Parallel()
 

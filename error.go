@@ -105,8 +105,9 @@ var (
 	// [ErrDecodeTarget], [ErrNoWarnings], or [ErrExcessiveAliasing]. An
 	// error from [Unchecked] that an unmarshaler or a [CustomUnmarshaler]
 	// function returns matches only when the error inside it matches, such
-	// as a rejection of the decoder. The error for a target of type [Node]
-	// or [go.jacobcolvin.com/niceyaml/edit.Node] comes inside Unchecked and
+	// as a rejection of the decoder. The error for a target of type
+	// [Node], [Source], [go.jacobcolvin.com/niceyaml/edit.Doc], or
+	// [go.jacobcolvin.com/niceyaml/edit.Node] comes inside Unchecked and
 	// does not match. An error that a [Validator], a [SelfValidator], a
 	// [SelfValidatorContext], or a function from [WithValueCheck] reports
 	// about the value it checks does not match.
