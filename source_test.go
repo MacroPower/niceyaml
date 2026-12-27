@@ -8714,6 +8714,28 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"f.yaml:1:2: a flow collection cannot hold a directive"},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
+		"percent sign in a flow sequence on an indented line": {
+			input: "a:\n  b: [%x]\n",
+			want:  []string{"f.yaml:2:7: a flow collection cannot hold a directive"},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		// Go-yaml reads the "%" as text on an indented line.
+		"percent sign that opens a value on an indented line": {
+			input: "a:\n  b: %x\n",
+			want:  []string{"f.yaml:2:6: a plain scalar cannot start with a \"%\""},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"percent sign that opens a key on an indented line": {
+			input: "a:\n  %x: 1\n",
+			want:  []string{"f.yaml:2:3: a plain scalar cannot start with a \"%\""},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		// Go-yaml reads a directive there and drops the value.
+		"percent sign that opens a value before a document header": {
+			input: "a: %x\n---\nb: 1\n",
+			want:  []string{"f.yaml:1:4: a plain scalar cannot start with a \"%\"", ""},
+			spans: []position.Span{position.NewSpan(0, 1), position.NewSpan(1, 3)},
+		},
 		// YAML allows a named tag handle only under a %TAG directive of
 		// its document that declares it.
 		"named tag handle without a directive": {

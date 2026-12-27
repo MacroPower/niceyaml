@@ -5851,6 +5851,14 @@ func TestDoc_Apply_Fault(t *testing.T) {
 			sentinel: edit.ErrValue,
 			err:      `writes a directive in a flow collection at 1:2 of that YAML, which YAML does not allow`,
 		},
+		"marshaler YAML with a plain scalar that starts with a percent sign": {
+			before: "a: 1\n",
+			call: func(ctx context.Context, root *edit.Node) error {
+				return root.At(a).Set(ctx, yamlMarshaler("x: %y\n"))
+			},
+			sentinel: edit.ErrValue,
+			err:      `writes a plain scalar that starts with a "%" at 1:4 of that YAML, which YAML does not allow`,
+		},
 		"chain of 1,001 marshalers": {
 			before: "a: 1\n",
 			call: func(ctx context.Context, root *edit.Node) error {

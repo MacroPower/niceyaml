@@ -4031,6 +4031,80 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.SequenceEndType, "]\n"},
 			},
 		},
+		"percent sign in a flow sequence on an indented line": {
+			// Go-yaml reads the plain scalar "%x".
+			input: "a:\n  b: [%x]\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n  b"},
+				{token.MappingValueType, ":"},
+				{token.SequenceStartType, " ["},
+				{token.InvalidType, "%"},
+				{token.StringType, "x"},
+				{token.SequenceEndType, "]\n"},
+			},
+		},
+		"percent sign that opens a value on an indented line": {
+			// Go-yaml reads the plain scalar "%x".
+			input: "a:\n  b: %x\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, "\n  b"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " %"},
+				{token.StringType, "x\n"},
+			},
+		},
+		"percent sign that opens an indented line": {
+			// Go-yaml reads the plain scalar "%YAML 1.2".
+			input: " %YAML 1.2\n",
+			want: []tok{
+				{token.InvalidType, " %"},
+				{token.StringType, "YAML 1.2\n"},
+			},
+		},
+		"percent sign after a tab that opens the line": {
+			// Go-yaml reads the plain scalar "%x".
+			input: "\t%x\n",
+			want: []tok{
+				{token.InvalidType, "\t%"},
+				{token.StringType, "x\n"},
+			},
+		},
+		"percent sign that opens a value": {
+			// Go-yaml reads a directive.
+			input: "a: %x\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " %"},
+				{token.StringType, "x\n"},
+			},
+		},
+		"directives with carriage returns": {
+			input: "%FOO a\r\n%BAR b\r%BAZ c\n",
+			want: []tok{
+				{token.DirectiveType, "%"},
+				{token.StringType, "FOO"},
+				{token.StringType, " a"},
+				{token.DirectiveType, "\r\n%"},
+				{token.StringType, "BAR"},
+				{token.StringType, " b"},
+				{token.DirectiveType, "\r%"},
+				{token.StringType, "BAZ"},
+				{token.StringType, " c\n"},
+			},
+		},
+		"percent sign that opens a line of a plain scalar": {
+			input: "a: b\n  %x\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.StringType, " b\n  %x\n"},
+			},
+		},
 		// YAML allows a block scalar only in block context. The copy
 		// reports the header of the scalar.
 		"block scalar in a flow sequence": {

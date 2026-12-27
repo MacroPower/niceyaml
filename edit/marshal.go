@@ -124,9 +124,8 @@ func refusal(err error, text string) string {
 // [refusesMissingComma] finds it. So is a line outside every flow
 // collection below such a whole node, right of the key or the "-" that
 // holds the node. The text "a: 'b'\n c" holds such a line, as
-// [refusesBelowWholeValue] finds it. So is a "%" that the scanner reads as
-// a directive in a flow collection, as in "[%x]". YAML does not allow any
-// of them.
+// [refusesBelowWholeValue] finds it. So is a "%" that opens a plain
+// scalar, as in "[%x]" and "x: %y". YAML does not allow any of them.
 //
 // A directive of the text is go-yaml's problem, because the encoder
 // refuses it, as [directiveProblem] tells. Each other problem is the
@@ -286,6 +285,8 @@ func refuser(err error) string {
 //     & 1" and "[*]".
 //   - A "%" that the scanner reads as a directive in a flow collection, as
 //     in "[%x]".
+//   - A "%" that opens a plain scalar outside a flow collection, as in "x:
+//     %y".
 //   - A verbatim tag that does not match the production "!<" ns-uri-char+
 //     ">" of YAML, as in "!<a b", or that names neither a local tag nor a
 //     URI, as in "!<!> a".
@@ -338,6 +339,8 @@ func refusedProblem(err error, who string) error {
 		what = `a "&" or a "*" without a name`
 	case syntax.Message == docparse.FlowDirectiveMessage:
 		what = "a directive in a flow collection"
+	case syntax.Message == docparse.PercentMessage:
+		what = `a plain scalar that starts with a "%"`
 
 	// The message of a malformed tag goes on with the tag, or with
 	// "character" and the rune that the tag must not hold.

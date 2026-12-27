@@ -315,7 +315,15 @@ import (
 //     "a\n"].
 //   - Inside a flow collection, the "%" of a directive is an invalid
 //     token, because a flow collection does not hold a directive. The
-//     go-yaml parser refuses the "%" of "[%x]" too.
+//     go-yaml parser refuses the "%" of "[%x]" too. On an indented line,
+//     the lexer reads the "%" as text, so it reads "a:\n  b: [%x]" as
+//     {a: {b: ["%x"]}}.
+//   - Outside a flow collection, a "%" that opens a plain scalar is an
+//     invalid token. YAML does not let a plain scalar start with a "%",
+//     and a directive starts in the first column of its line. On an
+//     indented line, the lexer reads the "%" as text. So it reads
+//     "a:\n  b: %x" as {a: {b: "%x"}}. On any other line it reads a
+//     directive, so it reads "a: %x\n---\nb: 1" as {a: null} and {b: 1}.
 //   - A folded block scalar folds the line break above a last line that
 //     holds one rune and ends the text, as it folds the line break above
 //     any other line. The lexer keeps that line break. So it reads "a:

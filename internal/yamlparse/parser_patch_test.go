@@ -20406,8 +20406,9 @@ func TestParse_ContentOnDocumentEndLine(t *testing.T) {
 			err:   "[2:5] unexpected end content",
 		},
 		"directive": {
+			// The scanner refuses the "%" before the parser reads it.
 			input: "a\n... %YAML 1.2\n---\nb\n",
-			err:   "[2:5] unexpected end content",
+			err:   "[2:5] a plain scalar cannot start with a \"%\"",
 		},
 		"block sequence after a leading marker": {
 			input: "... - b\n",

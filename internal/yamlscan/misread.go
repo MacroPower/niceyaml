@@ -89,11 +89,11 @@ const flowIndicators = ",[]{}"
 //     |\n  a\n]". YAML allows a block scalar only in block context. The
 //     parser reads "[x, >\n  a\n]" as ["x", "a\n"].
 //   - The "%" of a directive inside a flow collection, as in "[%x]". A
-//     flow collection does not hold a directive. The parser refuses the
-//     "%" too, but the text after it scans as content, and the scan can
-//     refuse a token there, as in "{% @ %}". A parse fails at its first
-//     invalid token, so the pass refuses the "%", which comes before the
-//     "@".
+//     flow collection does not hold a directive, and a plain scalar does
+//     not start with a "%". The parser refuses the "%" too, but the text
+//     after it scans as content, and the scan can refuse a token there, as
+//     in "{% @ %}". A parse fails at its first invalid token, so the pass
+//     refuses the "%", which comes before the "@".
 //
 // The name of an anchor or an alias is not a plain scalar, and neither is
 // the content of a block scalar. A "---" or "..." marker closes the flow

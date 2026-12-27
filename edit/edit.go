@@ -129,11 +129,10 @@ var (
 	// comment ends. So does YAML of a marshaler with a line below such a
 	// whole node outside every flow collection, as in "a: 'b'\n c" and "a:
 	// [b]\n c". YAML does not continue a whole node onto the next line. So
-	// does YAML of a marshaler with a "%" that the scanner reads as a
-	// directive in a flow collection, as in "[%x]". So does a chain of
-	// more than 1,000 marshalers. It fails so with a value that holds a
-	// string that is not UTF-8, as a value or as a key, and that error
-	// also matches
+	// does YAML of a marshaler with a "%" that opens a plain scalar, as in
+	// "[%x]" and "x: %y". So does a chain of more than 1,000 marshalers.
+	// It fails so with a value that holds a string that is not UTF-8, as a
+	// value or as a key, and that error also matches
 	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode]. The error binds at
 	// the place of the call. The program wrote the value, so
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports false for the error.

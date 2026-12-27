@@ -1575,6 +1575,21 @@ func TestParse_FlowDirective(t *testing.T) {
 			input: "{% x %}\n",
 			at:    new(position.New(0, 1)),
 		},
+		"flow sequence on an indented line": {
+			input: "a:\n  b: [%x]\n",
+			at:    new(position.New(1, 6)),
+		},
+		"flow mapping key on an indented line": {
+			input: "a:\n  b: {%x: 1}\n",
+			at:    new(position.New(1, 6)),
+		},
+		"flow mapping value on an indented line": {
+			input: "a:\n  b: {x: %x}\n",
+			at:    new(position.New(1, 9)),
+		},
+		"line of a plain scalar in a flow sequence": {
+			input: "a:\n  b: [x\n    %y]\n",
+		},
 		"before another invalid token": {
 			input: "[%x, a}]\n",
 			at:    new(position.New(0, 1)),
@@ -1602,6 +1617,114 @@ func TestParse_FlowDirective(t *testing.T) {
 
 			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
 			assert.Equal(t, docparse.FlowDirectiveMessage, syntaxErr.Message)
+			require.NotNil(t, syntaxErr.Token)
+			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
+		})
+	}
+}
+
+func TestParse_Percent(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The line and column of the "%" that the failure binds at, or nil
+		// when the text parses.
+		at *position.Position
+	}{
+		"block mapping value": {
+			input: "a: %x\n",
+			at:    new(position.New(0, 3)),
+		},
+		"block mapping value before a document header": {
+			input: "a: %x\n---\nb: 1\n",
+			at:    new(position.New(0, 3)),
+		},
+		"block mapping value on an indented line": {
+			input: "a:\n  b: %x\n",
+			at:    new(position.New(1, 5)),
+		},
+		"block sequence entry on an indented line": {
+			input: "a:\n  - %x\n",
+			at:    new(position.New(1, 4)),
+		},
+		"key on an indented line": {
+			input: "a:\n  %x: 1\n",
+			at:    new(position.New(1, 2)),
+		},
+		"explicit key on an indented line": {
+			input: "a:\n  ? %x\n  : 1\n",
+			at:    new(position.New(1, 4)),
+		},
+		"value below its key": {
+			input: "a:\n  %x\n",
+			at:    new(position.New(1, 2)),
+		},
+		"value after a tag": {
+			input: "a:\n  b: !t %x\n",
+			at:    new(position.New(1, 8)),
+		},
+		"value after an anchor": {
+			input: "a:\n  b: &c %x\n",
+			at:    new(position.New(1, 8)),
+		},
+		"value after a tab": {
+			input: "a:\t%x\n",
+			at:    new(position.New(0, 3)),
+		},
+		"percent sign alone": {
+			input: "a:\n  b: %\n",
+			at:    new(position.New(1, 5)),
+		},
+		"indented directive": {
+			input: " %YAML 1.2\n---\na: 1\n",
+			at:    new(position.New(0, 1)),
+		},
+		"content on the line of a document header": {
+			input: "--- %x\n---\na: 1\n",
+			at:    new(position.New(0, 4)),
+		},
+		"directive": {
+			input: "%FOO x\n---\na: 1\n",
+		},
+		"percent sign inside a plain scalar": {
+			input: "a:\n  b: 5%\n  c: x %y\n",
+		},
+		"percent sign that opens a line of a plain scalar": {
+			input: "a:\n  b: c\n    %x\n",
+		},
+		"percent sign that opens a line of a block scalar": {
+			input: "a:\n  b: |\n    %x\n",
+		},
+		"percent sign in a quoted scalar": {
+			input: "a:\n  b: '%x'\n",
+		},
+		"percent sign that opens the name of an anchor": {
+			input: "a:\n  b: &%x 1\n",
+		},
+		"percent sign in a comment": {
+			input: "a:\n  # %x\n  b: 1 # %y\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := docparse.Parse(tokens.Tokenize(tc.input))
+
+			if tc.at == nil {
+				require.Empty(t, r.Failures)
+
+				return
+			}
+
+			require.NotEmpty(t, r.Failures)
+
+			var syntaxErr *yaml.SyntaxError
+
+			require.ErrorAs(t, r.Failures[0].Err, &syntaxErr)
+			assert.Equal(t, docparse.PercentMessage, syntaxErr.Message)
 			require.NotNil(t, syntaxErr.Token)
 			assert.Equal(t, *tc.at, position.NewFromToken(syntaxErr.Token))
 		})

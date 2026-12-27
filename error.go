@@ -241,28 +241,29 @@ var (
 	// "?" in a flow collection right before a ",", a "]", or a "}", as in
 	// "[?]" and "{x: ?}". So does the name of an anchor or an alias that
 	// holds a flow indicator, as in "[&x} 1]" and "a: &x, 1". So does a
-	// "&" or a "*" without a name, as in "a: & 1" and "[*]". So does a
-	// block scalar in a flow collection, as in "[x, |\n  a\n]". So does a
-	// line of a flow collection that does not pass the indent of the block
-	// node that holds the collection, as in "key: [a\n]". So does a quoted
-	// scalar with a line that does not pass the indent of the block node
-	// that holds the scalar, as in "key: 'a\nb'". So does a block scalar
-	// header that does not pass the indent of the block node that holds
-	// the scalar, as in "key:\n|\n x". So does a "#" that no white space
-	// precedes outside a plain scalar, as in "[a,#c]" and "key: \"v\"#c".
-	// So does a verbatim tag that does not match the production "!<"
-	// ns-uri-char+ ">" of YAML, as in "a: !<a b" and "a: !<a>x b", or that
-	// names neither a local tag nor a URI, as in "- !<!> a" and "a: !<$:?>
-	// b". So does a tag shorthand that does not match the production
-	// c-ns-shorthand-tag of YAML, as in "a: !café 1" and "a: !e!a!b 1".
-	// Go-yaml reads each such token, but YAML refuses it. The tokenizer
-	// reports each such token as an invalid token, so the parse of a
-	// Source fails the document with a syntax error at the first of them.
-	// The error binds there also when the parser refuses an earlier token
-	// of the document. That error matches ErrSyntax, as the errors of the
-	// parser do. The parser refuses a key on the line below a single pair
-	// of a flow sequence without a "," before it, as in "[a: b\n c: d]".
-	// YAML holds one key in such a pair.
+	// "&" or a "*" without a name, as in "a: & 1" and "[*]". So does a "%"
+	// that opens a plain scalar, as in "a:\n  b: %x" and
+	// "a:\n  - [%x]". So does a block scalar in a flow collection, as in
+	// "[x, |\n  a\n]". So does a line of a flow collection that does not
+	// pass the indent of the block node that holds the collection, as in
+	// "key: [a\n]". So does a quoted scalar with a line that does not pass
+	// the indent of the block node that holds the scalar, as in "key:
+	// 'a\nb'". So does a block scalar header that does not pass the indent
+	// of the block node that holds the scalar, as in "key:\n|\n x". So
+	// does a "#" that no white space precedes outside a plain scalar, as
+	// in "[a,#c]" and "key: \"v\"#c". So does a verbatim tag that does not
+	// match the production "!<" ns-uri-char+ ">" of YAML, as in "a: !<a b"
+	// and "a: !<a>x b", or that names neither a local tag nor a URI, as in
+	// "- !<!> a" and "a: !<$:?> b". So does a tag shorthand that does not
+	// match the production c-ns-shorthand-tag of YAML, as in "a: !café 1"
+	// and "a: !e!a!b 1". Go-yaml reads each such token, but YAML refuses
+	// it. The tokenizer reports each such token as an invalid token, so
+	// the parse of a Source fails the document with a syntax error at the
+	// first of them. The error binds there also when the parser refuses an
+	// earlier token of the document. That error matches ErrSyntax, as the
+	// errors of the parser do. The parser refuses a key on the line below
+	// a single pair of a flow sequence without a "," before it, as in "[a:
+	// b\n c: d]". YAML holds one key in such a pair.
 	//
 	// ErrSyntax also indicates a character that YAML does not allow.
 	// Outside a quoted scalar, YAML refuses each character outside its

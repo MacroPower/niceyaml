@@ -2171,12 +2171,29 @@ func keyAtLineEnd(nc rune) bool {
 	return nc == '\n' || nc == '\r' || nc == 0
 }
 
-func (s *Scanner) scanDirective(ctx *Context) bool {
+// percentMessage is the message of the invalid token of a "%" that opens a
+// plain scalar outside a flow collection. niceyaml: upstream does not have
+// this constant.
+const percentMessage = "a plain scalar cannot start with a \"%\""
+
+// niceyaml: upstream returns only the bool.
+func (s *Scanner) scanDirective(ctx *Context) (bool, error) {
 	if ctx.existsBuffer() {
-		return false
+		return false, nil
 	}
-	if s.indentNum != 0 {
-		return false
+	// niceyaml: a directive starts in the first column, and YAML does not
+	// let a plain scalar start with a "%". So a "%" in any other column is
+	// invalid. Upstream reads it as text on an indented line and as a
+	// directive on any other line. So it reads "a:\n  b: %x" as {a: {b:
+	// "%x"}}, and "a: %x\n---\nb: 1" as {a: null} and {b: 1}. In a flow
+	// collection, refuseMisreads refuses the "%" of a directive, so the
+	// scan reads each "%" there as one, also on an indented line. The
+	// column of the scan does not count a tab, so the check reads the rune
+	// before the "%".
+	if !s.isFlowMode() && s.sourcePos > 0 && !s.isNewLineChar(s.source[s.sourcePos-1]) {
+		invalidTk := token.Invalid(percentMessage, string(ctx.obuf)+"%", s.pos())
+		s.progressColumn(ctx, 1)
+		return false, ErrInvalidToken(invalidTk)
 	}
 
 	s.addBufferedTokenIfExists(ctx)
@@ -2194,7 +2211,7 @@ func (s *Scanner) scanDirective(ctx *Context) bool {
 	// refuses a "%" there. The rest of its line scans as content, so the
 	// "]" of "[%x]" closes the collection.
 	if s.isFlowMode() {
-		return true
+		return true, nil
 	}
 	for ctx.next() {
 		c := ctx.currentChar()
@@ -2210,7 +2227,7 @@ func (s *Scanner) scanDirective(ctx *Context) bool {
 		s.progressColumn(ctx, 1)
 	}
 	s.addBufferedTokenIfExists(ctx)
-	return true
+	return true, nil
 }
 
 // refuseUnnamed returns the error of indicator, the "&" or the "*" at the
@@ -3406,7 +3423,13 @@ func (s *Scanner) scan(ctx *Context) error {
 				continue
 			}
 		case '%':
-			if s.scanDirective(ctx) {
+			// niceyaml: scanDirective returns the error of a "%" that
+			// opens a plain scalar.
+			scanned, err := s.scanDirective(ctx)
+			if err != nil {
+				return err
+			}
+			if scanned {
 				continue
 			}
 		case '?':

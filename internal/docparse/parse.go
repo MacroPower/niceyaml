@@ -539,6 +539,13 @@ const NamelessMessage = "an anchor or an alias needs a name"
 // as an invalid token with this message.
 const FlowDirectiveMessage = "a flow collection cannot hold a directive"
 
+// PercentMessage is the message of the [*yaml.SyntaxError] of a "%" that
+// opens a plain scalar outside a flow collection, as in "a: %x". YAML does
+// not let a plain scalar start with a "%", and a directive starts in the
+// first column of its line. [tokens.Tokenize] reports the "%" as an
+// invalid token with this message.
+const PercentMessage = "a plain scalar cannot start with a \"%\""
+
 var (
 	// ErrFlowPair matches the error of a key that follows a single pair in
 	// a flow sequence without a "," between them, as in "[a: b\n c: d]".
