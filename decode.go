@@ -625,6 +625,17 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // the decoder checks those fields. When the method parses the text itself,
 // the decoder does not check them.
 //
+// A field tagged `yaml:",inline"` whose type decodes itself reads the
+// mapping of the struct that holds it. So the unmarshaler decides which
+// keys of that mapping the field reads. When it decodes into a struct
+// through the callback, a key that neither that struct nor another field
+// declares is an unknown field, even when the unmarshaler also decodes into
+// a map. When it decodes into more than one struct, the field reads each
+// key that one of those structs declares. When it does not decode into a
+// struct, such as when it decodes only into a map or parses the text
+// itself, the field reads every key. The mapping then does not have an
+// unknown field.
+//
 // A decode does not call a function from [yaml.RegisterCustomUnmarshaler].
 // So it checks the fields of a type that such a function decodes, as it
 // checks those of any other type. Give the function to [CustomUnmarshaler]

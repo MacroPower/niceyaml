@@ -152,7 +152,7 @@
  )
  
  // Decoder reads and decodes YAML values from an input stream.
-@@ -47,6 +50,1295 @@
+@@ -47,6 +50,1318 @@
  	parsedFile           *ast.File
  	streamIndex          int
  	decodeDepth          int
@@ -230,6 +230,13 @@
 +	// mapping that decodeStruct builds for an inline field of the struct
 +	// while the decoder reads that field.
 +	inlineSources map[ast.Node]ast.Node
++	// inlineUnread holds the keys that the read of an inline field left,
++	// by the mapping that decodeStruct builds for the field. Those are the
++	// keys that the struct read from the mapping does not declare, and the
++	// map is empty when the struct declares every key. A read that does not
++	// decode a struct takes every key and does not leave a map, such as the
++	// read of a map or of an unmarshaler that parses its text.
++	inlineUnread map[ast.Node]map[string]ast.Node
 +	// through counts, for each anchor in holders, the reads of its tag
 +	// that bind the anchor. Such a read reads the anchor below the tag as
 +	// its value alone.
@@ -1445,6 +1452,22 @@
 +		return va.Len() == vb.Len() && (va.Len() == 0 || va.Pointer() == vb.Pointer())
 +	}
 +	return a == b
++}
++
++// wraps reports whether err is target or wraps it, as sameError compares
++// them. [errors.Is] does not find a target of a type that is not
++// comparable, such as [Errors].
++func wraps(err, target error) bool {
++	if sameError(err, target) {
++		return true
++	}
++	switch e := err.(type) {
++	case interface{ Unwrap() error }:
++		return wraps(e.Unwrap(), target)
++	case interface{ Unwrap() []error }:
++		return slices.ContainsFunc(e.Unwrap(), func(err error) bool { return wraps(err, target) })
++	}
++	return false
  }
  
  // NewDecoder returns a new decoder that reads from r.
@@ -1672,7 +1695,7 @@
  	case *ast.IntegerNode:
  		return n.GetValue(), nil
  	case *ast.FloatNode:
-@@ -366,134 +1680,54 @@
+@@ -366,134 +1703,54 @@
  	case *ast.NanNode:
  		return n.GetValue(), nil
  	case *ast.TagNode:
@@ -1683,10 +1706,7 @@
 -			}
 -			if v == nil {
 -				return "", nil
-+		if anchor := d.heldAnchor(n); anchor != nil {
-+			if d.through[anchor] == 0 {
-+				return d.anchorToValue(ctx, anchor, n)
- 			}
+-			}
 -			return fmt.Sprint(v), nil
 -		}
 -		switch token.ReservedTagKeyword(n.Start.Value) {
@@ -1731,7 +1751,10 @@
 -			b, err := strconv.ParseBool(str)
 -			if err == nil {
 -				return b, nil
--			}
++		if anchor := d.heldAnchor(n); anchor != nil {
++			if d.through[anchor] == 0 {
++				return d.anchorToValue(ctx, anchor, n)
+ 			}
 -			switch str {
 -			case "yes":
 -				return true, nil
@@ -2111,49 +2134,71 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -667,6 +2042,15 @@
- 	if structType.Kind() == reflect.Ptr {
- 		structType = structType.Elem()
- 	}
-+	if structType.Kind() == reflect.Map || structType.Kind() == reflect.Interface {
-+		// An inline map or interface takes every key, so no
-+		// unknown field remains.
-+		clear(unknownFields)
-+		return nil
-+	}
-+	if structType.Kind() != reflect.Struct {
-+		return nil
-+	}
- 	structFieldMap, err := structFieldMap(structType)
- 	if err != nil {
- 		return err
-@@ -683,6 +2067,11 @@
- 			continue
- 		}
- 
-+		if structField.IsInline && structField.IsAutoAlias {
-+			// An inline field with the alias option reads the anchor of
-+			// a merge key, not the keys of the mapping.
-+			continue
-+		}
- 		if structField.IsInline {
- 			_ = d.deleteStructKeys(field.Type, unknownFields)
- 		} else {
-@@ -692,15 +2081,60 @@
- 	return nil
+@@ -663,44 +2099,89 @@
+ 	return val, nil
  }
  
--func (d *Decoder) unmarshalableDocument(node ast.Node) ([]byte, error) {
--	doc := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap)
+-func (d *Decoder) deleteStructKeys(structType reflect.Type, unknownFields map[string]ast.Node) error {
+-	if structType.Kind() == reflect.Ptr {
+-		structType = structType.Elem()
++// leaveUnread records unread as the keys that a read of node left, when
++// node is a mapping that decodeStruct builds for an inline field. A nil
++// unread is that of a read that did not decode a struct.
++func (d *Decoder) leaveUnread(node ast.Node, unread map[string]ast.Node) {
++	if _, ok := d.inlineSources[node]; !ok || unread == nil {
++		return
+ 	}
+-	structFieldMap, err := structFieldMap(structType)
+-	if err != nil {
+-		return err
++	if d.inlineUnread == nil {
++		d.inlineUnread = map[ast.Node]map[string]ast.Node{}
+ 	}
++	d.inlineUnread[node] = unread
++}
+ 
+-	for j := 0; j < structType.NumField(); j++ {
+-		field := structType.Field(j)
+-		if isIgnoredStructField(field) {
+-			continue
+-		}
++// takeUnread returns the keys that leaveUnread recorded for node, and
++// removes the record.
++func (d *Decoder) takeUnread(node ast.Node) map[string]ast.Node {
++	unread := d.inlineUnread[node]
++	delete(d.inlineUnread, node)
++	return unread
++}
+ 
+-		structField, exists := structFieldMap[field.Name]
+-		if !exists {
+-			continue
+-		}
++// keepUnread removes each key from keys that unread does not hold.
++func keepUnread(keys, unread map[string]ast.Node) {
++	maps.DeleteFunc(keys, func(key string, _ ast.Node) bool {
++		_, ok := unread[key]
++		return !ok
++	})
++}
+ 
+-		if structField.IsInline {
+-			_ = d.deleteStructKeys(field.Type, unknownFields)
+-		} else {
+-			delete(unknownFields, structField.RenderName)
+-		}
 +// textBudget returns the count of the bytes that the formatter may still
 +// write for aliases, or nil for a decode without [AliasBudget].
 +func (d *Decoder) textBudget() *int {
 +	if !d.bounded {
 +		return nil
-+	}
+ 	}
+-	return nil
 +	return &d.aliasBytesLeft
-+}
-+
+ }
+ 
+-func (d *Decoder) unmarshalableDocument(node ast.Node) ([]byte, error) {
+-	doc := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap)
 +// formatUnmarshalable returns the text of node that the decoder hands an
 +// unmarshaler. The formatter takes the text of each alias in node off the
 +// text budget of [AliasBudget]. Below an alias that the decoder follows to
@@ -2205,7 +2250,7 @@
  		return nil, false
  	}
  	return []byte(v), true
-@@ -762,74 +2192,58 @@
+@@ -762,74 +2225,52 @@
  func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
  	ptrValue := dst.Addr()
  	if unmarshaler, exists := d.unmarshalerFromCustomUnmarshalerMap(ptrValue.Type()); exists {
@@ -2260,11 +2305,10 @@
 -			return nil
 -		}); err != nil {
 -			return err
+-		}
+-		return nil
 +		calls := &callbackCalls{d: d, ctx: ctx, src: src}
-+		if err := unmarshaler.UnmarshalYAML(ctx, calls.decode); err != nil {
-+			return calls.failed(err)
- 		}
- 		return nil
++		return calls.result(unmarshaler.UnmarshalYAML(ctx, calls.decode))
  	}
  
  	if unmarshaler, ok := iface.(InterfaceUnmarshaler); ok {
@@ -2279,11 +2323,10 @@
 -			return nil
 -		}); err != nil {
 -			return err
+-		}
+-		return nil
 +		calls := &callbackCalls{d: d, ctx: ctx, src: src}
-+		if err := unmarshaler.UnmarshalYAML(calls.decode); err != nil {
-+			return calls.failed(err)
- 		}
- 		return nil
++		return calls.result(unmarshaler.UnmarshalYAML(calls.decode))
  	}
  
  	if unmarshaler, ok := iface.(NodeUnmarshaler); ok {
@@ -2318,7 +2361,7 @@
  			}
  			return nil
  		}
-@@ -863,74 +2322,322 @@
+@@ -863,74 +2325,358 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2374,6 +2417,27 @@
 +	// value another way.
 +	passed []error
 +	held   [][]error
++	// The keys of the mapping of an inline field that each of those calls
++	// left, and the keys that every other call left. The unmarshaler can
++	// decode several structs, each with some keys of the mapping, so a key
++	// that one of the structs declares is not an unknown field. A call that
++	// does not decode a struct holds nil and does not count, because the
++	// unmarshaler can read the mapping into a map beside a struct. When no
++	// call decodes a struct, unread remains nil.
++	heldUnread []map[string]ast.Node
++	unread     map[string]ast.Node
++}
++
++// readKeys counts a call that left the keys unread, which is nil when the
++// call did not decode a struct.
++func (c *callbackCalls) readKeys(unread map[string]ast.Node) {
++	switch {
++	case unread == nil:
++	case c.unread == nil:
++		c.unread = unread
++	default:
++		keepUnread(c.unread, unread)
++	}
 +}
 +
 +// decode is the callback. It decodes src into v, which must be a pointer.
@@ -2406,28 +2470,43 @@
 +		}
 +		return c.d.decodeValue(c.ctx, dst, c.src)
 +	})
++	unread := c.d.takeUnread(c.src)
 +	if err != nil {
 +		err = c.d.located(c.d.ownError(err, c.src))
 +		c.passed = append(c.passed, err)
 +		c.held = append(c.held, reports)
++		c.heldUnread = append(c.heldUnread, unread)
 +		return err
 +	}
++	c.readKeys(unread)
 +	c.d.reportUnknown(reports)
 +	return nil
 +}
 +
-+// failed returns err, the error of the unmarshaler, as unmarshalerError
-+// does. When err is the error of a call, unchanged, it reports the unknown
-+// fields of that call. An error that the unmarshaler took out of the path
-+// of that error, as errors.As does, is the error of the call too.
-+func (c *callbackCalls) failed(err error) error {
++// result returns err, the result of the unmarshaler, as unmarshalerError
++// does for an error. When err is the error of a call, unchanged, it reports
++// the unknown fields of that call. An error that the unmarshaler took out
++// of the path of that error, as errors.As does, is the error of the call
++// too. For an inline field, result records the keys that the calls left. A
++// call that failed counts when err is its error. It also counts when err
++// wraps its error and the decode rejects unknown fields, because the error
++// of a call for a field that is not inline holds them.
++func (c *callbackCalls) result(err error) error {
++	defer func() { c.d.leaveUnread(c.src, c.unread) }()
++	if err == nil {
++		return nil
++	}
 +	for i, p := range c.passed {
 +		if at, ok := p.(*PathError); ok && sameError(err, at.Err) {
 +			err = p
 +		}
 +		if sameError(err, p) {
 +			c.d.reportUnknown(c.held[i])
++			c.readKeys(c.heldUnread[i])
 +			break
++		}
++		if c.d.unknownField == nil && wraps(err, p) {
++			c.readKeys(c.heldUnread[i])
 +		}
 +	}
 +	return c.d.unmarshalerError(err, c.src, c.passed...)
@@ -2717,7 +2796,7 @@
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
-@@ -1045,21 +2763,374 @@
+@@ -1045,21 +2802,374 @@
  	return nil
  }
  
@@ -3100,7 +3179,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,118 +3142,928 @@
+@@ -1071,118 +3181,928 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -4046,8 +4125,9 @@
  	}
 -	return m, nil
 +	return m, ctxs, nil
-+}
-+
+ }
+ 
+-func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
 +// namesInlineField reports whether fieldMap names a field of the inline
 +// struct that typ reaches through its pointers, so that
 +// setDefaultValueIfConflicted sets that field.
@@ -4070,14 +4150,13 @@
 +		}
 +	}
 +	return false
- }
- 
--func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
++}
++
 +func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
  	for v.Type().Kind() == reflect.Ptr {
  		v = v.Elem()
  	}
-@@ -1205,20 +3753,64 @@
+@@ -1205,20 +4125,64 @@
  		}
  		// if declared same key name, set default value
  		fieldValue := v.Field(i)
@@ -4255,7 +4334,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,33 +4290,74 @@
+@@ -1354,60 +4314,80 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4281,14 +4360,14 @@
 +						maps.DeleteFunc(unknownFields, func(key string, node ast.Node) bool {
 +							return merged[key] == node
 +						})
- 					}
++					}
 +					// The field reads the anchor as a field at a plain
 +					// alias of the anchor does.
 +					value, err := d.below(ctx, Step{Merge: true}, fieldValue.Type(), fieldValue, mergeAlias)
 +					if err != nil {
 +						d.noteField(&found, err, structType.Name(), field.Name, true)
 +						continue
-+					}
+ 					}
 +					fieldValue.Set(value)
  				}
  				continue
@@ -4317,9 +4396,15 @@
 +			for _, k := range names {
  				key := &ast.StringNode{BaseNode: &ast.BaseNode{}, Value: k}
 -				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, v))
+-			}
+-			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
+-			if d.disallowUnknownField {
+-				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
+-					return err
+-				}
 +				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, keyToNodeMap[k]))
  			}
--			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
+-
 +			// A field that the struct names too keeps the value that the
 +			// inline field started from there. The decode might write into
 +			// the maps and pointer targets of the start, so the field takes
@@ -4338,12 +4423,7 @@
 +			d.inlineSources[mapNode] = d.written(src)
 +			newFieldValue, err := d.createDecodedNewValue(withEntryContexts(ctx, valueCtxs), fieldValue.Type(), start, mapNode)
 +			delete(d.inlineSources, mapNode)
- 			if d.disallowUnknownField {
- 				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
- 					return err
-@@ -1388,26 +4011,10 @@
- 			}
- 
++			keepUnread(unknownFields, d.takeUnread(mapNode))
  			if err != nil {
 -				if foundErr != nil {
 -					continue
@@ -4370,7 +4450,7 @@
  			fieldValue.Set(newFieldValue)
  			continue
  		}
-@@ -1422,31 +4029,38 @@
+@@ -1422,31 +4374,40 @@
  			fieldValue.Set(reflect.Zero(fieldValue.Type()))
  			continue
  		}
@@ -4405,6 +4485,8 @@
  
  	// Ignore unknown fields when parsing an inline struct (recognized by a nil token).
  	// Unknown fields are expected (they could be fields from the parent struct).
++	// The parent struct checks the keys that remain.
++	d.leaveUnread(src, unknownFields)
  	if len(unknownFields) != 0 && d.disallowUnknownField && src.GetToken() != nil {
 -		for key, node := range unknownFields {
 +		// The keys go in the order of the document, so the decoder names
@@ -4469,7 +4551,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,29 +4536,29 @@
+@@ -1545,29 +4557,29 @@
  	elemType := arrayType.Elem()
  	idx := 0
  

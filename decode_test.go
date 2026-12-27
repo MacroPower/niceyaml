@@ -28871,6 +28871,69 @@ func (s *strictText) UnmarshalYAML(data []byte) error {
 	return yaml.Unmarshal(data, (*plain)(s)) //nolint:wrapcheck // The decode reports the error as it is.
 }
 
+// strictPort decodes itself through a map, so it reads every key of its
+// mapping. Its Go field does not name a key.
+type strictPort struct {
+	N int `yaml:"-"`
+}
+
+func (p *strictPort) UnmarshalYAML(unmarshal func(any) error) error {
+	var v map[string]int
+
+	err := unmarshal(&v)
+	p.N = v["n"]
+
+	return err
+}
+
+// strictPresence decodes itself through a second type with the same fields,
+// and then through a map that tells which keys are set.
+type strictPresence struct {
+	set map[string]any
+	A   int `yaml:"a"`
+}
+
+func (p *strictPresence) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain strictPresence
+
+	err := unmarshal((*plain)(p))
+	if err != nil {
+		return err
+	}
+
+	return unmarshal(&p.set)
+}
+
+// strictWrapped decodes itself through a second type with the same fields,
+// and wraps the error of that decode.
+type strictWrapped struct {
+	A int `yaml:"a"`
+	B int `yaml:"b"`
+}
+
+func (s *strictWrapped) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain strictWrapped
+
+	err := unmarshal((*plain)(s))
+	if err != nil {
+		return fmt.Errorf("wrapped: %w", err)
+	}
+
+	return nil
+}
+
+// strictJoined decodes itself through a second type with the same fields,
+// and joins an error of its own with the error of that decode.
+type strictJoined struct {
+	A int `yaml:"a"`
+}
+
+func (s *strictJoined) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain strictJoined
+
+	return errors.Join(errors.New("joined"), unmarshal((*plain)(s)))
+}
+
 // strictOption has the fields of [strictText] and no method. A function
 // from niceyaml.CustomUnmarshaler decodes it and accepts every key.
 type strictOption struct {
@@ -29843,6 +29906,46 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				`4:3: $.r.bbb~: unknown field "bbb"`,
 			),
 		},
+		// The unmarshaler of an inline field decides for the keys of the
+		// mapping, as it does for a field that is not inline.
+		"inline field that decodes itself through a map": {
+			decode: decodeAs[struct {
+				V strictPort `yaml:",inline"`
+			}](strict),
+			input: "n: 1\nzzz: 2\n",
+		},
+		"inline field that decodes itself from text": {
+			decode: decodeAs[struct {
+				V strictText `yaml:",inline"`
+			}](strict),
+			input: "x: 1\nzzz: 2\n",
+		},
+		"inline field that decodes itself through a second type": {
+			decode: decodeAs[struct {
+				V strictSelf `yaml:",inline"`
+				Y int        `yaml:"y"`
+			}](strict),
+			input: "x: 1\ny: 2\nzzz: 3\nn: [{a: 1, qqq: 2}]\n",
+			want: stringtest.JoinLF(
+				`3:1: $.zzz~: unknown field "zzz"`,
+				`4:12: $.n[0].qqq~: unknown field "qqq"`,
+			),
+		},
+		"inline field that decodes itself without its inline map": {
+			decode: decodeAs[struct {
+				R strictLooseStrict `yaml:",inline"`
+			}](strict),
+			input: "port: 2\naaa: 1\n",
+			want:  `2:1: $.aaa~: unknown field "aaa"`,
+		},
+		"inline field that decodes itself through a second type and a map": {
+			decode: decodeAs[struct {
+				V strictPresence `yaml:",inline"`
+				M int            `yaml:"m"`
+			}](strict),
+			input: "a: 1\nzzz: 2\nm: 1\n",
+			want:  `2:1: $.zzz~: unknown field "zzz"`,
+		},
 		// A map that reads an anchor does not take the keys of the
 		// mapping, even when a struct holds its struct inline.
 		"beside an inline map that reads an anchor": {
@@ -29913,6 +30016,63 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 			}
 		})
 	}
+
+	// The error of the callback holds the unknown fields of a field that is
+	// not inline, so an unmarshaler that wraps it keeps them. A warning
+	// comes only from a call whose error comes back unchanged.
+	t.Run("inline field that wraps the error of its callback", func(t *testing.T) {
+		t.Parallel()
+
+		type target struct {
+			V strictWrapped `yaml:",inline"`
+			M int           `yaml:"m"`
+		}
+
+		doc := yamltest.FirstDocument(t, "a: q\nzzz: 2\nm: 1\n")
+
+		_, err := doc.Decode[target](t.Context(), strict)
+		require.EqualError(t, err, stringtest.JoinLF(
+			"2 problems",
+			`1:4: $.a: wrapped: expected integer, got string`,
+			`2:1: $.zzz~: unknown field "zzz"`,
+		))
+
+		warnings := niceyaml.NewWarnings()
+
+		_, err = doc.Decode[target](warnings.Context(t.Context()),
+			niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))
+		require.EqualError(t, err, `1:4: $.a: wrapped: expected integer, got string`)
+		require.NoError(t, warnings.Err())
+	})
+
+	t.Run("inline field that wraps two problems of its callback", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := yamltest.FirstDocument(t, "a: q\nb: q\nzzz: 2\n").Decode[struct {
+			V strictWrapped `yaml:",inline"`
+		}](t.Context(), strict)
+		require.EqualError(t, err, stringtest.JoinLF(
+			"2 problems",
+			`1:1: $: wrapped:`,
+			`1:4: $.a: expected integer, got string`,
+			`2:4: $.b: expected integer, got string`,
+			`3:1: $.zzz~: unknown field "zzz"`,
+		))
+	})
+
+	t.Run("inline field that joins the error of its callback", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := yamltest.FirstDocument(t, "a: q\nzzz: 2\n").Decode[struct {
+			V strictJoined `yaml:",inline"`
+		}](t.Context(), strict)
+		require.EqualError(t, err, stringtest.JoinLF(
+			"2 problems",
+			`1:1: $: joined`,
+			`1:4: $.a: expected integer, got string`,
+			`2:1: $.zzz~: unknown field "zzz"`,
+		))
+	})
 
 	t.Run("inline map fills under each mode", func(t *testing.T) {
 		t.Parallel()

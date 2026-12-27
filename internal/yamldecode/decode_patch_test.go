@@ -9450,6 +9450,146 @@ func TestUnmarshalInlineFieldText(t *testing.T) {
 	})
 }
 
+// callsByCallback decodes itself through one call of the callback for each
+// target that targets returns. It returns the error of the last call.
+type callsByCallback struct {
+	targets func() []any
+}
+
+func (c *callsByCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	var err error
+
+	for _, target := range c.targets() {
+		err = unmarshal(target)
+	}
+
+	return err
+}
+
+func TestUnmarshalInlineFieldUnknownFields(t *testing.T) {
+	t.Parallel()
+
+	type named struct{ N int }
+
+	type outer[T any] struct {
+		V T `yaml:",inline"`
+		M int
+	}
+
+	calls := func(targets func() []any) any {
+		return &outer[*callsByCallback]{V: &callsByCallback{targets: targets}}
+	}
+
+	// The keys that an inline field reads are not unknown fields of the
+	// struct that holds it. A type that decodes itself reads every key,
+	// except where it decodes a struct through the callback. It then reads
+	// the keys of the struct, even when it decodes a map too. Go-yaml
+	// compares the keys with the Go fields of the type instead.
+	tcs := map[string]struct {
+		v    any
+		opts []yaml.DecodeOption
+		src  string
+		want []string
+		err  bool
+	}{
+		"bytes": {
+			v: &outer[bytesValue]{},
+		},
+		"pointer": {
+			v: &outer[*bytesValue]{},
+		},
+		"inline field of an inline struct": {
+			v: &outer[outer[bytesValue]]{},
+		},
+		"function from CustomUnmarshaler": {
+			v: &outer[customReparsed]{},
+			opts: []yaml.DecodeOption{
+				yaml.CustomUnmarshaler(func(*customReparsed, []byte) error { return nil }),
+			},
+		},
+		"UnmarshalJSON method": {
+			v:    &outer[mergedJSONValue]{},
+			opts: []yaml.DecodeOption{yaml.UseJSONUnmarshaler()},
+		},
+		"callback into bytes": {
+			v: &outer[bytesByCallback]{},
+		},
+		"no call of the callback": {
+			v: calls(func() []any { return nil }),
+		},
+		"callback into a map": {
+			v: calls(func() []any { return []any{&map[string]int{}} }),
+		},
+		"callback into a struct": {
+			v:    calls(func() []any { return []any{&named{}} }),
+			want: []string{"$.x~", "$.y~"},
+		},
+		"callback into a struct below an inline struct": {
+			v: &outer[outer[*callsByCallback]]{V: outer[*callsByCallback]{V: &callsByCallback{
+				targets: func() []any { return []any{&named{}} },
+			}}},
+			want: []string{"$.x~", "$.y~"},
+		},
+		"callback into a struct and a map": {
+			v:    calls(func() []any { return []any{&named{}, &map[string]int{}} }),
+			want: []string{"$.x~", "$.y~"},
+		},
+		"callback into a map and a struct": {
+			v:    calls(func() []any { return []any{&map[string]int{}, &named{}} }),
+			want: []string{"$.x~", "$.y~"},
+		},
+		"callback into a struct of every key and a second struct": {
+			v: calls(func() []any { return []any{&struct{ N, M, X, Y int }{}, &named{}} }),
+		},
+		"callback into two structs": {
+			v:    calls(func() []any { return []any{&struct{ N, X int }{}, &struct{ N int }{}} }),
+			want: []string{"$.y~"},
+		},
+		"map after a struct that does not decode": {
+			v:   calls(func() []any { return []any{&named{}, &map[string]any{}} }),
+			src: "n: a\nx: 1\n",
+		},
+		"struct after a map that does not decode": {
+			v:    calls(func() []any { return []any{&map[string]int{}, &struct{ N string }{}} }),
+			src:  "n: a\nx: 1\n",
+			want: []string{"$.x~"},
+		},
+		"struct that does not decode": {
+			v:    calls(func() []any { return []any{&named{}} }),
+			src:  "n: a\nx: 1\n",
+			want: []string{"$.x~"},
+			err:  true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src := tc.src
+			if src == "" {
+				src = "n: 1\nm: 2\nx: 3\ny: 4\n"
+			}
+
+			var reported []string
+
+			report := yaml.ReportUnknownField(func(err error) {
+				reported = append(reported, pathOf(err))
+			})
+
+			err := yaml.UnmarshalWithOptions([]byte(src), tc.v,
+				append(tc.opts, report, yaml.CollectErrors())...)
+			if tc.err {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tc.want, reported)
+		})
+	}
+}
+
 // panicText panics when it decodes.
 type panicText struct{}
 

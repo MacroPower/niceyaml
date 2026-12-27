@@ -75,7 +75,10 @@ func Strict() DecodeOption {
 // destination is a struct and the input contains object keys that do not
 // match any non-ignored, exported fields in the destination. A map that a
 // struct holds inline takes every key that the struct does not name, so
-// such a struct does not have unknown fields.
+// such a struct does not have unknown fields. An inline field that decodes
+// itself takes every key too, except where it decodes a struct through the
+// callback of the decoder. It then takes the keys that the struct declares,
+// even when it also decodes a map through the callback.
 func DisallowUnknownField() DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
