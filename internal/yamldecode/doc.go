@@ -29,7 +29,8 @@
 // package. The tests in decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
-// that the copy needs outside those files. The decode options are copies
+// that the copy needs outside those files. They also hold [DecodeText],
+// which go-yaml lacks. The decode options are copies
 // of go-yaml's, because go-yaml's options set the unexported fields of
 // go-yaml's own Decoder. The Unmarshal and NodeToValue functions are
 // copies of go-yaml's too. The comment, map, validator, and unmarshaler

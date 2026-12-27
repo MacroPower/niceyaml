@@ -77,8 +77,8 @@ func Strict() DecodeOption {
 // struct holds inline takes every key that the struct does not name, so
 // such a struct does not have unknown fields. An inline field that decodes
 // itself takes every key too, except where it decodes a struct through the
-// callback of the decoder. It then takes the keys that the struct declares,
-// even when it also decodes a map through the callback.
+// callback of the decoder or through [DecodeText]. It then takes the keys
+// that the struct declares, even when it also decodes a map there.
 func DisallowUnknownField() DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
@@ -159,7 +159,8 @@ func CustomUnmarshaler[T any](unmarshaler func(*T, []byte) error) DecodeOption {
 
 // CustomUnmarshalerContext overrides any decoding process for the type
 // specified in generics. Similar to CustomUnmarshaler, but allows passing
-// a context to the unmarshaler function.
+// a context to the unmarshaler function. A function that decodes its text
+// with a decoder of its own runs that decode through [DecodeText].
 func CustomUnmarshalerContext[T any](unmarshaler func(context.Context, *T, []byte) error) DecodeOption {
 	return func(d *Decoder) error {
 		var typ *T

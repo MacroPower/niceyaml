@@ -172,8 +172,9 @@ func WithMigrateHint(hint string) RegistryOption {
 // unknown fields of each manifest become warnings of the load. Neither
 // UnknownFieldsWarn nor UnknownFieldsReject reports the type fields that
 // the registry reads, except through the decode function of a
-// [niceyaml.CustomUnmarshaler]. That function does not admit them, as the
-// package documentation describes.
+// [niceyaml.CustomUnmarshaler]. That function does not admit them, except
+// those of the mapping that holds an inline field, as the package
+// documentation describes.
 func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 	return func(c *registryConfig) {
 		c.decodeOptions = append(c.decodeOptions, opts...)

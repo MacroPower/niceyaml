@@ -6507,6 +6507,11 @@ func (c *jsonCafe) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// inlineCafe is the Go type of a kind that holds a Cafe inline.
+type inlineCafe struct {
+	Cafe Cafe `yaml:",inline"`
+}
+
 func TestRegistry_Load_SelfDecodingTypes(t *testing.T) {
 	t.Parallel()
 
@@ -6595,6 +6600,30 @@ func TestRegistry_Load_SelfDecodingTypes(t *testing.T) {
 				}
 			},
 			want:  Brew{TypeMeta: TypeMeta{APIVersion: "v1", Kind: "Brew"}, Metadata: yamull},
+			calls: 1,
+		},
+		"custom unmarshaler of an inline field of the kind": {
+			kind: "Cafe",
+			opts: func(calls *atomic.Int32) []manifest.RegistryOption {
+				return []manifest.RegistryOption{
+					manifest.WithTypeRules(niceyaml.CustomUnmarshaler(
+						func(_ context.Context, c *Cafe, decode func(any) error) error {
+							calls.Add(1)
+
+							var f cafeFields
+
+							err := decode(&f)
+							*c = Cafe(f)
+
+							return err
+						},
+					)),
+					manifest.WithKinds(manifest.NewKind[inlineCafe]("Cafe", named, manifest.Version("v1"))),
+				}
+			},
+			// The load checks the keys of the mapping of an inline field,
+			// so it admits the type fields that Cafe does not declare.
+			want:  inlineCafe{Cafe: Cafe{Metadata: yamull}},
 			calls: 1,
 		},
 		"JSON unmarshaler of the kind": {

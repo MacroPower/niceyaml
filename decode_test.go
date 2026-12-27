@@ -28946,6 +28946,42 @@ type strictOption struct {
 	X int         `yaml:"x"`
 }
 
+// strictPorts holds a number and a nested struct. The tests decode it
+// through a function from niceyaml.CustomUnmarshaler.
+type strictPorts struct {
+	Sub *strictSub `yaml:"sub"`
+	N   int        `yaml:"n"`
+}
+
+// strictSub is the struct below [strictPorts].
+type strictSub struct {
+	A int `yaml:"a"`
+}
+
+// strictHalves decodes itself through two structs, each with some of the
+// keys that it reads.
+type strictHalves struct{ N, X int }
+
+func (s *strictHalves) UnmarshalYAML(unmarshal func(any) error) error {
+	var n struct {
+		N int `yaml:"n"`
+	}
+
+	err := unmarshal(&n)
+	if err != nil {
+		return err
+	}
+
+	var x struct {
+		X int `yaml:"x"`
+	}
+
+	err = unmarshal(&x)
+	s.N, s.X = n.N, x.X
+
+	return err
+}
+
 // strictRegistered has the fields of [strictOption]. A function from
 // yaml.RegisterCustomUnmarshaler accepts every key of it, and a decode of
 // niceyaml does not call that function.
@@ -30077,6 +30113,384 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 			`1:4: $.a: expected integer, got string`,
 			`2:1: $.zzz~: unknown field "zzz"`,
 		))
+	})
+
+	// A function from CustomUnmarshaler decodes the text of its value apart
+	// from the document. For an inline field, that text holds the keys of
+	// the other fields too.
+	t.Run("inline field that a custom unmarshaler decodes", func(t *testing.T) {
+		t.Parallel()
+
+		type decodeFunc = func(ctx context.Context, p *strictPorts, decode func(any) error) error
+
+		type inner struct {
+			V strictPorts `yaml:",inline"`
+			M int         `yaml:"m"`
+		}
+
+		byFields := func(_ context.Context, p *strictPorts, decode func(any) error) error {
+			type plain strictPorts
+
+			return decode((*plain)(p))
+		}
+
+		// The want of each case holds the problems under
+		// UnknownFieldsReject, and warned the warnings under
+		// UnknownFieldsWarn.
+		tcs := map[string]struct {
+			fn     decodeFunc
+			decode func(context.Context, *niceyaml.Node, ...niceyaml.DecodeOption) error
+			opts   []niceyaml.DecodeOption
+			input  string
+			want   string
+			warned string
+		}{
+			"key of a field beside it": {
+				fn:    byFields,
+				input: "n: 1\nm: 2\n",
+			},
+			"key that no field declares": {
+				fn:     byFields,
+				input:  "n: 1\nzzz: 3\nm: 2\n",
+				want:   `2:1: $.zzz~: unknown field "zzz"`,
+				warned: `2:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"keys of a merge key": {
+				fn:     byFields,
+				opts:   []niceyaml.DecodeOption{niceyaml.WithAllowedFieldPrefixes("x-")},
+				input:  "x-b: &b {n: 1, zzz: 3}\n<<: *b\nm: 2\n",
+				want:   `1:16: $.zzz~: unknown field "zzz"`,
+				warned: `1:16: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"mapping with a tag and an anchor": {
+				fn:     byFields,
+				input:  "!!map &a\nn: 1\nm: 2\nzzz: 3\n",
+				want:   `4:1: $.zzz~: unknown field "zzz"`,
+				warned: `4:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			// The function decodes the value below the key, so the field
+			// comes back inside its error.
+			"key below the mapping": {
+				fn:    byFields,
+				input: "n: 1\nm: 2\nsub:\n  a: 1\n  qqq: 2\n",
+				want:  `5:3: $.sub.qqq~: unknown field "qqq"`,
+			},
+			"decode into a map": {
+				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
+					var v map[string]any
+
+					err := decode(&v)
+					p.N = 1
+
+					return err
+				},
+				input: "n: 1\nzzz: 3\nm: 2\n",
+			},
+			"decode into two structs": {
+				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
+					var v struct {
+						X int `yaml:"x"`
+					}
+
+					err := decode(&v)
+					if err != nil {
+						return err
+					}
+
+					type plain strictPorts
+
+					return decode((*plain)(p))
+				},
+				input:  "n: 1\nx: 2\nzzz: 3\nm: 2\n",
+				want:   `3:1: $.zzz~: unknown field "zzz"`,
+				warned: `3:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"decode into a struct after one that fails": {
+				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
+					var v struct {
+						N []int `yaml:"n"`
+						X int   `yaml:"x"`
+					}
+
+					if decode(&v) == nil {
+						return errors.New("decoded a list")
+					}
+
+					type plain strictPorts
+
+					return decode((*plain)(p))
+				},
+				input:  "n: 1\nx: 2\nm: 2\n",
+				want:   `2:1: $.x~: unknown field "x"`,
+				warned: `2:1: warning: $.x~: unknown field "x"`,
+			},
+			"decode into a type that decodes itself": {
+				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
+					var v strictWrapped
+
+					err := decode(&v)
+					p.N = 1
+
+					return err
+				},
+				input:  "a: 1\nzzz: 3\nm: 2\n",
+				want:   `2:1: $.zzz~: unknown field "zzz"`,
+				warned: `2:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"decode a tagged mapping into a type that decodes two structs": {
+				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
+					var v strictHalves
+
+					err := decode(&v)
+					p.N = v.N
+
+					return err
+				},
+				input: "!!map\nn: 1\nx: 2\nm: 2\n",
+			},
+			"decode into two structs from two goroutines": {
+				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
+					var (
+						wg sync.WaitGroup
+						v  struct {
+							X int `yaml:"x"`
+						}
+						errPorts, errV error
+					)
+
+					type plain strictPorts
+
+					wg.Go(func() { errPorts = decode((*plain)(p)) })
+					wg.Go(func() { errV = decode(&v) })
+					wg.Wait()
+
+					return errors.Join(errPorts, errV)
+				},
+				input:  "n: 1\nx: 2\nzzz: 3\nm: 2\n",
+				want:   `3:1: $.zzz~: unknown field "zzz"`,
+				warned: `3:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			// A value below the mapping is not inline, so its function
+			// gets the error of each unknown field of the value.
+			"function below another function": {
+				fn: byFields,
+				decode: func(ctx context.Context, n *niceyaml.Node, opts ...niceyaml.DecodeOption) error {
+					_, err := n.Decode[inner](ctx, append(opts,
+						niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+							func(_ context.Context, s *strictSub, decode func(any) error) error {
+								type plain strictSub
+
+								return decode((*plain)(s))
+							},
+						)))...)
+
+					return err
+				},
+				input: "n: 1\nm: 2\nsub:\n  a: 1\n  qqq: 2\n",
+				want:  `5:3: $.sub.qqq~: unknown field "qqq"`,
+			},
+			"inline function of an inline function": {
+				fn: byFields,
+				decode: func(ctx context.Context, n *niceyaml.Node, opts ...niceyaml.DecodeOption) error {
+					type outer struct {
+						V inner `yaml:",inline"`
+						Y int   `yaml:"y"`
+					}
+
+					_, err := n.Decode[outer](ctx, append(opts,
+						niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+							func(_ context.Context, v *inner, decode func(any) error) error {
+								type plain inner
+
+								return decode((*plain)(v))
+							},
+						)))...)
+
+					return err
+				},
+				input:  "n: 1\nm: 2\ny: 3\nzzz: 4\n",
+				want:   `4:1: $.zzz~: unknown field "zzz"`,
+				warned: `4:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"key that the decode admits": {
+				fn: byFields,
+				opts: []niceyaml.DecodeOption{
+					niceyaml.WithAllowedFields(paths.Doc().Child("kind")),
+					niceyaml.WithAllowedFieldPrefixes("x-"),
+				},
+				input: "kind: a\nx-foo: 1\nn: 1\nm: 2\n",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				decode := tc.decode
+				if decode == nil {
+					decode = func(ctx context.Context, n *niceyaml.Node, opts ...niceyaml.DecodeOption) error {
+						got, err := n.Decode[inner](ctx, opts...)
+						if err == nil {
+							assert.Equal(t, 1, got.V.N)
+							assert.Equal(t, 2, got.M)
+						}
+
+						return err
+					}
+				}
+
+				doc := yamltest.FirstDocument(t, tc.input)
+				opts := append([]niceyaml.DecodeOption{
+					niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(tc.fn)),
+				}, tc.opts...)
+
+				// The default mode accepts every unknown field.
+				err := decode(t.Context(), doc, opts...)
+				require.NoError(t, err)
+
+				err = decode(t.Context(), doc, append(opts, strict)...)
+				if tc.want == "" {
+					require.NoError(t, err)
+				} else {
+					require.EqualError(t, err, tc.want)
+					require.ErrorIs(t, err, niceyaml.ErrUnknownField)
+				}
+
+				warnings := niceyaml.NewWarnings()
+
+				err = decode(warnings.Context(t.Context()), doc,
+					append(opts, niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))...)
+				require.NoError(t, err)
+
+				if tc.warned == "" {
+					require.NoError(t, warnings.Err())
+				} else {
+					require.EqualError(t, warnings.Err(), tc.warned)
+				}
+			})
+		}
+	})
+
+	t.Run("inline field whose custom unmarshaler leaves a goroutine", func(t *testing.T) {
+		t.Parallel()
+
+		type target struct {
+			V strictPorts   `yaml:",inline"`
+			W strictWrapped `yaml:"w"`
+		}
+
+		doc := yamltest.FirstDocument(t, "n: 1\nw: {a: 2}\n")
+
+		// The decode in the goroutine ends after the function returned, so
+		// the race detector finds state that it shares with the outer
+		// decode.
+		for _, mode := range []niceyaml.UnknownFieldsMode{
+			niceyaml.UnknownFieldsReject,
+			niceyaml.UnknownFieldsWarn,
+		} {
+			late := make(chan error, 1)
+			returned := make(chan struct{})
+			ctx := niceyaml.NewWarnings().Context(t.Context())
+
+			got, err := doc.Decode[target](ctx, niceyaml.WithUnknownFields(mode),
+				niceyaml.OverrideTypeRules(
+					niceyaml.CustomUnmarshaler(
+						func(_ context.Context, p *strictPorts, decode func(any) error) error {
+							defer close(returned)
+
+							var v struct {
+								W strictSub `yaml:"w"`
+							}
+
+							go func() { late <- decode(&v) }()
+
+							type plain strictPorts
+
+							return decode((*plain)(p))
+						},
+					),
+					// The goroutine alone decodes a strictSub.
+					niceyaml.CustomUnmarshaler(
+						func(context.Context, *strictSub, func(any) error) error {
+							<-returned
+
+							return nil
+						},
+					),
+				))
+			require.NoError(t, err)
+			assert.Equal(t, target{V: strictPorts{N: 1}, W: strictWrapped{A: 2}}, got)
+			require.NoError(t, <-late)
+		}
+	})
+
+	t.Run("inline field whose custom unmarshaler fails", func(t *testing.T) {
+		t.Parallel()
+
+		type target struct {
+			V strictPorts `yaml:",inline"`
+			M int         `yaml:"m"`
+		}
+
+		tcs := map[string]struct {
+			wrap   func(error) error
+			want   string
+			warned string
+		}{
+			"same error": {
+				wrap: func(err error) error { return err },
+				want: stringtest.JoinLF(
+					"2 problems",
+					`1:4: $.n: expected integer, got string`,
+					`2:1: $.zzz~: unknown field "zzz"`,
+				),
+				warned: `2:1: warning: $.zzz~: unknown field "zzz"`,
+			},
+			"wrapped error": {
+				wrap: func(err error) error { return fmt.Errorf("wrapped: %w", err) },
+				want: stringtest.JoinLF(
+					"2 problems",
+					`1:4: $.n: wrapped: expected integer, got string`,
+					`2:1: $.zzz~: unknown field "zzz"`,
+				),
+			},
+			"other error": {
+				wrap: func(error) error { return errors.New("other") },
+				want: `1:1: $: other`,
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				rule := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+					func(_ context.Context, p *strictPorts, decode func(any) error) error {
+						type plain strictPorts
+
+						return tc.wrap(decode((*plain)(p)))
+					},
+				))
+
+				doc := yamltest.FirstDocument(t, "n: q\nzzz: 2\nm: 1\n")
+
+				_, err := doc.Decode[target](t.Context(), rule, strict)
+				require.EqualError(t, err, tc.want)
+
+				warnings := niceyaml.NewWarnings()
+
+				_, err = doc.Decode[target](warnings.Context(t.Context()), rule,
+					niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))
+				require.Error(t, err)
+				require.NotErrorIs(t, err, niceyaml.ErrUnknownField)
+
+				if tc.warned == "" {
+					require.NoError(t, warnings.Err())
+				} else {
+					require.EqualError(t, warnings.Err(), tc.warned)
+				}
+			})
+		}
 	})
 
 	t.Run("inline map fills under each mode", func(t *testing.T) {

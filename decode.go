@@ -589,7 +589,9 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // the same fields is one such unmarshaler. A field below a value that a
 // function of [CustomUnmarshaler] decodes comes back inside the error of
 // that value. UnknownFieldsReject reports that error, and
-// UnknownFieldsWarn does not warn of the field.
+// UnknownFieldsWarn does not warn of the field. For an inline field that
+// such a function decodes, both modes report each unknown field of the
+// mapping that holds the inline field.
 //
 // A key of a reference document binds at the alias or the `<<` merge key
 // that led the decoder to the key, as the References section of the
@@ -626,15 +628,17 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // the decoder does not check them.
 //
 // A field tagged `yaml:",inline"` whose type decodes itself reads the
-// mapping of the struct that holds it. So the unmarshaler decides which
-// keys of that mapping the field reads. When it decodes into a struct
-// through the callback, a key that neither that struct nor another field
-// declares is an unknown field, even when the unmarshaler also decodes into
-// a map. When it decodes into more than one struct, the field reads each
-// key that one of those structs declares. When it does not decode into a
-// struct, such as when it decodes only into a map or parses the text
-// itself, the field reads every key. The mapping then does not have an
-// unknown field.
+// mapping of the struct that holds it. So the unmarshaler, or the function
+// of a [CustomUnmarshaler], decides which keys of that mapping the field
+// reads. When it decodes into a struct through the callback, a key that
+// neither that struct nor another field declares is an unknown field, even
+// when the unmarshaler also decodes into a map. The callback does not fail
+// for such a key, because the decoder checks the keys after the
+// unmarshaler returns. When the unmarshaler decodes into more than one
+// struct, the field reads each key that one of those structs declares.
+// When it does not decode into a struct, such as when it decodes only into
+// a map or parses the text itself, the field reads every key. The mapping
+// then does not have an unknown field.
 //
 // A decode does not call a function from [yaml.RegisterCustomUnmarshaler].
 // So it checks the fields of a type that such a function decodes, as it
@@ -722,7 +726,9 @@ func WithAllowedFieldPrefixes(prefixes ...string) DecodeOption {
 // [UnknownFieldsReject], it thus rejects an admitted key when the value
 // that it fills does not have a field for the key. A value of a node type
 // of the go-yaml ast package gets the node of the document with the key in
-// it. A [Validator] of the decode sees each key too.
+// it. A [Validator] of the decode sees each key too. For an inline field
+// that a CustomUnmarshaler decodes, the decode admits the keys of the
+// mapping that holds the field, but not those below that mapping.
 //
 // Each WithAllowedFields adds to the keys given before it. The option does
 // not change a decode under [UnknownFieldsIgnore].
@@ -812,7 +818,9 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 // decode function decodes the value with the type rules of the [Source],
 // defaults included, and the options of the decode. It reads an alias as
 // the content of its anchor, and it does not run a [Validator]. It does
-// not admit the keys of [WithAllowedFields]. A decode into a pointer to T
+// not admit the keys of [WithAllowedFields]. For a field tagged
+// `yaml:",inline"`, the value is the whole mapping of the struct that holds
+// the field, as [WithUnknownFields] describes. A decode into a pointer to T
 // calls fn again, so the decode function returns an error for such a
 // target. A function that decodes T by its fields decodes into a second
 // type with those fields, such as `type fields T`. A function that needs
@@ -1404,7 +1412,12 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 		cfg.unknownFields = UnknownFieldsIgnore
 	}
 
-	return valueError(doc.decodeUnbound(ctx, doc.AST(), dst, cfg))
+	// The text of an inline field holds the keys of the other fields of its
+	// struct too, so the outer decode checks the keys that dst leaves.
+	//nolint:wrapcheck // The outer decode places the error.
+	return yamldecode.DecodeText(ctx, func(opts ...yamldecode.DecodeOption) error {
+		return valueError(doc.decodeUnbound(ctx, doc.AST(), dst, cfg, opts...))
+	})
 }
 
 // readContent returns the node that a decode of node reads, and the alias
@@ -3113,12 +3126,14 @@ func refusesNull(tag *ast.TagNode) bool {
 // Node to bind. A node without content or a null leaves v as it is, so
 // defaults survive, but an untagged null clears a pointer or interface. A
 // v of the go-yaml type of the null, such as [ast.NullNode], gets a copy of
-// it, and a pointer to that type gets the node itself.
+// it, and a pointer to that type gets the node itself. The decoder takes
+// extra after the options of cfg.
 func (n *Node) decodeUnbound(
 	ctx context.Context,
 	node ast.Node,
 	v any,
 	cfg decodeConfig,
+	extra ...yamldecode.DecodeOption,
 ) error {
 	// A context that has ended stops the decode before the decoder reads
 	// any node.
@@ -3176,7 +3191,7 @@ func (n *Node) decodeUnbound(
 		opts = append(opts, budget)
 	}
 
-	dec := n.newDecoder(cfg, opts...)
+	dec := n.newDecoder(cfg, append(opts, extra...)...)
 	pointsToNode := kind == reflect.Pointer && reachesSyntaxNode(typ)
 
 	// The decoder reads a tag over a null as null in a struct, a map, a

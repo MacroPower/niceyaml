@@ -491,8 +491,10 @@
 // fails to load, such as one with an UnmarshalJSON method that rejects
 // unknown fields. The decode function that a CustomUnmarshaler gets does
 // not admit the type fields. By default, it rejects them when the value
-// that it fills does not declare them. Every error and every warning binds
-// in the file of the user.
+// that it fills does not declare them. For an inline field, the load
+// admits the type fields of the mapping that holds the field, as
+// [niceyaml.WithAllowedFields] describes. Every error and every warning
+// binds in the file of the user.
 //
 // The decode reads the document in the layout of the current version,
 // which can be a copy that the load made. Each validator of
