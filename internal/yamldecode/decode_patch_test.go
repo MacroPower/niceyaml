@@ -8237,6 +8237,56 @@ func TestResolveAliasInlineAliasBelowDocument(t *testing.T) {
 	assert.Equal(t, whole.V, scoped)
 }
 
+func TestUnmarshalUnexportedInlineAliasField(t *testing.T) {
+	t.Parallel()
+
+	// Go cannot set an embedded field of an unexported type, so the decoder
+	// refuses the struct, whether the mapping merges an anchor or not.
+	// Go-yaml panics where a "<<" key names an anchor.
+	type base struct {
+		X int `yaml:"x"`
+	}
+
+	type held struct {
+		A base `yaml:"A"`
+		C struct {
+			base `yaml:",omitempty,inline,alias"`
+
+			N int `yaml:"n"`
+		} `yaml:"C"`
+	}
+
+	type pointed struct {
+		A base `yaml:"A"`
+		C struct {
+			*base `yaml:",omitempty,inline,alias"`
+
+			N int `yaml:"n"`
+		} `yaml:"C"`
+	}
+
+	inputs := map[string]string{
+		"merge of an anchor": "A: &k {x: 1}\nC: {<<: *k, n: 2}\n",
+		"no merge key":       "C: {n: 2}\n",
+	}
+
+	targets := map[string]func() any{
+		"struct":  func() any { return new(held) },
+		"pointer": func() any { return new(pointed) },
+	}
+
+	for inputName, input := range inputs {
+		for targetName, target := range targets {
+			t.Run(inputName+" into "+targetName, func(t *testing.T) {
+				t.Parallel()
+
+				err := yaml.Unmarshal([]byte(input), target())
+				require.ErrorContains(t, err, "cannot set embedded type as unexported field")
+			})
+		}
+	}
+}
+
 // errorAt returns the line and column where err lies: at the node of an
 // UnmarshalerError, or at the token of an error of the decoder.
 func errorAt(t *testing.T, err error) string {

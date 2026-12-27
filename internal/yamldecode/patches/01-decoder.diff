@@ -3770,9 +3770,13 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1355,15 +3834,28 @@
+@@ -1354,33 +3833,66 @@
+ 		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
++			if !fieldValue.CanSet() {
++				return fmt.Errorf("cannot set embedded type as unexported field %s.%s", field.PkgPath, field.Name)
++			}
  			if structField.IsAutoAlias {
 -				if aliasName != "" {
 -					newFieldValue := d.anchorValueMap[aliasName]
@@ -3807,7 +3811,11 @@
  				}
  				continue
  			}
-@@ -1375,12 +3867,32 @@
+-			if !fieldValue.CanSet() {
+-				return fmt.Errorf("cannot set embedded type as unexported field %s.%s", field.PkgPath, field.Name)
+-			}
+ 			if fieldValue.Type().Kind() == reflect.Ptr && src.Type() == ast.NullType {
+ 				// set nil value to pointer
  				fieldValue.Set(reflect.Zero(fieldValue.Type()))
  				continue
  			}

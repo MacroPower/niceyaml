@@ -12972,6 +12972,75 @@ func TestDocument_Decode_InlineAliasField_Rejection(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_InlineAliasField_Unexported(t *testing.T) {
+	t.Parallel()
+
+	type base struct {
+		X int `yaml:"x"`
+	}
+
+	type held struct {
+		A base `yaml:"A"`
+		C struct {
+			base `yaml:",omitempty,inline,alias"`
+
+			N int `yaml:"n"`
+		} `yaml:"C"`
+	}
+
+	type pointed struct {
+		A base `yaml:"A"`
+		C struct {
+			*base `yaml:",omitempty,inline,alias"`
+
+			N int `yaml:"n"`
+		} `yaml:"C"`
+	}
+
+	const (
+		merge = "A: &k {x: 1}\nC: {<<: *k, n: 2}\n"
+		plain = "A: {x: 1}\nC: {n: 2}\n"
+	)
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+	}{
+		"merge of an anchor into a struct": {
+			input:  merge,
+			decode: decodeAs[held](),
+		},
+		"merge of an anchor into a pointer": {
+			input:  merge,
+			decode: decodeAs[pointed](),
+		},
+		"no merge key with a struct": {
+			input:  plain,
+			decode: decodeAs[held](),
+		},
+		"no merge key with a pointer": {
+			input:  plain,
+			decode: decodeAs[pointed](),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(
+				t,
+				err,
+				"2:1: $.C: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.base",
+			)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+			require.NotErrorAs(t, err, new(*niceyaml.PanicError))
+			assert.True(t, niceyaml.IsInvalid(err))
+		})
+	}
+}
+
 func TestDocument_Decode_InlineAliasField_UnknownFields(t *testing.T) {
 	t.Parallel()
 

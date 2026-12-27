@@ -4063,6 +4063,9 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		structField := structFieldMap[field.Name]
 		if structField.IsInline {
 			fieldValue := dst.FieldByName(field.Name)
+			if !fieldValue.CanSet() {
+				return fmt.Errorf("cannot set embedded type as unexported field %s.%s", field.PkgPath, field.Name)
+			}
 			if structField.IsAutoAlias {
 				if mergeAlias != nil {
 					if d.disallowUnknownField {
@@ -4088,9 +4091,6 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 					fieldValue.Set(value)
 				}
 				continue
-			}
-			if !fieldValue.CanSet() {
-				return fmt.Errorf("cannot set embedded type as unexported field %s.%s", field.PkgPath, field.Name)
 			}
 			if fieldValue.Type().Kind() == reflect.Ptr && src.Type() == ast.NullType {
 				// set nil value to pointer
