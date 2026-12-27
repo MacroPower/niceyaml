@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -104,9 +106,18 @@ func helpColorScheme() fang.ColorSchemeFunc {
 // errorHandler renders errors with the theme from [theme.Charm] on a dark
 // terminal and with the theme from [theme.CharmLight] on a light one, as
 // [helpColorScheme] colors help output. The excerpts of an error wrap to
-// the width of the terminal on stderr.
+// the width of the terminal on stderr. The handler prints nothing for an
+// error that wraps a [*reportedError], because stdout holds its problems.
 func errorHandler() fang.ErrorHandler {
-	return fangs.NewErrorHandler(fangs.WithLightDarkStyles(theme.CharmLight(), theme.Charm()))
+	handler := fangs.NewErrorHandler(fangs.WithLightDarkStyles(theme.CharmLight(), theme.Charm()))
+
+	return func(w io.Writer, styles fang.Styles, err error) {
+		if _, ok := errors.AsType[*reportedError](err); ok {
+			return
+		}
+
+		handler(w, styles, err)
+	}
 }
 
 // newRootCmd builds the nyaml root command and the function that stops

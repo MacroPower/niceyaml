@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -539,12 +540,13 @@ func TestValidateCmdHelp(t *testing.T) {
 	// The help names every source of a document's schema, so a reader
 	// learns that a run without --schema can still download one. It also
 	// names each exit status, so a script tells an invalid document from a
-	// run that could not check one, and names what each stream carries. It
+	// run that could not check one, and names what each stream carries in
+	// each format of --output. It
 	// names each flag that confines what a run reads and fetches.
 	long := validateCmd().Long
 	for _, want := range []string{
 		"--schema", "$schema=", "$schema=none", "SchemaStore", "$ref", "--strict",
-		"--schemastore=false", "--offline", "--schema-root",
+		"--schemastore=false", "--offline", "--schema-root", "--output",
 		"Stdout", "Stderr", "Exits 1", "Exits 2",
 	} {
 		assert.Contains(t, long, want)
@@ -967,6 +969,367 @@ func TestValidateCmdOutput(t *testing.T) {
 			assert.Equal(t, tc.exit, exitCode(err), "%v", err)
 			assert.Equal(t, want.String(), out.String())
 			assert.NotContains(t, out.String(), "\x1b")
+		})
+	}
+}
+
+// trimDir returns the JSON in out without the path of dir in front of each
+// file name.
+func trimDir(t *testing.T, out, dir string) string {
+	t.Helper()
+
+	prefix, err := json.Marshal(dir + string(filepath.Separator))
+	require.NoError(t, err)
+
+	return strings.ReplaceAll(out, strings.Trim(string(prefix), `"`), "")
+}
+
+func TestValidateCmdJSON(t *testing.T) {
+	t.Parallel()
+
+	// Stdout carries one object for each problem, in the order of the
+	// files, and stderr carries nothing.
+	const (
+		badLine = `{"message":"missing required property \"name\"","name":"bad.yaml","filePath":"bad.yaml",` +
+			`"path":"$.name","range":{"start":{"line":0,"col":0},"end":{"line":0,"col":5}}}`
+		missingLine = `{"message":"no such file or directory","name":"missing.yaml","filePath":"missing.yaml"}`
+		depLine     = `{"message":"deprecated field \"old\"","name":"dep.yaml","filePath":"dep.yaml",` +
+			`"path":"$.old~","range":{"start":{"line":1,"col":0},"end":{"line":1,"col":3}},"warning":true}`
+	)
+
+	files := map[string]string{
+		"good.yaml":   "name: a\n",
+		"bad.yaml":    "value: 1\n",
+		"dep.yaml":    stringtest.LinesLF("name: a", "old: 1"),
+		"deps.yaml":   stringtest.LinesLF("name: a", "old: 1", "---", "name: b", "old: 2"),
+		"mixed.yaml":  stringtest.LinesLF("old: 1", "value: 1"),
+		"syntax.yaml": "name: [\n",
+	}
+
+	tcs := map[string]struct {
+		// The name of one more file to write, which does not set "name".
+		invalid string
+		// Arguments after the schema flag. Each argument that does not
+		// start with "-" is relative to the test directory.
+		args []string
+		// The lines of stdout, with names relative to the test directory.
+		want []string
+		// The status the run exits with.
+		exit int
+	}{
+		"valid file": {args: []string{"good.yaml"}},
+		"control characters and markup in a matched name": {
+			invalid: "\x1b]52;c;eA==\a&.yaml",
+			args:    []string{"*&.yaml"},
+			want:    []string{strings.ReplaceAll(badLine, "bad.yaml", `\u001b]52;c;eA==\u0007&.yaml`)},
+			exit:    exitInvalid,
+		},
+		"every result": {
+			args: []string{"good.yaml", "bad.yaml", "missing.yaml", "dep.yaml", "deps.yaml", "syntax.yaml"},
+			want: []string{
+				badLine,
+				missingLine,
+				depLine,
+				`{"message":"deprecated field \"old\"","name":"deps.yaml","filePath":"deps.yaml",` +
+					`"path":"$.old~","range":{"start":{"line":1,"col":0},"end":{"line":1,"col":3}},"warning":true}`,
+				`{"message":"deprecated field \"old\"","name":"deps.yaml","filePath":"deps.yaml",` +
+					`"path":"$.old~","range":{"start":{"line":4,"col":0},"end":{"line":4,"col":3}},"warning":true}`,
+				`{"message":"sequence end token ']' not found","name":"syntax.yaml","filePath":"syntax.yaml",` +
+					`"range":{"start":{"line":0,"col":6},"end":{"line":0,"col":7}}}`,
+			},
+			exit: exitFailure,
+		},
+		"warnings of a file that passes": {args: []string{"dep.yaml"}, want: []string{depLine}},
+		"warnings of a file that fails": {
+			args: []string{"mixed.yaml"},
+			want: []string{
+				`{"message":"missing required property \"name\"","name":"mixed.yaml","filePath":"mixed.yaml",` +
+					`"path":"$.name","range":{"start":{"line":0,"col":0},"end":{"line":0,"col":3}}}`,
+				`{"message":"deprecated field \"old\"","name":"mixed.yaml","filePath":"mixed.yaml",` +
+					`"path":"$.old~","range":{"start":{"line":0,"col":0},"end":{"line":0,"col":3}},"warning":true}`,
+			},
+			exit: exitInvalid,
+		},
+		"strict reports a warning as an error": {
+			args: []string{"--strict", "good.yaml", "dep.yaml"},
+			want: []string{strings.Replace(depLine, `,"warning":true`, "", 1)},
+			exit: exitInvalid,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+
+			yamltest.WriteFiles(t, dir, files)
+
+			if tc.invalid != "" {
+				writeOrSkip(t, dir, tc.invalid, "value: 1\n")
+			}
+
+			args := []string{"--schema", yamltest.WriteFile(t, dir, "schema.json", oldSchema)}
+
+			for _, arg := range tc.args {
+				if !strings.HasPrefix(arg, "-") {
+					arg = filepath.Join(dir, arg)
+				}
+
+				args = append(args, arg)
+			}
+
+			out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+
+			err := quietValidateCmd(out, errOut, append(args, "-o", "json")...).Execute()
+			assert.Equal(t, tc.exit, exitCode(err), "%v", err)
+			assert.Equal(t, stringtest.LinesLF(tc.want...), trimDir(t, out.String(), dir))
+			assert.Empty(t, errOut.String())
+
+			// The error handler prints nothing for the error of the run.
+			if err != nil {
+				_, ok := errors.AsType[*reportedError](err)
+				assert.True(t, ok, "%v", err)
+			}
+
+			textErr := quietValidateCmd(io.Discard, io.Discard, args...).Execute()
+			assert.Equal(t, exitCode(textErr), exitCode(err))
+		})
+	}
+}
+
+// writerFunc is an [io.Writer] that calls itself for each write.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) {
+	return f(p)
+}
+
+func TestValidateCmdJSONCanceled(t *testing.T) {
+	t.Parallel()
+
+	// The first file is invalid. The second holds a document with a
+	// warning before one whose schema comes from the server, and the third
+	// is invalid too.
+	tcs := map[string]struct {
+		// The name and the message of each line. A line without a name
+		// stands as it is.
+		want []string
+		// Cancels the run before it starts.
+		before bool
+		// Cancels the run when it writes its first line.
+		onWrite bool
+	}{
+		"before the first file": {before: true, want: []string{`{"message":"context canceled"}`}},
+		// The error of the first file does not wrap the cancellation.
+		"after the first file validated": {
+			onWrite: true,
+			want: []string{
+				`a.yaml: missing required property "name"`,
+				`{"message":"context canceled"}`,
+			},
+		},
+		"during a schema fetch in the second file": {
+			want: []string{
+				`a.yaml: missing required property "name"`,
+				`b.yaml: deprecated field "old" (warning)`,
+				`b.yaml: load schema: "URL/s.json": context canceled`,
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			if tc.before {
+				cancel()
+			}
+
+			srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				cancel()
+				<-r.Context().Done()
+			}))
+			t.Cleanup(srv.Close)
+
+			dir := t.TempDir()
+			yamltest.WriteFile(t, dir, "s.json", oldSchema)
+
+			args := []string{"-o", "json", "--schemastore=false"}
+
+			for _, file := range []struct{ name, content string }{
+				{name: "a.yaml", content: yamltest.SchemaDirective("./s.json", "value: 1\n")},
+				{
+					name: "b.yaml",
+					content: yamltest.SchemaDirective("./s.json", stringtest.LinesLF("name: a", "old: 1", "---")) +
+						yamltest.SchemaDirective(srv.URL+"/s.json", "name: a\n"),
+				},
+				{name: "c.yaml", content: yamltest.SchemaDirective("./s.json", "value: 1\n")},
+			} {
+				args = append(args, yamltest.WriteFile(t, dir, file.name, file.content))
+			}
+
+			buf, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+
+			out := writerFunc(func(p []byte) (int, error) {
+				if tc.onWrite {
+					cancel()
+				}
+
+				return buf.Write(p)
+			})
+
+			err := quietValidateCmd(out, errOut, args...).ExecuteContext(ctx)
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, exitFailure, exitCode(err))
+			assert.Equal(t, 1, strings.Count(err.Error(), context.Canceled.Error()), err.Error())
+			assert.Empty(t, errOut.String())
+
+			var got []string
+
+			lines := strings.ReplaceAll(trimDir(t, buf.String(), dir), srv.URL, "URL")
+			for line := range strings.Lines(lines) {
+				var problem struct {
+					Name    string `json:"name"`
+					Message string `json:"message"`
+					Warning bool   `json:"warning"`
+				}
+
+				require.NoError(t, json.Unmarshal([]byte(line), &problem), line)
+
+				text := strings.TrimSuffix(line, "\n")
+				if problem.Name != "" {
+					text = problem.Name + ": " + problem.Message
+				}
+
+				if problem.Warning {
+					text += " (warning)"
+				}
+
+				got = append(got, text)
+			}
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestValidateCmdJSONWriteError(t *testing.T) {
+	t.Parallel()
+
+	// A run whose stdout fails returns every error for the error handler
+	// to print, because stdout lacks some of the problems.
+	tcs := map[string]struct {
+		args []string
+		// Parts of the error message besides the write error.
+		want []string
+		// The number of writes to stdout, which stop at the first failure.
+		writes int
+		// The status the run exits with.
+		exit int
+	}{
+		"invalid files": {
+			args:   []string{"bad.yaml", "missing.yaml"},
+			want:   []string{"missing required property", "missing.yaml"},
+			writes: 1,
+			exit:   exitFailure,
+		},
+		"file with a warning alone": {args: []string{"dep.yaml"}, writes: 1, exit: exitFailure},
+		"valid file":                {args: []string{"good.yaml"}},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+
+			yamltest.WriteFiles(t, dir, map[string]string{
+				"good.yaml": "name: a\n",
+				"bad.yaml":  "value: 1\n",
+				"dep.yaml":  stringtest.LinesLF("name: a", "old: 1"),
+			})
+
+			args := []string{"-o", "json", "--schema", yamltest.WriteFile(t, dir, "schema.json", oldSchema)}
+			for _, arg := range tc.args {
+				args = append(args, filepath.Join(dir, arg))
+			}
+
+			var writes int
+
+			out := writerFunc(func(p []byte) (int, error) {
+				writes++
+
+				return closedWriter{}.Write(p)
+			})
+
+			err := quietValidateCmd(out, io.Discard, args...).Execute()
+			assert.Equal(t, tc.exit, exitCode(err), "%v", err)
+			assert.Equal(t, tc.writes, writes)
+
+			if tc.writes == 0 {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, io.ErrClosedPipe)
+			assert.Contains(t, err.Error(), "write the problems: ")
+
+			for _, want := range tc.want {
+				assert.Contains(t, err.Error(), want)
+			}
+
+			_, ok := errors.AsType[*reportedError](err)
+			assert.False(t, ok, "%v", err)
+		})
+	}
+}
+
+func TestValidateCmdJSONUsageError(t *testing.T) {
+	t.Parallel()
+
+	// An error before the first file is not a problem of a file, so the
+	// error handler prints it and stdout holds nothing.
+	tcs := map[string]struct {
+		err  error
+		args []string
+		// The prefix of the error message.
+		prefix string
+	}{
+		"schema that does not load": {
+			args:   []string{"-o", "json", "--schema", "missing.json"},
+			err:    schema.ErrLoad,
+			prefix: "--schema: ",
+		},
+		"unknown format": {
+			args: []string{"-o", "yaml"},
+			err:  errUnknownOutput,
+			prefix: `invalid argument "yaml" for "-o, --output" flag: ` +
+				`unknown output format "yaml", want text or json`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			path := yamltest.WriteFile(t, t.TempDir(), "a.yaml", "name: a\n")
+
+			out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
+
+			err := quietValidateCmd(out, errOut, append(tc.args, path)...).Execute()
+			require.ErrorIs(t, err, tc.err)
+			assert.True(t, strings.HasPrefix(err.Error(), tc.prefix), err.Error())
+			assert.Equal(t, exitFailure, exitCode(err))
+			assert.Empty(t, out.String())
+			assert.Empty(t, errOut.String())
+
+			_, ok := errors.AsType[*reportedError](err)
+			assert.False(t, ok, "%v", err)
 		})
 	}
 }

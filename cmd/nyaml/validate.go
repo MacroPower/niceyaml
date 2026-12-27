@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 		offline     bool
 		strict      bool
 		limits      *limitFlags
+		output      *outputFormat
 	)
 
 	cmd := &cobra.Command{
@@ -67,8 +69,10 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 			"YAML. A schema in YAML reads its numbers as a YAML document " +
 			"does, so 1e3 is text and 010 is 8.\n\n" +
 			"Supports glob patterns like *.yaml.\n\n" +
-			"Stdout carries one result line for each file, written when the file " +
-			"finishes: \"valid\", \"valid, N warnings\", \"invalid\" when the " +
+			"With --output text, the default, a run writes its results for a " +
+			"person to read. Stdout carries one result line for each file, " +
+			"written when the file finishes: \"valid\", " +
+			"\"valid, N warnings\", \"invalid\" when the " +
 			"documents are at fault, or \"failed\" for any other error, such as " +
 			"a file that does not read. Stderr carries every " +
 			"diagnostic. The warnings of a file that passes print there before " +
@@ -76,6 +80,19 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 			"there together, with their warnings, after the last file. A " +
 			"canceled run writes no result line for the file it stopped in or " +
 			"for the files after it.\n\n" +
+			"With --output json, stdout carries one JSON object on a line of its " +
+			"own for each problem, written when the file of the problem " +
+			"finishes. The object of each warning holds \"warning\":true. With " +
+			"--strict, a warning is an error, so its object leaves that field " +
+			"out. The \"range\" of a problem counts lines and columns from 0. " +
+			"A file without problems writes nothing. A run canceled while it " +
+			"validates files writes the cancellation as a problem, and it " +
+			"writes nothing for the files after the one it stopped in. Stderr " +
+			"does not repeat a problem that stdout holds. An error before the " +
+			"first file, such as a --schema that does not load, prints on " +
+			"stderr alone. After a write to stdout fails, the run still " +
+			"validates the remaining files. It then prints the errors of every " +
+			"file and the error of the write on stderr, and exits 2.\n\n" +
 			"With --strict, a warning fails its file as an error does, so a " +
 			"file with a deprecated field reads as invalid.\n\n" +
 			"Exits 0 when every document is valid. Exits 1 when the documents " +
@@ -135,7 +152,16 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				return err
 			}
 
-			var errs []error
+			var (
+				errs []error
+				// The writer of the problems for --output json. It is nil
+				// for --output text, and a nil writer writes nothing.
+				problems *problemWriter
+			)
+
+			if *output == outputJSON {
+				problems = newProblemWriter(cmd.OutOrStdout())
+			}
 
 			for _, yamlPath := range yamlPaths {
 				// A canceled run reports the cancellation once, rather
@@ -143,13 +169,15 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				ctxErr := cmd.Context().Err()
 				if ctxErr != nil {
 					errs = append(errs, ctxErr)
+					problems.write(ctxErr)
 
 					break
 				}
 
 				// The warnings of a file that passes print on stderr
-				// before its result line, and the run still passes. A file
-				// that fails reports its warnings among its errors.
+				// before its result line, or on stdout for --output json,
+				// and the run still passes. A file that fails reports its
+				// warnings among its errors.
 				warnings := niceyaml.NewWarnings()
 
 				// The run holds the error of each file until the run ends.
@@ -173,6 +201,10 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 					err = niceyaml.Detach(err)
 				}
 
+				// The error of a file that passes does not hold its
+				// warnings, so they print on their own.
+				problems.write(cmp.Or(err, warnings.Err()))
+
 				// A run canceled during the file stops there. The error of
 				// the file reports the cancellation after it has read the
 				// file. So the bare cancellation joins only when none of
@@ -185,9 +217,18 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 
 					if !errors.Is(err, ctxErr) {
 						errs = append(errs, ctxErr)
+						problems.write(ctxErr)
 					}
 
 					break
+				}
+
+				if problems != nil {
+					if err != nil {
+						errs = append(errs, err)
+					}
+
+					continue
 				}
 
 				// A glob match takes its name from the file system, so
@@ -205,7 +246,7 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 				}
 			}
 
-			return errors.Join(errs...)
+			return problems.report(errs)
 		},
 	}
 
@@ -219,6 +260,7 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 	cmd.Flags().BoolVar(&strict, "strict", false, "Fail a file on a warning, such as a deprecated field")
 
 	limits = addLimitFlags(cmd)
+	output = addOutputFlag(cmd)
 
 	return cmd
 }
@@ -302,9 +344,10 @@ func fileResult(diag io.Writer, name string, err error, warnings *niceyaml.Warni
 func validateFile(ctx context.Context, yamlPath string, reg *schema.Registry, extra ...niceyaml.SourceOption) error {
 	// WithName keeps messages naming the file as the user typed it. The
 	// read uses the typed path, so a read error names the file that way
-	// too. The library draws the name as escape.Line draws it, and so does
-	// every line this command writes. Every line of a run thus spells the
-	// file one way.
+	// too. The library draws the name in a message as escape.Line draws
+	// it, and so does every result line of --output text. Every line of a
+	// text run thus spells the file one way. The lines of --output json
+	// hold the name as it is, which the JSON encoding escapes.
 	opts := append([]niceyaml.SourceOption{niceyaml.WithName(yamlPath)}, extra...)
 
 	source, err := niceyaml.NewSourceFromFile(yamlPath, opts...)

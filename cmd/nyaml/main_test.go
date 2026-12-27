@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"path/filepath"
 	"runtime"
@@ -260,6 +261,16 @@ func TestExitCode(t *testing.T) {
 			args: []string{"a.yaml", "b.yaml"},
 			want: exitFailure,
 		},
+		"invalid documents as JSON": {
+			files: map[string]string{"a.yaml": "value: 1\n", "b.yaml": "name: [\n"},
+			args:  []string{"--output=json", "--schema", "schema.json", "a.yaml", "b.yaml"},
+			want:  exitInvalid,
+		},
+		"invalid document beside a file that does not read as JSON": {
+			files: map[string]string{"a.yaml": "value: 1\n"},
+			args:  []string{"--output=json", "--schema", "schema.json", "a.yaml", "missing.yaml"},
+			want:  exitFailure,
+		},
 		"no file argument": {
 			args: []string{"--schema", "schema.json"},
 			want: exitFailure,
@@ -325,7 +336,7 @@ func TestErrorHandler(t *testing.T) {
 	plainCharm := theme.Charm().Styles().With(style.WithSurface(nil))
 	want := fangs.NewErrorHandler(fangs.WithPrinter(printer.New(printer.WithStyles(plainCharm))))
 
-	render := func(handler fang.ErrorHandler) string {
+	render := func(handler fang.ErrorHandler, err error) string {
 		var buf bytes.Buffer
 
 		handler(&colorprofile.Writer{Forward: &buf, Profile: colorprofile.TrueColor}, fang.Styles{}, err)
@@ -333,7 +344,13 @@ func TestErrorHandler(t *testing.T) {
 		return buf.String()
 	}
 
-	assert.Equal(t, render(want), render(errorHandler()))
+	assert.Equal(t, render(want, err), render(errorHandler(), err))
+
+	// Stdout holds the problems of a reported error, also when a caller
+	// wraps it.
+	reported := &reportedError{err: err}
+	assert.Empty(t, render(errorHandler(), reported))
+	assert.Empty(t, render(errorHandler(), fmt.Errorf("validate: %w", reported)))
 }
 
 func TestHelpColorScheme(t *testing.T) {
