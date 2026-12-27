@@ -22270,6 +22270,85 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			want:     "a: &x !!null null\nc: !!binary \"\"",
 			upstream: true,
 		},
+		"binary tag over base64 text under the null tag": {
+			src:      "a: &x !!null aGk=\nc: !!binary *x\n",
+			want:     "a: &x !!null aGk=\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over an integer under the null tag": {
+			src:      "a: &x !!null 1\nc: !!binary *x\n",
+			want:     "a: &x !!null 1\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over quoted base64 text under the null tag in a flow sequence": {
+			src:      "a: &x !!null \"aGk=\"\nc: [!!binary *x]\n",
+			want:     "a: &x !!null \"aGk=\"\nc: [ !!binary \"\"]",
+			upstream: true,
+		},
+		"binary tag over a block scalar under the null tag": {
+			src:      "a: &x !!null |\n  aGk=\nc: !!binary *x\nd: 1\n",
+			want:     "a: &x !!null |\n  aGk=\nc: !!binary \"\"\nd: 1",
+			upstream: true,
+		},
+		"binary tag over base64 text with a line comment under the null tag": {
+			comments: true,
+			src:      "a: &x !!null aGk= # c\nc: !!binary *x\n",
+			want:     "a: &x !!null aGk= # c\nc: !!binary \"\" # c",
+			upstream: true,
+		},
+		"binary tag over a written null under a local tag": {
+			src:      "a: &x !t null\nc: !!binary *x\n",
+			want:     "a: &x !t null\nc: !!binary \"null\"",
+			upstream: true,
+		},
+		"binary tag over a written null with a line comment under a local tag": {
+			comments: true,
+			src:      "a: &x !t null # c\nc: !!binary *x\n",
+			want:     "a: &x !t null # c\nc: !!binary \"null\" # c",
+			upstream: true,
+		},
+		"binary tag through an alias under a local tag of a written null under a local tag": {
+			src:      "a: &x !t null\nb: &y !t *x\nc: !!binary *y\n",
+			want:     "a: &x !t null\nb: &y  !t null\nc: !!binary \"null\"",
+			upstream: true,
+		},
+		"binary tag over a written null under a local tag on an implicit key": {
+			src:      "a: &x !t null\n!!binary *x : 1\n",
+			want:     "a: &x !t null\n!!binary \"null\" : 1",
+			upstream: true,
+		},
+		"binary tag over a written null under the string tag": {
+			src:  "a: &x !!str null\nc: !!binary *x\n",
+			want: "a: &x !!str null\nc: !!binary \"null\"",
+		},
+		"binary tag over a written null under a secondary tag of a directive": {
+			src:  directive + "a: &x !!null null\nc: !<tag:yaml.org,2002:binary> *x\n",
+			want: directive + "a: &x !!null null\nc: !<tag:yaml.org,2002:binary> \"null\"",
+		},
+		"binary tag over an integer under a local tag": {
+			src:      "a: &x !t 1234\nc: !!binary *x\n",
+			want:     "a: &x !t 1234\nc: !!binary \"1234\"",
+			upstream: true,
+		},
+		"binary tag over a bool under the string tag": {
+			src:  "a: &x !!str true\nc: !!binary *x\n",
+			want: "a: &x !!str true\nc: !!binary \"true\"",
+		},
+		"binary tag over base64 text under a local tag": {
+			src:      "a: &x !t aGk=\nc: !!binary *x\n",
+			want:     "a: &x !t aGk=\nc: !!binary aGk=",
+			upstream: true,
+		},
+		"binary tag over a quoted null under a local tag": {
+			src:      "a: &x !t 'null'\nc: !!binary *x\n",
+			want:     "a: &x !t 'null'\nc: !!binary 'null'",
+			upstream: true,
+		},
+		"binary tag over a block scalar under a local tag": {
+			src:      "a: &x !t |\n  aGk=\nc: !!binary *x\n",
+			want:     "a: &x !t |\n  aGk=\nc: !!binary |\n  aGk=",
+			upstream: true,
+		},
 		"binary tag over an empty sequence tag in a flow sequence": {
 			src:      "a: &x !!seq\nc: [!!binary *x]\n",
 			want:     "a: &x null\nc: [ !!binary \"\"]",
@@ -22406,11 +22485,8 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 
 	// The text keeps both tags of an anchor that is an alias under a core
 	// tag other than "!!str" and "!!null", and of a timestamp under a string
-	// tag. It also keeps both tags of a written null under a string tag when
-	// the tag of the alias is "!!binary". The decoder reads that null as the
-	// base64 text "null", so "!!binary \"\"" would drop its bytes. This
-	// decoder refuses the text with both tags, and go-yaml does too after a
-	// "!!" tag of a directive.
+	// tag. This decoder refuses the text with both tags, and go-yaml does too
+	// after a "!!" tag of a directive.
 	refused := map[string]struct {
 		src      string
 		want     string
@@ -22424,11 +22500,6 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		"timestamp under a string tag": {
 			src:      "a: &x !!timestamp 2001-12-14\nc: !!str *x\n",
 			want:     "a: &x !!timestamp 2001-12-14\nc: !!str  !!timestamp 2001-12-14",
-			upstream: true,
-		},
-		"written null under a string tag under a binary tag": {
-			src:      "a: &x !!str null\nc: !!binary *x\n",
-			want:     "a: &x !!str null\nc: !!binary  !!str null",
 			upstream: true,
 		},
 		"timestamp under a secondary tag of a directive": {

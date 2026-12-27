@@ -60335,6 +60335,14 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "a: &x 5\nb: &y !!null *x\nv:\n  c: !!binary *y\n  d: 3\n",
 			want:  "c: !!binary \"\"\nd: 3\n",
 		},
+		"binary tag before an alias of base64 text under the null tag": {
+			input: "a: &x !!null aGk=\nv: {c: !!binary *x}\n",
+			want:  "{c: !!binary \"\"}\n",
+		},
+		"binary tag before an alias of a written null under a local tag": {
+			input: "a: &x !t null\nv: {c: !!binary *x}\n",
+			want:  "{c: !!binary \"null\"}\n",
+		},
 		"null tag before an alias of an anchor of an alias of an integer under the null tag": {
 			input: "a: &x 5\nb: &y !!null *x\nv:\n  c: !!null *y\n  d: 3\n",
 			want:  "c: !!null null\nd: 3\n",

@@ -1,6 +1,6 @@
 --- a/decode.go
 +++ b/decode.go
-@@ -123,6 +123,9 @@
+@@ -146,6 +146,9 @@
  	// no %TAG directive of its document declares, as in the text that
  	// the decoder writes from a node for an unmarshaler.
  	anyTagHandle bool
@@ -9,7 +9,7 @@
 +	tagText func(*token.Token) (string, bool)
  }
  
- // placeStart is the value that the place of an anchor started from under
+ // inlineSource describes the mapping that decodeStruct builds for an inline
 @@ -2034,13 +2037,13 @@
  func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) string {
  	node = d.written(node)
@@ -1779,7 +1779,7 @@
  		// The line comment of a tag holds the line break after the tag.
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
-@@ -3661,9 +4626,753 @@
+@@ -3661,9 +4626,787 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -1964,9 +1964,12 @@
 +// binary data. The decoder reads such an alias as a null or as empty bytes,
 +// also when the anchor holds a tag without content. So
 +// "a: &x !!map\nc: !!null *x" gives "c: !!null null", and
-+// "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". A written null under
-+// an anchor tag that textTag reports is the exception under the tag of
-+// binary data. The decoder reads it by its text, as liftedScalar describes.
++// "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". Under the tag of
++// binary data, the same holds for an alias of any scalar under the core tag
++// of nulls. It holds too for a written null, a number, or a bool under an
++// anchor tag that textTag reports. So "a: &x !!null aGk=\nc: !!binary *x"
++// gives "c: !!binary \"\"", and "a: &x !t null\nc: !!binary *x" gives
++// "c: !!binary \"null\"", as binaryText describes.
 +//
 +// The decoder reads an alias inside the content of its own anchor as a
 +// null, so the rules for a null hold for such an alias too. So the text of
@@ -2214,12 +2217,8 @@
 +//
 +// Under the core tag of nulls, the text of a null is "null", whatever tag
 +// the anchor holds, as in "c: !!null null" when x anchors "!!map". Under
-+// the core tag of binary data, it is `""`, as in "c: !!binary \"\"",
-+// because the decoder reads empty bytes there. Go-yaml refuses
-+// "!!binary null". The decoder reads a written null under an anchor tag
-+// that textTag reports by its text, as in "&x !t null", and it decodes that
-+// text as base64. So liftedScalar gives the empty text for such a null
-+// under the tag of binary data.
++// the core tag of binary data, binaryText gives the text, as in
++// "c: !!binary \"\"" when x anchors a null.
 +func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 +	if end.text != "" {
 +		if !customStringTag(tag) && yamlscan.NodeTag(tag) == token.NullTag {
@@ -2238,16 +2237,12 @@
 +	}
 +	value, anchorTag := end.node, end.tag
 +	if !stringTag(tag) && !customStringTag(tag) {
-+		null, ok := value.(*ast.NullNode)
-+		if !ok {
-+			return "", true
-+		}
-+		switch yamlscan.NodeTag(tag) {
-+		case token.NullTag:
-+			return "null", true
++		switch _, null := value.(*ast.NullNode); yamlscan.NodeTag(tag) {
 +		case token.BinaryTag:
-+			if anchorTag == nil || !textTag(anchorTag) || isImplicitNull(null) {
-+				return `""`, true
++			return binaryText(value, anchorTag), true
++		case token.NullTag:
++			if null {
++				return "null", true
 +			}
 +		}
 +		return "", true
@@ -2284,6 +2279,45 @@
 +		return "", true
 +	}
 +	return strconv.Quote(tk.Value), true
++}
++
++// binaryText returns the text that takes the place of the text of value, the
++// scalar that an alias under the core tag of binary data writes out, as
++// liftedScalar describes. tag is the tag right before value, or nil. The
++// decoder reads value under tag, and it decodes the string of that reading
++// as base64.
++//
++// The text is `""`, the base64 text of empty bytes, for a null, and for any
++// scalar under the core tag of nulls, such as "&x !!null aGk=". Go-yaml
++// refuses "!!binary null".
++//
++// Under a tag that textTag reports, a written null, a number, or a bool
++// reads as the string of its text, as in "&x !t null" and "&x !!str 1234".
++// Without that tag, the same text reads as a null, a number, or a bool. So
++// binaryText writes it double-quoted, as in "c: !!binary \"null\"". The text
++// is empty for any other scalar, which the alias writes as it is.
++func binaryText(value ast.Node, tag *ast.TagNode) string {
++	text := tag != nil && textTag(tag)
++	null, ok := value.(*ast.NullNode)
++	if ok && (!text || isImplicitNull(null)) || tag != nil && !text && yamlscan.NodeTag(tag) == token.NullTag {
++		return `""`
++	}
++	if _, scalar := value.(ast.ScalarNode); !scalar || !text {
++		return ""
++	}
++	if _, literal := value.(*ast.LiteralNode); literal {
++		return ""
++	}
++	tk := value.GetToken()
++	if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
++		return ""
++	}
++	// The scanner types a plain scalar after a local tag as a string. A
++	// token without the tag has the type that the text reads as on its own.
++	if token.New(tk.Value, tk.Origin, tk.Position).Type == token.StringType {
++		return ""
++	}
++	return strconv.Quote(tk.Value)
 +}
 +
 +// aliasTagText returns the text that an alias under tag writes for a null or
@@ -2570,7 +2604,7 @@
  	}
  	return joinTag(tag+comment, head+body)
  }
-@@ -3721,11 +5382,19 @@
+@@ -3721,11 +5469,19 @@
  // between the tag and the scalar, the comment must end the line of the
  // anchor, which takes the place of the tag. An implicit key sits on one
  // line, and a parse without comments writes none, so neither lifts a tag.
@@ -2579,15 +2613,15 @@
  func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 -	if !f.existsComment || f.implicitKey > 0 {
 +	if f.implicitKey > 0 {
-+		return false
-+	}
+ 		return false
+ 	}
+-	scalar := localScalar(n)
 +	if f.directiveScalar(n) != nil {
 +		return true
 +	}
 +	if !f.existsComment {
- 		return false
- 	}
--	scalar := localScalar(n)
++		return false
++	}
 +	scalar := f.localScalar(n)
  	if scalar == nil {
  		return false

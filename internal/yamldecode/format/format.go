@@ -6472,9 +6472,12 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // binary data. The decoder reads such an alias as a null or as empty bytes,
 // also when the anchor holds a tag without content. So
 // "a: &x !!map\nc: !!null *x" gives "c: !!null null", and
-// "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". A written null under
-// an anchor tag that textTag reports is the exception under the tag of
-// binary data. The decoder reads it by its text, as liftedScalar describes.
+// "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". Under the tag of
+// binary data, the same holds for an alias of any scalar under the core tag
+// of nulls. It holds too for a written null, a number, or a bool under an
+// anchor tag that textTag reports. So "a: &x !!null aGk=\nc: !!binary *x"
+// gives "c: !!binary \"\"", and "a: &x !t null\nc: !!binary *x" gives
+// "c: !!binary \"null\"", as binaryText describes.
 //
 // The decoder reads an alias inside the content of its own anchor as a
 // null, so the rules for a null hold for such an alias too. So the text of
@@ -6723,12 +6726,8 @@ func throughTag(tag *ast.TagNode) bool {
 //
 // Under the core tag of nulls, the text of a null is "null", whatever tag
 // the anchor holds, as in "c: !!null null" when x anchors "!!map". Under
-// the core tag of binary data, it is `""`, as in "c: !!binary \"\"",
-// because the decoder reads empty bytes there. Go-yaml refuses
-// "!!binary null". The decoder reads a written null under an anchor tag
-// that textTag reports by its text, as in "&x !t null", and it decodes that
-// text as base64. So liftedScalar gives the empty text for such a null
-// under the tag of binary data.
+// the core tag of binary data, binaryText gives the text, as in
+// "c: !!binary \"\"" when x anchors a null.
 func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	if end.text != "" {
 		if !customStringTag(tag) && yamlscan.NodeTag(tag) == token.NullTag {
@@ -6747,16 +6746,12 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	}
 	value, anchorTag := end.node, end.tag
 	if !stringTag(tag) && !customStringTag(tag) {
-		null, ok := value.(*ast.NullNode)
-		if !ok {
-			return "", true
-		}
-		switch yamlscan.NodeTag(tag) {
-		case token.NullTag:
-			return "null", true
+		switch _, null := value.(*ast.NullNode); yamlscan.NodeTag(tag) {
 		case token.BinaryTag:
-			if anchorTag == nil || !textTag(anchorTag) || isImplicitNull(null) {
-				return `""`, true
+			return binaryText(value, anchorTag), true
+		case token.NullTag:
+			if null {
+				return "null", true
 			}
 		}
 		return "", true
@@ -6797,6 +6792,45 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 		return "", true
 	}
 	return strconv.Quote(tk.Value), true
+}
+
+// binaryText returns the text that takes the place of the text of value, the
+// scalar that an alias under the core tag of binary data writes out, as
+// liftedScalar describes. tag is the tag right before value, or nil. The
+// decoder reads value under tag, and it decodes the string of that reading
+// as base64.
+//
+// The text is `""`, the base64 text of empty bytes, for a null, and for any
+// scalar under the core tag of nulls, such as "&x !!null aGk=". Go-yaml
+// refuses "!!binary null".
+//
+// Under a tag that textTag reports, a written null, a number, or a bool
+// reads as the string of its text, as in "&x !t null" and "&x !!str 1234".
+// Without that tag, the same text reads as a null, a number, or a bool. So
+// binaryText writes it double-quoted, as in "c: !!binary \"null\"". The text
+// is empty for any other scalar, which the alias writes as it is.
+func binaryText(value ast.Node, tag *ast.TagNode) string {
+	text := tag != nil && textTag(tag)
+	null, ok := value.(*ast.NullNode)
+	if ok && (!text || isImplicitNull(null)) || tag != nil && !text && yamlscan.NodeTag(tag) == token.NullTag {
+		return `""`
+	}
+	if _, scalar := value.(ast.ScalarNode); !scalar || !text {
+		return ""
+	}
+	if _, literal := value.(*ast.LiteralNode); literal {
+		return ""
+	}
+	tk := value.GetToken()
+	if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
+		return ""
+	}
+	// The scanner types a plain scalar after a local tag as a string. A
+	// token without the tag has the type that the text reads as on its own.
+	if token.New(tk.Value, tk.Origin, tk.Position).Type == token.StringType {
+		return ""
+	}
+	return strconv.Quote(tk.Value)
 }
 
 // aliasTagText returns the text that an alias under tag writes for a null or
