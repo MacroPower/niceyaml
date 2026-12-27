@@ -3558,7 +3558,8 @@ func (d *Decoder) createDecodedNewValue(
 	// A null sets a pointer to nil, and leaves any other value at its
 	// start. So does a node that reads as a null, or that leads to an
 	// anchor on its own alias. A pointer to the type of the node points to
-	// the node instead, as pointedNode finds it.
+	// the node instead, as pointedNode finds it, and an [ast.Node]
+	// interface holds the node.
 	null := node.Type() == ast.NullType
 	anchors, ok := d.readsNull(ctx, typ, node)
 	if !ok && d.resolveAlias == nil && d.readsOpenAlias(ctx, typ, node) &&
@@ -3591,6 +3592,13 @@ func (d *Decoder) createDecodedNewValue(
 		return reflect.Zero(typ), nil
 	}
 	if null && !d.decodesItself(typ) {
+		// An [ast.Node] interface holds the node itself, as decodeValue
+		// gives it at any other node.
+		if typ == astNodeType {
+			held := reflect.New(typ).Elem()
+			held.Set(reflect.ValueOf(node))
+			return held, nil
+		}
 		// A value of the type of the node takes a copy of the node, as
 		// decodeStruct gives it at any other node.
 		if n, ok := copiedNode(typ, node); ok {
@@ -3840,7 +3848,8 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 // pointer to nil, and it leaves any other value at its start. A value that
 // takes a copy of the node, as [CopiesNode] reports it, does not read a
 // null, unless its type decodes itself. Nor does a pointer to a value of
-// that type, which points to the node. The node can be a null, or a node
+// that type, which points to the node, or a value of the [ast.Node]
+// interface, which holds the node. The node can be a null, or a node
 // that leads to one through the "?" of an explicit key and through its
 // anchors, tags, and aliases. A pointer also reads an alias inside the
 // anchor that it names as null, unless it points to a type that decodes
@@ -3858,6 +3867,9 @@ func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node
 		}
 	}
 	d.noteHolders(node)
+	if typ == astNodeType && !d.decodesItself(typ) {
+		return false
+	}
 	copied := typ
 	if typ.Kind() == reflect.Ptr {
 		copied = typ.Elem()
@@ -3870,7 +3882,7 @@ func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node
 	}
 	// niceyaml: a value that is not a pointer reads an alias inside the
 	// anchor that it names as null too, as readsOpenAlias reports it.
-	if typ.Kind() != reflect.Ptr && typ != astNodeType && !d.decodesItself(typ) &&
+	if typ.Kind() != reflect.Ptr && !d.decodesItself(typ) &&
 		d.readsOpenAlias(ctx, typ, node) {
 		return true
 	}

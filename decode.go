@@ -3133,8 +3133,8 @@ func refusesNull(tag *ast.TagNode) bool {
 // Node to bind. A node without content or a null leaves v as it is, so
 // defaults survive, but an untagged null clears a pointer or interface. A
 // v of the go-yaml type of the null, such as [ast.NullNode], gets a copy of
-// it, and a pointer to that type gets the node itself. The decoder takes
-// extra after the options of cfg.
+// it. A pointer to that type and an [ast.Node] get the node itself. The
+// decoder takes extra after the options of cfg.
 func (n *Node) decodeUnbound(
 	ctx context.Context,
 	node ast.Node,
@@ -3237,7 +3237,7 @@ func (n *Node) decodeUnbound(
 	}
 
 	// For a null, the decoder sets *v to nil, to a copy of the null, or to
-	// a pointer to the null.
+	// the null itself.
 	target := v
 
 	if !null {
@@ -4133,11 +4133,11 @@ func decodeWithRecover(ctx context.Context, dec *yamldecode.Decoder, node ast.No
 // An [ast.Node] in the result is the node that [Node.AST] returns for its
 // place, and at an alias it is the content of the anchor. The node is part
 // of the tree that [Source.File] returns, so a caller must not modify it.
-// The exception is a Decode of an [ast.Node] from a Node at an alias inside
-// the content of its own anchor. It returns a null that the decode makes,
-// which is not part of that tree. The Decoding section of the package
-// documentation names the nodes that are not the document's, such as the
-// nodes inside reference documents.
+// The exception is an [ast.Node] at an alias inside the content of its own
+// anchor. It holds a null that the decode makes, which is not part of that
+// tree. The Decoding section of the package documentation names the nodes
+// that are not the document's, such as the nodes inside reference
+// documents.
 func (n *Node) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, error) {
 	var zero T
 

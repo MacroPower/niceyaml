@@ -12536,8 +12536,8 @@ func TestDecoderReadsNull(t *testing.T) {
 	// [ast.Node] interface. It reads as null in a value that is not a
 	// pointer too, unless the value is an [ast.Node] or a type that
 	// decodes itself. A tag over the alias still applies to a pointer to a
-	// scalar. A value of the type of the node takes a copy of it, so it
-	// does not read a null.
+	// scalar. A value of the type of the node takes a copy of it, and an
+	// [ast.Node] holds the node, so neither one reads a null.
 	tcs := map[string]struct {
 		typ  reflect.Type
 		node string
@@ -12586,6 +12586,19 @@ func TestDecoderReadsNull(t *testing.T) {
 		"tagged, pointer to a type that decodes itself": {
 			node: "&e !t *e\n",
 			typ:  reflect.TypeFor[*bytesValue](),
+		},
+		"null, node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[ast.Node](),
+		},
+		"anchored null, node": {
+			node: "&e null\n",
+			typ:  reflect.TypeFor[ast.Node](),
+		},
+		"null, pointer to node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[*ast.Node](),
+			want: true,
 		},
 		"null, null node": {
 			node: "null\n",
@@ -12658,6 +12671,12 @@ func TestDecoderReadsNull(t *testing.T) {
 	)
 	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[ast.NullNode](), ast.Null(nil)))
 	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.NullNode](), ast.Null(nil)))
+
+	dec = yaml.NewDecoder(
+		bytes.NewReader(nil),
+		yaml.CustomUnmarshaler(func(*ast.Node, []byte) error { return nil }),
+	)
+	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[ast.Node](), ast.Null(nil)))
 }
 
 func TestDecodePointerAtNullChain(t *testing.T) {
@@ -12796,9 +12815,15 @@ func TestDecodePointerAtNullChainNodeTypes(t *testing.T) {
 
 	require.NoError(t, dec.DecodeFromNode(seq, &gotArray))
 
+	var gotNodes []ast.Node
+
+	require.NoError(t, dec.DecodeFromNode(seq, &gotNodes))
+	require.Len(t, gotNodes, len(want))
+
 	for i := range want {
 		assert.Same(t, want[i], gotSlice[i])
 		assert.Same(t, want[i], gotArray[i])
+		assert.Same(t, want[i], gotNodes[i])
 	}
 
 	// The document does not hold a null at a tagged alias inside its own

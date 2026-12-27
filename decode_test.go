@@ -57896,8 +57896,64 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 		assert.Equal(t, "start", held.Token.Value)
 	})
 
+	// An [ast.Node] holds the node of the document in every place.
+	t.Run("node interface", func(t *testing.T) {
+		t.Parallel()
+
+		for value, want := range map[string]string{
+			"~":    "null",
+			"":     "",
+			"&a ~": "null",
+			"&a":   "",
+			"*n":   "null",
+		} {
+			for place, got := range decodeNodeCopies[ast.Node](t, value) {
+				if place == "root" && value == "" {
+					// The body of an empty document is no null.
+					assert.Nil(t, got, place)
+
+					continue
+				}
+
+				require.IsType(t, &ast.NullNode{}, got, "%q %s", value, place)
+				assert.Equal(t, want, got.String(), "%q %s", value, place)
+			}
+
+			// A null sets an interface of another type to nil.
+			for place, got := range decodeNodeCopies[any](t, value) {
+				assert.Nil(t, got, "%q %s", value, place)
+			}
+		}
+
+		doc := yamltest.FirstDocument(t, "a: ~\n")
+		null := yamltest.At(t, doc, paths.MustParse("$.a")).AST()
+
+		entries, err := doc.Decode[map[string]ast.Node](t.Context())
+		require.NoError(t, err)
+		assert.Same(t, null, entries["a"])
+
+		// The null replaces the node that the field holds.
+		held := struct {
+			A ast.Node `yaml:"a"`
+		}{A: &ast.StringNode{Value: "start"}}
+
+		require.NoError(t, doc.DecodeInto(t.Context(), &held))
+		assert.Same(t, null, held.A)
+	})
+
 	t.Run("key", func(t *testing.T) {
 		t.Parallel()
+
+		for _, input := range []string{"~: 1\n", "&a ~: 1\n"} {
+			nodes, err := yamltest.FirstDocument(t, input).Decode[map[ast.Node]int](t.Context())
+			require.NoError(t, err, input)
+			require.Len(t, nodes, 1, input)
+
+			for key := range nodes {
+				require.IsType(t, &ast.NullNode{}, key, input)
+				assert.Equal(t, "null", key.String(), input)
+			}
+		}
 
 		nulls, err := yamltest.FirstDocument(t, "&a ~: 1\n").Decode[map[ast.NullNode]int](t.Context())
 		require.NoError(t, err)
@@ -57942,15 +57998,17 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 			B any           `yaml:"b"`
 			C *int          `yaml:"c"`
 			D *ast.NullNode `yaml:"d"`
+			E ast.Node      `yaml:"e"`
 		}
 
-		got, err := yamltest.FirstDocument(t, "a: &a ~\nb: *a\nc: *a\nd: *a\n").Decode[fields](t.Context())
+		got, err := yamltest.FirstDocument(t, "a: &a ~\nb: *a\nc: *a\nd: *a\ne: *a\n").Decode[fields](t.Context())
 		require.NoError(t, err)
 		require.NotNil(t, got.A.Token)
 		assert.Nil(t, got.B)
 		assert.Nil(t, got.C)
 		require.NotNil(t, got.D)
 		assert.Same(t, got.A.Token, got.D.Token)
+		assert.Same(t, got.D, got.E)
 	})
 
 	// A type rule decodes the type in place of the copy, and the decoder
@@ -57973,6 +58031,18 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 		root, err := yamltest.FirstDocument(t, "~\n").Decode[ast.NullNode](t.Context(), rule)
 		require.NoError(t, err)
 		assert.Zero(t, root)
+
+		nodeRule := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, n *ast.Node, _ func(any) error) error {
+				*n = &ast.StringNode{Value: "rule"}
+
+				return nil
+			},
+		))
+
+		node, err := yamltest.FirstDocument(t, "field: ~\n").Decode[nodeCopies[ast.Node]](t.Context(), nodeRule)
+		require.NoError(t, err)
+		assert.Nil(t, node.Field)
 	})
 }
 
@@ -58426,6 +58496,16 @@ func TestDocument_DecodeAt_AliasInsideItsAnchor(t *testing.T) {
 			assert.Equal(t, plainText("start"), gotText)
 		})
 	}
+
+	t.Run("node interface below the root", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "a: &a\n  k: *a\n").
+			Decode[map[string]map[string]ast.Node](t.Context())
+		require.NoError(t, err)
+		require.IsType(t, &ast.NullNode{}, got["a"]["k"])
+		assert.Equal(t, "null", got["a"]["k"].String())
+	})
 
 	t.Run("self validation binds at the alias", func(t *testing.T) {
 		t.Parallel()
