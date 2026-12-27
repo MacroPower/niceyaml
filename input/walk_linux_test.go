@@ -274,7 +274,9 @@ func TestPath_VolumeRoot(t *testing.T) {
 
 	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestPath_VolumeRoot$", "-test.v")
 
-	cmd.Env = append(os.Environ(), volumeRootEnv+"="+dir)
+	// A test binary built with -cover creates a temporary directory after its
+	// tests. The new root does not hold /tmp, so the binary creates it in "/".
+	cmd.Env = append(os.Environ(), volumeRootEnv+"="+dir, "TMPDIR=/")
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{
