@@ -22,14 +22,14 @@ func BenchmarkNode_Remove(b *testing.B) {
 		{"aliases_10000", 10000},
 	}
 
-	base := paths.MustParse("$.base")
+	extra := paths.MustParse("$.base.extra")
 
 	for _, sz := range sizes {
-		// Each item reads the anchor, so the removal copies the value to
-		// the first item and reads back every item.
+		// Each item aliases the mapping that loses a key, so the edit
+		// changes the value of every item.
 		var text strings.Builder
 
-		text.WriteString("base: &b\n  k: 1\nitems:\n")
+		text.WriteString("base: &b\n  k: 1\n  extra: 2\nitems:\n")
 
 		for range sz.aliases {
 			text.WriteString("  - b: *b\n")
@@ -49,7 +49,7 @@ func BenchmarkNode_Remove(b *testing.B) {
 				b.StartTimer()
 
 				err = d.Apply(b.Context(), paths.Doc(), func(_ context.Context, n *edit.Node) error {
-					return n.At(base).Remove()
+					return n.At(extra).Remove()
 				})
 				require.NoError(b, err)
 			}
