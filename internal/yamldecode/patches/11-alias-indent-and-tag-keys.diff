@@ -484,18 +484,23 @@
  			default:
  				// Without the tag, the anchor before it would stand
  				// right before the anchor after it, which the parser
-@@ -1809,6 +2078,10 @@
+@@ -1808,6 +2077,15 @@
+ 				}
  				text += prop
  			} else {
- 				text += prop
 +				if lateTag != "" {
-+					text += " " + lateTag
++					// niceyaml: the origin of the name can hold the
++					// blanks and the line breaks after it, as at the end
++					// of the document. The tag goes before them, so it
++					// stands on the line of the anchor.
++					name := strings.TrimRight(prop, " \t\r\n")
++					prop = name + " " + lateTag + prop[len(name):]
 +					lateTag = ""
 +				}
+ 				text += prop
  				c = f.formatCommentGroup(k.Comment)
  				if c == "" {
- 					c = f.formatCommentGroup(k.Name.GetComment())
-@@ -1952,6 +2225,15 @@
+@@ -1952,6 +2230,15 @@
  // then follows the key on its last line. A `<<` key keeps them, because
  // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
  // that layout as a string key.
@@ -511,7 +516,7 @@
  func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
  	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
  		text := f.tokenToOriginMap[n.Start]
-@@ -1968,6 +2250,9 @@
+@@ -1968,6 +2255,9 @@
  		s.Value != "<<" && endsLine(strings.TrimRight(text, " \t")) {
  		return strings.TrimRight(text, " \t\r\n")
  	}
@@ -521,7 +526,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
  		return text
  	}
-@@ -2033,6 +2318,14 @@
+@@ -2033,6 +2323,14 @@
  	}
  }
  
@@ -536,7 +541,7 @@
  // formatKeyNode writes key without the comment of key.
  func (f *Formatter) formatKeyNode(key ast.Node) string {
  	switch k := key.(type) {
-@@ -2087,6 +2380,9 @@
+@@ -2087,6 +2385,9 @@
  func (f *Formatter) formatMapping(n *ast.MappingNode) string {
  	var ret string
  	values := n.Values
@@ -546,7 +551,7 @@
  	if n.IsFlowStyle {
  		f.flow++
  		defer func() { f.flow-- }()
-@@ -2122,6 +2418,16 @@
+@@ -2122,6 +2423,16 @@
  	return ret
  }
  
@@ -563,7 +568,7 @@
  // splitCommentGroup splits the comments of g at tk. It returns a group of
  // the comments that come before tk in the document, and a group of the
  // others. Each group is nil when it holds no comment.
-@@ -2280,6 +2586,12 @@
+@@ -2280,6 +2591,12 @@
  		// flow collection.
  		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
  	}
@@ -576,7 +581,7 @@
  	if f.flow > 0 {
  		// The parser keeps the value of a tag without content outside
  		// the tokens of the parse. So the text of the parse ends at the
-@@ -2325,7 +2637,7 @@
+@@ -2325,7 +2642,7 @@
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
  		// comment.
@@ -585,7 +590,7 @@
  	}
  	if f.implicitKey == 0 && tagAboveNode(n) {
  		// Go-yaml reads the node under the `?` of a flow key only on the
-@@ -2335,7 +2647,43 @@
+@@ -2335,7 +2652,43 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -630,7 +635,7 @@
  }
  
  // emptyTagComment writes the line comment of n, a tag without content
-@@ -2353,8 +2701,8 @@
+@@ -2353,8 +2706,8 @@
  }
  
  // flowTagComment writes the line comment of n, a tag inside a flow
@@ -641,7 +646,7 @@
  func (f *Formatter) flowTagComment(n *ast.TagNode) string {
  	if f.implicitKey > 0 {
  		return ""
-@@ -2561,6 +2909,9 @@
+@@ -2561,6 +2914,9 @@
  // the blanks before the ",", so the "]" keeps its column.
  func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
  	var ret string
@@ -651,7 +656,7 @@
  	if n.IsFlowStyle {
  		f.flow++
  		defer func() { f.flow-- }()
-@@ -2785,6 +3136,11 @@
+@@ -2785,6 +3141,11 @@
  		// order. The text keeps the order of the document.
  		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
  		tagText = f.origin(tag.Start)
@@ -663,7 +668,7 @@
  		if f.implicitKey == 0 {
  			// The line comment of the tag ends the line of the tag, as
  			// formatTag writes it.
-@@ -2955,17 +3311,32 @@
+@@ -2955,17 +3316,32 @@
  	return isImplicitNull(n) && n.Token.Prev == nil && n.Token.Next == nil
  }
  
@@ -698,7 +703,7 @@
  		}
  		if node != nil && f.budget != nil && *f.budget < 0 {
  			return ""
-@@ -2975,15 +3346,38 @@
+@@ -2975,15 +3351,38 @@
  			// document that a resolver from ResolveAlias reads.
  			readParse(f.tokenToOriginMap, f.leads, getFirstToken(node))
  			f.hold(node)
@@ -740,7 +745,7 @@
  			} else {
  				// The anchor can hold a comment when the node that the
  				// formatter formats does not hold one. The anchor then
-@@ -3007,7 +3401,7 @@
+@@ -3007,7 +3406,7 @@
  				*f.budget -= len(formatted)
  			}
  			if f.flow > 0 {
@@ -749,7 +754,7 @@
  			}
  			if body := strings.TrimRight(formatted, "\r\n"); f.aliasComment(n) != nil && !strings.ContainsAny(body, "\r\n") {
  				// The line comment of the alias holds the line break that
-@@ -3016,6 +3410,17 @@
+@@ -3016,6 +3415,17 @@
  				// the comment stays on the line of the alias.
  				formatted = body
  			}
@@ -767,7 +772,7 @@
  			indent := n.GetToken().Position.IndentNum
  			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
  			f.commentIndent = -1
-@@ -3040,12 +3445,47 @@
+@@ -3040,12 +3450,47 @@
  				indentPast(lines[1:], f.block+1)
  				formatted = strings.Join(lines, "\n")
  			}
@@ -816,7 +821,7 @@
  // aliasComment returns the line comment of n, an alias that the formatter
  // writes out, or nil when n does not have one. The parser gives that
  // comment to the name of the alias, which the text of the anchor takes the
-@@ -3100,7 +3540,9 @@
+@@ -3100,7 +3545,9 @@
  // are the indent of that line, and the first comment keeps them. The
  // anchor follows on a line of its own at the column of n. The parser
  // reads a line of a flow collection that starts at that column, because
@@ -827,7 +832,7 @@
  // flowLead leaves the comments out inside one.
  //
  // The text of the anchor can hold the lines of an alias inside it, at
-@@ -3123,7 +3565,7 @@
+@@ -3123,7 +3570,7 @@
  	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
  		blanks = trimmed + " "
  	}
@@ -836,7 +841,7 @@
  	for i, cm := range lead {
  		f.write(cm.Token)
  		if i > 0 {
-@@ -3286,7 +3728,7 @@
+@@ -3286,7 +3733,7 @@
  		}
  		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlow(nn.Value))
  	case *ast.AliasNode:

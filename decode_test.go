@@ -42549,6 +42549,96 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfLastKeyWithAnchorAfterSecondaryTag(t *testing.T) {
+	t.Parallel()
+
+	// Under a %TAG line that gives "!!" a custom prefix, an explicit key
+	// can end the document with a "!!" tag and an anchor after it, without
+	// a colon. A type that reads text gets the anchor, the tag, and the ""
+	// of that key on one line, also when blanks or line breaks follow the
+	// anchor. Niceyaml and go-yaml read the text as the document reads the
+	// value.
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"string tag": {
+			input: "v:\n  ? !!str &x\n",
+			want:  "?  &x !!str \"\"\n:\n",
+		},
+		"integer tag": {
+			input: "v:\n  ? !!int &x\n",
+			want:  "?  &x !!int \"\"\n:\n",
+		},
+		"null tag": {
+			input: "v:\n  ? !!null &x\n",
+			want:  "?  &x !!null \"\"\n:\n",
+		},
+		"binary tag": {
+			input: "v:\n  ? !!binary &x\n",
+			want:  "?  &x !!binary \"\"\n:\n",
+		},
+		"carriage return": {
+			input: "v:\n  ? !!str &x\r\n",
+			want:  "?  &x !!str \"\"\n:\n",
+		},
+		"blank line below the key": {
+			input: "v:\n  ? !!str &x\n\n",
+			want:  "?  &x !!str \"\"\n\n:\n",
+		},
+		"blanks after the anchor": {
+			input: "v:\n  ? !!str &x  \n",
+			want:  "?  &x !!str \"\"  \n:\n",
+		},
+		"blanks after the anchor before another key": {
+			input: "v:\n  ? !!str &x  \n  c: 1\n",
+			want:  "?  &x !!str \"\"  \n:\nc: 1\n",
+		},
+		"anchor below the tag": {
+			input: "v:\n  ? !!str\n    &x\n",
+			want:  "? \n  &x !!str \"\"\n:\n",
+		},
+		"line comment after the tag": {
+			input: "v:\n  ? !!str # c\n    &x\n",
+			want:  "?      &x !!str \"\"\n: # c\n",
+		},
+		"key after another key": {
+			input: "v:\n  a: 1\n  ? !!str &x\n",
+			want:  "a: 1\n?  &x !!str \"\"\n:\n",
+		},
+		"key in a sequence entry": {
+			input: "v:\n  - ? !!str &x\n",
+			want:  "- ?  &x !!str \"\"\n  :\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, directive+tc.input)
+
+			got, err := doc.Decode[map[string]rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, directive+tc.want, got["v"].text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], reread)
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &upstream))
+			assert.Equal(t, want["v"], upstream)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfEmptyKeyInBlockMapping(t *testing.T) {
 	t.Parallel()
 

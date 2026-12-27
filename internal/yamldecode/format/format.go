@@ -5063,11 +5063,16 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 				}
 				text += prop
 			} else {
-				text += prop
 				if lateTag != "" {
-					text += " " + lateTag
+					// niceyaml: the origin of the name can hold the
+					// blanks and the line breaks after it, as at the end
+					// of the document. The tag goes before them, so it
+					// stands on the line of the anchor.
+					name := strings.TrimRight(prop, " \t\r\n")
+					prop = name + " " + lateTag + prop[len(name):]
 					lateTag = ""
 				}
+				text += prop
 				c = f.formatCommentGroup(k.Comment)
 				if c == "" {
 					c = f.formatCommentGroup(k.Name.GetComment())

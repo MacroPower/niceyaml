@@ -21278,6 +21278,10 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 			src:  "v:\n  ? &x !!int\n  : 1\n",
 			want: "? &x !!int \"\"\n: 1",
 		},
+		"explicit key with blanks after an anchor": {
+			src:  "v:\n  ? !!int &x  \n  c: 1\n",
+			want: "?  &x !!int \"\"  \n:\nc: 1",
+		},
 		"explicit key under a tag that names no scalar type": {
 			src:  "v:\n  ? !!seq\n  : 1\n",
 			want: "? \"\"\n: 1",
