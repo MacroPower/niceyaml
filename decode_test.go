@@ -340,6 +340,16 @@ func (i *invalidAlias) UnmarshalYAML(node ast.Node) error {
 	return nil
 }
 
+// nodeInt decodes the node go-yaml hands it with [yaml.NodeToValue] and
+// returns the error of that decode unchanged.
+type nodeInt struct {
+	V int
+}
+
+func (n *nodeInt) UnmarshalYAML(node ast.Node) error {
+	return yaml.NodeToValue(node, &n.V) //nolint:wrapcheck // The test needs the bare error.
+}
+
 // reparsedTTL decodes itself from the bytes go-yaml hands it, through a
 // type without the method.
 type reparsedTTL struct {
@@ -34977,6 +34987,23 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 		problem := yamltest.OnlyProblem(t, err)
 		requireSentinels(t, problem.Err, niceyaml.ErrDecode)
 		require.ErrorAs(t, problem.Err, new(*yaml.UnexpectedNodeTypeError))
+	})
+
+	// The method makes the go-yaml error with a decode of its own node. The
+	// error binds at the token of the document and keeps go-yaml's text, so
+	// it does not get the label of a rejection of the decoder.
+	t.Run("go-yaml error of an UnmarshalYAML method at a token of the document", func(t *testing.T) {
+		t.Parallel()
+
+		type config struct {
+			I nodeInt `yaml:"i"`
+		}
+
+		_, err := niceyaml.NewSourceFromString("i: abc\n").Decode[config](t.Context())
+		require.EqualError(t, err, "1:4: $.i: cannot unmarshal string into Go value of type int")
+
+		problem := yamltest.OnlyProblem(t, err)
+		requireSentinels(t, problem.Err, niceyaml.ErrDecode)
 	})
 
 	// The rejection of the mapping for the inline field does not have a

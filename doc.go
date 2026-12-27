@@ -324,12 +324,11 @@
 // Source.Tokens.
 //
 // A decode words each rejection of the decoder as the Decoding section
-// describes. A bare go-yaml error from an UnmarshalYAML method at a token
-// of the document is such a rejection. Every other go-yaml error takes its
-// own message without the excerpt that go-yaml draws, so the message is
-// one line. That message escapes each control character, as the message of
-// a decode does. [errors.As] still finds the go-yaml error, and a program
-// that prints that error itself prints the excerpt of go-yaml.
+// describes. Every other go-yaml error takes its own message without the
+// excerpt that go-yaml draws, so the message is one line. That message
+// escapes each control character, as the message of a decode does.
+// [errors.As] still finds the go-yaml error, and a program that prints
+// that error itself prints the excerpt of go-yaml.
 //
 // Each wrapper above the go-yaml error takes the shorter, one-line text in
 // its own message, whether [fmt.Errorf] builds it or its Unwrap method
@@ -1085,10 +1084,11 @@
 // error binds at the inner value. A wrapped problem that the decoder found
 // binds at the path on which the decoder read it, with the text of each
 // wrapper. When the callback returned several problems, the text of the
-// unmarshaler heads them at the value of the unmarshaler. Any other error
-// of the unmarshaler binds at its own value. For a value inside an anchor
-// of a reference document, the error binds at the alias that reads the
-// anchor, as the References section describes.
+// unmarshaler heads them at the value of the unmarshaler. A go-yaml error
+// at a token of the document binds at that token, as the Errors section
+// describes. Any other error of the unmarshaler binds at its own value.
+// For a value inside an anchor of a reference document, the error binds at
+// the alias that reads the anchor, as the References section describes.
 //
 // When an UnmarshalYAML method wraps a problem of the decoder in an
 // [*Error], such as one from [Invalid], the problem keeps the text of
