@@ -1,6 +1,7 @@
 package encoder
 
 import (
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -649,7 +650,8 @@ func spaceAlias(key ast.MapKeyNode) {
 // that line as comment text. The options name each type of node in
 // [astNodeTypes]. The encoder calls their functions for a node in a slot
 // of the type of the node and for a node inside an interface, such as an
-// entry of a map[string]any.
+// entry of a map[string]any. The functions refuse a node that contains
+// itself, as [printedYAML] describes.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -673,7 +675,7 @@ func newASTNodeType[T ast.Node]() astNodeType {
 	return astNodeType{
 		typ: reflect.TypeFor[T](),
 		option: yamlencode.CustomMarshaler(func(n T) ([]byte, error) {
-			return printedYAML(n), nil
+			return printedYAML(n)
 		}),
 	}
 }
@@ -681,7 +683,7 @@ func newASTNodeType[T ast.Node]() astNodeType {
 // astMarshaler returns the function that writes the YAML of a node of type
 // t, as the marshaler of [astMarshalers] for t writes it. It reports
 // whether [astNodeTypes] names t.
-func astMarshaler(t reflect.Type) (func(node ast.Node) []byte, bool) {
+func astMarshaler(t reflect.Type) (func(node ast.Node) ([]byte, error), bool) {
 	for _, n := range astNodeTypes {
 		if n.typ == t {
 			return printedYAML, true
@@ -693,9 +695,15 @@ func astMarshaler(t reflect.Type) (func(node ast.Node) []byte, bool) {
 
 // printedYAML returns the text of node as [printable] returns it, with a
 // line break at its end. A block at the end of the text ends with that
-// line break, as [blockLines] describes.
-func printedYAML(node ast.Node) []byte {
-	return []byte(printable(node).String() + "\n")
+// line break, as [blockLines] describes. For a node that contains itself,
+// printedYAML returns an error that matches [yamlencode.ErrSelfReference],
+// because [printable] and the go-yaml printer never return for it.
+func printedYAML(node ast.Node) ([]byte, error) {
+	if n := astnode.SelfContaining(node); n != nil {
+		return nil, fmt.Errorf("%w through a %T", yamlencode.ErrSelfReference, n)
+	}
+
+	return []byte(printable(node).String() + "\n"), nil
 }
 
 // blockLines is a literal or folded block that prints as a block that
@@ -1515,8 +1523,9 @@ func firstUnprintable(s string) (rune, bool) {
 }
 
 var (
-	// AstNodeTypes holds each type of AST node that can hold a mapping or
-	// a literal or folded block.
+	// AstNodeTypes holds each type of AST node that prints a node in it,
+	// and the type of a literal or folded block. The parser puts only a
+	// name in an alias, but a program can put any node there.
 	astNodeTypes = []astNodeType{
 		newASTNodeType[*ast.DocumentNode](),
 		newASTNodeType[*ast.MappingNode](),
@@ -1524,7 +1533,9 @@ var (
 		newASTNodeType[*ast.MappingKeyNode](),
 		newASTNodeType[*ast.SequenceNode](),
 		newASTNodeType[*ast.AnchorNode](),
+		newASTNodeType[*ast.AliasNode](),
 		newASTNodeType[*ast.TagNode](),
+		newASTNodeType[*ast.DirectiveNode](),
 		newASTNodeType[*ast.LiteralNode](),
 	}
 

@@ -18,6 +18,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -3802,6 +3803,9 @@ func TestEncoder_Encode_errors(t *testing.T) {
 	mergeScalarMarshaler := encoder.CustomMarshaler(func(_ context.Context, _ label) (any, error) {
 		return rawYAML("{<<: 1}"), nil
 	})
+	selfNodeMarshaler := encoder.CustomMarshaler(func(_ context.Context, _ label) (any, error) {
+		return selfAlias(), nil
+	})
 	rawLabelMarshaler := encoder.CustomMarshaler(func(_ context.Context, l label) (any, error) {
 		return rawYAML(string(l)), nil
 	})
@@ -3828,6 +3832,43 @@ func TestEncoder_Encode_errors(t *testing.T) {
 			input: selfLink(),
 			errs:  []error{encoder.ErrEncode},
 			msg:   "value does not encode: value contains itself through a *encoder_test.selfLinked",
+			wraps: yamlencode.ErrSelfReference,
+		},
+		"mapping node that contains itself": {
+			input: selfMapping(t),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *ast.MappingNode",
+			wraps: yamlencode.ErrSelfReference,
+		},
+		"node that contains itself in a map": {
+			input: map[string]any{"k": []ast.Node{selfMapping(t)}},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *ast.MappingNode",
+			wraps: yamlencode.ErrSelfReference,
+		},
+		"node that contains itself as a map key": {
+			input: map[ast.Node]int{selfMapping(t): 1, selfMapping(t): 2},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *ast.MappingNode",
+			wraps: yamlencode.ErrSelfReference,
+		},
+		"node that contains itself from a function": {
+			input: label("x"),
+			opts:  []encoder.Option{encoder.WithMarshalers(selfNodeMarshaler)},
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *ast.AliasNode",
+			wraps: yamlencode.ErrSelfReference,
+		},
+		"alias node that contains itself": {
+			input: selfAlias(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *ast.AliasNode",
+			wraps: yamlencode.ErrSelfReference,
+		},
+		"directive node that contains itself": {
+			input: selfDirective(),
+			errs:  []error{encoder.ErrEncode},
+			msg:   "value does not encode: value contains itself through a *ast.DirectiveNode",
 			wraps: yamlencode.ErrSelfReference,
 		},
 		"value go-yaml cannot encode": {
@@ -5400,6 +5441,38 @@ func selfLink() *selfLinked {
 	l.Next = l
 
 	return l
+}
+
+// selfMapping returns a mapping node that is the value of its own entry.
+func selfMapping(t *testing.T) *ast.MappingNode {
+	t.Helper()
+
+	f, err := parser.ParseBytes([]byte("a: {b: 1}\n"), 0)
+	require.NoError(t, err)
+
+	m, ok := f.Docs[0].Body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	m.Values[0].Value = m
+
+	return m
+}
+
+// selfAlias returns an alias node that is its own name.
+func selfAlias() *ast.AliasNode {
+	n := ast.Alias(token.New("*", "*", &token.Position{Line: 1, Column: 1}))
+	n.Value = n
+
+	return n
+}
+
+// selfDirective returns a directive node that is its own argument.
+func selfDirective() *ast.DirectiveNode {
+	n := ast.Directive(token.New("%", "%", &token.Position{Line: 1, Column: 1}))
+	n.Name = ast.String(token.New("YAML", "YAML", &token.Position{Line: 1, Column: 2}))
+	n.Values = []ast.Node{n}
+
+	return n
 }
 
 // ctxMarshaler returns the error of its context from its MarshalYAML

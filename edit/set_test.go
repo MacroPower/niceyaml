@@ -11,6 +11,7 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -831,6 +832,12 @@ func TestNode_Set(t *testing.T) {
 			before: stringtest.LinesLF("a: 1", "b: x # c"),
 			path:   paths.Doc().Child("b"),
 			value:  selfStruct(),
+			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: it refers to itself",
+		},
+		"AST node that holds itself": {
+			before: stringtest.LinesLF("a: 1", "b: x # c"),
+			path:   paths.Doc().Child("b"),
+			value:  selfNode(),
 			err:    "test.yaml:2:4: $.b: cafe.jacobcolvin.com/v1 cannot write the value of $.b: it refers to itself",
 		},
 		"map with a key that holds itself": {
@@ -4760,6 +4767,16 @@ type link struct {
 	Parent *link  `yaml:"-"`
 	Next   *link  `yaml:"next,omitempty"`
 	Name   string `yaml:"name"`
+}
+
+// selfNode returns a sequence node that holds itself as its entry.
+func selfNode() *ast.SequenceNode {
+	pos := &token.Position{Line: 1, Column: 1}
+	n := ast.Sequence(token.New("[", "[", pos), true)
+	n.End = token.New("]", "]", pos)
+	n.Values = []ast.Node{n}
+
+	return n
 }
 
 // selfStruct returns a struct whose field points to the struct.

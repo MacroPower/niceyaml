@@ -378,8 +378,8 @@ type valueCheck struct {
 // the value. The check then calls that method or function, as the encoder
 // calls it, and reads what it returns instead. The encoder calls it again,
 // so each such method or function runs twice. The encoder gives a
-// marshaler of its own to the types of AST node that can hold a mapping
-// and to the node of a literal or folded block. It calls that marshaler
+// marshaler of its own to the types of AST node that can hold a node and
+// to the node of a literal or folded block. It calls that marshaler
 // ahead of their MarshalYAML method. At such a node, the check reads the
 // YAML of that marshaler. That marshaler writes a space after each alias
 // that is a key, and it keeps the line breaks at the end of each block.
@@ -399,7 +399,8 @@ type valueCheck struct {
 // marshaler on the way marshals, as [reflect.DeepEqual] compares them.
 // A chain of marshalers longer than maxMarshalers, in which each
 // marshaler returns the value that the next marshals, returns a problem
-// that names the type of the first and the limit.
+// that names the type of the first and the limit. An AST node that
+// contains itself returns errSelfReference as well.
 //
 // The YAML that a marshaler writes, as MarshalYAML of
 // [yaml.BytesMarshaler] does, must be a value of YAML that the encoder
@@ -580,7 +581,12 @@ func (c *valueCheck) marshal(v reflect.Value) (bool, error) {
 	if fn, ok := hook.NodeMarshaler(v.Type()); ok {
 		node, _ := reflect.TypeAssert[ast.Node](v) //nolint:errcheck // The hook names types of AST node alone.
 
-		return true, c.marshaledYAML(v, "encoder's marshaler", fn(node), nil)
+		doc, err := fn(node)
+		if errors.Is(err, yamlencode.ErrSelfReference) {
+			return true, errSelfReference
+		}
+
+		return true, c.marshaledYAML(v, "encoder's marshaler", doc, err)
 	}
 
 	switch m := v.Interface().(type) {

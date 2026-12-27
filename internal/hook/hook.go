@@ -176,8 +176,10 @@ var (
 	// node prints "*a: c". It holds null for the empty node of an implicit
 	// key of a block mapping, as in "&a null: c", where the method prints
 	// "&a: c". It also keeps the line breaks at the end of each literal or
-	// folded block, which the method of the node drops.
-	NodeMarshaler func(t reflect.Type) (func(node ast.Node) []byte, bool)
+	// folded block, which the method of the node drops. For a node that
+	// contains itself, the function returns an error that matches
+	// yamlencode.ErrSelfReference, where the method overflows the stack.
+	NodeMarshaler func(t reflect.Type) (func(node ast.Node) ([]byte, error), bool)
 
 	// OwnDecode decodes the first document of text into an any with
 	// go-yaml's decoder alone, as yaml.Unmarshal decodes it. The decoder

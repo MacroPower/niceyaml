@@ -317,6 +317,87 @@ func (f inspector) Visit(node ast.Node) ast.Visitor {
 	return f
 }
 
+// SelfContaining returns the first node of the tree of node that contains
+// itself, or nil when the tree does not hold one. The parser never makes
+// such a node, but a program can. [ast.Walk], [Inspect], and the String
+// method of a node overflow the stack on it. SelfContaining follows the
+// nodes that ast.Walk follows. A node that sits at two places of the tree,
+// neither of them inside the node, does not contain itself.
+func SelfContaining(node ast.Node) ast.Node {
+	return selfFinder{}.find(node)
+}
+
+// selfFinder finds the node that [SelfContaining] returns. It maps each
+// node that the walk entered to whether the walk is still inside it. The
+// walk enters each node one time, so a tree that holds one node at many
+// places takes no longer than its count of nodes.
+type selfFinder map[ast.Node]bool
+
+// find returns the first node under node that contains itself, or nil.
+func (f selfFinder) find(node ast.Node) ast.Node {
+	if IsNil(node) {
+		return nil
+	}
+
+	switch n := node.(type) {
+	case *ast.DocumentNode:
+		return f.within(n, n.Body)
+	case *ast.MappingNode:
+		return f.within(n, asNodes(n.Values)...)
+	case *ast.MappingValueNode:
+		return f.within(n, n.Key, n.Value)
+	case *ast.MappingKeyNode:
+		return f.within(n, n.Value)
+	case *ast.SequenceNode:
+		return f.within(n, n.Values...)
+	case *ast.AnchorNode:
+		return f.within(n, n.Name, n.Value)
+	case *ast.AliasNode:
+		return f.within(n, n.Value)
+	case *ast.TagNode:
+		return f.within(n, n.Value)
+	case *ast.DirectiveNode:
+		return f.within(n, append([]ast.Node{n.Name}, n.Values...)...)
+	}
+
+	return nil
+}
+
+// within returns node when the walk is inside it, and otherwise the first
+// node under children, the nodes in node, that contains itself.
+func (f selfFinder) within(node ast.Node, children ...ast.Node) ast.Node {
+	inside, entered := f[node]
+	if inside {
+		return node
+	}
+
+	if entered {
+		return nil
+	}
+
+	f[node] = true
+
+	for _, child := range children {
+		if n := f.find(child); n != nil {
+			return n
+		}
+	}
+
+	f[node] = false
+
+	return nil
+}
+
+// asNodes returns the entries of a mapping as nodes.
+func asNodes(entries []*ast.MappingValueNode) []ast.Node {
+	nodes := make([]ast.Node, len(entries))
+	for i, entry := range entries {
+		nodes[i] = entry
+	}
+
+	return nodes
+}
+
 // Nodes returns the nodes under node in the order that [Inspect] visits
 // them, with node first. It leaves out comments.
 func Nodes(node ast.Node) []ast.Node {

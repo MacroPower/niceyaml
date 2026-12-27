@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"reflect"
 	"unsafe"
+
+	"github.com/goccy/go-yaml/ast"
+
+	"go.jacobcolvin.com/niceyaml/internal/astnode"
 )
 
 // ErrSelfReference matches the error of a value that contains itself through a
@@ -15,6 +19,10 @@ import (
 // It also matches the error of marshalers that return values with marshalers
 // more than [maxMarshalers] deep. Each of them can return a new value, so the
 // encoder does not see one value twice.
+//
+// The encoder package gives this error for an AST node that contains itself
+// too. An [Encoder] does not see the nodes in an AST node, because the
+// marshaler of the node returns the text of the whole tree.
 var ErrSelfReference = errors.New("value contains itself")
 
 // maxMarshalers is the most calls of marshalers that the encoder nests, each
@@ -122,10 +130,11 @@ func ShareOpenValues() EncodeOption {
 
 // sortText returns the text of v under format, which is "%v" or "%#v". The
 // encoder sorts the entries of a map by this text. Fmt never returns for a map
-// or a slice that contains itself. So for a value that fmt prints with such a
-// map or slice, sortText returns the name of the type. A value that fmt prints
-// through a method, such as String, sorts by the text of the method, whatever
-// its fields hold.
+// or a slice that contains itself, and the String method of an AST node never
+// returns for a node that contains itself. So for a value that fmt prints with
+// such a map, slice, or node, sortText returns the name of the type. A value of
+// any other type that fmt prints through a method, such as String, sorts by the
+// text of the method, whatever its fields hold.
 func sortText(format string, v any) string {
 	root, ok := v.(reflect.Value)
 	if !ok {
@@ -140,18 +149,21 @@ func sortText(format string, v any) string {
 	return fmt.Sprintf(format, v)
 }
 
-// printsItself reports whether fmt prints a map or a slice of v inside its own
-// text. The isRoot argument reports whether v is the whole value to print. Fmt
-// follows a pointer only there, and only to an array, a map, a slice, or a
-// struct. It prints the address of every other pointer. The isGoSyntax argument
-// reports whether the verb is %#v.
+// printsItself reports whether fmt prints a map, a slice, or an AST node of v
+// inside its own text. The isRoot argument reports whether v is the whole value
+// to print. Fmt follows a pointer only there, and only to an array, a map, a
+// slice, or a struct. It prints the address of every other pointer. The
+// isGoSyntax argument reports whether the verb is %#v.
 //
 // Fmt does not read the fields or the elements of a value that it prints
 // through a method, so printsItself does not read them either. A mutex that the
-// method locks can guard them.
+// method locks can guard them. An AST node is an exception, because its String
+// method prints the nodes in it.
 func printsItself(v reflect.Value, isRoot, isGoSyntax bool, open *openValues) bool {
 	if v.IsValid() && v.CanInterface() && printsByMethod(v.Type(), isGoSyntax) {
-		return false
+		node, ok := reflect.TypeAssert[ast.Node](v)
+
+		return ok && astnode.SelfContaining(node) != nil
 	}
 
 	switch v.Kind() {

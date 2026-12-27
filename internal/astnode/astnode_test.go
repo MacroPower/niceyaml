@@ -476,6 +476,91 @@ func TestInspect(t *testing.T) {
 	}
 }
 
+func TestSelfContaining(t *testing.T) {
+	t.Parallel()
+
+	doc := &ast.DocumentNode{}
+	doc.Body = doc
+
+	entryValue := &ast.MappingValueNode{Key: &ast.StringNode{Value: "a"}}
+	mapping := &ast.MappingNode{Values: []*ast.MappingValueNode{entryValue}}
+	entryValue.Value = mapping
+
+	entryKey := &ast.MappingValueNode{}
+	mappingKey := &ast.MappingKeyNode{Value: entryKey}
+	entryKey.Key = mappingKey
+
+	seq := &ast.SequenceNode{}
+	seq.Values = []ast.Node{&ast.StringNode{Value: "a"}, seq}
+
+	anchorName := &ast.AnchorNode{}
+	anchorName.Name = anchorName
+
+	tag := &ast.TagNode{}
+	anchor := &ast.AnchorNode{Value: tag}
+	tag.Value = anchor
+
+	alias := &ast.AliasNode{}
+	alias.Value = alias
+
+	directiveName := &ast.DirectiveNode{}
+	directiveName.Name = directiveName
+
+	directive := &ast.DirectiveNode{}
+	directive.Values = []ast.Node{directive}
+
+	shared := &ast.SequenceNode{Values: []ast.Node{&ast.StringNode{Value: "a"}}}
+
+	// Each node holds the node before it two times, so a walk of each path
+	// to a node never ends in practice.
+	wide := shared
+	for range 100 {
+		wide = &ast.SequenceNode{Values: []ast.Node{wide, wide}}
+	}
+
+	tcs := map[string]struct {
+		node ast.Node
+		want ast.Node
+	}{
+		"nil":                          {},
+		"typed nil":                    {node: (*ast.MappingNode)(nil)},
+		"nil nodes in a tree":          {node: &ast.MappingNode{Values: []*ast.MappingValueNode{nil, {}}}},
+		"parsed tree":                  {node: parse(t, "a: &x !t {k: [1]}\nb:\n- *x\n- |\n  c\n")},
+		"scalar":                       {node: &ast.StringNode{Value: "a"}},
+		"node at two places":           {node: &ast.SequenceNode{Values: []ast.Node{shared, shared}}},
+		"nodes at many places":         {node: wide},
+		"document":                     {node: doc, want: doc},
+		"mapping through its entry":    {node: mapping, want: mapping},
+		"entry through its mapping":    {node: entryValue, want: entryValue},
+		"explicit key":                 {node: mappingKey, want: mappingKey},
+		"entry through its key":        {node: entryKey, want: entryKey},
+		"sequence":                     {node: seq, want: seq},
+		"anchor through its name":      {node: anchorName, want: anchorName},
+		"anchor through its value":     {node: anchor, want: anchor},
+		"tag":                          {node: tag, want: tag},
+		"alias":                        {node: alias, want: alias},
+		"directive through its name":   {node: directiveName, want: directiveName},
+		"directive through its values": {node: directive, want: directive},
+		"below a node": {
+			node: &ast.SequenceNode{Values: []ast.Node{shared, &ast.TagNode{Value: seq}}},
+			want: seq,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got := astnode.SelfContaining(tc.node)
+			if tc.want == nil {
+				assert.Nil(t, got)
+			} else {
+				assert.Same(t, tc.want, got)
+			}
+		})
+	}
+}
+
 func TestNodes(t *testing.T) {
 	t.Parallel()
 

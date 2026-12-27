@@ -318,22 +318,22 @@ type payload struct {
 // encoder for the node of each key of a map of v alone, under the same
 // marshalers. Each method or function of a key thus runs once more. A
 // value that holds itself through a map, a slice, or a pointer fails the
-// Set. So does a value whose marshaler returns a value that holds it, or
-// a value equal to one that a marshaler on the way marshals. A chain of
-// MarshalYAML methods and marshaler functions, in which each returns the
-// value that the next marshals, holds at most 1,000 marshalers. A longer
-// chain fails the Set too, and its message names the type of the first.
-// A value of a type that go-yaml's encoder does not
-// encode, such as a channel or a function, fails the Set too. So does a
-// value that holds one. Each of these problems matches [ErrValue]. The
-// problem of a marshaler that fails keeps the error of the marshaler. So
-// [errors.Is] and [errors.As] find that error, also when it is the error
-// of a context. The problem binds and declares its fault as ErrValue
-// describes, so [errors.As] does not find a [*niceyaml.Error], a
-// [*niceyaml.SourceError], or a [*niceyaml.PanicError] of the marshaler. A
-// marshaler that returns a problem of the user's document, such as the
-// error of a [Node] of the same Doc, fails the Set with the fault of that
-// problem.
+// Set. So does an AST node that holds itself. So does a value whose
+// marshaler returns a value that holds it, or a value equal to one that a
+// marshaler on the way marshals. A chain of MarshalYAML methods and
+// marshaler functions, in which each returns the value that the next
+// marshals, holds at most 1,000 marshalers. A longer chain fails the Set
+// too, and its message names the type of the first. A value of a type that
+// go-yaml's encoder does not encode, such as a channel or a function,
+// fails the Set too. So does a value that holds one. Each of these
+// problems matches [ErrValue]. The problem of a marshaler that fails keeps
+// the error of the marshaler. So [errors.Is] and [errors.As] find that
+// error, also when it is the error of a context. The problem binds and
+// declares its fault as ErrValue describes, so [errors.As] does not find a
+// [*niceyaml.Error], a [*niceyaml.SourceError], or a
+// [*niceyaml.PanicError] of the marshaler. A marshaler that returns a
+// problem of the user's document, such as the error of a [Node] of the
+// same Doc, fails the Set with the fault of that problem.
 //
 // The YAML text that a MarshalYAML method returns must be YAML of one
 // node, so text of more than one document fails the Set. So does a mapping

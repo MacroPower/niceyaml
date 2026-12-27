@@ -909,6 +909,8 @@ func newDocEncoder(c config) *docEncoder {
 // another returns, so a marshaler that returns an equal value each time
 // fails too. A marshaler that calls [Marshal] starts an encode of its own,
 // so Encode does not find a value that contains itself through that call.
+// An AST node that contains itself fails as well, such as a mapping that a
+// program sets as the value of one of its own entries.
 //
 // Encode writes a later use of a pointer in a struct field with the anchor
 // option, such as `yaml:"a,anchor=x"`, as an alias of the anchor. It does so
