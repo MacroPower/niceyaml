@@ -56772,6 +56772,20 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 		assert.Same(t, first, second)
 	})
 
+	// A pointer at a tagged alias of a null is nil. It does not point to the
+	// node of the null, as the pointer at the anchor does.
+	t.Run("pointer at a tagged alias of a null", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "a: &a ~\nb: !t *a\nc: !!null *a\n").
+			Decode[map[string]*ast.NullNode](t.Context())
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		assert.NotNil(t, got["a"])
+		assert.Nil(t, got["b"])
+		assert.Nil(t, got["c"])
+	})
+
 	t.Run("tagged alias of a scalar", func(t *testing.T) {
 		t.Parallel()
 
