@@ -372,14 +372,20 @@ func (p place) path() paths.Path {
 // struct. A nil *inlined stands for a value that is not inline.
 type inlined struct {
 	// The mapping of the anchor that the struct read, as
-	// [selfWalker.anchorMapping] finds it. It is nil for a struct that did
-	// not read an anchor.
+	// [selfWalker.anchorMapping] finds it. It is nil when anchored is
+	// false, and when the decoder did not find an anchor to read.
 	anchor *ast.MappingNode
 
 	// The names of the fields of the parent whose keys the document does
 	// not set in the struct. The walk skips each field of the struct under
 	// one of these names, unless the field is itself inline.
 	shadowed map[string]bool
+
+	// Whether the decoder reads the struct from an anchor, as
+	// [yamlfield.ReadsAnchor] reports it for the field of the struct or of
+	// an inline struct around it. When anchored is false, the decoder reads
+	// the struct from the mapping at its place.
+	anchored bool
 }
 
 // walk validates v and everything below it at the place at. The argument
@@ -721,7 +727,14 @@ func (w *selfWalker) children(v reflect.Value, at place, in *inlined) {
 			case field.anchor:
 				w.walk(v.Field(field.index), at, w.readAnchor(fields.own, at, in))
 			case field.inline:
-				w.walk(v.Field(field.index), at, &inlined{shadowed: fields.own})
+				// The struct shares the mapping of its parent.
+				inner := &inlined{shadowed: fields.own}
+				if in != nil {
+					inner.anchor, inner.anchored = in.anchor, in.anchored
+				}
+
+				w.walk(v.Field(field.index), at, inner)
+
 			case in == nil || !in.shadowed[field.name]:
 				w.walk(v.Field(field.index), at.child(field.name), nil)
 			}
@@ -756,7 +769,7 @@ func (w *selfWalker) children(v reflect.Value, at place, in *inlined) {
 func (w *selfWalker) readAnchor(own map[string]bool, at place, in *inlined) *inlined {
 	anchor := w.anchorMapping(at, in)
 	if anchor == nil {
-		return &inlined{shadowed: own}
+		return &inlined{shadowed: own, anchored: true}
 	}
 
 	// Every walk shares own, so the names that remain need a map of their
@@ -766,21 +779,22 @@ func (w *selfWalker) readAnchor(own map[string]bool, at place, in *inlined) *inl
 		delete(shadowed, name)
 	}
 
-	return &inlined{anchor: anchor, shadowed: shadowed}
+	return &inlined{anchor: anchor, shadowed: shadowed, anchored: true}
 }
 
 // anchorMapping returns the mapping of the anchor that the decoder read an
 // inline alias field from. The struct that holds the field lies at the
 // place at, and in describes that struct. The decoder reads the first `<<`
 // merge key of the mapping of the struct whose value is an alias. It does
-// not read a sequence of aliases there.
+// not read a sequence of aliases there. An inline struct has the mapping of
+// its parent, or the mapping of the anchor that the struct read.
 //
 // The result is nil when the mapping does not have such a key, when the
 // anchor does not hold a mapping, and when the walk does not have a [Node].
 // It is also nil in these cases:
 //
-//   - The struct is inline and did not read an anchor itself. The mapping
-//     that the decoder builds for such a struct does not hold a `<<` key.
+//   - The struct, or an inline struct around it, is itself an inline alias
+//     field that did not read an anchor.
 //   - The struct lies inside a value that decodes itself. An unmarshaler
 //     can read text that holds the content of the anchor in place of the
 //     alias, so the document does not say what the field read.
@@ -793,10 +807,10 @@ func (w *selfWalker) anchorMapping(at place, in *inlined) *ast.MappingNode {
 
 	var mapping *ast.MappingNode
 
-	if in == nil {
-		mapping = w.mappingOf(w.nodeOf(at.last))
-	} else {
+	if in != nil && in.anchored {
 		mapping = in.anchor
+	} else {
+		mapping = w.mappingOf(w.nodeOf(at.last))
 	}
 
 	if mapping == nil {

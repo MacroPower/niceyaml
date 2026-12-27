@@ -553,8 +553,25 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			Port  int         `yaml:"port"`
 		}
 
+		type anchorNestedTwice struct {
+			Outer anchorNested `yaml:",inline,alias"`
+		}
+
 		type anchorInside struct {
 			Inner anchorValue `yaml:",inline"`
+		}
+
+		type anchorInsidePointer struct {
+			Inner *anchorValue `yaml:",inline"`
+		}
+
+		type anchorInsideTwice struct {
+			Outer anchorInside `yaml:",inline"`
+			Port  int          `yaml:"port"`
+		}
+
+		type anchorAround struct {
+			Outer anchorInside `yaml:",inline,alias"`
 		}
 
 		type inlinePointer struct {
@@ -770,12 +787,66 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				}),
 				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b}"),
 			},
-			"an anchor struct inside an inline struct does not validate a field it did not read": {
+			"an anchor struct inside one that did not read an anchor does not validate": {
+				target: new(struct {
+					B any               `yaml:"b"`
+					A anchorNestedTwice `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b}"),
+			},
+			"an anchor struct inside an inline struct validates a shared field": {
 				target: new(struct {
 					B any          `yaml:"b"`
 					A anchorInside `yaml:"a"`
 				}),
-				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b, port: 3}"),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "2:19: $.a.port: must be positive",
+			},
+			"an anchor struct inside an inline pointer validates a shared field": {
+				target: new(struct {
+					B any                 `yaml:"b"`
+					A anchorInsidePointer `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "2:19: $.a.port: must be positive",
+			},
+			"an anchor struct inside two inline structs validates a shared field": {
+				target: new(struct {
+					B any               `yaml:"b"`
+					A anchorInsideTwice `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "2:19: $.a.port: must be positive",
+			},
+			"an anchor struct inside an inline struct does not validate a shared field its anchor leaves out": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorInside `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {host: a}", "a: {<<: *b, port: 3}"),
+			},
+			"an anchor struct inside an inline struct does not validate a shared field without a merge key": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorInside `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {port: 3}"),
+			},
+			"an anchor struct inside an inline struct of another validates a shared field of the inner anchor": {
+				target: new(struct {
+					C any          `yaml:"c"`
+					B any          `yaml:"b"`
+					A anchorAround `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("c: &c {port: -1}", "b: &b {<<: *c, port: 3}", "a: {<<: *b}"),
+				err:   "2:22: $.a.port: must be positive",
+			},
+			"an anchor struct inside an inline struct of another does not validate without an inner anchor": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorAround `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b}"),
 			},
 			// The unmarshaler gets the content of the anchor in place of the
 			// alias, so the inline struct does not read an anchor.
