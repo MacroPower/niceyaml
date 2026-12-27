@@ -297,9 +297,9 @@
 +			if d.aliasDepth == 0 {
 +				d.aliasEntry = node.(*ast.AliasNode)
 +			}
- 			node = anchor
- 			ctx = withAnchor(ctx, aliasName)
- 			d.aliasDepth++
+ 			// A resolver binds an alias inside its own anchor to a null of
+ 			// the token of the alias, which no anchor holds.
+ 			unmarshals = anchor != nil && anchor.Type() == ast.NullType &&
 @@ -3662,7 +3747,9 @@
  // pointer to one. So a tag that reads a null as another value, such as
  // "!!str", gives that value there. Maps, structs, slices, and arrays, and

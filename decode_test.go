@@ -5400,7 +5400,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 			"anchor over a tag":              {value: "&a !t", calls: true},
 			"tag over an anchor":             {value: "!t &a", calls: true},
 
-			"alias of a null in a reference document":        {value: "*n"},
+			"alias of a null in a reference document":        {value: "*n", calls: true},
 			"alias of a tagged null in a reference document": {value: "*tn", calls: true},
 		}
 
@@ -5449,7 +5449,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 		}
 
 		// An alias of an anchored null of the document gives the value that
-		// the function set at the anchor.
+		// the function sets, whichever fields read the anchor.
 		for _, input := range []string{"n: &n ~\nb: *n\n", "n: &n\nb: *n\n"} {
 			doc := yamltest.FirstDocument(t, input)
 			path := paths.MustParse("$.b")
@@ -5481,6 +5481,59 @@ func TestCustomUnmarshaler(t *testing.T) {
 			value, err := doc.DecodeAt[record](t.Context(), path, rules)
 			require.NoError(t, err)
 			assert.Equal(t, called, value)
+
+			anchorFirst, err := doc.Decode[struct{ N, B any }](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, struct{ N, B any }{"rule", "rule"}, anchorFirst)
+
+			aliasFirst, err := doc.Decode[struct{ B, N any }](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, struct{ B, N any }{"rule", "rule"}, aliasFirst)
+
+			aliasOnly, err := doc.Decode[struct{ B any }](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, "rule", aliasOnly.B)
+
+			otherType, err := doc.Decode[struct {
+				N string
+				B any
+			}](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, "rule", otherType.B)
+
+			nodeOnly, err := doc.Decode[struct{ B ast.Node }](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, set, nodeOnly.B)
+
+			recordOnly, err := doc.Decode[struct{ B record }](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, called, recordOnly.B)
+
+			pointerOnly, err := doc.Decode[struct{ B *record }](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, &called, pointerOnly.B)
+		}
+
+		// An alias inside a reference document follows the same rule.
+		base := yamltest.FirstDocument(t, "x: *base\n",
+			yamltest.References("base: &base {n: &n ~, b: *n}\n"))
+
+		both, err := base.Decode[struct{ X struct{ N, B any } }](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, "rule", both.X.B)
+
+		one, err := base.Decode[struct{ X struct{ B any } }](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, "rule", one.X.B)
+
+		// A pointer key at an alias of an anchored null is not nil.
+		aliasKeys, err := yamltest.FirstDocument(t, "n: &n ~\nb:\n  *n : 1\n").
+			Decode[struct{ B map[*record]int }](t.Context(), rules)
+		require.NoError(t, err)
+		require.Len(t, aliasKeys.B, 1)
+
+		for aliasKey := range aliasKeys.B {
+			assert.Equal(t, &called, aliasKey)
 		}
 
 		// The function runs at a null key of a map.
@@ -5531,6 +5584,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 		open, err := doc.DecodeAt[any](t.Context(), paths.MustParse("$.a.k"), rules)
 		require.NoError(t, err)
 		assert.Nil(t, open)
+
+		openField, err := doc.Decode[struct{ A struct{ K any } }](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Nil(t, openField.A.K)
 
 		// The null replaces the value that the target holds.
 		held := any("start")
@@ -58134,7 +58191,7 @@ func TestDocument_Decode_MethodAtNull(t *testing.T) {
 		"tag over an alias":              {value: "!t *n", calls: true},
 		"value":                          {value: "x", calls: true},
 
-		"alias of a null in a reference document":        {value: "*n"},
+		"alias of a null in a reference document":        {value: "*n", calls: true},
 		"alias of a tagged null in a reference document": {value: "*tn", calls: true},
 	}
 

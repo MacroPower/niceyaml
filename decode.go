@@ -822,30 +822,29 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 //
 // The decoder calls fn at a null under an anchor or a tag, and for a null
 // key of type T in a map. A tag without a value, such as "!t", is such a
-// null. A tag that refuses a null, such as "!!int", fails the decode before
-// fn runs. The decoder does not call fn at any other null, or at an alias of
-// an untagged null. A *T is nil there, and the Decoding section of the
-// package documentation describes the value of a T. These rules hold at the
-// root of a decode and at each place below it. The decoder calls an
-// unmarshaler method of a type, such as UnmarshalYAML, at the same nulls.
-//
-// An alias of an untagged null of the same document is the exception. At
-// the root of a decode, such as [Node.DecodeAt] at the path of the alias,
-// the decoder calls fn. Below the root, the alias takes the value that fn
-// set at the anchor when the decode read that anchor into a T before the
-// alias.
+// null. An alias of an anchored null gets the value that fn sets too,
+// whichever other places read the anchor. A tag that refuses a null, such
+// as "!!int", fails the decode before fn runs. The decoder does not call fn
+// at any other null, such as an alias inside its own anchor. A *T is nil
+// there, and the Decoding section of the package documentation describes
+// the value of a T. These rules hold at the root of a decode and at each
+// place below it. The decoder calls an unmarshaler method of a type, such
+// as UnmarshalYAML, at the same nulls.
 //
 // The function gets the context of the decode and a decode function. The
 // decode function decodes the value with the type rules of the [Source],
 // defaults included, and the options of the decode. It reads an alias as
-// the content of its anchor, and it does not run a [Validator]. It does
-// not admit the keys of [WithAllowedFields]. For a field tagged
-// `yaml:",inline"`, the value is the whole mapping of the struct that holds
-// the field, as [WithUnknownFields] describes. A decode into a pointer to T
-// calls fn again, so the decode function returns an error for such a
-// target. A function that decodes T by its fields decodes into a second
-// type with those fields, such as `type fields T`. A function that needs
-// the YAML text of the value decodes into a [yaml.RawMessage].
+// the content of its anchor. Below the value, an alias of an untagged null
+// thus reads as a null without an anchor. Such a null reaches a function
+// for the type of its place only as a map key that is not a pointer. The
+// decode function does not run a [Validator], and it does not admit the
+// keys of [WithAllowedFields]. For a field tagged `yaml:",inline"`, the
+// value is the whole mapping of the struct that holds the field, as
+// [WithUnknownFields] describes. A decode into a pointer to T calls fn
+// again, so the decode function returns an error for such a target. A
+// function that decodes T by its fields decodes into a second type with
+// those fields, such as `type fields T`. A function that needs the YAML
+// text of the value decodes into a [yaml.RawMessage].
 //
 // The decoder writes the value out as text for the decode function. A
 // decode of a value that holds an alias then fails when the text that the
@@ -3304,12 +3303,10 @@ func (n *Node) decodeUnbound(
 
 // unmarshalsNull reports whether a value of type typ below the root, at the
 // untagged null of n, gets the value that the unmarshaler of its type sets.
-// The decoder calls the unmarshaler at a null under an anchor. It also
-// calls it at a null that is a key of a map, unless typ is a pointer, which
-// is nil there. An alias of such an anchor takes the value that the decoder
-// kept for the anchor. For an alias of a reference document, the decoder
-// does not keep a value, so the alias reads the null as a null. So does an
-// alias inside its own anchor.
+// The decoder calls the unmarshaler at a null under an anchor, and at an
+// alias of that anchor. An alias inside its own anchor reads as a null
+// without the unmarshaler. The decoder also calls the unmarshaler at a null
+// that is a key of a map, unless typ is a pointer, which is nil there.
 //
 // A [CustomUnmarshaler] function gets the text of a null only from a null
 // under an anchor or a tag, or from a map key. That text does not hold the
@@ -3319,11 +3316,15 @@ func (n *Node) unmarshalsNull(typ reflect.Type) bool {
 		return true
 	}
 
-	// The node is the content of the anchor for an alias of the document,
-	// and the alias itself for the aliases that read as nil.
+	// The node is the content of the anchor for an alias of the document. It
+	// is the alias itself for an alias of a reference document and for an
+	// alias inside its own anchor.
 	node := n.valueNode()
-	if _, ok := node.(*ast.AnchorNode); ok {
+	switch node := node.(type) {
+	case *ast.AnchorNode:
 		return true
+	case *ast.AliasNode:
+		return !n.doc.state.Facts().Enclosed[node]
 	}
 
 	// The node of a value below the root does not hold the anchor on it.

@@ -3506,6 +3506,10 @@ func (d *Decoder) createDecodedNewValue(
 ) (reflect.Value, error) {
 	// The value that the place starts from, once the decoder has made it.
 	var start reflect.Value
+	// Set for an alias of a null under an anchor, in a place of a type that
+	// decodes itself. The unmarshaler reads that null, as it does at the
+	// anchor.
+	unmarshals := false
 	if node.Type() == ast.AliasType {
 		aliasName := d.aliasKey(node.(*ast.AliasNode))
 		if d.isOpen(ctx, aliasName) {
@@ -3551,6 +3555,11 @@ func (d *Decoder) createDecodedNewValue(
 			if d.aliasDepth == 0 {
 				d.aliasEntry = node.(*ast.AliasNode)
 			}
+			// A resolver binds an alias inside its own anchor to a null of
+			// the token of the alias, which no anchor holds.
+			unmarshals = anchor != nil && anchor.Type() == ast.NullType &&
+				anchor.GetToken() != node.(*ast.AliasNode).Start &&
+				d.decodesItself(baseType(typ))
 			node = anchor
 			ctx = withAnchor(ctx, aliasName)
 			d.aliasDepth++
@@ -3562,7 +3571,7 @@ func (d *Decoder) createDecodedNewValue(
 	// anchor on its own alias. A pointer to the type of the node points to
 	// the node instead, as pointedNode finds it, and an [ast.Node]
 	// interface holds the node.
-	null := node.Type() == ast.NullType
+	null := node.Type() == ast.NullType && !unmarshals
 	anchors, ok := d.readsNull(ctx, typ, node)
 	if !ok && d.resolveAlias == nil && d.readsOpenAlias(ctx, typ, node) &&
 		(d.readsAliasTarget(reflect.Zero(typ), node) || CopiesNode(typ, node)) {

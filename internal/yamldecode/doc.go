@@ -23,10 +23,12 @@
 // reads aliases, tags, and `<<` merge keys as YAML does where go-yaml
 // loops, panics, or misreads them. A struct reads the string keys of a
 // mapping that also holds a key of another kind, where go-yaml reads none
-// of the keys. The text that the decoder hands an unmarshaler reads as the
-// value of its node, with the comments of the document. The text leaves
-// out the comment lines below the header of a block scalar without content
-// when that scalar is the whole node of the text or of an alias in it. A
+// of the keys. The unmarshaler of a type reads an alias of an anchored null
+// as it reads the null at the anchor. The text that the decoder hands an
+// unmarshaler reads as the value of its node, with the comments of the
+// document. The text leaves out the comment lines below the header of a
+// block scalar without content when that scalar is the whole node of the
+// text or of an alias in it. A
 // block scalar can end a reference document without a final line break. The
 // text of an alias in a collection then ends the last line of that scalar,
 // and the header takes strip chomping when the value does not hold the added

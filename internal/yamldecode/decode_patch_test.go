@@ -13113,6 +13113,78 @@ func (v *valueCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
 	return unmarshal(&v.V)
 }
 
+// markedValue has an unmarshaler that extends S, so S tells whether the
+// decoder called it and what the value started from.
+type markedValue struct{ S string }
+
+func (v *markedValue) UnmarshalYAML([]byte) error {
+	v.S += "called"
+
+	return nil
+}
+
+func TestUnmarshalerAtAliasOfNull(t *testing.T) {
+	t.Parallel()
+
+	// An alias of an anchored null calls the unmarshaler, whether or not the
+	// decoder keeps a value of the anchor that the place of the alias takes.
+	const input = "n: &n null\nb: *n\n"
+
+	called := markedValue{S: "called"}
+
+	var first struct{ N, B markedValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte(input), &first))
+	assert.Equal(t, called, first.N)
+	assert.Equal(t, called, first.B)
+
+	var last struct{ B, N markedValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte(input), &last))
+	assert.Equal(t, called, last.B)
+	assert.Equal(t, called, last.N)
+
+	var other struct {
+		N string
+		B markedValue
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte(input), &other))
+	assert.Equal(t, called, other.B)
+
+	// The value starts from what the place holds.
+	held := struct{ B markedValue }{B: markedValue{S: "held, "}}
+
+	require.NoError(t, yaml.Unmarshal([]byte(input), &held))
+	assert.Equal(t, markedValue{S: "held, called"}, held.B)
+
+	var pointer struct{ B *markedValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte(input), &pointer))
+	assert.Equal(t, &called, pointer.B)
+
+	var list struct{ B []markedValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte("n: &n\nb: [*n, null, *n]\n"), &list))
+	assert.Equal(t, []markedValue{called, {}, called}, list.B)
+
+	// An alias inside its own anchor reads as a null, which does not reach
+	// the unmarshaler.
+	var open struct {
+		A struct{ K markedValue }
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &a\n  k: *a\n"), &open))
+	assert.Equal(t, markedValue{}, open.A.K)
+
+	// The decoder reads a time.Time without its UnmarshalText method.
+	start := time.Unix(42, 0).UTC()
+	stamp := struct{ B time.Time }{B: start}
+
+	require.NoError(t, yaml.Unmarshal([]byte(input), &stamp))
+	assert.Equal(t, start, stamp.B)
+}
+
 func TestUnmarshalCallbackAtNull(t *testing.T) {
 	t.Parallel()
 
@@ -13215,11 +13287,10 @@ func TestUnmarshalCallbackAtNull(t *testing.T) {
 		assert.Nil(t, got.B)
 	})
 
-	// A pointer and an interface become nil at the null. The decoder does
-	// not call the unmarshaler at an alias without a tag, and a string tag
-	// gives both a string.
+	// A pointer and an interface become nil at the null. A string tag gives
+	// both a string.
 	for name, input := range inputs {
-		if name == "alias of a null" || name == "string tag on an empty node" {
+		if name == "string tag on an empty node" {
 			continue
 		}
 
