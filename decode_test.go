@@ -51226,21 +51226,27 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_TextOfTaggedAliasKeyAfterCollectionTag(t *testing.T) {
+func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 	t.Parallel()
 
 	type wrapper struct {
 		V rawText `yaml:"v"`
 	}
 
-	// The text of an alias key holds the props of its anchor. The parser
-	// refuses two tags on one line before a key, as in "!!map !!str k: 1".
-	// So a type that reads text gets the key on the line after the tag of
-	// its mapping, at the column of the later keys. Go-yaml reads the text
-	// as the document reads it too, with two exceptions. It refuses a flow
-	// collection as a key. It also refuses a tagged block mapping that is
-	// itself an explicit key, or it reads that mapping as the value of a
-	// null key when the mapping starts with an explicit key.
+	// The text of an alias key holds the node of its anchor. The parser
+	// refuses a second tag or a flow sequence as the key on the line of a
+	// collection tag, as in "!!map !!str k: 1" and "!!map [a]: 1". The first
+	// line of a text also loses its indent, so a key on that line does not
+	// line up with the later keys. So a type that reads text gets such a key
+	// on the line after the tag of its mapping, at the column of the later
+	// keys. The parser refuses "!t\n!!map\na: 1", so the text leaves out the
+	// collection tag below a local tag. Go-yaml reads the text as the
+	// document reads it too, with three exceptions. It refuses a flow
+	// collection as a key. Under a %TAG directive of the "!!" handle, it
+	// refuses a block mapping below a local tag. It also refuses a tagged
+	// block mapping that is itself an explicit key, or it reads that mapping
+	// as the value of a null key when the mapping starts with an explicit
+	// key.
 	tcs := map[string]struct {
 		input          string
 		want           string
@@ -51394,6 +51400,200 @@ func TestDocument_Decode_TextOfTaggedAliasKeyAfterCollectionTag(t *testing.T) {
 		"map tag that the text leaves out": {
 			input: "%TAG !! tag:x,1:\n---\na: &x !s k\nv:\n  - &m !<tag:yaml.org,2002:map> *x : 1\n",
 			want:  "%TAG !! tag:x,1:\n---\n- &m !s k: 1\n",
+		},
+		"map tag that the text leaves out before a second key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> a :\n                           b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\na :\nb: 2\n",
+		},
+		"map tag that the text leaves out before a flow mapping": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> a : {z: 1}\n                           b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\na : {z: 1}\nb: 2\n",
+		},
+		"set tag that the text leaves out before a second key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:set> a :\n                           b :\n",
+			want:  "%TAG !! tag:x,1:\n---\na :\nb : null\n",
+		},
+		"map tag that the text leaves out in a sequence entry": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n-\n                           a :\n                           b: 2\n",
+		},
+		"map tag that the text leaves out below its key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  k:\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\nk:\n                           a :\n                           b: 2\n",
+		},
+		"map tag that the text leaves out before a string merge key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  !<tag:yaml.org,2002:map> <<: {z: 1}\n                           b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n\"<<\": {z: 1}\nb: 2\n",
+		},
+		"map tag that the text leaves out after an anchor": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - &m !<tag:yaml.org,2002:map> a :\n                                b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m\n                              a :\n                              b: 2\n",
+		},
+		"map tag that the text leaves out after an anchor and before a string merge key": {
+			input: "%TAG !! tag:x,1:\n---\nv:\n  - &m !<tag:yaml.org,2002:map> <<: {z: 1}\n                                b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m\n                              \"<<\": {z: 1}\n                              b: 2\n",
+		},
+		"map tag that the text leaves out below a local tag": {
+			input:         "%TAG !! tag:x,1:\n---\nv:\n  - !t\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
+			want:          "%TAG !! tag:x,1:\n---\n- !t\n                           a :\n                           b: 2\n",
+			goYAMLRefuses: true,
+		},
+		"map tag that the text leaves out below a local tag and an anchor": {
+			input:         "%TAG !! tag:x,1:\n---\nv:\n  - !t &m\n    !<tag:yaml.org,2002:map> a :\n                             b: 2\n",
+			want:          "%TAG !! tag:x,1:\n---\n- &m !t\n                           a :\n                           b: 2\n",
+			goYAMLRefuses: true,
+		},
+		"second key after a key without a tag or a value": {
+			input: "v:\n  !!map a :\n        b: 2\n",
+			want:  "!!map\n        a :\n        b: 2\n",
+		},
+		"second key after a flow mapping": {
+			input: "v:\n  !!map a : {z: 1}\n        b: 2\n",
+			want:  "!!map\n        a : {z: 1}\n        b: 2\n",
+		},
+		"second key after a set tag": {
+			input: "v:\n  !!set a :\n        b :\n",
+			want:  "!!set\n        a :\n        b : null\n",
+		},
+		"second key after a verbatim map tag": {
+			input: "v:\n  - !<tag:yaml.org,2002:map> a:\n                             b: 2\n",
+			want:  "- !!map\n                           a:\n                           b: 2\n",
+		},
+		"second key after a map tag in a sequence entry": {
+			input: "v:\n  - !!map a :\n          b: 2\n",
+			want:  "- !!map\n        a :\n        b: 2\n",
+		},
+		"second key after an anchor and two blanks": {
+			input: "v:\n  - &m !!map  a :\n              b: 2\n",
+			want:  "- &m !!map\n            a :\n            b: 2\n",
+		},
+		"second key after a block mapping": {
+			input: "v:\n  !!map a:\n          z: 1\n        b: 2\n",
+			want:  "!!map\n        a:\n          z: 1\n        b: 2\n",
+		},
+		"second key after a block sequence": {
+			input: "v:\n  !!map a:\n        - 1\n        b: 2\n",
+			want:  "!!map\n        a:\n        - 1\n        b: 2\n",
+		},
+		"second key after a string merge key": {
+			input: "v:\n  !!map <<: {a: 1}\n        b: 2\n",
+			want:  "!!map\n        \"<<\": {a: 1}\n        b: 2\n",
+		},
+		"second key after comments": {
+			input: "v:\n  !!map a: 1 # c\n        # d\n        b: 2 # e\n",
+			want:  "!!map\n        a: 1 # c\n        # d\n        b: 2 # e\n",
+		},
+		"second key after a flow sequence left of the first key": {
+			input: "v:\n  !!map a: [1,\n    2]\n        b: 2\n",
+			want:  "!!map\n        a: [1,\n         2]\n        b: 2\n",
+		},
+		"second key after a quoted scalar left of the first key": {
+			input: "v:\n  !!map a: 'x\n    y'\n        b: 2\n",
+			want:  "!!map\n        a: 'x\n         y'\n        b: 2\n",
+		},
+		"second key after a nested map tag": {
+			input: "v:\n  - !!map a: !!map c: [1,\n             2]\n          b: 2\n",
+			want:  "- !!map\n        a: !!map\n           c: [1,\n            2]\n        b: 2\n",
+		},
+		"alias of a map tag with a second key": {
+			input: "m: &m\n  !!map a : {z: 1}\n        b: 2\nv:\n  k: *m\n",
+			want:  "k:\n  !!map\n        a : {z: 1}\n        b: 2\n",
+		},
+		"local tag above a map tag with a second key": {
+			input: "v:\n  - !t\n    !!map a :\n          b: 2\n",
+			want:  "- !t\n        a :\n        b: 2\n",
+		},
+		"local tag and an anchor above a map tag with a second key": {
+			input: "v:\n  - !t &m\n    !!map a :\n          b: 2\n",
+			want:  "- &m !t\n        a :\n        b: 2\n",
+		},
+		"local tag above an anchor and a map tag with a second key": {
+			input: "v:\n  - !t\n    &m !!map a :\n             b: 2\n",
+			want:  "- &m\n  !t\n           a :\n           b: 2\n",
+		},
+		"local tag above a map tag of a tagged alias key": {
+			input: "a: &x !!str k\nv:\n  - !t\n    !!map *x : 1\n",
+			want:  "- !t\n  !!str k: 1\n",
+		},
+		"flow sequence key": {
+			input:         "a: &x [a]\nv:\n  !!map *x : 1\n",
+			want:          "!!map\n  [a]: 1\n",
+			goYAMLRefuses: true,
+		},
+		"flow mapping key": {
+			input:         "a: &x {a: 1}\nv:\n  !!map *x : 1\n",
+			want:          "!!map\n  {a: 1}: 1\n",
+			goYAMLRefuses: true,
+		},
+		"block sequence key": {
+			input:         "a: &x\n  - a\nv:\n  !!map *x : 1\n",
+			want:          "!!map\n  [a]: 1\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key through a tagged alias": {
+			input:         "a: &x [a]\nb: &y !t *x\nv:\n  !!map *y : 1\n",
+			want:          "!!map\n  [a]: 1\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key below a key": {
+			input:         "a: &x [a]\nv:\n  k: !!map *x : 1\n",
+			want:          "k: !!map\n   [a]: 1\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key in a sequence entry": {
+			input:         "a: &x [a]\nv:\n  - !!map *x : 1\n  - 2\n",
+			want:          "- !!map\n  [a]: 1\n- 2\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key in an omap entry": {
+			input:         "a: &x [a]\nv: !!omap\n  - !!map *x : 1\n",
+			want:          "!!omap\n  - !!map\n    [a]: 1\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key after a set tag": {
+			input:         "a: &x [a]\nv:\n  !!set *x :\n",
+			want:          "!!set\n  [a]: null\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key after a nested map tag": {
+			input:         "a: &x [a]\nv:\n  !!map b: !!map *x : [1,\n           2]\n",
+			want:          "!!map b: !!map\n           [a]: [1,\n            2]\n",
+			goYAMLRefuses: true,
+		},
+		"flow sequence key before a nested map tag": {
+			input:         "a: &x [a]\nv:\n  !!map *x : !!map b: [1,\n             2]\n",
+			want:          "!!map\n  [a]: !!map\n             b: [1,\n              2]\n",
+			goYAMLRefuses: true,
+		},
+		"nested map tag after a flow sequence key and a second key": {
+			input:         "a: &x [a]\nv:\n  !!map *x : !!map b: 1\n        c: 2\n",
+			want:          "!!map\n        [a]: !!map\n             b: 1\n        c: 2\n",
+			goYAMLRefuses: true,
+		},
+		"second key after a plain scalar on two lines": {
+			input: "v:\n  !!map a: x\n         y\n        ? b\n        : 1\n",
+			want:  "!!map\n        a: x\n          y\n         ? b\n        null: 1\n",
+		},
+		"local tag and a comment above a map tag with a second key": {
+			input: "v:\n  !t # c\n  !!map a :\n        b: 2\n",
+			want:  "!t # c\n        a : null\n        b: 2\n",
+		},
+		"anchor and a map tag after an alias key": {
+			input: "a: &x long key\nb: &s\n  - 1\nv:\n  *x : &m !!map a: *s\n",
+			want:  "long key: &m !!map\n     a:\n      - 1\n",
+		},
+		"map tag after an explicit alias key": {
+			input: "a: &x k\nv:\n  ? *x\n  : !!map a: 1\n",
+			want:  "? k\n: !!map a: 1\n",
+		},
+		"tagged alias key before an alias of a block sequence": {
+			input: "a: &x !!str k\nb: &s\n  - 1\nv: !!map *x : *s\n         # c\n",
+			want:  "!!map\n   !!str k:\n          - 1\n# c\n",
+		},
+		"flow sequence key after two blanks": {
+			input:         "a: &x [a]\nv:\n  !!map  *x : 1\n",
+			want:          "!!map\n  [a]: 1\n",
+			goYAMLRefuses: true,
 		},
 		"key without a tag": {
 			input: "a: &x k\nv:\n  !!map *x : 1\n",

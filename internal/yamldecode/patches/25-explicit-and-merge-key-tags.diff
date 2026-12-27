@@ -116,7 +116,7 @@
 +	if merge && f.flow == 0 {
 +		value = f.compactValueBelow(n, value)
 +	}
- 	if lit, column, ok := indicatorOf(n.Value); ok && n == f.movedPair {
+ 	if lit, column, ok := indicatorOf(n.Value); ok && moved {
  		// niceyaml: the document counts the indentation indicator from the
  		// column of the first prop of the mapping. The text counts it from
 @@ -2648,6 +2670,18 @@

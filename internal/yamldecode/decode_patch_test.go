@@ -26666,14 +26666,16 @@ func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
 	})
 }
 
-func TestUnmarshalerBytesTaggedAliasKeyAfterMapTag(t *testing.T) {
+func TestUnmarshalerBytesKeyAfterMapTag(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes an alias key as the node of
 	// its anchor, with the tag of the anchor. The parser refuses that tag
-	// on the line of the collection tag of the mapping. So the key starts
-	// the next line, at the column of the second key, or at the column of
-	// the first prop of a mapping with one pair.
+	// on the line of the collection tag of the mapping. The first line of
+	// the text also loses its indent, so a key on that line does not line up
+	// with the later keys. So such a key starts the next line, at the column
+	// of the second key, or at the column of the first prop of a mapping
+	// with one pair.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -26693,6 +26695,18 @@ func TestUnmarshalerBytesTaggedAliasKeyAfterMapTag(t *testing.T) {
 		"second key in line with the first key": {
 			src:  "a: &x !!str k\nv:\n  - !!map *x :\n          b: 2\n",
 			want: "- !!map\n        !!str k:\n        b: 2",
+		},
+		"second key after a key without a tag": {
+			src:  "v:\n  !!map a :\n        b: 2\n",
+			want: "!!map\n        a :\n        b: 2",
+		},
+		"second key after a flow sequence left of the first key": {
+			src:  "v:\n  !!map a: [1,\n    2]\n        b: 2\n",
+			want: "!!map\n        a: [1,\n         2]\n        b: 2",
+		},
+		"second key below a local tag": {
+			src:  "v:\n  - !t\n    !!map a : {z: 1}\n          b: 2\n",
+			want: "- !t\n        a : {z: 1}\n        b: 2",
 		},
 		"key without a tag": {
 			src:  "a: &x k\nv:\n  !!map *x : 1\n",
