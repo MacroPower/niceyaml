@@ -914,6 +914,110 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 	}
 }
 
+// TestEncoderAnchorAtSharedAddress checks that the copy writes a pointer as
+// an alias only when an anchor holds a pointer to a value of the same type.
+// A struct and its first field share one address, and go-yaml's encoder
+// writes a pointer to the field as an alias of the struct.
+func TestEncoderAnchorAtSharedAddress(t *testing.T) {
+	t.Parallel()
+
+	type field struct {
+		W int `yaml:"w"`
+	}
+
+	type first struct {
+		G field `yaml:"g"`
+	}
+
+	type inline struct {
+		V *first `yaml:",inline,anchor"`
+	}
+
+	type pointer *first
+
+	shared := &first{G: field{W: 1}}
+
+	tcs := map[string]struct {
+		value    any
+		want     string
+		wantUp   string
+		copied   []yaml.EncodeOption
+		upstream []up.EncodeOption
+	}{
+		"named anchor": {
+			value: struct {
+				A *first `yaml:"a,anchor=x"`
+				B *field
+				C *first
+			}{A: shared, B: &shared.G, C: shared},
+			want:   "a: &x\n  g:\n    w: 1\nb:\n  w: 1\nc: *x\n",
+			wantUp: "a: &x\n  g:\n    w: 1\nb: *x\nc: *x\n",
+		},
+		"unnamed anchor": {
+			value: struct {
+				A *first `yaml:"a,anchor"`
+				B *field
+			}{A: shared, B: &shared.G},
+			want:   "a: &a\n  g:\n    w: 1\nb:\n  w: 1\n",
+			wantUp: "a: &a\n  g:\n    w: 1\nb: *a\n",
+		},
+		"unnamed inline anchor": {
+			value: struct {
+				A *inline
+				B *field
+				C *first
+			}{A: &inline{V: shared}, B: &shared.G, C: shared},
+			want:   "a: &anchor\n  g:\n    w: 1\nb:\n  w: 1\nc: *anchor\n",
+			wantUp: "a: &anchor\n  g:\n    w: 1\nb: *anchor\nc: *anchor\n",
+		},
+		"pointer to the field before a pointer to the struct": {
+			value: struct {
+				A *field `yaml:"a,anchor=x"`
+				B *first
+			}{A: &shared.G, B: shared},
+			want:   "a: &x\n  w: 1\nb:\n  g:\n    w: 1\n",
+			wantUp: "a: &x\n  w: 1\nb: *x\n",
+		},
+		"named pointer type after an anchor": {
+			value: struct {
+				A *first  `yaml:"a,anchor=x"`
+				B pointer `yaml:"b,alias=x"`
+			}{A: shared, B: shared},
+			want:   "a: &x\n  g:\n    w: 1\nb: *x\n",
+			wantUp: "a: &x\n  g:\n    w: 1\nb: *x\n",
+		},
+		"anchor on a named pointer type": {
+			value: struct {
+				A pointer `yaml:"a,anchor=x"`
+				B *first
+			}{A: shared, B: shared},
+			want:   "a: &x\n  g:\n    w: 1\nb: *x\n",
+			wantUp: "a: &x\n  g:\n    w: 1\nb: *x\n",
+		},
+		"smart anchor": {
+			value:    map[string]any{"a": shared, "b": &shared.G},
+			want:     "a:\n  g:\n    w: 1\nb:\n  w: 1\n",
+			wantUp:   "a: &a\n  g:\n    w: 1\nb: &a *a\n",
+			copied:   []yaml.EncodeOption{yaml.WithSmartAnchor()},
+			upstream: []up.EncodeOption{up.WithSmartAnchor()},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.MarshalWithOptions(tc.value, tc.copied...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			gotUp, err := up.MarshalWithOptions(tc.value, tc.upstream...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
+}
+
 // anchoredText is a marshaler whose YAML holds an anchor.
 type anchoredText struct{}
 

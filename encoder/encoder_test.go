@@ -3188,6 +3188,81 @@ func TestMarshal_inlineNamedAnchor(t *testing.T) {
 	require.ErrorContains(t, err, `the anchors "y" and "x" sit on one value`)
 }
 
+func TestMarshal_anchorAtSharedAddress(t *testing.T) {
+	t.Parallel()
+
+	type inner struct {
+		W int `yaml:"w"`
+	}
+
+	type outer struct {
+		G inner `yaml:"g"`
+		H int   `yaml:"h"`
+	}
+
+	type inline struct {
+		V *outer `yaml:",inline,anchor=y"`
+	}
+
+	type pointer *outer
+
+	type root struct {
+		A *outer  `yaml:"a,anchor=x"`
+		B *inner  `yaml:"b"`
+		C *outer  `yaml:"c"`
+		D inline  `yaml:"d"`
+		E *inner  `yaml:"e"`
+		F *[2]int `yaml:"f,anchor=z"`
+		G []int   `yaml:"g"`
+		H *int    `yaml:"h"`
+		I pointer `yaml:"i"`
+	}
+
+	first, second := &outer{G: inner{W: 1}, H: 2}, &outer{G: inner{W: 3}, H: 4}
+	array := &[2]int{5, 6}
+	value := root{
+		A: first,
+		B: &first.G,
+		C: first,
+		D: inline{V: second},
+		E: &second.G,
+		F: array,
+		G: array[:1],
+		H: &array[0],
+		I: first,
+	}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF(
+		"a: &x",
+		"  g:",
+		"    w: 1",
+		"  h: 2",
+		"b:",
+		"  w: 1",
+		"c: *x",
+		"d: &y",
+		"  g:",
+		"    w: 3",
+		"  h: 4",
+		"e:",
+		"  w: 3",
+		"f: &z",
+		"- 5",
+		"- 6",
+		"g:",
+		"- 5",
+		"h: 5",
+		"i: *x",
+	), string(got))
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, value, decoded)
+	assert.Same(t, (*outer)(decoded.I), decoded.A)
+}
+
 func TestMarshal_aliasKeyAST(t *testing.T) {
 	t.Parallel()
 

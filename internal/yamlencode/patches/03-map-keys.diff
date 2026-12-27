@@ -1,6 +1,55 @@
 --- a/encode.go
 +++ b/encode.go
-@@ -476,7 +476,11 @@
+@@ -32,8 +32,8 @@
+ 	isJSONStyle                bool
+ 	useJSONMarshaler           bool
+ 	enableSmartAnchor          bool
+-	aliasRefToName             map[uintptr]string
+-	anchorRefToName            map[uintptr]string
++	aliasRefToName             map[anchorRef]string
++	anchorRefToName            map[anchorRef]string
+ 	anchorNameMap              map[string]struct{}
+ 	anchorCallback             func(*ast.AnchorNode, interface{}) error
+ 	customMarshalerMap         map[reflect.Type]func(context.Context, interface{}) ([]byte, error)
+@@ -52,6 +52,25 @@
+ 	indentSequence bool
+ }
+ 
++// anchorRef identifies the value that an anchor or an alias stands for. A
++// struct and its first field share one address, as an array and its first
++// element do, so the type of the reference tells them apart.
++type anchorRef struct {
++	typ reflect.Type
++	ptr uintptr
++}
++
++// newAnchorRef returns the anchorRef of v, a pointer, a slice, or a map. A
++// pointer of a named pointer type refers to the same value as an unnamed
++// pointer at its address, so both get the same anchorRef.
++func newAnchorRef(v reflect.Value) anchorRef {
++	typ := v.Type()
++	if typ.Kind() == reflect.Ptr {
++		typ = reflect.PointerTo(typ.Elem())
++	}
++	return anchorRef{typ: typ, ptr: v.Pointer()}
++}
++
+ // NewEncoder returns a new encoder that writes to w.
+ // The Encoder should be closed after use to flush all data to w.
+ func NewEncoder(w io.Writer, opts ...EncodeOption) *Encoder {
+@@ -63,9 +82,9 @@
+ 		column:             1,
+ 		offset:             0,
+ 		indentNum:          DefaultIndentSpaces,
+-		anchorRefToName:    make(map[uintptr]string),
++		anchorRefToName:    make(map[anchorRef]string),
+ 		anchorNameMap:      make(map[string]struct{}),
+-		aliasRefToName:     make(map[uintptr]string),
++		aliasRefToName:     make(map[anchorRef]string),
+ 	}
+ }
+ 
+@@ -476,7 +495,11 @@
  	case reflect.Struct:
  		if v.CanInterface() {
  			if mapItem, ok := v.Interface().(MapItem); ok {
@@ -13,7 +62,25 @@
  			}
  			if t, ok := v.Interface().(time.Time); ok {
  				return e.encodeTime(t, column), nil
-@@ -630,7 +634,6 @@
+@@ -494,14 +517,15 @@
+ }
+ 
+ func (e *Encoder) encodePtrAnchor(v reflect.Value, column int) ast.Node {
+-	anchorName, exists := e.getAnchor(v.Pointer())
++	ref := newAnchorRef(v)
++	anchorName, exists := e.getAnchor(ref)
+ 	if !exists {
+ 		return nil
+ 	}
+ 	aliasName := anchorName
+ 	alias := ast.Alias(token.New("*", "*", e.pos(column)))
+ 	alias.Value = ast.String(token.New(aliasName, aliasName, e.pos(column)))
+-	e.setSmartAlias(aliasName, v.Pointer())
++	e.setSmartAlias(aliasName, ref)
+ 	return alias
+ }
+ 
+@@ -630,7 +654,6 @@
  }
  
  func (e *Encoder) encodeMapItem(ctx context.Context, item MapItem, column int) (*ast.MappingValueNode, error) {
@@ -21,7 +88,7 @@
  	v := reflect.ValueOf(item.Value)
  	value, err := e.encodeValue(ctx, v, column)
  	if err != nil {
-@@ -642,9 +645,13 @@
+@@ -642,9 +665,13 @@
  	if e.isTagAndMapNode(value) {
  		value.AddColumn(e.indentNum)
  	}
@@ -36,7 +103,7 @@
  		value,
  	), nil
  }
-@@ -671,18 +678,83 @@
+@@ -671,18 +698,83 @@
  	return ok && e.isMapNode(tn.Value)
  }
  
@@ -129,7 +196,7 @@
  		encoded, err := e.encodeValue(ctx, v, column)
  		if err != nil {
  			return nil, err
-@@ -705,10 +777,9 @@
+@@ -705,10 +797,9 @@
  			encoded = anchorNode
  		}
  
@@ -143,7 +210,7 @@
  		}
  		node.Values = append(node.Values, ast.MappingValue(
  			nil,
-@@ -846,24 +917,127 @@
+@@ -846,24 +937,127 @@
  	return ast.String(token.New(value, value, e.pos(column)))
  }
  
@@ -176,7 +243,8 @@
 +		return nil, err
 +	}
  	if fieldValue.Kind() == reflect.Ptr {
- 		e.setAnchor(fieldValue.Pointer(), anchorName)
+-		e.setAnchor(fieldValue.Pointer(), anchorName)
++		e.setAnchor(newAnchorRef(fieldValue), anchorName)
  	}
  	return anchorNode, nil
  }
@@ -221,9 +289,9 @@
 +
 +// forgetAnchorName forgets each pointer whose anchor has the name.
 +func (e *Encoder) forgetAnchorName(name string) {
-+	for ptr, anchorName := range e.anchorRefToName {
++	for ref, anchorName := range e.anchorRefToName {
 +		if anchorName == name {
-+			delete(e.anchorRefToName, ptr)
++			delete(e.anchorRefToName, ref)
 +		}
 +	}
 +}
@@ -251,7 +319,7 @@
 +			return anchorNode, nil
 +		}
 +	}
-+	e.setAnchor(anchor.value.Pointer(), anchorName)
++	e.setAnchor(newAnchorRef(anchor.value), anchorName)
 +	return anchorNode, nil
 +}
 +
@@ -273,7 +341,7 @@
  func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
  	structType := value.Type()
-@@ -871,8 +1045,10 @@
+@@ -871,8 +1065,10 @@
  	if err != nil {
  		return nil, err
  	}
@@ -284,7 +352,7 @@
  	for i := 0; i < value.NumField(); i++ {
  		field := structType.Field(i)
  		if isIgnoredStructField(field) {
-@@ -880,16 +1056,7 @@
+@@ -880,16 +1076,7 @@
  		}
  		fieldValue := value.FieldByName(field.Name)
  		sf := fieldMap[field.Name]
@@ -302,7 +370,7 @@
  			continue
  		}
  		ve := e
-@@ -922,20 +1089,30 @@
+@@ -922,20 +1109,30 @@
  				// if both used alias and inline, output `<<: *alias`
  				key = ast.MergeKey(token.New("<<", "<<", e.pos(column)))
  			}
@@ -335,7 +403,7 @@
  			mapNode, ok := encoded.(ast.MapNode)
  			if !ok {
  				// if an inline field is null, skip encoding it
-@@ -951,11 +1128,17 @@
+@@ -951,11 +1148,17 @@
  				keyName := mapKey.GetToken().Value
  				if fieldMap.isIncludedRenderName(keyName) {
  					// if declared the same key name, skip encoding this field
@@ -353,7 +421,7 @@
  			}
  			continue
  		case sf.IsAutoAnchor:
-@@ -967,6 +1150,9 @@
+@@ -967,6 +1170,9 @@
  		}
  		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
  	}
@@ -363,6 +431,97 @@
  	if hasInlineAnchorField {
  		node.AddColumn(e.indentNum)
  		anchorName := "anchor"
+@@ -982,54 +1188,54 @@
+ 			}
+ 		}
+ 		if inlineAnchorValue.Kind() == reflect.Ptr {
+-			e.setAnchor(inlineAnchorValue.Pointer(), anchorName)
++			e.setAnchor(newAnchorRef(inlineAnchorValue), anchorName)
+ 		}
+ 		return anchorNode, nil
+ 	}
+ 	return node, nil
+ }
+ 
+-func (e *Encoder) toPointer(v reflect.Value) uintptr {
++func (e *Encoder) toPointer(v reflect.Value) anchorRef {
+ 	if e.isInvalidValue(v) {
+-		return 0
++		return anchorRef{}
+ 	}
+ 
+ 	switch v.Type().Kind() {
+ 	case reflect.Ptr:
+-		return v.Pointer()
++		return newAnchorRef(v)
+ 	case reflect.Interface:
+ 		return e.toPointer(v.Elem())
+ 	case reflect.Slice:
+-		return v.Pointer()
++		return newAnchorRef(v)
+ 	case reflect.Map:
+-		return v.Pointer()
++		return newAnchorRef(v)
+ 	}
+-	return 0
++	return anchorRef{}
+ }
+ 
+ func (e *Encoder) clearSmartAnchorRef() {
+ 	if !e.enableSmartAnchor {
+ 		return
+ 	}
+-	e.anchorRefToName = make(map[uintptr]string)
++	e.anchorRefToName = make(map[anchorRef]string)
+ 	e.anchorNameMap = make(map[string]struct{})
+ }
+ 
+-func (e *Encoder) setSmartAnchor(ptr uintptr, name string) {
++func (e *Encoder) setSmartAnchor(ref anchorRef, name string) {
+ 	if !e.enableSmartAnchor {
+ 		return
+ 	}
+-	e.setAnchor(ptr, e.generateAnchorName(name))
++	e.setAnchor(ref, e.generateAnchorName(name))
+ }
+ 
+-func (e *Encoder) setAnchor(ptr uintptr, name string) {
+-	if ptr == 0 {
++func (e *Encoder) setAnchor(ref anchorRef, name string) {
++	if ref.ptr == 0 {
+ 		return
+ 	}
+ 	if name == "" {
+ 		return
+ 	}
+-	e.anchorRefToName[ptr] = name
++	e.anchorRefToName[ref] = name
+ 	e.anchorNameMap[name] = struct{}{}
+ }
+ 
+@@ -1047,19 +1253,19 @@
+ 	return ""
+ }
+ 
+-func (e *Encoder) getAnchor(ref uintptr) (string, bool) {
++func (e *Encoder) getAnchor(ref anchorRef) (string, bool) {
+ 	anchorName, exists := e.anchorRefToName[ref]
+ 	return anchorName, exists
+ }
+ 
+-func (e *Encoder) setSmartAlias(name string, ref uintptr) {
++func (e *Encoder) setSmartAlias(name string, ref anchorRef) {
+ 	if !e.enableSmartAnchor {
+ 		return
+ 	}
+ 	e.aliasRefToName[ref] = name
+ }
+ 
+-func (e *Encoder) getSmartAlias(ref uintptr) (string, bool) {
++func (e *Encoder) getSmartAlias(ref anchorRef) (string, bool) {
+ 	if !e.enableSmartAnchor {
+ 		return "", false
+ 	}
 --- a/struct.go
 +++ b/struct.go
 @@ -118,10 +118,15 @@

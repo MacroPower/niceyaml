@@ -32,8 +32,8 @@ type Encoder struct {
 	isJSONStyle                bool
 	useJSONMarshaler           bool
 	enableSmartAnchor          bool
-	aliasRefToName             map[uintptr]string
-	anchorRefToName            map[uintptr]string
+	aliasRefToName             map[anchorRef]string
+	anchorRefToName            map[anchorRef]string
 	anchorNameMap              map[string]struct{}
 	anchorCallback             func(*ast.AnchorNode, interface{}) error
 	customMarshalerMap         map[reflect.Type]func(context.Context, interface{}) ([]byte, error)
@@ -52,6 +52,25 @@ type Encoder struct {
 	indentSequence bool
 }
 
+// anchorRef identifies the value that an anchor or an alias stands for. A
+// struct and its first field share one address, as an array and its first
+// element do, so the type of the reference tells them apart.
+type anchorRef struct {
+	typ reflect.Type
+	ptr uintptr
+}
+
+// newAnchorRef returns the anchorRef of v, a pointer, a slice, or a map. A
+// pointer of a named pointer type refers to the same value as an unnamed
+// pointer at its address, so both get the same anchorRef.
+func newAnchorRef(v reflect.Value) anchorRef {
+	typ := v.Type()
+	if typ.Kind() == reflect.Ptr {
+		typ = reflect.PointerTo(typ.Elem())
+	}
+	return anchorRef{typ: typ, ptr: v.Pointer()}
+}
+
 // NewEncoder returns a new encoder that writes to w.
 // The Encoder should be closed after use to flush all data to w.
 func NewEncoder(w io.Writer, opts ...EncodeOption) *Encoder {
@@ -63,9 +82,9 @@ func NewEncoder(w io.Writer, opts ...EncodeOption) *Encoder {
 		column:             1,
 		offset:             0,
 		indentNum:          DefaultIndentSpaces,
-		anchorRefToName:    make(map[uintptr]string),
+		anchorRefToName:    make(map[anchorRef]string),
 		anchorNameMap:      make(map[string]struct{}),
-		aliasRefToName:     make(map[uintptr]string),
+		aliasRefToName:     make(map[anchorRef]string),
 	}
 }
 
@@ -498,14 +517,15 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 }
 
 func (e *Encoder) encodePtrAnchor(v reflect.Value, column int) ast.Node {
-	anchorName, exists := e.getAnchor(v.Pointer())
+	ref := newAnchorRef(v)
+	anchorName, exists := e.getAnchor(ref)
 	if !exists {
 		return nil
 	}
 	aliasName := anchorName
 	alias := ast.Alias(token.New("*", "*", e.pos(column)))
 	alias.Value = ast.String(token.New(aliasName, aliasName, e.pos(column)))
-	e.setSmartAlias(aliasName, v.Pointer())
+	e.setSmartAlias(aliasName, ref)
 	return alias
 }
 
@@ -944,7 +964,7 @@ func (e *Encoder) encodeAnchor(anchorName string, value ast.Node, fieldValue ref
 		return nil, err
 	}
 	if fieldValue.Kind() == reflect.Ptr {
-		e.setAnchor(fieldValue.Pointer(), anchorName)
+		e.setAnchor(newAnchorRef(fieldValue), anchorName)
 	}
 	return anchorNode, nil
 }
@@ -989,9 +1009,9 @@ func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFi
 
 // forgetAnchorName forgets each pointer whose anchor has the name.
 func (e *Encoder) forgetAnchorName(name string) {
-	for ptr, anchorName := range e.anchorRefToName {
+	for ref, anchorName := range e.anchorRefToName {
 		if anchorName == name {
-			delete(e.anchorRefToName, ptr)
+			delete(e.anchorRefToName, ref)
 		}
 	}
 }
@@ -1019,7 +1039,7 @@ func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode
 			return anchorNode, nil
 		}
 	}
-	e.setAnchor(anchor.value.Pointer(), anchorName)
+	e.setAnchor(newAnchorRef(anchor.value), anchorName)
 	return anchorNode, nil
 }
 
@@ -1168,54 +1188,54 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 			}
 		}
 		if inlineAnchorValue.Kind() == reflect.Ptr {
-			e.setAnchor(inlineAnchorValue.Pointer(), anchorName)
+			e.setAnchor(newAnchorRef(inlineAnchorValue), anchorName)
 		}
 		return anchorNode, nil
 	}
 	return node, nil
 }
 
-func (e *Encoder) toPointer(v reflect.Value) uintptr {
+func (e *Encoder) toPointer(v reflect.Value) anchorRef {
 	if e.isInvalidValue(v) {
-		return 0
+		return anchorRef{}
 	}
 
 	switch v.Type().Kind() {
 	case reflect.Ptr:
-		return v.Pointer()
+		return newAnchorRef(v)
 	case reflect.Interface:
 		return e.toPointer(v.Elem())
 	case reflect.Slice:
-		return v.Pointer()
+		return newAnchorRef(v)
 	case reflect.Map:
-		return v.Pointer()
+		return newAnchorRef(v)
 	}
-	return 0
+	return anchorRef{}
 }
 
 func (e *Encoder) clearSmartAnchorRef() {
 	if !e.enableSmartAnchor {
 		return
 	}
-	e.anchorRefToName = make(map[uintptr]string)
+	e.anchorRefToName = make(map[anchorRef]string)
 	e.anchorNameMap = make(map[string]struct{})
 }
 
-func (e *Encoder) setSmartAnchor(ptr uintptr, name string) {
+func (e *Encoder) setSmartAnchor(ref anchorRef, name string) {
 	if !e.enableSmartAnchor {
 		return
 	}
-	e.setAnchor(ptr, e.generateAnchorName(name))
+	e.setAnchor(ref, e.generateAnchorName(name))
 }
 
-func (e *Encoder) setAnchor(ptr uintptr, name string) {
-	if ptr == 0 {
+func (e *Encoder) setAnchor(ref anchorRef, name string) {
+	if ref.ptr == 0 {
 		return
 	}
 	if name == "" {
 		return
 	}
-	e.anchorRefToName[ptr] = name
+	e.anchorRefToName[ref] = name
 	e.anchorNameMap[name] = struct{}{}
 }
 
@@ -1233,19 +1253,19 @@ func (e *Encoder) generateAnchorName(base string) string {
 	return ""
 }
 
-func (e *Encoder) getAnchor(ref uintptr) (string, bool) {
+func (e *Encoder) getAnchor(ref anchorRef) (string, bool) {
 	anchorName, exists := e.anchorRefToName[ref]
 	return anchorName, exists
 }
 
-func (e *Encoder) setSmartAlias(name string, ref uintptr) {
+func (e *Encoder) setSmartAlias(name string, ref anchorRef) {
 	if !e.enableSmartAnchor {
 		return
 	}
 	e.aliasRefToName[ref] = name
 }
 
-func (e *Encoder) getSmartAlias(ref uintptr) (string, bool) {
+func (e *Encoder) getSmartAlias(ref anchorRef) (string, bool) {
 	if !e.enableSmartAnchor {
 		return "", false
 	}

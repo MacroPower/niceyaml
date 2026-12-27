@@ -894,6 +894,11 @@ func newDocEncoder(c config) *docEncoder {
 // reads as one, such as the int 1 and the string "1" of a map[any]any. The
 // Source that reads the document decides whether it allows such keys.
 //
+// Encode writes a pointer as an alias only when an anchor before it holds a
+// pointer to the same value. A pointer to the first field of an anchored
+// struct has the address of the struct but points to a value of another
+// type, so Encode writes it in full.
+//
 // Encode writes the entries of a struct field tagged
 // `yaml:",inline,anchor=x"` beside the other fields of the struct, and it
 // writes the anchor x on the mapping of the struct. A later use of the
