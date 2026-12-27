@@ -4400,7 +4400,7 @@
  }
  
  func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1315,23 +4158,24 @@
+@@ -1315,36 +4311,44 @@
  	}
  
  	structType := dst.Type()
@@ -4429,14 +4429,27 @@
 -	ignoreMergeKey := structFieldMap.hasMergeProperty()
 -	keyToNodeMap, err := d.keyToValueNodeMap(ctx, src, ignoreMergeKey)
 +	// An inline alias field reads only a "<<" key that names a single alias,
-+	// so the other fields read the content of any other "<<" key.
-+	mergeAlias := d.getMergeAlias(src)
++	// so the other fields read the content of any other "<<" key. The mapping
++	// that decodeStruct builds for an inline field holds the entries of the
++	// merges and not the "<<" keys, so the alias comes from the node that
++	// the outer struct decodes from.
++	mergeAlias := d.getMergeAlias(d.written(src))
 +	ignoreMergeKey := mergeAlias != nil && structFieldMap.hasMergeProperty()
-+	keyToNodeMap, valueCtxs, err := d.keyToValueNodeMap(ctx, src, ignoreMergeKey)
++	entries := src
++	if ignoreMergeKey {
++		// Only the written node tells its own entries from the merged ones.
++		entries = d.written(src)
++	}
++	keyToNodeMap, valueCtxs, err := d.keyToValueNodeMap(ctx, entries, ignoreMergeKey)
  	if err != nil {
  		return err
  	}
-@@ -1343,8 +3934,7 @@
+ 	var unknownFields map[string]ast.Node
+ 	if d.disallowUnknownField {
+-		unknownFields, err = d.keyToKeyNodeMap(ctx, src, ignoreMergeKey)
++		unknownFields, err = d.keyToKeyNodeMap(ctx, entries, ignoreMergeKey)
+ 		if err != nil {
+ 			return err
  		}
  	}
  
@@ -4446,7 +4459,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,60 +4347,81 @@
+@@ -1354,60 +4358,87 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4463,19 +4476,25 @@
 +						// The read of the anchor reports each key of the
 +						// anchor that the field does not declare. A key of
 +						// the mapping itself or of another merge remains.
++						// The value nodes tell the entries apart, because
++						// the mapping of an inline field has key nodes of
++						// its own.
 +						entry := ast.MappingValue(nil, ast.MergeKey(nil), mergeAlias)
-+						merged, err := d.keyToKeyNodeMap(ctx, entry, false)
++						merged, _, err := d.keyToValueNodeMap(ctx, entry, false)
  						if err != nil {
  							return err
  						}
 -						fieldValue.Set(value)
-+						maps.DeleteFunc(unknownFields, func(key string, node ast.Node) bool {
-+							return merged[key] == node
++						maps.DeleteFunc(unknownFields, func(key string, _ ast.Node) bool {
++							node, ok := merged[key]
++							return ok && node == keyToNodeMap[key]
 +						})
 +					}
 +					// The field reads the anchor as a field at a plain
-+					// alias of the anchor does.
-+					value, err := d.below(ctx, Step{Merge: true}, fieldValue.Type(), fieldValue, mergeAlias)
++					// alias of the anchor does. So the entries of the
++					// anchor do not take the contexts that they have as
++					// entries of the mapping of an inline field.
++					value, err := d.below(withEntryContexts(ctx, nil), Step{Merge: true}, fieldValue.Type(), fieldValue, mergeAlias)
 +					if err != nil {
 +						d.noteField(&found, err, structType.Name(), field.Name, true)
 +						continue

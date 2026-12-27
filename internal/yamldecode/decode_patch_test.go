@@ -8389,6 +8389,155 @@ func TestUnmarshalOmitEmptyInlineAliasField(t *testing.T) {
 	}
 }
 
+func TestUnmarshalNestedInlineAliasField(t *testing.T) {
+	t.Parallel()
+
+	// An inline alias field of an inline struct reads the "<<" key of the
+	// mapping, as it does in the struct that holds the mapping. Go-yaml
+	// leaves the field nil.
+	type base struct {
+		Text string `yaml:"text"`
+	}
+
+	type mid struct {
+		B *base `yaml:",inline,alias"`
+	}
+
+	type omitMid struct {
+		B    *base  `yaml:",omitempty,inline,alias"`
+		Text string `yaml:"text"`
+	}
+
+	type direct struct {
+		B *base `yaml:",inline,alias"`
+		N int   `yaml:"n"`
+	}
+
+	type nested struct {
+		Mid mid `yaml:",inline"`
+		N   int `yaml:"n"`
+	}
+
+	type pointed struct {
+		Mid *mid `yaml:",inline"`
+		N   int  `yaml:"n"`
+	}
+
+	type deep struct {
+		Outer struct {
+			Mid mid `yaml:",inline"`
+		} `yaml:",inline"`
+		N int `yaml:"n"`
+	}
+
+	type omitted struct {
+		Mid omitMid `yaml:",inline"`
+		N   int     `yaml:"n"`
+	}
+
+	type mixed struct {
+		B   *base `yaml:",omitempty,inline,alias"`
+		Mid struct {
+			B    *base  `yaml:",inline,alias"`
+			Text string `yaml:"text"`
+		} `yaml:",inline"`
+	}
+
+	const (
+		single  = "a: &a {text: x}\nd: {<<: *a, n: 1}\n"
+		without = "a: &a {text: x}\nd: {n: 1}\n"
+		list    = "a: &a {text: x}\nd: {<<: [*a], n: 1}\n"
+		beside  = "a: &a {text: x}\nd: {<<: *a, text: y, n: 1}\n"
+		filled  = "a: &a {text: x, n: 1}\nd: {<<: *a}\n"
+	)
+
+	x := &base{Text: "x"}
+
+	deepWant := deep{N: 1}
+	deepWant.Outer.Mid.B = x
+
+	// The omitempty option of the outer struct leaves the merged entries out
+	// of the fields of the inline struct too.
+	mixedWant := mixed{B: x}
+	mixedWant.Mid.B = x
+
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"direct":                               {input: single, want: direct{B: x, N: 1}},
+		"inline struct":                        {input: single, want: nested{Mid: mid{B: x}, N: 1}},
+		"pointer to an inline struct":          {input: single, want: pointed{Mid: &mid{B: x}, N: 1}},
+		"two inline structs":                   {input: single, want: deepWant},
+		"no merge key":                         {input: without, want: nested{N: 1}},
+		"sequence of aliases":                  {input: list, want: nested{N: 1}},
+		"outer field from the anchor":          {input: filled, want: nested{Mid: mid{B: x}, N: 1}},
+		"omitempty":                            {input: single, want: omitted{Mid: omitMid{B: x}, N: 1}},
+		"omitempty and a key of the mapping":   {input: beside, want: omitted{Mid: omitMid{B: x, Text: "y"}, N: 1}},
+		"omitempty and a sequence of aliases":  {input: list, want: omitted{Mid: omitMid{Text: "x"}, N: 1}},
+		"omitempty and an outer field, merged": {input: filled, want: omitted{Mid: omitMid{B: x}, N: 1}},
+		"omitempty of the outer struct only":   {input: single, want: mixedWant},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			target := reflect.New(reflect.StructOf([]reflect.StructField{
+				{Name: "A", Type: reflect.TypeFor[any](), Tag: `yaml:"a"`},
+				{Name: "D", Type: reflect.TypeOf(tc.want), Tag: `yaml:"d"`},
+			}))
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), target.Interface()))
+			assert.Equal(t, tc.want, target.Elem().Field(1).Interface())
+		})
+	}
+}
+
+func TestUnmarshalNestedInlineAliasField_Contexts(t *testing.T) {
+	t.Parallel()
+
+	// The mapping d merges the anchor a, so the entry sub of a carries the
+	// context of that merge. The alias field reads the anchor c, which also
+	// merges a, and finds the same entry. In the context of the merge in d,
+	// the read below that entry reports a loop.
+	const input = "b: &c {k: &a {sub: *c}, <<: *a}\nd: {<<: *c, <<: *a}\n"
+
+	type base struct {
+		Sub *base `yaml:"sub"`
+	}
+
+	type direct struct {
+		B *base `yaml:",inline,alias"`
+	}
+
+	type nested struct {
+		Mid direct `yaml:",inline"`
+	}
+
+	t.Run("direct", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			D direct `yaml:"d"`
+		}
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &got, yaml.AllowDuplicateMapKey()))
+		assert.Equal(t, direct{B: &base{}}, got.D)
+	})
+
+	t.Run("inline struct", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			D nested `yaml:"d"`
+		}
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &got, yaml.AllowDuplicateMapKey()))
+		assert.Equal(t, nested{Mid: direct{B: &base{}}}, got.D)
+	})
+}
+
 // errorAt returns the line and column where err lies: at the node of an
 // UnmarshalerError, or at the token of an error of the decoder.
 func errorAt(t *testing.T, err error) string {

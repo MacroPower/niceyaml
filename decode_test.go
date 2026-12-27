@@ -13046,6 +13046,15 @@ func TestDocument_Decode_InlineAliasField_Rejection(t *testing.T) {
 				"2:24: $.C.w: expected integer, got string",
 			},
 		},
+		"value of the wrong kind for the field of an inline struct": {
+			input: "A: &k {x: abc}\nC: {<<: *k}\n",
+			decode: decodeAs[struct {
+				C struct {
+					M mergeInline[*mergeX] `yaml:",inline"`
+				} `yaml:"C"`
+			}](),
+			want: []string{"1:11: $.C.x: expected integer, got string"},
+		},
 		"unknown field in the anchor": {
 			input: "A: &k {x: 1, y: 2}\nC: {<<: *k}\n",
 			decode: decodeAs[struct {
@@ -13172,6 +13181,17 @@ func TestDocument_Decode_InlineAliasField_UnknownFields(t *testing.T) {
 		Y int `yaml:"y"`
 	}
 
+	// Nested holds one of the types that declare the inline field inline.
+	// NestedBeside also declares the key z.
+	type nested[M any] struct {
+		M M `yaml:",inline"`
+	}
+
+	type nestedBeside[M any] struct {
+		M M   `yaml:",inline"`
+		Z int `yaml:"z"`
+	}
+
 	type target[A, J, C any] struct {
 		A A `yaml:"A"`
 		J J `yaml:"J"`
@@ -13272,6 +13292,40 @@ func TestDocument_Decode_InlineAliasField_UnknownFields(t *testing.T) {
 			opts:     []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
 			target:   &target[entries, entries, besideInline[entries]]{},
 			problems: []string{`4:14: $.C.w~: unknown field "w"`},
+		},
+		"inline struct": {
+			input:  "A: &k {x: 1}\nC: {<<: *k, z: 2}\n",
+			target: &target[mergeX, any, nestedBeside[mergeInline[*mergeX]]]{},
+			want: &target[mergeX, any, nestedBeside[mergeInline[*mergeX]]]{
+				A: mergeX{X: 1},
+				C: nestedBeside[mergeInline[*mergeX]]{M: mergeInline[*mergeX]{B: &mergeX{X: 1}}, Z: 2},
+			},
+		},
+		"inline struct with omitempty": {
+			input:  "A: &k {x: 1}\nC: {<<: *k, z: 2}\n",
+			target: &target[mergeX, any, nestedBeside[omitInline[*mergeX]]]{},
+			want: &target[mergeX, any, nestedBeside[omitInline[*mergeX]]]{
+				A: mergeX{X: 1},
+				C: nestedBeside[omitInline[*mergeX]]{M: omitInline[*mergeX]{B: &mergeX{X: 1}}, Z: 2},
+			},
+		},
+		"unknown fields of an inline struct": {
+			input:  "A: &k {x: 1, y: 2}\nC: {<<: *k, x: 3, w: 4}\n",
+			target: &target[entries, any, nested[mergeInline[*mergeX]]]{},
+			problems: []string{
+				`1:14: $.C.y~: unknown field "y"`,
+				`2:13: $.C.x~: unknown field "x"`,
+				`2:19: $.C.w~: unknown field "w"`,
+			},
+		},
+		"unknown fields of an inline struct with omitempty": {
+			input:  "A: &k {x: 1, y: 2}\nC: {<<: *k, x: 3, w: 4}\n",
+			target: &target[entries, any, nested[omitInline[*mergeX]]]{},
+			problems: []string{
+				`1:14: $.C.y~: unknown field "y"`,
+				`2:13: $.C.x~: unknown field "x"`,
+				`2:19: $.C.w~: unknown field "w"`,
+			},
 		},
 	}
 
