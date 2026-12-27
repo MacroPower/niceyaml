@@ -52791,7 +52791,9 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	// Under a "%TAG !!" directive with a custom prefix, a "!!" tag without
 	// content reads as the string "". The text that a value that reads
 	// text gets writes `""` after such a tag, with an anchor of the node
-	// before the tag. Go-yaml reads that text as the document reads it.
+	// before the tag. The anchor takes the column of a tag on its line, so
+	// a key keeps its column. Go-yaml reads that text as the document reads
+	// it.
 	//
 	// Go-yaml reads the token after such a tag as its string, and its
 	// parser panics when no token follows the tag. It refuses a tag that
@@ -52933,6 +52935,30 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		"implicit key with an anchor before the tag": {
 			input: "v:\n  &x !!int : 1\n",
 			want:  "&x !!int \"\" : 1\n",
+		},
+		"implicit key with blanks before its anchor below an empty value": {
+			input: "v:\n  a:\n  !!int   &x : 1\n",
+			want:  "a:\n&x !!int \"\" : 1\n",
+		},
+		"implicit key with a tab and a space before its anchor below an empty value": {
+			input: "v:\n  a:\n  !!int\t &x : 1\n",
+			want:  "a:\n&x !!int \"\" : 1\n",
+		},
+		"first key of a sequence entry with blanks before its anchor": {
+			input: "v:\n  - !!int  &x : 1\n    b: 2\n",
+			want:  "- &x !!int \"\" : 1\n  b: 2\n",
+		},
+		"implicit key under a sequence tag with blanks before its anchor": {
+			input: "v:\n  a:\n  !!seq  &x : 1\n",
+			want:  "a:\n&x \"\" : 1\n",
+		},
+		"value with blanks before its anchor and a comment": {
+			input: "v:\n  a: !!int   &x # c\n  b: 1\n",
+			want:  "a: &x !!int \"\" # c\nb: 1\n",
+		},
+		"value with a comment line between its tag and its anchor": {
+			input: "v:\n  a: !!int\n    # c\n    &x\n  b: 1\n",
+			want:  "a:     # c\n  &x !!int \"\"\nb: 1\n",
 		},
 		"implicit key with a sequence tag": {
 			input: "v:\n  !!seq : 1\n",

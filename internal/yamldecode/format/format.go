@@ -5733,8 +5733,13 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// customStringText after it, as in "&x !!int \"\"". Go-yaml
 			// reads "&x null" as a null, and it reads the "&" of
 			// "!!int &x \"\"" as the string of the tag.
-			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
-				f.anchorWithValue(anchor, null, f.customStringText(n))
+			text := f.anchorWithValue(anchor, null, f.customStringText(n))
+			if anchor.Start.Position.Line == n.Start.Position.Line {
+				// The anchor takes the column of the tag, so the key of
+				// "!!int  &x : 1" keeps its column in its mapping.
+				text = strings.TrimLeft(text, " \t")
+			}
+			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
 		}
 	}
 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.tagKeyBeforeBlockScalar(n) {

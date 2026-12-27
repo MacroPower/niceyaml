@@ -18114,9 +18114,10 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 
 	// Under a %TAG line that gives "!!" a custom prefix, the text that an
 	// unmarshaler gets writes "" after a "!!" tag without a node. An
-	// anchor goes before the tag. It writes "" alone in place of a "!!"
-	// tag other than the name of a core scalar type. An explicit key
-	// without a value in a flow sequence gets "null" after its colon.
+	// anchor goes before the tag and takes the column of a tag on its
+	// line. The text holds "" alone in place of a "!!" tag other than the
+	// name of a core scalar type. An explicit key without a value in a flow
+	// sequence gets "null" after its colon.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -18160,6 +18161,10 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 		"anchored implicit key": {
 			src:  "v:\n  &x !!int : 1\n",
 			want: "&x !!int \"\" : 1",
+		},
+		"implicit key with blanks between the tag and the anchor": {
+			src:  "v:\n  a:\n  !!int  &x : 1\n",
+			want: "a:\n&x !!int \"\" : 1",
 		},
 		"value under a tag that names no scalar type": {
 			src:  "v:\n  a: !!seq\n  b: 1\n",
