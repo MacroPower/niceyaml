@@ -19943,6 +19943,59 @@ func TestParse_ScalarAfterDocumentEnd(t *testing.T) {
 	}
 }
 
+func TestParse_DocumentAfterEmptyKey(t *testing.T) {
+	t.Parallel()
+
+	// The parser adds a null after the last token of a document for its
+	// empty key and another for the empty value. The nulls must not
+	// overwrite the "..." or the first token of the next document.
+	tcs := map[string]struct {
+		input string
+		// The type of the body of the last document.
+		want ast.NodeType
+	}{
+		"comment below an empty explicit key": {
+			input: "?\n...\n# c\n",
+			want:  ast.CommentType,
+		},
+		"comment below an empty explicit key in a sequence": {
+			input: "- ?\n...\n# c\n",
+			want:  ast.CommentType,
+		},
+		"comment below an empty explicit key with a colon": {
+			input: "?\n:\n...\n# c\n",
+			want:  ast.CommentType,
+		},
+		"comment below an empty implicit key": {
+			input: ":\n...\n# c\n",
+			want:  ast.CommentType,
+		},
+		"scalar below an empty explicit key": {
+			input: "?\n...\nb\n",
+			want:  ast.StringType,
+		},
+		"mapping below an empty explicit key": {
+			input: "?\n...\nb: 1\n",
+			want:  ast.MappingType,
+		},
+		"scalar below an empty implicit key": {
+			input: ":\n...\nb\n",
+			want:  ast.StringType,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f, err := yamlparse.Parse(yamlscan.Tokenize(tc.input), yamlparse.ParseComments)
+			require.NoError(t, err)
+			require.Len(t, f.Docs, 2)
+			assert.Equal(t, tc.want, f.Docs[1].Body.Type())
+		})
+	}
+}
+
 func TestParse_ColonlessEntryPathInFlowMapping(t *testing.T) {
 	t.Parallel()
 

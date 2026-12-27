@@ -155,6 +155,18 @@ func TestResult_Documents(t *testing.T) {
 				{text: "b: 2\n", span: position.NewSpan(2, 4), fileIndex: 1, failure: -1},
 			},
 		},
+		"a comment below a marker after an empty explicit key": {
+			input: "?\n...\n#",
+			want: []doc{
+				{text: "?\n...\n#", span: position.NewSpan(0, 3), failure: -1},
+			},
+		},
+		"a comment below a marker after an empty implicit key": {
+			input: ":\n...\n# c\n",
+			want: []doc{
+				{text: ":\n...\n# c\n", span: position.NewSpan(0, 4), failure: -1},
+			},
+		},
 	}
 
 	for name, tc := range tcs {

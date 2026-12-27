@@ -11836,6 +11836,26 @@ func TestFileText(t *testing.T) {
 			},
 			want: stringtest.JoinLF("a: 0", "---", "{}"),
 		},
+		"comment below the end marker of an empty explicit key": {
+			// The comment does not open a document of its own.
+			docs: func(t *testing.T) (*niceyaml.Source, []*edit.Doc) {
+				t.Helper()
+
+				src := niceyaml.NewSourceFromString("?\n...\n#")
+
+				var out []*edit.Doc
+
+				for _, doc := range src.Documents() {
+					d, err := edit.New(doc)
+					require.NoError(t, err)
+
+					out = append(out, d)
+				}
+
+				return src, out
+			},
+			want: "?\n...\n#",
+		},
 		"byte order mark of a later document that no Doc edits": {
 			// New refuses the document with the mark inside it, so
 			// FileText writes that document as the user wrote it.

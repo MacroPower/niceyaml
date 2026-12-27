@@ -2,6 +2,7 @@ package yamlparse
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -122,10 +123,15 @@ func (c *context) isTokenNotFound() bool {
 	return c.currentToken() == nil
 }
 
+// niceyaml: withGroup returns a copy of c that reads the tokens of g. The
+// tokens of g can be a part of the tokens of the whole parse, as those of
+// a document before a "..." are. The clip makes the insertion of a null
+// copy the tokens, so the null does not overwrite a token after g, such as
+// the comment in "?\n...\n# c".
 func (c *context) withGroup(g *TokenGroup) *context {
 	ctx := *c
 	ctx.tokenRef = &tokenRef{
-		tokens: g.Tokens,
+		tokens: slices.Clip(g.Tokens),
 		size:   len(g.Tokens),
 	}
 	return &ctx
