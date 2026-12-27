@@ -2066,6 +2066,180 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				})},
 				want: "1:4: $.m.'~'.price: negative price",
 			},
+			// The keys of a map below that mapping take their text the
+			// same way, under an alias and under a merge.
+			"key of a nested map in a reference document": {
+				input:      "m: *z\n",
+				references: "k: &z {b: {0x10 : {price: -1}}}\n",
+				targets: []any{new(struct {
+					M map[string]map[int]item `yaml:"m"`
+				}), new(struct {
+					M struct {
+						B map[int]item `yaml:"b"`
+					} `yaml:"m"`
+				})},
+				want: "1:4: $.m.b.0x10.price: negative price",
+			},
+			"keys of two nested maps beside a collection key": {
+				input:      "m: *z\n",
+				references: "k: &z {a: {0x10 : {price: 1}}, b: {0x10 : {price: -1}}, [1]: x}\n",
+				targets: []any{new(struct {
+					M struct {
+						A map[int]item `yaml:"a"`
+						B map[int]item `yaml:"b"`
+					} `yaml:"m"`
+				})},
+				want: "1:4: $.m.b.0x10.price: negative price",
+			},
+			"key of a nested map that a merge brings in": {
+				input:      "m: {<<: *z}\n",
+				references: "k: &z {b: {0x10 : {price: -1}}}\n",
+				targets: []any{new(struct {
+					M map[string]map[int]item `yaml:"m"`
+				})},
+				want: "1:9: $.m.b.0x10.price: negative price",
+			},
+			"key of a node type in a nested map in a reference document": {
+				input:      "m: *z\n",
+				references: "k: &z {b: {&a 5 : {price: -1}}}\n",
+				targets: []any{new(struct {
+					M map[string]map[*ast.AnchorNode]item `yaml:"m"`
+				})},
+				want: "1:4: $.m.b.5.price: negative price",
+			},
+			"key of a node type in a nested map that a merge brings in": {
+				input:      "m: {<<: *z}\n",
+				references: "k: &z {b: {&a 5 : {price: -1}}}\n",
+				targets: []any{new(struct {
+					M map[string]map[*ast.AnchorNode]item `yaml:"m"`
+				})},
+				want: "1:9: $.m.b.5.price: negative price",
+			},
+			"key of a map in a sequence in a reference document": {
+				input:      "m: *z\n",
+				references: "k: &z [{}, {&a 5 : {price: -1}}]\n",
+				targets: []any{new(struct {
+					M []map[*ast.AnchorNode]item `yaml:"m"`
+				}), new(struct {
+					M [2]map[*ast.AnchorNode]item `yaml:"m"`
+				})},
+				want: "1:4: $.m[1].5.price: negative price",
+			},
+			"key of a map below aliases and tags in a reference document": {
+				input: "m: *z\n",
+				references: stringtest.LinesLF(
+					"i: &i {0x10 : {price: -1}}",
+					"s: &s !t [*i]",
+					"k: &z {0x1 : &w !t {b: *s}}",
+				),
+				targets: []any{new(struct {
+					M map[int]map[string][]map[int]item `yaml:"m"`
+				})},
+				want: "1:4: $.m.0x1.b[0].0x10.price: negative price",
+			},
+			"key of a nested map that a merge in a reference document brings in": {
+				input: "m: *z\n",
+				references: stringtest.LinesLF(
+					"x: &x {b: {0x10 : {price: -1}}}",
+					"y: &y {b: {16: {price: 1}}}",
+					"k: &z {<<: [*x, *y]}",
+				),
+				targets: []any{new(struct {
+					M map[string]map[int]item `yaml:"m"`
+				})},
+				want: "1:4: $.m.b.0x10.price: negative price",
+			},
+			"key of a nested map that hides the one of a merge": {
+				input: "m: *z\n",
+				references: stringtest.LinesLF(
+					"x: &x {b: {16: {price: 1}}}",
+					"k: &z {b: {0x10 : {price: -1}}, <<: *x}",
+				),
+				targets: []any{new(struct {
+					M map[string]map[int]item `yaml:"m"`
+				})},
+				want: "1:4: $.m.b.0x10.price: negative price",
+			},
+			// An inline alias struct reads its map from the anchor, also
+			// where a path through the mapping of its parent selects
+			// another map.
+			"key of a map of an inline alias struct in a reference document": {
+				input:      "m: {<<: *z}\n",
+				references: "k: &z {b: {0x10 : {price: -1}}}\n",
+				targets: []any{new(struct {
+					M struct {
+						Read struct {
+							B map[int]item `yaml:"b"`
+						} `yaml:",inline,alias"`
+					} `yaml:"m"`
+				})},
+				want: "1:9: $.m.b.0x10.price: negative price",
+			},
+			"key of a map that the parent of two inline alias structs hides": {
+				input: "m: {<<: *z, b: {16: {price: 1}}}\n",
+				references: stringtest.LinesLF(
+					"y: &y {b: {0x10 : {price: -1}}}",
+					"k: &z {b: {020: {price: 1}}, <<: *y}",
+				),
+				targets: []any{new(struct {
+					M struct {
+						B    map[int]item `yaml:"b"`
+						Read struct {
+							B    map[int]item `yaml:"b"`
+							Read struct {
+								B map[int]item `yaml:"b"`
+							} `yaml:",inline,alias"`
+						} `yaml:",inline,alias"`
+					} `yaml:"m"`
+				})},
+				want: "1:9: $.m.<<.<<.b.0x10.price: negative price",
+			},
+			"key of a map of an inline alias struct below a reference alias": {
+				input: "m: *z\n",
+				references: stringtest.LinesLF(
+					"x: &x {b: {0x10 : {price: -1}}}",
+					"k: &z {n: {<<: *x, b: {020 : {price: 1}}}}",
+				),
+				targets: []any{new(struct {
+					M struct {
+						N struct {
+							Read struct {
+								B map[int]item `yaml:"b"`
+							} `yaml:",inline,alias"`
+						} `yaml:"n"`
+					} `yaml:"m"`
+				}), new(struct {
+					M struct {
+						N struct {
+							B    map[int]item `yaml:"b"`
+							Read struct {
+								B map[int]item `yaml:"b"`
+							} `yaml:",inline,alias"`
+						} `yaml:"n"`
+					} `yaml:"m"`
+				})},
+				want: "1:4: $.m.n.b.0x10.price: negative price",
+			},
+			"key of a map of nested inline alias structs in a reference sequence": {
+				input: "m: *z\n",
+				references: stringtest.LinesLF(
+					"w: &w {b: {0x10 : {price: -1}}}",
+					"x: &x {<<: *w, b: {0o20 : {price: 1}}}",
+					"k: &z {n: [{<<: *x, b: {020 : {price: 1}}}]}",
+				),
+				targets: []any{new(struct {
+					M struct {
+						N []struct {
+							Read struct {
+								Read struct {
+									B map[int]item `yaml:"b"`
+								} `yaml:",inline,alias"`
+							} `yaml:",inline,alias"`
+						} `yaml:"n"`
+					} `yaml:"m"`
+				})},
+				want: "1:4: $.m.n[0].b.0x10.price: negative price",
+			},
 			// The document holds a sequence for the map, so no key of the
 			// document spells a key of the map.
 			"map that decodes itself from a sequence": {

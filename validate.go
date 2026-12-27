@@ -2,6 +2,7 @@ package niceyaml
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -223,7 +224,7 @@ func walkSelfValidators(ctx context.Context, v any, n *Node, cfg decodeConfig) (
 			t.release()
 		}
 
-		w.keyTexts, w.anchorKeys, w.entries = nil, nil, nil
+		w.keyTexts, w.values, w.anchorKeys, w.entries = nil, nil, nil, nil
 	}
 
 	if w.ended != nil {
@@ -276,6 +277,10 @@ type selfWalker struct {
 	// The text of each key of each mapping, as [selfWalker.keyNames] reads
 	// it, which the walk drops when it releases typed.
 	keyTexts map[keyTextsID]map[any]string
+	// The value of each key of each mapping, by the text of the key, as
+	// [selfWalker.valuesOf] reads it, which the walk drops when it releases
+	// typed.
+	values map[*ast.MappingNode]map[string]ast.Node
 	// The keys that a struct reads from the mapping of each anchor, as
 	// [selfWalker.anchorKeysOf] returns them, which the walk drops when it
 	// releases typed.
@@ -346,13 +351,30 @@ type place struct {
 // step is one selector on the way to a value of the walk, and key marks a
 // `~` selector. It keeps the node that [selfWalker.nodeOf] resolves. When
 // resolved is true, a nil node means that the document did not set the
-// value. When resolved is false, nodeOf has not resolved the step yet.
+// value, or that the value lies in a reference document. When resolved is
+// false, nodeOf has not resolved the step yet.
 type step struct {
-	prev     *step
-	node     ast.Node
+	prev *step
+	node ast.Node
+
+	// The node that [selfWalker.readOf] finds in a reference document. It
+	// is nil until readOf looks for it, and when readOf does not find one.
+	read ast.Node
+
+	// The mapping of the anchor that the inline alias struct holding the
+	// value read, or nil when no such struct holds the value.
+	anchor *ast.MappingNode
+
 	selector paths.Path
 	key      bool
 	resolved bool
+
+	// Whether the step enters a reference document or lies below a step
+	// that does, which [selfWalker.nodeOf] sets.
+	outside bool
+
+	// Whether readOf looked for read.
+	sought bool
 }
 
 // child returns the place of the field or map entry name of the value at
@@ -406,7 +428,10 @@ func (p place) pathFrom(above place) paths.Path {
 // read, also where the mapping at the place sets the key name itself. So
 // the place of that value lies where [selfWalker.holder] puts it.
 func (w *selfWalker) child(at place, name string) place {
-	return w.holder(at, name).child(name)
+	below := w.holder(at, name).child(name)
+	below.last.anchor = at.anchor
+
+	return below
 }
 
 // holder returns the place whose child name is the value that the value at
@@ -876,15 +901,91 @@ func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]boo
 	}
 }
 
-// readNode returns the node that the value at the place at read. For an
-// inline alias struct that read an anchor, that is the mapping of the
-// anchor.
+// readNode returns the node that the value at the place at read, also when
+// that node lies in a reference document. For an inline alias struct that
+// read an anchor, that is the mapping of the anchor.
 func (w *selfWalker) readNode(at place) ast.Node {
 	if at.anchor != nil {
 		return at.anchor
 	}
 
-	return w.nodeOf(at.last)
+	return w.readOf(at.last)
+}
+
+// readOf returns the node that the value at the end of s read. That is the
+// node of [selfWalker.nodeOf], or the node of the reference document for a
+// value that lies in one. No path of the document selects such a node, so
+// it serves only to read the keys of a mapping there, and to find the
+// anchor that an inline alias struct there read. A nil s stands for the
+// start of the walk. The result is nil when neither document holds the
+// value, and for the key of a map entry in a reference document.
+func (w *selfWalker) readOf(s *step) ast.Node {
+	node := w.nodeOf(s)
+	if s == nil || !s.outside {
+		return node
+	}
+
+	if s.sought {
+		return s.read
+	}
+
+	s.sought = true
+
+	var holder ast.Node = s.anchor
+
+	if s.anchor == nil {
+		holder = w.readOf(s.prev)
+	}
+
+	sel, _ := s.selector.Last()
+
+	switch sel.Kind {
+	case paths.SelectorChild:
+		if mapping, ok := w.node.doc.content(holder).(*ast.MappingNode); ok {
+			s.read = w.valuesOf(mapping)[sel.Name]
+		}
+
+	case paths.SelectorIndex:
+		s.read = datapath.ElementNode(w.node.doc.content(holder), sel.Index)
+
+	default:
+		// A path cannot hold text for a key that is a collection, so the
+		// key of an entry does not lead to a mapping.
+	}
+
+	return s.read
+}
+
+// valuesOf returns the value of each key of mapping, by the text that a
+// path selects the key by. Of the entries that share a text, merges
+// included, the one that a path selects wins. The walk reads each mapping
+// once, and every caller shares the result, so a caller must not change
+// it.
+func (w *selfWalker) valuesOf(mapping *ast.MappingNode) map[string]ast.Node {
+	if values, ok := w.values[mapping]; ok {
+		return values
+	}
+
+	values := map[string]ast.Node{}
+
+	for entry := range datapath.Members(w.pathResolver(), mapping) {
+		name, ok := w.pathResolver().KeyName(entry.Key)
+		if !ok {
+			continue
+		}
+
+		if _, set := values[name]; !set {
+			values[name] = entry.Value
+		}
+	}
+
+	if w.values == nil {
+		w.values = map[*ast.MappingNode]map[string]ast.Node{}
+	}
+
+	w.values[mapping] = values
+
+	return values
 }
 
 // readsAnchor returns the place of an inline alias field, as
@@ -941,7 +1042,7 @@ func (w *selfWalker) anchorMapping(at place) *ast.MappingNode {
 
 	mapping := at.anchor
 	if at.merges == 0 {
-		mapping = w.mappingOf(w.nodeOf(at.last))
+		mapping = w.mappingOf(w.readOf(at.last))
 	}
 
 	if mapping == nil {
@@ -1589,8 +1690,10 @@ func (w *selfWalker) stopped() bool {
 }
 
 // nodeOf returns the node the value at the end of s decoded from, or nil
-// when the document does not hold one there. A nil s stands for the walk's
-// start. Each step resolves once, from the node of the step before.
+// when the document does not hold one there. A node of a reference document
+// is not one of the document, and [selfWalker.readOf] returns it. A nil s
+// stands for the walk's start. Each step resolves once, from the node of
+// the step before.
 func (w *selfWalker) nodeOf(s *step) ast.Node {
 	if w.node == nil {
 		return nil
@@ -1626,6 +1729,8 @@ func (w *selfWalker) nodeOf(s *step) ast.Node {
 
 	if err == nil {
 		s.node = node
+	} else {
+		s.outside = errors.Is(err, paths.ErrReferenceAlias) || s.prev != nil && s.prev.outside
 	}
 
 	s.resolved = true
