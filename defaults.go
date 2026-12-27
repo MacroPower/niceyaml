@@ -319,11 +319,13 @@ func (d defaultFuncs) start(t reflect.Type, node ast.Node) (reflect.Value, error
 // such as "type P *P". For such a type, startTarget returns v, and the
 // decoder rejects the type. For a v that points to a pointer to a node
 // type of the go-yaml ast package, startTarget also returns v. The decoder
-// points that pointer to the node of the document.
+// points that pointer to the node of the document, unless cfg gives the node
+// type a custom unmarshaler. With one, the unmarshaler fills the value in
+// place, as it fills a value of any other type.
 func startTarget(v any, cfg decodeConfig, node ast.Node) (any, error) {
 	t := reflect.TypeOf(v).Elem()
 	if unmarshaler.Base(reflect.TypeOf(v)).Kind() == reflect.Pointer ||
-		t.Kind() == reflect.Pointer && unmarshaler.IsSyntaxNode(t.Elem()) {
+		t.Kind() == reflect.Pointer && unmarshaler.IsSyntaxNode(t.Elem()) && !cfg.unmarshalers.Custom(t.Elem()) {
 		return v, nil
 	}
 

@@ -56311,10 +56311,10 @@ type nodeCopies[T any] struct {
 	Map   map[string]T `yaml:"map"`
 }
 
-// decodeNodeCopies decodes value into each place of a [nodeCopies], and as
-// the root of a document and of a [niceyaml.Node]. It returns the results
-// by the name of the place.
-func decodeNodeCopies[T any](t *testing.T, value string) map[string]T {
+// decodeNodeCopies decodes value with opts into each place of a
+// [nodeCopies], and as the root of a document and of a [niceyaml.Node]. It
+// returns the results by the name of the place.
+func decodeNodeCopies[T any](t *testing.T, value string, opts ...niceyaml.DecodeOption) map[string]T {
 	t.Helper()
 
 	refs := yamltest.References(stringtest.LinesLF(
@@ -56332,15 +56332,15 @@ func decodeNodeCopies[T any](t *testing.T, value string) map[string]T {
 		"  k: "+value,
 	), refs)
 
-	got, err := doc.Decode[nodeCopies[T]](t.Context())
+	got, err := doc.Decode[nodeCopies[T]](t.Context(), opts...)
 	require.NoError(t, err)
 	require.Len(t, got.List, 1)
 	require.Contains(t, got.Map, "k")
 
-	at, err := doc.DecodeAt[T](t.Context(), paths.MustParse("$.field"))
+	at, err := doc.DecodeAt[T](t.Context(), paths.MustParse("$.field"), opts...)
 	require.NoError(t, err)
 
-	root, err := yamltest.FirstDocument(t, "--- "+value+"\n", refs).Decode[T](t.Context())
+	root, err := yamltest.FirstDocument(t, "--- "+value+"\n", refs).Decode[T](t.Context(), opts...)
 	require.NoError(t, err)
 
 	return map[string]T{
@@ -56655,6 +56655,76 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, root.Name)
 		assert.Equal(t, "map[k:1]", root.Name.GetToken().Value)
+	})
+
+	// A pointer to a node type with a custom unmarshaler points to the value
+	// that the function sets, and not to the node of the document.
+	t.Run("custom unmarshaler of the pointed type", func(t *testing.T) {
+		t.Parallel()
+
+		custom := niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *ast.MappingNode, decode func(any) error) error {
+				var m map[string]int
+
+				err := decode(&m)
+				v.Start = token.New(fmt.Sprint(m), "", nil)
+
+				return err
+			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *ast.AnchorNode, _ func(any) error) error {
+				v.Start = token.New("rule", "", nil)
+
+				return nil
+			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *ast.NullNode, _ func(any) error) error {
+				v.Token = token.New("rule", "", nil)
+
+				return nil
+			}),
+		)
+
+		wantMapping := ast.MappingNode{Start: token.New("map[k:1]", "", nil)}
+
+		for _, value := range []string{"{k: 1}", "&a {k: 1}", "!t {k: 1}", "!t &a {k: 1}", "&a !t {k: 1}"} {
+			for place, got := range decodeNodeCopies[ast.MappingNode](t, value, custom) {
+				assert.Equal(t, wantMapping, got, value+place)
+			}
+
+			for place, got := range decodeNodeCopies[*ast.MappingNode](t, value, custom) {
+				assert.Equal(t, &wantMapping, got, value+place)
+			}
+		}
+
+		for place, got := range decodeNodeCopies[*ast.AnchorNode](t, "&a {k: 1}", custom) {
+			assert.Equal(t, &ast.AnchorNode{Start: token.New("rule", "", nil)}, got, place)
+		}
+
+		// A null leaves the pointer nil without a call of the function. A
+		// type that decodes itself reads the null under a local tag.
+		for place, got := range decodeNodeCopies[*ast.NullNode](t, "~", custom) {
+			assert.Nil(t, got, place)
+		}
+
+		for place, got := range decodeNodeCopies[*ast.NullNode](t, "!t ~", custom) {
+			assert.Equal(t, &ast.NullNode{Token: token.New("rule", "", nil)}, got, place)
+		}
+
+		aliases, err := yamltest.FirstDocument(t, "a: &a {k: 1}\nb: *a\nc: &c !t *a\nd: *c\n").
+			Decode[map[string]*ast.MappingNode](t.Context(), custom)
+		require.NoError(t, err)
+		require.Len(t, aliases, 4)
+
+		for key, got := range aliases {
+			assert.Equal(t, &wantMapping, got, key)
+		}
+
+		// The function fills the value that a pointer holds in place.
+		held := &ast.MappingNode{IsFlowStyle: true}
+		target := held
+
+		require.NoError(t, yamltest.FirstDocument(t, "{k: 1}\n").DecodeInto(t.Context(), &target, custom))
+		assert.Same(t, held, target)
+		assert.Equal(t, &ast.MappingNode{Start: wantMapping.Start, IsFlowStyle: true}, target)
 	})
 
 	t.Run("alias of a tagged mapping", func(t *testing.T) {

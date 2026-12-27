@@ -954,7 +954,8 @@
 // type as it is. An [ast.AnchorNode] gets the anchor instead of the node
 // under it when that node does not read as a null. A mapping fails the decode
 // of a value of another node type, such as an [ast.SequenceNode], and of a
-// pointer to one.
+// pointer to one. A node type with a [CustomUnmarshaler] gets the value that
+// its function sets instead of a node, and so does a pointer to the type.
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A

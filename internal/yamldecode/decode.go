@@ -353,7 +353,7 @@ func (d *Decoder) readsAliasTarget(dst reflect.Value, src ast.Node) bool {
 	if CopiesNode(dst.Type(), src) {
 		return false
 	}
-	_, pointed := pointedNode(dst.Type(), src)
+	_, pointed := d.pointedNode(dst.Type(), src)
 	return !pointed
 }
 
@@ -2753,7 +2753,7 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 			dst.Set(reflect.Zero(valueType))
 			return nil
 		}
-		if n, ok := pointedNode(valueType, content); ok {
+		if n, ok := d.pointedNode(valueType, content); ok {
 			dst.Set(n)
 			return nil
 		}
@@ -3341,8 +3341,9 @@ func (d *Decoder) createDecodedNewValue(
 		}
 		if anchor := d.anchorNodeMap[aliasName]; anchor != nil {
 			// A pointer to the type of the anchor's node points to the
-			// node itself, not to the value that the decoder keeps.
-			if n, ok := pointedNode(typ, anchor); ok {
+			// node itself, not to the value that the decoder keeps,
+			// unless the type decodes itself.
+			if n, ok := d.pointedNode(typ, anchor); ok {
 				return n, nil
 			}
 		}
@@ -3444,7 +3445,7 @@ func (d *Decoder) createDecodedNewValue(
 			return newValue, err
 		}
 	}
-	if n, ok := pointedNode(typ, node); ok {
+	if n, ok := d.pointedNode(typ, node); ok {
 		return n, nil
 	}
 	if !null {
@@ -3927,10 +3928,16 @@ func keepsNull(tag *ast.TagNode) bool {
 // pointedNode returns node, or the value of the anchors and tags around
 // node, when typ is a pointer to the type of that node. A pointer to the
 // type of the node points to the node itself, and decodeStruct copies the
-// node into a value of the type.
-func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
+// node into a value of the type. A type that decodes itself, as
+// decodesItself reports it, does not take the node, so pointedNode reports
+// false for a pointer to one. The pointer then points to the value that the
+// unmarshaler made.
+func (d *Decoder) pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 	for {
 		if reflect.TypeOf(node) == typ {
+			if d.decodesItself(typ.Elem()) {
+				return reflect.Value{}, false
+			}
 			return reflect.ValueOf(node), true
 		}
 		switch n := node.(type) {
@@ -3966,7 +3973,7 @@ func (d *Decoder) pointedBelowAlias(typ reflect.Type, node ast.Node) (reflect.Va
 			return reflect.Value{}, false
 		}
 		node = d.anchorNodeMap[d.aliasKey(alias)]
-		if n, ok := pointedNode(typ, node); ok {
+		if n, ok := d.pointedNode(typ, node); ok {
 			return n, true
 		}
 	}
@@ -4440,7 +4447,7 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 	}
 
 	structType := dst.Type()
-	if n, ok := pointedNode(reflect.PointerTo(structType), src); ok {
+	if n, ok := d.pointedNode(reflect.PointerTo(structType), src); ok {
 		// A value of a node type takes a copy of the node that a pointer
 		// to the type points to, also when the node is under a tag.
 		dst.Set(n.Elem())

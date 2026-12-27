@@ -11624,6 +11624,30 @@ func TestDecodeNodePointerAtTaggedAlias(t *testing.T) {
 	}
 }
 
+func TestDecodeNodePointerWithUnmarshaler(t *testing.T) {
+	t.Parallel()
+
+	// A pointer to a node type that decodes itself points to the value that
+	// the unmarshaler made, at the root and below it.
+	custom := yaml.CustomUnmarshaler(func(v *ast.MappingNode, text []byte) error {
+		v.Start = token.New(string(text), "", nil)
+
+		return nil
+	})
+	want := &ast.MappingNode{Start: token.New("{k: 1}", "", nil)}
+
+	var root *ast.MappingNode
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte("{k: 1}\n"), &root, custom))
+	assert.Equal(t, want, root)
+
+	var entries map[string]*ast.MappingNode
+
+	input := "a: &a {k: 1}\nb: *a\nc: !t *a\n"
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &entries, custom))
+	assert.Equal(t, map[string]*ast.MappingNode{"a": want, "b": want, "c": want}, entries)
+}
+
 func TestDecodeAnchorNodeCopy(t *testing.T) {
 	t.Parallel()
 
