@@ -233,14 +233,19 @@ func TestHirschberg_DiffScales(t *testing.T) {
 	// lines. When the time grows with the square of that number, the large
 	// diff takes about 16 times as long. The test fails at 5 times as long.
 	//
-	// The two timings take turns, and the fastest of each counts. A load on
-	// the machine that lasts slows both, and a short one leaves some turns
-	// alone.
+	// The two timings take turns, and the fastest of each counts. On a busy
+	// machine, the scheduler interrupts a goroutine every few milliseconds
+	// and runs other work in between. The large input is small enough that a
+	// diff in linear time often ends before an interruption. When none of
+	// the first minTurns turns gives the large diff such a run, the test
+	// takes more turns, up to maxTurns, until one does. More turns do not
+	// help a diff in quadratic time, because each of its runs is slow.
 	const (
-		large = 16000
-		times = 16
-		small = large / times
-		turns = 8
+		large    = 4000
+		times    = 16
+		small    = large / times
+		minTurns = 8
+		maxTurns = 100
 	)
 
 	// The after func gives line i of the after input from the lines of
@@ -314,7 +319,11 @@ func TestHirschberg_DiffScales(t *testing.T) {
 
 			var got []lcs.Op
 
-			for range turns {
+			for turn := range maxTurns {
+				if turn >= minTurns && largeFastest < 5*smallFastest {
+					break
+				}
+
 				start := time.Now()
 
 				for range times {
