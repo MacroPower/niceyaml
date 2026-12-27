@@ -1295,9 +1295,7 @@ func (f *Formatter) indicatorLines(lines []string, colon int, after string, lit 
 	indentPast(lines[colon+1:header+1], f.pairIndent)
 	end := min(header+1+contentLines(lit), len(lines))
 	content := lines[header+1 : end]
-	if least, ok := leastIndent(content); ok {
-		shiftLines(content, f.pairIndent-1+indent-least)
-	}
+	shiftLines(content, contentShift(content, lit, f.pairIndent-1+indent))
 	for i := end; i < len(lines); i++ {
 		if text := strings.TrimLeft(lines[i], " \t"); text != "" {
 			lines[i] = strings.Repeat(" ", f.pairIndent-1) + text
@@ -1310,8 +1308,9 @@ func (f *Formatter) indicatorLines(lines []string, colon int, after string, lit 
 // scalar and the column, counted from the indent of its mapping, where
 // the leftmost line of its content starts. That column is the indicator
 // plus the fewest spaces that start a line of the value of the scalar,
-// past the lines of blanks alone. The anchor of n can hold another alias
-// under a tag, as in "b: &y !t *x", so aliasIndicator reads the node that
+// past the lines of blanks alone. For a value that holds only blanks, that
+// column is the indicator. The anchor of n can hold another alias under a
+// tag, as in "b: &y !t *x", so aliasIndicator reads the node that
 // nodeUnderAliases finds.
 func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
 	alias, ok := n.(*ast.AliasNode)
@@ -1383,6 +1382,29 @@ func contentLines(lit *ast.LiteralNode) int {
 	return strings.Count(body, "\n") + 1
 }
 
+// contentShift returns the count of spaces that move lines, the content
+// lines of lit, a block scalar with an indentation indicator, so that the
+// leftmost of them starts at column. A negative count moves the lines left.
+//
+// When every line holds only blanks, the lines do not show where the content
+// starts, because the blanks past the indentation of lit belong to its
+// value. The longest line then holds that indentation and the longest line
+// of the value. So the count moves the end of that indentation to column. A
+// value that holds only line breaks does not show the indentation. Its lines
+// read as empty lines up to column, so they move only when one of them ends
+// past column.
+func contentShift(lines []string, lit *ast.LiteralNode, column int) int {
+	if least, ok := leastIndent(lines); ok {
+		return column - least
+	}
+	blanks := longestLine(strings.Split(lit.Value.Value, "\n"))
+	by := column + blanks - longestLine(lines)
+	if blanks == 0 {
+		return min(by, 0)
+	}
+	return by
+}
+
 // placeIndicator moves the lines of lit, a block scalar with an
 // indentation indicator, in text, the text that the formatter wrote for
 // lit. The scalar stands in a block collection at the column block,
@@ -1412,9 +1434,7 @@ func placeIndicator(text string, lit *ast.LiteralNode, block, column int) string
 			indentPast(lines[1:i+1], block+1)
 		}
 		content := lines[i+1 : min(i+1+contentLines(lit), len(lines))]
-		if least, ok := leastIndent(content); ok {
-			shiftLines(content, block+column-least)
-		}
+		shiftLines(content, contentShift(content, lit, block+column))
 		return strings.Join(lines, "\n")
 	}
 	return text
@@ -1487,10 +1507,8 @@ func (l *aliasLayout) placeIndicator(lit *ast.LiteralNode, column int) bool {
 		if !holdsHeader(line, lit.Start.Value) {
 			continue
 		}
-		from, to := i+1, min(i+1+contentLines(lit), len(l.lines))
-		if least, ok := leastIndent(l.lines[from:to]); ok {
-			l.from, l.to, l.by = from, to, column-least-l.add
-		}
+		l.from, l.to = i+1, min(i+1+contentLines(lit), len(l.lines))
+		l.by = contentShift(l.lines[l.from:l.to], lit, column-l.add)
 		return true
 	}
 	return false
@@ -1593,11 +1611,12 @@ func indentPast(lines []string, indent int) {
 
 // leastIndent returns the fewest spaces that start a line in lines that
 // holds more than blanks. It reports false when no line holds more than
-// blanks.
+// blanks. Only spaces and tabs are blanks, because a scalar can hold any
+// other space, such as U+00A0, as text.
 func leastIndent(lines []string) (int, bool) {
 	least, ok := 0, false
 	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
+		if strings.Trim(line, " \t") == "" {
 			continue
 		}
 		spaces := len(line) - len(strings.TrimLeft(line, " "))

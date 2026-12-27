@@ -632,7 +632,7 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1338,6 +1417,147 @@
+@@ -1338,6 +1417,145 @@
  	return -1
  }
  
@@ -683,10 +683,8 @@
 +		if !holdsHeader(line, lit.Start.Value) {
 +			continue
 +		}
-+		from, to := i+1, min(i+1+contentLines(lit), len(l.lines))
-+		if least, ok := leastIndent(l.lines[from:to]); ok {
-+			l.from, l.to, l.by = from, to, column-least-l.add
-+		}
++		l.from, l.to = i+1, min(i+1+contentLines(lit), len(l.lines))
++		l.by = contentShift(l.lines[l.from:l.to], lit, column-l.add)
 +		return true
 +	}
 +	return false

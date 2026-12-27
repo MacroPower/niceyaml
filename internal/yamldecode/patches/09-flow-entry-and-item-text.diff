@@ -176,7 +176,7 @@
  func getIndentNumByFirstLineToken(tk *token.Token) int {
  	defaultIndent := tk.Position.Column - 1
  
-@@ -363,14 +456,210 @@
+@@ -363,14 +456,211 @@
  
  func (f *Formatter) format(n ast.Node) string {
  	f.hold(n)
@@ -354,11 +354,12 @@
 +
 +// leastIndent returns the fewest spaces that start a line in lines that
 +// holds more than blanks. It reports false when no line holds more than
-+// blanks.
++// blanks. Only spaces and tabs are blanks, because a scalar can hold any
++// other space, such as U+00A0, as text.
 +func leastIndent(lines []string) (int, bool) {
 +	least, ok := 0, false
 +	for _, line := range lines {
-+		if strings.TrimSpace(line) == "" {
++		if strings.Trim(line, " \t") == "" {
 +			continue
 +		}
 +		spaces := len(line) - len(strings.TrimLeft(line, " "))

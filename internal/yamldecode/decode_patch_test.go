@@ -21027,6 +21027,14 @@ func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
 			src:  "a:\n  b: &a |1\n    x\nm:\n- *a\n",
 			want: "|1\n  x\n",
 		},
+		"content of blanks in a flow pair": {
+			src:  "a: &a |2\n    \nm: [k: *a]\n",
+			want: "k: |2\n    \n",
+		},
+		"content of blanks below its key in a flow pair": {
+			src:  "a: &a |2\n    \nm: [k:\n  *a]\n",
+			want: "k:\n |2\n    \n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -21034,6 +21042,82 @@ func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tc.want, unmarshalerTextOfFirstM(t, tc.src, tc.options...))
+		})
+	}
+}
+
+func TestUnmarshalerBytesAliasOfBlanksWithIndicator(t *testing.T) {
+	t.Parallel()
+
+	// A block scalar with an indentation indicator can hold only blanks
+	// past its indentation. The text of an alias puts that indentation at
+	// the indicator past the column of the block collection of the alias,
+	// and the blanks of the value follow it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"nested sequence": {
+			src:  "a: &x |2\n    \nv:\n  - - *x\n  - 3\n",
+			want: "- - |2\n      \n- 3",
+		},
+		"alias on its own line in a sequence": {
+			src:  "a: &x |2+\n    \nv:\n  -\n    *x\n  - 3\n",
+			want: "-\n  |2+\n    \n- 3",
+		},
+		"alias on its own line in a nested mapping": {
+			src:  "a: &x |2\n    \nv:\n  - a:\n      *x\n    b: 1\n",
+			want: "- a:\n    |2\n      \n  b: 1",
+		},
+		"alias left of its anchor": {
+			src:  "z:\n    a: &x |2\n        \nv:\n  - *x\n  - 3\n",
+			want: "- |2\n    \n- 3",
+		},
+		"alias behind a tagged alias": {
+			src:  "a: &x |2\n    \nb: &y !t *x\nv:\n  - - *y\n  - 3\n",
+			want: "- - |2\n      \n- 3",
+		},
+		"folded scalar": {
+			src:  "a: &x >2\n    \n     \nv:\n  - - *x\n  - 3\n",
+			want: "- - >2\n      \n       \n- 3",
+		},
+		"tab in the content": {
+			src:  "a: &x |2\n   \t\nv:\n  - - *x\n  - 3\n",
+			want: "- - |2\n     \t\n- 3",
+		},
+		"short line before the blanks": {
+			src:  "a: &x |2\n \n    \nv:\n  - - *x\n  - 3\n",
+			want: "- - |2\n   \n      \n- 3",
+		},
+		"empty lines alone past the indicator of the alias": {
+			src:  "z:\n    a: &x |2+\n      \nv:\n  -\n    *x\n  - 3\n",
+			want: "-\n  |2+\n  \n- 3",
+		},
+		"empty lines alone left of the indicator of the alias": {
+			src:  "a: &x |4+\n \nv:\n  - - *x\n  - 3\n",
+			want: "- - |4+\n \n- 3",
+		},
+		"no-break spaces that fold to one line": {
+			src:  "a: &x >2\n  \u00a0\n  \u00a0\nv:\n  - - *x\n  - 3\n",
+			want: "- - >2\n    \u00a0\n    \u00a0\n- 3",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			got := unmarshalerTextAt(t, tc.src, "v")
+			assert.Equal(t, tc.want, got)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got), &stock))
+			assert.Equal(t, want.V, stock)
 		})
 	}
 }
