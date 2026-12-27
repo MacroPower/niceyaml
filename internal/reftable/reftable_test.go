@@ -413,6 +413,137 @@ func TestPlaces_MergePaths(t *testing.T) {
 	}
 }
 
+func TestTable_KeyPlaces(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		// The name of the anchor the paths start at.
+		from string
+		// The name of the anchor that holds the token, and the text of the
+		// token. The lookups find the first token of that text there.
+		in, token string
+		// The paths that the places of [reftable.Table.Places],
+		// [reftable.Table.KeyPlaces], and [reftable.Table.EveryPlace] give.
+		places, keys, every []string
+	}{
+		"key of an entry": {
+			input: "x: &x {a: {k: 1}}\n",
+			from:  "x", in: "x", token: "k",
+			places: []string{"@.a.k~"},
+			keys:   []string{"@.a.k~"},
+			every:  []string{"@.a.k~"},
+		},
+		"value of an entry": {
+			input: "x: &x {a: bad}\n",
+			from:  "x", in: "x", token: "bad",
+			places: []string{"@.a"},
+			every:  []string{"@.a"},
+		},
+		"alias key": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {a: {*z : 1}}"),
+			from:  "x", in: "z", token: "k",
+			keys:  []string{"@.a.k~"},
+			every: []string{"@.a.k~"},
+		},
+		"explicit alias key without a colon": {
+			input: stringtest.LinesLF("z: &z k", "x: &x", "  ? *z"),
+			from:  "x", in: "z", token: "k",
+			keys:  []string{"@.k~"},
+			every: []string{"@.k~"},
+		},
+		"token of the alias of an alias key": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {*z : 1}"),
+			from:  "x", in: "x", token: "*",
+			places: []string{"@.k~"},
+			keys:   []string{"@.k~"},
+			every:  []string{"@.k~"},
+		},
+		"alias key to a tagged scalar": {
+			input: stringtest.LinesLF("z: &z !!str k", "x: &x {*z : 1}"),
+			from:  "x", in: "z", token: "!!str",
+			keys:  []string{"@.k~"},
+			every: []string{"@.k~"},
+		},
+		"alias key and alias value of one anchor": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {a: *z, *z : 1}"),
+			from:  "x", in: "z", token: "k",
+			places: []string{"@.a"},
+			keys:   []string{"@.k~"},
+			every:  []string{"@.a", "@.k~"},
+		},
+		"alias key through aliases": {
+			input: stringtest.LinesLF("z: &z k", "y: &y {*z : 1}", "x: &x [*y, *y, *y]"),
+			from:  "x", in: "z", token: "k",
+			keys:  []string{"@[0].k~", "@[1].k~"},
+			every: []string{"@[0].k~", "@[1].k~"},
+		},
+		"alias key that a merge key brings in": {
+			input: stringtest.LinesLF("z: &z k", "y: &y {*z : 1}", "x: &x {<<: *y}"),
+			from:  "x", in: "z", token: "k",
+			keys:  []string{"@.k~"},
+			every: []string{"@.k~"},
+		},
+		// The mapping that holds a key that no path spells is the place of
+		// each read below that key.
+		"alias key to a collection": {
+			input: stringtest.LinesLF("z: &z {k: 1}", "x: &x {a: {*z : 1}}"),
+			from:  "x", in: "z", token: "{",
+			every: []string{"@.a"},
+		},
+		"alias inside a collection key": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {a: {? {b: *z} : 1}}"),
+			from:  "x", in: "z", token: "k",
+			every: []string{"@.a"},
+		},
+		"token of a collection key": {
+			input: "x: &x {a: {? [1] : 1}}\n",
+			from:  "x", in: "x", token: "[",
+			places: []string{"@.a"},
+			every:  []string{"@.a"},
+		},
+		"alias key below a collection key": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {a: {? {b: 1} : {c: [{*z : 1}]}}}"),
+			from:  "x", in: "z", token: "k",
+			every: []string{"@.a"},
+		},
+		"named entry after a collection key": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {? {b: 1} : 1, c: {*z : 1}}"),
+			from:  "x", in: "z", token: "k",
+			keys:  []string{"@.c.k~"},
+			every: []string{"@.c.k~"},
+		},
+		// The decoder reads an alias inside its own anchor as null.
+		"alias key inside its own anchor": {
+			input: "x: &x {? *x : 1}\n",
+			from:  "x", in: "x", token: "{",
+			places: []string{"@"},
+			every:  []string{"@"},
+		},
+		"token outside the anchor": {
+			input: stringtest.LinesLF("z: &z k", "x: &x {? {b: 1} : 1}"),
+			from:  "x", in: "z", token: "k",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			table := newTable(t, []string{tc.input})
+
+			from, ok := table.Anchor(tc.from)
+			require.True(t, ok, "no anchor %s", tc.from)
+
+			tk := anchorToken(t, table, tc.in, tc.token)
+
+			assert.Equal(t, tc.places, pathTexts(table.Places(tk).Paths(from)), "Places")
+			assert.Equal(t, tc.keys, pathTexts(table.KeyPlaces(tk).Paths(from)), "KeyPlaces")
+			assert.Equal(t, tc.every, pathTexts(table.EveryPlace(tk).Paths(from)), "EveryPlace")
+		})
+	}
+}
+
 // pathTexts returns the text of each of ps, or nil when ps is empty.
 func pathTexts(ps []paths.Path) []string {
 	var texts []string

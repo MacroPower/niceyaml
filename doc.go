@@ -1841,11 +1841,11 @@
 // ErrReferenceAlias, as it does for an alias. An error at any other key
 // binds as it does in a mapping without the merge key.
 //
-// The decoder rejects a value of the anchor with a token of the reference
-// document. The decode binds that error at the alias that led the decoder
-// to the token, and its path names the value below the alias. It binds as
-// the error of the price validator binds, so SourceError.Nearest reports
-// the path of the alias:
+// The decoder rejects a value or a key of the anchor with a token of the
+// reference document. The decode binds that error at the alias that led
+// the decoder to the token, and its path names the value or the key below
+// the alias. The error binds as the error of the price validator binds, so
+// SourceError.Nearest reports the path of the alias:
 //
 //	app.yaml:2:5: $.items[0].price: expected integer, got string
 //

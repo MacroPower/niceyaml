@@ -166,7 +166,8 @@ const maxPlaces = 2
 // decoder reads an alias inside an anchor that it is reading as null, and
 // the lookups skip such an alias.
 //
-// Create instances with [Table.Places].
+// Create instances with [Table.Places], [Table.KeyPlaces], or
+// [Table.EveryPlace].
 type Places struct {
 	table *Table
 	// The token the lookups find.
@@ -178,7 +179,21 @@ type Places struct {
 	counts map[countKey]int
 	// The anchors whose places a lookup is counting.
 	counting map[countKey]bool
+	// The reads of the token that count as places.
+	kind placeKind
 }
+
+// placeKind tells which reads of a token count as places of a [Places].
+type placeKind int
+
+const (
+	// The places that [Table.Places] describes.
+	spelledPlaces placeKind = iota
+	// The places that [Table.KeyPlaces] describes.
+	keyPlaces
+	// The places that [Table.EveryPlace] describes.
+	everyPlace
+)
 
 // countKey names the anchor of a name, read as a value or, with merge set,
 // as the value of a `<<` merge key. The fields together form the key of
@@ -191,14 +206,49 @@ type countKey struct {
 }
 
 // Places creates new [*Places] that find tk in the reference documents of
-// the table.
+// the table. A place is a node that the go-yaml decoder reports by tk, as
+// [yamldecode.ValueToken] returns it. An entry whose key has tk, on a tag
+// or an anchor or on the key itself, is a place too. When tk is inside a
+// key that does not have text a selector can match, the place is the
+// mapping that holds the key.
+//
+// These places leave out the reads that [Table.EveryPlace] adds.
 func (t *Table) Places(tk *token.Token) *Places {
+	return t.places(tk, spelledPlaces)
+}
+
+// KeyPlaces creates new [*Places] that find the keys that have tk in the
+// reference documents of the table. A place is an entry whose key has tk,
+// on a tag or an anchor or on the key itself. A key that is an alias also
+// has the tokens of the scalar that the alias reads. A value that has tk
+// is not a place, and neither is a key that does not have text a selector
+// can match. The path to each place thus ends in the `~` selector of
+// [paths.Path.Key].
+func (t *Table) KeyPlaces(tk *token.Token) *Places {
+	return t.places(tk, keyPlaces)
+}
+
+// EveryPlace creates new [*Places] that find every read of tk in the
+// reference documents of the table. Besides the places of [Table.Places],
+// they find the keys of [Table.KeyPlaces] and the reads inside an entry
+// whose key does not have text a selector can match. For a read inside the
+// key or the value of such an entry, the place is the mapping that holds
+// the entry. An anchor without any such place cannot lead the decoder to
+// tk.
+func (t *Table) EveryPlace(tk *token.Token) *Places {
+	return t.places(tk, everyPlace)
+}
+
+// places creates new [*Places] of kind that find tk in the reference
+// documents of the table.
+func (t *Table) places(tk *token.Token, kind placeKind) *Places {
 	return &Places{
 		table:    t,
 		tk:       tk,
 		names:    paths.NewResolver(nil),
 		counts:   map[countKey]int{},
 		counting: map[countKey]bool{},
+		kind:     kind,
 	}
 }
 
@@ -206,12 +256,10 @@ func (t *Table) Places(tk *token.Token) *Places {
 // the reference documents where the go-yaml decoder can report the token
 // of p, in document order. The argument node is a node of the reference
 // documents as the decoder reads it, such as an anchor that [Table.Anchor]
-// returns. A place is a node that the decoder reports by the token, as
-// [yamldecode.ValueToken] returns it, or an entry whose key has the token,
-// on a tag or an anchor or on the key itself. The decoder reports an
-// unknown field at such a key, so the path to a key ends in the `~`
-// selector of [paths.Path.Key]. A node inside a place is not a place of
-// its own.
+// returns. The function that created p tells what a place is. The decoder
+// reports an unknown field at the key of an entry, so the path to a key
+// ends in the `~` selector of [paths.Path.Key]. A node inside a place is
+// not a place of its own.
 //
 // The paths read the documents as the decoder does. An alias reads the
 // anchor that the table holds for its name. The entries that a `<<` merge
@@ -220,8 +268,7 @@ func (t *Table) Places(tk *token.Token) *Places {
 // anchor that it reads as null, so Paths does not follow such an alias,
 // and a loop of anchors ends. It does not return a path through a key that
 // does not have text a selector can match, as [paths.Resolver.KeyName]
-// spells keys. When the token of p is inside such a key, the place is the
-// mapping that holds the key.
+// spells keys.
 func (p *Places) Paths(node ast.Node) []paths.Path {
 	w := p.walk(true)
 	w.find(node, paths.Current())
@@ -286,6 +333,21 @@ type placeWalk struct {
 	count int
 	// Whether the walk keeps the paths to the places.
 	collect bool
+	// Whether the walk is inside an entry whose key a path cannot spell.
+	// Each place there has the path of the mapping that holds the entry.
+	cut bool
+}
+
+// spells reports whether the walk spells the path to the node that it
+// reads. A walk that only counts the places does not need any path.
+func (w *placeWalk) spells() bool {
+	return w.collect && !w.cut
+}
+
+// names reports whether the token of p names node, a node that the decoder
+// reads as a value. The walk of [Table.KeyPlaces] does not find values.
+func (w *placeWalk) names(node ast.Node) bool {
+	return w.p.kind != keyPlaces && yamldecode.ValueToken(node) == w.p.tk
 }
 
 // done reports whether the walk has found [maxPlaces] places.
@@ -318,7 +380,7 @@ func (w *placeWalk) find(node ast.Node, at paths.Path) {
 		return
 	}
 
-	if yamldecode.ValueToken(node) == w.p.tk {
+	if w.names(node) {
 		w.add(at)
 
 		return
@@ -344,7 +406,7 @@ func (w *placeWalk) find(node ast.Node, at paths.Path) {
 
 	case *ast.SequenceNode:
 		for i, value := range n.Values {
-			if w.collect {
+			if w.spells() {
 				w.find(value, at.Index(i))
 			} else {
 				w.find(value, at)
@@ -368,20 +430,18 @@ func (w *placeWalk) entry(entry *ast.MappingValueNode, at paths.Path) {
 
 	name, ok := w.keyName(entry.Key)
 	if !ok {
-		if w.holdsToken(entry.Key) {
-			w.add(at)
-		}
+		w.unnamed(entry, at)
 
 		return
 	}
 
 	child := at
-	if w.collect {
+	if w.spells() {
 		child = at.Child(name)
 	}
 
 	if w.isKey(entry.Key) {
-		if w.collect {
+		if w.spells() {
 			child = child.Key()
 		}
 
@@ -391,6 +451,41 @@ func (w *placeWalk) entry(entry *ast.MappingValueNode, at paths.Path) {
 	}
 
 	w.find(entry.Value, child)
+}
+
+// unnamed adds the places inside entry, whose key does not have text that
+// a selector can match. Each has the path at, which names the mapping that
+// holds entry.
+func (w *placeWalk) unnamed(entry *ast.MappingValueNode, at paths.Path) {
+	switch w.p.kind {
+	case keyPlaces:
+		// The path to such a key does not name the key.
+
+	case spelledPlaces:
+		if w.holdsToken(entry.Key) {
+			w.add(at)
+		}
+
+	case everyPlace:
+		if w.isKey(entry.Key) {
+			w.add(at)
+
+			return
+		}
+
+		key := ast.Node(entry.Key)
+		if explicit, ok := key.(*ast.MappingKeyNode); ok {
+			key = explicit.Value
+		}
+
+		outer := w.cut
+		w.cut = true
+
+		w.find(key, at)
+		w.find(entry.Value, at)
+
+		w.cut = outer
+	}
 }
 
 // holdsToken reports whether a node inside key has the token of p.
@@ -406,9 +501,13 @@ func (w *placeWalk) holdsToken(key ast.Node) bool {
 	return held
 }
 
-// isKey reports whether the token of p is a token of key, a key with a
-// name. The decoder reports a key at its tag or at its content.
+// isKey reports whether the token of p is a token of key. The decoder
+// reports a key at its tag or at its content. It reports the content of an
+// alias key at the node that the alias reads. The walk of [Table.Places]
+// leaves that node out.
 func (w *placeWalk) isKey(key ast.Node) bool {
+	followed := w.p.kind == spelledPlaces
+
 	for !astnode.IsNil(key) {
 		if key.GetToken() == w.p.tk {
 			return true
@@ -421,6 +520,17 @@ func (w *placeWalk) isKey(key ast.Node) bool {
 			key = k.Value
 		case *ast.TagNode:
 			key = k.Value
+		case *ast.AliasNode:
+			if _, ok := w.anchor(k); !ok || followed {
+				return false
+			}
+
+			// The content of an anchor is never an alias, so a key follows
+			// one alias at most.
+			name, _ := astnode.Name(k.Value)
+			key, _ = w.p.table.Value(name)
+			followed = true
+
 		default:
 			return false
 		}
@@ -438,7 +548,7 @@ func (w *placeWalk) merged(value ast.Node, at paths.Path) {
 		return
 	}
 
-	if yamldecode.ValueToken(value) == w.p.tk {
+	if w.names(value) {
 		w.add(at)
 
 		return
@@ -475,16 +585,12 @@ func (w *placeWalk) merged(value ast.Node, at paths.Path) {
 // through, and one without a place. A walk that counts adds the count of
 // the anchor without reading it.
 func (w *placeWalk) through(alias *ast.AliasNode, merge bool, at paths.Path) {
-	name, ok := astnode.Name(alias.Value)
+	anchor, ok := w.anchor(alias)
 	if !ok {
 		return
 	}
 
-	anchor, ok := w.p.table.Anchor(name)
-	if !ok || w.open[anchor] {
-		return
-	}
-
+	name, _ := astnode.Name(alias.Value)
 	count := w.p.count(name, anchor, merge)
 
 	switch {
@@ -495,6 +601,20 @@ func (w *placeWalk) through(alias *ast.AliasNode, merge bool, at paths.Path) {
 	default:
 		w.inside(anchor, func(value ast.Node) { w.read(value, merge, at) })
 	}
+}
+
+// anchor returns the anchor that the table holds for the name of alias. It
+// reports false when the table does not hold one, or when that anchor is
+// on the path that the walk reads.
+func (w *placeWalk) anchor(alias *ast.AliasNode) (*ast.AnchorNode, bool) {
+	name, ok := astnode.Name(alias.Value)
+	if !ok {
+		return nil, false
+	}
+
+	anchor, ok := w.p.table.Anchor(name)
+
+	return anchor, ok && !w.open[anchor]
 }
 
 // inside calls read with the value of anchor, with the path the walk reads
@@ -518,13 +638,8 @@ func (w *placeWalk) keyName(key ast.Node) (string, bool) {
 		return w.p.names.KeyName(key)
 	}
 
-	name, ok := astnode.Name(alias.Value)
+	anchor, ok := w.anchor(alias)
 	if !ok {
-		return "", false
-	}
-
-	anchor, ok := w.p.table.Anchor(name)
-	if !ok || w.open[anchor] {
 		return "", false
 	}
 

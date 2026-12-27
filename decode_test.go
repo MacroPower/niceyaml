@@ -36581,6 +36581,211 @@ func TestDocument_Decode_Rejection_BlockScalarKeyInReference(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
+	t.Parallel()
+
+	// The token of an alias key lies in the anchor that the key reads. The
+	// error of the key binds at the alias of the document that led the
+	// decoder to the key, as the error of an alias value does.
+	type config[T any] struct {
+		J any `yaml:"j"`
+		I T   `yaml:"i"`
+		L T   `yaml:"l"`
+	}
+
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	const (
+		wrong = "expected integer, got string"
+		other = "y: &y 1"
+		z     = "z: &z shared"
+	)
+
+	intKeys := decodeAs[config[map[int]any]]()
+	pointKeys := decodeAs[config[map[point]map[int]any]]()
+	layers := decodeAs[map[string]map[int]any]()
+	pointLayers := decodeAs[map[string]map[point]map[int]any]()
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		references []string
+		input      string
+		want       string
+	}{
+		"explicit key without a colon": {
+			decode:     intKeys,
+			references: []string{z, other, "x: &x", "  ? *z"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i.shared~: " + wrong,
+		},
+		"flow key": {
+			decode:     intKeys,
+			references: []string{z, other, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i.shared~: " + wrong,
+		},
+		"tag before the anchor of the key": {
+			decode:     intKeys,
+			references: []string{"z: !!str &z shared", other, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i.shared~: " + wrong,
+		},
+		"merge key": {
+			decode:     intKeys,
+			references: []string{z, other, "x: &x {i: {*z : 1}}"},
+			input:      stringtest.LinesLF("j: *y", "<<: *x"),
+			want:       "2:5: $.i.shared~: " + wrong,
+		},
+		"merged key that a later entry overrides": {
+			decode:     layers,
+			references: []string{z, "x: &x {i: {*z : 1}}"},
+			input:      stringtest.LinesLF("i: {}", "<<: *x", "j: *x"),
+			want:       "2:5: $.<<.i.shared~: " + wrong,
+		},
+		"two uses of the key": {
+			decode:     intKeys,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("i: *x", "l: *x"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:4: $.i.shared~: "+wrong,
+				"2:4: $.l.shared~: "+wrong,
+			),
+		},
+		// The value at j is valid, although its anchor holds the token too.
+		"value that reads the anchor of the key": {
+			decode:     intKeys,
+			references: []string{z, "w: &w {a: *z}", "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *w", "i: *x"),
+			want:       "2:4: $.i.shared~: " + wrong,
+		},
+		"alias of the document that reads the anchor of the key": {
+			decode:     intKeys,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *z", "i: *x"),
+			want:       "2:4: $.i.shared~: " + wrong,
+		},
+		"alias key of the document": {
+			decode:     intKeys,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *x", "i: {*z : 1}"),
+			want:       "2:5: $.i.shared~: " + wrong,
+		},
+		"key of a value inside an interface": {
+			decode:     decodeAs[map[string]any](),
+			references: []string{"z: &z !!int shared", other, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i.shared~: " + wrong,
+		},
+		// No path spells a collection key, so the path names the mapping
+		// that holds the key.
+		"key that reads a mapping": {
+			decode:     intKeys,
+			references: []string{"z: &z {a: 1}", other, "x: &x {? *z : 1}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: expected integer, got mapping",
+		},
+		"key below a collection key": {
+			decode:     pointKeys,
+			references: []string{z, other, "x: &x {? {a: 1} : {*z : 1}}"},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + wrong,
+		},
+		"key below a collection key of the document": {
+			decode:     pointKeys,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : *x}"),
+			want:       "2:16: " + wrong,
+		},
+		"alias key of the document below a collection key": {
+			decode:     pointKeys,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : {*z : 1}}"),
+			want:       "2:17: " + wrong,
+		},
+		// The reads of both entries end at one path, so the error does not
+		// guess the alias.
+		"keys below two collection keys at one path": {
+			decode:     pointLayers,
+			references: []string{z, "w: &w {*z : 1}", "x: &x {i: {? {a: 1} : {*z : 1}}}"},
+			input:      stringtest.LinesLF("i: {? {a: 2} : *w}", "<<: *x"),
+			want:       stringtest.JoinLF("2 problems", wrong, wrong),
+		},
+		// The alias at the first key reads the token as a valid value.
+		"value and key below two collection keys": {
+			decode:     decodeAs[map[string]map[point]map[int]string](),
+			references: []string{z, "w: &w {1: *z}", "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("i: {? {a: 2} : *w, ? {a: 1} : *x}"),
+			want:       wrong,
+		},
+		// The value at i holds the token as a valid value, and the merge key
+		// led the decoder to the key.
+		"merged key that an alias of a valid value overrides": {
+			decode:     layers,
+			references: []string{z, "x: &x {i: {*z : 1}}", "w: &w {1: *z}"},
+			input:      stringtest.LinesLF("<<: *x", "i: *w"),
+			want:       "1:5: $.<<.i.shared~: " + wrong,
+		},
+		// The path of the read through the alias at i does not lead to the
+		// alias in the anchor at j, which alone reaches the key.
+		"key below a collection key in an anchor of the document": {
+			decode:     pointLayers,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("j: &I {? {a: 1} : *x}", "i: *I", "k: {}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:19: "+wrong,
+				"1:19: "+wrong,
+			),
+		},
+		"keys below collection keys at two paths": {
+			decode:     pointLayers,
+			references: []string{z, "x: &x {*z : 1}"},
+			input:      stringtest.LinesLF("i: {? {a: 1} : *x}", "j: {? {a: 1} : *x}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:16: "+wrong,
+				"2:16: "+wrong,
+			),
+		},
+		// The path of each read in the anchor w passes the alias at i, and
+		// the anchor holds the token at several places.
+		"keys below collection keys of an anchor and of the document": {
+			decode: decodeAs[map[string]map[string]map[point]map[int]any](),
+			references: []string{
+				z,
+				"x: &x {*z : 1}",
+				"w: &w {q: {? {a: 1} : *x}, r: {? {a: 1} : *x}, s: {? {a: 1} : *x}}",
+			},
+			input: stringtest.LinesLF("i: *w", "j: {q: {? {a: 1} : *x}}"),
+			want: stringtest.JoinLF(
+				"4 problems",
+				"1:4: $.i.q: "+wrong,
+				"1:4: $.i.r: "+wrong,
+				"1:4: $.i.s: "+wrong,
+				"2:20: "+wrong,
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(stringtest.LinesLF(tc.references...))),
+			))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
 func TestDocument_Decode_UnmarshalerError_BlockScalarKey(t *testing.T) {
 	t.Parallel()
 
