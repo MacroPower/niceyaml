@@ -8287,6 +8287,50 @@ func TestUnmarshalUnexportedInlineAliasField(t *testing.T) {
 	}
 }
 
+func TestUnmarshalOmitEmptyInlineAliasField(t *testing.T) {
+	t.Parallel()
+
+	// The inline field reads only a "<<" key that names a single alias, so
+	// the other fields read a sequence or a written mapping. Go-yaml loses
+	// the content of both.
+	type merging struct {
+		Base map[string]any `yaml:",omitempty,inline,alias"`
+		Y    int            `yaml:"y"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		want  merging
+	}{
+		"single alias": {
+			input: "a: &k {y: 2}\nc: {<<: *k}\n",
+			want:  merging{Base: map[string]any{"y": uint64(2)}},
+		},
+		"sequence of aliases": {
+			input: "a: &k {y: 2}\nc: {<<: [*k]}\n",
+			want:  merging{Y: 2},
+		},
+		"written mapping": {
+			input: "c: {<<: {y: 2}}\n",
+			want:  merging{Y: 2},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct {
+				A map[string]any `yaml:"a"`
+				C merging        `yaml:"c"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got.C)
+		})
+	}
+}
+
 // errorAt returns the line and column where err lies: at the node of an
 // UnmarshalerError, or at the token of an error of the decoder.
 func errorAt(t *testing.T, err error) string {

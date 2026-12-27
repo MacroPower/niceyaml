@@ -13051,7 +13051,7 @@ func TestDocument_Decode_InlineAliasField_UnknownFields(t *testing.T) {
 	)
 
 	// OmitInline is mergeInline with the omitempty option. The struct then
-	// ignores each merge key beside the inline field.
+	// leaves out the entries of a merge key whose value is a single alias.
 	type omitInline[B any] struct {
 		B B `yaml:",omitempty,inline,alias"`
 	}
@@ -13213,6 +13213,93 @@ func TestDocument_Decode_InlineAliasField_UnknownFields(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 			require.NoError(t, warnings.Err())
+		})
+	}
+}
+
+func TestDocument_Decode_InlineAliasField_OmitEmpty(t *testing.T) {
+	t.Parallel()
+
+	type entries = map[string]any
+
+	type merging struct {
+		B entries `yaml:",omitempty,inline,alias"`
+		Y int     `yaml:"y"`
+	}
+
+	type target struct {
+		A entries `yaml:"A"`
+		J entries `yaml:"J"`
+		C merging `yaml:"C"`
+	}
+
+	tcs := map[string]struct {
+		input    string
+		want     target
+		problems []string
+	}{
+		// The inline field does not read a sequence or a written mapping,
+		// so the other fields read them.
+		"sequence of sources": {
+			input: "A: &k {x: 1}\nJ: &j {y: 2, w: 3}\nC: {<<: [*k, *j]}\n",
+			want: target{
+				A: entries{"x": uint64(1)},
+				J: entries{"y": uint64(2), "w": uint64(3)},
+				C: merging{Y: 2},
+			},
+			problems: []string{
+				`1:8: $.C.x~: unknown field "x"`,
+				`2:14: $.C.w~: unknown field "w"`,
+			},
+		},
+		"written mapping": {
+			input: "A: &k {x: 1}\nC:\n  <<: {y: 5}\n",
+			want: target{
+				A: entries{"x": uint64(1)},
+				C: merging{Y: 5},
+			},
+		},
+		// The inline field reads the anchor, so the field y does not.
+		"single alias": {
+			input: "A: &k {x: 1, y: 2}\nC: {<<: *k}\n",
+			want: target{
+				A: entries{"x": uint64(1), "y": uint64(2)},
+				C: merging{B: entries{"x": uint64(1), "y": uint64(2)}},
+			},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			source := niceyaml.NewSourceFromString(tc.input)
+
+			var got target
+
+			err := source.DecodeInto(t.Context(), &got, niceyaml.WithUnknownFields(niceyaml.UnknownFieldsIgnore))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+
+			got = target{}
+			err = source.DecodeInto(t.Context(), &got, niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject))
+
+			if tc.problems == nil {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+
+				return
+			}
+
+			require.ErrorIs(t, err, niceyaml.ErrUnknownField)
+
+			var problems []string
+
+			for problem := range niceyaml.NewErrorTree(err).Problems() {
+				problems = append(problems, problem.Err.Error())
+			}
+
+			assert.Equal(t, tc.problems, problems)
 		})
 	}
 }
@@ -28844,7 +28931,7 @@ type StrictBase struct {
 
 // strictAliased holds an inline field that reads the anchor a `<<` key
 // names. With the omitempty option beside it, the decoder leaves out the
-// entries the `<<` keys bring in.
+// entries of a `<<` key whose value is a single alias.
 type strictAliased struct {
 	*StrictBase `yaml:",omitempty,inline,alias"`
 
@@ -29249,9 +29336,9 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				`7:1: $.ppp~: unknown field "ppp"`,
 			),
 		},
-		// The decoder leaves out the entries the merge key brings in, so
-		// neither www nor the field under in reports.
-		"struct that ignores merge keys": {
+		// The inline field reads only a single alias, so the other fields
+		// read the written mapping.
+		"struct with an inline alias field that does not read the merge key": {
 			decode: decodeAs[struct {
 				Defs *StrictBase   `yaml:"defs"`
 				V    strictAliased `yaml:"v"`
@@ -29264,6 +29351,8 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				"  zzz: 3",
 			),
 			want: stringtest.JoinLF(
+				`2:13: $.v.in.qqq~: unknown field "qqq"`,
+				`2:22: $.v.www~: unknown field "www"`,
 				`4:3: $.v.yyy~: unknown field "yyy"`,
 				`5:3: $.v.zzz~: unknown field "zzz"`,
 			),
@@ -30155,83 +30244,6 @@ func TestDocument_Decode_UnknownFields_KeyKinds(t *testing.T) {
 			rows := rejectionRows(err)
 			assert.Contains(t, rows, `$.a.zzz~: unknown field "zzz"`)
 			assert.Equal(t, tc.want, strings.Contains(rows, `$.b.www~: unknown field "www"`), rows)
-		})
-	}
-}
-
-func TestDocument_Decode_UnknownFields_IgnoredMerges(t *testing.T) {
-	t.Parallel()
-
-	// Aliased holds a struct with an inline field tagged alias and
-	// omitempty, for which the decoder leaves out the entries a `<<` merge
-	// key brings in. Merged holds the same fields without that field, so
-	// the decoder reads those entries.
-	type aliased struct {
-		Defs *StrictBase   `yaml:"defs"`
-		V    strictAliased `yaml:"v"`
-	}
-
-	type merged struct {
-		V struct {
-			In strictInner `yaml:"in"`
-			B  int         `yaml:"b"`
-		} `yaml:"v"`
-		Defs *StrictBase `yaml:"defs"`
-	}
-
-	strict := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
-
-	tcs := map[string]struct {
-		merge string
-	}{
-		"inline mapping": {
-			merge: stringtest.LinesLF(
-				"v:",
-				"  <<: {in: {qqq: 1}, www: 1}",
-				"  b: 1",
-			),
-		},
-		"sequence of sources": {
-			merge: stringtest.LinesLF(
-				"v:",
-				"  <<: [{in: {qqq: 1}}, {www: 1}]",
-				"  b: 1",
-			),
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			decode := func(input string, v any) error {
-				return yamltest.FirstDocument(t, input).DecodeInto(t.Context(), v, strict)
-			}
-
-			// The decoder alone does not reject any key that the merge
-			// brings in for the struct that ignores merges.
-			err := decode(tc.merge, &aliased{})
-			require.NoError(t, err)
-
-			// With a key of its own that no field reads, the report lists
-			// that key and still none the merge brings in.
-			err = decode(tc.merge+"  yyy: 2\n", &aliased{})
-			require.ErrorIs(t, err, niceyaml.ErrDecode)
-
-			rows := rejectionRows(err)
-			assert.Contains(t, rows, `$.v.yyy~: unknown field "yyy"`)
-			assert.NotContains(t, rows, "qqq")
-			assert.NotContains(t, rows, "www")
-
-			// The decoder reads the same merge for the struct without the
-			// field, so the report lists the keys it brings in too.
-			err = decode(tc.merge+"  yyy: 2\n", &merged{})
-			require.ErrorIs(t, err, niceyaml.ErrDecode)
-
-			rows = rejectionRows(err)
-			assert.Contains(t, rows, `$.v.yyy~: unknown field "yyy"`)
-			assert.Contains(t, rows, `unknown field "qqq"`)
-			assert.Contains(t, rows, `unknown field "www"`)
 		})
 	}
 }
@@ -32345,9 +32357,10 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"6:11: $.replicas: expected integer, got string",
 			),
 		},
-		// The decoder leaves out what the merge key brings in for a struct
-		// that ignores merge keys, so b is no problem.
-		"struct that ignores merge keys": {
+		// The inline field reads only a single alias, so the other fields
+		// read the written mapping. The mapping holds the key in too, so the
+		// decoder does not read the value of that key in the written mapping.
+		"struct with an inline alias field that does not read the merge key": {
 			decode: decodeAs[struct {
 				Defs *StrictBase   `yaml:"defs"`
 				V    strictAliased `yaml:"v"`
@@ -32357,7 +32370,11 @@ func TestDocument_Decode_Problems(t *testing.T) {
 				"  <<: {b: bad, in: {a: worse}}",
 				"  in: {b: x}",
 			),
-			want: "3:11: $.v.in.b: expected integer, got string",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"2:11: $.v.b: expected integer, got string",
+				"3:11: $.v.in.b: expected integer, got string",
+			),
 		},
 		// A struct reads each mapping of a sequence of sources, so a field
 		// that a source sets is a problem beside a field of the mapping
@@ -34701,7 +34718,7 @@ type tierServer struct {
 
 // aliasedServer is a [tierServer] whose inline field reads the anchor a
 // `<<` key names. With the omitempty option beside it, the decoder leaves
-// out the entries the `<<` keys bring in.
+// out the entries of a `<<` key whose value is a single alias.
 type aliasedServer struct {
 	*StrictBase `yaml:",omitempty,inline,alias"`
 

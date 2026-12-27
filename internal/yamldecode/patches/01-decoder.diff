@@ -3750,22 +3750,26 @@
  }
  
  func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1331,7 +3810,7 @@
+@@ -1330,8 +3809,11 @@
+ 	if err != nil {
  		return err
  	}
- 	ignoreMergeKey := structFieldMap.hasMergeProperty()
+-	ignoreMergeKey := structFieldMap.hasMergeProperty()
 -	keyToNodeMap, err := d.keyToValueNodeMap(ctx, src, ignoreMergeKey)
++	// An inline alias field reads only a "<<" key that names a single alias,
++	// so the other fields read the content of any other "<<" key.
++	mergeAlias := d.getMergeAlias(src)
++	ignoreMergeKey := mergeAlias != nil && structFieldMap.hasMergeProperty()
 +	keyToNodeMap, valueCtxs, err := d.keyToValueNodeMap(ctx, src, ignoreMergeKey)
  	if err != nil {
  		return err
  	}
-@@ -1343,8 +3822,8 @@
+@@ -1343,8 +3825,7 @@
  		}
  	}
  
 -	aliasName := d.getMergeAliasName(src)
 -	var foundErr error
-+	mergeAlias := d.getMergeAlias(src)
 +	var found []error
  
  	for i := 0; i < structType.NumField(); i++ {
