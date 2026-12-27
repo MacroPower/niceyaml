@@ -1961,29 +1961,36 @@
 // when the anchor reaches the value on two or more paths, such as through
 // two aliases of one inner anchor.
 //
-// The decode finds that alias among the aliases of reference documents
-// that it reads. When it reads one, the error binds there. When it reads
-// several, the error binds at the alias whose anchor reaches the token.
-// When no alias reaches the token, the error binds without a position.
+// The decoder reports a rejected token once for each read, with the way
+// that it took to the token. Each error binds at the alias that led the
+// decoder to the token on that way. Another entry can take the path of the
+// read, such as a later entry of the same key or an entry that overrides a
+// merged one. The error does not bind at an alias in that other entry. When
+// a document allows duplicate keys and writes `i: *x` on two lines, a
+// rejected value in the anchor `x` thus gives an error at each of the two
+// aliases. Merged aliases can lead to the same node of a reference
+// document, such as when a `<<` merge key lists two aliases of one anchor.
+// The error then binds at the first of those aliases in the order of the
+// merges.
 //
-// Two or more aliases can reach the token, such as two aliases of one
-// anchor. The decoder reports the token once for each read, with the path
-// of that read, and each error binds at the alias that its path passes. A
-// later entry of the same key can take that path. The error then binds at
-// the alias whose own path and the path of the token below its anchor
-// spell the path of the read. When no alias does, the error binds without
-// a position.
+// No path spells a key that is a collection, such as `? {a: 1}`. The error
+// of a token inside such a key or in its value binds at the alias in the
+// same way.
 //
-// No path spells a key that is a collection, such as `? {a: 1}`. For a
-// token inside such a key or in its value, the error binds at the alias
-// that leads to the token on the way that the decoder read it. When merged
-// aliases lead to the same node of a reference document, such as when a
-// `<<` merge key lists two aliases of one anchor, the error binds at the
-// first of those aliases in the order of the merges.
+// The decoder does not report the whole way to a token inside a value that
+// it reads into an interface, or to a `<<` merge of a value that is not a
+// mapping. It does not report the way to a key that a map refuses either,
+// such as `? [1]` in a `map[any]int`. The decode then finds the alias among
+// the aliases of reference documents that it reads below the end of the
+// reported way. When it reads one there, the error binds at that alias.
+// When it reads several, the error binds at the alias whose anchor reaches
+// the token. When no alias reaches the token, the error binds without a
+// position.
 //
-// The decoder does not report the way to a token inside a value that it
-// reads into an interface, or to a `<<` merge of a value that is not a
-// mapping. When the token of such an error lies inside a collection key or
+// Two or more of those aliases can reach the token. The error then binds at
+// the first one whose own path and the path of the token below its anchor
+// spell the path that the decoder reported. When no alias does, the error
+// binds without a position. When the token lies inside a collection key or
 // in its value, the error can name another alias that reaches the token.
 //
 // The decoder returns the error of a value that decodes itself, such as a

@@ -38219,8 +38219,8 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 				"2:4: $.l.shared~: "+wrong,
 			),
 		},
-		// Both aliases have the path that the later entry takes, so the path
-		// of each read passes the alias of that entry.
+		// Both reads have the path that the later entry takes, and the nodes
+		// that the decoder read tell the aliases apart.
 		"two entries of one key": {
 			decode:     layers,
 			references: []string{"x: &x {a: 1}"},
@@ -38228,7 +38228,7 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 			input:      stringtest.LinesLF("i: *x", "i: *x"),
 			want: stringtest.JoinLF(
 				"2 problems",
-				"2:4: $.i.a~: "+wrong,
+				"1:4: $.i.a~: "+wrong,
 				"2:4: $.i.a~: "+wrong,
 			),
 		},
@@ -38357,6 +38357,141 @@ func TestDocument_Decode_Rejection_AliasKeyInReference(t *testing.T) {
 			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
 				tc.input,
 				append(tc.opts, niceyaml.WithReferences(references))...,
+			))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+func TestDocument_Decode_Rejection_ReferenceAliasAtSharedPath(t *testing.T) {
+	t.Parallel()
+
+	// Another entry takes the path of the rejected value, and it holds an
+	// alias whose anchor holds the token of the rejection too. The error
+	// binds at the alias that led the decoder to the value.
+	type value struct {
+		C string `yaml:"c"`
+		M int    `yaml:"m"`
+	}
+
+	const (
+		wrong = "expected integer, got string"
+		z     = "z: &z foo"
+		x     = "x: &x {i: {m: *z}}"
+		w     = "w: &w {c: *z}"
+	)
+
+	values := decodeAs[map[string]value]()
+	ints := decodeAs[map[string]int]()
+	layers := decodeAs[map[string]map[string]int]()
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		references []string
+		input      string
+		want       string
+	}{
+		"entry after the merge": {
+			decode:     values,
+			references: []string{z, x, w},
+			input:      stringtest.LinesLF("<<: *x", "i: *w"),
+			want:       "1:5: $.<<.i.m: " + wrong,
+		},
+		"entry before the merge": {
+			decode:     values,
+			references: []string{z, x, w},
+			input:      stringtest.LinesLF("i: *w", "<<: *x"),
+			want:       "2:5: $.<<.i.m: " + wrong,
+		},
+		"entry beside a merge of a sequence": {
+			decode:     values,
+			references: []string{z, x, w, "y: &y {i: {m: 1}}"},
+			input:      stringtest.LinesLF("<<: [*y, *x]", "i: *w"),
+			want:       "1:10: $.<<[1].i.m: " + wrong,
+		},
+		"entry beside a merge of a mapping of the document": {
+			decode:     values,
+			references: []string{z, w},
+			input:      stringtest.LinesLF("<<: {i: {m: *z}}", "i: *w"),
+			want:       "1:13: $.<<.i.m: " + wrong,
+		},
+		"entry below a named key": {
+			decode:     decodeAs[map[string]map[string]value](),
+			references: []string{z, x, w},
+			input:      stringtest.LinesLF("q:", "  <<: *x", "  i: *w"),
+			want:       "2:7: $.q.<<.i.m: " + wrong,
+		},
+		// No path that the document reads leads to the first alias, because
+		// the second merge key takes the path through `<<`.
+		"entries of two merge keys": {
+			decode:     values,
+			references: []string{z, x, w, "y: &y {i: {m: 1, c: *z}}"},
+			input:      stringtest.LinesLF("<<: *x", "<<: *y", "i: *w"),
+			want:       "1:5: $.i.m: " + wrong,
+		},
+		// The entry has the wrong type too, but the decoder stops at the errors
+		// of the merge before it reads the entry.
+		"rejected entry after the merge": {
+			decode:     layers,
+			references: []string{z, x},
+			input:      stringtest.LinesLF("<<: *x", "i: {m: *z}"),
+			want:       "1:5: $.<<.i.m: " + wrong,
+		},
+		"mappings at two entries of one key": {
+			decode:     layers,
+			references: []string{"x: &x {a: b}"},
+			input:      stringtest.LinesLF("i: *x", "i: *x"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:4: $.i.a: "+wrong,
+				"2:4: $.i.a: "+wrong,
+			),
+		},
+		"scalars at three entries of one key": {
+			decode:     ints,
+			references: []string{z},
+			input:      stringtest.LinesLF("i: *z", "i: *z", "i: *z"),
+			want: stringtest.JoinLF(
+				"3 problems",
+				"1:4: $.i: "+wrong,
+				"2:4: $.i: "+wrong,
+				"3:4: $.i: "+wrong,
+			),
+		},
+		"elements at two entries of one key": {
+			decode:     decodeAs[map[string][]int](),
+			references: []string{z},
+			input:      stringtest.LinesLF("i: [*z, *z]", "i: [*z]"),
+			want: stringtest.JoinLF(
+				"3 problems",
+				"1:5: $.i[0]: "+wrong,
+				"1:9: $.i[1]: "+wrong,
+				"2:5: $.i[0]: "+wrong,
+			),
+		},
+		"entry of one key in a mapping of the document": {
+			decode:     layers,
+			references: []string{z},
+			input:      stringtest.LinesLF("i: {a: *z, a: *z}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:8: $.i.a: "+wrong,
+				"1:15: $.i.a: "+wrong,
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithAllowDuplicateKeys(true),
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(stringtest.LinesLF(tc.references...))),
 			))
 
 			err := tc.decode(t.Context(), doc)
@@ -38781,6 +38916,15 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			references: []string{"c: &c {? [1] : 2}"},
 			input:      stringtest.LinesLF("i: {? {a: 1} : {<<: *c, x: *c}}"),
 			want:       "cannot use a key of type []interface {} in a map of type map[interface {}]int",
+		},
+		// Both aliases in the value reach the rejected key. The path of the read
+		// ends at the mapping that holds both aliases, and only the path through
+		// the merge key spells it.
+		"key that a merge and an entry of a named key lead to": {
+			decode:     decodeAs[map[string]map[any]int](),
+			references: []string{"c: &c {? [1] : 2}"},
+			input:      stringtest.LinesLF("i: {<<: *c, x: *c}"),
+			want:       "1:9: $.i.<<: cannot use a key of type []interface {} in a map of type map[interface {}]int",
 		},
 		// The error is at the key that the struct does not declare.
 		"unknown fields below two collection keys": {
