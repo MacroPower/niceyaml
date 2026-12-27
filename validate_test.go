@@ -2006,6 +2006,75 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				targets: []any{new(map[ast.NullNode]item), new(map[*ast.NullNode]item)},
 				want:    "2:11: $.'~'.price: negative price",
 			},
+			// An alias that takes the whole mapping from a reference
+			// document gives each key the text that a merge gives it.
+			"int key of a mapping in a reference document": {
+				input:      "m: *z\n",
+				references: "k: &z {0x10: {price: -1}}\n",
+				targets:    []any{new(merged)},
+				want:       "1:4: $.m.0x10.price: negative price",
+			},
+			"tagged alias of a mapping in a reference document": {
+				input:      "m: !t *z\n",
+				references: "k: &z {0x10: {price: -1}}\n",
+				targets:    []any{new(merged)},
+				want:       "1:7: $.m.0x10.price: negative price",
+			},
+			"alias of an alias of a mapping in a reference document": {
+				input:      stringtest.LinesLF("base: &y !t *z", "m: *y"),
+				references: stringtest.LinesLF("i: &i {0x10: {price: -1}}", "k: &z !t *i"),
+				targets:    []any{new(merged)},
+				want:       "1:13: $.m.0x10.price: negative price",
+			},
+			"alias of a mapping in a reference document at the root": {
+				input:      "*z\n",
+				references: "k: &z {0x10: {price: -1}}\n",
+				targets:    []any{new(map[int]item)},
+				want:       "1:1: $.0x10.price: negative price",
+			},
+			"alias key of a mapping in a reference document": {
+				input:      "m: *z\n",
+				references: stringtest.LinesLF("q: &q 0x10", "k: &z {*q : {price: -1}}"),
+				targets:    []any{new(merged)},
+				want:       "1:4: $.m.0x10.price: negative price",
+			},
+			"merged key of a mapping in a reference document": {
+				input:      "m: *z\n",
+				references: stringtest.LinesLF("b: &b {0x10: {price: -1}}", "k: &z {<<: *b}"),
+				targets:    []any{new(merged)},
+				want:       "1:4: $.m.0x10.price: negative price",
+			},
+			"anchored key of a node type in a reference document": {
+				input:      "m: *z\n",
+				references: "k: &z {&a 5: {price: -1}}\n",
+				targets: []any{new(struct {
+					M map[ast.AnchorNode]item `yaml:"m"`
+				}), new(struct {
+					M map[*ast.AnchorNode]item `yaml:"m"`
+				}), new(struct {
+					M map[ast.Node]item `yaml:"m"`
+				})},
+				want: "1:4: $.m.5.price: negative price",
+			},
+			"tagged null key of a node type in a reference document": {
+				input:      "m: *z\n",
+				references: "k: &z {!!null ~: {price: -1}}\n",
+				targets: []any{new(struct {
+					M map[*ast.TagNode]item `yaml:"m"`
+				}), new(struct {
+					M map[*ast.NullNode]item `yaml:"m"`
+				})},
+				want: "1:4: $.m.'~'.price: negative price",
+			},
+			// The document holds a sequence for the map, so no key of the
+			// document spells a key of the map.
+			"map that decodes itself from a sequence": {
+				input: "m: [{0x10: {price: -1}}]\n",
+				targets: []any{new(struct {
+					M firstByID `yaml:"m"`
+				})},
+				want: "1:1: $.m.16.price: negative price",
+			},
 			// A key type that decodes itself reads the null through its
 			// unmarshaler, as it does in the decode.
 			"null into a key type that reads itself": {
@@ -2668,6 +2737,47 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 		// The decode reads each key of the outer map, and the walk reads
 		// each one again to spell it.
 		assert.Equal(t, 100, keys)
+	})
+
+	t.Run("the walk decodes the keys of an aliased mapping once", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			input      string
+			references string
+		}{
+			"anchor in the document": {
+				input: "- &z {a: {price: 1}, b: {price: 1}}\n- *z\n- !t *z\n",
+			},
+			"anchor in a reference document": {
+				input:      "- *z\n- *z\n- !t *z\n",
+				references: "k: &z {a: {price: 1}, b: {price: 1}}\n",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				dd := yamltest.FirstDocument(t, tc.input, yamltest.References(tc.references))
+
+				keys := 0
+				count := countStrings(&keys)
+
+				_, err := dd.Decode[[]map[string]item](t.Context(), count, niceyaml.WithSelfValidation(false))
+				require.NoError(t, err)
+
+				want := keys + 2
+				keys = 0
+
+				_, err = dd.Decode[[]map[string]item](t.Context(), count)
+				require.NoError(t, err)
+
+				// The walk reads the two keys of the mapping again to spell
+				// them, however many aliases name the mapping.
+				assert.Equal(t, want, keys)
+			})
+		}
 	})
 
 	t.Run("a key decodes with the context of the decode", func(t *testing.T) {
@@ -4450,7 +4560,7 @@ func TestNode_SelfValidate_MatchesDecode(t *testing.T) {
 			value:  func() any { return new(nested) },
 			input:  "by_id: *ids\n",
 			source: []niceyaml.SourceOption{yamltest.References("ids: &ids {0x10: {price: -3}}\n")},
-			err:    "1:8: $.by_id.16.price: negative price",
+			err:    "1:8: $.by_id.0x10.price: negative price",
 		},
 		// A merge brings in the key of the reference document by its text,
 		// and the error binds at the merge alias.
@@ -6389,6 +6499,22 @@ func (m *serversByHost) UnmarshalYAML(unmarshal func(any) error) error {
 	for _, s := range raw {
 		(*m)[s.Host] = s
 	}
+
+	return nil
+}
+
+// firstByID decodes the first map of a sequence of maps.
+type firstByID map[int]item
+
+func (m *firstByID) UnmarshalYAML(unmarshal func(any) error) error {
+	var raw []map[int]item
+
+	err := unmarshal(&raw)
+	if err != nil {
+		return err
+	}
+
+	*m = raw[0]
 
 	return nil
 }

@@ -2,7 +2,6 @@ package niceyaml
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -1019,22 +1018,26 @@ func (w *selfWalker) anchorKeysOf(anchor *ast.MappingNode) map[string]bool {
 
 // mappingOf returns the mapping that node holds, or nil when node does not
 // hold one. It reads through each anchor, tag, and alias, also into a
-// reference document, where [selfWalker.valueNode] stops.
+// reference document.
 func (w *selfWalker) mappingOf(node ast.Node) *ast.MappingNode {
 	if astnode.IsNil(node) {
 		return nil
 	}
 
 	// The resolver follows an alias into a reference document only for the
-	// value of a merge key.
-	merge := ast.MappingValue(nil, ast.MergeKey(nil), node)
+	// value of a merge key. A merge key also reads each mapping of a
+	// sequence, but not of a sequence inside that sequence. So node is the
+	// one element of a sequence here, and a sequence at node does not give
+	// a mapping.
+	sources := &ast.SequenceNode{BaseNode: &ast.BaseNode{}, Values: []ast.Node{node}}
+	merge := ast.MappingValue(nil, ast.MergeKey(nil), sources)
 
-	sources, err := w.pathResolver().MergeSourcesWithReferences(ast.Mapping(nil, false, merge))
-	if err != nil || len(sources) != 1 {
+	mappings, err := w.pathResolver().MergeSourcesWithReferences(ast.Mapping(nil, false, merge))
+	if err != nil || len(mappings) != 1 {
 		return nil
 	}
 
-	return sources[0]
+	return mappings[0]
 }
 
 // walkEntries walks entries, which share the place at. It sorts the errors
@@ -1634,8 +1637,8 @@ func (w *selfWalker) nodeOf(s *step) ast.Node {
 //
 //nolint:unused // The fields tell the keys of the walker's map apart.
 type keyTextsID struct {
-	node ast.Node
-	typ  reflect.Type
+	mapping *ast.MappingNode
+	typ     reflect.Type
 }
 
 // keyNames maps each key of the mapping at node, by the value it decodes
@@ -1645,11 +1648,17 @@ type keyTextsID struct {
 // caller shares the result, so a caller must not change it.
 //
 // The map omits a key that is a sequence or a mapping, because a path
-// cannot hold text for it. The map is empty when node is an alias that
-// takes its mapping from a reference document, where [selfWalker.valueNode]
-// stops.
+// cannot hold text for it. The map is empty when node does not hold a
+// mapping, as [selfWalker.mappingOf] reads it.
 func (w *selfWalker) keyNames(node ast.Node, t reflect.Type) map[any]string {
-	id := keyTextsID{node: node, typ: t}
+	mapping := w.mappingOf(node)
+	if mapping == nil {
+		return nil
+	}
+
+	// Each alias of one mapping shares the names, also when the mapping is
+	// in a reference document.
+	id := keyTextsID{mapping: mapping, typ: t}
 	if names, ok := w.keyTexts[id]; ok {
 		return names
 	}
@@ -1661,11 +1670,6 @@ func (w *selfWalker) keyNames(node ast.Node, t reflect.Type) map[any]string {
 	}
 
 	w.keyTexts[id] = names
-
-	mapping, ok := astnode.Content(w.valueNode(node)).(*ast.MappingNode)
-	if !ok {
-		return names
-	}
 
 	// Members yields first the entry of each key whose value the decode
 	// keeps, as the merge spec orders the keys of a mapping and of its
@@ -1746,67 +1750,6 @@ func (w *selfWalker) decodeKey(entry *ast.MappingValueNode, t reflect.Type) (ref
 	}
 
 	return keys.Key(), true
-}
-
-// valueNode returns the node that node decodes from, past each `?` and
-// anchor and through each alias. Each tag stays around it.
-//
-// At an alias of an anchor in a reference document, valueNode stops and
-// returns that alias inside its tags. The [paths.Resolver] does not hold
-// the content of that anchor. The decoder of [selfWalker.keyDecoder]
-// resolves the alias through [document.resolveAlias], as the decode does.
-func (w *selfWalker) valueNode(node ast.Node) ast.Node {
-	var (
-		tags     []*ast.TagNode
-		followed = map[*ast.AliasNode]bool{}
-	)
-
-	for !astnode.IsNil(node) {
-		switch n := node.(type) {
-		case *ast.MappingKeyNode:
-			node = n.Value
-		case *ast.AnchorNode:
-			node = n.Value
-		case *ast.TagNode:
-			tags = append(tags, n)
-			node = n.Value
-
-		case *ast.AliasNode:
-			if followed[n] {
-				return nil
-			}
-
-			followed[n] = true
-
-			content, err := w.pathResolver().Deref(n)
-			if errors.Is(err, paths.ErrReferenceAlias) {
-				return wrapTags(n, tags)
-			}
-
-			if err != nil {
-				return nil
-			}
-
-			node = content
-
-		default:
-			return wrapTags(node, tags)
-		}
-	}
-
-	return nil
-}
-
-// wrapTags returns node inside a copy of each of tags, the first of tags
-// outermost.
-func wrapTags(node ast.Node, tags []*ast.TagNode) ast.Node {
-	for _, tag := range slices.Backward(tags) {
-		tagged := *tag
-		tagged.Value = node
-		node = &tagged
-	}
-
-	return node
 }
 
 // SelfValidator is a type that validates itself after a decode.
