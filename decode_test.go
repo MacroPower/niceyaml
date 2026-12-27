@@ -17865,6 +17865,52 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "|2-\n   x\n  y\n",
 			want:  " x\ny",
 		},
+		"root literal scalar with an indentation indicator before a comment": {
+			// Go-yaml refuses a comment line left of the indent that the
+			// indicator sets when no content line comes before it.
+			input: "|2\n# d\n",
+			want:  "",
+		},
+		"root literal scalar with an indentation indicator before an empty line and a comment": {
+			input: "|2\n\n# d\n",
+			want:  "",
+		},
+		"root literal scalar with an indentation indicator before an indented comment": {
+			input: "|2\n\n # d\n",
+			want:  "",
+		},
+		"root folded scalar with an indentation indicator before a comment": {
+			input: ">1\n\n# d\n",
+			want:  "",
+		},
+		"root literal scalar with an indentation indicator after a marker before a comment": {
+			input: "--- |2\n\n# d\n",
+			want:  "",
+		},
+		"root literal scalar with an indentation indicator and a line of spaces before a comment": {
+			input: "|2\n   \n# d\n",
+			want:  " \n",
+		},
+		"root literal scalar with an indentation indicator and keep chomping before a comment": {
+			input: "|2+\n\n# d\n",
+			want:  "\n",
+		},
+		"root literal scalar with an indentation indicator before a hash at the indent": {
+			input: "|2\n\n  # d\n",
+			want:  "\n# d\n",
+		},
+		"literal scalar with an indentation indicator before a comment right of its key": {
+			input: "a: |2\n\n # d\nb: 1\n",
+			want:  map[string]any{"a": "", "b": uint64(1)},
+		},
+		"literal scalar with an indentation indicator before a comment right of its nested key": {
+			input: "a:\n  b: |2\n     \n   # d\n  c: 1\n",
+			want:  map[string]any{"a": map[string]any{"b": " \n", "c": uint64(1)}},
+		},
+		"literal scalar with an indentation indicator before a comment right of its dash": {
+			input: "- |2\n # d\n- b\n",
+			want:  []any{"", "b"},
+		},
 		"literal scalar with an indentation indicator under a tagged empty key": {
 			// The ":" of a tagged empty key sets the indent at the column
 			// of the tag, so the indentation indicator counts from column
@@ -19837,6 +19883,14 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			// The indicator counts from the column of [a].
 			input: "? [a]: |2\n   x\n: c\n",
 			err:   "2:4: invalid number of indent is specified in the multi-line header",
+		},
+		"text left of the indentation indicator of a root scalar": {
+			input: "|2\n\n x\n",
+			err:   "3:2: invalid number of indent is specified in the multi-line header",
+		},
+		"text after a comment that ends a root scalar with an indentation indicator": {
+			input: "|2\n# d\n  x\n",
+			err:   "3:3: value is not allowed in this context",
 		},
 		"scalar at the column of a compact mapping in an explicit key": {
 			input: "? [a]: b\n  c\n: d\n",
@@ -40996,6 +41050,51 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
 			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeComment(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The text of a block scalar without content keeps the comment line
+	// that ends the scalar in the document. The scalar is the root node of
+	// the text, and niceyaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment in column 1": {
+			input: "v: >1\n\n# d\n",
+			want:  ">1\n\n# d\n",
+		},
+		"comment right of the key": {
+			input: "v: |2\n # d\nw: 1\n",
+			want:  "|2\n # d\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
 		})
 	}
 }

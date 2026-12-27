@@ -6818,6 +6818,61 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.InvalidType, " x"},
 			},
 		},
+		"comment after a root scalar with an indentation indicator without text": {
+			// Go-yaml refuses a comment line left of the indent that the
+			// indicator sets when no content line comes before it.
+			input: "|2\n\n# d\n",
+			want: []tok{
+				{token.LiteralType, "|2\n"},
+				{token.StringType, ""},
+				{token.CommentType, "\n# d\n"},
+			},
+		},
+		"comment that ends the input after a root scalar with an indentation indicator without text": {
+			input: "|2\n#",
+			want: []tok{
+				{token.LiteralType, "|2\n"},
+				{token.StringType, ""},
+				{token.CommentType, "#"},
+			},
+		},
+		"comment after a root scalar with an indentation indicator and a line of spaces": {
+			input: "|2\n   \n# d\n",
+			want: []tok{
+				{token.LiteralType, "|2\n"},
+				{token.StringType, "   \n"},
+				{token.CommentType, "# d\n"},
+			},
+		},
+		"comment right of the key of a scalar with an indentation indicator without text": {
+			input: "a: |2\n\n # d\nb: 1\n",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.LiteralType, " |2\n"},
+				{token.StringType, ""},
+				{token.CommentType, "\n # d\n"},
+				{token.StringType, "b"},
+				{token.MappingValueType, ":"},
+				{token.IntegerType, " 1\n"},
+			},
+		},
+		"hash at the indent of a root scalar with an indentation indicator": {
+			// Control: a "#" at the indent is text.
+			input: "|2\n  # d\n",
+			want: []tok{
+				{token.LiteralType, "|2\n"},
+				{token.StringType, "  # d\n"},
+			},
+		},
+		"text left of the indent of a root scalar with an indentation indicator": {
+			// Control: only a comment can stand left of the indent.
+			input: "|2\n\n x\n",
+			want: []tok{
+				{token.LiteralType, "|2\n"},
+				{token.InvalidType, "\n x\n"},
+			},
+		},
 		"colon after the blank line of an explicit key without text": {
 			// Go-yaml reads the blank line as a second key "\n".
 			input: "? |\n\n: 1\n",

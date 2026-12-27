@@ -1334,6 +1334,18 @@ func (s *Scanner) scanMultiLine(ctx *Context, c rune) error {
 	return nil
 }
 
+// commentEndsMultiLine reports whether c, the first text of its line, is
+// the "#" of a comment line that ends a block scalar. YAML reads a "#"
+// left of the indent of the scalar as a comment, and one at the indent or
+// right of it as text. A header without an indentation indicator does not
+// set the indent before the first content line, so the method reports false
+// there. The indent state then ends the scalar at a "#" at or left of the
+// last delimiter, and any other "#" is text. niceyaml: upstream does not
+// have this method.
+func (s *Scanner) commentEndsMultiLine(ctx *Context, c rune) bool {
+	return c == '#' && s.column < ctx.getMultiLineState().firstLineIndentColumn
+}
+
 // tabInIndent reports whether c is a tab that opens a line of a multi-line
 // scalar inside the indent of that scalar. Such a tab stands where YAML
 // expects an indentation space. niceyaml: upstream does not have this
@@ -3325,6 +3337,17 @@ func (s *Scanner) scan(ctx *Context) error {
 			return s.scanFlowIndent(ctx, c)
 		}
 		if ctx.isMultiLine() {
+			// niceyaml: a comment line left of the indent that an
+			// indentation indicator sets ends a block scalar without
+			// content, as it ends one with content. Only a content line
+			// moves the last delimiter to the indent, so the indent state
+			// is not down at a comment right of the last delimiter.
+			// Upstream refuses such a comment line, as in "|2\n\n# d\n"
+			// and "a: |2\n # d\n".
+			comment := lineStart && s.commentEndsMultiLine(ctx, c)
+			if comment {
+				s.addBufferedTokenIfExists(ctx)
+			}
 			// niceyaml: a "---" or "..." at the start of a line ends a block
 			// scalar, also on the first line of its text. The header holds
 			// the line break before that line, so the marker check of the
@@ -3333,7 +3356,7 @@ func (s *Scanner) scan(ctx *Context) error {
 			// scalar either. Upstream reads a "|" header on a "---" line and
 			// the lines "---" and "c" after it as one document with the
 			// text "---\nc".
-			if s.isChangedToIndentStateDown() || (lineStart && s.atDocumentMarker(ctx)) {
+			if comment || s.isChangedToIndentStateDown() || (lineStart && s.atDocumentMarker(ctx)) {
 				if tk := ctx.lastToken(); tk != nil {
 					// If literal/folded content is empty, no string token is added.
 					// Therefore, add an empty string token.
