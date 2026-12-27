@@ -29,8 +29,8 @@ type entryKey struct {
 
 // newEntryKey returns the entryKey of key. It looks through the "?", the tags,
 // and the anchors of key. A quoted key and a plain key with one value get the
-// same entryKey, as "1", 1, and 0x1 do. The tag "!!str" reads a scalar by its
-// text, so "!!str 0x1" gets the entryKey of "0x1" in quotes.
+// same entryKey, as "1", 1, and 0x1 do. The tags "!!str" and "!!binary" read
+// a scalar by its text, so "!!str 0x1" gets the entryKey of "0x1" in quotes.
 func newEntryKey(key ast.Node) entryKey {
 	switch n := key.(type) {
 	case *ast.MappingKeyNode:
@@ -40,7 +40,7 @@ func newEntryKey(key ast.Node) entryKey {
 		return newEntryKey(n.Value)
 
 	case *ast.TagNode:
-		if yamlscan.NodeTag(n) == token.StringTag {
+		if name := yamlscan.NodeTag(n); name == token.StringTag || name == token.BinaryTag {
 			switch content := astnode.Content(n.Value).(type) {
 			case *ast.NullNode, *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
 				// The text of a null that the YAML does not write is empty.

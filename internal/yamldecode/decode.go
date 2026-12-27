@@ -440,7 +440,7 @@ func (d *Decoder) mapEntries(ctx context.Context, node ast.Node, isMerge bool) (
 		}
 		switch n := node.(type) {
 		case *ast.TagNode:
-			if stringOverWrittenNull(n) {
+			if textOverWrittenNull(n) {
 				return nil, errors.ErrUnexpectedNodeType(ast.StringType, ast.MappingType, n.Value.GetToken())
 			}
 			return d.mapEntries(ctx, n.Value, isMerge)
@@ -2082,22 +2082,29 @@ func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node
 		if err != nil {
 			return nil, err
 		}
-		// niceyaml: a null, such as the empty content of "a: !!binary",
-		// reads as empty bytes, the value of the empty base64 text. The
-		// parser gives the tag an empty string in a flow collection, so
-		// "{a: !!binary }" reads the same.
-		if v == nil {
-			return []byte{}, nil
+		if src, ok := d.collectionType(ctx, n.Value); ok {
+			return nil, errors.ErrTypeMismatch(reflect.TypeOf([]byte(nil)), src, taggedToken(n))
 		}
-		str, ok := v.(string)
-		if !ok {
-			return nil, errors.ErrSyntax(
-				fmt.Sprintf("cannot convert %q to string", fmt.Sprint(v)),
-				taggedToken(n),
-			)
+		// niceyaml: the tag reads a plain scalar by its text, whatever
+		// type that text spells, so "null" and "1234" are base64 text.
+		// It reads an alias of a number or a boolean by its text too,
+		// unless a tag on the way converts the scalar, as "!!int" does. It
+		// then reads the string of the converted value. A null that the
+		// document does not write, as in "a: !!binary", and an alias of a
+		// null read as empty bytes, the value of the empty base64 text.
+		// The parser gives the tag an empty string in a flow collection,
+		// so "{a: !!binary }" reads the same.
+		text, ok := writtenText(n.Value)
+		if !ok && v != nil {
+			if end := d.endOf(n.Value); !end.converted {
+				text, ok = writtenText(end.node)
+			}
+			if !ok {
+				text = fmt.Sprint(v)
+			}
 		}
 		// The message leaves the text out, because it can hold a secret.
-		b, err := format.DecodeBase64(str)
+		b, err := format.DecodeBase64(text)
 		if err != nil {
 			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
 		}
@@ -2205,7 +2212,7 @@ func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
 		}
 		return d.getMapNode(node, isMerge)
 	case *ast.TagNode:
-		if stringOverWrittenNull(n) {
+		if textOverWrittenNull(n) {
 			return nil, errors.ErrUnexpectedNodeType(ast.StringType, ast.MappingType, n.Value.GetToken())
 		}
 		return d.getMapNode(n.Value, isMerge)
@@ -2247,7 +2254,7 @@ func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
 		return d.getArrayNode(node)
 	}
 	if tag, ok := node.(*ast.TagNode); ok {
-		if stringOverWrittenNull(tag) {
+		if textOverWrittenNull(tag) {
 			return nil, errors.ErrUnexpectedNodeType(ast.StringType, ast.SequenceType, tag.Value.GetToken())
 		}
 		return d.getArrayNode(tag.Value)
@@ -3767,18 +3774,19 @@ func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast
 // pointer to one. So a tag that reads a null as another value, such as
 // "!!str", gives that value there. Maps, structs, slices, and arrays, and
 // pointers to them, read a tagged null as null. They read a tagged alias
-// that reads as null the same way. A "!!str" tag over a written null, as
-// stringOverWrittenNull reports it, is the exception: every target reads
-// that node as the text of the null, so it is no null. A "!!null" tag
-// reads every scalar as null, so it also makes a null of a scalar with
-// text, such as "!!null x", and no tag after it on the way applies. A
-// go-yaml node type, as isNodeType reports it, or a pointer to one, takes
-// the node of such a scalar instead. A type that decodes itself, as
-// decodesItself reports it, or a pointer to one, reads the text of a null
-// under an anchor or a tag. A value of the [ast.Node] interface holds the
-// tag of a tagged null, and a pointer to one points to an interface that
-// holds it. So neither one takes a tagged null as a null. An alias inside
-// the anchor that it names does not count, because readsOpenAlias reads it.
+// that reads as null the same way. A "!!str" or "!!binary" tag over a
+// written null, as textOverWrittenNull reports it, is the exception: every
+// target reads that node by the text of the null, so it is no null. A
+// "!!null" tag reads every scalar as null, so it also makes a null of a
+// scalar with text, such as "!!null x", and no tag after it on the way
+// applies. A go-yaml node type, as isNodeType reports it, or a pointer to
+// one, takes the node of such a scalar instead. A type that decodes
+// itself, as decodesItself reports it, or a pointer to one, reads the text
+// of a null under an anchor or a tag. A value of the [ast.Node] interface
+// holds the tag of a tagged null, and a pointer to one points to an
+// interface that holds it. So neither one takes a tagged null as a null.
+// An alias inside the anchor that it names does not count, because
+// readsOpenAlias reads it.
 func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
 	var (
 		read    map[string]struct{}
@@ -3826,7 +3834,7 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 		case *ast.MappingKeyNode:
 			node = n.Value
 		case *ast.TagNode:
-			if stringOverWrittenNull(n) {
+			if textOverWrittenNull(n) {
 				return scalar()
 			}
 			tagged = true
@@ -3973,10 +3981,11 @@ func (d *Decoder) aliased(node ast.Node) ast.Node {
 // writtenText returns the text of a number, a boolean, or a written null
 // under the anchors of node, as the document writes it. The parser types a
 // plain scalar by its text before the decoder reads its tag. So a "!!str"
-// tag reads such a scalar by this text, such as "0x1" or "~", and not by
-// its value, such as 1 or nil. The null that the parser puts where the
-// document writes no value has no text, so writtenText reports false for
-// it. YAML refuses a tag on an alias, so writtenText does not follow one.
+// or a "!!binary" tag reads such a scalar by this text, such as "0x1" or
+// "~", and not by its value, such as 1 or nil. The null that the parser
+// puts where the document writes no value has no text, so writtenText
+// reports false for it. YAML refuses a tag on an alias, so writtenText
+// does not follow one.
 func writtenText(node ast.Node) (string, bool) {
 	for {
 		switch n := node.(type) {
@@ -4008,16 +4017,19 @@ func writtenNull(node *ast.NullNode) bool {
 	return node.Token != nil && node.Token.Type != token.ImplicitNullType
 }
 
-// stringOverWrittenNull reports whether tag is the "!!str" tag of the
-// YAML core schema over a written null, under the anchors of the value of
-// tag. Such a tag reads the null by its text, as writtenText returns it.
-// So every target reads that node as a string, and a mapping, a sequence,
-// or a struct refuses it as it refuses "!!str ''".
-func stringOverWrittenNull(tag *ast.TagNode) bool {
+// textOverWrittenNull reports whether tag is the "!!str" or the
+// "!!binary" tag of the YAML core schema over a written null, under the
+// anchors of the value of tag. Such a tag reads the null by its text, as
+// writtenText returns it. So every target reads that node as a scalar with
+// text, and a mapping, a sequence, or a struct refuses it as it refuses
+// "!!str ''" or "!!binary ''".
+func textOverWrittenNull(tag *ast.TagNode) bool {
 	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return false
 	}
-	if yamlscan.NodeTag(tag) != token.StringTag {
+	switch yamlscan.NodeTag(tag) {
+	case token.StringTag, token.BinaryTag:
+	default:
 		return false
 	}
 	node := tag.Value
@@ -4039,10 +4051,11 @@ func stringOverWrittenNull(tag *ast.TagNode) bool {
 // node of its anchor. It reports false at an alias of an anchor that the
 // decoder does not hold, and at an alias that the walk has followed already.
 // It also reports false at an alias of an anchor that ctx has entered,
-// because the decoder reads that alias as null. YAML defines "!!str" and
-// "!!null" as scalar tags, so the decoder refuses a collection under either
-// tag. The walk looks at the nodes and not at the decoded value, so "!!str"
-// still reads the bytes of a "!!binary" scalar.
+// because the decoder reads that alias as null. YAML defines "!!str",
+// "!!binary", and "!!null" as scalar tags, so the decoder refuses a
+// collection under each of them. The walk looks at the nodes and not at
+// the decoded value, so "!!str" still reads the bytes of a "!!binary"
+// scalar.
 func (d *Decoder) collectionType(ctx context.Context, node ast.Node) (reflect.Type, bool) {
 	var typ reflect.Type
 	switch d.endOf(node).node.(type) {
@@ -4096,9 +4109,9 @@ type nodeEnd struct {
 }
 
 // endOf follows node through its tags, its anchors, and its aliases to the
-// first other node. It ends at a "!!str" tag over a written null, as
-// stringOverWrittenNull reports it, because every target reads that tag as
-// the text of the null.
+// first other node. It ends at a "!!str" or "!!binary" tag over a written
+// null, as textOverWrittenNull reports it, because every target reads that
+// tag by the text of the null.
 //
 // niceyaml: under ResolveAlias, the node that an alias reads does not
 // depend on the place of the alias. So the walk from that node always
@@ -4132,7 +4145,7 @@ walk:
 		p := &parts[len(parts)-1]
 		switch n := node.(type) {
 		case *ast.TagNode:
-			if stringOverWrittenNull(n) {
+			if textOverWrittenNull(n) {
 				end.node = n
 				break walk
 			}

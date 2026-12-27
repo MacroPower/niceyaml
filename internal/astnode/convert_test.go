@@ -76,12 +76,12 @@ func TestConvertsCollection(t *testing.T) {
 	}
 }
 
-func TestStringTagValue(t *testing.T) {
+func TestWrittenNullValue(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
 		input string
-		// The text of the value that StringTagValue returns for $.m, or ""
+		// The text of the value that WrittenNullValue returns for $.m, or ""
 		// when it reports false.
 		want string
 		ok   bool
@@ -90,6 +90,8 @@ func TestStringTagValue(t *testing.T) {
 		"null word":                  {input: "m: !!str Null\n", want: "Null", ok: true},
 		"anchor below the tag":       {input: "m: !!str &a null\n", want: "&a null", ok: true},
 		"verbatim tag":               {input: "m: !<tag:yaml.org,2002:str> ~\n", want: "~", ok: true},
+		"binary tag":                 {input: "m: !!binary NULL\n", want: "NULL", ok: true},
+		"binary tag without a value": {input: "m: !!binary\n"},
 		"tag without a value":        {input: "m: !!str\n"},
 		"string under the tag":       {input: "m: !!str x\n"},
 		"written null under null":    {input: "m: !!null ~\n"},
@@ -110,7 +112,7 @@ func TestStringTagValue(t *testing.T) {
 
 			before := tag.Value
 
-			got, ok := astnode.StringTagValue(tag)
+			got, ok := astnode.WrittenNullValue(tag)
 			assert.Equal(t, tc.ok, ok)
 			assert.Same(t, before, tag.Value)
 

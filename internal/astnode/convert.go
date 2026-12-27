@@ -70,29 +70,32 @@ func probeTag(tag *ast.TagNode) (any, bool) {
 	return v, err == nil
 }
 
-// StringTagValue returns a copy of the value of tag in which a written
+// WrittenNullValue returns a copy of the value of tag in which a written
 // null becomes a string node of its text. It reports false, and returns
-// nil, unless tag is the "!!str" tag of the YAML core schema over a
-// written null, also under anchors below the tag. A decode reads such a
-// null by its text, so "!!str ~" reads "~". The go-yaml printer writes
-// every null node as "null", which reads back as "null", but it writes the
-// string node by its text. The string node keeps the token of the null.
-// The copy does not share a node that it changes with tag, so tag stays as
-// it was. The null that the parser puts where the text does not write a
-// value, as in "!!str" alone, is not a written null.
-func StringTagValue(tag *ast.TagNode) (ast.Node, bool) {
+// nil, unless tag is the "!!str" or the "!!binary" tag of the YAML core
+// schema over a written null, also under anchors below the tag. A decode
+// reads such a null by its text, so "!!str ~" reads "~", and "!!binary
+// NULL" reads the bytes that "NULL" spells in base64. The go-yaml printer
+// writes every null node as "null", which reads back as "null", but it
+// writes the string node by its text. The string node keeps the token of
+// the null. The copy does not share a node that it changes with tag, so
+// tag stays as it was. The null that the parser puts where the text does
+// not write a value, as in "!!str" alone, is not a written null.
+func WrittenNullValue(tag *ast.TagNode) (ast.Node, bool) {
 	if tag == nil || tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return nil, false
 	}
 
-	if yamlscan.NodeTag(tag) != token.StringTag {
+	switch yamlscan.NodeTag(tag) {
+	case token.StringTag, token.BinaryTag:
+	default:
 		return nil, false
 	}
 
 	return writtenNullText(tag.Value)
 }
 
-// writtenNullText returns a copy of node as [StringTagValue] returns the
+// writtenNullText returns a copy of node as [WrittenNullValue] returns the
 // value of its tag.
 func writtenNullText(node ast.Node) (ast.Node, bool) {
 	switch n := node.(type) {

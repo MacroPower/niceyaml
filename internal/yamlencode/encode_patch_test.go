@@ -3059,6 +3059,15 @@ func TestEncoderInlineRepeatedKeys(t *testing.T) {
 			want:     "!!str &a 0x1: 1\n\"1\": 1\n",
 			textOnly: true,
 		},
+		"hexadecimal number under a binary tag": {
+			value:    repeatPair[yamlText, yamlText]{V: "!!binary 0x10: 1", U: "16: 2"},
+			want:     "!!binary 0x10: 1\n16: 2\n",
+			textOnly: true,
+		},
+		"text of a hexadecimal number under a binary tag": {
+			value: repeatPair[yamlText, map[string]int]{V: "!!binary 0x10: 1", U: map[string]int{"0x10": 1}},
+			err:   differs("0x10"),
+		},
 		"hexadecimal number key": {
 			value: repeatPair[yamlText, map[string]int]{V: "0x1: 1", U: map[string]int{"1": 1}},
 			err:   differs("1"),

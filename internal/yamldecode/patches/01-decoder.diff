@@ -3308,7 +3308,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,123 +3299,1068 @@
+@@ -1071,123 +3309,1069 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -3839,10 +3839,11 @@
 +// node of its anchor. It reports false at an alias of an anchor that the
 +// decoder does not hold, and at an alias that the walk has followed already.
 +// It also reports false at an alias of an anchor that ctx has entered,
-+// because the decoder reads that alias as null. YAML defines "!!str" and
-+// "!!null" as scalar tags, so the decoder refuses a collection under either
-+// tag. The walk looks at the nodes and not at the decoded value, so "!!str"
-+// still reads the bytes of a "!!binary" scalar.
++// because the decoder reads that alias as null. YAML defines "!!str",
++// "!!binary", and "!!null" as scalar tags, so the decoder refuses a
++// collection under each of them. The walk looks at the nodes and not at
++// the decoded value, so "!!str" still reads the bytes of a "!!binary"
++// scalar.
 +func (d *Decoder) collectionType(ctx context.Context, node ast.Node) (reflect.Type, bool) {
 +	var typ reflect.Type
 +	switch d.endOf(node).node.(type) {
@@ -3896,9 +3897,9 @@
 +}
 +
 +// endOf follows node through its tags, its anchors, and its aliases to the
-+// first other node. It ends at a "!!str" tag over a written null, as
-+// stringOverWrittenNull reports it, because every target reads that tag as
-+// the text of the null.
++// first other node. It ends at a "!!str" or "!!binary" tag over a written
++// null, as textOverWrittenNull reports it, because every target reads that
++// tag by the text of the null.
 +//
 +// niceyaml: under ResolveAlias, the node that an alias reads does not
 +// depend on the place of the alias. So the walk from that node always
@@ -3932,7 +3933,7 @@
 +		p := &parts[len(parts)-1]
 +		switch n := node.(type) {
 +		case *ast.TagNode:
-+			if stringOverWrittenNull(n) {
++			if textOverWrittenNull(n) {
 +				end.node = n
 +				break walk
 +			}

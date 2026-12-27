@@ -685,6 +685,20 @@ func TestNewSourceFromLayers_Decode_Merge(t *testing.T) {
 			layers: []string{stringtest.LinesLF("? !!str", ": 1")},
 			want:   "!!str \"\": 1\n",
 		},
+		"a binary tag on a key without a value writes the empty string": {
+			layers: []string{stringtest.LinesLF("? !!binary", ": 1")},
+			want:   "!!binary \"\": 1\n",
+		},
+		"a binary tag on a key at an alias of a null writes the empty string": {
+			layers: []string{stringtest.LinesLF("n: &n null", "? !!binary *n", ": 1")},
+			want:   stringtest.LinesLF("n: null", "!!binary \"\": 1"),
+		},
+		// A "!!null" tag on the way to a tagged null makes the alias a null,
+		// so the text of that null does not count.
+		"a binary tag on a key through a null tag writes the empty string": {
+			layers: []string{stringtest.LinesLF("n: &n !!str null", "m: &m !!null *n", "? !!binary *m", ": 1")},
+			want:   stringtest.LinesLF("n: !!str null", "m: !!null null", "!!binary \"\": 1"),
+		},
 		"a merged mapping takes the tag of the highest layer that writes one": {
 			layers: []string{
 				stringtest.LinesLF("m: !a {x: 1}", "n: !a {x: 1}"),
@@ -849,6 +863,15 @@ func TestNewSourceFromLayers_Decode_Nulls(t *testing.T) {
 			want: stringtest.LinesLF("proxy: !!str ~", "port: 8080"),
 		},
 		"an unwritten null under a string tag keeps": {prod: "proxy: !!str\n", want: kept},
+		"a written null under a binary tag replaces": {
+			prod: "proxy: !!binary null\n",
+			want: stringtest.LinesLF("proxy: !!binary null", "port: 8080"),
+		},
+		"an unwritten null under a binary tag keeps": {prod: "proxy: !!binary\n", want: kept},
+		"a binary tag on an alias to a written null keeps": {
+			prod: stringtest.LinesLF("none: &none ~", "proxy: !!binary *none"),
+			want: kept,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -979,7 +1002,7 @@ func TestNewSourceFromLayers_Decode_TaggedAliasChains(t *testing.T) {
 				// The value of the layer below. A tag on an alias of a null
 				// keeps that value, as a tag without a value does.
 				lower := "k: 5\n"
-				if scalar == "" || (scalar == "null" && (first == "" || first == "!!null" || first == "!!binary")) {
+				if scalar == "" || (scalar == "null" && (first == "" || first == "!!null")) {
 					lower = "low: 1\n"
 				}
 

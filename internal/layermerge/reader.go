@@ -175,9 +175,9 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 			return err
 		}
 
-		// A decode reads a written null under "!!str" by its text, so the
-		// value is a string, which replaces what lies below it.
-		if tag.str && v.kind == kindNull && v.written {
+		// A decode reads a written null under "!!str" or "!!binary" by its
+		// text, so the value is a scalar, which replaces what lies below it.
+		if tag.spells && v.kind == kindNull && v.written {
 			v.kind = kindScalar
 		}
 
@@ -204,10 +204,11 @@ func (r *Reader) value(node ast.Node, ref bool) (*Value, error) {
 // because every tag that a layer can hold there reads as the collection.
 //
 // A tag on an alias of a null reads as the tag over a null that the
-// document leaves out. For "!!str", that null is "" in a scalar and a null
-// in a collection. So v remains a null, which keeps the value below it. The
-// tags on the way can also give a value with content, as when "!!str" reads
-// the empty bytes of "!!binary" as "[]". Then v becomes a scalar.
+// document leaves out. For "!!str" and "!!binary", that null is "" or empty
+// bytes in a scalar and a null in a collection. So v remains a null, which
+// keeps the value below it. The tags on the way can also give a value with
+// content, as when "!!str" reads the empty bytes of "!!binary" as "[]".
+// Then v becomes a scalar.
 func (r *Reader) retag(v *Value, tag takenTag) {
 	if v.kind != kindNull && v.kind != kindScalar {
 		return
@@ -317,9 +318,9 @@ type takenTag struct {
 	// The count of the tags that lie on an alias, or above a tag that does.
 	// They come first in tags.
 	aliased int
-	// Whether follow passed the "!!str" tag of the YAML core schema and no
-	// alias after it. A written null then reads by its text.
-	str bool
+	// Whether follow passed a tag that [spellsNull] reports and no alias
+	// after it. A written null then reads by its text.
+	spells bool
 }
 
 // follow calls visit with the content behind the anchors, aliases, tags,
@@ -373,7 +374,7 @@ func (r *Reader) follow(
 			r.followed[n] = a.Value
 		}
 
-		outer.aliased, outer.str = len(outer.tags), false
+		outer.aliased, outer.spells = len(outer.tags), false
 		if outer.alias == nil {
 			outer.alias = n
 		}
@@ -387,7 +388,7 @@ func (r *Reader) follow(
 
 		if outer.text != "" {
 			outer.tags = append(outer.tags, n)
-			outer.str = outer.str || stringTag(n)
+			outer.spells = outer.spells || spellsNull(n)
 		}
 
 		return r.follow(n.Value, ref, outer, visit)
@@ -461,14 +462,17 @@ func directivePrefix(directive *ast.DirectiveNode) (string, bool) {
 	return prefix.Value, true
 }
 
-// stringTag reports whether tag is the "!!str" tag of the YAML core
-// schema, also in a verbatim form or through a %TAG handle.
-func stringTag(tag *ast.TagNode) bool {
+// spellsNull reports whether a decode reads a written null under tag by
+// its text. It does under the "!!str" and the "!!binary" tag of the YAML
+// core schema, also in a verbatim form or through a %TAG handle.
+func spellsNull(tag *ast.TagNode) bool {
 	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return false
 	}
 
-	return yamlscan.NodeTag(tag) == token.StringTag
+	name := yamlscan.NodeTag(tag)
+
+	return name == token.StringTag || name == token.BinaryTag
 }
 
 // tagsNoValue reports whether tag stands over a missing or null value and
@@ -846,10 +850,10 @@ func (r *Reader) keyName(key ast.Node, layerName string, ref bool) (string, erro
 func (r *Reader) spellKey(content ast.Node, scalar string, tag takenTag) spelling {
 	s := spelling{tag: tag.text, text: scalar}
 
-	// A "!!str" tag over a null that the document leaves out reads "". A
-	// block key cannot write the tag alone, so the key writes that empty
-	// string.
-	if tag.str && unwrittenNull(content) {
+	// A "!!str" or "!!binary" tag over a null that the document leaves out
+	// reads "" or empty bytes. A block key cannot write the tag alone, so
+	// the key writes the empty string after it.
+	if tag.spells && unwrittenNull(content) {
 		s.text, s.quoted = `""`, true
 	}
 

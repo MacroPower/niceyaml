@@ -142,6 +142,15 @@ func TestText_Reads(t *testing.T) {
 			`),
 			want: "1.10",
 		},
+		"float behind an alias under a binary tag of a custom prefix": {
+			input: stringtest.Input(`
+				%TAG !! tag:example.com,2000:
+				---
+				v: &v 1.10
+				version: !!binary *v
+			`),
+			want: "1.10",
+		},
 		"str-tagged float":    {input: `version: !!str 1.10`, want: "1.10"},
 		"float-tagged float":  {input: `version: !!float 1.10`, want: "1.10"},
 		"custom-tagged float": {input: `version: !custom 1.10`, want: "1.10"},
@@ -156,6 +165,10 @@ func TestText_Reads(t *testing.T) {
 			// The tag decodes the base64 text.
 			input: `version: !!binary aGk=`,
 			want:  "hi",
+		},
+		"binary-tagged integer": {
+			input: `version: !!binary 1234`,
+			want:  "\xd7\x6d\xf8",
 		},
 		"float behind an alias to a reference": {
 			input: `version: *v`,

@@ -21575,6 +21575,14 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 			input: "{!!str null: a, null: b}\n",
 			err:   `mapping key "null" already defined at [1:2] 1:17`,
 		},
+		"a number under a binary tag and the quoted key that spells it": {
+			input: "{!!binary 1e10: a, !!binary \"1e10\": b}\n",
+			err:   `mapping key "1e10" already defined at [1:2] 1:20`,
+		},
+		"a binary tag without content and the empty string under one": {
+			input: "? !!binary\n: a\n? !!binary \"\"\n: b\n",
+			err:   `mapping key "" already defined at [1:1] 3:1`,
+		},
 		"a str tag without content and the empty key": {
 			input: "? !!str\n: a\n? \"\"\n: b\n",
 			err:   `mapping key "" already defined at [1:1] 3:1`,
@@ -21649,6 +21657,12 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 		},
 		"a number under a str tag and the integer of its value": {
 			input: "{!!str 0x1: a, 1: b}\n",
+		},
+		"two spellings of null under a binary tag": {
+			input: "{!!binary null: a, !!binary NULL: b}\n",
+		},
+		"two spellings of a number under a binary tag": {
+			input: "{!!binary 0x10: a, !!binary 0X10: b, !!binary 16: c}\n",
 		},
 		"a written null under a str tag and a null": {
 			input: "{!!str ~: a, null: b}\n",

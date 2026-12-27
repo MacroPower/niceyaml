@@ -708,11 +708,11 @@ func newDocEncoder(c config) *docEncoder {
 // string and YAML 1.2 reads as a float. The tag of a scalar in the YAML
 // that a marshaler returns decides how a reader reads the scalar, so
 // Encode leaves such a scalar unquoted. A decode reads a written null
-// under "!!str" by its text, so "!!str ~" reads "~". Go-yaml writes every
-// written null as "null", which reads back as "null". So Encode writes
-// such a null in a marshaler's YAML or in an AST node in v as its text
-// double-quoted, as in "!!str \"~\"". It does so under an anchor below the
-// tag too.
+// under "!!str" or "!!binary" by its text, so "!!str ~" reads "~". Go-yaml
+// writes every written null as "null", which reads back as "null". So
+// Encode writes such a null in a marshaler's YAML or in an AST node in v
+// as its text double-quoted, as in "!!str \"~\"". It does so under an
+// anchor below the tag too.
 //
 // Encode writes each float with an exponent with a decimal point too, so
 // 1000000.0 writes as 1.0e+06 and 0.00001 as 1.0e-05. Go-yaml's encoder
@@ -755,11 +755,13 @@ func newDocEncoder(c config) *docEncoder {
 // marshaler's YAML from it. Go-yaml writes an empty node as nothing. In a
 // flow collection, Encode writes an empty node as null. Under the tag of a
 // scalar type, such as !!str, it writes an empty quoted string under the
-// tag. Go-yaml reads an empty node under any other tag, such as !!map or a
-// custom tag, as null. So Encode drops such a tag from an empty node in a
-// flow collection. Go-yaml rejects an empty node under the !!binary tag in
-// block style too. Encode writes an empty quoted string under that tag in
-// every style, and go-yaml reads that string as empty bytes.
+// tag, as in "[!!str \"\"]". It does so under an anchor below the tag too,
+// as in "[!!str &a \"\"]". Go-yaml reads an empty node under any other
+// tag, such as !!map or a custom tag, as null. So Encode drops such a tag
+// from an empty node in a flow collection. Go-yaml rejects an empty node
+// under the !!binary tag in block style too. Encode writes an empty quoted
+// string under that tag in every style, and go-yaml reads that string as
+// empty bytes.
 //
 // Outside a flow collection, Encode writes each explicit key that does not
 // hold a collection, as in "? 1", without its "?". A marshaler's YAML and
@@ -811,16 +813,17 @@ func newDocEncoder(c config) *docEncoder {
 // YAML 1.2 reads that line as the anchor "a:" on the scalar c. So Encode
 // writes the empty node of such a key in block style as null too, as in
 // "&a null: c" for "&a : c", for "!t &a : c", and for "? !t &a\n: c". It
-// keeps a tag such as "!!str" before the anchor. Under "!!str" it writes
-// the empty string in place of null, as in "!!str &a \"\": c" for "? !!str
-// &a\n: c", because a decode reads "!!str null" as "null". In a flow
-// mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:" on the key c. So
-// Encode writes the empty node of an anchored key in a flow collection as
-// null as well, as in "{&a null: c}" for "{&a : c}". It does the same for
-// an explicit key, as in "{? &a null: c}". It drops a collection tag or a
-// custom tag above the anchor of such a key, as it does in block style, so
-// "? !!merge &a\n: c" in a flow mapping gives "{? &a null: c}". A
-// marshaler's YAML and an AST node in v can hold each of these keys.
+// keeps a tag such as "!!str" before the anchor. Under "!!str" or
+// "!!binary" it writes the empty string in place of null, as in "!!str &a
+// \"\": c" for "? !!str &a\n: c", because a decode reads "!!str null" as
+// "null". In a flow mapping, YAML 1.2 reads "{&a: c}" as the anchor "a:"
+// on the key c. So Encode writes the empty node of an anchored key in a
+// flow collection as null as well, as in "{&a null: c}" for "{&a : c}". It
+// does the same for an explicit key, as in "{? &a null: c}". It drops a
+// collection tag or a custom tag above the anchor of such a key, as it
+// does in block style, so "? !!merge &a\n: c" in a flow mapping gives "{?
+// &a null: c}". A marshaler's YAML and an AST node in v can hold each of
+// these keys.
 //
 // Encode writes a space between an alias that is a key and the ":" of the
 // key, as in "*a : c". It writes the space after an alias key with a tag
@@ -2150,12 +2153,14 @@ type scalarRead struct {
 // scalar. A decode reads the value of an anchor and the value that an
 // alias reads in their place. So the node of the result leaves out the
 // anchors and the aliases on the way. An alias that reads as null leads to
-// a null scalar. So does an empty node that resolve reaches through an
-// alias, because a decode reads it as null there. A tag leads to the value
-// that [scalarTagFinder.tagRead] decodes. The result is not ok when node
-// does not lead to a scalar. Such a node is a collection, an empty node
-// that no alias leads to, an alias that does not read an anchor, or a loop
-// of aliases. Aliased reports whether resolve has followed an alias on the
+// a null scalar. So does a null or an empty node that resolve reaches
+// through an alias. The node of the result is then a null that a document
+// leaves out, because a tag on the alias does not read the text of the
+// null, such as "~". A tag leads to the value that
+// [scalarTagFinder.tagRead] decodes. The result is not ok when node does
+// not lead to a scalar. Such a node is a collection, an empty node that no
+// alias leads to, an alias that does not read an anchor, or a loop of
+// aliases. Aliased reports whether resolve has followed an alias on the
 // way to node.
 //
 // Resolve keeps what it finds below the value that each alias reads, and
@@ -2168,7 +2173,11 @@ func (f *scalarTagFinder) resolve(node ast.Node, aliased bool) scalarRead {
 		return scalarRead{}
 
 	case *ast.NullNode:
-		return scalarRead{node: n, ok: n.Token.Type != token.ImplicitNullType || aliased}
+		if aliased {
+			return scalarRead{node: valueNode(nil, n.Token), ok: true}
+		}
+
+		return scalarRead{node: n, ok: n.Token.Type != token.ImplicitNullType}
 
 	case *ast.AnchorNode:
 		return f.resolve(n.Value, aliased)
@@ -2251,7 +2260,13 @@ func (f *scalarTagFinder) tagRead(tag *ast.TagNode, aliased bool) scalarRead {
 			decoded.msg = read.msg
 		}
 
-		read = decoded
+		// A tag that is not a scalar tag, such as a local tag, does not
+		// convert the scalar. An outer "!!binary" tag then reads the text
+		// of the scalar and not the text of its value.
+		_, null := read.node.(*ast.NullNode)
+		if null || decoded.msg != "" || scalarTags[yamlscan.CoreTag(tag.Start.Value)] {
+			read = decoded
+		}
 	}
 
 	reads[tag] = read
@@ -2280,9 +2295,11 @@ func decodeRead(node ast.Node) scalarRead {
 }
 
 // valueNode returns a scalar node that a decode reads as v, at the
-// position of tk. A decode reads a null node as nil, and an integer node
-// as the value that the node holds, whatever its type. The text of the
-// integer node is the text that "!!str" gives v.
+// position of tk. A decode reads a null node as nil. The null has the type
+// of one that a document leaves out, so a tag that reads a written null by
+// its text does not read it that way. A decode reads an integer node as the
+// value that the node holds, whatever its type. The text of the integer
+// node is the text that "!!str" gives v.
 func valueNode(v any, tk *token.Token) ast.Node {
 	pos := &token.Position{}
 	if tk != nil && tk.Position != nil {
@@ -2290,7 +2307,10 @@ func valueNode(v any, tk *token.Token) ast.Node {
 	}
 
 	if v == nil {
-		return ast.Null(token.New("null", "null", pos))
+		null := token.New("null", "null", pos)
+		null.Type = token.ImplicitNullType
+
+		return ast.Null(null)
 	}
 
 	text := fmt.Sprint(v)

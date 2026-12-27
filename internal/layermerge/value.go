@@ -175,7 +175,8 @@ func (e *mapEntry) merge(upper *mapEntry, appends Appends) {
 // below hold under its key: a written null without a tag. A tagged null
 // keeps that value, written or not. The merged text writes it with its
 // tag, as its layer spells it, as [Value.inline] describes. [Reader] reads
-// a written null under "!!str" as a string, which is no null.
+// a written null under "!!str" or "!!binary" by its text, so that value is
+// no null.
 func (v *Value) removes() bool {
 	return v.kind == kindNull && v.written && v.tag == ""
 }

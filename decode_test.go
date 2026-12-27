@@ -22508,6 +22508,26 @@ func TestDocument_DecodeInto_BinaryTag(t *testing.T) {
 			input: "a: !!binary\n  aGVs\n  bG8=\n",
 			want:  "hello",
 		},
+		"text that spells a number": {
+			input: "a: !!binary 1234\n",
+			want:  "\xd7\x6d\xf8",
+		},
+		"text that spells a boolean": {
+			input: "a: !!binary true\n",
+			want:  "\xb6\xbb\x9e",
+		},
+		"text that spells a null": {
+			input: "a: !!binary null\n",
+			want:  "\x9e\xe9\x65",
+		},
+		"tilde": {
+			input: "a: !!binary ~\n",
+			err:   notBase64,
+		},
+		"digit": {
+			input: "a: !!binary 1\n",
+			err:   notBase64,
+		},
 	}
 
 	targets := map[string]struct {
@@ -22697,6 +22717,17 @@ func TestDocument_Decode_BinaryTagIntoBytes(t *testing.T) {
 			decode: decodeValueAs[bytesField](),
 			input:  "C: !!binary >-\n  aGVs\n  bG8=\n",
 			want:   bytesField{C: []byte("hello")},
+		},
+		"text that spells a null": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary null\n",
+			want:   bytesField{C: []byte{0x9e, 0xe9, 0x65}},
+		},
+		"tilde": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary ~\n",
+			err:    "1:13: $.C: value is not base64",
+			is:     niceyaml.ErrDecode,
 		},
 		"text that is not base64": {
 			decode: decodeValueAs[bytesField](),
@@ -37859,7 +37890,7 @@ func TestDocument_Decode_Rejection_ExplicitKeyOtherErrors(t *testing.T) {
 		"binary tag": {
 			decode: decodeAs[field[string]](),
 			input:  stringtest.LinesLF("i: !!binary", "  ? a"),
-			want:   "1:1: $.i: cannot convert \"map[a:<nil>]\" to string",
+			want:   "1:1: $.i: expected binary, got mapping",
 		},
 		"surplus element of an array": {
 			decode: one,

@@ -519,9 +519,10 @@ func TestUnmarshalFloatAndTimestampTag(t *testing.T) {
 func TestUnmarshalBinaryTagWithoutContent(t *testing.T) {
 	t.Parallel()
 
-	// A null under !!binary reads as empty bytes, the value of the empty
-	// base64 text, as a null under !!str reads as "". So the empty content
-	// of the tag reads the same in block and in flow context.
+	// A null that the document leaves out under !!binary reads as empty
+	// bytes, the value of the empty base64 text, as it reads as "" under
+	// !!str. So the empty content of the tag reads the same in block and
+	// in flow context.
 	tcs := map[string]struct {
 		input string
 		want  any
@@ -550,12 +551,12 @@ func TestUnmarshalBinaryTagWithoutContent(t *testing.T) {
 			input: "a: !<tag:yaml.org,2002:binary>\n",
 			want:  map[string]any{"a": []byte{}},
 		},
-		"written null": {
-			input: "a: !!binary ~\n",
-			want:  map[string]any{"a": []byte{}},
-		},
 		"tag over an alias of a null": {
 			input: "x: &x\na: !!binary *x\n",
+			want:  map[string]any{"a": []byte{}, "x": nil},
+		},
+		"tag over an alias of a written null": {
+			input: "x: &x ~\na: !!binary *x\n",
 			want:  map[string]any{"a": []byte{}, "x": nil},
 		},
 	}
@@ -571,10 +572,179 @@ func TestUnmarshalBinaryTagWithoutContent(t *testing.T) {
 		})
 	}
 
-	// A collection under the tag still fails.
+	// A collection under the tag still fails, and the error leaves the
+	// value out.
 	var got any
 
-	require.ErrorContains(t, yaml.Unmarshal([]byte("a: !!binary [1]\n"), &got), `cannot convert "[1]" to string`)
+	require.ErrorContains(t, yaml.Unmarshal([]byte("a: !!binary [1]\n"), &got),
+		"cannot unmarshal []interface {} into Go value of type []uint8")
+}
+
+func TestUnmarshalBinaryTagOverResolvedScalar(t *testing.T) {
+	t.Parallel()
+
+	// The parser types a plain scalar as a number, a boolean, or a null by
+	// its text. The tag still reads that text as base64. Go-yaml refuses
+	// each of these inputs.
+	num, null, yes := []byte{0xd7, 0x6d, 0xf8}, []byte{0x9e, 0xe9, 0x65}, []byte{0xb6, 0xbb, 0x9e}
+	hex := []byte{0xd3, 0x1d, 0x74}
+
+	tcs := map[string]struct {
+		want  any
+		input string
+		err   string
+	}{
+		"integer":             {input: "!!binary 1234\n", want: num},
+		"hexadecimal integer": {input: "!!binary 0x10\n", want: hex},
+		"float":               {input: "!!binary 1e10\n", want: []byte{0xd5, 0xed, 0x74}},
+		"boolean":             {input: "!!binary true\n", want: yes},
+		"capitalized boolean": {input: "!!binary True\n", want: []byte{0x4e, 0xbb, 0x9e}},
+		"null":                {input: "!!binary null\n", want: null},
+		"uppercase null":      {input: "!!binary NULL\n", want: []byte{0x35, 0x42, 0xcb}},
+		"verbatim tag":        {input: "!<tag:yaml.org,2002:binary> null\n", want: null},
+		"anchor after tag":    {input: "!!binary &a null\n", want: null},
+		"anchor before tag":   {input: "&a !!binary 1234\n", want: num},
+		"alias of the anchor": {
+			input: "a: !!binary &a null\nb: *a\n",
+			want:  map[string]any{"a": null, "b": null},
+		},
+		"key": {
+			input: "!!binary null: 1\n",
+			want:  map[string]any{"[158 233 101]": uint64(1)},
+		},
+		"flow items": {
+			input: "[!!binary 1234, !!binary null, !!binary true]\n",
+			want:  []any{num, null, yes},
+		},
+		"tag over an alias of an integer": {
+			input: "x: &x 0x10\na: !!binary *x\n",
+			want:  map[string]any{"x": uint64(16), "a": hex},
+		},
+		"tag over an alias of a local tag": {
+			input: "w: &w True\nx: &x !t *w\na: !!binary *x\n",
+			want:  map[string]any{"w": true, "x": true, "a": []byte{0x4e, 0xbb, 0x9e}},
+		},
+		"tag over an alias of a converted integer": {
+			// The tag of the anchor reads 4660, whose text is base64.
+			input: "x: &x !!int 0x1234\na: !!binary *x\n",
+			want:  map[string]any{"x": 4660, "a": []byte{0xe3, 0xae, 0xb4}},
+		},
+		"tilde":            {input: "!!binary ~\n", err: "value is not base64"},
+		"short integer":    {input: "!!binary 1\n", err: "value is not base64"},
+		"infinity":         {input: "!!binary .inf\n", err: "value is not base64"},
+		"alias of a tilde": {input: "a: !!binary &a ~\nb: *a\n", err: "value is not base64"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got any
+
+			err := yaml.Unmarshal([]byte(tc.input), &got)
+
+			want, scalar := tc.want.([]byte)
+			if !scalar && tc.err == "" {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+
+				return
+			}
+
+			var (
+				data []byte
+				str  string
+			)
+
+			dataErr := yaml.Unmarshal([]byte(tc.input), &data)
+			strErr := yaml.Unmarshal([]byte(tc.input), &str)
+
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				require.Error(t, dataErr)
+				require.Error(t, strErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NoError(t, dataErr)
+			require.NoError(t, strErr)
+			assert.Equal(t, want, got)
+			assert.Equal(t, want, data)
+			assert.Equal(t, string(want), str)
+		})
+	}
+
+	// A map or a struct refuses a written null under the tag, as it refuses
+	// any other scalar under it.
+	var entries struct{ E map[string]int }
+
+	require.ErrorContains(t, yaml.Unmarshal([]byte("e: !!binary null\n"), &entries),
+		"string was used where mapping is expected")
+	require.ErrorContains(t, yaml.Unmarshal([]byte("a: 1\n<<: !!binary null\n"), new(any)),
+		"string was used where mapping is expected")
+}
+
+func TestUnmarshalerBytesBinaryTagOverResolvedScalar(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets for v reads as the document reads v.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"integer": {
+			src:  "v: !!binary 1234\n",
+			want: "!!binary 1234",
+		},
+		"uppercase null": {
+			src:  "v: !!binary NULL\n",
+			want: "!!binary NULL",
+		},
+		"uppercase null in a flow mapping": {
+			src:  "v: {k: !!binary NULL}\n",
+			want: "{k: !!binary NULL}",
+		},
+		"alias of an integer": {
+			src:  "x: &x 0x10\nv: !!binary *x\n",
+			want: "!!binary  0x10\n",
+		},
+		"alias of a converted integer": {
+			src:  "x: &x !!int 0x1234\nv: !!binary *x\n",
+			want: "!!binary \"4660\"\n",
+		},
+		"string alias of an integer": {
+			src:  "x: &x !!binary 1234\nv: !!str *x\n",
+			want: "!!str \"[215 109 248]\"\n",
+		},
+		"string alias of a null": {
+			src:  "x: &x !!binary null\nv: !!str *x\n",
+			want: "!!str \"[158 233 101]\"",
+		},
+		"string alias of an alias of an integer": {
+			src:  "x: &x 0x10\ny: &y !!binary *x\nv: !!str *y\n",
+			want: "!!str \"[211 29 116]\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			text := unmarshalerTextAt(t, tc.src, "v")
+			assert.Equal(t, tc.want, text)
+
+			var (
+				doc map[string]any
+				got any
+			)
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &doc))
+			require.NoError(t, yaml.Unmarshal([]byte(text), &got))
+			assert.Equal(t, doc["v"], got)
+		})
+	}
 }
 
 func TestUnmarshalBinaryTagIntoBytes(t *testing.T) {
@@ -20068,7 +20238,7 @@ func TestUnmarshalBinaryTagOnMapping(t *testing.T) {
 	require.ErrorContains(
 		t,
 		yaml.Unmarshal([]byte("v: !!binary {b: 1}\n"), &got),
-		`cannot convert "map[b:1]" to string`,
+		"cannot unmarshal map[string]interface {} into Go value of type []uint8",
 	)
 }
 

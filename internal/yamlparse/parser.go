@@ -2325,11 +2325,11 @@ func keyContent(n ast.Node) ast.Node {
 // prints it. So "1" and "0x1" share the identity "1", and "~" and "Null"
 // share "null". Every other scalar takes its text, as [parser.mapKeyText]
 // gives it. A tag keeps the identity of its node, apart from a tag that
-// reads a scalar as a string, as [parser.stringTagIdentity] says. The
-// identity of a flow collection holds the identity of each scalar inside,
-// as [parser.collectionItemIdentity] gives it. The identity serves the
-// duplicate-key check alone. The node path of a key keeps its text, so the
-// key "0x1" keeps the path "$.0x1".
+// reads a scalar as a string or by its text, as [parser.stringTagIdentity]
+// says. The identity of a flow collection holds the identity of each
+// scalar inside, as [parser.collectionItemIdentity] gives it. The identity
+// serves the duplicate-key check alone. The node path of a key keeps its
+// text, so the key "0x1" keeps the path "$.0x1".
 func (p *parser) mapKeyIdentity(n ast.Node) string {
 	switch nn := n.(type) {
 	case *ast.MappingKeyNode:
@@ -2352,17 +2352,18 @@ func (p *parser) mapKeyIdentity(n ast.Node) string {
 }
 
 // stringTagIdentity returns the identity of a scalar under tag, as
-// [parser.mapKeyIdentity] gives it, when tag reads the scalar as a string.
-// It reports false for every other tag and node. The tag "!!str" reads a
-// written null, a bool, a number, an infinity, or a NaN by its text, as in
-// "~" or "0x1". It reads the null that the document leaves out, as in
-// "? !!str", as "". A "!!" tag under a "%TAG !!" directive with a custom
-// prefix reads every null as "", and every other scalar by its value. The
-// tag keeps the identity of every other node, so "!!str 'a'" takes "a".
-// The identity looks through the anchors below tag.
+// [parser.mapKeyIdentity] gives it, when tag reads the scalar as a string
+// or by its text. It reports false for every other tag and node. The tags
+// "!!str" and "!!binary" read a written null, a bool, a number, an
+// infinity, or a NaN by its text, as in "~" or "0x1". They read the null
+// that the document leaves out, as in "? !!str", as empty text. A "!!" tag
+// under a "%TAG !!" directive with a custom prefix reads every null as "",
+// and every other scalar by its value. The tag keeps the identity of every
+// other node, so "!!str 'a'" takes "a". The identity looks through the
+// anchors below tag.
 func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
 	custom := tag.Directive != nil && !yamlscan.CoreDirective(tag)
-	if !custom && yamlscan.NodeTag(tag) != token.StringTag {
+	if name := yamlscan.NodeTag(tag); !custom && name != token.StringTag && name != token.BinaryTag {
 		return "", false
 	}
 	switch nn := keyContent(tag.Value).(type) {

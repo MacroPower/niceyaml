@@ -76,15 +76,35 @@ func TestReader_Read_TaggedAlias(t *testing.T) {
 		},
 		"a binary tag on a string that spells a null": {
 			input: stringtest.LinesLF("x: &x !!str null", "a: !!binary *x"),
-			want:  `a: !!binary "null"`,
+			want:  "a: !!binary null",
 		},
 		"a binary tag on a null": {
 			input: stringtest.LinesLF("x: &x null", "a: !!binary *x"),
 			want:  "a: !!binary",
 		},
-		"a string tag on empty bytes": {
+		"a binary tag on a number that spells base64": {
+			input: stringtest.LinesLF("x: &x 0x10", "a: !!binary *x"),
+			want:  "a: !!binary 0x10",
+		},
+		"a binary tag on a converted number": {
+			input: stringtest.LinesLF("x: &x !!int 0x1234", "a: !!binary *x"),
+			want:  `a: !!binary "4660"`,
+		},
+		"a string tag on binary data that spells a null": {
 			input: stringtest.LinesLF("x: &x !!binary null", "a: !!str *x"),
+			want:  `a: !!str "[158 233 101]"`,
+		},
+		"a string tag on empty bytes": {
+			input: stringtest.LinesLF("x: &x !!binary", "a: !!str *x"),
 			want:  `a: !!str "[]"`,
+		},
+		"a local tag on empty bytes": {
+			input: stringtest.LinesLF("x: &x !!binary", "a: !t *x"),
+			want:  "a: !!binary",
+		},
+		"a local tag on binary data that spells a null": {
+			input: stringtest.LinesLF("x: &x !!binary null", "a: !t *x"),
+			want:  "a: !!binary null",
 		},
 		"a local tag on a string keeps the tag": {
 			input: stringtest.LinesLF("x: &x hi", "a: !t *x"),

@@ -1103,11 +1103,11 @@
 +// prints it. So "1" and "0x1" share the identity "1", and "~" and "Null"
 +// share "null". Every other scalar takes its text, as [parser.mapKeyText]
 +// gives it. A tag keeps the identity of its node, apart from a tag that
-+// reads a scalar as a string, as [parser.stringTagIdentity] says. The
-+// identity of a flow collection holds the identity of each scalar inside,
-+// as [parser.collectionItemIdentity] gives it. The identity serves the
-+// duplicate-key check alone. The node path of a key keeps its text, so the
-+// key "0x1" keeps the path "$.0x1".
++// reads a scalar as a string or by its text, as [parser.stringTagIdentity]
++// says. The identity of a flow collection holds the identity of each
++// scalar inside, as [parser.collectionItemIdentity] gives it. The identity
++// serves the duplicate-key check alone. The node path of a key keeps its
++// text, so the key "0x1" keeps the path "$.0x1".
 +func (p *parser) mapKeyIdentity(n ast.Node) string {
 +	switch nn := n.(type) {
 +	case *ast.MappingKeyNode:
@@ -1139,7 +1139,7 @@
 +// identity looks through the anchors below tag.
 +func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
 +	custom := tag.Directive != nil && !yamlscan.CoreDirective(tag)
-+	if !custom && yamlscan.NodeTag(tag) != token.StringTag {
++	if name := yamlscan.NodeTag(tag); !custom && name != token.StringTag && name != token.BinaryTag {
 +		return "", false
 +	}
 +	switch nn := keyContent(tag.Value).(type) {

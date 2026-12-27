@@ -34,10 +34,10 @@ import (
 // value that go-yaml prints, because the go-yaml printer writes an empty
 // node as nothing. In any style, it writes an empty node under the
 // "!!binary" tag as an empty quoted string, which go-yaml reads as empty
-// bytes. Outside a flow collection, it writes each explicit key that does
-// not hold a collection as an implicit key, as [quoter.implicitKey]
-// describes. It writes a space after each alias that is a key, as
-// [spaceAlias] describes.
+// bytes. It does so under an anchor below the tag too. Outside a flow
+// collection, it writes each explicit key that does not hold a collection
+// as an implicit key, as [quoter.implicitKey] describes. It writes a space
+// after each alias that is a key, as [spaceAlias] describes.
 type quoter struct {
 	// Collects the blocks that [quoter.unblock] replaces.
 	blocks *[]block
@@ -67,7 +67,7 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 		q.tagged = true
 
 		tag := yamlscan.CoreTag(n.Start.Value)
-		if null, ok := n.Value.(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType &&
+		if null, ok := unanchor(n.Value).(*ast.NullNode); ok && null.Token.Type == token.ImplicitNullType &&
 			(q.flow && scalarTags[tag] || tag == token.BinaryTag) {
 			// The go-yaml parser rejects a tag on an empty node before the
 			// end of a flow collection. Under the tag of a scalar type,
@@ -78,9 +78,12 @@ func (q quoter) Visit(node ast.Node) ast.Visitor {
 			// decoder rejects an empty node under "!!binary" in block
 			// style too. Under that tag, it reads the empty quoted string
 			// as empty bytes, the value of the empty base64 text. So the
-			// quoter writes that string in block style as well.
+			// quoter writes that string in block style as well. The empty
+			// node can stand under an anchor. A null there does not read
+			// as the empty node, because a decode reads "!!str null" as
+			// "null".
 			pos := *null.Token.Position
-			n.Value = ast.String(&token.Token{Type: token.DoubleQuoteType, Position: &pos})
+			setContent(n, ast.String(&token.Token{Type: token.DoubleQuoteType, Position: &pos}))
 		}
 
 		return q
@@ -238,26 +241,41 @@ func (q quoter) nullKey(key ast.MapKeyNode) ast.MapKeyNode {
 // The go-yaml printer writes the anchor right before the ":", as in "!!int
 // &a: c", and YAML 1.2 reads "&a:" as the anchor "a:". The printer then
 // writes "!!int &a null: c", which reads back as the same key. A decode
-// reads a written null under "!!str" by its text, so there the empty node
-// becomes the empty string, and the printer writes "!!str &a \"\": c".
+// reads a written null under "!!str" or "!!binary" by its text, so there
+// the empty node becomes the empty string, and the printer writes "!!str
+// &a \"\": c".
 func unspacedNull(key ast.MapKeyNode) {
 	tag, ok := key.(*ast.TagNode)
 	if !ok {
 		return
 	}
 
-	anchor, ok := tag.Value.(*ast.AnchorNode)
-	if !ok {
+	if _, ok := tag.Value.(*ast.AnchorNode); !ok {
 		return
 	}
 
-	null, ok := unanchor(anchor).(*ast.NullNode)
+	null, ok := unanchor(tag.Value).(*ast.NullNode)
 	if !ok || null.Token.Type != token.ImplicitNullType {
 		return
 	}
 
-	if yamlscan.CoreTag(tag.Start.Value) != token.StringTag {
+	if name := yamlscan.CoreTag(tag.Start.Value); name != token.StringTag && name != token.BinaryTag {
 		null.Token.Type = token.NullType
+
+		return
+	}
+
+	tk := *null.Token
+	tk.Type, tk.Value, tk.Origin = token.DoubleQuoteType, "", `""`
+	setContent(tag, ast.String(&tk))
+}
+
+// setContent puts content under tag in place of the node that [unanchor]
+// returns for the value of tag, so the anchors below tag hold it.
+func setContent(tag *ast.TagNode, content ast.Node) {
+	anchor, ok := tag.Value.(*ast.AnchorNode)
+	if !ok {
+		tag.Value = content
 
 		return
 	}
@@ -271,9 +289,7 @@ func unspacedNull(key ast.MapKeyNode) {
 		anchor = inner
 	}
 
-	tk := *null.Token
-	tk.Type, tk.Value, tk.Origin = token.DoubleQuoteType, "", `""`
-	anchor.Value = ast.String(&tk)
+	anchor.Value = content
 }
 
 // block is a literal or folded block of a marshaler's YAML that
@@ -908,9 +924,10 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // in double quotes, as [foldsBreaks] describes. In a flow collection, each
 // plain string whose value holds a line break prints in double quotes too.
 // The printer writes such a string as a literal block, which a flow
-// collection cannot hold. Each written null under a "!!str" tag prints as
-// the string of its text, as [astnode.StringTagValue] returns it. A decode
-// reads "!!str ~" as "~", and the printer writes the null as "null".
+// collection cannot hold. Each written null under a "!!str" or "!!binary"
+// tag prints as the string of its text, as [astnode.WrittenNullValue]
+// returns it. A decode reads "!!str ~" as "~", and the printer writes the
+// null as "null".
 //
 // Outside a flow collection, each key that holds a comment and whose value
 // is not a block collection prints as a copy without the comment. For a
@@ -1001,7 +1018,7 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.TagNode:
-		if value, ok := astnode.StringTagValue(n); ok {
+		if value, ok := astnode.WrittenNullValue(n); ok {
 			c := *n
 			c.Value = value
 

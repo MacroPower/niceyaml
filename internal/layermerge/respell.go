@@ -134,6 +134,9 @@ func (r *Reader) findSpelling(tag takenTag, source string, bare bool) (spelling,
 		}
 
 		texts := []spelling{{text: source}}
+		if bare {
+			texts = append(texts, spelling{})
+		}
 
 		// The tag reads the value of an alias.
 		if i < tag.aliased {
@@ -150,11 +153,7 @@ func (r *Reader) findSpelling(tag takenTag, source string, bare bool) (spelling,
 
 			// The text of a null can spell a value, as in "!!str null".
 			if value == nil && want != nil {
-				texts = nil
-			}
-
-			if bare {
-				texts = append(texts, spelling{})
+				texts = texts[1:]
 			}
 
 			texts = append(texts, spelling{text: strconv.Quote(unquoted), unquoted: unquoted, quoted: true})

@@ -362,10 +362,13 @@ func isPlain(t reflect.Type) bool {
 // number or a bool that it reads into a string, so 1.10 becomes "1.1",
 // 0x10 becomes "16", and True becomes "true". For an integer, a float, an
 // infinity, a NaN, or a bool, writtenText returns the text as the document
-// spells it. For any other scalar, it returns decoded. It finds the scalar
-// with [valueNode].
+// spells it. For any other scalar, and for any scalar under a !!binary tag,
+// it returns decoded. It finds the scalar with [valueNode].
 func writtenText(node *niceyaml.Node, decoded string) string {
-	n, _ := valueNode(node)
+	n, tags := valueNode(node)
+	if tags.binary {
+		return decoded
+	}
 
 	switch v := n.(type) {
 	case *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode, *ast.BoolNode:
@@ -385,8 +388,8 @@ func isExplicitString(node *niceyaml.Node, raw any) bool {
 		return false
 	}
 
-	n, strTagged := valueNode(node)
-	if strTagged {
+	n, tags := valueNode(node)
+	if tags.str {
 		return true
 	}
 
@@ -403,20 +406,31 @@ func isExplicitString(node *niceyaml.Node, raw any) bool {
 	}
 }
 
+// passedTags holds which tags [valueNode] passed. A tag that names one of
+// them counts too, as !e!str does when a %TAG directive gives "!e!" the
+// prefix "tag:yaml.org,2002:".
+type passedTags struct {
+	// Whether one of the tags is !!str.
+	str bool
+	// Whether one of the tags is !!binary. A !!binary tag does not count
+	// when a "%TAG !!" directive with a custom prefix makes it a tag of
+	// that prefix, because the decoder does not read base64 under it.
+	binary bool
+}
+
 // valueNode looks through the anchors, tags, and aliases of node and
-// returns the node that they wrap. It also reports whether one of the tags
-// it passed is !!str, or names it, as !e!str does when a %TAG directive
-// gives "!e!" the prefix "tag:yaml.org,2002:". It follows each alias to
-// the content of its anchor, as the decoder does, and an alias that reads
-// a reference document to the anchor there. [niceyaml.Node.At] scopes an
-// alias at the end of a path as the document writes it, so the node of
-// `version: *v` or `version: !t *v` holds the alias. The first result is
-// nil for an alias that does not resolve or that leads back to itself.
-func valueNode(node *niceyaml.Node) (ast.Node, bool) {
+// returns the node that they wrap. It also returns the [passedTags] on the
+// way. It follows each alias to the content of its anchor, as the decoder
+// does, and an alias that reads a reference document to the anchor there.
+// [niceyaml.Node.At] scopes an alias at the end of a path as the document
+// writes it, so the node of `version: *v` or `version: !t *v` holds the
+// alias. The first result is nil for an alias that does not resolve or
+// that leads back to itself.
+func valueNode(node *niceyaml.Node) (ast.Node, passedTags) {
 	var (
-		n         = node.AST()
-		strTagged bool
-		followed  []*ast.AliasNode
+		n        = node.AST()
+		tags     passedTags
+		followed []*ast.AliasNode
 	)
 
 	for !astnode.IsNil(n) {
@@ -424,32 +438,33 @@ func valueNode(node *niceyaml.Node) (ast.Node, bool) {
 		case *ast.AnchorNode:
 			n = v.Value
 		case *ast.TagNode:
-			if yamlscan.NodeTag(v) == token.StringTag {
-				strTagged = true
-			}
+			name := yamlscan.NodeTag(v)
+			tags.str = tags.str || name == token.StringTag
+			tags.binary = tags.binary ||
+				name == token.BinaryTag && (v.Directive == nil || yamlscan.CoreDirective(v))
 
 			n = v.Value
 
 		case *ast.AliasNode:
 			if slices.Contains(followed, v) {
-				return nil, strTagged
+				return nil, tags
 			}
 
 			followed = append(followed, v)
 
 			target, err := hook.AliasContent(node, v)
 			if err != nil {
-				return nil, strTagged
+				return nil, tags
 			}
 
 			n = target
 
 		default:
-			return n, strTagged
+			return n, tags
 		}
 	}
 
-	return nil, strTagged
+	return nil, tags
 }
 
 // isNonNumberString reports whether raw, the value of node as the YAML

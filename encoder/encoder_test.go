@@ -484,6 +484,23 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string][]any{"k": {[]byte{}}},
 			want:    stringtest.LinesLF("k:", `- &a !!binary ""`),
 		},
+		"marshaled empty node under binary tag before an anchor": {
+			input:   map[string]rawYAML{"k": "- !!binary &a\n- *a\n"},
+			decoded: map[string][]any{"k": {[]byte{}, []byte{}}},
+			want:    stringtest.LinesLF("k:", `- !!binary &a ""`, "- *a"),
+		},
+		"marshaled empty nodes under scalar tags before anchors in flow mapping": {
+			input:   map[string]rawYAML{"k": "- !!binary &a\n- *a\n- !!str &b\n- *b\n- !!null &c\n"},
+			decoded: map[string][]any{"k": {[]byte{}, []byte{}, "", "", nil}},
+			opts:    []encoder.Option{flow},
+			want:    stringtest.LinesLF(`{k: [!!binary &a "", *a, !!str &b "", *b, !!null &c ""]}`),
+		},
+		"marshaled empty keys under scalar tags before anchors in flow mapping": {
+			input:   map[string]rawYAML{"j": "? !!binary &a\n: c\n", "k": "? !!str &b\n: c\n"},
+			decoded: map[string]map[string]string{"j": {"": "c"}, "k": {"": "c"}},
+			opts:    []encoder.Option{flow},
+			want:    stringtest.LinesLF(`{j: {? !!binary &a "": c}, k: {? !!str &b "": c}}`),
+		},
 		"marshaled empty node under binary tag at root": {
 			input: rawYAML("!!binary\n"),
 			// The decode target is a pointer to any, because go-yaml does
@@ -808,6 +825,16 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]map[string]string{"k": {"": "c"}},
 			want:    stringtest.LinesLF("k:", "  !!str &x \"\": c"),
 		},
+		"marshaled empty explicit key under binary tag and anchor": {
+			input:   rawYAML("? !!binary &x\n: c\nk: *x\n"),
+			decoded: map[string]any{"": "c", "k": []byte{}},
+			want:    stringtest.LinesLF("!!binary &x \"\": c", "k: *x"),
+		},
+		"marshaled empty explicit key under verbatim binary tag and anchor": {
+			input:   map[string]rawYAML{"k": "? !<tag:yaml.org,2002:binary> &x\n: c\n"},
+			decoded: map[string]map[string]string{"k": {"": "c"}},
+			want:    stringtest.LinesLF("k:", "  !<tag:yaml.org,2002:binary> &x \"\": c"),
+		},
 		"marshaled tilde under str tag": {
 			input:   map[string]rawYAML{"a": "!!str ~"},
 			decoded: map[string]string{"a": "~"},
@@ -827,6 +854,38 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			input:   map[string]rawYAML{"a": "[!!str ~]"},
 			decoded: map[string][]string{"a": {"~"}},
 			want:    "a: [!!str \"~\"]\n",
+		},
+		"marshaled capitalized null under binary tag": {
+			input:   map[string]rawYAML{"a": "!!binary NULL"},
+			decoded: map[string][]byte{"a": {0x35, 0x42, 0xcb}},
+			want:    "a: !!binary \"NULL\"\n",
+		},
+		"marshaled scalars that resolve under binary tag": {
+			input:   map[string]rawYAML{"a": "[!!binary 1234, !!binary True]"},
+			decoded: map[string][][]byte{"a": {{0xd7, 0x6d, 0xf8}, {0x4e, 0xbb, 0x9e}}},
+			want:    "a: [!!binary 1234, !!binary True]\n",
+		},
+		"marshaled null keys of two spellings under binary tag": {
+			input: map[string]rawYAML{"a": "{!!binary null: 1, !!binary NULL: 2}"},
+			decoded: map[string]map[string]int{
+				"a": {"\x9e\xe9\x65": 1, "\x35\x42\xcb": 2},
+			},
+			want: "a: {!!binary \"null\": 1, !!binary \"NULL\": 2}\n",
+		},
+		"marshaled binary tag over an alias of a tilde": {
+			input:   rawYAML("x: &x ~\na: !!binary *x\n"),
+			decoded: map[string]any{"x": nil, "a": []byte{}},
+			want:    "x: &x null\na: !!binary *x\n",
+		},
+		"marshaled binary tag over an alias of a local tag": {
+			input:   rawYAML("w: &w 0x10\nx: &x !t *w\na: !!binary *x\n"),
+			decoded: map[string]any{"w": uint64(16), "x": uint64(16), "a": []byte{0xd3, 0x1d, 0x74}},
+			want:    "w: &w 0x10\nx: &x !t *w\na: !!binary *x\n",
+		},
+		"AST uppercase null under binary tag": {
+			input:   map[string]any{"a": yamltest.FirstDocument(t, "!!binary NULL\n").AST()},
+			decoded: map[string][]byte{"a": {0x35, 0x42, 0xcb}},
+			want:    "a: !!binary \"NULL\"\n",
 		},
 		"marshaled str tag without a value": {
 			input:   map[string]rawYAML{"a": "!!str"},
@@ -4933,7 +4992,7 @@ func TestEncoder_Encode_errors(t *testing.T) {
 		"marshaled integer under binary tag": {
 			input: rawYAML("a: !!binary 1"),
 			errs:  []error{encoder.ErrEncode},
-			msg:   `value does not encode: scalar under the !!binary tag: cannot convert "1" to string`,
+			msg:   `value does not encode: scalar under the !!binary tag: value is not base64`,
 		},
 		"marshaled invalid base64 under binary tag": {
 			input: rawYAML("a: !!binary aGk"),

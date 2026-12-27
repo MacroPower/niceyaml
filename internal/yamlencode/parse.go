@@ -94,9 +94,9 @@ func ParseDocument(doc []byte) (ast.Node, error) {
 // %TAG directive also sets the meaning of the tags of its document, so the
 // value without the directive can read back as another value.
 //
-// The node keeps the text of each written null under a "!!str" tag, as
-// [keepStringTagNulls] describes. So "!!str ~" encodes as a string that
-// reads "~", where go-yaml's encoder writes "!!str null".
+// The node keeps the text of each written null under a "!!str" or
+// "!!binary" tag, as [keepWrittenNulls] describes. So "!!str ~" encodes as
+// a string that reads "~", where go-yaml's encoder writes "!!str null".
 func documentBody(f *ast.File) (ast.Node, error) {
 	var body ast.Node
 
@@ -127,22 +127,22 @@ func documentBody(f *ast.File) (ast.Node, error) {
 		return nil, ErrNoNode
 	}
 
-	keepStringTagNulls(body)
+	keepWrittenNulls(body)
 
 	return body, nil
 }
 
-// keepStringTagNulls replaces the value of each "!!str" tag over a written
-// null in node with the value that [astnode.StringTagValue] returns. The
-// null then becomes a string node of its text. A decode reads such a null
-// by its text, so "!!str ~" reads "~". Go-yaml's printer writes every null
-// node as "null", which would read back as "null". The null that the
-// parser puts where the text does not write a value, as in "!!str" alone,
-// stays a null.
-func keepStringTagNulls(node ast.Node) {
+// keepWrittenNulls replaces the value of each "!!str" or "!!binary" tag
+// over a written null in node with the value that
+// [astnode.WrittenNullValue] returns. The null then becomes a string node
+// of its text. A decode reads such a null by its text, so "!!str ~" reads
+// "~". Go-yaml's printer writes every null node as "null", which would
+// read back as "null". The null that the parser puts where the text does
+// not write a value, as in "!!str" alone, stays a null.
+func keepWrittenNulls(node ast.Node) {
 	astnode.Inspect(node, func(n ast.Node) bool {
 		if tag, ok := n.(*ast.TagNode); ok {
-			if value, ok := astnode.StringTagValue(tag); ok {
+			if value, ok := astnode.WrittenNullValue(tag); ok {
 				tag.Value = value
 			}
 		}

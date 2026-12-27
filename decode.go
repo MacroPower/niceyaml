@@ -3119,10 +3119,11 @@ func (n *Node) refusesNullOnWalk(node ast.Node) bool {
 }
 
 // refusesNull reports whether the decoder fails on a null under tag. A tag
-// of a number, a boolean, or a time does. A "!!str" tag reads a null as
-// "", and a "!!binary" tag reads it as empty bytes. A "!!" tag of a %TAG
-// directive with a custom prefix reads it as "". So none of them refuses
-// it.
+// of a number, a boolean, or a time does. A "!!str" tag reads a null that
+// the document does not write as "", and a "!!binary" tag reads it as empty
+// bytes. Both read a written null by its text. A "!!" tag of a %TAG
+// directive with a custom prefix reads every null as "". So none of them
+// refuses a null.
 func refusesNull(tag *ast.TagNode) bool {
 	if tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return false
@@ -3248,11 +3249,12 @@ func (n *Node) decodeUnbound(
 	// slice, an array, or a pointer to one. It does so even when the tag
 	// converts the null, as "!!str" does. Such a root is a tagged null, so
 	// it leaves v as it is, as a root at "!!null" does. A written null
-	// under "!!str", as in "!!str ~", is the exception. It reads as its
-	// text, so such a root fails those targets as "!!str ''" does. A tag
-	// that refuses a null, such as "!!int", fails the decode, as it does
-	// below the root. ReadsNull reports false for a target that gets the
-	// tag or a node under it, so the decoder reads such a root into it.
+	// under "!!str" or "!!binary", as in "!!str ~", is the exception. It
+	// reads by its text, so such a root fails those targets as "!!str ''"
+	// does. A tag that refuses a null, such as "!!int", fails the decode,
+	// as it does below the root. ReadsNull reports false for a target that
+	// gets the tag or a node under it, so the decoder reads such a root
+	// into it.
 	if (tagged || astnode.IsConvertedNull(value)) && dec.ReadsNull(ctx, typ, root) {
 		return nil
 	}

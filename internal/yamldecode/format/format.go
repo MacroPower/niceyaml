@@ -7021,6 +7021,9 @@ func overCore(tag *ast.TagNode, end scalarEnd) scalarEnd {
 	}
 	text, ok := liftedScalar(tag, end)
 	v, reads := end.value()
+	if written, ok := end.written(); ok && binaryTag(tag) {
+		v = written
+	}
 	if reads {
 		_, reads = coreValue(tag, v)
 	}
@@ -7047,16 +7050,33 @@ func (e scalarEnd) value() (any, bool) {
 	return coreValue(e.tag, e.content())
 }
 
+// written returns the text of the number or the bool that e holds. It
+// reports false when e holds another scalar, and when the tag of e converts
+// the scalar, as "!!int" does. The decoder reads the alias of e by this text
+// under the core tag of binary data.
+func (e scalarEnd) written() (string, bool) {
+	if e.tag != nil && !throughTag(e.tag) {
+		return "", false
+	}
+	switch e.node.(type) {
+	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode:
+		if tk := e.node.GetToken(); tk != nil {
+			return tk.Value, true
+		}
+	}
+	return "", false
+}
+
 // content returns the value that the decoder reads before it converts that
 // value to the type of a core tag. That value is the string of the text of
-// e, or the value of its node. Under a tag that textTag reports, a plain
-// number or bool reads as its text, and so does a written null under a core
-// string tag.
+// e, or the value of its node. Under a tag that textTag or binaryTag
+// reports, a plain number or bool reads as its text. So does a written null
+// under a core string tag and under a tag that binaryTag reports.
 func (e scalarEnd) content() any {
 	if s, err := strconv.Unquote(e.text); err == nil {
 		return s
 	}
-	text := e.tag != nil && textTag(e.tag)
+	text := e.tag != nil && (textTag(e.tag) || binaryTag(e.tag))
 	switch n := e.node.(type) {
 	case *ast.LiteralNode:
 		// The value of a block scalar is the string of its content, and
@@ -7064,7 +7084,7 @@ func (e scalarEnd) content() any {
 		return n.Value.GetValue()
 	case *ast.NullNode:
 		switch {
-		case !text || !emptyNullTag(e.tag):
+		case !text || !typedNullTag(e.tag):
 			return nil
 		case customStringTag(e.tag) || isImplicitNull(n):
 			return ""
@@ -7199,7 +7219,10 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 // Under any other tag, the text is that of end when tag reads that text as
 // it reads the value of end. The text "1.0" reads as the bool true under
 // "!!bool" only as a number. So when x anchors "!!float \"1.0\"", the text
-// for "!!bool *x" is "\"1\"", the string of the float. The second result
+// for "!!bool *x" is "\"1\"", the string of the float. The core tag of
+// binary data reads the text of a plain scalar and not its value. So its
+// text is always the double-quoted string that the decoder reads, as in
+// "!!binary \"4660\"" when x anchors "!!int 0x1234". The second result
 // reports false when the decoder refuses the value under tag.
 func convertedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	v, ok := end.value()
@@ -7217,6 +7240,9 @@ func convertedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if binaryTag(tag) {
+		return quoted, true
+	}
 	if got, ok := coreValue(tag, end.content()); ok && fmt.Sprint(got) == fmt.Sprint(want) {
 		return end.text, true
 	}
@@ -7230,14 +7256,17 @@ func convertedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 // the string of that reading as base64.
 //
 // The text is `""`, the base64 text of empty bytes, for a null and for a
-// string tag without content. Go-yaml refuses "!!binary null" and
+// string tag without content. The decoder reads "!!binary null" as the
+// bytes that "null" spells in base64, and go-yaml refuses that text and
 // "!!binary" alone.
 //
 // Under a tag that textTag reports, a written null, a number, or a bool
 // reads as the string of its text, as in "&x !t null" and "&x !!str 1234".
-// Without that tag, the same text reads as a null, a number, or a bool. So
-// binaryText writes it double-quoted, as in "c: !!binary \"null\"". The text
-// is empty for any other scalar, which the alias writes as it is.
+// Go-yaml refuses the same text without quotes under the core tag of binary
+// data. So binaryText writes it double-quoted, as in
+// "c: !!binary \"null\"". The text is empty for any other scalar, which the
+// alias writes as it is. That holds for a number or a bool without a tag
+// too, because the decoder reads "c: !!binary *x" by the text of x.
 func binaryText(value ast.Node, tag *ast.TagNode) string {
 	text := tag != nil && textTag(tag)
 	null, ok := value.(*ast.NullNode)
@@ -7310,10 +7339,11 @@ func (f *Formatter) commentedNull(node ast.Node, null *ast.NullNode, skip []*ast
 // coreValue returns the value that the decoder reads for v, the value of a
 // scalar, under tag, a core tag other than the string tag. The decoder
 // converts v to the type of tag, so "!!bool yes" gives true and
-// "!!float 1e3" gives 1000. The core tag of nulls gives nil. A collection
-// tag, such as "!!seq", "!!omap", "!!map", or "!!set", gives v, which is nil
-// for such a tag without content. coreValue reports false when the decoder
-// refuses v under tag.
+// "!!float 1e3" gives 1000. The core tag of binary data gives the bytes of
+// the string of v, read as base64. The core tag of nulls gives nil. A
+// collection tag, such as "!!seq", "!!omap", "!!map", or "!!set", gives v,
+// which is nil for such a tag without content. coreValue reports false when
+// the decoder refuses v under tag.
 func coreValue(tag *ast.TagNode, v any) (any, bool) {
 	switch yamlscan.NodeTag(tag) {
 	case token.NullTag:
@@ -7355,11 +7385,8 @@ func coreValue(tag *ast.TagNode, v any) (any, bool) {
 		if v == nil {
 			return []byte{}, true
 		}
-		if s, ok := v.(string); ok {
-			b, err := DecodeBase64(s)
-			return b, err == nil
-		}
-		return nil, false
+		b, err := DecodeBase64(fmt.Sprint(v))
+		return b, err == nil
 	}
 	return v, true
 }

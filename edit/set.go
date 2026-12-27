@@ -411,15 +411,15 @@ type payload struct {
 // indented for its place. Go-yaml's encoder writes each scalar of the text
 // again, as go-yaml's own Marshal writes it. Most scalars keep the form
 // that the text gives them, so "!!int 017" stays as it is. The encoder
-// writes a null as null, so ~ and Null become null. After a "!!str" tag, a
-// null reads as its text, so the encoder writes that text as a
-// double-quoted string, as in "!!str \"~\"". It writes a double-quoted
-// string with its escapes resolved, so "\x41" becomes "A". A block scalar
-// at a place in a flow collection becomes a double-quoted string. The
-// place then reads what the encoder reads from the text. YAML drops a tab
-// that opens a line of a plain scalar in a flow collection, and so does
-// the encoder. So the Set writes "{x: y\n \tz}" as {x: y z}. The encoder
-// quotes a plain string that YAML reads as another value, as
+// writes a null as null, so ~ and Null become null. After a "!!str" or
+// "!!binary" tag, a null reads as its text, so the encoder writes that
+// text as a double-quoted string, as in "!!str \"~\"". It writes a
+// double-quoted string with its escapes resolved, so "\x41" becomes "A". A
+// block scalar at a place in a flow collection becomes a double-quoted
+// string. The place then reads what the encoder reads from the text. YAML
+// drops a tab that opens a line of a plain scalar in a flow collection,
+// and so does the encoder. So the Set writes "{x: y\n \tz}" as {x: y z}.
+// The encoder quotes a plain string that YAML reads as another value, as
 // [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes. An
 // indent that makes go-yaml read the text otherwise fails the Set with
 // ErrEngine. The text can write the tag of a block collection alone on its
