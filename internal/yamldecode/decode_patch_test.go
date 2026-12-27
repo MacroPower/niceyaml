@@ -20928,6 +20928,40 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			want:     "a: &x !!binary |\n  aGk=\nc: !!str \"[104 105]\"",
 			upstream: true,
 		},
+		"string tag through an alias under a string tag": {
+			src:      "a: &x y\nb: &z !!str *x\nc: !!str *z\n",
+			want:     "a: &x y\nb: &z  !!str \"y\"\nc: !!str \"y\"",
+			upstream: true,
+		},
+		"string tag through an alias under a null tag": {
+			src:      "a: &x 1\nb: &z !!null *x\nc: !!str *z\n",
+			want:     "a: &x 1\nb: &z !!null  1\nc: !!str \"\"",
+			upstream: true,
+		},
+		"int tag through an alias under a string tag": {
+			src:      "a: &x 1\nb: &y !!str *x\nc: !!int *y\n",
+			want:     "a: &x 1\nb: &y  !!str \"1\"\nc: !!int \"1\"",
+			upstream: true,
+		},
+		"binary tag through an alias under a secondary tag of a directive": {
+			src:  directive + "a: &x !t true\nb: &y !!u *x\nc: !<tag:yaml.org,2002:binary> *y\n",
+			want: directive + "a: &x !t true\nb: &y !<tag:x,2000:u> true\nc: !<tag:yaml.org,2002:binary> \"true\"",
+		},
+		"secondary tag of a directive through an alias under that tag": {
+			src:      directive + "a: &x hi\nb: &y !!u *x\nc: !!u *y\n",
+			want:     directive + "a: &x hi\nb: &y !<tag:x,2000:u>  hi\nc: !<tag:x,2000:u> \"hi\"",
+			upstream: true,
+		},
+		"secondary null tag of a directive through an alias under a secondary tag": {
+			src:      directive + "a: &x 5\nb: &y !!str *x\nc: !!null *y\n",
+			want:     directive + "a: &x 5\nb: &y  !!str \"5\"\nc: !!null \"5\"",
+			upstream: true,
+		},
+		"secondary null tag of a directive through an alias of a null under a secondary tag": {
+			src:      directive + "a: &x null\nb: &y !!u *x\nc: !!null *y\n",
+			want:     directive + "a: &x null\nb: &y \"\"\nc: !!null \"\"",
+			upstream: true,
+		},
 		"secondary tag of a directive over an integer": {
 			src:      directive + "a: &x 0x10\nc: !!u *x\n",
 			want:     directive + "a: &x 0x10\nc: !<tag:x,2000:u> \"16\"",
@@ -20980,19 +21014,20 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 	}
 
 	// The text keeps both tags of an anchor that is an alias under a core
-	// tag, of a timestamp under a string tag, and of a written null under a
-	// string tag when the tag of the alias is "!!binary". The decoder reads
-	// that null as the base64 text "null", so "!!binary \"\"" would drop its
-	// bytes. This decoder refuses the text with both tags, and go-yaml does
-	// too after a "!!" tag of a directive.
+	// tag other than "!!str" and "!!null", and of a timestamp under a string
+	// tag. It also keeps both tags of a written null under a string tag when
+	// the tag of the alias is "!!binary". The decoder reads that null as the
+	// base64 text "null", so "!!binary \"\"" would drop its bytes. This
+	// decoder refuses the text with both tags, and go-yaml does too after a
+	// "!!" tag of a directive.
 	refused := map[string]struct {
 		src      string
 		want     string
 		upstream bool
 	}{
-		"anchor that is an alias under a core tag": {
-			src:      "a: &x 1\nb: &y !!str *x\nc: !!int *y\n",
-			want:     "a: &x 1\nb: &y  !!str \"1\"\nc: !!int  !!str \"1\"",
+		"anchor that is an alias under an integer tag": {
+			src:      "a: &x 1\nb: &y !!int *x\nc: !!str *y\n",
+			want:     "a: &x 1\nb: &y !!int  1\nc: !!str  !!int  1",
 			upstream: true,
 		},
 		"timestamp under a string tag": {

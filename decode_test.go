@@ -40084,6 +40084,30 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			want:     "[[ # c\n        {k: 1}, 3]]\n",
 			upstream: true,
 		},
+		"secondary handle on an alias of an alias under the string tag": {
+			ref:      secondary + "a: &x 5\nb: &y !<tag:yaml.org,2002:str> *x\nc: &r !!u *y\n",
+			input:    "v: *r\n",
+			want:     "!<tag:x,2000:u> \"5\"\n",
+			upstream: true,
+		},
+		"secondary handle on a chain of aliases of a string": {
+			ref:      secondary + "a: &x hi\nb: &y !!u *x\nc: &r !!u *y\n",
+			input:    "v: *r\n",
+			want:     "!<tag:x,2000:u> \"hi\"\n",
+			upstream: true,
+		},
+		"secondary handle on a chain of aliases of a null under a null tag": {
+			ref:      secondary + "a: &x null\nb: &y !!u *x\nc: &z !<tag:yaml.org,2002:null> *y\nd: &r !!u *z\n",
+			input:    "v: *r\n",
+			want:     "\"\"",
+			upstream: true,
+		},
+		"string tag on an alias of a secondary handle": {
+			ref:      secondary + "a: &x 5\nb: &r !!u *x\n",
+			input:    "v: !!str *r\n",
+			want:     "!!str \"5\"\n",
+			upstream: true,
+		},
 		"named handle before a tab": {
 			ref:   named + "x: &r\n  k: !e!x\t1\n",
 			input: "v: *r\n",
@@ -53244,13 +53268,6 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				}](),
 				want: "2:10: $.i: expected string, got tag",
 			},
-			"tagged alias to a tagged alias": {
-				input: "z: &z 1\nx: &x !!str *z\ni: !!str *x\n",
-				decode: decodeAs[struct {
-					I netip.Addr `yaml:"i"`
-				}](),
-				want: "3:10: $.i: expected string, got tag",
-			},
 			// A method that wraps the rejection of a value inside its own
 			// puts its text in front, and the problem keeps the path of
 			// that value.
@@ -58485,7 +58502,13 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// read each text as the document reads the value. Go-yaml reads a
 	// written null under "!!str" as "", where niceyaml reads its text. It
 	// also stops at the first space of base64 text. So goYAMLReads holds
-	// what go-yaml reads for a text with either scalar. The text keeps
+	// what go-yaml reads for a text with either scalar. When the anchor
+	// holds an alias under a string tag or under a "!!" tag of such a
+	// directive, the decoder reads the anchor as a string. The text then
+	// holds the tag of the outer alias alone, with that string after it.
+	// When the anchor holds an alias under "!!null", the decoder reads it
+	// as a null. A string tag or a binary tag of the outer alias then gets
+	// an empty string after it, and a null tag gets a null. The text keeps
 	// both tags where no scalar after the tag reads as the alias, and
 	// niceyaml's decoder refuses it, where niceRefuses is set.
 	tcs := map[string]struct {
@@ -58730,9 +58753,178 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "v:\n  a: &x !t |\n    x\n  c: [!!str *x]\n",
 			want:  "a: &x !t |\n  x\nc: [ !!str \"x\\n\"]\n",
 		},
-		"secondary scalar tag before an alias of an anchor of an alias under a secondary scalar tag keeps both tags": {
-			input:       "v:\n  a: &x !t 1\n  b: &y !!str *x\n  c: !!int *y\n",
-			want:        "a: &x !t 1\nb: &y !!str \"1\"\nc: !!int  !!str \"1\"\n",
+		"integer tag before an alias of an anchor of an alias under the string tag": {
+			input: "v:\n  a: &x !t 1\n  b: &y !!str *x\n  c: !!int *y\n",
+			want:  "a: &x !t 1\nb: &y !!str \"1\"\nc: !!int \"1\"\n",
+		},
+		"string tag before an alias of an anchor of an alias under the string tag": {
+			input: "a: &x y\nb: &y !!str *x\nv:\n  c: !!str *y\n  d: 3\n",
+			want:  "c: !!str \"y\"\nd: 3\n",
+		},
+		"string tag before an alias of a chain of aliases under string and local tags": {
+			input: "a: &x 0x10\nb: &y !!str *x\ne: &z !t *y\nf: &w !!str *z\nv:\n  c: !!str *w\n  d: 3\n",
+			want:  "c: !!str \"16\"\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a written null under the string tag": {
+			input: "a: &x !!str null\nb: &y !!str *x\nv:\n  c: !!str *y\n  d: 3\n",
+			want:  "c: !!str \"null\"\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a null under the string tag": {
+			input: "a: &x null\nb: &y !!str *x\nv:\n  c: !!str *y\n  d: 3\n",
+			want:  "c: !!str \"\"\nd: 3\n",
+		},
+		"binary tag before an alias of an anchor of an alias of a null under the string tag": {
+			input: "a: &x null\nb: &y !!str *x\nv:\n  c: !!binary *y\n  d: 3\n",
+			want:  "c: !!binary \"\"\nd: 3\n",
+		},
+		"null tag before an alias of an anchor of an alias under the string tag": {
+			input: "a: &x y\nb: &y !!str *x\nv:\n  c: !!null *y\n  d: 3\n",
+			want:  "c: !!null null\nd: 3\n",
+		},
+		"null tag before an alias of an anchor of an alias of a null block scalar under a secondary tag of a directive": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x !<tag:yaml.org,2002:null> |\n  y\nb: &y !!u *x\nv:\n  c: !<tag:yaml.org,2002:null> *y\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: null\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a block scalar under the string tag": {
+			input: "a: &x |\n  y\nb: &y !!str *x\nv:\n  c: !!str *y\n  d: 3\n",
+			want:  "c: !!str |\n  y\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a block scalar with an indentation indicator": {
+			input: "a: &x |2\n   y\nb: &y !!str *x\nv:\n  c: !!str *y\n  d: 3\n",
+			want:  "c: !!str |2\n   y\nd: 3\n",
+		},
+		"string tag before an alias with a line comment of an anchor of an alias of a block scalar": {
+			input: "a: &x |\n  y\nb: &y !!str *x\nv:\n  c: !!str *y # k\n  d: 3\n",
+			want:  "c: !!str | # k\n  y\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a block scalar in a flow sequence": {
+			input: "a: &x |\n  y\nb: &y !!str *x\nv: [!!str *y]\n",
+			want:  "[ !!str \"y\\n\"]\n",
+		},
+		"string tag before an alias of an anchor of an alias of binary data under the string tag": {
+			input: "a: &x !!binary aGk=\nb: &y !!str *x\nv:\n  c: !!str *y\n",
+			want:  "c: !!str \"[104 105]\"\n",
+		},
+		"string tag before an alias of an anchor of an alias of a single-quoted scalar under the string tag": {
+			input: "a: &x 'it''s'\nb: &y !!str *x\nv:\n  c: !!str *y\n",
+			want:  "c: !!str 'it''s'",
+		},
+		"string tag on an implicit key before an alias of an anchor of an alias under the string tag": {
+			input: "a: &x y\nb: &y !!str *x\nv:\n  !!str *y : 3\n",
+			want:  "!!str \"y\" : 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a merge key under the string tag": {
+			input: "m:\n  &x <<: {a: 1}\nb: &y !!str *x\nv:\n  c: !!str *y\n",
+			want:  "c: !!str \"<<\"",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of an integer under that tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x 5\nb: &y !!u *x\nv:\n  c: !!u *y\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !<tag:a,2000:u> \"5\"\n",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of a string under that tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x hi\nb: &y !!u *x\nv:\n  c: !!u *y\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !<tag:a,2000:u> \"hi\"\n",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of a tagged integer": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x !t 0x10\nb: &y !!u *x\nv:\n  c: !!u *y\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !<tag:a,2000:u> \"0x10\"\n",
+		},
+		"secondary tag of a directive before an alias of a chain of aliases under two such tags": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x 5\nb: &y !!u *x\ne: &z !!w *y\nv:\n  c: !!u *z\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !<tag:a,2000:u> \"5\"\n",
+		},
+		"secondary tag of a directive on an implicit key before an alias of an anchor of an alias under that tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x hi\nb: &y !!u *x\nv:\n  !!u *y : 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\n!<tag:a,2000:u> \"hi\" : 3\n",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of a null under that tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x\nb: &y !!u *x\nv:\n  c: !!u *y\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: \"\"\nd: 3\n",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of a block scalar": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x |\n  y\nb: &y !!u *x\nv:\n  c: !!u *y\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: |\n   y\n",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of binary data": {
+			input:       "%TAG !! tag:a,2000:\n---\na: &x !<tag:yaml.org,2002:binary> aGk=\nb: &y !!u *x\nv:\n  c: !!u *y\n",
+			want:        "%TAG !! tag:a,2000:\n---\nc: !<tag:yaml.org,2002:binary> aGk=\n",
+			goYAMLReads: map[string]any{"c": "aGk="},
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of a binary block scalar under the string tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x !<tag:yaml.org,2002:binary> |\n  aGk=\nb: &y !<tag:yaml.org,2002:str> *x\nv:\n  c: !!u *y\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !<tag:a,2000:u> \"[104 105]\"",
+		},
+		"string tag before an alias of an anchor of an alias of an integer under the null tag": {
+			input: "a: &x 5\nb: &y !!null *x\nv:\n  c: !!str *y\n  d: 3\n",
+			want:  "c: !!str \"\"\nd: 3\n",
+		},
+		"string tag on an implicit key before an alias of an anchor of an alias under the null tag": {
+			input: "a: &x 5\nb: &y !!null *x\nv:\n  !!str *y : 3\n",
+			want:  "!!str \"\" : 3\n",
+		},
+		"string tag before an alias with a line comment of an anchor of an alias under the null tag": {
+			input: "a: &x 5 # k\nb: &y !!null *x\nv:\n  c: !!str *y # l\n  d: 3\n",
+			want:  "c: !!str \"\" # k # l\nd: 3\n",
+		},
+		"string tag before an alias of a chain of aliases under null and string tags": {
+			input: "a: &x 5\nb: &y !!null *x\ne: &z !!str *y\nv:\n  c: !!str *z\n  d: 3\n",
+			want:  "c: !!str \"\"\nd: 3\n",
+		},
+		"string tag before an alias of an anchor of an alias of a block scalar under the null tag": {
+			input: "a: &x |\n  y\nb: &y !!null *x\nv:\n  c: !!str *y\n",
+			want:  "c: !!str \"\"",
+		},
+		"string tag before an alias of an anchor of an alias of a timestamp under the null tag": {
+			input: "a: &x !!timestamp 2001-12-14\nb: &y !!null *x\nv:\n  c: !!str *y\n",
+			want:  "c: !!str \"\"\n",
+		},
+		"string tag before an alias of a chain of aliases of a timestamp under string and null tags": {
+			input: "a: &x !!timestamp 2001-12-14\nb: &y !!str *x\ne: &z !!null *y\nv:\n  c: !!str *z\n",
+			want:  "c: !!str \"\"\n",
+		},
+		"binary tag before an alias of an anchor of an alias of an integer under the null tag": {
+			input: "a: &x 5\nb: &y !!null *x\nv:\n  c: !!binary *y\n  d: 3\n",
+			want:  "c: !!binary \"\"\nd: 3\n",
+		},
+		"null tag before an alias of an anchor of an alias of an integer under the null tag": {
+			input: "a: &x 5\nb: &y !!null *x\nv:\n  c: !!null *y\n  d: 3\n",
+			want:  "c: !!null null\nd: 3\n",
+		},
+		"secondary tag of a directive before an alias of an anchor of an alias of a null under the null tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x\nb: &y !<tag:yaml.org,2002:null> *x\nv:\n  c: !!u *y\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: \"\"\nd: 3\n",
+		},
+		"secondary tag of a directive before an alias of a chain of aliases of a null under that tag and the null tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x null\nb: &y !!u *x\ne: &z !<tag:yaml.org,2002:null> *y\nv: {c: !!u *z}\n",
+			want:  "%TAG !! tag:a,2000:\n---\n{c: \"\"}\n",
+		},
+		"secondary null tag of a directive before an alias of an anchor of an alias of a null under a secondary tag": {
+			input: "%TAG !! tag:x,2000:\n---\na: &x null\nb: &y !!u *x\nv: !!null *y\n",
+			want:  "%TAG !! tag:x,2000:\n---\n!!null \"\"",
+		},
+		"secondary null tag of a directive before an alias of an anchor of an alias of an integer under a secondary tag": {
+			input: "%TAG !! tag:x,2000:\n---\na: &x 5\nb: &y !!str *x\nv: !!null *y\n",
+			want:  "%TAG !! tag:x,2000:\n---\n!!null \"5\"\n",
+		},
+		"another secondary tag of a directive before an alias of a chain of aliases of a null under the null tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x null\nb: &y !!u *x\ne: &z !<tag:yaml.org,2002:null> *y\nv:\n  c: !!str *z\n  d: 3\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !!str \"\"\nd: 3\n",
+		},
+		"string tag before an alias of a chain of aliases of a null under a secondary tag and the null tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x null\nb: &y !!u *x\ne: &z !<tag:yaml.org,2002:null> *y\nv: {c: !<tag:yaml.org,2002:str> *z}\n",
+			want:  "%TAG !! tag:a,2000:\n---\n{c: \"\"}\n",
+		},
+		"secondary tag of a directive before an alias of a chain of aliases of an integer under that tag and the null tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x 5\nb: &y !!u *x\ne: &z !<tag:yaml.org,2002:null> *y\nv:\n  c: !!u *z\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: !<tag:a,2000:u> \"\"\n",
+		},
+		"secondary tag of a directive before an alias of a chain of aliases of a block scalar under that tag and the null tag": {
+			input: "%TAG !! tag:a,2000:\n---\na: &x |\n  y\nb: &y !!u *x\ne: &z !<tag:yaml.org,2002:null> *y\nv:\n  c: !!u *z\n",
+			want:  "%TAG !! tag:a,2000:\n---\nc: \"\"",
+		},
+		"string tag before an alias of an anchor of an alias of a scalar under the timestamp tag keeps every tag": {
+			input:       "a: &x !!timestamp 2001-12-14\nb: &y !!str *x\nv:\n  c: !!str *y\n",
+			want:        "c: !!str  !!str  !!timestamp 2001-12-14\n",
 			niceRefuses: true,
 		},
 		"string tag before an alias of a scalar under the timestamp tag keeps both tags": {
@@ -58907,6 +59099,20 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			assert.Equal(t, all["v"], again)
 		})
 	}
+}
+
+func TestDocument_Decode_TextTypeOfChainedStringTags(t *testing.T) {
+	t.Parallel()
+
+	// A type that implements encoding.TextUnmarshaler gets the string that
+	// a chain of aliases under string tags reads.
+	doc := yamltest.FirstDocument(t, "z: &z 192.0.2.1\nx: &x !!str *z\ni: !!str *x\n")
+
+	got, err := doc.Decode[struct {
+		I netip.Addr `yaml:"i"`
+	}](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, netip.MustParseAddr("192.0.2.1"), got.I)
 }
 
 func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {

@@ -1015,7 +1015,7 @@
  }
  
  func (f *Formatter) formatString(n *ast.StringNode) string {
-@@ -1224,15 +1898,18 @@
+@@ -1229,20 +1967,23 @@
  // end of a block scalar with the keep indicator "+". Go-yaml's printer
  // then writes them. The last of them stays bare when the printer writes
  // a blank line after the scalar. The formatter writes each of those lines
@@ -1036,6 +1036,12 @@
  		f.formatCommentGroup(n.Value.Comment) + content
  }
  
+ func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
+-	return f.origin(n.Token)
++	return f.scalarOrigin(n.Token)
+ }
+ 
+ // formatMappingValue writes n, a pair of a mapping.
 @@ -1274,6 +1723,9 @@
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
  	before := f.entryText
@@ -1773,7 +1779,7 @@
  		// The line comment of a tag holds the line break after the tag.
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
-@@ -3659,9 +4624,634 @@
+@@ -3661,9 +4626,738 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -1816,8 +1822,9 @@
 +// such %TAG lines, go-yaml reads the indicator of a block scalar after a
 +// tag as the string of the tag, as directiveDropsTag describes. So the
 +// text of an alias of a block scalar leaves out that tag in block text
-+// too, as in "c: |\n  x" for "c: !!u *x" when x anchors "|\n  x". In
-+// flow text, the alias writes the block scalar double-quoted after the
++// too, as in "c: |\n  x" for "c: !!u *x" when x anchors "|\n  x". The
++// anchor can also hold another alias of the block scalar under such a tag.
++// In flow text, the alias writes the block scalar double-quoted after the
 +// tag. The anchor can hold the block scalar under a core tag outside
 +// those that textTag reports, such as "!!null", which the decoder reads
 +// as a value other than the string. The alias then keeps its tag, as
@@ -1830,20 +1837,21 @@
 +	if customStringTag(n) && f.aliasOfCollection(alias) {
 +		return true
 +	}
-+	_, anchorTag, _, ok := f.aliasScalar(alias)
-+	if !ok {
-+		anchorTag = nil
-+	}
-+	if customStringTag(n) && anchorTag != nil && yamlscan.NodeTag(anchorTag) == token.BinaryTag {
++	if throughTag(n) {
 +		return true
 +	}
-+	if f.secondaryHandle && f.flow == 0 && textTag(n) && (anchorTag == nil || textTag(anchorTag)) {
-+		target := nodeUnderProps(f.anchorNodeMap[f.aliasKey(alias)])
-+		if _, ok := target.(*ast.LiteralNode); ok {
-+			return true
-+		}
++	end := f.aliasScalar(alias)
++	if !end.ok {
++		return false
 +	}
-+	return throughTag(n)
++	if customStringTag(n) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag {
++		return true
++	}
++	if f.secondaryHandle && f.flow == 0 && textTag(n) && end.text == "" && (end.tag == nil || textTag(end.tag)) {
++		_, literal := end.node.(*ast.LiteralNode)
++		return literal
++	}
++	return false
 +}
 +
 +// aliasOfCollection reports whether alias leads to a mapping or a
@@ -1918,8 +1926,13 @@
 +// "c: !!int 1" as the decoder reads the alias. The same holds for an
 +// implicit key, as in "!!int *x : 3", and for an anchor whose node is an
 +// alias under a tag that the decoder reads as the alias alone, as in
-+// "b: &y !t *x\nc: !!int *y". A block scalar of the anchor goes
-+// double-quoted after n in flow text, as formatFlow writes a block scalar.
++// "b: &y !t *x\nc: !!int *y". It holds too for an anchor whose node is an
++// alias under a tag that emptyNullTag reports, as overString describes. So
++// "b: &y !!str *x\nc: !!str *y" gives "c: !!str \"1\"" when x anchors 1.
++// The same holds for an alias under the core tag of nulls, as overNull
++// describes, when n is a string tag, a null tag, or a binary tag. A block
++// scalar of the anchor goes double-quoted after n in flow text, as
++// formatFlow writes a block scalar.
 +// It holds too when liftedScalar writes a string in place of the scalar,
 +// also for an anchor without a tag. So "a: &x 0x10\nc: !!str *x" gives
 +// "c: !!str \"16\"", which both readers read as the decoder reads the
@@ -1956,35 +1969,37 @@
 +	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
 +		return false
 +	}
-+	value, anchorTag, tagged, ok := f.aliasScalar(alias)
++	end := f.aliasScalar(alias)
++	if !end.ok {
++		return false
++	}
++	text, ok := liftedScalar(n, end)
 +	if !ok {
 +		return false
 +	}
-+	text, ok := liftedScalar(n, value, anchorTag)
-+	if !ok {
-+		return false
-+	}
-+	switch value.(type) {
++	switch end.node.(type) {
 +	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
-+		*ast.NullNode, *ast.InfinityNode, *ast.NanNode, *ast.LiteralNode:
++		*ast.NullNode, *ast.InfinityNode, *ast.NanNode, *ast.LiteralNode, *ast.MergeKeyNode:
 +	default:
 +		return false
 +	}
-+	if null, ok := value.(*ast.NullNode); ok {
++	if null, ok := end.node.(*ast.NullNode); ok {
 +		return text != "" && null.Token != alias.Start
 +	}
-+	return tagged || text != "" ||
++	return end.tagged || text != "" ||
 +		f.secondaryHandle && alias.Start.Position.Line > n.Start.Position.Line
 +}
 +
 +// aliasScalar returns the node that alias reads, under the props of its
 +// anchor, and the tag right before that node, or nil. When that node is
 +// an alias under tags that throughTag reports, aliasScalar follows it to
-+// the node of its own anchor, as the decoder reads such an alias. The
-+// third result reports whether a tag stands before the node or before an
-+// alias on that way. It returns false at an anchor that the formatter
-+// does not hold or is writing out, at an alias that it followed already,
-+// and at an alias under any other tag.
++// the node of its own anchor, as the decoder reads such an alias. It
++// follows an alias under a tag that emptyNullTag reports too, and
++// overString then gives the result. It also follows an alias under the core
++// tag of nulls, and overNull then gives the result. The field ok of the
++// result is false at an anchor that the formatter does not hold or is
++// writing out, at an alias that it followed already, and at an alias under
++// any other tag.
 +//
 +// The formatter calls aliasScalar at each level of a chain of aliases, so
 +// aliasScalar keeps its result in ends under the key of each anchor that it
@@ -1993,9 +2008,12 @@
 +// an anchor for the time that it writes the anchor out. An earlier anchor of
 +// the chain holds only the next alias, so no alias inside it leads back to
 +// it, unless the chain is a loop.
-+func (f *Formatter) aliasScalar(alias *ast.AliasNode) (ast.Node, *ast.TagNode, bool, bool) {
++func (f *Formatter) aliasScalar(alias *ast.AliasNode) scalarEnd {
 +	var (
-+		keys   []string
++		keys []string
++		// over holds, for each anchor of keys, the tags before the alias
++		// that the anchor holds.
++		over   [][]*ast.TagNode
 +		tagged []bool
 +		end    scalarEnd
 +		seen   = map[string]bool{}
@@ -2031,9 +2049,11 @@
 +			if len(tags) > 0 {
 +				end.tag = tags[len(tags)-1]
 +			}
++			tags = nil
 +		}
++		over = append(over, tags)
 +		for _, tag := range tags {
-+			if !throughTag(tag) {
++			if !throughTag(tag) && !emptyNullTag(tag) && yamlscan.NodeTag(tag) != token.NullTag {
 +				next = nil
 +			}
 +		}
@@ -2043,22 +2063,87 @@
 +		f.ends = map[string]scalarEnd{}
 +	}
 +	for i, key := range slices.Backward(keys) {
++		for _, tag := range slices.Backward(over[i]) {
++			if emptyNullTag(tag) {
++				end = overString(tag, end)
++			} else if yamlscan.NodeTag(tag) == token.NullTag {
++				end = overNull(tag, end)
++			}
++		}
 +		end.tagged = end.ok && (end.tagged || tagged[i])
 +		f.ends[key] = end
 +	}
-+	return end.node, end.tag, end.tagged, end.ok
++	return end
 +}
 +
 +// scalarEnd holds the result of aliasScalar for the anchor of an alias.
 +type scalarEnd struct {
++	// node is the node that the alias reads, and tag is the tag that the
++	// decoder reads it under, or nil.
 +	node ast.Node
 +	tag  *ast.TagNode
++	// text is the double-quoted string that the decoder reads for the
++	// alias in place of node, or empty when the alias reads node. A tag
++	// before an alias on the way to node sets it, as overString describes.
++	text string
++	// null reports whether the decoder reads a null for the alias in place
++	// of node. The core tag of nulls before an alias on the way to node
++	// sets it, as overNull describes.
++	null bool
 +	// at is the key of the anchor where aliasScalar stopped, and open
 +	// reports whether the formatter was writing out that anchor.
-+	at     string
-+	open   bool
++	at   string
++	open bool
++	// tagged reports whether a tag stands before node or before an alias
++	// on the way to node.
 +	tagged bool
 +	ok     bool
++}
++
++// overString returns the end of an anchor whose node is an alias under
++// tag, a tag that emptyNullTag reports. That alias reads end. The decoder
++// reads the anchor as the string of end. So the result holds tag in place
++// of the tag of end, and the text that liftedScalar finds for tag. A tag
++// before an alias of the anchor then replaces tag. So when x anchors 1, and
++// y anchors "!!str *x", the alias of "c: !!int *y" gives "c: !!int \"1\"".
++//
++// The text of the result is empty when node, a block scalar or a quoted
++// scalar, holds the string. The field ok is false when node is not a
++// scalar, and when liftedScalar does not find a string. A "!!" tag of a
++// %TAG directive with a custom prefix keeps binary data as bytes, so
++// overString returns end for an alias of binary data under such a tag.
++func overString(tag *ast.TagNode, end scalarEnd) scalarEnd {
++	if !end.ok || customStringTag(tag) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag {
++		return end
++	}
++	text, ok := liftedScalar(tag, end)
++	if _, scalar := end.node.(ast.ScalarNode); !ok || !scalar {
++		end.ok = false
++		return end
++	}
++	if _, literal := end.node.(*ast.LiteralNode); text == "" && !literal {
++		if tk := end.node.GetToken(); tk != nil && tk.Type != token.SingleQuoteType && tk.Type != token.DoubleQuoteType {
++			// liftedScalar keeps the text of a plain scalar under a tag
++			// that customStringTag reports. Another tag in place of tag
++			// can read that text as a number or a null.
++			text = strconv.Quote(tk.Value)
++		}
++	}
++	end.tag, end.text, end.null = tag, text, false
++	return end
++}
++
++// overNull returns the end of an anchor whose node is an alias under tag,
++// the core tag of nulls. That alias reads end. The decoder reads the anchor
++// as a null, whatever scalar end holds. So the result holds tag in place of
++// the tag of end, and null in place of its text. When x anchors 1, and y
++// anchors "!!null *x", the alias of "c: !!str *y" gives "c: !!str \"\"".
++// The field ok reports whether node is a scalar, also when overString cleared
++// it further down the chain.
++func overNull(tag *ast.TagNode, end scalarEnd) scalarEnd {
++	_, end.ok = end.node.(ast.ScalarNode)
++	end.tag, end.text, end.null = tag, "", true
++	return end
 +}
 +
 +// throughTag reports whether the decoder reads an alias of a scalar under
@@ -2077,12 +2162,21 @@
 +	return true
 +}
 +
-+// liftedScalar returns the text that takes the place of the text of
-+// value, the scalar that an alias under tag writes out, as liftsAliasTag
-+// describes. aliasScalar finds value and anchorTag, the tag right before
-+// value in its anchor. The text is empty when the alias writes value as
-+// it is. The second result reports false when no scalar after tag reads
-+// as the decoder reads the alias.
++// liftedScalar returns the text that takes the place of the text of the
++// node of end, the scalar that an alias under tag writes out, as
++// liftsAliasTag describes. aliasScalar finds end. The text is empty when
++// the alias writes that scalar as it is. The second result reports false
++// when no scalar after tag reads as the decoder reads the alias.
++//
++// When end holds a text, that text is the string that the alias reads, so
++// liftedScalar returns it. Under the core tag of nulls, it returns "null",
++// because the decoder reads a null there, whatever string follows the tag.
++//
++// When end reads as a null through an alias under the core tag of nulls,
++// liftedScalar returns `""` under a tag that emptyNullTag reports and under
++// the core tag of binary data, and "null" under the core tag of nulls. It
++// reports false under any other tag, because the text would then need both
++// tags, as in "!!int  !!null 1".
 +//
 +// The decoder reads the alias under a tag that stringTag or
 +// customStringTag reports as the string of the value of the anchor. That
@@ -2111,7 +2205,23 @@
 +// that textTag reports by its text, as in "&x !t null", and it decodes that
 +// text as base64. So liftedScalar gives the empty text for such a null
 +// under the tag of binary data.
-+func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (string, bool) {
++func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
++	if end.text != "" {
++		if !customStringTag(tag) && yamlscan.NodeTag(tag) == token.NullTag {
++			return "null", true
++		}
++		return end.text, true
++	}
++	if end.null {
++		switch name := yamlscan.NodeTag(tag); {
++		case emptyNullTag(tag), name == token.BinaryTag:
++			return `""`, true
++		case name == token.NullTag:
++			return "null", true
++		}
++		return "", false
++	}
++	value, anchorTag := end.node, end.tag
 +	if !stringTag(tag) && !customStringTag(tag) {
 +		null, ok := value.(*ast.NullNode)
 +		if !ok {
@@ -2445,7 +2555,7 @@
  	}
  	return joinTag(tag+comment, head+body)
  }
-@@ -3716,11 +5131,19 @@
+@@ -3721,11 +5382,19 @@
  // between the tag and the scalar, the comment must end the line of the
  // anchor, which takes the place of the tag. An implicit key sits on one
  // line, and a parse without comments writes none, so neither lifts a tag.
@@ -2454,15 +2564,15 @@
  func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 -	if !f.existsComment || f.implicitKey > 0 {
 +	if f.implicitKey > 0 {
- 		return false
- 	}
--	scalar := localScalar(n)
++		return false
++	}
 +	if f.directiveScalar(n) != nil {
 +		return true
 +	}
 +	if !f.existsComment {
-+		return false
-+	}
+ 		return false
+ 	}
+-	scalar := localScalar(n)
 +	scalar := f.localScalar(n)
  	if scalar == nil {
  		return false
@@ -3162,21 +3272,21 @@
  	if f.anchorNodeMap != nil {
  		var head, comment, brk string
  		if withHead {
-@@ -4626,11 +6651,30 @@
+@@ -4628,11 +6719,30 @@
  		if node != nil && f.budget != nil && *f.budget < 0 {
  			return ""
  		}
 +		var (
-+			scalar    ast.Node
-+			anchorTag *ast.TagNode
-+			quoted    string
++			scalar ast.Node
++			quoted string
 +		)
 +		if aliasTag != nil && node != nil {
 +			// niceyaml: the tag of the alias goes right before the
 +			// scalar that aliasScalar finds, as liftsAliasTag
 +			// describes.
-+			scalar, anchorTag, _, _ = f.aliasScalar(n)
-+			quoted, _ = liftedScalar(aliasTag, scalar, anchorTag)
++			end := f.aliasScalar(n)
++			scalar = end.node
++			quoted, _ = liftedScalar(aliasTag, end)
 +		}
  		if node != nil {
  			// The anchor can sit in another parse than n, such as a
