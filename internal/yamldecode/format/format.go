@@ -411,6 +411,7 @@ type Formatter struct {
 	anchorNodeMap    map[string]ast.Node
 	expanding        map[string]bool
 	ends             map[string]scalarEnd
+	collections      map[string]bool
 	aliasKey         func(*ast.AliasNode) string
 	budget           *Budget
 	// charged counts the bytes of alias text that the formatter took off
@@ -6260,9 +6261,13 @@ func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.Anc
 // the collection. niceyaml: go-yaml refuses such a tag before a
 // collection, as directiveUntagged describes. So the text of an
 // alias of a collection leaves out that tag too, as in "c:\n  b: 1" for
-// "c: !!u *x" when x anchors {b: 1}. The same holds for an alias of a
-// scalar under a binary tag, which the decoder reads as bytes and not as
-// a string. So under "%TAG !! tag:x,2000:", "c: !!u *x" gives
+// "c: !!u *x" when x anchors {b: 1}. The anchor can hold another alias of
+// the collection, as in "&y !!u *x", so aliasOfCollection follows each
+// alias on the way.
+//
+// The text also leaves out that tag before an alias of a scalar under a
+// binary tag, which the decoder reads as bytes and not as a string. So
+// under "%TAG !! tag:x,2000:", "c: !!u *x" gives
 // "c: !<tag:yaml.org,2002:binary> aGk=" when x anchors
 // "!<tag:yaml.org,2002:binary> aGk=".
 //
@@ -6282,8 +6287,7 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	if !ok || f.anchorNodeMap == nil {
 		return false
 	}
-	target := nodeUnderProps(f.anchorNodeMap[f.aliasKey(alias)])
-	if customStringTag(n) && f.secondaryHandle && collectionNode(target) {
+	if customStringTag(n) && f.secondaryHandle && f.aliasOfCollection(alias) {
 		return true
 	}
 	_, anchorTag, _, ok := f.aliasScalar(alias)
@@ -6294,11 +6298,44 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 		return true
 	}
 	if f.secondaryHandle && f.flow == 0 && textTag(n) && (anchorTag == nil || textTag(anchorTag)) {
+		target := nodeUnderProps(f.anchorNodeMap[f.aliasKey(alias)])
 		if _, ok := target.(*ast.LiteralNode); ok {
 			return true
 		}
 	}
 	return throughTag(n)
+}
+
+// aliasOfCollection reports whether alias leads to a mapping or a
+// sequence, through every anchor, tag, and other alias on the way. It
+// returns false for a chain of aliases that loops.
+//
+// The formatter calls aliasOfCollection at each level of a chain of
+// aliases, so aliasOfCollection keeps its result in collections under the
+// key of each anchor that it followed. It keeps false for each of them
+// during the walk, which ends a loop.
+func (f *Formatter) aliasOfCollection(alias *ast.AliasNode) bool {
+	if f.collections == nil {
+		f.collections = map[string]bool{}
+	}
+	var keys []string
+	found := false
+	for alias != nil {
+		key := f.aliasKey(alias)
+		if kept, ok := f.collections[key]; ok {
+			found = kept
+			break
+		}
+		f.collections[key] = false
+		keys = append(keys, key)
+		target := nodeUnderProps(f.anchorNodeMap[key])
+		found = collectionNode(target)
+		alias, _ = target.(*ast.AliasNode)
+	}
+	for _, key := range keys {
+		f.collections[key] = found
+	}
+	return found
 }
 
 // aliasWithoutTag writes n, a tag right before an alias, without the tag,
@@ -8826,10 +8863,12 @@ func anchorLead(n ast.Node) []*ast.CommentNode {
 // flowLead writes node, the anchor of n, in flow style after blanks, the
 // blanks before n. A tag that is not empty goes right before the text of
 // node, and a scalar that is not empty takes the place of that text, as
-// liftedScalar writes it. The comments after the name of the anchor end their lines, so
-// flowLead writes them first. A blank comes before the "#" of the first
-// comment. When n starts its line after a comment, the blanks
-// are the indent of that line, and the first comment keeps them. The
+// liftedScalar writes it. The comments after the name of the anchor end
+// their lines, so flowLead writes them first. A blank comes before the "#"
+// of the first comment. The text of node can start with a comment too, such
+// as the comment after a tag that aliasThroughTag leaves out. A blank comes
+// before that "#" as well. When n starts its line after a comment, the
+// blanks are the indent of that line, and the first comment keeps them. The
 // anchor follows on a line of its own at the column of n. The parser
 // reads a line of a flow collection that starts at that column, because
 // the document starts n at it. In the flow text of an outer alias, the
@@ -8858,6 +8897,9 @@ func (f *Formatter) flowLead(blanks string, n *ast.AliasNode, node ast.Node, tag
 		text = f.addIndentSpace(n.Start.Position.IndentNum, text, true)
 	}
 	if len(lead) == 0 || f.implicitKey > 0 {
+		if blanks == "" && strings.HasPrefix(text, "#") {
+			blanks = " "
+		}
 		return blanks + text
 	}
 	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {

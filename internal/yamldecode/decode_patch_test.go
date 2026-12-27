@@ -19955,6 +19955,42 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !t *y\nv: !t *z\n",
 			want: directive + "- 1\n- 2\n",
 		},
+		"secondary tags on an alias and on the alias of its anchor": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv: !!u *y\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"secondary tags on a chain of mapping aliases": {
+			src:  directive + "a: &x\n  k: 1\n  l: 2\nb: &y !!u *x\nc: &z !!u *y\nv: !!u *z\n",
+			want: directive + "k: 1\nl: 2\n",
+		},
+		"secondary tag above a chain with a tagged collection": {
+			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!int *x\nv: !!str *y\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"secondary tag on an alias of a local-tagged alias": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !t *x\nv: !!u *y\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"alias of an alias under a chain of secondary tags": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !!u *y\nv: *z\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"chain of secondary tags in a mapping value": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv:\n  k: !!u *y\n  l: 3\n",
+			want: directive + "k:\n   - 1\n   - 2\nl: 3",
+		},
+		"chain of secondary tags in a flow mapping": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv: {k: !!u *y}\n",
+			want: directive + "{k: [1, 2]}",
+		},
+		"comment after the anchor of a chain that starts a flow sequence": {
+			src:  directive + "a: &x # c\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !!u *y\nv: [*z, 2]\n",
+			want: directive + "[ # c\n          [1, 2], 2]",
+		},
+		"comment after a secondary tag of a chain that starts a flow sequence": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u # q\n  *x\nc: &z !!u *y\nv: [*z, 2]\n",
+			want: directive + "[ # q\n          [1, 2], 2]",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -20361,6 +20397,89 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 			assert.Equal(t, want.V, stock)
 		})
 	}
+}
+
+func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
+	t.Parallel()
+
+	// An alias inside its own anchor leads back to itself, and so do two
+	// anchors that hold an alias of each other. The formatter follows each
+	// alias of a loop one time, and the text ends with a null for the loop.
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	tcs := map[string]struct {
+		src    string
+		suffix string
+	}{
+		"alias of its own anchor": {
+			src:    directive + "v: &x !!u *x\n",
+			suffix: directive + "!<tag:x,2000:u> null",
+		},
+		"loop of two anchors": {
+			src:    directive + "a: &x [1]\nb: &y !!u *x\nc: &x !!u *y\nv: !!u *x\n",
+			suffix: "!<tag:x,2000:u> null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.True(t, strings.HasSuffix(got.V.s, tc.suffix), "%q", got.V.s)
+		})
+	}
+}
+
+func TestUnmarshalerBytesSecondaryTaggedAliasChainCost(t *testing.T) {
+	t.Parallel()
+
+	// The number of calls to the resolver counts the steps that the decoder
+	// and the formatter take along the aliases of a chain. The calls grow
+	// with the length of the chain, not with its square.
+	calls := func(n int) int {
+		var sb strings.Builder
+
+		sb.WriteString("%TAG !! tag:x,2000:\n---\na0: &a0\n  - 1\n  - 2\n")
+
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(&sb, "a%[1]d: &a%[1]d !!u *a%[2]d\n", i, i-1)
+		}
+
+		fmt.Fprintf(&sb, "v: !!u *a%d\n", n)
+
+		file, err := yamlparse.ParseBytes([]byte(sb.String()), 0)
+		require.NoError(t, err)
+
+		body := file.Docs[len(file.Docs)-1].Body
+		b := &binder{last: map[string]ast.Node{}, bound: map[*ast.AliasNode]ast.Node{}, nulls: map[int]bool{}}
+		ast.Walk(b, body)
+
+		count := 0
+		dec := yaml.NewDecoder(
+			bytes.NewReader(nil),
+			yaml.Directives("%TAG !! tag:x,2000:\n"),
+			yaml.ResolveAlias(func(alias *ast.AliasNode) (ast.Node, bool) {
+				count++
+
+				node, ok := b.bound[alias]
+
+				return node, ok
+			}),
+		)
+
+		var got struct{ V bytesValue }
+
+		require.NoError(t, dec.DecodeFromNode(body, &got))
+		assert.Equal(t, "%TAG !! tag:x,2000:\n---\n- 1\n- 2\n", got.V.s)
+
+		return count
+	}
+
+	short, long := calls(100), calls(200)
+	assert.Less(t, long, 3*short, "%d calls for 100 aliases", short)
 }
 
 func TestUnmarshalLocalTagOnScalar(t *testing.T) {
