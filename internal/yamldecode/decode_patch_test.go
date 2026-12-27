@@ -19639,6 +19639,112 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesLineCommentAfterAliasOfEmptyBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// The empty lines after the header are the content of a block scalar
+	// that keeps them, so the text holds them after the comment. Go-yaml
+	// refuses an entry after such a scalar, also in a document without
+	// aliases and comments, so stockErr marks those texts.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		stockErr bool
+	}{
+		"str tag": {
+			src:  "a: &x |+\n\nv: !!str *x # c\n",
+			want: "!!str  |+ # c\n\n",
+		},
+		"local tag": {
+			src:  "a: &x |+\n\nv: !t *x # c\n",
+			want: "|+ # c\n\n",
+		},
+		"two empty lines": {
+			src:  "a: &x |+\n\n\nv: !!str *x # c\n",
+			want: "!!str  |+ # c\n\n\n",
+		},
+		"line breaks with carriage returns": {
+			src:  "a: &x |+\r\n\r\nv: !!str *x # c\r\n",
+			want: "!!str  |+ # c\n\n",
+		},
+		"folded scalar": {
+			src:  "a: &x >+\n\nv: !!str *x # c\n",
+			want: "!!str  >+ # c\n\n",
+		},
+		"comment after the header": {
+			src:  "a: &x |+ # h\n\nv: !!str *x # c\n",
+			want: "!!str  |+ # h # c\n\n",
+		},
+		"comment at the end of the document": {
+			src:  "a: &x |+\n\nv: !!str *x # c",
+			want: "!!str  |+ # c\n\n",
+		},
+		"alias of a tagged alias": {
+			src:  "a: &x |+\n\nb: &y !t *x # d\nv:\n  - *y # c\n",
+			want: "- |+ # d # c\n\n",
+		},
+		"last item of a sequence": {
+			src:  "a: &x |+\n\nv:\n  - 1\n  - *x # c\n",
+			want: "- 1\n- |+ # c\n\n",
+		},
+		"item before another": {
+			src:      "a: &x |+\n\nv:\n  - *x # c\n  - 2\n",
+			want:     "- |+ # c\n\n- 2",
+			stockErr: true,
+		},
+		"value on the line below its key": {
+			src:      "a: &x |+\n\nv:\n  k:\n    *x # c\n  j: 2\n",
+			want:     "k: # c\n  |+\n\nj: 2",
+			stockErr: true,
+		},
+		"value before a comment line": {
+			src:      "a: &x |+\n\nv:\n  k: *x # c\n  # e\n  j: 2\n",
+			want:     "k: |+ # c\n\n# e\nj: 2",
+			stockErr: true,
+		},
+		"clip chomping": {
+			src:  "a: &x |\n\nv:\n  k: *x # c\n  j: 2\n",
+			want: "k: | # c\nj: 2",
+		},
+		"strip chomping": {
+			src:  "a: &x |-\n\nv:\n  k: *x # c\n  j: 2\n",
+			want: "k: |- # c\nj: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if tc.stockErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesLineCommentAfterAliasInsideAndOutsideAnchor(t *testing.T) {
 	t.Parallel()
 
