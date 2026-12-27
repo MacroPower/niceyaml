@@ -26,9 +26,12 @@
 // of the keys. The text that the decoder hands an unmarshaler reads as the
 // value of its node, with the comments of the document. The text leaves
 // out the comment lines below the header of a block scalar without content
-// when that scalar is the whole node of the text or of an alias in it. The
-// diffs also add the options and error types of this package. The tests in
-// decode_patch_test.go pin each case.
+// when that scalar is the whole node of the text or of an alias in it. A
+// block scalar can end a reference document without a final line break. The
+// text of an alias in a collection then ends the last line of that scalar,
+// and the header takes strip chomping when the value does not hold the added
+// line break. The diffs also add the options and error types of this package.
+// The tests in decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. They also hold [DecodeText],

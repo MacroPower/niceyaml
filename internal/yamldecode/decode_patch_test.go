@@ -23215,45 +23215,46 @@ func TestUnmarshalerBytesAliasLoneCarriageReturns(t *testing.T) {
 func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	t.Parallel()
 
-	// The block scalar of the anchor ends its document without a line
-	// break. The text of an alias with a line comment then ends without
-	// one too, because the scalar reads an added one as content. A scalar
-	// with strip chomping drops the line break, so the text can hold it.
-	// The rows with an entry after the alias end the anchor with strip
-	// chomping or with a value that is not a block scalar. No row has such
-	// an entry after a scalar that keeps the line break, and no row ends
-	// the anchor with an alias of a scalar that lacks its line break. A
-	// blank after an alias gives the line break to the name of the alias,
-	// and the text places it by the same rules.
+	// The value of the anchor ends its document without a line break. An
+	// entry or a comment can follow the text of an alias, so that text ends
+	// its last line. A block scalar then takes strip chomping, because its
+	// value does not hold the added line break. A blank after an alias gives
+	// the line break of the document to the name of the alias. A value that
+	// is itself the alias keeps the header and the end of the scalar, because
+	// no entry or comment follows it in the text. A scalar whose lines all
+	// end keeps its header too, also when its value is empty.
 	tcs := map[string]struct {
 		ref  string
 		src  string
 		want string
+		// The value that go-yaml reads for the text, when it differs from
+		// the value of the document.
+		stock any
 	}{
 		"block scalar": {
 			ref:  "a: &x |\n  t",
 			src:  "v:\n  c: *x # d\n",
-			want: "c: | # d\n  t",
+			want: "c: |- # d\n  t\n",
 		},
 		"keep chomping": {
 			ref:  "a: &x |+\n  t",
 			src:  "v:\n  c: *x # d\n",
-			want: "c: |+ # d\n  t",
+			want: "c: |- # d\n  t\n",
 		},
 		"value outside the text": {
 			ref:  "a: &x >\n  t",
 			src:  "v:\n  c: *x # d\nw: 1\n",
-			want: "c: > # d\n  t",
+			want: "c: >- # d\n  t\n",
 		},
 		"last value of a mapping": {
 			ref:  "a: &x\n  k: |\n    t",
 			src:  "v:\n  - *x # d\n",
-			want: "- # d\n  k: |\n    t",
+			want: "- # d\n  k: |-\n    t\n",
 		},
 		"last item of a sequence": {
 			ref:  "a: &x\n  - 1\n  - !!str |\n    t",
 			src:  "v:\n  - *x # d\n",
-			want: "- # d\n  - 1\n  - !!str |\n    t",
+			want: "- # d\n  - 1\n  - !!str |-\n    t\n",
 		},
 		"alias of a scalar that ends its line": {
 			ref:  "z: &z |\n  t\na: &x\n  k: *z",
@@ -23293,17 +23294,144 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"blank after an alias of a block scalar at the end of the text": {
 			ref:  "a: &x |\n  t",
 			src:  "v:\n  - *x \nw: 1\n",
-			want: "- |\n  t",
+			want: "- |-\n  t\n",
 		},
 		"blank after an alias of a sequence that ends with a block scalar": {
 			ref:  "a: &x\n  - |\n    t",
 			src:  "v:\n  - *x \nw: 1\n",
-			want: "-\n  - |\n    t",
+			want: "-\n  - |-\n    t\n",
 		},
 		"blank after an alias of a scalar with strip chomping before an entry": {
 			ref:  "a: &x |-\n  t",
 			src:  "v:\n  - *x \n  - 3\n",
 			want: "- |-\n  t\n- 3",
+		},
+		"entry of a mapping": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  c: *x\n  d: 3\n",
+			want: "c: |-\n  t\nd: 3",
+		},
+		"entry of a sequence after a folded scalar": {
+			ref:  "a: &x >\n  t",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- >-\n  t\n- 3",
+		},
+		"entry after keep chomping": {
+			ref:  "a: &x |+\n  t",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- |-\n  t\n- 3",
+		},
+		"entry after a line comment": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  c: *x # d\n  d: 3\n",
+			want: "c: |- # d\n  t\nd: 3",
+		},
+		"entry after a header with a comment": {
+			ref:  "a: &x | # h\n  t",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- |- # h\n  t\n- 3",
+		},
+		"entry after the last value of a mapping": {
+			ref:  "a: &x\n  k: |\n    t",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "-\n  k: |-\n    t\n- 3",
+		},
+		"entry after an alias of an alias": {
+			ref:  "a: &x |\n  t",
+			src:  "b: &y\n  - *x\nv:\n  - *y\n  - 3\n",
+			want: "-\n  - |-\n    t\n- 3",
+		},
+		"entry after a tagged alias": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  - !!str *x\n  - 3\n",
+			want: "- !!str  |-\n  t\n- 3",
+		},
+		"entry after an indentation indicator": {
+			ref:  "a: &x |2+\n   t\n  u",
+			src:  "v:\n  - - *x\n  - 3\n",
+			want: "- - |2-\n     t\n    u\n- 3",
+		},
+		"indentation indicator under a core tag": {
+			ref:  "a: &x |2+\n  aGk=",
+			src:  "v: !!binary *x\n",
+			want: "!!binary  |-\n  aGk=\n",
+		},
+		"entry of an explicit key": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  ? a\n  : *x\n  ? b\n  : 1\n",
+			want: "? a\n: |-\n  t\n? b\n: 1",
+		},
+		"comment line": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  - *x\n  # f\n",
+			want: "- |-\n  t\n# f\n",
+		},
+		"comment line after a line comment": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  - 1\n  - *x # d\n  # f\n",
+			want: "- 1\n- |- # d\n  t\n# f\n",
+		},
+		"comment line past the indent of the scalar": {
+			ref:  "a: &x |\n  t",
+			src:  "v:\n  - *x\n      # f\n  - 3\n",
+			want: "- |-\n  t\n# f\n- 3",
+		},
+		"scalar without content before empty lines": {
+			ref:  "a: &x |+",
+			src:  "v:\n  - *x\n\n\n  - 3\n",
+			want: "- |-\n- 3",
+		},
+		"scalar without content before a comment line": {
+			ref:  "a: &x |",
+			src:  "v:\n  - *x\n      # f\n  - 3\n",
+			want: "- |-\n# f\n- 3",
+		},
+		"last line of blanks after keep chomping": {
+			ref:  "a: &x |+\n  ",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- |+\n  \n- 3",
+		},
+		"last line of blanks past the indent of the scalar": {
+			ref:  "a: &x |2\n  t\n    ",
+			src:  "v:\n  - - *x\n  - 3\n",
+			want: "- - |2-\n    t\n      \n- 3",
+			// Go-yaml leaves the blanks at the end out of the value.
+			stock: []any{[]any{"t\n"}, uint64(3)},
+		},
+		"explicit key without a colon": {
+			ref:  "a:\n  ? &x |\n    t",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- |-\n    t\n- 3",
+		},
+		"last explicit key of a mapping without a colon": {
+			ref:  "a: &x\n  ? |\n    t",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "-\n  ? |-\n    t\n  :\n- 3",
+		},
+		"strip chomping before an entry of its own document": {
+			ref:  "a:\n  k: &x |-\n    t\n  j: 1",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- |-\n    t\n- 3",
+		},
+		"indent of the next line after keep chomping": {
+			ref:  "a: &x\n  k: |+\n    t\n  ",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "-\n  k: |+\n    t\n- 3",
+		},
+		"line of blanks after a header without content": {
+			ref:  "a: &x |2\n  ",
+			src:  "v:\n  -\n    *x\n  - 3\n",
+			want: "-\n  |2\n- 3",
+		},
+		"header with a comment that ends its line": {
+			ref:  "a: &x | # h\n",
+			src:  "v:\n  - *x\n  # f\n",
+			want: "- | # h\n# f\n",
+		},
+		"alias as the whole value": {
+			ref:  "a: &x |\n  t",
+			src:  "v: *x\n",
+			want: "|\n  t",
 		},
 	}
 
@@ -23331,9 +23459,37 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
 			assert.Equal(t, want.V, reread)
 			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+
+			if tc.stock != nil {
+				want.V = tc.stock
+			}
+
 			assert.Equal(t, want.V, stock)
 		})
 	}
+}
+
+func TestUnmarshalerBytesFlowPairAliasOfReferenceWithoutFinalNewline(t *testing.T) {
+	t.Parallel()
+
+	// The text of a pair of a flow sequence places the content of a block
+	// scalar by its header, also when that header takes strip chomping.
+	refs := yaml.ReferenceReaders(strings.NewReader("a: &x |2+\n   t\n  u"))
+
+	var got struct{ V []bytesValue }
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte("v: [k:\n  *x]\n"), &got, refs))
+	require.Len(t, got.V, 1)
+	assert.Equal(t, "k:\n |2-\n   t\n  u\n", got.V[0].s)
+
+	var reread, stock any
+
+	want := map[string]any{"k": " t\nu"}
+
+	require.NoError(t, yaml.Unmarshal([]byte(got.V[0].s), &reread))
+	assert.Equal(t, want, reread)
+	require.NoError(t, up.Unmarshal([]byte(got.V[0].s), &stock))
+	assert.Equal(t, want, stock)
 }
 
 func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {

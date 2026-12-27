@@ -994,6 +994,9 @@ func longestLine(lines []string) int {
 // it. So "|2-" becomes "|-".
 func withoutIndicator(line, header string) string {
 	at := headerIndex(line, header)
+	if !strings.HasPrefix(line[at:], header) {
+		header = strippedHeader(header)
+	}
 	return line[:at] + header[:1] + strings.Trim(header[1:], "123456789") + line[at+len(header):]
 }
 
@@ -1258,7 +1261,7 @@ func (f *Formatter) indicatorLines(lines []string, colon int, after string, lit 
 			text, _, _ = strings.Cut(normalizeNewLineChars(after), "\n")
 		}
 		text = strings.TrimLeft(text, " \t")
-		if text != "" && !strings.HasPrefix(text, "#") && strings.Contains(text, lit.Start.Value) {
+		if holdsHeader(text, lit.Start.Value) {
 			header = i
 		}
 	}
@@ -1344,9 +1347,13 @@ func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 // contentLines returns the count of the lines of the content of lit, up to
 // its last line. A last line that holds only spaces counts, because the
 // parser reads it as content. The blanks after the last line break of the
-// origin of lit are the indent of the next line, and they do not count.
+// origin of lit are the indent of the next line, and they do not count. They
+// count as a last line when no line break ends lit, as endsLastLine reports.
 func contentLines(lit *ast.LiteralNode) int {
-	body := strings.TrimRight(strings.TrimRight(normalizeNewLineChars(lit.Value.Token.Origin), " \t"), "\n")
+	body := normalizeNewLineChars(lit.Value.Token.Origin)
+	if endsLastLine(lit.Start.Origin, lit) {
+		body = strings.TrimRight(strings.TrimRight(body, " \t"), "\n")
+	}
 	if body == "" {
 		return 0
 	}
@@ -1396,12 +1403,14 @@ func holdsHeader(line, header string) bool {
 }
 
 // headerIndex returns the index in line of header, the header of a block
-// scalar, as a word of its own before any comment. It returns -1 when line
-// does not hold it. An anchor that ends with the text of the header, as in
-// "&a|1", does not hold it.
+// scalar, as a word of its own before any comment. It also finds the header
+// with strip chomping, as formatLiteral can write it. It returns -1 when
+// line does not hold either. An anchor that ends with the text of the
+// header, as in "&a|1", does not hold it.
 func headerIndex(line, header string) int {
+	stripped := strippedHeader(header)
 	for at, word := range propWords(line) {
-		if word == header {
+		if word == header || word == stripped {
 			return at
 		}
 	}
@@ -2411,6 +2420,13 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // the comment lines below the header of loneLiteral. A scalar with an
 // indentation indicator loses those lines too, because go-yaml refuses a
 // text such as "|2\n# d".
+//
+// An entry, a colon, or a comment can follow the text of an alias on a line
+// of its own. A block scalar that ends a reference document can lack the
+// line break before that line, as in "a: &x |\n  t". So the formatter ends
+// the last line of such a scalar in the text of an alias. When the value
+// does not hold that line break, the header takes strip chomping, as in
+// "|-\n  t\n".
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	f.lastLiteral = n
 	content := f.origin(n.Value.Token)
@@ -2430,11 +2446,58 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 			return cm.Token.Position.Line > n.Start.Position.Line
 		}))
 	}
+	header := f.origin(n.Start)
+	var above, comment string
 	if head, rest := f.splitHead(g, n.Start); head != nil || commentAbove(g, n.Start) {
-		return f.formatCommentGroup(head) + f.scalarOrigin(n.Start) + f.headLineComment(n.Start) +
-			f.formatCommentGroup(rest) + content
+		above = f.formatCommentGroup(head)
+		comment = f.headLineComment(n.Start) + f.formatCommentGroup(rest)
+	} else {
+		comment = f.formatCommentGroup(g)
 	}
-	return f.scalarOrigin(n.Start) + f.formatCommentGroup(g) + content
+	if f.aliases > 0 && !endsLastLine(header+comment, n) {
+		if !endsWithLineBreak(n.Value.Value) {
+			header = strings.Replace(header, n.Start.Value, strippedHeader(n.Start.Value), 1)
+		}
+		content += "\n"
+	}
+	return above + f.liftedOrigin(n.Start, header) + comment + content
+}
+
+// endsLastLine reports whether a line break ends the last line of n, a block
+// scalar whose header has the text header. Only the last node of a parse can
+// lack that line break. When that node is an explicit key without a colon,
+// as in "? |\n  t", the implicit null that the parser adds follows it.
+//
+// A scalar without content, such as "|", ends with its header. The parser
+// reads a last line of blanks after a header with "+" as an empty line, so
+// it reads "|+\n  " as "\n" although no line break ends that line. It reads
+// the blanks past the indent of the content as content, so it reads
+// "|\n  t\n   " as "t\n ".
+func endsLastLine(header string, n *ast.LiteralNode) bool {
+	origin, value := n.Value.Token.Origin, n.Value.Value
+	next := n.Value.Token.Next
+	if next != nil && next.Type == token.ImplicitNullType {
+		next = next.Next
+	}
+	switch {
+	case next != nil:
+		return true
+	case value == "":
+		return endsWithLineBreak(strings.TrimRight(header+origin, " \t"))
+	case endsWithLineBreak(value):
+		return strings.ContainsAny(origin, "\r\n")
+	default:
+		return endsWithLineBreak(origin)
+	}
+}
+
+// strippedHeader returns header, the header of a block scalar, with strip
+// chomping. So "|" becomes "|-", and "|2+" becomes "|2-".
+func strippedHeader(header string) string {
+	if strings.Contains(header, "-") {
+		return header
+	}
+	return strings.ReplaceAll(header, "+", "") + "-"
 }
 
 func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
@@ -8839,13 +8902,8 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				// niceyaml: the text of the anchor can end without a line
 				// break, such as a scalar that the alias writes in its
 				// place or the last node of a reference document. The
-				// line breaks after the alias then end its line. A block
-				// scalar at the end of the text reads them as content, so
-				// they follow it only when a later entry needs its own
-				// line.
-				if f.following > 0 || !f.endsInBlockScalar(f.nodeUnderAliases(node)) {
-					formatted += breaks
-				}
+				// line breaks after the alias then end its line.
+				formatted += breaks
 			}
 			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
 				// The line comment of the alias holds the line break that
@@ -9034,20 +9092,17 @@ func tailBreaks(tk *token.Token) string {
 // content, so comment follows the header, the tag, or the start of text
 // there, on the first line of text. Otherwise comment follows the last line
 // of text. When text does not end its line, placeAliasComment adds brk, the
-// line break of the comment, at its end. A block scalar at the end of a
-// reference document can lack its line break, and it reads brk as content
-// unless its header strips the last line break. So placeAliasComment leaves
-// brk out after such a scalar when no entry of a block collection follows.
-// The anchor can hold another alias under a tag, as in "b: &y !t *x". The
-// text then holds what that alias leads to, so placeAliasComment places
-// comment by the node that nodeUnderAliases finds.
+// line break of the comment, at its end. The anchor can hold another alias
+// under a tag, as in "b: &y !t *x". The text then holds what that alias
+// leads to, so placeAliasComment places comment by the node that
+// nodeUnderAliases finds.
 func (f *Formatter) placeAliasComment(text, comment, brk string, node ast.Node) string {
 	target := f.nodeUnderAliases(node)
 	if _, literal := target.(*ast.LiteralNode); literal || blockCollection(target) {
 		start := len(text) - len(strings.TrimLeft(text, " \t"))
 		if i := strings.IndexAny(text[start:], "\r\n"); i >= 0 {
 			text = text[:start+i] + comment + text[start+i:]
-			if !endsWithLineBreak(text) && (f.following > 0 || !f.endsInBlockScalar(target)) {
+			if !endsWithLineBreak(text) {
 				text += brk
 			}
 			return text
@@ -9058,45 +9113,6 @@ func (f *Formatter) placeAliasComment(text, comment, brk string, node ast.Node) 
 		return text + comment + brk
 	}
 	return body + comment + text[len(body):]
-}
-
-// endsInBlockScalar reports whether n is a block scalar that reads a line
-// break after its last line as content, or a block collection whose last
-// value is one. A header with "-", as in "|-", strips that line break.
-// endsInBlockScalar looks through anchors, tags, and aliases.
-func (f *Formatter) endsInBlockScalar(n ast.Node) bool {
-	seen := map[string]bool{}
-	for {
-		switch nn := n.(type) {
-		case *ast.TagNode:
-			n = nn.Value
-		case *ast.AnchorNode:
-			n = nn.Value
-		case *ast.MappingValueNode:
-			n = nn.Value
-		case *ast.MappingNode:
-			if nn.IsFlowStyle || len(nn.Values) == 0 {
-				return false
-			}
-			n = nn.Values[len(nn.Values)-1]
-		case *ast.SequenceNode:
-			if nn.IsFlowStyle || len(nn.Values) == 0 {
-				return false
-			}
-			n = nn.Values[len(nn.Values)-1]
-		case *ast.AliasNode:
-			key := f.aliasKey(nn)
-			if seen[key] {
-				return false
-			}
-			seen[key] = true
-			n = f.anchorNodeMap[key]
-		case *ast.LiteralNode:
-			return !strings.Contains(nn.Start.Value, "-")
-		default:
-			return false
-		}
-	}
 }
 
 // nodeUnderAliases returns the node that n leads to, through every anchor,
