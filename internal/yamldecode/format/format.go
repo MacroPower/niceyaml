@@ -828,12 +828,69 @@ func (f *Formatter) format(n ast.Node) string {
 		// in another collection.
 		text = placeIndicator(text, lit, indent, column)
 	}
+	text = f.trimNewLineCharPrefix(text)
+	if f.startsWithAliasEntries(n) {
+		// niceyaml: trimSpacePrefix takes all the spaces off the first
+		// entry. So trimIndentSpace takes the same count off each later
+		// entry, because both readers refuse or misread a text such as
+		// "- 1\n  - 2".
+		indent = max(indent, entryIndent(text))
+	}
 	return f.placeLastLine(f.placeHeader(n, f.trimSpacePrefix(
-		f.trimIndentSpace(
-			indent,
-			f.trimNewLineCharPrefix(text),
-		),
+		f.trimIndentSpace(indent, text),
 	)))
+}
+
+// startsWithAliasEntries reports whether the text of n starts with the
+// entries of the block collection that an alias reads. That holds when n
+// is a tag right before an alias of such a collection, as in "!t *x". The
+// anchor of the alias can hold another alias, so startsWithAliasEntries
+// follows each alias to the collection. The text must leave out every tag
+// on the way, because a tag that it keeps stands before the entries.
+//
+// The alias writes the entries past the block node that holds it, so they
+// start right of the indent of n. In "a: &x\n  - 1\n  - 2\nv: !t *x", n
+// has the indent 0, and the entries start with two spaces.
+func (f *Formatter) startsWithAliasEntries(n ast.Node) bool {
+	tag, ok := n.(*ast.TagNode)
+	if !ok {
+		return false
+	}
+	if _, ok := tag.Value.(*ast.AliasNode); !ok {
+		return false
+	}
+	seen := map[string]bool{}
+	for {
+		switch nn := n.(type) {
+		case *ast.AnchorNode:
+			n = nn.Value
+		case *ast.TagNode:
+			if !f.aliasThroughTag(nn) && !f.directiveDropsTag(nn) {
+				return false
+			}
+			n = nn.Value
+		case *ast.AliasNode:
+			key := f.aliasKey(nn)
+			if seen[key] || f.expanding[key] {
+				return false
+			}
+			seen[key] = true
+			n = f.anchorNodeMap[key]
+		default:
+			return blockCollection(n)
+		}
+	}
+}
+
+// entryIndent returns the count of spaces that start each entry of the
+// block collection in text. Only a comment line can start left of the
+// entries, so the count is the least indent of the other lines.
+func entryIndent(text string) int {
+	lines := slices.DeleteFunc(strings.Split(normalizeNewLineChars(text), "\n"), func(line string) bool {
+		return strings.HasPrefix(strings.TrimLeft(line, " \t"), "#")
+	})
+	least, _ := leastIndent(lines)
+	return least
 }
 
 // placeLastLine returns text with a last line that go-yaml reads when a

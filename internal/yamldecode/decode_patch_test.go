@@ -19620,6 +19620,129 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
+	t.Parallel()
+
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	// The text of an alias under a tag that the decoder does not honor
+	// starts with the first entry of the collection. Each later entry starts
+	// at the same column, as in the text of the alias without the tag.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"sequence": {
+			src:  "a: &x\n  - 1\n  - 2\nv: !t *x\n",
+			want: "- 1\n- 2\n",
+		},
+		"mapping": {
+			src:  "a: &x\n  k: 1\n  l: 2\nv: !t *x\n",
+			want: "k: 1\nl: 2\n",
+		},
+		"sequence at the column of its key": {
+			src:  "a: &x\n- 1\n- 2\nv: !t *x\n",
+			want: "- 1\n- 2\n",
+		},
+		"sequence in a sequence entry": {
+			src:  "a:\n  - &x\n    - 1\n    - 2\nv: !t *x\n",
+			want: "- 1\n- 2\n",
+		},
+		"alias on the line below its tag": {
+			src:  "a: &x\n  - 1\n  - 2\nv: !t\n  *x\n",
+			want: "- 1\n- 2\n",
+		},
+		"anchor before the tag": {
+			src:  "a: &x\n  - 1\n  - 2\nv: &y !t *x\n",
+			want: "- 1\n- 2\n",
+		},
+		"alias of a tagged alias": {
+			src:  "a: &x\n  - 1\n  - 2\nb: &y !t *x\nv: *y\n",
+			want: "- 1\n- 2\n",
+		},
+		"tagged alias of a tagged alias": {
+			src:  "a: &x\n  - 1\n  - 2\nb: &y !t *x\nv: !t *y\n",
+			want: "- 1\n- 2\n",
+		},
+		"tag on the collection": {
+			src:  "a: &x !t\n  - 1\n  - 2\nv: !t *x\n",
+			want: "!t\n  - 1\n  - 2\n",
+		},
+		"nested collections": {
+			src:  "a: &x\n  k:\n    l: 1\n  m:\n    - 2\nv: !t *x\n",
+			want: "k:\n  l: 1\nm:\n  - 2\n",
+		},
+		"comment line right of the entries": {
+			src:  "a: &x\n      # c\n  k:\n    l: 1\n  m: 2\nv: !t *x\n",
+			want: "# c\nk:\n  l: 1\nm: 2\n",
+		},
+		"comment line left of the entries": {
+			src:  "a: &x\n  k:\n    l: 1\n # c\n  m: 2\nv: !t *x\n",
+			want: "k:\n  l: 1\n# c\nm: 2\n",
+		},
+		"line comment of the alias": {
+			src:  "a: &x\n  - 1\n  - 2\nv: !t *x # c\n",
+			want: "# c\n- 1\n- 2\n",
+		},
+		"block scalar with an indentation indicator": {
+			src:  "a: &x\n  - |2\n     q\n  - 2\nv: !t *x\n",
+			want: "- |2\n   q\n- 2\n",
+		},
+		"block scalar with lines that start with a number sign": {
+			src:  "a: &x\n  - |\n    # q\n     # r\n  - 2\nv: !t *x\n",
+			want: "- |\n  # q\n   # r\n- 2\n",
+		},
+		"carriage returns": {
+			src:  "a: &x\r\n  - 1\r\n  - 2\r\nv: !t *x\r\n",
+			want: "- 1\n- 2\n",
+		},
+		"secondary tag directive": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nv: !!u *x\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"tag on the collection under a secondary tag directive": {
+			src:  directive + "a: &x !!w\n  - 1\n  - 2\nv: !!u *x\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"tagged alias of an alias under a secondary tag directive": {
+			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv: !t *y\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"tagged alias of a mapping alias under a secondary tag directive": {
+			src:  directive + "a: &x\n  k: 1\n  l: 2\nb: &y !!u *x\nv: !t *y\n",
+			want: directive + "k: 1\nl: 2\n",
+		},
+		"tagged alias of a chain of aliases under a secondary tag directive": {
+			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !t *y\nv: !t *z\n",
+			want: directive + "- 1\n- 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			// With CommentToMap, the text keeps the comments.
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opt))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalLocalTagOnScalar(t *testing.T) {
 	t.Parallel()
 
