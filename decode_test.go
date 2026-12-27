@@ -17959,6 +17959,35 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? !t a: b\n: c\n",
 			want:  map[string]any{"map[a:b]": "c"},
 		},
+		"compact mapping with an anchored and tagged empty key as an explicit key": {
+			// Go-yaml refuses this text and the next six.
+			input: "? &y !!str : 1\n: c\n",
+			want:  map[string]any{"map[:1]": "c"},
+		},
+		"compact mapping with an anchored and tagged empty key as an explicit key without a value": {
+			input: "? &y !!str : 1\n",
+			want:  map[string]any{"map[:1]": nil},
+		},
+		"compact mapping with a tagged and anchored empty key as an explicit key": {
+			input: "? !!str &y : 1\n: c\n",
+			want:  map[string]any{"map[:1]": "c"},
+		},
+		"compact mapping with a tagged empty key as an explicit key": {
+			input: "? !!str : 1\n: c\n",
+			want:  map[string]any{"map[:1]": "c"},
+		},
+		"compact mapping with an anchored empty key as an explicit key": {
+			input: "? &y : 1\n: c\n",
+			want:  map[string]any{"map[null:1]": "c"},
+		},
+		"compact mapping of two entries with a tagged empty key as an explicit key": {
+			input: "? &y !!str : 1\n  b: 2\n: c\n",
+			want:  map[string]any{"map[:1 b:2]": "c"},
+		},
+		"compact mapping with a tagged empty key as a nested explicit key above a key": {
+			input: "e:\n  ? &y !!str : 1\n  q: 1\n",
+			want:  map[string]any{"e": map[string]any{"map[:1]": nil, "q": uint64(1)}},
+		},
 		"compact mapping with a merge key as an explicit key": {
 			// Go-yaml reads the "?" and the "<<" as one key, so it refuses
 			// the ":" of the explicit key.
@@ -61188,6 +61217,10 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 			input: "v: {!!str : 1}\n",
 			want:  "{!!str \"\" : 1}\n",
 		},
+		"anchored local tag in a flow mapping": {
+			input: "v: {&x !t  : 1}\n",
+			want:  "{&x null: 1}\n",
+		},
 		"one space in an explicit key in a flow sequence": {
 			input: "v: [a, ? !!str : 1]\n",
 			want:  "[a, {? !!str \"\" : 1}]\n",
@@ -61231,6 +61264,76 @@ func TestDocument_Decode_TextOfTagKeyBlanksBeforeColon(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfAnchoredTagKeyBlanksBeforeColon(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets the blanks between a key of an anchor and
+	// a tag and its colon, with a space for each tab, when the key stands
+	// below a `?`. The decoder reads a tag through a colon that touches it,
+	// so without the blanks the text "? &x !t: 1" is an explicit key 1.
+	// Go-yaml refuses an anchor before such a tag under a `?`.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"local tag": {
+			input: "? &x !t  : 1\n",
+			want:  "? &x !t  : 1\n:\n",
+		},
+		"one space": {
+			input: "? &x !t : 1\n",
+			want:  "? &x !t : 1\n:\n",
+		},
+		"tab": {
+			input: "? &x !t\t : 1\n",
+			want:  "? &x !t  : 1\n:\n",
+		},
+		"block mapping value": {
+			input: "? &x !t  :\n    a: b\n: 2\n",
+			want:  "? &x !t  :\n    a: b\n: 2\n",
+		},
+		"block scalar value": {
+			input: "? &x !t  : |\n    a\n: 2\n",
+			want:  "? &x !t  : |\n    a\n: 2\n",
+		},
+		"mapping tag": {
+			input: "? &x !!map  : 1\n",
+			want:  "? &x !!map  : 1\n:\n",
+		},
+		"sequence in an explicit key": {
+			input: "? - &x !t  : 1\n",
+			want:  "? - &x !t  : 1\n:\n",
+		},
+		"second key in an explicit key": {
+			input: "? a: 1\n  &x !t  : 1\n",
+			want:  "? a: 1\n  &x !t  : 1\n:\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			var goyaml any
+
+			require.Error(t, yaml.Unmarshal([]byte(got.text), &goyaml))
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			again, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, again)
 		})
 	}
 }

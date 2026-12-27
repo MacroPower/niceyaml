@@ -1625,9 +1625,9 @@ func TestSource_File_String(t *testing.T) {
 		},
 		"comment after the tag of a block explicit key": {
 			// The tag keeps the comment, and the printer writes the ":" right after the tag.
-			input:   "? !t # c\n: v\n",
-			want:    "? !t : v\n",
-			readErr: "found an invalid key for this map",
+			input: "? !t # c\n: v\n",
+			want:  "? !t : v\n",
+			read:  map[string]any{"map[null:v]": nil},
 		},
 		"comment after a tag with content below": {
 			input: "a: !t # c\n  b: 1\n",

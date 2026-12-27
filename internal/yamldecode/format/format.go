@@ -3767,10 +3767,19 @@ func compactBlockValue(n *ast.MappingValueNode) bool {
 // It writes a tab as a space, because go-yaml reads a tab after a tag
 // into the tag. After a key that bareTagKeyBeforeColon reports, the text
 // is ":", because the colon starts its own line at the column of the `?`.
+//
+// Outside a flow collection, an anchor can stand before a tag that
+// bareNullTag reports, as in "? &x !t  : 1". In a flow collection, the
+// formatter writes "null" in place of the tag of such a key.
 func (f *Formatter) colonText(n *ast.MappingValueNode) string {
 	var key ast.Node = n.Key
 	if k, ok := key.(*ast.MappingKeyNode); ok {
 		key = k.Value
+	}
+	if anchor, ok := key.(*ast.AnchorNode); ok && f.flow == 0 {
+		if tag, ok := anchor.Value.(*ast.TagNode); ok && bareNullTag(tag) {
+			key = tag
+		}
 	}
 	tag, ok := key.(*ast.TagNode)
 	if !ok || !hasColon(n) || tag.Start.Position.Line != n.Start.Position.Line || f.bareTagKeyBeforeColon(tag) {
@@ -8366,8 +8375,8 @@ func (f *Formatter) explicitKeyBeforeColon(n *ast.TagNode) (string, bool) {
 	if comment == "" && !strings.ContainsAny(body, "\r\n") {
 		// niceyaml: the origin of a tag with blanks after it on its
 		// line does not hold a line break, as in "!t : 1". The decoder
-		// refuses "? !t : 1", an explicit key that holds a compact
-		// mapping, so the line break stays after the tag.
+		// reads "? !t : 1" as an explicit key that holds the mapping
+		// {null: 1}, so the text needs a line break after the tag.
 		body = strings.TrimRight(body, " \t") + "\n"
 	}
 	body += strings.Repeat(" ", keyStart(n).Position.Column-1)
@@ -8979,9 +8988,9 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		// niceyaml: on an implicit key before a block scalar, the
 		// formatter writes the tag alone without the anchor, as
 		// tagKeyBeforeBlockScalar describes. The blanks before the
-		// anchor start the key. colonText writes only ":" after a key
-		// that is an anchor, so bareKeyTag writes the blanks before the
-		// colon.
+		// anchor start the key. colonText writes only ":" after an
+		// anchored secondary scalar tag, so bareKeyTag writes the blanks
+		// before the colon.
 		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(tag, false) + f.tagLineComment(tag)
 	}
 	if tag, ok := n.Value.(*ast.TagNode); ok && f.implicitKey > 0 && f.bareTagKeyBeforeColon(tag) {

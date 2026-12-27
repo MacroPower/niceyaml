@@ -4459,6 +4459,48 @@ func TestMarshal_compactMappingKeyAST(t *testing.T) {
 	assert.Equal(t, stringtest.LinesLF("? ", "  c: d", "  e: f", ": g"), string(got))
 }
 
+// TestMarshal_emptyKeyInExplicitKey checks that a marshaler's YAML can hold
+// an explicit key whose node is a mapping with an empty key under
+// properties.
+func TestMarshal_emptyKeyInExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input rawYAML
+		want  string
+	}{
+		"anchor and string tag": {
+			input: "e:\n  ? &y !!str : 1\n  q: 1",
+			want:  stringtest.LinesLF("e:", "  ? ", `    &y !!str "": 1`, "  :", "  q: 1"),
+		},
+		"string tag and anchor": {
+			input: "? !!str &y : 1\n: 2",
+			want:  stringtest.LinesLF("? ", `  !!str &y "": 1`, ": 2"),
+		},
+		"anchor": {
+			input: "? &y : 1\n: 2",
+			want:  stringtest.LinesLF("? ", "  &y null: 1", ": 2"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.input)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			want, err := yamltest.FirstDocument(t, string(tc.input)).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			decoded, err := yamltest.FirstDocument(t, string(got)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, decoded)
+		})
+	}
+}
+
 // registeredMarshaler is a type that go-yaml's global registry of
 // marshalers gives a function.
 type registeredMarshaler struct {

@@ -2050,18 +2050,18 @@
  // flowCollectionEnds returns the index of the "]" or "}" that closes each
  // flow collection of tokens, by the index of its "[" or "{". A collection
  // without its end is not in the map.
-@@ -815,6 +1054,39 @@
+@@ -815,6 +1054,42 @@
  	return start
  }
  
 +// blockKeyPropertiesStart returns the index of the first of the anchors
 +// and tags that stand right before the ":" at tokens[i] on its line. The
 +// properties form the node of an implicit key of a block mapping, as in
-+// "&x : b", "!t &x : b", and "- !!str : b". The caller passes a ":"
-+// outside every flow collection, and the ":" must stand outside every
-+// token group. The token before the properties must follow the rule of
-+// [opensBlockKeyProperties], or the function returns -1, as for
-+// "? &x : b". A ":" without properties right before it gives -1 too.
++// "&x : b", "!t &x : b", "- !!str : b", and "? &x : b". The caller passes
++// a ":" outside every flow collection, and the ":" must stand outside
++// every token group. The token before the properties must follow the rule
++// of [opensBlockKeyProperties], or the function returns -1, as for
++// "--- &x : b". A ":" without properties right before it gives -1 too.
 +func blockKeyPropertiesStart(tokens []*Token, i int) int {
 +	colon := tokens[i]
 +	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
@@ -2080,17 +2080,20 @@
 +// opensBlockKeyProperties reports whether the anchors and tags of an
 +// implicit key of a block mapping can follow prev, the token right before
 +// the first of them, when the ":" of the key stands on line. Prev must be
-+// absent, stand on an earlier line, or be a "-". So a "?", a ":", or a
-+// "---" before the properties on their line gives false, as in
-+// "? &x : b", "? a\n: &x : b", and "--- &x : b".
++// absent, stand on an earlier line, or be a "-" or a "?". After a "?", the
++// key is the first key of a compact mapping, and that mapping is the node
++// of the explicit key, as in "? &x : b". A ":" or a "---" before the
++// properties on their line gives false, as in "? a\n: &x : b" and
++// "--- &x : b".
 +func opensBlockKeyProperties(prev *token.Token, line int) bool {
-+	return prev == nil || prev.Position.Line < line || prev.Type == token.SequenceEntryType
++	return prev == nil || prev.Position.Line < line ||
++		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType
 +}
 +
  func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
  	ret := make([]*Token, 0, len(tokens))
  	// depth counts the flow collections that hold the token.
-@@ -831,6 +1103,12 @@
+@@ -831,6 +1106,12 @@
  			}
  			ret = append(ret, tk)
  		case token.MappingKeyType:
@@ -2103,7 +2106,7 @@
  			if i+1 >= len(tokens) {
  				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
  			}
-@@ -847,6 +1125,13 @@
+@@ -847,6 +1128,13 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -2117,7 +2120,7 @@
  			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
  				// The key has no node, as in "[? ]" and "{? : b}", so
  				// the parser gives it a null.
-@@ -916,9 +1201,95 @@
+@@ -916,9 +1204,95 @@
  	return false
  }
  
@@ -2216,7 +2219,7 @@
  func endsEmptyKeyNode(tk *Token) bool {
  	if tk.GroupType() != TokenGroupNone {
  		return false
-@@ -943,11 +1314,12 @@
+@@ -943,11 +1317,12 @@
  	return false
  }
  
@@ -2234,7 +2237,7 @@
  func hasOnlyProperties(tokens []*Token, i int) bool {
  	props := false
  	for ; i < len(tokens); i++ {
-@@ -960,7 +1332,26 @@
+@@ -960,7 +1335,26 @@
  			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
  			props = true
  		default:
@@ -2262,7 +2265,7 @@
  		}
  	}
  	return false
-@@ -977,19 +1368,19 @@
+@@ -977,19 +1371,19 @@
  }
  
  // flowCollectionKeyEnds returns the "]" and "}" tokens that close the flow
@@ -2292,7 +2295,7 @@
  		case tk.Type() == token.CommentType:
  			// A comment line can stand between the "?" or the properties
  			// and the node, so it keeps the "?" before it too.
-@@ -998,20 +1389,20 @@
+@@ -998,20 +1392,20 @@
  			// The properties of a node keep the "?" before them.
  		case tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType:
  			opens = append(opens, key)
@@ -2319,7 +2322,7 @@
  		}
  	}
  	return ends
-@@ -1038,6 +1429,13 @@
+@@ -1038,6 +1432,13 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -2333,7 +2336,7 @@
  			if len(flows) == 0 && tokens[i-1].Type() == token.CommentType {
  				if n := skipCommentsBack(tokens, i); n > 0 && endsBlockExplicitKey(tokens[n-1], keyEnds) {
  					// Comment lines stand between an explicit key and its
-@@ -1084,13 +1482,17 @@
+@@ -1084,13 +1485,17 @@
  					continue
  				}
  			}
@@ -2353,7 +2356,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1101,11 +1503,51 @@
+@@ -1101,11 +1506,51 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -2405,7 +2408,7 @@
  			mapKeyTk.Token = nil
  			mapKeyTk.Group = &TokenGroup{
  				Type:   TokenGroupMapKey,
-@@ -1124,9 +1566,9 @@
+@@ -1124,9 +1569,9 @@
  // "?" and its node, as in "? a", or a "?" without a node, as in "? \n".
  // It is also the "]" or "}" that closes the flow collection of a key, as
  // keyEnds holds it, as in "? [a]\n".
@@ -2417,7 +2420,7 @@
  		return true
  	case tk.GroupType() == TokenGroupMapKey:
  		return tk.Group.First().Type() == token.MappingKeyType
-@@ -1305,6 +1747,11 @@
+@@ -1305,6 +1750,11 @@
  				case token.SequenceEntryType:
  					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
  				}

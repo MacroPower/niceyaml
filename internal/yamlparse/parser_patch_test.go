@@ -8933,10 +8933,10 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 	// The implicit key of a block mapping can hold only anchors and tags
 	// before the ":" of the pair, on the line of the ":". The key then
 	// holds a null, or the default value of a secondary scalar tag. The
-	// properties start their line or follow a "-". Go-yaml refuses each of
-	// these keys that has an anchor or a tag other than a secondary scalar
-	// tag. It also refuses a later pair, because its lexer folds the next
-	// line into the plain value of the first pair.
+	// properties start their line or follow a "-" or a "?". Go-yaml refuses
+	// each of these keys that has an anchor or a tag other than a secondary
+	// scalar tag. It also refuses a later pair, because its lexer folds the
+	// next line into the plain value of the first pair.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -9070,14 +9070,96 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			msg:   "mapping value is not allowed in this context",
 		},
 		// The properties after a "?" start a compact mapping in the node
-		// of the explicit key.
+		// of the explicit key. Go-yaml ends the explicit key at the ":"
+		// after "!!str", so it reads "? !!str : b" as {"": b}.
 		"tag after an explicit key indicator": {
 			input: "? !t : b\n",
-			msg:   "found an invalid key for this map",
+			want:  explicitPropertiesPair("b", "Tag !t", "Null null", "String b", "Null null"),
 		},
 		"anchor after an explicit key indicator": {
 			input: "? &x : b\n",
-			msg:   "could not find anchor value",
+			want:  explicitPropertiesPair("b", "Anchor &", "String x", "Null null", "String b", "Null null"),
+		},
+		"string tag after an explicit key indicator": {
+			input: "? !!str : b\n: c\n",
+			want:  explicitPropertiesPair(":", "Tag !!str", "String ", "String b", "String c"),
+		},
+		"anchor and string tag after an explicit key indicator": {
+			input: "? &x !!str : b\n",
+			want: explicitPropertiesPair(
+				"b", "Anchor &", "String x", "Tag !!str", "String ", "String b", "Null null",
+			),
+		},
+		"string tag and anchor after an explicit key indicator": {
+			input: "? !!str &x : b\n: c\n",
+			want: explicitPropertiesPair(
+				":", "Tag !!str", "Anchor &", "String x", "String ", "String b", "String c",
+			),
+		},
+		"anchor and string tag below an explicit key indicator": {
+			input: "?\n  &x !!str : b\n: c\n",
+			want: explicitPropertiesPair(
+				":", "Anchor &", "String x", "Tag !!str", "String ", "String b", "String c",
+			),
+		},
+		"anchor and string tag below the tag of an explicit key": {
+			// The tag on the line of the "?" sits on the mapping.
+			input: "? !t\n  &x !!str : b\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !t",
+				"Mapping :", "MappingValue :",
+				"Anchor &", "String x", "Tag !!str", "String ", "String b", "String c",
+			},
+		},
+		"anchor and string tag before a pair in an explicit key": {
+			input: "? &x !!str : b\n  c: d\n: e\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?",
+				"Mapping :", "MappingValue :",
+				"Anchor &", "String x", "Tag !!str", "String ", "String b",
+				"MappingValue :", "String c", "String d", "String e",
+			},
+		},
+		"anchor and string tag before an empty key in an explicit key": {
+			// The second ":" stands at the column of the anchor, so it
+			// starts a pair of the mapping in the explicit key.
+			input: "? &x !!str : b\n  : c\n",
+			want: []string{
+				"Document c", "Mapping c", "MappingValue c", "MappingKey ?",
+				"Mapping :", "MappingValue :",
+				"Anchor &", "String x", "Tag !!str", "String ", "String b",
+				"MappingValue :", "Null null", "String c", "Null null",
+			},
+		},
+		"anchor and string tag before a colon left of the key in an explicit key": {
+			input: "? &x !!str : b\n : c\n",
+			msg:   "value is not allowed in this context",
+		},
+		"anchor and string tag below an explicit key indicator before a colon left of the key": {
+			// The parser refuses the first ":", as it does for the plain
+			// key of "?\n    a : b\n  : c\n".
+			input: "?\n    &x !!str : b\n  : c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"map tag before a pair on the line of an explicit key indicator": {
+			input: "? !!map a: b\n  : c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and string tag after two explicit key indicators": {
+			input: "? ? &x !!str : b\n  : c\n: d\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?",
+				"Mapping :", "MappingValue :", "MappingKey ?", "Mapping :", "MappingValue :",
+				"Anchor &", "String x", "Tag !!str", "String ", "String b", "String c", "String d",
+			},
+		},
+		"explicit key indicator after a document header": {
+			input: "--- ? &x : b\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"explicit key indicator after a colon": {
+			input: "a: ? &x : b\n",
+			msg:   "mapping value is not allowed in this context",
 		},
 		// The properties after the ":" of an explicit key stand after a
 		// token on their line, so they do not start an implicit key.
@@ -9742,6 +9824,18 @@ func TestParse_BlockKeyPropertiesBeforeColonPosition(t *testing.T) {
 // and its value.
 func blockPropertiesPair(nodes ...string) []string {
 	return append([]string{"Document :", "Mapping :", "MappingValue :"}, nodes...)
+}
+
+// explicitPropertiesPair returns the nodes, as nodesOf lists them, of a
+// block mapping at the root whose first key is an explicit key that holds a
+// mapping of one pair. The nodes of that pair and of the value of the
+// explicit key follow. Start is the ":" of the explicit key. When the
+// explicit key has no ":", start is its last token.
+func explicitPropertiesPair(start string, nodes ...string) []string {
+	return append([]string{
+		"Document " + start, "Mapping " + start, "MappingValue " + start,
+		"MappingKey ?", "Mapping :", "MappingValue :",
+	}, nodes...)
 }
 
 // propertiesPair returns the nodes, as nodesOf lists them, of a flow

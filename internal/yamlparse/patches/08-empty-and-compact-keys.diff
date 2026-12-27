@@ -862,7 +862,7 @@
  // isReservedScalarTag reports whether tk is a tag outside a token group
  // that go-yaml reserves for a scalar type, such as "!!str" and "!!int",
  // or a tag that names such a type, such as "!<tag:yaml.org,2002:str>".
-@@ -1339,35 +1393,417 @@
+@@ -1339,35 +1393,419 @@
  	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
  }
  
@@ -986,8 +986,10 @@
 +// blockKeyPropertiesEnd finds them. They belong to the mapping, as in
 +// "? !t\n  a: b", "? &x\n  a: b", and "? !t\n  [a]: b". Properties on the
 +// line of a flow collection key stand after its "?", so they belong to
-+// the collection, as &x does in "? !t\n  &x [a]: b". Comments do not
-+// count, so each parse mode gives the same answer.
++// the collection, as &x does in "? !t\n  &x [a]: b". The first key can
++// also hold only the anchors and the tags right before its ":", as in
++// "? &x !!str : b" and "? !t\n  &x : b". Comments do not count, so each
++// parse mode gives the same answer.
 +// createMapKeyByMappingValue groups the key with its ":" before it asks
 +// about a later ":", so such a group counts too.
 +func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
@@ -1001,7 +1003,7 @@
 +	if next.Line() != key.Line() && next.Column() <= key.Column() {
 +		return false
 +	}
-+	if isStandInKey(next) {
++	if isStandInKey(next) || blockKeyPropertiesStart(tokens, j) >= 0 {
 +		return true
 +	}
 +	var colon *Token
@@ -1292,7 +1294,7 @@
  // isNodeProperty reports whether tk is an anchor or a tag that no group
  // ties to a scalar.
  func isNodeProperty(tk *Token) bool {
-@@ -1375,14 +1811,16 @@
+@@ -1375,14 +1813,16 @@
  		tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType
  }
  
@@ -1317,7 +1319,7 @@
  	colon := tokens[i]
  	n := skipCommentsBack(tokens, i)
  	if n == 0 || tokens[n-1].Line() == colon.Line() {
-@@ -1395,7 +1833,8 @@
+@@ -1395,7 +1835,8 @@
  		case tk.Column() < colon.Column():
  			return false
  		case isLoneMappingKey(tk):
@@ -1327,7 +1329,7 @@
  		case tk.GroupType() != TokenGroupNone || tk.Type() != token.SequenceEntryType:
  			return false
  		}
-@@ -1539,21 +1978,36 @@
+@@ -1539,21 +1980,36 @@
  		tk := tokens[i]
  		switch tk.Type() {
  		case token.MappingValueType:
@@ -1373,7 +1375,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1607,13 +2061,13 @@
+@@ -1607,13 +2063,13 @@
  				(len(flows) > 0 || tk.Line() != tokens[i-1].Line() || key.RawToken().Origin == "") {
  				// The ":" follows the flow collection of an explicit key,
  				// and the parser reads it after that key. In a block
@@ -1393,7 +1395,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1704,6 +2158,182 @@
+@@ -1704,6 +2160,188 @@
  	return ret, nil
  }
  
@@ -1543,7 +1545,9 @@
 +// and its ":" follows the "?" on its line, as in "? a: b". A flow
 +// collection key can be that first key instead, as in "? [a]: b". Its "?",
 +// which markFlowCollectionKeys puts in front of it, then follows the "?"
-+// on its line.
++// on its line. That first key can also hold only anchors and tags, as in
++// "? &x : b". They stay out of a group, so the ":" follows them on the
++// line of the "?".
 +func explicitKeyHasColon(tokens []*Token, j int) bool {
 +	tk := tokens[j]
 +	if tk.GroupType() == TokenGroupMapKey {
@@ -1556,6 +1560,10 @@
 +	next := tokens[k]
 +	if isStandInKey(next) {
 +		return next.Line() == tk.Line()
++	}
++	if end := blockKeyPropertiesEnd(tokens, j); end < len(tokens) && tokens[end].Line() == tk.Line() &&
++		blockKeyPropertiesStart(tokens, end) >= 0 {
++		return true
 +	}
 +	return next.GroupType() == TokenGroupMapKey && next.Line() == tk.Line() &&
 +		next.Group.Last().Type() == token.MappingValueType

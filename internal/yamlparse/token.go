@@ -1246,11 +1246,11 @@ func keyPropertiesStart(tokens []*Token, i int) int {
 // blockKeyPropertiesStart returns the index of the first of the anchors
 // and tags that stand right before the ":" at tokens[i] on its line. The
 // properties form the node of an implicit key of a block mapping, as in
-// "&x : b", "!t &x : b", and "- !!str : b". The caller passes a ":"
-// outside every flow collection, and the ":" must stand outside every
-// token group. The token before the properties must follow the rule of
-// [opensBlockKeyProperties], or the function returns -1, as for
-// "? &x : b". A ":" without properties right before it gives -1 too.
+// "&x : b", "!t &x : b", "- !!str : b", and "? &x : b". The caller passes
+// a ":" outside every flow collection, and the ":" must stand outside
+// every token group. The token before the properties must follow the rule
+// of [opensBlockKeyProperties], or the function returns -1, as for
+// "--- &x : b". A ":" without properties right before it gives -1 too.
 func blockKeyPropertiesStart(tokens []*Token, i int) int {
 	colon := tokens[i]
 	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
@@ -1269,11 +1269,14 @@ func blockKeyPropertiesStart(tokens []*Token, i int) int {
 // opensBlockKeyProperties reports whether the anchors and tags of an
 // implicit key of a block mapping can follow prev, the token right before
 // the first of them, when the ":" of the key stands on line. Prev must be
-// absent, stand on an earlier line, or be a "-". So a "?", a ":", or a
-// "---" before the properties on their line gives false, as in
-// "? &x : b", "? a\n: &x : b", and "--- &x : b".
+// absent, stand on an earlier line, or be a "-" or a "?". After a "?", the
+// key is the first key of a compact mapping, and that mapping is the node
+// of the explicit key, as in "? &x : b". A ":" or a "---" before the
+// properties on their line gives false, as in "? a\n: &x : b" and
+// "--- &x : b".
 func opensBlockKeyProperties(prev *token.Token, line int) bool {
-	return prev == nil || prev.Position.Line < line || prev.Type == token.SequenceEntryType
+	return prev == nil || prev.Position.Line < line ||
+		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType
 }
 
 func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
@@ -1585,8 +1588,10 @@ func startsBlockKeySequence(tokens []*Token, i int) bool {
 // blockKeyPropertiesEnd finds them. They belong to the mapping, as in
 // "? !t\n  a: b", "? &x\n  a: b", and "? !t\n  [a]: b". Properties on the
 // line of a flow collection key stand after its "?", so they belong to
-// the collection, as &x does in "? !t\n  &x [a]: b". Comments do not
-// count, so each parse mode gives the same answer.
+// the collection, as &x does in "? !t\n  &x [a]: b". The first key can
+// also hold only the anchors and the tags right before its ":", as in
+// "? &x !!str : b" and "? !t\n  &x : b". Comments do not count, so each
+// parse mode gives the same answer.
 // createMapKeyByMappingValue groups the key with its ":" before it asks
 // about a later ":", so such a group counts too.
 func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
@@ -1600,7 +1605,7 @@ func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
 	if next.Line() != key.Line() && next.Column() <= key.Column() {
 		return false
 	}
-	if isStandInKey(next) {
+	if isStandInKey(next) || blockKeyPropertiesStart(tokens, j) >= 0 {
 		return true
 	}
 	var colon *Token
@@ -2375,7 +2380,9 @@ func explicitKeyTakesColon(tokens []*Token, n int, colon *Token) bool {
 // and its ":" follows the "?" on its line, as in "? a: b". A flow
 // collection key can be that first key instead, as in "? [a]: b". Its "?",
 // which markFlowCollectionKeys puts in front of it, then follows the "?"
-// on its line.
+// on its line. That first key can also hold only anchors and tags, as in
+// "? &x : b". They stay out of a group, so the ":" follows them on the
+// line of the "?".
 func explicitKeyHasColon(tokens []*Token, j int) bool {
 	tk := tokens[j]
 	if tk.GroupType() == TokenGroupMapKey {
@@ -2388,6 +2395,10 @@ func explicitKeyHasColon(tokens []*Token, j int) bool {
 	next := tokens[k]
 	if isStandInKey(next) {
 		return next.Line() == tk.Line()
+	}
+	if end := blockKeyPropertiesEnd(tokens, j); end < len(tokens) && tokens[end].Line() == tk.Line() &&
+		blockKeyPropertiesStart(tokens, end) >= 0 {
+		return true
 	}
 	return next.GroupType() == TokenGroupMapKey && next.Line() == tk.Line() &&
 		next.Group.Last().Type() == token.MappingValueType
