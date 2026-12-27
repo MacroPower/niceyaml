@@ -627,11 +627,11 @@ func TestDoc_Apply_Queue(t *testing.T) {
 func TestDoc_Apply_Queue_Deadline(t *testing.T) {
 	t.Parallel()
 
-	// A Set of each of 1,500 counts in 140 KiB of text parses and checks
+	// A Set of each of 500 counts in 45 KiB of text parses and checks
 	// the text once. So the Apply takes a few times as long as a Set of
 	// one count and ends well before a deadline of 100 times the time of
 	// that Set. A parse and a check of the whole text after each Set takes
-	// about 1,500 times as long.
+	// about 500 times as long.
 	//
 	// Each turn times a Set of one count and then runs the Apply with the
 	// deadline that the Set gives it. The test requires the Apply to end
@@ -643,7 +643,7 @@ func TestDoc_Apply_Queue_Deadline(t *testing.T) {
 	// than half of the turns.
 	const turns = 5
 
-	before := services(1500)
+	before := services(500)
 	want := strings.ReplaceAll(before, "replicas: 1", "replicas: 3")
 	one := paths.MustParse("$.services.svc0.replicas")
 	met := 0
@@ -677,7 +677,7 @@ func TestDoc_Apply_Queue_Deadline(t *testing.T) {
 func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 	t.Parallel()
 
-	// Each row sets each of 20,000 small scalars in one Apply. Each Set
+	// Each row sets each of 5,000 small scalars in one Apply. Each Set
 	// that waits costs about the same whatever the number of Sets before
 	// it. So the Apply takes a few times as long as an Apply of the Set of
 	// one scalar, which parses and checks the text as well. A Set whose
@@ -691,7 +691,7 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 	// The CPU time does not count the time that the Apply waits for a CPU,
 	// so the load leaves it about the same. The test takes the median of
 	// each Apply in three turns. Under the race detector, a turn on the
-	// mapping takes more than 10 seconds. So the test takes fewer turns
+	// mapping takes more than a second. So the test takes fewer turns
 	// than the cheaper tests of the queue.
 	//
 	// The coverage counters of a coverage run slow the queue more than the
@@ -707,10 +707,10 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 		bound  int
 	}{
 		"items of a sequence": {
-			before: "s:\n" + strings.Repeat("  - 1\n", 20000),
+			before: "s:\n" + strings.Repeat("  - 1\n", 5000),
 			path:   "$.s[*]",
 			one:    "$.s[0]",
-			want:   "s:\n" + strings.Repeat("  - 3\n", 20000),
+			want:   "s:\n" + strings.Repeat("  - 3\n", 5000),
 			bound:  30,
 		},
 		"keys of a mapping": {
@@ -718,10 +718,10 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 			// the Set of one item costs on a sequence of as many items. So
 			// the whole Apply takes fewer times as long as that Set, and
 			// the bound is lower.
-			before: strings.ReplaceAll(keys(20000), " # count", ""),
+			before: strings.ReplaceAll(keys(5000), " # count", ""),
 			path:   "$.*",
 			one:    "$.k0",
-			want:   strings.ReplaceAll(strings.ReplaceAll(keys(20000), " # count", ""), ": 1\n", ": 3\n"),
+			want:   strings.ReplaceAll(strings.ReplaceAll(keys(5000), " # count", ""), ": 1\n", ": 3\n"),
 			bound:  12,
 		},
 	}

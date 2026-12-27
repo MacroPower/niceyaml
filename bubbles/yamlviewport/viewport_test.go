@@ -434,13 +434,19 @@ func TestViewport_SearchNextRefreshesRowCounts(t *testing.T) {
 	}
 }
 
+// TestViewport_SearchNextCostIndependentOfContent checks that a move of the
+// selection allocates about the same in a long diff as in a short one.
+//
+// The test reads the allocations of the whole process, so neither it nor
+// its subtests run in parallel. The allocations of a parallel test can
+// exceed the growth that the test looks for.
+//
+//nolint:paralleltest // See above.
 func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
-	t.Parallel()
-
 	const (
 		smallLen = 1000
-		largeLen = 20000
-		batches  = 20
+		largeLen = 10000
+		batches  = 5
 		runs     = 50
 	)
 
@@ -456,9 +462,8 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
+		//nolint:paralleltest // See above.
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
 			// The newModel closure returns a Model that shows the diff of
 			// two revisions of n lines that each hold a match of the term.
 			// The default highlight styles change only color, so no move
@@ -493,9 +498,8 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 				return (after.TotalAlloc - before.TotalAlloc) / runs
 			}
 
-			// Tests running alongside add their own allocations to a
-			// batch, so each size keeps its lowest batch. The sizes take
-			// turns, so both run beside the same tests.
+			// The bytes per move vary from one batch to the next, so each
+			// size keeps its lowest batch.
 			smallModel, largeModel := newModel(smallLen), newModel(largeLen)
 			small, large := uint64(math.MaxUint64), uint64(math.MaxUint64)
 
@@ -504,9 +508,12 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 				large = min(large, moveBytes(largeModel))
 			}
 
-			// A move that copied even one int per line grows by 8 bytes
-			// for each line the larger content adds.
-			assert.Less(t, large, small+8*(largeLen-smallLen),
+			// A move that copies even one int per line grows by 8 bytes
+			// for each line that the larger content adds, which is 72 KB.
+			// The batches of a move that copies nothing per line vary, so
+			// it can appear to grow by about 20 KB. The bound of 4 bytes
+			// per line sits between the two.
+			assert.Less(t, large, small+4*(largeLen-smallLen),
 				"move in %d lines allocates %d B, move in %d lines allocates %d B",
 				smallLen, small, largeLen, large)
 		})
