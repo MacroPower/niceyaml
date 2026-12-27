@@ -28,6 +28,7 @@ import (
 	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.jacobcolvin.com/x/jsonschema"
 	"go.jacobcolvin.com/x/stringtest"
 
 	slashpath "path"
@@ -20130,6 +20131,208 @@ func TestDocument_DecodeInto_EmptyConvertingTag(t *testing.T) {
 	}
 }
 
+// blob is a named byte slice.
+type blob []byte
+
+// namedByte is a named byte type.
+type namedByte byte
+
+// decodeValueAs returns a decode of a node as a T that returns the value as
+// an any, for a table of decodes into different types.
+func decodeValueAs[T any](opts ...niceyaml.DecodeOption) func(context.Context, *niceyaml.Node) (any, error) {
+	return func(ctx context.Context, n *niceyaml.Node) (any, error) {
+		return n.Decode[T](ctx, opts...)
+	}
+}
+
+func TestDocument_Decode_BinaryTagIntoBytes(t *testing.T) {
+	t.Parallel()
+
+	type (
+		bytesField struct {
+			C []byte `json:"C" yaml:"C"`
+		}
+
+		blobField struct {
+			C blob `yaml:"C"`
+		}
+
+		pointerField struct {
+			C *[]byte `yaml:"C"`
+		}
+
+		stringFirst struct {
+			A string `yaml:"A"`
+			C []byte `yaml:"C"`
+		}
+
+		stringLast struct {
+			C []byte `yaml:"C"`
+			A string `yaml:"A"`
+		}
+
+		bytesThenString struct {
+			A []byte `yaml:"A"`
+			C string `yaml:"C"`
+		}
+	)
+
+	hi := []byte("hi")
+
+	generated, err := jsonschema.GenerateFor[bytesField](t.Context())
+	require.NoError(t, err)
+
+	validator := niceyaml.WithValidator(schema.FromJSONSchema(jsonschema.MustCompile(generated)))
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) (any, error)
+		want   any
+		input  string
+		err    string
+	}{
+		"plain scalar": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary aGk=\n",
+			want:   bytesField{C: hi},
+		},
+		"block scalar": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary |\n  aGk=\n",
+			want:   bytesField{C: hi},
+		},
+		"block scalar on several lines": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary |\n  aGVs\n  bG8=\n",
+			want:   bytesField{C: []byte("hello")},
+		},
+		"verbatim tag": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !<tag:yaml.org,2002:binary> aGk=\n",
+			want:   bytesField{C: hi},
+		},
+		"alias of an anchor without a field": {
+			decode: decodeValueAs[bytesField](),
+			input:  "x: &k !!binary aGk=\nC: *k\n",
+			want:   bytesField{C: hi},
+		},
+		"plain scalar into a named type": {
+			decode: decodeValueAs[blobField](),
+			input:  "C: !!binary aGk=\n",
+			want:   blobField{C: blob("hi")},
+		},
+		"block scalar into a named type": {
+			decode: decodeValueAs[blobField](),
+			input:  "C: !!binary |\n  aGk=\n",
+			want:   blobField{C: blob("hi")},
+		},
+		"alias into a named type": {
+			decode: decodeValueAs[blobField](),
+			input:  "x: &k !!binary aGk=\nC: *k\n",
+			want:   blobField{C: blob("hi")},
+		},
+		"slice of a named byte type": {
+			decode: decodeValueAs[[]namedByte](),
+			input:  "!!binary aGk=\n",
+			want:   []namedByte{'h', 'i'},
+		},
+		"map value": {
+			decode: decodeValueAs[map[string][]byte](),
+			input:  "C: !!binary aGk=\n",
+			want:   map[string][]byte{"C": hi},
+		},
+		"pointer": {
+			decode: decodeValueAs[pointerField](),
+			input:  "C: !!binary aGk=\n",
+			want:   pointerField{C: &hi},
+		},
+		"root": {
+			decode: decodeValueAs[[]byte](),
+			input:  "!!binary aGk=\n",
+			want:   hi,
+		},
+		"sequence items": {
+			decode: decodeValueAs[[][]byte](),
+			input:  "- !!binary aGk=\n- [104, 105]\n",
+			want:   [][]byte{hi, hi},
+		},
+		"alias after a string field reads the anchor": {
+			decode: decodeValueAs[stringFirst](),
+			input:  "A: &k !!binary aGk=\nC: *k\n",
+			want:   stringFirst{A: "hi", C: hi},
+		},
+		"alias before a string field reads the anchor": {
+			decode: decodeValueAs[stringLast](),
+			input:  "A: &k !!binary aGk=\nC: *k\n",
+			want:   stringLast{A: "hi", C: hi},
+		},
+		"string alias of an anchor that a byte slice reads": {
+			decode: decodeValueAs[bytesThenString](),
+			input:  "A: &k !!binary aGk=\nC: *k\n",
+			want:   bytesThenString{A: hi, C: "hi"},
+		},
+		"empty content in a flow mapping": {
+			decode: decodeValueAs[bytesField](),
+			input:  "{C: !!binary }",
+			want:   bytesField{C: []byte{}},
+		},
+		"empty string": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!binary \"\"\n",
+			want:   bytesField{C: []byte{}},
+		},
+		"generated schema": {
+			decode: decodeValueAs[bytesField](validator),
+			input:  "C: !!binary aGk=\n",
+			want:   bytesField{C: hi},
+		},
+		"sequence of integers": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: [104, 105]\n",
+			want:   bytesField{C: hi},
+		},
+		"string without the tag": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: hi\n",
+			err:    "1:4: $.C: expected sequence, got string",
+		},
+		"string under a string tag": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: !!str hi\n",
+			err:    "1:10: $.C: expected sequence, got string",
+		},
+		"mapping": {
+			decode: decodeValueAs[bytesField](),
+			input:  "C: {a: 1}\n",
+			err:    "1:1: $.C: expected sequence, got mapping",
+		},
+		"slice of another type": {
+			decode: decodeValueAs[[]int](),
+			input:  "!!binary aGk=\n",
+			err:    "1:10: $: expected sequence, got string",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc, err := niceyaml.NewSourceFromString(tc.input).Document()
+			require.NoError(t, err)
+
+			got, err := tc.decode(t.Context(), doc)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+				require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestDocument_DecodeInto_TimestampForms(t *testing.T) {
 	t.Parallel()
 
@@ -30442,8 +30645,7 @@ func TestDocument_Decode_Problems(t *testing.T) {
 			),
 		},
 		// The decoder holds the value of an anchor and assigns it to the
-		// target of an alias that takes it. So the alias passes where the
-		// value alone does not decode.
+		// target of an alias that takes it.
 		"alias to a value the decoder assigns": {
 			decode: decodeAs[struct {
 				Defs any      `yaml:"defs"`

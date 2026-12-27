@@ -4213,6 +4213,18 @@ func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.No
 
 	arrayNode, err := d.getArrayNode(src)
 	if err != nil {
+		// niceyaml: a scalar under a !!binary tag reads as the bytes of
+		// its base64 text. The check for a collection comes first, so the
+		// decoder does not read the entries of a mapping that it refuses.
+		if dst.Type().Elem().Kind() == reflect.Uint8 {
+			if _, ok := d.collectionType(src); !ok {
+				v, verr := d.nodeToValue(ctx, src)
+				if b, ok := v.([]byte); verr == nil && ok {
+					dst.SetBytes(b)
+					return nil
+				}
+			}
+		}
 		return err
 	}
 	if arrayNode == nil {

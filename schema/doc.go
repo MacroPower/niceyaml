@@ -89,6 +89,11 @@
 //	$.old: required and deprecated
 //	$.seats: required, so its default 20 never applies
 //
+// The generator describes a []byte field as a string that holds base64
+// text. The decoder reads such a string as bytes only under a !!binary
+// tag, such as "key: !!binary aGk=". A document that writes the text
+// without the tag passes the schema and fails to decode.
+//
 // # Validation
 //
 // [Compile] turns a JSON schema document, in JSON or YAML, into a

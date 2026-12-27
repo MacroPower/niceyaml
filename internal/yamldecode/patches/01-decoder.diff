@@ -3838,7 +3838,26 @@
  }
  
  func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1589,28 +4001,23 @@
+@@ -1579,6 +3991,18 @@
+ 
+ 	arrayNode, err := d.getArrayNode(src)
+ 	if err != nil {
++		// niceyaml: a scalar under a !!binary tag reads as the bytes of
++		// its base64 text. The check for a collection comes first, so the
++		// decoder does not read the entries of a mapping that it refuses.
++		if dst.Type().Elem().Kind() == reflect.Uint8 {
++			if _, ok := d.collectionType(src); !ok {
++				v, verr := d.nodeToValue(ctx, src)
++				if b, ok := v.([]byte); verr == nil && ok {
++					dst.SetBytes(b)
++					return nil
++				}
++			}
++		}
+ 		return err
+ 	}
+ 	if arrayNode == nil {
+@@ -1589,28 +4013,23 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -3872,7 +3891,7 @@
  }
  
  func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
-@@ -1620,18 +4027,22 @@
+@@ -1620,18 +4039,22 @@
  		return ErrExceededMaxDepth
  	}
  
@@ -3898,7 +3917,7 @@
  			return err
  		}
  		return nil
-@@ -1648,47 +4059,73 @@
+@@ -1648,47 +4071,73 @@
  	return nil
  }
  
@@ -3987,7 +4006,7 @@
  			}
  			continue
  		}
-@@ -1703,94 +4140,144 @@
+@@ -1703,94 +4152,144 @@
  		if err != nil {
  			return err
  		}
@@ -4172,7 +4191,7 @@
  }
  
  func (d *Decoder) fileToReader(file string) (io.Reader, error) {
-@@ -1902,12 +4389,25 @@
+@@ -1902,12 +4401,25 @@
  	if d.allowDuplicateMapKey {
  		opts = append(opts, parser.AllowDuplicateMapKey())
  	}
@@ -4198,7 +4217,7 @@
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -1915,17 +4415,37 @@
+@@ -1915,17 +4427,37 @@
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
@@ -4236,7 +4255,7 @@
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -1951,6 +4471,7 @@
+@@ -1951,6 +4483,7 @@
  func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	d.decodeDepth = 0
  	d.anchorValueMap = make(map[string]reflect.Value)
@@ -4244,7 +4263,7 @@
  	if len(d.parsedFile.Docs) == 0 {
  		// empty document.
  		dst := v.Elem()
-@@ -1968,8 +4489,9 @@
+@@ -1968,8 +4501,9 @@
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
@@ -4255,7 +4274,7 @@
  	}
  	d.streamIndex++
  	return nil
-@@ -1991,6 +4513,7 @@
+@@ -1991,6 +4525,7 @@
  	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -4263,7 +4282,7 @@
  	if d.isInitialized() {
  		if err := d.decode(ctx, rv); err != nil {
  			return err
-@@ -2017,17 +4540,20 @@
+@@ -2017,17 +4552,20 @@
  	if rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}

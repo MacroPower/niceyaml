@@ -578,6 +578,68 @@ func TestUnmarshalBinaryTagWithoutContent(t *testing.T) {
 	require.ErrorContains(t, yaml.Unmarshal([]byte("a: !!binary [1]\n"), &got), `cannot convert "[1]" to string`)
 }
 
+func TestUnmarshalBinaryTagIntoBytes(t *testing.T) {
+	t.Parallel()
+
+	// A scalar under !!binary reads as its bytes into a byte slice too.
+	// Go-yaml reads only a sequence into a slice.
+	tcs := map[string]struct {
+		input string
+		err   string
+		want  []byte
+	}{
+		"scalar": {
+			input: "!!binary aGk=\n",
+			want:  []byte("hi"),
+		},
+		"anchored scalar": {
+			input: "&x !!binary aGk=\n",
+			want:  []byte("hi"),
+		},
+		"empty scalar": {
+			input: "!!binary ''\n",
+			want:  []byte{},
+		},
+		"sequence of integers": {
+			input: "[104, 105]\n",
+			want:  []byte("hi"),
+		},
+		"scalar without the tag": {
+			input: "hi\n",
+			err:   "string was used where sequence is expected",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got []byte
+
+			err := yaml.Unmarshal([]byte(tc.input), &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	// The decoder refuses a mapping without a read of its entries, so the
+	// entries do not count against the budget of the aliases.
+	var got struct{ C []byte }
+
+	err := yaml.UnmarshalWithOptions(
+		[]byte("x: &k {p: [1, 2, 3, 4, 5, 6, 7, 8, 9]}\nc: *k\n"),
+		&got,
+		yaml.AliasBudget(5, 1<<20, math.MaxInt),
+	)
+	require.ErrorContains(t, err, "mapping was used where sequence is expected")
+}
+
 func TestUnmarshalTimestampForms(t *testing.T) {
 	t.Parallel()
 
