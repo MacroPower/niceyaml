@@ -1920,7 +1920,7 @@
  				return nil, err
  			}
  		}
-@@ -544,6 +1857,181 @@
+@@ -544,6 +1857,191 @@
  	return nil, nil
  }
  
@@ -1993,8 +1993,15 @@
 +		}
 +		return nil, errors.ErrTypeMismatch(reflect.TypeOf(0.0), reflect.TypeOf(v), taggedToken(n))
 +	case token.NullTag:
-+		if src, ok := d.collectionType(n.Value); ok {
++		if src, ok := d.collectionType(ctx, n.Value); ok {
 +			return nil, errors.ErrTypeMismatch(nil, src, taggedToken(n))
++		}
++		if d.passesOpenAnchor(ctx, n.Value) {
++			// From outside the open anchor, the tag refuses the collection
++			// that the alias leads to. So the null depends on the place of
++			// the read.
++			d.openNulls++
++			return nil, nil
 +		}
 +		// niceyaml: a "!!null" tag does not read the value of an alias, but
 +		// the alias must still name an anchor.
@@ -2049,7 +2056,7 @@
 +		if text, ok := writtenText(n.Value); ok {
 +			return text, nil
 +		}
-+		if src, ok := d.collectionType(n.Value); ok {
++		if src, ok := d.collectionType(ctx, n.Value); ok {
 +			return nil, errors.ErrTypeMismatch(reflect.TypeOf(""), src, taggedToken(n))
 +		}
 +		if v == nil {
@@ -2073,8 +2080,11 @@
 +	anchorName := d.anchorKey(anchor)
 +	bound := d.anchored(anchor)
 +
-+	// To handle the case where alias is processed recursively, the result of alias can be set to nil in advance.
-+	d.anchorNodeMap[anchorName] = nil
++	// niceyaml: the anchor is bound during its read too, as decodeValue
++	// binds it. An alias inside the anchor reads as null because the read
++	// enters the anchor in its context. So the end that endOf finds for an
++	// alias is the same during the read and after it.
++	d.anchorNodeMap[anchorName] = bound
 +	mark := d.openNulls
 +	var anchorValue any
 +	read := func() error {
@@ -2466,7 +2476,7 @@
 +	// hand to an UnmarshalText method, so the decoder refuses it as it
 +	// refuses one for a string. For any other node whose text a string does
 +	// not read, the error names the node and not the kind of its value.
-+	typ, ok := d.collectionType(src)
++	typ, ok := d.collectionType(ctx, src)
 +	if !ok {
 +		v, err := d.nodeToValue(ctx, src)
 +		if err != nil {
@@ -2638,7 +2648,7 @@
 +// other place, and for any other type at an alias of any other content. It
 +// also returns nil for an [ast.TagNode], which takes the tag itself, and for
 +// an [ast.AliasNode], which takes the alias.
-+func (d *Decoder) taggedAlias(typ reflect.Type, src ast.Node) *ast.AliasNode {
++func (d *Decoder) taggedAlias(ctx context.Context, typ reflect.Type, src ast.Node) *ast.AliasNode {
 +	if _, ok := src.(*ast.TagNode); !ok {
 +		return nil
 +	}
@@ -2654,7 +2664,7 @@
 +	if _, ok := d.pointedNode(reflect.PointerTo(typ), src); ok {
 +		return nil
 +	}
-+	if _, ok := d.collectionType(alias); !ok && !isNodeType(typ) {
++	if _, ok := d.collectionType(ctx, alias); !ok && !isNodeType(typ) {
 +		return nil
 +	}
 +	return alias
@@ -2764,7 +2774,7 @@
  		return nil
  	}
  	valueType := dst.Type()
-+	if alias := d.taggedAlias(valueType, src); alias != nil {
++	if alias := d.taggedAlias(ctx, valueType, src); alias != nil {
 +		// Below another alias, the place continues at the last alias of a
 +		// chain, inside each anchor on the way. So the checks of
 +		// createDecodedNewValue, which follow the rest of the chain, do
@@ -3298,7 +3308,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,123 +3299,1033 @@
+@@ -1071,123 +3299,1068 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -3827,32 +3837,60 @@
 +// interface reads from node, and true, when node holds a mapping or a
 +// sequence under its anchors and its tags. It follows each alias to the
 +// node of its anchor. It reports false at an alias of an anchor that the
-+// decoder does not hold or is reading, and at an alias that the walk has
-+// followed already. YAML defines "!!str" and "!!null" as scalar tags, so
-+// the decoder refuses such a node under either tag. The walk looks at the
-+// nodes and not at the decoded value, so "!!str" still reads the bytes of a
-+// "!!binary" scalar.
-+func (d *Decoder) collectionType(node ast.Node) (reflect.Type, bool) {
++// decoder does not hold, and at an alias that the walk has followed already.
++// It also reports false at an alias of an anchor that ctx has entered,
++// because the decoder reads that alias as null. YAML defines "!!str" and
++// "!!null" as scalar tags, so the decoder refuses a collection under either
++// tag. The walk looks at the nodes and not at the decoded value, so "!!str"
++// still reads the bytes of a "!!binary" scalar.
++func (d *Decoder) collectionType(ctx context.Context, node ast.Node) (reflect.Type, bool) {
++	var typ reflect.Type
 +	switch d.endOf(node).node.(type) {
 +	case *ast.MappingNode, *ast.MappingValueNode:
-+		return reflect.TypeOf(map[string]any(nil)), true
++		typ = reflect.TypeOf(map[string]any(nil))
 +	case *ast.SequenceNode:
-+		return reflect.TypeOf([]any(nil)), true
++		typ = reflect.TypeOf([]any(nil))
++	default:
++		return nil, false
 +	}
-+	return nil, false
++	if d.passesOpenAnchor(ctx, node) {
++		return nil, false
++	}
++	return typ, true
++}
++
++// passesOpenAnchor reports whether node leads to a mapping or a sequence,
++// through its tags, its anchors, and its aliases, and the last alias on the
++// way names an anchor that ctx has entered. The decoder reads such an alias
++// as null and not as the collection. The decoder enters each anchor that it
++// reads a collection through. So with a resolver, when ctx has entered the
++// anchor of any alias on the way, it has entered the anchor of the last one.
++// Without a resolver, a later anchor can take the name of an open anchor and
++// lead to another collection. passesOpenAnchor then reports false, so the
++// tag refuses that collection. It also reports false for a node that leads
++// anywhere else, such as to a scalar or back to an alias on the way.
++func (d *Decoder) passesOpenAnchor(ctx context.Context, node ast.Node) bool {
++	end := d.endOf(node)
++	switch end.node.(type) {
++	case *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
++		return end.last != "" && d.isOpen(ctx, end.last)
++	}
++	return false
 +}
 +
 +// nodeEnd is a result of endOf.
 +type nodeEnd struct {
 +	// node is the node that the walk ends at. It is nil when the walk
-+	// loops, and at an alias of an anchor that the decoder does not hold
-+	// or is reading.
++	// loops, and at an alias of an anchor that the decoder does not hold.
 +	node ast.Node
 +	// tagged reports a tag on the walk, and nulled a "!!null" tag.
 +	// converted reports a tag on the walk that does not keep a null, as
 +	// keepsNull reports it. A tag after a "!!null" tag does not count,
 +	// because the decoder does not read what is under a "!!null" tag.
 +	tagged, nulled, converted bool
++	// last is the key of the last alias on the walk, as aliasKey returns
++	// it. It is empty when the walk does not reach an alias.
++	last string
 +	// anchors holds the anchors on the walk, in the order of the walk.
 +	anchors []*ast.AnchorNode
 +}
@@ -3869,17 +3907,20 @@
 +// collectionType, readsNull, and readsOpenAlias all read these results. So
 +// their walks of a chain of n aliases under tags, as in
 +// "a1: &a1 !!str *a0", take time that grows with n and not with the
-+// square of n. The decoder also keeps each result without a node. So a
-+// later walk of a loop stops too, and an alias that led to an anchor that
-+// the decoder was reading gives the same result after that read. Without a
-+// resolver, a later anchor can take the name of an alias, so endOf keeps
-+// nothing.
++// square of n. The decoder also keeps each result without a node, so a
++// later walk of a loop stops too. The walk passes an alias of an anchor
++// that the decoder is reading, as it passes any other alias.
++// passesOpenAnchor and readsOpenAlias find such an alias in the context of
++// a read. passesOpenAnchor reads the last alias of the walk from the result,
++// so it does not walk the chain again. Without a resolver, a later anchor
++// can take the name of an alias, so endOf keeps nothing.
 +func (d *Decoder) endOf(node ast.Node) nodeEnd {
 +	// part is the walk from one node to the next alias. The walk has a
 +	// part for node, and one for each node that it reaches through an
-+	// alias.
++	// alias. The key of a part is the key of the alias that ends it.
 +	type part struct {
 +		start                     ast.Node
++		key                       string
 +		tagged, nulled, converted bool
 +		anchors                   []*ast.AnchorNode
 +	}
@@ -3907,7 +3948,8 @@
 +				break walk
 +			}
 +			followed[n] = true
-+			node = d.anchorNodeMap[d.aliasKey(n)]
++			p.key = d.aliasKey(n)
++			node = d.anchorNodeMap[p.key]
 +			if node == nil {
 +				break walk
 +			}
@@ -3926,6 +3968,9 @@
 +		end.converted = !p.nulled && end.converted || p.converted
 +		end.nulled = end.nulled || p.nulled
 +		end.anchors = slices.Concat(p.anchors, end.anchors)
++		if end.last == "" {
++			end.last = p.key
++		}
 +		if i > 0 && d.resolveAlias != nil {
 +			if d.ends == nil {
 +				d.ends = map[ast.Node]nodeEnd{}
@@ -4873,7 +4918,7 @@
 +		// its base64 text. The check for a collection comes first, so the
 +		// decoder does not read the entries of a mapping that it refuses.
 +		if dst.Type().Elem().Kind() == reflect.Uint8 {
-+			if _, ok := d.collectionType(src); !ok {
++			if _, ok := d.collectionType(ctx, src); !ok {
 +				v, verr := d.nodeToValue(ctx, src)
 +				if b, ok := v.([]byte); verr == nil && ok {
 +					dst.SetBytes(b)

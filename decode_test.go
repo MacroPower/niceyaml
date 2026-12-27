@@ -27791,6 +27791,104 @@ func (selfRejecting) Validate() error {
 	return errUnmarshal
 }
 
+func TestDocument_Decode_TaggedAliasInsideReferenceAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias inside its own anchor reads as null, and a tag over it reads
+	// that null. An anchor of a reference document reads like an anchor of
+	// the document.
+	type holder struct {
+		K any `yaml:"k"`
+	}
+
+	tcs := map[string]struct {
+		target func() any
+		want   any
+		// Anchor is the value of the anchor r.
+		anchor string
+		// Tags is a %TAG directive of the document that holds r.
+		tags string
+	}{
+		"str into any": {
+			anchor: "{k: !!str *r}",
+			target: func() any { return new(any) },
+			want:   map[string]any{"k": ""},
+		},
+		"null into any": {
+			anchor: "{k: !!null *r}",
+			target: func() any { return new(any) },
+			want:   map[string]any{"k": nil},
+		},
+		"custom secondary tag into any": {
+			tags:   "%TAG !! tag:x,2000:\n---\n",
+			anchor: "{k: !!u *r}",
+			target: func() any { return new(any) },
+			want:   map[string]any{"k": ""},
+		},
+		"str in a sequence": {
+			anchor: "[!!str *r, !!null *r]",
+			target: func() any { return new(any) },
+			want:   []any{"", nil},
+		},
+		"str over another alias": {
+			anchor: "{j: &j !t *r, k: !!str *j}",
+			target: func() any { return new(any) },
+			want:   map[string]any{"j": nil, "k": ""},
+		},
+		"str into an any field": {
+			anchor: "{k: !!str *r}",
+			target: func() any { return new(holder) },
+			want:   holder{K: ""},
+		},
+		"null into an any field": {
+			anchor: "{k: !!null *r}",
+			target: func() any { return new(holder) },
+			want:   holder{},
+		},
+		"str into strings": {
+			anchor: "{k: !!str *r}",
+			target: func() any { return new(map[string]string) },
+			want:   map[string]string{"k": ""},
+		},
+		"null into ints": {
+			anchor: "{k: !!null *r}",
+			target: func() any { return new(map[string]int) },
+			want:   map[string]int{"k": 0},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			docs := map[string]*niceyaml.Node{
+				"document": yamltest.FirstDocument(t, tc.tags+"v: &r "+tc.anchor+"\n",
+					niceyaml.WithAliasLimit(false)),
+				"reference": yamltest.FirstDocument(t, "v: *r\n",
+					yamltest.References(tc.tags+"x: &r "+tc.anchor+"\n"), niceyaml.WithAliasLimit(false)),
+			}
+
+			for name, doc := range docs {
+				got := tc.target()
+				require.NoError(t, yamltest.At(t, doc, paths.Doc().Child("v")).DecodeInto(t.Context(), got), name)
+				assert.Equal(t, tc.want, reflect.ValueOf(got).Elem().Interface(), name)
+			}
+		})
+	}
+
+	t.Run("str outside its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		// The alias s reads the mapping of r from outside r, so the tag
+		// refuses the mapping there.
+		doc := yamltest.FirstDocument(t, "v: *r\nw: *s\n",
+			yamltest.References("x: &r {k: &s [!!str *r]}\n"), niceyaml.WithAliasLimit(false))
+
+		_, err := doc.Decode[any](t.Context())
+		require.ErrorContains(t, err, "expected string, got mapping")
+	})
+}
+
 func TestErrDecode(t *testing.T) {
 	t.Parallel()
 

@@ -25571,6 +25571,67 @@ func TestResolveAliasTaggedAliasChainCost(t *testing.T) {
 	}
 }
 
+func TestResolveAliasScalarTagChainInsideOpenAnchorCost(t *testing.T) {
+	t.Parallel()
+
+	// Each alias leads through the ones before it to the sequence that the
+	// decoder is reading. The calls to the resolver count the steps along
+	// the chain. Under "!!null" they grow with its length, because the
+	// decoder does not read what the alias leads to. Under "!!str" the
+	// decoder reads the rest of the chain again at each alias, so the calls
+	// grow with the square of the length.
+	tcs := map[string]struct {
+		tag    string
+		growth int
+	}{
+		"null": {tag: "!!null", growth: 3},
+		"str":  {tag: "!!str", growth: 5},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := func(n int) int {
+				var sb strings.Builder
+
+				fmt.Fprintf(&sb, "x: &s [&a0 %s *s", tc.tag)
+
+				for i := 1; i < n; i++ {
+					fmt.Fprintf(&sb, ", &a%d %s *a%d", i, tc.tag, i-1)
+				}
+
+				sb.WriteString("]\n")
+
+				body := parseBody(t, sb.String())
+				b := &binder{last: map[string]ast.Node{}, bound: map[*ast.AliasNode]ast.Node{}, nulls: map[int]bool{}}
+				ast.Walk(b, body)
+
+				count := 0
+				dec := yaml.NewDecoder(
+					bytes.NewReader(nil),
+					yaml.ResolveAlias(func(alias *ast.AliasNode) (ast.Node, bool) {
+						count++
+
+						node, ok := b.bound[alias]
+
+						return node, ok
+					}),
+				)
+
+				var got any
+
+				require.NoError(t, dec.DecodeFromNode(body, &got))
+
+				return count
+			}
+
+			short, long := calls(100), calls(200)
+			assert.Less(t, long, tc.growth*short, "%d calls for 100 aliases", short)
+		})
+	}
+}
+
 func TestResolveAliasStringTagInsideOpenAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -25584,6 +25645,100 @@ func TestResolveAliasStringTagInsideOpenAnchor(t *testing.T) {
 
 	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &got))
 	assert.Equal(t, map[string]any{"x": []any{nil, ""}, "z": []any{nil, ""}}, got)
+}
+
+func TestResolveAliasScalarTagPastOpenAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The alias under the tag leads to the collection of s. Inside s it
+	// reads as null, and outside s the tag refuses the collection. So the
+	// decoder keeps neither the end of the walk nor the null of a read
+	// inside s for a read outside s.
+	tcs := map[string]struct {
+		inside string
+		again  string
+		want   any
+		err    string
+	}{
+		"str inside": {
+			inside: "x: &s [&t !t *s, !!str *t]\n",
+			want:   []any{nil, ""},
+		},
+		"null inside": {
+			inside: "x: &s [&t !t *s, !!null *t]\n",
+			want:   []any{nil, nil},
+		},
+		"str outside": {
+			inside: "x: &s [&t !t *s, !!str *t]\n",
+			again:  "y: !!str *t\n",
+			err:    "[2:9] cannot unmarshal []interface {} into Go value of type string",
+		},
+		"null outside": {
+			inside: "x: &s [&t !t *s, !!null *t]\n",
+			again:  "y: !!null *t\n",
+			err:    "[2:10] cannot unmarshal []interface {}",
+		},
+		"alias of an anchor that holds the null": {
+			inside: "x: &s [&t [!!null *s]]\n",
+			again:  "y: *t\n",
+			err:    "[1:18] cannot unmarshal []interface {}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			body := parseBody(t, tc.inside+tc.again)
+
+			var got any
+
+			err := yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &got)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"x": tc.want}, got)
+		})
+	}
+}
+
+func TestScalarTagInsideOpenAnchor(t *testing.T) {
+	t.Parallel()
+
+	// Without a resolver too, an alias inside its own anchor reads as null
+	// under a tag in an any field of a struct.
+	type target struct {
+		A struct {
+			V any
+			X []int
+		}
+	}
+
+	tcs := map[string]struct {
+		want  any
+		input string
+	}{
+		"null":              {input: "a: &a {v: !!null *a}\n"},
+		"str":               {input: "a: &a {v: !!str *a}\n", want: ""},
+		"null over a chain": {input: "a: &a {x: &x !!str *a, v: !!null *x}\n"},
+		"str over a chain":  {input: "a: &a {x: &x !t *a, v: !!str *x}\n", want: ""},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got target
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.input), &got))
+			assert.Equal(t, tc.want, got.A.V)
+			assert.Nil(t, got.A.X)
+		})
+	}
 }
 
 func TestResolveAliasOpenAnchorOfCollection(t *testing.T) {
