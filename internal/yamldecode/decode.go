@@ -1019,13 +1019,23 @@ func (d *Decoder) keyName(ctx context.Context, key ast.Node) string {
 func (d *Decoder) below(
 	ctx context.Context, step Step, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
 ) (reflect.Value, error) {
-	// The defer takes the step off the path when a value below panics too,
-	// because an unmarshaler can recover a panic of its callback.
+	var v reflect.Value
+	err := d.at(step, func() (err error) {
+		v, err = d.createDecodedNewValue(ctx, typ, defaultVal, node)
+		return err
+	})
+	return v, err
+}
+
+// at runs read with step on the path of the decoder, and returns the error
+// of read with that path, as located adds it.
+func (d *Decoder) at(step Step, read func() error) error {
+	// The defer takes the step off the path when read panics too, because
+	// an unmarshaler can recover a panic of its callback.
 	depth := len(d.path)
 	defer func() { d.path = d.path[:depth] }()
 	d.path = append(d.path, step)
-	v, err := d.createDecodedNewValue(ctx, typ, defaultVal, node)
-	return v, d.located(err)
+	return d.located(read())
 }
 
 // captureUnknown runs read and returns the errors of the unknown fields
@@ -2423,6 +2433,9 @@ type callbackCalls struct {
 }
 
 // decode is the callback. It decodes src into v, which must be a pointer.
+// An error of src itself holds the path of src when the unmarshaler gets
+// it, as an error of a value below src does. The path then remains with
+// the error when the unmarshaler wraps it.
 func (c *callbackCalls) decode(v interface{}) error {
 	rv := reflect.ValueOf(v)
 	if rv.Type().Kind() != reflect.Ptr {
@@ -2432,6 +2445,7 @@ func (c *callbackCalls) decode(v interface{}) error {
 		return c.d.decodeValue(c.ctx, rv.Elem(), c.src)
 	})
 	if err != nil {
+		err = c.d.located(c.d.ownError(err, c.src))
 		c.passed = append(c.passed, err)
 		c.held = append(c.held, reports)
 		return err
@@ -2442,9 +2456,13 @@ func (c *callbackCalls) decode(v interface{}) error {
 
 // failed returns err, the error of the unmarshaler, as unmarshalerError
 // does. When err is the error of a call, unchanged, it reports the unknown
-// fields of that call.
+// fields of that call. An error that the unmarshaler took out of the path
+// of that error, as errors.As does, is the error of the call too.
 func (c *callbackCalls) failed(err error) error {
 	for i, p := range c.passed {
+		if at, ok := p.(*PathError); ok && sameError(err, at.Err) {
+			err = p
+		}
 		if sameError(err, p) {
 			c.d.reportUnknown(c.held[i])
 			break
@@ -4459,8 +4477,16 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		// null gives a nil pointer and an alias takes the pointer of its
 		// anchor, whether or not the type it points to decodes itself.
 		if keyType.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(k) {
-			if err := d.decodeKeyByUnmarshaler(ctx, k, keyNode); err != nil {
-				return false, d.noted(found, d.located(d.ownError(err, keyNode), Step{Key: d.keyName(ctx, keyNode), IsKey: true}))
+			// The step of the key is on the path before the unmarshaler
+			// runs, because its callback adds the path to an error.
+			err := d.at(Step{Key: d.keyName(ctx, keyNode), IsKey: true}, func() error {
+				if err := d.decodeKeyByUnmarshaler(ctx, k, keyNode); err != nil {
+					return d.ownError(err, keyNode)
+				}
+				return nil
+			})
+			if err != nil {
+				return false, d.noted(found, err)
 			}
 		} else {
 			keyVal, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode), IsKey: true}, keyType, k, keyNode)

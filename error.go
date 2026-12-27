@@ -134,7 +134,11 @@ var (
 	// alias with no anchor and text that does not parse as a
 	// [time.Duration] are such problems. A [CustomUnmarshaler] function
 	// that returns or wraps the rejection of its decode function keeps the
-	// label of that rejection.
+	// label of that rejection. So does an UnmarshalYAML method that returns
+	// the rejection of its callback, or that wraps it in an error other
+	// than an [*Error], such as one from [fmt.Errorf]. A rejection that the
+	// method wraps in an Error, such as one from [Invalid], keeps the text
+	// of go-yaml and does not match any label.
 	//
 	// [errors.Is] reports whether any problem of an error matches a label.
 	// A caller that sorts the problems of a decode thus tests the Err of

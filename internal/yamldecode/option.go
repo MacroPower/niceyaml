@@ -284,8 +284,8 @@ func CollectErrors() DecodeOption {
 // hands on the fields of that read again, at its own path. A call of the
 // callback of an unmarshaler that fails holds its fields. The decode hands
 // them on only when the unmarshaler returns the error of that call as it
-// is, because an unmarshaler that drops the error can read the value
-// another way.
+// is, or the error inside its [PathError], because an unmarshaler that
+// drops the error can read the value another way.
 func ReportUnknownField(fn func(err error)) DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true

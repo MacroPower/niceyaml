@@ -565,8 +565,9 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // fail for an unknown field under UnknownFieldsWarn, and the decoder warns
 // of each such field. A call of the callback that fails for another reason
 // warns of its fields only when the unmarshaler returns the error of that
-// call unchanged. An unmarshaler that drops the error might read the value
-// another way.
+// call unchanged, or the go-yaml error of the one problem in it, as
+// [errors.As] finds it. An unmarshaler that drops the error might read the
+// value another way.
 //
 // UnknownFieldsWarn and UnknownFieldsReject differ beyond the severity of
 // the fields. Under UnknownFieldsReject, a decode with an unknown field
@@ -4239,7 +4240,7 @@ func (n *Node) decodeProblem(err error, scope ast.Node) decodeProblem {
 	path := n.base.Join(rel)
 
 	if own, ok := err.(*yamldecode.UnmarshalerError); ok { //nolint:errorlint // The decoder returns it unwrapped.
-		return n.unmarshalerProblem(own, rel, pathed)
+		return n.unmarshalerProblem(own, rel, pathed, scope)
 	}
 
 	yamlErr, ok := err.(yaml.Error) //nolint:errorlint // A wrapped error is the unmarshaler's own.
@@ -4281,7 +4282,12 @@ func (n *Node) decodeProblem(err error, scope ast.Node) decodeProblem {
 // at a token binds at the path on which the decoder read the token, as
 // [Node.placeRejections] places it. When the callback returned several
 // errors, the text of the unmarshaler heads them at the path of its value.
-func (n *Node) unmarshalerProblem(own *yamldecode.UnmarshalerError, rel paths.Path, pathed bool) decodeProblem {
+func (n *Node) unmarshalerProblem(
+	own *yamldecode.UnmarshalerError,
+	rel paths.Path,
+	pathed bool,
+	scope ast.Node,
+) decodeProblem {
 	// An unmarshaler that saw the context end returns its error as it is,
 	// as the decode returns the error of the context.
 	if contextEnded(own.Err) {
@@ -4308,7 +4314,7 @@ func (n *Node) unmarshalerProblem(own *yamldecode.UnmarshalerError, rel paths.Pa
 
 	read := own.Err
 	if pathed {
-		read = n.placeRejections(own.Err, &placed)
+		read = n.placeRejections(own.Err, scope, &placed)
 		if placed.count != 0 {
 			cause = asDecodeError(read)
 		}
@@ -4343,42 +4349,49 @@ type placedRejections struct {
 }
 
 // placeRejections returns err, the error of an unmarshaler, with each
-// rejection at a token of the document below it read as
-// [Node.useRejection] reads it. Each such rejection came back from the
-// callback of the unmarshaler with the path on which the decoder read its
-// token, and the unmarshaler wrapped it. So it binds at that path. The
-// binding of a wrapped rejection otherwise places it at its token alone,
-// and each alias that reads a value then gets the path of the anchor. Each
-// wrapper above a placed rejection becomes a stand-in whose message holds
-// the text of the placed rejection. The walk stops at an [*Error] and at a
-// [*SourceError], which carry locations of their own.
-func (n *Node) placeRejections(err error, placed *placedRejections) error {
+// rejection at a token below it placed as [Node.decodeProblem] places it.
+// The token is one of the document or of a reference document. Each such
+// rejection came back from the callback of the unmarshaler with the path
+// on which the decoder read its token, and the unmarshaler wrapped it. So
+// it binds at that path. The binding of a wrapped rejection otherwise
+// places it at its token alone, and each alias that reads a value then
+// gets the path of the anchor. Each wrapper above a placed rejection
+// becomes a stand-in whose message holds the text of the placed rejection.
+//
+// A rejection of a mapping that the decoder built for an inline field does
+// not have a token. The walk does not place it, so it binds at the value
+// of the unmarshaler. The walk stops at an [*Error] and at a
+// [*SourceError], which carry locations of their own. The argument scope
+// is the node that the decoder read.
+func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejections) error {
 	switch x := err.(type) { //nolint:errorlint // Walks the chain one node at a time.
 	case nil, *Error, *SourceError:
 		return err
 
 	case *yamldecode.PathError:
 		yamlErr, ok := x.Err.(yaml.Error) //nolint:errorlint // The decoder returns it unwrapped.
-		if ok && n.holdsToken(yamlErr.GetToken()) {
-			problem := n.useRejection(yamlErr, n.base.Join(stepsPath(x.Path)))
-			if placed.count == 0 {
-				placed.at = problem.at
-			}
-
-			placed.count++
-
-			return problem.err
+		if !ok || yamlErr.GetToken() == nil {
+			break
 		}
+
+		problem := n.decodeProblem(x, scope)
+		if placed.count == 0 {
+			placed.at = problem.at
+		}
+
+		placed.count++
+
+		return problem.err
 	}
 
-	joined := mapJoin(err, func(branch error) error { return n.placeRejections(branch, placed) })
+	joined := mapJoin(err, func(branch error) error { return n.placeRejections(branch, scope, placed) })
 	if joined != nil {
 		return joined
 	}
 
 	if x, ok := err.(interface{ Unwrap() []error }); ok &&
 		multierr.IsWrapErrors(err) { //nolint:errorlint // The node itself, not a chain search.
-		return n.placeBranches(err, x.Unwrap(), placed)
+		return n.placeBranches(err, x.Unwrap(), scope, placed)
 	}
 
 	w, ok := err.(interface{ Unwrap() error }) //nolint:errorlint // The node itself, not a chain search.
@@ -4388,7 +4401,7 @@ func (n *Node) placeRejections(err error, placed *placedRejections) error {
 
 	inner, held := w.Unwrap(), placed.count
 
-	read := n.placeRejections(inner, placed)
+	read := n.placeRejections(inner, scope, placed)
 	if placed.count == held {
 		return err
 	}
@@ -4408,7 +4421,12 @@ func (n *Node) placeRejections(err error, placed *placedRejections) error {
 // [mapWrapper]. When it places a rejection, it returns a stand-in for
 // wrapper over the placed branches, whose message has the text of each
 // changed branch replaced. Otherwise it returns wrapper.
-func (n *Node) placeBranches(wrapper error, branches []error, placed *placedRejections) error {
+func (n *Node) placeBranches(
+	wrapper error,
+	branches []error,
+	scope ast.Node,
+	placed *placedRejections,
+) error {
 	msg := wrapper.Error()
 	mapped := slices.Clone(branches)
 	held := placed.count
@@ -4420,7 +4438,7 @@ func (n *Node) placeBranches(wrapper error, branches []error, placed *placedReje
 
 		before := placed.count
 
-		m := n.placeRejections(branch, placed)
+		m := n.placeRejections(branch, scope, placed)
 		if placed.count != before {
 			if link := branch.Error(); link != "" {
 				msg = strings.ReplaceAll(msg, link, m.Error())

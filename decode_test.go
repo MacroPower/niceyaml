@@ -33136,6 +33136,23 @@ func TestDocument_Decode_Problems_UnmarshalerCalls(t *testing.T) {
 			})
 		}
 	})
+
+	// The method returns the go-yaml error inside the error of its
+	// callback, so the decode warns of the unknown field of that call.
+	t.Run("unknown fields mode warn with an extracted rejection", func(t *testing.T) {
+		t.Parallel()
+
+		type target struct {
+			One extractedCallback[rejectionServer] `yaml:"one"`
+		}
+
+		warnings := niceyaml.NewWarnings()
+
+		_, err := yamltest.FirstDocument(t, "one: {port: abc, zzz: 1}\n").
+			Decode[target](warnings.Context(t.Context()), niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))
+		require.EqualError(t, err, "1:13: $.one.port: expected integer, got string")
+		require.EqualError(t, warnings.Err(), `1:18: warning: $.one.zzz~: unknown field "zzz"`)
+	})
 }
 
 func TestDocument_Decode_Problems_Warnings(t *testing.T) {
@@ -34014,19 +34031,68 @@ type rejectionServer struct {
 	Wide  uint16 `yaml:"wide"`
 }
 
+// prefixedCallback decodes itself as a T through the callback of the
+// decoder, and puts text of its own in front of the error of the callback.
+type prefixedCallback[T any] struct {
+	V T
+}
+
+func (p *prefixedCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&p.V)
+	if err != nil {
+		return fmt.Errorf("prefixed: %w", err)
+	}
+
+	return nil
+}
+
+// forwardedCallback decodes itself as a T through the callback of the
+// decoder, and returns the error of the callback unchanged.
+type forwardedCallback[T any] struct {
+	V T
+}
+
+func (f *forwardedCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&f.V)
+}
+
+// extractedCallback decodes itself as a T through the callback of the
+// decoder, and returns the [*yaml.TypeError] that the error of the callback
+// holds.
+type extractedCallback[T any] struct {
+	V T
+}
+
+func (e *extractedCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&e.V)
+
+	typeErr, ok := errors.AsType[*yaml.TypeError](err)
+	if ok {
+		return typeErr
+	}
+
+	return err
+}
+
 // rejectionConfig holds a field of each kind the go-yaml decoder rejects a
-// value for with a token of the source.
+// value for with a token of the source. It also holds values and keys that
+// decode themselves through the callback of the decoder.
 type rejectionConfig struct {
-	When    time.Time         `yaml:"when"`
-	Labels  map[string]string `yaml:"labels"`
-	Counts  map[int]int       `yaml:"counts"`
-	Name    string            `yaml:"name"`
-	Servers []rejectionServer `yaml:"servers"`
-	One     rejectionServer   `yaml:"one"`
-	Top     int               `yaml:"top"`
-	Ratio   float64           `yaml:"ratio"`
-	Wait    time.Duration     `yaml:"wait"`
-	On      bool              `yaml:"on"`
+	When          time.Time                          `yaml:"when"`
+	Labels        map[string]string                  `yaml:"labels"`
+	Counts        map[int]int                        `yaml:"counts"`
+	PrefixedKeys  map[prefixedCallback[int]]int      `yaml:"prefixedKeys"`
+	ForwardedKeys map[forwardedCallback[int]]int     `yaml:"forwardedKeys"`
+	Name          string                             `yaml:"name"`
+	Servers       []rejectionServer                  `yaml:"servers"`
+	One           rejectionServer                    `yaml:"one"`
+	Top           int                                `yaml:"top"`
+	Prefixed      prefixedCallback[int]              `yaml:"prefixed"`
+	Extracted     extractedCallback[int]             `yaml:"extracted"`
+	ExtractedOne  extractedCallback[rejectionServer] `yaml:"extractedOne"`
+	Ratio         float64                            `yaml:"ratio"`
+	Wait          time.Duration                      `yaml:"wait"`
+	On            bool                               `yaml:"on"`
 }
 
 // requireNamedPath returns the path srcErr carries, after checking that
@@ -34339,6 +34405,46 @@ func TestDocument_Decode_Rejection_Aliases(t *testing.T) {
 			},
 			want:   `1:13: $.one.zzz~: unknown field "zzz"`,
 			anchor: "$.x-defs.zzz~",
+		},
+		"value whose UnmarshalYAML method wraps the rejection": {
+			input: stringtest.LinesLF(
+				"defs: &d abc",
+				"prefixed: *d",
+			),
+			want:   "1:10: $.prefixed: prefixed: expected integer, got string",
+			anchor: "$.defs",
+		},
+		"value whose UnmarshalYAML method extracts the rejection": {
+			input: stringtest.LinesLF(
+				"defs: &d abc",
+				"extracted: *d",
+			),
+			want:   "1:10: $.extracted: expected integer, got string",
+			anchor: "$.defs",
+		},
+		"value whose UnmarshalYAML method extracts the rejection of a field": {
+			input: stringtest.LinesLF(
+				"defs: &d {port: abc}",
+				"extractedOne: *d",
+			),
+			want:   "1:17: $.extractedOne.port: expected integer, got string",
+			anchor: "$.defs.port",
+		},
+		"key whose UnmarshalYAML method wraps the rejection": {
+			input: stringtest.LinesLF(
+				"defs: &d abc",
+				"prefixedKeys: {*d : 1}",
+			),
+			want:   "1:10: $.prefixedKeys.abc~: prefixed: expected integer, got string",
+			anchor: "$.defs",
+		},
+		"key whose UnmarshalYAML method returns the rejection unchanged": {
+			input: stringtest.LinesLF(
+				"defs: &d abc",
+				"forwardedKeys: {*d : 1}",
+			),
+			want:   "1:10: $.forwardedKeys.abc~: expected integer, got string",
+			anchor: "$.defs",
 		},
 	}
 
@@ -34670,18 +34776,27 @@ func requireSentinels(t *testing.T, err error, want ...error) {
 func TestDocument_Decode_Rejection_Label(t *testing.T) {
 	t.Parallel()
 
+	// The decoder builds a mapping for an inline field that decodes itself,
+	// and that mapping does not have a token.
+	type inlined[T any] struct {
+		Self T `yaml:",inline"`
+	}
+
 	// The target holds a field of each kind whose rejection a decode
 	// labels, and of each kind whose error it does not label.
 	type target struct {
-		Addr   netip.Addr               `yaml:"addr"`
-		Bare   bareReparsingUnmarshaler `yaml:"bare"`
-		Self   opaqueValue              `yaml:"self"`
-		Option optionDecoded            `yaml:"option"`
-		One    rejectionServer          `yaml:"one"`
-		Wait   time.Duration            `yaml:"wait"`
-		Ratio  float64                  `yaml:"ratio"`
-		Top    int                      `yaml:"top"`
-		Tier   tier                     `yaml:"tier"`
+		WrapInt    prefixedCallback[int]             `yaml:"wrapInt"`
+		WrapServer prefixedCallback[rejectionServer] `yaml:"wrapServer"`
+		Inline     inlined[forwardedCallback[int]]   `yaml:"inline"`
+		Addr       netip.Addr                        `yaml:"addr"`
+		Bare       bareReparsingUnmarshaler          `yaml:"bare"`
+		Self       opaqueValue                       `yaml:"self"`
+		Option     optionDecoded                     `yaml:"option"`
+		One        rejectionServer                   `yaml:"one"`
+		Wait       time.Duration                     `yaml:"wait"`
+		Ratio      float64                           `yaml:"ratio"`
+		Top        int                               `yaml:"top"`
+		Tier       tier                              `yaml:"tier"`
 	}
 
 	strict := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
@@ -34764,6 +34879,30 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 			want:  "option: expected integer from -128 to 127, got 300",
 			err:   []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
 		},
+		"rejection an UnmarshalYAML method wraps": {
+			input: "wrapInt: abc\n",
+			want:  "expected integer, got string",
+			err:   []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
+		},
+		"rejection of a reference document that an UnmarshalYAML method wraps": {
+			input:  "wrapInt: *base\n",
+			source: []niceyaml.SourceOption{refs},
+			want:   "expected integer, got mapping",
+			err:    []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
+		},
+		"rejection inside a reference document that an UnmarshalYAML method wraps": {
+			input:  "wrapServer: *base\n",
+			source: []niceyaml.SourceOption{refs},
+			want:   "expected integer from -128 to 127, got 300",
+			err:    []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
+		},
+		// The rejection of a mapping without a token keeps go-yaml's text.
+		"rejection an UnmarshalYAML method of an inline field returns": {
+			input:  "inline: {a: *base}\n",
+			source: []niceyaml.SourceOption{refs},
+			want:   "cannot unmarshal map[string]interface {} into Go value of type int",
+			err:    []error{niceyaml.ErrDecode},
+		},
 		"error of an UnmarshalYAML method": {
 			input: "self: bad\n",
 			want:  "unmarshaler rejected the value",
@@ -34838,6 +34977,23 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 		problem := yamltest.OnlyProblem(t, err)
 		requireSentinels(t, problem.Err, niceyaml.ErrDecode)
 		require.ErrorAs(t, problem.Err, new(*yaml.UnexpectedNodeTypeError))
+	})
+
+	// The rejection of the mapping for the inline field does not have a
+	// token, so it binds at the value of the method that wraps it.
+	t.Run("rejection of an inline field that an UnmarshalYAML method wraps", func(t *testing.T) {
+		t.Parallel()
+
+		type config struct {
+			V prefixedCallback[struct {
+				S inlined[int] `yaml:"s"`
+			}] `yaml:"v"`
+		}
+
+		_, err := niceyaml.NewSourceFromString("v: {s: {a: *base}}\n", refs).Decode[config](t.Context())
+		require.EqualError(t, err,
+			"1:1: $.v: prefixed: cannot unmarshal map[string]interface {} into Go struct field .S of type int")
+		requireSentinels(t, err, niceyaml.ErrDecode)
 	})
 
 	// A summary matches each label that one of its problems matches, and a

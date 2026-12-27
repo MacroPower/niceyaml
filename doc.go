@@ -1079,16 +1079,22 @@
 //
 //	config.yaml:7:14: $.servers[1].timeout: time: invalid duration "soon"
 //
-// An unmarshaler can return the error of its callback for a value inside
-// its own, unchanged or wrapped in text of its own. When the error of the
-// inner value carries a location, such as an `@` path, the error binds at
-// the inner value. A wrapped problem that the decoder found below the
-// inner value binds at the path on which the decoder read it, with the
-// text of each wrapper. When the callback returned several problems, the
-// text of the unmarshaler heads them at the value of the unmarshaler. Any
-// other error of the unmarshaler binds at its own value. For a value
-// inside an anchor of a reference document, the error binds at the alias
-// that reads the anchor, as the References section describes.
+// An unmarshaler can return the error of its callback for its own value or
+// for a value inside it, unchanged or wrapped in text of its own. When the
+// error of an inner value carries a location, such as an `@` path, the
+// error binds at the inner value. A wrapped problem that the decoder found
+// binds at the path on which the decoder read it, with the text of each
+// wrapper. When the callback returned several problems, the text of the
+// unmarshaler heads them at the value of the unmarshaler. Any other error
+// of the unmarshaler binds at its own value. For a value inside an anchor
+// of a reference document, the error binds at the alias that reads the
+// anchor, as the References section describes.
+//
+// When an UnmarshalYAML method wraps a problem of the decoder in an
+// [*Error], such as one from [Invalid], the problem keeps the text of
+// go-yaml and binds at its token. For a value inside an anchor of the same
+// document, the error thus names the path of the anchor, not the path of
+// the alias.
 //
 // An `@` path in an [*Error] from an unmarshaler reads from the value of
 // that unmarshaler. The error stays in the chain beside ErrDecode, unless
