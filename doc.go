@@ -1219,7 +1219,9 @@
 // with a key of the outer struct. An inline struct can itself hold a field
 // inline, such as a map. That field does not read a key of its own name, so
 // it takes its value from the document also when the outer struct declares a
-// key of that name.
+// key of that name. A struct tagged `yaml:",inline,alias"` reads the anchor
+// that a `<<` merge key names. The anchor can thus set each of its fields,
+// also one that shares its key with a field of the outer struct.
 //
 // A value that decodes itself, through an unmarshaler method or a
 // [CustomUnmarshaler] function, starts from its defaults too. Its

@@ -528,6 +528,35 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			Port   int        `yaml:"port"`
 		}
 
+		type anchorValue struct {
+			Base base `yaml:",inline,alias"`
+			Port int  `yaml:"port"`
+		}
+
+		type anchorPointer struct {
+			Base *base `yaml:",inline,alias"`
+			Port int   `yaml:"port"`
+		}
+
+		type anchorMiddle struct {
+			Mid  mid `yaml:",inline,alias"`
+			Port int `yaml:"port"`
+		}
+
+		type anchorShadowed struct {
+			Outer shadowed `yaml:",inline,alias"`
+			Port  int      `yaml:"port"`
+		}
+
+		type anchorNested struct {
+			Outer anchorValue `yaml:",inline,alias"`
+			Port  int         `yaml:"port"`
+		}
+
+		type anchorInside struct {
+			Inner anchorValue `yaml:",inline"`
+		}
+
 		type inlinePointer struct {
 			*Named `yaml:",inline"`
 
@@ -634,6 +663,145 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				input:  stringtest.LinesLF("host: a", "port: 0"),
 				err:    "2:7: $.port: must be positive",
 			},
+			"an inline struct that reads an anchor validates a field its parent names too": {
+				target: new(struct {
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b}"),
+				err:   "1:14: $.a.port: must be positive",
+			},
+			"an inline struct that reads an anchor validates beside a key of its parent": {
+				target: new(struct {
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				err:   "2:19: $.a.port: must be positive",
+			},
+			"an inline pointer that reads an anchor validates a field its parent names too": {
+				target: new(struct {
+					B any           `yaml:"b"`
+					A anchorPointer `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b}"),
+				err:   "1:14: $.a.port: must be positive",
+			},
+			"an inline pointer that reads an anchor does not validate without a merge key": {
+				target: new(anchorPointer),
+				input:  "port: 3\n",
+			},
+			"an inline struct that reads an anchor does not validate a shared field without a merge key": {
+				target: new(anchorValue),
+				input:  "port: 3\n",
+			},
+			"an inline struct does not validate a shared field that its anchor leaves out": {
+				target: new(struct {
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {host: a}", "a: {<<: *b, port: 3}"),
+			},
+			"an inline pointer does not validate a shared field that its anchor leaves out": {
+				target: new(struct {
+					B any           `yaml:"b"`
+					A anchorPointer `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {host: a}", "a: {<<: *b, port: 3}"),
+			},
+			// The decoder reads an inline alias field only from a merge key
+			// whose value is one alias.
+			"an inline struct does not validate a shared field of a sequence of anchors": {
+				target: new(struct {
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: [*b], port: 3}"),
+			},
+			// The decoder reads no field from a mapping with a key that is
+			// not a string.
+			"an inline struct does not validate a shared field of an anchor with an integer key": {
+				target: new(struct {
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1, 8: x}", "a: {<<: *b, port: 3}"),
+			},
+			// The decoder drops only the merged mapping that holds such a key.
+			"an inline struct validates a shared field of an anchor that merges an integer key": {
+				target: new(struct {
+					C any         `yaml:"c"`
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("c: &c {8: x}", "b: &b {<<: *c, port: -1}", "a: {<<: *b}"),
+				err:   "2:22: $.a.port: must be positive",
+			},
+			"an inline struct does not validate a shared field merged beside an integer key": {
+				target: new(struct {
+					C any         `yaml:"c"`
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("c: &c {8: x, port: 1}", "b: &b {<<: *c}", "a: {<<: *b, port: 3}"),
+			},
+			"an inline struct validates a shared field that its anchor merges": {
+				target: new(struct {
+					C any         `yaml:"c"`
+					B any         `yaml:"b"`
+					A anchorValue `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("c: &c {port: -1}", "b: &b {<<: *c}", "a: {<<: *b}"),
+				err:   "1:14: $.a.port: must be positive",
+			},
+			"an anchor struct inside another validates a shared field of the inner anchor": {
+				target: new(struct {
+					C any          `yaml:"c"`
+					B any          `yaml:"b"`
+					A anchorNested `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("c: &c {port: -1}", "b: &b {<<: *c}", "a: {<<: *b}"),
+				err:   "1:14: $.a.port: must be positive",
+			},
+			"an anchor struct inside another does not validate without an inner anchor": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorNested `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b}"),
+			},
+			"an anchor struct inside an inline struct does not validate a field it did not read": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorInside `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b, port: 3}"),
+			},
+			// The unmarshaler gets the content of the anchor in place of the
+			// alias, so the inline struct does not read an anchor.
+			"an anchor struct inside a struct that decodes itself does not validate a field it did not read": {
+				target: new(struct {
+					B any        `yaml:"b"`
+					A anchorSelf `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b, port: 3}"),
+			},
+			"a field below an inline struct that reads an anchor validates": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorMiddle `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b}"),
+				err:   "1:14: $.a.port: must be positive",
+			},
+			"an anchor struct still shadows its own inline struct": {
+				target: new(struct {
+					B any            `yaml:"b"`
+					A anchorShadowed `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b}"),
+				err:   "1:14: $.a.port: must be positive",
+			},
 			"a nil inline embedded pointer does not validate": {
 				target: new(inlinePointer),
 				input:  "# empty\n",
@@ -657,6 +825,51 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				t.Parallel()
 
 				err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target)
+				requireValidation(t, err, tc.err)
+			})
+		}
+	})
+
+	t.Run("an inline struct validates a shared field that a reference document sets", func(t *testing.T) {
+		t.Parallel()
+
+		type base struct {
+			Port positive `yaml:"port"`
+		}
+
+		type service struct {
+			Base base `yaml:",inline,alias"`
+			Port int  `yaml:"port"`
+		}
+
+		tcs := map[string]struct {
+			references string
+			input      string
+			err        string
+		}{
+			"anchor of the merge key": {
+				references: "b: &b {port: -1}\n",
+				input:      "a: {<<: *b, port: 3}\n",
+				err:        "1:19: $.a.port: must be positive",
+			},
+			"anchor of the merge key without the field": {
+				references: "b: &b {host: x}\n",
+				input:      "a: {<<: *b, port: 3}\n",
+			},
+			"anchor of the struct": {
+				references: "b: &b {port: -1}\nc: &c {<<: *b, port: 3}\n",
+				input:      "a: *c\n",
+				err:        "1:4: $.a.port: must be positive",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				doc := yamltest.FirstDocument(t, tc.input, yamltest.References(tc.references))
+
+				_, err := doc.Decode[map[string]service](t.Context())
 				requireValidation(t, err, tc.err)
 			})
 		}
@@ -5220,6 +5433,22 @@ func (b *selfBase) UnmarshalYAML(unmarshal func(any) error) error {
 	type plain selfBase
 
 	return unmarshal((*plain)(b))
+}
+
+// anchorSelf decodes itself from its text through a second type with the
+// same fields. Its inline field reads an anchor and shares a key with it.
+type anchorSelf struct {
+	Base struct {
+		Port positive `yaml:"port"`
+	} `yaml:",inline,alias"`
+	Port int `yaml:"port"`
+}
+
+func (a *anchorSelf) UnmarshalYAML(ctx context.Context, b []byte) error {
+	type plain anchorSelf
+
+	//nolint:wrapcheck // The test reads the error as it is.
+	return niceyaml.NewSourceFromString(string(b)).DecodeInto(ctx, (*plain)(a))
 }
 
 // positive is a scalar that requires a value above zero.

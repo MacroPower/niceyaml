@@ -9,7 +9,8 @@
 // parent that is not inline also uses. [OwnNames] returns the names of the
 // parent that zero such a field. The decoder of niceyaml does not zero the
 // fields of an inline struct that decodes itself, or a field that is itself
-// inline.
+// inline. Neither decoder zeroes the fields of a struct that reads an
+// anchor, which [ReadsAnchor] reports.
 //
 // Code that searches for a type the decoder can reach from another, such
 // as a type with a method that a decode calls, uses [Reaches]. [Reaches]
@@ -43,6 +44,25 @@ func Name(field reflect.StructField) (string, bool, bool) {
 	}
 
 	return name, slices.Contains(options[1:], "inline"), false
+}
+
+// ReadsAnchor reports whether field is inline and carries the alias option,
+// as in `yaml:",inline,alias"`. The decoder fills such a field from the
+// anchor that a `<<` merge key of the mapping names. It does not fill the
+// field from the other keys of the mapping. The alias option of a tag that
+// names the anchor, as in `yaml:",inline,alias=base"`, does not count.
+func ReadsAnchor(field reflect.StructField) bool {
+	if _, inline, skip := Name(field); skip || !inline {
+		return false
+	}
+
+	tag, _ := fieldTag(field)
+
+	// Go-yaml reads each option that starts with "alias" as the alias
+	// option.
+	return slices.ContainsFunc(strings.Split(tag, ",")[1:], func(option string) bool {
+		return strings.HasPrefix(option, "alias") && !strings.Contains(option, "=")
+	})
 }
 
 // fieldTag returns the tag go-yaml reads for field, which is the yaml tag,

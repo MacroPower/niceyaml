@@ -14,8 +14,8 @@ type embedded struct {
 	E int
 }
 
-// fields holds one field for each rule that [yamlfield.Name] and
-// [yamlfield.OwnNames] apply.
+// fields holds one field for each rule that [yamlfield.Name],
+// [yamlfield.ReadsAnchor], and [yamlfield.OwnNames] apply.
 type fields struct {
 	embedded //nolint:unused // Only reflect reads the field.
 
@@ -68,6 +68,36 @@ func TestName(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 			assert.Equal(t, tc.inline, inline)
 			assert.Equal(t, tc.skip, skip)
+		})
+	}
+}
+
+func TestReadsAnchor(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		field string
+		want  bool
+	}{
+		"inline and alias":            {field: "Alias", want: true},
+		"alias before inline":         {field: "AliasFirst", want: true},
+		"json tag":                    {field: "AliasJSON", want: true},
+		"option that starts as alias": {field: "AliasPrefix", want: true},
+		"alias that names an anchor":  {field: "AliasNamed"},
+		"alias without inline":        {field: "AliasOnly"},
+		"inline without alias":        {field: "Inner"},
+		"neither option":              {field: "Plain"},
+		"skipped":                     {field: "AliasDash"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			field, ok := reflect.TypeFor[fields]().FieldByName(tc.field)
+			require.True(t, ok, "no field %s", tc.field)
+
+			assert.Equal(t, tc.want, yamlfield.ReadsAnchor(field))
 		})
 	}
 }

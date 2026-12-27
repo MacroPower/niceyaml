@@ -315,7 +315,8 @@ func ReportUnknownField(fn func(err error)) DecodeOption {
 // from, where go-yaml sets it to zero. An inline struct that decodes itself
 // keeps what its unmarshaler stores in such a field instead. A field that
 // is itself inline does not read a key of its own name, so it takes its
-// value from the mapping.
+// value from the mapping. An inline struct with the alias option reads
+// the anchor that a merge key names, so the anchor can set such a field.
 //
 // The decoder gives an alias the value that it decoded for the anchor when
 // the place of the alias starts from the value that the place of the
