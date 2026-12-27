@@ -1413,7 +1413,7 @@
  	case *ast.AliasNode:
  		text := strings.Trim(f.formatAlias(nn), " \t\r\n")
  		if strings.HasPrefix(text, "#") {
-@@ -2121,6 +3027,83 @@
+@@ -2121,6 +3027,89 @@
  	return ""
  }
  
@@ -1438,10 +1438,16 @@
 +// separates the two. The line comment g of props, which flowComment
 +// returns, ends their line. So flowProps writes it after props, with a
 +// blank before the "#". The text of the node then starts the next line at
-+// the column that flowIndent holds.
++// the column that flowIndent holds. Without props, the text of an alias can
++// start with the comment after the name of its anchor, and flowProps keeps
++// a blank before that "#" too.
 +func (f *Formatter) flowProps(props string, g *ast.CommentGroupNode, text string) string {
 +	if g == nil {
-+		return strings.Trim(props+" "+text, " \t\r\n")
++		text = strings.Trim(props+" "+text, " \t\r\n")
++		if strings.HasPrefix(text, "#") {
++			return " " + text
++		}
++		return text
 +	}
 +	props = strings.Trim(props, " \t\r\n")
 +	for _, cm := range g.Comments {

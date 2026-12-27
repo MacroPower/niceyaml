@@ -1768,7 +1768,7 @@
  		// The line comment of a tag holds the line break after the tag.
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
-@@ -3656,9 +4618,556 @@
+@@ -3656,9 +4618,560 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -1789,12 +1789,16 @@
 +//
 +// The decoder honors a "!!" tag of a %TAG directive with a custom prefix
 +// only on a scalar. It reads an alias of a collection under such a tag as
-+// the collection. niceyaml: go-yaml refuses such a tag before a
-+// collection, as directiveUntagged describes. So the text of an
-+// alias of a collection leaves out that tag too, as in "c:\n  b: 1" for
-+// "c: !!u *x" when x anchors {b: 1}. The anchor can hold another alias of
-+// the collection, as in "&y !!u *x", so aliasOfCollection follows each
-+// alias on the way.
++// the collection. So the text of an alias of a collection leaves out that
++// tag too, as in "c:\n  b: 1" for "c: !!u *x" when x anchors {b: 1}. The
++// anchor can hold another alias of the collection, as in "&y !!u *x", so
++// aliasOfCollection follows each alias on the way. niceyaml: when the
++// text declares the "!!" handle, go-yaml refuses such a tag before a
++// collection, as directiveUntagged describes. The tag can also come from a
++// reference document, and then the text does not declare the handle.
++// Go-yaml and the decoder refuse a text with two tags on the collection,
++// such as "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
++// "!!w [1]".
 +//
 +// The text also leaves out that tag before an alias of a scalar under a
 +// binary tag, which the decoder reads as bytes and not as a string. So
@@ -1818,7 +1822,7 @@
 +	if !ok || f.anchorNodeMap == nil {
 +		return false
 +	}
-+	if customStringTag(n) && f.secondaryHandle && f.aliasOfCollection(alias) {
++	if customStringTag(n) && f.aliasOfCollection(alias) {
 +		return true
 +	}
 +	_, anchorTag, _, ok := f.aliasScalar(alias)

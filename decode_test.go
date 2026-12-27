@@ -39461,7 +39461,10 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 	// declares, unless the document has a %TAG line of its own. A row sets
 	// upstream when go-yaml reads the text as the alias reads, as for a
 	// string tag that the text leaves out in a flow collection.
-	const named = "%TAG !e! tag:x,2000:\n---\n"
+	const (
+		named     = "%TAG !e! tag:x,2000:\n---\n"
+		secondary = "%TAG !! tag:x,2000:\n---\n"
+	)
 
 	tcs := map[string]struct {
 		ref      string
@@ -39652,6 +39655,42 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 			ref:   "%TAG !! tag:a,2000:\n---\nx: &r\n  ? !!int &a\n  : 1\n",
 			input: "v: *r\n",
 			want:  "?  &a !<tag:a,2000:int> \"\"\n: 1\n",
+		},
+		"secondary handle on an alias of a tagged collection": {
+			ref:      secondary + "a: &x !!w [1, 2]\nb: &r !!u *x\n",
+			input:    "v: *r\n",
+			want:     "!<tag:x,2000:w> [1, 2]",
+			upstream: true,
+		},
+		"secondary handle on an alias of a tagged collection in a flow mapping": {
+			ref:      secondary + "a: &x !!w [1, 2]\nb: &r !!u *x\n",
+			input:    "v: {k: *r}\n",
+			want:     "%TAG !t1! tag:x,\n---\n{k: !t1!2000:w [1, 2]}\n",
+			upstream: true,
+		},
+		"secondary handle on a chain of aliases of a sequence": {
+			ref:      secondary + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nc: &r !!u *y\n",
+			input:    "v: *r\n",
+			want:     "- 1\n- 2\n",
+			upstream: true,
+		},
+		"secondary handle on a chain of aliases of a mapping": {
+			ref:      secondary + "a: &x\n  k: 1\n  l: 2\nb: &y !!u *x\nc: &r !!u *y\n",
+			input:    "v:\n  m: *r\n",
+			want:     "m:\n   k: 1\n   l: 2\n",
+			upstream: true,
+		},
+		"secondary handle on an alias inside the anchor": {
+			ref:      secondary + "a: &x !!w [1, 2]\nb: &r\n  - !!u *x\n  - 3\n",
+			input:    "v: *r\n",
+			want:     "- !<tag:x,2000:w> [1, 2]\n- 3\n",
+			upstream: true,
+		},
+		"secondary handle on an alias of a commented mapping that starts a flow sequence": {
+			ref:      secondary + "a: &x # c\n  k: 1\nb: &r\n  - !!u *x\n  - 3\n",
+			input:    "v: [*r]\n",
+			want:     "[[ # c\n        {k: 1}, 3]]\n",
+			upstream: true,
 		},
 		"named handle before a tab": {
 			ref:   named + "x: &r\n  k: !e!x\t1\n",

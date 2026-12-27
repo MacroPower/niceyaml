@@ -17432,6 +17432,18 @@ func TestTagTextOfReferenceDocument(t *testing.T) {
 			src:  "%TAG !! tag:a,2000:\n---\na: *r\n",
 			want: "%TAG !! tag:a,2000:\n---\n[\"\"]",
 		},
+		// The decoder reads the alias as the collection, so the text leaves
+		// out the tag of the alias.
+		"secondary tag on an alias of a tagged collection": {
+			refs: "%TAG !! tag:x,2000:\n---\na: &x !!w [1, 2]\nr: &r !!u *x\n",
+			src:  "a: *r\n",
+			want: "!<tag:x,2000:w> [1, 2]",
+		},
+		"secondary tags on a chain of aliases of a collection": {
+			refs: "%TAG !! tag:x,2000:\n---\na: &x\n  - 1\n  - 2\nb: &y !!u *x\nr: &r !!u *y\n",
+			src:  "a: *r\n",
+			want: "- 1\n- 2\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -17443,8 +17455,11 @@ func TestTagTextOfReferenceDocument(t *testing.T) {
 					return "!<" + tc.prefix + suffix + ">", true
 				}
 
-				if tk.Value == "!!str" {
+				switch tk.Value {
+				case "!!str":
 					return "!<tag:yaml.org,2002:str>", true
+				case "!!u", "!!w":
+					return "!<tag:x,2000:" + strings.TrimPrefix(tk.Value, "!!") + ">", true
 				}
 
 				return "", false
@@ -20395,6 +20410,14 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 		"comment after a secondary tag of a chain that starts a flow sequence": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u # q\n  *x\nc: &z !!u *y\nv: [*z, 2]\n",
 			want: directive + "[ # q\n          [1, 2], 2]",
+		},
+		"comment after the anchor of a secondary-tagged alias that starts a flow sequence": {
+			src:  directive + "a: &x # c\n  k: 1\nb: &y\n  - !!u *x\n  - 3\nv: [*y]\n",
+			want: directive + "[[ # c\n        {k: 1}, 3]]",
+		},
+		"comment after the anchor of a local-tagged alias that starts a flow sequence": {
+			src:  "a: &x # c\n  k: 1\nb: &y\n  - !t *x\n  - 3\nv: [*y]\n",
+			want: "[[ # c\n       {k: 1}, 3]]",
 		},
 	}
 

@@ -6261,12 +6261,16 @@ func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.Anc
 //
 // The decoder honors a "!!" tag of a %TAG directive with a custom prefix
 // only on a scalar. It reads an alias of a collection under such a tag as
-// the collection. niceyaml: go-yaml refuses such a tag before a
-// collection, as directiveUntagged describes. So the text of an
-// alias of a collection leaves out that tag too, as in "c:\n  b: 1" for
-// "c: !!u *x" when x anchors {b: 1}. The anchor can hold another alias of
-// the collection, as in "&y !!u *x", so aliasOfCollection follows each
-// alias on the way.
+// the collection. So the text of an alias of a collection leaves out that
+// tag too, as in "c:\n  b: 1" for "c: !!u *x" when x anchors {b: 1}. The
+// anchor can hold another alias of the collection, as in "&y !!u *x", so
+// aliasOfCollection follows each alias on the way. niceyaml: when the
+// text declares the "!!" handle, go-yaml refuses such a tag before a
+// collection, as directiveUntagged describes. The tag can also come from a
+// reference document, and then the text does not declare the handle.
+// Go-yaml and the decoder refuse a text with two tags on the collection,
+// such as "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
+// "!!w [1]".
 //
 // The text also leaves out that tag before an alias of a scalar under a
 // binary tag, which the decoder reads as bytes and not as a string. So
@@ -6290,7 +6294,7 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	if !ok || f.anchorNodeMap == nil {
 		return false
 	}
-	if customStringTag(n) && f.secondaryHandle && f.aliasOfCollection(alias) {
+	if customStringTag(n) && f.aliasOfCollection(alias) {
 		return true
 	}
 	_, anchorTag, _, ok := f.aliasScalar(alias)
@@ -9288,10 +9292,16 @@ func (f *Formatter) flowComment(g *ast.CommentGroupNode) *ast.CommentGroupNode {
 // separates the two. The line comment g of props, which flowComment
 // returns, ends their line. So flowProps writes it after props, with a
 // blank before the "#". The text of the node then starts the next line at
-// the column that flowIndent holds.
+// the column that flowIndent holds. Without props, the text of an alias can
+// start with the comment after the name of its anchor, and flowProps keeps
+// a blank before that "#" too.
 func (f *Formatter) flowProps(props string, g *ast.CommentGroupNode, text string) string {
 	if g == nil {
-		return strings.Trim(props+" "+text, " \t\r\n")
+		text = strings.Trim(props+" "+text, " \t\r\n")
+		if strings.HasPrefix(text, "#") {
+			return " " + text
+		}
+		return text
 	}
 	props = strings.Trim(props, " \t\r\n")
 	for _, cm := range g.Comments {
