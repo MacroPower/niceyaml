@@ -311,7 +311,8 @@ func ReportUnknownField(fn func(err error)) DecodeOption {
 // that holds a value decodes from that value. A null sets a pointer to nil
 // and leaves any other value at its start. A field of an inline struct
 // that the struct that holds it names too keeps the value that it started
-// from, where go-yaml sets it to zero.
+// from, where go-yaml sets it to zero. An inline struct that decodes itself
+// keeps what its unmarshaler stores in such a field instead.
 //
 // The decoder gives an alias the value that it decoded for the anchor when
 // the place of the alias starts from the value that the place of the

@@ -9652,6 +9652,82 @@ func TestUnmarshalInlineFieldNode(t *testing.T) {
 	})
 }
 
+// exportedText decodes itself from text, and holds that text in an exported
+// field.
+type exportedText struct{ Text string }
+
+func (e *exportedText) UnmarshalYAML(p []byte) error {
+	e.Text = string(p)
+
+	return nil
+}
+
+// plainText has the field of [exportedText] and no method.
+type plainText struct{ Text string }
+
+func TestUnmarshalInlineFieldNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	type outer[T any] struct {
+		V    T `yaml:",inline"`
+		Text int
+	}
+
+	const (
+		input = "text: 1\nn: 2\n"
+		held  = "text: 1\nn: 2"
+	)
+
+	custom := yaml.CustomUnmarshaler(func(p *plainText, text []byte) error {
+		p.Text = string(text)
+
+		return nil
+	})
+
+	start := yaml.StartValue(func(reflect.Type, ast.Node) reflect.Value { return reflect.Value{} })
+
+	// The outer struct names a key that is also the name of the Go field of
+	// the inline struct. When the inline struct decodes itself, the field
+	// keeps what the unmarshaler stored. Go-yaml sets it to zero.
+	tcs := map[string]struct {
+		got  any
+		want any
+		opts []yaml.DecodeOption
+	}{
+		"struct that decodes itself": {
+			got:  &outer[exportedText]{},
+			want: &outer[exportedText]{V: exportedText{Text: held}, Text: 1},
+		},
+		"pointer to a struct that decodes itself": {
+			got:  &outer[*exportedText]{},
+			want: &outer[*exportedText]{V: &exportedText{Text: held}, Text: 1},
+		},
+		"struct that decodes itself over a start value": {
+			got:  &outer[exportedText]{V: exportedText{Text: "start"}},
+			want: &outer[exportedText]{V: exportedText{Text: held}, Text: 1},
+			opts: []yaml.DecodeOption{start},
+		},
+		"struct with a custom unmarshaler": {
+			got:  &outer[plainText]{},
+			want: &outer[plainText]{V: plainText{Text: held}, Text: 1},
+			opts: []yaml.DecodeOption{custom},
+		},
+		"struct that the decoder reads by key": {
+			got:  &outer[plainText]{},
+			want: &outer[plainText]{Text: 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), tc.got, tc.opts...))
+			assert.Equal(t, tc.want, tc.got)
+		})
+	}
+}
+
 // callsByCallback decodes itself through one call of the callback for each
 // target that targets returns. It returns the error of the last call.
 type callsByCallback struct {

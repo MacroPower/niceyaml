@@ -366,7 +366,8 @@ func (p place) path() paths.Path {
 
 // walk validates v and everything below it at the place at. For an inline
 // struct, or a pointer to one, shadowed names the fields of its parent
-// that are not inline.
+// that are not inline. The walk does not read shadowed for a struct that
+// decodes itself.
 func (w *selfWalker) walk(v reflect.Value, at place, shadowed map[string]bool) {
 	if !v.IsValid() {
 		return
@@ -418,7 +419,9 @@ func (w *selfWalker) walk(v reflect.Value, at place, shadowed map[string]bool) {
 // walkValue walks v, which is neither a pointer nor an interface, as
 // [selfWalker.walk] does. A struct that it cannot address walks as a copy,
 // so [exposed] can read its fields. A struct that an embedded field
-// decodes walks that field alone. The values below v validate before v.
+// decodes walks that field alone. In a struct that decodes itself, the walk
+// also reads the fields that shadowed names, because the decode keeps what
+// the unmarshaler stored there. The values below v validate before v.
 func (w *selfWalker) walkValue(v reflect.Value, at place, shadowed map[string]bool) {
 	if v.Kind() == reflect.Struct {
 		v = addressable(v)
@@ -429,6 +432,8 @@ func (w *selfWalker) walkValue(v reflect.Value, at place, shadowed map[string]bo
 	mark, sealed := len(w.within), w.sealed
 	if whole {
 		w.enter(v.Kind(), at)
+
+		shadowed = nil
 	}
 
 	if field >= 0 {
@@ -672,8 +677,8 @@ func (c *checkedTypes) mayHold(t reflect.Type) bool {
 }
 
 // children walks the values below v. It skips the fields of an inline
-// struct that shadowed names, because go-yaml zeroes an inline field that
-// shares its name with a field of the parent.
+// struct that shadowed names, because the document does not set an inline
+// field that shares its name with a field of the parent.
 func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]bool) {
 	switch v.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:

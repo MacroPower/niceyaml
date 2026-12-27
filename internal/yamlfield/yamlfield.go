@@ -7,7 +7,8 @@
 // the decoder does. The fields of an inline struct sit beside the fields
 // of its parent. Go-yaml zeroes each such field whose name a field of the
 // parent that is not inline also uses. [OwnNames] returns the names of the
-// parent that zero such a field.
+// parent that zero such a field. The decoder of niceyaml does not zero the
+// fields of an inline struct that decodes itself.
 //
 // Code that searches for a type the decoder can reach from another, such
 // as a type with a method that a decode calls, uses [Reaches]. [Reaches]

@@ -509,6 +509,16 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			Port positive `yaml:"port"`
 		}
 
+		type shadowedSelf struct {
+			Base selfBase `yaml:",inline"`
+			Port int      `yaml:"port"`
+		}
+
+		type shadowedSelfPointer struct {
+			Base *selfBase `yaml:",inline"`
+			Port int       `yaml:"port"`
+		}
+
 		type inlinePointer struct {
 			*Named `yaml:",inline"`
 
@@ -599,6 +609,16 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 					"2:7: $.port: must be positive",
 					"2:7: $.port: must be positive",
 				),
+			},
+			"an inline struct that decodes itself validates a field its parent names too": {
+				target: new(shadowedSelf),
+				input:  stringtest.LinesLF("host: a", "port: 0"),
+				err:    "2:7: $.port: must be positive",
+			},
+			"an inline pointer that decodes itself validates a field its parent names too": {
+				target: new(shadowedSelfPointer),
+				input:  stringtest.LinesLF("host: a", "port: 0"),
+				err:    "2:7: $.port: must be positive",
 			},
 			"a nil inline embedded pointer does not validate": {
 				target: new(inlinePointer),
@@ -5174,6 +5194,18 @@ func (p port) Validate() error {
 	}
 
 	return nil
+}
+
+// selfBase decodes itself through a second type with the same fields. Its
+// port validates itself.
+type selfBase struct {
+	Port positive `yaml:"port"`
+}
+
+func (b *selfBase) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain selfBase
+
+	return unmarshal((*plain)(b))
 }
 
 // positive is a scalar that requires a value above zero.

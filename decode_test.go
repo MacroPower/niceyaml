@@ -36199,6 +36199,41 @@ func TestDocument_Decode_InlineFieldText(t *testing.T) {
 	}
 }
 
+// exportedText decodes itself from text, and holds that text in an exported
+// field.
+type exportedText struct {
+	Text string
+}
+
+func (e *exportedText) UnmarshalYAML(data []byte) error {
+	e.Text = string(data)
+
+	return nil
+}
+
+func TestDocument_Decode_InlineFieldNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	// The outer struct names a key that is also the name of the Go field of
+	// the inline struct.
+	type target struct {
+		V    exportedText `yaml:",inline"`
+		Text int          `yaml:"text"`
+	}
+
+	doc := yamltest.FirstDocument(t, "text: 1\nn: 2\n")
+	want := target{V: exportedText{Text: "text: 1\nn: 2\n"}, Text: 1}
+
+	got, err := doc.Decode[target](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	into := target{V: exportedText{Text: "start"}}
+
+	require.NoError(t, doc.DecodeInto(t.Context(), &into))
+	assert.Equal(t, want, into)
+}
+
 func TestDocument_Decode_InlineFieldNode(t *testing.T) {
 	t.Parallel()
 

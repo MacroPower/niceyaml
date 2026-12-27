@@ -3185,7 +3185,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,123 +3194,943 @@
+@@ -1071,123 +3194,953 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -4136,14 +4136,24 @@
 +	return m, ctxs, nil
 +}
 +
++// readsFieldsByKey reports whether the decoder reads each Go field of a
++// value of type typ from the key of a mapping that names the field. It
++// reports false for a type that is not a struct. It also reports false for
++// a go-yaml node type, as isNodeType reports it, and for a type that
++// decodes itself, as decodesItself reports it. The keys of a mapping do not
++// name the Go fields of such a type.
++func (d *Decoder) readsFieldsByKey(typ reflect.Type) bool {
++	return typ.Kind() == reflect.Struct && !isNodeType(typ) && !d.decodesItself(typ)
++}
++
 +// namesInlineField reports whether fieldMap names a field of the inline
 +// struct that typ reaches through its pointers, so that
-+// setDefaultValueIfConflicted sets that field. The keys of a mapping do not
-+// name the Go fields of a go-yaml node type, as isNodeType reports it, so
-+// namesInlineField reports false for such a type.
-+func namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
++// setDefaultValueIfConflicted sets that field. It reports false for a type
++// whose fields the decoder does not read by key, as readsFieldsByKey
++// reports it.
++func (d *Decoder) namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
 +	typ = baseType(typ)
-+	if typ.Kind() != reflect.Struct || isNodeType(typ) {
++	if !d.readsFieldsByKey(typ) {
 +		return false
 +	}
 +	embeddedStructFieldMap, err := structFieldMap(typ)
@@ -4165,16 +4175,16 @@
 -func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
 +// setDefaultValueIfConflicted sets each field of v, the struct of an inline
 +// field, that fieldMap names too. The field takes its value from start, or
-+// zero without one. An inline field of a go-yaml node type can point to a
-+// node of the document, and the keys of a mapping do not name the Go fields
-+// of that type. So setDefaultValueIfConflicted does not change such a node.
++// zero without one. A value whose fields the decoder does not read by key,
++// as readsFieldsByKey reports it, keeps every field. Such a value can point
++// to a node of the document, or hold what its unmarshaler stored.
 +func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
  	for v.Type().Kind() == reflect.Ptr {
  		v = v.Elem()
  	}
  	typ := v.Type()
 -	if typ.Kind() != reflect.Struct {
-+	if typ.Kind() != reflect.Struct || isNodeType(typ) {
++	if !d.readsFieldsByKey(typ) {
  		return nil
  	}
  	embeddedStructFieldMap, err := structFieldMap(typ)
@@ -4356,7 +4366,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,60 +4337,81 @@
+@@ -1354,60 +4347,81 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4433,7 +4443,7 @@
 +			// them from a copy.
 +			start := d.startOf(fieldValue.Type(), fieldValue, src)
 +			kept := start
-+			if d.startValue != nil && namesInlineField(fieldValue.Type(), structFieldMap) {
++			if d.startValue != nil && d.namesInlineField(fieldValue.Type(), structFieldMap) {
 +				kept = copyStart(start)
 +			}
 +			// The mapping and its keys do not have tokens. So the rejection
