@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/goccy/go-yaml/ast"
@@ -1081,21 +1083,17 @@ func (f *Formatter) writtenIndicator(n ast.Node) (*ast.LiteralNode, bool) {
 
 // scalarTag returns the first "!!" tag in lines that go-yaml reserves, such
 // as "!!int", with the index of its line and its byte index in that line.
-// It returns "!!str" only when lines hold no other such tag, because the
-// text of a "!!str" alias of a "!!timestamp" scalar keeps both tags. The
-// lines hold the props and the comments above a block scalar. It returns
+// The lines hold the props and the comments above a block scalar. It returns
 // "" when lines hold no such tag.
 func scalarTag(lines []string) (int, int, string) {
-	at, col, tag := 0, 0, ""
 	for i, line := range lines {
 		for j, word := range propWords(line) {
-			_, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(word)]
-			if ok && (tag == "" || tag == string(token.StringTag)) {
-				at, col, tag = i, j, word
+			if _, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(word)]; ok {
+				return i, j, word
 			}
 		}
 	}
-	return at, col, tag
+	return 0, 0, ""
 }
 
 // propWords returns an iterator over the words of line before any comment,
@@ -6543,10 +6541,12 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // "b: &y !t *x\nc: !!int *y". It holds too for an anchor whose node is an
 // alias under a tag that emptyNullTag reports, as overString describes. So
 // "b: &y !!str *x\nc: !!str *y" gives "c: !!str \"1\"" when x anchors 1.
-// The same holds for an alias under the core tag of nulls, as overNull
-// describes, when n is a string tag, a null tag, or a binary tag. A block
-// scalar of the anchor goes double-quoted after n in flow text, as
-// formatFlow writes a block scalar.
+// An alias under any other core tag of a scalar converts the value of its
+// anchor, as overCore describes. So "b: &y !!int *x\nc: !!str *y" gives
+// "c: !!str \"1\"" too. The same holds for an alias under the core tag of
+// nulls, as overNull describes, when n is a string tag, a null tag, or a
+// binary tag. A block scalar of the anchor goes double-quoted after n in
+// flow text, as formatFlow writes a block scalar.
 // It holds too when liftedScalar writes a string in place of the scalar,
 // also for an anchor without a tag. So "a: &x 0x10\nc: !!str *x" gives
 // "c: !!str \"16\"", which both readers read as the decoder reads the
@@ -6618,11 +6618,11 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 // anchor, and the tag right before that node, or nil. When that node is
 // an alias under tags that throughTag reports, aliasScalar follows it to
 // the node of its own anchor, as the decoder reads such an alias. It
-// follows an alias under a tag that emptyNullTag reports too, and
-// overString then gives the result. It also follows an alias under the core
-// tag of nulls, and overNull then gives the result. The field ok of the
-// result is false at an anchor that the formatter does not hold and at an
-// alias under any other tag.
+// follows an alias under any other tag too. The result then comes from
+// overString for a tag that emptyNullTag reports, from overNull for the core
+// tag of nulls, and from overCore for each other core tag of a scalar. The
+// field ok of the result is false at an anchor that the formatter does not
+// hold and at an alias of a collection under one of those tags.
 //
 // At an anchor that the formatter is writing out, and at an alias that
 // aliasScalar followed already, the decoder reads a null. The node of the
@@ -6684,11 +6684,6 @@ func (f *Formatter) aliasScalar(alias *ast.AliasNode) scalarEnd {
 			tags = nil
 		}
 		over = append(over, tags)
-		for _, tag := range tags {
-			if !throughTag(tag) && !emptyNullTag(tag) && yamlscan.NodeTag(tag) != token.NullTag {
-				next = nil
-			}
-		}
 		alias = next
 	}
 	if f.ends == nil {
@@ -6700,6 +6695,8 @@ func (f *Formatter) aliasScalar(alias *ast.AliasNode) scalarEnd {
 				end = overString(tag, end)
 			} else if yamlscan.NodeTag(tag) == token.NullTag {
 				end = overNull(tag, end)
+			} else if !throughTag(tag) {
+				end = overCore(tag, end)
 			}
 		}
 		end.tagged = end.ok && (end.tagged || tagged[i])
@@ -6714,14 +6711,18 @@ type scalarEnd struct {
 	// decoder reads it under, or nil.
 	node ast.Node
 	tag  *ast.TagNode
-	// text is the double-quoted string that the decoder reads for the
-	// alias in place of node, or empty when the alias reads node. A tag
-	// before an alias on the way to node sets it, as overString describes.
+	// text is the double-quoted string that the decoder reads under tag in
+	// place of node, or empty when it reads node. A tag before an alias on
+	// the way to node sets it, as overString and overCore describe.
 	text string
 	// null reports whether the decoder reads a null for the alias in place
 	// of node. The core tag of nulls before an alias on the way to node
 	// sets it, as overNull describes.
 	null bool
+	// bad reports whether the decoder refuses the alias, because a tag on
+	// the way to node cannot read its value, as in "!!int *x" when x
+	// anchors 1.5.
+	bad bool
 	// at is the key of the anchor where aliasScalar stopped, and open
 	// reports whether the formatter was writing out that anchor.
 	at   string
@@ -6741,16 +6742,20 @@ type scalarEnd struct {
 //
 // The text of the result is empty when node, a block scalar or a quoted
 // scalar, holds the string. The field ok is false when node is not a
-// scalar, and when liftedScalar does not find a string. A "!!" tag of a
-// %TAG directive with a custom prefix keeps binary data as bytes, so
-// overString returns end for an alias of binary data under such a tag.
+// scalar, and bad is true when liftedScalar does not find a string. A "!!"
+// tag of a %TAG directive with a custom prefix keeps binary data as bytes,
+// so overString returns end for an alias of binary data under such a tag.
 func overString(tag *ast.TagNode, end scalarEnd) scalarEnd {
 	if !end.ok || customStringTag(tag) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag {
 		return end
 	}
-	text, ok := liftedScalar(tag, end)
-	if _, scalar := end.node.(ast.ScalarNode); !ok || !scalar {
+	if _, scalar := end.node.(ast.ScalarNode); !scalar {
 		end.ok = false
+		return end
+	}
+	text, ok := liftedScalar(tag, end)
+	if !ok {
+		end.bad = true
 		return end
 	}
 	if _, literal := end.node.(*ast.LiteralNode); text == "" && !literal {
@@ -6770,12 +6775,88 @@ func overString(tag *ast.TagNode, end scalarEnd) scalarEnd {
 // as a null, whatever scalar end holds. So the result holds tag in place of
 // the tag of end, and null in place of its text. When x anchors 1, and y
 // anchors "!!null *x", the alias of "c: !!str *y" gives "c: !!str \"\"".
-// The field ok reports whether node is a scalar, also when overString cleared
-// it further down the chain.
+// The decoder does not read the value of that alias, so bad is false. The
+// field ok reports whether node is a scalar.
 func overNull(tag *ast.TagNode, end scalarEnd) scalarEnd {
 	_, end.ok = end.node.(ast.ScalarNode)
-	end.tag, end.text, end.null = tag, "", true
+	end.tag, end.text, end.null, end.bad = tag, "", true, false
 	return end
+}
+
+// overCore returns the end of an anchor whose node is an alias under tag, a
+// core tag of integers, floats, bools, timestamps, or binary data. That
+// alias reads end. The decoder converts the value of end to the type of tag.
+// So the result holds tag in place of the tag of end, and the text that
+// liftedScalar finds for tag. When x anchors 0x10, and y anchors "!!int *x",
+// the alias of "c: !!str *y" gives "c: !!str \"16\"".
+//
+// The field ok is false when node is not a scalar, and bad is true when the
+// decoder refuses the value of end under tag.
+func overCore(tag *ast.TagNode, end scalarEnd) scalarEnd {
+	if _, scalar := end.node.(ast.ScalarNode); !scalar {
+		end.ok = false
+		return end
+	}
+	text, ok := liftedScalar(tag, end)
+	v, reads := end.value()
+	if reads {
+		_, reads = coreValue(tag, v)
+	}
+	if !ok || !reads {
+		end.bad = true
+		return end
+	}
+	end.tag, end.text, end.null = tag, text, false
+	return end
+}
+
+// value returns the value that the decoder reads for the alias of e: an
+// integer, a float64, a bool, a time, bytes, a string, or nil for a null. It
+// reports false when the decoder refuses the alias.
+func (e scalarEnd) value() (any, bool) {
+	switch {
+	case e.bad:
+		return nil, false
+	case e.null:
+		return nil, true
+	case e.tag == nil || textTag(e.tag):
+		return e.content(), true
+	}
+	return coreValue(e.tag, e.content())
+}
+
+// content returns the value that the decoder reads before it converts that
+// value to the type of a core tag. That value is the string of the text of
+// e, or the value of its node. Under a tag that textTag reports, a plain
+// number or bool reads as its text, and so does a written null under a core
+// string tag.
+func (e scalarEnd) content() any {
+	if s, err := strconv.Unquote(e.text); err == nil {
+		return s
+	}
+	text := e.tag != nil && textTag(e.tag)
+	switch n := e.node.(type) {
+	case *ast.LiteralNode:
+		// The value of a block scalar is the string of its content, and
+		// not the text that GetValue gives.
+		return n.Value.GetValue()
+	case *ast.NullNode:
+		switch {
+		case !text || !emptyNullTag(e.tag):
+			return nil
+		case customStringTag(e.tag) || isImplicitNull(n):
+			return ""
+		}
+		return n.Token.Value
+	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode:
+		if tk := n.GetToken(); text && tk != nil {
+			return tk.Value
+		}
+	}
+	if scalar, ok := e.node.(ast.ScalarNode); ok {
+		return scalar.GetValue()
+	}
+	return nil
 }
 
 // throughTag reports whether the decoder reads an alias of a scalar under
@@ -6800,22 +6881,19 @@ func throughTag(tag *ast.TagNode) bool {
 // the alias writes that scalar as it is. The second result reports false
 // when no scalar after tag reads as the decoder reads the alias.
 //
-// When end holds a text, that text is the string that the alias reads, so
-// liftedScalar returns it. Under the core tag of nulls, it returns "null",
-// because the decoder reads a null there, whatever string follows the tag.
-//
-// When end reads as a null through an alias under the core tag of nulls,
-// liftedScalar returns `""` under a tag that emptyNullTag reports and under
-// the core tag of binary data, and "null" under the core tag of nulls. It
-// reports false under any other tag, because the text would then need both
-// tags, as in "!!int  !!null 1".
+// When end holds a text under a tag that textTag reports, that text is the
+// string that the alias reads, so liftedScalar returns it. Under the core tag
+// of nulls, it returns "null" for a null and in place of any text, because
+// the decoder reads a null there, whatever scalar follows the tag. That holds
+// also when the decoder refuses the value of end. For any other tag, the
+// second result is then false.
 //
 // The decoder reads the alias under a tag that stringTag or
 // customStringTag reports as the string of the value of the anchor. That
 // value is the number or the bool of an integer, a float, or a bool
 // without a tag, and "" for a null without a tag. Under a core tag
-// outside those that textTag reports, it is the value that
-// coreScalarString finds for value under that tag, such as true for
+// outside those that textTag reports, convertedScalar gives the text from
+// the value that coreValue finds under that tag, such as true for
 // "!!bool yes" and 1000 for "!!float 1e3". That holds for a
 // block scalar too, such as [104 105] for "!!binary |\n  aGk=". It also
 // holds for a null under a collection tag, such as "" for "!!seq". Under a
@@ -6835,42 +6913,32 @@ func throughTag(tag *ast.TagNode) bool {
 // the core tag of binary data, binaryText gives the text, as in
 // "c: !!binary \"\"" when x anchors a null.
 func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
-	if end.text != "" {
-		if !customStringTag(tag) && yamlscan.NodeTag(tag) == token.NullTag {
+	_, null := end.node.(*ast.NullNode)
+	name := yamlscan.NodeTag(tag)
+	if name == token.NullTag && !customStringTag(tag) {
+		if null || end.null || end.text != "" {
 			return "null", true
 		}
-		return end.text, true
+		return "", true
 	}
-	if end.null {
-		switch name := yamlscan.NodeTag(tag); {
-		case emptyNullTag(tag), name == token.BinaryTag:
-			return `""`, true
-		case name == token.NullTag:
-			return "null", true
-		}
+	if end.bad {
 		return "", false
 	}
+	if end.null || end.tag != nil && !textTag(end.tag) {
+		return convertedScalar(tag, end)
+	}
+	if end.text != "" {
+		return end.text, true
+	}
 	value, anchorTag := end.node, end.tag
-	if !stringTag(tag) && !customStringTag(tag) {
-		switch _, null := value.(*ast.NullNode); yamlscan.NodeTag(tag) {
-		case token.BinaryTag:
+	if !emptyNullTag(tag) {
+		if name == token.BinaryTag {
 			return binaryText(value, anchorTag), true
-		case token.NullTag:
-			if null {
-				return "null", true
-			}
 		}
 		return "", true
 	}
 	if value == nil || value.GetToken() == nil {
 		return "", true
-	}
-	if anchorTag != nil && !textTag(anchorTag) {
-		text, ok := coreScalarString(anchorTag, value)
-		if !ok {
-			return "", false
-		}
-		return strconv.Quote(text), true
 	}
 	if _, ok := value.(*ast.LiteralNode); ok {
 		return "", true
@@ -6900,14 +6968,46 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	return strconv.Quote(tk.Value), true
 }
 
+// convertedScalar returns the text that liftedScalar returns when a core tag
+// gives the value of end. tag is any tag other than the core tag of nulls.
+// For a null, the text is `""` under a tag that emptyNullTag reports and
+// under the core tag of binary data. For any other value, the text under a
+// tag that emptyNullTag reports is the double-quoted string of that value.
+//
+// Under any other tag, the text is that of end when tag reads that text as
+// it reads the value of end. The text "1.0" reads as the bool true under
+// "!!bool" only as a number. So when x anchors "!!float \"1.0\"", the text
+// for "!!bool *x" is "\"1\"", the string of the float. The second result
+// reports false when the decoder refuses the value under tag.
+func convertedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
+	v, ok := end.value()
+	if !ok {
+		return "", false
+	}
+	if v == nil {
+		return `""`, emptyNullTag(tag) || yamlscan.NodeTag(tag) == token.BinaryTag
+	}
+	quoted := strconv.Quote(fmt.Sprint(v))
+	if emptyNullTag(tag) {
+		return quoted, true
+	}
+	want, ok := coreValue(tag, v)
+	if !ok {
+		return "", false
+	}
+	if got, ok := coreValue(tag, end.content()); ok && fmt.Sprint(got) == fmt.Sprint(want) {
+		return end.text, true
+	}
+	return quoted, true
+}
+
 // binaryText returns the text that takes the place of the text of value, the
 // scalar that an alias under the core tag of binary data writes out, as
-// liftedScalar describes. tag is the tag right before value, or nil. The
-// decoder reads value under tag, and it decodes the string of that reading
-// as base64.
+// liftedScalar describes. tag is the tag right before value, a tag that
+// textTag reports, or nil. The decoder reads value under tag, and it decodes
+// the string of that reading as base64.
 //
-// The text is `""`, the base64 text of empty bytes, for a null, and for any
-// scalar under the core tag of nulls, such as "&x !!null aGk=". Go-yaml
+// The text is `""`, the base64 text of empty bytes, for a null. Go-yaml
 // refuses "!!binary null".
 //
 // Under a tag that textTag reports, a written null, a number, or a bool
@@ -6918,7 +7018,7 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 func binaryText(value ast.Node, tag *ast.TagNode) string {
 	text := tag != nil && textTag(tag)
 	null, ok := value.(*ast.NullNode)
-	if ok && (!text || isImplicitNull(null)) || tag != nil && !text && yamlscan.NodeTag(tag) == token.NullTag {
+	if ok && (!text || isImplicitNull(null)) {
 		return `""`
 	}
 	if _, scalar := value.(ast.ScalarNode); !scalar || !text {
@@ -6979,34 +7079,17 @@ func (f *Formatter) commentedNull(node ast.Node, null *ast.NullNode, skip []*ast
 	return comments + f.formatNull(null)
 }
 
-// coreScalarString returns the string that the decoder reads under a
-// string tag for value, a scalar, under tag, a core tag of nulls,
-// integers, floats, bools, binary data, or collections. The decoder
-// converts the value of the scalar to the type of tag, and the string tag
-// writes that value as fmt.Sprint writes it. So "!!bool yes" gives "true",
-// "!!float 1e3" gives "1000", and "!!null 1" gives "". The value of a block
-// scalar is its content. A collection tag without content, such as "!!seq",
-// "!!omap", "!!map", or "!!set", holds a null, which gives "".
-// coreScalarString reports false for any other tag, and when the decoder
-// refuses value under tag. A "!!" tag of a %TAG directive with a custom
-// prefix keeps binary data as bytes, so aliasThroughTag drops that tag
-// before an alias of binary data.
-func coreScalarString(tag *ast.TagNode, value ast.Node) (string, bool) {
-	scalar, ok := value.(ast.ScalarNode)
-	if !ok {
-		return "", false
-	}
-	v := scalar.GetValue()
-	if literal, ok := value.(*ast.LiteralNode); ok {
-		// The value of a block scalar is the string of its content, and
-		// not the text that GetValue gives.
-		v = literal.Value.GetValue()
-	}
+// coreValue returns the value that the decoder reads for v, the value of a
+// scalar, under tag, a core tag other than the string tag. The decoder
+// converts v to the type of tag, so "!!bool yes" gives true and
+// "!!float 1e3" gives 1000. The core tag of nulls gives nil. A collection
+// tag, such as "!!seq", "!!omap", "!!map", or "!!set", gives v, which is nil
+// for such a tag without content. coreValue reports false when the decoder
+// refuses v under tag.
+func coreValue(tag *ast.TagNode, v any) (any, bool) {
 	switch yamlscan.NodeTag(tag) {
 	case token.NullTag:
-		return "", true
-	case token.SequenceTag, token.OrderedMapTag, token.MappingTag, token.SetTag:
-		return "", v == nil
+		return nil, true
 	case token.IntegerTag:
 		if s, ok := v.(string); ok {
 			if num := token.ToNumber(s); num != nil && num.Type != token.NumberTypeFloat {
@@ -7015,33 +7098,89 @@ func coreScalarString(tag *ast.TagNode, value ast.Node) (string, bool) {
 		}
 		switch v.(type) {
 		case int64, uint64:
-			return fmt.Sprint(v), true
+			return v, true
 		}
+		return nil, false
 	case token.FloatTag:
-		if f, ok := scalarFloat(v); ok {
-			return fmt.Sprint(f), true
-		}
+		return scalarFloat(v)
 	case token.BooleanTag:
 		text := strings.ToLower(fmt.Sprint(v))
 		if b, err := strconv.ParseBool(text); err == nil {
-			return strconv.FormatBool(b), true
+			return b, true
 		}
 		switch text {
 		case "yes":
-			return "true", true
+			return true, true
 		case "no":
-			return "false", true
+			return false, true
 		}
+		return nil, false
+	case token.TimestampTag:
+		if t, ok := v.(time.Time); ok {
+			return t, true
+		}
+		if s, ok := v.(string); ok {
+			return ParseTimestamp(s)
+		}
+		return nil, false
 	case token.BinaryTag:
 		if v == nil {
-			return fmt.Sprint([]byte{}), true
+			return []byte{}, true
 		}
 		if s, ok := v.(string); ok {
 			b, err := DecodeBase64(s)
-			return fmt.Sprint(b), err == nil
+			return b, err == nil
 		}
+		return nil, false
 	}
-	return "", false
+	return v, true
+}
+
+// timestampPattern matches each form of the regular expression defined at
+// http://yaml.org/type/timestamp.html. It also allows spaces and tabs before
+// a numeric zone, as in "2001-12-14 21:59:43.10 -5", the "space separated"
+// example of that page. It allows a comma before the fraction, as Go's
+// parser does. The groups hold the year, the month, the day, the hour, the
+// minute, the second, the digits of the fraction, and the zone.
+var timestampPattern = regexp.MustCompile(`^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})` +
+	`(?:(?:[Tt]|[ \t]+)([0-9]{1,2}):([0-9]{1,2}):([0-9]{1,2})(?:[.,]([0-9]*))?` +
+	`(?:[ \t]*(Z|[-+][0-9]{1,2}(?::[0-9]{2})?))?)?$`)
+
+// ParseTimestamp reads s as a YAML timestamp. A time without a zone reads
+// as UTC, and so does a date alone. It reports false when s does not match
+// timestampPattern or names a date or a time that does not exist.
+func ParseTimestamp(s string) (time.Time, bool) {
+	m := timestampPattern.FindStringSubmatch(s)
+	if m == nil {
+		return time.Time{}, false
+	}
+	pad := func(field string) string {
+		if len(field) == 1 {
+			return "0" + field
+		}
+		return field
+	}
+	date := m[1] + "-" + pad(m[2]) + "-" + pad(m[3])
+	if m[4] == "" {
+		t, err := time.Parse(time.DateOnly, date)
+		return t, err == nil
+	}
+	text := date + "T" + pad(m[4]) + ":" + pad(m[5]) + ":" + pad(m[6])
+	if m[7] != "" {
+		text += "." + m[7]
+	}
+	switch zone := m[8]; {
+	case zone == "" || zone == "Z":
+		text += "Z"
+	default:
+		hour, minute, ok := strings.Cut(zone[1:], ":")
+		if !ok {
+			minute = "00"
+		}
+		text += zone[:1] + pad(hour) + ":" + minute
+	}
+	t, err := time.Parse(time.RFC3339Nano, text)
+	return t, err == nil
 }
 
 // DecodeBase64 returns the bytes of text, the base64 text of a scalar

@@ -493,10 +493,10 @@
  
 --- a/format/format.go
 +++ b/format/format.go
-@@ -9,6 +9,7 @@
- 	"sort"
+@@ -10,6 +10,7 @@
  	"strconv"
  	"strings"
+ 	"time"
 +	"unicode/utf8"
  
  	"github.com/goccy/go-yaml/ast"

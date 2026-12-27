@@ -22038,9 +22038,11 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 	// honors writes that tag in place of the tags of the anchor. Go-yaml
 	// resolves a plain scalar after a string tag. So after such a tag, the
 	// text writes the string that the decoder reads for the alias
-	// double-quoted. Under a merge key, the text leaves out each tag before
-	// an alias of a collection. Upstream marks the rows whose text go-yaml
-	// reads as the document reads the value.
+	// double-quoted. When the anchor is an alias under a core tag such as
+	// "!!int", that string is the one of the value that the core tag gives.
+	// Under a merge key, the text leaves out each tag before an alias of a
+	// collection. Upstream marks the rows whose text go-yaml reads as the
+	// document reads the value.
 	tcs := map[string]struct {
 		comments bool
 		src      string
@@ -22543,6 +22545,117 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			want:     directive + "a: &x [1]\nc: [1]",
 			upstream: true,
 		},
+		"string tag through an alias under an integer tag": {
+			src:      "a: &x 0x10\nb: &y !!int *x\nc: !!str *y\n",
+			want:     "a: &x 0x10\nb: &y !!int  0x10\nc: !!str \"16\"",
+			upstream: true,
+		},
+		"float tag through an alias under an integer tag": {
+			src:      "a: &x 0x10\nb: &y !!int *x\nc: !!float *y\n",
+			want:     "a: &x 0x10\nb: &y !!int  0x10\nc: !!float 0x10",
+			upstream: true,
+		},
+		"null tag through an alias under a float tag": {
+			src:      "a: &x 1.5\nb: &y !!float *x\nc: !!null *y\n",
+			want:     "a: &x 1.5\nb: &y !!float  1.5\nc: !!null 1.5",
+			upstream: true,
+		},
+		"string tag through an alias under a bool tag in a flow sequence": {
+			src:      "a: &x yes\nb: &y !!bool *x\nc: [!!str *y]\n",
+			want:     "a: &x yes\nb: &y !!bool  yes\nc: [ !!str \"true\"]",
+			upstream: true,
+		},
+		"string tag through an alias under an integer tag on an implicit key": {
+			src:      "a: &x 1\nb: &y !!int *x\n!!str *y : 2\n",
+			want:     "a: &x 1\nb: &y !!int  1\n!!str \"1\" : 2",
+			upstream: true,
+		},
+		"string tag through an alias under a binary tag": {
+			src:      "a: &x aGk=\nb: &y !!binary *x\nc: !!str *y\n",
+			want:     "a: &x aGk=\nb: &y !!binary  aGk=\nc: !!str \"[104 105]\"",
+			upstream: true,
+		},
+		"string tag through an alias under a binary tag of a null": {
+			src:      "a: &x\nb: &y !!binary *x\nc: !!str *y\n",
+			want:     "a: &x null\nb: &y !!binary \"\"\nc: !!str \"[]\"",
+			upstream: true,
+		},
+		"string tag through an alias under a binary tag of a number under a string tag": {
+			src:      "a: &x !!str 1234\nb: &y !!binary *x\nc: !!str *y\n",
+			want:     "a: &x !!str 1234\nb: &y !!binary \"1234\"\nc: !!str \"[215 109 248]\"",
+			upstream: true,
+		},
+		"string tag through an alias under a binary tag of a written null under a string tag": {
+			src:  "a: &x !!str null\nb: &y !!binary *x\nc: !!str *y\n",
+			want: "a: &x !!str null\nb: &y !!binary \"null\"\nc: !!str \"[158 233 101]\"",
+		},
+		"string tag through an alias under a binary tag of an empty string tag": {
+			src:      "a: &x !!str\nb: &y !!binary *x\nc: !!str *y\n",
+			want:     "a: &x \"\"\nb: &y !!binary \"\"\nc: !!str \"[]\"",
+			upstream: true,
+		},
+		"string tag through aliases under a binary tag and a null tag": {
+			src:      "a: &x 1\nb: &y !!null *x\nd: &z !!binary *y\nc: !!str *z\n",
+			want:     "a: &x 1\nb: &y !!null  1\nd: &z  !!binary \"\"\nc: !!str \"[]\"",
+			upstream: true,
+		},
+		"string tag through an alias under a timestamp tag": {
+			src:      "a: &x 2001-12-14\nb: &y !!timestamp *x\nc: !!str *y\n",
+			want:     "a: &x 2001-12-14\nb: &y !!timestamp  2001-12-14\nc: !!str \"2001-12-14 00:00:00 +0000 UTC\"",
+			upstream: true,
+		},
+		"timestamp tag through an alias under a timestamp tag": {
+			src:      "a: &x 2001-12-14\nb: &y !!timestamp *x\nc: !!timestamp *y\n",
+			want:     "a: &x 2001-12-14\nb: &y !!timestamp  2001-12-14\nc: !!timestamp 2001-12-14",
+			upstream: true,
+		},
+		"string tag over a timestamp": {
+			src:      "a: &x !!timestamp 2001-12-14\nc: !!str *x\n",
+			want:     "a: &x !!timestamp 2001-12-14\nc: !!str \"2001-12-14 00:00:00 +0000 UTC\"",
+			upstream: true,
+		},
+		"string tag over a time with a fraction": {
+			src:      "a: &x !!timestamp 2001-12-14T21:59:43.10Z\nc: !!str *x\n",
+			want:     "a: &x !!timestamp 2001-12-14T21:59:43.10Z\nc: !!str \"2001-12-14 21:59:43.1 +0000 UTC\"",
+			upstream: true,
+		},
+		"string tag through aliases under an integer tag and a string tag": {
+			src:      "a: &x 0x10\nb: &y !!str *x\nd: &z !!int *y\nc: !!str *z\n",
+			want:     "a: &x 0x10\nb: &y  !!str \"16\"\nd: &z  !!int \"16\"\nc: !!str \"16\"",
+			upstream: true,
+		},
+		"string tag through aliases under a string tag and a timestamp tag": {
+			src:      "a: &x !!timestamp 2001-12-14\nb: &y !!str *x\nc: !!str *y\n",
+			want:     "a: &x !!timestamp 2001-12-14\nb: &y !!str \"2001-12-14 00:00:00 +0000 UTC\"\nc: !!str \"2001-12-14 00:00:00 +0000 UTC\"",
+			upstream: true,
+		},
+		"bool tag through an alias under a float tag of a string": {
+			src:      "a: &x \"1.0\"\nb: &y !!float *x\nc: !!bool *y\n",
+			want:     "a: &x \"1.0\"\nb: &y !!float  \"1.0\"\nc: !!bool \"1\"",
+			upstream: true,
+		},
+		"bool tag over a quoted float": {
+			src:      "a: &x !!float \"1.0\"\nc: !!bool *x\n",
+			want:     "a: &x !!float \"1.0\"\nc: !!bool \"1\"",
+			upstream: true,
+		},
+		"local tag through aliases under a string tag and an integer tag": {
+			src:      "a: &x 1\nb: &y !!int *x\nd: &z !!str *y\nc: !t *z\n",
+			want:     "a: &x 1\nb: &y !!int  1\nd: &z  !!str \"1\"\nc: !!str \"1\"",
+			upstream: true,
+		},
+		"secondary tag of a directive over a timestamp": {
+			src:  directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !!u *x\n",
+			want: directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !<tag:x,2000:u> \"2001-12-14 00:00:00 +0000 UTC\"",
+		},
+		"secondary tag of a directive through an alias under an integer tag": {
+			src:  directive + "a: &x 0x10\nb: &y !<tag:yaml.org,2002:int> *x\nc: !!u *y\n",
+			want: directive + "a: &x 0x10\nb: &y !<tag:yaml.org,2002:int>  0x10\nc: !<tag:x,2000:u> \"16\"",
+		},
+		"secondary tag of a directive through an alias under a binary tag": {
+			src:  directive + "a: &x aGk=\nb: &y !<tag:yaml.org,2002:binary> *x\nc: !!u *y\n",
+			want: directive + "a: &x aGk=\nb: &y !<tag:yaml.org,2002:binary>  aGk=\nc: !<tag:yaml.org,2002:binary>  aGk=",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -22579,54 +22692,6 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			assert.Equal(t, want, stock)
 		})
 	}
-
-	// The text keeps both tags of an anchor that is an alias under a core
-	// tag other than "!!str" and "!!null", and of a timestamp under a string
-	// tag. This decoder refuses the text with both tags, and go-yaml does too
-	// after a "!!" tag of a directive.
-	refused := map[string]struct {
-		src      string
-		want     string
-		upstream bool
-	}{
-		"anchor that is an alias under an integer tag": {
-			src:      "a: &x 1\nb: &y !!int *x\nc: !!str *y\n",
-			want:     "a: &x 1\nb: &y !!int  1\nc: !!str  !!int  1",
-			upstream: true,
-		},
-		"timestamp under a string tag": {
-			src:      "a: &x !!timestamp 2001-12-14\nc: !!str *x\n",
-			want:     "a: &x !!timestamp 2001-12-14\nc: !!str  !!timestamp 2001-12-14",
-			upstream: true,
-		},
-		"timestamp under a secondary tag of a directive": {
-			src:  directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !!u *x\n",
-			want: directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !<tag:x,2000:u>  !<tag:yaml.org,2002:timestamp> 2001-12-14",
-		},
-	}
-
-	for name, tc := range refused {
-		t.Run("refused/"+name, func(t *testing.T) {
-			t.Parallel()
-
-			var got bytesValue
-
-			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
-			assert.Equal(t, tc.want, strings.TrimSpace(got.s))
-
-			var reread any
-
-			require.Error(t, yaml.Unmarshal([]byte(got.s), &reread))
-
-			if tc.upstream {
-				return
-			}
-
-			var stock any
-
-			require.Error(t, up.Unmarshal([]byte(got.s), &stock))
-		})
-	}
 }
 
 func TestUnmarshalerBytesTaggedAliasOfCommentedScalar(t *testing.T) {
@@ -22652,6 +22717,14 @@ func TestUnmarshalerBytesTaggedAliasOfCommentedScalar(t *testing.T) {
 		"string tag": {
 			src:  src + "!!str *r\n",
 			want: "# h\n  !!str \"\" # c\n",
+		},
+		"string tag over an alias under an integer tag": {
+			src:  "a: &x\n  # h\n  0x10 # c\nr: &r !!int *x # e\nc: !!str *r\n",
+			want: "# h\n  !!str \"16\" # c\n",
+		},
+		"float tag over an alias under an integer tag": {
+			src:  "a: &x\n  # h\n  1 # c\nr: &r !!int *x # e\nc: !!float *r\n",
+			want: "# h\n  !!float 1 # c\n",
 		},
 		"integer tag over a commented alias": {
 			src:  "a: &x\n  # h\n  1 # c\nr: &r !t *x # e\nc: !!int *r\n",
@@ -25092,9 +25165,9 @@ func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 			src:  "v: !!binary |2\n    aGVs\n  bG8=\n",
 			want: "!!binary |\n  aGVs\n  bG8=\n",
 		},
-		"str tag on an alias of a timestamp keeps both tags": {
+		"str tag on an alias of a timestamp": {
 			src:  "a: &x !!timestamp |2-\n  2001-12-14\nv: !!str *x\n",
-			want: "!!str  !!timestamp |-\n  2001-12-14\n",
+			want: "!!str \"2001-12-14 00:00:00 +0000 UTC\"",
 		},
 		"merge tag": {
 			src:  "v: !!merge\n  |2\n   x\n",

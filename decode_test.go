@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"math"
+	"math/big"
 	"net"
 	"net/netip"
 	"os"
@@ -54795,9 +54796,7 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 
 	// The decoder does not have a text to hand to an UnmarshalText method
 	// for a mapping, a sequence, or a "!!timestamp". It refuses each of
-	// them with the error that a string field gets. A few tagged aliases,
-	// which a string field reads, do not have a text either, and the error
-	// names the tag for those.
+	// them with the error that a string field gets.
 	t.Run("reads a mapping or a sequence in a text type as a string field does", func(t *testing.T) {
 		t.Parallel()
 
@@ -54897,13 +54896,6 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 					I netip.Addr `yaml:"i"`
 				}](),
 				want: "1:16: $.i: expected string, got timestamp",
-			},
-			"tagged alias to a tagged timestamp": {
-				input: "x: &x !!timestamp 2020-01-01\ni: !!str *x\n",
-				decode: decodeAs[struct {
-					I netip.Addr `yaml:"i"`
-				}](),
-				want: "2:10: $.i: expected string, got tag",
 			},
 			// A method that wraps the rejection of a value inside its own
 			// puts its text in front, and the problem keeps the path of
@@ -60314,6 +60306,8 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// holds an alias under a string tag or under a "!!" tag of such a
 	// directive, the decoder reads the anchor as a string. The text then
 	// holds the tag of the outer alias alone, with that string after it.
+	// When the anchor holds an alias under another core tag such as
+	// "!!int", the text holds a scalar that gives the converted value.
 	// When the anchor holds an alias under "!!null", the decoder reads it
 	// as a null. A string tag or a binary tag of the outer alias then gets
 	// an empty string after it, and a null tag gets a null. Under a merge
@@ -60321,14 +60315,11 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// any tag. So the text of the value of a merge key leaves out each tag
 	// before such an alias, also a secondary scalar tag. The decoder reads
 	// an alias inside the content of its own anchor as a null, so the text
-	// holds the scalar of a null for such an alias. The text keeps both
-	// tags where no scalar after the tag reads as the alias, and
-	// niceyaml's decoder refuses it, where niceRefuses is set.
+	// holds the scalar of a null for such an alias.
 	tcs := map[string]struct {
 		goYAMLReads any
 		input       string
 		want        string
-		niceRefuses bool
 	}{
 		"local tag before an integer": {
 			input: "v:\n  a: &x 1\n  c: !u *x\n  d: 3\n",
@@ -60743,15 +60734,21 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "%TAG !! tag:a,2000:\n---\na: &x |\n  y\nb: &y !!u *x\ne: &z !<tag:yaml.org,2002:null> *y\nv:\n  c: !!u *z\n",
 			want:  "%TAG !! tag:a,2000:\n---\nc: \"\"",
 		},
-		"string tag before an alias of an anchor of an alias of a scalar under the timestamp tag keeps every tag": {
-			input:       "a: &x !!timestamp 2001-12-14\nb: &y !!str *x\nv:\n  c: !!str *y\n",
-			want:        "c: !!str  !!str  !!timestamp 2001-12-14\n",
-			niceRefuses: true,
+		"string tag before an alias of an anchor of an alias of a scalar under the timestamp tag": {
+			input: "a: &x !!timestamp 2001-12-14\nb: &y !!str *x\nv:\n  c: !!str *y\n",
+			want:  "c: !!str \"2001-12-14 00:00:00 +0000 UTC\"\n",
 		},
-		"string tag before an alias of a scalar under the timestamp tag keeps both tags": {
-			input:       "v:\n  a: &x !!timestamp 2001-12-14\n  c: !!str *x\n",
-			want:        "a: &x !!timestamp 2001-12-14\nc: !!str  !!timestamp 2001-12-14\n",
-			niceRefuses: true,
+		"string tag before an alias of a scalar under the timestamp tag": {
+			input: "v:\n  a: &x !!timestamp 2001-12-14\n  c: !!str *x\n",
+			want:  "a: &x !!timestamp 2001-12-14\nc: !!str \"2001-12-14 00:00:00 +0000 UTC\"\n",
+		},
+		"string tag before an alias of an anchor of an alias of an integer under the integer tag": {
+			input: "a: &x 1\nb: &z !!int *x\nv: !!str *z\n",
+			want:  "!!str \"1\"\n",
+		},
+		"float tag before an alias of an anchor of an alias of an integer under the integer tag": {
+			input: "a: &x 1\nb: &z !!int *x\nv: !!float *z\n",
+			want:  "!!float 1\n",
 		},
 		"string tag before an alias of a scalar under the null tag": {
 			input: "v:\n  a: &x !!null 1\n  c: !!str *x\n  d: 3\n",
@@ -60980,6 +60977,10 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "v: &v\n  k: &w !!str *v\n  j: !!null *w\n",
 			want:  "k: &w !!str \"\"\nj: !!null null",
 		},
+		"string tag before an alias of an alias under the binary tag inside its own anchor": {
+			input: "v: &v\n  k: &w !!binary *v\n  j: !!str *w\n",
+			want:  "k: &w !!binary \"\"\nj: !!str \"[]\"",
+		},
 		"secondary tag of a directive before an alias inside its own anchor": {
 			input: "%TAG !! tag:x,2000:\n---\nv: &v {k: !!u *v}\n",
 			want:  "%TAG !! tag:x,2000:\n---\n{k: \"\"}\n",
@@ -61026,12 +61027,6 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			}
 
 			again, err := niceyaml.NewSourceFromString(got.V.text).Documents()[0].Decode[any](t.Context())
-			if tc.niceRefuses {
-				require.Error(t, err)
-
-				return
-			}
-
 			require.NoError(t, err)
 			assert.Equal(t, all["v"], again)
 		})
@@ -61077,6 +61072,80 @@ func TestDocument_Decode_TextTypeOfChainedStringTags(t *testing.T) {
 	}](t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, netip.MustParseAddr("192.0.2.1"), got.I)
+}
+
+func TestDocument_Decode_TextTypeOfStringOverCoreTag(t *testing.T) {
+	t.Parallel()
+
+	// A type that implements encoding.TextUnmarshaler gets the string that
+	// a string field reads for an alias under "!!str" of an alias under
+	// "!!int".
+	doc := yamltest.FirstDocument(t, "z: &z 0x10\nx: &x !!int *z\ni: !!str *x\ns: !!str *x\n")
+
+	got, err := doc.Decode[struct {
+		S string  `yaml:"s"`
+		I big.Int `yaml:"i"`
+	}](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "16", got.S)
+	assert.Equal(t, got.S, got.I.String())
+}
+
+func TestDocument_Decode_TextOfNullTagOverRefusedReferenceAlias(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads an alias under "!!null" as a null without the value
+	// of its anchor. So the text holds one tag when "!!null" stands before
+	// an alias that converts a float with "!!int", which the decoder refuses
+	// under any other tag. The text of an alias under "!!str" or "!!binary"
+	// of that null holds an empty string after its tag.
+	ref := yamltest.References("x: &x 1.5\ny: &y !!int *x\nz: &z !!str *y\nn: &n !!null *y\n")
+
+	tcs := map[string]struct {
+		input string
+		text  string
+		want  any
+	}{
+		"null tag before an alias under the integer tag": {
+			input: "v: !!null *y\n",
+			text:  "!!null 1.5\n",
+		},
+		"null tag before an alias under a string tag of that alias": {
+			input: "v: !!null *z\n",
+			text:  "!!null 1.5\n",
+		},
+		"string tag before an alias under the null tag of that alias": {
+			input: "v: !!str *n\n",
+			text:  "!!str \"\"\n",
+			want:  "",
+		},
+		"binary tag before an alias under the null tag of that alias": {
+			input: "v: !!binary *n\n",
+			text:  "!!binary \"\"\n",
+			want:  []byte{},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yamltest.FirstDocument(t, tc.input, ref).Decode[map[string]rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.text, got["v"].text)
+
+			value, err := yamltest.FirstDocument(t, tc.input, ref).Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, value["v"])
+
+			reread, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, reread)
+		})
+	}
+
+	_, err := yamltest.FirstDocument(t, "v: !!str *y\n", ref).Decode[map[string]rawText](t.Context())
+	require.ErrorIs(t, err, niceyaml.ErrWrongKind)
 }
 
 func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {

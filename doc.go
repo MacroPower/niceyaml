@@ -2399,9 +2399,9 @@
 // text, with each alias in full. It then reads the value from that text.
 // The text reads as the document reads the value, under the tags and the
 // %TAG directives of the document. A few tagged aliases do not have such a
-// text, and a decode of them fails. One such alias stands under a tag, and
-// its anchor is an alias under a tag such as "!!int", as in "c: !!str *y"
-// when y anchors "!!int *x".
+// text, and a method that decodes the text of one gets an error. One such
+// alias is an implicit key after "!!map" whose anchor holds a tag, as in
+// "!!map *x : 1" when x anchors "!!str k".
 //
 // Types that read text include those with an UnmarshalText method or an
 // UnmarshalYAML method that takes bytes, and those that a function of
