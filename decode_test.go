@@ -11942,6 +11942,371 @@ func (*echoingUnmarshaler) UnmarshalYAML(data []byte) error {
 	return fmt.Errorf("%w: %q", errUnmarshal, data)
 }
 
+// ranMapCallsKey is the context key of the *atomic.Int64 that counts the
+// calls of the method of [ranMap].
+type ranMapCallsKey struct{}
+
+// ranMap is a map that decodes itself and adds the key ran.
+type ranMap map[string]any
+
+func (m *ranMap) UnmarshalYAML(ctx context.Context, unmarshal func(any) error) error {
+	if calls, ok := ctx.Value(ranMapCallsKey{}).(*atomic.Int64); ok {
+		calls.Add(1)
+	}
+
+	v := map[string]any{}
+
+	err := unmarshal(&v)
+	if err != nil {
+		return err
+	}
+
+	v["ran"] = true
+	*m = v
+
+	return nil
+}
+
+// String has ranMap implement [fmt.Stringer], an interface with a method.
+func (ranMap) String() string {
+	return "ranMap"
+}
+
+// ranList is a list that decodes itself and appends "ran".
+type ranList []any
+
+func (l *ranList) UnmarshalYAML(unmarshal func(any) error) error {
+	var v []any
+
+	err := unmarshal(&v)
+	if err != nil {
+		return err
+	}
+
+	v = append(v, "ran")
+	*l = v
+
+	return nil
+}
+
+func TestDocument_Decode_UnmarshalerAtAlias(t *testing.T) {
+	t.Parallel()
+
+	upper := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, s *string, unmarshal func(any) error) error {
+			var v any
+
+			err := unmarshal(&v)
+			if err != nil {
+				return err
+			}
+
+			*s = strings.ToUpper(fmt.Sprint(v))
+
+			return nil
+		}),
+	)
+	marked := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, m *map[string]any, unmarshal func(any) error) error {
+			var v struct {
+				X any `yaml:"x"`
+			}
+
+			err := unmarshal(&v)
+			if err != nil {
+				return err
+			}
+
+			*m = map[string]any{"x": v.X, "ran": true}
+
+			return nil
+		}),
+	)
+	anyText := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, a *any, unmarshal func(any) error) error {
+			var s string
+
+			err := unmarshal(&s)
+			if err != nil {
+				return err
+			}
+
+			*a = "any:" + s
+
+			return nil
+		}),
+	)
+
+	one := uint64(1)
+	entries := map[string]any{"x": one}
+	wantMap := ranMap{"x": one, "ran": true}
+	wantList := ranList{one, "ran"}
+
+	// Each target holds nil or empty fields, and the decode of the input
+	// makes the target equal to want.
+	tcs := map[string]struct {
+		target any
+		want   any
+		input  string
+		opts   []niceyaml.DecodeOption
+	}{
+		"map in place": {
+			input: "C: {x: 1}\n",
+			target: &struct {
+				C ranMap `yaml:"C"`
+			}{},
+			want: &struct {
+				C ranMap `yaml:"C"`
+			}{C: wantMap},
+		},
+		"map with an anchor that no field reads": {
+			input: "x-a: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				C ranMap `yaml:"C"`
+			}{},
+			want: &struct {
+				C ranMap `yaml:"C"`
+			}{C: wantMap},
+		},
+		"pointer to a map with an anchor that no field reads": {
+			input: "x-a: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				C *ranMap `yaml:"C"`
+			}{},
+			want: &struct {
+				C *ranMap `yaml:"C"`
+			}{C: &wantMap},
+		},
+		"map before the field of the anchor": {
+			input: "A: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				C ranMap `yaml:"C"`
+				A any    `yaml:"A"`
+			}{},
+			want: &struct {
+				C ranMap `yaml:"C"`
+				A any    `yaml:"A"`
+			}{C: wantMap, A: entries},
+		},
+		"map after the field of the anchor": {
+			input: "A: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				A any    `yaml:"A"`
+				C ranMap `yaml:"C"`
+			}{},
+			want: &struct {
+				A any    `yaml:"A"`
+				C ranMap `yaml:"C"`
+			}{A: entries, C: wantMap},
+		},
+		"map after a plain map field of the anchor": {
+			input: "A: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				A map[string]any `yaml:"A"`
+				C ranMap         `yaml:"C"`
+			}{},
+			want: &struct {
+				A map[string]any `yaml:"A"`
+				C ranMap         `yaml:"C"`
+			}{A: entries, C: wantMap},
+		},
+		"interface after the field of the anchor that decodes itself": {
+			input: "A: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				A ranMap       `yaml:"A"`
+				C fmt.Stringer `yaml:"C"`
+			}{},
+			want: &struct {
+				A ranMap       `yaml:"A"`
+				C fmt.Stringer `yaml:"C"`
+			}{A: wantMap, C: wantMap},
+		},
+		"list before the field of the anchor": {
+			input: "A: &k [1]\nC: *k\n",
+			target: &struct {
+				C ranList `yaml:"C"`
+				A any     `yaml:"A"`
+			}{},
+			want: &struct {
+				C ranList `yaml:"C"`
+				A any     `yaml:"A"`
+			}{C: wantList, A: []any{one}},
+		},
+		"list after the field of the anchor": {
+			input: "A: &k [1]\nC: *k\n",
+			target: &struct {
+				A any     `yaml:"A"`
+				C ranList `yaml:"C"`
+			}{},
+			want: &struct {
+				A any     `yaml:"A"`
+				C ranList `yaml:"C"`
+			}{A: []any{one}, C: wantList},
+		},
+		"plain map after the field of the anchor that decodes itself": {
+			input: "A: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				A ranMap         `yaml:"A"`
+				C map[string]any `yaml:"C"`
+			}{},
+			want: &struct {
+				A ranMap         `yaml:"A"`
+				C map[string]any `yaml:"C"`
+			}{A: wantMap, C: entries},
+		},
+		"plain map before the field of the anchor that decodes itself": {
+			input: "A: &k {x: 1}\nC: *k\n",
+			target: &struct {
+				C map[string]any `yaml:"C"`
+				A ranMap         `yaml:"A"`
+			}{},
+			want: &struct {
+				C map[string]any `yaml:"C"`
+				A ranMap         `yaml:"A"`
+			}{C: entries, A: wantMap},
+		},
+		"string function in place": {
+			input: "C: foo\n",
+			opts:  []niceyaml.DecodeOption{upper},
+			target: &struct {
+				C string `yaml:"C"`
+			}{},
+			want: &struct {
+				C string `yaml:"C"`
+			}{C: "FOO"},
+		},
+		"string function with an anchor that no field reads": {
+			input: "x-a: &k foo\nC: *k\n",
+			opts:  []niceyaml.DecodeOption{upper},
+			target: &struct {
+				C string `yaml:"C"`
+			}{},
+			want: &struct {
+				C string `yaml:"C"`
+			}{C: "FOO"},
+		},
+		"string function before the field of the anchor": {
+			input: "A: &k foo\nC: *k\n",
+			opts:  []niceyaml.DecodeOption{upper},
+			target: &struct {
+				C string `yaml:"C"`
+				A any    `yaml:"A"`
+			}{},
+			want: &struct {
+				C string `yaml:"C"`
+				A any    `yaml:"A"`
+			}{C: "FOO", A: "foo"},
+		},
+		"string function after the field of the anchor": {
+			input: "A: &k foo\nC: *k\n",
+			opts:  []niceyaml.DecodeOption{upper},
+			target: &struct {
+				A any    `yaml:"A"`
+				C string `yaml:"C"`
+			}{},
+			want: &struct {
+				A any    `yaml:"A"`
+				C string `yaml:"C"`
+			}{A: "foo", C: "FOO"},
+		},
+		"string function for an element": {
+			input: "x-a: &k foo\nC: [*k, bar]\n",
+			opts:  []niceyaml.DecodeOption{upper},
+			target: &struct {
+				C []string `yaml:"C"`
+			}{},
+			want: &struct {
+				C []string `yaml:"C"`
+			}{C: []string{"FOO", "BAR"}},
+		},
+		"map function": {
+			input: "x-a: &k {x: 1}\nC: *k\n",
+			opts:  []niceyaml.DecodeOption{marked},
+			target: &struct {
+				C map[string]any `yaml:"C"`
+			}{},
+			want: &struct {
+				C map[string]any `yaml:"C"`
+			}{C: map[string]any{"x": one, "ran": true}},
+		},
+		"any function": {
+			input: "x-a: &k foo\nC: *k\n",
+			opts:  []niceyaml.DecodeOption{anyText},
+			target: &struct {
+				C any `yaml:"C"`
+			}{},
+			want: &struct {
+				C any `yaml:"C"`
+			}{C: "any:foo"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target, tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, tc.target)
+		})
+	}
+
+	t.Run("a place takes the value of an anchor of its own type", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			got struct {
+				A ranMap         `yaml:"A"`
+				C map[string]any `yaml:"C"`
+				E ranMap         `yaml:"E"`
+			}
+			calls atomic.Int64
+		)
+
+		ctx := context.WithValue(t.Context(), ranMapCallsKey{}, &calls)
+
+		err := yamltest.FirstDocument(t, "A: &k {x: 1}\nC: *k\nE: *k\n").DecodeInto(ctx, &got)
+		require.NoError(t, err)
+		assert.Equal(t, wantMap, got.A)
+		assert.Equal(t, entries, got.C)
+		assert.Equal(t, int64(1), calls.Load())
+
+		got.A["y"] = true
+		assert.Equal(t, got.A, got.E, "A and E share one map")
+	})
+
+	t.Run("a named map without an unmarshaler shares the map of its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		type labels map[string]any
+
+		var got struct {
+			A map[string]any `yaml:"A"`
+			C labels         `yaml:"C"`
+		}
+
+		err := yamltest.FirstDocument(t, "A: &k {x: 1}\nC: *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+
+		got.A["y"] = true
+		assert.Equal(t, labels{"x": one, "y": true}, got.C)
+	})
+
+	t.Run("a named byte slice takes the binary value of its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		type blob []byte
+
+		var got struct {
+			C blob `yaml:"C"`
+		}
+
+		err := yamltest.FirstDocument(t, "x-a: &k !!binary aGk=\nC: *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, blob("hi"), got.C)
+	})
+}
+
 func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 	t.Parallel()
 

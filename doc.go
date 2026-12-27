@@ -1192,6 +1192,12 @@
 // a struct field that the function of its parent sets, or one that the
 // target of [Node.DecodeInto] holds.
 //
+// A place whose type decodes itself takes the value of its anchor only when
+// the place of the anchor has the same type, apart from pointers. Otherwise
+// its unmarshaler reads the anchor. A place of a type that does not decode
+// itself, other than an interface type, does not take a value that the
+// unmarshaler of another type gave. It decodes the anchor again.
+//
 // The places that a `<<` merge key fills get values of their own, with
 // TypeDefaults and without it.
 //

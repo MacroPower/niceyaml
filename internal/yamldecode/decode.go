@@ -3054,6 +3054,21 @@ func (d *Decoder) castToAssignableValue(value reflect.Value, target reflect.Type
 	return value, nil
 }
 
+// takesKept reports whether a place of type typ takes value, the value that
+// the decoder kept for an anchor, at an alias of the anchor. When the type of
+// the place decodes itself, the place takes only a value that the unmarshaler
+// of that type gave. A place of another type does not take a value of a type
+// that decodes itself, unless the place has an interface type.
+func (d *Decoder) takesKept(value reflect.Value, typ reflect.Type) bool {
+	place, kept := baseType(typ), baseType(value.Type())
+	if d.decodesItself(place) {
+		// decodeValue keeps the place that it fills, which has an address.
+		// nodeToValue calls no unmarshaler, and a value from it has none.
+		return kept == place && value.CanAddr()
+	}
+	return place.Kind() == reflect.Interface || !d.decodesItself(kept)
+}
+
 func (d *Decoder) createDecodedNewValue(
 	ctx context.Context, typ reflect.Type, defaultVal reflect.Value, node ast.Node,
 ) (reflect.Value, error) {
@@ -3075,7 +3090,7 @@ func (d *Decoder) createDecodedNewValue(
 			}
 		}
 		value := d.anchorValueMap[aliasName]
-		if value.IsValid() {
+		if value.IsValid() && d.takesKept(value, typ) {
 			v, err := d.castToAssignableValue(value, typ, node)
 			// A place that starts from another value than the place of
 			// the anchor decodes the anchor again from its own start.
@@ -3519,10 +3534,10 @@ func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 // With a resolver from [ResolveAlias], the key names one node. The decoder
 // keeps the value under the rule of [Decoder.keeps], as it keeps the value
 // of an anchor that it reads. Each later alias of the anchor takes the
-// value and does not read the anchor again. A decode of a node below the
-// document thus reads each anchor outside the node once, as it reads each
-// anchor inside the node. Without a resolver, the key is a name that a later
-// anchor can take, so the decoder keeps nothing.
+// value and does not read the anchor again, except where takesKept
+// refuses the value. The decoder thus treats an anchor outside the node
+// that it decodes as one inside. Without a resolver, the key is a name
+// that a later anchor can take, so the decoder keeps nothing.
 func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.Node) (any, error) {
 	d.aliasDepth++
 	defer func() { d.aliasDepth-- }()
