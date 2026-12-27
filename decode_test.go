@@ -54028,24 +54028,23 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			want:  "? !!seq &x\n: c\n",
 		},
 		"empty sequence on an explicit flow key": {
-			// Go-yaml refuses an anchor on an explicit key without a node.
+			// Go-yaml refuses a sequence key.
 			input: "v:\n  {? !!seq &x : c}\n",
-			want:  "{? &x !!seq : c}\n",
+			want:  "{? &x !!seq [] : c}\n",
 		},
 		"empty sequence on an explicit flow key below a tag with a line comment": {
 			input: "v:\n  {? !!seq # t\n  &x : c}\n",
-			want:  "{? &x # t\n  !!seq : c}\n",
+			want:  "{? &x # t\n  !!seq []: c}\n",
 		},
 		"empty sequence on an implicit flow key below a tag with a line comment": {
-			// Go-yaml refuses a sequence tag before the ":" of a flow key.
+			// Go-yaml refuses a sequence key.
 			input: "v:\n  {!!seq # t\n  &x : c}\n",
-			want:  "{&x   !!seq : # t\n      c}\n",
+			want:  "{&x   !!seq []: # t\n      c}\n",
 		},
 		"empty sequence on an implicit flow key below an ordered mapping tag with a line comment": {
-			// Go-yaml refuses an ordered mapping tag before the ":" of a
-			// flow key.
+			// Go-yaml refuses a sequence key.
 			input: "v:\n  {!!omap # t\n  &x : c}\n",
-			want:  "{&x   !!omap : # t\n      c}\n",
+			want:  "{&x   !!omap []: # t\n      c}\n",
 		},
 		"no node on an implicit flow key below a local tag with a line comment": {
 			input:    "v:\n  {!t # t\n  &x : c}\n",

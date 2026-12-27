@@ -2754,13 +2754,10 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		// The comment can also end the line of a tag above the rest of
 		// the key, as in "{!t # c\n  &x : 1}" and "{!!str # c\n  a: 1}".
 		// The formatter writes the key on one line without the comment,
-		// as in "&x null", "&x !!seq ", or "!!str    a". The blanks before
+		// as in "&x null", "&x !!seq []", or "!!str    a". The blanks before
 		// the "#" belong to the tag, and the text can leave them out with
 		// the tag. So the comment takes one blank before its "#" when the
-		// key gives it none. joinTagNode writes a blank
-		// after a tag before the empty sequence of colonSequence. That
-		// blank stays before the colon, because go-yaml reads "!!seq:" as
-		// the tag.
+		// key gives it none.
 		trimmed := strings.TrimRight(key, " \t")
 		ends := endsLine(keyComment)
 		indent := ""
@@ -2772,10 +2769,6 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			keyComment = ""
 		} else {
 			blanks := key[len(trimmed):]
-			if blanks != "" && tagOverColonSequence(n.Key) {
-				trimmed += blanks[:1]
-				blanks = blanks[1:]
-			}
 			if !strings.HasPrefix(keyComment, " ") && !strings.HasPrefix(keyComment, "\t") && blanks == "" {
 				blanks = " "
 			}
@@ -3519,9 +3512,6 @@ func compactBlockValue(n *ast.MappingValueNode) bool {
 // It writes a tab as a space, because go-yaml reads a tab after a tag
 // into the tag. After a key that bareTagKeyBeforeColon reports, the text
 // is ":", because the colon starts its own line at the column of the `?`.
-// After a tag over an anchor that holds the empty sequence of
-// colonSequence, the text is ":" too, because joinTagNode writes the tag
-// in the place of the anchor with one blank after it.
 func (f *Formatter) colonText(n *ast.MappingValueNode) string {
 	var key ast.Node = n.Key
 	if k, ok := key.(*ast.MappingKeyNode); ok {
@@ -3529,10 +3519,6 @@ func (f *Formatter) colonText(n *ast.MappingValueNode) string {
 	}
 	tag, ok := key.(*ast.TagNode)
 	if !ok || !hasColon(n) || tag.Start.Position.Line != n.Start.Position.Line || f.bareTagKeyBeforeColon(tag) {
-		return ":"
-	}
-	if anchor, ok := tag.Value.(*ast.AnchorNode); ok && colonSequence(anchor.Value) {
-		// joinTagNode writes the blank before the ":" of such a key.
 		return ":"
 	}
 	lead, _, _ := strings.Cut(n.Start.Origin, ":")
@@ -7371,8 +7357,7 @@ func nodeUnderProps(n ast.Node) ast.Node {
 // "{!<tag:yaml.org,2002:seq> &x}". Without the tag, the anchor alone
 // reads as a null. So the text writes "[]" after the name of the anchor,
 // as in "{ &x []:}", as formatAnchor writes "{&x []:}" for the anchor
-// before the tag. Before the ":" of a key, a blank follows the "[]", as
-// joinTagNode writes it after the tag.
+// before the tag.
 func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
 	if !f.directiveDropsTag(n) {
 		return "", false
@@ -7392,9 +7377,6 @@ func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, b
 	name := "&" + anchor.Name.GetToken().Value
 	if j := strings.Index(body, name); j >= 0 {
 		body = body[:j+len(name)] + " []" + body[j+len(name):]
-	}
-	if colonSequence(anchor.Value) && !strings.HasSuffix(body, " ") {
-		body += " "
 	}
 	return joinTag(tag, head+body), true
 }
@@ -7505,7 +7487,7 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 			tag = strings.TrimRight(tag, " \t")
 		}
 	} else {
-		if emptyBlockSequence(anchor.Value) && !colonSequence(anchor.Value) {
+		if emptyBlockSequence(anchor.Value) {
 			// niceyaml: the parser gives the anchor after a "!!seq" or
 			// "!!omap" tag without content an empty sequence, as in
 			// "{!!seq &x}". The tag takes the place of the anchor, so
@@ -7517,39 +7499,7 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 		}
 		body = body[:j] + value + body[j+len(name):]
 	}
-	if colonSequence(anchor.Value) && !strings.HasSuffix(body, " ") {
-		// niceyaml: the tag takes the place of the anchor right before
-		// the ":" of a key, as in "{? !!seq &x : c}". The scanner leaves
-		// the blank before the ":" out of the text of the name, so the
-		// tag would touch the ":", and go-yaml and the parser would read
-		// "!!seq:" as the tag. colonText writes no blank before such a
-		// ":".
-		body += " "
-	}
 	return joinTag(tag+comment, head+body)
-}
-
-// colonSequence reports whether n is the empty sequence that the parser
-// gives a "!!seq" or "!!omap" tag before the ":" of a key, as in
-// "{? !!seq &x : c}". The ":" is the start token of that sequence. A block
-// mapping starts at the ":" of its first pair too, so colonSequence checks
-// the node and not only its start token.
-func colonSequence(n ast.Node) bool {
-	seq, ok := n.(*ast.SequenceNode)
-	return ok && len(seq.Values) == 0 && seq.Start != nil && seq.Start.Type == token.MappingValueType
-}
-
-// tagOverColonSequence reports whether key is a tag over an anchor that
-// holds the empty sequence of colonSequence, as in "{!!seq # t\n  &x : c}".
-// joinTagNode writes one blank after the tag of such a key, before the
-// ":".
-func tagOverColonSequence(key ast.Node) bool {
-	tag, ok := key.(*ast.TagNode)
-	if !ok {
-		return false
-	}
-	anchor, ok := tag.Value.(*ast.AnchorNode)
-	return ok && colonSequence(anchor.Value)
 }
 
 // liftsTag reports whether the formatter writes n, a tag, right before

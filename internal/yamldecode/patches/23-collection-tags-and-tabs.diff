@@ -464,27 +464,6 @@
  }
  
  // implicitQuotedKey returns key, the text of an explicit key that
-@@ -2862,6 +3033,9 @@
- // It writes a tab as a space, because go-yaml reads a tab after a tag
- // into the tag. After a key that bareTagKeyBeforeColon reports, the text
- // is ":", because the colon starts its own line at the column of the `?`.
-+// After a tag over an anchor that holds the empty sequence of
-+// colonSequence, the text is ":" too, because joinTagNode writes the tag
-+// in the place of the anchor with one blank after it.
- func (f *Formatter) colonText(n *ast.MappingValueNode) string {
- 	var key ast.Node = n.Key
- 	if k, ok := key.(*ast.MappingKeyNode); ok {
-@@ -2871,6 +3045,10 @@
- 	if !ok || !hasColon(n) || tag.Start.Position.Line != n.Start.Position.Line || f.bareTagKeyBeforeColon(tag) {
- 		return ":"
- 	}
-+	if anchor, ok := tag.Value.(*ast.AnchorNode); ok && colonSequence(anchor.Value) {
-+		// joinTagNode writes the blank before the ":" of such a key.
-+		return ":"
-+	}
- 	lead, _, _ := strings.Cut(n.Start.Origin, ":")
- 	return strings.Repeat(" ", len(lead)) + ":"
- }
 @@ -4000,15 +4178,14 @@
  // a colon in a flow mapping, as in "{!!str &x # c\n  }" and
  // "{!t &x # c\n  }". It holds a null, the value that tagDefault reports,
@@ -734,7 +713,7 @@
  // aliasThroughTag reports whether n is a tag right before an alias that
  // the formatter writes out as the node of its anchor. The decoder reads
  // such an alias as if n were not there. It honors only a secondary
-@@ -6566,6 +6772,14 @@
+@@ -6569,6 +6768,13 @@
  // of the tag stays, with its indent and the line comment of the tag, so
  // the text keeps its line count. That indent keeps the first line of a
  // block mapping from losing its own indent when the text starts there.
@@ -744,12 +723,11 @@
 +// "{!<tag:yaml.org,2002:seq> &x}". Without the tag, the anchor alone
 +// reads as a null. So the text writes "[]" after the name of the anchor,
 +// as in "{ &x []:}", as formatAnchor writes "{&x []:}" for the anchor
-+// before the tag. Before the ":" of a key, a blank follows the "[]", as
-+// joinTagNode writes it after the tag.
++// before the tag.
  func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
  	if !f.directiveDropsTag(n) {
  		return "", false
-@@ -6575,7 +6789,21 @@
+@@ -6578,7 +6784,18 @@
  	if i < 0 {
  		return "", false
  	}
@@ -765,18 +743,15 @@
 +	if j := strings.Index(body, name); j >= 0 {
 +		body = body[:j+len(name)] + " []" + body[j+len(name):]
 +	}
-+	if colonSequence(anchor.Value) && !strings.HasSuffix(body, " ") {
-+		body += " "
-+	}
 +	return joinTag(tag, head+body), true
  }
  
  // directiveDropsTag reports whether the text leaves out n, the tag of a
-@@ -6684,11 +6912,40 @@
+@@ -6687,6 +6904,16 @@
  			tag = strings.TrimRight(tag, " \t")
  		}
  	} else {
-+		if emptyBlockSequence(anchor.Value) && !colonSequence(anchor.Value) {
++		if emptyBlockSequence(anchor.Value) {
 +			// niceyaml: the parser gives the anchor after a "!!seq" or
 +			// "!!omap" tag without content an empty sequence, as in
 +			// "{!!seq &x}". The tag takes the place of the anchor, so
@@ -788,31 +763,7 @@
 +		}
  		body = body[:j] + value + body[j+len(name):]
  	}
-+	if colonSequence(anchor.Value) && !strings.HasSuffix(body, " ") {
-+		// niceyaml: the tag takes the place of the anchor right before
-+		// the ":" of a key, as in "{? !!seq &x : c}". The scanner leaves
-+		// the blank before the ":" out of the text of the name, so the
-+		// tag would touch the ":", and go-yaml and the parser would read
-+		// "!!seq:" as the tag. colonText writes no blank before such a
-+		// ":".
-+		body += " "
-+	}
  	return joinTag(tag+comment, head+body)
- }
- 
-+// colonSequence reports whether n is the empty sequence that the parser
-+// gives a "!!seq" or "!!omap" tag before the ":" of a key, as in
-+// "{? !!seq &x : c}". The ":" is the start token of that sequence. A block
-+// mapping starts at the ":" of its first pair too, so colonSequence checks
-+// the node and not only its start token.
-+func colonSequence(n ast.Node) bool {
-+	seq, ok := n.(*ast.SequenceNode)
-+	return ok && len(seq.Values) == 0 && seq.Start != nil && seq.Start.Type == token.MappingValueType
-+}
-+
- // liftsTag reports whether the formatter writes n, a tag, right before
- // its node, a plain scalar, and not in its own place. The tag and the
- // scalar must be ones that localScalar returns. A comment that the
 @@ -7113,8 +7370,13 @@
  	null, empty := n.Value.(*ast.NullNode)
  	empty = empty && outsideParse(null)

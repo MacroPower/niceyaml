@@ -16502,11 +16502,10 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 	// the tag and the anchor without "null", and go-yaml refuses that text.
 	// In a flow collection, a mapping tag over an anchor without a node
 	// leaves the text too.
-	// An empty sequence before the ":" of a key keeps a blank after the
-	// tag. Any other empty sequence writes "[]" after the tag, so an
-	// implicit key without a colon reads as that sequence and not as a
-	// null. The text reads as the document reads the node. Upstream marks
-	// the rows whose text go-yaml reads as the same value.
+	// An empty sequence writes "[]" after the tag, so a key without a colon
+	// reads as that sequence and not as a null. The text reads as the
+	// document reads the node. Upstream marks the rows whose text go-yaml
+	// reads as the same value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -16543,9 +16542,9 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 			want:  "{&x !!seq []:}",
 		},
 		"empty sequence on an explicit flow key": {
-			// Go-yaml refuses an anchor on an explicit key without a node.
+			// Go-yaml refuses a sequence key.
 			input: "v:\n  {? !!seq &x : c}\n",
-			want:  "{? &x !!seq : c}",
+			want:  "{? &x !!seq [] : c}",
 		},
 		"no node before the next key": {
 			input:    "v:\n  a: !!map &x\n  b: c\n",
@@ -16603,16 +16602,125 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAliasOfEmptySequenceFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// The parser reads a "!!seq" or "!!omap" tag without content on a flow
+	// key as an empty sequence. An alias of an anchor after that tag writes
+	// "[]" after the tag, so niceyaml and go-yaml read the text as the
+	// document reads the alias.
+	tcs := map[string]struct {
+		src      string
+		want     string
+		comments bool
+	}{
+		"whole value": {
+			src:  "a: {!!seq &x : 1}\nv: *x\n",
+			want: "&x !!seq []",
+		},
+		"mapping value": {
+			src:  "a: {!!seq &x : 1}\nv:\n  k: *x\n",
+			want: "k: &x !!seq []",
+		},
+		"mapping value before an entry": {
+			src:  "a: {!!seq &x : 1}\nv:\n  k: *x\n  b: 2\n",
+			want: "k: &x !!seq []\nb: 2",
+		},
+		"sequence entries of an explicit key": {
+			src:  "a: {? !!seq &x : 1}\nv:\n  - *x\n  - *x\n",
+			want: "- &x !!seq []\n- &x !!seq []",
+		},
+		"key of a pair in a flow sequence": {
+			src:  "a: [!!seq &x : 1]\nv:\n  k: *x\n",
+			want: "k: &x !!seq []",
+		},
+		"ordered mapping tag": {
+			src:  "a: {!!omap &x : 1}\nv:\n  k: *x\n",
+			want: "k: &x !!omap []",
+		},
+		"verbatim tag": {
+			src:  "a: {!<tag:yaml.org,2002:seq> &x : 1}\nv: *x\n",
+			want: "&x !!seq []",
+		},
+		"verbatim tag under a custom prefix": {
+			src:  customSecondaryHead + "a: {!<tag:yaml.org,2002:seq> &x : 1}\nv: *x\n",
+			want: customSecondaryHead + "&x []",
+		},
+		"alias under a local tag": {
+			src:  "a: {!!seq &x : 1}\nv:\n  k: !t *x\n",
+			want: "k: &x !!seq []",
+		},
+		"alias inside another anchor": {
+			src:  "a: {!!seq &x : 1}\nb: &b\n  k: *x\nv: *b\n",
+			want: "k: &x !!seq []",
+		},
+		"alias in a flow sequence": {
+			src:  "a: {!!seq &x : 1}\nv: [*x]\n",
+			want: "[&x !!seq []]",
+		},
+		"comments after the tag and the anchor": {
+			comments: true,
+			src:      "a: {!!seq # c\n  &x # d\n  : 1}\nv:\n  k: *x\n  b: 2\n",
+			want:     "k: &x # c\n  !!seq [] # d\nb: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			got := unmarshalerTextAt(t, tc.src, "v", opts...)
+			assert.Equal(t, tc.want, got)
+
+			var doc struct {
+				V any `yaml:"v"`
+			}
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &doc))
+
+			var reread, upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got), &reread))
+			assert.Equal(t, doc.V, reread)
+
+			require.NoError(t, up.Unmarshal([]byte(got), &upstream))
+			assert.Equal(t, doc.V, upstream)
+		})
+	}
+}
+
+func TestUnmarshalerBytesTextOfEmptySequenceFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// A flow key of a type that decodes itself gets the text of the key
+	// without its colon. The text writes "[]" after a "!!seq" tag without
+	// content, so it reads as an empty sequence and not as a null.
+	var got map[bytesValue]any
+
+	require.NoError(t, yaml.Unmarshal([]byte("{!!seq &x : 1}\n"), &got))
+	assert.Equal(t, map[bytesValue]any{{s: "&x !!seq []"}: uint64(1)}, got)
+
+	var reread any
+
+	require.NoError(t, yaml.Unmarshal([]byte("&x !!seq []"), &reread))
+	assert.Equal(t, []any{}, reread)
+}
+
 func TestUnmarshalerBytesTagCommentAboveFlowKeyCommentToMap(t *testing.T) {
 	t.Parallel()
 
 	// An implicit flow key can have a tag that ends its line with a
 	// comment, above an anchor or a node on the line of the colon. With
 	// CommentToMap, the text of such a key writes the key on one line. The
-	// comment follows the colon with a blank before its "#". A tag before
-	// the empty sequence that the parser gives "!!seq" or "!!omap" keeps a
-	// blank before the colon. The text reads as the document reads the
-	// key. Upstream marks the rows whose text go-yaml reads as the same
+	// comment follows the colon with a blank before its "#". A "!!seq" or
+	// "!!omap" tag without content writes "[]" after the tag. The text
+	// reads as the document reads the key. Upstream marks the rows whose text go-yaml reads as the same
 	// value.
 	tcs := map[string]struct {
 		src      string
@@ -16641,11 +16749,11 @@ func TestUnmarshalerBytesTagCommentAboveFlowKeyCommentToMap(t *testing.T) {
 		},
 		"sequence tag": {
 			src:  "v:\n  {!!seq # t\n  &x : c}\n",
-			want: "{&x   !!seq : # t\n      c}",
+			want: "{&x   !!seq []: # t\n      c}",
 		},
 		"ordered mapping tag": {
 			src:  "v:\n  {!!omap # t\n  &x : c}\n",
-			want: "{&x   !!omap : # t\n      c}",
+			want: "{&x   !!omap []: # t\n      c}",
 		},
 		"local tag over a scalar": {
 			src:      "v:\n  {!t # t\n  &x b: c}\n",
