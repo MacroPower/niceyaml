@@ -192,6 +192,12 @@ type sourceConfig struct {
 	noReferenceExcerpts bool
 	// Whether the parser accepts a mapping that holds the same key twice.
 	allowDuplicateKeys bool
+	// Whether the parser skips its check for duplicate keys, because a
+	// decode reads each key of every mapping of the text under a name of
+	// its own. The document that [NewSourceFromLayers] builds is such a
+	// text. The parser refuses some pairs of tagged keys that a decode
+	// reads as two keys, such as "" beside !!binary "".
+	distinctKeys bool
 	// Whether the parse reads a character that YAML does not allow, as in
 	// the YAML of a marshaler, which the encoder repairs.
 	anyCharacter bool
@@ -455,6 +461,9 @@ func (c *sourceConfig) pinned() sourceConfig {
 	// each named tag handle against its own directives.
 	out.anyTagHandle = false
 	out.valueText = false
+	// The new text can hold a key twice, although the text of a merge does
+	// not.
+	out.distinctKeys = false
 
 	return out
 }
@@ -1114,7 +1123,7 @@ func readFile(path string, limit int) ([]byte, error) {
 func (s *Source) parserOptions() []yamlparse.Option {
 	var opts []yamlparse.Option
 
-	if s.allowDuplicateKeys {
+	if s.allowDuplicateKeys || s.distinctKeys {
 		opts = append(opts, yamlparse.AllowDuplicateMapKey())
 	}
 

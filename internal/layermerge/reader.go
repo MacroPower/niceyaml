@@ -13,6 +13,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/reftable"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
@@ -88,6 +89,12 @@ type Reader struct {
 	respelled map[*ast.TagNode]respelling
 	// The decoder of [Reader.decode], or nil before its first call.
 	dec *yamldecode.Decoder
+	// The keys that a decode of the layer gives, for [Reader.identity], or
+	// nil before its first call.
+	keys *mapkey.Keys
+	// Plain keeps the decodes of the scalar keys, which the readers of
+	// several layers can share. With a nil Plain, the reader keeps its own.
+	Plain *mapkey.Plain
 	// Resolver resolves the aliases and the key names of the layer.
 	Resolver *paths.Resolver
 	// The outermost alias of the layer whose content the read copies, or
@@ -590,13 +597,15 @@ func (*Reader) invalid(err error, node ast.Node, ref bool) error {
 
 // flatEntry is an entry of a mapping as [Reader.flatten] finds it. It
 // holds the key and the value, and whether they lie in a reference
-// document. It also holds the name that a path in the layer selects the
-// key by, and the alias of the `<<` merge key that brought the entry into
-// the mapping, or nil.
+// document. It also holds the name that a path in the merged document
+// selects the key by, and the name that a path in the layer selects it by.
+// The merge field is the alias of the `<<` merge key that brought the
+// entry into the mapping, or nil.
 type flatEntry struct {
 	key       ast.Node
 	value     ast.Node
 	merge     *ast.AliasNode
+	name      string
 	layerName string
 	ref       bool
 }
@@ -605,7 +614,7 @@ type flatEntry struct {
 // entries that its `<<` merge keys bring in. It reads the values of only
 // the entries that the mapping keeps.
 func (r *Reader) mapping(v *Value, entries []*ast.MappingValueNode, ref bool) error {
-	v.kind, v.names = kindMapping, map[string]int{}
+	v.kind = kindMapping
 
 	var f flattened
 
@@ -614,22 +623,21 @@ func (r *Reader) mapping(v *Value, entries []*ast.MappingValueNode, ref bool) er
 		return err
 	}
 
-	for _, name := range f.order {
-		entry := f.kept[name]
+	for _, id := range f.order {
+		entry := f.kept[id]
 
 		key, value, err := r.entry(entry)
 		if err != nil {
 			return err
 		}
 
-		v.names[name] = len(v.entries)
-		merged := &mapEntry{name: name, key: key, value: value}
+		merged := &mapEntry{id: id, name: entry.name, key: key, value: value}
 
-		if entry.layerName != name {
+		if entry.layerName != entry.name {
 			merged.layerNames = map[int]string{r.Layer: entry.layerName}
 		}
 
-		v.entries = append(v.entries, merged)
+		v.add(merged)
 	}
 
 	return nil
@@ -667,39 +675,39 @@ func (r *Reader) entry(entry flatEntry) (string, *Value, error) {
 }
 
 // flattened holds the entries that a mapping keeps, as [Reader.flatten]
-// finds them. It holds the entry of each key name, and the names in the
-// order in which the document first sets them.
+// finds them. It holds the entry of each key by the identity of the key,
+// as [Reader.identity] gives it, and the identities in the order in which
+// the document first sets them.
 type flattened struct {
 	kept  map[string]flatEntry
 	order []string
 }
 
-// set keeps entry under name. An entry of the mapping itself replaces the
-// entry that f holds, and a merged entry goes in only where f does not
-// hold one.
-func (f *flattened) set(name string, entry flatEntry, own bool) {
+// set keeps entry under id, the identity of its key. An entry of the
+// mapping itself replaces the entry that f holds, and a merged entry goes
+// in only where f does not hold one.
+func (f *flattened) set(id string, entry flatEntry, own bool) {
 	if f.kept == nil {
 		f.kept = map[string]flatEntry{}
 	}
 
-	if _, ok := f.kept[name]; !ok {
-		f.order = append(f.order, name)
+	if _, ok := f.kept[id]; !ok {
+		f.order = append(f.order, id)
 	} else if !own {
 		return
 	}
 
-	f.kept[name] = entry
+	f.kept[id] = entry
 }
 
-// flatten fills f with each entry of entries under the name of its key in
-// the merged document, as [Reader.keyName] gives it, in document order. It
-// adds the entries of each `<<` merge key at the place where that key
-// stands. The decoder reads the merge keys in the order of YAML's merge
-// spec. An entry of the mapping wins over every merge key, and the later
-// of two such entries wins. An earlier merge key wins over a later one,
-// and so does an earlier source of one merge key. So f holds the entry
-// that the decoder keeps. Flatten returns an error for a key without a
-// name.
+// flatten fills f with each entry of entries under the identity of its
+// key, as [Reader.identity] gives it, in document order. It adds the
+// entries of each `<<` merge key at the place where that key stands. The
+// decoder reads the merge keys in the order of YAML's merge spec. An entry
+// of the mapping wins over every merge key, and the later of two such
+// entries wins. An earlier merge key wins over a later one, and so does an
+// earlier source of one merge key. So f holds the entry that the decoder
+// keeps. Flatten returns an error for a key without a name or an identity.
 func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool) error {
 	for _, entry := range entries {
 		if entry == nil {
@@ -725,7 +733,12 @@ func (r *Reader) flatten(f *flattened, entries []*ast.MappingValueNode, ref bool
 			return err
 		}
 
-		f.set(name, flatEntry{key: entry.Key, value: entry.Value, layerName: layerName, ref: ref}, true)
+		id, err := r.identity(entry.Key, ref)
+		if err != nil {
+			return err
+		}
+
+		f.set(id, flatEntry{key: entry.Key, value: entry.Value, name: name, layerName: layerName, ref: ref}, true)
 	}
 
 	return nil
@@ -753,13 +766,13 @@ func (r *Reader) merged(f *flattened, value ast.Node, ref bool) error {
 			return err
 		}
 
-		for _, name := range inner.order {
-			entry := inner.kept[name]
+		for _, id := range inner.order {
+			entry := inner.kept[id]
 			if alias != nil {
 				entry.merge = alias
 			}
 
-			f.set(name, entry, false)
+			f.set(id, entry, false)
 		}
 
 		return nil
@@ -843,6 +856,29 @@ func (r *Reader) keyName(key ast.Node, layerName string, ref bool) (string, erro
 	})
 
 	return name, err
+}
+
+// identity returns the name that a decode into an any value gives key, as
+// [mapkey.Keys.Key] finds it. The decoder reads two keys of one identity
+// as one key. So 80, 0x50, and "80" share the identity "80", but the
+// identity of "0x50" is "0x50". Each alias of key reads the node that
+// [Reader.follow] found for it, so the read must follow key first, as
+// [Reader.keyName] does.
+func (r *Reader) identity(key ast.Node, ref bool) (string, error) {
+	if r.keys == nil {
+		r.keys = mapkey.NewKeys(r.reads, nil)
+
+		if r.Plain != nil {
+			r.keys.Share(r.Plain)
+		}
+	}
+
+	id, ok := r.keys.Key(key)
+	if !ok {
+		return "", r.invalid(r.UnnamedKey, key, ref)
+	}
+
+	return id, nil
 }
 
 // spellKey returns the text of a key, where [Reader.follow] passes content

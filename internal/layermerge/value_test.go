@@ -57,7 +57,8 @@ func merge(tb testing.TB, layers ...string) *layermerge.Value {
 }
 
 // mergeAppending reads each of layers and merges them, lowest first, with
-// the sequences that appends names.
+// the sequences that appends names. It then separates the keys that share
+// a name.
 func mergeAppending(tb testing.TB, appends layermerge.Appends, layers ...string) *layermerge.Value {
 	tb.Helper()
 
@@ -69,6 +70,8 @@ func mergeAppending(tb testing.TB, appends layermerge.Appends, layers ...string)
 
 		root = root.Merge(v, appends)
 	}
+
+	root.Separate(tb.Context())
 
 	return root
 }
@@ -266,6 +269,42 @@ func TestValue_Merge(t *testing.T) {
 		"a value takes the place of a removed key": {
 			layers: []string{"a: {b: 1}\n", "a: ~\n", "a: {c: 2, d: ~}\n"},
 			want:   stringtest.LinesLF("a:", "  c: 2"),
+		},
+		"keys that the decoder reads as one merge": {
+			layers: []string{"a: {80: 1, 1.10: 1, ~: 1}\n", "a: {0x50: 2, 1.1: 2, null: 2}\n"},
+			want:   stringtest.LinesLF("a:", "  80: 2", "  1.10: 2", "  ~: 2"),
+		},
+		"keys of one text that the decoder reads as two stay apart": {
+			layers: []string{"a: {0x50: 1}\n", `a: {"0x50": 2}`},
+			want:   stringtest.LinesLF("a:", "  80: 1", `  "0x50": 2`),
+		},
+		"a key that shares its name takes the text that the decoder reads it as": {
+			layers: []string{
+				"a: {1.10: 1, True: 1, ~: 1, 1000.0: 1, .inf: 1, !!int '0x10': 1}\n",
+				`a: {"1.10": 2, "True": 2, "~": 2, "1000.0": 2, ".inf": 2, "0x10": 2}`,
+			},
+			want: stringtest.LinesLF(
+				"a:",
+				"  1.1: 1", "  true: 1", "  null: 1", "  !!float 1000: 1", "  !!float +Inf: 1", "  !!int 16: 1",
+				`  "1.10": 2`, `  "True": 2`, `  "~": 2`, `  "1000.0": 2`, `  ".inf": 2`, `  "0x10": 2`,
+			),
+		},
+		"bytes that share their name keep their text": {
+			layers: []string{"a: {!!binary aGk=: 1}\n", `a: {"aGk=": 2}`},
+			want:   stringtest.LinesLF("a:", "  !!binary aGk=: 1", `  "aGk=": 2`),
+		},
+		"a key keeps its text when a path selects another key by the new one": {
+			layers: []string{"a: {0x800: 1}\n", `a: {"0x800": 2, !!binary "2048": 2}`},
+			want:   stringtest.LinesLF("a:", "  0x800: 1", `  "0x800": 2`, `  !!binary "2048": 2`),
+		},
+		"keys inside a sequence take names of their own": {
+			layers: []string{`[{0x50: 1, "0x50": 2}]`},
+			want:   stringtest.LinesLF("- 80: 1", `  "0x50": 2`),
+		},
+		"an appending sequence keeps the name of the lowest layer": {
+			layers:  []string{"a: {80: [1]}\n", "a: {0x50: [2]}\n", "a: {0b1010000: [3]}\n"},
+			appends: []paths.Path{paths.Current().Child("a", "80")},
+			want:    stringtest.LinesLF("a:", "  80:", "    - 1", "    - 2", "    - 3"),
 		},
 		"aliases and merge keys resolve": {
 			layers: []string{stringtest.LinesLF("d: &d {x: 1}", "e: {<<: *d, y: 2}", "f: *d")},

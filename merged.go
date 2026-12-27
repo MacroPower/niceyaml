@@ -12,6 +12,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/layermerge"
+	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/paths"
@@ -223,7 +224,10 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 // at `$` or at `@`. It holds `.name` and `.*` selectors only, where `.*`
 // matches every key of a mapping. The merge matches a path against the
 // names of the keys in the merged document, as
-// [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName] gives them.
+// [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName] gives them. A key
+// that two layers spell with two names, such as 80 and 0x50, has the name
+// that the lowest layer that holds the key gives it. The path `$.m.0x50`
+// matches both the key 0x50 and the key "0x50" of one mapping.
 //
 // For a path that holds any other selector, NewSourceFromLayers returns an
 // error that wraps [ErrAppendPath]. An element of a sequence never merges
@@ -571,7 +575,10 @@ func resolveLayers[L Layer](given []L, as Layer) ([]resolvedLayer, int, error) {
 // the expanded text against the alias limit. The reader counts the text
 // that it copies for the aliases of the layer against the bounds that the
 // limits of the Source of the layer set.
-func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, error) {
+//
+// Read keeps the decodes of the scalar keys of l in plain, so the layers
+// of one merge share them.
+func (l resolvedLayer) read(ctx context.Context, i int, plain *mapkey.Plain) (*layermerge.Value, error) {
 	n := l.node
 	if n == nil {
 		return nil, l.err
@@ -602,6 +609,7 @@ func (l resolvedLayer) read(ctx context.Context, i int) (*layermerge.Value, erro
 
 	r := layermerge.Reader{
 		Ctx:        ctx,
+		Plain:      plain,
 		Resolver:   n.doc.pathResolver(),
 		Enclosed:   n.doc.state.Facts().Enclosed,
 		References: n.source.referenceAnchors(),
@@ -757,6 +765,8 @@ func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Sou
 		// The identity of each layer that failed, which the merge does not
 		// read again.
 		failed = map[any]bool{}
+		// The decodes of the keys that the layers share.
+		plain = mapkey.NewPlain()
 	)
 
 	// No layer reads another, so every layer reports its own error. The
@@ -770,7 +780,7 @@ func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Sou
 			continue
 		}
 
-		v, err := layer.read(ctx, i)
+		v, err := layer.read(ctx, i, plain)
 		if err != nil {
 			ctxErr := ctx.Err()
 			if ctxErr != nil {
@@ -800,6 +810,8 @@ func mergeLayers[L Layer](ctx context.Context, given []L, cfg mergeConfig) (*Sou
 	if len(errs) > 0 {
 		return nil, multierr.Join(errs)
 	}
+
+	root.Separate(ctx)
 
 	named := layers[identity]
 	text := layermerge.Text(preambleText(named.node), root)
@@ -898,6 +910,10 @@ func newMergedSource(from *Source, text string, excerpts, positions bool, merge 
 		c.references = nil
 		c.referenceErr = nil
 		c.noReferenceExcerpts = false
+
+		// The merge joins the keys of each mapping that a decode reads as
+		// one key.
+		c.distinctKeys = true
 
 		c.noExcerpts = !excerpts
 		c.noPositions = !positions

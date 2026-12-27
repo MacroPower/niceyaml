@@ -2111,18 +2111,37 @@
 // below holds a value or writes a null under its key. A layer above the
 // lowest one thus sets a null with `proxy:`, and only there.
 //
-// Two keys are one key when a path selects them in the merged document by
-// the same name, as [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName]
-// gives it. The keys 80 and "80" thus merge, but 80 and 0x50 stay apart.
-// The merged document spells a key as the highest layer that holds a value
-// under it does. A key that is a sequence or a mapping does not have a
-// name, and the merge fails with [ErrUnnamedKey].
+// Two keys are one key when a decode into an any value reads them under
+// one name, as [WithAllowDuplicateKeys] describes. The keys 80, 0x50, and
+// "80" thus merge, but the string "0x50" is a key of its own. A key that
+// is a sequence or a mapping does not have a name that a path selects it
+// by, and the merge fails with [ErrUnnamedKey].
 //
-// A tag on an alias can convert the key, and the key then takes the name
-// of the converted value. So when x anchors 0x10, the key `!!str *x`
-// merges with "16" and not with "0x10". A path in the merged document
-// selects it by 16, and a path in the file of the layer selects it by
-// 0x10. An error and [Node.Origin] each give the path in that file.
+// A path selects a merged key by the text that the lowest layer that holds
+// the key gives it. So where that layer writes 80 and a higher one writes
+// 0x50, `$.ports.80` selects the value in the merged document. An error at
+// the value that the higher layer sets binds in its file, at
+// `$.ports.0x50`. The merged document spells the key as the highest layer
+// that holds a value under it does, among the layers that give the key the
+// text of the path.
+//
+// A mapping can hold both 0x50 and "0x50", which share their text. The
+// merged document then writes the integer as 80, so `$.ports.80` selects
+// the one value and `$.ports.0x50` the other. An error at either value
+// binds in the file that sets it. The merge respells a bool, a null, or a
+// float in the same way. It does not respell a key under a !!binary or a
+// !!timestamp tag, so a path selects the later of such a key and a string
+// of its text.
+//
+// A path in one file also selects the later of two keys that share their
+// text. So when the file of one layer holds both 0x50 and "0x50", an error
+// at either value binds at the later one in that file, and [Node.Origin]
+// returns the later one for either.
+//
+// A tag on an alias can convert the key. So when x anchors 0x10, the key
+// `!!str *x` merges with "16" and not with "0x10". A path in the merged
+// document selects it by 16, and a path in the file of the layer selects
+// it by 0x10. An error and [Node.Origin] each give the path in that file.
 //
 // The merged Source stands for one layer, which is the layer that
 // [MergeAs] names or else the lowest layer. It holds the merged value as
@@ -2130,7 +2149,8 @@
 // in the comments of that file names the schema of the merged document. It
 // does not keep any other comment. Each scalar keeps the spelling of its
 // layer, such as 0x10 or 1.50, except that a block scalar or a string of
-// several lines becomes one double-quoted line.
+// several lines becomes one double-quoted line. A key that shares its text
+// with another key takes the other text that the merge gives it.
 //
 // A tag on an alias of a scalar reads the value of the anchor, and the
 // merged document reads the same value. When the tag reads the spelling of

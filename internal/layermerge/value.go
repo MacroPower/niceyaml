@@ -1,9 +1,10 @@
 package layermerge
 
 import (
-	"maps"
+	"context"
 	"slices"
 
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
@@ -23,7 +24,11 @@ const (
 // of the layer resolved. [Value.Merge] puts the value of a higher layer
 // over it.
 type Value struct {
-	names   map[string]int
+	// The entries of a mapping by the identity of their keys.
+	keys map[string]*mapEntry
+	// The last entry of each selector in a mapping. The hidden field of an
+	// entry leads to the entry of the same selector before it.
+	names   map[string]*mapEntry
 	tag     string
 	text    string
 	items   []*Value
@@ -112,18 +117,31 @@ func (a Appends) under(name string) Appends {
 // mapEntry is an entry of a mapping in a [Value].
 type mapEntry struct {
 	value *Value
+	// The entry of the same selector before this one in the mapping, or
+	// nil. The keys 0x50 and "0x50" have one name and two identities, so
+	// they have one selector until [Value.Separate] respells one of them.
+	hidden *mapEntry
 	// The text that a `.name` selector matches the key by in the document
 	// of a layer, for each layer where it is not name. The map holds it by
 	// the index of the layer. After "x: &x 0x10", it is "0x10" for the key
 	// "!!str *x", and name is "16".
 	layerNames map[int]string
-	// The text that a `.name` selector matches key by in the merged
-	// document, as [paths.Resolver.KeyName] gives it. Two layers hold one
-	// key when the merged document gives their keys this one name.
+	// The identity of the key, as [Reader.identity] gives it. Two layers
+	// hold one key when their keys have one identity.
+	id string
+	// The text that a `.name` selector matches the key by in the document
+	// of the lowest layer that holds the key, as [paths.Resolver.KeyName]
+	// gives it. A higher layer does not change it, so the paths of an
+	// [Appends] name the same entry in every merge.
 	name string
+	// The text that a `.name` selector matches key by in the merged
+	// document. It is name, except for a key that [Value.Separate]
+	// respells.
+	selector string
 	// The YAML text of the key, with its tag, as the layer of value spells
-	// it. An alias takes the text of its scalar, or the text that
-	// [Reader.respell] gives a tagged alias.
+	// it. When that layer gives the key another name, it is the text of
+	// the last layer that gives it this name. An alias takes the text of
+	// its scalar, or the text that [Reader.respell] gives a tagged alias.
 	key string
 	// Whether a written null of a layer keeps the entry out of the merged
 	// document. Such a null removes the entry that the layers below hold,
@@ -134,7 +152,136 @@ type mapEntry struct {
 	removed bool
 }
 
-// merge puts upper, the entry a higher layer holds under the name of e,
+// add puts entry behind the entries of v, a mapping that does not hold a
+// key of its identity.
+func (v *Value) add(entry *mapEntry) {
+	if v.keys == nil {
+		v.keys, v.names = map[string]*mapEntry{}, map[string]*mapEntry{}
+	}
+
+	v.keys[entry.id] = entry
+	v.entries = append(v.entries, entry)
+	v.selectBy(entry, entry.name)
+}
+
+// selectBy gives entry the given selector and makes it the last entry of
+// that selector in v.
+func (v *Value) selectBy(entry *mapEntry, selector string) {
+	entry.selector = selector
+	entry.hidden = v.names[selector]
+	v.names[selector] = entry
+}
+
+// live returns the entries of the given selector that no layer removed,
+// last first.
+func (v *Value) live(selector string) []*mapEntry {
+	var live []*mapEntry
+
+	for entry := v.names[selector]; entry != nil; entry = entry.hidden {
+		if !entry.removed {
+			live = append(live, entry)
+		}
+	}
+
+	return live
+}
+
+// Separate gives the entries of each mapping in v that share a name a
+// selector each, so that a path in the merged document selects each of
+// them. In a mapping of 0x50 and "0x50", it respells the integer as 80.
+//
+// Separate writes a key as the text of its identity, as
+// [mapEntry.respell] gives it. A string has that text already. Separate
+// does not change a key whose value that text does not spell, such as one
+// under "!!binary". It also does not change a key when a path already
+// selects another entry by that text. A path then selects the later of two
+// such entries.
+//
+// Separate serves the value that the last [Value.Merge] returns. It does
+// not change the names that the paths of an [Appends] match.
+func (v *Value) Separate(ctx context.Context) {
+	if v == nil {
+		return
+	}
+
+	for _, item := range v.items {
+		item.Separate(ctx)
+	}
+
+	respelled := false
+
+	for _, entry := range v.entries {
+		entry.value.Separate(ctx)
+
+		if entry.removed || entry.id == entry.name || len(v.live(entry.name)) < 2 || len(v.live(entry.id)) > 0 {
+			continue
+		}
+
+		if key, ok := entry.respell(ctx); ok {
+			entry.key, entry.selector, respelled = key, entry.id, true
+		}
+	}
+
+	if !respelled {
+		return
+	}
+
+	v.names = map[string]*mapEntry{}
+
+	for _, entry := range v.entries {
+		v.selectBy(entry, entry.selector)
+	}
+}
+
+// respell returns the YAML text that writes the identity of e and reads as
+// the key of e does. That is the identity itself, or the identity under a
+// "!!int" or a "!!float" tag, as in "!!float 1000" for 1000.0. It reports
+// false when no such text reads as the key does.
+func (e *mapEntry) respell(ctx context.Context) (string, bool) {
+	var value any
+
+	err := yamldecode.UnmarshalContext(ctx, []byte(e.key), &value)
+	if err != nil {
+		return "", false
+	}
+
+	for _, tag := range []string{"", "!!int", "!!float"} {
+		s := spelling{value: value, tag: tag, text: e.id}
+		if s.reads(ctx) {
+			return s.String(), true
+		}
+	}
+
+	return "", false
+}
+
+// named returns the entry of v that a `.name` selector selects in the
+// merged document, or nil when v does not hold one. That is the last entry
+// of the selector in the merged text. When a layer removed every entry of
+// the selector, it is the last of those.
+func (v *Value) named(selector string) *mapEntry {
+	last := v.names[selector]
+
+	for entry := last; entry != nil; entry = entry.hidden {
+		if !entry.removed {
+			return entry
+		}
+	}
+
+	return last
+}
+
+// nameIn returns the text that a `.name` selector matches the key of e by
+// in the document of the layer at the given index.
+func (e *mapEntry) nameIn(layer int) string {
+	if name, ok := e.layerNames[layer]; ok {
+		return name
+	}
+
+	return e.name
+}
+
+// merge puts upper, the entry a higher layer holds under the key of e,
 // over e. A removed upper removes e, and so does a null that removes, as
 // [Value.removes] reports. Any other null keeps a removed e and a null of
 // e that removes. Any other value replaces a removed e, or merges over the
@@ -159,15 +306,18 @@ func (e *mapEntry) merge(upper *mapEntry, appends Appends) {
 		e.value = e.value.Merge(value, appends)
 	}
 
-	// The key takes the spelling of the layer of the value.
-	if e.value.Layer == value.Layer {
+	// The key takes the spelling of the layer of the value, unless that
+	// spelling has another name.
+	if e.value.Layer == value.Layer && upper.name == e.name {
 		e.key = upper.key
 	}
 
-	if e.layerNames == nil {
-		e.layerNames = upper.layerNames
-	} else {
-		maps.Copy(e.layerNames, upper.layerNames)
+	if name := upper.nameIn(value.Layer); name != e.name {
+		if e.layerNames == nil {
+			e.layerNames = map[int]string{}
+		}
+
+		e.layerNames[value.Layer] = name
 	}
 }
 
@@ -252,17 +402,15 @@ func (v *Value) Merge(upper *Value, appends Appends) *Value {
 	}
 
 	for _, entry := range upper.entries {
-		i, ok := v.names[entry.name]
-		if !ok {
+		below := v.keys[entry.id]
+		if below == nil {
 			entry.strip()
-
-			v.names[entry.name] = len(v.entries)
-			v.entries = append(v.entries, entry)
+			v.add(entry)
 
 			continue
 		}
 
-		v.entries[i].merge(entry, appends.under(entry.name))
+		below.merge(entry, appends.under(below.name))
 	}
 
 	v.Layer = upper.Layer
@@ -378,10 +526,8 @@ func (v *Value) layerName(sel paths.Selector, layer int) string {
 		return sel.Name
 	}
 
-	if i, ok := v.names[sel.Name]; ok {
-		if name, ok := v.entries[i].layerNames[layer]; ok {
-			return name
-		}
+	if entry := v.named(sel.Name); entry != nil {
+		return entry.nameIn(layer)
 	}
 
 	return sel.Name
@@ -402,6 +548,13 @@ func (v *Value) Element(rel paths.Path, appends Appends) *Value {
 
 		named := at.kind == kindSequence && appends.here()
 
+		// The paths of appends match the name of an entry, and sel matches
+		// its selector.
+		name := sel.Name
+		if entry := at.named(name); entry != nil {
+			name = entry.name
+		}
+
 		at = at.child(sel)
 
 		switch sel.Kind {
@@ -413,7 +566,7 @@ func (v *Value) Element(rel paths.Path, appends Appends) *Value {
 			appends = Appends{}
 
 		case paths.SelectorChild:
-			appends = appends.under(sel.Name)
+			appends = appends.under(name)
 
 		case paths.SelectorKey:
 
@@ -435,8 +588,8 @@ func (v *Value) child(sel paths.Selector) *Value {
 		return v
 
 	case paths.SelectorChild:
-		if i, ok := v.names[sel.Name]; ok {
-			return v.entries[i].value
+		if entry := v.named(sel.Name); entry != nil {
+			return entry.value
 		}
 
 	case paths.SelectorIndex:
@@ -488,6 +641,7 @@ func (v *Value) Carry(held *Value, layer int) {
 		switch {
 		case entry.removed:
 			entries = append(entries, &mapEntry{
+				id:      entry.id,
 				name:    entry.name,
 				key:     entry.key,
 				value:   &Value{Layer: layer, shown: layer, shows: entry.value.shows},
@@ -502,9 +656,10 @@ func (v *Value) Carry(held *Value, layer int) {
 		}
 	}
 
-	v.entries = append(entries, v.entries[next:]...)
+	entries = append(entries, v.entries[next:]...)
+	v.entries, v.keys, v.names = nil, nil, nil
 
-	for i, entry := range v.entries {
-		v.names[entry.name] = i
+	for _, entry := range entries {
+		v.add(entry)
 	}
 }

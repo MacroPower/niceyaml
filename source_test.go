@@ -16102,6 +16102,23 @@ func TestSource_WithText(t *testing.T) {
 		assert.Equal(t, "formatted: file is larger than 4 bytes", err.Error())
 	})
 
+	t.Run("refuses a repeated key in the text of a merged Source", func(t *testing.T) {
+		t.Parallel()
+
+		merged := layerFiles(t, "m: {a: 1}\n", "m: {b: 2}\n")
+
+		for name, next := range map[string]*niceyaml.Source{
+			"WithText":             merged.WithText("a: 1\na: 2\n"),
+			"NewSourceFromDerived": niceyaml.NewSourceFromDerived("a: 1\na: 2\n", yamltest.Document(t, merged), nil),
+		} {
+			_, err := next.File()
+			require.ErrorIs(t, err, niceyaml.ErrSyntax, name)
+
+			_, err = next.Decode[any](t.Context())
+			require.ErrorIs(t, err, niceyaml.ErrSyntax, name)
+		}
+	})
+
 	t.Run("adds references of its own", func(t *testing.T) {
 		t.Parallel()
 

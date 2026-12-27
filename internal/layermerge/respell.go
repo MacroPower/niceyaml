@@ -206,13 +206,7 @@ func (s spelling) reads(ctx context.Context) bool {
 // [Reader.follow] found for it.
 func (r *Reader) decode(node ast.Node) (any, error) {
 	if r.dec == nil {
-		r.dec = yamldecode.NewDecoder(&bytes.Buffer{}, yamldecode.ResolveAlias(
-			func(alias *ast.AliasNode) (ast.Node, bool) {
-				value, ok := r.followed[alias]
-
-				return value, ok
-			},
-		))
+		r.dec = yamldecode.NewDecoder(&bytes.Buffer{}, yamldecode.ResolveAlias(r.reads))
 	}
 
 	var v any
@@ -220,4 +214,12 @@ func (r *Reader) decode(node ast.Node) (any, error) {
 	err := astnode.DecodeNode(r.dec, node, &v)
 
 	return v, err //nolint:wrapcheck // The caller drops the error.
+}
+
+// reads returns the node that [Reader.follow] found for alias. It reports
+// false for an alias that the read did not follow.
+func (r *Reader) reads(alias *ast.AliasNode) (ast.Node, bool) {
+	value, ok := r.followed[alias]
+
+	return value, ok
 }
