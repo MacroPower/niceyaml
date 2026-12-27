@@ -17,10 +17,11 @@ import (
 // the go-yaml parser reads have the types and values that the go-yaml
 // lexer gives them. The exceptions are the constructs that the copy reads
 // as YAML does, and the documents after an unclosed flow collection. Their
-// Origins join to the source without its byte order marks. Every token's
-// Line, Column, and Offset count from 1 and name the rune of the joined
-// Origins where its text starts. [ForParser] returns the stream to hand
-// the go-yaml parser.
+// Origins join to the source without its byte order marks. Each byte of
+// the source that is not valid UTF-8 becomes U+FFFD in the Origins. Every
+// token's Line, Column, and Offset count from 1 and name the rune of the
+// joined Origins where its text starts. [ForParser] returns the stream to
+// hand the go-yaml parser.
 //
 // # Origins
 //

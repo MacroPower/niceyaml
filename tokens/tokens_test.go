@@ -1814,6 +1814,32 @@ func TestTokenize_ByteOrderMark(t *testing.T) {
 	}
 }
 
+func TestTokenize_InvalidUTF8(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"lone byte": {
+			input: "\x85",
+			want:  "\uFFFD",
+		},
+		"each byte of a cut rune": {
+			input: "a: \xe2\x82\n",
+			want:  "a: \uFFFD\uFFFD\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, yamltest.DumpTokenOrigins(tokens.Tokenize(tc.input)))
+		})
+	}
+}
+
 func TestTokenize_OpenFlowAtMarker(t *testing.T) {
 	t.Parallel()
 

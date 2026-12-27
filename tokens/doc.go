@@ -8,7 +8,9 @@
 // with niceyaml's copy of the go-yaml scanner. The tokens that the go-yaml
 // parser reads have the types and values of the go-yaml lexer, with the
 // exception that [Tokenize] lists. The Origins of all tokens join to the
-// text of the file:
+// text of the file, with two exceptions that [Tokenize] describes. They
+// are the byte order marks that it drops and the bytes that are not valid
+// UTF-8:
 //
 //	tks := tokens.Tokenize("key: value")
 //

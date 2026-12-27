@@ -460,7 +460,8 @@ func (b *TokenBuilder) Build() *token.Token {
 //
 // For a stream from [go.jacobcolvin.com/niceyaml/tokens.Tokenize], the
 // result matches the source without the byte order marks that Tokenize
-// drops. It keeps any other mark, such as one inside a scalar.
+// drops. It keeps any other mark, such as one inside a scalar. Each byte
+// of the source that is not valid UTF-8 becomes U+FFFD in the result.
 //
 // For a raw stream from [github.com/goccy/go-yaml/lexer.Tokenize], the
 // result keeps every byte order mark but loses more of the source. It

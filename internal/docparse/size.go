@@ -62,7 +62,8 @@ func sizedRuns(runs []token.Tokens, tks token.Tokens) []Run {
 // Size returns the number of bytes of text that tks holds, the sum of the
 // lengths of the Origins of its tokens. The Size of the stream of a text
 // from [tokens.Tokenize] is thus the length of the text without its byte
-// order marks. [ParseLimits] checks the size of each run of documents
+// order marks, where each byte that is not valid UTF-8 counts as the three
+// bytes of U+FFFD. [ParseLimits] checks the size of each run of documents
 // against its byte limit, as [Runs] counts it.
 func Size(tks token.Tokens) int {
 	n := 0
