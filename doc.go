@@ -1005,7 +1005,8 @@
 // or an anchor sets a pointer to a Node to nil and leaves a Node that is
 // not a pointer as it is. A program that needs the Node of a value decodes
 // into a field of type [ast.Node], and [Node.PathOf] then gives the path
-// that [Node.At] takes.
+// that [Node.At] takes. The same rule refuses a value of type
+// [go.jacobcolvin.com/niceyaml/edit.Node].
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A

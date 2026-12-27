@@ -2,12 +2,14 @@ package unmarshaler_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
@@ -56,6 +58,10 @@ func (*jsonValue) UnmarshalJSON([]byte) error { return nil }
 type plainValue struct {
 	Name string `yaml:"name"`
 }
+
+// refusedValue is a type that [TestOptions_Refusing] registers with
+// [unmarshaler.Refuse].
+type refusedValue struct{}
 
 // embedsNode gets its UnmarshalYAML from the field it embeds.
 type embedsNode struct {
@@ -173,6 +179,35 @@ func TestTypeCache(t *testing.T) {
 	assert.Equal(t, 1, cache.Get(reflect.TypeFor[int](), compute))
 	assert.Equal(t, 2, cache.Get(reflect.TypeFor[string](), compute))
 	assert.Equal(t, 2, calls)
+}
+
+func TestOptions_Refusing(t *testing.T) {
+	t.Parallel()
+
+	unmarshaler.Refuse[refusedValue](func() error { return errors.New("refused") })
+
+	decode := func(opts unmarshaler.Options) error {
+		var v struct {
+			X *refusedValue `yaml:"x"`
+		}
+
+		return yamldecode.UnmarshalWithOptions([]byte("x: {a: 1}\n"), &v, opts.YAMLOptions(nil)...)
+	}
+
+	refused := reflect.TypeFor[refusedValue]()
+	plain := unmarshaler.Options{JSON: true}.With(reflect.TypeFor[plainValue](), noOption)
+	got := plain.Refusing()
+
+	assert.True(t, got.Custom(refused))
+	assert.True(t, got.Custom(reflect.TypeFor[plainValue]()))
+	assert.True(t, got.JSON)
+	assert.False(t, plain.Custom(refused), "the first options keep their functions")
+	require.ErrorContains(t, decode(unmarshaler.Options{}.Refusing()), "refused")
+
+	own := unmarshaler.Options{}.With(refused, func(unmarshaler.ValueDecoder) yamldecode.DecodeOption {
+		return yamldecode.CustomUnmarshaler(func(*refusedValue, []byte) error { return nil })
+	})
+	require.NoError(t, decode(own.Refusing()), "a function of the options replaces the refusal")
 }
 
 func TestOptions(t *testing.T) {

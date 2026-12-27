@@ -11,9 +11,24 @@ import (
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
+	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
 )
+
+// init has every decode refuse a value of type [Node], as
+// [unmarshaler.Refuse] describes. A type with a Node field is a mistake of
+// the program and no fault of the document, so the error comes inside
+// [niceyaml.Unchecked].
+//
+//nolint:gochecknoinits // The niceyaml package cannot import edit, so edit names the type when it loads.
+func init() {
+	unmarshaler.Refuse[Node](func() error {
+		return niceyaml.Unchecked(errors.New(
+			"a decode does not fill an edit.Node: get the node of a value from Node.At instead",
+		))
+	})
+}
 
 // Node is a handle on one place of a [Doc]: the root, an entry of a
 // mapping, or an item of a sequence. It reads the value there and edits
@@ -74,7 +89,9 @@ import (
 // between calls of the [Func].
 //
 // Receive instances as the argument of a [Func], or from [Node.At] or
-// [Node.Nodes].
+// [Node.Nodes]. A decode does not fill a Node, so a value for a field of
+// type *Node fails the decode by the rule that the Decoding section of the
+// [niceyaml] package documentation gives for a [niceyaml.Node].
 type Node struct {
 	d *Doc
 	// The problem of the path that At took, which each method that edits

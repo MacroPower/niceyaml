@@ -8,6 +8,10 @@
 // type, or the UnmarshalJSON method of every type that has one. [Options]
 // holds those, and its methods answer for one decode what the functions of
 // the package answer for every decode.
+//
+// A package can also have every decode refuse a type of its own through
+// [Refuse], and [Options.Refusing] adds those types to the options of a
+// decode.
 package unmarshaler
 
 import (
@@ -71,6 +75,9 @@ var (
 
 	// The result of [DecodesItself] for each type it has read.
 	decodesWhole TypeCache[bool]
+
+	// The function of each type that [Refuse] registered.
+	refused []custom
 )
 
 // TypeCache holds a value computed once for each type it reads. A type
@@ -195,6 +202,43 @@ func (o Options) With(t reflect.Type, opt func(ValueDecoder) yamldecode.DecodeOp
 // reads t as it reads a type that the options do not name.
 func (o Options) Without(t reflect.Type) Options {
 	o.custom = slices.DeleteFunc(slices.Clone(o.custom), func(c custom) bool { return c.typ == t })
+
+	return o
+}
+
+// Refuse has every decode fail with the error of refusal at a value of type
+// T, unless the options of the decode hold a function for T. A type that
+// has only unexported fields needs it, because the decoder reads such a
+// type as a struct without fields and loses the value of the document. A
+// struct that embeds a T gets the methods of T, so an UnmarshalYAML method
+// on T in place of Refuse refuses that struct too.
+//
+// Each refused value calls refusal, so each problem gets an error of its
+// own. A package calls Refuse from its init function, because a decode
+// reads the registered types without a lock.
+func Refuse[T any](refusal func() error) {
+	refused = append(refused, custom{
+		typ: reflect.TypeFor[T](),
+		opt: func(ValueDecoder) yamldecode.DecodeOption {
+			return yamldecode.CustomUnmarshalerContext(func(context.Context, *T, []byte) error {
+				return refusal()
+			})
+		},
+	})
+}
+
+// Refusing returns o with the function of each type that [Refuse]
+// registered, except for the types that already have a function in o.
+func (o Options) Refusing() Options {
+	merged := slices.Clone(o.custom)
+
+	for _, c := range refused {
+		if !o.Custom(c.typ) {
+			merged = append(merged, c)
+		}
+	}
+
+	o.custom = merged
 
 	return o
 }

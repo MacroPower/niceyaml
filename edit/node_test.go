@@ -2298,6 +2298,118 @@ func TestNode_Decode(t *testing.T) {
 	})
 }
 
+func TestNode_Decode_NodeTarget(t *testing.T) {
+	t.Parallel()
+
+	const refusal = "a decode does not fill an edit.Node: get the node of a value from Node.At instead"
+
+	type pointer struct {
+		X *edit.Node `yaml:"x"`
+	}
+
+	refused := map[string]struct {
+		target any
+		input  string
+		err    string
+	}{
+		"mapping": {
+			target: new(pointer),
+			input:  "x:\n  a: 1\n",
+			err:    "1:1: $.x: " + refusal,
+		},
+		"scalar": {
+			target: new(pointer),
+			input:  "x: 1\n",
+			err:    "1:4: $.x: " + refusal,
+		},
+		"field that is no pointer": {
+			target: new(struct {
+				X edit.Node `yaml:"x"`
+			}),
+			input: "x: {a: 1}\n",
+			err:   "1:1: $.x: " + refusal,
+		},
+		"element": {
+			target: new([]*edit.Node),
+			input:  "- ~\n- {a: 1}\n",
+			err:    "2:1: $[1]: " + refusal,
+		},
+		"root": {
+			target: new(edit.Node),
+			input:  "a: 1\n",
+			err:    "1:1: $: " + refusal,
+		},
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target)
+			require.EqualError(t, err, tc.err)
+			require.NotErrorIs(t, err, niceyaml.ErrDecode)
+			assert.False(t, niceyaml.IsInvalid(err))
+		})
+	}
+
+	t.Run("every refused field", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := yamltest.FirstDocument(t, "x: 1\ny: 2\nz: 3\n").Decode[struct {
+			X *edit.Node     `yaml:"x"`
+			Y *edit.Node     `yaml:"y"`
+			Z *niceyaml.Node `yaml:"z"`
+		}](t.Context())
+		require.Error(t, err)
+
+		text := niceyaml.FormatError(err)
+		assert.Contains(t, text, "$.x: "+refusal)
+		assert.Contains(t, text, "$.y: "+refusal)
+		assert.Contains(t, text, "$.z: a decode does not fill a niceyaml.Node")
+	})
+
+	t.Run("null", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "x: ~\n").Decode[pointer](t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, got.X)
+	})
+
+	t.Run("a function of the program fills the field", func(t *testing.T) {
+		t.Parallel()
+
+		calls := 0
+		fill := niceyaml.CustomUnmarshaler(func(context.Context, *edit.Node, func(any) error) error {
+			calls++
+
+			return nil
+		})
+
+		_, err := yamltest.FirstDocument(t, "x: {a: 1}\n").Decode[pointer](
+			t.Context(), niceyaml.OverrideTypeRules(fill),
+		)
+		require.NoError(t, err)
+		assert.Equal(t, 1, calls)
+	})
+
+	t.Run("decode through a node", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, "s:\n  x: {a: 1}\n")
+
+		err := applyAt(t, d, paths.Doc().Child("s"), func(ctx context.Context, n *edit.Node) error {
+			_, err := n.Decode[pointer](ctx)
+
+			return err
+		})
+		require.Error(t, err)
+		require.NotErrorIs(t, err, edit.ErrEngine)
+		assert.False(t, niceyaml.IsInvalid(err))
+		assert.Contains(t, niceyaml.FormatError(err), "$.s.x: "+refusal)
+	})
+}
+
 func TestNode_Decode_Renamed(t *testing.T) {
 	t.Parallel()
 

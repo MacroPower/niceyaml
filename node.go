@@ -21,6 +21,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/pathindex"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/internal/segment"
+	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/line"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -28,6 +29,12 @@ import (
 
 func init() {
 	aliasing.StateOf = documentState
+
+	// A type with a Node field is a mistake of the program and no fault of
+	// the document, so the error comes inside Unchecked.
+	unmarshaler.Refuse[Node](func() error {
+		return Unchecked(errors.New("a decode does not fill a niceyaml.Node: decode into an ast.Node instead"))
+	})
 }
 
 // documentState returns the [*aliasing.State] of the document of n, a

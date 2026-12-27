@@ -3047,27 +3047,6 @@ func (n *Node) holdsUnbound(node ast.Node) bool {
 	return !bound
 }
 
-// refusingNode returns opts with a function for [Node] that returns an
-// error, unless opts already holds a function for Node. A Node has only
-// unexported fields, so without a function the decoder reads it as a struct
-// without fields and leaves a zero Node, which is not valid. A type with a
-// Node field is a mistake of the program and no fault of the document, so
-// the error comes inside [Unchecked]. A struct that embeds a Node gets the
-// methods of Node, so an UnmarshalYAML method on Node in place of the
-// function refuses that struct too.
-func refusingNode(opts unmarshaler.Options) unmarshaler.Options {
-	t := reflect.TypeFor[Node]()
-	if opts.Custom(t) {
-		return opts
-	}
-
-	return opts.With(t, func(unmarshaler.ValueDecoder) yamldecode.DecodeOption {
-		return yamldecode.CustomUnmarshalerContext(func(context.Context, *Node, []byte) error {
-			return Unchecked(errors.New("a decode does not fill a niceyaml.Node: decode into an ast.Node instead"))
-		})
-	})
-}
-
 // takesNode reports whether base, the type that a target reaches through
 // its pointers, holds a node of the document. It reports true for
 // [ast.Node] and for each node type of the go-yaml ast package, as
@@ -3200,7 +3179,7 @@ func (n *Node) decodeUnbound(
 	// the alias has no anchor, so that decode runs.
 	tagged := astnode.IsTaggedNull(value) && !n.holdsCollection(value) && !n.holdsUnbound(value)
 
-	cfg.unmarshalers = refusingNode(cfg.unmarshalers)
+	cfg.unmarshalers = cfg.unmarshalers.Refusing()
 
 	base := unmarshaler.Base(typ)
 	calls := cfg.unmarshalers.Calls(base)
