@@ -48377,15 +48377,19 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 
 	// When the tag of a node comes first in the input, a type that reads
 	// text gets the anchor and the tag in swapped places. Go-yaml refuses
-	// a collection tag before an anchor. An anchor without a node after a
-	// collection tag keeps the order of the input in a block collection,
-	// without "null". In a flow collection, a mapping or a set tag over
-	// such an anchor leaves the text, and "null" takes its place. A
-	// "!!seq" or "!!omap" tag over such an anchor writes "[]" after the
-	// tag, as the text of "[&x !!seq]" does. Under a %TAG line that gives
-	// the "!!" handle a custom prefix, the text leaves out such a tag in
-	// its verbatim form. It writes "[]" after the anchor there. Upstream
-	// marks the rows whose text go-yaml reads as the same value.
+	// a collection tag before an anchor. A collection tag over an anchor
+	// without a node leaves the text in a block collection, and "null"
+	// follows the anchor. The anchor takes the column of a tag on its line,
+	// so a key keeps its column. The comments and the lines between the tag
+	// and the anchor stay. An explicit block key keeps the tag and the
+	// anchor without "null", and go-yaml refuses that text. A mapping or a
+	// set tag over an anchor without a node leaves the text in a flow
+	// collection too. A "!!seq" or "!!omap" tag over such an anchor writes
+	// "[]" after the tag there, as the text of "[&x !!seq]" does. Under a
+	// %TAG line that gives the "!!" handle a custom prefix, the text leaves
+	// out such a tag in its verbatim form. It writes "[]" after the anchor
+	// there. Upstream marks the rows whose text go-yaml reads as the same
+	// value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -48425,48 +48429,58 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"no node": {
 			// The tag holds a null, and j stands beside k.
-			input: "x: 0\nv:\n  k: !!seq &k\n  j: 2\n",
-			want:  "k: !!seq &k\nj: 2\n",
+			input:    "x: 0\nv:\n  k: !!seq &k\n  j: 2\n",
+			want:     "k: &k null\nj: 2\n",
+			upstream: true,
 		},
 		"no node at the end of the document": {
-			input: "x: 0\nv:\n  k: !!seq &k\n",
-			want:  "k: !!seq &k\n",
+			input:    "x: 0\nv:\n  k: !!seq &k\n",
+			want:     "k: &k null\n",
+			upstream: true,
 		},
 		"no node with a line comment": {
-			input: "v:\n  k: !!seq &k # c\n  j: 2\n",
-			want:  "k: !!seq &k # c\nj: 2\n",
+			input:    "v:\n  k: !!seq &k # c\n  j: 2\n",
+			want:     "k: &k null # c\nj: 2\n",
+			upstream: true,
 		},
 		"no node in an item": {
-			input: "v:\n  - !!map &k\n  - 2\n",
-			want:  "- !!map &k\n- 2\n",
+			input:    "v:\n  - !!map &k\n  - 2\n",
+			want:     "- &k null\n- 2\n",
+			upstream: true,
 		},
 		"no node with a line comment between the tag and the anchor": {
-			input: "v:\n  k: !!seq # c\n    &k\n  j: 2\n",
-			want:  "k: !!seq # c\n  &k\nj: 2\n",
+			input:    "v:\n  k: !!seq # c\n    &k\n  j: 2\n",
+			want:     "k: # c\n  &k null\nj: 2\n",
+			upstream: true,
 		},
 		"no node with a line comment between the tag and the anchor at the end of the document": {
-			input: "v:\n  k: !!seq # c\n    &k\n",
-			want:  "k: !!seq # c\n  &k\n",
+			input:    "v:\n  k: !!seq # c\n    &k\n",
+			want:     "k: # c\n  &k null\n",
+			upstream: true,
 		},
 		"no node in an item with a line comment between the tag and the anchor": {
-			input: "v:\n  - !!seq # c\n    &k\n  - 2\n",
-			want:  "- !!seq # c\n  &k\n- 2\n",
+			input:    "v:\n  - !!seq # c\n    &k\n  - 2\n",
+			want:     "- # c\n  &k null\n- 2\n",
+			upstream: true,
 		},
 		"no node with the anchor on the line below the tag": {
-			input: "v:\n  k: !!seq\n    &k\n  j: 2\n",
-			want:  "k: !!seq\n  &k\nj: 2\n",
+			input:    "v:\n  k: !!seq\n    &k\n  j: 2\n",
+			want:     "k:\n  &k null\nj: 2\n",
+			upstream: true,
 		},
 		"no node with an alias of the anchor below the tag": {
-			input: "v:\n  k: !!seq # c\n    &k\n  j: *k\n",
-			want:  "k: !!seq # c\n  &k\nj: !!seq # c\n    &k",
+			input:    "v:\n  k: !!seq # c\n    &k\n  j: *k\n",
+			want:     "k: # c\n  &k null\nj: # c\n    &k null",
+			upstream: true,
 		},
 		"no node in a flow mapping with the anchor below the tag": {
 			input: "v: {k: !!seq\n  &k, j: 2}\n",
 			want:  "{k: &k\n  !!seq [], j: 2}\n",
 		},
 		"no node with a line comment after the anchor below the tag": {
-			input: "v:\n  k: !!seq # c\n    &k # e\n  j: 2\n",
-			want:  "k: !!seq # c\n  &k # e\nj: 2\n",
+			input:    "v:\n  k: !!seq # c\n    &k # e\n  j: 2\n",
+			want:     "k: # c\n  &k null # e\nj: 2\n",
+			upstream: true,
 		},
 		"explicit key": {
 			input: "x: 0\nv:\n  ? !!seq &a\n    [1]\n  : 1\n",
@@ -48631,24 +48645,119 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			upstream: true,
 		},
 		"no node under a mapping tag before a key with a line comment": {
-			input: "v:\n  a: !!map &x\n  b: c # d\n",
-			want:  "a: !!map &x\nb: c # d\n",
+			input:    "v:\n  a: !!map &x\n  b: c # d\n",
+			want:     "a: &x null\nb: c # d\n",
+			upstream: true,
 		},
 		"no node under a sequence tag before a key with a line comment": {
-			input: "v:\n  a: !!seq &x\n  b: c # d\n",
-			want:  "a: !!seq &x\nb: c # d\n",
+			input:    "v:\n  a: !!seq &x\n  b: c # d\n",
+			want:     "a: &x null\nb: c # d\n",
+			upstream: true,
 		},
 		"no node under a mapping tag with a line comment": {
-			input: "v:\n  a: !!map &x # c\n  b: c\n",
-			want:  "a: !!map &x # c\nb: c\n",
+			input:    "v:\n  a: !!map &x # c\n  b: c\n",
+			want:     "a: &x null # c\nb: c\n",
+			upstream: true,
 		},
 		"no node under a mapping tag with a line comment above the anchor": {
-			input: "v:\n  a: !!map # t\n    &x\n  b: c\n",
-			want:  "a: !!map # t\n  &x\nb: c\n",
+			input:    "v:\n  a: !!map # t\n    &x\n  b: c\n",
+			want:     "a: # t\n  &x null\nb: c\n",
+			upstream: true,
+		},
+		"no node under a set tag": {
+			input:    "v:\n  a: !!set &x\n  b: c\n",
+			want:     "a: &x null\nb: c\n",
+			upstream: true,
+		},
+		"no node under an ordered mapping tag": {
+			input:    "v:\n  a: !!omap &x\n  b: c\n",
+			want:     "a: &x null\nb: c\n",
+			upstream: true,
+		},
+		"no node as the whole value": {
+			input:    "v: !!map &x\n",
+			want:     "&x null\n",
+			upstream: true,
+		},
+		"no node on the lines of its own tag and anchor": {
+			input:    "v:\n  a:\n    # d\n    !!map # c\n    # e\n    &x # f\n  b: c\n",
+			want:     "a:\n  # d\n  # c\n  # e\n  &x null # f\nb: c\n",
+			upstream: true,
+		},
+		"no node with blanks around the tag on its own line": {
+			input:    "v:\n  a:\n    !!map  \n    &x\n  b: c\n",
+			want:     "a:\n\n  &x null\nb: c\n",
+			upstream: true,
+		},
+		"no node with blanks after the tag on the line of the key": {
+			input:    "v:\n  k: !!map  \n    &x\n  b: 2\n",
+			want:     "k:\n  &x null\nb: 2\n",
+			upstream: true,
+		},
+		"no node with a blank after the tag before a CRLF line break": {
+			input:    "v:\r\n  k: !!map \r\n    &x\r\n  b: 2\r\n",
+			want:     "k:\n  &x null\nb: 2\n",
+			upstream: true,
+		},
+		"no node on the value of an explicit key below a tag with a line comment": {
+			input:    "v:\n  ? a\n  : !!map # t\n    &x\n  b: c\n",
+			want:     "? a\n: # t\n  &x null\nb: c\n",
+			upstream: true,
+		},
+		"no node on an implicit key under a mapping tag": {
+			input:    "v:\n  !!map &x : c\n  d: *x\n",
+			want:     "&x null : c\nd:\n  &x null",
+			upstream: true,
+		},
+		"no node on an implicit key before a block scalar": {
+			input:    "v:\n  !!seq &x : |\n    a\n  b: c\n",
+			want:     "null : |\n  a\nb: c\n",
+			upstream: true,
+		},
+		"no node on an implicit key with blanks before the anchor below an empty value": {
+			input:    "v:\n  a:\n  !!map  &x : 1\n",
+			want:     "a:\n&x null : 1\n",
+			upstream: true,
+		},
+		"no node on an implicit key with a tab before the anchor below an empty value": {
+			input:    "v:\n  a:\n  !!map\t&x : 1\n",
+			want:     "a:\n&x null : 1\n",
+			upstream: true,
+		},
+		"no node on the first key of an item with blanks before the anchor": {
+			input:    "v:\n  - !!seq   &x : 1\n    b: 2\n",
+			want:     "- &x null : 1\n  b: 2\n",
+			upstream: true,
+		},
+		"no node on an implicit key with blanks before the anchor before a block scalar": {
+			input:    "v:\n  a:\n  !!map  &x : |\n    q\n",
+			want:     "a:\nnull : |\n  q\n",
+			upstream: true,
+		},
+		"no node on an implicit key under a local tag with blanks before the anchor": {
+			input:    "v:\n  a:\n  !t  &x : 1\n",
+			want:     "a:\n&x null : 1\n",
+			upstream: true,
+		},
+		"no node on a value with blanks before the anchor": {
+			input:    "v:\n  a: !!map   &x # c\n  b: c\n",
+			want:     "a: &x null # c\nb: c\n",
+			upstream: true,
+		},
+		"alias of an anchor without a node outside the text": {
+			input:    "x: !!seq &x\nv:\n  - *x\n  - 2\n",
+			want:     "- &x null\n- 2\n",
+			upstream: true,
+		},
+		"no node under a dropped directive tag in a block mapping": {
+			input:    "%TAG !! tag:example.com,2000:\n---\nv:\n  a: !<tag:yaml.org,2002:map> &x\n  b: c\n",
+			want:     "%TAG !! tag:example.com,2000:\n---\na: &x null\nb: c\n",
+			upstream: true,
 		},
 		"no node under a verbatim mapping tag": {
-			input: "v:\n  a: !<tag:yaml.org,2002:map> &x\n  b: c # d\n",
-			want:  "a: !!map &x\nb: c # d\n",
+			input:    "v:\n  a: !<tag:yaml.org,2002:map> &x\n  b: c # d\n",
+			want:     "a: &x null\nb: c # d\n",
+			upstream: true,
 		},
 		"empty sequence on a flow key under a dropped directive tag": {
 			input: "%TAG !! tag:example.com,2000:\n---\nv: {!<tag:yaml.org,2002:seq> &x}\n",
@@ -53539,20 +53648,21 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_TextOfCustomTagKeyBeforeColon(t *testing.T) {
+func TestDocument_Decode_TextOfBareTagKeyBeforeColon(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets a block mapping key that holds only a
-	// custom tag right before its colon on one line as an explicit key,
-	// with a `?` before the tag. Go-yaml refuses the bare tag of such a
-	// key in every layout, as in "!t : 1" and "!t : 1\nc: 3". The colon
-	// starts the next line at the column of the tag, and the lines of the
-	// value keep their columns. An anchor before the tag drops out of the
-	// text, and each alias of it in the text becomes "null". A key with an
-	// anchor after the tag and a key under a "%TAG !!" directive do not
-	// take a `?`. The first becomes "&x null", and under the directive the
-	// tag gives way to "null". Go-yaml and niceyaml's decoder read each
-	// text as the document reads the value.
+	// tag right before its colon on one line as an explicit key, with a
+	// `?` before the tag. The tag is any tag other than a secondary scalar
+	// tag, such as "!t", "!!map", or "!!foo". Go-yaml refuses the bare tag
+	// of such a key in every layout, as in "!t : 1" and "!t : 1\nc: 3".
+	// The colon starts the next line at the column of the tag, and the
+	// lines of the value keep their columns. An anchor before the tag
+	// drops out of the text, and each alias of it in the text becomes
+	// "null". A key with an anchor after the tag and a key under a "%TAG
+	// !!" directive do not take a `?`. The first becomes "&x null", and
+	// under the directive the tag gives way to "null". Go-yaml and
+	// niceyaml's decoder read each text as the document reads the value.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -53692,6 +53802,58 @@ func TestDocument_Decode_TextOfCustomTagKeyBeforeColon(t *testing.T) {
 		"anchor after the tag": {
 			input: "v:\n  !t &x : 1\n  c: 3\n",
 			want:  "&x null : 1\nc: 3\n",
+		},
+		"mapping tag": {
+			input: "v:\n  !!map : 1\n  c: 3\n",
+			want:  "? !!map\n: 1\nc: 3\n",
+		},
+		"set tag": {
+			input: "v:\n  !!set : 1\n  c: 3\n",
+			want:  "? !!set\n: 1\nc: 3\n",
+		},
+		"sequence tag": {
+			input: "v:\n  !!seq : 1\n  c: 3\n",
+			want:  "? !!seq\n: 1\nc: 3\n",
+		},
+		"ordered mapping tag": {
+			input: "v:\n  !!omap : 1\n",
+			want:  "? !!omap\n: 1\n",
+		},
+		"unknown secondary tag": {
+			input: "v:\n  !!foo : 1\n  c: 3\n",
+			want:  "? !!foo\n: 1\nc: 3\n",
+		},
+		"verbatim mapping tag": {
+			input: "v:\n  !<tag:yaml.org,2002:map> : 1\n  c: 3\n",
+			want:  "? !!map\n: 1\nc: 3\n",
+		},
+		"mapping tag in a sequence entry": {
+			input: "v:\n  - !!map : 1\n    c: 3\n  - 2\n",
+			want:  "- ? !!map\n  : 1\n  c: 3\n- 2\n",
+		},
+		"mapping tag before a block mapping with a line comment": {
+			input: "v:\n  !!map : # c\n    a: 1\n  c: 3\n",
+			want:  "? !!map\n: # c\n  a: 1\nc: 3\n",
+		},
+		"sequence tag before a block scalar": {
+			input: "v:\n  !!seq : |\n    x\n  c: 3\n",
+			want:  "? !!seq\n: |\n  x\nc: 3\n",
+		},
+		"anchor before a mapping tag": {
+			input: "v:\n  &x !!map : 1\n  c: 3\n",
+			want:  "? !!map\n: 1\nc: 3\n",
+		},
+		"anchor before a mapping tag with an alias before another pair": {
+			input: "v:\n  &x !!map : 1\n  c: *x\n  d: 3\n",
+			want:  "? !!map\n: 1\nc: null\nd: 3\n",
+		},
+		"mapping tag in an alias": {
+			input: "x: &x\n  !!map : 1\nv:\n  a: *x\n  c: 3\n",
+			want:  "a:\n  ? !!map\n  : 1\nc: 3\n",
+		},
+		"mapping tag under a %TAG handle of the core schema": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\nv:\n  !e!map : 1\n  c: 3\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n? !!map\n: 1\nc: 3\n",
 		},
 		"%TAG directive of the secondary handle": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t : 1\n  c: 3\n",

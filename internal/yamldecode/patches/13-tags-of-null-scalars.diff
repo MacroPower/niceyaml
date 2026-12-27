@@ -590,9 +590,9 @@
 +			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) +
 +				f.anchorWithValue(anchor, anchor.Value.(*ast.NullNode), `""`)
 +		}
- 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
- 	}
- 	if tag, ok := f.emptySequenceTag(n); ok {
+ 		text := f.formatAnchor(anchor)
+ 		if anchor.Start.Position.Line == n.Start.Position.Line {
+ 			// niceyaml: the anchor takes the column of the tag, so the
 @@ -2873,9 +3103,15 @@
  			tag := f.origin(n.Start)
  			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]

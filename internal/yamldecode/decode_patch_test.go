@@ -13998,9 +13998,12 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 
 	// The text of a node with a collection tag before an anchor writes the
 	// anchor in the place of the tag and the tag in the place of the
-	// anchor. An anchor without a node keeps the order of the document in
-	// a block collection, without "null". In a flow collection, a mapping
-	// tag over such an anchor leaves the text, and "null" takes its place.
+	// anchor. A collection tag over an anchor without a node leaves the
+	// text in a block collection, and "null" follows the anchor. The anchor
+	// takes the column of a tag on its line. An explicit block key keeps
+	// the tag and the anchor without "null", and go-yaml refuses that text.
+	// In a flow collection, a mapping tag over an anchor without a node
+	// leaves the text too.
 	// An empty sequence before the ":" of a key keeps a blank after the
 	// tag. Any other empty sequence writes "[]" after the tag, so an
 	// implicit key without a colon reads as that sequence and not as a
@@ -14047,17 +14050,24 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 			want:  "{? &x !!seq : c}",
 		},
 		"no node before the next key": {
-			// Go-yaml refuses a collection tag before an anchor.
-			input: "v:\n  a: !!map &x\n  b: c\n",
-			want:  "a: !!map &x\nb: c",
+			input:    "v:\n  a: !!map &x\n  b: c\n",
+			want:     "a: &x null\nb: c",
+			upstream: true,
 		},
 		"no node below the tag": {
-			input: "v:\n  a: !!map\n    &x\n  b: c\n",
-			want:  "a: !!map\n  &x\nb: c",
+			input:    "v:\n  a: !!map\n    &x\n  b: c\n",
+			want:     "a:\n  &x null\nb: c",
+			upstream: true,
+		},
+		"no node on a key with blanks before the anchor": {
+			input:    "v:\n  a:\n  !!map  &x : 1\n",
+			want:     "a:\n&x null : 1",
+			upstream: true,
 		},
 		"no node at the end of the document": {
-			input: "v:\n  a: !!seq &x\n",
-			want:  "a: !!seq &x",
+			input:    "v:\n  a: !!seq &x\n",
+			want:     "a: &x null",
+			upstream: true,
 		},
 	}
 
@@ -17695,7 +17705,8 @@ func TestUnmarshalerBytesCollectionTagBeforeAnchor(t *testing.T) {
 	// a %TAG line that gives "!!" a custom prefix, it leaves out a
 	// verbatim sequence tag over an anchor without a node and writes "[]"
 	// after the anchor. An anchor without a node after such a tag in a
-	// block collection holds a null and keeps the order of the document.
+	// block collection holds a null, so the text leaves out the tag there
+	// and writes "null" after the anchor.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -17714,7 +17725,7 @@ func TestUnmarshalerBytesCollectionTagBeforeAnchor(t *testing.T) {
 		},
 		"no node before the next key with a comment": {
 			src:  "v:\n  k: !!seq &k # c\n  j: 1\n",
-			want: "k: !!seq &k # c\nj: 1",
+			want: "k: &k null # c\nj: 1",
 		},
 	}
 
@@ -19038,16 +19049,17 @@ func TestUnmarshalerBytesAnchoredKeyBeforeBlockScalar(t *testing.T) {
 	}
 }
 
-func TestUnmarshalerBytesCustomTagKeyWithoutContent(t *testing.T) {
+func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 	t.Parallel()
 
-	// An implicit block key without content can hold a custom tag with the
-	// colon after it on its line. The text that an unmarshaler gets writes a
-	// "?" before such a tag. Go-yaml refuses the key without the "?". The
+	// An implicit block key without content can hold a tag other than a
+	// secondary scalar tag, such as "!t" or "!!map", with the colon after
+	// it on its line. The text that an unmarshaler gets writes a "?"
+	// before such a tag. Go-yaml refuses the key without the "?". The
 	// lines of the value keep their columns. The text leaves out an anchor
-	// before such a tag and writes each alias of the anchor as "null". Under
-	// a "%TAG !!" line with a custom prefix, the key takes "null" in place of
-	// the tag and no "?".
+	// before such a tag and writes each alias of the anchor as "null".
+	// Under a "%TAG !!" line with a custom prefix, the key takes "null" in
+	// place of the tag and no "?".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -19071,6 +19083,22 @@ func TestUnmarshalerBytesCustomTagKeyWithoutContent(t *testing.T) {
 		"anchor before the tag": {
 			src:  "&x !t : 1\nc: *x\n",
 			want: "? !t\n: 1\nc: null",
+		},
+		"mapping tag": {
+			src:  "!!map : 1\nc: 3\n",
+			want: "? !!map\n: 1\nc: 3",
+		},
+		"sequence tag in a sequence entry": {
+			src:  "- !!seq : 1\n  c: 3\n",
+			want: "- ? !!seq\n  : 1\n  c: 3",
+		},
+		"unknown secondary tag": {
+			src:  "!!foo : 1\n",
+			want: "? !!foo\n: 1",
+		},
+		"anchor before a mapping tag": {
+			src:  "&x !!map : 1\nc: *x\n",
+			want: "? !!map\n: 1\nc: null",
 		},
 		"secondary tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\n!t : 1\nc: 3\n",
