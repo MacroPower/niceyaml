@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -3261,6 +3262,49 @@ func TestMarshal_anchorAtSharedAddress(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, value, decoded)
 	assert.Same(t, (*outer)(decoded.I), decoded.A)
+}
+
+// freshPointer is a number whose marshaler returns a struct with an anchored
+// pointer that it creates. The marshaler first collects the pointers that
+// earlier calls created, so a new pointer can take the address of one.
+type freshPointer int
+
+// freshPointerFields is the struct that a freshPointer encodes as.
+type freshPointerFields struct {
+	P *freshPointerTarget `yaml:"p,anchor=x"`
+}
+
+// freshPointerTarget is the value that the pointer of a freshPointerFields
+// refers to.
+type freshPointerTarget struct {
+	W int    `yaml:"w"`
+	S string `yaml:"s"`
+}
+
+func (p freshPointer) MarshalYAML() (any, error) {
+	runtime.GC()
+
+	return freshPointerFields{P: &freshPointerTarget{W: int(p)}}, nil
+}
+
+func TestMarshal_anchorOnFreshPointer(t *testing.T) {
+	t.Parallel()
+
+	items := make([]freshPointer, 50)
+	want := make([]freshPointerFields, len(items))
+
+	for i := range items {
+		items[i] = freshPointer(i)
+		want[i].P = &freshPointerTarget{W: i}
+	}
+
+	got, err := encoder.Marshal(t.Context(), items)
+	require.NoError(t, err)
+	assert.NotContains(t, string(got), "*x")
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[[]freshPointerFields](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, decoded)
 }
 
 func TestMarshal_aliasKeyAST(t *testing.T) {

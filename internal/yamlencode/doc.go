@@ -31,10 +31,12 @@
 // inside the mapping holds encodes in full after the mapping. A pointer
 // encodes as an alias only when an anchor holds a pointer to a value of the
 // same type, so a pointer to the first field of an anchored struct encodes
-// in full. The diffs also make the encoder refuse a value that needs two
-// anchors, such as a marshaler's "&a 1" in a field with the anchor option.
-// The tests of this package hold a case for each difference from go-yaml's
-// encoder.
+// in full. The encoder keeps each anchored value alive. So a pointer that a
+// marshaler creates never encodes as an alias of a value that the garbage
+// collector freed at the same address. The diffs also make the encoder
+// refuse a value that needs two anchors, such as a marshaler's "&a 1" in a
+// field with the anchor option. The tests of this package hold a case for
+// each difference from go-yaml's encoder.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal,

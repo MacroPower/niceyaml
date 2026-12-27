@@ -3,7 +3,9 @@ package yamlencode_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -1014,6 +1016,73 @@ func TestEncoderAnchorAtSharedAddress(t *testing.T) {
 			gotUp, err := up.MarshalWithOptions(tc.value, tc.upstream...)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
+}
+
+// freshValue is the value that a freshMarshaler points to. The string field
+// makes the garbage collector free each value on its own.
+type freshValue struct {
+	W int    `yaml:"w"`
+	S string `yaml:"s"`
+}
+
+// freshMarshaler is a marshaler that returns what its function returns. It
+// first collects the values that earlier marshalers created, so a value that
+// the function creates can take the address of a collected one.
+type freshMarshaler func() any
+
+func (m freshMarshaler) MarshalYAML() (any, error) {
+	runtime.GC()
+
+	return m(), nil
+}
+
+// TestEncoderAnchorOnFreshPointer checks that the copy encodes each pointer
+// that a marshaler creates in full. Go-yaml's encoder does not keep an
+// anchored value alive, so it can write a later pointer as an alias of a
+// value that the garbage collector freed.
+func TestEncoderAnchorOnFreshPointer(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		marshal func(n int) any
+		entry   string
+		opts    []yaml.EncodeOption
+	}{
+		"named anchor": {
+			marshal: func(n int) any {
+				return struct {
+					P *freshValue `yaml:"p,anchor=x"`
+				}{P: &freshValue{W: n}}
+			},
+			entry: "- p: &x\n    w: %d\n    s: \"\"\n",
+		},
+		"smart anchor": {
+			marshal: func(n int) any {
+				return map[string]*freshValue{"p": {W: n}}
+			},
+			entry: "- p:\n    w: %d\n    s: \"\"\n",
+			opts:  []yaml.EncodeOption{yaml.WithSmartAnchor()},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want strings.Builder
+
+			items := make([]freshMarshaler, 50)
+			for i := range items {
+				items[i] = func() any { return tc.marshal(i) }
+
+				fmt.Fprintf(&want, tc.entry, i)
+			}
+
+			got, err := yaml.MarshalWithOptions(items, tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, want.String(), string(got))
 		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/goccy/go-yaml/ast"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
@@ -54,10 +55,12 @@ type Encoder struct {
 
 // anchorRef identifies the value that an anchor or an alias stands for. A
 // struct and its first field share one address, as an array and its first
-// element do, so the type of the reference tells them apart.
+// element do, so the type of the reference tells them apart. The pointer
+// keeps the value alive, so no value that a marshaler creates later in the
+// encode gets its address.
 type anchorRef struct {
 	typ reflect.Type
-	ptr uintptr
+	ptr unsafe.Pointer
 }
 
 // newAnchorRef returns the anchorRef of v, a pointer, a slice, or a map. A
@@ -68,7 +71,7 @@ func newAnchorRef(v reflect.Value) anchorRef {
 	if typ.Kind() == reflect.Ptr {
 		typ = reflect.PointerTo(typ.Elem())
 	}
-	return anchorRef{typ: typ, ptr: v.Pointer()}
+	return anchorRef{typ: typ, ptr: v.UnsafePointer()}
 }
 
 // NewEncoder returns a new encoder that writes to w.
@@ -1229,7 +1232,7 @@ func (e *Encoder) setSmartAnchor(ref anchorRef, name string) {
 }
 
 func (e *Encoder) setAnchor(ref anchorRef, name string) {
-	if ref.ptr == 0 {
+	if ref.ptr == nil {
 		return
 	}
 	if name == "" {
