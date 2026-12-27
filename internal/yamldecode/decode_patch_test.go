@@ -1802,7 +1802,7 @@ func TestUnmarshalAnchorOnItsOwnAlias(t *testing.T) {
 			// null, as a pointer under a key does.
 			src:    "&x !!str *x\n",
 			target: func() any { return new(*bytesValue) },
-			want:   &bytesValue{s: "!!str null"},
+			want:   &bytesValue{s: "!!str \"\""},
 		},
 		"tagged any": {
 			src:    tagged,
@@ -20305,6 +20305,18 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 			src:  "v: &x\n  p: &y !t # m\n    *x\n  k: *y # e\n  z: 1\n",
 			want: "p: &y # m\n  null\nk: # m\n    null # e\nz: 1",
 		},
+		"alias under a secondary tag of a directive inside its own anchor": {
+			src:  "%TAG !! tag:x,2000:\n---\nv: &x\n  k: !!u *x # e\n  m: 1\n",
+			want: "%TAG !! tag:x,2000:\n---\nk: \"\" # e\nm: 1",
+		},
+		"alias under a secondary tag inside an anchor that an alias writes in flow style": {
+			src:  "%TAG !! tag:x,2000:\n---\na: &x\n  k: !!u # m\n    *x\n  z: 1\nv: [*x]\n",
+			want: "%TAG !! tag:x,2000:\n---\n[{k: # m\n    \"\", z: 1}]",
+		},
+		"alias of an alias under a secondary tag inside the anchor around both": {
+			src:  "%TAG !! tag:x,2000:\n---\nv: &x\n  p: &y !t *x # m\n  k: !!int *y # e\n  z: 1\n",
+			want: "%TAG !! tag:x,2000:\n---\np: &y null # m\nk: !!int \"\" # e\nz: 1",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -22075,7 +22087,8 @@ func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
 
 	// An alias inside its own anchor leads back to itself, and so do two
 	// anchors that hold an alias of each other. The formatter follows each
-	// alias of a loop one time, and the text ends with a null for the loop.
+	// alias of a loop one time. The decoder reads the loop as a null, which
+	// is an empty string under such a tag.
 	const directive = "%TAG !! tag:x,2000:\n---\n"
 
 	tcs := map[string]struct {
@@ -22084,11 +22097,11 @@ func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
 	}{
 		"alias of its own anchor": {
 			src:    directive + "v: &x !!u *x\n",
-			suffix: directive + "!<tag:x,2000:u> null",
+			suffix: directive + "\"\"",
 		},
 		"loop of two anchors": {
 			src:    directive + "a: &x [1]\nb: &y !!u *x\nc: &x !!u *y\nv: !!u *x\n",
-			suffix: "!<tag:x,2000:u> null",
+			suffix: directive + "\"\"",
 		},
 	}
 

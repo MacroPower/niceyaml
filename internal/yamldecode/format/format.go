@@ -6288,7 +6288,9 @@ func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.Anc
 // reference document, and then the text does not declare the handle.
 // Go-yaml and the decoder refuse a text with two tags on the collection,
 // such as "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
-// "!!w [1]".
+// "!!w [1]". The decoder reads an alias inside the content of its own
+// anchor as a null and not as the collection, so liftsAliasTag reports the
+// tag of such an alias.
 //
 // Under a merge key, the decoder reads the entries of an alias of a
 // collection under any tag, also under a core scalar tag such as "!!str".
@@ -6321,13 +6323,14 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	if !ok || f.anchorNodeMap == nil {
 		return false
 	}
-	if (f.underMerge || customStringTag(n)) && f.aliasOfCollection(alias) {
-		return true
-	}
 	if throughTag(n) {
 		return true
 	}
 	end := f.aliasScalar(alias)
+	_, null := end.node.(*ast.NullNode)
+	if (f.underMerge || customStringTag(n) && !null) && f.aliasOfCollection(alias) {
+		return true
+	}
 	if !end.ok {
 		return false
 	}
@@ -6454,6 +6457,10 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". A written null under
 // an anchor tag that textTag reports is the exception under the tag of
 // binary data. The decoder reads it by its text, as liftedScalar describes.
+//
+// The decoder reads an alias inside the content of its own anchor as a
+// null, so the rules for a null hold for such an alias too. So the text of
+// v in "v: &v {k: !!str *v}" is "{k: !!str \"\"}".
 func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
@@ -6473,8 +6480,8 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	default:
 		return false
 	}
-	if null, ok := end.node.(*ast.NullNode); ok {
-		return text != "" && null.Token != alias.Start
+	if _, ok := end.node.(*ast.NullNode); ok {
+		return text != ""
 	}
 	return end.tagged || text != "" ||
 		f.secondaryHandle && alias.Start.Position.Line > n.Start.Position.Line
@@ -6487,9 +6494,13 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 // follows an alias under a tag that emptyNullTag reports too, and
 // overString then gives the result. It also follows an alias under the core
 // tag of nulls, and overNull then gives the result. The field ok of the
-// result is false at an anchor that the formatter does not hold or is
-// writing out, at an alias that it followed already, and at an alias under
-// any other tag.
+// result is false at an anchor that the formatter does not hold and at an
+// alias under any other tag.
+//
+// At an anchor that the formatter is writing out, and at an alias that
+// aliasScalar followed already, the decoder reads a null. The node of the
+// result is then a null that holds the token of the alias, as
+// [FormatNodeWithResolvedAlias] describes such a null.
 //
 // The formatter calls aliasScalar at each level of a chain of aliases, so
 // aliasScalar keeps its result in ends under the key of each anchor that it
@@ -6516,7 +6527,11 @@ func (f *Formatter) aliasScalar(alias *ast.AliasNode) scalarEnd {
 		}
 		node := f.anchorNodeMap[key]
 		end = scalarEnd{at: key, open: f.expanding[key]}
-		if node == nil || end.open || seen[key] {
+		if node == nil {
+			break
+		}
+		if end.open || seen[key] {
+			end.node, end.ok = ast.Null(alias.Start), true
 			break
 		}
 		seen[key] = true
@@ -8572,13 +8587,18 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 		}
 		anchorName := f.aliasKey(n)
 		node := f.anchorNodeMap[anchorName]
-		if null, ok := node.(*ast.NullNode); ok && null.Token == n.Start {
+		null, ok := node.(*ast.NullNode)
+		if ok && null.Token == n.Start || node != nil && f.expanding[anchorName] {
+			text := "null"
+			if aliasTag != nil {
+				// niceyaml: the alias writes its tag with the scalar that
+				// the decoder reads for the null under it, as
+				// liftsAliasTag describes.
+				quoted, _ := liftedScalar(aliasTag, f.aliasScalar(n))
+				text = f.aliasTagText(aliasTag, quoted)
+			}
 			org := f.origin(n.Start)
-			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + comment + brk
-		}
-		if node != nil && f.expanding[anchorName] {
-			org := f.origin(n.Start)
-			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + comment + brk
+			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + text + comment + brk
 		}
 		if node != nil && f.budget != nil && f.budget.Spent() {
 			return ""

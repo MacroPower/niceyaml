@@ -306,8 +306,8 @@
  		// niceyaml: the decoder reads the alias under such a tag as the
  		// alias alone, as aliasThroughTag describes. So the formatter
 @@ -5397,6 +5598,14 @@
- // such as "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
- // "!!w [1]".
+ // anchor as a null and not as the collection, so liftsAliasTag reports the
+ // tag of such an alias.
  //
 +// Under a merge key, the decoder reads the entries of an alias of a
 +// collection under any tag, also under a core scalar tag such as "!!str".
@@ -320,15 +320,15 @@
  // The text also leaves out that tag before an alias of a scalar under a
  // binary tag, which the decoder reads as bytes and not as a string. So
  // under "%TAG !! tag:x,2000:", "c: !!u *x" gives
-@@ -5420,7 +5629,7 @@
- 	if !ok || f.anchorNodeMap == nil {
- 		return false
+@@ -5427,7 +5636,7 @@
  	}
--	if customStringTag(n) && f.aliasOfCollection(alias) {
-+	if (f.underMerge || customStringTag(n)) && f.aliasOfCollection(alias) {
+ 	end := f.aliasScalar(alias)
+ 	_, null := end.node.(*ast.NullNode)
+-	if customStringTag(n) && !null && f.aliasOfCollection(alias) {
++	if (f.underMerge || customStringTag(n) && !null) && f.aliasOfCollection(alias) {
  		return true
  	}
- 	if throughTag(n) {
+ 	if !end.ok {
 @@ -7528,7 +7716,9 @@
  // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
  // does, except that an anchor of the key comes before its tag. The parser

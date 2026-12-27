@@ -59082,8 +59082,10 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// an empty string after it, and a null tag gets a null. Under a merge
 	// key, the decoder reads the entries of an alias of a collection under
 	// any tag. So the text of the value of a merge key leaves out each tag
-	// before such an alias, also a secondary scalar tag. The text keeps
-	// both tags where no scalar after the tag reads as the alias, and
+	// before such an alias, also a secondary scalar tag. The decoder reads
+	// an alias inside the content of its own anchor as a null, so the text
+	// holds the scalar of a null for such an alias. The text keeps both
+	// tags where no scalar after the tag reads as the alias, and
 	// niceyaml's decoder refuses it, where niceRefuses is set.
 	tcs := map[string]struct {
 		goYAMLReads any
@@ -59689,6 +59691,66 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			input: "%TAG !! tag:a,2000:\n---\na: &x !!u {k: 1}\nv:\n  <<: !<tag:yaml.org,2002:str> *x\n",
 			want:  "%TAG !! tag:a,2000:\n---\n<<: {k: 1}",
 		},
+		"string tag before an alias inside its own anchor": {
+			input: "v: &v {k: !!str *v}\n",
+			want:  "{k: !!str \"\"}\n",
+		},
+		"verbatim string tag before an alias inside its own anchor": {
+			input: "v: &v\n  k: !<tag:yaml.org,2002:str> *v\n  j: 1\n",
+			want:  "k: \"\"\nj: 1\n",
+		},
+		"string tag before an alias inside its own anchor of a sequence": {
+			input: "v: &v\n  - !!str *v\n  - 1\n",
+			want:  "- !!str \"\"\n- 1\n",
+		},
+		"string tag with a line comment above an alias inside its own anchor": {
+			input: "v: &v\n  k: !!str # c\n    *v\n  j: 1\n",
+			want:  "k: # c\n  !!str \"\"\nj: 1\n",
+		},
+		"string tag on an implicit key before an alias inside its own anchor": {
+			input: "v: &v\n  !!str *v : 1\n  j: 1\n",
+			want:  "!!str \"\" : 1\nj: 1\n",
+		},
+		"string tag before an alias inside an outer anchor": {
+			input: "a: &a {b: &b {k: !!str *a, j: !!str *b}}\nv: *b\n",
+			want:  "{k: !!str \"\", j: !!str \"\"}",
+		},
+		"null tag before an alias inside its own anchor": {
+			input: "v: &v {k: !!null *v}\n",
+			want:  "{k: !!null null}\n",
+		},
+		"binary tag before an alias inside its own anchor": {
+			input: "v: &v {k: !!binary *v}\n",
+			want:  "{k: !!binary \"\"}\n",
+		},
+		"local tag before an alias inside its own anchor": {
+			input: "v: &v {k: !t *v}\n",
+			want:  "{k: null}\n",
+		},
+		"string tag before an alias of an alias inside its own anchor": {
+			input: "v: &v\n  k: &w !t *v\n  j: !!str *w\n",
+			want:  "k: &w null\nj: !!str \"\"",
+		},
+		"null tag before an alias of an alias under the string tag inside its own anchor": {
+			input: "v: &v\n  k: &w !!str *v\n  j: !!null *w\n",
+			want:  "k: &w !!str \"\"\nj: !!null null",
+		},
+		"secondary tag of a directive before an alias inside its own anchor": {
+			input: "%TAG !! tag:x,2000:\n---\nv: &v {k: !!u *v}\n",
+			want:  "%TAG !! tag:x,2000:\n---\n{k: \"\"}\n",
+		},
+		"secondary scalar tag of a directive before an alias inside its own anchor": {
+			input: "%TAG !! tag:x,2000:\n---\nv: &v\n  k: !!int *v\n  j: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\nk: !!int \"\"\nj: 1\n",
+		},
+		"null tag before an alias inside its own anchor under a secondary tag directive": {
+			input: "%TAG !! tag:x,2000:\n---\nv: &v {k: !<tag:yaml.org,2002:null> *v}\n",
+			want:  "%TAG !! tag:x,2000:\n---\n{k: null}\n",
+		},
+		"secondary tag of a directive before an alias of an alias inside its own anchor": {
+			input: "%TAG !! tag:x,2000:\n---\nv: &v\n  k: &w !!u *v\n  j: !!u *w\n",
+			want:  "%TAG !! tag:x,2000:\n---\nk: &w \"\"\nj: \"\"",
+		},
 	}
 
 	type wrapper struct {
@@ -59729,6 +59791,33 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			assert.Equal(t, all["v"], again)
 		})
 	}
+}
+
+func TestDocument_Decode_TextOfTaggedAliasInsideReferenceAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The anchor of the reference document holds aliases of itself under
+	// "!!" tags of a "%TAG !!" directive with a custom prefix. The decoder
+	// reads each of them as an empty string. The alias limit refuses such a
+	// loop, so the Source turns the limit off.
+	ref := yamltest.References("%TAG !! tag:x,2000:\n---\nx: &x {k: !!u *x, j: !!int *x}\n")
+	doc := yamltest.FirstDocument(t, "v: *x\n", ref, niceyaml.WithAliasLimit(false))
+
+	all, err := doc.Decode[map[string]any](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"v": map[string]any{"k": "", "j": ""}}, all)
+
+	got, err := doc.Decode[map[string]rawText](t.Context())
+	require.NoError(t, err)
+
+	text, err := yamltest.FirstDocument(t, got["v"].text).Decode[any](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, all["v"], text)
+
+	var reread any
+
+	require.NoError(t, yaml.Unmarshal([]byte(got["v"].text), &reread))
+	assert.Equal(t, all["v"], reread)
 }
 
 func TestDocument_Decode_TextTypeOfChainedStringTags(t *testing.T) {
