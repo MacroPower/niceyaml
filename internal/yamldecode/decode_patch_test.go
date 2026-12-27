@@ -15766,6 +15766,162 @@ func TestUnmarshalAnchorOnItsOwnAliasStart(t *testing.T) {
 	}
 }
 
+func TestUnmarshalAliasOfAnchorOnItsOwnAlias(t *testing.T) {
+	t.Parallel()
+
+	// The anchor x holds an alias of itself, so it reads as null. A later
+	// alias of x reads the null too. It leaves a value that is not a
+	// pointer or an interface at its start, and it sets a pointer to nil.
+	// It takes neither the start of the field that holds the anchor nor
+	// the value of an earlier anchor of the same name.
+	const (
+		local   = "a: &x !t *x\nb: *x\n"
+		null    = "a: &x !!null *x\nb: *x\n"
+		str     = "a: &x !!str *x\nb: *x\n"
+		chain   = "a: &x !t *x\nb: &y !t *x\nc: *y\n"
+		earlier = "a: &x 1\nb: &x !t *x\nc: *x\n"
+	)
+
+	type (
+		pair    struct{ K, J int }
+		ints    struct{ A, B int }
+		strs    struct{ A, B string }
+		structs struct{ A, B pair }
+		slices  struct{ A, B []int }
+		ptrs    struct{ A, B *int }
+		ints3   struct{ A, B, C int }
+		ptrs3   struct{ A, B, C *int }
+		slices3 struct{ A, B, C *[]int }
+		intAny  struct {
+			A int
+			B any
+		}
+		structAny struct {
+			A pair
+			B any
+		}
+		outerPtrs struct{ A []*int }
+		outer     struct {
+			A []int
+			B int
+		}
+	)
+
+	tcs := map[string]struct {
+		target any
+		want   any
+		src    string
+	}{
+		"local tag int": {
+			src:    local,
+			target: &ints{A: 7, B: 8},
+			want:   &ints{A: 7, B: 8},
+		},
+		"local tag string": {
+			src:    local,
+			target: &strs{A: "a", B: "b"},
+			want:   &strs{A: "a", B: "b"},
+		},
+		"local tag struct": {
+			src:    local,
+			target: &structs{A: pair{K: 1, J: 2}, B: pair{K: 3, J: 4}},
+			want:   &structs{A: pair{K: 1, J: 2}, B: pair{K: 3, J: 4}},
+		},
+		"local tag slice": {
+			src:    local,
+			target: &slices{A: []int{1}, B: []int{2}},
+			want:   &slices{A: []int{1}, B: []int{2}},
+		},
+		"local tag pointer": {
+			src:    local,
+			target: &ptrs{A: new(7), B: new(8)},
+			want:   &ptrs{},
+		},
+		"local tag any after int": {
+			src:    local,
+			target: &intAny{A: 7, B: 8},
+			want:   &intAny{A: 7},
+		},
+		"null tag int": {
+			src:    null,
+			target: &ints{A: 7, B: 8},
+			want:   &ints{A: 7, B: 8},
+		},
+		"null tag string": {
+			src:    null,
+			target: &strs{A: "a", B: "b"},
+			want:   &strs{A: "a", B: "b"},
+		},
+		"null tag struct": {
+			src:    null,
+			target: &structs{A: pair{K: 1, J: 2}, B: pair{K: 3, J: 4}},
+			want:   &structs{A: pair{K: 1, J: 2}, B: pair{K: 3, J: 4}},
+		},
+		"null tag slice": {
+			src:    null,
+			target: &slices{A: []int{1}, B: []int{2}},
+			want:   &slices{A: []int{1}, B: []int{2}},
+		},
+		"string tag struct": {
+			src:    str,
+			target: &structs{A: pair{K: 1, J: 2}, B: pair{K: 3, J: 4}},
+			want:   &structs{A: pair{K: 1, J: 2}, B: pair{K: 3, J: 4}},
+		},
+		"string tag string": {
+			src:    str,
+			target: &strs{A: "a", B: "b"},
+			want:   &strs{},
+		},
+		"string tag any after struct": {
+			src:    str,
+			target: &structAny{A: pair{K: 1, J: 2}, B: 8},
+			want:   &structAny{A: pair{K: 1, J: 2}, B: ""},
+		},
+		"alias of an anchor on an alias": {
+			src:    chain,
+			target: &ints3{A: 7, B: 8, C: 9},
+			want:   &ints3{A: 7, B: 8, C: 9},
+		},
+		"earlier anchor of the same name int": {
+			src:    earlier,
+			target: &ints3{A: 7, B: 8, C: 9},
+			want:   &ints3{A: 1, B: 8, C: 9},
+		},
+		"earlier anchor of the same name pointer": {
+			src:    earlier,
+			target: &ptrs3{A: new(7), B: new(8), C: new(9)},
+			want:   &ptrs3{A: new(1)},
+		},
+		"earlier anchor of the same name pointer to slice": {
+			src:    "a: &x [1]\nb: &x !t *x\nc: *x\n",
+			target: &slices3{A: &[]int{1}, B: &[]int{2}, C: &[]int{3}},
+			want:   &slices3{A: &[]int{1}},
+		},
+		// The anchor y holds an alias of the open anchor x, not of itself.
+		// A later alias of y takes the value that the decoder kept, and
+		// does not read the whole sequence of x.
+		"alias of an outer open anchor": {
+			src:    "a: &x [&y !t *x, 1]\nb: *y\n",
+			target: &outer{B: 8},
+			want:   &outer{A: []int{0, 1}},
+		},
+		"pointer at an alias of an outer open anchor": {
+			src:    "a: &x [&y !t *x, 1]\n",
+			target: &outerPtrs{},
+			want:   &outerPtrs{A: []*int{nil, new(1)}},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), tc.target))
+			assert.Equal(t, tc.want, tc.target)
+		})
+	}
+}
+
 func TestUnmarshalerBytesExplicitKeyWithoutColonText(t *testing.T) {
 	t.Parallel()
 

@@ -153,8 +153,9 @@ type placeStart struct {
 // keeps the value only when no alias in the read read as null because its
 // anchor was open. Such a null depends on the anchors open around the read,
 // so a read from another place can give another value. Without a resolver,
-// the decoder keeps the value of each anchor that it reads, as go-yaml
-// does.
+// keeps reports true for every anchor, as go-yaml keeps each value. The
+// decoder keeps no value for an anchor that createDecodedNewValue reads as
+// a null, whether the anchor leads to a written null or to its own alias.
 func (d *Decoder) keeps(mark int) bool {
 	return d.resolveAlias == nil || d.openNulls == mark
 }
@@ -3265,19 +3266,19 @@ func (d *Decoder) createDecodedNewValue(
 			defer func() { d.aliasDepth-- }()
 		}
 	}
-	if d.readsOpenNull(ctx, typ, node) {
-		// The node leads to an alias that reads as null, so the pointer
-		// reads the null as nil. A decode of the value under the pointer
-		// leaves that value at its start, and the pointer then points to
-		// that start. A pointer to the [ast.Node] interface points to the
-		// node instead.
-		d.openNulls++
-		return reflect.Zero(typ), nil
-	}
 	// A null sets a pointer to nil, and leaves any other value at its
-	// start. So does a node that reads as a null.
+	// start. So does a node that reads as a null, or that leads to an
+	// anchor on its own alias.
 	null := node.Type() == ast.NullType
-	if anchors, ok := d.readsNull(ctx, typ, node); ok {
+	anchors, ok := d.readsNull(ctx, typ, node)
+	if !ok && d.resolveAlias == nil && d.readsOpenAlias(ctx, typ, node) &&
+		d.readsAliasTarget(reflect.Zero(typ), node) {
+		// With a resolver, the decoder keeps no value for an anchor that
+		// read an open alias, as keeps reports, so only a decode without
+		// a resolver walks the node again here.
+		anchors, ok = d.ownAliasAnchors(node)
+	}
+	if ok {
 		null = true
 		// A later alias of each anchor reads the null from its node. It
 		// takes neither a value that the decoder kept for an earlier
@@ -3287,6 +3288,15 @@ func (d *Decoder) createDecodedNewValue(
 			d.anchorNodeMap[key] = d.anchored(anchor)
 			d.forget(key)
 		}
+	}
+	if !null && d.readsOpenNull(ctx, typ, node) {
+		// The node leads to an alias that reads as null, so the pointer
+		// reads the null as nil. A decode of the value under the pointer
+		// leaves that value at its start, and the pointer then points to
+		// that start. A pointer to the [ast.Node] interface points to the
+		// node instead.
+		d.openNulls++
+		return reflect.Zero(typ), nil
 	}
 	newValue := start
 	switch {
@@ -3312,6 +3322,39 @@ func (d *Decoder) createDecodedNewValue(
 		return n, nil
 	}
 	return d.castToAssignableValue(newValue, typ, node)
+}
+
+// ownAliasAnchors returns the anchors of node above its content, and
+// reports whether node leads, through its tags, anchors, and aliases, to an
+// alias inside an anchor on the way. Every alias of such an anchor reads as
+// null. An alias inside an anchor that only holds node does not count,
+// because a later alias of node reads that anchor from outside.
+func (d *Decoder) ownAliasAnchors(node ast.Node) ([]*ast.AnchorNode, bool) {
+	var anchors []*ast.AnchorNode
+	read := map[string]struct{}{}
+	aliased := false
+	for {
+		switch n := node.(type) {
+		case *ast.TagNode:
+			node = n.Value
+		case *ast.AnchorNode:
+			read[d.anchorKey(n)] = struct{}{}
+			if !aliased {
+				anchors = append(anchors, n)
+			}
+			node = n.Value
+		case *ast.AliasNode:
+			key := d.aliasKey(n)
+			if _, inRead := read[key]; inRead {
+				return anchors, true
+			}
+			read[key] = struct{}{}
+			aliased = true
+			node = d.anchorNodeMap[key]
+		default:
+			return nil, false
+		}
+	}
 }
 
 // readsOpenNull reports whether a read of node into a pointer of type typ
