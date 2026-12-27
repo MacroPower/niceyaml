@@ -20689,6 +20689,65 @@ func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
 	})
 }
 
+func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml counts an indentation indicator after a tag from one column
+	// to the left when no collection holds the block scalar. The text that
+	// an unmarshaler gets then starts a line at the header. Under a core
+	// tag such as "!!int", the text leaves out the indicator, and its
+	// content lines start at the same column.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"local tag": {
+			src:  "v: !t |2\n   x\n",
+			want: "!t\n|2\n   x\n",
+		},
+		"str tag": {
+			src:  "v: !!str |2\n   x\n",
+			want: "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"int tag": {
+			src:  "v: !!int |2-\n  12\n",
+			want: "!!int |-\n  12\n",
+		},
+		"binary tag over a first line right of the content": {
+			src:  "v: !!binary |2\n    aGVs\n  bG8=\n",
+			want: "!!binary |\n  aGVs\n  bG8=\n",
+		},
+		"str tag on an alias of a timestamp keeps both tags": {
+			src:  "a: &x !!timestamp |2-\n  2001-12-14\nv: !!str *x\n",
+			want: "!!str  !!timestamp |-\n  2001-12-14\n",
+		},
+		"merge tag": {
+			src:  "v: !!merge\n  |2\n   x\n",
+			want: "!!merge\n|2\n   x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.EqualValues(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesCommentLineAboveBlockScalarAtHeaderColumn(t *testing.T) {
 	t.Parallel()
 

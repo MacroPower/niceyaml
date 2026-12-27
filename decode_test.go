@@ -39752,7 +39752,7 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 		},
 		"comment that ends with the header above a header on a line of its own": {
 			input: "m:\n  - !t # |1\n    |1\n      x\n     y\n",
-			want:  "!t # |1\n  |1\n    x\n   y\n",
+			want:  "!t # |1\n|1\n    x\n   y\n",
 		},
 	}
 
@@ -39784,6 +39784,195 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 
 			require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &reread))
 			assert.Equal(t, fmt.Sprintf("%#v", entries[len(entries)-1]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml counts the indentation indicator of a block scalar at the
+	// root one column too far to the left when a tag stands before the
+	// header on its line. A type that reads text gets the header on a line
+	// of its own. Under a tag such as "!!int", it gets the header without the
+	// indicator, above content lines that start at the same column.
+	// Go-yaml reads the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"str tag": {
+			input: "v: !!str |2\n   x\n",
+			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"local tag": {
+			input: "v: !t |2\n   x\n",
+			want:  "!t\n|2\n   x\n",
+		},
+		"non-specific tag": {
+			input: "v: ! |2\n   x\n",
+			want:  "!\n|2\n   x\n",
+		},
+		"folded scalar under a secondary tag outside the core schema": {
+			input: "v: !!foo >-2\n     x\n  b: 2\n",
+			want:  "!!foo\n>-2\n     x\n  b: 2\n",
+		},
+		"empty line in the content": {
+			input: "v: !t |2\n\n   x\n  y\n",
+			want:  "!t\n|2\n\n   x\n  y\n",
+		},
+		"content that holds the header": {
+			input: "v: !t |2\n   |2\n",
+			want:  "!t\n|2\n   |2\n",
+		},
+		"line comment": {
+			input: "v: !!str |2 # c\n   x\n",
+			want:  "!<tag:yaml.org,2002:str>\n|2 # c\n   x\n",
+		},
+		"header below the tag": {
+			input: "v: !!str # |2\n  # c\n  |2\n   x\n",
+			want:  "!<tag:yaml.org,2002:str> # |2\n  # c\n|2\n   x\n",
+		},
+		"anchor before the tag": {
+			input: "v: &a !!str |2\n   x\n",
+			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"anchor after the tag": {
+			input: "v: !!str &a|2 |2\n   x\n",
+			want:  "&a|2 !<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"anchor that holds the tag": {
+			input: "v: !!str &a!!str |2\n   x\n",
+			want:  "&a!!str !<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"anchor that holds the header after a no-break space": {
+			input: "v: !t &a\u00a0|2 |2\n   x\n",
+			want:  "&a\u00a0|2 !t\n|2\n   x\n",
+		},
+		"anchor that holds a core tag after a no-break space": {
+			input: "v: !t &a\u00a0!!int |2\n   x\n",
+			want:  "&a\u00a0!!int !t\n|2\n   x\n",
+		},
+		"tag of a named handle": {
+			input: "%TAG !e! tag:example.com,2000:\n---\nv: !e!t |2\n   x\n",
+			want:  "%TAG !e! tag:example.com,2000:\n---\n!e!t\n|2\n   x\n",
+		},
+		"comment of a tag that a custom secondary handle drops": {
+			input: "%TAG !! tag:example.com,2000:\n---\nv: !!t # c\n  |2\n   x\n",
+			want:  "%TAG !! tag:example.com,2000:\n---\n# c\n|2\n   x\n",
+		},
+		"alias of a tagged scalar": {
+			input: "a: &x !t |2\n   x\nv: *x\n",
+			want:  "!t\n|2\n   x\n",
+		},
+		"tag on an alias": {
+			input: "a: &x |2\n   x\nv: !!str *x\n",
+			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"tag on an alias of a tagged alias": {
+			input: "a: &x !t |2\n   x\nb: &y !t *x\nv: !!str *y\n",
+			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+		},
+		"no tag": {
+			input: "v: |2\n   x\n",
+			want:  "|2\n   x\n",
+		},
+		"merge tag": {
+			input: "v: !!merge\n  |2\n   x\n",
+			want:  "!!merge\n|2\n   x\n",
+		},
+		"merge tag with a comment": {
+			input: "v: !!merge # c\n  >2-\n   x\n",
+			want:  "!!merge # c\n>2-\n   x\n",
+		},
+		"tag in a sequence entry": {
+			input: "v:\n  - !t |2\n     x\n",
+			want:  "- !t |2\n   x\n",
+		},
+		"tag without an indicator": {
+			input: "v: !t |\n  x\n",
+			want:  "!t |\n  x\n",
+		},
+		"int tag": {
+			input: "v: !!int |2-\n  12\n",
+			want:  "!!int |-\n  12\n",
+		},
+		"int tag with the indicator last": {
+			input: "v: !!int |-2\n  12\n",
+			want:  "!!int |-\n  12\n",
+		},
+		"bool tag": {
+			input: "v: !!bool >2- # c\n  true\n",
+			want:  "!!bool >- # c\n  true\n",
+		},
+		"binary tag": {
+			input: "v: !!binary |2\n   aGk=\n",
+			want:  "!!binary |\n   aGk=\n",
+		},
+		"int tag on an alias": {
+			input: "a: &x |2-\n  12\nv: !!int *x\n",
+			want:  "!!int  |-\n  12\n",
+		},
+		"binary tag over a first line right of the content": {
+			input: "v: !!binary |2\n    aGVs\n  bG8=\n",
+			want:  "!!binary |\n  aGVs\n  bG8=\n",
+		},
+		"binary tag over a long empty line": {
+			input: "v: !!binary |2\n    \n  aGVs\n",
+			want:  "!!binary |\n  \n  aGVs\n",
+		},
+		"binary tag over a tab in an empty line": {
+			input: "v: !!binary |2\n  \t\n   aGk=\n",
+			want:  "!!binary |\n   \n   aGk=\n",
+		},
+		"binary tag on an alias over a first line right of the content": {
+			input: "a: &x |2\n    aGVs\n  bG8=\nv: !!binary *x\n",
+			want:  "!!binary  |\n  aGVs\n  bG8=\n",
+		},
+		"null tag over a first line right of the content": {
+			input: "v: !!null |2\n    x\n  y\n",
+			want:  "!!null |\n  x\n  y\n",
+		},
+		"null tag over a first line that starts with a tab": {
+			input: "v: !!null |2\n    \tx\n  y\n",
+			want:  "!!null |\n  x\n  y\n",
+		},
+		"null tag over a long empty line": {
+			input: "v: !!null |2\n    \n  y\n",
+			want:  "!!null |\n  \n  y\n",
+		},
+		"null tag without content": {
+			input: "v: !!null |2\n",
+			want:  "!!null |2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 		})
 	}
 }

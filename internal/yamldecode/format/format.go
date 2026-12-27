@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"sort"
@@ -824,12 +825,144 @@ func (f *Formatter) format(n ast.Node) string {
 		// in another collection.
 		text = placeIndicator(text, lit, indent, column)
 	}
-	return f.trimSpacePrefix(
+	return f.placeHeader(n, f.trimSpacePrefix(
 		f.trimIndentSpace(
 			indent,
 			f.trimNewLineCharPrefix(text),
 		),
-	)
+	))
+}
+
+// placeHeader returns text, the text of n, with the header of a block
+// scalar where go-yaml counts its indentation indicator as the decoder
+// does. It changes text only when n, past its anchors, tags, and aliases,
+// is a block scalar with an indicator.
+//
+// niceyaml: go-yaml counts the indicator of a block scalar outside every
+// block collection from the first column only when the header starts
+// there. After a tag on the line of the header, go-yaml counts from one
+// column to the left. So it reads "!t |2\n   x" as "  x", and the decoder
+// reads it as " x". Both read "!t\n|2\n   x" as " x". So placeHeader starts
+// a line at the header.
+//
+// Go-yaml refuses a line break after a core scalar tag, such as "!!str",
+// but not after the verbatim form of the tag. It reads a scalar under each
+// verbatim tag as a string. So placeHeader writes "!!str" in its verbatim
+// form. Go-yaml takes the line break after "!!merge", and both readers read
+// a scalar under that tag as a string, so "!!merge" keeps its form.
+//
+// Under any other core tag, such as "!!int", the blanks at the start of a
+// content line have no meaning. So the header keeps its line and loses the
+// indicator, as in "!!int |-\n  12" for "!!int |2-\n  12". A scanner then
+// finds the indent from the lines of the content, so trimToLeast first
+// moves each of them to the same column.
+func (f *Formatter) placeHeader(n ast.Node, text string) string {
+	lit, ok := f.writtenIndicator(n)
+	if !ok {
+		return text
+	}
+	header := lit.Start.Value
+	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	i := slices.IndexFunc(lines, func(line string) bool { return headerIndex(line, header) >= 0 })
+	if i < 0 {
+		return text
+	}
+	at := headerIndex(lines[i], header)
+	props, rest := strings.TrimRight(lines[i][:at], " \t"), lines[i][at:]
+	head := append(slices.Clone(lines[:i]), props)
+	switch j, col, tag := scalarTag(head); tag {
+	case "", string(token.MergeTag):
+	case string(token.StringTag):
+		head[j] = head[j][:col] + yamlscan.VerbatimTag("tag:yaml.org,2002:str") + head[j][col+len(tag):]
+	default:
+		if trimToLeast(lines[i+1 : min(i+1+contentLines(lit), len(lines))]) {
+			// The header loses its indicator, as in "|-" for "|2-".
+			lines[i] = lines[i][:at] + header[:1] + strings.Trim(header[1:], "123456789") + rest[len(header):]
+		}
+		return strings.Join(lines, "\n")
+	}
+	if props == "" {
+		head = head[:i]
+	}
+	lines[i] = rest
+	return strings.Join(append(head, lines[i:]...), "\n")
+}
+
+// writtenIndicator returns the block scalar with an indentation indicator
+// that the formatter writes for n, past the anchors, the tags, and the
+// aliases of n. It returns false when n holds any other node.
+func (f *Formatter) writtenIndicator(n ast.Node) (*ast.LiteralNode, bool) {
+	seen := map[string]bool{}
+	for {
+		alias, ok := nodeUnderProps(n).(*ast.AliasNode)
+		if !ok {
+			lit, _, ok := indicatorOf(n)
+			return lit, ok
+		}
+		if f.anchorNodeMap == nil {
+			return nil, false
+		}
+		key := f.aliasKey(alias)
+		if seen[key] {
+			return nil, false
+		}
+		seen[key] = true
+		n = f.anchorNodeMap[key]
+	}
+}
+
+// scalarTag returns the first "!!" tag in lines that go-yaml reserves, such
+// as "!!int", with the index of its line and its byte index in that line.
+// It returns "!!str" only when lines hold no other such tag, because the
+// text of a "!!str" alias of a "!!timestamp" scalar keeps both tags. The
+// lines hold the props and the comments above a block scalar. It returns
+// "" when lines hold no such tag.
+func scalarTag(lines []string) (int, int, string) {
+	at, col, tag := 0, 0, ""
+	for i, line := range lines {
+		for j, word := range propWords(line) {
+			_, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(word)]
+			if ok && (tag == "" || tag == string(token.StringTag)) {
+				at, col, tag = i, j, word
+			}
+		}
+	}
+	return at, col, tag
+}
+
+// propWords returns an iterator over the words of line before any comment,
+// each with its byte index in line. Only spaces and tabs separate words,
+// because an anchor name can hold any other blank, such as U+00A0.
+func propWords(line string) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		at := 0
+		for _, word := range strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' }) {
+			if strings.HasPrefix(word, "#") {
+				return
+			}
+			at += strings.Index(line[at:], word)
+			if !yield(at, word) {
+				return
+			}
+			at += len(word)
+		}
+	}
+}
+
+// trimToLeast replaces the blanks at the start of each line in lines with
+// spaces. It writes as many spaces as leastIndent returns for lines, but
+// not more than the blanks that it replaces. It reports false, and changes
+// nothing, when no line holds more than blanks.
+func trimToLeast(lines []string) bool {
+	least, ok := leastIndent(lines)
+	if !ok {
+		return false
+	}
+	for i, line := range lines {
+		rest := strings.TrimLeft(line, " \t")
+		lines[i] = strings.Repeat(" ", min(least, len(line)-len(rest))) + rest
+	}
+	return true
 }
 
 // tagAboveColonIndent reports whether n, under any anchor, is a tag of a
@@ -1092,19 +1225,22 @@ func placeIndicator(text string, lit *ast.LiteralNode, block, column int) string
 	return text
 }
 
-// holdsHeader reports whether line holds header, the header of a block
-// scalar, as a word of its own before any comment. An anchor that ends
-// with the text of the header, as in "&a|1", does not hold it.
+// holdsHeader reports whether line holds header, as headerIndex finds it.
 func holdsHeader(line, header string) bool {
-	for _, word := range strings.Fields(line) {
-		if strings.HasPrefix(word, "#") {
-			return false
-		}
+	return headerIndex(line, header) >= 0
+}
+
+// headerIndex returns the index in line of header, the header of a block
+// scalar, as a word of its own before any comment. It returns -1 when line
+// does not hold it. An anchor that ends with the text of the header, as in
+// "&a|1", does not hold it.
+func headerIndex(line, header string) int {
+	for at, word := range propWords(line) {
 		if word == header {
-			return true
+			return at
 		}
 	}
-	return false
+	return -1
 }
 
 // aliasLayout holds the lines of the text of an anchor that an alias
