@@ -41,9 +41,10 @@ import (
 // [ErrorTree.DocumentSpan] instead. [Problems] yields the nodes that such
 // a report lists, one per problem, and [ErrorTree.All] yields every node
 // of the tree. [ErrorTree.MarshalJSON] encodes a node as a JSON object of
-// the message, the context, the name, the file path, and the text of the
-// path. The object holds [ErrorTree.Range] in place of the position. A
-// report in JSON writes each node as it is.
+// the message, the context, the name, the file path, the document, and the
+// text of the path. The document holds [ErrorTree.DocumentIndex] and
+// [ErrorTree.DocumentSpan]. The object holds [ErrorTree.Range] in place of
+// the position. A report in JSON writes each node as it is.
 //
 // Each node with Detail set explains its parent, and a renderer that draws
 // details apart from problems reads that field. [ErrorTree.IsInvalid]
@@ -1166,15 +1167,23 @@ func (t ErrorTree) DocumentSpan() (position.Span, bool) {
 // errorTreeJSON holds the fields that [ErrorTree.MarshalJSON] writes for
 // one node.
 type errorTreeJSON struct {
-	Message  string          `json:"message"`
-	Context  string          `json:"context,omitempty"`
-	Name     string          `json:"name,omitempty"`
-	FilePath string          `json:"filePath,omitempty"`
-	Path     string          `json:"path,omitempty"`
-	Range    *position.Range `json:"range,omitempty"`
-	Children []ErrorTree     `json:"children,omitempty"`
-	Warning  bool            `json:"warning,omitempty"`
-	Detail   bool            `json:"detail,omitempty"`
+	Message  string             `json:"message"`
+	Context  string             `json:"context,omitempty"`
+	Name     string             `json:"name,omitempty"`
+	FilePath string             `json:"filePath,omitempty"`
+	Document *errorDocumentJSON `json:"document,omitempty"`
+	Path     string             `json:"path,omitempty"`
+	Range    *position.Range    `json:"range,omitempty"`
+	Children []ErrorTree        `json:"children,omitempty"`
+	Warning  bool               `json:"warning,omitempty"`
+	Detail   bool               `json:"detail,omitempty"`
+}
+
+// errorDocumentJSON holds the fields that [ErrorTree.MarshalJSON] writes
+// for the document of a node.
+type errorDocumentJSON struct {
+	Span  *position.Span `json:"span,omitempty"`
+	Index int            `json:"index"`
 }
 
 // MarshalJSON implements [json.Marshaler]. It writes the node as an object
@@ -1186,6 +1195,11 @@ type errorTreeJSON struct {
 //   - "name" and "filePath" hold [ErrorTree.Name] and [ErrorTree.FilePath]
 //     and are each left out when empty, as for a node that is not bound to
 //     a source or a source without a file path.
+//   - "document" holds the document of the node as an object. Its "index"
+//     holds [ErrorTree.DocumentIndex], and its "span" holds
+//     [ErrorTree.DocumentSpan]. The span is left out for a node bound in a
+//     Source with positions off. The document is left out when the node is
+//     not bound to a document.
 //   - "path" holds the text of [ErrorTree.Path] and is left out when the
 //     node does not name a path.
 //   - "range" holds [ErrorTree.Range] and is left out when the location of
@@ -1203,6 +1217,12 @@ type errorTreeJSON struct {
 // [AtPosition], the range starts where the content of the token starts. It
 // can begin before the position that Position returns and the Row shows,
 // so a report that needs that exact position reads Position.
+//
+// The document counts from 0 too. A problem that the Row places at "4:
+// document 2" writes the index 1 and a span that starts at 3. The span is
+// half-open, like every [position.Span]. A problem bound to a whole
+// document does not have a range, so a reader takes the line of that
+// problem from the span.
 //
 // A program that writes each problem of an error as a line of JSON encodes
 // the nodes that [Problems] yields:
@@ -1225,6 +1245,14 @@ func (t ErrorTree) MarshalJSON() ([]byte, error) {
 		Name:     t.Name(),
 		FilePath: t.FilePath(),
 		Children: t.Children,
+	}
+
+	if index, ok := t.DocumentIndex(); ok {
+		out.Document = &errorDocumentJSON{Index: index}
+
+		if span, ok := t.DocumentSpan(); ok {
+			out.Document.Span = &span
+		}
 	}
 
 	if path, ok := t.Path(); ok {

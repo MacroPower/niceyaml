@@ -9,7 +9,7 @@ Set CursorBlink false
 Set Columns 110
 
 # Rows holds the command, each row of its output, and the prompt after it.
-Set Rows 106
+Set Rows 110
 
 Type "go run ./examples/errors/reports" Sleep 500ms Enter
 Wait

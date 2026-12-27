@@ -4294,6 +4294,9 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 	fileSource, err := niceyaml.NewSourceFromFS(fsys, "config/f.yaml", niceyaml.WithName("f.yaml"))
 	require.NoError(t, err)
 
+	twoDocs := stringtest.LinesLF("a: 1", "---", "b: 2")
+	two := niceyaml.NewSourceFromString(twoDocs, niceyaml.WithName("two.yaml"))
+
 	badA := niceyaml.NewError("bad a", niceyaml.AtPath(paths.Doc().Child("a")))
 	badB := niceyaml.NewError("bad b", niceyaml.AtPath(paths.Doc().Child("b")),
 		niceyaml.WithDetails(niceyaml.NewError("see a", niceyaml.AtPath(paths.Doc().Child("a")))))
@@ -4310,6 +4313,7 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 				"context": "check",
 				"name": "f.yaml",
 				"filePath": "config/f.yaml",
+				"document": {"index": 0, "span": {"start": 0, "end": 2}},
 				"path": "$.a",
 				"range": {"start": {"line": 0, "col": 3}, "end": {"line": 0, "col": 4}}
 			}`,
@@ -4319,11 +4323,13 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 			want: `{
 				"message": "bad b",
 				"name": "f.yaml",
+				"document": {"index": 0, "span": {"start": 0, "end": 2}},
 				"path": "$.b",
 				"range": {"start": {"line": 1, "col": 3}, "end": {"line": 1, "col": 4}},
 				"children": [{
 					"message": "see a",
 					"name": "f.yaml",
+					"document": {"index": 0, "span": {"start": 0, "end": 2}},
 					"path": "$.a",
 					"range": {"start": {"line": 0, "col": 3}, "end": {"line": 0, "col": 4}},
 					"detail": true
@@ -4336,6 +4342,7 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 			want: `{
 				"message": "old a",
 				"name": "f.yaml",
+				"document": {"index": 0, "span": {"start": 0, "end": 2}},
 				"path": "$.a",
 				"range": {"start": {"line": 0, "col": 3}, "end": {"line": 0, "col": 4}},
 				"warning": true
@@ -4346,14 +4353,21 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 			want: `{
 				"message": "2 problems",
 				"name": "f.yaml",
+				"document": {"index": 0, "span": {"start": 0, "end": 2}},
 				"children": [
 					{
 						"message": "bad a",
 						"name": "f.yaml",
+						"document": {"index": 0, "span": {"start": 0, "end": 2}},
 						"path": "$.a",
 						"range": {"start": {"line": 0, "col": 3}, "end": {"line": 0, "col": 4}}
 					},
-					{"message": "gone", "name": "f.yaml", "path": "$.x[*]"}
+					{
+						"message": "gone",
+						"name": "f.yaml",
+						"document": {"index": 0, "span": {"start": 0, "end": 2}},
+						"path": "$.x[*]"
+					}
 				]
 			}`,
 		},
@@ -4364,8 +4378,38 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 			want: `{
 				"message": "bad",
 				"name": "m.yaml",
+				"document": {"index": 0, "span": {"start": 0, "end": 1}},
 				"range": {"start": {"line": 0, "col": 5}, "end": {"line": 0, "col": 10}}
 			}`,
+		},
+		"a problem without a position writes the document it is in": {
+			node: niceyaml.NewErrorTree(two.Documents()[1].Bind(errors.New("no matching schema"))),
+			want: `{
+				"message": "no matching schema",
+				"name": "two.yaml",
+				"document": {"index": 1, "span": {"start": 1, "end": 3}}
+			}`,
+		},
+		"a detached problem writes the document it was in": {
+			node: niceyaml.NewErrorTree(niceyaml.Detach(
+				two.Documents()[1].Bind(errors.New("no matching schema")),
+			)),
+			want: `{
+				"message": "no matching schema",
+				"name": "two.yaml",
+				"document": {"index": 1, "span": {"start": 1, "end": 3}}
+			}`,
+		},
+		"a source with positions off writes the index of the document alone": {
+			node: niceyaml.NewErrorTree(
+				niceyaml.NewSourceFromString(twoDocs, niceyaml.WithName("env"), niceyaml.WithPositions(false)).
+					Documents()[1].Bind(errors.New("no matching schema")),
+			),
+			want: `{"message": "no matching schema", "name": "env", "document": {"index": 1}}`,
+		},
+		"a problem bound to a source of several documents writes no document": {
+			node: niceyaml.NewErrorTree(two.Bind(badA)),
+			want: `{"message": "bad a", "name": "two.yaml", "path": "$.a"}`,
 		},
 		"an unbound Error writes its path alone": {
 			node: niceyaml.NewErrorTree(badA),
@@ -4414,17 +4458,20 @@ func TestErrorTree_MarshalJSON(t *testing.T) {
 		assert.JSONEq(t, `{
 			"message": "bad a",
 			"name": "f.yaml",
+			"document": {"index": 0, "span": {"start": 0, "end": 2}},
 			"path": "$.a",
 			"range": {"start": {"line": 0, "col": 3}, "end": {"line": 0, "col": 4}}
 		}`, string(record.Problems[0]))
 		assert.JSONEq(t, `{
 			"message": "bad b",
 			"name": "f.yaml",
+			"document": {"index": 0, "span": {"start": 0, "end": 2}},
 			"path": "$.b",
 			"range": {"start": {"line": 1, "col": 3}, "end": {"line": 1, "col": 4}},
 			"children": [{
 				"message": "see a",
 				"name": "f.yaml",
+				"document": {"index": 0, "span": {"start": 0, "end": 2}},
 				"path": "$.a",
 				"range": {"start": {"line": 0, "col": 3}, "end": {"line": 0, "col": 4}},
 				"detail": true

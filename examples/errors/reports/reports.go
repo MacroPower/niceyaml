@@ -135,9 +135,12 @@ func main() {
 	fmt.Println("\nWrite JSON lines:")
 
 	// Each problem encodes as one object with its message, its context,
-	// its file, its path, and its range. The range counts lines and
-	// columns from 0, and a problem whose location did not resolve leaves
-	// it out. The details of a problem sit under "children".
+	// its file, its document, its path, and its range. The document holds
+	// the index of the document in the file and the lines that it covers.
+	// The index, the lines, and the columns count from 0. A problem whose
+	// location did not resolve leaves the range out, and its document
+	// still says where to look. The details of a problem sit under
+	// "children".
 	enc := json.NewEncoder(os.Stdout)
 
 	for problem := range niceyaml.Problems(all) {

@@ -991,9 +991,11 @@ func TestValidateCmdJSON(t *testing.T) {
 	// files, and stderr carries nothing.
 	const (
 		badLine = `{"message":"missing required property \"name\"","name":"bad.yaml","filePath":"bad.yaml",` +
+			`"document":{"span":{"start":0,"end":1},"index":0},` +
 			`"path":"$.name","range":{"start":{"line":0,"col":0},"end":{"line":0,"col":5}}}`
 		missingLine = `{"message":"no such file or directory","name":"missing.yaml","filePath":"missing.yaml"}`
 		depLine     = `{"message":"deprecated field \"old\"","name":"dep.yaml","filePath":"dep.yaml",` +
+			`"document":{"span":{"start":0,"end":2},"index":0},` +
 			`"path":"$.old~","range":{"start":{"line":1,"col":0},"end":{"line":1,"col":3}},"warning":true}`
 	)
 
@@ -1031,10 +1033,13 @@ func TestValidateCmdJSON(t *testing.T) {
 				missingLine,
 				depLine,
 				`{"message":"deprecated field \"old\"","name":"deps.yaml","filePath":"deps.yaml",` +
+					`"document":{"span":{"start":0,"end":2},"index":0},` +
 					`"path":"$.old~","range":{"start":{"line":1,"col":0},"end":{"line":1,"col":3}},"warning":true}`,
 				`{"message":"deprecated field \"old\"","name":"deps.yaml","filePath":"deps.yaml",` +
+					`"document":{"span":{"start":2,"end":5},"index":1},` +
 					`"path":"$.old~","range":{"start":{"line":4,"col":0},"end":{"line":4,"col":3}},"warning":true}`,
 				`{"message":"sequence end token ']' not found","name":"syntax.yaml","filePath":"syntax.yaml",` +
+					`"document":{"span":{"start":0,"end":1},"index":0},` +
 					`"range":{"start":{"line":0,"col":6},"end":{"line":0,"col":7}}}`,
 			},
 			exit: exitFailure,
@@ -1044,8 +1049,10 @@ func TestValidateCmdJSON(t *testing.T) {
 			args: []string{"mixed.yaml"},
 			want: []string{
 				`{"message":"missing required property \"name\"","name":"mixed.yaml","filePath":"mixed.yaml",` +
+					`"document":{"span":{"start":0,"end":2},"index":0},` +
 					`"path":"$.name","range":{"start":{"line":0,"col":0},"end":{"line":0,"col":3}}}`,
 				`{"message":"deprecated field \"old\"","name":"mixed.yaml","filePath":"mixed.yaml",` +
+					`"document":{"span":{"start":0,"end":2},"index":0},` +
 					`"path":"$.old~","range":{"start":{"line":0,"col":0},"end":{"line":0,"col":3}},"warning":true}`,
 			},
 			exit: exitInvalid,

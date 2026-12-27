@@ -644,13 +644,16 @@
 // position.
 //
 // A report in JSON encodes each node. [ErrorTree.MarshalJSON] writes the
-// message, the context, the name, the file path, and the path as its text.
-// It writes [ErrorTree.Range] counted from 0, as every position in this
-// module counts, and does not write the position. The row of a node counts
-// from 1, so a problem that the row shows at 2:7 writes a range that
-// starts at {"line":1,"col":6}. For a position from [AtPosition], the
-// range starts at the content of the token, so a report that needs the
-// exact position reads [ErrorTree.Position]:
+// message, the context, the name, the file path, the document, and the
+// path as its text. It writes [ErrorTree.Range] counted from 0, as every
+// position in this module counts, and does not write the position. The row
+// of a node counts from 1, so a problem that the row shows at 2:7 writes a
+// range that starts at {"line":1,"col":6}. For a position from
+// [AtPosition], the range starts at the content of the token, so a report
+// that needs the exact position reads [ErrorTree.Position]. A problem
+// bound to a whole document does not have a range. The document of its
+// object holds the index of that document in the file and the lines that
+// the document covers, both counted from 0:
 //
 //	enc := json.NewEncoder(w)
 //	for problem := range niceyaml.Problems(err) {

@@ -85,6 +85,9 @@ func validateCmd(storeOpts ...schemastore.Option) *cobra.Command {
 			"finishes. The object of each warning holds \"warning\":true. With " +
 			"--strict, a warning is an error, so its object leaves that field " +
 			"out. The \"range\" of a problem counts lines and columns from 0. " +
+			"The \"document\" of a problem holds the \"index\" of its document " +
+			"in the file and the \"span\" of lines that the document covers, " +
+			"both counted from 0. " +
 			"A file without problems writes nothing. A run canceled while it " +
 			"validates files writes the cancellation as a problem, and it " +
 			"writes nothing for the files after the one it stopped in. Stderr " +
