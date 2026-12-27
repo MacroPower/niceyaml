@@ -47118,9 +47118,10 @@ func TestDocument_Decode_TextOfEmptyTagBeforeEntry(t *testing.T) {
 	// that stands before the next entry of a block collection. The default
 	// value follows a secondary scalar tag, and "null" takes the place of
 	// any other tag. Go-yaml reads the next entry as the content of a tag
-	// alone, or it refuses the text. The text keeps a tag at its end.
-	// Go-yaml reads each such tag here as a null. Niceyaml and go-yaml read
-	// each text as the document reads v.
+	// alone, or it refuses the text. The text keeps a tag at its end, where
+	// go-yaml reads the tag as a null. A binary tag holds empty bytes, so the
+	// text writes "" after it in every place. Niceyaml and go-yaml read each
+	// text as the document reads v.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -47148,6 +47149,22 @@ func TestDocument_Decode_TextOfEmptyTagBeforeEntry(t *testing.T) {
 		"binary tag": {
 			input: "v:\n  k: !!binary\n  b: 2\n",
 			want:  "k: !!binary \"\"\nb: 2\n",
+		},
+		"anchor after a binary tag": {
+			input: "v:\n  k: !!binary &x\n  b: 2\n",
+			want:  "k: &x !!binary \"\"\nb: 2\n",
+		},
+		"binary tag at the end of the text": {
+			input: "v:\n  k: !!binary\n",
+			want:  "k: !!binary \"\"\n",
+		},
+		"binary tag of an explicit key": {
+			input: "v:\n  ? !!binary\n  : 1\n  b: 2\n",
+			want:  "? !!binary \"\"\n: 1\nb: 2\n",
+		},
+		"binary tag of a mapping that an alias reads in a flow sequence": {
+			input: "x: &x\n  k: !!binary\nv: [*x, 1]\n",
+			want:  "[{k: !!binary \"\"}, 1]\n",
 		},
 		"non-specific tag": {
 			input: "v:\n  k: !\n  b: 2\n",

@@ -21132,6 +21132,227 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads a !!binary tag without content as empty bytes. The
+	// text that an unmarshaler gets writes "" after the tag, with each
+	// anchor of the node before the tag. So the text reads as the document
+	// reads the value, and go-yaml reads it too.
+	tcs := map[string]struct {
+		// The value that go-yaml reads from the text, when it differs from
+		// the value of the document.
+		upstream any
+		src      string
+		want     string
+		comments bool
+		// Whether go-yaml refuses the text.
+		refused bool
+	}{
+		"whole value": {
+			src:  "v: !!binary\n",
+			want: "!!binary \"\"",
+		},
+		"mapping value at the end of the text": {
+			src:  "v:\n  k: !!binary\n",
+			want: "k: !!binary \"\"",
+		},
+		"mapping value before an entry": {
+			src:  "v:\n  k: !!binary\n  b: 2\n",
+			want: "k: !!binary \"\"\nb: 2",
+		},
+		"anchor after the tag": {
+			src:  "v:\n  k: !!binary &x\n  b: 2\n",
+			want: "k: &x !!binary \"\"\nb: 2",
+		},
+		"anchor before the tag": {
+			src:  "v:\n  k: &x !!binary\n  b: 2\n",
+			want: "k: &x !!binary \"\"\nb: 2",
+		},
+		"anchor below the tag": {
+			src:  "v:\n  k: !!binary\n    &x\n  b: 2\n",
+			want: "k:     &x !!binary \"\"\nb: 2",
+		},
+		"line comment after the anchor": {
+			comments: true,
+			src:      "v:\n  - !!binary &x # c\n  - 2\n",
+			want:     "- &x !!binary \"\" # c\n- 2",
+		},
+		"verbatim tag at the end of a sequence": {
+			src:  "v:\n  - !<tag:yaml.org,2002:binary>\n",
+			want: "- !!binary \"\"",
+		},
+		"tag of a named handle": {
+			src:  coreNamedHead + "v:\n  k: !e!binary &x\n",
+			want: coreNamedHead + "k: &x !!binary \"\"",
+		},
+		"explicit key": {
+			src:  "v:\n  ? !!binary\n  : 1\n",
+			want: "? !!binary \"\"\n: 1",
+		},
+		"explicit key without a colon": {
+			src:  "v:\n  ? !!binary\n  ? b\n",
+			want: "? !!binary \"\" \n:\n? b\n:",
+		},
+		"anchored explicit key": {
+			src:  "v:\n  ? &x !!binary\n  : 1\n",
+			want: "? &x !!binary \"\"\n: 1",
+		},
+		"alias before an entry": {
+			src:  "a: !!binary &x\nv:\n  k: *x\n  b: 2\n",
+			want: "k: &x !!binary \"\"\nb: 2",
+		},
+		"alias in a flow sequence": {
+			src:  "a: &x !!binary\nv: [*x]\n",
+			want: "[!!binary \"\"]",
+		},
+		"alias in a flow mapping": {
+			src:  "a: &x !!binary\nv: {k: *x}\n",
+			want: "{k: !!binary \"\"}",
+		},
+		"alias in a flow mapping of an anchor after the tag": {
+			src:  "a: !!binary &x\nv: {k: *x}\n",
+			want: "{k: &x !!binary \"\"}",
+		},
+		"alias under a local tag in a flow sequence": {
+			src:  "a: &x !!binary\nv: [!t *x]\n",
+			want: "[ !!binary \"\"]",
+		},
+		"alias of a block mapping in a flow sequence": {
+			src:  "a: &x\n  k: !!binary\nv: [*x, 1]\n",
+			want: "[{k: !!binary \"\"}, 1]",
+		},
+		"alias on an explicit key": {
+			src:  "a: &x !!binary\nv:\n  ? *x\n  : 1\n  b: 2\n",
+			want: "? !!binary \"\"\n: 1\nb: 2",
+		},
+		"alias under a local tag of a commented anchor on an explicit key": {
+			comments: true,
+			src:      "a: !!binary &x # c\nv:\n  ? !t *x\n  : 1\n",
+			want:     "? &x !!binary \"\"\n: 1",
+		},
+		"alias under a local tag on an implicit key": {
+			src:  "a: &x !!binary\nv:\n  !t *x : 1\n",
+			want: "!!binary \"\" : 1",
+		},
+		"alias on a key before a block scalar": {
+			src:  "a: &x !!binary\nv:\n  *x : |\n    s\n",
+			want: "? !!binary \"\" #\n: |\n  s\n",
+		},
+		"explicit key before a block scalar": {
+			src:  "v:\n  ? !!binary\n  : |\n    s\n",
+			want: "? !!binary \"\" #\n: |\n  s\n",
+		},
+		"anchored explicit key before a block scalar": {
+			src:  "v:\n  ? &x !!binary\n  : |\n    s\n",
+			want: "? &x !!binary \"\" #\n: |\n  s\n",
+		},
+		"explicit key before an alias of a block scalar": {
+			src:  "s: &s |\n  s\nv:\n  ? !!binary\n  : *s\n  b: 1\n",
+			want: "? !!binary \"\" #\n: |\n  s\nb: 1",
+		},
+		"explicit key before an alias of a block scalar in a flow mapping": {
+			src:  "s: &s |\n  s\nv: {? !!binary\n    : *s}\n",
+			want: "{? !!binary \"\"\n    : \"s\\n\"}",
+		},
+		"explicit key before a block scalar in a sequence": {
+			src:  "v:\n  - ? !!binary\n    : |\n      s\n    b: 1\n  - 1\n",
+			want: "- ? !!binary \"\" #\n  : |\n    s\n  b: 1\n- 1",
+		},
+		"explicit key with a comment before a block scalar": {
+			comments: true,
+			src:      "v:\n  ? !!binary # c\n  : |\n    s\n",
+			want:     "? !!binary \"\" # c\n: |\n  s\n",
+		},
+		"comment line below an explicit key before a block scalar": {
+			comments: true,
+			src:      "v:\n  ? !!binary\n  # c\n  : |\n    s\n",
+			want:     "? !!binary \"\"\n# c\n: |\n  s\n",
+		},
+		"alias on an explicit key before a block scalar": {
+			src:  "a: &x !!binary\nv:\n  ? *x\n  : |\n    s\n",
+			want: "? !!binary \"\" #\n: |\n  s\n",
+		},
+		"alias of an anchor after the tag on an explicit key before a block scalar": {
+			src:  "a: !!binary &x\nv:\n  ? *x\n  : |\n    s\n",
+			want: "? &x !!binary \"\" #\n: |\n  s\n",
+		},
+		"alias with a comment on an explicit key before a block scalar": {
+			comments: true,
+			src:      "a: &x !!binary\nv:\n  ? *x # c\n  : |\n    s\n",
+			want:     "? !!binary \"\" # c\n: |\n  s\n",
+		},
+		"alias of a string tag on an explicit key before a block scalar": {
+			src:  "a: &x !!str\nv:\n  ? *x\n  : |\n    s\n",
+			want: "? \"\" #\n: |\n  s\n",
+		},
+		"string alias of a number on an explicit key before a block scalar": {
+			src:  "a: &x 12\nv:\n  ? !!str *x\n  : |\n    s\n",
+			want: "? !!str \"12\" #\n: |\n  s\n",
+		},
+		"binary alias of a string tag without content": {
+			src:  "a: [&x !!str ]\nv:\n  k: !!binary *x\n",
+			want: "k: !!binary \"\"",
+		},
+		"value under a custom prefix": {
+			src:      customSecondaryHead + "v:\n  a: &x !<tag:yaml.org,2002:binary>\n  b: 1\n",
+			want:     customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary> \"\"\nb: 1",
+			upstream: map[string]any{"a": "", "b": uint64(1)},
+		},
+		"chain of tagged aliases under a custom prefix": {
+			src:      customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary>\nb: &z !!u *x\nv: !!u *z\n",
+			want:     customSecondaryHead + "!<tag:yaml.org,2002:binary> \"\"",
+			upstream: "",
+		},
+		"alias in a flow sequence under a custom prefix": {
+			src:     customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary>\nv: [*x]\n",
+			want:    customSecondaryHead + "[!<tag:yaml.org,2002:binary> \"\"]",
+			refused: true,
+		},
+		"anchor below the tag in a flow sequence under a custom prefix": {
+			src:     customSecondaryHead + "v: [!<tag:yaml.org,2002:binary>\n  &x ]\n",
+			want:    customSecondaryHead + "[&x\n  !<tag:yaml.org,2002:binary> \"\" ]",
+			refused: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var doc map[string]any
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &doc))
+
+			var opts []yaml.DecodeOption
+
+			if tc.comments {
+				opts = append(opts, yaml.CommentToMap(yaml.CommentMap{}))
+			}
+
+			got := unmarshalerTextAt(t, tc.src, "v", opts...)
+			assert.Equal(t, tc.want, got)
+
+			var stock any
+
+			err := up.Unmarshal([]byte(got), &stock)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			want := doc["v"]
+			if tc.upstream != nil {
+				want = tc.upstream
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, want, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesVerbatimCoreTag(t *testing.T) {
 	t.Parallel()
 

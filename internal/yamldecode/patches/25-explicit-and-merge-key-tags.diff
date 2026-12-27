@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -477,11 +477,10 @@
+@@ -495,11 +495,10 @@
  	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
  	// It is nil otherwise.
  	keyPair *ast.MappingValueNode
@@ -16,7 +16,7 @@
  	// bareProps makes origin keep the tabs after a tag, while
  	// formatNullProps writes the properties of a key that bareNullKey
  	// reports.
-@@ -1419,13 +1418,13 @@
+@@ -1727,13 +1726,13 @@
  // token, that is the text that tagText returns, or the value of tk when
  // tagText has none. directiveVerbatim can then replace a "!!" tag in that
  // text with its verbatim form, and coreShorthand can replace a core tag,
@@ -34,7 +34,7 @@
  			return verbatim
  		}
  	}
-@@ -1433,7 +1432,7 @@
+@@ -1741,7 +1740,7 @@
  }
  
  // tagShorthand returns the value that tagValue returns for tk before
@@ -43,7 +43,7 @@
  func (f *Formatter) tagShorthand(tk *token.Token) string {
  	if tk.Type != token.TagType {
  		return tk.Value
-@@ -2085,16 +2084,23 @@
+@@ -2474,16 +2473,23 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -75,7 +75,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := f.unclaimed(keyComment(n.Key))
  		c := commentText(g)
-@@ -2233,12 +2239,14 @@
+@@ -2622,18 +2628,31 @@
  		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
@@ -92,19 +92,24 @@
  		indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
  		if kept {
  			key = commentAfterKey(key)
-@@ -2246,12 +2254,21 @@
+ 		} else if implicit, ok := implicitQuotedKey(key, s, indent); ok {
  			key = implicit
  		}
- 	}
++	} else if !ok && len(above) == 0 && f.quotedTextBeforeBlockScalar(n, key) {
++		// niceyaml: the formatter writes some keys as a quoted scalar that
++		// the document does not hold, such as an alias of a tag without
++		// content. Go-yaml refuses such a key too.
++		key = commentAfterKey(key)
++	}
 +	implicit, merge := f.implicitMergeKey(n, key)
 +	if merge {
 +		// niceyaml: go-yaml reads an explicit "<<" key as a "<<" string
 +		// key, as implicitMergeKey describes.
 +		key = implicit
-+	}
+ 	}
  	value := f.formatAfterColon(keyComment, n.Value)
  	if isImplicitNull(n.Value) {
- 		value += f.colonTail(n)
+@@ -2641,6 +2660,9 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -114,7 +119,7 @@
  	colon := f.colonText(n)
  	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
  		// niceyaml: go-yaml refuses an implicit key with props and
-@@ -2259,6 +2276,18 @@
+@@ -2648,6 +2670,18 @@
  		// describes.
  		key, colon = text, ":"
  	}
@@ -133,7 +138,7 @@
  	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  }
  
-@@ -2272,10 +2301,11 @@
+@@ -2661,10 +2695,11 @@
  //
  // A plain key goes under a `?`, and the colon starts the next line at
  // the column of the key, as in "? !!str a\n: |\n  x" and
@@ -149,7 +154,7 @@
  //
  // Go-yaml also refuses a quoted key under a `?` before a block scalar, as
  // in "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as
-@@ -2320,12 +2350,6 @@
+@@ -2709,12 +2744,6 @@
  		column = c
  	}
  	text := strings.TrimRight(key[start:], " \t")
@@ -162,7 +167,7 @@
  	if quoted {
  		text += " #"
  	}
-@@ -2437,26 +2461,55 @@
+@@ -2826,26 +2855,55 @@
  	return first.Position.Column - 1, true
  }
  
@@ -228,7 +233,7 @@
  // blockScalarValue reports whether value, past its anchors and tags, is a
  // block scalar, or an alias whose anchor holds one, which the formatter
  // writes in place of the alias.
-@@ -2477,14 +2530,13 @@
+@@ -2866,14 +2924,13 @@
  
  // quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
  // has an explicit key whose node is a quoted scalar, and a block scalar
@@ -250,7 +255,7 @@
  //
  // niceyaml: go-yaml counts the indent of a block scalar from the column
  // of the quoted scalar right before its colon. Under a `?`, that scalar
-@@ -2511,17 +2563,19 @@
+@@ -2900,17 +2957,19 @@
  // FormatNode and FormatFile write that key. Go-yaml refuses that layout
  // too, but a comment after the key ends the count. So the formatter
  // writes an empty comment there, as in "? !!int '1' #\n: |", and go-yaml
@@ -280,7 +285,7 @@
  	}
  	explicit := n.Key.(*ast.MappingKeyNode)
  	var last *token.Token
-@@ -2536,7 +2590,7 @@
+@@ -2925,7 +2984,7 @@
  			key = k.Value
  		case *ast.AliasNode:
  			if followed || f.anchorNodeMap == nil {
@@ -289,7 +294,7 @@
  			}
  			followed = true
  			last = k.Start
-@@ -2544,12 +2598,12 @@
+@@ -2933,12 +2992,12 @@
  		case *ast.StringNode:
  			s = k
  		default:
@@ -304,7 +309,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -2557,15 +2611,13 @@
+@@ -2946,15 +3005,13 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -323,16 +328,55 @@
  	}
  	value := n.Value
  	for {
-@@ -2583,7 +2635,7 @@
+@@ -2972,7 +3029,46 @@
  		value = f.anchorNodeMap[f.aliasKey(alias)]
  	}
  	_, ok = blockScalarOf(value)
 -	return s, kept, ok
 +	return s, kept, commented, ok
++}
++
++// quotedTextBeforeBlockScalar reports whether text, the text of the
++// explicit key of n, a pair of a block mapping, holds a quoted scalar and
++// no comment after it, and whether the value of n is a block scalar. Tags,
++// anchors, and comments can stand between the `?` and the scalar. niceyaml:
++// go-yaml refuses such a pair, as quotedKeyBeforeBlockScalar describes. The
++// formatter can write the quotes for a key that the document does not
++// quote, as in "? !!binary \"\"" for "? !!binary" and for an alias of it,
++// and as in "? !!str \"12\"" for "? !!str *x" with "x: &x 12".
++// quotedKeyBeforeBlockScalar does not report these keys. An empty comment
++// after the scalar lets go-yaml read the pair, as in
++// "? !!binary \"\" #\n: |".
++func (f *Formatter) quotedTextBeforeBlockScalar(n *ast.MappingValueNode, text string) bool {
++	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) || !f.blockScalarValue(n.Value) {
++		return false
++	}
++	_, text, ok := strings.Cut(text, "?")
++	if !ok {
++		return false
++	}
++	quoted := false
++	tks := yamlscan.Tokenize(strings.TrimLeft(text, " \t"))
++	for i := 0; i < len(tks); i++ {
++		switch tks[i].Type {
++		case token.CommentType, token.TagType:
++			if quoted {
++				return false
++			}
++		case token.AnchorType:
++			// The name of an anchor follows its "&".
++			i++
++		case token.SingleQuoteType, token.DoubleQuoteType:
++			quoted = true
++		default:
++			return false
++		}
++	}
++	return quoted
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -2654,6 +2706,165 @@
+@@ -3043,6 +3139,165 @@
  	return key[:i] + above.String() + text, true
  }
  
@@ -498,8 +542,47 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -3594,7 +3805,9 @@
- 			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
+@@ -3218,6 +3473,10 @@
+ // The comment lines in above stand between the key and the colon, and
+ // formatNullKeyWithColon writes them as formatAboveColon does.
+ //
++// A key that ends with `""` right before the colon of a block scalar takes
++// an empty comment, as in "? !!binary \"\" #\n: |", because
++// quotedTextBeforeBlockScalar reports it.
++//
+ // In a flow collection, a key without a colon can end its line with a
+ // line comment. Unless the text of the key ends with a tag, the colon then
+ // stays on the line of the key, and formatNullKeyWithColon returns the
+@@ -3282,6 +3541,8 @@
+ 	}
+ 	if comment != "" {
+ 		trimmed += " " + strings.Trim(comment, " \t\r\n")
++	} else if len(above) == 0 && f.quotedTextBeforeBlockScalar(n, trimmed) {
++		trimmed += " #"
+ 	}
+ 	if len(above) > 0 {
+ 		return f.formatAboveColon(trimmed, above, n.Start) + ":", after, false
+@@ -4020,20 +4281,23 @@
+ 			// formatNullKeyWithColon writes it.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+ 			text = trimmed + ` ""` + text[len(trimmed):]
+-		case f.directiveNull(explicit.Value):
+-			// niceyaml: go-yaml reads the token after the tag as its
+-			// string, as formatNullKeyWithColon writes it.
++		case f.replacedNull(explicit.Value):
++			// niceyaml: go-yaml misreads the tag without a scalar, as
++			// replacedNull describes, so formatNullKeyWithColon writes
++			// the same text.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+-			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
++			text = trimmed + " " + f.nullText(explicit.Value) + text[len(trimmed):]
+ 		case anchoredNull(explicit.Value) && !bare:
+ 			// The parser refuses an anchor on a line of its own above
+ 			// the colon, so the formatter writes the text of nullText
+ 			// after the anchor, as formatNullKeyWithColon does.
+ 			trimmed := strings.TrimRight(text, " \t\r\n")
+-			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
++			text = trimmed + " " + f.nullText(explicit.Value) + text[len(trimmed):]
  		}
  	} else {
 +		f.verbatimKeyTags = f.scalarKey(n)
