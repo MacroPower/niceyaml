@@ -4054,6 +4054,19 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			fieldValue := dst.FieldByName(field.Name)
 			if structField.IsAutoAlias {
 				if mergeAlias != nil {
+					if d.disallowUnknownField {
+						// The read of the anchor reports each key of the
+						// anchor that the field does not declare. A key of
+						// the mapping itself or of another merge remains.
+						entry := ast.MappingValue(nil, ast.MergeKey(nil), mergeAlias)
+						merged, err := d.keyToKeyNodeMap(ctx, entry, false)
+						if err != nil {
+							return err
+						}
+						maps.DeleteFunc(unknownFields, func(key string, node ast.Node) bool {
+							return merged[key] == node
+						})
+					}
 					// The field reads the anchor as a field at a plain
 					// alias of the anchor does.
 					value, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mergeAlias)

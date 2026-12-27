@@ -539,6 +539,12 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // both modes, a key that three aliases read thus gives three errors or
 // warnings.
 //
+// A field tagged `yaml:",inline,alias"` reads the anchor that a `<<` merge
+// key names, so the type of the field decides which keys of that anchor are
+// unknown fields. The field does not read the keys of the mapping that
+// holds the merge key. Such a key is an unknown field when no field beside
+// the inline field declares it.
+//
 // Under [UnknownFieldsWarn], the decoder fills the value as it does under
 // UnknownFieldsIgnore. The decode then hands the same fields to the
 // [Warnings] collector of ctx, whether the decoder accepts the document or

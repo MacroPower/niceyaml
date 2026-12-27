@@ -12972,6 +12972,182 @@ func TestDocument_Decode_InlineAliasField_Rejection(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_InlineAliasField_UnknownFields(t *testing.T) {
+	t.Parallel()
+
+	const (
+		one = "A: &k {x: 1}\nC: {<<: *k}\n"
+		two = "A: &k {x: 1, y: 2}\nC: {<<: *k}\n"
+		seq = "A: &k {x: 1}\nJ: &j [*k]\nC: {<<: *j, y: 1}\n"
+	)
+
+	// OmitInline is mergeInline with the omitempty option. The struct then
+	// ignores each merge key beside the inline field.
+	type omitInline[B any] struct {
+		B B `yaml:",omitempty,inline,alias"`
+	}
+
+	// BesideInline and besideOmitInline declare the key y beside the inline
+	// field.
+	type besideInline[B any] struct {
+		B B   `yaml:",inline,alias"`
+		Y int `yaml:"y"`
+	}
+
+	type besideOmitInline[B any] struct {
+		B B   `yaml:",omitempty,inline,alias"`
+		Y int `yaml:"y"`
+	}
+
+	type target[A, J, C any] struct {
+		A A `yaml:"A"`
+		J J `yaml:"J"`
+		C C `yaml:"C"`
+	}
+
+	type entries = map[string]any
+
+	var (
+		x  = entries{"x": uint64(1)}
+		xy = entries{"x": uint64(1), "y": uint64(2)}
+	)
+
+	// Each target is empty. The decode makes it equal to want, or reports
+	// the problems.
+	tcs := map[string]struct {
+		target   any
+		want     any
+		input    string
+		opts     []niceyaml.SourceOption
+		problems []string
+	}{
+		"struct pointer": {
+			input:  one,
+			target: &target[mergeX, any, mergeInline[*mergeX]]{},
+			want: &target[mergeX, any, mergeInline[*mergeX]]{
+				A: mergeX{X: 1},
+				C: mergeInline[*mergeX]{B: &mergeX{X: 1}},
+			},
+		},
+		"struct pointer with omitempty": {
+			input:  one,
+			target: &target[mergeX, any, omitInline[*mergeX]]{},
+			want: &target[mergeX, any, omitInline[*mergeX]]{
+				A: mergeX{X: 1},
+				C: omitInline[*mergeX]{B: &mergeX{X: 1}},
+			},
+		},
+		"map": {
+			input:  two,
+			target: &target[entries, any, mergeInline[entries]]{},
+			want: &target[entries, any, mergeInline[entries]]{
+				A: xy,
+				C: mergeInline[entries]{B: xy},
+			},
+		},
+		"map with omitempty": {
+			input:  two,
+			target: &target[entries, any, omitInline[entries]]{},
+			want: &target[entries, any, omitInline[entries]]{
+				A: xy,
+				C: omitInline[entries]{B: xy},
+			},
+		},
+		"alias of a sequence of mappings": {
+			input:  seq,
+			target: &target[entries, []any, besideInline[any]]{},
+			want: &target[entries, []any, besideInline[any]]{
+				A: x,
+				J: []any{x},
+				C: besideInline[any]{B: []any{x}, Y: 1},
+			},
+		},
+		"alias of a sequence of mappings with omitempty": {
+			input:  seq,
+			target: &target[entries, []any, besideOmitInline[any]]{},
+			want: &target[entries, []any, besideOmitInline[any]]{
+				A: x,
+				J: []any{x},
+				C: besideOmitInline[any]{B: []any{x}, Y: 1},
+			},
+		},
+		"key of the mapping": {
+			input:    "A: &k {x: 1}\nC: {<<: *k, z: 2}\n",
+			target:   &target[mergeX, any, mergeInline[*mergeX]]{},
+			problems: []string{`2:13: $.C.z~: unknown field "z"`},
+		},
+		"key of the mapping that the anchor holds too": {
+			input:    "A: &k {x: 1}\nC: {<<: *k, x: 2}\n",
+			target:   &target[mergeX, any, mergeInline[*mergeX]]{},
+			problems: []string{`2:13: $.C.x~: unknown field "x"`},
+		},
+		"merged key that only a field beside the inline field declares": {
+			input:    two,
+			target:   &target[entries, any, besideInline[*mergeX]]{},
+			problems: []string{`1:14: $.C.y~: unknown field "y"`},
+		},
+		"sequence of sources": {
+			input:  "A: &k {x: 1}\nJ: &j {y: 2, w: 3}\nC: {<<: [*k, *j]}\n",
+			target: &target[entries, entries, besideInline[entries]]{},
+			problems: []string{
+				`1:8: $.C.x~: unknown field "x"`,
+				`2:14: $.C.w~: unknown field "w"`,
+			},
+		},
+		"second merge key": {
+			input:    "A: &k {x: 1}\nC:\n  <<: *k\n  <<: {y: 5, w: 1}\n",
+			opts:     []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			target:   &target[entries, entries, besideInline[entries]]{},
+			problems: []string{`4:14: $.C.w~: unknown field "w"`},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Fill returns a new target after a decode under mode.
+			fill := func(ctx context.Context, mode niceyaml.UnknownFieldsMode) (any, error) {
+				got := reflect.New(reflect.TypeOf(tc.target).Elem()).Interface()
+				err := niceyaml.NewSourceFromString(tc.input, tc.opts...).
+					DecodeInto(ctx, got, niceyaml.WithUnknownFields(mode))
+
+				return got, err
+			}
+
+			// Problems returns the text of each problem of err, without the
+			// label of a warning.
+			problems := func(err error) []string {
+				var got []string
+
+				for problem := range niceyaml.NewErrorTree(err).Problems() {
+					got = append(got, strings.Replace(problem.Err.Error(), "warning: ", "", 1))
+				}
+
+				return got
+			}
+
+			warnings := niceyaml.NewWarnings()
+			_, err := fill(warnings.Context(t.Context()), niceyaml.UnknownFieldsWarn)
+			require.NoError(t, err)
+
+			got, err := fill(t.Context(), niceyaml.UnknownFieldsReject)
+
+			if tc.problems != nil {
+				require.ErrorIs(t, err, niceyaml.ErrUnknownField)
+				assert.Equal(t, tc.problems, problems(err))
+				assert.Equal(t, tc.problems, problems(warnings.Err()))
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			require.NoError(t, warnings.Err())
+		})
+	}
+}
+
 func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 	t.Parallel()
 
