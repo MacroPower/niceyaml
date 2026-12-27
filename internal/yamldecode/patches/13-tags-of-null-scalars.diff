@@ -50,6 +50,18 @@
  	// aliases counts the aliases that the formatter is writing out.
  	aliases int
  	// flow counts the flow collections that hold the node that the
+@@ -348,6 +357,11 @@
+ 	// formatter writes. An implicit key sits on one line, so an alias
+ 	// there leaves out the comments after the name of its anchor.
+ 	implicitKey int
++	// following counts the block collections around the node that the
++	// formatter writes whose text holds an entry after that node. At 0, no
++	// entry of a block collection follows the node, but the value of an
++	// explicit key that holds the node can follow it.
++	following int
+ 	// lineEnded reports whether the text of an alias that the formatter
+ 	// wrote last ends its line, as the content of a block scalar does.
+ 	lineEnded bool
 @@ -534,9 +543,9 @@
  		return defaultIndent
  	}
@@ -184,7 +196,7 @@
  	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
-@@ -1731,6 +1749,147 @@
+@@ -1731,13 +1753,177 @@
  	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
  }
  
@@ -329,9 +341,40 @@
 +	return `""`
 +}
 +
++// blockNullText returns the text that the formatter writes for a tag
++// without content before the next entry of a block collection. The
++// argument tag is the text of the tag. The default value follows a
++// secondary scalar tag, as in a flow collection. That value is `""` for
++// "!!binary" and "null" for the others, as in "!!null null". Go-yaml
++// reads a scalar under a custom tag as a string, and it refuses a scalar
++// under "!!map". So the text is "null" for each other tag.
++func blockNullText(tag string) string {
++	switch {
++	case token.ReservedTagKeyword(tag) == token.BinaryTag:
++		return tag + ` ""`
++	case secondaryScalarTag(tag):
++		return tag + " null"
++	}
++	return "null"
++}
++
  // groupedTag reports whether go-yaml's parser reads a scalar on the line
  // of tag, a tag that customStringTag reports, as the content of the tag.
  // It does so only for the names of the secondary scalar tags, such as
+ // "!!int" and "!!str". It panics on any other such tag of an explicit
+ // key, as in "? !!seq \"\"\n: 1".
+ func groupedTag(tag *ast.TagNode) bool {
+-	switch token.ReservedTagKeyword(tag.Start.Value) {
++	return secondaryScalarTag(tag.Start.Value)
++}
++
++// secondaryScalarTag reports whether value, the text of a tag, is the
++// shorthand of a secondary scalar tag, such as "!!int" or "!!null".
++func secondaryScalarTag(value string) bool {
++	switch token.ReservedTagKeyword(value) {
+ 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
+ 		token.TimestampTag, token.BooleanTag, token.NullTag:
+ 		return true
 @@ -1757,9 +1916,14 @@
  // of an entry of a flow collection of the document keeps that "null" also
  // in a block mapping, as in "? &x null\n: b" for the entry of
@@ -479,6 +522,43 @@
  // isProperty reports whether n is a tag or an anchor.
  func isProperty(n ast.Node) bool {
  	switch n.(type) {
+@@ -2615,14 +2852,16 @@
+ 	} else {
+ 		ret += f.formatCommentGroup(n.Comment)
+ 	}
+-	for _, value := range values {
++	for i, value := range values {
+ 		if value.CollectEntry != nil {
+ 			ret += f.origin(value.CollectEntry)
+ 		}
+ 		if n.IsFlowStyle {
+ 			ret += f.formatCommentsFirst(value, startToken(value.Key))
+ 		} else {
++			leave := f.enterEntry(i < len(values)-1)
+ 			ret += f.formatMappingValue(value)
++			leave()
+ 		}
+ 	}
+ 	if n.IsFlowStyle {
+@@ -2687,6 +2926,18 @@
+ 	return func() { f.block = block }
+ }
+ 
++// enterEntry counts, in following, a block collection whose entry the
++// formatter writes next. The argument more reports whether another entry
++// of the collection follows that entry. enterEntry returns a function that
++// takes the count back.
++func (f *Formatter) enterEntry(more bool) func() {
++	if !more {
++		return func() {}
++	}
++	f.following++
++	return func() { f.following-- }
++}
++
+ // splitCommentGroup splits the comments of g at tk. It returns a group of
+ // the comments that come before tk in the document, and a group of the
+ // others. Each group is nil when it holds no comment.
 @@ -2842,6 +3052,17 @@
  
  // formatTagBody writes n without the comment lines above it.
@@ -546,7 +626,7 @@
  		return f.tagWithDefault(n, text) + f.tagLineComment(n)
  	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  		// A tag without content at the end of the document holds a null
-@@ -2894,7 +3136,28 @@
+@@ -2894,7 +3177,36 @@
  		// key. The formatter leaves out the text of the null, as it
  		// does without comments. The line comment of the tag holds the
  		// line break after the tag.
@@ -571,6 +651,14 @@
 +			// So the formatter writes `""` in the place of the tag, as
 +			// it does for a null key.
 +			tag = tag[:i] + `""` + tag[i+len(n.Start.Value):]
++		} else if i >= 0 && f.implicitKey == 0 && f.following > 0 {
++			// niceyaml: go-yaml reads the entry after a tag without
++			// content as the content of the tag, so it reads
++			// "a: !t\nb: 1" as {a: {b: 1}}. So the formatter writes the
++			// text of blockNullText in the place of the tag. At the end of
++			// the text, go-yaml reads a tag alone as a null, except that
++			// it refuses "!!binary". So a tag there keeps its text.
++			tag = tag[:i] + blockNullText(n.Start.Value) + tag[i+len(n.Start.Value):]
 +		}
 +		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
  	}
@@ -693,6 +781,21 @@
  	trimmed := strings.TrimRight(tag, " \t\r\n")
  	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
  }
+@@ -3198,11 +3550,13 @@
+ 		// add head comment.
+ 		ret += f.formatCommentGroup(headOnly(n))
+ 	}
+-	for _, entry := range n.Entries {
++	for i, entry := range n.Entries {
+ 		if n.IsFlowStyle {
+ 			ret += f.formatFlowSequenceEntry(ret, entry)
+ 		} else {
++			leave := f.enterEntry(i < len(n.Entries)-1)
+ 			ret += f.formatNode(entry)
++			leave()
+ 		}
+ 	}
+ 	if n.IsFlowStyle {
 @@ -3395,10 +3698,7 @@
  		// "null" after the name and before its spaces and comment. The
  		// text keeps the "null" for an anchor alone at the end of a

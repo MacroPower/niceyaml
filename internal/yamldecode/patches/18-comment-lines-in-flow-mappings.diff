@@ -41,9 +41,9 @@
  // customStringNull reports whether n, a node that nullKey reports, holds
  // a tag that customStringTag reports.
  func customStringNull(n ast.Node) bool {
-@@ -3042,10 +3063,10 @@
+@@ -3069,10 +3090,10 @@
  	}
- 	for _, value := range values {
+ 	for i, value := range values {
  		if value.CollectEntry != nil {
 -			ret += f.origin(value.CollectEntry)
 +			ret += f.entryComma(ret, n, value.CollectEntry)
@@ -53,7 +53,7 @@
 +			ret += f.formatFlowMappingEntry(ret, value, flowEntryStart(n, value))
  		} else {
  			f.entryText = ret
- 			ret += f.formatMappingValue(value)
+ 			leave := f.enterEntry(i < len(values)-1)
 @@ -3057,12 +3078,11 @@
  		// writes that comment before the "}". Go-yaml's parser drops the
  		// comment.

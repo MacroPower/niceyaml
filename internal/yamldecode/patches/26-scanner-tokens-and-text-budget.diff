@@ -1088,7 +1088,7 @@
  	if !n.IsFlowStyle {
  		defer f.enterBlock(n)()
  	}
-@@ -4884,17 +5132,24 @@
+@@ -4895,19 +5143,26 @@
  	} else {
  		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
  	}
@@ -1098,7 +1098,7 @@
 +	// as textEnd gives it.
 +	var b strings.Builder
 +	b.WriteString(ret)
- 	for _, value := range values {
+ 	for i, value := range values {
  		if value.CollectEntry != nil {
 -			ret += f.entryComma(ret, n, value.CollectEntry)
 +			b.WriteString(f.entryComma(textEnd(b.String()), n, value.CollectEntry))
@@ -1108,9 +1108,11 @@
 +			b.WriteString(f.formatFlowMappingEntry(textEnd(b.String()), value, flowEntryStart(n, value)))
  		} else {
 -			f.entryText = ret
--			ret += f.formatMappingValue(value)
 +			f.entryText = b.String()
+ 			leave := f.enterEntry(i < len(values)-1)
+-			ret += f.formatMappingValue(value)
 +			b.WriteString(f.formatMappingValue(value))
+ 			leave()
  		}
  	}
 +	ret = b.String()
@@ -1315,7 +1317,7 @@
  	var ret string
  	var after *ast.CommentGroupNode
  	if !n.IsFlowStyle {
-@@ -7176,18 +7449,25 @@
+@@ -7244,20 +7525,27 @@
  	// of a line comment. A "}" there starts its line at column 0, outside
  	// the block node that holds the flow sequence.
  	closePair := false
@@ -1325,7 +1327,7 @@
 +	// gives it.
 +	var b strings.Builder
 +	b.WriteString(ret)
- 	for _, entry := range n.Entries {
+ 	for i, entry := range n.Entries {
  		if n.IsFlowStyle {
 -			text := f.formatFlowSequenceEntry(ret, entry)
 +			text := f.formatFlowSequenceEntry(textEnd(b.String()), entry)
@@ -1336,8 +1338,10 @@
 -			ret += text
 +			b.WriteString(text)
  		} else {
+ 			leave := f.enterEntry(i < len(n.Entries)-1)
 -			ret += f.formatNode(entry)
 +			b.WriteString(f.formatNode(entry))
+ 			leave()
  		}
  	}
 +	ret = b.String()

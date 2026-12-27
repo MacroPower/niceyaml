@@ -1365,7 +1365,7 @@
  	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  		// A tag without content at the end of the document holds a null
  		// outside the tokens of the parse. Its text " null" follows the
-@@ -3552,26 +4218,30 @@
+@@ -3593,26 +4259,30 @@
  		// key. The formatter leaves out the text of the null, as it
  		// does without comments. The line comment of the tag holds the
  		// line break after the tag.
@@ -1403,6 +1403,15 @@
 +			// place of the tag in every spelling, as it does for a
 +			// null key.
 +			tag = tag[:i] + `""` + tag[i+len(value):]
+ 		} else if i >= 0 && f.implicitKey == 0 && f.following > 0 {
+ 			// niceyaml: go-yaml reads the entry after a tag without
+ 			// content as the content of the tag, so it reads
+@@ -3620,7 +4290,7 @@
+ 			// text of blockNullText in the place of the tag. At the end of
+ 			// the text, go-yaml reads a tag alone as a null, except that
+ 			// it refuses "!!binary". So a tag there keeps its text.
+-			tag = tag[:i] + blockNullText(n.Start.Value) + tag[i+len(n.Start.Value):]
++			tag = tag[:i] + blockNullText(value) + tag[i+len(value):]
  		}
  		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
  	}

@@ -1,9 +1,9 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -360,6 +360,11 @@
- 	// formatter writes. An implicit key sits on one line, so an alias
- 	// there leaves out the comments after the name of its anchor.
- 	implicitKey int
+@@ -364,6 +364,11 @@
+ 	// entry of a block collection follows the node, but the value of an
+ 	// explicit key that holds the node can follow it.
+ 	following int
 +	// sequenceKey counts the explicit keys of pairs with a colon in a flow
 +	// sequence that hold the node that the formatter writes. An alias
 +	// there leaves out its line comment, which would put the colon on a

@@ -54,23 +54,23 @@
  	key := f.formatKey(n, above)
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := keyComment(n.Key)
-@@ -3001,7 +3019,7 @@
+@@ -3028,7 +3046,7 @@
  		}
  		ret += f.origin(n.Start) + f.formatCommentGroup(inside)
  	} else {
 -		ret += f.formatCommentGroup(n.Comment)
 +		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
  	}
- 	for _, value := range values {
+ 	for i, value := range values {
  		if value.CollectEntry != nil {
-@@ -3010,6 +3028,7 @@
+@@ -3037,6 +3055,7 @@
  		if n.IsFlowStyle {
  			ret += f.formatCommentsFirst(value, startToken(value.Key))
  		} else {
 +			f.entryText = ret
+ 			leave := f.enterEntry(i < len(values)-1)
  			ret += f.formatMappingValue(value)
- 		}
- 	}
+ 			leave()
 @@ -3034,6 +3053,76 @@
  	return ret
  }

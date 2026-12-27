@@ -6325,7 +6325,7 @@ func TestUnmarshalerBytesTagAboveNode(t *testing.T) {
 		},
 		"tag of an empty value": {
 			src:  "v:\n  k: !t\n  j: 1\n",
-			want: "k: !t\nj: 1",
+			want: "k: null\nj: 1",
 		},
 		"crlf line breaks": {
 			src:  "v:\r\n  k: !!str\r\n    a\r\n",

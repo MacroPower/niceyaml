@@ -41485,6 +41485,153 @@ func TestDocument_Decode_TextOfEmptyTagEntry(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfEmptyTagBeforeEntry(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads v as text gets a null for each tag without content
+	// that stands before the next entry of a block collection. The default
+	// value follows a secondary scalar tag, and "null" takes the place of
+	// any other tag. Go-yaml reads the next entry as the content of a tag
+	// alone, or it refuses the text. The text keeps a tag at its end.
+	// Go-yaml reads each such tag here as a null. Niceyaml and go-yaml read
+	// each text as the document reads v.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"local tag in a mapping": {
+			input: "v:\n  k: !t\n  b: 2\n",
+			want:  "k: null\nb: 2\n",
+		},
+		"local tag in a sequence": {
+			input: "v:\n  - !t\n  - 2\n",
+			want:  "- null\n- 2\n",
+		},
+		"null tag in a mapping": {
+			input: "v:\n  k: !!null\n  b: 2\n",
+			want:  "k: !!null null\nb: 2\n",
+		},
+		"null tag in a sequence": {
+			input: "v:\n  - !!null\n  - 2\n",
+			want:  "- !!null null\n- 2\n",
+		},
+		"verbatim null tag": {
+			input: "v:\n  k: !<tag:yaml.org,2002:null>\n  b: 2\n",
+			want:  "k: !!null null\nb: 2\n",
+		},
+		"binary tag": {
+			input: "v:\n  k: !!binary\n  b: 2\n",
+			want:  "k: !!binary \"\"\nb: 2\n",
+		},
+		"non-specific tag": {
+			input: "v:\n  k: !\n  b: 2\n",
+			want:  "k: null\nb: 2\n",
+		},
+		"verbatim local tag": {
+			input: "v:\n  k: !<!t>\n  b: 2\n",
+			want:  "k: null\nb: 2\n",
+		},
+		"tag of a named handle": {
+			input: "%TAG !e! tag:x,2000:\n---\nv:\n  k: !e!t\n  b: 2\n",
+			want:  "%TAG !e! tag:x,2000:\n---\nk: null\nb: 2\n",
+		},
+		"map tag": {
+			input: "v:\n  k: !!map\n  b: 2\n",
+			want:  "k: null\nb: 2\n",
+		},
+		"seq tag": {
+			input: "v:\n  - !!seq\n  - 2\n",
+			want:  "- null\n- 2\n",
+		},
+		"anchor before a local tag": {
+			input: "v:\n  k: &x !t\n  b: 2\n",
+			want:  "k: &x null\nb: 2\n",
+		},
+		"anchor before a null tag": {
+			input: "v:\n  - &x !!null\n  - 2\n",
+			want:  "- &x !!null null\n- 2\n",
+		},
+		"local tag before a line comment": {
+			input: "v:\n  k: !t # c\n  b: 2\n",
+			want:  "k: null # c\nb: 2\n",
+		},
+		"null tag before a comment line": {
+			input: "v:\n  k: !!null\n\n  # d\n  b: 2\n",
+			want:  "k: !!null null\n\n# d\nb: 2\n",
+		},
+		"local tag below its key": {
+			input: "v:\n  k: # c\n    !t\n  b: 2\n",
+			want:  "k: # c\n  null\nb: 2\n",
+		},
+		"local tag of an explicit key value": {
+			input: "v:\n  ? a\n  : !t\n  ? b\n  : 2\n",
+			want:  "? a\n: null\n? b\n: 2\n",
+		},
+		"end of a nested mapping before an entry": {
+			input: "v:\n  a:\n    k: !t\n  b: 2\n",
+			want:  "a:\n  k: null\nb: 2\n",
+		},
+		"mapping in a sequence item": {
+			input: "v:\n  - k: !t\n  - k: !t\n    b: 2\n",
+			want:  "- k: null\n- k: null\n  b: 2\n",
+		},
+		"alias before an entry": {
+			input: "x: &x !t\nv:\n  a: *x\n  b: 2\n",
+			want:  "a: null\nb: 2\n",
+		},
+		"alias of a mapping before an entry": {
+			input: "x: &x\n  k: !!null\nv:\n  a: *x\n  b: 2\n",
+			want:  "a:\n  k: !!null null\nb: 2\n",
+		},
+		"alias of a mapping at the end of the text": {
+			input: "x: &x\n  k: !t\nv:\n  a: *x\n",
+			want:  "a:\n  k: !t\n",
+		},
+		"end of the text": {
+			input: "v:\n  k: !t\n  b: !!null\nw: 1\n",
+			want:  "k: null\nb: !!null\n",
+		},
+		"end of a sequence at the end of the text": {
+			input: "v:\n  - 1\n  - !t\n",
+			want:  "- 1\n- !t\n",
+		},
+		"whole text": {
+			input: "v: !t\nw: 1\n",
+			want:  "!t\n",
+		},
+		"local tag of an explicit key": {
+			input: "v:\n  ? !t\n  : 1\n  b: 2\n",
+			want:  "? !t\n: 1\nb: 2\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread, goyaml any
+
+			require.NoError(t, niceyaml.NewSourceFromString(got.V.text).DecodeInto(t.Context(), &reread))
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], reread)
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
 	t.Parallel()
 

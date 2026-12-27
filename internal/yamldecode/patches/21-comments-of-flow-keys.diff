@@ -76,10 +76,10 @@
  			return true
  		}
  		for _, entry := range nn.Entries {
-@@ -400,11 +400,6 @@
- 	// formatter writes. An implicit key sits on one line, so an alias
- 	// there leaves out the comments after the name of its anchor.
- 	implicitKey int
+@@ -405,11 +405,6 @@
+ 	// entry of a block collection follows the node, but the value of an
+ 	// explicit key that holds the node can follow it.
+ 	following int
 -	// sequenceKey counts the explicit keys of pairs with a colon in a flow
 -	// sequence that hold the node that the formatter writes. An alias
 -	// there leaves out its line comment, which would put the colon on a
@@ -1321,7 +1321,7 @@
  		ret = f.formatCommentGroup(above) + f.origin(n.Start) + f.formatCommentGroup(inside)
  		if n.Start != nil && n.Start.Type == token.SequenceStartType {
  			defer f.markUnread(n)()
-@@ -5875,18 +6463,31 @@
+@@ -5960,9 +6511,21 @@
  		// add head comment.
  		ret += f.formatCommentGroup(headOnly(n))
  	}
@@ -1332,7 +1332,7 @@
 +	// of a line comment. A "}" there starts its line at column 0, outside
 +	// the block node that holds the flow sequence.
 +	closePair := false
- 	for _, entry := range n.Entries {
+ 	for i, entry := range n.Entries {
  		if n.IsFlowStyle {
 -			ret += f.formatFlowSequenceEntry(ret, entry)
 +			text := f.formatFlowSequenceEntry(ret, entry)
@@ -1342,7 +1342,9 @@
 +			closePair, f.openPair = f.openPair, false
 +			ret += text
  		} else {
+ 			leave := f.enterEntry(i < len(n.Entries)-1)
  			ret += f.formatNode(entry)
+@@ -5970,10 +6533,11 @@
  		}
  	}
  	if n.IsFlowStyle {

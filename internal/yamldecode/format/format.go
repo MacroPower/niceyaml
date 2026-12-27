@@ -475,6 +475,11 @@ type Formatter struct {
 	// formatter writes. An implicit key sits on one line, so an alias
 	// there leaves out the comments after the name of its anchor.
 	implicitKey int
+	// following counts the block collections around the node that the
+	// formatter writes whose text holds an entry after that node. At 0, no
+	// entry of a block collection follows the node, but the value of an
+	// explicit key that holds the node can follow it.
+	following int
 	// lineEnded reports whether the text of an alias that the formatter
 	// wrote last ends its line, as the content of a block scalar does.
 	lineEnded bool
@@ -3746,13 +3751,36 @@ func (f *Formatter) customStringText(tag *ast.TagNode) string {
 	return `""`
 }
 
+// blockNullText returns the text that the formatter writes for a tag
+// without content before the next entry of a block collection. The
+// argument tag is the text of the tag. The default value follows a
+// secondary scalar tag, as in a flow collection. That value is `""` for
+// "!!binary" and "null" for the others, as in "!!null null". Go-yaml
+// reads a scalar under a custom tag as a string, and it refuses a scalar
+// under "!!map". So the text is "null" for each other tag.
+func blockNullText(tag string) string {
+	switch {
+	case token.ReservedTagKeyword(tag) == token.BinaryTag:
+		return tag + ` ""`
+	case secondaryScalarTag(tag):
+		return tag + " null"
+	}
+	return "null"
+}
+
 // groupedTag reports whether go-yaml's parser reads a scalar on the line
 // of tag, a tag that customStringTag reports, as the content of the tag.
 // It does so only for the names of the secondary scalar tags, such as
 // "!!int" and "!!str". It panics on any other such tag of an explicit
 // key, as in "? !!seq \"\"\n: 1".
 func groupedTag(tag *ast.TagNode) bool {
-	switch token.ReservedTagKeyword(tag.Start.Value) {
+	return secondaryScalarTag(tag.Start.Value)
+}
+
+// secondaryScalarTag reports whether value, the text of a tag, is the
+// shorthand of a secondary scalar tag, such as "!!int" or "!!null".
+func secondaryScalarTag(value string) bool {
+	switch token.ReservedTagKeyword(value) {
 	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
 		token.TimestampTag, token.BooleanTag, token.NullTag:
 		return true
@@ -5122,7 +5150,7 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 	// as textEnd gives it.
 	var b strings.Builder
 	b.WriteString(ret)
-	for _, value := range values {
+	for i, value := range values {
 		if value.CollectEntry != nil {
 			b.WriteString(f.entryComma(textEnd(b.String()), n, value.CollectEntry))
 		}
@@ -5130,7 +5158,9 @@ func (f *Formatter) formatMapping(n *ast.MappingNode) string {
 			b.WriteString(f.formatFlowMappingEntry(textEnd(b.String()), value, flowEntryStart(n, value)))
 		} else {
 			f.entryText = b.String()
+			leave := f.enterEntry(i < len(values)-1)
 			b.WriteString(f.formatMappingValue(value))
+			leave()
 		}
 	}
 	ret = b.String()
@@ -5450,6 +5480,18 @@ func (f *Formatter) enterBlock(n ast.Node) func() {
 		f.block = tk.Position.Column - 1
 	}
 	return func() { f.block = block }
+}
+
+// enterEntry counts, in following, a block collection whose entry the
+// formatter writes next. The argument more reports whether another entry
+// of the collection follows that entry. enterEntry returns a function that
+// takes the count back.
+func (f *Formatter) enterEntry(more bool) func() {
+	if !more {
+		return func() {}
+	}
+	f.following++
+	return func() { f.following-- }
 }
 
 // splitCommentGroup splits the comments of g at tk. It returns a group of
@@ -5834,6 +5876,14 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			// place of the tag in every spelling, as it does for a
 			// null key.
 			tag = tag[:i] + `""` + tag[i+len(value):]
+		} else if i >= 0 && f.implicitKey == 0 && f.following > 0 {
+			// niceyaml: go-yaml reads the entry after a tag without
+			// content as the content of the tag, so it reads
+			// "a: !t\nb: 1" as {a: {b: 1}}. So the formatter writes the
+			// text of blockNullText in the place of the tag. At the end of
+			// the text, go-yaml reads a tag alone as a null, except that
+			// it refuses "!!binary". So a tag there keeps its text.
+			tag = tag[:i] + blockNullText(value) + tag[i+len(value):]
 		}
 		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
 	}
@@ -7482,7 +7532,7 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 	// gives it.
 	var b strings.Builder
 	b.WriteString(ret)
-	for _, entry := range n.Entries {
+	for i, entry := range n.Entries {
 		if n.IsFlowStyle {
 			text := f.formatFlowSequenceEntry(textEnd(b.String()), entry)
 			if closePair {
@@ -7491,7 +7541,9 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 			closePair, f.openPair = f.openPair, false
 			b.WriteString(text)
 		} else {
+			leave := f.enterEntry(i < len(n.Entries)-1)
 			b.WriteString(f.formatNode(entry))
+			leave()
 		}
 	}
 	ret = b.String()
