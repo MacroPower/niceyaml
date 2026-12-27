@@ -41858,18 +41858,19 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_TextOfColonKeyInFlowMapping(t *testing.T) {
+func TestDocument_Decode_TextOfColonInFlowPlainScalar(t *testing.T) {
 	t.Parallel()
 
 	type wrapper struct {
 		V rawText `yaml:"v"`
 	}
 
-	// A type that reads text gets a plain key that starts with a colon in
-	// double quotes when the key stands in a flow mapping of the text.
-	// Go-yaml reads such a colon as the value indicator there. The text
-	// writes each pair of a flow sequence in braces, so the key of such a
-	// pair takes the quotes too. A value keeps its text. Go-yaml and an
+	// A type that reads text gets a plain scalar that holds a colon in
+	// double quotes when the scalar stands in a flow collection of the
+	// text. In a flow mapping, go-yaml reads the colon of most such scalars
+	// as the value indicator. The text writes each pair of a flow sequence
+	// in braces, so the key of such a pair takes the quotes too. A scalar
+	// outside a flow collection keeps its text. Go-yaml and an
 	// UnmarshalJSON method read the text as the document reads it.
 	tcs := map[string]struct {
 		input string
@@ -41941,7 +41942,55 @@ func TestDocument_Decode_TextOfColonKeyInFlowMapping(t *testing.T) {
 		},
 		"value": {
 			input: "v: {x: :b}\n",
-			want:  "{x: :b}\n",
+			want:  "{x: \":b\"}\n",
+		},
+		"anchored value": {
+			input: "v: {image: &img nginx:1.25, pull: Always}\n",
+			want:  "{image: &img \"nginx:1.25\", pull: Always}\n",
+		},
+		"anchored value of the last pair": {
+			input: "v: {image: &img nginx:1.25}\n",
+			want:  "{image: &img \"nginx:1.25\"}\n",
+		},
+		"tagged value": {
+			input: "v: {at: !!str 12:30, b: 1}\n",
+			want:  "{at: !!str \"12:30\", b: 1}\n",
+		},
+		"entries of a flow sequence in a flow mapping": {
+			input: "v: {images: [nginx:1.25, redis:7]}\n",
+			want:  "{images: [\"nginx:1.25\", \"redis:7\"]}\n",
+		},
+		"numbers around the colon": {
+			input: "v: {ports: [80:80]}\n",
+			want:  "{ports: [\"80:80\"]}\n",
+		},
+		"anchored value with two colons": {
+			input: "v: {u: &u http://x:80, b: 1}\n",
+			want:  "{u: &u \"http://x:80\", b: 1}\n",
+		},
+		"value with a colon before a slash": {
+			input: "v: {url: http://x, d: 1}\n",
+			want:  "{url: \"http://x\", d: 1}\n",
+		},
+		"value below a comment": {
+			input: "v: {k: # c\n    b:c, d: 1}\n",
+			want:  "{k: # c\n    \"b:c\", d: 1}\n",
+		},
+		"colon inside a key in a flow sequence": {
+			input: "v: [b:c: 1]\n",
+			want:  "[{\"b:c\": 1}]\n",
+		},
+		"colon inside a tagged key in a flow sequence": {
+			input: "v: [!t b:c: 1]\n",
+			want:  "[{!t \"b:c\": 1}]\n",
+		},
+		"colon inside an anchored key in a flow sequence": {
+			input: "v: [&u b:c: 1]\n",
+			want:  "[{&u \"b:c\": 1}]\n",
+		},
+		"anchored value in a block mapping": {
+			input: "v:\n  k: &x b:c\n",
+			want:  "k: &x b:c\n",
 		},
 		"tab before the colon": {
 			input: "v: {:b\t: c}\n",

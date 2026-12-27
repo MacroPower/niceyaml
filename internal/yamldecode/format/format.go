@@ -525,11 +525,6 @@ type Formatter struct {
 	// flow sequence that the document writes without braces. The flow
 	// sequence writes the "}" before its next entry or its end.
 	openPair bool
-	// colonKey is the plain scalar that starts with ":" of the key in a
-	// flow collection that formatKeyText writes, as colonKeyNode finds it.
-	// It is nil otherwise. Go-yaml's lexer reads such a ":" as the value
-	// indicator in a flow mapping, so flowPlain quotes the scalar.
-	colonKey *ast.StringNode
 	// mergeKey is the plain "<<" under a tag or an alias of the key that
 	// formatKeyText writes, as mergeKeyNode finds it. It is nil otherwise.
 	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
@@ -2035,8 +2030,9 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // on one line. The text keeps the document column of each later line.
 // Go-yaml's scanner ends a plain scalar at a later line that starts at or
 // left of the last key or `?` that it read, also inside a flow collection.
-// It quotes the key that colonKey holds too, as in {":b": c}. Go-yaml's
-// lexer reads the ":" that starts that key as the value indicator. In
+// It quotes a plain scalar that holds a colon too, as in {":b": c} and
+// {a: ["b:c"]}. In a flow mapping, go-yaml's scanner reads the colon of
+// most such scalars as the value indicator of a pair. In
 // any context, it quotes the key that mergeKey holds, as in
 // "!!str \"<<\": x". Go-yaml reads that "<<" as a merge key. The
 // blanks and the line breaks around the scalar, and a line comment that
@@ -2064,7 +2060,7 @@ func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	}
 	body := strings.TrimLeft(text, " \t\r\n")
 	content := strings.TrimRight(body, " \t\r\n")
-	flow := f.flow > f.keyFlow && (n == f.colonKey || strings.ContainsAny(content, "\r\n"))
+	flow := f.flow > f.keyFlow && strings.ContainsAny(content, "\r\n:")
 	if !merge && !flow && !strings.Contains(content, "\t") {
 		return text + tail
 	}
@@ -4556,11 +4552,6 @@ func trimLineBreak(text string) string {
 // explicit key, the comments after the name of that anchor end their
 // lines inside the key.
 //
-// In a flow collection, a plain key that starts with ":" goes into
-// colonKey while formatKeyText writes the key, so flowPlain quotes it.
-// The text writes each pair of a flow sequence in braces, so the key of
-// such a pair takes the quotes too.
-//
 // A plain "<<" key under a tag goes into mergeKey while formatKeyText
 // writes the key, as mergeKeyNode finds it. So flowPlain quotes it, as in
 // "!!str \"<<\": x". The scanner reads such a "<<" as a string, because a
@@ -4574,11 +4565,6 @@ func (f *Formatter) formatKeyText(key ast.Node) string {
 	if !isExplicitKey(key) {
 		f.implicitKey++
 		defer func() { f.implicitKey-- }()
-	}
-	if s := colonKeyNode(key); s != nil && f.flow > f.keyFlow {
-		prev := f.colonKey
-		f.colonKey = s
-		defer func() { f.colonKey = prev }()
 	}
 	if s := f.mergeKeyNode(key); s != nil {
 		prev := f.mergeKey
@@ -4925,29 +4911,6 @@ func (f *Formatter) formatKeyNode(key ast.Node) string {
 		return f.flowPlain(k)
 	}
 	return f.origin(key.GetToken())
-}
-
-// colonKeyNode returns the plain scalar that key is when the scalar starts
-// with ":", also under the `?` of an explicit key, a tag, or an anchor.
-// It returns nil for any other key.
-func colonKeyNode(key ast.Node) *ast.StringNode {
-	for {
-		switch k := key.(type) {
-		case *ast.MappingKeyNode:
-			key = k.Value
-		case *ast.TagNode:
-			key = k.Value
-		case *ast.AnchorNode:
-			key = k.Value
-		case *ast.StringNode:
-			if k.Token == nil || k.Token.Type != token.StringType || !strings.HasPrefix(k.Value, ":") {
-				return nil
-			}
-			return k
-		default:
-			return nil
-		}
-	}
 }
 
 // mergeKeyNode returns the plain scalar "<<" that key writes, when a tag
