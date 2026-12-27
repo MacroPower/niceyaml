@@ -20978,7 +20978,7 @@ func TestResolveAliasTaggedAliasChainCost(t *testing.T) {
 	// The number of calls to the resolver counts the steps that the decoder
 	// takes along the aliases of a chain. For a chain that leads to a
 	// scalar, the calls grow with its length. A chain that ends in a loop
-	// takes calls that grow with the square of its length.
+	// or in a mapping takes calls that grow with the square of its length.
 	const (
 		linear    = 3
 		quadratic = 5
@@ -21004,12 +21004,27 @@ func TestResolveAliasTaggedAliasChainCost(t *testing.T) {
 
 		return d.DecodeFromNode(body, &v)
 	}
+	decodeHolders := func(d *yaml.Decoder, body ast.Node) error {
+		var v map[string]callbackHolder[map[string]int]
+
+		return d.DecodeFromNode(body, &v)
+	}
+	decodeUses := func(d *yaml.Decoder, body ast.Node) error {
+		var v struct {
+			K map[string]map[string]int `yaml:"k"`
+		}
+
+		return d.DecodeFromNode(body, &v)
+	}
 
 	tcs := map[string]struct {
 		decode func(d *yaml.Decoder, body ast.Node) error
 		end    string
 		tag    string
 		growth int
+		// Uses puts the chain under the key x-c, and as many aliases of its
+		// last anchor under the key k.
+		uses bool
 	}{
 		"string under a local tag into strings": {
 			end: "x", tag: "!t", decode: decodeStrings, growth: linear,
@@ -21050,6 +21065,12 @@ func TestResolveAliasTaggedAliasChainCost(t *testing.T) {
 		"loop under a str tag into an any": {
 			end: "!t *a0", tag: "!!str", decode: decodeAny, growth: quadratic,
 		},
+		"mapping under a local tag into values that decode themselves": {
+			end: "{x: {x: 1}}", tag: "!t", decode: decodeHolders, growth: quadratic,
+		},
+		"aliases of a mapping under a local tag into maps": {
+			end: "{x: 1}", tag: "!t", decode: decodeUses, growth: quadratic, uses: true,
+		},
 	}
 
 	for name, tc := range tcs {
@@ -21065,7 +21086,16 @@ func TestResolveAliasTaggedAliasChainCost(t *testing.T) {
 					fmt.Fprintf(&sb, "a%[1]d: &a%[1]d %[3]s *a%[2]d\n", i, i-1, tc.tag)
 				}
 
-				body := parseBody(t, sb.String())
+				input := sb.String()
+				if tc.uses {
+					input = "x-c:\n  " + strings.ReplaceAll(strings.TrimSpace(input), "\n", "\n  ") + "\nk:\n"
+
+					for i := 1; i <= n; i++ {
+						input += fmt.Sprintf("  b%d: %s *a%d\n", i, tc.tag, n)
+					}
+				}
+
+				body := parseBody(t, input)
 				b := &binder{last: map[string]ast.Node{}, bound: map[*ast.AliasNode]ast.Node{}, nulls: map[int]bool{}}
 				ast.Walk(b, body)
 

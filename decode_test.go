@@ -12317,6 +12317,104 @@ func TestDocument_Decode_UnmarshalerAtAlias(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_TaggedAliasOfCollection(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a map shares the map of its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{"a: &a {x: 1}\nb: *a\n", "a: &a {x: 1}\nb: !t *a\n"} {
+			got, err := yamltest.FirstDocument(t, input).Decode[map[string]map[string]int](t.Context())
+			require.NoError(t, err, input)
+
+			got["b"]["y"] = 2
+			assert.Equal(t, map[string]map[string]int{
+				"a": {"x": 1, "y": 2},
+				"b": {"x": 1, "y": 2},
+			}, got, input)
+		}
+	})
+
+	t.Run("a map does not take the value of a type that decodes itself", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A ranMap         `yaml:"A"`
+			C map[string]any `yaml:"C"`
+		}
+
+		err := yamltest.FirstDocument(t, "A: &k {x: 1}\nC: !t *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, ranMap{"x": uint64(1), "ran": true}, got.A)
+		assert.Equal(t, map[string]any{"x": uint64(1)}, got.C)
+	})
+
+	t.Run("a byte slice reads a binary scalar", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			C []byte `yaml:"C"`
+		}
+
+		err := yamltest.FirstDocument(t, "x-a: &k !!binary aGk=\nC: !t *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, []byte("hi"), got.C)
+	})
+
+	t.Run("a byte slice reads a binary tag on the alias", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A string `yaml:"A"`
+			C []byte `yaml:"C"`
+		}
+
+		err := yamltest.FirstDocument(t, "A: &k aGk=\nC: !!binary *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, "aGk=", got.A)
+		assert.Equal(t, []byte("hi"), got.C)
+	})
+
+	t.Run("a tag node takes the tag", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			C ast.TagNode `yaml:"C"`
+		}
+
+		err := yamltest.FirstDocument(t, "x-a: &k {a: 1}\nC: !t *k\n").DecodeInto(t.Context(), &got)
+		require.NoError(t, err)
+		assert.Equal(t, "!t *k", got.C.String())
+	})
+
+	t.Run("a read that fails keeps what it decoded", func(t *testing.T) {
+		t.Parallel()
+
+		refs := yamltest.References("a: &a {a: 1, b: x}\n")
+
+		for _, input := range []string{"*a\n", "!t *a\n"} {
+			var got struct {
+				A int `yaml:"a"`
+				B int `yaml:"b"`
+			}
+
+			err := yamltest.FirstDocument(t, input, refs).DecodeInto(t.Context(), &got)
+			require.ErrorIs(t, err, niceyaml.ErrDecode, input)
+			require.ErrorContains(t, err, "$.b: expected integer, got string", input)
+			assert.Equal(t, 1, got.A, input)
+		}
+	})
+
+	t.Run("an alias without an anchor", func(t *testing.T) {
+		t.Parallel()
+
+		type tree map[string]tree
+
+		_, err := yamltest.FirstDocument(t, "k: !t *b\n").Decode[tree](t.Context())
+		require.EqualError(t, err, `1:7: $.k: could not find alias "b"`)
+	})
+}
+
 // heldAny is a value that decodes itself from the YAML value of its node.
 type heldAny struct {
 	Value any
@@ -28636,6 +28734,35 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 		"alias chain without a custom unmarshaler": {
 			input:  yamltest.AliasChain(150),
 			target: func() any { return new(map[string]any) },
+		},
+		"bytes unmarshaler below a tagged alias of a map": {
+			input:  "k: !t *a\n",
+			target: func() any { return new(map[string]map[string]rawText) },
+			opts: []niceyaml.SourceOption{
+				niceyaml.WithDocumentByteLimit(100),
+				yamltest.References("r: &a {x: " + strings.Repeat("x", 300) + "}\n"),
+			},
+			err: "doc.yaml:1:7: aliases repeat more than 100 bytes of text",
+		},
+		"bytes unmarshaler below a tagged alias of a map past the depth limit": {
+			input:  "k: !t *a\n",
+			target: func() any { return new(map[string]map[string]rawText) },
+			opts: []niceyaml.SourceOption{
+				niceyaml.WithDepthLimit(20),
+				yamltest.References("r: &a {x: " + strings.Repeat("[", 30) + strings.Repeat("]", 30) + "}\n"),
+			},
+			err: "doc.yaml:1:7: aliases nest the document more than 20 levels",
+		},
+		"bytes unmarshaler below a chain of tagged aliases": {
+			// The error binds at the alias of the document, and not at the
+			// last alias of the chain, which the reference holds.
+			input:  "k: !t *b\n",
+			target: func() any { return new(map[string]map[string]rawText) },
+			opts: []niceyaml.SourceOption{
+				niceyaml.WithDocumentByteLimit(100),
+				yamltest.References("r: &a {x: " + strings.Repeat("x", 300) + "}\ns: &b !t *a\n"),
+			},
+			err: "doc.yaml:1:7: aliases repeat more than 100 bytes of text",
 		},
 	}
 

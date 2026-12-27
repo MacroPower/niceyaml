@@ -1090,7 +1090,11 @@ func (d *Decoder) below(
 		v, err = d.createDecodedNewValue(ctx, typ, defaultVal, node)
 		return err
 	})
-	return v, err
+	if err != nil {
+		// The value of a read that fails holds only a part of its node.
+		return reflect.Value{}, err
+	}
+	return v, nil
 }
 
 // at runs read with step on the path of the decoder, and returns the error
@@ -2570,6 +2574,36 @@ var (
 	astNodeType = reflect.TypeOf((*ast.Node)(nil)).Elem()
 )
 
+// taggedAlias returns the alias below the tags of src when a place of type
+// typ reads that alias as it reads the alias without the tags. Maps,
+// structs, slices, and arrays read a mapping or a sequence under a tag as
+// they read it without the tag. So such a place reads the alias through
+// createDecodedNewValue, which reads inside the anchor of the alias, and
+// which counts the text below the alias as repeated text. taggedAlias
+// returns nil for any other place, for an alias of any other content, and
+// for a struct of the type of src, which takes the tag itself.
+func (d *Decoder) taggedAlias(typ reflect.Type, src ast.Node) *ast.AliasNode {
+	if _, ok := src.(*ast.TagNode); !ok {
+		return nil
+	}
+	switch typ.Kind() {
+	case reflect.Map, reflect.Struct, reflect.Slice, reflect.Array:
+	default:
+		return nil
+	}
+	if typ == reflect.TypeOf(src).Elem() {
+		return nil
+	}
+	alias, ok := nodeContent(src).(*ast.AliasNode)
+	if !ok {
+		return nil
+	}
+	if _, ok := d.collectionType(alias); !ok {
+		return nil
+	}
+	return alias
+}
+
 func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.Node) error {
 	fresh := d.freshAnchor
 	d.freshAnchor = false
@@ -2650,6 +2684,30 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		return nil
 	}
 	valueType := dst.Type()
+	if alias := d.taggedAlias(valueType, src); alias != nil {
+		// Below another alias, the place continues at the last alias of a
+		// chain, inside each anchor on the way. So the checks of
+		// createDecodedNewValue, which follow the rest of the chain, do
+		// not run at each alias of the chain. Outside another alias, the
+		// alias of the document gives its position to a limit error, so
+		// the place starts there.
+		for d.aliasDepth > 0 {
+			key := d.aliasKey(alias)
+			next, ok := nodeContent(d.anchorNodeMap[key]).(*ast.AliasNode)
+			if !ok {
+				break
+			}
+			ctx = withAnchor(ctx, key)
+			alias = next
+		}
+		v, err := d.createDecodedNewValue(ctx, valueType, dst, alias)
+		if v.IsValid() {
+			// A read that fails gives what it decoded before the error,
+			// as a read of the content into dst leaves it there.
+			dst.Set(v)
+		}
+		return err
+	}
 	switch valueType.Kind() {
 	case reflect.Ptr:
 		// An alias to a null is a null too.
@@ -3334,7 +3392,9 @@ func (d *Decoder) createDecodedNewValue(
 		err := d.decodeValue(ctx, newValue, node)
 		d.freshAnchor = false
 		if err != nil {
-			return reflect.Value{}, err
+			// decodeValue sets a place that reads through a tagged alias
+			// to what this read decoded before the error.
+			return newValue, err
 		}
 	}
 	if n, ok := pointedNode(typ, node); ok {

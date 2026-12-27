@@ -14521,6 +14521,147 @@ func TestWithAliasLimit_ReferenceLoop(t *testing.T) {
 		}
 	})
 
+	t.Run("tagged alias of a loop without the limit", func(t *testing.T) {
+		t.Parallel()
+
+		// A map, a struct, a slice, and an array read the loop at a tagged
+		// alias as they read it at the alias without the tag.
+		type list []list
+
+		type node struct {
+			X *node `yaml:"x"`
+			Y *node `yaml:"y"`
+		}
+
+		const (
+			tagged   = "x: &a0 {x: !t *a0}\n"
+			untagged = "x: &a0 {x: *a0}\n"
+			both     = "x: &a0 {x: !t *a0, y: !t *a0}\n"
+			sequence = "x: &a0 [!t *a0]\n"
+		)
+
+		tcs := map[string]struct {
+			target func() any
+			want   any
+			refs   string
+			// Input holds the alias under the tag "!t".
+			input string
+		}{
+			"tagged loop into a recursive map": {
+				refs:   tagged,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(tree) },
+				want:   &tree{"k": {"x": nil}},
+			},
+			"tagged loop into a map of maps": {
+				refs:   tagged,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]map[string]any) },
+				want:   &map[string]map[string]any{"k": {"x": nil}},
+			},
+			"tagged loop into a recursive struct": {
+				refs:   tagged,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]node) },
+				want:   &map[string]node{"k": {}},
+			},
+			"tagged loop into a recursive map at the root": {
+				refs:   tagged,
+				input:  "!t *a0\n",
+				target: func() any { return new(tree) },
+				want:   &tree{"x": nil},
+			},
+			"loop without a tag into a recursive map": {
+				refs:   untagged,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(tree) },
+				want:   &tree{"k": {"x": nil}},
+			},
+			"loop without a tag into a map of maps": {
+				refs:   untagged,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]map[string]any) },
+				want:   &map[string]map[string]any{"k": {"x": nil}},
+			},
+			"loop without a tag into a recursive struct": {
+				refs:   untagged,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]node) },
+				want:   &map[string]node{"k": {}},
+			},
+			"two tagged loops into a recursive map": {
+				refs:   both,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(tree) },
+				want:   &tree{"k": {"x": nil, "y": nil}},
+			},
+			"two tagged loops into a map of maps": {
+				refs:   both,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]map[string]any) },
+				want:   &map[string]map[string]any{"k": {"x": nil, "y": nil}},
+			},
+			"two tagged loops into a recursive struct": {
+				refs:   both,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]node) },
+				want:   &map[string]node{"k": {}},
+			},
+			"tagged loop of a sequence into a recursive slice": {
+				refs:   sequence,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string]list) },
+				want:   &map[string]list{"k": {nil}},
+			},
+			"tagged loop of a sequence into a slice": {
+				refs:   sequence,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string][]any) },
+				want:   &map[string][]any{"k": {nil}},
+			},
+			"tagged loop of a sequence into an array": {
+				refs:   sequence,
+				input:  "k: !t *a0\n",
+				target: func() any { return new(map[string][1]any) },
+				want:   &map[string][1]any{"k": {nil}},
+			},
+			"loop through two anchors": {
+				refs:   "a: &a0 {x: !t *b}\nb: &b !u *a0\n",
+				input:  "k: !t *b\n",
+				target: func() any { return new(tree) },
+				want:   &tree{"k": {"x": nil}},
+			},
+			"loop through an anchor in the middle of a chain": {
+				// The alias c reaches the anchor a through b, and a holds
+				// an alias of b. So the pointer at x is nil.
+				refs:   "a: &a {x: *b}\nb: &b !t *a\nc: &c !t *b\n",
+				input:  "k: !t *c\n",
+				target: func() any { return new(map[string]map[string]*rawText) },
+				want:   &map[string]map[string]*rawText{"k": {"x": nil}},
+			},
+		}
+
+		for name, tc := range tcs {
+			inputs := map[string]string{
+				"with the tag":    tc.input,
+				"without the tag": strings.ReplaceAll(tc.input, "!t ", ""),
+			}
+
+			for kind, input := range inputs {
+				t.Run(name+"/"+kind, func(t *testing.T) {
+					t.Parallel()
+
+					doc := yamltest.FirstDocument(t, input,
+						yamltest.References(tc.refs), niceyaml.WithAliasLimit(false))
+
+					got := tc.target()
+					require.NoError(t, doc.DecodeInto(t.Context(), got))
+					assert.Equal(t, tc.want, got)
+				})
+			}
+		}
+	})
+
 	t.Run("anchor on a locally tagged alias of its name without the limit", func(t *testing.T) {
 		t.Parallel()
 
