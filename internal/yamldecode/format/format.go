@@ -7340,6 +7340,11 @@ func commentOnLine(tk *token.Token) bool {
 // two tokens, when the text of the `?` does not start with blanks. The
 // colon of the key then keeps its column relative to the `?`.
 //
+// The `?` that the parser puts in front of a flow collection key does not
+// have text. The text of the key holds the blanks after the "-" or the
+// `?`, as in " [" for "- [a]: b". So keyIndicator does not write blanks
+// for such a `?`.
+//
 // Below a comment line, the scanner gives the indent of a `?` that starts
 // its line to the text of the `?`, and the line break before it to the
 // comment, as in "  ?" for "- ? a\n  # c\n  ? b". With comments, the
@@ -7353,6 +7358,9 @@ func (f *Formatter) keyIndicator(tk *token.Token) string {
 	text := f.origin(tk)
 	if tk.Position != nil {
 		text = f.keyLineIndent(tk, text)
+	}
+	if tk.Origin == "" {
+		return text
 	}
 	prev := tk.Prev
 	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||

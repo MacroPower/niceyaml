@@ -44483,6 +44483,122 @@ func TestDocument_Decode_TextOfCommentAfterPropsKeyColon(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFlowCollectionKeyInItem(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A flow collection can be the first key of a mapping on the line of a
+	// "-" or a "?". A type that reads text gets the blanks between the two
+	// one time, so the key lines up with the later keys of its mapping.
+	// Go-yaml refuses a flow collection key in a block mapping, so only
+	// niceyaml reads the text back.
+	tcs := map[string]struct {
+		input string
+		want  string
+		json  string
+	}{
+		"flow sequence": {
+			input: "v:\n  - [a]: 1\n    c: 2\n",
+			want:  "- [a]: 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"flow mapping": {
+			input: "v:\n  - {a: 1}: 1\n    c: 2\n",
+			want:  "- {a: 1}: 1\n  c: 2\n",
+			json:  `[{"[{a 1}]": 1, "c": 2}]`,
+		},
+		"anchor": {
+			input: "v:\n  - &x [a]: 1\n    c: 2\n",
+			want:  "- &x [a]: 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"tag": {
+			input: "v:\n  - !t [a]: 1\n    c: 2\n",
+			want:  "- !t [a]: 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"only key": {
+			input: "v:\n  - [a]: 1\n",
+			want:  "- [a]: 1\n",
+			json:  `[{"[a]": 1}]`,
+		},
+		"later item": {
+			input: "v:\n  - x\n  - [a]: 1\n    c: 2\n",
+			want:  "- x\n- [a]: 1\n  c: 2\n",
+			json:  `["x", {"[a]": 1, "c": 2}]`,
+		},
+		"several blanks after the dash": {
+			input: "v:\n  -   [a]: 1\n      c: 2\n",
+			want:  "-   [a]: 1\n    c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"nested sequence": {
+			input: "v:\n  - - [a]: 1\n      c: 2\n",
+			want:  "- - [a]: 1\n    c: 2\n",
+			json:  `[[{"[a]": 1, "c": 2}]]`,
+		},
+		"mapping under an explicit key": {
+			input: "v:\n  ? [a]: 1\n    c: 2\n  : x\n",
+			want:  "? [a]: 1\n  c: 2\n: x\n",
+			json:  `{"[{[a] 1} {c 2}]": "x"}`,
+		},
+		"comment after the value": {
+			input: "v:\n  - [a]: 1 # f\n    c: 2\n",
+			want:  "- [a]: 1 # f\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"alias of the sequence": {
+			input: "b: &x\n  - [a]: 1\n    c: 2\nv: *x\n",
+			want:  "- [a]: 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"key below the dash": {
+			input: "v:\n  -\n    [a]: 1\n    c: 2\n",
+			want:  "-\n  [a]: 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"key below a comment": {
+			input: "v:\n  - # f\n    [a]: 1\n    c: 2\n",
+			want:  "- # f\n  [a]: 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+		"written explicit key": {
+			input: "v:\n  - ? [a]\n    : 1\n    c: 2\n",
+			want:  "- ? [a]\n  : 1\n  c: 2\n",
+			json:  `[{"[a]": 1, "c": 2}]`,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			reread, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], reread)
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+			assert.JSONEq(t, tc.json, string(texts["v"]))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfFlowImplicitKeyComment(t *testing.T) {
 	t.Parallel()
 
