@@ -1621,14 +1621,36 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			// A key of the go-yaml type of the null, or of its tag, gets a
 			// copy of the node. A pointer to the type gets the node.
 			"null into a key of its node type": {
-				input:   "&a ~: {price: -1}\n",
-				targets: []any{new(map[ast.NullNode]item), new(map[*ast.NullNode]item)},
-				want:    "1:15: $.'~'.price: negative price",
+				input: "&a ~: {price: -1}\n",
+				targets: []any{
+					new(map[ast.NullNode]item),
+					new(map[*ast.NullNode]item),
+					new(map[*ast.AnchorNode]item),
+				},
+				want: "1:15: $.'~'.price: negative price",
 			},
 			"tagged null into a key of its node type": {
-				input:   "!!null ~: {price: -1}\n",
-				targets: []any{new(map[ast.TagNode]item), new(map[*ast.TagNode]item)},
-				want:    "1:19: $.'~'.price: negative price",
+				input: "!!null ~: {price: -1}\n",
+				targets: []any{
+					new(map[ast.TagNode]item),
+					new(map[*ast.TagNode]item),
+					new(map[*ast.NullNode]item),
+				},
+				want: "1:19: $.'~'.price: negative price",
+			},
+			"tagged null under an anchor into a key of its node type": {
+				input: "&a !!null ~: {price: -1}\n",
+				targets: []any{
+					new(map[*ast.NullNode]item),
+					new(map[*ast.TagNode]item),
+					new(map[*ast.AnchorNode]item),
+				},
+				want: "1:22: $.'~'.price: negative price",
+			},
+			"anchored scalar into a key of the anchor type": {
+				input:   "&a 5: {price: -1}\n",
+				targets: []any{new(map[ast.AnchorNode]item), new(map[*ast.AnchorNode]item)},
+				want:    "1:15: $.5.price: negative price",
 			},
 			"alias of a null into a key of its node type": {
 				input: stringtest.LinesLF(
@@ -1642,6 +1664,9 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				}), new(struct {
 					Base any                    `yaml:"base"`
 					M    map[*ast.NullNode]item `yaml:"m"`
+				}), new(struct {
+					Base any               `yaml:"base"`
+					M    map[ast.Node]item `yaml:"m"`
 				})},
 				want: "3:16: $.m.'~'.price: negative price",
 			},

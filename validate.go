@@ -1322,6 +1322,11 @@ type keyTextsID struct {
 // the entries that set one key, merges included, the one that the decode
 // keeps wins. The walk reads each mapping once for each t, and every
 // caller shares the result, so a caller must not change it.
+//
+// The map omits a key that is a sequence or a mapping, because a path
+// cannot hold text for it. The map is empty when node is an alias that
+// takes its mapping from a reference document, where [selfWalker.valueNode]
+// stops.
 func (w *selfWalker) keyNames(node ast.Node, t reflect.Type) map[any]string {
 	id := keyTextsID{node: node, typ: t}
 	if names, ok := w.keyTexts[id]; ok {
@@ -1345,7 +1350,7 @@ func (w *selfWalker) keyNames(node ast.Node, t reflect.Type) map[any]string {
 	// keeps, as the merge spec orders the keys of a mapping and of its
 	// merge keys.
 	for entry := range datapath.Members(w.pathResolver(), mapping) {
-		w.addKeyName(entry.Key, t, names)
+		w.addKeyName(entry, t, names)
 	}
 
 	return names
@@ -1368,20 +1373,15 @@ func (w *selfWalker) keyDecoder() *yamldecode.Decoder {
 	return w.decoder
 }
 
-// addKeyName adds the text of key to names under the value key decodes to
-// as type t, unless names already holds that value.
-func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[any]string) {
-	name, ok := w.pathResolver().KeyName(key)
+// addKeyName adds the text of the key of entry to names under the value
+// that the key decodes to as type t, unless names already holds that value.
+func (w *selfWalker) addKeyName(entry *ast.MappingValueNode, t reflect.Type, names map[any]string) {
+	name, ok := w.pathResolver().KeyName(entry.Key)
 	if !ok {
 		return
 	}
 
-	node := w.keyNode(key)
-	if node == nil {
-		return
-	}
-
-	decoded, ok := w.decodeKey(key, node, t)
+	decoded, ok := w.decodeKey(entry, t)
 	if !ok {
 		return
 	}
@@ -1396,45 +1396,35 @@ func (w *selfWalker) addKeyName(key ast.MapKeyNode, t reflect.Type, names map[an
 	}
 }
 
-// decodeKey returns the value that key decodes to as type t, where node is
-// the node that key decodes from. It reports false when the decode of the
-// key fails. The decoder reads some keys as a null, such as `~`, `&a ~`,
-// or an alias to a null. Such a key leaves a pointer t nil and any other t
-// at its start, as it does in the decode. A t of the go-yaml type of the
-// key node, such as [ast.NullNode], gets a copy of that node instead, and so
-// does a t that is a pointer to that type. A key of a type that decodes
-// itself reads the null through its unmarshaler, as in the decode.
-func (w *selfWalker) decodeKey(key ast.MapKeyNode, node ast.Node, t reflect.Type) (reflect.Value, bool) {
-	dec := w.keyDecoder()
-	null := !dec.DecodesKeyItself(w.keyCtx, t) && dec.ReadsNull(w.keyCtx, t, key)
+// nameOnly is the value type of the maps that [selfWalker.decodeKey]
+// decodes. A program cannot name the type, so it cannot register an
+// unmarshaler for such a map.
+type nameOnly struct{}
 
-	if t.Kind() == reflect.Pointer {
-		if null {
-			return reflect.New(t).Elem(), true
-		}
+// decodeKey returns the key of type t that the decode of a map gives for
+// the key of entry. It reports false when the decode of the key fails.
+//
+// The decode of a map has its own rules for some keys, such as a null and a
+// key of a type that decodes itself. So decodeKey decodes a map that holds
+// only the key of entry, with a null as its value, and returns the key of
+// that map.
+func (w *selfWalker) decodeKey(entry *ast.MappingValueNode, t reflect.Type) (reflect.Value, bool) {
+	keyOnly := *entry
+	keyOnly.Value = ast.Null(entry.Start)
 
-		t = t.Elem()
-	}
+	decoded := reflect.New(reflect.MapOf(t, reflect.TypeFor[nameOnly]()))
 
-	// The key starts from the defaults of its type, as the decoder of the
-	// decode starts each key.
-	start, err := w.cfg.defaults.start(t, node)
+	err := decodeWithRecover(w.keyCtx, w.keyDecoder(), &keyOnly, decoded.Interface())
 	if err != nil {
 		return reflect.Value{}, false
 	}
 
-	decoded := reflect.New(t)
-	decoded.Elem().Set(start)
-
-	// The decode leaves a key that reads as a null at its start.
-	if !null {
-		err = decodeWithRecover(w.keyCtx, dec, node, decoded.Interface())
-		if err != nil {
-			return reflect.Value{}, false
-		}
+	keys := decoded.Elem().MapRange()
+	if !keys.Next() {
+		return reflect.Value{}, false
 	}
 
-	return decoded.Elem(), true
+	return keys.Key(), true
 }
 
 // valueNode returns the node that node decodes from, past each `?` and
@@ -1480,58 +1470,6 @@ func (w *selfWalker) valueNode(node ast.Node) ast.Node {
 
 		default:
 			return wrapTags(node, tags)
-		}
-	}
-
-	return nil
-}
-
-// keyNode returns the node that the decode hands the unmarshaler of key,
-// past its `?` and each anchor and through each alias. A tagged node stays
-// whole, with each anchor and alias under its tag, because the decode
-// hands it to an unmarshaler that way. An alias that leads back to itself
-// gives nil.
-//
-// An alias of an anchor in a reference document reads the content of that
-// anchor through [document.resolveAlias], as the decode reads it. Such an
-// alias that the document cannot resolve stays as it is.
-func (w *selfWalker) keyNode(node ast.Node) ast.Node {
-	followed := map[*ast.AliasNode]bool{}
-
-	for !astnode.IsNil(node) {
-		switch n := node.(type) {
-		case *ast.MappingKeyNode:
-			node = n.Value
-		case *ast.AnchorNode:
-			node = n.Value
-
-		case *ast.AliasNode:
-			if followed[n] {
-				return nil
-			}
-
-			followed[n] = true
-
-			content, err := w.pathResolver().Deref(n)
-			if errors.Is(err, paths.ErrReferenceAlias) {
-				ref, ok := w.node.doc.resolveAlias(n)
-				if !ok {
-					return n
-				}
-
-				node = ref
-
-				continue
-			}
-
-			if err != nil {
-				return nil
-			}
-
-			node = content
-
-		default:
-			return node
 		}
 	}
 

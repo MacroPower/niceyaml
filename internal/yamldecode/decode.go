@@ -3680,21 +3680,6 @@ func (d *Decoder) decodesItself(typ reflect.Type) bool {
 	return d.canDecodeByUnmarshaler(reflect.New(typ).Elem())
 }
 
-// DecodesKeyItself reports whether a decode of a map reads a key of type
-// typ through its unmarshaler. The decode hands that unmarshaler the node
-// that a value of typ reads, a null included. A pointer key type decodes as a pointer value does, so
-// DecodesKeyItself reports false for it. A decoder that has not decoded
-// yet first reads its options and its references with ctx, so a custom
-// unmarshaler of the decoder counts.
-func (d *Decoder) DecodesKeyItself(ctx context.Context, typ reflect.Type) bool {
-	if !d.isInitialized() {
-		if err := d.decodeInit(ctx); err != nil {
-			return false
-		}
-	}
-	return typ.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(reflect.New(typ).Elem())
-}
-
 // ReadsNull reports whether a decode reads node, a value or a key below
 // the document, as a null in a value of type typ. Such a read sets a
 // pointer to nil, and it leaves any other value at its start. A value that
@@ -3709,7 +3694,7 @@ func (d *Decoder) DecodesKeyItself(ctx context.Context, typ reflect.Type) bool {
 // that decodes itself. So node can also be the root of a decode. A decoder
 // that has not decoded yet first reads its options and its references with
 // ctx, so an alias can lead to an anchor that the document sets before
-// node. A key of a type that [Decoder.DecodesKeyItself] reports reaches
+// node. The decode of a map hands a key of a type that decodes itself to
 // its unmarshaler instead, a null included.
 func (d *Decoder) ReadsNull(ctx context.Context, typ reflect.Type, node ast.Node) bool {
 	if !d.isInitialized() {
