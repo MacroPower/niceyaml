@@ -1410,7 +1410,9 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 // readContent returns the node that a decode of node reads, and the alias
 // that node holds, if any. For an anchor, the decode reads the anchor's
 // value. For an alias, it reads the content of the anchor that the alias
-// names.
+// names. An alias inside the content of that anchor reads as null, so
+// readContent returns a null that holds the token of the alias, as
+// [decodetree.Tree.Resolve] does.
 func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 	value := node
 	if anchor, ok := node.(*ast.AnchorNode); ok {
@@ -1420,6 +1422,10 @@ func (n *Node) readContent(node ast.Node) (ast.Node, *ast.AliasNode) {
 	alias, ok := value.(*ast.AliasNode)
 	if !ok {
 		return value, nil
+	}
+
+	if n.doc.state.Facts().Enclosed[alias] {
+		return ast.Null(alias.Start), alias
 	}
 
 	held, err := n.doc.aliasContent(alias)
@@ -3126,7 +3132,8 @@ func (n *Node) decodeUnbound(
 	// A document body or a Node at an alias that reads a reference
 	// document holds the alias. The decode reads the content of its anchor
 	// there, so the tests for a null read that content, with any tag on
-	// it.
+	// it. A Node at an alias inside its own anchor holds the alias too, and
+	// the content that readContent gives there is a null.
 	null := astnode.IsNil(value) || value.Type() == ast.NullType
 	typ := reflect.TypeOf(v).Elem()
 	kind := typ.Kind()
@@ -3344,11 +3351,22 @@ func withoutPaths(err error) error {
 // [Node.rootReference] gives it, in place of such an alias. An alias
 // inside the anchor that names it then reads null, as it does where the
 // alias lies below the root.
+//
+// For node itself at an alias inside the anchor that it names, the decoder
+// reads the null that [Node.readContent] returns. A value of the
+// [ast.Node] interface then gets that null and not the alias.
 func (n *Node) readRoot(node ast.Node) ast.Node {
-	if _, alias := n.readContent(node); alias != nil {
-		if anchor, ok := n.rootReference(alias); ok {
-			return anchor
-		}
+	read, alias := n.readContent(node)
+	if alias == nil {
+		return node
+	}
+
+	if n.doc.state.Facts().Enclosed[alias] {
+		return read
+	}
+
+	if anchor, ok := n.rootReference(alias); ok {
+		return anchor
 	}
 
 	return node
@@ -4093,8 +4111,11 @@ func decodeWithRecover(ctx context.Context, dec *yamldecode.Decoder, node ast.No
 // An [ast.Node] in the result is the node that [Node.AST] returns for its
 // place, and at an alias it is the content of the anchor. The node is part
 // of the tree that [Source.File] returns, so a caller must not modify it.
-// The Decoding section of the package documentation names the nodes that
-// are not the document's, such as the nodes inside reference documents.
+// The exception is a Decode of an [ast.Node] from a Node at an alias inside
+// the content of its own anchor. It returns a null that the decode makes,
+// which is not part of that tree. The Decoding section of the package
+// documentation names the nodes that are not the document's, such as the
+// nodes inside reference documents.
 func (n *Node) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, error) {
 	var zero T
 
@@ -4357,8 +4378,9 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // value. For a Node from [Node.At] at `$.spec`, the comment of
 // `$.spec.replicas` in the document has the key `$.replicas`. A Node at an
 // alias keys its comments from the content of the anchor that the alias
-// reads. For keys from the root of the document, call YAMLComments on the
-// Node that [Node.Document] returns.
+// reads. An alias inside the content of its own anchor reads null, so the
+// map of a Node at such an alias is empty. For keys from the root of the
+// document, call YAMLComments on the Node that [Node.Document] returns.
 //
 // Each mapping key in a path takes the name that a decode into an `any`
 // gives it, such as `$.null` for `~` and `$.1` for `0x1`, also for an

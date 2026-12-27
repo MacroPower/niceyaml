@@ -7787,6 +7787,11 @@ func TestNode_YAMLComments(t *testing.T) {
 			path:  paths.Doc().Child("m"),
 			want:  yaml.CommentMap{"$.x": {yaml.LineComment(" x")}},
 		},
+		"node at an alias inside its own anchor reads a null without comments": {
+			input: stringtest.LinesLF("a: &a", "  # h", "  k: *a # c", "  j: 1 # j"),
+			path:  paths.Doc().Child("a").Child("k"),
+			want:  yaml.CommentMap{},
+		},
 		"node inside an alias keys from the content of its anchor": {
 			input: stringtest.LinesLF("base: &base", "  x:", "    y: 1 # y", "m: *base"),
 			path:  paths.Doc().Child("m").Child("x"),
@@ -57466,6 +57471,97 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 			Decode[map[string]ast.File](t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, map[string]ast.File{"a": {Name: "x"}}, got)
+	})
+}
+
+func TestDocument_DecodeAt_AliasInsideItsAnchor(t *testing.T) {
+	t.Parallel()
+
+	type inner struct{ X int }
+
+	// Each path selects an alias inside the anchor that it names. The
+	// alias reads as a null, as it does in a decode of the document.
+	tcs := map[string]struct {
+		input string
+		path  string
+	}{
+		"entry of a mapping":      {input: "a: &a\n  k: *a\n", path: "$.a.k"},
+		"element of a sequence":   {input: "c: &c [*c]\n", path: "$.c[0]"},
+		"below another container": {input: "a: &a\n  k:\n  - {x: *a}\n", path: "$.a.k[0].x"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+			node := yamltest.At(t, doc, paths.MustParse(tc.path))
+
+			// The null leaves each value at its start.
+			gotStruct := inner{X: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &gotStruct))
+			assert.Equal(t, inner{X: 1}, gotStruct)
+
+			gotMap := map[string]int{"x": 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &gotMap))
+			assert.Equal(t, map[string]int{"x": 1}, gotMap)
+
+			gotSlice := []int{1}
+			require.NoError(t, node.DecodeInto(t.Context(), &gotSlice))
+			assert.Equal(t, []int{1}, gotSlice)
+
+			gotInt := 1
+			require.NoError(t, node.DecodeInto(t.Context(), &gotInt))
+			assert.Equal(t, 1, gotInt)
+
+			gotTime := time.Unix(5, 0)
+			require.NoError(t, node.DecodeInto(t.Context(), &gotTime))
+			assert.Equal(t, time.Unix(5, 0), gotTime)
+
+			gotMapping := ast.MappingNode{IsFlowStyle: true}
+			require.NoError(t, node.DecodeInto(t.Context(), &gotMapping))
+			assert.Equal(t, ast.MappingNode{IsFlowStyle: true}, gotMapping)
+
+			// The null sets a pointer and an interface to nil.
+			gotPointer := &inner{X: 1}
+			require.NoError(t, node.DecodeInto(t.Context(), &gotPointer))
+			assert.Nil(t, gotPointer)
+
+			gotAny := any(1)
+			require.NoError(t, node.DecodeInto(t.Context(), &gotAny))
+			assert.Nil(t, gotAny)
+
+			// A value and a pointer of the type of the null get the null.
+			gotNull, err := doc.DecodeAt[ast.NullNode](t.Context(), paths.MustParse(tc.path))
+			require.NoError(t, err)
+			require.NotNil(t, gotNull.Token)
+			assert.Equal(t, "null", gotNull.String())
+
+			gotNode, err := doc.DecodeAt[*ast.NullNode](t.Context(), paths.MustParse(tc.path))
+			require.NoError(t, err)
+			require.NotNil(t, gotNode)
+			assert.Equal(t, "null", gotNode.String())
+
+			gotInterface, err := doc.DecodeAt[ast.Node](t.Context(), paths.MustParse(tc.path))
+			require.NoError(t, err)
+			assert.IsType(t, &ast.NullNode{}, gotInterface)
+
+			// The decode does not call an unmarshaler of the type, as it
+			// does not at a written null.
+			gotText := plainText("start")
+			require.NoError(t, node.DecodeInto(t.Context(), &gotText))
+			assert.Equal(t, plainText("start"), gotText)
+		})
+	}
+
+	t.Run("self validation binds at the alias", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "a: &a\n  k: *a\n")
+
+		_, err := doc.DecodeAt[inner](t.Context(), paths.MustParse("$.a.k"),
+			niceyaml.WithValueCheck(func(context.Context, *inner) error { return errors.New("bad value") }))
+		require.EqualError(t, err, "2:6: $.a.k: bad value")
 	})
 }
 
