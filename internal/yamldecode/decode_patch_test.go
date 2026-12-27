@@ -20229,6 +20229,202 @@ func TestResolveAliasTaggedAliasChain(t *testing.T) {
 	assert.Equal(t, walked, resolved)
 }
 
+func TestResolveAliasTaggedAliasChainCost(t *testing.T) {
+	t.Parallel()
+
+	// The number of calls to the resolver counts the steps that the decoder
+	// takes along the aliases of a chain. For a chain that leads to a
+	// scalar, the calls grow with its length. A chain that ends in a loop
+	// takes calls that grow with the square of its length.
+	const (
+		linear    = 3
+		quadratic = 5
+	)
+
+	decodeAny := func(d *yaml.Decoder, body ast.Node) error {
+		var v any
+
+		return d.DecodeFromNode(body, &v)
+	}
+	decodeStrings := func(d *yaml.Decoder, body ast.Node) error {
+		var v map[string]string
+
+		return d.DecodeFromNode(body, &v)
+	}
+	decodeAnys := func(d *yaml.Decoder, body ast.Node) error {
+		var v map[string]any
+
+		return d.DecodeFromNode(body, &v)
+	}
+	decodePointers := func(d *yaml.Decoder, body ast.Node) error {
+		var v map[string]*string
+
+		return d.DecodeFromNode(body, &v)
+	}
+
+	tcs := map[string]struct {
+		decode func(d *yaml.Decoder, body ast.Node) error
+		end    string
+		tag    string
+		growth int
+	}{
+		"string under a local tag into strings": {
+			end: "x", tag: "!t", decode: decodeStrings, growth: linear,
+		},
+		"string under a local tag into any values": {
+			end: "x", tag: "!t", decode: decodeAnys, growth: linear,
+		},
+		"string under a local tag into string pointers": {
+			end: "x", tag: "!t", decode: decodePointers, growth: linear,
+		},
+		"string under a str tag into strings": {
+			end: "x", tag: "!!str", decode: decodeStrings, growth: linear,
+		},
+		"string under a str tag into any values": {
+			end: "x", tag: "!!str", decode: decodeAnys, growth: linear,
+		},
+		"string under a str tag into string pointers": {
+			end: "x", tag: "!!str", decode: decodePointers, growth: linear,
+		},
+		"null under a local tag into strings": {
+			end: "~", tag: "!t", decode: decodeStrings, growth: linear,
+		},
+		"null under a local tag into any values": {
+			end: "~", tag: "!t", decode: decodeAnys, growth: linear,
+		},
+		"null under a local tag into string pointers": {
+			end: "~", tag: "!t", decode: decodePointers, growth: linear,
+		},
+		"null under a str tag into strings": {
+			end: "~", tag: "!!str", decode: decodeStrings, growth: linear,
+		},
+		"null under a str tag into any values": {
+			end: "~", tag: "!!str", decode: decodeAnys, growth: linear,
+		},
+		"null under a str tag into string pointers": {
+			end: "~", tag: "!!str", decode: decodePointers, growth: linear,
+		},
+		"loop under a str tag into an any": {
+			end: "!t *a0", tag: "!!str", decode: decodeAny, growth: quadratic,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := func(n int) int {
+				var sb strings.Builder
+
+				fmt.Fprintf(&sb, "a0: &a0 %s\n", tc.end)
+
+				for i := 1; i <= n; i++ {
+					fmt.Fprintf(&sb, "a%[1]d: &a%[1]d %[3]s *a%[2]d\n", i, i-1, tc.tag)
+				}
+
+				body := parseBody(t, sb.String())
+				b := &binder{last: map[string]ast.Node{}, bound: map[*ast.AliasNode]ast.Node{}, nulls: map[int]bool{}}
+				ast.Walk(b, body)
+
+				count := 0
+				dec := yaml.NewDecoder(
+					bytes.NewReader(nil),
+					yaml.ResolveAlias(func(alias *ast.AliasNode) (ast.Node, bool) {
+						count++
+
+						node, ok := b.bound[alias]
+
+						return node, ok
+					}),
+				)
+
+				require.NoError(t, tc.decode(dec, body))
+
+				return count
+			}
+
+			short, long := calls(100), calls(200)
+			assert.Less(t, long, tc.growth*short, "%d calls for 100 aliases", short)
+		})
+	}
+}
+
+func TestResolveAliasStringTagInsideOpenAnchor(t *testing.T) {
+	t.Parallel()
+
+	// The first element leads back to the anchor that the decoder is
+	// reading, so it reads as null, and the "!!str" tag reads that null as
+	// "". The decoder reads the anchor again for z, and the alias under the
+	// tag then still ends at the open anchor, not at the sequence.
+	body := parseBody(t, "x: &a0 [&a1 !t *a0, !!str *a1]\nz: *a0\n")
+
+	var got any
+
+	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &got))
+	assert.Equal(t, map[string]any{"x": []any{nil, ""}, "z": []any{nil, ""}}, got)
+}
+
+func TestResolveAliasOpenAnchorOfCollection(t *testing.T) {
+	t.Parallel()
+
+	// Each alias leads back to the collection that the decoder is reading,
+	// so a place of the type of the collection reads it as null, under a
+	// "!!str" tag too.
+	t.Run("sequence", func(t *testing.T) {
+		t.Parallel()
+
+		body := parseBody(t, "x: &a0 [!t *a0, !!str *a0]\n")
+
+		var got map[string][][]any
+
+		require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &got))
+		assert.Equal(t, map[string][][]any{"x": {nil, nil}}, got)
+	})
+
+	t.Run("mapping", func(t *testing.T) {
+		t.Parallel()
+
+		body := parseBody(t, "x: &a0 {k: !t *a0, l: !!str *a0}\n")
+
+		var got map[string]map[string]map[string]any
+
+		require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body)).DecodeFromNode(body, &got))
+		assert.Equal(t, map[string]map[string]map[string]any{"x": {"k": nil, "l": nil}}, got)
+	})
+}
+
+func TestResolveAliasOfStringTagOverAliasOfNull(t *testing.T) {
+	t.Parallel()
+
+	// The alias at c has no tag of its own. The "!!str" tag at its anchor
+	// still applies, so the pointer reads the null at a as "" and not as
+	// nil.
+	body := parseBody(t, "a: &a ~\nb: &b !!str *a\nc: *b\n")
+
+	mapping, ok := body.(*ast.MappingNode)
+	require.True(t, ok)
+
+	var got *string
+
+	dec := yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body))
+	require.NoError(t, dec.DecodeFromNode(mapping.Values[2].Value, &got))
+	require.NotNil(t, got)
+	assert.Empty(t, *got)
+}
+
+func TestStringTagOverAliasOfReusedAnchorName(t *testing.T) {
+	t.Parallel()
+
+	// Without a resolver, the alias inside b reads the last anchor named a.
+	// The check of the tag at c follows b to 1, and the check at e follows
+	// b to the sequence, so the decoder must not keep the end of the first
+	// walk.
+	var got any
+
+	err := yaml.Unmarshal([]byte("a: &a 1\nb: &b !t *a\nc: !!str *b\nd: &a [1]\ne: !!str *b\n"), &got)
+	require.ErrorContains(t, err, "[5:10] cannot unmarshal []interface {} into Go value of type string")
+}
+
 func TestUnmarshalerBytesFlowKeyStartingWithColon(t *testing.T) {
 	t.Parallel()
 

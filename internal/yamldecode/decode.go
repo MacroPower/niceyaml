@@ -121,9 +121,9 @@ type Decoder struct {
 	// of the anchor reads the tag too, as it does where the anchor comes
 	// first. The decoder binds the anchor to the tag.
 	holders map[*ast.AnchorNode]*ast.TagNode
-	// collectionTypes holds the result of collectionType for each node
-	// that an alias reads under ResolveAlias.
-	collectionTypes map[ast.Node]collectionRead
+	// ends holds the result of endOf for each node that an alias reads
+	// under ResolveAlias.
+	ends map[ast.Node]nodeEnd
 	// through counts, for each anchor in holders, the reads of its tag
 	// that bind the anchor. Such a read reads the anchor below the tag as
 	// its value alone.
@@ -3337,6 +3337,15 @@ func (d *Decoder) readsOpenNull(ctx context.Context, typ reflect.Type, node ast.
 // reads the alias as null. A converting tag earlier on the walk still
 // applies after such a tag.
 func (d *Decoder) readsOpenAlias(ctx context.Context, typ reflect.Type, node ast.Node) bool {
+	if d.resolveAlias != nil {
+		// Only a walk that loops, or that passes a collection, can lead
+		// to an open anchor.
+		switch d.endOf(node).node.(type) {
+		case nil, *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode:
+		default:
+			return false
+		}
+	}
 	read := map[string]struct{}{}
 	isOpen := func(key string) bool {
 		_, inRead := read[key]
@@ -3392,6 +3401,24 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 		anchors []*ast.AnchorNode
 	)
 	tagged, converted := false, false
+	if d.resolveAlias != nil {
+		// A walk to a null does not pass an open anchor. The content of
+		// an open anchor holds node, so a walk through that anchor loops
+		// or ends at a collection.
+		for {
+			key, ok := node.(*ast.MappingKeyNode)
+			if !ok {
+				break
+			}
+			node = key.Value
+		}
+		end := d.endOf(node)
+		if _, ok := end.node.(*ast.NullNode); !ok {
+			return nil, false
+		}
+		node, anchors = end.node, end.anchors
+		tagged, converted = end.tagged, end.converted
+	}
 	for {
 		switch n := node.(type) {
 		case *ast.NullNode:
@@ -3579,65 +3606,104 @@ func stringOverWrittenNull(tag *ast.TagNode) bool {
 // the decoder refuses such a node under either tag. The walk looks at the
 // nodes and not at the decoded value, so "!!str" still reads the bytes of a
 // "!!binary" scalar.
+func (d *Decoder) collectionType(node ast.Node) (reflect.Type, bool) {
+	switch d.endOf(node).node.(type) {
+	case *ast.MappingNode, *ast.MappingValueNode:
+		return reflect.TypeOf(map[string]any(nil)), true
+	case *ast.SequenceNode:
+		return reflect.TypeOf([]any(nil)), true
+	}
+	return nil, false
+}
+
+// nodeEnd is a result of endOf.
+type nodeEnd struct {
+	// node is the node that the walk ends at. It is nil when the walk
+	// loops, and at an alias of an anchor that the decoder does not hold
+	// or is reading.
+	node ast.Node
+	// tagged reports a tag on the walk. converted reports a tag on the
+	// walk that does not keep a null, as keepsNull reports it.
+	tagged, converted bool
+	// anchors holds the anchors on the walk, in the order of the walk.
+	anchors []*ast.AnchorNode
+}
+
+// endOf follows node through its tags, its anchors, and its aliases to the
+// first other node. It ends at a "!!str" tag over a written null, as
+// stringOverWrittenNull reports it, because every target reads that tag as
+// the text of the null.
 //
 // niceyaml: under ResolveAlias, the node that an alias reads does not
 // depend on the place of the alias. So the walk from that node always
 // ends the same way, and the decoder keeps the result for each node that
-// a walk reached through an alias. A later walk stops at such a node. So
-// the walks of a chain of n aliases under tags, as in
+// a walk reached through an alias. A later walk stops at such a node.
+// collectionType, readsNull, and readsOpenAlias all read these results. So
+// their walks of a chain of n aliases under tags, as in
 // "a1: &a1 !!str *a0", take time that grows with n and not with the
-// square of n.
-func (d *Decoder) collectionType(node ast.Node) (reflect.Type, bool) {
-	var reached []ast.Node
-	typ, ok := d.walkCollectionType(node, &reached)
-	if len(reached) > 0 {
-		if d.collectionTypes == nil {
-			d.collectionTypes = map[ast.Node]collectionRead{}
-		}
-		for _, n := range reached {
-			d.collectionTypes[n] = collectionRead{typ: typ, ok: ok}
-		}
+// square of n. The decoder also keeps each result without a node. So a
+// later walk of a loop stops too, and an alias that led to an anchor that
+// the decoder was reading gives the same result after that read. Without a
+// resolver, a later anchor can take the name of an alias, so endOf keeps
+// nothing.
+func (d *Decoder) endOf(node ast.Node) nodeEnd {
+	// part is the walk from one node to the next alias. The walk has a
+	// part for node, and one for each node that it reaches through an
+	// alias.
+	type part struct {
+		start             ast.Node
+		tagged, converted bool
+		anchors           []*ast.AnchorNode
 	}
-	return typ, ok
-}
-
-// collectionRead is a result of collectionType.
-type collectionRead struct {
-	typ reflect.Type
-	ok  bool
-}
-
-// walkCollectionType is the walk of collectionType. Under ResolveAlias, it
-// adds each node that it reaches through an alias to reached, and it
-// returns the kept result of such a node.
-func (d *Decoder) walkCollectionType(node ast.Node, reached *[]ast.Node) (reflect.Type, bool) {
+	parts := []part{{start: node}}
 	followed := map[*ast.AliasNode]bool{}
+	var end nodeEnd
+walk:
 	for {
+		p := &parts[len(parts)-1]
 		switch n := node.(type) {
 		case *ast.TagNode:
+			if stringOverWrittenNull(n) {
+				end.node = n
+				break walk
+			}
+			p.tagged = true
+			p.converted = p.converted || !keepsNull(n)
 			node = n.Value
 		case *ast.AnchorNode:
+			p.anchors = append(p.anchors, n)
 			node = n.Value
 		case *ast.AliasNode:
 			if followed[n] {
-				return nil, false
+				break walk
 			}
 			followed[n] = true
 			node = d.anchorNodeMap[d.aliasKey(n)]
-			if d.resolveAlias != nil {
-				if read, ok := d.collectionTypes[node]; ok {
-					return read.typ, read.ok
-				}
-				*reached = append(*reached, node)
+			if node == nil {
+				break walk
 			}
-		case *ast.MappingNode, *ast.MappingValueNode:
-			return reflect.TypeOf(map[string]any(nil)), true
-		case *ast.SequenceNode:
-			return reflect.TypeOf([]any(nil)), true
+			if kept, ok := d.ends[node]; ok {
+				end = kept
+				break walk
+			}
+			parts = append(parts, part{start: node})
 		default:
-			return nil, false
+			end.node = n
+			break walk
 		}
 	}
+	for i, p := range slices.Backward(parts) {
+		end.tagged = end.tagged || p.tagged
+		end.converted = end.converted || p.converted
+		end.anchors = slices.Concat(p.anchors, end.anchors)
+		if i > 0 && d.resolveAlias != nil {
+			if d.ends == nil {
+				d.ends = map[ast.Node]nodeEnd{}
+			}
+			d.ends[p.start] = end
+		}
+	}
+	return end
 }
 
 // keepsNull reports whether tag reads a null under it as a null, as

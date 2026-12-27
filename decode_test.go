@@ -55424,6 +55424,58 @@ func TestDocument_Decode_AliasOfTagBeforeAnchorTyped(t *testing.T) {
 	})
 }
 
+// markedAny is a value that decodes itself from the YAML value of its
+// node. Each call of its method points Mark to a new int.
+type markedAny struct {
+	Value any
+	Mark  *int
+}
+
+func (m *markedAny) UnmarshalYAML(unmarshal func(any) error) error {
+	m.Mark = new(int)
+
+	return unmarshal(&m.Value)
+}
+
+func TestDocument_Decode_AliasOfNullBeforeAnchor(t *testing.T) {
+	t.Parallel()
+
+	// B reads the null of A through a tagged alias. The decoder then drops
+	// the value that A gave for the anchor, although B reaches the anchor
+	// only through the alias. So C reads the null again.
+	const input = "a: !t &k\nb: !u *k\nc: *k\n"
+
+	t.Run("any place", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A markedAny `yaml:"a"`
+			B *int      `yaml:"b"`
+			C any       `yaml:"c"`
+		}
+
+		require.NoError(t, yamltest.FirstDocument(t, input).DecodeInto(t.Context(), &got))
+		assert.Nil(t, got.B)
+		assert.Nil(t, got.C)
+	})
+
+	t.Run("place of the type of the anchor", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct {
+			A markedAny `yaml:"a"`
+			B *int      `yaml:"b"`
+			C markedAny `yaml:"c"`
+		}
+
+		require.NoError(t, yamltest.FirstDocument(t, input).DecodeInto(t.Context(), &got))
+		assert.Nil(t, got.B)
+		require.NotNil(t, got.A.Mark)
+		require.NotNil(t, got.C.Mark)
+		assert.NotSame(t, got.A.Mark, got.C.Mark)
+	})
+}
+
 func TestDocument_DecodeAt_AliasOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
