@@ -545,6 +545,11 @@ type Formatter struct {
 	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
 	// scalar.
 	mergeKey *ast.StringNode
+	// movedPair is the pair that collectionTagBeforeKey reported last, whose
+	// key starts the line after the tag of its mapping. movedColumn is the
+	// column of the key on that line, counted from 0.
+	movedPair   *ast.MappingValueNode
+	movedColumn int
 	// underMerge reports whether the innermost pair that the formatter
 	// writes has a merge key, as enterPair sets it. The value of that pair
 	// is then a mapping that the decoder merges, or a sequence of them.
@@ -2915,6 +2920,12 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	if merge && f.flow == 0 {
 		value = f.compactValueBelow(n, value)
 	}
+	if lit, column, ok := indicatorOf(n.Value); ok && n == f.movedPair {
+		// niceyaml: the document counts the indentation indicator from the
+		// column of the first prop of the mapping. The text counts it from
+		// movedColumn, so the content moves by the difference.
+		value = placeIndicator(value, lit, f.block, column)
+	}
 	colon := f.colonText(n)
 	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
 		// niceyaml: go-yaml refuses an implicit key with props and
@@ -2961,9 +2972,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 // under a `?` with an empty comment after it, as in "? !!int '1' #\n: |".
 // Go-yaml counts the indent of the block scalar
 // from the column of the quoted key, as quotedKeyBeforeBlockScalar
-// describes, and a comment after the key ends that count. A plain or a
-// quoted key after the collection tag of its mapping takes the column of
-// keyAfterCollectionTag for the colon.
+// describes, and a comment after the key ends that count. When the key
+// follows the collection tag of its mapping, the colon takes the column
+// that collectionTagBeforeKey returned for the key.
 func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key string) (string, bool) {
 	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !f.blockScalarValue(n.Value) {
 		return "", false
@@ -2992,7 +3003,9 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 		return "", false
 	}
 	column := tk.Position.Column - 1
-	if c, ok := keyAfterCollectionTag(n); ok {
+	if n == f.movedPair {
+		column = f.movedColumn
+	} else if c, ok := keyAfterCollectionTag(n); ok {
 		column = c
 	}
 	text := strings.TrimRight(key[start:], " \t")
@@ -3003,9 +3016,11 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 }
 
 // collectionTagBeforeKey reports whether n, a collection tag of a block
-// mapping, ends right before the first key of the mapping on its line,
-// and keyAfterCollectionTag reports that key. It returns the column that
-// keyAfterCollectionTag returns.
+// mapping, ends right before the first key of the mapping on its line, as
+// keyOnTagLine reports, and the value of that key is a block scalar. It
+// returns the column that keyOnTagLine returns. It puts the pair and that
+// column into movedPair and movedColumn, so propsKeyBeforeBlockScalar
+// writes the colon of the key at the column of the key.
 //
 // It also returns the plain "<<" of that key when plainMergeKey reports
 // the key, as in "!!map <<: |", and nil otherwise. The scanner reads a
@@ -3014,26 +3029,8 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 // the scalar into mergeKey while they write the mapping, and flowPlain
 // quotes it, as in "!!map\n  \"<<\": |".
 func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *ast.StringNode, ok bool) {
-	if f.flow > 0 || !collectionTag(n) {
-		return 0, nil, false
-	}
-	var pair *ast.MappingValueNode
-	switch value := n.Value.(type) {
-	case *ast.MappingNode:
-		if value.IsFlowStyle || len(value.Values) == 0 {
-			return 0, nil, false
-		}
-		pair = value.Values[0]
-	case *ast.MappingValueNode:
-		pair = value
-	default:
-		return 0, nil, false
-	}
-	if tk := getFirstToken(pair.Key); tk == nil || tk.Prev != n.Start || !f.blockScalarValue(pair.Value) {
-		return 0, nil, false
-	}
-	column, ok = keyAfterCollectionTag(pair)
-	if !ok {
+	pair, column, ok := f.keyOnTagLine(n)
+	if !ok || !f.blockScalarValue(pair.Value) {
 		return 0, nil, false
 	}
 	if plainMergeKey(pair.Key) {
@@ -3043,7 +3040,85 @@ func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *a
 		}
 		merge, _ = key.(*ast.StringNode)
 	}
+	f.movedPair, f.movedColumn = pair, column
 	return column, merge, true
+}
+
+// keyOnTagLine returns the first pair of the mapping under n, a collection
+// tag of a block mapping, and the column, counted from 0, for the key of
+// that pair on the line after n. It reports whether n ends right before the
+// key and keyAfterTag reports the pair.
+//
+// The later keys of the mapping line up with its first key in the document,
+// and the text keeps their column. So the first key takes the column of the
+// second key. In a mapping with one pair, it takes the column that
+// keyAfterTag returns.
+//
+// The Next link of n finds the key, because the Prev link of the key does
+// not always name n. For a mapping under a `?` without a colon, as in
+// "? !!map a: 1", the parser puts the null value of the `?` into that Prev
+// link.
+func (f *Formatter) keyOnTagLine(n *ast.TagNode) (*ast.MappingValueNode, int, bool) {
+	if f.flow > 0 || !collectionTag(n) {
+		return nil, 0, false
+	}
+	var pair *ast.MappingValueNode
+	switch value := n.Value.(type) {
+	case *ast.MappingNode:
+		if value.IsFlowStyle || len(value.Values) == 0 {
+			return nil, 0, false
+		}
+		pair = value.Values[0]
+	case *ast.MappingValueNode:
+		pair = value
+	default:
+		return nil, 0, false
+	}
+	if tk := getFirstToken(pair.Key); tk == nil || n.Start.Next != tk {
+		return nil, 0, false
+	}
+	column, ok := keyAfterTag(pair, n.Start)
+	if m, isMap := n.Value.(*ast.MappingNode); isMap && len(m.Values) > 1 {
+		if next := getFirstToken(m.Values[1].Key); next != nil && next.Position != nil {
+			column = next.Position.Column - 1
+		}
+	}
+	return pair, column, ok
+}
+
+// placeTaggedKey returns tag, the text of n, a tag, and text, the text of
+// the node of n, for a caller that joins the two. When keyOnTagLine reports
+// n and text starts with a tag, a line break and an indent to the column of
+// keyOnTagLine take the place of the blanks between the two texts.
+// Otherwise it returns both unchanged, also when tag already ends its line.
+//
+// niceyaml: an alias key writes the props of its anchor. So for
+// "!!map *x : 1", the two texts give "!!map !!str k: 1" when x anchors
+// "!!str k". The parser refuses the second tag on the line of the first.
+// Both libraries read the key at the start of the next line, as in
+// "!!map\n!!str k: 1". A key without a tag keeps the line of n, as in
+// "!!map k: 1".
+func (f *Formatter) placeTaggedKey(n *ast.TagNode, tag, text string) (string, string) {
+	_, column, ok := f.keyOnTagLine(n)
+	trimmed := strings.TrimRight(tag, " \t")
+	if !ok || !startsWithTag(text) || endsLine(trimmed) {
+		return tag, text
+	}
+	return trimmed + "\n" + strings.Repeat(" ", column), strings.TrimLeft(text, " \t")
+}
+
+// startsWithTag reports whether text, the text of a node, starts with a
+// tag, also when blanks and anchors stand before the tag on its line.
+func startsWithTag(text string) bool {
+	text = strings.TrimLeft(text, " \t")
+	for strings.HasPrefix(text, "&") {
+		end := strings.IndexAny(text, " \t")
+		if end < 0 {
+			return false
+		}
+		text = strings.TrimLeft(text[end:], " \t")
+	}
+	return strings.HasPrefix(text, "!")
 }
 
 // quoteMergeKey puts s into mergeKey when s is not nil, so flowPlain
@@ -3077,25 +3152,39 @@ func (f *Formatter) stringProps(props []string) bool {
 // an implicit key that follows the tag of its mapping on the line of that
 // tag, as in "!!map a: |". It returns the column, counted from 0, of the
 // first prop of the mapping on that line, such as the column of "&m" in
-// "- &m !!map a: |". The callers check that the value of n is a block
-// scalar.
+// "- &m !!map a: |". collectionTagBeforeKey and propsKeyBeforeBlockScalar
+// check that the value of n is a block scalar.
 //
 // niceyaml: the decoder reads such a tag on the mapping of the key, as
 // go-yaml reads "!!map a: x". Go-yaml refuses that layout before a block
 // scalar with "value is not allowed in this context". It reads the key at
 // the start of the next line, as in "!!map\n  a: |\n    x". So the
-// formatter writes the key there, at the column of the first prop. The
+// formatter writes the key there, at the column of the first prop or at
+// the column of the second key, as keyOnTagLine describes. It writes a key
+// with a tag there before any value, as placeTaggedKey describes. The
 // decoder reads the key at that column, so the indentation indicator of
 // the block scalar counts from it.
 func keyAfterCollectionTag(n *ast.MappingValueNode) (int, bool) {
-	if n == nil || n.IsFlowStyle || !hasColon(n) || isExplicitKey(n.Key) {
+	if n == nil {
+		return 0, false
+	}
+	tk := getFirstToken(n.Key)
+	if tk == nil {
+		return 0, false
+	}
+	return keyAfterTag(n, tk.Prev)
+}
+
+// keyAfterTag is keyAfterCollectionTag for a caller that knows tag, the
+// token right before the key of n.
+func keyAfterTag(n *ast.MappingValueNode, tag *token.Token) (int, bool) {
+	if n.IsFlowStyle || !hasColon(n) || isExplicitKey(n.Key) {
 		return 0, false
 	}
 	tk := getFirstToken(n.Key)
 	if tk == nil || tk.Position == nil {
 		return 0, false
 	}
-	tag := tk.Prev
 	if tag == nil || tag.Type != token.TagType || tag.Position.Line != tk.Position.Line {
 		return 0, false
 	}
@@ -6052,11 +6141,15 @@ func splitFlowComment(g *ast.CommentGroupNode, n ast.Node) (above, inside, after
 }
 
 // enterBlock sets the block column of the formatter to the column of n, a
-// block collection, and returns a function that sets the column back.
+// block collection, and returns a function that sets the column back. A
+// mapping whose first pair is movedPair stands at movedColumn in the text.
 func (f *Formatter) enterBlock(n ast.Node) func() {
 	block := f.block
 	if tk := getFirstToken(n); tk != nil {
 		f.block = tk.Position.Column - 1
+	}
+	if m, ok := n.(*ast.MappingNode); ok && len(m.Values) > 0 && m.Values[0] == f.movedPair {
+		f.block = f.movedColumn
 	}
 	return func() { f.block = block }
 }
@@ -7534,7 +7627,11 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 			f.lift(n)
 			return f.dropProp(tag, i, n.Start) + comment + f.formatNode(n.Value)
 		}
-		return joinTag(tag+comment, f.formatNode(n.Value))
+		// niceyaml: a key whose text starts with a tag starts the next
+		// line, as placeTaggedKey describes.
+		text := f.formatNode(n.Value)
+		tag, text = f.placeTaggedKey(n, tag, text)
+		return joinTag(tag+comment, text)
 	}
 	if lift {
 		f.lift(n)
@@ -8833,12 +8930,14 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 				aliasTag = tag
 			}
 		}
-		if column, merge, ok := f.collectionTagBeforeKey(tag); ok && tagName != "" {
-			// niceyaml: the key of the mapping starts the next line, as
-			// keyAfterCollectionTag describes. A plain "<<" key takes
-			// quotes, as collectionTagBeforeKey describes.
-			tagText = strings.TrimRight(tagText, " \t") + "\n" + strings.Repeat(" ", column)
-			defer f.quoteMergeKey(merge)()
+		if tagName != "" {
+			if column, merge, ok := f.collectionTagBeforeKey(tag); ok {
+				// niceyaml: the key of the mapping starts the next line,
+				// as keyAfterCollectionTag describes. A plain "<<" key
+				// takes quotes, as collectionTagBeforeKey describes.
+				tagText = strings.TrimRight(tagText, " \t") + "\n" + strings.Repeat(" ", column)
+				defer f.quoteMergeKey(merge)()
+			}
 		}
 		// The comment lines above the tag stand before it, as formatTag
 		// writes them.
@@ -8870,6 +8969,11 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		f.aliasTag = aliasTag
 		text = f.withoutAliasAnchor(f.formatNode(value), value)
 		f.aliasTag = nil
+	}
+	if tag, ok := n.Value.(*ast.TagNode); ok && tagName != "" {
+		// niceyaml: a key whose text starts with a tag starts the next
+		// line, as placeTaggedKey describes.
+		tagText, text = f.placeTaggedKey(tag, tagText, text)
 	}
 	lead := headLead(text)
 	content := text[len(lead):]

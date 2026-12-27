@@ -50496,8 +50496,9 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 	// another tag keeps its props under a `?`, because the tag changes how
 	// the key reads, and an empty comment follows it. Go-yaml reads a
 	// collection tag on the line of the key of its mapping, and the key
-	// starts the next line at the column of the tag. Go-yaml and
-	// niceyaml's decoder read the text as the document reads it.
+	// starts the next line at the column of the tag, or at the column of
+	// the second key of the mapping. Go-yaml and niceyaml's decoder read
+	// the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -50712,7 +50713,19 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"map tag before an alias of a block scalar": {
 			input: "s: &s |\n  x\nv:\n  !!map a: *s\n",
-			want:  "!!map\n  a: |\n         x\n",
+			want:  "!!map\n  a: |\n    x\n",
+		},
+		"map tag before an alias of a block scalar with an indicator": {
+			input: "s: &s |2\n     x\nv:\n  !!map a: *s\n",
+			want:  "!!map\n  a: |2\n       x\n",
+		},
+		"map tag before a key in line with a second key": {
+			input: "v:\n  - !!map a: |\n             x\n          b: 2\n",
+			want:  "- !!map\n        a: |\n           x\n        b: 2\n",
+		},
+		"map tag before an indicator and a second key": {
+			input: "v:\n  - !!map a: |8\n                   x\n          b: 2\n",
+			want:  "- !!map\n        a: |8\n                       x\n        b: 2\n",
 		},
 		"alias of a map tag": {
 			input: "m: &m\n  !!map a: |\n    x\nv: *m\n",
@@ -50757,6 +50770,221 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 			var goyaml any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTaggedAliasKeyAfterCollectionTag(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The text of an alias key holds the props of its anchor. The parser
+	// refuses two tags on one line before a key, as in "!!map !!str k: 1".
+	// So a type that reads text gets the key on the line after the tag of
+	// its mapping, at the column of the later keys. Go-yaml reads the text
+	// as the document reads it too, with two exceptions. It refuses a flow
+	// collection as a key. It also refuses a tagged block mapping that is
+	// itself an explicit key, or it reads that mapping as the value of a
+	// null key when the mapping starts with an explicit key.
+	tcs := map[string]struct {
+		input          string
+		want           string
+		goYAMLRefuses  bool
+		goYAMLMisreads bool
+	}{
+		"map tag": {
+			input: "a: &x !!str k\nv:\n  !!map *x : 1\n",
+			want:  "!!map\n  !!str k: 1\n",
+		},
+		"set tag": {
+			input: "a: &x !!str k\nv:\n  !!set *x :\n",
+			want:  "!!set\n  !!str k: null\n",
+		},
+		"verbatim map tag": {
+			input: "a: &x !!str k\nv:\n  !<tag:yaml.org,2002:map> *x : 1\n",
+			want:  "!!map\n  !!str k: 1\n",
+		},
+		"map tag under a %TAG handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\na: &x !!str k\nv:\n  !e!map *x : 1\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n!!map\n  !!str k: 1\n",
+		},
+		"map tag on the line of a key": {
+			input: "a: &x !!str k\nv: !!map *x : 1\n",
+			want:  "!!map\n   !!str k: 1\n",
+		},
+		"map tag in a sequence entry": {
+			input: "a: &x !!str k\nv:\n  - !!map *x : 1\n  - 2\n",
+			want:  "- !!map\n  !!str k: 1\n- 2\n",
+		},
+		"map tag below a key": {
+			input: "a: &x !!str k\nv:\n  b: !!map *x : 1\n",
+			want:  "b: !!map\n   !!str k: 1\n",
+		},
+		"map tag in an omap entry": {
+			input: "a: &x !!int 1\nv: !!omap\n  - !!map *x : 1\n  - !!map b: 2\n",
+			want:  "!!omap\n  - !!map\n    !!int 1: 1\n  - !!map b: 2\n",
+		},
+		"map tag in the value of an alias key": {
+			input: "a: &x !!str k\nv:\n  !!map *x : !!map *x : 1\n",
+			want:  "!!map\n  !!str k: !!map\n             !!str k: 1\n",
+		},
+		"map tag after an anchor": {
+			input: "a: &x !!str k\nv:\n  - &m !!map *x : 1\n",
+			want:  "- &m !!map\n  !!str k: 1\n",
+		},
+		"alias of a map tag": {
+			input: "a: &x !!str k\nm: &m\n  !!map *x : 1\nv:\n  - *m\n",
+			want:  "-\n  !!map\n  !!str k: 1\n",
+		},
+		"map tag before an alias of an alias": {
+			input: "a: &x !!int 1\nb: &y !!str *x\nv:\n  !!map *y : 1\n",
+			want:  "!!map\n  !!str \"1\": 1\n",
+		},
+		"value on two lines": {
+			input: "a: &x !!str k\nv:\n  !!map *x : [1,\n    2]\n",
+			want:  "!!map\n  !!str k: [1,\n    2]\n",
+		},
+		"comment after the value": {
+			input: "a: &x !!str k\nv:\n  !!map *x : 1 # c\n",
+			want:  "!!map\n  !!str k: 1 # c\n",
+		},
+		"anchor after the tag of the key": {
+			input: "a: !!str &x k\nv:\n  !!map *x : 1\n",
+			want:  "!!map\n  &x !!str k: 1\n",
+		},
+		"local tag on the key": {
+			input: "a: &x !t k\nv:\n  !!map *x : 1\n",
+			want:  "!!map\n  !t k: 1\n",
+		},
+		"binary tag without content on the key": {
+			input: "a: &x !!binary\nv:\n  !!map *x : 1\n",
+			want:  "!!map\n  !!binary \"\": 1\n",
+		},
+		"tagged merge key": {
+			input: "a: &x !!str <<\nv:\n  !!map *x : 1\n",
+			want:  "!!map\n  !!str \"<<\": 1\n",
+		},
+		"second key in line with the first key": {
+			input: "a: &x !!str k\nv:\n  - !!map *x : {z: 1}\n          b: 2\n",
+			want:  "- !!map\n        !!str k: {z: 1}\n        b: 2\n",
+		},
+		"second key after a key without a value": {
+			input: "a: &x !!str k\nv:\n  - !!map *x :\n          b: 2\n",
+			want:  "- !!map\n        !!str k:\n        b: 2\n",
+		},
+		"second key after an anchor and a map tag": {
+			input: "a: &x !!str k\nv:\n  - &m !!map *x :\n             b: 2\n",
+			want:  "- &m !!map\n           !!str k:\n           b: 2\n",
+		},
+		"map tag in an explicit key": {
+			input:         "a: &x !!str k\nv:\n  ? !!map *x : 1\n  : 2\n",
+			want:          "? !!map\n  !!str k: 1\n: 2\n",
+			goYAMLRefuses: true,
+		},
+		"map tag in an explicit key without a colon": {
+			input:         "a: &x !!str k\nv:\n  ? !!map *x : 1\n",
+			want:          "? !!map\n  !!str k: 1\n:\n",
+			goYAMLRefuses: true,
+		},
+		"map tag in an explicit set key without a colon": {
+			input:         "a: &x !!str k\nv: !!set\n  ? !!map *x : 1\n",
+			want:          "!!set\n  ? !!map\n    !!str k: 1\n  :\n",
+			goYAMLRefuses: true,
+		},
+		"map tag after an anchor in an explicit key without a colon": {
+			input:         "a: &x !!str k\nv:\n  ? &m !!map *x : 1\n",
+			want:          "? &m !!map\n  !!str k: 1\n:\n",
+			goYAMLRefuses: true,
+		},
+		"map tag below a key of an explicit key without a colon": {
+			input:         "a: &x !!str k\nv:\n  ? z: !!map *x : 1\n",
+			want:          "? z: !!map\n     !!str k: 1\n:\n",
+			goYAMLRefuses: true,
+		},
+		"block scalar in an explicit key without a colon": {
+			input:          "a: &x !!str k\nv:\n  ? !!map *x : |\n           x\n",
+			want:           "? !!map\n  ? !!str k\n  : |\n         x\n:\n",
+			goYAMLMisreads: true,
+		},
+		"block scalar in an explicit set key without a colon": {
+			input:          "a: &x !!int 1\nv: !!set\n  ? !!map *x : |\n             x\n",
+			want:           "!!set\n  ? !!map\n    ? !!int 1\n    : |\n             x\n  :\n",
+			goYAMLMisreads: true,
+		},
+		"block scalar before a second key": {
+			input: "a: &x !!str k\nv:\n  - !!map *x : |\n             x\n          b: 2\n",
+			want:  "- !!map\n        ? !!str k\n        : |\n           x\n        b: 2\n",
+		},
+		"block scalar after an anchor and before a second key": {
+			input: "a: &x !!str k\nv:\n  - &m !!map *x : |\n              x\n             b: 2\n",
+			want:  "- &m !!map\n           ? !!str k\n           : |\n            x\n           b: 2\n",
+		},
+		"block scalar with an indicator before a second key": {
+			input: "a: &x !!str k\nv:\n  - !!map *x : |8\n             x\n          b: 2\n",
+			want:  "- !!map\n        ? !!str k\n        : |8\n                 x\n        b: 2\n",
+		},
+		"alias of a block scalar with an indicator": {
+			input: "a: &x !!str k\nt: &t |2\n     x\nv:\n  - !!map *x : *t\n",
+			want:  "- !!map\n  ? !!str k\n  : |2\n       x\n",
+		},
+		"alias of a block scalar with an indicator before a second key": {
+			input: "a: &x !!str k\nt: &t |2\n     x\nv:\n  - !!map *x : *t\n          b: 2\n",
+			want:  "- !!map\n        ? !!str k\n        : |2\n             x\n        b: 2\n",
+		},
+		"tagged flow sequence before a block scalar": {
+			input:         "a: &x !foo [1]\nv:\n  - &m !!map *x : |\n              x\n",
+			want:          "- &m !!map\n  !foo [1]: |\n            x\n",
+			goYAMLRefuses: true,
+		},
+		"map tag that the text leaves out": {
+			input: "%TAG !! tag:x,1:\n---\na: &x !s k\nv:\n  - &m !<tag:yaml.org,2002:map> *x : 1\n",
+			want:  "%TAG !! tag:x,1:\n---\n- &m !s k: 1\n",
+		},
+		"key without a tag": {
+			input: "a: &x k\nv:\n  !!map *x : 1\n",
+			want:  "!!map k: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
+			if tc.goYAMLRefuses {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			if tc.goYAMLMisreads {
+				assert.NotEqual(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+
+				return
+			}
+
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 		})
 	}

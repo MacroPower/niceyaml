@@ -109,16 +109,16 @@
  	}
  	value := f.formatAfterColon(keyComment, n.Value)
  	if isImplicitNull(n.Value) {
-@@ -2641,6 +2660,9 @@
+@@ -2688,6 +2707,9 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
 +	if merge && f.flow == 0 {
 +		value = f.compactValueBelow(n, value)
 +	}
- 	colon := f.colonText(n)
- 	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
- 		// niceyaml: go-yaml refuses an implicit key with props and
+ 	if lit, column, ok := indicatorOf(n.Value); ok && n == f.movedPair {
+ 		// niceyaml: the document counts the indentation indicator from the
+ 		// column of the first prop of the mapping. The text counts it from
 @@ -2648,6 +2670,18 @@
  		// describes.
  		key, colon = text, ":"

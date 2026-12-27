@@ -26416,8 +26416,9 @@ func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
 	// The value of the first key of a block mapping can be a block
 	// scalar. The text that an unmarshaler gets then writes that key on
 	// the line after the collection tag of the mapping. The key starts its
-	// line at the column of the first prop of the mapping. The indentation
-	// indicator of the block scalar counts from that column.
+	// line at the column of the second key, or at the column of the first
+	// prop of a mapping with one pair. The indentation indicator of the
+	// block scalar counts from that column.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -26429,6 +26430,10 @@ func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
 		"indentation indicator": {
 			src:  "v:\n  !!map a: |2\n      x\n",
 			want: "!!map\n  a: |2\n      x",
+		},
+		"indentation indicator before a second key": {
+			src:  "v:\n  !!map a: |8\n           x\n        b: 2\n",
+			want: "!!map\n        a: |8\n                 x\n        b: 2",
 		},
 	}
 
@@ -26461,6 +26466,68 @@ func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
 		require.NoError(t, yaml.Unmarshal([]byte("!!map a: |\n  x\n"), &got))
 		assert.Equal(t, map[string]any{"a": "x\n"}, got)
 	})
+}
+
+func TestUnmarshalerBytesTaggedAliasKeyAfterMapTag(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets writes an alias key as the node of
+	// its anchor, with the tag of the anchor. The parser refuses that tag
+	// on the line of the collection tag of the mapping. So the key starts
+	// the next line, at the column of the second key, or at the column of
+	// the first prop of a mapping with one pair.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"map tag": {
+			src:  "a: &x !!str k\nv:\n  !!map *x : 1\n",
+			want: "!!map\n  !!str k: 1",
+		},
+		"anchor and map tag in a sequence entry": {
+			src:  "a: &x !!str k\nv:\n  - &m !!map *x : 1\n",
+			want: "- &m !!map\n  !!str k: 1",
+		},
+		"anchored key": {
+			src:  "a: !!str &x k\nv:\n  !!map *x : 1\n",
+			want: "!!map\n  &x !!str k: 1",
+		},
+		"second key in line with the first key": {
+			src:  "a: &x !!str k\nv:\n  - !!map *x :\n          b: 2\n",
+			want: "- !!map\n        !!str k:\n        b: 2",
+		},
+		"key without a tag": {
+			src:  "a: &x k\nv:\n  !!map *x : 1\n",
+			want: "!!map k: 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			for _, opts := range [][]yaml.DecodeOption{nil, {yaml.CommentToMap(yaml.CommentMap{})}} {
+				var got struct{ V bytesValue }
+
+				require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+				assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+				var text any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &text))
+				assert.Equal(t, want.V, text)
+
+				var stock any
+
+				require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+				assert.Equal(t, want.V, stock)
+			}
+		})
+	}
 }
 
 func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
