@@ -258,8 +258,10 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // alias. It looks up each alias of a merged mapping again at the merge
 // key. It reads the anchors inside a merged mapping again there. So a
 // later alias reads such an anchor rather than the last one of its name.
-// It reads an alias inside the content of an anchor of its name as null,
-// even after an inner anchor of that name.
+// In a sequence under a merge key, it looks up the alias of each element
+// before it reads the anchors inside the mappings of that sequence. It
+// reads an alias inside the content of an anchor of its name as null, even
+// after an inner anchor of that name.
 //
 // After it binds every alias, bindAliases counts the nodes of doc,
 // comments included, and records the tag right above each anchor that
@@ -334,6 +336,15 @@ func (s anchorSet) record(name *token.Token, anchor *ast.AnchorNode) {
 	s.values[name.Value] = anchor
 }
 
+// recordMerge records anchor, which sits on the value of a `<<` merge key or
+// on an element of a sequence there, under name in the nodes map. It skips
+// a nil name.
+func (s anchorSet) recordMerge(name *token.Token, anchor *ast.AnchorNode) {
+	if name != nil {
+		s.nodes[name.Value] = anchor
+	}
+}
+
 // valueTarget returns the anchor that an alias in a value refers to when
 // it names name, and whether it refers to any.
 func (s anchorSet) valueTarget(name string) (*ast.AnchorNode, bool) {
@@ -382,7 +393,7 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 		name := astnode.Token(n.Name)
 		b.anchors.record(name, n)
 
-		b.within([]*ast.AnchorNode{n}, func() { ast.Walk(b, n.Value) })
+		b.within(n, func() { ast.Walk(b, n.Value) })
 
 		// An anchor counts again where its content ends, over any anchor
 		// of the same name inside it.
@@ -403,7 +414,7 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 	case *ast.MappingValueNode:
 		if astnode.IsMergeKey(n.Key) {
 			ast.Walk(b, n.Key)
-			b.merge(n.Value)
+			b.merge(n.Value, true)
 
 			return nil
 		}
@@ -412,81 +423,57 @@ func (b *aliasBinder) Visit(node ast.Node) ast.Visitor {
 	return b
 }
 
-// merge walks the value of a `<<` merge key in the order the decoder reads
-// it. It first looks through the anchors and tags on value, and on each
-// element of a sequence there, to the mapping or the alias that each one
-// holds. On the way, it records each anchor in the nodes map of the
-// [anchorSet] of b, and it binds each alias to the anchor of its name in
-// that map. It also walks any other node where the decoder expects a
-// mapping, so the aliases inside that node bind too. Then merge walks each
-// mapping that it found.
+// merge walks node, the value of a `<<` merge key, in the order of the
+// text. It looks through the anchors and tags on node to the content that
+// they hold. It binds an alias there to the anchor of its name in the nodes
+// map of the [anchorSet] of b. With top set, it calls itself without top on
+// each element of a sequence there. It walks any other content with
+// [ast.Walk], so an alias after a mapping of the sequence can refer to an
+// anchor inside that mapping.
+//
+// Merge records each anchor that it looks through in the nodes map, where
+// the anchor starts and again where its content ends.
 //
 // Merge does not follow an alias. The walk has already recorded the
 // anchors inside the content of the anchor that the alias refers to, and a
 // merge does not define them again.
-func (b *aliasBinder) merge(value ast.Node) {
-	var sources []mergeSource
+func (b *aliasBinder) merge(node ast.Node, top bool) {
+	if astnode.IsNil(node) {
+		return
+	}
 
-	// The wrap slice holds the anchors in value whose content holds node.
-	var find func(node ast.Node, wrap []*ast.AnchorNode, top bool)
+	switch n := node.(type) {
+	case *ast.AnchorNode:
+		name := astnode.Token(n.Name)
+		b.anchors.recordMerge(name, n)
 
-	find = func(node ast.Node, wrap []*ast.AnchorNode, top bool) {
-		for !astnode.IsNil(node) {
-			switch n := node.(type) {
-			case *ast.AnchorNode:
-				if name := astnode.Token(n.Name); name != nil {
-					b.anchors.nodes[name.Value] = n
-				}
+		b.within(n, func() { b.merge(n.Value, top) })
 
-				wrap = append(slices.Clip(wrap), n)
-				node = n.Value
+		b.anchors.recordMerge(name, n)
 
-				continue
+		return
 
-			case *ast.TagNode:
-				node = n.Value
+	case *ast.TagNode:
+		b.merge(n.Value, top)
 
-				continue
+		return
 
-			case *ast.AliasNode:
-				b.bindMergeAlias(n)
+	case *ast.AliasNode:
+		b.bindMergeAlias(n)
 
-				return
+		return
 
-			case *ast.MappingNode:
-				sources = append(sources, mergeSource{mapping: n, anchors: wrap})
-
-				return
-
-			case *ast.SequenceNode:
-				if top {
-					for _, v := range n.Values {
-						find(v, wrap, false)
-					}
-
-					return
-				}
+	case *ast.SequenceNode:
+		if top {
+			for _, v := range n.Values {
+				b.merge(v, false)
 			}
-
-			b.within(wrap, func() { ast.Walk(b, node) })
 
 			return
 		}
 	}
 
-	find(value, nil, true)
-
-	for _, src := range sources {
-		b.within(src.anchors, func() { ast.Walk(b, src.mapping) })
-	}
-}
-
-// mergeSource is a mapping that the value of a `<<` merge key holds. The
-// anchors slice holds the anchors in that value whose content holds the
-// mapping.
-type mergeSource struct {
-	mapping *ast.MappingNode
-	anchors []*ast.AnchorNode
+	ast.Walk(b, node)
 }
 
 // bindMergeAlias binds alias, which a `<<` merge key names, to the anchor
@@ -512,24 +499,13 @@ func (b *aliasBinder) bind(alias *ast.AliasNode, target *ast.AnchorNode) {
 	}
 }
 
-// within calls walk with each of anchors in the inside set, and then
-// removes the ones that were not in the set before. The walk is inside the
-// content of each of anchors.
-func (b *aliasBinder) within(anchors []*ast.AnchorNode, walk func()) {
-	var added []*ast.AnchorNode
-
-	for _, anchor := range anchors {
-		if !b.inside[anchor] {
-			b.inside[anchor] = true
-			added = append(added, anchor)
-		}
+// within calls walk, which walks the content of anchor, with anchor in the
+// inside set. It then removes anchor, unless the set held it before.
+func (b *aliasBinder) within(anchor *ast.AnchorNode, walk func()) {
+	if !b.inside[anchor] {
+		b.inside[anchor] = true
+		defer delete(b.inside, anchor)
 	}
-
-	defer func() {
-		for _, anchor := range added {
-			delete(b.inside, anchor)
-		}
-	}()
 
 	walk()
 }

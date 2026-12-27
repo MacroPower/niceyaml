@@ -13768,6 +13768,29 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 				path: paths.Current().Child("b"),
 				want: map[string]any{"w": uint64(1), "c": map[string]any{"w": uint64(2)}},
 			},
+			"merge alias to an anchor inside an earlier element": {
+				input: "m: {<<: [{a: &y {p: 1}}, *y]}\n",
+				path:  paths.Current().Child("m"),
+				want:  map[string]any{"a": map[string]any{"p": uint64(1)}, "p": uint64(1)},
+			},
+			"merge alias to an anchor inside an earlier element over one before the merge": {
+				input: stringtest.LinesLF(
+					"y: &y {p: 0}",
+					"m: {<<: [{a: &y {p: 1}}, *y]}",
+				),
+				want: map[string]any{
+					"y": map[string]any{"p": uint64(0)},
+					"m": map[string]any{"a": map[string]any{"p": uint64(1)}, "p": uint64(1)},
+				},
+			},
+			"merge source with an alias before an anchor on a later element": {
+				input: stringtest.LinesLF(
+					"y: &y {p: 0}",
+					"m: {<<: [{a: {<<: *y}}, &y {q: 1}]}",
+				),
+				path: paths.Current().Child("m"),
+				want: map[string]any{"a": map[string]any{"p": uint64(0)}, "q": uint64(1)},
+			},
 			"whole document with an alias to a sibling in an anchor": {
 				input: sibling,
 				want: map[string]any{
@@ -13899,6 +13922,18 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					A: &base{C: &leaf{W: 1}},
 					B: &base{W: 2},
 					E: merging{V: &base{C: &leaf{W: 1}}},
+					D: &base{W: 2},
+				},
+			},
+			"inner anchor of an earlier element of the merge sequence": {
+				input: stringtest.LinesLF(
+					"a: &y {w: 1}",
+					"e: {<<: [{c: &y {w: 2}}, *y]}",
+					"d: *y",
+				),
+				want: target{
+					A: &base{W: 1},
+					E: merging{V: &base{W: 2, C: &leaf{W: 2}}},
 					D: &base{W: 2},
 				},
 			},

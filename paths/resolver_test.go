@@ -243,6 +243,58 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.d.k",
 			want: "2",
 		},
+		"merge alias in a tagged merge sequence to the anchor of an inline merge source": {
+			input: stringtest.LinesLF(
+				"a: &m {k: 1}",
+				"b: {<<: &m {k: 2}}",
+				"d: {<<: !t [*m]}",
+			),
+			path: "$.d.k",
+			want: "2",
+		},
+		"merge alias in an anchored merge sequence to the anchor of an inline merge source": {
+			input: stringtest.LinesLF(
+				"a: &m {k: 1}",
+				"b: {<<: &m {k: 2}}",
+				"d: {<<: &s [*m]}",
+			),
+			path: "$.d.k",
+			want: "2",
+		},
+		"merge alias to an anchor inside an earlier element of its sequence": {
+			input: "m: {<<: [{a: &y {p: one}}, *y]}\n",
+			path:  "$.m.p",
+			want:  "one",
+		},
+		"merge alias to an anchor inside an earlier element over one before the merge": {
+			input: stringtest.LinesLF(
+				"y: &y {p: zero}",
+				"m: {<<: [{a: &y {p: one}}, *y]}",
+			),
+			path: "$.m.p",
+			want: "one",
+		},
+		"merge alias to an anchor on an element over one of its name inside that element": {
+			input: "m: {<<: [&y {p: one, a: &y {p: two}}, *y]}\nv: {<<: *y}\n",
+			path:  "$.v.p",
+			want:  "one",
+		},
+		"value alias in a merge source before an anchor on a later element": {
+			input: stringtest.LinesLF(
+				"b: {<<: &y {p: one}}",
+				"m: {<<: [{a: *y}, &y {p: two}]}",
+			),
+			path: "$.m.a.p",
+			want: "one",
+		},
+		"merge alias in a merge source before an anchor on a later element": {
+			input: stringtest.LinesLF(
+				"y: &y {p: one}",
+				"m: {<<: [{a: {<<: *y}}, &y {p: two}]}",
+			),
+			path: "$.m.a.p",
+			want: "one",
+		},
 		"last anchor of its name beside a merge source that merges itself": {
 			// The decoder rejects the merge of a mapping into itself.
 			input: stringtest.LinesLF(
@@ -266,9 +318,9 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.a[0].v",
 			want: "zero",
 		},
-		"anchor of a merge source behind a cycle of merges": {
-			// The decoder rejects the cycle of merges between c and a.
-			// *x refers to the &x before it, not to the &x of a.
+		"last anchor of its name after a merge source that merges a later one": {
+			// No anchor a comes before *a, so the merge under &c brings in
+			// nothing. *x refers to the &x before it, not to the &x of a.
 			input: stringtest.LinesLF(
 				"m:",
 				"  <<:",
@@ -1205,19 +1257,19 @@ func writeMergeChain(sb *strings.Builder, indent string, links int, other string
 	}
 }
 
-// openMerges returns a document whose mapping m merges the mapping c and,
-// under the anchor a, the mappings b0 and up, as many as links. Mapping c
-// merges a, and b0 merges c and holds the anchor x. The chain of merges
-// that [writeMergeChain] writes follows b0. The merge of a in c thus
-// lies outside a, and the merges of c lie inside a.
+// openMerges returns a document whose mapping m merges the mapping a, which
+// holds the mapping c and the mappings b0 and up, as many as links. Mapping
+// c merges a, and b0 merges c and holds the anchor x. The chain of merges
+// that [writeMergeChain] writes follows b0. The merge of a in c and the
+// merges of c thus lie inside a.
 func openMerges(links int) string {
 	var sb strings.Builder
 
 	sb.WriteString(stringtest.LinesLF(
 		"m:",
 		"  <<:",
-		"    - &c {<<: *a}",
 		"    - &a",
+		"      c: &c {<<: *a}",
 		"      b0: &b0 {<<: *c, k: &x one}",
 	))
 
@@ -1227,10 +1279,11 @@ func openMerges(links int) string {
 }
 
 // pendingMerges returns a document whose mapping m merges the mappings b0
-// and up, as many as links, then the mappings c and d. Mapping b0 merges
-// c, c merges d, and d holds the anchor x. The chain of merges that
-// [writeMergeChain] writes follows b0. The walk reaches the merge of d in
-// c only after the chain, and v refers to x after m.
+// and up, as many as links, then the mappings c and d. Mappings b0 and b1
+// name c under a merge key, and c names d there. Mappings c and d stand
+// after the aliases that name them, so those aliases do not have an anchor.
+// The chain of merges that [writeMergeChain] writes follows b0. Mapping d
+// holds the anchor x, and v refers to x after m.
 func pendingMerges(links int) string {
 	var sb strings.Builder
 
@@ -1253,8 +1306,9 @@ func pendingMerges(links int) string {
 }
 
 // siblingMerges returns a document whose mapping m merges the mappings a0
-// and up, as many as count. Each aN merges every other mapping of the
-// sequence. The anchor x comes before m, and v refers to it after m.
+// and up, as many as count. Each aN names every other mapping of the
+// sequence under a merge key. Only the aliases of the mappings before aN
+// have an anchor. The anchor x comes before m, and v refers to it after m.
 func siblingMerges(count int) string {
 	elements := make([]string, 0, count)
 
@@ -1310,17 +1364,16 @@ func TestResolver_NestedMerges(t *testing.T) {
 			input: repeated.String(),
 			path:  paths.Doc().Child("v"),
 		},
-		// The merge of *a in c lies outside a, and the merges of *c lie
-		// inside a. Reading each mapping again at every merge takes about
-		// 1.6^60 reads.
+		// The merge of *a in c and the merges of *c lie inside a. Reading
+		// each mapping again at every merge takes about 1.6^60 reads.
 		"merges inside an open anchor": {
 			input: openMerges(60) + "      v: *x\n",
 			path:  paths.Doc().Child("m", "v"),
 		},
-		// The mappings that each bN merges stand after it in the document.
-		// Reading each mapping again at every merge takes about 1.6^60
-		// reads.
-		"merges through an alias that has not bound": {
+		// The alias *c comes before its anchor. Each bN from b2 merges the
+		// two mappings before it. Reading each mapping again at every merge
+		// takes about 1.6^60 reads.
+		"merges beside an alias without an anchor before it": {
 			input: pendingMerges(60),
 			path:  paths.Doc().Child("v"),
 		},
@@ -1330,10 +1383,9 @@ func TestResolver_NestedMerges(t *testing.T) {
 			input: selfMerges,
 			path:  paths.Doc().Child("v"),
 		},
-		// Each mapping of the sequence merges every other one. Reading the
-		// merges of each mapping in each order of the mappings takes 60
-		// factorial reads.
-		"merges of each other": {
+		// Each mapping of the sequence merges every mapping before it.
+		// Reading each mapping again at every merge takes about 2^60 reads.
+		"merges of every earlier mapping of the sequence": {
 			input: siblingMerges(60),
 			path:  paths.Doc().Child("v"),
 		},
@@ -3487,6 +3539,13 @@ func TestResolver_UnresolvedAlias(t *testing.T) {
 			path:   paths.Doc().Child("b", "v"),
 			want:   "*x has no anchor before it",
 			at:     position.Position{Line: 0, Col: 3},
+			reason: paths.ErrAnchorMissing,
+		},
+		"alias in a merge source before an anchor on a later element": {
+			input:  "m: {<<: [{a: *x}, &x {v: 1}]}\n",
+			path:   paths.Doc().Child("m", "a", "v"),
+			want:   "*x has no anchor before it",
+			at:     position.Position{Line: 0, Col: 13},
 			reason: paths.ErrAnchorMissing,
 		},
 		"alias inside its own anchor through a tag": {
