@@ -561,7 +561,8 @@ type Formatter struct {
 	// "", so a pair outside such a loop reads "".
 	entryText string
 	// lastLiteral is the node that the formatter wrote last when that node
-	// is a block scalar, and nil otherwise. placeLastLine reads it.
+	// is a block scalar, and nil otherwise. placeLastLine and
+	// endsWithOpenEmptyLine read it.
 	lastLiteral ast.Node
 	// loneLiteral is the block scalar that is the whole node of the text or
 	// of the innermost alias that the formatter writes, past its anchors
@@ -858,9 +859,24 @@ func (f *Formatter) format(n ast.Node) string {
 		// "- 1\n  - 2".
 		indent = max(indent, entryIndent(text))
 	}
-	return f.placeLastLine(f.placeHeader(n, f.trimSpacePrefix(
-		f.trimIndentSpace(indent, text),
-	)))
+	trimmed := f.trimSpacePrefix(f.trimIndentSpace(indent, text))
+	if !endsWithLineBreak(text) && endsWithLineBreak(trimmed) && f.endsWithOpenEmptyLine() {
+		// niceyaml: trimIndentSpace took every blank off the last line. The
+		// parser reads that line as an empty line only when it holds a
+		// blank or ends with a line break.
+		trimmed += "\n"
+	}
+	return f.placeLastLine(f.placeHeader(n, trimmed))
+}
+
+// endsWithOpenEmptyLine reports whether the text of the formatter ends with
+// a block scalar whose last line is an empty line without a line break. The
+// value of such a scalar holds a line break for that line, as "|+\n  " reads
+// as "\n". Only a scalar with the keep indicator "+" that holds only blanks
+// at the end of a parse has such a line, as endsLastLine describes.
+func (f *Formatter) endsWithOpenEmptyLine() bool {
+	lit, ok := blockScalarOf(f.lastLiteral)
+	return ok && endsWithLineBreak(lit.Value.Value) && !endsLastLine(lit.Start.Origin, lit)
 }
 
 // startsWithEntries reports whether the text of n starts with the entries

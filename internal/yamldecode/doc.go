@@ -32,8 +32,11 @@
 // and the header takes strip chomping when the value does not hold the added
 // line break. The text ends a block scalar in the same way when the scalar
 // ends an explicit key without a colon, because a colon takes the line after
-// the key. The diffs also add the options and error types of this package.
-// The tests in decode_patch_test.go pin each case.
+// the key. A line of blanks that is the only line under a header with "+"
+// is an empty line of the scalar, although no line break ends it. The text
+// ends that line when it takes every blank off the line as indent. The diffs
+// also add the options and error types of this package. The tests in
+// decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. They also hold [DecodeText],

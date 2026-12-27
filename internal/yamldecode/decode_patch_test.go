@@ -24503,6 +24503,125 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesKeepScalarWithoutFinalNewline(t *testing.T) {
+	t.Parallel()
+
+	// A line of blanks that is the only line under a "+" header is an empty
+	// line of the scalar, although no line break ends it. The text loses the
+	// indent of its root node on that line. When no blank is left, the text
+	// ends the line with a line break.
+	tcs := map[string]struct {
+		ref  string
+		src  string
+		want string
+	}{
+		"blanks as wide as the indent of the value": {
+			src:  "v:\n  k: |+\n  ",
+			want: "k: |+\n\n",
+		},
+		"fewer blanks than the indent of the value": {
+			src:  "v:\n  k: |+\n ",
+			want: "k: |+\n\n",
+		},
+		"more blanks than the indent of the value": {
+			src:  "v:\n  k: |+\n    ",
+			want: "k: |+\n  ",
+		},
+		"empty line before the blanks": {
+			src:  "v:\n  k: |+\n\n  ",
+			want: "k: |+\n\n",
+		},
+		"text before the blanks": {
+			src:  "v:\n  k: |+\n    t\n  ",
+			want: "k: |+\n  t\n",
+		},
+		"clip chomping": {
+			src:  "v:\n  k: |\n  ",
+			want: "k: |\n",
+		},
+		"strip chomping after text": {
+			src:  "v:\n  k: |-\n    t\n  ",
+			want: "k: |-\n  t\n",
+		},
+		"folded scalar": {
+			src:  "v:\n  k: >+\n  ",
+			want: "k: >+\n\n",
+		},
+		"comment after the header": {
+			src:  "v:\n  k: |+ # c\n  ",
+			want: "k: |+ # c\n\n",
+		},
+		"anchor and tag": {
+			src:  "v:\n  k: &a !!str |+\n  ",
+			want: "k: &a !!str |+\n\n",
+		},
+		"indentation indicator": {
+			src:  "v:\n  k: |2+\n  ",
+			want: "k: |+\n\n",
+		},
+		"sequence": {
+			src:  "v:\n  - 1\n  - |+\n  ",
+			want: "- 1\n- |+\n\n",
+		},
+		"mapping under a tag": {
+			src:  "v:\n  - !t\n    k: |+\n  ",
+			want: "- !t\n  k: |+\n\n",
+		},
+		"value of an explicit key": {
+			src:  "v:\n  ? a\n  : |+\n  ",
+			want: "? a\n: |+\n\n",
+		},
+		"alias as the whole value": {
+			ref:  "a: &x\n  k: |+\n  ",
+			src:  "v: *x",
+			want: "k: |+\n\n",
+		},
+		"alias in a collection": {
+			ref:  "a: &x\n  k: |+\n  ",
+			src:  "v:\n  - *x",
+			want: "-\n  k: |+\n  \n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			refs := func() yaml.DecodeOption {
+				return yaml.ReferenceReaders(strings.NewReader(tc.ref))
+			}
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &want, refs()))
+
+			var got struct{ V bytesValue }
+
+			// With CommentToMap, the text keeps the comments.
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, refs(), opt))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+
+	t.Run("scalar as the whole value", func(t *testing.T) {
+		t.Parallel()
+
+		var got struct{ A struct{ V bytesValue } }
+
+		require.NoError(t, yaml.Unmarshal([]byte("a:\n  v: |+\n  "), &got))
+		assert.Equal(t, "|+\n\n", got.A.V.s)
+	})
+}
+
 func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
 	t.Parallel()
 
