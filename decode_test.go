@@ -35395,6 +35395,138 @@ func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_Rejection_ArrayLength(t *testing.T) {
+	t.Parallel()
+
+	type config struct {
+		Y string `yaml:"y"`
+		X [2]int `yaml:"x"`
+	}
+
+	// Each input sets y after the sequence, and the decode reads it whether
+	// or not the sequence fits.
+	tcs := map[string]struct {
+		input string
+		// The value of x, for an input that decodes.
+		want [2]int
+		// The message of each problem, for an input that does not decode.
+		problems []string
+	}{
+		"shorter than the array": {
+			input: "x: [1]\ny: a\n",
+			want:  [2]int{1, 0},
+		},
+		"as long as the array": {
+			input: "x: [1, 2]\ny: a\n",
+			want:  [2]int{1, 2},
+		},
+		"one element too many": {
+			input:    "x: [1, 2, 3]\ny: a\n",
+			problems: []string{"1:11: $.x[2]: sequence has 3 items, maximum is 2"},
+		},
+		"one error for several elements too many": {
+			input:    "x: [1, 2, 3, q]\ny: a\n",
+			problems: []string{"1:11: $.x[2]: sequence has 4 items, maximum is 2"},
+		},
+		"element that does not decode before the limit": {
+			input: "x: [q, 2, 3]\ny: a\n",
+			problems: []string{
+				"1:5: $.x[0]: expected integer, got string",
+				"1:11: $.x[2]: sequence has 3 items, maximum is 2",
+			},
+		},
+		"block sequence": {
+			input:    "x:\n  - 1\n  - 2\n  - 3\ny: a\n",
+			problems: []string{"4:5: $.x[2]: sequence has 3 items, maximum is 2"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var v config
+
+			err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), &v)
+			assert.Equal(t, "a", v.Y)
+
+			if tc.problems == nil {
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, v.X)
+
+				return
+			}
+
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+			assert.True(t, niceyaml.IsInvalid(err))
+
+			var got []string
+
+			for problem := range niceyaml.Problems(err) {
+				require.ErrorIs(t, problem.Err, niceyaml.ErrDecode)
+
+				got = append(got, problem.Err.Error())
+			}
+
+			assert.Equal(t, tc.problems, got)
+		})
+	}
+}
+
+func TestDocument_Decode_Rejection_ArrayLength_Types(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   string
+	}{
+		"root array": {
+			decode: decodeAs[[2]string](),
+			input:  "# pair\n[a, b, c]\n",
+			want:   "2:8: $[2]: sequence has 3 items, maximum is 2",
+		},
+		"array of length zero": {
+			decode: decodeAs[[0]int](),
+			input:  "[1]\n",
+			want:   "1:2: $[0]: sequence has 1 items, maximum is 0",
+		},
+		"null for a pointer": {
+			decode: decodeAs[[1]*int](),
+			input:  "[1, null]\n",
+			want:   "1:5: $[1]: sequence has 2 items, maximum is 1",
+		},
+		"mapping": {
+			decode: decodeAs[[1]map[string]int](),
+			input:  "- a: 1\n- b: 2\n",
+			want:   "2:1: $[1]: sequence has 2 items, maximum is 1",
+		},
+		"nested array": {
+			decode: decodeAs[[2][1]int](),
+			input:  "[[1], [2, 3]]\n",
+			want:   "1:11: $[1][1]: sequence has 2 items, maximum is 1",
+		},
+		"array an alias reads": {
+			decode: decodeAs[struct {
+				A []int  `yaml:"a"`
+				B [1]int `yaml:"b"`
+			}](),
+			input: "a: &a [1, 2]\nb: *a\n",
+			want:  "1:11: $.b[1]: sequence has 2 items, maximum is 1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
 func TestDocument_Decode_Rejection_GoYAMLError(t *testing.T) {
 	t.Parallel()
 

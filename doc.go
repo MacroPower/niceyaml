@@ -1005,8 +1005,13 @@
 // float, boolean, null, timestamp, binary for a value under a !!binary
 // tag, and duration for a [time.Duration]. The message for a number
 // outside the range of its type reads "expected integer from 0 to 65535,
-// got 70000". The rejection of a key, such as an unknown field, carries a
-// path that ends in `~`. The error for a value of the wrong kind matches
+// got 70000". A sequence with more elements than the Go array that it
+// decodes into gets one error, at the first element that does not fit. Its
+// message reads "sequence has 3 items, maximum is 2". A shorter sequence
+// leaves the other elements of the array at zero.
+//
+// The rejection of a key, such as an unknown field, carries a path that
+// ends in `~`. The error for a value of the wrong kind matches
 // [ErrWrongKind]. The error for a number out of range matches
 // [ErrOverflow], and the error for an unknown field matches
 // [ErrUnknownField]. Each of them also matches ErrDecode.

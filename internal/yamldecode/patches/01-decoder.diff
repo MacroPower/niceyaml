@@ -3961,7 +3961,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,18 +4071,18 @@
+@@ -1545,18 +4071,26 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -3972,6 +3972,14 @@
 +	// array, and it skips an element that does not decode.
 +	for pos := 0; iter.Next(); pos++ {
  		v := iter.Value()
++		if pos == arrayType.Len() {
++			err := errors.ErrSyntax(
++				fmt.Sprintf("sequence has %d items, maximum is %d", iter.Len(), pos),
++				v.GetToken(),
++			)
++			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
++			break
++		}
  		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
  			// set nil value to pointer
  			arrayValue.Index(idx).Set(reflect.Zero(elemType))
@@ -3986,7 +3994,7 @@
  				continue
  			}
  			arrayValue.Index(idx).Set(dstValue)
-@@ -1564,10 +4090,7 @@
+@@ -1564,10 +4098,7 @@
  		idx++
  	}
  	dst.Set(arrayValue)
@@ -3998,7 +4006,7 @@
  }
  
  func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1579,6 +4102,18 @@
+@@ -1579,6 +4110,18 @@
  
  	arrayNode, err := d.getArrayNode(src)
  	if err != nil {
@@ -4017,7 +4025,7 @@
  		return err
  	}
  	if arrayNode == nil {
-@@ -1589,28 +4124,23 @@
+@@ -1589,28 +4132,23 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -4051,7 +4059,7 @@
  }
  
  func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
-@@ -1620,18 +4150,22 @@
+@@ -1620,18 +4158,22 @@
  		return ErrExceededMaxDepth
  	}
  
@@ -4077,7 +4085,7 @@
  			return err
  		}
  		return nil
-@@ -1648,47 +4182,73 @@
+@@ -1648,47 +4190,73 @@
  	return nil
  }
  
@@ -4166,7 +4174,7 @@
  			}
  			continue
  		}
-@@ -1703,94 +4263,152 @@
+@@ -1703,94 +4271,152 @@
  		if err != nil {
  			return err
  		}
@@ -4359,7 +4367,7 @@
  }
  
  func (d *Decoder) fileToReader(file string) (io.Reader, error) {
-@@ -1902,12 +4520,25 @@
+@@ -1902,12 +4528,25 @@
  	if d.allowDuplicateMapKey {
  		opts = append(opts, parser.AllowDuplicateMapKey())
  	}
@@ -4385,7 +4393,7 @@
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -1915,17 +4546,37 @@
+@@ -1915,17 +4554,37 @@
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
@@ -4423,7 +4431,7 @@
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -1951,6 +4602,8 @@
+@@ -1951,6 +4610,8 @@
  func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	d.decodeDepth = 0
  	d.anchorValueMap = make(map[string]reflect.Value)
@@ -4432,7 +4440,7 @@
  	if len(d.parsedFile.Docs) == 0 {
  		// empty document.
  		dst := v.Elem()
-@@ -1968,8 +4621,9 @@
+@@ -1968,8 +4629,9 @@
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
@@ -4443,7 +4451,7 @@
  	}
  	d.streamIndex++
  	return nil
-@@ -1991,6 +4645,7 @@
+@@ -1991,6 +4653,7 @@
  	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -4451,7 +4459,7 @@
  	if d.isInitialized() {
  		if err := d.decode(ctx, rv); err != nil {
  			return err
-@@ -2017,17 +4672,20 @@
+@@ -2017,17 +4680,20 @@
  	if rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}

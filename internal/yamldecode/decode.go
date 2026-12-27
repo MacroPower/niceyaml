@@ -4298,6 +4298,14 @@ func (d *Decoder) decodeArray(ctx context.Context, dst reflect.Value, src ast.No
 	// array, and it skips an element that does not decode.
 	for pos := 0; iter.Next(); pos++ {
 		v := iter.Value()
+		if pos == arrayType.Len() {
+			err := errors.ErrSyntax(
+				fmt.Sprintf("sequence has %d items, maximum is %d", iter.Len(), pos),
+				v.GetToken(),
+			)
+			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
+			break
+		}
 		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
 			// set nil value to pointer
 			arrayValue.Index(idx).Set(reflect.Zero(elemType))

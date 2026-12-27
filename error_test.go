@@ -14307,11 +14307,12 @@ func TestIsInvalid(t *testing.T) {
 			}](t.Context())),
 			is: errUnmarshal,
 		},
-		"decoder panic a document trips": {
-			// The go-yaml decoder indexes the array past its end.
+		"sequence longer than its array": {
 			err: errOf(yamltest.FirstDocument(t, "pair: [a, b, c]\n").Decode[struct {
 				Pair [2]string `yaml:"pair"`
 			}](t.Context())),
+			is:   niceyaml.ErrDecode,
+			want: true,
 		},
 		// The panic ends the decode, which returns the panic alone.
 		"panic after a rejection": {
@@ -15314,14 +15315,6 @@ func TestPanicError_Recovered(t *testing.T) {
 			}](),
 			stack: "panickingText).UnmarshalText",
 			want:  "1:1: decoder panicked: kind registry is empty",
-		},
-		// The go-yaml decoder indexes the array past its end, so the
-		// document alone trips this panic.
-		"sequence longer than its array": {
-			input:  "# pair\n[a, b, c]\n",
-			decode: decodeAs[[2]string](),
-			stack:  "internal/yamldecode.(*Decoder).decodeArray(",
-			want:   "2:1: decoder panicked: reflect: array index out of range",
 		},
 		// The decode of the outer value would mark the error of an
 		// unmarshaler as a rejection, which the document is at fault for.

@@ -8908,6 +8908,31 @@ func TestCollectErrorsPathOfArray(t *testing.T) {
 	assert.Equal(t, []string{"1:5 $.x[0]", "1:8 $.x[1]", "1:14 $.x[2]"}, got)
 }
 
+func TestCollectErrorsLongArray(t *testing.T) {
+	t.Parallel()
+
+	// A sequence with more elements than its array gives one error, at the
+	// first element that does not fit, and the decode reads the fields
+	// after it.
+	var v struct {
+		X [2]int `yaml:"x"`
+		N int    `yaml:"n"`
+	}
+
+	err := yaml.UnmarshalWithOptions([]byte("x: [1, 2, 3, 4]\nn: a\n"), &v, yaml.CollectErrors())
+
+	var all yaml.Errors
+
+	require.ErrorAs(t, err, &all)
+
+	got := make([]string, 0, len(all))
+	for _, e := range all {
+		got = append(got, errorAt(t, e)+" "+pathOf(e))
+	}
+
+	assert.Equal(t, []string{"1:11 $.x[2]", "2:4 $.n"}, got)
+}
+
 // panicText panics when it decodes.
 type panicText struct{}
 
