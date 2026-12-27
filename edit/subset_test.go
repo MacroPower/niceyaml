@@ -80,6 +80,39 @@ func TestNew_Unsupported(t *testing.T) {
 				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
 			),
 		},
+		"byte order mark between a carriage return and a line feed": {
+			before:    "\r\ufeff\n",
+			construct: edit.ConstructLineBreaks,
+			err: stringtest.JoinLF(
+				"test.yaml:1:1: $: this program does not edit a text with a \"\\r\" alone as a line break",
+				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
+			),
+		},
+		"byte order mark between the carriage return and the line feed of a comment line": {
+			before:    "# c\r\ufeff\na: 1\r\n",
+			construct: edit.ConstructLineBreaks,
+			err: stringtest.JoinLF(
+				"test.yaml:1:4: $: this program does not edit a text with a \"\\r\" alone as a line break",
+				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
+			),
+		},
+		"byte order mark between the carriage return and the line feed of the end of a document": {
+			before:    "a: 1\r\n...\r\ufeff\nb: 1\r\n",
+			construct: edit.ConstructLineBreaks,
+			err: stringtest.JoinLF(
+				"test.yaml:2:4: $: this program does not edit a text with a \"\\r\" alone as a line break",
+				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
+			),
+		},
+		"byte order mark between a carriage return and a line feed after a mark at the start of the line": {
+			// The position does not count the mark at the start of the line.
+			before:    "\ufeff# c\r\ufeff\na: 1\r\n",
+			construct: edit.ConstructLineBreaks,
+			err: stringtest.JoinLF(
+				"test.yaml:1:4: $: this program does not edit a text with a \"\\r\" alone as a line break",
+				"`-- write each line break as \"\\n\", or each one as \"\\r\\n\"",
+			),
+		},
 		"line break of another document": {
 			before:    "a: 1\r\n---\nb: 2\n",
 			construct: edit.ConstructLineBreaks,
@@ -1447,6 +1480,9 @@ func TestNew_ByteOrderMark(t *testing.T) {
 			// YAML allows the mark in the prefix of the document, after
 			// its comment lines.
 			text: "# c\n\ufeffa: 1\n",
+		},
+		"mark before a comment line and before a key in a text of carriage returns and line feeds": {
+			text: "\ufeff# c\r\n\ufeffa: 1\r\n",
 		},
 		"two marks before a key": {
 			// The tokenizer drops the first mark and reads the second one

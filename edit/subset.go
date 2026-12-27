@@ -308,10 +308,6 @@ func (d *Doc) lineBreaks(edited bool) (instance, bool) {
 		scan = scanBreaks(d.cur)
 	} else {
 		scan, _ = hook.LineBreaks(d.user.Source(), func(text string) any { //nolint:errcheck // The read gives a breakScan.
-			// The positions of the Source count without the byte order
-			// marks that the tokenizer drops.
-			text, _ = bom.Drop(text)
-
 			return scanBreaks(text)
 		}).(breakScan)
 	}
@@ -332,8 +328,7 @@ func (d *Doc) lineBreaks(edited bool) (instance, bool) {
 		return in, true
 	}
 
-	text, _ := bom.Drop(d.user.Source().Text())
-	pos := positionIn(text, lineStarts(text), scan.at)
+	pos, _ := d.user.Source().PositionAt(scan.at)
 	path, _ := d.userSitePath(pos, false)
 	in.at = site{path: path, at: position.NewRange(pos, position.New(pos.Line, pos.Col+1))}
 

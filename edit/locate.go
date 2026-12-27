@@ -235,13 +235,14 @@ func (d *Doc) offset(pos position.Position) int {
 }
 
 // curPos returns the position of the byte at off in the current text, as
-// [positionIn] gives it, with the runes that [Doc.runes] keeps.
+// [runeOffsets.position] gives it, with the runes that [Doc.runes] keeps.
 func (d *Doc) curPos(off int) position.Position {
 	return d.runes.position(d.cur, d.curLines, off)
 }
 
 // origPos returns the position of the byte at off in the text of the user,
-// as [positionIn] gives it, with the runes that [Doc.origRunes] keeps.
+// as [runeOffsets.position] gives it, with the runes that [Doc.origRunes]
+// keeps.
 func (d *Doc) origPos(off int) position.Position {
 	return d.origRunes.position(d.orig, d.origLines, off)
 }
@@ -290,10 +291,12 @@ func (m *runeOffsets) runesOf(text string, line int) []int {
 }
 
 // position returns the position of the byte at off in text, whose lines
-// start at starts, as [positionIn] gives it. The column of a byte of a
-// line in ASCII is its distance from the start of the line. On another
-// line, it is the index of its rune in the offsets that m keeps. So the
-// positions of the tokens of a long line cost one walk of the line.
+// start at starts. A column counts runes, so a byte inside a rune has the
+// position of that rune. The end of a range thus lies one column past the
+// position of its last byte. The column of a byte of a line in ASCII is
+// its distance from the start of the line. On another line, it is the
+// index of its rune in the offsets that m keeps. So the positions of the
+// tokens of a long line cost one walk of the line.
 func (m *runeOffsets) position(text string, starts []int, off int) position.Position {
 	m.hold(text, starts)
 
@@ -383,17 +386,6 @@ func offsetIn(text string, starts []int, pos position.Position) int {
 	}
 
 	return off
-}
-
-// positionIn returns the position of the byte at off in text. The lines of
-// text start at starts. A column counts runes, so a byte inside a rune has
-// the position of that rune. The end of a range thus lies one column past
-// the position of its last byte.
-func positionIn(text string, starts []int, off int) position.Position {
-	line, _ := slices.BinarySearch(starts, off+1)
-	line--
-
-	return position.New(line, utf8.RuneCountInString(text[starts[line]:runeStart(text, starts[line], off)]))
 }
 
 // runeStart returns the offset of the first byte of the rune of text that
