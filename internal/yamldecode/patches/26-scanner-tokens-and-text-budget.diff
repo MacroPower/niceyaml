@@ -612,6 +612,17 @@
  	// secondaryHandle reports whether the %TAG lines that the text starts
  	// with declare the "!!" handle, as secondaryHandle reports for them.
  	secondaryHandle bool
+@@ -417,7 +491,9 @@
+ 	// commentIndent is the indent of the alias whose text ends its line,
+ 	// when the formatter has written only comments after that text. It is
+ 	// -1 otherwise. A comment line deeper than the alias would read as the
+-	// content of a block scalar that ends the text of the alias.
++	// content of a block scalar that ends the text of the alias. When a
++	// comment line at the indent of the alias reads as content too,
++	// commentIndent is the lower indent that commentIndentBelow returns.
+ 	commentIndent int
+ 	// moved holds the tokens of the comments that the formatter wrote
+ 	// ahead of the entry of a flow collection that holds them. The
 @@ -506,6 +580,9 @@
  	// quoted is the token of the plain scalar that origin writes
  	// double-quoted, as quotedScalar reports it.
@@ -622,7 +633,7 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1319,6 +1396,106 @@
+@@ -1340,6 +1419,147 @@
  	return -1
  }
  
@@ -680,6 +691,47 @@
 +		return true
 +	}
 +	return false
++}
++
++// contentColumn returns the least column where a line after the content of
++// lit, a block scalar, reads as more of that content in the text that l
++// lays out. The scalar stands in a block collection at the column block. An
++// indentation indicator counts that column from block. Without an
++// indicator, the content of lit gives the column. When lit holds only
++// blanks, any line past block reads as content. contentColumn reports false
++// when the lines of l do not hold the header of lit.
++func (l *aliasLayout) contentColumn(lit *ast.LiteralNode, block int) (int, bool) {
++	for i, line := range l.lines {
++		if !holdsHeader(line, lit.Start.Value) {
++			continue
++		}
++		if at := strings.IndexAny(lit.Start.Value, "123456789"); at >= 0 {
++			return block + int(lit.Start.Value[at]-'0'), true
++		}
++		if least, ok := leastIndent(l.lines[i+1 : min(i+1+contentLines(lit), len(l.lines))]); ok {
++			return least + l.add, true
++		}
++		return block + 1, true
++	}
++	return 0, false
++}
++
++// commentIndentBelow returns the indent of the comment lines below the text
++// of n, an alias at indent, that l lays out. That is indent, unless the
++// text is a block scalar that reads a comment line at indent as content.
++// The content of a scalar with an indentation indicator can start at
++// indent, as in "-\n  |2\n  t", and a scalar without content reads any
++// line past its block collection as content. The comment lines then start
++// at the column of that collection, as in "-\n  |2\n  t\n# c".
++func (f *Formatter) commentIndentBelow(n *ast.AliasNode, l *aliasLayout, indent int) int {
++	lit, ok := blockScalarOf(f.nodeUnderAliases(n))
++	if !ok {
++		return indent
++	}
++	if column, ok := l.contentColumn(lit, f.block); ok && column <= indent {
++		return f.block
++	}
++	return indent
 +}
 +
 +// pad returns the spaces that l puts before line, the line at index i of
@@ -1412,7 +1464,7 @@
  			if f.flow > 0 {
  				return head + formatted + comment + brk
  			}
-@@ -7859,25 +8150,38 @@
+@@ -8646,25 +8978,41 @@
  			if f.lineEnded {
  				f.commentIndent = indent
  			}
@@ -1424,9 +1476,7 @@
 +			}
 +			placed := false
  			// If formatted text contains newline characters, indentation needs to be considered.
-+			// niceyaml: a lone carriage return ends a line too.
 -			if strings.Contains(formatted, "\n") {
-+			if strings.ContainsAny(formatted, "\r\n") {
 -				// If the first character is not a newline, the first line should be output without indentation.
 -				isIgnoredFirstLine := !strings.HasPrefix(formatted, "\n")
 -				formatted = f.addIndentSpace(indent, formatted, isIgnoredFirstLine)
@@ -1442,6 +1492,8 @@
 -				lines := strings.Split(formatted, "\n")
 -				indentPast(lines[1:], f.block+1)
 -				formatted = strings.Join(lines, "\n")
++			// niceyaml: a lone carriage return ends a line too.
++			if strings.ContainsAny(formatted, "\r\n") {
 +				layout := f.indentAlias(formatted, indent)
 +				if indicator {
 +					placed = layout.placeIndicator(lit, f.block+column)
@@ -1460,6 +1512,9 @@
 +						refused = true
 +						return ""
 +					}
++				}
++				if f.lineEnded {
++					f.commentIndent = f.commentIndentBelow(n, &layout, indent)
 +				}
 +				formatted = layout.text()
  			}
@@ -1493,3 +1548,20 @@
  		entries := make([]string, 0, len(nn.Values))
  		for _, value := range nn.Values {
  			entries = append(entries, f.formatFlow(value))
+@@ -9582,11 +9935,11 @@
+ }
+ 
+ // capCommentIndent lowers each line of text, a comment after the text of
+-// an alias that ends its line, to the indent of the alias. It replaces
+-// the spaces and the tabs at the start of each line deeper than that
+-// indent with the spaces of the indent. The text of the alias can end in
+-// a block scalar, and a line at or past the indent of its content reads as
+-// content. After the alias in the document, the line reads as a comment.
++// an alias that ends its line, to commentIndent. It replaces the spaces and
++// the tabs at the start of each line deeper than that indent with the
++// spaces of the indent. The text of the alias can end in a block scalar,
++// and a line at or past the indent of its content reads as content. After
++// the alias in the document, the line reads as a comment.
+ func (f *Formatter) capCommentIndent(text string) string {
+ 	if f.commentIndent < 0 {
+ 		return text

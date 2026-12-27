@@ -19192,10 +19192,14 @@ func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets lowers each comment line after an
-	// alias whose text ends its line to the indent of the alias. So the
-	// line does not read as content of a block scalar that ends the text
-	// of the anchor. Go-yaml keeps the indent of the comment line.
+	// alias whose text ends its line to the indent of the alias. A line at
+	// that indent can still read as content below a header with an
+	// indentation indicator, or below a scalar without content. The comment
+	// line then starts at the column of the collection that holds the alias.
+	// So the line does not read as content of a block scalar that ends the
+	// text of the anchor. Go-yaml keeps the indent of the comment line.
 	tcs := map[string]struct {
+		ref  string
 		src  string
 		want string
 	}{
@@ -19207,21 +19211,89 @@ func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
 			src:  "m: &m |\n  text\nv:\n  a: *m\n    # c\n  b: 1\n",
 			want: "a: |\n  text\n# c\nb: 1",
 		},
+		"alias on its own line": {
+			src:  "m: &m |\n  t\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  |\n    t\n  # c\n- 3",
+		},
+		"indentation indicator": {
+			src:  "m: &m |2\n  t\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  |2\n  t\n# c\n- 3",
+		},
+		"indentation indicator before spaces of the value": {
+			src:  "m: &m |2\n    t\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  |2\n    t\n# c\n- 3",
+		},
+		"indentation indicator past the alias": {
+			src:  "m: &m |4\n    t\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  |4\n    t\n  # c\n- 3",
+		},
+		"indentation indicator in a nested mapping": {
+			src:  "m: &m |2\n  t\nv:\n  - a:\n      *m\n      # c\n    b: 3\n",
+			want: "- a:\n    |2\n    t\n  # c\n  b: 3",
+		},
+		"line comment of the alias": {
+			src:  "m: &m |2\n  t\nv:\n  -\n    *m # d\n    # c\n    # e\n  - 3\n",
+			want: "- # d\n  |2\n  t\n# c\n# e\n- 3",
+		},
+		"comment line at the end of the text": {
+			src:  "m: &m |2\n  t\nv:\n  -\n    *m\n    # c\n",
+			want: "-\n  |2\n  t\n# c\n",
+		},
+		"tagged alias behind the alias": {
+			src:  "m: &m |2\n  t\nn: &n !t *m\nv:\n  -\n    *n\n    # c\n  - 3\n",
+			want: "-\n  |2\n  t\n# c\n- 3",
+		},
+		"comment line in the text of an outer alias": {
+			src:  "m: &m |2\n  t\nn: &n\n  -\n    *m\n    # c\n  - 3\nv:\n  - *n\n",
+			want: "-\n  -\n    |2\n    t\n  # c\n  - 3\n",
+		},
+		"last value of an aliased mapping": {
+			src:  "m: &m\n  k: |2\n    t\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n    k: |2\n      t\n  # c\n- 3",
+		},
+		"header below the tag of the anchor": {
+			src:  "m: &m !t\n  |2\n  t\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  !t\n    |2\n  t\n# c\n- 3",
+		},
+		"scalar without content": {
+			src:  "m: &m |\nv:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  |\n# c\n- 3",
+		},
+		"line of blanks with keep chomping": {
+			src:  "m: &m |+\n    \nv:\n  -\n    *m # d\n    # c\n  - 3\n",
+			want: "- # d\n  |+\n      \n# c\n- 3",
+		},
+		"content at the first column of its document": {
+			ref:  "--- &m |\nt\n",
+			src:  "v:\n  -\n    *m\n    # c\n  - 3\n",
+			want: "-\n  |\n  t\n# c\n- 3",
+		},
 	}
 
 	for name, tc := range tcs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			refs := func() yaml.DecodeOption {
+				return yaml.ReferenceReaders(strings.NewReader(tc.ref))
+			}
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &want, refs()))
+
 			var got struct{ V bytesValue }
 
-			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, refs(), opt))
 			assert.Equal(t, tc.want, got.V.s)
 
-			var reread any
+			var reread, stock any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
-			assert.Equal(t, map[string]any{"a": "text\n", "b": uint64(1)}, reread)
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
 		})
 	}
 }

@@ -491,7 +491,9 @@ type Formatter struct {
 	// commentIndent is the indent of the alias whose text ends its line,
 	// when the formatter has written only comments after that text. It is
 	// -1 otherwise. A comment line deeper than the alias would read as the
-	// content of a block scalar that ends the text of the alias.
+	// content of a block scalar that ends the text of the alias. When a
+	// comment line at the indent of the alias reads as content too,
+	// commentIndent is the lower indent that commentIndentBelow returns.
 	commentIndent int
 	// moved holds the tokens of the comments that the formatter wrote
 	// ahead of the entry of a flow collection that holds them. The
@@ -1471,6 +1473,47 @@ func (l *aliasLayout) placeIndicator(lit *ast.LiteralNode, column int) bool {
 		return true
 	}
 	return false
+}
+
+// contentColumn returns the least column where a line after the content of
+// lit, a block scalar, reads as more of that content in the text that l
+// lays out. The scalar stands in a block collection at the column block. An
+// indentation indicator counts that column from block. Without an
+// indicator, the content of lit gives the column. When lit holds only
+// blanks, any line past block reads as content. contentColumn reports false
+// when the lines of l do not hold the header of lit.
+func (l *aliasLayout) contentColumn(lit *ast.LiteralNode, block int) (int, bool) {
+	for i, line := range l.lines {
+		if !holdsHeader(line, lit.Start.Value) {
+			continue
+		}
+		if at := strings.IndexAny(lit.Start.Value, "123456789"); at >= 0 {
+			return block + int(lit.Start.Value[at]-'0'), true
+		}
+		if least, ok := leastIndent(l.lines[i+1 : min(i+1+contentLines(lit), len(l.lines))]); ok {
+			return least + l.add, true
+		}
+		return block + 1, true
+	}
+	return 0, false
+}
+
+// commentIndentBelow returns the indent of the comment lines below the text
+// of n, an alias at indent, that l lays out. That is indent, unless the
+// text is a block scalar that reads a comment line at indent as content.
+// The content of a scalar with an indentation indicator can start at
+// indent, as in "-\n  |2\n  t", and a scalar without content reads any
+// line past its block collection as content. The comment lines then start
+// at the column of that collection, as in "-\n  |2\n  t\n# c".
+func (f *Formatter) commentIndentBelow(n *ast.AliasNode, l *aliasLayout, indent int) int {
+	lit, ok := blockScalarOf(f.nodeUnderAliases(n))
+	if !ok {
+		return indent
+	}
+	if column, ok := l.contentColumn(lit, f.block); ok && column <= indent {
+		return f.block
+	}
+	return indent
 }
 
 // pad returns the spaces that l puts before line, the line at index i of
@@ -8964,6 +9007,9 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 						return ""
 					}
 				}
+				if f.lineEnded {
+					f.commentIndent = f.commentIndentBelow(n, &layout, indent)
+				}
 				formatted = layout.text()
 			}
 			if indicator && !placed {
@@ -9889,11 +9935,11 @@ func (f *Formatter) formatComment(n *ast.CommentNode) string {
 }
 
 // capCommentIndent lowers each line of text, a comment after the text of
-// an alias that ends its line, to the indent of the alias. It replaces
-// the spaces and the tabs at the start of each line deeper than that
-// indent with the spaces of the indent. The text of the alias can end in
-// a block scalar, and a line at or past the indent of its content reads as
-// content. After the alias in the document, the line reads as a comment.
+// an alias that ends its line, to commentIndent. It replaces the spaces and
+// the tabs at the start of each line deeper than that indent with the
+// spaces of the indent. The text of the alias can end in a block scalar,
+// and a line at or past the indent of its content reads as content. After
+// the alias in the document, the line reads as a comment.
 func (f *Formatter) capCommentIndent(text string) string {
 	if f.commentIndent < 0 {
 		return text
