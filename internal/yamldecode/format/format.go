@@ -8219,20 +8219,27 @@ func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
 // formatSequenceEntry writes n, an entry of a block sequence. The parser
 // gives the comment on the line of the dash to n. It gives an empty
 // entry an implicit null with the text " null". That text follows the
-// comment, so it starts the next line and joins the next entry. When an
-// empty entry ends the document, the parser links the token of the null
-// right after the dash. The dash then holds the blanks and the line
-// breaks that end the input, and the text of the null follows them. So
-// the text of the null starts a line too, where the parser refuses it.
-// For an implicit null as the value of n, the formatter writes "null"
-// right after the dash instead. It does so when n holds a line comment or
-// when the token of the null follows the dash. The blanks and the line
-// breaks of the dash and the comment follow the "null". formatAfterColon
-// writes the null of a mapping value with a comment after its colon in
-// the same way.
+// comment, so it starts the next line and joins the next entry. When
+// blanks follow the dash, the dash holds them and the line breaks after
+// them. The text of the null then starts a line too. For an implicit null
+// as the value of n, the formatter writes "null" right after the dash
+// instead. The blanks and the line breaks of the dash and the comment
+// follow the "null". The formatter does so when the node that it formats
+// holds a comment, and when tokenToOriginMap holds a text for the token of
+// the null. Otherwise, the null has no text, as in "- \n- a".
+// formatAfterColon writes the null of a mapping value with a comment
+// after its colon in the same way.
+//
+// The map holds a text for the token when the parser links it after the
+// dash, as for an empty entry that ends a lone document. In front of
+// another entry or key, the parser links the token only to the token after
+// it. The map then holds a text when readParse walks back from a later
+// token, because the walk stops at the null. An alias after the anchor of
+// n starts such a walk, and so does a later node that the decoder formats
+// before the node of n.
 func (f *Formatter) formatSequenceEntry(n *ast.SequenceEntryNode) string {
 	if null, ok := n.Value.(*ast.NullNode); ok && isImplicitNull(null) && n.Start != nil &&
-		(n.LineComment != nil || null.Token.Prev == n.Start) {
+		(f.existsComment || n.LineComment != nil || f.tokenToOriginMap[null.Token] != "") {
 		head := f.formatCommentGroup(n.HeadComment)
 		dash := f.origin(n.Start)
 		trimmed := strings.TrimRight(dash, " \t\r\n")

@@ -24177,6 +24177,106 @@ func TestUnmarshalerBytesCommentLineAfterEmptyBlockScalar(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesEmptyEntryBeforeBlanks(t *testing.T) {
+	t.Parallel()
+
+	// The dash of an empty entry holds the blanks after it and the line
+	// breaks that follow them. The text that an unmarshaler gets writes the
+	// null of the entry on the line of its dash, and not after those line
+	// breaks. The text can also leave the null out.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"comment at a later entry": {
+			src:  "v:\n  - \n  - a # c\n",
+			want: "- null \n- a # c\n",
+		},
+		"comment at an earlier entry": {
+			src:  "v:\n  - 1 # c\n  - \n\n  - a\n",
+			want: "- 1 # c\n- null \n\n- a",
+		},
+		"empty line and comment line below": {
+			src:  "v:\n  - \n\n  - 1\n  # c\n  - 2\n",
+			want: "- null \n\n- 1\n# c\n- 2",
+		},
+		"comment line after the entry": {
+			src:  "v:\n  - \n    # c\n  - a\n",
+			want: "- null \n  # c\n- a",
+		},
+		"tab after the dash": {
+			src:  "v:\n  -\t\n  - a # c\n",
+			want: "- null\t\n- a # c\n",
+		},
+		"CRLF line break": {
+			src:  "v:\r\n  - \r\n  - a # c\r\n",
+			want: "- null \n- a # c\n",
+		},
+		"last entry before another key": {
+			src:  "v:\n  - a # c\n  - \nw: 1\n",
+			want: "- a # c\n- null \n",
+		},
+		"nested sequence": {
+			src:  "v:\n  - - \n    - a # c\n",
+			want: "- - null \n  - a # c\n",
+		},
+		"sequence in a mapping": {
+			src:  "v:\n  k:\n    - \n    - a # c\n",
+			want: "k:\n  - null \n  - a # c\n",
+		},
+		"alias of the sequence": {
+			src:  "a: &x\n  - \n  - a\nv:\n  k: *x\n  j: 1 # c\n",
+			want: "k:\n  - null \n  - a\nj: 1 # c\n",
+		},
+		"alias in a sequence without a comment": {
+			src:  "s: &s\n  - \n  - a\nv:\n- *s\n",
+			want: "-\n  - null \n  - a\n",
+		},
+		"alias in a mapping without a comment": {
+			src:  "s: &s\n  - \nv:\n  k: *s\n  j: 1\n",
+			want: "k:\n  - null \nj: 1",
+		},
+		"later value read first without a comment": {
+			src:  "v:\n  - \n  - a\nw: 1\n",
+			want: "- null \n- a\n",
+		},
+		"no blank after the dash": {
+			src:  "v:\n  -\n\n  - a # c\n",
+			want: "- null\n\n- a # c\n",
+		},
+		"no comment": {
+			src:  "v:\n  - \n  - a\n",
+			want: "- \n- a",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			// The decoder reads W before V.
+			var got struct{ W, V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.EqualValues(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalReusedAnchorNameInAny(t *testing.T) {
 	t.Parallel()
 

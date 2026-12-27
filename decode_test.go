@@ -43376,6 +43376,59 @@ func TestDocument_Decode_TextOfEmptyBlockScalarBeforeComment(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfEmptyEntryWithComment(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The text writes the null of an empty entry on the line of its dash,
+	// also when a blank follows the dash and another entry holds a comment.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment at a later entry": {
+			input: "v:\n  - \n  - a # c\n",
+			want:  "- null \n- a # c\n",
+		},
+		"comment at an earlier entry": {
+			input: "v:\n  - 1 # c\n  - \n\n  - a\n",
+			want:  "- 1 # c\n- null \n\n- a\n",
+		},
+		"empty line and comment line below": {
+			input: "v:\n  - \n\n  - 1\n  # c\n  - 2\n",
+			want:  "- null \n\n- 1\n# c\n- 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
 	t.Parallel()
 
