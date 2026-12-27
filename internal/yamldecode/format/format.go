@@ -2440,6 +2440,18 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		// describes.
 		key, colon = text, ":"
 	}
+	if _, ok := nodeUnderProps(n.Key).(*ast.MergeKeyNode); ok || merge {
+		// niceyaml: go-yaml reads a "<<" key as a merge key only when no
+		// tab stands before its colon and a space or a line break follows
+		// the colon. It reads a string key in "<<\t: {a: 1}",
+		// "<<:\t{a: 1}", and "{? <<:{a: 1}}". So the colon follows the
+		// "<<" at once. A space takes the place of a tab right after the
+		// colon, and it comes before a value that touches the colon.
+		key = strings.TrimRight(key, " \t")
+		if strings.IndexAny(value, " \r\n") != 0 {
+			value = " " + strings.TrimPrefix(value, "\t")
+		}
+	}
 	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 }
 
@@ -2907,10 +2919,7 @@ func (f *Formatter) implicitMergeKey(n *ast.MappingValueNode, key string) (strin
 		if len(comments) == 0 {
 			return key[:i] + "? " + text, true
 		}
-		indent := key[strings.LastIndexAny(key, "\r\n")+1:]
-		if strings.TrimLeft(indent, " \t") != "" {
-			return key, false
-		}
+		indent := leadingBlanks(key[strings.LastIndexAny(key, "\r\n")+1:])
 		var below strings.Builder
 		for _, c := range comments {
 			below.WriteString(c + lineBreak + indent)

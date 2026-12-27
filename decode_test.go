@@ -43205,6 +43205,34 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 			input: "v: {? <<\r\n  # c\r\n  : {a: 1}}\r\n",
 			want:  "{? # c\r\n  <<: {a: 1}}\r\n",
 		},
+		"tab after the colon": {
+			input: "v:\n  ? <<\n  :\t{a: 1}\n",
+			want:  "<<: {a: 1}\n",
+		},
+		"mapping that touches the colon of a flow key": {
+			input: "v: {? <<\n  :{a: 1}, b: 2}\n",
+			want:  "{? <<: {a: 1}, b: 2}\n",
+		},
+		"sequence that touches the colon of a flow key": {
+			input: "v: {? <<:[{a: 1}]}\n",
+			want:  "{? <<: [{a: 1}]}\n",
+		},
+		"alias that touches the colon of a flow key": {
+			input: "s: &s {a: 1}\nv: {? <<\n  :*s}\n",
+			want:  "{? <<: {a: 1}}\n",
+		},
+		"value that touches the colon of a flow key below a comment": {
+			input: "v: {? # c\n  <<:{a: 1}}\n",
+			want:  "{? # c\n  <<: {a: 1}}\n",
+		},
+		"tabs beside the colon of a flow key below a comment": {
+			input: "v: {? # c\n  <<\t:\t{a: 1}}\n",
+			want:  "{? # c\n  <<: {a: 1}}\n",
+		},
+		"merge tag above a flow key below a comment": {
+			input: "v: {? # c\n  !!merge\n  <<: {a: 1}}\n",
+			want:  "{? # c\n  !!merge <<: {a: 1}}\n",
+		},
 		"anchored key before another entry": {
 			input:   "v:\n  ? &m <<\n  : {a: 1}\n  b: 2\n",
 			want:    "&m <<: {a: 1}\nb: 2\n",
@@ -43248,6 +43276,109 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 			}
+
+			texts, err := doc.Decode[map[string]aliasJSON](
+				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+
+			want, err := json.Marshal(all["v"])
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), string(texts["v"]))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTabBesideMergeKeyColon(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The scanner reads a "<<" key as a merge key when a tab stands beside
+	// its colon. Go-yaml reads a merge key only when no tab stands before
+	// the colon and a space or a line break follows it. So a type that
+	// reads text gets the colon right after the "<<", and a space in place
+	// of a tab right after the colon. A text that has a space or a line
+	// break there keeps it, and a quoted key keeps its tab. Go-yaml and an
+	// UnmarshalJSON method read the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tab before the colon": {
+			input: "v:\n  <<\t: {a: 1}\n",
+			want:  "<<: {a: 1}\n",
+		},
+		"tab after the colon": {
+			input: "v:\n  <<:\t{a: 1}\n",
+			want:  "<<: {a: 1}\n",
+		},
+		"blanks and tabs on both sides of the colon": {
+			input: "v:\n  << \t:\t\t{a: 1}\n",
+			want:  "<<: \t{a: 1}\n",
+		},
+		"tab at the end of the line of the colon": {
+			input: "v:\n  <<:\t\n    a: 1\n",
+			want:  "<<: \n  a: 1\n",
+		},
+		"tab before the comment of the colon": {
+			input: "v:\n  <<:\t# c\n    a: 1\n",
+			want:  "<<: # c\n  a: 1\n",
+		},
+		"tab before an alias": {
+			input: "s: &s {a: 1}\nv:\n  <<:\t*s\n  b: 2\n",
+			want:  "<<: {a: 1}\nb: 2\n",
+		},
+		"key of a flow mapping": {
+			input: "v: {b: 2, <<:\t{a: 1}}\n",
+			want:  "{b: 2, <<: {a: 1}}\n",
+		},
+		"pair of a flow sequence": {
+			input: "v: [<<\t: {a: 1}]\n",
+			want:  "[{<<: {a: 1}}]\n",
+		},
+		"anchored key": {
+			input: "v:\n  &x <<\t: {a: 1}\n",
+			want:  "&x <<: {a: 1}\n",
+		},
+		"key under a merge tag": {
+			input: "v:\n  !!merge <<:\t{a: 1}\n",
+			want:  "!!merge <<: {a: 1}\n",
+		},
+		"spaces after the colon": {
+			input: "v:\n  <<:  {a: 1}\n",
+			want:  "<<:  {a: 1}\n",
+		},
+		"line break after the colon": {
+			input: "v:\n  <<:\n    a: 1\n",
+			want:  "<<:\n  a: 1\n",
+		},
+		"quoted key": {
+			input: "v:\n  '<<':\t{a: 1}\n",
+			want:  "'<<':\t{a: 1}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 
 			texts, err := doc.Decode[map[string]aliasJSON](
 				t.Context(), niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
