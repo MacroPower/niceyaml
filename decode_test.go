@@ -36429,6 +36429,10 @@ func TestDocument_Decode_UnmarshalerError_CollectionKey(t *testing.T) {
 			decode: decodeAs[field[callbackMap[locatedReject]]](),
 			want:   "1:1: $.i: map: bad key",
 		},
+		"key with two problems inside a value that decodes itself": {
+			decode: decodeAs[field[callbackMap[joinedReject]]](),
+			want:   "map:\n1:1: $.i: first\n1:1: $.i: second",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -36442,6 +36446,418 @@ func TestDocument_Decode_UnmarshalerError_CollectionKey(t *testing.T) {
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 		})
 	}
+}
+
+// callbackWrap decodes itself through its callback into a value of type T.
+// It returns the error of the callback as the wrap method of W returns it.
+type callbackWrap[T any, W interface{ wrap(err error) error }] struct {
+	v T
+}
+
+func (c *callbackWrap[T, W]) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&c.v)
+	if err != nil {
+		var w W
+
+		return w.wrap(err)
+	}
+
+	return nil
+}
+
+// wrapText puts text in front of the error of a [callbackWrap].
+type wrapText struct{}
+
+func (wrapText) wrap(err error) error { return fmt.Errorf("items: %w", err) }
+
+// wrapDetail explains an error of its own with the error of a
+// [callbackWrap].
+type wrapDetail struct{}
+
+func (wrapDetail) wrap(err error) error {
+	return niceyaml.NewError("bad items", niceyaml.WithDetails(err))
+}
+
+// wrapRebase moves the error of a [callbackWrap] below the entry a.
+type wrapRebase struct{}
+
+func (wrapRebase) wrap(err error) error {
+	//nolint:wrapcheck // The test checks where a decode places the result as it is.
+	return niceyaml.Rebase(err, paths.Current().Child("a"))
+}
+
+// wrapTextRebase puts text in front of the error of a [callbackWrap] and
+// moves the result below the entry a.
+type wrapTextRebase struct{}
+
+func (wrapTextRebase) wrap(err error) error {
+	return wrapRebase{}.wrap(wrapText{}.wrap(err))
+}
+
+// wrapCurrent puts a [niceyaml.Rebase] that moves nothing around the error
+// of a [callbackWrap].
+type wrapCurrent struct{}
+
+func (wrapCurrent) wrap(err error) error {
+	//nolint:wrapcheck // The test checks where a decode places the result as it is.
+	return niceyaml.Rebase(err, paths.Current())
+}
+
+// wrapHeaded puts the error of a [callbackWrap] into a [headedError] beside
+// an error of its own. The message quotes both errors in one line.
+type wrapHeaded struct{}
+
+func (wrapHeaded) wrap(err error) error {
+	note := errors.New("check the items")
+
+	return headedError{
+		msg:  fmt.Sprintf("items: %v; %v", err, note),
+		errs: []error{err, note},
+	}
+}
+
+// rejectPair decodes the entries a and b of its mapping one at a time and
+// joins their errors, each moved below its entry.
+type rejectPair struct{}
+
+func (*rejectPair) UnmarshalYAML(unmarshal func(any) error) error {
+	var (
+		a struct {
+			V locatedReject `yaml:"a"`
+		}
+		b struct {
+			V locatedReject `yaml:"b"`
+		}
+	)
+
+	return errors.Join(
+		niceyaml.Rebase(unmarshal(&a), paths.Current().Child("a")),
+		niceyaml.Rebase(unmarshal(&b), paths.Current().Child("b")),
+	)
+}
+
+// joinPair decodes as [rejectPair] does and joins the errors as they are.
+type joinPair struct{}
+
+func (*joinPair) UnmarshalYAML(unmarshal func(any) error) error {
+	var (
+		a struct {
+			V locatedReject `yaml:"a"`
+		}
+		b struct {
+			V locatedReject `yaml:"b"`
+		}
+	)
+
+	return errors.Join(unmarshal(&a), unmarshal(&b))
+}
+
+// halfPair decodes as [rejectPair] does and joins the errors, with only the
+// first one moved below its entry.
+type halfPair struct{}
+
+func (*halfPair) UnmarshalYAML(unmarshal func(any) error) error {
+	var (
+		a struct {
+			V locatedReject `yaml:"a"`
+		}
+		b struct {
+			V locatedReject `yaml:"b"`
+		}
+	)
+
+	return errors.Join(
+		niceyaml.Rebase(unmarshal(&a), paths.Current().Child("a")),
+		unmarshal(&b),
+	)
+}
+
+func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
+	t.Parallel()
+
+	// The unmarshaler of the value i wraps the errors of its callback, and
+	// each `@` path in them reads from the value that wrote it.
+	type field[T any] struct {
+		I T `yaml:"i"`
+	}
+
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	type mixed struct {
+		Limits  problemLimits `yaml:"limits"`
+		Timeout time.Duration `yaml:"timeout"`
+	}
+
+	type items = callbackWrap[map[string]locatedReject, wrapText]
+
+	// The decoder cannot set an embedded pointer to an unexported struct,
+	// and its rejection does not carry a token.
+	type inner struct {
+		Q int `yaml:"q"`
+	}
+
+	const (
+		one = "i:\n  a: {q: 1}\n"
+		two = "i:\n  a: {q: 1}\n  b: {q: 1}\n"
+	)
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		input      string
+		references string
+		want       string
+	}{
+		"one entry": {
+			decode: decodeAs[field[items]](),
+			input:  one,
+			want:   "2:10: $.i.a.q: items: bad key",
+		},
+		"two entries": {
+			decode: decodeAs[field[items]](),
+			input:  two,
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"2:10: $.i.a.q: bad key",
+				"3:10: $.i.b.q: bad key",
+			),
+		},
+		"elements of a sequence": {
+			decode: decodeAs[field[callbackWrap[[]locatedReject, wrapText]]](),
+			input:  "i: [{q: 1}, {q: 1}]\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:9: $.i[0].q: bad key",
+				"1:17: $.i[1].q: bad key",
+			),
+		},
+		"entries with two problems each": {
+			decode: decodeAs[field[callbackWrap[map[string]joinedReject, wrapText]]](),
+			input:  two,
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"2:3: $.i.a: second",
+				"2:10: $.i.a.q: first",
+				"3:3: $.i.b: second",
+				"3:10: $.i.b.q: first",
+			),
+		},
+		"errors without a location": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapText]]](),
+			input:  "i: {a: soon, b: later}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				`1:8: $.i.a: time: invalid duration "soon"`,
+				`1:17: $.i.b: time: invalid duration "later"`,
+			),
+		},
+		"one error without a location": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapText]]](),
+			input:  "i: {a: soon}\n",
+			want:   `1:1: $.i: items: time: invalid duration "soon"`,
+		},
+		"rejections without a token": {
+			decode: decodeAs[field[callbackWrap[map[string]struct {
+				*inner `yaml:",inline"`
+			}, wrapText]]](),
+			input: "i: {a: {q: 1}, b: {q: 1}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:5: $.i.a: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+				"1:16: $.i.b: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+			),
+		},
+		"one rejection without a token": {
+			decode: decodeAs[field[callbackWrap[map[string]struct {
+				*inner `yaml:",inline"`
+			}, wrapText]]](),
+			input: "i: {a: {q: 1}}\n",
+			want: "1:1: $.i: items: " +
+				"cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+		},
+		"heading of an inner value": {
+			decode: decodeAs[field[callbackWrap[mixed, wrapText]]](),
+			input:  "i:\n  limits: {cpu: x, memory: y}\n  timeout: soon\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"2:3: $.i.limits: limits:",
+				"2:17: $.i.limits.cpu: expected integer, got string",
+				"2:28: $.i.limits.memory: expected integer, got string",
+				`3:12: $.i.timeout: time: invalid duration "soon"`,
+			),
+		},
+		"wrappers at two levels": {
+			decode: decodeAs[field[callbackWrap[map[string]items, wrapText]]](),
+			input:  "i:\n  a: {k: {q: 1}}\n  b: {k: {q: 1}, l: {q: 1}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"2:14: $.i.a.k.q: items: bad key",
+				"3:3: $.i.b: items:",
+				"3:14: $.i.b.k.q: bad key",
+				"3:25: $.i.b.l.q: bad key",
+			),
+		},
+		"several errors of one inner value": {
+			decode: decodeAs[field[callbackWrap[map[string]items, wrapText]]](),
+			input:  "i:\n  a: {k: {q: 1}, l: {q: 1}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items: items:",
+				"2:14: $.i.a.k.q: bad key",
+				"2:25: $.i.a.l.q: bad key",
+			),
+		},
+		"key without a name": {
+			decode: decodeAs[field[callbackWrap[map[point]locatedReject, wrapText]]](),
+			input:  "i:\n  ? {a: 1}\n  : {q: 1}\n  ? {a: 2}\n  : {q: 1}\n  q: 1\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:1: $.i: bad key",
+				"1:1: $.i: bad key",
+				"6:3: $.i.q~: expected mapping, got string",
+			),
+		},
+		"entries that aliases read": {
+			decode: decodeAs[field[items]](),
+			input:  "x: &x {q: 1}\ni: {a: *x, b: *x}\n",
+			want: stringtest.JoinLF(
+				"2:1: $.i: items:",
+				"1:11: $.i.a.q: bad key",
+				"1:11: $.i.b.q: bad key",
+			),
+		},
+		"entries of a reference document": {
+			decode:     decodeAs[field[items]](),
+			input:      "i: *x\n",
+			references: "x: &x\n  a: {q: 1}\n  b: {q: 1}\n",
+			want: stringtest.JoinLF(
+				"1:4: $.i: items:",
+				"1:4: $.i.a.q: bad key",
+				"1:4: $.i.b.q: bad key",
+			),
+		},
+		"errors of two calls of the callback": {
+			decode: decodeAs[field[joinPair]](),
+			input:  two,
+			want:   "2:10: $.i.a.q: bad key\n3:10: $.i.b.q: bad key",
+		},
+		"entries in a multi-error of its own type": {
+			decode: decodeAs[field[callbackWrap[map[string]locatedReject, wrapHeaded]]](),
+			input:  two,
+			want: stringtest.JoinLF(
+				"1:1: $.i: items: bad key",
+				"bad key; check the items",
+				"1:1: $.i: check the items",
+				"2:10: $.i.a.q: bad key",
+				"3:10: $.i.b.q: bad key",
+			),
+		},
+		"one entry in a multi-error of its own type": {
+			decode: decodeAs[field[callbackWrap[map[string]locatedReject, wrapHeaded]]](),
+			input:  one,
+			want: stringtest.JoinLF(
+				"items: bad key; check the items",
+				"1:1: $.i: check the items",
+				"2:10: $.i.a.q: bad key",
+			),
+		},
+		"rejections at a token in a multi-error of its own type": {
+			decode: decodeAs[field[callbackWrap[map[string]int, wrapHeaded]]](),
+			input:  two,
+			want: stringtest.JoinLF(
+				"1:1: $.i: items: expected integer, got mapping",
+				"expected integer, got mapping; check the items",
+				"1:1: $.i: check the items",
+				"2:3: $.i.a: expected integer, got mapping",
+				"3:3: $.i.b: expected integer, got mapping",
+			),
+		},
+		"errors that the unmarshaler moves below their entries": {
+			decode: decodeAs[field[rejectPair]](),
+			input:  two,
+			want:   "2:10: $.i.a.q: bad key\n3:10: $.i.b.q: bad key",
+		},
+		"errors under a Rebase that moves nothing": {
+			decode: decodeAs[field[callbackWrap[map[string]locatedReject, wrapCurrent]]](),
+			input:  two,
+			want:   "2:10: $.i.a.q: bad key\n3:10: $.i.b.q: bad key",
+		},
+		"errors of which the unmarshaler moves one": {
+			decode: decodeAs[field[halfPair]](),
+			input:  two,
+			want:   "2:10: $.i.a.q: bad key\n3:10: $.i.b.q: bad key",
+		},
+		// The base of the Rebase stands for the value of each error, so no
+		// error gets the path of its own entry.
+		"rejections without a token under a Rebase": {
+			decode: decodeAs[field[callbackWrap[map[string]map[string]struct {
+				*inner `yaml:",inline"`
+			}, wrapTextRebase]]](),
+			input: "i: {a: {k: {q: 1}, l: {q: 1}}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:5: $.i.a: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+				"1:5: $.i.a: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+			),
+		},
+		"value that a function decodes": {
+			decode: decodeAs[field[point]](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *point, decode func(any) error) error {
+					var v items
+
+					return decode(&v)
+				},
+			))),
+			input: two,
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"2:10: $.i.a.q: bad key",
+				"3:10: $.i.b.q: bad key",
+			),
+		},
+		// The base of the Rebase stands for the entry a, so the path of a
+		// rejection below that entry reads from it.
+		"rejections that a function moves below their entry": {
+			decode: decodeAs[field[point]](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *point, decode func(any) error) error {
+					var v callbackWrap[map[string]mixed, wrapRebase]
+
+					return decode(&v)
+				},
+			))),
+			input: "i:\n  a: {limits: {cpu: x}}\n",
+			want:  "2:21: $.i.a.limits.cpu: limits: expected integer, got string",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.references)),
+			))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+
+	t.Run("detail", func(t *testing.T) {
+		t.Parallel()
+
+		type config = field[callbackWrap[map[string]locatedReject, wrapDetail]]
+
+		_, err := yamltest.FirstDocument(t, one).Decode[config](t.Context())
+		require.EqualError(t, err, "1:1: $.i: bad items")
+
+		tree := niceyaml.NewErrorTree(err)
+		require.Len(t, tree.Children, 1)
+		assert.True(t, tree.Children[0].Detail)
+		assert.Equal(t, "2:10: $.i.a.q: bad key", tree.Children[0].Label())
+	})
 }
 
 func TestDocument_Decode_UnknownFields_ExplicitKeys(t *testing.T) {

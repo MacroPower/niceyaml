@@ -1021,9 +1021,7 @@
 // its position without a path. When the key lies in a reference document,
 // the rejection names the mapping that holds the key instead. The error of
 // a value that decodes itself names that mapping too, and each `@` path in
-// the error gives way to the path of the mapping. When a value at or above
-// the mapping decodes itself and its callback returns several errors, each
-// `@` path in them reads from that value instead.
+// the error gives way to the path of the mapping.
 //
 // The path names the way that the decode read the value, and the position
 // names where the document writes it, as for a schema error. A value
@@ -1098,11 +1096,13 @@
 // error binds at the inner value. A wrapped problem that the decoder found
 // binds at the path on which the decoder read it, with the text of each
 // wrapper. When the callback returned several problems, the text of the
-// unmarshaler heads them at the value of the unmarshaler. A go-yaml error
-// at a token of the document binds at that token, as the Errors section
-// describes. Any other error of the unmarshaler binds at its own value.
-// For a value inside an anchor of a reference document, the error binds at
-// the alias that reads the anchor, as the References section describes.
+// unmarshaler heads them at the value of the unmarshaler. Each of these
+// problems binds at the inner value that it is about, also when it does not
+// carry a location. A go-yaml error at a token of the document binds at
+// that token, as the Errors section describes. Any other error of the
+// unmarshaler binds at its own value. For a value inside an anchor of a
+// reference document, the error binds at the alias that reads the anchor,
+// as the References section describes.
 //
 // A location from [Invalid], [Unchecked], or [Locate] around a problem
 // that the decoder found at a token does not move the problem, as Locate
@@ -1112,7 +1112,12 @@
 // unmarshaler there.
 //
 // An `@` path in an [*Error] from an unmarshaler reads from the value of
-// that unmarshaler. The error stays in the chain beside ErrDecode, unless
+// that unmarshaler, also when the unmarshaler of a value around it wraps
+// the error. An outer unmarshaler can move the path with a [Rebase]. The
+// path then reads from the outer value, so the base of the Rebase must name
+// the inner value. A problem without a location then binds at that base.
+//
+// The error of an unmarshaler stays in the chain beside ErrDecode, unless
 // it holds an Error from [Unchecked] around an error that does not match
 // ErrDecode, as the Errors section describes. An error of an unmarshaler
 // that holds the error of an ended context comes back as it is, without a

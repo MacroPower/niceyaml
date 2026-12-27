@@ -4303,14 +4303,14 @@ func (n *Node) decodeProblem(err error, scope ast.Node) decodeProblem {
 // each such path bind at the mapping that holds the key, as [readPath]
 // describes.
 //
-// An unmarshaler can wrap the error that its callback returned for a value
-// inside it, as [innerValue] finds it. When that error carries a location,
-// such as an `@` path that the unmarshaler of the inner value wrote, the
-// location reads from the inner value. The problem then binds at the path
-// of the inner value, with the text of each wrapper. A wrapped rejection
-// at a token binds at the path on which the decoder read the token, as
-// [Node.placeRejections] places it. When the callback returned several
-// errors, the text of the unmarshaler heads them at the path of its value.
+// An unmarshaler can wrap the errors that its callback returned for values
+// inside it, and [Node.placeRejections] places each of them. When the
+// error of an inner value carries a location, such as an `@` path that the
+// unmarshaler of the inner value wrote, the location reads from the inner
+// value. The problem then binds there, with the text of each wrapper. A
+// wrapped rejection at a token binds at the path on which the decoder read
+// the token. When the callback returned several errors, the text of the
+// unmarshaler heads them at the path of its value.
 func (n *Node) unmarshalerProblem(
 	own *yamldecode.UnmarshalerError,
 	at readPath,
@@ -4330,10 +4330,6 @@ func (n *Node) unmarshalerProblem(
 		if path, ok := n.doc.node.PathOf(own.Node); ok {
 			at = readPath{path: path}
 		}
-	}
-
-	if inner, held, ok := innerValue(own.Err); ok && pathed {
-		at, node = inner, held
 	}
 
 	placed := placedRejections{base: at.path}
@@ -4356,8 +4352,12 @@ func (n *Node) unmarshalerProblem(
 		problem.err = Invalid(problem.err, AtPath(n.base.Join(at.path)))
 	}
 
+	if placed.count == 1 && placed.node != nil {
+		node = placed.node
+	}
+
 	switch tk := astnode.StartToken(node); {
-	case placed.count == 1:
+	case placed.count == 1 && placed.node == nil:
 		problem.at = placed.at
 	case n.holdsToken(tk) && tk.Position != nil:
 		problem.at = position.NewFromToken(tk)
@@ -4368,11 +4368,13 @@ func (n *Node) unmarshalerProblem(
 	return problem
 }
 
-// placedRejections counts the rejections that [Node.placeRejections]
-// placed, and holds the position of the first one. A rejection inside a
+// placedRejections counts the errors that [Node.placeRejections] placed,
+// and holds the place of the first one: its position for a rejection, or
+// the node of its value for the error of an unmarshaler. An error inside a
 // detail from [WithDetails] is not a problem of the unmarshaler, so it
-// counts in details alone and does not set the position.
+// counts in details alone and does not set the place.
 type placedRejections struct {
+	node ast.Node
 	// The path that an `@` path at this point of the walk reads from. It
 	// starts as the path that [Node.unmarshalerProblem] rebases the error
 	// of the unmarshaler onto.
@@ -4380,11 +4382,26 @@ type placedRejections struct {
 	at      position.Position
 	count   int
 	details int
+	// Whether a [Rebase] above this point of the walk moves the `@` paths
+	// below it. Those paths then read from the value of the unmarshaler
+	// that wrote the Rebase.
+	moved bool
 }
 
-// total returns the number of rejections placed, with those in details.
+// total returns the number of errors placed, with those in details.
 func (p *placedRejections) total() int {
 	return p.count + p.details
+}
+
+// add counts the errors that inner, a walk below p, placed. It takes the
+// place of the first one when p does not hold a place.
+func (p *placedRejections) add(inner placedRejections) {
+	if p.count == 0 {
+		p.at, p.node = inner.at, inner.node
+	}
+
+	p.count += inner.count
+	p.details += inner.details
 }
 
 // below returns the path of a value that the decoder read on steps, as
@@ -4409,16 +4426,21 @@ func (p *placedRejections) below(steps []yamldecode.Step) paths.Path {
 // gets the path of the anchor. Each wrapper above a placed rejection
 // becomes a stand-in whose message holds the text of the placed rejection.
 //
+// The error of an inner value that decodes itself came back from the
+// callback the same way, and [Node.placeInnerError] places it below the
+// path of that value. A rejection can also come without a token, such as
+// one of a mapping that the decoder built for an inline field. When the
+// callback returned several errors, placeInnerError places such a rejection
+// too. Otherwise it binds at the value of the unmarshaler.
+//
 // In the text of a value that a [CustomUnmarshaler] function got, the
 // rejection gets an `@` path from the value of the unmarshaler. The decode
 // that called the function then moves that path under the path of the
 // value, as it moves the path that [valueProblem] writes.
 //
-// A rejection of a mapping that the decoder built for an inline field does
-// not have a token. The walk does not place it, so it binds at the value
-// of the unmarshaler. For an [*Error], such as one from [Invalid], the
-// walk places the rejections that [Node.placeInError] describes. It stops
-// at a [*SourceError], because a source bound the errors in it. A document
+// For an [*Error], such as one from [Invalid], the walk places the
+// rejections that [Node.placeInError] describes. It stops at a
+// [*SourceError], because a source bound the errors in it. A document
 // places an error from [BindValue], so the walk reads the error that
 // BindValue bound. The argument scope is the node that the decoder read.
 func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejections) error {
@@ -4446,32 +4468,23 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 		return n.placeInError(x, scope, placed)
 
 	case *yamldecode.PathError:
-		yamlErr, ok := x.Err.(yaml.Error) //nolint:errorlint // The decoder returns it unwrapped.
-		if !ok || yamlErr.GetToken() == nil {
-			break
-		}
-
-		problem := n.decodeProblem(x, scope)
-		if placed.count == 0 {
-			placed.at = problem.at
-		}
-
-		placed.count++
-
-		if n.source.valueText {
-			return relocated(problem.err, AtPath(placed.below(x.Path)))
-		}
-
-		return problem.err
+		return n.placePathError(x, scope, placed, false)
 	}
 
-	joined := mapJoin(err, func(branch error) error { return n.placeRejections(branch, scope, placed) })
+	_, listed := err.(yamldecode.Errors) //nolint:errorlint // The node itself, not a chain search.
+
+	joined := mapJoin(err, func(branch error) error {
+		if x, ok := branch.(*yamldecode.PathError); ok && listed { //nolint:errorlint // The decoder lists it unwrapped.
+			return n.placePathError(x, scope, placed, true)
+		}
+
+		return n.placeRejections(branch, scope, placed)
+	})
 	if joined != nil {
 		return joined
 	}
 
-	if x, ok := err.(interface{ Unwrap() []error }); ok &&
-		multierr.IsWrapErrors(err) { //nolint:errorlint // The node itself, not a chain search.
+	if x, ok := err.(interface{ Unwrap() []error }); ok { //nolint:errorlint // The node itself, not a chain search.
 		return n.placeBranches(err, x.Unwrap(), scope, placed)
 	}
 
@@ -4495,6 +4508,108 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 	return multierr.Replace(err, read, msg, nil)
 }
 
+// placePathError returns x, an error that the callback of an unmarshaler
+// returned, placed as [Node.placeRejections] describes: a rejection at a
+// token by [Node.decodeProblem], and any other error by
+// [Node.placeInnerError]. The callback returned x among several errors when
+// listed is set.
+func (n *Node) placePathError(
+	x *yamldecode.PathError,
+	scope ast.Node,
+	placed *placedRejections,
+	listed bool,
+) error {
+	yamlErr, ok := x.Err.(yaml.Error) //nolint:errorlint // The decoder returns it unwrapped.
+	if !ok || yamlErr.GetToken() == nil {
+		return n.placeInnerError(x, scope, placed, listed)
+	}
+
+	problem := n.decodeProblem(x, scope)
+	placed.add(placedRejections{at: problem.at, count: 1})
+
+	if n.source.valueText {
+		return relocated(problem.err, AtPath(placed.below(x.Path)))
+	}
+
+	return problem.err
+}
+
+// placeInnerError returns x, an error without a token that the callback of
+// an unmarshaler returned, placed below the path of its value. Each `@`
+// path in the error of a value that decodes itself reads from that value.
+// So placeInnerError rebases such an error onto the path of the value from
+// the base of placed. Below a key that no path spells, that is the path of
+// the mapping that holds the key, as [readPath] describes. The errors that
+// the inner unmarshaler wrapped get their places first, from the inner
+// value.
+//
+// An error without a location binds at the value of the unmarshaler that
+// wrapped it, so placeInnerError does not give it a path. When listed is
+// set, the callback returned x among several errors. Each of them is a
+// problem of its own, so x then binds at its value also without a location.
+// A heading of several errors in x binds there too.
+//
+// An error under a [Rebase] of an unmarshaler above it keeps its `@`
+// paths, because the base of the Rebase leads to the value that they read
+// from. The errors that x wraps then get paths from that base.
+func (n *Node) placeInnerError(
+	x *yamldecode.PathError,
+	scope ast.Node,
+	placed *placedRejections,
+	listed bool,
+) error {
+	at := stepsPath(x.Path)
+
+	own, ok := x.Err.(*yamldecode.UnmarshalerError) //nolint:errorlint // The decoder returns it unwrapped.
+	if !ok {
+		if placed.moved || !listed {
+			return x
+		}
+
+		// The callback returned another error beside x, so the count is at
+		// least 2. Only a count of 1 needs the position of the error.
+		placed.add(placedRejections{count: 1})
+
+		at.path = placed.below(x.Path)
+
+		return at.rebase(x.Err)
+	}
+
+	inner := placedRejections{base: at.path}
+	if placed.moved {
+		inner.base = placed.base
+	}
+
+	err := n.placeRejections(own.Err, scope, &inner)
+
+	if placed.moved || !listed && !holdsLocation(err) {
+		if inner.total() == 0 {
+			return x
+		}
+
+		placed.add(inner)
+
+		return err
+	}
+
+	if inner.count == 0 {
+		inner.count, inner.node = 1, own.Node
+	}
+
+	placed.add(inner)
+
+	at.path = placed.below(x.Path)
+
+	_, heads := errors.AsType[yamldecode.Errors](err)
+
+	err = at.rebase(err)
+	if listed && heads {
+		err = Invalid(err, AtPath(at.path))
+	}
+
+	return err
+}
+
 // placeInError returns x, an [*Error] that an unmarshaler built, with each
 // rejection in it placed by [Node.placeRejections]. The rejections are
 // those in the error that x wraps, in the problems that x heads, and in
@@ -4503,11 +4618,12 @@ func (n *Node) placeRejections(err error, scope ast.Node, placed *placedRejectio
 // a placed rejection lies nearer the problem than the location of x, so it
 // wins as [Locate] describes. Otherwise placeInError returns x.
 func (n *Node) placeInError(x *Error, scope ast.Node, placed *placedRejections) error {
-	held, base := placed.total(), placed.base
+	held, base, moved := placed.total(), placed.base, placed.moved
 
 	// The move of a [Rebase] applies to every path below x too.
 	if x.move != nil {
 		placed.base = base.Join(x.move.base)
+		placed.moved = moved || !x.move.base.Equal(paths.Current())
 	}
 
 	c := *x
@@ -4518,14 +4634,14 @@ func (n *Node) placeInError(x *Error, scope ast.Node, placed *placedRejections) 
 		c.errors[i] = n.placeRejections(problem, scope, placed)
 	}
 
-	below := placedRejections{base: placed.base}
+	below := placedRejections{base: placed.base, moved: placed.moved}
 
 	c.details = slices.Clone(x.details)
 	for i, detail := range c.details {
 		c.details[i] = n.placeRejections(detail, scope, &below)
 	}
 
-	placed.base = base
+	placed.base, placed.moved = base, moved
 	placed.details += below.total()
 
 	if placed.total() == held {
@@ -4535,13 +4651,17 @@ func (n *Node) placeInError(x *Error, scope ast.Node, placed *placedRejections) 
 	return &c
 }
 
-// placeBranches returns wrapper, an error that [fmt.Errorf] builds with
-// several %w verbs, with each rejection in branches, the errors that it
-// unwraps to, placed by [Node.placeRejections]. A placed rejection reads
-// as a sentinel to [isLeaf], so placeBranches walks every branch, unlike
-// [mapWrapper]. When it places a rejection, it returns a stand-in for
-// wrapper over the placed branches, whose message has the text of each
-// changed branch replaced. Otherwise it returns wrapper.
+// placeBranches returns wrapper with each rejection in branches, the
+// errors that it unwraps to, placed by [Node.placeRejections]. The wrapper
+// is an error that [fmt.Errorf] builds with several %w verbs, or an error
+// of another type whose Unwrap method returns several errors. An error that
+// [mapJoin] reads as a join does not reach placeBranches.
+//
+// A placed rejection reads as a sentinel to [isLeaf], so placeBranches
+// walks every branch, unlike [mapWrapper]. When it places a rejection, it
+// returns a stand-in for wrapper over the placed branches, whose message
+// has the text of each changed branch replaced. Otherwise it returns
+// wrapper.
 func (n *Node) placeBranches(
 	wrapper error,
 	branches []error,
@@ -4573,59 +4693,13 @@ func (n *Node) placeBranches(
 		return wrapper
 	}
 
+	if !multierr.IsWrapErrors(wrapper) {
+		// The stand-in of a wrapper of any other type reads as that wrapper
+		// does, so it splits into the same children.
+		return multierr.Rebranch(wrapper, mapped, msg)
+	}
+
 	return multierr.Rewrap(wrapper, mapped, msg)
-}
-
-// innerValue returns the path and the node of the deepest value inside
-// err, the error of an unmarshaler, at which the decoder found an error
-// that carries a location of its own. Such an error came back from the
-// callback of the unmarshaler with the path of its value, and the
-// unmarshaler wrapped it. The location reads from that value, as an `@`
-// path that the unmarshaler of the value wrote does. It reports false when
-// err does not hold such an error, or when a wrapper moved that location,
-// as [Rebase] does, so that it reads from the value of err.
-func innerValue(err error) (readPath, ast.Node, bool) {
-	var found *yamldecode.PathError
-
-	for at := err; ; {
-		located, ok := errors.AsType[*yamldecode.PathError](at)
-		if !ok {
-			break
-		}
-
-		found, at = located, located.Err
-	}
-
-	if found == nil || !holdsLocation(found.Err) || !slices.EqualFunc(placesOf(err), placesOf(found.Err), sameLocus) {
-		return readPath{}, nil, false
-	}
-
-	var node ast.Node
-
-	if inner, ok := errors.AsType[*yamldecode.UnmarshalerError](found.Err); ok {
-		node = inner.Node
-	}
-
-	return stepsPath(found.Path), node, true
-}
-
-// placesOf returns the place, as [anchorOf] finds it, that each error in
-// the tree of err names, in the order [ErrorTree.All] yields them. An
-// error that does not name a place adds the zero locus.
-func placesOf(err error) []locus {
-	var places []locus
-
-	for node := range NewErrorTree(err).All() {
-		places = append(places, anchorOf(node.Err).locus)
-	}
-
-	return places
-}
-
-// sameLocus reports whether a and b name the same place: the same path, or
-// none, and the same position or range, or none.
-func sameLocus(a, b locus) bool {
-	return a.hasPath == b.hasPath && a.path.Equal(b.path) && a.loc == b.loc && a.ambiguous == b.ambiguous
 }
 
 // readPath is the `@` path on which the decoder read a value, from the value
