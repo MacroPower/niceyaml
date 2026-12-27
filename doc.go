@@ -1215,7 +1215,10 @@
 // starts from. That start is its defaults, or the value that the target of
 // [Node.DecodeInto] holds. An inline struct that decodes itself keeps every
 // value that its unmarshaler stores, also in a Go field that shares its name
-// with a key of the outer struct.
+// with a key of the outer struct. An inline struct can itself hold a field
+// inline, such as a map. That field does not read a key of its own name, so
+// it takes its value from the document also when the outer struct declares a
+// key of that name.
 //
 // A value that decodes itself, through an unmarshaler method or a
 // [CustomUnmarshaler] function, starts from its defaults too. Its

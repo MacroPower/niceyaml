@@ -4330,7 +4330,7 @@ func (d *Decoder) readsFieldsByKey(typ reflect.Type) bool {
 // struct that typ reaches through its pointers, so that
 // setDefaultValueIfConflicted sets that field. It reports false for a type
 // whose fields the decoder does not read by key, as readsFieldsByKey
-// reports it.
+// reports it. It ignores a field that is itself inline.
 func (d *Decoder) namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
 	typ = baseType(typ)
 	if !d.readsFieldsByKey(typ) {
@@ -4345,7 +4345,8 @@ func (d *Decoder) namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bo
 		if isIgnoredStructField(field) {
 			continue
 		}
-		if fieldMap.isIncludedRenderName(embeddedStructFieldMap[field.Name].RenderName) {
+		structField := embeddedStructFieldMap[field.Name]
+		if !structField.IsInline && fieldMap.isIncludedRenderName(structField.RenderName) {
 			return true
 		}
 	}
@@ -4356,7 +4357,9 @@ func (d *Decoder) namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bo
 // field, that fieldMap names too. The field takes its value from start, or
 // zero without one. A value whose fields the decoder does not read by key,
 // as readsFieldsByKey reports it, keeps every field. Such a value can point
-// to a node of the document, or hold what its unmarshaler stored.
+// to a node of the document, or hold what its unmarshaler stored. A field
+// that is itself inline keeps its value too, because it does not read a key
+// of its own name.
 func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
 	for v.Type().Kind() == reflect.Ptr {
 		v = v.Elem()
@@ -4375,7 +4378,7 @@ func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFi
 			continue
 		}
 		structField := embeddedStructFieldMap[field.Name]
-		if !fieldMap.isIncludedRenderName(structField.RenderName) {
+		if structField.IsInline || !fieldMap.isIncludedRenderName(structField.RenderName) {
 			continue
 		}
 		// if declared same key name, set default value

@@ -677,8 +677,10 @@ func (c *checkedTypes) mayHold(t reflect.Type) bool {
 }
 
 // children walks the values below v. It skips the fields of an inline
-// struct that shadowed names, because the document does not set an inline
-// field that shares its name with a field of the parent.
+// struct that shadowed names, because the document does not set a field of
+// an inline struct that shares its key with a field of the parent. It walks
+// a field that is itself inline whatever its name, because such a field
+// does not read a key of its own name.
 func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]bool) {
 	switch v.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
@@ -697,7 +699,7 @@ func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]boo
 		fields := w.checked.fieldsOf(v.Type())
 
 		for _, field := range fields.held {
-			if shadowed[field.name] {
+			if !field.inline && shadowed[field.name] {
 				continue
 			}
 

@@ -9728,6 +9728,74 @@ func TestUnmarshalInlineFieldNamedTwice(t *testing.T) {
 	}
 }
 
+func TestUnmarshalNestedInlineFieldNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	type middle[T any] struct {
+		V T `yaml:",inline"`
+	}
+
+	type outer[T any] struct {
+		Middle middle[T] `yaml:",inline"`
+		V      int
+	}
+
+	type outerPointer[T any] struct {
+		Middle *middle[T] `yaml:",inline"`
+		V      int
+	}
+
+	const (
+		input = "v: 1\ntext: a\n"
+		held  = "v: 1\ntext: a"
+	)
+
+	start := yaml.StartValue(func(reflect.Type, ast.Node) reflect.Value { return reflect.Value{} })
+
+	// The outer struct names a key that is also the name of the inline field
+	// of the inline struct. That field does not read a key of its own name,
+	// so it keeps what it decoded. Go-yaml sets it to zero.
+	tcs := map[string]struct {
+		got  any
+		want any
+		opts []yaml.DecodeOption
+	}{
+		"struct that decodes itself": {
+			got:  &outer[exportedText]{},
+			want: &outer[exportedText]{Middle: middle[exportedText]{V: exportedText{Text: held}}, V: 1},
+		},
+		"struct that decodes itself over a start value": {
+			got:  &outer[exportedText]{Middle: middle[exportedText]{V: exportedText{Text: "start"}}},
+			want: &outer[exportedText]{Middle: middle[exportedText]{V: exportedText{Text: held}}, V: 1},
+			opts: []yaml.DecodeOption{start},
+		},
+		"struct that the decoder reads by key": {
+			got:  &outer[plainText]{},
+			want: &outer[plainText]{Middle: middle[plainText]{V: plainText{Text: "a"}}, V: 1},
+		},
+		"map": {
+			got: &outer[map[string]any]{},
+			want: &outer[map[string]any]{
+				Middle: middle[map[string]any]{V: map[string]any{"v": uint64(1), "text": "a"}},
+				V:      1,
+			},
+		},
+		"field of a pointer to a struct": {
+			got:  &outerPointer[plainText]{},
+			want: &outerPointer[plainText]{Middle: &middle[plainText]{V: plainText{Text: "a"}}, V: 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), tc.got, tc.opts...))
+			assert.Equal(t, tc.want, tc.got)
+		})
+	}
+}
+
 // callsByCallback decodes itself through one call of the callback for each
 // target that targets returns. It returns the error of the last call.
 type callsByCallback struct {

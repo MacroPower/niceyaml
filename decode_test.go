@@ -36234,6 +36234,42 @@ func TestDocument_Decode_InlineFieldNamedTwice(t *testing.T) {
 	assert.Equal(t, want, into)
 }
 
+func TestDocument_Decode_NestedInlineFieldNamedTwice(t *testing.T) {
+	t.Parallel()
+
+	type middle struct {
+		V exportedText   `yaml:",inline"`
+		M map[string]int `yaml:",inline"`
+	}
+
+	// The outer struct names keys that are also the names of the inline
+	// fields of the inline struct.
+	type target struct {
+		Middle middle `yaml:",inline"`
+		V      int    `yaml:"v"`
+		M      int    `yaml:"m"`
+	}
+
+	doc := yamltest.FirstDocument(t, "v: 1\nm: 2\n")
+	want := target{
+		Middle: middle{
+			V: exportedText{Text: "v: 1\nm: 2\n"},
+			M: map[string]int{"v": 1, "m": 2},
+		},
+		V: 1,
+		M: 2,
+	}
+
+	got, err := doc.Decode[target](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	into := target{Middle: middle{V: exportedText{Text: "start"}}}
+
+	require.NoError(t, doc.DecodeInto(t.Context(), &into))
+	assert.Equal(t, want, into)
+}
+
 func TestDocument_Decode_InlineFieldNode(t *testing.T) {
 	t.Parallel()
 

@@ -519,6 +519,15 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			Port int       `yaml:"port"`
 		}
 
+		type middleSelf struct {
+			Port selfBase `yaml:",inline"`
+		}
+
+		type shadowedMiddle struct {
+			Middle middleSelf `yaml:",inline"`
+			Port   int        `yaml:"port"`
+		}
+
 		type inlinePointer struct {
 			*Named `yaml:",inline"`
 
@@ -617,6 +626,11 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			},
 			"an inline pointer that decodes itself validates a field its parent names too": {
 				target: new(shadowedSelfPointer),
+				input:  stringtest.LinesLF("host: a", "port: 0"),
+				err:    "2:7: $.port: must be positive",
+			},
+			"an inline field of an inline struct validates when its parent names its Go name": {
+				target: new(shadowedMiddle),
 				input:  stringtest.LinesLF("host: a", "port: 0"),
 				err:    "2:7: $.port: must be positive",
 			},
