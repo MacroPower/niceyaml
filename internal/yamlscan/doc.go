@@ -8,13 +8,14 @@
 //
 // # Patches
 //
-// The patches make the Origins of the tokens join to the source. They
-// also make each position name the rune where the text of its token
-// starts. The other patches make the copy read a text as YAML reads it
-// where go-yaml's lexer misreads it. Some texts that YAML refuses get
-// tokens that the go-yaml parser misreads. The copy emits an invalid
-// token for each of them, so their parse fails. Each patch to a copied
-// file carries a comment that opens with "niceyaml:". The tests of
+// The patches make the Origins of the tokens join to the source, except
+// for the bytes that are not valid UTF-8. Each such byte becomes U+FFFD in
+// the Origins. The patches also make each position name the rune where the
+// text of its token starts. The other patches make the copy read a text as
+// YAML reads it where go-yaml's lexer misreads it. Some texts that YAML
+// refuses get tokens that the go-yaml parser misreads. The copy emits an
+// invalid token for each of them, so their parse fails. Each patch to a
+// copied file carries a comment that opens with "niceyaml:". The tests of
 // [Tokenize] read an input for each patch.
 //
 // The files that niceyaml owns hold the passes that end [Tokenize]. The

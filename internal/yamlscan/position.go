@@ -8,10 +8,12 @@ import (
 
 // setPositions gives each token of tks the line, column, and offset of the
 // rune where its text starts, counted from 1 over the joined Origins. The
-// Origins join to the source, so the count needs nothing else. A token
-// without text sits where the next text starts, or at the end of the last
-// line when no text follows it. IndentNum and IndentLevel stay as the
-// scanner set them.
+// Origins join to the source, except that each byte that is not valid UTF-8
+// becomes U+FFFD in the Origins. Such a byte counts as one rune in both
+// texts, so the count needs only the Origins. A token without text sits
+// where the next text starts, or at the end of the last line when no text
+// follows it. IndentNum and IndentLevel keep the values that the scanner
+// set.
 func setPositions(tks token.Tokens) {
 	c := cursor{line: 1, col: 1}
 
