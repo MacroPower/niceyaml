@@ -11563,6 +11563,116 @@ func TestDecodeNodeCopyAtNull(t *testing.T) {
 	}
 }
 
+func TestDecodeNodeCopyUnderTag(t *testing.T) {
+	t.Parallel()
+
+	// A value of a node type takes a copy of the node under a tag.
+	for _, input := range []string{
+		"e: {k: 1}\n",
+		"e: !!map {k: 1}\n",
+		"e: !t {k: 1}\n",
+		"e: !t &e {k: 1}\n",
+		"e: &e !t {k: 1}\n",
+		"n: &n !t {k: 1}\ne: *n\n",
+		"n: &n {k: 1}\ne: !t *n\n",
+	} {
+		var got struct {
+			E ast.MappingNode `yaml:"e"`
+		}
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		require.NotNil(t, got.E.Start, input)
+		assert.Equal(t, "{k: 1}", got.E.String(), input)
+
+		// A value of another node type refuses the mapping.
+		var other struct {
+			E ast.SequenceNode `yaml:"e"`
+		}
+
+		var refused *up.UnexpectedNodeTypeError
+
+		require.ErrorAs(t, yaml.Unmarshal([]byte(input), &other), &refused, input)
+		assert.Equal(t, ast.MappingType, refused.Actual, input)
+		assert.Equal(t, ast.SequenceType, refused.Expected, input)
+	}
+
+	// A struct that embeds a node type reads the mapping into its fields.
+	var embedded struct {
+		E struct {
+			ast.SequenceNode `yaml:"-"`
+
+			K int `yaml:"k"`
+		} `yaml:"e"`
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte("e: {k: 1}\n"), &embedded))
+	assert.Equal(t, 1, embedded.E.K)
+}
+
+func TestDecodeNodePointerAtTaggedAlias(t *testing.T) {
+	t.Parallel()
+
+	// Without a resolver, a later anchor of the name x does not change the
+	// node that the anchor b read.
+	for _, later := range []string{"z", "!t *b"} {
+		var got map[string]*ast.StringNode
+
+		input := "a: &x y\nb: &b !t *x\nc: &x " + later + "\nd: *b\n"
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		require.NotNil(t, got["d"], input)
+		assert.Equal(t, "y", got["d"].Value, input)
+	}
+}
+
+func TestDecodeAnchorNodeCopy(t *testing.T) {
+	t.Parallel()
+
+	// A value of the type of the anchor takes a copy of the anchor, and an
+	// alias reads the content of that anchor.
+	for input, want := range map[string]string{
+		"a: &e {k: 1}\nb: *e\n":    "&e {k: 1}",
+		"a: &e !t {k: 1}\nb: *e\n": "&e !t {k: 1}",
+		"a: !t &e {k: 1}\nb: *e\n": "&e {k: 1}",
+	} {
+		var got struct {
+			A ast.AnchorNode `yaml:"a"`
+			B map[string]int `yaml:"b"`
+		}
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &got), input)
+		require.NotNil(t, got.A.Start, input)
+		assert.Equal(t, want, got.A.String(), input)
+		assert.Equal(t, map[string]int{"k": 1}, got.B, input)
+	}
+
+	// The alias does not take the value of an earlier anchor of the name.
+	var redefined struct {
+		X map[string]int `yaml:"x"`
+		A ast.AnchorNode `yaml:"a"`
+		B map[string]int `yaml:"b"`
+	}
+
+	require.NoError(t, yaml.Unmarshal([]byte("x: &e {j: 2}\na: &e {k: 1}\nb: *e\n"), &redefined))
+	assert.Equal(t, map[string]int{"j": 2}, redefined.X)
+	assert.Equal(t, map[string]int{"k": 1}, redefined.B)
+
+	// A pointer at the root points to the anchor at each depth.
+	for _, input := range []string{"&e {k: 1}\n", "&e !t [1]\n", "&e x\n"} {
+		var root *ast.AnchorNode
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &root), input)
+		require.NotNil(t, root, input)
+		assert.Equal(t, input, root.String()+"\n")
+
+		var deep **ast.AnchorNode
+
+		require.NoError(t, yaml.Unmarshal([]byte(input), &deep), input)
+		require.NotNil(t, deep, input)
+		require.NotNil(t, *deep, input)
+		assert.Equal(t, input, (*deep).String()+"\n")
+	}
+}
+
 // nilPointerCallback calls the callback of its unmarshaler with a nil
 // pointer.
 type nilPointerCallback struct{}

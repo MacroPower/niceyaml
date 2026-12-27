@@ -947,9 +947,14 @@
 // that type. A value of a node type that is not a pointer, such as
 // [ast.MappingNode], gets a copy of the node of the document. The copy
 // prints the text of the document, but it is not the node that [Node.AST]
-// returns. The value gets the node under an anchor, but not one under a tag.
-// So at `!!null ~`, an [ast.TagNode] gets the tag, and an [ast.NullNode]
-// keeps its value. A null leaves a value of any other node type as it is.
+// returns. The value gets the node under an anchor or a tag too, such as the
+// mapping at `!t {k: 1}`. A node that reads as a null under its tag is the
+// exception. At `!!null ~`, an [ast.TagNode] gets the tag, and an
+// [ast.NullNode] keeps its value. A null leaves a value of any other node
+// type as it is. An [ast.AnchorNode] gets the anchor instead of the node
+// under it when that node does not read as a null. A mapping fails the decode
+// of a value of another node type, such as an [ast.SequenceNode], and of a
+// pointer to one.
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
 // document too, and so is each node inside a type that decodes itself. A

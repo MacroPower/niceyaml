@@ -56498,6 +56498,273 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 	})
 }
 
+// checkNodeCopy checks that a value of type T and a pointer to one both get
+// the node that prints want at value, in each place of [decodeNodeCopies].
+func checkNodeCopy[T any](t *testing.T, value, want string) {
+	t.Helper()
+
+	str := func(v any) string {
+		n, ok := v.(ast.Node)
+		require.True(t, ok)
+		require.NotNil(t, n.GetToken())
+
+		return n.String()
+	}
+
+	for place, got := range decodeNodeCopies[T](t, value) {
+		assert.Equal(t, want, str(&got), place)
+	}
+
+	for place, got := range decodeNodeCopies[*T](t, value) {
+		assert.Equal(t, want, str(got), place)
+	}
+}
+
+// checkNodeRefusal checks that a value of type T and a pointer to one both
+// refuse the mapping at value, with an error that names want.
+func checkNodeRefusal[T any](t *testing.T, value, want string) {
+	t.Helper()
+
+	doc := yamltest.FirstDocument(t, "a: "+value+"\n")
+	msg := "$.a: expected " + want + ", got mapping"
+
+	_, err := doc.Decode[map[string]T](t.Context())
+	require.ErrorIs(t, err, niceyaml.ErrDecode)
+	require.ErrorContains(t, err, msg)
+
+	_, err = doc.Decode[map[string]*T](t.Context())
+	require.ErrorIs(t, err, niceyaml.ErrDecode)
+	require.ErrorContains(t, err, msg)
+}
+
+func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
+	t.Parallel()
+
+	// A value of a go-yaml node type gets a copy of the node under a tag,
+	// and a pointer to the type gets the node.
+	for _, value := range []string{
+		"{k: 1}",
+		"&a {k: 1}",
+		"!!map {k: 1}",
+		"!t {k: 1}",
+		"!t &a {k: 1}",
+		"&a !t {k: 1}",
+	} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
+
+			checkNodeCopy[ast.MappingNode](t, value, "{k: 1}")
+		})
+	}
+
+	t.Run("other nodes", func(t *testing.T) {
+		t.Parallel()
+
+		checkNodeCopy[ast.MappingNode](t, "!t {}", "{}")
+		checkNodeCopy[ast.SequenceNode](t, "!!seq [1]", "[1]")
+		checkNodeCopy[ast.SequenceNode](t, "&a !t [1]", "[1]")
+		checkNodeCopy[ast.StringNode](t, "!t x", "x")
+		checkNodeCopy[ast.IntegerNode](t, "!!str 5", "5")
+
+		// A "!!str" tag reads a written null as its text, so the node does
+		// not read as a null.
+		checkNodeCopy[ast.NullNode](t, "!!str ~", "null")
+	})
+
+	// A value of the type of the tag or the anchor gets the tag or the
+	// anchor, and a pointer to the type gets the node. The Node at a path
+	// does not hold the anchor at the path, so this test decodes an anchor
+	// at the root of a document and below it.
+	t.Run("tag and anchor", func(t *testing.T) {
+		t.Parallel()
+
+		checkNodeCopy[ast.TagNode](t, "&a !t {k: 1}", "!t {k: 1}")
+
+		for value, want := range map[string]string{
+			"&a {k: 1}":    "&a {k: 1}",
+			"&a !t {k: 1}": "&a !t {k: 1}",
+			"!t &a {k: 1}": "&a {k: 1}",
+			"&a x":         "&a x",
+		} {
+			doc := yamltest.FirstDocument(t, "a: "+value+"\n")
+
+			got, err := doc.Decode[struct {
+				A ast.AnchorNode `yaml:"a"`
+			}](t.Context())
+			require.NoError(t, err, value)
+			require.NotNil(t, got.A.Start, value)
+			assert.Equal(t, want, got.A.String(), value)
+
+			pointed, err := doc.Decode[map[string]*ast.AnchorNode](t.Context())
+			require.NoError(t, err, value)
+			assert.Equal(t, want, pointed["a"].String(), value)
+
+			doc = yamltest.FirstDocument(t, "--- "+value+"\n")
+
+			root, err := doc.Decode[ast.AnchorNode](t.Context())
+			require.NoError(t, err, value)
+			require.NotNil(t, root.Start, value)
+			assert.Equal(t, want, root.String(), value)
+
+			pointedRoot, err := doc.Decode[*ast.AnchorNode](t.Context())
+			require.NoError(t, err, value)
+			assert.Equal(t, want, pointedRoot.String(), value)
+		}
+	})
+
+	// A root pointer reads an anchored null as nil, as it reads a null
+	// without an anchor.
+	t.Run("anchored null at the root", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"&a ~", "&a !!null ~", "&a !t *a"} {
+			doc := yamltest.FirstDocument(t, "--- "+value+"\n")
+
+			got, err := doc.Decode[ast.AnchorNode](t.Context())
+			require.NoError(t, err, value)
+			assert.Zero(t, got, value)
+
+			pointed, err := doc.Decode[*ast.AnchorNode](t.Context())
+			require.NoError(t, err, value)
+			assert.Nil(t, pointed, value)
+		}
+	})
+
+	t.Run("custom unmarshaler of the anchor", func(t *testing.T) {
+		t.Parallel()
+
+		custom := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *ast.AnchorNode, decode func(any) error) error {
+				var m map[string]int
+
+				err := decode(&m)
+				v.Name = ast.String(token.New(fmt.Sprint(m), "", nil))
+
+				return err
+			},
+		))
+
+		got, err := yamltest.FirstDocument(t, "a: &e {k: 1}\n").
+			Decode[map[string]ast.AnchorNode](t.Context(), custom)
+		require.NoError(t, err)
+		require.NotNil(t, got["a"].Name)
+		assert.Equal(t, "map[k:1]", got["a"].Name.GetToken().Value)
+
+		root, err := yamltest.FirstDocument(t, "--- &e {k: 1}\n").
+			Decode[*ast.AnchorNode](t.Context(), custom)
+		require.NoError(t, err)
+		require.NotNil(t, root.Name)
+		assert.Equal(t, "map[k:1]", root.Name.GetToken().Value)
+	})
+
+	t.Run("alias of a tagged mapping", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "a: &a !t {k: 1}\nb: *a\nc: !u *a\n").
+			Decode[map[string]ast.MappingNode](t.Context())
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+
+		for key, node := range got {
+			require.NotNil(t, node.Start, key)
+			assert.Equal(t, "{k: 1}", node.String(), key)
+		}
+	})
+
+	// A pointer at an alias points to the node of the anchor, with or
+	// without a tag on the alias.
+	t.Run("pointer at a tagged alias", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "a: &a {k: 1}\nb: &b !t *a\nc: !t *a\nd: *b\ne: !u *b\n")
+
+		got, err := doc.Decode[map[string]*ast.MappingNode](t.Context())
+		require.NoError(t, err)
+		require.Len(t, got, 5)
+
+		for key, node := range got {
+			assert.Same(t, got["a"], node, key)
+		}
+
+		// The alias at the root reads an anchor of a reference document.
+		doc = yamltest.Document(t, niceyaml.NewSourceFromString(
+			"--- !t *a\n",
+			niceyaml.WithReferences(niceyaml.NewSourceFromString("a: &a {k: 1}\n")),
+		))
+
+		first, err := doc.Decode[*ast.MappingNode](t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, first)
+		assert.Equal(t, "{k: 1}", first.String())
+
+		second, err := doc.Decode[*ast.MappingNode](t.Context())
+		require.NoError(t, err)
+		assert.Same(t, first, second)
+	})
+
+	t.Run("tagged alias of a scalar", func(t *testing.T) {
+		t.Parallel()
+
+		for _, input := range []string{
+			"a: &a x\nb: *a\nc: !t *a\nd: !!str *a\n",
+			"a: &a !u x\nb: &b !t *a\nc: !t *b\nd: !!str *b\n",
+		} {
+			doc := yamltest.FirstDocument(t, input)
+
+			got, err := doc.Decode[map[string]ast.StringNode](t.Context())
+			require.NoError(t, err, input)
+			require.Len(t, got, 4, input)
+
+			for key, node := range got {
+				assert.Equal(t, "x", node.Value, input+key)
+			}
+
+			pointed, err := doc.Decode[map[string]*ast.StringNode](t.Context())
+			require.NoError(t, err, input)
+			require.Len(t, pointed, 4, input)
+
+			for key, node := range pointed {
+				require.NotNil(t, node, input+key)
+				assert.Equal(t, "x", node.Value, input+key)
+				assert.Same(t, pointed["a"], node, input+key)
+			}
+		}
+
+		// An alias of a null reads as a null under the tag.
+		null, err := yamltest.FirstDocument(t, "a: &a ~\nc: !t *a\n").
+			Decode[struct {
+			C ast.NullNode `yaml:"c"`
+		}](t.Context())
+		require.NoError(t, err)
+		assert.Zero(t, null.C)
+	})
+
+	// A mapping does not leave a value of another node type at zero.
+	t.Run("another node type", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"{k: 1}", "!t {k: 1}", "!t {}"} {
+			checkNodeRefusal[ast.SequenceNode](t, value, "sequence")
+			checkNodeRefusal[ast.StringNode](t, value, "string")
+			checkNodeRefusal[ast.NullNode](t, value, "null")
+			checkNodeRefusal[ast.AnchorNode](t, value, "anchor")
+			checkNodeRefusal[ast.MappingValueNode](t, value, "mapping entry")
+		}
+
+		checkNodeRefusal[ast.TagNode](t, "{k: 1}", "tag")
+	})
+
+	// An [ast.File] is not a node, so it reads a mapping as any struct does.
+	t.Run("type of the ast package that is no node", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "a: {name: x}\n").
+			Decode[map[string]ast.File](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, map[string]ast.File{"a": {Name: "x"}}, got)
+	})
+}
+
 func TestDocument_DecodeAt_AliasOfTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 

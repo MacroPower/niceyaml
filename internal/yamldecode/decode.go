@@ -2599,9 +2599,11 @@ var (
 // structs, slices, and arrays read a mapping or a sequence under a tag as
 // they read it without the tag. So such a place reads the alias through
 // createDecodedNewValue, which reads inside the anchor of the alias, and
-// which counts the text below the alias as repeated text. taggedAlias
-// returns nil for any other place, for an alias of any other content, and
-// for a struct of the type of src, which takes the tag itself.
+// which counts the text below the alias as repeated text. A go-yaml node
+// type, as isNodeType reports it, takes a copy of the node under the tag, so
+// it reads an alias of any content that way. taggedAlias returns nil for any
+// other place, for any other type at an alias of any other content, and for
+// a struct of the type of src, which takes the tag itself.
 func (d *Decoder) taggedAlias(typ reflect.Type, src ast.Node) *ast.AliasNode {
 	if _, ok := src.(*ast.TagNode); !ok {
 		return nil
@@ -2618,7 +2620,7 @@ func (d *Decoder) taggedAlias(typ reflect.Type, src ast.Node) *ast.AliasNode {
 	if !ok {
 		return nil
 	}
-	if _, ok := d.collectionType(alias); !ok {
+	if _, ok := d.collectionType(alias); !ok && !isNodeType(typ) {
 		return nil
 	}
 	return alias
@@ -2645,6 +2647,15 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		// An alias that a later read follows reads this anchor, and not a
 		// later anchor of the same name.
 		d.anchorNodeMap[anchorName] = bound
+		if node == anchor.Value && baseType(dst.Type()) == anchorNodeType &&
+			!d.decodesItself(anchorNodeType) && !d.ReadsNull(ctx, dst.Type(), src) {
+			// The value takes a copy of the anchor itself, and a pointer
+			// points to the anchor. An alias reads the content of the
+			// anchor, so the decoder keeps no value.
+			setAnchorNode(dst, anchor)
+			d.forget(anchorName)
+			return nil
+		}
 		mark := d.openNulls
 		var start placeStart
 		if d.startValue != nil {
@@ -2771,6 +2782,10 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		}
 		if err := d.decodeValue(ctx, v, src); err != nil {
 			return err
+		}
+		if n, ok := d.pointedBelowAlias(valueType, src); ok {
+			dst.Set(n)
+			return nil
 		}
 		castedValue, err := d.castToAssignableValue(v, dst.Type(), src)
 		if err != nil {
@@ -3348,6 +3363,9 @@ func (d *Decoder) createDecodedNewValue(
 				if d.resolveAlias == nil || !anyPlace {
 					d.replayUnknown(aliasName)
 				}
+				if n, ok := d.pointedBelowAlias(typ, d.anchorNodeMap[aliasName]); ok {
+					return n, nil
+				}
 				return v, nil
 			}
 		}
@@ -3428,6 +3446,11 @@ func (d *Decoder) createDecodedNewValue(
 	}
 	if n, ok := pointedNode(typ, node); ok {
 		return n, nil
+	}
+	if !null {
+		if n, ok := d.pointedBelowAlias(typ, node); ok {
+			return n, nil
+		}
 	}
 	return d.castToAssignableValue(newValue, typ, node)
 }
@@ -3618,8 +3641,9 @@ func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node
 }
 
 var (
-	timeType     = reflect.TypeFor[time.Time]()
-	durationType = reflect.TypeFor[time.Duration]()
+	timeType       = reflect.TypeFor[time.Time]()
+	durationType   = reflect.TypeFor[time.Duration]()
+	anchorNodeType = reflect.TypeFor[ast.AnchorNode]()
 )
 
 // decodesItself reports whether a value of type typ decodes itself
@@ -3902,7 +3926,8 @@ func keepsNull(tag *ast.TagNode) bool {
 
 // pointedNode returns node, or the value of the anchors and tags around
 // node, when typ is a pointer to the type of that node. A pointer to the
-// type of the node points to the node itself.
+// type of the node points to the node itself, and decodeStruct copies the
+// node into a value of the type.
 func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 	for {
 		if reflect.TypeOf(node) == typ {
@@ -3917,6 +3942,49 @@ func pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 			return reflect.Value{}, false
 		}
 	}
+}
+
+// pointedBelowAlias returns the node that a pointer of type typ, a pointer
+// to a go-yaml node type, points to when an alias lies below the anchors and
+// tags of node. That is the node that pointedNode finds in the anchor of the
+// alias, or in the anchor of a later alias of the chain. So the pointer
+// points to the node of the document, as it does at an alias without a tag,
+// and not to the copy that a decode of the value makes. It reports false
+// for a type that decodes itself. It also reports false without a resolver,
+// because a later anchor of the name of an alias in the chain then takes the
+// place of the anchor that the alias read. Call it only after a decode of
+// node succeeded and gave a value other than a null, because the chain of
+// aliases then ends.
+func (d *Decoder) pointedBelowAlias(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
+	if d.resolveAlias == nil || typ.Kind() != reflect.Ptr ||
+		!isNodeType(typ.Elem()) || d.decodesItself(typ.Elem()) {
+		return reflect.Value{}, false
+	}
+	for {
+		alias, ok := nodeContent(node).(*ast.AliasNode)
+		if !ok {
+			return reflect.Value{}, false
+		}
+		node = d.anchorNodeMap[d.aliasKey(alias)]
+		if n, ok := pointedNode(typ, node); ok {
+			return n, true
+		}
+	}
+}
+
+// setAnchorNode sets dst, an [ast.AnchorNode] or a pointer to one, to a copy
+// of anchor or to a pointer to anchor. A pointer to a pointer reaches anchor
+// through new pointers.
+func setAnchorNode(dst reflect.Value, anchor *ast.AnchorNode) {
+	for dst.Kind() == reflect.Ptr && dst.Type().Elem().Kind() == reflect.Ptr {
+		dst.Set(reflect.New(dst.Type().Elem()))
+		dst = dst.Elem()
+	}
+	if dst.Kind() == reflect.Ptr {
+		dst.Set(reflect.ValueOf(anchor))
+		return
+	}
+	dst.Set(reflect.ValueOf(anchor).Elem())
 }
 
 // copiedNode returns a copy of node, or of the value of the anchor node,
@@ -3942,11 +4010,40 @@ func copiedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 // CopiesNode reports whether a decode of node into a value of type typ
 // gives the value a copy of node. It does when typ is the type of node, such
 // as [ast.TagNode] for a node with a tag. For an anchor, the decode copies
-// the value of the anchor. CopiesNode does not follow an alias, and it does
-// not know the custom unmarshalers of a decoder.
+// the value of the anchor. CopiesNode reports false for an [ast.AnchorNode],
+// which takes a copy of an anchor whose content does not read as a null.
+// CopiesNode does not follow an alias, and it does not know the custom
+// unmarshalers of a decoder. It also does not look under a tag, where a
+// decode copies only a node that does not read as a null.
 func CopiesNode(typ reflect.Type, node ast.Node) bool {
 	_, ok := copiedNode(typ, node)
 	return ok
+}
+
+// isNodeType reports whether typ is a node type of the go-yaml ast package,
+// such as [ast.MappingNode]. A pointer to such a type implements [ast.Node].
+// Other types of the package, such as [ast.File], do not count.
+func isNodeType(typ reflect.Type) bool {
+	return typ.PkgPath() == anchorNodeType.PkgPath() && reflect.PointerTo(typ).Implements(astNodeType)
+}
+
+// refusesMapping returns the error for a value of type typ at node when typ
+// is a go-yaml node type, as isNodeType reports it, and node leads to a
+// mapping. A node type does not name its Go fields in the document, so a
+// read of the entries leaves such a value at its start and drops the
+// mapping. A value that takes a copy of the node, as pointedNode finds it,
+// does not read the entries. refusesMapping returns nil for any other type
+// and node.
+func (d *Decoder) refusesMapping(typ reflect.Type, node ast.Node) error {
+	if !isNodeType(typ) {
+		return nil
+	}
+	want := reflect.New(typ).Interface().(ast.Node)
+	switch got := d.endOf(node).node.(type) {
+	case *ast.MappingNode, *ast.MappingValueNode:
+		return errors.ErrUnexpectedNodeType(got.Type(), want.Type(), d.valueToken(node))
+	}
+	return nil
 }
 
 // readAliasedAnchor reads node, the content of the anchor with the key key
@@ -4343,16 +4440,14 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 	}
 
 	structType := dst.Type()
-	srcValue := reflect.ValueOf(src)
-	srcType := srcValue.Type()
-	if srcType.Kind() == reflect.Ptr {
-		srcType = srcType.Elem()
-		srcValue = srcValue.Elem()
-	}
-	if structType == srcType {
-		// dst value implements ast.Node
-		dst.Set(srcValue)
+	if n, ok := pointedNode(reflect.PointerTo(structType), src); ok {
+		// A value of a node type takes a copy of the node that a pointer
+		// to the type points to, also when the node is under a tag.
+		dst.Set(n.Elem())
 		return nil
+	}
+	if err := d.refusesMapping(structType, src); err != nil {
+		return err
 	}
 	structFieldMap, err := structFieldMap(structType)
 	if err != nil {

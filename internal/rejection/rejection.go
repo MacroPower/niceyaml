@@ -54,6 +54,10 @@ const (
 	kindBoolean  = "boolean"
 	kindNull     = "null"
 
+	// The name of an [ast.MappingValueNode] target, which a mapping of one
+	// entry does not fill either.
+	kindMappingEntry = "mapping entry"
+
 	// The name a target takes when only a null decodes into it, as for a
 	// channel. An interface that rejects a value takes this name too.
 	kindNone = "no value"
@@ -94,7 +98,14 @@ func Classify(err yaml.Error) (string, Label) {
 		return fmt.Sprintf("expected %s, got %s", want, got), WrongKind
 
 	case *yaml.UnexpectedNodeTypeError:
-		return fmt.Sprintf("expected %s, got %s", kindOfNode(e.Expected), kindOfNode(e.Actual)), WrongKind
+		want, got := kindOfNode(e.Expected), kindOfNode(e.Actual)
+		if e.Expected == ast.MappingValueType {
+			// The parser gives every mapping as an [ast.MappingNode], so a
+			// target of this type refuses a mapping too.
+			want = kindMappingEntry
+		}
+
+		return fmt.Sprintf("expected %s, got %s", want, got), WrongKind
 
 	case *yaml.OverflowError:
 		lo, hi, ok := integerRange(e.DstType)
