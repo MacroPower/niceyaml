@@ -3225,6 +3225,219 @@ func TestMarshal_keptBlockBeforeReplacedEntry(t *testing.T) {
 	}
 }
 
+// TestMarshal_keptBlockInEditedNode checks that a block that keeps its
+// final line breaks reads back with the same number of them when a program
+// changed the entries around it in an AST node.
+func TestMarshal_keptBlockInEditedNode(t *testing.T) {
+	t.Parallel()
+
+	mapping := func(t *testing.T, node ast.Node) *ast.MappingNode {
+		t.Helper()
+
+		m, ok := node.(*ast.MappingNode)
+		require.True(t, ok)
+
+		return m
+	}
+
+	sequence := func(t *testing.T, node ast.Node) *ast.SequenceNode {
+		t.Helper()
+
+		s, ok := node.(*ast.SequenceNode)
+		require.True(t, ok)
+
+		return s
+	}
+
+	// Removes the second entry of a mapping.
+	removeSecond := func(t *testing.T, node ast.Node) {
+		t.Helper()
+
+		m := mapping(t, node)
+		m.Values = slices.Delete(m.Values, 1, 2)
+	}
+
+	// Removes the second entry of a sequence.
+	removeSecondItem := func(t *testing.T, node ast.Node) {
+		t.Helper()
+
+		s := sequence(t, node)
+		s.Values = slices.Delete(s.Values, 1, 2)
+
+		if len(s.ValueHeadComments) > 0 {
+			s.ValueHeadComments = slices.Delete(s.ValueHeadComments, 1, 2)
+		}
+	}
+
+	tcs := map[string]struct {
+		input   string
+		edit    func(t *testing.T, node ast.Node)
+		want    string
+		decoded any
+	}{
+		"removed entry before a blank line": {
+			input:   "d: |+\n  a\n\nc: 1\n\nf: 1\n",
+			edit:    removeSecond,
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"removed entry before a key without a blank line": {
+			input:   "d: |+\n  a\n\nc: 1\nf: 1\n",
+			edit:    removeSecond,
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"removed entry before a comment": {
+			input:   "d: |+\n  a\n\nc: 1\n\n# h\n\nf: 1\n",
+			edit:    removeSecond,
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"removed entry before an explicit key": {
+			input:   "d: |+\n  a\n\nc: 1\n\n? f\n: 1\n",
+			edit:    removeSecond,
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		"removed entry before a foot comment": {
+			input: "m:\n  d: |+\n    a\n\n  c: 1\n\n  # foot\nf: 1\n",
+			edit: func(t *testing.T, node ast.Node) {
+				t.Helper()
+
+				m := mapping(t, mapping(t, node).Values[0].Value)
+				require.NotNil(t, m.Values[1].FootComment)
+
+				m.Values[0].FootComment = m.Values[1].FootComment
+				m.Values = m.Values[:1]
+			},
+			want:    stringtest.LinesLF("m:", "  d: |+", "    a", "", "f: 1"),
+			decoded: map[string]any{"m": map[string]any{"d": "a\n\n"}, "f": 1},
+		},
+		"removed entry before a foot comment of a sequence": {
+			input: "m:\n  - |+\n    a\n\n  - 1\n\n  # foot\nf: 1\n",
+			edit: func(t *testing.T, node ast.Node) {
+				t.Helper()
+
+				s := sequence(t, mapping(t, node).Values[0].Value)
+				require.NotNil(t, s.FootComment)
+				removeSecondItem(t, s)
+			},
+			want:    stringtest.LinesLF("m:", "  - |+", "    a", "", "f: 1"),
+			decoded: map[string]any{"m": []any{"a\n\n"}, "f": 1},
+		},
+		"removed entry before a mapping in a sequence": {
+			input:   "- |+\n  a\n\n- c: 1\n\n- f: 1\n",
+			edit:    removeSecondItem,
+			want:    stringtest.LinesLF("- |+", "  a", "", "- f: 1"),
+			decoded: []any{"a\n\n", map[string]any{"f": 1}},
+		},
+		"removed entry before a comment in a sequence": {
+			input:   "- |+\n  a\n\n- c: 1\n\n# h\n- f: 1\n",
+			edit:    removeSecondItem,
+			want:    stringtest.LinesLF("- |+", "  a", "", "- f: 1"),
+			decoded: []any{"a\n\n", map[string]any{"f": 1}},
+		},
+		"removed entry before a commented sequence in a sequence": {
+			input:   "- |+\n  a\n\n- c: 1\n\n-\n\n  # h\n  - 1\n",
+			edit:    removeSecondItem,
+			want:    stringtest.LinesLF("- |+", "  a", "", "- - 1"),
+			decoded: []any{"a\n\n", []any{1}},
+		},
+		// The parser puts the comment on the entry f. Only a program puts
+		// it on the mapping.
+		"removed entry before a commented mapping in a sequence": {
+			input: "- |+\n  a\n\n- c: 1\n\n-\n\n  # h\n  f: 1\n  g: 2\n",
+			edit: func(t *testing.T, node ast.Node) {
+				t.Helper()
+
+				removeSecondItem(t, node)
+
+				m := mapping(t, sequence(t, node).Values[1])
+				comment := m.Values[0].GetComment()
+				require.NotNil(t, comment)
+				require.NoError(t, m.SetComment(comment))
+				require.NoError(t, m.Values[0].SetComment(nil))
+			},
+			want:    stringtest.LinesLF("- |+", "  a", "", "- f: 1", "  g: 2"),
+			decoded: []any{"a\n\n", map[string]any{"f": 1, "g": 2}},
+		},
+		"entry moved above the block": {
+			input: "d: |+\n  a\n\nc: 1\nf: 1\n",
+			edit: func(t *testing.T, node ast.Node) {
+				t.Helper()
+
+				m := mapping(t, node)
+				m.Values[0], m.Values[1] = m.Values[1], m.Values[0]
+			},
+			want:    stringtest.LinesLF("c: 1", "d: |+", "  a", "", "f: 1"),
+			decoded: map[string]any{"c": 1, "d": "a\n\n", "f": 1},
+		},
+		"value replaced with a string": {
+			input: "d: 1\n\nf: 1\n",
+			edit: func(t *testing.T, node ast.Node) {
+				t.Helper()
+
+				str := ast.String(token.New("a\n\n", "a\n\n", &token.Position{Line: 1, Column: 1, IndentNum: 2}))
+				mapping(t, node).Values[0].Value = str
+			},
+			want:    stringtest.LinesLF("d: |+", "  a", "", "f: 1"),
+			decoded: map[string]any{"d": "a\n\n", "f": 1},
+		},
+		// The blank line between the comment and the entry stands above
+		// the comment in the text of the go-yaml printer.
+		"unchanged entries around a comment between blank lines": {
+			input:   "- |+\n  a\n\n# h\n\n- f: 1\n",
+			want:    stringtest.LinesLF("- |+", "  a", "", "- f: 1"),
+			decoded: []any{"a\n\n", map[string]any{"f": 1}},
+		},
+		// The block prints in double quotes, so the encoder keeps the
+		// blank line before f.
+		"block of line breaks alone": {
+			input:   "d: |+\n\n\nc: 1\n\nf: 1\n",
+			edit:    removeSecond,
+			want:    stringtest.LinesLF(`d: "\n\n"`, "", "f: 1"),
+			decoded: map[string]any{"d": "\n\n", "f": 1},
+		},
+		// The blank line before f does not follow a kept block, so the
+		// encoder keeps it.
+		"clipped block": {
+			input:   "d: |\n  a\n\nc: 1\n\nf: 1\n",
+			edit:    removeSecond,
+			want:    stringtest.LinesLF("d: |", "  a", "", "f: 1"),
+			decoded: map[string]any{"d": "a\n", "f": 1},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node := yamltest.FirstDocument(t, tc.input).AST()
+			if tc.edit != nil {
+				tc.edit(t, node)
+			}
+
+			before := node.String()
+
+			got, err := encoder.Marshal(t.Context(), node)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+			assert.Equal(t, before, node.String(), "Marshal does not change the node")
+
+			decoded, err := yamltest.FirstDocument(t, string(got)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.EqualValues(t, wideInts(tc.decoded), wideInts(decoded))
+
+			got, err = encoder.Marshal(t.Context(), map[string]any{"k": node})
+			require.NoError(t, err)
+
+			decoded, err = yamltest.FirstDocument(t, string(got)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.EqualValues(t, wideInts(map[string]any{"k": tc.decoded}), wideInts(decoded))
+		})
+	}
+}
+
 func FuzzMarshal(f *testing.F) {
 	for _, seed := range []string{
 		"",

@@ -13,7 +13,6 @@ import (
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
-	"go.jacobcolvin.com/niceyaml/internal/blankline"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 )
@@ -338,67 +337,6 @@ func (q quoter) blockString(lit *ast.LiteralNode, col int) *ast.StringNode {
 	}
 
 	return ast.String(tk)
-}
-
-// unlinkKeep unlinks each key in root that the go-yaml printer writes on
-// the line after a literal block with the "+" indicator. Such a block
-// keeps the blank lines at its end in its text. The printer writes a blank
-// line before a key that sits two or more lines after the token that it
-// links to. After such a block, that blank line reads back as one more
-// line break of the text. The printer does not write a blank line before a
-// key without a link.
-//
-// The key can link to a token that the text does not hold. The encoder
-// drops the comments of a marshaler's YAML, and it drops an entry that
-// another field of the struct replaces. A key after such a comment or
-// entry links to the last token of it. So unlinkKeep follows the nodes in
-// the order of the text and does not read the links.
-//
-// The printer writes every line break of a string in double quotes as an
-// escape. So unlinkKeep keeps the link of a key after such a string, and
-// the printer keeps the blank line before the key. UnlinkKeep runs after
-// [quoter.quote] and [commentBlocks], which can put a string in double
-// quotes.
-func unlinkKeep(root ast.Node) {
-	// Reports whether only comments and the "-" of sequence entries can
-	// stand between a block with the "+" indicator and the visited node.
-	keep := false
-
-	astnode.Inspect(root, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.CommentGroupNode:
-			return false
-		case *ast.MappingNode:
-			// Only a flow collection has a text of its own before its first
-			// entry.
-			keep = keep && !n.IsFlowStyle
-		case *ast.SequenceNode:
-			keep = keep && !n.IsFlowStyle
-		case *ast.MappingValueNode:
-			if keep {
-				n.Key.GetToken().Prev = nil
-			}
-
-		case *ast.MappingKeyNode:
-			// The printer writes the ":" of an explicit key between the key
-			// and the value. So a block at the end of the key does not stand
-			// right before the value.
-			unlinkKeep(n.Value)
-
-			keep = false
-
-			return false
-
-		case *ast.StringNode:
-			keep = n.Token.Type != token.SingleQuoteType && n.Token.Type != token.DoubleQuoteType &&
-				token.LiteralBlockHeader(n.Value) == "|+"
-
-		default:
-			keep = false
-		}
-
-		return true
-	})
 }
 
 // commentBlocks keeps the line comment of each string in blocks that the
@@ -733,21 +671,14 @@ func printedYAML(node ast.Node) ([]byte, error) {
 // chomping indicator that fits the line breaks at the end of the value.
 // Empty lines after the text write each line break past the first.
 //
-// The printer writes a blank line before some keys and comments that sit
-// two or more lines after the block, as [blankline.After] describes. That
-// blank line reads back as one more line break of a block that keeps its
-// empty lines. So such a block writes one empty line fewer when the
-// printer writes that blank line after it. A block that does not keep its
-// empty lines drops that blank line when it reads back.
+// The empty lines at the end read back as part of the text only when the
+// printer does not add a blank line to them. [printable] removes the blank
+// line that the printer writes after a block with the "+" indicator.
 //
 // A value that holds only spaces and line breaks prints in double quotes.
-// A block of such a value does not show its indentation. The printer can
-// also write the blank line before the next key into such a block.
+// A block of such a value does not show its indentation.
 type blockLines struct {
 	*ast.LiteralNode
-	// Reports whether the printer writes a blank line after the block, as
-	// [blankline.After] finds.
-	blank bool
 }
 
 // String implements [ast.Node].
@@ -768,10 +699,6 @@ func (n blockLines) String() string {
 		chomp = "-"
 	case breaks > 1:
 		chomp = "+"
-
-		if n.blank {
-			breaks--
-		}
 	}
 
 	header := n.Start.Value[:1] + strings.Trim(n.Start.Value[1:], "+-") + chomp
@@ -780,6 +707,18 @@ func (n blockLines) String() string {
 	}
 
 	return header + "\n" + lines + strings.Repeat("\n", max(breaks-1, 0))
+}
+
+// keeps reports whether n prints as a block with the "+" indicator.
+func (n blockLines) keeps() bool {
+	value := n.Value.Value
+	if !strings.HasSuffix(value, "\n\n") {
+		return false
+	}
+
+	_, ok := blockText(n.Value.GetToken().Origin, value)
+
+	return ok
 }
 
 // blockText returns the lines of origin, the text of a literal or folded
@@ -890,6 +829,62 @@ func (n keyLine) String() string {
 	return s
 }
 
+// unlinkedKey is a mapping key whose token does not link to the token
+// before it. The go-yaml printer does not write a blank line before such a
+// key. It keeps the text, the position, and the comment of the key.
+type unlinkedKey struct {
+	ast.MapKeyNode
+
+	// Holds a copy of the token of the key without the link.
+	tk *token.Token
+}
+
+// GetToken implements [ast.Node].
+func (n unlinkedKey) GetToken() *token.Token {
+	return n.tk
+}
+
+// unlinkKey returns key in an [unlinkedKey] and true, or key and false
+// when the token of key does not have a link.
+func unlinkKey(key ast.MapKeyNode) (ast.MapKeyNode, bool) {
+	tk := key.GetToken()
+	if tk == nil || tk.Prev == nil {
+		return key, false
+	}
+
+	unlinked := *tk
+	unlinked.Prev = nil
+
+	return unlinkedKey{MapKeyNode: key, tk: &unlinked}, true
+}
+
+// unlinkComment returns a copy of group whose first comment does not link
+// to the token before it, and true. The go-yaml printer does not write a
+// blank line before such a comment. UnlinkComment returns group and false
+// when group does not hold a comment with a link.
+func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
+	if group == nil || len(group.Comments) == 0 {
+		return group, false
+	}
+
+	first := group.Comments[0]
+	if first == nil || first.Token == nil || first.Token.Prev == nil {
+		return group, false
+	}
+
+	tk := *first.Token
+	tk.Prev = nil
+
+	comment := *first
+	comment.Token = &tk
+
+	c := *group
+	c.Comments = slices.Clone(group.Comments)
+	c.Comments[0] = &comment
+
+	return &c, true
+}
+
 // printable returns node, or a copy of node that the go-yaml printer
 // writes as YAML that reads back. In the copy, each alias that is a key
 // prints with a space after its name, as [spaceAlias] describes. Each
@@ -929,31 +924,56 @@ func (n keyLine) String() string {
 // entry of a block mapping prints as [lineCommented] writes it, with each
 // later text at the column of the key.
 //
+// The printer writes a blank line before some keys and comments that sit
+// two or more lines after the token that they link to. After a block with
+// the "+" indicator, that blank line reads back as one more line break of
+// the text. So a key or a comment after such a block prints without the
+// blank line, as [unlinkKey] and [unlinkComment] describe. The link of a
+// key can name a token that the text does not hold, such as one of an
+// entry that a program removed. So printable follows the nodes in the
+// order of the text and does not read the links. The printer writes every
+// line break of a string in double quotes as an escape. So a key after
+// such a string keeps its blank line.
+//
 // The copy shares every node that does not lead to such an alias, such a
-// key, a block, such a string, or such a null with node. The printable
-// function does not change node.
+// key, such a comment, a block, such a string, or such a null with node.
+// The printable function does not change node.
 func printable(node ast.Node) ast.Node {
-	p, _ := printableNode(node, blankline.After(node), false, false)
+	keep := false
+	p, _ := printableNode(node, &keep, false, false)
 
 	return p
 }
 
 // printableNode returns node, or a copy of node as [printable] returns it.
-// Blank holds the tokens that the printer writes a blank line after, as
-// [blankline.After] finds them in the node that [printable] gets. Key
-// reports whether node is a key, and flow reports whether node sits in a
-// flow collection. It also reports whether it made a copy.
-func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (ast.Node, bool) {
+// Keep reports whether only comments and the "-" of sequence entries can
+// stand between a block with the "+" indicator and node in the text.
+// PrintableNode sets keep for the node after node. Key reports whether
+// node is a key, and flow reports whether node sits in a flow collection.
+// It also reports whether it made a copy.
+func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 	if astnode.IsNil(node) {
 		return node, false
 	}
 
+	// The text of any other node, such as a scalar or a "[", stands
+	// between the block and the nodes after it.
+	if _, entry := node.(*ast.MappingValueNode); !entry && !blockCollection(node) {
+		*keep = false
+	}
+
 	switch n := node.(type) {
 	case *ast.LiteralNode:
-		return blockLines{LiteralNode: n, blank: blank[n.Value.GetToken()]}, true
+		lines := blockLines{LiteralNode: n}
+		*keep = lines.keeps()
+
+		return lines, true
 
 	case *ast.StringNode:
 		if !foldsBreaks(n) {
+			*keep = n.Token.Type != token.SingleQuoteType && n.Token.Type != token.DoubleQuoteType &&
+				token.LiteralBlockHeader(n.Value) == "|+"
+
 			return node, false
 		}
 
@@ -983,7 +1003,7 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 			return &c, true
 		}
 
-		value, ok := printableNode(n.Value, blank, key, flow)
+		value, ok := printableNode(n.Value, keep, key, flow)
 		if !ok {
 			return node, false
 		}
@@ -994,7 +1014,7 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 		return &c, true
 
 	case *ast.MappingKeyNode:
-		value, ok := printableNode(n.Value, blank, key, flow)
+		value, ok := printableNode(n.Value, keep, key, flow)
 		if !ok {
 			return node, false
 		}
@@ -1005,7 +1025,7 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 		return &c, true
 
 	case *ast.AnchorNode:
-		value, ok := printableNode(n.Value, blank, false, flow)
+		value, ok := printableNode(n.Value, keep, false, flow)
 		if !ok {
 			return node, false
 		}
@@ -1016,7 +1036,7 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 		return &c, true
 
 	case *ast.DocumentNode:
-		body, ok := printableNode(n.Body, blank, false, false)
+		body, ok := printableNode(n.Body, keep, false, false)
 		if !ok {
 			return node, false
 		}
@@ -1027,13 +1047,18 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 		return &c, true
 
 	case *ast.MappingValueNode:
-		return printableEntry(n, blank, flow)
+		return printableEntry(n, keep, flow)
 
 	case *ast.MappingNode:
 		var values []*ast.MappingValueNode
 
+		comment, unlinked := n.GetComment(), false
+		if *keep {
+			comment, unlinked = unlinkComment(comment)
+		}
+
 		for i, mv := range n.Values {
-			entry, ok := printableEntry(mv, blank, flow || n.IsFlowStyle)
+			entry, ok := printableEntry(mv, keep, flow || n.IsFlowStyle)
 			if !ok {
 				continue
 			}
@@ -1045,56 +1070,102 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 			values[i] = entry
 		}
 
-		if values == nil {
+		if values == nil && !unlinked {
 			return node, false
 		}
 
 		c := *n
-		c.Values = values
+		if values != nil {
+			c.Values = values
+		}
+
+		if unlinked {
+			return recommended(&c, comment)
+		}
 
 		return &c, true
 
 	case *ast.SequenceNode:
-		var values []ast.Node
-
-		for i, v := range n.Values {
-			value, ok := printableNode(v, blank, false, flow || n.IsFlowStyle)
-			if !ok {
-				continue
-			}
-
-			if values == nil {
-				values = slices.Clone(n.Values)
-			}
-
-			values[i] = value
-		}
-
-		if values == nil {
-			return node, false
-		}
-
-		c := *n
-		c.Values = values
-
-		return &c, true
+		return printableSequence(n, keep, flow)
 	}
 
 	return node, false
 }
 
+// printableSequence returns n, or a copy of n as [printable] returns it.
+// Keep and flow have the meaning that [printableNode] gives them. It also
+// reports whether it made a copy.
+func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.SequenceNode, bool) {
+	c, copied := *n, false
+
+	change := func() {
+		if !copied {
+			c.Values = slices.Clone(n.Values)
+			c.ValueHeadComments = slices.Clone(n.ValueHeadComments)
+			copied = true
+		}
+	}
+
+	comment, unlinked := n.GetComment(), false
+	if *keep {
+		comment, unlinked = unlinkComment(comment)
+	}
+
+	for i, v := range n.Values {
+		// The printer writes the blank line of the first key of an entry
+		// above the head comment of the entry. So keep holds for that key
+		// after a head comment too.
+		if *keep && len(n.ValueHeadComments) == len(n.Values) {
+			if head, ok := unlinkComment(n.ValueHeadComments[i]); ok {
+				change()
+
+				c.ValueHeadComments[i] = head
+			}
+		}
+
+		if value, ok := printableNode(v, keep, false, flow || n.IsFlowStyle); ok {
+			change()
+
+			c.Values[i] = value
+		}
+	}
+
+	if *keep {
+		if foot, ok := unlinkComment(n.FootComment); ok {
+			change()
+
+			c.FootComment = foot
+		}
+	}
+
+	if unlinked {
+		return recommended(&c, comment)
+	}
+
+	if !copied {
+		return n, false
+	}
+
+	return &c, true
+}
+
 // printableEntry returns mv, or a copy of mv with its key and its value as
-// [printable] returns them. Blank holds the tokens that the printer writes
-// a blank line after, as [printableNode] describes. Flow reports whether
-// mv sits in a flow collection. It also reports whether it made a copy.
-func printableEntry(mv *ast.MappingValueNode, blank map[*token.Token]bool, flow bool) (*ast.MappingValueNode, bool) {
+// [printable] returns them. Keep has the meaning that [printableNode]
+// gives it, and flow reports whether mv sits in a flow collection. It also
+// reports whether it made a copy.
+func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.MappingValueNode, bool) {
 	if mv == nil {
 		return nil, false
 	}
 
 	flow = flow || mv.IsFlowStyle
-	key, keyCopied := printableNode(mv.Key, blank, true, flow)
-	value, valueCopied := printableNode(mv.Value, blank, false, flow)
+	afterKeep := *keep
+	key, keyCopied := printableNode(mv.Key, keep, true, flow)
+
+	// The ":" stands between a block in the key and the value.
+	*keep = false
+
+	value, valueCopied := printableNode(mv.Value, keep, false, flow)
 
 	k, ok := key.(ast.MapKeyNode)
 	if !ok {
@@ -1151,13 +1222,32 @@ func printableEntry(mv *ast.MappingValueNode, blank map[*token.Token]bool, flow 
 		}
 	}
 
-	if !keyCopied && !valueCopied {
+	comment, commentUnlinked := mv.GetComment(), false
+	if afterKeep {
+		comment, commentUnlinked = unlinkComment(comment)
+
+		if c, ok := unlinkKey(k); ok {
+			k, keyCopied = c, true
+		}
+	}
+
+	foot, footUnlinked := mv.FootComment, false
+	if *keep {
+		foot, footUnlinked = unlinkComment(foot)
+	}
+
+	if !keyCopied && !valueCopied && !commentUnlinked && !footUnlinked {
 		return mv, false
 	}
 
 	c := *mv
 	c.Key = k
 	c.Value = value
+	c.FootComment = foot
+
+	if commentUnlinked {
+		return recommended(&c, comment)
+	}
 
 	return &c, true
 }

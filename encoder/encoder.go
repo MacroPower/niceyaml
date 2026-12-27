@@ -1113,10 +1113,6 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) 
 	// A block of a marshaler's YAML keeps its line comment in the output.
 	node = commentBlocks(node, blocks)
 
-	// A block that keeps its final line breaks reads back with the same
-	// number of them.
-	unlinkKeep(node)
-
 	text := render(node)
 
 	// The printer writes the comment of a scalar after the value and that
@@ -1449,8 +1445,6 @@ func (d *docEncoder) marshalText(ctx context.Context, v any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	unlinkKeep(node)
 
 	return render(node), nil
 }
