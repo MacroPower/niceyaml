@@ -1275,13 +1275,15 @@ func (f *Formatter) indicatorLines(lines []string, colon int, after string, lit 
 // scalar and the column, counted from the indent of its mapping, where
 // the leftmost line of its content starts. That column is the indicator
 // plus the fewest spaces that start a line of the value of the scalar,
-// past the lines of blanks alone.
+// past the lines of blanks alone. The anchor of n can hold another alias
+// under a tag, as in "b: &y !t *x", so aliasIndicator reads the node that
+// nodeUnderAliases finds.
 func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
 	alias, ok := n.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil {
 		return nil, 0, false
 	}
-	return indicatorOf(f.anchorNodeMap[f.aliasKey(alias)])
+	return indicatorOf(f.nodeUnderAliases(alias))
 }
 
 // indicatorOf reports whether node, past its anchors and tags, is a block
@@ -8895,14 +8897,14 @@ func (f *Formatter) endsInBlockScalar(n ast.Node) bool {
 // alias. It does the same at an alias that it followed already, which ends
 // a loop, and at an alias of an anchor that the formatter does not hold.
 //
-// The formatter calls nodeUnderAliases at each level of a chain of aliases
-// with line comments, so nodeUnderAliases keeps its result in aliasEnds
-// under the key of each anchor that it followed. It reads a kept result
-// only when the anchor of the last alias is open now if and only if it was
-// open then. The formatter opens an anchor for the time that it writes the
-// anchor out. An earlier anchor of the chain holds only the next alias, so
-// no alias inside it leads back to it, unless the chain is a loop. The
-// result of a loop is an alias in each case.
+// The formatter calls nodeUnderAliases at each level of a chain of aliases,
+// so nodeUnderAliases keeps its result in aliasEnds under the key of each
+// anchor that it followed. It reads a kept result only when the anchor of
+// the last alias is open now if and only if it was open then. The formatter
+// opens an anchor for the time that it writes the anchor out. An earlier
+// anchor of the chain holds only the next alias, so no alias inside it
+// leads back to it, unless the chain is a loop. The result of a loop is an
+// alias in each case.
 func (f *Formatter) nodeUnderAliases(n ast.Node) ast.Node {
 	var (
 		keys []string

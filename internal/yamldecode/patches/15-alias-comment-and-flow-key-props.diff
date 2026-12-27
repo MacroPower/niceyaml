@@ -350,14 +350,14 @@
 +// alias. It does the same at an alias that it followed already, which ends
 +// a loop, and at an alias of an anchor that the formatter does not hold.
 +//
-+// The formatter calls nodeUnderAliases at each level of a chain of aliases
-+// with line comments, so nodeUnderAliases keeps its result in aliasEnds
-+// under the key of each anchor that it followed. It reads a kept result
-+// only when the anchor of the last alias is open now if and only if it was
-+// open then. The formatter opens an anchor for the time that it writes the
-+// anchor out. An earlier anchor of the chain holds only the next alias, so
-+// no alias inside it leads back to it, unless the chain is a loop. The
-+// result of a loop is an alias in each case.
++// The formatter calls nodeUnderAliases at each level of a chain of aliases,
++// so nodeUnderAliases keeps its result in aliasEnds under the key of each
++// anchor that it followed. It reads a kept result only when the anchor of
++// the last alias is open now if and only if it was open then. The formatter
++// opens an anchor for the time that it writes the anchor out. An earlier
++// anchor of the chain holds only the next alias, so no alias inside it
++// leads back to it, unless the chain is a loop. The result of a loop is an
++// alias in each case.
 +func (f *Formatter) nodeUnderAliases(n ast.Node) ast.Node {
 +	var (
 +		keys []string

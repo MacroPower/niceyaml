@@ -19027,6 +19027,10 @@ func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
 			want:    "k: |1 # c\n  x\n",
 			options: []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
 		},
+		"tagged alias behind the alias in a flow pair": {
+			src:  "a: &a |1\n  x\nb: &b !t *a\nm: [? k\n  : *b]\n",
+			want: "? k\n: |1\n  x\n",
+		},
 		"value in a block sequence": {
 			src:  "a: &a |1\n  x\nm:\n- k: *a\n",
 			want: "k: |1\n  x\n",
@@ -21589,6 +21593,18 @@ func TestUnmarshalerBytesAliasLoneCarriageReturns(t *testing.T) {
 		"block scalar with an indentation indicator at the first column": {
 			src:  "a: &x |2\n   p\n  q\nv:\n- *x\n- 3\n",
 			want: "- |2\n   p\n  q\n- 3",
+		},
+		"block scalar with an indentation indicator behind a tagged alias": {
+			src:  "a: &x |2\n  lit\nb: &y !t *x\nv:\n  c: *y\n",
+			want: "c: |2\n  lit\n",
+		},
+		"block scalar with an indentation indicator and more indented lines behind a tagged alias": {
+			src:  "a: &x |2\n   lit\n  b\nb: &y !t *x\nv:\n  - *y\n  - 2\n",
+			want: "- |2\n   lit\n  b\n- 2",
+		},
+		"block scalar with an indentation indicator behind two tagged aliases": {
+			src:  "a: &x |2\n   p\n  q\nb: &y !t *x\nc: &z !t *y\nv:\n  - - c: !t *z # d\n      d: 3\n",
+			want: "- - c: |2 # d\n       p\n      q\n    d: 3",
 		},
 		"quoted scalar on two lines": {
 			src:  "a: &x \"p\n  q\"\nv:\n  c: *x\n",

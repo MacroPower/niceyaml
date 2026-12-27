@@ -63,14 +63,23 @@
  	content := lines[header+1 : end]
  	if least, ok := leastIndent(content); ok {
  		shiftLines(content, f.pairIndent-1+indent-least)
-@@ -593,9 +605,24 @@
+@@ -586,15 +598,32 @@
+ // scalar and the column, counted from the indent of its mapping, where
+ // the leftmost line of its content starts. That column is the indicator
+ // plus the fewest spaces that start a line of the value of the scalar,
+-// past the lines of blanks alone.
++// past the lines of blanks alone. The anchor of n can hold another alias
++// under a tag, as in "b: &y !t *x", so aliasIndicator reads the node that
++// nodeUnderAliases finds.
+ func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
+ 	alias, ok := n.(*ast.AliasNode)
  	if !ok || f.anchorNodeMap == nil {
  		return nil, 0, false
  	}
 -	node := f.anchorNodeMap[f.aliasKey(alias)]
 -	if tag, ok := node.(*ast.TagNode); ok {
 -		node = tag.Value
-+	return indicatorOf(f.anchorNodeMap[f.aliasKey(alias)])
++	return indicatorOf(f.nodeUnderAliases(alias))
 +}
 +
 +// indicatorOf reports whether node, past its anchors and tags, is a block
