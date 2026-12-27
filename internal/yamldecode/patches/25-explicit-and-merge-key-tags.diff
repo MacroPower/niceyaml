@@ -376,7 +376,7 @@
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -3297,6 +3393,170 @@
+@@ -3297,6 +3393,176 @@
  	return key[:i] + above.String() + text, true
  }
  
@@ -407,10 +407,7 @@
 +// line of the colon. So "{? <<\n  # c\n  : {a: 1}}" gives
 +// "{? # c\n  <<: {a: 1}}".
 +func (f *Formatter) implicitMergeKey(n *ast.MappingValueNode, key string) (string, bool) {
-+	if !hasColon(n) || !isExplicitKey(n.Key) {
-+		return key, false
-+	}
-+	if _, ok := nodeUnderProps(n.Key.(*ast.MappingKeyNode).Value).(*ast.MergeKeyNode); !ok {
++	if !explicitMergeKey(n) {
 +		return key, false
 +	}
 +	i := strings.Index(key, "?")
@@ -445,6 +442,16 @@
 +	return key[:i] + above.String() + text, true
 +}
 +
++// explicitMergeKey reports whether the key of n, a pair with a colon, is a
++// merge key under a `?`, as in "? &m <<\n: {a: 1}".
++func explicitMergeKey(n *ast.MappingValueNode) bool {
++	if !hasColon(n) || !isExplicitKey(n.Key) {
++		return false
++	}
++	_, ok := nodeUnderProps(n.Key.(*ast.MappingKeyNode).Value).(*ast.MergeKeyNode)
++	return ok
++}
++
 +// mergeKeyParts splits text, the text of an explicit key after its `?`,
 +// into its comments and the props of its "<<". It reports false when text
 +// holds anything else, or when no "<<" follows the props.
@@ -477,12 +484,11 @@
 +// key of the collection go with the key. A line break and the indent of
 +// the column of the collection in the document take the place of the
 +// blanks before the collection. So ": a: 1\n  b: 2" gives
-+// ":\n  a: 1\n  b: 2", ": !!map a: 1" gives ": !!map\n        a: 1", and
-+// ": !!str a: 1" gives ":\n  !!str a: 1". A tag that directiveDropsTag
-+// reports has no text in value, so it does not count among the props
-+// that stay after the colon. It returns value unchanged otherwise, also
-+// when the collection already starts a line of its own in value, as
-+// collectionTagBeforeKey describes.
++// ":\n  a: 1\n  b: 2", and ": !!str a: 1" gives ":\n  !!str a: 1". A tag
++// that directiveDropsTag reports has no text in value, so it does not count
++// among the props that stay after the colon. It returns value unchanged
++// otherwise, also when the collection already starts a line of its own in
++// value, as in ": !!map\n  a: 1", which collectionTagBeforeKey describes.
 +func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
 +	if !compactBlockValue(n) {
 +		return value

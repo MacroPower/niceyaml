@@ -50745,13 +50745,14 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 	// such a key as a merge key only when the colon follows the "<<" on
 	// its line, so a type that reads text gets the key as an implicit key.
 	// A compact collection on the line of the colon moves to the next line
-	// after its props. A key of a flow mapping keeps its `?`, and its
-	// comments move in front of the "<<". Go-yaml and an UnmarshalJSON
-	// method read the text as the document reads it. Go-yaml refuses an
-	// anchored merge key beside another entry of its mapping. So the rows
-	// of refused check the refusal of go-yaml in place of its reading. A
-	// "<<" string key keeps its explicit key, and an alias key of a "<<"
-	// string quotes the "<<".
+	// after its props. The scanner reads a plain "<<" right after a !!map
+	// tag as a string, so the text quotes such a key on its next line. A key
+	// of a flow mapping keeps its `?`, and its comments move in front of the
+	// "<<". Niceyaml, go-yaml, and an UnmarshalJSON method read the text as
+	// the document reads it. Go-yaml refuses an anchored merge key beside
+	// another entry of its mapping. So the rows of refused check the refusal
+	// of go-yaml in place of its reading. A "<<" string key keeps its
+	// explicit key, and an alias key of a "<<" string quotes the "<<".
 	tcs := map[string]struct {
 		input   string
 		want    string
@@ -50795,7 +50796,47 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 		},
 		"tag before a compact mapping": {
 			input: "v:\n  ? <<\n  : !!map a: 1\n",
-			want:  "<<: !!map\n        a: 1\n",
+			want:  "<<: !!map\n  a: 1\n",
+		},
+		"tag before a compact mapping with a string merge key": {
+			input: "v:\n  ? <<\n  : !!map <<: {z: 1}\n",
+			want:  "<<: !!map\n  \"<<\": {z: 1}\n",
+		},
+		"verbatim tag before a compact mapping with a string merge key and an integer value": {
+			input: "v:\n  ? <<\n  : !<tag:yaml.org,2002:map> <<: 1\n",
+			want:  "<<: !!map\n  \"<<\": 1\n",
+		},
+		"tag before a compact mapping with an anchored string merge key": {
+			input: "v:\n  ? <<\n  : !!map &k <<: {z: 1}\n",
+			want:  "<<: !!map\n  &k \"<<\": {z: 1}\n",
+		},
+		"anchor and tag before a compact mapping with a string merge key": {
+			input: "v:\n  ? <<\n  : &v !!map <<: {z: 1}\n",
+			want:  "<<: &v !!map\n  \"<<\": {z: 1}\n",
+		},
+		"tag before a compact mapping with a string merge key in a sequence entry": {
+			input: "v:\n  - ? <<\n    : !!map <<: {z: 1}\n    b: 2\n",
+			want:  "- <<: !!map\n    \"<<\": {z: 1}\n  b: 2\n",
+		},
+		"tag before a compact mapping with a plain scalar on two lines": {
+			input: "v:\n  ? <<\n  : !!map a: x\n     y\n",
+			want:  "<<: !!map\n  a: x\n   y\n",
+		},
+		"tag before a compact mapping with a quoted scalar on two lines": {
+			input: "v:\n  ? <<\n  : !!map a: 'x\n     y'\n",
+			want:  "<<: !!map\n  a: 'x\n   y'\n",
+		},
+		"tag before a compact mapping with a flow sequence on two lines": {
+			input: "v:\n  ? <<\n  : !!map a: [1,\n     2]\n",
+			want:  "<<: !!map\n  a: [1,\n   2]\n",
+		},
+		"tag of a mapping below the line of the colon": {
+			input: "v:\n  ? <<\n  :\n    !!map a: 1\n",
+			want:  "<<:\n  !!map a: 1\n",
+		},
+		"tag of a mapping in a compact sequence": {
+			input: "v:\n  ? <<\n  : - !!map a: 1\n",
+			want:  "<<:\n  - !!map a: 1\n",
 		},
 		"anchor of the first key of a compact mapping": {
 			input: "v:\n  ? <<\n  : &v a: 1\n    b: 2\n",
@@ -50811,7 +50852,7 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 		},
 		"anchor and tag before a compact mapping": {
 			input: "v:\n  ? <<\n  : &v !!map a: 1\n",
-			want:  "<<: &v !!map\n           a: 1\n",
+			want:  "<<: &v !!map\n  a: 1\n",
 		},
 		"map tag that a tag directive drops before a compact mapping": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> a: 1\n",
@@ -50910,6 +50951,10 @@ func TestDocument_Decode_TextOfExplicitMergeKey(t *testing.T) {
 			all, err := doc.Decode[map[string]any](t.Context())
 			require.NoError(t, err)
 			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
 
 			var goyaml any
 

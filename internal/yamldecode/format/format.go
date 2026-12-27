@@ -3042,6 +3042,8 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 //     "!!map a : {}\n        b: 2". Go-yaml misreads the second key also
 //     when the two keys line up.
 //   - The mapping is the value of a key that afterShiftedKey reports.
+//   - The mapping is the value of an explicit merge key, as mergedCompact
+//     reports.
 //
 // It returns the column that keyOnTagLine returns. It puts the pair and that
 // column into movedPair and movedColumn, so propsKeyBeforeBlockScalar
@@ -3056,7 +3058,8 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 // in "!!map\n  \"<<\": |".
 func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *ast.StringNode, ok bool) {
 	pair, column, ok := f.keyOnTagLine(n)
-	if !ok || !f.directiveDropsTag(n) && !hasLaterPair(n.Value) && !f.afterShiftedKey(n) && !f.blockScalarValue(pair.Value) {
+	if !ok || !f.directiveDropsTag(n) && !hasLaterPair(n.Value) && !f.afterShiftedKey(n) &&
+		!f.mergedCompact(n) && !f.blockScalarValue(pair.Value) {
 		return 0, nil, false
 	}
 	f.movedPair, f.movedColumn = pair, column
@@ -3084,11 +3087,30 @@ func (f *Formatter) afterShiftedKey(n *ast.TagNode) bool {
 	if pair == nil || pair != f.movedPair && (isExplicitKey(pair.Key) || !aliasKey(pair.Key)) {
 		return false
 	}
+	return startsValue(pair, n)
+}
+
+// startsValue reports whether n, a tag, starts the value of pair. An anchor
+// can stand before n.
+func startsValue(pair *ast.MappingValueNode, n *ast.TagNode) bool {
 	value := pair.Value
 	if anchor, ok := value.(*ast.AnchorNode); ok {
 		value = anchor.Value
 	}
 	return value == ast.Node(n)
+}
+
+// mergedCompact reports whether n, a collection tag, starts the value of an
+// explicit merge key on the line of the colon of that key, as in
+// "? <<\n: !!map a: 1".
+//
+// implicitMergeKey writes such a key as "<<:", and an implicit key cannot
+// take a block mapping on its line. So the first key of the mapping starts
+// the next line. There, a plain "<<" key takes quotes, and the later lines
+// of a value stand right of the key, as in "<<: !!map\n  a: x\n   y".
+func (f *Formatter) mergedCompact(n *ast.TagNode) bool {
+	pair := f.keyPair
+	return pair != nil && startsValue(pair, n) && explicitMergeKey(pair) && compactBlockValue(pair)
 }
 
 // keyOnTagLine returns the first pair of the mapping under n, a collection
@@ -3670,10 +3692,7 @@ func implicitQuotedKey(key string, s *ast.StringNode, indent string) (string, bo
 // line of the colon. So "{? <<\n  # c\n  : {a: 1}}" gives
 // "{? # c\n  <<: {a: 1}}".
 func (f *Formatter) implicitMergeKey(n *ast.MappingValueNode, key string) (string, bool) {
-	if !hasColon(n) || !isExplicitKey(n.Key) {
-		return key, false
-	}
-	if _, ok := nodeUnderProps(n.Key.(*ast.MappingKeyNode).Value).(*ast.MergeKeyNode); !ok {
+	if !explicitMergeKey(n) {
 		return key, false
 	}
 	i := strings.Index(key, "?")
@@ -3708,6 +3727,16 @@ func (f *Formatter) implicitMergeKey(n *ast.MappingValueNode, key string) (strin
 	return key[:i] + above.String() + text, true
 }
 
+// explicitMergeKey reports whether the key of n, a pair with a colon, is a
+// merge key under a `?`, as in "? &m <<\n: {a: 1}".
+func explicitMergeKey(n *ast.MappingValueNode) bool {
+	if !hasColon(n) || !isExplicitKey(n.Key) {
+		return false
+	}
+	_, ok := nodeUnderProps(n.Key.(*ast.MappingKeyNode).Value).(*ast.MergeKeyNode)
+	return ok
+}
+
 // mergeKeyParts splits text, the text of an explicit key after its `?`,
 // into its comments and the props of its "<<". It reports false when text
 // holds anything else, or when no "<<" follows the props.
@@ -3740,12 +3769,11 @@ func mergeKeyParts(text string) (comments, props []string, ok bool) {
 // key of the collection go with the key. A line break and the indent of
 // the column of the collection in the document take the place of the
 // blanks before the collection. So ": a: 1\n  b: 2" gives
-// ":\n  a: 1\n  b: 2", ": !!map a: 1" gives ": !!map\n        a: 1", and
-// ": !!str a: 1" gives ":\n  !!str a: 1". A tag that directiveDropsTag
-// reports has no text in value, so it does not count among the props
-// that stay after the colon. It returns value unchanged otherwise, also
-// when the collection already starts a line of its own in value, as
-// collectionTagBeforeKey describes.
+// ":\n  a: 1\n  b: 2", and ": !!str a: 1" gives ":\n  !!str a: 1". A tag
+// that directiveDropsTag reports has no text in value, so it does not count
+// among the props that stay after the colon. It returns value unchanged
+// otherwise, also when the collection already starts a line of its own in
+// value, as in ": !!map\n  a: 1", which collectionTagBeforeKey describes.
 func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
 	if !compactBlockValue(n) {
 		return value

@@ -26431,7 +26431,7 @@ func TestUnmarshalerBytesExplicitMergeKey(t *testing.T) {
 		},
 		"tagged block mapping on the line of the colon": {
 			src:      "v:\n  ? <<\n  : !!map a: 1\n",
-			want:     "<<: !!map\n        a: 1",
+			want:     "<<: !!map\n  a: 1",
 			upstream: true,
 		},
 		"tagged first key of a block mapping on the line of the colon": {
