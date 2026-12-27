@@ -36097,6 +36097,97 @@ func TestDocument_Decode_Rejection_CollectionKeyInReference(t *testing.T) {
 	})
 }
 
+func TestDocument_Decode_Rejection_BlockScalarKeyInReference(t *testing.T) {
+	t.Parallel()
+
+	// The path names a block scalar key by its content, and not by its
+	// header, as it does for a key in the document itself.
+	type config[T any] struct {
+		J any `yaml:"j"`
+		I T   `yaml:"i"`
+	}
+
+	intKeys := decodeAs[config[map[int]int]]()
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		entry  []string
+		want   string
+	}{
+		"literal key": {
+			decode: intKeys,
+			entry:  []string{"  ? |", "    text"},
+			want:   `$.i.'text\n'~: expected integer, got string`,
+		},
+		"folded key": {
+			decode: intKeys,
+			entry:  []string{"  ? >-", "    a", "    b"},
+			want:   "$.i.'a b'~: expected integer, got string",
+		},
+		"tagged and anchored key": {
+			decode: intKeys,
+			entry:  []string{"  ? !!str &k |-", "    text"},
+			want:   "$.i.text~: expected integer, got string",
+		},
+		"empty key": {
+			decode: intKeys,
+			entry:  []string{"  ? |"},
+			want:   "$.i.''~: expected integer, got string",
+		},
+		"value of the entry": {
+			decode: decodeAs[config[map[string]int]](),
+			entry:  []string{"  ? |-", "    text", "  : foo"},
+			want:   "$.i.text: expected integer, got string",
+		},
+		"key that decodes itself": {
+			decode: decodeAs[config[map[locatedReject]int]](),
+			entry:  []string{"  ? |-", "    text", "  : 1"},
+			want:   "$.i.text~.q: bad key",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			references := niceyaml.NewSourceFromString(
+				stringtest.LinesLF("y: &y 1", "x: &x") + stringtest.LinesLF(tc.entry...),
+			)
+
+			// The second document reads two anchors, and the third one
+			// reads the entry through a merge key.
+			for input, pos := range map[string]string{
+				"i: *x\n":        "1:4",
+				"j: *y\ni: *x\n": "2:4",
+				"i:\n  <<: *x\n": "2:7",
+			} {
+				doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+					input,
+					niceyaml.WithReferences(references),
+				))
+
+				err := tc.decode(t.Context(), doc)
+				require.EqualError(t, err, pos+": "+tc.want)
+				require.ErrorIs(t, err, niceyaml.ErrDecode)
+			}
+		})
+	}
+}
+
+func TestDocument_Decode_UnmarshalerError_BlockScalarKey(t *testing.T) {
+	t.Parallel()
+
+	// The path selects the key or its value, so the error binds at that
+	// node.
+	doc := yamltest.FirstDocument(t, stringtest.LinesLF("i:", "  ? |", "    text", "  : foo"))
+
+	_, err := doc.Decode[map[string]map[locatedReject]string](t.Context())
+	require.EqualError(t, err, `2:5: $.i.'text\n'~.q: bad key`)
+
+	_, err = doc.Decode[map[string]map[string]locatedReject](t.Context())
+	require.EqualError(t, err, `4:5: $.i.'text\n'.q: bad key`)
+}
+
 func TestDocument_Decode_Rejection_CollectionKeyThroughAlias(t *testing.T) {
 	t.Parallel()
 

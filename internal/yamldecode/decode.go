@@ -1024,10 +1024,11 @@ func (d *Decoder) located(err error, steps ...Step) error {
 
 // keyStep returns the [Step] of the value of the entry with the key key. The
 // step names the key by the text of the key past each anchor and each tag on
-// it. An alias key takes the name of the node of its anchor. A key that is a
-// collection does not have a name. Neither does an alias that reads its
-// anchor from inside it, because that anchor holds a collection. The key of
-// an entry that the decoder made for an inline field has no token.
+// it. A literal or folded block scalar key takes its content as its name, and
+// not its header. An alias key takes the name of the node of its anchor. A key
+// that is a collection does not have a name. Neither does an alias that reads
+// its anchor from inside it, because that anchor holds a collection. The key
+// of an entry that the decoder made for an inline field has no token.
 func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 	if alias, ok := key.(*ast.AliasNode); ok {
 		if text := d.aliasKey(alias); !d.isOpen(ctx, text) {
@@ -1047,9 +1048,11 @@ func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 		}
 		break
 	}
-	switch key.(type) {
+	switch key := key.(type) {
 	case *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode, *ast.AliasNode:
 		return Step{Unnamed: true}
+	case *ast.LiteralNode:
+		return Step{Key: key.Value.Value}
 	}
 	if tk := key.GetToken(); tk != nil {
 		return Step{Key: tk.Value}

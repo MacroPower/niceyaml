@@ -17207,7 +17207,8 @@ func TestCollectErrorsPathOfExplicitKey(t *testing.T) {
 	t.Parallel()
 
 	// The path names an explicit key by the text of its node, and not by
-	// its "?". A key that is a collection does not have a name.
+	// its "?" or the header of a block scalar. A key that is a collection
+	// does not have a name.
 	tcs := map[string]struct {
 		input  string
 		decode func(src []byte) error
@@ -17275,6 +17276,51 @@ func TestCollectErrorsPathOfExplicitKey(t *testing.T) {
 				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
 			},
 			want: "$[1].(unnamed)~",
+		},
+		"literal key": {
+			input: "? |\n  text\n",
+			decode: func(src []byte) error {
+				var v map[int]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.text\n~",
+		},
+		"value of a folded key": {
+			input: "? >-\n  a\n  b\n: x\n",
+			decode: func(src []byte) error {
+				var v map[string]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.a b",
+		},
+		"anchored literal key under a tag": {
+			input: "? !!str &x |-\n  text\n",
+			decode: func(src []byte) error {
+				var v map[int]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.text~",
+		},
+		"empty literal key": {
+			input: "? |\n: x\n",
+			decode: func(src []byte) error {
+				var v map[string]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.",
+		},
+		"alias key to a literal": {
+			input: "a: &x |-\n  text\nb:\n  ? *x\n",
+			decode: func(src []byte) error {
+				var v struct{ B map[int]int }
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.b.text~",
 		},
 	}
 
