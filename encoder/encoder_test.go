@@ -3088,6 +3088,155 @@ func wideInts(v any) any {
 	}
 }
 
+func TestMarshal_anchoredPointer(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type inner struct {
+		P *fields `yaml:"p"`
+		W int     `yaml:"w"`
+	}
+
+	type auto struct {
+		B *fields `yaml:"b,omitempty"`
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type autoMap struct {
+		V *map[string]int `yaml:",inline,anchor"`
+	}
+
+	type sibling struct {
+		V *fields `yaml:",inline,anchor"`
+		S int     `yaml:"s"`
+	}
+
+	type alias struct {
+		V *fields `yaml:",inline,alias"`
+	}
+
+	type root struct {
+		A *fields         `yaml:"a,anchor=x"`
+		B *fields         `yaml:"b,anchor=x"`
+		C *fields         `yaml:"c"`
+		D *inner          `yaml:"d,anchor=x"`
+		E []auto          `yaml:"e"`
+		F autoMap         `yaml:"f"`
+		G *map[string]int `yaml:"g"`
+		H sibling         `yaml:"h"`
+		I alias           `yaml:"i"`
+		J *fields         `yaml:"j"`
+	}
+
+	first, second, third := &fields{W: 1}, &fields{W: 2}, &fields{W: 3}
+	shared := &map[string]int{"a": 1}
+	value := root{
+		A: first,
+		B: second,
+		C: first,
+		D: &inner{P: second, W: 5},
+		E: []auto{{V: &fields{W: 4}}, {B: first, V: &fields{W: 6}}},
+		F: autoMap{V: shared},
+		G: shared,
+		H: sibling{V: third, S: 7},
+		I: alias{V: third},
+		J: third,
+	}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF(
+		"a: &x",
+		"  w: 1",
+		"b: &x",
+		"  w: 2",
+		"c:",
+		"  w: 1",
+		"d: &x",
+		"  p:",
+		"    w: 2",
+		"  w: 5",
+		"e:",
+		"- &anchor",
+		"    w: 4",
+		"- &anchor",
+		"    b:",
+		"      w: 1",
+		"    w: 6",
+		"f: &anchor",
+		"  a: 1",
+		"g: *anchor",
+		"h: &anchor",
+		"  w: 3",
+		"  s: 7",
+		"i:",
+		"  <<: *anchor",
+		"j:",
+		"  w: 3",
+	), string(got))
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, value, decoded)
+}
+
+// TestMarshal_anchorInMapKey checks that a decode reads each pointer of a
+// map whose key and value hold anchors of one name.
+func TestMarshal_anchorInMapKey(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type anchored struct {
+		P *fields `yaml:"p,anchor=x"`
+	}
+
+	first, second := &fields{W: 1}, &fields{W: 2}
+
+	tcs := map[string]any{
+		"map":       map[anchored]anchored{{P: first}: {P: second}},
+		"map slice": yaml.MapSlice{{Key: anchored{P: first}, Value: anchored{P: second}}},
+	}
+
+	for name, value := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), struct {
+				M any     `yaml:"m"`
+				D *fields `yaml:"d"`
+				E *fields `yaml:"e"`
+			}{M: value, D: second, E: first})
+			require.NoError(t, err)
+			assert.Equal(t, stringtest.LinesLF(
+				"m:",
+				"  ? {p: &x {w: 1}}",
+				"  :",
+				"    p: &x",
+				"      w: 2",
+				"d: *x",
+				"e:",
+				"  w: 1",
+			), string(got))
+
+			// The pointer in the key prevents a comparison of the map.
+			type pointers struct {
+				D *fields `yaml:"d"`
+				E *fields `yaml:"e"`
+			}
+
+			decoded, err := yamltest.FirstDocument(t, string(got)).Decode[pointers](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, pointers{D: second, E: first}, decoded)
+		})
+	}
+}
+
 func TestMarshal_inlineNamedAnchor(t *testing.T) {
 	t.Parallel()
 

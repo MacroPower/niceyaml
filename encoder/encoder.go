@@ -894,10 +894,34 @@ func newDocEncoder(c config) *docEncoder {
 // reads as one, such as the int 1 and the string "1" of a map[any]any. The
 // Source that reads the document decides whether it allows such keys.
 //
-// Encode writes a pointer as an alias only when an anchor before it holds a
-// pointer to the same value. A pointer to the first field of an anchored
-// struct has the address of the struct but points to a value of another
-// type, so Encode writes it in full.
+// Encode writes a later use of a pointer in a struct field with the anchor
+// option, such as `yaml:"a,anchor=x"`, as an alias of the anchor. It does so
+// only for a pointer to the same value. A pointer to the first field of an
+// anchored struct has the address of the struct but points to a value of
+// another type, so Encode writes it in full.
+//
+// Encode also writes a pointer in full, without the anchors of its fields,
+// when the alias reads another value. The alias does so inside and after a
+// later anchor of the same name. It does so too when the anchor of a field
+// tagged `yaml:",inline,anchor"` sits on a mapping that holds other entries
+// than those of the field. In a field tagged `yaml:",inline"`, the pointer
+// in full leaves out each key that another field of the struct has, also
+// when Encode omits that field.
+//
+// Encode writes an alias that might read another value in two cases, and it
+// does not return an error for either:
+//
+//   - A field tagged `yaml:",inline,alias"` encodes each anchored pointer as
+//     a merge of the alias, as in "<<: *x", because a decode reads the field
+//     only from a merge.
+//   - A field tagged `yaml:",inline,anchor"` points to a struct whose type,
+//     or a type nested in it, has a field tagged `yaml:",inline,alias"`. A
+//     later use of the pointer still encodes as an alias when the mapping of
+//     the anchor holds every entry of the field and a merge key. The merge
+//     key counts also when another field wrote it. The alias also reads the
+//     entries of the other fields, so a decode can set a
+//     `yaml:",inline,alias"` field that was nil, or read the key of another
+//     field in place of the same key of the merge.
 //
 // Encode writes the entries of a struct field tagged
 // `yaml:",inline,anchor=x"` beside the other fields of the struct, and it

@@ -51,6 +51,61 @@ type Encoder struct {
 	indentNum      int
 	indentLevel    int
 	indentSequence bool
+
+	// The pointer that encodes as an alias of each anchor name. The map does
+	// not hold a name whose alias reads another value than the last pointer
+	// that anchorRefToName gives the name, except where
+	// [inlineAnchor.keepsAlias] keeps the name. It holds the zero anchorRef
+	// for a name that the mapping of a struct might take.
+	anchorNameToRef map[string]anchorRef
+	// Reports whether the encoder ignores the anchor options of the fields.
+	noAnchors bool
+	// The keys to leave out of the mapping that the encoder writes next, or
+	// nil. The mapping holds the entries of an inline field.
+	replaced *replacedKeys
+}
+
+// replacedKeys holds the keys that replace the entries of an inline field,
+// which are the names of the other fields of the struct. The encoder does
+// not encode a replaced entry, because an anchor in it never reaches the
+// text.
+type replacedKeys struct {
+	fieldMap StructFieldMap
+	// The keys that replace the entries of the struct, or nil when the
+	// struct is not the value of an inline field.
+	outer *replacedKeys
+	// Reports whether the encoder left out an entry.
+	found bool
+	// Reports whether the encoder wrote the pointer of the field in full.
+	isCopy bool
+	// The keys of the mapping that inline fields inside the field copied.
+	copied copiedKeys
+}
+
+// copiedKeys holds the keys of the entries that a pointer in full wrote into
+// the mapping of a struct. Each key maps to the anchor of the inline field
+// that holds the entry, or to nil when the field does not have one.
+type copiedKeys map[ast.MapKeyNode]*inlineAnchor
+
+// replace reports whether r holds key, and it records that the encoder
+// leaves out the entry of the key.
+func (r *replacedKeys) replace(key ast.MapKeyNode) bool {
+	name := key.GetToken().Value
+	for ; r != nil; r = r.outer {
+		if r.fieldMap.isIncludedRenderName(name) {
+			r.found = true
+			return true
+		}
+	}
+	return false
+}
+
+// takeReplaced returns the keys to leave out of the mapping that e starts,
+// and it clears them for the values inside the mapping.
+func (e *Encoder) takeReplaced() *replacedKeys {
+	replaced := e.replaced
+	e.replaced = nil
+	return replaced
 }
 
 // anchorRef identifies the value that an anchor or an alias stands for. A
@@ -87,6 +142,7 @@ func NewEncoder(w io.Writer, opts ...EncodeOption) *Encoder {
 		indentNum:          DefaultIndentSpaces,
 		anchorRefToName:    make(map[anchorRef]string),
 		anchorNameMap:      make(map[string]struct{}),
+		anchorNameToRef:    make(map[string]anchorRef),
 		aliasRefToName:     make(map[anchorRef]string),
 	}
 }
@@ -278,8 +334,20 @@ func (e *Encoder) setFootComment(node ast.Node, filtered ast.Node, comment *ast.
 	return nil
 }
 
+// encodeDocument returns the node of doc, the YAML text of a marshaler. An
+// alias after the text reads an anchor in the text in place of an earlier
+// anchor of the same name.
 func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
-	return ParseDocument(doc)
+	node, err := ParseDocument(doc)
+	if err != nil {
+		return nil, err
+	}
+	if node != nil {
+		for _, anchor := range ast.Filter(ast.AnchorType, node) {
+			delete(e.anchorNameToRef, anchor.(*ast.AnchorNode).Name.String())
+		}
+	}
+	return node, nil
 }
 
 func (e *Encoder) isInvalidValue(v reflect.Value) bool {
@@ -478,6 +546,17 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 		if value := e.encodePtrAnchor(v, column); value != nil {
 			return value, nil
 		}
+		if _, exists := e.getAnchor(newAnchorRef(v)); exists {
+			// An alias of the anchor of v reads another value. The copy of
+			// the value leaves out its anchors, because each of them
+			// changes what a later alias of its name reads.
+			if e.replaced != nil {
+				e.replaced.isCopy = true
+			}
+			ve := *e
+			ve.noAnchors = true
+			return ve.encodeValue(ctx, v.Elem(), column)
+		}
 		return e.encodeValue(ctx, v.Elem(), column)
 	case reflect.Interface:
 		return e.encodeValue(ctx, v.Elem(), column)
@@ -498,6 +577,9 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 	case reflect.Struct:
 		if v.CanInterface() {
 			if mapItem, ok := v.Interface().(MapItem); ok {
+				if e.replaced != nil {
+					return e.encodeMapSlice(ctx, MapSlice{mapItem}, column)
+				}
 				mv, err := e.encodeMapItem(ctx, mapItem, column)
 				if err != nil {
 					return nil, err
@@ -519,17 +601,45 @@ func (e *Encoder) encodeValue(ctx context.Context, v reflect.Value, column int) 
 	}
 }
 
+// encodePtrAnchor returns an alias of the anchor that holds the pointer v,
+// or nil when no anchor holds v or anchorNameToRef does not give the name of
+// that anchor to v.
 func (e *Encoder) encodePtrAnchor(v reflect.Value, column int) ast.Node {
 	ref := newAnchorRef(v)
 	anchorName, exists := e.getAnchor(ref)
-	if !exists {
+	if !exists || e.anchorNameToRef[anchorName] != ref {
 		return nil
 	}
-	aliasName := anchorName
+	return e.encodeAlias(ref, column)
+}
+
+// encodeAlias returns an alias of the last anchor that held ref.
+func (e *Encoder) encodeAlias(ref anchorRef, column int) ast.Node {
+	aliasName := e.anchorRefToName[ref]
 	alias := ast.Alias(token.New("*", "*", e.pos(column)))
 	alias.Value = ast.String(token.New(aliasName, aliasName, e.pos(column)))
 	e.setSmartAlias(aliasName, ref)
 	return alias
+}
+
+// anchoredPointer returns the pointer that encodeValue reaches first in v
+// and that an anchor held. It reports false when v does not lead to such a
+// pointer before a marshaler or a value of another kind.
+func (e *Encoder) anchoredPointer(v reflect.Value) (anchorRef, bool) {
+	for !e.isInvalidValue(v) && !e.canEncodeByMarshaler(v) {
+		switch v.Kind() {
+		case reflect.Ptr:
+			ref := newAnchorRef(v)
+			if _, exists := e.getAnchor(ref); exists {
+				return ref, true
+			}
+		case reflect.Interface:
+		default:
+			return anchorRef{}, false
+		}
+		v = v.Elem()
+	}
+	return anchorRef{}, false
 }
 
 func (e *Encoder) pos(column int) *token.Position {
@@ -656,7 +766,17 @@ func (e *Encoder) encodeArray(ctx context.Context, value reflect.Value) (*ast.Se
 	return sequence, nil
 }
 
+// encodeMapItem encodes the key ahead of the value, in the order of the
+// text, because an anchor in the value takes the name of one in the key.
 func (e *Encoder) encodeMapItem(ctx context.Context, item MapItem, column int) (*ast.MappingValueNode, error) {
+	keyNode, err := e.encodeMapKey(ctx, item.Key, column)
+	if err != nil {
+		return nil, err
+	}
+	return e.encodeMapItemValue(ctx, keyNode, item, column)
+}
+
+func (e *Encoder) encodeMapItemValue(ctx context.Context, keyNode ast.MapKeyNode, item MapItem, column int) (*ast.MappingValueNode, error) {
 	v := reflect.ValueOf(item.Value)
 	value, err := e.encodeValue(ctx, v, column)
 	if err != nil {
@@ -668,10 +788,6 @@ func (e *Encoder) encodeMapItem(ctx context.Context, item MapItem, column int) (
 	if e.isTagAndMapNode(value) {
 		value.AddColumn(e.indentNum)
 	}
-	keyNode, err := e.encodeMapKey(ctx, item.Key, column)
-	if err != nil {
-		return nil, err
-	}
 	return ast.MappingValue(
 		token.New("", "", e.pos(column)),
 		keyNode,
@@ -681,8 +797,16 @@ func (e *Encoder) encodeMapItem(ctx context.Context, item MapItem, column int) (
 
 func (e *Encoder) encodeMapSlice(ctx context.Context, value MapSlice, column int) (*ast.MappingNode, error) {
 	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
+	replaced := e.takeReplaced()
 	for _, item := range value {
-		encoded, err := e.encodeMapItem(ctx, item, column)
+		keyNode, err := e.encodeMapKey(ctx, item.Key, column)
+		if err != nil {
+			return nil, err
+		}
+		if replaced.replace(keyNode) {
+			continue
+		}
+		encoded, err := e.encodeMapItemValue(ctx, keyNode, item, column)
 		if err != nil {
 			return nil, err
 		}
@@ -758,6 +882,7 @@ func (e *Encoder) encodeMapKey(ctx context.Context, key any, column int) (ast.Ma
 
 func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
 	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
+	replaced := e.takeReplaced()
 	type entry struct{ k, v reflect.Value }
 	entries := make([]entry, 0, value.Len())
 	for iter := value.MapRange(); iter.Next(); {
@@ -778,6 +903,15 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 	})
 	for _, ent := range entries {
 		key, v := ent.k.Interface(), ent.v
+		// the text holds the key first, and an anchor in the value takes
+		// the name of one in the key.
+		keyNode, err := e.encodeMapKey(ctx, key, column)
+		if err != nil {
+			return nil, err
+		}
+		if replaced.replace(keyNode) {
+			continue
+		}
 		encoded, err := e.encodeValue(ctx, v, column)
 		if err != nil {
 			return nil, err
@@ -800,10 +934,6 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 			encoded = anchorNode
 		}
 
-		keyNode, err := e.encodeMapKey(ctx, key, column)
-		if err != nil {
-			return nil, err
-		}
 		node.Values = append(node.Values, ast.MappingValue(
 			nil,
 			keyNode,
@@ -966,15 +1096,19 @@ func (e *Encoder) encodeAnchor(anchorName string, value ast.Node, fieldValue ref
 	if err != nil {
 		return nil, err
 	}
+	delete(e.anchorNameToRef, anchorName)
 	if fieldValue.Kind() == reflect.Ptr {
 		e.setAnchor(newAnchorRef(fieldValue), anchorName)
 	}
 	return anchorNode, nil
 }
 
-// inlineAnchor is the anchor that the anchor option of an inline field
-// names. The entries of the field sit in the mapping of the struct, so the
-// anchor sits on that mapping.
+// autoInlineAnchorName is the name of the anchor that the anchor option of an
+// inline field puts on the mapping of the struct when it does not name one.
+const autoInlineAnchorName = "anchor"
+
+// inlineAnchor is the anchor that the anchor option of an inline field puts
+// on the mapping of the struct, which holds the entries of the field.
 type inlineAnchor struct {
 	name string
 	// The value of the inline field.
@@ -985,11 +1119,72 @@ type inlineAnchor struct {
 	replaced bool
 }
 
+// holdsOnlyField reports whether node, the mapping that holds the anchor,
+// holds every entry of the field and no other entry. An alias after the
+// mapping then reads the value of the field.
+func (a *inlineAnchor) holdsOnlyField(node *ast.MappingNode) bool {
+	return !a.replaced && a.written == len(node.Values)
+}
+
+// keepsAlias reports whether a later use of the pointer of the field encodes
+// as an alias although node, the mapping that holds the anchor, holds
+// entries of other fields. It does so when the type of the field can hold an
+// inline alias field and node holds a merge key at any depth. A pointer in
+// full leaves out its anchors, so its merge key might read a later anchor of
+// the same name. An alias reads the merge key in node, and a struct ignores
+// the entries that it does not have a field for. A map reads each such entry
+// as its own, so its pointer does not keep the alias.
+//
+// The check does not tell which field wrote the merge key, and it runs before
+// the encoder knows whether a later anchor takes the name. So the alias can
+// read another value where the pointer in full reads back equal. The alias
+// sets a nil inline alias field when only a sibling field wrote the merge
+// key. It also reads the key of a sibling field in place of the same key of
+// the merge.
+func (a *inlineAnchor) keepsAlias(node *ast.MappingNode) bool {
+	t := a.value.Type()
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	return !a.replaced && t.Kind() == reflect.Struct &&
+		holdsInlineAlias(t, make(map[reflect.Type]struct{})) &&
+		len(ast.Filter(ast.MergeKeyType, node)) > 0
+}
+
+// holdsInlineAlias reports whether a value of type t can hold a struct with
+// an inline alias field. The seen map holds the types that the search has
+// reached.
+func holdsInlineAlias(t reflect.Type, seen map[reflect.Type]struct{}) bool {
+	if _, exists := seen[t]; exists {
+		return false
+	}
+	seen[t] = struct{}{}
+	switch t.Kind() {
+	case reflect.Ptr, reflect.Slice, reflect.Array, reflect.Map:
+		return holdsInlineAlias(t.Elem(), seen)
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			field := t.Field(i)
+			if isIgnoredStructField(field) {
+				continue
+			}
+			if sf := structField(field); sf.IsInline && sf.IsAutoAlias || holdsInlineAlias(field.Type, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // forgetInlineAnchorNames forgets each pointer whose anchor has the name of
 // an anchor that an inline field of value puts on the mapping of the struct.
 // A decode reads an alias of that name inside the mapping as null, and it
 // reads one after the mapping as the mapping. So the encoder writes a later
-// use of such a pointer in full.
+// use of such a pointer in full. An inline alias field still writes a
+// pointer whose anchor has the name of an unnamed anchor as an alias.
+//
+// It also clears the unnamed anchor of an inline field whose pointer an
+// anchor holds already, because such a field writes an alias or a copy.
 func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFieldMap) {
 	structType := value.Type()
 	for i := 0; i < value.NumField(); i++ {
@@ -998,15 +1193,29 @@ func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFi
 			continue
 		}
 		sf := fieldMap[field.Name]
-		if !sf.IsInline || sf.AnchorName == "" {
-			continue
-		}
 		fieldValue := value.FieldByName(field.Name)
 		if e.isOmittedField(sf, fieldValue) {
 			// the field does not write its anchor.
 			continue
 		}
-		e.forgetAnchorName(sf.AnchorName)
+		if !sf.IsInline || sf.AnchorName == "" && !sf.IsAutoAnchor {
+			continue
+		}
+		if sf.AnchorName != "" {
+			e.forgetAnchorName(sf.AnchorName)
+			continue
+		}
+		if _, exists := e.anchoredPointer(fieldValue); exists {
+			// an earlier field can still make the encoder forget the
+			// pointer, and the field then writes a copy.
+			sf.IsAutoAnchor = false
+			continue
+		}
+		if _, exists := e.anchorNameToRef[autoInlineAnchorName]; exists {
+			// encodeStruct gives the name its pointer back when an earlier
+			// field anchors the pointer of this field.
+			e.anchorNameToRef[autoInlineAnchorName] = anchorRef{}
+		}
 	}
 }
 
@@ -1034,7 +1243,7 @@ func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode
 		return nil, err
 	}
 	e.forgetAnchorName(anchorName)
-	if anchor.replaced || anchor.written != len(node.Values) || anchor.value.Kind() != reflect.Ptr {
+	if anchor.value.Kind() != reflect.Ptr || !anchor.holdsOnlyField(node) {
 		return anchorNode, nil
 	}
 	for _, inner := range ast.Filter(ast.AnchorType, node) {
@@ -1061,6 +1270,47 @@ func (e *Encoder) isOmittedField(sf *StructField, v reflect.Value) bool {
 	return sf.IsOmitEmpty && e.isOmittedByOmitEmptyTag(v)
 }
 
+// dropCopiedEntries removes from node each entry of copied whose key another
+// entry repeats. The entries of copied stand in for a merge of an alias, and
+// a key of the mapping overrides a merged one. It keeps each merge key,
+// because the other merge key holds other entries.
+func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) {
+	if len(copied) == 0 {
+		return
+	}
+	own := make(map[string]struct{})
+	for _, entry := range node.Values {
+		if _, exists := copied[entry.Key]; !exists {
+			own[keyText(entry.Key)] = struct{}{}
+		}
+	}
+	values := make([]*ast.MappingValueNode, 0, len(node.Values))
+	for _, entry := range node.Values {
+		anchor, isCopied := copied[entry.Key]
+		_, isOwn := own[keyText(entry.Key)]
+		if isCopied && isOwn && !entry.Key.IsMergeKey() {
+			if anchor != nil {
+				anchor.replaced = true
+			}
+			continue
+		}
+		values = append(values, entry)
+	}
+	node.Values = values
+}
+
+// keyText returns the text that tells key from the other keys of its
+// mapping. The first token of a key that is not a plain scalar holds only
+// an indicator, such as the "*" of an alias.
+func keyText(key ast.MapKeyNode) string {
+	switch key.(type) {
+	case *ast.AliasNode, *ast.AnchorNode, *ast.MappingKeyNode, *ast.TagNode:
+		return key.String()
+	default:
+		return key.GetToken().Value
+	}
+}
+
 func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
 	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
 	structType := value.Type()
@@ -1068,10 +1318,16 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 	if err != nil {
 		return nil, err
 	}
+	if e.noAnchors {
+		for _, sf := range fieldMap {
+			sf.AnchorName, sf.IsAutoAnchor = "", false
+		}
+	}
+	replaced := e.takeReplaced()
+	autoInlineRef := e.anchorNameToRef[autoInlineAnchorName]
 	e.forgetInlineAnchorNames(value, fieldMap)
-	hasInlineAnchorField := false
-	var inlineAnchorValue reflect.Value
-	var namedAnchor *inlineAnchor
+	var autoAnchor, namedAnchor *inlineAnchor
+	copied := make(copiedKeys)
 	for i := 0; i < value.NumField(); i++ {
 		field := structType.Field(i)
 		if isIgnoredStructField(field) {
@@ -1082,20 +1338,47 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		if e.isOmittedField(sf, fieldValue) {
 			continue
 		}
+		var key ast.MapKeyNode = e.encodeString(sf.RenderName, column)
+		if !sf.IsInline && replaced.replace(key) {
+			continue
+		}
 		ve := e
 		if !e.isFlowStyle && sf.IsFlow {
 			ve = &Encoder{}
 			*ve = *e
 			ve.isFlowStyle = true
 		}
-		encoded, err := ve.encodeValue(ctx, fieldValue, column)
-		if err != nil {
-			return nil, err
+		var fieldReplaced *replacedKeys
+		if sf.IsInline {
+			fieldReplaced = &replacedKeys{fieldMap: fieldMap, outer: replaced}
+			inline := *ve
+			inline.replaced = fieldReplaced
+			ve = &inline
+		}
+		ref, anchored := e.anchoredPointer(fieldValue)
+		switch {
+		case anchored:
+			// the field writes an alias or a copy without an anchor.
+			sf.AnchorName, sf.IsAutoAnchor = "", false
+		case sf.IsInline:
+		case sf.AnchorName != "":
+			delete(e.anchorNameToRef, sf.AnchorName)
+		case sf.IsAutoAnchor:
+			delete(e.anchorNameToRef, sf.RenderName)
+		}
+		var encoded ast.Node
+		if anchored && sf.IsInline && sf.IsAutoAlias {
+			// a decode reads the field only from a merge of an alias.
+			encoded = ve.encodeAlias(ref, column)
+		} else {
+			encoded, err = ve.encodeValue(ctx, fieldValue, column)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if e.isMapNode(encoded) {
 			encoded.AddColumn(e.indentNum)
 		}
-		var key ast.MapKeyNode = e.encodeString(sf.RenderName, column)
 		switch {
 		case encoded.Type() == ast.AliasType:
 			if aliasName := sf.AliasName; aliasName != "" {
@@ -1119,18 +1402,17 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 			}
 			encoded = anchorNode
 		case sf.IsInline:
-			isAutoAnchor := sf.IsAutoAnchor && sf.AnchorName == ""
-			if !hasInlineAnchorField {
-				hasInlineAnchorField = isAutoAnchor
-			}
-			if isAutoAnchor {
-				inlineAnchorValue = fieldValue
-			}
 			prevAnchor := namedAnchor
-			if sf.AnchorName != "" {
-				namedAnchor = &inlineAnchor{name: sf.AnchorName, value: fieldValue}
+			var fieldAnchor *inlineAnchor
+			switch {
+			case sf.AnchorName != "":
+				fieldAnchor = &inlineAnchor{name: sf.AnchorName, value: fieldValue}
+				namedAnchor = fieldAnchor
+			case sf.IsAutoAnchor:
+				fieldAnchor = &inlineAnchor{name: autoInlineAnchorName, value: fieldValue}
+				autoAnchor = fieldAnchor
 			}
-			if namedAnchor != nil && (hasInlineAnchorField || prevAnchor != nil && prevAnchor.name != namedAnchor.name) {
+			if namedAnchor != nil && (autoAnchor != nil || prevAnchor != nil && prevAnchor.name != namedAnchor.name) {
 				return nil, fmt.Errorf("inline fields put the anchor %q and another anchor on one mapping", namedAnchor.name)
 			}
 			if anchor, ok := encoded.(*ast.AnchorNode); ok {
@@ -1148,20 +1430,22 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 			for mapIter.Next() {
 				mapKey := mapIter.Key()
 				mapValue := mapIter.Value()
-				keyName := mapKey.GetToken().Value
-				if fieldMap.isIncludedRenderName(keyName) {
+				if fieldReplaced.replace(mapKey) {
 					// if declared the same key name, skip encoding this field
-					if sf.AnchorName != "" {
-						namedAnchor.replaced = true
-					}
 					continue
 				}
 				mapKey.AddColumn(-e.indentNum)
 				mapValue.AddColumn(-e.indentNum)
 				node.Values = append(node.Values, ast.MappingValue(nil, mapKey, mapValue))
-				if sf.AnchorName != "" {
-					namedAnchor.written++
+				if _, isCopied := fieldReplaced.copied[mapKey]; isCopied || fieldReplaced.isCopy {
+					copied[mapKey] = fieldAnchor
 				}
+				if fieldAnchor != nil {
+					fieldAnchor.written++
+				}
+			}
+			if fieldAnchor != nil {
+				fieldAnchor.replaced = fieldReplaced.found
 			}
 			continue
 		case sf.IsAutoAnchor:
@@ -1173,12 +1457,21 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		}
 		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
 	}
+	dropCopiedEntries(node, copied)
+	if replaced != nil {
+		replaced.copied = copied
+	}
+	if ref, exists := e.anchorNameToRef[autoInlineAnchorName]; exists && ref == (anchorRef{}) && autoAnchor == nil {
+		// the mapping has no unnamed anchor, and no value in it took the
+		// name.
+		e.anchorNameToRef[autoInlineAnchorName] = autoInlineRef
+	}
 	if namedAnchor != nil {
 		return e.encodeInlineAnchor(namedAnchor, node, column)
 	}
-	if hasInlineAnchorField {
+	if autoAnchor != nil {
 		node.AddColumn(e.indentNum)
-		anchorName := "anchor"
+		anchorName := autoAnchor.name
 		anchorNode := ast.Anchor(token.New("&", "&", e.pos(column)))
 		anchorNode.Name = ast.String(token.New(anchorName, anchorName, e.pos(column)))
 		anchorNode.Value = node
@@ -1190,8 +1483,13 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				anchorName = snode.Value
 			}
 		}
-		if inlineAnchorValue.Kind() == reflect.Ptr {
-			e.setAnchor(newAnchorRef(inlineAnchorValue), anchorName)
+		delete(e.anchorNameToRef, anchorName)
+		if autoAnchor.value.Kind() == reflect.Ptr {
+			e.setAnchor(newAnchorRef(autoAnchor.value), anchorName)
+			if !autoAnchor.holdsOnlyField(node) && !autoAnchor.keepsAlias(node) {
+				// an alias might read another value than the field.
+				delete(e.anchorNameToRef, anchorName)
+			}
 		}
 		return anchorNode, nil
 	}
@@ -1222,6 +1520,7 @@ func (e *Encoder) clearSmartAnchorRef() {
 	}
 	e.anchorRefToName = make(map[anchorRef]string)
 	e.anchorNameMap = make(map[string]struct{})
+	e.anchorNameToRef = make(map[string]anchorRef)
 }
 
 func (e *Encoder) setSmartAnchor(ref anchorRef, name string) {
@@ -1240,6 +1539,7 @@ func (e *Encoder) setAnchor(ref anchorRef, name string) {
 	}
 	e.anchorRefToName[ref] = name
 	e.anchorNameMap[name] = struct{}{}
+	e.anchorNameToRef[name] = ref
 }
 
 func (e *Encoder) generateAnchorName(base string) string {

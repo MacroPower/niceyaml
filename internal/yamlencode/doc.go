@@ -35,8 +35,38 @@
 // marshaler creates never encodes as an alias of a value that the garbage
 // collector freed at the same address. The diffs also make the encoder
 // refuse a value that needs two anchors, such as a marshaler's "&a 1" in a
-// field with the anchor option. The tests of this package hold a case for
-// each difference from go-yaml's encoder.
+// field with the anchor option.
+//
+// The diffs make the encoder write a pointer that an anchor holds in full
+// when an alias of the anchor reads another value. The alias does so inside
+// and after a later anchor of the same name. It does so too when an unnamed
+// inline anchor, `yaml:",inline,anchor"`, sits on a mapping that holds other
+// entries than those of the field. The pointer in full leaves out the
+// anchors of its fields. A pointer in full in an inline field stands in for
+// a merge. So it leaves out each key that another field of the struct has,
+// also when the encoder omits that field.
+//
+// A field tagged `yaml:",inline,alias"` still writes such a pointer as an
+// alias, because a decode reads the field only from a merge key. That merge
+// key might read a later anchor of the name in a pointer in full. So the
+// encoder still writes an alias of an unnamed inline anchor beside other
+// entries when two conditions hold. The type of the struct that the field
+// points to, or a type nested in it, has an inline alias field, and the
+// mapping of the anchor holds every entry of the field and a merge key. The
+// encoder does not check which field wrote the merge key, or whether a later
+// anchor takes the name. The alias can therefore read another value where
+// the pointer in full reads back equal. A decode then sets an inline alias
+// field that was nil, or it reads the key of a sibling field in place of the
+// same key of the merge.
+//
+// The diffs make the encoder skip each entry of an inline field whose key
+// another field of the struct replaces. Go-yaml's encoder encodes the entry
+// before it drops it, so a later pointer can encode as an alias of an anchor
+// that the text does not hold. The diffs also make the encoder encode the
+// key of a map entry before the value, in the order of the text.
+//
+// The tests of this package hold a case for each difference from go-yaml's
+// encoder.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal,

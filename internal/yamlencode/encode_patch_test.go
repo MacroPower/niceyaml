@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	up "github.com/goccy/go-yaml"
 
+	"go.jacobcolvin.com/niceyaml"
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
 
@@ -912,6 +914,1182 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
+// mergeText is a marshaler whose YAML holds a merge key.
+type mergeText struct{}
+
+func (mergeText) MarshalYAML() ([]byte, error) {
+	return []byte("<<: {q: 5}\nr: 1"), nil
+}
+
+// nestedText is a marshaler whose YAML holds an anchor inside a mapping.
+type nestedText struct{}
+
+func (nestedText) MarshalYAML() ([]byte, error) {
+	return []byte("k: &x 1"), nil
+}
+
+func (*nestedText) UnmarshalYAML([]byte) error {
+	return nil
+}
+
+// ptrMarshaler returns a pointer for the encoder to encode.
+type ptrMarshaler struct {
+	p any
+}
+
+func (m ptrMarshaler) MarshalYAML() (any, error) {
+	return m.p, nil
+}
+
+// TestEncoderAnchoredPointer checks that the copy writes a pointer that
+// an anchor holds in full, without the anchors of its fields, when an alias
+// of the anchor reads another value. It keeps the alias of an unnamed inline
+// anchor beside other entries when the field can hold an inline alias field
+// and the mapping holds a merge key. Go-yaml's encoder writes an alias each
+// time.
+func TestEncoderAnchoredPointer(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type inner struct {
+		P *fields `yaml:"p"`
+		W int     `yaml:"w"`
+	}
+
+	type list struct {
+		A *fields `yaml:"a,anchor"`
+		B *fields `yaml:"b,omitempty"`
+	}
+
+	type auto struct {
+		B *fields `yaml:"b,omitempty"`
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type sibling struct {
+		V *fields `yaml:",inline,anchor"`
+		S int     `yaml:"s"`
+	}
+
+	type inlineMap struct {
+		V *map[string]int `yaml:",inline,anchor"`
+	}
+
+	type replaced struct {
+		V *fields `yaml:",inline,anchor"`
+		W int     `yaml:"w"`
+	}
+
+	type inline struct {
+		V *fields `yaml:",inline"`
+	}
+
+	type nested struct {
+		C *fields `yaml:"c,anchor=x"`
+		W int     `yaml:"w"`
+	}
+
+	type inlineNested struct {
+		V *nested `yaml:",inline"`
+	}
+
+	type aliasNested struct {
+		V *nested `yaml:",inline,alias"`
+	}
+
+	type other struct {
+		C *fields `yaml:"c,anchor=y"`
+		W int     `yaml:"w"`
+	}
+
+	type inlineOther struct {
+		V *other `yaml:",inline"`
+	}
+
+	type aliasOther struct {
+		V *other `yaml:",inline,alias"`
+	}
+
+	type autoFields struct {
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type namedX struct {
+		V *fields `yaml:",inline,anchor=x"`
+	}
+
+	type namedAnchor struct {
+		V *fields `yaml:",inline,anchor=anchor"`
+	}
+
+	type afterX struct {
+		B namedX  `yaml:"b"`
+		C *fields `yaml:"c"`
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type afterAnchor struct {
+		B *fields     `yaml:"b"`
+		C namedAnchor `yaml:"c"`
+		V *fields     `yaml:",inline,anchor"`
+	}
+
+	type pointer struct {
+		P *fields `yaml:"p"`
+	}
+
+	type unnamed struct {
+		A *fields `yaml:"a,anchor"`
+	}
+
+	type unnamedPointer struct {
+		A *pointer `yaml:"a,anchor"`
+	}
+
+	type nestedAnchor struct {
+		C *fields `yaml:"c,anchor=anchor"`
+	}
+
+	type anchorX struct {
+		Q *fields `yaml:"q,anchor=x"`
+	}
+
+	type holder struct {
+		A auto `yaml:"a"`
+	}
+
+	type inlineHolder struct {
+		V *holder `yaml:",inline,anchor"`
+	}
+
+	type anchored struct {
+		K fields `yaml:"k,anchor=y"`
+	}
+
+	type omitted struct {
+		V *inner `yaml:",inline,anchor"`
+		W int    `yaml:"w,omitempty"`
+	}
+
+	type pair struct {
+		W int `yaml:"w"`
+		Z int `yaml:"z"`
+	}
+
+	type pairFirst struct {
+		U *pair   `yaml:",inline"`
+		V *fields `yaml:",inline"`
+	}
+
+	type pairLast struct {
+		V *fields `yaml:",inline"`
+		U *pair   `yaml:",inline"`
+	}
+
+	type pairAuto struct {
+		U *pair   `yaml:",inline"`
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type fieldAuto struct {
+		B *fields `yaml:"b"`
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type anchorAuto struct {
+		B *fields `yaml:"b,anchor=x"`
+		V *fields `yaml:",inline,anchor"`
+	}
+
+	type nestedAuto struct {
+		B *fields    `yaml:"b,anchor=x"`
+		C autoFields `yaml:"c"`
+		V *fields    `yaml:",inline,anchor"`
+	}
+
+	type inlineBeside struct {
+		P *fields `yaml:",inline"`
+		Q int     `yaml:"q"`
+	}
+
+	type nestedFirst struct {
+		M *inlineBeside `yaml:",inline"`
+		U *pair         `yaml:",inline"`
+	}
+
+	type nestedLast struct {
+		U *pair  `yaml:",inline"`
+		M inline `yaml:",inline"`
+	}
+
+	type nestedAnchorAuto struct {
+		V *inline `yaml:",inline,anchor"`
+		U *fields `yaml:",inline"`
+	}
+
+	type nestedAnchorNamed struct {
+		V *inline `yaml:",inline,anchor=x"`
+		U *fields `yaml:",inline"`
+	}
+
+	type holdsAlias struct {
+		A *fields `yaml:"a,anchor=y"`
+		B *fields `yaml:",inline,alias"`
+	}
+
+	type autoAlias struct {
+		V *holdsAlias `yaml:",inline,anchor"`
+		S int         `yaml:"s"`
+	}
+
+	type inlineAlias struct {
+		V *holdsAlias `yaml:",inline"`
+	}
+
+	type aliasMap map[string]*holdsAlias
+
+	type autoAliasMap struct {
+		V *aliasMap   `yaml:",inline,anchor"`
+		S *holdsAlias `yaml:"s"`
+	}
+
+	p, q, s := &fields{W: 1}, &fields{W: 2}, &fields{W: 3}
+	il := &inline{V: p}
+	ha, noAlias := &holdsAlias{A: p, B: p}, &holdsAlias{A: p}
+	m := &map[string]int{"a": 1}
+	g := &pair{W: 1, Z: 3}
+	i := &inner{P: p, W: 5}
+	n := &nested{C: p, W: 5}
+	h := &holder{A: auto{V: p}}
+	k := &anchored{K: fields{W: 3}}
+	o := &other{C: p, W: 5}
+
+	tcs := map[string]struct {
+		value  any
+		want   string
+		wantUp string
+	}{
+		"after a later anchor of the name": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B *fields `yaml:"b,anchor=x"`
+				C *fields `yaml:"c"`
+				D *fields `yaml:"d"`
+			}{A: p, B: q, C: p, D: q},
+			want:   "a: &x\n  w: 1\nb: &x\n  w: 2\nc:\n  w: 1\nd: *x\n",
+			wantUp: "a: &x\n  w: 1\nb: &x\n  w: 2\nc: *x\nd: *x\n",
+		},
+		"inside a later anchor of the name": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B *inner  `yaml:"b,anchor=x"`
+			}{A: p, B: &inner{P: p, W: 5}},
+			want:   "a: &x\n  w: 1\nb: &x\n  p:\n    w: 1\n  w: 5\n",
+			wantUp: "a: &x\n  w: 1\nb: &x\n  p: *x\n  w: 5\n",
+		},
+		"after a later anchor on a value that is not a pointer": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B int     `yaml:"b,anchor=x"`
+				C *fields `yaml:"c"`
+			}{A: p, B: 2, C: p},
+			want:   "a: &x\n  w: 1\nb: &x 2\nc:\n  w: 1\n",
+			wantUp: "a: &x\n  w: 1\nb: &x 2\nc: *x\n",
+		},
+		"after a later anchor on a null": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B *fields `yaml:"b,anchor=x"`
+				D *fields `yaml:"d"`
+			}{A: p, D: p},
+			want:   "a: &x\n  w: 1\nb: &x null\nd:\n  w: 1\n",
+			wantUp: "a: &x\n  w: 1\nb: &x null\nd: *x\n",
+		},
+		"unnamed anchors of the items of a slice": {
+			value:  []list{{A: p}, {A: q, B: p}, {A: p, B: q}},
+			want:   "- a: &a\n    w: 1\n- a: &a\n    w: 2\n  b:\n    w: 1\n- a:\n    w: 1\n  b: *a\n",
+			wantUp: "- a: &a\n    w: 1\n- a: &a\n    w: 2\n  b: *a\n- a: *a\n  b: *a\n",
+		},
+		// The second field writes an alias, so the name keeps its anchor.
+		"in two fields with one anchor name": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B *fields `yaml:"b,anchor=x"`
+				C *fields `yaml:"c"`
+			}{A: p, B: p, C: p},
+			want:   "a: &x\n  w: 1\nb: *x\nc: *x\n",
+			wantUp: "a: &x\n  w: 1\nb: *x\nc: *x\n",
+		},
+		// An anchor in the copy of k might hide an anchor that a later alias
+		// reads, so the copy has none.
+		"with an anchor inside the value": {
+			value: struct {
+				A *anchored `yaml:"a,anchor=x"`
+				B *fields   `yaml:"b,anchor=x"`
+				C *fields   `yaml:"c,anchor=y"`
+				D *anchored `yaml:"d,anchor=z"`
+				E *fields   `yaml:"e"`
+			}{A: k, B: p, C: q, D: k, E: q},
+			want: "a: &x\n  k: &y\n    w: 3\nb: &x\n  w: 1\nc: &y\n  w: 2\n" +
+				"d:\n  k:\n    w: 3\ne: *y\n",
+			wantUp: "a: &x\n  k: &y\n    w: 3\nb: &x\n  w: 1\nc: &y\n  w: 2\n" +
+				"d: *x\ne: *y\n",
+		},
+		"in an inline field after a later anchor of the name": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B *fields `yaml:"b,anchor=x"`
+				C inline  `yaml:"c"`
+			}{A: p, B: q, C: inline{V: p}},
+			want:   "a: &x\n  w: 1\nb: &x\n  w: 2\nc:\n  w: 1\n",
+			wantUp: "a: &x\n  w: 1\nb: &x\n  w: 2\nc:\n  <<: *x\n",
+		},
+		"in an inline field after an anchor that holds its name": {
+			value: struct {
+				A *nested      `yaml:"a,anchor=x"`
+				B inlineNested `yaml:"b"`
+				C *nested      `yaml:"c"`
+			}{A: n, B: inlineNested{V: n}, C: n},
+			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\n",
+			wantUp: "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\n",
+		},
+		"after an inline alias field merges an anchor that holds its name": {
+			value: struct {
+				A *nested     `yaml:"a,anchor=x"`
+				B aliasNested `yaml:"b"`
+				C *nested     `yaml:"c"`
+				D *fields     `yaml:"d"`
+			}{A: n, B: aliasNested{V: n}, C: n, D: p},
+			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\nd:\n  w: 1\n",
+			wantUp: "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\nd: *x\n",
+		},
+		"after an inline field merges an earlier anchor of the name": {
+			value: struct {
+				A *other      `yaml:"a,anchor=x"`
+				B *fields     `yaml:"b,anchor=y"`
+				C inlineOther `yaml:"c"`
+				D *fields     `yaml:"d"`
+			}{A: o, B: q, C: inlineOther{V: o}, D: q},
+			want: "a: &x\n  c: &y\n    w: 1\n  w: 5\nb: &y\n  w: 2\n" +
+				"c:\n  <<: *x\nd: *y\n",
+			wantUp: "a: &x\n  c: &y\n    w: 1\n  w: 5\nb: &y\n  w: 2\n" +
+				"c:\n  <<: *x\nd: *y\n",
+		},
+		"after an inline alias field merges an earlier anchor of the name": {
+			value: struct {
+				A *other     `yaml:"a,anchor=x"`
+				B *fields    `yaml:"b,anchor=y"`
+				C aliasOther `yaml:"c"`
+				D *fields    `yaml:"d"`
+			}{A: o, B: q, C: aliasOther{V: o}, D: q},
+			want: "a: &x\n  c: &y\n    w: 1\n  w: 5\nb: &y\n  w: 2\n" +
+				"c:\n  <<: *x\nd: *y\n",
+			wantUp: "a: &x\n  c: &y\n    w: 1\n  w: 5\nb: &y\n  w: 2\n" +
+				"c:\n  <<: *x\nd: *y\n",
+		},
+		// The anchor of b, on a struct that is not a pointer, takes the name
+		// x from the anchor of a.
+		"in an inline field after a later anchor on a struct": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B other   `yaml:"b,anchor=x"`
+				C inline  `yaml:"c"`
+				D *fields `yaml:"d"`
+			}{A: q, B: other{C: p, W: 5}, C: inline{V: q}, D: p},
+			want: "a: &x\n  w: 2\nb: &x\n  c: &y\n    w: 1\n  w: 5\n" +
+				"c:\n  w: 2\nd: *y\n",
+			wantUp: "a: &x\n  w: 2\nb: &x\n  c: &y\n    w: 1\n  w: 5\n" +
+				"c:\n  <<: *x\nd: *y\n",
+		},
+		"after a marshaler's YAML with an anchor of the name": {
+			value: struct {
+				A *fields    `yaml:"a,anchor=x"`
+				B nestedText `yaml:"b"`
+				C *fields    `yaml:"c"`
+			}{A: p, C: p},
+			want:   "a: &x\n  w: 1\nb:\n  k: &x 1\nc:\n  w: 1\n",
+			wantUp: "a: &x\n  w: 1\nb:\n  k: &x 1\nc: *x\n",
+		},
+		"inside an unnamed anchor of the name of its field": {
+			value: struct {
+				F unnamed        `yaml:"f"`
+				G unnamedPointer `yaml:"g"`
+			}{F: unnamed{A: p}, G: unnamedPointer{A: &pointer{P: p}}},
+			want:   "f:\n  a: &a\n    w: 1\ng:\n  a: &a\n    p:\n      w: 1\n",
+			wantUp: "f:\n  a: &a\n    w: 1\ng:\n  a: &a\n    p: *a\n",
+		},
+		"after a struct with the anchor of a pointer inside it": {
+			value: struct {
+				B anchorX `yaml:"b,anchor=x"`
+				K *fields `yaml:"k"`
+			}{B: anchorX{Q: q}, K: q},
+			want:   "b: &x\n  q: &x\n    w: 2\nk:\n  w: 2\n",
+			wantUp: "b: &x\n  q: &x\n    w: 2\nk: *x\n",
+		},
+		"unnamed inline anchor": {
+			value: struct {
+				A inlineMap       `yaml:"a"`
+				B *map[string]int `yaml:"b"`
+			}{A: inlineMap{V: m}, B: m},
+			want:   "a: &anchor\n  a: 1\nb: *anchor\n",
+			wantUp: "a: &anchor\n  a: 1\nb: *anchor\n",
+		},
+		"inside a later unnamed inline anchor": {
+			value:  []auto{{V: p}, {B: p, V: q}},
+			want:   "- &anchor\n    w: 1\n- &anchor\n    b:\n      w: 1\n    w: 2\n",
+			wantUp: "- &anchor\n    w: 1\n- &anchor\n    b: *anchor\n    w: 2\n",
+		},
+		"after a later unnamed inline anchor": {
+			value:  []auto{{V: p}, {V: q}, {V: p}},
+			want:   "- &anchor\n    w: 1\n- &anchor\n    w: 2\n- w: 1\n",
+			wantUp: "- &anchor\n    w: 1\n- &anchor\n    w: 2\n- <<: *anchor\n",
+		},
+		"in a later unnamed inline anchor": {
+			value:  []autoFields{{V: p}, {V: p}},
+			want:   "- &anchor\n    w: 1\n- <<: *anchor\n",
+			wantUp: "- &anchor\n    w: 1\n- <<: *anchor\n",
+		},
+		// The anchor of a holds an anchor of its name, but the anchor of b
+		// does not.
+		"in an inline field after an unnamed inline anchor takes the name": {
+			value: struct {
+				A *nestedAnchor `yaml:"a,anchor=anchor"`
+				B autoFields    `yaml:"b"`
+				C inline        `yaml:"c"`
+			}{A: &nestedAnchor{C: p}, B: autoFields{V: q}, C: inline{V: q}},
+			want:   "a: &anchor\n  c: &anchor\n    w: 1\nb: &anchor\n  w: 2\nc:\n  <<: *anchor\n",
+			wantUp: "a: &anchor\n  c: &anchor\n    w: 1\nb: &anchor\n  w: 2\nc:\n  <<: *anchor\n",
+		},
+		// An anchor holds p when the struct s starts, so the mapping of s has
+		// no anchor, although the field b takes the name of that anchor.
+		"inside an unnamed inline anchor after a named one": {
+			value: struct {
+				R autoFields `yaml:"r"`
+				P *fields    `yaml:"p,anchor=x"`
+				S afterX     `yaml:"s"`
+				E *fields    `yaml:"e"`
+			}{R: autoFields{V: s}, P: p, S: afterX{B: namedX{V: q}, C: s, V: p}, E: s},
+			want: "r: &anchor\n  w: 3\np: &x\n  w: 1\ns:\n  b: &x\n    w: 2\n" +
+				"  c: *anchor\n  w: 1\ne: *anchor\n",
+			wantUp: "r: &anchor\n  w: 3\np: &x\n  w: 1\ns:\n  b:\n    v: &x\n      w: 2\n" +
+				"  c: *anchor\n  <<: *x\ne: *anchor\n",
+		},
+		"inside an unnamed inline anchor before a named one": {
+			value: struct {
+				R autoFields  `yaml:"r"`
+				S afterAnchor `yaml:"s"`
+			}{R: autoFields{V: s}, S: afterAnchor{B: s, C: namedAnchor{V: q}, V: s}},
+			want:   "r: &anchor\n  w: 3\ns:\n  b: *anchor\n  c: &anchor\n    w: 2\n  w: 3\n",
+			wantUp: "r: &anchor\n  w: 3\ns:\n  b: *anchor\n  c:\n    v: &anchor\n      w: 2\n  <<: *anchor\n",
+		},
+		// The entries of p stand in for a merge, which the w of the other
+		// inline field overrides.
+		"in an inline field after one with its key": {
+			value: struct {
+				A sibling   `yaml:"a"`
+				B pairFirst `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: pairFirst{U: g, V: p}},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n  z: 3\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n  z: 3\n  <<: *anchor\n",
+		},
+		"in an inline field before one with its key": {
+			value: struct {
+				A sibling  `yaml:"a"`
+				B pairLast `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: pairLast{V: p, U: g}},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n  z: 3\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb:\n  <<: *anchor\n  w: 1\n  z: 3\n",
+		},
+		// The copy of p sits inside another inline field.
+		"in a nested inline field before one with its key": {
+			value: struct {
+				A sibling     `yaml:"a"`
+				B nestedFirst `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: nestedFirst{M: &inlineBeside{P: p, Q: 4}, U: g}},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb:\n  q: 4\n  w: 1\n  z: 3\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb:\n  <<: *anchor\n  q: 4\n  w: 1\n  z: 3\n",
+		},
+		"in a nested inline field after one with its key": {
+			value: struct {
+				A sibling    `yaml:"a"`
+				B nestedLast `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: nestedLast{U: g, M: inline{V: p}}},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n  z: 3\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n  z: 3\n  <<: *anchor\n",
+		},
+		// The w of the other inline field replaces the copy of p, so an alias
+		// of the anchor might read another value than the field.
+		"after an unnamed inline anchor that lost a copied entry": {
+			value: struct {
+				A sibling          `yaml:"a"`
+				B nestedAnchorAuto `yaml:"b"`
+				C *inline          `yaml:"c"`
+			}{A: sibling{V: p, S: 2}, B: nestedAnchorAuto{V: il, U: &fields{W: 1}}, C: il},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb: &anchor\n  w: 1\nc:\n  w: 1\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb: &anchor\n  <<: *anchor\n  w: 1\nc: *anchor\n",
+		},
+		"after a named inline anchor that lost a copied entry": {
+			value: struct {
+				A sibling           `yaml:"a"`
+				B nestedAnchorNamed `yaml:"b"`
+				C *inline           `yaml:"c"`
+			}{A: sibling{V: p, S: 2}, B: nestedAnchorNamed{V: il, U: &fields{W: 1}}, C: il},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb: &x\n  w: 1\nc:\n  w: 1\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb:\n  v: &x\n    <<: *anchor\n  w: 1\nc: *x\n",
+		},
+		// The merge key of a pointer in full reads the anchor of e.
+		"unnamed inline anchor beside a field with an inline alias inside": {
+			value: struct {
+				A autoAlias   `yaml:"a"`
+				E *fields     `yaml:"e,anchor=y"`
+				D *holdsAlias `yaml:"d"`
+			}{A: autoAlias{V: ha, S: 2}, E: q, D: ha},
+			want: "a: &anchor\n  a: &y\n    w: 1\n  <<: *y\n  s: 2\ne: &y\n  w: 2\n" +
+				"d: *anchor\n",
+			wantUp: "a: &anchor\n  a: &y\n    w: 1\n  <<: *y\n  s: 2\ne: &y\n  w: 2\n" +
+				"d: *anchor\n",
+		},
+		"in an inline field with an inline alias inside": {
+			value: struct {
+				A autoAlias   `yaml:"a"`
+				E *fields     `yaml:"e,anchor=y"`
+				D inlineAlias `yaml:"d"`
+			}{A: autoAlias{V: ha, S: 2}, E: q, D: inlineAlias{V: ha}},
+			want: "a: &anchor\n  a: &y\n    w: 1\n  <<: *y\n  s: 2\ne: &y\n  w: 2\n" +
+				"d:\n  <<: *anchor\n",
+			wantUp: "a: &anchor\n  a: &y\n    w: 1\n  <<: *y\n  s: 2\ne: &y\n  w: 2\n" +
+				"d:\n  <<: *anchor\n",
+		},
+		// A decode of a merge of the alias also sets the nil field.
+		"in an inline field with a nil inline alias inside": {
+			value: struct {
+				A autoAlias   `yaml:"a"`
+				D inlineAlias `yaml:"d"`
+			}{A: autoAlias{V: noAlias, S: 2}, D: inlineAlias{V: noAlias}},
+			want:   "a: &anchor\n  a: &y\n    w: 1\n  s: 2\nd:\n  a: *y\n",
+			wantUp: "a: &anchor\n  a: &y\n    w: 1\n  s: 2\nd:\n  <<: *anchor\n",
+		},
+		"in a later unnamed inline anchor after an inline field": {
+			value: struct {
+				A autoFields `yaml:"a"`
+				B pairAuto   `yaml:"b"`
+			}{A: autoFields{V: p}, B: pairAuto{U: g, V: p}},
+			want:   "a: &anchor\n  w: 1\nb:\n  w: 1\n  z: 3\n  <<: *anchor\n",
+			wantUp: "a: &anchor\n  w: 1\nb:\n  w: 1\n  z: 3\n  <<: *anchor\n",
+		},
+		"in a later unnamed inline anchor after a field": {
+			value: struct {
+				A autoFields `yaml:"a"`
+				B fieldAuto  `yaml:"b"`
+				C *fields    `yaml:"c"`
+			}{A: autoFields{V: p}, B: fieldAuto{B: p, V: p}, C: p},
+			want:   "a: &anchor\n  w: 1\nb:\n  b: *anchor\n  <<: *anchor\nc: *anchor\n",
+			wantUp: "a: &anchor\n  w: 1\nb:\n  b: *anchor\n  <<: *anchor\nc: *anchor\n",
+		},
+		// The field b of the struct s anchors p, so the mapping of s has no
+		// anchor, and the anchor of r keeps its name.
+		"after an unnamed inline anchor that an earlier field replaces": {
+			value: struct {
+				R autoFields `yaml:"r"`
+				S anchorAuto `yaml:"s"`
+				E *fields    `yaml:"e"`
+			}{R: autoFields{V: s}, S: anchorAuto{B: p, V: p}, E: s},
+			want:   "r: &anchor\n  w: 3\ns:\n  b: &x\n    w: 1\n  <<: *x\ne: *anchor\n",
+			wantUp: "r: &anchor\n  w: 3\ns:\n  b: &x\n    w: 1\n  <<: *x\ne: *anchor\n",
+		},
+		"unnamed inline anchor beside a field": {
+			value: struct {
+				A sibling `yaml:"a"`
+				B *fields `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: p},
+			want:   "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n",
+			wantUp: "a: &anchor\n  w: 1\n  s: 2\nb: *anchor\n",
+		},
+		"unnamed inline anchor around an anchor of its name": {
+			value: struct {
+				A inlineHolder `yaml:"a"`
+				B *holder      `yaml:"b"`
+				C *fields      `yaml:"c"`
+			}{A: inlineHolder{V: h}, B: h, C: p},
+			want:   "a: &anchor\n  a: &anchor\n    w: 1\nb: *anchor\nc:\n  w: 1\n",
+			wantUp: "a: &anchor\n  a: &anchor\n    w: 1\nb: *anchor\nc: *anchor\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			gotUp, err := up.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			back := reflect.New(reflect.TypeOf(tc.value))
+			require.NoError(t, niceyaml.NewSourceFromBytes(got).DecodeInto(t.Context(), back.Interface()))
+			assert.Equal(t, tc.value, back.Elem().Interface())
+		})
+	}
+
+	type holdsC struct {
+		C *fields `yaml:"c,anchor=y"`
+		E *fields `yaml:"e"`
+	}
+
+	type replacesC struct {
+		V *holdsC `yaml:",inline"`
+		C int     `yaml:"c"`
+	}
+
+	type replacesNestedC struct {
+		V *struct {
+			U *holdsC `yaml:",inline"`
+		} `yaml:",inline"`
+		C int `yaml:"c"`
+	}
+
+	type replacesMapC struct {
+		V map[string]nested `yaml:",inline"`
+		C int               `yaml:"c"`
+	}
+
+	type replacesSliceC struct {
+		V yaml.MapSlice `yaml:",inline"`
+		C int           `yaml:"c"`
+	}
+
+	type replacesItemC struct {
+		V yaml.MapItem `yaml:",inline"`
+		C int          `yaml:"c"`
+	}
+
+	type aliasFields struct {
+		V *fields `yaml:",inline,alias"`
+	}
+
+	type keys map[[1]int]int
+
+	type autoKeys struct {
+		V *keys `yaml:",inline,anchor"`
+		S int   `yaml:"s"`
+	}
+
+	type inlineKeys struct {
+		U keys  `yaml:",inline"`
+		V *keys `yaml:",inline"`
+	}
+
+	type autoInline struct {
+		V *inline `yaml:",inline,anchor"`
+		S int     `yaml:"s"`
+	}
+
+	type inlineInline struct {
+		U *pair   `yaml:",inline"`
+		V *inline `yaml:",inline"`
+	}
+
+	type nestedMarshaler struct {
+		U *pair        `yaml:",inline"`
+		M ptrMarshaler `yaml:",inline"`
+	}
+
+	type replacedAlias struct {
+		V *holdsAlias `yaml:",inline,anchor"`
+		A *fields     `yaml:"a"`
+	}
+
+	am := &aliasMap{"k": ha}
+	ik, pk, kk := &inline{V: p}, &pair{W: 4, Z: 4}, &keys{{1}: 1, {2}: 2}
+
+	// These values do not read back into their own type, or the go-yaml
+	// printer writes a node of theirs in a form that does not read back.
+	texts := map[string]struct {
+		value any
+		want  string
+	}{
+		"in an inline marshaler after a field with its key": {
+			value: struct {
+				A sibling         `yaml:"a"`
+				B nestedMarshaler `yaml:"b"`
+			}{A: sibling{V: p, S: 2}, B: nestedMarshaler{U: g, M: ptrMarshaler{p: p}}},
+			want: "a: &anchor\n  w: 1\n  s: 2\nb:\n  w: 1\n  z: 3\n",
+		},
+		// The map reads the entry s as its own.
+		"unnamed inline anchor of a map with an inline alias inside": {
+			value: struct {
+				A autoAliasMap `yaml:"a"`
+				B *aliasMap    `yaml:"b"`
+			}{A: autoAliasMap{V: am, S: ha}, B: am},
+			want: "a: &anchor\n  k:\n    a: &y\n      w: 1\n    <<: *y\n  s:\n    a: *y\n    <<: *y\n" +
+				"b:\n  k:\n    a: *y\n    <<: *y\n",
+		},
+		"unnamed inline anchor with an inline alias and a replaced entry": {
+			value: struct {
+				P *fields       `yaml:"p,anchor=x"`
+				A replacedAlias `yaml:"a"`
+				B *holdsAlias   `yaml:"b"`
+			}{P: p, A: replacedAlias{V: ha, A: q}, B: ha},
+			want: "p: &x\n  w: 1\na: &anchor\n  <<: *x\n  a:\n    w: 2\nb:\n  a: *x\n  <<: *x\n",
+		},
+		// The struct reads w into both fields.
+		"unnamed inline anchor with a replaced entry": {
+			value: struct {
+				A replaced `yaml:"a"`
+				B *fields  `yaml:"b"`
+			}{A: replaced{V: p, W: 5}, B: p},
+			want: "a: &anchor\n  w: 5\nb:\n  w: 1\n",
+		},
+		"unnamed inline anchor with an entry that an omitted field replaces": {
+			value: struct {
+				A omitted `yaml:"a"`
+				B *inner  `yaml:"b"`
+			}{A: omitted{V: i}, B: i},
+			want: "a: &anchor\n  p:\n    w: 1\nb:\n  p:\n    w: 1\n  w: 5\n",
+		},
+		// The anchor of c, on the mapping of a nil pointer, takes the name.
+		"after an unnamed inline anchor of a nil pointer": {
+			value: struct {
+				R autoFields `yaml:"r"`
+				S nestedAuto `yaml:"s"`
+				E *fields    `yaml:"e"`
+			}{R: autoFields{V: s}, S: nestedAuto{B: p, V: p}, E: s},
+			want: "r: &anchor\n  w: 3\ns:\n  b: &x\n    w: 1\n  c: &anchor\n{}\n  <<: *x\n" +
+				"e:\n  w: 3\n",
+		},
+		// The key c of the struct replaces the entry of the inline field that
+		// holds the anchor y, so the anchor of a keeps its name.
+		"after a replaced entry with an anchor of the name": {
+			value: struct {
+				A *fields     `yaml:"a,anchor=y"`
+				B replacesC   `yaml:"b"`
+				D *fields     `yaml:"d"`
+				E *fields     `yaml:"e"`
+				F aliasFields `yaml:"f"`
+			}{A: p, B: replacesC{V: &holdsC{C: q, E: q}, C: 4}, D: q, E: p, F: aliasFields{V: p}},
+			want: "a: &y\n  w: 1\nb:\n  e:\n    w: 2\n  c: 4\nd:\n  w: 2\ne: *y\nf:\n  <<: *y\n",
+		},
+		"after a replaced entry with the only anchor": {
+			value: struct {
+				B replacesC `yaml:"b"`
+				D *fields   `yaml:"d"`
+			}{B: replacesC{V: &holdsC{C: q, E: q}, C: 4}, D: q},
+			want: "b:\n  e:\n    w: 2\n  c: 4\nd:\n  w: 2\n",
+		},
+		"after a replaced entry of a nested inline field": {
+			value: struct {
+				A *fields         `yaml:"a,anchor=y"`
+				B replacesNestedC `yaml:"b"`
+				D *fields         `yaml:"d"`
+			}{
+				A: p,
+				B: replacesNestedC{
+					V: &struct {
+						U *holdsC `yaml:",inline"`
+					}{U: &holdsC{C: q, E: q}},
+					C: 4,
+				},
+				D: q,
+			},
+			want: "a: &y\n  w: 1\nb:\n  e:\n    w: 2\n  c: 4\nd:\n  w: 2\n",
+		},
+		// The entry c of the value under k is not an entry of the inline
+		// field, so the field c does not replace it.
+		"after a replaced entry of an inline map": {
+			value: struct {
+				A *fields      `yaml:"a,anchor=x"`
+				B replacesMapC `yaml:"b"`
+				D *fields      `yaml:"d"`
+				E *fields      `yaml:"e"`
+			}{
+				A: p,
+				B: replacesMapC{V: map[string]nested{"c": {C: q}, "k": {C: s}}, C: 4},
+				D: q,
+				E: s,
+			},
+			want: "a: &x\n  w: 1\nb:\n  k:\n    c: &x\n      w: 3\n    w: 0\n  c: 4\n" +
+				"d:\n  w: 2\ne: *x\n",
+		},
+		"after a replaced entry of an inline slice of entries": {
+			value: struct {
+				A *fields        `yaml:"a,anchor=x"`
+				B replacesSliceC `yaml:"b"`
+				D *fields        `yaml:"d"`
+				E *fields        `yaml:"e"`
+			}{
+				A: p,
+				B: replacesSliceC{V: yaml.MapSlice{{Key: "c", Value: nested{C: q}}, {Key: "k", Value: 1}}, C: 4},
+				D: q,
+				E: p,
+			},
+			want: "a: &x\n  w: 1\nb:\n  k: 1\n  c: 4\nd:\n  w: 2\ne: *x\n",
+		},
+		"after a replaced inline entry": {
+			value: struct {
+				A *fields       `yaml:"a,anchor=x"`
+				B replacesItemC `yaml:"b"`
+				D *fields       `yaml:"d"`
+				E *fields       `yaml:"e"`
+			}{
+				A: p,
+				B: replacesItemC{V: yaml.MapItem{Key: "c", Value: anchorX{Q: q}}, C: 4},
+				D: q,
+				E: p,
+			},
+			want: "a: &x\n  w: 1\nb:\n  c: 4\nd:\n  w: 2\ne: *x\n",
+		},
+		// Each key is a sequence, so the first token of each is a "?".
+		"in an inline field beside other collection keys": {
+			value: struct {
+				A autoKeys   `yaml:"a"`
+				B inlineKeys `yaml:"b"`
+			}{A: autoKeys{V: kk, S: 2}, B: inlineKeys{U: keys{{2}: 2, {3}: 3}, V: kk}},
+			want: "a: &anchor\n  ? [1]: 1\n  ? [2]: 2\n  s: 2\n" +
+				"b:\n  ? [2]: 2\n  ? [3]: 3\n  ? [1]: 1\n",
+		},
+		// A decode refuses the two merge keys. The text keeps them, because
+		// each holds its own entries.
+		"in an inline field beside another merge key": {
+			value: struct {
+				P *fields      `yaml:"p,anchor=x"`
+				G *pair        `yaml:"g,anchor=y"`
+				A autoInline   `yaml:"a"`
+				B inlineInline `yaml:"b"`
+			}{P: p, G: pk, A: autoInline{V: ik, S: 2}, B: inlineInline{U: pk, V: ik}},
+			want: "p: &x\n  w: 1\ng: &y\n  w: 4\n  z: 4\na: &anchor\n  <<: *x\n  s: 2\n" +
+				"b:\n  <<: *y\n  <<: *x\n",
+		},
+		// The decode reads a map into the any field.
+		"in an interface after a later anchor of the name": {
+			value: struct {
+				A *fields `yaml:"a,anchor=x"`
+				B *fields `yaml:"b,anchor=x"`
+				C any     `yaml:"c,anchor=x"`
+				D *fields `yaml:"d"`
+			}{A: p, B: q, C: p, D: q},
+			want: "a: &x\n  w: 1\nb: &x\n  w: 2\nc:\n  w: 1\nd: *x\n",
+		},
+	}
+
+	for name, tc := range texts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
+// TestEncoderAnchorInMapKey checks that an anchor in the value of a map entry
+// takes the name of an anchor in the key, because the text holds the key
+// first. Go-yaml's encoder writes an alias for the pointer of the key too.
+func TestEncoderAnchorInMapKey(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type anchored struct {
+		P *fields `yaml:"p,anchor=x"`
+	}
+
+	type root struct {
+		M any     `yaml:"m"`
+		D *fields `yaml:"d"`
+		E *fields `yaml:"e"`
+	}
+
+	p, q := &fields{W: 1}, &fields{W: 2}
+	want := "m:\n  ? {p: &x\n    w: 1}:\n    p: &x\n      w: 2\nd: *x\ne:\n  w: 1\n"
+
+	tcs := map[string]any{
+		"map":       map[anchored]anchored{{P: p}: {P: q}},
+		"map slice": yaml.MapSlice{{Key: anchored{P: p}, Value: anchored{P: q}}},
+		"map item":  yaml.MapItem{Key: anchored{P: p}, Value: anchored{P: q}},
+	}
+
+	for name, value := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(root{M: value, D: q, E: p})
+			require.NoError(t, err)
+			assert.Equal(t, want, string(got))
+		})
+	}
+}
+
+// TestEncoderAnchoredPointerRenamed checks that the copy writes a pointer in
+// full after a callback gives the name of its anchor to an unnamed inline
+// anchor.
+func TestEncoderAnchoredPointerRenamed(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type autoFields struct {
+		V fields `yaml:",inline,anchor"`
+	}
+
+	p := &fields{W: 1}
+	value := struct {
+		A *fields     `yaml:"a,anchor=x"`
+		B *autoFields `yaml:"b"`
+		C *fields     `yaml:"c"`
+	}{A: p, B: &autoFields{V: fields{W: 2}}, C: p}
+
+	got, err := yaml.MarshalWithOptions(value, yaml.MarshalAnchor(func(anchor *ast.AnchorNode, _ any) error {
+		name, ok := anchor.Name.(*ast.StringNode)
+		require.True(t, ok)
+
+		name.Value = "x"
+
+		return nil
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, "a: &x\n  w: 1\nb: &x\n  w: 2\nc:\n  w: 1\n", string(got))
+}
+
+// TestEncoderInlineAliasField checks that the copy writes the pointer of an
+// inline alias field as a merge of an alias, also when the anchor holds
+// entries that the pointer does not. A decode reads such a field only from a
+// merge, so the pointer in full reads back as nil. The copy writes it in
+// full only after an inline field with a named anchor.
+func TestEncoderInlineAliasField(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type optional struct {
+		W int `yaml:"w"`
+		S int `yaml:"s,omitempty"`
+	}
+
+	type pair struct {
+		A int `yaml:"a"`
+		B int `yaml:"b"`
+	}
+
+	type quota struct {
+		Q int `yaml:"q"`
+	}
+
+	type sibling struct {
+		V *fields `yaml:",inline,anchor"`
+		S int     `yaml:"s"`
+	}
+
+	type named struct {
+		V *fields `yaml:",inline,anchor=x"`
+		S int     `yaml:"s"`
+	}
+
+	type alias struct {
+		V *fields `yaml:",inline,alias"`
+	}
+
+	p, q := &fields{W: 1}, &quota{Q: 5}
+	o := &optional{W: 1, S: 2}
+	zero, one := 0, 1
+
+	tcs := map[string]struct {
+		value any
+		want  string
+		// Reports whether the decode of the text equals value.
+		readsBack bool
+	}{
+		"omitted float beside an integer": {
+			value: struct {
+				A sibling `yaml:"a"`
+				B struct {
+					V *fields `yaml:",inline,alias"`
+					S float64 `yaml:"s,omitempty"`
+				} `yaml:"b"`
+			}{
+				A: sibling{V: p},
+				B: struct {
+					V *fields `yaml:",inline,alias"`
+					S float64 `yaml:"s,omitempty"`
+				}{V: p},
+			},
+			want:      "a: &anchor\n  w: 1\n  s: 0\nb:\n  <<: *anchor\n",
+			readsBack: true,
+		},
+		"omitted struct beside a flow mapping": {
+			value: struct {
+				A struct {
+					V *fields `yaml:",inline,anchor"`
+					S pair    `yaml:"s,flow"`
+				} `yaml:"a"`
+				B struct {
+					V *fields `yaml:",inline,alias"`
+					S pair    `yaml:"s,omitempty"`
+				} `yaml:"b"`
+			}{
+				A: struct {
+					V *fields `yaml:",inline,anchor"`
+					S pair    `yaml:"s,flow"`
+				}{V: p},
+				B: struct {
+					V *fields `yaml:",inline,alias"`
+					S pair    `yaml:"s,omitempty"`
+				}{V: p},
+			},
+			want:      "a: &anchor\n  w: 1\n  s: {a: 0, b: 0}\nb:\n  <<: *anchor\n",
+			readsBack: true,
+		},
+		"omitted integer beside an anchor": {
+			value: struct {
+				A struct {
+					V *fields `yaml:",inline,anchor"`
+					S *int    `yaml:"s,anchor=n"`
+				} `yaml:"a"`
+				B struct {
+					V *fields `yaml:",inline,alias"`
+					S int     `yaml:"s,omitempty"`
+				} `yaml:"b"`
+			}{
+				A: struct {
+					V *fields `yaml:",inline,anchor"`
+					S *int    `yaml:"s,anchor=n"`
+				}{V: p, S: &zero},
+				B: struct {
+					V *fields `yaml:",inline,alias"`
+					S int     `yaml:"s,omitempty"`
+				}{V: p},
+			},
+			want:      "a: &anchor\n  w: 1\n  s: &n 0\nb:\n  <<: *anchor\n",
+			readsBack: true,
+		},
+		"entry of the anchor that a field replaces": {
+			value: struct {
+				A struct {
+					V *fields `yaml:",inline,anchor"`
+					W *int    `yaml:"w,anchor=n"`
+				} `yaml:"a"`
+				B alias `yaml:"b"`
+			}{
+				A: struct {
+					V *fields `yaml:",inline,anchor"`
+					W *int    `yaml:"w,anchor=n"`
+				}{V: p, W: &one},
+				B: alias{V: p},
+			},
+			want: "a: &anchor\n  w: &n 1\nb:\n  <<: *anchor\n",
+		},
+		"nil inline field beside the alias": {
+			value: struct {
+				A struct {
+					V *optional `yaml:",inline,anchor"`
+					T int       `yaml:"t"`
+				} `yaml:"a"`
+				B struct {
+					U *struct {
+						S int `yaml:"s,omitempty"`
+					} `yaml:",inline"`
+					V *optional `yaml:",inline,alias"`
+				} `yaml:"b"`
+			}{
+				A: struct {
+					V *optional `yaml:",inline,anchor"`
+					T int       `yaml:"t"`
+				}{V: o, T: 3},
+				B: struct {
+					U *struct {
+						S int `yaml:"s,omitempty"`
+					} `yaml:",inline"`
+					V *optional `yaml:",inline,alias"`
+				}{V: o},
+			},
+			want: "a: &anchor\n  w: 1\n  s: 2\n  t: 3\nb:\n  <<: *anchor\n",
+		},
+		"inline field with an omitted key of the anchor": {
+			value: struct {
+				A sibling `yaml:"a"`
+				B struct {
+					V *fields `yaml:",inline,alias"`
+					R struct {
+						W int `yaml:"w,omitempty"`
+					} `yaml:",inline"`
+				} `yaml:"b"`
+			}{
+				A: sibling{V: p, S: 2},
+				B: struct {
+					V *fields `yaml:",inline,alias"`
+					R struct {
+						W int `yaml:"w,omitempty"`
+					} `yaml:",inline"`
+				}{V: p},
+			},
+			want: "a: &anchor\n  w: 1\n  s: 2\nb:\n  <<: *anchor\n",
+		},
+		"after a named inline anchor beside a second alias": {
+			value: struct {
+				A named `yaml:"a"`
+				B struct {
+					V *fields `yaml:",inline,alias"`
+					X *quota  `yaml:"x,anchor=y"`
+					U *quota  `yaml:",inline,alias"`
+				} `yaml:"b"`
+			}{
+				A: named{V: p, S: 2},
+				B: struct {
+					V *fields `yaml:",inline,alias"`
+					X *quota  `yaml:"x,anchor=y"`
+					U *quota  `yaml:",inline,alias"`
+				}{V: p, X: q, U: q},
+			},
+			want: "a: &x\n  w: 1\n  s: 2\nb:\n  w: 1\n  x: &y\n    q: 5\n  <<: *y\n",
+		},
+		"after a named inline anchor beside a merge key": {
+			value: struct {
+				A named `yaml:"a"`
+				B struct {
+					V *fields   `yaml:",inline,alias"`
+					U mergeText `yaml:",inline"`
+				} `yaml:"b"`
+			}{
+				A: named{V: p, S: 2},
+				B: struct {
+					V *fields   `yaml:",inline,alias"`
+					U mergeText `yaml:",inline"`
+				}{V: p},
+			},
+			want: "a: &x\n  w: 1\n  s: 2\nb:\n  w: 1\n  <<: {q: 5}\n  r: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.Marshal(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			back := reflect.New(reflect.TypeOf(tc.value))
+			require.NoError(t, niceyaml.NewSourceFromBytes(got).DecodeInto(t.Context(), back.Interface()))
+
+			if tc.readsBack {
+				assert.Equal(t, tc.value, back.Elem().Interface())
+			}
 		})
 	}
 }
