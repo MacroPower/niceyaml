@@ -52304,6 +52304,14 @@ func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
 			input: "a: {!t &x 1: 2}\nv: [*x]\n",
 			want:  "[&x !t 1]\n",
 		},
+		"alias with an anchor of its own in a block mapping": {
+			input: "a: !t &x [1, 2]\nv:\n  k: &z !u *x\n",
+			want:  "k: &z  !t [1, 2]",
+		},
+		"alias with an anchor of its own in a flow sequence": {
+			input: "a: !t &x 1\nv: [&z !u *x]\n",
+			want:  "[&z !t 1]\n",
+		},
 		"block mapping": {
 			input: "v: !t &x\n  a: 1\n",
 			want:  "&x !t\n  a: 1\n",

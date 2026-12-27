@@ -1427,7 +1427,7 @@
  	}
  	return ret
 @@ -6249,7 +6871,8 @@
- 		text = f.formatNode(value)
+ 		text = f.withoutAliasAnchor(f.formatNode(value), value)
  		f.aliasTag = nil
  	}
 -	content := strings.TrimLeft(text, " \t\r\n")

@@ -8208,7 +8208,7 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 	}
 	if text == "" {
 		f.aliasTag = aliasTag
-		text = f.formatNode(value)
+		text = f.withoutAliasAnchor(f.formatNode(value), value)
 		f.aliasTag = nil
 	}
 	lead := headLead(text)
@@ -8619,6 +8619,56 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 		}
 	}
 	return f.origin(n.Start) + f.formatNode(n.Value)
+}
+
+// withoutAliasAnchor returns text, the text of n, for a caller that writes
+// the name of the anchor of n before it. When n is an alias, under any tags,
+// text can hold the name of the anchor that the alias reads. Go-yaml and the
+// parser refuse two anchors on one node, as in "&z &x !w [1]" for "&z !t *x"
+// when x anchors "!w &x [1]". So withoutAliasAnchor leaves that name out, as
+// in "&z !w [1]". It keeps the blanks and the comment lines before the name.
+//
+// The text of an alias holds that name only when a tag stands before the
+// anchor. The formatter then holds the tag as the node of the anchor. It
+// writes the anchor before the tag, as joinTagNode describes. A tag of the
+// alias that the text keeps stands before the name, as in "!!str &x null".
+// The node can also be another alias whose anchor holds its value that way,
+// as in "&y !u *x", so withoutAliasAnchor follows each alias on the way.
+func (f *Formatter) withoutAliasAnchor(text string, n ast.Node) string {
+	if f.anchorNodeMap == nil {
+		return text
+	}
+	i := len(headLead(text))
+	if strings.HasPrefix(text[i:], "!") {
+		if end := strings.IndexAny(text[i:], " \t\r\n"); end >= 0 {
+			i += end
+			i += len(headLead(text[i:]))
+		}
+	}
+	if !strings.HasPrefix(text[i:], "&") {
+		return text
+	}
+	seen := map[string]bool{}
+	for {
+		switch nn := n.(type) {
+		case *ast.TagNode:
+			n = nn.Value
+		case *ast.AliasNode:
+			key := f.aliasKey(nn)
+			if seen[key] {
+				return text
+			}
+			seen[key] = true
+			n = f.anchorNodeMap[key]
+		case *ast.AnchorNode:
+			if name := "&" + nn.Name.GetToken().Value; strings.HasPrefix(text[i:], name) {
+				return cutProp(text, i, name)
+			}
+			return text
+		default:
+			return text
+		}
+	}
 }
 
 // nameBreaks returns the line breaks that the scanner gives to the name of
@@ -9055,7 +9105,7 @@ func (f *Formatter) formatFlowKey(n ast.Node) string {
 		text = f.formatFlow(anchor)
 	case isAnchor:
 		props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
-		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlow(anchor.Value))
+		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlowAnchored(anchor.Value))
 	default:
 		text = f.formatFlow(n)
 	}
@@ -9208,7 +9258,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			g := f.flowComment(joinComments(nameComment, f.lineComment(tag.Comment, tag.Start)))
 			return f.flowTagProps(tag, anchor, g, f.formatFlow(tag.Value))
 		}
-		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlow(nn.Value))
+		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlowAnchored(nn.Value))
 	case *ast.AliasNode:
 		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
 		if strings.HasPrefix(text, "#") {
@@ -9247,6 +9297,13 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		return f.formatFlow(nn.Value)
 	}
 	return ""
+}
+
+// formatFlowAnchored writes n, the node of an anchor whose name the caller
+// writes before it, as [Formatter.formatFlow] does. It leaves out the name
+// that withoutAliasAnchor leaves out.
+func (f *Formatter) formatFlowAnchored(n ast.Node) string {
+	return f.withoutAliasAnchor(f.formatFlow(n), n)
 }
 
 // emptyNullTag reports whether tag is a tag under which the decoder reads

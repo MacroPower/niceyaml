@@ -20561,6 +20561,136 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAnchoredAliasOfAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	// An alias can hold an anchor before a tag that the decoder does not
+	// honor. The text writes the name of that anchor alone, although the
+	// anchor that the alias reads stands after a tag of its own.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"tagged flow sequence": {
+			src:  "a: !w &x [1, 2]\nv:\n  k: &z !t *x\n",
+			want: "k: &z  !w [1, 2]",
+		},
+		"seq tag": {
+			src:  "a: !!seq &x [1, 2]\nv:\n  k: &z !t *x\n",
+			want: "k: &z  !!seq [1, 2]",
+		},
+		"flow mapping in a sequence entry": {
+			src:  "a: !w &x {k: 1}\nv:\n  - &z !t *x\n",
+			want: "- &z  !w {k: 1}",
+		},
+		"scalar in a flow sequence": {
+			src:  "a: !w &x 1\nv: [&z !t *x]\n",
+			want: "[&z !w 1]",
+		},
+		"scalar in a flow mapping": {
+			src:  "a: !w &x 1\nv: {k: &z !t *x}\n",
+			want: "{k: &z !w 1}",
+		},
+		"line comment of the tag of the alias": {
+			src:  "a: !w &x [1, 2]\nv:\n  k: &z !t # c\n     *x\n",
+			want: "k: &z # c\n   !w [1, 2]",
+		},
+		"line comment of the tag of the anchor": {
+			src:  "a: !w # c\n  &x 1\nv:\n  k: &z !t *x\n",
+			want: "k: &z  # c\n  !w 1\n",
+		},
+		"block mapping": {
+			src:  "a: !w &x\n  k: 1\n  l: 2\nv:\n  c: &z !t *x\n  d: 3\n",
+			want: "c: &z  !w\n  k: 1\n  l: 2\nd: 3",
+		},
+		"anchor of the same name on the first key": {
+			src:  "a: !w &x\n  &x k: 1\nv:\n  c: &z !t *x\n",
+			want: "c: &z  !w\n  &x k: 1\n",
+		},
+		"block scalar": {
+			src:  "a: !w &x |\n  t\nv:\n  k: &z !t *x\n",
+			want: "k: &z  !w |\n  t\n",
+		},
+		"no content": {
+			src:  "a: !w &x\nv:\n  k: &z !t *x\n",
+			want: "k: &z  null",
+		},
+		"no content under a str tag": {
+			src:  "a: !!str &x\nv:\n  k: &z !t *x\n",
+			want: "k: &z \"\"",
+		},
+		"no content under a secondary tag": {
+			src:  directive + "a: !!w &x\nv:\n  k: &z !t *x\n",
+			want: directive + "k: &z \"\"",
+		},
+		"alias of a tagged alias": {
+			src:  "a: !w &x 1\nb: &y !u *x\nv:\n  k: &z !t *y\n",
+			want: "k: &z  !w 1\n",
+		},
+		"implicit key": {
+			src:  "a: !w &x 0x10\nv:\n  &z !t *x : 1\n",
+			want: "&z !w 0x10: 1",
+		},
+		"explicit key": {
+			src:  "a: !w &x 0x10\nv:\n  ? &z !t *x\n  : 1\n",
+			want: "? &z !w 0x10\n: 1",
+		},
+		"inside the anchor of an alias in a flow sequence": {
+			src:  "a: !w &x 1\nb: &y\n  - &z !t *x\n  - 2\nv: [*y]\n",
+			want: "[[&z !w 1, 2]]",
+		},
+		"key inside the anchor of an alias in a flow sequence": {
+			src:  "a: !w &x 1\nb: &y\n  &z !t *x : 2\nv: [*y]\n",
+			want: "[{&z !w 1: 2}]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			// With CommentToMap, the text keeps the comments.
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opt))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
+func TestUnmarshalerBytesAnchoredStrAliasOfAnchorAfterTag(t *testing.T) {
+	t.Parallel()
+
+	// The text keeps the str tag of an alias of a sequence tag without
+	// content. In flow text, that tag stands between the name of the
+	// anchor of the alias and the text of the anchor that the alias reads.
+	src := "a: !!seq &x\nb: &y\n  - &z !!str *x\n  - 2\nv: [*y]\n"
+
+	var got struct{ V bytesValue }
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &got))
+	assert.Equal(t, "[[&z !!str null, 2]]", got.V.s)
+
+	var stock any
+
+	require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+	assert.Equal(t, []any{[]any{"", uint64(2)}}, stock)
+}
+
 func TestUnmarshalerBytesAliasOfNameWithBlank(t *testing.T) {
 	t.Parallel()
 

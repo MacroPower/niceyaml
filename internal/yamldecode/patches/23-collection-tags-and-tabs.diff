@@ -970,7 +970,7 @@
 -			tagComment, nameComment = f.flowComment(tagComment), f.flowComment(nameComment)
 -			return f.flowProps(f.flowText(tag.Start), tagComment, f.flowProps(anchor, nameComment, f.formatFlow(tag.Value)))
 -		}
- 		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlow(nn.Value))
+ 		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlowAnchored(nn.Value))
  	case *ast.AliasNode:
  		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
 @@ -8083,27 +8271,9 @@
