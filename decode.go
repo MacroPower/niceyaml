@@ -25,6 +25,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/lineend"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
+	"go.jacobcolvin.com/niceyaml/internal/pathindex"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/internal/taggedscalar"
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
@@ -4696,17 +4697,21 @@ func (n *Node) rejectionCause(err yaml.Error) error {
 // use, and the problem carries it at the position of the node of the
 // token. Where path binds elsewhere, as when a later entry of the same key
 // takes it, the problem binds where [Node.rejectionLocation] puts the
-// token. So does the rejection of the value of the decode itself.
+// token. So does the rejection of the value of the decode itself. The
+// decoder made err, and its error for a key never has the "?" of the key
+// as its token. So a "?" there names a mapping, as
+// [pathindex.Index.OfValues] reads it.
 func (n *Node) useRejection(err yaml.Error, path paths.Path) decodeProblem {
 	tk := err.GetToken()
-	owner := n.doc.pathIndex().OwnerToken(tk)
+	index := n.doc.pathIndex().OfValues()
+	owner := index.OwnerToken(tk)
 	problem := decodeProblem{at: position.NewFromToken(tk)}
 
 	var opts []ErrorOption
 
 	switch {
 	case path.Equal(n.base) || owner == nil:
-		opts = n.rejectionLocation(tk)
+		opts = n.rejectionLocation(index, tk)
 
 	case n.bindsAt(path, owner):
 		opts = []ErrorOption{AtPath(path)}
@@ -4715,7 +4720,7 @@ func (n *Node) useRejection(err yaml.Error, path paths.Path) decodeProblem {
 		opts = []ErrorOption{AtPath(path), AtToken(owner)}
 
 	default:
-		opts = n.rejectionLocation(tk)
+		opts = n.rejectionLocation(index, tk)
 	}
 
 	problem.err = Invalid(n.rejectionCause(err), opts...)
@@ -4770,7 +4775,9 @@ func rejectionLabel(label rejection.Label) error {
 }
 
 // rejectionLocation returns the options that locate a rejection at tk by
-// the `$` path of its node. The rejection then binds where a [Validator]
+// the `$` path of its node. The argument index is the index of the
+// document that finds the node, from [pathindex.Index.OfValues] for the
+// token of a rejected value. The rejection then binds where a [Validator]
 // error at that path binds. The path reads through the `<<` merge keys of
 // the document, as [pathindex.Index.MergedOwnerPath] spells it, when it
 // binds at the node. A later entry of the same key can take that path. The
@@ -4784,15 +4791,15 @@ func rejectionLabel(label rejection.Label) error {
 // the alias reads binds at the path of the Node, and thus at the alias. A
 // rejection at the root of a Node at a tagged alias or at an alias to a
 // reference document binds there too.
-func (n *Node) rejectionLocation(tk *token.Token) []ErrorOption {
-	index, resolver := n.doc.pathIndex(), n.doc.pathResolver()
+func (n *Node) rejectionLocation(index *pathindex.Index, tk *token.Token) []ErrorOption {
+	resolver := n.doc.pathResolver()
 
 	path, selects, ok := index.OwnerPath(resolver, tk)
 	if !ok {
 		return []ErrorOption{AtToken(tk)}
 	}
 
-	if n.readsRoot(tk) {
+	if n.readsRoot(index, tk) {
 		return []ErrorOption{AtPath(n.base)}
 	}
 

@@ -35627,6 +35627,424 @@ func TestDocument_Decode_Rejection_GoTypes(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_Rejection_ExplicitKeyWithoutColon(t *testing.T) {
+	t.Parallel()
+
+	// A block mapping without a ":" after its first key has a token of that
+	// key as its own token. The rejection of the mapping still names the
+	// value, and the rejection of the key names the key.
+	type field[T any] struct {
+		I T `yaml:"i"`
+	}
+
+	integer, text, list := decodeAs[field[int]](), decodeAs[field[string]](), decodeAs[field[[]int]]()
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   string
+	}{
+		"scalar key for an integer": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"scalar key for a sequence": {
+			decode: list,
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: expected sequence, got mapping",
+		},
+		"scalar key for a string": {
+			decode: text,
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: expected string, got mapping",
+		},
+		"scalar key for a time": {
+			decode: decodeAs[field[time.Time]](),
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: expected timestamp, got mapping",
+		},
+		"scalar key for a duration": {
+			decode: decodeAs[field[time.Duration]](),
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: expected duration, got mapping",
+		},
+		"scalar key for a channel": {
+			decode: decodeAs[field[chan int]](),
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: expected no value, got mapping",
+		},
+		"flow sequence key for an integer": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ? [1]"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"flow sequence key for a string": {
+			decode: text,
+			input:  stringtest.LinesLF("i:", "  ? [1]"),
+			want:   "1:1: $.i: expected string, got mapping",
+		},
+		"mapping key that ends on a colon": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ? a:"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"empty key": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ?"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"anchored key": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ? &x a"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"entry after the key": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ? a", "  b: 1"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"anchored mapping": {
+			decode: integer,
+			input:  stringtest.LinesLF("i: &m", "  ? a"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"mapping through an alias": {
+			decode: integer,
+			input:  stringtest.LinesLF("x: &x", "  ? a", "i: *x"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"mapping through a merge key": {
+			decode: integer,
+			input:  stringtest.LinesLF("x: &x", "  i:", "    ? a", "<<: *x"),
+			want:   "2:3: $.i: expected integer, got mapping",
+		},
+		"block sequence element": {
+			decode: list,
+			input:  stringtest.LinesLF("i:", "  - ? a"),
+			want:   "2:3: $.i[0]: expected integer, got mapping",
+		},
+		"single pair of a flow sequence": {
+			decode: list,
+			input:  "i: [? [1]]\n",
+			want:   "1:8: $.i[0]: expected integer, got mapping",
+		},
+		"root": {
+			decode: decodeAs[int](),
+			input:  "? a\n",
+			want:   "1:3: $: expected integer, got mapping",
+		},
+		"key with a value": {
+			decode: integer,
+			input:  stringtest.LinesLF("i:", "  ? a", "  : 1"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"integer tag": {
+			decode: integer,
+			input:  stringtest.LinesLF("i: !!int", "  ? a"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"string tag": {
+			decode: text,
+			input:  stringtest.LinesLF("i: !!str", "  ? a"),
+			want:   "1:1: $.i: expected string, got mapping",
+		},
+		"float tag with a collection key": {
+			decode: integer,
+			input:  stringtest.LinesLF("i: !!float", "  ? [1]"),
+			want:   "1:1: $.i: expected float, got mapping",
+		},
+		"null tag": {
+			decode: integer,
+			input:  stringtest.LinesLF("i: !!null", "  ? a"),
+			want:   "1:1: $.i: expected null, got mapping",
+		},
+		"integer tag and a value": {
+			decode: integer,
+			input:  stringtest.LinesLF("i: !!int", "  ? a", "  : 1"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"integer tag above an anchor": {
+			decode: integer,
+			input:  stringtest.LinesLF("i: !!int &x", "  ? a"),
+			want:   "1:1: $.i: expected integer, got mapping",
+		},
+		"unmarshaler that wraps the error of its callback": {
+			decode: decodeAs[field[callbackInt]](),
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "1:1: $.i: wrapped: expected integer, got mapping",
+		},
+		"rejected scalar key": {
+			decode: decodeAs[field[map[int]int]](),
+			input:  stringtest.LinesLF("i:", "  ? a"),
+			want:   "2:5: $.i.a~: expected integer, got string",
+		},
+		// No path spells a key that is a collection.
+		"rejected mapping key that ends on a colon": {
+			decode: decodeAs[field[map[int]int]](),
+			input:  stringtest.LinesLF("i:", "  ? a:"),
+			want:   "2:6: expected integer, got mapping",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+		})
+	}
+}
+
+// callbackInt decodes itself through its callback and wraps the error.
+type callbackInt struct {
+	v int
+}
+
+func (c *callbackInt) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&c.v)
+	if err != nil {
+		return fmt.Errorf("wrapped: %w", err)
+	}
+
+	return nil
+}
+
+// unwrappedInt decodes itself through its callback. It returns the
+// [*yaml.TypeError] of the decoder without the path that the decoder gave
+// it.
+type unwrappedInt struct {
+	v int
+}
+
+func (u *unwrappedInt) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&u.v)
+	if typeErr, ok := errors.AsType[*yaml.TypeError](err); ok {
+		return fmt.Errorf("unwrapped: %w", typeErr)
+	}
+
+	return err
+}
+
+// rejectedKey decodes itself from its node. It reports a [yaml.SyntaxError]
+// at the "?" of the key of the entry whose index is the type parameter.
+type rejectedKey[I interface{ index() int }] struct{}
+
+func (*rejectedKey[I]) UnmarshalYAML(node ast.Node) error {
+	var at I
+
+	mapping, ok := node.(*ast.MappingNode)
+	if !ok {
+		return errUnmarshal
+	}
+
+	return &yaml.SyntaxError{Message: "bad key", Token: mapping.Values[at.index()].Key.GetToken()}
+}
+
+type firstEntry struct{}
+
+func (firstEntry) index() int { return 0 }
+
+type secondEntry struct{}
+
+func (secondEntry) index() int { return 1 }
+
+// stockIntMap decodes itself from its node with the decoder of go-yaml.
+type stockIntMap map[int]int
+
+func (m *stockIntMap) UnmarshalYAML(node ast.Node) error {
+	err := yaml.NodeToValue(node, (*map[int]int)(m))
+	if err != nil {
+		return fmt.Errorf("stock: %w", err)
+	}
+
+	return nil
+}
+
+func TestDocument_Decode_Rejection_ExplicitKeyOtherErrors(t *testing.T) {
+	t.Parallel()
+
+	// These errors do not match ErrWrongKind. The error of a mapping still
+	// names the mapping, and an error that an unmarshaler puts at the "?"
+	// of a key names that key.
+	type field[T any] struct {
+		I T `yaml:"i"`
+	}
+
+	one := decodeAs[field[[1]int]]()
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   string
+	}{
+		"boolean tag": {
+			decode: decodeAs[field[bool]](),
+			input:  stringtest.LinesLF("i: !!bool", "  ? a"),
+			want:   "1:1: $.i: cannot convert \"map[a:<nil>]\" to boolean",
+		},
+		"binary tag": {
+			decode: decodeAs[field[string]](),
+			input:  stringtest.LinesLF("i: !!binary", "  ? a"),
+			want:   "1:1: $.i: cannot convert \"map[a:<nil>]\" to string",
+		},
+		"surplus element of an array": {
+			decode: one,
+			input:  stringtest.LinesLF("i:", "  - 1", "  - ? a"),
+			want:   "3:3: $.i[1]: sequence has 2 items, maximum is 1",
+		},
+		"surplus element of an array with a collection key": {
+			decode: one,
+			input:  stringtest.LinesLF("i:", "  - 1", "  - ? [1]"),
+			want:   "3:3: $.i[1]: sequence has 2 items, maximum is 1",
+		},
+		"unmarshaler that unwraps the error of its callback": {
+			decode: decodeAs[field[unwrappedInt]](),
+			input:  stringtest.LinesLF("i:", "  ? [1]"),
+			want:   "1:1: $.i: unwrapped: cannot unmarshal map[string]interface {} into Go value of type int",
+		},
+		"unmarshaler that rejects the first key": {
+			decode: decodeAs[field[rejectedKey[firstEntry]]](),
+			input:  stringtest.LinesLF("i:", "  ? a", "  ? b"),
+			want:   "2:5: $.i.a~: bad key",
+		},
+		"unmarshaler that rejects the second key": {
+			decode: decodeAs[field[rejectedKey[secondEntry]]](),
+			input:  stringtest.LinesLF("i:", "  ? a", "  ? b"),
+			want:   "3:5: $.i.b~: bad key",
+		},
+		// Go-yaml puts the "?" in the error of the key.
+		"unmarshaler that decodes with go-yaml": {
+			decode: decodeAs[field[stockIntMap]](),
+			input:  stringtest.LinesLF("i:", "  ? a", "  : 1"),
+			want:   "2:5: $.i.a~: stock: cannot unmarshal string into Go value of type int",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+func TestDocument_Decode_Rejection_ReferenceSequenceKey(t *testing.T) {
+	t.Parallel()
+
+	// The decode reads two aliases of reference documents, so the token
+	// inside the key tells which of them led to it. The error binds at that
+	// alias.
+	type config struct {
+		J any            `yaml:"j"`
+		I map[[1]int]int `yaml:"i"`
+	}
+
+	tcs := map[string]struct {
+		references string
+		input      string
+		want       position.Position
+	}{
+		"alias": {
+			references: stringtest.LinesLF("x: &x", "  ? - a", "y: &y 1"),
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       position.New(1, 3),
+		},
+		"merge key": {
+			references: stringtest.LinesLF("x: &x", "  i:", "    ? - a", "y: &y 1"),
+			input:      stringtest.LinesLF("j: *y", "<<: *x"),
+			want:       position.New(1, 4),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.references)),
+			))
+
+			_, err := doc.Decode[config](t.Context())
+			require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+
+			pos, ok := yamltest.RequireSourceError(t, err).Position()
+			require.True(t, ok)
+			assert.Equal(t, tc.want, pos)
+		})
+	}
+}
+
+func TestDocument_Decode_UnknownFields_ExplicitKeys(t *testing.T) {
+	t.Parallel()
+
+	type config struct {
+		I struct {
+			X int `yaml:"x"`
+		} `yaml:"i"`
+		J int `yaml:"j"`
+	}
+
+	tcs := map[string]struct {
+		input      string
+		references string
+		want       string
+	}{
+		"key without a colon": {
+			input: stringtest.LinesLF("i:", "  ? a"),
+			want:  `2:5: $.i.a~: unknown field "a"`,
+		},
+		"keys without a colon": {
+			input: stringtest.LinesLF("i:", "  ? a", "  ? b"),
+			want: stringtest.JoinLF(
+				"2 unknown fields",
+				`2:5: $.i.a~: unknown field "a"`,
+				`3:5: $.i.b~: unknown field "b"`,
+			),
+		},
+		"keys with a value": {
+			input: stringtest.LinesLF("i:", "  ? a", "  : 1", "  ? b", "  : 2"),
+			want: stringtest.JoinLF(
+				"2 unknown fields",
+				`2:5: $.i.a~: unknown field "a"`,
+				`4:5: $.i.b~: unknown field "b"`,
+			),
+		},
+		// The decode reads two aliases of reference documents, so the
+		// token of the key tells which of them led to it.
+		"keys of a reference document": {
+			references: stringtest.LinesLF("x: &x", "  ? a", "  : 1", "  ? b", "y: &y 1"),
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want: stringtest.JoinLF(
+				"2 unknown fields",
+				`2:4: $.i.a~: unknown field "a"`,
+				`2:4: $.i.b~: unknown field "b"`,
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.references)),
+			))
+
+			_, err := doc.Decode[config](t.Context(), niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrUnknownField)
+		})
+	}
+}
+
 func TestDocument_Decode_Rejection_ArrayLength(t *testing.T) {
 	t.Parallel()
 

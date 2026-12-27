@@ -10717,6 +10717,29 @@ func TestSource_Bind_GoYAMLError(t *testing.T) {
 		require.EqualError(t, located, "f.yaml:3:4: m")
 	})
 
+	// The "?" of an explicit key is the token of the key node, so an error
+	// there names the key. A rejection of a value names the mapping that
+	// the "?" starts.
+	t.Run("an error at the question mark of a key", func(t *testing.T) {
+		t.Parallel()
+
+		src := niceyaml.NewSourceFromString(stringtest.LinesLF("i:", "  ? a", "  : 1", "  ? b", "  : 2"))
+
+		inner, err := yamltest.Document(t, src).At(paths.Current().Child("i"))
+		require.NoError(t, err)
+
+		mapping, ok := inner.AST().(*ast.MappingNode)
+		require.True(t, ok)
+
+		first, second := mapping.Values[0].Key.GetToken(), mapping.Values[1].Key.GetToken()
+
+		require.EqualError(t, src.Bind(&yaml.SyntaxError{Message: "m", Token: first}), "2:5: $.i.a~: m")
+		require.EqualError(t, src.Bind(&yaml.SyntaxError{Message: "m", Token: second}), "4:5: $.i.b~: m")
+		require.EqualError(t, src.Bind(&yaml.UnexpectedNodeTypeError{
+			Actual: ast.MappingType, Expected: ast.StringType, Token: first,
+		}), "1:1: $.i: mapping was used where string is expected")
+	})
+
 	// A go-yaml error without a token has nothing to locate, so it binds
 	// with its message alone.
 	t.Run("an error without a token has no location", func(t *testing.T) {

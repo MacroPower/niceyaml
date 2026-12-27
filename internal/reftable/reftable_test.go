@@ -285,6 +285,35 @@ func TestPlaces_Paths(t *testing.T) {
 			input: stringtest.LinesLF("y: &y bad", "x: &x {a: 1}"),
 			from:  "x", in: "y", token: "bad",
 		},
+		// The decoder reports a block mapping whose first key is explicit
+		// by the "?" of that key.
+		"block mapping with an explicit first key": {
+			input: stringtest.LinesLF("x: &x", "  a:", "    ? b", "    : 1"),
+			from:  "x", in: "x", token: "?",
+			want: []string{"@.a"},
+		},
+		"explicit key without a colon": {
+			input: stringtest.LinesLF("x: &x", "  ? bad"),
+			from:  "x", in: "x", token: "bad",
+			want: []string{"@.bad~"},
+		},
+		// No path spells a collection key, so the mapping that holds the
+		// key is the place.
+		"token inside a block sequence key": {
+			input: stringtest.LinesLF("x: &x", "  ? - bad"),
+			from:  "x", in: "x", token: "bad",
+			want: []string{"@"},
+		},
+		"token inside a flow mapping key of an entry": {
+			input: stringtest.LinesLF("x: &x", "  a:", "    b: 1", "    ? {c: bad}", "    : 1"),
+			from:  "x", in: "x", token: "bad",
+			want: []string{"@.a"},
+		},
+		"tag of a key": {
+			input: stringtest.LinesLF("x: &x", "  !!str a: 1"),
+			from:  "x", in: "x", token: "!!str",
+			want: []string{"@.a~"},
+		},
 	}
 
 	for name, tc := range tcs {

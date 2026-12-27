@@ -20,6 +20,7 @@ import (
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
@@ -46,6 +47,9 @@ type Index struct {
 	steps []step
 	// The offsets of the tokens of the body.
 	body astnode.Extent
+	// Whether a token that can name a mapping or its first key names the
+	// mapping, as [Index.OfValues] sets it.
+	values bool
 }
 
 // step is one selector of a path, with the offsets of the tokens of the
@@ -337,14 +341,32 @@ func (x *Index) SitePath(r *paths.Resolver, off int, key bool) (paths.Path, bool
 // value that the document leaves out, at the offset of the same ":" or
 // "-". The type of that null tells it apart, so it gives the path of the
 // entry or the element.
+//
+// The "?" of an explicit key gives the path of the key, because it is the
+// token of the [*ast.MappingKeyNode]. In an Index from [Index.OfValues],
+// the "?" of the first key of a block mapping gives the path of the
+// mapping.
 func (x *Index) OwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path, bool, bool) {
 	if tk == nil || tk.Position == nil || !x.body.Holds(tk.Position.Offset) {
 		return paths.Path{}, false, false
 	}
 
-	at, key := x.owner(tk)
+	at, key := x.owner(tk, x.values)
 
 	return x.selectPath(r, at, key)
+}
+
+// OfValues returns an Index of the same document for the tokens of
+// rejected values. The decoder reports a block mapping whose first key is
+// explicit by the "?" of that key, as [yamldecode.ValueToken] returns it,
+// because the first entry can lack a ":". So [Index.OwnerPath],
+// [Index.MergedOwnerPath], and [Index.OwnerToken] of the result take that
+// "?" for the token of the mapping, and not for the token of the key.
+func (x *Index) OfValues() *Index {
+	c := *x
+	c.values = true
+
+	return &c
 }
 
 // NodePath returns the path of node and true when that path selects node.
@@ -352,13 +374,11 @@ func (x *Index) OwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path, bool,
 // text. NodePath finds the node by the offset of its token, as
 // [Index.OwnerPath] does, and tells apart the nodes that share that offset
 // by their types. A block mapping has the token of its first entry,
-// [*ast.MappingValueNode]. That token is the ":" of the entry, or the
-// first token after the "?" of the key when the entry has a "?" key and
-// leaves out its value. That token is the first token of the content of
-// the key, such as a scalar, a tag, or an anchor. The entry thus gives its
-// own path, and the mapping the path of the node that holds it. The empty
-// content of a block scalar has the offset of the node after it, and gives
-// the path of its block scalar.
+// [*ast.MappingValueNode]. That token is the ":" of the entry, or a token
+// of the key when the entry has a "?" key and does not have a ":".
+// The entry thus gives its own path, and the mapping the path of the node
+// that holds it. The empty content of a block scalar has the offset of the
+// node after it, and gives the path of its block scalar.
 //
 // NodePath reports false for a nil node, a comment, a document node, and a
 // node whose path does not select it. An alias that does not resolve still
@@ -380,7 +400,7 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 	}
 
 	off := tk.Position.Offset
-	at, key := x.owner(tk)
+	at, key := x.owner(tk, false)
 
 	switch {
 	case isEntry(node):
@@ -548,7 +568,7 @@ func (x *Index) MergedOwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path,
 		return paths.Path{}, false
 	}
 
-	at, key := x.owner(tk)
+	at, key := x.owner(tk, x.values)
 
 	return x.spell(r, at, key, true)
 }
@@ -563,7 +583,7 @@ func (x *Index) OwnerToken(tk *token.Token) *token.Token {
 		return nil
 	}
 
-	at, key := x.owner(tk)
+	at, key := x.owner(tk, x.values)
 	if at < 0 {
 		return astnode.PathToken(x.root, astnode.Parent{})
 	}
@@ -583,21 +603,24 @@ func (x *Index) OwnerToken(tk *token.Token) *token.Token {
 
 // owner returns the index of the step of the node that [Index.OwnerPath]
 // finds for tk, a token that the body holds. It also reports whether tk
-// lies in the key of the entry of that step.
-func (x *Index) owner(tk *token.Token) (int, bool) {
+// lies in the key of the entry of that step. With values set, it reads tk
+// as [Index.OfValues] describes.
+func (x *Index) owner(tk *token.Token, values bool) (int, bool) {
 	off := tk.Position.Offset
 	at := x.stepAt(off)
 
-	if at >= 0 && x.opens(at, tk) {
+	if at >= 0 && x.opens(at, tk, values) {
 		return x.steps[at].parent, false
 	}
 
 	return at, x.inKey(at, off)
 }
 
-// opens reports whether tk is the token of the block collection that the
-// step at index at starts, as its first entry or its first element.
-func (x *Index) opens(at int, tk *token.Token) bool {
+// opens reports whether tk is a token of the block collection that the
+// step at index at starts, as its first entry or its first element. For a
+// block mapping, that token is the ":" of its first entry or, with values
+// set, the "?" of that entry.
+func (x *Index) opens(at int, tk *token.Token, values bool) bool {
 	step := x.steps[at]
 	off := tk.Position.Offset
 
@@ -605,10 +628,26 @@ func (x *Index) opens(at int, tk *token.Token) bool {
 		return tk.Type == token.SequenceEntryType && step.index == 0 && step.lo == off
 	}
 
-	start := step.mapping.GetToken()
+	var start *token.Token
 
-	return tk.Type == token.MappingValueType && start != nil && start.Position != nil &&
-		start.Position.Offset == off
+	switch tk.Type {
+	case token.MappingValueType:
+		// A first entry that lacks a ":" has a token of its key as its
+		// token. When the key is a mapping, that token can be the ":" of
+		// an entry in the key, which does not name the outer mapping.
+		if !x.inKey(at, off) {
+			start = step.mapping.GetToken()
+		}
+
+	case token.MappingKeyType:
+		if values && step.index == 0 {
+			start = yamldecode.ValueToken(step.mapping)
+		}
+
+	default:
+	}
+
+	return start != nil && start.Position != nil && start.Position.Offset == off
 }
 
 // inKey reports whether the offset off lies in the key of the entry of the

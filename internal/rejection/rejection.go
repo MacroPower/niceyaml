@@ -116,6 +116,20 @@ func Classify(err yaml.Error) (string, Label) {
 	}
 }
 
+// RefusesMapping reports whether err refuses a mapping for its kind. That
+// is a [yaml.TypeError] or a [yaml.UnexpectedNodeTypeError] whose refused
+// value [Classify] names a mapping.
+func RefusesMapping(err yaml.Error) bool {
+	switch e := err.(type) { //nolint:errorlint // The decoder returns these types unwrapped.
+	case *yaml.TypeError:
+		return kindOfType(e.SrcType) == kindMapping
+	case *yaml.UnexpectedNodeTypeError:
+		return kindOfNode(e.Actual) == kindMapping
+	default:
+		return false
+	}
+}
+
 // kindOfType returns the kind of YAML value that the Go type t holds, for
 // the message of a rejection, and never a Go type name. A nil t is a null,
 // a pointer names what it points to, and an interface is [kindValue]. A

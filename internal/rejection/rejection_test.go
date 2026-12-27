@@ -105,3 +105,45 @@ func TestClassify(t *testing.T) {
 		})
 	}
 }
+
+func TestRefusesMapping(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		err  yaml.Error
+		want bool
+	}{
+		"map": {
+			err:  &yaml.TypeError{DstType: reflect.TypeFor[int](), SrcType: reflect.TypeFor[map[string]any]()},
+			want: true,
+		},
+		"ordered map": {
+			err:  &yaml.TypeError{DstType: reflect.TypeFor[int](), SrcType: reflect.TypeFor[yaml.MapSlice]()},
+			want: true,
+		},
+		"mapping node": {
+			err:  &yaml.UnexpectedNodeTypeError{Expected: ast.StringType, Actual: ast.MappingType},
+			want: true,
+		},
+		"string for a map": {
+			err: &yaml.TypeError{DstType: reflect.TypeFor[map[string]any](), SrcType: reflect.TypeFor[string]()},
+		},
+		"string node for a mapping": {
+			err: &yaml.UnexpectedNodeTypeError{Expected: ast.MappingType, Actual: ast.StringType},
+		},
+		"null": {
+			err: &yaml.TypeError{DstType: reflect.TypeFor[int]()},
+		},
+		"error of another type": {
+			err: &yaml.SyntaxError{Message: "m"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, rejection.RefusesMapping(tc.err))
+		})
+	}
+}

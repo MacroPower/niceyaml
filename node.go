@@ -2298,8 +2298,9 @@ func (n *Node) target(alias *ast.AliasNode) (*Node, error) {
 // readsRoot reports whether tk, a token that a decode of n rejects, is the
 // token of the content that n reads through a local alias. Such a Node is
 // at an alias whose anchor the document of n defines, and tk belongs to
-// the node that the anchor holds, not to a node below it.
-func (n *Node) readsRoot(tk *token.Token) bool {
+// the node that the anchor holds, not to a node below it. The argument
+// index is the index of the document of n that finds the node of tk.
+func (n *Node) readsRoot(index *pathindex.Index, tk *token.Token) bool {
 	if n.base.IsRoot() || n.value == n.node || !n.holdsToken(tk) {
 		return false
 	}
@@ -2314,7 +2315,6 @@ func (n *Node) readsRoot(tk *token.Token) bool {
 		return false
 	}
 
-	index := n.doc.pathIndex()
 	owner := index.OwnerToken(tk)
 
 	return owner != nil && owner == index.OwnerToken(anchor.GetToken())

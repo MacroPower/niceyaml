@@ -29,7 +29,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/fault"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
 	"go.jacobcolvin.com/niceyaml/internal/nilness"
+	"go.jacobcolvin.com/niceyaml/internal/pathindex"
 	"go.jacobcolvin.com/niceyaml/internal/quantity"
+	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/line"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -3090,7 +3092,7 @@ func (b binder) readJoinText(branches []error, texts *[]yamlText) {
 // other token does not carry a location, so it binds as any error without
 // one does. A token of a parse that UnmarshalYAML ran is such a token.
 func (b binder) yamlProblem(err yaml.Error) error {
-	opts, ok := b.yamlLocation(err.GetToken())
+	opts, ok := b.yamlLocation(err)
 
 	msg := yamlMessage(err, escape.Control(err.GetMessage()))
 	if !ok {
@@ -3100,19 +3102,41 @@ func (b binder) yamlProblem(err yaml.Error) error {
 	return wrapUndeclared(msg, opts...)
 }
 
-// yamlLocation returns the options that locate an error at tk, and reports
-// false when b does not hold tk. A binder with a node reads the path from
-// that node. A binder that routes reads it from the document that holds
-// tk, and adds the position of the node of tk. The error then binds in
-// that document even in a source of several documents. A binder that does
-// not find a document at the line of tk locates the error at tk alone.
-func (b binder) yamlLocation(tk *token.Token) ([]ErrorOption, bool) {
+// yamlLocation returns the options that locate err at its token, and
+// reports false when b does not hold that token. A binder with a node
+// reads the path from that node. A binder that routes reads it from the
+// document that holds the token, and adds the position of the node of the
+// token. The error then binds in that document even in a source of several
+// documents. A binder that does not find a document at the line of the
+// token locates the error at the token alone.
+//
+// An unmarshaler can take an error of the decoder out of its wrapper, and
+// it can build a go-yaml error itself. So err tells how to read the "?" of
+// the first key of a block mapping. The decoder puts it in the error that
+// refuses the mapping, so yamlLocation reads it as
+// [pathindex.Index.OfValues] does when [rejection.RefusesMapping] reports
+// true. In any other error, it names the key. Go-yaml puts the same "?" in
+// the error of the key. When that key is a mapping itself, the two errors
+// look alike, and yamlLocation reads both as the error of the outer
+// mapping.
+func (b binder) yamlLocation(err yaml.Error) ([]ErrorOption, bool) {
+	tk := err.GetToken()
+
+	indexOf := func(n *Node) *pathindex.Index {
+		index := n.doc.pathIndex()
+		if rejection.RefusesMapping(err) {
+			return index.OfValues()
+		}
+
+		return index
+	}
+
 	if b.node != nil {
 		if !b.node.holdsToken(tk) {
 			return nil, false
 		}
 
-		return b.node.rejectionLocation(tk), true
+		return b.node.rejectionLocation(indexOf(b.node), tk), true
 	}
 
 	if !b.src.holdsToken(tk) || tk.Position == nil {
@@ -3124,7 +3148,8 @@ func (b binder) yamlLocation(tk *token.Token) ([]ErrorOption, bool) {
 		return []ErrorOption{AtToken(tk)}, true
 	}
 
-	opts := append([]ErrorOption{AtToken(node.doc.pathIndex().OwnerToken(tk))}, node.rejectionLocation(tk)...)
+	index := indexOf(node)
+	opts := append([]ErrorOption{AtToken(index.OwnerToken(tk))}, node.rejectionLocation(index, tk)...)
 
 	return opts, true
 }

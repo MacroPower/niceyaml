@@ -198,6 +198,17 @@ func TestIndex_OwnerPath(t *testing.T) {
 		})
 	}
 
+	t.Run("the colon inside a key does not name the mapping", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "? a:\n")
+		idx := pathindex.New(doc.AST())
+
+		// No path spells a key that is a collection.
+		_, _, ok := idx.OwnerPath(doc.DocumentResolver(), find(t, doc.Tokens(), ":"))
+		assert.False(t, ok)
+	})
+
 	t.Run("a scalar below a tag that converts its collection", func(t *testing.T) {
 		t.Parallel()
 
@@ -257,6 +268,52 @@ func TestIndex_OwnerToken(t *testing.T) {
 		assert.Nil(t, idx.OwnerToken(foreign(t)))
 		assert.Nil(t, idx.OwnerToken(nil))
 	})
+}
+
+func TestIndex_OfValues(t *testing.T) {
+	t.Parallel()
+
+	// The "?" of a key that is not the first key of a block mapping cannot
+	// be the token of a rejected mapping, so it names the key in both
+	// readings.
+	tcs := map[string]struct {
+		input string
+		want  string
+		// The path from the Index that OfValues reads.
+		wantKey string
+	}{
+		"first key":               {input: "a:\n  ? b\n  c: 1\n", want: "$.a", wantKey: "$.a.b~"},
+		"first key with a value":  {input: "a:\n  ? b\n  : 1\n", want: "$.a", wantKey: "$.a.b~"},
+		"first key of an element": {input: "- ? b\n", want: "$[0]", wantKey: "$[0].b~"},
+		"second key":              {input: "a:\n  c: 1\n  ? b\n", want: "$.a.b~", wantKey: "$.a.b~"},
+		"key of a flow mapping":   {input: "a: {? b}\n", want: "$.a.b~", wantKey: "$.a.b~"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+			r, tk := doc.DocumentResolver(), find(t, doc.Tokens(), "?")
+			idx := pathindex.New(doc.AST())
+
+			for of, want := range map[*pathindex.Index]string{idx: tc.wantKey, idx.OfValues(): tc.want} {
+				path, selects, ok := of.OwnerPath(r, tk)
+				require.True(t, ok)
+				assert.True(t, selects)
+				assert.Equal(t, want, path.String())
+
+				merged, ok := of.MergedOwnerPath(r, tk)
+				require.True(t, ok)
+				assert.Equal(t, want, merged.String())
+
+				// OwnerToken gives the token that the path points at.
+				at, err := r.Token(path)
+				require.NoError(t, err)
+				assert.Same(t, at, of.OwnerToken(tk))
+			}
+		})
+	}
 }
 
 func TestIndex_MergedOwnerPath(t *testing.T) {

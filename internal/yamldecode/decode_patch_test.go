@@ -2783,6 +2783,41 @@ func TestUnmarshalWrappedTypeError(t *testing.T) {
 	}
 }
 
+func TestUnmarshalExplicitKeyRejectionToken(t *testing.T) {
+	t.Parallel()
+
+	// The error of a block mapping sits at the "?" of its first key, and
+	// the error of the key sits at the node of the key. Go-yaml puts both
+	// at a token of the key when the text leaves out the ":".
+	tcs := map[string]struct {
+		target any
+		input  string
+		want   string
+	}{
+		"mapping":              {input: "? a\n", target: new(int), want: "?"},
+		"mapping with a value": {input: "? a\n: 1\n", target: new(int), want: "?"},
+		"mapping for a slice":  {input: "? [1]\n", target: new([]int), want: "?"},
+		"key":                  {input: "? a\n", target: new(map[int]int), want: "a"},
+		"mapping for a string": {input: "? a\n", target: new(string), want: "?"},
+		"implicit key":         {input: "a: 1\n", target: new(int), want: ":"},
+		"flow mapping":         {input: "{? a}\n", target: new(int), want: "{"},
+		"mapping under a tag":  {input: "!!int\n? a\n", target: new(int), want: "!!int"},
+		"boolean tag":          {input: "!!bool\n? a\n", target: new(bool), want: "!!bool"},
+		"surplus element":      {input: "- ? a\n", target: new([0]int), want: "?"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var yamlErr up.Error
+
+			require.ErrorAs(t, yaml.Unmarshal([]byte(tc.input), tc.target), &yamlErr)
+			assert.Equal(t, tc.want, yamlErr.GetToken().Value)
+		})
+	}
+}
+
 func TestUnmarshalInterfaceUnmarshalerCallback(t *testing.T) {
 	t.Parallel()
 

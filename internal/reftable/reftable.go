@@ -8,6 +8,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
@@ -205,8 +206,9 @@ func (t *Table) Places(tk *token.Token) *Places {
 // the reference documents where the go-yaml decoder can report the token
 // of p, in document order. The argument node is a node of the reference
 // documents as the decoder reads it, such as an anchor that [Table.Anchor]
-// returns. A place is a node that has the token as its own token, or an
-// entry whose key has the token as its token. The decoder reports an
+// returns. A place is a node that the decoder reports by the token, as
+// [yamldecode.ValueToken] returns it, or an entry whose key has the token,
+// on a tag or an anchor or on the key itself. The decoder reports an
 // unknown field at such a key, so the path to a key ends in the `~`
 // selector of [paths.Path.Key]. A node inside a place is not a place of
 // its own.
@@ -218,7 +220,8 @@ func (t *Table) Places(tk *token.Token) *Places {
 // anchor that it reads as null, so Paths does not follow such an alias,
 // and a loop of anchors ends. It does not return a path through a key that
 // does not have text a selector can match, as [paths.Resolver.KeyName]
-// spells keys.
+// spells keys. When the token of p is inside such a key, the place is the
+// mapping that holds the key.
 func (p *Places) Paths(node ast.Node) []paths.Path {
 	w := p.walk(true)
 	w.find(node, paths.Current())
@@ -315,7 +318,7 @@ func (w *placeWalk) find(node ast.Node, at paths.Path) {
 		return
 	}
 
-	if node.GetToken() == w.p.tk {
+	if yamldecode.ValueToken(node) == w.p.tk {
 		w.add(at)
 
 		return
@@ -365,6 +368,10 @@ func (w *placeWalk) entry(entry *ast.MappingValueNode, at paths.Path) {
 
 	name, ok := w.keyName(entry.Key)
 	if !ok {
+		if w.holdsToken(entry.Key) {
+			w.add(at)
+		}
+
 		return
 	}
 
@@ -373,7 +380,7 @@ func (w *placeWalk) entry(entry *ast.MappingValueNode, at paths.Path) {
 		child = at.Child(name)
 	}
 
-	if astnode.KeyToken(entry) == w.p.tk {
+	if w.isKey(entry.Key) {
 		if w.collect {
 			child = child.Key()
 		}
@@ -386,16 +393,52 @@ func (w *placeWalk) entry(entry *ast.MappingValueNode, at paths.Path) {
 	w.find(entry.Value, child)
 }
 
+// holdsToken reports whether a node inside key has the token of p.
+func (w *placeWalk) holdsToken(key ast.Node) bool {
+	held := false
+
+	astnode.Inspect(key, func(n ast.Node) bool {
+		held = held || !astnode.IsNil(n) && n.GetToken() == w.p.tk
+
+		return !held
+	})
+
+	return held
+}
+
+// isKey reports whether the token of p is a token of key, a key with a
+// name. The decoder reports a key at its tag or at its content.
+func (w *placeWalk) isKey(key ast.Node) bool {
+	for !astnode.IsNil(key) {
+		if key.GetToken() == w.p.tk {
+			return true
+		}
+
+		switch k := key.(type) {
+		case *ast.MappingKeyNode:
+			key = k.Value
+		case *ast.AnchorNode:
+			key = k.Value
+		case *ast.TagNode:
+			key = k.Value
+		default:
+			return false
+		}
+	}
+
+	return false
+}
+
 // merged adds the places through the entries of each mapping that value,
 // the value of a `<<` merge key, brings into the mapping that the path at
-// names. A node of value that has the token as its own token is a place
+// names. A node of value that the decoder reports by the token is a place
 // with that path.
 func (w *placeWalk) merged(value ast.Node, at paths.Path) {
 	if w.done() || astnode.IsNil(value) {
 		return
 	}
 
-	if value.GetToken() == w.p.tk {
+	if yamldecode.ValueToken(value) == w.p.tk {
 		w.add(at)
 
 		return
