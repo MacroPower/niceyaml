@@ -1016,6 +1016,15 @@
 // [ErrOverflow], and the error for an unknown field matches
 // [ErrUnknownField]. Each of them also matches ErrDecode.
 //
+// No path spells a key that is a collection, such as the key of
+// `? {a: b}`. The rejection of such a key, or of a value below it, binds at
+// its position without a path. When the key lies in a reference document,
+// the rejection names the mapping that holds the key instead. The error of
+// a value that decodes itself names that mapping too, and each `@` path in
+// the error gives way to the path of the mapping. When a value at or above
+// the mapping decodes itself and its callback returns several errors, each
+// `@` path in them reads from that value instead.
+//
 // The path names the way that the decode read the value, and the position
 // names where the document writes it, as for a schema error. A value
 // inside an anchor that an alias or a `<<` merge key brings in thus

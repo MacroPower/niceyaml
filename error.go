@@ -593,6 +593,11 @@ type move struct {
 	// does not resolve in any document. [SourceError.Unresolved] reports
 	// ErrAmbiguousPath for every error below.
 	ambiguous bool
+	// The errors below read their `@` paths from a value that no path
+	// selects, such as one inside a key that is a collection. The base is
+	// the path of the nearest value above it. Each `@` path below thus gives
+	// way to the base.
+	nearest bool
 	// The self-validation walk set base at or below a slice, an array, or
 	// a map that decodes itself. Every error below binds at that value. So
 	// each name of decoded data that an error reads from a value under
@@ -1594,10 +1599,11 @@ func (m *move) apply(l locus) locus {
 // path to l when l does not have one. A base that replaces stands in place
 // of the path of l, because the base is that path as a layer holds it. An
 // only fallback stands in for the path, so m alone sets ambiguous. The
-// names of decoded data that l reads from the value at the base become a
-// path where m translates them. Where m seals, the names that m does not
-// translate become the path that l shows for them. Where the base of m
-// names decoded data, l reads below those names.
+// base of a nearest move stands in for an `@` path of l too. The names of
+// decoded data that l reads from the value at the base become a path where
+// m translates them. Where m seals, the names that m does not translate
+// become the path that l shows for them. Where the base of m names decoded
+// data, l reads below those names.
 func (m *move) applyOwn(l locus) locus {
 	l.ambiguous = l.ambiguous || m.ambiguous
 
@@ -1617,6 +1623,10 @@ func (m *move) applyOwn(l locus) locus {
 
 	if !l.hasPath || l.path.IsAbsolute() {
 		return l.rebase(m.base)
+	}
+
+	if m.nearest {
+		l = locus{loc: l.loc, path: paths.Current(), hasPath: true, ambiguous: m.ambiguous}
 	}
 
 	l = m.typed.translate(l)
@@ -1658,9 +1668,9 @@ func (m *move) at() locus {
 }
 
 // chains reports whether m holds a field that [move.then] cannot join into
-// one move. Such fields are data, typed, seals, and next.
+// one move. Such fields are data, typed, nearest, seals, and next.
 func (m *move) chains() bool {
-	return m != nil && (m.data != nil || m.typed != nil || m.seals || m.next != nil)
+	return m != nil && (m.data != nil || m.typed != nil || m.nearest || m.seals || m.next != nil)
 }
 
 // then returns the move of a child below m and then inner, with the bases,

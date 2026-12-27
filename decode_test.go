@@ -35981,6 +35981,324 @@ func TestDocument_Decode_Rejection_ReferenceSequenceKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_Rejection_CollectionKeyInReference(t *testing.T) {
+	t.Parallel()
+
+	// No path spells a key that is a collection, so the error of such a key
+	// or of a value below it names the mapping that holds the key, at the
+	// alias that reads it.
+	type config[T any] struct {
+		J any `yaml:"j"`
+		I T   `yaml:"i"`
+	}
+
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	intKeys := decodeAs[config[map[int]int]]()
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		value  string
+		want   string
+	}{
+		"flow mapping": {
+			decode: intKeys,
+			value:  "? {a: b}",
+			want:   "expected integer, got mapping",
+		},
+		"block mapping that ends on a colon": {
+			decode: intKeys,
+			value:  "? a:",
+			want:   "expected integer, got mapping",
+		},
+		"block mapping with an explicit key": {
+			decode: intKeys,
+			value:  "? ? a",
+			want:   "expected integer, got mapping",
+		},
+		"flow sequence": {
+			decode: intKeys,
+			value:  "? [1]",
+			want:   "expected integer, got sequence",
+		},
+		"block sequence": {
+			decode: intKeys,
+			value:  "? - a",
+			want:   "expected integer, got sequence",
+		},
+		"tagged and anchored mapping": {
+			decode: intKeys,
+			value:  "? !!map &m {a: b}",
+			want:   "expected integer, got mapping",
+		},
+		"value inside a mapping": {
+			decode: decodeAs[config[map[point]int]](),
+			value:  "? {a: x}",
+			want:   "expected integer, got string",
+		},
+		"unknown field inside a mapping": {
+			decode: decodeAs[config[map[point]int]](niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)),
+			value:  "? {b: 1}",
+			want:   `unknown field "b"`,
+		},
+		"key type that wraps the error of its callback": {
+			decode: decodeAs[config[map[callbackInt]int]](),
+			value:  "? {a: 1}",
+			want:   "wrapped: expected integer, got mapping",
+		},
+		"key type that rejects its node": {
+			decode: decodeAs[config[map[locatedReject]int]](),
+			value:  "? {a: 1}",
+			want:   "bad key",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			references := niceyaml.NewSourceFromString(
+				stringtest.LinesLF("x: &x", "  "+tc.value, "y: &y 1"),
+			)
+
+			// The second document reads two anchors, so the token of the
+			// rejection tells which alias led to it.
+			for input, pos := range map[string]string{
+				"i: *x\n":        "1:4",
+				"j: *y\ni: *x\n": "2:4",
+			} {
+				doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+					input,
+					niceyaml.WithReferences(references),
+				))
+
+				err := tc.decode(t.Context(), doc)
+				require.EqualError(t, err, pos+": $.i: "+tc.want)
+				require.ErrorIs(t, err, niceyaml.ErrDecode)
+				require.NoError(t, yamltest.RequireSourceError(t, err).Unresolved())
+			}
+		})
+	}
+
+	t.Run("value of the entry", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+			"i: *x\n",
+			niceyaml.WithReferences(niceyaml.NewSourceFromString(
+				stringtest.LinesLF("x: &x", "  ? {a: 1}", "  : b: x"),
+			)),
+		))
+
+		_, err := doc.Decode[config[map[point]map[string]int]](t.Context())
+		require.EqualError(t, err, "1:4: $.i: expected integer, got string")
+	})
+}
+
+func TestDocument_Decode_Rejection_CollectionKeyThroughAlias(t *testing.T) {
+	t.Parallel()
+
+	// The token of the document locates each rejection. The path of the
+	// alias ends at the mapping that holds the key, so it does not select
+	// the token, and the error leaves it out.
+	type config[T any] struct {
+		J any `yaml:"j"`
+		I T   `yaml:"i"`
+	}
+
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   string
+	}{
+		"key": {
+			decode: decodeAs[config[map[int]int]](),
+			input:  stringtest.LinesLF("j: &x", "  ? {a: b}", "i: *x"),
+			want:   "2:5: expected integer, got mapping",
+		},
+		"value inside the key": {
+			decode: decodeAs[config[map[point]int]](),
+			input:  stringtest.LinesLF("j: &x", "  ? {a: b}", "i: *x"),
+			want:   "2:9: expected integer, got string",
+		},
+		"value below the key": {
+			decode: decodeAs[config[map[point]map[string]int]](),
+			input:  stringtest.LinesLF("j: &x", "  ? {a: 1}", "  : {b: foo}", "i: *x"),
+			want:   "3:9: expected integer, got string",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+			require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+		})
+	}
+}
+
+func TestDocument_Decode_CollectionKeyWithoutToken(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reports an embedded pointer to an unexported struct
+	// without a token. The error binds at the mapping that holds the
+	// collection key, also where that mapping is the root value.
+	type inner struct {
+		X int `yaml:"x"`
+	}
+
+	type field[T any] struct {
+		I T `yaml:"i"`
+	}
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		input      string
+		references string
+		want       string
+	}{
+		"key of the root mapping": {
+			decode: decodeAs[map[struct {
+				*inner `yaml:",inline"`
+			}]int](),
+			input: "? {x: 1}\n: 1\n",
+			want:  "1:4: $: ",
+		},
+		"value of the root mapping": {
+			decode: decodeAs[map[[1]int]struct {
+				*inner `yaml:",inline"`
+			}](),
+			input: "? [1]\n: {x: 1}\n",
+			want:  "1:4: $: ",
+		},
+		"value of a root mapping in a reference document": {
+			decode: decodeAs[map[[1]int]struct {
+				*inner `yaml:",inline"`
+			}](),
+			input:      "*x\n",
+			references: "x: &x\n  ? [1]\n  : {x: 1}\n",
+			want:       "1:1: $: ",
+		},
+		"key of a field": {
+			decode: decodeAs[field[map[struct {
+				*inner `yaml:",inline"`
+			}]int]](),
+			input: "i:\n  ? {x: 1}\n  : 1\n",
+			want:  "1:1: $.i: ",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.Document(t, niceyaml.NewSourceFromString(
+				tc.input,
+				niceyaml.WithReferences(niceyaml.NewSourceFromString(tc.references)),
+			))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(
+				t,
+				err,
+				tc.want+"cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+			)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+// locatedReject decodes itself and reports a problem at an `@` path.
+type locatedReject struct{}
+
+func (*locatedReject) UnmarshalYAML(ast.Node) error {
+	return niceyaml.NewError("bad key", niceyaml.AtPath(paths.Current().Child("q")))
+}
+
+// joinedReject decodes itself and reports two problems, one of them at an
+// `@` path.
+type joinedReject struct{}
+
+func (*joinedReject) UnmarshalYAML(ast.Node) error {
+	return errors.Join(
+		niceyaml.NewError("first", niceyaml.AtPath(paths.Current().Child("q"))),
+		niceyaml.NewError("second"),
+	)
+}
+
+// callbackMap decodes itself through its callback into a map with keys of
+// type K and wraps the error.
+type callbackMap[K comparable] struct {
+	v map[K]int
+}
+
+func (c *callbackMap[K]) UnmarshalYAML(unmarshal func(any) error) error {
+	err := unmarshal(&c.v)
+	if err != nil {
+		return fmt.Errorf("map: %w", err)
+	}
+
+	return nil
+}
+
+func TestDocument_Decode_UnmarshalerError_CollectionKey(t *testing.T) {
+	t.Parallel()
+
+	// An `@` path that an unmarshaler writes inside a collection key does
+	// not have a path in the document. The error names the mapping that
+	// holds the key, and not the entry q of that mapping.
+	type field[T any] struct {
+		I T `yaml:"i"`
+	}
+
+	type point struct {
+		A int `yaml:"a"`
+	}
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		want   string
+	}{
+		"key": {
+			decode: decodeAs[field[map[locatedReject]int]](),
+			want:   "1:1: $.i: bad key",
+		},
+		"value": {
+			decode: decodeAs[field[map[point]locatedReject]](),
+			want:   "2 problems\n1:1: $.i: bad key\n4:3: $.i.q~: expected mapping, got string",
+		},
+		"key with two problems": {
+			decode: decodeAs[field[map[joinedReject]int]](),
+			want:   "1:1: $.i: first\n1:1: $.i: second",
+		},
+		"key inside a value that decodes itself": {
+			decode: decodeAs[field[callbackMap[locatedReject]]](),
+			want:   "1:1: $.i: map: bad key",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, stringtest.LinesLF("i:", "  ? {a: 1}", "  : 1", "  q: 1"))
+
+			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
 func TestDocument_Decode_UnknownFields_ExplicitKeys(t *testing.T) {
 	t.Parallel()
 

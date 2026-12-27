@@ -8850,7 +8850,7 @@ func TestCollectErrorsInlineMapOrder(t *testing.T) {
 }
 
 // pathOf returns the path of a PathError in err, with "~" after the name
-// of a key, or "(no path)".
+// of a key, or "(no path)". A key without a name reads "(unnamed)".
 func pathOf(err error) string {
 	located, ok := errors.AsType[*yaml.PathError](err)
 	if !ok {
@@ -8865,6 +8865,10 @@ func pathOf(err error) string {
 		switch {
 		case step.IsIndex:
 			fmt.Fprintf(&b, "[%d]", step.Index)
+		case step.Unnamed && step.IsKey:
+			b.WriteString(".(unnamed)~")
+		case step.Unnamed:
+			b.WriteString(".(unnamed)")
 		case step.IsKey:
 			fmt.Fprintf(&b, ".%s~", step.Key)
 		default:
@@ -9008,8 +9012,8 @@ func TestCollectErrorsPathOfAliasKey(t *testing.T) {
 		assert.Equal(t, []yaml.Step{{Key: "b"}, {Key: "3"}}, located.Path)
 	})
 
-	// An alias key inside its own anchor keeps the name "*", because the
-	// node of that anchor is not whole yet.
+	// An alias key inside its own anchor does not have a name, because the
+	// anchor holds a collection.
 	t.Run("alias key inside its anchor", func(t *testing.T) {
 		t.Parallel()
 
@@ -9019,7 +9023,7 @@ func TestCollectErrorsPathOfAliasKey(t *testing.T) {
 
 		located, ok := errors.AsType[*yaml.PathError](err)
 		require.True(t, ok, "%T: %v", err, err)
-		assert.Equal(t, []yaml.Step{{Key: "a"}, {Key: "*"}}, located.Path)
+		assert.Equal(t, []yaml.Step{{Key: "a"}, {Unnamed: true}}, located.Path)
 	})
 }
 
@@ -17203,7 +17207,7 @@ func TestCollectErrorsPathOfExplicitKey(t *testing.T) {
 	t.Parallel()
 
 	// The path names an explicit key by the text of its node, and not by
-	// its "?". The node of a flow mapping key starts with its "{".
+	// its "?". A key that is a collection does not have a name.
 	tcs := map[string]struct {
 		input  string
 		decode func(src []byte) error
@@ -17234,7 +17238,43 @@ func TestCollectErrorsPathOfExplicitKey(t *testing.T) {
 
 				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
 			},
-			want: "$.{~.a",
+			want: "$.(unnamed)~.a",
+		},
+		"value of a flow mapping key": {
+			input: "{{a: 1}: x}\n",
+			decode: func(src []byte) error {
+				var v map[struct{ A int }]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.(unnamed)",
+		},
+		"block mapping key without a value": {
+			input: "? a:\n",
+			decode: func(src []byte) error {
+				var v map[int]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.(unnamed)~",
+		},
+		"anchored sequence key under a tag": {
+			input: "? !!seq &x [1]\n",
+			decode: func(src []byte) error {
+				var v map[int]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$.(unnamed)~",
+		},
+		"alias key to a mapping": {
+			input: "- &x {a: 1}\n- ? *x\n",
+			decode: func(src []byte) error {
+				var v [2]map[int]int
+
+				return yaml.UnmarshalWithOptions(src, &v, yaml.CollectErrors())
+			},
+			want: "$[1].(unnamed)~",
 		},
 	}
 

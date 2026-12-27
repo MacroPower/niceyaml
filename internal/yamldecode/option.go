@@ -262,9 +262,10 @@ func ResolveMergeAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) Deco
 // that error alone. Each error comes in a [PathError] with the path on
 // which the decoder read its value. The path names a key with an anchor or
 // a tag by its text. It names an alias key by the text of the node of its
-// anchor. A map still stops at the error of a key or of a `<<` merge key,
-// as go-yaml does. Without CollectErrors, a decode returns the first error
-// it finds.
+// anchor. A key that is a collection does not have a name, and
+// [Step.Unnamed] marks its step. A map still stops at the error of a key or
+// of a `<<` merge key, as go-yaml does. Without CollectErrors, a decode
+// returns the first error it finds.
 func CollectErrors() DecodeOption {
 	return func(d *Decoder) error {
 		d.collectErrors = true

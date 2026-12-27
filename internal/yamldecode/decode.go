@@ -983,6 +983,9 @@ type Step struct {
 	IsIndex bool
 	// Whether the step names the key of the entry and not its value.
 	IsKey bool
+	// Whether the key does not have a name, because it is a collection. Key
+	// is then empty.
+	Unnamed bool
 }
 
 // PathError is an error of a decode under [CollectErrors] with the path of
@@ -1019,12 +1022,13 @@ func (d *Decoder) located(err error, steps ...Step) error {
 	return &PathError{Err: err, Path: append(append(path, d.path...), steps...)}
 }
 
-// keyName returns the name of key for a [Step]. The name is the text of the
-// key past each anchor and each tag on it. An alias key takes the name of
-// the node of its anchor, unless the alias reads its anchor from inside it.
-// The key of an entry that the decoder made for an inline field has no
-// token.
-func (d *Decoder) keyName(ctx context.Context, key ast.Node) string {
+// keyStep returns the [Step] of the value of the entry with the key key. The
+// step names the key by the text of the key past each anchor and each tag on
+// it. An alias key takes the name of the node of its anchor. A key that is a
+// collection does not have a name. Neither does an alias that reads its
+// anchor from inside it, because that anchor holds a collection. The key of
+// an entry that the decoder made for an inline field has no token.
+func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 	if alias, ok := key.(*ast.AliasNode); ok {
 		if text := d.aliasKey(alias); !d.isOpen(ctx, text) {
 			if node := d.anchorNodeMap[text]; node != nil {
@@ -1043,13 +1047,17 @@ func (d *Decoder) keyName(ctx context.Context, key ast.Node) string {
 		}
 		break
 	}
+	switch key.(type) {
+	case *ast.MappingNode, *ast.MappingValueNode, *ast.SequenceNode, *ast.AliasNode:
+		return Step{Unnamed: true}
+	}
 	if tk := key.GetToken(); tk != nil {
-		return tk.Value
+		return Step{Key: tk.Value}
 	}
 	if made, ok := key.(*ast.StringNode); ok {
-		return made.Value
+		return Step{Key: made.Value}
 	}
-	return ""
+	return Step{}
 }
 
 // below is createDecodedNewValue for a value at step below the value that
@@ -4613,6 +4621,9 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		// collection that is the implicit key of an entry of a flow
 		// collection.
 		keyNode := keyNodeOf(key)
+		valueStep := d.keyStep(ctx, keyNode)
+		keyStep := valueStep
+		keyStep.IsKey = true
 		k := d.createDecodableValue(keyType, keyNode)
 		// A key of a pointer type decodes as a pointer value does, so a
 		// null gives a nil pointer and an alias takes the pointer of its
@@ -4620,7 +4631,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 		if keyType.Kind() != reflect.Ptr && d.canDecodeByUnmarshaler(k) {
 			// The step of the key is on the path before the unmarshaler
 			// runs, because its callback adds the path to an error.
-			err := d.at(Step{Key: d.keyName(ctx, keyNode), IsKey: true}, func() error {
+			err := d.at(keyStep, func() error {
 				if err := d.decodeKeyByUnmarshaler(ctx, k, keyNode); err != nil {
 					return d.ownError(err, keyNode)
 				}
@@ -4630,7 +4641,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 				return false, d.noted(found, err)
 			}
 		} else {
-			keyVal, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode), IsKey: true}, keyType, k, keyNode)
+			keyVal, err := d.below(ctx, keyStep, keyType, k, keyNode)
 			if err != nil {
 				return false, d.noted(found, err)
 			}
@@ -4661,7 +4672,7 @@ func (d *Decoder) fillMap(ctx context.Context, mapValue reflect.Value, src ast.N
 			}
 			continue
 		}
-		dstValue, err := d.below(ctx, Step{Key: d.keyName(ctx, keyNode)}, valueType, reflect.Value{}, value)
+		dstValue, err := d.below(ctx, valueStep, valueType, reflect.Value{}, value)
 		if err != nil {
 			d.note(&found, err)
 		}
