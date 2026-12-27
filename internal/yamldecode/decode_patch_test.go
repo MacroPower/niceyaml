@@ -9418,6 +9418,178 @@ func TestCollectErrorsInlineFieldWithoutMapping(t *testing.T) {
 	}
 }
 
+func TestCollectErrorsInlineMapKey(t *testing.T) {
+	t.Parallel()
+
+	type outer struct {
+		M map[int]int `yaml:",inline"`
+	}
+
+	type nested struct {
+		In outer `yaml:",inline"`
+	}
+
+	// The map reads the key nodes of the document, so the rejection of a
+	// key names its place. Go-yaml gives it no token.
+	tcs := map[string]struct {
+		target any
+		input  string
+		want   string
+	}{
+		"plain": {
+			target: &outer{},
+			input:  "n: 1\n",
+			want:   "1:1 $.n~",
+		},
+		"later key of a block mapping": {
+			target: &struct{ S outer }{},
+			input:  "a: 1\ns:\n  ? 'n'\n  : 1\n",
+			want:   "3:5 $.s.n~",
+		},
+		"literal": {
+			target: &outer{},
+			input:  "? |-\n  n\n: 1\n",
+			want:   "1:3 $.n~",
+		},
+		"inline map of an inline struct": {
+			target: &nested{},
+			input:  "{n: 1}\n",
+			want:   "1:2 $.n~",
+		},
+		"merged entry": {
+			target: &struct{ S outer }{},
+			input:  "a: &a {n: 1}\ns: {<<: *a}\n",
+			want:   "1:8 $.s.n~",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := yaml.UnmarshalWithOptions([]byte(tc.input), tc.target, yaml.CollectErrors())
+			require.Error(t, err)
+			assert.Equal(t, tc.want, errorAt(t, err)+" "+pathOf(err))
+		})
+	}
+}
+
+// decodeInlineMap decodes input into a struct that holds a map with keys of
+// type K inline, into one that holds that struct inline, and into the map
+// itself. It checks that the maps are equal, and returns the map.
+func decodeInlineMap[K comparable](t *testing.T, input string, opts ...yaml.DecodeOption) map[K]int {
+	t.Helper()
+
+	type outer struct {
+		V map[K]int `yaml:",inline"`
+	}
+
+	var (
+		inline outer
+		nested struct {
+			In outer `yaml:",inline"`
+		}
+		alone map[K]int
+	)
+
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &alone, opts...))
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &inline, opts...))
+	require.NoError(t, yaml.UnmarshalWithOptions([]byte(input), &nested, opts...))
+	assert.Equal(t, alone, inline.V)
+	assert.Equal(t, alone, nested.In.V)
+
+	return inline.V
+}
+
+func TestUnmarshalInlineMapKeys(t *testing.T) {
+	t.Parallel()
+
+	// An inline map reads its keys as the same map does in a field that is
+	// not inline. Go-yaml hands an unmarshaler of a key empty text, and a
+	// node whose String method panics.
+	tcs := map[string]struct {
+		input string
+		// The keys as an UnmarshalText method and as an UnmarshalYAML
+		// method get them, with their values.
+		text map[textValue]int
+		yaml map[bytesValue]int
+	}{
+		"block mapping": {
+			input: "text: 1\nn: 2\n",
+			text:  map[textValue]int{{"text"}: 1, {"n"}: 2},
+			yaml:  map[bytesValue]int{{"text"}: 1, {"n"}: 2},
+		},
+		"one key": {
+			input: "{n: 1}\n",
+			text:  map[textValue]int{{"n"}: 1},
+			yaml:  map[bytesValue]int{{"n"}: 1},
+		},
+		"quoted keys": {
+			input: "'a b': 1\n\"5\": 2\n",
+			text:  map[textValue]int{{"a b"}: 1, {"5"}: 2},
+			yaml:  map[bytesValue]int{{"'a b'"}: 1, {`"5"`}: 2},
+		},
+		"explicit key": {
+			input: "? n\n: 1\n",
+			text:  map[textValue]int{{"n"}: 1},
+			yaml:  map[bytesValue]int{{"n\n"}: 1},
+		},
+		"tagged key": {
+			input: "!!str 5: 1\n",
+			text:  map[textValue]int{{"5"}: 1},
+			yaml:  map[bytesValue]int{{"!!str 5"}: 1},
+		},
+		"anchored key": {
+			input: "&a n: 1\nm: 2\n",
+			text:  map[textValue]int{{"n"}: 1, {"m"}: 2},
+			yaml:  map[bytesValue]int{{"n"}: 1, {"m"}: 2},
+		},
+		"alias key": {
+			input: "&a n: 1\n<<: {&b m: 2}\n? *b\n: 3\n",
+			text:  map[textValue]int{{"n"}: 1, {"m"}: 3},
+			yaml:  map[bytesValue]int{{"n"}: 1, {"m"}: 3},
+		},
+		"merge": {
+			input: "<<: [{a: 1, b: 1}, {b: 2, c: 2}]\na: 3\n",
+			text:  map[textValue]int{{"a"}: 3, {"b"}: 1, {"c"}: 2},
+			yaml:  map[bytesValue]int{{"a"}: 3, {"b"}: 1, {"c"}: 2},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, opts := range [][]yaml.DecodeOption{nil, {yaml.DisallowUnknownField()}} {
+				assert.Equal(t, tc.text, decodeInlineMap[textValue](t, tc.input, opts...))
+				assert.Equal(t, tc.yaml, decodeInlineMap[bytesValue](t, tc.input, opts...))
+
+				// The helper compares each of these with the map alone.
+				assert.Len(t, decodeInlineMap[nodeValue](t, tc.input, opts...), len(tc.text))
+				assert.Len(t, decodeInlineMap[anyValue](t, tc.input, opts...), len(tc.text))
+				assert.Len(t, decodeInlineMap[bytesByCallback](t, tc.input, opts...), len(tc.text))
+				assert.Len(t, decodeInlineMap[string](t, tc.input, opts...), len(tc.text))
+				assert.Len(t, decodeInlineMap[any](t, tc.input, opts...), len(tc.text))
+			}
+		})
+	}
+
+	t.Run("node of the key", func(t *testing.T) {
+		t.Parallel()
+
+		body := parseBody(t, "n: 1\n")
+		mapping, ok := body.(*ast.MappingNode)
+		require.True(t, ok)
+
+		var v struct {
+			V map[heldNode]int `yaml:",inline"`
+		}
+
+		require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(body, &v))
+		assert.Equal(t, map[heldNode]int{{node: mapping.Values[0].Key}: 1}, v.V)
+	})
+}
+
 // bytesByCallback decodes itself through the callback of an
 // InterfaceUnmarshaler into a [bytesValue], and holds its text.
 type bytesByCallback struct{ s string }

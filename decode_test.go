@@ -27513,7 +27513,6 @@ func TestErrDecode(t *testing.T) {
 		// Decodes the node under the key outer.
 		scoped := decodeAtAs[cfg](paths.Current().Child("outer"))
 
-		// A line of -1 means that the rejection does not carry a location.
 		tcs := map[string]struct {
 			input  string
 			decode func(ctx context.Context, dd *niceyaml.Node) error
@@ -27579,25 +27578,33 @@ func TestErrDecode(t *testing.T) {
 				}](),
 				line: 0,
 			},
-			// The decoder reports a key of an inline map without a token.
-			// The decode cannot tell such a key from a token of a
-			// reference document, so it binds the rejection at the alias
-			// too.
+			// The token of the key is one of the document, so the rejection
+			// binds at the key and not at an alias.
 			"key of an inline map beside an alias to a reference": {
-				input: "a: *other\n",
+				input: "a:\n  *other\n",
 				decode: decodeIntoAs[struct {
 					M map[int]int `yaml:",inline"`
 				}](),
 				line: 0,
 			},
-			// None of the anchors holds that key. So the rejection does
-			// not carry a location when the decode reads two aliases.
 			"key of an inline map beside two aliases to references": {
-				input: "a: *other\nb: *other\n",
+				input: "\na: *other\nb: *other\n",
 				decode: decodeIntoAs[struct {
 					M map[int]int `yaml:",inline"`
 				}](),
-				line: -1,
+				line: 1,
+			},
+			// The merge brings in the key, so the rejection binds at the
+			// alias of the merge.
+			"key of an inline map that a merge of a reference brings in": {
+				input: "a: *other\nb: {<<: *base}\n",
+				decode: decodeIntoAs[struct {
+					A any `yaml:"a"`
+					B struct {
+						M map[int]any `yaml:",inline"`
+					} `yaml:"b"`
+				}](),
+				line: 1,
 			},
 		}
 
@@ -27617,12 +27624,6 @@ func TestErrDecode(t *testing.T) {
 				srcErr := yamltest.RequireSourceError(t, err)
 
 				rng, ok := srcErr.Range()
-				if tc.line < 0 {
-					assert.False(t, ok, "the rejection binds at an alias that may not have read it")
-
-					return
-				}
-
 				require.True(t, ok, "the rejection carries no location")
 				assert.Equal(t, tc.line, rng.Start.Line)
 			})
@@ -27919,9 +27920,9 @@ func TestErrDecode(t *testing.T) {
 		}
 	})
 
-	// The decoder builds the mapping of an inline field itself, so the keys
-	// of that mapping do not carry a token. The rejection of such a key
-	// binds at the path on which the decoder read it.
+	// The decoder builds the mapping of an inline field itself. The entries
+	// of that mapping are those of the document, so the rejection of a key
+	// names its place.
 	t.Run("key of an inline map binds at its path", func(t *testing.T) {
 		t.Parallel()
 
@@ -27930,16 +27931,16 @@ func TestErrDecode(t *testing.T) {
 		}
 
 		err := yamltest.FirstDocument(t, "a: 1\n").DecodeInto(t.Context(), &v)
-		require.EqualError(t, err, "1:1: $.a~: cannot unmarshal string into Go struct field .M of type int")
+		require.EqualError(t, err, "1:1: $.a~: expected integer, got string")
 		require.ErrorIs(t, err, niceyaml.ErrDecode)
+		require.ErrorIs(t, err, niceyaml.ErrWrongKind)
 	})
 
 	t.Run("value of an inline map matches at its token", func(t *testing.T) {
 		t.Parallel()
 
 		// The mapping the decoder builds for an inline field holds the
-		// values of the source, so a value keeps its token though its key
-		// has none.
+		// entries of the source, so a value keeps its token.
 		dd := yamltest.FirstDocument(t, "a: 1\nb: x\n")
 
 		var v struct {
@@ -36618,6 +36619,58 @@ func TestDocument_Decode_Rejection_InlineField(t *testing.T) {
 			}
 
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestDocument_Decode_InlineMapKeys(t *testing.T) {
+	t.Parallel()
+
+	// An inline map hands the unmarshaler of its key type the key of the
+	// document, as the same map alone does.
+	type target struct {
+		V map[rawText]int `yaml:",inline"`
+	}
+
+	tcs := map[string]struct {
+		want  map[rawText]int
+		input string
+		ref   string
+	}{
+		"mapping": {
+			input: "text: 1\nn: 2\n",
+			want:  map[rawText]int{{text: "text"}: 1, {text: "n"}: 2},
+		},
+		"one key": {
+			input: "{'n': 1}\n",
+			want:  map[rawText]int{{text: "'n'"}: 1},
+		},
+		"alias key and merge of a reference document": {
+			input: "? *key\n: 1\n<<: *base\n",
+			ref:   "key: &key k\nbase: &base {n: 2, *key : 3}\n",
+			want:  map[rawText]int{{text: "k\n"}: 1, {text: "n"}: 2},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.ref != "" {
+				opts = append(opts, yamltest.References(tc.ref))
+			}
+
+			doc := yamltest.FirstDocument(t, tc.input, opts...)
+
+			got, err := doc.Decode[target](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V)
+
+			alone, err := doc.Decode[map[rawText]int](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, alone)
 		})
 	}
 }

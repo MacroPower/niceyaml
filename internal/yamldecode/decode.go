@@ -1078,8 +1078,7 @@ func (d *Decoder) located(err error, steps ...Step) error {
 // it. A literal or folded block scalar key takes its content as its name, and
 // not its header. An alias key takes the name of the node of its anchor. A key
 // that is a collection does not have a name. Neither does an alias that reads
-// its anchor from inside it, because that anchor holds a collection. The key
-// of an entry that the decoder made for an inline field has no token.
+// its anchor from inside it, because that anchor holds a collection.
 func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 	if alias, ok := key.(*ast.AliasNode); ok {
 		if text := d.aliasKey(alias); !d.isOpen(ctx, text) {
@@ -1107,9 +1106,6 @@ func (d *Decoder) keyStep(ctx context.Context, key ast.Node) Step {
 	}
 	if tk := key.GetToken(); tk != nil {
 		return Step{Key: tk.Value}
-	}
-	if made, ok := key.(*ast.StringNode); ok {
-		return Step{Key: made.Value}
 	}
 	return Step{}
 }
@@ -4212,11 +4208,11 @@ func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.No
 	return v, nil
 }
 
-// keyToNodeMap returns the key or the value node of each entry of node by
-// its key. When ctxs is not nil, it records there the context for the read
-// of each node that it returns. The decoder reads the entries that a merge
-// key brings in inside the anchor of the merge, and the entries of a
-// mapping built for an inline field as entryContext gives them.
+// keyToNodeMap returns each entry of node by its key, and the context for
+// the read of each entry by the value node of that entry. The decoder reads
+// the entries that a merge key brings in inside the anchor of the merge,
+// and the entries of a mapping built for an inline field as entryContext
+// gives them.
 //
 // A key of a mapping wins over a key that a merge key of the mapping
 // brings in, and a key of an earlier mapping of a merge wins over a key
@@ -4227,18 +4223,20 @@ func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.No
 // A mapping with a key
 // that does not read as a string gives no nodes. So a merged mapping with
 // such a key adds no nodes and no keys to the mapping that merges it.
-func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool, getKeyOrValueNode func(*ast.MapNodeIter) ast.Node, ctxs map[ast.Node]context.Context) (map[string]ast.Node, error) {
+func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]*ast.MappingValueNode, map[ast.Node]context.Context, error) {
 	f := &nodeFill{
-		nodes:             map[string]ast.Node{},
-		ctxs:              ctxs,
-		getKeyOrValueNode: getKeyOrValueNode,
-		ignoreMergeKey:    ignoreMergeKey,
+		nodes:          map[string]*ast.MappingValueNode{},
+		ctxs:           map[ast.Node]context.Context{},
+		ignoreMergeKey: ignoreMergeKey,
 	}
 	read, err := d.fillNodeMap(ctx, node, f, 0, 0)
-	if err != nil || !read {
-		return nil, err
+	if err != nil {
+		return nil, nil, err
 	}
-	return f.nodes, nil
+	if !read {
+		return nil, f.ctxs, nil
+	}
+	return f.nodes, f.ctxs, nil
 }
 
 // nodeFill holds the state of one keyToNodeMap read. The decoder writes
@@ -4246,10 +4244,9 @@ func (d *Decoder) keyToNodeMap(ctx context.Context, node ast.Node, ignoreMergeKe
 // nodes, under a number from fill, as setToMapValue does. So a key that a
 // chain of merges brings in costs the same however long the chain grows.
 type nodeFill struct {
-	nodes             map[string]ast.Node
-	ctxs              map[ast.Node]context.Context
-	getKeyOrValueNode func(*ast.MapNodeIter) ast.Node
-	fill              mapFill[string]
+	nodes map[string]*ast.MappingValueNode
+	ctxs  map[ast.Node]context.Context
+	fill  mapFill[string]
 	// undo holds the changes that the read made inside a merged mapping,
 	// so that it can drop a merged mapping with a key that does not read
 	// as a string.
@@ -4260,7 +4257,7 @@ type nodeFill struct {
 // nodeUndo holds the state of a key before a keyToNodeMap read of one
 // entry of a merged mapping.
 type nodeUndo struct {
-	node    ast.Node
+	node    *ast.MappingValueNode
 	key     string
 	from    int
 	hasNode bool
@@ -4314,7 +4311,9 @@ func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, n
 			}
 			continue
 		}
-		keyVal, err := d.nodeToValue(ctx, keyNode)
+		entry := mapIter.KeyValue()
+		entryCtx := entryContext(ctx, entry.Value)
+		keyVal, err := d.nodeToValue(entryCtx, keyNode)
 		if err != nil {
 			return false, err
 		}
@@ -4325,7 +4324,6 @@ func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, n
 		if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
 			return false, err
 		}
-		v := f.getKeyOrValueNode(mapIter)
 		prev, held := f.nodes[key]
 		if depth > 0 {
 			from, hasFrom := f.fill.from[key]
@@ -4336,11 +4334,9 @@ func (d *Decoder) fillNodeMap(ctx context.Context, node ast.Node, f *nodeFill, n
 			})
 		}
 		if f.fill.takes(key, num, held) {
-			f.nodes[key] = v
+			f.nodes[key] = entry
 		}
-		if f.ctxs != nil {
-			f.ctxs[v] = entryContext(ctx, v)
-		}
+		f.ctxs[entry.Value] = entryCtx
 	}
 	return true, nil
 }
@@ -4362,25 +4358,6 @@ func (f *nodeFill) rollback(mark int) {
 		}
 	}
 	f.undo = f.undo[:mark]
-}
-
-func (d *Decoder) keyToKeyNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]ast.Node, error) {
-	m, err := d.keyToNodeMap(ctx, node, ignoreMergeKey, func(nodeMap *ast.MapNodeIter) ast.Node { return nodeMap.Key() }, nil)
-	if err != nil {
-		return nil, err
-	}
-	return m, nil
-}
-
-// keyToValueNodeMap also returns the context for the read of each value
-// node, as keyToNodeMap records it.
-func (d *Decoder) keyToValueNodeMap(ctx context.Context, node ast.Node, ignoreMergeKey bool) (map[string]ast.Node, map[ast.Node]context.Context, error) {
-	ctxs := map[ast.Node]context.Context{}
-	m, err := d.keyToNodeMap(ctx, node, ignoreMergeKey, func(nodeMap *ast.MapNodeIter) ast.Node { return nodeMap.Value() }, ctxs)
-	if err != nil {
-		return nil, nil, err
-	}
-	return m, ctxs, nil
 }
 
 // readsFieldsByKey reports whether the decoder reads each Go field of a
@@ -4625,15 +4602,15 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 		// Only the written node tells its own entries from the merged ones.
 		entries = d.written(src)
 	}
-	keyToNodeMap, valueCtxs, err := d.keyToValueNodeMap(ctx, entries, ignoreMergeKey)
+	keyToNodeMap, valueCtxs, err := d.keyToNodeMap(ctx, entries, ignoreMergeKey)
 	if err != nil {
 		return err
 	}
 	var unknownFields map[string]ast.Node
 	if d.disallowUnknownField {
-		unknownFields, err = d.keyToKeyNodeMap(ctx, entries, ignoreMergeKey)
-		if err != nil {
-			return err
+		unknownFields = make(map[string]ast.Node, len(keyToNodeMap))
+		for key, entry := range keyToNodeMap {
+			unknownFields[key] = entry.Key
 		}
 	}
 
@@ -4656,11 +4633,8 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 						// The read of the anchor reports each key of the
 						// anchor that the field does not declare. A key of
 						// the mapping itself or of another merge remains.
-						// The value nodes tell the entries apart, because
-						// the mapping of an inline field has key nodes of
-						// its own.
 						entry := ast.MappingValue(nil, ast.MergeKey(nil), mergeAlias)
-						merged, _, err := d.keyToValueNodeMap(ctx, entry, false)
+						merged, _, err := d.keyToNodeMap(ctx, entry, false)
 						if err != nil {
 							return err
 						}
@@ -4687,12 +4661,13 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 				fieldValue.Set(reflect.Zero(fieldValue.Type()))
 				continue
 			}
-			// The mapping holds the entries in the order of the document,
-			// so each decode reads them, and finds their errors, in the
-			// same order.
+			// The mapping holds the entries of the document, so a map reads
+			// the nodes of their keys, and a rejection of a key has a token.
+			// The entries keep the order of the document, so each decode
+			// reads them, and finds their errors, in the same order.
 			names := slices.Collect(maps.Keys(keyToNodeMap))
 			sort.Slice(names, func(i, j int) bool {
-				a, b := nodeOffset(keyToNodeMap[names[i]]), nodeOffset(keyToNodeMap[names[j]])
+				a, b := nodeOffset(keyToNodeMap[names[i]].Value), nodeOffset(keyToNodeMap[names[j]].Value)
 				if a == b {
 					return names[i] < names[j]
 				}
@@ -4700,8 +4675,7 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			})
 			mapNode := ast.Mapping(nil, false)
 			for _, k := range names {
-				key := &ast.StringNode{BaseNode: &ast.BaseNode{}, Value: k}
-				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, keyToNodeMap[k]))
+				mapNode.Values = append(mapNode.Values, keyToNodeMap[k])
 			}
 			// A field that the struct names too keeps the value that the
 			// inline field started from there. The decode might write into
@@ -4712,10 +4686,10 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			if d.startValue != nil && d.namesInlineField(fieldValue.Type(), structFieldMap) {
 				kept = copyStart(start)
 			}
-			// The mapping and its keys do not have tokens. So the rejection
-			// of a type that cannot hold a mapping takes the token of src.
-			// An unmarshaler gets the text of src or src itself, and a
-			// field of a node type gets src too.
+			// The mapping does not have a token. So the rejection of a type
+			// that cannot hold a mapping takes the token of src. An
+			// unmarshaler gets the text of src or src itself, and a field of
+			// a node type gets src too.
 			if d.inlineSources == nil {
 				d.inlineSources = map[ast.Node]ast.Node{}
 			}
@@ -4731,10 +4705,11 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 			fieldValue.Set(newFieldValue)
 			continue
 		}
-		v, exists := keyToNodeMap[structField.RenderName]
+		entry, exists := keyToNodeMap[structField.RenderName]
 		if !exists {
 			continue
 		}
+		v := entry.Value
 		delete(unknownFields, structField.RenderName)
 		fieldValue := dst.FieldByName(field.Name)
 		if fieldValue.Type().Kind() == reflect.Ptr && src.Type() == ast.NullType {
@@ -4819,8 +4794,9 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 					if !exists {
 						continue
 					}
-					node, exists := keyToNodeMap[structField.RenderName]
+					entry, exists := keyToNodeMap[structField.RenderName]
 					if exists {
+						node := entry.Value
 						// TODO: to make FieldError message cutomizable
 						return errors.ErrSyntax(
 							fmt.Sprintf("%s", err),
