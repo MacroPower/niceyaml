@@ -917,22 +917,125 @@ func (e *Encoder) encodeDuration(v time.Duration, column int) *ast.StringNode {
 	return ast.String(token.New(value, value, e.pos(column)))
 }
 
-func (e *Encoder) encodeAnchor(anchorName string, value ast.Node, fieldValue reflect.Value, column int) (*ast.AnchorNode, error) {
+// newAnchor returns an anchor on value and the name that the callback of the
+// MarshalAnchor option leaves on it. YAML allows one anchor on a node, so
+// newAnchor returns an error for a value that already holds an anchor.
+func (e *Encoder) newAnchor(anchorName string, value ast.Node, fieldValue reflect.Value, column int) (*ast.AnchorNode, string, error) {
+	if inner, ok := value.(*ast.AnchorNode); ok {
+		return nil, "", fmt.Errorf("the anchors %q and %q sit on one value", anchorName, inner.Name.String())
+	}
 	anchorNode := ast.Anchor(token.New("&", "&", e.pos(column)))
 	anchorNode.Name = ast.String(token.New(anchorName, anchorName, e.pos(column)))
 	anchorNode.Value = value
 	if e.anchorCallback != nil {
 		if err := e.anchorCallback(anchorNode, fieldValue.Interface()); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if snode, ok := anchorNode.Name.(*ast.StringNode); ok {
 			anchorName = snode.Value
 		}
 	}
+	return anchorNode, anchorName, nil
+}
+
+func (e *Encoder) encodeAnchor(anchorName string, value ast.Node, fieldValue reflect.Value, column int) (*ast.AnchorNode, error) {
+	anchorNode, anchorName, err := e.newAnchor(anchorName, value, fieldValue, column)
+	if err != nil {
+		return nil, err
+	}
 	if fieldValue.Kind() == reflect.Ptr {
 		e.setAnchor(fieldValue.Pointer(), anchorName)
 	}
 	return anchorNode, nil
+}
+
+// inlineAnchor is the anchor that the anchor option of an inline field
+// names. The entries of the field sit in the mapping of the struct, so the
+// anchor sits on that mapping.
+type inlineAnchor struct {
+	name string
+	// The value of the inline field.
+	value reflect.Value
+	// The number of entries that the field wrote.
+	written int
+	// Reports whether the key of another field replaced an entry.
+	replaced bool
+}
+
+// forgetInlineAnchorNames forgets each pointer whose anchor has the name of
+// an anchor that an inline field of value puts on the mapping of the struct.
+// A decode reads an alias of that name inside the mapping as null, and it
+// reads one after the mapping as the mapping. So the encoder writes a later
+// use of such a pointer in full.
+func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFieldMap) {
+	structType := value.Type()
+	for i := 0; i < value.NumField(); i++ {
+		field := structType.Field(i)
+		if isIgnoredStructField(field) {
+			continue
+		}
+		sf := fieldMap[field.Name]
+		if !sf.IsInline || sf.AnchorName == "" {
+			continue
+		}
+		fieldValue := value.FieldByName(field.Name)
+		if e.isOmittedField(sf, fieldValue) {
+			// the field does not write its anchor.
+			continue
+		}
+		e.forgetAnchorName(sf.AnchorName)
+	}
+}
+
+// forgetAnchorName forgets each pointer whose anchor has the name.
+func (e *Encoder) forgetAnchorName(name string) {
+	for ptr, anchorName := range e.anchorRefToName {
+		if anchorName == name {
+			delete(e.anchorRefToName, ptr)
+		}
+	}
+}
+
+// encodeInlineAnchor puts anchor on node, the mapping of the struct. A
+// niceyaml decode reads an alias after the mapping as the whole mapping. A
+// parser that binds an alias to the anchor written last before it reads an
+// anchor of the same name inside the mapping instead. So the encoder writes
+// a later use of a pointer that such an inner anchor holds in full. It
+// writes a later use of the pointer of the field as an alias only when the
+// mapping holds every entry of the field, no other entry, and no anchor of
+// that name.
+func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode, column int) (*ast.AnchorNode, error) {
+	node.AddColumn(e.indentNum)
+	anchorNode, anchorName, err := e.newAnchor(anchor.name, node, anchor.value, column)
+	if err != nil {
+		return nil, err
+	}
+	e.forgetAnchorName(anchorName)
+	if anchor.replaced || anchor.written != len(node.Values) || anchor.value.Kind() != reflect.Ptr {
+		return anchorNode, nil
+	}
+	for _, inner := range ast.Filter(ast.AnchorType, node) {
+		if inner.(*ast.AnchorNode).Name.String() == anchorName {
+			return anchorNode, nil
+		}
+	}
+	e.setAnchor(anchor.value.Pointer(), anchorName)
+	return anchorNode, nil
+}
+
+// isOmittedField reports whether the tag of the field sf or an option omits
+// the field for the value v.
+func (e *Encoder) isOmittedField(sf *StructField, v reflect.Value) bool {
+	if (e.omitZero || sf.IsOmitZero) && e.isOmittedByOmitZero(v) {
+		// omit encoding by omitzero tag or OmitZero option.
+		return true
+	}
+	if e.omitEmpty && e.isOmittedByOmitEmptyOption(v) {
+		// omit encoding by OmitEmpty option.
+		return true
+	}
+	// omit encoding by omitempty tag.
+	return sf.IsOmitEmpty && e.isOmittedByOmitEmptyTag(v)
 }
 
 func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
@@ -942,8 +1045,10 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 	if err != nil {
 		return nil, err
 	}
+	e.forgetInlineAnchorNames(value, fieldMap)
 	hasInlineAnchorField := false
 	var inlineAnchorValue reflect.Value
+	var namedAnchor *inlineAnchor
 	for i := 0; i < value.NumField(); i++ {
 		field := structType.Field(i)
 		if isIgnoredStructField(field) {
@@ -951,16 +1056,7 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		}
 		fieldValue := value.FieldByName(field.Name)
 		sf := fieldMap[field.Name]
-		if (e.omitZero || sf.IsOmitZero) && e.isOmittedByOmitZero(fieldValue) {
-			// omit encoding by omitzero tag or OmitZero option.
-			continue
-		}
-		if e.omitEmpty && e.isOmittedByOmitEmptyOption(fieldValue) {
-			// omit encoding by OmitEmpty option.
-			continue
-		}
-		if sf.IsOmitEmpty && e.isOmittedByOmitEmptyTag(fieldValue) {
-			// omit encoding by omitempty tag.
+		if e.isOmittedField(sf, fieldValue) {
 			continue
 		}
 		ve := e
@@ -993,19 +1089,29 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				// if both used alias and inline, output `<<: *alias`
 				key = ast.MergeKey(token.New("<<", "<<", e.pos(column)))
 			}
-		case sf.AnchorName != "":
+		case sf.AnchorName != "" && !sf.IsInline:
 			anchorNode, err := e.encodeAnchor(sf.AnchorName, encoded, fieldValue, column)
 			if err != nil {
 				return nil, err
 			}
 			encoded = anchorNode
 		case sf.IsInline:
-			isAutoAnchor := sf.IsAutoAnchor
+			isAutoAnchor := sf.IsAutoAnchor && sf.AnchorName == ""
 			if !hasInlineAnchorField {
 				hasInlineAnchorField = isAutoAnchor
 			}
 			if isAutoAnchor {
 				inlineAnchorValue = fieldValue
+			}
+			prevAnchor := namedAnchor
+			if sf.AnchorName != "" {
+				namedAnchor = &inlineAnchor{name: sf.AnchorName, value: fieldValue}
+			}
+			if namedAnchor != nil && (hasInlineAnchorField || prevAnchor != nil && prevAnchor.name != namedAnchor.name) {
+				return nil, fmt.Errorf("inline fields put the anchor %q and another anchor on one mapping", namedAnchor.name)
+			}
+			if anchor, ok := encoded.(*ast.AnchorNode); ok {
+				return nil, fmt.Errorf("inline value holds the anchor %q on its mapping", anchor.Name.String())
 			}
 			mapNode, ok := encoded.(ast.MapNode)
 			if !ok {
@@ -1022,11 +1128,17 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				keyName := mapKey.GetToken().Value
 				if fieldMap.isIncludedRenderName(keyName) {
 					// if declared the same key name, skip encoding this field
+					if sf.AnchorName != "" {
+						namedAnchor.replaced = true
+					}
 					continue
 				}
 				mapKey.AddColumn(-e.indentNum)
 				mapValue.AddColumn(-e.indentNum)
 				node.Values = append(node.Values, ast.MappingValue(nil, mapKey, mapValue))
+				if sf.AnchorName != "" {
+					namedAnchor.written++
+				}
 			}
 			continue
 		case sf.IsAutoAnchor:
@@ -1037,6 +1149,9 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 			encoded = anchorNode
 		}
 		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
+	}
+	if namedAnchor != nil {
+		return e.encodeInlineAnchor(namedAnchor, node, column)
 	}
 	if hasInlineAnchorField {
 		node.AddColumn(e.indentNum)

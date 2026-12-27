@@ -3087,6 +3087,107 @@ func wideInts(v any) any {
 	}
 }
 
+func TestMarshal_inlineNamedAnchor(t *testing.T) {
+	t.Parallel()
+
+	type inlineMap struct {
+		V map[string]any `yaml:",inline,anchor=x"`
+	}
+
+	type inlinePointer struct {
+		V *map[string]int `yaml:",inline,anchor=x"`
+		S int             `yaml:"s"`
+	}
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type before struct {
+		B *fields `yaml:"b,omitempty"`
+		V *fields `yaml:",inline,anchor=x"`
+	}
+
+	type after struct {
+		V *fields `yaml:",inline,anchor=x"`
+		B *fields `yaml:"b,omitempty"`
+	}
+
+	type recursive struct {
+		V     *fields    `yaml:",inline,anchor=x"`
+		Child *recursive `yaml:"child,omitempty"`
+	}
+
+	type root struct {
+		M inlineMap       `yaml:"m"`
+		P []inlinePointer `yaml:"p"`
+		B *map[string]int `yaml:"b"`
+		F []before        `yaml:"f"`
+		G []after         `yaml:"g"`
+		H recursive       `yaml:"h"`
+		I *fields         `yaml:"i"`
+	}
+
+	shared := &map[string]int{"a": 1}
+	first, second := &fields{W: 1}, &fields{W: 2}
+	value := root{
+		M: inlineMap{V: map[string]any{"a": "b"}},
+		P: []inlinePointer{{V: shared, S: 2}},
+		B: shared,
+		F: []before{{V: first}, {B: first, V: second}},
+		G: []after{{V: &fields{W: 3}}, {V: &fields{W: 4}, B: second}},
+		H: recursive{V: first, Child: &recursive{V: second}},
+		I: second,
+	}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF(
+		"m: &x",
+		"  a: b",
+		"p:",
+		"- &x",
+		"    a: 1",
+		"    s: 2",
+		"b:",
+		"  a: 1",
+		"f:",
+		"- &x",
+		"    w: 1",
+		"- &x",
+		"    b:",
+		"      w: 1",
+		"    w: 2",
+		"g:",
+		"- &x",
+		"    w: 3",
+		"- &x",
+		"    w: 4",
+		"    b:",
+		"      w: 2",
+		"h: &x",
+		"  w: 1",
+		"  child: &x",
+		"    w: 2",
+		"i:",
+		"  w: 2",
+	), string(got))
+
+	// The inline map of a pointer field also reads the key of S.
+	want := value
+	want.P = []inlinePointer{{V: &map[string]int{"a": 1, "s": 2}, S: 2}}
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, decoded)
+
+	_, err = encoder.Marshal(t.Context(), struct {
+		A inlineMap `yaml:"a,anchor=y"`
+	}{A: value.M})
+	require.ErrorIs(t, err, encoder.ErrEncode)
+	require.ErrorContains(t, err, `the anchors "y" and "x" sit on one value`)
+}
+
 func TestMarshal_aliasKeyAST(t *testing.T) {
 	t.Parallel()
 

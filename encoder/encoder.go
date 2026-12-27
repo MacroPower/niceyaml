@@ -440,7 +440,8 @@ func WithAutoInt(enabled bool) Option {
 //   - A path that steps into a value that has an anchor or a tag, or into
 //     an alias. A go-yaml path selects such a value and does not select
 //     the keys and items in it. A struct field with the anchor option in
-//     its yaml tag encodes to such a value.
+//     its yaml tag encodes to such a value. So does a struct with an
+//     inline field that has the anchor option.
 //
 // One comment map thus serves documents with different contents, and a
 // value that lost a commented entry still encodes. An index path names a
@@ -892,6 +893,18 @@ func newDocEncoder(c config) *docEncoder {
 // edited document. Encode also takes a mapping with two keys that a decode
 // reads as one, such as the int 1 and the string "1" of a map[any]any. The
 // Source that reads the document decides whether it allows such keys.
+//
+// Encode writes the entries of a struct field tagged
+// `yaml:",inline,anchor=x"` beside the other fields of the struct, and it
+// writes the anchor x on the mapping of the struct. A later use of the
+// pointer in that field encodes as an alias only when the mapping holds the
+// entries of the field, no others, and no anchor x inside it. A pointer
+// that an earlier anchor x holds encodes in full in the mapping and after
+// it. A pointer that an anchor x inside the mapping holds encodes in full
+// after the mapping. A mapping holds one anchor, so Encode fails when a
+// second one must sit on that mapping. An example is a struct with another
+// inline field that names the anchor y, or a struct in a field tagged
+// `yaml:"a,anchor=y"`.
 //
 // The error matches [ErrNoNode] too when a value in v does not encode to a
 // YAML node. That value is v itself, or an entry of a sequence, a key of a

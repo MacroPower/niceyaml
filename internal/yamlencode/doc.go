@@ -22,8 +22,16 @@
 // make the encoder look up the marshalers of the options by the type of
 // each value, inside an interface too. They make it write each map key so
 // that the key reads back. They make it accept a struct with an inline field
-// that shares its name with the key of another field. The tests of this
-// package hold a case for each difference from go-yaml's encoder.
+// that shares its name with the key of another field. They also make it
+// flatten an inline field with a named anchor, such as
+// `yaml:",inline,anchor=x"`, into the mapping of the struct. The anchor
+// sits on that mapping, and the encode fails when the mapping needs a
+// second anchor. A pointer that an earlier anchor of the same name holds
+// encodes in full from that mapping on. A pointer that such an anchor
+// inside the mapping holds encodes in full after the mapping. They make
+// the encoder refuse a value that needs two anchors, such as a marshaler's
+// "&a 1" in a field with the anchor option. The tests of this package hold
+// a case for each difference from go-yaml's encoder.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal,
