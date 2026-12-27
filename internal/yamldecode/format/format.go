@@ -585,6 +585,10 @@ type Formatter struct {
 	// them.
 	keyStart *token.Token
 	keyLine  string
+	// colonBelow counts the explicit keys that hold the node that the
+	// formatter writes and whose colon formatKeyWithoutColon writes on
+	// the line after the key.
+	colonBelow int
 	// liftedTag is a tag that the formatter writes before the scalar of
 	// the token lifted, and not in its own place, as liftsTag
 	// reports. scalarOrigin writes it.
@@ -2471,6 +2475,11 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // the last line of such a scalar in the text of an alias. When the value
 // does not hold that line break, the header takes strip chomping, as in
 // "|-\n  t\n".
+//
+// The formatter writes a colon on a line of its own after an explicit key
+// without a colon. A block scalar that ends such a key can lack the line
+// break before that line too, as in "? |\n  t" at the end of a document. So
+// the formatter ends that scalar in the same way, as in "? |-\n  t\n:".
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	f.lastLiteral = n
 	content := f.origin(n.Value.Token)
@@ -2498,7 +2507,7 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	} else {
 		comment = f.formatCommentGroup(g)
 	}
-	if f.aliases > 0 && !endsLastLine(header+comment, n) {
+	if (f.aliases > 0 || f.colonBelow > 0) && !endsLastLine(header+comment, n) {
 		if !endsWithLineBreak(n.Value.Value) {
 			header = strings.Replace(header, n.Start.Value, strippedHeader(n.Start.Value), 1)
 		}
@@ -2509,7 +2518,7 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 
 // endsLastLine reports whether a line break ends the last line of n, a block
 // scalar whose header has the text header. Only the last node of a parse can
-// lack that line break. When that node is an explicit key without a colon,
+// lack that line break. When that node ends an explicit key without a colon,
 // as in "? |\n  t", the implicit null that the parser adds follows it.
 //
 // A scalar without content, such as "|", ends with its header. The parser
@@ -4534,7 +4543,9 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 		}
 	} else {
 		f.verbatimKeyTags = f.scalarKey(n)
+		f.colonBelow++
 		text = f.formatKeyText(n.Key)
+		f.colonBelow--
 		f.verbatimKeyTags = false
 		comment = f.formatCommentGroup(n.Key.GetComment())
 	}

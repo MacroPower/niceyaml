@@ -24342,6 +24342,167 @@ func TestUnmarshalerBytesFlowPairAliasOfReferenceWithoutFinalNewline(t *testing.
 	assert.Equal(t, want, stock)
 }
 
+func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
+	t.Parallel()
+
+	// The block scalar of an explicit key without a colon ends the input
+	// without a line break. The text writes a colon on the line after the
+	// key, so it ends the last line of the scalar. The header takes strip
+	// chomping when the value does not hold that line break.
+	tcs := map[string]struct {
+		ref  string
+		src  string
+		want string
+		// The value that go-yaml reads for the text, when it differs from
+		// the value of the document.
+		stock any
+		// Go-yaml refuses a text with a collection as a key.
+		refused bool
+	}{
+		"mapping": {
+			src:  "v:\n  ? |\n    t",
+			want: "? |-\n  t\n:\n",
+		},
+		"mapping in a sequence": {
+			src:  "v:\n  - 1\n  - ? |\n      t",
+			want: "- 1\n- ? |-\n    t\n  :\n",
+		},
+		"mapping under a tag": {
+			src:  "v: !!map\n  ? |\n    t",
+			want: "!!map\n  ? |-\n    t\n  :\n",
+		},
+		"later entry": {
+			src:  "v:\n  ? a\n  ? |\n    t",
+			want: "? a\n:\n? |-\n  t\n:\n",
+		},
+		"folded scalar": {
+			src:  "v:\n  ? >\n    t\n    u",
+			want: "? >-\n  t\n  u\n:\n",
+		},
+		"keep chomping": {
+			src:  "v:\n  ? |+\n    t",
+			want: "? |-\n  t\n:\n",
+		},
+		"anchor": {
+			src:  "v:\n  ? &a |\n    t",
+			want: "? &a |-\n  t\n:\n",
+		},
+		"tag": {
+			src:  "v:\n  ? !!str |\n    t",
+			want: "? !!str |-\n  t\n:\n",
+		},
+		"comment after the header": {
+			src:  "v:\n  ? | # h\n    t",
+			want: "? |- # h\n  t\n:\n",
+		},
+		"scalar without content": {
+			src:  "v:\n  ? |",
+			want: "? |-\n:\n",
+		},
+		"last line of blanks after keep chomping": {
+			src:  "v:\n  ? |+\n    ",
+			want: "? |+\n  \n:\n",
+		},
+		"last line of blanks past the indent of the scalar": {
+			src:  "v:\n  ? |\n    t\n     ",
+			want: "? |-\n  t\n   \n:\n",
+			// Go-yaml leaves the blanks at the end out of the value.
+			stock: map[string]any{"t\n": nil},
+		},
+		"indentation indicator": {
+			src:  "v:\n  ? |2+\n     t\n    u",
+			want: "? |2-\n   t\n  u\n:\n",
+		},
+		"indentation indicator before a line of blanks": {
+			src:  "v:\n  ? |2\n      ",
+			want: "? |2-\n    \n:\n",
+			// Go-yaml reads the line of blanks as a key of its own.
+			stock: map[string]any{"": nil, "  \n": nil},
+		},
+		"scalar at the end of a mapping key": {
+			src:     "v:\n  ? a: 1\n    b: |\n      t",
+			want:    "? a: 1\n  b: |-\n    t\n:\n",
+			refused: true,
+		},
+		"scalar at the end of a sequence key": {
+			src:     "v:\n  ? - 1\n    - |\n      t",
+			want:    "? - 1\n  - |-\n    t\n:\n",
+			refused: true,
+		},
+		"explicit key in an explicit key": {
+			src:     "v:\n  ? ? |\n      t",
+			want:    "? ? |-\n    t\n  :\n:\n",
+			refused: true,
+		},
+		"alias as the whole value": {
+			ref:  "a: &x\n  ? |\n    t",
+			src:  "v: *x",
+			want: "? |-\n  t\n:\n",
+		},
+		"alias of an indentation indicator before a line of blanks": {
+			ref:   "a: &x\n  ? |2\n      ",
+			src:   "v: *x",
+			want:  "? |2-\n    \n:\n",
+			stock: map[string]any{"": nil, "  \n": nil},
+		},
+		"alias of an explicit key in an explicit key": {
+			ref:     "a: &x\n  ? ? |\n      t",
+			src:     "v:\n  - *x\n  - 3\n",
+			want:    "-\n  ? ? |-\n      t\n    :\n  :\n- 3",
+			refused: true,
+		},
+		"scalar that ends its line": {
+			src:  "v:\n  ? |\n    t\n",
+			want: "? |\n  t\n:\n",
+		},
+		"value of an explicit key with a colon": {
+			src:  "v:\n  ? a\n  : |\n    t",
+			want: "? a\n: |\n  t",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			refs := func() yaml.DecodeOption {
+				return yaml.ReferenceReaders(strings.NewReader(tc.ref))
+			}
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &want, refs()))
+
+			var got struct{ V bytesValue }
+
+			// With CommentToMap, the text keeps the comments.
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, refs(), opt))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			err := up.Unmarshal([]byte(got.V.s), &stock)
+			if tc.refused {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			if tc.stock != nil {
+				want.V = tc.stock
+			}
+
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
 	t.Parallel()
 

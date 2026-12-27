@@ -562,7 +562,7 @@
  	}
  	if len(above) > 0 {
  		return f.formatAboveColon(trimmed, above, n.Start) + ":", after, false
-@@ -4020,20 +4281,23 @@
+@@ -4020,22 +4281,25 @@
  			// formatNullKeyWithColon writes it.
  			trimmed := strings.TrimRight(text, " \t\r\n")
  			text = trimmed + ` ""` + text[len(trimmed):]
@@ -586,7 +586,9 @@
  		}
  	} else {
 +		f.verbatimKeyTags = f.scalarKey(n)
+ 		f.colonBelow++
  		text = f.formatKeyText(n.Key)
+ 		f.colonBelow--
 +		f.verbatimKeyTags = false
  		comment = f.formatCommentGroup(n.Key.GetComment())
  	}

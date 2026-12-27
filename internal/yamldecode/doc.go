@@ -30,7 +30,9 @@
 // block scalar can end a reference document without a final line break. The
 // text of an alias in a collection then ends the last line of that scalar,
 // and the header takes strip chomping when the value does not hold the added
-// line break. The diffs also add the options and error types of this package.
+// line break. The text ends a block scalar in the same way when the scalar
+// ends an explicit key without a colon, because a colon takes the line after
+// the key. The diffs also add the options and error types of this package.
 // The tests in decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
