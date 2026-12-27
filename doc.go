@@ -1481,6 +1481,16 @@
 // the path of its entry with a `~` after it, and a field that an inline
 // tag flattens keeps the path of its struct.
 //
+// A field tagged `yaml:",inline,alias"` reads an anchor, and the mapping
+// that holds the `<<` merge key can write a key of that anchor too. An
+// error of the field at such a key binds at the value in the anchor. Its
+// path names the value where the document writes it, as the path of a
+// decode error does. For `a: {<<: *b, x: 3}`, an error at the x of the
+// anchor at `$.b` thus reports `$.b.x` and not `$.a.x`. When the anchor
+// lacks the key that the mapping writes, the error binds at the alias and
+// reports `$.a.<<.x`. So does the error of an anchor in a reference
+// document.
+//
 // A struct field that the document leaves out validates too, with the
 // value that the decode left in it, such as its zero value. A field that
 // go-yaml never decodes, such as one tagged `yaml:"-"`, does not validate.

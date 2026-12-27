@@ -6834,6 +6834,65 @@ func TestWithNodeCheck(t *testing.T) {
 		require.ErrorIs(t, err, paths.ErrAlias)
 	})
 
+	t.Run("gets the Node that an inline alias struct reads", func(t *testing.T) {
+		t.Parallel()
+
+		type config struct {
+			TLS nodeTLS `yaml:",inline,alias"`
+		}
+
+		tcs := map[string]struct {
+			references string
+			input      string
+			want       map[string]string
+		}{
+			"anchor of the document": {
+				input: stringtest.LinesLF(
+					"b: &b {cert: b.pem, key: b.key}",
+					"a: {<<: *b, cert: a.pem}",
+				),
+				want: map[string]string{"b.pem": "$.b.cert", "b.key": "$.a.key", "": "nil"},
+			},
+			"anchor of a reference document": {
+				references: "b: &b {cert: b.pem}\n",
+				input:      "a: {<<: *b, cert: a.pem}\n",
+				want:       map[string]string{"b.pem": "nil", "": "nil"},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				doc := yamltest.FirstDocument(t, tc.input, yamltest.References(tc.references))
+				got := map[string]string{}
+
+				_, err := yamltest.At(t, doc, paths.Doc().Child("a")).
+					Decode[config](t.Context(), recordNodes[nodeFile](got))
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
+
+	t.Run("gets the Node of a struct that an embedded field decodes", func(t *testing.T) {
+		t.Parallel()
+
+		// The alias gives the embedded field an exported name.
+		type Bundle = nodeBundle
+
+		type config struct {
+			A struct{ Bundle } `yaml:"a"`
+		}
+
+		got := map[string]string{}
+
+		_, err := yamltest.FirstDocument(t, "a: {file: a.pem}\n").
+			Decode[config](t.Context(), recordNodes[nodeBundle](got))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"{a.pem}": "$.a"}, got)
+	})
+
 	t.Run("gets a nil Node below a path that names several entries", func(t *testing.T) {
 		t.Parallel()
 

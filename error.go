@@ -1567,6 +1567,11 @@ func (f fallback) rebase(base paths.Path) fallback {
 	return f
 }
 
+// relative reports whether f holds an `@` path, which a base still moves.
+func (f fallback) relative() bool {
+	return slices.ContainsFunc(f.at, func(p paths.Path) bool { return !p.IsAbsolute() })
+}
+
 // then returns f followed by outer, the fallback of an [Error] above, when
 // the paths of both read from one node. The values of f come first because
 // they lie lower. An outer that binds every error below it stands alone.
@@ -2478,7 +2483,11 @@ func underScope(err error, scope paths.Path, yields func(*SourceError) bool) (sc
 	a, _ := findAnchor(err, yields)
 	if a.err != nil {
 		_, located := a.err.(*Error) //nolint:errorlint // The anchor itself, found by the walk.
-		if !located || !a.hasPath || a.path.IsAbsolute() {
+
+		// The walk can write the path of a value that an inline alias
+		// struct read as a `$` path beside `@` fallback paths.
+		fixed := a.path.IsAbsolute() && !a.fallback.relative()
+		if !located || !a.hasPath || fixed {
 			return scopedError{err: err, anchor: a}, false
 		}
 

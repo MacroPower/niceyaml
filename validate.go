@@ -312,12 +312,36 @@ type visit struct {
 	len int
 }
 
+// mergeKeyName is the name that a path selects a `<<` merge key by.
+const mergeKeyName = "<<"
+
 // place is where a value of the walk lies, held as the last [step] below
 // the start. The zero place stands for the start. A [paths.Path] copies
 // its selectors as it grows, so a place builds a path only to rebase an
 // error.
+//
+// An inline alias struct has the last step of its parent, because its
+// errors bind at the mapping of the parent. The place then also holds the
+// mapping of the anchor that the struct read, and the values below it lie
+// there. [selfWalker.child] gives the place of such a value.
 type place struct {
 	last *step
+
+	// The mapping of the anchor that an inline alias struct at the place
+	// read, as [selfWalker.anchorMapping] finds it. It is nil when merges is
+	// 0, and when the decoder did not find an anchor to read.
+	anchor *ast.MappingNode
+
+	// The number of inline alias structs between the mapping at last and
+	// the value. The decoder reads such a struct through a `<<` merge key,
+	// so anchor lies that many merge keys below the mapping. When merges is
+	// 0, the decoder reads the value from the node at last.
+	merges int
+
+	// Whether the document does not say what an inline alias field at or
+	// below the place read. It is set below a value that decodes itself and
+	// below a map entry whose path names the entries of several keys.
+	opaque bool
 }
 
 // step is one selector on the way to a value of the walk, and key marks a
@@ -351,15 +375,23 @@ func (p place) key() place {
 // then returns the place one step below p, through selector, which is a
 // `~` when key is true.
 func (p place) then(selector paths.Path, key bool) place {
-	return place{last: &step{prev: p.last, selector: selector, key: key}}
+	return place{last: &step{prev: p.last, selector: selector, key: key}, opaque: p.opaque}
 }
 
 // path returns the path of the value at p under the [Node] the walk
-// validates, as an `@` path that reads from that Node.
+// validates. It is an `@` path that reads from that Node, or a `$` path
+// when a step of p holds one, as [selfWalker.holder] adds such a step.
 func (p place) path() paths.Path {
+	return p.pathFrom(place{})
+}
+
+// pathFrom returns the path of the value at p from the value at above,
+// which p lies at or below. The path has the same form as the one that
+// [place.path] returns.
+func (p place) pathFrom(above place) paths.Path {
 	var selectors []paths.Path
 
-	for s := p.last; s != nil; s = s.prev {
+	for s := p.last; s != nil && s != above.last; s = s.prev {
 		selectors = append(selectors, s.selector)
 	}
 
@@ -368,30 +400,112 @@ func (p place) path() paths.Path {
 	return paths.Current().Join(selectors...)
 }
 
-// inlined says how the decoder read an inline struct, for the walk of that
-// struct. A nil *inlined stands for a value that is not inline.
-type inlined struct {
-	// The mapping of the anchor that the struct read, as
-	// [selfWalker.anchorMapping] finds it. It is nil when anchored is
-	// false, and when the decoder did not find an anchor to read.
-	anchor *ast.MappingNode
-
-	// The names of the fields of the parent whose keys the document does
-	// not set in the struct. The walk skips each field of the struct under
-	// one of these names, unless the field is itself inline.
-	shadowed map[string]bool
-
-	// Whether the decoder reads the struct from an anchor, as
-	// [yamlfield.ReadsAnchor] reports it for the field of the struct or of
-	// an inline struct around it. When anchored is false, the decoder reads
-	// the struct from the mapping at its place.
-	anchored bool
+// child returns the place of the field or map entry name of the value at
+// the place at. The walk reaches every such value through it.
+//
+// The value of an inline alias struct comes from the anchor that the struct
+// read, also where the mapping at the place sets the key name itself. So
+// the place of that value lies where [selfWalker.holder] puts it.
+func (w *selfWalker) child(at place, name string) place {
+	return w.holder(at, name).child(name)
 }
 
-// walk validates v and everything below it at the place at. The argument
-// in describes v when v is an inline struct, or a pointer to one, and is
-// nil for any other value.
-func (w *selfWalker) walk(v reflect.Value, at place, in *inlined) {
+// holder returns the place whose child name is the value that the value at
+// the place at read under name. That is at itself, unless the value there
+// is an inline alias struct and the mapping of its parent holds another
+// entry under name than the anchor does. A path through that mapping then
+// selects the wrong entry, so the holder is one of these places:
+//
+//   - The mapping that writes the entry of the anchor, by its `$` path, as
+//     [selfWalker.writtenHolder] finds it. A rejection of the decoder names
+//     the value by the same path.
+//   - The anchor, by the path through the `<<` merge key that names it.
+//     That is the holder when the anchor lacks the entry, and when no path
+//     of the document names the entry, as in a reference document.
+func (w *selfWalker) holder(at place, name string) place {
+	if at.anchor == nil {
+		return at
+	}
+
+	resolver := w.pathResolver()
+
+	own, err := resolver.Entry(w.nodeOf(at.last), name)
+	if err != nil {
+		return at
+	}
+
+	read, err := resolver.Entry(at.anchor, name)
+	if err == nil {
+		if read == own {
+			return at
+		}
+
+		if written, ok := w.writtenHolder(read, name); ok {
+			written.opaque = at.opaque
+
+			return written
+		}
+	}
+
+	through := at
+	for range at.merges {
+		through = through.child(mergeKeyName)
+	}
+
+	return through
+}
+
+// writtenHolder returns the place of the mapping whose key name selects
+// entry, by the `$` path that a rejection of the decoder gives the value of
+// entry. That path reads through a `<<` merge key that writes its source in
+// place, or names the merge key where the shorter path selects another
+// entry. The value of an explicit key without a ":" has the path of its
+// node. The method reports false when no path selects entry, as for an
+// entry of a reference document.
+func (w *selfWalker) writtenHolder(entry *ast.MappingValueNode, name string) (place, bool) {
+	// The null of a value that the document leaves out has a token of its
+	// own, so the key tells whether the document holds the entry.
+	if astnode.IsNil(entry.Value) || !w.node.doc.holds(astnode.KeyToken(entry)) {
+		return place{}, false
+	}
+
+	tk := yamldecode.ValueToken(entry.Value)
+	resolver, index := w.pathResolver(), w.node.doc.pathIndex().OfValues()
+
+	merged, _ := index.MergedOwnerPath(resolver, tk)
+	owner, _, _ := index.OwnerPath(resolver, tk)
+
+	// The null of an explicit key without a ":" lies at the offset of the
+	// key, so both paths name the key. NodePath tells the null apart from
+	// the key.
+	spelled, _ := index.NodePath(resolver, entry.Value)
+
+	for _, path := range []paths.Path{merged, owner, spelled} {
+		above, ok := path.Parent()
+		if !ok {
+			continue
+		}
+
+		node, err := resolver.Node(above)
+		if err != nil {
+			continue
+		}
+
+		found, err := resolver.Entry(node, name)
+		if err == nil && found == entry {
+			return place{last: &step{selector: above, node: node, resolved: true}}, true
+		}
+	}
+
+	return place{}, false
+}
+
+// walk validates v and everything below it at the place at. When v is an
+// inline struct, or a pointer to one, shadowed holds the names of the
+// fields of its parent whose keys the document does not set in v. The walk
+// skips each field of v under one of these names, unless the field is
+// itself inline. For any other value, shadowed is nil.
+func (w *selfWalker) walk(v reflect.Value, at place, shadowed map[string]bool) {
 	if !v.IsValid() {
 		return
 	}
@@ -422,13 +536,13 @@ func (w *selfWalker) walk(v reflect.Value, at place, in *inlined) {
 			}
 
 		case !ownsAddress(v) && v.Kind() == reflect.Pointer:
-			w.walk(v.Elem(), at, in)
+			w.walk(v.Elem(), at, shadowed)
 
 		case !ownsAddress(v):
-			w.walkValue(v, at, in)
+			w.walkValue(v, at, shadowed)
 
 		default:
-			w.walkOwned(v, at, in)
+			w.walkOwned(v, at, shadowed)
 		}
 
 		return
@@ -436,16 +550,16 @@ func (w *selfWalker) walk(v reflect.Value, at place, in *inlined) {
 	default:
 	}
 
-	w.walkValue(v, at, in)
+	w.walkValue(v, at, shadowed)
 }
 
 // walkValue walks v, which is neither a pointer nor an interface, as
 // [selfWalker.walk] does. A struct that it cannot address walks as a copy,
 // so [exposed] can read its fields. A struct that an embedded field
 // decodes walks that field alone. In a struct that decodes itself, the walk
-// also reads the fields that in shadows, because the decode keeps what the
+// also reads the shadowed fields, because the decode keeps what the
 // unmarshaler stored there. The values below v validate before v.
-func (w *selfWalker) walkValue(v reflect.Value, at place, in *inlined) {
+func (w *selfWalker) walkValue(v reflect.Value, at place, shadowed map[string]bool) {
 	if v.Kind() == reflect.Struct {
 		v = addressable(v)
 	}
@@ -453,16 +567,21 @@ func (w *selfWalker) walkValue(v reflect.Value, at place, in *inlined) {
 	field, whole := w.cfg.unmarshalers.Whole(v.Type())
 
 	mark, sealed := len(w.within), w.sealed
+
+	below := at
 	if whole {
 		w.enter(v.Kind(), at)
 
-		in = nil
+		// An unmarshaler can read text that holds the content of an anchor
+		// in place of its alias.
+		below.opaque = true
+		shadowed = nil
 	}
 
 	if field >= 0 {
-		w.walk(v.Field(field), at, nil)
+		w.walk(v.Field(field), below, nil)
 	} else {
-		w.children(v, at, in)
+		w.children(v, below, shadowed)
 	}
 
 	w.validate(v, at)
@@ -481,7 +600,7 @@ func (w *selfWalker) enter(kind reflect.Kind, at place) {
 	}
 
 	// A struct and the embedded field that decodes it share a place.
-	if n := len(w.within); n == 0 || w.within[n-1] != at {
+	if n := len(w.within); n == 0 || w.within[n-1].last != at.last {
 		w.within = append(w.within, at)
 	}
 
@@ -538,7 +657,7 @@ func addressable(v reflect.Value) reflect.Value {
 
 // walkOwned walks v unless the walk has entered it already. It takes a
 // non-nil pointer, map, or slice that owns its address.
-func (w *selfWalker) walkOwned(v reflect.Value, at place, in *inlined) {
+func (w *selfWalker) walkOwned(v reflect.Value, at place, shadowed map[string]bool) {
 	key := visitOf(v)
 	if w.walked[key] {
 		return
@@ -547,9 +666,9 @@ func (w *selfWalker) walkOwned(v reflect.Value, at place, in *inlined) {
 	w.walked[key] = true
 
 	if v.Kind() == reflect.Pointer {
-		w.walk(v.Elem(), at, in)
+		w.walk(v.Elem(), at, shadowed)
 	} else {
-		w.walkValue(v, at, in)
+		w.walkValue(v, at, shadowed)
 	}
 }
 
@@ -699,13 +818,13 @@ func (c *checkedTypes) mayHold(t reflect.Type) bool {
 	})
 }
 
-// children walks the values below v. It skips the fields of an inline
-// struct that in shadows, because the document does not set them. Such a
-// field shares its key with a field of the parent. When the struct reads an
-// anchor, the anchor sets the fields whose keys it holds, so in shadows
+// children walks the values below v. It skips the shadowed fields of an
+// inline struct, because the document does not set them. Such a field
+// shares its key with a field of the parent. When the struct reads an
+// anchor, the anchor sets the fields whose keys it holds, so shadowed holds
 // only the others. The method walks a field that is itself inline whatever
 // its name, because such a field does not read a key of its own name.
-func (w *selfWalker) children(v reflect.Value, at place, in *inlined) {
+func (w *selfWalker) children(v reflect.Value, at place, shadowed map[string]bool) {
 	switch v.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
 		// The walk skips entries whose types do not hold a validator. It
@@ -725,18 +844,15 @@ func (w *selfWalker) children(v reflect.Value, at place, in *inlined) {
 		for _, field := range fields.held {
 			switch {
 			case field.anchor:
-				w.walk(v.Field(field.index), at, w.readAnchor(fields.own, at, in))
+				read := w.readsAnchor(at)
+				w.walk(v.Field(field.index), read, w.anchorShadows(fields.own, read.anchor))
+
 			case field.inline:
 				// The struct shares the mapping of its parent.
-				inner := &inlined{shadowed: fields.own}
-				if in != nil {
-					inner.anchor, inner.anchored = in.anchor, in.anchored
-				}
+				w.walk(v.Field(field.index), at, fields.own)
 
-				w.walk(v.Field(field.index), at, inner)
-
-			case in == nil || !in.shadowed[field.name]:
-				w.walk(v.Field(field.index), at.child(field.name), nil)
+			case !shadowed[field.name]:
+				w.walk(v.Field(field.index), w.child(at, field.name), nil)
 			}
 		}
 
@@ -748,28 +864,47 @@ func (w *selfWalker) children(v reflect.Value, at place, in *inlined) {
 	case reflect.Map:
 		// [datapath.MapGroups] orders the entries by key, so the errors
 		// come back in one order however the map iterates.
-		names := maps.Clone(w.keyNames(w.nodeOf(at.last), v.Type().Key()))
+		names := maps.Clone(w.keyNames(w.readNode(at), v.Type().Key()))
 
 		// Keys that share a segment share a path, which can locate one of
 		// their entries at most, so the errors under it bind with no
 		// position.
 		for _, group := range datapath.MapGroups(v, names) {
-			w.walkEntries(at.child(group.Seg), group.Entries, group.Ambiguous)
+			w.walkEntries(w.child(at, group.Seg), group.Entries, group.Ambiguous)
 		}
 
 	default:
 	}
 }
 
-// readAnchor describes an inline struct that reads an anchor, as
-// [yamlfield.ReadsAnchor] reports it. Its parent lies at the place at, own
-// holds the names of the fields of the parent that are not inline, and in
-// describes the parent. Each name of own shadows a field of the struct,
-// unless the struct read an anchor that holds the key of that name.
-func (w *selfWalker) readAnchor(own map[string]bool, at place, in *inlined) *inlined {
-	anchor := w.anchorMapping(at, in)
+// readNode returns the node that the value at the place at read. For an
+// inline alias struct that read an anchor, that is the mapping of the
+// anchor.
+func (w *selfWalker) readNode(at place) ast.Node {
+	if at.anchor != nil {
+		return at.anchor
+	}
+
+	return w.nodeOf(at.last)
+}
+
+// readsAnchor returns the place of an inline alias field, as
+// [yamlfield.ReadsAnchor] reports one, of the struct at the place at.
+func (w *selfWalker) readsAnchor(at place) place {
+	at.anchor = w.anchorMapping(at)
+	at.merges++
+
+	return at
+}
+
+// anchorShadows returns the names of the parent that shadow a field of an
+// inline alias struct. The set own holds the names of the fields of the
+// parent that are not inline, and anchor is the mapping that the struct
+// read, or nil when it did not read one. Each name of own shadows a field
+// of the struct, unless anchor holds the key of that name.
+func (w *selfWalker) anchorShadows(own map[string]bool, anchor *ast.MappingNode) map[string]bool {
 	if anchor == nil {
-		return &inlined{shadowed: own, anchored: true}
+		return own
 	}
 
 	// Every walk shares own, so the names that remain need a map of their
@@ -779,15 +914,15 @@ func (w *selfWalker) readAnchor(own map[string]bool, at place, in *inlined) *inl
 		delete(shadowed, name)
 	}
 
-	return &inlined{anchor: anchor, shadowed: shadowed, anchored: true}
+	return shadowed
 }
 
 // anchorMapping returns the mapping of the anchor that the decoder read an
 // inline alias field from. The struct that holds the field lies at the
-// place at, and in describes that struct. The decoder reads the first `<<`
-// merge key of the mapping of the struct whose value is an alias. It does
-// not read a sequence of aliases there. An inline struct has the mapping of
-// its parent, or the mapping of the anchor that the struct read.
+// place at. The decoder reads the first `<<` merge key of the mapping of
+// the struct whose value is an alias. It does not read a sequence of
+// aliases there. An inline struct has the mapping of its parent, or the
+// mapping of the anchor that the struct read.
 //
 // The result is nil when the mapping does not have such a key, when the
 // anchor does not hold a mapping, and when the walk does not have a [Node].
@@ -800,16 +935,13 @@ func (w *selfWalker) readAnchor(own map[string]bool, at place, in *inlined) *inl
 //     alias, so the document does not say what the field read.
 //   - The path of the struct names the entries of several map keys, so the
 //     walk cannot find its mapping.
-func (w *selfWalker) anchorMapping(at place, in *inlined) *ast.MappingNode {
-	if w.node == nil || w.ambiguous || len(w.within) > 0 {
+func (w *selfWalker) anchorMapping(at place) *ast.MappingNode {
+	if w.node == nil || at.opaque {
 		return nil
 	}
 
-	var mapping *ast.MappingNode
-
-	if in != nil && in.anchored {
-		mapping = in.anchor
-	} else {
+	mapping := at.anchor
+	if at.merges == 0 {
 		mapping = w.mappingOf(w.nodeOf(at.last))
 	}
 
@@ -927,6 +1059,7 @@ func (w *selfWalker) walkEntries(at place, entries []datapath.MapEntry, ambiguou
 	// them.
 	outer := w.ambiguous
 	w.ambiguous = outer || (ambiguous && !w.sealed)
+	at.opaque = at.opaque || w.ambiguous
 
 	for _, e := range entries {
 		w.walk(e.Key, at.key(), nil)
@@ -1361,7 +1494,7 @@ func (w *selfWalker) nodeAt(at place) *Node {
 	switch {
 	case w.node == nil, w.node.doc.err != nil, w.ambiguous:
 		return nil
-	case len(w.within) > 0 && w.within[0] != at:
+	case len(w.within) > 0 && w.within[0].last != at.last:
 		// The value lies below a value that decodes itself, so its path
 		// does not have to name where it sits in the document.
 		return nil

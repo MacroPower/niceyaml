@@ -377,9 +377,10 @@ func WithValueCheck[T any](fn func(ctx context.Context, v *T) error) DecodeOptio
 //
 // The Node n is the one that [Node.At] gives for the path of the value
 // below the Node that the walk validates. A map key gets the Node at the
-// path of its entry with a `~` after it. On a merged Source, n reads the
-// merged document, so fn calls [Node.Origin] to learn the layer that set
-// the value.
+// path of its entry with a `~` after it. A value that a field tagged
+// `yaml:",inline,alias"` read from an anchor gets the Node of the value in
+// the anchor. On a merged Source, n reads the merged document, so fn calls
+// [Node.Origin] to learn the layer that set the value.
 //
 // A layer can read a value through an alias to a reference document of
 // [WithReferences], or bring one in with a `<<` merge key from such a

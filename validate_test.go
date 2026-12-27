@@ -694,7 +694,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 					A anchorValue `yaml:"a"`
 				}),
 				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
-				err:   "2:19: $.a.port: must be positive",
+				err:   "1:14: $.b.port: must be positive",
 			},
 			"an inline pointer that reads an anchor validates a field its parent names too": {
 				target: new(struct {
@@ -800,7 +800,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 					A anchorInside `yaml:"a"`
 				}),
 				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
-				err:   "2:19: $.a.port: must be positive",
+				err:   "1:14: $.b.port: must be positive",
 			},
 			"an anchor struct inside an inline pointer validates a shared field": {
 				target: new(struct {
@@ -808,7 +808,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 					A anchorInsidePointer `yaml:"a"`
 				}),
 				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
-				err:   "2:19: $.a.port: must be positive",
+				err:   "1:14: $.b.port: must be positive",
 			},
 			"an anchor struct inside two inline structs validates a shared field": {
 				target: new(struct {
@@ -816,7 +816,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 					A anchorInsideTwice `yaml:"a"`
 				}),
 				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
-				err:   "2:19: $.a.port: must be positive",
+				err:   "1:14: $.b.port: must be positive",
 			},
 			"an anchor struct inside an inline struct does not validate a shared field its anchor leaves out": {
 				target: new(struct {
@@ -839,7 +839,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 					A anchorAround `yaml:"a"`
 				}),
 				input: stringtest.LinesLF("c: &c {port: -1}", "b: &b {<<: *c, port: 3}", "a: {<<: *b}"),
-				err:   "2:22: $.a.port: must be positive",
+				err:   "1:14: $.c.port: must be positive",
 			},
 			"an anchor struct inside an inline struct of another does not validate without an inner anchor": {
 				target: new(struct {
@@ -921,7 +921,12 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			"anchor of the merge key": {
 				references: "b: &b {port: -1}\n",
 				input:      "a: {<<: *b, port: 3}\n",
-				err:        "1:19: $.a.port: must be positive",
+				err:        "1:9: $.a.<<.port: must be positive",
+			},
+			"anchor of the merge key without a key beside it": {
+				references: "b: &b {port: -1}\n",
+				input:      "a: {<<: *b}\n",
+				err:        "1:9: $.a.port: must be positive",
 			},
 			"anchor of the merge key without the field": {
 				references: "b: &b {host: x}\n",
@@ -3167,6 +3172,326 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestDocument_Decode_SelfValidatorInlineAlias(t *testing.T) {
+	t.Parallel()
+
+	type base struct {
+		X positive `yaml:"x"`
+	}
+
+	type service struct {
+		Base base `yaml:",inline,alias"`
+	}
+
+	type deep struct {
+		Base struct {
+			X base `yaml:"x"`
+		} `yaml:",inline,alias"`
+	}
+
+	type twice struct {
+		Service service `yaml:",inline,alias"`
+	}
+
+	type names struct {
+		Values map[string]positive `yaml:",inline,alias"`
+	}
+
+	type numbers struct {
+		Values map[int]positive `yaml:",inline,alias"`
+	}
+
+	type plain struct {
+		X int `yaml:"x"`
+	}
+
+	type plainService struct {
+		Base plain `yaml:",inline,alias"`
+	}
+
+	type plainNames struct {
+		Values map[string]int `yaml:",inline,alias"`
+	}
+
+	type plainNumbers struct {
+		Values map[int]int `yaml:",inline,alias"`
+	}
+
+	type selfDecoded struct {
+		X selfBase `yaml:"x"`
+	}
+
+	type selfDecodedService struct {
+		Base selfDecoded `yaml:",inline,alias"`
+	}
+
+	type selfService struct {
+		Base selfBase `yaml:",inline,alias"`
+	}
+
+	type anchorBelowService struct {
+		Base anchorBelowSelf `yaml:",inline,alias"`
+	}
+
+	// The checks locate x from the struct that the anchor sets and from the
+	// struct that holds it.
+	problems := func() error {
+		return errors.Join(
+			niceyaml.NewError("path", niceyaml.AtPath(paths.Current().Child("x"))),
+			niceyaml.NewError("data", niceyaml.AtData("x")),
+			niceyaml.NewError("undeclared", niceyaml.AtData("z")),
+			niceyaml.NewError("whole"),
+		)
+	}
+	inner := niceyaml.WithValueCheck(func(context.Context, *plain) error { return problems() })
+	outer := niceyaml.WithValueCheck(func(context.Context, *plainService) error {
+		return niceyaml.NewError("data", niceyaml.AtData("x"))
+	})
+
+	// The wildcard path does not bind, so the error binds at the value that
+	// decodes itself.
+	wildcard := niceyaml.WithValueCheck(func(ctx context.Context, v *selfDecoded) error {
+		return niceyaml.SelfValidateValue(ctx, *v, niceyaml.WithValueCheck(func(context.Context, *selfBase) error {
+			return niceyaml.NewError("fallback", niceyaml.AtPath(paths.Current().Child("q").IndexAll()))
+		}))
+	})
+
+	tcs := map[string]struct {
+		target any
+		input  string
+		err    string
+		opts   []niceyaml.DecodeOption
+		// Whether the document can repeat a key.
+		dupKeys bool
+	}{
+		"value of the anchor beside a key of the mapping": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b {x: -1}", "a: {<<: *b, x: 3}"),
+			err:    "1:11: $.b.x: must be positive",
+		},
+		"value of the anchor without a key beside it": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b {x: -1}", "a: {<<: *b}"),
+			err:    "1:11: $.a.x: must be positive",
+		},
+		"valid value of the anchor beside an invalid key": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b {x: 1}", "a: {<<: *b, x: -3}"),
+		},
+		"value below a value of the anchor": {
+			target: new(deep),
+			input: stringtest.LinesLF(
+				"b: &b",
+				"  x:",
+				"    x: -1",
+				"a:",
+				"  <<: *b",
+				"  x: {x: 3}",
+			),
+			err: "3:8: $.b.x.x: must be positive",
+		},
+		"value that the anchor leaves empty": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b", "  x:", "a:", "  <<: *b", "  x: 3"),
+			err:    "2:5: $.b.x: must be positive",
+		},
+		"explicit key that the anchor leaves without a value": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b", "  ? x", "a: {<<: *b, x: 2}"),
+			err:    "2:6: $.b.x: must be positive",
+		},
+		"merged value of the anchor that starts with an explicit key": {
+			target: new(deep),
+			input: stringtest.LinesLF(
+				"b: &b",
+				"  <<:",
+				"    x:",
+				"      ? x",
+				"      : -1",
+				"a:",
+				"  <<: *b",
+				"  x: {x: 3}",
+			),
+			err: "5:9: $.b.x.x: must be positive",
+		},
+		// The path of both entries selects the first one, so the document
+		// does not say what the second one read.
+		"anchors of entries that share a path": {
+			target: new(map[any]struct {
+				Base base `yaml:",inline,alias"`
+				X    int  `yaml:"x"`
+			}),
+			input: stringtest.LinesLF(
+				"b: &b {y: 1}",
+				"c: &c {x: 7}",
+				"a:",
+				"  1: {<<: *b, x: 3}",
+				`  "1": {<<: *c, x: 4}`,
+			),
+			dupKeys: true,
+		},
+		"key that the anchor lacks": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b {y: 1}", "a: {<<: *b, x: 3}"),
+			err:    "2:9: $.a.<<.x: must be positive",
+		},
+		"alias in the anchor and the mapping": {
+			target: new(service),
+			input:  stringtest.LinesLF("v: &v -1", "b: &b {x: *v}", "a: {<<: *b, x: *v}"),
+			err:    "2:11: $.b.x: must be positive",
+		},
+		"value that the anchor merges": {
+			target: new(service),
+			input:  stringtest.LinesLF("c: &c {x: -1}", "b: &b {<<: *c}", "a: {<<: *b, x: 3}"),
+			err:    "1:11: $.c.x: must be positive",
+		},
+		"value that the anchor merges in place": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: &b {<<: {x: -1}}", "a: {<<: *b, x: 3}"),
+			err:    "1:16: $.b.x: must be positive",
+		},
+		"anchor on a merged mapping beside its key": {
+			target: new(service),
+			input:  stringtest.LinesLF("b: {<<: &b {x: -1}, x: 4}", "a: {<<: *b, x: 3}"),
+			err:    "1:16: $.b.<<.x: must be positive",
+		},
+		// No path spells the key that holds the anchor.
+		"anchor on a key": {
+			target: new(service),
+			input:  stringtest.LinesLF("? &b {x: -1}", ": v", "a: {<<: *b, x: 3}"),
+			err:    "1:10: $.a.<<.x: must be positive",
+		},
+		"anchor inside an anchor": {
+			target: new(twice),
+			input:  stringtest.LinesLF("c: &c {x: -1}", "b: &b {<<: *c, x: 2}", "a: {<<: *b, x: 3}"),
+			err:    "1:11: $.c.x: must be positive",
+		},
+		"key that an anchor inside an anchor lacks": {
+			target: new(twice),
+			input:  stringtest.LinesLF("c: &c {}", "b: &b {<<: *c, x: 2}", "a: {<<: *b, x: 3}"),
+			err:    "2:12: $.a.<<.<<.x: must be positive",
+		},
+		"map entry of the anchor": {
+			target: new(names),
+			input:  stringtest.LinesLF("b: &b {x: -1}", "a: {<<: *b, x: 3}"),
+			err:    "1:11: $.b.x: must be positive",
+		},
+		"map key that the anchor spells another way": {
+			target: new(numbers),
+			input:  stringtest.LinesLF("b: &b {0x10: -1}", "a: {<<: *b, 16: 3}"),
+			err:    "1:14: $.a.0x10: must be positive",
+		},
+		"locations of the struct": {
+			target: new(plainService),
+			input:  stringtest.LinesLF("b: &b {x: 1, z: 1}", "a: {<<: *b, x: 3, z: 3}"),
+			opts:   []niceyaml.DecodeOption{inner},
+			err: stringtest.JoinLF(
+				"1:11: $.b.x: path",
+				"1:11: $.b.x: data",
+				"1:17: $.b.z: undeclared",
+				"2:1: $.a: whole",
+			),
+		},
+		"locations of the struct that the anchor lacks": {
+			target: new(plainService),
+			input:  stringtest.LinesLF("b: &b {y: 1}", "a: {<<: *b, x: 3, z: 3}"),
+			opts:   []niceyaml.DecodeOption{inner},
+			err: stringtest.JoinLF(
+				"2:1: $.a: whole",
+				"2:9: $.a.<<.x: path",
+				"2:9: $.a.<<.x: data",
+				"2:9: $.a.<<.z: undeclared",
+			),
+		},
+		"locations of the struct without a merge key": {
+			target: new(plainService),
+			input:  "a: {x: 3, z: 3}\n",
+			opts:   []niceyaml.DecodeOption{inner},
+			err: stringtest.JoinLF(
+				"1:1: $.a: whole",
+				"1:8: $.a.x: path",
+				"1:8: $.a.x: data",
+				"1:14: $.a.z: undeclared",
+			),
+		},
+		"decoded name of the outer struct": {
+			target: new(plainService),
+			input:  stringtest.LinesLF("b: &b {x: 1}", "a: {<<: *b, x: 3}"),
+			opts:   []niceyaml.DecodeOption{outer},
+			err:    "1:11: $.b.x: data",
+		},
+		"decoded name of the outer struct that the anchor lacks": {
+			target: new(plainService),
+			input:  stringtest.LinesLF("b: &b {y: 1}", "a: {<<: *b, x: 3}"),
+			opts:   []niceyaml.DecodeOption{outer},
+			err:    "2:9: $.a.<<.x: data",
+		},
+		"decoded name of the struct that holds an inline map": {
+			target: new(plainNames),
+			input:  stringtest.LinesLF("b: &b {x: 1}", "a: {<<: *b, x: 3}"),
+			opts: []niceyaml.DecodeOption{
+				niceyaml.WithValueCheck(func(context.Context, *plainNames) error {
+					return niceyaml.NewError("data", niceyaml.AtData("x"))
+				}),
+			},
+			err: "1:11: $.b.x: data",
+		},
+		"decoded name of a map key that the anchor spells another way": {
+			target: new(plainNumbers),
+			input:  stringtest.LinesLF("b: &b {0x10: 1}", "a: {<<: *b, 16: 3}"),
+			opts: []niceyaml.DecodeOption{
+				niceyaml.WithValueCheck(func(context.Context, *plainNumbers) error {
+					return niceyaml.NewError("data", niceyaml.AtData("16"))
+				}),
+			},
+			err: "1:14: $.a.0x10: data",
+		},
+		"value of the anchor that decodes itself": {
+			target: new(selfDecodedService),
+			input:  stringtest.LinesLF("b: &b {x: {port: 1}}", "a: {<<: *b, x: {port: 3}}"),
+			opts:   []niceyaml.DecodeOption{wildcard},
+			err:    "1:8: $.b.x.q[*]: fallback",
+		},
+		"inline alias struct that decodes itself": {
+			target: new(selfService),
+			input:  stringtest.LinesLF("b: &b {port: 1}", "a: {<<: *b, port: 3}"),
+			opts: []niceyaml.DecodeOption{
+				niceyaml.WithValueCheck(func(context.Context, *selfBase) error {
+					path := paths.Current().Child("port", "q").IndexAll()
+
+					return niceyaml.NewError("fallback", niceyaml.AtPath(path))
+				}),
+			},
+			err: "2:1: $.b.port.q[*]: fallback",
+		},
+		// The document does not say what a value that decodes itself read
+		// from an anchor.
+		"anchor below a value that decodes itself": {
+			target: new(anchorBelowSelf),
+			input:  stringtest.LinesLF("b: &b {port: -1}", "a: {inner: {<<: *b, port: 3}}"),
+		},
+		"anchor below a value of the anchor that decodes itself": {
+			target: new(anchorBelowService),
+			input: stringtest.LinesLF(
+				"b: &b {port: -1}",
+				"c: &c {inner: {<<: *b, port: 3}}",
+				"a: {<<: *c, inner: 1}",
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input, niceyaml.WithAllowDuplicateKeys(tc.dupKeys))
+
+			err := yamltest.At(t, doc, paths.Doc().Child("a")).DecodeInto(t.Context(), tc.target, tc.opts...)
+			requireValidation(t, err, tc.err)
+		})
+	}
 }
 
 func TestDocument_Decode_SelfValidatorAnchors(t *testing.T) {
@@ -5520,6 +5845,24 @@ func (a *anchorSelf) UnmarshalYAML(ctx context.Context, b []byte) error {
 
 	//nolint:wrapcheck // The test reads the error as it is.
 	return niceyaml.NewSourceFromString(string(b)).DecodeInto(ctx, (*plain)(a))
+}
+
+// anchorBelowSelf decodes itself through a second type with the same
+// fields. The inline field of its inner struct reads an anchor and shares a
+// key with that struct.
+type anchorBelowSelf struct {
+	Inner struct {
+		Base struct {
+			Port positive `yaml:"port"`
+		} `yaml:",inline,alias"`
+		Port int `yaml:"port"`
+	} `yaml:"inner"`
+}
+
+func (a *anchorBelowSelf) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain anchorBelowSelf
+
+	return unmarshal((*plain)(a))
 }
 
 // positive is a scalar that requires a value above zero.

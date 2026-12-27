@@ -383,20 +383,24 @@ func (b binder) dataIndex(n *Node) *datapath.Index {
 
 // typedNames translates the names of decoded data below one value of the
 // self-validation walk of a document into a path, as [selfWalker.dataPath]
-// reads them from the typed value. It keeps each result. Until the walk
-// releases it, only the goroutine of the walk reads it, because each new
-// translation writes its result. After the release, it reads only those
-// results. So it does not keep the value, the walk, or the parse alive,
-// and any number of goroutines can read it.
+// reads them from the typed value. It also moves each path below an inline
+// alias struct to the anchor that the struct read. It keeps each result.
+// Until the walk releases it, only the goroutine of the walk reads it,
+// because each new translation writes its result. After the release, it
+// reads only those results. So it does not keep the value, the walk, or
+// the parse alive, and any number of goroutines can read it.
 type typedNames struct {
 	// The walk that translates the names, or nil after the release.
 	walker *selfWalker
-	// The place of value in the walk, or the zero place after the release.
-	at place
 	// The result of each translation, by [dataID].
 	reads map[string]typedRead
+	// The result of [typedNames.holderOf] for each member that it looked up
+	// in the walk, by the name of the member.
+	holders map[string]paths.Path
 	// The value that the check saw, which the names read from.
 	value reflect.Value
+	// The place of value in the walk, or the zero place after the release.
+	at place
 	// Whether value lies below a slice, an array, or a map that decodes
 	// itself. Every error below such a value binds at it.
 	sealed bool
@@ -410,6 +414,8 @@ type typedRead struct {
 	// every name.
 	rest *dataNames
 	// The `@` path from the value of the check, as the document spells it.
+	// It is a `$` path where a step of the walk holds one, as
+	// [selfWalker.holder] adds such a step.
 	path paths.Path
 	// Whether the walk translated the location. A location that it did not
 	// translate stays as it is, and the binding reads its names.
@@ -419,13 +425,101 @@ type typedRead struct {
 // translate returns l with the names of decoded data that it reads from
 // the value of t written as an `@` path from that value. Names below a
 // value that decodes itself stay names of decoded data under that path, as
-// [selfWalker.dataPath] describes. It returns any other l as it is, such
-// as one whose names read from a `$` base.
+// [selfWalker.dataPath] describes. It does not translate the names of
+// any other l, such as names that read from a `$` base. Below an inline
+// alias struct, the path of the result reads from the anchor, as
+// [typedNames.relocate] writes it.
 func (t *typedNames) translate(l locus) locus {
-	if t == nil || l.data == nil || l.data.base.IsAbsolute() {
+	if t == nil {
 		return l
 	}
 
+	if l.data != nil && !l.data.base.IsAbsolute() {
+		l = t.translateNames(l)
+	}
+
+	return t.relocate(l)
+}
+
+// relocate returns l with its `@` paths, which read from the value of t,
+// moved to the members that the value read. For an inline alias struct, the
+// mapping at its place can set a key that the anchor sets too. The path
+// then reads that key from the place that [selfWalker.holder] gives, and so
+// do the names of decoded data below it. The fallback paths of l move the
+// same way, even when [typedNames.translateNames] has already written the
+// path of l as a `$` path.
+func (t *typedNames) relocate(l locus) locus {
+	if len(l.fallback.at) > 0 {
+		l.fallback.at = slices.Clone(l.fallback.at)
+		for i, p := range l.fallback.at {
+			l.fallback.at[i] = t.holderOf(p).Join(p)
+		}
+	}
+
+	if !l.hasPath || l.path.IsAbsolute() {
+		return l
+	}
+
+	holder := t.holderOf(l.path)
+	l.path = holder.Join(l.path)
+
+	if l.data != nil {
+		d := *l.data
+		d.base = holder.Join(d.base)
+		l.data = &d
+	}
+
+	return l
+}
+
+// holderOf returns the path from the value of t to the value that holds the
+// first member of p, a path from the value of t. That is [paths.Current]
+// where the value of t holds the member itself, and for any p that does not
+// start with a `.name` selector. It is also that path for a member that the
+// walk did not look up before it released t.
+func (t *typedNames) holderOf(p paths.Path) paths.Path {
+	name, ok := firstMember(p)
+	if !ok {
+		return paths.Current()
+	}
+
+	if holder, ok := t.holders[name]; ok {
+		return holder
+	}
+
+	if t.walker == nil || t.at.anchor == nil {
+		return paths.Current()
+	}
+
+	holder := t.walker.holder(t.at, name).pathFrom(t.at)
+
+	if t.holders == nil {
+		t.holders = map[string]paths.Path{}
+	}
+
+	t.holders[name] = holder
+
+	return holder
+}
+
+// firstMember returns the name that the first selector of p, an `@` path,
+// picks. It reports false for a `$` path, for a path that does not start
+// with a `.name` selector, and for one that starts at a `<<` merge key.
+func firstMember(p paths.Path) (string, bool) {
+	if p.IsAbsolute() {
+		return "", false
+	}
+
+	for sel := range p.Selectors() {
+		return sel.Name, sel.Kind == paths.SelectorChild && sel.Name != mergeKeyName
+	}
+
+	return "", false
+}
+
+// translateNames returns l with its names written as [typedNames.translate]
+// describes, or l as it is when the walk does not translate them.
+func (t *typedNames) translateNames(l locus) locus {
 	r := t.read(l.data)
 	if !r.ok {
 		return l
@@ -618,12 +712,19 @@ func (w *selfWalker) dataPath(v reflect.Value, at place, d *dataLocus, sealed bo
 
 			return typedRead{path: d.keyed(rel), ok: true}
 
-		case !sealed && (!ok || w.nodeOf(below.last) == nil):
+		case !sealed && !ok:
 			return typedRead{path: rel, rest: d.from(i), ok: true}
+
+		case !sealed && w.nodeOf(below.last) == nil:
+			// The names read on from the value that lacks this one, which
+			// is the anchor for a field of an inline alias struct.
+			holder := place{last: below.last.prev}
+
+			return typedRead{path: rel.Join(holder.pathFrom(at)), rest: d.from(i), ok: true}
 		}
 
+		rel = rel.Join(below.pathFrom(at))
 		v, at = next, below
-		rel = rel.Join(at.last.selector)
 	}
 
 	return typedRead{path: d.keyed(rel), ok: true}
@@ -796,7 +897,13 @@ func (w *selfWalker) dataStep(v reflect.Value, at place, name string, spelled bo
 // [selfWalker.entryNamed], only after the fields of the struct and of each
 // inline struct that comes before the map in field order.
 func (w *selfWalker) fieldNamed(v reflect.Value, at place, name string, spelled bool) (reflect.Value, place, bool) {
-	var inline []reflect.Value
+	// The value of an inline field and its place.
+	type inlineField struct {
+		value reflect.Value
+		at    place
+	}
+
+	var inline []inlineField
 
 	for i := range v.NumField() {
 		f := v.Type().Field(i)
@@ -807,17 +914,24 @@ func (w *selfWalker) fieldNamed(v reflect.Value, at place, name string, spelled 
 		}
 
 		if isInline {
-			inline = append(inline, exposed(v.Field(i)))
+			in := inlineField{value: exposed(v.Field(i)), at: at}
+			if yamlfield.ReadsAnchor(f) {
+				in.at = w.readsAnchor(at)
+			}
+
+			inline = append(inline, in)
 
 			continue
 		}
 
 		if fieldName == name {
-			return exposed(v.Field(i)), at.child(name), true
+			return exposed(v.Field(i)), w.child(at, name), true
 		}
 	}
 
-	for _, field := range inline {
+	for _, in := range inline {
+		field := in.value
+
 		for field.IsValid() && field.Kind() == reflect.Pointer {
 			if field.IsNil() {
 				field = reflect.Value{}
@@ -831,12 +945,12 @@ func (w *selfWalker) fieldNamed(v reflect.Value, at place, name string, spelled 
 		switch {
 		case !field.IsValid():
 		case field.Kind() == reflect.Struct:
-			if found, below, ok := w.fieldNamed(addressable(field), at, name, spelled); ok {
+			if found, below, ok := w.fieldNamed(addressable(field), in.at, name, spelled); ok {
 				return found, below, true
 			}
 
 		case field.Kind() == reflect.Map:
-			if found, below, ok := w.entryNamed(field, at, name, spelled); ok {
+			if found, below, ok := w.entryNamed(field, in.at, name, spelled); ok {
 				return found, below, true
 			}
 		}
@@ -863,7 +977,7 @@ func (w *selfWalker) entryNamed(v reflect.Value, at place, name string, spelled 
 		return reflect.Value{}, at, false
 	}
 
-	return e.value, at.child(e.seg), true
+	return e.value, w.child(at, e.seg), true
 }
 
 // entryIndex finds the entries of one map of the walk by the printed text
@@ -901,7 +1015,7 @@ type entriesID struct {
 // translations of many errors below one map share that one build, whose
 // time grows with the size of the map, in place of a build for each error.
 func (w *selfWalker) entriesOf(v reflect.Value, at place) *entryIndex {
-	node := w.nodeOf(at.last)
+	node := w.readNode(at)
 
 	id := entriesID{node: node, m: visitOf(v)}
 	id.m.len = v.Len()
