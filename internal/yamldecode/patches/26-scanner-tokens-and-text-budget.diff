@@ -1128,8 +1128,8 @@
  // collection with a colon on its line after the `?`.
  //
 @@ -5168,13 +5441,14 @@
- // that key writes the "<<" of the anchor without the tag. It returns nil
- // for any other key.
+ // so mergeKeyNode follows each alias on the way. It returns nil for any
+ // other key.
  //
 -// It returns nil for an explicit key outside a flow collection too.
 -// Go-yaml reads the "<<" under such a `?` as a string, as in
@@ -1147,7 +1147,7 @@
 +	if isExplicitKey(key) && f.flow <= f.keyFlow && !aliasKey(key) {
  		return nil
  	}
- 	held, followed := false, false
+ 	held := false
 @@ -5305,6 +5579,11 @@
  	var ret string
  	var inside, after *ast.CommentGroupNode

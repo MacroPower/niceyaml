@@ -1,9 +1,9 @@
 --- a/format/format.go
 +++ b/format/format.go
 @@ -469,6 +469,11 @@
- 	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
- 	// scalar.
- 	mergeKey *ast.StringNode
+ 	// mergePair is the pair of the key that formatKeyText writes, while
+ 	// mergeKey holds the "<<" of that key. It is nil otherwise.
+ 	mergePair *ast.MappingValueNode
 +	// movedPair is the pair that collectionTagBeforeKey reported last, whose
 +	// key starts the line after the tag of its mapping. movedColumn is the
 +	// column of the key on that line, counted from 0.

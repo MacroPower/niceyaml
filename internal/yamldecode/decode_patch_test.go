@@ -16391,6 +16391,18 @@ func TestUnmarshalerBytesTaggedMergeKey(t *testing.T) {
 			src:  "a: &a <<\nv:\n  !t *a : x\n",
 			want: "\"<<\" : x",
 		},
+		"alias key of a tagged alias": {
+			src:  "a: &a <<\nb: &b !t *a\nv:\n  *b : x\n",
+			want: "\"<<\": x",
+		},
+		"explicit alias key of a tagged alias": {
+			src:  "a: &a <<\nb: &b !t *a\nv:\n  ? *b\n  : x\n",
+			want: "? \"<<\"\n: x",
+		},
+		"alias key of a tagged alias in a flow mapping": {
+			src:  "a: &a <<\nb: &b !t *a\nv: {*b : x}\n",
+			want: "{\"<<\": x}",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -16551,6 +16563,10 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 		"str tag": {
 			src:  "v:\n  !!str a: |\n    x\n",
 			want: "? !!str a\n: |\n  x",
+		},
+		"str tag before an alias of a tagged alias of a block scalar": {
+			src:  "s: &s |\n  z\nw: &w !t *s\nv:\n  !!str a: *w\n",
+			want: "? !!str a\n: |\n   z",
 		},
 		"anchor and str tag": {
 			src:  "v:\n  &b !!str a: |\n    x\n",
@@ -25974,6 +25990,18 @@ func TestUnmarshalerBytesTaggedMergeKeyBeforeBlockScalar(t *testing.T) {
 		"alias key whose anchor holds a str tag": {
 			src:  "x: &a !!str <<\nv:\n  *a : |\n    y\n",
 			want: "\"<<\": |\n  y",
+		},
+		"alias key of a tagged alias whose anchor holds a str tag": {
+			src:  "x: &a !!str <<\ny: &b !t *a\nv:\n  *b : |\n    y\n",
+			want: "\"<<\": |\n  y",
+		},
+		"str tag before an alias of a tagged alias of a block scalar": {
+			src:  "x: &a |\n  y\ny: &b !t *a\nv:\n  !!str <<: *b\n",
+			want: "\"<<\": |\n   y",
+		},
+		"explicit alias key of a tagged alias before an alias of a tagged alias of a block scalar": {
+			src:  "a: &x !t <<\ny: &y !t *x\ns: &s |\n  z\nw: &w !t *s\nv:\n  ? *y\n  : *w\n",
+			want: "? !t \"<<\" #\n: |\n   z",
 		},
 		"local tag": {
 			src:  "v:\n  !t <<: |\n    x\n",

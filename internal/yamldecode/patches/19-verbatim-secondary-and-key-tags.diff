@@ -1075,7 +1075,7 @@
  	keyComment := f.formatCommentGroup(n.Key.GetComment())
  	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
  		strings.HasPrefix(keyComment, "#") {
-@@ -1428,7 +2159,119 @@
+@@ -1428,7 +2159,115 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -1178,8 +1178,8 @@
 +}
 +
 +// blockScalarValue reports whether value, past its anchors and tags, is a
-+// block scalar, or an alias whose anchor holds one, which the formatter
-+// writes in place of the alias.
++// block scalar, or an alias that leads to one, also through other aliases.
++// The formatter writes the block scalar in place of the alias.
 +func (f *Formatter) blockScalarValue(value ast.Node) bool {
 +	if _, ok := blockScalarOf(value); ok {
 +		return true
@@ -1187,11 +1187,7 @@
 +	if f.anchorNodeMap == nil {
 +		return false
 +	}
-+	alias, ok := nodeUnderProps(value).(*ast.AliasNode)
-+	if !ok {
-+		return false
-+	}
-+	_, ok = blockScalarOf(f.anchorNodeMap[f.aliasKey(alias)])
++	_, ok := blockScalarOf(f.nodeUnderAliases(value))
 +	return ok
  }
  

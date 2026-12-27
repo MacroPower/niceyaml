@@ -49345,15 +49345,17 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 	}
 
 	// A tag other than "!" or "!!merge" makes a "<<" key a string, and so
-	// does an alias. A type that reads text gets such a key in double
-	// quotes. Go-yaml reads "<<:" as a merge key after any tag. It refuses
-	// that merge key after a core scalar tag, and it merges the value
-	// after any other tag. Go-yaml refuses a tagged key before a block
-	// scalar, so the key leaves out a str tag there. That holds for a str
-	// tag in the anchor of an alias key too. An explicit alias key quotes
-	// its "<<", because ParseBytes reads a plain "<<" under a "?" as a
-	// merge key. A value keeps its text. Go-yaml and an UnmarshalJSON
-	// method read the text as the document reads it.
+	// does an alias, also one that leads to the "<<" through other aliases.
+	// A type that reads text gets such a key in double quotes. Go-yaml
+	// reads "<<:" as a merge key after any tag. It refuses that merge key
+	// after a core scalar tag, and it merges the value after any other
+	// tag. Go-yaml refuses a tagged key before a block scalar, so the key
+	// leaves out a str tag there. That holds for a str tag in the anchor of
+	// an alias key too. An explicit alias key quotes its "<<", because
+	// ParseBytes reads a plain "<<" under a "?" as a merge key. Go-yaml
+	// refuses a quoted key under a "?" before a block scalar, so an empty
+	// comment follows such a key. A value keeps its text. Go-yaml and an
+	// UnmarshalJSON method read the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -49513,6 +49515,66 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 		"str tag before a str-tagged alias of a block scalar": {
 			input: "x: &s |\n  z\nv:\n  !!str <<: !!str *s\n",
 			want:  "\"<<\": !!str  |\n  z\n",
+		},
+		"alias key of a tagged alias": {
+			input: "a: &x <<\ny: &y !t *x\nv:\n  *y : 1\n",
+			want:  "\"<<\": 1\n",
+		},
+		"alias key of a tagged alias before a mapping": {
+			input: "a: &x <<\ny: &y !t *x\nv:\n  *y : {b: 1}\n",
+			want:  "\"<<\": {b: 1}\n",
+		},
+		"alias key of a str-tagged alias": {
+			input: "a: &x <<\ny: &y !!str *x\nv:\n  *y : 1\n",
+			want:  "!!str \"<<\": 1\n",
+		},
+		"alias key of a tagged alias of a tagged alias": {
+			input: "a: &x <<\ny: &y !t *x\nz: &z !u *y\nv:\n  *z : 1\n",
+			want:  "\"<<\": 1\n",
+		},
+		"alias key of a tagged alias of a str-tagged anchor": {
+			input: "a: &x !!str <<\ny: &y !t *x\nv:\n  *y : 1\n",
+			want:  "!!str \"<<\": 1\n",
+		},
+		"alias key of a tagged alias after a map tag": {
+			input: "a: &x !!str <<\ny: &y !t *x\nv: !!map *y : 1\n",
+			want:  "!!map\n   !!str \"<<\": 1\n",
+		},
+		"explicit alias key of a tagged alias": {
+			input: "a: &x <<\ny: &y !t *x\nv:\n  ? *y\n  : 1\n",
+			want:  "? \"<<\"\n: 1\n",
+		},
+		"alias key of a tagged alias in a flow mapping": {
+			input: "a: &x <<\ny: &y !t *x\nv: {*y : 1}\n",
+			want:  "{\"<<\": 1}\n",
+		},
+		"alias key of a tagged alias before a block scalar": {
+			input: "a: &x <<\ny: &y !t *x\nv:\n  *y : |\n    z\n",
+			want:  "\"<<\": |\n  z\n",
+		},
+		"alias key of a str-tagged alias before a block scalar": {
+			input: "a: &x <<\ny: &y !!str *x\nv:\n  *y : |\n    z\n",
+			want:  "\"<<\": |\n  z\n",
+		},
+		"alias key under a str tag of a tagged alias before a block scalar": {
+			input: "a: &x <<\ny: &y !t *x\nv:\n  !!str *y : |\n    z\n",
+			want:  "\"<<\" : |\n  z\n",
+		},
+		"str tag before an alias of a tagged alias of a block scalar": {
+			input: "x: &s |\n  z\ny: &y !t *s\nv:\n  !!str <<: *y\n",
+			want:  "\"<<\": |\n   z\n",
+		},
+		"alias key of a str-tagged anchor before an alias of a tagged alias of a block scalar": {
+			input: "a: &x !!str <<\ns: &s |\n  z\ny: &y !t *s\nv:\n  *x : *y\n",
+			want:  "\"<<\": |\n   z\n",
+		},
+		"explicit alias key of a tagged alias before an alias of a tagged alias of a block scalar": {
+			input: "a: &x !t <<\ny: &y !t *x\ns: &s |\n  z\nw: &w !t *s\nv:\n  ? *y\n  : *w\n",
+			want:  "? !t \"<<\" #\n: |\n   z\n",
+		},
+		"explicit alias key of a str-tagged anchor before an alias of a tagged alias of a block scalar": {
+			input: "a: &x !!str <<\ny: &y !t *x\ns: &s |\n  z\nw: &w !t *s\nv:\n  ? *y\n  : *w\n  b: 1\n",
+			want:  "? !!str \"<<\" #\n: |\n   z\nb: 1\n",
 		},
 		"alias key in a flow mapping": {
 			input: "x: &a <<\nv: {*a : y}\n",
@@ -50722,6 +50784,22 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		"alias of a block scalar": {
 			input: "s: &s |\n  x\nv:\n  !!str a: *s\n",
 			want:  "? !!str a\n: |\n  x\n",
+		},
+		"str tag before an alias of a tagged alias of a block scalar": {
+			input: "s: &s |\n  z\nw: &w !t *s\nv:\n  !!str a: *w\n",
+			want:  "? !!str a\n: |\n   z\n",
+		},
+		"anchor before an alias of a tagged alias of a block scalar": {
+			input: "s: &s |\n  z\nw: &w !t *s\nv:\n  &n a: *w\n",
+			want:  "? &n a\n: |\n   z\n",
+		},
+		"anchored alias key before an alias of a tagged alias of a block scalar": {
+			input: "k: &k a\ns: &s |\n  z\nw: &w !t *s\nv:\n  &n !t *k : *w\n",
+			want:  "? &n a\n: |\n   z\n",
+		},
+		"map tag before an alias of a tagged alias of a block scalar": {
+			input: "s: &s |\n  z\nw: &w !t *s\nv: !!map a: *w\n",
+			want:  "!!map\n   a: |\n    z\n",
 		},
 		"key before a key": {
 			input: "v:\n  !!str a: |\n    x\n  b: 1\n",

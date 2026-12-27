@@ -545,6 +545,9 @@ type Formatter struct {
 	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
 	// scalar.
 	mergeKey *ast.StringNode
+	// mergePair is the pair of the key that formatKeyText writes, while
+	// mergeKey holds the "<<" of that key. It is nil otherwise.
+	mergePair *ast.MappingValueNode
 	// movedPair is the pair that collectionTagBeforeKey reported last, whose
 	// key starts the line after the tag of its mapping. movedColumn is the
 	// column of the key on that line, counted from 0.
@@ -3246,8 +3249,8 @@ func (f *Formatter) scalarKey(n *ast.MappingValueNode) bool {
 }
 
 // blockScalarValue reports whether value, past its anchors and tags, is a
-// block scalar, or an alias whose anchor holds one, which the formatter
-// writes in place of the alias.
+// block scalar, or an alias that leads to one, also through other aliases.
+// The formatter writes the block scalar in place of the alias.
 func (f *Formatter) blockScalarValue(value ast.Node) bool {
 	if _, ok := blockScalarOf(value); ok {
 		return true
@@ -3255,11 +3258,7 @@ func (f *Formatter) blockScalarValue(value ast.Node) bool {
 	if f.anchorNodeMap == nil {
 		return false
 	}
-	alias, ok := nodeUnderProps(value).(*ast.AliasNode)
-	if !ok {
-		return false
-	}
-	_, ok = blockScalarOf(f.anchorNodeMap[f.aliasKey(alias)])
+	_, ok := blockScalarOf(f.nodeUnderAliases(value))
 	return ok
 }
 
@@ -5284,9 +5283,9 @@ func (f *Formatter) formatKeyText(key ast.Node) string {
 		defer func() { f.implicitKey-- }()
 	}
 	if s := f.mergeKeyNode(key); s != nil {
-		prev := f.mergeKey
-		f.mergeKey = s
-		defer func() { f.mergeKey = prev }()
+		prev, prevPair := f.mergeKey, f.mergePair
+		f.mergeKey, f.mergePair = s, f.keyPair
+		defer func() { f.mergeKey, f.mergePair = prev, prevPair }()
 	}
 	if keyAlias(key) == nil {
 		return f.formatKeyNode(key)
@@ -5635,8 +5634,10 @@ func (f *Formatter) formatKeyNode(key ast.Node) string {
 // and past anchors. It follows an alias to the node of its anchor, also
 // under a tag, as in "!t *a". The decoder reads the alias under a custom
 // tag as the alias alone, as aliasThroughTag describes. So the text of
-// that key writes the "<<" of the anchor without the tag. It returns nil
-// for any other key.
+// that key writes the "<<" of the anchor without the tag. The node of the
+// anchor can be another alias under a tag, as in "b: &b !t *a\n*b : y",
+// so mergeKeyNode follows each alias on the way. It returns nil for any
+// other key.
 //
 // It returns nil for an explicit key outside a flow collection too,
 // unless the key is an alias, as aliasKey describes. Go-yaml reads the
@@ -5648,7 +5649,7 @@ func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
 	if isExplicitKey(key) && f.flow <= f.keyFlow && !aliasKey(key) {
 		return nil
 	}
-	held, followed := false, false
+	held := false
 	for {
 		switch k := key.(type) {
 		case *ast.MappingKeyNode:
@@ -5659,11 +5660,15 @@ func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
 		case *ast.AnchorNode:
 			key = k.Value
 		case *ast.AliasNode:
-			if followed || f.anchorNodeMap == nil {
+			if f.anchorNodeMap == nil {
 				return nil
 			}
-			followed, held = true, true
-			key = f.anchorNodeMap[f.aliasKey(k)]
+			held = true
+			key = f.nodeUnderAliases(k)
+			if _, ok := key.(*ast.AliasNode); ok {
+				// The alias reads a null, as nodeUnderAliases describes.
+				return nil
+			}
 		case *ast.StringNode:
 			if !held || k.Token == nil || k.Token.Type != token.StringType || k.Value != "<<" {
 				return nil
@@ -5677,62 +5682,26 @@ func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
 
 // mergeKeyBeforeBlockScalar reports whether n, a tag that stringTag
 // reports, holds the "<<" of mergeKey on an implicit key of a block
-// mapping before a block scalar, as in "!!str <<: |". The tag can hold the "<<" through an alias, as in
-// "!!str *a : |" when a anchors a plain "<<". The tag can also sit in
-// the anchor of an alias key, as in "*a : |" when a anchors "!!str <<".
+// mapping before a block scalar, as in "!!str <<: |". The tag can hold the
+// "<<" through an alias, as in "!!str *a : |" when a anchors a plain "<<".
+// The tag can also sit in the anchor of an alias key, as in "*a : |" when
+// a anchors "!!str <<". mergeKeyNode follows each alias on the way.
 // niceyaml: go-yaml refuses a tagged key before a block scalar, as in
 // "!!str \"<<\": |". It reads "\"<<\": |" with the key "<<", as the
 // decoder reads the key. A double-quoted scalar reads as a string, so
 // the text of such a key leaves out the tag. The value can also be an
 // alias whose anchor is a block scalar, also under a tag, as in
-// "!t *s". The formatter writes the anchor in place of the alias.
+// "!t *s", or another alias that leads to a block scalar. The formatter
+// writes the block scalar in place of the alias.
 func (f *Formatter) mergeKeyBeforeBlockScalar(n *ast.TagNode) bool {
-	if f.flow > f.keyFlow || f.mergeKey == nil || f.keyPair == nil || !stringTag(n) {
+	pair := f.mergePair
+	if pair == nil || f.flow > f.keyFlow || isExplicitKey(pair.Key) || !hasColon(pair) || !stringTag(n) {
 		return false
 	}
 	if n.Value != f.mergeKey && f.mergeKeyNode(n.Value) != f.mergeKey {
 		return false
 	}
-	var key ast.Node = f.keyPair.Key
-	if isExplicitKey(key) || !hasColon(f.keyPair) {
-		return false
-	}
-	followed := false
-	for key != n {
-		switch k := key.(type) {
-		case *ast.MappingKeyNode:
-			key = k.Value
-		case *ast.AnchorNode:
-			key = k.Value
-		case *ast.TagNode:
-			key = k.Value
-		case *ast.AliasNode:
-			if followed || f.anchorNodeMap == nil {
-				return false
-			}
-			followed = true
-			key = f.anchorNodeMap[f.aliasKey(k)]
-		default:
-			return false
-		}
-	}
-	value := f.keyPair.Value
-	for {
-		if anchor, ok := value.(*ast.AnchorNode); ok {
-			value = anchor.Value
-			continue
-		}
-		if tag, ok := value.(*ast.TagNode); ok {
-			value = tag.Value
-			continue
-		}
-		break
-	}
-	if alias, ok := value.(*ast.AliasNode); ok && f.anchorNodeMap != nil {
-		value = f.anchorNodeMap[f.aliasKey(alias)]
-	}
-	_, ok := blockScalarOf(value)
-	return ok
+	return f.blockScalarValue(pair.Value)
 }
 
 // keyAlias returns the alias that key is, also under the `?` of an

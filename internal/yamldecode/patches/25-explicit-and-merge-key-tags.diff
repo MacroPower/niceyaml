@@ -231,8 +231,8 @@
 +}
 +
  // blockScalarValue reports whether value, past its anchors and tags, is a
- // block scalar, or an alias whose anchor holds one, which the formatter
- // writes in place of the alias.
+ // block scalar, or an alias that leads to one, also through other aliases.
+ // The formatter writes the block scalar in place of the alias.
 @@ -2866,14 +2924,13 @@
  
  // quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
