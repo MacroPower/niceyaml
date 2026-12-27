@@ -56359,10 +56359,12 @@ func TestDocument_Decode_CallbackAtNull(t *testing.T) {
 	})
 }
 
-// nodeCopies is a struct with a field of type T and a slice and a map of T.
+// nodeCopies is a struct with a field of type T and a slice, an array, and
+// a map of T.
 type nodeCopies[T any] struct {
 	Field T            `yaml:"field"`
 	List  []T          `yaml:"list"`
+	Array [1]T         `yaml:"array"`
 	Map   map[string]T `yaml:"map"`
 }
 
@@ -56383,6 +56385,8 @@ func decodeNodeCopies[T any](t *testing.T, value string, opts ...niceyaml.Decode
 		"field: "+value,
 		"list:",
 		"- "+value,
+		"array:",
+		"- "+value,
 		"map:",
 		"  k: "+value,
 	), refs)
@@ -56401,6 +56405,7 @@ func decodeNodeCopies[T any](t *testing.T, value string, opts ...niceyaml.Decode
 	return map[string]T{
 		"field":   got.Field,
 		"element": got.List[0],
+		"array":   got.Array[0],
 		"entry":   got.Map["k"],
 		"node":    at,
 		"root":    root,
@@ -56472,6 +56477,54 @@ func TestDocument_Decode_NodeCopyAtNull(t *testing.T) {
 			}
 		})
 	}
+
+	// A pointer to the type points to the node of the document, also below
+	// an anchor and at an alias.
+	t.Run("pointer", func(t *testing.T) {
+		t.Parallel()
+
+		for value, want := range map[string]string{
+			"~":    "null",
+			"":     "",
+			"&a ~": "null",
+			"&a":   "",
+			"*n":   "null",
+		} {
+			for place, got := range decodeNodeCopies[*ast.NullNode](t, value) {
+				if place == "root" && value == "" {
+					// The body of an empty document is no null.
+					assert.Nil(t, got, place)
+
+					continue
+				}
+
+				require.NotNil(t, got, "%q %s", value, place)
+				assert.Equal(t, want, got.String(), "%q %s", value, place)
+			}
+
+			// A null leaves a pointer to another node type nil.
+			for place, got := range decodeNodeCopies[*ast.StringNode](t, value) {
+				assert.Nil(t, got, "%q %s", value, place)
+			}
+		}
+
+		doc := yamltest.FirstDocument(t, "a: ~\n")
+
+		node, err := doc.At(paths.Current().Child("a"))
+		require.NoError(t, err)
+
+		entries, err := doc.Decode[map[string]*ast.NullNode](t.Context())
+		require.NoError(t, err)
+		assert.Same(t, node.AST(), entries["a"])
+
+		// The null replaces the node that a pointer holds.
+		held := &ast.NullNode{Token: &token.Token{Value: "start"}}
+		target := held
+
+		require.NoError(t, node.DecodeInto(t.Context(), &target))
+		assert.Same(t, node.AST(), target)
+		assert.Equal(t, "start", held.Token.Value)
+	})
 
 	t.Run("key", func(t *testing.T) {
 		t.Parallel()
@@ -56780,6 +56833,26 @@ func TestDocument_Decode_NodeCopyUnderTag(t *testing.T) {
 		require.NoError(t, yamltest.FirstDocument(t, "{k: 1}\n").DecodeInto(t.Context(), &target, custom))
 		assert.Same(t, held, target)
 		assert.Equal(t, &ast.MappingNode{Start: wantMapping.Start, IsFlowStyle: true}, target)
+	})
+
+	// The alias leads to an anchor that holds its own alias, and the decode
+	// ends because the function decodes the type.
+	t.Run("custom unmarshaler at an alias of a cycle", func(t *testing.T) {
+		t.Parallel()
+
+		custom := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *ast.StringNode, _ func(any) error) error {
+				v.Value = "rule"
+
+				return nil
+			},
+		))
+
+		got, err := yamltest.FirstDocument(t, "b: *r\n",
+			yamltest.References("r: &r !t *r\n"), niceyaml.WithAliasLimit(false)).
+			Decode[map[string]*ast.StringNode](t.Context(), custom)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]*ast.StringNode{"b": {Value: "rule"}}, got)
 	})
 
 	t.Run("alias of a tagged mapping", func(t *testing.T) {

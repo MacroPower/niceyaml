@@ -935,8 +935,10 @@
 // callback that an UnmarshalYAML method gets leaves its target as it is at
 // a null, unless the target is a pointer or an interface. A value of the
 // type of the node that holds the null, such as an [ast.NullNode], gets a
-// copy of the node in each of these places. The Defaults section describes
-// the starting value of each value that a decode creates.
+// copy of the node in each of these places. A pointer to an [ast.NullNode]
+// gets the node of a null without a tag instead of nil, unless the type has
+// a [CustomUnmarshaler]. The Defaults section describes the starting value
+// of each value that a decode creates.
 //
 // A field, an element, or a map entry of type [ast.Node], or of a pointer
 // to a node type of the go-yaml ast package, gets a node of the document.

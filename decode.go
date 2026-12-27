@@ -3096,7 +3096,7 @@ func refusesNull(tag *ast.TagNode) bool {
 // Node to bind. A node without content or a null leaves v as it is, so
 // defaults survive, but an untagged null clears a pointer or interface. A
 // v of the go-yaml type of the null, such as [ast.NullNode], gets a copy of
-// it.
+// it, and a pointer to that type gets the node itself.
 func (n *Node) decodeUnbound(
 	ctx context.Context,
 	node ast.Node,
@@ -3196,7 +3196,8 @@ func (n *Node) decodeUnbound(
 		null = true
 	}
 
-	// For a null, the decoder sets *v to nil, or to a copy of the null.
+	// For a null, the decoder sets *v to nil, to a copy of the null, or to
+	// a pointer to the null.
 	target := v
 
 	if !null {

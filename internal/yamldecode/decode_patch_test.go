@@ -11232,6 +11232,24 @@ func TestDecoderReadsNull(t *testing.T) {
 			node: "&e null\n",
 			typ:  reflect.TypeFor[ast.NullNode](),
 		},
+		"null, pointer to null node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[*ast.NullNode](),
+		},
+		"anchored null, pointer to null node": {
+			node: "&e null\n",
+			typ:  reflect.TypeFor[*ast.NullNode](),
+		},
+		"null, pointer to a pointer to null node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[**ast.NullNode](),
+			want: true,
+		},
+		"null, pointer to string node": {
+			node: "null\n",
+			typ:  reflect.TypeFor[*ast.StringNode](),
+			want: true,
+		},
 		"tagged null, null node": {
 			node: "!!null null\n",
 			typ:  reflect.TypeFor[ast.NullNode](),
@@ -11240,6 +11258,10 @@ func TestDecoderReadsNull(t *testing.T) {
 		"tagged null, tag node": {
 			node: "&e !!null null\n",
 			typ:  reflect.TypeFor[ast.TagNode](),
+		},
+		"tagged null, pointer to tag node": {
+			node: "!!null null\n",
+			typ:  reflect.TypeFor[*ast.TagNode](),
 		},
 		"tagged, tag node": {
 			node: "&e !t *e\n",
@@ -11272,6 +11294,7 @@ func TestDecoderReadsNull(t *testing.T) {
 		yaml.CustomUnmarshaler(func(*ast.NullNode, []byte) error { return nil }),
 	)
 	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[ast.NullNode](), ast.Null(nil)))
+	assert.True(t, dec.ReadsNull(t.Context(), reflect.TypeFor[*ast.NullNode](), ast.Null(nil)))
 }
 
 func TestDecoderDecodesKeyItself(t *testing.T) {
@@ -11437,6 +11460,68 @@ func TestDecodePointerAtNullChainNodeTypes(t *testing.T) {
 
 	require.NoError(t, dec.DecodeFromNode(tag, &gotNull))
 	assert.Same(t, tag.Value, gotNull)
+
+	// A null without a tag gives its node at the root and below it.
+	f, err = yamlparse.ParseBytes([]byte("[null, &a null, *a]\n"), 0)
+	require.NoError(t, err)
+
+	seq, ok := f.Docs[0].Body.(*ast.SequenceNode)
+	require.True(t, ok)
+
+	require.NoError(t, dec.DecodeFromNode(seq.Values[0], &gotNull))
+	assert.Same(t, seq.Values[0], gotNull)
+
+	anchor, ok := seq.Values[1].(*ast.AnchorNode)
+	require.True(t, ok)
+
+	want := []any{seq.Values[0], anchor.Value, anchor.Value}
+
+	var gotSlice []*ast.NullNode
+
+	require.NoError(t, dec.DecodeFromNode(seq, &gotSlice))
+	require.Len(t, gotSlice, len(want))
+
+	var gotArray [3]*ast.NullNode
+
+	require.NoError(t, dec.DecodeFromNode(seq, &gotArray))
+
+	for i := range want {
+		assert.Same(t, want[i], gotSlice[i])
+		assert.Same(t, want[i], gotArray[i])
+	}
+
+	// The document does not hold a null at a tagged alias inside its own
+	// anchor, so the pointer is nil at the root and below it.
+	f, err = yamlparse.ParseBytes([]byte("&a !t *a\n"), 0)
+	require.NoError(t, err)
+
+	gotNull = &ast.NullNode{}
+
+	require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &gotNull))
+	assert.Nil(t, gotNull)
+
+	entries := map[string]*ast.NullNode{}
+
+	require.NoError(t, yaml.Unmarshal([]byte("a: &a !t *a\n"), &entries))
+	assert.Contains(t, entries, "a")
+	assert.Nil(t, entries["a"])
+
+	// An unmarshaler of the pointer type itself reads the null.
+	var (
+		text   string
+		number *int
+	)
+
+	dec = yaml.NewDecoder(bytes.NewReader(nil), yaml.CustomUnmarshaler(func(v **int, b []byte) error {
+		text = string(b)
+		*v = new(1)
+
+		return nil
+	}))
+
+	require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &number))
+	assert.Equal(t, "null", text)
+	assert.Equal(t, new(1), number)
 }
 
 // pointerCallback decodes a pointer through the callback of an
@@ -11647,6 +11732,13 @@ func TestUnmarshalCallbackAtNull(t *testing.T) {
 		require.NoError(t, yaml.Unmarshal([]byte("e: &e null\n"), &null))
 		require.NotNil(t, null["e"].V.Token)
 		assert.Equal(t, "null", null["e"].V.Token.Value)
+
+		// A pointer to the type points to the node.
+		var pointed map[string]valueCallback[*ast.NullNode]
+
+		require.NoError(t, yaml.Unmarshal([]byte("e: &e null\n"), &pointed))
+		require.NotNil(t, pointed["e"].V)
+		assert.Equal(t, "null", pointed["e"].V.Token.Value)
 
 		for input, want := range map[string]string{
 			"e: !!null null\n":             "!!null",

@@ -1619,15 +1619,15 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				want:       "2:12: $.'~'.price: negative price",
 			},
 			// A key of the go-yaml type of the null, or of its tag, gets a
-			// copy of the node.
+			// copy of the node. A pointer to the type gets the node.
 			"null into a key of its node type": {
 				input:   "&a ~: {price: -1}\n",
-				targets: []any{new(map[ast.NullNode]item)},
+				targets: []any{new(map[ast.NullNode]item), new(map[*ast.NullNode]item)},
 				want:    "1:15: $.'~'.price: negative price",
 			},
 			"tagged null into a key of its node type": {
 				input:   "!!null ~: {price: -1}\n",
-				targets: []any{new(map[ast.TagNode]item)},
+				targets: []any{new(map[ast.TagNode]item), new(map[*ast.TagNode]item)},
 				want:    "1:19: $.'~'.price: negative price",
 			},
 			"alias of a null into a key of its node type": {
@@ -1639,12 +1639,15 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				targets: []any{new(struct {
 					Base any                   `yaml:"base"`
 					M    map[ast.NullNode]item `yaml:"m"`
+				}), new(struct {
+					Base any                    `yaml:"base"`
+					M    map[*ast.NullNode]item `yaml:"m"`
 				})},
 				want: "3:16: $.m.'~'.price: negative price",
 			},
 			"explicit null key into a key of its node type": {
 				input:   "? ~\n: {price: -1}\n",
-				targets: []any{new(map[ast.NullNode]item)},
+				targets: []any{new(map[ast.NullNode]item), new(map[*ast.NullNode]item)},
 				want:    "2:11: $.'~'.price: negative price",
 			},
 			// A key type that decodes itself reads the null through its

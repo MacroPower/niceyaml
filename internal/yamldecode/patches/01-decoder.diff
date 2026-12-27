@@ -1659,7 +1659,7 @@
  	case *ast.IntegerNode:
  		return n.GetValue(), nil
  	case *ast.FloatNode:
-@@ -366,134 +1653,54 @@
+@@ -366,134 +1680,54 @@
  	case *ast.NanNode:
  		return n.GetValue(), nil
  	case *ast.TagNode:
@@ -1670,7 +1670,10 @@
 -			}
 -			if v == nil {
 -				return "", nil
--			}
++		if anchor := d.heldAnchor(n); anchor != nil {
++			if d.through[anchor] == 0 {
++				return d.anchorToValue(ctx, anchor, n)
+ 			}
 -			return fmt.Sprint(v), nil
 -		}
 -		switch token.ReservedTagKeyword(n.Start.Value) {
@@ -1710,10 +1713,7 @@
 -			v, err := d.nodeToValue(ctx, n.Value)
 -			if err != nil {
 -				return nil, err
-+		if anchor := d.heldAnchor(n); anchor != nil {
-+			if d.through[anchor] == 0 {
-+				return d.anchorToValue(ctx, anchor, n)
- 			}
+-			}
 -			str := strings.ToLower(fmt.Sprint(v))
 -			b, err := strconv.ParseBool(str)
 -			if err == nil {
@@ -2305,7 +2305,7 @@
  			}
  			return nil
  		}
-@@ -863,23 +2280,110 @@
+@@ -863,74 +2322,322 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2373,8 +2373,9 @@
 +// where decodeValue refuses the null. A pointer and an interface read the
 +// null through decodeValue, which sets them to nil. A value of the node type
 +// of src, such as [ast.TagNode] at a tagged null, takes a copy of src
-+// through decodeValue. The read that calls the unmarshaler binds the anchors
-+// of src, so the callback does not.
++// through decodeValue, and a pointer to that type points to src. The read
++// that calls the unmarshaler binds the anchors of src, so the callback does
++// not.
 +func (c *callbackCalls) decode(v interface{}) error {
 +	rv := reflect.ValueOf(v)
 +	if rv.Type().Kind() != reflect.Ptr {
@@ -2420,7 +2421,7 @@
  }
  
  var (
-@@ -887,50 +2374,204 @@
+ 	astNodeType = reflect.TypeOf((*ast.Node)(nil)).Elem()
  )
  
 +// taggedAlias returns the alias below the tags of src when a place of type
@@ -2540,6 +2541,12 @@
 +		if dst.Kind() != reflect.Ptr {
 +			return nil
 +		}
++		if !d.canDecodeByUnmarshaler(dst) {
++			// A pointer to an [ast.NullNode] is nil too, as below the
++			// root.
++			dst.Set(reflect.Zero(dst.Type()))
++			return nil
++		}
 +		src = ast.Null(token.New("null", "null", alias.GetToken().Position))
 +	}
  	if d.canDecodeByUnmarshaler(dst) {
@@ -2577,13 +2584,16 @@
  	switch valueType.Kind() {
  	case reflect.Ptr:
 -		if dst.IsNil() {
--			return nil
 +		// An alias to a null is a null too.
 +		content := src
 +		if alias, ok := src.(*ast.AliasNode); ok {
 +			if node := d.anchorNodeMap[d.aliasKey(alias)]; node != nil {
 +				content = node
 +			}
++		}
++		if n, ok := d.pointedNode(valueType, content); ok {
++			dst.Set(n)
+ 			return nil
  		}
 -		if src.Type() == ast.NullType {
 +		if content.Type() == ast.NullType {
@@ -2592,10 +2602,6 @@
  			return nil
  		}
 -		v := d.createDecodableValue(dst.Type())
-+		if n, ok := d.pointedNode(valueType, content); ok {
-+			dst.Set(n)
-+			return nil
-+		}
 +		// A node that reads as a null through its anchors, tags, and
 +		// aliases is a null too. The same rule holds below the root.
 +		if anchors, null := d.readsNull(ctx, valueType, src); null {
@@ -2698,7 +2704,7 @@
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
-@@ -1045,21 +2690,374 @@
+@@ -1045,21 +2763,374 @@
  	return nil
  }
  
@@ -2855,8 +2861,7 @@
 +		return c
 +	default:
 +		return v
- 	}
--	return reflect.New(typ).Elem()
++	}
 +}
 +
 +// keepStart records start as the value that the place of the anchor with
@@ -2872,7 +2877,8 @@
 +	}
 +	if d.anchorStarts == nil {
 +		d.anchorStarts = map[string]placeStart{}
-+	}
+ 	}
+-	return reflect.New(typ).Elem()
 +	d.anchorStarts[key] = start
 +}
 +
@@ -3081,7 +3087,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,118 +3070,935 @@
+@@ -1071,118 +3142,943 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -3167,22 +3173,16 @@
  		if exists {
 +			// The alias reads its anchor, so an alias inside reads as null.
  			node = anchor
+-		}
 +			ctx = withAnchor(ctx, aliasName)
 +			d.aliasDepth++
 +			defer func() { d.aliasDepth-- }()
- 		}
- 	}
--	var newValue reflect.Value
--	if node.Type() == ast.NullType {
--		newValue = reflect.New(typ).Elem()
--	} else {
--		newValue = d.createDecodableValue(typ)
--	}
--	for defaultVal.Kind() == reflect.Ptr {
--		defaultVal = defaultVal.Elem()
++		}
++	}
 +	// A null sets a pointer to nil, and leaves any other value at its
 +	// start. So does a node that reads as a null, or that leads to an
-+	// anchor on its own alias.
++	// anchor on its own alias. A pointer to the type of the node points to
++	// the node instead, as pointedNode finds it.
 +	null := node.Type() == ast.NullType
 +	anchors, ok := d.readsNull(ctx, typ, node)
 +	if !ok && d.resolveAlias == nil && d.readsOpenAlias(ctx, typ, node) &&
@@ -3194,8 +3194,8 @@
 +		// place of another type reads the null.
 +		anchors, ok = d.ownAliasAnchors(node)
  	}
--	if defaultVal.IsValid() && defaultVal.Type().AssignableTo(newValue.Type()) {
--		newValue.Set(defaultVal)
+-	var newValue reflect.Value
+-	if node.Type() == ast.NullType {
 +	if ok {
 +		null = true
 +		// A later alias of each anchor reads the null from its node. It
@@ -3226,12 +3226,14 @@
 +	newValue := start
 +	switch {
 +	case null && typ.Kind() == reflect.Ptr:
-+		newValue = reflect.New(typ).Elem()
+ 		newValue = reflect.New(typ).Elem()
+-	} else {
+-		newValue = d.createDecodableValue(typ)
 +	case !newValue.IsValid():
 +		newValue = d.startOf(typ, defaultVal, node)
  	}
--	if node.Type() != ast.NullType {
--		if err := d.decodeValue(ctx, newValue, node); err != nil {
+-	for defaultVal.Kind() == reflect.Ptr {
+-		defaultVal = defaultVal.Elem()
 +	if !null {
 +		// The place of an anchor records whether it held a value of its
 +		// own, as startsApart reads it.
@@ -3242,20 +3244,24 @@
 +		err := d.decodeValue(ctx, newValue, node)
 +		d.freshAnchor = false
 +		if err != nil {
--			return reflect.Value{}, err
 +			// decodeValue sets a place that reads through a tagged alias
 +			// to what this read decoded before the error.
 +			return newValue, err
- 		}
++		}
  	}
+-	if defaultVal.IsValid() && defaultVal.Type().AssignableTo(newValue.Type()) {
+-		newValue.Set(defaultVal)
 +	if n, ok := d.pointedNode(typ, node); ok {
 +		return n, nil
-+	}
+ 	}
+-	if node.Type() != ast.NullType {
+-		if err := d.decodeValue(ctx, newValue, node); err != nil {
+-			return reflect.Value{}, err
 +	if !null {
 +		if n, ok := d.pointedBelowAlias(typ, node); ok {
 +			return n, nil
-+		}
-+	}
+ 		}
+ 	}
  	return d.castToAssignableValue(newValue, typ, node)
  }
  
@@ -3478,7 +3484,8 @@
 +// the document, as a null in a value of type typ. Such a read sets a
 +// pointer to nil, and it leaves any other value at its start. A value that
 +// takes a copy of the node, as [CopiesNode] reports it, does not read a
-+// null, unless its type decodes itself. The node can be a null, or a node
++// null, unless its type decodes itself. Nor does a pointer to a value of
++// that type, which points to the node. The node can be a null, or a node
 +// that leads to one through the "?" of an explicit key and through its
 +// anchors, tags, and aliases. A pointer also reads an alias inside the
 +// anchor that it names as null, unless it points to a type that decodes
@@ -3496,7 +3503,11 @@
 +		}
 +	}
 +	d.noteHolders(node)
-+	if !d.decodesItself(typ) && CopiesNode(typ, d.aliased(node)) {
++	copied := typ
++	if typ.Kind() == reflect.Ptr {
++		copied = typ.Elem()
++	}
++	if !d.decodesItself(copied) && CopiesNode(copied, d.aliased(node)) {
 +		return false
 +	}
 +	if node.Type() == ast.NullType || d.readsOpenNull(ctx, typ, node) {
@@ -3714,12 +3725,14 @@
 +// tags of node. That is the node that pointedNode finds in the anchor of the
 +// alias, or in the anchor of a later alias of the chain. So the pointer
 +// points to the node of the document, as it does at an alias without a tag,
-+// and not to the copy that a decode of the value makes. It reports false
-+// for a type that decodes itself. It also reports false without a resolver,
-+// because a later anchor of the name of an alias in the chain then takes the
-+// place of the anchor that the alias read. Call it only after a decode of
-+// node succeeded and gave a value other than a null, because the chain of
-+// aliases then ends.
++// and not to the copy that a decode of the value makes. It also reports
++// false without a resolver, because a later anchor of the name of an alias
++// in the chain then takes the place of the anchor that the alias read. Call
++// it only after a decode of node succeeded and gave a value other than a
++// null, because the chain of aliases then ends. The chain of a type that
++// decodes itself can lead back to itself, because the null checks do not
++// cover such a type. So pointedBelowAlias reports false for that type before
++// it follows the chain.
 +func (d *Decoder) pointedBelowAlias(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
 +	if d.resolveAlias == nil || typ.Kind() != reflect.Ptr ||
 +		!isNodeType(typ.Elem()) || d.decodesItself(typ.Elem()) {
@@ -3925,25 +3938,25 @@
 +			mergeCtx, err := d.enterMerge(ctx, value)
  			if err != nil {
 -				return nil, err
--			}
++				return false, err
+ 			}
 -			for k, v := range mergeMap {
 -				if err := d.validateDuplicateKey(keyMap, k, v); err != nil {
 -					return nil, err
 -				}
 -				keyToNodeMap[k] = v
-+				return false, err
- 			}
+-			}
 -		} else {
 -			keyVal, err := d.nodeToValue(ctx, keyNode)
 +			parts, err := d.mergeParts(mergeCtx, value)
  			if err != nil {
 -				return nil, err
-+				return false, err
- 			}
+-			}
 -			key, ok := keyVal.(string)
 -			if !ok {
 -				return nil, err
--			}
++				return false, err
+ 			}
 -			if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
 -				return nil, err
 +			for _, part := range parts {
@@ -4035,9 +4048,8 @@
  	}
 -	return m, nil
 +	return m, ctxs, nil
- }
- 
--func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
++}
++
 +// namesInlineField reports whether fieldMap names a field of the inline
 +// struct that typ reaches through its pointers, so that
 +// setDefaultValueIfConflicted sets that field.
@@ -4060,8 +4072,9 @@
 +		}
 +	}
 +	return false
-+}
-+
+ }
+ 
+-func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
 +func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
  	for v.Type().Kind() == reflect.Ptr {
  		v = v.Elem()
@@ -4244,7 +4257,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,33 +4021,74 @@
+@@ -1354,33 +4290,74 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4307,7 +4320,8 @@
  				key := &ast.StringNode{BaseNode: &ast.BaseNode{}, Value: k}
 -				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, v))
 +				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, keyToNodeMap[k]))
-+			}
+ 			}
+-			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
 +			// A field that the struct names too keeps the value that the
 +			// inline field started from there. The decode might write into
 +			// the maps and pointer targets of the start, so the field takes
@@ -4316,8 +4330,7 @@
 +			kept := start
 +			if d.startValue != nil && namesInlineField(fieldValue.Type(), structFieldMap) {
 +				kept = copyStart(start)
- 			}
--			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
++			}
 +			// The mapping and its keys do not have tokens. So the rejection
 +			// of a type that cannot hold a mapping takes the token of src,
 +			// and an unmarshaler gets the text of src.
@@ -4456,7 +4469,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,18 +4182,26 @@
+@@ -1545,29 +4536,29 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -4467,6 +4480,18 @@
 +	// array, and it skips an element that does not decode.
 +	for pos := 0; iter.Next(); pos++ {
  		v := iter.Value()
+-		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
+-			// set nil value to pointer
+-			arrayValue.Index(idx).Set(reflect.Zero(elemType))
+-		} else {
+-			dstValue, err := d.createDecodedNewValue(ctx, elemType, reflect.Value{}, v)
+-			if err != nil {
+-				if foundErr == nil {
+-					foundErr = err
+-				}
+-				continue
+-			}
+-			arrayValue.Index(idx).Set(dstValue)
 +		if pos == arrayType.Len() {
 +			err := errors.ErrSyntax(
 +				fmt.Sprintf("sequence has %d items, maximum is %d", iter.Len(), pos),
@@ -4474,22 +4499,13 @@
 +			)
 +			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
 +			break
+ 		}
++		dstValue, err := d.below(ctx, Step{Index: pos, IsIndex: true}, elemType, reflect.Value{}, v)
++		if err != nil {
++			d.note(&found, err)
++			continue
 +		}
- 		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
- 			// set nil value to pointer
- 			arrayValue.Index(idx).Set(reflect.Zero(elemType))
- 		} else {
--			dstValue, err := d.createDecodedNewValue(ctx, elemType, reflect.Value{}, v)
-+			dstValue, err := d.below(ctx, Step{Index: pos, IsIndex: true}, elemType, reflect.Value{}, v)
- 			if err != nil {
--				if foundErr == nil {
--					foundErr = err
--				}
-+				d.note(&found, err)
- 				continue
- 			}
- 			arrayValue.Index(idx).Set(dstValue)
-@@ -1564,10 +4209,7 @@
++		arrayValue.Index(idx).Set(dstValue)
  		idx++
  	}
  	dst.Set(arrayValue)
@@ -4520,7 +4536,7 @@
  		return err
  	}
  	if arrayNode == nil {
-@@ -1589,28 +4243,23 @@
+@@ -1589,28 +4592,18 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -4529,11 +4545,11 @@
 +	var found []error
 +	for idx := 0; iter.Next(); idx++ {
  		v := iter.Value()
- 		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
- 			// set nil value to pointer
- 			sliceValue = reflect.Append(sliceValue, reflect.Zero(elemType))
- 			continue
- 		}
+-		if elemType.Kind() == reflect.Ptr && v.Type() == ast.NullType {
+-			// set nil value to pointer
+-			sliceValue = reflect.Append(sliceValue, reflect.Zero(elemType))
+-			continue
+-		}
 -		dstValue, err := d.createDecodedNewValue(ctx, elemType, reflect.Value{}, v)
 +		dstValue, err := d.below(ctx, Step{Index: idx, IsIndex: true}, elemType, reflect.Value{}, v)
  		if err != nil {
@@ -4669,7 +4685,7 @@
  			}
  			continue
  		}
-@@ -1703,94 +4382,155 @@
+@@ -1703,94 +4726,148 @@
  		if err != nil {
  			return err
  		}
@@ -4818,14 +4834,11 @@
 +				return false, d.noted(found, err)
  			}
  		}
- 		if valueType.Kind() == reflect.Ptr && value.Type() == ast.NullType {
- 			// set nil value to pointer
+-		if valueType.Kind() == reflect.Ptr && value.Type() == ast.NullType {
+-			// set nil value to pointer
 -			mapValue.SetMapIndex(k, reflect.Zero(valueType))
-+			if takesValue(fill, mapValue, k, num) {
-+				mapValue.SetMapIndex(k, reflect.Zero(valueType))
-+			}
- 			continue
- 		}
+-			continue
+-		}
 -		dstValue, err := d.createDecodedNewValue(ctx, valueType, reflect.Value{}, value)
 +		dstValue, err := d.below(ctx, valueStep, valueType, reflect.Value{}, value)
  		if err != nil {
