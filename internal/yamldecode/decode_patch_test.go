@@ -23524,6 +23524,109 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesTaggedBlockCollection(t *testing.T) {
+	t.Parallel()
+
+	const directive = "%TAG !! tag:x,2000:\n---\n"
+
+	// Under a %TAG directive of the "!!" handle, the text leaves out the tag
+	// of a block collection and starts with its first entry. Each later
+	// entry starts at the same column.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"mapping under a core tag": {
+			src:  directive + "v: !!map\n  a: 1\n  b: 2\n",
+			want: directive + "a: 1\nb: 2",
+		},
+		"mapping under a local tag": {
+			src:  directive + "v: !t\n  a: 1\n  b: 2\n",
+			want: directive + "a: 1\nb: 2",
+		},
+		"mapping with an empty first value": {
+			src:  directive + "v: !t\n  k:\n  b: 1\n",
+			want: directive + "k:\nb: 1",
+		},
+		"sequence": {
+			src:  directive + "v: !!seq\n  - 1\n  - 2\n",
+			want: directive + "- 1\n- 2",
+		},
+		"ordered mapping": {
+			src:  directive + "v: !!omap\n  - a: 1\n  - b: 2\n",
+			want: directive + "- a: 1\n- b: 2",
+		},
+		"tag on its own line": {
+			src:  directive + "v:\n  !!seq\n  - 1\n  - 2\n",
+			want: directive + "\n- 1\n- 2",
+		},
+		"anchor before the tag": {
+			src:  directive + "v: &x !!w\n  - 1\n  - 2\n",
+			want: directive + "- 1\n- 2",
+		},
+		"anchor after the tag": {
+			src:  directive + "v: !!w &x\n  - 1\n  - 2\n",
+			want: directive + "&x\n  - 1\n  - 2",
+		},
+		"line comment of the tag": {
+			src:  directive + "v: !!w # c\n  - 1\n  - 2\n",
+			want: directive + "# c\n- 1\n- 2",
+		},
+		"comment line left of the entries": {
+			src:  directive + "v: !!w\n  - 1\n # c\n  - 2\n",
+			want: directive + "- 1\n# c\n- 2",
+		},
+		"nested collections": {
+			src:  directive + "v: !!map\n  k:\n    l: 1\n  m: !!seq\n    - 2\n    - 3\n",
+			want: directive + "k:\n  l: 1\nm:\n  - 2\n  - 3",
+		},
+		"block scalar with an indentation indicator": {
+			src:  directive + "v: !!seq\n  - |2\n     q\n  - 2\n",
+			want: directive + "- |2\n   q\n- 2",
+		},
+		"alias of a sequence": {
+			src:  directive + "a: &x !!w\n  - 1\n  - 2\nv: *x\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"alias of a sequence under a local tag": {
+			src:  directive + "a: &x !t\n  - 1\n  - 2\nv: *x\n",
+			want: directive + "- 1\n- 2\n",
+		},
+		"alias of a mapping": {
+			src:  directive + "a: &x !!w\n  k: 1\n  l: 2\nv: *x\n",
+			want: directive + "k: 1\nl: 2\n",
+		},
+		"alias of a tagged alias": {
+			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!u *x\nv: *y\n",
+			want: directive + "- 1\n- 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			// With CommentToMap, the text keeps the comments.
+			opt := yaml.CommentToMap(yaml.CommentMap{})
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opt))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesAnchoredAliasOfAnchorAfterTag(t *testing.T) {
 	t.Parallel()
 
@@ -24459,7 +24562,7 @@ func TestUnmarshalerBytesSecondaryHandlePrefix(t *testing.T) {
 		"line comment of the tag of a collection": {
 			comments: true,
 			src:      comma + "v: !t # k\n  a: 1\n",
-			want:     comma + "# k\n  a: 1",
+			want:     comma + "# k\na: 1",
 			upstream: true,
 		},
 		"secondary tag outside the scalar tags": {

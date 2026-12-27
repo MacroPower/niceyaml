@@ -59895,7 +59895,7 @@ func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 		},
 		"colon right of the tag under a %TAG directive of the secondary handle": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t\n    : 1\n    c: 3\n",
-			want:  "%TAG !! tag:x,2000:\n---\n\n  null: 1\n  c: 3\n",
+			want:  "%TAG !! tag:x,2000:\n---\n\nnull: 1\nc: 3\n",
 		},
 		"colon left of the tag under a %TAG directive of the secondary handle": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  a:\n    !t\n   : 1\n   c: 3\n",
@@ -59903,7 +59903,7 @@ func TestDocument_Decode_TextOfTagAboveEmptyKey(t *testing.T) {
 		},
 		"line comment after the tag under a %TAG directive of the secondary handle": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t # c\n  : 1\n",
-			want:  "%TAG !! tag:x,2000:\n---\n# c\n  null: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\n# c\nnull: 1\n",
 		},
 		"anchor after the tag under a %TAG directive of the secondary handle": {
 			input: "%TAG !! tag:x,2000:\n---\nv:\n  !t &x\n  : 1\n",
@@ -60048,7 +60048,7 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 	}{
 		"local tag above a block mapping": {
 			input: directive + "v:\n  !t\n  a: 1\n",
-			want:  directive + "\n  a: 1\n",
+			want:  directive + "\na: 1\n",
 		},
 		"local tag before a block mapping": {
 			input: directive + "v: !t\n  a: 1\n",
@@ -60056,7 +60056,7 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 		},
 		"local tag above a block mapping of explicit keys": {
 			input: directive + "v:\n  !t\n  ? a\n  : 1\n",
-			want:  directive + "\n  ? a\n  : 1\n",
+			want:  directive + "\n? a\n: 1\n",
 		},
 		"secondary tag before a block mapping": {
 			input: directive + "v: !!u\n  a: 1\n",

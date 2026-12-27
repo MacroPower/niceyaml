@@ -847,7 +847,7 @@ func (f *Formatter) format(n ast.Node) string {
 		text = placeIndicator(text, lit, indent, column)
 	}
 	text = f.trimNewLineCharPrefix(text)
-	if f.startsWithAliasEntries(n) {
+	if f.startsWithEntries(n) {
 		// niceyaml: trimSpacePrefix takes all the spaces off the first
 		// entry. So trimIndentSpace takes the same count off each later
 		// entry, because both readers refuse or misread a text such as
@@ -859,28 +859,31 @@ func (f *Formatter) format(n ast.Node) string {
 	)))
 }
 
-// startsWithAliasEntries reports whether the text of n starts with the
-// entries of the block collection that an alias reads. That holds when n
-// is a tag right before an alias of such a collection, as in "!t *x". The
-// anchor of the alias can hold another alias, so startsWithAliasEntries
-// follows each alias to the collection. The text must leave out every tag
-// on the way, because a tag that it keeps stands before the entries.
+// startsWithEntries reports whether the text of n starts with the entries
+// of a block collection. That holds when n is a tag that the text leaves
+// out. The tag can stand before the collection, as in "!t\n  - 1", or right
+// before an alias of it, as in "!t *x". The anchor of an alias can hold
+// another alias, so startsWithEntries follows each alias to the collection.
+// The text must leave out every tag on the way, because a tag that it keeps
+// stands before the entries. The name of an anchor right under n stands
+// there too, as in "&x\n  - 1" for "!t &x\n  - 1". The text of an alias
+// leaves out the name of its anchor.
 //
-// The alias writes the entries past the block node that holds it, so they
-// start right of the indent of n. In "a: &x\n  - 1\n  - 2\nv: !t *x", n
-// has the indent 0, and the entries start with two spaces.
-func (f *Formatter) startsWithAliasEntries(n ast.Node) bool {
-	tag, ok := n.(*ast.TagNode)
-	if !ok {
-		return false
-	}
-	if _, ok := tag.Value.(*ast.AliasNode); !ok {
+// The entries start right of the indent of n. In "v: !t\n  - 1\n  - 2", n has
+// the indent 0, and the entries start with two spaces. An alias writes the
+// entries past the block node that holds it, so the same holds for
+// "a: &x\n  - 1\n  - 2\nv: !t *x".
+func (f *Formatter) startsWithEntries(n ast.Node) bool {
+	if _, ok := n.(*ast.TagNode); !ok {
 		return false
 	}
 	seen := map[string]bool{}
 	for {
 		switch nn := n.(type) {
 		case *ast.AnchorNode:
+			if len(seen) == 0 {
+				return false
+			}
 			n = nn.Value
 		case *ast.TagNode:
 			if !f.aliasThroughTag(nn) && !f.directiveDropsTag(nn) {
@@ -7349,8 +7352,7 @@ func nodeUnderProps(n ast.Node) ast.Node {
 // tag. A tag of the core string type keeps its place on a collection,
 // because the decoder reads a collection under it as a string. The line
 // of the tag stays, with its indent and the line comment of the tag, so
-// the text keeps its line count. That indent keeps the first line of a
-// block mapping from losing its own indent when the text starts there.
+// the text keeps its line count.
 //
 // niceyaml: an anchor after a "!!seq" or "!!omap" tag without content
 // holds the empty sequence of emptyBlockSequence, as in
