@@ -2480,6 +2480,13 @@ func TestMarshal(t *testing.T) {
 			input: nil,
 			want:  "null\n",
 		},
+		"struct with an inline field named like a key": {
+			input: struct {
+				V map[string]int `yaml:",inline"`
+				X int            `yaml:"v"`
+			}{V: map[string]int{"v": 1, "w": 2}, X: 1},
+			want: "w: 2\nv: 1\n",
+		},
 		"map with two keys that a decode reads as one": {
 			// The Source that reads the output decides whether it allows
 			// such keys.

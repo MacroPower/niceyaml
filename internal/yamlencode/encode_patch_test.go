@@ -545,3 +545,72 @@ func TestEncoderMapKeyOrder(t *testing.T) {
 		})
 	}
 }
+
+// TestEncoderInlineFieldNamedLikeKey checks that the copy encodes a struct
+// with an inline field whose name is also the key of another field. The
+// inline field does not write a key of its own name. Go-yaml's encoder
+// refuses such a struct.
+func TestEncoderInlineFieldNamedLikeKey(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	tcs := map[string]struct {
+		value any
+		want  string
+		err   string
+	}{
+		"inline map before the key": {
+			value: struct {
+				V map[string]int `yaml:",inline"`
+				X int            `yaml:"v"`
+			}{V: map[string]int{"v": 3, "w": 2}, X: 1},
+			want: "w: 2\nv: 1\n",
+		},
+		"inline struct after the key": {
+			value: struct {
+				X int    `yaml:"v"`
+				V fields `yaml:",inline"`
+			}{X: 1, V: fields{W: 2}},
+			want: "v: 1\nw: 2\n",
+		},
+		// An inline field whose anchor option names an anchor writes a key
+		// of its own name, so the output holds the key twice.
+		"inline field with a named anchor": {
+			value: struct {
+				V *fields `yaml:",inline,anchor=x"`
+				X int     `yaml:"v"`
+			}{V: &fields{W: 2}, X: 1},
+			err: "duplicated struct field name v",
+		},
+		"two fields that write one key": {
+			value: struct {
+				V map[string]int `yaml:",inline"`
+				X int            `yaml:"v"`
+				Y int            `yaml:"v"`
+			}{},
+			err: "duplicated struct field name v",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := up.Marshal(tc.value)
+			require.EqualError(t, err, "duplicated struct field name v")
+
+			got, err := yaml.Marshal(tc.value)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}

@@ -5320,3 +5320,22 @@
  			// If formatted text contains newline characters, indentation needs to be considered.
  			if strings.Contains(formatted, "\n") {
  				// If the first character is not a newline, the first line should be output without indentation.
+--- a/struct.go
++++ b/struct.go
+@@ -118,10 +118,15 @@
+ 			continue
+ 		}
+ 		sf := structField(field)
++		fieldMap[sf.FieldName] = sf
++		// An inline field does not read a key of its own name, so its name
++		// cannot repeat a key.
++		if sf.IsInline {
++			continue
++		}
+ 		if _, exists := renderNameMap[sf.RenderName]; exists {
+ 			return nil, fmt.Errorf("duplicated struct field name %s", sf.RenderName)
+ 		}
+-		fieldMap[sf.FieldName] = sf
+ 		renderNameMap[sf.RenderName] = struct{}{}
+ 	}
+ 	return fieldMap, nil

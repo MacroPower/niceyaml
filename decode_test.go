@@ -36702,6 +36702,27 @@ func TestDocument_Decode_InlineFieldNamedTwice(t *testing.T) {
 	assert.Equal(t, want, into)
 }
 
+func TestDocument_Decode_InlineFieldNamedLikeKey(t *testing.T) {
+	t.Parallel()
+
+	type target struct {
+		V map[string]int `yaml:",inline"`
+		X int            `yaml:"v"`
+	}
+
+	doc := yamltest.FirstDocument(t, "v: 1\n")
+	want := target{V: map[string]int{"v": 1}, X: 1}
+
+	got, err := doc.Decode[target](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	into := target{X: 2}
+
+	require.NoError(t, doc.DecodeInto(t.Context(), &into))
+	assert.Equal(t, want, into)
+}
+
 func TestDocument_Decode_NestedInlineFieldNamedTwice(t *testing.T) {
 	t.Parallel()
 

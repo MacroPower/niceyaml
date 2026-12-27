@@ -118,10 +118,16 @@ func structFieldMap(structType reflect.Type) (StructFieldMap, error) {
 			continue
 		}
 		sf := structField(field)
+		fieldMap[sf.FieldName] = sf
+		// An inline field does not write a key of its own name, so its name
+		// cannot repeat a key. An inline field whose anchor option names an
+		// anchor does write that key.
+		if sf.IsInline && sf.AnchorName == "" {
+			continue
+		}
 		if _, exists := renderNameMap[sf.RenderName]; exists {
 			return nil, fmt.Errorf("duplicated struct field name %s", sf.RenderName)
 		}
-		fieldMap[sf.FieldName] = sf
 		renderNameMap[sf.RenderName] = struct{}{}
 	}
 	return fieldMap, nil

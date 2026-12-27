@@ -9877,6 +9877,108 @@ func TestUnmarshalInlineFieldNamedTwice(t *testing.T) {
 	}
 }
 
+func TestUnmarshalInlineFieldNamedLikeKey(t *testing.T) {
+	t.Parallel()
+
+	type valueFirst struct {
+		V map[string]int `yaml:",inline"`
+		X int            `yaml:"v"`
+	}
+
+	type keyFirst struct {
+		X int            `yaml:"v"`
+		V map[string]int `yaml:",inline"`
+	}
+
+	type twoInline struct {
+		A map[string]int `yaml:"n,inline"`
+		B plainText      `yaml:"n,inline"`
+	}
+
+	type inner struct {
+		V *plainText `yaml:",inline"`
+		X int        `yaml:"v"`
+	}
+
+	type outer struct {
+		Inner inner `yaml:",inline"`
+	}
+
+	type anchor struct {
+		V *plainText `yaml:",inline,alias"`
+		X int        `yaml:"v"`
+	}
+
+	type repeated struct {
+		V map[string]int `yaml:",inline"`
+		X int            `yaml:"v"`
+		Y int            `yaml:"v"`
+	}
+
+	// The name of an inline field is also the key of another field. The
+	// inline field does not read a key of its own name, so both fields
+	// decode. Go-yaml refuses such a struct.
+	tcs := map[string]struct {
+		got   any
+		want  any
+		input string
+		err   string
+	}{
+		"inline field before the key": {
+			input: "v: 1\nw: 2\n",
+			got:   &valueFirst{},
+			want:  &valueFirst{V: map[string]int{"v": 1, "w": 2}, X: 1},
+		},
+		"inline field after the key": {
+			input: "v: 1\nw: 2\n",
+			got:   &keyFirst{},
+			want:  &keyFirst{X: 1, V: map[string]int{"v": 1, "w": 2}},
+		},
+		"two inline fields": {
+			input: "{}\n",
+			got:   &twoInline{},
+			want:  &twoInline{A: map[string]int{}},
+		},
+		"inside an inline struct": {
+			input: "v: 1\ntext: a\n",
+			got:   &outer{},
+			want:  &outer{Inner: inner{V: &plainText{Text: "a"}, X: 1}},
+		},
+		"inline alias field": {
+			input: "<<: *base\nv: 1\n",
+			got:   &anchor{},
+			want:  &anchor{V: &plainText{Text: "a"}, X: 1},
+		},
+		"two fields that read one key": {
+			input: "v: 1\n",
+			got:   &repeated{},
+			err:   "duplicated struct field name v",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorContains(t, up.Unmarshal([]byte("{}"), tc.got), "duplicated struct field name")
+
+			err := yaml.UnmarshalWithOptions(
+				[]byte(tc.input),
+				tc.got,
+				yaml.ReferenceReaders(strings.NewReader("base: &base {text: a}\n")),
+			)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, tc.got)
+		})
+	}
+}
+
 func TestUnmarshalNestedInlineFieldNamedTwice(t *testing.T) {
 	t.Parallel()
 

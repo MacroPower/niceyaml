@@ -21,8 +21,9 @@
 // what a decode reads and refuses what a decode refuses. The diffs also
 // make the encoder look up the marshalers of the options by the type of
 // each value, inside an interface too. They make it write each map key so
-// that the key reads back. The tests of this package hold a case for each
-// difference from go-yaml's encoder.
+// that the key reads back. They make it accept a struct with an inline field
+// that shares its name with the key of another field. The tests of this
+// package hold a case for each difference from go-yaml's encoder.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. The Marshal,

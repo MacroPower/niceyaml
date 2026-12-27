@@ -971,7 +971,8 @@
 // other fields of the struct read. An unmarshaler that takes a node gets the
 // node of that mapping, and so does a field of type [ast.Node] or of a node
 // type. A type with only an UnmarshalText method fails the decode there,
-// because a mapping does not read as a string.
+// because a mapping does not read as a string. An inline field does not read
+// a key of its own name, so another field of the struct can read that key.
 //
 // A [DecodeOption] sets how one decode runs, and it applies only to the
 // call that gets it. A setting that describes the documents, such as
