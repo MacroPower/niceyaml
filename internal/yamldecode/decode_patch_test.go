@@ -20519,6 +20519,185 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			want:     directive + "a: &x null\nc: \"\"",
 			upstream: true,
 		},
+		"null tag over an empty mapping tag": {
+			src:      "a: &x !!map\nc: !!null *x\n",
+			want:     "a: &x null\nc: !!null null",
+			upstream: true,
+		},
+		"null tag over an empty local tag": {
+			src:      "a: &x !t\nc: !!null *x\n",
+			want:     "a: &x null\nc: !!null null",
+			upstream: true,
+		},
+		"null tag over an empty null tag": {
+			src:      "a: &x !!null\nc: !!null *x\n",
+			want:     "a: &x !!null null\nc: !!null null",
+			upstream: true,
+		},
+		"null tag over an empty string tag": {
+			src:      "a: &x !!str\nc: !!null *x\n",
+			want:     "a: &x \"\"\nc: !!null null",
+			upstream: true,
+		},
+		"null tag over an empty binary tag": {
+			src:      "a: &x !!binary\nc: !!null *x\n",
+			want:     "a: &x !!binary \"\"\nc: !!null null",
+			upstream: true,
+		},
+		"null tag over a written null under the string tag": {
+			src:  "a: &x !!str null\nc: {k: !!null *x}\n",
+			want: "a: &x !!str null\nc: {k: !!null null}",
+		},
+		"null tag over an empty sequence tag in a flow sequence": {
+			src:      "a: &x !!seq\nc: [!!null *x]\n",
+			want:     "a: &x null\nc: [ !!null null]",
+			upstream: true,
+		},
+		"null tag over a written null under the null tag on an implicit key": {
+			src:      "a: &x !!null null\n!!null *x : 1\n",
+			want:     "a: &x !!null null\n!!null null : 1",
+			upstream: true,
+		},
+		"null tag and a blank after an alias of an empty set tag in a sequence": {
+			src:      "a: &x !!set\nc:\n  - !!null *x \n  - 3\n",
+			want:     "a: &x null\nc:\n  - !!null null\n  - 3",
+			upstream: true,
+		},
+		"anchored null tag over an empty ordered mapping tag": {
+			src:      "a: &x !!omap\nc: &y !!null *x\n",
+			want:     "a: &x null\nc: &y !!null null",
+			upstream: true,
+		},
+		"line comment of a null tag over an empty local tag": {
+			comments: true,
+			src:      "a: &x !t\nc: !!null # k\n  *x\n",
+			want:     "a: &x null\nc: # k\n  !!null null",
+			upstream: true,
+		},
+		"null tag over a written null with a line comment": {
+			comments: true,
+			src:      "a: &x null # c\nc: !!null *x\n",
+			want:     "a: &x null # c\nc: !!null null # c",
+			upstream: true,
+		},
+		"null tag over a written null between comments": {
+			comments: true,
+			src:      "a: &x\n  # h\n  null # c\nc: !!null *x\n",
+			want:     "a: &x\n  # h\n  null # c\nc:\n  # h\n  !!null null # c",
+			upstream: true,
+		},
+		"null tag over an alias of an empty local tag with a line comment": {
+			comments: true,
+			src:      "a: &x !t # c\nb: &y !t *x\nc: !!null *y\n",
+			want:     "a: &x null # c\nb: &y  null # c\nc: !!null null # c",
+			upstream: true,
+		},
+		"null tag in a flow sequence over an anchor with a line comment": {
+			comments: true,
+			src:      "a: &x # c\n  null\nc: [!!null *x]\n",
+			want:     "a: &x # c\n  null\nc: [ # c\n           !!null null]",
+			upstream: true,
+		},
+		"null tag in a flow sequence over a commented anchor of an empty tag": {
+			comments: true,
+			src:      "a: &x # b\n  !!seq\nc: [!!null *x]\n",
+			want:     "a: &x # b\n  null\nc: [ # b\n           !!null null]",
+			upstream: true,
+		},
+		"null tag in a flow sequence over a null below a commented tag": {
+			comments: true,
+			src:      "a: &x !!null # b\n  null # c\nc: [!!null *x]\n",
+			want:     "a: &x !!null # b\n  null # c\nc: [ # b\n           !!null null]",
+			upstream: true,
+		},
+		"null tag over an anchor with a line comment above an empty tag": {
+			comments: true,
+			src:      "a: &x # b\n  !!seq\nc: !!null *x\nd: 1\n",
+			want:     "a: &x # b\n  null\nc: # b\n !!null null\nd: 1",
+			upstream: true,
+		},
+		"line comment after a null tag over a commented anchor": {
+			src:      "a: &x # b\n  !!seq\nc: !!null *x # d\nd: 1\n",
+			want:     "a: &x\n  null\nc: # b\n !!null null\nd: 1",
+			upstream: true,
+		},
+		"binary tag over a written null with a line comment": {
+			comments: true,
+			src:      "a: &x null # c\nc: !!binary *x\n",
+			want:     "a: &x null # c\nc: !!binary \"\" # c",
+			upstream: true,
+		},
+		"binary tag over an anchor with a line comment above an empty tag": {
+			comments: true,
+			src:      "a: &x # b\n  !!seq # c\nc: !!binary *x\n",
+			want:     "a: &x # b\n  null # c\nc: # b\n !!binary \"\" # c",
+			upstream: true,
+		},
+		"string tag over a written null with a line comment": {
+			comments: true,
+			src:      "a: &x null # c\nc: !!str *x\n",
+			want:     "a: &x null # c\nc: !!str \"\" # c",
+			upstream: true,
+		},
+		"verbatim null tag over an empty local tag under a secondary tag directive": {
+			src:      directive + "a: &x !t\nc: !<tag:yaml.org,2002:null> *x\n",
+			want:     directive + "a: &x null\nc: null",
+			upstream: true,
+		},
+		"binary tag over an empty anchor": {
+			src:      "a: &x\nc: !!binary *x\n",
+			want:     "a: &x null\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over a written null": {
+			src:      "a: &x null\nc: !!binary *x\n",
+			want:     "a: &x null\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over an empty sequence tag": {
+			src:      "a: &x !!seq\nc: !!binary *x\n",
+			want:     "a: &x null\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over an empty local tag": {
+			src:      "a: &x !t\nc: !!binary *x\n",
+			want:     "a: &x null\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over a written null under the null tag": {
+			src:      "a: &x !!null null\nc: !!binary *x\n",
+			want:     "a: &x !!null null\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"binary tag over an empty sequence tag in a flow sequence": {
+			src:      "a: &x !!seq\nc: [!!binary *x]\n",
+			want:     "a: &x null\nc: [ !!binary \"\"]",
+			upstream: true,
+		},
+		"binary tag over an empty set tag on a flow key": {
+			src:      "a: &x !!set\nc: {!!binary *x : 1}\n",
+			want:     "a: &x null\nc: { !!binary \"\" : 1}",
+			upstream: true,
+		},
+		"flow alias of a binary tag over an empty local tag": {
+			src:      "a: &x !t\nr: &r !!binary *x\nc: {k: *r}\n",
+			want:     "a: &x null\nr: &r !!binary \"\"\nc: {k: !!binary \"\"}",
+			upstream: true,
+		},
+		"binary tag above an alias of an empty mapping tag": {
+			src:      "a: &x !!map\nc: !!binary\n  *x\n",
+			want:     "a: &x null\nc:\n  !!binary \"\"",
+			upstream: true,
+		},
+		"verbatim binary tag over an empty mapping tag": {
+			src:      "a: &x !!map\nc: !<tag:yaml.org,2002:binary> *x\n",
+			want:     "a: &x null\nc: !!binary \"\"",
+			upstream: true,
+		},
+		"verbatim binary tag over an empty secondary tag of a directive": {
+			src:  directive + "a: &x !!null\nc: !<tag:yaml.org,2002:binary> *x\n",
+			want: directive + "a: &x !!null \"\"\nc: !<tag:yaml.org,2002:binary> \"\"",
+		},
 		"string tag over binary data": {
 			src:      "a: &x !!binary |\n  aGk=\nc: !!str *x\n",
 			want:     "a: &x !!binary |\n  aGk=\nc: !!str \"[104 105]\"",
@@ -20576,8 +20755,11 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 	}
 
 	// The text keeps both tags of an anchor that is an alias under a core
-	// tag, and of a timestamp under a string tag. This decoder refuses that
-	// text, and go-yaml does too after a "!!" tag of a directive.
+	// tag, of a timestamp under a string tag, and of a written null under a
+	// string tag when the tag of the alias is "!!binary". The decoder reads
+	// that null as the base64 text "null", so "!!binary \"\"" would drop its
+	// bytes. This decoder refuses the text with both tags, and go-yaml does
+	// too after a "!!" tag of a directive.
 	refused := map[string]struct {
 		src      string
 		want     string
@@ -20591,6 +20773,11 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		"timestamp under a string tag": {
 			src:      "a: &x !!timestamp 2001-12-14\nc: !!str *x\n",
 			want:     "a: &x !!timestamp 2001-12-14\nc: !!str  !!timestamp 2001-12-14",
+			upstream: true,
+		},
+		"written null under a string tag under a binary tag": {
+			src:      "a: &x !!str null\nc: !!binary *x\n",
+			want:     "a: &x !!str null\nc: !!binary  !!str null",
 			upstream: true,
 		},
 		"timestamp under a secondary tag of a directive": {
@@ -20619,6 +20806,59 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			var stock any
 
 			require.Error(t, up.Unmarshal([]byte(got.s), &stock))
+		})
+	}
+}
+
+func TestUnmarshalerBytesTaggedAliasOfCommentedScalar(t *testing.T) {
+	t.Parallel()
+
+	// A second alias under a local tag stands between the alias and the
+	// scalar. The unmarshaler sits on the field of the alias, so its text
+	// starts at the alias and holds each comment of the scalar one time.
+	const src = "a: &x\n  # h\n  null # c\nr: &r !t *x\nc: "
+
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"null tag": {
+			src:  src + "!!null *r\n",
+			want: "# h\n  !!null null # c\n",
+		},
+		"binary tag": {
+			src:  src + "!!binary *r\n",
+			want: "# h\n  !!binary \"\" # c\n",
+		},
+		"string tag": {
+			src:  src + "!!str *r\n",
+			want: "# h\n  !!str \"\" # c\n",
+		},
+		"integer tag over a commented alias": {
+			src:  "a: &x\n  # h\n  1 # c\nr: &r !t *x # e\nc: !!int *r\n",
+			want: "# h\n  !!int 1 # c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ C any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ C bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.C.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.C.s), &reread))
+			assert.Equal(t, want.C, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.C.s), &stock))
+			assert.Equal(t, want.C, stock)
 		})
 	}
 }

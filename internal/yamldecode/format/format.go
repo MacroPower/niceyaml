@@ -579,7 +579,8 @@ type Formatter struct {
 	liftedTag string
 	lifted    *token.Token
 	// liftedText is the text that takes the place of the text of lifted,
-	// when it is not empty, as liftedScalar writes it.
+	// when it is not empty, as liftedScalar writes it. The text that
+	// commentedNull lifts holds its tag, so liftedTag is empty there.
 	liftedText string
 	// aliasTag is the tag right before the alias that the formatter
 	// writes next, when liftsAliasTag reports the tag. formatAliasHead
@@ -2299,9 +2300,11 @@ func (f *Formatter) liftedOrigin(tk *token.Token, text string) string {
 		trimmed := strings.TrimRight(content, " \t\r\n")
 		content = f.liftedText + content[len(trimmed):]
 	}
-	text = lead + f.liftedTag + " " + content
+	if f.liftedTag != "" {
+		content = f.liftedTag + " " + content
+	}
 	f.lifted, f.liftedTag, f.liftedText = nil, "", ""
-	return text
+	return lead + content
 }
 
 func (f *Formatter) formatString(n *ast.StringNode) string {
@@ -6413,6 +6416,14 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // "a: &x !!str null\nc: !!str *x" gives "c: !!str \"null\"". A collection
 // tag of the anchor without content, such as "!!seq", holds a null, so
 // "a: &x !!seq\nc: !!str *x" gives "c: !!str \"\"".
+//
+// It also holds for an alias of a null under the core tag of nulls or of
+// binary data. The decoder reads such an alias as a null or as empty bytes,
+// also when the anchor holds a tag without content. So
+// "a: &x !!map\nc: !!null *x" gives "c: !!null null", and
+// "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". A written null under
+// an anchor tag that textTag reports is the exception under the tag of
+// binary data. The decoder reads it by its text, as liftedScalar describes.
 func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
@@ -6433,7 +6444,7 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 		return false
 	}
 	if null, ok := value.(*ast.NullNode); ok {
-		return (customStringTag(n) || text != "") && null.Token != alias.Start
+		return text != "" && null.Token != alias.Start
 	}
 	return tagged || text != "" ||
 		f.secondaryHandle && alias.Start.Position.Line > n.Start.Position.Line
@@ -6565,8 +6576,29 @@ func throughTag(tag *ast.TagNode) bool {
 // when x anchors "!!int 0x10". Both read the text of a
 // scalar after a tag that customStringTag reports, so that tag keeps the
 // text of value under a tag that textTag reports.
+//
+// Under the core tag of nulls, the text of a null is "null", whatever tag
+// the anchor holds, as in "c: !!null null" when x anchors "!!map". Under
+// the core tag of binary data, it is `""`, as in "c: !!binary \"\"",
+// because the decoder reads empty bytes there. Go-yaml refuses
+// "!!binary null". The decoder reads a written null under an anchor tag
+// that textTag reports by its text, as in "&x !t null", and it decodes that
+// text as base64. So liftedScalar gives the empty text for such a null
+// under the tag of binary data.
 func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (string, bool) {
 	if !stringTag(tag) && !customStringTag(tag) {
+		null, ok := value.(*ast.NullNode)
+		if !ok {
+			return "", true
+		}
+		switch yamlscan.NodeTag(tag) {
+		case token.NullTag:
+			return "null", true
+		case token.BinaryTag:
+			if anchorTag == nil || !textTag(anchorTag) || isImplicitNull(null) {
+				return `""`, true
+			}
+		}
 		return "", true
 	}
 	if value == nil || value.GetToken() == nil {
@@ -6605,6 +6637,46 @@ func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (str
 		return "", true
 	}
 	return strconv.Quote(tk.Value), true
+}
+
+// aliasTagText returns the text that an alias under tag writes for a null or
+// for a block scalar, with text, the scalar that liftedScalar gives. The
+// text holds tag before that scalar. An empty string under a string tag
+// takes the text of customStringText instead. niceyaml: go-yaml reads the
+// token after any tag as its string when the %TAG lines of the text
+// declare the "!!" handle, as directiveNull describes. So a null under the
+// core tag of nulls leaves out the tag there.
+func (f *Formatter) aliasTagText(tag *ast.TagNode, text string) string {
+	if text == `""` && emptyNullTag(tag) {
+		return f.customStringText(tag)
+	}
+	if f.secondaryHandle && !emptyNullTag(tag) && yamlscan.NodeTag(tag) == token.NullTag {
+		return text
+	}
+	return f.tagValue(tag.Start) + " " + text
+}
+
+// commentedNull returns text with the comments of node around it. Node is
+// the node of an anchor that holds null, and text is the text that
+// aliasTagText gives for an alias of node. The comments stand where the
+// formatter writes those of any other scalar under the tag of an alias. So
+// "a: &x null # c\nc: !!null *x" gives "c: !!null null # c".
+// commentedNull leaves out the comments that skip holds. flowLead writes
+// the comments of a null inside a flow collection and in a key.
+func (f *Formatter) commentedNull(node ast.Node, null *ast.NullNode, skip []*ast.CommentNode, text string) string {
+	lead := anchorLead(node)
+	if len(lead) == 0 && !hasComment(node, skip) && !hasComment(null, skip) {
+		return text
+	}
+	exists := f.existsComment
+	f.existsComment = true
+	defer func() { f.existsComment = exists }()
+	var comments string
+	for _, cm := range lead {
+		comments += f.formatComment(cm)
+	}
+	f.lifted, f.liftedTag, f.liftedText = null.Token, "", text
+	return comments + f.formatNull(null)
 }
 
 // coreScalarString returns the string that the decoder reads under a
@@ -8404,6 +8476,10 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				readParse(f.tokenToOriginMap, f.leads, getFirstToken(scalar))
 			}
 			f.hold(node)
+			if scalar != nil {
+				// The scalar can sit under another anchor than node.
+				f.hold(scalar)
+			}
 			// The anchor can be the value of a pair whose colon holds a
 			// comment, which the parser gives to a node of the anchor.
 			// That comment belongs to the line of the key of the pair.
@@ -8440,23 +8516,30 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				}
 			}()
 			var formatted string
-			_, null := scalar.(*ast.NullNode)
+			nullNode, null := scalar.(*ast.NullNode)
 			_, literal := scalar.(*ast.LiteralNode)
-			if (null || literal && f.flow == 0) && quoted != "" && quoted != `""` {
-				// niceyaml: the decoder reads the alias of a null or of a
-				// block scalar under a core tag of the anchor, such as
-				// "!!binary", as the string that liftedScalar gives. The
-				// alias writes the tag with that string after it, without
-				// the props of the anchor, as in "c: !!str \"[]\"" for
-				// "c: !!str *x" when x anchors "!!binary" without content.
-				formatted = lead + f.tagValue(aliasTag.Start) + " " + quoted
-			} else if null || literal && f.flow == 0 && quoted != "" {
-				// niceyaml: the decoder reads the alias of a null under
-				// such a tag as "", as liftsAliasTag describes, and so it
-				// reads a block scalar under the core tag of nulls. The
-				// alias writes the tag with `""` after it, without the
-				// props of the anchor.
-				formatted = lead + f.customStringText(aliasTag)
+			if null || literal && f.flow == 0 && quoted != "" {
+				// niceyaml: the decoder reads the alias of a null, or of a
+				// block scalar under a core tag of the anchor, as the
+				// scalar that liftedScalar gives. The alias writes the tag
+				// with that scalar after it, without the props of the
+				// anchor, as in "c: !!str \"[]\"" for "c: !!str *x" when
+				// x anchors "!!binary" without content.
+				text := f.aliasTagText(aliasTag, quoted)
+				switch {
+				case null && f.flow > 0:
+					// flowLead writes the comments after the name of the
+					// anchor, or else those right before the null.
+					value := scalar
+					if len(anchorLead(node)) > 0 {
+						value = node
+					}
+					formatted = f.flowLead(lead, n, value, "", text)
+				case null:
+					formatted = lead + f.commentedNull(node, nullNode, skip, text)
+				default:
+					formatted = lead + text
+				}
 			} else if text, ok := f.customNullText(node); ok {
 				// niceyaml: the decoder reads a null under a tag that
 				// customStringTag reports as an empty string. Go-yaml

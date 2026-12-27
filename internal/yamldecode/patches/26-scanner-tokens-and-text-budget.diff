@@ -591,9 +591,9 @@
  func FormatNode(n ast.Node) string {
  	tk := getFirstToken(n)
  	if tk == nil {
-@@ -344,7 +410,15 @@
- 	anchorNodeMap    map[string]ast.Node
- 	expanding        map[string]bool
+@@ -347,7 +413,15 @@
+ 	ends             map[string]scalarEnd
+ 	collections      map[string]bool
  	aliasKey         func(*ast.AliasNode) string
 -	budget           *int
 +	budget           *Budget
@@ -618,8 +618,8 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1029,6 +1106,106 @@
- 	return false
+@@ -1319,6 +1396,106 @@
+ 	return -1
  }
  
 +// aliasLayout holds the lines of the text of an anchor that an alias
@@ -1162,7 +1162,7 @@
  		return f.tagWithDefault(n, text) + f.tagLineComment(n)
  	} else if _, ok := tagDefault(n.Value); ok {
  		// An implicit key before a block scalar keeps the tag alone.
-@@ -5803,11 +6060,14 @@
+@@ -6160,11 +6405,14 @@
  // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
  // of customStringText in place of the tag and the null, as in "c: \"\"".
  // The same holds for an alias of a null under a tag that stringTag
@@ -1179,10 +1179,10 @@
 +// "a: &x !!str null\nc: !!str *x" gives "c: !!str \"null\"". A collection
 +// tag of the anchor without content, such as "!!seq", holds a null, so
 +// "a: &x !!seq\nc: !!str *x" gives "c: !!str \"\"".
- func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
- 	alias, ok := n.Value.(*ast.AliasNode)
- 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
-@@ -5915,12 +6173,13 @@
+ //
+ // It also holds for an alias of a null under the core tag of nulls or of
+ // binary data. The decoder reads such an alias as a null or as empty bytes,
+@@ -6314,12 +6562,13 @@
  // block scalar too, such as [104 105] for "!!binary |\n  aGk=". It also
  // holds for a null under a collection tag, such as "" for "!!seq". Under a
  // tag that textTag reports, it is the text of value, or "" for a null.
@@ -1201,7 +1201,7 @@
 +// when x anchors "!!int 0x10". Both read the text of a
  // scalar after a tag that customStringTag reports, so that tag keeps the
  // text of value under a tag that textTag reports.
- func liftedScalar(tag *ast.TagNode, value ast.Node, anchorTag *ast.TagNode) (string, bool) {
+ //
 @@ -5941,9 +6200,13 @@
  		return "", true
  	}
@@ -1376,7 +1376,7 @@
  			return ""
  		}
  		var (
-@@ -7737,7 +8017,21 @@
+@@ -8222,7 +8500,21 @@
  			org := f.origin(n.Start)
  			lead := org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))]
  			f.expanding[anchorName] = true
@@ -1396,7 +1396,7 @@
 +				}
 +			}()
  			var formatted string
- 			_, null := scalar.(*ast.NullNode)
+ 			nullNode, null := scalar.(*ast.NullNode)
  			_, literal := scalar.(*ast.LiteralNode)
 @@ -7829,9 +8123,6 @@
  			}
