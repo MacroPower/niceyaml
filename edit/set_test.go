@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"runtime"
 	"testing"
 	"time"
 
@@ -898,6 +899,14 @@ func TestNode_Set(t *testing.T) {
 			path:   paths.Doc().Child("b"),
 			value:  valueMarshaler{[]any{1, valueMarshaler{"x"}}},
 			want:   stringtest.LinesLF("a: 1", "b:", "  - 1", "  - x"),
+		},
+		"marshalers that return new pointers to an end": {
+			// Each marshaler returns pointers of its own, so the check does
+			// not read a later one as a cycle.
+			before: stringtest.LinesLF("a: 1", "b: 2"),
+			path:   paths.Doc().Child("b"),
+			value:  freshChain(50),
+			want:   stringtest.LinesLF("a: 1", "b: end"),
 		},
 		"nil pointer with a marshaler": {
 			// Go-yaml's encoder writes a nil pointer as null without a
@@ -4860,6 +4869,26 @@ func (c countMarshaler) MarshalYAML() (any, error) {
 	}
 
 	return c - 1, nil
+}
+
+// freshChain marshals as a new pointer to a new pointer to the count before
+// it, and 0 as "end". Each call first collects the pointers that the check
+// left, so an outer pointer can take the address of a collected one.
+type freshChain int
+
+// MarshalYAML returns the outer pointer, or "end" for 0.
+func (c freshChain) MarshalYAML() (any, error) {
+	runtime.GC()
+
+	if c == 0 {
+		return "end", nil
+	}
+
+	inner, outer := new(any), new(any)
+	*inner = c - 1
+	*outer = inner
+
+	return outer, nil
 }
 
 func TestNode_Set_Empty(t *testing.T) {

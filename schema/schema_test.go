@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/taggedscalar"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -1602,6 +1605,37 @@ type selfMarshaler struct {
 
 func (s *selfMarshaler) MarshalYAML() (any, error) {
 	return []any{s}, nil
+}
+
+// freshSlice marshals as a new slice, which holds a binary of n bytes. Each
+// call first collects the slices of earlier calls, so the slice can take the
+// address of a collected one.
+type freshSlice int
+
+// MarshalYAML returns the slice.
+func (n freshSlice) MarshalYAML() (any, error) {
+	runtime.GC()
+
+	return []any{taggedscalar.Binary(make([]byte, n))}, nil
+}
+
+// freshChain marshals as a new pointer to the count before it, and 0 as
+// "end". Each call first collects the pointers that the walk left, so the
+// pointer can take the address of a collected one.
+type freshChain int
+
+// MarshalYAML returns the pointer, or "end" for 0.
+func (c freshChain) MarshalYAML() (any, error) {
+	runtime.GC()
+
+	if c == 0 {
+		return "end", nil
+	}
+
+	next := new(any)
+	*next = c - 1
+
+	return next, nil
 }
 
 // endlessMarshaler returns a new value of its own type from each call of
@@ -3390,6 +3424,10 @@ func TestSchema_AliasExpansion(t *testing.T) {
 				data: endlessMarshaler(0),
 				err:  schema.ErrValidate,
 			},
+			// Each call returns a value of its own, so the check does not
+			// count one as a use of another, and it does not find a cycle.
+			"marshalers returning new slices":              {data: slices.Repeat([]freshSlice{30 << 10}, 100)},
+			"marshalers returning new pointers in a chain": {data: freshChain(50)},
 			"marshaler returning a shared slice": {
 				data:      sharedMarshaler{value: sharedLevels},
 				excessive: true,

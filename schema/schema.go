@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -1765,12 +1766,14 @@ const maxMarshalerDepth = 1000
 
 // sharedKey names a map, slice, or byte slice by type, address, and
 // length, because a slice and a shorter slice of it share an address. The
-// fields serve as the map key.
+// fields serve as the map key. The pointer keeps the value alive, so no
+// value that a MarshalYAML method creates later in the walk gets its
+// address.
 //
 //nolint:unused // The fields tell the keys of the sizes and onPath maps apart.
 type sharedKey struct {
 	typ reflect.Type
-	ptr uintptr
+	ptr unsafe.Pointer
 	len int
 }
 
@@ -2144,14 +2147,14 @@ func typedKeyOf(v reflect.Value) (sharedKey, bool) {
 			return sharedKey{}, false
 		}
 
-		return sharedKey{typ: v.Type(), ptr: v.Pointer()}, true
+		return sharedKey{typ: v.Type(), ptr: v.UnsafePointer()}, true
 
 	case reflect.Map, reflect.Slice:
 		if v.Len() == 0 {
 			return sharedKey{}, false
 		}
 
-		return sharedKey{typ: v.Type(), ptr: v.Pointer(), len: v.Len()}, true
+		return sharedKey{typ: v.Type(), ptr: v.UnsafePointer(), len: v.Len()}, true
 
 	default:
 		return sharedKey{}, false

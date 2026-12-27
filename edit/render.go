@@ -352,7 +352,9 @@ func encode(ctx context.Context, v any, opts ...encoder.Option) ([]byte, ast.Nod
 type valueCheck struct {
 	ctx context.Context
 	// The references that hold the value that the walk reads, each as its
-	// type, its address, and its length.
+	// type, its address, and its length. The address is an unsafe.Pointer,
+	// which keeps the value of the reference alive, so no value that a
+	// marshaler creates inside it gets its address.
 	open map[[3]any]bool
 	// The values on the way whose marshalers return the value that the
 	// walk reads, in order.
@@ -447,7 +449,7 @@ func (c *valueCheck) walk(v reflect.Value) error {
 			return nil
 		}
 
-		ref = [3]any{v.Type(), v.Pointer(), 0}
+		ref = [3]any{v.Type(), v.UnsafePointer(), 0}
 		if v.Kind() == reflect.Slice {
 			ref[2] = v.Len()
 		}
