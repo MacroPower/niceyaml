@@ -17,6 +17,12 @@ task docs:tapes      # Record the screenshots and GIFs of the examples and of ny
 
 Devbox provides all required tools on PATH automatically.
 
+When you run `golangci-lint run --fix` directly, always add `--disable govet`.
+The fix of the `fieldalignment` check of govet reorders the fields of a struct
+and deletes their comments, and the run then reports `0 issues`. `task format`
+passes the flag, so it does not report the findings of govet. When `task lint`
+reports `fieldalignment`, reorder the fields by hand and keep their comments.
+
 The workspace builds `bubbles`, `fangs`, and `cmd/nyaml` against the checkout.
 Outside the repo, Go builds each against the versions of niceyaml, `bubbles`,
 and `fangs` that its `go.mod` requires, and `task go:build:pinned` builds them

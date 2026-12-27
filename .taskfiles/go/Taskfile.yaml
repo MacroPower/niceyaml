@@ -45,10 +45,13 @@ tasks:
       - devbox.lock
     cmd: golangci-lint run {{.GO_PKGS}}
 
+  # The fix of the fieldalignment check of govet reorders the fields of a
+  # struct and deletes their comments. The --fix flag cannot leave out one
+  # check, so format runs without govet. lint reports each misaligned struct.
   format:
-    desc: Formats Go code with golangci-lint --fix
+    desc: Formats Go code with golangci-lint --fix, without the fixes of govet
     sources: *go-lint-sources
-    cmd: golangci-lint run --fix {{.GO_PKGS}}
+    cmd: golangci-lint run --fix --disable govet {{.GO_PKGS}}
 
   tidy:
     desc: Tidies go.mod and go.sum in every module
