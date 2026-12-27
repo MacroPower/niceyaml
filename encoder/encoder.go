@@ -739,7 +739,8 @@ func newDocEncoder(c config) *docEncoder {
 // block. A line comment from [WithYAMLComments] on such a block goes after
 // the header of the block, as that option describes. Encode also
 // double-quotes a single-quoted string with a line break in a marshaler's
-// YAML, because YAML folds a line break in single quotes.
+// YAML or in an AST node in v, because YAML folds a line break in single
+// quotes.
 //
 // A block collection in a marshaler's YAML is an exception. Go-yaml can
 // leave such a collection at or left of the column of its key, as it does

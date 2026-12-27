@@ -652,15 +652,17 @@ func spaceAlias(key ast.MapKeyNode) {
 // printer also writes the value of an explicit key on the line of the key,
 // as in "? [a]: c", and the parse reads such a line as a key that holds
 // the mapping {[a]: c}. It drops line breaks at the end of a literal or
-// folded block, as [blockLines] describes. It writes the comment of a key
-// before the ":" of the key when the value is a scalar, an alias, an
-// anchor, or a tag, as in "a # c: b". It does the same for a flow or empty
-// collection on the line of the key. YAML reads the ":" and the value on
-// that line as comment text. The options name each type of node in
-// [astNodeTypes]. The encoder calls their functions for a node in a slot
-// of the type of the node and for a node inside an interface, such as an
-// entry of a map[string]any. The functions refuse a node that contains
-// itself, as [printedYAML] describes.
+// folded block, as [blockLines] describes. It writes the line breaks of a
+// single-quoted string as they are, and the parse folds them, as
+// [foldsBreaks] describes. It writes the comment of a key before the ":"
+// of the key when the value is a scalar, an alias, an anchor, or a tag, as
+// in "a # c: b". It does the same for a flow or empty collection on the
+// line of the key. YAML reads the ":" and the value on that line as
+// comment text. The options name each type of node in [astNodeTypes]. The
+// encoder calls their functions for a node in a slot of the type of the
+// node and for a node inside an interface, such as an entry of a
+// map[string]any. The functions refuse a node that contains itself, as
+// [printedYAML] describes.
 func astMarshalers() []yamlencode.EncodeOption {
 	opts := make([]yamlencode.EncodeOption, 0, len(astNodeTypes))
 	for _, n := range astNodeTypes {
@@ -906,9 +908,11 @@ func (n keyLine) String() string {
 // too. A decode also refuses a block scalar as the value on the line of a
 // key, as in "? A: |". Each literal or folded block prints in a
 // [blockLines], so it reads back with the line breaks at the end of its
-// value. Each written null under a "!!str" tag prints as the string of its
-// text, as [astnode.StringTagValue] returns it. A decode reads "!!str ~"
-// as "~", and the printer writes the null as "null".
+// value. Each single-quoted string whose value holds a line break prints
+// in double quotes, as [foldsBreaks] describes. Each written null under a
+// "!!str" tag prints as the string of its text, as
+// [astnode.StringTagValue] returns it. A decode reads "!!str ~" as "~",
+// and the printer writes the null as "null".
 //
 // Outside a flow collection, each key that holds a comment and whose value
 // is not a block collection prints as a copy without the comment. For a
@@ -926,8 +930,8 @@ func (n keyLine) String() string {
 // later text at the column of the key.
 //
 // The copy shares every node that does not lead to such an alias, such a
-// key, a block, or such a null with node. The printable function does not
-// change node.
+// key, a block, such a string, or such a null with node. The printable
+// function does not change node.
 func printable(node ast.Node) ast.Node {
 	p, _ := printableNode(node, blankline.After(node), false, false)
 
@@ -947,6 +951,19 @@ func printableNode(node ast.Node, blank map[*token.Token]bool, key, flow bool) (
 	switch n := node.(type) {
 	case *ast.LiteralNode:
 		return blockLines{LiteralNode: n, blank: blank[n.Value.GetToken()]}, true
+
+	case *ast.StringNode:
+		if !foldsBreaks(n) {
+			return node, false
+		}
+
+		tk := *n.Token
+		tk.Type = token.DoubleQuoteType
+
+		c := *n
+		c.Token = &tk
+
+		return &c, true
 
 	case *ast.AliasNode:
 		if _, spaced := n.Value.(aliasName); !key || n.Value == nil || spaced {
@@ -1446,10 +1463,9 @@ func unanchor(node ast.Node) ast.Node {
 // and literal block forms. A mapping key follows the stricter rules of an
 // implicit key.
 func (q quoter) quote(n *ast.StringNode, key bool) {
-	if n.Token.Type == token.SingleQuoteType && strings.ContainsAny(n.Value, "\n\r") {
-		// Only a marshaler's YAML holds a single-quoted string, and the
-		// go-yaml printer writes its line breaks as is. YAML folds a line
-		// break in single quotes, so a single one reads back as a space.
+	if foldsBreaks(n) {
+		// Only a marshaler's YAML holds such a string here, because
+		// [printable] already double-quotes each one in an AST node.
 		n.Token.Type = token.DoubleQuoteType
 	}
 
@@ -1500,6 +1516,17 @@ func (q quoter) quote(n *ast.StringNode, key bool) {
 	}
 }
 
+// foldsBreaks reports whether n is a single-quoted string whose value
+// holds a line break. The go-yaml printer writes the line breaks of such a
+// string as they are. YAML folds a line break in single quotes, so the
+// text reads back with fewer line breaks. The lines after the first start
+// with the text of the value, so a decode can also refuse them for their
+// indentation. In double quotes, the printer writes each line break as an
+// escape, which reads back as the line break.
+func foldsBreaks(n *ast.StringNode) bool {
+	return n.Token.Type == token.SingleQuoteType && strings.ContainsAny(n.Value, "\n\r")
+}
+
 // unprintable reports whether s, a UTF-8 string, holds a character that
 // YAML does not allow in a text. [firstUnprintable] defines the set.
 func unprintable(s string) bool {
@@ -1533,8 +1560,9 @@ func firstUnprintable(s string) (rune, bool) {
 
 var (
 	// AstNodeTypes holds each type of AST node that prints a node in it,
-	// and the type of a literal or folded block. The parser puts only a
-	// name in an alias, but a program can put any node there.
+	// and the types of a string and of a literal or folded block. The
+	// parser puts only a name in an alias, but a program can put any node
+	// there.
 	astNodeTypes = []astNodeType{
 		newASTNodeType[*ast.DocumentNode](),
 		newASTNodeType[*ast.MappingNode](),
@@ -1546,6 +1574,7 @@ var (
 		newASTNodeType[*ast.TagNode](),
 		newASTNodeType[*ast.DirectiveNode](),
 		newASTNodeType[*ast.LiteralNode](),
+		newASTNodeType[*ast.StringNode](),
 	}
 
 	// CoreScalar matches the plain scalars that the core schema of YAML

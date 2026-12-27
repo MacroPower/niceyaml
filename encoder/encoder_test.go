@@ -1533,6 +1533,76 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 			decoded: map[string]string{"a": "\n\n", "b": "c"},
 			want:    stringtest.LinesLF(`a: "\n\n"`, "b: c"),
 		},
+		"AST single-quoted line break in sequence": {
+			input:   yamltest.FirstDocument(t, "- 'a\n\n  b'\n").AST(),
+			decoded: []string{"a\nb"},
+			want:    stringtest.LinesLF(`- "a\nb"`),
+		},
+		"AST single-quoted line break at the end in sequence": {
+			input:   yamltest.FirstDocument(t, "- 'a\n\n  '\n").AST(),
+			decoded: []string{"a\n"},
+			want:    stringtest.LinesLF(`- "a\n"`),
+		},
+		"AST single-quoted line breaks at the end in sequence": {
+			input:   yamltest.FirstDocument(t, "- 'a\n\n\n  '\n").AST(),
+			decoded: []string{"a\n\n"},
+			want:    stringtest.LinesLF(`- "a\n\n"`),
+		},
+		"AST single-quoted line break as a map value": {
+			input:   yamltest.FirstDocument(t, "k: 'a\n\n  b'\n").AST(),
+			decoded: map[string]string{"k": "a\nb"},
+			want:    stringtest.LinesLF(`k: "a\nb"`),
+		},
+		"AST single-quoted line break with CRLF line breaks": {
+			input:   yamltest.FirstDocument(t, "k: 'a\r\n\r\n  b'\r\n").AST(),
+			decoded: map[string]string{"k": "a\nb"},
+			want:    stringtest.LinesLF(`k: "a\nb"`),
+		},
+		"AST single-quoted line break and quote": {
+			input:   yamltest.FirstDocument(t, "k: 'it''s\n\n  \"b\"'\n").AST(),
+			decoded: map[string]string{"k": "it's\n\"b\""},
+			want:    stringtest.LinesLF(`k: "it's\n\"b\""`),
+		},
+		"AST single-quoted line break under tag and anchor": {
+			input:   yamltest.FirstDocument(t, "k: !!str &a 'a\n\n  b'\nl: *a\n").AST(),
+			decoded: map[string]string{"k": "a\nb", "l": "a\nb"},
+			want:    stringtest.LinesLF(`k: !!str &a "a\nb"`, "", "l: *a"),
+		},
+		"AST single-quoted line break in flow sequence": {
+			input:   yamltest.FirstDocument(t, "k: ['a\n\n  b', c]\n").AST(),
+			decoded: map[string][]string{"k": {"a\nb", "c"}},
+			want:    stringtest.LinesLF(`k: ["a\nb", c]`),
+		},
+		"AST single-quoted line break in explicit key": {
+			input:   yamltest.FirstDocument(t, "? 'a\n\n  b'\n: c\n").AST(),
+			decoded: map[string]string{"a\nb": "c"},
+			want:    stringtest.LinesLF(`"a\nb": c`),
+		},
+		"AST single-quoted line break in explicit key in flow mapping": {
+			input:   yamltest.FirstDocument(t, "{? 'a\n\n  b' : c}\n").AST(),
+			decoded: map[string]string{"a\nb": "c"},
+			want:    stringtest.LinesLF(`{? "a\nb": c}`),
+		},
+		"AST string with single-quoted line break": {
+			input:   yamltest.FirstDocument(t, "'a\n\n  b'\n").AST(),
+			decoded: "a\nb",
+			want:    stringtest.LinesLF(`"a\nb"`),
+		},
+		"AST string with single-quoted line break in a map": {
+			input:   map[string]any{"k": yamltest.FirstDocument(t, "'a\n\n  b'\n").AST()},
+			decoded: map[string]string{"k": "a\nb"},
+			want:    stringtest.LinesLF(`k: "a\nb"`),
+		},
+		"AST string of a program with a final line break": {
+			input:   ast.String(token.New("a\n", "a\n", &token.Position{Line: 1, Column: 1, IndentNum: 2})),
+			decoded: "a\n",
+			want:    stringtest.LinesLF("|", "  a"),
+		},
+		"AST folded single-quoted string without line break": {
+			input:   yamltest.FirstDocument(t, "k: 'a\n  b'\n").AST(),
+			decoded: map[string]string{"k": "a b"},
+			want:    stringtest.LinesLF("k: 'a b'"),
+		},
 		"AST with explicit key as a map value": {
 			input:   map[string]any{"k": explicitKey},
 			decoded: map[string]map[string]string{"k": {"a": "c"}},
