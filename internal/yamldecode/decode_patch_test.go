@@ -9450,6 +9450,208 @@ func TestUnmarshalInlineFieldText(t *testing.T) {
 	})
 }
 
+// heldNode decodes itself from a node, and holds that node.
+type heldNode struct{ node ast.Node }
+
+func (h *heldNode) UnmarshalYAML(node ast.Node) error {
+	h.node = node
+
+	return nil
+}
+
+// heldNodeContext is a [heldNode] whose UnmarshalYAML method also takes a
+// context.
+type heldNodeContext struct{ node ast.Node }
+
+func (h *heldNodeContext) UnmarshalYAML(_ context.Context, node ast.Node) error {
+	h.node = node
+
+	return nil
+}
+
+// nodeByCallback decodes itself through the callback of an
+// InterfaceUnmarshaler into an [ast.Node], and holds that node.
+type nodeByCallback struct{ node ast.Node }
+
+func (n *nodeByCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	return unmarshal(&n.node)
+}
+
+func TestUnmarshalInlineFieldNode(t *testing.T) {
+	t.Parallel()
+
+	type outer[T any] struct {
+		V T `yaml:",inline"`
+		N int
+	}
+
+	decode := func(t *testing.T, body ast.Node, v any) {
+		t.Helper()
+
+		require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(body, v))
+	}
+
+	// An inline field reads the mapping of the struct. So it gets the node
+	// that the struct decodes from, as a field that is not inline gets the
+	// node of its value. Go-yaml gives it a mapping of its own, whose
+	// String method panics.
+	targets := map[string]func(t *testing.T, body ast.Node) ast.Node{
+		"node unmarshaler": func(t *testing.T, body ast.Node) ast.Node {
+			t.Helper()
+
+			var v struct{ S outer[heldNode] }
+
+			decode(t, body, &v)
+
+			return v.S.V.node
+		},
+		"node unmarshaler with a context": func(t *testing.T, body ast.Node) ast.Node {
+			t.Helper()
+
+			var v struct{ S outer[*heldNodeContext] }
+
+			decode(t, body, &v)
+
+			return v.S.V.node
+		},
+		"callback into a node": func(t *testing.T, body ast.Node) ast.Node {
+			t.Helper()
+
+			var v struct{ S outer[nodeByCallback] }
+
+			decode(t, body, &v)
+
+			return v.S.V.node
+		},
+		"node interface": func(t *testing.T, body ast.Node) ast.Node {
+			t.Helper()
+
+			var v struct{ S outer[ast.Node] }
+
+			decode(t, body, &v)
+
+			return v.S.V
+		},
+		"inline field of an inline struct": func(t *testing.T, body ast.Node) ast.Node {
+			t.Helper()
+
+			var v struct{ S outer[outer[heldNode]] }
+
+			decode(t, body, &v)
+
+			return v.S.V.V.node
+		},
+	}
+
+	tcs := map[string]struct {
+		input string
+		want  string
+		// Whether the struct decodes from the node under an anchor.
+		anchored bool
+	}{
+		"block mapping": {
+			input: "s:\n  n: 1 # c\n  m: b\n",
+			want:  "  n: 1 # c\n  m: b",
+		},
+		"flow mapping": {
+			input: "s: {n: 1, m: b}\n",
+			want:  "{n: 1, m: b}",
+		},
+		"tagged mapping": {
+			input: "s: !t {n: 1}\n",
+			want:  "!t {n: 1}",
+		},
+		"merge key": {
+			input: "s: {<<: {n: 1}, m: 2}\n",
+			want:  "{<<: {n: 1}, m: 2}",
+		},
+		"anchored mapping": {
+			input:    "s: &a {n: 1}\n",
+			want:     "{n: 1}",
+			anchored: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		for targetName, target := range targets {
+			t.Run(name+"/"+targetName, func(t *testing.T) {
+				t.Parallel()
+
+				body := parseBody(t, tc.input)
+				mapping, ok := body.(*ast.MappingNode)
+				require.True(t, ok)
+
+				want := mapping.Values[0].Value
+
+				if tc.anchored {
+					anchor, ok := want.(*ast.AnchorNode)
+					require.True(t, ok)
+
+					want = anchor.Value
+				}
+
+				got := target(t, body)
+				require.NotNil(t, got)
+				assert.Equal(t, tc.want, got.String())
+				assert.Same(t, want, got)
+			})
+		}
+	}
+
+	t.Run("mapping node", func(t *testing.T) {
+		t.Parallel()
+
+		body := parseBody(t, "!t {n: 1}\n")
+		tag, ok := body.(*ast.TagNode)
+		require.True(t, ok)
+
+		var pointed outer[*ast.MappingNode]
+
+		decode(t, body, &pointed)
+		assert.Same(t, tag.Value, pointed.V)
+
+		var copied outer[ast.MappingNode]
+
+		decode(t, body, &copied)
+		assert.Equal(t, tag.Value, &copied.V)
+		assert.Equal(t, "{n: 1}", copied.V.String())
+
+		var tagged outer[*ast.TagNode]
+
+		decode(t, body, &tagged)
+		assert.Same(t, tag, tagged.V)
+	})
+
+	// The struct names keys that are also the names of Go fields of an
+	// [ast.MappingNode]. A read of those keys does not change the node.
+	t.Run("mapping node beside its field names", func(t *testing.T) {
+		t.Parallel()
+
+		type named[T any] struct {
+			V      T `yaml:",inline"`
+			Values int
+			Start  int
+		}
+
+		const input = "{values: 1, start: 2}"
+
+		body := parseBody(t, input)
+
+		var pointed named[*ast.MappingNode]
+
+		decode(t, body, &pointed)
+		assert.Equal(t, input, pointed.V.String())
+		assert.Equal(t, input, body.String())
+		assert.Equal(t, 1, pointed.Values)
+		assert.Equal(t, 2, pointed.Start)
+
+		var copied named[ast.MappingNode]
+
+		decode(t, body, &copied)
+		assert.Equal(t, input, copied.V.String())
+	})
+}
+
 // callsByCallback decodes itself through one call of the callback for each
 // target that targets returns. It returns the error of the last call.
 type callsByCallback struct {

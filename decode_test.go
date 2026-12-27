@@ -36199,6 +36199,73 @@ func TestDocument_Decode_InlineFieldText(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_InlineFieldNode(t *testing.T) {
+	t.Parallel()
+
+	type target struct {
+		V nodeText         `yaml:",inline"`
+		M *ast.MappingNode `yaml:",inline"`
+		C ast.MappingNode  `yaml:",inline"`
+		I ast.Node         `yaml:",inline"`
+		N int              `yaml:"n"`
+		// The key is the name of a Go field of [ast.MappingNode].
+		Values int `yaml:"values"`
+	}
+
+	tcs := map[string]struct {
+		input  string
+		ref    string
+		text   string
+		values int
+	}{
+		"mapping": {
+			input: "n: 1\nm: 2\n",
+			text:  "n: 1\nm: 2",
+		},
+		"comments": {
+			input: "# a\nn: 1 # b\n# c\nm: 2\n",
+			text:  "# a\nn: 1 # b\n# c\nm: 2",
+		},
+		"key that names a field of the node": {
+			input:  "n: 1\nvalues: 2\n",
+			text:   "n: 1\nvalues: 2",
+			values: 2,
+		},
+		"merge of a reference document": {
+			input: "<<: *base\nm: 2\n",
+			ref:   "base: &base {n: 1}\n",
+			text:  "<<: *base\nm: 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []niceyaml.SourceOption
+
+			if tc.ref != "" {
+				opts = append(opts, yamltest.References(tc.ref))
+			}
+
+			doc := yamltest.FirstDocument(t, tc.input, opts...)
+
+			got, err := doc.Decode[target](t.Context())
+			require.NoError(t, err)
+
+			node := yamltest.At(t, doc, paths.Doc()).AST()
+			assert.Equal(t, tc.text, node.String())
+			assert.Equal(t, tc.text, got.V.text)
+			assert.Same(t, node, got.V.node)
+			assert.Same(t, node, got.M)
+			assert.Same(t, node, got.I)
+			assert.Equal(t, node, &got.C)
+			assert.Equal(t, 1, got.N)
+			assert.Equal(t, tc.values, got.Values)
+		})
+	}
+}
+
 func TestDocument_Decode_InterfaceWithMethods(t *testing.T) {
 	t.Parallel()
 

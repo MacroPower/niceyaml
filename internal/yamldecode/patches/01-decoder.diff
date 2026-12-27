@@ -1695,7 +1695,7 @@
  	case *ast.IntegerNode:
  		return n.GetValue(), nil
  	case *ast.FloatNode:
-@@ -366,134 +1703,54 @@
+@@ -366,134 +1716,54 @@
  	case *ast.NanNode:
  		return n.GetValue(), nil
  	case *ast.TagNode:
@@ -1706,7 +1706,10 @@
 -			}
 -			if v == nil {
 -				return "", nil
--			}
++		if anchor := d.heldAnchor(n); anchor != nil {
++			if d.through[anchor] == 0 {
++				return d.anchorToValue(ctx, anchor, n)
+ 			}
 -			return fmt.Sprint(v), nil
 -		}
 -		switch token.ReservedTagKeyword(n.Start.Value) {
@@ -1751,10 +1754,7 @@
 -			b, err := strconv.ParseBool(str)
 -			if err == nil {
 -				return b, nil
-+		if anchor := d.heldAnchor(n); anchor != nil {
-+			if d.through[anchor] == 0 {
-+				return d.anchorToValue(ctx, anchor, n)
- 			}
+-			}
 -			switch str {
 -			case "yes":
 -				return true, nil
@@ -2250,7 +2250,7 @@
  		return nil, false
  	}
  	return []byte(v), true
-@@ -762,74 +2225,52 @@
+@@ -762,82 +2256,60 @@
  func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
  	ptrValue := dst.Addr()
  	if unmarshaler, exists := d.unmarshalerFromCustomUnmarshalerMap(ptrValue.Type()); exists {
@@ -2330,17 +2330,19 @@
  	}
  
  	if unmarshaler, ok := iface.(NodeUnmarshaler); ok {
- 		if err := unmarshaler.UnmarshalYAML(src); err != nil {
+-		if err := unmarshaler.UnmarshalYAML(src); err != nil {
 -			return err
++		if err := unmarshaler.UnmarshalYAML(d.written(src)); err != nil {
 +			return d.unmarshalerError(err, src)
  		}
  
  		return nil
-@@ -837,7 +2251,7 @@
+ 	}
  
  	if unmarshaler, ok := iface.(NodeUnmarshalerContext); ok {
- 		if err := unmarshaler.UnmarshalYAML(ctx, src); err != nil {
+-		if err := unmarshaler.UnmarshalYAML(ctx, src); err != nil {
 -			return err
++		if err := unmarshaler.UnmarshalYAML(ctx, d.written(src)); err != nil {
 +			return d.unmarshalerError(err, src)
  		}
  
@@ -2361,7 +2363,7 @@
  			}
  			return nil
  		}
-@@ -863,74 +2325,358 @@
+@@ -863,77 +2338,361 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2732,7 +2734,11 @@
 +		return nil
  	case reflect.Interface:
  		if dst.Type() == astNodeType {
- 			dst.Set(reflect.ValueOf(src))
+-			dst.Set(reflect.ValueOf(src))
++			dst.Set(reflect.ValueOf(d.written(src)))
+ 			return nil
+ 		}
+ 		srcVal, err := d.nodeToValue(ctx, src)
 @@ -942,6 +2568,9 @@
  		}
  		v := reflect.ValueOf(srcVal)
@@ -2796,7 +2802,7 @@
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
-@@ -1045,21 +2802,374 @@
+@@ -1045,21 +2815,374 @@
  	return nil
  }
  
@@ -2953,7 +2959,8 @@
 +		return c
 +	default:
 +		return v
-+	}
+ 	}
+-	return reflect.New(typ).Elem()
 +}
 +
 +// keepStart records start as the value that the place of the anchor with
@@ -2969,8 +2976,7 @@
 +	}
 +	if d.anchorStarts == nil {
 +		d.anchorStarts = map[string]placeStart{}
- 	}
--	return reflect.New(typ).Elem()
++	}
 +	d.anchorStarts[key] = start
 +}
 +
@@ -3179,7 +3185,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,118 +3181,928 @@
+@@ -1071,123 +3194,943 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -3777,8 +3783,11 @@
 +// node into a value of the type. A type that decodes itself, as
 +// decodesItself reports it, does not take the node, so pointedNode reports
 +// false for a pointer to one. The pointer then points to the value that the
-+// unmarshaler made.
++// unmarshaler made. For the mapping that decodeStruct builds for an inline
++// field, pointedNode looks at the node that the struct decodes from, as
++// written returns it.
 +func (d *Decoder) pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
++	node = d.written(node)
 +	for {
 +		if reflect.TypeOf(node) == typ {
 +			if d.decodesItself(typ.Elem()) {
@@ -4028,12 +4037,12 @@
 +			parts, err := d.mergeParts(mergeCtx, value)
  			if err != nil {
 -				return nil, err
--			}
++				return false, err
+ 			}
 -			key, ok := keyVal.(string)
 -			if !ok {
 -				return nil, err
-+				return false, err
- 			}
+-			}
 -			if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
 -				return nil, err
 +			for _, part := range parts {
@@ -4125,15 +4134,16 @@
  	}
 -	return m, nil
 +	return m, ctxs, nil
- }
- 
--func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
++}
++
 +// namesInlineField reports whether fieldMap names a field of the inline
 +// struct that typ reaches through its pointers, so that
-+// setDefaultValueIfConflicted sets that field.
++// setDefaultValueIfConflicted sets that field. The keys of a mapping do not
++// name the Go fields of a go-yaml node type, as isNodeType reports it, so
++// namesInlineField reports false for such a type.
 +func namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
 +	typ = baseType(typ)
-+	if typ.Kind() != reflect.Struct {
++	if typ.Kind() != reflect.Struct || isNodeType(typ) {
 +		return false
 +	}
 +	embeddedStructFieldMap, err := structFieldMap(typ)
@@ -4150,13 +4160,25 @@
 +		}
 +	}
 +	return false
-+}
-+
+ }
+ 
+-func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap) error {
++// setDefaultValueIfConflicted sets each field of v, the struct of an inline
++// field, that fieldMap names too. The field takes its value from start, or
++// zero without one. An inline field of a go-yaml node type can point to a
++// node of the document, and the keys of a mapping do not name the Go fields
++// of that type. So setDefaultValueIfConflicted does not change such a node.
 +func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
  	for v.Type().Kind() == reflect.Ptr {
  		v = v.Elem()
  	}
-@@ -1205,20 +4125,64 @@
+ 	typ := v.Type()
+-	if typ.Kind() != reflect.Struct {
++	if typ.Kind() != reflect.Struct || isNodeType(typ) {
+ 		return nil
+ 	}
+ 	embeddedStructFieldMap, err := structFieldMap(typ)
+@@ -1205,20 +4148,64 @@
  		}
  		// if declared same key name, set default value
  		fieldValue := v.Field(i)
@@ -4164,12 +4186,12 @@
 -			fieldValue.Set(reflect.Zero(fieldValue.Type()))
 +		if !fieldValue.CanSet() {
 +			continue
-+		}
+ 		}
 +		// Under StartValue, the field keeps the value it started from.
 +		if d.startValue != nil && start.IsValid() && start.Type() == typ {
 +			fieldValue.Set(start.Field(i))
 +			continue
- 		}
++		}
 +		fieldValue.Set(reflect.Zero(fieldValue.Type()))
  	}
  	return nil
@@ -4334,7 +4356,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,60 +4314,80 @@
+@@ -1354,60 +4337,81 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4396,14 +4418,14 @@
 +			for _, k := range names {
  				key := &ast.StringNode{BaseNode: &ast.BaseNode{}, Value: k}
 -				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, v))
--			}
++				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, keyToNodeMap[k]))
+ 			}
 -			newFieldValue, err := d.createDecodedNewValue(ctx, fieldValue.Type(), fieldValue, mapNode)
 -			if d.disallowUnknownField {
 -				if err := d.deleteStructKeys(fieldValue.Type(), unknownFields); err != nil {
 -					return err
 -				}
-+				mapNode.Values = append(mapNode.Values, ast.MappingValue(nil, key, keyToNodeMap[k]))
- 			}
+-			}
 -
 +			// A field that the struct names too keeps the value that the
 +			// inline field started from there. The decode might write into
@@ -4415,8 +4437,9 @@
 +				kept = copyStart(start)
 +			}
 +			// The mapping and its keys do not have tokens. So the rejection
-+			// of a type that cannot hold a mapping takes the token of src,
-+			// and an unmarshaler gets the text of src.
++			// of a type that cannot hold a mapping takes the token of src.
++			// An unmarshaler gets the text of src or src itself, and a
++			// field of a node type gets src too.
 +			if d.inlineSources == nil {
 +				d.inlineSources = map[ast.Node]ast.Node{}
 +			}
@@ -4551,7 +4574,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,29 +4557,29 @@
+@@ -1545,29 +4583,29 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -4581,12 +4604,12 @@
 +			)
 +			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
 +			break
- 		}
++		}
 +		dstValue, err := d.below(ctx, Step{Index: pos, IsIndex: true}, elemType, reflect.Value{}, v)
 +		if err != nil {
 +			d.note(&found, err)
 +			continue
-+		}
+ 		}
 +		arrayValue.Index(idx).Set(dstValue)
  		idx++
  	}

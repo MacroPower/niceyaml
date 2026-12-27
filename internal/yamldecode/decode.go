@@ -2473,7 +2473,7 @@ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, sr
 	}
 
 	if unmarshaler, ok := iface.(NodeUnmarshaler); ok {
-		if err := unmarshaler.UnmarshalYAML(src); err != nil {
+		if err := unmarshaler.UnmarshalYAML(d.written(src)); err != nil {
 			return d.unmarshalerError(err, src)
 		}
 
@@ -2481,7 +2481,7 @@ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, sr
 	}
 
 	if unmarshaler, ok := iface.(NodeUnmarshalerContext); ok {
-		if err := unmarshaler.UnmarshalYAML(ctx, src); err != nil {
+		if err := unmarshaler.UnmarshalYAML(ctx, d.written(src)); err != nil {
 			return d.unmarshalerError(err, src)
 		}
 
@@ -2865,7 +2865,7 @@ func (d *Decoder) decodeValue(ctx context.Context, dst reflect.Value, src ast.No
 		return nil
 	case reflect.Interface:
 		if dst.Type() == astNodeType {
-			dst.Set(reflect.ValueOf(src))
+			dst.Set(reflect.ValueOf(d.written(src)))
 			return nil
 		}
 		srcVal, err := d.nodeToValue(ctx, src)
@@ -3992,8 +3992,11 @@ func keepsNull(tag *ast.TagNode) bool {
 // node into a value of the type. A type that decodes itself, as
 // decodesItself reports it, does not take the node, so pointedNode reports
 // false for a pointer to one. The pointer then points to the value that the
-// unmarshaler made.
+// unmarshaler made. For the mapping that decodeStruct builds for an inline
+// field, pointedNode looks at the node that the struct decodes from, as
+// written returns it.
 func (d *Decoder) pointedNode(typ reflect.Type, node ast.Node) (reflect.Value, bool) {
+	node = d.written(node)
 	for {
 		if reflect.TypeOf(node) == typ {
 			if d.decodesItself(typ.Elem()) {
@@ -4315,10 +4318,12 @@ func (d *Decoder) keyToValueNodeMap(ctx context.Context, node ast.Node, ignoreMe
 
 // namesInlineField reports whether fieldMap names a field of the inline
 // struct that typ reaches through its pointers, so that
-// setDefaultValueIfConflicted sets that field.
+// setDefaultValueIfConflicted sets that field. The keys of a mapping do not
+// name the Go fields of a go-yaml node type, as isNodeType reports it, so
+// namesInlineField reports false for such a type.
 func namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
 	typ = baseType(typ)
-	if typ.Kind() != reflect.Struct {
+	if typ.Kind() != reflect.Struct || isNodeType(typ) {
 		return false
 	}
 	embeddedStructFieldMap, err := structFieldMap(typ)
@@ -4337,12 +4342,17 @@ func namesInlineField(typ reflect.Type, fieldMap StructFieldMap) bool {
 	return false
 }
 
+// setDefaultValueIfConflicted sets each field of v, the struct of an inline
+// field, that fieldMap names too. The field takes its value from start, or
+// zero without one. An inline field of a go-yaml node type can point to a
+// node of the document, and the keys of a mapping do not name the Go fields
+// of that type. So setDefaultValueIfConflicted does not change such a node.
 func (d *Decoder) setDefaultValueIfConflicted(v reflect.Value, fieldMap StructFieldMap, start reflect.Value) error {
 	for v.Type().Kind() == reflect.Ptr {
 		v = v.Elem()
 	}
 	typ := v.Type()
-	if typ.Kind() != reflect.Struct {
+	if typ.Kind() != reflect.Struct || isNodeType(typ) {
 		return nil
 	}
 	embeddedStructFieldMap, err := structFieldMap(typ)
@@ -4609,8 +4619,9 @@ func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.N
 				kept = copyStart(start)
 			}
 			// The mapping and its keys do not have tokens. So the rejection
-			// of a type that cannot hold a mapping takes the token of src,
-			// and an unmarshaler gets the text of src.
+			// of a type that cannot hold a mapping takes the token of src.
+			// An unmarshaler gets the text of src or src itself, and a
+			// field of a node type gets src too.
 			if d.inlineSources == nil {
 				d.inlineSources = map[ast.Node]ast.Node{}
 			}
