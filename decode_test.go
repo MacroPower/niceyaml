@@ -42823,27 +42823,45 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 	}
 }
 
-func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeComment(t *testing.T) {
+func TestDocument_Decode_TextOfEmptyBlockScalarBeforeComment(t *testing.T) {
 	t.Parallel()
 
 	type wrapper struct {
 		V rawText `yaml:"v"`
 	}
 
-	// The text of a block scalar without content keeps the comment line
-	// that ends the scalar in the document. The scalar is the root node of
-	// the text, and niceyaml reads the text as the document reads it.
+	// The text of a block scalar without content leaves out the comment
+	// line that ends the scalar in the document. The scalar is the root
+	// node of the text or the value of an alias in it. There the line would
+	// read as content, or go-yaml would refuse it after a header with an
+	// indentation indicator.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"comment in column 1": {
-			input: "v: >1\n\n# d\n",
-			want:  ">1\n\n# d\n",
+			input: "v: |\n# d\n",
+			want:  "|\n",
 		},
-		"comment right of the key": {
+		"empty line before the comment": {
+			input: "v: |\n\n# d\n",
+			want:  "|\n",
+		},
+		"empty line kept before the comment": {
+			input: "v: |+\n\n# d\n",
+			want:  "|+\n\n",
+		},
+		"indicator and comment in column 1": {
+			input: "v: >1\n\n# d\n",
+			want:  ">1\n",
+		},
+		"indicator and comment right of the key": {
 			input: "v: |2\n # d\nw: 1\n",
-			want:  "|2\n # d\n",
+			want:  "|2\n",
+		},
+		"alias": {
+			input: "a: &x |\n# d\nv:\n  k: *x\n",
+			want:  "k: |\n",
 		},
 	}
 
@@ -42864,6 +42882,11 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeComment(t *testing.
 			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
 		})
 	}
 }

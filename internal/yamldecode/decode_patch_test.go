@@ -23913,6 +23913,126 @@ func TestUnmarshalerBytesCommentLineAboveBlockScalarAtHeaderColumn(t *testing.T)
 	assert.Equal(t, map[string]any{"a": "x\n"}, stock)
 }
 
+func TestUnmarshalerBytesCommentLineAfterEmptyBlockScalar(t *testing.T) {
+	t.Parallel()
+
+	// A comment line at or left of the key ends a block scalar without
+	// content. In the text of the scalar alone and in the text of an alias,
+	// the line would read as content, or go-yaml would refuse it after a
+	// header with an indentation indicator. The text that an unmarshaler
+	// gets then leaves out the line.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"clip": {
+			src:  "v: |\n# d\n",
+			want: "|\n",
+		},
+		"strip": {
+			src:  "v: |-\n# d\n",
+			want: "|-\n",
+		},
+		"folded": {
+			src:  "v: >\n# d\n",
+			want: ">\n",
+		},
+		"empty line before the comment line": {
+			src:  "v: |\n\n# d\n",
+			want: "|\n",
+		},
+		"line of spaces before the comment line": {
+			src:  "v: |\n   \n# d\n",
+			want: "|\n",
+		},
+		"keep with an empty line": {
+			src:  "v: |+\n\n# d\n",
+			want: "|+\n\n",
+		},
+		"indentation indicator": {
+			src:  "v: |2\n# d\n",
+			want: "|2\n",
+		},
+		"comment line before another key": {
+			src:  "v: |\n# d\nw: 1\n",
+			want: "|\n",
+		},
+		"comment line at the end of the input": {
+			src:  "v: |\n# d",
+			want: "|\n",
+		},
+		"comment on the header line": {
+			src:  "v: | # c\n# d\n",
+			want: "| # c\n",
+		},
+		"comment line above the header": {
+			src:  "v:\n  # c\n  |\n# d\n",
+			want: "# c\n  |\n",
+		},
+		"anchor and tag": {
+			src:  "v: &a !!str |\n# d\n",
+			want: "!!str |\n",
+		},
+		"alias": {
+			src:  "a: &x |\n# d\nv: *x\n",
+			want: "|\n",
+		},
+		"alias in a mapping": {
+			src:  "a: &x |\n# d\nv:\n  k: *x\n  j: 2\n",
+			want: "k: |\nj: 2",
+		},
+		"alias in a sequence": {
+			src:  "a: &x |\n# d\nv:\n  - *x\n",
+			want: "- |\n",
+		},
+		"tagged alias with a line comment": {
+			src:  "a: &x |\n# d\nv:\n  k: !!str *x # c\n",
+			want: "k: !!str  | # c\n",
+		},
+		"tagged alias of a tagged scalar": {
+			src:  "a: &x !!str |\n# d\nv: !!str *x\n",
+			want: "!!str |\n",
+		},
+		"tagged alias of a tagged scalar in a mapping": {
+			src:  "a: &x !t |\n# d\nv:\n  k: !!str *x\n",
+			want: "k: !!str |\n",
+		},
+		"pair of a mapping keeps the comment line": {
+			src:  "v:\n  k: |\n  # d\n",
+			want: "k: |\n# d\n",
+		},
+		"alias of a mapping keeps the comment line": {
+			src:  "a: &x\n  k: |\n  # d\nv:\n  - *x\n",
+			want: "-\n  k: |\n  # d\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.EqualValues(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalReusedAnchorNameInAny(t *testing.T) {
 	t.Parallel()
 
