@@ -935,9 +935,11 @@
 // callback that an UnmarshalYAML method gets leaves its target as it is at
 // a null, unless the target is a pointer or an interface. A target that
 // takes a node of the document, such as an [ast.Node], can get the node of
-// the null instead. A scalar under a `!!null` tag is a tagged null whatever
-// its text, such as `!!null x`. The Defaults section describes the starting
-// value of each value that a decode creates.
+// the null instead. A target of a type with a [CustomUnmarshaler], or of a
+// pointer to one, gets the value that the function sets at each null that
+// the documentation of CustomUnmarshaler names. A scalar under a `!!null`
+// tag is a tagged null whatever its text, such as `!!null x`. The Defaults
+// section describes the starting value of each value that a decode creates.
 //
 // A field, an element, or a map entry of type [ast.Node], or of a pointer
 // to a node type of the go-yaml ast package, gets a node of the document.

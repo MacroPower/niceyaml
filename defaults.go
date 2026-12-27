@@ -94,8 +94,10 @@ func TypeDefaults[T any](fn func(*T)) TypeRule {
 // options of the call. A caller that holds its type as a runtime value,
 // such as a [reflect.Type], starts from [DefaultsInto]. A pointer to a nil
 // pointer also starts from the defaults, because DecodeInto allocates the
-// value that the nil pointer points to from them. A null or empty document
-// leaves that pointer nil, though, and Decode returns the defaults for it.
+// value that the nil pointer points to from them. An empty document leaves
+// that pointer nil, though, and so does a null document, unless a
+// [CustomUnmarshaler] function reads the null. For a document that leaves
+// the pointer nil, Decode returns the defaults.
 //
 // A panic in a function of TypeDefaults reaches the caller.
 func Defaults[T any](rules ...TypeRule) T {

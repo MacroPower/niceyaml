@@ -5343,10 +5343,15 @@ func TestCustomUnmarshaler(t *testing.T) {
 		assert.IsType(t, []any{}, got["deep"].value)
 	})
 
-	// The function for an interface type runs at the same nulls at the root
-	// of a decode as below it.
-	t.Run("interface at a null", func(t *testing.T) {
+	// The function runs at the same nulls at the root of a decode as below
+	// it.
+	t.Run("null", func(t *testing.T) {
 		t.Parallel()
+
+		type record struct{ S string }
+
+		// The function extends the value that it starts from.
+		start, called := record{S: "start"}, record{S: "start, rule"}
 
 		set := &ast.StringNode{Value: "rule"}
 		rules := niceyaml.OverrideTypeRules(
@@ -5360,6 +5365,12 @@ func TestCustomUnmarshaler(t *testing.T) {
 
 				return nil
 			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *record, _ func(any) error) error {
+				v.S += ", rule"
+
+				return nil
+			}),
+			niceyaml.TypeDefaults(func(v *record) { *v = start }),
 		)
 
 		tcs := map[string]struct {
@@ -5374,7 +5385,23 @@ func TestCustomUnmarshaler(t *testing.T) {
 			"tag over an alias":    {value: "!t *n", calls: true},
 			"value":                {value: "x", calls: true},
 
-			"alias of a null in a reference document": {value: "*n"},
+			"null tag":                       {value: "!!null ~", calls: true},
+			"null tag without value":         {value: "!!null", calls: true},
+			"null tag over text":             {value: "!!null x", calls: true},
+			"null tag over an alias":         {value: "!!null *n", calls: true},
+			"anchor over a null tag":         {value: "&a !!null ~", calls: true},
+			"null tag over an anchor":        {value: "!!null &a ~", calls: true},
+			"tag without value":              {value: "!t", calls: true},
+			"non-specific tag without value": {value: "!", calls: true},
+			"unknown core tag without value": {value: "!!foo", calls: true},
+			"seq tag without value":          {value: "!!seq", calls: true},
+			"map tag without value":          {value: "!!map", calls: true},
+			"str tag without value":          {value: "!!str", calls: true},
+			"anchor over a tag":              {value: "&a !t", calls: true},
+			"tag over an anchor":             {value: "!t &a", calls: true},
+
+			"alias of a null in a reference document":        {value: "*n"},
+			"alias of a tagged null in a reference document": {value: "*tn", calls: true},
 		}
 
 		for name, tc := range tcs {
@@ -5382,12 +5409,33 @@ func TestCustomUnmarshaler(t *testing.T) {
 				t.Parallel()
 
 				var (
-					want     any
-					wantNode ast.Node
+					want       any
+					wantNode   ast.Node
+					wantRecord = start
 				)
 
 				if tc.calls {
-					want, wantNode = "rule", set
+					want, wantNode, wantRecord = "rule", set, called
+				}
+
+				for place, got := range decodeNodeCopies[record](t, tc.value, rules) {
+					assert.Equal(t, wantRecord, got, place)
+				}
+
+				for place, got := range decodeNodeCopies[*record](t, tc.value, rules) {
+					if tc.calls {
+						assert.Equal(t, &called, got, place)
+					} else {
+						assert.Nil(t, got, place)
+					}
+				}
+
+				for place, got := range decodeNodeCopies[*any](t, tc.value, rules) {
+					if tc.calls {
+						assert.Equal(t, &want, got, place)
+					} else {
+						assert.Nil(t, got, place)
+					}
 				}
 
 				for place, got := range decodeNodeCopies[any](t, tc.value, rules) {
@@ -5421,6 +5469,18 @@ func TestCustomUnmarshaler(t *testing.T) {
 			node, err := doc.DecodeAt[ast.Node](t.Context(), path, rules)
 			require.NoError(t, err)
 			assert.Equal(t, set, node)
+
+			records, err := doc.Decode[map[string]*record](t.Context(), rules)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]*record{"n": &called, "b": &called}, records)
+
+			pointer, err := doc.DecodeAt[*record](t.Context(), path, rules)
+			require.NoError(t, err)
+			assert.Equal(t, &called, pointer)
+
+			value, err := doc.DecodeAt[record](t.Context(), path, rules)
+			require.NoError(t, err)
+			assert.Equal(t, called, value)
 		}
 
 		// The function runs at a null key of a map.
@@ -5443,6 +5503,28 @@ func TestCustomUnmarshaler(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, set, keyNode)
 
+		keyRecords, err := keyed.Decode[map[record]int](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, map[record]int{called: 1}, keyRecords)
+
+		keyRecord, err := keyed.DecodeAt[record](t.Context(), keyPath, rules)
+		require.NoError(t, err)
+		assert.Equal(t, called, keyRecord)
+
+		// A pointer key is nil at a null without an anchor or a tag.
+		keyPointers, err := keyed.Decode[map[*record]int](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, map[*record]int{nil: 1}, keyPointers)
+
+		keyPointer, err := keyed.DecodeAt[*record](t.Context(), keyPath, rules)
+		require.NoError(t, err)
+		assert.Nil(t, keyPointer)
+
+		anchoredKey, err := yamltest.FirstDocument(t, "&a ~: 1\n").
+			DecodeAt[*record](t.Context(), keyPath, rules)
+		require.NoError(t, err)
+		assert.Equal(t, &called, anchoredKey)
+
 		// An alias inside its own anchor reads as a null.
 		doc := yamltest.FirstDocument(t, "a: &a\n  k: *a\n")
 
@@ -5455,6 +5537,27 @@ func TestCustomUnmarshaler(t *testing.T) {
 
 		require.NoError(t, yamltest.FirstDocument(t, "~\n").DecodeInto(t.Context(), &held, rules))
 		assert.Nil(t, held)
+
+		// The function fills the value that a pointer holds in place, and a
+		// null that does not reach the function sets the pointer to nil.
+		target := &record{S: "held"}
+		pointer := target
+
+		require.NoError(t, yamltest.FirstDocument(t, "!!null ~\n").DecodeInto(t.Context(), &pointer, rules))
+		assert.Same(t, target, pointer)
+		assert.Equal(t, &record{S: "held, rule"}, target)
+
+		require.NoError(t, yamltest.FirstDocument(t, "~\n").DecodeInto(t.Context(), &pointer, rules))
+		assert.Nil(t, pointer)
+
+		// A tag that refuses a null fails the decode at the root too.
+		refused := yamltest.FirstDocument(t, "b: !!int\n")
+
+		_, err = refused.Decode[map[string]record](t.Context(), rules)
+		require.EqualError(t, err, "1:4: $.b: expected integer, got null")
+
+		_, err = refused.DecodeAt[record](t.Context(), paths.MustParse("$.b"), rules)
+		require.EqualError(t, err, "1:4: $.b: expected integer, got null")
 
 		// The decode function of another function reads the null of a value
 		// under an anchor as the decoder reads that value.
@@ -58662,8 +58765,7 @@ func TestDocument_Decode_NodePointerAtNull(t *testing.T) {
 		assert.Equal(t, "&x v", nodeString(got))
 	})
 
-	// A function of the type decodes it in place of the node, and a root at
-	// a "!!null" tag does not reach the function.
+	// A function of the type decodes it in place of the node.
 	t.Run("type rule", func(t *testing.T) {
 		t.Parallel()
 
@@ -58675,9 +58777,9 @@ func TestDocument_Decode_NodePointerAtNull(t *testing.T) {
 			},
 		))
 
-		root, err := yamltest.FirstDocument(t, "!!null ~\n").Decode[*ast.NullNode](t.Context(), rule)
-		require.NoError(t, err)
-		assert.Nil(t, root)
+		for place, got := range decodeNodeCopies[*ast.NullNode](t, "!!null ~", rule) {
+			assert.Equal(t, &ast.NullNode{Token: &token.Token{Value: "rule"}}, got, place)
+		}
 	})
 }
 

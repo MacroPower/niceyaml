@@ -820,21 +820,19 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 //		return nil
 //	})
 //
-// Below the root of a decode, the decoder calls fn at a null under an
-// anchor or a tag, and for a null key of type T in a map. It does not call
-// fn at any other null, or at an alias of an untagged null. A *T is nil
-// there, and the Decoding section of the package documentation describes
-// the value of a T. An alias of a null of the same document is the
-// exception. It takes the value that fn set at the anchor when the decode
-// read that anchor into a T before the alias.
+// The decoder calls fn at a null under an anchor or a tag, and for a null
+// key of type T in a map. A tag without a value, such as "!t", is such a
+// null. A tag that refuses a null, such as "!!int", fails the decode before
+// fn runs. The decoder does not call fn at any other null, or at an alias of
+// an untagged null. A *T is nil there, and the Decoding section of the
+// package documentation describes the value of a T. These rules hold at the
+// root of a decode and at each place below it.
 //
-// At the root of a decode, a null under a "!!null" tag does not reach fn,
-// and neither does a tag without a value, such as "!t" or "!!seq". A tag
-// that converts the null, such as "!!str", does reach fn, even without a
-// value. For a T that is an interface type, fn runs there at an untagged
-// null that has an anchor or is a key. It also runs at an alias of an
-// anchored null of the same document. For any other T, an untagged null
-// does not reach fn there.
+// An alias of an untagged null of the same document is the exception. At
+// the root of a decode, such as [Node.DecodeAt] at the path of the alias,
+// the decoder calls fn. Below the root, the alias takes the value that fn
+// set at the anchor when the decode read that anchor into a T before the
+// alias.
 //
 // The function gets the context of the decode and a decode function. The
 // decode function decodes the value with the type rules of the [Source],
@@ -1068,8 +1066,9 @@ func DecodeOptions(opts ...DecodeOption) DecodeOption {
 // [Source.DefaultsInto] filled under the same options returns what
 // [Node.Decode] returns. A caller whose type is a runtime value, such as a
 // [reflect.Type], fills v with Source.DefaultsInto. A v that points to a
-// nil pointer starts from the defaults too, except for a null or empty
-// document, which leaves that pointer nil.
+// nil pointer starts from the defaults too. An empty document leaves that
+// pointer nil, and so does a null document, unless a [CustomUnmarshaler]
+// function reads the null.
 //
 // Every error comes back bound to the source as a [SourceError]. An error
 // of the decoder matches [ErrDecode] and carries the `$` path of the value
@@ -3142,10 +3141,11 @@ func refusesNull(tag *ast.TagNode) bool {
 // defaults survive, but an untagged null clears a pointer or interface. A
 // v of the go-yaml type of the null or of its tag, such as [ast.NullNode] or
 // [ast.TagNode], gets a copy of the node. A pointer to such a type and an
-// [ast.Node] get the node itself. An interface whose type has a
-// [CustomUnmarshaler] is nil at an untagged null where
-// [Node.unmarshalsNull] reports false, and the decoder does not call the
-// function. The decoder takes extra after the options of cfg.
+// [ast.Node] get the node itself. For a v of a type that has a
+// [CustomUnmarshaler], or of a pointer to one, the decoder calls the
+// function at a tagged null, and at an untagged null where
+// [Node.unmarshalsNull] reports true. The decoder takes extra after the
+// options of cfg.
 func (n *Node) decodeUnbound(
 	ctx context.Context,
 	node ast.Node,
@@ -3176,28 +3176,35 @@ func (n *Node) decodeUnbound(
 	// the alias has no anchor, so that decode runs.
 	tagged := astnode.IsTaggedNull(value) && !n.holdsCollection(value) && !n.holdsUnbound(value)
 
-	custom := cfg.unmarshalers.Custom(typ)
-	copied := !custom && yamldecode.CopiesNode(typ, value)
-
 	base := unmarshaler.Base(typ)
-	nodeTarget := takesNode(base) && !custom && !cfg.unmarshalers.Custom(base)
+	custom := cfg.unmarshalers.Custom(base)
+	copied := !custom && yamldecode.CopiesNode(typ, value)
+	nodeTarget := !custom && takesNode(base)
+	holdsNil := kind == reflect.Pointer || kind == reflect.Interface
 
 	// A target that takes a node of the document can get the tag of a
 	// tagged null, or a node under the tag. So ReadsNull decides below
-	// whether such a root leaves the target as it is.
-	if !astnode.HasContent(node) || tagged && !nodeTarget ||
-		!copied && null && kind != reflect.Pointer && kind != reflect.Interface {
+	// whether such a root leaves the target as it is. A type with a
+	// [CustomUnmarshaler] reads every tagged null through its function.
+	if !astnode.HasContent(node) ||
+		!custom && (tagged && !nodeTarget || !copied && null && !holdsNil) {
 		return nil
 	}
 
-	// Below the root, a value at an untagged null without an anchor is nil,
-	// and the decoder does not call the function of its type. At the root,
-	// the decoder calls the function of an interface type at every null, so
-	// such a root does not reach the decoder.
-	if null && custom && kind == reflect.Interface && !n.unmarshalsNull() {
-		reflect.ValueOf(v).Elem().SetZero()
+	// Below the root, the decoder does not call the function of a type at
+	// an untagged null without an anchor. At the root, the decoder calls the
+	// function at every null, so such a root does not reach the decoder.
+	if null && custom {
+		if !n.unmarshalsNull(typ) {
+			if holdsNil {
+				reflect.ValueOf(v).Elem().SetZero()
+			}
 
-		return nil
+			return nil
+		}
+
+		// The function fills a value, as it does for any other node.
+		null = false
 	}
 
 	// The decoder reports every problem of the document. It accepts each
@@ -3261,7 +3268,9 @@ func (n *Node) decodeUnbound(
 	// A pointer root that the decoder reads as null keeps target at v, so
 	// the decoder can set the pointer to nil. Such a root holds an alias
 	// inside the anchor that it names, or an alias that leads to a null.
-	if kind == reflect.Pointer && dec.ReadsNull(ctx, typ, root) {
+	// The function of a type with a [CustomUnmarshaler] reads each null that
+	// gets here, so a pointer to such a type does not become nil.
+	if kind == reflect.Pointer && !custom && dec.ReadsNull(ctx, typ, root) {
 		null = true
 	}
 
@@ -3291,19 +3300,20 @@ func (n *Node) decodeUnbound(
 	return n.decodeErrors(err, node)
 }
 
-// unmarshalsNull reports whether a value below the root at the untagged
-// null of n gets the value that the unmarshaler of its type sets. The
-// decoder calls the unmarshaler at a null under an anchor and at a null
-// that is a key of a map. An alias of such an anchor takes the value that
-// the decoder kept for the anchor. For an alias of a reference document,
-// the decoder does not keep a value, so the alias reads the null as nil. An
-// alias inside its own anchor reads as nil too.
+// unmarshalsNull reports whether a value of type typ below the root, at the
+// untagged null of n, gets the value that the unmarshaler of its type sets.
+// The decoder calls the unmarshaler at a null under an anchor. It also
+// calls it at a null that is a key of a map, unless typ is a pointer, which
+// is nil there. An alias of such an anchor takes the value that the decoder
+// kept for the anchor. For an alias of a reference document, the decoder
+// does not keep a value, so the alias reads the null as a null. So does an
+// alias inside its own anchor.
 //
 // A [CustomUnmarshaler] function gets the text of a null only from a null
 // under an anchor or a tag, or from a map key. That text does not hold the
 // anchor, so unmarshalsNull reports true for it.
-func (n *Node) unmarshalsNull() bool {
-	if n.source.valueText || n.base.IsKey() {
+func (n *Node) unmarshalsNull(typ reflect.Type) bool {
+	if n.source.valueText || n.base.IsKey() && typ.Kind() != reflect.Pointer {
 		return true
 	}
 
