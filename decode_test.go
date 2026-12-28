@@ -5515,6 +5515,37 @@ func TestCustomUnmarshaler(t *testing.T) {
 			assert.Equal(t, &called, pointerOnly.B)
 		}
 
+		// So does an alias below a value whose function decodes it, as
+		// below a value whose method decodes it through a callback.
+		type (
+			fields struct{ N, B any }
+			outer  struct{ fields }
+		)
+
+		nested := niceyaml.CustomUnmarshaler(func(_ context.Context, v *outer, decode func(any) error) error {
+			return decode(&v.fields)
+		})
+
+		for _, input := range []string{
+			"x: {n: &n ~, b: *n}\n",
+			"x:\n  n: &n\n  b: *n\n",
+			"x: {n: &n ~, b: !t *n}\n",
+			"x: {n: &n ~, b: &b !t *n}\n",
+			"a: &n ~\nx: {n: *n, b: *n}\n",
+			"a: &m {n: &n ~, b: *n}\nx: *m\n",
+			"a: &m {n: &n ~, b: *n}\nx: {<<: *m}\n",
+		} {
+			doc := yamltest.FirstDocument(t, input)
+
+			below, err := doc.Decode[struct{ X outer }](t.Context(), rules, niceyaml.OverrideTypeRules(nested))
+			require.NoError(t, err, input)
+			assert.Equal(t, fields{N: "rule", B: "rule"}, below.X.fields, input)
+
+			callback, err := doc.Decode[struct{ X callbackPair }](t.Context(), rules)
+			require.NoError(t, err, input)
+			assert.Equal(t, callbackPair{N: "rule", B: "rule"}, callback.X, input)
+		}
+
 		// An alias inside a reference document follows the same rule.
 		base := yamltest.FirstDocument(t, "x: *base\n",
 			yamltest.References("base: &base {n: &n ~, b: *n}\n"))
@@ -44587,19 +44618,19 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"map tag without content in a flow mapping": {
 			input: "v: {a: &x !!map , b: *x}\n",
-			want:  "{a: &x null , b: null}\n",
+			want:  "{a: &x null , b: &x null}\n",
 		},
 		"set tag without content in a flow sequence": {
 			input: "v: [&x !!set , *x]\n",
-			want:  "[&x null , null]\n",
+			want:  "[&x null , &x null]\n",
 		},
 		"map tag without content as a key in a flow sequence": {
 			input: "v: [&x !!map , *x : d]\n",
-			want:  "[&x null , {null: d}]\n",
+			want:  "[&x null , {&x null: d}]\n",
 		},
 		"map tag without content as a key in a flow mapping": {
 			input: "v: {a: &x !!map , *x : d}\n",
-			want:  "{a: &x null , null: d}\n",
+			want:  "{a: &x null , &x null: d}\n",
 		},
 		"map and set tags without content in an anchored mapping": {
 			input: "m: &m {k: !!map , j: !!set }\nv: [*m]\n",
@@ -44611,7 +44642,7 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"custom tag without content in a flow sequence": {
 			input: "v: [&x !t , *x]\n",
-			want:  "[&x null , null]\n",
+			want:  "[&x null , &x null]\n",
 		},
 		"custom tag before an anchor without content": {
 			input: "m: &m [!t &y , 1]\nv: [*m]\n",
@@ -44619,15 +44650,15 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"map tag without content before a comment": {
 			input: "m: [&x !!map ]\nv: [*x, # c\n  1]\n",
-			want:  "[null, # c\n  1]\n",
+			want:  "[&x null, # c\n  1]\n",
 		},
 		"custom tag without content before a comment": {
 			input: "m: [&x !t ]\nv: [*x, # c\n  1]\n",
-			want:  "[null, # c\n  1]\n",
+			want:  "[&x null, # c\n  1]\n",
 		},
 		"map tag without content before its line comment": {
 			input: "m: [&x !!map # c\n  , 1]\nv: [*x, 2]\n",
-			want:  "[ # c\n    null, 2]\n",
+			want:  "[ # c\n    &x null, 2]\n",
 		},
 		"map tag before an anchor without content and a line comment": {
 			input: "m: &m [!!map &y # c\n  , 1]\nv: [*m]\n",
@@ -46060,7 +46091,7 @@ func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 		},
 		"comment before an alias": {
 			input: "v:\n  k: &x # c\n  b: *x\n",
-			want:  "k: &x null # c\nb: null",
+			want:  "k: &x null # c\nb: &x null",
 		},
 		"alias of a mapping that holds it": {
 			input: "m: &m\n  k: &x # c\n  b: 2\nv: *m\n",
@@ -47433,11 +47464,11 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"empty anchor": {
 			input: "x: &x\nv:\n  k: *x # d\n  j: e\n",
-			want:  "x: &x null\nv:\n  k: null # d\n  j: e\n",
+			want:  "x: &x null\nv:\n  k: &x null # d\n  j: e\n",
 		},
 		"empty anchor in a sequence": {
 			input: "x: &x\nv:\n  - *x # d\n  - f\n",
-			want:  "x: &x null\nv:\n  - null # d\n  - f\n",
+			want:  "x: &x null\nv:\n  - &x null # d\n  - f\n",
 		},
 		"plain scalar of a flow sequence": {
 			input: "m: [&x a]\nv:\n  k: *x # c\n  j: 1\n",
@@ -47525,7 +47556,7 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence with an empty anchor": {
 			input: "x: &x\nv: [? *x # d\n  : 1]\n",
-			want:  "x: &x null\nv: [{? null # d\n  : 1}]\n",
+			want:  "x: &x null\nv: [{? &x null # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence without a colon": {
 			input: "x: &x z\nv: [? *x # d\n  , 2]\n",
@@ -47537,7 +47568,7 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence without a colon with an empty anchor": {
 			input: "x: &x\nv: [? *x # d\n  ]\n",
-			want:  "x: &x null\nv: [{? null : null # d\n  }]\n",
+			want:  "x: &x null\nv: [{? &x null : null # d\n  }]\n",
 		},
 		"explicit key inside its own anchor in a sequence": {
 			input: "x: &x\n  - ? *x # d\n    : 1\n",
@@ -48666,7 +48697,7 @@ func TestDocument_Decode_TextOfEmptyTagBeforeEntry(t *testing.T) {
 		},
 		"alias before an entry": {
 			input: "x: &x !t\nv:\n  a: *x\n  b: 2\n",
-			want:  "a: null\nb: 2\n",
+			want:  "a: &x null\nb: 2\n",
 		},
 		"alias of a mapping before an entry": {
 			input: "x: &x\n  k: !!null\nv:\n  a: *x\n  b: 2\n",
@@ -59829,7 +59860,7 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"empty key after a custom tag with an alias of the key": {
 			input:   "v:\n  !t &x : |\n    x\n  c: *x\n",
-			want:    "null : |\n  x\nc:\n  null",
+			want:    "null : |\n  x\nc:\n  &x null",
 			decoded: true,
 		},
 		"empty key after a custom tag before an alias of a block scalar": {
@@ -60197,7 +60228,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		},
 		"alias of a local tag in a flow mapping": {
 			input: "v: {a: &x !t, b: *x}\n",
-			want:  "{a: &x null, b: null}\n",
+			want:  "{a: &x null, b: &x null}\n",
 		},
 		"alias of a local tag before an anchor in a flow sequence": {
 			input: "v: [!t &x, *x]\n",
@@ -60205,7 +60236,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		},
 		"block alias of a local tag in a flow sequence": {
 			input: "v:\n  a: [&x !t]\n  b: *x\n",
-			want:  "a: [&x null]\nb: null",
+			want:  "a: [&x null]\nb: &x null",
 		},
 		"local tag of a flow mapping value": {
 			input: "v: {a: !t}\n",
@@ -60765,6 +60796,15 @@ func checkMethodAtNull[T any](t *testing.T, value string, calls bool, start, cal
 			assert.Nil(t, got, "%T at %s", got, place)
 		}
 	}
+}
+
+// callbackPair decodes its fields through the callback of its unmarshaler.
+type callbackPair struct{ N, B any }
+
+func (p *callbackPair) UnmarshalYAML(unmarshal func(any) error) error {
+	type fields callbackPair
+
+	return unmarshal((*fields)(p))
 }
 
 func TestDocument_Decode_MethodAtNull(t *testing.T) {
@@ -63710,35 +63750,35 @@ func TestDocument_Decode_TextOfBareTagKeyBeforeColon(t *testing.T) {
 		},
 		"anchor before the tag with an alias in a value": {
 			input: "v:\n  &x !t : 1\n  c: *x\n",
-			want:  "? !t\n: 1\nc: null",
+			want:  "? !t\n: 1\nc: &x null",
 		},
 		"anchor before the tag with an alias before another pair": {
 			input: "v:\n  &x !t : 1\n  c: *x\n  d: 3\n",
-			want:  "? !t\n: 1\nc: null\nd: 3\n",
+			want:  "? !t\n: 1\nc: &x null\nd: 3\n",
 		},
 		"anchor before the tag with an alias and a line comment": {
 			input: "v:\n  &x !t : 1\n  c: *x # c\n  d: 3\n",
-			want:  "? !t\n: 1\nc: null # c\nd: 3\n",
+			want:  "? !t\n: 1\nc: &x null # c\nd: 3\n",
 		},
 		"anchor before the tag with an alias in a sequence entry": {
 			input: "v:\n  - &x !t : 1\n  - *x\n  - 2\n",
-			want:  "- ? !t\n  : 1\n- null\n- 2\n",
+			want:  "- ? !t\n  : 1\n- &x null\n- 2\n",
 		},
 		"anchor before the tag with an alias in a nested sequence": {
 			input: "v:\n  &x !t : 1\n  s:\n    - *x\n    - 2\n",
-			want:  "? !t\n: 1\ns:\n  - null\n  - 2\n",
+			want:  "? !t\n: 1\ns:\n  - &x null\n  - 2\n",
 		},
 		"anchor before the tag with an alias before a dedented pair": {
 			input: "v:\n  &x !t : 1\n  c:\n    d: *x\n  e: 3\n",
-			want:  "? !t\n: 1\nc:\n  d: null\ne: 3\n",
+			want:  "? !t\n: 1\nc:\n  d: &x null\ne: 3\n",
 		},
 		"anchor before the tag with an alias in a flow sequence": {
 			input: "v:\n  &x !t : 1\n  c: [*x, 2]\n",
-			want:  "? !t\n: 1\nc: [null, 2]\n",
+			want:  "? !t\n: 1\nc: [&x null, 2]\n",
 		},
 		"anchor before the tag with an alias in a key": {
 			input: "v:\n  &x !t : 1\n  c:\n    *x : 2\n",
-			want:  "? !t\n: 1\nc:\n  null: 2\n",
+			want:  "? !t\n: 1\nc:\n  &x null: 2\n",
 		},
 		"anchor before the tag with blanks around the colon": {
 			input: "v:\n  &x  !t  :  1\n  c: 3\n",
@@ -63794,7 +63834,7 @@ func TestDocument_Decode_TextOfBareTagKeyBeforeColon(t *testing.T) {
 		},
 		"anchor before a mapping tag with an alias before another pair": {
 			input: "v:\n  &x !!map : 1\n  c: *x\n  d: 3\n",
-			want:  "? !!map\n: 1\nc: null\nd: 3\n",
+			want:  "? !!map\n: 1\nc: &x null\nd: 3\n",
 		},
 		"mapping tag in an alias": {
 			input: "x: &x\n  !!map : 1\nv:\n  a: *x\n  c: 3\n",
@@ -63891,7 +63931,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"local tag before a null": {
 			input: "v:\n  a: &x\n  c: !u *x\n  d: 3\n",
-			want:  "a: &x null\nc: null\nd: 3\n",
+			want:  "a: &x null\nc: &x null\nd: 3\n",
 		},
 		"local tag before a bool": {
 			input: "v:\n  a: &x true\n  c: !u *x\n  d: 3\n",
@@ -63991,7 +64031,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"anchor of a custom tag key before its colon": {
 			input: "v:\n  &x !t : 1\n  c: !u *x\n  d: 3\n",
-			want:  "? !t\n: 1\nc: null\nd: 3\n",
+			want:  "? !t\n: 1\nc: &x null\nd: 3\n",
 		},
 		"string tag stays": {
 			input: "v:\n  a: &x 1\n  c: !!str *x\n  d: 3\n",

@@ -8321,8 +8321,8 @@ func blockScalarAfter(colon *token.Token) bool {
 //
 // Go-yaml refuses an anchor before a bare tag under a `?`, as in
 // "? &x !t\n: 1", so formatAnchorBody leaves out the anchor of such a key.
-// The text writes each alias of the anchor as "null", as formatAliasHead
-// describes, so no alias in the text names the anchor.
+// The text writes out each alias of the anchor, as formatAliasHead
+// describes, so no alias in the text needs the anchor.
 // bareTagKeyBeforeColon reports false for an anchored key when the
 // formatter writes an alias as its name, because that alias needs the
 // anchor. It also reports false when the formatter writes n as the text of
@@ -9471,6 +9471,7 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				}
 				f.existsComment = exists
 			}
+			formatted = f.anchorAliasedNull(formatted, n, node)
 			f.aliases--
 			delete(f.expanding, anchorName)
 			if f.flow > 0 {
@@ -9572,6 +9573,36 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 	return f.origin(n.Start) + f.formatNode(n.Value)
 }
 
+// anchorAliasedNull returns text, the text that n, an alias, writes for
+// node, the node of its anchor, with the name of the anchor before a null
+// that text writes without props, as in "&x null". A type that decodes
+// itself reads a null only under an anchor or a tag, and it reads the null
+// at the anchor. So without the name, a decode of the text does not call
+// the unmarshaler of the place of n. Every alias in the text is written
+// out, so the second anchor of that name does not change what an alias
+// reads. The name goes after the blanks and the comment lines before the
+// null.
+//
+// When node is another alias, text already holds the name of the last
+// anchor on the way. A scalar such as `""`, which text holds for a null
+// under a string tag, does not take the name, because every type reads it.
+// Neither does an implicit key before a block scalar, because go-yaml
+// refuses an anchor there, as anchoredKeyBeforeBlockScalar describes.
+func (f *Formatter) anchorAliasedNull(text string, n *ast.AliasNode, node ast.Node) string {
+	if _, ok := nodeUnderProps(node).(*ast.NullNode); !ok {
+		return text
+	}
+	if f.implicitKey > 0 && f.flow <= f.keyFlow && f.keyPair != nil && f.blockScalarValue(f.keyPair.Value) {
+		return text
+	}
+	lead := headLead(text)
+	null := text[len(lead):]
+	if null == "" || strings.ContainsAny(null[:1], "&!\"'") {
+		return text
+	}
+	return lead + "&" + n.Value.GetToken().Value + " " + null
+}
+
 // withoutAliasAnchor returns text, the text of n, for a caller that writes
 // the name of the anchor of n before it. When n is an alias, under any tags,
 // text can hold the name of the anchor that the alias reads. Go-yaml and the
@@ -9579,12 +9610,15 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 // when x anchors "!w &x [1]". So withoutAliasAnchor leaves that name out, as
 // in "&z !w [1]". It keeps the blanks and the comment lines before the name.
 //
-// The text of an alias holds that name only when a tag stands before the
-// anchor. The formatter then holds the tag as the node of the anchor. It
-// writes the anchor before the tag, as joinTagNode describes. A tag of the
-// alias that the text keeps stands before the name, as in "!!str &x null".
-// The node can also be another alias whose anchor holds its value that way,
-// as in "&y !u *x", so withoutAliasAnchor follows each alias on the way.
+// The text of an alias holds that name in two cases. In the first, the
+// alias leads to a null that the text writes without a tag. The name comes
+// from anchorAliasedNull, so "&z !t *x" gives "&z null". In the second, a
+// tag stands before the anchor. The formatter then holds the tag as the node
+// of the anchor. It writes the anchor before the tag, as joinTagNode
+// describes. A tag of the alias that the text keeps stands before the name,
+// as in "!!str &x null". The node can also be another alias whose anchor
+// holds its value in one of these ways, as in "&y !u *x", so
+// withoutAliasAnchor follows each alias on the way.
 func (f *Formatter) withoutAliasAnchor(text string, n ast.Node) string {
 	if f.anchorNodeMap == nil {
 		return text
@@ -9600,6 +9634,7 @@ func (f *Formatter) withoutAliasAnchor(text string, n ast.Node) string {
 		return text
 	}
 	seen := map[string]bool{}
+	var alias *ast.AliasNode
 	for {
 		switch nn := n.(type) {
 		case *ast.TagNode:
@@ -9610,7 +9645,16 @@ func (f *Formatter) withoutAliasAnchor(text string, n ast.Node) string {
 				return text
 			}
 			seen[key] = true
+			alias = nn
 			n = f.anchorNodeMap[key]
+		case *ast.NullNode:
+			if alias == nil {
+				return text
+			}
+			if name := "&" + alias.Value.GetToken().Value; strings.HasPrefix(text[i:], name) {
+				return cutProp(text, i, name)
+			}
+			return text
 		case *ast.AnchorNode:
 			if name := "&" + nn.Name.GetToken().Value; strings.HasPrefix(text[i:], name) {
 				return cutProp(text, i, name)

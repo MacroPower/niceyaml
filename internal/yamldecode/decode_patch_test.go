@@ -5836,6 +5836,114 @@ func TestUnmarshalerBytesAnchoredNullAfterItsText(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesAliasOfAnchoredNull(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets names the anchor before the null of
+	// an alias. A decode of the text then calls the unmarshaler of the
+	// place of the alias, as it does at the anchor. Go-yaml writes the null
+	// alone.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"mapping value": {
+			src:  "v:\n  k: &x ~\n  b: *x\n  c: 1\n",
+			want: "k: &x ~\nb: &x ~\nc: 1",
+		},
+		"mapping value on the next line": {
+			src:  "v:\n  k: &x ~\n  b:\n    # c\n    *x\n  c: 1\n",
+			want: "k: &x ~\nb:\n  # c\n  &x ~\nc: 1",
+		},
+		"mapping value with a line comment": {
+			src:  "v:\n  k: &x ~\n  b: *x # c\n  c: 1\n",
+			want: "k: &x ~\nb: &x ~ # c\nc: 1",
+		},
+		"anchor outside the value": {
+			src:  "a: &x null\nv:\n  - *x\n  - - *x\n",
+			want: "- &x null\n- - &x null",
+		},
+		"comment after the name of the anchor in a flow sequence": {
+			src:  "a: &x # c\n  ~\nv: [*x, 1]\n",
+			want: "[ # c\n    &x ~, 1]",
+		},
+		"flow mapping": {
+			src:  "v: {k: &x ~, b: *x}\n",
+			want: "{k: &x ~, b: &x ~}",
+		},
+		"block collection in a flow sequence": {
+			src:  "a: &m\n  k: &x ~\n  b: *x\nv: [*m]\n",
+			want: "[{k: &x ~, b: &x ~}]",
+		},
+		"implicit key": {
+			src:  "a: &x ~\nv:\n  *x : 1\n",
+			want: "&x ~: 1",
+		},
+		"explicit key": {
+			src:  "a: &x ~\nv:\n  ? *x\n  : 1\n",
+			want: "? &x ~\n: 1",
+		},
+		// Go-yaml refuses an anchor on such a key.
+		"implicit key before a block scalar": {
+			src:  "a: &x ~\nv:\n  *x : |\n    t\n",
+			want: "~: |\n  t",
+		},
+		"implicit key before an alias of a block scalar": {
+			src:  "a: &x ~\nl: &l |\n  t\nv:\n  *x : *l\n",
+			want: "~: |\n  t",
+		},
+		"alias under a local tag": {
+			src:  "a: &x ~\nv:\n  k: !t *x\n  b: 1\n",
+			want: "k: &x ~\nb: 1",
+		},
+		"alias under an anchor and a local tag": {
+			src:  "a: &x ~\nv:\n  k: &y !t *x\n  b: *y\n",
+			want: "k: &y  ~\nb: &x ~",
+		},
+		"alias under an anchor and a local tag in a flow mapping": {
+			src:  "a: &x ~\nv: {k: &y !t *x, b: *y}\n",
+			want: "{k: &y ~, b: &x ~}",
+		},
+		// The text names an anchor only when the null does not have a
+		// property.
+		"alias of a tagged null": {
+			src:  "a: &x !t ~\nv: [*x]\n",
+			want: "[!t ~]",
+		},
+		"alias under a string tag": {
+			src:  "a: &x ~\nv: [!!str *x]\n",
+			want: "[ !!str \"\"]",
+		},
+		// The decoder reads such an alias as a null without an anchor.
+		"alias inside its own anchor": {
+			src:  "v: &x {k: *x}\n",
+			want: "{k: null}",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(parseBody(t, tc.src), &got))
+			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+			var reread, upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &upstream))
+			assert.Equal(t, want.V, upstream)
+		})
+	}
+}
+
 func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
 	t.Parallel()
 
@@ -22950,7 +23058,7 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 		},
 		"anchor before the tag": {
 			src:  "&x !t : 1\nc: *x\n",
-			want: "? !t\n: 1\nc: null",
+			want: "? !t\n: 1\nc: &x null",
 		},
 		"mapping tag": {
 			src:  "!!map : 1\nc: 3\n",
@@ -22966,7 +23074,7 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 		},
 		"anchor before a mapping tag": {
 			src:  "&x !!map : 1\nc: *x\n",
-			want: "? !!map\n: 1\nc: null",
+			want: "? !!map\n: 1\nc: &x null",
 		},
 		"secondary tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\n!t : 1\nc: 3\n",
@@ -23030,7 +23138,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"local tag on an alias of an empty anchor": {
 			src:      "a: &x\nc: !u *x\n",
-			want:     "a: &x null\nc: null",
+			want:     "a: &x null\nc: &x null",
 			upstream: true,
 		},
 		"line comment of a local tag": {
@@ -23315,7 +23423,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"verbatim null tag over an empty local tag under a secondary tag directive": {
 			src:      directive + "a: &x !t\nc: !<tag:yaml.org,2002:null> *x\n",
-			want:     directive + "a: &x null\nc: null",
+			want:     directive + "a: &x null\nc: &x null",
 			upstream: true,
 		},
 		"binary tag over an empty anchor": {

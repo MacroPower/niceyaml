@@ -26,9 +26,13 @@
 // of the keys. The unmarshaler of a type reads an alias of an anchored null
 // as it reads the null at the anchor. The text that the decoder hands an
 // unmarshaler reads as the value of its node, with the comments of the
-// document. The text leaves out the comment lines below the header of a
-// block scalar without content when that scalar is the whole node of the
-// text or of an alias in it. A
+// document. When the text of an alias writes an anchored null without a tag,
+// it names the anchor before the null, as in "&x null". A decode of the text
+// then calls the unmarshaler there too. The text of an implicit null key
+// right before a block scalar, as in "*x : |", leaves out the name, because
+// go-yaml refuses an anchor there. The text leaves out the comment lines
+// below the header of a block scalar without content when that scalar is
+// the whole node of the text or of an alias in it. A
 // block scalar can end a reference document without a final line break. The
 // text of an alias in a collection then ends the last line of that scalar,
 // and the header takes strip chomping when the value does not hold the added
