@@ -1807,7 +1807,9 @@ func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 // "a: b\n: c". On its line, only a "-", a "?", or the ":" of an explicit key
 // can stand before it, as in "- : b", "? : b", and "? a\n: : b". The value
 // of an implicit key cannot be a mapping on the line of its ":", so
-// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does.
+// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does. The scanner puts
+// the content of a block scalar without text at the ":" below it, as in
+// "a: |\n: b", but that content does not stand on the line of the ":".
 func isEmptyBlockKey(ctx *context, tk *Token) bool {
 	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
 		return false
@@ -1816,7 +1818,7 @@ func isEmptyBlockKey(ctx *context, tk *Token) bool {
 	for prev != nil && prev.Type == token.CommentType {
 		prev = prev.Prev
 	}
-	return prev == nil || prev.Position.Line != tk.Line() ||
+	return prev == nil || prev.Position.Line != tk.Line() || emptyBlockScalarHeader(prev) != nil ||
 		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType || prev.Type == token.MappingValueType
 }
 

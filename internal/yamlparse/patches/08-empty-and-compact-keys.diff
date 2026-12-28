@@ -247,7 +247,7 @@
  	if mapNode == nil {
  		node, err := newMappingNode(ctx, &Token{Token: keyValueNode.GetToken()}, false)
  		if err != nil {
-@@ -1486,30 +1615,60 @@
+@@ -1486,30 +1615,62 @@
  
  // isBlockMapToken reports whether tk starts an entry of a mapping, as
  // isMapToken does. Outside a flow collection, the "?" of an explicit key
@@ -268,7 +268,9 @@
 +// "a: b\n: c". On its line, only a "-", a "?", or the ":" of an explicit key
 +// can stand before it, as in "- : b", "? : b", and "? a\n: : b". The value
 +// of an implicit key cannot be a mapping on the line of its ":", so
-+// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does.
++// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does. The scanner puts
++// the content of a block scalar without text at the ":" below it, as in
++// "a: |\n: b", but that content does not stand on the line of the ":".
 +func isEmptyBlockKey(ctx *context, tk *Token) bool {
 +	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
 +		return false
@@ -277,7 +279,7 @@
 +	for prev != nil && prev.Type == token.CommentType {
 +		prev = prev.Prev
 +	}
-+	return prev == nil || prev.Position.Line != tk.Line() ||
++	return prev == nil || prev.Position.Line != tk.Line() || emptyBlockScalarHeader(prev) != nil ||
 +		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType || prev.Type == token.MappingValueType
  }
  
@@ -1453,7 +1455,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1763,6 +2261,208 @@
+@@ -1763,6 +2261,231 @@
  	return ret, nil
  }
  
@@ -1520,10 +1522,33 @@
 +// endLine returns the line where tk ends. A plain or quoted scalar can
 +// span lines below its position. The origin of a token also holds the
 +// whitespace around it, such as the line break before a ":" or after a
-+// line of a block scalar. Those line breaks do not count.
++// line of a block scalar. Those line breaks do not count. The scanner puts
++// the content of a block scalar without text where the next token starts,
++// as in "? a\n: |\n: b". Such a scalar ends on the line of its header.
 +func endLine(tk *Token) int {
 +	tk = lastGroupToken(tk)
++	if header := emptyBlockScalarHeader(tk.RawToken()); header != nil {
++		return header.Position.Line
++	}
 +	return tk.Line() + lineBreaks(strings.TrimSpace(tk.RawToken().Origin))
++}
++
++// emptyBlockScalarHeader returns the header of the block scalar whose
++// content is tk, when that content holds no text, as in "|\n: b". It
++// returns nil for any other token. Comments can stand between the header
++// and the content.
++func emptyBlockScalarHeader(tk *token.Token) *token.Token {
++	if tk.Type != token.StringType || strings.Trim(tk.Origin, " \t\r\n") != "" {
++		return nil
++	}
++	header := tk.Prev
++	for header != nil && header.Type == token.CommentType {
++		header = header.Prev
++	}
++	if header == nil || header.Type != token.LiteralType && header.Type != token.FoldedType {
++		return nil
++	}
++	return header
 +}
 +
 +// lineBreaks counts the line breaks of s. A "\r\n" counts once, and a

@@ -17356,6 +17356,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "a: |\n  x\n: d\n",
 			want:  map[string]any{"a": "x\n", "null": "d"},
 		},
+		"empty key after an empty block scalar": {
+			input: "a: |\n: b\n",
+			want:  map[string]any{"a": "", "null": "b"},
+		},
+		"empty key after an empty block scalar that an explicit key holds as its value": {
+			input: "? a\n: |\n: b\n",
+			want:  map[string]any{"a": "", "null": "b"},
+		},
 		"empty key after a value that spans lines": {
 			input: "a: x\n  y\n: d\n",
 			want:  map[string]any{"a": "x y", "null": "d"},

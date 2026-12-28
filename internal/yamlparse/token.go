@@ -2407,10 +2407,33 @@ func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool
 // endLine returns the line where tk ends. A plain or quoted scalar can
 // span lines below its position. The origin of a token also holds the
 // whitespace around it, such as the line break before a ":" or after a
-// line of a block scalar. Those line breaks do not count.
+// line of a block scalar. Those line breaks do not count. The scanner puts
+// the content of a block scalar without text where the next token starts,
+// as in "? a\n: |\n: b". Such a scalar ends on the line of its header.
 func endLine(tk *Token) int {
 	tk = lastGroupToken(tk)
+	if header := emptyBlockScalarHeader(tk.RawToken()); header != nil {
+		return header.Position.Line
+	}
 	return tk.Line() + lineBreaks(strings.TrimSpace(tk.RawToken().Origin))
+}
+
+// emptyBlockScalarHeader returns the header of the block scalar whose
+// content is tk, when that content holds no text, as in "|\n: b". It
+// returns nil for any other token. Comments can stand between the header
+// and the content.
+func emptyBlockScalarHeader(tk *token.Token) *token.Token {
+	if tk.Type != token.StringType || strings.Trim(tk.Origin, " \t\r\n") != "" {
+		return nil
+	}
+	header := tk.Prev
+	for header != nil && header.Type == token.CommentType {
+		header = header.Prev
+	}
+	if header == nil || header.Type != token.LiteralType && header.Type != token.FoldedType {
+		return nil
+	}
+	return header
 }
 
 // lineBreaks counts the line breaks of s. A "\r\n" counts once, and a
