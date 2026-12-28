@@ -4044,6 +4044,115 @@ func TestMarshal_inlineRepeatedKey(t *testing.T) {
 	require.ErrorContains(t, err, `inline fields put two different entries for the key "w" into one mapping`)
 }
 
+// TestMarshal_anchorInsideItsName checks anchors that hold an anchor of
+// their own name. An alias after both reads the inner anchor in a decode,
+// and the encoder writes and refuses the alias by the same rule.
+func TestMarshal_anchorInsideItsName(t *testing.T) {
+	t.Parallel()
+
+	t.Run("pointers", func(t *testing.T) {
+		t.Parallel()
+
+		type inner struct {
+			Q int `yaml:"q,anchor=x"`
+		}
+
+		type inline struct {
+			V *inner `yaml:",inline"`
+		}
+
+		type outer struct {
+			C *inner `yaml:"c,anchor=y"`
+			W int    `yaml:"w"`
+		}
+
+		type root struct {
+			A *inner `yaml:"a,anchor=x"`
+			B inline `yaml:"b"`
+			C *inner `yaml:"c"`
+			D *outer `yaml:"d,anchor=y"`
+			E *outer `yaml:"e"`
+			F *inner `yaml:"f"`
+		}
+
+		shared, nested := &inner{Q: 1}, &outer{C: &inner{Q: 2}, W: 3}
+		value := root{A: shared, B: inline{V: shared}, C: shared, D: nested, E: nested, F: nested.C}
+
+		got, err := encoder.Marshal(t.Context(), value)
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF(
+			"a: &x",
+			"  q: &x 1",
+			"b:",
+			"  q: 1",
+			"c:",
+			"  q: 1",
+			"d: &y",
+			"  c: &y",
+			"    q: &x 2",
+			"  w: 3",
+			"e:",
+			"  c: *y",
+			"  w: 3",
+			"f: *y",
+		), string(got))
+
+		decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, value, decoded)
+	})
+
+	t.Run("marshaler's YAML", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			input string
+			want  any
+			// The errors of the encode and of the decode, or empty.
+			err, decodeErr string
+		}{
+			"merge of a mapping in a mapping": {
+				input: "a: &x {k: 1, b: &x {k: 2}}\nc: {<<: *x}\n",
+				want: map[string]any{
+					"a": map[string]any{"k": uint64(1), "b": map[string]any{"k": uint64(2)}},
+					"c": map[string]any{"k": uint64(2)},
+				},
+			},
+			"merge of a scalar in a mapping": {
+				input:     "a: &x {k: 1, b: &x 1}\nc: {<<: *x}\n",
+				err:       "value does not encode: merge key reads a scalar, not a mapping",
+				decodeErr: "expected mapping, got integer",
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := encoder.Marshal(t.Context(), rawYAML(tc.input))
+				if tc.err != "" {
+					require.ErrorIs(t, err, encoder.ErrEncode)
+					require.EqualError(t, err, tc.err)
+				} else {
+					require.NoError(t, err)
+					assert.Equal(t, tc.input, string(got))
+				}
+
+				decoded, err := yamltest.FirstDocument(t, tc.input).Decode[any](t.Context())
+				if tc.decodeErr != "" {
+					require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+					require.ErrorContains(t, err, tc.decodeErr)
+
+					return
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, decoded)
+			})
+		}
+	})
+}
+
 func TestMarshal_inlineNamedAnchor(t *testing.T) {
 	t.Parallel()
 
@@ -4126,8 +4235,7 @@ func TestMarshal_inlineNamedAnchor(t *testing.T) {
 		"  w: 1",
 		"  child: &x",
 		"    w: 2",
-		"i:",
-		"  w: 2",
+		"i: *x",
 	), string(got))
 
 	// The inline map of a pointer field also reads the key of S.

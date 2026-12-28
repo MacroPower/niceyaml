@@ -142,7 +142,7 @@ func TestKeys_Key(t *testing.T) {
 			input: "x: &b {y: &b 1, *b : 2}\n", want: []string{"x", "y", "1"},
 		},
 		"alias after an anchor that holds an anchor of its name": {
-			input: "a: &x {a: &x 1}\nb: {*x : 1}\n", want: []string{"a", "a", "b", "map[a:1]"},
+			input: "a: &x {a: &x 1}\nb: {*x : 1}\n", want: []string{"a", "a", "b", "1"},
 		},
 		"alias of an earlier anchor of its name": {
 			input: "a: &x 1\nb: {*x : 1}\nc: &x 2\n", want: []string{"a", "b", "1", "c"},
@@ -156,8 +156,8 @@ func TestKeys_Key(t *testing.T) {
 			want:  []string{"a", "c", "m", "[1 2]", "q"},
 		},
 		"alias after a merge of an anchor that holds an anchor of its name": {
-			input: "k3: &c {1.0: &c 1}\nm2:\n  <<: *c\n? *c\n: v\nq: w\n",
-			want:  []string{"k3", "1", "m2", "map[1:1]", "q"},
+			input: "k3: &c {1.0: &c {p: 2}}\nm2:\n  <<: *c\n? *c\n: v\nq: w\n",
+			want:  []string{"k3", "1", "p", "m2", "map[p:2]", "q"},
 		},
 		"alias without an anchor": {input: "*k : 1\n", want: []string{"!"}},
 		"alias of a reference document": {
@@ -457,6 +457,19 @@ func TestKeys_ValueOf(t *testing.T) {
 			node: "[&a 1, *a]",
 			want: []any{uint64(1), uint64(1)},
 		},
+		"alias after an anchor that holds an anchor of its name": {
+			node: "[&a [1, &a 2], *a]",
+			want: []any{[]any{uint64(1), uint64(2)}, uint64(2)},
+		},
+		"alias after an anchor that holds an anchor of its name, with a reference document": {
+			node: "[&a [1, &a 2], *a]", ref: "s: &r 0x10\n",
+			want: []any{[]any{uint64(1), uint64(2)}, uint64(2)},
+		},
+		"alias inside its anchor": {
+			node: "[&a [1, *a]]",
+			want: []any{[]any{uint64(1), nil}},
+		},
+		"alias without an anchor": {node: "[*a]", err: true},
 		"tagged alias of an anchor inside": {
 			node: "[&a 1, !!null *a]",
 			want: []any{uint64(1), nil},

@@ -217,10 +217,6 @@ func (r *Keys) ValueOf(node ast.Node) (any, error) {
 // in "!!str &k 5", the alias reads the tag right above the anchor, as
 // [yamldecode.ResolveAlias] binds it.
 func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
-	if r.refs == nil {
-		return newDecoder()
-	}
-
 	own := map[string]bool{}
 
 	for _, name := range anchorNames(node) {
@@ -261,7 +257,7 @@ func (r *Keys) outside(node ast.Node) *yamldecode.Decoder {
 			return value, true
 		}
 
-		if name, ok := astnode.Name(alias.Value); ok && own[name] {
+		if name, ok := astnode.Name(alias.Value); r.refs == nil || ok && own[name] {
 			return nil, false
 		}
 

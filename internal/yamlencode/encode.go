@@ -55,9 +55,12 @@ type Encoder struct {
 
 	// The pointer that encodes as an alias of each anchor name. The map does
 	// not hold a name whose alias reads another value than the last pointer
-	// that anchorRefToName gives the name, except where
-	// [inlineAnchor.keepsAlias] keeps the name. It holds the zero anchorRef
-	// for a name that the mapping of a struct might take.
+	// that anchorRefToName gives the name, except in two cases.
+	// [inlineAnchor.keepsAlias] keeps some names. When an anchor lies in the
+	// value of another anchor of the same name, the map can hold the pointer
+	// of the inner anchor, although anchorRefToName gives the name to the
+	// pointer of the outer anchor last. The map holds the zero anchorRef for
+	// a name that the mapping of a struct might take.
 	anchorNameToRef map[string]anchorRef
 	// Reports whether the encoder ignores the anchor options of the fields.
 	noAnchors bool
@@ -1298,16 +1301,48 @@ func (e *Encoder) newAnchor(anchorName string, value ast.Node, fieldValue reflec
 	return anchorNode, anchorName, nil
 }
 
+// encodeAnchor puts an anchor on value, the node of fieldValue. An alias after
+// the value reads the last anchor of its name in the text, which can be one
+// inside the value. So the encoder writes a later use of the pointer
+// fieldValue in full when value holds an anchor of the same name.
 func (e *Encoder) encodeAnchor(anchorName string, value ast.Node, fieldValue reflect.Value, column int) (*ast.AnchorNode, error) {
 	anchorNode, anchorName, err := e.newAnchor(anchorName, value, fieldValue, column)
 	if err != nil {
 		return nil, err
 	}
-	delete(e.anchorNameToRef, anchorName)
-	if fieldValue.Kind() == reflect.Ptr {
-		e.setAnchor(newAnchorRef(fieldValue), anchorName)
-	}
+	e.takeAnchorName(anchorName, value, fieldValue)
 	return anchorNode, nil
+}
+
+// takeAnchorName records that an anchor of the name sits on node, the node of
+// v. A later use of a pointer v then encodes as an alias of the anchor. It
+// reports false when node holds an anchor of the same name. An alias after
+// node reads that inner anchor, so the name keeps the pointer of the inner
+// anchor, and a later use of v encodes in full.
+func (e *Encoder) takeAnchorName(name string, node ast.Node, v reflect.Value) bool {
+	innerRef, isAliased := e.anchorNameToRef[name]
+	delete(e.anchorNameToRef, name)
+	if v.Kind() == reflect.Ptr {
+		e.setAnchor(newAnchorRef(v), name)
+	}
+	if !holdsAnchor(node, name) {
+		return true
+	}
+	delete(e.anchorNameToRef, name)
+	if isAliased {
+		e.anchorNameToRef[name] = innerRef
+	}
+	return false
+}
+
+// holdsAnchor reports whether an anchor of the name lies in node.
+func holdsAnchor(node ast.Node, name string) bool {
+	for _, anchor := range ast.Filter(ast.AnchorType, node) {
+		if anchor.(*ast.AnchorNode).Name.String() == name {
+			return true
+		}
+	}
+	return false
 }
 
 // autoInlineAnchorName is the name of the anchor that the anchor option of an
@@ -1386,8 +1421,8 @@ func holdsInlineAlias(t reflect.Type, seen map[reflect.Type]struct{}) bool {
 // forgetInlineAnchorNames forgets each pointer whose anchor has the name of
 // an anchor that an inline field of value puts on the mapping of the struct.
 // A decode reads an alias of that name inside the mapping as null, and it
-// reads one after the mapping as the mapping. So the encoder writes a later
-// use of such a pointer in full. An inline alias field still writes a
+// does not read the earlier anchor after the mapping. So the encoder writes a
+// later use of such a pointer in full. An inline alias field still writes a
 // pointer whose anchor has the name of an unnamed anchor as an alias.
 //
 // It also clears the unnamed anchor of an inline field whose pointer an
@@ -1409,7 +1444,7 @@ func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFi
 			continue
 		}
 		if sf.AnchorName != "" {
-			e.forgetAnchorName(sf.AnchorName)
+			e.forgetAnchorName(sf.AnchorName, anchorRef{})
 			continue
 		}
 		if _, exists := e.anchoredPointer(fieldValue); exists {
@@ -1426,37 +1461,36 @@ func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFi
 	}
 }
 
-// forgetAnchorName forgets each pointer whose anchor has the name.
-func (e *Encoder) forgetAnchorName(name string) {
+// forgetAnchorName forgets each pointer whose anchor has the name, except
+// for the pointer keep. The zero anchorRef keeps none.
+func (e *Encoder) forgetAnchorName(name string, keep anchorRef) {
 	for ref, anchorName := range e.anchorRefToName {
-		if anchorName == name {
+		if anchorName == name && ref != keep {
 			delete(e.anchorRefToName, ref)
 		}
 	}
 }
 
-// encodeInlineAnchor puts anchor on node, the mapping of the struct. A
-// niceyaml decode reads an alias after the mapping as the whole mapping. A
-// parser that binds an alias to the anchor written last before it reads an
-// anchor of the same name inside the mapping instead. So the encoder writes
-// a later use of a pointer that such an inner anchor holds in full. It
-// writes a later use of the pointer of the field as an alias only when the
-// mapping holds every entry of the field, no other entry, and no anchor of
-// that name.
+// encodeInlineAnchor puts anchor on node, the mapping of the struct. An alias
+// after the mapping reads an anchor of the same name inside the mapping, or
+// the whole mapping when the mapping does not hold one. The encoder writes a
+// later use of the pointer of the field as an alias only when the mapping
+// holds every entry of the field, no other entry, and no anchor of that name.
+// It forgets the pointers of the other anchors of the name, because an alias
+// does not read them. A later field can then anchor such a pointer again.
 func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode, column int) (*ast.AnchorNode, error) {
 	node.AddColumn(e.indentNum)
 	anchorNode, anchorName, err := e.newAnchor(anchor.name, node, anchor.value, column)
 	if err != nil {
 		return nil, err
 	}
-	e.forgetAnchorName(anchorName)
-	if anchor.value.Kind() != reflect.Ptr || !anchor.holdsOnlyField(node) {
+	if holdsAnchor(node, anchorName) {
+		e.forgetAnchorName(anchorName, e.anchorNameToRef[anchorName])
 		return anchorNode, nil
 	}
-	for _, inner := range ast.Filter(ast.AnchorType, node) {
-		if inner.(*ast.AnchorNode).Name.String() == anchorName {
-			return anchorNode, nil
-		}
+	e.forgetAnchorName(anchorName, anchorRef{})
+	if anchor.value.Kind() != reflect.Ptr || !anchor.holdsOnlyField(node) {
+		return anchorNode, nil
 	}
 	e.setAnchor(newAnchorRef(anchor.value), anchorName)
 	return anchorNode, nil
@@ -2185,13 +2219,10 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				anchorName = snode.Value
 			}
 		}
-		delete(e.anchorNameToRef, anchorName)
-		if autoAnchor.value.Kind() == reflect.Ptr {
-			e.setAnchor(newAnchorRef(autoAnchor.value), anchorName)
-			if !autoAnchor.holdsOnlyField(node) && !autoAnchor.keepsAlias(node) {
-				// an alias might read another value than the field.
-				delete(e.anchorNameToRef, anchorName)
-			}
+		if e.takeAnchorName(anchorName, node, autoAnchor.value) &&
+			!autoAnchor.holdsOnlyField(node) && !autoAnchor.keepsAlias(node) {
+			// an alias might read another value than the field.
+			delete(e.anchorNameToRef, anchorName)
 		}
 		return anchorNode, nil
 	}

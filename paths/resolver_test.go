@@ -134,7 +134,7 @@ func TestResolver_Node(t *testing.T) {
 				"v: *x",
 			),
 			path: "$.v.w",
-			want: "1",
+			want: "2",
 		},
 		"last anchor of its name for a merge after a merge of a sequence": {
 			input: stringtest.LinesLF(
@@ -286,10 +286,10 @@ func TestResolver_Node(t *testing.T) {
 			path: "$.m.p",
 			want: "one",
 		},
-		"merge alias to an anchor on an element over one of its name inside that element": {
+		"merge alias to an anchor inside an element over one of its name on that element": {
 			input: "m: {<<: [&y {p: one, a: &y {p: two}}, *y]}\nv: {<<: *y}\n",
 			path:  "$.v.p",
-			want:  "one",
+			want:  "two",
 		},
 		"value alias in a merge source before an anchor on a later element": {
 			input: stringtest.LinesLF(
@@ -4762,22 +4762,38 @@ func TestResolver_RedefinedAnchor(t *testing.T) {
 	t.Run("anchor of the same name inside the content", func(t *testing.T) {
 		t.Parallel()
 
-		// The decoder records an anchor again when it has read the
-		// content, so an alias after it refers to the outer anchor.
+		// The inner anchor comes after the outer one in the text, so an
+		// alias after both refers to it. Go-yaml records an anchor again
+		// when it has read the content, so it reads the outer anchor.
 		tcs := map[string]struct {
-			input string
-			key   string
-			want  string
+			decoded any
+			input   string
+			key     string
+			want    string
 		}{
 			"mapping": {
-				input: "a: &y {b: &y 3}\nk: *y\n",
-				key:   "k",
-				want:  "{b: &y 3}",
+				input:   "a: &y {b: &y 3}\nk: *y\n",
+				key:     "k",
+				want:    "3",
+				decoded: uint64(3),
 			},
 			"sequence": {
-				input: "a: &y [1, &y 2]\nk: *y\n",
-				key:   "k",
-				want:  "[1, &y 2]",
+				input:   "a: &y [1, &y 2]\nk: *y\n",
+				key:     "k",
+				want:    "2",
+				decoded: uint64(2),
+			},
+			"two levels": {
+				input:   "a: &y {b: &y {c: &y 3}}\nk: *y\n",
+				key:     "k",
+				want:    "3",
+				decoded: uint64(3),
+			},
+			"anchor on a merge value": {
+				input:   "a: {<<: &y {b: &y 3}}\nk: *y\n",
+				key:     "k",
+				want:    "3",
+				decoded: uint64(3),
 			},
 			"merge of an aliased mapping": {
 				input: stringtest.LinesLF(
@@ -4785,8 +4801,9 @@ func TestResolver_RedefinedAnchor(t *testing.T) {
 					"m: {<<: *b}",
 					"v: *x",
 				),
-				key:  "v",
-				want: "{j: &x 1}",
+				key:     "v",
+				want:    "1",
+				decoded: uint64(1),
 			},
 		}
 
@@ -4800,13 +4817,9 @@ func TestResolver_RedefinedAnchor(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tc.want, node.String())
 
-				var decoded map[string]any
-
-				require.NoError(t, yaml.Unmarshal([]byte(tc.input), &decoded))
-
 				got, err := yamltest.At(t, dd, paths.Doc().Child(tc.key)).Decode[any](t.Context())
 				require.NoError(t, err)
-				assert.Equal(t, decoded[tc.key], got)
+				assert.Equal(t, tc.decoded, got)
 			})
 		}
 	})
@@ -4855,12 +4868,12 @@ func TestResolver_GoYAMLAliasBinding(t *testing.T) {
 			want:   uint64(2),
 			wantUp: uint64(1),
 		},
-		// Go-yaml reads the inner anchor again at the merge key.
-		"alias after a merge of an anchor that holds one of its name": {
-			input:  stringtest.LinesLF("a: &x {w: 1, c: &x 2}", "e: {<<: *x}", "b: *x"),
+		// Go-yaml records the outer anchor again after its content.
+		"alias after an anchor that holds one of its name": {
+			input:  stringtest.LinesLF("a: &x {w: 1, c: &x 2}", "b: *x"),
 			key:    "b",
-			want:   map[string]any{"w": uint64(1), "c": uint64(2)},
-			wantUp: uint64(2),
+			want:   uint64(2),
+			wantUp: map[string]any{"w": uint64(1), "c": uint64(2)},
 		},
 		// Go-yaml reads null, even after the inner anchor of the name.
 		"alias inside the content of an anchor of its name": {

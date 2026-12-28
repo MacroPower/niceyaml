@@ -1037,9 +1037,9 @@
 // A decode binds each alias to an anchor by the rule of
 // [go.jacobcolvin.com/niceyaml/paths.Resolver], which the paths package
 // describes. An alias reads the last anchor of its name before it, inside
-// the decoded node or outside it. An anchor counts again where its value
-// ends, so an alias after it reads it rather than an anchor of its name
-// inside its value. An anchor on the value of a `<<` merge key counts as
+// the decoded node or outside it. An anchor inside the value of another
+// anchor of its name comes after that anchor, so an alias after both reads
+// the inner one. An anchor on the value of a `<<` merge key counts as
 // any other anchor does. A merge of an alias does not define the anchors
 // inside the merged mapping again. Each alias keeps the anchor that the
 // rule binds it to, wherever a decode reads it. When the document does not

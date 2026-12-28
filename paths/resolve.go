@@ -240,23 +240,25 @@ func newResolver(doc *ast.DocumentNode) *resolver {
 // bindAliases returns the [*aliasBinding] of doc.
 //
 // It binds each alias to the last anchor of its name before it in doc. An
-// anchor counts from where it starts and again where its content ends. For
-// the aliases after it, the anchor thus wins over an anchor of the same
-// name inside its content. An anchor on the value of a `<<` merge key, or
-// on an element of a sequence there, counts as any other anchor does. The
-// anchors inside a mapping that a merge brings in through an alias do not
-// count again at the merge key.
+// anchor counts from where it starts. For the aliases after it, an anchor
+// of the same name inside its content thus wins over it, as YAML reads
+// them. An anchor on the value of a `<<` merge key, or on an element of a
+// sequence there, counts as any other anchor does. The anchors inside a
+// mapping that a merge brings in through an alias do not count again at
+// the merge key.
 //
-// The decoder of goccy/go-yaml binds some aliases of reused anchor names
-// otherwise. Into an interface, it binds an alias after an anchor on a
-// merge value to the last other anchor of its name, even one after the
-// alias. It looks up each alias of a merged mapping again at the merge
-// key. It reads the anchors inside a merged mapping again there. So a
-// later alias reads such an anchor rather than the last one of its name.
-// In a sequence under a merge key, it looks up the alias of each element
-// before it reads the anchors inside the mappings of that sequence. It
-// reads an alias inside the content of an anchor of its name as null, even
-// after an inner anchor of that name.
+// The decoder of goccy/go-yaml binds some aliases of reused anchor
+// names otherwise. It binds an alias after an anchor to that anchor
+// rather than to one of the same name inside its content. Into an
+// interface, it binds an alias after an anchor on a merge value to the
+// last other anchor of its name, even one after the alias. It looks up
+// each alias of a merged mapping again at the merge key. It reads the
+// anchors inside a merged mapping again there. So a later alias reads
+// such an anchor rather than the last one of its name. In a sequence
+// under a merge key, it looks up the alias of each element before it
+// reads the anchors inside the mappings of that sequence. It reads an
+// alias inside the content of an anchor of its name as null, even after
+// an inner anchor of that name.
 //
 // After it binds every alias, bindAliases counts the nodes of doc,
 // comments included, and records the tag right above each anchor that
@@ -301,10 +303,9 @@ func bindAliases(doc *ast.DocumentNode) *aliasBinding {
 // in order. The anchors map holds the last anchor of each name that the
 // walk has visited so far, and the targets map holds the anchor each
 // visited alias refers to. Walk visits an anchor before its content, so an
-// alias inside that content refers to the anchor around it. The binder
-// records the anchor again after it walks the content. An alias after the
-// content thus refers to that anchor rather than to one of the same name
-// inside it.
+// alias inside that content refers to the anchor around it. An alias after
+// an anchor of the same name inside that content refers to the inner
+// anchor, also where the alias comes after the content.
 //
 // The inside set holds the anchors whose content the walk is inside. The
 // enclosed set holds each alias that the binder bound to an anchor in the
@@ -417,16 +418,15 @@ func (b *aliasBinder) bind(alias *ast.AliasNode) (*ast.AnchorNode, bool) {
 }
 
 // anchor records anchor under its name and calls walk, which walks the
-// content of anchor. An anchor counts again where its content ends, so the
-// method then records anchor over any anchor of the same name inside it.
-// It does not record an anchor without a name.
+// content of anchor. An anchor of the same name inside the content takes
+// the place of anchor for every alias after it. The method does not record
+// an anchor without a name.
 //
 // The inside set holds anchor during the walk. The method then removes
 // anchor, unless the set held it before.
 func (b *aliasBinder) anchor(anchor *ast.AnchorNode, walk func()) {
 	if name := astnode.Token(anchor.Name); name != nil {
 		b.anchors[name.Value] = anchor
-		defer func() { b.anchors[name.Value] = anchor }()
 	}
 
 	if !b.inside[anchor] {

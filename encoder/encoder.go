@@ -957,11 +957,13 @@ func newDocEncoder(c config) *docEncoder {
 //
 // Encode also writes a pointer in full, without the anchors of its fields,
 // when the alias reads another value. The alias does so inside and after a
-// later anchor of the same name. It does so too when the anchor of a field
-// tagged `yaml:",inline,anchor"` sits on a mapping that holds other entries
-// than those of the field. In a field tagged `yaml:",inline"`, the pointer
-// in full leaves out each key that another field of the struct has, also
-// when Encode omits that field.
+// later anchor of the same name. It does so too when the value of the
+// anchor holds an anchor of the same name, because an alias reads the last
+// anchor of its name before it. It also reads another value when the anchor
+// of a field tagged `yaml:",inline,anchor"` sits on a mapping that holds
+// other entries than those of the field. In a field tagged
+// `yaml:",inline"`, the pointer in full leaves out each key that another
+// field of the struct has, also when Encode omits that field.
 //
 // Two fields of a struct tagged `yaml:",inline"` can hold the same key. When
 // both hold the same value, Encode writes the entry once, and a decode reads
@@ -1028,11 +1030,12 @@ func newDocEncoder(c config) *docEncoder {
 //   - A field tagged `yaml:",inline,anchor"` points to a struct whose type,
 //     or a type nested in it, has a field tagged `yaml:",inline,alias"`. A
 //     later use of the pointer still encodes as an alias when the mapping of
-//     the anchor holds every entry of the field and a merge key. The merge
-//     key counts also when another field wrote it. The alias also reads the
-//     entries of the other fields, so a decode can set a
-//     `yaml:",inline,alias"` field that was nil, or read the key of another
-//     field in place of the same key of the merge.
+//     the anchor holds every entry of the field and a merge key, and does
+//     not hold an anchor of the same name. The merge key counts also when
+//     another field wrote it. The alias also reads the entries of the other
+//     fields, so a decode can set a `yaml:",inline,alias"` field that was
+//     nil, or read the key of another field in place of the same key of the
+//     merge.
 //   - A field tagged `yaml:",inline"` holds an anchored pointer to a struct
 //     with a zero `yaml:",inline,alias"` field. The pointer still encodes as
 //     a merge of the alias when its text in full reads another value, or when
@@ -1060,10 +1063,12 @@ func newDocEncoder(c config) *docEncoder {
 // pointer in that field encodes as an alias only when the mapping holds the
 // entries of the field, no others, and no anchor x inside it. A pointer
 // that an earlier anchor x holds encodes in full in the mapping and after
-// it. A pointer that an anchor x inside the mapping holds encodes in full
-// after the mapping. A mapping holds one anchor, so Encode fails when a
-// second one must sit on that mapping. An example is a struct with another
-// inline field that names the anchor y, or a struct in a field tagged
+// it. A pointer that the last anchor x inside the mapping holds encodes as
+// an alias after the mapping. A pointer that another anchor x inside the
+// mapping holds encodes in full after the mapping, and a later field can
+// anchor it again. A mapping holds one anchor, so Encode fails when a second
+// one must sit on that mapping. An example is a struct with another inline
+// field that names the anchor y, or a struct in a field tagged
 // `yaml:"a,anchor=y"`.
 //
 // The error matches [ErrNoNode] too when a value in v does not encode to a

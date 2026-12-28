@@ -27,8 +27,9 @@
 // `yaml:",inline,anchor=x"`, into the mapping of the struct. The anchor
 // sits on that mapping, and the encode fails when the mapping needs a
 // second anchor. A pointer that an earlier anchor of the same name holds
-// encodes in full from that mapping on. A pointer that such an anchor
-// inside the mapping holds encodes in full after the mapping. A pointer
+// encodes in full from that mapping on. A pointer that the last such anchor
+// inside the mapping holds encodes as an alias after the mapping. A later
+// field can anchor the pointer of another such anchor again. A pointer
 // encodes as an alias only when an anchor holds a pointer to a value of the
 // same type, so a pointer to the first field of an anchored struct encodes
 // in full. The encoder keeps each anchored value alive. So a pointer that a
@@ -39,7 +40,9 @@
 //
 // The diffs make the encoder write a pointer that an anchor holds in full
 // when an alias of the anchor reads another value. The alias does so inside
-// and after a later anchor of the same name. It does so too when an unnamed
+// and after a later anchor of the same name. It does so too when the value of
+// the anchor holds an anchor of the same name, because an alias reads the last
+// anchor of its name before it. It also reads another value when an unnamed
 // inline anchor, `yaml:",inline,anchor"`, sits on a mapping that holds other
 // entries than those of the field. The pointer in full leaves out the
 // anchors of its fields. A pointer in full in an inline field stands in for
@@ -53,11 +56,13 @@
 // entries when two conditions hold. The type of the struct that the field
 // points to, or a type nested in it, has an inline alias field, and the
 // mapping of the anchor holds every entry of the field and a merge key. The
-// encoder does not check which field wrote the merge key, or whether a later
-// anchor takes the name. The alias can therefore read another value where
-// the pointer in full reads back equal. A decode then sets an inline alias
-// field that was nil, or it reads the key of a sibling field in place of the
-// same key of the merge.
+// encoder writes the pointer in full when that mapping also holds an anchor of
+// the same name, because the alias then reads the inner anchor. The encoder
+// does not check which field wrote the merge key, or whether a later anchor
+// takes the name. The alias can therefore read another value where the pointer
+// in full reads back equal. A decode then sets an inline alias field that was
+// nil, or it reads the key of a sibling field in place of the same key of the
+// merge.
 //
 // The diffs make the encoder write at most one merge key into the mapping of
 // a struct with inline fields, because a decode refuses a second one. The

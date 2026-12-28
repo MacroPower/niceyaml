@@ -678,6 +678,18 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 		V     *fields    `yaml:",inline,anchor=x"`
 	}
 
+	type twoInner struct {
+		V *struct {
+			T int `yaml:"t"`
+		} `yaml:",inline,anchor=x"`
+		C *fields `yaml:"c,anchor=x"`
+		D *fields `yaml:"d,anchor=x"`
+	}
+
+	type inlineInline struct {
+		Q *inline `yaml:",inline,anchor=x"`
+	}
+
 	shared := &fields{W: 1}
 	other := &fields{W: 2}
 	holder := &nested{G: map[string]int{"a": 1}}
@@ -834,15 +846,14 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 			want:   "a: &x\n  w: 1\nm: &x\n  s:\n    w: 1\n  child: &x\n    w: 2\n  w: 1\n",
 			wantUp: "a: &x\n  w: 1\nm:\n  s: *x\n  child:\n    v: &x\n      w: 2\n  <<: *x\n",
 		},
-		// A niceyaml decode reads an alias of x after the struct as the
-		// whole mapping of the struct, so a pointer that an inner anchor
-		// holds encodes in full there.
+		// An alias of x after the struct reads the inner anchor, the last one
+		// of its name in the text.
 		"pointer of an inner anchor after the struct": {
 			value: struct {
 				M recursive `yaml:"m"`
 				D *fields   `yaml:"d"`
 			}{M: recursive{V: shared, Child: &recursive{V: other}}, D: other},
-			want:   "m: &x\n  w: 1\n  child: &x\n    w: 2\nd:\n  w: 2\n",
+			want:   "m: &x\n  w: 1\n  child: &x\n    w: 2\nd: *x\n",
 			wantUp: "m:\n  v: &x\n    w: 1\n  child:\n    v: &x\n      w: 2\nd: *x\n",
 		},
 		"pointer of an inner anchor inside the struct and in a later field": {
@@ -855,10 +866,33 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 			wantUp: "- v: &x\n    w: 1\n  child:\n    v: &x\n      w: 2\n  s: *x\n" +
 				"- <<: *x\n  s: *x\n",
 		},
-		// A niceyaml decode reads an alias of x after the struct as the
-		// whole mapping. A parser that binds an alias to the anchor written
-		// last before it reads the inner anchor. The pointer in full reads
-		// back in both.
+		// An alias of x after the struct reads the last inner anchor, so a
+		// later field anchors the pointer of the first one again.
+		"pointers of two inner anchors in later fields with an anchor": {
+			value: struct {
+				A *twoInner `yaml:"a"`
+				K *fields   `yaml:"k,anchor=z"`
+				L *fields   `yaml:"l"`
+				M *fields   `yaml:"m,anchor=z"`
+			}{A: &twoInner{C: shared, D: other}, K: shared, L: shared, M: other},
+			want: "a: &x\n  c: &x\n    w: 1\n  d: &x\n    w: 2\n" +
+				"k: &z\n  w: 1\nl: *z\nm: *x\n",
+			wantUp: "a:\n  v: &x null\n  c: &x\n    w: 1\n  d: &x\n    w: 2\n" +
+				"k: *x\nl: *x\nm: *x\n",
+		},
+		"pointer of the first inner anchor under two inline fields": {
+			value: struct {
+				A *twoInner    `yaml:"a"`
+				K *fields      `yaml:"k,anchor=z"`
+				L inlineInline `yaml:"l"`
+			}{A: &twoInner{C: shared, D: other}, K: shared, L: inlineInline{Q: &inline{V: shared}}},
+			want: "a: &x\n  c: &x\n    w: 1\n  d: &x\n    w: 2\n" +
+				"k: &z\n  w: 1\nl: &x\n  <<: *z\n",
+			wantUp: "a:\n  v: &x null\n  c: &x\n    w: 1\n  d: &x\n    w: 2\n" +
+				"k: *x\nl:\n  q: &x\n    <<: *x\n",
+		},
+		// An alias of x after the struct reads the inner anchor, so the
+		// pointer of the field encodes in full.
 		"pointer of a field that holds an anchor of the same name": {
 			value: struct {
 				A inlineNested
@@ -1153,6 +1187,16 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 		V *holdsAlias `yaml:",inline"`
 	}
 
+	type nameAlias struct {
+		A *fields `yaml:"a,anchor=anchor"`
+		B *fields `yaml:",inline,alias"`
+	}
+
+	type autoNameAlias struct {
+		V *nameAlias `yaml:",inline,anchor"`
+		S int        `yaml:"s"`
+	}
+
 	type aliasMap map[string]*holdsAlias
 
 	type autoAliasMap struct {
@@ -1160,9 +1204,24 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 		S *holdsAlias `yaml:"s"`
 	}
 
+	type scalarX struct {
+		Q int `yaml:"q,anchor=x"`
+	}
+
+	type inlineX struct {
+		V *scalarX `yaml:",inline"`
+	}
+
+	type twoX struct {
+		C *fields `yaml:"c,anchor=x"`
+		D *fields `yaml:"d,anchor=x"`
+	}
+
 	p, q, s := &fields{W: 1}, &fields{W: 2}, &fields{W: 3}
 	il := &inline{V: p}
+	u, x, t2 := &unnamed{A: p}, &scalarX{Q: 1}, &twoX{C: p, D: q}
 	ha, noAlias := &holdsAlias{A: p, B: p}, &holdsAlias{A: p}
+	na := &nameAlias{A: p, B: p}
 	m := &map[string]int{"a": 1}
 	g := &pair{W: 1, Z: 3}
 	i := &inner{P: p, W: 5}
@@ -1172,7 +1231,9 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 	o := &other{C: p, W: 5}
 
 	tcs := map[string]struct {
-		value  any
+		value any
+		// The value that a decode reads back, or nil for value itself.
+		back   any
 		want   string
 		wantUp string
 	}{
@@ -1257,9 +1318,11 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 				B inlineNested `yaml:"b"`
 				C *nested      `yaml:"c"`
 			}{A: n, B: inlineNested{V: n}, C: n},
-			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\n",
+			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  c: *x\n  w: 5\nc:\n  c: *x\n  w: 5\n",
 			wantUp: "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\n",
 		},
+		// A decode reads the inline alias field only from a merge, and the
+		// alias of that merge reads the inner anchor.
 		"after an inline alias field merges an anchor that holds its name": {
 			value: struct {
 				A *nested     `yaml:"a,anchor=x"`
@@ -1267,8 +1330,52 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 				C *nested     `yaml:"c"`
 				D *fields     `yaml:"d"`
 			}{A: n, B: aliasNested{V: n}, C: n, D: p},
-			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\nd:\n  w: 1\n",
+			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc:\n  c: *x\n  w: 5\nd: *x\n",
 			wantUp: "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  <<: *x\nc: *x\nd: *x\n",
+			back: struct {
+				A *nested     `yaml:"a,anchor=x"`
+				B aliasNested `yaml:"b"`
+				C *nested     `yaml:"c"`
+				D *fields     `yaml:"d"`
+			}{A: n, B: aliasNested{V: &nested{W: 1}}, C: n, D: p},
+		},
+		"after an anchor that holds its name": {
+			value: struct {
+				A *nested `yaml:"a,anchor=x"`
+				B *nested `yaml:"b"`
+				C *fields `yaml:"c"`
+			}{A: n, B: n, C: p},
+			want:   "a: &x\n  c: &x\n    w: 1\n  w: 5\nb:\n  c: *x\n  w: 5\nc: *x\n",
+			wantUp: "a: &x\n  c: &x\n    w: 1\n  w: 5\nb: *x\nc: *x\n",
+		},
+		"after an unnamed anchor that holds its name": {
+			value: struct {
+				A *unnamed `yaml:"a,anchor"`
+				B *unnamed `yaml:"b"`
+			}{A: u, B: u},
+			want:   "a: &a\n  a: &a\n    w: 1\nb:\n  a: *a\n",
+			wantUp: "a: &a\n  a: &a\n    w: 1\nb: *a\n",
+		},
+		"after an anchor that holds its name on a scalar": {
+			value: struct {
+				A *scalarX `yaml:"a,anchor=x"`
+				B *scalarX `yaml:"b"`
+				C inlineX  `yaml:"c"`
+			}{A: x, B: x, C: inlineX{V: x}},
+			want:   "a: &x\n  q: &x 1\nb:\n  q: 1\nc:\n  q: 1\n",
+			wantUp: "a: &x\n  q: &x 1\nb: *x\nc:\n  <<: *x\n",
+		},
+		// A later pointer in the anchor of a takes the name from the first.
+		"after an anchor that holds its name two times": {
+			value: struct {
+				A *twoX   `yaml:"a,anchor=x"`
+				B *twoX   `yaml:"b"`
+				C *fields `yaml:"c"`
+				D *fields `yaml:"d"`
+			}{A: t2, B: t2, C: p, D: q},
+			want: "a: &x\n  c: &x\n    w: 1\n  d: &x\n    w: 2\n" +
+				"b:\n  c:\n    w: 1\n  d: *x\nc:\n  w: 1\nd: *x\n",
+			wantUp: "a: &x\n  c: &x\n    w: 1\n  d: &x\n    w: 2\nb: *x\nc: *x\nd: *x\n",
 		},
 		"after an inline field merges an earlier anchor of the name": {
 			value: struct {
@@ -1330,7 +1437,7 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 				B anchorX `yaml:"b,anchor=x"`
 				K *fields `yaml:"k"`
 			}{B: anchorX{Q: q}, K: q},
-			want:   "b: &x\n  q: &x\n    w: 2\nk:\n  w: 2\n",
+			want:   "b: &x\n  q: &x\n    w: 2\nk: *x\n",
 			wantUp: "b: &x\n  q: &x\n    w: 2\nk: *x\n",
 		},
 		"unnamed inline anchor": {
@@ -1456,6 +1563,17 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 			wantUp: "a: &anchor\n  a: &y\n    w: 1\n  <<: *y\n  s: 2\ne: &y\n  w: 2\n" +
 				"d: *anchor\n",
 		},
+		// An alias of the unnamed anchor reads the anchor of the field a.
+		"unnamed inline anchor around its name with an inline alias inside": {
+			value: struct {
+				A autoNameAlias `yaml:"a"`
+				D *nameAlias    `yaml:"d"`
+			}{A: autoNameAlias{V: na, S: 2}, D: na},
+			want: "a: &anchor\n  a: &anchor\n    w: 1\n  <<: *anchor\n  s: 2\n" +
+				"d:\n  a: *anchor\n  <<: *anchor\n",
+			wantUp: "a: &anchor\n  a: &anchor\n    w: 1\n  <<: *anchor\n  s: 2\n" +
+				"d: *anchor\n",
+		},
 		"in an inline field with an inline alias inside": {
 			value: struct {
 				A autoAlias   `yaml:"a"`
@@ -1518,7 +1636,7 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 				B *holder      `yaml:"b"`
 				C *fields      `yaml:"c"`
 			}{A: inlineHolder{V: h}, B: h, C: p},
-			want:   "a: &anchor\n  a: &anchor\n    w: 1\nb: *anchor\nc:\n  w: 1\n",
+			want:   "a: &anchor\n  a: &anchor\n    w: 1\nb:\n  a:\n    <<: *anchor\nc: *anchor\n",
 			wantUp: "a: &anchor\n  a: &anchor\n    w: 1\nb: *anchor\nc: *anchor\n",
 		},
 	}
@@ -1535,9 +1653,14 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, string(got))
 
+			want := tc.value
+			if tc.back != nil {
+				want = tc.back
+			}
+
 			back := reflect.New(reflect.TypeOf(tc.value))
 			require.NoError(t, niceyaml.NewSourceFromBytes(got).DecodeInto(t.Context(), back.Interface()))
-			assert.Equal(t, tc.value, back.Elem().Interface())
+			assert.Equal(t, want, back.Elem().Interface())
 		})
 	}
 

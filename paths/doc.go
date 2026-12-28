@@ -139,13 +139,15 @@
 // decoder keeps.
 //
 // An alias refers to the last anchor of its name before it, as the
-// decoder of niceyaml reads it. The decodes of go.jacobcolvin.com/niceyaml
-// and the edits of go.jacobcolvin.com/niceyaml/edit read each alias at
-// that anchor too. The decoder of goccy/go-yaml binds some aliases of
-// reused anchor names otherwise. When the decoder fills a struct, it
-// resolves aliases in the order of the struct's fields, and a path does
-// not follow that order. A token found through an alias or a merge key
-// sits where the anchor defines it, which holds the offending text.
+// decoder of niceyaml reads it. After an anchor whose value holds an anchor
+// of the same name, an alias thus refers to the inner anchor. The decodes
+// of go.jacobcolvin.com/niceyaml and the edits of
+// go.jacobcolvin.com/niceyaml/edit read each alias at that anchor too. The
+// decoder of goccy/go-yaml binds some aliases of reused anchor names
+// otherwise. When the decoder fills a struct, it resolves aliases in the
+// order of the struct's fields, and a path does not follow that order. A
+// token found through an alias or a merge key sits where the anchor
+// defines it, which holds the offending text.
 //
 // An alias does not resolve when it leads back to itself or when the
 // document does not define an anchor of its name before it. A resolve
