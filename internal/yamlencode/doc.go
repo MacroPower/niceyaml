@@ -74,14 +74,14 @@
 // different pointers. Two inline alias fields with one pointer share the
 // merge key.
 //
-// An inline field without the alias option does not always share the merge key
-// with an inline alias field that holds the same pointer. The struct of that
-// pointer can have an inline alias field with an anchored pointer of its own.
-// The encoder then writes the field without the alias option in full, and that
-// text takes the merge key for the inner pointer. The inline alias field needs
-// a second merge key for the outer pointer, so the encode fails. The text with
-// one merge key for the outer pointer reads back equal, but the encoder does
-// not write it.
+// An inline field without the alias option can hold the same pointer as an
+// inline alias field. The struct of that pointer can have an inline alias field
+// with an anchored pointer of its own. The text of the pointer in full then
+// takes the merge key for the inner pointer, so the two fields share a merge of
+// the outer pointer. The encode fails when that merge can change an inline alias
+// field inside the struct at any depth. The encoder decides so by the names of
+// the keys and not by their values, so the encode can also fail for a value that
+// the merge reads back equal.
 //
 // A pointer in full can hold an inline alias field of its own. That field
 // takes the merge key itself, or it reads a later anchor of the same name.

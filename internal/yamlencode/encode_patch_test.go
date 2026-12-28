@@ -2480,6 +2480,53 @@ type mergeInlineAlias[T any] struct {
 	T *mergeInline[T] `yaml:",inline,alias"`
 }
 
+// mergeZeroKeyed holds an inline alias field beside a zero one that reads the
+// key z of the struct from a merge.
+type mergeZeroKeyed struct {
+	W *mergeFields `yaml:",inline,alias"`
+	F mergeZ       `yaml:",inline,alias"`
+	Z int          `yaml:"z"`
+}
+
+type mergeZ struct {
+	Z int `yaml:"z"`
+}
+
+// mergeChain holds an inline alias field beside a key.
+type mergeChain[T any] struct {
+	H *T  `yaml:",inline,alias"`
+	S int `yaml:"s"`
+}
+
+// mergeChainDoc anchors a pointer that a chain holds, then the chain.
+type mergeChainDoc[T any] struct {
+	A *mergeFields                                     `yaml:"a,anchor=x"`
+	V *T                                               `yaml:"v,anchor=v"`
+	U *mergeChain[T]                                   `yaml:"u,anchor=u"`
+	C mergeInlineBefore[mergeChain[T], *mergeChain[T]] `yaml:"c"`
+}
+
+// mergeBoxed holds an inline field of an interface type.
+type mergeBoxed struct {
+	I any `yaml:",inline"`
+	Z int `yaml:"z"`
+}
+
+// mergeAliasCycle holds an inline alias field that leads back to the struct
+// through an inline pointer. The encoder omits that field.
+type mergeAliasCycle struct {
+	W *mergeFields  `yaml:",inline,alias"`
+	N mergeBackward `yaml:",inline,alias,omitempty"`
+}
+
+type mergeBackward struct {
+	P *mergeAliasCycle `yaml:",inline"`
+}
+
+func (mergeBackward) IsZero() bool {
+	return true
+}
+
 // mergeReuse anchors two pointers under the name x, and a value between them.
 type mergeReuse[P, T any] struct {
 	A *mergeFields `yaml:"a,anchor=x"`
@@ -2645,6 +2692,63 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 		U *mergeNested `yaml:",inline"`
 	}
 
+	type sharedAlias struct {
+		T *mergeHolder `yaml:",inline,alias"`
+	}
+
+	type nestedShared struct {
+		N mergeInline[mergeHolder] `yaml:",inline"`
+		T *mergeHolder             `yaml:",inline,alias"`
+	}
+
+	type sharedReuse struct {
+		T *mergeHolder `yaml:",inline,alias"`
+		B *mergeFields `yaml:"b,anchor=v"`
+		V *mergeHolder `yaml:",inline"`
+	}
+
+	type innerPointer struct {
+		V *mergeFields `yaml:",inline"`
+		S int          `yaml:"s"`
+	}
+
+	type innerAlias struct {
+		F *innerPointer `yaml:",inline,alias"`
+	}
+
+	type outerPointer = mergeInline[mergeChain[innerAlias]]
+
+	type outerDoc struct {
+		A *mergeFields                                   `yaml:"a,anchor=x"`
+		V *innerPointer                                  `yaml:"v,anchor=v"`
+		U *mergeChain[innerAlias]                        `yaml:"u,anchor=u"`
+		T *outerPointer                                  `yaml:"t,anchor=t"`
+		C mergeInlineBefore[outerPointer, *outerPointer] `yaml:"c"`
+	}
+
+	type wrappedReuse struct {
+		V *mergeHolder             `yaml:",inline"`
+		B *mergeFields             `yaml:"b,anchor=v"`
+		T mergeInline[mergeHolder] `yaml:",inline,alias"`
+	}
+
+	type inlineAnchor struct {
+		U *mergeQuota `yaml:",inline,anchor=x"`
+	}
+
+	type forgottenAnchor struct {
+		T *mergeFields             `yaml:",inline,alias"`
+		B inlineAnchor             `yaml:"b"`
+		N mergeInline[mergeFields] `yaml:",inline,alias"`
+	}
+
+	type keyedReuse struct {
+		T *mergeKeyed[mergeFields] `yaml:",inline,alias"`
+		B *mergeFields             `yaml:"b,anchor=v"`
+		X *mergeFields             `yaml:"q,anchor=x"`
+		V *mergeKeyed[mergeFields] `yaml:",inline"`
+	}
+
 	type nestedFirst struct {
 		N single      `yaml:",inline"`
 		U *mergeQuota `yaml:",inline"`
@@ -2777,7 +2881,17 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 	reader := &mergeReader{W: 1}
 	readerKeyed := &mergeReaderKeyed{Z: 5, F: reader}
 
+	zeroKeyed := &mergeZeroKeyed{W: first, Z: 3}
+	chain, chainKeyed := &mergeChain[mergeHolder]{H: holder, S: 5}, &mergeChain[mergeKeyed[mergeFields]]{H: keyed, S: 5}
+	chainNil := &mergeChain[mergeHolder]{H: nilHolder, S: 5}
+	inner := &innerPointer{V: first}
+	outer := &outerPointer{V: &mergeChain[innerAlias]{H: &innerAlias{F: inner}, S: 5}}
+	boxed := &mergeBoxed{I: mergeAlias{F: first}, Z: 3}
+	aliasCycle := &mergeAliasCycle{W: first}
+	aliasCycle.N.P = aliasCycle
+
 	const (
+		sharedHead = "a: &x\n  w: 1\nv: &v\n  <<: *x\n  z: 3\nc:\n"
 		quotaHead  = "a: &x\n  w: 1\nv: &v\n  w: 1\n  q: 7\n  <<: *x\nc:\n"
 		keyedHead  = "a: &x\n  w: 1\nv: &v\n  w: 5\n  <<: *x\n"
 		nilHead    = "a: &x\n  w: 1\nv: &v\n  z: 3\nc:\n"
@@ -3398,6 +3512,192 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			},
 			want:     nilHead + "  z: 3\n",
 			textOnly: true,
+		},
+		// The text of v in full takes the merge key for x, but both fields read
+		// back from one merge of v.
+		"pointer with an alias field before an alias field with it": {
+			value: mergeReuse[*mergeHolder, mergeInlineBefore[mergeHolder, *mergeHolder]]{
+				A: first,
+				V: holder,
+				C: mergeInlineBefore[mergeHolder, *mergeHolder]{V: holder, U: holder},
+			},
+			want: sharedHead + "  <<: *v\n",
+		},
+		"pointer with an alias field after an alias field with it": {
+			value: mergeReuse[*mergeHolder, mergeInlineAfter[mergeHolder, *mergeHolder]]{
+				A: first,
+				V: holder,
+				C: mergeInlineAfter[mergeHolder, *mergeHolder]{U: holder, V: holder},
+			},
+			want: sharedHead + "  <<: *v\n",
+		},
+		"pointer with an alias field before a nested alias field with it": {
+			value: mergeReuse[*mergeHolder, mergeInlineNested[mergeHolder, sharedAlias]]{
+				A: first,
+				V: holder,
+				C: mergeInlineNested[mergeHolder, sharedAlias]{V: holder, N: sharedAlias{T: holder}},
+			},
+			want: sharedHead + "  <<: *v\n",
+		},
+		"nested pointer with an alias field before an alias field with it": {
+			value: mergeReuse[*mergeHolder, nestedShared]{
+				A: first,
+				V: holder,
+				C: nestedShared{N: mergeInline[mergeHolder]{V: holder}, T: holder},
+			},
+			want: sharedHead + "  <<: *v\n",
+		},
+		"pointer with an alias field before an alias field that wraps it": {
+			value: mergeReuse[*mergeHolder, mergeInlineBefore[mergeHolder, *mergeInline[mergeHolder]]]{
+				A: first,
+				V: holder,
+				C: mergeInlineBefore[mergeHolder, *mergeInline[mergeHolder]]{
+					V: holder,
+					U: &mergeInline[mergeHolder]{V: holder},
+				},
+			},
+			want: sharedHead + "  <<: *v\n",
+		},
+		// The other field merges the pointer inside v and not v itself.
+		"pointer with an alias field before an alias field with its pointer": {
+			value: mergeReuse[*mergeHolder, holderBesideAlias]{
+				A: first,
+				V: holder,
+				C: holderBesideAlias{V: holder, T: first},
+			},
+			want: sharedHead + "  <<: *x\n  z: 3\n",
+		},
+		// A merge of v gives the alias field inside v the key w of v, so no text
+		// reads both fields back.
+		"pointer with the key of its alias field before an alias field with it": {
+			value: mergeReuse[
+				*mergeKeyed[mergeFields],
+				mergeInlineBefore[mergeKeyed[mergeFields], *mergeKeyed[mergeFields]],
+			]{
+				A: first,
+				V: keyed,
+				C: mergeInlineBefore[mergeKeyed[mergeFields], *mergeKeyed[mergeFields]]{V: keyed, U: keyed},
+			},
+			err: twoError,
+		},
+		"pointer with the key of its zero alias field before an alias field with it": {
+			value: mergeReuse[*mergeZeroKeyed, mergeInlineBefore[mergeZeroKeyed, *mergeZeroKeyed]]{
+				A: first,
+				V: zeroKeyed,
+				C: mergeInlineBefore[mergeZeroKeyed, *mergeZeroKeyed]{V: zeroKeyed, U: zeroKeyed},
+			},
+			err: twoError,
+		},
+		// The anchor of b takes the name v after the merge of v.
+		"pointer with an alias field and a reused name after an alias field with it": {
+			value: mergeReuse[*mergeHolder, sharedReuse]{
+				A: first,
+				V: holder,
+				C: sharedReuse{T: holder, B: &mergeFields{W: 2}, V: holder},
+			},
+			want: sharedHead + "  <<: *v\n  b: &v\n    w: 2\n",
+		},
+		"pointer with an alias field and a reused name before an alias field that wraps it": {
+			value: mergeReuse[*mergeHolder, wrappedReuse]{
+				A: first,
+				V: holder,
+				C: wrappedReuse{V: holder, B: &mergeFields{W: 2}, T: mergeInline[mergeHolder]{V: holder}},
+			},
+			want: sharedHead + "  <<: *v\n  b: &v\n    w: 2\n",
+		},
+		// The inline anchor of b takes the name x, so the encoder forgets the
+		// pointer that the merge holds and writes it in full.
+		"pointer with a forgotten anchor in an alias field after an alias field with it": {
+			value: mergeDoc[forgottenAnchor]{
+				A: p,
+				B: q,
+				C: forgottenAnchor{
+					T: p,
+					B: inlineAnchor{U: &mergeQuota{Q: 7}},
+					N: mergeInline[mergeFields]{V: p},
+				},
+			},
+			want: head + "  <<: *x\n  b: &x\n    q: 7\n  w: 1\n",
+		},
+		// The anchor of q takes the name x too, but a merge of v still changes
+		// the alias field inside v.
+		"pointer with the key of its alias field and two reused names after an alias field with it": {
+			value: mergeReuse[*mergeKeyed[mergeFields], keyedReuse]{
+				A: first,
+				V: keyed,
+				C: keyedReuse{T: keyed, B: &mergeFields{W: 8}, X: &mergeFields{W: 9}, V: keyed},
+			},
+			err: twoError,
+		},
+		// The text of the pointer in full leaves the merge key to the alias field.
+		"pointer before an alias field with it": {
+			value: mergeReuse[*mergeHolder, mergeInlineBefore[mergeFields, *mergeFields]]{
+				A: first,
+				V: holder,
+				C: mergeInlineBefore[mergeFields, *mergeFields]{V: first, U: first},
+			},
+			want: sharedHead + "  w: 1\n  <<: *x\n",
+		},
+		"pointer with a chain of alias fields before an alias field with it": {
+			value: mergeChainDoc[mergeHolder]{
+				A: first,
+				V: holder,
+				U: chain,
+				C: mergeInlineBefore[mergeChain[mergeHolder], *mergeChain[mergeHolder]]{V: chain, U: chain},
+			},
+			want: "a: &x\n  w: 1\nv: &v\n  <<: *x\n  z: 3\nu: &u\n  <<: *v\n  s: 5\nc:\n  <<: *u\n",
+		},
+		// A merge of u gives the innermost alias field the key w of v.
+		"pointer with a repeated key in a chain of alias fields before an alias field with it": {
+			value: mergeChainDoc[mergeKeyed[mergeFields]]{
+				A: first,
+				V: keyed,
+				U: chainKeyed,
+				C: mergeInlineBefore[mergeChain[mergeKeyed[mergeFields]], *mergeChain[mergeKeyed[mergeFields]]]{
+					V: chainKeyed,
+					U: chainKeyed,
+				},
+			},
+			err: twoError,
+		},
+		// A merge of u gives the nil innermost alias field the merge of v.
+		"pointer with a nil field in a chain of alias fields before an alias field with it": {
+			value: mergeChainDoc[mergeHolder]{
+				A: first,
+				V: nilHolder,
+				U: chainNil,
+				C: mergeInlineBefore[mergeChain[mergeHolder], *mergeChain[mergeHolder]]{V: chainNil, U: chainNil},
+			},
+			err: twoError,
+		},
+		// The merge of t leads through the merge of u, so it gives the innermost
+		// alias field the key s of u.
+		"pointer with a pointer to a chain of alias fields before an alias field with it": {
+			value: outerDoc{
+				A: first,
+				V: inner,
+				U: outer.V,
+				T: outer,
+				C: mergeInlineBefore[outerPointer, *outerPointer]{V: outer, U: outer},
+			},
+			err: twoError,
+		},
+		// A decode does not read the struct in the interface back.
+		"pointer with an alias field in an interface before an alias field with it": {
+			value: mergeReuse[*mergeBoxed, mergeInlineBefore[mergeBoxed, *mergeBoxed]]{
+				A: first,
+				V: boxed,
+				C: mergeInlineBefore[mergeBoxed, *mergeBoxed]{V: boxed, U: boxed},
+			},
+			err: twoError,
+		},
+		"pointer with a cycle of alias fields before an alias field with it": {
+			value: mergeReuse[*mergeAliasCycle, mergeInlineBefore[mergeAliasCycle, *mergeAliasCycle]]{
+				A: first,
+				V: aliasCycle,
+				C: mergeInlineBefore[mergeAliasCycle, *mergeAliasCycle]{V: aliasCycle, U: aliasCycle},
+			},
+			err: twoError,
 		},
 		"named alias field after a pointer": {
 			value: mergeDoc[aliasName]{A: p, B: q, C: aliasName{U: q, V: p}},

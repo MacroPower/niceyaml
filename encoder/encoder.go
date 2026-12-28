@@ -988,13 +988,15 @@ func newDocEncoder(c config) *docEncoder {
 // when these rules still put two "<<" keys into the mapping, such as for two
 // `yaml:",inline,alias"` fields that hold two different anchored pointers.
 //
-// Encode can also fail for a value that one "<<" key reads back equal. The
-// failure needs a `yaml:",inline"` field and a `yaml:",inline,alias"` field
-// that hold one anchored pointer, whose struct has a `yaml:",inline,alias"`
-// field with an anchored pointer of its own. Encode writes the pointer of the
-// `yaml:",inline"` field in full, and that text takes the "<<" key for the
-// inner pointer. The `yaml:",inline,alias"` field then needs a second "<<"
-// key for the outer pointer.
+// A `yaml:",inline"` field and a `yaml:",inline,alias"` field can hold one
+// anchored pointer, whose struct has a `yaml:",inline,alias"` field with an
+// anchored pointer of its own. Encode then writes one merge of the outer
+// pointer for both fields. It fails when that merge can change a
+// `yaml:",inline,alias"` field inside the struct at any depth. The merge can
+// change such a field when a struct around the field has a key of the field
+// too, or when the field and each `yaml:",inline,alias"` field beside it hold
+// the zero value. Encode compares the names of the keys and not their values,
+// so it can also fail for a value that the merge reads back equal.
 //
 // A field tagged `yaml:",inline"` or `yaml:",inline,alias=x"` leaves the
 // "<<" key to an inline field that is tagged `yaml:",inline,alias"` or has a
