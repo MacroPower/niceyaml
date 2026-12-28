@@ -52485,6 +52485,115 @@ func TestDocument_Decode_TextOfBlanksBeforeTaggedAliasKey(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlanksAroundFlowKeyTag(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// When a %TAG line declares the "!!" handle, the text leaves out the tag
+	// of a collection. The later keys of a mapping line up with the tag of its
+	// first key, so the rest of a flow collection key starts at the column of
+	// the tag. Go-yaml refuses every flow collection key, so only niceyaml
+	// reads these texts.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"two blanks after a dash": {
+			input: "v:\n  -  !t [a] : 1\n     b: 2\n",
+			want:  "-  [a] : 1\n   b: 2\n",
+		},
+		"two blanks after the tag": {
+			input: "v:\n  - !t  [a] : 1\n    b: 2\n",
+			want:  "- [a] : 1\n  b: 2\n",
+		},
+		"one blank on each side of the tag": {
+			input: "v:\n  - !t [a] : 1\n    b: 2\n",
+			want:  "- [a] : 1\n  b: 2\n",
+		},
+		"three blanks on each side of the tag": {
+			input: "v:\n  -   !t   [a] : 1\n      b: 2\n",
+			want:  "-   [a] : 1\n    b: 2\n",
+		},
+		"tab after the tag": {
+			input: "v:\n  -  !t\t[a] : 1\n     b: 2\n",
+			want:  "-  [a] : 1\n   b: 2\n",
+		},
+		"flow mapping": {
+			input: "v:\n  -  !!foo  {a: 1} : 1\n     b: 2\n",
+			want:  "-  {a: 1} : 1\n   b: 2\n",
+		},
+		"verbatim collection tag": {
+			input: "v:\n  -  !<tag:yaml.org,2002:seq>  [a] : 1\n     b: 2\n",
+			want:  "-  [a] : 1\n   b: 2\n",
+		},
+		"tag in the key": {
+			input: "v:\n  -  !t  [!t [a], b] : 1\n     b: 2\n",
+			want:  "-  [ [a], b] : 1\n   b: 2\n",
+		},
+		"blanks after two dashes": {
+			input: "v:\n  -  -  !t [a] : 1\n        b: 2\n",
+			want:  "-  -  [a] : 1\n      b: 2\n",
+		},
+		"anchor after the tag": {
+			input: "v:\n  -  !t  &m [a] : 1\n     b: 2\n",
+			want:  "-  &m [a] : 1\n   b: 2\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  -  &m  !t  [a] : 1\n     b: 2\n",
+			want:  "-  &m  [a]: 1\n   b: 2\n",
+		},
+		"tag of the mapping on the line above": {
+			input: "v:\n  -  !t\n     !!u  [a] : 1\n     b: 2\n",
+			want:  "-\n   [a] : 1\n   b: 2\n",
+		},
+		"block scalar before a second key": {
+			input: "v:\n  -  !t [a] : |\n       x\n     b: 2\n",
+			want:  "-  [a] : |\n     x\n   b: 2\n",
+		},
+		"alias of the sequence": {
+			input: "w: &w\n  -  !t  [a] : 1\n     b: 2\nv:\n  - *w\n",
+			want:  "-\n  -  [a] : 1\n     b: 2\n",
+		},
+		"two blanks after an indicator of an explicit value": {
+			input: "v:\n  ? a\n  :  !t [a] : 1\n     b: 2\n",
+			want:  "? a\n:  [a] : 1\n   b: 2\n",
+		},
+		"later key": {
+			input: "v:\n  a: 1\n  !t  [a] : 2\n  b: 3\n",
+			want:  "a: 1\n[a] : 2\nb: 3\n",
+		},
+		"later key after a value without content": {
+			input: "v:\n  a:\n  !t  [a] : 2\n  b: 3\n",
+			want:  "a:\n[a] : 2\nb: 3\n",
+		},
+	}
+
+	const directive = "%TAG !! tag:x,1:\n---\n"
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, directive+tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, directive+tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTaggedAliasKeyAfterEmptyValue(t *testing.T) {
 	t.Parallel()
 

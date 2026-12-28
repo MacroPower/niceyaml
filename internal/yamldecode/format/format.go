@@ -7733,6 +7733,11 @@ func nodeUnderProps(n ast.Node) ast.Node {
 // reads as a null. So the text writes "[]" after the name of the anchor,
 // as in "{ &x []:}", as formatAnchor writes "{&x []:}" for the anchor
 // before the tag.
+//
+// niceyaml: the later keys of a block mapping line up with the tag that
+// starts its first key, as in "- !t  [a] : 1\n  b: 2". So for a tag that
+// startsBlockKey reports, the text also leaves out the blanks between the
+// tag and the rest of the key.
 func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
 	if !f.directiveDropsTag(n) {
 		return "", false
@@ -7749,7 +7754,11 @@ func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, b
 	tag = f.dropProp(tag, i, n.Start) + comment
 	anchor, ok := n.Value.(*ast.AnchorNode)
 	if !ok || !emptyBlockSequence(anchor.Value) {
-		return joinTag(tag, f.formatNode(n.Value)), true
+		text := f.formatNode(n.Value)
+		if f.startsBlockKey(n.Start) {
+			text = strings.TrimLeft(text, " \t")
+		}
+		return joinTag(tag, text), true
 	}
 	head := f.headComment(anchor.Comment, anchor.Start)
 	body := f.formatAnchorBody(anchor)
@@ -8047,11 +8056,18 @@ func (f *Formatter) dropProp(text string, i int, tk *token.Token) string {
 }
 
 // startsBlockKey reports whether tk is the first token of the implicit key
-// of a block mapping that the formatter is writing. It returns false for
-// the tag of a flow collection, as in "!!u [a] : 1", because an
-// [ast.MappingKeyNode] holds such a key.
+// of a block mapping that the formatter is writing. The parser puts a flow
+// collection key, as in "!!u [a] : 1", under a `?` without text, so
+// startsBlockKey looks for the first token after that `?`.
 func (f *Formatter) startsBlockKey(tk *token.Token) bool {
-	return f.implicitKey > 0 && f.flow <= f.keyFlow && f.keyPair != nil && getFirstToken(f.keyPair.Key) == tk
+	if f.implicitKey == 0 || f.flow > f.keyFlow || f.keyPair == nil {
+		return false
+	}
+	var key ast.Node = f.keyPair.Key
+	if mark, ok := key.(*ast.MappingKeyNode); ok {
+		key = mark.Value
+	}
+	return getFirstToken(key) == tk
 }
 
 // joinTag joins tag, the text of a tag and of its line comment, to value,

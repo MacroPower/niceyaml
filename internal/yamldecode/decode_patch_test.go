@@ -26794,6 +26794,56 @@ func TestUnmarshalerBytesBlanksBeforeTaggedAliasKey(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesBlanksAroundFlowKeyTag(t *testing.T) {
+	t.Parallel()
+
+	// Under a %TAG line for the "!!" handle, the text that an unmarshaler gets
+	// leaves out the tag of a flow collection key. The rest of the key starts
+	// at the column of the tag, where the later keys of the mapping line up
+	// with it. Go-yaml refuses every flow collection key.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"blanks after a dash": {
+			src:  "v:\n  -  !t [a] : 1\n     b: 2\n",
+			want: "-  [a] : 1\n   b: 2",
+		},
+		"blanks after the tag": {
+			src:  "v:\n  - !t  {a: 1} : 1\n    b: 2\n",
+			want: "- {a: 1} : 1\n  b: 2",
+		},
+		"blanks after the tag of a later key": {
+			src:  "v:\n  a:\n  !t  [a] : 2\n",
+			want: "a:\n[a] : 2",
+		},
+	}
+
+	const directive = "%TAG !! tag:x,1:\n---\n"
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(directive+tc.src), &want))
+
+			for _, opts := range [][]yaml.DecodeOption{nil, {yaml.CommentToMap(yaml.CommentMap{})}} {
+				var got struct{ V bytesValue }
+
+				require.NoError(t, yaml.UnmarshalWithOptions([]byte(directive+tc.src), &got, opts...))
+				assert.Equal(t, directive+tc.want, strings.TrimSpace(got.V.s))
+
+				var text any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &text))
+				assert.Equal(t, want.V, text)
+			}
+		})
+	}
+}
+
 func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 	t.Parallel()
 

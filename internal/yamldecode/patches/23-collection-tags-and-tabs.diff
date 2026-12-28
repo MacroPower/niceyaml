@@ -1065,14 +1065,18 @@
 +// reads as a null. So the text writes "[]" after the name of the anchor,
 +// as in "{ &x []:}", as formatAnchor writes "{&x []:}" for the anchor
 +// before the tag.
- func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
- 	if !f.directiveDropsTag(n) {
- 		return "", false
-@@ -6644,7 +7067,22 @@
+ //
+ // niceyaml: the later keys of a block mapping line up with the tag that
+ // starts its first key, as in "- !t  [a] : 1\n  b: 2". So for a tag that
+@@ -6644,11 +7067,26 @@
  	if i < 0 {
  		return "", false
  	}
--	return joinTag(f.dropProp(tag, i, n.Start)+comment, f.formatNode(n.Value)), true
+-	text := f.formatNode(n.Value)
+-	if f.startsBlockKey(n.Start) {
+-		text = strings.TrimLeft(text, " \t")
+-	}
+-	return joinTag(f.dropProp(tag, i, n.Start)+comment, text), true
 +	if column, merge, ok := f.collectionTagBeforeKey(n); ok {
 +		defer f.quoteMergeKey(merge)()
 +		return f.tagAboveKey(n, tag, column) + strings.TrimLeft(f.formatNode(n.Value), " \t"), true
@@ -1080,7 +1084,11 @@
 +	tag = f.dropProp(tag, i, n.Start) + comment
 +	anchor, ok := n.Value.(*ast.AnchorNode)
 +	if !ok || !emptyBlockSequence(anchor.Value) {
-+		return joinTag(tag, f.formatNode(n.Value)), true
++		text := f.formatNode(n.Value)
++		if f.startsBlockKey(n.Start) {
++			text = strings.TrimLeft(text, " \t")
++		}
++		return joinTag(tag, text), true
 +	}
 +	head := f.headComment(anchor.Comment, anchor.Start)
 +	body := f.formatAnchorBody(anchor)

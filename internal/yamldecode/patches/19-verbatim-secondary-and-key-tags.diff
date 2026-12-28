@@ -1795,7 +1795,7 @@
  		// The line comment of a tag holds the line break after the tag.
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
-@@ -3738,9 +4710,975 @@
+@@ -3738,9 +4710,984 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -2688,6 +2688,11 @@
 +// because the decoder reads a collection under it as a string. The line
 +// of the tag stays, with its indent and the line comment of the tag, so
 +// the text keeps its line count.
++//
++// niceyaml: the later keys of a block mapping line up with the tag that
++// starts its first key, as in "- !t  [a] : 1\n  b: 2". So for a tag that
++// startsBlockKey reports, the text also leaves out the blanks between the
++// tag and the rest of the key.
 +func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
 +	if !f.directiveDropsTag(n) {
 +		return "", false
@@ -2697,7 +2702,11 @@
 +	if i < 0 {
 +		return "", false
 +	}
-+	return joinTag(f.dropProp(tag, i, n.Start)+comment, f.formatNode(n.Value)), true
++	text := f.formatNode(n.Value)
++	if f.startsBlockKey(n.Start) {
++		text = strings.TrimLeft(text, " \t")
++	}
++	return joinTag(f.dropProp(tag, i, n.Start)+comment, text), true
 +}
 +
 +// directiveDropsTag reports whether the text leaves out n, the tag of a
@@ -2864,7 +2873,7 @@
  		return nil
  	}
  	value := n.Value
-@@ -3835,33 +5739,87 @@
+@@ -3835,33 +5739,94 @@
  }
  
  // lift makes scalarOrigin write n, a tag that liftsTag reports, before
@@ -2944,11 +2953,18 @@
  }
  
 +// startsBlockKey reports whether tk is the first token of the implicit key
-+// of a block mapping that the formatter is writing. It returns false for
-+// the tag of a flow collection, as in "!!u [a] : 1", because an
-+// [ast.MappingKeyNode] holds such a key.
++// of a block mapping that the formatter is writing. The parser puts a flow
++// collection key, as in "!!u [a] : 1", under a `?` without text, so
++// startsBlockKey looks for the first token after that `?`.
 +func (f *Formatter) startsBlockKey(tk *token.Token) bool {
-+	return f.implicitKey > 0 && f.flow <= f.keyFlow && f.keyPair != nil && getFirstToken(f.keyPair.Key) == tk
++	if f.implicitKey == 0 || f.flow > f.keyFlow || f.keyPair == nil {
++		return false
++	}
++	var key ast.Node = f.keyPair.Key
++	if mark, ok := key.(*ast.MappingKeyNode); ok {
++		key = mark.Value
++	}
++	return getFirstToken(key) == tk
 +}
 +
  // joinTag joins tag, the text of a tag and of its line comment, to value,
