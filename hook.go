@@ -7,6 +7,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/decodetree"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
+	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -71,6 +72,11 @@ func init() {
 		path, inKey := node.doc.pathIndex().SitePath(node.doc.pathResolver(), tk.Position.Offset, key)
 
 		return path, inKey, true
+	}
+	hook.Keys = func(n any) *mapkey.Keys {
+		node, _ := n.(*Node) //nolint:errcheck // The hook takes a *Node.
+
+		return node.keyReader()
 	}
 	hook.LineBreaks = func(src any, read func(string) any) any {
 		s, _ := src.(*Source) //nolint:errcheck // The hook takes a *Source.

@@ -18,6 +18,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/datapath"
 	"go.jacobcolvin.com/niceyaml/internal/decodetree"
+	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/marshaler"
 	"go.jacobcolvin.com/niceyaml/internal/pathindex"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
@@ -1552,6 +1553,19 @@ func (d *document) resolveMergeAlias(alias *ast.AliasNode) (ast.Node, bool) {
 	}
 
 	return d.tree().ResolveMerge(alias)
+}
+
+// keyReader returns a new [*mapkey.Keys] of the keys of the document of n.
+// It names each key as a decode of the document reads it, with each alias
+// bound as [document.resolveAlias] binds it.
+func (n *Node) keyReader() *mapkey.Keys {
+	var refs mapkey.Resolver
+
+	if n.source.referenceAnchors() != nil {
+		refs = n.source.referenceAlias
+	}
+
+	return mapkey.NewKeys(n.doc.resolveAlias, refs)
 }
 
 // rejectionText returns the message and the sentinel that
