@@ -17321,6 +17321,14 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 				"map[a:b null:<nil>]": map[string]any{"null": uint64(1)},
 			},
 		},
+		"empty key after the colon of an outer key that holds an explicit key without a value": {
+			input: "? ? a\n: : 1\n",
+			want:  map[string]any{"map[a:<nil>]": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after the colon of an outer key that holds an explicit key of only a tag": {
+			input: "? ? !t\n: : 1\n",
+			want:  map[string]any{"map[null:<nil>]": map[string]any{"null": uint64(1)}},
+		},
 		"empty key after the colon of a flow sequence key": {
 			input: "? [a]\n: : 1\n",
 			want:  map[string]any{"[a]": map[string]any{"null": uint64(1)}},

@@ -2431,8 +2431,9 @@ func isStandInKey(tk *Token) bool {
 // a group too, as in "? &x\n:". explicitKeyTakesColon tells it from the ":"
 // of an empty implicit key left of the "?", as in "a:\n  ? &x\n:". The
 // block collection of an outer explicit key can end with a key that holds
-// only an anchor, as in "? a: b\n  ? &x\n:". closesBlockCollectionKey then
-// finds the ":" of the outer "?".
+// only an anchor, as in "? a: b\n  ? &x\n:", or with a key whose group has
+// no ":", as in "? ? a\n:". closesBlockCollectionKey then finds the ":" of
+// the outer "?".
 // Comment lines can stand between the key and the ":". The ":" of
 // "? \n  :" starts an empty key in the node of the "?", so it does not
 // count.
@@ -2447,8 +2448,8 @@ func endsExplicitKeyColon(tokens []*Token, c int, keyEnds map[*Token]*Token) boo
 	}
 	key := tokens[m-1]
 	switch {
-	case key.GroupType() == TokenGroupMapKey:
-		return key.Group.First().Type() == token.MappingKeyType && key.Group.Last() == colon
+	case key.GroupType() == TokenGroupMapKey && key.Group.Last() == colon:
+		return key.Group.First().Type() == token.MappingKeyType
 	case isLoneMappingKey(key):
 		return blockKeyEmptyKeyColon(tokens, m-1) != c
 	case keyEnds[key] != nil:
