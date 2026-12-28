@@ -26675,7 +26675,9 @@ func TestUnmarshalerBytesKeyAfterMapTag(t *testing.T) {
 	// the text also loses its indent, so a key on that line does not line up
 	// with the later keys. So such a key starts the next line, at the column
 	// of the second key, or at the column of the first prop of a mapping
-	// with one pair.
+	// with one pair. A key also starts the next line when an anchor and a
+	// collection tag stand below a local tag. The local tag takes the place of
+	// the anchor there, and the parser refuses the two tags side by side.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -26707,6 +26709,10 @@ func TestUnmarshalerBytesKeyAfterMapTag(t *testing.T) {
 		"second key below a local tag": {
 			src:  "v:\n  - !t\n    !!map a : {z: 1}\n          b: 2\n",
 			want: "- !t\n        a : {z: 1}\n        b: 2",
+		},
+		"anchor below a local tag": {
+			src:  "v:\n  !t\n  &m !!map a: 1\n",
+			want: "&m\n  !t\n  a: 1",
 		},
 		"key without a tag": {
 			src:  "a: &x k\nv:\n  !!map *x : 1\n",

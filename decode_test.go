@@ -51962,7 +51962,10 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 	// line up with the later keys. So a type that reads text gets such a key
 	// on the line after the tag of its mapping, at the column of the later
 	// keys. The parser refuses "!t\n!!map\na: 1", so the text leaves out the
-	// collection tag below a local tag. Flow text also leaves out that tag,
+	// collection tag below a local tag. When an anchor stands between the two
+	// tags, the text writes the local tag in the place of the anchor. The
+	// parser refuses "&m\n!t !!map a: 1", so the key starts the next line
+	// there too. Flow text also leaves out that tag,
 	// because both libraries refuse "[!t !!map {a: 1}]". Under a %TAG
 	// directive of the "!!" handle, the text leaves out the local tag too.
 	// Go-yaml reads the text as the document reads it too, with three
@@ -52405,6 +52408,42 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 		"local tag above an anchor and a map tag with a second key": {
 			input: "v:\n  - !t\n    &m !!map a :\n             b: 2\n",
 			want:  "- &m\n  !t\n           a :\n           b: 2\n",
+		},
+		"local tag above an anchor and a map tag": {
+			input: "v:\n  !t\n  &m !!map a: 1\n",
+			want:  "&m\n  !t\n  a: 1\n",
+		},
+		"local tag on the line of a key above an anchor and a map tag": {
+			input: "v: !t\n  &m !!map a: 1\n",
+			want:  "&m\n  !t\n  a: 1\n",
+		},
+		"local tag above an anchor and a map tag that an alias writes": {
+			input: "y: &y\n  - !t\n    &m !!map a: 1\nv: *y\n",
+			want:  "- &m\n  !t\n  a: 1\n",
+		},
+		"local tag and comments above an anchor and a map tag": {
+			input: "v:\n  !t # c\n  # d\n  &m !!map a: 1 # e\n",
+			want:  "&m # c\n  # d\n  !t\n  a: 1 # e\n",
+		},
+		"local tag above an anchor and a set tag": {
+			input: "v:\n  !t\n  &m !!set a:\n",
+			want:  "&m\n  !t\n  a: null\n",
+		},
+		"local tag above an anchor and a map tag before a string merge key": {
+			input: "v:\n  !t\n  &m !!map <<: {z: 1}\n",
+			want:  "&m\n  !t\n  \"<<\": {z: 1}\n",
+		},
+		"local tag above an anchor and a map tag before a value on two lines": {
+			input: "v:\n  !t\n  &m !!map a: [1,\n   2]\n",
+			want:  "&m\n  !t\n  a: [1,\n   2]\n",
+		},
+		"local tag above an anchor and two map tags": {
+			input: "v:\n  !t\n  &m !!map a: !!map b: 1\n",
+			want:  "&m\n  !t\n  a: !!map\n              b: 1\n",
+		},
+		"local tag above an anchor on its own line and a map tag": {
+			input: "v:\n  !t\n  &m\n  !!map a: 1\n",
+			want:  "&m\n  !t\n  !!map a: 1\n",
 		},
 		"local tag above a map tag of a tagged alias key": {
 			input: "a: &x !!str k\nv:\n  - !t\n    !!map *x : 1\n",

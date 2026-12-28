@@ -3045,6 +3045,8 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 //   - The mapping is the value of a key that afterShiftedKey reports.
 //   - The mapping is the value of an explicit merge key, as mergedCompact
 //     reports.
+//   - An anchor stands before n on its line, and another tag stands on a
+//     line above it, as anchorUnderTag reports.
 //
 // It returns the column that keyOnTagLine returns. It puts the pair and that
 // column into movedPair and movedColumn, so propsKeyBeforeBlockScalar
@@ -3060,7 +3062,7 @@ func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key strin
 func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *ast.StringNode, ok bool) {
 	pair, column, ok := f.keyOnTagLine(n)
 	if !ok || !f.directiveDropsTag(n) && !hasLaterPair(n.Value) && !f.afterShiftedKey(n) &&
-		!f.mergedCompact(n) && !f.blockScalarValue(pair.Value) {
+		!f.mergedCompact(n) && !anchorUnderTag(n) && !f.blockScalarValue(pair.Value) {
 		return 0, nil, false
 	}
 	f.movedPair, f.movedColumn = pair, column
@@ -3255,6 +3257,16 @@ func underTag(n *ast.TagNode) bool {
 		tk = beforeAnchors(tk)
 	}
 	return tk != nil && tk.Type == token.TagType
+}
+
+// anchorUnderTag reports whether an anchor stands right before n, a tag, on
+// its line, and underTag reports n, as in "!t\n  &m !!map a: 1". joinTagNode
+// writes the outer tag in the place of that anchor. The parser refuses the
+// two tags side by side there, as in "&m\n  !t !!map a: 1". It reads
+// "&m\n  !t\n  a: 1", which tagAboveKey writes for a key on the next line.
+func anchorUnderTag(n *ast.TagNode) bool {
+	prev := n.Start.Prev
+	return isAnchorName(prev) && prev.Position.Line == n.Start.Position.Line && underTag(n)
 }
 
 // indentValue returns text with the lines after its first line moved right
