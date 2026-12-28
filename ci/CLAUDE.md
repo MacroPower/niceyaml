@@ -60,9 +60,10 @@ module has no release pipeline.
   `zizmor` toolchain lints the Actions workflows. `dagger.lock` pins the commit
   of each toolchain.
 - `.gitattributes` lists the generated code. Commit it, because Dagger loads
-  the module from it. After you change a function signature here, or update a
-  toolchain, run `dagger generate -y`. The `generated` job in CI fails when the
-  generated code is stale.
+  the module from it. Run `dagger generate -y` after every edit of `main.go` and
+  after every update of a toolchain. The generated code holds doc comments and
+  line numbers of `main.go`, so an edit of a comment or an import can make it
+  stale. The `generated` job in CI fails when the generated code is stale.
 - The code calls the Dagger API through `dagger.io/dagger/core`, and it calls
   each toolchain through its package in `internal/dagger/clients/`. The module
   does not have a global `dag` client.

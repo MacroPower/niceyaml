@@ -75,9 +75,8 @@ tools are not on the devbox PATH call Dagger locally. The commit-msg hook runs
 The `ci` module composes the shared toolchains from github.com/MacroPower/x
 (devbox, security, zizmor). The root `dagger.toml` lists them, and `dagger.lock`
 pins their commits. Dagger loads the `ci` module from its committed generated
-code, so run `dagger generate -y` after you change a function signature, and
-commit the result. `task dagger:update VERSION=<tag>` bumps every Dagger version
-pin.
+code, so run `dagger generate -y` after every edit of `ci/main.go`, and commit
+the result. `task dagger:update VERSION=<tag>` bumps every Dagger version pin.
 
 ## Architecture
 
