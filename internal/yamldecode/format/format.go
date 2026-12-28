@@ -6933,10 +6933,13 @@ func (f *Formatter) aliasOfCollection(alias *ast.AliasNode) bool {
 // as dropProp drops a tag, and the alias after it. The line comment of the
 // tag stays. A tag that the alias writes itself, as aliasTag holds it,
 // also leaves its own place this way. The text of the tag ends with the
-// blanks after it, so the blanks at the start of the text of the alias on
-// that line go. Before a line break, such as the one that starts a block
-// collection, the blanks of the tag go too. It returns false when the
-// text of the tag does not hold the tag.
+// blanks after it, or with the indent of its line when the tag starts the
+// line. So the blanks at the start of the text of the alias on that line
+// go, and an alias key in "!t  *x : 1" takes the column of its tag. When a
+// line break ends the text of the tag, those blanks are the indent of the
+// alias, so they stay. Before a line break, such as the one that starts a
+// block collection, the blanks of the tag go too. It returns false when
+// the text of the tag does not hold the tag.
 func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 	tag := f.propOrigin(n.Start)
 	i := strings.Index(tag, f.tagValue(n.Start))
@@ -6948,7 +6951,7 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 		comment = f.flowTagComment(n)
 	}
 	head, body := f.dropProp(tag, i, n.Start)+comment, f.formatNode(n.Value)
-	if comment == "" && strings.HasSuffix(head, " ") {
+	if comment == "" && (head == "" || strings.HasSuffix(head, " ") || endsLine(head) && !endsLine(tag)) {
 		body = strings.TrimLeft(body, " \t")
 		if strings.HasPrefix(body, "\n") || strings.HasPrefix(body, "\r") {
 			head = strings.TrimRight(head, " \t")
@@ -8029,16 +8032,26 @@ func (f *Formatter) directiveScalar(n *ast.TagNode) *token.Token {
 // dropProp returns text, the text of tk, a tag, without the tag, which
 // starts at i, and without the blanks on one side of the tag. When the tag
 // starts its line, the indent before the tag stays, and the blanks after
-// the tag go. Otherwise the blanks before the tag go, and the blanks after
-// the tag stay. They keep a blank before the "#" of a comment after the
-// tag. Go-yaml reads a "#" right after a flow indicator, as in "[# c", as
-// part of a scalar.
+// the tag go. The same holds for a tag that startsBlockKey reports, as in
+// "-  !t *x : 1". The rest of the key then takes the column of the tag,
+// where the later keys of the mapping line up with it. Otherwise the blanks
+// before the tag go, and the blanks after the tag stay. They keep a blank
+// before the "#" of a comment after the tag. Go-yaml reads a "#" right
+// after a flow indicator, as in "[# c", as part of a scalar.
 func (f *Formatter) dropProp(text string, i int, tk *token.Token) string {
 	after := text[i+len(f.tagValue(tk)):]
-	if tk.Prev == nil || tk.Prev.Position.Line < tk.Position.Line {
+	if tk.Prev == nil || tk.Prev.Position.Line < tk.Position.Line || f.startsBlockKey(tk) {
 		return text[:i] + strings.TrimLeft(after, " \t")
 	}
 	return strings.TrimRight(text[:i], " \t") + after
+}
+
+// startsBlockKey reports whether tk is the first token of the implicit key
+// of a block mapping that the formatter is writing. It returns false for
+// the tag of a flow collection, as in "!!u [a] : 1", because an
+// [ast.MappingKeyNode] holds such a key.
+func (f *Formatter) startsBlockKey(tk *token.Token) bool {
+	return f.implicitKey > 0 && f.flow <= f.keyFlow && f.keyPair != nil && getFirstToken(f.keyPair.Key) == tk
 }
 
 // joinTag joins tag, the text of a tag and of its line comment, to value,

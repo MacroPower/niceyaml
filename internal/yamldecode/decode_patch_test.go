@@ -26742,6 +26742,58 @@ func TestUnmarshalerBytesKeyAfterMapTag(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesBlanksBeforeTaggedAliasKey(t *testing.T) {
+	t.Parallel()
+
+	// The text that an unmarshaler gets leaves out a custom tag before an
+	// alias key. The rest of the key starts at the column of the tag, where
+	// the later keys of the mapping line up with it.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"blanks after a dash": {
+			src:  "i: &i 1\nv:\n  -  !t *i : 1\n     b: 2\n",
+			want: "-  1 : 1\n   b: 2",
+		},
+		"blanks after a dash before a tag that the text keeps": {
+			src:  "i: &i 1\nv:\n  -  !!str *i : 1\n     b: 2\n",
+			want: "-  !!str \"1\" : 1\n   b: 2",
+		},
+		"blanks after the tag of a later key": {
+			src:  "i: &i 1\nv:\n  a: 1\n  !t  *i : 2\n",
+			want: "a: 1\n1 : 2",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			for _, opts := range [][]yaml.DecodeOption{nil, {yaml.CommentToMap(yaml.CommentMap{})}} {
+				var got struct{ V bytesValue }
+
+				require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, opts...))
+				assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
+
+				var text any
+
+				require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &text))
+				assert.Equal(t, want.V, text)
+
+				var stock any
+
+				require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+				assert.Equal(t, want.V, stock)
+			}
+		})
+	}
+}
+
 func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 	t.Parallel()
 

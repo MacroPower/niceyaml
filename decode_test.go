@@ -52351,6 +52351,176 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlanksBeforeTaggedAliasKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The later keys of a mapping line up with its first key. The tag of an
+	// alias key starts the key, so the text of the key starts at the column of
+	// the tag, also when the text leaves out the tag. Blanks can stand between
+	// a dash and the tag, or between the tag and the alias. Go-yaml and
+	// niceyaml's decoder read the text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"two blanks after a dash": {
+			input: "i: &i 1\nv:\n  -  !t *i : 1\n     b: 2\n",
+			want:  "-  1 : 1\n   b: 2\n",
+		},
+		"three blanks after a dash": {
+			input: "i: &i 1\nv:\n  -   !t *i : 1\n      b: 2\n",
+			want:  "-   1 : 1\n    b: 2\n",
+		},
+		"one blank after a dash": {
+			input: "i: &i 1\nv:\n  - !t *i : 1\n    b: 2\n",
+			want:  "- 1 : 1\n  b: 2\n",
+		},
+		"blanks after two dashes": {
+			input: "i: &i 1\nv:\n  -  -  !t *i : 1\n        b: 2\n",
+			want:  "-  -  1 : 1\n      b: 2\n",
+		},
+		"two blanks between an anchor and the tag": {
+			input: "i: &i 1\nv:\n  -  &m  !t *i : 1\n     b: 2\n",
+			want:  "-  &m 1: 1\n   b: 2\n",
+		},
+		"string tag that the text keeps": {
+			input: "i: &i 1\nv:\n  -  !!str *i : 1\n     b: 2\n",
+			want:  "-  !!str \"1\" : 1\n   b: 2\n",
+		},
+		"custom tag of the !! handle": {
+			input: "%TAG !! tag:x,1:\n---\ni: &i 1\nv:\n  -  !!foo *i : 1\n     b: 2\n",
+			want:  "%TAG !! tag:x,1:\n---\n-  !<tag:x,1:foo> \"1\" : 1\n   b: 2\n",
+		},
+		"chain of aliases": {
+			input: "x: &x !!str k\ni: &i !u *x\nv:\n  -  !t *i : 1\n     b: 2\n",
+			want:  "-  !!str k : 1\n   b: 2\n",
+		},
+		"anchor of a block scalar": {
+			input: "i: &i |\n  z\nv:\n  -  !t *i : 1\n     b: 2\n",
+			want:  "-  \"z\\n\" : 1\n   b: 2\n",
+		},
+		"block scalar before a second key": {
+			input: "i: &i 1\nv:\n  -  !t *i : |\n       x\n     b: 2\n",
+			want:  "-  1 : |\n     x\n   b: 2\n",
+		},
+		"block scalar below a tagged key": {
+			input: "i: &i !!int 1\nv:\n  -  !t *i : |\n       x\n",
+			want:  "-  ? !!int 1\n   : |\n     x\n",
+		},
+		"block scalar in a merge": {
+			input: "i: &i !!int 1\nv:\n  ? <<\n  : -  !t *i : |\n         x\n",
+			want:  "<<:\n  -  ? !!int 1\n     : |\n       x\n",
+		},
+		"string tag before a block scalar": {
+			input: "i: &i 1\nv:\n  -  !!str *i : |\n       x\n     b: 2\n",
+			want:  "-  \"1\": |\n     x\n   b: 2\n",
+		},
+		"alias of the sequence": {
+			input: "i: &i 1\nw: &w\n  -  !t *i : 1\n     b: 2\nv:\n  - *w\n",
+			want:  "-\n  -  1 : 1\n     b: 2\n",
+		},
+		"two blanks after an indicator of an explicit value": {
+			input: "i: &i 1\nv:\n  ? a\n  :  !t *i : 1\n     b: 2\n",
+			want:  "? a\n:  1 : 1\n   b: 2\n",
+		},
+		"two blanks after the tag of a later key": {
+			input: "i: &i 1\nv:\n  a: 1\n  !t  *i : 2\n",
+			want:  "a: 1\n1 : 2\n",
+		},
+		"two blanks after the tag of a later key in a sequence": {
+			input: "i: &i 1\nv:\n  -  a: 1\n     !!str   *i : 2\n     b: 3\n",
+			want:  "-  a: 1\n   !!str \"1\" : 2\n   b: 3\n",
+		},
+		"block scalar before two blanks after a tag": {
+			input: "i: &i 1\nv:\n  a: |\n   x\n  !t  *i : 2\n",
+			want:  "a: |\n x\n1 : 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTaggedAliasKeyAfterEmptyValue(t *testing.T) {
+	t.Parallel()
+
+	// The keys of a whole document start at the first column. After a value
+	// without content, the text of the tag holds the line break before it. The
+	// text leaves out the tag and also the blanks after it. With those blanks,
+	// the key reads as the start of a mapping that is the value of "a".
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"value without content": {
+			input: "i: &i 1\na:\n!t  *i : 2\n",
+			want:  "i: &i 1\na:\n1 : 2\n",
+		},
+		"tag without content": {
+			input: "i: &i 1\na: !u\n!t  *i : 2\n",
+			want:  "i: &i 1\na: null\n1 : 2\n",
+		},
+		"anchor without content": {
+			input: "i: &i 1\na: &q\n!t  *i : 2\n",
+			want:  "i: &i 1\na: &q null\n1 : 2\n",
+		},
+		"explicit value without content": {
+			input: "i: &i 1\n? a\n:\n!t  *i : 2\n",
+			want:  "i: &i 1\n? a\n:\n1 : 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			decoded, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfCommentAfterPropsKeyColon(t *testing.T) {
 	t.Parallel()
 
