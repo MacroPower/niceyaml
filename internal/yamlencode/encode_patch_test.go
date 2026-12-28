@@ -3873,9 +3873,31 @@ func TestEncoderInlineRepeatedKeys(t *testing.T) {
 			want:     "!!binary 0x10: 1\n16: 2\n",
 			textOnly: true,
 		},
+		// The tag converts the text, so the mapping holds two keys.
 		"text of a hexadecimal number under a binary tag": {
-			value: repeatPair[yamlText, map[string]int]{V: "!!binary 0x10: 1", U: map[string]int{"0x10": 1}},
-			err:   differs("0x10"),
+			value:    repeatPair[yamlText, map[string]int]{V: "!!binary 0x10: 1", U: map[string]int{"0x10": 1}},
+			want:     "!!binary 0x10: 1\n\"0x10\": 1\n",
+			textOnly: true,
+		},
+		"text of a number under a float tag": {
+			value: repeatPair[yamlText, map[string]int]{
+				V: "!!float 100000000: 1",
+				U: map[string]int{"100000000": 1},
+			},
+			want:     "!!float 100000000: 1\n\"100000000\": 1\n",
+			textOnly: true,
+		},
+		"value of a number under a float tag": {
+			value: repeatPair[yamlText, map[string]int]{V: "!!float 100000000: 1", U: map[string]int{"1e+08": 1}},
+			err:   differs("1e+08"),
+		},
+		"text under a null tag": {
+			value: repeatPair[yamlText, map[string]int]{V: "!!null x: 1", U: map[string]int{"null": 1}},
+			err:   differs("null"),
+		},
+		"text under a null tag in a sequence key": {
+			value: repeatPair[yamlText, map[[1]any]int]{V: "? [!!null x]\n: 1", U: map[[1]any]int{{nil}: 2}},
+			err:   differs("[<nil>]"),
 		},
 		"hexadecimal number key": {
 			value: repeatPair[yamlText, map[string]int]{V: "0x1: 1", U: map[string]int{"1": 1}},

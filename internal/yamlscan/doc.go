@@ -23,7 +23,8 @@
 // moves whitespace to the token where niceyaml expects it. The pass in
 // misread.go refuses the tokens that the go-yaml parser misreads, and the
 // "%" of a directive in a flow collection. [FaultPlace] and [CoreTag]
-// serve the readers of the tokens.
+// serve the readers of the tokens. [CoreValue] converts a scalar to the
+// type of its tag for the packages that read parsed nodes.
 //
 // # Sync
 //

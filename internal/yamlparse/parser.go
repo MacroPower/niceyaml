@@ -2305,65 +2305,26 @@ func keyContent(n ast.Node) ast.Node {
 }
 
 // mapKeyIdentity returns the identity of the key n in the duplicate-key
-// check. Two keys of one mapping share an identity when a decode into a
-// map with string keys gives them one name. So a null takes "null", and a
-// bool, a number, an infinity, or a NaN takes its value as [fmt.Sprint]
-// prints it. So "1" and "0x1" share the identity "1", and "~" and "Null"
-// share "null". Every other scalar takes its text, as [parser.mapKeyText]
-// gives it. A tag keeps the identity of its node, apart from a tag that
-// reads a scalar as a string or by its text, as [parser.stringTagIdentity]
-// says. The identity of a flow collection holds the identity of each
+// check. Two keys of one mapping share an identity when a decode into an
+// any value gives them one name. So a null takes "null", and every other
+// scalar takes its value as [fmt.Sprint] prints it, with the conversion of
+// its tag, as [ScalarValue] returns it. So "1" and "0x1" share the
+// identity "1", "~" and "Null" share "null", and "!!float 100000000" takes
+// "1e+08". The identity of a flow collection holds the identity of each
 // scalar inside, as [parser.collectionItemIdentity] gives it. The identity
 // serves the duplicate-key check alone. The node path of a key keeps its
 // text, so the key "0x1" keeps the path "$.0x1".
 func (p *parser) mapKeyIdentity(n ast.Node) string {
-	switch nn := n.(type) {
-	case *ast.MappingKeyNode:
-		return p.mapKeyIdentity(nn.Value)
-	case *ast.TagNode:
-		if s, ok := p.stringTagIdentity(nn); ok {
-			return s
+	if v, ok := ScalarValue(n); ok {
+		if v == nil {
+			return "null"
 		}
-		return p.mapKeyIdentity(nn.Value)
-	case *ast.AnchorNode:
-		return p.mapKeyIdentity(nn.Value)
-	case *ast.NullNode:
-		return "null"
-	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
-		return fmt.Sprint(nn.(ast.ScalarNode).GetValue())
-	case *ast.MappingNode, *ast.SequenceNode:
-		return p.collectionKey(nn, false, p.collectionItemIdentity)
+		return fmt.Sprint(v)
+	}
+	if isCollectionKeyNode(n) {
+		return p.collectionKey(n, false, p.collectionItemIdentity)
 	}
 	return p.mapKeyText(n)
-}
-
-// stringTagIdentity returns the identity of a scalar under tag, as
-// [parser.mapKeyIdentity] gives it, when tag reads the scalar as a string
-// or by its text. It reports false for every other tag and node. The tags
-// "!!str" and "!!binary" read a written null, a bool, a number, an
-// infinity, or a NaN by its text, as in "~" or "0x1". They read the null
-// that the document leaves out, as in "? !!str", as empty text. A "!!" tag
-// under a "%TAG !!" directive with a custom prefix reads every null as "",
-// and every other scalar by its value. The tag keeps the identity of every
-// other node, so "!!str 'a'" takes "a". The identity looks through the
-// anchors below tag.
-func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
-	custom := tag.Directive != nil && !yamlscan.CoreDirective(tag)
-	if name := yamlscan.NodeTag(tag); !custom && name != token.StringTag && name != token.BinaryTag {
-		return "", false
-	}
-	switch nn := keyContent(tag.Value).(type) {
-	case *ast.NullNode:
-		if !custom && nn.Token != nil && nn.Token.Type != token.ImplicitNullType {
-			return nn.Token.Value, true
-		}
-		return "", true
-	case *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
-		if !custom {
-			return nn.GetToken().Value, true
-		}
-	}
-	return "", false
 }
 
 // collectionItemIdentity returns the identity of the scalar n inside a flow
@@ -2376,11 +2337,10 @@ func (p *parser) stringTagIdentity(tag *ast.TagNode) (string, bool) {
 // name that a decode gives a key. Every other scalar takes the identity
 // that [parser.mapKeyIdentity] gives it.
 func (p *parser) collectionItemIdentity(n ast.Node, key bool) string {
-	id := p.mapKeyIdentity(n)
-	if _, null := keyContent(n).(*ast.NullNode); null && !key && id == "null" {
+	if v, ok := ScalarValue(n); ok && v == nil && !key {
 		return "<nil>"
 	}
-	return id
+	return p.mapKeyIdentity(n)
 }
 
 // dupKey is the identity under which the duplicate-key check files a

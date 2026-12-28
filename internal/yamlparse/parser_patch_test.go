@@ -22804,6 +22804,26 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 			input: "{!!float 1: a, 1: b}\n",
 			err:   `mapping key "1" already defined at [1:2] 1:16`,
 		},
+		"an empty string under a null tag and a null": {
+			input: "{!!null '': a, null: b}\n",
+			err:   `mapping key "null" already defined at [1:2] 1:16`,
+		},
+		"a quoted number under a float tag and an integer of its value": {
+			input: "{!!float \"1.0\": a, 1: b}\n",
+			err:   `mapping key "1" already defined at [1:2] 1:20`,
+		},
+		"two spellings of the base64 text of some bytes under a binary tag": {
+			input: "{!!binary \"aGk=\": a, !!binary \"a Gk=\": b}\n",
+			err:   `mapping key "a Gk=" already defined at [1:2] 1:22`,
+		},
+		"a null item and a null tag over text in flow sequence keys": {
+			input: "{[~]: a, [!!null x]: b}\n",
+			err:   `mapping key "[x]" already defined at [1:2] 1:10`,
+		},
+		"a word and the word under an int tag that refuses it": {
+			input: "{x: a, !!int x: b}\n",
+			err:   `mapping key "x" already defined at [1:2] 1:8`,
+		},
 		"a null under a tag of a custom prefix and the empty key": {
 			input: "%TAG !! tag:example.com,2000:\n---\n{!!x : a, \"\": b}\n",
 			err:   `mapping key "" already defined at [3:2] 3:11`,
@@ -22861,8 +22881,23 @@ func TestParse_DuplicateKeyByDecodedName(t *testing.T) {
 		"a flow sequence key and the quoted key of its decoded name": {
 			input: "{[1, 2]: x, \"[1 2]\": y}\n",
 		},
-		"an empty string under a null tag and a null": {
-			input: "{!!null '': a, null: b}\n",
+		"an integer and a float tag over its text": {
+			input: "{100000000: a, !!float 100000000: b}\n",
+		},
+		"the empty key and a binary tag over the empty text": {
+			input: "{\"\": a, !!binary \"\": b}\n",
+		},
+		"a string and a null tag over its text": {
+			input: "{x: a, !!null x: b}\n",
+		},
+		"a string and a bool tag over its text": {
+			input: "{yes: a, !!bool yes: b}\n",
+		},
+		"a string item and a null tag over its text in flow sequence keys": {
+			input: "{[x]: a, [!!null x]: b}\n",
+		},
+		"one key in the values of a string and a null tag over its text": {
+			input: "{x: {a: 1}, !!null x: {a: 2}}\n",
 		},
 		"a number under a str tag and the integer of its value": {
 			input: "{!!str 0x1: a, 1: b}\n",
@@ -23104,8 +23139,8 @@ func TestParseBytes_BlockScalarKey(t *testing.T) {
 		"stripped key and the tilde key": {
 			input: "? |-\n  ~\n: x\n~: y\n",
 		},
-		"integer tagged key and an integer key of its value": {
-			input: "? !!int |-\n  0x1\n: x\n1: y\n",
+		"integer tagged key and a stripped key of its content": {
+			input: "? !!int |-\n  0x1\n: x\n? |-\n  0x1\n: y\n",
 		},
 		"literal keys of one content": {
 			input: "? |\n  a\n: 1\n? |\n  a\n: 2\n",
@@ -23134,6 +23169,10 @@ func TestParseBytes_BlockScalarKey(t *testing.T) {
 		"stripped key and an integer key of its value": {
 			input: "? |-\n  1\n: x\n0x1: y\n",
 			err:   `[4:1] mapping key "0x1" already defined at [1:1]`,
+		},
+		"integer tagged key and an integer key of its value": {
+			input: "? !!int |-\n  0x1\n: x\n1: y\n",
+			err:   `[4:1] mapping key "1" already defined at [1:1]`,
 		},
 		"stripped key and a null key of its content": {
 			input: "? |-\n  null\n: x\nnull: y\n",

@@ -26803,6 +26803,36 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 				err:   `1:17: mapping key "null" already defined at [1:2]`,
 				want:  map[string]any{"null": "b"},
 			},
+			"an integer and an int tag over the quoted text of its hexadecimal spelling": {
+				input: "{16: a, !!int \"0x10\": b}\n",
+				err:   `1:9: mapping key "0x10" already defined at [1:2]`,
+				want:  map[string]any{"16": "b"},
+			},
+			"an integer and a float tag over its quoted text": {
+				input: "{1: a, !!float \"1.0\": b}\n",
+				err:   `1:8: mapping key "1.0" already defined at [1:2]`,
+				want:  map[string]any{"1": "b"},
+			},
+			"a bool and a bool tag over a word that it converts": {
+				input: "{true: a, !!bool yes: b}\n",
+				err:   `1:11: mapping key "yes" already defined at [1:2]`,
+				want:  map[string]any{"true": "b"},
+			},
+			"a null and a null tag over text": {
+				input: "{null: a, !!null x: b}\n",
+				err:   `1:11: mapping key "x" already defined at [1:2]`,
+				want:  map[string]any{"null": "b"},
+			},
+			"two spellings of one time under a timestamp tag": {
+				input: "{!!timestamp 2001-12-14: a, !!timestamp \"2001-12-14T00:00:00Z\": b}\n",
+				err:   `1:29: mapping key "2001-12-14T00:00:00Z" already defined at [1:2]`,
+				want:  map[string]any{"2001-12-14 00:00:00 +0000 UTC": "b"},
+			},
+			"a null item and a null tag over text in flow sequence keys": {
+				input: "{[~]: a, [!!null x]: b}\n",
+				err:   `1:10: mapping key "[x]" already defined at [1:2]`,
+				want:  map[string]any{"[<nil>]": "b"},
+			},
 			"a str tag without content and the empty key": {
 				input: "? !!str\n: a\n? \"\"\n: b\n",
 				err:   `3:1: mapping key "" already defined at [1:1]`,
@@ -26896,6 +26926,45 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 			"a written null under a str tag and the empty key": {
 				input: "{!!str ~: a, \"\": b}\n",
 				want:  map[string]any{"~": "a", "": "b"},
+			},
+			"the empty key and a binary tag over the empty text": {
+				input: "\"\": 1\n!!binary \"\": 2\n",
+				want:  map[string]any{"": uint64(1), "[]": uint64(2)},
+			},
+			"an integer and a float tag over its text": {
+				input: "100000000: 1\n!!float 100000000: 2\n",
+				want:  map[string]any{"100000000": uint64(1), "1e+08": uint64(2)},
+			},
+			"a quoted hexadecimal integer and an int tag over its text": {
+				input: "{\"0x50\": 1, !!int \"0x50\": 2}\n",
+				want:  map[string]any{"0x50": uint64(1), "80": uint64(2)},
+			},
+			"a string and a null tag over its text": {
+				input: "{x: 1, !!null x: 2}\n",
+				want:  map[string]any{"x": uint64(1), "null": uint64(2)},
+			},
+			"a string and a binary tag over its text": {
+				input: "{\"aGk=\": 1, !!binary aGk=: 2}\n",
+				want:  map[string]any{"aGk=": uint64(1), "[104 105]": uint64(2)},
+			},
+			"a string and a bool tag over its text": {
+				input: "{yes: 1, !!bool \"yes\": 2}\n",
+				want:  map[string]any{"yes": uint64(1), "true": uint64(2)},
+			},
+			"a string and a timestamp tag over its text": {
+				input: "{2001-12-14: 1, !!timestamp 2001-12-14: 2}\n",
+				want:  map[string]any{"2001-12-14": uint64(1), "2001-12-14 00:00:00 +0000 UTC": uint64(2)},
+			},
+			"a string item and a null tag over its text in flow sequence keys": {
+				input: "{[x]: 1, [!!null x]: 2}\n",
+				want:  map[string]any{"[x]": uint64(1), "[<nil>]": uint64(2)},
+			},
+			"one key in the values of a string and a bool tag over its text": {
+				input: "{yes: {a: 1}, !!bool \"yes\": {a: 2}}\n",
+				want: map[string]any{
+					"yes":  map[string]any{"a": uint64(1)},
+					"true": map[string]any{"a": uint64(2)},
+				},
 			},
 			"a flow sequence key and a quoted key that spells its identity": {
 				input: "{? [a, 0x1] : x, \"[a, 1]\": y}\n",

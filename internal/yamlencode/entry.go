@@ -10,7 +10,7 @@ import (
 	"github.com/goccy/go-yaml/token"
 
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
-	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 )
 
 // nullKey is the text of the entryKey of a null key. A decode into a map with
@@ -27,10 +27,11 @@ type entryKey struct {
 	isScalar bool
 }
 
-// newEntryKey returns the entryKey of key. It looks through the "?", the tags,
-// and the anchors of key. A quoted key and a plain key with one value get the
-// same entryKey, as "1", 1, and 0x1 do. The tags "!!str" and "!!binary" read
-// a scalar by its text, so "!!str 0x1" gets the entryKey of "0x1" in quotes.
+// newEntryKey returns the entryKey of key. It looks through the "?" and the
+// anchors of key. A quoted key and a plain key with one value get the same
+// entryKey, as "1", 1, and 0x1 do. A scalar under a tag takes the value that
+// the tag converts it to, as [yamlparse.ScalarValue] returns it. So
+// "!!str 0x1" gets the entryKey of "0x1" in quotes.
 func newEntryKey(key ast.Node) entryKey {
 	switch n := key.(type) {
 	case *ast.MappingKeyNode:
@@ -40,14 +41,12 @@ func newEntryKey(key ast.Node) entryKey {
 		return newEntryKey(n.Value)
 
 	case *ast.TagNode:
-		if name := yamlscan.NodeTag(n); name == token.StringTag || name == token.BinaryTag {
-			switch content := astnode.Content(n.Value).(type) {
-			case *ast.NullNode, *ast.BoolNode, *ast.IntegerNode, *ast.FloatNode, *ast.InfinityNode, *ast.NanNode:
-				// The text of a null that the YAML does not write is empty.
-				text, _ := astnode.ScalarText(content)
-
-				return entryKey{text: text, isScalar: true}
+		if v, ok := yamlparse.ScalarValue(n); ok {
+			if v == nil {
+				return entryKey{text: nullKey, isScalar: true}
 			}
+
+			return entryKey{text: fmt.Sprint(v), isScalar: true}
 		}
 
 		return newEntryKey(n.Value)
@@ -101,7 +100,7 @@ func itemKey(node ast.Node, isKey bool) string {
 		return id.text
 	}
 
-	if _, isNull := astnode.Content(node).(*ast.NullNode); isNull && !isKey && id.text == nullKey {
+	if v, ok := yamlparse.ScalarValue(node); ok && v == nil && !isKey {
 		return "<nil>"
 	}
 

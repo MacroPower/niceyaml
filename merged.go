@@ -911,10 +911,6 @@ func newMergedSource(from *Source, text string, excerpts, positions bool, merge 
 		c.referenceErr = nil
 		c.noReferenceExcerpts = false
 
-		// The merge joins the keys of each mapping that a decode reads as
-		// one key.
-		c.distinctKeys = true
-
 		c.noExcerpts = !excerpts
 		c.noPositions = !positions
 

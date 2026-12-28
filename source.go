@@ -194,12 +194,6 @@ type sourceConfig struct {
 	noReferenceExcerpts bool
 	// Whether the parser accepts a mapping that holds the same key twice.
 	allowDuplicateKeys bool
-	// Whether the parser skips its check for duplicate keys, because a
-	// decode reads each key of every mapping of the text under a name of
-	// its own. The document that [NewSourceFromLayers] builds is such a
-	// text. The parser refuses some pairs of tagged keys that a decode
-	// reads as two keys, such as "" beside !!binary "".
-	distinctKeys bool
 	// Whether the parse reads a character that YAML does not allow, as in
 	// the YAML of a marshaler, which the encoder repairs.
 	anyCharacter bool
@@ -463,9 +457,6 @@ func (c *sourceConfig) pinned() sourceConfig {
 	// each named tag handle against its own directives.
 	out.anyTagHandle = false
 	out.valueText = false
-	// The new text can hold a key twice, although the text of a merge does
-	// not.
-	out.distinctKeys = false
 
 	return out
 }
@@ -589,13 +580,15 @@ func WithFS(fsys fs.FS) SourceOption {
 // The option reaches both the parser and the decoder. A decode reads each
 // key under the name that a decode into an any value gives it. That name
 // is the text of a string, null for a null, and the value as [fmt.Sprint]
-// prints it for any other scalar. When [Source.File] parses the document,
-// the parser compares the keys of a mapping by that name. It refuses a key
-// that shares the name of an earlier key of the mapping with an error that
-// matches [ErrSyntax]. So it refuses 1 beside 0x1 or "1", and null beside
-// ~. It compares a flow collection key only with other flow collection
-// keys, by the name of each scalar inside. It compares an alias key by the
-// name of its anchor.
+// prints it for any other scalar. A tag converts the scalar first, so
+// `!!float 100000000` has the name 1e+08. When [Source.File] parses the
+// document, the parser compares the keys of a mapping by that name. It
+// refuses a key that shares the name of an earlier key of the mapping with
+// an error that matches [ErrSyntax]. So it refuses 1 beside 0x1, "1", or
+// `!!int "1"`, and null beside ~. It accepts 100000000 beside
+// `!!float 100000000`. It compares a flow collection key only with other
+// flow collection keys, by the name of each scalar inside. It compares an
+// alias key by the name of its anchor.
 //
 // Without the option, a decode refuses two entries of one mapping that it
 // reads under one name with an error that matches [ErrDecode], at the
@@ -1125,7 +1118,7 @@ func readFile(path string, limit int) ([]byte, error) {
 func (s *Source) parserOptions() []yamlparse.Option {
 	var opts []yamlparse.Option
 
-	if s.allowDuplicateKeys || s.distinctKeys {
+	if s.allowDuplicateKeys {
 		opts = append(opts, yamlparse.AllowDuplicateMapKey())
 	}
 

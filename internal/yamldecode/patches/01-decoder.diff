@@ -2026,7 +2026,7 @@
 +			)
 +		}
 +		// The message leaves the text out, because it can hold a secret.
-+		b, err := format.DecodeBase64(str)
++		b, err := yamlscan.DecodeBase64(str)
 +		if err != nil {
 +			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
 +		}
@@ -4484,7 +4484,7 @@
 -			// invalid format
 -			continue
 -		}
-+	if t, ok := format.ParseTimestamp(s); ok {
++	if t, ok := yamlscan.ParseTimestamp(s); ok {
  		return t, nil
  	}
 -	return time.Time{}, nil

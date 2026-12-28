@@ -1400,7 +1400,6 @@ func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decode
 
 	source := NewSourceFromBytes(text, func(c *sourceConfig) {
 		c.allowDuplicateKeys = n.source.allowDuplicateKeys
-		c.distinctKeys = n.source.distinctKeys
 
 		// The decoder wrote the text from a node of a document whose
 		// directives can declare a named tag handle of the node.

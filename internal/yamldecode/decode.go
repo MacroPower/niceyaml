@@ -2104,7 +2104,7 @@ func (d *Decoder) tagToValue(ctx context.Context, n *ast.TagNode, value ast.Node
 			}
 		}
 		// The message leaves the text out, because it can hold a secret.
-		b, err := format.DecodeBase64(text)
+		b, err := yamlscan.DecodeBase64(text)
 		if err != nil {
 			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
 		}
@@ -4650,7 +4650,7 @@ func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, erro
 	if !ok {
 		return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), d.valueToken(src))
 	}
-	if t, ok := format.ParseTimestamp(s); ok {
+	if t, ok := yamlscan.ParseTimestamp(s); ok {
 		return t, nil
 	}
 	return time.Time{}, errors.ErrTypeMismatch(reflect.TypeOf(time.Time{}), reflect.TypeOf(v), d.valueToken(src))

@@ -166,8 +166,8 @@
 +			}
  		}
  		// The message leaves the text out, because it can hold a secret.
--		b, err := format.DecodeBase64(str)
-+		b, err := format.DecodeBase64(text)
+-		b, err := yamlscan.DecodeBase64(str)
++		b, err := yamlscan.DecodeBase64(text)
  		if err != nil {
  			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
  		}
@@ -538,10 +538,9 @@
  
 --- a/format/format.go
 +++ b/format/format.go
-@@ -12,6 +12,7 @@
+@@ -12,5 +12,6 @@
  	"strconv"
  	"strings"
- 	"time"
 +	"unicode/utf8"
  
  	"github.com/goccy/go-yaml/ast"
