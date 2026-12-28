@@ -49901,8 +49901,9 @@ func TestDocument_Decode_TextOfColonInFlowPlainScalar(t *testing.T) {
 	// text. In a flow mapping, go-yaml reads the colon of most such scalars
 	// as the value indicator. The text writes each pair of a flow sequence
 	// in braces, so the key of such a pair takes the quotes too. A scalar
-	// outside a flow collection keeps its text. Go-yaml and an
-	// UnmarshalJSON method read the text as the document reads it.
+	// with a colon inside it keeps its text outside a flow collection.
+	// Go-yaml and an UnmarshalJSON method read the text as the document
+	// reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -50082,6 +50083,146 @@ func TestDocument_Decode_TextOfColonInFlowPlainScalar(t *testing.T) {
 			assert.JSONEq(t, string(want), string(texts["v"]))
 		})
 	}
+}
+
+func TestDocument_Decode_TextOfPlainScalarEndingInColon(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A flow sequence can hold a plain ":" after an anchor or a tag, and a
+	// key can end in a colon. In block text, both libraries read the colon at
+	// the end of such a scalar as the indicator of a pair. So a type that
+	// reads text gets the scalar in double quotes when an alias writes it, or
+	// when it is the whole text.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"alias as a value of a block mapping": {
+			input: "a: [&x :]\nv:\n  q: *x\n",
+			want:  "q: \":\"",
+		},
+		"alias of an entry before another entry": {
+			input: "a: [&x :, b]\nv:\n  q: *x\n  r: 1\n",
+			want:  "q: \":\"\nr: 1\n",
+		},
+		"alias as an entry of a block sequence": {
+			input: "a: [&x :]\nv:\n  - *x\n  - b\n",
+			want:  "- \":\"\n- b\n",
+		},
+		"alias on the line after the key": {
+			input: "a: [&x :]\nv:\n  q:\n    *x\n",
+			want:  "q:\n  \":\"",
+		},
+		"alias before a comment": {
+			input: "a: [&x :]\nv:\n  q: *x # c\n",
+			want:  "q: \":\" # c\n",
+		},
+		"alias as the key and the value of an explicit pair": {
+			input: "a: [&x :]\nv:\n  ? *x\n  : *x\n",
+			want:  "? \":\"\n: \":\"",
+		},
+		"alias in a flow sequence": {
+			input: "a: [&x :]\nv:\n  q: [*x]\n",
+			want:  "q: [\":\"]\n",
+		},
+		"alias of a quoted colon": {
+			input: "a: [&x ':']\nv:\n  q: *x\n",
+			want:  "q: ':'",
+		},
+		"alias of a tagged colon": {
+			input: "a: [&x !t :]\nv:\n  q: *x\n",
+			want:  "q: !t \":\"",
+		},
+		"alias of a colon with a tag before the anchor": {
+			input: "a: [!t &x :]\nv:\n  q: *x\n",
+			want:  "q: &x !t \":\"",
+		},
+		"alias under a string tag of a tagged colon": {
+			input: "a: [&x !t :]\nv:\n  q: !!str *x\n",
+			want:  "q: !!str \":\"",
+		},
+		"alias under a secondary tag with a custom prefix": {
+			input: "%TAG !! tag:x,1:\n---\na: [&x !t :]\nv:\n  q: !!u *x\n",
+			want:  "%TAG !! tag:x,1:\n---\nq: !<tag:x,1:u> \":\"",
+		},
+		"alias of an alias": {
+			input: "a: [&x :]\nb: [&y !t *x]\nv:\n  q: *y\n",
+			want:  "q: \":\"",
+		},
+		"alias as the whole text": {
+			input: "a: [&x :]\nv: *x\n",
+			want:  "\":\"",
+		},
+		"alias of a tagged colon as the whole text": {
+			input: "a: [&x !t :]\nv: *x\n",
+			want:  "!t \":\"",
+		},
+		"alias of a key that ends in a colon": {
+			input: "a:\n  &x b:: 1\nv:\n  q: *x\n",
+			want:  "q: \"b:\"",
+		},
+		"alias of a flow key that ends in a colon": {
+			input: "a: [&x b::]\nv:\n  q: *x\n",
+			want:  "q: \"b:\"",
+		},
+		"key that ends in a colon": {
+			input: "v:\n  &x b:: 1\n",
+			want:  "&x b:: 1\n",
+		},
+		"alias of a mapping with a key that ends in a colon": {
+			input: "a: &x\n  b:: 1\nv:\n  q: *x\n",
+			want:  "q:\n  b:: 1\n",
+		},
+		"alias of a scalar with a colon inside": {
+			input: "a: [&x b:c]\nv:\n  q: *x\n",
+			want:  "q: b:c",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfColonAsFlowEntry(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets each entry of a flow sequence as a text of
+	// its own. Both libraries read a bare ":" there as a pair of nulls, so
+	// the text holds the quotes.
+	got, err := yamltest.FirstDocument(t, "[&x :, !t :, *x, b]\n").Decode[[]rawText](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []rawText{
+		{text: "\":\""},
+		{text: "!t \":\""},
+		{text: "\":\""},
+		{text: "b"},
+	}, got)
 }
 
 func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {

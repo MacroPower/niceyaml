@@ -27210,3 +27210,67 @@ func TestUnmarshalReusedAnchorNameInAny(t *testing.T) {
 	assert.Equal(t, uint64(2), got.B)
 	assert.Equal(t, 2, got.C)
 }
+
+func TestUnmarshalerBytesPlainScalarEndingInColon(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml reads a colon at the end of a plain scalar in block text as the
+	// indicator of a pair. So the text writes such a scalar double-quoted
+	// when an alias writes it, or when it is the whole text.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"alias in a block mapping": {
+			src:  "a: [&x :]\nv:\n  q: *x\n  r: 1\n",
+			want: "q: \":\"\nr: 1",
+		},
+		"alias in a block sequence": {
+			src:  "a: [&x :]\nv:\n  - *x\n  - 1\n",
+			want: "- \":\"\n- 1",
+		},
+		"alias before a comment": {
+			src:  "a: [&x :]\nv:\n  q: *x # c\n  r: 1\n",
+			want: "q: \":\" # c\nr: 1",
+		},
+		"alias of a tagged scalar": {
+			src:  "a: [&x !t :]\nv:\n  q: *x\n  r: 1\n",
+			want: "q: !t \":\"\nr: 1",
+		},
+		"tagged alias of a tagged scalar": {
+			src:  "%TAG !! tag:x,1:\n---\na: [&x !t :]\nv:\n  q: !!u *x\n  r: 1\n",
+			want: "%TAG !! tag:x,1:\n---\nq: !<tag:x,1:u> \":\"\nr: 1",
+		},
+		"alias of a key": {
+			src:  "a:\n  &x b:: 1\nv:\n  q: *x\n  r: 1\n",
+			want: "q: \"b:\"\nr: 1",
+		},
+		"alias as the whole text": {
+			src:  "a: [&x :]\nv: *x\n",
+			want: "\":\"",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			// With CommentToMap, the text keeps the comments.
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.UnmarshalWithOptions([]byte(tc.src), &got, yaml.CommentToMap(yaml.CommentMap{})))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var reread, stock any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
+			assert.Equal(t, want.V, reread)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.Equal(t, want.V, stock)
+		})
+	}
+}

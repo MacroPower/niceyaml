@@ -28,6 +28,32 @@
  	// keyStart is the `?` of the explicit key of an entry of a block
  	// mapping that the formatter writes, and keyLine is the text that the
  	// formatter wrote before that `?` on its line, as markKey records
+@@ -524,7 +538,7 @@
+ 	// place of the props of the anchor.
+ 	aliasTag *ast.TagNode
+ 	// quoted is the token of the plain scalar that origin writes
+-	// double-quoted, as quotedScalar reports it.
++	// double-quoted, as quotedScalar or colonScalar reports it.
+ 	quoted *token.Token
+ }
+ 
+@@ -759,6 +773,7 @@
+ 	}
+ 	f.block = indent
+ 	f.loneLiteral, _ = blockScalarOf(n)
++	f.quoted = colonScalar(n)
+ 	text := f.formatNode(n)
+ 	if lit, column, ok := indicatorOf(n); ok {
+ 		// The root of the text can be the node of an anchor that the
+@@ -1508,7 +1523,7 @@
+ 	}
+ 	if tk == f.quoted {
+ 		// niceyaml: the scalar follows a string tag, as quotedScalar
+-		// describes.
++		// describes, or it ends in a colon, as colonScalar describes.
+ 		if i := strings.LastIndex(text, tk.Value); i >= 0 {
+ 			text = text[:i] + strconv.Quote(tk.Value) + text[i+len(tk.Value):]
+ 		}
 @@ -1526,7 +1540,7 @@
  		// between a quoted key and its colon, as in "{'a'\t: 1}".
  		text = quoteTabs(text, tk)
@@ -980,6 +1006,39 @@
  }
  
  // quotedScalar returns the token of the plain scalar under n, a tag, or
+@@ -5519,6 +5954,32 @@
+ 	return tk
+ }
+ 
++// colonScalar returns the token of the plain scalar that node holds, past
++// its anchors and tags, when the text of that scalar ends in a colon. It
++// returns nil otherwise. niceyaml: a flow sequence can hold a plain ":", as
++// in "[&x :]", and a key can end in a colon, as in "&x a:: 1". The text can
++// write such a scalar in another place, as its root or for an alias. Both
++// libraries read the colon as the indicator of a pair in block text there,
++// as in "q: :", so the text writes the scalar double-quoted, as in
++// "q: \":\"".
++func colonScalar(node ast.Node) *token.Token {
++	for {
++		switch n := node.(type) {
++		case *ast.AnchorNode:
++			node = n.Value
++		case *ast.TagNode:
++			node = n.Value
++		case *ast.StringNode:
++			if tk := n.Token; tk != nil && tk.Type == token.StringType && strings.HasSuffix(tk.Value, ":") {
++				return tk
++			}
++			return nil
++		default:
++			return nil
++		}
++	}
++}
++
+ // formatTagBody writes n without the comment lines above it.
+ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
+ 	if f.mergeKeyBeforeBlockScalar(n) {
 @@ -5578,6 +5942,13 @@
  		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(n, true) +
  			f.formatCommentGroup(anchor.Name.GetComment())
@@ -1307,6 +1366,30 @@
  	}
  	// Go-yaml groups an anchor, and an anchor with a tag, only with a
  	// scalar on their line. So the formatter writes the properties of an
+@@ -8437,19 +8948,21 @@
+ 				for _, cm := range lead {
+ 					formatted += f.formatComment(cm)
+ 				}
+-				lone := f.loneLiteral
++				lone, quotedToken := f.loneLiteral, f.quoted
+ 				if scalar != nil {
+ 					// niceyaml: the tag of the alias goes right before
+ 					// the scalar of the anchor, in place of the props of
+ 					// the anchor, as liftsAliasTag describes.
+ 					f.lifted, f.liftedTag, f.liftedText = scalar.GetToken(), f.tagValue(aliasTag.Start), quoted
+ 					f.loneLiteral, _ = blockScalarOf(scalar)
++					f.quoted = colonScalar(scalar)
+ 					formatted += f.formatNode(scalar)
+ 				} else {
+ 					f.loneLiteral, _ = blockScalarOf(node)
++					f.quoted = colonScalar(node)
+ 					formatted += f.formatNode(node)
+ 				}
+-				f.loneLiteral = lone
++				f.loneLiteral, f.quoted = lone, quotedToken
+ 				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
+ 					// niceyaml: both readers refuse a block collection on
+ 					// the line of a colon, as in "c: k: 1". The scanner
 @@ -8926,9 +9339,8 @@
  }
  
