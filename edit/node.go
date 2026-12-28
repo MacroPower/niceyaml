@@ -11,6 +11,7 @@ import (
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/hook"
+	"go.jacobcolvin.com/niceyaml/internal/marshaler"
 	"go.jacobcolvin.com/niceyaml/internal/unmarshaler"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -19,7 +20,8 @@ import (
 // init has every decode refuse a value of type [Node] or [Doc], as
 // [unmarshaler.Refuse] describes. A type with a field of either type is a
 // mistake of the program and no fault of the document, so each error comes
-// inside [niceyaml.Unchecked].
+// inside [niceyaml.Unchecked]. An encode refuses such a value too when it
+// is not behind a pointer, as [marshaler.RefuseValue] describes.
 //
 //nolint:gochecknoinits // The niceyaml package cannot import edit, so edit names the types when it loads.
 func init() {
@@ -33,6 +35,8 @@ func init() {
 			"a decode does not fill an edit.Doc: create the Doc of a document with edit.New instead",
 		))
 	})
+	marshaler.RefuseValue[Node]()
+	marshaler.RefuseValue[Doc]()
 }
 
 // Node is a handle on one place of a [Doc]: the root, an entry of a
@@ -1346,7 +1350,9 @@ func (n *Node) DecodeInto(ctx context.Context, v any, opts ...niceyaml.DecodeOpt
 // [ErrValue] describes. A node of another Doc fails the Set with ErrValue.
 // The root of an empty document encodes as null, because its Decode
 // returns the zero value. Set calls each MarshalYAML method twice, so a
-// Set of a node decodes its value twice. A nil Node encodes as null.
+// Set of a node decodes its value twice. A nil Node encodes as null. A
+// Node that is not behind a pointer encodes by the rule that
+// [niceyaml.Node.MarshalYAML] gives for such a [niceyaml.Node].
 func (n *Node) MarshalYAML(ctx context.Context) (any, error) {
 	if n == nil {
 		return nil, nil //nolint:nilnil // A nil pointer encodes as null.

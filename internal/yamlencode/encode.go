@@ -38,6 +38,7 @@ type Encoder struct {
 	anchorNameMap              map[string]struct{}
 	anchorCallback             func(*ast.AnchorNode, interface{}) error
 	customMarshalerMap         map[reflect.Type]func(context.Context, interface{}) ([]byte, error)
+	refusedValues              map[reflect.Type]struct{} // the types of RefuseValue.
 	omitZero                   bool
 	omitEmpty                  bool
 	autoInt                    bool
@@ -1152,6 +1153,9 @@ type IsZeroer interface {
 }
 
 func (e *Encoder) isOmittedByOmitZero(v reflect.Value) bool {
+	if e.refusesValue(v.Type()) {
+		return v.IsZero()
+	}
 	kind := v.Kind()
 	if v.CanInterface() {
 		if z, ok := v.Interface().(IsZeroer); ok {
@@ -1217,6 +1221,9 @@ func (e *Encoder) isOmittedByOmitEmptyOption(v reflect.Value) bool {
 // Furthermore, for non-pointer structs, if all fields are eligible for exclusion,
 // the struct itself will also be excluded. These behaviors are originally the functionality of omitzero.
 func (e *Encoder) isOmittedByOmitEmptyTag(v reflect.Value) bool {
+	if e.refusesValue(v.Type()) {
+		return v.IsZero()
+	}
 	kind := v.Kind()
 	if z, ok := v.Interface().(IsZeroer); ok {
 		if (kind == reflect.Ptr || kind == reflect.Interface) && v.IsNil() {

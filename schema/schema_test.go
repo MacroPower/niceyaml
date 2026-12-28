@@ -1815,6 +1815,10 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 			data: typedConfig{Listen: typedListen{Port: 99999}},
 			want: "$.listen.port: 99999 is greater than 65535",
 		},
+		"pointer to a Node": {
+			data: map[string]any{"listen": yamltest.FirstDocument(t, "port: 99999\n")},
+			want: "$.listen.port: 99999 is greater than 65535",
+		},
 		"pointer to a struct": {
 			data: &typedConfig{Listen: typedListen{Port: 99999}},
 			want: "$.listen.port: 99999 is greater than 65535",
@@ -1963,6 +1967,12 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 			"channel inside a slice": {
 				data: map[string]any{"tags": []any{make(chan int)}},
 				err:  encoder.ErrEncode,
+			},
+			"Node without a pointer": {
+				data: map[string]any{"listen": *yamltest.FirstDocument(t, "port: 80\n")},
+				err:  encoder.ErrEncode,
+				want: "validate schema: encode niceyaml.Node: value does not encode: the type niceyaml.Node " +
+					"does not encode without a pointer: hold a value of type *niceyaml.Node instead",
 			},
 			"marshaler that fails": {
 				data: map[string]any{"listen": failingMarshaler{}},

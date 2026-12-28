@@ -1134,6 +1134,10 @@ func (s *Schema) Check(ctx context.Context, n *niceyaml.Node) error {
 // applies the limit to that text, and ValidateValue returns an error
 // matching ErrExcessiveAliasing for text past the limit.
 //
+// A Node or a Source that is not behind a pointer fails the encode, except
+// a zero one, which encodes as null, as [encoder.Encoder.Encode] describes.
+// ValidateValue returns the error of that encode.
+//
 // The limit follows the rule that gopkg.in/yaml.v3 applies to the share of
 // aliased nodes in a document. The yaml.v3 decoder applies the rule to
 // each node during its decode, but ValidateValue applies it once to the

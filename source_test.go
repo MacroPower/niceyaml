@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -10121,6 +10122,31 @@ func TestSource_MarshalYAML(t *testing.T) {
 		got, err := encoder.Marshal(t.Context(), map[string]any{"a": source})
 		require.NoError(t, err)
 		assert.Equal(t, "a: null\n", string(got))
+	})
+
+	t.Run("source held by value", func(t *testing.T) {
+		t.Parallel()
+
+		// A copy of a Source copies its locks, which vet refuses, so
+		// reflection makes the copy.
+		held := reflect.ValueOf(niceyaml.NewSourceFromString("a: 1\n")).Elem().Interface()
+
+		_, err := encoder.Marshal(t.Context(), map[string]any{"x": held})
+		require.ErrorIs(t, err, encoder.ErrEncode)
+		require.ErrorContains(t, err,
+			"the type niceyaml.Source does not encode without a pointer: hold a value of type *niceyaml.Source instead")
+	})
+
+	t.Run("zero source held by value encodes as null", func(t *testing.T) {
+		t.Parallel()
+
+		var v struct {
+			X niceyaml.Source `yaml:"x"`
+		}
+
+		got, err := encoder.Marshal(t.Context(), &v)
+		require.NoError(t, err)
+		assert.Equal(t, "x: null\n", string(got))
 	})
 }
 

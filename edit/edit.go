@@ -1516,7 +1516,9 @@ func (d *Doc) Node() *niceyaml.Node {
 // program that keeps them writes [Doc.Text] instead.
 //
 // MarshalYAML fails as a decode of that Node fails. A Doc of an empty
-// document and a nil Doc each encode as null.
+// document and a nil Doc each encode as null. A Doc that is not behind a
+// pointer encodes by the rule that [niceyaml.Node.MarshalYAML] gives for
+// such a [niceyaml.Node].
 func (d *Doc) MarshalYAML(ctx context.Context) (any, error) {
 	if d == nil {
 		return nil, nil //nolint:nilnil // A nil pointer encodes as null.

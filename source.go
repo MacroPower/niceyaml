@@ -2051,7 +2051,9 @@ func (s *Source) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, er
 // returns. [go.jacobcolvin.com/niceyaml/encoder.Marshal] thus writes a
 // Source as the value of its document. For a Source that holds more than
 // one document, or a document that does not parse, MarshalYAML returns the
-// error that Source.Document returns. A nil Source encodes as null.
+// error that Source.Document returns. A nil Source encodes as null. A
+// Source that is not behind a pointer encodes by the rule that
+// [Node.MarshalYAML] gives for such a Node.
 func (s *Source) MarshalYAML(ctx context.Context) (any, error) {
 	if s == nil {
 		return nil, nil //nolint:nilnil // A nil pointer encodes as null.

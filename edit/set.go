@@ -220,6 +220,9 @@ type payload struct {
 // or the block and flow styles of that value. Of its tags, the copy holds
 // only !!binary and !!timestamp. A [Doc] as v, or inside v, encodes the
 // same way as the value of its document, as [Doc.MarshalYAML] describes.
+// A Node or a Doc that is not behind a pointer fails the Set, except a zero
+// one, which writes null, as
+// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode] describes.
 //
 // A value of a type writes by the MarshalYAML or MarshalText method of the
 // type, or by the marshalers that [WithMarshalers] gives the Doc, and

@@ -2980,6 +2980,40 @@ func TestNode_MarshalYAML(t *testing.T) {
 	})
 }
 
+func TestNode_MarshalYAML_heldByValue(t *testing.T) {
+	t.Parallel()
+
+	dst := paths.Doc().Child("dst")
+
+	t.Run("Set of a Node held by value", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, stringtest.LinesLF("src: 1", "dst: old"))
+		text := d.Text()
+
+		err := d.Apply(t.Context(), paths.Doc(), func(ctx context.Context, root *edit.Node) error {
+			src := root.At(paths.Doc().Child("src"))
+
+			return root.At(dst).Set(ctx, []edit.Node{*src})
+		})
+		require.ErrorIs(t, err, edit.ErrValue)
+		require.ErrorContains(t, err,
+			"the type edit.Node does not encode without a pointer: hold a value of type *edit.Node instead")
+		assert.Equal(t, text, d.Text())
+	})
+
+	t.Run("Set of a zero Node held by value", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, "dst: old\n")
+
+		err := d.Apply(t.Context(), paths.Doc(), func(ctx context.Context, root *edit.Node) error {
+			return root.At(dst).Set(ctx, []edit.Node{{}})
+		})
+		requireEdit(t, d, err, "", stringtest.LinesLF("dst:", "  - null"))
+	})
+}
+
 func TestNode_At(t *testing.T) {
 	t.Parallel()
 

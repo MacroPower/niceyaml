@@ -18,6 +18,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/datapath"
 	"go.jacobcolvin.com/niceyaml/internal/decodetree"
+	"go.jacobcolvin.com/niceyaml/internal/marshaler"
 	"go.jacobcolvin.com/niceyaml/internal/pathindex"
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
 	"go.jacobcolvin.com/niceyaml/internal/segment"
@@ -38,6 +39,11 @@ func init() {
 	unmarshaler.Refuse[Source](func() error {
 		return Unchecked(errors.New("a decode does not fill a niceyaml.Source: decode into an ast.Node instead"))
 	})
+
+	// The MarshalYAML method of each type is on its pointer, so the encoder
+	// does not find it at a Node or a Source held by value.
+	marshaler.RefuseValue[Node]()
+	marshaler.RefuseValue[Source]()
 }
 
 // documentState returns the [*aliasing.State] of the document of n, a

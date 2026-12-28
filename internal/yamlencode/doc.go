@@ -146,6 +146,11 @@
 // make the encoder encode the key of a map entry before the value, in the
 // order of the text.
 //
+// The diffs make the encoder refuse a value of a type that the [RefuseValue]
+// option names when the value is not behind a pointer. An omitempty or an
+// omitzero option omits such a value only when it is the zero value. The
+// refuse.go file, which sync.sh does not write, holds the option.
+//
 // The tests of this package hold a case for each difference from go-yaml's
 // encoder.
 //

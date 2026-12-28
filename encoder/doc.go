@@ -29,6 +29,9 @@
 //
 //	data, err := encoder.Marshal(ctx, nodes)
 //
+// The value must hold a pointer to each Node, as [Encoder.Encode]
+// describes.
+//
 // [Marshal], [New], and [Encoder.Encode] take the same options. The
 // options of an Encode call apply to its document only, after those of
 // [New]. Each encoder setting that this package supports has an option of

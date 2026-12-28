@@ -32,6 +32,9 @@ var (
 	//
 	//   - A value of a type that go-yaml does not encode, such as a
 	//     channel or a function.
+	//   - A [go.jacobcolvin.com/niceyaml.Node] or another type of niceyaml
+	//     that the value holds without a pointer, as [Encoder.Encode]
+	//     describes.
 	//   - The error that a value's own MarshalYAML, MarshalText, or
 	//     MarshalJSON method returns, or a function of [CustomMarshaler].
 	//     That error stays in the chain.
@@ -329,9 +332,11 @@ func WithOmitEmpty(enabled bool) Option {
 // value of a type without an IsZero method is also zero when it is an
 // empty string, a nil slice or map, a zero number, or false. A struct
 // without an IsZero method is zero when each of its exported fields is
-// zero, even when an unexported field is not. The encoder keeps every
-// array, even one whose elements are all zero. It also keeps a slice or
-// map of length zero that is not nil.
+// zero, even when an unexported field is not. A
+// [go.jacobcolvin.com/niceyaml.Node] and the other types of niceyaml that
+// [Encoder.Encode] refuses without a pointer are zero only when every
+// field is. The encoder keeps every array, even one whose elements are all
+// zero. It also keeps a slice or map of length zero that is not nil.
 func WithOmitZero(enabled bool) Option {
 	return func(c *config) {
 		c.omitZero = enabled
@@ -665,6 +670,11 @@ func newDocEncoder(c config) *docEncoder {
 	// marshaler of the encoder.
 	d.opts = append(c.yamlOptions(), astMarshalers()...)
 
+	// The refusals of types such as niceyaml.Node come ahead of the
+	// marshalers of the options too, so a function of the options for such
+	// a type replaces its refusal.
+	d.opts = append(d.opts, marshaler.Refusals()...)
+
 	// The encoder of marshalText runs inside the encoder of the document, so
 	// the two find a value that contains itself through the function of a
 	// type.
@@ -709,6 +719,14 @@ func newDocEncoder(c config) *docEncoder {
 // describes. The encode does not write the comments, the quotes, or the
 // block and flow styles of their text. Of the tags of their text, it
 // writes only !!binary and !!timestamp.
+//
+// A program holds each of these types behind a pointer. A value of one of
+// them that is not behind a pointer, such as an element of a
+// []niceyaml.Node, fails the encode with an error that names the pointer
+// type to hold. The zero value encodes as null, because a decode leaves it
+// in a field whose key the document does not hold. An omitempty or an
+// omitzero option of a field omits the zero value alone. A function of
+// [CustomMarshaler] for the type writes both values.
 //
 // Encode double-quotes each string that go-yaml otherwise writes unquoted
 // or as a literal block in a form that reads back as a different value or

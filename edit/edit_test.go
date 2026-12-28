@@ -12549,6 +12549,26 @@ func TestDoc_MarshalYAML(t *testing.T) {
 		assert.Equal(t, "x: null\n", string(got))
 	})
 
+	t.Run("Doc held by value", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := encoder.Marshal(t.Context(), map[string]any{"x": *newDoc(t, "a: 1\n")})
+		require.ErrorIs(t, err, encoder.ErrEncode)
+		require.ErrorContains(
+			t,
+			err,
+			"the type edit.Doc does not encode without a pointer: hold a value of type *edit.Doc instead",
+		)
+	})
+
+	t.Run("zero Doc held by value encodes as null", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := encoder.Marshal(t.Context(), map[string]any{"x": edit.Doc{}})
+		require.NoError(t, err)
+		assert.Equal(t, "x: null\n", string(got))
+	})
+
 	t.Run("document that does not decode", func(t *testing.T) {
 		t.Parallel()
 

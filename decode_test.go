@@ -8043,6 +8043,130 @@ func TestNode_MarshalYAML(t *testing.T) {
 	})
 }
 
+func TestNode_MarshalYAML_heldByValue(t *testing.T) {
+	t.Parallel()
+
+	const refusal = "the type niceyaml.Node does not encode without a pointer: hold a value of type *niceyaml.Node instead"
+
+	type field struct {
+		X niceyaml.Node `yaml:"x"`
+	}
+
+	type omitted struct {
+		X niceyaml.Node `yaml:"x,omitempty"`
+	}
+
+	type nested struct {
+		In field `yaml:"in,omitempty"`
+	}
+
+	type inline struct {
+		A int           `yaml:"a"`
+		X niceyaml.Node `yaml:",inline"`
+	}
+
+	doc := *yamltest.FirstDocument(t, "a: 1\n")
+	empty := *yamltest.FirstDocument(t, "")
+
+	refused := map[string]struct {
+		input any
+		opts  []encoder.Option
+	}{
+		"root":                      {input: doc},
+		"entry of a map of any":     {input: map[string]any{"x": doc}},
+		"entry of a map of Nodes":   {input: map[string]niceyaml.Node{"x": doc}},
+		"element of a slice":        {input: []niceyaml.Node{doc}},
+		"field":                     {input: field{X: doc}},
+		"field behind a pointer":    {input: &field{X: doc}},
+		"field with omitempty":      {input: omitted{X: doc}},
+		"field below omitempty":     {input: nested{In: field{X: doc}}},
+		"field under WithOmitEmpty": {input: field{X: doc}, opts: []encoder.Option{encoder.WithOmitEmpty(true)}},
+		"field under WithOmitZero":  {input: field{X: doc}, opts: []encoder.Option{encoder.WithOmitZero(true)}},
+		"inline field":              {input: inline{X: doc}},
+		"node of an empty document": {input: map[string]any{"x": empty}},
+		"value of a function": {
+			input: new(net.IPNet),
+			opts: []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler(
+				func(context.Context, net.IPNet) (any, error) { return doc, nil },
+			))},
+		},
+		"removed function": {
+			input: map[string]any{"x": doc},
+			opts:  []encoder.Option{encoder.WithMarshalers(encoder.CustomMarshaler[niceyaml.Node](nil))},
+		},
+	}
+
+	for name, tc := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.input, tc.opts...)
+			require.ErrorIs(t, err, encoder.ErrEncode)
+			require.ErrorContains(t, err, refusal)
+			assert.False(t, niceyaml.IsInvalid(err))
+			assert.Nil(t, got)
+		})
+	}
+
+	path := encoder.WithMarshalers(encoder.CustomMarshaler(
+		func(_ context.Context, n niceyaml.Node) (any, error) { return n.Path().String(), nil },
+	))
+
+	written := map[string]struct {
+		input any
+		want  string
+		opts  []encoder.Option
+	}{
+		"zero Node at the root":           {input: niceyaml.Node{}, want: "null\n"},
+		"zero Node in a map of any":       {input: map[string]any{"x": niceyaml.Node{}}, want: "x: null\n"},
+		"zero Node in a field":            {input: field{}, want: "x: null\n"},
+		"zero Node in an omitempty field": {input: omitted{}, want: "{}\n"},
+		"zero Node below omitempty":       {input: nested{}, want: "{}\n"},
+		"zero Node under WithOmitZero": {
+			input: field{},
+			opts:  []encoder.Option{encoder.WithOmitZero(true)},
+			want:  "{}\n",
+		},
+		"zero Node in an inline field": {input: inline{A: 1}, want: "a: 1\n"},
+		"pointer to a Node":            {input: map[string]any{"x": &doc}, want: "x:\n  a: 1\n"},
+		"function for a Node": {
+			input: map[string]any{"x": doc},
+			opts:  []encoder.Option{path},
+			want:  "x: $\n",
+		},
+		"function for a pointer to a Node": {
+			input: map[string]any{"x": &doc},
+			opts:  []encoder.Option{path},
+			want:  "x: $\n",
+		},
+		"function for a Node with omitempty": {input: omitted{X: doc}, opts: []encoder.Option{path}, want: "x: $\n"},
+	}
+
+	for name, tc := range written {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.input, tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+
+	t.Run("zero Node of a decode reads back", func(t *testing.T) {
+		t.Parallel()
+
+		v, err := yamltest.FirstDocument(t, "{}\n").Decode[field](t.Context())
+		require.NoError(t, err)
+
+		got, err := encoder.Marshal(t.Context(), v)
+		require.NoError(t, err)
+
+		back, err := niceyaml.NewSourceFromBytes(got).Decode[field](t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, v, back)
+	})
+}
+
 func TestNode_YAMLComments(t *testing.T) {
 	t.Parallel()
 

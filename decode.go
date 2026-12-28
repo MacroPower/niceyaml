@@ -4304,6 +4304,11 @@ func (n *Node) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, erro
 // MarshalYAML returns the error of the decode, such as the error that
 // [Node.Err] returns for a document that did not parse. A nil Node encodes
 // as null.
+//
+// The method is on the pointer, so an encode does not call it for a Node
+// that is not behind a pointer. Such a Node fails the encode, and a zero
+// one encodes as null, as [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]
+// describes.
 func (n *Node) MarshalYAML(ctx context.Context) (any, error) {
 	if n == nil {
 		return nil, nil //nolint:nilnil // A nil pointer encodes as null.
