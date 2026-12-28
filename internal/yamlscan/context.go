@@ -273,8 +273,6 @@ func (c *Context) opensLine() bool {
 // blank. A quoted scalar or a flow collection that starts the line is a key
 // when that ":" follows it. In any other line, a quote is part of a plain
 // scalar, so the first ": " ends a key and a " #" starts a comment.
-// A flow collection that [flowLen] does not measure is such a line, so the
-// scan misses the key "[!<tag:yaml.org,2002:str> 'b # c']".
 // niceyaml: upstream does not have this method.
 func (c *Context) opensBlockKey() bool {
 	line := c.src[c.idx:c.size]
@@ -322,13 +320,7 @@ func (c *Context) opensBlockKey() bool {
 // line. It returns 0 when line does not start with a flow collection, or
 // when the collection does not end on the line. A quote opens a scalar only
 // where a node can start, so the quotes in "[it's]" and "[b 'c']" are part
-// of plain scalars.
-//
-// The skip of a tag ends at a flow indicator, also inside a verbatim tag.
-// So a comma in the tag, as in "[!<tag:yaml.org,2002:str> 'b # c']", hides
-// the quote after the tag. The " #" inside the quotes then counts as a
-// comment, and flowLen returns 0. niceyaml: upstream does not have this
-// function.
+// of plain scalars. niceyaml: upstream does not have this function.
 func flowLen(line []rune) int {
 	if len(line) == 0 || line[0] != '[' && line[0] != '{' {
 		return 0
@@ -348,6 +340,7 @@ func flowLen(line []rune) int {
 				continue
 			}
 			if line[i] == '!' || line[i] == '&' {
+				i += verbatimTagLen(line[i:])
 				for !blank(i) && !strings.ContainsRune(flowIndicators, line[i]) {
 					i++
 				}
@@ -376,6 +369,30 @@ func flowLen(line []rune) int {
 		i++
 	}
 	return 0
+}
+
+// verbatimTagLen returns the number of runes of the verbatim tag that
+// starts line, through its first ">". The tag can hold flow indicators, as
+// in "!<tag:yaml.org,2002:str>". It returns 0 when the text through the ">"
+// is not a verbatim tag as [isVerbatimTag] checks it, or when text other
+// than a flow indicator follows the ">" directly. The ">" can then be part
+// of a quoted scalar, as in "!<tag:x,'b>c # d'". niceyaml: upstream does
+// not have this function.
+func verbatimTagLen(line []rune) int {
+	if len(line) < 2 || line[0] != '!' || line[1] != '<' {
+		return 0
+	}
+	// A URI holds neither a blank nor a "<". The stop at the next "<" keeps
+	// a scan that measures many tags on one line linear.
+	n := slices.IndexFunc(line[2:], func(r rune) bool { return strings.ContainsRune(" \t<>", r) })
+	end := 2 + n + 1
+	if n < 0 || !isVerbatimTag(string(line[:end])) {
+		return 0
+	}
+	if end < len(line) && !strings.ContainsRune(" \t"+flowIndicators, line[end]) {
+		return 0
+	}
+	return end
 }
 
 // quotedLen returns the number of runes of the quoted scalar that starts

@@ -8085,6 +8085,27 @@ func TestSource_AllDocuments_SyntaxError(t *testing.T) {
 			want:  []string{"f.yaml:1:2: found invalid verbatim tag \"!<a,b>x\""},
 			spans: []position.Span{position.NewSpan(0, 1)},
 		},
+		"verbatim tag without its closing bracket before a quoted hash after a map tag": {
+			// The scan of the plain value must not take the line as text.
+			input: "!!map a: 1\n      [!<tag:x,'b # c']: 2\n",
+			want:  []string{"f.yaml:2:8: found invalid verbatim tag \"!<tag:x,'b\""},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"verbatim tag with a blank before its closing bracket and a quoted hash after a map tag": {
+			input: "!!map a: 1\n      [!<tag:x,'b c> # d']: 2\n",
+			want:  []string{"f.yaml:2:8: found invalid verbatim tag \"!<tag:x,'b\""},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"verbatim tag with text after its closing bracket and a quoted hash after a map tag": {
+			input: "!!map a: 1\n      [!<tag:x,'b>c # d']: 2\n",
+			want:  []string{"f.yaml:2:8: found invalid verbatim tag \"!<tag:x,'b>c\""},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
+		"verbatim tag with a quote that a URI cannot hold and a quoted hash after a map tag": {
+			input: "!!map a: 1\n      [!<tag:x\",,'b> # },'b]: 2\n",
+			want:  []string{"f.yaml:2:8: found invalid verbatim tag \"!<tag:x\\\",,'b>\""},
+			spans: []position.Span{position.NewSpan(0, 2)},
+		},
 		"verbatim tag without its closing bracket before a line break": {
 			input: "a: !<a\n",
 			want:  []string{"f.yaml:1:4: found invalid verbatim tag \"!<a\""},

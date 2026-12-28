@@ -14870,6 +14870,36 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "!!map a: 1\n      [!!str,'b # c']: 2\n",
 			want:  map[string]any{"a": uint64(1), "[ b # c]": uint64(2)},
 		},
+		"flow key with a verbatim tag with a comma after a map tag": {
+			input: "!!map a: 1\n      [!<tag:yaml.org,2002:str> 'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c]": uint64(2)},
+		},
+		"flow mapping key with a verbatim tag with a comma after a map tag": {
+			input: "!!map a: 1\n      {!<tag:yaml.org,2002:str> 'b # c': 1}: 2\n",
+			want:  map[string]any{"a": uint64(1), "map[b # c:1]": uint64(2)},
+		},
+		"flow key with a verbatim tag with a bracket after a map tag": {
+			input: "!!map a: 1\n      [!<tag:x]y> 'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c]": uint64(2)},
+		},
+		"flow key with a verbatim tag before a comma after a map tag": {
+			// Control: the comma after the ">" is not part of the tag.
+			input: "!!map a: 1\n      [!<tag:yaml.org,2002:str>,'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[ b # c]": uint64(2)},
+		},
+		"flow key with a verbatim tag with a bracket before a comma after a map tag": {
+			input: "!!map a: 1\n      [!<tag:x]y>,'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[<nil> b # c]": uint64(2)},
+		},
+		"flow key with a verbatim tag with a bracket before a tab after a map tag": {
+			input: "!!map a: 1\n      [!<tag:x]y>\t'b # c']: 2\n",
+			want:  map[string]any{"a": uint64(1), "[b # c]": uint64(2)},
+		},
+		"flow text with a verbatim tag at the end of its line after a map tag": {
+			// The collection does not end on the line, so the line is not a key.
+			input: "!!map a: x\n      [!<tag:yaml.org,2002:str>\n      b]\n",
+			want:  map[string]any{"a": "x [!<tag:yaml.org,2002:str> b]"},
+		},
 		"flow mapping key with a flow sequence key after a map tag": {
 			input: "!!map a: 1\n      {[b]:'c # d'}: 2\n",
 			want:  map[string]any{"a": uint64(1), "map[[b]:c # d]": uint64(2)},
