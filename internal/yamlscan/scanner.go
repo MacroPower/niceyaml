@@ -853,6 +853,12 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 	ctx.addOriginBuf('!')
 	s.progress(ctx, 1) // skip '!' character
 
+	// niceyaml: a verbatim tag opens with "!<", and closed reports that the
+	// loop passed a ">". Both spare each flow indicator in the tag a copy
+	// and a search of the text before it.
+	verbatim := ctx.idx < ctx.size && ctx.src[ctx.idx] == '<'
+	closed := false
+
 	var progress int
 	for idx, c := range ctx.src[ctx.idx:] {
 		progress = idx + 1
@@ -860,8 +866,8 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 		// a "," does. Upstream reads a "]" into the tag and refuses a "}".
 		// Before the ">" of a verbatim tag, both runes keep upstream's rules.
 		if (c == ']' || c == '}') && (s.startedFlowSequenceNum > 0 || s.startedFlowMapNum > 0) {
-			value := ctx.source(ctx.idx-1, ctx.idx+idx)
-			if !strings.HasPrefix(value, "!<") || strings.HasSuffix(value, ">") {
+			if !verbatim || ctx.src[ctx.idx+idx-1] == '>' {
+				value := ctx.source(ctx.idx-1, ctx.idx+idx)
 				tk, err := tagToken(value, string(ctx.obuf), s.pos())
 				if err == nil {
 					ctx.addToken(tk)
@@ -895,13 +901,13 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 			return err == nil, err
 		case ',':
 			if s.startedFlowSequenceNum > 0 || s.startedFlowMapNum > 0 {
-				value := ctx.source(ctx.idx-1, ctx.idx+idx)
 				// niceyaml: a verbatim tag keeps a "," before its first
 				// ">", as YAML allows. Upstream ends the tag there.
-				if strings.HasPrefix(value, "!<") && !strings.Contains(value, ">") {
+				if verbatim && !closed {
 					ctx.addOriginBuf(c)
 					break
 				}
+				value := ctx.source(ctx.idx-1, ctx.idx+idx)
 				tk, err := tagToken(value, string(ctx.obuf), s.pos())
 				if err == nil {
 					ctx.addToken(tk)
@@ -933,6 +939,9 @@ func (s *Scanner) scanTag(ctx *Context) (bool, error) {
 			s.progressColumn(ctx, progress)
 			invalidTk := token.Invalid(fmt.Sprintf("found invalid tag character %q", c), string(ctx.obuf), s.pos())
 			return false, ErrInvalidToken(invalidTk)
+		case '>':
+			closed = true
+			ctx.addOriginBuf(c)
 		default:
 			ctx.addOriginBuf(c)
 		}

@@ -14,6 +14,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/lineend"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
 // Reading names a patch of the copy that changes the token types or values
@@ -7348,6 +7349,65 @@ func TestTokenize_Values(t *testing.T) {
 			require.NotEmpty(t, tks)
 
 			assert.Equal(t, tc.want, tks[len(tks)-1].Value)
+		})
+	}
+}
+
+// TestTokenize_VerbatimTagScaling checks that the bytes that a scan of a
+// verbatim tag in a flow collection allocates grow linearly with the number
+// of flow indicators in the tag. A copy of the tag at each indicator makes
+// the bytes grow with the square of the number. The test reads the
+// allocations of the whole process, so it does not run in parallel.
+//
+//nolint:paralleltest // See above.
+func TestTokenize_VerbatimTagScaling(t *testing.T) {
+	tcs := map[string]struct {
+		prefix string
+		unit   string
+		want   token.Type
+	}{
+		"commas": {
+			prefix: "!<tag:x",
+			unit:   ",",
+			want:   token.TagType,
+		},
+		"closing brackets": {
+			prefix: "!<tag:x",
+			unit:   "]",
+			want:   token.TagType,
+		},
+		"closing brackets after the end of the name": {
+			prefix: "!<tag:x>",
+			unit:   "y]",
+			want:   token.InvalidType,
+		},
+	}
+
+	for name, tc := range tcs {
+		//nolint:paralleltest // See above.
+		t.Run(name, func(t *testing.T) {
+			allocated := func(count int) uint64 {
+				tag := tc.prefix + strings.Repeat(tc.unit, count) + "> "
+
+				var tks token.Tokens
+
+				got := yamltest.AllocatedBytes(func() {
+					tks = yamlscan.Tokenize("[" + tag + "b]\n")
+				})
+
+				require.Len(t, tks, 4)
+				assert.Equal(t, tok{Type: tc.want, Origin: tag}, toks(tks)[1])
+
+				return got
+			}
+
+			small, large := allocated(1000), allocated(16000)
+
+			// Sixteen times the indicators take about 16 times the bytes, or
+			// up to 50 times when only the scan of the short tag reuses the
+			// buffers of an earlier scan. A copy of the tag for each
+			// indicator takes more than 200 times the bytes.
+			assert.Less(t, large, 100*small, "bytes for 1000 indicators: %d, for 16000: %d", small, large)
 		})
 	}
 }
