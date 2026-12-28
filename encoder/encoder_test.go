@@ -4613,6 +4613,88 @@ func TestMarshal_emptyKeyInExplicitKey(t *testing.T) {
 	}
 }
 
+// TestMarshal_explicitKeyWithoutColon checks that a marshaler's YAML can hold
+// an explicit key without a ":" in a sequence that the encoder moves to
+// another column.
+func TestMarshal_explicitKeyWithoutColon(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input rawYAML
+		want  string
+	}{
+		"plain key": {
+			input: "  - a:\n    ? b\n",
+			want:  stringtest.LinesLF("- a:", "  b:"),
+		},
+		"empty key": {
+			input: "  - a:\n    ?\n",
+			want:  stringtest.LinesLF("- a:", "  null:"),
+		},
+		"empty key in a sequence with an indent of one": {
+			input: " - a:\n   ?\n",
+			want:  stringtest.LinesLF("- a:", "  null:"),
+		},
+		"empty first key": {
+			input: " -\n  ?\n  a:\n",
+			want:  stringtest.LinesLF("- null:", "  a:"),
+		},
+		"only key": {
+			input: " - ? b\n",
+			want:  stringtest.LinesLF("- b:"),
+		},
+		"quoted key": {
+			input: "  - a:\n    ? \"b: c\"\n",
+			want:  stringtest.LinesLF("- a:", `  "b: c":`),
+		},
+		"anchored key": {
+			input: "  - a:\n    ? &x b\n",
+			want:  stringtest.LinesLF("- a:", "  &x b:"),
+		},
+		"tagged empty key": {
+			input: "  - ? !t\n    ? b\n",
+			want:  stringtest.LinesLF("- null:", "  b:"),
+		},
+		"alias key": {
+			input: "  - a: &x 1\n    ? *x\n",
+			want:  stringtest.LinesLF("- a: &x 1", "  *x :"),
+		},
+		"flow sequence key": {
+			input: "  - ? [a, b]\n    ? c\n",
+			want:  stringtest.LinesLF("- ? [a, b]", "  :", "  c:"),
+		},
+		"block sequence key": {
+			input: "  - ? - a\n      - b\n    ? c\n",
+			want:  stringtest.LinesLF("- ? ", "    - a", "    - b", "  :", "  c:"),
+		},
+		"mapping key": {
+			input: "  - ? ? a\n    ? b\n",
+			want:  stringtest.LinesLF("- ? ", "    a:", "  :", "  b:"),
+		},
+		"nested sequence": {
+			input: "  - - ? b\n    - c\n",
+			want:  stringtest.LinesLF("- - b:", "  - c"),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.input)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			want, err := yamltest.FirstDocument(t, string(tc.input)).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			decoded, err := yamltest.FirstDocument(t, string(got)).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, decoded)
+		})
+	}
+}
+
 // registeredMarshaler is a type that go-yaml's global registry of
 // marshalers gives a function.
 type registeredMarshaler struct {

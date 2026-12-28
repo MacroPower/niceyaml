@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/goccy/go-yaml/ast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.jacobcolvin.com/x/stringtest"
@@ -11,6 +12,7 @@ import (
 	up "github.com/goccy/go-yaml"
 
 	"go.jacobcolvin.com/niceyaml"
+	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamlencode"
 )
@@ -520,6 +522,59 @@ func TestParseDocument_directive(t *testing.T) {
 	require.NotNil(t, directive.Directive)
 	assert.Equal(t, 1, directive.Directive.Start.Position.Line)
 	assert.Equal(t, "marshaler YAML holds a directive: %TAG at line 1", err.Error())
+}
+
+// TestParseDocument_addColumn checks that the AddColumn method of the node
+// moves the key of each entry by the given number of columns, also for an
+// entry without a ":".
+func TestParseDocument_addColumn(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"explicit keys": {input: stringtest.LinesLF("? a", "? b", "c: d")},
+		"empty keys":    {input: stringtest.LinesLF("?", "a:")},
+		"flow mapping":  {input: stringtest.LinesLF("{a, b: c, ? d, &x e}")},
+		"nested keys":   {input: stringtest.LinesLF("a: b", "? - ? c", ": ? d")},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			node, err := yaml.ParseDocument([]byte(tc.input))
+			require.NoError(t, err)
+
+			columns := func() []int {
+				var got []int
+
+				for _, entry := range ast.Filter(ast.MappingValueType, node) {
+					pair, ok := entry.(*ast.MappingValueNode)
+					require.True(t, ok)
+
+					var key ast.Node = pair.Key
+
+					if explicit, ok := key.(*ast.MappingKeyNode); ok {
+						got = append(got, explicit.Start.Position.Column)
+						key = explicit.Value
+					}
+
+					got = append(got, astnode.StartToken(key).Position.Column)
+				}
+
+				return got
+			}
+
+			want := columns()
+			for i := range want {
+				want[i] += 3
+			}
+
+			node.AddColumn(3)
+			assert.Equal(t, want, columns())
+		})
+	}
 }
 
 func TestParseDocument_syntaxError(t *testing.T) {

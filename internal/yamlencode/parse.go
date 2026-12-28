@@ -97,6 +97,10 @@ func ParseDocument(doc []byte) (ast.Node, error) {
 // The node keeps the text of each written null under a "!!str" or
 // "!!binary" tag, as [keepWrittenNulls] describes. So "!!str ~" encodes as
 // a string that reads "~", where go-yaml's encoder writes "!!str null".
+//
+// Each entry without a ":" starts at a token of its own, as
+// [separateStarts] describes, so the encoder can move the node to another
+// column.
 func documentBody(f *ast.File) (ast.Node, error) {
 	var body ast.Node
 
@@ -128,8 +132,36 @@ func documentBody(f *ast.File) (ast.Node, error) {
 	}
 
 	keepWrittenNulls(body)
+	separateStarts(body)
 
 	return body, nil
+}
+
+// separateStarts gives each entry without a ":" in node a start token of
+// its own. An entry with only an explicit key and the entry a of
+// "{a, b: 1}" are such entries. The parser takes the last token of the key
+// as the start of such an entry. When the entry is the first one of a block
+// mapping, that token is the start of the mapping too. The AddColumn
+// methods of the nodes move the start of the mapping, the start of the
+// entry, and the key one after the other. Without a token of its own for
+// each of them, the key moves two or three times as far as the nodes around
+// it.
+func separateStarts(node ast.Node) {
+	astnode.Inspect(node, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.MappingNode:
+			if len(n.Values) > 0 && n.Start == n.Values[0].Start && n.Start.Type != token.MappingValueType {
+				n.Start = n.Start.Clone()
+			}
+
+		case *ast.MappingValueNode:
+			if n.Start.Type != token.MappingValueType {
+				n.Start = n.Start.Clone()
+			}
+		}
+
+		return true
+	})
 }
 
 // keepWrittenNulls replaces the value of each "!!str" or "!!binary" tag
