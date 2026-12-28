@@ -2438,21 +2438,6 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	keyCol := key.GetToken().Position.Column
 	keyLine := key.GetToken().Position.Line
 
-	// niceyaml: the value of a block explicit key follows a ":". So the
-	// parse refuses a node on a later line than the node of a key without
-	// a ":", right of the "?" of the key. Go-yaml reads that node as the
-	// value of the key. The scanner folds a plain scalar on the next line
-	// into the plain scalar of the key, as in "? a\n  b". A line comment,
-	// a comment line, or a quoted scalar ends the key, as in
-	// "? a # c\n  b" and "? 'a'\n  b".
-	//
-	// ? a # c
-	//   b <=
-	if _, explicit := key.(*ast.MappingKeyNode); explicit && !ctx.isFlow &&
-		colonTk.Type() != token.MappingValueType && tk.Line() > colonTk.Line() && tk.Column() > keyCol {
-		return nil, errors.ErrSyntax("value is not allowed in this context", tk.RawToken())
-	}
-
 	if tk.Column() != keyCol && tk.Line() == keyLine &&
 		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
 		// a: b:
@@ -2466,6 +2451,24 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// a: ? [b]
 		//    ^
 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
+	}
+
+	// niceyaml: the value of a block explicit key follows a ":". So the
+	// parse refuses a node right of the "?" of a key without a ":", on the
+	// line where the node of the key ends or on a later line. Go-yaml reads
+	// that node as the value of the key. A quoted scalar, an alias, or the
+	// tag of a collection ends the key, as in "? 'a' b", "? *x b", and
+	// "? !!map c". The scanner folds a plain scalar on the next line into
+	// the plain scalar of the key, as in "? a\n  b". A line comment or a
+	// comment line ends the key too, as in "? a # c\n  b".
+	//
+	// ? !!map c <=
+	//
+	// ? a # c
+	//   b <=
+	if _, explicit := key.(*ast.MappingKeyNode); explicit && !ctx.isFlow &&
+		colonTk.Type() != token.MappingValueType && tk.Line() >= colonTk.Line() && tk.Column() > keyCol {
+		return nil, errors.ErrSyntax("value is not allowed in this context", tk.RawToken())
 	}
 
 	if ctx.isFlow && tk.Type() != token.LiteralType && tk.Type() != token.FoldedType &&

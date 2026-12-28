@@ -20837,6 +20837,26 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			input: "{? !!seq b}\n",
 			err:   "1:10: ',' or '}' must be specified",
 		},
+		"scalar after a mapping tag of an explicit key in a block mapping": {
+			input: "? !!map c\n",
+			err:   "1:9: value is not allowed in this context",
+		},
+		"scalar after a sequence tag of an explicit key in a block mapping": {
+			input: "? !!seq c\n",
+			err:   "1:9: value is not allowed in this context",
+		},
+		"scalar after a mapping tag of an explicit key above another key": {
+			input: "? !!map c\n? e\n: f\n",
+			err:   "1:9: value is not allowed in this context",
+		},
+		"scalar after a mapping tag of an explicit key above a comment line and a colon": {
+			input: "? !!map c\n# cc\n:\n",
+			err:   "1:9: value is not allowed in this context",
+		},
+		"scalar after a quoted scalar of an explicit key in a block mapping": {
+			input: "? \"a\" b\n",
+			err:   "1:7: value is not allowed in this context",
+		},
 		"scalar after a sequence tag of an explicit key in a flow sequence": {
 			input: "[? !!seq b]\n",
 			err:   "1:10: ',' or ']' must be specified",
@@ -21930,13 +21950,13 @@ func TestSource_Decode_ExplicitKeyColonColumn(t *testing.T) {
 	}
 }
 
-func TestSource_Decode_NodeBelowExplicitKeyWithoutColon(t *testing.T) {
+func TestSource_Decode_NodeAfterExplicitKeyWithoutColon(t *testing.T) {
 	t.Parallel()
 
 	// The value of an explicit key in a block mapping follows a ":". A
-	// comment or a quoted scalar ends the node of the key, so YAML refuses
-	// a node below it right of the "?". Go-yaml reads that node as the
-	// value of the key.
+	// comment, a quoted scalar, or the tag of a collection ends the node
+	// of the key. So YAML refuses a node after it right of the "?".
+	// Go-yaml reads that node as the value of the key.
 	tcs := map[string]struct {
 		input string
 		want  any

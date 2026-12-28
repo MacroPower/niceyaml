@@ -57,7 +57,7 @@
  		colon := g.Last().RawToken()
  		if c := keyContentToken(key.GetToken(), colon); c != nil && c.Position.Line != colon.Position.Line {
  			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
-@@ -2094,56 +2096,16 @@
+@@ -2075,56 +2077,16 @@
  	return ctx.blockKeyColon != nil && i < ctx.tokenRef.size && ctx.tokenRef.tokens[i] == ctx.blockKeyColon
  }
  
@@ -124,7 +124,7 @@
  }
  
  // validateMapKey checks the key keyNode of a mapping, whose ":" is
-@@ -2493,20 +2455,23 @@
+@@ -2475,20 +2437,8 @@
  	}
  	keyCol := key.GetToken().Position.Column
  	keyLine := key.GetToken().Position.Line
@@ -139,28 +139,14 @@
 -		// line starts the next pair.
 -		keyCol = colonTk.Column()
 -		keyLine = colonTk.Line()
-+
-+	// niceyaml: the value of a block explicit key follows a ":". So the
-+	// parse refuses a node on a later line than the node of a key without
-+	// a ":", right of the "?" of the key. Go-yaml reads that node as the
-+	// value of the key. The scanner folds a plain scalar on the next line
-+	// into the plain scalar of the key, as in "? a\n  b". A line comment,
-+	// a comment line, or a quoted scalar ends the key, as in
-+	// "? a # c\n  b" and "? 'a'\n  b".
-+	//
-+	// ? a # c
-+	//   b <=
-+	if _, explicit := key.(*ast.MappingKeyNode); explicit && !ctx.isFlow &&
-+		colonTk.Type() != token.MappingValueType && tk.Line() > colonTk.Line() && tk.Column() > keyCol {
-+		return nil, errors.ErrSyntax("value is not allowed in this context", tk.RawToken())
- 	}
+-	}
  
 -	if tk.Column() != keyCol && tk.Line() == keyLine && (ctx.isFlow || !isTagAboveKeyColon(tk)) &&
 +	if tk.Column() != keyCol && tk.Line() == keyLine &&
  		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
  		// a: b:
  		//    ^
-@@ -2518,11 +2483,6 @@
+@@ -2500,14 +2450,27 @@
  		// the check names it.
  		// a: ? [b]
  		//    ^
@@ -172,7 +158,28 @@
  		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
  	}
  
-@@ -3115,16 +3075,6 @@
++	// niceyaml: the value of a block explicit key follows a ":". So the
++	// parse refuses a node right of the "?" of a key without a ":", on the
++	// line where the node of the key ends or on a later line. Go-yaml reads
++	// that node as the value of the key. A quoted scalar, an alias, or the
++	// tag of a collection ends the key, as in "? 'a' b", "? *x b", and
++	// "? !!map c". The scanner folds a plain scalar on the next line into
++	// the plain scalar of the key, as in "? a\n  b". A line comment or a
++	// comment line ends the key too, as in "? a # c\n  b".
++	//
++	// ? !!map c <=
++	//
++	// ? a # c
++	//   b <=
++	if _, explicit := key.(*ast.MappingKeyNode); explicit && !ctx.isFlow &&
++		colonTk.Type() != token.MappingValueType && tk.Line() >= colonTk.Line() && tk.Column() > keyCol {
++		return nil, errors.ErrSyntax("value is not allowed in this context", tk.RawToken())
++	}
++
+ 	if ctx.isFlow && tk.Type() != token.LiteralType && tk.Type() != token.FoldedType &&
+ 		!isTagWithoutValue(ctx) {
+ 		// {x: [? a
+@@ -3104,16 +3067,6 @@
  		comment = p.parseHeadComment(ctx)
  		valueTk = ctx.currentToken()
  	}
@@ -189,7 +196,7 @@
  
  	tagValue, err := p.parseTagValue(ctx, tagRawTk, valueTk)
  	if err != nil {
-@@ -3224,21 +3174,14 @@
+@@ -3213,21 +3166,14 @@
  //
  // Inside a flow collection the tag keeps the comment. The printer writes
  // the collection on one line, so a comment of the null there turns the
@@ -214,7 +221,7 @@
  	if ctx.explicitBlockKey {
  		// ? !t # c
  		// : b <=
-@@ -3337,12 +3280,10 @@
+@@ -3326,12 +3272,10 @@
  	if tk == nil {
  		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
  	}
@@ -228,7 +235,7 @@
  		//
  		// The tag of an implicit key of a block mapping has no content
  		// before the ":". "!!str", "!!binary", and "!!null" hold their
-@@ -3353,6 +3294,18 @@
+@@ -3342,6 +3286,18 @@
  		}
  		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
  	}
@@ -247,7 +254,7 @@
  	if !ctx.isFlow && tk.Type() == token.ImplicitNullType {
  		// niceyaml: parseMapValue and parseSequenceValue give empty
  		// properties a null when the next node stands at or left of the
-@@ -3410,16 +3363,6 @@
+@@ -3399,16 +3355,6 @@
  		}
  		return p.parseMap(ctx)
  	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
@@ -266,7 +273,7 @@
  			return newTagDefaultScalarValueNode(ctx, tagRawTk, tagRawTk, p.reservedTag(tagRawTk))
 --- a/token.go
 +++ b/token.go
-@@ -2121,29 +2121,6 @@
+@@ -2181,29 +2181,6 @@
  					}
  					continue
  				}
@@ -296,7 +303,7 @@
  			}
  			if key := keyEnds[tokens[i-1]]; key != nil &&
  				(len(flows) > 0 || tk.Line() != tokens[i-1].Line() || key.RawToken().Origin == "") {
-@@ -2239,9 +2216,8 @@
+@@ -2300,9 +2277,8 @@
  				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
  			}
  			// A key with a line comment stands on a line above its ":",
@@ -308,7 +315,7 @@
  			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
  			mapKeyTk.LineComment = nil
  			mapKeyTk.Token = nil
-@@ -2273,14 +2249,13 @@
+@@ -2334,14 +2310,13 @@
  // earlier line can take the ":" as the end of its explicit key, as
  // explicitKeyTakesColon says. A node alone on its line at the column of
  // the ":", or alone after a "-" there, stays the key of the ":". Go-yaml
@@ -330,7 +337,7 @@
  func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool {
  	colon := tokens[i]
  	n := skipCommentsBack(tokens, i)
-@@ -2294,10 +2269,7 @@
+@@ -2355,10 +2330,7 @@
  	if explicitKeyTakesColon(tokens, n, colon) {
  		return false
  	}
@@ -342,3 +349,18 @@
  		return true
  	}
  	if prev.Column() != colon.Column() {
+@@ -2600,6 +2572,14 @@
+ 				ret = append(ret, tk)
+ 				continue
+ 			}
++			if tk.Group.Last().Type() != token.MappingValueType {
++				// niceyaml: an explicit key without a ":" does not have
++				// a value, as in "? !!map c" and "? 'a' b". So the token
++				// after it stays out of the group, and the parser refuses
++				// it.
++				ret = append(ret, tk)
++				continue
++			}
+ 			valueTk := tokens[i+1]
+ 			if tk.Line() != valueTk.Line() {
+ 				ret = append(ret, tk)

@@ -2572,6 +2572,14 @@ func createMapKeyValueTokenGroups(tokens []*Token) []*Token {
 				ret = append(ret, tk)
 				continue
 			}
+			if tk.Group.Last().Type() != token.MappingValueType {
+				// niceyaml: an explicit key without a ":" does not have
+				// a value, as in "? !!map c" and "? 'a' b". So the token
+				// after it stays out of the group, and the parser refuses
+				// it.
+				ret = append(ret, tk)
+				continue
+			}
 			valueTk := tokens[i+1]
 			if tk.Line() != valueTk.Line() {
 				ret = append(ret, tk)

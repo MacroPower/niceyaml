@@ -4364,13 +4364,14 @@ func TestParse_ExplicitKeyNodeSpanningLinesBeforeColon(t *testing.T) {
 	}
 }
 
-func TestParse_NodeBelowExplicitKeyWithoutColon(t *testing.T) {
+func TestParse_NodeAfterExplicitKeyWithoutColon(t *testing.T) {
 	t.Parallel()
 
 	// The value of an explicit key in a block mapping follows a ":". A
-	// line comment, a comment line, or a quoted scalar ends the node of
-	// the key. So the parse refuses a node on a later line right of the
-	// "?" of a key without a ":". Go-yaml reads that node as the value of
+	// line comment, a comment line, a quoted scalar, an alias, or the tag
+	// of a collection ends the node of the key. So the parse refuses a
+	// node right of the "?" of a key without a ":", on the line where the
+	// key ends or on a later line. Go-yaml reads that node as the value of
 	// the key.
 	tcs := map[string]struct {
 		input string
@@ -4471,6 +4472,111 @@ func TestParse_NodeBelowExplicitKeyWithoutColon(t *testing.T) {
 			msg:   "value is not allowed in this context",
 			pos:   "3:5",
 		},
+		"scalar after a mapping tag": {
+			input: "? !!map c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"scalar after a sequence tag": {
+			input: "? !!seq c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"scalar after a set tag": {
+			input: "? !!set c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"scalar after an ordered map tag": {
+			input: "? !!omap c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:10",
+		},
+		"scalar after a verbatim mapping tag": {
+			input: "? !<tag:yaml.org,2002:map> c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:28",
+		},
+		"scalar after a mapping tag of a declared handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\n? !e!map c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "3:10",
+		},
+		"quoted scalar after a mapping tag": {
+			input: "? !!map 'c'\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"block scalar after a mapping tag": {
+			input: "? !!map |\n  c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"anchored scalar after a mapping tag": {
+			input: "? !!map &x c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"scalar below an anchor after a mapping tag": {
+			input: "? !!map &x\n  c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"alias after a mapping tag": {
+			input: "? !!map *x\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"scalar after a mapping tag below the ?": {
+			input: "? \n  !!map c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:9",
+		},
+		"scalar after a mapping tag above an explicit key": {
+			input: "? !!map c\n? e\n: f\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:9",
+		},
+		"scalar after a mapping tag in a block sequence": {
+			input: "- ? !!map c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:11",
+		},
+		"scalar after a mapping tag in a nested mapping": {
+			input: "a:\n  ? !!map c\nb: c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:11",
+		},
+		"scalar after a mapping tag in an explicit key": {
+			input: "? ? !!map c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:11",
+		},
+		"scalar after a quoted key": {
+			input: "? 'a' b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:7",
+		},
+		"scalar after a tagged quoted key": {
+			input: "? !t 'a' b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:10",
+		},
+		"flow sequence after a quoted key": {
+			input: "? 'a' [b]\n",
+			msg:   "value is not allowed in this context",
+			pos:   "1:7",
+		},
+		"scalar after a quoted key on two lines": {
+			input: "? 'a\n  b' c\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:6",
+		},
+		"scalar after an alias key": {
+			input: "x: &x 1\n? *x b\n",
+			msg:   "value is not allowed in this context",
+			pos:   "2:6",
+		},
 		// Control: without a comment, the scanner folds the line below
 		// into the plain scalar of the key.
 		"plain scalar on two lines": {
@@ -4496,6 +4602,17 @@ func TestParse_NodeBelowExplicitKeyWithoutColon(t *testing.T) {
 		"node below the properties of the key": {
 			input: "? &x # c\n  b\n: c\n",
 			want:  "? &x b: c\n",
+		},
+		// Control: a collection tag without content holds a null, and a
+		// ":" takes the value.
+		"colon below a mapping tag": {
+			input: "? !!map\n: d\n",
+			want:  "? !!map : d\n",
+		},
+		// Control: the content of a collection tag is a collection.
+		"flow mapping after a mapping tag": {
+			input: "? !!map {a: b}\n",
+			want:  "? !!map {a: b}:\n",
 		},
 		// Control: a flow collection ends a pair at a "," or its end.
 		"in a flow sequence": {
