@@ -9574,6 +9574,48 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			input: "a: &x : b\n",
 			msg:   "mapping value is not allowed in this context",
 		},
+		// Go-yaml groups only the "!!str" with the ":", so it reads
+		// {a: {"": b}} and anchors the inner mapping.
+		"anchor and string tag of a value before a colon": {
+			input: "a: &x !!str : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and string tag of a value before a colon without a value": {
+			input: "a: &x !!str :\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and null tag of a value before a colon": {
+			input: "a: &x !!null : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and verbatim string tag of a value before a colon": {
+			input: "a: &x !<tag:yaml.org,2002:str> : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and mapping tag of a value before a colon": {
+			input: "a: &x !!map : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"string tag and anchor of a value before a colon": {
+			input: "a: !!str &x : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and string tag of a nested value before a colon": {
+			input: "- a: &x !!str : b\n  c: d\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and string tag of the value of a flow collection key before a colon": {
+			input: "[a]: &x !!str : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// The mapping can start on the line below the anchor of the value.
+		"anchor of a value above a string tag before a colon": {
+			input: "a: &x\n  !!str : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a", "Anchor &", "String x",
+				"Mapping :", "MappingValue :", "Tag !!str", "String ", "String b",
+			},
+		},
 		// The properties after a "?" start a compact mapping in the node
 		// of the explicit key. Go-yaml ends the explicit key at the ":"
 		// after "!!str", so it reads "? !!str : b" as {"": b}.
@@ -9776,6 +9818,14 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			input: ": &x : b\n",
 			msg:   "mapping value is not allowed in this context",
 		},
+		"anchor and string tag after the colon of an empty key": {
+			input: ": &x !!str : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"anchor and string tag after the colon of an empty key below an explicit key": {
+			input: "? a\n: b\n: &x !!str : c\n",
+			msg:   "mapping value is not allowed in this context",
+		},
 		"tag after the colon of an empty key": {
 			input: ": !t : b\n",
 			msg:   "found an invalid key for this map",
@@ -9804,6 +9854,10 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 		},
 		"anchor after a document header": {
 			input: "--- &x : b\n",
+			msg:   "value cannot be placed after document separator",
+		},
+		"anchor and string tag after a document header": {
+			input: "--- &x !!str : b\n",
 			msg:   "value cannot be placed after document separator",
 		},
 		"pair below the value of the key": {

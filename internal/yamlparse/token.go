@@ -1150,10 +1150,7 @@ func blockFlowCollectionKeyStart(tokens []*Token, i int, ends map[int]int) (int,
 	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
 		return 0, false
 	}
-	start := i
-	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == tokens[i].Line() {
-		start--
-	}
+	start := linePropertiesStart(tokens, i)
 	if colon.Line() != tokens[start].Line() {
 		return 0, false
 	}
@@ -1265,12 +1262,20 @@ func blockKeyPropertiesStart(tokens []*Token, i int) int {
 	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
 		return -1
 	}
-	start := i
-	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == colon.Line() {
-		start--
-	}
+	start := linePropertiesStart(tokens, i)
 	if start == i || !opensBlockKeyProperties(tokens[start].RawToken().Prev, colon.Line()) {
 		return -1
+	}
+	return start
+}
+
+// linePropertiesStart returns the index of the first of the anchors and
+// tags that stand right before the token at tokens[i] on its line, or i
+// when no anchor or tag stands there.
+func linePropertiesStart(tokens []*Token, i int) int {
+	start := i
+	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == tokens[i].Line() {
+		start--
 	}
 	return start
 }
@@ -2261,20 +2266,27 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				ret = append(ret, tk)
 				continue
 			}
-			if start := blockKeyPropertiesStart(tokens, i); len(flows) == 0 && start >= 0 {
+			if start := linePropertiesStart(tokens, i); len(flows) == 0 && tk.GroupType() == TokenGroupNone && start < i {
 				// The anchors and tags of an implicit key of a block
 				// mapping stand right before the ":", as in "&x : b" and
 				// "!t &x : b". The group holds each of them, so the key
 				// takes all of them. The group has no spare capacity, so
 				// the default value that the parse of a secondary tag
 				// inserts into it does not overwrite the ":".
+				//
+				// A block mapping cannot start where the properties of
+				// "a: &x !!str : b" and "--- &x !!str : b" stand. The
+				// group starts at the first property there too, so the
+				// parse refuses it as it refuses "a: !!str : b". Go-yaml
+				// groups only the tag with the ":", so it reads the anchor
+				// as the anchor of a mapping.
 				ret = ret[:len(ret)-(i-start)]
 				keyTokens := make([]*Token, 0, i-start+1)
 				ret = append(ret, &Token{
 					Group: &TokenGroup{
 						Type:           TokenGroupMapKey,
 						Tokens:         append(append(keyTokens, tokens[start:i]...), tk),
-						onlyProperties: true,
+						onlyProperties: blockKeyPropertiesStart(tokens, i) >= 0,
 					},
 				})
 				continue

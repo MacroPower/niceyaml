@@ -21181,6 +21181,24 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 			input: "A: !!int\nB: 1\n",
 			err:   "1:4: $.A: expected integer, got null",
 		},
+		"anchor and string tag of an empty key on the line of a key": {
+			// Go-yaml reads {A: {"": B}}.
+			input: "A: &X !!str : B\n",
+			err:   "1:4: mapping value is not allowed in this context",
+		},
+		"anchor and string tag of an empty key on the line of an empty key": {
+			input: ": &X !!str : B\n",
+			err:   "1:3: mapping value is not allowed in this context",
+		},
+		"anchor and string tag of an empty key on the line of an empty key below an explicit key": {
+			input: "? A\n: B\n: &X !!str : C\n",
+			err:   "3:3: mapping value is not allowed in this context",
+		},
+		"anchor and string tag of an empty key on the line of a document header": {
+			// Go-yaml reads {"": B}.
+			input: "--- &X !!str : B\n",
+			err:   "1:5: value cannot be placed after document separator",
+		},
 		"anchored merge key on the line of a key": {
 			// Go-yaml reads {M: {A: 1}}.
 			input: "M: &X <<: {A: 1}\n",

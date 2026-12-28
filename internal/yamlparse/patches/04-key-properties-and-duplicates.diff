@@ -1985,7 +1985,7 @@
  		start := keyPropertiesStart(tokens, i)
  		if !startsFlowEntry(tokens, start) {
  			continue
-@@ -772,6 +965,60 @@
+@@ -772,6 +965,57 @@
  	return ret
  }
  
@@ -2013,10 +2013,7 @@
 +	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
 +		return 0, false
 +	}
-+	start := i
-+	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == tokens[i].Line() {
-+		start--
-+	}
++	start := linePropertiesStart(tokens, i)
 +	if colon.Line() != tokens[start].Line() {
 +		return 0, false
 +	}
@@ -2046,7 +2043,7 @@
  // flowCollectionEnds returns the index of the "]" or "}" that closes each
  // flow collection of tokens, by the index of its "[" or "{". A collection
  // without its end is not in the map.
-@@ -815,6 +1062,89 @@
+@@ -815,6 +1059,97 @@
  	return start
  }
  
@@ -2064,12 +2061,20 @@
 +	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
 +		return -1
 +	}
-+	start := i
-+	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == colon.Line() {
-+		start--
-+	}
++	start := linePropertiesStart(tokens, i)
 +	if start == i || !opensBlockKeyProperties(tokens[start].RawToken().Prev, colon.Line()) {
 +		return -1
++	}
++	return start
++}
++
++// linePropertiesStart returns the index of the first of the anchors and
++// tags that stand right before the token at tokens[i] on its line, or i
++// when no anchor or tag stands there.
++func linePropertiesStart(tokens []*Token, i int) int {
++	start := i
++	for start > 0 && isNodeProperty(tokens[start-1]) && tokens[start-1].Line() == tokens[i].Line() {
++		start--
 +	}
 +	return start
 +}
@@ -2136,7 +2141,7 @@
  func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
  	ret := make([]*Token, 0, len(tokens))
  	// depth counts the flow collections that hold the token.
-@@ -831,6 +1161,12 @@
+@@ -831,6 +1166,12 @@
  			}
  			ret = append(ret, tk)
  		case token.MappingKeyType:
@@ -2149,7 +2154,7 @@
  			if i+1 >= len(tokens) {
  				return nil, errors.ErrSyntax("undefined map key", tk.RawToken())
  			}
-@@ -847,6 +1183,13 @@
+@@ -847,6 +1188,13 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -2163,7 +2168,7 @@
  			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
  				// The key has no node, as in "[? ]" and "{? : b}", so
  				// the parser gives it a null.
-@@ -916,9 +1259,95 @@
+@@ -916,9 +1264,95 @@
  	return false
  }
  
@@ -2262,7 +2267,7 @@
  func endsEmptyKeyNode(tk *Token) bool {
  	if tk.GroupType() != TokenGroupNone {
  		return false
-@@ -943,11 +1372,12 @@
+@@ -943,11 +1377,12 @@
  	return false
  }
  
@@ -2280,7 +2285,7 @@
  func hasOnlyProperties(tokens []*Token, i int) bool {
  	props := false
  	for ; i < len(tokens); i++ {
-@@ -960,7 +1390,26 @@
+@@ -960,7 +1395,26 @@
  			tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType:
  			props = true
  		default:
@@ -2308,7 +2313,7 @@
  		}
  	}
  	return false
-@@ -977,19 +1426,19 @@
+@@ -977,19 +1431,19 @@
  }
  
  // flowCollectionKeyEnds returns the "]" and "}" tokens that close the flow
@@ -2338,7 +2343,7 @@
  		case tk.Type() == token.CommentType:
  			// A comment line can stand between the "?" or the properties
  			// and the node, so it keeps the "?" before it too.
-@@ -998,20 +1447,20 @@
+@@ -998,20 +1452,20 @@
  			// The properties of a node keep the "?" before them.
  		case tk.Type() == token.MappingStartType || tk.Type() == token.SequenceStartType:
  			opens = append(opens, key)
@@ -2365,7 +2370,7 @@
  		}
  	}
  	return ends
-@@ -1038,6 +1487,13 @@
+@@ -1038,6 +1492,13 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -2379,7 +2384,7 @@
  			if len(flows) == 0 && tokens[i-1].Type() == token.CommentType {
  				if n := skipCommentsBack(tokens, i); n > 0 && endsBlockExplicitKey(tokens[n-1], keyEnds) {
  					// Comment lines stand between an explicit key and its
-@@ -1084,13 +1540,17 @@
+@@ -1084,13 +1545,17 @@
  					continue
  				}
  			}
@@ -2399,7 +2404,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1101,11 +1561,52 @@
+@@ -1101,11 +1566,59 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -2419,20 +2424,27 @@
 +				ret = append(ret, tk)
 +				continue
 +			}
-+			if start := blockKeyPropertiesStart(tokens, i); len(flows) == 0 && start >= 0 {
++			if start := linePropertiesStart(tokens, i); len(flows) == 0 && tk.GroupType() == TokenGroupNone && start < i {
 +				// The anchors and tags of an implicit key of a block
 +				// mapping stand right before the ":", as in "&x : b" and
 +				// "!t &x : b". The group holds each of them, so the key
 +				// takes all of them. The group has no spare capacity, so
 +				// the default value that the parse of a secondary tag
 +				// inserts into it does not overwrite the ":".
++				//
++				// A block mapping cannot start where the properties of
++				// "a: &x !!str : b" and "--- &x !!str : b" stand. The
++				// group starts at the first property there too, so the
++				// parse refuses it as it refuses "a: !!str : b". Go-yaml
++				// groups only the tag with the ":", so it reads the anchor
++				// as the anchor of a mapping.
 +				ret = ret[:len(ret)-(i-start)]
 +				keyTokens := make([]*Token, 0, i-start+1)
 +				ret = append(ret, &Token{
 +					Group: &TokenGroup{
 +						Type:           TokenGroupMapKey,
 +						Tokens:         append(append(keyTokens, tokens[start:i]...), tk),
-+						onlyProperties: true,
++						onlyProperties: blockKeyPropertiesStart(tokens, i) >= 0,
 +					},
 +				})
 +				continue
@@ -2452,7 +2464,7 @@
  			mapKeyTk.Token = nil
  			mapKeyTk.Group = &TokenGroup{
  				Type:   TokenGroupMapKey,
-@@ -1124,9 +1625,9 @@
+@@ -1124,9 +1637,9 @@
  // "?" and its node, as in "? a", or a "?" without a node, as in "? \n".
  // It is also the "]" or "}" that closes the flow collection of a key, as
  // keyEnds holds it, as in "? [a]\n".
@@ -2464,7 +2476,7 @@
  		return true
  	case tk.GroupType() == TokenGroupMapKey:
  		return tk.Group.First().Type() == token.MappingKeyType
-@@ -1305,6 +1806,11 @@
+@@ -1305,6 +1818,11 @@
  				case token.SequenceEntryType:
  					return nil, errors.ErrSyntax("value cannot be placed after document separator", tokens[i+1].RawToken())
  				}
