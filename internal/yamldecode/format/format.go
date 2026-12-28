@@ -10235,10 +10235,10 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			// them, and one comment ends the line of both props.
 			props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
 			g := f.flowComment(joinComments(f.lineComment(nn.Comment, nn.Start), f.nameComment(anchor)))
-			return f.flowTagProps(nn, props, g, f.formatFlow(anchor.Value))
+			return f.flowTagProps(nn, props, g, f.formatFlowTagged(anchor.Value))
 		}
 		g := f.flowComment(f.lineComment(nn.Comment, nn.Start))
-		return f.flowTagProps(nn, "", g, f.formatFlow(nn.Value))
+		return f.flowTagProps(nn, "", g, f.formatFlowTagged(nn.Value))
 	case *ast.AnchorNode:
 		name := getFirstToken(nn.Name)
 		anchor := f.flowText(nn.Start) + f.flowText(name)
@@ -10307,6 +10307,22 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		return f.formatFlow(nn.Value)
 	}
 	return ""
+}
+
+// formatFlowTagged writes n, the node of a tag that the caller writes before
+// it, as [Formatter.formatFlow] does. The node can hold a collection tag of
+// its own, as in "!t\n  !!map a: 1". niceyaml: go-yaml and the decoder
+// refuse two tags before the braces of a mapping, as in "!t !!map {a: 1}".
+// So the text leaves out the tag of n, as in "!t {a: 1}". The decoder reads
+// that mapping as it reads the mapping with both tags. tagAboveKey leaves
+// out the same tag in block text.
+func (f *Formatter) formatFlowTagged(n ast.Node) string {
+	tag, ok := n.(*ast.TagNode)
+	if !ok || !collectionNode(tag.Value) {
+		return f.formatFlow(n)
+	}
+	defer f.quoteUnder(tag)()
+	return f.formatFlow(tag.Value)
 }
 
 // formatFlowAnchored writes n, the node of an anchor whose name the caller

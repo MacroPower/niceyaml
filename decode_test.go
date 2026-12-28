@@ -51737,13 +51737,15 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 	// line up with the later keys. So a type that reads text gets such a key
 	// on the line after the tag of its mapping, at the column of the later
 	// keys. The parser refuses "!t\n!!map\na: 1", so the text leaves out the
-	// collection tag below a local tag. Under a %TAG directive of the "!!"
-	// handle, it leaves out the local tag too. Go-yaml reads the text as the
-	// document reads it too, with three exceptions. It refuses a flow
-	// collection as a key. It also refuses a tagged block mapping that is
-	// itself an explicit key, or it reads that mapping as the value of a null
-	// key when the mapping starts with an explicit key. It also reads a plain
-	// "<<" right after a collection tag in block text as a merge key.
+	// collection tag below a local tag. Flow text also leaves out that tag,
+	// because both libraries refuse "[!t !!map {a: 1}]". Under a %TAG
+	// directive of the "!!" handle, the text leaves out the local tag too.
+	// Go-yaml reads the text as the document reads it too, with three
+	// exceptions. It refuses a flow collection as a key. It also refuses a
+	// tagged block mapping that is itself an explicit key, or it reads that
+	// mapping as the value of a null key when the mapping starts with an
+	// explicit key. It also reads a plain "<<" right after a collection tag in
+	// block text as a merge key.
 	tcs := map[string]struct {
 		input          string
 		want           string
@@ -52039,6 +52041,77 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 			input:          "y: &y\n  !!map <<: {z: 1}\nv:\n  a: [*y]\n  b: *y\n",
 			want:           "a: [!!map {\"<<\": {z: 1}}]\nb:\n  !!map <<: {z: 1}",
 			goYAMLMisreads: true,
+		},
+		"map tag below a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  !t\n  !!map a: 1\nv: [*y]\n",
+			want:  "[!t {a: 1}]\n",
+		},
+		"map tag below a local tag that an alias writes in a flow mapping": {
+			input: "y: &y\n  !t\n  !!map a: 1\nv: {k: *y}\n",
+			want:  "{k: !t {a: 1}}\n",
+		},
+		"map tag below a local tag that a tagged alias writes in a flow sequence": {
+			input: "y: &y\n  !t\n  !!map a: 1\nv: [!u *y]\n",
+			want:  "[ !t {a: 1}]\n",
+		},
+		"map tag below a local tag that an alias writes in a flow sequence and in a block mapping": {
+			input: "y: &y\n  !t\n  !!map a: 1\nv:\n  a: [*y]\n  b: *y\n",
+			want:  "a: [!t {a: 1}]\nb:\n  !t\n  !!map a: 1\n",
+		},
+		"map tag below a local tag that an alias key writes": {
+			input:         "y: &y\n  !t\n  !!map a: 1\nv:\n  *y : 2\n",
+			want:          "!t {a: 1}: 2\n",
+			goYAMLRefuses: true,
+		},
+		"map tag below a local tag that an explicit alias key writes": {
+			input:         "y: &y\n  !t\n  !!map a: 1\nv:\n  ? *y\n  : 2\n",
+			want:          "? !t {a: 1}\n: 2\n",
+			goYAMLRefuses: true,
+		},
+		"map tag below a local tag that an alias key writes in a flow mapping": {
+			input:         "y: &y\n  !t\n  !!map a: 1\nv: {*y : 2}\n",
+			want:          "{!t {a: 1}: 2}\n",
+			goYAMLRefuses: true,
+		},
+		"set tag below a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  !t\n  !!set a:\nv: [*y]\n",
+			want:  "[!t {a: null}]\n",
+		},
+		"verbatim map tag below a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  !t\n  !<tag:yaml.org,2002:map> a: 1\nv: [*y]\n",
+			want:  "[!t {a: 1}]\n",
+		},
+		"map tag before two keys below a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  !t\n  !!map a: 1\n        b: 2\nv: [*y]\n",
+			want:  "[!t {a: 1, b: 2}]\n",
+		},
+		"string merge key after a map tag below a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  !t\n  !!map <<: {z: 1}\nv: [*y]\n",
+			want:  "[!t {\"<<\": {z: 1}}]\n",
+		},
+		"map tag below a local tag and a comment that an alias writes in a flow sequence": {
+			input: "y: &y\n  !t # c\n  !!map a: 1\nv: [*y]\n",
+			want:  "[!t # c\n    {a: 1}]\n",
+		},
+		"map tag below a local tag and an anchor that an alias writes in a flow sequence": {
+			input: "y: &y\n  - !t &z\n    !!map a: 1\nv: [*y]\n",
+			want:  "[[&z !t {a: 1}]]\n",
+		},
+		"map tag below an anchor and a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  - &z !t\n    !!map a: 1\nv: [*y]\n",
+			want:  "[[&z !t {a: 1}]]\n",
+		},
+		"anchor and a map tag below a local tag that an alias writes in a flow sequence": {
+			input: "y: &y\n  - !t\n    &z !!map a: 1\nv: [*y]\n",
+			want:  "[[&z !t {a: 1}]]\n",
+		},
+		"map tag below a local tag under a %TAG handle that an alias writes in a flow sequence": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\ny: &y\n  !t\n  !e!map a: 1\nv: [*y]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n[!t {a: 1}]\n",
+		},
+		"map tag that the text leaves out below a local tag that an alias writes in a flow sequence": {
+			input: "%TAG !! tag:x,1:\n---\ny: &y\n  !t\n  !<tag:yaml.org,2002:map> a: 1\nv: [*y]\n",
+			want:  "%TAG !! tag:x,1:\n---\n[{a: 1}]\n",
 		},
 		"second key after a key without a tag or a value": {
 			input: "v:\n  !!map a :\n        b: 2\n",
