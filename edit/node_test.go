@@ -2961,6 +2961,29 @@ func TestNode_MarshalYAML(t *testing.T) {
 		requireEdit(t, d, err, "", stringtest.LinesLF("a: 1", "b: [x]", "dst:", "  - 1", "  - - x", "  - null"))
 	})
 
+	t.Run("Set of a pointer to a zero Node", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, "dst: old\n")
+
+		err := d.Apply(t.Context(), paths.Doc().Child("dst"), func(ctx context.Context, n *edit.Node) error {
+			return n.Set(ctx, []*edit.Node{{}})
+		})
+		requireEdit(t, d, err, "", stringtest.LinesLF("dst:", "  - null"))
+	})
+
+	t.Run("pointer to a zero Node encodes as null", func(t *testing.T) {
+		t.Parallel()
+
+		v, err := new(edit.Node).MarshalYAML(t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, v)
+
+		got, err := encoder.Marshal(t.Context(), map[string]any{"a": &edit.Node{}})
+		require.NoError(t, err)
+		assert.Equal(t, "a: null\n", string(got))
+	})
+
 	t.Run("encode outside a Set", func(t *testing.T) {
 		t.Parallel()
 

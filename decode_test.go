@@ -8049,6 +8049,18 @@ func TestNode_MarshalYAML(t *testing.T) {
 		assert.Equal(t, "a: null\n", string(got))
 	})
 
+	t.Run("pointer to a zero Node encodes as null", func(t *testing.T) {
+		t.Parallel()
+
+		v, err := new(niceyaml.Node).MarshalYAML(t.Context())
+		require.NoError(t, err)
+		assert.Nil(t, v)
+
+		got, err := encoder.Marshal(t.Context(), map[string]any{"a": &niceyaml.Node{}})
+		require.NoError(t, err)
+		assert.Equal(t, "a: null\n", string(got))
+	})
+
 	t.Run("document that did not parse", func(t *testing.T) {
 		t.Parallel()
 

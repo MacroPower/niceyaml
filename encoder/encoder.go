@@ -726,7 +726,9 @@ func newDocEncoder(c config) *docEncoder {
 // type to hold. The zero value encodes as null, because a decode leaves it
 // in a field whose key the document does not hold. An omitempty or an
 // omitzero option of a field omits the zero value alone. A function of
-// [CustomMarshaler] for the type writes both values.
+// [CustomMarshaler] for the type writes both values. Without such a
+// function, a pointer to a zero value of one of these types encodes as
+// null.
 //
 // Encode double-quotes each string that go-yaml otherwise writes unquoted
 // or as a literal block in a form that reads back as a different value or

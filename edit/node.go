@@ -1350,12 +1350,14 @@ func (n *Node) DecodeInto(ctx context.Context, v any, opts ...niceyaml.DecodeOpt
 // [ErrValue] describes. A node of another Doc fails the Set with ErrValue.
 // The root of an empty document encodes as null, because its Decode
 // returns the zero value. Set calls each MarshalYAML method twice, so a
-// Set of a node decodes its value twice. A nil Node encodes as null. A
-// Node that is not behind a pointer encodes by the rule that
+// Set of a node decodes its value twice.
+//
+// A nil Node and a pointer to a zero Node each encode as null. A Node that
+// is not behind a pointer encodes by the rule that
 // [niceyaml.Node.MarshalYAML] gives for such a [niceyaml.Node].
 func (n *Node) MarshalYAML(ctx context.Context) (any, error) {
-	if n == nil {
-		return nil, nil //nolint:nilnil // A nil pointer encodes as null.
+	if n == nil || n.d == nil {
+		return nil, nil //nolint:nilnil // A nil pointer and a zero Node encode as null.
 	}
 
 	var v any

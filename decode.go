@@ -4303,16 +4303,16 @@ func (n *Node) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, erro
 // a decode does. A change to that value thus shows at every alias.
 //
 // MarshalYAML returns the error of the decode, such as the error that
-// [Node.Err] returns for a document that did not parse. A nil Node encodes
-// as null.
+// [Node.Err] returns for a document that did not parse. A nil Node and
+// a pointer to a zero Node each encode as null.
 //
 // The method is on the pointer, so an encode does not call it for a Node
 // that is not behind a pointer. Such a Node fails the encode, and a zero
 // one encodes as null, as [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]
 // describes.
 func (n *Node) MarshalYAML(ctx context.Context) (any, error) {
-	if n == nil {
-		return nil, nil //nolint:nilnil // A nil pointer encodes as null.
+	if n == nil || n.doc == nil {
+		return nil, nil //nolint:nilnil // A nil pointer and a zero Node encode as null.
 	}
 
 	v, err := n.Decode[any](ctx, WithYAMLOrderedMaps(true))
