@@ -4581,6 +4581,10 @@ func TestMarshal_emptyKeyInExplicitKey(t *testing.T) {
 			input: "? a\n: &y : 1",
 			want:  stringtest.LinesLF("a:", "  &y null: 1"),
 		},
+		"in the value of an explicit key that holds an anchor": {
+			input: "? &y\n: : 1",
+			want:  stringtest.LinesLF("&y null:", "  null: 1"),
+		},
 		"string tag and anchor in the value of an explicit key": {
 			input: "? a\n: !!str &y : 1\n  b: 2",
 			want:  stringtest.LinesLF("a:", `  !!str &y "": 1`, "  b: 2"),

@@ -17303,6 +17303,24 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "? \n: : 1\n",
 			want:  map[string]any{"null": map[string]any{"null": uint64(1)}},
 		},
+		"empty key after the colon of an explicit key that holds an anchor": {
+			input: "? &x\n: : 1\n",
+			want:  map[string]any{"null": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after the colon of an explicit key that holds a tag and an anchor": {
+			input: "? !t &x\n: : 1\n",
+			want:  map[string]any{"null": map[string]any{"null": uint64(1)}},
+		},
+		"empty key after the colon of an explicit key that holds an anchor in a sequence entry": {
+			input: "- ? &x\n  : : 1\n",
+			want:  []any{map[string]any{"null": map[string]any{"null": uint64(1)}}},
+		},
+		"empty key after the colon of an outer key whose mapping ends with an explicit key that holds an anchor": {
+			input: "? a: b\n  ? &x\n: : 1\n",
+			want: map[string]any{
+				"map[a:b null:<nil>]": map[string]any{"null": uint64(1)},
+			},
+		},
 		"empty key after the colon of a flow sequence key": {
 			input: "? [a]\n: : 1\n",
 			want:  map[string]any{"[a]": map[string]any{"null": uint64(1)}},

@@ -1453,7 +1453,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1763,6 +2261,198 @@
+@@ -1763,6 +2261,207 @@
  	return ret, nil
  }
  
@@ -1551,7 +1551,13 @@
 +// The ":" of a key without a node, or of a key whose node is a flow
 +// collection or a block collection, stays out of a group. It then stands
 +// on a line below the "?" or the "]" or "}" before it, as in "? \n:" and
-+// "? [a]\n:", or closesBlockCollectionKey takes it, as in "? - a\n:".
++// "? [a]\n:", or closesBlockCollectionKey takes it, as in "? - a\n:". The
++// ":" of a key that holds only an anchor and other properties stays out of
++// a group too, as in "? &x\n:". explicitKeyTakesColon tells it from the ":"
++// of an empty implicit key left of the "?", as in "a:\n  ? &x\n:". The
++// block collection of an outer explicit key can end with a key that holds
++// only an anchor, as in "? a: b\n  ? &x\n:". closesBlockCollectionKey then
++// finds the ":" of the outer "?".
 +// Comment lines can stand between the key and the ":". The ":" of
 +// "? \n  :" starts an empty key in the node of the "?", so it does not
 +// count.
@@ -1572,6 +1578,9 @@
 +		return blockKeyEmptyKeyColon(tokens, m-1) != c
 +	case keyEnds[key] != nil:
 +		return endLine(key) != colon.Line()
++	}
++	if followsBlockKeyProperties(tokens, c) && explicitKeyTakesColon(tokens, m, colon) {
++		return true
 +	}
 +	return closesBlockCollectionKey(tokens, c)
 +}
