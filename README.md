@@ -12,25 +12,20 @@
 
 Package `niceyaml` combines the powers of [go-yaml][goccy/go-yaml], [bubbletea][bubbletea], and more.
 
-It enables **friendly and predictable handling of YAML-compatible documents** in your **CLI** or **TUI** applications, and includes:
+It enables **friendly and predictable handling of YAML-compatible documents** in your **CLI** or **TUI** applications. It suits applications that users configure through complex or multi-document YAML files.
 
-- [`line.View`][niceyaml/line.View] **style overlay** and **annotation** system over a [`Source`][niceyaml.Source]
-- Pretty [`printer`][niceyaml/printer] with [themes][niceyaml/style/theme]
-- Rich [`Error`][niceyaml.Error] display using the above systems
-- Source [**diffs**][niceyaml/diff] between revisions of a file
-- String [`finder`][niceyaml/finder] for load-once, search-many scenarios
-- [`Node`][niceyaml.Node] decoding with validation hooks, and a matching [`encoder`][niceyaml/encoder]
-- JSON schema [validation][niceyaml/schema.Schema] with YAML path errors
-- Document [`edit`][niceyaml/edit]s that keep comments and formatting, with errors bound at the lines the user wrote
-- [`input`][niceyaml/input] discovery of the YAML files in a path, a directory tree, or standard input, with link containment
-- [`manifest`][niceyaml/manifest] loading and migration of configuration that declares its `apiVersion` and `kind`, as Kubernetes manifests do
-- Bubbles [`yamlviewport`][niceyaml/bubbles/yamlviewport] and [`yamlmigrate`][niceyaml/bubbles/yamlmigrate] for Bubble Tea, in a module of their own
-- [`fangs`][niceyaml/fangs] adapters for CLIs built with fang, in a module of their own
-- Generic building blocks for your own bubbles
+`niceyaml` gives you a single interface to:
 
-We use a **parse-once**, **style-once** approach. This means your users get a snappy UI, and you get a simple API. There's no need to employ multiple lexers, or perform any ANSI manipulation!
+- [Generate][x/jsonschema] JSON schemas from your Go types.
+- [Validate][niceyaml/schema.Schema] YAML against JSON schemas.
+- [Decode][niceyaml.Node] documents into Go structs, with hooks for your own validation, and [encode][niceyaml/encoder] them back.
+- Show [errors][niceyaml.Error] at the lines of YAML that caused them.
+- Load Kubernetes-style [manifests][niceyaml/manifest] and migrate them between versions.
+- [Edit][niceyaml/edit] documents and keep their comments and formatting.
+- [Search][niceyaml/finder] documents and [diff][niceyaml/diff] their revisions.
+- [Print][niceyaml/printer] documents, diffs, and errors with [themes][niceyaml/style/theme], built on [Lip Gloss][lipgloss].
 
-Every part of `niceyaml` shares one **positioning system**. Each position names a line of some content and a column on that line, counted in runes from zero. Slices of a view keep the positions of the whole, so a range from a search or an error applies to a slice as it is. Diffs render new content with rows of their own. The `diff.Result` of each diff maps each row to the line of the revision it shows, and each line of a revision to its row. Its `Changes` method returns each run of changes as the lines it deletes from one revision and inserts into the other.
+Two optional modules add [Bubble Tea][bubbletea] components ([`yamlviewport`][niceyaml/bubbles/yamlviewport] and [`yamlmigrate`][niceyaml/bubbles/yamlmigrate]) and adapters for CLIs built with [fang][fang] ([`fangs`][niceyaml/fangs]).
 
 ## Features
 
@@ -135,6 +130,8 @@ go install go.jacobcolvin.com/niceyaml/cmd/nyaml@latest
 
 [goccy/go-yaml]: https://github.com/goccy/go-yaml
 [bubbletea]: https://github.com/charmbracelet/bubbletea
+[lipgloss]: https://github.com/charmbracelet/lipgloss
+[fang]: https://github.com/charmbracelet/fang
 [niceyaml.Error]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml#Error
 [niceyaml.Node]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml#Node
 [niceyaml.Source]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml#Source
@@ -143,8 +140,6 @@ go install go.jacobcolvin.com/niceyaml/cmd/nyaml@latest
 [niceyaml/encoder]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/encoder
 [niceyaml/finder]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/finder
 [niceyaml/line]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/line
-[niceyaml/line.View]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/line#View
-[niceyaml/input]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/input
 [niceyaml/manifest]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/manifest
 [niceyaml/printer]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/printer
 [niceyaml/style/theme]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/style/theme
@@ -152,3 +147,4 @@ go install go.jacobcolvin.com/niceyaml/cmd/nyaml@latest
 [niceyaml/bubbles/yamlmigrate]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/bubbles/yamlmigrate
 [niceyaml/fangs]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/fangs
 [niceyaml/schema.Schema]: https://pkg.go.dev/go.jacobcolvin.com/niceyaml/schema#Schema
+[x/jsonschema]: https://pkg.go.dev/go.jacobcolvin.com/x/jsonschema
