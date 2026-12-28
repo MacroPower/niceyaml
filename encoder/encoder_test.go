@@ -4502,7 +4502,7 @@ func TestMarshal_compactMappingKeyAST(t *testing.T) {
 }
 
 // TestMarshal_emptyKeyInExplicitKey checks that a marshaler's YAML can hold
-// an explicit key whose node is a mapping with an empty key under
+// an explicit key whose node or value is a mapping with an empty key under
 // properties.
 func TestMarshal_emptyKeyInExplicitKey(t *testing.T) {
 	t.Parallel()
@@ -4522,6 +4522,14 @@ func TestMarshal_emptyKeyInExplicitKey(t *testing.T) {
 		"anchor": {
 			input: "? &y : 1\n: 2",
 			want:  stringtest.LinesLF("? ", "  &y null: 1", ": 2"),
+		},
+		"anchor in the value of an explicit key": {
+			input: "? a\n: &y : 1",
+			want:  stringtest.LinesLF("a:", "  &y null: 1"),
+		},
+		"string tag and anchor in the value of an explicit key": {
+			input: "? a\n: !!str &y : 1\n  b: 2",
+			want:  stringtest.LinesLF("a:", `  !!str &y "": 1`, "  b: 2"),
 		},
 	}
 

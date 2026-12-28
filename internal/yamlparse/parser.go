@@ -2026,7 +2026,7 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 	}
 
 	keyCtx := ctx.withImplicitKey()
-	if !ctx.isFlow && holdsOnlyBlockKeyProperties(g) {
+	if !ctx.isFlow && g.onlyProperties {
 		// &x : b <=
 		// !t &x : b <=
 		//
@@ -2067,25 +2067,6 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 	}
 	p.pathMap[dk] = key
 	return key, nil
-}
-
-// holdsOnlyBlockKeyProperties reports whether g, the group of an implicit
-// key and its ":", holds only anchors and tags before the ":". Each of
-// them must stand on the line of the ":", as in "&x : b" and "!t &x : b".
-// The token before them must follow the rule of [opensBlockKeyProperties],
-// as the token groups require. So the anchor of "? a\n: &x : b" does not
-// end at the ":" after it.
-func holdsOnlyBlockKeyProperties(g *TokenGroup) bool {
-	colon := g.Last()
-	if len(g.Tokens) < 2 || colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
-		return false
-	}
-	for _, tk := range g.Tokens[:len(g.Tokens)-1] {
-		if !isNodeProperty(tk) || tk.Line() != colon.Line() {
-			return false
-		}
-	}
-	return opensBlockKeyProperties(g.First().RawToken().Prev, colon.Line())
 }
 
 // endsBlockKeyProperties reports whether the token at index i of the

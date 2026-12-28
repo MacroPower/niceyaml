@@ -8933,10 +8933,11 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 	// The implicit key of a block mapping can hold only anchors and tags
 	// before the ":" of the pair, on the line of the ":". The key then
 	// holds a null, or the default value of a secondary scalar tag. The
-	// properties start their line or follow a "-" or a "?". Go-yaml refuses
-	// each of these keys that has an anchor or a tag other than a secondary
-	// scalar tag. It also refuses a later pair, because its lexer folds the
-	// next line into the plain value of the first pair.
+	// properties start their line or follow a "-", a "?", or the ":" of an
+	// explicit key. Go-yaml refuses each of these keys that has an anchor or
+	// a tag other than a secondary scalar tag. It also refuses a later pair,
+	// because its lexer folds the next line into the plain value of the
+	// first pair.
 	tcs := map[string]struct {
 		input string
 		// The nodes of the file, as nodesOf lists them, when the input
@@ -9060,6 +9061,29 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 				"MappingValue :", "String b", "Tag !!str", "Null null",
 			},
 		},
+		// The token of an empty block scalar takes the position of the
+		// token after it, so it stands on the line of the properties.
+		"anchor below an explicit key that holds an empty block scalar": {
+			input: "? |\n&x : b\n",
+			want: []string{
+				"Document |", "Mapping |", "MappingValue |", "MappingKey ?", "Literal |", "String ", "Null null",
+				"MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"tag below an explicit key that holds an empty block scalar": {
+			input: "? |\n!t : b\n",
+			want: []string{
+				"Document |", "Mapping |", "MappingValue |", "MappingKey ?", "Literal |", "String ", "Null null",
+				"MappingValue :", "Tag !t", "Null null", "String b",
+			},
+		},
+		"anchor below a pair that holds an empty block scalar": {
+			input: "a: |\n&x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "String a", "Literal |", "String ",
+				"MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
 		// A pair value cannot hold an implicit key.
 		"tag of a value before a colon": {
 			input: "a: !t : b\n",
@@ -9161,23 +9185,131 @@ func TestParse_BlockKeyPropertiesBeforeColon(t *testing.T) {
 			input: "a: ? &x : b\n",
 			msg:   "mapping value is not allowed in this context",
 		},
-		// The properties after the ":" of an explicit key stand after a
-		// token on their line, so they do not start an implicit key.
+		// The properties after the ":" of an explicit key start a compact
+		// mapping in the value of that key. Go-yaml refuses these texts.
 		"anchor after the colon of an explicit key": {
 			input: "? a\n: &x : b\n",
-			msg:   "found an invalid key for this map",
-		},
-		"tag and anchor after the colon of an explicit key": {
-			input: "? a\n: !t &x : b\n",
-			msg:   "found an invalid key for this map",
+			want:  explicitValuePropertiesPair("Anchor &", "String x", "Null null", "String b"),
 		},
 		"tag after the colon of an explicit key": {
 			input: "? a\n: !t : b\n",
-			msg:   "found an invalid key for this map",
+			want:  explicitValuePropertiesPair("Tag !t", "Null null", "String b"),
+		},
+		"map tag after the colon of an explicit key": {
+			// The tag sits on the key, not on the mapping.
+			input: "? a\n: !!map : b\n",
+			want:  explicitValuePropertiesPair("Tag !!map", "Null null", "String b"),
+		},
+		"tag and anchor after the colon of an explicit key": {
+			input: "? a\n: !t &x : b\n",
+			want:  explicitValuePropertiesPair("Tag !t", "Anchor &", "String x", "Null null", "String b"),
+		},
+		"anchor and tag after the colon of an explicit key": {
+			input: "? a\n: &x !t : b\n",
+			want:  explicitValuePropertiesPair("Anchor &", "String x", "Tag !t", "Null null", "String b"),
+		},
+		"string tag and anchor after the colon of an explicit key": {
+			input: "? a\n: !!str &x : b\n",
+			want:  explicitValuePropertiesPair("Tag !!str", "Anchor &", "String x", "String ", "String b"),
+		},
+		"anchor after the colon of an explicit key before a pair": {
+			input: "? a\n: &x : b\n  c: d\ne: f\n",
+			want: append(
+				explicitValuePropertiesPair("Anchor &", "String x", "Null null", "String b"),
+				"MappingValue :", "String c", "String d",
+				"MappingValue :", "String e", "String f",
+			),
+		},
+		"anchor after the colon of an explicit key above a colon": {
+			// The last ":" starts a pair of the outer mapping.
+			input: "? a\n: &x : b\n: c\n",
+			want: append(
+				explicitValuePropertiesPair("Anchor &", "String x", "Null null", "String b"),
+				"MappingValue :", "Null null", "String c",
+			),
 		},
 		"anchor after the colon of an explicit key in a sequence": {
 			input: "- ? a\n  : &x : b\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :", "MappingKey ?", "String a",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"anchor after the colon of an explicit key in an explicit key": {
+			input: "? ? a\n  : &x : b\n: c\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?",
+				"Mapping :", "MappingValue :", "MappingKey ?", "String a",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+				"String c",
+			},
+		},
+		"anchor after the colon of an explicit key without a node": {
+			input: "?\n: &x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Null null",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"anchor after the colon of an explicit key that holds a sequence": {
+			input: "?\n- a\n: &x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Sequence -", "String a",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"anchor after the colon of an explicit key that holds an empty block scalar": {
+			input: "? |\n: &x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Literal |", "String ",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"anchor after the colon of an explicit key that holds an empty folded scalar": {
+			input: "? >\n: &x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Literal >", "String ",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"anchor after the colon of an explicit key that holds an empty block scalar with a comment on its header": {
+			input: "? | # c\n: &x : b\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Literal |", "String ",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "String b",
+			},
+		},
+		"anchor after the colon of an explicit key below a comment": {
+			input: "? a\n# c\n: &x : b\n",
+			want:  explicitValuePropertiesPair("Anchor &", "String x", "Null null", "String b"),
+		},
+		"two properties before colons after the colon of an explicit key": {
+			// The value of the anchored key cannot hold an implicit key on
+			// the line of its ":".
+			input: "? a\n: &x : &y : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		// The ":" of an empty implicit key does not end an explicit key,
+		// so its value cannot hold an implicit key on its line.
+		"anchor after the colon of an empty key": {
+			input: ": &x : b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"tag after the colon of an empty key": {
+			input: ": !t : b\n",
 			msg:   "found an invalid key for this map",
+		},
+		"tag after the colon of an empty key below an explicit key": {
+			input: "? a\n: b\n: !t : c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"tag after the colon of an empty key below a sequence": {
+			input: "? a\n:\n- b\n: !t : c\n",
+			msg:   "found an invalid key for this map",
+		},
+		"anchor after an empty key in the value of an explicit key": {
+			input: "? a\n: : &x : b\n",
+			msg:   "mapping value is not allowed in this context",
 		},
 		// In a flow collection, a pair cannot hold a mapping that starts
 		// on a line below its ":".
@@ -9835,6 +9967,17 @@ func explicitPropertiesPair(start string, nodes ...string) []string {
 	return append([]string{
 		"Document " + start, "Mapping " + start, "MappingValue " + start,
 		"MappingKey ?", "Mapping :", "MappingValue :",
+	}, nodes...)
+}
+
+// explicitValuePropertiesPair returns the nodes, as nodesOf lists them, of
+// a block mapping at the root whose first pair has the explicit key "a" and
+// a mapping as its value. The nodes of the first pair of that mapping
+// follow.
+func explicitValuePropertiesPair(nodes ...string) []string {
+	return append([]string{
+		"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "String a",
+		"Mapping :", "MappingValue :",
 	}, nodes...)
 }
 

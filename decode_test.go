@@ -18305,6 +18305,32 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: "e:\n  ? &y !!str : 1\n  q: 1\n",
 			want:  map[string]any{"e": map[string]any{"map[:1]": nil, "q": uint64(1)}},
 		},
+		"compact mapping with an anchored empty key as the value of an explicit key": {
+			// Go-yaml refuses this text and the next four.
+			input: "? a\n: &x : b\n",
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"compact mapping with a tagged empty key as the value of an explicit key": {
+			input: "? a\n: !t : b\n",
+			want:  map[string]any{"a": map[string]any{"null": "b"}},
+		},
+		"compact mapping with a tagged and anchored empty key as the value of an explicit key": {
+			input: "? a\n: !!str &x : b\n",
+			want:  map[string]any{"a": map[string]any{"": "b"}},
+		},
+		"compact mapping of two entries with an anchored empty key as the value of an explicit key": {
+			input: "? a\n: &x : b\n  c: d\ne: f\n",
+			want:  map[string]any{"a": map[string]any{"null": "b", "c": "d"}, "e": "f"},
+		},
+		"compact mapping with an anchored empty key as the value of an empty explicit key": {
+			input: "?\n: &x : b\n",
+			want:  map[string]any{"null": map[string]any{"null": "b"}},
+		},
+		"anchored empty key below an explicit key that holds an empty block scalar": {
+			// Go-yaml refuses this text.
+			input: "? |\n&x : b\n",
+			want:  map[string]any{"": nil, "null": "b"},
+		},
 		"compact mapping with a merge key as an explicit key": {
 			// Go-yaml reads the "?" and the "<<" as one key, so it refuses
 			// the ":" of the explicit key.

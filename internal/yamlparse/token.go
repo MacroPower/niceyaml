@@ -149,6 +149,14 @@ type groupTokenRenderContext struct {
 type TokenGroup struct {
 	Type   TokenGroupType
 	Tokens []*Token
+
+	// onlyProperties reports whether the group is the implicit key of a block
+	// mapping that holds only anchors and tags before its ":". They stand on
+	// the line of the ":", as in "&x : b" and "!t &x : b".
+	// createMapKeyByMappingValue sets it from [blockKeyPropertiesStart].
+	// The parser cannot ask again, because the nulls that it inserts cut
+	// the links between the tokens.
+	onlyProperties bool
 }
 
 func (g *TokenGroup) First() *Token {
@@ -1246,11 +1254,12 @@ func keyPropertiesStart(tokens []*Token, i int) int {
 // blockKeyPropertiesStart returns the index of the first of the anchors
 // and tags that stand right before the ":" at tokens[i] on its line. The
 // properties form the node of an implicit key of a block mapping, as in
-// "&x : b", "!t &x : b", "- !!str : b", and "? &x : b". The caller passes
-// a ":" outside every flow collection, and the ":" must stand outside
-// every token group. The token before the properties must follow the rule
-// of [opensBlockKeyProperties], or the function returns -1, as for
-// "--- &x : b". A ":" without properties right before it gives -1 too.
+// "&x : b", "!t &x : b", "- !!str : b", "? &x : b", and "? a\n: &x : b".
+// The caller passes a ":" outside every flow collection, and the ":" must
+// stand outside every token group. The token before the properties must
+// follow the rule of [opensBlockKeyProperties], or the function returns -1,
+// as for "--- &x : b". A ":" without properties right before it gives -1
+// too.
 func blockKeyPropertiesStart(tokens []*Token, i int) int {
 	colon := tokens[i]
 	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
@@ -1269,14 +1278,60 @@ func blockKeyPropertiesStart(tokens []*Token, i int) int {
 // opensBlockKeyProperties reports whether the anchors and tags of an
 // implicit key of a block mapping can follow prev, the token right before
 // the first of them, when the ":" of the key stands on line. Prev must be
-// absent, stand on an earlier line, or be a "-" or a "?". After a "?", the
-// key is the first key of a compact mapping, and that mapping is the node
-// of the explicit key, as in "? &x : b". A ":" or a "---" before the
-// properties on their line gives false, as in "? a\n: &x : b" and
-// "--- &x : b".
+// absent, stand on an earlier line, or be a "-", a "?", or the ":" of an
+// explicit key. After a "?", the key is the first key of a compact mapping,
+// and that mapping is the node of the explicit key, as in "? &x : b". After
+// the ":" of an explicit key, the mapping is the value of that key, as in
+// "? a\n: &x : b". Any other ":" and a "---" before the properties on their
+// line give false, as in "a: &x : b", ": &x : b", and "--- &x : b". Prev can
+// also be the content of a block scalar, because the token of an empty one
+// takes the position of the token after it, as in "? |\n&x : b".
 func opensBlockKeyProperties(prev *token.Token, line int) bool {
 	return prev == nil || prev.Position.Line < line ||
-		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType
+		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType ||
+		isExplicitKeyColon(prev) || isBlockScalarContent(prev)
+}
+
+// isExplicitKeyColon reports whether tk, a token outside every flow
+// collection, is the ":" of an explicit key of a block mapping, as in
+// "? a\n: b". YAML puts that ":" at the column of the "?". So the last token
+// before the ":" at or left of its column must be that "?". The "-" entries
+// of a sequence can stand at that column too, as in "? \n- a\n: b". The
+// content of a block scalar does not count, because the token of an empty
+// one takes the position of the ":", as in "? |\n: b". Comments do not count
+// either, so each parse mode gives the same answer. A ":" with an empty
+// implicit key gives false, as in "a: b\n: c" and "? a\n: b\n: c".
+//
+// The function follows the links between the tokens, which are whole only
+// until the parser inserts a null.
+func isExplicitKeyColon(tk *token.Token) bool {
+	if tk.Type != token.MappingValueType {
+		return false
+	}
+	column := tk.Position.Column
+	for prev := tk.Prev; prev != nil; prev = prev.Prev {
+		switch {
+		case prev.Type == token.CommentType, prev.Position.Column > column, isBlockScalarContent(prev):
+		case prev.Position.Column == column && prev.Type == token.SequenceEntryType:
+		default:
+			return prev.Position.Column == column && prev.Type == token.MappingKeyType
+		}
+	}
+	return false
+}
+
+// isBlockScalarContent reports whether tk holds the content of a block
+// scalar, which follows a "|" or ">" header. A comment on the line of the
+// header can stand between them, as in "| # c\n  a".
+func isBlockScalarContent(tk *token.Token) bool {
+	if tk.Type != token.StringType {
+		return false
+	}
+	prev := tk.Prev
+	for prev != nil && prev.Type == token.CommentType {
+		prev = prev.Prev
+	}
+	return prev != nil && (prev.Type == token.LiteralType || prev.Type == token.FoldedType)
 }
 
 func createMapKeyByMappingKey(tokens []*Token) ([]*Token, error) {
@@ -2175,8 +2230,9 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				keyTokens := make([]*Token, 0, i-start+1)
 				ret = append(ret, &Token{
 					Group: &TokenGroup{
-						Type:   TokenGroupMapKey,
-						Tokens: append(append(keyTokens, tokens[start:i]...), tk),
+						Type:           TokenGroupMapKey,
+						Tokens:         append(append(keyTokens, tokens[start:i]...), tk),
+						onlyProperties: true,
 					},
 				})
 				continue
