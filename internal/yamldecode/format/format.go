@@ -10286,10 +10286,10 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			f.aliasTag = nil
 			return f.flowProps("", g, text)
 		}
-		if f.directiveDropsTag(nn) {
+		if f.flowDropsTag(nn) {
 			// niceyaml: the text writes the collection without the tag,
-			// as directiveUntagged describes. The anchor and the
-			// line comment of the tag stay.
+			// as flowDropsTag describes. The anchor and the line
+			// comment of the tag stay.
 			g := f.lineComment(nn.Comment, nn.Start)
 			var props string
 			value := nn.Value
@@ -10321,10 +10321,10 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			g := joinComments(nameComment, tagComment)
 			return f.flowProps(anchor, f.flowComment(g), f.formatFlowNull(tag, tag.Value))
 		}
-		if tag, ok := nn.Value.(*ast.TagNode); ok && f.directiveDropsTag(tag) {
+		if tag, ok := nn.Value.(*ast.TagNode); ok && f.flowDropsTag(tag) {
 			// niceyaml: the text writes the collection without the tag,
-			// as directiveUntagged describes. One comment ends the
-			// line of the anchor, as it does above a null.
+			// as flowDropsTag describes. One comment ends the line of
+			// the anchor, as it does above a null.
 			defer f.quoteUnder(tag)()
 			tagComment := f.lineComment(tag.Comment, tag.Start)
 			g := joinComments(nameComment, tagComment)
@@ -10377,6 +10377,23 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		return f.formatFlow(nn.Value)
 	}
 	return ""
+}
+
+// flowDropsTag reports whether flow text leaves out n, the tag of a
+// collection. It leaves out each tag that directiveDropsTag reports.
+//
+// It also leaves out a "!!merge" tag. niceyaml: go-yaml and the decoder
+// read a collection under such a tag only when the collection starts below
+// the line of the tag, as in "!!merge\n  a: 1". They refuse the tag before
+// a bracket on its line, as in "[!!merge {a: 1}]". The decoder reads the
+// collection without the tag as it reads it with the tag. A second tag
+// between the "!!merge" tag and the collection keeps its place. So the
+// text of "!!merge\n  !!map a: 1" is "!!map {a: 1}".
+func (f *Formatter) flowDropsTag(n *ast.TagNode) bool {
+	if f.directiveDropsTag(n) {
+		return true
+	}
+	return yamlscan.NodeTag(n) == token.MergeTag && collectionNode(nodeUnderProps(n))
 }
 
 // formatFlowTagged writes n, the node of a tag that the caller writes before

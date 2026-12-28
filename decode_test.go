@@ -52590,6 +52590,147 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_FlowTextOfMergeTag(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Both libraries read a collection below the line of a "!!merge" tag, and
+	// both refuse the tag before a bracket on its line, as in
+	// "[!!merge {a: 1}]". An alias in a flow collection and an alias key write
+	// the collection in brackets, so the text leaves out the tag. Go-yaml reads
+	// the text as the document reads it too, but it refuses a flow collection
+	// as a key.
+	tcs := map[string]struct {
+		input         string
+		want          string
+		goYAMLRefuses bool
+	}{
+		"alias in a flow sequence": {
+			input: "y: &y !!merge\n  a: 1\nv: [*y]\n",
+			want:  "[{a: 1}]\n",
+		},
+		"alias in a flow mapping": {
+			input: "y: &y !!merge\n  a: 1\n  b: 2\nv: {k: *y}\n",
+			want:  "{k: {a: 1, b: 2}}\n",
+		},
+		"alias key": {
+			input:         "y: &y !!merge\n  a: 1\nv:\n  *y : 2\n",
+			want:          "{a: 1}: 2\n",
+			goYAMLRefuses: true,
+		},
+		"explicit alias key": {
+			input:         "y: &y !!merge\n  a: 1\nv:\n  ? *y\n  : 2\n",
+			want:          "? {a: 1}\n: 2\n",
+			goYAMLRefuses: true,
+		},
+		"alias key in a flow mapping": {
+			input:         "y: &y !!merge\n  a: 1\nv: {*y : 2}\n",
+			want:          "{{a: 1}: 2}\n",
+			goYAMLRefuses: true,
+		},
+		"alias in a block mapping": {
+			input: "y: &y !!merge\n  a: 1\nv: *y\n",
+			want:  "!!merge\n  a: 1\n",
+		},
+		"map tag below the merge tag": {
+			input: "y: &y\n  !!merge\n  !!map a: 1\nv: {k: *y}\n",
+			want:  "{k: !!map {a: 1}}\n",
+		},
+		"map tag below the merge tag on an alias key": {
+			input:         "y: &y\n  !!merge\n  !!map a: 1\nv:\n  *y : 2\n",
+			want:          "!!map {a: 1}: 2\n",
+			goYAMLRefuses: true,
+		},
+		"string merge key after a map tag below the merge tag": {
+			input: "y: &y\n  !!merge\n  !!map <<: {z: 1}\nv: [*y]\n",
+			want:  "[!!map {\"<<\": {z: 1}}]\n",
+		},
+		"merge key below the merge tag": {
+			input: "y: &y !!merge\n  <<: {a: 1}\nv: [*y]\n",
+			want:  "[{<<: {a: 1}}]\n",
+		},
+		"local tag on the first key": {
+			input: "y: &y\n  !!merge\n  !t a: 1\nv: [*y]\n",
+			want:  "[{!t a: 1}]\n",
+		},
+		"block sequence": {
+			input: "y: &y !!merge\n  - a\nv: [*y]\n",
+			want:  "[[a]]\n",
+		},
+		"flow mapping": {
+			input: "y: &y !!merge\n  {a: 1}\nv: [*y]\n",
+			want:  "[{a: 1}]\n",
+		},
+		"mapping in a sequence entry": {
+			input: "y: &y\n  - !!merge\n    a: 1\nv: [*y]\n",
+			want:  "[[{a: 1}]]\n",
+		},
+		"anchor before the merge tag": {
+			input: "y: &y\n  - &z !!merge\n    a: 1\nv: [*y]\n",
+			want:  "[[&z {a: 1}]]\n",
+		},
+		"anchor after the merge tag": {
+			input: "y: &y\n  - !!merge &z\n    a: 1\nv: [*y]\n",
+			want:  "[[&z {a: 1}]]\n",
+		},
+		"anchor and a map tag below the merge tag": {
+			input: "y: &y\n  - !!merge\n    &z !!map a: 1\nv: [*y]\n",
+			want:  "[[&z !!map {a: 1}]]\n",
+		},
+		"comment after the merge tag": {
+			input: "y: &y !!merge # c\n  a: 1\nv: [*y]\n",
+			want:  "[ # c\n    {a: 1}]\n",
+		},
+		"comments after an anchor and the merge tag": {
+			input: "y: &y\n  - &z # c\n    !!merge # d\n    a: 1\nv: [*y]\n",
+			want:  "[[&z # c # d\n    {a: 1}]]\n",
+		},
+		"verbatim merge tag": {
+			input: "y: &y !<tag:yaml.org,2002:merge>\n  a: 1\nv: [*y]\n",
+			want:  "[{a: 1}]\n",
+		},
+		"merge tag through a %TAG handle": {
+			input: "%TAG !e! tag:yaml.org,2002:\n---\ny: &y !e!merge\n  a: 1\nv: [*y]\n",
+			want:  "%TAG !e! tag:yaml.org,2002:\n---\n[{a: 1}]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			err = yaml.Unmarshal([]byte(got.V.text), &goyaml)
+			if tc.goYAMLRefuses {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfBlanksBeforeTaggedAliasKey(t *testing.T) {
 	t.Parallel()
 
