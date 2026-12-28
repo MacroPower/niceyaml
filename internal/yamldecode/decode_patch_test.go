@@ -3349,35 +3349,45 @@ func TestDecodeFromNodeAliasToNull(t *testing.T) {
 	assert.Nil(t, p)
 }
 
+// TestUnmarshalTextReadsTokensOnce decodes a sequence of n values into a
+// type that reads text. Go-yaml's decoder reads every token of the parse
+// for each such value, so the bytes that it allocates for a value grow
+// with n.
+//
+// The test reads the allocations of the whole process, so it does not run
+// in parallel.
+//
+//nolint:paralleltest // See above.
 func TestUnmarshalTextReadsTokensOnce(t *testing.T) {
-	t.Parallel()
+	const long, short = 2000, 200
 
-	// Go-yaml reads every token of the parse for each value that an
-	// unmarshaler reads, so its time grows with the square of those
-	// values.
-	const n = 2000
+	source := func(n int) []byte {
+		return []byte("l:\n" + strings.Repeat("  - v\n", n))
+	}
 
-	src := []byte("l:\n" + strings.Repeat("  - v\n", n))
+	longSrc, shortSrc := source(long), source(short)
 
-	var stock struct{ L []textValue }
+	var got struct{ L []textValue }
 
-	start := time.Now()
+	longBytes := yamltest.AllocatedBytes(func() {
+		require.NoError(t, yaml.Unmarshal(longSrc, &got))
+	})
 
-	require.NoError(t, up.Unmarshal(src, &stock))
+	require.Len(t, got.L, long)
+	assert.Equal(t, "v", got.L[long-1].s)
 
-	upstream := time.Since(start)
+	shortBytes := yamltest.AllocatedBytes(func() {
+		for range long / short {
+			var v struct{ L []textValue }
 
-	var v struct{ L []textValue }
+			require.NoError(t, yaml.Unmarshal(shortSrc, &v))
+		}
+	})
 
-	start = time.Now()
-
-	require.NoError(t, yaml.Unmarshal(src, &v))
-
-	copied := time.Since(start)
-
-	require.Len(t, v.L, n)
-	assert.Equal(t, "v", v.L[n-1].s)
-	assert.Less(t, copied*5, upstream, "the copy took %v, go-yaml %v", copied, upstream)
+	perLong := float64(longBytes) / long
+	perShort := float64(shortBytes) / long
+	assert.Less(t, perLong, 2*perShort,
+		"a value of %d allocated %.0f bytes, a value of %d %.0f", long, perLong, short, perShort)
 }
 
 func TestUnmarshalMissingMergeAnchor(t *testing.T) {
