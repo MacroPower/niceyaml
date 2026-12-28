@@ -120,7 +120,7 @@ Each example has a README that describes it and shows a screenshot or a recordin
 
 ### CLI
 
-[cmd/nyaml](cmd/nyaml) is a complete Bubble Tea application that loads, pages, searches, diffs, and validates YAML documents. The recordings of search, revision diffs, themes, and validation under [Features](#features) show it.
+[cmd/nyaml](cmd/nyaml) is a complete Bubble Tea application that loads, pages, searches, diffs, and validates YAML documents.
 
 ```sh
 go install go.jacobcolvin.com/niceyaml/cmd/nyaml@latest
