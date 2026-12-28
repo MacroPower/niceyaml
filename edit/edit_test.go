@@ -12483,6 +12483,137 @@ func TestDoc_Edited(t *testing.T) {
 	}
 }
 
+func TestDoc_MarshalYAML(t *testing.T) {
+	t.Parallel()
+
+	dst := paths.Doc().Child("dst")
+
+	tcs := map[string]struct {
+		edit   edit.Func
+		before string
+		want   string
+	}{
+		"document without edits": {
+			before: stringtest.LinesLF("b: 1 # one", "a: {k: 'x'}"),
+			want:   stringtest.LinesLF("x:", "  b: 1", "  a:", "    k: x"),
+		},
+		"document after an edit": {
+			before: stringtest.LinesLF("src: 1", "dst: old"),
+			edit: func(ctx context.Context, root *edit.Node) error {
+				return root.At(dst).Set(ctx, []string{"a"})
+			},
+			want: stringtest.LinesLF("x:", "  src: 1", "  dst:", "  - a"),
+		},
+		"alias and merge key write their content": {
+			before: stringtest.LinesLF("base: &base {x: 1}", "src: {k: *base, <<: *base}"),
+			want: stringtest.LinesLF(
+				"x:", "  base:", "    x: 1", "  src:", "    k:", "      x: 1", "    x: 1",
+			),
+		},
+		"root scalar": {
+			before: "word\n",
+			want:   "x: word\n",
+		},
+		"empty document": {
+			before: "# no value\n",
+			want:   "x: null\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newDoc(t, tc.before)
+
+			if tc.edit != nil {
+				require.NoError(t, d.Apply(t.Context(), paths.Doc(), tc.edit))
+			}
+
+			text := d.Text()
+
+			got, err := encoder.Marshal(t.Context(), map[string]any{"x": d})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+			assert.Equal(t, text, d.Text())
+		})
+	}
+
+	t.Run("nil Doc encodes as null", func(t *testing.T) {
+		t.Parallel()
+
+		var d *edit.Doc
+
+		got, err := encoder.Marshal(t.Context(), map[string]any{"x": d})
+		require.NoError(t, err)
+		assert.Equal(t, "x: null\n", string(got))
+	})
+
+	t.Run("document that does not decode", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, "a: !!int x\n")
+
+		_, want := d.Node().Decode[any](t.Context())
+		require.ErrorIs(t, want, niceyaml.ErrDecode)
+
+		_, err := d.MarshalYAML(t.Context())
+		require.EqualError(t, err, want.Error())
+
+		_, err = encoder.Marshal(t.Context(), d)
+		require.ErrorIs(t, err, encoder.ErrEncode)
+		require.ErrorIs(t, err, niceyaml.ErrDecode)
+	})
+
+	t.Run("encode after a Set of the same Apply", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, stringtest.LinesLF("src: 1", "dst: old"))
+
+		var got []byte
+
+		err := applyAt(t, d, dst, func(ctx context.Context, n *edit.Node) error {
+			err := n.Set(ctx, "new")
+			if err != nil {
+				return err
+			}
+
+			got, err = encoder.Marshal(ctx, d)
+
+			return err //nolint:wrapcheck // The test reads the error of the encode.
+		})
+		require.NoError(t, err)
+		assert.Equal(t, stringtest.LinesLF("src: 1", "dst: new"), string(got))
+	})
+
+	t.Run("Set of another Doc", func(t *testing.T) {
+		t.Parallel()
+
+		d, other := newDoc(t, "dst: old\n"), newDoc(t, "k: [1]\n")
+
+		err := applyAt(t, d, dst, func(ctx context.Context, n *edit.Node) error {
+			return n.Set(ctx, other)
+		})
+		requireEdit(t, d, err, "", stringtest.LinesLF("dst:", "  k:", "    - 1"))
+	})
+
+	t.Run("Set of the Doc that the Apply edits", func(t *testing.T) {
+		t.Parallel()
+
+		d := newDoc(t, stringtest.LinesLF("src: 1", "dst: old"))
+
+		err := applyAt(t, d, dst, func(ctx context.Context, n *edit.Node) error {
+			err := n.Set(ctx, "new")
+			if err != nil {
+				return err
+			}
+
+			return n.Set(ctx, d)
+		})
+		requireEdit(t, d, err, "", stringtest.LinesLF("src: 1", "dst:", "  src: 1", "  dst: new"))
+	})
+}
+
 func TestDoc_Text_DuringApply(t *testing.T) {
 	t.Parallel()
 

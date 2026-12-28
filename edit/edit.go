@@ -1507,6 +1507,24 @@ func (d *Doc) Node() *niceyaml.Node {
 	return d.node
 }
 
+// MarshalYAML returns the value that go-yaml's encoder writes for the Doc.
+// That value is the value of the current text of the document, as
+// [niceyaml.Node.MarshalYAML] returns it for the Node that [Doc.Node]
+// returns. [encoder.Marshal] thus writes a Doc, or a value that holds Docs,
+// as the values of the documents after the edits. The encode does not write
+// the comments, the quotes, or the block and flow styles of the text. A
+// program that keeps them writes [Doc.Text] instead.
+//
+// MarshalYAML fails as a decode of that Node fails. A Doc of an empty
+// document and a nil Doc each encode as null.
+func (d *Doc) MarshalYAML(ctx context.Context) (any, error) {
+	if d == nil {
+		return nil, nil //nolint:nilnil // A nil pointer encodes as null.
+	}
+
+	return d.Node().MarshalYAML(ctx) //nolint:wrapcheck // The error binds in the user's text.
+}
+
 // Edited reports whether the text of the document differs from the text
 // that [New] took.
 func (d *Doc) Edited() bool {

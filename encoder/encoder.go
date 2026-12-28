@@ -702,8 +702,9 @@ func newDocEncoder(c config) *docEncoder {
 // [yaml.RegisterCustomMarshalerContext] registers.
 //
 // A [go.jacobcolvin.com/niceyaml.Node], a
-// [go.jacobcolvin.com/niceyaml.Source], and a
-// [go.jacobcolvin.com/niceyaml/edit.Node] each encode as the value that
+// [go.jacobcolvin.com/niceyaml.Source], a
+// [go.jacobcolvin.com/niceyaml/edit.Node], and a
+// [go.jacobcolvin.com/niceyaml/edit.Doc] each encode as the value that
 // they decode to, as [go.jacobcolvin.com/niceyaml.Node.MarshalYAML]
 // describes. The encode does not write the comments, the quotes, or the
 // block and flow styles of their text. Of the tags of their text, it
