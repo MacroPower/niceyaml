@@ -3920,6 +3920,48 @@ func TestMarshal_inlineMergeKey(t *testing.T) {
 	require.ErrorContains(t, err, "inline fields put two merge keys into one mapping")
 }
 
+// TestMarshal_inlineNilAliasField checks that a decode does not set a nil
+// field with the inline and alias options in the struct of an inline pointer
+// that an anchor holds.
+func TestMarshal_inlineNilAliasField(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type holder struct {
+		A *fields `yaml:"a,anchor=y"`
+		B *fields `yaml:",inline,alias"`
+	}
+
+	type inline struct {
+		V *holder `yaml:",inline"`
+	}
+
+	type root struct {
+		A *holder `yaml:"a,anchor=x"`
+		D inline  `yaml:"d"`
+	}
+
+	shared := &holder{A: &fields{W: 1}}
+	value := root{A: shared, D: inline{V: shared}}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF(
+		"a: &x",
+		"  a: &y",
+		"    w: 1",
+		"d:",
+		"  a: *y",
+	), string(got))
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, value, decoded)
+}
+
 // TestMarshal_inlineRepeatedKey checks that a decode reads one entry into two
 // inline fields that hold it, and that the encode fails when the values of the
 // key differ.

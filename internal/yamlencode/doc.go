@@ -91,8 +91,25 @@
 // ahead of the marshaler whether its YAML holds a merge key, so the field
 // leaves the key in both cases. It also leaves the key to an alias field
 // that is nil or whose pointer no anchor holds, because a decode of the merge
-// sets that field. Beside such an alias field or a marshaler, a pointer with
-// an inline alias field of its own still encodes as an alias.
+// sets that field. A nil alias field counts also inside an inline struct that
+// the encoder omits. Beside such an alias field or a marshaler, a pointer still
+// encodes as an alias when its struct has an inline alias field with an
+// anchored pointer.
+//
+// The pointer of a field tagged `yaml:",inline"` can point to a struct with an
+// inline alias field that is zero, such as a nil pointer. A merge of an alias
+// sets that field, because the field reads the merge key of the mapping that
+// holds the merge. So the encoder writes the pointer in full, also when the
+// anchor holds only the entries of the pointer. It still writes the alias when
+// the text in full reads another value, or when another inline alias field of
+// the struct holds a value. The text in full loses such a value without an
+// anchor. A value with an anchor puts a merge into that text, and the merge
+// sets the zero field too.
+//
+// An inline alias field that holds a struct and not a pointer has entries also
+// when the struct is zero. A pointer in full leaves out these entries, because
+// a decode reads the field only from a merge. In the mapping, they can only
+// hide the entries of another inline field that has the same keys.
 //
 // A decode reads an inline alias field, and each inline field inside it, only
 // from the merge key. So a field tagged `yaml:",inline"` inside an inline

@@ -2129,9 +2129,107 @@ type mergeHolder struct {
 	Z int          `yaml:"z"`
 }
 
+// mergeOmitted holds an inline alias field in a struct that the encoder omits
+// when the field is nil.
+type mergeOmitted struct {
+	N struct {
+		W *mergeFields `yaml:",inline,alias"`
+	} `yaml:",inline,omitempty"`
+	Z int `yaml:"z"`
+}
+
+// mergeZero holds an inline alias field that reads the key w of the struct
+// from a merge.
+type mergeZero struct {
+	W int         `yaml:"w"`
+	F mergeFields `yaml:",inline,alias"`
+}
+
+// mergeZeroQuota holds an inline alias field that is not a pointer, so the
+// field writes its zero entries.
+type mergeZeroQuota struct {
+	F mergeQuota `yaml:",inline,alias"`
+	Z int        `yaml:"z"`
+}
+
+// mergeTwo holds two inline alias fields.
+type mergeTwo struct {
+	W *mergeFields `yaml:",inline,alias"`
+	U *mergeQuota  `yaml:",inline,alias"`
+	Z int          `yaml:"z"`
+}
+
+// mergeMap holds an inline map, which does not have an inline alias field.
+type mergeMap struct {
+	M map[string]int `yaml:",inline"`
+	Z int            `yaml:"z"`
+}
+
+// mergeAliasText is a marshaler with an inline alias field.
+type mergeAliasText struct {
+	W *mergeFields `yaml:",inline,alias"`
+}
+
+func (mergeAliasText) MarshalYAML() ([]byte, error) {
+	return []byte("k: 1"), nil
+}
+
+// mergeMarshaler holds an inline marshaler that has an inline alias field.
+type mergeMarshaler struct {
+	M mergeAliasText `yaml:",inline"`
+	Z int            `yaml:"z"`
+}
+
+// mergeCycle holds an inline field that can lead back to the struct. The
+// encoder omits that field, because IsZero reports true.
+type mergeCycle struct {
+	W    *mergeFields `yaml:",inline,alias"`
+	Next *mergeCycle  `yaml:",inline,omitempty"`
+	Z    int          `yaml:"z"`
+}
+
+func (*mergeCycle) IsZero() bool {
+	return true
+}
+
 // mergeNested holds an inline alias field in the value of a key.
 type mergeNested struct {
 	K []map[string]mergeHolder `yaml:"k"`
+}
+
+// mergeNestedHolder holds an inline alias field beside one in the value of a
+// key.
+type mergeNestedHolder struct {
+	K []map[string]mergeHolder `yaml:"k"`
+	W *mergeFields             `yaml:",inline,alias"`
+}
+
+// mergeInline holds an inline pointer.
+type mergeInline[T any] struct {
+	V *T `yaml:",inline"`
+}
+
+// mergeInlineQuota holds an inline pointer beside another one.
+type mergeInlineQuota[T any] struct {
+	V *T          `yaml:",inline"`
+	U *mergeQuota `yaml:",inline"`
+}
+
+// mergeQuotaInline holds the fields of mergeInlineQuota in the other order.
+type mergeQuotaInline[T any] struct {
+	U *mergeQuota `yaml:",inline"`
+	V *T          `yaml:",inline"`
+}
+
+// mergeAnchored anchors a pointer ahead of a value that uses it again.
+type mergeAnchored[T, D any] struct {
+	V *T `yaml:"v,anchor=v"`
+	D D  `yaml:"d"`
+}
+
+// mergeInlineAlias holds an inline pointer in an inline alias field.
+type mergeInlineAlias[T any] struct {
+	T *mergeInline[T] `yaml:",inline,alias"`
 }
 
 // mergeReuse anchors two pointers under the name x, and a value between them.
@@ -2399,7 +2497,16 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 
 	inlineHolder.N.V = holder
 
+	nilHolder, omitted := &mergeHolder{Z: 3}, &mergeOmitted{Z: 3}
+	zeroField, twoFields := &mergeZero{W: 5}, &mergeTwo{U: q, Z: 3}
+	zeroQuota := &mergeZeroQuota{Z: 3}
+	nestedNil := &mergeNestedHolder{K: nested.K}
+	inlineMap := &mergeMap{M: map[string]int{"m": 1, "z": 3}, Z: 3}
+	marshaler, cycle := &mergeMarshaler{Z: 3}, &mergeCycle{Z: 3}
+	cycle.Next = cycle
+
 	const (
+		nilHead    = "a: &x\n  w: 1\nv: &v\n  z: 3\nc:\n"
 		holderHead = "a: &x\n  w: 1\nv: &v\n  <<: *x\n  z: 3\nb: &x\n  w: 9\nc:\n"
 		nestedHead = "a: &x\n  w: 1\nv: &v\n  k:\n  - m:\n      <<: *x\n      z: 3\nb: &x\n  w: 9\nc:\n"
 	)
@@ -2589,6 +2696,143 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 				C: nestedBesideAlias{V: nested, T: second},
 			},
 			err: twoError,
+		},
+		// The anchor v holds only the entries of the pointer, but a decode of
+		// a merge of its alias also sets the nil field.
+		"pointer with a nil alias field": {
+			value: mergeReuse[*mergeHolder, mergeInline[mergeHolder]]{
+				A: first,
+				V: nilHolder,
+				C: mergeInline[mergeHolder]{V: nilHolder},
+			},
+			want: nilHead + "  z: 3\n",
+		},
+		"pointer with a nil alias field before a pointer": {
+			value: mergeDoc[mergeAnchored[mergeHolder, mergeInlineQuota[mergeHolder]]]{
+				A: p,
+				B: q,
+				C: mergeAnchored[mergeHolder, mergeInlineQuota[mergeHolder]]{
+					V: nilHolder,
+					D: mergeInlineQuota[mergeHolder]{V: nilHolder, U: q},
+				},
+			},
+			want: head + "  v: &v\n    z: 3\n  d:\n    z: 3\n    q: 5\n",
+		},
+		"pointer with a nil alias field in an omitted struct": {
+			value: mergeReuse[*mergeOmitted, mergeInline[mergeOmitted]]{
+				A: first,
+				V: omitted,
+				C: mergeInline[mergeOmitted]{V: omitted},
+			},
+			want: nilHead + "  z: 3\n",
+		},
+		// The omitted struct holds the nil field, so the other pointer does not
+		// encode as a merge either.
+		"pointer with a nil alias field in an omitted struct before a pointer": {
+			value: mergeDoc[mergeAnchored[mergeOmitted, mergeInlineQuota[mergeOmitted]]]{
+				A: p,
+				B: q,
+				C: mergeAnchored[mergeOmitted, mergeInlineQuota[mergeOmitted]]{
+					V: omitted,
+					D: mergeInlineQuota[mergeOmitted]{V: omitted, U: q},
+				},
+			},
+			want: head + "  v: &v\n    z: 3\n  d:\n    z: 3\n    q: 5\n",
+		},
+		"pointer with a nil alias field in an omitted struct after a pointer": {
+			value: mergeDoc[mergeAnchored[mergeOmitted, mergeQuotaInline[mergeOmitted]]]{
+				A: p,
+				B: q,
+				C: mergeAnchored[mergeOmitted, mergeQuotaInline[mergeOmitted]]{
+					V: omitted,
+					D: mergeQuotaInline[mergeOmitted]{V: omitted, U: q},
+				},
+			},
+			want: head + "  v: &v\n    z: 3\n  d:\n    q: 5\n    z: 3\n",
+		},
+		"pointer with a zero alias field": {
+			value: mergeReuse[*mergeZero, mergeInline[mergeZero]]{
+				A: first,
+				V: zeroField,
+				C: mergeInline[mergeZero]{V: zeroField},
+			},
+			want: "a: &x\n  w: 1\nv: &v\n  w: 5\nc:\n  w: 5\n",
+		},
+		// The text of v in full leaves out the zero entry of its alias field,
+		// which has the key of the other pointer.
+		"pointer with a zero alias field before a pointer with its key": {
+			value: mergeDoc[mergeAnchored[mergeZeroQuota, mergeInlineQuota[mergeZeroQuota]]]{
+				A: p,
+				B: q,
+				C: mergeAnchored[mergeZeroQuota, mergeInlineQuota[mergeZeroQuota]]{
+					V: zeroQuota,
+					D: mergeInlineQuota[mergeZeroQuota]{V: zeroQuota, U: q},
+				},
+			},
+			want: head + "  v: &v\n    q: 0\n    z: 3\n  d:\n    z: 3\n    q: 5\n",
+		},
+		// A decode reads the pointer only from a merge.
+		"pointer with a nil alias field in an alias field": {
+			value: mergeReuse[*mergeHolder, mergeInlineAlias[mergeHolder]]{
+				A: first,
+				V: nilHolder,
+				C: mergeInlineAlias[mergeHolder]{T: &mergeInline[mergeHolder]{V: nilHolder}},
+			},
+			want:     nilHead + "  <<: *v\n",
+			textOnly: true,
+		},
+		// The text of v in full reads the second anchor x below its key k.
+		"pointer with a nil alias field and a reused name": {
+			value: mergeReuse[*mergeNestedHolder, mergeInline[mergeNestedHolder]]{
+				A: first,
+				V: nestedNil,
+				B: second,
+				C: mergeInline[mergeNestedHolder]{V: nestedNil},
+			},
+			want:     nestedHead + "  <<: *v\n",
+			textOnly: true,
+		},
+		// No anchor holds the pointer u of v, so a decode of the text in full
+		// does not set the field.
+		"pointer with a nil alias field beside a set one": {
+			value: mergeReuse[*mergeTwo, mergeInline[mergeTwo]]{
+				A: first,
+				V: twoFields,
+				C: mergeInline[mergeTwo]{V: twoFields},
+			},
+			want:     "a: &x\n  w: 1\nv: &v\n  q: 5\n  z: 3\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// A decode gives an inline map every key of the mapping, also z.
+		"pointer with an inline map": {
+			value: mergeReuse[*mergeMap, mergeInline[mergeMap]]{
+				A: first,
+				V: inlineMap,
+				C: mergeInline[mergeMap]{V: inlineMap},
+			},
+			want: "a: &x\n  w: 1\nv: &v\n  m: 1\n  z: 3\nc:\n  <<: *v\n",
+		},
+		// The marshaler writes the YAML of its struct, so the nil field of the
+		// struct does not count.
+		"pointer with a nil alias field in a marshaler": {
+			value: mergeReuse[*mergeMarshaler, mergeInline[mergeMarshaler]]{
+				A: first,
+				V: marshaler,
+				C: mergeInline[mergeMarshaler]{V: marshaler},
+			},
+			want:     "a: &x\n  w: 1\nv: &v\n  k: 1\n  z: 3\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// The search for the nil field ends at the pointer that leads back to
+		// the struct. A decode does not read that pointer back.
+		"pointer with a nil alias field that leads back to itself": {
+			value: mergeReuse[*mergeCycle, mergeInline[mergeCycle]]{
+				A: first,
+				V: cycle,
+				C: mergeInline[mergeCycle]{V: cycle},
+			},
+			want:     nilHead + "  z: 3\n",
+			textOnly: true,
 		},
 		"named alias field after a pointer": {
 			value: mergeDoc[aliasName]{A: p, B: q, C: aliasName{U: q, V: p}},

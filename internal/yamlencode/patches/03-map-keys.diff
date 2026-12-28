@@ -19,7 +19,7 @@
  	anchorNameMap              map[string]struct{}
  	anchorCallback             func(*ast.AnchorNode, interface{}) error
  	customMarshalerMap         map[reflect.Type]func(context.Context, interface{}) ([]byte, error)
-@@ -50,6 +51,237 @@
+@@ -51,6 +52,237 @@
  	indentNum      int
  	indentLevel    int
  	indentSequence bool
@@ -257,7 +257,7 @@
  }
  
  // NewEncoder returns a new encoder that writes to w.
-@@ -63,9 +295,11 @@
+@@ -64,9 +296,11 @@
  		column:             1,
  		offset:             0,
  		indentNum:          DefaultIndentSpaces,
@@ -271,7 +271,7 @@
  	}
  }
  
-@@ -256,8 +490,20 @@
+@@ -257,8 +491,20 @@
  	return nil
  }
  
@@ -293,7 +293,7 @@
  }
  
  func (e *Encoder) isInvalidValue(v reflect.Value) bool {
-@@ -436,7 +682,21 @@
+@@ -437,7 +683,21 @@
  		// of that type.
  		return e.encodeValue(ctx, v.Elem(), column)
  	}
@@ -316,7 +316,7 @@
  		node, err := e.encodeByMarshaler(ctx, v, column)
  		if err != nil {
  			return nil, err
-@@ -456,6 +716,18 @@
+@@ -457,6 +717,18 @@
  		if value := e.encodePtrAnchor(v, column); value != nil {
  			return value, nil
  		}
@@ -335,7 +335,7 @@
  		return e.encodeValue(ctx, v.Elem(), column)
  	case reflect.Interface:
  		return e.encodeValue(ctx, v.Elem(), column)
-@@ -476,7 +748,14 @@
+@@ -477,7 +749,14 @@
  	case reflect.Struct:
  		if v.CanInterface() {
  			if mapItem, ok := v.Interface().(MapItem); ok {
@@ -351,7 +351,7 @@
  			}
  			if t, ok := v.Interface().(time.Time); ok {
  				return e.encodeTime(t, column), nil
-@@ -493,18 +772,59 @@
+@@ -494,18 +773,59 @@
  	}
  }
  
@@ -415,7 +415,7 @@
  func (e *Encoder) pos(column int) *token.Position {
  	return &token.Position{
  		Line:        e.line,
-@@ -629,8 +949,17 @@
+@@ -630,8 +950,17 @@
  	return sequence, nil
  }
  
@@ -434,7 +434,7 @@
  	v := reflect.ValueOf(item.Value)
  	value, err := e.encodeValue(ctx, v, column)
  	if err != nil {
-@@ -644,18 +973,33 @@
+@@ -645,18 +974,33 @@
  	}
  	return ast.MappingValue(
  		token.New("", "", e.pos(column)),
@@ -450,9 +450,9 @@
  	for _, item := range value {
 -		encoded, err := e.encodeMapItem(ctx, item, column)
 +		keyNode, err := e.encodeMapKey(ctx, item.Key, column)
- 		if err != nil {
- 			return nil, err
- 		}
++		if err != nil {
++			return nil, err
++		}
 +		if replaced.replace(keyNode) {
 +			continue
 +		}
@@ -463,14 +463,14 @@
 +			continue
 +		}
 +		encoded, err := e.encodeMapItemValue(ctx, keyNode, item, column)
-+		if err != nil {
-+			return nil, err
-+		}
+ 		if err != nil {
+ 			return nil, err
+ 		}
 +		replaced.record(keyNode, itemValue, encoded.Value)
  		node.Values = append(node.Values, encoded)
  	}
  	return node, nil
-@@ -671,18 +1015,102 @@
+@@ -672,18 +1016,102 @@
  	return ok && e.isMapNode(tn.Value)
  }
  
@@ -582,7 +582,7 @@
  		encoded, err := e.encodeValue(ctx, v, column)
  		if err != nil {
  			return nil, err
-@@ -693,7 +1117,8 @@
+@@ -694,7 +1122,8 @@
  		if e.isTagAndMapNode(encoded) {
  			encoded.AddColumn(e.indentNum)
  		}
@@ -592,7 +592,7 @@
  		vRef := e.toPointer(v)
  
  		// during the second encoding, an anchor is assigned if it is found to be used by an alias.
-@@ -705,11 +1130,6 @@
+@@ -706,11 +1135,6 @@
  			encoded = anchorNode
  		}
  
@@ -604,7 +604,7 @@
  		node.Values = append(node.Values, ast.MappingValue(
  			nil,
  			keyNode,
-@@ -846,24 +1266,445 @@
+@@ -853,24 +1277,500 @@
  	return ast.String(token.New(value, value, e.pos(column)))
  }
  
@@ -813,9 +813,10 @@
 +
 +// leavesMergeKey reports whether the encoder writes v, the pointer of the
 +// inline field of r, in full, because the merge key of the mapping belongs to
-+// another field. It does not test whether the other field merges an alias of v
-+// too. When the text of v in full takes the merge key, the encode then fails,
-+// although both fields read one alias of v.
++// another field or because a merge sets a zero field of v. It does not test
++// whether the other field merges an alias of v too. When the text of v in full
++// takes the merge key, the encode then fails, although both fields read one
++// alias of v.
 +func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 +	need := mergeNeeded
 +	if r.merge.key == nil {
@@ -824,7 +825,7 @@
 +			need = max(need, e.fieldsNeedMergeKey(o.value, o.fieldMap, o.field.FieldName, &openValues{}))
 +		}
 +	}
-+	if need == mergeUnneeded {
++	if need == mergeUnneeded && !e.mergeSetsZeroField(v) {
 +		return false
 +	}
 +	for o := r; o != nil; o = o.outer {
@@ -835,18 +836,69 @@
 +		}
 +	}
 +	// a pointer whose text in full reads another value keeps its alias, also
-+	// when another field needs the merge key.
++	// when another field needs the merge key or the merge sets a zero field.
 +	return !e.copyNeedsAlias(reflect.Indirect(v), need == mergePossible, &openValues{})
++}
++
++// mergeSetsZeroField reports whether a merge of an alias of v, the pointer of
++// an inline field, sets an inline alias field that is zero in v. The fields of
++// v decode from the mapping that holds the merge key, so an inline alias field
++// of v reads that key. It reports false when another inline alias field of v
++// holds a value, because v in full loses that value or merges an alias too.
++func (e *Encoder) mergeSetsZeroField(v reflect.Value) bool {
++	hasZero, hasValue := e.inlineAliasFields(v, &openValues{})
++	return hasZero && !hasValue
++}
++
++// inlineAliasFields reports whether v, the value of an inline field, has an
++// inline alias field that is zero, and whether it has one that holds a value.
++// It searches the inline fields of v at any depth, also those that the encoder
++// omits, because a decode reads them. It does not search the open values, which
++// are the pointers around v.
++func (e *Encoder) inlineAliasFields(v reflect.Value, open *openValues) (hasZero, hasValue bool) {
++	for v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface {
++		if e.isInvalidValue(v) || e.canEncodeByMarshaler(v) {
++			return false, false
++		}
++		opened, ok := open.enter(v)
++		if !ok {
++			return false, false
++		}
++		defer open.leave(opened)
++		v = v.Elem()
++	}
++	if v.Kind() != reflect.Struct || e.canEncodeByMarshaler(v) {
++		return false, false
++	}
++	for i := 0; i < v.NumField(); i++ {
++		field := v.Type().Field(i)
++		if isIgnoredStructField(field) {
++			continue
++		}
++		sf, fieldValue := structField(field), v.Field(i)
++		switch {
++		case !sf.IsInline:
++		case !sf.IsAutoAlias:
++			zero, value := e.inlineAliasFields(fieldValue, open)
++			hasZero, hasValue = hasZero || zero, hasValue || value
++		case fieldValue.IsZero():
++			hasZero = true
++		default:
++			hasValue = true
++		}
++	}
++	return hasZero, hasValue
 +}
 +
 +// needsMergeKey returns how much v, the value of the inline field sf, needs
 +// the merge key of the mapping. A decode reads an inline alias field only
 +// from that key. It gives an alias in the key to such a field also when the
 +// encoder omits the field. An inline struct needs the key as much as its
-+// inline fields do. An inline pointer needs the key when an alias reads it
-+// back and its text in full does not leave the key to another field or reads
-+// another value. The open values are the pointers around v. The fields of a
-+// pointer among them do not count again.
++// inline fields do. An omitted inline struct counts when it has a zero inline
++// alias field, because a merge sets that field. An inline pointer needs the key
++// when an alias reads it back and its text in full does not leave the key to
++// another field or reads another value. The open values are the pointers around
++// v. The fields of a pointer among them do not count again.
 +func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value, open *openValues) mergeNeed {
 +	isOmitted := e.isOmittedField(sf, v)
 +	switch {
@@ -858,6 +910,9 @@
 +		}
 +		return mergePossible
 +	case isOmitted:
++		if hasZero, _ := e.inlineAliasFields(v, open); hasZero {
++			return mergePossible
++		}
 +		return mergeUnneeded
 +	}
 +	if ref, anchored := e.anchoredPointer(v); anchored && e.aliasReadsBack(ref) && e.copyNeedsAlias(v, true, &openValues{}) {
@@ -1053,7 +1108,7 @@
  func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
  	structType := value.Type()
-@@ -871,8 +1712,21 @@
+@@ -878,8 +1778,21 @@
  	if err != nil {
  		return nil, err
  	}
@@ -1077,7 +1132,7 @@
  	for i := 0; i < value.NumField(); i++ {
  		field := structType.Field(i)
  		if isIgnoredStructField(field) {
-@@ -880,17 +1734,19 @@
+@@ -887,61 +1800,132 @@
  		}
  		fieldValue := value.FieldByName(field.Name)
  		sf := fieldMap[field.Name]
@@ -1088,23 +1143,27 @@
  		}
 -		if e.omitEmpty && e.isOmittedByOmitEmptyOption(fieldValue) {
 -			// omit encoding by OmitEmpty option.
-+		var key ast.MapKeyNode = e.encodeString(sf.RenderName, column)
-+		if !sf.IsInline && replaced.replace(key) {
++		if sf.IsInline && sf.IsAutoAlias && fieldValue.IsZero() && replaced.isInCopy() {
++			// a decode reads the field only from a merge, so its zero
++			// entries can only hide the entries of another field.
  			continue
  		}
 -		if sf.IsOmitEmpty && e.isOmittedByOmitEmptyTag(fieldValue) {
 -			// omit encoding by omitempty tag.
--			continue
++		var key ast.MapKeyNode = e.encodeString(sf.RenderName, column)
++		if !sf.IsInline && replaced.replace(key) {
+ 			continue
+ 		}
 +		if !sf.IsInline {
 +			if repeated, err := e.repeatsEntry(ctx, replaced, key, fieldValue, column); err != nil {
 +				return nil, err
 +			} else if repeated {
 +				continue
 +			}
- 		}
++		}
  		ve := e
  		if !e.isFlowStyle && sf.IsFlow {
-@@ -898,43 +1754,107 @@
+ 			ve = &Encoder{}
  			*ve = *e
  			ve.isFlowStyle = true
  		}
@@ -1226,7 +1285,7 @@
  			}
  			mapNode, ok := encoded.(ast.MapNode)
  			if !ok {
-@@ -948,14 +1868,37 @@
+@@ -955,14 +1939,37 @@
  			for mapIter.Next() {
  				mapKey := mapIter.Key()
  				mapValue := mapIter.Value()
@@ -1266,7 +1325,7 @@
  			}
  			continue
  		case sf.IsAutoAnchor:
-@@ -967,9 +1910,23 @@
+@@ -974,9 +1981,23 @@
  		}
  		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
  	}
@@ -1292,7 +1351,7 @@
  		anchorNode := ast.Anchor(token.New("&", "&", e.pos(column)))
  		anchorNode.Name = ast.String(token.New(anchorName, anchorName, e.pos(column)))
  		anchorNode.Value = node
-@@ -981,56 +1938,63 @@
+@@ -988,56 +2009,63 @@
  				anchorName = snode.Value
  			}
  		}
@@ -1370,7 +1429,7 @@
  }
  
  func (e *Encoder) generateAnchorName(base string) string {
-@@ -1047,19 +2011,19 @@
+@@ -1054,19 +2082,19 @@
  	return ""
  }
  
