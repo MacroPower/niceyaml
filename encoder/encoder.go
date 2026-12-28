@@ -1000,7 +1000,9 @@ func newDocEncoder(c config) *docEncoder {
 // The text in full of a pointer can hold an alias that takes the "<<" key or
 // reads another value. An earlier inline field leaves the "<<" key to such a
 // pointer. The pointer also encodes as a merge beside a marshaler or a
-// `yaml:",inline,alias"` field that does not write a "<<" key.
+// `yaml:",inline,alias"` field that does not write a "<<" key. But Encode
+// writes the pointer in full when that text keeps an inner field that the merge
+// changes.
 //
 // The struct of an anchored pointer can have a `yaml:",inline,alias"` field
 // of its own. In a field tagged `yaml:",inline"`, a merge of the alias sets
@@ -1008,6 +1010,14 @@ func newDocEncoder(c config) *docEncoder {
 // mapping. So Encode writes the pointer in full when the inner field holds the
 // zero value of its type, such as nil. The text in full leaves out the entries
 // of a zero inner field.
+//
+// A merge of the alias can also change an inner field that holds an anchored
+// pointer, or a struct with only such a pointer in an inline field. The inner
+// field then reads the entries of the outer struct, and one of them can have a
+// key that the inner field or its UnmarshalYAML method reads. So Encode writes
+// the outer pointer in full, with a merge of the inner one. For example, it
+// writes "{w: 5, <<: *y}" in place of "<<: *x" when the anchor x holds that
+// mapping and the struct at the anchor y has the key w too.
 //
 // Encode writes an alias that might read another value in these cases, and it
 // does not return an error for any of them:
@@ -1027,7 +1037,22 @@ func newDocEncoder(c config) *docEncoder {
 //     with a zero `yaml:",inline,alias"` field. The pointer still encodes as
 //     a merge of the alias when its text in full reads another value, or when
 //     another `yaml:",inline,alias"` field of the struct holds a value. A
-//     decode of the merge then sets the zero field.
+//     decode of the merge then sets the zero field. A pointer in full that
+//     merges the value of the other field sets the zero field too.
+//   - A field tagged `yaml:",inline"` holds an anchored pointer to a struct
+//     with a `yaml:",inline,alias"` field that holds a value. The pointer
+//     still encodes as a merge of the alias when the inner field writes an
+//     entry other than a merge of one alias, or when that alias reads another
+//     value. It also does so when no anchor holds the struct in the inner
+//     field, and that struct has a `yaml:",inline,alias"` field that holds a
+//     value. The inner field then reads the entries of the outer struct.
+//   - A field tagged `yaml:",inline"` holds an anchored pointer to a struct
+//     with a `yaml:",inline,alias"` field that holds a value. Another
+//     `yaml:",inline,alias"` field beside the pointer holds a value without an
+//     anchor. A decode can read the value of the other field only from the
+//     merge. So the pointer still encodes as a merge of the alias when the
+//     other field can read a key of the outer struct. The inner field then
+//     reads the entries of the outer struct.
 //
 // Encode writes the entries of a struct field tagged
 // `yaml:",inline,anchor=x"` beside the other fields of the struct, and it

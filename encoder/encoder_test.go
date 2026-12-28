@@ -3962,6 +3962,53 @@ func TestMarshal_inlineNilAliasField(t *testing.T) {
 	assert.Equal(t, value, decoded)
 }
 
+// TestMarshal_inlineSetAliasField checks that a decode does not give a field
+// with the inline and alias options the key of the struct that holds it, when an
+// inline field holds an anchored pointer to that struct.
+func TestMarshal_inlineSetAliasField(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type holder struct {
+		W int     `yaml:"w"`
+		B *fields `yaml:",inline,alias"`
+	}
+
+	type inline struct {
+		V *holder `yaml:",inline"`
+	}
+
+	type root struct {
+		F *fields `yaml:"f,anchor=y"`
+		A *holder `yaml:"a,anchor=x"`
+		D inline  `yaml:"d"`
+	}
+
+	inner := &fields{W: 1}
+	shared := &holder{W: 5, B: inner}
+	value := root{F: inner, A: shared, D: inline{V: shared}}
+
+	got, err := encoder.Marshal(t.Context(), value)
+	require.NoError(t, err)
+	assert.Equal(t, stringtest.LinesLF(
+		"f: &y",
+		"  w: 1",
+		"a: &x",
+		"  w: 5",
+		"  <<: *y",
+		"d:",
+		"  w: 5",
+		"  <<: *y",
+	), string(got))
+
+	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[root](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, value, decoded)
+}
+
 // TestMarshal_inlineRepeatedKey checks that a decode reads one entry into two
 // inline fields that hold it, and that the encode fails when the values of the
 // key differ.

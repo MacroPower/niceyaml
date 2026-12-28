@@ -25,6 +25,13 @@ type (
 	BytesMarshalerContext     = yaml.BytesMarshalerContext
 	InterfaceMarshaler        = yaml.InterfaceMarshaler
 	InterfaceMarshalerContext = yaml.InterfaceMarshalerContext
+
+	BytesUnmarshaler            = yaml.BytesUnmarshaler
+	BytesUnmarshalerContext     = yaml.BytesUnmarshalerContext
+	InterfaceUnmarshaler        = yaml.InterfaceUnmarshaler
+	InterfaceUnmarshalerContext = yaml.InterfaceUnmarshalerContext
+	NodeUnmarshaler             = yaml.NodeUnmarshaler
+	NodeUnmarshalerContext      = yaml.NodeUnmarshalerContext
 )
 
 const (

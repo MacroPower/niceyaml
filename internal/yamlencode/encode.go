@@ -1478,11 +1478,11 @@ func (e *Encoder) isOmittedField(sf *StructField, v reflect.Value) bool {
 }
 
 // leavesMergeKey reports whether the encoder writes v, the pointer of the
-// inline field of r, in full, because the merge key of the mapping belongs to
-// another field or because a merge sets a zero field of v. It does not test
-// whether the other field merges an alias of v too. When the text of v in full
-// takes the merge key, the encode then fails, although both fields read one
-// alias of v.
+// inline field of r, in full. It does so when the merge key of the mapping
+// belongs to another field, or when a merge gives an inline alias field of v
+// another value. It does not test whether the other field merges an alias of v
+// too. When the text of v in full takes the merge key, the encode then fails,
+// although both fields read one alias of v.
 func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 	need := mergeNeeded
 	if r.merge.key == nil {
@@ -1491,7 +1491,9 @@ func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 			need = max(need, e.fieldsNeedMergeKey(o.value, o.fieldMap, o.field.FieldName, &openValues{}))
 		}
 	}
-	if need == mergeUnneeded && !e.mergeSetsZeroField(v) {
+	entries := e.inlineEntries(v, &openValues{})
+	changesField := e.mergeChangesField(entries) && !e.siblingReadsMerge(r, entries)
+	if need == mergeUnneeded && !entries.mergeSetsZeroField() && !changesField {
 		return false
 	}
 	for o := r; o != nil; o = o.outer {
@@ -1503,38 +1505,213 @@ func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 	}
 	// a pointer whose text in full reads another value keeps its alias, also
 	// when another field needs the merge key or the merge sets a zero field.
-	return !e.copyNeedsAlias(reflect.Indirect(v), need == mergePossible, &openValues{})
+	// When the merge changes a field that holds a value, v does not leave the
+	// merge key to the other field, because the alias takes the key too.
+	isInline := need == mergePossible && !changesField
+	return !e.copyNeedsAlias(reflect.Indirect(v), isInline, &openValues{})
 }
 
-// mergeSetsZeroField reports whether a merge of an alias of v, the pointer of
-// an inline field, sets an inline alias field that is zero in v. The fields of
-// v decode from the mapping that holds the merge key, so an inline alias field
-// of v reads that key. It reports false when another inline alias field of v
-// holds a value, because v in full loses that value or merges an alias too.
-func (e *Encoder) mergeSetsZeroField(v reflect.Value) bool {
-	hasZero, hasValue := e.inlineAliasFields(v, &openValues{})
-	return hasZero && !hasValue
+// inlineEntries tells what the pointer of an inline field holds. The fields of
+// the pointer decode from the mapping that holds the entry of the inline field.
+// So an inline alias field of the pointer reads the merge key of that mapping,
+// also when the key merges an alias of the pointer.
+type inlineEntries struct {
+	// Reports whether an inline alias field is zero.
+	hasZero bool
+	// The inline alias fields that hold a value.
+	set []reflect.Value
+	// The names of the fields that are not inline, also of those that the
+	// encoder omits.
+	names map[string]struct{}
+	// Reports whether an inline map or an inline marshaler can write keys
+	// that names does not hold.
+	hasOthers bool
 }
 
-// inlineAliasFields reports whether v, the value of an inline field, has an
-// inline alias field that is zero, and whether it has one that holds a value.
-// It searches the inline fields of v at any depth, also those that the encoder
-// omits, because a decode reads them. It does not search the open values, which
-// are the pointers around v.
-func (e *Encoder) inlineAliasFields(v reflect.Value, open *openValues) (hasZero, hasValue bool) {
-	for v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface {
-		if e.isInvalidValue(v) || e.canEncodeByMarshaler(v) {
-			return false, false
+// mergeSetsZeroField reports whether a merge of an alias of the pointer sets an
+// inline alias field that is zero in it. It reports false when another inline
+// alias field holds a value, because the pointer in full loses that value or
+// merges an alias too.
+func (n *inlineEntries) mergeSetsZeroField() bool {
+	return n.hasZero && len(n.set) == 0
+}
+
+// mergeChangesField reports whether a merge of an alias of the pointer can give
+// an inline alias field that holds a value another one. The field then reads
+// the other entries of the pointer too. It reports false when one such field
+// writes more than a merge of one alias, because the text in full loses the
+// other entries of that field.
+func (e *Encoder) mergeChangesField(n *inlineEntries) bool {
+	changes := false
+	for _, v := range n.set {
+		ref, exists := e.mergedPointer(v, &openValues{})
+		if !exists || !e.writesOnlyMerge(v, ref, &openValues{}) {
+			return false
 		}
+		changes = changes || n.changeRead(v.Type(), make(map[reflect.Type]struct{}))
+	}
+	return changes
+}
+
+// siblingReadsMerge reports whether an inline alias field beside the field of r
+// holds a value and can read an entry of n. Without an anchor, such a field can
+// read its value back only from a merge of the pointer. The text of the pointer
+// in full holds the entries as plain keys, so the field loses them.
+func (e *Encoder) siblingReadsMerge(r *replacedKeys, n *inlineEntries) bool {
+	for o := r; o != nil; o = o.outer {
+		for name, sf := range o.fieldMap {
+			if !sf.IsInline || name == o.field.FieldName {
+				continue
+			}
+			v := o.value.FieldByName(name)
+			if e.isOmittedField(sf, v) {
+				continue
+			}
+			set := []reflect.Value{v}
+			if !sf.IsAutoAlias {
+				set = e.inlineEntries(v, &openValues{}).set
+			}
+			for _, field := range set {
+				if !field.IsZero() && n.changeRead(field.Type(), make(map[reflect.Type]struct{})) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// writesOnlyMerge reports whether v, the value of an inline alias field, does
+// not write an entry that a merge of an alias of ref leaves out. It reports
+// false for a struct with an inline alias field that holds a value. A decode
+// reads that inner field from the merge key of the mapping that the merge
+// names, so an alias of ref does not read it back. The open values are the
+// pointers around v.
+func (e *Encoder) writesOnlyMerge(v reflect.Value, ref anchorRef, open *openValues) bool {
+	if got, anchored := e.anchoredPointer(v); anchored {
+		return got == ref
+	}
+	for !e.isInvalidValue(v) && !e.canEncodeByMarshaler(v) && (v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface) {
 		opened, ok := open.enter(v)
 		if !ok {
-			return false, false
+			return false
 		}
 		defer open.leave(opened)
 		v = v.Elem()
 	}
+	switch {
+	case e.isInvalidValue(v):
+		return true
+	case e.canEncodeByMarshaler(v):
+		return false
+	case v.Kind() == reflect.Map:
+		return v.Len() == 0
+	case v.Kind() != reflect.Struct:
+		return false
+	}
+	for i := 0; i < v.NumField(); i++ {
+		field := v.Type().Field(i)
+		if isIgnoredStructField(field) {
+			continue
+		}
+		sf, fieldValue := structField(field), v.Field(i)
+		if e.isOmittedField(sf, fieldValue) || sf.IsInline && sf.IsAutoAlias && fieldValue.IsZero() {
+			// the text in full does not write the field.
+			continue
+		}
+		if !sf.IsInline || sf.IsAutoAlias || !e.writesOnlyMerge(fieldValue, ref, open) {
+			return false
+		}
+	}
+	return true
+}
+
+// changeRead reports whether an inline alias field of type t can read one value
+// from the mapping of the pointer and another from the mapping that its merge
+// key names. The values can differ when a field of t reads an entry of n. They
+// can also differ when t has an inline alias field, because that field reads
+// the merge key itself, which the two mappings do not share. An unmarshaler
+// reads the whole mapping, so it can read a key that no field of t names. The
+// seen map holds the types that the search has reached.
+func (n *inlineEntries) changeRead(t reflect.Type, seen map[reflect.Type]struct{}) bool {
+	if _, exists := seen[t]; exists {
+		return false
+	}
+	seen[t] = struct{}{}
+	if canDecodeByUnmarshaler(t) {
+		return true
+	}
+	switch t.Kind() {
+	case reflect.Ptr:
+		return n.changeRead(t.Elem(), seen)
+	case reflect.Struct:
+	default:
+		// a map reads each entry.
+		return n.hasOthers || len(n.names) > 0
+	}
+	if n.hasOthers {
+		return true
+	}
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		if isIgnoredStructField(field) {
+			continue
+		}
+		sf := structField(field)
+		switch {
+		case !sf.IsInline:
+			if _, exists := n.names[sf.RenderName]; exists {
+				return true
+			}
+		case sf.IsAutoAlias || n.changeRead(field.Type, seen):
+			return true
+		}
+	}
+	return false
+}
+
+// canDecodeByUnmarshaler reports whether a decode hands the mapping of a value
+// of type t to a method of the type. It does not count an UnmarshalText method,
+// which a decode does not call for a mapping.
+func canDecodeByUnmarshaler(t reflect.Type) bool {
+	switch reflect.New(t).Interface().(type) {
+	case BytesUnmarshalerContext,
+		BytesUnmarshaler,
+		InterfaceUnmarshalerContext,
+		InterfaceUnmarshaler,
+		NodeUnmarshaler,
+		NodeUnmarshalerContext:
+		return true
+	}
+	return false
+}
+
+// inlineEntries returns the entries of v, the value of an inline field. It
+// searches the inline fields of v at any depth, also those that the encoder
+// omits, because a decode reads them. It does not search the open values, which
+// are the pointers around v.
+func (e *Encoder) inlineEntries(v reflect.Value, open *openValues) *inlineEntries {
+	entries := &inlineEntries{names: make(map[string]struct{})}
+	e.addInlineEntries(entries, v, open)
+	return entries
+}
+
+// addInlineEntries adds the entries of v to entries, as inlineEntries does.
+func (e *Encoder) addInlineEntries(entries *inlineEntries, v reflect.Value, open *openValues) {
+	for !e.isInvalidValue(v) && !e.canEncodeByMarshaler(v) && (v.Kind() == reflect.Ptr || v.Kind() == reflect.Interface) {
+		opened, ok := open.enter(v)
+		if !ok {
+			return
+		}
+		defer open.leave(opened)
+		v = v.Elem()
+	}
+	if e.isInvalidValue(v) {
+		return
+	}
 	if v.Kind() != reflect.Struct || e.canEncodeByMarshaler(v) {
-		return false, false
+		entries.hasOthers = true
+		return
 	}
 	for i := 0; i < v.NumField(); i++ {
 		field := v.Type().Field(i)
@@ -1544,16 +1721,15 @@ func (e *Encoder) inlineAliasFields(v reflect.Value, open *openValues) (hasZero,
 		sf, fieldValue := structField(field), v.Field(i)
 		switch {
 		case !sf.IsInline:
+			entries.names[sf.RenderName] = struct{}{}
 		case !sf.IsAutoAlias:
-			zero, value := e.inlineAliasFields(fieldValue, open)
-			hasZero, hasValue = hasZero || zero, hasValue || value
+			e.addInlineEntries(entries, fieldValue, open)
 		case fieldValue.IsZero():
-			hasZero = true
+			entries.hasZero = true
 		default:
-			hasValue = true
+			entries.set = append(entries.set, fieldValue)
 		}
 	}
-	return hasZero, hasValue
 }
 
 // needsMergeKey returns how much v, the value of the inline field sf, needs
@@ -1576,7 +1752,7 @@ func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value, open *openValu
 		}
 		return mergePossible
 	case isOmitted:
-		if hasZero, _ := e.inlineAliasFields(v, open); hasZero {
+		if e.inlineEntries(v, open).hasZero {
 			return mergePossible
 		}
 		return mergeUnneeded

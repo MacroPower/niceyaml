@@ -2165,6 +2165,88 @@ type mergeMap struct {
 	Z int            `yaml:"z"`
 }
 
+// mergeKeyed holds an inline alias field beside the key w.
+type mergeKeyed[F any] struct {
+	W int `yaml:"w"`
+	F *F  `yaml:",inline,alias"`
+}
+
+// mergeInlineKeyed holds an inline alias field beside another inline field.
+type mergeInlineKeyed[F, N any] struct {
+	F *F `yaml:",inline,alias"`
+	N N  `yaml:",inline"`
+}
+
+// mergeKeyedValue holds an inline alias field that is not a pointer.
+type mergeKeyedValue[F any] struct {
+	W int `yaml:"w"`
+	F F   `yaml:",inline,alias"`
+}
+
+// mergeWrapped holds an inline pointer beside inline fields that can be nil.
+type mergeWrapped struct {
+	V *mergeFields   `yaml:",inline"`
+	F *mergeQuota    `yaml:",inline,alias"`
+	M map[string]int `yaml:",inline"`
+	U *mergeQuota    `yaml:",inline"`
+}
+
+// mergeSingleKey holds an inline pointer beside the key s.
+type mergeSingleKey struct {
+	V *mergeFields `yaml:",inline"`
+	S int          `yaml:"s"`
+}
+
+// mergeAlias holds an inline alias field alone.
+type mergeAlias struct {
+	F *mergeFields `yaml:",inline,alias"`
+}
+
+// mergeReader reads a key that none of its fields names.
+type mergeReader struct {
+	W int `yaml:"w"`
+	Z int `yaml:"-"`
+}
+
+func (m *mergeReader) UnmarshalYAML(decode func(any) error) error {
+	var entries map[string]int
+
+	err := decode(&entries)
+	if err != nil {
+		return err
+	}
+
+	m.W, m.Z = entries["w"], entries["z"]
+
+	return nil
+}
+
+// mergeReaderKeyed holds an inline alias field with an unmarshaler.
+type mergeReaderKeyed struct {
+	Z int          `yaml:"z"`
+	F *mergeReader `yaml:",inline,alias"`
+}
+
+// mergeOptional omits the key w when it is zero.
+type mergeOptional struct {
+	W int `yaml:"w,omitempty"`
+	R int `yaml:"r"`
+}
+
+// mergeRecursive holds an inline field of its own type.
+type mergeRecursive struct {
+	Next *mergeRecursive `yaml:",inline"`
+	R    int             `yaml:"r"`
+}
+
+// mergeShared anchors a pointer, a struct that can hold it in an inline alias
+// field, and a value that uses the struct again.
+type mergeShared[F, V, D any] struct {
+	F *F `yaml:"f,anchor=f"`
+	V *V `yaml:"v,anchor=v"`
+	D D  `yaml:"d"`
+}
+
 // mergeAliasText is a marshaler with an inline alias field.
 type mergeAliasText struct {
 	W *mergeFields `yaml:",inline,alias"`
@@ -2209,6 +2291,12 @@ type mergeInline[T any] struct {
 	V *T `yaml:",inline"`
 }
 
+// mergeInlinePlain holds an inline pointer beside a marshaler.
+type mergeInlinePlain[T any] struct {
+	V *T        `yaml:",inline"`
+	M plainText `yaml:",inline"`
+}
+
 // mergeInlineQuota holds an inline pointer beside another one.
 type mergeInlineQuota[T any] struct {
 	V *T          `yaml:",inline"`
@@ -2225,6 +2313,43 @@ type mergeQuotaInline[T any] struct {
 type mergeAnchored[T, D any] struct {
 	V *T `yaml:"v,anchor=v"`
 	D D  `yaml:"d"`
+}
+
+// mergeKeyedQuota holds an inline alias field beside the keys w and q.
+type mergeKeyedQuota struct {
+	W int          `yaml:"w"`
+	Q int          `yaml:"q"`
+	F *mergeFields `yaml:",inline,alias"`
+}
+
+// mergeInlineBefore holds an inline pointer before an inline alias field.
+type mergeInlineBefore[T, U any] struct {
+	V *T `yaml:",inline"`
+	U U  `yaml:",inline,alias"`
+}
+
+// mergeInlineAfter holds the fields of mergeInlineBefore in the other order.
+type mergeInlineAfter[T, U any] struct {
+	U U  `yaml:",inline,alias"`
+	V *T `yaml:",inline"`
+}
+
+// mergeInlineNested holds an inline pointer beside an inline struct.
+type mergeInlineNested[T, N any] struct {
+	V *T `yaml:",inline"`
+	N N  `yaml:",inline"`
+}
+
+// mergeInlineOmitempty holds an inline pointer before an inline alias field that
+// the encoder omits when it is nil.
+type mergeInlineOmitempty[T any] struct {
+	V *T          `yaml:",inline"`
+	U *mergeQuota `yaml:",inline,alias,omitempty"`
+}
+
+// mergeQuotaAlias holds an inline alias field that reads the key q.
+type mergeQuotaAlias struct {
+	U *mergeQuota `yaml:",inline,alias"`
 }
 
 // mergeInlineAlias holds an inline pointer in an inline alias field.
@@ -2505,7 +2630,33 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 	marshaler, cycle := &mergeMarshaler{Z: 3}, &mergeCycle{Z: 3}
 	cycle.Next = cycle
 
+	keyed, lostKeyed := &mergeKeyed[mergeFields]{W: 5, F: first}, &mergeKeyed[mergeFields]{W: 5, F: second}
+	optional, entries := &mergeOptional{R: 2}, &map[string]int{"k": 1}
+	inlineFields, recursive := &mergeInline[mergeFields]{V: first}, &mergeRecursive{R: 2}
+	keyedOptional := &mergeKeyed[mergeOptional]{W: 5, F: optional}
+	keyedMap := &mergeKeyed[map[string]int]{W: 5, F: entries}
+	keyedInline := &mergeKeyed[mergeInline[mergeFields]]{W: 5, F: inlineFields}
+	keyedNil := &mergeKeyed[mergeHolder]{W: 5, F: nilHolder}
+	keyedRecursive := &mergeKeyed[mergeRecursive]{W: 5, F: recursive}
+	inlineKey := &mergeInlineKeyed[mergeFields, mergeFields]{F: first, N: mergeFields{W: 5}}
+	mapKey := &mergeInlineKeyed[mergeFields, map[string]int]{F: first, N: map[string]int{"w": 5}}
+	textKey := &mergeInlineKeyed[mergeOptional, plainText]{F: optional}
+	keyedNested := &mergeInlineKeyed[mergeQuota, mergeKeyed[mergeFields]]{N: *keyed}
+
+	wrapped := &mergeKeyed[mergeInline[mergeFields]]{W: 5, F: &mergeInline[mergeFields]{V: first}}
+	wrappedValue := &mergeKeyedValue[mergeInline[mergeFields]]{W: 5, F: mergeInline[mergeFields]{V: first}}
+	wrappedNil := &mergeKeyed[mergeWrapped]{W: 5, F: &mergeWrapped{V: first}}
+	wrappedMap := &mergeKeyed[mergeWrapped]{W: 5, F: &mergeWrapped{V: first, M: map[string]int{"k": 2}}}
+	wrappedKey := &mergeKeyed[mergeSingleKey]{W: 5, F: &mergeSingleKey{V: first, S: 2}}
+	wrappedAlias := &mergeKeyed[mergeAlias]{W: 5, F: &mergeAlias{F: first}}
+	wrappedText := &mergeKeyed[mergeInlinePlain[mergeFields]]{W: 5, F: &mergeInlinePlain[mergeFields]{V: first}}
+	keyedQuota := &mergeKeyedQuota{W: 1, Q: 7, F: first}
+	reader := &mergeReader{W: 1}
+	readerKeyed := &mergeReaderKeyed{Z: 5, F: reader}
+
 	const (
+		quotaHead  = "a: &x\n  w: 1\nv: &v\n  w: 1\n  q: 7\n  <<: *x\nc:\n"
+		keyedHead  = "a: &x\n  w: 1\nv: &v\n  w: 5\n  <<: *x\n"
 		nilHead    = "a: &x\n  w: 1\nv: &v\n  z: 3\nc:\n"
 		holderHead = "a: &x\n  w: 1\nv: &v\n  <<: *x\n  z: 3\nb: &x\n  w: 9\nc:\n"
 		nestedHead = "a: &x\n  w: 1\nv: &v\n  k:\n  - m:\n      <<: *x\n      z: 3\nb: &x\n  w: 9\nc:\n"
@@ -2801,6 +2952,297 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 				C: mergeInline[mergeTwo]{V: twoFields},
 			},
 			want:     "a: &x\n  w: 1\nv: &v\n  q: 5\n  z: 3\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// A decode of a merge of v reads the key w of v into the alias field.
+		"pointer with the key of its alias field": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInline[mergeKeyed[mergeFields]]]{
+				A: first,
+				V: keyed,
+				C: mergeInline[mergeKeyed[mergeFields]]{V: keyed},
+			},
+			want: keyedHead + "c:\n  w: 5\n  <<: *x\n",
+		},
+		"pointer with the key of its alias field before a pointer": {
+			value: mergeDoc[mergeAnchored[mergeKeyed[mergeFields], mergeInlineQuota[mergeKeyed[mergeFields]]]]{
+				A: first,
+				B: q,
+				C: mergeAnchored[mergeKeyed[mergeFields], mergeInlineQuota[mergeKeyed[mergeFields]]]{
+					V: keyed,
+					D: mergeInlineQuota[mergeKeyed[mergeFields]]{V: keyed, U: q},
+				},
+			},
+			want: head + "  v: &v\n    w: 5\n    <<: *x\n  d:\n    w: 5\n    <<: *x\n    q: 5\n",
+		},
+		"pointer with the key of its alias field beside a marshaler": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInlinePlain[mergeKeyed[mergeFields]]]{
+				A: first,
+				V: keyed,
+				C: mergeInlinePlain[mergeKeyed[mergeFields]]{V: keyed},
+			},
+			want: keyedHead + "c:\n  w: 5\n  <<: *x\n  r: 3\n",
+		},
+		"pointer with the omitted key of its alias field": {
+			value: mergeShared[mergeOptional, mergeKeyed[mergeOptional], mergeInline[mergeKeyed[mergeOptional]]]{
+				F: optional,
+				V: keyedOptional,
+				D: mergeInline[mergeKeyed[mergeOptional]]{V: keyedOptional},
+			},
+			want: "f: &f\n  r: 2\nv: &v\n  w: 5\n  <<: *f\nd:\n  w: 5\n  <<: *f\n",
+		},
+		"pointer with the key of an inline field in its alias field": {
+			value: mergeShared[
+				mergeInline[mergeFields],
+				mergeKeyed[mergeInline[mergeFields]],
+				mergeInline[mergeKeyed[mergeInline[mergeFields]]],
+			]{
+				F: inlineFields,
+				V: keyedInline,
+				D: mergeInline[mergeKeyed[mergeInline[mergeFields]]]{V: keyedInline},
+			},
+			want: "f: &f\n  w: 1\nv: &v\n  w: 5\n  <<: *f\nd:\n  w: 5\n  <<: *f\n",
+		},
+		"pointer with a map in its alias field": {
+			value: mergeShared[map[string]int, mergeKeyed[map[string]int], mergeInline[mergeKeyed[map[string]int]]]{
+				F: entries,
+				V: keyedMap,
+				D: mergeInline[mergeKeyed[map[string]int]]{V: keyedMap},
+			},
+			want: "f: &f\n  k: 1\nv: &v\n  w: 5\n  <<: *f\nd:\n  w: 5\n  <<: *f\n",
+		},
+		// The nil field in the alias field reads the merge key of the mapping
+		// that the alias field reads, and the mapping of v has one.
+		"pointer with a nil alias field in its alias field": {
+			value: mergeShared[mergeHolder, mergeKeyed[mergeHolder], mergeInline[mergeKeyed[mergeHolder]]]{
+				F: nilHolder,
+				V: keyedNil,
+				D: mergeInline[mergeKeyed[mergeHolder]]{V: keyedNil},
+			},
+			want: "f: &f\n  z: 3\nv: &v\n  w: 5\n  <<: *f\nd:\n  w: 5\n  <<: *f\n",
+		},
+		"pointer with an inline field that has the key of its alias field": {
+			value: mergeShared[
+				mergeFields,
+				mergeInlineKeyed[mergeFields, mergeFields],
+				mergeInline[mergeInlineKeyed[mergeFields, mergeFields]],
+			]{
+				F: first,
+				V: inlineKey,
+				D: mergeInline[mergeInlineKeyed[mergeFields, mergeFields]]{V: inlineKey},
+			},
+			want: "f: &f\n  w: 1\nv: &v\n  <<: *f\n  w: 5\nd:\n  <<: *f\n  w: 5\n",
+		},
+		"pointer with an inline map that has the key of its alias field": {
+			value: mergeShared[
+				mergeFields,
+				mergeInlineKeyed[mergeFields, map[string]int],
+				mergeInline[mergeInlineKeyed[mergeFields, map[string]int]],
+			]{
+				F: first,
+				V: mapKey,
+				D: mergeInline[mergeInlineKeyed[mergeFields, map[string]int]]{V: mapKey},
+			},
+			want: "f: &f\n  w: 1\nv: &v\n  <<: *f\n  w: 5\nd:\n  <<: *f\n  w: 5\n",
+		},
+		"pointer with a marshaler that writes the key of its alias field": {
+			value: mergeShared[
+				mergeOptional,
+				mergeInlineKeyed[mergeOptional, plainText],
+				mergeInline[mergeInlineKeyed[mergeOptional, plainText]],
+			]{
+				F: optional,
+				V: textKey,
+				D: mergeInline[mergeInlineKeyed[mergeOptional, plainText]]{V: textKey},
+			},
+			want: "f: &f\n  r: 2\nv: &v\n  <<: *f\n  r: 3\nd:\n  <<: *f\n  r: 3\n",
+		},
+		// The merge sets the nil field in both texts, but only the text in full
+		// reads the other field back.
+		"pointer with a nil alias field and the key of a set one": {
+			value: mergeShared[
+				mergeFields,
+				mergeInlineKeyed[mergeQuota, mergeKeyed[mergeFields]],
+				mergeInline[mergeInlineKeyed[mergeQuota, mergeKeyed[mergeFields]]],
+			]{
+				F: first,
+				V: keyedNested,
+				D: mergeInline[mergeInlineKeyed[mergeQuota, mergeKeyed[mergeFields]]]{V: keyedNested},
+			},
+			want:     "f: &f\n  w: 1\nv: &v\n  w: 5\n  <<: *f\nd:\n  w: 5\n  <<: *f\n",
+			textOnly: true,
+		},
+		// No field of the alias field has the key w. The decode allocates each
+		// inline pointer, so it does not read the type back.
+		"pointer without a key of its recursive alias field": {
+			value: mergeShared[mergeRecursive, mergeKeyed[mergeRecursive], mergeInline[mergeKeyed[mergeRecursive]]]{
+				F: recursive,
+				V: keyedRecursive,
+				D: mergeInline[mergeKeyed[mergeRecursive]]{V: keyedRecursive},
+			},
+			want:     "f: &f\n  r: 2\nv: &v\n  w: 5\n  <<: *f\nd:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// No anchor holds the pointer of the alias field, so the text of v in
+		// full loses it.
+		"pointer with the key of its alias field without an anchor": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInline[mergeKeyed[mergeFields]]]{
+				A: first,
+				V: lostKeyed,
+				C: mergeInline[mergeKeyed[mergeFields]]{V: lostKeyed},
+			},
+			want:     "a: &x\n  w: 1\nv: &v\n  w: 5\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// The struct in the alias field writes only a merge of x, so the text
+		// of v in full does not lose an entry of it.
+		"pointer with the key of a wrapped pointer": {
+			value: mergeReuse[*mergeKeyed[mergeInline[mergeFields]], mergeInline[mergeKeyed[mergeInline[mergeFields]]]]{
+				A: first,
+				V: wrapped,
+				C: mergeInline[mergeKeyed[mergeInline[mergeFields]]]{V: wrapped},
+			},
+			want: keyedHead + "c:\n  w: 5\n  <<: *x\n",
+		},
+		"pointer with the key of a pointer wrapped by value": {
+			value: mergeReuse[
+				*mergeKeyedValue[mergeInline[mergeFields]],
+				mergeInline[mergeKeyedValue[mergeInline[mergeFields]]],
+			]{
+				A: first,
+				V: wrappedValue,
+				C: mergeInline[mergeKeyedValue[mergeInline[mergeFields]]]{V: wrappedValue},
+			},
+			want: keyedHead + "c:\n  w: 5\n  <<: *x\n",
+		},
+		// The decode allocates the nil pointer and the nil map.
+		"pointer with the key of a pointer wrapped beside nil fields": {
+			value: mergeReuse[*mergeKeyed[mergeWrapped], mergeInline[mergeKeyed[mergeWrapped]]]{
+				A: first,
+				V: wrappedNil,
+				C: mergeInline[mergeKeyed[mergeWrapped]]{V: wrappedNil},
+			},
+			want:     keyedHead + "c:\n  w: 5\n  <<: *x\n",
+			textOnly: true,
+		},
+		// The text of v in full loses the entry beside the wrapped pointer.
+		"pointer with the key of a pointer wrapped beside a map": {
+			value: mergeReuse[*mergeKeyed[mergeWrapped], mergeInline[mergeKeyed[mergeWrapped]]]{
+				A: first,
+				V: wrappedMap,
+				C: mergeInline[mergeKeyed[mergeWrapped]]{V: wrappedMap},
+			},
+			want:     keyedHead + "  k: 2\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		"pointer with the key of a pointer wrapped beside a key": {
+			value: mergeReuse[*mergeKeyed[mergeSingleKey], mergeInline[mergeKeyed[mergeSingleKey]]]{
+				A: first,
+				V: wrappedKey,
+				C: mergeInline[mergeKeyed[mergeSingleKey]]{V: wrappedKey},
+			},
+			want:     keyedHead + "  s: 2\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		"pointer with the key of a pointer wrapped beside a marshaler": {
+			value: mergeReuse[
+				*mergeKeyed[mergeInlinePlain[mergeFields]],
+				mergeInline[mergeKeyed[mergeInlinePlain[mergeFields]]],
+			]{
+				A: first,
+				V: wrappedText,
+				C: mergeInline[mergeKeyed[mergeInlinePlain[mergeFields]]]{V: wrappedText},
+			},
+			want:     keyedHead + "  r: 3\nc:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// No anchor holds the value of the other alias field, so the field
+		// reads the key q only from a merge of v.
+		"pointer with the key of its alias field before an alias field": {
+			value: mergeReuse[*mergeKeyedQuota, mergeInlineBefore[mergeKeyedQuota, *mergeQuota]]{
+				A: first,
+				V: keyedQuota,
+				C: mergeInlineBefore[mergeKeyedQuota, *mergeQuota]{V: keyedQuota, U: &mergeQuota{Q: 7}},
+			},
+			want: quotaHead + "  <<: *v\n  q: 7\n",
+		},
+		"pointer with the key of its alias field after an alias field": {
+			value: mergeReuse[*mergeKeyedQuota, mergeInlineAfter[mergeKeyedQuota, *mergeQuota]]{
+				A: first,
+				V: keyedQuota,
+				C: mergeInlineAfter[mergeKeyedQuota, *mergeQuota]{V: keyedQuota, U: &mergeQuota{Q: 7}},
+			},
+			want: quotaHead + "  q: 7\n  <<: *v\n",
+		},
+		"pointer with the key of its alias field beside an alias struct": {
+			value: mergeReuse[*mergeKeyedQuota, mergeInlineBefore[mergeKeyedQuota, mergeQuota]]{
+				A: first,
+				V: keyedQuota,
+				C: mergeInlineBefore[mergeKeyedQuota, mergeQuota]{V: keyedQuota, U: mergeQuota{Q: 7}},
+			},
+			want: quotaHead + "  <<: *v\n  q: 7\n",
+		},
+		"pointer with the key of its alias field beside a nested alias field": {
+			value: mergeReuse[*mergeKeyedQuota, mergeInlineNested[mergeKeyedQuota, mergeQuotaAlias]]{
+				A: first,
+				V: keyedQuota,
+				C: mergeInlineNested[mergeKeyedQuota, mergeQuotaAlias]{
+					V: keyedQuota,
+					N: mergeQuotaAlias{U: &mergeQuota{Q: 7}},
+				},
+			},
+			want: quotaHead + "  <<: *v\n  q: 7\n",
+		},
+		// The decode allocates the omitted pointer.
+		"pointer with the key of its alias field beside an omitted alias field": {
+			value: mergeReuse[*mergeKeyedQuota, mergeInlineOmitempty[mergeKeyedQuota]]{
+				A: first,
+				V: keyedQuota,
+				C: mergeInlineOmitempty[mergeKeyedQuota]{V: keyedQuota},
+			},
+			want:     quotaHead + "  w: 1\n  q: 7\n  <<: *x\n",
+			textOnly: true,
+		},
+		// The field beside the pointer does not read a key of v, so the merge
+		// does not help it.
+		"pointer with the key of its alias field beside an unrelated alias field": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInlineBefore[mergeKeyed[mergeFields], *mergeQuota]]{
+				A: first,
+				V: keyed,
+				C: mergeInlineBefore[mergeKeyed[mergeFields], *mergeQuota]{V: keyed, U: &mergeQuota{Q: 7}},
+			},
+			want:     keyedHead + "c:\n  w: 5\n  <<: *x\n  q: 7\n",
+			textOnly: true,
+		},
+		// The wrapped alias field reads the merge key of the mapping that the
+		// merge names. The mapping of v has one, and the mapping of x does not.
+		// So the field in c reads its pointer back, and the field in v does not.
+		"pointer with the key of a wrapped alias field": {
+			value: mergeReuse[*mergeKeyed[mergeAlias], mergeInline[mergeKeyed[mergeAlias]]]{
+				A: first,
+				V: wrappedAlias,
+				C: mergeInline[mergeKeyed[mergeAlias]]{V: wrappedAlias},
+			},
+			want:     keyedHead + "c:\n  <<: *v\n",
+			textOnly: true,
+		},
+		// The unmarshaler of the alias field reads the key z of v.
+		"pointer with a key that its alias field reads by an unmarshaler": {
+			value: mergeShared[mergeReader, mergeReaderKeyed, mergeInline[mergeReaderKeyed]]{
+				F: reader,
+				V: readerKeyed,
+				D: mergeInline[mergeReaderKeyed]{V: readerKeyed},
+			},
+			want: "f: &f\n  w: 1\nv: &v\n  z: 5\n  <<: *f\nd:\n  z: 5\n  <<: *f\n",
+		},
+		// The text of v in full reads the second anchor x.
+		"pointer with the key of its alias field and a reused name": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInline[mergeKeyed[mergeFields]]]{
+				A: first,
+				V: keyed,
+				B: second,
+				C: mergeInline[mergeKeyed[mergeFields]]{V: keyed},
+			},
+			want:     keyedHead + "b: &x\n  w: 9\nc:\n  <<: *v\n",
 			textOnly: true,
 		},
 		// A decode gives an inline map every key of the mapping, also z.
