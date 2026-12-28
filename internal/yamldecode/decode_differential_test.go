@@ -251,11 +251,12 @@ var parsedInputs = map[string]parsedInput{
 		patch:   "11-scanner-tokens",
 		decodes: true,
 	},
-	// "- ? : x": both decoders refuse the input at the same token. The
-	// snippet of the error of the copy keeps the space between the "-" and
-	// the "?". Go-yaml's lexer leaves that space out of its tokens.
+	// "- ? : x": the parser copy reads the ":" as the start of a mapping
+	// with an empty key, and that mapping is the node of the explicit key.
+	// Go-yaml refuses the ":" as the node of that key.
 	"question-mark-edge-cases/00": {
-		patch: "11-scanner-tokens",
+		patch:   "08-empty-and-compact-keys",
+		decodes: true,
 	},
 	// "-\n  ? &d\n-\n  ? &e\n  : &a": the parser copy gives the anchor
 	// "&a" at the end of the input a null, where go-yaml refuses the

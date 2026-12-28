@@ -6345,8 +6345,9 @@ func TestParse_ColonColumnOfExplicitKey(t *testing.T) {
 func TestParse_EmptyKeyInBlockMappingComments(t *testing.T) {
 	t.Parallel()
 
-	// A comment line between a pair and the ":" of an empty key, or
-	// between an explicit key and its ":", stays in the tree.
+	// A comment line between a pair and the ":" of an empty key, between a
+	// "?" and that ":", or between an explicit key and its ":", stays in the
+	// tree.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -6358,6 +6359,14 @@ func TestParse_EmptyKeyInBlockMappingComments(t *testing.T) {
 		"below an explicit key": {
 			input: "? a\n# c\n: : 1\n",
 			want:  "? a:\n  # c\n  : 1\n",
+		},
+		"below an explicit key indicator": {
+			input: "?\n  # c\n  : 1\n",
+			want:  "?   # c\n  : 1:\n",
+		},
+		"below the anchor of an explicit key": {
+			input: "? &x\n  # c\n  : 1\n",
+			want:  "? &x\n  # c\n  : 1:\n",
 		},
 	}
 
@@ -9986,6 +9995,202 @@ func TestParse_PropertiesAboveEmptyKeyInBlockMapping(t *testing.T) {
 	}
 }
 
+func TestParse_EmptyKeyInExplicitKey(t *testing.T) {
+	t.Parallel()
+
+	// The node of an explicit key in a block mapping can be a compact
+	// mapping whose first key is empty. The ":" of that key stands on the
+	// line of the "?", or on a later line right of it. The anchors and the
+	// tags on a line above the ":" belong to the mapping. Go-yaml reads the
+	// ":" as the node of the explicit key and refuses it.
+	tcs := map[string]struct {
+		input string
+		// The nodes of the file, as nodesOf lists them, when the input
+		// parses.
+		want []string
+		// The message of the error, when the input does not parse.
+		msg string
+	}{
+		"on the line of the indicator": {
+			input: "? : 1\n",
+			want:  explicitPropertiesPair("1", "Null null", "Integer 1", "Null null"),
+		},
+		"on the line of the indicator with a value": {
+			input: "? : 1\n: 2\n",
+			want:  explicitPropertiesPair(":", "Null null", "Integer 1", "Integer 2"),
+		},
+		"on the line of the indicator without a value": {
+			input: "? :\n",
+			want:  explicitPropertiesPair("null", "Null null", "Null null", "Null null"),
+		},
+		"at the end of the text": {
+			input: "? :",
+			want:  explicitPropertiesPair("null", "Null null", "Null null", "Null null"),
+		},
+		"below the indicator": {
+			input: "?\n  : 1\n",
+			want:  explicitPropertiesPair("1", "Null null", "Integer 1", "Null null"),
+		},
+		"below the indicator with a value": {
+			input: "?\n  : 1\n: 2\n",
+			want:  explicitPropertiesPair(":", "Null null", "Integer 1", "Integer 2"),
+		},
+		"below a comment on the line of the indicator": {
+			input: "? # c\n  : 1\n: 2\n",
+			want:  explicitPropertiesPair(":", "Null null", "Integer 1", "Integer 2"),
+		},
+		"below an anchor": {
+			input: "? &m\n  : 1\n: 2\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Anchor &", "String m",
+				"Mapping :", "MappingValue :", "Null null", "Integer 1", "Integer 2",
+			},
+		},
+		"below a tag": {
+			input: "? !m\n  : 1\n: 2\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !m",
+				"Mapping :", "MappingValue :", "Null null", "Integer 1", "Integer 2",
+			},
+		},
+		"below a map tag": {
+			input: "? !!map\n  : 1\n: 2\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?", "Tag !!map",
+				"Mapping :", "MappingValue :", "Null null", "Integer 1", "Integer 2",
+			},
+		},
+		"below a tag and an anchor": {
+			input: "? !m &m\n  : 1\n",
+			want: []string{
+				"Document 1", "Mapping 1", "MappingValue 1", "MappingKey ?", "Tag !m", "Anchor &", "String m",
+				"Mapping :", "MappingValue :", "Null null", "Integer 1", "Null null",
+			},
+		},
+		"before a pair": {
+			input: "? : 1\n  a: b\n: 2\n",
+			want: explicitPropertiesPair(
+				":", "Null null", "Integer 1", "MappingValue :", "String a", "String b", "Integer 2",
+			),
+		},
+		"above a key": {
+			input: "? : 1\na: b\n",
+			want: explicitPropertiesPair(
+				"1", "Null null", "Integer 1", "Null null", "MappingValue :", "String a", "String b",
+			),
+		},
+		"with a mapping on a line below its colon": {
+			input: "? :\n    a: b\n: 2\n",
+			want: explicitPropertiesPair(
+				":", "Null null", "Mapping :", "MappingValue :", "String a", "String b", "Integer 2",
+			),
+		},
+		"above another empty key as the value": {
+			input: "? : 1\n: : 2\n",
+			want: explicitPropertiesPair(
+				":", "Null null", "Integer 1", "Mapping :", "MappingValue :", "Null null", "Integer 2",
+			),
+		},
+		"above an anchored empty key as the value": {
+			input: "? : 1\n: &x : 2\n",
+			want: explicitPropertiesPair(
+				":", "Null null", "Integer 1",
+				"Mapping :", "MappingValue :", "Anchor &", "String x", "Null null", "Integer 2",
+			),
+		},
+		"in a sequence": {
+			input: "- ? : 1\n  : 2\n",
+			want: []string{
+				"Document -", "Sequence -", "Mapping :", "MappingValue :", "MappingKey ?",
+				"Mapping :", "MappingValue :", "Null null", "Integer 1", "Integer 2",
+			},
+		},
+		"after two indicators": {
+			input: "? ? : 1\n  : 2\n: 3\n",
+			want: []string{
+				"Document :", "Mapping :", "MappingValue :", "MappingKey ?",
+				"Mapping :", "MappingValue :", "MappingKey ?",
+				"Mapping :", "MappingValue :", "Null null", "Integer 1", "Integer 2", "Integer 3",
+			},
+		},
+		"twice": {
+			input: "? : 1\n  : 2\n",
+			msg:   `mapping key "null" already defined at [1:3]`,
+		},
+		"twice below the indicator": {
+			input: "?\n  : 1\n  : 2\n",
+			msg:   `mapping key "null" already defined at [2:3]`,
+		},
+		"above a colon left of the key": {
+			input: "? : 1\n : 2\n",
+			msg:   "value is not allowed in this context",
+		},
+		// The value of an implicit key cannot be a block collection on the
+		// line of its ":".
+		"with another empty key on its line": {
+			input: "? : : 1\n",
+			msg:   "found an invalid key for this map",
+		},
+		"with another empty key on its line below the indicator": {
+			input: "?\n  : : 1\n",
+			msg:   "found an invalid key for this map",
+		},
+		"with an anchored empty key on its line": {
+			input: "? : &x : 1\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"with a key on its line": {
+			input: "? : a: b\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+		"with a sequence on its line": {
+			input: "? : - a\n",
+			msg:   "block sequence entries are not allowed in this context",
+		},
+		"with an indicator on its line": {
+			input: "? : ? a\n",
+			msg:   "mapping value is not allowed in this context",
+		},
+	}
+
+	readings := map[string]func(src string) (*ast.File, error){
+		"bytes": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), 0)
+		},
+		"bytes with comments": func(src string) (*ast.File, error) {
+			return yamlparse.ParseBytes([]byte(src), yamlparse.ParseComments)
+		},
+		"scanner tokens": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), 0)
+		},
+		"scanner tokens with comments": func(src string) (*ast.File, error) {
+			return yamlparse.Parse(yamlscan.Tokenize(src), yamlparse.ParseComments)
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			for reading, parse := range readings {
+				f, err := parse(tc.input)
+
+				if tc.msg != "" {
+					var syntaxErr *yaml.SyntaxError
+
+					require.ErrorAs(t, err, &syntaxErr, reading)
+					assert.Equal(t, tc.msg, syntaxErr.Message, reading)
+
+					continue
+				}
+
+				require.NoError(t, err, reading)
+				assert.Equal(t, tc.want, nodesOf(f), reading)
+			}
+		})
+	}
+}
+
 func TestParse_BlockKeyPropertiesBeforeColonPosition(t *testing.T) {
 	t.Parallel()
 
@@ -12504,9 +12709,9 @@ func TestParseBytes_ValueIndicatorIndentInErrorSnippet(t *testing.T) {
 				"   1 | k:\n   2 |   ? &x\n   3 |   : b\n>  4 |   ? &y\n         ^\n   5 |   : c\n   6 | ",
 		},
 		"colon after a key indicator on its line": {
-			input: "? : a\n  b: c\n",
-			want: "[1:3] unexpected scalar value type\n" +
-				">  1 | ? : a\n         ^\n   2 |   b: c\n   3 | ",
+			input: "? : - a\n  b: c\n",
+			want: "[1:5] block sequence entries are not allowed in this context\n" +
+				">  1 | ? : - a\n           ^\n   2 |   b: c\n   3 | ",
 		},
 		"blank before a colon": {
 			input: "a: 1\n&b *a : 2\n",

@@ -164,6 +164,18 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("a: {b: c}", "# c", ": 1"),
 			want:  []string{stringtest.JoinLF("a: {b: c}", "# c", ": 1")},
 		},
+		"a comment before the ':' of an empty key in an explicit key stays": {
+			input: stringtest.LinesLF("?", "  # c", "  : 1"),
+			want:  []string{stringtest.JoinLF("?   # c", "  : 1:")},
+		},
+		"a comment before the ':' of an empty key below the anchor of an explicit key stays": {
+			input: stringtest.LinesLF("? &x", "  # c", "  : 1"),
+			want:  []string{stringtest.JoinLF("? &x", "  # c", "  : 1:")},
+		},
+		"a comment before the ':' of an empty key below the tag and the anchor of an explicit key stays": {
+			input: stringtest.LinesLF("? !t &x", "  # c", "  : 1"),
+			want:  []string{stringtest.JoinLF("? !t &x", "  # c", "  : 1:")},
+		},
 		"a comment below an anchor after a ':' drops before a ':' further right": {
 			input: stringtest.LinesLF("- : &y", "# c", "    : 1"),
 			want:  []string{stringtest.JoinLF("- : &y", "    : 1")},
@@ -2281,13 +2293,11 @@ func TestParse_ExplicitKey(t *testing.T) {
 			msg:   "found an invalid key for this map",
 			at:    new(position.New(2, 3)),
 		},
-		// The anchor after the "?" is not a property of a mapping that the
-		// ":" starts, so the comment line drops, and the failure stays
-		// where it is without the comment.
+		// The ":" starts a mapping with an empty key, and the tag and the
+		// anchor after the "?" belong to that mapping.
 		"of an anchor after a tag above a comment and a colon right of the '?'": {
 			input: stringtest.LinesLF("? !t &x", "# c", "  : 1"),
-			msg:   "mapping value is not allowed in this context",
-			at:    new(position.New(0, 5)),
+			want:  map[string]any{"map[null:1]": nil},
 		},
 	}
 

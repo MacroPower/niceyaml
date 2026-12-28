@@ -924,13 +924,14 @@ func endsInLineComment(run token.Tokens, colon int) bool {
 }
 
 // emptyKeyColon reports whether the ":" at run[next] starts a pair with an
-// empty key in a block mapping, past the comments before it. It reports
-// false when a "?" can take the ":" as the end of its key. It also reports
-// false when a node stands before the comments alone on its line at the
-// column of the ":", or right after a "-" there. The parser takes such a
-// node as the key of the ":". It also reports false below an anchor
-// without a value that follows a ":" at another column. The parser reads
-// the ":" at run[next] correctly there only without the comments.
+// empty key in a block mapping, past the comments before it. Such a ":" can
+// start the node of an explicit key, as opensExplicitKeyNode reports. The
+// function reports false when a "?" can take the ":" as the end of its key.
+// It also reports false when a node stands before the comments alone on its
+// line at the column of the ":", or right after a "-" there. The parser
+// takes such a node as the key of the ":". It also reports false below an
+// anchor without a value that follows a ":" at another column. The parser
+// reads the ":" at run[next] correctly there only without the comments.
 func emptyKeyColon(run token.Tokens, next int) bool {
 	if next == len(run) || run[next].Type != token.MappingValueType || run[next].Position == nil {
 		return false
@@ -942,6 +943,10 @@ func emptyKeyColon(run token.Tokens, next int) bool {
 	}
 
 	if k < 0 {
+		return true
+	}
+
+	if opensExplicitKeyNode(run, next) {
 		return true
 	}
 
@@ -1013,6 +1018,30 @@ func emptyKeyColon(run token.Tokens, next int) bool {
 	// The parser takes a node right after a "-" as the key of the ":",
 	// whatever stands before that "-".
 	return run[p].Type != token.SequenceEntryType
+}
+
+// opensExplicitKeyNode reports whether the ":" at run[next] stands right of
+// the column of a "?" with only comments, tags, and anchors between the
+// two, as in "?\n# c\n  : a" and "? &x\n# c\n  : a". The ":" then starts
+// the node of that explicit key, a mapping whose first key is empty.
+func opensExplicitKeyNode(run token.Tokens, next int) bool {
+	k := next - 1
+	for k >= 0 {
+		switch {
+		case run[k].Type == token.CommentType || run[k].Type == token.TagType:
+			k--
+
+		case k > 0 && run[k-1].Type == token.AnchorType:
+			// The name of an anchor follows its "&".
+			k -= 2
+
+		default:
+			return run[k].Type == token.MappingKeyType && run[k].Position != nil &&
+				run[k].Position.Column < run[next].Position.Column
+		}
+	}
+
+	return false
 }
 
 // nodeStart returns the index of the first token of the node that ends at

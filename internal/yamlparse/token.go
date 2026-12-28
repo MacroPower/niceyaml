@@ -1645,8 +1645,9 @@ func startsBlockKeySequence(tokens []*Token, i int) bool {
 // line of a flow collection key stand after its "?", so they belong to
 // the collection, as &x does in "? !t\n  &x [a]: b". The first key can
 // also hold only the anchors and the tags right before its ":", as in
-// "? &x !!str : b" and "? !t\n  &x : b". Comments do not count, so each
-// parse mode gives the same answer.
+// "? &x !!str : b" and "? !t\n  &x : b". It can also be empty, as in
+// "? : b" and "? &x\n  : b", where blockKeyEmptyKeyColon finds its ":".
+// Comments do not count, so each parse mode gives the same answer.
 // createMapKeyByMappingValue groups the key with its ":" before it asks
 // about a later ":", so such a group counts too.
 func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
@@ -1660,7 +1661,7 @@ func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
 	if next.Line() != key.Line() && next.Column() <= key.Column() {
 		return false
 	}
-	if isStandInKey(next) || blockKeyPropertiesStart(tokens, j) >= 0 {
+	if isStandInKey(next) || blockKeyPropertiesStart(tokens, j) >= 0 || blockKeyEmptyKeyColon(tokens, i) >= 0 {
 		return true
 	}
 	var colon *Token
@@ -1675,6 +1676,47 @@ func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
 	return colon != nil && isImplicitBlockKey(next) &&
 		colon.GroupType() == TokenGroupNone && colon.Type() == token.MappingValueType &&
 		colon.Line() == next.Line()
+}
+
+// blockKeyEmptyKeyColon returns the index of the ":" that starts the node
+// of the explicit key at tokens[i], a "?" in a block mapping. Such a node
+// is a compact mapping whose first key is empty, as in "? : b" and
+// "? \n  : b". The ":" is the first token after the "?" and the anchors
+// and tags that blockKeyPropertiesEnd finds. It stands on the line of the
+// "?", or on a later line right of its column. The properties belong to the
+// mapping, so the ":" stands on a later line than the last of them, as in
+// "? &x\n  : b". A ":" on the line of the last property makes that property
+// the node of the first key, as in "? &x : b", and blockKeyPropertiesStart
+// finds it. The function returns -1 when the key has any other node.
+// Comments do not count, so each parse mode gives the same answer.
+func blockKeyEmptyKeyColon(tokens []*Token, i int) int {
+	key := tokens[i]
+	end := blockKeyPropertiesEnd(tokens, i)
+	j := skipComments(tokens, end)
+	if j >= len(tokens) {
+		return -1
+	}
+	colon := tokens[j]
+	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
+		return -1
+	}
+	if colon.Line() != key.Line() && colon.Column() <= key.Column() {
+		return -1
+	}
+	if end > i+1 && colon.Line() == tokens[end-1].Line() {
+		return -1
+	}
+	return j
+}
+
+// opensBlockKeyNode reports whether the ":" at tokens[i] starts the node of
+// an explicit key in a block mapping, as blockKeyEmptyKeyColon finds it.
+func opensBlockKeyNode(tokens []*Token, i int) bool {
+	m := i
+	for m > 0 && (isNodeProperty(tokens[m-1]) || tokens[m-1].Type() == token.CommentType) {
+		m--
+	}
+	return m > 0 && isLoneMappingKey(tokens[m-1]) && blockKeyEmptyKeyColon(tokens, m-1) == i
 }
 
 // checkStandInKeyValue checks the value of the pair of a stand-in key, the
@@ -2301,8 +2343,10 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 // Comments do not count, so each parse mode gives the same answer.
 //
 // The ":" starts an empty key when no token comes before it, as in ": b".
-// On the line of the ":", only a "-" or the ":" of an explicit key can
-// come before it, as in "- : b" and "? a\n: : b". Go-yaml reads any other
+// On the line of the ":", only a "-", a "?", or the ":" of an explicit key
+// can come before it, as in "- : b", "? : b", and "? a\n: : b". A ":" that
+// starts the node of an explicit key also starts an empty key on a later
+// line, as in "? \n  : b" and "? &x\n  : b". Go-yaml reads any other
 // token that ends on the line of the ":" as its key, so "key: : b" and
 // "this\n is\n  invalid: x" keep their readings.
 //
@@ -2321,6 +2365,9 @@ func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool
 	colon := tokens[i]
 	n := skipCommentsBack(tokens, i)
 	if n == 0 {
+		return true
+	}
+	if opensBlockKeyNode(tokens, i) {
 		return true
 	}
 	prev := tokens[n-1]
@@ -2380,7 +2427,9 @@ func isStandInKey(tk *Token) bool {
 // collection or a block collection, stays out of a group. It then stands
 // on a line below the "?" or the "]" or "}" before it, as in "? \n:" and
 // "? [a]\n:", or closesBlockCollectionKey takes it, as in "? - a\n:".
-// Comment lines can stand between the key and the ":".
+// Comment lines can stand between the key and the ":". The ":" of
+// "? \n  :" starts an empty key in the node of the "?", so it does not
+// count.
 func endsExplicitKeyColon(tokens []*Token, c int, keyEnds map[*Token]*Token) bool {
 	colon := tokens[c]
 	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
@@ -2394,7 +2443,9 @@ func endsExplicitKeyColon(tokens []*Token, c int, keyEnds map[*Token]*Token) boo
 	switch {
 	case key.GroupType() == TokenGroupMapKey:
 		return key.Group.First().Type() == token.MappingKeyType && key.Group.Last() == colon
-	case isLoneMappingKey(key), keyEnds[key] != nil:
+	case isLoneMappingKey(key):
+		return blockKeyEmptyKeyColon(tokens, m-1) != c
+	case keyEnds[key] != nil:
 		return endLine(key) != colon.Line()
 	}
 	return closesBlockCollectionKey(tokens, c)
@@ -2438,7 +2489,8 @@ func explicitKeyTakesColon(tokens []*Token, n int, colon *Token) bool {
 // which markFlowCollectionKeys puts in front of it, then follows the "?"
 // on its line. That first key can also hold only anchors and tags, as in
 // "? &x : b". They stay out of a group, so the ":" follows them on the
-// line of the "?".
+// line of the "?". When that first key is empty, the ":" follows the "?"
+// itself, as in "? : b".
 func explicitKeyHasColon(tokens []*Token, j int) bool {
 	tk := tokens[j]
 	if tk.GroupType() == TokenGroupMapKey {
@@ -2449,7 +2501,7 @@ func explicitKeyHasColon(tokens []*Token, j int) bool {
 		return false
 	}
 	next := tokens[k]
-	if isStandInKey(next) {
+	if isStandInKey(next) || next.GroupType() == TokenGroupNone && next.Type() == token.MappingValueType {
 		return next.Line() == tk.Line()
 	}
 	if end := blockKeyPropertiesEnd(tokens, j); end < len(tokens) && tokens[end].Line() == tk.Line() &&

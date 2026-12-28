@@ -1206,16 +1206,19 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
 	} else if propsBlockKey {
 		keyValue, propsTk, err = p.parseEmptyBlockKeyNode(ctx)
-	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
+	} else if ctx.isFlow &&
+		(endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken())) {
 		// The key has no node, as in "[? ]". Comment lines can stand
 		// between the "?" and the token that ends the key, as in
-		// "[? \n# c\n ]", and the null takes them as its head comment.
+		// "[? \n# c\n ]", and the null takes them as its head comment. In a
+		// block mapping, a ":" there starts a compact mapping with an empty
+		// key, as in "? : b".
 		cm := p.parseHeadComment(ctx)
 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
 		if err == nil {
 			err = setHeadComment(cm, keyValue)
 		}
-	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
+	} else if ctx.isFlow && hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
 		// The node of the key has properties and no content, as in
 		// "[? &x ]" and "{? &x : b}". It takes the path of the key, which
 		// setKeyNodePath sets below.
@@ -1801,10 +1804,10 @@ func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 // isEmptyBlockKey reports whether tk is a ":" outside a flow collection
 // that the token groups leave alone, and that opens a block mapping. Such
 // a ":" starts a pair whose implicit key is empty, as in ": b" and
-// "a: b\n: c". On its line, only a "-" or the ":" of an explicit key can
-// stand before it, as in "- : b" and "? a\n: : b". The value of an
-// implicit key cannot be a mapping on the line of its ":", so "a: !t : b"
-// keeps go-yaml's refusal, as "key: : b" does.
+// "a: b\n: c". On its line, only a "-", a "?", or the ":" of an explicit key
+// can stand before it, as in "- : b", "? : b", and "? a\n: : b". The value
+// of an implicit key cannot be a mapping on the line of its ":", so
+// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does.
 func isEmptyBlockKey(ctx *context, tk *Token) bool {
 	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
 		return false
@@ -1814,7 +1817,7 @@ func isEmptyBlockKey(ctx *context, tk *Token) bool {
 		prev = prev.Prev
 	}
 	return prev == nil || prev.Position.Line != tk.Line() ||
-		prev.Type == token.SequenceEntryType || prev.Type == token.MappingValueType
+		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType || prev.Type == token.MappingValueType
 }
 
 // isBlockCollectionKey reports whether tk is the "?" of an explicit key in

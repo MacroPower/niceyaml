@@ -18277,7 +18277,7 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			want:  map[string]any{"map[a:b]": "c"},
 		},
 		"compact mapping with an anchored and tagged empty key as an explicit key": {
-			// Go-yaml refuses this text and the next six.
+			// Go-yaml refuses this text and the next eleven.
 			input: "? &y !!str : 1\n: c\n",
 			want:  map[string]any{"map[:1]": "c"},
 		},
@@ -18296,6 +18296,26 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 		"compact mapping with an anchored empty key as an explicit key": {
 			input: "? &y : 1\n: c\n",
 			want:  map[string]any{"map[null:1]": "c"},
+		},
+		"compact mapping with an empty key as an explicit key": {
+			input: "? : 1\n: 2\n",
+			want:  map[string]any{"map[null:1]": uint64(2)},
+		},
+		"compact mapping with an empty key as an explicit key without a value": {
+			input: "? : 1\n",
+			want:  map[string]any{"map[null:1]": nil},
+		},
+		"compact mapping with an empty key below an explicit key indicator": {
+			input: "?\n  : 1\n",
+			want:  map[string]any{"map[null:1]": nil},
+		},
+		"compact mapping with an empty key below the anchor of an explicit key": {
+			input: "? &m\n  : 1\n: 2\n",
+			want:  map[string]any{"map[null:1]": uint64(2)},
+		},
+		"compact mapping with an empty key below the tag of an explicit key": {
+			input: "? !m\n  : 1\n: 2\n",
+			want:  map[string]any{"map[null:1]": uint64(2)},
 		},
 		"compact mapping of two entries with a tagged empty key as an explicit key": {
 			input: "? &y !!str : 1\n  b: 2\n: c\n",

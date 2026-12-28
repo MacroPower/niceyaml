@@ -83,16 +83,32 @@
  	ctx.goNext() // skip mapping key token
  	if ctx.isTokenNotFound() && !emptyBlockKey {
  		return nil, nil, errors.ErrSyntax("could not find value for mapping key", keyTk.RawToken())
-@@ -1043,6 +1069,8 @@
+@@ -1043,16 +1069,21 @@
  	)
  	if emptyBlockKey {
  		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+-	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
 +	} else if propsBlockKey {
 +		keyValue, propsTk, err = p.parseEmptyBlockKeyNode(ctx)
- 	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
++	} else if ctx.isFlow &&
++		(endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken())) {
  		// The key has no node, as in "[? ]". Comment lines can stand
  		// between the "?" and the token that ends the key, as in
-@@ -1087,7 +1115,10 @@
+-		// "[? \n# c\n ]", and the null takes them as its head comment.
++		// "[? \n# c\n ]", and the null takes them as its head comment. In a
++		// block mapping, a ":" there starts a compact mapping with an empty
++		// key, as in "? : b".
+ 		cm := p.parseHeadComment(ctx)
+ 		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
+ 		if err == nil {
+ 			err = setHeadComment(cm, keyValue)
+ 		}
+-	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
++	} else if ctx.isFlow && hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
+ 		// The node of the key has properties and no content, as in
+ 		// "[? &x ]" and "{? &x : b}". It takes the path of the key, which
+ 		// setKeyNodePath sets below.
+@@ -1087,7 +1118,10 @@
  	}
  	p.pathMap[dk] = key
  
@@ -104,7 +120,7 @@
  	if propsTk != nil {
  		// A key with only properties ends on its last tag or anchor, as
  		// "{? !t }" ends on its tag. The tokens after it do not count.
-@@ -1099,6 +1130,85 @@
+@@ -1099,6 +1133,85 @@
  	return key, colonTk, nil
  }
  
@@ -190,7 +206,7 @@
  // parseFlowCollectionKeyValue parses the explicit key at the current token,
  // a "?" that isFlowCollectionKey accepts, and the value of the key. A key
  // without a node takes a null, which sits one column after the "?". The
-@@ -1313,7 +1423,7 @@
+@@ -1313,7 +1426,7 @@
  // pair the comments that go-yaml gives it.
  func (p *parser) parseMapPairs(ctx *context, mapNode *ast.MappingNode) (*ast.MappingNode, *ast.CommentGroupNode, error) {
  	keyTk := ctx.currentToken()
@@ -199,7 +215,7 @@
  		return nil, nil, errors.ErrSyntax("unexpected map key", keyTk.RawToken())
  	}
  	// col is the column of the keys of the pairs that the call parses.
-@@ -1328,7 +1438,20 @@
+@@ -1328,7 +1441,20 @@
  		col = keyTk.Group.Last().Column()
  	}
  	var keyValueNode *ast.MappingValueNode
@@ -221,7 +237,7 @@
  		node, err := p.parseBlockCollectionKeyValue(ctx)
  		if err != nil {
  			return nil, nil, err
-@@ -1369,6 +1492,9 @@
+@@ -1369,6 +1495,9 @@
  		}
  		keyValueNode = node
  	}
@@ -231,7 +247,7 @@
  	if mapNode == nil {
  		node, err := newMappingNode(ctx, &Token{Token: keyValueNode.GetToken()}, false)
  		if err != nil {
-@@ -1486,30 +1612,60 @@
+@@ -1486,30 +1615,60 @@
  
  // isBlockMapToken reports whether tk starts an entry of a mapping, as
  // isMapToken does. Outside a flow collection, the "?" of an explicit key
@@ -249,10 +265,10 @@
 +// isEmptyBlockKey reports whether tk is a ":" outside a flow collection
 +// that the token groups leave alone, and that opens a block mapping. Such
 +// a ":" starts a pair whose implicit key is empty, as in ": b" and
-+// "a: b\n: c". On its line, only a "-" or the ":" of an explicit key can
-+// stand before it, as in "- : b" and "? a\n: : b". The value of an
-+// implicit key cannot be a mapping on the line of its ":", so "a: !t : b"
-+// keeps go-yaml's refusal, as "key: : b" does.
++// "a: b\n: c". On its line, only a "-", a "?", or the ":" of an explicit key
++// can stand before it, as in "- : b", "? : b", and "? a\n: : b". The value
++// of an implicit key cannot be a mapping on the line of its ":", so
++// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does.
 +func isEmptyBlockKey(ctx *context, tk *Token) bool {
 +	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
 +		return false
@@ -262,7 +278,7 @@
 +		prev = prev.Prev
 +	}
 +	return prev == nil || prev.Position.Line != tk.Line() ||
-+		prev.Type == token.SequenceEntryType || prev.Type == token.MappingValueType
++		prev.Type == token.SequenceEntryType || prev.Type == token.MappingKeyType || prev.Type == token.MappingValueType
  }
  
  // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
@@ -305,7 +321,7 @@
  	key, colonTk, err := p.parseLoneMappingKey(ctx)
  	if err != nil {
  		return nil, err
-@@ -1523,7 +1679,8 @@
+@@ -1523,7 +1682,8 @@
  	if ctx.isComment() {
  		tk = ctx.nextNotCommentToken()
  	}
@@ -315,7 +331,7 @@
  		cm = p.parseHeadComment(ctx)
  		colonTk = tk
  		ctx.goNext()
-@@ -1540,6 +1697,29 @@
+@@ -1540,6 +1700,29 @@
  	return newMappingValueNode(ctx, colonTk, nil, key, value)
  }
  
@@ -345,7 +361,7 @@
  // groupComments returns the comment lines that g holds, as the group of an
  // explicit key and its ":" holds those between them in "? a\n# c\n: b". It
  // returns nil when g does not hold a comment. The comment lines between a
-@@ -2145,10 +2325,12 @@
+@@ -2126,10 +2309,12 @@
  	if ctx.isComment() {
  		tk = ctx.nextNotCommentToken()
  	}
@@ -359,7 +375,7 @@
  		// The key of a pair without a ":" stands in for colonTk, and a tag
  		// or an anchor makes it a group. The null follows the last token.
  		return newNullNode(ctx, ctx.insertNullToken(lastGroupToken(colonTk)))
-@@ -2246,7 +2428,14 @@
+@@ -2227,7 +2412,14 @@
  		// &anchor
  		return nil, errors.ErrSyntax("anchor is not allowed in this context", tk.RawToken())
  	}
@@ -375,7 +391,7 @@
  		// key: <value does not defined>
  		// !!tag
  		return nil, errors.ErrSyntax("tag is not allowed in this context", tk.RawToken())
-@@ -2307,6 +2496,39 @@
+@@ -2288,6 +2480,39 @@
  		return p.parseEmptyScalarTagNode(ctx, props)
  	}
  
@@ -415,7 +431,7 @@
  	value, err := p.parseToken(ctx, ctx.currentToken())
  	if err != nil {
  		return nil, err
-@@ -2317,6 +2539,54 @@
+@@ -2298,6 +2523,54 @@
  	return value, nil
  }
  
@@ -470,7 +486,7 @@
  // pairKeyInValue returns the token that starts a key in the value of a
  // pair of a flow sequence, or nil. The value starts at the current token,
  // past comments, anchors, and tags without a group. The single pair of a
-@@ -2768,6 +3038,28 @@
+@@ -2749,6 +3022,28 @@
  		}
  		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
  	}
@@ -499,7 +515,7 @@
  	switch p.reservedTag(tagRawTk) {
  	case token.MappingTag, token.SetTag:
  		if ctx.isFlow && endsPropertiesNode(ctx, ctx.tokenRef.idx) {
-@@ -2779,6 +3071,14 @@
+@@ -2760,6 +3055,14 @@
  			// in a block mapping.
  			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
  		}
@@ -514,7 +530,7 @@
  		if !p.isBlockMapToken(ctx, tk) {
  			return nil, errors.ErrSyntax("could not find map", tk.RawToken())
  		}
-@@ -2864,6 +3164,14 @@
+@@ -2845,6 +3148,14 @@
  		ctx.goNext()
  		return scalar, nil
  	case token.SequenceTag, token.OrderedMapTag:
@@ -529,7 +545,7 @@
  		if tk.Type() == token.SequenceStartType {
  			return p.parseFlowSequence(ctx.withFlowSequence())
  		}
-@@ -2963,7 +3271,7 @@
+@@ -2944,7 +3255,7 @@
  		} else if p.startsEmptyKey(ctx) {
  			// A single pair with an empty key, as in "[: b]".
  			cm := p.parseHeadComment(ctx)
@@ -538,7 +554,7 @@
  			if err != nil {
  				return nil, err
  			}
-@@ -3029,12 +3337,15 @@
+@@ -3010,12 +3321,15 @@
  	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
  }
  
@@ -560,7 +576,7 @@
  	colonTk := ctx.currentToken()
  	pos := *colonTk.RawToken().Position
  	nullTk := token.New("null", " null", &pos)
-@@ -3056,11 +3367,17 @@
+@@ -3037,11 +3351,17 @@
  
  	ctx = p.withKey(ctx, key)
  	ctx.goNext() // skip mapping value token
@@ -579,7 +595,7 @@
  }
  
  func (p *parser) parseSequence(ctx *context) (*ast.SequenceNode, error) {
-@@ -3211,7 +3528,14 @@
+@@ -3192,7 +3512,14 @@
  		// &anchor
  		return nil, errors.ErrSyntax("anchor is not allowed in this sequence context", tk.RawToken())
  	}
@@ -595,7 +611,7 @@
  		// - <value does not defined>
  		// !!tag
  		return nil, errors.ErrSyntax("tag is not allowed in this sequence context", tk.RawToken())
-@@ -3253,6 +3577,26 @@
+@@ -3234,6 +3561,26 @@
  		return p.parseEmptyScalarTagNode(ctx, props)
  	}
  
@@ -624,7 +640,7 @@
  		return nil, err
 --- a/token.go
 +++ b/token.go
-@@ -448,7 +448,7 @@
+@@ -456,7 +456,7 @@
  		return false
  	}
  	key := ret[n-1]
@@ -633,7 +649,7 @@
  		if m := skipCommentsBack(ret, n-1); m > 0 {
  			key = ret[m-1]
  		}
-@@ -708,14 +708,15 @@
+@@ -716,14 +716,15 @@
  		// as in "{!t\n a: b}" and "{&x !t\n a: b}". The "{" or a "," of
  		// the mapping stands in for the "?" there. Comment lines can stand
  		// before the tag and the anchor of such a key too.
@@ -651,7 +667,7 @@
  			anchored = true
  		}
  		entry := skipCommentsBack(tokens, i)
-@@ -726,6 +727,15 @@
+@@ -734,6 +735,15 @@
  		explicitKey := keyIndicator >= 0 && isLoneMappingKey(tokens[keyIndicator])
  		keyProperty := depth > 0 && keyIndicator >= 0 && v < len(tokens) &&
  			(explicitKey || entry > 0 && startsImplicitFlowKey(tokens[entry-1], flows))
@@ -667,7 +683,7 @@
  		// YAML does not let an alias carry a tag. So the tag of a key
  		// does not take an alias on a later line. The tag of an explicit
  		// key refuses it, as the anchor of such a key does, where go-yaml
-@@ -947,9 +957,14 @@
+@@ -955,9 +965,14 @@
  // stand on one line. Outside every flow collection, a flow collection is
  // the implicit key of a pair of a block mapping when it starts a block
  // entry and a ":" follows its "]" or "}" on its line, as in "[a]: b" and
@@ -685,7 +701,7 @@
  func markFlowCollectionKeys(tokens []*Token) []*Token {
  	ends := flowCollectionEnds(tokens)
  	var (
-@@ -1034,9 +1049,15 @@
+@@ -1042,9 +1057,15 @@
  // it stands right after a "-" on its line, as in "- [a]: b". It can also
  // stand right after a ":" that is the first token of its line, the value
  // indicator of an explicit key, as in "? a\n: [b]: c". A key right after
@@ -704,7 +720,7 @@
  func blockFlowCollectionKeyStart(tokens []*Token, i int, ends map[int]int) (int, bool) {
  	end, ok := ends[i]
  	if !ok || end+1 >= len(tokens) {
-@@ -1053,22 +1074,50 @@
+@@ -1061,22 +1082,50 @@
  	if colon.Line() != tokens[start].Line() {
  		return 0, false
  	}
@@ -740,7 +756,8 @@
 +			return false
  		}
 +		i--
-+	}
+ 	}
+-	return start, true
 +	return true
 +}
 +
@@ -757,8 +774,7 @@
 +	prev := tokens[i-1]
 +	if prev.GroupType() != TokenGroupNone {
 +		return false
- 	}
--	return start, true
++	}
 +	switch prev.Type() {
 +	case token.SequenceEntryType:
 +		return true
@@ -769,7 +785,7 @@
  }
  
  // startsLine reports whether tokens[i] is the first token of its line.
-@@ -1171,12 +1220,27 @@
+@@ -1229,12 +1278,27 @@
  			}
  			ret = append(ret, tk)
  		case token.MappingKeyType:
@@ -797,7 +813,7 @@
  			// v is the index of the node of the key. Comment lines can
  			// stand between the "?" and the node, as in "? \n# c\n  a".
  			// Each check reads the node past them, so each parse mode
-@@ -1205,6 +1269,23 @@
+@@ -1263,6 +1327,23 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -821,7 +837,7 @@
  			if depth > 0 && endsEmptyKeyNode(tokens[v]) {
  				// The key has no node, as in "[? ]" and "{? : b}", so
  				// the parser gives it a null.
-@@ -1217,14 +1298,6 @@
+@@ -1275,14 +1356,6 @@
  				ret = append(ret, tk)
  				continue
  			}
@@ -836,7 +852,7 @@
  			// The group holds the comment lines before the node, so the
  			// node takes them as its head comment.
  			ret = append(ret, &Token{
-@@ -1241,25 +1314,6 @@
+@@ -1299,25 +1372,6 @@
  	return ret, nil
  }
  
@@ -862,7 +878,7 @@
  // isReservedScalarTag reports whether tk is a tag outside a token group
  // that go-yaml reserves for a scalar type, such as "!!str" and "!!int",
  // or a tag that names such a type, such as "!<tag:yaml.org,2002:str>".
-@@ -1339,35 +1393,419 @@
+@@ -1397,35 +1451,461 @@
  	return next.Column() < key.Column() || next.Type() != token.SequenceEntryType
  }
  
@@ -988,8 +1004,9 @@
 +// line of a flow collection key stand after its "?", so they belong to
 +// the collection, as &x does in "? !t\n  &x [a]: b". The first key can
 +// also hold only the anchors and the tags right before its ":", as in
-+// "? &x !!str : b" and "? !t\n  &x : b". Comments do not count, so each
-+// parse mode gives the same answer.
++// "? &x !!str : b" and "? !t\n  &x : b". It can also be empty, as in
++// "? : b" and "? &x\n  : b", where blockKeyEmptyKeyColon finds its ":".
++// Comments do not count, so each parse mode gives the same answer.
 +// createMapKeyByMappingValue groups the key with its ":" before it asks
 +// about a later ":", so such a group counts too.
 +func startsBlockKeyCompactMapping(tokens []*Token, i int) bool {
@@ -1003,7 +1020,7 @@
 +	if next.Line() != key.Line() && next.Column() <= key.Column() {
 +		return false
 +	}
-+	if isStandInKey(next) || blockKeyPropertiesStart(tokens, j) >= 0 {
++	if isStandInKey(next) || blockKeyPropertiesStart(tokens, j) >= 0 || blockKeyEmptyKeyColon(tokens, i) >= 0 {
 +		return true
 +	}
 +	var colon *Token
@@ -1018,6 +1035,47 @@
 +	return colon != nil && isImplicitBlockKey(next) &&
 +		colon.GroupType() == TokenGroupNone && colon.Type() == token.MappingValueType &&
 +		colon.Line() == next.Line()
++}
++
++// blockKeyEmptyKeyColon returns the index of the ":" that starts the node
++// of the explicit key at tokens[i], a "?" in a block mapping. Such a node
++// is a compact mapping whose first key is empty, as in "? : b" and
++// "? \n  : b". The ":" is the first token after the "?" and the anchors
++// and tags that blockKeyPropertiesEnd finds. It stands on the line of the
++// "?", or on a later line right of its column. The properties belong to the
++// mapping, so the ":" stands on a later line than the last of them, as in
++// "? &x\n  : b". A ":" on the line of the last property makes that property
++// the node of the first key, as in "? &x : b", and blockKeyPropertiesStart
++// finds it. The function returns -1 when the key has any other node.
++// Comments do not count, so each parse mode gives the same answer.
++func blockKeyEmptyKeyColon(tokens []*Token, i int) int {
++	key := tokens[i]
++	end := blockKeyPropertiesEnd(tokens, i)
++	j := skipComments(tokens, end)
++	if j >= len(tokens) {
++		return -1
++	}
++	colon := tokens[j]
++	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
++		return -1
++	}
++	if colon.Line() != key.Line() && colon.Column() <= key.Column() {
++		return -1
++	}
++	if end > i+1 && colon.Line() == tokens[end-1].Line() {
++		return -1
++	}
++	return j
++}
++
++// opensBlockKeyNode reports whether the ":" at tokens[i] starts the node of
++// an explicit key in a block mapping, as blockKeyEmptyKeyColon finds it.
++func opensBlockKeyNode(tokens []*Token, i int) bool {
++	m := i
++	for m > 0 && (isNodeProperty(tokens[m-1]) || tokens[m-1].Type() == token.CommentType) {
++		m--
++	}
++	return m > 0 && isLoneMappingKey(tokens[m-1]) && blockKeyEmptyKeyColon(tokens, m-1) == i
 +}
 +
 +// checkStandInKeyValue checks the value of the pair of a stand-in key, the
@@ -1294,7 +1352,7 @@
  // isNodeProperty reports whether tk is an anchor or a tag that no group
  // ties to a scalar.
  func isNodeProperty(tk *Token) bool {
-@@ -1375,14 +1813,16 @@
+@@ -1433,14 +1913,16 @@
  		tk.GroupType() == TokenGroupNone && tk.Type() == token.TagType
  }
  
@@ -1319,7 +1377,7 @@
  	colon := tokens[i]
  	n := skipCommentsBack(tokens, i)
  	if n == 0 || tokens[n-1].Line() == colon.Line() {
-@@ -1395,7 +1835,8 @@
+@@ -1453,7 +1935,8 @@
  		case tk.Column() < colon.Column():
  			return false
  		case isLoneMappingKey(tk):
@@ -1329,7 +1387,7 @@
  		case tk.GroupType() != TokenGroupNone || tk.Type() != token.SequenceEntryType:
  			return false
  		}
-@@ -1539,21 +1980,36 @@
+@@ -1597,21 +2080,36 @@
  		tk := tokens[i]
  		switch tk.Type() {
  		case token.MappingValueType:
@@ -1375,7 +1433,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1607,13 +2063,13 @@
+@@ -1665,13 +2163,13 @@
  				(len(flows) > 0 || tk.Line() != tokens[i-1].Line() || key.RawToken().Origin == "") {
  				// The ":" follows the flow collection of an explicit key,
  				// and the parser reads it after that key. In a block
@@ -1395,7 +1453,7 @@
  				ret = append(ret, tk)
  				continue
  			}
-@@ -1704,6 +2160,188 @@
+@@ -1763,6 +2261,198 @@
  	return ret, nil
  }
  
@@ -1406,8 +1464,10 @@
 +// Comments do not count, so each parse mode gives the same answer.
 +//
 +// The ":" starts an empty key when no token comes before it, as in ": b".
-+// On the line of the ":", only a "-" or the ":" of an explicit key can
-+// come before it, as in "- : b" and "? a\n: : b". Go-yaml reads any other
++// On the line of the ":", only a "-", a "?", or the ":" of an explicit key
++// can come before it, as in "- : b", "? : b", and "? a\n: : b". A ":" that
++// starts the node of an explicit key also starts an empty key on a later
++// line, as in "? \n  : b" and "? &x\n  : b". Go-yaml reads any other
 +// token that ends on the line of the ":" as its key, so "key: : b" and
 +// "this\n is\n  invalid: x" keep their readings.
 +//
@@ -1427,6 +1487,9 @@
 +	colon := tokens[i]
 +	n := skipCommentsBack(tokens, i)
 +	if n == 0 {
++		return true
++	}
++	if opensBlockKeyNode(tokens, i) {
 +		return true
 +	}
 +	prev := tokens[n-1]
@@ -1489,7 +1552,9 @@
 +// collection or a block collection, stays out of a group. It then stands
 +// on a line below the "?" or the "]" or "}" before it, as in "? \n:" and
 +// "? [a]\n:", or closesBlockCollectionKey takes it, as in "? - a\n:".
-+// Comment lines can stand between the key and the ":".
++// Comment lines can stand between the key and the ":". The ":" of
++// "? \n  :" starts an empty key in the node of the "?", so it does not
++// count.
 +func endsExplicitKeyColon(tokens []*Token, c int, keyEnds map[*Token]*Token) bool {
 +	colon := tokens[c]
 +	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
@@ -1503,7 +1568,9 @@
 +	switch {
 +	case key.GroupType() == TokenGroupMapKey:
 +		return key.Group.First().Type() == token.MappingKeyType && key.Group.Last() == colon
-+	case isLoneMappingKey(key), keyEnds[key] != nil:
++	case isLoneMappingKey(key):
++		return blockKeyEmptyKeyColon(tokens, m-1) != c
++	case keyEnds[key] != nil:
 +		return endLine(key) != colon.Line()
 +	}
 +	return closesBlockCollectionKey(tokens, c)
@@ -1547,7 +1614,8 @@
 +// which markFlowCollectionKeys puts in front of it, then follows the "?"
 +// on its line. That first key can also hold only anchors and tags, as in
 +// "? &x : b". They stay out of a group, so the ":" follows them on the
-+// line of the "?".
++// line of the "?". When that first key is empty, the ":" follows the "?"
++// itself, as in "? : b".
 +func explicitKeyHasColon(tokens []*Token, j int) bool {
 +	tk := tokens[j]
 +	if tk.GroupType() == TokenGroupMapKey {
@@ -1558,7 +1626,7 @@
 +		return false
 +	}
 +	next := tokens[k]
-+	if isStandInKey(next) {
++	if isStandInKey(next) || next.GroupType() == TokenGroupNone && next.Type() == token.MappingValueType {
 +		return next.Line() == tk.Line()
 +	}
 +	if end := blockKeyPropertiesEnd(tokens, j); end < len(tokens) && tokens[end].Line() == tk.Line() &&
