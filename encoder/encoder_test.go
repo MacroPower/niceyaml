@@ -2004,13 +2004,13 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 		"marshaled literal block of uneven lines with tag in nested sequence": {
 			input:   map[string]map[string][]rawYAML{"a": {"b": {"!!str |-\n  x\n    y\n"}}},
 			decoded: map[string]map[string][]string{"a": {"b": {"x\n  y"}}},
-			want:    stringtest.LinesLF("a:", "  b:", "  - !!str |-", "        x", "          y"),
+			want:    stringtest.LinesLF("a:", "  b:", "  - !!str |-", "    x", "      y"),
 		},
 		"marshaled literal block of uneven lines with anchor in sequence under IndentSequence": {
 			input:   map[string][]rawYAML{"a": {"&x |-\n  x\n    y\n"}},
 			decoded: map[string][]string{"a": {"x\n  y"}},
 			opts:    []encoder.Option{encoder.WithIndentSequence(true)},
-			want:    stringtest.LinesLF("a:", "  - &x |-", "        x", "          y"),
+			want:    stringtest.LinesLF("a:", "  - &x |-", "    x", "      y"),
 		},
 		"marshaled literal block of even lines in nested sequence": {
 			input:   map[string]map[string][]rawYAML{"a": {"b": {"|-\n  x\n  y\n"}}},
@@ -4505,6 +4505,103 @@ func TestMarshal_propertiesInSequenceAST(t *testing.T) {
 
 				text = string(got)
 				assert.Equal(t, want, text)
+			}
+		})
+	}
+}
+
+// TestMarshal_blockInSequenceAST checks that a sequence entry of an
+// [ast.Node] field with more than one line keeps its value through each
+// decode and encode, and that its lines sit two columns right of the "-".
+func TestMarshal_blockInSequenceAST(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		Dev ast.Node `yaml:"dev"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		// Holds the text of each round. An empty want stands for input.
+		want string
+		opts []encoder.Option
+	}{
+		"literal one column right of the dash": {
+			input: "dev:\n- |\n x\n   y\n",
+			want:  "dev:\n- |\n  x\n    y\n",
+		},
+		"folded one column right of the dash": {
+			input: "dev:\n- >\n x\n   z\n y\n",
+			want:  "dev:\n- |\n  x\n    z\n  y\n",
+		},
+		"line two columns right of the dash": {
+			input: "dev:\n- |\n x\n  z\n y\n",
+			want:  "dev:\n- |\n  x\n   z\n  y\n",
+		},
+		"leading blank line": {
+			input: "dev:\n- |\n\n x\n   y\n",
+			want:  "dev:\n- |\n\n  x\n    y\n",
+		},
+		"nested sequence": {
+			input: "dev:\n- - |\n   x\n     z\n   y\n  - z\n",
+			want:  "dev:\n- - |\n    x\n      z\n    y\n  - z\n",
+		},
+		"stray space on a blank line": {
+			input: "dev:\n- |\n  x\n \n  y\n",
+			want:  "dev:\n- |\n  x\n\n  y\n",
+		},
+		"stray space on a leading blank line": {
+			input: "dev:\n- |\n \n  x\n  y\n",
+			want:  "dev:\n- |\n\n  x\n  y\n",
+		},
+		"spaces of the text on a blank line": {
+			input: "dev:\n- |\n x\n   \n y\n",
+			want:  "dev:\n- |\n  x\n    \n  y\n",
+		},
+		"kept line breaks": {
+			input: "dev:\n- |+\n x\n   y\n\n- z\n",
+			want:  "dev:\n- |+\n  x\n    y\n\n- z\n",
+		},
+		"tagged flow mapping with comments": {
+			input: "dev:\n- !t {a: {x: 1,\n       # h\n       y: 2},\n   # g\n   c: 3}\n",
+			want:  "dev:\n- !t {a: {x: 1, y: 2}, c: 3}\n",
+		},
+		"tagged literal": {
+			input: "dev:\n- !Sub |\n  x\n    y\n  z\n",
+		},
+		"anchored literal": {
+			input: "dev:\n- &a |\n  x\n    y\n  z\n",
+		},
+		"indented sequence under Pretty": {
+			input: "dev:\n  - |\n   x\n     z\n   y\n",
+			want:  "dev:\n  - |\n    x\n      z\n    y\n",
+			opts:  []encoder.Option{encoder.Pretty()},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want := cmp.Or(tc.want, tc.input)
+			text := tc.input
+
+			value, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+			require.NoError(t, err)
+
+			for range 2 {
+				v, err := yamltest.FirstDocument(t, text).Decode[fields](t.Context())
+				require.NoError(t, err)
+
+				got, err := encoder.Marshal(t.Context(), v, tc.opts...)
+				require.NoError(t, err)
+
+				text = string(got)
+				assert.Equal(t, want, text)
+
+				read, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, value, read)
 			}
 		})
 	}

@@ -957,55 +957,64 @@ func (n keyLine) String() string {
 	return s
 }
 
-// propsEntry is an entry of a block sequence that holds a block collection
-// under a tag or an anchor. It prints with spaces before the tag or the
-// anchor, as many as before the leftmost entry or line of the collection.
-// It keeps the token, the value, and the comment of the entry.
+// indentedEntry is an entry of a block sequence that holds a block scalar,
+// a tag, or an anchor. When the entry has more than one line, it prints
+// with spaces before its first line, as many as before the leftmost line
+// with content below the first. It keeps the token, the value, and the
+// comment of the entry.
 //
 // The go-yaml printer counts the spaces at the start of an entry and
-// removes that many columns from each line of the entry. It then indents
-// the lines after the first to two columns right of the "-". A tag or an
-// anchor prints without spaces before it, but the lines of the collection
-// below it start with the spaces of their columns. Without the spaces of a
-// propsEntry, the printer adds its indentation to those columns, so the
-// collection moves right with each encode.
+// removes that many characters from each later line of the entry. It then
+// indents the later lines to two columns right of the "-". A block scalar,
+// a tag, or an anchor prints without spaces before it, but the lines below
+// it start with the spaces of their columns. Without the spaces of an
+// indentedEntry, the printer adds its indentation to those columns, so the
+// lines move right.
 //
-// The printer removes the columns without a check of what they hold. A
-// program can add an entry to the collection that sits left of the first
-// one. So a propsEntry measures every line of the collection, and the
-// printer removes only spaces.
+// The printer removes the characters without a check of what they hold. A
+// later line can sit left of an earlier one, as in a flow mapping with
+// comments or in a collection that a program added an entry to. So an
+// indentedEntry measures every line, and the printer removes only spaces.
+// A line that holds only spaces does not count, because the printer empties
+// a line that is not longer than the spaces that it removes.
 //
 // The printer writes an [*ast.MappingValueNode] that stands without a
 // mapping on the line of the tag or the anchor, as in "!t a:". The lines
-// below then hold only the value of that entry. So a propsEntry also counts
-// the column of the first entry. Without that column, the printer moves the
-// value to the column of its key.
+// below then hold only the value of that entry. So an indentedEntry of such
+// a node also counts the column of the key. Without that column, the
+// printer moves the value to the column of its key.
 //
 // The value of such an entry can also hold a line at or left of the column
 // of the key, as when a program takes the value from another document. The
-// propsEntry then prints one space fewer than that line has. The line lands
-// one column right of the mapping, so it does not become a sibling of the
-// key. A line at the first column does not have a space to spare, so the
-// printer writes it at the column of the key. A sequence there still reads
-// back as the value of the key, but a mapping becomes a sibling of the key.
-type propsEntry struct {
+// indentedEntry then prints one space fewer than that line has. The line
+// lands one column right of the mapping, so it does not become a sibling of
+// the key. A line at the first column does not have a space to spare, so
+// the printer writes it at the column of the key. A sequence there still
+// reads back as the value of the key, but a mapping becomes a sibling of
+// the key.
+type indentedEntry struct {
 	ast.Node
 
-	// Holds the number of spaces before the first entry of the collection.
+	// Holds the number of spaces before the key of a mapping entry without
+	// a mapping. It is 0 for every other entry.
 	column int
-	// Reports whether the collection is a mapping entry without a mapping.
+	// Reports whether the entry holds a mapping entry without a mapping.
 	bare bool
 }
 
 // String implements [ast.Node].
-func (n propsEntry) String() string {
+func (n indentedEntry) String() string {
 	text := n.Node.String()
 	_, lines, _ := strings.Cut(text, "\n")
-	indent := n.column
+
+	indent := len(lines)
+	if n.bare {
+		indent = n.column
+	}
 
 	for line := range strings.SplitSeq(lines, "\n") {
 		content := strings.TrimLeft(line, " ")
-		if content == "" {
+		if strings.Trim(content, "\r") == "" {
 			continue
 		}
 
@@ -1018,6 +1027,31 @@ func (n propsEntry) String() string {
 	}
 
 	return strings.Repeat(" ", max(indent, 0)) + text
+}
+
+// Type implements [ast.Node]. For an entry of type [ast.LiteralType], the
+// printer first removes the column of the "-" plus one spaces from each
+// later line that starts with that many. The lines then lose their distance
+// to each other. So Type returns [ast.TagType] for every entry.
+func (indentedEntry) Type() ast.NodeType {
+	return ast.TagType
+}
+
+// indentEntry returns value, an entry of a block sequence, in an
+// [indentedEntry] and true. It returns value and false when value does not
+// hold a [blockLines], a tag, or an anchor.
+func indentEntry(value ast.Node) (ast.Node, bool) {
+	inner := propsValue(value)
+	if _, block := inner.(blockLines); !block && inner == value {
+		return value, false
+	}
+
+	entry := indentedEntry{Node: value}
+	if mv, ok := inner.(*ast.MappingValueNode); ok && blockCollection(mv) {
+		entry.column, entry.bare = blockColumn(mv), true
+	}
+
+	return entry, true
 }
 
 // unlinkedKey is a mapping key whose token does not link to the token
@@ -1101,10 +1135,11 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // collection cannot hold. Each written null under a "!!str" or "!!binary"
 // tag prints as the string of its text, as [astnode.WrittenNullValue]
 // returns it. A decode reads "!!str ~" as "~", and the printer writes the
-// null as "null". Each entry of a block sequence that holds a block
-// collection under a tag or an anchor prints as a [propsEntry]. A
-// collection on the lines below the tag or the anchor then sits two columns
-// right of the "-" of the entry.
+// null as "null". Each entry of a block sequence that holds a literal or
+// folded block, a tag, or an anchor prints as an [indentedEntry]. The
+// leftmost line with content below the first line of the entry then sits
+// two columns right of the "-", except below a mapping entry without a
+// mapping, as [indentedEntry] describes.
 //
 // Outside a flow collection, a key above a block collection can hold a
 // comment from [WithYAMLComments]. The printer writes that comment after
@@ -1387,9 +1422,10 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 		}
 
 		value, ok := printableNode(v, keep, false, flow || n.IsFlowStyle)
-		if inner := propsValue(value); !flow && !n.IsFlowStyle && inner != value && blockCollection(inner) {
-			_, bare := inner.(*ast.MappingValueNode)
-			value, ok = propsEntry{Node: value, column: blockColumn(inner), bare: bare}, true
+		if !flow && !n.IsFlowStyle {
+			if entry, indented := indentEntry(value); indented {
+				value, ok = entry, true
+			}
 		}
 
 		if ok {
