@@ -922,6 +922,18 @@ func TestContent_UnmarshalerError(t *testing.T) {
 		assert.False(t, ok)
 	})
 
+	t.Run("checks that could not run come back", func(t *testing.T) {
+		t.Parallel()
+
+		// Lookups that could not run are no answer about the value, so the
+		// matcher cannot decide.
+		ok, err := matcher.Content(kindPath, unchecking("")).Match(t.Context(), doc)
+		require.ErrorIs(t, err, errFirstLookup)
+		require.ErrorIs(t, err, errSecondLookup)
+		require.NotErrorIs(t, err, niceyaml.ErrDecode)
+		assert.False(t, ok)
+	})
+
 	t.Run("panic in a value comes back", func(t *testing.T) {
 		t.Parallel()
 
@@ -1203,6 +1215,10 @@ var (
 	// The error smallInt reports from ValidateContext.
 	errLarge = errors.New("large")
 
+	// The errors of the two lookups of an unchecking value.
+	errFirstLookup  = errors.New("first lookup stopped")
+	errSecondLookup = errors.New("second lookup stopped")
+
 	// The value panicValidate and panicValidateContext panic with.
 	errValidatePanic = errors.New("validate bug")
 )
@@ -1236,6 +1252,14 @@ type stopping string
 
 func (*stopping) UnmarshalYAML([]byte) error {
 	return fmt.Errorf("lookup stopped: %w", context.DeadlineExceeded)
+}
+
+// unchecking decodes itself and reports errFirstLookup and
+// errSecondLookup, each as the error of a check that could not run.
+type unchecking string
+
+func (*unchecking) UnmarshalYAML([]byte) error {
+	return errors.Join(niceyaml.Unchecked(errFirstLookup), niceyaml.Unchecked(errSecondLookup))
 }
 
 // panicking decodes itself from text by panicking.

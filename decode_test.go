@@ -41722,6 +41722,25 @@ func (*lookupYAML) UnmarshalYAML(func(any) error) error {
 	return niceyaml.Unchecked(errors.New("lookup stopped"))
 }
 
+// lookupsYAML decodes itself through a callback and reports for every
+// value that two of its checks could not run.
+type lookupsYAML struct{}
+
+func (*lookupsYAML) UnmarshalYAML(func(any) error) error {
+	return errors.Join(
+		niceyaml.Unchecked(errors.New("first lookup stopped")),
+		niceyaml.Unchecked(errors.New("second lookup stopped")),
+	)
+}
+
+// emptyErrorYAML decodes itself through a callback and reports an error
+// with an empty message for every value.
+type emptyErrorYAML struct{}
+
+func (*emptyErrorYAML) UnmarshalYAML(func(any) error) error {
+	return errors.New("")
+}
+
 // panicYAML decodes itself through a callback and reports a
 // [niceyaml.PanicError] for every value.
 type panicYAML struct{}
@@ -41863,6 +41882,67 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 				"1:1: $.x: lookup stopped",
 			),
 			faults: []bool{true, false},
+		},
+		"error with an empty message": {
+			decode: decodeAs[struct{ X emptyErrorYAML }](),
+			input:  "x: 1\n",
+			want:   "1:4: $.x:",
+			faults: []bool{true},
+		},
+		"join of checks that could not run": {
+			decode: decodeAs[struct{ X lookupsYAML }](),
+			input:  "x: 1\n",
+			want: stringtest.JoinLF(
+				"1:4: $.x: first lookup stopped",
+				"1:4: $.x: second lookup stopped",
+			),
+			faults: []bool{false, false},
+		},
+		"summary of checks that could not run": {
+			decode: decodeCustom(func() error {
+				return niceyaml.NewSummary("2 lookups",
+					niceyaml.Unchecked(errors.New("first lookup stopped")),
+					niceyaml.Unchecked(errors.New("second lookup stopped")),
+				)
+			}),
+			input: ends,
+			want: stringtest.JoinLF(
+				"2 lookups",
+				"1:1: $.x: first lookup stopped",
+				"1:1: $.x: second lookup stopped",
+			),
+			faults: []bool{false, false},
+		},
+		"join with a check that could not run for two reasons": {
+			decode: decodeCustom(func() error {
+				return errors.Join(
+					niceyaml.Unchecked(oddEnds()),
+					niceyaml.Unchecked(errors.New("lookup stopped")),
+				)
+			}),
+			input: ends,
+			want: stringtest.JoinLF(
+				"1:1: $.x: from is odd",
+				"1:1: $.x: to is odd",
+				"1:1: $.x: lookup stopped",
+			),
+			faults: []bool{false, false, false},
+		},
+		"callback errors of a function that are all Unchecked": {
+			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *custom, decode func(any) error) error {
+					var v lookups
+
+					return decode(&v)
+				},
+			))),
+			input: "x: {i: 1, j: 1}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:8: $.x.i: lookup stopped",
+				"1:14: $.x.j: lookup stopped",
+			),
+			faults: []bool{false, false},
 		},
 		"callback errors with one Unchecked": {
 			decode: decodeAs[struct{ X mixed }](),
@@ -42008,9 +42088,12 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 			require.EqualError(t, err, tc.want)
 
 			// A decode reports with ErrDecode each problem that the document
-			// is at fault for.
+			// is at fault for. An error whose checks all could not run does
+			// not match it, and neither does one that holds a panic.
 			if slices.Contains(tc.faults, true) {
 				require.ErrorIs(t, err, niceyaml.ErrDecode)
+			} else {
+				require.NotErrorIs(t, err, niceyaml.ErrDecode)
 			}
 
 			var faults []bool

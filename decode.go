@@ -4084,17 +4084,39 @@ func yamlMessage(err yaml.Error, msg string) *markedError {
 // unmarshaler, as an error that matches [ErrDecode]. It first presumes the
 // document at fault for err, as [presume] marks it. That fault reaches each
 // problem of a join, and the marks of [markDecode] sit only on the join as
-// a whole. An ended context, a panic, and an err that holds an Error from
-// [Unchecked] on its cause chain come back as they are. An err that
-// already matches gets only the presumed fault.
+// a whole. An ended context, a panic, and an err for which [allUnchecked]
+// reports true come back as they are. An err that already matches gets
+// only the presumed fault.
 func asDecodeError(err error) error {
 	err = presume(err)
 
-	if err == nil || errors.Is(err, ErrDecode) || contextEnded(err) || holdsPanic(err) || holdsUnchecked(err) {
+	if err == nil || errors.Is(err, ErrDecode) || contextEnded(err) || holdsPanic(err) || allUnchecked(err) {
 		return err
 	}
 
 	return markDecode(err)
+}
+
+// allUnchecked reports whether err holds an Error from [Unchecked] on its
+// cause chain, or heads problems that each hold one. It reports false for
+// an err without a problem, such as one with an empty message, unless its
+// own chain holds such an Error.
+func allUnchecked(err error) bool {
+	if holdsUnchecked(err) {
+		return true
+	}
+
+	found := false
+
+	for problem := range Problems(err) {
+		if !holdsUnchecked(problem.Err) {
+			return false
+		}
+
+		found = true
+	}
+
+	return found
 }
 
 // decodeWithRecover decodes node into v with dec. It turns a panic into an
