@@ -60451,6 +60451,33 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_RawMessageOfTaggedFlowKey(t *testing.T) {
+	t.Parallel()
+
+	// A yaml.RawMessage keeps the text of its value, and the encoder reads
+	// that text to write the value back. Go-yaml refuses "!!foo" on a flow
+	// key, so the text writes the tag in its verbatim form.
+	type config struct {
+		V yaml.RawMessage `yaml:"v"`
+	}
+
+	doc, err := niceyaml.NewSourceFromString("v: {!!foo k: 1, b: 2}\n").Document()
+	require.NoError(t, err)
+
+	got, err := doc.Decode[config](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}\n", string(got.V))
+
+	var stock any
+
+	require.NoError(t, yaml.Unmarshal(got.V, &stock))
+	assert.Equal(t, map[string]any{"k": uint64(1), "b": uint64(2)}, stock)
+
+	text, err := encoder.Marshal(t.Context(), got)
+	require.NoError(t, err)
+	assert.Equal(t, "v: {!<tag:yaml.org%2C2002:foo> k: 1, b: 2}\n", string(text))
+}
+
 func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
 	t.Parallel()
 

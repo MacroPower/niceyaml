@@ -26772,23 +26772,26 @@ func TestUnmarshalerBytesCoreTagFormOfKey(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes a "!!" tag outside the
-	// secondary scalar tags in its verbatim form only on a scalar key of a
-	// block mapping. A key of a flow collection keeps the "!!" form, and
-	// so does a collection key and a key without a node. Go-yaml refuses
-	// the first two under either form. Upstream marks the rows whose text
-	// go-yaml reads as the same value.
+	// secondary scalar tags in its verbatim form only on a scalar key. In a
+	// flow collection, that form writes the "," as "%2C", because go-yaml
+	// ends a tag at a "," there. A "!!merge" tag, a tag of a value, and the
+	// tag of a collection key or of an explicit key without a node keep the
+	// "!!" form. Go-yaml refuses a tagged collection key under either form.
+	// Upstream marks the rows whose text go-yaml reads as the same value.
 	tcs := map[string]struct {
 		src      string
 		want     string
 		upstream bool
 	}{
 		"key of a flow mapping": {
-			src:  "v: {? !!foo a: x}\n",
-			want: "{? !!foo a: x}",
+			src:      "v: {? !!foo a: x}\n",
+			want:     "{? !<tag:yaml.org%2C2002:foo> a: x}",
+			upstream: true,
 		},
 		"key of a flow sequence": {
-			src:  "v: [? !!foo a: x]\n",
-			want: "[{? !!foo a: x}]",
+			src:      "v: [? !!foo a: x]\n",
+			want:     "[{? !<tag:yaml.org%2C2002:foo> a: x}]",
+			upstream: true,
 		},
 		"collection key": {
 			src:  "v:\n  ? !!foo [a]\n  : x\n",
@@ -26826,8 +26829,73 @@ func TestUnmarshalerBytesCoreTagFormOfKey(t *testing.T) {
 			upstream: true,
 		},
 		"implicit key of a flow mapping": {
-			src:  "v: {!!foo a: x, b: y}\n",
-			want: "{!!foo a: x, b: y}",
+			src:      "v: {!!foo a: x, b: y}\n",
+			want:     "{!<tag:yaml.org%2C2002:foo> a: x, b: y}",
+			upstream: true,
+		},
+		"explicit key of a flow mapping before another pair": {
+			src:      "v: {? !!foo k: 1, b: 2}\n",
+			want:     "{? !<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			upstream: true,
+		},
+		"implicit key of a flow sequence": {
+			src:      "v: [!!foo k : 1, b]\n",
+			want:     "[{!<tag:yaml.org%2C2002:foo> k : 1}, b]",
+			upstream: true,
+		},
+		"block mapping that an alias puts in a flow sequence": {
+			src:      "x: &a\n  a: 0\n  !!foo k: 1\n  b: 2\nv: [*a, 1]\n",
+			want:     "[{a: 0, !<tag:yaml.org%2C2002:foo> k: 1, b: 2}, 1]",
+			upstream: true,
+		},
+		"alias key of a flow mapping whose anchor holds the tag": {
+			src:      "x: &k !!foo k\nv: {*k : 1, b: 2}\n",
+			want:     "{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			upstream: true,
+		},
+		"anchored key of a flow mapping": {
+			src:      "v: {!!foo &m k: 1, b: 2}\n",
+			want:     "{&m !<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			upstream: true,
+		},
+		"verbatim tag on a key of a flow mapping": {
+			src:      "v: {!<tag:yaml.org,2002:foo> k: 1, b: 2}\n",
+			want:     "{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			upstream: true,
+		},
+		"keys of a block mapping and of a flow mapping in it": {
+			src:      "v:\n  !!foo k: {!!foo j: 1, i: 2}\n  b: 2\n",
+			want:     "!<tag:yaml.org,2002:foo> k: {!<tag:yaml.org%2C2002:foo> j: 1, i: 2}\nb: 2",
+			upstream: true,
+		},
+		"key of a flow mapping under a directive of another handle": {
+			src:      "%TAG !e! tag:e.com,2000:\n---\nv: {!!foo k: 1, b: 2}\n",
+			want:     "%TAG !e! tag:e.com,2000:\n---\n{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			upstream: true,
+		},
+		"secondary scalar tag on a key of a flow mapping": {
+			src:      "v: {!!int 1: x}\n",
+			want:     "{!!int 1: x}",
+			upstream: true,
+		},
+		"merge key of a flow mapping": {
+			src:      "v: {!!merge <<: {a: 1}, b: 2}\n",
+			want:     "{!!merge <<: {a: 1}, b: 2}",
+			upstream: true,
+		},
+		"entry of a flow sequence": {
+			src:      "v: [!!foo x]\n",
+			want:     "[!!foo x]",
+			upstream: true,
+		},
+		"value of a flow mapping": {
+			src:      "v: {k: !!foo x}\n",
+			want:     "{k: !!foo x}",
+			upstream: true,
+		},
+		"collection key of a flow mapping": {
+			src:  "v: {!!foo [k]: 1}\n",
+			want: "{!!foo [k]: 1}",
 		},
 		"implicit collection key": {
 			src:  "v:\n  !!foo [a]: x\n  b: y\n",

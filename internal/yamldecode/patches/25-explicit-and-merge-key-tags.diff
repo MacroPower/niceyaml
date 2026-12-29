@@ -179,7 +179,7 @@
  	if quoted {
  		text += " #"
  	}
-@@ -3160,26 +3189,55 @@
+@@ -3160,26 +3189,67 @@
  	return first.Position.Column - 1, true
  }
  
@@ -197,10 +197,20 @@
 +// tags, as in "!<tag:yaml.org,2002:foo>" for "!!foo". niceyaml: go-yaml
 +// does not read such a tag together with the scalar after it. So it
 +// refuses the tag on an implicit key of a mapping with more than one
-+// pair, as in "!!foo a: x\nb: y", and before a scalar under a `?`, as in
-+// "? !!foo a\n: x". It reads the verbatim form in both places. When the
-+// %TAG lines of the text declare the "!!" handle, directiveVerbatim has
-+// written the tag already, so the prop keeps its text.
++// pair, as in "!!foo a: x\nb: y" and "{!!foo a: x, b: y}", and before a
++// scalar under a `?`, as in "? !!foo a\n: x". In a flow collection, it can
++// also read the tag under a `?` as a null key without an error, as in
++// "{? !!foo a: x, b: y}". It reads the verbatim form in each of these
++// places. When the %TAG lines of the text declare the "!!" handle,
++// directiveVerbatim has written the tag already, so the prop keeps its text.
++//
++// Go-yaml's scanner ends a tag at a "," inside a flow collection, also
++// inside the "<>" of a verbatim tag. So the verbatim form writes each ","
++// as "%2C" there, as in "{!<tag:yaml.org%2C2002:foo> a: x, b: y}". YAML
++// reads that form as the same tag. The anchor of an alias key of a block
++// mapping is not in a flow collection, as keyFlow counts it, so its tag
++// keeps the ",". The pairs of a collection there keep the "," too, because
++// go-yaml refuses a collection as a key under any tag.
 +//
 +// A "!!merge" tag keeps its text too. The decoder reads "? !!merge <<" as
 +// a merge key, but go-yaml reads the verbatim form as a "<<" string key
@@ -216,20 +226,23 @@
 +		token.TimestampTag, token.BooleanTag, token.NullTag, token.MergeTag:
  		return "", false
  	}
- 	return yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:]), true
+-	return yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:]), true
++	verbatim := yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:])
++	if f.flow != f.keyFlow {
++		verbatim = strings.ReplaceAll(verbatim, ",", "%2C")
++	}
++	return verbatim, true
  }
  
-+// scalarKey reports whether n, a pair of a block mapping, has a key whose
-+// node is a scalar under its props, as in "!!foo a: x" and
-+// "? !!foo a\n: x". The key can also be an alias of such a scalar, which
-+// the formatter writes in place of the alias. The tags of such a key take
-+// the verbatim form that verbatimKeyTag returns. scalarKey does not report
-+// a key without content, as in "!!foo : x", because go-yaml reads the
-+// "!!" form that explicitKeyBeforeColon writes for it.
++// scalarKey reports whether n, a pair of a block mapping or of a flow
++// collection, has a key whose node is a scalar under its props, as in
++// "!!foo a: x", "? !!foo a\n: x", and "{!!foo a: x}". The key can also be
++// an alias of such a scalar, which the formatter writes in place of the
++// alias. The tags of such a key take the verbatim form that verbatimKeyTag
++// returns. scalarKey does not report a key without content, as in
++// "!!foo : x" and "{!!foo : x}", because go-yaml reads the text that the
++// formatter writes for it.
 +func (f *Formatter) scalarKey(n *ast.MappingValueNode) bool {
-+	if f.flow > 0 {
-+		return false
-+	}
 +	var key ast.Node = n.Key
 +	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok {
 +		key = explicit.Value
@@ -618,3 +631,15 @@
  		comment = f.formatCommentGroup(n.Key.GetComment())
  	}
  	colon := explicit.Start.Position.Column
+@@ -9701,7 +9988,11 @@
+ 		return "{" + joinFlow(entries) + "}"
+ 	case *ast.MappingValueNode:
+ 		defer f.enterPair(nn)()
++		// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
++		// tags on a scalar key, as verbatimKeyTag describes.
++		f.verbatimKeyTags = f.scalarKey(nn)
+ 		key := f.formatFlowKey(nn.Key)
++		f.verbatimKeyTags = false
+ 		value := f.formatFlow(nn.Value)
+ 		if !strings.HasPrefix(value, " ") {
+ 			value = " " + value

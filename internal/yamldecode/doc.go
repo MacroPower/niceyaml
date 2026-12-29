@@ -32,6 +32,11 @@
 // marker, "...", or a byte order mark takes double quotes before a plain scalar
 // on several lines or a block scalar, as in "\"--- a\": |". The text rewrites
 // these keys only when no tag or anchor stands before the key.
+// Go-yaml refuses or misreads a "!!" tag that it does not know on many scalar
+// keys. So the text writes the tag of such a key in its verbatim form, as in
+// "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml ends a tag at a ","
+// in a flow collection, so the tag of a key there escapes the ",", as in
+// "{!<tag:yaml.org%2C2002:foo> a: x}".
 // Go-yaml also refuses a line break between a core scalar tag, such as
 // "!!str", and the header of a block scalar. So the text writes the tag on the
 // line of the header. A block scalar can end a reference document without a

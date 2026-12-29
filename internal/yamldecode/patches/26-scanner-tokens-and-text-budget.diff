@@ -1649,8 +1649,8 @@
  	case *ast.MappingValueNode:
 +		defer f.enterLevel()()
  		defer f.enterPair(nn)()
- 		key := f.formatFlowKey(nn.Key)
- 		value := f.formatFlow(nn.Value)
+ 		// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
+ 		// tags on a scalar key, as verbatimKeyTag describes.
 @@ -9536,6 +9888,7 @@
  		}
  		return key + ":" + value
