@@ -8336,6 +8336,14 @@ func TestNode_YAMLComments(t *testing.T) {
 			))},
 			want: yaml.CommentMap{"$.name": {yaml.LineComment(" short")}},
 		},
+		"comment line below an empty block scalar and above a key": {
+			input: "a: |\n# z\nc: b\n",
+			want:  yaml.CommentMap{"$.c": {yaml.HeadComment(" z")}},
+		},
+		"comment line below an empty block scalar at the end": {
+			input: "a: |\n# z\n",
+			want:  yaml.CommentMap{"$.a": {yaml.FootComment(" z")}},
+		},
 		"node below the root keys from the node": {
 			input: input,
 			path:  paths.Doc().Child("items"),

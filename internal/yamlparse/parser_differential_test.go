@@ -1019,6 +1019,85 @@ var patchedInputs = map[string]patchedInput{
 		patch:        "03-comment-lines",
 		commentsOnly: true,
 	},
+	// "a: |\n  # c\n  b: 1" in a nested mapping: the copy gives the comment
+	// line below a block scalar without text to the next pair. Go-yaml gives
+	// it to the content of the scalar, where its printer drops it.
+	"ny/ca36e9accab2f99f.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: >\n  # c\n  b: 1": the same reading as in ny/ca36e9accab2f99f.yaml,
+	// below a folded scalar.
+	"ny/96075b4f9927acb2.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: >\n    \n  # c\n  b: 1": the same reading as in
+	// ny/ca36e9accab2f99f.yaml, with a line of spaces above the comment.
+	"ny/17f762b9c537e335.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: |\n \t\n# c\nb: 1": the same reading as in
+	// ny/ca36e9accab2f99f.yaml, with a tab in the line above the comment.
+	"ny/82930eb83d4d2249.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: |+\n  \n# c\nb: 1": the same reading as in
+	// ny/ca36e9accab2f99f.yaml, below a scalar that keeps its empty line.
+	"ny/60f11c47e0e686f0.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: >+\n  \n# c\nb: 1": the same reading as in
+	// ny/60f11c47e0e686f0.yaml, below a folded scalar.
+	"ny/08f3906208847ae9.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: !t |+\n  \n# c\nb: 1": the same reading as in
+	// ny/60f11c47e0e686f0.yaml, below a scalar with a tag.
+	"ny/15d974c77ab4e276.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: |+ # h\n  \n# c\nb: 1": the same reading as in
+	// ny/60f11c47e0e686f0.yaml, with a comment on the header line.
+	"ny/83e351cf8b2fa2ea.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: |+\n  \n\n  \n# c\nb: 1": the same reading as in
+	// ny/60f11c47e0e686f0.yaml, with several empty lines.
+	"ny/661e820b2b2f0d90.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "a: |+\r\n  \r\n# c\r\nb: 1": the same reading as in
+	// ny/60f11c47e0e686f0.yaml, with CRLF line breaks.
+	"ny/8ba262beb1cae5b9.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
+	// "- script: |+\n      \n    # next\n  - b": the copy gives the comment
+	// line to the next item of the sequence, as it gives it to the next pair
+	// in ny/60f11c47e0e686f0.yaml.
+	"ny/6597119dd1520b06.yaml": {
+		patch:        "03-comment-lines",
+		commentsOnly: true,
+		parses:       true,
+	},
 	// "m:\n  a: &x\n# c\n    1": in the parse with comments, the copy
 	// gives the anchor the scalar 1, as the parse without comments does.
 	// Go-yaml gives the anchor a null below the comment left of the key,

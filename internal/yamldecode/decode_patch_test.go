@@ -27441,6 +27441,10 @@ func TestUnmarshalerBytesCommentLineAfterEmptyBlockScalar(t *testing.T) {
 			src:  "a: &x |\n# d\nv: *x\n",
 			want: "|\n",
 		},
+		"pair of a mapping above a comment line left of its key": {
+			src:  "v:\n  k: |\n# d\n",
+			want: "k: |\n",
+		},
 		"alias in a mapping": {
 			src:  "a: &x |\n# d\nv:\n  k: *x\n  j: 2\n",
 			want: "k: |\nj: 2",

@@ -24766,6 +24766,41 @@ func TestParse_LineCommentAfterScalarOnSeveralLines(t *testing.T) {
 			printed:  "    c\n",
 			comments: []string{"Literal >-: # h", "MappingValue :: # x"},
 		},
+		// The scanner gives the content of a block scalar without text the
+		// position of the comment line below it.
+		"comment line below an empty literal scalar": {
+			input:    "a: |\n# z\nc: b\n",
+			printed:  "a: |\n\n# z\nc: b\n",
+			comments: []string{"MappingValue :: # z"},
+		},
+		"comment line below an empty literal scalar at the end": {
+			input:   "a: |\n# z\n",
+			printed: "a: |\n\n# z\n",
+		},
+		"empty line and comment line below an empty literal scalar": {
+			input:    "a: |\n\n# z\nc: b\n",
+			printed:  "a: |\n\n# z\nc: b\n",
+			comments: []string{"MappingValue :: # z"},
+		},
+		"comment lines below an empty folded scalar": {
+			input:    "a: >-\n# y\n# z\nc: b\n",
+			printed:  "a: >-\n\n# y\n# z\nc: b\n",
+			comments: []string{"MappingValue :: # y\n# z"},
+		},
+		"comment line below an empty literal scalar with a header comment": {
+			input:    "a: | # h\n# z\nc: b\n",
+			printed:  "a: | # h\n\n# z\nc: b\n",
+			comments: []string{"Literal |: # h", "MappingValue :: # z"},
+		},
+		"comment line below an empty literal scalar in a sequence": {
+			input:   "- |\n# z\n- b\n",
+			printed: "- |\n\n# z\n- b\n",
+		},
+		"comment line below an empty literal scalar in a nested mapping": {
+			input:    "m:\n  a: |\n# z\nc: b\n",
+			printed:  "m:\n  a: |\n\n# z\nc: b\n",
+			comments: []string{"MappingValue :: # z"},
+		},
 	}
 
 	readings := map[string]func(src string) (*ast.File, error){

@@ -569,10 +569,6 @@ type Formatter struct {
 	// is a block scalar, and nil otherwise. placeLastLine and
 	// endsWithOpenEmptyLine read it.
 	lastLiteral ast.Node
-	// loneLiteral is the block scalar that is the whole node of the text or
-	// of the innermost alias that the formatter writes, past its anchors
-	// and tags, and nil for any other node. formatLiteral reads it.
-	loneLiteral *ast.LiteralNode
 	// keyPair is the pair of a block mapping that formatMappingValue
 	// writes, for anchoredKeyBeforeContinuedValue to find the value of a key.
 	// It is nil otherwise.
@@ -851,7 +847,6 @@ func (f *Formatter) format(n ast.Node) string {
 		f.pair, f.pairIndent = pair, indent+1
 	}
 	f.block = indent
-	f.loneLiteral, _ = blockScalarOf(n)
 	f.quoted = colonScalar(n)
 	text := f.formatNode(n)
 	if lit, column, ok := indicatorOf(n); ok {
@@ -2505,15 +2500,6 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // indicator ends the text, placeLastLine then indents the last of them or
 // leaves out the indicator.
 //
-// The parser also gives n the comment line that ends a block scalar without
-// content, as in "v: |\n# d". The text of the scalar alone does not hold
-// the key, so the scanner reads that line as content, as in "|\n# d". The
-// text of an alias moves the line right of the key of the alias, as in
-// "k: |\n # d", where it reads as content too. So the formatter leaves out
-// the comment lines below the header of loneLiteral. A scalar with an
-// indentation indicator loses those lines too, because go-yaml refuses a
-// text such as "|2\n# d".
-//
 // An entry, a colon, or a comment can follow the text of an alias on a line
 // of its own. A block scalar that ends a reference document can lack the
 // line break before that line, as in "a: &x |\n  t". So the formatter ends
@@ -2538,11 +2524,6 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 		sort.SliceStable(g.Comments, func(i, j int) bool {
 			return g.Comments[i].Token.Position.Offset < g.Comments[j].Token.Position.Offset
 		})
-	}
-	if g != nil && n == f.loneLiteral {
-		g = commentGroup(slices.DeleteFunc(g.Comments, func(cm *ast.CommentNode) bool {
-			return cm.Token.Position.Line > n.Start.Position.Line
-		}))
 	}
 	header := f.origin(n.Start)
 	var above, comment string
@@ -9543,21 +9524,19 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				for _, cm := range lead {
 					formatted += f.formatComment(cm)
 				}
-				lone, quotedToken := f.loneLiteral, f.quoted
+				quotedToken := f.quoted
 				if scalar != nil {
 					// niceyaml: the tag of the alias goes right before
 					// the scalar of the anchor, in place of the props of
 					// the anchor, as liftsAliasTag describes.
 					f.lifted, f.liftedTag, f.liftedText = scalar.GetToken(), f.tagValue(aliasTag.Start), quoted
-					f.loneLiteral, _ = blockScalarOf(scalar)
 					f.quoted = colonScalar(scalar)
 					formatted += f.formatNode(scalar)
 				} else {
-					f.loneLiteral, _ = blockScalarOf(node)
 					f.quoted = colonScalar(node)
 					formatted += f.formatNode(node)
 				}
-				f.loneLiteral, f.quoted = lone, quotedToken
+				f.quoted = quotedToken
 				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
 					// niceyaml: both readers refuse a block collection on
 					// the line of a colon, as in "c: k: 1". The scanner

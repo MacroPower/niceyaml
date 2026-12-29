@@ -729,8 +729,9 @@ func startsBelow(tk, mark *token.Token) bool {
 // lineCommentLine returns the line of a comment that is the line comment
 // of tk. A plain or quoted scalar on several lines takes the comment on
 // its last line, as the parser reads it. Every other token takes the
-// comment on the line where it starts. So does the content of a block
-// scalar, as the parser copy reads it. The position of tk must not be nil.
+// comment on the line where it starts. The content of a block scalar does
+// not take a line comment, and lineCommentLine returns the line of its
+// position. The position of tk must not be nil.
 func lineCommentLine(tk *token.Token) int {
 	switch tk.Type {
 	case token.SingleQuoteType, token.DoubleQuoteType:

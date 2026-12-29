@@ -281,10 +281,15 @@ func createLineCommentTokenGroups(tokens []*Token) []*Token {
 // The copy gives "a b" in "a\n b # c" the comment "# c". Go-yaml compares
 // the comment with the line where each token starts. It reads that comment
 // as one on a line of its own. Every other token takes the comment on the
-// line where it starts. So does the content of a block scalar, which the
-// lexer places on its last line. The end line of a scalar leaves out only
-// the spaces, tabs, and line breaks around its text, as internal/docparse
-// does, because a no-break space can start or end the scalar.
+// line where it starts. The end line of a scalar leaves out only the
+// spaces, tabs, and line breaks around its text, as internal/docparse does,
+// because a no-break space can start or end the scalar.
+//
+// The content of a block scalar never takes a line comment, because a "#"
+// on its lines is text. The function returns 0 for it, which is not the
+// line of any comment. The lexer gives content without text the position of
+// the token after it. In "a: |\n# c\nb: 1", that token is the comment line,
+// which belongs to the key b.
 func lineCommentLine(tokens []*Token, i int) int {
 	tk := tokens[i]
 	switch tk.Type() {
@@ -297,7 +302,7 @@ func lineCommentLine(tokens []*Token, i int) int {
 			j--
 		}
 		if j >= 0 && (tokens[j].Type() == token.LiteralType || tokens[j].Type() == token.FoldedType) {
-			return tk.Line()
+			return 0
 		}
 	default:
 		return tk.Line()

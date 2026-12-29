@@ -37,10 +37,9 @@
  	quoted *token.Token
  }
  
-@@ -759,6 +773,7 @@
+@@ -759,5 +773,6 @@
  	}
  	f.block = indent
- 	f.loneLiteral, _ = blockScalarOf(n)
 +	f.quoted = colonScalar(n)
  	text := f.formatNode(n)
  	if lit, column, ok := indicatorOf(n); ok {
@@ -1391,27 +1390,23 @@
  	}
  	// Go-yaml groups an anchor, and an anchor with a tag, only with a
  	// scalar on their line. So the formatter writes the properties of an
-@@ -8437,19 +8948,21 @@
+@@ -8437,15 +8948,19 @@
  				for _, cm := range lead {
  					formatted += f.formatComment(cm)
  				}
--				lone := f.loneLiteral
-+				lone, quotedToken := f.loneLiteral, f.quoted
++				quotedToken := f.quoted
  				if scalar != nil {
  					// niceyaml: the tag of the alias goes right before
  					// the scalar of the anchor, in place of the props of
  					// the anchor, as liftsAliasTag describes.
  					f.lifted, f.liftedTag, f.liftedText = scalar.GetToken(), f.tagValue(aliasTag.Start), quoted
- 					f.loneLiteral, _ = blockScalarOf(scalar)
 +					f.quoted = colonScalar(scalar)
  					formatted += f.formatNode(scalar)
  				} else {
- 					f.loneLiteral, _ = blockScalarOf(node)
 +					f.quoted = colonScalar(node)
  					formatted += f.formatNode(node)
  				}
--				f.loneLiteral = lone
-+				f.loneLiteral, f.quoted = lone, quotedToken
++				f.quoted = quotedToken
  				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
  					// niceyaml: both readers refuse a block collection on
  					// the line of a colon, as in "c: k: 1". The scanner
