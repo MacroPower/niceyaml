@@ -69,6 +69,8 @@ type Encoder struct {
 	replaced *replacedKeys
 	// The values that the encoder is inside.
 	open *openValues
+	// The anchor that each alias of a marshaler's YAML reads in that YAML.
+	aliases aliasAnchors
 }
 
 // replacedKeys holds the keys that replace the entries of an inline field,
@@ -304,6 +306,7 @@ func NewEncoder(w io.Writer, opts ...EncodeOption) *Encoder {
 		anchorNameToRef:    make(map[string]anchorRef),
 		aliasRefToName:     make(map[anchorRef]string),
 		open:               &openValues{},
+		aliases:            make(aliasAnchors),
 	}
 }
 
@@ -364,6 +367,9 @@ func (e *Encoder) EncodeToNodeContext(ctx context.Context, v interface{}) (ast.N
 	}
 	node, err := e.encodeValue(ctx, reflect.ValueOf(v), 1)
 	if err != nil {
+		return nil, err
+	}
+	if err := e.aliases.check(node); err != nil {
 		return nil, err
 	}
 	return node, nil
@@ -506,6 +512,7 @@ func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
 		for _, anchor := range ast.Filter(ast.AnchorType, node) {
 			delete(e.anchorNameToRef, anchor.(*ast.AnchorNode).Name.String())
 		}
+		e.aliases.record(node)
 	}
 	return node, nil
 }

@@ -19,7 +19,7 @@
  	anchorNameMap              map[string]struct{}
  	anchorCallback             func(*ast.AnchorNode, interface{}) error
  	customMarshalerMap         map[reflect.Type]func(context.Context, interface{}) ([]byte, error)
-@@ -51,6 +52,240 @@
+@@ -51,6 +52,242 @@
  	indentNum      int
  	indentLevel    int
  	indentSequence bool
@@ -40,6 +40,8 @@
 +	replaced *replacedKeys
 +	// The values that the encoder is inside.
 +	open *openValues
++	// The anchor that each alias of a marshaler's YAML reads in that YAML.
++	aliases aliasAnchors
 +}
 +
 +// replacedKeys holds the keys that replace the entries of an inline field,
@@ -260,7 +262,7 @@
  }
  
  // NewEncoder returns a new encoder that writes to w.
-@@ -64,9 +299,11 @@
+@@ -64,9 +301,12 @@
  		column:             1,
  		offset:             0,
  		indentNum:          DefaultIndentSpaces,
@@ -271,10 +273,21 @@
 +		anchorNameToRef:    make(map[string]anchorRef),
 +		aliasRefToName:     make(map[anchorRef]string),
 +		open:               &openValues{},
++		aliases:            make(aliasAnchors),
  	}
  }
  
-@@ -257,8 +494,20 @@
+@@ -129,6 +369,9 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if err := e.aliases.check(node); err != nil {
++		return nil, err
++	}
+ 	return node, nil
+ }
+ 
+@@ -257,8 +500,21 @@
  	return nil
  }
  
@@ -291,12 +304,13 @@
 +		for _, anchor := range ast.Filter(ast.AnchorType, node) {
 +			delete(e.anchorNameToRef, anchor.(*ast.AnchorNode).Name.String())
 +		}
++		e.aliases.record(node)
 +	}
 +	return node, nil
  }
  
  func (e *Encoder) isInvalidValue(v reflect.Value) bool {
-@@ -437,7 +686,21 @@
+@@ -437,7 +693,21 @@
  		// of that type.
  		return e.encodeValue(ctx, v.Elem(), column)
  	}
@@ -319,7 +333,7 @@
  		node, err := e.encodeByMarshaler(ctx, v, column)
  		if err != nil {
  			return nil, err
-@@ -457,6 +720,18 @@
+@@ -457,6 +727,18 @@
  		if value := e.encodePtrAnchor(v, column); value != nil {
  			return value, nil
  		}
@@ -338,7 +352,7 @@
  		return e.encodeValue(ctx, v.Elem(), column)
  	case reflect.Interface:
  		return e.encodeValue(ctx, v.Elem(), column)
-@@ -477,7 +752,14 @@
+@@ -477,7 +759,14 @@
  	case reflect.Struct:
  		if v.CanInterface() {
  			if mapItem, ok := v.Interface().(MapItem); ok {
@@ -354,7 +368,7 @@
  			}
  			if t, ok := v.Interface().(time.Time); ok {
  				return e.encodeTime(t, column), nil
-@@ -494,18 +776,71 @@
+@@ -494,18 +783,71 @@
  	}
  }
  
@@ -430,7 +444,7 @@
  func (e *Encoder) pos(column int) *token.Position {
  	return &token.Position{
  		Line:        e.line,
-@@ -630,8 +965,17 @@
+@@ -630,8 +972,17 @@
  	return sequence, nil
  }
  
@@ -449,7 +463,7 @@
  	v := reflect.ValueOf(item.Value)
  	value, err := e.encodeValue(ctx, v, column)
  	if err != nil {
-@@ -645,18 +989,33 @@
+@@ -645,18 +996,33 @@
  	}
  	return ast.MappingValue(
  		token.New("", "", e.pos(column)),
@@ -485,7 +499,7 @@
  		node.Values = append(node.Values, encoded)
  	}
  	return node, nil
-@@ -672,18 +1031,102 @@
+@@ -672,18 +1038,102 @@
  	return ok && e.isMapNode(tn.Value)
  }
  
@@ -597,7 +611,7 @@
  		encoded, err := e.encodeValue(ctx, v, column)
  		if err != nil {
  			return nil, err
-@@ -694,7 +1137,8 @@
+@@ -694,7 +1144,8 @@
  		if e.isTagAndMapNode(encoded) {
  			encoded.AddColumn(e.indentNum)
  		}
@@ -607,7 +621,7 @@
  		vRef := e.toPointer(v)
  
  		// during the second encoding, an anchor is assigned if it is found to be used by an alias.
-@@ -706,11 +1150,6 @@
+@@ -706,11 +1157,6 @@
  			encoded = anchorNode
  		}
  
@@ -619,7 +633,7 @@
  		node.Values = append(node.Values, ast.MappingValue(
  			nil,
  			keyNode,
-@@ -853,24 +1292,814 @@
+@@ -853,24 +1299,814 @@
  	return ast.String(token.New(value, value, e.pos(column)))
  }
  
@@ -656,11 +670,11 @@
 +	anchorNode, anchorName, err := e.newAnchor(anchorName, value, fieldValue, column)
 +	if err != nil {
 +		return nil, err
- 	}
++	}
 +	e.takeAnchorName(anchorName, value, fieldValue)
- 	return anchorNode, nil
- }
- 
++	return anchorNode, nil
++}
++
 +// takeAnchorName records that an anchor of the name sits on node, the node of
 +// v. A later use of a pointer v then encodes as an alias of the anchor. It
 +// reports false when node holds an anchor of the same name. An alias after
@@ -830,7 +844,7 @@
 +	anchorNode, anchorName, err := e.newAnchor(anchor.name, node, anchor.value, column)
 +	if err != nil {
 +		return nil, err
-+	}
+ 	}
 +	if holdsAnchor(node, anchorName) {
 +		e.forgetAnchorName(anchorName, e.anchorNameToRef[anchorName])
 +		return anchorNode, nil
@@ -840,9 +854,9 @@
 +		return anchorNode, nil
 +	}
 +	e.setAnchor(newAnchorRef(anchor.value), anchorName)
-+	return anchorNode, nil
-+}
-+
+ 	return anchorNode, nil
+ }
+ 
 +// isOmittedField reports whether the tag of the field sf or an option omits
 +// the field for the value v.
 +func (e *Encoder) isOmittedField(sf *StructField, v reflect.Value) bool {
@@ -1438,7 +1452,7 @@
  func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
  	structType := value.Type()
-@@ -878,8 +2107,21 @@
+@@ -878,8 +2114,21 @@
  	if err != nil {
  		return nil, err
  	}
@@ -1462,7 +1476,7 @@
  	for i := 0; i < value.NumField(); i++ {
  		field := structType.Field(i)
  		if isIgnoredStructField(field) {
-@@ -887,61 +2129,132 @@
+@@ -887,61 +2136,132 @@
  		}
  		fieldValue := value.FieldByName(field.Name)
  		sf := fieldMap[field.Name]
@@ -1604,18 +1618,18 @@
 +			case sf.IsAutoAnchor:
 +				fieldAnchor = &inlineAnchor{name: autoInlineAnchorName, value: fieldValue}
 +				autoAnchor = fieldAnchor
-+			}
-+			if namedAnchor != nil && (autoAnchor != nil || prevAnchor != nil && prevAnchor.name != namedAnchor.name) {
-+				return nil, fmt.Errorf("inline fields put the anchor %q and another anchor on one mapping", namedAnchor.name)
  			}
 -			if isAutoAnchor {
 -				inlineAnchorValue = fieldValue
++			if namedAnchor != nil && (autoAnchor != nil || prevAnchor != nil && prevAnchor.name != namedAnchor.name) {
++				return nil, fmt.Errorf("inline fields put the anchor %q and another anchor on one mapping", namedAnchor.name)
++			}
 +			if anchor, ok := encoded.(*ast.AnchorNode); ok {
 +				return nil, fmt.Errorf("inline value holds the anchor %q on its mapping", anchor.Name.String())
  			}
  			mapNode, ok := encoded.(ast.MapNode)
  			if !ok {
-@@ -955,14 +2268,37 @@
+@@ -955,14 +2275,37 @@
  			for mapIter.Next() {
  				mapKey := mapIter.Key()
  				mapValue := mapIter.Value()
@@ -1655,7 +1669,7 @@
  			}
  			continue
  		case sf.IsAutoAnchor:
-@@ -974,9 +2310,23 @@
+@@ -974,9 +2317,23 @@
  		}
  		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
  	}
@@ -1681,7 +1695,7 @@
  		anchorNode := ast.Anchor(token.New("&", "&", e.pos(column)))
  		anchorNode.Name = ast.String(token.New(anchorName, anchorName, e.pos(column)))
  		anchorNode.Value = node
-@@ -988,56 +2338,60 @@
+@@ -988,56 +2345,60 @@
  				anchorName = snode.Value
  			}
  		}
@@ -1756,7 +1770,7 @@
  }
  
  func (e *Encoder) generateAnchorName(base string) string {
-@@ -1054,19 +2408,19 @@
+@@ -1054,19 +2415,19 @@
  	return ""
  }
  

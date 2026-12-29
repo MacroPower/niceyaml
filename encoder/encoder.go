@@ -981,6 +981,16 @@ func newDocEncoder(c config) *docEncoder {
 // `yaml:",inline,alias"` still reads its own value, because a decode reads the
 // field only from the merge.
 //
+// An entry of a `yaml:",inline"` field can have the key of another field of
+// the struct. Encode then leaves out the entry of the inline field. When the
+// value of the inline field has a marshaler or is an [ast.Node], the entry can
+// hold an anchor. Encode returns an error that names the alias when an alias in
+// another entry of the same YAML or node reads that anchor. An example is the
+// text "c: &x 1\ne: *x" beside a field with the key c. The encode also fails
+// when another anchor x holds an equal value. The error covers only an anchor
+// and an alias in the YAML of one marshaler or in one node. An alias elsewhere
+// of an anchor that Encode leaves out can read another value without an error.
+//
 // A mapping holds one "<<" key, so Encode writes the pointer of one inline
 // field of a struct as a merge of an alias, as in "<<: *x". It writes the
 // pointer of each later inline field in full. When two pointers in full hold

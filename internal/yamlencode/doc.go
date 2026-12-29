@@ -191,6 +191,14 @@
 // make the encoder encode the key of a map entry before the value, in the
 // order of the text.
 //
+// An entry that the encoder leaves out can hold an anchor of a marshaler's
+// YAML. An alias of that anchor in another entry of the YAML then reads another
+// anchor of the name, or none. So the diffs make the encode fail with an error
+// that names the alias. The encode fails also when the other anchor holds an
+// equal value. The encoder does not check an alias whose anchor lies outside the
+// YAML of its marshaler. The alias.go file, which sync.sh does not write, holds
+// the check.
+//
 // The diffs make the encoder refuse a value of a type that the [RefuseValue]
 // option names when the value is not behind a pointer. An omitempty or an
 // omitzero option omits such a value only when it is the zero value. The

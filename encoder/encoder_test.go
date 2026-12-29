@@ -4046,6 +4046,77 @@ func TestMarshal_inlineRepeatedKey(t *testing.T) {
 	require.ErrorContains(t, err, `inline fields put two different entries for the key "w" into one mapping`)
 }
 
+// TestMarshal_inlineReplacedAnchor checks inline fields whose YAML has an
+// anchor in an entry that another field replaces. The encode fails when an
+// alias in another entry of that YAML reads the anchor.
+func TestMarshal_inlineReplacedAnchor(t *testing.T) {
+	t.Parallel()
+
+	type replacing struct {
+		V rawYAML `yaml:",inline"`
+		C int     `yaml:"c"`
+	}
+
+	type anchored struct {
+		A int       `yaml:"a,anchor=x"`
+		B replacing `yaml:"b"`
+	}
+
+	type plain struct {
+		B replacing `yaml:"b"`
+	}
+
+	type config struct {
+		Dev  ast.Node `yaml:"dev"`
+		Port int      `yaml:"port"`
+		Rest ast.Node `yaml:",inline"`
+	}
+
+	decoded, err := yamltest.FirstDocument(t, stringtest.LinesLF(
+		"dev:",
+		"  port: &p 80",
+		"port: &p 90",
+		"probe: *p",
+	)).Decode[config](t.Context())
+	require.NoError(t, err)
+
+	value := replacing{V: "c: &x 1\ne: *x", C: 4}
+
+	tcs := map[string]struct {
+		input any
+		err   string
+		opts  []encoder.Option
+	}{
+		"marshaler after an anchor of the name": {
+			input: anchored{A: 7, B: value},
+			err:   "value does not encode: alias *x reads an anchor in an entry that another field replaces",
+		},
+		"marshaler without another anchor": {
+			input: plain{B: value},
+			err:   "value does not encode: alias *x reads an anchor in an entry that another field replaces",
+		},
+		"marshaler with an anchor of the name in a reference document": {
+			input: plain{B: value},
+			opts:  []encoder.Option{encoder.WithReferences(niceyaml.NewSourceFromString("r: &x 9"))},
+			err:   "value does not encode: alias *x reads an anchor in an entry that another field replaces",
+		},
+		"decoded AST node": {
+			input: decoded,
+			err:   "value does not encode: alias *p reads an anchor in an entry that another field replaces",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := encoder.Marshal(t.Context(), tc.input, tc.opts...)
+			require.ErrorIs(t, err, encoder.ErrEncode)
+			require.EqualError(t, err, tc.err)
+		})
+	}
+}
+
 // TestMarshal_anchorInsideItsName checks anchors that hold an anchor of
 // their own name. An alias after both reads the inner anchor in a decode,
 // and the encoder writes and refuses the alias by the same rule.
