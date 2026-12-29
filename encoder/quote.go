@@ -841,23 +841,16 @@ func (n blockLines) keeps() bool {
 // blockText returns the lines of origin, the text of a literal or folded
 // block, up to the end of its last line with content. Value is the value
 // of the block. A line with content holds a character other than a space,
-// or more spaces than the indentation of the block. BlockText finds that
-// indentation from the first line of origin that holds a character other
-// than a space. Each line before it reads back as one line break of the
-// value. So the line of the value at the same index starts with the
-// content of that line, after the indentation. BlockText reports false for
-// a value that holds only spaces and line breaks.
+// or more spaces than the indentation of the block, as [blockIndent] finds
+// it. BlockText reports false for a value that holds only spaces and line
+// breaks.
 func blockText(origin, value string) (string, bool) {
 	lines := strings.Split(origin, "\n")
-	values := strings.Split(value, "\n")
 
-	first := slices.IndexFunc(lines, func(l string) bool { return strings.Trim(l, " \r") != "" })
-	if strings.Trim(value, " \n") == "" || first < 0 || first >= len(values) {
+	first, indent, ok := blockIndent(lines, value)
+	if !ok {
 		return "", false
 	}
-
-	spaces := func(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
-	indent := spaces(lines[first]) - spaces(values[first])
 
 	last := len(lines) - 1
 	for last > first {
@@ -870,6 +863,27 @@ func blockText(origin, value string) (string, bool) {
 	}
 
 	return strings.Join(lines[:last+1], "\n"), true
+}
+
+// blockIndent returns the index of the line that shows the indentation of a
+// literal or folded block, and that indentation as a count of spaces. Lines
+// holds the lines of the text of the block, and value is the value of the
+// block. The index is that of the first line that holds a character other
+// than a space. Each line before it reads back as one line break of the
+// value. So the line of the value at the same index starts with the content
+// of that line, after the indentation. BlockIndent reports false for a
+// value that holds only spaces and line breaks.
+func blockIndent(lines []string, value string) (int, int, bool) {
+	values := strings.Split(value, "\n")
+
+	first := slices.IndexFunc(lines, func(l string) bool { return strings.Trim(l, " \r") != "" })
+	if strings.Trim(value, " \n") == "" || first < 0 || first >= len(values) {
+		return 0, 0, false
+	}
+
+	spaces := func(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
+
+	return first, spaces(lines[first]) - spaces(values[first]), true
 }
 
 // flowBelowProperties sets flow style on node, the node of an explicit key
@@ -944,6 +958,75 @@ func (n keyLine) String() string {
 	}
 
 	return s
+}
+
+// propsEntry is an entry of a block sequence that holds a block collection
+// under a tag or an anchor. It prints with spaces before the tag or the
+// anchor, as many as before the leftmost entry or line of the collection.
+// It keeps the token, the value, and the comment of the entry.
+//
+// The go-yaml printer counts the spaces at the start of an entry and
+// removes that many columns from each line of the entry. It then indents
+// the lines after the first to two columns right of the "-". A tag or an
+// anchor prints without spaces before it, but the lines of the collection
+// below it start with the spaces of their columns. Without the spaces of a
+// propsEntry, the printer adds its indentation to those columns, so the
+// collection moves right with each encode.
+//
+// The printer removes the columns without a check of what they hold. A
+// program can add an entry to the collection that sits left of the first
+// one. So a propsEntry measures every line of the collection, and the
+// printer removes only spaces.
+//
+// The printer writes an [*ast.MappingValueNode] that stands without a
+// mapping on the line of the tag or the anchor, as in "!t a:". The lines
+// below then hold only the value of that entry. So a propsEntry also counts
+// the column of the first entry. Without that column, the printer moves the
+// value to the column of its key.
+//
+// The value of such an entry can also hold a line at or left of the column
+// of the key, as when a program takes the value from another document. The
+// propsEntry then prints one space fewer than that line has. The line lands
+// one column right of the mapping, so it does not become a sibling of the
+// key. A line at the first column does not have a space to spare, so the
+// printer writes it at the column of the key. A sequence there still reads
+// back as the value of the key, but a mapping becomes a sibling of the key.
+// For a block scalar with an indentation indicator, as in "|2", the
+// propsEntry prints as many spaces as the column that the indicator counts
+// from, as [headerColumn] returns it.
+type propsEntry struct {
+	ast.Node
+
+	// Holds the number of spaces before the first entry of the collection.
+	// When bare is true and the value of the entry is a block scalar with an
+	// indentation indicator, it holds the column that the indicator counts
+	// from.
+	column int
+	// Reports whether the collection is a mapping entry without a mapping.
+	bare bool
+}
+
+// String implements [ast.Node].
+func (n propsEntry) String() string {
+	text := n.Node.String()
+	_, lines, _ := strings.Cut(text, "\n")
+	indent := n.column
+
+	for line := range strings.SplitSeq(lines, "\n") {
+		content := strings.TrimLeft(line, " ")
+		if content == "" {
+			continue
+		}
+
+		spaces := len(line) - len(content)
+		if n.bare {
+			spaces--
+		}
+
+		indent = min(indent, spaces)
+	}
+
+	return strings.Repeat(" ", max(indent, 0)) + text
 }
 
 // unlinkedKey is a mapping key whose token does not link to the token
@@ -1027,7 +1110,10 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // collection cannot hold. Each written null under a "!!str" or "!!binary"
 // tag prints as the string of its text, as [astnode.WrittenNullValue]
 // returns it. A decode reads "!!str ~" as "~", and the printer writes the
-// null as "null".
+// null as "null". Each entry of a block sequence that holds a block
+// collection under a tag or an anchor prints as a [propsEntry]. A
+// collection on the lines below the tag or the anchor then sits two columns
+// right of the "-" of the entry.
 //
 // Outside a flow collection, a key above a block collection can hold a
 // comment from [WithYAMLComments]. The printer writes that comment after
@@ -1052,9 +1138,10 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // line break of a string in double quotes as an escape. So a key after
 // such a string keeps its blank line.
 //
-// The copy shares every node that does not lead to such an alias, such a
-// key, such a comment, a block, such a string, or such a null with node.
-// The printable function does not change node.
+// The copy holds a copy of each node that leads to such an alias, such a
+// key, such a comment, a block, such a string, such a null, or such an
+// entry. It shares every other node with node. The printable function does
+// not change node.
 func printable(node ast.Node) ast.Node {
 	keep := false
 	p, _ := printableNode(node, &keep, false, false)
@@ -1308,7 +1395,21 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 			}
 		}
 
-		if value, ok := printableNode(v, keep, false, flow || n.IsFlowStyle); ok {
+		value, ok := printableNode(v, keep, false, flow || n.IsFlowStyle)
+		if inner := propsValue(value); !flow && !n.IsFlowStyle && inner != value && blockCollection(inner) {
+			column := blockColumn(inner)
+
+			mv, bare := inner.(*ast.MappingValueNode)
+			if bare {
+				if parent, found := headerColumn(mv.Value); found {
+					column = parent
+				}
+			}
+
+			value, ok = propsEntry{Node: value, column: column, bare: bare}, true
+		}
+
+		if ok {
 			change()
 
 			c.Values[i] = value
@@ -1547,6 +1648,33 @@ func blockColumn(node ast.Node) int {
 	}
 
 	return 0
+}
+
+// headerColumn returns the column that the indentation indicator of node
+// counts from, as a count of the spaces before that column. Node is a
+// [blockLines], or tags and anchors on one. The indicator is the digit in
+// a header such as "|2-", and the indentation of the block is that column
+// plus the digit. HeaderColumn reports false for a node without an
+// indicator and for a block that does not show its indentation.
+func headerColumn(node ast.Node) (int, bool) {
+	block, ok := propsValue(node).(blockLines)
+	if !ok {
+		return 0, false
+	}
+
+	digit := strings.IndexAny(block.Start.Value, "123456789")
+	if digit < 0 {
+		return 0, false
+	}
+
+	lines := strings.Split(block.Value.GetToken().Origin, "\n")
+
+	_, indent, ok := blockIndent(lines, block.Value.Value)
+	if !ok {
+		return 0, false
+	}
+
+	return indent - int(block.Start.Value[digit]-'0'), true
 }
 
 // printableKey returns a copy of key that the go-yaml printer writes as

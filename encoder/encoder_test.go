@@ -2,6 +2,7 @@ package encoder_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml"
 	"go.jacobcolvin.com/niceyaml/encoder"
+	"go.jacobcolvin.com/niceyaml/internal/astnode"
 	"go.jacobcolvin.com/niceyaml/internal/yamlencode"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
@@ -3790,11 +3792,11 @@ func TestMarshal_anchoredPointer(t *testing.T) {
 		"  w: 5",
 		"e:",
 		"- &anchor",
-		"    w: 4",
+		"  w: 4",
 		"- &anchor",
-		"    b:",
-		"      w: 1",
-		"    w: 6",
+		"  b:",
+		"    w: 1",
+		"  w: 6",
 		"f: &anchor",
 		"  a: 1",
 		"g: *anchor",
@@ -4213,24 +4215,24 @@ func TestMarshal_inlineNamedAnchor(t *testing.T) {
 		"  a: b",
 		"p:",
 		"- &x",
-		"    a: 1",
-		"    s: 2",
+		"  a: 1",
+		"  s: 2",
 		"b:",
 		"  a: 1",
 		"f:",
 		"- &x",
-		"    w: 1",
+		"  w: 1",
 		"- &x",
-		"    b:",
-		"      w: 1",
-		"    w: 2",
+		"  b:",
+		"    w: 1",
+		"  w: 2",
 		"g:",
 		"- &x",
-		"    w: 3",
+		"  w: 3",
 		"- &x",
-		"    w: 4",
-		"    b:",
-		"      w: 2",
+		"  w: 4",
+		"  b:",
+		"    w: 2",
 		"h: &x",
 		"  w: 1",
 		"  child: &x",
@@ -4369,6 +4371,292 @@ func TestMarshal_anchorOnFreshPointer(t *testing.T) {
 	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[[]freshPointerFields](t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, want, decoded)
+}
+
+// TestMarshal_propertiesInSequenceAST checks that a block collection under
+// a tag or an anchor in a sequence entry of an [ast.Node] field keeps its
+// column through each decode and encode.
+func TestMarshal_propertiesInSequenceAST(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		Dev ast.Node `yaml:"dev"`
+	}
+
+	tcs := map[string]struct {
+		input string
+		// Holds the text of each round. An empty want stands for input.
+		want string
+		opts []encoder.Option
+	}{
+		"tagged mapping": {
+			input: "dev:\n- !t\n  a: 1\n",
+		},
+		"anchored collections in an indented sequence": {
+			input: "dev:\n  - &x\n    a: 1\n  - &y\n    - 1\n",
+			opts:  []encoder.Option{encoder.Pretty()},
+		},
+		"tagged mapping in a tagged sequence": {
+			input: "dev:\n- !If\n  - C\n  - !t\n    a: 1\n  - !Ref x\n",
+		},
+		"tag and anchor": {
+			input: "dev:\n- !t &x\n  a: 1\n- &y !t\n  - 1\n",
+		},
+		"blank lines": {
+			input: "dev:\n- !t\n\n  a: 1\n\n  b: 2\n",
+		},
+		"block scalar": {
+			input: "dev:\n- !t\n  a: |\n    x\n      y\n  b: 1\n",
+		},
+		"collection one column right of the dash": {
+			input: "dev:\n- !t\n a:\n  b: 1\n",
+			want:  "dev:\n- !t\n  a:\n   b: 1\n",
+		},
+		"collection six columns right of the dash": {
+			input: "dev:\n- !t\n      a:\n        b: 1\n",
+			want:  "dev:\n- !t\n  a:\n    b: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want := cmp.Or(tc.want, tc.input)
+			text := tc.input
+
+			for range 3 {
+				v, err := yamltest.FirstDocument(t, text).Decode[fields](t.Context())
+				require.NoError(t, err)
+
+				got, err := encoder.Marshal(t.Context(), v, tc.opts...)
+				require.NoError(t, err)
+
+				text = string(got)
+				assert.Equal(t, want, text)
+			}
+		})
+	}
+}
+
+// TestMarshal_propertiesInSequence checks where a block collection under a
+// tag or an anchor sits when a marshaler returns it for a slice entry.
+func TestMarshal_propertiesInSequence(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input any
+		want  string
+	}{
+		"collection at the column of the dash": {
+			input: []rawYAML{"!t\nw:\n  k: 1\nb: 2\n"},
+			want:  "- !t\n  w:\n    k: 1\n  b: 2\n",
+		},
+		"collection right of the dash": {
+			input: []rawYAML{"&x\n    w:\n      k: 1\n    b: 2\n"},
+			want:  "- &x\n  w:\n    k: 1\n  b: 2\n",
+		},
+		"sequence in nested mappings": {
+			input: map[string]any{"k": map[string]any{"l": []rawYAML{"!t\nw:\n  k: 1\nb: 2\n"}}},
+			want:  "k:\n  l:\n  - !t\n    w:\n      k: 1\n    b: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tc.want, mustEncode(t, tc.input))
+		})
+	}
+}
+
+// TestMarshal_propertiesInSequenceBareEntry checks that an encode keeps the
+// value of a mapping entry under its key when the entry stands without a
+// mapping under a tag or an anchor in a sequence. The printer writes such an
+// entry on the line of the tag or the anchor.
+func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		// Holds a sequence whose entry is a mapping with one entry under a
+		// tag or an anchor.
+		input string
+		want  string
+	}{
+		"tag": {
+			input: "- !t\n  a:\n    b: 1\n",
+			want:  "- !t a:\n    b: 1\n",
+		},
+		"anchor": {
+			input: "- &x\n  a:\n    b: 1\n    c: 2\n",
+			want:  "- &x a:\n    b: 1\n    c: 2\n",
+		},
+		"tag and anchor": {
+			input: "- !t &x\n  a:\n    b: 1\n",
+			want:  "- !t &x a:\n    b: 1\n",
+		},
+		"right of the dash": {
+			input: "- !t\n      a:\n        b: 1\n",
+			want:  "- !t a:\n    b: 1\n",
+		},
+		"block scalar": {
+			input: "- !t\n  a: |\n    x\n    y\n",
+			want:  "- !t a: |\n    x\n    y\n",
+		},
+		"block scalar with an indentation indicator": {
+			input: "- !t\n  a: |2\n      x\n    y\n",
+			want:  "- !t a: \"  x\\ny\\n\"\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			seq, ok := goYAMLBody(t, tc.input).(*ast.SequenceNode)
+			require.True(t, ok)
+
+			seq.Values[0] = bareEntry(t, seq.Values[0])
+
+			assert.Equal(t, tc.want, mustEncode(t, seq))
+		})
+	}
+
+	t.Run("entry from a map item", func(t *testing.T) {
+		t.Parallel()
+
+		seq, ok := goYAMLBody(t, "- !t\n  a: 1\n").(*ast.SequenceNode)
+		require.True(t, ok)
+
+		tag, ok := seq.Values[0].(*ast.TagNode)
+		require.True(t, ok)
+
+		item, err := yaml.ValueToNode(yaml.MapItem{Key: "a", Value: map[string]int{"b": 1}})
+		require.NoError(t, err)
+		require.IsType(t, &ast.MappingValueNode{}, item)
+
+		tag.Value = item
+
+		assert.Equal(t, "- !t a:\n    b: 1\n", mustEncode(t, seq))
+	})
+
+	// The value of the entry comes from another document, so its lines can
+	// sit at or left of the column of the key.
+	grafts := map[string]struct {
+		input string
+		// Holds a mapping whose first value replaces the value in input.
+		value string
+		want  string
+	}{
+		"mapping at the column of the key": {
+			input: "- !t\n  a: 1\n",
+			value: "z:\n  b: 1\n",
+			want:  "- !t a:\n   b: 1\n",
+		},
+		"mapping left of the key": {
+			input: "- !t\n      a: 1\n",
+			value: "z:\n    b: 1\n    c: 2\n",
+			want:  "- !t a:\n   b: 1\n   c: 2\n",
+		},
+		"mapping left of the key under an anchor": {
+			input: "- &x\n    a: 1\n",
+			value: "z:\n b: 1\n",
+			want:  "- &x a:\n   b: 1\n",
+		},
+		"sequence at the first column": {
+			input: "- !t\n  a: 1\n",
+			value: "z:\n- 1\n- 2\n",
+			want:  "- !t a:\n  - 1\n  - 2\n",
+		},
+		"block scalar at the column of the key": {
+			input: "- !t\n  a: 1\n",
+			value: "z: |\n  x\n  y\n",
+			want:  "- !t a: |\n    x\n    y\n",
+		},
+		"block scalar with the indicator 1": {
+			input: "- !t\n  a: 1\n",
+			value: "z: |1\n   x\n  y\n",
+			want:  "- !t a: \"  x\\n y\\n\"\n",
+		},
+		"block scalar with the indicator 2": {
+			input: "- !t\n  a: 1\n",
+			value: "z: |2\n    x\n  y\n",
+			want:  "- !t a: \"  x\\ny\\n\"\n",
+		},
+		"tagged block scalar with an indicator": {
+			input: "- !t\n  a: 1\n",
+			value: "z: !u |2-\n    x\n  y\n",
+			want:  "- !t a: !u \"  x\\ny\"\n",
+		},
+	}
+
+	for name, tc := range grafts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			seq, ok := goYAMLBody(t, tc.input).(*ast.SequenceNode)
+			require.True(t, ok)
+
+			source, ok := goYAMLBody(t, tc.value).(*ast.MappingNode)
+			require.True(t, ok)
+
+			mapping, ok := astnode.Content(seq.Values[0]).(*ast.MappingNode)
+			require.True(t, ok)
+
+			mapping.Values[0].Value = source.Values[0].Value
+			seq.Values[0] = bareEntry(t, seq.Values[0])
+
+			assert.Equal(t, tc.want, mustEncode(t, seq))
+		})
+	}
+}
+
+// bareEntry returns node with the mapping under its tags and anchors
+// replaced by the first entry of that mapping.
+func bareEntry(t *testing.T, node ast.Node) ast.Node {
+	t.Helper()
+
+	switch n := node.(type) {
+	case *ast.TagNode:
+		n.Value = bareEntry(t, n.Value)
+	case *ast.AnchorNode:
+		n.Value = bareEntry(t, n.Value)
+	case *ast.MappingNode:
+		require.NotEmpty(t, n.Values)
+
+		return n.Values[0]
+
+	default:
+		require.Failf(t, "unexpected node", "%T", node)
+	}
+
+	return node
+}
+
+// TestMarshal_propertiesInSequenceLeftEntry checks that an encode does not
+// cut the key of an entry that a program adds left of the other entries of
+// a tagged mapping in a sequence. The printed text does not parse, so the
+// encode refuses it.
+func TestMarshal_propertiesInSequenceLeftEntry(t *testing.T) {
+	t.Parallel()
+
+	seq, ok := goYAMLBody(t, "- !t\n  a: 1\n").(*ast.SequenceNode)
+	require.True(t, ok)
+
+	tag, ok := seq.Values[0].(*ast.TagNode)
+	require.True(t, ok)
+
+	mapping, ok := tag.Value.(*ast.MappingNode)
+	require.True(t, ok)
+
+	added, ok := goYAMLBody(t, "bcd: 2\n").(*ast.MappingNode)
+	require.True(t, ok)
+
+	mapping.Values = append(mapping.Values, added.Values...)
+
+	_, err := encoder.Marshal(t.Context(), seq)
+	require.ErrorIs(t, err, encoder.ErrEncode)
 }
 
 func TestMarshal_aliasKeyAST(t *testing.T) {
