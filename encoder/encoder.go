@@ -1025,6 +1025,20 @@ func newDocEncoder(c config) *docEncoder {
 // writes "{w: 5, <<: *y}" in place of "<<: *x" when the anchor x holds that
 // mapping and the struct at the anchor y has the key w too.
 //
+// A decode sets a field tagged `yaml:",inline,alias"` only from a "<<" key
+// that names one alias, and not from plain keys. Encode writes that key for
+// the pointer in the field only when an earlier anchor holds the pointer.
+// When Encode does not write that key, it writes the entries of the value,
+// such as "w: 1" or a merge of a pointer inside the value. The value then
+// might not read back, and Encode does not return an error for it.
+//
+// To write a value that reads back, hold it in a pointer. Set the same
+// pointer in an earlier field with an anchor name that no other field has,
+// as in `yaml:"base,anchor=base"`. The last anchor of that name before the
+// `yaml:",inline,alias"` field must hold the pointer. When the value has a
+// `yaml:",inline,alias"` field of its own, the pointer in that field needs
+// such an anchor too, in a field before the one that anchors the value.
+//
 // Encode writes an alias that might read another value in these cases, and it
 // does not return an error for any of them:
 //
