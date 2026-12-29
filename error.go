@@ -562,12 +562,17 @@ type move struct {
 	// any document sets them, so a binding reads the base as [AtData]
 	// reads its names.
 	data *dataLocus
+	// The position of the value that base names, as a [position.Position],
+	// when base selects another entry of the document, or nil. A decode
+	// sets it for a value whose key a later entry repeats. Each problem
+	// below that does not carry a location binds at the position.
+	loc any
 	// Translates the names of decoded data below base into a path of the
 	// document, or nil. The self-validation walk of a document sets it, so
 	// it reads the names from the typed value that the check saw.
 	typed *typedNames
 	// The move that applies after this one, or nil. [move.then] chains two
-	// moves where one of them holds data or typed, or seals, because their
+	// moves where [move.chains] reports true for one of them, because their
 	// fields do not join into one move.
 	next *move
 	// The path that the errors below write their `@` paths from. A path
@@ -603,9 +608,10 @@ type move struct {
 	// ErrAmbiguousPath for every error below.
 	ambiguous bool
 	// The errors below read their `@` paths from a value that no path
-	// selects, such as one inside a key that is a collection. The base is
-	// the path of the nearest value above it. Each `@` path below thus gives
-	// way to the base.
+	// selects, such as one inside a key that is a collection or one whose
+	// key a later entry repeats. The base is the path of the nearest value
+	// above it, or the path that the other entry takes. Each `@` path below
+	// thus gives way to the base, and to loc when the move has one.
 	nearest bool
 	// The self-validation walk set base at or below a slice, an array, or
 	// a map that decodes itself. Every error below binds at that value. So
@@ -1613,7 +1619,8 @@ func (m *move) apply(l locus) locus {
 // path to l when l does not have one. A base that replaces stands in place
 // of the path of l, because the base is that path as a layer holds it. An
 // only fallback stands in for the path, so m alone sets ambiguous. The
-// base of a nearest move stands in for an `@` path of l too. The names of
+// base of a nearest move stands in for an `@` path of l too, at the
+// position in loc when l does not carry a position or a range. The names of
 // decoded data that l reads from the value at the base become a path where
 // m translates them. Where m seals, the names that m does not translate
 // become the path that l shows for them. Where the base of m names decoded
@@ -1640,7 +1647,12 @@ func (m *move) applyOwn(l locus) locus {
 	}
 
 	if m.nearest {
-		l = locus{loc: l.loc, path: paths.Current(), hasPath: true, ambiguous: m.ambiguous}
+		loc := l.loc
+		if loc == nil {
+			loc = m.loc
+		}
+
+		l = locus{loc: loc, path: paths.Current(), hasPath: true, ambiguous: m.ambiguous}
 	}
 
 	l = m.typed.translate(l)
@@ -1670,10 +1682,18 @@ func (m *move) applyOwn(l locus) locus {
 
 // at returns the location that an [Error] that moves paths as m does gives
 // each problem below it that does not carry a location of its own. That
-// location is the base of m, with the fallback, the names of decoded data,
-// and the ambiguous mark of m, moved by each move that m chains.
+// location is the base of m, with the position, the fallback, the names of
+// decoded data, and the ambiguous mark of m, moved by each move that m
+// chains.
 func (m *move) at() locus {
-	l := locus{path: m.base, hasPath: true, ambiguous: m.ambiguous, fallback: m.fallback, data: m.data}
+	l := locus{
+		loc:       m.loc,
+		path:      m.base,
+		hasPath:   true,
+		ambiguous: m.ambiguous,
+		fallback:  m.fallback,
+		data:      m.data,
+	}
 	if m.next != nil {
 		l = m.next.apply(l)
 	}
@@ -1682,9 +1702,10 @@ func (m *move) at() locus {
 }
 
 // chains reports whether m holds a field that [move.then] cannot join into
-// one move. Such fields are data, typed, nearest, seals, and next.
+// one move. Such fields are data, loc, typed, nearest, seals, and next.
 func (m *move) chains() bool {
-	return m != nil && (m.data != nil || m.typed != nil || m.nearest || m.seals || m.next != nil)
+	return m != nil &&
+		(m.data != nil || m.loc != nil || m.typed != nil || m.nearest || m.seals || m.next != nil)
 }
 
 // then returns the move of a child below m and then inner, with the bases,

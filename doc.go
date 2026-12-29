@@ -1167,6 +1167,18 @@
 //
 //	config.yaml:7:14: $.servers[1].timeout: time: invalid duration "soon"
 //
+// Another entry can take that path in a decode into a map, which also reads
+// each entry that another one replaces. The error then binds at the entry
+// that the decoder read, as a rejection does. In a decode into
+// map[string]time.Duration, `{<<: {read: soon}, read: 1s}` thus gives
+// `$.<<.read`. No path selects the earlier of two entries of one key. The
+// error keeps the path of the key there, at the position of its own entry.
+// An `@` path that the unmarshaler wrote gives way to that place, unless the
+// error also holds an error of the callback that binds at a place of its
+// own. The `@` path then binds in the later entry. Inside a value that a
+// [CustomUnmarshaler] function decodes, the error binds at the later entry
+// instead.
+//
 // An unmarshaler can return the error of its callback for its own value or
 // for a value inside it, unchanged or wrapped in text of its own. When the
 // error of an inner value carries a location, such as an `@` path, the
@@ -2010,7 +2022,8 @@
 // `$.w.timeout`. An `@` path in the error reads from that value. A `<<`
 // merge key that reads a reference document stands for each field whose
 // entry it brings in. The error binds as an error at the path of the field
-// binds.
+// binds. When another entry takes the path of the read, the error binds at
+// the alias that led the decoder to the value, as a rejection does.
 //
 // A reference document brings its anchors and its own reference documents.
 // Its Source parses it once, with its [WithAllowDuplicateKeys],

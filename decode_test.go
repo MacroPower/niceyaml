@@ -37423,6 +37423,22 @@ func (r *rebasing) UnmarshalYAML(unmarshal func(any) error) error {
 // niceyaml.CustomUnmarshaler decodes it.
 type optionDecoded struct{}
 
+// optionDecodedAs has no method of its own. A function from
+// niceyaml.CustomUnmarshaler decodes it as a T.
+type optionDecodedAs[T any] struct {
+	V T
+}
+
+// decodeOptionDecodedAs returns the option that decodes each
+// [optionDecodedAs] of T with a function from niceyaml.CustomUnmarshaler.
+func decodeOptionDecodedAs[T any]() niceyaml.DecodeOption {
+	return niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+		func(_ context.Context, v *optionDecodedAs[T], decode func(any) error) error {
+			return decode(&v.V)
+		},
+	))
+}
+
 // cancelKey is the context key of the function canceling calls.
 type cancelKey struct{}
 
@@ -40220,6 +40236,531 @@ func TestDocument_Decode_Rejection_ReadPath(t *testing.T) {
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 		})
 	}
+}
+
+// inlineAliasOf reads the anchor of a `<<` merge key into a T, beside a
+// field of its own.
+type inlineAliasOf[T any] struct {
+	A *T  `yaml:"<<,inline,alias"`
+	B int `yaml:"b"`
+}
+
+func TestDocument_Decode_UnmarshalerError_TakenPath(t *testing.T) {
+	t.Parallel()
+
+	// A decode into a map reads each entry, also one that a later entry of
+	// the key or an entry beside a `<<` merge key replaces. The error of an
+	// unmarshaler binds at the entry that it read, and not at the entry that
+	// takes the path. A map stops at a merge key with such an error, so the
+	// error of the other entry does not show beside it.
+	type (
+		durations = map[string]time.Duration
+		reports   = map[string]reporting
+		nested    = map[string]prefixedCallback[map[string]prefixedCallback[reports]]
+		rebased   = map[string]wrappedCallback[map[string]prefixedCallback[reports]]
+		byKey     = map[[1]int]time.Duration
+		prefixed  = prefixedCallback[struct {
+			Timeouts durations `yaml:"timeouts"`
+		}]
+	)
+
+	type timeouts struct {
+		Timeouts durations `yaml:"timeouts"`
+	}
+
+	// An entry of keyed lies below a collection key.
+	type keyed struct {
+		M map[[1]int]reporting `yaml:",inline"`
+	}
+
+	// The decoder rejects each value of a struct that embeds a pointer to
+	// inner inline, with an error that does not have a token.
+	type inner struct {
+		Q int `yaml:"q"`
+	}
+
+	const (
+		invalid = `time: invalid duration `
+		unknown = `time: unknown unit "sec" in duration `
+	)
+
+	bad := errors.New("bad")
+	at := func(msg string, path paths.Path) error {
+		return niceyaml.NewError(msg, niceyaml.AtPath(path))
+	}
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		// The error that each reporting returns.
+		report error
+		// The function that each wrappedCallback applies, if any.
+		wrap       func(error) error
+		references []string
+		input      string
+		want       string
+		// The path of the node that decodes, for a case that decodes below
+		// the root.
+		scope      paths.Path
+		duplicates bool
+	}{
+		"merged anchor": {
+			decode: decodeAs[timeouts](),
+			input:  stringtest.LinesLF("defaults: &d {read: 5sec}", "timeouts:", "  <<: *d", "  read: 10s"),
+			want:   `1:21: $.defaults.read: ` + unknown + `"5sec"`,
+		},
+		"merged anchor that an alias overrides": {
+			decode: decodeAs[timeouts](),
+			input: stringtest.LinesLF(
+				"fast: &f 1s", "defaults: &d {read: 5sec}", "timeouts:", "  <<: *d", "  read: *f",
+			),
+			want: `2:21: $.defaults.read: ` + unknown + `"5sec"`,
+		},
+		"merged mapping": {
+			decode: decodeAs[durations](),
+			input:  stringtest.LinesLF("<<: {i: foo}", "i: 1s"),
+			want:   `1:9: $.<<.i: ` + invalid + `"foo"`,
+		},
+		"merged mapping that a reference alias overrides": {
+			decode:     decodeAs[durations](),
+			references: []string{"f: &f 1s"},
+			input:      stringtest.LinesLF("<<: {i: foo}", "i: *f"),
+			want:       `1:9: $.<<.i: ` + invalid + `"foo"`,
+		},
+		"later source of a merge": {
+			decode: decodeAs[durations](),
+			input:  "<<: [{i: 1s}, {i: foo}]\n",
+			want:   `1:19: $.<<[1].i: ` + invalid + `"foo"`,
+		},
+		"merged mapping below the root": {
+			decode: decodeAs[durations](),
+			input:  "k: {<<: {i: foo}, i: 1s}\n",
+			scope:  paths.Doc().Child("k"),
+			want:   `1:13: $.k.<<.i: ` + invalid + `"foo"`,
+		},
+		"merged anchor outside the node that decodes": {
+			decode: decodeAs[durations](),
+			input:  stringtest.LinesLF("d: &d {i: foo}", "k: {<<: *d, i: 1s}"),
+			scope:  paths.Doc().Child("k"),
+			want:   `1:11: $.d.i: ` + invalid + `"foo"`,
+		},
+		"merged key": {
+			decode: decodeAs[map[reporting]int](),
+			report: bad,
+			input:  stringtest.LinesLF("<<: {i: 1}", "i: 2"),
+			want:   "1:6: $.<<.i~: bad",
+		},
+		"repeated key": {
+			decode:     decodeAs[reports](),
+			report:     bad,
+			input:      stringtest.LinesLF("i: {a: 1}", "i: {b: 1}"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:1: $.i: bad", "2:1: $.i: bad"),
+		},
+		"repeated key in block style": {
+			decode:     decodeAs[map[string]reports](),
+			report:     bad,
+			input:      stringtest.LinesLF("k:", "  i:", "    a: 1", "  i:", "    b: 1"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "2:3: $.k.i: bad", "4:3: $.k.i: bad"),
+		},
+		"repeated key of an anchor and its alias": {
+			decode:     decodeAs[reports](),
+			report:     bad,
+			input:      stringtest.LinesLF("i: &q {a: 1}", "i: *q"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:1: $.i: bad", "2:4: $.i: bad"),
+		},
+		"merged alias that the same alias overrides": {
+			decode: decodeAs[reports](),
+			report: bad,
+			input:  stringtest.LinesLF("a: &a {}", "<<: {i: *a}", "i: *a"),
+			want:   stringtest.JoinLF("2 problems", "1:1: $.a: bad", "2:9: $.<<.i: bad"),
+		},
+		"repeated reference alias": {
+			decode:     decodeAs[reports](),
+			report:     bad,
+			references: []string{"x: &x {a: 1}"},
+			input:      stringtest.LinesLF("i: *x", "i: *x"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:4: $.i: bad", "2:4: $.i: bad"),
+		},
+		"merged reference alias": {
+			decode:     decodeAs[reports](),
+			report:     bad,
+			references: []string{"x: &x {i: {a: 1}}", "w: &w {}"},
+			input:      stringtest.LinesLF("<<: *x", "i: *w"),
+			want:       "1:5: $.<<.i: bad",
+		},
+		"repeated mapping of a collection key": {
+			decode:     decodeAs[map[string]byKey](),
+			input:      stringtest.LinesLF("k: {? [1] : a}", "k: {}"),
+			duplicates: true,
+			want:       `1:1: $.k: ` + invalid + `"a"`,
+		},
+		"merged mapping of a collection key": {
+			decode: decodeAs[map[string]byKey](),
+			input:  stringtest.LinesLF("<<: {k: {? [1] : a}}", "k: {}"),
+			want:   `1:6: $.<<.k: ` + invalid + `"a"`,
+		},
+		"merged reference mapping of a collection key": {
+			decode:     decodeAs[map[string]byKey](),
+			references: []string{"x: &x {k: {? [1] : a}}", "w: &w {}"},
+			input:      stringtest.LinesLF("<<: *x", "k: *w"),
+			want:       `1:5: $.<<.k: ` + invalid + `"a"`,
+		},
+		// An `@` path of the unmarshaler selects a node in the entry that takes
+		// the path, so it gives way to the position of the value.
+		"error at a path below a repeated key": {
+			decode:     decodeAs[reports](),
+			report:     at("bad", paths.Current().Child("a")),
+			input:      stringtest.LinesLF("i: {a: 1}", "i: {a: 2}"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:1: $.i: bad", "2:8: $.i.a: bad"),
+		},
+		"error at a path below a merged key": {
+			decode: decodeAs[reports](),
+			report: at("bad", paths.Current().Child("a")),
+			input:  stringtest.LinesLF("<<: {i: {a: 1}}", "i: {a: 2}"),
+			want:   "1:13: $.<<.i.a: bad",
+		},
+		"error at a position below a repeated key": {
+			decode: decodeAs[reports](),
+			report: niceyaml.NewError("bad",
+				niceyaml.AtPath(paths.Current().Child("a")), niceyaml.AtPosition(position.New(0, 7)),
+			),
+			input:      stringtest.LinesLF("i: {a: 1}", "i: {a: 2}"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:8: $.i: bad", "1:8: $.i.a: bad"),
+		},
+		"joined errors at a repeated key": {
+			decode:     decodeAs[reports](),
+			report:     errors.Join(errors.New("p1"), errors.New("p2")),
+			input:      stringtest.LinesLF("i: {a: 1}", "i: {b: 1}"),
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"2 problems", "1:1: $.i: p1", "1:1: $.i: p2", "2:1: $.i: p1", "2:1: $.i: p2",
+			),
+		},
+		"joined errors at paths below a repeated key": {
+			decode: decodeAs[reports](),
+			report: errors.Join(
+				at("p1", paths.Current().Child("a")),
+				at("p2", paths.Current().Child("b")),
+			),
+			input:      stringtest.LinesLF("i: {a: 1}", "i: {a: 2, b: 3}"),
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"2 problems", "1:1: $.i: p1", "1:1: $.i: p2", "2:8: $.i.a: p1", "2:14: $.i.b: p2",
+			),
+		},
+		"error at a path from the root below a repeated key": {
+			decode: decodeAs[struct {
+				O any     `yaml:"o"`
+				K reports `yaml:"k"`
+			}](),
+			report:     at("bad", paths.Doc().Child("o")),
+			input:      stringtest.LinesLF("o: 1", "k: {i: {a: 1}, i: {b: 1}}"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:4: $.o: bad", "1:4: $.o: bad"),
+		},
+		"summary at a repeated key": {
+			decode: decodeAs[reports](),
+			report: niceyaml.NewSummary("two",
+				errors.New("p1"), at("p2", paths.Current().Child("a")),
+			),
+			input:      stringtest.LinesLF("i: {a: 1}", "i: {a: 2}"),
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"2 problems",
+				"two", "1:1: $.i: p1", "1:1: $.i: p2",
+				"two", "2:1: $.i: p1", "2:8: $.i.a: p2",
+			),
+		},
+		"element of a repeated sequence": {
+			decode:     decodeAs[map[string][]reporting](),
+			report:     bad,
+			input:      stringtest.LinesLF("k: [{a: 1}]", "k: [{a: 2}]"),
+			duplicates: true,
+			want:       stringtest.JoinLF("2 problems", "1:5: $.k[0]: bad", "2:5: $.k[0]: bad"),
+		},
+		"repeated value of a function": {
+			decode:     decodeAs[map[string]optionDecodedAs[durations]](decodeOptionDecodedAs[durations]()),
+			input:      stringtest.LinesLF("p: {i: foo}", "p: {i: 1s}"),
+			duplicates: true,
+			want:       `1:1: $.p: ` + invalid + `"foo"`,
+		},
+		"several errors of a callback": {
+			decode: decodeAs[struct {
+				Server prefixed `yaml:"server"`
+			}](),
+			input: stringtest.LinesLF(
+				"server:",
+				"  timeouts:",
+				"    <<: {read: 5sec, write: 6sec}",
+				"    read: 10s",
+				"    write: 9s",
+			),
+			want: stringtest.JoinLF(
+				`1:1: $.server: prefixed:`,
+				`3:16: $.server.timeouts.<<.read: `+unknown+`"5sec"`,
+				`3:29: $.server.timeouts.<<.write: `+unknown+`"6sec"`,
+			),
+		},
+		"several errors of a callback in an anchor outside its value": {
+			decode: decodeAs[struct {
+				Defaults any      `yaml:"defaults"`
+				Server   prefixed `yaml:"server"`
+			}](),
+			input: stringtest.LinesLF(
+				"defaults: &d {read: 5sec, write: 6sec}",
+				"server:",
+				"  timeouts: {<<: *d, read: 10s, write: 9s}",
+			),
+			want: stringtest.JoinLF(
+				`2:1: $.server: prefixed:`,
+				`1:21: $.defaults.read: `+unknown+`"5sec"`,
+				`1:34: $.defaults.write: `+unknown+`"6sec"`,
+			),
+		},
+		"several errors of a callback at a repeated key": {
+			decode:     decodeAs[map[string]prefixedCallback[reports]](),
+			report:     bad,
+			input:      "s: {i: {a: 1}, i: {}}\n",
+			duplicates: true,
+			want:       stringtest.JoinLF("1:1: $.s: prefixed:", "1:5: $.s.i: bad", "1:16: $.s.i: bad"),
+		},
+		"several errors of a callback in a repeated value": {
+			decode:     decodeAs[map[string]prefixedCallback[reports]](),
+			report:     bad,
+			input:      stringtest.LinesLF("s: {i: {}, j: {}}", "s: {}"),
+			duplicates: true,
+			want:       stringtest.JoinLF("1:1: $.s: prefixed:", "1:5: $.s.i: bad", "1:12: $.s.j: bad"),
+		},
+		"several errors of a callback in a merged value": {
+			decode: decodeAs[map[string]prefixedCallback[reports]](),
+			report: bad,
+			input:  stringtest.LinesLF("<<: {s: {i: {}, j: {}}}", "s: {}"),
+			want: stringtest.JoinLF(
+				"1:6: $.<<.s: prefixed:", "1:10: $.<<.s.i: bad", "1:17: $.<<.s.j: bad",
+			),
+		},
+		"rejections of a callback in a merged value": {
+			decode: decodeAs[map[string]prefixedCallback[map[string]int]](),
+			input:  stringtest.LinesLF("<<: {s: {i: a, j: b}}", "s: {}"),
+			want: stringtest.JoinLF(
+				"1:6: $.<<.s: prefixed:",
+				"1:13: $.<<.s.i: expected integer, got string",
+				"1:19: $.<<.s.j: expected integer, got string",
+			),
+		},
+		"error of a nested callback at a path in a repeated value": {
+			decode:     decodeAs[map[string]prefixedCallback[reports]](),
+			report:     at("bad", paths.Current().Child("a")),
+			input:      stringtest.LinesLF("s: {i: {a: 1}}", "s: {}"),
+			duplicates: true,
+			want:       "1:5: $.s.i: prefixed: bad",
+		},
+		"several errors of a nested callback in a repeated value": {
+			decode:     decodeAs[nested](),
+			report:     bad,
+			input:      "s: {t: {i: {}, j: {}}, t: {}, u: {i: {}, j: {}}}\n",
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"1:1: $.s: prefixed:",
+				"1:5: $.s.t: prefixed:",
+				"1:9: $.s.t.i: bad",
+				"1:16: $.s.t.j: bad",
+				"1:31: $.s.u: prefixed:",
+				"1:35: $.s.u.i: bad",
+				"1:42: $.s.u.j: bad",
+			),
+		},
+		"errors of a callback without a token at a repeated key": {
+			decode: decodeAs[map[string]prefixedCallback[map[string]struct {
+				*inner `yaml:",inline"`
+			}]](),
+			input:      "s: {i: {q: 1}, i: {q: 2}}\n",
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"1:1: $.s: prefixed:",
+				"1:5: $.s.i: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+				"1:16: $.s.i: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+			),
+		},
+		"own error of nested unmarshalers in repeated values": {
+			decode:     decodeAs[map[string]wrappedCallback[map[string]wrappedCallback[reports]]](),
+			report:     bad,
+			wrap:       func(err error) error { return errors.Join(errors.New("own"), err) },
+			input:      stringtest.LinesLF("s: {t: {i: {}, j: {}}, t: {}}", "s: {}"),
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"1:1: $.s: own", "1:5: $.s.t: own", "1:9: $.s.t.i: bad", "1:16: $.s.t.j: bad",
+			),
+		},
+		"several errors of a callback below a rebase": {
+			decode: decodeAs[rebased](),
+			report: bad,
+			wrap: func(err error) error {
+				return niceyaml.Rebase(err, paths.Current().Child("s"))
+			},
+			input: "k: {<<: {s: {i: {}, j: {}}}, s: {}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.k: prefixed:", "1:14: $.k.<<.s.i: bad", "1:21: $.k.<<.s.j: bad",
+			),
+		},
+		// A position in the text of the value counts the lines of that text, so
+		// each error binds at the entry that takes the path.
+		"repeated key in the value of a function": {
+			decode:     decodeAs[map[string]optionDecodedAs[reports]](decodeOptionDecodedAs[reports]()),
+			report:     errors.Join(bad, at("bad", paths.Current().Child("a"))),
+			input:      "\n\np: {i: {a: 1}, i: {a: 2}}\n",
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"2 problems",
+				"3:16: $.p.i: bad", "3:16: $.p.i: bad",
+				"3:23: $.p.i.a: bad", "3:23: $.p.i.a: bad",
+			),
+		},
+		"several errors of a nested callback in merges in the value of a function": {
+			decode: decodeAs[map[string]optionDecodedAs[nested]](decodeOptionDecodedAs[nested]()),
+			report: bad,
+			input:  "p: {s: {<<: {t: {<<: {i: {}, j: {}}, i: {}, j: {}}}, t: {}}}\n",
+			want: stringtest.JoinLF(
+				"1:5: $.p.s: prefixed: prefixed:",
+				"1:23: $.p.s.<<.t.<<.i: bad",
+				"1:30: $.p.s.<<.t.<<.j: bad",
+			),
+		},
+		// The rebase names the entry that takes the path, and a `$` path from
+		// the text of the value does not lead back into the document.
+		"several errors of a callback below a rebase in the value of a function": {
+			decode: decodeAs[map[string]optionDecodedAs[rebased]](decodeOptionDecodedAs[rebased]()),
+			report: bad,
+			wrap: func(err error) error {
+				return niceyaml.Rebase(err, paths.Current().Child("s"))
+			},
+			input: "p: {k: {<<: {s: {i: {}, j: {}}}, s: {}}}\n",
+			want: stringtest.JoinLF(
+				"1:5: $.p.k: prefixed:", "1:34: $.p.k.s.i: bad", "1:34: $.p.k.s.j: bad",
+			),
+		},
+		"value of a function": {
+			decode: decodeAs[map[string]optionDecodedAs[durations]](decodeOptionDecodedAs[durations]()),
+			input:  "p: {<<: {i: foo}, i: 1s}\n",
+			want:   `1:13: $.p.<<.i: ` + invalid + `"foo"`,
+		},
+		"inline alias field": {
+			decode: decodeAs[inlineAliasOf[reporting]](),
+			report: bad,
+			input:  stringtest.LinesLF("a: &a {x: 1}", "<<: *a", "b: 2"),
+			want:   "1:1: $: bad",
+		},
+		"inline alias field of a merged value": {
+			decode: decodeAs[map[string]inlineAliasOf[reporting]](),
+			report: bad,
+			input:  stringtest.LinesLF("a: &a {b: 1}", "<<: {k: {<<: *a, b: 1}}", "k: {b: 2}"),
+			want:   "2:6: $.<<.k: bad",
+		},
+		"collection key of an inline alias field of a merged value": {
+			decode:     decodeAs[map[string]inlineAliasOf[keyed]](),
+			report:     bad,
+			references: []string{"a: &a {? [1] : 1}"},
+			input:      stringtest.LinesLF("<<: {k: {<<: *a, b: 1}}", "k: {b: 2}"),
+			want:       "1:6: $.<<.k: bad",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input,
+				niceyaml.WithAllowDuplicateKeys(tc.duplicates),
+				yamltest.References(stringtest.LinesLF(tc.references...)),
+			)
+
+			ctx := context.WithValue(t.Context(), reportKey{}, tc.report)
+			if tc.wrap != nil {
+				ctx = context.WithValue(ctx, wrapKey{}, tc.wrap)
+			}
+
+			err := tc.decode(ctx, yamltest.AtOrSelf(t, doc, tc.scope))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+
+	t.Run("detail at a path below a repeated key", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t,
+			stringtest.LinesLF("i: {a: 1}", "i: {a: 2}"),
+			niceyaml.WithAllowDuplicateKeys(true),
+		)
+
+		ctx := context.WithValue(t.Context(), reportKey{},
+			niceyaml.NewError("bad", niceyaml.WithDetails(at("detail", paths.Current().Child("a")))),
+		)
+
+		_, err := doc.Decode[reports](ctx)
+		require.Error(t, err)
+		assert.Equal(t, stringtest.JoinLF(
+			"2 problems",
+			"|-- 1:1: $.i: bad",
+			"|   `-- 1:1: $.i: detail",
+			"`-- 2:1: $.i: bad",
+			"    `-- 2:8: $.i.a: detail",
+			"",
+			"   1 | i: {a: 1}",
+			"     | ^ bad; detail",
+			"   2 | i: {a: 2}",
+			"     | ^ bad",
+			"     |        ^ detail",
+		), niceyaml.FormatError(err))
+	})
+
+	t.Run("details of a callback in the value of a function", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, "p: {s: {<<: {i: {}, j: {}}, i: {}, j: {}}}\n")
+
+		ctx := context.WithValue(t.Context(), reportKey{}, bad)
+		ctx = context.WithValue(ctx, wrapKey{}, func(err error) error {
+			return niceyaml.NewError("det", niceyaml.WithDetails(err))
+		})
+
+		type wrapped = map[string]wrappedCallback[reports]
+
+		_, err := doc.Decode[map[string]optionDecodedAs[wrapped]](ctx, decodeOptionDecodedAs[wrapped]())
+		require.Error(t, err)
+		assert.Equal(t, stringtest.JoinLF(
+			"1:5: $.p.s: det",
+			"|-- 1:14: $.p.s.<<.i: bad",
+			"`-- 1:21: $.p.s.<<.j: bad",
+			"",
+			"   1 | p: {s: {<<: {i: {}, j: {}}, i: {}, j: {}}}",
+			"     |     ^",
+			"     |              ^ bad",
+			"     |                     ^ bad",
+		), niceyaml.FormatError(err))
+	})
+
+	t.Run("error of another source at a repeated key", func(t *testing.T) {
+		t.Parallel()
+
+		other := yamltest.FirstDocument(t, stringtest.LinesLF("a: 1", "b: 2"), niceyaml.WithName("other.yaml"))
+		doc := yamltest.FirstDocument(t,
+			stringtest.LinesLF("i: {a: 1}", "i: {b: 1}"),
+			niceyaml.WithAllowDuplicateKeys(true),
+		)
+
+		ctx := context.WithValue(t.Context(), reportKey{}, other.Bind(at("bad", paths.Doc().Child("b"))))
+
+		_, err := doc.Decode[reports](ctx)
+		require.EqualError(t, err, stringtest.JoinLF(
+			"2 problems", "other.yaml:2:4: $.b: bad", "other.yaml:2:4: $.b: bad",
+		))
+	})
 }
 
 // TestDocument_Decode_Rejection_ReferenceAliasScaling checks that the bytes
