@@ -350,8 +350,8 @@ func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Contex
 			return ctx, &MergeLoopError{Alias: alias}
 		}
 		ctx = withAnchor(ctx, key)
-		if readsThroughAlias(ctx) == nil && d.aliasDepth == 0 {
-			ctx = withAliasRead(ctx, alias)
+		if frame := getAnchorFrame(ctx); frame.merged == nil && d.aliasDepth == 0 {
+			frame.merged = alias
 		}
 		node = d.anchorNodeMap[key]
 	}
@@ -2393,7 +2393,7 @@ func keepUnread(keys, unread map[any]ast.Node) {
 // decoder follows to its anchor, and in an entry that a merge of an alias
 // brings in. It reports false for any other node.
 func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
-	if alias := readsThroughAlias(ctx); alias != nil {
+	if alias := getAnchorFrame(ctx).mergedAlias(); alias != nil {
 		return alias, true
 	}
 	if d.aliasDepth > 0 {

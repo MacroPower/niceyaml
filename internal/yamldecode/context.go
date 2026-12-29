@@ -7,24 +7,9 @@ import (
 )
 
 type (
-	ctxMergeKey     struct{}
-	ctxAnchorKey    struct{}
-	ctxAliasReadKey struct{}
+	ctxMergeKey  struct{}
+	ctxAnchorKey struct{}
 )
-
-// withAliasRead returns ctx for the reads of the entries that a merge of
-// alias brings in. Those reads repeat the text of the anchor of the alias,
-// as a read below an alias that the decoder follows does.
-func withAliasRead(ctx context.Context, alias *ast.AliasNode) context.Context {
-	return context.WithValue(ctx, ctxAliasReadKey{}, alias)
-}
-
-// readsThroughAlias returns the alias of the merge that ctx comes from,
-// through withAliasRead, or nil for a ctx that does not.
-func readsThroughAlias(ctx context.Context) *ast.AliasNode {
-	v, _ := ctx.Value(ctxAliasReadKey{}).(*ast.AliasNode)
-	return v
-}
 
 func withMerge(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxMergeKey{}, true)
@@ -47,6 +32,14 @@ type anchorFrame struct {
 	name   string
 	// depth counts the frames from this frame to the root, inclusive.
 	depth int
+	// merged is the alias of the outermost merge that brings in the entries
+	// that the context reads. Those reads repeat the text of the anchor of
+	// the alias, as a read below an alias that the decoder follows does. It
+	// is nil when no merge of an alias brings the entries in. It is also nil
+	// when that merge stands in the content of an alias that the decoder
+	// follows, because Decoder.aliasEntry then holds the outermost alias.
+	// Each frame takes it from its parent, and enterMerge sets it.
+	merged *ast.AliasNode
 }
 
 func withAnchor(ctx context.Context, name string) context.Context {
@@ -55,6 +48,7 @@ func withAnchor(ctx context.Context, name string) context.Context {
 		parent: parent,
 		name:   name,
 		depth:  parent.depthOf() + 1,
+		merged: parent.mergedAlias(),
 	})
 }
 
@@ -72,6 +66,14 @@ func (f *anchorFrame) depthOf() int {
 		return 0
 	}
 	return f.depth
+}
+
+// mergedAlias returns the merged alias of f, which is nil for a nil frame.
+func (f *anchorFrame) mergedAlias() *ast.AliasNode {
+	if f == nil {
+		return nil
+	}
+	return f.merged
 }
 
 // getAnchorMap returns the names of the anchors that ctx has entered, in a

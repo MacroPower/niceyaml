@@ -1,6 +1,6 @@
 --- a/context.go
 +++ b/context.go
-@@ -2,6 +2,8 @@
+@@ -2,27 +2,15 @@
  
  import (
  	"context"
@@ -9,30 +9,67 @@
  )
  
  type (
-@@ -10,16 +12,17 @@
- 	ctxAliasReadKey struct{}
+-	ctxMergeKey     struct{}
+-	ctxAnchorKey    struct{}
+-	ctxAliasReadKey struct{}
++	ctxMergeKey  struct{}
++	ctxAnchorKey struct{}
  )
  
 -// withAliasRead returns ctx for the reads of the entries that a merge of an
-+// withAliasRead returns ctx for the reads of the entries that a merge of
- // alias brings in. Those reads repeat the text of the anchor of the alias,
- // as a read below an alias that the decoder follows does.
+-// alias brings in. Those reads repeat the text of the anchor of the alias,
+-// as a read below an alias that the decoder follows does.
 -func withAliasRead(ctx context.Context) context.Context {
 -	return context.WithValue(ctx, ctxAliasReadKey{}, true)
-+func withAliasRead(ctx context.Context, alias *ast.AliasNode) context.Context {
-+	return context.WithValue(ctx, ctxAliasReadKey{}, alias)
- }
- 
+-}
+-
 -// readsThroughAlias reports whether ctx comes from withAliasRead.
 -func readsThroughAlias(ctx context.Context) bool {
 -	v, _ := ctx.Value(ctxAliasReadKey{}).(bool)
-+// readsThroughAlias returns the alias of the merge that ctx comes from,
-+// through withAliasRead, or nil for a ctx that does not.
-+func readsThroughAlias(ctx context.Context) *ast.AliasNode {
-+	v, _ := ctx.Value(ctxAliasReadKey{}).(*ast.AliasNode)
- 	return v
+-	return v
+-}
+-
+ func withMerge(ctx context.Context) context.Context {
+ 	return context.WithValue(ctx, ctxMergeKey{}, true)
+ }
+@@ -44,6 +32,14 @@
+ 	name   string
+ 	// depth counts the frames from this frame to the root, inclusive.
+ 	depth int
++	// merged is the alias of the outermost merge that brings in the entries
++	// that the context reads. Those reads repeat the text of the anchor of
++	// the alias, as a read below an alias that the decoder follows does. It
++	// is nil when no merge of an alias brings the entries in. It is also nil
++	// when that merge stands in the content of an alias that the decoder
++	// follows, because Decoder.aliasEntry then holds the outermost alias.
++	// Each frame takes it from its parent, and enterMerge sets it.
++	merged *ast.AliasNode
  }
  
+ func withAnchor(ctx context.Context, name string) context.Context {
+@@ -52,6 +48,7 @@
+ 		parent: parent,
+ 		name:   name,
+ 		depth:  parent.depthOf() + 1,
++		merged: parent.mergedAlias(),
+ 	})
+ }
+ 
+@@ -71,6 +68,14 @@
+ 	return f.depth
+ }
+ 
++// mergedAlias returns the merged alias of f, which is nil for a nil frame.
++func (f *anchorFrame) mergedAlias() *ast.AliasNode {
++	if f == nil {
++		return nil
++	}
++	return f.merged
++}
++
+ // getAnchorMap returns the names of the anchors that ctx has entered, in a
+ // new map.
+ func getAnchorMap(ctx context.Context) map[string]struct{} {
 --- a/decode.go
 +++ b/decode.go
 @@ -54,11 +54,15 @@
@@ -52,7 +89,7 @@
  	// resolveMergeAlias, from ResolveMergeAlias, binds each alias that the
  	// decoder enters under a merge key.
  	resolveMergeAlias func(*ast.AliasNode) (ast.Node, bool)
-@@ -295,7 +299,9 @@
+@@ -332,7 +336,9 @@
  // [ResolveAlias] binds to a null still closes the loop. The entries that
  // a merge of an alias brings in repeat the text of its anchor, so the
  // returned ctx marks their reads as reads through an alias, which charge
@@ -63,19 +100,19 @@
  func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
  	for {
  		alias, ok := nodeContent(node).(*ast.AliasNode)
-@@ -306,7 +312,10 @@
+@@ -343,7 +349,10 @@
  		if d.isOpen(ctx, key) {
  			return ctx, &MergeLoopError{Alias: alias}
  		}
 -		ctx = withAliasRead(withAnchor(ctx, key))
 +		ctx = withAnchor(ctx, key)
-+		if readsThroughAlias(ctx) == nil && d.aliasDepth == 0 {
-+			ctx = withAliasRead(ctx, alias)
++		if frame := getAnchorFrame(ctx); frame.merged == nil && d.aliasDepth == 0 {
++			frame.merged = alias
 +		}
  		node = d.anchorNodeMap[key]
  	}
  }
-@@ -431,6 +440,9 @@
+@@ -433,6 +442,9 @@
  		}
  		switch n := node.(type) {
  		case *ast.TagNode:
@@ -85,7 +122,7 @@
  			return d.mapEntries(ctx, n.Value, isMerge)
  		case *ast.AnchorNode:
  			d.anchorNodeMap[d.anchorKey(n)] = d.anchored(n)
-@@ -855,9 +867,38 @@
+@@ -967,9 +979,38 @@
  // than [AliasBudget] allows.
  var ErrAliasBudget = errors.New("aliases repeat more of the document than the alias budget allows")
  
@@ -125,7 +162,7 @@
  //
  // The decoder goes on after the error of an element or a field, so the
  // error of tick stays: every later tick returns it, and the decode returns
-@@ -873,7 +914,7 @@
+@@ -985,7 +1026,7 @@
  	if d.bounded && d.aliasDepth > 0 {
  		d.aliasNodesLeft--
  	}
@@ -134,7 +171,7 @@
  		d.stopped = ErrAliasBudget
  	}
  	return d.stopped
-@@ -2041,15 +2082,29 @@
+@@ -2071,15 +2112,29 @@
  		if err != nil {
  			return nil, err
  		}
@@ -171,7 +208,7 @@
  		if err != nil {
  			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
  		}
-@@ -2157,6 +2212,9 @@
+@@ -2187,6 +2242,9 @@
  		}
  		return d.getMapNode(node, isMerge)
  	case *ast.TagNode:
@@ -181,7 +218,7 @@
  		return d.getMapNode(n.Value, isMerge)
  	case *ast.SequenceNode:
  		if !isMerge {
-@@ -2196,6 +2254,9 @@
+@@ -2226,6 +2284,9 @@
  		return d.getArrayNode(node)
  	}
  	if tag, ok := node.(*ast.TagNode); ok {
@@ -191,8 +228,8 @@
  		return d.getArrayNode(tag.Value)
  	}
  	arrayNode, ok := node.(ast.ArrayNode)
-@@ -2107,40 +2161,65 @@
- 	return nil
+@@ -2327,40 +2388,65 @@
+ 	})
  }
  
 -// textBudget returns the count of the bytes that the formatter may still
@@ -205,13 +242,13 @@
 +// decoder follows to its anchor, and in an entry that a merge of an alias
 +// brings in. It reports false for any other node.
 +func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
-+	if alias := readsThroughAlias(ctx); alias != nil {
++	if alias := getAnchorFrame(ctx).mergedAlias(); alias != nil {
 +		return alias, true
-+	}
-+	if d.aliasDepth > 0 {
-+		return d.aliasEntry, true
  	}
 -	return &d.aliasBytesLeft
++	if d.aliasDepth > 0 {
++		return d.aliasEntry, true
++	}
 +	return nil, false
  }
  
@@ -277,7 +314,7 @@
  	}
  	return []byte(doc), nil
  }
-@@ -2152,15 +2231,18 @@
+@@ -2376,15 +2462,18 @@
  	return lines + "---\n"
  }
  
@@ -300,7 +337,7 @@
  }
  
  type jsonUnmarshaler interface {
-@@ -2293,9 +2375,9 @@
+@@ -2522,9 +2611,9 @@
  	}
  
  	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
@@ -313,7 +350,7 @@
  		}
  		if ok {
  			if err := unmarshaler.UnmarshalText(b); err != nil {
-@@ -3011,6 +3093,9 @@
+@@ -3507,6 +3596,9 @@
  		anchor, exists := d.anchorNodeMap[aliasName]
  		if exists {
  			// The alias reads its anchor, so an alias inside reads as null.
@@ -323,7 +360,7 @@
  			// A resolver binds an alias inside its own anchor to a null of
  			// the token of the alias, which no anchor holds.
  			unmarshals = anchor != nil && anchor.Type() == ast.NullType &&
-@@ -3682,16 +3774,19 @@
+@@ -3709,16 +3801,19 @@
  // pointer to one. So a tag that reads a null as another value, such as
  // "!!str", gives that value there. Maps, structs, slices, and arrays, and
  // pointers to them, read a tagged null as null. They read a tagged alias
@@ -353,7 +390,7 @@
  func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
  	var (
  		read    map[string]struct{}
-@@ -3739,6 +3834,9 @@
+@@ -3766,6 +3861,9 @@
  		case *ast.MappingKeyNode:
  			node = n.Value
  		case *ast.TagNode:
@@ -363,8 +400,8 @@
  			tagged = true
  			nulled = nulled || isNullTag(n)
  			converted = converted || !nulled && !keepsNull(n)
-@@ -3253,16 +3344,24 @@
- 	return null
+@@ -3907,16 +4005,24 @@
+ 	}
  }
  
 -// writtenText returns the text of a number or a boolean under the anchors
@@ -393,7 +430,7 @@
  		case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
  			*ast.InfinityNode, *ast.NanNode:
  			tk := n.GetToken()
-@@ -3903,6 +4009,42 @@
+@@ -3930,6 +4036,42 @@
  	}
  }
  
@@ -436,7 +473,7 @@
  // collectionType returns the type of the value that a decode into an
  // interface reads from node, and true, when node holds a mapping or a
  // sequence under its anchors and its tags. It follows each alias to the
-@@ -4471,6 +4602,67 @@
+@@ -5368,6 +5510,67 @@
  	return nil
  }
  
@@ -504,7 +541,7 @@
  func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
  	var parseMode parser.Mode
  	if d.toCommentMap != nil {
-@@ -4487,6 +4679,10 @@
+@@ -5384,6 +5587,10 @@
  	if err != nil {
  		return nil, err
  	}

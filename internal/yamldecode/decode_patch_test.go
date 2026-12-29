@@ -2601,6 +2601,47 @@ func TestAliasBudget(t *testing.T) {
 				return err
 			},
 		},
+		// The error names the outermost alias that repeats the text, whether a
+		// merge or a value holds that alias.
+		"merge in the content of a merge past the text budget": {
+			decode: func() error {
+				var v struct{ D struct{ V bytesValue } }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte("a: &a {v: "+strings.Repeat("x", 100)+"}\nb: &b {<<: *a}\nd: {<<: *b}\n"),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 50, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 3,
+		},
+		"anchor in the content of a merge past the text budget": {
+			decode: func() error {
+				var v struct{ D struct{ V bytesValue } }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte("a: &a {v: &x "+strings.Repeat("x", 100)+"}\nd: {<<: *a}\n"),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 50, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 2,
+		},
+		"merge below an alias past the text budget": {
+			decode: func() error {
+				var v struct{ D struct{ V bytesValue } }
+
+				return yaml.UnmarshalWithOptions(
+					[]byte("a: &a {v: "+strings.Repeat("x", 100)+"}\nb: &b {<<: *a}\nd: *b\n"),
+					&v,
+					yaml.AliasBudget(math.MaxInt, 50, math.MaxInt),
+				)
+			},
+			err:  yaml.ErrAliasBudget,
+			line: 3,
+		},
 		"alias values of an UnmarshalYAML inside the text budget": {
 			decode: func() error {
 				var v struct{ L []bytesValue }
@@ -12349,6 +12390,74 @@ func TestUnmarshalMergeChain(t *testing.T) {
 			assert.Less(t, got, 2*want,
 				"a key of the chain of %d mappings allocated %.0f bytes, a key of the chain of %d mappings %.0f",
 				n, got, n/12, want)
+		})
+	}
+}
+
+// lookupContext is a [context.Context] that counts the lookups that reach
+// it. A lookup of a key walks each context derived from it that does not
+// hold the key.
+type lookupContext struct {
+	context.Context //nolint:containedctx // The type is a context itself.
+
+	lookups int
+}
+
+func (c *lookupContext) Value(key any) any {
+	c.lookups++
+
+	return c.Context.Value(key)
+}
+
+// A merge follows a chain of aliases one anchor at a time, and it enters a
+// context for each anchor. A step can look up a key that none of these
+// contexts holds. The lookup then walks all of them, so the time of the
+// merge grows with the square of the chain. Such a lookup also reaches the
+// context that the caller passes. So the count of the lookups there must
+// not depend on the length of the chain.
+func TestDecodeFromNodeContextMergeChainLookups(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		link string
+	}{
+		"nested merges":  {link: "a%[1]d: &a%[1]d {<<: *a%[2]d}\n"},
+		"tagged aliases": {link: "a%[1]d: &a%[1]d !t *a%[2]d\n"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			lookups := func(n int) int {
+				var sb strings.Builder
+
+				sb.WriteString("a0: &a0 {x: 1}\n")
+
+				for i := 1; i <= n; i++ {
+					fmt.Fprintf(&sb, tc.link, i, i-1)
+				}
+
+				fmt.Fprintf(&sb, "b: &b {<<: *a%d}\nm: [*b]\n", n)
+
+				body := parseBody(t, sb.String())
+
+				m, ok := body.(*ast.MappingNode)
+				require.True(t, ok)
+
+				node := m.Values[len(m.Values)-1].Value
+				dec := yaml.NewDecoder(bytes.NewReader(nil), documentOrder(body))
+				ctx := &lookupContext{Context: t.Context()}
+
+				var v any
+
+				require.NoError(t, dec.DecodeFromNodeContext(ctx, node, &v))
+				assert.Equal(t, []any{map[string]any{"x": uint64(1)}}, v)
+
+				return ctx.lookups
+			}
+
+			assert.Equal(t, lookups(50), lookups(100))
 		})
 	}
 }
