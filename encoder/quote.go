@@ -792,8 +792,17 @@ func uncommentedAll[T ast.Node](nodes []T, flow bool) []T {
 // printer does not add a blank line to them. [printable] removes the blank
 // line that the printer writes after a block with the "+" indicator.
 //
-// A value that holds only spaces and line breaks prints in double quotes.
-// A block of such a value does not show its indentation.
+// The header does not hold the indentation indicator of the source, such as
+// the digit of "|2". The digit counts from the indentation of the parent of
+// the block. The printed text does not hold that parent when the block is
+// the whole text, and the printer can move the lines of a block without a
+// change of the digit. Without a digit, a parser takes the indentation from
+// the first line with content, so the value reads back at any column.
+//
+// A value that starts with a space after its leading line breaks prints in
+// double quotes, because a block of such a value needs a digit. A value
+// that holds only spaces and line breaks prints in double quotes too,
+// because a block of it does not show its indentation.
 type blockLines struct {
 	*ast.LiteralNode
 }
@@ -818,7 +827,7 @@ func (n blockLines) String() string {
 		chomp = "+"
 	}
 
-	header := n.Start.Value[:1] + strings.Trim(n.Start.Value[1:], "+-") + chomp
+	header := n.Start.Value[:1] + chomp
 	if n.Comment != nil && len(n.Comment.Comments) > 0 {
 		header += " " + n.Comment.Comments[0].String()
 	}
@@ -841,16 +850,25 @@ func (n blockLines) keeps() bool {
 // blockText returns the lines of origin, the text of a literal or folded
 // block, up to the end of its last line with content. Value is the value
 // of the block. A line with content holds a character other than a space,
-// or more spaces than the indentation of the block, as [blockIndent] finds
-// it. BlockText reports false for a value that holds only spaces and line
-// breaks.
+// or more spaces than the indentation of the block. The first line of
+// origin that holds a character other than a space shows that indentation.
+// BlockText reports false for a value that starts with a space after its
+// leading line breaks, because a block of such a value needs an indentation
+// indicator. It also reports false for a value that holds only line breaks.
 func blockText(origin, value string) (string, bool) {
-	lines := strings.Split(origin, "\n")
-
-	first, indent, ok := blockIndent(lines, value)
-	if !ok {
+	body := strings.TrimLeft(value, "\n")
+	if body == "" || body[0] == ' ' {
 		return "", false
 	}
+
+	lines := strings.Split(origin, "\n")
+
+	first := slices.IndexFunc(lines, func(l string) bool { return strings.Trim(l, " \r") != "" })
+	if first < 0 {
+		return "", false
+	}
+
+	indent := len(lines[first]) - len(strings.TrimLeft(lines[first], " "))
 
 	last := len(lines) - 1
 	for last > first {
@@ -863,27 +881,6 @@ func blockText(origin, value string) (string, bool) {
 	}
 
 	return strings.Join(lines[:last+1], "\n"), true
-}
-
-// blockIndent returns the index of the line that shows the indentation of a
-// literal or folded block, and that indentation as a count of spaces. Lines
-// holds the lines of the text of the block, and value is the value of the
-// block. The index is that of the first line that holds a character other
-// than a space. Each line before it reads back as one line break of the
-// value. So the line of the value at the same index starts with the content
-// of that line, after the indentation. BlockIndent reports false for a
-// value that holds only spaces and line breaks.
-func blockIndent(lines []string, value string) (int, int, bool) {
-	values := strings.Split(value, "\n")
-
-	first := slices.IndexFunc(lines, func(l string) bool { return strings.Trim(l, " \r") != "" })
-	if strings.Trim(value, " \n") == "" || first < 0 || first >= len(values) {
-		return 0, 0, false
-	}
-
-	spaces := func(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
-
-	return first, spaces(lines[first]) - spaces(values[first]), true
 }
 
 // flowBelowProperties sets flow style on node, the node of an explicit key
@@ -991,16 +988,10 @@ func (n keyLine) String() string {
 // key. A line at the first column does not have a space to spare, so the
 // printer writes it at the column of the key. A sequence there still reads
 // back as the value of the key, but a mapping becomes a sibling of the key.
-// For a block scalar with an indentation indicator, as in "|2", the
-// propsEntry prints as many spaces as the column that the indicator counts
-// from, as [headerColumn] returns it.
 type propsEntry struct {
 	ast.Node
 
 	// Holds the number of spaces before the first entry of the collection.
-	// When bare is true and the value of the entry is a block scalar with an
-	// indentation indicator, it holds the column that the indicator counts
-	// from.
 	column int
 	// Reports whether the collection is a mapping entry without a mapping.
 	bare bool
@@ -1397,16 +1388,8 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 
 		value, ok := printableNode(v, keep, false, flow || n.IsFlowStyle)
 		if inner := propsValue(value); !flow && !n.IsFlowStyle && inner != value && blockCollection(inner) {
-			column := blockColumn(inner)
-
-			mv, bare := inner.(*ast.MappingValueNode)
-			if bare {
-				if parent, found := headerColumn(mv.Value); found {
-					column = parent
-				}
-			}
-
-			value, ok = propsEntry{Node: value, column: column, bare: bare}, true
+			_, bare := inner.(*ast.MappingValueNode)
+			value, ok = propsEntry{Node: value, column: blockColumn(inner), bare: bare}, true
 		}
 
 		if ok {
@@ -1648,33 +1631,6 @@ func blockColumn(node ast.Node) int {
 	}
 
 	return 0
-}
-
-// headerColumn returns the column that the indentation indicator of node
-// counts from, as a count of the spaces before that column. Node is a
-// [blockLines], or tags and anchors on one. The indicator is the digit in
-// a header such as "|2-", and the indentation of the block is that column
-// plus the digit. HeaderColumn reports false for a node without an
-// indicator and for a block that does not show its indentation.
-func headerColumn(node ast.Node) (int, bool) {
-	block, ok := propsValue(node).(blockLines)
-	if !ok {
-		return 0, false
-	}
-
-	digit := strings.IndexAny(block.Start.Value, "123456789")
-	if digit < 0 {
-		return 0, false
-	}
-
-	lines := strings.Split(block.Value.GetToken().Origin, "\n")
-
-	_, indent, ok := blockIndent(lines, block.Value.Value)
-	if !ok {
-		return 0, false
-	}
-
-	return indent - int(block.Start.Value[digit]-'0'), true
 }
 
 // printableKey returns a copy of key that the go-yaml printer writes as

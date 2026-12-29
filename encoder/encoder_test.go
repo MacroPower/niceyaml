@@ -4510,6 +4510,131 @@ func TestMarshal_propertiesInSequenceAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_blockIndicatorAST checks that a literal or folded block with
+// an indentation indicator in an [ast.Node] field keeps its text through
+// each decode and encode.
+func TestMarshal_blockIndicatorAST(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		Dev ast.Node `yaml:"dev"`
+	}
+
+	type nested struct {
+		A fields `yaml:"a"`
+	}
+
+	inField := func(v any) any { return map[string]any{"a": map[string]any{"dev": v}} }
+	inRoot := func(v any) any { return map[string]any{"dev": v} }
+
+	tcs := map[string]struct {
+		// Holds the value that the input and the output read as.
+		value any
+		input string
+		// Holds a part of the text of each round. An entry of a sequence
+		// names only its header, because the column of its lines can differ
+		// from the input.
+		want string
+		// Reports whether the input decodes into fields and not into nested.
+		root bool
+	}{
+		"literal with leading spaces": {
+			input: "a:\n  dev: |2\n      x\n    y\n",
+			value: inField("  x\ny\n"),
+			want:  "a:\n  dev: \"  x\\ny\\n\"\n",
+		},
+		"folded with leading spaces": {
+			input: "a:\n  dev: >2\n      x\n    y\n",
+			value: inField("  x\ny\n"),
+			want:  "a:\n  dev: \"  x\\ny\\n\"\n",
+		},
+		"indicator 4 with leading spaces": {
+			input: "a:\n  dev: |4\n        x\n      y\n",
+			value: inField("  x\ny\n"),
+			want:  "a:\n  dev: \"  x\\ny\\n\"\n",
+		},
+		"leading spaces after a line break": {
+			input: "a:\n  dev: |2\n\n      x\n    y\n",
+			value: inField("\n  x\ny\n"),
+			want:  "a:\n  dev: \"\\n  x\\ny\\n\"\n",
+		},
+		"leading line of spaces": {
+			input: "a:\n  dev: |2\n      \n    y\n",
+			value: inField("  \ny\n"),
+			want:  "a:\n  dev: \"  \\ny\\n\"\n",
+		},
+		"no leading spaces": {
+			input: "a:\n  dev: |2\n    x\n    y\n",
+			value: inField("x\ny\n"),
+			want:  "a:\n  dev: |\n    x\n    y\n",
+		},
+		"no leading spaces with strip chomping": {
+			input: "a:\n  dev: |2-\n    x\n      y\n",
+			value: inField("x\n  y"),
+			want:  "a:\n  dev: |-\n    x\n      y\n",
+		},
+		"sequence entry": {
+			input: "a:\n  dev:\n  - |2\n    x\n    y\n",
+			value: inField([]any{"x\ny\n"}),
+			want:  "- |\n",
+		},
+		"tagged sequence entry": {
+			input: "dev:\n- !t |2\n  x\n  y\n",
+			value: inRoot([]any{"x\ny\n"}),
+			want:  "- !t |\n",
+			root:  true,
+		},
+		"anchored sequence entry": {
+			input: "dev:\n- &n |2\n  x\n  y\n",
+			value: inRoot([]any{"x\ny\n"}),
+			want:  "- &n |\n",
+			root:  true,
+		},
+		"sequence entry one column right of the dash": {
+			input: "dev:\n- |1\n x\n y\n",
+			value: inRoot([]any{"x\ny\n"}),
+			want:  "- |\n",
+			root:  true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			text := tc.input
+
+			for range 2 {
+				doc := yamltest.FirstDocument(t, text)
+
+				read, err := doc.Decode[any](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, tc.value, read)
+
+				var v any
+
+				if tc.root {
+					v, err = doc.Decode[fields](t.Context())
+				} else {
+					v, err = doc.Decode[nested](t.Context())
+				}
+
+				require.NoError(t, err)
+
+				got, err := encoder.Marshal(t.Context(), v)
+				require.NoError(t, err)
+
+				text = string(got)
+				assert.Contains(t, text, tc.want)
+			}
+
+			read, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.value, read)
+		})
+	}
+}
+
 // TestMarshal_propertiesInSequence checks where a block collection under a
 // tag or an anchor sits when a marshaler returns it for a slice entry.
 func TestMarshal_propertiesInSequence(t *testing.T) {
@@ -4654,6 +4779,11 @@ func TestMarshal_propertiesInSequenceBareEntry(t *testing.T) {
 			input: "- !t\n  a: 1\n",
 			value: "z: |2\n    x\n  y\n",
 			want:  "- !t a: \"  x\\ny\\n\"\n",
+		},
+		"block scalar with the indicator 2 and no leading spaces": {
+			input: "- !t\n  a: 1\n",
+			value: "z: |2\n  x\n  y\n",
+			want:  "- !t a: |\n    x\n    y\n",
 		},
 		"tagged block scalar with an indicator": {
 			input: "- !t\n  a: 1\n",
