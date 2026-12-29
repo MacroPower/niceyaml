@@ -339,8 +339,8 @@ func TestTree_ReferenceAliases(t *testing.T) {
 
 	// A merge key merges r3 alone.
 	assert.Equal(t, []decodetree.ReferenceAlias{
-		{Token: all[0].Token, Name: "r1"},
-		{Token: all[1].Token, Name: "r2"},
-		{Token: all[2].Token, Name: "r3", Merge: true},
+		{Token: all[0].Token},
+		{Token: all[1].Token},
+		{Token: all[2].Token, Merge: true},
 	}, all)
 }

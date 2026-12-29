@@ -374,35 +374,6 @@ func TestIndex_MergedOwnerPath(t *testing.T) {
 	}
 }
 
-func TestIndex_InKey(t *testing.T) {
-	t.Parallel()
-
-	doc := yamltest.FirstDocument(t, stringtest.LinesLF("a: v1", "? {b: [v2]}", ": {c: v3}"))
-	idx := pathindex.New(doc.AST())
-	tks := doc.Tokens()
-
-	tcs := map[string]struct {
-		tk   *token.Token
-		want bool
-	}{
-		"a key":                          {tk: find(t, tks, "a"), want: true},
-		"a value":                        {tk: find(t, tks, "v1")},
-		"a value inside a key":           {tk: find(t, tks, "v2"), want: true},
-		"a key below a collection key":   {tk: find(t, tks, "c"), want: true},
-		"a value below a collection key": {tk: find(t, tks, "v3")},
-		"a token of no node":             {tk: foreign(t)},
-		"a nil token":                    {},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tc.want, idx.InKey(tc.tk))
-		})
-	}
-}
-
 func TestNew_Empty(t *testing.T) {
 	t.Parallel()
 

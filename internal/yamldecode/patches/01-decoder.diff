@@ -158,7 +158,7 @@
  )
  
  // Decoder reads and decodes YAML values from an input stream.
-@@ -47,6 +51,1354 @@
+@@ -47,6 +51,1370 @@
  	parsedFile           *ast.File
  	streamIndex          int
  	decodeDepth          int
@@ -563,14 +563,14 @@
 +			for i, value := range n.Values {
 +				valueCtx, err := d.enterMerge(ctx, value)
 +				if err != nil {
-+					return nil, err
++					return nil, d.located(err, Step{Index: i, IsIndex: true, Node: value})
 +				}
 +				it.parts[i].ctx = valueCtx
 +			}
 +			for i, value := range n.Values {
 +				mapNode, err := d.getMapNode(value, false)
 +				if err != nil {
-+					return nil, err
++					return nil, d.located(err, Step{Index: i, IsIndex: true, Node: value})
 +				}
 +				it.parts[i].node = mapNode
 +			}
@@ -632,14 +632,21 @@
 +
 +// mergeParts returns the mappings that value, the value of a merge key,
 +// brings in, in order, each with the context for the reads of its entries,
-+// as mapEntries gives them. The caller passes the context that enterMerge
-+// returns for value. YAML's merge spec reads a key of the mapping that
++// as mapEntries gives them. YAML's merge spec reads a key of the mapping that
 +// holds the merge key over a key that the merge brings in, and a key of an
 +// earlier mapping of the merge over one of a later mapping. So the
 +// callers take a key from each mapping only where neither the mapping that
 +// holds the merge key nor an earlier merged mapping sets that key.
 +func (d *Decoder) mergeParts(ctx context.Context, value ast.Node) ([]entryPart, error) {
-+	it, err := d.mapEntries(ctx, value, true)
++	var it *entryIter
++	err := d.at(Step{Merge: true, Node: value}, func() error {
++		ctx, err := d.enterMerge(ctx, value)
++		if err != nil {
++			return err
++		}
++		it, err = d.mapEntries(ctx, value, true)
++		return err
++	})
 +	if err != nil {
 +		return nil, err
 +	}
@@ -650,10 +657,6 @@
 +// brings in, as mergeParts describes. It numbers each mapping of the merge
 +// in fill, and it sets the entries of that mapping under its number.
 +func (d *Decoder) mergeToMapValue(ctx context.Context, value ast.Node, m map[string]interface{}, fill *mapFill[string]) error {
-+	ctx, err := d.enterMerge(ctx, value)
-+	if err != nil {
-+		return err
-+	}
 +	parts, err := d.mergeParts(ctx, value)
 +	if err != nil {
 +		return err
@@ -740,10 +743,6 @@
 +// of the merge in merged, and it sets the entries of that mapping under
 +// its number.
 +func (d *Decoder) mergeToOrderedMapValue(ctx context.Context, value ast.Node, m *MapSlice, merged *mergedItems) error {
-+	ctx, err := d.enterMerge(ctx, value)
-+	if err != nil {
-+		return err
-+	}
 +	parts, err := d.mergeParts(ctx, value)
 +	if err != nil {
 +		return err
@@ -1115,7 +1114,7 @@
 +
 +// Step is one step on the way from the node of a decode to a value below
 +// it: the entry of a key, the element at an index, the key of an entry, or
-+// the merge that an inline alias field reads.
++// the value of a `<<` merge key.
 +type Step struct {
 +	// The name of the key, for an entry or a key.
 +	Key string
@@ -1127,10 +1126,13 @@
 +	// Whether the key does not have a name, because it is a collection. Key
 +	// is then empty.
 +	Unnamed bool
-+	// Whether the step leads from a mapping to the value of its first `<<`
-+	// merge key that names a single alias, as an inline alias field reads
-+	// it. No other field except Node is then set. The decoder reads the
-+	// entries of that value also when the mapping overrides them.
++	// Whether the step leads from a mapping to the value of a `<<` merge
++	// key. No other field except Node is then set. An inline alias field
++	// adds the step for the first merge key that names a single alias, and
++	// it reads the entries of that value also when the mapping overrides
++	// them. The step also marks the value of a merge that the decoder
++	// rejects. An index step after it then names a rejected element of a
++	// merged sequence.
 +	Merge bool
 +	// The node of the value or the key that the step leads to. Several
 +	// entries can have the same name or no name, and the node tells which
@@ -1144,7 +1146,9 @@
 +// value, through each alias and each `<<` merge key, so a value that
 +// several aliases read gives one error for each of them, each with its own
 +// path. An inline alias field adds a step with Merge set, and another
-+// inline field does not add a step.
++// inline field does not add a step. An entry that a merge brings in has the
++// path of an entry of the mapping that holds the merge key. The value of a
++// merge that the decoder rejects has a step with Merge set.
 +type PathError struct {
 +	Err  error
 +	Path []Step
@@ -1240,6 +1244,18 @@
 +	defer func() { d.path = d.path[:depth] }()
 +	d.path = append(d.path, step)
 +	return d.located(read())
++}
++
++// valueAt is nodeToValue for a value at step below the value that the
++// decoder is in.
++func (d *Decoder) valueAt(ctx context.Context, step Step, node ast.Node) (any, error) {
++	step.Node = node
++	var v any
++	err := d.at(step, func() (err error) {
++		v, err = d.nodeToValue(ctx, node)
++		return err
++	})
++	return v, err
 +}
 +
 +// captureUnknown runs read and returns the errors of the unknown fields
@@ -1513,7 +1529,7 @@
  }
  
  // NewDecoder returns a new decoder that reads from r.
-@@ -55,6 +1407,7 @@
+@@ -55,6 +1423,7 @@
  		reader:               r,
  		anchorNodeMap:        map[string]ast.Node{},
  		anchorValueMap:       map[string]reflect.Value{},
@@ -1521,7 +1537,7 @@
  		customUnmarshalerMap: map[reflect.Type]func(context.Context, interface{}, []byte) error{},
  		opts:                 opts,
  		referenceReaders:     []io.Reader{},
-@@ -70,6 +1423,10 @@
+@@ -70,6 +1439,10 @@
  
  const maxDecodeDepth = 10000
  
@@ -1532,7 +1548,7 @@
  func (d *Decoder) stepIn() {
  	d.decodeDepth++
  }
-@@ -82,38 +1439,55 @@
+@@ -82,42 +1455,66 @@
  	return d.decodeDepth > maxDecodeDepth
  }
  
@@ -1582,6 +1598,12 @@
 -		// if error occurred, return zero value
 -		f, _ := strconv.ParseFloat(vv, 64)
 -		return f
+-	}
+-	return 0
+-}
+-
+-func (d *Decoder) mapKeyNodeToString(ctx context.Context, node ast.MapKeyNode) (string, error) {
+-	key, err := d.nodeToValue(ctx, node)
 +		// YAML spells an infinity and a NaN this way, and neither
 +		// token.ToNumber nor strconv.ParseFloat reads these spellings.
 +		switch vv {
@@ -1599,13 +1621,23 @@
 +		if err == nil || stderrors.Is(err, strconv.ErrRange) {
 +			return f, true
 +		}
- 	}
--	return 0
++	}
 +	return 0, false
- }
- 
- func (d *Decoder) mapKeyNodeToString(ctx context.Context, node ast.MapKeyNode) (string, error) {
-@@ -130,7 +1504,13 @@
++}
++
++// mapKeyNodeToString returns the name of node, the key of an entry. The step
++// is that of the value of the entry, as keyStep returns it.
++func (d *Decoder) mapKeyNodeToString(ctx context.Context, step Step, node ast.MapKeyNode) (string, error) {
++	step.IsKey, step.Node = true, keyNodeOf(node)
++	var key any
++	err := d.at(step, func() (err error) {
++		key, err = d.nodeToValue(ctx, node)
++		return err
++	})
+ 	if err != nil {
+ 		return "", err
+ 	}
+@@ -130,7 +1527,13 @@
  	return fmt.Sprint(key), nil
  }
  
@@ -1620,7 +1652,7 @@
  	d.stepIn()
  	defer d.stepOut()
  	if d.isExceededMaxDepth() {
-@@ -141,41 +1521,44 @@
+@@ -141,41 +1544,46 @@
  	switch n := node.(type) {
  	case *ast.MappingValueNode:
  		if n.Key.IsMergeKey() {
@@ -1637,14 +1669,18 @@
 -				}
 -			}
  		} else {
- 			key, err := d.mapKeyNodeToString(ctx, n.Key)
+-			key, err := d.mapKeyNodeToString(ctx, n.Key)
++			step := d.keyStep(ctx, keyNodeOf(n.Key))
++			key, err := d.mapKeyNodeToString(ctx, step, n.Key)
  			if err != nil {
  				return err
  			}
+-			v, err := d.nodeToValue(ctx, n.Value)
 +			if err := d.validateOwnKey(&fill.own, num, key, n.Key); err != nil {
-+				return err
++				step.IsKey, step.Node = true, keyNodeOf(n.Key)
++				return d.located(err, step)
 +			}
- 			v, err := d.nodeToValue(ctx, n.Value)
++			v, err := d.valueAt(ctx, step, n.Value)
  			if err != nil {
  				return err
  			}
@@ -1678,7 +1714,7 @@
  	d.stepIn()
  	defer d.stepOut()
  	if d.isExceededMaxDepth() {
-@@ -186,30 +1569,27 @@
+@@ -186,30 +1594,29 @@
  	switch n := node.(type) {
  	case *ast.MappingValueNode:
  		if n.Key.IsMergeKey() {
@@ -1695,14 +1731,18 @@
 -				}
 -			}
  		} else {
- 			key, err := d.mapKeyNodeToString(ctx, n.Key)
+-			key, err := d.mapKeyNodeToString(ctx, n.Key)
++			step := d.keyStep(ctx, keyNodeOf(n.Key))
++			key, err := d.mapKeyNodeToString(ctx, step, n.Key)
  			if err != nil {
  				return err
  			}
+-			value, err := d.nodeToValue(ctx, n.Value)
 +			if err := d.validateOwnKey(&merged.own, num, key, n.Key); err != nil {
-+				return err
++				step.IsKey, step.Node = true, keyNodeOf(n.Key)
++				return d.located(err, step)
 +			}
- 			value, err := d.nodeToValue(ctx, n.Value)
++			value, err := d.valueAt(ctx, step, n.Value)
  			if err != nil {
  				return err
  			}
@@ -1716,7 +1756,7 @@
  				return err
  			}
  		}
-@@ -348,6 +1728,9 @@
+@@ -348,6 +1755,9 @@
  	if d.isExceededMaxDepth() {
  		return nil, ErrExceededMaxDepth
  	}
@@ -1726,7 +1766,7 @@
  
  	d.setPathToCommentMap(node)
  	switch n := node.(type) {
-@@ -355,6 +1738,10 @@
+@@ -355,6 +1765,10 @@
  		return nil, nil
  	case *ast.StringNode:
  		return n.GetValue(), nil
@@ -1737,7 +1777,7 @@
  	case *ast.IntegerNode:
  		return n.GetValue(), nil
  	case *ast.FloatNode:
-@@ -366,134 +1753,54 @@
+@@ -366,149 +1780,70 @@
  	case *ast.NanNode:
  		return n.GetValue(), nil
  	case *ast.TagNode:
@@ -1745,13 +1785,13 @@
 -			v, err := d.nodeToValue(ctx, n.Value)
 -			if err != nil {
 -				return nil, err
+-			}
+-			if v == nil {
+-				return "", nil
 +		if anchor := d.heldAnchor(n); anchor != nil {
 +			if d.through[anchor] == 0 {
 +				return d.anchorToValue(ctx, anchor, n)
  			}
--			if v == nil {
--				return "", nil
--			}
 -			return fmt.Sprint(v), nil
 -		}
 -		switch token.ReservedTagKeyword(n.Start.Value) {
@@ -1893,7 +1933,26 @@
  			}
  			return m, nil
  		}
-@@ -516,16 +1823,22 @@
+-		key, err := d.mapKeyNodeToString(ctx, n.Key)
++		step := d.keyStep(ctx, keyNodeOf(n.Key))
++		key, err := d.mapKeyNodeToString(ctx, step, n.Key)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 		if d.useOrderedMap {
+-			v, err := d.nodeToValue(ctx, n.Value)
++			v, err := d.valueAt(ctx, step, n.Value)
+ 			if err != nil {
+ 				return nil, err
+ 			}
+ 			return MapSlice{{Key: key, Value: v}}, nil
+ 		}
+-		v, err := d.nodeToValue(ctx, n.Value)
++		v, err := d.valueAt(ctx, step, n.Value)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+@@ -516,24 +1851,30 @@
  	case *ast.MappingNode:
  		if d.useOrderedMap {
  			m := make(MapSlice, 0, len(n.Values))
@@ -1920,7 +1979,17 @@
  				return nil, err
  			}
  		}
-@@ -544,6 +1857,191 @@
+ 		return m, nil
+ 	case *ast.SequenceNode:
+ 		v := make([]interface{}, 0, len(n.Values))
+-		for _, value := range n.Values {
+-			vv, err := d.nodeToValue(ctx, value)
++		for i, value := range n.Values {
++			vv, err := d.valueAt(ctx, Step{Index: i, IsIndex: true}, value)
+ 			if err != nil {
+ 				return nil, err
+ 			}
+@@ -544,6 +1885,191 @@
  	return nil, nil
  }
  
@@ -2112,7 +2181,7 @@
  func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
  	d.stepIn()
  	defer d.stepOut()
-@@ -555,21 +2043,24 @@
+@@ -555,21 +2081,24 @@
  	case ast.MapNode:
  		return n, nil
  	case *ast.AnchorNode:
@@ -2143,7 +2212,7 @@
  		}
  		var mapNodes []ast.MapNode
  		for _, value := range n.Values {
-@@ -581,7 +2072,7 @@
+@@ -581,7 +2110,7 @@
  		}
  		return ast.SequenceMergeValue(mapNodes...), nil
  	}
@@ -2152,7 +2221,7 @@
  }
  
  func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
-@@ -598,10 +2089,9 @@
+@@ -598,10 +2127,9 @@
  		return d.getArrayNode(anchor.Value)
  	}
  	if alias, ok := node.(*ast.AliasNode); ok {
@@ -2165,7 +2234,7 @@
  		}
  		return d.getArrayNode(node)
  	}
-@@ -610,7 +2100,7 @@
+@@ -610,7 +2138,7 @@
  	}
  	arrayNode, ok := node.(ast.ArrayNode)
  	if !ok {
@@ -2174,7 +2243,7 @@
  	}
  	return arrayNode, nil
  }
-@@ -633,7 +2123,7 @@
+@@ -633,7 +2161,7 @@
  					// else, fall through to the error below
  				}
  			}
@@ -2183,7 +2252,7 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -650,7 +2140,7 @@
+@@ -650,7 +2178,7 @@
  		strVal = strconv.FormatBool(v.Bool())
  	default:
  		if !v.Type().ConvertibleTo(typ) {
@@ -2192,7 +2261,7 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -663,44 +2153,104 @@
+@@ -663,44 +2191,104 @@
  	return val, nil
  }
  
@@ -2323,7 +2392,7 @@
  		return nil, false
  	}
  	return []byte(v), true
-@@ -762,82 +2312,71 @@
+@@ -762,82 +2350,71 @@
  func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
  	ptrValue := dst.Addr()
  	if unmarshaler, exists := d.unmarshalerFromCustomUnmarshalerMap(ptrValue.Type()); exists {
@@ -2432,7 +2501,7 @@
  		}
  
  		return nil
-@@ -852,10 +2391,13 @@
+@@ -852,10 +2429,13 @@
  	}
  
  	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
@@ -2448,7 +2517,7 @@
  			}
  			return nil
  		}
-@@ -863,77 +2405,399 @@
+@@ -863,77 +2443,399 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2862,7 +2931,7 @@
  			return nil
  		}
  		srcVal, err := d.nodeToValue(ctx, src)
-@@ -942,6 +2806,9 @@
+@@ -942,6 +2844,9 @@
  		}
  		v := reflect.ValueOf(srcVal)
  		if v.IsValid() {
@@ -2872,7 +2941,7 @@
  			dst.Set(v)
  		} else {
  			dst.Set(reflect.Zero(valueType))
-@@ -965,6 +2832,10 @@
+@@ -965,6 +2870,10 @@
  		if err != nil {
  			return err
  		}
@@ -2883,7 +2952,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if !dst.OverflowInt(vv) {
-@@ -988,17 +2859,21 @@
+@@ -988,17 +2897,21 @@
  					return nil
  				}
  			} else { // couldn't be parsed as float
@@ -2908,7 +2977,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if 0 <= vv && !dst.OverflowUint(uint64(vv)) {
-@@ -1022,13 +2897,13 @@
+@@ -1022,13 +2935,13 @@
  					return nil
  				}
  			} else { // couldn't be parsed as float
@@ -2925,7 +2994,7 @@
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
-@@ -1045,21 +2920,374 @@
+@@ -1045,21 +2958,374 @@
  	return nil
  }
  
@@ -3118,8 +3187,10 @@
 +	if d.resolveAlias == nil || !anyPlace {
 +		if v, ok := d.anchorValueMap[key]; ok {
 +			return v, true
-+		}
-+	}
+ 		}
+-		break
+ 	}
+-	return reflect.New(typ).Elem()
 +	v, ok := d.anchorAnyMap[key]
 +	return v, ok
 +}
@@ -3135,10 +3206,8 @@
 +		if _, typed := d.anchorValueMap[key]; typed {
 +			// The start and the unknown fields belong to the typed value.
 +			return
- 		}
--		break
- 	}
--	return reflect.New(typ).Elem()
++		}
++	}
 +	d.keepStart(key, start)
 +	delete(d.anchorUnknown, key)
 +}
@@ -3308,7 +3377,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,123 +3309,1069 @@
+@@ -1071,123 +3337,1067 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -4316,38 +4385,35 @@
  			}
 -			mergeMap, err := d.keyToNodeMap(ctx, mapIter.Value(), ignoreMergeKey, getKeyOrValueNode)
 +			value := mapIter.Value()
-+			mergeCtx, err := d.enterMerge(ctx, value)
++			parts, err := d.mergeParts(ctx, value)
  			if err != nil {
 -				return nil, err
--			}
++				return err
+ 			}
 -			for k, v := range mergeMap {
 -				if err := d.validateDuplicateKey(keyMap, k, v); err != nil {
 -					return nil, err
--				}
++			for _, part := range parts {
++				if err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart()); err != nil {
++					return err
+ 				}
 -				keyToNodeMap[k] = v
-+				return err
  			}
 -		} else {
 -			keyVal, err := d.nodeToValue(ctx, keyNode)
-+			parts, err := d.mergeParts(mergeCtx, value)
- 			if err != nil {
+-			if err != nil {
 -				return nil, err
 -			}
 -			key, ok := keyVal.(string)
 -			if !ok {
 -				return nil, err
-+				return err
- 			}
+-			}
 -			if err := d.validateDuplicateKey(keyMap, key, keyNode); err != nil {
 -				return nil, err
-+			for _, part := range parts {
-+				if err := d.fillNodeMap(part.ctx, part.node.(ast.Node), f, f.fill.newPart()); err != nil {
-+					return err
-+				}
- 			}
+-			}
 -			keyToNodeMap[key] = getKeyOrValueNode(mapIter)
 +			continue
-+		}
+ 		}
 +		entry := mapIter.KeyValue()
 +		entryCtx := entryContext(ctx, entry.Value)
 +		keyVal, err := d.nodeToValue(entryCtx, keyNode)
@@ -4356,12 +4422,14 @@
 +		}
 +		num := d.partOf(node, i, num)
 +		if err := d.validateDuplicateKey(keyMap, num, keyVal, keyNode); err != nil {
-+			return err
++			step := d.keyStep(entryCtx, keyNodeOf(keyNode))
++			step.IsKey, step.Node = true, keyNodeOf(keyNode)
++			return d.located(err, step)
 +		}
 +		key := f.key(keyVal, num)
 +		if _, held := f.nodes[key]; f.fill.takes(key, num, held) {
 +			f.nodes[key] = entry
- 		}
++		}
 +		f.ctxs[entry.Value] = entryCtx
  	}
 -	return keyToNodeMap, nil
@@ -4434,7 +4502,7 @@
  		return nil
  	}
  	embeddedStructFieldMap, err := structFieldMap(typ)
-@@ -1200,27 +4329,24 @@
+@@ -1200,27 +4410,24 @@
  			continue
  		}
  		structField := embeddedStructFieldMap[field.Name]
@@ -4448,12 +4516,12 @@
 -			fieldValue.Set(reflect.Zero(fieldValue.Type()))
 +		if !fieldValue.CanSet() {
 +			continue
- 		}
++		}
 +		// Under StartValue, the field keeps the value it started from.
 +		if d.startValue != nil && start.IsValid() && start.Type() == typ {
 +			fieldValue.Set(start.Field(i))
 +			continue
-+		}
+ 		}
 +		fieldValue.Set(reflect.Zero(fieldValue.Type()))
  	}
  	return nil
@@ -4471,7 +4539,7 @@
  func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, error) {
  	if src == nil {
  		return time.Time{}, nil
-@@ -1234,17 +4360,12 @@
+@@ -1234,17 +4441,12 @@
  	}
  	s, ok := v.(string)
  	if !ok {
@@ -4492,7 +4560,7 @@
  }
  
  func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1269,7 +4390,7 @@
+@@ -1269,7 +4471,7 @@
  	}
  	s, ok := v.(string)
  	if !ok {
@@ -4501,7 +4569,7 @@
  	}
  	t, err := time.ParseDuration(s)
  	if err != nil {
-@@ -1287,21 +4408,22 @@
+@@ -1287,21 +4489,22 @@
  	return nil
  }
  
@@ -4529,7 +4597,7 @@
  }
  
  func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1315,36 +4437,45 @@
+@@ -1315,36 +4518,45 @@
  	}
  
  	structType := dst.Type()
@@ -4592,7 +4660,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,67 +4485,91 @@
+@@ -1354,67 +4566,91 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4622,7 +4690,7 @@
 +						maps.DeleteFunc(unknownFields, func(key any, _ ast.Node) bool {
 +							return merged[keyToNodeMap[key]]
 +						})
- 					}
++					}
 +					// The field reads the anchor as a field at a plain
 +					// alias of the anchor does. So the entries of the
 +					// anchor do not take the contexts that they have as
@@ -4631,7 +4699,7 @@
 +					if err != nil {
 +						d.noteField(&found, err, structType.Name(), field.Name, true)
 +						continue
-+					}
+ 					}
 +					fieldValue.Set(value)
  				}
  				continue
@@ -4720,7 +4788,7 @@
  		delete(unknownFields, structField.RenderName)
  		fieldValue := dst.FieldByName(field.Name)
  		if fieldValue.Type().Kind() == reflect.Ptr && src.Type() == ast.NullType {
-@@ -1422,43 +4577,75 @@
+@@ -1422,43 +4658,75 @@
  			fieldValue.Set(reflect.Zero(fieldValue.Type()))
  			continue
  		}
@@ -4815,7 +4883,7 @@
  
  	if d.validator != nil {
  		if err := d.validator.Struct(dst.Interface()); err != nil {
-@@ -1474,8 +4661,9 @@
+@@ -1474,8 +4742,9 @@
  					if !exists {
  						continue
  					}
@@ -4826,7 +4894,7 @@
  						// TODO: to make FieldError message cutomizable
  						return errors.ErrSyntax(
  							fmt.Sprintf("%s", err),
-@@ -1494,6 +4682,36 @@
+@@ -1494,6 +4763,36 @@
  	return nil
  }
  
@@ -4863,7 +4931,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,29 +4763,29 @@
+@@ -1545,29 +4844,29 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -4893,12 +4961,12 @@
 +			)
 +			d.note(&found, d.located(err, Step{Index: pos, IsIndex: true}))
 +			break
-+		}
+ 		}
 +		dstValue, err := d.below(ctx, Step{Index: pos, IsIndex: true}, elemType, reflect.Value{}, v)
 +		if err != nil {
 +			d.note(&found, err)
 +			continue
- 		}
++		}
 +		arrayValue.Index(idx).Set(dstValue)
  		idx++
  	}
@@ -4911,7 +4979,7 @@
  }
  
  func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1579,6 +4797,18 @@
+@@ -1579,6 +4878,18 @@
  
  	arrayNode, err := d.getArrayNode(src)
  	if err != nil {
@@ -4930,7 +4998,7 @@
  		return err
  	}
  	if arrayNode == nil {
-@@ -1589,28 +4819,18 @@
+@@ -1589,28 +4900,18 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -4964,7 +5032,7 @@
  }
  
  func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
-@@ -1620,18 +4840,22 @@
+@@ -1620,18 +4921,22 @@
  		return ErrExceededMaxDepth
  	}
  
@@ -4984,13 +5052,13 @@
 -		if err := d.decodeMapItem(withMerge(ctx), dst, value); err != nil {
 +		mergeCtx, err := d.enterMerge(withMerge(ctx), value)
 +		if err != nil {
-+			return err
++			return d.located(err, Step{Merge: true, Node: value})
 +		}
 +		if err := d.decodeMapItem(mergeCtx, dst, value); err != nil {
  			return err
  		}
  		return nil
-@@ -1648,14 +4872,20 @@
+@@ -1648,14 +4953,20 @@
  	return nil
  }
  
@@ -5015,7 +5083,7 @@
  		}
  	}
  	keyMap[k] = struct{}{}
-@@ -1663,32 +4893,57 @@
+@@ -1663,32 +4974,53 @@
  }
  
  func (d *Decoder) decodeMapSlice(ctx context.Context, dst *MapSlice, src ast.Node) error {
@@ -5061,11 +5129,7 @@
  		if key.IsMergeKey() {
 -			var m MapSlice
 -			if err := d.decodeMapSlice(withMerge(ctx), &m, value); err != nil {
-+			mergeCtx, err := d.enterMerge(withMerge(ctx), value)
-+			if err != nil {
-+				return err
-+			}
-+			parts, err := d.mergeParts(mergeCtx, value)
++			parts, err := d.mergeParts(withMerge(ctx), value)
 +			if err != nil {
  				return err
  			}
@@ -5083,13 +5147,16 @@
  			}
  			continue
  		}
-@@ -1696,101 +4951,156 @@
+@@ -1696,101 +5028,154 @@
  		if err != nil {
  			return err
  		}
 -		if err := d.validateDuplicateKey(keyMap, k, key); err != nil {
+-			return err
 +		if err := d.validateDuplicateKey(keyMap, num, k, key); err != nil {
- 			return err
++			step := d.keyStep(ctx, keyNodeOf(key))
++			step.IsKey, step.Node = true, keyNodeOf(key)
++			return d.located(err, step)
  		}
  		v, err := d.nodeToValue(ctx, value)
  		if err != nil {
@@ -5151,7 +5218,7 @@
  		if key.IsMergeKey() {
 -			if err := d.decodeMap(withMerge(ctx), dst, value); err != nil {
 -				return err
-+			mergeCtx, err := d.enterMerge(withMerge(ctx), value)
++			parts, err := d.mergeParts(withMerge(ctx), value)
 +			if err != nil {
 +				return false, d.noted(found, err)
  			}
@@ -5159,10 +5226,6 @@
 -			for iter.Next() {
 -				if err := d.validateDuplicateKey(keyMap, iter.Key(), value); err != nil {
 -					return err
-+			parts, err := d.mergeParts(mergeCtx, value)
-+			if err != nil {
-+				return false, d.noted(found, err)
-+			}
 +			// A key of the mapping and a key of an earlier mapping of the
 +			// merge win, as mergeParts describes. A key of the mapping
 +			// after the merge key replaces the merged key. With
@@ -5230,16 +5293,16 @@
 +			if k.Kind() == reflect.Interface {
 +				typ = k.Elem().Type()
 +			}
-+			return false, d.noted(found, errors.ErrSyntax(
++			return false, d.noted(found, d.located(errors.ErrSyntax(
 +				fmt.Sprintf("cannot use a key of type %s in a map of type %s", typ, mapValue.Type()),
 +				keyNode.GetToken(),
-+			))
++			), keyStep))
 +		}
  		if k.IsValid() {
 -			if err := d.validateDuplicateKey(keyMap, k.Interface(), key); err != nil {
 -				return err
 +			if err := d.validateDuplicateKey(keyMap, num, k.Interface(), keyNode); err != nil {
-+				return false, d.noted(found, err)
++				return false, d.noted(found, d.located(err, keyStep))
  			}
  		}
 -		if valueType.Kind() == reflect.Ptr && value.Type() == ast.NullType {
@@ -5265,12 +5328,12 @@
  		}
  		if keyType.Kind() != k.Kind() {
 -			return errors.ErrSyntax(
-+			return false, d.noted(found, errors.ErrSyntax(
++			return false, d.noted(found, d.located(errors.ErrSyntax(
  				fmt.Sprintf("cannot convert %q type to %q type", k.Kind(), keyType.Kind()),
 -				key.GetToken(),
 -			)
 +				keyNode.GetToken(),
-+			))
++			), keyStep))
 +		}
 +		if takesValue(fill, mapValue, k, num) {
 +			mapValue.SetMapIndex(k, dstValue)
@@ -5286,7 +5349,7 @@
  }
  
  func (d *Decoder) fileToReader(file string) (io.Reader, error) {
-@@ -1902,12 +5212,25 @@
+@@ -1902,12 +5287,25 @@
  	if d.allowDuplicateMapKey {
  		opts = append(opts, parser.AllowDuplicateMapKey())
  	}
@@ -5312,7 +5375,7 @@
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -1915,17 +5238,37 @@
+@@ -1915,17 +5313,37 @@
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
@@ -5350,7 +5413,7 @@
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -1951,6 +5294,8 @@
+@@ -1951,6 +5369,8 @@
  func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	d.decodeDepth = 0
  	d.anchorValueMap = make(map[string]reflect.Value)
@@ -5359,7 +5422,7 @@
  	if len(d.parsedFile.Docs) == 0 {
  		// empty document.
  		dst := v.Elem()
-@@ -1968,8 +5313,9 @@
+@@ -1968,8 +5388,9 @@
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
@@ -5370,7 +5433,7 @@
  	}
  	d.streamIndex++
  	return nil
-@@ -1991,6 +5337,7 @@
+@@ -1991,6 +5412,7 @@
  	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -5378,7 +5441,7 @@
  	if d.isInitialized() {
  		if err := d.decode(ctx, rv); err != nil {
  			return err
-@@ -2017,17 +5364,25 @@
+@@ -2017,17 +5439,25 @@
  	if rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}

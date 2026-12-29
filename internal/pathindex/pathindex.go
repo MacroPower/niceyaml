@@ -601,19 +601,6 @@ func (x *Index) OwnerToken(tk *token.Token) *token.Token {
 	}
 }
 
-// InKey reports whether tk lies in the key of an entry of a mapping, at
-// any depth inside the key. It reports false for a token that the body
-// does not hold.
-func (x *Index) InKey(tk *token.Token) bool {
-	if tk == nil || tk.Position == nil || !x.body.Holds(tk.Position.Offset) {
-		return false
-	}
-
-	off := tk.Position.Offset
-
-	return x.inKey(x.stepAt(off), off)
-}
-
 // owner returns the index of the step of the node that [Index.OwnerPath]
 // finds for tk, a token that the body holds. It also reports whether tk
 // lies in the key of the entry of that step. With values set, it reads tk

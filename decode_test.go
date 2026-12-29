@@ -14388,7 +14388,7 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					"c:",
 					"  d: *x",
 				),
-				err: `2:14: $.b: cannot convert "nope" to boolean`,
+				err: `2:14: $.c.d: cannot convert "nope" to boolean`,
 			},
 			"anchor another anchor reads": {
 				input: stringtest.LinesLF(
@@ -14399,7 +14399,7 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					"  d: *x",
 					"  e: *m",
 				),
-				err: `3:14: $.b: cannot convert "nope" to boolean`,
+				err: `3:14: $.c.d: cannot convert "nope" to boolean`,
 			},
 			"anchor read before a later redefinition": {
 				input: stringtest.LinesLF(
@@ -14411,7 +14411,7 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					"  e: *m",
 					"  f: *x",
 				),
-				err: `2:14: $.b: cannot convert "nope" to boolean`,
+				err: `2:14: $.c.e.k: cannot convert "nope" to boolean`,
 			},
 			"anchor with an alias to nothing": {
 				input: stringtest.LinesLF(
@@ -14420,7 +14420,7 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 					"c:",
 					"  d: *x",
 				),
-				err: `2:8: $.b[0]: could not find alias "nope"`,
+				err: `2:8: $.c.d[0]: could not find alias "nope"`,
 			},
 		}
 
@@ -27277,6 +27277,10 @@ func TestWithAllowDuplicateKeys(t *testing.T) {
 					require.ErrorIs(t, err, niceyaml.ErrDecode)
 					require.EqualError(t, err, tc.err)
 
+					_, err = strict.Decode[any](t.Context(), niceyaml.WithYAMLOrderedMaps(true))
+					require.ErrorIs(t, err, niceyaml.ErrDecode)
+					require.EqualError(t, err, tc.err)
+
 					allowed := yamltest.FirstDocument(t, tc.input,
 						niceyaml.WithAllowDuplicateKeys(true),
 						niceyaml.WithReferences(reference),
@@ -39510,10 +39514,10 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			input:      stringtest.LinesLF("i: [1]", "<<: *x", "j: *w"),
 			want: stringtest.JoinLF(
 				"4 problems",
-				"2:5: "+wrong,
-				"2:5: "+wrong,
-				"2:5: "+wrong,
-				"2:5: "+wrong,
+				"2:5: $.<<.i[0]: "+wrong,
+				"2:5: $.<<.i[1]: "+wrong,
+				"2:5: $.<<.i[2]: "+wrong,
+				"2:5: $.<<.i[3]: "+wrong,
 			),
 		},
 		"anchor of the document that no alias reads": {
@@ -39685,7 +39689,7 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			}](),
 			references: []string{z, "x: &x {i: {m: {? {a: 1} : *z}}, b: {c: *z}}"},
 			input:      stringtest.LinesLF("i: {}", "<<: *x"),
-			want:       "2:5: " + wrong,
+			want:       "2:5: $.<<.i.m: " + wrong,
 		},
 		"entry of an overridden merge beside a named key of the anchor that the document reads twice": {
 			decode: decodeAs[map[string]struct {
@@ -39694,7 +39698,7 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			}](),
 			references: []string{z, "x: &x {i: {m: {? {a: 1} : *z}}, b: {c: *z}}"},
 			input:      stringtest.LinesLF("i: {}", "<<: *x", "j: *x"),
-			want:       "2:5: " + wrong,
+			want:       "2:5: $.<<.i.m: " + wrong,
 		},
 		// The decoder does not read the merged entry of a field that the
 		// mapping sets itself.
@@ -39809,17 +39813,17 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			input:      stringtest.LinesLF("j: *x", "i: {? {a: 1} : {<<: *x}, ? {a: 2} : {q: *x}}"),
 			want:       "2:21: " + wrong,
 		},
-		// Both aliases in the value lead to the rejected key, and the steps of
-		// the read end at the mapping that holds them.
+		// Both aliases in the value lead to the rejected key, and the decoder
+		// reads the merge first.
 		"key that two aliases of one value lead to": {
 			decode:     decodeAs[map[string]map[point]map[any]int](),
 			references: []string{"c: &c {? [1] : 2}"},
 			input:      stringtest.LinesLF("i: {? {a: 1} : {<<: *c, x: *c}}"),
-			want:       "cannot use a key of type []interface {} in a map of type map[interface {}]int",
+			want:       "1:21: cannot use a key of type []interface {} in a map of type map[interface {}]int",
 		},
-		// Both aliases in the value reach the rejected key. The path of the read
-		// ends at the mapping that holds both aliases, and only the path through
-		// the merge key spells it.
+		// The rejected key does not have a name, so the path of the read ends
+		// at the mapping that holds both aliases. Only the path through the
+		// merge key binds at the alias.
 		"key that a merge and an entry of a named key lead to": {
 			decode:     decodeAs[map[string]map[any]int](),
 			references: []string{"c: &c {? [1] : 2}"},
@@ -39851,6 +39855,287 @@ func TestDocument_Decode_Rejection_CollectionKeyBesideReferenceAlias(t *testing.
 			))
 
 			err := tc.decode(t.Context(), doc)
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+func TestDocument_Decode_Rejection_ReferenceReadPath(t *testing.T) {
+	t.Parallel()
+
+	// A rejection at a token of a reference document binds at the alias of
+	// the document through which the decoder read the token, with the path
+	// of that read. Every decode first reads the whole node, so a tag that
+	// refuses its value and a merge of a value that is not a mapping fail
+	// the decode at the first alias that leads to them.
+	type point struct {
+		A int
+	}
+
+	type first struct {
+		I any `yaml:"i"`
+	}
+
+	const (
+		integer = "expected integer, got string"
+		mapping = "expected mapping, got string"
+		base    = "base: &base {port: !!int http}"
+		scalar  = "z: &z foo"
+		named   = "y: &y {b: *z}"
+		zeros   = "x: &x {0.0: 1, -0.0: 2}"
+	)
+
+	// The anchor x holds the rejected value below a collection key.
+	collection := []string{"z: &z !!int foo", "x: &x", "  m: {? {a: 1} : *z}", "w: &w {c: *z}"}
+	sources := []string{"n: &n {<<: [{ok: {port: 1}}, {bad: {port: http}}]}"}
+
+	tcs := map[string]struct {
+		decode     func(context.Context, *niceyaml.Node) error
+		references []string
+		input      string
+		want       string
+		opts       []niceyaml.SourceOption
+	}{
+		"tag below two aliases": {
+			decode:     decodeAs[any](),
+			references: []string{base},
+			input:      stringtest.LinesLF("a: *base", "b: *base"),
+			want:       "1:4: $.a.port: " + integer,
+		},
+		"tag below two merges": {
+			decode:     decodeAs[any](),
+			references: []string{base},
+			input:      stringtest.LinesLF("a: {<<: *base}", "b: {<<: *base}"),
+			want:       "1:9: $.a.port: " + integer,
+		},
+		"tag below two aliases with ordered maps": {
+			decode:     decodeAs[any](niceyaml.WithYAMLOrderedMaps(true)),
+			references: []string{base},
+			input:      stringtest.LinesLF("a: *base", "b: *base"),
+			want:       "1:4: $.a.port: " + integer,
+		},
+		"tag at an alias before an alias of an outer anchor": {
+			decode:     decodeAs[map[string]any](),
+			references: []string{"z: &z !!int b", "y: &y {q: *z}"},
+			input:      stringtest.LinesLF("i: *z", "j: *y"),
+			want:       "1:4: $.i: " + integer,
+		},
+		"merge of a scalar after an alias that reads it": {
+			decode:     decodeAs[map[string]map[string]int](),
+			references: []string{scalar},
+			input:      stringtest.LinesLF("k: *z", "i: {<<: *z}"),
+			want:       "2:9: $.i.<<: " + mapping,
+		},
+		"merge of a scalar before a merge that merges it": {
+			decode:     decodeAs[map[string]any](),
+			references: []string{scalar, "y: &y {<<: *z}"},
+			input:      stringtest.LinesLF("e: {<<: *z}", "<<: *y"),
+			want:       "1:9: $.e.<<: " + mapping,
+		},
+		"merge of a scalar inside a source of a merge": {
+			decode:     decodeAs[map[string]any](),
+			references: []string{scalar, named},
+			input:      stringtest.LinesLF("a: *y", "b: {<<: [{<<: *y}, {<<: *z}]}"),
+			want:       "2:25: $.b.<<[1].<<: " + mapping,
+		},
+		// The path does not name the index of the source, because an index at
+		// the alias selects an element of a sequence.
+		"source of a merge inside the anchor": {
+			decode:     decodeAs[any](),
+			references: []string{scalar, "x: &x {<<: [{a: 1}, *z]}"},
+			input:      stringtest.LinesLF("a: *x", "b: *x"),
+			want:       "1:4: $.a: " + mapping,
+		},
+		"tag below a collection key before a named key": {
+			decode:     decodeAs[first](),
+			references: collection,
+			input:      stringtest.LinesLF("i: *x", "j: *w"),
+			want:       "1:4: $.i.m: " + integer,
+		},
+		// The decoder reads the tag at j first, although no field reads j.
+		"tag below a collection key after a named key": {
+			decode:     decodeAs[first](),
+			references: collection,
+			input:      stringtest.LinesLF("j: *w", "i: *x"),
+			want:       "1:4: $.j.c: " + integer,
+		},
+		// The value at j is valid in each of the next cases.
+		"merge of a scalar inside a collection key": {
+			decode: decodeAs[struct {
+				I map[point]int `yaml:"i"`
+				J any           `yaml:"j"`
+			}](),
+			references: []string{scalar, "x: &x {? {<<: *z} : 1}", named},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + mapping,
+		},
+		"merge of a scalar below a collection key": {
+			decode: decodeAs[struct {
+				I map[point]point `yaml:"i"`
+				J any             `yaml:"j"`
+			}](),
+			references: []string{scalar, "x: &x {? {a: 1} : {<<: *z}}", named},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i: " + mapping,
+		},
+		"merge of a scalar below a named key": {
+			decode: decodeAs[struct {
+				I map[string]point `yaml:"i"`
+				J any              `yaml:"j"`
+			}](),
+			references: []string{scalar, "x: &x {k: {<<: *z}}", named},
+			input:      stringtest.LinesLF("j: *y", "i: *x"),
+			want:       "2:4: $.i.k: " + mapping,
+		},
+		"merge that loops back to its anchor": {
+			decode:     decodeAs[any](),
+			references: []string{"b: &b {<<: *b, y: 2}"},
+			input:      stringtest.LinesLF("m: {<<: *b, n: *b}"),
+			opts:       []niceyaml.SourceOption{niceyaml.WithAliasLimit(false)},
+			want:       "1:9: decoder rejected the value: merge key loops back to anchor b",
+		},
+		"duplicate key of a typed map": {
+			decode:     decodeAs[map[string]map[point]int](),
+			references: []string{"p: &p {? {a: 1} : 1, ? {a: 1, b: 2} : 2}", "q: &q {? {a: 3} : 1}"},
+			input:      stringtest.LinesLF("i: {<<: [*q, *p]}"),
+			want:       `1:14: $.i.<<[1]: duplicate key "{1}"`,
+		},
+		// The keys have different texts and equal values. So the first read of
+		// the node accepts both, and the typed read refuses the second one.
+		"keys of equal values below a merge into a struct": {
+			decode:     decodeAs[map[string]point](),
+			references: []string{zeros},
+			input:      stringtest.LinesLF("i: {<<: *x}"),
+			want:       `1:9: $.i.'-0.0'~: duplicate key "-0"`,
+		},
+		"keys of equal values below a merge into a map slice": {
+			decode:     decodeAs[map[string]yaml.MapSlice](),
+			references: []string{zeros},
+			input:      stringtest.LinesLF("i: {<<: *x}"),
+			want:       `1:9: $.i.'-0.0'~: duplicate key "-0"`,
+		},
+		// An entry of the document takes the path through the merge in each of
+		// the next cases, so the path names the merge key. It names the index
+		// of a source only in the sequence of the document, or in the anchor
+		// that the alias reads as a sequence.
+		"overridden entry of a source inside the anchor": {
+			decode:     decodeAs[map[string]map[string]map[string]int](),
+			references: sources,
+			input:      stringtest.LinesLF("s: {<<: *n, bad: {port: 1}}"),
+			want:       "1:9: $.s.<<.bad.port: " + integer,
+		},
+		"overridden entry of a source inside a source of the document": {
+			decode:     decodeAs[map[string]map[string]map[string]int](),
+			references: sources,
+			input:      stringtest.LinesLF("s: {<<: [{x: {port: 1}}, *n], bad: {port: 1}}"),
+			want:       "1:26: $.s.<<[1].bad.port: " + integer,
+		},
+		"overridden entry of an anchor that is a sequence of sources": {
+			decode: decodeAs[map[string]map[string]map[string]int](),
+			references: []string{
+				"l: &l [{ok: {port: 1}}, {<<: [{a: {port: 1}}, {b: {port: 1}}, {bad: {port: http}}]}]",
+			},
+			input: stringtest.LinesLF("s: {<<: *l, bad: {port: 1}}"),
+			want:  "1:9: $.s.<<[1].bad.port: " + integer,
+		},
+		"overridden entry of a sequence that a map reads as a merge": {
+			decode:     decodeAs[map[string]map[string]map[string]map[string]int](),
+			references: []string{"w: &w {q: [{ok: {port: 1}}, {bad: {port: http}}]}"},
+			input:      stringtest.LinesLF("s: {<<: *w, q: {x: {port: 1}}}"),
+			want:       "1:9: $.s.<<.q[1].bad.port: " + integer,
+		},
+		// A later entry repeats the key s, so no path binds at the alias. The
+		// error keeps the path through the merge, which does not name the index
+		// of the source.
+		"overridden entry of a sequence of sources under a repeated key": {
+			decode:     decodeAs[map[string]map[string]map[string]int](),
+			references: []string{"l: &l [{ok: {port: 1}}, {bad: {port: http}}]"},
+			input:      stringtest.LinesLF("s: {<<: *l, bad: {port: 1}}", "s: {bad: {port: 2}}"),
+			opts:       []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:       "1:9: $.s.bad.port: " + integer,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := append([]niceyaml.SourceOption{
+				yamltest.References(stringtest.LinesLF(tc.references...)),
+			}, tc.opts...)
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input, opts...))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+		})
+	}
+}
+
+func TestDocument_Decode_Rejection_ReadPath(t *testing.T) {
+	t.Parallel()
+
+	// A rejection has the path on which the decoder read the value. An alias
+	// that takes that path, but that the decoder did not read there, does not
+	// give the error its path.
+	const integer = "expected integer, got string"
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   string
+		// The path of the node that decodes, for a case that decodes below
+		// the root.
+		scope paths.Path
+		opts  []niceyaml.SourceOption
+	}{
+		"tag in a merge that an alias overrides": {
+			decode: decodeAs[any](),
+			input:  stringtest.LinesLF("p: &p 80", "a: {<<: {port: !!int http}, port: *p}"),
+			want:   "2:22: $.a.<<.port: " + integer,
+		},
+		"value in a merge that an alias overrides": {
+			decode: decodeAs[struct{ A map[string]int }](),
+			input:  stringtest.LinesLF("p: &p 80", "a: {<<: {port: http}, port: *p}"),
+			want:   "2:16: $.a.<<.port: " + integer,
+		},
+		"merge of a scalar under a key that an alias repeats": {
+			decode: decodeAs[any](),
+			input:  stringtest.LinesLF("p: &p 80", "a: {<<: foo}", "a: *p"),
+			opts:   []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			want:   "2:9: $.a.<<: expected mapping, got string",
+		},
+		"tagged key below an alias": {
+			decode: decodeAs[any](),
+			input:  stringtest.LinesLF("a: &a {!!int x : 1}", "b: *a"),
+			scope:  paths.Doc().Child("b"),
+			want:   "1:14: $.b.x~: " + integer,
+		},
+		// The merge does not bind at the alias, so the error keeps the path
+		// where the document writes the scalar.
+		"merge of an alias to a scalar": {
+			decode: decodeAs[any](),
+			input:  stringtest.LinesLF("p: &p foo", "a: {<<: *p}"),
+			want:   "1:7: $.p: expected mapping, got string",
+		},
+		"element of a merged sequence where a map takes a mapping": {
+			decode: decodeAs[map[string]map[string]int](),
+			input:  stringtest.LinesLF("j: &j [1]", "<<: {d: *j}"),
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:1: $.j: expected mapping, got sequence",
+				"1:8: $.d[0]: expected mapping, got integer",
+			),
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dd := yamltest.AtOrSelf(t, yamltest.FirstDocument(t, tc.input, tc.opts...), tc.scope)
+
+			err := tc.decode(t.Context(), dd)
 			require.EqualError(t, err, tc.want)
 			require.ErrorIs(t, err, niceyaml.ErrDecode)
 		})
@@ -58084,6 +58369,7 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 			decode func(ctx context.Context, dd *niceyaml.Node) error
 			input  string
 			want   string
+			source []niceyaml.SourceOption
 		}{
 			// The fields of the value mirror nothing, so the error binds
 			// at the mapping the decode reads.
@@ -58142,37 +58428,15 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 					"2:3: $[1]: unmarshaler rejected the value",
 				),
 			},
-		}
-
-		for name, tc := range tcs {
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-
-				err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
-				require.EqualError(t, err, tc.want)
-				require.ErrorIs(t, err, niceyaml.ErrDecode)
-			})
-		}
-	})
-
-	t.Run("comes back with no location", func(t *testing.T) {
-		t.Parallel()
-
-		tcs := map[string]struct {
-			decode func(ctx context.Context, dd *niceyaml.Node) error
-			input  string
-			want   string
-			source []niceyaml.SourceOption
-		}{
 			// Every decode of the node fails the same way, whatever the
-			// target, so no value of the target reported the error. The
-			// anchor the decoder rejects lies in a reference document that
-			// two aliases read, so neither alias holds the error.
+			// target, because the decoder first reads the whole node. It
+			// reads the alias at a before the alias at b, and before the
+			// timeout that the target rejects.
 			"error of the decoder itself": {
 				input:  stringtest.LinesLF("timeout: soon", "a: *limit", "b: *limit"),
 				source: []niceyaml.SourceOption{yamltest.References("limit: &limit [*missing]\n")},
 				decode: decodeAs[tierServer](),
-				want:   `could not find alias "missing"`,
+				want:   `2:4: $.a[0]: could not find alias "missing"`,
 			},
 		}
 
@@ -58183,14 +58447,6 @@ func TestDocument_Decode_UnmarshalerError(t *testing.T) {
 				err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input, tc.source...))
 				require.EqualError(t, err, tc.want)
 				require.ErrorIs(t, err, niceyaml.ErrDecode)
-
-				srcErr := yamltest.RequireSourceError(t, err)
-
-				_, ok := srcErr.Path()
-				assert.False(t, ok, "the error took a path")
-
-				_, ok = srcErr.Range()
-				assert.False(t, ok, "the error took a location")
 			})
 		}
 	})
@@ -62779,19 +63035,20 @@ func TestDocument_Decode_AliasOfMergedTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
 	// An anchor that a merge key's value defines after a tag binds its
-	// aliases to the tag, as an anchor before the tag does. So "!!str" on
-	// the merged mapping fails at the merge key.
+	// aliases to the tag, as an anchor before the tag does. The merge reads
+	// the mapping under "!!str", and the alias at c reads the tag, which
+	// rejects the mapping. So the error has the path of the alias.
 	tcs := map[string]struct {
 		input string
 		err   string
 	}{
 		"str tag before the anchor": {
 			input: "a:\n  <<: !!str &m {b: 1}\nc: *m\n",
-			err:   "$.a.<<: expected string, got mapping",
+			err:   "$.c: expected string, got mapping",
 		},
 		"str tag after the anchor": {
 			input: "a:\n  <<: &m !!str {b: 1}\nc: *m\n",
-			err:   "$.a.<<: expected string, got mapping",
+			err:   "$.c: expected string, got mapping",
 		},
 	}
 

@@ -9406,6 +9406,18 @@ byKey: {k: *b}
 	}, got)
 }
 
+func TestCollectErrorsPathBelowInterface(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads a value of an interface type without a Go value for
+	// each value inside it, and the error still has the steps to the tag.
+	var v any
+
+	err := yaml.UnmarshalWithOptions([]byte("i: [{k: !!int foo}]\n"), &v, yaml.CollectErrors())
+	require.Error(t, err)
+	assert.Equal(t, "$.i[0].k", pathOf(err))
+}
+
 func TestCollectErrorsPathOfInlineAlias(t *testing.T) {
 	t.Parallel()
 

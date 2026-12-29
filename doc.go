@@ -1111,12 +1111,12 @@
 // The decode of the anchor itself reports the path of the anchor. Where
 // the path of a use selects another value, such as a later entry of the
 // same key, the error reports the path where the document writes the
-// value. So do the rejection of a map key and every rejection that the
-// decode cannot tie to a use. A value of a reference document reports its
-// path below the alias that reads it, as the References section describes.
-// A value below one that a [CustomUnmarshaler] function decodes reports
-// its path below that value, even through an alias. The function reads the
-// value with each alias and each `<<` merge key written out.
+// value. So does every rejection that the decode cannot tie to a use, such
+// as the merge of an alias to a scalar. A value of a reference document
+// reports its path below the alias that reads it, as the References section
+// describes. A value below one that a [CustomUnmarshaler] function decodes
+// reports its path below that value, even through an alias. The function
+// reads the value with each alias and each `<<` merge key written out.
 //
 // A `<<` merge key can write its source in place, as a mapping or a
 // sequence of mappings. The path of a value there names the entry in the
@@ -1705,11 +1705,11 @@
 // merge key of the document can bring in a value from an anchor outside
 // the scope. Such a value thus reports a path inside the scope, at the
 // position of the anchor. The Decoding section lists the rejections that
-// keep the path where the document writes the value, such as the rejection
-// of a map key. Such a rejection can report a path outside the scope. A
-// value of a reference document reports its path below the alias that
-// reads it, as the References section describes. That path lies inside the
-// scope when the alias does. An alias inside an anchor of the document
+// keep the path where the document writes the value, such as the merge of
+// an alias to a scalar. Such a rejection can report a path outside the
+// scope. A value of a reference document reports its path below the alias
+// that reads it, as the References section describes. That path lies inside
+// the scope when the alias does. An alias inside an anchor of the document
 // puts the path at the place where that anchor defines it, which can lie
 // outside the scope. A value below one that a [CustomUnmarshaler] function
 // decodes reports its path below that value, as the Decoding section
@@ -1972,9 +1972,16 @@
 //
 // Where the path through the merge key does not bind at the alias either,
 // the error keeps the path through the merge and binds at the position of
-// the alias. The error binds at the position of the alias without a path
-// when the anchor reaches the value on two or more paths, such as through
-// two aliases of one inner anchor.
+// the alias.
+//
+// Every decode first reads its whole node, whatever the target type is. A
+// value that its tag refuses, such as `!!int http`, fails the decode there,
+// and so does a `<<` merge of a value that is not a mapping. The decode then
+// reports only the first such read. It reads in document order, but it
+// checks that each source of a `<<` merge is a mapping before it reads the
+// entries of any source. For an anchor of a reference document, the error
+// binds at the alias of that read, although later aliases can lead to the
+// same value.
 //
 // The decoder reports a rejected token once for each read, with the way
 // that it took to the token. Each error binds at the alias that led the
@@ -1991,22 +1998,6 @@
 // No path spells a key that is a collection, such as `? {a: 1}`. The error
 // of a token inside such a key or in its value binds at the alias in the
 // same way.
-//
-// The decoder does not report the whole way to a token inside a value that
-// it reads into an interface, or to a `<<` merge of a value that is not a
-// mapping. It does not report the way to a key that a map refuses either,
-// such as `? [1]` in a `map[any]int`. The decode then finds the alias among
-// the aliases of reference documents that it reads below the end of the
-// reported way. When it reads one there, the error binds at that alias.
-// When it reads several, the error binds at the alias whose anchor reaches
-// the token. When no alias reaches the token, the error binds without a
-// position.
-//
-// Two or more of those aliases can reach the token. The error then binds at
-// the first one whose own path and the path of the token below its anchor
-// spell the path that the decoder reported. When no alias does, the error
-// binds without a position. When the token lies inside a collection key or
-// in its value, the error can name another alias that reaches the token.
 //
 // The decoder returns the error of a value that decodes itself, such as a
 // [time.Duration], without a token. The error binds at the path on which

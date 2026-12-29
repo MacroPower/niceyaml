@@ -156,9 +156,6 @@ func (t *Tree) Holds(tk *token.Token) bool {
 type ReferenceAlias struct {
 	// Token is the token of the alias, a token of the Source.
 	Token *token.Token
-	// Name is the name of the alias as the document spells it, or empty
-	// when the alias does not have one.
-	Name string
 	// Merge reports whether a `<<` merge key merges the alias.
 	Merge bool
 }
@@ -177,7 +174,7 @@ func (t *Tree) ReferenceAliases(scope ast.Node) []ReferenceAlias {
 
 	refs := make([]ReferenceAlias, len(reads))
 	for i, a := range reads {
-		refs[i] = ReferenceAlias{Token: a.token, Name: a.name, Merge: a.merge}
+		refs[i] = ReferenceAlias{Token: a.token, Merge: a.merge}
 	}
 
 	return refs
@@ -255,7 +252,7 @@ func (t *Tree) offsetAliases() []aliasRead {
 			continue
 		}
 
-		read := aliasRead{token: a.Node.Start, name: a.Name, enclosed: a.Inside, merge: a.Merge}
+		read := aliasRead{token: a.Node.Start, enclosed: a.Inside, merge: a.Merge}
 		if a.Anchor != nil {
 			read.anchor = a.Anchor
 		}
@@ -277,9 +274,6 @@ type aliasRead struct {
 	anchor ast.Node
 	// The token of the alias.
 	token *token.Token
-	// The name of the alias as the document spells it, or empty when the
-	// alias does not have one.
-	name string
 	// Whether the alias lies inside anchor.
 	enclosed bool
 	// Whether a `<<` merge key merges the alias.

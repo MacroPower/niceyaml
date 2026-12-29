@@ -13022,7 +13022,7 @@ func TestWithReferences(t *testing.T) {
 			},
 			"alias to the anchor that holds the alias": {
 				input: "server: *bad\n",
-				err:   `app.yaml:1:9: could not find alias "missing"`,
+				err:   `app.yaml:1:9: $.server.port: could not find alias "missing"`,
 			},
 		}
 
