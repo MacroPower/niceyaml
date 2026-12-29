@@ -2326,7 +2326,15 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 				}
 				continue
 			}
-			mapKeyTk := tokens[i-1]
+			// niceyaml: comment lines can stand between an implicit key of a
+			// block mapping and a ":" on a later line, as in "a\n# c\n: 1".
+			// The parse refuses that key as it does without them.
+			n := i
+			if len(flows) == 0 {
+				n = skipCommentsBack(tokens, i)
+				ret = ret[:len(ret)-(i-n)]
+			}
+			mapKeyTk := tokens[n-1]
 			if isNotMapKeyType(mapKeyTk) {
 				return nil, errors.ErrSyntax("found an invalid key for this map", tokens[i].RawToken())
 			}

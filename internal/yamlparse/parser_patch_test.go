@@ -11828,9 +11828,6 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 		msg string
 		// The position of the error, as line:column.
 		pos string
-		// The error in the named readings, as "line:column message", where
-		// it differs from msg and pos.
-		readingErr map[string]string
 	}{
 		"tagged key": {
 			input: "x: 1\n!t a\n: 1\n",
@@ -11857,15 +11854,20 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 			msg:   "unexpected key name",
 			pos:   "2:1",
 		},
-		// The readings with comments read the comment line as a node.
 		"tagged key above a comment line": {
 			input: "x: 1\n!t a\n# c\n: 1\n",
 			msg:   "unexpected key name",
 			pos:   "2:1",
-			readingErr: map[string]string{
-				"bytes with comments":          "2:1 non-map value is specified",
-				"scanner tokens with comments": "2:1 non-map value is specified",
-			},
+		},
+		"plain key above a comment line and a colon without a value": {
+			input: "a\n# c\n:\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
+		},
+		"single-quoted key above a comment line": {
+			input: "'a'\n# c\n: 1\n",
+			msg:   "unexpected key name",
+			pos:   "1:1",
 		},
 		"tagged quoted key that spans lines": {
 			input: "x: 1\n!t 'a\n  b'\n: 1\n",
@@ -12144,10 +12146,6 @@ func TestParse_ImplicitKeyAboveColonInBlockMapping(t *testing.T) {
 
 				if tc.msg != "" {
 					wantErr = tc.pos + " " + tc.msg
-				}
-
-				if re, ok := tc.readingErr[reading]; ok {
-					wantErr = re
 				}
 
 				want := tc.want

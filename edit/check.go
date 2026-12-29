@@ -1051,9 +1051,8 @@ func (d *Doc) engineAtToken(tk *token.Token, err error) error {
 // parser of niceyaml, as [parseTokens] runs it. It binds at the token
 // where the parser refused the text, as [Doc.parsedAt] places it, or at
 // the root for a panic. It returns nil when the parser takes the text. The
-// edits read a parse that keeps the comments, and that parse leaves out
-// each comment that makes the parser refuse or misread valid YAML. So a
-// refusal of the text with its comments does not fail the Apply.
+// edits read a parse that keeps the comments, and [Doc.parse] returns the
+// problem of that parse.
 func (d *Doc) parseProblem(final finalParse) error {
 	if final.plain == nil {
 		return nil

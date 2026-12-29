@@ -20963,7 +20963,7 @@ func TestDocument_Decode_YAMLReadingErrors(t *testing.T) {
 		},
 		"scalar after a mapping tag of an explicit key above a comment line and a colon": {
 			input: "? !!map c\n# cc\n:\n",
-			err:   "1:9: value is not allowed in this context",
+			err:   "1:9: mapping value is not allowed in this context",
 		},
 		"scalar after a quoted scalar of an explicit key in a block mapping": {
 			input: "? \"a\" b\n",
@@ -54944,12 +54944,9 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 			input: "v:\n  ? [j]\n  # c\n  : 2 # v\n  k: 1\n",
 			want:  "? [j]\n# c\n: 2 # v\nk: 1\n",
 		},
-		// A block scalar would take the comment line as its head comment,
-		// in place of the line comment on its header. So the comment line
-		// drops, and the line comment stays.
 		"comment line before the colon of a block scalar with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : | # v\n    lit\n  k: 1\n",
-			want:  "? j\n: | # v\n  lit\nk: 1\n",
+			want:  "? j\n# c\n: | # v\n  lit\nk: 1\n",
 		},
 		"comment line before the colon of an anchored value with a line comment": {
 			input: "v:\n  ? j\n  # c\n  : &a 2 # v\n  k: 1\n",
@@ -54958,6 +54955,38 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		"comment line before the colon of an alias with a line comment": {
 			input: "w: &a x\nv:\n  ? j\n  # c\n  : *a # v\n  k: 1\n",
 			want:  "? j\n# c\n: x # v\nk: 1\n",
+		},
+		"comment line before the colon of a block mapping key": {
+			input: "v:\n  ? k: a\n  # c\n  : 2\n",
+			want:  "? k: a\n# c\n: 2\n",
+		},
+		"comment line before the colon of a block mapping key in the column of its key": {
+			input: "v:\n  ? k: a\n    # c\n  : 2\n",
+			want:  "? k: a\n  # c\n: 2\n",
+		},
+		"comment line before the colon of a block mapping key that holds a sequence": {
+			input: "v:\n  ? k:\n      - a\n      # c\n  : 2\n",
+			want:  "? k:\n    - a\n    # c\n: 2\n",
+		},
+		"comment line before the colon of a block sequence key that holds a pair": {
+			input: "v:\n  ? - k: a\n  # c\n  : 2\n",
+			want:  "? - k: a\n# c\n: 2\n",
+		},
+		"comment line before the colon of a key of only an anchor": {
+			input: "v:\n  ? &x\n  # i\n  : 1\n",
+			want:  "? &x\n# i\n: 1\n",
+		},
+		"comment line before the colon of a block mapping key that ends in an anchor": {
+			input: "v:\n  ? k: &x\n    # i\n  : 1\n",
+			want:  "? k: &x null\n  # i\n: 1\n",
+		},
+		"comment line before the colon of a block scalar with a line comment below a block mapping key": {
+			input: "v:\n  ? k: a\n  # i\n  : | # v\n    a\n",
+			want:  "? k: a\n# i\n: | # v\n  a\n",
+		},
+		"comment line before the colon of an empty key below an anchor": {
+			input: "v:\n  a: &x\n  # c\n  : 1\n",
+			want:  "a: &x null\n# c\nnull: 1\n",
 		},
 		// The parser gives the line comment of a value that spans lines to
 		// the next entry as its head comment, so the comment shows once.

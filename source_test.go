@@ -2199,8 +2199,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 
 	// A comment line below an anchor that directly follows a "-", or a key
 	// and its ":", on its line does not change the value that the parser
-	// gives the anchor. So the tree keeps the comment. The tree leaves out
-	// a comment line above a ":" that the parser would take as a key.
+	// gives the anchor. So the tree keeps the comment.
 	tcs := map[string]struct {
 		want  any
 		input string
@@ -2504,9 +2503,8 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 			want: map[string]any{"a": nil},
 			kept: true,
 		},
-		// Below an anchor after the ":" of an empty key, the comment above
-		// a ":" at another column leaves the tree. The parser reads the
-		// node correctly without it.
+		// Below an anchor after the ":" of an empty key, the tree also
+		// keeps the comment above a ":" at another column.
 		"comment above a colon right of the colon of the anchor": {
 			input: stringtest.LinesLF(
 				"- : &y",
@@ -2514,6 +2512,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    : 1",
 			),
 			want: []any{map[string]any{"null": map[string]any{"null": uint64(1)}}},
+			kept: true,
 		},
 		"comment left of the key above a colon right of the colon of the anchor": {
 			input: stringtest.LinesLF(
@@ -2523,6 +2522,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				"    : 1",
 			),
 			want: map[string]any{"x": map[string]any{"null": map[string]any{"null": uint64(1)}}},
+			kept: true,
 		},
 		"comment above a colon left of the colon of the anchor": {
 			input: stringtest.LinesLF(
@@ -2532,6 +2532,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				": 1",
 			),
 			want: map[string]any{"null": uint64(1), "x": map[string]any{"null": nil}},
+			kept: true,
 		},
 		"comment above a colon left of the colon of the anchor after an entry": {
 			input: stringtest.LinesLF(
@@ -2541,6 +2542,7 @@ func TestSource_File_CommentBelowAnchor(t *testing.T) {
 				": 1",
 			),
 			want: map[string]any{"null": uint64(1), "x": []any{map[string]any{"null": nil}}},
+			kept: true,
 		},
 		"comment above a colon left of the entry of the anchor": {
 			input: stringtest.LinesLF(

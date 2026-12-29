@@ -136,9 +136,9 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? {a: b}", "# c", ": 1"),
 			want:  []string{"? {a: b}: 1 # c"},
 		},
-		"a comment before the ':' of an explicit key that holds a pair drops": {
+		"a comment before the ':' of an explicit key that holds a pair stays": {
 			input: stringtest.LinesLF("? - a: b", "# c", ": 1"),
-			want:  []string{"?   - a: b: 1"},
+			want:  []string{"?   - a: b: 1 # c"},
 		},
 		"a comment before the ':' of an explicit key stays above a value with a line comment": {
 			input: stringtest.LinesLF("? a", "# c", ": 1 # v"),
@@ -148,9 +148,11 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? a", "# c", ": [1,", "  2] # v"),
 			want:  []string{stringtest.JoinLF("? a: [1, 2] # c", "# v")},
 		},
-		"a comment before the ':' of an explicit key drops above a block scalar with a line comment": {
+		// The printer writes only the first of the two comments of a block
+		// scalar.
+		"a comment before the ':' of an explicit key stays above a block scalar with a line comment": {
 			input: stringtest.LinesLF("? a", "# c", ": | # v", "  b"),
-			want:  []string{stringtest.JoinLF("? a: | # v", "  b")},
+			want:  []string{stringtest.JoinLF("? a: | # c", "  b")},
 		},
 		"a comment before the ':' of an explicit key stays above a value below a line comment": {
 			input: stringtest.LinesLF("? a", "# c", ": # v", "  1"),
@@ -176,13 +178,13 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("? !t &x", "  # c", "  : 1"),
 			want:  []string{stringtest.JoinLF("? !t &x", "  # c", "  : 1:")},
 		},
-		"a comment below an anchor after a ':' drops before a ':' further right": {
+		"a comment below an anchor after a ':' stays before a ':' further right": {
 			input: stringtest.LinesLF("- : &y", "# c", "    : 1"),
-			want:  []string{stringtest.JoinLF("- : &y", "    : 1")},
+			want:  []string{stringtest.JoinLF("- : &y", "    # c", "    : 1")},
 		},
-		"a comment below a tagged anchor after a ':' drops before a ':' further right": {
+		"a comment below a tagged anchor after a ':' stays before a ':' further right": {
 			input: stringtest.LinesLF("a: !t &x", "# c", "  : 1"),
-			want:  []string{stringtest.JoinLF("a: !t &x", "  : 1")},
+			want:  []string{stringtest.JoinLF("a: !t &x", "  # c", "  : 1")},
 		},
 		"a comment before the ':' of an empty key after a header stays": {
 			input: stringtest.LinesLF("---", "# c", ": 1"),
@@ -288,13 +290,13 @@ func TestParse(t *testing.T) {
 			input: stringtest.LinesLF("- &x", "  # c", "  : 1"),
 			want:  []string{stringtest.JoinLF("- &x", "    # c", "    : 1")},
 		},
-		"a comment between the anchor of an explicit key and its ':' drops": {
+		"a comment between the anchor of an explicit key and its ':' stays": {
 			input: stringtest.LinesLF("? &x", "# c", ": 1"),
-			want:  []string{"? &x: 1"},
+			want:  []string{"? &x: 1 # c"},
 		},
-		"a comment between an anchor below a '?' and its ':' drops": {
+		"a comment between an anchor below a '?' and its ':' stays": {
 			input: stringtest.LinesLF("?", "  &x", "# c", ": 1 # l"),
-			want:  []string{"? &x: 1 # l"},
+			want:  []string{stringtest.JoinLF("? &x: 1 # c", "# l")},
 		},
 		"a comment between an anchor in a flow mapping and its ':' stays": {
 			input: stringtest.LinesLF("{&x", "# c", ": 1}"),
@@ -420,8 +422,8 @@ func TestParse_ColonBelowRootNode(t *testing.T) {
 	}
 }
 
-// The comments between a key and its ":" on a later line drop, so each
-// text fails as it does without them.
+// The parser refuses an implicit key above its ":", and the comments
+// between the two do not change the error.
 func TestParse_ColonBelowKey(t *testing.T) {
 	t.Parallel()
 
@@ -433,6 +435,11 @@ func TestParse_ColonBelowKey(t *testing.T) {
 		at  position.Position
 		msg string
 	}{
+		"a plain key": {
+			input: stringtest.LinesLF("a", "# c", ":"),
+			at:    position.New(0, 0),
+			msg:   keyMsg,
+		},
 		"a quoted key": {
 			input: stringtest.LinesLF("\"a\"", "# c", ": 1"),
 			at:    position.New(0, 0),

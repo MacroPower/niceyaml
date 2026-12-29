@@ -2104,11 +2104,6 @@ func (s *Source) single() (*Node, error) {
 // section of the package documentation describes how the copies find their
 // lines.
 //
-// The tree leaves out some comments that sit on lines of their own, in
-// places where the go-yaml parser rejects or misreads them. One such place
-// is between an anchor and the node below it. The tokens of the Source and
-// of each Node still hold those comments.
-//
 // The String method of the tree prints it with go-yaml's printer. The
 // printer moves or drops some comments, and some ":" indicators of
 // explicit keys. It also changes the empty lines at the end of a block
