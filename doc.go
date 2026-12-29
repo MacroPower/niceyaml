@@ -1327,8 +1327,8 @@
 // A place of type any at an alias is an exception. It reads the YAML value
 // of the anchor, whichever type the place of the anchor has. It does not
 // take the value of a place that decoded the anchor into another type. It
-// can share its maps and slices with other places of type any, and with an
-// alias place of type map[string]any or []any.
+// can share its maps and slices with other places of type any, but not with
+// a place of another type, such as map[string]any.
 //
 // The places that a `<<` merge key fills get values of their own, with
 // TypeDefaults and without it. A field tagged `yaml:",inline,alias"` is the

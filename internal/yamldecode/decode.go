@@ -76,7 +76,9 @@ type Decoder struct {
 	anchorUnknown map[string][]unknownReport
 	// anchorAnyMap holds, under ResolveAlias, the value of each anchor that
 	// the decoder read into an any value, by the keys of anchorValueMap.
-	// anchorValueMap then holds only the values of other places. An any
+	// anchorValueMap then holds only the values of other places. The
+	// decoder does not hand a value from one map to a place of the other,
+	// because the two kinds of place name some map keys differently. An any
 	// value is one of a type that isAny reports.
 	anchorAnyMap map[string]reflect.Value
 	// path holds the steps from the node of a decode under CollectErrors
@@ -90,9 +92,9 @@ type Decoder struct {
 	// decoder creates starts from.
 	startValue func(reflect.Type, ast.Node) reflect.Value
 	// anchorStarts holds, under StartValue, the value that a place of each
-	// anchor started from. That place gave the value in anchorValueMap, or
-	// the one in anchorAnyMap when anchorValueMap does not hold the anchor.
-	// The map does not hold an entry when nodeToValue gave that value.
+	// anchor started from. That place gave the value in anchorValueMap, so
+	// it is not an any place under ResolveAlias. The map does not hold an
+	// entry when nodeToValue gave that value.
 	anchorStarts map[string]placeStart
 	// freshAnchor is set for the decodeValue of an anchor whose place
 	// does not hold a value of its own, so that the place starts from the
@@ -3316,31 +3318,28 @@ func (d *Decoder) isAny(typ reflect.Type) bool {
 // the anchor with the key key, and whether it keeps one. The anyPlace
 // argument tells whether isAny reports true for the type of the place. With
 // a resolver from [ResolveAlias], an any place gets only a value that
-// another any place gave. Any other place gets the value of a place that is
-// not an any place, or else the value of an any place.
+// another any place gave, and any other place gets only a value that a
+// place other than an any place gave.
 func (d *Decoder) kept(key string, anyPlace bool) (reflect.Value, bool) {
-	if d.resolveAlias == nil || !anyPlace {
-		if v, ok := d.anchorValueMap[key]; ok {
-			return v, true
-		}
+	values := d.anchorValueMap
+	if d.resolveAlias != nil && anyPlace {
+		values = d.anchorAnyMap
 	}
-	v, ok := d.anchorAnyMap[key]
+	v, ok := values[key]
 	return v, ok
 }
 
 // keepAny keeps v, which an any place that started from start gave, as the
 // value of the anchor with the key key. With a resolver from
-// [ResolveAlias], it does not replace the value of a place of another type.
+// [ResolveAlias], it keeps v for any places alone. The start and the
+// unknown fields that the decoder keeps for the anchor then belong to the
+// value of a place of another type, so keepAny does not change them.
 func (d *Decoder) keepAny(key string, v reflect.Value, start placeStart) {
-	if d.resolveAlias == nil {
-		d.anchorValueMap[key] = v
-	} else {
+	if d.resolveAlias != nil {
 		d.anchorAnyMap[key] = v
-		if _, typed := d.anchorValueMap[key]; typed {
-			// The start and the unknown fields belong to the typed value.
-			return
-		}
+		return
 	}
+	d.anchorValueMap[key] = v
 	d.keepStart(key, start)
 	delete(d.anchorUnknown, key)
 }
@@ -3361,11 +3360,11 @@ func (d *Decoder) forget(key string) {
 // startsApart returns. Two places of one type that do not hold a value of
 // their own start from the start of that type, and startsApart does not
 // ask StartValue for it. A place that holds a value starts from that
-// value, and startsApart copies it only for a place that starts apart. An anchor that the decoder
-// read into an any value started from nil. Places of two types start from
-// one value only when both start from zero. An interface value does not
-// decode the anchor again for its start. It takes the value that kept
-// returns.
+// value, and startsApart copies it only for a place that starts apart.
+// Without a resolver from [ResolveAlias], an anchor that the decoder read
+// into an any value started from nil. Places of two types start from one
+// value only when both start from zero. An interface value does not decode
+// the anchor again for its start. It takes the value that kept returns.
 func (d *Decoder) startsApart(
 	key string, typ reflect.Type, held reflect.Value, node ast.Node,
 ) (reflect.Value, bool) {
@@ -4412,12 +4411,12 @@ func (d *Decoder) refusesNode(typ reflect.Type, node ast.Node) error {
 //
 // With a resolver from [ResolveAlias], the key names one node. The decoder
 // keeps the value under the rule of [Decoder.keeps], as it keeps the value
-// of an anchor that it reads. Each later alias of the anchor takes the
-// value and does not read the anchor again, except where kept returns
-// another value or takesKept refuses the value. The decoder thus treats
-// an anchor outside the node that it decodes as one inside. Without a
-// resolver, the key is a name that a later anchor can take, so the decoder
-// keeps nothing.
+// of an anchor that it reads into an any value. Each later any place at an
+// alias of the anchor takes the value and does not read the anchor again.
+// A place of another type does not take it, as kept describes. The decoder
+// thus treats an anchor outside the node that it decodes as one inside.
+// Without a resolver, the key is a name that a later anchor can take, so
+// the decoder keeps nothing.
 func (d *Decoder) readAliasedAnchor(ctx context.Context, key string, node ast.Node) (any, error) {
 	d.aliasDepth++
 	defer func() { d.aliasDepth-- }()

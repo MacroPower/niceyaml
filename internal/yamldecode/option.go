@@ -225,12 +225,15 @@ func AliasBudget(nodes, textBytes, depth int) DecodeOption {
 // over that anchor. It keeps the value of an anchor that an alias reads
 // into an any value, as it keeps the value of an anchor that it reads.
 // Each later alias of the anchor takes that value, but an any value takes
-// only a value that another any value read. An alias in a place whose type
-// decodes itself takes only a value that the unmarshaler of that type gave,
-// and otherwise reads the anchor again. The decoder does not keep the value
-// of a read in which an alias inside its open anchor read as null, because
-// that null depends on where the read starts. An inline field with the
-// alias option reads the anchor of its merge key in the same way.
+// only a value that another any value read. A place of another type, such
+// as map[string]any, does not take a value that an any value read, because
+// an any value names some map keys differently. An alias in a place whose
+// type decodes itself takes only a value that the unmarshaler of that type
+// gave. A place that does not take a value reads the anchor again. The
+// decoder does not keep the value of a read in which an alias inside its
+// open anchor read as null, because that null depends on where the read
+// starts. An inline field with the alias option reads the anchor of its
+// merge key in the same way.
 func ResolveAlias(resolve func(alias *ast.AliasNode) (ast.Node, bool)) DecodeOption {
 	return func(d *Decoder) error {
 		d.resolveAlias = resolve
@@ -323,12 +326,14 @@ func ReportUnknownField(fn func(err error)) DecodeOption {
 // anchor started from. A place that starts from another value decodes the
 // anchor again from its own start. Two places of one type that do not hold
 // a value of their own, such as two elements, count as places with one
-// start. The decoder does not call start to compare them. An anchor that
-// the decoder read into an any value started from nil. Places of two types
-// start from one value only when both start from zero. Without
-// [ResolveAlias], an interface value takes the value of the anchor as
-// go-yaml gives it. With it, an any value takes only the value that another
-// any value read from the anchor.
+// start. The decoder does not call start to compare them. Places of two
+// types start from one value only when both start from zero.
+//
+// Without [ResolveAlias], an interface value takes the value of the anchor
+// as go-yaml gives it, and an anchor that the decoder read into an any
+// value started from nil. With it, an any value takes only the value that
+// another any value read from the anchor, and a place of another type does
+// not take that value.
 //
 // Equal starts are not enough when a type decodes itself. A place of such
 // a type takes only a value that the unmarshaler of that type gave. A

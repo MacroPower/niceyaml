@@ -13288,7 +13288,7 @@ func TestDocument_Decode_AnyAtAlias(t *testing.T) {
 		assert.Equal(t, got.C, got.G)
 	})
 
-	t.Run("a map shares the value of an any place", func(t *testing.T) {
+	t.Run("a map does not share the value of an any place", func(t *testing.T) {
 		t.Parallel()
 
 		var got struct {
@@ -13301,7 +13301,8 @@ func TestDocument_Decode_AnyAtAlias(t *testing.T) {
 
 		got.C["y"] = uint64(2)
 
-		assert.Equal(t, map[string]any{"n": entries}, got.A)
+		assert.Equal(t, map[string]any{"n": map[string]any{"x": uint64(1)}}, got.A)
+		assert.Equal(t, entries, got.C)
 	})
 
 	t.Run("an any read of an outer anchor keeps the typed value", func(t *testing.T) {
@@ -13361,6 +13362,174 @@ func TestDocument_Decode_AnyAtAlias(t *testing.T) {
 		require.ErrorContains(t, err, `$.A.y~: unknown field "y"`)
 		require.ErrorContains(t, err, `$.E.y~: unknown field "y"`)
 		assert.NotContains(t, err.Error(), "$.C")
+	})
+}
+
+// TestDocument_Decode_MapAtAliasOfAnyAnchor checks that a map[string]any at
+// an alias reads its keys as it reads them without the alias, whichever
+// other fields read the anchor.
+func TestDocument_Decode_MapAtAliasOfAnyAnchor(t *testing.T) {
+	t.Parallel()
+
+	const (
+		nullKey      = "a: &m {~ : 1}\nx: *m\n"
+		binaryKey    = "a: &m {!!binary aGk= : 1}\nx: *m\n"
+		sequenceKey  = "a: &m {[1]: a}\nx: *m\n"
+		mappingKey   = "a: &m {{b: 1}: a}\nx: *m\n"
+		timestampKey = "a: &m {!!timestamp 2001-01-01: 1}\nx: *m\n"
+	)
+
+	var (
+		anyType = reflect.TypeFor[any]()
+		mapType = reflect.TypeFor[map[string]any]()
+
+		one     = uint64(1)
+		anyNull = map[string]any{"null": one}
+		mapNull = map[string]any{"": one}
+	)
+
+	// A struct with the field X of type map[string]any decodes each input.
+	// The struct also has a field named other when other is not empty, and
+	// the test runs both orders of the two fields.
+	tcs := map[string]struct {
+		otherType reflect.Type
+		wantOther any
+		want      map[string]any
+		input     string
+		other     string
+		err       string
+	}{
+		"null key": {
+			input: nullKey,
+			want:  mapNull,
+		},
+		"null key beside a map": {
+			input:     nullKey,
+			other:     "A",
+			otherType: mapType,
+			want:      mapNull,
+			wantOther: mapNull,
+		},
+		"null key beside an any": {
+			input:     nullKey,
+			other:     "A",
+			otherType: anyType,
+			want:      mapNull,
+			wantOther: anyNull,
+		},
+		"null key beside an any at another alias": {
+			input:     "a: &m {~ : 1}\ny: *m\nx: *m\n",
+			other:     "Y",
+			otherType: anyType,
+			want:      mapNull,
+			wantOther: anyNull,
+		},
+		"null key beside an any that holds the anchor": {
+			input:     "a: {n: &m {~ : 1}}\nx: *m\n",
+			other:     "A",
+			otherType: anyType,
+			want:      mapNull,
+			wantOther: map[string]any{"n": anyNull},
+		},
+		"null key at a tagged alias": {
+			input: "a: &m {~ : 1}\nx: !t *m\n",
+			want:  mapNull,
+		},
+		"binary key": {
+			input: binaryKey,
+			want:  map[string]any{"hi": one},
+		},
+		"binary key beside an any": {
+			input:     binaryKey,
+			other:     "A",
+			otherType: anyType,
+			want:      map[string]any{"hi": one},
+			wantOther: map[string]any{"[104 105]": one},
+		},
+		"null key and empty key": {
+			input: "a: &m {~ : 1, \"\" : 2}\nx: *m\n",
+			err:   `1:15: $.x.''~: duplicate key ""`,
+		},
+		"sequence key": {
+			input: sequenceKey,
+			err:   "1:8: expected string, got sequence",
+		},
+		"sequence key beside an any": {
+			input:     sequenceKey,
+			other:     "A",
+			otherType: anyType,
+			err:       "1:8: expected string, got sequence",
+		},
+		"mapping key": {
+			input: mappingKey,
+			err:   "1:8: expected string, got mapping",
+		},
+		"mapping key beside an any": {
+			input:     mappingKey,
+			other:     "A",
+			otherType: anyType,
+			err:       "1:8: expected string, got mapping",
+		},
+		"timestamp key": {
+			input: timestampKey,
+			err:   "1:20: $.x.2001-01-01~: expected string, got timestamp",
+		},
+		"timestamp key beside an any": {
+			input:     timestampKey,
+			other:     "A",
+			otherType: anyType,
+			err:       "1:20: $.x.2001-01-01~: expected string, got timestamp",
+		},
+	}
+
+	for name, tc := range tcs {
+		x := reflect.StructField{Name: "X", Type: mapType}
+		orders := map[string][]reflect.StructField{"map field alone": {x}}
+
+		if tc.other != "" {
+			other := reflect.StructField{Name: tc.other, Type: tc.otherType}
+			orders = map[string][]reflect.StructField{
+				"map field first": {x, other},
+				"map field last":  {other, x},
+			}
+		}
+
+		for order, fields := range orders {
+			t.Run(name+"/"+order, func(t *testing.T) {
+				t.Parallel()
+
+				target := reflect.New(reflect.StructOf(fields))
+
+				err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), target.Interface())
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err)
+
+					return
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, target.Elem().FieldByName("X").Interface())
+
+				if tc.other != "" {
+					assert.Equal(t, tc.wantOther, target.Elem().FieldByName(tc.other).Interface())
+				}
+			})
+		}
+	}
+
+	t.Run("any places share one map", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := yamltest.FirstDocument(t, "a: &m {k: 1}\nx: *m\ny: *m\n").
+			Decode[struct{ X, Y any }](t.Context())
+		require.NoError(t, err)
+
+		x, ok := got.X.(map[string]any)
+		require.True(t, ok)
+
+		x["n"] = 2
+
+		assert.Equal(t, map[string]any{"k": one, "n": 2}, got.Y)
 	})
 }
 
