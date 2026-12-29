@@ -124,7 +124,7 @@
  }
  
  // validateMapKey checks the key keyNode of a mapping, whose ":" is
-@@ -2475,20 +2437,8 @@
+@@ -2440,20 +2402,8 @@
  	}
  	keyCol := key.GetToken().Position.Column
  	keyLine := key.GetToken().Position.Line
@@ -143,13 +143,13 @@
  
 -	if tk.Column() != keyCol && tk.Line() == keyLine && (ctx.isFlow || !isTagAboveKeyColon(tk)) &&
 +	if tk.Column() != keyCol && tk.Line() == keyLine &&
- 		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
+ 		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk) ||
+ 			isEmptyBlockKey(ctx, tk)) {
  		// a: b:
- 		//    ^
-@@ -2500,14 +2450,27 @@
- 		// the check names it.
- 		// a: ? [b]
- 		//    ^
+@@ -2470,14 +2420,27 @@
+ 		// The token groups leave out the ":" of an empty key too.
+ 		// : : b
+ 		//   ^
 -		//
 -		// Outside a flow collection, a lone tag with its ":" on a later
 -		// line starts the mapping of the value, so the check passes it.
@@ -315,7 +315,7 @@
  			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
  			mapKeyTk.LineComment = nil
  			mapKeyTk.Token = nil
-@@ -2334,14 +2310,13 @@
+@@ -2398,14 +2374,13 @@
  // earlier line can take the ":" as the end of its explicit key, as
  // explicitKeyTakesColon says. A node alone on its line at the column of
  // the ":", or alone after a "-" there, stays the key of the ":". Go-yaml
@@ -334,7 +334,7 @@
 +// indicator, as in "a:\n: c". The anchor or the tag then belongs to the
 +// mapping that the ":" starts. The parser refuses the ":" when it stands at
 +// or left of the column of the entry around a tag, as in "a:\n  !t\n: 1".
- func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool {
+ func startsEmptyBlockKey(tokens []*Token, i int) bool {
  	colon := tokens[i]
  	n := skipCommentsBack(tokens, i)
 @@ -2355,10 +2330,7 @@

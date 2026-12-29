@@ -1804,11 +1804,11 @@ func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 // isEmptyBlockKey reports whether tk is a ":" outside a flow collection
 // that the token groups leave alone, and that opens a block mapping. Such
 // a ":" starts a pair whose implicit key is empty, as in ": b" and
-// "a: b\n: c". On its line, only a "-", a "?", or the ":" of an explicit key
-// can stand before it, as in "- : b", "? : b", and "? a\n: : b". The value
-// of an implicit key cannot be a mapping on the line of its ":", so
-// "a: !t : b" keeps go-yaml's refusal, as "key: : b" does. The scanner puts
-// the content of a block scalar without text at the ":" below it, as in
+// "a: b\n: c". On its line, only a "-", a "?", or another ":" can stand
+// before it, as in "- : b", "? : b", and "? a\n: : b". The value of an
+// implicit key cannot be a mapping on the line of its ":", so parseMapValue
+// refuses "key: : b", and "a: !t : b" keeps go-yaml's refusal. The scanner
+// puts the content of a block scalar without text at the ":" below it, as in
 // "a: |\n: b", but that content does not stand on the line of the ":".
 func isEmptyBlockKey(ctx *context, tk *Token) bool {
 	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
@@ -2404,7 +2404,8 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	keyLine := key.GetToken().Position.Line
 
 	if tk.Column() != keyCol && tk.Line() == keyLine &&
-		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk)) {
+		(tk.GroupType() == TokenGroupMapKey || tk.GroupType() == TokenGroupMapKeyValue || p.isBlockCollectionKey(ctx, tk) ||
+			isEmptyBlockKey(ctx, tk)) {
 		// a: b:
 		//    ^
 		//
@@ -2415,6 +2416,10 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// the check names it.
 		// a: ? [b]
 		//    ^
+		//
+		// The token groups leave out the ":" of an empty key too.
+		// : : b
+		//   ^
 		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
 	}
 

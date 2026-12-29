@@ -5695,17 +5695,18 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 		// the value of that key cannot be a mapping on its line.
 		"after the colon of an empty key left of an explicit key that holds an anchor": {
 			input: "a:\n  ? &x\n: : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 			pos:   "3:3",
 		},
+		// The first ":" stands left of the mapping of the sequence entry.
 		"after a colon left of an explicit key that holds an anchor in a sequence entry": {
 			input: "- ? &x\n: : 1\n",
-			msg:   "found an invalid key for this map",
-			pos:   "2:3",
+			msg:   "value is not allowed in this context",
+			pos:   "2:1",
 		},
 		"after two colons of an explicit key that holds an anchor": {
 			input: "? &x\n: : : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 			pos:   "2:5",
 		},
 		// The inner "?" has no ":", so the first ":" ends the key of the outer "?".
@@ -5852,18 +5853,131 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 		// No "?" takes the first ":", so it starts an empty implicit key.
 		"after the colon of an empty key left of an explicit key without a value": {
 			input: "a:\n  ? b\n: : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 			pos:   "3:3",
 		},
+		// The first ":" stands left of the mapping of the sequence entry.
 		"after a colon left of an explicit key without a value in a sequence entry": {
 			input: "- ? a\n: : 1\n",
-			msg:   "found an invalid key for this map",
-			pos:   "2:3",
+			msg:   "value is not allowed in this context",
+			pos:   "2:1",
 		},
 		"after two colons of an outer key that holds an explicit key without a value": {
 			input: "? ? a\n: : : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 			pos:   "2:5",
+		},
+		"after the colon of an empty key left of an explicit key without a node": {
+			input: "a:\n  ?\n: : 1\n",
+			msg:   "mapping value is not allowed in this context",
+			pos:   "3:3",
+		},
+		"after the colon of an empty key left of a flow sequence key": {
+			input: "a:\n  ? [a]\n: : 1\n",
+			msg:   "mapping value is not allowed in this context",
+			pos:   "3:3",
+		},
+		"after the colon of an empty key left of a flow mapping key": {
+			input: "a:\n  ? {a: b}\n: : 1\n",
+			msg:   "mapping value is not allowed in this context",
+			pos:   "3:3",
+		},
+		"after the colon of an empty key left of an explicit key without a node below a comment line": {
+			input: "a:\n  ?\n# c\n: : 1\n",
+			msg:   "mapping value is not allowed in this context",
+			pos:   "4:3",
+		},
+		"after the colon of an empty key left of an explicit key without a node in an explicit key": {
+			input: "? a:\n    ?\n  : : 1\n",
+			msg:   "mapping value is not allowed in this context",
+			pos:   "3:5",
+		},
+		"after the colon of an empty key left of a flow sequence key in an explicit key": {
+			input: "? a:\n    ? [a]\n  : : 1\n",
+			msg:   "mapping value is not allowed in this context",
+			pos:   "3:5",
+		},
+		// The outer "?" takes the first ":", which stands left of the inner "?".
+		"after the colon of an outer key that holds an explicit key without a node": {
+			input: "? ?\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Mapping null",
+				"MappingValue null",
+				"MappingKey ?",
+				"Null null",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of an outer key whose mapping ends with an explicit key without a node": {
+			input: "? b: c\n  ?\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Mapping :",
+				"MappingValue :",
+				"String b",
+				"String c",
+				"MappingValue null",
+				"MappingKey ?",
+				"Null null",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of an outer key whose nested mapping holds a flow sequence key": {
+			input: "? a:\n    ? [a]\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Mapping :",
+				"MappingValue :",
+				"String a",
+				"Mapping ]",
+				"MappingValue ]",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
+		},
+		"after the colon of an outer key whose sequence holds a flow sequence key": {
+			input: "? - ? [a]\n: : 1\n",
+			want: []string{
+				"Document :",
+				"Mapping :",
+				"MappingValue :",
+				"MappingKey ?",
+				"Sequence -",
+				"Mapping ]",
+				"MappingValue ]",
+				"MappingKey ?",
+				"Sequence [",
+				"String a",
+				"Null null",
+				"Mapping :",
+				"MappingValue :",
+				"Null null",
+				"Integer 1",
+			},
 		},
 		"after the colon of a flow sequence key": {
 			input: "? [a]\n: : 1\n",
@@ -6398,7 +6512,7 @@ func TestParse_EmptyKeyInBlockMapping(t *testing.T) {
 		},
 		"after the colon of a key": {
 			input: "key: : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 			pos:   "1:6",
 		},
 		// YAML puts the ":" of an explicit key at the column of its "?".
@@ -10660,11 +10774,11 @@ func TestParse_EmptyKeyInExplicitKey(t *testing.T) {
 		// line of its ":".
 		"with another empty key on its line": {
 			input: "? : : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 		},
 		"with another empty key on its line below the indicator": {
 			input: "?\n  : : 1\n",
-			msg:   "found an invalid key for this map",
+			msg:   "mapping value is not allowed in this context",
 		},
 		"with an anchored empty key on its line": {
 			input: "? : &x : 1\n",

@@ -2170,7 +2170,7 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 		tk := tokens[i]
 		switch tk.Type() {
 		case token.MappingValueType:
-			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && startsEmptyBlockKey(tokens, i, keyEnds) {
+			if len(flows) == 0 && tk.GroupType() == TokenGroupNone && startsEmptyBlockKey(tokens, i) {
 				// The ":" starts a pair of a block mapping whose implicit
 				// key is empty, as in ": b", "a: b\n: c", and "- : b".
 				// The parser reads the ":" as a pair with a null key.
@@ -2358,17 +2358,17 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 
 // startsEmptyBlockKey reports whether the ":" at tokens[i], outside every
 // flow collection and every token group, starts a pair of a block mapping
-// whose implicit key is empty. keyEnds holds the ends of the flow
-// collections of explicit keys, as flowCollectionKeyEnds returns them.
-// Comments do not count, so each parse mode gives the same answer.
+// whose implicit key is empty. Comments do not count, so each parse mode
+// gives the same answer.
 //
 // The ":" starts an empty key when no token comes before it, as in ": b".
-// On the line of the ":", only a "-", a "?", or the ":" of an explicit key
-// can come before it, as in "- : b", "? : b", and "? a\n: : b". A ":" that
-// starts the node of an explicit key also starts an empty key on a later
-// line, as in "? \n  : b" and "? &x\n  : b". Go-yaml reads any other
-// token that ends on the line of the ":" as its key, so "key: : b" and
-// "this\n is\n  invalid: x" keep their readings.
+// On the line of the ":", only a "-", a "?", or another ":" can come before
+// it, as in "- : b", "? : b", and "? a\n: : b". The parser refuses
+// "key: : b", where the other ":" ends an implicit key. A ":" that starts
+// the node of an explicit key also starts an empty key on a later line, as
+// in "? \n  : b" and "? &x\n  : b". Go-yaml reads any other token that ends
+// on the line of the ":" as its key, so "this\n is\n  invalid: x" keeps its
+// reading.
 //
 // The token before the ":" can end on another line. Then a "?" on an
 // earlier line can take the ":" as the end of its explicit key, as
@@ -2381,7 +2381,7 @@ func createMapKeyByMappingValue(tokens []*Token) ([]*Token, error) {
 // indicator, as in "a:\n: c". The anchor or the tag then belongs to the
 // mapping that the ":" starts. The parser refuses the ":" when it stands at
 // or left of the column of the entry around a tag, as in "a:\n  !t\n: 1".
-func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool {
+func startsEmptyBlockKey(tokens []*Token, i int) bool {
 	colon := tokens[i]
 	n := skipCommentsBack(tokens, i)
 	if n == 0 {
@@ -2392,7 +2392,7 @@ func startsEmptyBlockKey(tokens []*Token, i int, keyEnds map[*Token]*Token) bool
 	}
 	prev := tokens[n-1]
 	if endLine(prev) == colon.Line() {
-		return isLoneSequenceEntry(prev) || endsExplicitKeyColon(tokens, n-1, keyEnds)
+		return isLoneSequenceEntry(prev) || lastGroupToken(prev).Type() == token.MappingValueType
 	}
 	if explicitKeyTakesColon(tokens, n, colon) {
 		return false
@@ -2460,48 +2460,6 @@ func isLoneSequenceEntry(tk *Token) bool {
 // its origin is empty.
 func isStandInKey(tk *Token) bool {
 	return isLoneMappingKey(tk) && tk.RawToken().Origin == ""
-}
-
-// endsExplicitKeyColon reports whether tokens[c], a ":" outside a token
-// group, is the ":" of an explicit key in a block mapping, as in
-// "? a\n:". createMapKeyByMappingValue groups such a ":" with the "?" and
-// the node of its key in place, so the group before the ":" ends with it.
-// The ":" of a key without a node, or of a key whose node is a flow
-// collection or a block collection, stays out of a group. It then stands
-// on a line below the "?" or the "]" or "}" before it, as in "? \n:" and
-// "? [a]\n:", or closesBlockCollectionKey takes it, as in "? - a\n:". The
-// ":" of a key that holds only an anchor and other properties stays out of
-// a group too, as in "? &x\n:". explicitKeyTakesColon tells it from the ":"
-// of an empty implicit key left of the "?", as in "a:\n  ? &x\n:". The
-// block collection of an outer explicit key can end with a key that holds
-// only an anchor, as in "? a: b\n  ? &x\n:", or with a key whose group has
-// no ":", as in "? ? a\n:". closesBlockCollectionKey then finds the ":" of
-// the outer "?".
-// Comment lines can stand between the key and the ":". The ":" of
-// "? \n  :" starts an empty key in the node of the "?", so it does not
-// count.
-func endsExplicitKeyColon(tokens []*Token, c int, keyEnds map[*Token]*Token) bool {
-	colon := tokens[c]
-	if colon.GroupType() != TokenGroupNone || colon.Type() != token.MappingValueType {
-		return false
-	}
-	m := skipCommentsBack(tokens, c)
-	if m == 0 {
-		return false
-	}
-	key := tokens[m-1]
-	switch {
-	case key.GroupType() == TokenGroupMapKey && key.Group.Last() == colon:
-		return key.Group.First().Type() == token.MappingKeyType
-	case isLoneMappingKey(key):
-		return blockKeyEmptyKeyColon(tokens, m-1) != c
-	case keyEnds[key] != nil:
-		return endLine(key) != colon.Line()
-	}
-	if followsBlockKeyProperties(tokens, c) && explicitKeyTakesColon(tokens, m, colon) {
-		return true
-	}
-	return closesBlockCollectionKey(tokens, c)
 }
 
 // explicitKeyTakesColon reports whether the "?" of an explicit key on a
