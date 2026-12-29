@@ -243,8 +243,8 @@
 +}
 +
  // continuedValue reports whether value, past its anchors and tags, is a
- // block scalar with text or a plain scalar on several lines, such as
- // "|\n  x" or "x\n  y". It also reports an alias that leads to such a
+ // block scalar that blockScalarOf reports or a plain scalar on several
+ // lines, such as "|\n  x" or "x\n  y". It also reports an alias that leads
 @@ -3214,13 +3272,12 @@
  // quotedKeyBeforeContinuedValue reports whether n, a pair of a block
  // mapping, has an explicit key whose node is a quoted scalar, and a value

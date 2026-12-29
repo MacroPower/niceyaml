@@ -535,9 +535,9 @@
  // niceyaml: the parse of internal/docparse indents the empty lines at the
  // end of a block scalar with the keep indicator "+". Go-yaml's printer
 @@ -1984,6 +2206,18 @@
- // hold the content, so the text leaves out the content lines. The token of
- // the content also holds the indent of the next entry, and the text keeps
- // that indent.
+ // text after it. The quotes hold the content, so the text leaves out the
+ // content lines. The token of the content also holds the indent of the next
+ // entry, and the text keeps that indent.
 +//
 +// An entry, a colon, or a comment can follow the text of an alias on a line
 +// of its own. A block scalar that ends a reference document can lack the

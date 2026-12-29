@@ -835,18 +835,19 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 // defaults included, and the options of the decode. It reads an alias as
 // the content of its anchor. Below the value, an alias of an anchored null
 // reaches the function for the type of its place, as the null at the anchor
-// does. The exception is a null key right before a block scalar that holds
-// text or a plain scalar on several lines, as in "*n : |\n  t". The decode
-// function reads such a key as a null without an anchor. The key reaches a
-// function only when the key type of the map is not a pointer. The decode
-// function does not run a [Validator], and it does not admit the keys of
-// [WithAllowedFields]. For a field tagged `yaml:",inline"`, the value is the
-// whole mapping of the struct that holds the field, as [WithUnknownFields]
-// describes. A decode into a pointer to T calls fn again, so the decode
-// function returns an error for such a target. A function that decodes T by
-// its fields decodes into a second type with those fields, such as
-// `type fields T`. A function that needs the YAML text of the value decodes
-// into a [yaml.RawMessage].
+// does. The exception is a null key right before a plain scalar on several
+// lines or a block scalar, as in "*n : |\n  t". The decode function reads
+// such a key as a null without an anchor. It keeps the anchor before a block
+// scalar without text and before one whose value ends in a space or a tab. A
+// null key without an anchor reaches a function only when the key type of the
+// map is not a pointer. The decode function does not run a [Validator], and
+// it does not admit the keys of [WithAllowedFields]. For a field tagged
+// `yaml:",inline"`, the value is the whole mapping of the struct that holds
+// the field, as [WithUnknownFields] describes. A decode into a pointer to T
+// calls fn again, so the decode function returns an error for such a target.
+// A function that decodes T by its fields decodes into a second type with
+// those fields, such as `type fields T`. A function that needs the YAML text
+// of the value decodes into a [yaml.RawMessage].
 //
 // The decoder writes the value out as text for the decode function. A
 // decode of a value that holds an alias then fails when the text that the

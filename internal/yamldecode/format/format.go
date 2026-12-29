@@ -1338,10 +1338,12 @@ func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 }
 
 // writtenQuoted reports whether the formatter writes lit, a block scalar,
-// as a double-quoted scalar. That holds when the value of lit is empty or
-// holds only spaces, tabs, and line breaks, as formatLiteral describes.
+// as a double-quoted scalar. That holds when the value of lit is empty, when
+// it holds only spaces, tabs, and line breaks, and when it ends in a space or
+// a tab, as formatLiteral describes.
 func writtenQuoted(lit *ast.LiteralNode) bool {
-	return strings.Trim(lit.Value.Value, " \t\n") == ""
+	value := lit.Value.Value
+	return strings.Trim(value, " \t\n") == "" || strings.TrimRight(value, " \t") != value
 }
 
 // contentLines returns the count of the lines of the content of lit, up to
@@ -2459,12 +2461,16 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 //
 // Go-yaml misreads or refuses many block scalars whose value is empty or
 // holds only spaces, tabs, and line breaks. It reads "|+" as "\n", and it
-// refuses "k: |\n\n# c" and "- |\n\n- a". So the formatter writes each
-// scalar that writtenQuoted reports as a double-quoted scalar on the line of
-// its header, as in "\"\"" for "|2+" and "\"\\n\"" for "|+\n\n". The quotes
-// hold the content, so the text leaves out the content lines. The token of
-// the content also holds the indent of the next entry, and the text keeps
-// that indent.
+// refuses "k: |\n\n# c" and "- |\n\n- a". Go-yaml also drops the spaces at the
+// end of a value under strip chomping, and the spaces and tabs at the end of
+// a value that ends the input. It reads "|-\n  t \n" and "|\n  t\t" as "t".
+// So the formatter writes each scalar that writtenQuoted reports as a
+// double-quoted scalar on the line of its header, as in "\"\"" for "|2+",
+// "\"\\n\"" for "|+\n\n", and "\"t \"" for "|-\n  t \n". The value alone
+// decides, so the form of a scalar does not depend on its header or on the
+// text after it. The quotes hold the content, so the text leaves out the
+// content lines. The token of the content also holds the indent of the next
+// entry, and the text keeps that indent.
 //
 // An entry, a colon, or a comment can follow the text of an alias on a line
 // of its own. A block scalar that ends a reference document can lack the
@@ -3446,10 +3452,10 @@ func (f *Formatter) scalarKey(n *ast.MappingValueNode) bool {
 }
 
 // continuedValue reports whether value, past its anchors and tags, is a
-// block scalar with text or a plain scalar on several lines, such as
-// "|\n  x" or "x\n  y". It also reports an alias that leads to such a
-// scalar, also through other aliases, because the formatter writes the
-// scalar in place of the alias.
+// block scalar that blockScalarOf reports or a plain scalar on several
+// lines, such as "|\n  x" or "x\n  y". It also reports an alias that leads
+// to such a scalar, also through other aliases, because the formatter writes
+// the scalar in place of the alias.
 //
 // niceyaml: go-yaml counts the indent of the value of a block mapping from
 // the column of the scalar of its key, and not from the column where the

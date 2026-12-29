@@ -47084,6 +47084,138 @@ func TestDocument_Decode_TextOfBlockScalarWithoutText(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlockScalarEndingInBlanks(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml drops blanks at the end of a block scalar with strip chomping,
+	// and at the end of a block scalar that ends the input without a line
+	// break. A type that reads text gets the value of a scalar that ends in
+	// a space or a tab in double quotes. Go-yaml and niceyaml read the text
+	// as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"indicator and a last line of blanks": {
+			input: "v: |2-\n   x\n    \nw: 1\n",
+			want:  "\" x\\n  \"\n",
+		},
+		"literal scalar": {
+			input: "v: |-\n  foo  \nw: 1\n",
+			want:  "\"foo  \"\n",
+		},
+		"folded scalar": {
+			input: "v: >-\n  foo  \nw: 1\n",
+			want:  "\"foo  \"\n",
+		},
+		"value before another key": {
+			input: "v:\n  a: |-\n    foo  \n  b: 1\n",
+			want:  "a: \"foo  \"\nb: 1\n",
+		},
+		"spaces at the end of the document": {
+			input: "v:\n  a: |\n    foo  ",
+			want:  "a: \"foo  \"\n",
+		},
+		"tab at the end of the document": {
+			input: "v: |\n  foo\t",
+			want:  "\"foo\\t\"\n",
+		},
+		"explicit key": {
+			input: "v:\n  ? |-\n    a \n  : 1\n  a: 2\n",
+			want:  "? \"a \"\n: 1\na: 2\n",
+		},
+		"comment after the header": {
+			input: "v: |- # c\n  foo  \n",
+			want:  "\"foo  \" # c\n",
+		},
+		"str tag": {
+			input: "v: !!str |-\n  foo  \n",
+			want:  "!!str \"foo  \"\n",
+		},
+		"alias": {
+			input: "a: &x |-\n  foo  \nv:\n  k: *x\n  l: 1\n",
+			want:  "k: \"foo  \"\nl: 1\n",
+		},
+		"mapping in a sequence before a comment line": {
+			input: "v:\n  - k: |-\n      foo  \n    l: 1\n  # d\n  - 2\n",
+			want:  "- k: \"foo  \"\n  l: 1\n# d\n- 2\n",
+		},
+		"line breaks of lone carriage returns": {
+			input: "v: |-\r  foo  \r",
+			want:  "\"foo  \"\r",
+		},
+		"header as a word of the value": {
+			input: "v: |2-\n   x  |2- b\t\n",
+			want:  "\" x  |2- b\\t\"\n",
+		},
+		"header as a word of the value after a str tag": {
+			input: "v: !!str |2-\n   x  |2- b\t\n",
+			want:  "!!str \" x  |2- b\\t\"\n",
+		},
+		"header as the last word of the value after a local tag": {
+			input: "v: !t |2-\n  use  |2- \n",
+			want:  "!t \"use  |2- \"\n",
+		},
+		"explicit key with a tab before a plain value on several lines": {
+			input: "v:\n  ? |-\n    x\t\n  : y\n    z\nw: 1\n",
+			want:  "? \"x\\t\" #\n: y\n  z\n",
+		},
+		"explicit key with a space before a plain value on several lines": {
+			input: "v:\n  ? |-\n    x \n  : y\n    z\nw: 1\n",
+			want:  "? \"x \" #\n: y\n  z\n",
+		},
+		"empty lines after the scalar": {
+			input: "v:\n  k: |-\n    foo  \n\n  l: 1\n",
+			want:  "k: \"foo  \"\nl: 1\n",
+		},
+		"implicit null key": {
+			input: "a: &x\nv:\n  *x : |-\n    foo  \n  b: 1\n",
+			want:  "&x null: \"foo  \"\nb: 1\n",
+		},
+		"tagged key": {
+			input: "v:\n  !!str a: |-\n    foo  \n  b: 1\n",
+			want:  "!!str a: \"foo  \"\nb: 1\n",
+		},
+		"number key after the tag of its mapping": {
+			input: "v: !t\n  010: |-\n    foo  \n  b: 1\n",
+			want:  "!t\n  ? 010\n  : \"foo  \"\n  b: 1\n",
+		},
+		"bare tag as the next key": {
+			input: "v:\n  b: |-\n    foo  \n  !t : 1\n",
+			want:  "b: \"foo  \"\n? !t\n: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfEmptyEntryWithComment(t *testing.T) {
 	t.Parallel()
 

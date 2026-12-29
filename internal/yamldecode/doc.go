@@ -29,27 +29,31 @@
 // document. When the text of an alias writes an anchored null without a tag,
 // it names the anchor before the null, as in "&x null". A decode of the text
 // then calls the unmarshaler there too. The text leaves out the name for an
-// implicit null key right before a block scalar that holds text or a plain
-// scalar on several lines, as in "*x : |\n  t". Go-yaml refuses an anchor
-// there. Go-yaml reads a plain key right after the tag of its mapping, such
-// as "!t", as a string of its source text. So before such a value or a block
-// scalar without text, the text writes a number, a boolean, or a null there
-// under a "?", as in "!t\n? 010\n: |". A plain key that starts with a
-// document marker, "...", or a byte order mark takes double quotes before
-// the same values, as in "\"--- a\": |". It does so only when no tag or
-// anchor stands before the key. Go-yaml also refuses a line break between a
-// core scalar tag, such as "!!str", and the header of a block scalar. So the
-// text writes the tag on the line of the header. A block scalar can end a
-// reference document without a final line break. The text of an alias in a
-// collection then ends the last line of that scalar, and the header takes
-// strip chomping when the value does not hold the added line break. The text
-// ends a block scalar in the same way when the scalar ends an explicit key
-// without a colon, because a colon takes the line after the key. Go-yaml
-// misreads or refuses many block scalars whose value is empty or holds only
-// spaces, tabs, and line breaks. So the text writes the value of each of
-// them in double quotes, as in "k: \"\"" for "k: |+". The diffs also add the
-// options and error types of this package. The tests in decode_patch_test.go
-// pin each case.
+// implicit null key right before a plain scalar on several lines or a block
+// scalar that keeps its header, as in "*x : |\n  t". Go-yaml refuses an
+// anchor there. Go-yaml reads a plain key right after the tag of its
+// mapping, such as "!t", as a string of its source text. So before such a
+// value or a block scalar that takes double quotes, the text writes a
+// number, a boolean, or a null there under a "?", as in "!t\n? 010\n: |". A
+// plain key that starts with a document marker, "...", or a byte order mark
+// takes double quotes before the same values, as in "\"--- a\": |". It does
+// so only when no tag or anchor stands before the key. Go-yaml also refuses
+// a line break between a core scalar tag, such as "!!str", and the header of
+// a block scalar. So the text writes the tag on the line of the header. A
+// block scalar can end a reference document without a final line break. The
+// text of an alias in a collection then ends the last line of that scalar,
+// and the header takes strip chomping when the value does not hold the added
+// line break. The text ends a block scalar in the same way when the scalar
+// ends an explicit key without a colon, because a colon takes the line after
+// the key. Go-yaml misreads or refuses many block scalars whose value is
+// empty or holds only spaces, tabs, and line breaks. It drops the spaces at
+// the end of a block scalar with strip chomping. It also drops the spaces
+// and tabs at the end of a block scalar that ends the input without a line
+// break. So the text writes each block scalar without text, and each one
+// whose value ends in a space or a tab, in double quotes. The text is
+// "k: \"\"" for "k: |+" and "k: \"t \"" for "k: |-\n  t \n". The diffs also
+// add the options and error types of this package. The tests in
+// decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. They also hold [DecodeText],

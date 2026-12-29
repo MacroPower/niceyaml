@@ -24958,14 +24958,12 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// the line break of the document to the name of the alias. A value that
 	// is itself the alias keeps the header and the end of the scalar, because
 	// no entry or comment follows it in the text. A scalar whose lines all
-	// end keeps its header too. A scalar without text takes double quotes.
+	// end keeps its header too. A scalar without text takes double quotes, and
+	// so does a scalar whose value ends in a space or a tab.
 	tcs := map[string]struct {
 		ref  string
 		src  string
 		want string
-		// The value that go-yaml reads for the text, when it differs from
-		// the value of the document.
-		stock any
 	}{
 		"block scalar": {
 			ref:  "a: &x |\n  t",
@@ -25130,9 +25128,7 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"last line of blanks past the indent of the scalar": {
 			ref:  "a: &x |2\n  t\n    ",
 			src:  "v:\n  - - *x\n  - 3\n",
-			want: "- - |2-\n    t\n      \n- 3",
-			// Go-yaml leaves the blanks at the end out of the value.
-			stock: []any{[]any{"t\n"}, uint64(3)},
+			want: "- - \"t\\n  \"\n- 3",
 		},
 		"explicit key without a colon": {
 			ref:  "a:\n  ? &x |\n    t",
@@ -25196,10 +25192,6 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 			assert.Equal(t, want.V, reread)
 			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 
-			if tc.stock != nil {
-				want.V = tc.stock
-			}
-
 			assert.Equal(t, want.V, stock)
 		})
 	}
@@ -25235,15 +25227,12 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 	// without a line break. The text writes a colon on the line after the
 	// key, so it ends the last line of the scalar. The header takes strip
 	// chomping when the value does not hold that line break. A scalar
-	// without text takes double quotes, and the colon follows on the next
-	// line.
+	// without text takes double quotes, and so does a scalar whose value ends
+	// in a space or a tab. The colon then follows on the next line.
 	tcs := map[string]struct {
 		ref  string
 		src  string
 		want string
-		// The value that go-yaml reads for the text, when it differs from
-		// the value of the document.
-		stock any
 		// Go-yaml refuses a text with a collection as a key.
 		refused bool
 	}{
@@ -25293,9 +25282,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		},
 		"last line of blanks past the indent of the scalar": {
 			src:  "v:\n  ? |\n    t\n     ",
-			want: "? |-\n  t\n   \n:\n",
-			// Go-yaml leaves the blanks at the end out of the value.
-			stock: map[string]any{"t\n": nil},
+			want: "? \"t\\n \"\n:\n",
 		},
 		"indentation indicator": {
 			src:  "v:\n  ? |2+\n     t\n    u",
@@ -25378,10 +25365,6 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-
-			if tc.stock != nil {
-				want.V = tc.stock
-			}
 
 			assert.Equal(t, want.V, stock)
 		})
