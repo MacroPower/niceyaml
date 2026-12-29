@@ -1265,8 +1265,8 @@ type errorConfig struct {
 	// problems, unless crosses is set. A binding below whose location
 	// resolved keeps its location too. A located Error otherwise gives way
 	// to a located Error or a Rebase below it, as [findAnchor] describes.
-	// [replacing] and [relocating] set it, and so do [Error.With] for an
-	// option that sets a location and the copy that [valueProblem] makes.
+	// [replacing] and [relocating] set it, and so does [Error.With] for an
+	// option that sets a location.
 	relocates bool
 	// The replacement that relocates marks goes on across each Rebase
 	// below, so a located heading below a Rebase does not keep its
@@ -6210,15 +6210,6 @@ func (e *markedError) Is(target error) bool {
 // that is not sealed, whose error [errors.As] reads through Unwrap.
 func (e *markedError) As(target any) bool {
 	return e.sealed && errors.As(e.err, target)
-}
-
-// without returns e without mark among its marks. The result does not
-// share a slice of marks with e.
-func (e *markedError) without(mark error) *markedError {
-	out := *e
-	out.marks = slices.DeleteFunc(slices.Clone(e.marks), func(m error) bool { return errors.Is(m, mark) })
-
-	return &out
 }
 
 // contextEnded reports whether err is, or wraps, the error of a context

@@ -18,58 +18,54 @@
 // next sync keeps it.
 //
 // The diffs repair defects of go-yaml's decoder and add the features that
-// niceyaml builds on. The decoder reads a text as the parser copy reads
-// it, and the patch tests of internal/yamlparse pin those readings. It
-// reads aliases, tags, and `<<` merge keys as YAML does where go-yaml
-// loops, panics, or misreads them. A struct reads the string keys of a
-// mapping that also holds a key of another kind, where go-yaml reads none
-// of the keys. The unmarshaler of a type reads an alias of an anchored null
-// as it reads the null at the anchor. The text that the decoder hands an
-// unmarshaler reads as the value of its node, with the comments of the
-// document. When the text of an alias writes an anchored null without a tag,
-// it names the anchor before the null, as in "&x null". A decode of the text
-// then calls the unmarshaler there too. The text leaves out the name for an
-// implicit null key right before a plain scalar on several lines or a block
-// scalar that keeps its header, as in "*x : |\n  t". Go-yaml refuses an
-// anchor there. Go-yaml reads a plain key right after the tag of its
-// mapping, such as "!t", as a string of its source text. So before such a
-// value or a block scalar that takes double quotes, the text writes a
-// number, a boolean, or a null there under a "?", as in "!t\n? 010\n: |". A
-// plain key that starts with a document marker, "...", or a byte order mark
-// takes double quotes before the same values, as in "\"--- a\": |". It does
-// so only when no tag or anchor stands before the key. Go-yaml also refuses
-// a line break between a core scalar tag, such as "!!str", and the header of
-// a block scalar. So the text writes the tag on the line of the header. A
-// block scalar can end a reference document without a final line break. The
-// text of an alias in a collection then ends the last line of that scalar,
-// and the header takes strip chomping when the value does not hold the added
-// line break. The text ends a block scalar in the same way when the scalar
-// ends an explicit key without a colon, because a colon takes the line after
-// the key. Go-yaml misreads or refuses many block scalars whose value is
-// empty or holds only spaces, tabs, and line breaks. It drops the spaces at
-// the end of a block scalar with strip chomping. It also drops the spaces
-// and tabs at the end of a block scalar that ends the input without a line
-// break. It misreads or refuses many block scalars without an indentation
+// niceyaml builds on. The decoder reads a text as the parser copy reads it,
+// and the patch tests of internal/yamlparse pin those readings. It reads
+// aliases, tags, and `<<` merge keys as YAML does where go-yaml loops, panics,
+// or misreads them. A struct reads the string keys of a mapping that also
+// holds a key of another kind, where go-yaml reads none of the keys. The
+// unmarshaler of a type reads an alias of an anchored null as it reads the
+// null at the anchor. The text that the decoder hands an unmarshaler reads as
+// the value of its node, with the comments of the document. Go-yaml reads a
+// plain key right after the tag of its mapping, such as "!t", as a string of
+// its source text. So before a plain scalar on several lines or a block
+// scalar, the text writes a number, a boolean, or a null there under a "?", as
+// in "!t\n? 010\n: |". A plain key that starts with a document marker, "...",
+// or a byte order mark takes double quotes before the same values, as in
+// "\"--- a\": |". It does so only when no tag or anchor stands before the key.
+// Go-yaml also refuses a line break between a core scalar tag, such as
+// "!!str", and the header of a block scalar. So the text writes the tag on the
+// line of the header. A block scalar can end a reference document without a
+// final line break. The text of an alias in a collection then ends the last
+// line of that scalar, and the header takes strip chomping when the value does
+// not hold the added line break. The text ends a block scalar in the same way
+// when the scalar ends an explicit key without a colon, because a colon takes
+// the line after the key. Go-yaml misreads or refuses many block scalars whose
+// value is empty or holds only spaces, tabs, and line breaks. It drops the
+// spaces at the end of a block scalar with strip chomping. It also drops the
+// spaces and tabs at the end of a block scalar that ends the input without a
+// line break. It misreads or refuses many block scalars without an indentation
 // indicator whose first content line starts with a tab. So the text writes a
 // block scalar in double quotes when the scalar does not hold text, when its
 // value ends in a space or a tab, or when it starts with such a tab. The text
-// is "k: \"\"" for "k: |+", "k: \"t \"" for "k: |-\n  t \n", and
-// "k: \"\\tt\"" for "k: |-\n  \tt". The diffs also add the options and error
-// types of this package. The tests in decode_patch_test.go pin each case.
+// is "k: \"\"" for "k: |+", "k: \"t \"" for "k: |-\n  t \n", and "k: \"\\tt\""
+// for "k: |-\n  \tt". The diffs also add the options and error types of this
+// package. The tests in decode_patch_test.go pin each case.
 //
-// The files that sync.sh does not write stand in for the parts of go-yaml
-// that the copy needs outside those files. They also hold [DecodeText],
-// which go-yaml lacks. The decode options are copies
-// of go-yaml's, because go-yaml's options set the unexported fields of
-// go-yaml's own Decoder. The Unmarshal and NodeToValue functions are
-// copies of go-yaml's too. The comment, map, validator, and unmarshaler
-// types are aliases of go-yaml's types. So a type that implements an
-// unmarshaler interface of go-yaml decodes itself through the copy. The
-// errors package builds go-yaml's error types, so [errors.As] to a
-// [*github.com/goccy/go-yaml.TypeError] matches an error of the copy.
+// The files that sync.sh does not write stand in for the parts of go-yaml that
+// the copy needs outside those files. The decode options are copies of
+// go-yaml's, because go-yaml's options set the unexported fields of go-yaml's
+// own Decoder. The files also hold the options that go-yaml lacks, such as
+// [CallbackUnmarshaler]. A function from that option decodes its value through
+// the callback that an UnmarshalYAML method gets, and not from a text of the
+// value. The Unmarshal and NodeToValue functions are copies of go-yaml's too.
+// The comment, map, validator, and unmarshaler types are aliases of go-yaml's
+// types. So a type that implements an unmarshaler interface of go-yaml decodes
+// itself through the copy. The errors package builds go-yaml's error types, so
+// [errors.As] to a [*github.com/goccy/go-yaml.TypeError] matches an error of
+// the copy.
 //
 // A decode of the copy does not call the functions that
 // [github.com/goccy/go-yaml.RegisterCustomUnmarshaler] registers, because
 // go-yaml keeps them in unexported package state. Give a decode the
-// [CustomUnmarshaler] option instead.
+// [CallbackUnmarshaler] or the [CustomUnmarshaler] option instead.
 package yamldecode

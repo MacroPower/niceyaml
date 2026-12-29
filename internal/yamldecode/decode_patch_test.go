@@ -5887,114 +5887,6 @@ func TestUnmarshalerBytesAnchoredNullAfterItsText(t *testing.T) {
 	}
 }
 
-func TestUnmarshalerBytesAliasOfAnchoredNull(t *testing.T) {
-	t.Parallel()
-
-	// The text that an unmarshaler gets names the anchor before the null of
-	// an alias. A decode of the text then calls the unmarshaler of the
-	// place of the alias, as it does at the anchor. Go-yaml writes the null
-	// alone.
-	tcs := map[string]struct {
-		src  string
-		want string
-	}{
-		"mapping value": {
-			src:  "v:\n  k: &x ~\n  b: *x\n  c: 1\n",
-			want: "k: &x ~\nb: &x ~\nc: 1",
-		},
-		"mapping value on the next line": {
-			src:  "v:\n  k: &x ~\n  b:\n    # c\n    *x\n  c: 1\n",
-			want: "k: &x ~\nb:\n  # c\n  &x ~\nc: 1",
-		},
-		"mapping value with a line comment": {
-			src:  "v:\n  k: &x ~\n  b: *x # c\n  c: 1\n",
-			want: "k: &x ~\nb: &x ~ # c\nc: 1",
-		},
-		"anchor outside the value": {
-			src:  "a: &x null\nv:\n  - *x\n  - - *x\n",
-			want: "- &x null\n- - &x null",
-		},
-		"comment after the name of the anchor in a flow sequence": {
-			src:  "a: &x # c\n  ~\nv: [*x, 1]\n",
-			want: "[ # c\n    &x ~, 1]",
-		},
-		"flow mapping": {
-			src:  "v: {k: &x ~, b: *x}\n",
-			want: "{k: &x ~, b: &x ~}",
-		},
-		"block collection in a flow sequence": {
-			src:  "a: &m\n  k: &x ~\n  b: *x\nv: [*m]\n",
-			want: "[{k: &x ~, b: &x ~}]",
-		},
-		"implicit key": {
-			src:  "a: &x ~\nv:\n  *x : 1\n",
-			want: "&x ~: 1",
-		},
-		"explicit key": {
-			src:  "a: &x ~\nv:\n  ? *x\n  : 1\n",
-			want: "? &x ~\n: 1",
-		},
-		// Go-yaml refuses an anchor on such a key.
-		"implicit key before a block scalar": {
-			src:  "a: &x ~\nv:\n  *x : |\n    t\n",
-			want: "~: |\n  t",
-		},
-		"implicit key before an alias of a block scalar": {
-			src:  "a: &x ~\nl: &l |\n  t\nv:\n  *x : *l\n",
-			want: "~: |\n  t",
-		},
-		"alias under a local tag": {
-			src:  "a: &x ~\nv:\n  k: !t *x\n  b: 1\n",
-			want: "k: &x ~\nb: 1",
-		},
-		"alias under an anchor and a local tag": {
-			src:  "a: &x ~\nv:\n  k: &y !t *x\n  b: *y\n",
-			want: "k: &y  ~\nb: &x ~",
-		},
-		"alias under an anchor and a local tag in a flow mapping": {
-			src:  "a: &x ~\nv: {k: &y !t *x, b: *y}\n",
-			want: "{k: &y ~, b: &x ~}",
-		},
-		// The text names an anchor only when the null does not have a
-		// property.
-		"alias of a tagged null": {
-			src:  "a: &x !t ~\nv: [*x]\n",
-			want: "[!t ~]",
-		},
-		"alias under a string tag": {
-			src:  "a: &x ~\nv: [!!str *x]\n",
-			want: "[ !!str \"\"]",
-		},
-		// The decoder reads such an alias as a null without an anchor.
-		"alias inside its own anchor": {
-			src:  "v: &x {k: *x}\n",
-			want: "{k: null}",
-		},
-	}
-
-	for name, tc := range tcs {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			var want struct{ V any }
-
-			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
-
-			var got struct{ V bytesValue }
-
-			require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(parseBody(t, tc.src), &got))
-			assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
-
-			var reread, upstream any
-
-			require.NoError(t, yaml.Unmarshal([]byte(got.V.s), &reread))
-			assert.Equal(t, want.V, reread)
-			require.NoError(t, up.Unmarshal([]byte(got.V.s), &upstream))
-			assert.Equal(t, want.V, upstream)
-		})
-	}
-}
-
 func TestUnmarshalerBytesNullAfterExplicitColonComment(t *testing.T) {
 	t.Parallel()
 
@@ -23464,7 +23356,7 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 		},
 		"anchor before the tag": {
 			src:  "&x !t : 1\nc: *x\n",
-			want: "? !t\n: 1\nc: &x null",
+			want: "? !t\n: 1\nc: null",
 		},
 		"mapping tag": {
 			src:  "!!map : 1\nc: 3\n",
@@ -23480,7 +23372,7 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 		},
 		"anchor before a mapping tag": {
 			src:  "&x !!map : 1\nc: *x\n",
-			want: "? !!map\n: 1\nc: &x null",
+			want: "? !!map\n: 1\nc: null",
 		},
 		"secondary tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\n!t : 1\nc: 3\n",
@@ -23544,7 +23436,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"local tag on an alias of an empty anchor": {
 			src:      "a: &x\nc: !u *x\n",
-			want:     "a: &x null\nc: &x null",
+			want:     "a: &x null\nc: null",
 			upstream: true,
 		},
 		"line comment of a local tag": {
@@ -23829,7 +23721,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"verbatim null tag over an empty local tag under a secondary tag directive": {
 			src:      directive + "a: &x !t\nc: !<tag:yaml.org,2002:null> *x\n",
-			want:     directive + "a: &x null\nc: &x null",
+			want:     directive + "a: &x null\nc: null",
 			upstream: true,
 		},
 		"binary tag over an empty anchor": {
@@ -27794,4 +27686,141 @@ func TestUnmarshalerBytesPlainScalarEndingInColon(t *testing.T) {
 			assert.Equal(t, want.V, stock)
 		})
 	}
+}
+
+// methodLeaf decodes itself through an UnmarshalYAML method.
+type methodLeaf struct{ S string }
+
+func (l *methodLeaf) UnmarshalYAML(func(any) error) error {
+	l.S = "method"
+
+	return nil
+}
+
+func TestCallbackUnmarshaler(t *testing.T) {
+	t.Parallel()
+
+	// The function runs ahead of a function that takes bytes and ahead of the
+	// method of the type.
+	leaf := yaml.CallbackUnmarshaler(func(_ context.Context, v *methodLeaf, _ func(any) error) error {
+		v.S = "callback"
+
+		return nil
+	})
+	text := yaml.CustomUnmarshaler(func(v *methodLeaf, _ []byte) error {
+		v.S = "bytes"
+
+		return nil
+	})
+
+	type outer struct{ L *methodLeaf }
+
+	pointer := yaml.CallbackUnmarshaler(func(_ context.Context, v *outer, decode func(any) error) error {
+		return decode(&v.L)
+	})
+
+	for _, src := range []string{"v: 1\n", "v: !t\n", "v: &a ~\n", "a: &a ~\nv: *a\n"} {
+		var got struct{ V methodLeaf }
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &got, leaf, text), src)
+		assert.Equal(t, methodLeaf{S: "callback"}, got.V, src)
+
+		var below struct{ V outer }
+
+		require.NoError(t, yaml.UnmarshalWithOptions([]byte(src), &below, leaf, pointer), src)
+		assert.Equal(t, outer{L: &methodLeaf{S: "callback"}}, below.V, src)
+	}
+}
+
+// The text that a callback writes for aliases can pass a bound of the
+// budget. The decode then returns the error of that bound also when the
+// unmarshaler drops the error of the callback and the decoder does not read
+// any later node.
+func TestCallbackDropsAliasBudgetError(t *testing.T) {
+	t.Parallel()
+
+	src := "a: &a xxxxxxxxxx\nv: [*a, *a, *a]\n"
+	opts := []yaml.DecodeOption{
+		yaml.AliasBudget(math.MaxInt, 20, math.MaxInt),
+		yaml.CallbackUnmarshaler(func(_ context.Context, _ *methodLeaf, decode func(any) error) error {
+			var raw up.RawMessage
+
+			assert.ErrorIs(t, decode(&raw), yaml.ErrAliasBudget)
+
+			return nil
+		}),
+	}
+
+	var got struct{ V methodLeaf }
+
+	require.ErrorIs(t, yaml.UnmarshalWithOptions([]byte(src), &got, opts...), yaml.ErrAliasBudget)
+
+	dec := yaml.NewDecoder(bytes.NewReader(nil), opts...)
+	require.ErrorIs(t, dec.DecodeFromNode(parseBody(t, src), &got), yaml.ErrAliasBudget)
+}
+
+// givenError is the error that a callback returns under
+// [yaml.CallbackError].
+type givenError struct{ err error }
+
+func (e *givenError) Error() string { return "given" }
+
+func (e *givenError) Unwrap() error { return e.err }
+
+// copiedError is a copy of a [givenError].
+type copiedError struct{ of error }
+
+func (e *copiedError) Error() string { return "copy" }
+
+func (e *copiedError) CopyOf(given error) bool { return errors.Is(e.of, given) }
+
+func TestCallbackError(t *testing.T) {
+	t.Parallel()
+
+	type fields struct{ N int }
+
+	type value struct{ fields }
+
+	// The unmarshaler returns the result of end for the error that its
+	// callback returned.
+	decode := func(end func(error) error, opts ...yaml.DecodeOption) error {
+		var got struct{ V value }
+
+		return yaml.UnmarshalWithOptions([]byte("v: {n: hi, z: 1}\n"), &got, append(opts,
+			yaml.CollectErrors(),
+			yaml.CallbackError(func(err error) error { return &givenError{err: err} }),
+			yaml.CallbackUnmarshaler(func(_ context.Context, v *value, decode func(any) error) error {
+				err := decode(&v.fields)
+				require.EqualError(t, err, "given")
+
+				return end(err)
+			}),
+		)...)
+	}
+
+	same := func(err error) error { return err }
+
+	// The decode returns its own error when the unmarshaler returns the error
+	// of its callback, and it reports the unknown fields of that call.
+	var unknown []error
+
+	report := yaml.ReportUnknownField(func(err error) { unknown = append(unknown, err) })
+
+	err := decode(same, report)
+	_, ok := errors.AsType[*givenError](err)
+	assert.False(t, ok)
+	require.ErrorAs(t, err, new(*up.TypeError))
+	assert.Len(t, unknown, 1)
+
+	// A copy of the error of the callback stands for that error.
+	unknown = nil
+	err = decode(func(err error) error { return &copiedError{of: err} }, report)
+	require.ErrorAs(t, err, new(*up.TypeError))
+	assert.Len(t, unknown, 1)
+
+	// An unmarshaler that wraps the error keeps it.
+	unknown = nil
+	err = decode(func(err error) error { return fmt.Errorf("w: %w", err) }, report)
+	require.EqualError(t, err, "w: given")
+	assert.Empty(t, unknown)
 }

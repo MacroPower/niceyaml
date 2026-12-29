@@ -12,6 +12,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/excerpt"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 	"go.jacobcolvin.com/niceyaml/line"
 	"go.jacobcolvin.com/niceyaml/paths"
 	"go.jacobcolvin.com/niceyaml/position"
@@ -229,6 +230,17 @@ func (d *detacher) rebuild(err error) (error, bool) {
 		c.err = inner
 
 		return &c, true
+
+	case *callbackError:
+		return d.callback(x)
+
+	case yamldecode.Errors:
+		problems, changed := d.walkAll(x)
+		if !changed {
+			return err, false
+		}
+
+		return yamldecode.Errors(problems), true
 
 	case *PanicError:
 		value, wraps := x.Value.(error)
@@ -522,6 +534,51 @@ func (d *detacher) error(x *Error) (error, bool) {
 
 	c := *x
 	c.err, c.errors, c.details = inner, members, details
+
+	return &c, true
+}
+
+// callback returns a copy of x that does not hold a node of the document,
+// and whether x needed one. The error of the decoder in the copy keeps the
+// path of its value, and it holds the error below it with each binding
+// detached. The cause of the copy holds the detached error too. A binding
+// above the copy thus reports the path that it reports above x. The copy
+// shares the identity of x, so the decode that returned x reads the copy as
+// x, as [Node.placeRejections] describes.
+func (d *detacher) callback(x *callbackError) (error, bool) {
+	at, pathed := x.err.(*yamldecode.PathError) //nolint:errorlint // The decoder returns it unwrapped.
+	inner := withoutPaths(x.err)
+	held := false
+
+	own, decodesItself := inner.(*yamldecode.UnmarshalerError) //nolint:errorlint // The decoder returns it unwrapped.
+	if decodesItself {
+		inner = own.Err
+		held = own.Node != nil
+	}
+
+	walked, changed := d.walk(inner)
+	if decodesItself {
+		walked = &yamldecode.UnmarshalerError{Err: walked}
+	}
+
+	if pathed {
+		steps := slices.Clone(at.Path)
+		for i := range steps {
+			held = held || steps[i].Node != nil
+			steps[i].Node = nil
+		}
+
+		walked = &yamldecode.PathError{Path: steps, Err: walked}
+	}
+
+	if !changed && !held {
+		return x, false
+	}
+
+	// The cause of the copy holds the walked error, so the copy does not
+	// walk the errors below x a second time.
+	c := *x
+	c.err, c.cause = walked, callbackCause(walked)
 
 	return &c, true
 }

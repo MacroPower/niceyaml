@@ -109,7 +109,7 @@ func TestDecodesText(t *testing.T) {
 	t.Parallel()
 
 	custom := func(typ reflect.Type) unmarshaler.Options {
-		return unmarshaler.Options{}.With(typ, func(unmarshaler.ValueDecoder) yamldecode.DecodeOption { return nil })
+		return unmarshaler.Options{}.With(typ, func(*yamldecode.Decoder) error { return nil })
 	}
 
 	tcs := map[string]struct {

@@ -1789,6 +1789,11 @@ func isLeaf(err error) bool {
 
 			cur = x.err
 
+		case *callbackError:
+			// The cause holds the fault that the decode presumes, which no
+			// code declared. So the walk reads the error of the decoder.
+			cur = x.err
+
 		case interface{ Unwrap() error }:
 			cur = x.Unwrap()
 

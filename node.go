@@ -1571,7 +1571,7 @@ func (n *Node) keyReader() *mapkey.Keys {
 // rejectionText returns the message and the sentinel that
 // [rejection.Classify] gives err. It escapes each control character,
 // because the decoder copies document text into messages.
-func (d *document) rejectionText(err yaml.Error) (string, error) {
+func rejectionText(err yaml.Error) (string, error) {
 	msg, label := rejection.Classify(err)
 
 	return escape.Control(msg), rejectionLabel(label)

@@ -585,13 +585,14 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 //
 // The decoder checks the fields of a value that decodes itself only where
 // the unmarshaler of that value decodes them through the callback of the
-// decoder. An UnmarshalYAML method that decodes into a second type with
-// the same fields is one such unmarshaler. A field below a value that a
-// function of [CustomUnmarshaler] decodes comes back inside the error of
-// that value. UnknownFieldsReject reports that error, and
-// UnknownFieldsWarn does not warn of the field. For an inline field that
-// such a function decodes, both modes report each unknown field of the
-// mapping that holds the inline field.
+// decoder. One such unmarshaler is an UnmarshalYAML method or a function of
+// [CustomUnmarshaler] that decodes into a second type with the same fields.
+// An unmarshaler can call the callback several times, and each call checks
+// the fields of its own target. So an unmarshaler that first decodes into a
+// struct with only one of the keys gives an unknown field for each other
+// key. An unmarshaler that reads one key ahead of the full decode decodes
+// into a map[string]any instead, because a map does not have unknown
+// fields.
 //
 // A key of a reference document binds at the alias or the `<<` merge key
 // that led the decoder to the key, as the References section of the
@@ -607,9 +608,7 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // UnknownFieldsReject reports these keys:
 //
 //   - A key under a prefix that [WithAllowedFieldPrefixes] allows.
-//   - A key at a path that [WithAllowedFields] admits, except below a
-//     value that the decode function of a [CustomUnmarshaler] decodes, as
-//     [WithAllowedFields] describes.
+//   - A key at a path that [WithAllowedFields] admits.
 //   - A key below a field of an interface type.
 //   - A key in a mapping whose `<<` merge key the decoder refuses.
 //
@@ -629,9 +628,9 @@ func (m *UnknownFieldsMode) UnmarshalText(text []byte) error {
 // map, as it checks those of any other value.
 //
 // A struct that decodes itself decides for its own fields. When an
-// UnmarshalYAML method decodes into a second type with the same fields,
-// the decoder checks those fields. When the method parses the text itself,
-// the decoder does not check them.
+// UnmarshalYAML method or a function of [CustomUnmarshaler] decodes into a
+// second type with the same fields, the decoder checks those fields. When a
+// method parses the text itself, the decoder does not check them.
 //
 // A field tagged `yaml:",inline"` whose type decodes itself reads the
 // mapping of the struct that holds it. So the unmarshaler, or the function
@@ -727,14 +726,11 @@ func WithAllowedFieldPrefixes(prefixes ...string) DecodeOption {
 // `yaml:",inline,alias"` tag sets, does not take the keys of the mapping.
 //
 // A value that decodes itself, such as one with an UnmarshalYAML method,
-// sees each admitted key below it. The decode function that a
-// [CustomUnmarshaler] gets does not admit any key. Under
-// [UnknownFieldsReject], it thus rejects an admitted key when the value
-// that it fills does not have a field for the key. A value of a node type
-// of the go-yaml ast package gets the node of the document with the key in
-// it. A [Validator] of the decode sees each key too. For an inline field
-// that a CustomUnmarshaler decodes, the decode admits the keys of the
-// mapping that holds the field, but not those below that mapping.
+// sees each admitted key below it. The callback of such a method admits the
+// key too, and so does the decode function that a [CustomUnmarshaler]
+// function gets. A value of a node type of the go-yaml ast package gets the
+// node of the document with the key in it. A [Validator] of the decode sees
+// each key too.
 //
 // Each WithAllowedFields adds to the keys given before it. The option does
 // not change a decode under [UnknownFieldsIgnore].
@@ -831,40 +827,42 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 // as UnmarshalYAML, at the same nulls.
 //
 // The function gets the context of the decode and a decode function. The
-// decode function decodes the value with the type rules of the [Source],
-// defaults included, and the options of the decode. It reads an alias as
-// the content of its anchor. Below the value, an alias of an anchored null
-// reaches the function for the type of its place, as the null at the anchor
-// does. The exception is a null key right before a plain scalar on several
-// lines or a block scalar, as in "*n : |\n  t". The decode function reads
-// such a key as a null without an anchor. It keeps the anchor before a block
-// scalar without text and before one whose value ends in a space or a tab. It
-// also keeps the anchor before a block scalar without an indentation indicator
-// whose first content line starts with a tab. A null key without an anchor
-// reaches a function only when the key type of the map is not a pointer. The
-// decode function does not run a [Validator], and it does not admit the keys
-// of [WithAllowedFields]. For a field tagged `yaml:",inline"`, the value is
-// the whole mapping of the struct that holds the field, as
-// [WithUnknownFields] describes. A decode into a pointer to T calls fn again,
-// so the decode function returns an error for such a target. A function that
-// decodes T by its fields decodes into a second type with those fields, such
-// as `type fields T`. A function that needs the YAML text of the value decodes
-// into a [yaml.RawMessage].
+// decode function is the callback that an UnmarshalYAML method gets, so it
+// reads the value as such a method does. It decodes the value with the type
+// rules of the [Source], defaults included, and the options of the decode.
+// It does not run a [Validator]. It reads an alias as the content of its
+// anchor, and the rules for a null hold at each place below the value too.
+// For a field tagged `yaml:",inline"`, the value is the whole mapping of
+// the struct that holds the field, as [WithUnknownFields] describes. A
+// decode into a pointer to T calls fn again, so the decode function returns
+// an error for such a target. A function that decodes T by its fields
+// decodes into a second type with those fields, such as `type fields T`. A
+// function that needs the YAML text of the value decodes into a
+// [yaml.RawMessage]. The Limits section of the package documentation
+// describes the bounds on that text. A function that reads one key ahead of
+// the full decode reads it into a map[string]any, because a map does not
+// have unknown fields. The [WithUnknownFields] option otherwise reports
+// each key that a smaller struct does not declare.
 //
-// The decoder writes the value out as text for the decode function. A
-// decode of a value that holds an alias then fails when the text that the
-// decoder writes for the aliases passes the document byte limit of the
-// Source. It also fails when that text nests past the depth limit of the
-// Source. Each error matches [ErrLimit], as the Limits section of the
-// package documentation describes.
+// The decode function shares the state of the decoder. So fn must not call
+// it from several goroutines, or after fn returns. The value that it
+// decodes can share maps, slices, and pointer targets with other places of
+// the document, as the Defaults section of the package documentation
+// describes. So fn copies what it changes in place.
+//
+// The error of the decode function matches [ErrDecode] and the label of its
+// problem, such as [ErrWrongKind]. A function can thus decode into a second
+// type after ErrWrongKind. The exception is the error of a bound on the text
+// of aliases, which matches [ErrLimit] and not ErrDecode. The decode then
+// fails at that bound also when fn does not return the error.
 //
 // The decode reads T as a type that decodes itself. An error that fn
 // returns thus binds at the value, as the Decoding and Validation sections
-// of the package documentation describe. A rejection from the decode
-// function already names its place in the document, so fn returns it as it
-// is. A fn that reads the value from elsewhere, such as from a secret
-// store, wraps the error of a failed lookup in [Unchecked], so [IsInvalid]
-// does not report it.
+// of the package documentation describe. An error from the decode function
+// binds at its own place in the document, also inside an error that fn
+// wraps around it. A fn that reads the value from elsewhere, such as from a
+// secret store, wraps the error of a failed lookup in [Unchecked], so
+// [IsInvalid] does not report it.
 //
 // A program gives the TypeRule to the Source with [WithTypeRules], so
 // every decode of the documents applies it, the decode inside a
@@ -892,19 +890,27 @@ func CustomUnmarshaler[T any](fn func(ctx context.Context, v *T, decode func(any
 		}}
 	}
 
-	opt := func(decode unmarshaler.ValueDecoder) yamldecode.DecodeOption {
-		return yamldecode.CustomUnmarshalerContext(func(ctx context.Context, v *T, text []byte) error {
-			return fn(ctx, v, func(dst any) error {
-				// A decode into T calls fn again for the same value, so
-				// the recursion never ends.
-				if dt := reflect.TypeOf(dst); dt != nil && unmarshaler.Base(dt) == t {
-					return fmt.Errorf("decode target is the type the function decodes: got %T", dst)
-				}
+	opt := yamldecode.CallbackUnmarshaler(func(ctx context.Context, v *T, decode func(any) error) error {
+		return fn(ctx, v, func(dst any) error {
+			// A decode into T calls fn again for the same value, so the
+			// recursion never ends.
+			if dt := reflect.TypeOf(dst); dt != nil && unmarshaler.Base(dt) == t {
+				return fmt.Errorf("decode target is the type the function decodes: got %T", dst)
+			}
 
-				return decode(ctx, text, dst)
-			})
+			err := checkTarget(dst, ErrDecodeTarget, true)
+			if err != nil {
+				return err
+			}
+
+			err = decode(dst)
+			if x, ok := err.(*callbackError); ok { //nolint:errorlint // The callback returns it unwrapped.
+				x.listed = true
+			}
+
+			return err
 		})
-	}
+	})
 
 	return TypeRule{apply: func(c *decodeConfig) {
 		c.unmarshalers = c.unmarshalers.With(t, opt)
@@ -1151,17 +1157,12 @@ func (n *Node) decodeInto(ctx context.Context, v any, cfg decodeConfig) error {
 func (n *Node) aliasingError(err error) error {
 	expansion, ok := errors.AsType[*aliasing.ExpansionError](err)
 	if ok {
-		limit := &LimitError{Kind: LimitDocumentBytes, Max: expansion.Limit, Aliases: true}
-		if expansion.Depth {
-			limit.Kind = LimitDepth
-		}
-
 		at := astnode.StartToken(n.AST())
 		if expansion.Alias != nil && n.holdsToken(expansion.Alias.GetToken()) {
 			at = expansion.Alias.GetToken()
 		}
 
-		return n.Bind(Invalid(limit, AtToken(at)))
+		return n.Bind(Invalid(aliasLimitError(expansion), AtToken(at)))
 	}
 
 	ratio, ok := errors.AsType[*aliasing.RatioError](err)
@@ -1172,6 +1173,18 @@ func (n *Node) aliasingError(err error) error {
 	}
 
 	return n.Bind(Invalid(err, AtToken(astnode.StartToken(n.AST()))))
+}
+
+// aliasLimitError returns err as the [*LimitError] of the limit that sets
+// the bound that err passed. The result does not hold a node of the
+// document.
+func aliasLimitError(err *aliasing.ExpansionError) *LimitError {
+	limit := &LimitError{Kind: LimitDocumentBytes, Max: err.Limit, Aliases: true}
+	if err.Depth {
+		limit.Kind = LimitDepth
+	}
+
+	return limit
 }
 
 // treeError returns the error that fails every decode of n before it reads
@@ -1233,10 +1246,6 @@ func checkTarget(v any, sentinel error, needPointer bool) error {
 // each alias as the document does, through [document.resolveAlias], and
 // through [document.resolveMergeAlias] under a `<<` merge key.
 func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *yamldecode.Decoder {
-	decode := func(ctx context.Context, text []byte, dst any) error {
-		return n.decodeValue(ctx, text, dst, cfg)
-	}
-
 	opts := slices.Concat(
 		n.source.decodeOptions(),
 		[]yamldecode.DecodeOption{
@@ -1244,8 +1253,9 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 			yamldecode.ResolveMergeAlias(n.doc.resolveMergeAlias),
 			yamldecode.Directives(n.tagDirectives()),
 			yamldecode.TagText(n.foreignTagText()),
+			yamldecode.CallbackError(n.newCallbackError),
 		},
-		cfg.unmarshalers.YAMLOptions(decode),
+		cfg.unmarshalers.YAMLOptions(),
 	)
 
 	if cfg.unknownFields == UnknownFieldsReject {
@@ -1392,59 +1402,6 @@ func (s *Source) ownDecode(ctx context.Context, text string) (any, error) {
 	}
 
 	return v, err //nolint:wrapcheck // The caller names go-yaml's decoder.
-}
-
-// decodeValue decodes text, the value a [CustomUnmarshaler] function got,
-// into dst with cfg, as a [Source] of its own without a [Validator].
-// [valueError] rewrites the error for the outer decode to place.
-func (n *Node) decodeValue(ctx context.Context, text []byte, dst any, cfg decodeConfig) error {
-	err := checkTarget(dst, ErrDecodeTarget, true)
-	if err != nil {
-		return err
-	}
-
-	source := NewSourceFromBytes(text, func(c *sourceConfig) {
-		c.allowDuplicateKeys = n.source.allowDuplicateKeys
-
-		// The decoder wrote the text from a node of a document whose
-		// directives can declare a named tag handle of the node.
-		c.anyTagHandle = true
-		c.valueText = true
-
-		// The decoder wrote the text from a node that passed the limits of
-		// its own Source. It counted the text of the aliases of that node
-		// against the bounds of those limits as it wrote it.
-		c.noLimits()
-	})
-
-	doc, err := source.Document()
-	if err != nil {
-		// A panic of the parser stays a panic, so the decode that called
-		// the function passes it on.
-		if p, ok := errors.AsType[*PanicError](err); ok {
-			return fmt.Errorf("parse the text of the value: %w", panicked("parser", p))
-		}
-
-		// The decoder wrote the text from a node that parsed, and the
-		// positions of the error count the lines of that text.
-		//nolint:errorlint // The binding of the text is no binding of the document.
-		return fmt.Errorf("parse the text of the value: %v", err)
-	}
-
-	// The paths of the known keys name places in the document of the outer
-	// decode, not in the text of the value. The outer decode does not warn
-	// of a field of the text, as [UnknownFieldsWarn] describes.
-	cfg.knownKeys = nil
-	if cfg.unknownFields == UnknownFieldsWarn {
-		cfg.unknownFields = UnknownFieldsIgnore
-	}
-
-	// The text of an inline field holds the keys of the other fields of its
-	// struct too, so the outer decode checks the keys that dst leaves.
-	//nolint:wrapcheck // The outer decode places the error.
-	return yamldecode.DecodeText(ctx, func(opts ...yamldecode.DecodeOption) error {
-		return valueError(doc.decodeUnbound(ctx, doc.AST(), dst, cfg, opts...))
-	})
 }
 
 // readContent returns the node that a decode of node reads, and the alias
@@ -3151,15 +3108,8 @@ func refusesNull(tag *ast.TagNode) bool {
 // [ast.Node] get the node itself. For a v of a type that has an unmarshaler,
 // as [unmarshaler.Options.Calls] reports it, or of a pointer to one, the
 // decoder calls the unmarshaler at a tagged null, and at an untagged null
-// where [Node.unmarshalsNull] reports true. The decoder takes extra after
-// the options of cfg.
-func (n *Node) decodeUnbound(
-	ctx context.Context,
-	node ast.Node,
-	v any,
-	cfg decodeConfig,
-	extra ...yamldecode.DecodeOption,
-) error {
+// where [Node.unmarshalsNull] reports true.
+func (n *Node) decodeUnbound(ctx context.Context, node ast.Node, v any, cfg decodeConfig) error {
 	// A context that has ended stops the decode before the decoder reads
 	// any node.
 	err := ctx.Err()
@@ -3242,7 +3192,13 @@ func (n *Node) decodeUnbound(
 		opts = append(opts, budget)
 	}
 
-	dec := n.newDecoder(cfg, append(opts, extra...)...)
+	scope := &decodeScope{doc: n.doc, node: node}
+
+	opts = append(opts, yamldecode.CallbackError(func(err error) error {
+		return scope.give(n.newCallbackError(err))
+	}))
+
+	dec := n.newDecoder(cfg, opts...)
 	root := n.readRoot(node)
 
 	// An alias reads the content of its anchor. So an [ast.AnchorNode]
@@ -3300,7 +3256,6 @@ func (n *Node) decodeUnbound(
 	// holds a PanicError.
 	err = decodeWithRecover(ctx, dec, root, target)
 
-	scope := &decodeScope{doc: n.doc, node: node}
 	n.warnUnknownFields(ctx, unknown.found, scope, err)
 
 	expansion := n.expansionError(err)
@@ -3317,12 +3272,8 @@ func (n *Node) decodeUnbound(
 // alias of that anchor. An alias inside its own anchor reads as a null
 // without the unmarshaler. The decoder also calls the unmarshaler at a null
 // that is a key of a map, unless typ is a pointer, which is nil there.
-//
-// A [CustomUnmarshaler] function gets the text of a null only from a null
-// under an anchor or a tag, or from a map key. That text does not hold the
-// anchor, so unmarshalsNull reports true for it.
 func (n *Node) unmarshalsNull(typ reflect.Type) bool {
-	if n.source.valueText || n.base.IsKey() && typ.Kind() != reflect.Pointer {
+	if n.base.IsKey() && typ.Kind() != reflect.Pointer {
 		return true
 	}
 
@@ -3376,7 +3327,7 @@ func (n *Node) aliasBudget() (yamldecode.DecodeOption, bool) {
 // [*aliasing.ExpansionError] when the text that the decoder wrote for
 // aliases passed a bound of the [aliasing.Budget] of the document. It
 // returns nil otherwise.
-func (n *Node) expansionError(err error) error {
+func (n *Node) expansionError(err error) *aliasing.ExpansionError {
 	budget, ok := errors.AsType[*yamldecode.AliasBudgetError](err)
 	if !ok {
 		return nil
@@ -3645,8 +3596,33 @@ type decodeScope struct {
 	refAt map[*token.Token]int
 	// The entries of each mapping that a [stepWalk] has read.
 	mappings map[ast.Node]*mappingEntries
+	// The errors that the callbacks of the decode returned, by the identity
+	// that a copy from [Detach] shares.
+	given map[*byte]*callbackError
 	// The aliases that referenceAliases returns, after its first call.
 	refs []decodetree.ReferenceAlias
+}
+
+// give records each [*callbackError] of err, the error that a callback of
+// the decode returns, and returns err.
+func (s *decodeScope) give(err error) error {
+	if s.given == nil {
+		s.given = make(map[*byte]*callbackError)
+	}
+
+	switch x := err.(type) { //nolint:errorlint // The callback returns these unwrapped.
+	case *callbackError:
+		s.given[x.id] = x
+
+	case yamldecode.Errors:
+		for _, problem := range x {
+			if problem, ok := problem.(*callbackError); ok { //nolint:errorlint // The list holds it unwrapped.
+				s.given[problem.id] = problem
+			}
+		}
+	}
+
+	return err
 }
 
 // referenceAliases returns the aliases of a reference document that a
@@ -3812,7 +3788,7 @@ func (u *referenceUse) then(step yamldecode.Step) *referenceUse {
 // has the path of read when the decoder gave that path and it binds at the
 // alias. A nil use leaves the Error without a location.
 func (n *Node) referenceRejection(err yaml.Error, use *referenceUse, read rejectedRead) error {
-	msg, label := n.doc.rejectionText(err)
+	msg, label := rejectionText(err)
 	rejected := markDecode(yamlMessage(err, msg), label, errPlaced)
 
 	if use == nil {
@@ -4097,6 +4073,205 @@ func asDecodeError(err error) error {
 	}
 
 	return markDecode(err)
+}
+
+// callbackError is one problem of a decode, as the callback of an
+// unmarshaler returns it: the callback of an UnmarshalYAML method, or the
+// decode function of a [CustomUnmarshaler] function. It has the text and
+// the labels that the decode reports for the problem, and each fault that
+// [markProblems] marks on it. [Node.placeRejections] places the error of the
+// decoder in the document.
+//
+// Create instances with [Node.newCallbackError].
+type callbackError struct {
+	// The error of the decoder, as [yamldecode.CallbackError] hands it on.
+	err error
+	// The problem without its place, which gives the text and the labels.
+	cause error
+	// The identity of the error, which a copy from [Detach] shares.
+	id *byte
+	// Whether the error of an inner value that decodes itself binds at that
+	// value also without a location. The callback sets it for each of
+	// several problems, because each one is a problem of its own.
+	// [CustomUnmarshaler] sets it for each problem that its function gets.
+	// Otherwise such an error binds at the value of the unmarshaler that
+	// wrapped it.
+	listed bool
+}
+
+// CopyOf reports whether e is a copy from [Detach] of given.
+func (e *callbackError) CopyOf(given error) bool {
+	x, ok := given.(*callbackError) //nolint:errorlint // The error itself, not a chain search.
+
+	return ok && x.id == e.id
+}
+
+// newCallbackError returns err, an error of the decoder, as the error that
+// the callback of an unmarshaler returns: a [*callbackError], or a
+// [yamldecode.Errors] with a callbackError for each of several problems. The
+// error of a context that ended and an error that holds a panic come back
+// as they are.
+//
+// When the text of the aliases passed a bound, the decode reports that
+// problem alone. So newCallbackError then returns the [*LimitError] that
+// the decode reports, marked as a fault of the document. It does not wrap
+// err, because the decode returns the error of the bound whatever the
+// unmarshaler returns.
+func (n *Node) newCallbackError(err error) error {
+	expansion := n.expansionError(err)
+	if expansion != nil {
+		return &markedError{err: aliasLimitError(expansion), marks: []error{errInvalid}}
+	}
+
+	if contextEnded(err) || holdsPanic(err) {
+		return err
+	}
+
+	list, ok := err.(yamldecode.Errors) //nolint:errorlint // The decoder returns its list unwrapped.
+	if !ok {
+		return &callbackError{err: err, cause: callbackCause(err), id: new(byte)}
+	}
+
+	problems := make(yamldecode.Errors, 0, len(list))
+	for _, problem := range list {
+		problems = append(problems, &callbackError{
+			err:    problem,
+			cause:  callbackCause(problem),
+			listed: true,
+			id:     new(byte),
+		})
+	}
+
+	return problems
+}
+
+// callbackCause returns err, one problem of the decoder, as the cause that
+// the decode reports for it, without its place in the document.
+func callbackCause(err error) error {
+	switch x := withoutPaths(err).(type) { //nolint:errorlint // The decoder returns these unwrapped.
+	case *yamldecode.UnmarshalerError:
+		return ownCause(x.Err)
+	case yaml.Error:
+		return rejectionCause(x)
+	default:
+		return ownCause(x)
+	}
+}
+
+// ownCause returns err as [asDecodeError] does, but it presumes the fault
+// through [markProblems]. An unmarshaler that looks for an [*Error] in the
+// error of its callback thus does not find the one that [presume] builds
+// around a plain error.
+func ownCause(err error) error {
+	err = markProblems(err)
+
+	if err == nil || errors.Is(err, ErrDecode) || contextEnded(err) || holdsPanic(err) || allUnchecked(err) {
+		return err
+	}
+
+	return markDecode(err)
+}
+
+// markProblems presumes the document at fault for err, as [presume] does.
+// It puts the fault on a plain error as a mark of a [*markedError], and not
+// as an [*Error]. A wrapper that heads several problems becomes a stand-in
+// that holds the marked problems. An err that is an [*Error] itself gets the
+// fault from presume.
+func markProblems(err error) error {
+	if isNothing(err) || contextEnded(err) || holdsPanic(err) || IsInvalid(err) || holdsUnchecked(err) {
+		return err
+	}
+
+	switch x := err.(type) { //nolint:errorlint // The node itself, not a chain search.
+	case *Error:
+		return presume(x)
+	case *SourceError:
+		return markBinding(x)
+	}
+
+	joined := mapJoin(err, markProblems)
+	if joined != nil {
+		return joined
+	}
+
+	if len(NewErrorTree(err).Children) == 0 {
+		return &markedError{err: err, marks: []error{errInvalid}}
+	}
+
+	// A mark on a wrapper does not reach the problems that it heads, so each
+	// problem gets a mark of its own.
+	switch x := err.(type) { //nolint:errorlint // The node itself, not a chain search.
+	case interface{ Unwrap() error }:
+		return multierr.Replace(err, markProblems(x.Unwrap()), err.Error(), nil)
+
+	case interface{ Unwrap() []error }:
+		if multierr.IsWrapErrors(err) {
+			marked, _ := mapWrapper(err, x.Unwrap(), func(branch error) (error, bool) {
+				return markProblems(branch), true
+			})
+
+			return marked
+		}
+
+		// Every branch of an error of any other type is a problem, never a
+		// sentinel, so each branch gets the mark.
+		branches := slices.Clone(x.Unwrap())
+		for i, branch := range branches {
+			branches[i] = markProblems(branch)
+		}
+
+		return multierr.Rebranch(err, branches, err.Error())
+	}
+
+	return presume(err)
+}
+
+// markBinding is [SourceError.faulted] with the marks of [markProblems].
+func markBinding(e *SourceError) *SourceError {
+	c := e.copied()
+
+	if e.heads() {
+		c.below = slices.Clone(e.below)
+
+		for i, child := range c.below {
+			if !child.detail && !holdsUnchecked(child.bound) && !IsInvalid(child.bound) {
+				c.below[i].bound = markBinding(child.bound)
+			}
+		}
+
+		return c
+	}
+
+	c.err = markProblems(e.err)
+
+	if e.free != nil {
+		c.free = markProblems(e.free)
+	}
+
+	return c
+}
+
+func (e *callbackError) Error() string { return e.cause.Error() }
+
+// Unwrap returns the error of the decoder for a rejection. An unmarshaler
+// can follow that chain to the go-yaml error and return it, and the decoder
+// then places it as it places e. For any other problem, Unwrap returns the
+// cause, because the faults that [markProblems] marks sit inside the cause.
+func (e *callbackError) Unwrap() error {
+	if _, ok := withoutPaths(e.err).(yaml.Error); ok { //nolint:errorlint // The decoder returns it unwrapped.
+		return e.err
+	}
+
+	return e.cause
+}
+
+// Is reports whether target is one of the marks that the cause itself adds,
+// such as [ErrDecode]. A rejection needs it, because it does not unwrap to
+// its cause.
+func (e *callbackError) Is(target error) bool {
+	marked, ok := e.cause.(*markedError) //nolint:errorlint // The cause itself, not a chain search.
+
+	return ok && slices.Contains(marked.marks, target)
 }
 
 // allUnchecked reports whether err holds an Error from [Unchecked] on its
@@ -4785,12 +4960,25 @@ func (n *Node) unmarshalerProblem(
 		at.path = path
 	}
 
-	cause := asDecodeError(err)
+	// A document places the error that BindValue bound, so the fault must be
+	// on that error and not on the binding.
+	cause := asDecodeError(placeable(err))
+
+	list, ok := errors.AsType[yamldecode.Errors](err)
+	heads := ok && len(list) != 0
+
+	if heads && errors.Is(cause, ErrDecode) {
+		// The rebase moves the branches of a join one at a time, so a join of
+		// the unmarshaler then stands right below the Locate that places the
+		// heading. An inner error of several problems then takes the place of
+		// the heading. The mark makes the rebase move the cause as a whole,
+		// and the move keeps that place from the inner errors.
+		cause = &markedError{err: cause, marks: []error{ErrDecode}}
+	}
 
 	problem := decodeProblem{err: at.rebase(cause, placed.total() != 0)}
 
-	list, ok := errors.AsType[yamldecode.Errors](err)
-	if ok && len(list) != 0 {
+	if heads {
 		// The callback returned several errors, and the text of the
 		// unmarshaler heads them at its value. The heading does not declare
 		// a fault, because the document is not at fault for a problem that
@@ -4882,10 +5070,11 @@ func (p *placedRejections) below(steps []yamldecode.Step) paths.Path {
 // When the callback returned several errors, placeInnerError places such a
 // rejection too. Otherwise it binds at the value of the unmarshaler.
 //
-// In the text of a value that a [CustomUnmarshaler] function got, the
-// rejection gets an `@` path from the value of the unmarshaler. The decode
-// that called the function then moves that path under the path of the
-// value, as it moves the path that [valueProblem] writes.
+// Each error of the callback comes as a [*callbackError], and
+// placeRejections places the error that it unwraps to. The field listed of
+// a callbackError decides where the error of an inner value without a
+// location binds. For a copy from [Detach], placeRejections places the
+// error that the decode gave the unmarshaler.
 //
 // For an [*Error], such as one from [Invalid], the walk places the
 // rejections that [Node.placeInError] describes. It stops at a
@@ -4916,6 +5105,32 @@ func (n *Node) placeRejections(err error, scope *decodeScope, placed *placedReje
 
 		return n.placeInError(x, scope, placed)
 
+	case *callbackError:
+		// A copy from Detach does not hold the nodes and the tokens that
+		// place the error, so the walk reads the error that it copies.
+		if live, ok := scope.given[x.id]; ok {
+			x = live
+		}
+
+		var read error
+
+		held := placed.total()
+
+		//nolint:errorlint // The callback returns the error of the decoder unwrapped.
+		if at, ok := x.err.(*yamldecode.PathError); ok && x.listed {
+			read = n.placePathError(at, scope, placed, true)
+		} else {
+			read = n.placeRejections(x.err, scope, placed)
+		}
+
+		if placed.total() == held {
+			return err
+		}
+
+		// The placed error stands in for x, so it matches ErrDecode as x
+		// does.
+		return asDecodeError(read)
+
 	case *yamldecode.PathError:
 		return n.placePathError(x, scope, placed, false)
 	}
@@ -4923,6 +5138,8 @@ func (n *Node) placeRejections(err error, scope *decodeScope, placed *placedReje
 	_, listed := err.(yamldecode.Errors) //nolint:errorlint // The node itself, not a chain search.
 
 	joined := mapJoin(err, func(branch error) error {
+		// A list that holds a panic holds the errors of the decoder as they
+		// are, as [Node.newCallbackError] returns it.
 		if x, ok := branch.(*yamldecode.PathError); ok && listed { //nolint:errorlint // The decoder lists it unwrapped.
 			return n.placePathError(x, scope, placed, true)
 		}
@@ -4960,8 +5177,8 @@ func (n *Node) placeRejections(err error, scope *decodeScope, placed *placedReje
 // placePathError returns x, an error that the callback of an unmarshaler
 // returned, placed as [Node.placeRejections] describes: a rejection at a
 // token by [Node.decodeProblem], and any other error by
-// [Node.placeInnerError]. The callback returned x among several errors when
-// listed is set.
+// [Node.placeInnerError]. The argument listed has the meaning that
+// [callbackError] gives it.
 func (n *Node) placePathError(
 	x *yamldecode.PathError,
 	scope *decodeScope,
@@ -4975,10 +5192,6 @@ func (n *Node) placePathError(
 
 	problem := n.decodeProblem(x, scope)
 	placed.add(placedRejections{at: problem.at, count: 1})
-
-	if n.source.valueText {
-		return relocated(problem.err, AtPath(placed.below(x.Path)))
-	}
 
 	return problem.err
 }
@@ -4994,8 +5207,8 @@ func (n *Node) placePathError(
 //
 // An error without a location binds at the value of the unmarshaler that
 // wrapped it, so placeInnerError does not give it a path. When listed is
-// set, the callback returned x among several errors. Each of them is a
-// problem of its own, so x then binds at its value also without a location.
+// set, as [callbackError] describes it, x binds at its value also without a
+// location.
 // A heading of several errors in x binds there too.
 //
 // An error under a [Rebase] of an unmarshaler above it keeps its `@`
@@ -5015,9 +5228,12 @@ func (n *Node) placeInnerError(
 			return x
 		}
 
-		// The callback returned another error beside x, so the count is at
-		// least 2. Only a count of 1 needs the position of the error.
-		placed.add(placedRejections{count: 1})
+		node := scope.node
+		if i := len(x.Path) - 1; i >= 0 && x.Path[i].Node != nil {
+			node = x.Path[i].Node
+		}
+
+		placed.add(placedRejections{node: node, count: 1})
 
 		at.path = n.innerPath(x.Path, at, placed)
 
@@ -5030,6 +5246,11 @@ func (n *Node) placeInnerError(
 	}
 
 	err := n.placeRejections(own.Err, scope, &inner)
+	if isNothing(err) {
+		// A nil pointer in an error is an error to the caller of the
+		// unmarshaler, but a rebase returns nil for it.
+		err = asDecodeError(err)
+	}
 
 	if placed.moved || !listed && !holdsLocation(err) {
 		if inner.total() == 0 {
@@ -5068,18 +5289,15 @@ func (n *Node) placeInnerError(
 // is the one that [Node.valueLocation] gives the inner value. When another
 // entry takes the path of the read, that path can lie outside the value of
 // the unmarshaler, as in an anchor that a `<<` merge key reads there. It is
-// then a `$` path. The decode that called a [CustomUnmarshaler] function
-// moves only `@` paths. So in the text of a value that such a function got,
-// innerPath returns the path of the read instead.
+// then a `$` path.
 func (n *Node) innerPath(steps []yamldecode.Step, at readPath, placed *placedRejections) paths.Path {
-	if at.path.Equal(stepsPath(steps).path) {
+	// One of the paths can start at `$` and the other at `@`, so both compare
+	// from the root.
+	if n.base.Join(at.path).Equal(n.base.Join(stepsPath(steps).path)) {
 		return placed.below(steps)
 	}
 
-	path, ok := n.base.Join(at.path).CutPrefix(placed.value)
-	if !ok && n.source.valueText {
-		return placed.below(steps)
-	}
+	path, _ := n.base.Join(at.path).CutPrefix(placed.value)
 
 	return path
 }
@@ -5293,8 +5511,8 @@ func problemsError(problems []decodeProblem) error {
 
 // rejectionCause returns err, a rejection at a source token, as the cause
 // of the [*Error] that [Node.useRejection] returns.
-func (n *Node) rejectionCause(err yaml.Error) error {
-	msg, label := n.doc.rejectionText(err)
+func rejectionCause(err yaml.Error) error {
+	msg, label := rejectionText(err)
 
 	return markDecode(yamlMessage(err, msg), label)
 }
@@ -5307,7 +5525,7 @@ func (n *Node) useRejection(err yaml.Error, path paths.Path, steps []yamldecode.
 	tk := err.GetToken()
 
 	return decodeProblem{
-		err: Invalid(n.rejectionCause(err), n.useLocation(tk, path, steps)...),
+		err: Invalid(rejectionCause(err), n.useLocation(tk, path, steps)...),
 		at:  position.NewFromToken(tk),
 	}
 }
@@ -5357,17 +5575,14 @@ func (n *Node) useLocation(tk *token.Token, path paths.Path, steps []yamldecode.
 // [Node.referenceLocation] locates the alias that led the decoder to it.
 // The result has a position when no path selects the value, such as for the
 // earlier of two entries of one key. It keeps the path of the read when no
-// path spells the way to the value. The path of the result reads from the
-// value that the decode reads, or from `$` when it lies outside that value.
+// path spells the way to the value. The path of the result is a `$` path,
+// except where the result keeps the path of the read.
 //
 // A value below a key that no path spells binds at the mapping that holds
 // the key, so valueLocation locates that mapping. The value of an inline
 // alias field binds at the mapping that holds the merge key. The location
 // does not change for the value that the decode reads and for a step
 // without a node.
-//
-// In the text of a value that a [CustomUnmarshaler] function got, a
-// position counts the lines of that text, so valueLocation leaves it out.
 func (n *Node) valueLocation(steps []yamldecode.Step, scope *decodeScope) readPath {
 	at := stepsPath(steps)
 
@@ -5405,13 +5620,10 @@ func (n *Node) valueLocation(steps []yamldecode.Step, scope *decodeScope) readPa
 	}
 
 	if located.hasPath {
-		// CutPrefix returns a path outside the base as it is.
-		at.path, _ = located.path.CutPrefix(n.base)
+		at.path = located.path
 	}
 
-	if !n.source.valueText {
-		at.loc = located.loc
-	}
+	at.loc = located.loc
 
 	return at
 }
@@ -5508,52 +5720,4 @@ func (n *Node) rejectionLocation(index *pathindex.Index, tk *token.Token) []Erro
 	}
 
 	return []ErrorOption{AtPath(path), AtToken(index.OwnerToken(tk))}
-}
-
-// valueError returns err, from [Node.decodeValue], for the outer decode to
-// place. It rewrites each problem of a summary as [valueProblem] does.
-func valueError(err error) error {
-	summary, ok := err.(*Error) //nolint:errorlint // The decode returns its summary unwrapped.
-	if !ok || summary == nil || len(summary.errors) == 0 {
-		return valueProblem(err)
-	}
-
-	problems := make([]error, 0, len(summary.errors))
-	for _, problem := range summary.errors {
-		problems = append(problems, valueProblem(problem))
-	}
-
-	return NewSummary(summary.Error(), problems...)
-}
-
-// valueProblem rewrites problem, from a decode of the text of one value,
-// for the outer decode to place. Positions count lines of the text, so it
-// keeps only paths, and a `$` path becomes an `@` path from the value.
-func valueProblem(problem error) error {
-	x, ok := problem.(*Error) //nolint:errorlint // The decode returns the Error it located unwrapped.
-	if !ok || x == nil || x.move != nil || !x.hasLocation() {
-		at := anchorOf(problem)
-		if at.loc == nil {
-			return problem
-		}
-
-		return relocated(problem, AtPath(at.path))
-	}
-
-	located := *x
-	located.loc = nil
-	located.relocates = true
-
-	if placed, ok := x.err.(*markedError); ok { //nolint:errorlint // The decode placed the error it built.
-		located.err = placed.without(errPlaced)
-	}
-
-	rel, _ := x.path.CutPrefix(paths.Doc())
-	located.path, located.hasPath = rel, !rel.Equal(paths.Current())
-
-	if located.addsNothing() {
-		return located.err
-	}
-
-	return &located
 }

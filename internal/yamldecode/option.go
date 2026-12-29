@@ -77,8 +77,8 @@ func Strict() DecodeOption {
 // struct holds inline takes every key that the struct does not name, so
 // such a struct does not have unknown fields. An inline field that decodes
 // itself takes every key too, except where it decodes a struct through the
-// callback of the decoder or through [DecodeText]. It then takes the keys
-// that the struct declares, even when it also decodes a map there.
+// callback of the decoder. It then takes the keys that the struct
+// declares, even when it also decodes a map there.
 func DisallowUnknownField() DecodeOption {
 	return func(d *Decoder) error {
 		d.disallowUnknownField = true
@@ -159,14 +159,50 @@ func CustomUnmarshaler[T any](unmarshaler func(*T, []byte) error) DecodeOption {
 
 // CustomUnmarshalerContext overrides any decoding process for the type
 // specified in generics. Similar to CustomUnmarshaler, but allows passing
-// a context to the unmarshaler function. A function that decodes its text
-// with a decoder of its own runs that decode through [DecodeText].
+// a context to the unmarshaler function.
 func CustomUnmarshalerContext[T any](unmarshaler func(context.Context, *T, []byte) error) DecodeOption {
 	return func(d *Decoder) error {
 		var typ *T
 		d.customUnmarshalerMap[reflect.TypeOf(typ)] = func(ctx context.Context, v interface{}, b []byte) error {
 			return unmarshaler(ctx, v.(*T), b)
 		}
+		return nil
+	}
+}
+
+// CallbackUnmarshaler has the decoder decode each value of type T with
+// unmarshaler, ahead of a function from [CustomUnmarshaler] for T and of
+// any unmarshaler method of T. The function gets the callback that the
+// decoder hands an [InterfaceUnmarshalerContext]. The callback decodes the
+// node of the value into the pointer that it gets, so the function reads
+// the value as such a method does. The callback shares the state of the
+// decoder. So the function must not call it from several goroutines or
+// after it returns.
+func CallbackUnmarshaler[T any](unmarshaler func(context.Context, *T, func(interface{}) error) error) DecodeOption {
+	return func(d *Decoder) error {
+		if d.callbackUnmarshalers == nil {
+			d.callbackUnmarshalers = map[reflect.Type]func(context.Context, interface{}, func(interface{}) error) error{}
+		}
+		d.callbackUnmarshalers[reflect.TypeFor[*T]()] = func(ctx context.Context, v interface{}, decode func(interface{}) error) error {
+			return unmarshaler(ctx, v.(*T), decode)
+		}
+		return nil
+	}
+}
+
+// CallbackError has the callback of each unmarshaler return the result of
+// wrap in place of an error of the decoder. The function wrap must return
+// an error, and the result should unwrap to the error that wrap gets. An
+// unmarshaler that returns the result unchanged returns the error of the
+// decoder, so the decode returns that error without the result of wrap. An
+// unmarshaler that wraps the result wraps the error of that call.
+//
+// An error that the unmarshaler returns can have a CopyOf(error) bool
+// method. It reports whether the error is a copy of the result of wrap that
+// it gets, and the decode then reads the copy as that result.
+func CallbackError(wrap func(err error) error) DecodeOption {
+	return func(d *Decoder) error {
+		d.callbackError = wrap
 		return nil
 	}
 }

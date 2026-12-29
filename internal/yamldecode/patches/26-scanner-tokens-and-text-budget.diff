@@ -1565,8 +1565,8 @@
  			var formatted string
  			nullNode, null := scalar.(*ast.NullNode)
  			_, literal := scalar.(*ast.LiteralNode)
-@@ -9184,9 +9517,6 @@
- 			formatted = f.anchorAliasedNull(formatted, n, node)
+@@ -9249,9 +9579,6 @@
+ 			}
  			f.aliases--
  			delete(f.expanding, anchorName)
 -			if f.budget != nil {

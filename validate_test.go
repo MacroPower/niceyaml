@@ -596,6 +596,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			target any
 			input  string
 			err    string
+			opts   []niceyaml.DecodeOption
 		}{
 			"a pointer walks when set": {
 				target: new(nested),
@@ -875,6 +876,21 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
 				err:   "1:14: $.b.port: must be positive",
 			},
+			"an anchor struct inside a struct that a function decodes validates a shared field": {
+				target: new(struct {
+					B any          `yaml:"b"`
+					A anchorCustom `yaml:"a"`
+				}),
+				input: stringtest.LinesLF("b: &b {port: -1}", "a: {<<: *b, port: 3}"),
+				opts: []niceyaml.DecodeOption{niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+					func(_ context.Context, v *anchorCustom, decode func(any) error) error {
+						type fields anchorCustom
+
+						return decode((*fields)(v))
+					},
+				))},
+				err: "1:14: $.b.port: must be positive",
+			},
 			"an anchor struct inside a struct with a decode function and a context validates a shared field": {
 				target: new(struct {
 					B any                   `yaml:"b"`
@@ -986,7 +1002,7 @@ func TestDocument_Decode_NestedSelfValidator(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target)
+				err := yamltest.FirstDocument(t, tc.input).DecodeInto(t.Context(), tc.target, tc.opts...)
 				requireValidation(t, err, tc.err)
 			})
 		}
@@ -6308,6 +6324,15 @@ func (a *anchorCallback) UnmarshalYAML(unmarshal func(any) error) error {
 	type plain anchorCallback
 
 	return unmarshal((*plain)(a))
+}
+
+// anchorCustom has the fields of [anchorSelf] and no method, so a function
+// from [niceyaml.CustomUnmarshaler] decodes it.
+type anchorCustom struct {
+	Base struct {
+		Port positive `yaml:"port"`
+	} `yaml:",inline,alias"`
+	Port int `yaml:"port"`
 }
 
 // anchorCallbackContext is an [anchorCallback] whose method also takes a

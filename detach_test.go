@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"weak"
 
 	"github.com/goccy/go-yaml"
@@ -1446,6 +1447,44 @@ func TestDetach_ReleasesParse(t *testing.T) {
 				return err
 			},
 		},
+		"error of a callback that a method wraps": {
+			input: "x: {d: zz}\n",
+			decode: decodeAs[struct {
+				X callbackWrap[struct{ D time.Duration }, wrapText]
+			}](),
+		},
+		"errors of a callback that a method moves": {
+			// The first token lies outside the excerpt that the copy of the
+			// rejection at n keeps.
+			input: "a: 1\n" + strings.Repeat("\n", 8) + "x: {d: zz, n: hi}\n",
+			decode: decodeAs[struct {
+				X callbackWrap[struct {
+					D time.Duration
+					N int
+				}, wrapRebase]
+			}](),
+		},
+		"two errors of a callback that a method wraps": {
+			// The first token lies outside the excerpt that the copy of the
+			// rejection keeps.
+			input: "a: 1\n" + strings.Repeat("\n", 8) + "x: hi\n",
+			decode: decodeAs[struct {
+				X callbackTwice[time.Duration, int]
+			}](),
+		},
+		"error that a function moves": {
+			input: "x: {d: zz}\n",
+			decode: func(ctx context.Context, doc *niceyaml.Node) error {
+				_, err := doc.Decode[struct {
+					X optionDecodedAs[struct{ D time.Duration }]
+				}](
+					context.WithValue(ctx, wrapKey{}, wrapRebase{}.wrap),
+					niceyaml.OverrideTypeRules(wrapDecodedAs[struct{ D time.Duration }]()),
+				)
+
+				return err
+			},
+		},
 		"hook error that spells an alias of a reused name": {
 			input: "a: &x 1\nc: &x 3\nb:\n  j: *x\n",
 			decode: func(ctx context.Context, doc *niceyaml.Node) error {
@@ -1480,6 +1519,73 @@ func TestDetach_ReleasesParse(t *testing.T) {
 
 			assert.Nil(t, first.Value())
 			assert.NotEmpty(t, niceyaml.FormatError(detached))
+		})
+	}
+}
+
+// callbackTwice decodes itself into an A and then into a B, and returns both
+// errors of its callback in one error.
+type callbackTwice[A, B any] struct{}
+
+func (*callbackTwice[A, B]) UnmarshalYAML(decode func(any) error) error {
+	var (
+		a A
+		b B
+	)
+
+	return fmt.Errorf("neither %w nor %w", decode(&a), decode(&b))
+}
+
+// TestDetach_CallbackErrors checks that a detached error keeps its message
+// and its path when an unmarshaler wraps two errors of its callback. In each
+// case, an inner value that decodes itself returned one of the two.
+func TestDetach_CallbackErrors(t *testing.T) {
+	t.Parallel()
+
+	type (
+		number struct{ A int }
+		length struct{ D time.Duration }
+	)
+
+	tcs := map[string]struct {
+		decode   func(context.Context, *niceyaml.Node) error
+		input    string
+		want     string
+		wantPath string
+	}{
+		"duration and integer": {
+			decode:   decodeAs[map[string]callbackTwice[time.Duration, int]](),
+			input:    "x: hi\n",
+			want:     `1:4: $.x: neither time: invalid duration "hi" nor expected integer, got string`,
+			wantPath: "$.x",
+		},
+		"field of an integer and field of a duration": {
+			decode:   decodeAs[map[string]callbackTwice[number, length]](),
+			input:    "x: {a: hi, d: zz}\n",
+			want:     `1:8: $.x.a: neither expected integer, got string nor time: invalid duration "zz"`,
+			wantPath: "$.x.a",
+		},
+		"two durations": {
+			decode:   decodeAs[map[string]callbackTwice[length, struct{ E time.Duration }]](),
+			input:    "x: {d: zz, e: yy}\n",
+			want:     `1:1: $.x: neither time: invalid duration "zz" nor time: invalid duration "yy"`,
+			wantPath: "$.x",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(t, err, tc.want)
+
+			detached := requireDetaches(t, err)
+
+			path, ok := yamltest.RequireSourceError(t, detached).Path()
+			require.True(t, ok)
+			assert.Equal(t, tc.wantPath, path.String())
+			assert.Same(t, detached, niceyaml.Detach(detached))
 		})
 	}
 }

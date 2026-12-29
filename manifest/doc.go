@@ -475,26 +475,24 @@
 // every type field. With true, the check sees each type field as the
 // document writes it. With false, the check does not see any type field.
 //
-// The decode admits the type fields, and by default rejects every other
-// key that the Go type does not declare. A [niceyaml.WithUnknownFields]
-// among the options of [WithDecodeOptions] or [DecodeOptions] replaces
-// that mode, so [niceyaml.UnknownFieldsWarn] makes each such key a warning
-// of the load. A type field of the document replaces each type field of
-// its name that a `<<` merge key of its mapping brings in. So the decode
-// admits those too. A Go type that reads the type fields, such as one that
-// embeds the TypeMeta of Kubernetes or a map[string]any, gets the names of
-// the current version. Each validator of [WithDecodeOptions] and
-// [DecodeOptions] sees them too. A value that decodes itself sees each
-// type field below it as well, whether it decodes through a method such as
+// The decode admits the type fields, and by default rejects every other key
+// that the Go type does not declare. A [niceyaml.WithUnknownFields] among
+// the options of [WithDecodeOptions] or [DecodeOptions] replaces that mode,
+// so [niceyaml.UnknownFieldsWarn] makes each such key a warning of the
+// load. A type field of the document replaces each type field of its name
+// that a `<<` merge key of its mapping brings in. So the decode admits
+// those too. A Go type that reads the type fields, such as one that embeds
+// the TypeMeta of Kubernetes or a map[string]any, gets the names of the
+// current version. Each validator of [WithDecodeOptions] and
+// [DecodeOptions] sees them too. A value that decodes itself sees each type
+// field below it as well, whether it decodes through a method such as
 // UnmarshalYAML or through a [niceyaml.CustomUnmarshaler] of
 // [WithTypeRules]. A kind whose own decode rejects the type fields thus
 // fails to load, such as one with an UnmarshalJSON method that rejects
-// unknown fields. The decode function that a CustomUnmarshaler gets does
-// not admit the type fields. By default, it rejects them when the value
-// that it fills does not declare them. For an inline field, the load
-// admits the type fields of the mapping that holds the field, as
-// [niceyaml.WithAllowedFields] describes. Every error and every warning
-// binds in the file of the user.
+// unknown fields. The callback of an UnmarshalYAML method and the decode
+// function that a CustomUnmarshaler gets admit the type fields, also when
+// the value that they fill does not declare them. Every error and every
+// warning binds in the file of the user.
 //
 // The decode reads the document in the layout of the current version,
 // which can be a copy that the load made. Each validator of

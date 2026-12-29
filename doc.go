@@ -933,11 +933,13 @@
 // without a tag sets a pointer or an interface to nil. A null under a key
 // leaves a struct field as it is too, unless the field is a pointer. The
 // callback that an UnmarshalYAML method gets leaves its target as it is at
-// a null, unless the target is a pointer or an interface. A target that
-// takes a node of the document, such as an [ast.Node], can get the node of
-// the null instead. A scalar under a `!!null` tag is a tagged null whatever
-// its text, such as `!!null x`. The Defaults section describes the starting
-// value of each value that a decode creates.
+// a null, unless the target is a pointer or an interface. So does the
+// decode function that a [CustomUnmarshaler] function gets. Either one
+// calls the unmarshaler of the type that a pointer target reaches. A target
+// that takes a node of the document, such as an [ast.Node], can get the
+// node of the null instead. A scalar under a `!!null` tag is a tagged null
+// whatever its text, such as `!!null x`. The Defaults section describes the
+// starting value of each value that a decode creates.
 //
 // A type with an unmarshaler reads some nulls through it. The unmarshaler is
 // a [CustomUnmarshaler] function or a method, such as UnmarshalYAML or
@@ -992,21 +994,19 @@
 //
 // The [Node] at a path below the root does not hold an anchor on its value,
 // and neither does the value that the callback of an UnmarshalYAML method
-// reads. So a pointer to an [ast.AnchorNode] does not get that anchor from a
-// decode of the Node or from the callback.
+// or the decode function of a [CustomUnmarshaler] function reads. So a
+// pointer to an [ast.AnchorNode] does not get that anchor from a decode of
+// the Node or from either function.
 //
 // A decode does not fill a [Node]. A value of type Node, or a pointer to
 // one, thus fails the decode at the path of the value, unless Node has a
 // [CustomUnmarshaler]. The type is a mistake of the program, so the error
-// comes inside [Unchecked] and does not match [ErrDecode]. The decoder
-// writes the value out as text before it refuses the value, as it does for
-// a CustomUnmarshaler. So a value whose aliases pass a bound of the Limits
-// section fails with the error of that bound instead. A null without a tag
-// or an anchor sets a pointer to a Node to nil and leaves a Node that is
-// not a pointer as it is. A program that needs the Node of a value decodes
-// into a field of type [ast.Node], and [Node.PathOf] then gives the path
-// that [Node.At] takes. The same rule refuses a value of type [Source],
-// [go.jacobcolvin.com/niceyaml/edit.Doc], or
+// comes inside [Unchecked] and does not match [ErrDecode]. A null without a
+// tag or an anchor sets a pointer to a Node to nil and leaves a Node that
+// is not a pointer as it is. A program that needs the Node of a value
+// decodes into a field of type [ast.Node], and [Node.PathOf] then gives the
+// path that [Node.At] takes. The same rule refuses a value of type
+// [Source], [go.jacobcolvin.com/niceyaml/edit.Doc], or
 // [go.jacobcolvin.com/niceyaml/edit.Node].
 //
 // The node that the decoder hands an UnmarshalYAML method is a node of the
@@ -1108,15 +1108,13 @@
 //
 //	config.yaml:1:21: $.hours.open: expected integer, got string
 //
-// The decode of the anchor itself reports the path of the anchor. Where
-// the path of a use selects another value, such as a later entry of the
-// same key, the error reports the path where the document writes the
-// value. So does every rejection that the decode cannot tie to a use, such
-// as the merge of an alias to a scalar. A value of a reference document
-// reports its path below the alias that reads it, as the References section
-// describes. A value below one that a [CustomUnmarshaler] function decodes
-// reports its path below that value, even through an alias. The function
-// reads the value with each alias and each `<<` merge key written out.
+// The decode of the anchor itself reports the path of the anchor. Where the
+// path of a use selects another value, such as a later entry of the same
+// key, the error reports the path where the document writes the value. So
+// does every rejection that the decode cannot tie to a use, such as the
+// merge of an alias to a scalar. A value of a reference document reports
+// its path below the alias that reads it, as the References section
+// describes.
 //
 // A `<<` merge key can write its source in place, as a mapping or a
 // sequence of mappings. The path of a value there names the entry in the
@@ -1155,8 +1153,9 @@
 //
 // A decode that fails calls each unmarshaler once. The decoder reports the
 // problems below a value that decodes itself through the callback of the
-// decoder, such as an UnmarshalYAML method that decodes into a second type
-// with the same fields.
+// decoder. Such a value has an UnmarshalYAML method or a
+// [CustomUnmarshaler] function that decodes into a second type with the
+// same fields.
 //
 // The decoder returns the error of a value that decodes itself without a
 // token of the source. Such a value has an unmarshaler method that the
@@ -1173,32 +1172,38 @@
 // map[string]time.Duration, `{<<: {read: soon}, read: 1s}` thus gives
 // `$.<<.read`. No path selects the earlier of two entries of one key. The
 // error keeps the path of the key there, at the position of its own entry.
-// An `@` path that the unmarshaler wrote gives way to that place, unless the
-// error also holds an error of the callback that binds at a place of its
-// own. The `@` path then binds in the later entry. Inside a value that a
-// [CustomUnmarshaler] function decodes, the error binds at the later entry
-// instead.
+// An `@` path that the unmarshaler wrote gives way to that place, unless
+// the error also holds an error of the callback that binds at a place of
+// its own. The `@` path then binds in the later entry.
 //
-// An unmarshaler can return the error of its callback for its own value or
-// for a value inside it, unchanged or wrapped in text of its own. When the
-// error of an inner value carries a location, such as an `@` path, the
-// error binds at the inner value. A wrapped problem that the decoder found
-// binds at the path on which the decoder read it, with the text of each
-// wrapper. When the callback returned several problems, the text of the
-// unmarshaler heads them at the value of the unmarshaler. Each of these
-// problems binds at the inner value that it is about, also when it does not
-// carry a location. A go-yaml error at a token of the document binds at
+// The callback of an UnmarshalYAML method and the decode function of a
+// [CustomUnmarshaler] function return an error with the text of the decode
+// error, such as "expected integer, got string". The error matches
+// [ErrDecode] and the label of its problem, such as [ErrWrongKind], and it
+// does not name a place in the document. For several problems, it holds the
+// text of each one. So an unmarshaler can test the label and decode into
+// another type. The exception is the error of a bound that the Limits
+// section describes for the text of aliases. It matches [ErrLimit] and
+// [ErrExcessiveAliasing] in place of ErrDecode.
+//
+// An unmarshaler can return that error for its own value or for a value
+// inside it, unchanged or wrapped in text of its own. When the error of an
+// inner value carries a location, such as an `@` path, the error binds at
+// the inner value. A wrapped problem that the decoder found binds at the
+// path on which the decoder read it, with the text of each wrapper. When
+// the callback returned several problems, the text of the unmarshaler heads
+// them at the value of the unmarshaler. Each of these problems binds at the
+// inner value that it is about, also when it does not carry a location. So
+// does a single problem that the decode function of a CustomUnmarshaler
+// function returned. A go-yaml error at a token of the document binds at
 // that token, as the Errors section describes. Any other error of the
 // unmarshaler binds at its own value. For a value inside an anchor of a
 // reference document, the error binds at the alias that reads the anchor,
 // as the References section describes.
 //
-// A location from [Invalid], [Unchecked], or [Locate] around a problem
-// that the decoder found at a token does not move the problem, as Locate
-// describes. A [Rebase] around such a problem moves it only in a
-// [CustomUnmarshaler] function, or in a method that the decode of such a
-// function calls. The path of the problem reads from the value of the
-// unmarshaler there.
+// A location from [Invalid], [Unchecked], or [Locate] around a problem that
+// the decoder found at a token does not move the problem, as Locate
+// describes. Neither does a [Rebase] around such a problem.
 //
 // An `@` path in an [*Error] from an unmarshaler reads from the value of
 // that unmarshaler, also when the unmarshaler of a value around it wraps
@@ -1561,13 +1566,14 @@
 // The struct that such a field sets can share a key with the struct that
 // holds the field. The value at the shared key validates when the anchor
 // holds that key. Inside a value that decodes itself, the walk can tell
-// what the anchor set only for a struct whose UnmarshalYAML method takes a
-// decode function. The walk presumes that the function filled that struct
-// by the tags of its fields. Any other unmarshaler gets the text or the
-// node of its value, so the value at the shared key does not validate
-// there. It also does not validate below a slice, an array, or a map that
-// decodes itself or lies inside a value that does, because the unmarshaler
-// can store the elements in another order.
+// what the anchor set only when the unmarshaler of the struct gets a decode
+// function. A [CustomUnmarshaler] function gets one, and so does an
+// UnmarshalYAML method that takes one. The walk presumes that the decode
+// function filled that struct by the tags of its fields. Any other
+// unmarshaler gets the text or the node of its value, so the value at the
+// shared key does not validate there. It also does not validate below a
+// slice, an array, or a map that decodes itself or lies inside a value that
+// does, because the unmarshaler can store the elements in another order.
 //
 // A struct field that the document leaves out validates too, with the
 // value that the decode left in it, such as its zero value. A field that
@@ -1714,18 +1720,16 @@
 // caller thus validates at the root and decodes the nodes below it without
 // that validator. A decode of a scoped Node reports the path of each use
 // inside the scope, as the Decoding section describes. An alias or a `<<`
-// merge key of the document can bring in a value from an anchor outside
-// the scope. Such a value thus reports a path inside the scope, at the
-// position of the anchor. The Decoding section lists the rejections that
-// keep the path where the document writes the value, such as the merge of
-// an alias to a scalar. Such a rejection can report a path outside the
-// scope. A value of a reference document reports its path below the alias
-// that reads it, as the References section describes. That path lies inside
-// the scope when the alias does. An alias inside an anchor of the document
-// puts the path at the place where that anchor defines it, which can lie
-// outside the scope. A value below one that a [CustomUnmarshaler] function
-// decodes reports its path below that value, as the Decoding section
-// describes.
+// merge key of the document can bring in a value from an anchor outside the
+// scope. Such a value thus reports a path inside the scope, at the position
+// of the anchor. The Decoding section lists the rejections that keep the
+// path where the document writes the value, such as the merge of an alias
+// to a scalar. Such a rejection can report a path outside the scope. A
+// value of a reference document reports its path below the alias that reads
+// it, as the References section describes. That path lies inside the scope
+// when the alias does. An alias inside an anchor of the document puts the
+// path at the place where that anchor defines it, which can lie outside the
+// scope.
 //
 // [Node.DecodeAt] scopes and decodes a value that the document must hold.
 // [Node.DecodeIfPresent] scopes and decodes an optional value into a
@@ -2500,14 +2504,17 @@
 // "!!map *x : 1" when x anchors "!!str k".
 //
 // Types that read text include those with an UnmarshalText method or an
-// UnmarshalYAML method that takes bytes, and those that a function of
-// [CustomUnmarshaler] decodes. A target reads text when any type that a
-// decode into it reaches reads text, such as one field of type
-// [netip.Addr]. [NewSourceFromLayers] writes each layer out in its own
+// UnmarshalYAML method that takes bytes. A type that a function of
+// [CustomUnmarshaler] decodes counts too, and so does a type whose
+// UnmarshalYAML method takes a decode function. Either one can decode its
+// value into a type that reads text, such as a [yaml.RawMessage], and the
+// decoder writes the text of the value only then. A target reads text when
+// any type that a decode into it reaches reads text, such as one field of
+// type [netip.Addr]. [NewSourceFromLayers] writes each layer out in its own
 // way. The aliases of a small document can make that text far longer and
 // deeper than the document, so the limits of the Source bound what the
-// aliases add. The decoder and the merge count the text that they write
-// for aliases, as they write it:
+// aliases add. The decoder and the merge count the text that they write for
+// aliases, as they write it:
 //
 //   - The text that the aliases write stays within the document byte
 //     limit. Each alias counts the bytes of its text with the indent of
@@ -2531,9 +2538,10 @@
 // in "app.yaml:30:5: aliases repeat more than 256 KiB of text". Its
 // [*LimitError] names the document byte limit or the depth limit, and its
 // Aliases field is true. The error binds at the outermost alias that the
-// decoder or the merge was writing when the text passed the bound. The
-// decoder applies the bounds as it fills the target, so a decode that
-// fails at them can leave the target partly filled.
+// decoder or the merge was writing when the text passed the bound. A decode
+// returns that error also when an unmarshaler drops the error of its
+// callback. The decoder applies the bounds as it fills the target, so a
+// decode that fails at them can leave the target partly filled.
 //
 // A decode writes text only for the values that read text. So these bounds
 // do not apply to an alias that a plain string field reads, or to a decode
@@ -2564,10 +2572,7 @@
 //
 // The merged text of NewSourceFromLayers skips both byte limits and the
 // depth limit. It holds the content of its layers in block style, plus at
-// most what the bounds let their aliases and their tag prefixes add. The
-// text that a function of CustomUnmarshaler decodes skips the limits too,
-// because it holds at most its node and what the bounds let the aliases
-// there add.
+// most what the bounds let their aliases and their tag prefixes add.
 //
 // # Diffs
 //

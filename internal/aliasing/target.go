@@ -80,11 +80,12 @@ func DecodesText(t reflect.Type) bool {
 }
 
 // DecodesTextWith reports what [DecodesText] reports for a decode with the
-// unmarshalers u. In such a decode, a type that u gives a function reads
-// text too. So does a type with an UnmarshalJSON method when u turns on
-// UnmarshalJSON methods. The decoder hands either one the node with each
-// alias in it written out in full. The answer holds for that decode alone,
-// so each call reads t again.
+// unmarshalers u. In such a decode, a type that u gives a function counts
+// too. The function gets a decode function, which can decode the node into
+// a type that reads text. A type with an UnmarshalJSON method counts when u
+// turns on UnmarshalJSON methods, because the decoder hands the method the
+// node with each alias in it written out in full. The answer holds for that
+// decode alone, so each call reads t again.
 func DecodesTextWith(t reflect.Type, u unmarshaler.Options) bool {
 	if u.Empty() {
 		return DecodesText(t)

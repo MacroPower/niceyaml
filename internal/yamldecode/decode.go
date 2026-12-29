@@ -17,7 +17,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/goccy/go-yaml/ast"
@@ -130,8 +129,7 @@ type Decoder struct {
 	ends map[ast.Node]nodeEnd
 	// inlineSources holds the node that a struct decodes from, by the
 	// mapping that decodeStruct builds for an inline field of the struct
-	// while the decoder reads that field. With rootUnread, it also holds
-	// the content of the node of the decode, by itself.
+	// while the decoder reads that field.
 	inlineSources map[ast.Node]inlineSource
 	// inlineUnread holds the keys that the read of an inline field left,
 	// by the mapping that decodeStruct builds for the field. Those are the
@@ -141,9 +139,12 @@ type Decoder struct {
 	// read of a map or of an unmarshaler that parses its text. Each key is
 	// one that nodeFill.key returns.
 	inlineUnread map[ast.Node]map[any]ast.Node
-	// rootUnread, from leaveRootKeys, takes the keys that the read of the
-	// node of the decode left, as inlineUnread holds them.
-	rootUnread func(map[any]ast.Node)
+	// callbackUnmarshalers holds, by the pointer to its type, each function
+	// from CallbackUnmarshaler.
+	callbackUnmarshalers map[reflect.Type]func(context.Context, interface{}, func(interface{}) error) error
+	// callbackError, from CallbackError, returns the error that the
+	// callback of an unmarshaler returns for an error of the decoder.
+	callbackError func(error) error
 	// through counts, for each anchor in holders, the reads of its tag
 	// that bind the anchor. Such a read reads the anchor below the tag as
 	// its value alone.
@@ -1372,12 +1373,12 @@ func offsetOf(err error) int {
 }
 
 // UnmarshalerError is the error of a value that decodes itself: one with an
-// unmarshaler method, one that a function from [CustomUnmarshaler] decodes,
-// a [time.Time], or a [time.Duration]. It holds the node that the decoder
-// handed the value and unwraps to the error of the unmarshaler. The decoder
-// writes the name of a field only into a TypeError of its own, so a
-// TypeError that an unmarshaler returns keeps the field of the decode that
-// made it.
+// unmarshaler method, one that a function from [CustomUnmarshaler] or
+// [CallbackUnmarshaler] decodes, a [time.Time], or a [time.Duration]. It
+// holds the node that the decoder handed the value and unwraps to the error
+// of the unmarshaler. The decoder writes the name of a field only into a
+// TypeError of its own, so a TypeError that an unmarshaler returns keeps
+// the field of the decode that made it.
 type UnmarshalerError struct {
 	// The error that the unmarshaler returned.
 	Err error
@@ -1447,11 +1448,30 @@ func sameError(a, b error) bool {
 	return a == b
 }
 
-// wraps reports whether err is target or wraps it, as sameError compares
+// sameCallError reports whether err is given, the error that a call of the
+// callback returned, or a copy of it. An error of [CallbackError] can report
+// itself as a copy through a CopyOf method. A copy of an [Errors] holds a copy
+// of each of its errors.
+func sameCallError(err, given error) bool {
+	if sameError(err, given) {
+		return true
+	}
+	if c, ok := err.(interface{ CopyOf(error) bool }); ok {
+		return c.CopyOf(given)
+	}
+	list, ok := err.(Errors)
+	if !ok {
+		return false
+	}
+	of, ok := given.(Errors)
+	return ok && slices.EqualFunc(list, of, sameCallError)
+}
+
+// wraps reports whether err is target or wraps it, as sameCallError compares
 // them. [errors.Is] does not find a target of a type that is not
 // comparable, such as [Errors].
 func wraps(err, target error) bool {
-	if sameError(err, target) {
+	if sameCallError(err, target) {
 		return true
 	}
 	switch e := err.(type) {
@@ -2345,8 +2365,7 @@ func (d *Decoder) convertValue(v reflect.Value, typ reflect.Type, src ast.Node) 
 }
 
 // readsInline reports whether node holds the mapping that an inline field
-// reads. That mapping is one that decodeStruct builds, or the content of
-// the node of a decode with rootUnread.
+// reads. That mapping is one that decodeStruct builds.
 func (d *Decoder) readsInline(node ast.Node) bool {
 	if len(d.inlineSources) == 0 {
 		return false
@@ -2481,6 +2500,9 @@ type jsonUnmarshaler interface {
 }
 
 func (d *Decoder) existsTypeInCustomUnmarshalerMap(t reflect.Type) bool {
+	if _, exists := d.callbackUnmarshalers[t]; exists {
+		return true
+	}
 	if _, exists := d.customUnmarshalerMap[t]; exists {
 		return true
 	}
@@ -2531,23 +2553,16 @@ func (d *Decoder) canDecodeByUnmarshaler(dst reflect.Value) bool {
 
 func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
 	ptrValue := dst.Addr()
+	if unmarshaler, exists := d.callbackUnmarshalers[ptrValue.Type()]; exists {
+		calls := &callbackCalls{d: d, ctx: ctx, src: src}
+		return calls.result(unmarshaler(ctx, ptrValue.Interface(), calls.decode))
+	}
 	if unmarshaler, exists := d.unmarshalerFromCustomUnmarshalerMap(ptrValue.Type()); exists {
 		b, err := d.unmarshalableDocument(ctx, src)
 		if err != nil {
 			return err
 		}
-		// The function can decode the text of an inline field with a
-		// decoder of its own, which reads the keys of the other fields of
-		// the struct too. So the calls count the keys that it leaves.
-		var calls *callbackCalls
-		if d.disallowUnknownField && d.readsInline(src) {
-			calls = &callbackCalls{d: d, ctx: ctx, src: src, warns: d.unknownField != nil}
-		}
-		err = unmarshaler(withTextCalls(ctx, calls), ptrValue.Interface(), b)
-		if calls != nil {
-			_ = calls.settle(err)
-		}
-		if err != nil {
+		if err := unmarshaler(ctx, ptrValue.Interface(), b); err != nil {
 			return d.unmarshalerError(err, src)
 		}
 		return nil
@@ -2660,26 +2675,19 @@ func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, sr
 }
 
 // callbackCalls holds the calls of the callback that the decoder hands an
-// InterfaceUnmarshaler for a value that decodes from src. For an inline
-// field that a function from [CustomUnmarshaler] decodes, it holds the
-// calls of [DecodeText] in that function.
+// InterfaceUnmarshaler, or a function from [CallbackUnmarshaler], for a
+// value that decodes from src.
 type callbackCalls struct {
 	d   *Decoder
 	ctx context.Context
 	src ast.Node
-	// warns is set when the decode reports unknown fields through
-	// unknownField. Only the calls of DecodeText read it, because the
-	// decoder changes unknownField while a goroutine that outlives its
-	// function can still call DecodeText.
-	warns bool
-	// mu guards the fields below it. A function can call DecodeText from
-	// several goroutines, each with a decoder of its own.
-	mu sync.Mutex
-	// The errors that the calls returned, and the unknown fields that
+	// The errors that the calls found, the error that the unmarshaler got
+	// for each one, as callbackError gives it, and the unknown fields that
 	// each of those calls reported. A call that fails holds its unknown
 	// fields, because the unmarshaler can drop its result and read the
 	// value another way.
 	passed []error
+	given  []error
 	held   [][]error
 	// The keys of the mapping of an inline field that each of those calls
 	// left, and the keys that every other call left. The unmarshaler can
@@ -2692,23 +2700,28 @@ type callbackCalls struct {
 	unread     map[any]ast.Node
 }
 
-// count adds a call that returned err, reported the unknown fields of
-// reports, and left the keys unread.
-func (c *callbackCalls) count(err error, reports []error, unread map[any]ast.Node) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err != nil {
-		c.passed = append(c.passed, err)
-		c.held = append(c.held, reports)
-		c.heldUnread = append(c.heldUnread, unread)
-		return
+// count adds a call that found err, reported the unknown fields of
+// reports, and left the keys unread. It returns the error that the call
+// returns.
+func (c *callbackCalls) count(err error, reports []error, unread map[any]ast.Node) error {
+	if err == nil {
+		c.readKeys(unread)
+		c.d.reportUnknown(reports)
+		return nil
 	}
-	c.readKeys(unread)
-	c.d.reportUnknown(reports)
+	given := err
+	if c.d.callbackError != nil {
+		given = c.d.callbackError(err)
+	}
+	c.passed = append(c.passed, err)
+	c.given = append(c.given, given)
+	c.held = append(c.held, reports)
+	c.heldUnread = append(c.heldUnread, unread)
+	return given
 }
 
 // readKeys counts a call that left the keys unread, which is nil when the
-// call did not decode a struct. The caller must hold mu.
+// call did not decode a struct.
 func (c *callbackCalls) readKeys(unread map[any]ast.Node) {
 	switch {
 	case unread == nil:
@@ -2725,13 +2738,14 @@ func (c *callbackCalls) readKeys(unread map[any]ast.Node) {
 // the error when the unmarshaler wraps it.
 //
 // The callback reads a null as createDecodedNewValue does for a place below
-// the root. So a map, a struct, or a number keeps its value at a null,
-// where decodeValue refuses the null. A pointer and an interface read the
-// null through decodeValue, which sets them to nil. A value of the node type
-// of src, such as [ast.TagNode] at a tagged null, takes a copy of src
-// through decodeValue, and a pointer to that type points to src. The read
-// that calls the unmarshaler binds the anchors of src, so the callback does
-// not.
+// the root. So a map, a struct, or a number keeps its value at a null, where
+// decodeValue refuses the null. A pointer and an interface read the null
+// through decodeValue, which sets them to nil. A pointer to a type that
+// decodes itself is the exception, because the unmarshaler of that type reads
+// the null, as decodeAtNull describes. A value of the node type of src, such
+// as [ast.TagNode] at a tagged null, takes a copy of src through decodeValue,
+// and a pointer to that type points to src. The read that calls the
+// unmarshaler binds the anchors of src, so the callback does not.
 func (c *callbackCalls) decode(v interface{}) error {
 	rv := reflect.ValueOf(v)
 	if rv.Type().Kind() != reflect.Ptr {
@@ -2740,7 +2754,11 @@ func (c *callbackCalls) decode(v interface{}) error {
 	reports, err := c.d.captureUnknown(false, func() error {
 		dst := rv.Elem()
 		switch dst.Kind() {
-		case reflect.Invalid, reflect.Ptr, reflect.Interface:
+		case reflect.Ptr:
+			if c.d.decodesItself(baseType(dst.Type())) && c.d.leadsToNull(c.src) {
+				return c.decodeAtNull(dst)
+			}
+		case reflect.Invalid, reflect.Interface:
 		default:
 			_, null := c.d.readsNull(c.ctx, dst.Type(), c.src)
 			if null && !CopiesNode(dst.Type(), c.src) {
@@ -2753,8 +2771,32 @@ func (c *callbackCalls) decode(v interface{}) error {
 	if err != nil {
 		err = c.d.located(c.d.ownError(err, c.src))
 	}
-	c.count(err, reports, unread)
-	return err
+	return c.count(err, reports, unread)
+}
+
+// decodeAtNull decodes src, a null without a tag, into dst, a pointer to a
+// type that decodes itself. The unmarshaler of the value ran at that null,
+// so the null has an anchor or is a map key, and the unmarshaler of the
+// type of dst reads it too. The decodeValue method sets such a pointer to
+// nil.
+func (c *callbackCalls) decodeAtNull(dst reflect.Value) error {
+	v := c.d.startOf(dst.Type(), dst, c.src)
+	if err := c.d.decodeValue(c.ctx, v, c.src); err != nil {
+		return err
+	}
+	held, err := c.d.castToAssignableValue(v, dst.Type(), c.src)
+	if err != nil {
+		return err
+	}
+	dst.Set(held)
+	return nil
+}
+
+// leadsToNull reports whether node is a null without a tag, or an alias
+// that reads one.
+func (d *Decoder) leadsToNull(node ast.Node) bool {
+	node = d.aliased(node)
+	return node != nil && node.Type() == ast.NullType
 }
 
 // result returns err, the result of the unmarshaler, as unmarshalerError
@@ -2767,27 +2809,24 @@ func (c *callbackCalls) result(err error) error {
 	return c.d.unmarshalerError(err, c.src, c.passed...)
 }
 
-// settle ends the calls of an unmarshaler that returned err. When err is
-// the error of a call, unchanged, it reports the unknown fields of that
-// call. An error that the unmarshaler took out of the path of that error,
-// as errors.As does, is the error of the call too, and settle returns that
-// error in place of err. For an inline field, settle records the keys that
-// the calls left. A call that failed counts when err is its error. It also
-// counts when err wraps its error and the decode rejects unknown fields,
-// because the error of a call for a field that is not inline holds them.
+// settle ends the calls of an unmarshaler that returned err. When err is the
+// error of a call, unchanged, it reports the unknown fields of that call.
+// The unmarshaler got the error of the call as callbackError gives it. It
+// can also return a copy of that error, as sameCallError describes, or take
+// an error out of it, as errors.As and errors.Unwrap do. In each case,
+// settle returns the error that the call found for err. For an inline field,
+// settle records the keys that the calls left. A call that failed counts
+// when err is its error. It also counts when err wraps its error and the
+// decode rejects unknown fields, because the error of a call for a field
+// that is not inline holds them.
 func (c *callbackCalls) settle(err error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	defer func() {
-		c.d.leaveUnread(c.src, c.unread)
-		// The decoder owns the map now, so a late call must not change it.
-		c.unread = nil
-	}()
+	defer func() { c.d.leaveUnread(c.src, c.unread) }()
 	if err == nil {
 		return nil
 	}
 	for i, p := range c.passed {
-		if at, ok := p.(*PathError); ok && sameError(err, at.Err) {
+		given := c.given[i]
+		if at, ok := p.(*PathError); ok && sameError(err, at.Err) || sameCallError(err, given) || sameError(err, errors.Unwrap(given)) {
 			err = p
 		}
 		if sameError(err, p) {
@@ -2795,7 +2834,7 @@ func (c *callbackCalls) settle(err error) error {
 			c.readKeys(c.heldUnread[i])
 			break
 		}
-		if c.d.unknownField == nil && wraps(err, p) {
+		if c.d.unknownField == nil && (wraps(err, given) || wraps(err, p)) {
 			c.readKeys(c.heldUnread[i])
 		}
 	}
@@ -5686,7 +5725,9 @@ func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
 		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
 	}
 	d.directives = d.docDirectives[d.streamIndex]
-	if err := d.decodeValue(ctx, v.Elem(), body); err != nil {
+	// An unmarshaler can drop the error of its callback, so tick can stop
+	// a decode that does not return an error.
+	if err := d.decodeValue(ctx, v.Elem(), body); err != nil || d.stopped != nil {
 		return d.finish(err)
 	}
 	d.streamIndex++
@@ -5748,12 +5789,8 @@ func (d *Decoder) DecodeFromNodeContext(ctx context.Context, node ast.Node, v in
 	if _, err := d.nodeToValue(ctx, node); err != nil {
 		return d.finish(err)
 	}
-	if d.rootUnread != nil {
-		root := nodeContent(node)
-		d.inlineSources = map[ast.Node]inlineSource{root: {node: root}}
-		defer func() { d.rootUnread(d.takeUnread(root)) }()
-	}
-	if err := d.decodeValue(ctx, rv.Elem(), node); err != nil {
+	// An unmarshaler can drop the error of its callback, as in decode.
+	if err := d.decodeValue(ctx, rv.Elem(), node); err != nil || d.stopped != nil {
 		return d.finish(err)
 	}
 	return nil

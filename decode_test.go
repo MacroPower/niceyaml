@@ -2865,8 +2865,6 @@ func TestWithUnknownFields(t *testing.T) {
 				warnings: `menu.yaml:1:14: warning: $.self.d~: unknown field "d"`,
 			},
 			"a struct that a custom unmarshaler decodes": {
-				// The decode does not report a field below the value, as
-				// the option documents.
 				input: "self: {a: 1, d: 2}\n",
 				read: func(ctx context.Context, n *niceyaml.Node, opts ...niceyaml.DecodeOption) error {
 					_, err := n.Decode[struct {
@@ -2875,7 +2873,8 @@ func TestWithUnknownFields(t *testing.T) {
 
 					return err
 				},
-				opts: []niceyaml.DecodeOption{warn, niceyaml.OverrideTypeRules(custom)},
+				opts:     []niceyaml.DecodeOption{warn, niceyaml.OverrideTypeRules(custom)},
+				warnings: `menu.yaml:1:14: warning: $.self.d~: unknown field "d"`,
 			},
 			"a key before a merge key that reads a reference document": {
 				input:    stringtest.LinesLF("name: Fika", "extra: 1", "<<: *base"),
@@ -3921,9 +3920,8 @@ func TestWithAllowedFields(t *testing.T) {
 		assert.Contains(t, string(got.Base), "type: x")
 	})
 
-	// The decode function of a CustomUnmarshaler does not admit the key,
-	// so it rejects the key for a value without a field for it.
-	t.Run("the decode function of a custom unmarshaler rejects the key", func(t *testing.T) {
+	// The decode function of a CustomUnmarshaler admits the key too.
+	t.Run("the decode function of a custom unmarshaler accepts the key", func(t *testing.T) {
 		t.Parallel()
 
 		type base struct {
@@ -3950,10 +3948,14 @@ func TestWithAllowedFields(t *testing.T) {
 		doc := yamltest.FirstDocument(t, "base:\n  a: 1\n  type: x\n")
 		allowed := niceyaml.WithAllowedFields(paths.Doc().Child("base", "type"))
 
-		_, err := doc.Decode[config](t.Context(), strict, allowed, custom)
-		require.ErrorIs(t, err, niceyaml.ErrUnknownField)
+		_, err := doc.Decode[config](t.Context(), strict, custom)
+		require.EqualError(t, err, `3:3: $.base.type~: unknown field "type"`)
 
-		got, err := doc.Decode[config](t.Context(), strict, allowed)
+		got, err := doc.Decode[config](t.Context(), strict, allowed, custom)
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Base.A)
+
+		got, err = doc.Decode[config](t.Context(), strict, allowed)
 		require.NoError(t, err)
 		assert.Equal(t, 1, got.Base.A)
 	})
@@ -4373,8 +4375,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 	})
 
 	// The alias reads a node of the reference document, whose %TAG
-	// directive the text of the value does not hold. The text writes the
-	// tag of that node in its verbatim form.
+	// directive the document does not hold.
 	t.Run("decodes a value under a named tag handle", func(t *testing.T) {
 		t.Parallel()
 
@@ -4664,8 +4665,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 				want: "1:20: $.spans[0].from: expected integer, got string",
 			},
-			// The text of the value writes out what a merge key brings in.
-			// So the path names the field through the merge, as it names a
+			// The path names the field through the merge, as it names a
 			// field of a value that an alias holds.
 			"field a merge key brings in": {
 				input: stringtest.LinesLF(
@@ -4683,7 +4683,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 					"  - from: *base",
 					"    to: 3",
 				),
-				want: "3:11: $.spans[0].from: expected integer, got sequence",
+				want: "1:1: $.spans[0].from: expected integer, got sequence",
 			},
 			// The decode of a value takes the options of the decode that
 			// called the function, so another function decodes the level.
@@ -4828,10 +4828,10 @@ func TestCustomUnmarshaler(t *testing.T) {
 				),
 			},
 			"rebased summary at a position of the text": {
-				// The range counts the lines of the text of the value. So
-				// the summary and the problem without a location bind at
-				// the path that the Rebase moves. The Rebase moves the
-				// path of the other problem too.
+				// The range names a place in the document. So the summary
+				// and the problem without a location bind there, under the
+				// path that the Rebase moves. The Rebase moves the path of
+				// the other problem too.
 				input: reversed,
 				report: niceyaml.Rebase(niceyaml.Invalid(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4839,16 +4839,15 @@ func TestCustomUnmarshaler(t *testing.T) {
 				), niceyaml.AtPath(paths.Current()), niceyaml.AtRange(yamltest.LineRange(0, 0, 1))),
 					paths.Current().Child("to")),
 				want: stringtest.JoinLF(
-					"2:25: $.boxes[0].item.to: 2 violations",
-					"2:25: $.boxes[0].item.to: from is odd",
+					"1:1: $.boxes[0].item.to: 2 violations",
+					"1:1: $.boxes[0].item.to: from is odd",
 					"2:25: $.boxes[0].item.to: to is odd",
 				),
 			},
 			"rebased summary of problems without a location at a position of the text": {
-				// The range counts the lines of the text of the value, so
-				// the location of the summary binds at its path. No
-				// located Error lies below the Rebase, so each problem
-				// binds at the base of the Rebase.
+				// The summary binds at its range. No located Error lies
+				// below the Rebase, so each problem binds at the base of
+				// the Rebase.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.Rebase(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4856,7 +4855,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 				), paths.Current().Child("to")),
 					niceyaml.AtPath(paths.Current().Child("from")), niceyaml.AtRange(yamltest.LineRange(0, 0, 1))),
 				want: stringtest.JoinLF(
-					"2:18: $.boxes[0].item.from: 2 violations",
+					"1:1: $.boxes[0].item.from: 2 violations",
 					"2:25: $.boxes[0].item.to: from is odd",
 					"2:25: $.boxes[0].item.to: to is odd",
 				),
@@ -4869,16 +4868,16 @@ func TestCustomUnmarshaler(t *testing.T) {
 				), paths.Current().Child("to")),
 					niceyaml.AtPath(paths.Current().Child("from")), niceyaml.AtRange(yamltest.LineRange(0, 0, 1)))),
 				want: stringtest.JoinLF(
-					"2:18: $.boxes[0].item.from: check: 2 violations",
+					"1:1: $.boxes[0].item.from: check: 2 violations",
 					"2:25: $.boxes[0].item.to: from is odd",
 					"2:25: $.boxes[0].item.to: to is odd",
 				),
 			},
 			"rebased summary of problems without a location below a summary at a position of the text": {
-				// The range counts the lines of the text of the value, so
-				// the location of the outer summary binds at its path. No
-				// located Error lies below the Rebase, so each problem of
-				// the inner summary binds at the base of the Rebase.
+				// The outer summary binds at its range, and the inner
+				// summary takes its location. No located Error lies below
+				// the Rebase, so each problem of the inner summary binds at
+				// the base of the Rebase.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
@@ -4888,9 +4887,9 @@ func TestCustomUnmarshaler(t *testing.T) {
 					), paths.Current().Child("to")),
 				), niceyaml.AtPath(paths.Current().Child("from")), niceyaml.AtRange(yamltest.LineRange(0, 0, 1))),
 				want: stringtest.JoinLF(
-					"2:18: $.boxes[0].item.from: 2 violations",
-					"2:18: $.boxes[0].item.from: from is odd",
-					"2:18: $.boxes[0].item.from: 2 more",
+					"1:1: $.boxes[0].item.from: 2 violations",
+					"1:1: $.boxes[0].item.from: from is odd",
+					"1:1: $.boxes[0].item.from: 2 more",
 					"2:25: $.boxes[0].item.to: to is odd",
 					"2:25: $.boxes[0].item.to: to is low",
 				),
@@ -4912,29 +4911,27 @@ func TestCustomUnmarshaler(t *testing.T) {
 					),
 				), niceyaml.AtPath(paths.Current().Child("from")), niceyaml.AtRange(yamltest.LineRange(0, 0, 1))),
 				want: stringtest.JoinLF(
-					"2:18: $.boxes[0].item.from: 2 violations",
-					"2:18: $.boxes[0].item.from: from is odd",
-					"2:18: $.boxes[0].item.from: 2 checks",
-					"2:18: $.boxes[0].item.from: from is high",
-					"2:18: $.boxes[0].item.from: 2 more",
+					"1:1: $.boxes[0].item.from: 2 violations",
+					"1:1: $.boxes[0].item.from: from is odd",
+					"1:1: $.boxes[0].item.from: 2 checks",
+					"1:1: $.boxes[0].item.from: from is high",
+					"1:1: $.boxes[0].item.from: 2 more",
 					"2:25: $.boxes[0].item.to: to is odd",
 					"2:25: $.boxes[0].item.to: to is low",
 				),
 			},
 			"located summary at a position of the text": {
-				// The decode of the value puts the summary below a Rebase
-				// of its own. The location of the summary replaces the
-				// range below that Rebase, on the lines of the problems
-				// too.
+				// Each problem without a location takes the range of the
+				// summary.
 				input: reversed,
 				report: niceyaml.Locate(niceyaml.NewSummary("2 violations",
 					errors.New("from is odd"),
 					errors.New("to is odd"),
 				), niceyaml.AtPath(paths.Current().Child("from")), niceyaml.AtRange(yamltest.LineRange(0, 0, 1))),
 				want: stringtest.JoinLF(
-					"2:18: $.boxes[0].item.from: 2 violations",
-					"2:18: $.boxes[0].item.from: from is odd",
-					"2:18: $.boxes[0].item.from: to is odd",
+					"1:1: $.boxes[0].item.from: 2 violations",
+					"1:1: $.boxes[0].item.from: from is odd",
+					"1:1: $.boxes[0].item.from: to is odd",
 				),
 			},
 			"detail of a problem of a rebased summary at a position of the text": {
@@ -4949,21 +4946,21 @@ func TestCustomUnmarshaler(t *testing.T) {
 				), niceyaml.AtPath(paths.Current()), niceyaml.AtRange(yamltest.LineRange(0, 0, 1))),
 					paths.Current().Child("to")),
 				want: stringtest.JoinLF(
-					"2:25: $.boxes[0].item.to: 2 violations",
-					"2:25: $.boxes[0].item.to: from is odd",
-					"2:25: $.boxes[0].item.to: to is odd",
+					"1:1: $.boxes[0].item.to: 2 violations",
+					"1:1: $.boxes[0].item.to: from is odd",
+					"1:1: $.boxes[0].item.to: to is odd",
 				),
 				problemDetail: "2:25: $.boxes[0].item.to: to set here",
 			},
-			// The position counts the lines of the text of the value, so
-			// the error binds at the value in its place.
+			// The node of the unmarshaler is the node of the document, so
+			// its position names a place in the document.
 			"position an unmarshaler built from its node": {
 				input: stringtest.LinesLF(
 					"boxes:",
 					"  - name: a",
 					"  - placed: [a, b]",
 				),
-				want: "3:3: $.boxes[1]: unmarshaler rejected the value",
+				want: "3:13: unmarshaler rejected the value",
 			},
 		}
 
@@ -5002,9 +4999,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 			})
 		}
 
-		// The decode of the value recovers the panic at the first token of
-		// the text, and the decode of the document binds it at the value
-		// in its place.
+		// The decode of the document recovers the panic at its first token.
 		t.Run("panic", func(t *testing.T) {
 			t.Parallel()
 
@@ -5015,7 +5010,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 			)).Decode[struct {
 				Boxes []box `yaml:"boxes"`
 			}](t.Context(), boxes)
-			require.EqualError(t, err, "3:3: $.boxes[1]: decoder panicked: unmarshaler rejected the value")
+			require.EqualError(t, err, "1:1: decoder panicked: unmarshaler rejected the value")
 			require.NotErrorIs(t, err, niceyaml.ErrDecode)
 
 			value, _ := requirePanic(t, err)
@@ -5024,8 +5019,9 @@ func TestCustomUnmarshaler(t *testing.T) {
 	})
 
 	// The error reaches the unmarshaler above the value inside a wrapper
-	// that matches what the error matches, and the error that unmarshaler
-	// returns binds at its own value.
+	// that matches what the error matches. The error of the function binds
+	// at the value of that unmarshaler. A rejection of the decoder binds at
+	// the value that the decoder rejected.
 	t.Run("an unmarshaler above the value wraps the error of the function", func(t *testing.T) {
 		t.Parallel()
 
@@ -5042,7 +5038,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 			"rejection of the decode": {
 				input: stringtest.LinesLF("main:", "  level: [a]"),
 				is:    niceyaml.ErrDecode,
-				want:  "1:1: $.main: holder: expected string, got sequence",
+				want:  "2:3: $.main.level: holder: expected string, got sequence",
 			},
 		}
 
@@ -5328,8 +5324,7 @@ func TestCustomUnmarshaler(t *testing.T) {
 			value any
 		}
 
-		// The decoder writes the text of the value from a node that passed
-		// the limits of the document, which turn the depth check off here.
+		// The options of the document turn the depth check off here.
 		values := niceyaml.OverrideTypeRules(
 			niceyaml.CustomUnmarshaler(func(_ context.Context, n *nested, decode func(any) error) error {
 				return decode(&n.value)
@@ -5667,20 +5662,21 @@ func TestCustomUnmarshaler(t *testing.T) {
 		assert.Equal(t, map[string]licenseRef{"a": "rule"}, refs)
 	})
 
-	// The text for the decode function leaves out the anchor of a null key
-	// before a block scalar. So the function for a pointer key type does not
-	// run there, whatever the tag of the mapping.
+	// The function for a pointer key type runs at such a key, whatever the
+	// tag of the mapping.
 	t.Run("alias key of an anchored null before a block scalar", func(t *testing.T) {
 		t.Parallel()
 
-		type key struct{}
+		type key struct{ Name string }
 
 		type config struct {
 			V map[*key]string `yaml:"v"`
 		}
 
 		rules := niceyaml.OverrideTypeRules(
-			niceyaml.CustomUnmarshaler(func(context.Context, *key, func(any) error) error {
+			niceyaml.CustomUnmarshaler(func(_ context.Context, k *key, _ func(any) error) error {
+				k.Name = "rule"
+
 				return nil
 			}),
 			niceyaml.CustomUnmarshaler(func(_ context.Context, c *config, decode func(any) error) error {
@@ -5698,13 +5694,16 @@ func TestCustomUnmarshaler(t *testing.T) {
 
 				got, err := yamltest.FirstDocument(t, input).Decode[config](t.Context(), rules)
 				require.NoError(t, err)
-				assert.Equal(t, map[*key]string{nil: "x\n"}, got.V)
+				require.Len(t, got.V, 1)
+
+				for k, v := range got.V {
+					assert.Equal(t, &key{Name: "rule"}, k)
+					assert.Equal(t, "x\n", v)
+				}
 			})
 		}
 	})
 
-	// The text writes a block scalar without text in double quotes, so the
-	// null key keeps its anchor there and the function runs.
 	t.Run("alias key of an anchored null before an empty block scalar", func(t *testing.T) {
 		t.Parallel()
 
@@ -5737,10 +5736,8 @@ func TestCustomUnmarshaler(t *testing.T) {
 		}
 	})
 
-	// The text for the decode function leaves out the anchor of a key before
-	// a plain scalar on several lines, and it moves the key after a "!!map"
-	// tag to the next line. The key then starts its line, where "---" and
-	// "..." are document markers.
+	// A plain key that starts with "---" or "..." after an anchor or a tag is
+	// no document marker.
 	t.Run("key that starts with a document marker", func(t *testing.T) {
 		t.Parallel()
 
@@ -5779,6 +5776,611 @@ func TestCustomUnmarshaler(t *testing.T) {
 				assert.Equal(t, tc.want, got)
 			})
 		}
+	})
+
+	// The function gets the callback that an UnmarshalYAML method gets, so
+	// both read a tag without a value in the same way.
+	t.Run("the decode function calls a function below the value at a tag without a value", func(t *testing.T) {
+		t.Parallel()
+
+		type leaf struct{ S string }
+
+		rules := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *leaf, _ func(any) error) error {
+				v.S = "rule"
+
+				return nil
+			},
+		))
+
+		rule := leaf{S: "rule"}
+
+		entries := []string{
+			"x: {b: !t , c: 1}\n",
+			"x:\n  b: !t\n  c: 1\n",
+			"x:\n  c: 1\n  b: !t\n",
+			"x:\n  b: !!map\n  c: 1\n",
+			"x:\n  b: !!seq\n  c: 1\n",
+			"%TAG !! tag:x,2000:\n---\nx: {b: !t , c: 1}\n",
+			"%TAG !! tag:x,2000:\n---\nx:\n  c: 1\n  b: !t\n",
+		}
+		for _, input := range entries {
+			function, method := decodeBoth[map[string]leaf](t, input, rules)
+			want := map[string]leaf{"b": rule, "c": rule}
+
+			assert.Equal(t, want, function, input)
+			assert.Equal(t, want, method, input)
+		}
+
+		for _, tag := range []string{"!t", "!!null", "!!seq"} {
+			input := "a: &m\n  b: " + tag + "\n  c: 1\nx: {k: *m}\n"
+			function, method := decodeBoth[map[string]map[string]leaf](t, input, rules)
+			want := map[string]map[string]leaf{"k": {"b": rule, "c": rule}}
+
+			assert.Equal(t, want, function, input)
+			assert.Equal(t, want, method, input)
+		}
+
+		function, method := decodeBoth[[]leaf](t, "x:\n  - !t\n  - 1\n", rules)
+		assert.Equal(t, []leaf{rule, rule}, function)
+		assert.Equal(t, []leaf{rule, rule}, method)
+
+		for _, input := range []string{
+			"x: &a ~\n",
+			"x: &a\n",
+			"a: &a ~\nx: *a\n",
+			"x: !t\n",
+		} {
+			function, method := decodeBoth[*leaf](t, input, rules)
+
+			assert.Equal(t, &rule, function, input)
+			assert.Equal(t, &rule, method, input)
+		}
+
+		for _, input := range []string{
+			"x: {!t : 1}\n",
+			"%TAG !! tag:x,2000:\n---\nx:\n  ? !t\n  : 1\n",
+		} {
+			function, method := decodeBoth[map[*leaf]int](t, input, rules)
+
+			for _, got := range []map[*leaf]int{function, method} {
+				require.Len(t, got, 1, input)
+
+				for key := range got {
+					assert.Equal(t, &rule, key, input)
+				}
+			}
+		}
+	})
+
+	t.Run("the decode function calls a method below the value at a tag without a value", func(t *testing.T) {
+		t.Parallel()
+
+		type config struct {
+			B markedBytes    `yaml:"b"`
+			D markedText     `yaml:"d"`
+			E markedCallback `yaml:"e"`
+		}
+
+		function, method := decodeBoth[config](t, "x: {b: !t , d: !t , e: !t , c: 1}\n")
+		want := config{B: markedBytes{S: ", method"}, D: markedText{S: ", method"}, E: markedCallback{S: ", method"}}
+
+		assert.Equal(t, want, function)
+		assert.Equal(t, want, method)
+	})
+
+	// The decoder reads a time.Time and a time.Duration itself, and that read
+	// refuses a null. A function for one of them runs at the null instead.
+	t.Run("a function for a time or a duration runs at a null under a tag or an anchor", func(t *testing.T) {
+		t.Parallel()
+
+		day := time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC)
+		rules := niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *time.Time, _ func(any) error) error {
+				*v = day
+
+				return nil
+			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, v *time.Duration, _ func(any) error) error {
+				*v = time.Hour
+
+				return nil
+			}),
+		)
+
+		type config struct {
+			T time.Time     `yaml:"t"`
+			D time.Duration `yaml:"d"`
+		}
+
+		want := config{T: day, D: time.Hour}
+
+		for _, input := range []string{
+			"x: {t: !t , d: !t , c: 1}\n",
+			"x: {t: !!null , d: !!null , c: 1}\n",
+			"x: {t: &a ~, d: &b ~}\n",
+			"a: &a ~\nx: {t: *a, d: *a}\n",
+		} {
+			direct, err := yamltest.FirstDocument(t, input).Decode[struct{ X config }](t.Context(), rules)
+			require.NoError(t, err, input)
+			assert.Equal(t, want, direct.X, input)
+
+			function, method := decodeBoth[config](t, input, rules)
+			assert.Equal(t, want, function, input)
+			assert.Equal(t, want, method, input)
+		}
+	})
+
+	t.Run("the decode function reads the nodes of the document into an any", func(t *testing.T) {
+		t.Parallel()
+
+		tcs := map[string]struct {
+			want  any
+			input string
+		}{
+			"tag of a key before a comment": {
+				input: "x: {!t # c\n  : 1}\n",
+				want:  map[string]any{"null": uint64(1)},
+			},
+			"tag of an explicit key in an alias": {
+				input: "a: &m\n  ? !t\n  : 1\nx: {k: *m}\n",
+				want:  map[string]any{"k": map[string]any{"null": uint64(1)}},
+			},
+			"alias of a sequence tag without a value": {
+				input: "a: &v !!seq\nx: {b: *v , c: 1}\n",
+				want:  map[string]any{"b": nil, "c": uint64(1)},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				function, method := decodeBoth[any](t, tc.input)
+				assert.Equal(t, tc.want, function)
+				assert.Equal(t, tc.want, method)
+			})
+		}
+	})
+
+	t.Run("an alias in the value shares the map of its anchor", func(t *testing.T) {
+		t.Parallel()
+
+		type keyed struct{ P map[string]int }
+
+		rules := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *keyed, decode func(any) error) error {
+				type fields keyed
+
+				err := decode((*fields)(v))
+				if err != nil {
+					return err
+				}
+
+				v.P["added"] = 2
+
+				return nil
+			},
+		))
+
+		got, err := yamltest.FirstDocument(t, "a: &m {k: 1}\nx: {p: *m}\n").Decode[struct {
+			A map[string]int
+			X keyed
+		}](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int{"k": 1, "added": 2}, got.X.P)
+		assert.Equal(t, map[string]int{"k": 1, "added": 2}, got.A)
+	})
+
+	t.Run("the decode function hands over the node of the document", func(t *testing.T) {
+		t.Parallel()
+
+		function, method := decodeBoth[ast.Node](t, "b: &b 5\nx: {a: *b}\n")
+		assert.Equal(t, "{a: *b}", function.String())
+		assert.Equal(t, "{a: *b}", method.String())
+		assert.Equal(t, 2, function.GetToken().Position.Line)
+	})
+
+	// The value of the function is itself a null under a tag.
+	t.Run("the decode function reads a tagged null as a callback does", func(t *testing.T) {
+		t.Parallel()
+
+		held := struct{ X optionDecodedAs[*int] }{X: optionDecodedAs[*int]{V: new(5)}}
+
+		require.NoError(t, yamltest.FirstDocument(t, "x: !t\n").
+			DecodeInto(t.Context(), &held, decodeOptionDecodedAs[*int]()))
+		assert.Nil(t, held.X.V)
+
+		type entries = map[string]int
+
+		kept := struct{ X optionDecodedAs[entries] }{X: optionDecodedAs[entries]{V: entries{"a": 1}}}
+
+		require.NoError(t, yamltest.FirstDocument(t, "x: !!str\n").
+			DecodeInto(t.Context(), &kept, decodeOptionDecodedAs[entries]()))
+		assert.Equal(t, entries{"a": 1}, kept.X.V)
+	})
+
+	// The unmarshaler of the type that a pointer target reaches runs at an
+	// anchored null. It starts from the value that the pointer holds.
+	t.Run("the decode function starts a pointer at an anchored null from its value", func(t *testing.T) {
+		t.Parallel()
+
+		type leaf struct{ S string }
+
+		opts := []niceyaml.DecodeOption{
+			decodeOptionDecodedAs[*leaf](),
+			niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, v *leaf, _ func(any) error) error {
+					v.S += "rule"
+
+					return nil
+				},
+			)),
+		}
+
+		function, method := &leaf{S: "held "}, &leaf{S: "held "}
+		got := struct {
+			X optionDecodedAs[*leaf]
+			Y forwardedCallback[*leaf]
+		}{
+			X: optionDecodedAs[*leaf]{V: function},
+			Y: forwardedCallback[*leaf]{V: method},
+		}
+
+		require.NoError(t, yamltest.FirstDocument(t, "x: &a ~\ny: &b ~\n").DecodeInto(t.Context(), &got, opts...))
+		assert.Equal(t, &leaf{S: "held rule"}, got.X.V)
+		assert.Equal(t, &leaf{S: "held rule"}, got.Y.V)
+
+		// The decode fills a copy and does not change the value of the
+		// caller.
+		assert.Equal(t, &leaf{S: "held "}, function)
+		assert.Equal(t, &leaf{S: "held "}, method)
+	})
+
+	// A decode into a yaml.RawMessage still gets text, which holds null in
+	// place of the tag.
+	t.Run("the decode function reads the text of a tag without a value as a null", func(t *testing.T) {
+		t.Parallel()
+
+		function, method := decodeBoth[yaml.RawMessage](t, "x: {b: !t , c: 1}\n")
+		assert.Equal(t, "{b: null , c: 1}\n", string(function))
+		assert.Equal(t, "{b: null , c: 1}\n", string(method))
+	})
+
+	t.Run("the error of the decode function has the text and the labels of the decode error", func(t *testing.T) {
+		t.Parallel()
+
+		type fields struct {
+			N int8 `yaml:"n"`
+		}
+
+		type texts struct {
+			N int             `yaml:"n"`
+			L yaml.RawMessage `yaml:"l"`
+			S string          `yaml:"s"`
+			T string          `yaml:"t"`
+		}
+
+		// The aliases below l repeat about 6 KB of text.
+		aliased := "a: &a " + strings.Repeat("x", 300) + "\nx: {n: hi, l: " +
+			yamltest.FlowSequence("*a", 20) + ", s: a, t: b}\n"
+
+		strict := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
+
+		tcs := map[string]struct {
+			decode func(context.Context, *niceyaml.Node) error
+			input  string
+			want   string
+			err    []error
+			source []niceyaml.SourceOption
+			// Whether the inner value did not return an Error, so the error
+			// of the decode function does not hold one.
+			plain bool
+		}{
+			"wrong kind in a function": {
+				decode: decodeAs[struct{ X optionDecodedAs[int] }](),
+				input:  "x: hi\n",
+				want:   "expected integer, got string",
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
+			},
+			"wrong kind in a method": {
+				decode: decodeAs[struct{ X wrappedCallback[int] }](),
+				input:  "x: hi\n",
+				want:   "expected integer, got string",
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
+			},
+			"overflow in a function": {
+				decode: decodeAs[struct{ X optionDecodedAs[fields] }](),
+				input:  "x: {n: 300}\n",
+				want:   "expected integer from -128 to 127, got 300",
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
+			},
+			"overflow in a method": {
+				decode: decodeAs[struct{ X wrappedCallback[fields] }](),
+				input:  "x: {n: 300}\n",
+				want:   "expected integer from -128 to 127, got 300",
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
+			},
+			"unknown field in a function": {
+				decode: decodeAs[struct{ X optionDecodedAs[fields] }](strict),
+				input:  "x: {n: 3, z: 1}\n",
+				want:   `unknown field "z"`,
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrUnknownField},
+			},
+			"unknown field in a method": {
+				decode: decodeAs[struct{ X wrappedCallback[fields] }](strict),
+				input:  "x: {n: 3, z: 1}\n",
+				want:   `unknown field "z"`,
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrUnknownField},
+			},
+			"several problems in a function": {
+				decode: decodeAs[struct{ X optionDecodedAs[fields] }](strict),
+				input:  "x: {n: hi, z: 1}\n",
+				want:   "expected integer, got string\nunknown field \"z\"",
+				err:    []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind, niceyaml.ErrUnknownField},
+			},
+			// The method of the inner value wraps the error of its callback.
+			"wrapped error of an inner method in a function": {
+				decode: decodeAs[struct {
+					X optionDecodedAs[struct{ E prefixedCallback[int] }]
+				}](),
+				input: "x: {e: hi}\n",
+				want:  "prefixed: expected integer, got string",
+				err:   []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
+			},
+			// The decoder returns the error of the limit again for each
+			// field after the aliases.
+			"text of aliases past a limit in a function": {
+				decode: decodeAs[struct{ X optionDecodedAs[texts] }](),
+				input:  aliased,
+				source: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+				want:   "aliases repeat more than 1 KiB of text",
+				err:    []error{niceyaml.ErrLimit, niceyaml.ErrExcessiveAliasing},
+			},
+			"text of aliases past a limit in a method": {
+				decode: decodeAs[struct{ X wrappedCallback[texts] }](),
+				input:  aliased,
+				source: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+				want:   "aliases repeat more than 1 KiB of text",
+				err:    []error{niceyaml.ErrLimit, niceyaml.ErrExcessiveAliasing},
+			},
+			"error of an inner value without a method in a function": {
+				decode: decodeAs[struct {
+					X optionDecodedAs[struct{ D time.Duration }]
+				}](),
+				input: "x: {d: zz}\n",
+				want:  `time: invalid duration "zz"`,
+				err:   []error{niceyaml.ErrDecode},
+				plain: true,
+			},
+			// The document is at fault for the error, although the error
+			// holds only the sentinel.
+			"error of an inner method that matches ErrDecode in a method": {
+				decode: decodeAs[struct {
+					X wrappedCallback[struct{ E decodeSentinel }]
+				}](),
+				input: "x: {e: hi}\n",
+				want:  "own: " + niceyaml.ErrDecode.Error(),
+				err:   []error{niceyaml.ErrDecode},
+			},
+			"bound error of an inner method that matches ErrDecode in a method": {
+				decode: decodeAs[struct {
+					X wrappedCallback[struct{ E boundSentinel }]
+				}](),
+				input: "x: {e: hi}\n",
+				want:  "own: " + niceyaml.ErrDecode.Error(),
+				err:   []error{niceyaml.ErrDecode},
+			},
+			// The document is at fault for each error of the join.
+			"joined errors of an inner method in a function": {
+				decode: decodeAs[struct {
+					X optionDecodedAs[struct{ E oddEndsYAML }]
+				}](),
+				input: "x: {e: hi}\n",
+				want:  "from is odd\nto is odd",
+				err:   []error{niceyaml.ErrDecode},
+			},
+			"joined errors of an inner method in a method": {
+				decode: decodeAs[struct {
+					X wrappedCallback[struct{ E oddEndsYAML }]
+				}](),
+				input: "x: {e: hi}\n",
+				want:  "from is odd\nto is odd",
+				err:   []error{niceyaml.ErrDecode},
+			},
+			"bound join of an inner method in a function": {
+				decode: decodeAs[struct {
+					X optionDecodedAs[struct{ E boundOddEnds }]
+				}](),
+				input: "x: {e: hi}\n",
+				want:  "from is odd\nto is odd",
+				err:   []error{niceyaml.ErrDecode},
+			},
+			"rejection beside an error of an inner method in a function": {
+				decode: decodeAs[struct {
+					X optionDecodedAs[struct{ E plainBesideCallback }]
+				}](),
+				input: "x: {e: {a: hi}}\n",
+				want:  "a\nexpected integer, got string",
+				err:   []error{niceyaml.ErrDecode, niceyaml.ErrWrongKind},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				var got error
+
+				capture := func(err error) error {
+					got = err
+
+					return err
+				}
+
+				source := niceyaml.NewSourceFromString(tc.input, append(tc.source, niceyaml.WithTypeRules(
+					wrapDecodedAs[int](), wrapDecodedAs[fields](), wrapDecodedAs[texts](),
+					wrapDecodedAs[struct{ E prefixedCallback[int] }](), wrapDecodedAs[struct{ D time.Duration }](),
+					wrapDecodedAs[struct{ E oddEndsYAML }](), wrapDecodedAs[struct{ E boundOddEnds }](),
+					wrapDecodedAs[struct{ E plainBesideCallback }](),
+				))...)
+
+				doc, err := source.Document()
+				require.NoError(t, err)
+
+				err = tc.decode(context.WithValue(t.Context(), wrapKey{}, capture), doc)
+				require.Error(t, err)
+				require.EqualError(t, got, tc.want)
+				requireSentinels(t, got, tc.err...)
+				assert.True(t, niceyaml.IsInvalid(got))
+
+				// An error that matches ErrLimit holds a LimitError.
+				_, limited := errors.AsType[*niceyaml.LimitError](got)
+				assert.Equal(t, slices.Contains(tc.err, niceyaml.ErrLimit), limited)
+
+				if tc.plain {
+					_, found := errors.AsType[*niceyaml.Error](got)
+					assert.False(t, found)
+				}
+			})
+		}
+	})
+
+	t.Run("a function decodes into a second type after ErrWrongKind", func(t *testing.T) {
+		t.Parallel()
+
+		type names []string
+
+		rules := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *names, decode func(any) error) error {
+				err := decode((*[]string)(v))
+				if !errors.Is(err, niceyaml.ErrWrongKind) {
+					return err
+				}
+
+				var one string
+
+				err = decode(&one)
+				*v = names{one}
+
+				return err
+			},
+		))
+
+		got, err := yamltest.FirstDocument(t, "x: one\ny: [a, b]\n").Decode[map[string]names](t.Context(), rules)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]names{"x": {"one"}, "y": {"a", "b"}}, got)
+	})
+
+	// A decode that fails leaves a pointer target as it was.
+	t.Run("a failed decode function does not change a pointer", func(t *testing.T) {
+		t.Parallel()
+
+		type pair struct{ A, B int }
+
+		held := &pair{A: 5, B: 6}
+		got := struct{ X, Y optionDecodedAs[*pair] }{X: optionDecodedAs[*pair]{V: held}}
+
+		err := yamltest.FirstDocument(t, "x: {a: 1, b: hi}\ny: {a: 1, b: hi}\n").
+			DecodeInto(t.Context(), &got, decodeOptionDecodedAs[*pair]())
+		require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+		assert.Same(t, held, got.X.V)
+		assert.Equal(t, &pair{A: 5, B: 6}, held)
+		assert.Nil(t, got.Y.V)
+	})
+
+	t.Run("a decode into a target that is not a pointer returns an error", func(t *testing.T) {
+		t.Parallel()
+
+		for _, target := range []any{nil, 5, (*int)(nil)} {
+			rules := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *optionDecoded, decode func(any) error) error { return decode(target) },
+			))
+
+			_, err := yamltest.FirstDocument(t, "x: 1\n").Decode[map[string]optionDecoded](t.Context(), rules)
+			require.ErrorIs(t, err, niceyaml.ErrDecodeTarget)
+			require.NotErrorIs(t, err, niceyaml.ErrDecode)
+		}
+	})
+
+	t.Run("the decode function warns of each unknown field of each call", func(t *testing.T) {
+		t.Parallel()
+
+		type circle struct {
+			Kind string `yaml:"kind"`
+			R    int    `yaml:"r"`
+		}
+
+		// The function reads one key ahead of the full decode into a value of
+		// type T.
+		ahead := func(first func(decode func(any) error) error) niceyaml.DecodeOption {
+			return niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, v *circle, decode func(any) error) error {
+					err := first(decode)
+					if err != nil {
+						return err
+					}
+
+					type fields circle
+
+					return decode((*fields)(v))
+				},
+			))
+		}
+
+		warn := func(opt niceyaml.DecodeOption) error {
+			warnings := niceyaml.NewWarnings()
+
+			got, err := yamltest.FirstDocument(t, "x: {kind: circle, r: 1}\n").Decode[map[string]circle](
+				warnings.Context(t.Context()), opt, niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]circle{"x": {Kind: "circle", R: 1}}, got)
+
+			return warnings.Err()
+		}
+
+		require.EqualError(t, warn(ahead(func(decode func(any) error) error {
+			var head struct {
+				Kind string `yaml:"kind"`
+			}
+
+			return decode(&head)
+		})), `1:19: warning: $.x.r~: unknown field "r"`)
+
+		require.NoError(t, warn(ahead(func(decode func(any) error) error {
+			var head map[string]any
+
+			return decode(&head)
+		})))
+	})
+}
+
+// decodeBoth decodes the entry x of input into two values of type T with
+// opts. The first one decodes through a function from
+// [niceyaml.CustomUnmarshaler]. The second one decodes through an
+// UnmarshalYAML method that takes a decode function.
+func decodeBoth[T any](t *testing.T, input string, opts ...niceyaml.DecodeOption) (T, T) {
+	t.Helper()
+
+	doc := yamltest.FirstDocument(t, input)
+
+	below, err := doc.Decode[struct{ X optionDecodedAs[T] }](t.Context(), append(opts, decodeOptionDecodedAs[T]())...)
+	require.NoError(t, err, input)
+
+	callback, err := doc.Decode[struct{ X forwardedCallback[T] }](t.Context(), opts...)
+	require.NoError(t, err, input)
+
+	return below.X.V, callback.X.V
+}
+
+// wrapDecodedAs returns the rule that decodes each [optionDecodedAs] of T
+// with a function. The function returns the error of its decode function as
+// the function that the context of the decode holds under [wrapKey] wraps
+// it.
+func wrapDecodedAs[T any]() niceyaml.TypeRule {
+	return niceyaml.CustomUnmarshaler(func(ctx context.Context, v *optionDecodedAs[T], decode func(any) error) error {
+		return wrapFromContext(ctx, decode(&v.V))
 	})
 }
 
@@ -30353,6 +30955,24 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 			return decode((*[]string)(l))
 		}),
 	)
+	rawList := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, _ *aliasList, decode func(any) error) error {
+			var raw yaml.RawMessage
+
+			return decode(&raw)
+		}),
+	)
+	droppingList := niceyaml.OverrideTypeRules(
+		niceyaml.CustomUnmarshaler(func(_ context.Context, _ *aliasList, decode func(any) error) error {
+			var raw yaml.RawMessage
+
+			if decode(&raw) == nil {
+				return errors.New("the text passed the limit without an error")
+			}
+
+			return nil
+		}),
+	)
 	customValue := niceyaml.OverrideTypeRules(
 		niceyaml.CustomUnmarshaler(func(_ context.Context, v *aliasValue, decode func(any) error) error {
 			return decode(&v.value)
@@ -30372,35 +30992,57 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 		decode []niceyaml.DecodeOption
 	}{
 		"custom unmarshaler of the aliased list": {
+			// The function decodes the nodes of the list, so the decoder
+			// does not write any text.
+			input:  repeated,
+			target: func() any { return new(listed) },
+			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+			decode: []niceyaml.DecodeOption{customList},
+		},
+		"custom unmarshaler that decodes the aliased list into a raw message": {
 			// Each alias writes the 100 bytes of a, so the eleventh alias
 			// brings the text past 1 KiB.
 			input:  repeated,
 			target: func() any { return new(listed) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			decode: []niceyaml.DecodeOption{customList},
+			decode: []niceyaml.DecodeOption{rawList},
 			err:    "doc.yaml:13:5: aliases repeat more than 1 KiB of text",
 		},
+		"custom unmarshaler that drops the error of a decode into a raw message": {
+			// The decoder does not read any node after the list.
+			input:  repeated,
+			target: func() any { return new(listed) },
+			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+			decode: []niceyaml.DecodeOption{droppingList},
+			err:    "doc.yaml:13:5: aliases repeat more than 1 KiB of text",
+		},
+		"callback method that drops the error of a decode into a raw message": {
+			input: repeated,
+			target: func() any {
+				return new(struct {
+					L callbackWrap[yaml.RawMessage, wrapDropped] `yaml:"l"`
+				})
+			},
+			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
+			err:  "doc.yaml:13:5: aliases repeat more than 1 KiB of text",
+		},
 		"custom unmarshaler of a list of spaced aliases": {
-			// The four aliases write "[x, x]" each.
 			input:  spaced,
 			target: func() any { return new(map[string]aliasValue) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 			decode: []niceyaml.DecodeOption{customValue},
 		},
 		"custom unmarshaler of a list of deep aliases": {
-			// The twenty aliases write about 50 bytes each.
 			input:  deep,
 			target: func() any { return new(map[string]aliasValue) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
 			decode: []niceyaml.DecodeOption{customValue},
 		},
 		"custom unmarshaler of a list of deep aliases past the document byte limit": {
-			// The eleventh alias brings the text past 512 bytes.
 			input:  deep,
 			target: func() any { return new(map[string]aliasValue) },
 			opts:   []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(512)},
 			decode: []niceyaml.DecodeOption{customValue},
-			err:    "doc.yaml:13:5: aliases repeat more than 512 bytes of text",
 		},
 		"custom unmarshaler of the aliased list within a raised document byte limit": {
 			input:  repeated,
@@ -30554,12 +31196,11 @@ func TestDocument_Decode_AliasExpansion(t *testing.T) {
 			err:    "doc.yaml:2003:5007: aliases repeat more than 64 KiB of text",
 		},
 		"custom unmarshaler of an alias chain": {
-			// The decoder writes the value of each key as a text of its
-			// own. The alias *c99 nests c100 more than 100 levels deep.
+			// The alias *c99 nests c100 more than 100 levels deep, and the
+			// depth limit bounds only text.
 			input:  yamltest.AliasChain(150),
 			target: func() any { return new(map[string]aliasValue) },
 			decode: []niceyaml.DecodeOption{customValue},
-			err:    "doc.yaml:101:14: aliases nest the document more than 100 levels",
 		},
 		"bytes unmarshaler of an alias chain past the depth limit": {
 			// The root of the text holds c9 one level deep, and *c8 nests
@@ -31799,8 +32440,6 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 			input: "loose: {foo: 1}\nbase: {a: 1, zzz: 2}\n",
 			want:  `2:14: $.base.zzz~: unknown field "zzz"`,
 		},
-		// The custom unmarshaler starts a decode of its own, which rejects
-		// an unknown field below a slice that decodes itself.
 		"below a slice in a value of a custom unmarshaler beside an inline map": {
 			decode: decodeAs[struct {
 				Loose strictLoose     `yaml:"loose"`
@@ -32026,9 +32665,9 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 		))
 	})
 
-	// A function from CustomUnmarshaler decodes the text of its value apart
-	// from the document. For an inline field, that text holds the keys of
-	// the other fields too.
+	// For an inline field, the decode function of a function from
+	// CustomUnmarshaler reads the mapping of the struct that holds the
+	// field. That mapping holds the keys of the other fields too.
 	t.Run("inline field that a custom unmarshaler decodes", func(t *testing.T) {
 		t.Parallel()
 
@@ -32085,12 +32724,13 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				want:   `4:1: $.zzz~: unknown field "zzz"`,
 				warned: `4:1: warning: $.zzz~: unknown field "zzz"`,
 			},
-			// The function decodes the value below the key, so the field
-			// comes back inside its error.
+			// The decode function checks the fields of the value below the
+			// key, so both modes report the unknown field at its own place.
 			"key below the mapping": {
-				fn:    byFields,
-				input: "n: 1\nm: 2\nsub:\n  a: 1\n  qqq: 2\n",
-				want:  `5:3: $.sub.qqq~: unknown field "qqq"`,
+				fn:     byFields,
+				input:  "n: 1\nm: 2\nsub:\n  a: 1\n  qqq: 2\n",
+				want:   `5:3: $.sub.qqq~: unknown field "qqq"`,
+				warned: `5:3: warning: $.sub.qqq~: unknown field "qqq"`,
 			},
 			"decode into a map": {
 				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
@@ -32165,28 +32805,6 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 				},
 				input: "!!map\nn: 1\nx: 2\nm: 2\n",
 			},
-			"decode into two structs from two goroutines": {
-				fn: func(_ context.Context, p *strictPorts, decode func(any) error) error {
-					var (
-						wg sync.WaitGroup
-						v  struct {
-							X int `yaml:"x"`
-						}
-						errPorts, errV error
-					)
-
-					type plain strictPorts
-
-					wg.Go(func() { errPorts = decode((*plain)(p)) })
-					wg.Go(func() { errV = decode(&v) })
-					wg.Wait()
-
-					return errors.Join(errPorts, errV)
-				},
-				input:  "n: 1\nx: 2\nzzz: 3\nm: 2\n",
-				want:   `3:1: $.zzz~: unknown field "zzz"`,
-				warned: `3:1: warning: $.zzz~: unknown field "zzz"`,
-			},
 			// A value below the mapping is not inline, so its function
 			// gets the error of each unknown field of the value.
 			"function below another function": {
@@ -32203,8 +32821,9 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 
 					return err
 				},
-				input: "n: 1\nm: 2\nsub:\n  a: 1\n  qqq: 2\n",
-				want:  `5:3: $.sub.qqq~: unknown field "qqq"`,
+				input:  "n: 1\nm: 2\nsub:\n  a: 1\n  qqq: 2\n",
+				want:   `5:3: $.sub.qqq~: unknown field "qqq"`,
+				warned: `5:3: warning: $.sub.qqq~: unknown field "qqq"`,
 			},
 			"inline function of an inline function": {
 				fn: byFields,
@@ -32285,59 +32904,6 @@ func TestDocument_Decode_UnknownFields(t *testing.T) {
 					require.EqualError(t, warnings.Err(), tc.warned)
 				}
 			})
-		}
-	})
-
-	t.Run("inline field whose custom unmarshaler leaves a goroutine", func(t *testing.T) {
-		t.Parallel()
-
-		type target struct {
-			V strictPorts   `yaml:",inline"`
-			W strictWrapped `yaml:"w"`
-		}
-
-		doc := yamltest.FirstDocument(t, "n: 1\nw: {a: 2}\n")
-
-		// The decode in the goroutine ends after the function returned, so
-		// the race detector finds state that it shares with the outer
-		// decode.
-		for _, mode := range []niceyaml.UnknownFieldsMode{
-			niceyaml.UnknownFieldsReject,
-			niceyaml.UnknownFieldsWarn,
-		} {
-			late := make(chan error, 1)
-			returned := make(chan struct{})
-			ctx := niceyaml.NewWarnings().Context(t.Context())
-
-			got, err := doc.Decode[target](ctx, niceyaml.WithUnknownFields(mode),
-				niceyaml.OverrideTypeRules(
-					niceyaml.CustomUnmarshaler(
-						func(_ context.Context, p *strictPorts, decode func(any) error) error {
-							defer close(returned)
-
-							var v struct {
-								W strictSub `yaml:"w"`
-							}
-
-							go func() { late <- decode(&v) }()
-
-							type plain strictPorts
-
-							return decode((*plain)(p))
-						},
-					),
-					// The goroutine alone decodes a strictSub.
-					niceyaml.CustomUnmarshaler(
-						func(context.Context, *strictSub, func(any) error) error {
-							<-returned
-
-							return nil
-						},
-					),
-				))
-			require.NoError(t, err)
-			assert.Equal(t, target{V: strictPorts{N: 1}, W: strictWrapped{A: 2}}, got)
-			require.NoError(t, <-late)
 		}
 	})
 
@@ -36825,6 +37391,23 @@ func TestDocument_Decode_Problems_UnmarshalerCalls(t *testing.T) {
 		require.EqualError(t, err, "1:13: $.one.port: expected integer, got string")
 		require.EqualError(t, warnings.Err(), `1:18: warning: $.one.zzz~: unknown field "zzz"`)
 	})
+
+	// The method returns the detached error of its callback, so the decode
+	// warns of the unknown field of that call.
+	t.Run("unknown fields mode warn with a detached error", func(t *testing.T) {
+		t.Parallel()
+
+		type target struct {
+			One callbackWrap[rejectionServer, wrapOnlyDetached] `yaml:"one"`
+		}
+
+		warnings := niceyaml.NewWarnings()
+
+		_, err := yamltest.FirstDocument(t, "one: {port: abc, zzz: 1}\n").
+			Decode[target](warnings.Context(t.Context()), niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn))
+		require.EqualError(t, err, "1:13: $.one.port: expected integer, got string")
+		require.EqualError(t, warnings.Err(), `1:18: warning: $.one.zzz~: unknown field "zzz"`)
+	})
 }
 
 func TestDocument_Decode_Problems_Warnings(t *testing.T) {
@@ -37734,6 +38317,23 @@ func (p *prefixedCallback[T]) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
+// decodeSentinel decodes nothing, and its UnmarshalYAML method returns an
+// error of its own that matches [niceyaml.ErrDecode].
+type decodeSentinel struct{}
+
+func (*decodeSentinel) UnmarshalYAML([]byte) error {
+	return fmt.Errorf("own: %w", niceyaml.ErrDecode)
+}
+
+// boundSentinel decodes nothing, and its UnmarshalYAML method returns the
+// error of a [decodeSentinel] as [niceyaml.BindValue] binds it.
+type boundSentinel struct{}
+
+func (*boundSentinel) UnmarshalYAML([]byte) error {
+	//nolint:wrapcheck // The decoder gets the bound error as it is.
+	return niceyaml.BindValue(fmt.Errorf("own: %w", niceyaml.ErrDecode))
+}
+
 // wrapKey is the context key of the function that a [wrappedCallback]
 // applies to the error of its callback.
 type wrapKey struct{}
@@ -37746,8 +38346,12 @@ type wrappedCallback[T any] struct {
 }
 
 func (w *wrappedCallback[T]) UnmarshalYAML(ctx context.Context, unmarshal func(any) error) error {
-	err := unmarshal(&w.V)
+	return wrapFromContext(ctx, unmarshal(&w.V))
+}
 
+// wrapFromContext returns err as the function that ctx holds under [wrapKey]
+// wraps it, or as it is when err is nil or ctx does not hold a function.
+func wrapFromContext(ctx context.Context, err error) error {
 	wrap, ok := ctx.Value(wrapKey{}).(func(error) error)
 	if err == nil || !ok {
 		return err
@@ -40698,7 +41302,7 @@ func TestDocument_Decode_UnmarshalerError_TakenPath(t *testing.T) {
 			decode:     decodeAs[map[string]optionDecodedAs[durations]](decodeOptionDecodedAs[durations]()),
 			input:      stringtest.LinesLF("p: {i: foo}", "p: {i: 1s}"),
 			duplicates: true,
-			want:       `1:1: $.p: ` + invalid + `"foo"`,
+			want:       `1:8: $.p.i: ` + invalid + `"foo"`,
 		},
 		"several errors of a callback": {
 			decode: decodeAs[struct {
@@ -40819,8 +41423,6 @@ func TestDocument_Decode_UnmarshalerError_TakenPath(t *testing.T) {
 				"1:1: $.k: prefixed:", "1:14: $.k.<<.s.i: bad", "1:21: $.k.<<.s.j: bad",
 			),
 		},
-		// A position in the text of the value counts the lines of that text, so
-		// each error binds at the entry that takes the path.
 		"repeated key in the value of a function": {
 			decode:     decodeAs[map[string]optionDecodedAs[reports]](decodeOptionDecodedAs[reports]()),
 			report:     errors.Join(bad, at("bad", paths.Current().Child("a"))),
@@ -40828,8 +41430,45 @@ func TestDocument_Decode_UnmarshalerError_TakenPath(t *testing.T) {
 			duplicates: true,
 			want: stringtest.JoinLF(
 				"2 problems",
-				"3:16: $.p.i: bad", "3:16: $.p.i: bad",
-				"3:23: $.p.i.a: bad", "3:23: $.p.i.a: bad",
+				"3:5: $.p.i: bad", "3:5: $.p.i: bad",
+				"3:16: $.p.i: bad", "3:23: $.p.i.a: bad",
+			),
+		},
+		"detached error at the earlier value of a repeated key": {
+			decode:     decodeAs[map[string]callbackWrap[durations, wrapDetached]](),
+			input:      "p: {i: foo, i: 1s, j: bar}\n",
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"1:1: $.p: items:",
+				`1:8: $.p.i: `+invalid+`"foo"`,
+				`1:23: $.p.j: `+invalid+`"bar"`,
+			),
+		},
+		"earlier value of a repeated key in the value of a function": {
+			decode:     decodeAs[map[string]optionDecodedAs[durations]](decodeOptionDecodedAs[durations]()),
+			input:      "p: {i: foo, i: 1s}\n",
+			duplicates: true,
+			want:       `1:8: $.p.i: ` + invalid + `"foo"`,
+		},
+		"both values of a repeated key in the value of a function": {
+			decode:     decodeAs[map[string]optionDecodedAs[map[string]int]](decodeOptionDecodedAs[map[string]int]()),
+			input:      "p: {i: foo, i: 1s}\n",
+			duplicates: true,
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:8: $.p.i: expected integer, got string",
+				"1:16: $.p.i: expected integer, got string",
+			),
+		},
+		"several errors of a callback in a merge below a merge in the value of a function": {
+			decode: decodeAs[map[string]optionDecodedAs[map[string]prefixedCallback[durations]]](
+				decodeOptionDecodedAs[map[string]prefixedCallback[durations]](),
+			),
+			input: "p: {<<: {s: {<<: {i: a, j: b}, i: 1s, j: 1s}}}\n",
+			want: stringtest.JoinLF(
+				"1:10: $.p.s: prefixed:",
+				`1:22: $.p.<<.s.<<.i: `+invalid+`"a"`,
+				`1:28: $.p.<<.s.<<.j: `+invalid+`"b"`,
 			),
 		},
 		"several errors of a nested callback in merges in the value of a function": {
@@ -40842,8 +41481,6 @@ func TestDocument_Decode_UnmarshalerError_TakenPath(t *testing.T) {
 				"1:30: $.p.s.<<.t.<<.j: bad",
 			),
 		},
-		// The rebase names the entry that takes the path, and a `$` path from
-		// the text of the value does not lead back into the document.
 		"several errors of a callback below a rebase in the value of a function": {
 			decode: decodeAs[map[string]optionDecodedAs[rebased]](decodeOptionDecodedAs[rebased]()),
 			report: bad,
@@ -40852,7 +41489,7 @@ func TestDocument_Decode_UnmarshalerError_TakenPath(t *testing.T) {
 			},
 			input: "p: {k: {<<: {s: {i: {}, j: {}}}, s: {}}}\n",
 			want: stringtest.JoinLF(
-				"1:5: $.p.k: prefixed:", "1:34: $.p.k.s.i: bad", "1:34: $.p.k.s.j: bad",
+				"1:5: $.p.k: prefixed:", "1:18: $.p.k.<<.s.i: bad", "1:25: $.p.k.<<.s.j: bad",
 			),
 		},
 		"value of a function": {
@@ -41261,6 +41898,73 @@ func TestDocument_Decode_UnmarshalerError_CollectionKey(t *testing.T) {
 	}
 }
 
+// treeFields holds the fields of a tree whose nodes have type T.
+type treeFields[T any] struct {
+	Kids map[string]T `yaml:"kids"`
+	V    int          `yaml:"v"`
+}
+
+// methodTree is a tree whose UnmarshalYAML method wraps the error of its
+// callback at each level.
+type methodTree struct {
+	treeFields[methodTree]
+}
+
+func (m *methodTree) UnmarshalYAML(decode func(any) error) error {
+	err := decode(&m.treeFields)
+	if err != nil {
+		return fmt.Errorf("tree: %w", err)
+	}
+
+	return nil
+}
+
+// functionTree is a tree that a function from [niceyaml.CustomUnmarshaler]
+// decodes.
+type functionTree struct {
+	treeFields[functionTree]
+}
+
+// TestDocument_Decode_UnmarshalerError_Nested checks that a decode ends when
+// the unmarshaler at each of many levels wraps the error of its callback. A
+// check of an error that reads the errors below each level twice does not
+// end.
+func TestDocument_Decode_UnmarshalerError_Nested(t *testing.T) {
+	t.Parallel()
+
+	const levels = 40
+
+	tcs := map[string]func(context.Context, *niceyaml.Node) error{
+		"method": decodeAs[methodTree](),
+		"function": decodeAs[functionTree](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(_ context.Context, v *functionTree, decode func(any) error) error {
+				err := decode(&v.treeFields)
+				if err != nil {
+					return fmt.Errorf("tree: %w", err)
+				}
+
+				return nil
+			},
+		))),
+	}
+
+	for name, decode := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t,
+				strings.Repeat("{kids: {a: ", levels)+"{v: hi}"+strings.Repeat("}}", levels)+"\n")
+
+			err := decode(t.Context(), doc)
+			require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+
+			path, ok := yamltest.RequireSourceError(t, err).Path()
+			require.True(t, ok)
+			assert.Equal(t, "$"+strings.Repeat(".kids.a", levels)+".v", path.String())
+		})
+	}
+}
+
 // callbackWrap decodes itself through its callback into a value of type T.
 // It returns the error of the callback as the wrap method of W returns it.
 type callbackWrap[T any, W interface{ wrap(err error) error }] struct {
@@ -41282,6 +41986,100 @@ func (c *callbackWrap[T, W]) UnmarshalYAML(unmarshal func(any) error) error {
 type wrapText struct{}
 
 func (wrapText) wrap(err error) error { return fmt.Errorf("items: %w", err) }
+
+// wrapEach puts text in front of each error of a [callbackWrap] and joins
+// the results.
+type wrapEach struct{}
+
+func (wrapEach) wrap(err error) error {
+	list, ok := err.(interface{ Unwrap() []error }) //nolint:errorlint // The callback returns its list unwrapped.
+	if !ok {
+		return err
+	}
+
+	var errs []error
+
+	for _, problem := range list.Unwrap() {
+		errs = append(errs, fmt.Errorf("each: %w", problem))
+	}
+
+	return errors.Join(errs...)
+}
+
+// wrapFirst returns the first of the errors of a [callbackWrap].
+type wrapFirst struct{}
+
+func (wrapFirst) wrap(err error) error {
+	list, ok := err.(interface{ Unwrap() []error }) //nolint:errorlint // The callback returns its list unwrapped.
+	if !ok {
+		return err
+	}
+
+	return list.Unwrap()[0]
+}
+
+// wrapUnwrap returns the error that the error of a [callbackWrap] wraps.
+type wrapUnwrap struct{}
+
+func (wrapUnwrap) wrap(err error) error { return errors.Unwrap(err) }
+
+// wrapRoot returns the error at the end of the chain of the error of a
+// [callbackWrap].
+type wrapRoot struct{}
+
+func (wrapRoot) wrap(err error) error {
+	for {
+		inner := errors.Unwrap(err)
+		if inner == nil {
+			return err
+		}
+
+		err = inner
+	}
+}
+
+// wrapFound returns the [niceyaml.Error] in the error of a [callbackWrap],
+// or that error when it does not hold one.
+type wrapFound struct{}
+
+func (wrapFound) wrap(err error) error {
+	found, ok := errors.AsType[*niceyaml.Error](err)
+	if ok {
+		return found
+	}
+
+	return err
+}
+
+// wrapDetached puts text in front of the detached error of a
+// [callbackWrap].
+type wrapDetached struct{}
+
+func (wrapDetached) wrap(err error) error {
+	return fmt.Errorf("items: %w", niceyaml.Detach(err))
+}
+
+// wrapOnlyDetached returns the detached error of a [callbackWrap].
+type wrapOnlyDetached struct{}
+
+func (wrapOnlyDetached) wrap(err error) error {
+	//nolint:wrapcheck // The test checks where a decode places the result as it is.
+	return niceyaml.Detach(err)
+}
+
+// wrapDropped drops the error of a [callbackWrap].
+type wrapDropped struct{}
+
+func (wrapDropped) wrap(error) error { return nil }
+
+// wrapUnchecked puts the error of a [callbackWrap] into a
+// [niceyaml.Unchecked].
+type wrapUnchecked struct{}
+
+func (wrapUnchecked) wrap(err error) error {
+	//nolint:wrapcheck // The test checks where a decode places the result as it is.
+	return niceyaml.Unchecked(err)
+}
 
 // wrapDetail explains an error of its own with the error of a
 // [callbackWrap].
@@ -41385,6 +42183,88 @@ func (*halfPair) UnmarshalYAML(unmarshal func(any) error) error {
 	)
 }
 
+// headedOddEnds decodes itself through a callback and reports [oddEnds]
+// below text of its own for every value.
+type headedOddEnds struct{}
+
+func (*headedOddEnds) UnmarshalYAML(func(any) error) error {
+	return fmt.Errorf("ends: %w", oddEnds())
+}
+
+// namedOddEnds decodes itself through a callback and reports [oddEnds]
+// below a sentinel error for every value.
+type namedOddEnds struct{}
+
+func (*namedOddEnds) UnmarshalYAML(func(any) error) error {
+	return fmt.Errorf("%w: %w", errors.New("ends"), oddEnds())
+}
+
+// boundOdd decodes itself through a callback and reports one plain error
+// for every value, as [niceyaml.BindValue] binds it.
+type boundOdd struct{}
+
+func (*boundOdd) UnmarshalYAML(func(any) error) error {
+	//nolint:wrapcheck // The decoder gets the bound error as it is.
+	return niceyaml.BindValue(errors.New("odd"))
+}
+
+// nilPointer decodes itself through a callback and returns a nil
+// [*niceyaml.Error], which is an error to its caller, for every value.
+type nilPointer struct{}
+
+func (*nilPointer) UnmarshalYAML(func(any) error) error {
+	var err *niceyaml.Error
+
+	return err
+}
+
+// The error of a decode wraps its problems in the order of the document,
+// also when an unmarshaler returns the detached error of its callback.
+func TestDocument_Decode_UnmarshalerError_DetachedOrder(t *testing.T) {
+	t.Parallel()
+
+	_, err := yamltest.FirstDocument(t, "a: hi\ni: {k: {q: 1}}\n").Decode[struct {
+		A int                                                  `yaml:"a"`
+		I callbackWrap[map[string]locatedReject, wrapDetached] `yaml:"i"`
+	}](t.Context())
+	require.EqualError(t, err, stringtest.JoinLF(
+		"2 problems",
+		"1:4: $.a: expected integer, got string",
+		"2:12: $.i.k.q: items: bad key",
+	))
+
+	summary, ok := errors.AsType[*niceyaml.Error](err)
+	require.True(t, ok)
+
+	var texts []string
+
+	for _, problem := range summary.Unwrap() {
+		texts = append(texts, problem.Error())
+	}
+
+	assert.Equal(t, []string{"2 problems", "expected integer, got string", "items: bad key"}, texts)
+}
+
+// wrapJoined joins the error of a [callbackWrap] with an error of its own.
+type wrapJoined struct{}
+
+func (wrapJoined) wrap(err error) error { return errors.Join(err, errors.New("own")) }
+
+// oddListError is an error of a type of its own that holds several errors.
+type oddListError []error
+
+func (oddListError) Error() string { return "odd list" }
+
+func (l oddListError) Unwrap() []error { return l }
+
+// listedOddEnds decodes itself through a callback and reports [oddEnds] as an
+// [oddListError] for every value.
+type listedOddEnds struct{}
+
+func (*listedOddEnds) UnmarshalYAML(func(any) error) error {
+	return oddListError{errors.New("from is odd"), errors.New("to is odd")}
+}
+
 func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 	t.Parallel()
 
@@ -41422,6 +42302,37 @@ func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 		references string
 		want       string
 	}{
+		"errors of a list type without an Error": {
+			decode: decodeAs[field[callbackWrap[map[string]listedOddEnds, wrapFound]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"odd list",
+				"1:8: $.i.a: from is odd",
+				"1:8: $.i.a: to is odd",
+				"odd list",
+				"1:14: $.i.b: from is odd",
+				"1:14: $.i.b: to is odd",
+			),
+		},
+		"headings of inner values in a join": {
+			decode: decodeAs[field[callbackWrap[map[string]headedOddEnds, wrapJoined]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: own",
+				"ends:",
+				"1:8: $.i.a: from is odd",
+				"1:8: $.i.a: to is odd",
+				"ends:",
+				"1:14: $.i.b: from is odd",
+				"1:14: $.i.b: to is odd",
+			),
+		},
+		"rebase around the wrapped error of a deeper value": {
+			decode: decodeAs[field[callbackWrap[map[string]items, wrapRebase]]](),
+			input:  "i: {k: {a: 1}}\n",
+			want:   "1:1: $.i.a.q: items: bad key",
+		},
 		"one entry": {
 			decode: decodeAs[field[items]](),
 			input:  one,
@@ -41444,6 +42355,184 @@ func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 				"1:9: $.i[0].q: bad key",
 				"1:17: $.i[1].q: bad key",
 			),
+		},
+		// The decoder places an error that the unmarshaler takes out of the
+		// error of its callback.
+		"first of the nil pointers of inner values": {
+			decode: decodeAs[field[callbackWrap[map[string]nilPointer, wrapFirst]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want:   "1:8: $.i.a:",
+		},
+		"rejection below the error of the callback": {
+			decode: decodeAs[field[callbackWrap[point, wrapUnwrap]]](),
+			input:  "i: {a: hi}\n",
+			want:   "1:8: $.i.a: expected integer, got string",
+		},
+		"rejection at the end of the chain of the callback": {
+			decode: decodeAs[field[callbackWrap[point, wrapRoot]]](),
+			input:  "i: {a: hi}\n",
+			want:   "1:8: $.i.a: expected integer, got string",
+		},
+		"error of an inner value below the error of the callback": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapUnwrap]]](),
+			input:  "i: {a: soon}\n",
+			want:   `1:8: $.i.a: time: invalid duration "soon"`,
+		},
+		// The error of the callback does not hold an Error, because no
+		// inner value returned one.
+		"errors of inner values without an Error": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapFound]]](),
+			input:  "i: {a: soon, b: later}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				`1:8: $.i.a: time: invalid duration "soon"`,
+				`1:17: $.i.b: time: invalid duration "later"`,
+			),
+		},
+		"errors of inner values below text without an Error": {
+			decode: decodeAs[field[callbackWrap[map[string]headedOddEnds, wrapFound]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"ends:",
+				"1:8: $.i.a: from is odd",
+				"1:8: $.i.a: to is odd",
+				"ends:",
+				"1:14: $.i.b: from is odd",
+				"1:14: $.i.b: to is odd",
+			),
+		},
+		"errors of inner values below a sentinel without an Error": {
+			decode: decodeAs[field[callbackWrap[map[string]namedOddEnds, wrapFound]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"ends:",
+				"1:8: $.i.a: from is odd",
+				"1:8: $.i.a: to is odd",
+				"ends:",
+				"1:14: $.i.b: from is odd",
+				"1:14: $.i.b: to is odd",
+			),
+		},
+		"bound errors of inner values without an Error": {
+			decode: decodeAs[field[callbackWrap[map[string]boundOdd, wrapFound]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:8: $.i.a: odd",
+				"1:14: $.i.b: odd",
+			),
+		},
+		"bound joins of inner values without an Error": {
+			decode: decodeAs[field[callbackWrap[map[string]boundOddEnds, wrapFound]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				"1:8: $.i.a: from is odd",
+				"1:8: $.i.a: to is odd",
+				"1:14: $.i.b: from is odd",
+				"1:14: $.i.b: to is odd",
+			),
+		},
+		// The decoder reads a detached error of the callback as the error
+		// that the callback returned.
+		"only the detached error": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapOnlyDetached]]](),
+			input:  "i: {a: soon}\n",
+			want:   `1:8: $.i.a: time: invalid duration "soon"`,
+		},
+		"only the detached errors": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapOnlyDetached]]](),
+			input:  "i: {a: soon, b: later}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				`1:8: $.i.a: time: invalid duration "soon"`,
+				`1:17: $.i.b: time: invalid duration "later"`,
+			),
+		},
+		"detached rejection far from the end of the document": {
+			decode: decodeAs[field[callbackWrap[map[string]int, wrapDetached]]](),
+			input:  "i: {a: hi}\n" + strings.Repeat("\n", 8) + "j: 1\n",
+			want:   "1:8: $.i.a: items: expected integer, got string",
+		},
+		"detached rejection of the value that an alias reads": {
+			decode: decodeAs[field[callbackWrap[int, wrapDetached]]](),
+			input:  "m: &m hi\ni: *m\n",
+			want:   "1:7: $.i: items: expected integer, got string",
+		},
+		"detached rejection that an alias reads": {
+			decode: decodeAs[field[callbackWrap[map[string]map[string]int, wrapDetached]]](),
+			input:  "m: &m {q: hi}\ni: {a: *m}\n",
+			want:   "1:11: $.i.a.q: items: expected integer, got string",
+		},
+		// A detached error keeps the place of each inner value.
+		"detached error with a path": {
+			decode: decodeAs[field[callbackWrap[map[string]locatedReject, wrapDetached]]](),
+			input:  one,
+			want:   "2:10: $.i.a.q: items: bad key",
+		},
+		"detached errors with a path": {
+			decode: decodeAs[field[callbackWrap[map[string]locatedReject, wrapDetached]]](),
+			input:  two,
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"2:10: $.i.a.q: bad key",
+				"3:10: $.i.b.q: bad key",
+			),
+		},
+		"detached errors without a location": {
+			decode: decodeAs[field[callbackWrap[map[string]time.Duration, wrapDetached]]](),
+			input:  "i: {a: soon, b: later}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				`1:8: $.i.a: time: invalid duration "soon"`,
+				`1:17: $.i.b: time: invalid duration "later"`,
+			),
+		},
+		"detached rejections without a token": {
+			decode: decodeAs[field[callbackWrap[map[string]struct {
+				*inner `yaml:",inline"`
+			}, wrapDetached]]](),
+			input: "i: {a: {q: 1}, b: {q: 1}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:5: $.i.a: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+				"1:16: $.i.b: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
+			),
+		},
+		"detached rejections at a token": {
+			decode: decodeAs[field[callbackWrap[map[string]int, wrapDetached]]](),
+			input:  "i: {a: hi, b: ho}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:8: $.i.a: expected integer, got string",
+				"1:15: $.i.b: expected integer, got string",
+			),
+		},
+		"detached error with a path in a function": {
+			decode: func(ctx context.Context, n *niceyaml.Node) error {
+				_, err := n.Decode[field[optionDecodedAs[map[string]locatedReject]]](
+					context.WithValue(ctx, wrapKey{}, wrapDetached{}.wrap),
+					niceyaml.OverrideTypeRules(wrapDecodedAs[map[string]locatedReject]()),
+				)
+
+				return err
+			},
+			input: one,
+			want:  "2:10: $.i.a.q: items: bad key",
+		},
+		"detached error without a location in a function": {
+			decode: func(ctx context.Context, n *niceyaml.Node) error {
+				_, err := n.Decode[field[optionDecodedAs[map[string]time.Duration]]](
+					context.WithValue(ctx, wrapKey{}, wrapDetached{}.wrap),
+					niceyaml.OverrideTypeRules(wrapDecodedAs[map[string]time.Duration]()),
+				)
+
+				return err
+			},
+			input: "i: {d: zz}\n",
+			want:  `1:8: $.i.d: items: time: invalid duration "zz"`,
 		},
 		"entries with two problems each": {
 			decode: decodeAs[field[callbackWrap[map[string]joinedReject, wrapText]]](),
@@ -41480,6 +42569,20 @@ func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 				"1:5: $.i.a: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
 				"1:16: $.i.b: cannot set embedded type as unexported field go.jacobcolvin.com/niceyaml_test.inner",
 			),
+		},
+		// The error of the decode function binds at the value that it is
+		// about, also when it does not have a location.
+		"one error without a location in a function": {
+			decode: func(ctx context.Context, n *niceyaml.Node) error {
+				_, err := n.Decode[field[optionDecodedAs[map[string]time.Duration]]](
+					context.WithValue(ctx, wrapKey{}, wrapText{}.wrap),
+					niceyaml.OverrideTypeRules(wrapDecodedAs[map[string]time.Duration]()),
+				)
+
+				return err
+			},
+			input: "i: {d: zz}\n",
+			want:  `1:8: $.i.d: items: time: invalid duration "zz"`,
 		},
 		"one rejection without a token": {
 			decode: decodeAs[field[callbackWrap[map[string]struct {
@@ -41687,6 +42790,15 @@ func (*oddEndsYAML) UnmarshalYAML(func(any) error) error {
 	return oddEnds()
 }
 
+// boundOddEnds decodes itself through a callback and reports [oddEnds] for
+// every value, as [niceyaml.BindValue] binds them.
+type boundOddEnds struct{}
+
+func (*boundOddEnds) UnmarshalYAML(func(any) error) error {
+	//nolint:wrapcheck // The decoder gets the bound error as it is.
+	return niceyaml.BindValue(oddEnds())
+}
+
 // oddEndsText decodes itself from text and reports [oddEnds] for every
 // value.
 type oddEndsText struct{}
@@ -41747,6 +42859,34 @@ type panicYAML struct{}
 
 func (*panicYAML) UnmarshalYAML(func(any) error) error {
 	return &niceyaml.PanicError{Value: "boom"}
+}
+
+// uncheckedPair decodes its value into two structs through its callback and
+// joins the errors in a [niceyaml.Unchecked].
+type uncheckedPair struct{}
+
+func (*uncheckedPair) UnmarshalYAML(unmarshal func(any) error) error {
+	return uncheckedPairError(unmarshal)
+}
+
+// uncheckedPairError returns the error of an [uncheckedPair] whose callback
+// is decode.
+func uncheckedPairError(decode func(any) error) error {
+	var (
+		n struct{ N int }
+		d struct{ D oddEndYAML }
+	)
+
+	//nolint:wrapcheck // The test checks where a decode places the result as it is.
+	return niceyaml.Unchecked(errors.Join(decode(&n), decode(&d)))
+}
+
+// oddEndYAML decodes itself through a callback and reports one plain error
+// for every value.
+type oddEndYAML struct{}
+
+func (*oddEndYAML) UnmarshalYAML(func(any) error) error {
+	return errors.New("to is odd")
 }
 
 func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
@@ -41813,6 +42953,33 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 			decode: decodeCustom(oddEnds),
 			input:  ends,
 			want:   bothEnds,
+			faults: []bool{true, true},
+		},
+		// A document places the error that BindValue bound.
+		"bound join from an inner method below a method": {
+			decode: decodeAs[struct {
+				X forwardedCallback[struct{ A boundOddEnds }]
+			}](),
+			input: "x: {a: hi}\n",
+			want: stringtest.JoinLF(
+				"1:8: $.x.a: from is odd",
+				"1:8: $.x.a: to is odd",
+			),
+			faults: []bool{true, true},
+		},
+		"bound join from an inner method below a function": {
+			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *custom, decode func(any) error) error {
+					var v struct{ A boundOddEnds }
+
+					return decode(&v)
+				},
+			))),
+			input: "x: {a: hi}\n",
+			want: stringtest.JoinLF(
+				"1:8: $.x.a: from is odd",
+				"1:8: $.x.a: to is odd",
+			),
 			faults: []bool{true, true},
 		},
 		"join from an UnmarshalText method": {
@@ -42021,6 +43188,95 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 				"1:19: $.x.g.i: lookup stopped",
 			),
 			faults: []bool{true, false},
+		},
+		"wrapped callback errors of a function with one Unchecked": {
+			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *custom, decode func(any) error) error {
+					var v mixed
+
+					return fmt.Errorf("w: %w", decode(&v))
+				},
+			))),
+			input: "x: {d: zz, i: 1}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: w:",
+				`1:8: $.x.d: time: invalid duration "zz"`,
+				"1:15: $.x.i: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+		"callback errors that a method wraps one by one": {
+			decode: decodeAs[struct{ X callbackWrap[wrong, wrapEach] }](),
+			input:  "x: {d: zz, e: yy}\n",
+			want: stringtest.JoinLF(
+				`1:8: $.x.d: each: time: invalid duration "zz"`,
+				`1:15: $.x.e: each: time: invalid duration "yy"`,
+			),
+			faults: []bool{true, true},
+		},
+		// The document is at fault for the error of an inner value, also
+		// inside an Unchecked of the unmarshaler above it.
+		"Unchecked callback error with a location of a method": {
+			decode: decodeAs[struct {
+				X callbackWrap[map[string]locatedReject, wrapUnchecked]
+			}](),
+			input:  "x: {o: {q: 1}}\n",
+			want:   "1:12: $.x.o.q: bad key",
+			faults: []bool{true},
+		},
+		"Unchecked callback error with a location of a function": {
+			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *custom, decode func(any) error) error {
+					var v map[string]locatedReject
+
+					return niceyaml.Unchecked(decode(&v))
+				},
+			))),
+			input:  "x: {o: {q: 1}}\n",
+			want:   "1:12: $.x.o.q: bad key",
+			faults: []bool{true},
+		},
+		"Unchecked callback errors of two calls of a method": {
+			decode: decodeAs[struct{ X uncheckedPair }](),
+			input:  "x: {n: hi, d: 1}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: to is odd",
+				"1:8: $.x.n: expected integer, got string",
+			),
+			faults: []bool{true, true},
+		},
+		"Unchecked callback errors of two calls of a function": {
+			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *custom, decode func(any) error) error {
+					return uncheckedPairError(decode)
+				},
+			))),
+			input: "x: {n: hi, d: 1}\n",
+			want: stringtest.JoinLF(
+				"1:8: $.x.n: expected integer, got string",
+				"1:15: $.x.d: to is odd",
+			),
+			faults: []bool{true, true},
+		},
+		"wrapped callback errors below a method that wraps them": {
+			decode: decodeAs[struct {
+				X callbackWrap[nested, wrapText]
+			}](),
+			input: "x: {g: {d: zz, i: 1}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items: items:",
+				`1:12: $.x.g.d: time: invalid duration "zz"`,
+				"1:19: $.x.g.i: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+		"first of several callback errors": {
+			decode: decodeAs[struct {
+				X callbackWrap[wrong, wrapFirst]
+			}](),
+			input:  "x: {d: zz, e: yy}\n",
+			want:   `1:8: $.x.d: time: invalid duration "zz"`,
+			faults: []bool{true},
 		},
 		// The document is not at fault for any problem beside a panic,
 		// unless the problem declares a fault.
@@ -42470,6 +43726,8 @@ func requireSentinels(t *testing.T, err error, want ...error) {
 		niceyaml.ErrWrongKind,
 		niceyaml.ErrOverflow,
 		niceyaml.ErrOutOfRange,
+		niceyaml.ErrLimit,
+		niceyaml.ErrExcessiveAliasing,
 	}
 
 	for _, sentinel := range sentinels {
@@ -42584,7 +43842,7 @@ func TestDocument_Decode_Rejection_Label(t *testing.T) {
 		"rejection a custom unmarshaler wraps": {
 			input: "option: 300\n",
 			opts:  []niceyaml.DecodeOption{wrapping},
-			want:  "option: expected integer from -128 to 127, got 300",
+			want:  "expected integer from -128 to 127, got 300",
 			err:   []error{niceyaml.ErrDecode, niceyaml.ErrOverflow},
 		},
 		"rejection an UnmarshalYAML method wraps": {
@@ -42781,8 +44039,7 @@ func TestDocument_Decode_Rejection_WrappedInError(t *testing.T) {
 
 	refs := yamltest.References("base: &base {port: abc}\n")
 
-	// The function decodes a value whose field I is a wrappedCallback. The
-	// decode of the function reads the text of the value alone.
+	// The function decodes a value whose field I is a wrappedCallback.
 	function := niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
 		func(_ context.Context, v *viaFunction, decode func(any) error) error {
 			return decode(&v.H)
@@ -42999,17 +44256,15 @@ func TestDocument_Decode_Rejection_WrappedInError(t *testing.T) {
 			want:   "1:15: $.v.i.port: expected integer, got string",
 			err:    wrongKind,
 		},
-		// The rejection has an `@` path in the decode of a function, and a
-		// Rebase moves such a path. The base does not hold the rejected
-		// value, so the rejection gets the path of the base.
+		// The rejection binds at its own place, and a Rebase does not move
+		// it.
 		"field in the decode of a function below a Rebase onto another field": {
 			wrap:   func(err error) error { return niceyaml.Rebase(err, paths.Current().Child("host")) },
 			decode: decodeAs[map[string]viaFunction](function),
 			input:  "v: {i: {host: h, port: abc}}\n",
-			want:   "1:15: $.v.i.host: expected integer, got string",
+			want:   "1:24: $.v.i.port: expected integer, got string",
 			err:    wrongKind,
 		},
-		// The Rebase moves its own branch of the join alone.
 		"field in the decode of a function beside a Rebase": {
 			wrap: func(err error) error {
 				return errors.Join(niceyaml.Rebase(err, paths.Current().Child("host")), err)
@@ -43017,7 +44272,7 @@ func TestDocument_Decode_Rejection_WrappedInError(t *testing.T) {
 			decode: decodeAs[map[string]viaFunction](function),
 			input:  "v: {i: {host: h, port: abc}}\n",
 			want: stringtest.JoinLF(
-				"|-- 1:15: $.v.i.host: expected integer, got string",
+				"|-- 1:24: $.v.i.port: expected integer, got string",
 				"`-- 1:24: $.v.i.port: expected integer, got string",
 			),
 			err: wrongKind,
@@ -43027,7 +44282,7 @@ func TestDocument_Decode_Rejection_WrappedInError(t *testing.T) {
 			decode: decodeAs[map[string]viaFunction](function),
 			input:  "v: {i: {port: abc, small: 300}, other: x}\n",
 			want: stringtest.JoinLF(
-				"1:1: $.v: 2 problems",
+				"2 problems",
 				"|-- 1:5: $.v.i: w:",
 				"|   |-- 1:15: $.v.i.port: expected integer, got string",
 				"|   `-- 1:27: $.v.i.small: expected integer from -128 to 127, got 300",
@@ -46182,19 +47437,19 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"map tag without content in a flow mapping": {
 			input: "v: {a: &x !!map , b: *x}\n",
-			want:  "{a: &x null , b: &x null}\n",
+			want:  "{a: &x null , b: null}\n",
 		},
 		"set tag without content in a flow sequence": {
 			input: "v: [&x !!set , *x]\n",
-			want:  "[&x null , &x null]\n",
+			want:  "[&x null , null]\n",
 		},
 		"map tag without content as a key in a flow sequence": {
 			input: "v: [&x !!map , *x : d]\n",
-			want:  "[&x null , {&x null: d}]\n",
+			want:  "[&x null , {null: d}]\n",
 		},
 		"map tag without content as a key in a flow mapping": {
 			input: "v: {a: &x !!map , *x : d}\n",
-			want:  "{a: &x null , &x null: d}\n",
+			want:  "{a: &x null , null: d}\n",
 		},
 		"map and set tags without content in an anchored mapping": {
 			input: "m: &m {k: !!map , j: !!set }\nv: [*m]\n",
@@ -46206,7 +47461,7 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"custom tag without content in a flow sequence": {
 			input: "v: [&x !t , *x]\n",
-			want:  "[&x null , &x null]\n",
+			want:  "[&x null , null]\n",
 		},
 		"custom tag before an anchor without content": {
 			input: "m: &m [!t &y , 1]\nv: [*m]\n",
@@ -46214,15 +47469,15 @@ func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 		},
 		"map tag without content before a comment": {
 			input: "m: [&x !!map ]\nv: [*x, # c\n  1]\n",
-			want:  "[&x null, # c\n  1]\n",
+			want:  "[null, # c\n  1]\n",
 		},
 		"custom tag without content before a comment": {
 			input: "m: [&x !t ]\nv: [*x, # c\n  1]\n",
-			want:  "[&x null, # c\n  1]\n",
+			want:  "[null, # c\n  1]\n",
 		},
 		"map tag without content before its line comment": {
 			input: "m: [&x !!map # c\n  , 1]\nv: [*x, 2]\n",
-			want:  "[ # c\n    &x null, 2]\n",
+			want:  "[ # c\n    null, 2]\n",
 		},
 		"map tag before an anchor without content and a line comment": {
 			input: "m: &m [!!map &y # c\n  , 1]\nv: [*m]\n",
@@ -47109,7 +48364,7 @@ func TestDocument_Decode_TextOfBlockScalarWithoutText(t *testing.T) {
 		},
 		"implicit null key": {
 			input: "a: &x\nv:\n  *x : |\n  b: 1\n",
-			want:  "&x null: \"\"\nb: 1\n",
+			want:  "null: \"\"\nb: 1\n",
 		},
 		"explicit key before a plain value on several lines": {
 			input: "v:\n  ? |-\n  : y\n    z\nw: 1\n",
@@ -47257,7 +48512,7 @@ func TestDocument_Decode_TextOfBlockScalarEndingInBlanks(t *testing.T) {
 		},
 		"implicit null key": {
 			input: "a: &x\nv:\n  *x : |-\n    foo  \n  b: 1\n",
-			want:  "&x null: \"foo  \"\nb: 1\n",
+			want:  "null: \"foo  \"\nb: 1\n",
 		},
 		"tagged key": {
 			input: "v:\n  !!str a: |-\n    foo  \n  b: 1\n",
@@ -47360,7 +48615,7 @@ func TestDocument_Decode_TextOfBlockScalarOpeningWithTab(t *testing.T) {
 		},
 		"implicit null key": {
 			input: "a: &x\nv:\n  *x : |\n    \tfoo\n    bar\n  b: 1\n",
-			want:  "&x null: \"\\tfoo\\nbar\\n\"\nb: 1\n",
+			want:  "null: \"\\tfoo\\nbar\\n\"\nb: 1\n",
 		},
 		"indentation indicator": {
 			input: "v: |2\n  \tfoo\n  bar\n",
@@ -48103,7 +49358,7 @@ func TestDocument_Decode_TextOfAnchoredNull(t *testing.T) {
 		},
 		"comment before an alias": {
 			input: "v:\n  k: &x # c\n  b: *x\n",
-			want:  "k: &x null # c\nb: &x null",
+			want:  "k: &x null # c\nb: null",
 		},
 		"alias of a mapping that holds it": {
 			input: "m: &m\n  k: &x # c\n  b: 2\nv: *m\n",
@@ -49476,11 +50731,11 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"empty anchor": {
 			input: "x: &x\nv:\n  k: *x # d\n  j: e\n",
-			want:  "x: &x null\nv:\n  k: &x null # d\n  j: e\n",
+			want:  "x: &x null\nv:\n  k: null # d\n  j: e\n",
 		},
 		"empty anchor in a sequence": {
 			input: "x: &x\nv:\n  - *x # d\n  - f\n",
-			want:  "x: &x null\nv:\n  - &x null # d\n  - f\n",
+			want:  "x: &x null\nv:\n  - null # d\n  - f\n",
 		},
 		"plain scalar of a flow sequence": {
 			input: "m: [&x a]\nv:\n  k: *x # c\n  j: 1\n",
@@ -49568,7 +50823,7 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence with an empty anchor": {
 			input: "x: &x\nv: [? *x # d\n  : 1]\n",
-			want:  "x: &x null\nv: [{? &x null # d\n  : 1}]\n",
+			want:  "x: &x null\nv: [{? null # d\n  : 1}]\n",
 		},
 		"explicit key of a flow sequence without a colon": {
 			input: "x: &x z\nv: [? *x # d\n  , 2]\n",
@@ -49580,7 +50835,7 @@ func TestDocument_Decode_TextOfLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key of a flow sequence without a colon with an empty anchor": {
 			input: "x: &x\nv: [? *x # d\n  ]\n",
-			want:  "x: &x null\nv: [{? &x null : null # d\n  }]\n",
+			want:  "x: &x null\nv: [{? null : null # d\n  }]\n",
 		},
 		"explicit key inside its own anchor in a sequence": {
 			input: "x: &x\n  - ? *x # d\n    : 1\n",
@@ -50709,7 +51964,7 @@ func TestDocument_Decode_TextOfEmptyTagBeforeEntry(t *testing.T) {
 		},
 		"alias before an entry": {
 			input: "x: &x !t\nv:\n  a: *x\n  b: 2\n",
-			want:  "a: &x null\nb: 2\n",
+			want:  "a: null\nb: 2\n",
 		},
 		"alias of a mapping before an entry": {
 			input: "x: &x\n  k: !!null\nv:\n  a: *x\n  b: 2\n",
@@ -62248,7 +63503,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		},
 		"alias of a local tag in a flow mapping": {
 			input: "v: {a: &x !t, b: *x}\n",
-			want:  "{a: &x null, b: &x null}\n",
+			want:  "{a: &x null, b: null}\n",
 		},
 		"alias of a local tag before an anchor in a flow sequence": {
 			input: "v: [!t &x, *x]\n",
@@ -62256,7 +63511,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		},
 		"block alias of a local tag in a flow sequence": {
 			input: "v:\n  a: [&x !t]\n  b: *x\n",
-			want:  "a: [&x null]\nb: &x null",
+			want:  "a: [&x null]\nb: null",
 		},
 		"local tag of a flow mapping value": {
 			input: "v: {a: !t}\n",
@@ -62825,6 +64080,35 @@ func (p *callbackPair) UnmarshalYAML(unmarshal func(any) error) error {
 	type fields callbackPair
 
 	return unmarshal((*fields)(p))
+}
+
+// goYAMLBytes is a value whose method reads its bytes into a T with
+// go-yaml's own decoder.
+type goYAMLBytes[T any] struct{ V T }
+
+func (g *goYAMLBytes[T]) UnmarshalYAML(data []byte) error {
+	return yaml.Unmarshal(data, &g.V) //nolint:wrapcheck // The tests check that go-yaml reads the text.
+}
+
+// TestDocument_Decode_GoYAMLReadsTextOfNull checks that an alias of an
+// anchored null, and a tag without a value, read as a null in the text that
+// a method with bytes hands to go-yaml.
+func TestDocument_Decode_GoYAMLReadsTextOfNull(t *testing.T) {
+	t.Parallel()
+
+	for _, input := range []string{"x: {b: !t , c: 1}\n", "a: &n ~\nx: {b: *n, c: 1}\n"} {
+		got, err := yamltest.FirstDocument(t, input).
+			Decode[struct{ X goYAMLBytes[map[string]int] }](t.Context())
+		require.NoError(t, err, input)
+		assert.Equal(t, map[string]int{"b": 0, "c": 1}, got.X.V, input)
+	}
+
+	type inner struct{ A int }
+
+	got, err := yamltest.FirstDocument(t, "a: &n\nx:\n  b: *n\n").
+		Decode[struct{ X goYAMLBytes[map[string]inner] }](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]inner{"b": {}}, got.X.V)
 }
 
 func TestDocument_Decode_MethodAtNull(t *testing.T) {
@@ -65771,35 +67055,35 @@ func TestDocument_Decode_TextOfBareTagKeyBeforeColon(t *testing.T) {
 		},
 		"anchor before the tag with an alias in a value": {
 			input: "v:\n  &x !t : 1\n  c: *x\n",
-			want:  "? !t\n: 1\nc: &x null",
+			want:  "? !t\n: 1\nc: null",
 		},
 		"anchor before the tag with an alias before another pair": {
 			input: "v:\n  &x !t : 1\n  c: *x\n  d: 3\n",
-			want:  "? !t\n: 1\nc: &x null\nd: 3\n",
+			want:  "? !t\n: 1\nc: null\nd: 3\n",
 		},
 		"anchor before the tag with an alias and a line comment": {
 			input: "v:\n  &x !t : 1\n  c: *x # c\n  d: 3\n",
-			want:  "? !t\n: 1\nc: &x null # c\nd: 3\n",
+			want:  "? !t\n: 1\nc: null # c\nd: 3\n",
 		},
 		"anchor before the tag with an alias in a sequence entry": {
 			input: "v:\n  - &x !t : 1\n  - *x\n  - 2\n",
-			want:  "- ? !t\n  : 1\n- &x null\n- 2\n",
+			want:  "- ? !t\n  : 1\n- null\n- 2\n",
 		},
 		"anchor before the tag with an alias in a nested sequence": {
 			input: "v:\n  &x !t : 1\n  s:\n    - *x\n    - 2\n",
-			want:  "? !t\n: 1\ns:\n  - &x null\n  - 2\n",
+			want:  "? !t\n: 1\ns:\n  - null\n  - 2\n",
 		},
 		"anchor before the tag with an alias before a dedented pair": {
 			input: "v:\n  &x !t : 1\n  c:\n    d: *x\n  e: 3\n",
-			want:  "? !t\n: 1\nc:\n  d: &x null\ne: 3\n",
+			want:  "? !t\n: 1\nc:\n  d: null\ne: 3\n",
 		},
 		"anchor before the tag with an alias in a flow sequence": {
 			input: "v:\n  &x !t : 1\n  c: [*x, 2]\n",
-			want:  "? !t\n: 1\nc: [&x null, 2]\n",
+			want:  "? !t\n: 1\nc: [null, 2]\n",
 		},
 		"anchor before the tag with an alias in a key": {
 			input: "v:\n  &x !t : 1\n  c:\n    *x : 2\n",
-			want:  "? !t\n: 1\nc:\n  &x null: 2\n",
+			want:  "? !t\n: 1\nc:\n  null: 2\n",
 		},
 		"anchor before the tag with blanks around the colon": {
 			input: "v:\n  &x  !t  :  1\n  c: 3\n",
@@ -65855,7 +67139,7 @@ func TestDocument_Decode_TextOfBareTagKeyBeforeColon(t *testing.T) {
 		},
 		"anchor before a mapping tag with an alias before another pair": {
 			input: "v:\n  &x !!map : 1\n  c: *x\n  d: 3\n",
-			want:  "? !!map\n: 1\nc: &x null\nd: 3\n",
+			want:  "? !!map\n: 1\nc: null\nd: 3\n",
 		},
 		"mapping tag in an alias": {
 			input: "x: &x\n  !!map : 1\nv:\n  a: *x\n  c: 3\n",
@@ -65952,7 +67236,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"local tag before a null": {
 			input: "v:\n  a: &x\n  c: !u *x\n  d: 3\n",
-			want:  "a: &x null\nc: &x null\nd: 3\n",
+			want:  "a: &x null\nc: null\nd: 3\n",
 		},
 		"local tag before a bool": {
 			input: "v:\n  a: &x true\n  c: !u *x\n  d: 3\n",
@@ -66052,7 +67336,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"anchor of a custom tag key before its colon": {
 			input: "v:\n  &x !t : 1\n  c: !u *x\n  d: 3\n",
-			want:  "? !t\n: 1\nc: &x null\nd: 3\n",
+			want:  "? !t\n: 1\nc: null\nd: 3\n",
 		},
 		"string tag stays": {
 			input: "v:\n  a: &x 1\n  c: !!str *x\n  d: 3\n",

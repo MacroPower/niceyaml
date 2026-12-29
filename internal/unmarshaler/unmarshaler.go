@@ -156,12 +156,6 @@ func Declares(t, iface reflect.Type) bool {
 	return reflect.PointerTo(t).Implements(iface) && !promotesMethod(t, iface.Method(0).Name)
 }
 
-// ValueDecoder decodes text into dst for the function a decode option
-// gives a type. The text is the YAML text the go-yaml decoder hands that
-// function for one value, and dst is the pointer the function gave its
-// decode callback.
-type ValueDecoder func(ctx context.Context, text []byte, dst any) error
-
 // Options names the types that the options of one decode give an
 // unmarshaler the go-yaml decoder does not call on its own. A function
 // that [Options.With] registers decodes one type, and JSON has the decoder
@@ -179,19 +173,18 @@ type Options struct {
 	JSON bool
 }
 
-// custom is the function an option gives a type. The go-yaml decoder hands
-// a function the text of a value, and the function reads the value through
-// a decode. So the option holds a function that builds the go-yaml option
-// for one decoder, from the [ValueDecoder] of the decode that decoder
-// serves.
+// custom is the function an option gives a type, as the go-yaml option
+// that registers the function with a decoder. The decoder hands the
+// function a callback that decodes the node of the value.
 type custom struct {
 	typ reflect.Type
-	opt func(decode ValueDecoder) yamldecode.DecodeOption
+	opt yamldecode.DecodeOption
 }
 
 // With returns o with the function that opt registers for the type t, in
-// place of the one an earlier call gave t.
-func (o Options) With(t reflect.Type, opt func(ValueDecoder) yamldecode.DecodeOption) Options {
+// place of the one an earlier call gave t. The option comes from
+// [yamldecode.CallbackUnmarshaler].
+func (o Options) With(t reflect.Type, opt yamldecode.DecodeOption) Options {
 	o = o.Without(t)
 	o.custom = append(o.custom, custom{typ: t, opt: opt})
 
@@ -219,11 +212,9 @@ func (o Options) Without(t reflect.Type) Options {
 func Refuse[T any](refusal func() error) {
 	refused = append(refused, custom{
 		typ: reflect.TypeFor[T](),
-		opt: func(ValueDecoder) yamldecode.DecodeOption {
-			return yamldecode.CustomUnmarshalerContext(func(context.Context, *T, []byte) error {
-				return refusal()
-			})
-		},
+		opt: yamldecode.CallbackUnmarshaler(func(context.Context, *T, func(any) error) error {
+			return refusal()
+		}),
 	})
 }
 
@@ -249,13 +240,12 @@ func (o Options) Empty() bool {
 }
 
 // YAMLOptions returns the go-yaml options that register the unmarshalers
-// with a decoder. The functions of those options read their values through
-// decode.
-func (o Options) YAMLOptions(decode ValueDecoder) []yamldecode.DecodeOption {
+// with a decoder.
+func (o Options) YAMLOptions() []yamldecode.DecodeOption {
 	opts := make([]yamldecode.DecodeOption, 0, len(o.custom)+1)
 
 	for _, c := range o.custom {
-		opts = append(opts, c.opt(decode))
+		opts = append(opts, c.opt)
 	}
 
 	if o.JSON {
@@ -317,14 +307,16 @@ func (o Options) Calls(t reflect.Type) bool {
 	return DecodesItself(t) && !IsSyntaxNode(t) && t != TimeType
 }
 
-// Callback reports whether the decoder decodes a value of type t through an
-// UnmarshalYAML method that takes a decode function, declared on t or on an
-// embedded field. That function decodes from the node of the value, so it
-// reads each alias as the decode of any other value does. Every other
-// unmarshaler gets the text of the value or its node.
+// Callback reports whether the unmarshaler of a value of type t gets a
+// decode function. That unmarshaler is a function of o, or an UnmarshalYAML
+// method that takes a decode function. The method can be one that t
+// declares or one of an embedded field. The decode function decodes from
+// the node of the value. So it reads each alias as the decode of any other
+// value does. Every other unmarshaler gets the text of the value or its
+// node.
 func (o Options) Callback(t reflect.Type) bool {
 	if o.Custom(t) {
-		return false
+		return true
 	}
 
 	k := slices.IndexFunc(Interfaces, reflect.PointerTo(t).Implements)

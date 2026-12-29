@@ -91,7 +91,7 @@ type embedsChecker struct {
 }
 
 // noOption is the go-yaml option of a function no test calls.
-func noOption(unmarshaler.ValueDecoder) yamldecode.DecodeOption { return nil }
+func noOption(*yamldecode.Decoder) error { return nil }
 
 func TestBase(t *testing.T) {
 	t.Parallel()
@@ -191,7 +191,7 @@ func TestOptions_Refusing(t *testing.T) {
 			X *refusedValue `yaml:"x"`
 		}
 
-		return yamldecode.UnmarshalWithOptions([]byte("x: {a: 1}\n"), &v, opts.YAMLOptions(nil)...)
+		return yamldecode.UnmarshalWithOptions([]byte("x: {a: 1}\n"), &v, opts.YAMLOptions()...)
 	}
 
 	refused := reflect.TypeFor[refusedValue]()
@@ -204,9 +204,9 @@ func TestOptions_Refusing(t *testing.T) {
 	assert.False(t, plain.Custom(refused), "the first options keep their functions")
 	require.ErrorContains(t, decode(unmarshaler.Options{}.Refusing()), "refused")
 
-	own := unmarshaler.Options{}.With(refused, func(unmarshaler.ValueDecoder) yamldecode.DecodeOption {
-		return yamldecode.CustomUnmarshaler(func(*refusedValue, []byte) error { return nil })
-	})
+	own := unmarshaler.Options{}.With(refused, yamldecode.CallbackUnmarshaler(
+		func(context.Context, *refusedValue, func(any) error) error { return nil },
+	))
 	require.NoError(t, decode(own.Refusing()), "a function of the options replaces the refusal")
 }
 
@@ -229,9 +229,9 @@ func TestOptions(t *testing.T) {
 
 		got := custom.With(plain, noOption).With(reflect.TypeFor[jsonValue](), noOption)
 
-		assert.Len(t, got.YAMLOptions(nil), 2)
-		assert.Len(t, custom.YAMLOptions(nil), 1, "the first options keep their function")
-		assert.Len(t, unmarshaler.Options{JSON: true}.YAMLOptions(nil), 1)
+		assert.Len(t, got.YAMLOptions(), 2)
+		assert.Len(t, custom.YAMLOptions(), 1, "the first options keep their function")
+		assert.Len(t, unmarshaler.Options{JSON: true}.YAMLOptions(), 1)
 	})
 
 	t.Run("without removes the function of a type", func(t *testing.T) {
@@ -364,6 +364,7 @@ func TestOptions_Callback(t *testing.T) {
 		"custom function ahead of a callback": {
 			typ:  reflect.TypeFor[callbackValue](),
 			opts: unmarshaler.Options{}.With(reflect.TypeFor[callbackValue](), noOption),
+			want: true,
 		},
 	}
 

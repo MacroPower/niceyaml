@@ -4213,10 +4213,9 @@ func TestRegistry_Load_Unmarshalers(t *testing.T) {
 func TestRegistry_Load_AliasExpansion(t *testing.T) {
 	t.Parallel()
 
-	// The level reads text through a function from
-	// niceyaml.CustomUnmarshaler. The decode of the working copy writes
-	// the text of the level alone. So the 20 aliases in the labels of the
-	// anchor a, of 100 bytes, do not write any text.
+	// The level decodes through a function from niceyaml.CustomUnmarshaler.
+	// The decoder hands the function the node of the level, so the 20 aliases
+	// of the anchor a, of 100 bytes, do not write any text.
 	head := stringtest.LinesLF(
 		"apiVersion: alarm.jacobcolvin.com/v1",
 		"kind: Alarm",
@@ -4227,8 +4226,7 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 	)
 	doc := head + yamltest.GenerateLines(20, "    l%d: *a") + stringtest.LinesLF("spec:", "  level: high")
 
-	// The level holds 20 aliases of a, so the decode writes each of them
-	// out in full.
+	// The level holds 20 aliases of a.
 	aliasedLevel := head + stringtest.LinesLF("spec:", "  level: "+yamltest.FlowSequence("*a", 20))
 
 	reg := manifest.MustNewRegistry(
@@ -4243,10 +4241,9 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 		opts []niceyaml.SourceOption
 	}{
 		"aliases past the document byte limit": {
-			// The eleventh alias brings the text past 1 KiB.
 			doc:  aliasedLevel,
 			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
-			err:  "config/alarm.yaml:8:51: aliases repeat more than 1 KiB of text",
+			err:  "config/alarm.yaml:8:3: $.spec.level: expected string, got sequence",
 		},
 		"aliases outside the text past the document byte limit": {
 			opts: []niceyaml.SourceOption{niceyaml.WithDocumentByteLimit(1024)},
@@ -4283,8 +4280,8 @@ func TestRegistry_Load_AliasExpansion(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Contains(t, niceyaml.FormatError(err), tc.err)
-			require.ErrorIs(t, err, niceyaml.ErrLimit)
-			require.ErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+			require.ErrorIs(t, err, niceyaml.ErrWrongKind)
+			require.NotErrorIs(t, err, niceyaml.ErrLimit)
 		})
 	}
 }
@@ -6561,11 +6558,9 @@ func TestRegistry_Load_SelfDecodingTypes(t *testing.T) {
 					manifest.WithKinds(manifest.NewKind[Cafe]("Cafe", named, manifest.Version("v1"))),
 				}
 			},
-			// The decode of the unmarshaler rejects the type fields,
-			// because Cafe does not have a field for them.
-			err: "cafe.yaml: 2 errors\n" +
-				`cafe.yaml:1:1: $.apiVersion~: unknown field "apiVersion"` + "\n" +
-				`cafe.yaml:2:1: $.kind~: unknown field "kind"`,
+			// The decode function admits the type fields, although Cafe
+			// does not have a field for them.
+			want:  Cafe{Metadata: yamull},
 			calls: 1,
 		},
 		"custom unmarshaler of a kind that declares the type fields": {
