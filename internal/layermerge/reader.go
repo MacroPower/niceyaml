@@ -42,9 +42,8 @@ var errNoScalarText = errors.New("node has no text to merge")
 // document declare. A tag whose handle a directive of its own document
 // declares reads in its verbatim form. So "!e!y" reads as
 // "!<tag:x,2000:y>" when a directive gives "!e!" the prefix "tag:x,2000:".
-// The parser gives each "!!" tag under a "%TAG !!" directive with a custom
-// prefix that directive, and such a tag reads in its verbatim form too.
-// Every other tag keeps its text.
+// A "!!" tag under a "%TAG !!" directive with a custom prefix reads in its
+// verbatim form too. Every other tag keeps its text.
 //
 // A tag on an alias of a scalar reads the value of the anchor, but a tag on
 // the scalar itself reads its text. So after "x: &x 0x10", the value of
@@ -73,7 +72,7 @@ type Reader struct {
 	// Handles returns the handles that the %TAG directives of the document
 	// holding tk declare, or nil when no document of the layer or of its
 	// reference documents holds tk. When Handles is nil, or returns nil,
-	// each tag other than a "!!" tag with a Directive keeps its text.
+	// each tag keeps its text.
 	Handles func(tk *token.Token) *yamlscan.TagHandles
 	// Enclosed holds each alias of the layer that lies inside the anchor
 	// it refers to. Each such alias reads as null.
@@ -410,32 +409,12 @@ func (r *Reader) follow(
 }
 
 // tagText returns the text of tag as the merged document writes it. That
-// text names the tag that tag names in its own document. A "!!" tag with a
-// suffix and a Directive takes its verbatim form, and so does a tag whose
-// handle a directive of its document declares. The verbatim form escapes
-// each byte that is not a URI character, as [yamlscan.VerbatimTag] does.
-// Every other tag keeps its text, and so does "!!" alone.
+// text names the tag that tag names in its own document. A tag whose handle
+// a directive of its document declares takes its verbatim form, as
+// [yamlscan.TagHandles.Verbatim] gives it. Every other tag keeps its text.
 func (r *Reader) tagText(tag *ast.TagNode) string {
 	tk := tag.GetToken()
 	text := tk.Value
-
-	if suffix, ok := strings.CutPrefix(text, "!!"); ok {
-		// Under "%TAG !! !", the verbatim form of "!!" is "!<!>", which
-		// the scanner refuses, so "!!" alone keeps its text, as
-		// [yamlscan.TagHandles.Verbatim] keeps a tag without a suffix.
-		if suffix == "" {
-			return text
-		}
-
-		// The parser gives a "!!" tag a Directive only under a "%TAG !!"
-		// directive with a prefix other than "tag:yaml.org,2002:". Under
-		// the prefix "tag:a,2000:", "!!int" reads as "!<tag:a,2000:int>".
-		if prefix, ok := directivePrefix(tag.Directive); ok {
-			return yamlscan.VerbatimTag(prefix + suffix)
-		}
-
-		return text
-	}
 
 	if r.Handles == nil {
 		return text
@@ -451,22 +430,6 @@ func (r *Reader) tagText(tag *ast.TagNode) string {
 	}
 
 	return text
-}
-
-// directivePrefix returns the prefix that directive, a %TAG directive,
-// gives its handle. It reports false for a nil directive and for one that
-// does not hold a handle and a prefix.
-func directivePrefix(directive *ast.DirectiveNode) (string, bool) {
-	if directive == nil || len(directive.Values) != 2 {
-		return "", false
-	}
-
-	prefix, ok := directive.Values[1].(*ast.StringNode)
-	if !ok {
-		return "", false
-	}
-
-	return prefix.Value, true
 }
 
 // spellsNull reports whether a decode reads a written null under tag by

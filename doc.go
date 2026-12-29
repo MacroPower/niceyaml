@@ -2539,13 +2539,31 @@
 // into a type that reads text applies the same bounds. [WithAliasLimit]
 // set to false turns both bounds off with the alias limit.
 // [WithDocumentByteLimit] or [WithDepthLimit] set to [NoLimit] turns off
-// the bound that its limit sets.
+// the bound that its limit sets. A Source of [NewSourceFromDerived] then
+// keeps the bound of its home document.
+//
+// A merge writes the whole prefix of a %TAG directive at each tag of its
+// handle. Many tags under a long prefix can thus make the merged text far
+// longer than the layer. So NewSourceFromLayers fails when a layer passes
+// the document byte limit with each tag prefix written out. The error
+// matches ErrLimit and not ErrExcessiveAliasing, as in
+// "app.yaml:9:3: with each tag prefix written out: document is larger than
+// 256 KiB". It binds at the first tag that takes the layer past the limit.
+// The count covers the whole document of a layer, also when the layer is a
+// Node inside it. A larger WithDocumentByteLimit raises this bound, and
+// NoLimit turns it off. WithAliasLimit does not change it. A tag that an
+// alias copies counts as text of that alias instead.
+//
+// A Source of NewSourceFromDerived whose document byte limit is NoLimit
+// keeps the tag bound of its home document. Its text can be longer than
+// that bound, so only the bytes that its tag prefixes add count.
 //
 // The merged text of NewSourceFromLayers skips both byte limits and the
 // depth limit. It holds the content of its layers in block style, plus at
-// most what the bounds let their aliases add. The text that a function of
-// CustomUnmarshaler decodes skips the limits too, because it holds at most
-// its node and what the bounds let the aliases there add.
+// most what the bounds let their aliases and their tag prefixes add. The
+// text that a function of CustomUnmarshaler decodes skips the limits too,
+// because it holds at most its node and what the bounds let the aliases
+// there add.
 //
 // # Diffs
 //

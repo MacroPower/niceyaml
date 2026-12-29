@@ -376,6 +376,11 @@ var (
 	// "aliases repeat more than 256 KiB of text". The Limits section of
 	// the package documentation describes the bounds.
 	//
+	// NewSourceFromLayers also fails when a layer passes the document byte
+	// limit with each tag prefix written out. That error does not match
+	// ErrExcessiveAliasing. It binds at the first tag that takes the layer
+	// past the limit.
+	//
 	// Errors that match ErrLimit name a limit that the caller sets as a
 	// size, and a larger limit lets the same text pass. Each holds a
 	// [*LimitError], whose Kind names the setting and whose Max holds its
@@ -6001,7 +6006,9 @@ const (
 	LimitBytes LimitKind = iota + 1
 	// LimitDocumentBytes names the document byte limit of a Source, as
 	// [WithDocumentByteLimit] sets it. The text that the aliases of a
-	// document repeat passes the bound of this limit.
+	// document repeat passes the bound of this limit. So does a layer of
+	// [NewSourceFromLayers] that passes the limit only with each tag
+	// prefix written out.
 	LimitDocumentBytes
 	// LimitDepth names the depth limit of a Source, as [WithDepthLimit]
 	// sets it. The levels that the aliases of a document nest pass the
@@ -6042,7 +6049,9 @@ type LimitError struct {
 	// of the aliases of a document, the text of the document passes the
 	// setting only with each alias written out. Max is then the setting,
 	// not the size of that text, which the decoder or the merge counts as
-	// the Limits section of the package documentation describes.
+	// the Limits section of the package documentation describes. The same
+	// holds for a layer of [NewSourceFromLayers] that passes the setting
+	// only with each tag prefix written out.
 	Max int
 	// Aliases reports that the aliases of the document, written out in
 	// full, take the text past the bound of the setting. The error then

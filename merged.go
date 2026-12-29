@@ -11,6 +11,7 @@ import (
 
 	"go.jacobcolvin.com/niceyaml/internal/aliasing"
 	"go.jacobcolvin.com/niceyaml/internal/astnode"
+	"go.jacobcolvin.com/niceyaml/internal/docparse"
 	"go.jacobcolvin.com/niceyaml/internal/layermerge"
 	"go.jacobcolvin.com/niceyaml/internal/mapkey"
 	"go.jacobcolvin.com/niceyaml/internal/multierr"
@@ -92,20 +93,25 @@ var (
 // The merge expands each alias in full. A layer fails with an error that
 // matches [ErrLimit] when the text that the merge writes for its aliases
 // passes the document byte limit of its Source. It also fails that way
-// when that text nests the layer past its depth limit. A key that is a
-// sequence or a mapping fails its layer with [ErrUnnamedKey]. The merge
-// returns the error of each such layer, bound in its file, and a nil
-// Source. The error of one layer comes back as that layer returns it, and
-// the errors of several layers come back as one [errors.Join] of them. A
-// layer given more than once reports its error once, and so does a Source
-// given beside its own Node. Layers that fail with the same error also
-// report it once. Such layers include Node layers of two documents that
-// parse together because a directive sits between them, and layers that
-// read one reference document that does not parse. When ctx ends, the
-// merge returns the error of ctx alone and does not read another layer. A
-// layer of MergeAs that the layers do not hold fails the call with
-// [ErrUnknownLayer] before any layer merges. So does a path of MergeAppend
-// that holds a selector it does not take, with [ErrAppendPath].
+// when that text nests the layer past its depth limit. The merged text
+// repeats the prefix of a %TAG directive at each tag of its handle. So a
+// layer also fails with an error that matches ErrLimit when its document
+// passes the document byte limit with each tag prefix written out.
+// [WithDocumentByteLimit] on the Source of the layer raises that bound. A
+// key that is a sequence or a mapping fails its layer with
+// [ErrUnnamedKey]. The merge returns the error of each such layer, bound
+// in its file, and a nil Source. The error of one layer comes back as that
+// layer returns it, and the errors of several layers come back as one
+// [errors.Join] of them. A layer given more than once reports its error
+// once, and so does a Source given beside its own Node. Layers that fail
+// with the same error also report it once. Such layers include Node layers
+// of two documents that parse together because a directive sits between
+// them, and layers that read one reference document that does not parse.
+// When ctx ends, the merge returns the error of ctx alone and does not
+// read another layer. A layer of MergeAs that the layers do not hold fails
+// the call with [ErrUnknownLayer] before any layer merges. So does a path
+// of MergeAppend that holds a selector it does not take, with
+// [ErrAppendPath].
 func NewSourceFromLayers[L Layer](ctx context.Context, layers []L, opts ...MergeOption) (*Source, error) {
 	var cfg mergeConfig
 
@@ -572,9 +578,12 @@ func resolveLayers[L Layer](given []L, as Layer) ([]resolvedLayer, int, error) {
 // read returns the value of l, the layer at index i, or nil when l does
 // not hold one. It decodes the layer first, so a layer fails here as it
 // fails alone. The reader expands each alias in full. So read also checks
-// the expanded text against the alias limit. The reader counts the text
-// that it copies for the aliases of the layer against the bounds that the
-// limits of the Source of the layer set.
+// the expanded text against the alias limit. The reader writes out the
+// prefix of each tag whose handle a %TAG directive declares. So read also
+// checks the document with those prefixes against its byte limit, as
+// [Node.checkTagText] describes. The reader counts the text that it copies
+// for the aliases of the layer against the bounds that the limits of the
+// Source of the layer set.
 //
 // Read keeps the decodes of the scalar keys of l in plain, so the layers
 // of one merge share them.
@@ -601,6 +610,11 @@ func (l resolvedLayer) read(ctx context.Context, i int, plain *mapkey.Plain) (*l
 	err = aliasing.CheckDecodeText(decodedValue{n})
 	if err != nil {
 		return nil, n.aliasingError(err)
+	}
+
+	err = n.checkTagText()
+	if err != nil {
+		return nil, err
 	}
 
 	if !astnode.HasContent(n.valueNode()) {
@@ -678,6 +692,64 @@ func (n *Node) tagHandles() func(*token.Token) *yamlscan.TagHandles {
 
 		return handles
 	}
+}
+
+// checkTagText returns an error when the document of n, with each tag that
+// has a verbatim form written in that form, passes its document byte
+// limit. The verbatim form repeats the whole prefix of a %TAG directive at
+// each tag. A document within the limit can thus write out a text whose
+// length grows with the square of the limit.
+//
+// The count covers the whole document, also for a scoped Node, as the
+// alias limit does. It starts at the bytes of the document and adds what
+// each verbatim form takes past the text of its tag. The error holds a
+// [*LimitError] of [LimitDocumentBytes], and it binds at the first tag
+// that takes the count past the limit. The check applies whatever
+// [WithAliasLimit] says, and it is off when the document does not have a
+// byte limit. It counts each tag where the document holds it. A tag that
+// an alias copies counts against the [aliasing.Budget] of the reader that
+// writes the copy.
+//
+// A Source of [NewSourceFromDerived] whose own document byte limit is
+// [NoLimit] takes the limit of its home document. Its text can be longer
+// than that limit, so the count then starts at zero and holds only what
+// the verbatim forms add.
+func (n *Node) checkTagText() error {
+	limit := n.doc.state.Budget().Bytes
+	if limit == 0 {
+		return nil
+	}
+
+	var handles yamlscan.TagHandles
+
+	var size int
+
+	if n.source.docBytes() != NoLimit {
+		size = docparse.Size(n.doc.tokens)
+	}
+
+	for _, tk := range n.doc.tokens {
+		handles.Track(tk)
+
+		if tk.Type != token.TagType {
+			continue
+		}
+
+		verbatim, ok := handles.Verbatim(tk.Value)
+		if !ok {
+			continue
+		}
+
+		size += max(len(verbatim)-len(tk.Value), 0)
+		if size > limit {
+			err := fmt.Errorf("with each tag prefix written out: %w",
+				&LimitError{Kind: LimitDocumentBytes, Max: limit})
+
+			return n.bindOwn(Invalid(err, AtToken(tk)))
+		}
+	}
+
+	return nil
 }
 
 // identity returns a comparable value that names l. That is the Node of l,
@@ -916,7 +988,7 @@ func newMergedSource(from *Source, text string, excerpts, positions bool, merge 
 
 		// The merged text is text niceyaml wrote. It holds the content of
 		// the layers and no more than the bounds of their limits let their
-		// aliases add.
+		// aliases and their tag prefixes add.
 		c.noLimits()
 	})
 

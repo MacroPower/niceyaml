@@ -126,8 +126,9 @@ func TestReader_Read_Tags(t *testing.T) {
 			want:  "a: !e!x 1\n",
 		},
 		"a secondary handle of another prefix": {
-			input: "%TAG !! tag:a,2000:\n---\na: !!int 1\n",
-			want:  "a: !<tag:a,2000:int> 1\n",
+			input:   "%TAG !! tag:a,2000:\n---\na: !!int 1\n",
+			handles: true,
+			want:    "a: !<tag:a,2000:int> 1\n",
 		},
 		"a secondary handle of the core prefix": {
 			input:   "%TAG !! tag:yaml.org,2002:\n---\na: !!int 1\n",

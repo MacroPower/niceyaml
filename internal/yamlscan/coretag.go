@@ -149,17 +149,31 @@ func (h *TagHandles) Tag(text string) token.ReservedTagKeyword {
 // of the tag. So "!e!y" gives "!<tag:x,2000:y>" when a directive gives
 // "!e!" the prefix "tag:x,2000:". The verbatim form names the same tag in
 // any document, whatever directives that document has. It escapes each
-// byte that is not a URI character, as [VerbatimTag] does. Verbatim
-// reports false for the non-specific tag "!", for a verbatim tag, for each
-// "!!" tag, and for each tag whose handle the directives do not declare.
+// byte that is not a URI character, as [VerbatimTag] does.
+//
+// A "!!" tag takes a verbatim form when a directive gives "!!" a prefix
+// other than "tag:yaml.org,2002:". So "!!int" gives "!<tag:a,2000:int>"
+// when a directive gives "!!" the prefix "tag:a,2000:". Verbatim reports
+// false for a "!!" tag under a directive that restates the default prefix,
+// because "!!int" names the same tag without that directive. It also
+// reports false for the non-specific tag "!", for "!!" alone, for a
+// verbatim tag, and for each tag whose handle the directives do not
+// declare.
 func (h *TagHandles) Verbatim(text string) (string, bool) {
 	handle, suffix, ok := splitShorthand(text)
 	if !ok {
-		return "", false
+		// Under "%TAG !! !", the verbatim form of "!!" alone is "!<!>",
+		// which the scanner refuses.
+		suffix, ok = strings.CutPrefix(text, "!!")
+		if !ok || suffix == "" {
+			return "", false
+		}
+
+		handle = "!!"
 	}
 
 	prefix, ok := h.active[handle]
-	if !ok {
+	if !ok || handle == "!!" && prefix == coreTagPrefix {
 		return "", false
 	}
 

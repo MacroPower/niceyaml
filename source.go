@@ -166,10 +166,10 @@ type sourceConfig struct {
 	// Holds the rules of WithTypeRules, in the order given. Every decode
 	// of the documents applies them ahead of its own options.
 	typeRules []TypeRule
-	// The bounds on the text that aliases write out for a Source whose
-	// text holds the aliases of another document, such as a Source of
-	// [NewSourceFromDerived]. Each applies in place of a limit of the
-	// Source that is NoLimit.
+	// The bounds on the text that aliases and tag prefixes write out for a
+	// Source whose text holds the aliases and the tags of another
+	// document, such as a Source of [NewSourceFromDerived]. Each applies
+	// in place of a limit of the Source that is NoLimit.
 	aliasBudget aliasing.Budget
 	// The limits from WithByteLimit, WithDocumentByteLimit, and
 	// WithDepthLimit, or 0 when no option set them. NoLimit turns the
@@ -263,9 +263,11 @@ func (c *sourceConfig) depth() int {
 }
 
 // budget returns the bounds that the limits of c put on the text that the
-// aliases of a document write out, as [aliasing.Budget] describes. A limit
-// that is [NoLimit] takes its bound from aliasBudget, which is zero, and
-// thus off, unless the text holds the aliases of another document.
+// aliases of a document write out, as [aliasing.Budget] describes.
+// [Node.checkTagText] applies its Bytes to the tag prefixes that a merge
+// writes out. A limit that is [NoLimit] takes its bound from aliasBudget,
+// which is zero, and thus off, unless the text holds the aliases and the
+// tags of another document.
 func (c *sourceConfig) budget() aliasing.Budget {
 	b := aliasing.Budget{Bytes: c.docBytes(), Depth: c.depth()}
 
@@ -363,9 +365,13 @@ func WithByteLimit(n int) SourceOption {
 // applies where a decode writes the text of a value that reads text and
 // where [NewSourceFromLayers] writes a layer. The decoder and the merge
 // count that text as they write it, as the Limits section of the package
-// documentation describes. The merged text of NewSourceFromLayers skips
-// the limit, because it holds at most its layers and the text that the
-// limit lets their aliases repeat.
+// documentation describes.
+//
+// NewSourceFromLayers also writes out the prefix of a %TAG directive at
+// each tag of its handle. A merge fails when a layer passes the limit with
+// each tag prefix written out, and a larger limit raises that bound. The
+// merged text itself skips the limit. It holds at most its layers and the
+// text that the limit lets their aliases and their tag prefixes add.
 func WithDocumentByteLimit(n int) SourceOption {
 	return func(c *sourceConfig) {
 		if n > 0 {
@@ -418,8 +424,8 @@ func WithDepthLimit(n int) SourceOption {
 // those limits sets that limit again. The option fits a text that passed
 // the limits already, such as a copy of a document that keeps each of its
 // lines. It also turns off the bounds that the limits put on the aliases
-// of the documents. A Source of [NewSourceFromDerived] keeps the alias
-// bounds of its home document.
+// and the tag prefixes of the documents. A Source of
+// [NewSourceFromDerived] keeps those bounds of its home document.
 func WithoutLimits() SourceOption {
 	return func(c *sourceConfig) {
 		c.noLimits()
@@ -444,8 +450,8 @@ func newSourceConfig(opts []SourceOption) sourceConfig {
 
 // pinned returns the settings of c for a Source of another text. The
 // result keeps the limits of c and its aliasBudget. A copy of a Source of
-// [NewSourceFromDerived] thus keeps the alias bounds of its home document
-// wherever a limit of the copy is [NoLimit].
+// [NewSourceFromDerived] thus keeps the bounds of its home document on
+// aliases and tag prefixes wherever a limit of the copy is [NoLimit].
 //
 // The references of the result have no room past their length. A
 // [WithReferences] applied over the result thus appends to a slice of its
@@ -1056,7 +1062,8 @@ func newStringSource(src string, cfg sourceConfig) *Source {
 // builds one, whatever the Source is. A Source of layers thus gives a
 // Source of text, not a merge. A Source of [NewSourceFromDerived] gives
 // one that binds its errors in itself. It keeps the bounds that the limits
-// of its home document put on the aliases of the text, as the Source does.
+// of its home document put on the aliases and the tag prefixes of the
+// text, as the Source does.
 //
 // A nil Source does not hold any settings, so WithText on it is
 // NewSourceFromString.

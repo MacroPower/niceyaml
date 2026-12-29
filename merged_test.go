@@ -8267,6 +8267,157 @@ func TestNewSourceFromLayers_AliasExpansion(t *testing.T) {
 	})
 }
 
+func TestNewSourceFromLayers_TagExpansion(t *testing.T) {
+	t.Parallel()
+
+	// The layer holds 41 bytes, and the verbatim form of its tag takes 10
+	// bytes more than "!e!t".
+	named := "%TAG !e! tag:x,2000:\n---\na: !e!t 1\nb: x\n"
+	// The layer holds 39 bytes, and the verbatim form of its tag takes 11
+	// bytes more than "!!t".
+	secondary := "%TAG !! tag:x,2000:\n---\na: !!t 1\nb: x\n"
+
+	tcs := map[string]struct {
+		input string
+		err   string
+		limit int
+	}{
+		"named handle at the document byte limit": {
+			input: named,
+			limit: 51,
+		},
+		"named handle past the document byte limit": {
+			input: named,
+			limit: 50,
+			err:   "prod.yaml:3:4: with each tag prefix written out: document is larger than 50 bytes",
+		},
+		"named handle with the document byte limit off": {
+			input: named,
+			limit: niceyaml.NoLimit,
+		},
+		"secondary handle at the document byte limit": {
+			input: secondary,
+			limit: 50,
+		},
+		"secondary handle past the document byte limit": {
+			input: secondary,
+			limit: 49,
+			err:   "prod.yaml:3:4: with each tag prefix written out: document is larger than 49 bytes",
+		},
+		"secondary handle of the core prefix": {
+			// The merge keeps "!!int", so the layer does not grow past its
+			// 42 bytes.
+			input: "%TAG !! tag:yaml.org,2002:\n---\na: !!int 1\n",
+			limit: 42,
+		},
+		"prefix of 40,000 bytes at 4,000 tags": {
+			// Each tag adds about 40 KB, so the sixth passes 256 KiB.
+			input: "%TAG !e! tag:" + strings.Repeat("a", 40000) + ":\n---\nv:\n" + strings.Repeat("- !e!t x\n", 4000),
+			limit: niceyaml.DefaultDocumentByteLimit,
+			err:   "prod.yaml:8:3: with each tag prefix written out: document is larger than 256 KiB",
+		},
+		"prefix of 100 bytes at 100 tags": {
+			input: "%TAG !e! tag:" + strings.Repeat("a", 95) + ":\n---\nv:\n" + strings.Repeat("- !e!t x\n", 100),
+			limit: niceyaml.DefaultDocumentByteLimit,
+		},
+	}
+
+	for name, tc := range tcs {
+		for _, aliasLimit := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s with the alias limit %t", name, aliasLimit), func(t *testing.T) {
+				t.Parallel()
+
+				base := niceyaml.NewSourceFromString("w: 1\n")
+				prod := niceyaml.NewSourceFromString(tc.input,
+					niceyaml.WithName("prod.yaml"),
+					niceyaml.WithDocumentByteLimit(tc.limit),
+					niceyaml.WithAliasLimit(aliasLimit))
+
+				merged, err := niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Source{base, prod})
+				if tc.err == "" {
+					require.NoError(t, err)
+					assert.NotNil(t, merged)
+
+					return
+				}
+
+				require.EqualError(t, err, tc.err)
+				require.ErrorIs(t, err, niceyaml.ErrLimit)
+				require.NotErrorIs(t, err, niceyaml.ErrExcessiveAliasing)
+				assert.True(t, niceyaml.IsInvalid(err))
+				assert.Nil(t, merged)
+
+				limit, ok := errors.AsType[*niceyaml.LimitError](err)
+				require.True(t, ok)
+				assert.Equal(t, niceyaml.LimitDocumentBytes, limit.Kind)
+				assert.Equal(t, tc.limit, limit.Max)
+
+				// The layer parses and decodes without a merge.
+				_, err = prod.Decode[any](t.Context())
+				require.NoError(t, err)
+			})
+		}
+	}
+
+	t.Run("a layer below the root counts its whole document", func(t *testing.T) {
+		t.Parallel()
+
+		doc := yamltest.FirstDocument(t, named,
+			niceyaml.WithName("prod.yaml"), niceyaml.WithDocumentByteLimit(50))
+
+		b, err := doc.At(paths.Doc().Child("b"))
+		require.NoError(t, err)
+
+		_, err = niceyaml.NewSourceFromLayers(t.Context(), []*niceyaml.Node{b})
+		require.EqualError(t, err,
+			"prod.yaml:3:4: with each tag prefix written out: document is larger than 50 bytes")
+	})
+
+	// Each option turns off the document byte limit of a derived layer,
+	// which then keeps the bound of its home document.
+	for name, opt := range map[string]niceyaml.SourceOption{
+		"WithoutLimits":                  niceyaml.WithoutLimits(),
+		"WithDocumentByteLimit(NoLimit)": niceyaml.WithDocumentByteLimit(niceyaml.NoLimit),
+	} {
+		t.Run("a derived layer longer than the limit of its home merges with "+name, func(t *testing.T) {
+			t.Parallel()
+
+			home := yamltest.FirstDocument(t, "%TAG !e! tag:x,2000:\n---\na: !e!t ${V}\n",
+				niceyaml.WithName("prod.yaml"), niceyaml.WithDocumentByteLimit(60))
+			value := strings.Repeat("v", 60)
+			prod := niceyaml.NewSourceFromDerived(
+				"%TAG !e! tag:x,2000:\n---\na: !e!t "+value+"\n", home, nil, opt,
+			)
+
+			merged, err := niceyaml.NewSourceFromLayers(t.Context(),
+				[]*niceyaml.Source{niceyaml.NewSourceFromString("w: 1\n"), prod})
+			require.NoError(t, err)
+			assert.Equal(t, "w: 1\na: !<tag:x,2000:t> "+value+"\n", merged.Text())
+		})
+
+		t.Run("the prefixes of a derived layer pass the limit of its home with "+name, func(t *testing.T) {
+			t.Parallel()
+
+			// The document holds 98 bytes. Each tag adds 10 bytes, so the
+			// tenth takes the added bytes alone past 99.
+			text := "%TAG !e! tag:x,2000:\n---\nv:\n" + strings.Repeat("- !e!t\n", 10)
+			home := yamltest.FirstDocument(t, text,
+				niceyaml.WithName("prod.yaml"), niceyaml.WithDocumentByteLimit(99))
+			prod := niceyaml.NewSourceFromDerived(text, home, nil, opt)
+
+			_, err := niceyaml.NewSourceFromLayers(t.Context(),
+				[]*niceyaml.Source{niceyaml.NewSourceFromString("w: 1\n"), prod})
+			require.EqualError(t, err,
+				"prod.yaml:13:3: with each tag prefix written out: document is larger than 99 bytes")
+
+			limit, ok := errors.AsType[*niceyaml.LimitError](err)
+			require.True(t, ok)
+			assert.Equal(t, niceyaml.LimitDocumentBytes, limit.Kind)
+			assert.Equal(t, 99, limit.Max)
+		})
+	}
+}
+
 func TestNewSourceFromLayers_Concurrent(t *testing.T) {
 	t.Parallel()
 

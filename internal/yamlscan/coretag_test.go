@@ -177,6 +177,14 @@ func TestTagHandles_Verbatim(t *testing.T) {
 		},
 		"secondary handle": {
 			input: "%TAG !! tag:a,2000:\n---\n!!int 3\n",
+			want:  map[string]string{"!!int": "!<tag:a,2000:int>"},
+		},
+		"secondary handle of the core prefix": {
+			input: "%TAG !! tag:yaml.org,2002:\n---\n!!int 3\n",
+			want:  map[string]string{"!!int": ""},
+		},
+		"secondary handle without a directive": {
+			input: "%TAG !e! tag:x,2000:\n---\n!!int 3\n",
 			want:  map[string]string{"!!int": ""},
 		},
 		"handle of an earlier document": {
