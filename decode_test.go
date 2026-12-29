@@ -47299,6 +47299,105 @@ func TestDocument_Decode_TextOfBlockScalarEndingInBlanks(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlockScalarOpeningWithTab(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml misreads or refuses a block scalar without an indentation
+	// indicator whose first content line starts with a tab. A type that reads
+	// text gets the value of such a scalar in double quotes. Go-yaml and
+	// niceyaml read the text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"literal scalar with a tab on every line": {
+			input: "v: |\n  \tfoo\n  \tbar\n",
+			want:  "\"\\tfoo\\n\\tbar\\n\"\n",
+		},
+		"literal scalar with a tab on the first line": {
+			input: "v: |\n  \tfoo\n  bar\n",
+			want:  "\"\\tfoo\\nbar\\n\"\n",
+		},
+		"folded scalar": {
+			input: "v: >\n  \tfoo\n  bar\n",
+			want:  "\"\\tfoo\\nbar\\n\"\n",
+		},
+		"first line of blanks": {
+			input: "v: |\n  \t \n  a\n",
+			want:  "\"\\t \\na\\n\"\n",
+		},
+		"later line right of the first": {
+			input: "v: |\n  \tfoo\n   bar\n",
+			want:  "\"\\tfoo\\n bar\\n\"\n",
+		},
+		"space after the tab": {
+			input: "v: |\n  \t foo\n",
+			want:  "\"\\t foo\\n\"\n",
+		},
+		"only line of blanks": {
+			input: "v: |\n  \t \n",
+			want:  "\"\\t \\n\"\n",
+		},
+		"empty line before the first line": {
+			input: "v: |\n\n  \tfoo\n  bar\n",
+			want:  "\"\\n\\tfoo\\nbar\\n\"\n",
+		},
+		"digit in a comment after the header": {
+			input: "v: | # 2\n  \tfoo\n  bar\n",
+			want:  "\"\\tfoo\\nbar\\n\" # 2\n",
+		},
+		"value before another key": {
+			input: "v:\n  a: |\n    \tfoo\n    bar\n  b: 1\n",
+			want:  "a: \"\\tfoo\\nbar\\n\"\nb: 1\n",
+		},
+		"alias": {
+			input: "a: &x |\n  \tfoo\n  bar\nv:\n  k: *x\n  l: 1\n",
+			want:  "k: \"\\tfoo\\nbar\\n\"\nl: 1\n",
+		},
+		"implicit null key": {
+			input: "a: &x\nv:\n  *x : |\n    \tfoo\n    bar\n  b: 1\n",
+			want:  "&x null: \"\\tfoo\\nbar\\n\"\nb: 1\n",
+		},
+		"indentation indicator": {
+			input: "v: |2\n  \tfoo\n  bar\n",
+			want:  "|2\n  \tfoo\n  bar\n",
+		},
+		"tab on a later line": {
+			input: "v: |\n  all:\n  \tgo build\n",
+			want:  "|\n  all:\n  \tgo build\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfEmptyEntryWithComment(t *testing.T) {
 	t.Parallel()
 

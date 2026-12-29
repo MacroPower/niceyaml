@@ -49,11 +49,13 @@
 // empty or holds only spaces, tabs, and line breaks. It drops the spaces at
 // the end of a block scalar with strip chomping. It also drops the spaces
 // and tabs at the end of a block scalar that ends the input without a line
-// break. So the text writes each block scalar without text, and each one
-// whose value ends in a space or a tab, in double quotes. The text is
-// "k: \"\"" for "k: |+" and "k: \"t \"" for "k: |-\n  t \n". The diffs also
-// add the options and error types of this package. The tests in
-// decode_patch_test.go pin each case.
+// break. It misreads or refuses many block scalars without an indentation
+// indicator whose first content line starts with a tab. So the text writes a
+// block scalar in double quotes when the scalar does not hold text, when its
+// value ends in a space or a tab, or when it starts with such a tab. The text
+// is "k: \"\"" for "k: |+", "k: \"t \"" for "k: |-\n  t \n", and
+// "k: \"\\tt\"" for "k: |-\n  \tt". The diffs also add the options and error
+// types of this package. The tests in decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml
 // that the copy needs outside those files. They also hold [DecodeText],

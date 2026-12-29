@@ -838,16 +838,18 @@ func typeRulesConfig(rules []TypeRule) decodeConfig {
 // does. The exception is a null key right before a plain scalar on several
 // lines or a block scalar, as in "*n : |\n  t". The decode function reads
 // such a key as a null without an anchor. It keeps the anchor before a block
-// scalar without text and before one whose value ends in a space or a tab. A
-// null key without an anchor reaches a function only when the key type of the
-// map is not a pointer. The decode function does not run a [Validator], and
-// it does not admit the keys of [WithAllowedFields]. For a field tagged
-// `yaml:",inline"`, the value is the whole mapping of the struct that holds
-// the field, as [WithUnknownFields] describes. A decode into a pointer to T
-// calls fn again, so the decode function returns an error for such a target.
-// A function that decodes T by its fields decodes into a second type with
-// those fields, such as `type fields T`. A function that needs the YAML text
-// of the value decodes into a [yaml.RawMessage].
+// scalar without text and before one whose value ends in a space or a tab. It
+// also keeps the anchor before a block scalar without an indentation indicator
+// whose first content line starts with a tab. A null key without an anchor
+// reaches a function only when the key type of the map is not a pointer. The
+// decode function does not run a [Validator], and it does not admit the keys
+// of [WithAllowedFields]. For a field tagged `yaml:",inline"`, the value is
+// the whole mapping of the struct that holds the field, as
+// [WithUnknownFields] describes. A decode into a pointer to T calls fn again,
+// so the decode function returns an error for such a target. A function that
+// decodes T by its fields decodes into a second type with those fields, such
+// as `type fields T`. A function that needs the YAML text of the value decodes
+// into a [yaml.RawMessage].
 //
 // The decoder writes the value out as text for the decode function. A
 // decode of a value that holds an alias then fails when the text that the

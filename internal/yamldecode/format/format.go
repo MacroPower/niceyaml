@@ -1340,10 +1340,15 @@ func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 // writtenQuoted reports whether the formatter writes lit, a block scalar,
 // as a double-quoted scalar. That holds when the value of lit is empty, when
 // it holds only spaces, tabs, and line breaks, and when it ends in a space or
-// a tab, as formatLiteral describes.
+// a tab. It also holds when the first content line starts with a tab and the
+// header does not have an indentation indicator. The doc comment of
+// formatLiteral gives the reasons.
 func writtenQuoted(lit *ast.LiteralNode) bool {
 	value := lit.Value.Value
-	return strings.Trim(value, " \t\n") == "" || strings.TrimRight(value, " \t") != value
+	return strings.Trim(value, " \t\n") == "" ||
+		strings.TrimRight(value, " \t") != value ||
+		!strings.ContainsAny(lit.Start.Value, "123456789") &&
+			strings.HasPrefix(strings.TrimLeft(value, "\n"), "\t")
 }
 
 // contentLines returns the count of the lines of the content of lit, up to
@@ -2464,13 +2469,18 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // refuses "k: |\n\n# c" and "- |\n\n- a". Go-yaml also drops the spaces at the
 // end of a value under strip chomping, and the spaces and tabs at the end of
 // a value that ends the input. It reads "|-\n  t \n" and "|\n  t\t" as "t".
+// When the first content line starts with a tab, go-yaml takes the indent of
+// the content from the character after the blanks of that line. So it refuses
+// "|\n  \tt\n  u", and it drops the space from "|\n  \t u". It reads such a
+// scalar right when the header has an indentation indicator.
+//
 // So the formatter writes each scalar that writtenQuoted reports as a
 // double-quoted scalar on the line of its header, as in "\"\"" for "|2+",
-// "\"\\n\"" for "|+\n\n", and "\"t \"" for "|-\n  t \n". The value alone
-// decides, so the form of a scalar does not depend on its header or on the
-// text after it. The quotes hold the content, so the text leaves out the
-// content lines. The token of the content also holds the indent of the next
-// entry, and the text keeps that indent.
+// "\"\\n\"" for "|+\n\n", "\"t \"" for "|-\n  t \n", and "\"\\tt\"" for
+// "|-\n  \tt". Only the value and the indicator decide, so the form of a
+// scalar does not depend on the text after it. The quotes hold the content, so
+// the text leaves out the content lines. The token of the content also holds
+// the indent of the next entry, and the text keeps that indent.
 //
 // An entry, a colon, or a comment can follow the text of an alias on a line
 // of its own. A block scalar that ends a reference document can lack the

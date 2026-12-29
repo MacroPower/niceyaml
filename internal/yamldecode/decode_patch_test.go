@@ -24958,8 +24958,10 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// the line break of the document to the name of the alias. A value that
 	// is itself the alias keeps the header and the end of the scalar, because
 	// no entry or comment follows it in the text. A scalar whose lines all
-	// end keeps its header too. A scalar without text takes double quotes, and
-	// so does a scalar whose value ends in a space or a tab.
+	// end keeps its header too. A scalar without text takes double quotes. So
+	// does a scalar whose value ends in a space or a tab, and so does one
+	// without an indentation indicator whose first content line starts with a
+	// tab.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25129,6 +25131,11 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 			ref:  "a: &x |2\n  t\n    ",
 			src:  "v:\n  - - *x\n  - 3\n",
 			want: "- - \"t\\n  \"\n- 3",
+		},
+		"tab at the start of the first line": {
+			ref:  "a: &x |\n  \tt\n  u",
+			src:  "v:\n  - *x\n  - 3\n",
+			want: "- \"\\tt\\nu\"\n- 3",
 		},
 		"explicit key without a colon": {
 			ref:  "a:\n  ? &x |\n    t",
