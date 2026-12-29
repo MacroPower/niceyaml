@@ -2136,6 +2136,71 @@ func TestSchema_ValidateValue_Typed(t *testing.T) {
 	})
 }
 
+func TestSchema_ValidateValue_InlineAlias(t *testing.T) {
+	t.Parallel()
+
+	type image struct {
+		Image string `yaml:"image"`
+	}
+
+	type template struct {
+		Spec *image `yaml:"spec,anchor=spec"`
+	}
+
+	type service struct {
+		Base *image `yaml:",inline,alias"`
+	}
+
+	type config struct {
+		Templates []template `yaml:"templates"`
+		Services  []service  `yaml:"services"`
+	}
+
+	v := compileSchema(t, `{
+		"properties": {
+			"services": {"items": {"properties": {"image": {"pattern": "^ok"}}}}
+		}
+	}`)
+
+	// The service holds the first template. The anchor of the second template
+	// takes the name of the first anchor.
+	tcs := map[string]struct {
+		first  string
+		second string
+		want   string
+	}{
+		"service that breaks the pattern": {
+			first:  "bad:1",
+			second: "ok:1",
+			want:   `$.services[0].image: string does not match pattern "^ok"`,
+		},
+		"service that matches the pattern": {
+			first:  "ok:1",
+			second: "bad:1",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			first, second := &image{Image: tc.first}, &image{Image: tc.second}
+
+			err := v.ValidateValue(t.Context(), config{
+				Templates: []template{{Spec: first}, {Spec: second}},
+				Services:  []service{{Base: first}},
+			})
+			if tc.want == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
+
 func TestSchema_ValidateValue_Place(t *testing.T) {
 	t.Parallel()
 

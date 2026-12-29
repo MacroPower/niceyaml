@@ -55,13 +55,19 @@ type Encoder struct {
 
 	// The pointer that encodes as an alias of each anchor name. The map does
 	// not hold a name whose alias reads another value than the last pointer
-	// that anchorRefToName gives the name, except in two cases.
-	// [inlineAnchor.keepsAlias] keeps some names. When an anchor lies in the
-	// value of another anchor of the same name, the map can hold the pointer
-	// of the inner anchor, although anchorRefToName gives the name to the
-	// pointer of the outer anchor last. The map holds the zero anchorRef for
-	// a name that the mapping of a struct might take.
+	// that anchorRefToName gives the name, except in three cases.
+	// [inlineAnchor.keepsAlias] keeps some names. When the mapping of an
+	// unnamed inline anchor holds every entry of a pointer to a struct and
+	// entries of other fields, the map holds the pointer with the mixed mark.
+	// Only an inline alias field encodes such a pointer as an alias. An anchor
+	// can also lie in the value of another anchor of the same name. The map can
+	// then hold the pointer of the inner anchor, although anchorRefToName gives
+	// the name to the pointer of the outer anchor last. The map holds the zero
+	// anchorRef for a name that the mapping of a struct might take.
 	anchorNameToRef map[string]anchorRef
+	// The innermost struct around the value whose mapping might take the name
+	// of an unnamed inline anchor from another pointer, or nil.
+	pending *pendingInlineAnchor
 	// Reports whether the encoder ignores the anchor options of the fields.
 	noAnchors bool
 	// The keys to leave out of the mapping that the encoder writes next, or
@@ -88,6 +94,9 @@ type replacedKeys struct {
 	outer *replacedKeys
 	// Reports whether the encoder left out an entry.
 	found bool
+	// The keys that an earlier inline field wrote and that the field, or an
+	// inline field inside it, holds with the same value.
+	shared []ast.MapKeyNode
 	// Reports whether the encoder wrote the pointer of the field in full.
 	isCopy bool
 	// The keys of the mapping that inline fields inside the field copied.
@@ -123,8 +132,9 @@ const (
 	// and an alias in the key sets it. Or it has a marshaler, whose YAML can
 	// hold the key.
 	mergePossible
-	// The field is an inline alias field that writes the merge key, or an
-	// inline pointer whose text in full takes the key or reads another value.
+	// The field is an inline alias field that leads to an anchored pointer. Or
+	// it is an inline pointer whose text in full takes the key or loses the
+	// value of an inline alias field.
 	mergeNeeded
 )
 
@@ -183,6 +193,14 @@ func (r *replacedKeys) record(key ast.MapKeyNode, value reflect.Value, node ast.
 	}
 }
 
+// share records that the field of r, and each inline field around it, holds
+// the entry that an earlier inline field wrote under key.
+func (r *replacedKeys) share(key ast.MapKeyNode) {
+	for ; r != nil; r = r.outer {
+		r.shared = append(r.shared, key)
+	}
+}
+
 // isInCopy reports whether the encoder writes the pointer of the field of r,
 // or of an inline field around it, in full.
 func (r *replacedKeys) isInCopy() bool {
@@ -230,6 +248,7 @@ func (e *Encoder) repeatsEntry(ctx context.Context, replaced *replacedKeys, key 
 			return false, errTwoEntries(key)
 		}
 	}
+	replaced.share(first.key)
 	return true, nil
 }
 
@@ -257,6 +276,19 @@ func (r *replacedKeys) replace(key ast.MapKeyNode) bool {
 	return false
 }
 
+// leavesOut reports whether the encoder can leave out the entry of key, because
+// r holds the key or an earlier inline field wrote it.
+func (r *replacedKeys) leavesOut(key ast.MapKeyNode) bool {
+	id := newEntryKey(key)
+	for o := r; o != nil && id.isScalar; o = o.outer {
+		if o.fieldMap.isIncludedRenderName(id.text) {
+			return true
+		}
+	}
+	_, exists := r.earlier(key)
+	return exists
+}
+
 // takeReplaced returns the keys to leave out of the mapping that e starts,
 // and it clears them for the values inside the mapping. The caller checks each
 // entry of the mapping with repeatsEntry.
@@ -277,6 +309,9 @@ func (e *Encoder) takeReplaced() *replacedKeys {
 type anchorRef struct {
 	typ reflect.Type
 	ptr unsafe.Pointer
+	// Reports whether the mapping of the anchor also holds entries of other
+	// fields. Only the values of anchorNameToRef set it.
+	mixed bool
 }
 
 // newAnchorRef returns the anchorRef of v, a pointer, a slice, or a map. A
@@ -288,6 +323,16 @@ func newAnchorRef(v reflect.Value) anchorRef {
 		typ = reflect.PointerTo(typ.Elem())
 	}
 	return anchorRef{typ: typ, ptr: v.UnsafePointer()}
+}
+
+// equalValue reports whether the pointers a and b are the same, or have one
+// type and lead to deeply equal values. An alias of either one then reads the
+// value of both.
+func (a anchorRef) equalValue(b anchorRef) bool {
+	return a == b || a.typ != nil && a.typ == b.typ && reflect.DeepEqual(
+		reflect.NewAt(a.typ.Elem(), a.ptr).Interface(),
+		reflect.NewAt(b.typ.Elem(), b.ptr).Interface(),
+	)
 }
 
 // NewEncoder returns a new encoder that writes to w.
@@ -814,6 +859,38 @@ func (e *Encoder) aliasReadsBack(ref anchorRef) bool {
 	return exists && e.anchorNameToRef[anchorName] == ref
 }
 
+// mergeReadsBack reports whether an inline alias field that holds the pointer
+// ref encodes as a merge of an alias. The last anchor of the name must hold the
+// pointer, or one of the same type to a deeply equal value. The entries of
+// other fields in the mapping of an unnamed inline anchor do not count, because
+// a decode reads the field only from a merge.
+//
+// A struct around the field might still put an unnamed anchor of that name on
+// its mapping. When spareInlineAnchors reports that no such struct needs the
+// anchor, mergeReadsBack clears the anchor of its inline fields. The alias then
+// reads the anchor ahead of the struct.
+func (e *Encoder) mergeReadsBack(ref anchorRef) bool {
+	last, exists := e.anchorNameToRef[e.anchorRefToName[ref]]
+	var spare []*StructField
+	if exists && last == (anchorRef{}) && e.pending != nil {
+		var ok bool
+		if spare, ok = e.spareInlineAnchors(); !ok {
+			return false
+		}
+		last = e.pending.ref
+	}
+	last.mixed = false
+	if !last.equalValue(ref) {
+		return false
+	}
+	for _, sf := range spare {
+		// an earlier field can still make the encoder forget the pointer, and
+		// the field of sf then writes a copy.
+		sf.IsAutoAnchor = false
+	}
+	return true
+}
+
 // encodeAlias returns an alias of the last anchor that held ref.
 func (e *Encoder) encodeAlias(ref anchorRef, column int) ast.Node {
 	aliasName := e.anchorRefToName[ref]
@@ -828,6 +905,15 @@ func (e *Encoder) encodeAlias(ref anchorRef, column int) ast.Node {
 // pointer before a marshaler, a value of another kind, or a pointer that leads
 // back to itself.
 func (e *Encoder) anchoredPointer(v reflect.Value) (anchorRef, bool) {
+	return e.firstPointer(v, func(ref anchorRef) bool {
+		_, exists := e.getAnchor(ref)
+		return exists
+	})
+}
+
+// firstPointer returns the first pointer in v for which matches reports true. It
+// searches the pointers that anchoredPointer does.
+func (e *Encoder) firstPointer(v reflect.Value, matches func(ref anchorRef) bool) (anchorRef, bool) {
 	var open openValues
 	for !e.isInvalidValue(v) && !e.canEncodeByMarshaler(v) {
 		if _, ok := open.enter(v); !ok {
@@ -835,8 +921,7 @@ func (e *Encoder) anchoredPointer(v reflect.Value) (anchorRef, bool) {
 		}
 		switch v.Kind() {
 		case reflect.Ptr:
-			ref := newAnchorRef(v)
-			if _, exists := e.getAnchor(ref); exists {
+			if ref := newAnchorRef(v); matches(ref) {
 				return ref, true
 			}
 		case reflect.Interface:
@@ -1376,8 +1461,19 @@ type inlineAnchor struct {
 	value reflect.Value
 	// The number of entries that the field wrote.
 	written int
+	// The keys of the field in the mapping. An earlier field can write a key
+	// with the same value, and the key then belongs to both fields.
+	keys map[ast.MapKeyNode]struct{}
+	// Reports whether the field wrote a merge key.
+	merges bool
 	// Reports whether the key of another field replaced an entry.
 	replaced bool
+}
+
+// newInlineAnchor returns the anchor of the name for the inline field that holds
+// value.
+func newInlineAnchor(name string, value reflect.Value) *inlineAnchor {
+	return &inlineAnchor{name: name, value: value, keys: make(map[ast.MapKeyNode]struct{})}
 }
 
 // holdsOnlyField reports whether node, the mapping that holds the anchor,
@@ -1390,11 +1486,9 @@ func (a *inlineAnchor) holdsOnlyField(node *ast.MappingNode) bool {
 // keepsAlias reports whether a later use of the pointer of the field encodes
 // as an alias although node, the mapping that holds the anchor, holds
 // entries of other fields. It does so when the type of the field can hold an
-// inline alias field and node holds a merge key at any depth. A pointer in
-// full leaves out its anchors, so its merge key might read a later anchor of
-// the same name. An alias reads the merge key in node, and a struct ignores
-// the entries that it does not have a field for. A map reads each such entry
-// as its own, so its pointer does not keep the alias.
+// inline alias field and node holds a merge key at any depth. The text of the
+// pointer in full loses the value of such a field when a later anchor took the
+// name of the alias. An alias of the pointer reads the merge key in node.
 //
 // The check does not tell which field wrote the merge key, and it runs before
 // the encoder knows whether a later anchor takes the name. So the alias can
@@ -1403,13 +1497,49 @@ func (a *inlineAnchor) holdsOnlyField(node *ast.MappingNode) bool {
 // key. It also reads the key of a sibling field in place of the same key of
 // the merge.
 func (a *inlineAnchor) keepsAlias(node *ast.MappingNode) bool {
+	return a.readsBackInStruct() &&
+		holdsInlineAlias(a.value.Type(), make(map[reflect.Type]struct{})) &&
+		len(ast.Filter(ast.MergeKeyType, node)) > 0
+}
+
+// replacesMerged reports whether another field can replace an entry that the
+// field merges. It does so when the field needs the merge key of node, the
+// mapping that holds the anchor, and another field wrote a key of entries, the
+// entries of the field. A decode reads that key in place of the merged one. A
+// key does not count when the field holds the same entry.
+//
+// An inline alias field that holds a value merges keys that entries does not
+// name, so each key of another field counts then. Such an inline alias field can
+// also share the merge key that an earlier field wrote.
+func (a *inlineAnchor) replacesMerged(node *ast.MappingNode, entries *inlineEntries) bool {
+	merges := a.merges
+	for _, entry := range node.Values {
+		merges = merges || len(entries.set) > 0 && entry.Key.IsMergeKey()
+	}
+	if !merges {
+		return false
+	}
+	for _, entry := range node.Values {
+		if _, isOwn := a.keys[entry.Key]; isOwn || entry.Key.IsMergeKey() {
+			continue
+		}
+		key := newEntryKey(entry.Key)
+		if _, exists := entries.names[key.text]; entries.hasOthers || len(entries.set) > 0 || key.isScalar && exists {
+			return true
+		}
+	}
+	return false
+}
+
+// readsBackInStruct reports whether the field leads to a struct and no key of
+// another field replaced an entry of it. A struct ignores the entries that it
+// does not have a field for, but a map reads each entry as its own.
+func (a *inlineAnchor) readsBackInStruct() bool {
 	t := a.value.Type()
 	for t.Kind() == reflect.Ptr {
 		t = t.Elem()
 	}
-	return !a.replaced && t.Kind() == reflect.Struct &&
-		holdsInlineAlias(t, make(map[reflect.Type]struct{})) &&
-		len(ast.Filter(ast.MergeKeyType, node)) > 0
+	return !a.replaced && t.Kind() == reflect.Struct
 }
 
 // holdsInlineAlias reports whether a value of type t can hold a struct with
@@ -1441,12 +1571,17 @@ func holdsInlineAlias(t reflect.Type, seen map[reflect.Type]struct{}) bool {
 // an anchor that an inline field of value puts on the mapping of the struct.
 // A decode reads an alias of that name inside the mapping as null, and it
 // does not read the earlier anchor after the mapping. So the encoder writes a
-// later use of such a pointer in full. An inline alias field still writes a
-// pointer whose anchor has the name of an unnamed anchor as an alias.
+// later use of such a pointer in full. After the mapping, an inline alias field
+// still merges an alias of an unnamed anchor that holds an equal value.
 //
 // It also clears the unnamed anchor of an inline field whose pointer an
 // anchor holds already, because such a field writes an alias or a copy.
-func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFieldMap) {
+//
+// It returns the pending anchor of value when the mapping might take the name
+// of an unnamed anchor from another pointer, and nil otherwise. The replaced
+// keys are those that the struct leaves out.
+func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFieldMap, replaced *replacedKeys) *pendingInlineAnchor {
+	var pending *pendingInlineAnchor
 	structType := value.Type()
 	for i := 0; i < value.NumField(); i++ {
 		field := structType.Field(i)
@@ -1472,10 +1607,141 @@ func (e *Encoder) forgetInlineAnchorNames(value reflect.Value, fieldMap StructFi
 			sf.IsAutoAnchor = false
 			continue
 		}
-		if _, exists := e.anchorNameToRef[autoInlineAnchorName]; exists {
-			// encodeStruct gives the name its pointer back when an earlier
-			// field anchors the pointer of this field.
+		if ref, exists := e.anchorNameToRef[autoInlineAnchorName]; exists && pending == nil {
+			pending = &pendingInlineAnchor{value: value, fieldMap: fieldMap, replaced: replaced, ref: ref}
+			if ref == (anchorRef{}) && e.pending != nil {
+				// a struct around value might take the name too.
+				pending.ref, pending.outer = e.pending.ref, e.pending
+			}
+			// encodeStruct gives the name its pointer back when the mapping
+			// does not get the anchor.
 			e.anchorNameToRef[autoInlineAnchorName] = anchorRef{}
+		}
+	}
+	return pending
+}
+
+// pendingInlineAnchor is a struct that the encoder writes and whose unnamed
+// inline anchor might take the name from another pointer. The encoder does not
+// know this before it reaches the inline field, because a value ahead of the
+// field can anchor the pointer of the field.
+type pendingInlineAnchor struct {
+	value    reflect.Value
+	fieldMap StructFieldMap
+	// The keys that the struct leaves out.
+	replaced *replacedKeys
+	// The pointer that had the name ahead of the mapping.
+	ref anchorRef
+	// Reports whether an inline field put the anchor on the mapping.
+	written bool
+	// The pending struct around value that took the name from ref first, or nil
+	// when ref got its anchor inside every such struct.
+	outer *pendingInlineAnchor
+	// The unnamed inline anchor fields whose pointer an earlier field of value
+	// anchors, or nil before the first call of anchorsEarlier.
+	earlier map[*StructField]struct{}
+}
+
+// spareInlineAnchors returns the unnamed inline anchor fields of the pending
+// structs that took the name from the pointer ref of e.pending. It reports
+// false when one of the mappings needs the anchor. That is so when the mapping
+// holds the anchor already, or when no other anchor holds the pointer of a
+// field and no earlier field of the struct anchors it.
+func (e *Encoder) spareInlineAnchors() ([]*StructField, bool) {
+	var spare []*StructField
+	for p := e.pending; p != nil; p = p.outer {
+		if p.written {
+			return nil, false
+		}
+		for i := 0; i < p.value.NumField(); i++ {
+			field := p.value.Type().Field(i)
+			if isIgnoredStructField(field) {
+				continue
+			}
+			sf, v := p.fieldMap[field.Name], p.value.Field(i)
+			if !sf.IsInline || !sf.IsAutoAnchor || e.isOmittedField(sf, v) {
+				continue
+			}
+			if _, anchored := e.anchoredPointer(v); !anchored && !e.anchorsEarlier(p, sf) {
+				return nil, false
+			}
+			spare = append(spare, sf)
+		}
+	}
+	return spare, true
+}
+
+// anchorsEarlier reports whether an earlier field of p anchors the pointer of
+// the inline field sf, at any depth.
+func (e *Encoder) anchorsEarlier(p *pendingInlineAnchor, sf *StructField) bool {
+	if p.earlier == nil {
+		p.earlier = make(map[*StructField]struct{})
+		refs := make(map[anchorRef]struct{})
+		var seen openValues
+		for i := 0; i < p.value.NumField(); i++ {
+			field := p.value.Type().Field(i)
+			if isIgnoredStructField(field) {
+				continue
+			}
+			sf, v := p.fieldMap[field.Name], p.value.Field(i)
+			if e.isOmittedField(sf, v) || !sf.IsInline && p.replaced.leavesOut(e.encodeString(sf.RenderName, e.column)) {
+				continue
+			}
+			if sf.IsInline {
+				if _, exists := e.firstPointer(v, func(ref anchorRef) bool {
+					_, exists := refs[ref]
+					return exists
+				}); exists {
+					p.earlier[sf] = struct{}{}
+				}
+			}
+			e.addFieldAnchors(refs, sf, v, &seen)
+		}
+	}
+	_, exists := p.earlier[sf]
+	return exists
+}
+
+// addFieldAnchors adds to refs each pointer that the field sf with the value v
+// anchors, or that a field inside v does. The seen values are those that the
+// search has reached, and it does not search them again.
+func (e *Encoder) addFieldAnchors(refs map[anchorRef]struct{}, sf *StructField, v reflect.Value, seen *openValues) {
+	if v.Kind() == reflect.Ptr && (sf.AnchorName != "" || sf.IsAutoAnchor) {
+		refs[newAnchorRef(v)] = struct{}{}
+	}
+	e.addAnchors(refs, v, seen)
+}
+
+// addAnchors adds to refs each pointer that a field inside v anchors, as
+// addFieldAnchors does.
+func (e *Encoder) addAnchors(refs map[anchorRef]struct{}, v reflect.Value, seen *openValues) {
+	if e.isInvalidValue(v) || e.canEncodeByMarshaler(v) {
+		return
+	}
+	if _, ok := seen.enter(v); !ok {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Interface:
+		e.addAnchors(refs, v.Elem(), seen)
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			e.addAnchors(refs, v.Index(i), seen)
+		}
+	case reflect.Map:
+		for iter := v.MapRange(); iter.Next(); {
+			e.addAnchors(refs, iter.Key(), seen)
+			e.addAnchors(refs, iter.Value(), seen)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Type().Field(i)
+			if isIgnoredStructField(field) {
+				continue
+			}
+			if sf := structField(field); !e.isOmittedField(sf, v.Field(i)) {
+				e.addFieldAnchors(refs, sf, v.Field(i), seen)
+			}
 		}
 	}
 }
@@ -1554,10 +1820,11 @@ func (e *Encoder) leavesMergeKey(r *replacedKeys, v reflect.Value) bool {
 	if e.sharesMergeKey(r, v, entries) {
 		return false
 	}
-	// a pointer whose text in full reads another value keeps its alias, also
-	// when another field needs the merge key or the merge sets a zero field.
-	// When the merge changes a field that holds a value, v does not leave the
-	// merge key to the other field, because the alias takes the key too.
+	// a pointer whose text in full loses the value of an inline alias field
+	// keeps its alias, also when another field needs the merge key or the merge
+	// sets a zero field. When the merge changes a field that holds a value, v
+	// does not leave the merge key to the other field, because the alias takes
+	// the key too.
 	isInline := need == mergePossible && !changesField
 	return !e.copyNeedsAlias(reflect.Indirect(v), isInline, &openValues{})
 }
@@ -1899,8 +2166,8 @@ func (e *Encoder) addInlineEntries(entries *inlineEntries, v reflect.Value, open
 // inline fields do. An omitted inline struct counts when it has a zero inline
 // alias field, because a merge sets that field. An inline pointer needs the key
 // when an alias reads it back and its text in full does not leave the key to
-// another field or reads another value. The open values are the pointers around
-// v. The fields of a pointer among them do not count again.
+// another field or loses the value of an inline alias field. The open values are
+// the pointers around v. The fields of a pointer among them do not count again.
 func (e *Encoder) needsMergeKey(sf *StructField, v reflect.Value, open *openValues) mergeNeed {
 	isOmitted := e.isOmittedField(sf, v)
 	switch {
@@ -1996,13 +2263,13 @@ func (e *Encoder) mergedPointer(v reflect.Value, open *openValues) (anchorRef, b
 }
 
 // copyNeedsAlias reports whether v, written in full, holds an inline alias
-// field that makes an alias of v the better text. The field writes its
-// pointer as a merge of an alias in any case. That merge reads another value
-// after a later anchor of the same name. When isInline reports that v writes
-// its entries into the mapping of a struct, the merge also takes the merge
-// key of that mapping, so the text in full does not leave the key to another
-// field. The open values are the pointers, the maps, and the slices around v,
-// which it does not search again.
+// field that makes an alias of v the better text. After a later anchor took the
+// name of the pointer in that field, the field can write the pointer in full. A
+// decode reads the field only from a merge, so that text loses its value. When
+// isInline reports that v writes its entries into the mapping of a struct, a
+// merge in the field takes the merge key of that mapping. The text in full then
+// does not leave the key to another field. The open values are the pointers, the
+// maps, and the slices around v, which it does not search again.
 func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool, open *openValues) bool {
 	if e.isInvalidValue(v) || e.canEncodeByMarshaler(v) {
 		return false
@@ -2121,7 +2388,12 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 	}
 	replaced := e.takeReplaced()
 	autoInlineRef := e.anchorNameToRef[autoInlineAnchorName]
-	e.forgetInlineAnchorNames(value, fieldMap)
+	pending := e.forgetInlineAnchorNames(value, fieldMap, replaced)
+	if pending != nil {
+		outer := e.pending
+		e.pending = pending
+		defer func() { e.pending = outer }()
+	}
 	merge := &mergeKey{}
 	var written writtenEntries
 	if replaced != nil {
@@ -2197,7 +2469,7 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 			delete(e.anchorNameToRef, sf.RenderName)
 		}
 		var encoded ast.Node
-		if anchored && sf.IsInline && sf.IsAutoAlias {
+		if anchored && sf.IsInline && sf.IsAutoAlias && (merge.ref.equalValue(ref) || e.mergeReadsBack(ref)) {
 			// a decode reads the field only from a merge of an alias.
 			encoded = ve.encodeAlias(ref, column)
 		} else {
@@ -2224,9 +2496,9 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				}
 			}
 			if sf.IsInline {
-				if anchored && merge.ref == ref {
+				if anchored && (merge.ref == ref || fieldReplaced.inAliasField() && merge.ref.equalValue(ref)) {
 					// a decode reads the field from the merge key of the
-					// mapping, which holds the same alias.
+					// mapping, whose alias reads the same value.
 					continue
 				}
 				// if both used alias and inline, output `<<: *alias`
@@ -2251,11 +2523,14 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 			var fieldAnchor *inlineAnchor
 			switch {
 			case sf.AnchorName != "":
-				fieldAnchor = &inlineAnchor{name: sf.AnchorName, value: fieldValue}
+				fieldAnchor = newInlineAnchor(sf.AnchorName, fieldValue)
 				namedAnchor = fieldAnchor
 			case sf.IsAutoAnchor:
-				fieldAnchor = &inlineAnchor{name: autoInlineAnchorName, value: fieldValue}
+				fieldAnchor = newInlineAnchor(autoInlineAnchorName, fieldValue)
 				autoAnchor = fieldAnchor
+				if pending != nil {
+					pending.written = true
+				}
 			}
 			if namedAnchor != nil && (autoAnchor != nil || prevAnchor != nil && prevAnchor.name != namedAnchor.name) {
 				return nil, fmt.Errorf("inline fields put the anchor %q and another anchor on one mapping", namedAnchor.name)
@@ -2291,6 +2566,7 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 						fieldReplaced.record(mapKey, reflect.Value{}, mapValue)
 					} else if sameNode(first.key, mapKey) && sameNode(first.node, mapValue) {
 						// the mapping holds the same entry.
+						fieldReplaced.share(first.key)
 						continue
 					} else {
 						return nil, errTwoEntries(mapKey)
@@ -2302,10 +2578,15 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				}
 				if fieldAnchor != nil {
 					fieldAnchor.written++
+					fieldAnchor.keys[mapKey] = struct{}{}
+					fieldAnchor.merges = fieldAnchor.merges || mapKey.IsMergeKey()
 				}
 			}
 			if fieldAnchor != nil {
 				fieldAnchor.replaced = fieldReplaced.found
+				for _, key := range fieldReplaced.shared {
+					fieldAnchor.keys[key] = struct{}{}
+				}
 			}
 			continue
 		case sf.IsAutoAnchor:
@@ -2345,10 +2626,22 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				anchorName = snode.Value
 			}
 		}
+		if ref, exists := e.anchorNameToRef[autoInlineAnchorName]; exists && ref == (anchorRef{}) && anchorName != autoInlineAnchorName {
+			// the callback gave the anchor another name.
+			e.anchorNameToRef[autoInlineAnchorName] = autoInlineRef
+		}
 		if e.takeAnchorName(anchorName, node, autoAnchor.value) &&
 			!autoAnchor.holdsOnlyField(node) && !autoAnchor.keepsAlias(node) {
-			// an alias might read another value than the field.
+			// only an inline alias field can still merge the anchor.
+			ref, exists := e.anchorNameToRef[anchorName]
 			delete(e.anchorNameToRef, anchorName)
+			if exists && autoAnchor.replacesMerged(node, e.inlineEntries(autoAnchor.value, &openValues{})) {
+				autoAnchor.replaced = true
+			}
+			if exists && autoAnchor.readsBackInStruct() {
+				ref.mixed = true
+				e.anchorNameToRef[anchorName] = ref
+			}
 		}
 		return anchorNode, nil
 	}

@@ -49,20 +49,34 @@
 // a merge. So it leaves out each key that another field of the struct has,
 // also when the encoder omits that field.
 //
-// A field tagged `yaml:",inline,alias"` still writes such a pointer as an
-// alias, because a decode reads the field only from a merge key. That merge
-// key might read a later anchor of the name in a pointer in full. So the
+// A field tagged `yaml:",inline,alias"` writes a pointer in full too when
+// the last anchor of the name holds another value. A decode then does not
+// set the field, because it reads the field only from a merge key. The
+// encoder keeps the alias when that anchor holds a deeply equal value of the
+// same type. It also keeps the alias when the anchor is the unnamed inline
+// anchor of the pointer to a struct beside other entries, and no field
+// replaced an entry of the pointer.
+//
+// When the pointer wrote a merge key, or shares that of an earlier field, the
+// encoder does not compare the merged entries. It writes the pointer in full
+// beside each key that a field of the struct has, and beside any key when the
+// struct holds an inline map or marshaler. It also does so beside any key when
+// an inline interface field holds a struct whose inline alias field holds a
+// value. A key of another inline field does not count when the pointer holds
+// the same entry itself and not only through the merge.
+//
+// A pointer in full can thus lose the value of an inline alias field. So the
 // encoder still writes an alias of an unnamed inline anchor beside other
 // entries when two conditions hold. The type of the struct that the field
 // points to, or a type nested in it, has an inline alias field, and the
 // mapping of the anchor holds every entry of the field and a merge key. The
-// encoder writes the pointer in full when that mapping also holds an anchor of
-// the same name, because the alias then reads the inner anchor. The encoder
-// does not check which field wrote the merge key, or whether a later anchor
-// takes the name. The alias can therefore read another value where the pointer
-// in full reads back equal. A decode then sets an inline alias field that was
-// nil, or it reads the key of a sibling field in place of the same key of the
-// merge.
+// encoder writes the pointer in full when that mapping also holds an anchor
+// of the same name, because the alias then reads the inner anchor. The
+// encoder does not check which field wrote the merge key, or whether a later
+// anchor takes the name. The alias can therefore read another value where
+// the pointer in full reads back equal. A decode then sets an inline alias
+// field that was nil, or it reads the key of a sibling field in place of the
+// same key of the merge.
 //
 // The diffs make the encoder write at most one merge key into the mapping of
 // a struct with inline fields, because a decode refuses a second one. The
@@ -70,9 +84,10 @@
 // and the encoder writes the pointer of a later inline field in full. Two
 // pointers in full can hold the same key, and the mapping then keeps the
 // first entry of the key. The encode fails when these rules still put a
-// second merge key into the mapping, such as for two inline alias fields with
-// different pointers. Two inline alias fields with one pointer share the
-// merge key.
+// second merge key into the mapping, such as for two inline alias fields
+// that merge aliases of different values. Two inline alias fields share the
+// merge key when they hold one pointer, or pointers of one type to deeply
+// equal values.
 //
 // An inline field without the alias option can hold the same pointer as an
 // inline alias field. The struct of that pointer can have an inline alias field
@@ -84,11 +99,11 @@
 // the merge reads back equal.
 //
 // A pointer in full can hold an inline alias field of its own. That field
-// takes the merge key itself, or it reads a later anchor of the same name.
-// So an earlier inline field leaves the merge key to such a pointer. When the
-// text in full reads another value, the pointer encodes as an alias in any
-// case. The encode then fails when another field needs the merge key for
-// another pointer.
+// takes the merge key itself, or a later anchor took its name and the text
+// loses the field. So an earlier inline field leaves the merge key to such a
+// pointer. When the text in full loses the field, the pointer encodes as an
+// alias in any case. The encode then fails when another field needs the
+// merge key for another pointer.
 //
 // A field tagged `yaml:",inline"` leaves the merge key to an inline field
 // tagged `yaml:",inline,alias"` and to an inline field with a marshaler. The
@@ -106,11 +121,11 @@
 // inline alias field that is zero, such as a nil pointer. A merge of an alias
 // sets that field, because the field reads the merge key of the mapping that
 // holds the merge. So the encoder writes the pointer in full, also when the
-// anchor holds only the entries of the pointer. It still writes the alias when
-// the text in full reads another value, or when another inline alias field of
-// the struct holds a value. The text in full loses such a value without an
-// anchor. A value with an anchor puts a merge into that text, and the merge
-// sets the zero field too.
+// anchor holds only the entries of the pointer. It still writes the alias
+// when the text in full loses the value of an inline alias field, or when
+// another inline alias field of the struct holds a value. The text in full
+// loses such a value without an anchor. A value with an anchor puts a merge
+// into that text, and the merge sets the zero field too.
 //
 // A merge of an alias of such a pointer can also change an inline alias field
 // that holds a value. The field then reads the mapping of the pointer, and not
@@ -126,8 +141,8 @@
 // merge of one, such as a struct with one inline pointer. The encoder still
 // writes the alias of the outer pointer when the field writes any other entry,
 // because the text in full loses that entry. It also does so when a struct
-// without an anchor in the field has an inline alias field that holds a value,
-// or when the alias of the field reads another value.
+// without an anchor in the field has an inline alias field that holds a
+// value, or when a later anchor took the name of the alias of the field.
 //
 // An inline alias field beside the outer pointer can hold a value without an
 // anchor. A decode can read that value only from the merge of the outer

@@ -48,6 +48,21 @@ type inlineAliasRing struct {
 	A    int              `yaml:"a"`
 }
 
+// unnamedAnchor puts an unnamed anchor on its mapping.
+type unnamedAnchor struct {
+	V *omitRing `yaml:",inline,anchor"`
+}
+
+// ringBeforeAnchor holds an alias of an earlier anchor and a pointer ahead of a
+// field that can put an unnamed anchor on the mapping.
+type ringBeforeAnchor struct {
+	D struct {
+		V *omitRing `yaml:",inline,alias"`
+	} `yaml:"d"`
+	C *ring[any] `yaml:"c"`
+	U *omitRing  `yaml:",inline,anchor"`
+}
+
 // omitRing is a struct with a pointer that the encoder does not write.
 type omitRing struct {
 	Next *omitRing `yaml:"-"`
@@ -300,6 +315,21 @@ func TestEncoderSelfReference(t *testing.T) {
 				}{A: p, B: p, C: r}
 			},
 			err: "value contains itself through a *" + pkg + "inlineAliasRing",
+		},
+		// The encoder looks in the field C for an anchor of the pointer of U
+		// before it encodes C.
+		"field between an inline alias field and an unnamed inline anchor": {
+			input: func() any {
+				r := &ring[any]{}
+				r.Next = r
+
+				p := &omitRing{}
+				b := ringBeforeAnchor{C: r, U: &omitRing{}}
+				b.D.V = p
+
+				return anchoredDoc[unnamedAnchor, ringBeforeAnchor]{A: unnamedAnchor{V: p}, B: b}
+			},
+			err: "value contains itself through a *" + pkg + "ring[interface {}]",
 		},
 		"pointer to itself": {
 			input: func() any {
