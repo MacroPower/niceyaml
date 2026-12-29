@@ -1074,6 +1074,17 @@ func newDocEncoder(c config) *docEncoder {
 //     merge. So the pointer still encodes as a merge of the alias when the
 //     other field can read a key of the outer struct. The inner field then
 //     reads the entries of the outer struct.
+//   - An AST node in v holds an alias of an anchor outside the node, as a
+//     field of type [ast.Node] can after a decode. The alias reads the last
+//     anchor of its name before it in the output. Without such an anchor, it
+//     reads the one that a document of [WithReferences] defines. The anchor
+//     that it reads can hold another value than the anchor in the decoded
+//     document. For example, a decode of "a: {k: &p 80}\nb: &p 90\nc: {k:
+//     *p}" can fill an int field b and ast.Node fields a and c. Encode
+//     writes b without its anchor, so the alias in c reads 80 in place of
+//     90. To keep the value, encode the Node that
+//     [go.jacobcolvin.com/niceyaml.Node.At] returns for c in place of the
+//     AST node.
 //
 // Encode writes the entries of a struct field tagged
 // `yaml:",inline,anchor=x"` beside the other fields of the struct, and it
