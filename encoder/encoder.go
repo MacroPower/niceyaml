@@ -968,11 +968,18 @@ func newDocEncoder(c config) *docEncoder {
 // field of the struct has, also when Encode omits that field.
 //
 // Two fields of a struct tagged `yaml:",inline"` can hold the same key. When
-// both hold the same value, Encode writes the entry once, and a decode reads
-// it into both fields. When the values differ, Encode returns an error that
-// names the key. Encode compares two values of different types by the YAML that
-// it writes for them, so the int 1 and the float 1.0 differ. Two such values
-// also differ when that YAML holds an anchor or an alias.
+// both write the key with the same value, Encode writes the entry once, and a
+// decode reads it into both fields. When they write different values, Encode
+// returns an error that names the key. Encode compares two values of different
+// types by the YAML that it writes for them, so the int 1 and the float 1.0
+// differ. Two such values also differ when that YAML holds an anchor or an
+// alias.
+//
+// When only one of the two fields writes the key, itself or through a merge of
+// an alias, Encode does not return an error. A decode then reads the entry into
+// the other field too, and it fails when the entry does not fit the type of
+// that field. Examples of a field that does not write the key are one that
+// omits its zero value, a nil pointer, and a map without the key.
 //
 // Encode does not compare the entries of a pointer that an anchor holds,
 // whether it writes the pointer as a merge of an alias or in full. An entry of
