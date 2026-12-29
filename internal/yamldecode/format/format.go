@@ -1,6 +1,7 @@
 package format
 
 import (
+	"cmp"
 	"fmt"
 	"iter"
 	"slices"
@@ -7748,7 +7749,8 @@ func collectionNode(n ast.Node) bool {
 // reads a comment between a local tag and its scalar as it reads an
 // anchor there. So it reads "!t # c\n  1" as the integer 1, and
 // "# c\n  !t 1" as the string "1". The lines keep their comments, so
-// the text keeps its line count.
+// the text keeps its line count. The tag moves in the same way to the
+// header of a block scalar that headerBelow returns.
 func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
 	i := strings.Index(tag, value)
@@ -7807,12 +7809,13 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 // anchor, which takes the place of the tag. An implicit key sits on one
 // line, and a parse without comments writes none, so neither lifts a tag.
 // The formatter also lifts each tag that directiveScalar reports, before a
-// flow scalar of any kind and without a comment.
+// flow scalar of any kind and without a comment. In the same way, it lifts
+// each tag that headerBelow reports, before the header of a block scalar.
 func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 	if f.implicitKey > 0 {
 		return false
 	}
-	if f.directiveScalar(n) != nil {
+	if f.directiveScalar(n) != nil || f.headerBelow(n) != nil {
 		return true
 	}
 	if !f.existsComment {
@@ -7881,13 +7884,33 @@ func (f *Formatter) localScalar(n *ast.TagNode) *token.Token {
 	return nil
 }
 
-// lift makes scalarOrigin write n, a tag that liftsTag reports, before
-// the scalar of n.
+// lift makes liftedOrigin write n, a tag that liftsTag reports, before
+// the scalar of n, or before the header of a block scalar.
 func (f *Formatter) lift(n *ast.TagNode) {
-	f.lifted, f.liftedTag = f.localScalar(n), f.tagValue(n.Start)
-	if tk := f.directiveScalar(n); tk != nil {
-		f.lifted = tk
+	f.lifted = cmp.Or(f.directiveScalar(n), f.headerBelow(n), f.localScalar(n))
+	f.liftedTag = f.tagValue(n.Start)
+}
+
+// headerBelow returns the header token of the block scalar under n, a
+// secondary scalar tag such as "!!str", or under an anchor right under n,
+// when the header starts on a line below the tag. It returns nil otherwise.
+// niceyaml: go-yaml refuses a line break between such a tag and the header,
+// as in "!!str\n  |\n  x". It takes the line break after any other tag. So
+// the formatter writes the tag right before the header, as in
+// "\n  !!str |\n  x", as liftsTag reports.
+func (f *Formatter) headerBelow(n *ast.TagNode) *token.Token {
+	if !secondaryScalarTag(f.tagValue(n.Start)) {
+		return nil
 	}
+	value := n.Value
+	if a, ok := value.(*ast.AnchorNode); ok {
+		value = a.Value
+	}
+	lit, ok := value.(*ast.LiteralNode)
+	if !ok || lit.Start.Position.Line <= n.Start.Position.Line {
+		return nil
+	}
+	return lit.Start
 }
 
 // directiveScalar returns the token of the flow scalar under n, a tag, or
@@ -9111,8 +9134,8 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 	}
 	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !propsAboveNode(n, value) {
 		if i := strings.LastIndex(tagText, tagName); i >= 0 && tagName == f.tagValue(tag.Start) && f.liftsTag(tag) {
-			// The tag goes right before its plain scalar, as joinTagNode
-			// writes it.
+			// The tag goes right before its plain scalar, or before the
+			// header of its block scalar, as joinTagNode writes it.
 			f.lift(tag)
 			tagText = f.dropProp(tagText, i, tag.Start)
 		}

@@ -45072,7 +45072,7 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 		},
 		"header on a line of its own below a tag": {
 			input: "a: &a\n  !!str\n  |1\n   x\nm:\n- k: *a\n",
-			want:  "k:\n !!str\n |1\n   x\n",
+			want:  "k:\n \n !!str |1\n   x\n",
 		},
 		"header on a line of its own in an entry": {
 			input: "a: &a\n  |1\n   x\nm:\n- *a\n",
@@ -45163,7 +45163,7 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"header below the tag": {
 			input: "v: !!str # |2\n  # c\n  |2\n   x\n",
-			want:  "!<tag:yaml.org,2002:str> # |2\n  # c\n|2\n   x\n",
+			want:  "# |2\n  # c\n  !<tag:yaml.org,2002:str>\n|2\n   x\n",
 		},
 		"anchor before the tag": {
 			input: "v: &a !!str |2\n   x\n",
@@ -45276,6 +45276,110 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		"null tag without content": {
 			input: "v: !!null |2\n",
 			want:  "!!null |2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfBlockScalarBelowCoreTag(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml refuses a line break between a core scalar tag, such as
+	// "!!str", and the header of a block scalar. A type that reads text
+	// gets the tag on the line of the header. Go-yaml and niceyaml read the
+	// text as the document reads the value. Both readers take the line
+	// break after any other tag, so such a tag keeps its line.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"str tag": {
+			input: "v: !!str\n  |\n  x\n",
+			want:  "!!str |\n  x\n",
+		},
+		"folded scalar": {
+			input: "v: !!str\n  >\n  x\n  y\n",
+			want:  "!!str >\n  x\n  y\n",
+		},
+		"comment after the tag": {
+			input: "v: !!str # c\n  |\n  x\n",
+			want:  "# c\n  !!str |\n  x\n",
+		},
+		"comment line below the tag": {
+			input: "v: !!str\n  # c\n  |\n  x\n",
+			want:  "# c\n  !!str |\n  x\n",
+		},
+		"int tag": {
+			input: "v: !!int\n  |-\n  12\n",
+			want:  "!!int |-\n  12\n",
+		},
+		"int tag above an indentation indicator": {
+			input: "v: !!int # c\n  |2-\n  12\n",
+			want:  "# c\n  !!int |-\n  12\n",
+		},
+		"mapping entry with an indentation indicator": {
+			input: "v:\n  a: !!str\n    |2\n     x\n  b: 1\n",
+			want:  "a:\n  !!str |2\n   x\nb: 1\n",
+		},
+		"verbatim str tag": {
+			input: "v: !<tag:yaml.org,2002:str>\n  |\n  x\n",
+			want:  "!!str |\n  x\n",
+		},
+		"anchor after the tag": {
+			input: "v: !!str &a\n  |\n  x\n",
+			want:  "&a\n  !!str |\n  x\n",
+		},
+		"anchor before the tag": {
+			input: "v:\n  a: &z !!str\n    |\n    x\n  b: 1\n",
+			want:  "a: &z\n  !!str |\n  x\nb: 1\n",
+		},
+		"sequence entry": {
+			input: "v:\n  - !!binary\n    |\n    aGk=\n  - 1\n",
+			want:  "-\n  !!binary |\n  aGk=\n- 1\n",
+		},
+		"alias in an entry": {
+			input: "a: &a !!str\n  |\n  x\nv:\n  k: *a\n",
+			want:  "k:\n  !!str |\n  x\n",
+		},
+		"custom secondary handle": {
+			input: "%TAG !! tag:x,2000:\n---\nv:\n  a: !!int\n    |\n    x\n  b: 1\n",
+			want:  "%TAG !! tag:x,2000:\n---\na:\n  |\n  x\nb: 1\n",
+		},
+		"local tag": {
+			input: "v: !t\n  |\n  x\n",
+			want:  "!t\n  |\n  x\n",
+		},
+		"merge tag": {
+			input: "v: !!merge\n  |\n  x\n",
+			want:  "!!merge\n  |\n  x\n",
 		},
 	}
 
@@ -45802,7 +45906,7 @@ func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
 		},
 		"comment after the tag": {
 			input: "a: &a !!str # c\n    |+\n  x\n   \nm:\n  - *a\n",
-			want:  []string{"!!str # c\n    |+\n  x\n   \n"},
+			want:  []string{"# c\n    !!str |+\n  x\n   \n"},
 		},
 		"explicit key": {
 			input: "? &a |+\n  x\n   \n: v\nm:\n  - *a\n",
