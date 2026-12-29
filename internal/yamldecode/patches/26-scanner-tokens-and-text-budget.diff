@@ -538,7 +538,8 @@
  
 --- a/format/format.go
 +++ b/format/format.go
-@@ -12,5 +12,6 @@
+@@ -7,6 +7,7 @@
+ 	"sort"
  	"strconv"
  	"strings"
 +	"unicode/utf8"
@@ -667,9 +668,9 @@
  	commentIndent int
  	// moved holds the tokens of the comments that the formatter wrote
  	// ahead of the entry of a flow collection that holds them. The
-@@ -526,6 +602,9 @@
+@@ -538,6 +614,9 @@
  	// quoted is the token of the plain scalar that origin writes
- 	// double-quoted, as quotedScalar reports it.
+ 	// double-quoted, as quotedScalar or colonScalar reports it.
  	quoted *token.Token
 +	// flowEnds holds the token that flowEnd returns for each token that a
 +	// walk of flowEnd passed.
@@ -1205,7 +1206,7 @@
  	if !n.IsFlowStyle {
  		defer f.enterBlock(n)()
  	}
-@@ -5336,19 +5615,26 @@
+@@ -5727,23 +6004,30 @@
  	} else {
  		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
  	}
@@ -1227,6 +1228,10 @@
 -			f.entryText = ret
 +			f.entryText = b.String()
  			leave := f.enterEntry(i < len(values)-1)
+ 			f.laterPair = nil
+ 			if i > 0 {
+ 				f.laterPair = value
+ 			}
 -			ret += f.formatMappingValue(value)
 +			b.WriteString(f.formatMappingValue(value))
  			leave()
@@ -1527,8 +1532,8 @@
  			var formatted string
  			nullNode, null := scalar.(*ast.NullNode)
  			_, literal := scalar.(*ast.LiteralNode)
-@@ -8806,9 +9141,6 @@
- 			}
+@@ -9184,9 +9517,6 @@
+ 			formatted = f.anchorAliasedNull(formatted, n, node)
  			f.aliases--
  			delete(f.expanding, anchorName)
 -			if f.budget != nil {

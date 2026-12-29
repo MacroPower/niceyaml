@@ -28,22 +28,27 @@
 // unmarshaler reads as the value of its node, with the comments of the
 // document. When the text of an alias writes an anchored null without a tag,
 // it names the anchor before the null, as in "&x null". A decode of the text
-// then calls the unmarshaler there too. The text of an implicit null key
-// right before a block scalar, as in "*x : |", leaves out the name, because
-// go-yaml refuses an anchor there. Go-yaml also refuses a line break
-// between a core scalar tag, such as "!!str", and the header of a block
-// scalar. So the text writes the tag on the line of the header. The text
-// leaves out the comment lines below the header of a block scalar without
-// content when that scalar is the whole node of the text or of an alias in
-// it. A
-// block scalar can end a reference document without a final line break. The
-// text of an alias in a collection then ends the last line of that scalar,
-// and the header takes strip chomping when the value does not hold the added
-// line break. The text ends a block scalar in the same way when the scalar
-// ends an explicit key without a colon, because a colon takes the line after
-// the key. A line of blanks that is the only line under a header with "+"
-// is an empty line of the scalar, although no line break ends it. The text
-// ends that line when it takes every blank off the line as indent. The diffs
+// then calls the unmarshaler there too. The text leaves out the name for an
+// implicit null key right before a block scalar or a plain scalar on several
+// lines, as in "*x : |". Go-yaml refuses an anchor there. Go-yaml reads a
+// plain key right after the tag of its mapping, such as "!t", as a string of
+// its source text. So before such a value, the text writes a number, a
+// boolean, or a null there under a "?", as in "!t\n? 010\n: |". A plain key
+// that starts with a document marker, "...", or a byte order mark takes
+// double quotes before such a value when no tag or anchor stands before it,
+// as in "\"--- a\": |". Go-yaml also refuses a line break between a core
+// scalar tag, such as "!!str", and the header of a block scalar. So the text
+// writes the tag on the line of the header. The text leaves out the comment
+// lines below the header of a block scalar without content when that scalar
+// is the whole node of the text or of an alias in it. A block scalar can
+// end a reference document without a final line break. The text of an alias
+// in a collection then ends the last line of that scalar, and the header
+// takes strip chomping when the value does not hold the added line break.
+// The text ends a block scalar in the same way when the scalar ends an
+// explicit key without a colon, because a colon takes the line after the
+// key. A line of blanks that is the only line under a header with "+" is an
+// empty line of the scalar, although no line break ends it. The text ends
+// that line when it takes every blank off the line as indent. The diffs
 // also add the options and error types of this package. The tests in
 // decode_patch_test.go pin each case.
 //

@@ -144,7 +144,7 @@
 +	// and tags, and nil for any other node. formatLiteral reads it.
 +	loneLiteral *ast.LiteralNode
  	// keyPair is the pair of a block mapping that formatMappingValue
- 	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
+ 	// writes, for anchoredKeyBeforeContinuedValue to find the value of a key.
  	// It is nil otherwise.
 @@ -484,6 +493,10 @@
  	// them.

@@ -58,6 +58,14 @@
  	"slices"
  	"sort"
  	"strconv"
+@@ -10,6 +13,7 @@
+ 	"github.com/goccy/go-yaml/token"
+ 
+ 	"go.jacobcolvin.com/niceyaml/internal/blankline"
++	"go.jacobcolvin.com/niceyaml/internal/bom"
+ 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
+ 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
+ )
 @@ -32,11 +39,20 @@
  // of one parse hands in the same Origins each time.
  //
@@ -136,7 +144,7 @@
  	// flowIndent is the indent of each line that flowProps starts in the
  	// flow text of an anchor. flowLead shifts that text by the indent of
  	// the line of its alias. Each such line then starts at the column of
-@@ -426,17 +466,36 @@
+@@ -426,17 +461,40 @@
  	// formatMapping sets it. formatMappingValue reads it and sets it to
  	// "", so a pair outside such a loop reads "".
  	entryText string
@@ -144,9 +152,13 @@
 +	// is a block scalar, and nil otherwise. placeLastLine reads it.
 +	lastLiteral ast.Node
 +	// keyPair is the pair of a block mapping that formatMappingValue
-+	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
++	// writes, for anchoredKeyBeforeContinuedValue to find the value of a key.
 +	// It is nil otherwise.
 +	keyPair *ast.MappingValueNode
++	// laterPair is the pair that formatMapping writes last when that pair
++	// is not the first of its block mapping, and nil otherwise.
++	// firstKeyUnderTag reads it.
++	laterPair *ast.MappingValueNode
  	// keyStart is the `?` of the explicit key of an entry of a block
  	// mapping that the formatter writes, and keyLine is the text that the
  	// formatter wrote before that `?` on its line, as markKey records
@@ -1067,45 +1079,61 @@
  	keyComment := f.formatCommentGroup(n.Key.GetComment())
  	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
  		strings.HasPrefix(keyComment, "#") {
-@@ -1428,7 +2159,115 @@
+@@ -1449,7 +2184,150 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
 -	return head + f.pairText(n, key+colonText(n), value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 +	colon := f.colonText(n)
-+	if text, ok := f.propsKeyBeforeBlockScalar(n, key); ok {
++	if text, ok := f.propsKeyBeforeContinuedValue(n, key); ok {
 +		// niceyaml: go-yaml refuses an implicit key with props and
-+		// content before a block scalar, as propsKeyBeforeBlockScalar
++		// content before a continued value, as propsKeyBeforeContinuedValue
 +		// describes.
 +		key, colon = text, ":"
 +	}
 +	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
 +}
 +
-+// propsKeyBeforeBlockScalar rewrites key, the text of the implicit key of
-+// n, a pair of a block mapping whose value is a block scalar, when that
-+// text starts with props and holds content after them, as in
-+// "!!str a: |", "&x !!str a: |", or "!t a: |". niceyaml: go-yaml refuses
-+// such a key with "value is not allowed in this context", also when an
-+// alias of a block scalar writes the value. It reads the props on a key
-+// without content, as in "!!str : |", and it reads a key without props.
++// propsKeyBeforeContinuedValue rewrites key, the text of the implicit key
++// of n, a pair of a block mapping whose value continuedValue reports, when
++// that text starts with props and holds content after them, as in
++// "!!str a: |", "&x !!str a: |", or "!t a: x\n  y". niceyaml: go-yaml
++// counts the indent of the value from the column of the scalar of the key,
++// which stands right of the props. So it refuses such a key with
++// "value is not allowed in this context", also when an alias writes the
++// value. It reads the props on a key without content before a block scalar,
++// as in "!!str : |", and it reads a key without props. It misreads a key
++// without props that firstKeyUnderTag reports, so propsKeyBeforeContinuedValue
++// rewrites that key too, as in "!t\n  ? 010\n  : |".
 +//
 +// A plain key goes under a `?`, and the colon starts the next line at
 +// the column of the key, as in "? !!str a\n: |\n  x" and
 +// "- ? !!str a\n  : |\n    x". A "!!" tag outside the secondary scalar
 +// tags takes its verbatim form there, as explicitKeyTag describes. So
 +// "!!foo a: |" gives "? !<tag:yaml.org,2002:foo> a\n: |". Go-yaml reads
-+// that text as the decoder reads the key, with its tag and its anchor.
++// that text as the decoder reads the key, with its tag and its anchor. A
++// plain key that ends in a colon, as in "!t a:: |", takes double quotes,
++// because the text "? !t a:" opens a mapping under the `?`. The plain keys
++// "-" and "?" take double quotes too, because "? !t -" opens a sequence and
++// "? !t ?" opens a mapping.
 +//
-+// Go-yaml also refuses a quoted key under a `?` before a block scalar, as
++// Go-yaml also refuses a quoted key under a `?` before such a value, as
 +// in "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as
 +// in "'a': |", when each of them is a str tag or an anchor that no alias
 +// in the text names. A quoted scalar reads as a string without the tag.
 +// The text writes each alias of the anchor as the node of the anchor
 +// when anchorNodeMap is set. A quoted key under another tag keeps its
 +// text.
-+func (f *Formatter) propsKeyBeforeBlockScalar(n *ast.MappingValueNode, key string) (string, bool) {
-+	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !f.blockScalarValue(n.Value) {
++//
++// A plain key without props can start a line of the text, such as the key
++// of "&a --- a: |", whose anchor the text leaves out. There, a key that
++// starts with "---" or "..." before a blank is a document marker. Go-yaml
++// ends the document at "..." also without a blank after it, as in
++// "...b: |". The tokenizer can drop a byte order mark at the start of a
++// key. So a key without props that starts with a marker, with "...", or
++// with a byte order mark takes double quotes, as in "\"--- a\": |".
++func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key string) (string, bool) {
++	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !f.continuedValue(n.Value) {
 +		return "", false
 +	}
 +	start := strings.LastIndexAny(key, "\r\n") + 1
@@ -1120,8 +1148,15 @@
 +		props = append(props, body[:end])
 +		body = strings.TrimLeft(body[end:], " \t")
 +	}
-+	if len(props) == 0 || body == "" || body[0] == '[' || body[0] == '{' {
++	marker := len(props) == 0 && (bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") ||
++		strings.HasPrefix(body, bom.Mark))
++	if len(props) == 0 && !marker && !f.firstKeyUnderTag(n) || body == "" || body[0] == '[' || body[0] == '{' {
 +		return "", false
++	}
++	if marker || strings.HasSuffix(body, ":") || body == "-" || body == "?" {
++		quotedBody := strconv.Quote(body)
++		key = key[:strings.LastIndex(key, body)] + quotedBody
++		body = quotedBody
 +	}
 +	if body[0] != '\'' && body[0] != '"' {
 +		tk := getFirstToken(n.Key)
@@ -1150,7 +1185,7 @@
 +}
 +
 +// explicitKeyTag returns the verbatim form of prop, a prop of a plain key
-+// that propsKeyBeforeBlockScalar puts under a `?`, when prop is a "!!" tag
++// that propsKeyBeforeContinuedValue puts under a `?`, when prop is a "!!" tag
 +// outside the secondary scalar tags, as in "!<tag:yaml.org,2002:foo>" for
 +// "!!foo". niceyaml: go-yaml refuses such a tag before a plain key under a
 +// `?` with "mapping value is not allowed in this context", and it reads
@@ -1169,17 +1204,29 @@
 +	return yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:]), true
 +}
 +
-+// blockScalarValue reports whether value, past its anchors and tags, is a
-+// block scalar, or an alias that leads to one, also through other aliases.
-+// The formatter writes the block scalar in place of the alias.
-+func (f *Formatter) blockScalarValue(value ast.Node) bool {
-+	if _, ok := blockScalarOf(value); ok {
-+		return true
++// continuedValue reports whether value, past its anchors and tags, is a
++// block scalar or a plain scalar on several lines, such as "|\n  x" or
++// "x\n  y". It also reports an alias that leads to such a scalar, also
++// through other aliases, because the formatter writes the scalar in place
++// of the alias.
++//
++// niceyaml: go-yaml counts the indent of the value of a block mapping from
++// the column of the scalar of its key, and not from the column where the
++// key starts. Props before that scalar and a `?` before a quoted scalar
++// move the scalar to the right. The lines of the value can then stand at
++// or left of that column, and go-yaml refuses them. So the formatter
++// rewrites such a key before a value that continuedValue reports. Go-yaml
++// does not count the indent of the lines of a quoted scalar or of a flow
++// collection, so continuedValue does not report them.
++func (f *Formatter) continuedValue(value ast.Node) bool {
++	if f.anchorNodeMap != nil {
++		value = f.nodeUnderAliases(value)
 +	}
-+	if f.anchorNodeMap == nil {
-+		return false
++	value = nodeUnderProps(value)
++	if s, ok := value.(*ast.StringNode); ok && s.Token != nil && s.Token.Type == token.StringType {
++		return strings.ContainsAny(strings.Trim(s.Token.Origin, " \t\r\n"), "\r\n")
 +	}
-+	_, ok := blockScalarOf(f.nodeUnderAliases(value))
++	_, ok := blockScalarOf(value)
 +	return ok
  }
  
@@ -1527,7 +1574,18 @@
  // formatKeyNode writes key without the comment of key.
  func (f *Formatter) formatKeyNode(key ast.Node) string {
  	switch k := key.(type) {
-@@ -3557,19 +4403,93 @@
+@@ -3179,6 +4055,10 @@
+ 		} else {
+ 			f.entryText = ret
+ 			leave := f.enterEntry(i < len(values)-1)
++			f.laterPair = nil
++			if i > 0 {
++				f.laterPair = value
++			}
+ 			ret += f.formatMappingValue(value)
+ 			leave()
+ 		}
+@@ -3586,19 +4458,92 @@
  // formatTag writes n with the comment lines above it, as headComment
  // writes them.
  func (f *Formatter) formatTag(n *ast.TagNode) string {
@@ -1602,14 +1660,13 @@
 +	}
  	if anchor, ok := n.Value.(*ast.AnchorNode); ok && customStringTag(n) {
  		if null, ok := anchor.Value.(*ast.NullNode); ok && outsideParse(null) {
-+			if f.anchoredKeyBeforeBlockScalar(anchor) {
-+				// niceyaml: on an implicit key before a block scalar,
-+				// the formatter writes `""` without the anchor and the
-+				// tag, as anchoredKeyBeforeBlockScalar describes. Go-yaml
++			if f.anchoredKeyBeforeContinuedValue(anchor) {
++				// niceyaml: on an implicit key before a continued value,
++				// the formatter writes `""` without the anchor and the tag,
++				// as anchoredKeyBeforeContinuedValue describes. Go-yaml
 +				// refuses the anchor there, and it refuses a tagged key
-+				// too, as in "!!int \"\" : |". It reads `"" : |` with
-+				// the key "", as the decoder reads the key of the
-+				// document.
++				// too, as in "!!int \"\" : |". It reads `"" : |` with the
++				// key "", as the decoder reads the key of the document.
 +				return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + `""`
 +			}
  			// niceyaml: the decoder reads the null under such a tag as
@@ -2876,7 +2933,7 @@
  	value := n.Value
  	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
  		name := "&" + a.Name.GetToken().Value
-@@ -4026,25 +5902,354 @@
+@@ -4026,25 +5932,404 @@
  	return prev != nil && prev.Type == token.MappingKeyType
  }
  
@@ -2985,31 +3042,29 @@
 +	return strings.Trim(f.propOrigin(n.Start), " \t\r\n") + blanks
 +}
 +
-+// anchoredKeyBeforeBlockScalar reports whether n, an anchor of a scalar
-+// without a tag, is an implicit key of a block mapping whose value is a
-+// block scalar. Such keys include "&x a: |", "&x \"\" : >",
-+// "&x 1: # c\n  |", and "&x : |", whose key holds no content. The value
-+// can also be an alias whose anchor is a block scalar, as in "&x a: *s",
-+// because the formatter writes the anchor of the alias in its place.
-+// niceyaml: go-yaml refuses an implicit key with an anchor and a scalar
-+// before a block scalar, also as the only pair of its mapping. It reads
-+// the key without the anchor, as in "a: |". So the formatter writes such
-+// a key without its anchor, and it writes a key without content as
-+// "null". The text writes each alias of the anchor as the node of the
-+// anchor, so no alias in the text names the anchor.
-+// A custom tag can stand before an anchor without content, as in
-+// "!t &x : |". The parser gives that anchor a null, and formatTagBody
-+// writes the anchor without the tag. Go-yaml refuses "&x null : |" too,
-+// so the formatter writes such a key as "null" as well. The decoder reads
-+// the null after a tag that customStringTag reports as "", so
-+// formatTagBody writes such a key as `""` without the anchor and the tag.
-+// anchoredKeyBeforeBlockScalar reports false when the formatter writes an
-+// alias as its name, because that alias needs the anchor. It reports
-+// false for a merge key and for a tagged scalar. Go-yaml refuses a tagged
-+// key with a scalar before a block scalar, as in "!!str a: |", also
-+// without the anchor. propsKeyBeforeBlockScalar writes such a key, and
++// anchoredKeyBeforeContinuedValue reports whether n, an anchor of a scalar
++// without a tag, is an implicit key of a block mapping whose value
++// continuedValue reports. Such keys include "&x a: |", "&x \"\" : >",
++// "&x 1: # c\n  |", "&x a: x\n  y", and "&x : |", whose key holds no
++// content. The value can also be an alias, as in "&x a: *s". niceyaml:
++// go-yaml refuses an implicit key with an anchor and a scalar before such a
++// value, also as the only pair of its mapping. It reads the key without the
++// anchor, as in "a: |". So the formatter writes such a key without its
++// anchor, and it writes a key without content as "null". The text writes
++// each alias of the anchor as the node of the anchor, so no alias in the
++// text names the anchor. A custom tag can stand before an anchor without
++// content, as in "!t &x : |". The parser gives that anchor a null, and
++// formatTagBody writes the anchor without the tag. Go-yaml refuses
++// "&x null : |" too, so the formatter writes such a key as "null" as well.
++// The decoder reads the null after a tag that customStringTag reports as
++// "", so formatTagBody writes such a key as `""` without the anchor and the
++// tag. anchoredKeyBeforeContinuedValue reports false when the formatter
++// writes an alias as its name, because that alias needs the anchor. It
++// reports false for a merge key and for a tagged scalar. Go-yaml refuses a
++// tagged key with a scalar before such a value, as in "!!str a: |", also
++// without the anchor. propsKeyBeforeContinuedValue writes such a key, and
 +// tagKeyBeforeBlockScalar covers a secondary scalar tag without content.
-+func (f *Formatter) anchoredKeyBeforeBlockScalar(n *ast.AnchorNode) bool {
++func (f *Formatter) anchoredKeyBeforeContinuedValue(n *ast.AnchorNode) bool {
 +	if f.flow > 0 || f.anchorNodeMap == nil {
 +		return false
 +	}
@@ -3039,9 +3094,6 @@
 +			return false
 +		}
 +	}
-+	if blockScalarAfter(colon) {
-+		return true
-+	}
 +	if f.keyPair == nil {
 +		return false
 +	}
@@ -3053,12 +3105,67 @@
 +	if key != n {
 +		return false
 +	}
-+	alias, ok := f.keyPair.Value.(*ast.AliasNode)
-+	if !ok {
++	return f.continuedValue(f.keyPair.Value)
++}
++
++// firstKeyUnderTag reports whether the key of n, a pair of a block mapping,
++// is the first key below a tag other than "!!map", "!!set", and "!!merge",
++// and reads as another value than a string, as in "!t\n  010: |". The text
++// that tagShorthand returns decides, so "!<tag:yaml.org,2002:map>" counts as
++// "!!map". Comments and the anchor of the mapping can stand between that tag
++// and the key. A tag on the line of the key does not count, because it tags
++// the key or is a second tag of the mapping, as in "!t\n  !!map 010: |",
++// which tagAboveKey leaves out. A later key does not count either, because
++// the tag before it can be the value of the pair before it, as in
++// "a: !!str\n010: |". The key can be an alias, and the tags before the
++// anchor of that alias do not count.
++//
++// niceyaml: go-yaml reads a scalar right after such a tag as a string of its
++// source text. So it reads the key of "!t\n  010: |" as "010" and the key of
++// "!t\n  ~: |" as "~", where the decoder reads 8 and null. It reads the value
++// of the key after "!!map", "!!set", or "!!merge", and after a `?`, as in
++// "!t\n  ? 010\n  : |". When the %TAG lines of the text declare the "!!"
++// handle, the text leaves out the tag of the mapping, as directiveDropsTag
++// describes. So firstKeyUnderTag reports false there.
++func (f *Formatter) firstKeyUnderTag(n *ast.MappingValueNode) bool {
++	if f.secondaryHandle || n == f.laterPair {
 +		return false
 +	}
-+	_, ok = blockScalarOf(f.anchorNodeMap[f.aliasKey(alias)])
-+	return ok
++	var key ast.Node = n.Key
++	if f.anchorNodeMap != nil {
++		key = f.nodeUnderAliases(key)
++	}
++	switch nodeUnderProps(key).(type) {
++	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode, *ast.NullNode:
++	default:
++		return false
++	}
++	tk := getFirstToken(n.Key)
++	if tk == nil {
++		return false
++	}
++	line := tk.Position.Line
++	prev := tk.Prev
++	for prev != nil {
++		switch {
++		case prev.Type == token.CommentType:
++			prev = prev.Prev
++		case prev.Prev != nil && prev.Prev.Type == token.AnchorType:
++			prev = prev.Prev.Prev
++		case prev.Type == token.TagType && prev.Position.Line == line:
++			prev = prev.Prev
++		default:
++			if prev.Type != token.TagType {
++				return false
++			}
++			switch f.tagShorthand(prev) {
++			case "!!map", "!!set", "!!merge":
++				return false
++			}
++			return true
++		}
++	}
++	return false
 +}
 +
 +// blockScalarAfter reports whether the value after colon is a block
@@ -3259,7 +3366,7 @@
  	case *ast.StringNode:
  		tk, text = nn.Token, `""`
  	default:
-@@ -4411,7 +6672,19 @@
+@@ -4440,7 +6642,19 @@
  
  // formatAnchorBody writes n without the comment lines above it.
  func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
@@ -3268,18 +3375,18 @@
 +		defer f.quoteUnder(tag)()
 +	}
  	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
-+		if f.anchoredKeyBeforeBlockScalar(n) {
++		if f.anchoredKeyBeforeContinuedValue(n) {
 +			// niceyaml: an anchored implicit key without content before a
-+			// block scalar, as in "&x : |", holds a null. The formatter
++			// continued value, as in "&x : |", holds a null. The formatter
 +			// writes that null without the anchor, as
-+			// anchoredKeyBeforeBlockScalar describes. The blanks before
++			// anchoredKeyBeforeContinuedValue describes. The blanks before
 +			// the anchor start the key.
 +			return leadingBlanks(f.origin(n.Start)) + "null"
 +		}
  		// The parser gives the null of an anchor alone the text " null".
  		// That text follows the comment of the anchor, so it starts the
  		// next line and joins the next entry. The formatter writes
-@@ -4420,6 +6693,31 @@
+@@ -4449,6 +6663,31 @@
  		// block collection too.
  		return f.anchorWithValue(n, null, "null")
  	}
@@ -3301,10 +3408,10 @@
 +			return leadingBlanks(f.origin(n.Start)) + strings.TrimLeft(text, " \t")
 +		}
 +	}
-+	if f.anchoredKeyBeforeBlockScalar(n) {
-+		// niceyaml: on an implicit key before a block scalar, the
++	if f.anchoredKeyBeforeContinuedValue(n) {
++		// niceyaml: on an implicit key before a continued value, the
 +		// formatter writes the scalar of the key without the anchor, as
-+		// anchoredKeyBeforeBlockScalar describes. The blanks before the
++		// anchoredKeyBeforeContinuedValue describes. The blanks before the
 +		// anchor start the key.
 +		return leadingBlanks(f.origin(n.Start)) + strings.TrimLeft(f.formatNode(n.Value), " \t")
 +	}
@@ -3609,7 +3716,7 @@
  			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
  				// The line comment of the alias holds the line break that
  				// ends the line of the alias. It takes the place of the
-@@ -4869,6 +7215,143 @@
+@@ -4869,6 +7276,144 @@
  	return f.origin(n.Start) + f.formatNode(n.Value)
  }
  
@@ -3626,13 +3733,14 @@
 +// When node is another alias, text already holds the name of the last
 +// anchor on the way. A scalar such as `""`, which text holds for a null
 +// under a string tag, does not take the name, because every type reads it.
-+// Neither does an implicit key before a block scalar, because go-yaml
-+// refuses an anchor there, as anchoredKeyBeforeBlockScalar describes.
++// Neither does an implicit key before a value that continuedValue reports,
++// because go-yaml refuses an anchor there, as
++// anchoredKeyBeforeContinuedValue describes.
 +func (f *Formatter) anchorAliasedNull(text string, n *ast.AliasNode, node ast.Node) string {
 +	if _, ok := nodeUnderProps(node).(*ast.NullNode); !ok {
 +		return text
 +	}
-+	if f.implicitKey > 0 && f.flow <= f.keyFlow && f.keyPair != nil && f.blockScalarValue(f.keyPair.Value) {
++	if f.implicitKey > 0 && f.flow <= f.keyFlow && f.keyPair != nil && f.continuedValue(f.keyPair.Value) {
 +		return text
 +	}
 +	lead := headLead(text)

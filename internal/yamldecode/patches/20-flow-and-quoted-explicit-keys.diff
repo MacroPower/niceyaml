@@ -12,7 +12,7 @@
  	// keyFlow counts the steps of flow that formatKeyText adds for the
  	// anchor of an alias key. That text sits in a block mapping, not in a
  	// flow collection.
-@@ -1838,20 +1843,47 @@
+@@ -2158,20 +2163,47 @@
  		f.move(moved)
  		defer f.unmove(moved)
  	}
@@ -55,9 +55,9 @@
 +		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
-+	if s, ok := f.quotedKeyBeforeBlockScalar(n); ok {
++	if s, ok := f.quotedKeyBeforeContinuedValue(n); ok {
 +		// niceyaml: go-yaml refuses a quoted explicit key right before
-+		// the colon of a block scalar, as quotedKeyBeforeBlockScalar
++		// the colon of a continued value, as quotedKeyBeforeContinuedValue
 +		// describes. So the formatter writes the key as an implicit key,
 +		// unless a comment stays in the text of the key.
 +		indent := strings.Repeat(" ", n.Key.GetToken().Position.Column-1)
@@ -68,41 +68,41 @@
  	value := f.formatAfterColon(keyComment, n.Value)
  	if isImplicitNull(n.Value) {
  		value += f.colonTail(n)
-@@ -1973,6 +2005,165 @@
+@@ -2312,6 +2344,149 @@
  	return ok
  }
  
-+// quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
-+// has an explicit key whose node is a quoted scalar, and a block scalar
-+// for its value, as in "? \"a\"\n: |\n  x". The colon follows the key
-+// with no comment between them. Comments can stand between the `?` and
-+// the key, as in "? # c\n  \"a\"". Anchors and a str tag can stand before
-+// the scalar, as in "? &k !!str \"a\"". The key can also be an alias of
-+// such a scalar, as in "? *m" for "m: &m \"a\"". The value can sit under
-+// anchors and tags. It can also be an alias whose anchor is a block
-+// scalar. The formatter writes the node of the anchor in place of each
-+// such alias. quotedKeyBeforeBlockScalar returns the quoted scalar.
++// quotedKeyBeforeContinuedValue reports whether n, a pair of a block
++// mapping, has an explicit key whose node is a quoted scalar, and a value
++// that continuedValue reports, as in "? \"a\"\n: |\n  x" and
++// "? \"a\"\n: x\n  y". The colon follows the key with no comment between
++// them. Comments can stand between the `?` and the key, as in
++// "? # c\n  \"a\"". Anchors and a str tag can stand before the scalar, as
++// in "? &k !!str \"a\"". The key can also be an alias of such a scalar, as
++// in "? *m" for "m: &m \"a\"". The formatter writes the node of the anchor
++// in place of the alias. quotedKeyBeforeContinuedValue returns the quoted
++// scalar.
 +//
-+// niceyaml: go-yaml counts the indent of a block scalar from the column
-+// of the quoted scalar right before its colon. Under a `?`, that scalar
-+// stands right of the indent of the mapping. So go-yaml reads the content
-+// of the block scalar as a new value, and it refuses that value with
++// niceyaml: go-yaml counts the indent of the value from the column of the
++// quoted scalar right before its colon. Under a `?`, that scalar stands
++// right of the indent of the mapping. So go-yaml reads the later lines of
++// the value as a new value, and it refuses that value with
 +// "value is not allowed in this context". The same holds for
 +// "? 'a'\n: >\n  x" and for "? !!str \"a\"\n: |\n  x". Go-yaml reads
 +// the implicit key of "\"a\": |\n  x" with the value "x\n", as the
 +// decoder reads the pair. A comment between the key and the colon ends
 +// the count, as in "? \"a\" # c\n: |", so go-yaml reads that layout.
 +// Go-yaml refuses an anchor or a tag on an implicit key before a block
-+// scalar, as anchoredKeyBeforeBlockScalar describes and as in
++// scalar, as anchoredKeyBeforeContinuedValue describes and as in
 +// "!!str \"a\": |". So the implicit key leaves out the anchor and the str
 +// tag, which changes nothing in the string of a quoted scalar. The text
 +// writes each alias of the anchor as the node of the anchor, so no alias
-+// in the text names the anchor. quotedKeyBeforeBlockScalar reports false
++// in the text names the anchor. quotedKeyBeforeContinuedValue reports false
 +// for a key under any other tag, because the tag can change the value of
 +// the key. Comments can also stand between the props and the scalar, as
 +// in "? &k # c\n  \"a\"". implicitQuotedKey decides whether the text of
 +// the key keeps such a comment.
-+func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (*ast.StringNode, bool) {
++func (f *Formatter) quotedKeyBeforeContinuedValue(n *ast.MappingValueNode) (*ast.StringNode, bool) {
 +	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) {
 +		return nil, false
 +	}
@@ -156,27 +156,11 @@
 +	if !inKey {
 +		return nil, false
 +	}
-+	value := n.Value
-+	for {
-+		if anchor, ok := value.(*ast.AnchorNode); ok {
-+			value = anchor.Value
-+			continue
-+		}
-+		if tag, ok := value.(*ast.TagNode); ok {
-+			value = tag.Value
-+			continue
-+		}
-+		break
-+	}
-+	if alias, ok := value.(*ast.AliasNode); ok && f.anchorNodeMap != nil {
-+		value = f.anchorNodeMap[f.aliasKey(alias)]
-+	}
-+	_, ok := blockScalarOf(value)
-+	return s, ok
++	return s, f.continuedValue(n.Value)
 +}
 +
 +// implicitQuotedKey returns key, the text of an explicit key that
-+// quotedKeyBeforeBlockScalar reports, as the implicit key s. The blanks
++// quotedKeyBeforeContinuedValue reports, as the implicit key s. The blanks
 +// and the line breaks before the `?` stay. The scalar s takes the place of
 +// the `?` and of the props of the key. So an alias key writes the quoted
 +// scalar of its anchor. Go-yaml refuses an implicit key on more than one

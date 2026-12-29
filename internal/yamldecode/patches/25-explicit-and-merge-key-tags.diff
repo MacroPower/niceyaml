@@ -1,12 +1,12 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -495,11 +495,10 @@
- 	// writes, for anchoredKeyBeforeBlockScalar to find the value of a key.
- 	// It is nil otherwise.
- 	keyPair *ast.MappingValueNode
+@@ -503,11 +503,10 @@
+ 	// is not the first of its block mapping, and nil otherwise.
+ 	// firstKeyUnderTag reads it.
+ 	laterPair *ast.MappingValueNode
 -	// explicitKeyTags makes tagValue write the verbatim form that
 -	// explicitKeyTag returns for a tag, while formatMappingValue writes a
--	// quoted explicit key that quotedKeyBeforeBlockScalar reports with
+-	// quoted explicit key that quotedKeyBeforeContinuedValue reports with
 -	// kept.
 -	explicitKeyTags bool
 +	// verbatimKeyTags makes tagValue write the verbatim form that
@@ -47,7 +47,7 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
--	if _, kept, ok := f.quotedKeyBeforeBlockScalar(n); ok && kept {
+-	if _, kept, ok := f.quotedKeyBeforeContinuedValue(n); ok && kept {
 -		// niceyaml: go-yaml refuses a "!!" tag outside the secondary
 -		// scalar tags under a `?`, as explicitKeyTag describes. So the
 -		// key that keeps its props writes such a tag in its verbatim form.
@@ -75,14 +75,14 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := f.unclaimed(keyComment(n.Key))
  		c := commentText(g)
-@@ -2622,18 +2628,31 @@
+@@ -2669,18 +2675,31 @@
  		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
--	if s, kept, ok := f.quotedKeyBeforeBlockScalar(n); ok {
-+	if s, kept, commented, ok := f.quotedKeyBeforeBlockScalar(n); ok && !commented {
+-	if s, kept, ok := f.quotedKeyBeforeContinuedValue(n); ok {
++	if s, kept, commented, ok := f.quotedKeyBeforeContinuedValue(n); ok && !commented {
  		// niceyaml: go-yaml refuses a quoted explicit key right before
- 		// the colon of a block scalar, as quotedKeyBeforeBlockScalar
+ 		// the colon of a continued value, as quotedKeyBeforeContinuedValue
  		// describes. So the formatter writes the key as an implicit key,
  		// unless a comment stays in the text of the key. A key that keeps
 -		// its props takes an empty comment after it instead.
@@ -95,7 +95,7 @@
  		} else if implicit, ok := implicitQuotedKey(key, s, indent); ok {
  			key = implicit
  		}
-+	} else if !ok && len(above) == 0 && f.quotedTextBeforeBlockScalar(n, key) {
++	} else if !ok && len(above) == 0 && f.quotedTextBeforeContinuedValue(n, key) {
 +		// niceyaml: the formatter writes some keys as a quoted scalar that
 +		// the document does not hold, such as an alias of a tag without
 +		// content. Go-yaml refuses such a key too.
@@ -138,22 +138,34 @@
  	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  }
  
-@@ -2661,10 +2695,11 @@
+@@ -2726,16 +2760,17 @@
+ // without props that firstKeyUnderTag reports, so propsKeyBeforeContinuedValue
+ // rewrites that key too, as in "!t\n  ? 010\n  : |".
  //
- // A plain key goes under a `?`, and the colon starts the next line at
- // the column of the key, as in "? !!str a\n: |\n  x" and
+-// A plain key goes under a `?`, and the colon starts the next line at
+-// the column of the key, as in "? !!str a\n: |\n  x" and
 -// "- ? !!str a\n  : |\n    x". A "!!" tag outside the secondary scalar
 -// tags takes its verbatim form there, as explicitKeyTag describes. So
 -// "!!foo a: |" gives "? !<tag:yaml.org,2002:foo> a\n: |". Go-yaml reads
--// that text as the decoder reads the key, with its tag and its anchor.
-+// "- ? !!str a\n  : |\n    x". The text of the key already holds the
+-// that text as the decoder reads the key, with its tag and its anchor. A
+-// plain key that ends in a colon, as in "!t a:: |", takes double quotes,
+-// because the text "? !t a:" opens a mapping under the `?`. The plain keys
+-// "-" and "?" take double quotes too, because "? !t -" opens a sequence and
+-// "? !t ?" opens a mapping.
++// A plain key goes under a `?`, and the colon starts the next line at the
++// column of the key, as in "? !!str a\n: |\n  x" and
++// "- ? !!str a\n  : x\n    y". The text of the key already holds the
 +// verbatim form that verbatimKeyTag returns for a "!!" tag outside the
 +// secondary scalar tags. So "!!foo a: |" gives
 +// "? !<tag:yaml.org,2002:foo> a\n: |". Go-yaml reads that text as the
-+// decoder reads the key, with its tag and its anchor.
++// decoder reads the key, with its tag and its anchor. A plain key that ends
++// in a colon, as in "!t a:: |", takes double quotes, because the text
++// "? !t a:" opens a mapping under the `?`. The plain keys "-" and "?" take
++// double quotes too, because "? !t -" opens a sequence and "? !t ?" opens a
++// mapping.
  //
- // Go-yaml also refuses a quoted key under a `?` before a block scalar, as
- // in "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as
+ // Go-yaml also refuses a quoted key under a `?` before such a value, as in
+ // "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as in
 @@ -2709,12 +2744,6 @@
  		column = c
  	}
@@ -167,12 +179,12 @@
  	if quoted {
  		text += " #"
  	}
-@@ -2826,26 +2855,55 @@
+@@ -3165,26 +3194,55 @@
  	return first.Position.Column - 1, true
  }
  
 -// explicitKeyTag returns the verbatim form of prop, a prop of a plain key
--// that propsKeyBeforeBlockScalar puts under a `?` or of a quoted explicit
+-// that propsKeyBeforeContinuedValue puts under a `?` or of a quoted explicit
 -// key that keeps its props, when prop is a "!!" tag outside the secondary
 -// scalar tags, as in "!<tag:yaml.org,2002:foo>" for "!!foo". niceyaml:
 -// go-yaml refuses such a tag before a key under a `?` with "mapping value
@@ -230,55 +242,63 @@
 +	return ok && !isImplicitNull(key)
 +}
 +
- // blockScalarValue reports whether value, past its anchors and tags, is a
- // block scalar, or an alias that leads to one, also through other aliases.
- // The formatter writes the block scalar in place of the alias.
-@@ -2866,14 +2924,13 @@
- 
- // quotedKeyBeforeBlockScalar reports whether n, a pair of a block mapping,
- // has an explicit key whose node is a quoted scalar, and a block scalar
--// for its value, as in "? \"a\"\n: |\n  x". The colon follows the key
--// with no comment between them. Comments can stand between the `?` and
--// the key, as in "? # c\n  \"a\"". Anchors and a str tag can stand before
--// the scalar, as in "? &k !!str \"a\"". The key can also be an alias of
--// such a scalar, as in "? *m" for "m: &m \"a\"". The value can sit under
--// anchors and tags. It can also be an alias whose anchor is a block
--// scalar. The formatter writes the node of the anchor in place of each
--// such alias. quotedKeyBeforeBlockScalar returns the quoted scalar.
-+// for its value, as in "? \"a\"\n: |\n  x". Comments can stand between
-+// the `?` and the key, as in "? # c\n  \"a\"". Anchors and a str tag can
-+// stand before the scalar, as in "? &k !!str \"a\"". The key can also be
-+// an alias of such a scalar, as in "? *m" for "m: &m \"a\"". The value
-+// can sit under anchors and tags. It can also be an alias whose anchor is
-+// a block scalar. The formatter writes the node of the anchor in place of
-+// each such alias. quotedKeyBeforeBlockScalar returns the quoted scalar.
+ // continuedValue reports whether value, past its anchors and tags, is a
+ // block scalar or a plain scalar on several lines, such as "|\n  x" or
+ // "x\n  y". It also reports an alias that leads to such a scalar, also
+@@ -3214,13 +3272,12 @@
+ // quotedKeyBeforeContinuedValue reports whether n, a pair of a block
+ // mapping, has an explicit key whose node is a quoted scalar, and a value
+ // that continuedValue reports, as in "? \"a\"\n: |\n  x" and
+-// "? \"a\"\n: x\n  y". The colon follows the key with no comment between
+-// them. Comments can stand between the `?` and the key, as in
+-// "? # c\n  \"a\"". Anchors and a str tag can stand before the scalar, as
+-// in "? &k !!str \"a\"". The key can also be an alias of such a scalar, as
+-// in "? *m" for "m: &m \"a\"". The formatter writes the node of the anchor
+-// in place of the alias. quotedKeyBeforeContinuedValue returns the quoted
+-// scalar.
++// "? \"a\"\n: x\n  y". Comments can stand between the `?` and the key, as
++// in "? # c\n  \"a\"". Anchors and a str tag can stand before the scalar,
++// as in "? &k !!str \"a\"". The key can also be an alias of such a scalar,
++// as in "? *m" for "m: &m \"a\"". The formatter writes the node of the
++// anchor in place of the alias. quotedKeyBeforeContinuedValue returns the
++// quoted scalar.
  //
- // niceyaml: go-yaml counts the indent of a block scalar from the column
- // of the quoted scalar right before its colon. Under a `?`, that scalar
-@@ -2900,17 +2957,19 @@
- // FormatNode and FormatFile write that key. Go-yaml refuses that layout
- // too, but a comment after the key ends the count. So the formatter
- // writes an empty comment there, as in "? !!int '1' #\n: |", and go-yaml
+ // niceyaml: go-yaml counts the indent of the value from the column of the
+ // quoted scalar right before its colon. Under a `?`, that scalar stands
+@@ -3241,23 +3298,25 @@
+ // key keeps such a comment.
+ //
+ // A key under any other tag keeps its `?` and its props, because the tag
+-// can change the value of the key, as in "? !!int '1'\n: |". So does a
+-// key with an anchor that an alias in the text can name, because
+-// anchorNodeMap is nil. The decoder always sets anchorNodeMap, so only
+-// FormatNode and FormatFile write that key. Go-yaml refuses that layout
+-// too, but a comment after the key ends the count. So the formatter
+-// writes an empty comment there, as in "? !!int '1' #\n: |", and go-yaml
 -// reads that text as the decoder reads the pair. A "!!" tag outside the
 -// secondary scalar tags in the props takes the verbatim form that
--// explicitKeyTag returns. quotedKeyBeforeBlockScalar reports such a key
--// with kept.
--//
+-// explicitKeyTag returns. quotedKeyBeforeContinuedValue reports such a key
++// can change the value of the key, as in "? !!int '1'\n: |". So does a key
++// with an anchor that an alias in the text can name, because anchorNodeMap
++// is nil. The decoder always sets anchorNodeMap, so only FormatNode and
++// FormatFile write that key. Go-yaml refuses that layout too, but a comment
++// after the key ends the count. So the formatter writes an empty comment
++// there, as in "? !!int '1' #\n: |", and go-yaml reads that text as the
++// decoder reads the pair. quotedKeyBeforeContinuedValue reports such a key
+ // with kept.
+ //
 -// A comment between the key and the colon makes ok false. Such a key
 -// keeps a "!!" tag outside the secondary scalar tags in its "!!" form, as
 -// in "? !!foo 'a' # c\n: |", and go-yaml refuses that text.
--func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.StringNode, kept, ok bool) {
-+// reads that text as the decoder reads the pair. quotedKeyBeforeBlockScalar
-+// reports such a key with kept.
-+//
-+// quotedKeyBeforeBlockScalar reports a key with a comment between the
+-func (f *Formatter) quotedKeyBeforeContinuedValue(n *ast.MappingValueNode) (s *ast.StringNode, kept, ok bool) {
++// quotedKeyBeforeContinuedValue reports a key with a comment between the
 +// key and the colon too, and it sets commented for such a key. That
 +// comment ends the count, so the key keeps its text and its comment. In
 +// each of these layouts, a "!!" tag outside the secondary scalar tags
 +// takes the verbatim form that verbatimKeyTag returns, as scalarKey
 +// describes. So "? !!foo 'a' # c\n: |" gives
 +// "? !<tag:yaml.org,2002:foo> 'a' # c\n: |".
-+func (f *Formatter) quotedKeyBeforeBlockScalar(n *ast.MappingValueNode) (s *ast.StringNode, kept, commented, ok bool) {
++func (f *Formatter) quotedKeyBeforeContinuedValue(n *ast.MappingValueNode) (s *ast.StringNode, kept, commented, ok bool) {
  	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) {
 -		return nil, false, false
 +		return nil, false, false, false
@@ -309,7 +329,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -2946,15 +3005,13 @@
+@@ -3293,17 +3352,54 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -326,29 +346,23 @@
 -		return nil, false, false
 +		return nil, false, false, false
  	}
- 	value := n.Value
- 	for {
-@@ -2972,7 +3029,46 @@
- 		value = f.anchorNodeMap[f.aliasKey(alias)]
- 	}
- 	_, ok = blockScalarOf(value)
--	return s, kept, ok
-+	return s, kept, commented, ok
+-	return s, kept, f.continuedValue(n.Value)
++	return s, kept, commented, f.continuedValue(n.Value)
 +}
 +
-+// quotedTextBeforeBlockScalar reports whether text, the text of the
++// quotedTextBeforeContinuedValue reports whether text, the text of the
 +// explicit key of n, a pair of a block mapping, holds a quoted scalar and
-+// no comment after it, and whether the value of n is a block scalar. Tags,
-+// anchors, and comments can stand between the `?` and the scalar. niceyaml:
-+// go-yaml refuses such a pair, as quotedKeyBeforeBlockScalar describes. The
-+// formatter can write the quotes for a key that the document does not
-+// quote, as in "? !!binary \"\"" for "? !!binary" and for an alias of it,
-+// and as in "? !!str \"12\"" for "? !!str *x" with "x: &x 12".
-+// quotedKeyBeforeBlockScalar does not report these keys. An empty comment
-+// after the scalar lets go-yaml read the pair, as in
++// no comment after it, and whether continuedValue reports the value of n.
++// Tags, anchors, and comments can stand between the `?` and the scalar.
++// niceyaml: go-yaml refuses such a pair, as quotedKeyBeforeContinuedValue
++// describes. The formatter can write the quotes for a key that the document
++// does not quote, as in "? !!binary \"\"" for "? !!binary" and for an alias
++// of it, and as in "? !!str \"12\"" for "? !!str *x" with "x: &x 12".
++// quotedKeyBeforeContinuedValue does not report these keys. An empty
++// comment after the scalar lets go-yaml read the pair, as in
 +// "? !!binary \"\" #\n: |".
-+func (f *Formatter) quotedTextBeforeBlockScalar(n *ast.MappingValueNode, text string) bool {
-+	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) || !f.blockScalarValue(n.Value) {
++func (f *Formatter) quotedTextBeforeContinuedValue(n *ast.MappingValueNode, text string) bool {
++	if f.flow > 0 || !hasColon(n) || !isExplicitKey(n.Key) || !f.continuedValue(n.Value) {
 +		return false
 +	}
 +	_, text, ok := strings.Cut(text, "?")
@@ -553,13 +567,13 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -3218,6 +3473,10 @@
+@@ -3551,6 +3817,10 @@
  // The comment lines in above stand between the key and the colon, and
  // formatNullKeyWithColon writes them as formatAboveColon does.
  //
-+// A key that ends with `""` right before the colon of a block scalar takes
-+// an empty comment, as in "? !!binary \"\" #\n: |", because
-+// quotedTextBeforeBlockScalar reports it.
++// A key that ends with `""` right before the colon of a continued value
++// takes an empty comment, as in "? !!binary \"\" #\n: |", because
++// quotedTextBeforeContinuedValue reports it.
 +//
  // In a flow collection, a key without a colon can end its line with a
  // line comment. Unless the text of the key ends with a tag, the colon then
@@ -568,7 +582,7 @@
  	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
-+	} else if len(above) == 0 && f.quotedTextBeforeBlockScalar(n, trimmed) {
++	} else if len(above) == 0 && f.quotedTextBeforeContinuedValue(n, trimmed) {
 +		trimmed += " #"
  	}
  	if len(above) > 0 {

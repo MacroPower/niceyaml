@@ -5666,6 +5666,86 @@ func TestCustomUnmarshaler(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, map[string]licenseRef{"a": "rule"}, refs)
 	})
+
+	// The text for the decode function leaves out the anchor of a null key
+	// before a block scalar. So the function for a pointer key type does not
+	// run there, whatever the tag of the mapping.
+	t.Run("alias key of an anchored null before a block scalar", func(t *testing.T) {
+		t.Parallel()
+
+		type key struct{}
+
+		type config struct {
+			V map[*key]string `yaml:"v"`
+		}
+
+		rules := niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler(func(context.Context, *key, func(any) error) error {
+				return nil
+			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, c *config, decode func(any) error) error {
+				type fields config
+
+				return decode((*fields)(c))
+			}),
+		)
+
+		for _, tag := range []string{"", " !t", " !!map", " !<tag:yaml.org,2002:map>", " !!set"} {
+			t.Run("tag"+tag, func(t *testing.T) {
+				t.Parallel()
+
+				input := "q: &q ~\nv:" + tag + "\n  *q : |\n    x\n"
+
+				got, err := yamltest.FirstDocument(t, input).Decode[config](t.Context(), rules)
+				require.NoError(t, err)
+				assert.Equal(t, map[*key]string{nil: "x\n"}, got.V)
+			})
+		}
+	})
+
+	// The text for the decode function leaves out the anchor of a key before
+	// a plain scalar on several lines, and it moves the key after a "!!map"
+	// tag to the next line. The key then starts its line, where "---" and
+	// "..." are document markers.
+	t.Run("key that starts with a document marker", func(t *testing.T) {
+		t.Parallel()
+
+		type config map[string]string
+
+		rules := niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler(func(_ context.Context, c *config, decode func(any) error) error {
+				return decode((*map[string]string)(c))
+			}),
+		)
+
+		tcs := map[string]struct {
+			input string
+			want  config
+		}{
+			"anchored start marker": {
+				input: "&a --- a: x\n  y\n",
+				want:  config{"--- a": "x y"},
+			},
+			"anchored end marker": {
+				input: "k: z\n&a ... a: x\n  y\n",
+				want:  config{"k": "z", "... a": "x y"},
+			},
+			"start marker after a map tag": {
+				input: "!!map --- a: x\n   y\n",
+				want:  config{"--- a": "x y"},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				got, err := yamltest.FirstDocument(t, tc.input).Decode[config](t.Context(), rules)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+	})
 }
 
 // jsonSize has an UnmarshalJSON method that reads a size such as "4k",
@@ -52435,9 +52515,17 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 			input: "s: &s |\n  z\nw: &w !t *s\nv:\n  !!str a: *w\n",
 			want:  "? !!str a\n: |\n   z\n",
 		},
+		"anchored first key below a tag that the text leaves out": {
+			input: "%TAG !! tag:e.com,1:\n---\nv: !t\n  &a 010: |\n     x\n",
+			want:  "%TAG !! tag:e.com,1:\n---\n010: |\n   x\n",
+		},
+		"anchored first key below a map tag through a tag directive": {
+			input: "%TAG !m! tag:yaml.org,2002:\n---\nv: !m!map\n  &a 010: |\n     x\n",
+			want:  "%TAG !m! tag:yaml.org,2002:\n---\n!!map\n  010: |\n     x\n",
+		},
 		"anchor before an alias of a tagged alias of a block scalar": {
 			input: "s: &s |\n  z\nw: &w !t *s\nv:\n  &n a: *w\n",
-			want:  "? &n a\n: |\n   z\n",
+			want:  "a: |\n   z\n",
 		},
 		"anchored alias key before an alias of a tagged alias of a block scalar": {
 			input: "k: &k a\ns: &s |\n  z\nw: &w !t *s\nv:\n  &n !t *k : *w\n",

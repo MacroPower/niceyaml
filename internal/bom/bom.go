@@ -46,7 +46,7 @@ func Drop(src string) (string, []int) {
 	prefix := true
 
 	for line := range lineend.Lines(src) {
-		if rest, ok := strings.CutPrefix(line, Mark); ok && (prefix || isDocumentMarker(rest)) {
+		if rest, ok := strings.CutPrefix(line, Mark); ok && (prefix || IsDocumentMarker(rest)) {
 			marks = append(marks, sb.Len())
 			line = rest
 		}
@@ -54,7 +54,7 @@ func Drop(src string) (string, []int) {
 		sb.WriteString(line)
 
 		switch {
-		case isDocumentMarker(line):
+		case IsDocumentMarker(line):
 			prefix = isBlankOrComment(line[len("---"):])
 		case isBlankOrComment(line):
 		default:
@@ -84,9 +84,9 @@ func ContentStart(src string) int {
 	return len(src)
 }
 
-// isDocumentMarker reports whether line opens with a "---" or "..." marker
+// IsDocumentMarker reports whether line opens with a "---" or "..." marker
 // followed by a space, a tab, or the end of the line.
-func isDocumentMarker(line string) bool {
+func IsDocumentMarker(line string) bool {
 	if !strings.HasPrefix(line, "---") && !strings.HasPrefix(line, "...") {
 		return false
 	}

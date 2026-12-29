@@ -16725,15 +16725,15 @@ func TestUnmarshalerBytesTaggedMergeKey(t *testing.T) {
 	}
 }
 
-func TestUnmarshalerBytesQuotedExplicitKeyBeforeBlockScalar(t *testing.T) {
+func TestUnmarshalerBytesQuotedExplicitKeyBeforeContinuedValue(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml counts the indent of a block scalar from the column of a
-	// quoted key right before its colon. So it refuses a quoted explicit
-	// key before a block scalar. The text of the value writes that key as
-	// an implicit key, without a str tag, and with the comments after the
-	// `?` above it. Go-yaml's lexer refuses the source too, so the test
-	// parses the tokens of yamlscan.
+	// Go-yaml counts the indent of a value from the column of a quoted key
+	// right before its colon. So it refuses a quoted explicit key before a
+	// block scalar and before a plain scalar on several lines. The text of
+	// the value writes that key as an implicit key, without a str tag, and
+	// with the comments after the `?` above it. Go-yaml's lexer refuses the
+	// source too, so the test parses the tokens of yamlscan.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -16769,6 +16769,22 @@ func TestUnmarshalerBytesQuotedExplicitKeyBeforeBlockScalar(t *testing.T) {
 		"comment after the anchor": {
 			src:  "v:\n  ? &k # c\n    \"a\"\n  : |\n    x\n",
 			want: "# c\n\"a\": |\n  x",
+		},
+		"plain value on two lines": {
+			src:  "v:\n  ? \"k\"\n  : x\n    y\n",
+			want: "\"k\": x\n  y",
+		},
+		"double-quoted value on two lines": {
+			src:  "v:\n  ? \"k\"\n  : \"x\n    y\"\n",
+			want: "? \"k\"\n: \"x\n  y\"",
+		},
+		"binary tag without content before a plain value on two lines": {
+			src:  "v:\n  ? !!binary\n  : x\n    y\n",
+			want: "? !!binary \"\" #\n: x\n  y",
+		},
+		"str tag on an alias before a plain value on two lines": {
+			src:  "x: &x 12\nv:\n  ? !!str *x\n  : x\n    y\n",
+			want: "? !!str \"12\" #\n: x\n  y",
 		},
 	}
 
@@ -16844,18 +16860,26 @@ func TestUnmarshalerBytesPropsAboveFlowKey(t *testing.T) {
 	}
 }
 
-func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
+func TestUnmarshalerBytesPropsKeyBeforeContinuedValue(t *testing.T) {
 	t.Parallel()
 
-	// Go-yaml refuses an implicit key with props and content before a
-	// block scalar. The text of the value writes a plain key under a `?`,
-	// with the verbatim form of a "!!" tag outside the secondary scalar
-	// tags. It writes a quoted key under a str tag without its props. A
-	// quoted key under another tag goes under a `?` with an empty comment
-	// after it. A quoted explicit key with a comment before its colon
-	// keeps that comment and does not take an empty one. Its "!!" tag
-	// outside the secondary scalar tags still takes its verbatim form. A
-	// key after the collection tag of its mapping starts the next line.
+	// Go-yaml refuses an implicit key with props and content before a block
+	// scalar and before a plain scalar on several lines. The text of the
+	// value writes an anchored key without its anchor. The first key of a
+	// mapping below its tag, as in "!t\n  010: x\n   y", goes under a `?` when
+	// it is not a string, because go-yaml reads it as the string "010" right
+	// after the tag. The text writes a tagged plain key under a `?`, with the
+	// verbatim form of a "!!" tag outside the secondary scalar tags. A
+	// tagged plain key that opens a collection under a `?`, such as "k:",
+	// takes double quotes. It writes a quoted key under a str tag without
+	// its props. A quoted key under another tag goes under a `?` with an
+	// empty comment after it. A quoted explicit key with a comment before
+	// its colon keeps that comment and does not take an empty one. Its "!!"
+	// tag outside the secondary scalar tags still takes its verbatim form. A
+	// key after the collection tag of its mapping starts the next line. A key
+	// that loses its anchor takes double quotes when it starts with a
+	// document marker, "...", or a byte order mark. Go-yaml ends the document
+	// at a "..." at the start of a line also without a blank after it.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -16932,6 +16956,206 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 			src:  "v:\n  !!map <<: |\n    x\n",
 			want: "!!map\n  \"<<\": |\n    x",
 		},
+		"local tag before a plain value on two lines": {
+			src:  "v:\n  !t k: x\n    y\n",
+			want: "? !t k\n: x\n  y",
+		},
+		"str tag before a plain value on two lines": {
+			src:  "v:\n  !!str k: x\n    y\n",
+			want: "? !!str k\n: x\n  y",
+		},
+		"str tag without content before a plain value on two lines": {
+			src:  "v:\n  !!str : x\n    y\n  b: 1\n",
+			want: "\"\": x\n  y\nb: 1",
+		},
+		"anchor before a plain value on two lines": {
+			src:  "v:\n  &a k: x\n    y\n  b: 1\n",
+			want: "k: x\n  y\nb: 1",
+		},
+		"anchor before a plain value below the key": {
+			src:  "v:\n  &a k:\n    x\n    y\n",
+			want: "k:\n  x\n  y",
+		},
+		"anchor and quoted key before a plain value on two lines": {
+			src:  "v:\n  &a \"k\": x\n    y\n",
+			want: "\"k\": x\n  y",
+		},
+		"anchor before an alias of a plain value on two lines": {
+			src:  "w: &s x\n  y\nv:\n  &a k: *s\n",
+			want: "k: x\n  y",
+		},
+		"anchor before a block scalar": {
+			src:  "v:\n  &a k: |\n    x\n",
+			want: "k: |\n  x",
+		},
+		"alias key of an anchored null before a plain value on two lines": {
+			src:  "q: &q ~\nv:\n  *q : x\n    y\n",
+			want: "~: x\n  y",
+		},
+		"anchored key that ends in a colon": {
+			src:  "v:\n  &a k:: x\n    y\n",
+			want: "k:: x\n  y",
+		},
+		"tagged key that ends in a colon before a plain value on two lines": {
+			src:  "v:\n  !t k:: x\n    y\n",
+			want: "? !t \"k:\" #\n: x\n  y",
+		},
+		"tagged key that ends in a colon before a block scalar": {
+			src:  "v:\n  !t k:: |\n    x\n",
+			want: "? !t \"k:\" #\n: |\n  x",
+		},
+		"str-tagged key that ends in a colon": {
+			src:  "v:\n  !!str k:: x\n    y\n",
+			want: "\"k:\": x\n  y",
+		},
+		"tagged dash key": {
+			src:  "v:\n  !t -: x\n    y\n",
+			want: "? !t \"-\" #\n: x\n  y",
+		},
+		"tagged question mark key": {
+			src:  "v:\n  !t ?: x\n    y\n",
+			want: "? !t \"?\" #\n: x\n  y",
+		},
+		"key without props before a plain value on two lines": {
+			src:  "v:\n  k: x\n    y\n",
+			want: "k: x\n  y",
+		},
+		"local tag before a double-quoted value on two lines": {
+			src:  "v:\n  !t k: \"x\n    y\"\n",
+			want: "!t k: \"x\n  y\"",
+		},
+		"local tag before a flow sequence on two lines": {
+			src:  "v:\n  !t k: [x,\n    y]\n",
+			want: "!t k: [x,\n  y]",
+		},
+		"anchored first key below a tag line before a value right of the key": {
+			src:  "v: !t\n  &a 010: x\n       y\n",
+			want: "!t\n  ? 010\n  : x\n       y",
+		},
+		"anchored first key below a tag line before a value left of the key": {
+			src:  "v: !t\n  &a 010: x\n     y\n",
+			want: "!t\n  ? 010\n  : x\n     y",
+		},
+		"anchored first key below a tag line before a block scalar": {
+			src:  "v: !t\n  &a 010: |\n     y\n",
+			want: "!t\n  ? 010\n  : |\n     y",
+		},
+		"anchored first key below a map tag line": {
+			src:  "v: !!map\n  &a 010: x\n     y\n",
+			want: "!!map\n  010: x\n     y",
+		},
+		"first key below a tag line": {
+			src:  "v: !t\n  010: x\n   y\n  b: 1\n",
+			want: "!t\n  ? 010\n  : x\n   y\n  b: 1",
+		},
+		"first key below a tag line before a block scalar": {
+			src:  "v: !t\n  ~: |\n    x\n",
+			want: "!t\n  ? ~\n  : |\n    x",
+		},
+		"anchored first key without content below a tag line": {
+			src:  "v: !t\n  &a : |\n    x\n",
+			want: "!t\n  ? null\n  : |\n    x",
+		},
+		"string first key below a tag line": {
+			src:  "v: !t\n  &a k: x\n   y\n",
+			want: "!t\n  k: x\n   y",
+		},
+		"first key after a map tag below a tag line": {
+			src:  "v: !t\n  !!map 010: x\n            y\n",
+			want: "!t\n  ? 010\n  : x\n            y",
+		},
+		"alias of a mapping below a tag line": {
+			src:  "r: &r !t\n  010: x\n   y\nv:\n  a: *r\n",
+			want: "a: !t\n  ? 010\n  : x\n   y",
+		},
+		"anchored first key below a verbatim map tag line": {
+			src:  "v: !<tag:yaml.org,2002:map>\n  &a 010: x\n     y\n",
+			want: "!!map\n  010: x\n     y",
+		},
+		"anchored first key below a set tag line": {
+			src:  "v: !!set\n  &a 010: x\n     y\n",
+			want: "!!set\n  010: x\n     y",
+		},
+		"anchored first key below a merge tag line": {
+			src:  "v: !!merge\n  &a 010: x\n     y\n",
+			want: "!!merge\n  010: x\n     y",
+		},
+		"anchored second key below a tag line": {
+			src:  "v: !t\n  b: 1\n  &a 010: x\n     y\n",
+			want: "!t\n  b: 1\n  010: x\n     y",
+		},
+		"anchored first key below a tag, an anchor, and a comment": {
+			src:  "v: !t &m # c\n  &a 010: x\n     y\n",
+			want: "&m !t # c\n  ? 010\n  : x\n     y",
+		},
+		"alias key of an anchored null below a tag line": {
+			src:  "q: &q ~\nv: !t\n  *q : x\n     y\n",
+			want: "!t\n  ? ~\n  : x\n     y",
+		},
+		"anchored first key after a map tag below a tag line": {
+			src:  "v: !t\n  !!map &a 010: x\n   y\n",
+			want: "!t\n  ? 010\n  : x\n   y",
+		},
+		"alias key of an anchored null after a map tag below a tag line": {
+			src:  "q: &q ~\nv: !t\n  !!map *q : x\n   y\n",
+			want: "!t\n  ? ~\n  : x\n   y",
+		},
+		"anchored key below a pair with a bare tag before a block scalar": {
+			src:  "v:\n  a: !!str\n  &a k: |\n    x\n",
+			want: "a: \"\"\nk: |\n  x",
+		},
+		"anchored key below a pair with a bare tag before a plain value on two lines": {
+			src:  "v:\n  a: !!str\n  &a k: x\n    y\n",
+			want: "a: \"\"\nk: x\n  y",
+		},
+		"alias key of an anchored null below a pair with a bare tag": {
+			src:  "q: &q ~\nv:\n  a: !!str\n  *q : |\n    x\n",
+			want: "a: \"\"\n~: |\n  x",
+		},
+		"alias key of a tagged alias of an anchored null below a tag line before a plain value on two lines": {
+			src:  "q: &q ~\nqq: &qq !t *q\nv: !t\n  *qq : x\n   y\n",
+			want: "!t\n  ? ~\n  : x\n   y",
+		},
+		"alias key of a tagged alias of an anchored null below a tag line before a block scalar": {
+			src:  "q: &q ~\nqq: &qq !t *q\nv: !t\n  *qq : |\n   x\n",
+			want: "!t\n  ? ~\n  : |\n   x",
+		},
+		"alias key of an alias of an anchored null below a tag line of its anchor": {
+			src:  "q: &q ~\nqq: &qq !t\n  *q\nv:\n  *qq : |\n   x\n",
+			want: "~: |\n x",
+		},
+		"anchored key before a block scalar below the line of its str tag": {
+			src:  "v:\n  &a k: !!str\n    |\n    x\n",
+			want: "k:\n  !!str |\n  x",
+		},
+		"tagged key before a block scalar below the line of its str tag": {
+			src:  "v:\n  !t k: !!str\n    |\n    x\n",
+			want: "? !t k\n:\n  !!str |\n  x",
+		},
+		"anchored key that starts with a document end marker": {
+			src:  "v:\n  k: 1\n  &a ... a: x\n    y\n",
+			want: "k: 1\n\"... a\": x\n  y",
+		},
+		"anchored key that starts with a document start marker": {
+			src:  "v:\n  &a --- a: x\n    y\n",
+			want: "\"--- a\": x\n  y",
+		},
+		"anchored key that is a document start marker": {
+			src:  "v:\n  &a --- : x\n    y\n",
+			want: "\"---\": x\n  y",
+		},
+		"anchored key that starts with three periods before a plain value right of the key": {
+			src:  "v:\n  k: 1\n  &a ...b: x\n          y\n",
+			want: "k: 1\n\"...b\": x\n        y",
+		},
+		"anchored key that starts with three periods before a block scalar": {
+			src:  "v:\n  &a ...b: |\n    x\n",
+			want: "\"...b\": |\n  x",
+		},
+		"anchored key that starts with a byte order mark": {
+			src:  "v:\n  &a \ufeffk: x\n    y\n",
+			want: "\"\\ufeffk\": x\n  y",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -16956,6 +17180,29 @@ func TestUnmarshalerBytesPropsKeyBeforeBlockScalar(t *testing.T) {
 			assert.Equal(t, want.V, stock)
 		})
 	}
+}
+
+func TestUnmarshalerBytesDocumentMarkerKeyAfterMapTag(t *testing.T) {
+	t.Parallel()
+
+	// In the text of a whole document, the key after a "!!map" tag starts
+	// the next line at column 0. A plain key that starts with "---" is a
+	// document marker there, so the key takes double quotes.
+	src := "!!map --- a: x\n   y\n"
+	want := map[string]any{"--- a": "x y"}
+
+	var got bytesValue
+
+	require.NoError(t, yaml.Unmarshal([]byte(src), &got))
+	assert.Equal(t, "!!map\n\"--- a\": x\n   y", strings.TrimSpace(got.s))
+
+	var stock, reread any
+
+	require.NoError(t, up.Unmarshal([]byte(got.s), &stock))
+	assert.Equal(t, want, stock)
+
+	require.NoError(t, yaml.Unmarshal([]byte(got.s), &reread))
+	assert.Equal(t, want, reread)
 }
 
 func TestUnmarshalerBytesCoreTagOfExplicitKey(t *testing.T) {
@@ -22977,15 +23224,16 @@ func TestUnmarshalerBytesTagOnlyKey(t *testing.T) {
 	}
 }
 
-func TestUnmarshalerBytesAnchoredKeyBeforeBlockScalar(t *testing.T) {
+func TestUnmarshalerBytesAnchoredKeyBeforeContinuedValue(t *testing.T) {
 	t.Parallel()
 
-	// The value of an implicit block key without a tag can be a block scalar,
-	// or an alias of one. The text that an unmarshaler gets then leaves out
-	// the anchor of the key. Go-yaml refuses such a key with its anchor. A
-	// custom tag before the anchor drops out with it. Each alias of the
-	// anchor writes the node of the anchor. A key with a string tag keeps its
-	// anchor and its tag under a "?".
+	// The value of an implicit block key without a tag can be a block
+	// scalar, a plain scalar on several lines, or an alias of one. The text
+	// that an unmarshaler gets then leaves out the anchor of the key.
+	// Go-yaml refuses such a key with its anchor. A custom tag before the
+	// anchor drops out with it. Each alias of the anchor writes the node of
+	// the anchor. A key with a string tag keeps its anchor and its tag under
+	// a "?".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -23021,6 +23269,18 @@ func TestUnmarshalerBytesAnchoredKeyBeforeBlockScalar(t *testing.T) {
 		"string tag before the anchor": {
 			src:  "!!str &x a: |\n  x\n",
 			want: "? &x !!str a\n: |\n  x",
+		},
+		"plain value on two lines": {
+			src:  "&x a: x\n  y\nb: 2\n",
+			want: "a: x\n  y\nb: 2",
+		},
+		"alias of a plain value on two lines": {
+			src:  "s: &s x\n  y\n&x a: *s\n",
+			want: "s: &s x\n  y\na: x\n  y",
+		},
+		"alias of the anchor of a key before a plain value on two lines": {
+			src:  "&x a: x\n  y\nc: *x\n",
+			want: "a: x\n  y\nc: a",
 		},
 	}
 
@@ -26269,16 +26529,16 @@ func TestUnmarshalerBytesEmptyKeyInFlowMapping(t *testing.T) {
 	assert.Equal(t, map[string]any{"null": uint64(1)}, stock)
 }
 
-func TestUnmarshalerBytesTaggedMergeKeyBeforeBlockScalar(t *testing.T) {
+func TestUnmarshalerBytesTaggedMergeKeyBeforeContinuedValue(t *testing.T) {
 	t.Parallel()
 
-	// Before a block scalar, the text that an unmarshaler gets writes a
-	// plain "<<" key under a str tag as a double-quoted key without the
-	// tag. Go-yaml refuses a tagged key there. The same holds for
-	// a str tag in the anchor of an alias key. A key under any other tag
-	// keeps the tag and goes under a `?` with an empty comment after it.
-	// An explicit key keeps its plain "<<", which go-yaml reads as a
-	// string.
+	// Before a block scalar or a plain scalar on several lines, the text
+	// that an unmarshaler gets writes a plain "<<" key under a str tag as a
+	// double-quoted key without the tag. Go-yaml refuses a tagged key there.
+	// The same holds for a str tag in the anchor of an alias key. A key
+	// under any other tag keeps the tag and goes under a `?` with an empty
+	// comment after it. An explicit key keeps its plain "<<", which go-yaml
+	// reads as a string.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -26310,6 +26570,10 @@ func TestUnmarshalerBytesTaggedMergeKeyBeforeBlockScalar(t *testing.T) {
 		"explicit key under a str tag": {
 			src:  "v:\n  ? !!str <<\n  : x\n",
 			want: "? !!str <<\n: x",
+		},
+		"str tag before a plain value on two lines": {
+			src:  "v:\n  !!str <<: x\n    y\n",
+			want: "\"<<\": x\n  y",
 		},
 	}
 
@@ -26738,15 +27002,15 @@ func TestUnmarshalerBytesCommentLineBelowPropsOfFlowKey(t *testing.T) {
 	assert.Equal(t, map[string]any{"a": "x"}, stock)
 }
 
-func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
+func TestUnmarshalerBytesMapTagKeyBeforeContinuedValue(t *testing.T) {
 	t.Parallel()
 
-	// The value of the first key of a block mapping can be a block
-	// scalar. The text that an unmarshaler gets then writes that key on
-	// the line after the collection tag of the mapping. The key starts its
-	// line at the column of the second key, or at the column of the first
-	// prop of a mapping with one pair. The indentation indicator of the
-	// block scalar counts from that column.
+	// The value of the first key of a block mapping can be a block scalar or
+	// a plain scalar on several lines. The text that an unmarshaler gets
+	// then writes that key on the line after the collection tag of the
+	// mapping. The key starts its line at the column of the second key, or
+	// at the column of the first prop of a mapping with one pair. The
+	// indentation indicator of the block scalar counts from that column.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -26762,6 +27026,10 @@ func TestUnmarshalerBytesMapTagKeyBeforeBlockScalar(t *testing.T) {
 		"indentation indicator before a second key": {
 			src:  "v:\n  !!map a: |8\n           x\n        b: 2\n",
 			want: "!!map\n        a: |8\n                 x\n        b: 2",
+		},
+		"plain value on two lines in a sequence entry": {
+			src:  "v:\n  - !!map k: x\n     y\n",
+			want: "- !!map\n  k: x\n   y",
 		},
 	}
 

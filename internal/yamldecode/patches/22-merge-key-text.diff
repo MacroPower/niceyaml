@@ -181,7 +181,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
  		return text
  	}
-@@ -4203,6 +4278,80 @@
+@@ -4736,6 +4827,78 @@
  	return f.origin(key.GetToken())
  }
  
@@ -235,20 +235,18 @@
 +	}
 +}
 +
-+// mergeKeyBeforeBlockScalar reports whether n, a tag that stringTag
-+// reports, holds the "<<" of mergeKey on an implicit key of a block
-+// mapping before a block scalar, as in "!!str <<: |". The tag can hold the
-+// "<<" through an alias, as in "!!str *a : |" when a anchors a plain "<<".
-+// The tag can also sit in the anchor of an alias key, as in "*a : |" when
-+// a anchors "!!str <<". mergeKeyNode follows each alias on the way.
-+// niceyaml: go-yaml refuses a tagged key before a block scalar, as in
-+// "!!str \"<<\": |". It reads "\"<<\": |" with the key "<<", as the
-+// decoder reads the key. A double-quoted scalar reads as a string, so
-+// the text of such a key leaves out the tag. The value can also be an
-+// alias whose anchor is a block scalar, also under a tag, as in
-+// "!t *s", or another alias that leads to a block scalar. The formatter
-+// writes the block scalar in place of the alias.
-+func (f *Formatter) mergeKeyBeforeBlockScalar(n *ast.TagNode) bool {
++// mergeKeyBeforeContinuedValue reports whether n, a tag that stringTag
++// reports, holds the "<<" of mergeKey on an implicit key of a block mapping
++// before a value that continuedValue reports, as in "!!str <<: |" and
++// "!!str <<: x\n  y". The tag can hold the "<<" through an alias, as in
++// "!!str *a : |" when a anchors a plain "<<". The tag can also sit in the
++// anchor of an alias key, as in "*a : |" when a anchors "!!str <<".
++// mergeKeyNode follows each alias on the way. niceyaml: go-yaml refuses a
++// tagged key before such a value, as in "!!str \"<<\": |". It reads
++// "\"<<\": |" with the key "<<", as the decoder reads the key. A
++// double-quoted scalar reads as a string, so the text of such a key leaves
++// out the tag.
++func (f *Formatter) mergeKeyBeforeContinuedValue(n *ast.TagNode) bool {
 +	pair := f.mergePair
 +	if pair == nil || f.flow > f.keyFlow || isExplicitKey(pair.Key) || !hasColon(pair) || !stringTag(n) {
 +		return false
@@ -256,21 +254,21 @@
 +	if n.Value != f.mergeKey && f.mergeKeyNode(n.Value) != f.mergeKey {
 +		return false
 +	}
-+	return f.blockScalarValue(pair.Value)
++	return f.continuedValue(pair.Value)
 +}
 +
  // keyAlias returns the alias that key is, also under the `?` of an
  // explicit key, a tag, or an anchor. It returns nil for any other key.
  func keyAlias(key ast.Node) *ast.AliasNode {
-@@ -4848,6 +5027,15 @@
+@@ -5358,6 +5521,15 @@
  
  // formatTagBody writes n without the comment lines above it.
  func (f *Formatter) formatTagBody(n *ast.TagNode) string {
-+	if f.mergeKeyBeforeBlockScalar(n) {
-+		// niceyaml: go-yaml refuses the tagged "<<" key before a block
-+		// scalar, as mergeKeyBeforeBlockScalar describes. So the
-+		// formatter writes the key without the tag, and flowPlain
-+		// quotes the "<<".
++	if f.mergeKeyBeforeContinuedValue(n) {
++		// niceyaml: go-yaml refuses the tagged "<<" key before a continued
++		// value, as mergeKeyBeforeContinuedValue describes. So the
++		// formatter writes the key without the tag, and flowPlain quotes
++		// the "<<".
 +		if text, ok := f.aliasWithoutTag(n); ok {
 +			return text
 +		}
@@ -325,13 +323,13 @@
  	if key, ok := n.(*ast.MappingKeyNode); ok {
  		n = key.Value
  	}
-@@ -7638,6 +7833,13 @@
+@@ -8802,6 +8989,13 @@
  			}
  			return f.flowProps(props, f.flowComment(g), f.formatFlowNull(nn, value))
  		}
-+		if f.mergeKeyBeforeBlockScalar(nn) {
++		if f.mergeKeyBeforeContinuedValue(nn) {
 +			// niceyaml: an alias key writes the "<<" of its anchor
-+			// without the str tag of the anchor before a block scalar,
++			// without the str tag of the anchor before a continued value,
 +			// as formatTagBody writes the key. The line comment of the
 +			// tag stays.
 +			return f.flowProps("", f.flowComment(f.lineComment(nn.Comment, nn.Start)), f.formatFlow(nn.Value))
