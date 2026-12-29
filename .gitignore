@@ -9,6 +9,9 @@ dist/
 # Binary that `go build` writes in the nyaml directory
 /cmd/nyaml/nyaml
 
+# Hashes that go commands record for the workspace
+go.work.sum
+
 # Test binary, built with `go test -c`
 *.test
 
