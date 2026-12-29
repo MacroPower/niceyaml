@@ -2464,10 +2464,10 @@ type mergeInlineNested[T, N any] struct {
 }
 
 // mergeInlineOmitempty holds an inline pointer before an inline alias field that
-// the encoder omits when it is nil.
+// the encoder omits when it is empty.
 type mergeInlineOmitempty[T any] struct {
-	V *T          `yaml:",inline"`
-	U *mergeQuota `yaml:",inline,alias,omitempty"`
+	V *T             `yaml:",inline"`
+	U map[string]int `yaml:",inline,alias,omitempty"`
 }
 
 // mergeQuotaAlias holds an inline alias field that reads the key q.
@@ -3429,14 +3429,27 @@ func TestEncoderInlineMergeKeys(t *testing.T) {
 			},
 			want: quotaHead + "  <<: *v\n  q: 7\n",
 		},
-		// The decode allocates the omitted pointer.
-		"pointer with the key of its alias field beside an omitted alias field": {
-			value: mergeReuse[*mergeKeyedQuota, mergeInlineOmitempty[mergeKeyedQuota]]{
+		// The other alias field is nil, so it does not need a merge of v. That
+		// merge gives the alias field inside v the key w of v. The decode sets
+		// the nil pointer.
+		"pointer with the key of its alias field beside a nil alias field": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInlineBefore[mergeKeyed[mergeFields], *mergeFields]]{
 				A: first,
-				V: keyedQuota,
-				C: mergeInlineOmitempty[mergeKeyedQuota]{V: keyedQuota},
+				V: keyed,
+				C: mergeInlineBefore[mergeKeyed[mergeFields], *mergeFields]{V: keyed},
 			},
-			want:     quotaHead + "  w: 1\n  q: 7\n  <<: *x\n",
+			want:     keyedHead + "c:\n  w: 5\n  <<: *x\n",
+			textOnly: true,
+		},
+		// The map is empty but not nil, so it is not a zero value. The decode
+		// fills it from the merge.
+		"pointer with the key of its alias field beside an omitted alias field": {
+			value: mergeReuse[*mergeKeyed[mergeFields], mergeInlineOmitempty[mergeKeyed[mergeFields]]]{
+				A: first,
+				V: keyed,
+				C: mergeInlineOmitempty[mergeKeyed[mergeFields]]{V: keyed, U: map[string]int{}},
+			},
+			want:     keyedHead + "c:\n  w: 5\n  <<: *x\n",
 			textOnly: true,
 		},
 		// The field beside the pointer does not read a key of v, so the merge
