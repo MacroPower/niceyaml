@@ -48422,6 +48422,77 @@ func TestDocument_Decode_TextOfBlockScalarWithoutText(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfFirstKeyBelowTag(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml reads a plain key right after a local tag as a string of its
+	// source text. A type that reads text gets the first key below the tag of
+	// its mapping under a "?", unless the key reads as a string. Go-yaml and
+	// niceyaml read the text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"number": {
+			input: "v: !t\n  010: x\n",
+			want:  "!t\n  ? 010\n  : x\n",
+		},
+		"null": {
+			input: "v: !t\n  ~: x\n",
+			want:  "!t\n  ? ~\n  : x\n",
+		},
+		"number before a mapping": {
+			input: "v: !t\n  010:\n    a: 1\n  b: 2\n",
+			want:  "!t\n  ? 010\n  :\n    a: 1\n  b: 2\n",
+		},
+		"alias of a number": {
+			input: "n: &n 010\nv: !t\n  *n : x\n",
+			want:  "!t\n  ? 010\n  : x\n",
+		},
+		"string": {
+			input: "v: !t\n  k: x\n",
+			want:  "!t\n  k: x\n",
+		},
+		"second number": {
+			input: "v: !t\n  b: 1\n  010: x\n",
+			want:  "!t\n  b: 1\n  010: x\n",
+		},
+		"number in a flow mapping": {
+			input: "v: !t {010: x}\n",
+			want:  "!t {010: x}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfBlockScalarEndingInBlanks(t *testing.T) {
 	t.Parallel()
 

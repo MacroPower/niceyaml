@@ -1096,7 +1096,17 @@
  	keyComment := f.formatCommentGroup(n.Key.GetComment())
  	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
  		strings.HasPrefix(keyComment, "#") {
-@@ -1434,7 +2170,172 @@
+@@ -1428,13 +2180,182 @@
+ 		key = key[:i] + " " + strings.Trim(keyComment, " \t\r\n") + "\n" + strings.TrimPrefix(key[i:], " \n")
+ 		keyComment = ""
+ 	}
++	// niceyaml: a mapping in the value sets laterPair for its own pairs. The
++	// code below reads it for n.
++	laterPair := f.laterPair
+ 	value := f.formatAfterColon(keyComment, n.Value)
++	f.laterPair = laterPair
+ 	if isImplicitNull(n.Value) {
+ 		value += f.colonTail(n)
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -1104,8 +1114,8 @@
 +	colon := f.colonText(n)
 +	if text, ok := f.propsKeyBeforeContinuedValue(n, key); ok {
 +		// niceyaml: go-yaml refuses an implicit key with props and
-+		// content before a continued value, as propsKeyBeforeContinuedValue
-+		// describes.
++		// content before a continued value, and it misreads the first key
++		// below a local tag, as propsKeyBeforeContinuedValue describes.
 +		key, colon = text, ":"
 +	}
 +	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
@@ -1119,9 +1129,10 @@
 +// which stands right of the props. So it refuses such a key with
 +// "value is not allowed in this context", also when an alias writes the
 +// value. It reads the props on a key without content before a block scalar,
-+// as in "!!str : |", and it reads a key without props. It misreads a key
-+// without props that firstKeyUnderTag reports, so propsKeyBeforeContinuedValue
-+// rewrites that key too, as in "!t\n  ? 010\n  : |".
++// as in "!!str : |", and it reads a key without props. Before every value, it
++// misreads a key without props that firstKeyUnderTag reports. So
++// propsKeyBeforeContinuedValue rewrites that key before every value, as in
++// "!t\n  ? 010\n  : |" and "!t\n  ? 010\n  : x".
 +//
 +// A plain key goes under a `?`, and the colon starts the next line at
 +// the column of the key, as in "? !!str a\n: |\n  x" and
@@ -1150,14 +1161,12 @@
 +// key. So a key without props that starts with a marker, with "...", or
 +// with a byte order mark takes double quotes, as in "\"--- a\": |".
 +//
-+// Go-yaml misreads these two kinds of keys without props before a quoted
-+// scalar too. So propsKeyBeforeContinuedValue also rewrites them before a
-+// block scalar that quotedBlockScalar reports, as in
-+// "!t\n  ? 010\n  : \"\"" and "\"--- a\": \"\"". It keeps the props of a key
-+// there.
++// Go-yaml misreads a key that starts with one of these before a quoted scalar
++// too. So propsKeyBeforeContinuedValue also quotes such a key before a block
++// scalar that quotedBlockScalar reports, as in "\"--- a\": \"\"". It keeps the
++// props of a key there.
 +func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key string) (string, bool) {
-+	continued := f.continuedValue(n.Value)
-+	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !continued && !f.quotedBlockScalar(n.Value) {
++	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) {
 +		return "", false
 +	}
 +	start := strings.LastIndexAny(key, "\r\n") + 1
@@ -1172,8 +1181,9 @@
 +		props = append(props, body[:end])
 +		body = strings.TrimLeft(body[end:], " \t")
 +	}
-+	marker := len(props) == 0 && (bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") ||
-+		strings.HasPrefix(body, bom.Mark))
++	continued := f.continuedValue(n.Value)
++	marker := len(props) == 0 && (continued || f.quotedBlockScalar(n.Value)) &&
++		(bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") || strings.HasPrefix(body, bom.Mark))
 +	rewrites := continued
 +	if len(props) == 0 {
 +		rewrites = marker || f.firstKeyUnderTag(n)

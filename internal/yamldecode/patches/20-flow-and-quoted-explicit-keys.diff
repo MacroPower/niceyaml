@@ -12,7 +12,7 @@
  	// keyFlow counts the steps of flow that formatKeyText adds for the
  	// anchor of an alias key. That text sits in a block mapping, not in a
  	// flow collection.
-@@ -2158,20 +2163,47 @@
+@@ -2166,20 +2171,47 @@
  		f.move(moved)
  		defer f.unmove(moved)
  	}
@@ -65,9 +65,9 @@
 +			key = implicit
 +		}
 +	}
- 	value := f.formatAfterColon(keyComment, n.Value)
- 	if isImplicitNull(n.Value) {
- 		value += f.colonTail(n)
+ 	// niceyaml: a mapping in the value sets laterPair for its own pairs. The
+ 	// code below reads it for n.
+ 	laterPair := f.laterPair
 @@ -2338,6 +2370,149 @@
  	return ok && lit.Value != nil && writtenQuoted(lit)
  }

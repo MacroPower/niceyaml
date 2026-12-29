@@ -17080,6 +17080,86 @@ func TestUnmarshalerBytesPropsKeyBeforeContinuedValue(t *testing.T) {
 			src:  "v: !t\n  ~: |\n    x\n",
 			want: "!t\n  ? ~\n  : |\n    x",
 		},
+		"first key below a tag line before a plain value on one line": {
+			src:  "v: !t\n  010: x\n  b: 1\n",
+			want: "!t\n  ? 010\n  : x\n  b: 1",
+		},
+		"null first key below a tag line before a plain value on one line": {
+			src:  "v: !t\n  ~: x\n",
+			want: "!t\n  ? ~\n  : x",
+		},
+		"float first key below a tag line": {
+			src:  "v: !t\n  1.50: x\n",
+			want: "!t\n  ? 1.50\n  : x",
+		},
+		"boolean first key below a tag line": {
+			src:  "v: !t\n  TRUE: x\n",
+			want: "!t\n  ? TRUE\n  : x",
+		},
+		"first key below a secondary tag line outside the core schema": {
+			src:  "v: !!foo\n  010: x\n",
+			want: "!!foo\n  ? 010\n  : x",
+		},
+		"first key below a tag line before a quoted value on two lines": {
+			src:  "v: !t\n  010: \"x\n   y\"\n",
+			want: "!t\n  ? 010\n  : \"x\n   y\"",
+		},
+		"first key below a tag line before a flow sequence on two lines": {
+			src:  "v: !t\n  010: [x,\n    y]\n",
+			want: "!t\n  ? 010\n  : [x,\n    y]",
+		},
+		"first key below a tag line before a comment and a mapping": {
+			src:  "v: !t\n  010: # c\n    a: 1\n    b: 2\n",
+			want: "!t\n  ? 010\n  : # c\n    a: 1\n    b: 2",
+		},
+		"first key below a tag line before a sequence at the column of the key": {
+			src:  "v: !t\n  010:\n  - 1\n  - 2\n  b: 1\n",
+			want: "!t\n  ? 010\n  :\n  - 1\n  - 2\n  b: 1",
+		},
+		"first key below a tag line without a value": {
+			src:  "v: !t\n  010:\n  b: 1\n",
+			want: "!t\n  ? 010\n  :\n  b: 1",
+		},
+		"first key below a tag line before another first key below a tag line": {
+			src:  "v: !t\n  010: !u\n    020: x\n",
+			want: "!t\n  ? 010\n  : !u\n    ? 020\n    : x",
+		},
+		"first key below a tag line before a value whose map tag moves": {
+			src:  "v: !t\n  !!map 010:\n          !!map a: 1\n                b: 2\n        c: 3\n",
+			want: "!t\n        ? 010\n        :\n          !!map\n                a: 1\n                b: 2\n        c: 3",
+		},
+		"first key after a map tag below a tag line before a plain value on one line": {
+			src:  "v: !t\n  !!map 010: x\n",
+			want: "!t\n  !!map 010: x",
+		},
+		"first key after a map tag below a tag line before a block scalar without text": {
+			src:  "v: !t\n  !!map 010: |\n",
+			want: "!t\n  !!map 010: \"\"",
+		},
+		"anchored first key below a tag line before a plain value on one line": {
+			src:  "v: !t\n  &a 010: x\n",
+			want: "!t\n  &a 010: x",
+		},
+		"alias of a number as the first key below a tag line": {
+			src:  "n: &n 010\nv: !t\n  *n : x\n",
+			want: "!t\n  ? 010\n  : x",
+		},
+		"string first key below a tag line before a plain value on one line": {
+			src:  "v: !t\n  k: x\n",
+			want: "!t\n  k: x",
+		},
+		"first key below a map tag line before a plain value on one line": {
+			src:  "v: !!map\n  010: x\n",
+			want: "!!map\n  010: x",
+		},
+		"later key below a tag line before a plain value on one line": {
+			src:  "v: !t\n  b: 1\n  010: x\n",
+			want: "!t\n  b: 1\n  010: x",
+		},
+		"later key below a pair with a bare tag before a mapping": {
+			src:  "v:\n  a: !!str\n  010:\n    b: 1\n    c: 2\n",
+			want: "a: \"\"\n010:\n  b: 1\n  c: 2",
+		},
 		"anchored first key without content below a tag line": {
 			src:  "v: !t\n  &a : |\n    x\n",
 			want: "!t\n  ? null\n  : |\n    x",

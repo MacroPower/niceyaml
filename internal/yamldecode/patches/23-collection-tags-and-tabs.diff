@@ -186,7 +186,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := f.unclaimed(keyComment(n.Key))
  		c := commentText(g)
-@@ -2610,13 +2657,16 @@
+@@ -2598,26 +2645,39 @@
  		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
@@ -206,7 +206,17 @@
  			key = implicit
  		}
  	}
-@@ -2631,6 +2680,16 @@
+-	// niceyaml: a mapping in the value sets laterPair for its own pairs. The
+-	// code below reads it for n.
+-	laterPair := f.laterPair
++	// niceyaml: a mapping in the value sets movedPair, movedColumn, and
++	// laterPair for its own pairs. The code below reads them for n.
++	movedPair, movedColumn, laterPair := f.movedPair, f.movedColumn, f.laterPair
+ 	value := f.formatAfterColon(keyComment, n.Value)
+-	f.laterPair = laterPair
++	f.movedPair, f.movedColumn, f.laterPair = movedPair, movedColumn, laterPair
+ 	if isImplicitNull(n.Value) {
+ 		value += f.colonTail(n)
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -1229,6 +1239,37 @@
  	}
  	switch n.Value.(type) {
  	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
+@@ -7182,12 +7749,14 @@
+ // and reads as another value than a string, as in "!t\n  010: |". The text
+ // that tagShorthand returns decides, so "!<tag:yaml.org,2002:map>" counts as
+ // "!!map". Comments and the anchor of the mapping can stand between that tag
+-// and the key. A tag on the line of the key does not count, because it tags
+-// the key or is a second tag of the mapping, as in "!t\n  !!map 010: |",
+-// which tagAboveKey leaves out. A later key does not count either, because
+-// the tag before it can be the value of the pair before it, as in
+-// "a: !!str\n010: |". The key can be an alias, and the tags before the
+-// anchor of that alias do not count.
++// and the key. A second tag of the mapping can stand before the key on its
++// line, as in "!t\n  !!map 010: |". tagAboveKey leaves out that tag when the
++// pair is movedPair, so the key then follows the first tag in the text. When
++// the text keeps the second tag, as in "!t\n  !!map 010: x", go-yaml reads the
++// value of the key, so firstKeyUnderTag reports false. It also reports false
++// for a later key, because the tag before that key can be the value of the
++// pair before it, as in "a: !!str\n010: |". The key can be an alias, and the
++// tags before the anchor of that alias do not count.
+ //
+ // niceyaml: go-yaml reads a scalar right after such a tag as a string of its
+ // source text. So it reads the key of "!t\n  010: |" as "010" and the key of
+@@ -7222,6 +7791,9 @@
+ 		case prev.Prev != nil && prev.Prev.Type == token.AnchorType:
+ 			prev = prev.Prev.Prev
+ 		case prev.Type == token.TagType && prev.Position.Line == line:
++			if n != f.movedPair {
++				return false
++			}
+ 			prev = prev.Prev
+ 		default:
+ 			if prev.Type != token.TagType {
 @@ -7442,7 +7899,7 @@
  // comment right after the `?` drops that line break.
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
@@ -1346,15 +1387,15 @@
  	var text string
  	if tag, ok := value.(*ast.TagNode); ok && f.flow == 0 {
  		if def, ok := tagDefault(tag.Value); ok {
-@@ -8062,7 +8478,7 @@
+@@ -8081,7 +8612,7 @@
  			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
  		}
  	}
 -	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {
 +	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !propsAboveNode(n, value) {
  		if i := strings.LastIndex(tagText, tagName); i >= 0 && tagName == f.tagValue(tag.Start) && f.liftsTag(tag) {
- 			// The tag goes right before its plain scalar, as joinTagNode
- 			// writes it.
+ 			// The tag goes right before its plain scalar, or before the
+ 			// header of its block scalar, as joinTagNode writes it.
 @@ -8075,6 +8491,14 @@
  		text = f.withoutAliasAnchor(f.formatNode(value), value)
  		f.aliasTag = nil

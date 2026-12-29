@@ -2896,7 +2896,11 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		// key, as implicitMergeKey describes.
 		key = implicit
 	}
+	// niceyaml: a mapping in the value sets movedPair, movedColumn, and
+	// laterPair for its own pairs. The code below reads them for n.
+	movedPair, movedColumn, laterPair := f.movedPair, f.movedColumn, f.laterPair
 	value := f.formatAfterColon(keyComment, n.Value)
+	f.movedPair, f.movedColumn, f.laterPair = movedPair, movedColumn, laterPair
 	if isImplicitNull(n.Value) {
 		value += f.colonTail(n)
 	} else {
@@ -2918,8 +2922,8 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	colon := f.colonText(n)
 	if text, ok := f.propsKeyBeforeContinuedValue(n, key); ok {
 		// niceyaml: go-yaml refuses an implicit key with props and
-		// content before a continued value, as propsKeyBeforeContinuedValue
-		// describes.
+		// content before a continued value, and it misreads the first key
+		// below a local tag, as propsKeyBeforeContinuedValue describes.
 		key, colon = text, ":"
 	}
 	if _, ok := nodeUnderProps(n.Key).(*ast.MergeKeyNode); ok || merge {
@@ -2945,9 +2949,10 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 // which stands right of the props. So it refuses such a key with
 // "value is not allowed in this context", also when an alias writes the
 // value. It reads the props on a key without content before a block scalar,
-// as in "!!str : |", and it reads a key without props. It misreads a key
-// without props that firstKeyUnderTag reports, so propsKeyBeforeContinuedValue
-// rewrites that key too, as in "!t\n  ? 010\n  : |".
+// as in "!!str : |", and it reads a key without props. Before every value, it
+// misreads a key without props that firstKeyUnderTag reports. So
+// propsKeyBeforeContinuedValue rewrites that key before every value, as in
+// "!t\n  ? 010\n  : |" and "!t\n  ? 010\n  : x".
 //
 // A plain key goes under a `?`, and the colon starts the next line at the
 // column of the key, as in "? !!str a\n: |\n  x" and
@@ -2980,14 +2985,12 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 // key. So a key without props that starts with a marker, with "...", or
 // with a byte order mark takes double quotes, as in "\"--- a\": |".
 //
-// Go-yaml misreads these two kinds of keys without props before a quoted
-// scalar too. So propsKeyBeforeContinuedValue also rewrites them before a
-// block scalar that quotedBlockScalar reports, as in
-// "!t\n  ? 010\n  : \"\"" and "\"--- a\": \"\"". It keeps the props of a key
-// there.
+// Go-yaml misreads a key that starts with one of these before a quoted scalar
+// too. So propsKeyBeforeContinuedValue also quotes such a key before a block
+// scalar that quotedBlockScalar reports, as in "\"--- a\": \"\"". It keeps the
+// props of a key there.
 func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key string) (string, bool) {
-	continued := f.continuedValue(n.Value)
-	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !continued && !f.quotedBlockScalar(n.Value) {
+	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) {
 		return "", false
 	}
 	start := strings.LastIndexAny(key, "\r\n") + 1
@@ -3002,8 +3005,9 @@ func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key st
 		props = append(props, body[:end])
 		body = strings.TrimLeft(body[end:], " \t")
 	}
-	marker := len(props) == 0 && (bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") ||
-		strings.HasPrefix(body, bom.Mark))
+	continued := f.continuedValue(n.Value)
+	marker := len(props) == 0 && (continued || f.quotedBlockScalar(n.Value)) &&
+		(bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") || strings.HasPrefix(body, bom.Mark))
 	rewrites := continued
 	if len(props) == 0 {
 		rewrites = marker || f.firstKeyUnderTag(n)
@@ -8334,12 +8338,14 @@ func (f *Formatter) anchoredKeyBeforeContinuedValue(n *ast.AnchorNode) bool {
 // and reads as another value than a string, as in "!t\n  010: |". The text
 // that tagShorthand returns decides, so "!<tag:yaml.org,2002:map>" counts as
 // "!!map". Comments and the anchor of the mapping can stand between that tag
-// and the key. A tag on the line of the key does not count, because it tags
-// the key or is a second tag of the mapping, as in "!t\n  !!map 010: |",
-// which tagAboveKey leaves out. A later key does not count either, because
-// the tag before it can be the value of the pair before it, as in
-// "a: !!str\n010: |". The key can be an alias, and the tags before the
-// anchor of that alias do not count.
+// and the key. A second tag of the mapping can stand before the key on its
+// line, as in "!t\n  !!map 010: |". tagAboveKey leaves out that tag when the
+// pair is movedPair, so the key then follows the first tag in the text. When
+// the text keeps the second tag, as in "!t\n  !!map 010: x", go-yaml reads the
+// value of the key, so firstKeyUnderTag reports false. It also reports false
+// for a later key, because the tag before that key can be the value of the
+// pair before it, as in "a: !!str\n010: |". The key can be an alias, and the
+// tags before the anchor of that alias do not count.
 //
 // niceyaml: go-yaml reads a scalar right after such a tag as a string of its
 // source text. So it reads the key of "!t\n  010: |" as "010" and the key of
@@ -8374,6 +8380,9 @@ func (f *Formatter) firstKeyUnderTag(n *ast.MappingValueNode) bool {
 		case prev.Prev != nil && prev.Prev.Type == token.AnchorType:
 			prev = prev.Prev.Prev
 		case prev.Type == token.TagType && prev.Position.Line == line:
+			if n != f.movedPair {
+				return false
+			}
 			prev = prev.Prev
 		default:
 			if prev.Type != token.TagType {

@@ -27,11 +27,11 @@
 // null at the anchor. The text that the decoder hands an unmarshaler reads as
 // the value of its node, with the comments of the document. Go-yaml reads a
 // plain key right after the tag of its mapping, such as "!t", as a string of
-// its source text. So before a plain scalar on several lines or a block
-// scalar, the text writes a number, a boolean, or a null there under a "?", as
-// in "!t\n? 010\n: |". A plain key that starts with a document marker, "...",
-// or a byte order mark takes double quotes before the same values, as in
-// "\"--- a\": |". It does so only when no tag or anchor stands before the key.
+// its source text. So the text writes a number, a boolean, or a null there
+// under a "?", as in "!t\n? 010\n: x". A plain key that starts with a document
+// marker, "...", or a byte order mark takes double quotes before a plain scalar
+// on several lines or a block scalar, as in "\"--- a\": |". The text rewrites
+// these keys only when no tag or anchor stands before the key.
 // Go-yaml also refuses a line break between a core scalar tag, such as
 // "!!str", and the header of a block scalar. So the text writes the tag on the
 // line of the header. A block scalar can end a reference document without a

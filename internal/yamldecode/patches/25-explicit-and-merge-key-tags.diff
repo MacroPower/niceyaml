@@ -75,7 +75,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := f.unclaimed(keyComment(n.Key))
  		c := commentText(g)
-@@ -2669,18 +2675,31 @@
+@@ -2657,18 +2663,31 @@
  		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
@@ -107,8 +107,8 @@
 +		// key, as implicitMergeKey describes.
 +		key = implicit
  	}
- 	value := f.formatAfterColon(keyComment, n.Value)
- 	if isImplicitNull(n.Value) {
+ 	// niceyaml: a mapping in the value sets movedPair, movedColumn, and
+ 	// laterPair for its own pairs. The code below reads them for n.
 @@ -2688,6 +2707,9 @@
  	} else {
  		value = f.colonTail(n) + value
@@ -119,8 +119,8 @@
  	if lit, column, ok := indicatorOf(n.Value); ok && moved {
  		// niceyaml: the document counts the indentation indicator from the
  		// column of the first prop of the mapping. The text counts it from
-@@ -2648,6 +2670,18 @@
- 		// describes.
+@@ -2697,6 +2719,18 @@
+ 		// below a local tag, as propsKeyBeforeContinuedValue describes.
  		key, colon = text, ":"
  	}
 +	if _, ok := nodeUnderProps(n.Key).(*ast.MergeKeyNode); ok || merge {
@@ -138,9 +138,9 @@
  	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  }
  
-@@ -2726,16 +2760,17 @@
- // without props that firstKeyUnderTag reports, so propsKeyBeforeContinuedValue
- // rewrites that key too, as in "!t\n  ? 010\n  : |".
+@@ -2713,16 +2747,17 @@
+ // propsKeyBeforeContinuedValue rewrites that key before every value, as in
+ // "!t\n  ? 010\n  : |" and "!t\n  ? 010\n  : x".
  //
 -// A plain key goes under a `?`, and the colon starts the next line at
 -// the column of the key, as in "? !!str a\n: |\n  x" and
