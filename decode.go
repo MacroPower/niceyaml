@@ -4766,8 +4766,10 @@ func (n *Node) unmarshalerProblem(
 	list, ok := errors.AsType[yamldecode.Errors](err)
 	if ok && len(list) != 0 {
 		// The callback returned several errors, and the text of the
-		// unmarshaler heads them at its value.
-		problem.err = Invalid(problem.err, at.options(n.base)...)
+		// unmarshaler heads them at its value. The heading does not declare
+		// a fault, because the document is not at fault for a problem that
+		// comes from Unchecked.
+		problem.err = Locate(problem.err, at.options(n.base)...)
 	}
 
 	if placed.count == 1 && placed.node != nil {
@@ -5027,7 +5029,9 @@ func (n *Node) placeInnerError(
 
 	err = at.rebase(err, holdsPlaced)
 	if listed && heads {
-		err = Invalid(err, at.options(paths.Current())...)
+		// The heading does not declare a fault, for the reason that
+		// unmarshalerProblem gives.
+		err = Locate(err, at.options(paths.Current())...)
 	}
 
 	return err

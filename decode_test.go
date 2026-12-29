@@ -41672,12 +41672,54 @@ func (*plainBesideUnchecked) UnmarshalYAML(func(any) error) error {
 	return errors.Join(errors.New("from is odd"), niceyaml.Unchecked(errors.New("lookup stopped")))
 }
 
+// lookupYAML decodes itself through a callback and reports for every value
+// that its check could not run.
+type lookupYAML struct{}
+
+func (*lookupYAML) UnmarshalYAML(func(any) error) error {
+	return niceyaml.Unchecked(errors.New("lookup stopped"))
+}
+
+// panicYAML decodes itself through a callback and reports a
+// [niceyaml.PanicError] for every value.
+type panicYAML struct{}
+
+func (*panicYAML) UnmarshalYAML(func(any) error) error {
+	return &niceyaml.PanicError{Value: "boom"}
+}
+
 func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 	t.Parallel()
 
 	const ends = "x: {from: 1, to: 3}\n"
 
 	type custom struct{}
+
+	// The document is at fault for a wrong duration, but not for the error
+	// of a lookupYAML.
+	type mixed struct {
+		D time.Duration
+		I lookupYAML
+	}
+
+	type lookups struct {
+		I, J lookupYAML
+	}
+
+	type wrong struct {
+		D, E time.Duration
+		N    int
+	}
+
+	type panics struct {
+		D time.Duration
+		P panicYAML
+	}
+
+	type nested struct {
+		G callbackWrap[mixed, wrapText]
+		N int
+	}
 
 	// Decodes x through a function that returns the result of report.
 	decodeCustom := func(report func() error) func(context.Context, *niceyaml.Node) error {
@@ -41780,6 +41822,140 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 			),
 			faults: []bool{true, false},
 		},
+		"callback errors with one Unchecked": {
+			decode: decodeAs[struct{ X mixed }](),
+			input:  "x: {d: zz, i: 1}\n",
+			want: stringtest.JoinLF(
+				"2 problems",
+				`1:8: $.x.d: time: invalid duration "zz"`,
+				"1:15: $.x.i: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+		"wrapped callback errors with one Unchecked": {
+			decode: decodeAs[struct{ X callbackWrap[mixed, wrapText] }](),
+			input:  "x: {d: zz, i: 1}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items:",
+				`1:8: $.x.d: time: invalid duration "zz"`,
+				"1:15: $.x.i: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+		"moved callback errors with one Unchecked": {
+			decode: decodeAs[struct {
+				X callbackWrap[mixed, wrapRebase]
+			}](),
+			input: "x: {d: zz, i: 1}\n",
+			want: stringtest.JoinLF(
+				`1:1: $.x.a: time: invalid duration "zz"`,
+				"1:1: $.x.a: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+		"wrapped callback errors that are all Unchecked": {
+			decode: decodeAs[struct {
+				X callbackWrap[lookups, wrapText]
+			}](),
+			input: "x: {i: 1, j: 1}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items:",
+				"1:8: $.x.i: lookup stopped",
+				"1:14: $.x.j: lookup stopped",
+			),
+			faults: []bool{false, false},
+		},
+		"wrapped callback errors below a wrapped callback error": {
+			decode: decodeAs[struct {
+				X callbackWrap[nested, wrapText]
+			}](),
+			input: "x: {g: {d: zz, i: 1}, n: hi}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items:",
+				"1:5: $.x.g: items:",
+				`1:12: $.x.g.d: time: invalid duration "zz"`,
+				"1:19: $.x.g.i: lookup stopped",
+				"1:26: $.x.n: expected integer, got string",
+			),
+			faults: []bool{true, false, true},
+		},
+		"wrapped callback errors below a function that wraps them": {
+			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+				func(_ context.Context, _ *custom, decode func(any) error) error {
+					var v nested
+
+					err := decode(&v)
+					if err != nil {
+						return fmt.Errorf("custom: %w", err)
+					}
+
+					return nil
+				},
+			))),
+			input: "x: {g: {d: zz, i: 1}}\n",
+			want: stringtest.JoinLF(
+				"1:5: $.x.g: custom: items:",
+				`1:12: $.x.g.d: time: invalid duration "zz"`,
+				"1:19: $.x.g.i: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+		// The document is not at fault for any problem beside a panic,
+		// unless the problem declares a fault.
+		"wrapped callback errors with a panic": {
+			decode: decodeAs[struct {
+				X callbackWrap[panics, wrapText]
+			}](),
+			input: "x: {d: zz, p: 1}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items:",
+				`1:8: $.x.d: time: invalid duration "zz"`,
+				"1:15: $.x.p: panic: boom",
+			),
+			faults: []bool{false, false},
+		},
+		"wrapped callback errors of two wrong values": {
+			decode: decodeAs[struct{ X callbackWrap[wrong, wrapText] }](),
+			input:  "x: {d: zz, e: yy}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items:",
+				`1:8: $.x.d: time: invalid duration "zz"`,
+				`1:15: $.x.e: time: invalid duration "yy"`,
+			),
+			faults: []bool{true, true},
+		},
+		"moved callback errors of two wrong values": {
+			decode: decodeAs[struct {
+				X callbackWrap[wrong, wrapRebase]
+			}](),
+			input: "x: {d: zz, e: yy}\n",
+			want: stringtest.JoinLF(
+				`1:1: $.x.a: time: invalid duration "zz"`,
+				`1:1: $.x.a: time: invalid duration "yy"`,
+			),
+			faults: []bool{true, true},
+		},
+		"wrapped callback errors with a rejection of the decoder": {
+			decode: decodeAs[struct{ X callbackWrap[wrong, wrapText] }](),
+			input:  "x: {n: hi, d: zz}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: items:",
+				"1:8: $.x.n: expected integer, got string",
+				`1:15: $.x.d: time: invalid duration "zz"`,
+			),
+			faults: []bool{true, true},
+		},
+		"moved callback errors with a rejection of the decoder": {
+			decode: decodeAs[struct {
+				X callbackWrap[wrong, wrapRebase]
+			}](),
+			input: "x: {n: hi, d: zz}\n",
+			want: stringtest.JoinLF(
+				`1:1: $.x.a: time: invalid duration "zz"`,
+				"1:8: $.x.n: expected integer, got string",
+			),
+			faults: []bool{true, true},
+		},
 	}
 
 	for name, tc := range tcs {
@@ -41788,7 +41964,12 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 
 			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
 			require.EqualError(t, err, tc.want)
-			require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+			// A decode reports with ErrDecode each problem that the document
+			// is at fault for.
+			if slices.Contains(tc.faults, true) {
+				require.ErrorIs(t, err, niceyaml.ErrDecode)
+			}
 
 			var faults []bool
 
