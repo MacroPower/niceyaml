@@ -197,7 +197,7 @@
  	if pair := flowSequencePair(n); pair != nil {
  		f.pair, f.pairIndent = pair, indent+1
  	}
-@@ -669,12 +731,330 @@
+@@ -669,12 +732,314 @@
  		// in another collection.
  		text = placeIndicator(text, lit, indent, column)
  	}
@@ -288,9 +288,7 @@
 +// Without the keep indicator "+", the empty lines at the end do not change
 +// the value, so placeLastLine leaves them out, as in "|2\n   x\n". With a
 +// "+", each of them counts, so placeLastLine indents the last of them, as
-+// in "|2+\n   x\n  \n". A scalar that holds only line breaks reads the same
-+// without its indicator. Its lines do not show its indentation, so
-+// placeLastLine leaves out the indicator, as in "|+\n\n" for "|2+\n\n".
++// in "|2+\n   x\n  \n".
 +func (f *Formatter) placeLastLine(text string) string {
 +	lit, _, ok := indicatorOf(f.lastLiteral)
 +	if !ok {
@@ -312,12 +310,7 @@
 +	value := lit.Value.Value
 +	indent, ok := blankline.Indent(strings.Join(lines[head+1:], "\n"), value)
 +	if !ok {
-+		longest := longestLine(strings.Split(value, "\n"))
-+		if longest == 0 {
-+			lines[head] = withoutIndicator(lines[head], header)
-+			return strings.Join(lines, "\n")
-+		}
-+		indent = longestLine(lines[head+1:]) - longest
++		return text
 +	}
 +	if len(lines[last]) > indent || len(lines[last]) == indent && last < len(lines)-1 {
 +		return text
@@ -346,15 +339,6 @@
 +		}
 +	}
 +	return 0
-+}
-+
-+// longestLine returns the length in bytes of the longest line in lines.
-+func longestLine(lines []string) int {
-+	longest := 0
-+	for _, line := range lines {
-+		longest = max(longest, len(line))
-+	}
-+	return longest
 +}
 +
 +// withoutIndicator returns line without the indentation indicator of
@@ -556,12 +540,14 @@
  		return nil, 0, false
  	}
  	indicator := 0
-@@ -839,6 +1205,27 @@
+@@ -835,6 +1189,36 @@
  	return lit, indicator + spaces, true
  }
  
 +// blockScalarOf reports whether node, past its anchors and tags, is a
-+// block scalar. It returns that scalar.
++// block scalar that the formatter writes with its header. It returns that
++// scalar. It reports false for a scalar that writtenQuoted reports, whose
++// text does not hold a header or content lines.
 +func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 +	for {
 +		if anchor, ok := node.(*ast.AnchorNode); ok {
@@ -575,10 +561,17 @@
 +		break
 +	}
 +	lit, ok := node.(*ast.LiteralNode)
-+	if !ok || lit.Start == nil || lit.Value == nil || lit.Value.Token == nil {
++	if !ok || lit.Start == nil || lit.Value == nil || lit.Value.Token == nil || writtenQuoted(lit) {
 +		return nil, false
 +	}
 +	return lit, true
++}
++
++// writtenQuoted reports whether the formatter writes lit, a block scalar,
++// as a double-quoted scalar. That holds when the value of lit is empty or
++// holds only spaces, tabs, and line breaks, as formatLiteral describes.
++func writtenQuoted(lit *ast.LiteralNode) bool {
++	return strings.Trim(lit.Value.Value, " \t\n") == ""
 +}
 +
  // contentLines returns the count of the lines of the content of lit, up to
@@ -1024,14 +1017,22 @@
  }
  
  func (f *Formatter) formatString(n *ast.StringNode) string {
-@@ -1229,20 +1965,23 @@
+@@ -1235,20 +1968,31 @@
  // end of a block scalar with the keep indicator "+". Go-yaml's printer
  // then writes them. The last of them stays bare when the printer writes
  // a blank line after the scalar. The formatter writes each of those lines
 -// bare, so the text of the scalar does not depend on its place.
 +// bare, wherever the scalar sits. When a scalar with an indentation
-+// indicator ends the text, placeLastLine then indents the last of them or
-+// leaves out the indicator.
++// indicator ends the text, placeLastLine then indents the last of them.
++//
++// Go-yaml misreads or refuses many block scalars whose value is empty or
++// holds only spaces, tabs, and line breaks. It reads "|+" as "\n", and it
++// refuses "k: |\n\n# c" and "- |\n\n- a". So the formatter writes each
++// scalar that writtenQuoted reports as a double-quoted scalar on the line of
++// its header, as in "\"\"" for "|2+" and "\"\\n\"" for "|+\n\n". The quotes
++// hold the content, so the text leaves out the content lines. The token of
++// the content also holds the indent of the next entry, and the text keeps
++// that indent.
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 +	f.lastLiteral = n
  	content := f.origin(n.Value.Token)
@@ -1079,7 +1080,7 @@
  	keyComment := f.formatCommentGroup(n.Key.GetComment())
  	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
  		strings.HasPrefix(keyComment, "#") {
-@@ -1449,7 +2184,150 @@
+@@ -1434,7 +2170,172 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -1132,8 +1133,15 @@
 +// "...b: |". The tokenizer can drop a byte order mark at the start of a
 +// key. So a key without props that starts with a marker, with "...", or
 +// with a byte order mark takes double quotes, as in "\"--- a\": |".
++//
++// Go-yaml misreads these two kinds of keys without props before a quoted
++// scalar too. So propsKeyBeforeContinuedValue also rewrites them before a
++// block scalar that quotedBlockScalar reports, as in
++// "!t\n  ? 010\n  : \"\"" and "\"--- a\": \"\"". It keeps the props of a key
++// there.
 +func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key string) (string, bool) {
-+	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !f.continuedValue(n.Value) {
++	continued := f.continuedValue(n.Value)
++	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) || !continued && !f.quotedBlockScalar(n.Value) {
 +		return "", false
 +	}
 +	start := strings.LastIndexAny(key, "\r\n") + 1
@@ -1150,7 +1158,11 @@
 +	}
 +	marker := len(props) == 0 && (bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") ||
 +		strings.HasPrefix(body, bom.Mark))
-+	if len(props) == 0 && !marker && !f.firstKeyUnderTag(n) || body == "" || body[0] == '[' || body[0] == '{' {
++	rewrites := continued
++	if len(props) == 0 {
++		rewrites = marker || f.firstKeyUnderTag(n)
++	}
++	if !rewrites || body == "" || body[0] == '[' || body[0] == '{' {
 +		return "", false
 +	}
 +	if marker || strings.HasSuffix(body, ":") || body == "-" || body == "?" {
@@ -1205,10 +1217,10 @@
 +}
 +
 +// continuedValue reports whether value, past its anchors and tags, is a
-+// block scalar or a plain scalar on several lines, such as "|\n  x" or
-+// "x\n  y". It also reports an alias that leads to such a scalar, also
-+// through other aliases, because the formatter writes the scalar in place
-+// of the alias.
++// block scalar with text or a plain scalar on several lines, such as
++// "|\n  x" or "x\n  y". It also reports an alias that leads to such a
++// scalar, also through other aliases, because the formatter writes the
++// scalar in place of the alias.
 +//
 +// niceyaml: go-yaml counts the indent of the value of a block mapping from
 +// the column of the scalar of its key, and not from the column where the
@@ -1217,7 +1229,8 @@
 +// or left of that column, and go-yaml refuses them. So the formatter
 +// rewrites such a key before a value that continuedValue reports. Go-yaml
 +// does not count the indent of the lines of a quoted scalar or of a flow
-+// collection, so continuedValue does not report them.
++// collection, so continuedValue does not report them. It does not report a
++// block scalar that writtenQuoted reports for the same reason.
 +func (f *Formatter) continuedValue(value ast.Node) bool {
 +	if f.anchorNodeMap != nil {
 +		value = f.nodeUnderAliases(value)
@@ -1228,6 +1241,16 @@
 +	}
 +	_, ok := blockScalarOf(value)
 +	return ok
++}
++
++// quotedBlockScalar reports whether value, past its anchors, tags, and
++// aliases, is a block scalar that writtenQuoted reports.
++func (f *Formatter) quotedBlockScalar(value ast.Node) bool {
++	if f.anchorNodeMap != nil {
++		value = f.nodeUnderAliases(value)
++	}
++	lit, ok := nodeUnderProps(value).(*ast.LiteralNode)
++	return ok && lit.Value != nil && writtenQuoted(lit)
  }
  
  // colonText returns the text of the colon of n without the text after the
@@ -2933,7 +2956,7 @@
  	value := n.Value
  	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
  		name := "&" + a.Name.GetToken().Value
-@@ -4026,25 +5932,404 @@
+@@ -4026,25 +5932,413 @@
  	return prev != nil && prev.Type == token.MappingKeyType
  }
  
@@ -3221,7 +3244,16 @@
 +		return false
 +	}
 +	prev := start.Prev
-+	return prev == nil || prev.Position.Line < start.Position.Line || prev.Type == token.SequenceEntryType
++	if prev == nil || prev.Position.Line < start.Position.Line || prev.Type == token.SequenceEntryType {
++		return true
++	}
++	// The scanner puts the content of a block scalar without text on the
++	// line of the token after it.
++	header := prev.Prev
++	for header != nil && header.Type == token.CommentType {
++		header = header.Prev
++	}
++	return header != nil && (header.Type == token.LiteralType || header.Type == token.FoldedType)
 +}
 +
 +// tagBeforeColon reports whether n, a tag without content, stands right
@@ -3981,26 +4013,12 @@
  			g := f.lineComment(nn.Comment, nn.Start)
  			var props string
  			value := nn.Value
-@@ -5281,27 +7837,29 @@
+@@ -5289,27 +7958,29 @@
  		name := getFirstToken(nn.Name)
  		anchor := f.flowText(nn.Start) + f.flowText(name)
  		nameComment := f.nameComment(nn)
 -		if tag, ok := nn.Value.(*ast.TagNode); ok && nullBelowAnchors(tag.Value) {
 +		if tag, ok := nn.Value.(*ast.TagNode); ok && (nullBelowAnchors(tag.Value) || f.spelledStringDefault(tag)) {
-+			tagComment := f.lineComment(tag.Comment, tag.Start)
-+			// niceyaml: the text writes "null" or `""` without the tag,
-+			// as the case of a tag does. One comment ends the line of
-+			// the anchor, and it keeps the comments in document order.
-+			g := joinComments(nameComment, tagComment)
-+			if tag.Start.Position.Offset < nn.Start.Position.Offset {
-+				g = joinComments(tagComment, nameComment)
-+			}
-+			return f.flowProps(anchor, f.flowComment(g), f.formatFlowNull(tag, tag.Value))
-+		}
-+		if tag, ok := nn.Value.(*ast.TagNode); ok && f.directiveDropsTag(tag) {
-+			// niceyaml: the text writes the collection without the tag,
-+			// as directiveUntagged describes. One comment ends the
-+			// line of the anchor, as it does above a null.
  			tagComment := f.lineComment(tag.Comment, tag.Start)
 -			if _, ok := tag.Value.(*ast.AnchorNode); ok {
 -				// niceyaml: the tag stands between two anchors, as in
@@ -4010,10 +4028,23 @@
 -				g := f.flowComment(nameComment)
 -				inner := f.flowProps(nullTagName, f.flowComment(tagComment), f.formatFlow(tag.Value))
 -				return f.flowProps(anchor, g, inner)
--			}
++			// niceyaml: the text writes "null" or `""` without the tag,
++			// as the case of a tag does. One comment ends the line of
++			// the anchor, and it keeps the comments in document order.
++			g := joinComments(nameComment, tagComment)
++			if tag.Start.Position.Offset < nn.Start.Position.Offset {
++				g = joinComments(tagComment, nameComment)
+ 			}
 -			// niceyaml: the text writes "null" without the tag, as the
 -			// case of a tag does. One comment ends the line of the
 -			// anchor, and it keeps the comments in document order.
++			return f.flowProps(anchor, f.flowComment(g), f.formatFlowNull(tag, tag.Value))
++		}
++		if tag, ok := nn.Value.(*ast.TagNode); ok && f.directiveDropsTag(tag) {
++			// niceyaml: the text writes the collection without the tag,
++			// as directiveUntagged describes. One comment ends the
++			// line of the anchor, as it does above a null.
++			tagComment := f.lineComment(tag.Comment, tag.Start)
  			g := joinComments(nameComment, tagComment)
  			if tag.Start.Position.Offset < nn.Start.Position.Offset {
  				g = joinComments(tagComment, nameComment)

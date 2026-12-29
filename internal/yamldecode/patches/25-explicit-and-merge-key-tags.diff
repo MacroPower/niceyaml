@@ -179,7 +179,7 @@
  	if quoted {
  		text += " #"
  	}
-@@ -3165,26 +3194,55 @@
+@@ -3160,26 +3189,55 @@
  	return first.Position.Column - 1, true
  }
  
@@ -243,8 +243,8 @@
 +}
 +
  // continuedValue reports whether value, past its anchors and tags, is a
- // block scalar or a plain scalar on several lines, such as "|\n  x" or
- // "x\n  y". It also reports an alias that leads to such a scalar, also
+ // block scalar with text or a plain scalar on several lines, such as
+ // "|\n  x" or "x\n  y". It also reports an alias that leads to such a
 @@ -3214,13 +3272,12 @@
  // quotedKeyBeforeContinuedValue reports whether n, a pair of a block
  // mapping, has an explicit key whose node is a quoted scalar, and a value

@@ -16988,7 +16988,10 @@ func TestUnmarshalerBytesPropsKeyBeforeContinuedValue(t *testing.T) {
 	// key after the collection tag of its mapping starts the next line. A key
 	// that loses its anchor takes double quotes when it starts with a
 	// document marker, "...", or a byte order mark. Go-yaml ends the document
-	// at a "..." at the start of a line also without a blank after it.
+	// at a "..." at the start of a line also without a blank after it. A
+	// block scalar without text takes double quotes. Before it, the first key
+	// below a tag still goes under a `?`, and a key that starts with a
+	// document marker still takes double quotes.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -17148,6 +17151,30 @@ func TestUnmarshalerBytesPropsKeyBeforeContinuedValue(t *testing.T) {
 		"anchored first key below a tag line before a block scalar": {
 			src:  "v: !t\n  &a 010: |\n     y\n",
 			want: "!t\n  ? 010\n  : |\n     y",
+		},
+		"block scalar without text after the tag of the mapping": {
+			src:  "v: !t\n  010: |\n  b: 1\n",
+			want: "!t\n  ? 010\n  : \"\"\n  b: 1",
+		},
+		"block scalar without text after an anchored key": {
+			src:  "v: !t\n  &a 010: |+\n\n  b: 1\n",
+			want: "!t\n  &a 010: \"\\n\"\n  b: 1",
+		},
+		"alias of a block scalar without text after the tag of the mapping": {
+			src:  "r: &r |\nv: !t\n  010: *r\n  b: 1\n",
+			want: "!t\n  ? 010\n  : \"\"\n  b: 1",
+		},
+		"block scalar without text after an alias of a start marker": {
+			src:  "k: &k --- a\nv:\n  *k : |\n",
+			want: "\"--- a\": \"\"",
+		},
+		"block scalar without text after a tagged key": {
+			src:  "v:\n  !t a: |\n  b: 1\n",
+			want: "!t a: \"\"\nb: 1",
+		},
+		"block scalar without text after a later key": {
+			src:  "v: !t\n  b: 1\n  010: |\n",
+			want: "!t\n  b: 1\n  010: \"\"",
 		},
 		"anchored first key below a map tag line": {
 			src:  "v: !!map\n  &a 010: x\n     y\n",
@@ -20345,10 +20372,10 @@ func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
 	// The text that an unmarshaler gets lowers each comment line after an
 	// alias whose text ends its line to the indent of the alias. A line at
 	// that indent can still read as content below a header with an
-	// indentation indicator, or below a scalar without content. The comment
-	// line then starts at the column of the collection that holds the alias.
-	// So the line does not read as content of a block scalar that ends the
-	// text of the anchor. Go-yaml keeps the indent of the comment line.
+	// indentation indicator. The comment line then starts at the column of
+	// the collection that holds the alias. So the line does not read as
+	// content of a block scalar that ends the text of the anchor. Go-yaml
+	// keeps the indent of the comment line.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -20408,11 +20435,11 @@ func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
 		},
 		"scalar without content": {
 			src:  "m: &m |\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n  |\n# c\n- 3",
+			want: "-\n  \"\"\n  # c\n- 3",
 		},
 		"line of blanks with keep chomping": {
 			src:  "m: &m |+\n    \nv:\n  -\n    *m # d\n    # c\n  - 3\n",
-			want: "- # d\n  |+\n      \n# c\n- 3",
+			want: "- # d\n  \"\\n\"\n  # c\n- 3",
 		},
 		"content at the first column of its document": {
 			ref:  "--- &m |\nt\n",
@@ -21697,11 +21724,11 @@ func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
 		},
 		"content of blanks in a flow pair": {
 			src:  "a: &a |2\n    \nm: [k: *a]\n",
-			want: "k: |2\n    \n",
+			want: "k: \"  \\n\"\n",
 		},
 		"content of blanks below its key in a flow pair": {
 			src:  "a: &a |2\n    \nm: [k:\n  *a]\n",
-			want: "k:\n |2\n    \n",
+			want: "k:\n \"  \\n\"\n",
 		},
 	}
 
@@ -21718,52 +21745,52 @@ func TestUnmarshalerBytesAliasOfBlanksWithIndicator(t *testing.T) {
 	t.Parallel()
 
 	// A block scalar with an indentation indicator can hold only blanks
-	// past its indentation. The text of an alias puts that indentation at
-	// the indicator past the column of the block collection of the alias,
-	// and the blanks of the value follow it.
+	// past its indentation. The text of an alias writes the value in double
+	// quotes, so the column of the alias does not change the blanks. A
+	// no-break space is text, so a scalar that holds one keeps its header.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"nested sequence": {
 			src:  "a: &x |2\n    \nv:\n  - - *x\n  - 3\n",
-			want: "- - |2\n      \n- 3",
+			want: "- - \"  \\n\"\n- 3",
 		},
 		"alias on its own line in a sequence": {
 			src:  "a: &x |2+\n    \nv:\n  -\n    *x\n  - 3\n",
-			want: "-\n  |2+\n    \n- 3",
+			want: "-\n  \"  \\n\"\n- 3",
 		},
 		"alias on its own line in a nested mapping": {
 			src:  "a: &x |2\n    \nv:\n  - a:\n      *x\n    b: 1\n",
-			want: "- a:\n    |2\n      \n  b: 1",
+			want: "- a:\n    \"  \\n\"\n  b: 1",
 		},
 		"alias left of its anchor": {
 			src:  "z:\n    a: &x |2\n        \nv:\n  - *x\n  - 3\n",
-			want: "- |2\n    \n- 3",
+			want: "- \"  \\n\"\n- 3",
 		},
 		"alias behind a tagged alias": {
 			src:  "a: &x |2\n    \nb: &y !t *x\nv:\n  - - *y\n  - 3\n",
-			want: "- - |2\n      \n- 3",
+			want: "- - \"  \\n\"\n- 3",
 		},
 		"folded scalar": {
 			src:  "a: &x >2\n    \n     \nv:\n  - - *x\n  - 3\n",
-			want: "- - >2\n      \n       \n- 3",
+			want: "- - \"  \\n   \\n\"\n- 3",
 		},
 		"tab in the content": {
 			src:  "a: &x |2\n   \t\nv:\n  - - *x\n  - 3\n",
-			want: "- - |2\n     \t\n- 3",
+			want: "- - \" \\t\\n\"\n- 3",
 		},
 		"short line before the blanks": {
 			src:  "a: &x |2\n \n    \nv:\n  - - *x\n  - 3\n",
-			want: "- - |2\n   \n      \n- 3",
+			want: "- - \"\\n  \\n\"\n- 3",
 		},
 		"empty lines alone past the indicator of the alias": {
 			src:  "z:\n    a: &x |2+\n      \nv:\n  -\n    *x\n  - 3\n",
-			want: "-\n  |2+\n  \n- 3",
+			want: "-\n  \"\\n\"\n- 3",
 		},
 		"empty lines alone left of the indicator of the alias": {
 			src:  "a: &x |4+\n \nv:\n  - - *x\n  - 3\n",
-			want: "- - |4+\n \n- 3",
+			want: "- - \"\\n\"\n- 3",
 		},
 		"no-break spaces that fold to one line": {
 			src:  "a: &x >2\n  \u00a0\n  \u00a0\nv:\n  - - *x\n  - 3\n",
@@ -23063,73 +23090,68 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 func TestUnmarshalerBytesLineCommentAfterAliasOfEmptyBlockScalar(t *testing.T) {
 	t.Parallel()
 
-	// The empty lines after the header are the content of a block scalar
-	// that keeps them, so the text holds them after the comment. Go-yaml
-	// refuses an entry after such a scalar, also in a document without
-	// aliases and comments, so stockErr marks those texts.
+	// The text of the alias writes a block scalar without text in double
+	// quotes, and the line comment of the alias follows the quotes. Go-yaml
+	// reads each text as the document reads the value.
 	tcs := map[string]struct {
-		src      string
-		want     string
-		stockErr bool
+		src  string
+		want string
 	}{
 		"str tag": {
 			src:  "a: &x |+\n\nv: !!str *x # c\n",
-			want: "!!str  |+ # c\n\n",
+			want: "!!str  \"\\n\" # c\n",
 		},
 		"local tag": {
 			src:  "a: &x |+\n\nv: !t *x # c\n",
-			want: "|+ # c\n\n",
+			want: "\"\\n\" # c\n",
 		},
 		"two empty lines": {
 			src:  "a: &x |+\n\n\nv: !!str *x # c\n",
-			want: "!!str  |+ # c\n\n\n",
+			want: "!!str  \"\\n\\n\" # c\n",
 		},
 		"line breaks with carriage returns": {
 			src:  "a: &x |+\r\n\r\nv: !!str *x # c\r\n",
-			want: "!!str  |+ # c\n\n",
+			want: "!!str  \"\\n\" # c\r\n",
 		},
 		"folded scalar": {
 			src:  "a: &x >+\n\nv: !!str *x # c\n",
-			want: "!!str  >+ # c\n\n",
+			want: "!!str  \"\\n\" # c\n",
 		},
 		"comment after the header": {
 			src:  "a: &x |+ # h\n\nv: !!str *x # c\n",
-			want: "!!str  |+ # h # c\n\n",
+			want: "!!str  \"\\n\" # h # c\n",
 		},
 		"comment at the end of the document": {
 			src:  "a: &x |+\n\nv: !!str *x # c",
-			want: "!!str  |+ # c\n\n",
+			want: "!!str  \"\\n\" # c",
 		},
 		"alias of a tagged alias": {
 			src:  "a: &x |+\n\nb: &y !t *x # d\nv:\n  - *y # c\n",
-			want: "- |+ # d # c\n\n",
+			want: "- \"\\n\" # d # c\n",
 		},
 		"last item of a sequence": {
 			src:  "a: &x |+\n\nv:\n  - 1\n  - *x # c\n",
-			want: "- 1\n- |+ # c\n\n",
+			want: "- 1\n- \"\\n\" # c\n",
 		},
 		"item before another": {
-			src:      "a: &x |+\n\nv:\n  - *x # c\n  - 2\n",
-			want:     "- |+ # c\n\n- 2",
-			stockErr: true,
+			src:  "a: &x |+\n\nv:\n  - *x # c\n  - 2\n",
+			want: "- \"\\n\" # c\n- 2",
 		},
 		"value on the line below its key": {
-			src:      "a: &x |+\n\nv:\n  k:\n    *x # c\n  j: 2\n",
-			want:     "k: # c\n  |+\n\nj: 2",
-			stockErr: true,
+			src:  "a: &x |+\n\nv:\n  k:\n    *x # c\n  j: 2\n",
+			want: "k: # c\n  \"\\n\"\nj: 2",
 		},
 		"value before a comment line": {
-			src:      "a: &x |+\n\nv:\n  k: *x # c\n  # e\n  j: 2\n",
-			want:     "k: |+ # c\n\n# e\nj: 2",
-			stockErr: true,
+			src:  "a: &x |+\n\nv:\n  k: *x # c\n  # e\n  j: 2\n",
+			want: "k: \"\\n\" # c\n# e\nj: 2",
 		},
 		"clip chomping": {
 			src:  "a: &x |\n\nv:\n  k: *x # c\n  j: 2\n",
-			want: "k: | # c\nj: 2",
+			want: "k: \"\" # c\nj: 2",
 		},
 		"strip chomping": {
 			src:  "a: &x |-\n\nv:\n  k: *x # c\n  j: 2\n",
-			want: "k: |- # c\nj: 2",
+			want: "k: \"\" # c\nj: 2",
 		},
 	}
 
@@ -23153,14 +23175,7 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfEmptyBlockScalar(t *testing.T) {
 
 			var stock any
 
-			err := up.Unmarshal([]byte(got.V.s), &stock)
-			if tc.stockErr {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 			assert.Equal(t, want.V, stock)
 		})
 	}
@@ -24943,7 +24958,7 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// the line break of the document to the name of the alias. A value that
 	// is itself the alias keeps the header and the end of the scalar, because
 	// no entry or comment follows it in the text. A scalar whose lines all
-	// end keeps its header too, also when its value is empty.
+	// end keeps its header too. A scalar without text takes double quotes.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25100,17 +25115,17 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"scalar without content before empty lines": {
 			ref:  "a: &x |+",
 			src:  "v:\n  - *x\n\n\n  - 3\n",
-			want: "- |-\n- 3",
+			want: "- \"\"\n- 3",
 		},
 		"scalar without content before a comment line": {
 			ref:  "a: &x |",
 			src:  "v:\n  - *x\n      # f\n  - 3\n",
-			want: "- |-\n# f\n- 3",
+			want: "- \"\"\n# f\n- 3",
 		},
 		"last line of blanks after keep chomping": {
 			ref:  "a: &x |+\n  ",
 			src:  "v:\n  - *x\n  - 3\n",
-			want: "- |+\n  \n- 3",
+			want: "- \"\\n\"\n- 3",
 		},
 		"last line of blanks past the indent of the scalar": {
 			ref:  "a: &x |2\n  t\n    ",
@@ -25142,12 +25157,12 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"line of blanks after a header without content": {
 			ref:  "a: &x |2\n  ",
 			src:  "v:\n  -\n    *x\n  - 3\n",
-			want: "-\n  |2\n- 3",
+			want: "-\n  \"\"\n- 3",
 		},
 		"header with a comment that ends its line": {
 			ref:  "a: &x | # h\n",
 			src:  "v:\n  - *x\n  # f\n",
-			want: "- | # h\n# f\n",
+			want: "- \"\" # h\n# f\n",
 		},
 		"alias as the whole value": {
 			ref:  "a: &x |\n  t",
@@ -25219,7 +25234,9 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 	// The block scalar of an explicit key without a colon ends the input
 	// without a line break. The text writes a colon on the line after the
 	// key, so it ends the last line of the scalar. The header takes strip
-	// chomping when the value does not hold that line break.
+	// chomping when the value does not hold that line break. A scalar
+	// without text takes double quotes, and the colon follows on the next
+	// line.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25268,11 +25285,11 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		},
 		"scalar without content": {
 			src:  "v:\n  ? |",
-			want: "? |-\n:\n",
+			want: "? \"\"\n:\n",
 		},
 		"last line of blanks after keep chomping": {
 			src:  "v:\n  ? |+\n    ",
-			want: "? |+\n  \n:\n",
+			want: "? \"\\n\"\n:\n",
 		},
 		"last line of blanks past the indent of the scalar": {
 			src:  "v:\n  ? |\n    t\n     ",
@@ -25286,9 +25303,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		},
 		"indentation indicator before a line of blanks": {
 			src:  "v:\n  ? |2\n      ",
-			want: "? |2-\n    \n:\n",
-			// Go-yaml reads the line of blanks as a key of its own.
-			stock: map[string]any{"": nil, "  \n": nil},
+			want: "? \"  \"\n:\n",
 		},
 		"scalar at the end of a mapping key": {
 			src:     "v:\n  ? a: 1\n    b: |\n      t",
@@ -25311,10 +25326,9 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 			want: "? |-\n  t\n:\n",
 		},
 		"alias of an indentation indicator before a line of blanks": {
-			ref:   "a: &x\n  ? |2\n      ",
-			src:   "v: *x",
-			want:  "? |2-\n    \n:\n",
-			stock: map[string]any{"": nil, "  \n": nil},
+			ref:  "a: &x\n  ? |2\n      ",
+			src:  "v: *x",
+			want: "? \"  \"\n:\n",
 		},
 		"alias of an explicit key in an explicit key": {
 			ref:     "a: &x\n  ? ? |\n      t",
@@ -25378,9 +25392,9 @@ func TestUnmarshalerBytesKeepScalarWithoutFinalNewline(t *testing.T) {
 	t.Parallel()
 
 	// A line of blanks that is the only line under a "+" header is an empty
-	// line of the scalar, although no line break ends it. The text loses the
-	// indent of its root node on that line. When no blank is left, the text
-	// ends the line with a line break.
+	// line of the scalar, although no line break ends it. The text writes the
+	// value of such a scalar in double quotes, so it holds that line at any
+	// indent.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25388,19 +25402,19 @@ func TestUnmarshalerBytesKeepScalarWithoutFinalNewline(t *testing.T) {
 	}{
 		"blanks as wide as the indent of the value": {
 			src:  "v:\n  k: |+\n  ",
-			want: "k: |+\n\n",
+			want: "k: \"\\n\"\n",
 		},
 		"fewer blanks than the indent of the value": {
 			src:  "v:\n  k: |+\n ",
-			want: "k: |+\n\n",
+			want: "k: \"\\n\"\n",
 		},
 		"more blanks than the indent of the value": {
 			src:  "v:\n  k: |+\n    ",
-			want: "k: |+\n  ",
+			want: "k: \"\\n\"\n",
 		},
 		"empty line before the blanks": {
 			src:  "v:\n  k: |+\n\n  ",
-			want: "k: |+\n\n",
+			want: "k: \"\\n\"\n",
 		},
 		"text before the blanks": {
 			src:  "v:\n  k: |+\n    t\n  ",
@@ -25408,7 +25422,7 @@ func TestUnmarshalerBytesKeepScalarWithoutFinalNewline(t *testing.T) {
 		},
 		"clip chomping": {
 			src:  "v:\n  k: |\n  ",
-			want: "k: |\n",
+			want: "k: \"\"\n",
 		},
 		"strip chomping after text": {
 			src:  "v:\n  k: |-\n    t\n  ",
@@ -25416,41 +25430,41 @@ func TestUnmarshalerBytesKeepScalarWithoutFinalNewline(t *testing.T) {
 		},
 		"folded scalar": {
 			src:  "v:\n  k: >+\n  ",
-			want: "k: >+\n\n",
+			want: "k: \"\\n\"\n",
 		},
 		"comment after the header": {
 			src:  "v:\n  k: |+ # c\n  ",
-			want: "k: |+ # c\n\n",
+			want: "k: \"\\n\" # c\n",
 		},
 		"anchor and tag": {
 			src:  "v:\n  k: &a !!str |+\n  ",
-			want: "k: &a !!str |+\n\n",
+			want: "k: &a !!str \"\\n\"\n",
 		},
 		"indentation indicator": {
 			src:  "v:\n  k: |2+\n  ",
-			want: "k: |+\n\n",
+			want: "k: \"\\n\"\n",
 		},
 		"sequence": {
 			src:  "v:\n  - 1\n  - |+\n  ",
-			want: "- 1\n- |+\n\n",
+			want: "- 1\n- \"\\n\"\n",
 		},
 		"mapping under a tag": {
 			src:  "v:\n  - !t\n    k: |+\n  ",
-			want: "- !t\n  k: |+\n\n",
+			want: "- !t\n  k: \"\\n\"\n",
 		},
 		"value of an explicit key": {
 			src:  "v:\n  ? a\n  : |+\n  ",
-			want: "? a\n: |+\n\n",
+			want: "? a\n: \"\\n\"\n",
 		},
 		"alias as the whole value": {
 			ref:  "a: &x\n  k: |+\n  ",
 			src:  "v: *x",
-			want: "k: |+\n\n",
+			want: "k: \"\\n\"\n",
 		},
 		"alias in a collection": {
 			ref:  "a: &x\n  k: |+\n  ",
 			src:  "v:\n  - *x",
-			want: "-\n  k: |+\n  \n",
+			want: "-\n  k: \"\\n\"\n",
 		},
 	}
 
@@ -25489,7 +25503,7 @@ func TestUnmarshalerBytesKeepScalarWithoutFinalNewline(t *testing.T) {
 		var got struct{ A struct{ V bytesValue } }
 
 		require.NoError(t, yaml.Unmarshal([]byte("a:\n  v: |+\n  "), &got))
-		assert.Equal(t, "|+\n\n", got.A.V.s)
+		assert.Equal(t, "\"\\n\"\n", got.A.V.s)
 	})
 }
 
@@ -27422,8 +27436,8 @@ func TestUnmarshalerBytesBlockScalarWithIndicatorBeforeEmptyLine(t *testing.T) {
 	// Go-yaml refuses a block scalar with an indentation indicator when the
 	// input ends with an empty line of the scalar. The text that an
 	// unmarshaler gets then ends at the content. Under the keep indicator
-	// "+", it indents the last empty line. Without content, it leaves out
-	// the indentation indicator.
+	// "+", it indents the last empty line. Without content, it holds the
+	// value in double quotes.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -27438,7 +27452,7 @@ func TestUnmarshalerBytesBlockScalarWithIndicatorBeforeEmptyLine(t *testing.T) {
 		},
 		"keep without content": {
 			src:  "v: |2+\n\nw: 1\n",
-			want: "|+\n\n",
+			want: "\"\\n\"\n",
 		},
 		"keep in a nested sequence": {
 			src:  "v:\n  - - |2+\n       x\n\nw: 1\n",
@@ -27490,97 +27504,97 @@ func TestUnmarshalerBytesCommentLineAfterEmptyBlockScalar(t *testing.T) {
 	t.Parallel()
 
 	// A comment line at or left of the key ends a block scalar without
-	// content. In the text of the scalar alone and in the text of an alias,
-	// the line would read as content, or go-yaml would refuse it after a
-	// header with an indentation indicator. The text that an unmarshaler
-	// gets then leaves out the line.
+	// content. The line belongs to the node after the scalar, so the text of
+	// the scalar alone and the text of an alias leave it out. The text holds
+	// the scalar in double quotes, so a comment line that the text keeps
+	// does not read as content.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"clip": {
 			src:  "v: |\n# d\n",
-			want: "|\n",
+			want: "\"\"\n",
 		},
 		"strip": {
 			src:  "v: |-\n# d\n",
-			want: "|-\n",
+			want: "\"\"\n",
 		},
 		"folded": {
 			src:  "v: >\n# d\n",
-			want: ">\n",
+			want: "\"\"\n",
 		},
 		"empty line before the comment line": {
 			src:  "v: |\n\n# d\n",
-			want: "|\n",
+			want: "\"\"\n",
 		},
 		"line of spaces before the comment line": {
 			src:  "v: |\n   \n# d\n",
-			want: "|\n",
+			want: "\"\"\n",
 		},
 		"keep with an empty line": {
 			src:  "v: |+\n\n# d\n",
-			want: "|+\n\n",
+			want: "\"\\n\"\n",
 		},
 		"indentation indicator": {
 			src:  "v: |2\n# d\n",
-			want: "|2\n",
+			want: "\"\"\n",
 		},
 		"comment line before another key": {
 			src:  "v: |\n# d\nw: 1\n",
-			want: "|\n",
+			want: "\"\"\n",
 		},
 		"comment line at the end of the input": {
 			src:  "v: |\n# d",
-			want: "|\n",
+			want: "\"\"\n",
 		},
 		"comment on the header line": {
 			src:  "v: | # c\n# d\n",
-			want: "| # c\n",
+			want: "\"\" # c\n",
 		},
 		"comment line above the header": {
 			src:  "v:\n  # c\n  |\n# d\n",
-			want: "# c\n  |\n",
+			want: "# c\n  \"\"\n",
 		},
 		"anchor and tag": {
 			src:  "v: &a !!str |\n# d\n",
-			want: "!!str |\n",
+			want: "!!str \"\"\n",
 		},
 		"alias": {
 			src:  "a: &x |\n# d\nv: *x\n",
-			want: "|\n",
+			want: "\"\"\n",
 		},
 		"pair of a mapping above a comment line left of its key": {
 			src:  "v:\n  k: |\n# d\n",
-			want: "k: |\n",
+			want: "k: \"\"\n",
 		},
 		"alias in a mapping": {
 			src:  "a: &x |\n# d\nv:\n  k: *x\n  j: 2\n",
-			want: "k: |\nj: 2",
+			want: "k: \"\"\nj: 2",
 		},
 		"alias in a sequence": {
 			src:  "a: &x |\n# d\nv:\n  - *x\n",
-			want: "- |\n",
+			want: "- \"\"\n",
 		},
 		"tagged alias with a line comment": {
 			src:  "a: &x |\n# d\nv:\n  k: !!str *x # c\n",
-			want: "k: !!str  | # c\n",
+			want: "k: !!str  \"\" # c\n",
 		},
 		"tagged alias of a tagged scalar": {
 			src:  "a: &x !!str |\n# d\nv: !!str *x\n",
-			want: "!!str |\n",
+			want: "!!str \"\"\n",
 		},
 		"tagged alias of a tagged scalar in a mapping": {
 			src:  "a: &x !t |\n# d\nv:\n  k: !!str *x\n",
-			want: "k: !!str |\n",
+			want: "k: !!str \"\"\n",
 		},
 		"pair of a mapping keeps the comment line": {
 			src:  "v:\n  k: |\n  # d\n",
-			want: "k: |\n# d\n",
+			want: "k: \"\"\n# d\n",
 		},
 		"alias of a mapping keeps the comment line": {
 			src:  "a: &x\n  k: |\n  # d\nv:\n  - *x\n",
-			want: "-\n  k: |\n  # d\n",
+			want: "-\n  k: \"\"\n  # d\n",
 		},
 	}
 

@@ -64,19 +64,19 @@
 -	if least, ok := leastIndent(content); ok {
 -		shiftLines(content, f.pairIndent-1+indent-least)
 -	}
-+	shiftLines(content, contentShift(content, lit, f.pairIndent-1+indent))
++	shiftLines(content, contentShift(content, f.pairIndent-1+indent))
  	for i := end; i < len(lines); i++ {
  		if text := strings.TrimLeft(lines[i], " \t"); text != "" {
  			lines[i] = strings.Repeat(" ", f.pairIndent-1) + text
-@@ -586,15 +598,33 @@
+@@ -587,15 +597,33 @@
  // scalar and the column, counted from the indent of its mapping, where
  // the leftmost line of its content starts. That column is the indicator
  // plus the fewest spaces that start a line of the value of the scalar,
 -// past the lines of blanks alone.
-+// past the lines of blanks alone. For a value that holds only blanks, that
-+// column is the indicator. The anchor of n can hold another alias under a
-+// tag, as in "b: &y !t *x", so aliasIndicator reads the node that
-+// nodeUnderAliases finds.
++// past the lines of blanks alone. It reports false for a scalar that
++// writtenQuoted reports, as blockScalarOf does. The anchor of n can hold
++// another alias under a tag, as in "b: &y !t *x", so aliasIndicator reads
++// the node that nodeUnderAliases finds.
  func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
  	alias, ok := n.(*ast.AliasNode)
  	if !ok || f.anchorNodeMap == nil {
@@ -106,7 +106,7 @@
  	}
  	lit, ok := node.(*ast.LiteralNode)
  	if !ok || lit.Start == nil || lit.Value == nil || lit.Value.Token == nil {
-@@ -617,6 +644,91 @@
+@@ -614,6 +642,79 @@
  	return lit, indicator + spaces, true
  }
  
@@ -123,26 +123,14 @@
 +}
 +
 +// contentShift returns the count of spaces that move lines, the content
-+// lines of lit, a block scalar with an indentation indicator, so that the
++// lines of a block scalar with an indentation indicator, so that the
 +// leftmost of them starts at column. A negative count moves the lines left.
-+//
-+// When every line holds only blanks, the lines do not show where the content
-+// starts, because the blanks past the indentation of lit belong to its
-+// value. The longest line then holds that indentation and the longest line
-+// of the value. So the count moves the end of that indentation to column. A
-+// value that holds only line breaks does not show the indentation. Its lines
-+// read as empty lines up to column, so they move only when one of them ends
-+// past column.
-+func contentShift(lines []string, lit *ast.LiteralNode, column int) int {
++// It returns 0 when every line holds only blanks.
++func contentShift(lines []string, column int) int {
 +	if least, ok := leastIndent(lines); ok {
 +		return column - least
 +	}
-+	blanks := longestLine(strings.Split(lit.Value.Value, "\n"))
-+	by := column + blanks - longestLine(lines)
-+	if blanks == 0 {
-+		return min(by, 0)
-+	}
-+	return by
++	return 0
 +}
 +
 +// placeIndicator moves the lines of lit, a block scalar with an
@@ -174,7 +162,7 @@
 +			indentPast(lines[1:i+1], block+1)
 +		}
 +		content := lines[i+1 : min(i+1+contentLines(lit), len(lines))]
-+		shiftLines(content, contentShift(content, lit, block+column))
++		shiftLines(content, contentShift(content, block+column))
 +		return strings.Join(lines, "\n")
 +	}
 +	return text
@@ -595,9 +583,9 @@
  // splitCommentGroup splits the comments of g at tk. It returns a group of
  // the comments that come before tk in the document, and a group of the
  // others. Each group is nil when it holds no comment.
-@@ -2280,6 +2591,12 @@
- 		// flow collection.
- 		return leadingBlanks(f.origin(n.Start)) + f.formatAnchor(anchor)
+@@ -2286,6 +2607,12 @@
+ 		}
+ 		return leadingBlanks(f.origin(n.Start)) + text
  	}
 +	if tag, ok := f.emptySequenceTag(n); ok {
 +		// The text of one item starts outside every flow collection, so

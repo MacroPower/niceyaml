@@ -176,7 +176,7 @@
  func getIndentNumByFirstLineToken(tk *token.Token) int {
  	defaultIndent := tk.Position.Column - 1
  
-@@ -363,14 +456,211 @@
+@@ -363,14 +456,208 @@
  
  func (f *Formatter) format(n ast.Node) string {
  	f.hold(n)
@@ -335,10 +335,7 @@
 +	if indicator == 0 {
 +		return nil, 0, false
 +	}
-+	spaces, ok := leastIndent(strings.Split(lit.Value.Value, "\n"))
-+	if !ok {
-+		spaces = 0
-+	}
++	spaces, _ := leastIndent(strings.Split(lit.Value.Value, "\n"))
 +	return lit, indicator + spaces, true
 +}
 +

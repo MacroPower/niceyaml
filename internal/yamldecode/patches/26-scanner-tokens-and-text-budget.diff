@@ -715,7 +715,7 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1338,6 +1417,145 @@
+@@ -1347,6 +1426,142 @@
  	return -1
  }
  
@@ -767,7 +767,7 @@
 +			continue
 +		}
 +		l.from, l.to = i+1, min(i+1+contentLines(lit), len(l.lines))
-+		l.by = contentShift(l.lines[l.from:l.to], lit, column-l.add)
++		l.by = contentShift(l.lines[l.from:l.to], column-l.add)
 +		return true
 +	}
 +	return false
@@ -777,9 +777,8 @@
 +// lit, a block scalar, reads as more of that content in the text that l
 +// lays out. The scalar stands in a block collection at the column block. An
 +// indentation indicator counts that column from block. Without an
-+// indicator, the content of lit gives the column. When lit holds only
-+// blanks, any line past block reads as content. contentColumn reports false
-+// when the lines of l do not hold the header of lit.
++// indicator, the content of lit gives the column. contentColumn reports
++// false when the lines of l do not hold the header of lit.
 +func (l *aliasLayout) contentColumn(lit *ast.LiteralNode, block int) (int, bool) {
 +	for i, line := range l.lines {
 +		if !holdsHeader(line, lit.Start.Value) {
@@ -788,10 +787,8 @@
 +		if at := strings.IndexAny(lit.Start.Value, "123456789"); at >= 0 {
 +			return block + int(lit.Start.Value[at]-'0'), true
 +		}
-+		if least, ok := leastIndent(l.lines[i+1 : min(i+1+contentLines(lit), len(l.lines))]); ok {
-+			return least + l.add, true
-+		}
-+		return block + 1, true
++		least, _ := leastIndent(l.lines[i+1 : min(i+1+contentLines(lit), len(l.lines))])
++		return least + l.add, true
 +	}
 +	return 0, false
 +}
@@ -800,9 +797,9 @@
 +// of n, an alias at indent, that l lays out. That is indent, unless the
 +// text is a block scalar that reads a comment line at indent as content.
 +// The content of a scalar with an indentation indicator can start at
-+// indent, as in "-\n  |2\n  t", and a scalar without content reads any
-+// line past its block collection as content. The comment lines then start
-+// at the column of that collection, as in "-\n  |2\n  t\n# c".
++// indent, as in "-\n  |2\n  t". The comment lines then start at the column
++// of the block collection that holds the scalar, as in
++// "-\n  |2\n  t\n# c".
 +func (f *Formatter) commentIndentBelow(n *ast.AliasNode, l *aliasLayout, indent int) int {
 +	lit, ok := blockScalarOf(f.nodeUnderAliases(n))
 +	if !ok {
@@ -1408,7 +1405,7 @@
  //
  // With comments, the formatter moves such a comment to a later line. The
  // comment takes the line break after it along. The text of the node then
-@@ -7989,18 +8285,23 @@
+@@ -8394,18 +8685,23 @@
  		next.Position.Line == tk.Position.Line
  }
  
@@ -1419,11 +1416,6 @@
 -// the `?` for each column between the two tokens, when the text of the
 -// `?` does not start with blanks. The colon of the key then keeps its
 -// column relative to the `?`.
--//
--// The lexer leaves the indent of a `?` that starts its line after a
--// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
--// Without comments, the text of such a `?` holds a line break for each
--// line of the comments before it. With comments, the formatter writes
 +// keyIndicator writes tk, the `?` of an explicit key. The scanner of
 +// internal/yamlscan gives the blanks between a "-" or a `?` and a `?`
 +// after it on the same line to the text of the later `?`, as in " ?" for
@@ -1431,7 +1423,11 @@
 +// keyIndicator writes a space before the `?` for each column between the
 +// two tokens, when the text of the `?` does not start with blanks. The
 +// colon of the key then keeps its column relative to the `?`.
-+//
+ //
+-// The lexer leaves the indent of a `?` that starts its line after a
+-// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
+-// Without comments, the text of such a `?` holds a line break for each
+-// line of the comments before it. With comments, the formatter writes
 +// The `?` that the parser puts in front of a flow collection key does not
 +// have text. The text of the key holds the blanks after the "-" or the
 +// `?`, as in " [" for "- [a]: b". So keyIndicator does not write blanks

@@ -234,7 +234,7 @@
  		}
  		if node != nil && f.budget != nil && *f.budget < 0 {
  			return ""
-@@ -4165,14 +4295,20 @@
+@@ -4227,9 +4357,9 @@
  				*f.budget -= len(formatted)
  			}
  			if f.flow > 0 {
@@ -246,19 +246,6 @@
  				// The line comment of the alias holds the line break that
  				// ends the line of the alias. It takes the place of the
  				// line breaks after the text of an anchor on one line, so
--				// the comment stays on the line of the alias.
--				formatted = body
-+				// the comment stays on the line of the alias. After the
-+				// header of a block scalar without content, the later line
-+				// breaks are its empty lines, as in "|+\n\n". So a block
-+				// scalar keeps its line breaks, and placeAliasComment puts
-+				// the comment after the header.
-+				if _, ok := f.nodeUnderAliases(node).(*ast.LiteralNode); !ok {
-+					formatted = body
-+				}
- 			}
- 			if body := strings.TrimRight(formatted, " \t"); endsWithLineBreak(body) {
- 				// The text of the anchor ends with the indent of the line
 @@ -4225,12 +4361,109 @@
  				// them after it indents the lines of the text.
  				formatted = lead + text

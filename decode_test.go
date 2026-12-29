@@ -5703,6 +5703,40 @@ func TestCustomUnmarshaler(t *testing.T) {
 		}
 	})
 
+	// The text writes a block scalar without text in double quotes, so the
+	// null key keeps its anchor there and the function runs.
+	t.Run("alias key of an anchored null before an empty block scalar", func(t *testing.T) {
+		t.Parallel()
+
+		type key struct{ Name string }
+
+		type config struct {
+			V map[*key]any `yaml:"v"`
+		}
+
+		rules := niceyaml.OverrideTypeRules(
+			niceyaml.CustomUnmarshaler(func(_ context.Context, k *key, _ func(any) error) error {
+				k.Name = "rule"
+
+				return nil
+			}),
+			niceyaml.CustomUnmarshaler(func(_ context.Context, c *config, decode func(any) error) error {
+				type fields config
+
+				return decode((*fields)(c))
+			}),
+		)
+
+		got, err := yamltest.FirstDocument(t, "q: &q ~\nv:\n  *q : |\n").Decode[config](t.Context(), rules)
+		require.NoError(t, err)
+		require.Len(t, got.V, 1)
+
+		for k, v := range got.V {
+			assert.Equal(t, &key{Name: "rule"}, k)
+			assert.Empty(t, v)
+		}
+	})
+
 	// The text for the decode function leaves out the anchor of a key before
 	// a plain scalar on several lines, and it moves the key after a "!!map"
 	// tag to the next line. The key then starts its line, where "---" and
@@ -46539,7 +46573,7 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"null tag without content": {
 			input: "v: !!null |2\n",
-			want:  "!!null |2\n",
+			want:  "!!null \"\"\n",
 		},
 	}
 
@@ -46683,8 +46717,8 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 	// Go-yaml refuses a block scalar with an indentation indicator when the
 	// input ends with an empty line of the scalar. So the text of such a
 	// scalar leaves out the empty lines at its end, or it indents the last
-	// of them under the keep indicator "+". Go-yaml reads the text as the
-	// document reads it.
+	// of them under the keep indicator "+". A scalar without text takes
+	// double quotes. Go-yaml reads the text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -46735,7 +46769,7 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"empty lines without content": {
 			input: "v: |2\n\n\n",
-			want:  "|\n\n\n",
+			want:  "\"\"\n",
 		},
 		"indented empty line at the end": {
 			input: "v: |2\n   x\n\n  \nw: 1\n",
@@ -46759,7 +46793,7 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"keep indicator with content of spaces": {
 			input: "v: |2+\n    \n\nw: 1\n",
-			want:  "|2+\n    \n  \n",
+			want:  "\"  \\n\\n\"\n",
 		},
 		"keep indicator with spaces without a line break at the end": {
 			input: "v: |2+\n   x\n\n ",
@@ -46771,7 +46805,7 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"keep indicator without content": {
 			input: "v: |2+\n\nw: 1\n",
-			want:  "|+\n\n",
+			want:  "\"\\n\"\n",
 		},
 		"str tag": {
 			input: "v: !!str |2\n   x\n\nw: 1\n",
@@ -46803,15 +46837,15 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"last entry of a mapping without content": {
 			input: "v:\n  k: |2+\n\nw: 1\n",
-			want:  "k: |+\n\n",
+			want:  "k: \"\\n\"\n",
 		},
 		"comment after a scalar without content in a sequence": {
 			input: "v:\n  - |2\n  # d\n\n",
-			want:  "- |2\n# d\n\n",
+			want:  "- \"\"\n# d\n\n",
 		},
 		"comment after a scalar without content in a mapping": {
 			input: "v:\n  k: |2\n  # d\n\n",
-			want:  "k: |2\n# d\n\n",
+			want:  "k: \"\"\n# d\n\n",
 		},
 		"alias in the last entry of a mapping": {
 			input: "a: &x |2+\n   x\n\nv:\n  k: *x\n",
@@ -46823,11 +46857,11 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"plain scalar that holds the header of the scalar before it": {
 			input: "v:\n  a: |2-\n\n  b: run |2-\n\nw: 1\n",
-			want:  "a: |2-\n\nb: run |2-\n\n",
+			want:  "a: \"\"\n\nb: run |2-\n\n",
 		},
 		"plain scalar with a line that holds the header of the scalar before it": {
 			input: "v:\n  a: |1\n\n  b: cat x\n    |1\n\nw: 1\n",
-			want:  "a: |1\n\nb: cat x\n  |1\n\n",
+			want:  "a: \"\"\n\nb: cat x\n  |1\n\n",
 		},
 		"plain scalar that holds the header of the kept scalar before it": {
 			input: "v:\n  a: |2+\n     x\n\n  b: a |2+\n    c\n\nw: 1\n",
@@ -46835,7 +46869,7 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"alias of a plain scalar that holds the header of the scalar before it": {
 			input: "a: &x run |2-\n\nv:\n  - |2-\n  - *x\n\nw: 1\n",
-			want:  "- |2-\n- run |2-\n\n",
+			want:  "- \"\"\n- run |2-\n\n",
 		},
 		"no indentation indicator": {
 			input: "v: |+\n  x\n\nw: 1\n",
@@ -46869,45 +46903,158 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 	}
 }
 
-func TestDocument_Decode_TextOfEmptyBlockScalarBeforeComment(t *testing.T) {
+func TestDocument_Decode_TextOfBlockScalarWithoutText(t *testing.T) {
 	t.Parallel()
 
 	type wrapper struct {
 		V rawText `yaml:"v"`
 	}
 
-	// The text of a block scalar without content leaves out the comment
-	// line that ends the scalar in the document. The scalar is the root
-	// node of the text or the value of an alias in it. There the line would
-	// read as content, or go-yaml would refuse it after a header with an
-	// indentation indicator.
+	// Go-yaml misreads or refuses many block scalars without text, such
+	// as "|+" or a "|" above an empty line and another entry. A type that
+	// reads text gets the value of such a scalar in double quotes. Go-yaml
+	// and niceyaml read the text as the document reads the value. A comment
+	// line that ends the scalar belongs to the node after it, so the text
+	// holds the line only when it holds that node.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"comment in column 1": {
 			input: "v: |\n# d\n",
-			want:  "|\n",
+			want:  "\"\"\n",
 		},
 		"empty line before the comment": {
 			input: "v: |\n\n# d\n",
-			want:  "|\n",
+			want:  "\"\"\n",
 		},
 		"empty line kept before the comment": {
 			input: "v: |+\n\n# d\n",
-			want:  "|+\n\n",
+			want:  "\"\\n\"\n",
 		},
 		"indicator and comment in column 1": {
 			input: "v: >1\n\n# d\n",
-			want:  ">1\n",
+			want:  "\"\"\n",
 		},
 		"indicator and comment right of the key": {
 			input: "v: |2\n # d\nw: 1\n",
-			want:  "|2\n",
+			want:  "\"\"\n",
 		},
 		"alias": {
 			input: "a: &x |\n# d\nv:\n  k: *x\n",
-			want:  "k: |\n",
+			want:  "k: \"\"\n",
+		},
+		"tagged entry with an indicator before a comment": {
+			input: "v:\n  - !!str |1+\n# d\n",
+			want:  "- !!str \"\"\n",
+		},
+		"value of an explicit key before a comment": {
+			input: "v:\n  ? a\n  : >2+\n# d\n",
+			want:  "? a\n: \"\"\n",
+		},
+		"line of spaces before a comment": {
+			input: "v:\n  a: 1\n  k: !t >3\n   \n# d\n",
+			want:  "a: 1\nk: !t \"\"\n",
+		},
+		"value of a key before an empty line and a comment": {
+			input: "v:\n  k: |\n\n# d\n",
+			want:  "k: \"\"\n",
+		},
+		"keep indicator before a comment": {
+			input: "v:\n  k: |+\n# d\n",
+			want:  "k: \"\"\n",
+		},
+		"comment line of the collection": {
+			input: "v:\n  k: |+\n  # d\n  l: 1\n",
+			want:  "k: \"\"\n# d\nl: 1\n",
+		},
+		"kept empty line before another key": {
+			input: "v:\n  k: |+\n\n  l: a\n",
+			want:  "k: \"\\n\"\nl: a\n",
+		},
+		"keep indicator at the end of the document": {
+			input: "v: |+\n",
+			want:  "\"\"\n",
+		},
+		"keep indicator before another key": {
+			input: "v: |+\nw: 1\n",
+			want:  "\"\"\n",
+		},
+		"keep indicator after an indentation indicator": {
+			input: "v: |2+\n",
+			want:  "\"\"\n",
+		},
+		"keep indicator after a tag": {
+			input: "v: !!str |+\n",
+			want:  "!!str \"\"\n",
+		},
+		"document end marker": {
+			input: "v:\n  - |2+\n...\n",
+			want:  "- \"\"\n",
+		},
+		"empty line before another entry": {
+			input: "v:\n  - |\n\n  - a\n",
+			want:  "- \"\"\n\n- a\n",
+		},
+		"indicator and empty line before another entry": {
+			input: "v:\n  - |2\n\n  - a\n",
+			want:  "- \"\"\n\n- a\n",
+		},
+		"mapping in a sequence before another entry": {
+			input: "v:\n  - k: |\n\n  - a\n",
+			want:  "- k: \"\"\n\n- a\n",
+		},
+		"another entry on the next line": {
+			input: "v:\n  - |\n  - a\n",
+			want:  "- \"\"\n- a\n",
+		},
+		"indicator and empty line before another key": {
+			input: "v:\n  k: |2\n\n  l: a\n",
+			want:  "k: \"\"\n\nl: a\n",
+		},
+		"nested key after a kept empty line": {
+			input: "v:\n  - k: |+\n\n    l: b\n",
+			want:  "- k: \"\\n\"\n  l: b\n",
+		},
+		"spaces past the indicator": {
+			input: "v:\n  - |2-\n      \n  - 1\n",
+			want:  "- \"  \"\n- 1\n",
+		},
+		"spaces past the indicator in an explicit key": {
+			input: "v:\n  ? |2-\n      \n  : 1\n  a: 2\n",
+			want:  "? \"  \"\n: 1\na: 2\n",
+		},
+		"implicit null key": {
+			input: "a: &x\nv:\n  *x : |\n  b: 1\n",
+			want:  "&x null: \"\"\nb: 1\n",
+		},
+		"explicit key before a plain value on several lines": {
+			input: "v:\n  ? |-\n  : y\n    z\nw: 1\n",
+			want:  "? \"\" #\n: y\n  z\n",
+		},
+		"anchored key": {
+			input: "v:\n  &x a: |\n  b: 1\n",
+			want:  "&x a: \"\"\nb: 1\n",
+		},
+		"tagged key": {
+			input: "v:\n  !!str a: |\n  b: 1\n",
+			want:  "!!str a: \"\"\nb: 1\n",
+		},
+		"number key after the tag of its mapping": {
+			input: "v: !t\n  010: |\n  b: 1\n",
+			want:  "!t\n  ? 010\n  : \"\"\n  b: 1\n",
+		},
+		"bare tag as the next key": {
+			input: "v:\n  b: |\n  !t : 1\n",
+			want:  "b: \"\"\n? !t\n: 1\n",
+		},
+		"bare tag as the next key after a kept empty line": {
+			input: "v:\n  b: |+\n\n  !t : 1\n  c: 2\n",
+			want:  "b: \"\\n\"\n? !t\n: 1\nc: 2\n",
+		},
+		"bare tag as the next key after a header comment": {
+			input: "v:\n  - b: | # h\n    !t : 1\n",
+			want:  "- b: \"\" # h\n  ? !t\n  : 1\n",
 		},
 	}
 

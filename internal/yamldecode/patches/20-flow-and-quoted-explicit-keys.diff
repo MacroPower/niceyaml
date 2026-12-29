@@ -68,8 +68,8 @@
  	value := f.formatAfterColon(keyComment, n.Value)
  	if isImplicitNull(n.Value) {
  		value += f.colonTail(n)
-@@ -2312,6 +2344,149 @@
- 	return ok
+@@ -2338,6 +2370,149 @@
+ 	return ok && lit.Value != nil && writtenQuoted(lit)
  }
  
 +// quotedKeyBeforeContinuedValue reports whether n, a pair of a block
