@@ -2382,7 +2382,8 @@ func (n *Node) validate(ctx context.Context, validators []Validator) error {
 
 // presume returns err, the error or the warnings of a check that niceyaml
 // ran against a document, with the fault that a hook presumes on it. The
-// fault does not reach a problem that holds an Error from [Unchecked], as
+// error of an unmarshaler is the error of such a check. The fault does not
+// reach a problem that holds an Error from [Unchecked], as
 // [declaration.on] puts it. An err that matches the error of a context
 // that ended or holds a [PanicError] comes back as it is, as
 // [selfWalker.report] leaves such an error. Only a problem that declares a

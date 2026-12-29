@@ -4248,11 +4248,16 @@ func yamlMessage(err yaml.Error, msg string) *markedError {
 	return &markedError{err: err, msg: msg, sealed: true}
 }
 
-// asDecodeError returns err, from the go-yaml decoder, as an error that
-// matches [ErrDecode]. An ended context, a panic, an err that holds an
-// Error from [Unchecked] on its cause chain, and an err that already
-// matches come back as they are.
+// asDecodeError returns err, from the go-yaml decoder or from an
+// unmarshaler, as an error that matches [ErrDecode]. It first presumes the
+// document at fault for err, as [presume] marks it. That fault reaches each
+// problem of a join, and the marks of [markDecode] sit only on the join as
+// a whole. An ended context, a panic, and an err that holds an Error from
+// [Unchecked] on its cause chain come back as they are. An err that
+// already matches gets only the presumed fault.
 func asDecodeError(err error) error {
+	err = presume(err)
+
 	if err == nil || errors.Is(err, ErrDecode) || contextEnded(err) || holdsPanic(err) || holdsUnchecked(err) {
 		return err
 	}

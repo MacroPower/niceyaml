@@ -40556,6 +40556,177 @@ func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 	})
 }
 
+// oddEnds returns two plain errors in one join, as a check that a document
+// breaks in two ways does.
+func oddEnds() error {
+	return errors.Join(errors.New("from is odd"), errors.New("to is odd"))
+}
+
+// oddEndsYAML decodes itself through a callback and reports [oddEnds] for
+// every value.
+type oddEndsYAML struct{}
+
+func (*oddEndsYAML) UnmarshalYAML(func(any) error) error {
+	return oddEnds()
+}
+
+// oddEndsText decodes itself from text and reports [oddEnds] for every
+// value.
+type oddEndsText struct{}
+
+func (*oddEndsText) UnmarshalText([]byte) error {
+	return oddEnds()
+}
+
+// plainBesideCallback joins a plain error with the error of its callback.
+type plainBesideCallback struct {
+	A int `yaml:"a"`
+}
+
+func (p *plainBesideCallback) UnmarshalYAML(unmarshal func(any) error) error {
+	type plain plainBesideCallback
+
+	return errors.Join(errors.New("a"), unmarshal((*plain)(p)))
+}
+
+// plainBesideUnchecked joins a plain error with the error of a check that
+// could not run.
+type plainBesideUnchecked struct{}
+
+func (*plainBesideUnchecked) UnmarshalYAML(func(any) error) error {
+	return errors.Join(errors.New("from is odd"), niceyaml.Unchecked(errors.New("lookup stopped")))
+}
+
+func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
+	t.Parallel()
+
+	const ends = "x: {from: 1, to: 3}\n"
+
+	type custom struct{}
+
+	// Decodes x through a function that returns the result of report.
+	decodeCustom := func(report func() error) func(context.Context, *niceyaml.Node) error {
+		return decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(
+			func(context.Context, *custom, func(any) error) error {
+				return report()
+			},
+		)))
+	}
+
+	bothEnds := stringtest.JoinLF(
+		"1:1: $.x: from is odd",
+		"1:1: $.x: to is odd",
+	)
+
+	tcs := map[string]struct {
+		decode func(context.Context, *niceyaml.Node) error
+		input  string
+		want   string
+		// Whether the document is at fault for each problem, in order.
+		faults []bool
+	}{
+		"join from an UnmarshalYAML method": {
+			decode: decodeAs[struct{ X oddEndsYAML }](),
+			input:  ends,
+			want:   bothEnds,
+			faults: []bool{true, true},
+		},
+		"join from a function": {
+			decode: decodeCustom(oddEnds),
+			input:  ends,
+			want:   bothEnds,
+			faults: []bool{true, true},
+		},
+		"join from an UnmarshalText method": {
+			decode: decodeAs[struct{ X oddEndsText }](),
+			input:  "x: a\n",
+			want: stringtest.JoinLF(
+				"1:4: $.x: from is odd",
+				"1:4: $.x: to is odd",
+			),
+			faults: []bool{true, true},
+		},
+		"join from an UnmarshalText method of a key": {
+			decode: decodeAs[struct{ X map[oddEndsText]int }](),
+			input:  "x: {a: 1}\n",
+			want: stringtest.JoinLF(
+				"1:5: $.x.a~: from is odd",
+				"1:5: $.x.a~: to is odd",
+			),
+			faults: []bool{true, true},
+		},
+		"wrapper around a join": {
+			decode: decodeCustom(func() error {
+				return fmt.Errorf("span: %w", oddEnds())
+			}),
+			input: ends,
+			want: stringtest.JoinLF(
+				"span:",
+				"1:1: $.x: from is odd",
+				"1:1: $.x: to is odd",
+			),
+			faults: []bool{true, true},
+		},
+		"summary": {
+			decode: decodeCustom(func() error {
+				return niceyaml.NewSummary("2 odd ends", errors.New("from is odd"), errors.New("to is odd"))
+			}),
+			input: ends,
+			want: stringtest.JoinLF(
+				"2 odd ends",
+				"1:1: $.x: from is odd",
+				"1:1: $.x: to is odd",
+			),
+			faults: []bool{true, true},
+		},
+		"plain error beside a declared fault": {
+			decode: decodeCustom(func() error {
+				return errors.Join(errors.New("from is odd"), niceyaml.NewError("to is odd"))
+			}),
+			input:  ends,
+			want:   bothEnds,
+			faults: []bool{true, true},
+		},
+		"plain error beside a rejection of the callback": {
+			decode: decodeAs[struct{ X plainBesideCallback }](),
+			input:  "x: {a: hi}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.x: a",
+				"1:8: $.x.a: expected integer, got string",
+			),
+			faults: []bool{true, true},
+		},
+		"plain error beside a check that could not run": {
+			decode: decodeAs[struct{ X plainBesideUnchecked }](),
+			input:  ends,
+			want: stringtest.JoinLF(
+				"1:1: $.x: from is odd",
+				"1:1: $.x: lookup stopped",
+			),
+			faults: []bool{true, false},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tc.decode(t.Context(), yamltest.FirstDocument(t, tc.input))
+			require.EqualError(t, err, tc.want)
+			require.ErrorIs(t, err, niceyaml.ErrDecode)
+
+			var faults []bool
+
+			for problem := range niceyaml.NewErrorTree(err).Problems() {
+				faults = append(faults, problem.IsInvalid())
+			}
+
+			assert.Equal(t, tc.faults, faults)
+			assert.Equal(t, !slices.Contains(tc.faults, false), niceyaml.IsInvalid(err))
+		})
+	}
+}
+
 func TestDocument_Decode_UnknownFields_ExplicitKeys(t *testing.T) {
 	t.Parallel()
 

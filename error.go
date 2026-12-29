@@ -509,9 +509,10 @@ const (
 	// wraps.
 	unchecked
 	// Niceyaml presumes the document at fault for an error that a check it
-	// runs returns. A decode does so for each error of a [SelfValidator],
-	// a [SelfValidatorContext], or a function from [WithValueCheck].
-	// [Node.Validate] does so for each error of a [Validator].
+	// runs returns. A decode does so for each error of an unmarshaler, a
+	// [SelfValidator], a [SelfValidatorContext], or a function from
+	// [WithValueCheck]. [Node.Validate] does so for each error of a
+	// [Validator].
 	presumed
 	// [NewError] or [Invalid] declared the fault.
 	declared
