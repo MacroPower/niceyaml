@@ -6838,6 +6838,8 @@ func throughTag(tag *ast.TagNode) bool {
 // the anchor holds, as in "c: !!null null" when x anchors "!!map". Under
 // the core tag of binary data, binaryText gives the text, as in
 // "c: !!binary \"\"" when x anchors a null.
+// The decoder reads a scalar under "!!merge" there as it reads the scalar
+// without that tag, so liftedScalar drops "!!merge" first.
 func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	_, null := end.node.(*ast.NullNode)
 	name := yamlscan.NodeTag(tag)
@@ -6849,6 +6851,9 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 	}
 	if end.bad {
 		return "", false
+	}
+	if binaryTag(tag) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.MergeTag {
+		end.tag = nil
 	}
 	if end.null || end.tag != nil && !textTag(end.tag) {
 		return convertedScalar(tag, end)

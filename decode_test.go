@@ -48270,6 +48270,30 @@ func TestDocument_Decode_TextOfSpacedBase64(t *testing.T) {
 			input: "v:\n  !!binary 'aGVs bG8='\t: 1\n",
 			want:  "!!binary \"aGVsbG8=\" : 1\n",
 		},
+		"tag before an alias of an indented literal scalar under the merge tag": {
+			input: "a: &x !!merge\n  |2\n   aGk=\nv: !!binary *x\n",
+			want:  "!!binary \"aGk=\"",
+		},
+		"tag before an alias of a folded scalar under the merge tag": {
+			input: "a: &x !!merge\n  >\n  aG\n  k=\nv: !!binary *x\n",
+			want:  "!!binary \"aGk=\"",
+		},
+		"tag before an alias of a folded scalar with two groups under the merge tag": {
+			input: "a: &x !!merge\n  >\n  aGVs\n  bG8=\nv: !!binary *x\n",
+			want:  "!!binary \"aGVsbG8=\"",
+		},
+		"tag before an alias of a plain scalar under the merge tag": {
+			input: "a: &x !!merge\n  aG k=\nv: !!binary *x\n",
+			want:  "!!binary \"aGk=\"\n",
+		},
+		"tag before an alias of a quoted scalar under the merge tag": {
+			input: "a: &x !!merge\n  \"aG k=\"\nv: !!binary *x\n",
+			want:  "!!binary \"aGk=\"",
+		},
+		"tag before an alias of a literal scalar with straight lines under the merge tag": {
+			input: "a: &x !!merge\n  |\n  aGVs\n  bG8=\nv: !!binary *x\n",
+			want:  "!!binary |\n  aGVs\n  bG8=\n",
+		},
 		"quoted scalar with only spaces": {
 			input: "v: !!binary \"  \"\n",
 			want:  "!!binary \"\"\n",
@@ -69582,6 +69606,18 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		"string tag before an alias of a block scalar under the string tag": {
 			input: "v:\n  a: &x !!str |\n    abc\n  c: !!str *x\n  d: 3\n",
 			want:  "a: &x !!str |\n  abc\nc: !!str |\n    abc\nd: 3\n",
+		},
+		"binary tag before an alias of a hexadecimal integer with leading zeros under the merge tag": {
+			input: "a: &x !!merge\n  0x001000\nv: !!binary *x\n",
+			want:  "!!binary \"0x001000\"\n",
+		},
+		"binary tag before an alias of an uppercase bool under the merge tag": {
+			input: "a: &x !!merge\n  TRUE\nv: !!binary *x\n",
+			want:  "!!binary \"TRUE\"\n",
+		},
+		"binary tag before an alias of a hexadecimal integer under the merge tag": {
+			input: "a: &x !!merge\n  0x10\nv: !!binary *x\n",
+			want:  "!!binary \"0x10\"\n",
 		},
 		"string tag before a merged alias of a mapping": {
 			input: "a: &x {k: 1}\nv:\n  <<: !!str *x\n",
