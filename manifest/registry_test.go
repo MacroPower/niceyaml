@@ -112,7 +112,7 @@ var (
 	spec = paths.Doc().Child("spec")
 )
 
-// rename returns an edit that renames the key of each value it gets.
+// rename returns an edit that renames the key of each value that it gets.
 func rename(key string) edit.Func {
 	return func(_ context.Context, n *edit.Node) error {
 		return n.SetKey(key)
@@ -1013,8 +1013,8 @@ func TestWithSchemaRegistry(t *testing.T) {
 		_, err = reg.Load(t.Context(), in)
 		require.NoError(t, err)
 
-		// The check sees the type fields that the new schema declares, so
-		// the fields that the old schema hid do not stay hidden.
+		// The check sees the type fields that the new schema declares,
+		// even the fields that the old schema hid.
 		fsys["schema.json"] = &fstest.MapFile{Data: []byte(kindSchema)}
 		schemas.Invalidate(schema.FileFS(fsys, "schema.json"))
 

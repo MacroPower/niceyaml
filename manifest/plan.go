@@ -59,8 +59,9 @@ func (r *Registry) PlanMigration(ctx context.Context, in input.Input, opts ...Lo
 // files finds after [Plan.Apply] writes them. Apply is the only method of
 // a Plan that writes a file.
 //
-// The methods of a Plan are safe for concurrent use, but Apply writes each
-// file once, so a program should call it once.
+// The methods of a Plan are safe for concurrent use. A program should call
+// Apply only once. By default, a later call fails for each file that an
+// earlier call wrote, with an error that matches [ErrChanged].
 //
 // Receive instances from [Registry.PlanMigration].
 type Plan struct {
@@ -108,8 +109,8 @@ type PlanDocument struct {
 	// [KindName].
 	Kind string
 	// Name is the name that the document holds in its [NameField], or ""
-	// when the kind has no NameField. The name comes from the text of the
-	// file, so it can hold control characters.
+	// when the kind does not carry NameField. The name comes from the text
+	// of the file, so it can hold control characters.
 	Name string
 	// From is the name of the version that the document declares, as
 	// [Version] gives it, or "" for the unversioned layout of the kind.
@@ -118,10 +119,11 @@ type PlanDocument struct {
 	// version of the kind.
 	To string
 	// Removals holds each value that the edits of the rewrite remove from
-	// the document, or nil when they remove none. The Versions section of
-	// the package docs names those values. The path and the range of each
-	// value are in the text of [PlanFile.Source]. [PlanFile.Removals]
-	// returns the same values as warnings bound in that text.
+	// the document, or nil when they do not remove a value. The Versions
+	// section of the package documentation names those values. The path
+	// and the range of each value are in the text of [PlanFile.Source].
+	// [PlanFile.Removals] returns the same values as warnings bound in
+	// that text.
 	Removals []edit.Removal
 	// Index is the place of the document among the documents of the file,
 	// from 0.
@@ -130,7 +132,7 @@ type PlanDocument struct {
 
 // String returns the document as a line of [PlanFile.Header] names it. It
 // gives the kind and the quoted name, as in `Hours "weekday"`, or the kind
-// alone when the document has no name. A header puts the place of a
+// alone for a document without a name. A header puts the place of a
 // document without a name before it when the file holds several documents,
 // as in `document 2: Hours`.
 func (d PlanDocument) String() string {
@@ -160,8 +162,8 @@ type Counts struct {
 	// NotWritten counts the files of [Plan.Files] that [Plan.Apply] did
 	// not write. It is 0 in a [Plan].
 	NotWritten int
-	// UpToDate counts the files that do not hold any document that
-	// migrates and that a problem does not block.
+	// UpToDate counts the files that a problem does not block and that do
+	// not hold a document that migrates.
 	UpToDate int
 }
 
@@ -275,7 +277,7 @@ func (p *Plan) Err() error {
 // PlanEdit is one edit that a plan ran on one document, or left out of it,
 // as [Plan.Edits] returns it. A program that reviews a migration with its
 // user shows each edit from these facts, and it passes the edits that the
-// user turns down to [WithSkips].
+// user rejects to [WithSkips].
 type PlanEdit struct {
 	// File is the name of the file that holds the document, as
 	// [niceyaml.Source.Name] returns it. The name comes from the input, so
@@ -284,10 +286,9 @@ type PlanEdit struct {
 	// Name is the name that the document holds in its [NameField], or
 	// "". The ID holds the kind of the document.
 	Name string
-	// Before is the text of the document before the edit, and After is
-	// its text after the edit. The two are equal for an edit that the plan
-	// left out, for an edit that failed, and for an edit that did not
-	// change the document.
+	// Before is the text of the document before the edit, and After is its
+	// text after the edit. Before and After are equal for an edit that the
+	// plan left out, that failed, or that did not change the document.
 	Before, After string
 	// ID names the edit.
 	ID EditID
@@ -295,17 +296,17 @@ type PlanEdit struct {
 	Without []int
 	// Applied is the record of the Apply that ran the edit, as
 	// [edit.Doc.LastApply] returns it. It holds the title and the reason
-	// that the calls of the edit gave it, each place that its path
-	// selected, and each call that changed the document. The paths of
-	// its places and its Ops read the document in Before and in After.
-	// The [edit.Op.Place] of an Op names its place for the Places of a
-	// [Skip].
+	// that the calls gave the edit. It also holds each place that the path
+	// of the edit selected, and each call that changed the document. The
+	// paths of its places and its Ops read the document in Before and in
+	// After. The [edit.Op.Place] of an Op names its place for the Places
+	// of a [Skip].
 	//
 	// An edit that does not make a call cannot name itself, so the record
-	// of an edit that the plan left out holds its Path alone. The Err of
-	// the record is the problem that failed the edit, or nil. An edit
-	// that fails fails its document, so the plan does not hold the edits
-	// after it.
+	// of an edit that the plan left out holds only its Path. The Err of
+	// the record is the problem that failed the edit, or nil. An edit that
+	// fails fails its document, so the plan does not hold the edits after
+	// it.
 	edit.Applied
 	// Document is the index of the document among the documents of the
 	// file, from 0.
@@ -314,13 +315,14 @@ type PlanEdit struct {
 	Skipped bool
 }
 
-// Edits returns each edit of the rewrite, in the order that the plan ran
-// them: by file in load order, by document, and then by edit. It holds
-// the edits of each version after the one that a document declares, up to
-// the written version of its kind. A document that fails at an edit holds
-// the edits up to that one, which holds the problem. A document that fails
-// a check after its edits still holds them all, so a review shows the
-// edits of a file that the plan blocks.
+// Edits returns each edit of the rewrite in the order that the plan ran
+// them. The files come in load order, the documents in the order of their
+// file, and the edits in the order of their versions. It holds the edits
+// of each version after the one that a document declares, up to the
+// written version of its kind. A document that fails at an edit holds the
+// edits up to that one, which holds the problem. A document that fails a
+// check after its edits still holds them all, so a review shows the edits
+// of a file that the plan blocks.
 //
 // Every call returns the same edits in a new slice.
 func (p *Plan) Edits() []PlanEdit {
@@ -346,11 +348,11 @@ func (f *PlanFile) After() string {
 }
 
 // Removals returns the values that the edits of the rewrite remove from
-// the file, or nil when they remove none. The Versions section of the
-// package docs names those values. Removals returns them as a [*LoadError]
-// of the warnings that a load reports for them, bound in the text that the
-// plan read. It does not apply [WithWarningFilter] or
-// [WithWarningsAsErrors], so a filter hides none of them.
+// the file, or nil when they do not remove a value. The Versions section
+// of the package documentation names those values. Removals returns them
+// as a [*LoadError] of the warnings that a load reports for them, bound in
+// the text that the plan read. It does not apply [WithWarningFilter] or
+// [WithWarningsAsErrors], so a filter does not hide any of them.
 func (f *PlanFile) Removals() error {
 	return newLoadError(namedSource(f.f.name), f.removals)
 }
@@ -417,8 +419,8 @@ func (f *PlanFile) Header() string {
 // change.
 //
 // A printer renders the view with styles. [line.View.String] renders it as
-// plain text for a log, with a "-" beside each line the plan removes and a
-// "+" beside each line it adds.
+// plain text for a log, with a "-" beside each line that the plan removes
+// and a "+" beside each line that it adds.
 //
 // Diff passes ctx to [diff.Diff], so a deadline bounds the diff of a large
 // file. When ctx ends, Diff returns a nil view with the error of ctx,
@@ -491,7 +493,7 @@ func removalPath(rm edit.Removal) string {
 // documents to the report. A document blocks the file when it fails to
 // parse, or when it routes and then fails a check. A file without a
 // document that migrates is up to date. Any other file changes, unless its
-// new text exceeds a limit of its Source.
+// new text exceeds the byte limit of its Source.
 func (l *loader) planFile(i int, f *file) {
 	var migrating []*docState
 
@@ -577,7 +579,7 @@ func (d *docState) blocks() bool {
 // at the written version in place of the text that the document held. The
 // documents come in the order of the file. Each text takes the place of
 // the bytes that [edit.FileText] gives its document. The comment lines
-// between two documents thus stay where they are.
+// between two documents thus do not change.
 func newText(text string, docs []*docState) string {
 	var b strings.Builder
 

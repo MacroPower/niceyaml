@@ -48,7 +48,8 @@ type Registry struct {
 	types map[reflect.Type][]*kindEntry
 	// What the schema of each version says about the type fields, keyed by
 	// the version, as [Registry.schemaFields] returns it. Each entry is a
-	// [schemaFields] value that names the validator it reads.
+	// [schemaFields] value, which holds the validator that the registry
+	// read it from.
 	fields sync.Map
 	kinds  []*kindEntry
 	// The kinds that can take a document without type fields. Each one
@@ -320,7 +321,7 @@ func WithCheck(check func(ctx context.Context, set *Set) error) RegistryOption {
 // schema of each version through r, in place of a registry that
 // [NewRegistry] builds with the defaults of [schema.NewRegistry]. The
 // schemas thus load with the HTTP client, the access rules, the limits,
-// and the compile options of r, and they share its cache with every other
+// and the compile options of r. They share the cache of r with every other
 // user of r. A program that watches a schema file for changes calls
 // [schema.Registry.Invalidate] on r, and the next load reads the file
 // again. A nil r keeps the registry that NewRegistry builds.
@@ -494,8 +495,9 @@ func (b *registryBuilder) checkFuncs() {
 	}
 }
 
-// plainPath reports whether p starts at `$` and holds names and indexes
-// alone, as the fields that a load reads before it decodes need.
+// plainPath reports whether p starts at `$` and holds one or more names
+// and indexes, and no other selector. The path of each field that a load
+// reads before the decode must be such a path.
 func plainPath(p paths.Path) bool {
 	if !p.IsAbsolute() || p.IsRoot() {
 		return false
@@ -850,11 +852,11 @@ func loosenedAdvice(w *versionEntry, older []*versionEntry) string {
 		return "drop manifest.Loosened"
 	}
 
-	// The removals alone keep Written off the older versions. Let x be the
-	// newest kept version that Written can mark. The mark fits on x when
-	// the kind stops listing each removed version after x, and the
-	// versions before x stay listed. A load of a document older than a
-	// removed version runs the edits of that version and checks its
+	// Only the removals prevent Written on the older versions. Let x be
+	// the newest kept version that Written can mark. The mark fits on x
+	// when the kind stops listing each removed version after x. The kind
+	// can still list the versions before x. A load of a document older
+	// than a removed version runs the edits of that version and checks its
 	// schema. The advice offers the unlisting only when no removed version
 	// after x carries edits or a schema.
 	x := keptVs[len(keptVs)-1]
@@ -1022,8 +1024,8 @@ func joinList(items []string, conj string) string {
 	}
 }
 
-// kindsOf returns the kinds of Go type t, or panics with a message for the
-// author of the call, as the typed accessors of a [Set] do.
+// kindsOf returns the kinds of Go type t. It panics when t is not the Go
+// type of a kind, with a message for the author of the call.
 func (r *Registry) kindsOf(t reflect.Type) []*kindEntry {
 	entries := r.types[t]
 	if len(entries) == 0 {

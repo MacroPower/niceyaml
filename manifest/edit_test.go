@@ -56,10 +56,10 @@ type greeted struct {
 	Seats int    `yaml:"seats"`
 }
 
-// drinkOptions returns the options of a registry with one kind, Drink,
-// whose v1 holds the edits of the size example, the color removal, and an
-// edit that panics. The written version is v1beta1 when lagging is set,
-// and v1 otherwise.
+// drinkOptions returns the options of a registry with one kind, Drink. The
+// edits of its v1 convert the size, remove the color, and panic on a boom
+// field. The written version is v1beta1 when lagging is set, and v1
+// otherwise.
 func drinkOptions(lagging bool) []manifest.RegistryOption {
 	var mark []manifest.VersionOption
 
@@ -115,9 +115,9 @@ func adoptOptions() []manifest.RegistryOption {
 	}
 }
 
-// shiftOptions returns the options of a registry with one kind, Shift,
-// whose v1 keeps a schema that requires each time to match HH:MM, and
-// whose v2 renames open to start.
+// shiftOptions returns the options of a registry with one kind, Shift. Its
+// v1 has a schema that requires the open time to match HH:MM, and its v2
+// renames open to start.
 func shiftOptions() []manifest.RegistryOption {
 	const v1Schema = `{"properties": {"spec": {"properties": {"open": {"pattern": "^[0-9]{2}:[0-9]{2}$"}}}}}`
 
@@ -241,8 +241,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 		`  closes: "19:00"`,
 	)
 
-	// A removal of closes, which the first entry of a mapping that merges
-	// writes.
+	// A removal of closes.
 	removed := []manifest.RegistryOption{
 		manifest.WithAppName("cafe"),
 		manifest.WithKinds(manifest.NewKind[map[string]any]("Hours",
@@ -494,8 +493,8 @@ func TestRegistry_Load_Edits(t *testing.T) {
 			want:  []string{`Cafe "" v1 up-to-date=false`},
 		},
 		"field that a Set drops after a Set that left the text as it found it": {
-			// The Set of v2 is no edit, so the motto stays text of the
-			// file.
+			// The Set of v2 does not change the text, so the motto is
+			// still text of the file.
 			opts:  seatOptions(keepMotto(0, false), dropMotto),
 			files: map[string]string{"cafe.yaml": seatedDoc},
 			want:  []string{`Cafe "" v1 up-to-date=false`},
@@ -623,7 +622,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 		// The write of the version field is a call too, so its problem
 		// names it. The label holds a byte that is not UTF-8, which the
 		// encoder refuses. The message draws the U+0001 of the label as
-		// U+2401 and the byte as U+FFFD (fix23 G23-2).
+		// U+2401 and the byte as U+FFFD.
 		"G23-2: engine error of the write of the version field at a field of the user": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
@@ -691,8 +690,8 @@ func TestRegistry_Load_Edits(t *testing.T) {
 		},
 		// The write of the version field over a field of the user writes
 		// the token of the field, as a Set does. A later problem at the
-		// field names that write, and the next write checks its text
-		// before it writes, as a Set checks its value (fix24 G24-2).
+		// field names that write. The next write checks its text before it
+		// writes, as a Set checks its value.
 		"G24-2: engine error of the write of the version field over the write of an earlier version": {
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
@@ -744,7 +743,7 @@ func TestRegistry_Load_Edits(t *testing.T) {
 		"edit that sets the version field through an alias of its mapping": {
 			// The version field is the value that the alias reads, so the
 			// edit cannot change it there either. The problem binds at the
-			// field, under its path in the user's text (fix19 P56).
+			// field, under its path in the user's text.
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithVersionField(paths.MustParse("$.metadata.version")),
@@ -865,7 +864,8 @@ func TestRegistry_Load_Edits(t *testing.T) {
 				"  <<: *summer",
 				`  closes: "19:00"`,
 			)},
-			// The failed edit removes nothing, so no removal warns.
+			// The failed edit does not remove a value, so the load does
+			// not warn about one.
 			err: stringtest.JoinLF(
 				"config/hours.yaml:7:3: $.spec.closes: v2 removes $.spec.closes, but <<: *summer at 6:3 also brings "+
 					"in closes, so $.spec still reads closes",

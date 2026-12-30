@@ -17,9 +17,10 @@ import (
 // document itself unless the registry has type rules and the Source came
 // from [input.Sources]. Only such a Source lacks the rules of the
 // registry. A Source that the load built holds them already, and a
-// registry without [WithTypeRules] has none to add. For a Source from
-// [input.Sources] under [WithTypeRules], the working copy is a copy that
-// puts them under the rules of that Source, as prepareWork builds it.
+// registry without [WithTypeRules] does not have a rule to add. For a
+// Source from [input.Sources] under [WithTypeRules], the working copy is a
+// copy that puts them under the rules of that Source, as prepareWork
+// builds it.
 func (d *docState) startWork() bool {
 	if len(d.l.reg.cfg.typeRules) > 0 && d.f.target.kind == inputhook.Source {
 		return d.prepareWork(d.doc)
@@ -33,11 +34,13 @@ func (d *docState) startWork() bool {
 // prepareWork sets the working copy to a copy of doc, the document or the
 // edit.Doc.Node of a migration of it. The copy holds the lines of doc from
 // the first line of its span, so each error of the copy binds in doc at
-// the line that holds its text. The error of a migrated copy moves on from
-// doc to the document, through the binding of its edit.Doc. The copy takes
+// the line that holds its text. For a migrated copy, the binding of its
+// edit.Doc then carries the error from doc to the document. The copy takes
 // the type rules of the registry under those of the Source of the
-// document. It adds the problem of a copy that does not parse, or that
-// holds nothing, and reports false.
+// document.
+//
+// For a copy that does not parse, or that does not hold content,
+// prepareWork adds the problem and reports false.
 func (d *docState) prepareWork(doc *niceyaml.Node) bool {
 	span := doc.Span()
 	rules := slices.Concat(d.l.reg.cfg.typeRules, d.doc.Source().TypeRules())
@@ -95,11 +98,11 @@ type schemaFields struct {
 // [schemalint.Field] describes. Such a field is unsure whether or not the
 // schema also requires it. The check does not see any other type field.
 //
-// The registry keeps the fields of each version under the version and the
-// validator that it read them from. The schema registry hands a version a
-// new validator after the Invalidate method of that registry runs. The
-// fields of the old validator leave the cache with the next call, so the
-// cache holds at most one entry for each version.
+// The registry caches the fields of each version, with the validator that
+// it read them from. The schema registry hands a version a new validator
+// after the Invalidate method of that registry runs. The next call then
+// replaces the fields of the old validator, so the cache holds at most one
+// entry for each version.
 func (r *Registry) schemaFields(v *versionEntry, validator *jsonschema.Validator) schemaFields {
 	if validator == nil {
 		return schemaFields{}

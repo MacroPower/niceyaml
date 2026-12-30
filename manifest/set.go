@@ -35,17 +35,17 @@ type setObject struct {
 // A load decodes each document in the layout of the current version.
 // Original holds the document of the file, and Current holds the document
 // that Value decoded from. For a file that declares an older version, the
-// edits of the later versions change a copy of the document, and the file
-// stays as it is. Current then holds the copy. For a file that declares
-// the current version, Current is Original, except for a Source that
-// [input.Sources] reads under [WithTypeRules]. Value, Name, Current, and
-// [Object.Bind] follow the layout of the current version, whatever version
-// the file declares. A `$` path of that version thus resolves in Current
-// and in Bind. Only Original follows the layout of Version.
+// edits of the later versions change a copy of the document, not the file.
+// Current then holds the copy. For a file that declares the current
+// version, Current is Original, except for a Source that [input.Sources]
+// reads under [WithTypeRules]. Value, Name, Current, and [Object.Bind]
+// follow the layout of the current version, whatever version the file
+// declares. A `$` path of that version thus resolves in Current and in
+// Bind. Only Original follows the layout of Version.
 //
 // Current, Original, and Bind keep the [niceyaml.Source] of the file in
-// memory. Current and Bind keep a second copy of the document only for a
-// migrated document, and for a Source that [input.Sources] reads under
+// memory. Current and Bind keep a second copy of a migrated document, and
+// of a document of a Source that [input.Sources] reads under
 // [WithTypeRules]. For a migrated document, they keep the edits of the
 // migration too. They read the edits to bind each error at the line that
 // the user wrote. Copy Value to keep the value alone.
@@ -210,7 +210,7 @@ func (s *Set) All[T any]() iter.Seq[Object[T]] {
 // name, and false when the set does not hold one.
 //
 // Get panics when T is not the Go type of exactly one kind of the
-// registry, or when the kind has no [NameField].
+// registry, or when the kind does not carry [NameField].
 func (s *Set) Get[T any](name string) (Object[T], bool) {
 	entry := s.reg.kindOf("Get", reflect.TypeFor[T]())
 	if !entry.kind.cfg.hasNameField {
@@ -272,10 +272,11 @@ func typed[T any](o Object[any]) Object[T] {
 	}
 }
 
-// checkNames reports each manifest whose name an earlier manifest of its
-// kind took, in load order. Every document that reached the layout of the
-// current version with a name takes part, even one that a later check
-// failed. Only the documents of a kind with a [NameField] hold a name.
+// checkNames reports each manifest that repeats the name of an earlier
+// manifest of its kind, in load order. Every document that reached the
+// layout of the current version with a name takes part, even one that a
+// later check failed. Only the documents of a kind with a [NameField] hold
+// a name.
 func (l *loader) checkNames() {
 	reg := l.reg
 	seen := make(map[*kindEntry]map[string]*docState)

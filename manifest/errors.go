@@ -31,8 +31,8 @@ import (
 //     [fs.ErrPermission]. A link to a file that does not exist matches
 //     [fs.ErrNotExist]. A link that a directory walk does not follow
 //     matches [input.ErrOutsideLink].
-//   - A file or a new text that exceeds a size limit of its Source, such
-//     as that of [niceyaml.WithByteLimit] or [niceyaml.WithDepthLimit],
+//   - A file or a new text can exceed a limit of its Source, such as that
+//     of [niceyaml.WithByteLimit] or [niceyaml.WithDepthLimit]. Its error
 //     matches [niceyaml.ErrLimit], and [errors.As] finds its
 //     [*niceyaml.LimitError]. A document whose aliases expand past the
 //     alias limit of [niceyaml.WithAliasLimit] matches
@@ -43,12 +43,13 @@ import (
 //     describes. A refusal of YAML outside the subset that the package
 //     edits matches [go.jacobcolvin.com/niceyaml/edit.ErrUnsupported], for
 //     example. An edit that passes an argument that the edit package does
-//     not take matches [go.jacobcolvin.com/niceyaml/edit.ErrUsage]. An edit
-//     that sets a Go value that the engine cannot write matches
+//     not take matches [go.jacobcolvin.com/niceyaml/edit.ErrUsage]. An
+//     edit that sets a Go value that the engine cannot write matches
 //     [go.jacobcolvin.com/niceyaml/edit.ErrValue]. An edit that changes a
 //     type field matches [go.jacobcolvin.com/niceyaml/edit.ErrProtected].
-//     The author of the edit is at fault for those three, so
-//     [niceyaml.IsInvalid] does not report them.
+//     The author of the edit is at fault for an error that matches
+//     ErrUsage, ErrValue, or ErrProtected, so [niceyaml.IsInvalid] does
+//     not report it.
 //   - An error that an edit, a validator, a matcher of [WithIgnore] or
 //     [Claim], or a function of [WithCheck] returns keeps what it matched.
 //     The error of a panic in any of them, or in a hook of a decode such
@@ -91,14 +92,16 @@ var (
 	ErrMissingTypeField = errors.New("missing type field")
 
 	// ErrFieldAlias indicates a type field or a name whose path passes
-	// through an alias or a `<<` merge key. It also indicates such a path
-	// through a key that a merge key might bring in from a reference
-	// document. A path through a key whose place a decode reads from
-	// another key of its mapping matches it too, such as 0x10 for 16. So
-	// does a path through a key before a later key that does not decode,
-	// such as "!!bool x", because the decode might read the later key in
-	// its place. A merge key that brings in such a key counts too when the
-	// mapping does not write the key itself.
+	// through an alias or a `<<` merge key. It also indicates a path
+	// through one of these keys:
+	//
+	//   - A key that a merge key might bring in from a reference document.
+	//   - A key in whose place a decode reads another key of the mapping,
+	//     such as 0x10 for 16.
+	//   - A key before a later key, such as "!!bool x", that does not
+	//     decode. The decode might read the later key in its place.
+	//   - A key that the mapping does not write itself, when a merge key
+	//     brings in 0x10 for 16 or a key that does not decode.
 	ErrFieldAlias = errors.New("field comes from an alias")
 
 	// ErrMixedLayers indicates the layers of a merged document that write
@@ -216,9 +219,9 @@ var (
 	ErrRemoved = errors.New("removed by a migration")
 )
 
-// problemError is the error of a problem that a load writes itself: its
-// message, the errors that it matches beside it, and the error that it
-// wraps, or nil.
+// problemError is the error of a problem that a load writes itself. It
+// holds the message of the problem, the errors that the problem matches,
+// and the error that it wraps, or nil.
 type problemError struct {
 	err   error
 	msg   string
@@ -261,7 +264,7 @@ func newProblem(mark error, msg string, opts ...niceyaml.ErrorOption) error {
 }
 
 // markProblem returns err, a bound problem, so that it matches mark too.
-// Its text and its location stay as they are.
+// The result has the text and the location of err.
 func markProblem(mark, err error) error {
 	//nolint:wrapcheck // The mark does not add text.
 	return hook.Rewrap(err, func(inner error) error {
@@ -280,17 +283,17 @@ func newWarning(marks []error, msg string, opts ...niceyaml.ErrorOption) error {
 // Problem describes one row of a [*LoadError] that a load, a plan, or
 // [Plan.Apply] returns. Each error and each warning of the LoadError wraps
 // one, so [errors.As] finds it in each row that [niceyaml.Problems]
-// yields. A reporter reads the kind and the version that a document routed
-// to from it, for an error as for a warning. A filter from
-// [WithWarningFilter] receives the Problem of each warning to decide
+// yields. For an error and for a warning, a reporter reads from the
+// Problem the kind and the version that the document routed to. A filter
+// from [WithWarningFilter] receives the Problem of each warning to decide
 // whether the load keeps the warning.
 //
 // The message of a Problem is the message of Err. Problem does not hold a
-// severity of its own, so a warning stays a warning inside it.
-// [niceyaml.ErrorTree.Warning] and [niceyaml.HasErrors] tell the two
-// apart. In strict mode, the row of a warning is an error, but its Problem
-// still wraps the warning. [niceyaml.HasErrors] on the row, not on the
-// Problem, thus tells whether the row fails the load.
+// severity of its own, so a warning remains a warning inside it.
+// [niceyaml.ErrorTree.Warning] and [niceyaml.HasErrors] tell a warning
+// from an error. In strict mode, the row of a warning is an error, but its
+// Problem still wraps the warning. [niceyaml.HasErrors] on the row, not on
+// the Problem, thus tells whether the row fails the load.
 type Problem struct { //nolint:errname // A Problem describes a row, and wraps the error of the row.
 	// Err holds the problem that the check produced, with its message
 	// unchanged. [errors.Is] finds a sentinel such as

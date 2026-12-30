@@ -318,8 +318,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			err:     "config/cafe.yaml:1:7: $.meta: v1 sets $.meta.version, but meta holds a scalar",
 		},
 		"version field below null": {
-			// A null does not hold any content, so the version field goes
-			// in a mapping there.
+			// A null does not hold any content, so the plan writes a
+			// mapping there for the version field.
 			opts:    metaVersion,
 			files:   map[string]string{"cafe.yaml": stringtest.LinesLF("meta:", "x: 1")},
 			headers: []string{`config/cafe.yaml: Cafe from the unversioned layout of Cafe to v2`},
@@ -577,7 +577,7 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			summary: "1 file to migrate, nothing written",
 		},
 		// The mapping of the reference document holds metadata. So the
-		// lookup of the kind field goes through the merge key, and the
+		// lookup of the kind field passes through the merge key, and the
 		// plan blocks the file.
 		"plain document whose merge key brings in the mapping of a nested kind field": {
 			opts: unversioned(manifest.WithKindField(meta.Child("kind"))),
@@ -619,8 +619,8 @@ func TestRegistry_PlanMigration(t *testing.T) {
 			summary: "1 file to migrate, nothing written",
 		},
 		"version field with a tag after its anchor": {
-			// The tag goes with the old value, the field keeps the anchor,
-			// and the new value keeps the quotes of the old one.
+			// The plan drops the tag of the old value. The field keeps the
+			// anchor, and the new value keeps the quotes of the old one.
 			opts: metaVersion,
 			files: map[string]string{
 				"cafe.yaml": stringtest.LinesLF("kind: Cafe", "meta:", "  version: &v !!str 'v1'", "x: *v"),
@@ -700,7 +700,7 @@ func TestRegistry_PlanMigration_WarningFilter(t *testing.T) {
 		versions []string
 	)
 
-	// The filter gets the version that each document declares once Apply
+	// The filter gets the version that each document declares after Apply
 	// writes it.
 	keep := manifest.WithWarningFilter(func(w *manifest.Problem) bool {
 		mu.Lock()
@@ -847,8 +847,9 @@ func TestRegistry_PlanMigration_VersionText(t *testing.T) {
 			want:     "version: \"v\\x012\"\n",
 		},
 		"control character in single quotes": {
-			// A single-quoted scalar has no escapes, so the field takes
-			// the double quotes of the edit package, which writes \u0001.
+			// A single-quoted scalar cannot hold an escape, so the field
+			// takes the double quotes of the edit package, which writes
+			// \u0001.
 			versions: []string{"v1", "v\x012"},
 			text:     "version: 'v1'\n",
 			want:     "version: \"v\\u00012\"\n",
@@ -926,7 +927,7 @@ func TestRegistry_PlanMigration_Misread(t *testing.T) {
 			want: stringtest.LinesLF("a:", "  version: v1", "  b: 1", "meta: !t", "x: 1"),
 		},
 		"value after the tag": {
-			// Control.
+			// The control. Its tag holds a value of its own.
 			text: stringtest.LinesLF("a:", "  b: 1", "meta: !t ''", "x: 1"),
 			want: stringtest.LinesLF("a:", "  version: v1", "  b: 1", "meta: !t ''", "x: 1"),
 		},
@@ -973,8 +974,7 @@ func TestRegistry_PlanMigration_Limits(t *testing.T) {
 	}{
 		// The rename makes the 20 bytes of the text two bytes longer, so
 		// the edit of the document fails. The byte limit is a limit of the
-		// whole file, so the error binds at the site of the root (fix27
-		// P83).
+		// whole file, so the error binds at the site of the root.
 		"new text past the byte limit": {
 			opts:      configOptions(),
 			limit:     niceyaml.WithByteLimit(21),
@@ -1015,7 +1015,7 @@ func TestRegistry_PlanMigration_Limits(t *testing.T) {
 			limit: niceyaml.WithDepthLimit(2),
 			// The level past the limit lies in a value that the Set
 			// created inside the mapping that it wrote over the port. So
-			// the problem binds at the key of that mapping (fix25 P78).
+			// the problem binds at the key of that mapping.
 			want:      "config/config.yaml:2:1: $.port: document nests more than 2 levels",
 			wantLimit: niceyaml.LimitError{Kind: niceyaml.LimitDepth, Max: 2},
 		},
@@ -1234,7 +1234,7 @@ func TestPlanFile_Diff(t *testing.T) {
 		`   7 +  close: "19:00"`,
 	), stringtest.TrimLineEnds(p.Print(requirePlanDiff(t, plan.Files()[0], 3))))
 
-	// The plain text of the view marks the lines the plan removes and
+	// The plain text of the view marks the lines that the plan removes and
 	// adds, so a log of it reads as a diff.
 	assert.Equal(t, stringtest.JoinLF(
 		"     | @@ -1,7 +1,7 @@",
@@ -1588,9 +1588,9 @@ func TestPlanFile_After_CommentsBetweenDocuments(t *testing.T) {
 	t.Parallel()
 
 	// Each file holds documents of [configOptions], whose version 2
-	// renames port to listen. The comment lines before a "---" header stay
-	// where they are, once, whichever of the documents around them
-	// migrates.
+	// renames port to listen. The plan keeps the comment lines before a
+	// "---" header in place, whichever of the documents around them
+	// migrates. It writes them only once.
 	tcs := map[string]struct {
 		text string
 		want string
@@ -1646,7 +1646,7 @@ func TestPlanFile_After_CommentsBetweenDocuments(t *testing.T) {
 			want: stringtest.LinesLF("version: 2", "listen: 1", "...", "# tail", "---", "version: 2", "listen: 2"),
 		},
 		"byte order mark at the start of a file that migrates": {
-			// The mark stays where the user wrote it.
+			// The plan keeps the mark where the user wrote it.
 			text: stringtest.LinesLF("\ufeffversion: 1", "port: 1"),
 			want: stringtest.LinesLF("\ufeffversion: 2", "listen: 1"),
 		},

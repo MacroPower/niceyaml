@@ -46,9 +46,9 @@
 // Each version except the oldest can hold edits that bring a document from
 // the version before it. [Migrate] adds each edit. A load runs the edits
 // of each version after the one that a document declares, in order. The
-// app thus reads one version of each kind, and the file of the user stays
-// as it is. The author of a new version writes its edits against the
-// previous version alone:
+// app thus reads one version of each kind, and a load does not change the
+// file of the user. The author of a new version writes its edits against
+// the previous version alone:
 //
 //	manifest.Version("cafe.jacobcolvin.com/v1",
 //		manifest.Migrate(spec.Child("cost"), func(_ context.Context, n *edit.Node) error {
@@ -150,11 +150,11 @@
 // A load decodes each manifest from the defaults that
 // [niceyaml.TypeDefaults] gives its Go type, through
 // [niceyaml.OverrideTypeRules] in the options of [WithDecodeOptions] and
-// [DecodeOptions]. The defaults belong to the current version, so they
-// stay out of [WithTypeRules], whose rules reach the decodes of the
-// edits too. A changed default changes the meaning of every file
-// that leaves the field out. The author thus ships the change as a new
-// version, whose edit writes the old default where the field is missing.
+// [DecodeOptions]. The defaults belong to the current version, so do not
+// pass them to [WithTypeRules]. The rules there also reach the decodes of
+// the edits. A changed default changes the meaning of every file that
+// leaves the field out. The author thus ships the change as a new version,
+// whose edit writes the old default where the field is missing.
 //
 // # Rewriting Files
 //
@@ -163,8 +163,8 @@
 // [Registry.PlanMigration] runs the checks of a load on each document and
 // computes the new text of each file, but it does not write a file.
 // [Plan.Apply] writes the files that change. When a document holds a
-// problem, PlanMigration returns the plan beside the error, so a program
-// that migrates the other files tests the plan for nil:
+// problem, PlanMigration returns the plan beside the error. A program that
+// migrates the other files thus tests the plan for nil, not the error:
 //
 //	plan, err := config.Registry.PlanMigration(ctx, input.Path(dir))
 //	if plan == nil {
@@ -189,11 +189,14 @@
 //
 // A rewrite keeps every byte that an edit leaves alone: the comments, the
 // blank lines, the key order, the quoting, and the line endings. A
-// document that fails a check blocks its file, so a rewrite never writes a
-// document that a load then rejects. A value that an edit removes appears
-// in [PlanFile.Header] and [PlanFile.Removals]. The Versions section names
-// the calls of an edit that remove a value, and the values that a Set
-// deletes without a row.
+// document that fails to parse, or that routes and then fails a check,
+// blocks its file. A rewrite thus never migrates a document that fails a
+// check. A document that fails to route keeps its text, and a rewrite
+// still migrates the other documents of its file.
+//
+// A value that an edit removes appears in [PlanFile.Header] and
+// [PlanFile.Removals]. The Versions section names the calls of an edit
+// that remove a value, and the values that a Set deletes without a row.
 //
 // Header, [Plan.Summary], and [Result.Summary] write lines for a terminal.
 // A program that renders a plan another way, such as a JSON report or a
@@ -209,30 +212,30 @@
 //	}
 //
 // A program that reviews a rewrite with its user reads [Plan.Edits]. It
-// holds each edit of the rewrite with the text of its document before and
+// holds each edit of the rewrite, the text of the document before and
 // after the edit, and each call of the edit that changed that text. It
-// also holds the title and the reason that the calls of the edit gave it.
-// The program passes the edits that the user turns down to [WithSkips],
-// and it plans again:
+// also holds the title and the reason that the calls gave the edit. The
+// program passes the edits that the user rejects to [WithSkips] and plans
+// again:
 //
 //	plan, err := config.Registry.PlanMigration(ctx, input.Path(dir),
 //		manifest.WithSkips(manifest.Skip{File: e.File, Document: e.Document, Edit: e.ID}))
 //
-// The plan without those edits still runs every check of a load, and
+// The plan without those edits still runs each check of a document, and
 // [Plan.Apply] still writes each file atomically. A document that needs an
 // edit that the plan left out fails its check and blocks its file. The
 // yamlmigrate bubble of the bubbles module is such a review.
 //
-// By default, Apply writes each file with [WriteAtomic]. It writes each
-// file atomically and keeps its mode. On unix systems, it also keeps the
-// owner and the group of the file, and on Linux, the access control list
-// and the SELinux label. It leaves a file as it is when the system refuses
-// to give the replacement one of those. On unix systems, it also leaves a
-// file as it is when the file has more than one hard link, or when the
-// process cannot write the directory of the file. Each such file fails
-// with an error that matches [ErrReadOnly]. The doc comment of WriteAtomic
-// lists what each platform checks. A file whose text changed after the
-// plan read it fails with an error that matches [ErrChanged].
+// By default, Apply writes each file with [WriteAtomic]. WriteAtomic
+// writes the file atomically and keeps its mode. On unix systems, it also
+// keeps the owner and the group of the file, and on Linux, the access
+// control list and the SELinux label. It leaves a file as it is when the
+// system refuses to give the replacement one of those. On unix systems, it
+// also leaves a file as it is when the file has more than one hard link,
+// or when the process cannot write the directory of the file. Each such
+// file fails with an error that matches [ErrReadOnly]. The doc comment of
+// WriteAtomic lists what each platform checks. A file whose text changed
+// after the plan read it fails with an error that matches [ErrChanged].
 //
 // WriteAtomic writes only the files that an [input.Path] input read from
 // disk. Each other file fails with an error that matches [ErrReadOnly],
@@ -264,7 +267,7 @@
 //
 // The [go.jacobcolvin.com/niceyaml/input] package builds the Input. It
 // reads a file or a directory on disk or in an [io/fs.FS], standard input,
-// an [io.Reader], or Sources that the app built, and it joins several
+// an [io.Reader], or Sources that the app built. It also joins several
 // inputs in order. Its options select the files of a directory and decide
 // which symbolic links a walk follows. A program that reads the files
 // without kinds, such as a linter, reads the same Input with
@@ -308,54 +311,56 @@
 // Source that [input.Sources] reads keeps the rules of that Source alone.
 //
 // [WithMarshalers] sets how the Go types of the kinds write YAML. Each
-// edit writes its values through them, so an edit that decodes a
-// value through the rules and sets it back writes the text that the rules
-// read.
+// edit writes its values through them. An edit can thus decode a value
+// through the rules and set it back as text that the rules read.
 //
 // # Routing
 //
 // A load reads the type fields of each document and picks the kind and the
 // version whose names match the text that the document writes. A type
-// field must be a scalar that go-yaml's decoder reads as that text, as a
-// string or a number such as 2 does. A scalar that the decoder reads as
-// another string fails with an error that matches [ErrMissingTypeField].
-// Such scalars include 1.10, which reads "1.1", and 0x10, which reads
-// "16". The error asks for the text in quotes. A null, such as "~", leaves
-// the field out. A rewrite writes a type field in quotes where go-yaml's
-// decoder reads the plain text as another string, so `version: "1.10"`
-// replaces `version: 1.9`. A migration writes a type field that the
-// document lacks, with the mappings above it. A null on the path of the
-// field becomes such a mapping. When a value on the path holds a scalar or
-// a sequence, no mapping can hold the field. The migration of the document
-// then fails at that value, as in "v2 sets $.meta.version, but meta holds
-// a scalar". [WithVersionField] and [WithKindField] move the type fields,
-// and [WithVersionOnly] gives a registry of one kind a version field
-// alone. [WithIgnore] skips the documents of other tools.
+// field must be a scalar that go-yaml's decoder reads as that text, such
+// as a string or the number 2. A scalar that the decoder reads as another
+// string fails with an error that matches [ErrMissingTypeField]. Such
+// scalars include 1.10, which reads "1.1", and 0x10, which reads "16". The
+// error asks for the text in quotes. A null, such as "~", leaves the field
+// out. A rewrite writes a type field in quotes where go-yaml's decoder
+// reads the plain text as another string, so `version: "1.10"` replaces
+// `version: 1.9`. A migration writes a type field that the document lacks,
+// with the mappings above it. A null on the path of the field becomes such
+// a mapping. When a value on the path holds a scalar or a sequence, no
+// mapping can hold the field. The migration of the document then fails at
+// that value, as in "v2 sets $.meta.version, but meta holds a scalar".
+// [WithVersionField] and [WithKindField] move the type fields, and
+// [WithVersionOnly] gives a registry of one kind a version field alone.
+// [WithIgnore] skips the documents of other tools.
 //
 // A type field must sit in the document itself. A path through an alias or
 // a `<<` merge key thus fails with an error that matches [ErrFieldAlias].
+//
 // A decode reads keys such as 0x10 and 16 as one key, and it reads the
 // last entry of a key that the mapping writes itself. An entry 0x10 of the
 // mapping after the entry 16 is a parse error unless the Source sets
 // [niceyaml.WithAllowDuplicateKeys]. Under the option, the entry fails a
-// version field at $.16 in the same way. A type field before a later key
-// that does not decode, such as "!!bool x", fails the same way, because
-// the decode might read that key in place of the field. A key that the
-// mapping writes itself wins over every key that a `<<` merge key brings
-// in, as YAML's merge spec reads it. A mapping without the entry 16 fails
-// the same way when a merge key brings in 0x10, or a key that does not
-// decode before any merge key brings in the field.
+// version field at $.16 with an error that matches ErrFieldAlias. A type
+// field before a later key that does not decode, such as "!!bool x", fails
+// the same way. The decode might read that key in place of the field. A
+// key that the mapping writes itself wins over every key that a `<<` merge
+// key brings in, as YAML's merge spec reads it. A mapping without the
+// entry 16 fails the same way when a merge key brings in 0x10. It also
+// fails when a merge key brings in a key that does not decode, and no
+// merge key before it brings in the field.
 //
 // A document that leaves out a type field also fails when a merge key
 // brings in the field from a reference document. The load reads the keys
 // of that document as a decode reads them. So 0x10 there counts as the
 // field 16, and a key there that does not decode might count as the field.
-// A merge key whose reference document merges an anchor that no reference
-// document defines fails such a document as well. The error asks for the
-// field in the document itself.
+// The error asks for the field in the document itself. The document also
+// fails when its merge key reads a reference document that merges an
+// anchor that no reference document defines. A decode cannot read that
+// anchor.
 //
-// A migration that writes a type field that such a merge key brings in
-// under the name of the field fails with an error that matches
+// A migration cannot write a type field that such a merge key brings in
+// under the name of the field. It fails with an error that matches
 // ErrFieldAlias and [paths.ErrReferenceAlias]. A migration writes a type
 // field that the reference document does not hold beside the merge key.
 //
@@ -380,15 +385,16 @@
 //   - The kind does not list Unversioned. The error matches
 //     [ErrMissingTypeField].
 //
-// A document without type fields that no claim accepts goes to the kind
-// that lists Unversioned without a Claim. An app that already reads plain
-// YAML can thus adopt manifests. When several kinds list Unversioned
-// without a Claim, the load cannot pick one of them. The document then
-// fails with an error that matches ErrMissingTypeField and lists those
-// kinds. A kind without a Claim whose unversioned layout WithRemoved names
-// counts among the kinds that the load cannot pick between, whether or not
-// it lists Unversioned. The error leaves such a kind out of its list,
-// because a document that names the kind fails as a removed version.
+// A load routes a document without type fields that no claim accepts to
+// the kind that lists Unversioned without a Claim. An app that already
+// reads plain YAML can thus adopt manifests. When several kinds list
+// Unversioned without a Claim, the load cannot pick one of them. The
+// document then fails with an error that matches ErrMissingTypeField and
+// lists those kinds. A kind without a Claim whose unversioned layout
+// WithRemoved names counts among the kinds that the load cannot pick
+// between, whether or not it lists Unversioned. The error leaves such a
+// kind out of its list, because a document that names the kind fails as a
+// removed version.
 //
 // A format that names its kinds and does not version them lists
 // Unversioned alone on each kind:
@@ -451,12 +457,12 @@
 //
 // The load removes each other type field that the document writes in place
 // from the value that the schema reads, as [schema.Schema.WithoutFields]
-// does. The lines of the document stay as they are, so an anchor on a type
-// field still defines its alias, and every other problem of the check
-// keeps its place. A mapping that holds only such type fields reads as an
-// empty mapping. The type field of the document also takes with it each
-// value of its name that a `<<` merge key of its mapping brings in. A type
-// field that only a merge key brings in stays in the value.
+// does. The removal does not change the lines of the document. An anchor
+// on a type field thus still defines its alias, and every other problem of
+// the check keeps its place. A mapping that holds only such type fields
+// reads as an empty mapping. With the type field, the load also removes
+// each value of its name that a `<<` merge key of its mapping brings in.
+// It does not remove a type field that only a merge key brings in.
 //
 // A schema might read a type field that it does not declare there, inside
 // a branch or behind a $ref to another document. A load cannot tell
@@ -477,24 +483,28 @@
 // every type field. With true, the check sees each type field as the
 // document writes it. With false, the check does not see any type field.
 //
-// The decode admits the type fields, and by default rejects every other key
-// that the Go type does not declare. A [niceyaml.WithUnknownFields] among
-// the options of [WithDecodeOptions] or [DecodeOptions] replaces that mode,
-// so [niceyaml.UnknownFieldsWarn] makes each such key a warning of the
-// load. A type field of the document replaces each type field of its name
-// that a `<<` merge key of its mapping brings in. So the decode admits
-// those too. A Go type that reads the type fields, such as one that embeds
-// the TypeMeta of Kubernetes or a map[string]any, gets the names of the
+// The decode admits the type fields, and by default rejects every other
+// key that the Go type does not declare. A [niceyaml.WithUnknownFields]
+// among the options of [WithDecodeOptions] or [DecodeOptions] replaces
+// that mode, so [niceyaml.UnknownFieldsWarn] makes each such key a warning
+// of the load. A type field of the document replaces each type field of
+// its name that a `<<` merge key of its mapping brings in. So the decode
+// admits those too.
+//
+// A Go type that reads the type fields, such as one that embeds the
+// TypeMeta of Kubernetes or a map[string]any, gets the names of the
 // current version. Each validator of [WithDecodeOptions] and
-// [DecodeOptions] sees them too. A value that decodes itself sees each type
-// field below it as well, whether it decodes through a method such as
-// UnmarshalYAML or through a [niceyaml.CustomUnmarshaler] of
-// [WithTypeRules]. A kind whose own decode rejects the type fields thus
-// fails to load, such as one with an UnmarshalJSON method that rejects
-// unknown fields. The callback of an UnmarshalYAML method and the decode
-// function that a CustomUnmarshaler gets admit the type fields, also when
-// the value that they fill does not declare them. Every error and every
-// warning binds in the file of the user.
+// [DecodeOptions] sees them too.
+//
+// A value that decodes itself sees each type field below it as well,
+// whether it decodes through a method such as UnmarshalYAML or through a
+// [niceyaml.CustomUnmarshaler] of [WithTypeRules]. A kind whose own decode
+// rejects the type fields thus fails to load, such as one with an
+// UnmarshalJSON method that rejects unknown fields. The callback of an
+// UnmarshalYAML method and the decode function that a CustomUnmarshaler
+// gets admit the type fields, even when the value that they fill does not
+// declare them. Every error and every warning binds in the file of the
+// user.
 //
 // The decode reads the document in the layout of the current version,
 // which can be a copy that the load made. Each validator of
@@ -613,11 +623,11 @@
 //		}
 //	}
 //
-// The kind is the registered name of the kind that the document routed to.
-// So it stays the same for a document that writes an old name from
-// [KindName] or a layout without a kind field. It is empty for a document
-// that did not route, such as one with an unknown kind or a syntax error.
-// It is empty for a problem of a whole file or of the whole set too.
+// The kind is the registered name of the kind that the document routed to,
+// even when the document writes an old name from [KindName] or does not
+// write a kind field. It is empty for a document that did not route, such
+// as one with an unknown kind or a syntax error. It is empty for a problem
+// of a whole file or of the whole set too.
 //
 // [Problem.HasPath] reports whether the problem names a path, so the loop
 // passes an empty path for a row without one. A syntax error, a problem of
@@ -674,7 +684,7 @@
 //		manifest.WithWarningsAsErrors(strict))
 //
 // When [Written] marks a version older than the current one, an edit of a
-// later version can remove a value. The warning about that value stays a
+// later version can remove a value. The warning about that value remains a
 // warning in strict mode, because a rewrite does not delete the value
 // before [Written] moves. Every other value that an edit removes fails a
 // strict load, because a rewrite deletes it. The Versions section names

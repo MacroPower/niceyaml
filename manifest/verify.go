@@ -28,10 +28,11 @@ import (
 // that compiles here serves each load without a second compile.
 //
 // Verify does not compare the properties of a schema with the fields of
-// the kind type. When the gen tool of [go.jacobcolvin.com/x/jsonschema]
-// writes the schemas, the same test calls [schema.CheckFields] for each
-// kind type. CheckFields reports each field where gen and the decoder
-// disagree on the name of the field or on whether the field is inline:
+// the Go type of its kind. When the gen tool of
+// [go.jacobcolvin.com/x/jsonschema] writes the schemas, the same test
+// calls [schema.CheckFields] for the Go type of each kind. CheckFields
+// reports each field where gen and the decoder disagree on the name of the
+// field or on whether the field is inline:
 //
 //	require.NoError(t, schema.CheckFields[config.Cafe]())
 //	require.NoError(t, config.Registry.Verify(t.Context()))
@@ -73,9 +74,10 @@ import (
 // The check follows the chains of schemas that the Deprecations section
 // describes. It does not look inside a branch or behind a $ref to another
 // document. A branch is a schema under anyOf, oneOf, not, if, then, else,
-// or dependentSchemas. A type field that the schema also declares outside
-// them passes. Verify reports each other type field that a branch declares
-// or requires, or that lies on a path through such a $ref:
+// dependentSchemas, or dependencies. A type field that the schema also
+// declares outside them passes. Verify reports each other type field that
+// a branch declares or requires, or that lies on a path through such a
+// $ref:
 //
 //	MenuItem v1: $.kind: a branch or a $ref to another document might read it
 //
@@ -153,12 +155,13 @@ import (
 // The defaults come from each [niceyaml.TypeDefaults] among the rules of
 // [WithTypeRules]. They then come from each one among the
 // [niceyaml.OverrideTypeRules] in the decode options of the registry and
-// the kind. A document replaces every value whole, except a struct and a
-// pointer to a struct, which a mapping merges into field by field. The
-// walk follows properties, items, and additionalProperties through the
-// chains of schemas. Under an item, a map value, or a nil pointer, it
-// reads the defaults of the type. Under a pointer that a parent function
-// sets, it reads the value that the function set.
+// the kind. A mapping merges field by field into a struct, or into a
+// pointer to a struct, when the struct does not decode itself. A document
+// replaces every other value whole. The walk follows properties, items,
+// and additionalProperties through the chains of schemas. Under an item, a
+// map value, or a nil pointer, it reads the defaults of the type. Under a
+// pointer that a parent function sets, it reads the value that the
+// function set.
 //
 // A function of a parent type might set a field of a child type, as the
 // function of CafeSpec sets the port of its kitchen Printer. A detail then

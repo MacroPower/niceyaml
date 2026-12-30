@@ -169,8 +169,8 @@ func TestRegistry_TypeFields(t *testing.T) {
 				assert.Equal(t, tc.wantKind, kind.String())
 			}
 
-			// The name of the kind stays in the list whether or not
-			// documents write a kind field.
+			// The list holds the name of the kind whether or not documents
+			// write a kind field.
 			kinds := reg.Kinds()
 			require.Len(t, kinds, 1)
 			require.Len(t, kinds[0].Versions, 1)

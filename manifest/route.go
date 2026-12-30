@@ -50,23 +50,26 @@ func fieldName(p paths.Path) string {
 }
 
 // readField reads the scalar at p, a path of names and indexes, in the
-// document doc. A path that passes through an alias or a `<<` merge key
-// fails at that alias or merge key. The read cannot follow an alias into a
-// reference document, and a rewrite of the field reaches every value that
-// shares the anchor. A path through a key that a merge key brings in from
-// a reference document fails at that merge key too. A path through a key
-// whose place a decode reads from another key of the mapping fails at that
-// key, such as 0x10 for 16. So does a path through a key before a key that
-// does not decode, because the decode might read that key in its place. A
-// merge key never takes the place of a key that the mapping writes itself,
-// as YAML's merge spec reads it. The keys read as niceyaml's decode of the
-// document reads them, with the anchors of the reference documents of its
-// Source. The field reads as go-yaml's decoder reads its value into a
-// string, under its tags. So "!!null x" reads as a field that the document
-// leaves out, as any null does, and the number 2 reads "2". A value that
-// the decoder does not read into a string, such as a mapping or a
-// timestamp, is not text. The read also notes a scalar that the decoder
-// reads as another string than its text, such as 1.10 as "1.1".
+// document doc. The keys read as niceyaml's decode of the document reads
+// them, with the anchors of the reference documents of its Source.
+//
+// A path that passes through an alias or a `<<` merge key fails at that
+// alias or merge key. Such a path fails because the read cannot follow an
+// alias into a reference document. A rewrite of the field also reaches
+// every value that shares the anchor. A path through a key that a merge
+// key brings in from a reference document fails at that merge key too. A
+// path through a key whose place a decode reads from another key of the
+// mapping fails at that key, such as 0x10 for 16. So does a path through a
+// key before a key that does not decode, because the decode might read
+// that key in its place. A merge key never takes the place of a key that
+// the mapping writes itself, as YAML's merge spec reads it.
+//
+// The field reads as go-yaml's decoder reads its value into a string,
+// under its tags. So "!!null x" reads as a field that the document leaves
+// out, as any null does, and the number 2 reads "2". A value that the
+// decoder does not read into a string, such as a mapping or a timestamp,
+// is not text. The read also notes a scalar that the decoder reads as
+// another string than its text, such as 1.10 as "1.1".
 func readField(doc *niceyaml.Node, p paths.Path) fieldRead {
 	res := doc.DocumentResolver()
 	keys := hook.Keys(doc)
@@ -80,7 +83,7 @@ func readField(doc *niceyaml.Node, p paths.Path) fieldRead {
 		}
 
 		// A decode does not read the collection under a tag that converts
-		// it, as [astnode.Converted] reads such a tag, so the tag does not
+		// it, as [astnode.Converted] reads such a tag. So the tag does not
 		// hold a field.
 		content := astnode.Converted(cur)
 		if _, ok := content.(*ast.TagNode); ok {
@@ -141,9 +144,9 @@ func readField(doc *niceyaml.Node, p paths.Path) fieldRead {
 }
 
 // readTypeField reads the type field at p in doc, as [readField] reads it.
-// A scalar that go-yaml's decoder reads as another string than its text,
-// such as 1.10 as "1.1", names no kind or version that the document
-// writes, so its read fails.
+// The read of a scalar fails when go-yaml's decoder reads the scalar as
+// another string than its text, such as 1.10 as "1.1". Such a string does
+// not name the kind or the version that the document writes.
 func readTypeField(doc *niceyaml.Node, p paths.Path) fieldRead {
 	r := readField(doc, p)
 	if r.misread != nil {
@@ -153,10 +156,10 @@ func readTypeField(doc *niceyaml.Node, p paths.Path) fieldRead {
 	return r
 }
 
-// misreadProblem returns the problem of the field at p, whose value is the
-// scalar node with the text own, which go-yaml's decoder reads as the
-// string text. The message shows the tags of node with own, and it asks
-// for own in quotes.
+// misreadProblem returns the problem of the field at p. Its value is the
+// scalar node with the text own, and go-yaml's decoder reads that scalar
+// as the string text. The message shows the tags of node with own, and it
+// asks for own in quotes.
 func misreadProblem(p paths.Path, node ast.Node, own, text string) error {
 	shown := own
 	if strings.ContainsAny(own, "\r\n") || strings.TrimSpace(own) != own {
@@ -185,30 +188,34 @@ func misreadProblem(p paths.Path, node ast.Node, own, text string) error {
 }
 
 // findEntry returns the entry of the mapping node that a path through name
-// selects. The decode reads another entry in its place when the mapping
-// holds a later entry whose key the decode reads as the key of the entry,
-// such as 0x10 for 16. The function also returns that later entry then. A
-// `<<` merge key never takes the place of an entry of the mapping itself,
-// as YAML's merge spec reads it. A key that a write of the field creates
-// reads as name. So without the entry, findEntry returns the entry that
-// the decode reads as name. That entry is an entry of the mapping, or the
-// first merge key that brings in such an entry. An earlier merge key wins
-// over a later one, as an earlier source of one merge key does. The keys
-// that a decode reads come from keys, a reader of the keys of the document
-// doc.
+// selects. When a decode reads a later entry of the mapping in its place,
+// findEntry also returns that later entry. The decode does so when it
+// reads the key of the later entry as the key of the first, such as 0x10
+// for 16. A `<<` merge key never takes the place of an entry of the
+// mapping itself, as YAML's merge spec reads it. The keys that a decode
+// reads come from keys, a reader of the keys of the document doc.
 //
-// A key that does not decode might read as the key of the entry, so the
-// function returns such a later key of the mapping with readsUndecoded.
-// Without the entry, it returns such a key of the mapping, or the merge
-// key that brings in such a key before any merge key brings in the key,
-// with readsUndecoded. A merge key that brings in either from a reference
-// document gives readsReference, and so does one whose reference document
-// the lookup cannot read. The decode reads the keys there by their decoded
-// keys, so 0x10 there counts as 16. A reference document that holds the
-// key under the text of name gives nil for both. A write of the field then
-// fails at that merge key, as the lookup does. The function returns nil
-// for both when neither the mapping nor a merge source that it can read
-// holds the key.
+// A path through name might not select an entry of the mapping. The first
+// result is then nil, and the second is the entry that the decode reads as
+// name. The key that a write of the field creates also reads as name. The
+// second result is an entry of the mapping, or the first merge key that
+// brings in such an entry. An earlier merge key wins over a later one, as
+// an earlier source of one merge key does.
+//
+// A key that does not decode might read as the key of the entry, so
+// findEntry returns a later entry with such a key too, with
+// readsUndecoded. When the first result is nil, that entry is an entry of
+// the mapping with such a key. It can also be a merge key that brings in
+// such a key, when no merge key before it brings in the key of the field.
+//
+// A merge key that brings in the key of the field, or a key that does not
+// decode, from a reference document gives readsReference. The decode reads
+// those keys by their decoded text, so 0x10 there counts as 16. When a
+// reference document holds the key under the text of name, findEntry does
+// not search the reference documents. A write of the field then fails at
+// that merge key, as the lookup does.
+//
+// The second result is nil when the search does not find such an entry.
 func findEntry(
 	doc *niceyaml.Node, res *paths.Resolver, keys *mapkey.Keys, node ast.Node, name string,
 ) (*ast.MappingValueNode, *ast.MappingValueNode, laterKind) {
@@ -249,8 +256,8 @@ type laterKind uint8
 const (
 	// The later entry, if any, reads as the key of the field.
 	readsKey laterKind = iota
-	// The later entry is a merge key that brings in the key from a
-	// reference document, or that reads one the lookup cannot read.
+	// The later entry is a merge key that brings in the key, or a key that
+	// does not decode, from a reference document.
 	readsReference
 	// The later entry has a key that does not decode, or is a merge key
 	// that brings in such a key.
@@ -284,12 +291,14 @@ type laterSearch struct {
 // brings in a matching entry, as [laterSearch.mergeHolds] tells. A
 // matching entry is one that a path through the name of the search
 // selects, or one that the decode reads as the key. The result is nil when
-// none of entries does. A key that does not decode might read as the key.
-// So when no later entry reads as the key, laterRead returns the last
-// entry of the mapping with such a key, with readsUndecoded. With merges
-// set, it returns a merge entry that brings in such a key before any merge
-// entry brings in the key, with readsUndecoded. A merge entry that brings
-// in either from a reference document gives readsReference.
+// laterRead does not find such an entry.
+//
+// A key that does not decode might read as the key. So when no later entry
+// reads as the key, laterRead returns the last entry of the mapping with
+// such a key, with readsUndecoded. With merges set, it returns a merge
+// entry that brings in such a key before any merge entry brings in the
+// key, with readsUndecoded. A merge entry that brings in the key, or a key
+// that does not decode, from a reference document gives readsReference.
 func (s laterSearch) laterRead(entries []*ast.MappingValueNode, merges bool) (*ast.MappingValueNode, laterKind) {
 	s.seen, s.seenReference = map[ast.Node]int{}, map[ast.Node]int{}
 
@@ -450,10 +459,11 @@ func mergeProblem(p paths.Path, name string, tk *token.Token) error {
 }
 
 // repeatProblem returns the problem of the field name at p, which the
-// decode reads from other, an entry of the mapping whose key it reads as
-// the key of the field. The problem binds at the key of other. The detail
-// binds at the key of entry, the entry of the field in doc, or the problem
-// does not have it for a nil entry.
+// decode reads from other. The entry other is an entry of the mapping
+// whose key the decode reads as the key of the field. The problem binds at
+// the key of other. Its first detail binds at the key of entry, the entry
+// of the field in doc. With a nil entry, its one detail asks the user to
+// write the key as name.
 func repeatProblem(doc *niceyaml.Node, p paths.Path, name string, other, entry *ast.MappingValueNode) error {
 	text := keyText(other)
 	details := []error{fmt.Errorf("write the key as %s", name)}
@@ -470,7 +480,7 @@ func repeatProblem(doc *niceyaml.Node, p paths.Path, name string, other, entry *
 		niceyaml.AtPath(p), atKey(other), niceyaml.WithDetails(details...))
 }
 
-// atKey returns an [niceyaml.ErrorOption] that locates an error at the key
+// atKey returns a [niceyaml.ErrorOption] that locates an error at the key
 // of entry, as [atAlias] locates an alias key.
 func atKey(entry *ast.MappingValueNode) niceyaml.ErrorOption {
 	if alias, ok := astnode.Content(entry.Key).(*ast.AliasNode); ok {
@@ -509,16 +519,16 @@ func undecodedProblem(p paths.Path, name string, other *ast.MappingValueNode) er
 
 // unreadProblem returns the problem of the field name at p, which the
 // merge key at tk might bring in. The merge key reads a reference
-// document. The detail asks for the key, the last selector of the path of
-// the field, in the document itself.
+// document. The detail asks for key in the document itself. The argument
+// key is the selector of p that the merge key might bring in.
 func unreadProblem(p paths.Path, name, key string, tk *token.Token) error {
 	return newProblem(ErrFieldAlias, name+" might come from a merge key that reads a reference document",
 		niceyaml.AtPath(p), niceyaml.AtToken(tk),
 		niceyaml.WithDetails(fmt.Errorf("write the %s in the document itself", key)))
 }
 
-// atAlias returns an [niceyaml.ErrorOption] that locates an error at
-// alias, from its "*" through its name.
+// atAlias returns a [niceyaml.ErrorOption] that locates an error at alias,
+// from its "*" through its name.
 func atAlias(alias *ast.AliasNode) niceyaml.ErrorOption {
 	if alias.Start == nil || alias.Start.Position == nil {
 		return niceyaml.AtToken(alias.GetToken())
@@ -535,16 +545,16 @@ func atAlias(alias *ast.AliasNode) niceyaml.ErrorOption {
 	return niceyaml.AtRange(position.NewRange(start, end))
 }
 
-// startOf returns an [niceyaml.ErrorOption] that locates an error at the
+// startOf returns a [niceyaml.ErrorOption] that locates an error at the
 // start of the document doc, its first token that is not a comment.
 func startOf(doc *niceyaml.Node) niceyaml.ErrorOption {
 	return niceyaml.AtToken(astnode.StartToken(doc.AST()))
 }
 
-// route is where a document goes, its kind and its version, after the load
-// reads its type fields.
+// route holds the kind and the version that a load picks for a document
+// from its type fields.
 type route struct {
-	// The kind that the document goes to, or nil.
+	// The kind that the document routed to, or nil.
 	kind *kindEntry
 	// The version that the document declares, or nil when routing failed.
 	version *versionEntry

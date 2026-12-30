@@ -204,8 +204,8 @@ type loadCase struct {
 	matches, notMatches []error
 }
 
-// run loads the files of tc with the registry of its opts, and compares
-// the objects and the warnings of the set, or the error of the load.
+// run loads the files of tc with the registry of its opts. It compares the
+// objects and the warnings of the set, or the error of the load.
 func (tc loadCase) run(t *testing.T) {
 	t.Helper()
 
@@ -1672,7 +1672,7 @@ func TestRegistry_Check(t *testing.T) {
 					require.ErrorIs(t, checked.Err(), m)
 				}
 
-				// Load returns the same error, and no set.
+				// Load returns the same error, and a nil set.
 				require.Error(t, loadErr)
 				assert.Nil(t, set)
 				assert.Equal(t, niceyaml.FormatError(checked.Err()), niceyaml.FormatError(loadErr))
@@ -1823,8 +1823,7 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 		},
 		"G23-2: engine error of the write of the version field over a field that an earlier version created": {
 			// The write of v2 created the field, and the write of the next
-			// version fails there, so the problem names both (fix23
-			// G23-2).
+			// version fails there, so the problem names both.
 			opts: []manifest.RegistryOption{
 				manifest.WithAppName("cafe"),
 				manifest.WithKinds(manifest.NewKind[map[string]any]("Cafe",
@@ -1898,8 +1897,8 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 		},
 		"version before a merge key whose reference document holds a key that does not decode": {
 			// The entry 16 of the mapping wins over any key of the
-			// reference document, so the load reads the version, and the
-			// decode fails at the key !!bool x.
+			// reference document, so the load reads the version. The
+			// decode then fails at the key !!bool x.
 			opts: sixteenOptions(),
 			in: []input.Option{
 				input.WithSourceOptions(niceyaml.WithReferences(
@@ -2328,7 +2327,7 @@ func TestRegistry_Load_Unversioned(t *testing.T) {
 			want: []string{`Cafe "" unversioned up-to-date=false`},
 		},
 		// The mapping of the reference document holds metadata, so the
-		// lookup of the kind field goes through the merge key, and the
+		// lookup of the kind field passes through the merge key, and the
 		// migration fails.
 		"plain document whose merge key brings in the mapping of a nested kind field": {
 			opts:  nested,
@@ -3416,8 +3415,8 @@ func TestRegistry_Load_Panics(t *testing.T) {
 			),
 		},
 		"matcher of Claim": {
-			// The document has no kind field, so the load asks the claims
-			// of each kind.
+			// The document does not have a kind field, so the load asks
+			// the claims of each kind.
 			opts: withKinds(manifest.NewKind[CafeSpec]("Cafe",
 				manifest.Claim(boom),
 				manifest.Unversioned(),
@@ -4035,7 +4034,7 @@ type AlarmSpec struct {
 	Level AlarmLevel `json:"level"`
 }
 
-// AlarmLevel is the level of an alarm. It has no method of its own.
+// AlarmLevel is the level of an alarm. It does not have a method.
 type AlarmLevel int
 
 // The levels of an alarm.
@@ -4975,9 +4974,8 @@ type ShiftSpec struct {
 	Close string `json:"close,omitzero"`
 }
 
-// Validate reports a shift that closes before it opens, where a shift
-// without a close closes at 17:00, and warns about a shift that opens
-// before six.
+// Validate reports a shift that closes before it opens, and warns about a
+// shift that opens before six. A shift without a close closes at 17:00.
 func (s ShiftSpec) Validate() error {
 	var errs []error
 
@@ -5781,8 +5779,8 @@ func TestRegistry_Load_SchemaTypeFields(t *testing.T) {
 		// The schema and the other options belong to the unversioned
 		// layout instead, which takes the place of v1.
 		unversioned bool
-		// The unversioned layout takes the place of v1 without a schema,
-		// and the schema stays on v2.
+		// The unversioned layout takes the place of v1. It does not have a
+		// schema, and the schema belongs to v2.
 		layout bool
 		// The kind claims each document that holds metadata.
 		claim bool
@@ -7077,9 +7075,9 @@ func TestWithSkips(t *testing.T) {
 
 			assert.Equal(t, tc.skipped, skipped)
 
-			// The calls of an edit name it. An edit that the plan leaves
-			// out, or whose every place it leaves out, does not make a
-			// call, so it does not have a title.
+			// The calls of an edit name it. An edit does not make a call
+			// when the plan leaves out the edit or every place of the
+			// edit. Such an edit does not have a title.
 			want := []string{"Rename port to listen", "Remove debug", cmp.Or(tc.title, "Double c"), ""}
 			if tc.title == "none" {
 				want[2] = ""

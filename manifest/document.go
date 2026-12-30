@@ -56,11 +56,11 @@ type docState struct {
 	// The index of the document within its file, and of the file.
 	index int
 	file  int
-	// The number of warnings in warned that the edits up to the written
-	// version produced, which a rewrite clears.
+	// The number of warnings in warned when the edits up to the written
+	// version ended. The report of a rewritten document leaves them out.
 	earlyWarned int
 	// The bytes [afterStart, afterEnd) of the text of the file that after
-	// stands for, as the edit package bounds the document.
+	// replaces, as the edit package bounds the document.
 	afterStart, afterEnd int
 	// Whether a document of the file writes a type field.
 	typedFile bool
@@ -165,9 +165,9 @@ func (d *docState) warn(w error) {
 // A plan sets migrated for a document that it rewrites. The report then
 // leaves out the warnings that the rewrite clears. These are the
 // deprecation of the version, the warnings of the edits up to the written
-// version, and the removals. The plan lists the removals with the file.
-// The migrated text stays a migrated text, so the warnings of the edits
-// after the written version stay.
+// version, and the removals. The plan lists the removals with the file. A
+// load of the new text still runs the edits after the written version, so
+// the report keeps their warnings.
 func (d *docState) report(migrated bool) {
 	adoption := d.route.adoption
 	problems := slices.Concat(d.problems, d.removed, d.warned)
@@ -645,14 +645,16 @@ func detailsOf(texts []string) []error {
 // whether it passed. A version without a schema passes. The check sees
 // each type field that [Registry.schemaFields] does not hide, with the
 // names of v. It does not see any other type field that the working copy
-// writes in place, because [schema.Schema.WithoutFields] removes the field
-// from the value that the schema reads. A schema with a type field that
-// the registry is unsure about fails the document without a check. On the
-// unversioned layout, such a schema fails only a document that writes the
-// field. The check of every other document sees the same value whether or
-// not the schema reads the field. Each problem of the check takes detail
-// as its last detail, when detail is not nil. Only the schema of the
-// current version reports deprecations.
+// writes in place. [schema.Schema.WithoutFields] removes such a field from
+// the value that the schema reads.
+//
+// A schema with a type field that the registry is unsure about fails the
+// document without a check. On the unversioned layout, such a schema fails
+// only a document that writes the field. The check of every other document
+// sees the same value whether or not the schema reads the field.
+//
+// Each problem of the check takes detail as its last detail, when detail
+// is not nil. Only the schema of the current version reports deprecations.
 func (d *docState) checkSchema(ctx context.Context, v *versionEntry, detail error) bool {
 	if !v.cfg.hasSchema {
 		return true
@@ -690,9 +692,9 @@ func (d *docState) checkSchema(ctx context.Context, v *versionEntry, detail erro
 		return false
 	}
 
-	// The check hides only a type field that the working copy writes in
-	// place. A type field that only a `<<` merge key brings in stays in
-	// the value.
+	// The load hides only a type field that the working copy writes in
+	// place. The check still sees a type field that only a `<<` merge key
+	// brings in.
 	hide := make([]paths.Path, 0, len(fields.hidden))
 
 	for _, p := range fields.hidden {
@@ -730,12 +732,12 @@ func (d *docState) checkSchema(ctx context.Context, v *versionEntry, detail erro
 
 // decode decodes the working copy into a value of the Go type of the kind,
 // and reports whether the decode passed. The decode admits the type
-// fields, and fills each field of the Go type that reads one. A value on
-// the way that decodes itself sees the type fields too, so the decode
-// fails when that value rejects them. By default, the decode rejects every
-// other key that the Go type does not declare. A
-// [niceyaml.WithUnknownFields] among the decode options of the registry or
-// the kind replaces that mode.
+// fields, and fills each field of the Go type that reads one. When a value
+// on the path of a type field decodes itself, that value sees the type
+// field too. The decode fails when the value rejects the field. By
+// default, the decode rejects every other key that the Go type does not
+// declare. A [niceyaml.WithUnknownFields] among the decode options of the
+// registry or the kind replaces that mode.
 func (d *docState) decode(ctx context.Context) bool {
 	reg := d.l.reg
 	entry := d.route.kind
@@ -818,7 +820,7 @@ type objectBinder struct {
 	// The document as the user wrote it.
 	doc *niceyaml.Node
 	// The working copy of the document, in the layout of the current
-	// version. It is doc itself for a document that did not need a copy.
+	// version. It is doc itself when the load did not build a copy.
 	work *niceyaml.Node
 	// The label of the current version of the kind, as messages name it.
 	currentLabel string
@@ -879,12 +881,12 @@ func (b *objectBinder) leftOut(err error) error {
 }
 
 // leftOutDetail returns the detail of problem when its path names a field
-// that the document leaves out, below a mapping that the decode reads
-// field by field, or nil. The path names the field as the current version
-// does, so the detail names that version for a document that declares an
-// older one. A field that a `<<` merge key brings in from a reference
-// document does not count as left out, because the document does not show
-// what such a merge key brings in.
+// that the document leaves out, and nil otherwise. It returns the detail
+// only for a field below a mapping that the decode reads field by field.
+// The path names the field as the current version does, so the detail
+// names that version for a document that declares an older one. A field
+// that a `<<` merge key brings in from a reference document does not count
+// as left out. The document does not show what such a merge key brings in.
 func (b *objectBinder) leftOutDetail(problem niceyaml.ErrorTree) error {
 	p, ok := problem.Path()
 	if !ok {

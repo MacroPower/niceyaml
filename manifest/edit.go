@@ -88,7 +88,7 @@ func (d *docState) migrate(ctx context.Context) bool {
 	return true
 }
 
-// editor returns a [edit.Doc] that edits doc with the rules of the
+// editor returns an [edit.Doc] that edits doc with the rules of the
 // registry.
 func (d *docState) editor(doc *niceyaml.Node) (*edit.Doc, error) {
 	reg := d.l.reg
@@ -107,8 +107,8 @@ func (d *docState) editor(doc *niceyaml.Node) (*edit.Doc, error) {
 func (d *docState) runEdits(ctx context.Context, ed *edit.Doc, v *versionEntry) bool {
 	label := edit.WithLabel(d.l.reg.label(v))
 
-	// A plan reports each edit that a rewrite writes, with the text of the
-	// document around it. A load does not keep them.
+	// A plan reports each edit up to the written version, with the text of
+	// the document before and after it. A load does not keep such reports.
 	reports := d.l.cfg.plan && v.index <= d.route.kind.written.index
 
 	for i, s := range v.cfg.edits {
@@ -196,8 +196,9 @@ func callEdit(ctx context.Context, id EditID, fn edit.Func, n *edit.Node) (err e
 }
 
 // setTypeFields sets the type fields of ed to those of v, and reports
-// whether the writes passed. It sets the kind field first, so a version
-// field that the document lacks goes above it.
+// whether the writes passed. It sets the kind field first. A write puts a
+// field that the document lacks first in its mapping, so a missing version
+// field then comes before the kind field.
 func (d *docState) setTypeFields(ctx context.Context, ed *edit.Doc, v *versionEntry) bool {
 	cfg := &d.l.reg.cfg
 	label := d.l.reg.label(v)
@@ -222,15 +223,17 @@ func (d *docState) setTypeFields(ctx context.Context, ed *edit.Doc, v *versionEn
 }
 
 // unwritten returns err, the error of a type field that a migration does
-// not write. A problem of the document that comes from a `<<` merge key
-// that reads a reference document on the path of the field matches
-// [ErrFieldAlias] too, as [edithook.SetField] describes it. Every other
-// error stays as it is. Such errors include the error of a bug in the
-// engine and the problem of a write that changes what an alias reads. They
-// also include the problem of a field whose key repeats a key of its
-// mapping and the problem of a field that a `<<` merge key hides. The
-// problem of a field that cannot sit in any mapping of the document stays
-// as it is too.
+// not write. When a `<<` merge key on the path of the field reads a
+// reference document, err is a problem of the document, as
+// [edithook.SetField] describes. The result then matches [ErrFieldAlias]
+// too. The function returns every other error unchanged, such as these:
+//
+//   - The error of a bug in the engine.
+//   - The problem of a write that changes what an alias reads.
+//   - The problem of a field whose key repeats a key of its mapping.
+//   - The problem of a field that a `<<` merge key hides.
+//   - The problem of a field that cannot sit in any mapping of the
+//     document.
 func unwritten(err error) error {
 	if errors.Is(err, edit.ErrEngine) || !errors.Is(err, paths.ErrReferenceAlias) {
 		return err
@@ -242,8 +245,8 @@ func unwritten(err error) error {
 // removals adds the warning of each value that an edit of v removed. A
 // value that a rewrite deletes carries the migrate hint. A rewrite does
 // not delete a value that an edit of a version later than the written
-// version removes. The warning about such a value thus stays a warning in
-// strict mode.
+// version removes. The warning about such a value thus remains a warning
+// in strict mode.
 func (d *docState) removals(removed []edit.Removal, v *versionEntry) {
 	written := v.index <= d.route.kind.written.index
 

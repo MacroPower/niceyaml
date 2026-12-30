@@ -135,7 +135,7 @@ func TestPlan_Apply_ReadOnly(t *testing.T) {
 		in   input.Input
 		file string
 		// Kind and version hold the kind and the version of the document
-		// that the reason binds in, and are empty for a reason of the
+		// that the reason binds in. They are empty for a reason of the
 		// whole file.
 		kind    string
 		version string

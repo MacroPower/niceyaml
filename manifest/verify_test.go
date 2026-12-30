@@ -147,7 +147,8 @@ func TestRegistry_Verify_TypeFields(t *testing.T) {
 		files map[string]string
 		// The other options of the version that takes the schema.
 		version []manifest.VersionOption
-		// The schema belongs to the unversioned layout, and v1 has none.
+		// The schema belongs to the unversioned layout, and v1 does not
+		// have one.
 		unversioned bool
 		want        string
 		// The sentinel that each row of the error of Verify matches, in

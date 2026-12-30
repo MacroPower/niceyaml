@@ -127,9 +127,9 @@ func Unversioned(opts ...VersionOption) KindOption {
 // share a name. [Set.Get] finds a manifest of the kind by its name.
 //
 // A kind without NameField does not have names. The [Object.Name] of each
-// of its manifests stays empty, and a load does not check names for the
-// kind. A plain settings file that an app adopts through [Unversioned] can
-// thus sit beside named kinds.
+// of its manifests is empty, and a load does not check names for the kind.
+// A plain settings file that an app adopts through [Unversioned] can thus
+// sit beside named kinds.
 //
 // Kinds that keep their names at one path can share one option:
 //
@@ -141,9 +141,9 @@ func Unversioned(opts ...VersionOption) KindOption {
 //		manifest.NewKind[Hook]("Hook", named, manifest.Version("v1")),
 //	)
 //
-// A kind whose manifests take their identity from more than one field
-// leaves NameField off, and a function of [WithCheck] checks that the
-// manifests do not repeat it.
+// The manifests of a kind might take their identity from more than one
+// field. Such a kind leaves NameField off. A function of [WithCheck] then
+// checks that the manifests do not repeat that identity.
 func NameField(p paths.Path) KindOption {
 	return func(c *kindConfig) {
 		c.nameField, c.hasNameField = p, true
@@ -184,9 +184,9 @@ func Singleton() KindOption {
 // DeprecatedKind is a [KindOption] that marks the whole kind deprecated. A
 // load warns about each document of the kind, whatever version it
 // declares, with details after the headline that niceyaml writes. The mark
-// belongs to the kind, so it stays when the author adds a version. A
-// rewrite does not clear the warning, so [NewRegistry] rejects the mark on
-// a [Required] kind.
+// belongs to the kind, so it also covers each version that the author adds
+// later. A rewrite does not clear the warning, so [NewRegistry] rejects
+// the mark on a [Required] kind.
 func DeprecatedKind(details ...string) KindOption {
 	return func(c *kindConfig) {
 		c.deprecated, c.details = true, details
@@ -281,8 +281,8 @@ type versionEdit struct {
 //
 // Fn names the edit and says why the version makes it, for a program that
 // reviews a rewrite with its user. [edit.Node.SetEditTitle] and
-// [edit.Node.SetEditReason] take both from the node of a call, so they can
-// name what the document holds:
+// [edit.Node.SetEditReason] set the title and the reason from the node of
+// a call, so both can name what the document holds:
 //
 //	manifest.Migrate(spec.Child("cost"), func(_ context.Context, n *edit.Node) error {
 //		n.SetEditTitle("Rename cost to price")
@@ -291,21 +291,21 @@ type versionEdit struct {
 //		return n.SetKey("price")
 //	})
 //
-// The reason of an edit is the reason of each value that the edit removes
-// without a reason of its own, so the warning about the value shows it.
+// A value that the edit removes without a reason of its own takes the
+// reason of the edit. The warning about the value shows that reason.
 // [Plan.Edits] returns the title and the reason of each edit that a plan
-// runs. An edit that does not call fn does not have either, so the plan
-// reports an edit that it left out, or whose path did not select a place,
-// without a title.
+// runs. An edit that does not call fn does not have a title or a reason.
+// Such an edit is one that the plan left out, one whose every place the
+// plan left out, or one whose path did not select a place.
 //
 // The load protects the type fields with [edit.WithProtected], so an edit
-// cannot change them. A path that selects more than one value, such as `.*`
-// or `..name`, passes over each type field. [NewRegistry] refuses an edit
-// whose path of names and indexes names a type field or a place inside
-// one. Such a path can still reach a type field through an alias or a `<<`
-// merge key of a document. The edit then runs there, and each change that
-// fn makes there fails with an error that matches [edit.ErrProtected]. An edit
-// that returns that error fails the document.
+// cannot change them. A path that selects more than one value, such as
+// `.*` or `..name`, passes over each type field. [NewRegistry] refuses an
+// edit whose path of names and indexes names a type field or a place
+// inside one. Such a path can still reach a type field through an alias or
+// a `<<` merge key of a document. The edit then runs there, and each
+// change that fn makes there fails with an error that matches
+// [edit.ErrProtected]. An edit that returns that error fails the document.
 //
 // A call of fn through an alias or a `<<` merge key changes the anchored
 // value, for every place of the document that reads it.
@@ -355,7 +355,7 @@ func KindName(name string) VersionOption {
 // version, the last version of the kind. An author marks an older version
 // while users might go back to a release that does not read the current
 // one. A rewrite then writes files that the older release reads. The mark
-// stays on its version when the author adds a newer one. [NewRegistry]
+// remains on its version when the author adds a newer one. [NewRegistry]
 // rejects the mark on the current version, which a rewrite writes without
 // it.
 func Written() VersionOption {

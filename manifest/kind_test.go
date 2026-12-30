@@ -17,9 +17,9 @@ import (
 func TestNameField(t *testing.T) {
 	t.Parallel()
 
-	// A registry whose plain settings kind has no name, beside two kinds
-	// that keep their names at different paths, and a kind without a name
-	// that allows repeats.
+	// A registry with two kinds that keep their names at different paths,
+	// beside two kinds whose manifests do not have names. One of those is
+	// a plain settings kind, and the other allows repeats.
 	reg := manifest.MustNewRegistry(manifest.WithKinds(
 		manifest.NewKind[CafeSpec]("Settings", manifest.Singleton(), manifest.Unversioned()),
 		manifest.NewKind[Hours]("Hours", manifest.NameField(meta.Child("name")), manifest.Version("v1")),

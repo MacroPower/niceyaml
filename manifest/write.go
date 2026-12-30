@@ -41,10 +41,11 @@ import (
 // the owner and the group of the old one. On Linux, it also gets the
 // access control list and the SELinux label. Platforms other than unix do
 // not keep the owner or the group, and platforms other than Linux do not
-// keep any extended attribute. When the system refuses to give the new
-// file one of them, WriteAtomic leaves the old file as it is and fails
-// with an error that matches [ErrReadOnly]. That error also keeps the
-// error that the system returned.
+// keep any extended attribute. The system can refuse to give the new file
+// the owner, the group, the access control list, or the SELinux label.
+// WriteAtomic then leaves the old file as it is and fails with an error
+// that matches [ErrReadOnly]. That error also keeps the error that the
+// system returned.
 //
 // These files fail with an error that matches ErrReadOnly:
 //
@@ -138,7 +139,7 @@ func (t target) place() (string, string, error) {
 func diskReadOnly(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil //nolint:nilerr // The write reports a file that is gone.
+		return nil //nolint:nilerr // The write reports a file that does not exist.
 	}
 
 	mode := info.Mode()
@@ -174,7 +175,7 @@ func diskReadOnly(path string) error {
 // when the file still holds old. It writes text to a new file beside the
 // old one. It gives the new file the mode, the owner, the group, and the
 // attributes of the old one. Then it renames the new file over the old
-// one. The directory never lets a link lead out of it.
+// one. It fails when a link on the way to the file leads out of dir.
 func writeFile(dir, name string, old, text []byte, app string) error {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -188,8 +189,8 @@ func writeFile(dir, name string, old, text []byte, app string) error {
 	defer root.Close() //nolint:errcheck // A directory has nothing to flush.
 
 	// A ".." in dir climbs from the directory that a link before it leads
-	// to, as the climb of OpenRoot does, so abs names the directory of
-	// root.
+	// to. OpenRoot climbs from the same directory, so abs names the
+	// directory of root.
 	abs, err := filepaths.Abs(dir)
 	if err == nil {
 		abs, err = filepath.EvalSymlinks(abs)

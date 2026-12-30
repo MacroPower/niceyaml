@@ -75,11 +75,11 @@ type Skip struct {
 
 // WithSkips is a [LoadOption] that leaves edits, or places of edits, out
 // of the plan of [Registry.PlanMigration]. A program that reviews a
-// migration with its user passes the edits that the user turns down. The
-// plan still moves each document to its written version, and it still
-// runs every check of a load on the result. A document that needs an edit
-// that the plan left out thus fails its check and blocks its file, so
-// [Plan.Apply] never writes a file that a load then rejects.
+// migration with its user passes the edits that the user rejects. The plan
+// still moves each document to its written version, and it still runs each
+// check of a document on the result. A document that needs an edit that
+// the plan left out thus fails its check and blocks its file, so
+// [Plan.Apply] does not write it.
 //
 // A load ignores the option, because a load reads each file as every edit
 // leaves it.
@@ -388,8 +388,8 @@ func (l *loader) checkFile(ctx context.Context, i int, f *file) {
 	docs := f.src.Documents()
 	typed := slices.ContainsFunc(docs, l.writesTypeField)
 
-	// Each document takes its index among every document of the file, as a
-	// binding reports it, which counts the empty documents that docs
+	// The index of a document counts every document of the file, as a
+	// binding reports it. It thus counts the empty documents that docs
 	// leaves out.
 	for _, doc := range docs {
 		d := &docState{l: l, f: f, file: i, index: doc.DocumentIndex(), doc: doc, typedFile: typed}
@@ -459,8 +459,8 @@ func (f *file) label() string {
 	return escape.Line(f.name)
 }
 
-// namedSource returns an empty Source that messages name name, where a
-// problem without a document of its own binds.
+// namedSource returns an empty Source with the given name. A problem
+// without a document of its own binds in such a Source.
 func namedSource(name string) *niceyaml.Source {
 	return niceyaml.NewSourceFromString("", niceyaml.WithName(name))
 }
@@ -595,7 +595,7 @@ func (l *loader) wrapProblem(r *row) error {
 	return wrapIn(r.err, l.problemOf(r))
 }
 
-// wrapIn returns err, a bound problem, with p around the error that it
+// wrapIn returns err, a bound problem, with p around the error that err
 // binds.
 func wrapIn(err error, p *Problem) error {
 	//nolint:wrapcheck // The wrapper is the problem of the row.

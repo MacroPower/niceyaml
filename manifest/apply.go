@@ -39,7 +39,7 @@ type applyConfig struct {
 // when the error of WriteAtomic matches [ErrReadOnly]. The guarantees of
 // WriteAtomic hold only for the files that it writes. A WriteFunc that
 // stores a file another way should first compare the stored text with the
-// text of [PlanFile.Source]. A WriteFunc that skips the compare can
+// text of [PlanFile.Source]. A WriteFunc that skips that comparison can
 // overwrite a concurrent edit.
 func WithWriter(fn WriteFunc) ApplyOption {
 	return func(c *applyConfig) {
@@ -104,7 +104,8 @@ func (p *Plan) Apply(ctx context.Context, opts ...ApplyOption) (*Result, error) 
 	}
 
 	// The check reads the files that Apply wrote. They hold their new text
-	// whether or not ctx ended, so the end of ctx fails none of them.
+	// whether or not ctx ended, so the end of ctx does not fail any of
+	// them.
 	res.check(context.WithoutCancel(ctx))
 
 	return res, res.err

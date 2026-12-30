@@ -221,9 +221,8 @@ func TestObject_Bind(t *testing.T) {
 	require.True(t, ok)
 
 	// The migration writes a sequence over the scalar. So the item that it
-	// creates binds at the key of the sequence and keeps its path (fix20
-	// B1). The detail names the call that wrote the sequence by its path
-	// (fix21 P65).
+	// creates binds at the key of the sequence and keeps its path. The
+	// detail names the call that wrote the sequence by its path.
 	err := item.Bind(niceyaml.NewError(`unknown tag "vegan"`, niceyaml.AtPath(spec.Child("tags").Index(0))))
 	assert.Equal(t, stringtest.JoinLF(
 		`config/menu.yaml:8:3: $.spec.tags[0]: unknown tag "vegan"`,
@@ -238,7 +237,7 @@ func TestObject_Bind(t *testing.T) {
 	), niceyaml.FormatError(err))
 
 	// The migration renames cost to price. The error binds where the file
-	// writes cost and keeps the path that the caller gave (fix21 P65).
+	// writes cost and keeps the path that the caller gave.
 	err = item.Bind(niceyaml.NewError("too cheap", niceyaml.AtPath(spec.Child("price"))))
 	assert.Equal(t, "config/menu.yaml:7:9: $.spec.price: too cheap", err.Error())
 
@@ -308,8 +307,8 @@ func TestObject_Bind(t *testing.T) {
 		assert.Equal(t, CafeSpec{Currency: "SEK"}, cafe.Value.Spec)
 
 		// The file writes the spec as the alias, so a problem there or
-		// below it binds at the alias, and no detail says that the file
-		// leaves the spec out.
+		// below it binds at the alias. The problem does not get a detail
+		// that says that the file leaves the spec out.
 		tcs := map[string]struct {
 			problem error
 			want    string
@@ -471,8 +470,8 @@ func TestObject_Layouts(t *testing.T) {
 		)))
 		require.NoError(t, err)
 
-		// The registry has no unmarshalers, so the load decodes the Node
-		// of the caller for a document of the current version.
+		// The registry does not have unmarshalers, so the load decodes the
+		// Node of the caller for a document of the current version.
 		cafe, ok := set.Get[Cafe]("yamull")
 		require.True(t, ok)
 		assert.Same(t, cafe.Original, cafe.Current)
