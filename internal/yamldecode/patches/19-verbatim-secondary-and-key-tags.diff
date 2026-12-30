@@ -658,7 +658,7 @@
  	keyComment := f.formatCommentGroup(n.Key.GetComment())
  	if trimmed := strings.TrimRight(key, " \t"); f.flow > 0 && hasColon(n) && trimmed != key &&
  		strings.HasPrefix(keyComment, "#") {
-@@ -1226,13 +1626,182 @@
+@@ -1226,13 +1626,160 @@
  		key = key[:i] + " " + strings.Trim(keyComment, " \t\r\n") + "\n" + strings.TrimPrefix(key[i:], " \n")
  		keyComment = ""
  	}
@@ -715,18 +715,9 @@
 +// when anchorNodeMap is set. A quoted key under another tag keeps its
 +// text.
 +//
-+// A plain key without props can start a line of the text, such as the key
-+// of "&a --- a: |", whose anchor the text leaves out. There, a key that
-+// starts with "---" or "..." before a blank is a document marker. Go-yaml
-+// ends the document at "..." also without a blank after it, as in
-+// "...b: |". The tokenizer can drop a byte order mark at the start of a
-+// key. So a key without props that starts with a marker, with "...", or
-+// with a byte order mark takes double quotes, as in "\"--- a\": |".
-+//
-+// Go-yaml misreads a key that starts with one of these before a quoted scalar
-+// too. So propsKeyBeforeContinuedValue also quotes such a key before a block
-+// scalar that quotedBlockScalar reports, as in "\"--- a\": \"\"". It keeps the
-+// props of a key there.
++// A plain key such as the one of "&a --- a: |" stands in double quotes in
++// the text, as flowPlain describes. So it reads as a quoted key here, as in
++// "\"--- a\": |".
 +func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key string) (string, bool) {
 +	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) {
 +		return "", false
@@ -743,17 +734,14 @@
 +		props = append(props, body[:end])
 +		body = strings.TrimLeft(body[end:], " \t")
 +	}
-+	continued := f.continuedValue(n.Value)
-+	marker := len(props) == 0 && (continued || f.quotedBlockScalar(n.Value)) &&
-+		(bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") || strings.HasPrefix(body, bom.Mark))
-+	rewrites := continued
++	rewrites := f.continuedValue(n.Value)
 +	if len(props) == 0 {
-+		rewrites = marker || f.firstKeyUnderTag(n)
++		rewrites = f.firstKeyUnderTag(n)
 +	}
 +	if !rewrites || body == "" || body[0] == '[' || body[0] == '{' {
 +		return "", false
 +	}
-+	if marker || strings.HasSuffix(body, ":") || body == "-" || body == "?" {
++	if strings.HasSuffix(body, ":") || body == "-" || body == "?" {
 +		quotedBody := strconv.Quote(body)
 +		key = key[:strings.LastIndex(key, body)] + quotedBody
 +		body = quotedBody
@@ -829,20 +817,10 @@
 +	}
 +	_, ok := blockScalarOf(value)
 +	return ok
-+}
-+
-+// quotedBlockScalar reports whether value, past its anchors, tags, and
-+// aliases, is a block scalar that writtenQuoted reports.
-+func (f *Formatter) quotedBlockScalar(value ast.Node) bool {
-+	if f.anchorNodeMap != nil {
-+		value = f.nodeUnderAliases(value)
-+	}
-+	lit, ok := nodeUnderProps(value).(*ast.LiteralNode)
-+	return ok && lit.Value != nil && writtenQuoted(lit)
  }
  
  // colonText returns the text of the colon of n without the text after the
-@@ -1242,14 +1811,24 @@
+@@ -1242,14 +1789,24 @@
  // Go-yaml reads a tag through a ":" that touches it, as in "!!str: 1".
  // So colonText writes a space for each of those blanks before the ":".
  // It writes a tab as a space, because go-yaml reads a tab after a tag
@@ -870,7 +848,7 @@
  		return ":"
  	}
  	lead, _, _ := strings.Cut(n.Start.Origin, ":")
-@@ -1396,7 +1975,7 @@
+@@ -1396,7 +1953,7 @@
  		breaks = "\n"
  	}
  	switch {
@@ -879,7 +857,7 @@
  		trimmed += ` ""`
  	case replacedNull(key.Value), anchoredNull(key.Value):
  		trimmed += " " + nullText(key.Value)
-@@ -1411,11 +1990,11 @@
+@@ -1411,11 +1968,11 @@
  }
  
  // formatAboveColon writes text, the text of a key, and the comment lines
@@ -896,7 +874,7 @@
  //
  // The text of the key can end with the line break of its line, and the
  // text of the first comment can start with that same line break. The
-@@ -1638,10 +2217,10 @@
+@@ -1638,10 +2195,10 @@
  // customNullText returns the text of node, the node that an alias reads.
  // It returns false unless node is an implicit null under a tag that
  // customStringTag reports. The text holds the anchors of node and `""` after
@@ -911,7 +889,7 @@
  	if !nullKey(node) || !customStringNull(node) {
  		return "", false
  	}
-@@ -1651,7 +2230,7 @@
+@@ -1651,7 +2208,7 @@
  		switch k := node.(type) {
  		case *ast.TagNode:
  			if customStringTag(k) && groupedTag(k) {
@@ -920,7 +898,7 @@
  			}
  			node = k.Value
  			continue
-@@ -1684,24 +2263,55 @@
+@@ -1684,24 +2241,55 @@
  // "!e!str" under "%TAG !e! tag:yaml.org,2002:". The decoder reads a null
  // under such a tag as an empty string. Go-yaml reads such a tag without
  // content as a null, so it reads "? !<tag:yaml.org,2002:str>\n: 1" with
@@ -989,7 +967,7 @@
  }
  
  // stringNull reports whether n, a node that nullKey reports, holds a tag
-@@ -1817,13 +2427,13 @@
+@@ -1817,13 +2405,13 @@
  
  // customStringText returns the text that the formatter writes for tag, a
  // tag that customStringTag reports, without a node under it. The text
@@ -1009,7 +987,7 @@
  	}
  	return `""`
  }
-@@ -1977,7 +2587,7 @@
+@@ -1977,7 +2565,7 @@
  	if nullKey(explicit) {
  		text, comment = f.formatNullKey(explicit)
  		switch {
@@ -1018,7 +996,7 @@
  			// niceyaml: go-yaml reads `""` after such a tag, and in
  			// place of a tag that spelledStringTag reports, as
  			// formatNullKeyWithColon writes it.
-@@ -2225,8 +2835,8 @@
+@@ -2225,8 +2813,8 @@
  	}
  	text := f.propOrigin(tag.Start)
  	if custom := customStringTag(tag); custom && !groupedTag(tag) ||
@@ -1029,7 +1007,7 @@
  	}
  	comment := f.formatCommentGroup(tag.Comment)
  	if comment == "" {
-@@ -2258,7 +2868,7 @@
+@@ -2258,7 +2846,7 @@
  			tk, last, n = k.Start, k.Start, k.Value
  			groups = append(groups, k.Comment)
  			if customStringTag(k) && groupedTag(k) {
@@ -1038,7 +1016,7 @@
  			}
  		case *ast.AnchorNode:
  			tk, last, n = k.Start, k.Name.GetToken(), k.Value
-@@ -2273,7 +2883,7 @@
+@@ -2273,7 +2861,7 @@
  			text += leadingBlanks(f.origin(tk))
  		}
  		line = tk.Position.Line
@@ -1047,7 +1025,7 @@
  		if !strings.ContainsAny(rest, "\r\n") {
  			rest = ""
  		}
-@@ -2357,7 +2967,11 @@
+@@ -2357,7 +2945,11 @@
  		return f.formatKeyNode(key)
  	}
  	f.flow++
@@ -1060,7 +1038,7 @@
  	return f.formatKeyNode(key)
  }
  
-@@ -2425,7 +3039,12 @@
+@@ -2425,7 +3017,12 @@
  // the key. It writes the whitespace before the colon first, as the
  // formatter keeps it in the text of the colon. That whitespace puts "null"
  // on the line and at the column of the colon, also after a "-", the colon
@@ -1074,7 +1052,7 @@
  //
  // A plain key of a flow collection can stand on a line above its colon.
  // Go-yaml refuses a plain key whose colon sits on a later line, so such a
-@@ -2434,15 +3053,6 @@
+@@ -2434,15 +3031,6 @@
  // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of
  // that layout as a string key.
  //
@@ -1090,7 +1068,7 @@
  // An implicit key of a flow mapping can stand on a line above its colon
  // too, as in "{!!str\n  : 1}". The text of such a key ends its line, and
  // formatKey writes the indent of the colon line after it, so the colon
-@@ -2451,7 +3061,7 @@
+@@ -2451,7 +3039,7 @@
  // the tag, as in "{!!str \"\"\n  : 1}" and "{null\n  : 1}".
  func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
  	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
@@ -1099,7 +1077,7 @@
  		if i := strings.Index(text, ":"); i >= 0 {
  			text = text[:i]
  		}
-@@ -2477,9 +3087,6 @@
+@@ -2477,9 +3065,6 @@
  			}
  		}
  	}
@@ -1109,7 +1087,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok && f.flow > 0 && hasColon(n) {
  		// niceyaml: an implicit key of a flow mapping can stand on a line
  		// above its colon, as in "{!!str\n  : 1}". Go-yaml writes the colon
-@@ -2628,14 +3235,6 @@
+@@ -2628,14 +3213,6 @@
  	}
  }
  
@@ -1124,7 +1102,7 @@
  // formatKeyNode writes key without the comment of key.
  func (f *Formatter) formatKeyNode(key ast.Node) string {
  	switch k := key.(type) {
-@@ -2725,6 +3324,10 @@
+@@ -2725,6 +3302,10 @@
  		} else {
  			f.entryText = ret
  			leave := f.enterEntry(i < len(values)-1)
@@ -1135,7 +1113,7 @@
  			ret += f.formatMappingValue(value)
  			leave()
  		}
-@@ -3132,19 +3735,141 @@
+@@ -3132,19 +3713,141 @@
  // formatTag writes n with the comment lines above it, as headComment
  // writes them.
  func (f *Formatter) formatTag(n *ast.TagNode) string {
@@ -1281,7 +1259,7 @@
  			if anchor.Start.Position.Line == n.Start.Position.Line {
  				// The anchor takes the column of the tag, so the key of
  				// "!!int  &x : 1" keeps its column in its mapping.
-@@ -3153,6 +3878,18 @@
+@@ -3153,6 +3856,18 @@
  			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
  		}
  	}
@@ -1300,7 +1278,7 @@
  	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
  		// An anchor alone after a tag other than a secondary scalar tag
  		// holds a null outside the tokens of the parse. The formatter
-@@ -3181,12 +3918,25 @@
+@@ -3181,12 +3896,25 @@
  		}
  		return leadingBlanks(f.origin(n.Start)) + text
  	}
@@ -1326,7 +1304,7 @@
  	if f.flow > 0 {
  		// The parser keeps the value of a tag without content outside
  		// the tokens of the parse. So the text of the parse ends at the
-@@ -3206,22 +3956,33 @@
+@@ -3206,22 +3934,33 @@
  			if customStringTag(n) {
  				// niceyaml: the decoder reads the null under such a tag
  				// as "", and go-yaml reads "null" as a null.
@@ -1369,7 +1347,7 @@
  	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  		// A tag without content at the end of the document holds a null
  		// outside the tokens of the parse. Its text " null" follows the
-@@ -3229,33 +3990,37 @@
+@@ -3229,33 +3968,37 @@
  		// key. The formatter leaves out the text of the null, as it
  		// does without comments. The line comment of the tag holds the
  		// line break after the tag.
@@ -1420,7 +1398,7 @@
  		}
  		return tag + f.tagLineComment(n) + f.formatCommentGroup(null.Comment)
  	}
-@@ -3280,6 +4045,749 @@
+@@ -3280,6 +4023,749 @@
  	return f.joinTagNode(n, f.flowTagComment(n))
  }
  
@@ -2170,7 +2148,7 @@
  // joinTagNode writes n, a tag, with comment, the line comment of n, after
  // the tag, and the node of n after them, as joinTag joins them.
  //
-@@ -3298,16 +4806,17 @@
+@@ -3298,16 +4784,17 @@
  // reads a comment between a local tag and its scalar as it reads an
  // anchor there. So it reads "!t # c\n  1" as the integer 1, and
  // "# c\n  !t 1" as the string "1". The lines keep their comments, so
@@ -2192,7 +2170,7 @@
  		}
  		return joinTag(tag+comment, f.formatNode(n.Value))
  	}
-@@ -3321,11 +4830,16 @@
+@@ -3321,11 +4808,16 @@
  	if i < 0 || j < 0 {
  		return joinTag(tag+comment, head+body)
  	}
@@ -2211,7 +2189,7 @@
  	}
  	return joinTag(tag+comment, head+body)
  }
-@@ -3337,11 +4851,19 @@
+@@ -3337,11 +4829,19 @@
  // between the tag and the scalar, the comment must end the line of the
  // anchor, which takes the place of the tag. An implicit key sits on one
  // line, and a parse without comments writes none, so neither lifts a tag.
@@ -2233,7 +2211,7 @@
  	if scalar == nil {
  		return false
  	}
-@@ -3368,19 +4890,24 @@
+@@ -3368,19 +4868,24 @@
  // under an anchor right under n, that the formatter writes right after n
  // when a comment would stand between the two. It returns nil otherwise.
  // A tag that go-yaml reserves, such as "!!str", types its scalar in any
@@ -2270,7 +2248,7 @@
  		return nil
  	}
  	value := n.Value
-@@ -3403,34 +4930,68 @@
+@@ -3403,34 +4908,68 @@
  	return nil
  }
  
@@ -2352,7 +2330,7 @@
  func joinTag(tag, value string) string {
  	if tag == "" || value == "" || strings.ContainsAny(tag[len(tag)-1:], " \t\r\n") ||
  		strings.ContainsAny(value[:1], " \t\r\n,]}") {
-@@ -3515,14 +5076,13 @@
+@@ -3515,14 +5054,13 @@
  // parser gives a comment line between the tag and the anchor to the
  // anchor, so the formatter writes it before the line of the anchor.
  func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
@@ -2370,7 +2348,7 @@
  	value := n.Value
  	if a, ok := value.(*ast.AnchorNode); ok && anchorAboveNode(a) {
  		name := "&" + a.Name.GetToken().Value
-@@ -3566,25 +5126,405 @@
+@@ -3566,25 +5104,405 @@
  	return prev != nil && prev.Type == token.MappingKeyType
  }
  
@@ -2782,7 +2760,7 @@
  func tagDefault(n ast.Node) (string, bool) {
  	var (
  		tk   *token.Token
-@@ -3593,21 +5533,6 @@
+@@ -3593,21 +5511,6 @@
  	switch nn := n.(type) {
  	case *ast.NullNode:
  		tk, text = nn.Token, "null"
@@ -2804,7 +2782,7 @@
  	case *ast.StringNode:
  		tk, text = nn.Token, `""`
  	default:
-@@ -3968,7 +5893,19 @@
+@@ -3968,7 +5871,19 @@
  
  // formatAnchorBody writes n without the comment lines above it.
  func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
@@ -2824,7 +2802,7 @@
  		// The parser gives the null of an anchor alone the text " null".
  		// That text follows the comment of the anchor, so it starts the
  		// next line and joins the next entry. The formatter writes
-@@ -3977,6 +5914,31 @@
+@@ -3977,6 +5892,31 @@
  		// block collection too.
  		return f.anchorWithValue(n, null, "null")
  	}
@@ -2856,7 +2834,7 @@
  	if text, ok := tagDefault(n.Value); ok {
  		// An anchor alone after a secondary scalar tag holds the default
  		// value of the tag, which the text of the parse leaves out. The
-@@ -3985,9 +5947,8 @@
+@@ -3985,9 +5925,8 @@
  		// that value too, so the formatter writes it outside a flow
  		// collection as well. The value goes before the comment of the
  		// name. The formatter does not write the text that it keeps for
@@ -2868,7 +2846,7 @@
  		name := f.propOrigin(n.Name.GetToken())
  		trimmed := strings.TrimRight(name, " \t\r\n")
  		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
-@@ -3996,10 +5957,42 @@
+@@ -3996,10 +5935,42 @@
  	anchor := f.origin(n.Start) + f.propOrigin(n.Name.GetToken())
  	comment := f.formatCommentGroup(n.Name.GetComment())
  	name := "&" + n.Name.GetToken().Value
@@ -2911,7 +2889,7 @@
  	)
  	value := n.Value
  	if tag, ok := value.(*ast.TagNode); ok && hasContent(tag) {
-@@ -4021,17 +6014,22 @@
+@@ -4021,17 +5992,22 @@
  			tagComment = f.tagLineComment(tag)
  		}
  		tagLine = tag.Start.Position.Line
@@ -2943,7 +2921,7 @@
  		tagText = tagHead + tagText
  		value = tag.Value
  	}
-@@ -4065,15 +6063,17 @@
+@@ -4065,15 +6041,17 @@
  		}
  	}
  	if tag, ok := n.Value.(*ast.TagNode); ok && text == "" && !tagFirst && !propsAboveNode(n, value) {
@@ -2966,7 +2944,7 @@
  	}
  	content := strings.TrimLeft(text, " \t\r\n")
  	if !propsAboveNode(n, value) || !strings.Contains(anchor, name) ||
-@@ -4177,16 +6177,6 @@
+@@ -4177,16 +6155,6 @@
  	return text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
  }
  
@@ -2983,7 +2961,7 @@
  // emptyAnchor reports whether n is an anchor that holds a null outside
  // the tokens of the parse. A secondary scalar tag before an anchor alone
  // gives the anchor the default value of the tag in place of such a null.
-@@ -4221,6 +6211,8 @@
+@@ -4221,6 +6189,8 @@
  // indent of n. formatFlow writes the aliases inside the flow text of an
  // anchor without those comments.
  func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) string {
@@ -2992,7 +2970,7 @@
  	if f.anchorNodeMap != nil {
  		var head, comment, brk string
  		if withHead {
-@@ -4229,22 +6221,46 @@
+@@ -4229,22 +6199,46 @@
  		}
  		anchorName := f.aliasKey(n)
  		node := f.anchorNodeMap[anchorName]
@@ -3045,7 +3023,7 @@
  			// The anchor can be the value of a pair whose colon holds a
  			// comment, which the parser gives to a node of the anchor.
  			// That comment belongs to the line of the key of the pair.
-@@ -4267,7 +6283,31 @@
+@@ -4267,7 +6261,31 @@
  			f.expanding[anchorName] = true
  			f.aliases++
  			var formatted string
@@ -3078,7 +3056,7 @@
  				// niceyaml: the decoder reads a null under a tag that
  				// customStringTag reports as an empty string. So the
  				// alias writes `""` after the props of the anchor, as the
-@@ -4286,14 +6326,28 @@
+@@ -4286,14 +6304,28 @@
  			} else if f.flow > 0 {
  				// The layout of the anchor can be one that a flow
  				// collection does not allow, such as a block mapping, so
@@ -3111,7 +3089,7 @@
  				// string.
  				formatted = f.formatFlow(node)
  			} else {
-@@ -4310,7 +6364,24 @@
+@@ -4310,7 +6342,24 @@
  				for _, cm := range lead {
  					formatted += f.formatComment(cm)
  				}
@@ -3137,7 +3115,7 @@
  				f.existsComment = exists
  			}
  			f.aliases--
-@@ -4321,6 +6392,13 @@
+@@ -4321,6 +6370,13 @@
  			if f.flow > 0 {
  				return head + formatted + comment + brk
  			}
@@ -3151,7 +3129,7 @@
  			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
  				// The line comment of the alias holds the line break that
  				// ends the line of the alias. It takes the place of the
-@@ -4383,6 +6461,100 @@
+@@ -4383,6 +6439,100 @@
  	return f.origin(n.Start) + f.formatNode(n.Value)
  }
  
@@ -3252,7 +3230,7 @@
  // placeAliasComment returns text, the text of the anchor of an alias, with
  // comment, the line comment of the alias, on the line where the alias sits
  // in the document. After a block scalar header, a dash, or a colon, the
-@@ -4622,10 +6794,14 @@
+@@ -4622,10 +6772,14 @@
  }
  
  // flowLead writes node, the anchor of n, in flow style after blanks, the
@@ -3271,7 +3249,7 @@
  // anchor follows on a line of its own at the column of n. The parser
  // reads a line of a flow collection that starts at that column, because
  // the document starts n at it. In the flow text of an outer alias, the
-@@ -4637,17 +6813,26 @@
+@@ -4637,17 +6791,26 @@
  // the columns that alias has in the document of the anchor. flowLead
  // adds the indent of the line of n to them, as formatAlias does for the
  // text of an alias outside a flow collection.
@@ -3299,7 +3277,7 @@
  		return blanks + text
  	}
  	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
-@@ -4733,7 +6918,7 @@
+@@ -4733,7 +6896,7 @@
  		text = f.formatFlow(anchor)
  	case isAnchor:
  		props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
@@ -3308,7 +3286,7 @@
  	default:
  		text = f.formatFlow(n)
  	}
-@@ -4779,11 +6964,11 @@
+@@ -4779,11 +6942,11 @@
  		}
  		return "null"
  	case *ast.BoolNode:
@@ -3323,7 +3301,7 @@
  	case *ast.InfinityNode:
  		return f.flowText(nn.Token)
  	case *ast.NanNode:
-@@ -4791,16 +6976,23 @@
+@@ -4791,16 +6954,23 @@
  	case *ast.StringNode:
  		return f.formatFlowString(nn)
  	case *ast.LiteralNode:
@@ -3350,7 +3328,7 @@
  			g := f.lineComment(nn.Comment, nn.Start)
  			var props string
  			value := nn.Value
-@@ -4809,7 +7001,22 @@
+@@ -4809,7 +6979,22 @@
  				g = joinComments(g, f.nameComment(anchor))
  				value = anchor.Value
  			}
@@ -3374,7 +3352,7 @@
  		}
  		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
  			// The anchor comes before the tag, as joinTagNode writes
-@@ -4824,27 +7031,18 @@
+@@ -4824,27 +7009,18 @@
  		name := getFirstToken(nn.Name)
  		anchor := f.flowText(nn.Start) + f.flowText(name)
  		nameComment := f.nameComment(nn)
@@ -3408,7 +3386,7 @@
  			// The tag goes right before its plain scalar, as
  			// flowTagProps writes it, and one comment ends the line of
  			// the anchor.
-@@ -4863,7 +7061,7 @@
+@@ -4863,7 +7039,7 @@
  			tagComment, nameComment = f.flowComment(tagComment), f.flowComment(nameComment)
  			return f.flowProps(f.flowText(tag.Start), tagComment, f.flowProps(anchor, nameComment, f.formatFlow(tag.Value)))
  		}
@@ -3417,7 +3395,7 @@
  	case *ast.AliasNode:
  		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
  		if strings.HasPrefix(text, "#") {
-@@ -4899,6 +7097,36 @@
+@@ -4899,6 +7075,36 @@
  	return ""
  }
  
@@ -3454,7 +3432,7 @@
  // flowComment returns g, the line comment of a tag or of the name of an
  // anchor in flow text, when the flow text keeps it, and nil otherwise. An
  // implicit key sits on one line, so flowComment drops g inside one. Under
-@@ -4947,7 +7175,7 @@
+@@ -4947,7 +7153,7 @@
  // the anchor, or a line of its own.
  func (f *Formatter) flowTagProps(n *ast.TagNode, anchor string, g *ast.CommentGroupNode, text string) string {
  	tag := f.flowText(n.Start)
@@ -3463,7 +3441,7 @@
  		return f.flowProps(strings.TrimSpace(anchor+" "+tag), g, text)
  	}
  	return f.flowProps(anchor, g, tag+" "+strings.TrimLeft(text, " \t\r\n"))
-@@ -5020,20 +7248,6 @@
+@@ -5020,20 +7226,6 @@
  	return strings.Trim(f.origin(tk), " \t\r\n")
  }
  

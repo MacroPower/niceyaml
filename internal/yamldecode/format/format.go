@@ -1966,6 +1966,15 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // as the integer 12. The parser copy keeps the tab in the value, and Go's
 // quoting writes it as an escape that go-yaml reads back.
 //
+// niceyaml: in any context, flowPlain also quotes a plain scalar that starts
+// with a document marker, with "...", or with a byte order mark, as in
+// "\"--- a\"" for the value of "v: --- a". The value and each key of a
+// mapping can stand at the start of a line of the text, although they stand
+// to the right of it in the document. A "---" or "..." before a blank is a
+// document marker there. Go-yaml ends the document at "..." also without a
+// blank after it, as in "...b: 1". The tokenizer drops a byte order mark at
+// the start of a document.
+//
 // In any context, it also quotes a plain scalar with a line below its first
 // line that opens with "-", as in "a: b\n  -c # d". Go-yaml's scanner reads
 // the rest of such a scalar as the text of a block scalar, so it reads
@@ -1992,7 +2001,8 @@ func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	content := strings.TrimRight(body, " \t\r\n")
 	flow := f.flow > f.keyFlow && strings.ContainsAny(content, "\r\n:")
 	dash := strings.Contains(strings.ReplaceAll(normalizeNewLineChars(content), " ", ""), "\n-")
-	if !merge && !flow && !dash && !strings.Contains(content, "\t") {
+	marker := bom.IsDocumentMarker(content) || strings.HasPrefix(content, "...") || strings.HasPrefix(content, bom.Mark)
+	if !merge && !flow && !dash && !marker && !strings.Contains(content, "\t") {
 		return text + tail
 	}
 	after := body[len(content):]
@@ -2560,18 +2570,9 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 // that count. When the key follows the collection tag of its mapping, the
 // colon takes the column that collectionTagBeforeKey returned for the key.
 //
-// A plain key without props can start a line of the text, such as the key
-// of "&a --- a: |", whose anchor the text leaves out. There, a key that
-// starts with "---" or "..." before a blank is a document marker. Go-yaml
-// ends the document at "..." also without a blank after it, as in
-// "...b: |". The tokenizer can drop a byte order mark at the start of a
-// key. So a key without props that starts with a marker, with "...", or
-// with a byte order mark takes double quotes, as in "\"--- a\": |".
-//
-// Go-yaml misreads a key that starts with one of these before a quoted scalar
-// too. So propsKeyBeforeContinuedValue also quotes such a key before a block
-// scalar that quotedBlockScalar reports, as in "\"--- a\": \"\"". It keeps the
-// props of a key there.
+// A plain key such as the one of "&a --- a: |" stands in double quotes in
+// the text, as flowPlain describes. So it reads as a quoted key here, as in
+// "\"--- a\": |".
 func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key string) (string, bool) {
 	if f.flow > 0 || !hasColon(n) || isExplicitKey(n.Key) {
 		return "", false
@@ -2588,17 +2589,14 @@ func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key st
 		props = append(props, body[:end])
 		body = strings.TrimLeft(body[end:], " \t")
 	}
-	continued := f.continuedValue(n.Value)
-	marker := len(props) == 0 && (continued || f.quotedBlockScalar(n.Value)) &&
-		(bom.IsDocumentMarker(body) || strings.HasPrefix(body, "...") || strings.HasPrefix(body, bom.Mark))
-	rewrites := continued
+	rewrites := f.continuedValue(n.Value)
 	if len(props) == 0 {
-		rewrites = marker || f.firstKeyUnderTag(n)
+		rewrites = f.firstKeyUnderTag(n)
 	}
 	if !rewrites || body == "" || body[0] == '[' || body[0] == '{' {
 		return "", false
 	}
-	if marker || strings.HasSuffix(body, ":") || body == "-" || body == "?" {
+	if strings.HasSuffix(body, ":") || body == "-" || body == "?" {
 		quotedBody := strconv.Quote(body)
 		key = key[:strings.LastIndex(key, body)] + quotedBody
 		body = quotedBody
@@ -3069,16 +3067,6 @@ func (f *Formatter) continuedValue(value ast.Node) bool {
 	}
 	_, ok := blockScalarOf(value)
 	return ok
-}
-
-// quotedBlockScalar reports whether value, past its anchors, tags, and
-// aliases, is a block scalar that writtenQuoted reports.
-func (f *Formatter) quotedBlockScalar(value ast.Node) bool {
-	if f.anchorNodeMap != nil {
-		value = f.nodeUnderAliases(value)
-	}
-	lit, ok := nodeUnderProps(value).(*ast.LiteralNode)
-	return ok && lit.Value != nil && writtenQuoted(lit)
 }
 
 // quotedKeyBeforeContinuedValue reports whether n, a pair of a block
@@ -9785,7 +9773,10 @@ func (f *Formatter) flowText(tk *token.Token) string {
 // flow collection. A quoted string on one line keeps its text, and so does a
 // plain string on one line without a flow indicator, a colon, or a tab,
 // unless mergeKey holds it or loneIndicator reports it. Go-yaml leaves a tab
-// inside a plain scalar out of its value, as flowPlain describes.
+// inside a plain scalar out of its value, as flowPlain describes. A plain
+// string that starts with a document marker, with "...", or with a byte order
+// mark takes double quotes too, because the text of an alias key can stand at
+// the start of a line, as in "\"--- a\": 1" for "*x : 1".
 func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 	text := f.flowText(n.Token)
 	if strings.ContainsAny(text, "\r\n") {
@@ -9795,7 +9786,8 @@ func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 	case token.SingleQuoteType, token.DoubleQuoteType:
 		return text
 	}
-	if text == "" || n == f.mergeKey || loneIndicator(text) || strings.ContainsAny(text, ",[]{}:\t") {
+	marker := bom.IsDocumentMarker(text) || strings.HasPrefix(text, "...") || strings.HasPrefix(text, bom.Mark)
+	if text == "" || marker || n == f.mergeKey || loneIndicator(text) || strings.ContainsAny(text, ",[]{}:\t") {
 		return strconv.Quote(n.Value)
 	}
 	return text

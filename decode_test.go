@@ -53066,11 +53066,11 @@ func TestDocument_Decode_TextOfTabLine(t *testing.T) {
 		},
 		"tab before a plain scalar that starts with a document start marker": {
 			input: "v:\n  \t--- a\n",
-			want:  "\t--- a\n",
+			want:  "\t\"--- a\"\n",
 		},
 		"tab before a plain scalar of a document end marker": {
 			input: "v:\n  \t...\n",
-			want:  "\t...\n",
+			want:  "\t\"...\"\n",
 		},
 		"tab after a tag at the end of the document": {
 			input: "v:\n  - &k !t\t",
@@ -54577,6 +54577,163 @@ func TestDocument_Decode_TextOfPlainScalarEndingInColon(t *testing.T) {
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
 		})
 	}
+}
+
+func TestDocument_Decode_TextOfScalarStartingWithMarker(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A plain "---" or "..." is a scalar after a key and a document marker at
+	// the start of a line, where the text can put it. Go-yaml ends a document
+	// at "..." also before a letter, and niceyaml drops a byte order mark at
+	// the start of a document. So a type that reads text gets a scalar that
+	// starts with one of these in double quotes.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"\"---\"": {
+			input: "v: ---\n",
+			want:  "\"---\"\n",
+		},
+		"\"...\"": {
+			input: "v: ...\n",
+			want:  "\"...\"\n",
+		},
+		"\"---\" before more text": {
+			input: "v: --- a\n",
+			want:  "\"--- a\"\n",
+		},
+		"\"...\" before more text": {
+			input: "v: ... a\n",
+			want:  "\"... a\"\n",
+		},
+		"\"---\" before a comment": {
+			input: "v: --- # c\n",
+			want:  "\"---\" # c\n",
+		},
+		"\"---\" on two lines": {
+			input: "v: --- a\n  b\n",
+			want:  "\"--- a b\"\n",
+		},
+		"\"---\" after an anchor": {
+			input: "v: &x --- a\n",
+			want:  "\"--- a\"\n",
+		},
+		"alias of \"---\"": {
+			input: "a: &x ---\nv: *x\n",
+			want:  "\"---\"\n",
+		},
+		"first key": {
+			input: "v:\n  --- a: 1\n",
+			want:  "\"--- a\": 1\n",
+		},
+		"second key": {
+			input: "v:\n  k: 1\n  ... a: 2\n",
+			want:  "k: 1\n\"... a\": 2\n",
+		},
+		"\"...\" key between keys": {
+			input: "v:\n  k: 1\n  ...: 2\n  c: 3\n",
+			want:  "k: 1\n\"...\": 2\nc: 3\n",
+		},
+		"alias key": {
+			input: "a: &x --- a\nv:\n  k: 1\n  *x : 1\n",
+			want:  "k: 1\n\"--- a\": 1\n",
+		},
+		"explicit key before a value on two lines": {
+			input: "v:\n  ? ---\n  : a\n   b\n",
+			want:  "? \"---\" #\n: a\n b\n",
+		},
+		"key before a block scalar in double quotes": {
+			input: "v:\n  --- a: |2\n     x\n",
+			want:  "\"--- a\": \" x\\n\"\n",
+		},
+		"tagged key before a block scalar": {
+			input: "v:\n  !t --- a: |\n    x\n",
+			want:  "? !t \"--- a\" #\n: |\n  x\n",
+		},
+		"\"...\" right before more text": {
+			input: "v: ...a\n",
+			want:  "\"...a\"\n",
+		},
+		"key with \"...\" right before more text": {
+			input: "v:\n  k: 1\n  ...a: 1\n",
+			want:  "k: 1\n\"...a\": 1\n",
+		},
+		"alias key with \"...\" right before more text": {
+			input: "a: &x ...a\nv:\n  k: 1\n  *x : 1\n",
+			want:  "k: 1\n\"...a\": 1\n",
+		},
+		"byte order mark": {
+			input: "v: \ufeffa\n",
+			want:  "\"\\ufeffa\"\n",
+		},
+		"key with a byte order mark": {
+			input: "v:\n  \ufeffa: 1\n",
+			want:  "\"\\ufeffa\": 1\n",
+		},
+		"alias key with a byte order mark": {
+			input: "a: &x \ufeffa\nv:\n  *x : 1\n",
+			want:  "\"\\ufeffa\": 1\n",
+		},
+		"entry of a flow sequence": {
+			input: "v: [---]\n",
+			want:  "[\"---\"]\n",
+		},
+		"\"---\" right before more text": {
+			input: "v: ---a\n",
+			want:  "---a\n",
+		},
+		"quoted \"---\"": {
+			input: "v: '---'\n",
+			want:  "'---'\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfMapKeyStartingWithMarker(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V map[rawText]int `yaml:"v"`
+	}
+
+	// The text of a map key starts a line, so a key that starts with a
+	// document marker takes double quotes there.
+	got, err := yamltest.FirstDocument(t, "v:\n  ---: 1\n  ... a: 2\n").Decode[wrapper](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[rawText]int{
+		{text: "\"---\""}:   1,
+		{text: "\"... a\""}: 2,
+	}, got.V)
 }
 
 func TestDocument_Decode_TextOfLoneIndicatorKey(t *testing.T) {

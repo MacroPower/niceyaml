@@ -17351,7 +17351,7 @@ func TestUnmarshalerBytesPropsKeyBeforeContinuedValue(t *testing.T) {
 		},
 		"anchored key that is a document start marker": {
 			src:  "v:\n  &a --- : x\n    y\n",
-			want: "\"---\": x\n  y",
+			want: "\"---\" : x\n  y",
 		},
 		"anchored key that starts with three periods before a plain value right of the key": {
 			src:  "v:\n  k: 1\n  &a ...b: x\n          y\n",

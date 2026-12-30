@@ -33,10 +33,14 @@
 // another text, as in "a: \"\"" for "a: !!str". Go-yaml reads a
 // plain key right after the tag of its mapping, such as "!t", as a string of
 // its source text. So the text writes a number, a boolean, or a null there
-// under a "?", as in "!t\n? 010\n: x". A plain key that starts with a document
-// marker, "...", or a byte order mark takes double quotes before a plain scalar
-// on several lines or a block scalar, as in "\"--- a\": |". The text rewrites
-// these keys only when no tag or anchor stands before the key.
+// under a "?", as in "!t\n? 010\n: x". A plain scalar in a document can start
+// with "---", "...", or a byte order mark, as in "v: --- a". At the start of a
+// line of the text, "---" and "..." are document markers before a blank, and
+// go-yaml ends the document at "..." also before a letter. The tokenizer of
+// niceyaml drops a byte order mark at the start of a text. So the text writes a
+// plain scalar that starts with a document marker, "...", or a byte order mark
+// in double quotes, as in "\"--- a\"" for "v: --- a" and "\"---\": 1" for
+// "---: 1".
 // Go-yaml finds a merge key in a plain key that is longer than "<<" and ends in
 // "<<", also with spaces and colons after it, as in "b<<: x" and "<<:: x". So
 // the text writes such a key in double quotes, as in "\"b<<\": x". Under a "?"
