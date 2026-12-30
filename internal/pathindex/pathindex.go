@@ -259,9 +259,10 @@ func (x *Index) stepAt(off int) int {
 // selects the later entry. A lookup of a `<<` merge key returns an error
 // when an alias that the key merges does not resolve.
 //
-// PathAt does not check for a tag that converts a collection, such as
-// `!!str`. The path of a node below such a tag spells the node, but r does
-// not select anything there.
+// PathAt also reports false for a node below a tag that converts a
+// collection, such as `!!str`, because r does not select anything there.
+// [Index.SpelledPathAt] gives the path of such a node. A value that is an
+// alias that does not resolve still gives its path.
 func (x *Index) PathAt(r *paths.Resolver, off int) (paths.Path, bool) {
 	if !x.body.Holds(off) {
 		return paths.Path{}, false
@@ -269,12 +270,22 @@ func (x *Index) PathAt(r *paths.Resolver, off int) (paths.Path, bool) {
 
 	at := x.stepAt(off)
 
-	path, ok := x.spell(r, at, x.inKey(at, off), false)
-	if !ok || !x.selects(r, at) {
+	return x.nodePath(r, at, x.inKey(at, off))
+}
+
+// SpelledPathAt returns the path that [Index.PathAt] returns for the
+// offset off. It also returns a path for a node below a tag that converts
+// a collection, where PathAt reports false. That path spells the node and
+// no other, but r does not select anything there. SpelledPathAt reports
+// false everywhere else that PathAt does.
+func (x *Index) SpelledPathAt(r *paths.Resolver, off int) (paths.Path, bool) {
+	if !x.body.Holds(off) {
 		return paths.Path{}, false
 	}
 
-	return path, true
+	at := x.stepAt(off)
+
+	return x.ownPath(r, at, x.inKey(at, off))
 }
 
 // HolderPath returns the path of the node that [Index.PathAt] finds for
@@ -290,7 +301,7 @@ func (x *Index) HolderPath(r *paths.Resolver, off int) paths.Path {
 	}
 
 	for i := x.stepAt(off); i >= 0; i = x.steps[i].parent {
-		if path, ok := x.spell(r, i, false, false); ok && x.selects(r, i) {
+		if path, ok := x.nodePath(r, i, false); ok {
 			return path
 		}
 	}
@@ -466,24 +477,7 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 		key = false
 	}
 
-	path, ok := x.spell(r, at, key, false)
-	if !ok || !x.selects(r, at) {
-		return paths.Path{}, false
-	}
-
-	// The index does not hold a step below an alias. So an alias that does
-	// not resolve can only be the node at the path itself. Its path still
-	// names where the document writes it, as [Index.PathAt] returns it.
-	// Any other error rejects the node, such as one inside a collection
-	// that a tag converts to a scalar.
-	var aliasErr *paths.AliasError
-
-	_, err := r.Node(path)
-	if err != nil && !errors.As(err, &aliasErr) {
-		return paths.Path{}, false
-	}
-
-	return path, true
+	return x.nodePath(r, at, key)
 }
 
 // isEmptyText reports whether node is a string whose token does not hold
@@ -700,6 +694,44 @@ func (x *Index) inKey(at, off int) bool {
 	return at >= 0 && x.steps[at].key.Holds(off)
 }
 
+// nodePath returns the path of the node of the step at index at, or the
+// root path for -1, ending in `~` when key is set. It reports false when
+// the path does not select that node. An alias that does not resolve still
+// gives its path.
+func (x *Index) nodePath(r *paths.Resolver, at int, key bool) (paths.Path, bool) {
+	path, ok := x.ownPath(r, at, key)
+	if !ok {
+		return paths.Path{}, false
+	}
+
+	// The index does not hold a step below an alias. So an alias that does
+	// not resolve can only be the node at the path itself. Its path still
+	// names where the document writes it. Any other error rejects the
+	// node, such as one inside a collection that a tag converts to a
+	// scalar.
+	var aliasErr *paths.AliasError
+
+	_, err := r.Node(path)
+	if err != nil && !errors.As(err, &aliasErr) {
+		return paths.Path{}, false
+	}
+
+	return path, true
+}
+
+// ownPath returns the path that [Index.spell] gives for the step at index
+// at. It reports false when a key on the way lacks a name, and when the
+// name of an entry on the way does not select that entry, as
+// [Index.selects] reports.
+func (x *Index) ownPath(r *paths.Resolver, at int, key bool) (paths.Path, bool) {
+	path, ok := x.spell(r, at, key, false)
+	if !ok || !x.selects(r, at) {
+		return paths.Path{}, false
+	}
+
+	return path, true
+}
+
 // spell returns the path of the node of the step at index at, or the root
 // path for -1, ending in `~` when key is set. With merged set, the path
 // leaves out each entry with a `<<` merge key and each element of a
@@ -745,7 +777,7 @@ func (x *Index) spell(r *paths.Resolver, at int, key, merged bool) (paths.Path, 
 // that [Index.spell] writes. It reports false when a lookup of a name
 // returns an error or finds another entry. Every key on the way must have
 // a name, so callers call spell first. It does not check for a tag that
-// converts a collection.
+// converts a collection. [Index.nodePath] rejects a node below such a tag.
 func (x *Index) selects(r *paths.Resolver, at int) bool {
 	for i := at; i >= 0; i = x.steps[i].parent {
 		step := x.steps[i]

@@ -1624,8 +1624,12 @@ func rejectionText(err yaml.Error) (string, error) {
 // [Source.DocumentAt] picks the document of a position. PathAt reports
 // false for a document that did not parse or that does not hold content.
 // It reports false inside an entry that paths cannot select, such as the
-// earlier of two entries with one key. Every path it returns selects the
-// node at pos and does not hold a wildcard selector.
+// earlier of two entries with one key. It also reports false on an element
+// or an entry of a collection that a tag converts to a scalar, such as the
+// "x" of `!!str [x, 4]`. Every path it returns selects the node at pos and
+// does not hold a wildcard selector. The one exception is the path of an
+// alias that does not resolve, where [Node.At] reports a
+// [*paths.AliasError].
 //
 // The position of a node from [Node.AST] or [paths.Resolver] does not name
 // that node in every case. The parser gives a block mapping the token of
@@ -1745,7 +1749,9 @@ func (n *Node) PathOf(node ast.Node) (paths.Path, bool) {
 //
 // A position that lies inside an entry that paths cannot select, such as
 // the earlier of two entries with one key, gives the nearest node around
-// it that a path selects. A Node from [Node.At] answers for the positions
+// it that a path selects. A position inside a collection that a tag
+// converts to a scalar, such as `!!str [x, 4]`, thus gives the node that
+// holds the collection. A Node from [Node.At] answers for the positions
 // of the nodes it holds, and reports false elsewhere in the document, as
 // Node.PathAt does. A position that the root path holds gives the root
 // that [Node.Document] returns, as Node.At gives it.
@@ -1831,7 +1837,10 @@ func (n *Node) pathHolding(pos position.Position) (paths.Path, bool) {
 // reports false in those spaces, but tokenPathAt resolves them to the
 // token. A position in the space after a tag thus names the value of the
 // tag. It reports false where no token holds pos, on a comment, and where
-// PathAt reports false at the start of the token.
+// PathAt reports false at the start of the token. The one exception is a
+// node below a tag that converts a collection. PathAt reports false there,
+// but tokenPathAt returns the path that spells the node, because the
+// message of an error names the value by that path.
 func (n *Node) tokenPathAt(pos position.Position) (paths.Path, bool) {
 	if n == nil || n.doc.err != nil {
 		return paths.Path{}, false
@@ -1842,7 +1851,7 @@ func (n *Node) tokenPathAt(pos position.Position) (paths.Path, bool) {
 		return paths.Path{}, false
 	}
 
-	return n.doc.pathIndex().PathAt(n.doc.pathResolver(), tk.Position.Offset)
+	return n.doc.pathIndex().SpelledPathAt(n.doc.pathResolver(), tk.Position.Offset)
 }
 
 // contentTokenAt returns the token of lines whose text holds pos, or whose

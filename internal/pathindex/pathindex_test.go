@@ -95,8 +95,59 @@ func TestIndex_PathAt_Unselected(t *testing.T) {
 		niceyaml.WithAllowDuplicateKeys(true))
 	idx := pathindex.New(doc.AST())
 
-	_, ok := idx.PathAt(doc.DocumentResolver(), find(t, doc.Tokens(), "2").Position.Offset)
+	off := find(t, doc.Tokens(), "2").Position.Offset
+
+	_, ok := idx.PathAt(doc.DocumentResolver(), off)
 	assert.False(t, ok)
+
+	_, ok = idx.SpelledPathAt(doc.DocumentResolver(), off)
+	assert.False(t, ok)
+}
+
+func TestIndex_PathAt_Converted(t *testing.T) {
+	t.Parallel()
+
+	doc := yamltest.FirstDocument(t, stringtest.LinesLF("a: !!str [x, {k: v}]", "b: *none", "c: !t [y]"))
+	idx := pathindex.New(doc.AST())
+	tks := doc.Tokens()
+
+	tcs := map[string]struct {
+		text string
+		// The path of PathAt, or "" where PathAt reports false.
+		want string
+		// The path of SpelledPathAt.
+		spelled string
+		holder  string
+	}{
+		"the bracket of a converted sequence": {text: "[", want: "$.a", spelled: "$.a", holder: "$.a"},
+		"an element of a converted sequence":  {text: "x", spelled: "$.a[0]", holder: "$.a"},
+		"a key below a converted sequence":    {text: "k", spelled: "$.a[1].k~", holder: "$.a"},
+		"a value below a converted sequence":  {text: "v", spelled: "$.a[1].k", holder: "$.a"},
+		"an alias that does not resolve":      {text: "*", want: "$.b", spelled: "$.b", holder: "$.b"},
+		"an element under a local tag":        {text: "y", want: "$.c[0]", spelled: "$.c[0]", holder: "$.c[0]"},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := doc.DocumentResolver()
+			off := find(t, tks, tc.text).Position.Offset
+
+			path, ok := idx.PathAt(r, off)
+			assert.Equal(t, tc.want != "", ok)
+
+			if ok {
+				assert.Equal(t, tc.want, path.String())
+			}
+
+			spelled, ok := idx.SpelledPathAt(r, off)
+			assert.True(t, ok)
+			assert.Equal(t, tc.spelled, spelled.String())
+
+			assert.Equal(t, tc.holder, idx.HolderPath(r, off).String())
+		})
+	}
 }
 
 func TestIndex_SitePath(t *testing.T) {
@@ -381,5 +432,8 @@ func TestNew_Empty(t *testing.T) {
 	doc := yamltest.FirstDocument(t, "# only a comment\n")
 
 	_, ok := pathindex.New(doc.AST()).PathAt(doc.DocumentResolver(), 0)
+	assert.False(t, ok)
+
+	_, ok = pathindex.New(doc.AST()).SpelledPathAt(doc.DocumentResolver(), 0)
 	assert.False(t, ok)
 }

@@ -1418,6 +1418,38 @@ func TestNode_PathAt(t *testing.T) {
 				"1:4 -",
 			),
 		},
+		// The decoder reads a collection under a scalar tag as a scalar,
+		// so no path selects an element or an entry of it.
+		"flow sequence that a tag converts": {
+			input: "a: !!str [x, 4]",
+			want: stringtest.JoinLF(
+				"0:0 $.a~",
+				"0:1 $.a",
+				"0:8 -",
+				"0:9 $.a",
+				"0:10 -",
+				"0:11 $.a",
+				"0:12 -",
+				"0:14 $.a",
+				"0:15 -",
+			),
+		},
+		"nested collections under a tag that converts the outer one": {
+			input: stringtest.JoinLF("a: !!int", "  k: [v]", "b: !t [y]"),
+			want: stringtest.JoinLF(
+				"0:0 $.a~",
+				"0:1 $.a",
+				"0:8 -",
+				"1:0 -",
+				"2:0 $.b~",
+				"2:1 $.b",
+				"2:5 -",
+				"2:6 $.b",
+				"2:7 $.b[0]",
+				"2:8 $.b",
+				"2:9 -",
+			),
+		},
 	}
 
 	for name, tc := range tcs {
@@ -2614,6 +2646,29 @@ func TestNode_NodeAt(t *testing.T) {
 				"0:0 $",
 				"1:0 $.a",
 			),
+		},
+		"collection that a tag converts gives its entry": {
+			input: stringtest.JoinLF("a: !!str [x, {k: v}]", "b: !t [y]"),
+			want: stringtest.JoinLF(
+				"0:0 $.a",
+				"1:0 $.b",
+				"1:7 $.b[0]",
+				"1:8 $.b",
+			),
+		},
+		"block mapping that a tag converts gives its entry": {
+			input: stringtest.JoinLF("a: !!int", "  k: v", "", "  m: w", "b: 1"),
+			want: stringtest.JoinLF(
+				"0:0 $.a",
+				"1:0 $.a",
+				"2:0 $.a",
+				"3:0 $.a",
+				"4:0 $.b",
+			),
+		},
+		"root that a tag converts": {
+			input: "!!str [x, {k: v}]",
+			want:  "0:0 $",
 		},
 	}
 

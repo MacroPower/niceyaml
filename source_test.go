@@ -13885,6 +13885,17 @@ func TestWithPositions(t *testing.T) {
 		})
 	}
 
+	t.Run("off with a position below a tag that converts a collection", func(t *testing.T) {
+		t.Parallel()
+
+		// The path does not select anything, but it names the value at
+		// fault in place of the position.
+		source := niceyaml.NewSourceFromString("a: !!str [x, 4]\n", niceyaml.WithPositions(false))
+
+		err := yamltest.Bind(t, source, niceyaml.NewError("bad x", niceyaml.AtPosition(position.New(0, 10))))
+		assert.EqualError(t, err, "$.a[0]: bad x")
+	})
+
 	t.Run("positions off turn excerpts off", func(t *testing.T) {
 		t.Parallel()
 
