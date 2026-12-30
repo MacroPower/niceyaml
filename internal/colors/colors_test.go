@@ -18,7 +18,7 @@ var (
 	blue   = lipgloss.Color("#0000FF")
 	yellow = lipgloss.Color("#FFFF00")
 
-	// The two functions that lay one style over another.
+	// The functions that combine a base style with an overlay.
 	layers = map[string]func(base, overlay lipgloss.Style) lipgloss.Style{
 		"blend":    colors.BlendStyles,
 		"override": colors.OverrideStyles,
@@ -54,9 +54,9 @@ func TestOverride(t *testing.T) {
 func TestAbsentColor(t *testing.T) {
 	t.Parallel()
 
-	// Override and Blend share one rule for an absent color, so both hand
-	// back the other color, clamped into the gamut, and nil when both
-	// colors are absent.
+	// Override and Blend share one rule for an absent color. Both return
+	// the other color, clamped to the gamut. When both colors are absent,
+	// they return nil.
 	tcs := map[string]struct {
 		base    color.Color
 		overlay color.Color
@@ -150,9 +150,9 @@ func TestBlend_Symmetric(t *testing.T) {
 func TestBlend_InGamut(t *testing.T) {
 	t.Parallel()
 
-	// The LAB midpoint of two in-gamut colors can leave the sRGB gamut. A
-	// negative channel wraps to a huge uint32 in RGBA, which lipgloss then
-	// prints as an invalid SGR sequence. Blend clamps every channel.
+	// The LAB midpoint of two in-gamut colors can lie outside the sRGB
+	// gamut. Blend clamps every channel, so lipgloss prints a valid SGR
+	// sequence.
 	tcs := map[string]struct {
 		c1 color.Color
 		c2 color.Color
@@ -170,7 +170,7 @@ func TestBlend_InGamut(t *testing.T) {
 			c2: color.RGBA{R: 0, G: 0, B: 255, A: 255},
 		},
 		"out of gamut against NoColor": {
-			// Blend still clamps a color it hands back as it is.
+			// Blend also clamps a color that it returns without a mix.
 			c1: colorful.Color{R: 1.8, G: -0.4, B: 0.5},
 			c2: lipgloss.NoColor{},
 		},
@@ -197,9 +197,9 @@ func TestBlend_InGamut(t *testing.T) {
 func TestBlend_NearBlack(t *testing.T) {
 	t.Parallel()
 
-	// A blend of black with a dark color holds channels less than 1/256.
-	// The SGR writer prints a 16-bit channel that small as if it were
-	// 8-bit, so a 16-bit blend of black and #010120 would print as orange
+	// A blend of black with a dark color can hold channels of less than
+	// 1/256. The SGR writer prints a 16-bit channel that small as if it were
+	// 8-bit. A 16-bit blend of black and #010120 thus prints as the orange
 	// 230;120;20.
 	black := lipgloss.Color("#000000")
 
@@ -225,11 +225,8 @@ func TestBlend_NearBlack(t *testing.T) {
 func TestBlend_ClampsInputs(t *testing.T) {
 	t.Parallel()
 
-	// The blend reads each color through an RGBA roundtrip. The roundtrip
-	// wraps a negative channel to a bright one and keeps a channel greater
-	// than 1 as it is. An out-of-gamut color would then pull the midpoint
-	// somewhere the clamped color never reaches. Blend clamps each color
-	// before mixing, the way the paths that hand one color back do.
+	// Blend clamps each color before it mixes them, so a color outside the
+	// gamut blends the same way as its clamped color.
 	black := color.RGBA{A: 255}
 
 	tcs := map[string]colorful.Color{
@@ -250,8 +247,8 @@ func TestBlend_ClampsInputs(t *testing.T) {
 func TestStyles_Colors(t *testing.T) {
 	t.Parallel()
 
-	// Each transform adds a letter of its own, so the text a style renders
-	// shows which transforms ran and in which order.
+	// Each transform adds a letter of its own, so the text that a style
+	// renders shows which transforms ran and in which order.
 	plain := lipgloss.NewStyle()
 	tagBase := func(s string) string { return s + "b" }
 	tagOverlay := func(s string) string { return s + "o" }
@@ -299,8 +296,8 @@ func TestStyles_Colors(t *testing.T) {
 			wantOverride: plain.Background(blue),
 		},
 		"both have a transform": {
-			// A blend runs the overlay's transform on what the base's
-			// returns.
+			// A blend runs the transform of the overlay on the result of
+			// the transform of the base.
 			base:         plain.Transform(tagBase),
 			overlay:      plain.Transform(tagOverlay),
 			wantBlend:    plain.Transform(func(s string) string { return s + "bo" }),

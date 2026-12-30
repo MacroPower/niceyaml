@@ -10,25 +10,24 @@
 // The package combines a base style with an overlay by blending or by
 // overriding.
 //
-// Blending mixes colors in the CIELAB (LAB) color space for perceptually
-// uniform results.
-//
-// A red syntax color blended with a yellow error highlight produces an
-// orange that visually represents both.
-//
-// Blending composes transforms so both apply:
+// Blending mixes colors in the CIELAB (LAB) color space, which is close to
+// perceptually uniform. For example, a red syntax color and a yellow error
+// highlight blend into an orange. Blending also composes the transforms, so
+// both apply:
 //
 //	result := BlendStyles(baseStyle, overlayStyle)
-//	// The result.Foreground is a 50/50 LAB blend.
-//	// The result.Transform applies base then overlay.
+//	// The foreground of result is an even LAB blend of both foregrounds.
+//	// The transform of result applies that of the base, then that of the overlay.
 //
-// Overriding replaces properties entirely. Use it when the overlay should
-// replace the base rather than mix with it:
+// Overriding replaces the colors and the transform of the base with those
+// that the overlay sets. Use it when the overlay should replace the base
+// rather than mix with it:
 //
 //	result := OverrideStyles(baseStyle, overlayStyle)
-//	// The result.Foreground is overlay's foreground when it sets one.
-//	// The result.Transform is overlay's transform when it sets one, not a composition.
+//	// The foreground of result is that of the overlay when it sets one.
+//	// The transform of result is that of the overlay when it sets one.
 //
-// Both strategies use whichever color is visible when the other is nil,
-// invisible, or [lipgloss.NoColor].
+// Both strategies keep the text attributes of the base, such as bold, and
+// add those of the overlay. When one of two colors is nil, invisible, or
+// [lipgloss.NoColor], both strategies use the other color.
 package colors

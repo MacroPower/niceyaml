@@ -8,11 +8,13 @@ import (
 )
 
 // Override returns the overlay color, or the base color when the overlay
-// is absent. An overlay is absent when it is nil, [lipgloss.NoColor], or
+// is absent. A color is absent when it is nil, [lipgloss.NoColor], or
 // invisible, the same rule that [Blend] applies. When both colors are
-// absent, Override returns nil, as [Blend] does. Override clamps the color
-// that it returns into the sRGB gamut, as [Blend] clamps. The result then
-// renders as a valid Select Graphic Rendition (SGR) sequence.
+// absent, Override returns nil, as [Blend] does.
+//
+// Override clamps the color that it returns to the sRGB gamut, as [Blend]
+// does. The result renders as a valid Select Graphic Rendition (SGR)
+// sequence.
 func Override(base, overlay color.Color) color.Color {
 	if _, ok := visible(overlay); ok {
 		return Clamped(overlay)
@@ -25,19 +27,20 @@ func Override(base, overlay color.Color) color.Color {
 	return nil
 }
 
-// Blend blends two colors with an even mix in LAB color space and clamps
-// the result to the sRGB gamut. It returns the result as an 8-bit
-// [color.RGBA] that renders as a valid Select Graphic Rendition (SGR)
-// sequence. Blend keeps the high byte of each channel, the byte that the
-// SGR writer prints for a 16-bit channel of more than 0xff. The writer
-// prints a channel of at most 0xff as it is. Without the 8-bit result, a
-// blend near black prints a channel of less than 1/256 as a bright one.
+// Blend mixes two colors evenly in LAB color space and clamps the mix to
+// the sRGB gamut. It clamps a color outside the gamut before it mixes the
+// color, so the mix is the same as that of the clamped color.
+//
+// Blend returns the mix as an 8-bit [color.RGBA] that renders as a valid
+// Select Graphic Rendition (SGR) sequence. It keeps the high byte of each
+// channel, the byte that the SGR writer prints for a 16-bit channel of more
+// than 0xff. The writer prints a channel of at most 0xff as it is. Without
+// the 8-bit result, a mix near black prints a channel of less than 1/256 as
+// a bright one.
 //
 // A color is absent when it is nil, [lipgloss.NoColor], or invisible. When
 // both colors are absent, Blend returns nil. When one is absent, Blend
-// returns the other, clamped the same way when it lies outside the gamut.
-// Blend also clamps a color outside the gamut before mixing, because the
-// RGBA conversion that it reads wraps a negative channel to a bright one.
+// returns the other, clamped to the sRGB gamut.
 func Blend(c1, c2 color.Color) color.Color {
 	cf1, visible1 := visible(c1)
 	cf2, visible2 := visible(c2)
@@ -54,8 +57,9 @@ func Blend(c1, c2 color.Color) color.Color {
 	return color.RGBAModel.Convert(cf1.BlendLab(cf2, 0.5).Clamped())
 }
 
-// visible converts c for blending and reports whether c is visible: not
-// nil, not [lipgloss.NoColor], and with an alpha of more than zero.
+// visible clamps c, converts it for blending, and reports whether it is
+// visible. A visible color is not nil, is not [lipgloss.NoColor], and has
+// an alpha of more than zero.
 func visible(c color.Color) (colorful.Color, bool) {
 	if c == nil {
 		return colorful.Color{}, false
@@ -68,10 +72,11 @@ func visible(c color.Color) (colorful.Color, bool) {
 	return colorful.MakeColor(Clamped(c))
 }
 
-// Clamped returns c as it is when every channel lies in [0, 1], and c
-// clamped to the sRGB gamut otherwise. Only a [colorful.Color] can hold a
-// channel outside that range, because integer channels bound every other
-// color type.
+// Clamped returns c clamped to the sRGB gamut, where every channel lies
+// between 0 and 1, inclusive. It clamps only a [colorful.Color], because
+// the float channels of that type can hold a value outside the range. It
+// returns c as it is when c has another type, or when only rounding error
+// puts a channel outside the range.
 func Clamped(c color.Color) color.Color {
 	if cf, ok := c.(colorful.Color); ok && !cf.IsValid() {
 		return cf.Clamped()
@@ -81,11 +86,14 @@ func Clamped(c color.Color) color.Color {
 }
 
 // BlendStyles blends two [lipgloss.Style] values. It blends the
-// foreground, background, and underline colors in LAB color space and
-// composes transforms so overlay wraps base. Text attributes that the
-// overlay sets, such as bold or italic, apply on top of the attributes of
-// the base. An underline style or a hyperlink that the overlay sets
-// replaces the one of the base.
+// foreground, background, and underline colors with [Blend]. It composes
+// the transforms, so the transform of the overlay runs on the result of
+// the transform of the base.
+//
+// Text attributes that the overlay sets, such as bold or italic, apply on
+// top of the attributes of the base. An underline style or a hyperlink that
+// the overlay sets replaces that of the base. Every other property, such as
+// the padding, comes from the base.
 //
 //nolint:gocritic // hugeParam: value semantics match lipgloss.
 func BlendStyles(base, overlay lipgloss.Style) lipgloss.Style {
@@ -115,7 +123,8 @@ func BlendStyles(base, overlay lipgloss.Style) lipgloss.Style {
 		style = style.UnderlineColor(blendedUl)
 	}
 
-	// Compose transforms so overlay wraps base.
+	// Compose the transforms, so the transform of the overlay runs on the
+	// result of the transform of the base.
 	baseTransform := style.GetTransform()
 	overlayTransform := overlay.GetTransform()
 
@@ -128,27 +137,28 @@ func BlendStyles(base, overlay lipgloss.Style) lipgloss.Style {
 	case overlayTransform != nil:
 		style = style.Transform(overlayTransform)
 		// The base transform is nil here. When the overlay has no
-		// transform, style already holds the base's transform.
+		// transform, style already holds the transform of the base.
 	}
 
 	return style
 }
 
-// OverrideStyles applies overlay on top of base [lipgloss.Style], so
-// overlay properties replace base properties.
+// OverrideStyles applies the overlay [lipgloss.Style] on top of the base.
+// It selects the foreground, background, and underline colors with
+// [Override], so it does not blend them. A transform that the overlay sets
+// replaces that of the base, so OverrideStyles does not compose the two.
 //
-// OverrideStyles replaces the foreground, background, and underline colors
-// rather than blending them, and transforms rather than composing them.
 // Text attributes that the overlay sets, such as bold or italic, apply on
-// top of the attributes of the base. An underline style or a hyperlink
-// that the overlay sets replaces the one of the base.
+// top of the attributes of the base. An underline style or a hyperlink that
+// the overlay sets replaces that of the base. Every other property, such as
+// the padding, comes from the base.
 //
 //nolint:gocritic // hugeParam: value semantics match lipgloss.
 func OverrideStyles(base, overlay lipgloss.Style) lipgloss.Style {
 	style := layerAttributes(base, overlay)
 
-	// Replace each color. A color that neither style sets stays unset, so
-	// the result can still inherit it.
+	// Set only a color that one of the styles sets, so the result can still
+	// inherit every other color.
 	if fg := Override(style.GetForeground(), overlay.GetForeground()); fg != nil {
 		style = style.Foreground(fg)
 	}
@@ -161,7 +171,7 @@ func OverrideStyles(base, overlay lipgloss.Style) lipgloss.Style {
 		style = style.UnderlineColor(ul)
 	}
 
-	// Override transform if overlay has one (not composed).
+	// Replace the transform when the overlay has one.
 	if overlayTransform := overlay.GetTransform(); overlayTransform != nil {
 		style = style.Transform(overlayTransform)
 	}
@@ -169,11 +179,11 @@ func OverrideStyles(base, overlay lipgloss.Style) lipgloss.Style {
 	return style
 }
 
-// layerAttributes returns base with every text attribute that over sets
-// turned on. It also puts the underline style and the hyperlink that over
-// sets in place of those of base, so a curly underline on over stays
-// curly. A [lipgloss.Style] reports an unset attribute as false, so an
-// overlay cannot turn an attribute of the base off.
+// layerAttributes returns base with every text attribute that over turns
+// on. The underline style and the hyperlink that over sets replace those of
+// base, so a curly underline of over does not become a plain one. A
+// [lipgloss.Style] reports an unset attribute as false, so over cannot turn
+// off an attribute of base.
 //
 //nolint:gocritic // hugeParam: value semantics match lipgloss.
 func layerAttributes(base, over lipgloss.Style) lipgloss.Style {
