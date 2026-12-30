@@ -1990,12 +1990,17 @@ func TestEncoderAnchoredPointerRenamed(t *testing.T) {
 
 // TestEncoderInlineAliasFieldRenamed checks that an inline alias field still
 // merges an unnamed inline anchor after a callback gives another name to a
-// later one whose mapping does not hold another anchor.
+// later one. It does not merge the anchor when a value inside the mapping of
+// the later one took the name.
 func TestEncoderInlineAliasFieldRenamed(t *testing.T) {
 	t.Parallel()
 
 	type fields struct {
 		W int `yaml:"w"`
+	}
+
+	type otherFields struct {
+		G int `yaml:"g"`
 	}
 
 	type autoFields struct {
@@ -2006,30 +2011,77 @@ func TestEncoderInlineAliasFieldRenamed(t *testing.T) {
 		V *fields `yaml:",inline,alias"`
 	}
 
+	type innerPointer struct {
+		X *fields      `yaml:"x,anchor=anchor"`
+		V *otherFields `yaml:",inline,anchor"`
+	}
+
+	type innerValue struct {
+		X fields       `yaml:"x,anchor=anchor"`
+		V *otherFields `yaml:",inline,anchor"`
+	}
+
 	p, q := &fields{W: 1}, &fields{W: 2}
-	value := &struct {
-		A autoFields  `yaml:"a"`
-		B autoFields  `yaml:"b"`
-		C aliasFields `yaml:"c"`
-		D aliasFields `yaml:"d"`
-	}{A: autoFields{V: p}, B: autoFields{V: q}, C: aliasFields{V: p}, D: aliasFields{V: q}}
 
-	anchors := 0
-	got, err := yaml.MarshalWithOptions(value, yaml.MarshalAnchor(func(anchor *ast.AnchorNode, _ any) error {
-		anchors++
-		if anchors != 2 {
-			return nil
-		}
+	tcs := map[string]struct {
+		value any
+		want  string
+		// The number of the anchor that the callback renames, from 1.
+		renamed int
+	}{
+		"later anchor": {
+			value: &struct {
+				A autoFields  `yaml:"a"`
+				B autoFields  `yaml:"b"`
+				C aliasFields `yaml:"c"`
+				D aliasFields `yaml:"d"`
+			}{A: autoFields{V: p}, B: autoFields{V: q}, C: aliasFields{V: p}, D: aliasFields{V: q}},
+			renamed: 2,
+			want:    "a: &anchor\n  w: 1\nb: &y\n  w: 2\nc:\n  <<: *anchor\nd:\n  <<: *y\n",
+		},
+		"later anchor around a pointer that took the name": {
+			value: &struct {
+				A autoFields   `yaml:"a"`
+				B innerPointer `yaml:"b"`
+				C aliasFields  `yaml:"c"`
+				D aliasFields  `yaml:"d"`
+			}{A: autoFields{V: p}, B: innerPointer{X: q, V: &otherFields{G: 3}}, C: aliasFields{V: p}, D: aliasFields{V: q}},
+			renamed: 3,
+			want:    "a: &anchor\n  w: 1\nb: &y\n  x: &anchor\n    w: 2\n  g: 3\nc:\n  w: 1\nd:\n  <<: *anchor\n",
+		},
+		"later anchor around a struct value that took the name": {
+			value: &struct {
+				A autoFields  `yaml:"a"`
+				B innerValue  `yaml:"b"`
+				C aliasFields `yaml:"c"`
+			}{A: autoFields{V: p}, B: innerValue{X: *q, V: &otherFields{G: 3}}, C: aliasFields{V: p}},
+			renamed: 3,
+			want:    "a: &anchor\n  w: 1\nb: &y\n  x: &anchor\n    w: 2\n  g: 3\nc:\n  w: 1\n",
+		},
+	}
 
-		name, ok := anchor.Name.(*ast.StringNode)
-		require.True(t, ok)
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		name.Value = "y"
+			anchors := 0
+			got, err := yaml.MarshalWithOptions(tc.value, yaml.MarshalAnchor(func(anchor *ast.AnchorNode, _ any) error {
+				anchors++
+				if anchors != tc.renamed {
+					return nil
+				}
 
-		return nil
-	}))
-	require.NoError(t, err)
-	assert.Equal(t, "a: &anchor\n  w: 1\nb: &y\n  w: 2\nc:\n  <<: *anchor\nd:\n  <<: *y\n", string(got))
+				name, ok := anchor.Name.(*ast.StringNode)
+				require.True(t, ok)
+
+				name.Value = "y"
+
+				return nil
+			}))
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
 }
 
 // anchoredFields is a marshaler whose YAML puts the anchor x on a mapping.
