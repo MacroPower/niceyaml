@@ -1,5 +1,6 @@
-// Package menu holds the Go type of a menu item, as the config package of
-// an app does, and the schema that go generate writes from that type.
+// Package menu holds the Go type of a menu item and the JSON schema that
+// go generate writes from that type. It stands in for the package of an app
+// that holds the types of its config files.
 package menu
 
 import (
@@ -14,14 +15,15 @@ var (
 	//go:embed menu-item.v1.json
 	schemaJSON []byte
 
-	// Schema names the schema of v1. It comes from [Item], so the schema
-	// and the Go type cannot drift apart. Run go generate after a change
-	// to Item.
+	// Schema names the JSON schema of v1, which go generate writes from
+	// [Item]. Run go generate after each change to Item, because the
+	// schema describes the old type until then.
 	Schema = schema.Embedded(schemaJSON)
 )
 
-// Item is the Go type of v1, the last version of the kind. Its schema
-// requires each field without omitempty, so an item needs a price.
+// Item is the Go type of v1, which is the last version of the MenuItem
+// kind. The schema requires each field that does not set omitempty, so
+// every item must have a price.
 type Item struct {
 	// Metadata names the item.
 	Metadata Metadata `json:"metadata"`
