@@ -14,8 +14,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// highlightKind is a custom kind.Kind for search highlights. It sits below
-// kind.GenericHighlight, so it takes the highlight color of any theme.
+// highlightKind is a custom [kind.Kind] for search matches. Its parent is
+// [kind.GenericHighlight], so a theme that does not set highlightKind draws
+// the matches in its highlight style.
 const highlightKind = kind.GenericHighlight + ".match"
 
 //go:embed demo.yaml
@@ -24,8 +25,8 @@ var example string
 func main() {
 	source := niceyaml.NewSourceFromString(example)
 
-	// Create a printer with a theme as it is. The box fills the rectangle
-	// behind the rows with the theme's surface.
+	// Create a printer with a built-in theme. The box fills the rectangle
+	// around the rows with the surface color of the theme.
 	p := printer.New(
 		printer.WithStyles(theme.Charm()),
 		printer.WithBox(true),
@@ -49,8 +50,9 @@ func main() {
 
 	fmt.Println("\nMatch characters exactly:")
 
-	// The finder.Exact option turns off every built-in fold, so "cafe"
-	// does not find "Café". Only the exact spelling "Café" matches.
+	// A fold makes a search ignore one kind of difference, such as case.
+	// The finder.Exact option turns off every built-in fold, so "Café"
+	// finds "Café", but "cafe" does not.
 	exact := finder.New(finder.Exact()).Load(source.Lines())
 
 	for _, search := range []string{"cafe", "Café"} {
@@ -59,9 +61,9 @@ func main() {
 
 	fmt.Println("\nFold case but keep diacritics:")
 
-	// Options such as finder.WithDiacriticFold turn single built-in folds
-	// on or off. Without diacritic folding, "CAFÉ" finds "Café", but
-	// "cafe" does not.
+	// Each built-in fold has an option that turns it on or off, such as
+	// finder.WithDiacriticFold. Without the diacritic fold, "CAFÉ" finds
+	// "Café", but "cafe" does not.
 	cased := finder.New(finder.WithDiacriticFold(false)).Load(source.Lines())
 
 	for _, search := range []string{"cafe", "CAFÉ"} {

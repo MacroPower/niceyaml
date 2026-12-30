@@ -1,6 +1,6 @@
 # Finder
 
-This example searches a document with the [`finder`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml/finder) package and highlights each match. A finder ignores case and diacritics by default, so `cafe` finds `Café`. The example then matches characters exactly with `finder.Exact`, and it folds case but keeps diacritics with `finder.WithDiacriticFold(false)`.
+This example searches a document with the [`finder`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml/finder) package and highlights each match. By default, a search ignores case and diacritics, so `cafe` finds `Café`. The example then searches with `finder.Exact`, which makes a search match characters exactly. It also searches with `finder.WithDiacriticFold(false)`, which makes a search ignore case but not diacritics.
 
 ![The output of the finder example](demo.png)
 
