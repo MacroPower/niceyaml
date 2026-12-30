@@ -419,3 +419,20 @@ func TagText(text func(tag *token.Token) (string, bool)) DecodeOption {
 		return nil
 	}
 }
+
+// SharedOrigins has the decoder look up the tokens of the text that it
+// hands an unmarshaler in the elements of the list that origins returns.
+// The [format.ReadOrigins] function makes each element from the tokens of
+// one parse. The decoder calls origins at the first text that it writes, so
+// a decode without such a text does not read the tokens. It never writes to
+// an element, so any number of decoders can share the list at the same time.
+//
+// The decoder itself reads a parse that no element holds, and it keeps the
+// result for its later texts. So without the option, each new decoder reads
+// every token of the parse again, also for the text of one small node.
+func SharedOrigins(origins func() []*format.Origins) DecodeOption {
+	return func(d *Decoder) error {
+		d.sharedOrigins = origins
+		return nil
+	}
+}

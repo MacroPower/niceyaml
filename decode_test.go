@@ -15609,6 +15609,88 @@ func TestDocument_Decode_ReusedAnchorNames(t *testing.T) {
 		wg.Wait()
 	})
 
+	t.Run("decodes of one source share the texts of its tokens at once", func(t *testing.T) {
+		t.Parallel()
+
+		type wrapper struct {
+			T rawText `yaml:"t"`
+		}
+
+		ref := yamltest.References(yamltest.GenerateLines(8, "r%[1]d: &r%[1]d {p: %[1]d}"))
+
+		// Every third value is an alias of a reference anchor, and every
+		// third holds a null that the document leaves out.
+		value := func(i int) (string, string) {
+			switch i % 3 {
+			case 0:
+				return fmt.Sprintf("*r%d", i), fmt.Sprintf("{p: %d}", i)
+			case 1:
+				return fmt.Sprintf("{k%d}", i), fmt.Sprintf("{k%d:}", i)
+			default:
+				return fmt.Sprintf("[%d]", i), fmt.Sprintf("[%d]", i)
+			}
+		}
+
+		tcs := map[string]struct {
+			format string
+			nodes  func(t *testing.T, source *niceyaml.Source) []*niceyaml.Node
+		}{
+			"items of one document": {
+				format: "- {t: %s}\n",
+				nodes: func(t *testing.T, source *niceyaml.Source) []*niceyaml.Node {
+					t.Helper()
+
+					items, err := yamltest.Document(t, source).Nodes(paths.Current().IndexAll())
+					require.NoError(t, err)
+
+					return items
+				},
+			},
+			"documents of one stream": {
+				format: "---\nt: %s\n",
+				nodes: func(t *testing.T, source *niceyaml.Source) []*niceyaml.Node {
+					t.Helper()
+
+					return yamltest.Documents(t, source, 8)
+				},
+			},
+		}
+
+		for name, tc := range tcs {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				var sb strings.Builder
+
+				wants := make([]string, 8)
+				for i := range wants {
+					var text string
+
+					text, wants[i] = value(i)
+					fmt.Fprintf(&sb, tc.format, text)
+				}
+
+				nodes := tc.nodes(t, niceyaml.NewSourceFromString(sb.String(), ref))
+				require.Len(t, nodes, len(wants))
+
+				var wg sync.WaitGroup
+
+				for range 4 {
+					for i, node := range nodes {
+						wg.Go(func() {
+							got, err := node.Decode[wrapper](t.Context())
+							if assert.NoError(t, err) {
+								assert.Equal(t, wants[i], strings.TrimSpace(got.T.text))
+							}
+						})
+					}
+				}
+
+				wg.Wait()
+			})
+		}
+	})
+
 	t.Run("error names an anchor as the document does", func(t *testing.T) {
 		t.Parallel()
 
@@ -50026,6 +50108,57 @@ func TestDocument_Decode_TextOfHeadCommentBeforeAnchorOrTag(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfNullInAnyFieldOrder(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads the fields of a struct in the order of the type. The
+	// text of a null that the document leaves out does not depend on which
+	// value the decoder reads first.
+	const want = "{k:}"
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"beside a scalar": {
+			input: "v: {k}\nw: 1\n",
+		},
+		// The parser puts a token in front of the key "[a]".
+		"beside a mapping with a flow sequence key": {
+			input: "v: {k}\nw:\n  [a]: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			t.Run("struct that names the mapping first", func(t *testing.T) {
+				t.Parallel()
+
+				got, err := doc.Decode[struct {
+					V rawText `yaml:"v"`
+					W rawText `yaml:"w"`
+				}](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, want, strings.TrimSpace(got.V.text))
+			})
+
+			t.Run("struct that names the mapping last", func(t *testing.T) {
+				t.Parallel()
+
+				got, err := doc.Decode[struct {
+					W rawText `yaml:"w"`
+					V rawText `yaml:"v"`
+				}](t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, want, strings.TrimSpace(got.V.text))
+			})
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfNullBeforeEntryComment(t *testing.T) {
 	t.Parallel()
 
@@ -68411,7 +68544,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"string tag before a merged alias of a set": {
 			input: "a: &x !!set {k}\nv:\n  <<: !!str *x\n",
-			want:  "<<: !!set {k: null}",
+			want:  "<<: !!set {k:}",
 		},
 		"string tag before a merged alias of a block mapping under a local tag": {
 			input: "a: &x !t\n  k: 1\nv:\n  <<: !!str *x\n  d: 3\n",

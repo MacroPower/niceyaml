@@ -32,22 +32,30 @@ import (
 // writes for aliases, as [Budget] describes. The formatter writes no
 // further alias once a bound of budget has run out.
 //
-// The formatter reads every token of the parse of n once and keeps what it
-// read in origins, when origins is not nil. A caller that formats many nodes
-// of one parse hands in the same Origins each time.
+// The formatter looks up what it writes for each token in origins. When no
+// element holds the first token of n or the token before it, the formatter
+// reads every token of the parse of n into the first element. The token
+// before it counts, because the parser puts a "?" without text in front of
+// a flow collection that is a key of a block mapping, as in "[a]: b". The
+// result of [ReadOrigins] can lack such a "?". The formatter does the same
+// for the anchor of each alias that it writes out. A caller that formats many
+// nodes of one parse hands in the same first element each time. The formatter
+// does not write to the other elements, which come from [ReadOrigins], so
+// callers on several goroutines can share them. With an empty list, the
+// formatter reads each parse for this call alone.
 //
 // The function tagText can be nil. Otherwise it returns the text that the
 // formatter writes in place of the text of a tag token, or false to keep
 // the text of the token. The text that FormatNodeWithResolvedAlias returns
 // does not hold a %TAG directive. So tagText returns the verbatim form of
 // each tag whose handle a %TAG directive of its document declares.
-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins *Origins, tagText func(*token.Token) (string, bool)) string {
+func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins []*Origins, tagText func(*token.Token) (string, bool)) string {
 	tk := getFirstToken(n)
 	if tk == nil {
 		return ""
 	}
 	skip := valueColonComment(n)
-	formatter := origins.formatter(tk, hasComment(n, skip))
+	formatter := newFormatter(tk, hasComment(n, skip), origins...)
 	formatter.move(skip)
 	formatter.anchorNodeMap = anchorNodeMap
 	formatter.aliasKey = key
@@ -395,14 +403,17 @@ func getFirstToken(n ast.Node) *token.Token {
 }
 
 type Formatter struct {
-	existsComment    bool
-	tokenToOriginMap map[*token.Token]string
-	anchorNodeMap    map[string]ast.Node
-	expanding        map[string]bool
-	ends             map[string]scalarEnd
-	collections      map[string]bool
-	aliasKey         func(*ast.AliasNode) string
-	budget           *Budget
+	existsComment bool
+	// origins holds what the formatter looks up about each token, as
+	// FormatNodeWithResolvedAlias takes it. The first element is the only
+	// one that the formatter writes to, as readParse does.
+	origins       []*Origins
+	anchorNodeMap map[string]ast.Node
+	expanding     map[string]bool
+	ends          map[string]scalarEnd
+	collections   map[string]bool
+	aliasKey      func(*ast.AliasNode) string
+	budget        *Budget
 	// charged counts the bytes of alias text that the formatter took off
 	// budget. level counts the mappings and the sequences around the
 	// node that the formatter writes, from the node that it formats.
@@ -484,14 +495,11 @@ type Formatter struct {
 	// writes, which include the nodes of each anchor that an alias writes
 	// out.
 	held map[*token.Token]bool
-	// leads holds the comments right before each token that follows a
-	// comment line.
-	leads map[*token.Token]commentLead
 	// written holds each comment that the formatter has written from the
 	// node that holds it.
 	written map[*token.Token]bool
 	// spent counts, for each token, the line breaks at the start of its
-	// text in the map that belong to the comments before it that the
+	// text from textOf that belong to the comments before it that the
 	// formatter wrote although no node holds them, as spend records them.
 	spent map[*token.Token]int
 	// unread holds the tokens of the flow collections that the formatter
@@ -590,9 +598,6 @@ type Formatter struct {
 	// quoted is the token of the plain scalar that origin writes
 	// double-quoted, as quotedScalar or colonScalar reports it.
 	quoted *token.Token
-	// flowEnds holds the token that flowEnd returns for each token that a
-	// walk of flowEnd passed.
-	flowEnds map[*token.Token]*token.Token
 }
 
 // commentLead holds the comments right before a token that follows a
@@ -609,58 +614,47 @@ type commentLead struct {
 	inline []*token.Token
 }
 
-// Origins holds the text that a [Formatter] writes for each token of the
-// parses it has read.
+// Origins holds what a [Formatter] looks up about each token of the parses
+// that it has read. The zero value does not hold any token.
 type Origins struct {
+	// texts holds the text that the formatter writes for each token.
 	texts map[*token.Token]string
+	// leads holds the comments right before each token that follows a
+	// comment line.
 	leads map[*token.Token]commentLead
+	// flowEnds holds the token that flowEnd returns for each token.
+	flowEnds map[*token.Token]*token.Token
 }
 
-// formatter returns a Formatter for the parse that holds tk. It reads the
-// tokens of that parse only when o does not hold them yet.
-func (o *Origins) formatter(tk *token.Token, existsComment bool) *Formatter {
-	if o == nil {
-		return newFormatter(tk, existsComment)
+// ReadOrigins returns the [Origins] of the parse that holds tk. The parser
+// can insert a null in front of another token, as in "{a: , b: 1}", and a "?"
+// without text in front of a flow collection key, as in "[a]: b". The token
+// before such a null or "?" does not link to it. So the result does not hold
+// a null or a "?" that follows tk in this way. The result for a nil tk does
+// not hold any token.
+//
+// Any number of calls of [FormatNodeWithResolvedAlias] can share the result
+// when it is not the first element of their lists, because they do not write
+// to it there.
+func ReadOrigins(tk *token.Token) *Origins {
+	o := &Origins{}
+	if tk != nil {
+		o.read(tk)
 	}
-	if o.texts == nil {
-		o.texts = make(map[*token.Token]string)
-		o.leads = make(map[*token.Token]commentLead)
-	}
-	readParse(o.texts, o.leads, tk)
-	return &Formatter{existsComment: existsComment, tokenToOriginMap: o.texts, leads: o.leads, commentIndent: -1}
+	return o
 }
 
-// readParse adds to texts the text of each token of the parse that holds
-// tk, when texts does not hold tk yet. It adds to leads the comments
-// before each token of that parse that follows a comment line.
-func readParse(texts map[*token.Token]string, leads map[*token.Token]commentLead, tk *token.Token) {
-	if tk == nil {
-		return
-	}
-	if _, held := texts[tk]; held {
-		return
-	}
-	read := newFormatter(tk, false)
-	for t, text := range read.tokenToOriginMap {
-		texts[t] = text
-	}
-	for t, lead := range read.leads {
-		leads[t] = lead
-	}
-	// A comment token has no text of its own in the map.
-	if _, held := texts[tk]; !held {
-		texts[tk] = read.tokenToOriginMap[tk]
-	}
-}
-
-func newFormatter(tk *token.Token, existsComment bool) *Formatter {
-	tokenToOriginMap := make(map[*token.Token]string)
+// read adds to o each token of the parse that holds tk. It starts at the
+// first token that the links back from tk reach, and it follows the links
+// forward from there.
+func (o *Origins) read(tk *token.Token) {
+	o.makeMaps()
 	for tk.Prev != nil {
 		tk = tk.Prev
 	}
-	tokenToOriginMap[tk] = tk.Origin
+	o.readFlowEnds(tk)
+	o.texts[tk] = tk.Origin
 
-	leads := make(map[*token.Token]commentLead)
 	var last *token.Token
 	if tk.Type != token.CommentType {
 		last = tk
@@ -684,19 +678,137 @@ func newFormatter(tk *token.Token, existsComment bool) *Formatter {
 			continue
 		}
 		origin += tk.Origin
-		tokenToOriginMap[tk] = origin
+		o.texts[tk] = origin
 		if below {
-			leads[tk] = lead
+			o.leads[tk] = lead
 		}
 		origin, lead, below = "", commentLead{}, false
 		last = tk
 	}
-	return &Formatter{
-		existsComment:    existsComment,
-		tokenToOriginMap: tokenToOriginMap,
-		leads:            leads,
-		commentIndent:    -1,
+}
+
+// makeMaps creates the maps of o when o does not have them.
+func (o *Origins) makeMaps() {
+	if o.texts == nil {
+		o.texts = make(map[*token.Token]string)
+		o.leads = make(map[*token.Token]commentLead)
+		o.flowEnds = make(map[*token.Token]*token.Token)
 	}
+}
+
+// readFlowEnds adds to o the result of flowEnd for first and for each token
+// after it. It reads the tokens one time, from the last to the first.
+func (o *Origins) readFlowEnds(first *token.Token) {
+	var tks []*token.Token
+	for tk := first; tk != nil; tk = tk.Next {
+		tks = append(tks, tk)
+	}
+	// open holds the closing brackets after the token that the loop reads,
+	// which no opening bracket after that token pairs with. The last of
+	// them is the nearest, and it closes the collection of the token.
+	var open []*token.Token
+	for _, tk := range slices.Backward(tks) {
+		switch tk.Type {
+		case token.SequenceEndType, token.MappingEndType:
+			open = append(open, tk)
+		case token.SequenceStartType, token.MappingStartType:
+			if len(open) > 0 {
+				open = open[:len(open)-1]
+			}
+		}
+		var end *token.Token
+		if len(open) > 0 {
+			end = open[len(open)-1]
+		}
+		o.flowEnds[tk] = end
+		if tk.Type == token.DocumentHeaderType || tk.Type == token.DocumentEndType {
+			// The tokens before the marker belong to another document.
+			open = nil
+		}
+	}
+}
+
+// newFormatter returns a Formatter that looks its tokens up in origins, as
+// FormatNodeWithResolvedAlias describes the list. It calls readParse for tk,
+// which reads the parse of tk when origins does not hold it yet.
+func newFormatter(tk *token.Token, existsComment bool, origins ...*Origins) *Formatter {
+	if len(origins) == 0 {
+		origins = []*Origins{{}}
+	}
+	f := &Formatter{existsComment: existsComment, origins: origins, commentIndent: -1}
+	f.readParse(tk)
+	return f
+}
+
+// readParse adds the tokens of the parse that holds tk to the first Origins
+// of f, unless an Origins of f holds tk or the token before tk.
+//
+// The parser puts a "?" without text in front of a flow collection key, as in
+// "[a]: b". The "?" links to the token before it, but that token does not
+// link to the "?". So a read from another token does not find the "?". When
+// an Origins holds the token before the "?", it holds the rest of the parse
+// too. ReadParse then adds only an empty text for the "?". It does not add a
+// result of flowEnd, because flowEnd takes the result of the token after the
+// "?".
+func (f *Formatter) readParse(tk *token.Token) {
+	if tk == nil || f.holder(tk) != nil {
+		return
+	}
+	own := f.origins[0]
+	if f.linksBack(tk) {
+		own.makeMaps()
+	} else {
+		own.read(tk)
+	}
+	// The text of a comment token is a part of the text of the token after
+	// it, so the comment token does not have a text of its own.
+	if _, held := own.texts[tk]; !held {
+		own.texts[tk] = ""
+	}
+}
+
+// linksBack reports whether an Origins of f holds the token before tk.
+func (f *Formatter) linksBack(tk *token.Token) bool {
+	if tk.Prev == nil {
+		return false
+	}
+	// A comment token has a result of flowEnd, but it does not have a text.
+	for _, o := range f.origins {
+		if _, ok := o.flowEnds[tk.Prev]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// holder returns the first Origins of f that holds a text for tk, or nil
+// when none does.
+func (f *Formatter) holder(tk *token.Token) *Origins {
+	for _, o := range f.origins {
+		if _, ok := o.texts[tk]; ok {
+			return o
+		}
+	}
+	return nil
+}
+
+// textOf returns the text of tk with the line breaks of the comments before
+// it. It returns "" for a token that no Origins of f holds.
+func (f *Formatter) textOf(tk *token.Token) string {
+	if o := f.holder(tk); o != nil {
+		return o.texts[tk]
+	}
+	return ""
+}
+
+// leadOf returns the comments right before tk, and reports whether tk
+// follows a comment line.
+func (f *Formatter) leadOf(tk *token.Token) (commentLead, bool) {
+	if o := f.holder(tk); o != nil {
+		lead, ok := o.leads[tk]
+		return lead, ok
+	}
+	return commentLead{}, false
 }
 
 // commentBreaks returns a line break for each line break in the text of
@@ -1657,14 +1769,14 @@ func (f *Formatter) origin(tk *token.Token) string {
 	if tk == nil {
 		return ""
 	}
-	text := f.tokenToOriginMap[tk]
+	text := f.textOf(tk)
 	if f.existsComment {
 		text = tk.Origin
 	} else {
 		text = trimBreaks(text, f.spent[tk])
 	}
-	if _, ok := f.leads[tk]; ok && f.unread[tk] {
-		// The text in the map starts with an empty line for each comment
+	if _, ok := f.leadOf(tk); ok && f.unread[tk] {
+		// The text from textOf starts with an empty line for each comment
 		// line. The caller writes the comment lines with unreadLead.
 		text = tk.Origin
 	}
@@ -1703,11 +1815,11 @@ func (f *Formatter) origin(tk *token.Token) string {
 }
 
 // spend records that the formatter wrote cm, a comment that no node
-// holds, with the line breaks of its text. The text in the map of the
-// first token after cm that is not a comment starts with a line break for
-// each line break of cm. The origin of that token leaves those out, so
-// that they do not follow the comment twice. The formatter finds that
-// token through the tokens after cm, because the token before it can be
+// holds, with the line breaks of its text. The text that textOf returns
+// for the first token after cm that is not a comment starts with a line
+// break for each line break of cm. The origin of that token leaves those
+// out, so that they do not follow the comment twice. The formatter finds
+// that token through the tokens after cm, because the token before it can be
 // one that the parser adds, such as the null of "[? a]". The formatter
 // spends each comment one time, also when it writes the comment again
 // for another alias of its anchor.
@@ -1726,7 +1838,7 @@ func (f *Formatter) spend(cm *token.Token) {
 }
 
 // writtenBreaks counts the line breaks of the comments right before tk
-// that the formatter has written. The text of tk in the map starts with a
+// that the formatter has written. The text of tk from textOf starts with a
 // line break for each line break of those comments. The parser can put
 // the null of an empty key before a colon outside the tokens of the
 // parse, so writtenBreaks finds the comments through the tokens after
@@ -1797,7 +1909,7 @@ func trimBreaks(text string, n int) string {
 // before does not end its line, so that they do not join the text before
 // them.
 func (f *Formatter) unreadLead(before string, tk *token.Token) string {
-	lead, ok := f.leads[tk]
+	lead, ok := f.leadOf(tk)
 	if !ok || !f.unread[tk] {
 		return ""
 	}
@@ -1848,7 +1960,7 @@ func textEnd(text string) string {
 // keeps its place in the document. It skips the lines that a node wrote
 // already.
 func (f *Formatter) claimLead(tk *token.Token) {
-	lead, ok := f.leads[tk]
+	lead, ok := f.leadOf(tk)
 	if !ok {
 		return
 	}
@@ -3750,7 +3862,7 @@ func (f *Formatter) colonTail(n *ast.MappingValueNode) string {
 	if !hasColon(n) {
 		return ""
 	}
-	text := f.tokenToOriginMap[n.Start]
+	text := f.textOf(n.Start)
 	if f.existsComment {
 		text = n.Start.Origin
 	}
@@ -4497,59 +4609,37 @@ func (f *Formatter) endsFlowSequenceEntry(tk *token.Token) bool {
 // at the "---" or "..." that ends the document of tk. A stray "]" of a
 // later document then leaves the tokens before it outside any collection.
 //
-// niceyaml: flowEnd keeps the result for each token that its walk passes,
-// and a later call for such a token reads the kept result. The walk for
-// each of those tokens ends where the walk for tk ends, or before it. So
-// the formatter walks the entries of a flow sequence once, and not once
-// for each entry.
+// niceyaml: readFlowEnds finds the result for each token of a parse in one
+// pass, so flowEnd looks tk up in the Origins of f. An Origins does not hold
+// a null that the parser inserted in front of another token. For such a
+// null, flowEnd walks to the first token that an Origins holds and takes the
+// result of that token. The walk skips each flow collection that opens after
+// tk. It must not add tokens to an Origins, because the text of a null there
+// changes the text of an empty entry or key.
 func (f *Formatter) flowEnd(tk *token.Token) *token.Token {
-	if end, ok := f.flowEnds[tk]; ok {
-		return end
-	}
-	var walked []*token.Token
 	depth := 0
-walk:
 	for p := tk; p != nil; p = p.Next {
-		switch p.Type {
-		case token.DocumentHeaderType, token.DocumentEndType:
-			if p != tk {
-				break walk
+		if p != tk && (p.Type == token.DocumentHeaderType || p.Type == token.DocumentEndType) {
+			return nil
+		}
+		if depth == 0 {
+			for _, o := range f.origins {
+				if end, ok := o.flowEnds[p]; ok {
+					return end
+				}
 			}
+		}
+		switch p.Type {
 		case token.SequenceStartType, token.MappingStartType:
 			depth++
 		case token.SequenceEndType, token.MappingEndType:
 			if depth == 0 {
-				walked = append(walked, p)
-				break walk
+				return p
 			}
 			depth--
 		}
-		walked = append(walked, p)
 	}
-	if f.flowEnds == nil {
-		f.flowEnds = make(map[*token.Token]*token.Token)
-	}
-	// open holds the closing brackets after the token that the walk reads,
-	// which no opening bracket after that token pairs with. The last of
-	// them is the nearest, and it closes the collection of the token.
-	var open []*token.Token
-	for i := len(walked) - 1; i >= 0; i-- {
-		p := walked[i]
-		switch p.Type {
-		case token.SequenceEndType, token.MappingEndType:
-			open = append(open, p)
-		case token.SequenceStartType, token.MappingStartType:
-			if len(open) > 0 {
-				open = open[:len(open)-1]
-			}
-		}
-		var end *token.Token
-		if len(open) > 0 {
-			end = open[len(open)-1]
-		}
-		f.flowEnds[p] = end
-	}
-	return f.flowEnds[tk]
+	return nil
 }
 
 // endsWithProp reports whether the text of key, an explicit key, ends
@@ -4764,7 +4854,7 @@ func (f *Formatter) lineAfter(tk *token.Token) string {
 	}
 	text := next.Origin
 	if !f.existsComment {
-		text = f.tokenToOriginMap[next]
+		text = f.textOf(next)
 	}
 	lead := text[:len(text)-len(strings.TrimLeft(text, " \t\r\n"))]
 	if strings.ContainsAny(lead, "\r\n") {
@@ -5274,7 +5364,7 @@ func isExplicitKey(key ast.Node) bool {
 // token, as in "{<< \n  :  }" and "{&x a # c\n  : null  }".
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
-		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
+		text := trimBreaks(f.textOf(n.Start), f.writtenBreaks(n.Start))
 		if i := strings.Index(text, ":"); i >= 0 {
 			text = text[:i]
 		}
@@ -5287,7 +5377,7 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		// column of the colon, where the document puts the colon. At
 		// column 0, the parser refuses the line under a block node. When
 		// the formatter leaves the lines out, the indent adds only blanks.
-		if len(f.leads[n.Start].lines) != 0 {
+		if lead, _ := f.leadOf(n.Start); len(lead.lines) != 0 {
 			return strings.Repeat(" ", n.Start.Position.Column-1) + "null"
 		}
 		return "null"
@@ -5814,7 +5904,7 @@ func (f *Formatter) closingBrace(before string, n *ast.MappingNode, inner *ast.C
 	}
 	var ret string
 	if comma != nil {
-		if _, ok := f.leads[comma]; ok || endsWithLineBreak(before) {
+		if _, ok := f.leadOf(comma); ok || endsWithLineBreak(before) {
 			ret += f.unreadLead(before, comma)
 			ret += strings.TrimSuffix(f.origin(comma), ",")
 		}
@@ -5931,7 +6021,7 @@ func (f *Formatter) keyLineStart(n *ast.MappingNode) string {
 	}
 	text := tk.Origin
 	if !f.existsComment {
-		text = f.tokenToOriginMap[tk]
+		text = f.textOf(tk)
 	}
 	lead := leadingBlanks(text)
 	if prev.Position.Line >= tk.Position.Line {
@@ -8349,7 +8439,7 @@ func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
 	if n.IsFlowStyle {
 		var end string
 		if comma := trailingComma(n.End); comma != nil {
-			if _, ok := f.leads[comma]; ok || endsWithLineBreak(ret) {
+			if _, ok := f.leadOf(comma); ok || endsWithLineBreak(ret) {
 				end += f.unreadLead(ret+end, comma)
 				end += strings.TrimSuffix(f.origin(comma), ",")
 			}
@@ -8464,21 +8554,22 @@ func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
 // as the value of n, the formatter writes "null" right after the dash
 // instead. The blanks and the line breaks of the dash and the comment
 // follow the "null". The formatter does so when the node that it formats
-// holds a comment, and when tokenToOriginMap holds a text for the token of
+// holds a comment, and when textOf returns a text for the token of
 // the null. Otherwise, the null has no text, as in "- \n- a".
 // formatAfterColon writes the null of a mapping value with a comment
 // after its colon in the same way.
 //
-// The map holds a text for the token when the parser links it after the
+// An Origins holds a text for the token when the parser links it after the
 // dash, as for an empty entry that ends a lone document. In front of
 // another entry or key, the parser links the token only to the token after
-// it. The map then holds a text when readParse walks back from a later
-// token, because the walk stops at the null. An alias after the anchor of
-// n starts such a walk, and so does a later node that the decoder formats
-// before the node of n.
+// it. An Origins then holds a text when a read of the parse walks back from
+// a later token, because the walk stops at the null. In a decoder without
+// shared Origins, an alias after the anchor of n starts such a walk, and so
+// does a later node that the decoder formats before the node of n. With
+// shared Origins, readParse does not read the parse from either token.
 func (f *Formatter) formatSequenceEntry(n *ast.SequenceEntryNode) string {
 	if null, ok := n.Value.(*ast.NullNode); ok && isImplicitNull(null) && n.Start != nil &&
-		(f.existsComment || n.LineComment != nil || f.tokenToOriginMap[null.Token] != "") {
+		(f.existsComment || n.LineComment != nil || f.textOf(null.Token) != "") {
 		head := f.formatCommentGroup(n.HeadComment)
 		dash := f.origin(n.Start)
 		trimmed := strings.TrimRight(dash, " \t\r\n")
@@ -8889,9 +8980,9 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 		if node != nil {
 			// The anchor can sit in another parse than n, such as a
 			// document that a resolver from ResolveAlias reads.
-			readParse(f.tokenToOriginMap, f.leads, getFirstToken(node))
+			f.readParse(getFirstToken(node))
 			if scalar != nil {
-				readParse(f.tokenToOriginMap, f.leads, getFirstToken(scalar))
+				f.readParse(getFirstToken(scalar))
 			}
 			f.hold(node)
 			if scalar != nil {

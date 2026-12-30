@@ -55,7 +55,7 @@ type Decoder struct {
 	aliasNodesLeft       int
 	bounded              bool
 	stopped              error
-	origins              format.Origins
+	origins              []*format.Origins
 	resolveAlias         func(*ast.AliasNode) (ast.Node, bool)
 	// aliasText bounds the text that the formatter writes for aliases,
 	// from AliasBudget.
@@ -153,6 +153,9 @@ type Decoder struct {
 	// tagText, from TagText, returns the text that the decoder writes in
 	// place of the text of a tag token in the text of an unmarshaler.
 	tagText func(*token.Token) (string, bool)
+	// sharedOrigins, from SharedOrigins, returns the Origins that the
+	// decoder reads beside its own.
+	sharedOrigins func() []*format.Origins
 }
 
 // inlineSource describes the mapping that decodeStruct builds for an inline
@@ -2433,7 +2436,7 @@ func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
 func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (string, error) {
 	node = d.written(node)
 	if !d.bounded {
-		return format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.textOfTag), nil
+		return format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, d.textOrigins(), d.textOfTag), nil
 	}
 	if err, ok := d.stopped.(*AliasBudgetError); ok {
 		return "", err
@@ -2441,7 +2444,7 @@ func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (strin
 	alias, whole := d.textAlias(ctx)
 	left := d.aliasText.Bytes
 	d.aliasText.Whole = whole
-	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, &d.origins, d.textOfTag)
+	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, d.textOrigins(), d.textOfTag)
 	if whole && !d.aliasText.Spent() {
 		if charged := left - d.aliasText.Bytes; charged < len(text) {
 			d.aliasText.Bytes -= len(text) - charged
@@ -2456,6 +2459,19 @@ func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (strin
 		return "", err
 	}
 	return text, nil
+}
+
+// textOrigins returns the list of Origins that the formatter reads for each
+// text of d. The first element belongs to d, and the others come from
+// SharedOrigins. The first call builds the list.
+func (d *Decoder) textOrigins() []*format.Origins {
+	if d.origins == nil {
+		d.origins = []*format.Origins{{}}
+		if d.sharedOrigins != nil {
+			d.origins = append(d.origins, d.sharedOrigins()...)
+		}
+	}
+	return d.origins
 }
 
 func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {

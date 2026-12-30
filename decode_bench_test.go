@@ -195,13 +195,23 @@ func BenchmarkNode_Decode_ProblemsBesideReferenceMerge(b *testing.B) {
 	}
 }
 
+// addrItem is a mapping with a field that reads its text.
+type addrItem struct {
+	A netip.Addr `yaml:"a"`
+	B string     `yaml:"b"`
+}
+
 // BenchmarkNode_DecodeScoped decodes each item of a list through the node
 // of the item. The items of a merge layout take their value from defaults
 // through a merge key. The items of the anchored layout also define an
 // anchor each. The items of the text layout decode into a type with a field
 // that reads text, which the items leave out. The document has a byte limit
-// there, so each decode checks its tags against the limit. The time for each
-// item does not grow with the number of items.
+// there, so each decode checks its tags against the limit. The items of the
+// addr layout set such a field. The items of the reference_addr layout set
+// it with an alias, each to an anchor of its own in a reference document. The
+// items of the raw layout decode into a type that reads the whole item as
+// text. The raw_flow_key layout does the same for items with a flow sequence
+// as a key. The time for each item does not grow with the number of items.
 func BenchmarkNode_DecodeScoped(b *testing.B) {
 	type item struct {
 		Name  string `yaml:"name"`
@@ -212,6 +222,13 @@ func BenchmarkNode_DecodeScoped(b *testing.B) {
 		Addr  *netip.Addr `yaml:"addr"`
 		Name  string      `yaml:"name"`
 		Value int         `yaml:"value"`
+	}
+
+	refs := func(count int) []niceyaml.SourceOption {
+		return yamltest.NoSizeLimits(niceyaml.WithReferences(niceyaml.NewSourceFromString(
+			yamltest.GenerateLines(count, "k%[1]d: &k%[1]d 10.0.0.1"),
+			yamltest.NoSizeLimits()...,
+		)))
 	}
 
 	// The defaults that the entries of a merge layout and of an anchored
@@ -257,6 +274,14 @@ func BenchmarkNode_DecodeScoped(b *testing.B) {
 		{decodeAs[item](), "anchored_items_4000", defaults, anchored, noLimits, 4000},
 		{decodeAs[textItem](), "text_items_100", "", sourceBenchItem, limits, 100},
 		{decodeAs[textItem](), "text_items_1000", "", sourceBenchItem, limits, 1000},
+		{decodeAs[addrItem](), "addr_items_100", "", "  - {a: 10.0.0.1, b: x%d}", noLimits, 100},
+		{decodeAs[addrItem](), "addr_items_1000", "", "  - {a: 10.0.0.1, b: x%d}", noLimits, 1000},
+		{decodeAs[addrItem](), "reference_addr_items_100", "", "  - {a: *k%d, b: x}", refs(100), 100},
+		{decodeAs[addrItem](), "reference_addr_items_1000", "", "  - {a: *k%d, b: x}", refs(1000), 1000},
+		{decodeAs[rawText](), "raw_items_100", "", "  - a: %d", noLimits, 100},
+		{decodeAs[rawText](), "raw_items_1000", "", "  - a: %d", noLimits, 1000},
+		{decodeAs[rawText](), "raw_flow_key_items_100", "", "  - [a%d]: b", noLimits, 100},
+		{decodeAs[rawText](), "raw_flow_key_items_1000", "", "  - [a%d]: b", noLimits, 1000},
 	}
 
 	for _, sz := range sizes {
@@ -329,6 +354,18 @@ func BenchmarkNode_DecodeReusedAnchorStream(b *testing.B) {
 		input := strings.Repeat(stringtest.LinesLF("---", "a: &x 1", "b: &x 2", "c: *x"), count)
 
 		benchFreshDecode[map[string]int](b, fmt.Sprintf("docs_%d", count), input, count, "doc")
+	}
+}
+
+// BenchmarkNode_DecodeTextStream decodes every document of a stream into a
+// type with a field that reads text. The decoder reads the tokens of the
+// stream once for all of its documents. So the time and the memory per
+// document stay flat as the stream grows.
+func BenchmarkNode_DecodeTextStream(b *testing.B) {
+	for _, count := range []int{100, 1000} {
+		input := yamltest.GenerateLines(count, stringtest.JoinLF("---", "a: 10.0.0.1", "b: x%d"))
+
+		benchFreshDecode[addrItem](b, fmt.Sprintf("docs_%d", count), input, count, "doc")
 	}
 }
 

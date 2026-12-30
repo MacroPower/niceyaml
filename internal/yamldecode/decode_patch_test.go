@@ -23,6 +23,7 @@ import (
 	up "github.com/goccy/go-yaml"
 
 	yaml "go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
@@ -14439,6 +14440,75 @@ func TestTagText(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, got, "a")
 			assert.Equal(t, tc.want, strings.TrimSuffix(got["a"].s, "\n"))
+		})
+	}
+}
+
+func TestSharedOrigins(t *testing.T) {
+	t.Parallel()
+
+	parse := func(t *testing.T, input string) *ast.MappingNode {
+		t.Helper()
+
+		f, err := yamlparse.ParseBytes([]byte(input), yamlparse.ParseComments)
+		require.NoError(t, err)
+		require.Len(t, f.Docs, 1)
+
+		body, ok := f.Docs[0].Body.(*ast.MappingNode)
+		require.True(t, ok)
+
+		return body
+	}
+
+	shared := parse(t, "a: {k}\nb: [1, {c: , d: 2}]\nc:\n  # c\n  d: 1 # e\n")
+	origins := []*format.Origins{format.ReadOrigins(nil), format.ReadOrigins(shared.GetToken())}
+
+	tcs := map[string]struct {
+		node ast.Node
+		want string
+	}{
+		"null that the document leaves out": {
+			node: shared.Values[0].Value,
+			want: "{k:}",
+		},
+		"null inside nested flow collections": {
+			node: shared.Values[1].Value,
+			want: "[1, {c: , d: 2}]",
+		},
+		"comments": {
+			node: shared.Values[2].Value,
+			want: "# c\nd: 1 # e",
+		},
+		"parse outside the list": {
+			node: parse(t, "a: [1, 2]\n").Values[0].Value,
+			want: "[1, 2]",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := 0
+			dec := yaml.NewDecoder(strings.NewReader(""), yaml.SharedOrigins(func() []*format.Origins {
+				calls++
+
+				return origins
+			}))
+
+			var untyped any
+
+			require.NoError(t, dec.DecodeFromNode(tc.node, &untyped))
+			assert.Zero(t, calls, "a decode without a text asked for the list")
+
+			for range 2 {
+				var got bytesValue
+
+				require.NoError(t, dec.DecodeFromNode(tc.node, &got))
+				assert.Equal(t, tc.want, strings.TrimSpace(got.s))
+			}
+
+			assert.Equal(t, 1, calls)
 		})
 	}
 }

@@ -29,6 +29,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/reftable"
 	"go.jacobcolvin.com/niceyaml/internal/reposition"
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
+	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
 	"go.jacobcolvin.com/niceyaml/internal/yamlparse"
 	"go.jacobcolvin.com/niceyaml/internal/yamlscan"
 	"go.jacobcolvin.com/niceyaml/line"
@@ -96,6 +97,12 @@ type Source struct {
 	// The anchors a Source that reads this one through WithReferences
 	// finds in it, as exportedAnchors builds them.
 	exported lazy[*reftable.Table]
+	// What the decoder looks up about each token of the parse to write the
+	// text of a value, as ownOrigins reads it.
+	ownText lazy[*format.Origins]
+	// The ownOrigins of the Source and of each reference Source, as
+	// textOrigins lists them.
+	allText lazy[[]*format.Origins]
 	// The line breaks of the text that the edit package read, as
 	// hook.LineBreaks keeps them.
 	lineBreaks lazy[any]
@@ -1221,12 +1228,11 @@ func (s *Source) referenceName(name string) (string, bool) {
 	return "", false
 }
 
-// referenceDocuments returns the documents of the reference Sources of s,
-// and of their own reference Sources, once each. Seen holds the Sources
-// that an earlier call read, so a Source that two references read counts
-// once.
-func (s *Source) referenceDocuments(seen map[*Source]bool) []*Node {
-	var out []*Node
+// referenceSources returns the reference Sources of s, and their own
+// reference Sources, once each. Seen holds the Sources that an earlier call
+// read, so a Source that two references read counts once.
+func (s *Source) referenceSources(seen map[*Source]bool) []*Source {
+	var out []*Source
 
 	for _, ref := range s.references {
 		if seen[ref] {
@@ -1235,20 +1241,60 @@ func (s *Source) referenceDocuments(seen map[*Source]bool) []*Node {
 
 		seen[ref] = true
 
-		out = append(out, ref.documents()...)
-		out = append(out, ref.referenceDocuments(seen)...)
+		out = append(out, ref)
+		out = append(out, ref.referenceSources(seen)...)
 	}
 
 	return out
 }
 
-// referenceDocumentHolding returns the root of the document of the
-// reference documents of s that holds tk, as [Source.referenceDocuments]
-// lists them, or nil when none of them holds it.
+// ownOrigins returns what the decoder looks up about each token of the
+// parse of s to write the text of a value for a type that reads text. The
+// tokens of every document of s are one linked chain, so one read serves
+// all of them. The first call reads the tokens, so a program that never
+// decodes into such a type does not hold the result.
+//
+// It reads the copies of the tokens that the parser read, because the nodes
+// hold those copies and not the tokens of [Source.Tokens].
+func (s *Source) ownOrigins() *format.Origins {
+	return s.ownText.get(func() *format.Origins {
+		tks := s.parsed.get(s.parse).result.Tokens
+		if len(tks) == 0 {
+			return format.ReadOrigins(nil)
+		}
+
+		return format.ReadOrigins(tks[0])
+	})
+}
+
+// textOrigins returns the [Source.ownOrigins] of s and of each of its
+// [Source.referenceSources], as [yamldecode.SharedOrigins] takes them. Each
+// decode of a document of s reads the same list. So the time of a decode
+// through a [Node] depends on the size of the Node and not on that of s or
+// its reference documents. The exception is a text that starts at an empty
+// key, as in "- : a", or that writes out an alias to a value that starts at
+// one. The parser inserts a null for that key, and no list holds the null.
+// So the decode reads the tokens from the null to the end of its stream.
+func (s *Source) textOrigins() []*format.Origins {
+	return s.allText.get(func() []*format.Origins {
+		origins := []*format.Origins{s.ownOrigins()}
+		for _, ref := range s.referenceSources(map[*Source]bool{}) {
+			origins = append(origins, ref.ownOrigins())
+		}
+
+		return origins
+	})
+}
+
+// referenceDocumentHolding returns the root of the document that holds tk
+// among the documents of the [Source.referenceSources] of s, or nil when
+// none of them holds it.
 func (s *Source) referenceDocumentHolding(tk *token.Token) *Node {
-	for _, doc := range s.referenceDocuments(map[*Source]bool{}) {
-		if doc.doc.err == nil && doc.doc.holds(tk) {
-			return doc
+	for _, ref := range s.referenceSources(map[*Source]bool{}) {
+		for _, doc := range ref.documents() {
+			if doc.doc.err == nil && doc.doc.holds(tk) {
+				return doc
+			}
 		}
 	}
 
