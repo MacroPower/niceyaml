@@ -10,15 +10,18 @@ import (
 )
 
 // After returns each token that the go-yaml printer writes a blank line
-// after when it prints node. The printer checks the first token of each
-// key of a mapping. It also checks the token of each comment that it
-// writes on a line of its own. Such a comment sits above a block mapping,
-// or above or after an entry of a mapping or a block sequence. It writes a
-// blank line before a checked token by the rule of [blankBefore]. The map
-// holds the token that the rule measures from, which the printer writes
-// before that blank line. Only the nodes that the printer writes hold
-// checked tokens. So After finds the blank lines of node alone, even where
-// the source holds a key after node.
+// after when it prints node.
+//
+// The printer checks the first token of each key of a mapping. It also
+// checks the token of each comment that it writes on a line of its own.
+// Such a comment sits above a block mapping or a block sequence, or above
+// or after an entry of a mapping or a block sequence. The rule of
+// [blankBefore] decides whether the printer writes a blank line before a
+// checked token. The map holds the token that the rule measures from, which
+// the printer writes before that blank line.
+//
+// After checks only the tokens that node holds. So it leaves out the blank
+// line before a key that follows node in the source.
 func After(node ast.Node) map[*token.Token]bool {
 	blank := map[*token.Token]bool{}
 
@@ -32,14 +35,16 @@ func After(node ast.Node) map[*token.Token]bool {
 }
 
 // Drop rewrites node so that the go-yaml printer does not write the blank
-// line that [After] finds after each token of tks. For each token that the
-// printer checks against such a token, Drop puts a stub token between the
-// two on the Prev chain. The stub sits on the line right above the checked
-// token, so the printer does not find a line between the two. The stub
-// links back to the token of tks, and its text is empty. The Next chain
-// does not reach the stub, so the printer does not write it. The excerpt
-// of a go-yaml error follows Prev, and it still reaches the lines above
-// the stub.
+// line that [After] finds after each token of tks.
+//
+// For each such blank line, Drop puts a stub token on the Prev chain,
+// between the token of tks and the checked token after the blank line. The
+// stub sits on the line directly above the checked token, so the printer
+// measures from the stub and does not find a gap. The stub does not belong
+// to a node, and the Next chain does not reach it, so the printer does not
+// write it. Its text is empty, and it links back to the token of tks. The
+// excerpt of a go-yaml error follows Prev, so it still reaches the lines
+// above the stub.
 func Drop(node ast.Node, tks map[*token.Token]bool) {
 	for _, c := range checks(node) {
 		if !c.blank || !tks[c.from] || c.link.Prev != c.from {
@@ -59,8 +64,8 @@ func Drop(node ast.Node, tks map[*token.Token]bool) {
 	}
 }
 
-// check is a token that the go-yaml printer checks for a blank line before
-// it.
+// check is one check of the go-yaml printer for a blank line before a
+// token.
 type check struct {
 	// Tk is the checked token.
 	tk *token.Token
@@ -72,8 +77,9 @@ type check struct {
 	blank bool
 }
 
-// checks returns each token of node that the printer checks, as [After]
-// lists them.
+// checks returns a [check] for each token of node that the printer checks,
+// as [After] describes them. It leaves out the first token of the source,
+// because the printer does not measure a gap before it.
 func checks(node ast.Node) []check {
 	var v checker
 
@@ -84,7 +90,7 @@ func checks(node ast.Node) []check {
 	return v
 }
 
-// checker is an [ast.Visitor] that finds the checks of [checks].
+// checker is an [ast.Visitor] that collects the result of [checks].
 type checker []check
 
 // Visit implements [ast.Visitor].
@@ -146,14 +152,24 @@ func (v *checker) check(tk *token.Token) {
 
 // blankBefore reports whether the go-yaml printer writes a blank line
 // before tk, the first token of a key or the token of a comment. It copies
-// the rule of the printer. It returns the token that the rule measures
-// from, and the token whose Prev links to it. The rule measures from the
-// token before tk, or from the token before the "-" before tk. The printer
-// writes the blank line when tk sits two or more lines after that token.
-// When tk follows a "-", the printer first subtracts the line breaks
-// inside the text of tk. It also subtracts the line breaks inside the text
-// of a string that it measures from. After a null, it writes the blank
-// line only when the text of the null holds a line break.
+// the rule of the printer. It also returns the token that the rule measures
+// from, and the token whose Prev links to it. Both are nil when no token
+// comes before tk.
+//
+// The rule measures from the token before tk. When that token is a "-" that
+// follows another token, the rule measures from the other token instead.
+// The printer counts the lines between the token that it measures from and
+// tk. It writes the blank line when the count is more than zero after it
+// subtracts these line breaks:
+//
+//   - When tk follows a "-", the line breaks before and inside the text of
+//     tk.
+//   - When the rule measures from a string, the line breaks inside the text
+//     of that string.
+//
+// After a null, the printer does not subtract line breaks. It then writes
+// the blank line only when the count is more than zero and the text of the
+// null holds a line break.
 func blankBefore(tk *token.Token) (*token.Token, *token.Token, bool) {
 	if tk == nil || tk.Prev == nil {
 		return nil, nil, false

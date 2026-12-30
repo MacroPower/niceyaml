@@ -17,7 +17,7 @@ func TestAfter(t *testing.T) {
 	tcs := map[string]struct {
 		input string
 		// The value of each token that the printer writes a blank line
-		// after, in order.
+		// after, in sorted order.
 		want []string
 	}{
 		"key right after a key": {
