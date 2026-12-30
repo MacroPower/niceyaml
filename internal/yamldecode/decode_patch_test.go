@@ -689,26 +689,68 @@ func TestUnmarshalBinaryTagOverResolvedScalar(t *testing.T) {
 func TestUnmarshalerBytesBinaryTagOverResolvedScalar(t *testing.T) {
 	t.Parallel()
 
-	// The text that an unmarshaler gets for v reads as the document reads v.
+	// The copy and go-yaml read the text that an unmarshaler gets for v as
+	// the document reads v. Go-yaml refuses a plain number, bool, or null
+	// under "!!binary", so the text writes such a scalar in double quotes.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"integer": {
 			src:  "v: !!binary 1234\n",
-			want: "!!binary 1234",
+			want: "!!binary \"1234\"",
 		},
 		"uppercase null": {
 			src:  "v: !!binary NULL\n",
-			want: "!!binary NULL",
+			want: "!!binary \"NULL\"",
 		},
 		"uppercase null in a flow mapping": {
 			src:  "v: {k: !!binary NULL}\n",
-			want: "{k: !!binary NULL}",
+			want: "{k: !!binary \"NULL\"}",
+		},
+		"null in a block mapping": {
+			src:  "v:\n  k: !!binary null\n  b: 1\n",
+			want: "k: !!binary \"null\"\nb: 1",
+		},
+		"bool": {
+			src:  "v: !!binary true\n",
+			want: "!!binary \"true\"",
+		},
+		"integer after an anchor": {
+			src:  "v: !!binary &x 1234\n",
+			want: "&x !!binary \"1234\"",
+		},
+		"integer key": {
+			src:  "v:\n  !!binary 1234: 1\n",
+			want: "!!binary \"1234\": 1",
+		},
+		"integer key before a tab": {
+			src:  "v:\n  !!binary 1234\t: 1\n",
+			want: "!!binary \"1234\" : 1",
+		},
+		"null explicit key": {
+			src:  "v:\n  ? !!binary null\n  : 1\n",
+			want: "? !!binary \"null\"\n: 1",
+		},
+		"integer under a verbatim tag": {
+			src:  "v: !<tag:yaml.org,2002:binary> 1234\n",
+			want: "!!binary \"1234\"",
+		},
+		"alias of a binary null": {
+			src:  "x: &x !!binary null\nv: [*x]\n",
+			want: "[!!binary \"null\"]",
+		},
+		"scalar that go-yaml takes as a string": {
+			src:  "v: !!binary aGk=\n",
+			want: "!!binary aGk=",
+		},
+		"tag without a scalar": {
+			src:  "v: !!binary\n",
+			want: "!!binary \"\"",
 		},
 		"alias of an integer": {
 			src:  "x: &x 0x10\nv: !!binary *x\n",
-			want: "!!binary  0x10\n",
+			want: "!!binary \"0x10\"\n",
 		},
 		"alias of a converted integer": {
 			src:  "x: &x !!int 0x1234\nv: !!binary *x\n",
@@ -736,13 +778,17 @@ func TestUnmarshalerBytesBinaryTagOverResolvedScalar(t *testing.T) {
 			assert.Equal(t, tc.want, text)
 
 			var (
-				doc map[string]any
-				got any
+				doc   map[string]any
+				got   any
+				stock any
 			)
 
 			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &doc))
 			require.NoError(t, yaml.Unmarshal([]byte(text), &got))
 			assert.Equal(t, doc["v"], got)
+
+			require.NoError(t, up.Unmarshal([]byte(text), &stock))
+			assert.Equal(t, doc["v"], stock)
 		})
 	}
 }
@@ -20135,8 +20181,9 @@ func TestUnmarshalerBytesTabAfterClosingQuote(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes a space for each tab of the
-	// blanks right after the closing quote of a quoted scalar. Go-yaml
-	// refuses a tab between a quoted key and its colon.
+	// blanks right after the closing quote of a quoted scalar, also when the
+	// document writes the scalar without quotes. Go-yaml refuses a tab
+	// between a quoted key and its colon.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -20156,6 +20203,10 @@ func TestUnmarshalerBytesTabAfterClosingQuote(t *testing.T) {
 		"double-quoted entry before a comma": {
 			src:  "v: [\"ab\"\t, 1]\n",
 			want: "[\"ab\" , 1]",
+		},
+		"plain key that the text quotes": {
+			src:  "v:\n  !!str 0x10\t: 1\n",
+			want: "!!str \"0x10\" : 1",
 		},
 	}
 

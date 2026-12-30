@@ -1700,10 +1700,10 @@ func (f *Formatter) origin(tk *token.Token) string {
 		}
 	}
 	if tk == f.quoted {
-		// niceyaml: the scalar follows a string tag, as quotedScalar
+		// niceyaml: the scalar follows a tag, as quotedScalar
 		// describes, or it ends in a colon, as colonScalar describes.
 		if i := strings.LastIndex(text, tk.Value); i >= 0 {
-			text = text[:i] + strconv.Quote(tk.Value) + text[i+len(tk.Value):]
+			text = text[:i] + strconv.Quote(tk.Value) + strings.ReplaceAll(text[i+len(tk.Value):], "\t", " ")
 		}
 	}
 	if f.aliases > 0 && endsParse(tk) {
@@ -6565,8 +6565,15 @@ func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
 // So the text writes such a scalar double-quoted when the two differ, as
 // in "!!str \"0x10\"", which go-yaml reads as "0x10". A scalar whose text
 // is the string of its value, such as "1" or "true", keeps its text.
+//
+// The decoder also reads the text of a plain scalar under a tag that
+// binaryTag reports. Go-yaml refuses each number, bool, and null there, such
+// as "!!binary 1234". So the text writes all of them double-quoted, as in
+// "!!binary \"1234\"" and "!!binary \"null\"". An implicit null has no text
+// to quote.
 func quotedScalar(n *ast.TagNode) *token.Token {
-	if !stringTag(n) {
+	binary := binaryTag(n)
+	if !binary && !stringTag(n) {
 		return nil
 	}
 	value := n.Value
@@ -6575,6 +6582,10 @@ func quotedScalar(n *ast.TagNode) *token.Token {
 	}
 	switch value.(type) {
 	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode:
+	case *ast.NullNode:
+		if !binary || isImplicitNull(value) {
+			return nil
+		}
 	default:
 		return nil
 	}
@@ -6583,7 +6594,7 @@ func quotedScalar(n *ast.TagNode) *token.Token {
 	if !ok || tk == nil || tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
 		return nil
 	}
-	if fmt.Sprint(scalar.GetValue()) == tk.Value {
+	if !binary && fmt.Sprint(scalar.GetValue()) == tk.Value {
 		return nil
 	}
 	return tk
@@ -7091,9 +7102,10 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // "a: &x !!map\nc: !!null *x" gives "c: !!null null", and
 // "a: &x !t\nc: !!binary *x" gives "c: !!binary \"\"". Under the tag of
 // binary data, the same holds for an alias of any scalar under the core tag
-// of nulls. It holds too for a written null, a number, or a bool under an
-// anchor tag that textTag reports. So "a: &x !!null aGk=\nc: !!binary *x"
-// gives "c: !!binary \"\"", and "a: &x !t null\nc: !!binary *x" gives
+// of nulls. It holds too for a number or a bool without a tag, and for a
+// written null, a number, or a bool under an anchor tag that textTag
+// reports. So "a: &x !!null aGk=\nc: !!binary *x" gives
+// "c: !!binary \"\"", and "a: &x !t null\nc: !!binary *x" gives
 // "c: !!binary \"null\"", as binaryText describes.
 //
 // The decoder reads an alias inside the content of its own anchor as a
@@ -7549,20 +7561,19 @@ func convertedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 // bytes that "null" spells in base64, and go-yaml refuses that text and
 // "!!binary" alone.
 //
-// Under a tag that textTag reports, a written null, a number, or a bool
-// reads as the string of its text, as in "&x !t null" and "&x !!str 1234".
-// Go-yaml refuses the same text without quotes under the core tag of binary
-// data. So binaryText writes it double-quoted, as in
-// "c: !!binary \"null\"". The text is empty for any other scalar, which the
-// alias writes as it is. That holds for a number or a bool without a tag
-// too, because the decoder reads "c: !!binary *x" by the text of x.
+// A number or a bool reads as the string of its text, without a tag and
+// under a tag that textTag reports, as in "&x 1234" and "&x !!str 1234". A
+// written null reads so only under such a tag, as in "&x !t null". Go-yaml
+// refuses the same text without quotes under the core tag of binary data. So
+// binaryText writes it double-quoted, as in "c: !!binary \"null\"". The text
+// is empty for any other scalar, which the alias writes as it is.
 func binaryText(value ast.Node, tag *ast.TagNode) string {
 	text := tag != nil && textTag(tag)
 	null, ok := value.(*ast.NullNode)
 	if ok && (!text || isImplicitNull(null)) {
 		return `""`
 	}
-	if _, scalar := value.(ast.ScalarNode); !scalar || !text {
+	if _, scalar := value.(ast.ScalarNode); !scalar {
 		return ""
 	}
 	if _, literal := value.(*ast.LiteralNode); literal {
