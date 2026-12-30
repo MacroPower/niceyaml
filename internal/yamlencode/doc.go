@@ -212,7 +212,10 @@
 // that the text does not hold. Go-yaml's encoder also writes such an entry
 // when the name of the field needs quotes, as "@type" does. The diffs also
 // make the encoder encode the key of a map entry before the value, in the
-// order of the text.
+// order of the text. They also make it put the key of each entry of an inline
+// field at the column of the mapping, because each entry of a flow mapping in
+// the YAML of a marshaler starts at a column of its own. Go-yaml's encoder
+// keeps the column and writes invalid YAML or another value.
 //
 // An entry that the encoder leaves out can hold an anchor of a marshaler's
 // YAML. An alias of that anchor in another entry of the YAML then reads another

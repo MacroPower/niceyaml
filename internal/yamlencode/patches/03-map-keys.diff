@@ -1939,7 +1939,7 @@
  			}
  			mapNode, ok := encoded.(ast.MapNode)
  			if !ok {
-@@ -955,14 +2585,43 @@
+@@ -955,14 +2585,45 @@
  			for mapIter.Next() {
  				mapKey := mapIter.Key()
  				mapValue := mapIter.Value()
@@ -1956,6 +1956,8 @@
 +				}
  				mapKey.AddColumn(-e.indentNum)
  				mapValue.AddColumn(-e.indentNum)
++				// each entry of a flow mapping starts at a column of its own.
++				mapKey.GetToken().Position.Column = column
 +				if !fieldReplaced.checked {
 +					if first, exists := fieldReplaced.earlier(mapKey); !exists {
 +						fieldReplaced.record(mapKey, reflect.Value{}, mapValue)

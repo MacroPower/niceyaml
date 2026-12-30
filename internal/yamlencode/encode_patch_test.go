@@ -5524,6 +5524,65 @@ func TestEncoderMarshalerColumn(t *testing.T) {
 	}
 }
 
+// inlineText holds an inline marshaler after another field.
+type inlineText struct {
+	A    int      `yaml:"a"`
+	Rest yamlText `yaml:",inline"`
+}
+
+// TestEncoderInlineFlowText checks that each entry in the flow mapping of an
+// inline marshaler encodes at the column of the mapping of the struct.
+func TestEncoderInlineFlowText(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		text  yamlText
+		root  string
+		below string
+	}{
+		"two entries": {
+			text:  "{b: 1, c: 2}",
+			root:  "a: 1\nb: 1\nc: 2\n",
+			below: "k:\n  a: 1\n  b: 1\n  c: 2\n",
+		},
+		"indented brace": {
+			text:  "  {b: 1, c: 2}",
+			root:  "a: 1\nb: 1\nc: 2\n",
+			below: "k:\n  a: 1\n  b: 1\n  c: 2\n",
+		},
+		"a line of a value left of its key": {
+			text:  "{b: 1, c: {\n  d: 1}}",
+			root:  "a: 1\nb: 1\nc: {d: 1}\n",
+			below: "k:\n  a: 1\n  b: 1\n  c: {d: 1}\n",
+		},
+		"tagged and anchored keys": {
+			text:  "{!!str b: 1, &x c: 2}",
+			root:  "a: 1\n!!str b: 1\n&x c: 2\n",
+			below: "k:\n  a: 1\n  !!str b: 1\n  &x c: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			value := inlineText{A: 1, Rest: tc.text}
+
+			got, err := yaml.Marshal(value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.root, string(got))
+
+			got, err = yaml.Marshal(map[string]any{"k": value})
+			require.NoError(t, err)
+			assert.Equal(t, tc.below, string(got))
+
+			gotUp, err := up.Marshal(value)
+			require.NoError(t, err)
+			assert.NotEqual(t, tc.root, string(gotUp))
+		})
+	}
+}
+
 // TestEncoderInlineFieldAnchorCallback checks that the callback of
 // MarshalAnchor gets the value of an inline field with a named anchor, and
 // that an alias of the field takes the name that the callback sets.

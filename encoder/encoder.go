@@ -289,7 +289,8 @@ func WithIndentSequence(indent bool) Option {
 // empty collection and a struct field with the flow option in its yaml tag
 // in flow style. A collection in the YAML that a marshaler returns keeps
 // the style it has in that text, except in a flow collection. A flow
-// collection holds only flow collections. Under [JSONMarshalers], the
+// collection holds only flow collections. The entries of an inline field
+// take the style of the mapping of the struct. Under [JSONMarshalers], the
 // value of the JSON of a MarshalJSON method follows WithFlow and the flow
 // option of a struct field, as a Go value does.
 func WithFlow(flow bool) Option {

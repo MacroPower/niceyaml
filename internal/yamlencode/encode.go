@@ -2596,6 +2596,8 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				}
 				mapKey.AddColumn(-e.indentNum)
 				mapValue.AddColumn(-e.indentNum)
+				// each entry of a flow mapping starts at a column of its own.
+				mapKey.GetToken().Position.Column = column
 				if !fieldReplaced.checked {
 					if first, exists := fieldReplaced.earlier(mapKey); !exists {
 						fieldReplaced.record(mapKey, reflect.Value{}, mapValue)

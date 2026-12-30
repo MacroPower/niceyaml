@@ -4630,6 +4630,13 @@ type inlineNodeAfter struct {
 	Rest ast.Node `yaml:",inline"`
 }
 
+// inlineNodeOnly holds an inline [ast.Node] as its only field, under a key.
+type inlineNodeOnly struct {
+	V struct {
+		Rest ast.Node `yaml:",inline"`
+	} `yaml:"v"`
+}
+
 // inlineNodeItems holds a sequence of [inlineNodeAfter] values.
 type inlineNodeItems struct {
 	S []inlineNodeAfter `yaml:"s"`
@@ -4740,6 +4747,32 @@ func TestMarshal_columnsAST(t *testing.T) {
 			round: roundTripAs[inlineNodeBefore],
 			input: "v:\n  b: 2\n  z: 3\n",
 		},
+		"inline flow node after a field": {
+			round: roundTripAs[inlineNodeField],
+			input: "v: {a: 1, b: 2}\n",
+			want:  "v:\n  a: 1\n  b: 2\n",
+		},
+		"inline flow node at the root": {
+			round: roundTripAs[inlineNodeAfter],
+			input: "{a: 1, b: 2}\n",
+			want:  "a: 1\nb: 2\n",
+		},
+		"inline flow node before a field": {
+			round: roundTripAs[inlineNodeBefore],
+			input: "v: {b: 2, z: 3}\n",
+			want:  "v:\n  b: 2\n  z: 3\n",
+		},
+		"inline flow node as the only field": {
+			round: roundTripAs[inlineNodeOnly],
+			input: "v: {a: 1, b: 2}\n",
+			want:  "v:\n  a: 1\n  b: 2\n",
+		},
+		"inline flow node in a sequence with Pretty": {
+			round: roundTripAs[inlineNodeItems],
+			input: "s:\n  - {b: 2, a: 1}\n",
+			want:  "s:\n  - a: 1\n    b: 2\n",
+			opts:  pretty,
+		},
 		"tagged sequence at the root": {
 			round: roundTripAs[ast.Node],
 			input: "!t\n- 1\n- 2\n",
@@ -4762,6 +4795,39 @@ func TestMarshal_columnsAST(t *testing.T) {
 				text = tc.round(t, text, tc.opts...)
 				assert.Equal(t, want, text)
 			}
+		})
+	}
+}
+
+// TestMarshal_inlineFlowText checks that an explicit key in the flow mapping
+// of an inline marshaler encodes at the column of the other fields.
+func TestMarshal_inlineFlowText(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		text rawYAML
+		want string
+	}{
+		"sequence key": {
+			text: "{? [x, y] : 1, c: 1}",
+			want: "a: 1\n? [x, y]\n: 1\nc: 1\n",
+		},
+		"mapping key with a line left of it": {
+			text: "{b: 1, ? {\n  x: 1} : 2}",
+			want: "a: 1\nb: 1\n? {x: 1}\n: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), struct {
+				A    int     `yaml:"a"`
+				Rest rawYAML `yaml:",inline"`
+			}{A: 1, Rest: tc.text})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
 		})
 	}
 }
