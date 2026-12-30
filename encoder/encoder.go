@@ -1024,6 +1024,7 @@ func newDocEncoder(c config) *docEncoder {
 // the same key, the mapping keeps the first entry of the key. Encode fails
 // when these rules still put two "<<" keys into the mapping, such as for two
 // `yaml:",inline,alias"` fields that merge aliases of two different values.
+// The key of a field tagged `yaml:"<<"` counts as one of them.
 //
 // A `yaml:",inline"` field and a `yaml:",inline,alias"` field can hold one
 // anchored pointer, whose struct has a `yaml:",inline,alias"` field with an

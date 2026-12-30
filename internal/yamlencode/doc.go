@@ -187,8 +187,9 @@
 // because a key of the mapping overrides a merged one. The entries of a
 // pointer in full stand in for a merge, so they do not make the encode fail
 // either. The mapping keeps the entry of the other field, or the first of two
-// entries of pointers in full. The encode still fails when a string key "<<"
-// would replace the merge key of a pointer in full.
+// entries of pointers in full. The encode still fails when an inline field
+// takes the merge key of a mapping that also holds the string key "<<",
+// because a decode reads the two as one key.
 //
 // The encoder compares the keys of a mapping as the duplicate-key check of
 // internal/yamlparse does, so a quoted key, a tagged key, and an anchored key

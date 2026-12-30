@@ -169,7 +169,7 @@ type writtenEntry struct {
 // writtenEntries holds the entries that the inline fields of a struct wrote
 // into its mapping. A decode refuses a second entry of one key. The map does
 // not hold the entries of a pointer in full, because dropCopiedEntries removes
-// each repeated one or returns an error for it.
+// each repeated one.
 type writtenEntries map[entryKey]writtenEntry
 
 // earlier returns the entry of key that another inline field wrote into the
@@ -212,8 +212,8 @@ func (r *replacedKeys) isInCopy() bool {
 	return false
 }
 
-// errTwoEntries returns the error for two inline fields that write different
-// entries for key into one mapping.
+// errTwoEntries returns the error for two different entries for key in one
+// mapping, when an inline field writes at least one of them.
 func errTwoEntries(key ast.MapKeyNode) error {
 	return fmt.Errorf("inline fields put two different entries for the key %q into one mapping", newEntryKey(key).text)
 }
@@ -2330,11 +2330,10 @@ func (e *Encoder) copyNeedsAlias(v reflect.Value, isInline bool, open *openValue
 // dropCopiedEntries removes from node each entry of copied whose key another
 // entry repeats. The entries of copied stand in for a merge of an alias, and
 // a key of the mapping overrides a merged one. When only entries of copied
-// share a key, it keeps the first of them. It returns an error in place of the
-// removal of a merge key that a string key "<<" repeats.
-func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) error {
+// share a key, it keeps the first of them.
+func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) {
 	if len(copied) == 0 {
-		return nil
+		return
 	}
 	// The keys that a later entry of copied must not repeat.
 	own := make(map[entryKey]struct{})
@@ -2349,9 +2348,6 @@ func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) error {
 		if isCopied {
 			key := newEntryKey(entry.Key)
 			if _, exists := own[key]; exists {
-				if entry.Key.IsMergeKey() {
-					return errTwoEntries(entry.Key)
-				}
 				if anchor != nil {
 					anchor.replaced = true
 				}
@@ -2362,6 +2358,21 @@ func dropCopiedEntries(node *ast.MappingNode, copied copiedKeys) error {
 		values = append(values, entry)
 	}
 	node.Values = values
+}
+
+// checkMergeKey returns an error when node, the mapping of merge, holds the
+// string key "<<". A decode reads that key and the merge key as one, so one
+// mapping cannot hold both. The check reads the key of merge and not a merge
+// key in node, because the string key can replace the merge key in node.
+func checkMergeKey(node *ast.MappingNode, merge *mergeKey) error {
+	if merge.key == nil {
+		return nil
+	}
+	for _, entry := range node.Values {
+		if !entry.Key.IsMergeKey() && newEntryKey(entry.Key) == newEntryKey(merge.key) {
+			return errTwoEntries(merge.key)
+		}
+	}
 	return nil
 }
 
@@ -2506,10 +2517,6 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 				if err := merge.set(key, ref); err != nil {
 					return nil, err
 				}
-				if _, exists := fieldReplaced.earlier(key); exists {
-					// a string key takes the name of the merge key.
-					return nil, errTwoEntries(key)
-				}
 				fieldReplaced.record(key, reflect.Value{}, encoded)
 			}
 		case sf.AnchorName != "" && !sf.IsInline:
@@ -2598,11 +2605,13 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		}
 		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
 	}
-	if err := dropCopiedEntries(node, copied); err != nil {
-		return nil, err
-	}
+	dropCopiedEntries(node, copied)
 	if replaced != nil {
+		// a field of the outer struct can still replace an entry of node, so
+		// the encode of that struct checks the merge key.
 		replaced.copied = copied
+	} else if err := checkMergeKey(node, merge); err != nil {
+		return nil, err
 	}
 	if ref, exists := e.anchorNameToRef[autoInlineAnchorName]; exists && ref == (anchorRef{}) && autoAnchor == nil {
 		// the mapping has no unnamed anchor, and no value in it took the

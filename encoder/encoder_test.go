@@ -3922,6 +3922,176 @@ func TestMarshal_inlineMergeKey(t *testing.T) {
 	require.ErrorContains(t, err, "inline fields put two merge keys into one mapping")
 }
 
+// mergeKeyFields is the struct of the pointers in TestMarshal_inlineMergeKeyName.
+type mergeKeyFields struct {
+	W int `yaml:"w"`
+}
+
+// mergeKeyDoc holds an anchored pointer ahead of a struct that can merge its
+// alias.
+type mergeKeyDoc[C any] struct {
+	A *mergeKeyFields `yaml:"a,anchor=x"`
+	C C               `yaml:"c"`
+}
+
+// TestMarshal_inlineMergeKeyName checks that the encode fails when one mapping
+// holds the string key "<<" and the merge key of an inline field, because a
+// decode reads the two as one key.
+func TestMarshal_inlineMergeKeyName(t *testing.T) {
+	t.Parallel()
+
+	type fields = mergeKeyFields
+
+	type nameFirst struct {
+		X fields  `yaml:"<<"`
+		U *fields `yaml:",inline"`
+	}
+
+	type nameLast struct {
+		U *fields `yaml:",inline"`
+		X fields  `yaml:"<<"`
+	}
+
+	type aliasName struct {
+		X *fields `yaml:"<<,alias"`
+		U *fields `yaml:",inline"`
+	}
+
+	type inlineAlias struct {
+		X fields  `yaml:"<<"`
+		U *fields `yaml:",inline,alias"`
+	}
+
+	type inner struct {
+		I *fields `yaml:",inline"`
+	}
+
+	type inlineStruct struct {
+		X fields `yaml:"<<"`
+		U inner  `yaml:",inline"`
+	}
+
+	type omittedName struct {
+		X fields  `yaml:"<<,omitempty"`
+		U *fields `yaml:",inline"`
+	}
+
+	type inlineEntries struct {
+		M yaml.MapSlice `yaml:",inline"`
+	}
+
+	type named struct {
+		X fields `yaml:"<<"`
+		Z int    `yaml:"z"`
+	}
+
+	type sharedPair struct {
+		U *named `yaml:",inline"`
+		V *named `yaml:",inline"`
+	}
+
+	type sharedDoc struct {
+		A *named     `yaml:"a,anchor=x"`
+		C sharedPair `yaml:"c"`
+	}
+
+	const twoEntries = `inline fields put two different entries for the key "<<" into one mapping`
+
+	p := &fields{W: 1}
+	n := &named{X: fields{W: 2}, Z: 3}
+
+	tcs := map[string]struct {
+		input any
+		want  string
+		err   string
+		// Reports whether want holds a key twice, so that a decode refuses it.
+		repeats bool
+	}{
+		"field before an inline pointer": {
+			input: mergeKeyDoc[nameFirst]{A: p, C: nameFirst{X: fields{W: 2}, U: p}},
+			err:   twoEntries,
+		},
+		"field after an inline pointer": {
+			input: mergeKeyDoc[nameLast]{A: p, C: nameLast{U: p, X: fields{W: 2}}},
+			err:   twoEntries,
+		},
+		"alias field beside an inline pointer": {
+			input: mergeKeyDoc[aliasName]{A: p, C: aliasName{X: p, U: p}},
+			err:   twoEntries,
+		},
+		"field beside an inline alias field": {
+			input: mergeKeyDoc[inlineAlias]{A: p, C: inlineAlias{X: fields{W: 2}, U: p}},
+			err:   twoEntries,
+		},
+		"field beside an inline struct with an inline pointer": {
+			input: mergeKeyDoc[inlineStruct]{A: p, C: inlineStruct{X: fields{W: 2}, U: inner{I: p}}},
+			err:   twoEntries,
+		},
+		"omitted field beside an inline pointer": {
+			input: mergeKeyDoc[omittedName]{A: p, C: omittedName{U: p}},
+			want: stringtest.LinesLF(
+				"a: &x",
+				"  w: 1",
+				"c:",
+				"  <<: *x",
+			),
+		},
+		"field beside an inline pointer without an anchor": {
+			input: mergeKeyDoc[nameFirst]{A: p, C: nameFirst{X: fields{W: 2}, U: &fields{W: 2}}},
+			want: stringtest.LinesLF(
+				"a: &x",
+				"  w: 1",
+				"c:",
+				`  "<<":`,
+				"    w: 2",
+				"  w: 2",
+			),
+		},
+		"field inside a pointer in full beside a merge": {
+			input: sharedDoc{A: n, C: sharedPair{U: n, V: n}},
+			want: stringtest.LinesLF(
+				"a: &x",
+				`  "<<":`,
+				"    w: 2",
+				"  z: 3",
+				"c:",
+				"  <<: *x",
+				"  z: 3",
+			),
+		},
+		"two string keys in one inline field": {
+			input:   inlineEntries{M: yaml.MapSlice{{Key: "<<", Value: 1}, {Key: "<<", Value: 2}}},
+			want:    "\"<<\": 1\n\"<<\": 2\n",
+			repeats: true,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.input)
+			if tc.err != "" {
+				require.ErrorIs(t, err, encoder.ErrEncode)
+				require.ErrorContains(t, err, tc.err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			if tc.repeats {
+				return
+			}
+
+			decoded := reflect.New(reflect.TypeOf(tc.input))
+			require.NoError(t, yamltest.FirstDocument(t, string(got)).DecodeInto(t.Context(), decoded.Interface()))
+			assert.Equal(t, tc.input, decoded.Elem().Interface())
+		})
+	}
+}
+
 // TestMarshal_inlineNilAliasField checks that a decode does not set a nil
 // field with the inline and alias options in the struct of an inline pointer
 // that an anchor holds.
