@@ -1545,14 +1545,8 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 
 	// A key of a marshaler's YAML that holds only a tag above its colon
 	// sits at the column of the tag, where the printer writes it. The
-	// valueIndenter reads the columns of the keys that the visitor sets.
+	// quoter reads the columns that the visitor sets.
 	ast.Walk(tagKeyAligner{}, node)
-
-	// The go-yaml encoder leaves a mapping of a marshaler's YAML at the
-	// column of its key when the mapping sits under an anchor, or under a
-	// tag in a struct field. The quoter reads the columns that the visitor
-	// sets.
-	ast.Walk(valueIndenter{}, node)
 
 	// The go-yaml encoder leaves some strings unquoted in a form that
 	// reads back as a different value, so Encode quotes them before it
@@ -1826,67 +1820,6 @@ func propsValue(n ast.Node) ast.Node {
 			return n
 		}
 	}
-}
-
-// valueIndenter is an [ast.Visitor] that moves a block mapping right of its
-// key. It checks the value of each key in a block mapping. Go-yaml's encoder
-// starts the outermost mapping of a marshaler's YAML at the column of its
-// key, and then indents it one level. It does not indent a mapping under an
-// anchor, or a mapping under a tag in a struct field, so such a mapping sits
-// at the column of its key. The printer then writes the mapping as entries
-// of the mapping of the key, or as text that does not parse.
-//
-// The visitor moves the mapping to one indent right of its key, where
-// go-yaml places a mapping of its own. It looks through the tags and
-// anchors on the mapping. It leaves a flow collection and everything in it
-// as it is.
-type valueIndenter struct {
-	// Reports whether the visited node sits in a flow collection.
-	flow bool
-}
-
-// Visit implements [ast.Visitor].
-func (v valueIndenter) Visit(node ast.Node) ast.Visitor {
-	switch n := node.(type) {
-	case *ast.MappingNode:
-		return valueIndenter{flow: v.flow || n.IsFlowStyle}
-	case *ast.SequenceNode:
-		return valueIndenter{flow: v.flow || n.IsFlowStyle}
-	case *ast.MappingValueNode:
-		if !v.flow && !n.IsFlowStyle {
-			indentValue(n)
-		}
-	}
-
-	return v
-}
-
-// indentValue moves the value of mv right of its key, as [valueIndenter]
-// describes. Each key that go-yaml's encoder makes holds the indent of the
-// encode.
-func indentValue(mv *ast.MappingValueNode) {
-	key := mv.Key.GetToken()
-	if key == nil || key.Position == nil {
-		return
-	}
-
-	mapping, ok := propsValue(mv.Value).(*ast.MappingNode)
-	if !ok || mapping.IsFlowStyle || len(mapping.Values) == 0 {
-		return
-	}
-
-	col := mapping.Values[0].Key.GetToken().Position.Column
-	if col > key.Position.Column {
-		return
-	}
-
-	// A key without an indent of its own leaves its layout to the printer.
-	indent := key.Position.IndentNum
-	if indent < 1 {
-		return
-	}
-
-	mv.Value.AddColumn(key.Position.Column + indent - col)
 }
 
 // floatPointer is an [ast.Visitor] that writes a decimal point into each

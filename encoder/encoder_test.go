@@ -4496,6 +4496,65 @@ func TestMarshal_inlineNamedAnchor(t *testing.T) {
 	require.ErrorContains(t, err, `the anchors "y" and "x" sit on one value`)
 }
 
+// TestMarshal_inlineAnchorLayout checks the column of the mapping of a struct
+// with an inline anchor. Below a key, the mapping starts one indent right of
+// the key. At the root, it starts at the first column.
+func TestMarshal_inlineAnchorLayout(t *testing.T) {
+	t.Parallel()
+
+	type fields struct {
+		W int `yaml:"w"`
+	}
+
+	type named struct {
+		V fields `yaml:",inline,anchor=x"`
+	}
+
+	type unnamed struct {
+		V fields `yaml:",inline,anchor"`
+	}
+
+	tcs := map[string]struct {
+		value any
+		want  string
+	}{
+		"named at the root": {
+			value: named{V: fields{W: 1}},
+			want:  "&x\nw: 1\n",
+		},
+		"named in a slice": {
+			value: []named{{V: fields{W: 1}}},
+			want:  "- &x\n  w: 1\n",
+		},
+		"named under a key": {
+			value: map[string]any{"k": named{V: fields{W: 1}}},
+			want:  "k: &x\n  w: 1\n",
+		},
+		"unnamed at the root": {
+			value: &unnamed{V: fields{W: 1}},
+			want:  "&anchor\nw: 1\n",
+		},
+		"unnamed in a slice": {
+			value: []unnamed{{V: fields{W: 1}}},
+			want:  "- &anchor\n  w: 1\n",
+		},
+		"unnamed under a key": {
+			value: map[string]any{"k": unnamed{V: fields{W: 1}}},
+			want:  "k: &anchor\n  w: 1\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := encoder.Marshal(t.Context(), tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+		})
+	}
+}
+
 func TestMarshal_anchorAtSharedAddress(t *testing.T) {
 	t.Parallel()
 

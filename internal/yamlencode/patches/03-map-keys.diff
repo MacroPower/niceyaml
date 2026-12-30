@@ -575,8 +575,13 @@
  	v := reflect.ValueOf(item.Value)
  	value, err := e.encodeValue(ctx, v, column)
  	if err != nil {
-@@ -645,18 +1108,33 @@
+@@ -640,50 +1103,144 @@
+ 	if e.isMapNode(value) {
+ 		value.AddColumn(e.indentNum)
  	}
+-	if e.isTagAndMapNode(value) {
+-		value.AddColumn(e.indentNum)
+-	}
  	return ast.MappingValue(
  		token.New("", "", e.pos(column)),
 -		e.encodeString(k.Interface().(string), column),
@@ -611,13 +616,22 @@
  		node.Values = append(node.Values, encoded)
  	}
  	return node, nil
-@@ -672,18 +1150,103 @@
- 	return ok && e.isMapNode(tn.Value)
  }
  
-+// keyCollection returns the sequence or the mapping of node, a map key or
-+// the YAML of a marshaler, under the tags and anchors on it. It returns nil
-+// when node does not hold a collection there.
++// isMapNode reports whether node is a mapping, under the tags and anchors on
++// it. The encoder indents such a node below its key.
+ func (e *Encoder) isMapNode(node ast.Node) bool {
+-	_, ok := node.(ast.MapNode)
++	_, ok := keyCollection(node).(*ast.MappingNode)
+ 	return ok
+ }
+ 
+-func (e *Encoder) isTagAndMapNode(node ast.Node) bool {
+-	tn, ok := node.(*ast.TagNode)
+-	return ok && e.isMapNode(tn.Value)
++// keyCollection returns the sequence or the mapping of node, under the tags
++// and anchors on it. It returns nil when node does not hold a collection
++// there.
 +func keyCollection(node ast.Node) ast.Node {
 +	for {
 +		switch n := node.(type) {
@@ -669,8 +683,8 @@
 +		return nil, fmt.Errorf("a map key of type %T encodes to a %T, which is not a key", key, kn)
 +	}
 +	return keyNode, nil
-+}
-+
+ }
+ 
  func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
 -	keys := make([]interface{}, len(value.MapKeys()))
@@ -724,17 +738,20 @@
  		encoded, err := e.encodeValue(ctx, v, column)
  		if err != nil {
  			return nil, err
-@@ -694,7 +1257,8 @@
- 		if e.isTagAndMapNode(encoded) {
+@@ -691,10 +1248,8 @@
+ 		if e.isMapNode(encoded) {
  			encoded.AddColumn(e.indentNum)
  		}
+-		if e.isTagAndMapNode(encoded) {
+-			encoded.AddColumn(e.indentNum)
+-		}
 -		keyText := fmt.Sprint(key)
 +		replaced.record(keyNode, v, encoded)
 +		keyText := ent.text
  		vRef := e.toPointer(v)
  
  		// during the second encoding, an anchor is assigned if it is found to be used by an alias.
-@@ -706,11 +1270,6 @@
+@@ -706,11 +1261,6 @@
  			encoded = anchorNode
  		}
  
@@ -746,7 +763,7 @@
  		node.Values = append(node.Values, ast.MappingValue(
  			nil,
  			keyNode,
-@@ -853,24 +1412,1007 @@
+@@ -853,24 +1403,1006 @@
  	return ast.String(token.New(value, value, e.pos(column)))
  }
  
@@ -1134,7 +1151,6 @@
 +// It forgets the pointers of the other anchors of the name, because an alias
 +// does not read them. A later field can then anchor such a pointer again.
 +func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode, column int) (*ast.AnchorNode, error) {
-+	node.AddColumn(e.indentNum)
 +	anchorNode, anchorName, err := e.newAnchor(anchor.name, node, anchor.value, column)
 +	if err != nil {
 +		return nil, err
@@ -1758,7 +1774,7 @@
  func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column int) (ast.Node, error) {
  	node := ast.Mapping(token.New("", "", e.pos(column)), e.isFlowStyle)
  	structType := value.Type()
-@@ -878,8 +2420,26 @@
+@@ -878,8 +2410,26 @@
  	if err != nil {
  		return nil, err
  	}
@@ -1787,7 +1803,7 @@
  	for i := 0; i < value.NumField(); i++ {
  		field := structType.Field(i)
  		if isIgnoredStructField(field) {
-@@ -887,61 +2447,131 @@
+@@ -887,61 +2437,131 @@
  		}
  		fieldValue := value.FieldByName(field.Name)
  		sf := fieldMap[field.Name]
@@ -1939,7 +1955,7 @@
  			}
  			mapNode, ok := encoded.(ast.MapNode)
  			if !ok {
-@@ -955,14 +2585,45 @@
+@@ -955,14 +2575,45 @@
  			for mapIter.Next() {
  				mapKey := mapIter.Key()
  				mapValue := mapIter.Value()
@@ -1987,11 +2003,13 @@
  			}
  			continue
  		case sf.IsAutoAnchor:
-@@ -974,9 +2633,25 @@
+@@ -974,9 +2625,24 @@
  		}
  		node.Values = append(node.Values, ast.MappingValue(nil, key, encoded))
  	}
 -	if hasInlineAnchorField {
+-		node.AddColumn(e.indentNum)
+-		anchorName := "anchor"
 +	dropCopiedEntries(node, copied)
 +	if replaced != nil {
 +		// a field of the outer struct can still replace an entry of node, so
@@ -2009,13 +2027,11 @@
 +		return e.encodeInlineAnchor(namedAnchor, node, column)
 +	}
 +	if autoAnchor != nil {
- 		node.AddColumn(e.indentNum)
--		anchorName := "anchor"
 +		anchorName := autoAnchor.name
  		anchorNode := ast.Anchor(token.New("&", "&", e.pos(column)))
  		anchorNode.Name = ast.String(token.New(anchorName, anchorName, e.pos(column)))
  		anchorNode.Value = node
-@@ -988,56 +2663,72 @@
+@@ -988,56 +2654,72 @@
  				anchorName = snode.Value
  			}
  		}
@@ -2102,7 +2118,7 @@
  }
  
  func (e *Encoder) generateAnchorName(base string) string {
-@@ -1054,19 +2745,19 @@
+@@ -1054,19 +2736,19 @@
  	return ""
  }
  

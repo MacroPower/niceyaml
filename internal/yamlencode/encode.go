@@ -1103,9 +1103,6 @@ func (e *Encoder) encodeMapItemValue(ctx context.Context, keyNode ast.MapKeyNode
 	if e.isMapNode(value) {
 		value.AddColumn(e.indentNum)
 	}
-	if e.isTagAndMapNode(value) {
-		value.AddColumn(e.indentNum)
-	}
 	return ast.MappingValue(
 		token.New("", "", e.pos(column)),
 		keyNode,
@@ -1140,19 +1137,16 @@ func (e *Encoder) encodeMapSlice(ctx context.Context, value MapSlice, column int
 	return node, nil
 }
 
+// isMapNode reports whether node is a mapping, under the tags and anchors on
+// it. The encoder indents such a node below its key.
 func (e *Encoder) isMapNode(node ast.Node) bool {
-	_, ok := node.(ast.MapNode)
+	_, ok := keyCollection(node).(*ast.MappingNode)
 	return ok
 }
 
-func (e *Encoder) isTagAndMapNode(node ast.Node) bool {
-	tn, ok := node.(*ast.TagNode)
-	return ok && e.isMapNode(tn.Value)
-}
-
-// keyCollection returns the sequence or the mapping of node, a map key or
-// the YAML of a marshaler, under the tags and anchors on it. It returns nil
-// when node does not hold a collection there.
+// keyCollection returns the sequence or the mapping of node, under the tags
+// and anchors on it. It returns nil when node does not hold a collection
+// there.
 func keyCollection(node ast.Node) ast.Node {
 	for {
 		switch n := node.(type) {
@@ -1252,9 +1246,6 @@ func (e *Encoder) encodeMap(ctx context.Context, value reflect.Value, column int
 			return nil, err
 		}
 		if e.isMapNode(encoded) {
-			encoded.AddColumn(e.indentNum)
-		}
-		if e.isTagAndMapNode(encoded) {
 			encoded.AddColumn(e.indentNum)
 		}
 		replaced.record(keyNode, v, encoded)
@@ -1792,7 +1783,6 @@ func (e *Encoder) forgetAnchorName(name string, keep anchorRef) {
 // It forgets the pointers of the other anchors of the name, because an alias
 // does not read them. A later field can then anchor such a pointer again.
 func (e *Encoder) encodeInlineAnchor(anchor *inlineAnchor, node *ast.MappingNode, column int) (*ast.AnchorNode, error) {
-	node.AddColumn(e.indentNum)
 	anchorNode, anchorName, err := e.newAnchor(anchor.name, node, anchor.value, column)
 	if err != nil {
 		return nil, err
@@ -2652,7 +2642,6 @@ func (e *Encoder) encodeStruct(ctx context.Context, value reflect.Value, column 
 		return e.encodeInlineAnchor(namedAnchor, node, column)
 	}
 	if autoAnchor != nil {
-		node.AddColumn(e.indentNum)
 		anchorName := autoAnchor.name
 		anchorNode := ast.Anchor(token.New("&", "&", e.pos(column)))
 		anchorNode.Name = ast.String(token.New(anchorName, anchorName, e.pos(column)))

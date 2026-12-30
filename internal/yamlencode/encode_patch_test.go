@@ -585,7 +585,7 @@ func TestEncoderInlineFieldNamedLikeKey(t *testing.T) {
 				V *fields `yaml:",inline,anchor=x"`
 				X int     `yaml:"v"`
 			}{V: &fields{W: 2}, X: 1},
-			want: "&x\n  w: 2\n  v: 1\n",
+			want: "&x\nw: 2\nv: 1\n",
 		},
 		"two fields that write one key": {
 			value: struct {
@@ -704,7 +704,7 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 			value: struct {
 				V map[string]int `yaml:",inline,anchor=x"`
 			}{V: map[string]int{"a": 1}},
-			want:   "&x\n  a: 1\n",
+			want:   "&x\na: 1\n",
 			wantUp: "v: &x\n  a: 1\n",
 		},
 		"empty map": {
@@ -716,7 +716,7 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 		},
 		"nil pointer beside a field": {
 			value:  sibling{S: 2},
-			want:   "&x\n  s: 2\n",
+			want:   "&x\ns: 2\n",
 			wantUp: "v: &x null\ns: 2\n",
 		},
 		"value of a key": {
@@ -755,7 +755,7 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 				V *fields `yaml:",inline,anchor=x"`
 				B *fields `yaml:"b"`
 			}{V: shared, B: shared},
-			want:   "&x\n  w: 1\n  b:\n    w: 1\n",
+			want:   "&x\nw: 1\nb:\n  w: 1\n",
 			wantUp: "v: &x\n  w: 1\nb: *x\n",
 		},
 		"two fields with one anchor name": {
@@ -763,7 +763,7 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 				V *fields        `yaml:",inline,anchor=x"`
 				U map[string]int `yaml:",inline,anchor=x"`
 			}{V: shared, U: map[string]int{"a": 2}},
-			want:   "&x\n  w: 1\n  a: 2\n",
+			want:   "&x\nw: 1\na: 2\n",
 			wantUp: "v: &x\n  w: 1\nu: &x\n  a: 2\n",
 		},
 		"two fields with two anchor names": {
@@ -786,12 +786,12 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 		// earlier pointer with the name of the anchor encodes in full.
 		"earlier pointer with the anchor name before the field": {
 			value:  []before{{V: shared}, {B: shared, V: other}},
-			want:   "- &x\n    w: 1\n- &x\n    b:\n      w: 1\n    w: 2\n",
+			want:   "- &x\n  w: 1\n- &x\n  b:\n    w: 1\n  w: 2\n",
 			wantUp: "- v: &x\n    w: 1\n- b: *x\n  v: &x\n    w: 2\n",
 		},
 		"earlier pointer with the anchor name after the field": {
 			value:  []after{{V: shared}, {V: other, B: shared}},
-			want:   "- &x\n    w: 1\n- &x\n    w: 2\n    b:\n      w: 1\n",
+			want:   "- &x\n  w: 1\n- &x\n  w: 2\n  b:\n    w: 1\n",
 			wantUp: "- v: &x\n    w: 1\n- v: &x\n    w: 2\n  b: *x\n",
 		},
 		"earlier pointer of an anchor option": {
@@ -821,7 +821,7 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 		},
 		"earlier pointer in the field": {
 			value:  []before{{V: shared}, {B: shared, V: shared}},
-			want:   "- &x\n    w: 1\n- &x\n    b:\n      w: 1\n    w: 1\n",
+			want:   "- &x\n  w: 1\n- &x\n  b:\n    w: 1\n  w: 1\n",
 			wantUp: "- v: &x\n    w: 1\n- b: *x\n  <<: *x\n",
 		},
 		"earlier pointer in an interface field": {
@@ -861,8 +861,8 @@ func TestEncoderInlineFieldNamedAnchor(t *testing.T) {
 				{V: shared, Child: &recursive{V: other}, S: other},
 				{V: other, S: shared},
 			},
-			want: "- &x\n    w: 1\n    child: &x\n      w: 2\n    s: *x\n" +
-				"- &x\n    w: 2\n    s:\n      w: 1\n",
+			want: "- &x\n  w: 1\n  child: &x\n    w: 2\n  s: *x\n" +
+				"- &x\n  w: 2\n  s:\n    w: 1\n",
 			wantUp: "- v: &x\n    w: 1\n  child:\n    v: &x\n      w: 2\n  s: *x\n" +
 				"- <<: *x\n  s: *x\n",
 		},
@@ -1450,17 +1450,17 @@ func TestEncoderAnchoredPointer(t *testing.T) {
 		},
 		"inside a later unnamed inline anchor": {
 			value:  []auto{{V: p}, {B: p, V: q}},
-			want:   "- &anchor\n    w: 1\n- &anchor\n    b:\n      w: 1\n    w: 2\n",
+			want:   "- &anchor\n  w: 1\n- &anchor\n  b:\n    w: 1\n  w: 2\n",
 			wantUp: "- &anchor\n    w: 1\n- &anchor\n    b: *anchor\n    w: 2\n",
 		},
 		"after a later unnamed inline anchor": {
 			value:  []auto{{V: p}, {V: q}, {V: p}},
-			want:   "- &anchor\n    w: 1\n- &anchor\n    w: 2\n- w: 1\n",
+			want:   "- &anchor\n  w: 1\n- &anchor\n  w: 2\n- w: 1\n",
 			wantUp: "- &anchor\n    w: 1\n- &anchor\n    w: 2\n- <<: *anchor\n",
 		},
 		"in a later unnamed inline anchor": {
 			value:  []autoFields{{V: p}, {V: p}},
-			want:   "- &anchor\n    w: 1\n- <<: *anchor\n",
+			want:   "- &anchor\n  w: 1\n- <<: *anchor\n",
 			wantUp: "- &anchor\n    w: 1\n- <<: *anchor\n",
 		},
 		// The anchor of a holds an anchor of its name, but the anchor of b
@@ -2560,7 +2560,7 @@ func TestEncoderInlineAliasField(t *testing.T) {
 				B alias     `yaml:"b"`
 				C alias     `yaml:"c"`
 			}{A: []sibling{{V: p, S: 3}, {V: p2, S: 4}}, B: alias{V: p}, C: alias{V: p2}},
-			want: "a:\n- &anchor\n    w: 1\n    s: 3\n- &anchor\n    w: 2\n    s: 4\n" +
+			want: "a:\n- &anchor\n  w: 1\n  s: 3\n- &anchor\n  w: 2\n  s: 4\n" +
 				"b:\n  w: 1\nc:\n  <<: *anchor\n",
 		},
 		"entry of the anchor that a field replaces with another value": {
@@ -5450,11 +5450,17 @@ func TestEncoderAnchorOnAnchor(t *testing.T) {
 
 // TestEncoderMarshalerColumn checks that the copy moves the outermost block
 // collection of a marshaler text to the column where the encoder starts a
-// collection of its own. Go-yaml's encoder keeps the column of the text. The
-// copy does not move a flow collection, because a line of it can start left
-// of its brace.
+// collection of its own. A mapping under a tag or an anchor starts one indent
+// right of its key, as a bare one does. Go-yaml's encoder keeps the column of
+// the text. It does not indent a mapping under an anchor, or a mapping under a
+// tag in a struct field. The copy does not move a flow collection to the
+// column, because a line of it can start left of its brace.
 func TestEncoderMarshalerColumn(t *testing.T) {
 	t.Parallel()
+
+	type textField struct {
+		K yamlText `yaml:"k"`
+	}
 
 	tcs := map[string]struct {
 		value   any
@@ -5476,11 +5482,65 @@ func TestEncoderMarshalerColumn(t *testing.T) {
 			want:    "k:\n  a: 1\n  b:\n  - 1\n",
 			wantUp:  "k:\n  a: 1\n  b:\n  - 1\n",
 		},
-		"a tagged mapping in a map": {
+		"an indented tagged mapping in a map": {
 			value:   map[string]any{"k": yamlText("!t\n    a: 1\n    b: 2\n")},
 			decoded: map[string]any{"k": map[string]any{"a": uint64(1), "b": uint64(2)}},
 			want:    "k: !t\n  a: 1\n  b: 2\n",
 			wantUp:  "k: !t\n      a: 1\n      b: 2\n",
+		},
+		"an anchored mapping in a map": {
+			value:   map[string]any{"k": yamlText("&x\na: 1")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: &x\n  a: 1\n",
+			wantUp:  "k: &x\na: 1\n",
+		},
+		"an anchored mapping in a map slice": {
+			value:   yaml.MapSlice{{Key: "k", Value: yamlText("&x\na: 1")}},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: &x\n  a: 1\n",
+			wantUp:  "k: &x\na: 1\n",
+		},
+		"an anchored mapping in a struct field": {
+			value:   textField{K: yamlText("&x\na: 1")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: &x\n  a: 1\n",
+			wantUp:  "k: &x\na: 1\n",
+		},
+		"a tagged mapping in a map": {
+			value:   map[string]any{"k": yamlText("!t\na: 1")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: !t\n  a: 1\n",
+			wantUp:  "k: !t\n  a: 1\n",
+		},
+		"a tagged mapping in a map slice": {
+			value:   yaml.MapSlice{{Key: "k", Value: yamlText("!t\na: 1")}},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: !t\n  a: 1\n",
+			wantUp:  "k: !t\n  a: 1\n",
+		},
+		"a tagged mapping in a struct field": {
+			value:   textField{K: yamlText("!t\na: 1")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: !t\n  a: 1\n",
+			wantUp:  "k: !t\na: 1\n",
+		},
+		"a tagged mapping under an anchor in a map": {
+			value:   map[string]any{"k": yamlText("&x !t\na: 1")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: &x !t\n  a: 1\n",
+			wantUp:  "k: &x !t\na: 1\n",
+		},
+		"a tagged mapping under an anchor in a map slice": {
+			value:   yaml.MapSlice{{Key: "k", Value: yamlText("&x !t\na: 1")}},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: &x !t\n  a: 1\n",
+			wantUp:  "k: &x !t\na: 1\n",
+		},
+		"a tagged mapping under an anchor in a struct field": {
+			value:   textField{K: yamlText("&x !t\na: 1")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1)}},
+			want:    "k: &x !t\n  a: 1\n",
+			wantUp:  "k: &x !t\na: 1\n",
 		},
 		"an indented sequence": {
 			value:   map[string]any{"k": yamlText("    - 1\n    - 2\n")},

@@ -45,6 +45,16 @@
 // one keeps its distance to it, and a flow collection keeps the columns of the
 // text.
 //
+// The diffs make the encoder indent a mapping under a tag or an anchor below
+// its key, as it indents a bare one. Examples are the marshaler texts
+// "!t\na: 1" and "&x\na: 1". Go-yaml's encoder does not indent a mapping under
+// an anchor, or a mapping under a tag in a struct field. It writes the anchored
+// text under the key k as "k: &x\na: 1", which reads back as two keys. The
+// encoder does not indent the mapping of a struct with an inline anchor when no
+// key holds the struct. So a struct with an inline anchor x writes as
+// "&x\nw: 1" at the root and as "- &x\n  w: 1" in a slice. Go-yaml's encoder
+// indents the mapping of an unnamed inline anchor one level there.
+//
 // The diffs make the encoder write a pointer that an anchor holds in full
 // when an alias of the anchor reads another value. The alias does so inside
 // and after a later anchor of the same name. It does so too when the value of
