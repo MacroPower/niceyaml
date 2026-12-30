@@ -18,9 +18,9 @@ import (
 )
 
 // exampleBefore holds the before revision as its author wrote it, with
-// padding that aligns the values of the menu. Prettier formats every YAML
-// file in the repository and strips such padding, so this revision is a
-// constant.
+// padding that aligns the values of the menu. Prettier formats the YAML
+// files of the examples and strips such padding, so a constant holds this
+// revision instead of a file.
 const exampleBefore = `---
 restaurant:
   name: Café Yamüll
@@ -41,8 +41,8 @@ var (
 	//go:embed after.yaml
 	exampleAfter string
 
-	// A [diff.Side] prints as "before" or "after". This map names each
-	// revision after its file instead.
+	// A [diff.Side] prints as "before" or "after". This map gives each
+	// revision a file name instead.
 	sides = map[diff.Side]string{diff.Before: "before.yaml", diff.After: "after.yaml"}
 )
 
@@ -53,8 +53,8 @@ func main() {
 	before := niceyaml.NewSourceFromString(exampleBefore, niceyaml.WithName(sides[diff.Before]))
 	after := niceyaml.NewSourceFromString(exampleAfter, niceyaml.WithName(sides[diff.After]))
 
-	// The second document of each file holds the menu. The change also
-	// edits the first document, but a review of the menu leaves it out.
+	// The second document of each revision holds the menu. The change also
+	// edits the first document, but this review covers only the menu.
 	menuBefore, menuAfter := before.Documents()[1], after.Documents()[1]
 
 	// Check each revision, then mark its errors on a view of its menu.
@@ -68,9 +68,10 @@ func main() {
 
 	fmt.Println("\nCount the changes to the menu:")
 
-	// A Node view holds the lines of one document with the numbers they
-	// have in the file. A diff of two such views covers that document
-	// alone, and its gutter and hunk headers print those numbers.
+	// The view of a document holds only the lines of that document, with
+	// the line numbers that they have in the file. A diff of two such views
+	// thus covers one document. The printed gutter and the hunk headers
+	// show the line numbers of the file.
 	exactResult, err := diff.Diff(ctx, viewBefore, viewAfter)
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -84,9 +85,10 @@ func main() {
 	// A formatter removed the padding from the after revision, so the
 	// default diff counts every `item:` line as changed. A diff compares
 	// the keys of two lines, and the default key is the content of the
-	// line. A key that ignores the amount of whitespace counts only the
-	// edits here. It also hides a change to the whitespace inside a quoted
-	// value. The rest of the review uses its diff.
+	// line. With a key that ignores the amount of whitespace, the diff
+	// counts only the edits. Such a diff also hides a change to the amount
+	// of whitespace inside a quoted value. The rest of the review uses the
+	// diff with this key.
 	differ := diff.New(diff.WithLineKey(spacing))
 	result, err := differ.Diff(ctx, viewBefore, viewAfter)
 	if err != nil {
@@ -104,8 +106,9 @@ func main() {
 	// copies the marks of each input view onto the rows of the unified
 	// view that show its lines. An unchanged row shows the line of the
 	// after revision, so it takes the marks of that revision alone.
-	// HunksOf forms a hunk around each change and around each mark, so an
-	// error on an unchanged line shows too.
+	//
+	// HunksOf forms a hunk around each change and around each mark, so the
+	// hunks also show an error on an unchanged line.
 	unified := result.Unified()
 	result.Carry(unified, viewBefore, viewAfter)
 
@@ -114,21 +117,25 @@ func main() {
 
 	fmt.Println("\nFind the row that shows each error:")
 
-	// A position in a revision is not a row of the diff. A row is an index
-	// of the unified view, which counts from 0 at the `---` that opens the
-	// menu document. The hunks keep those rows, but their gutter prints
-	// the lines of the file.
+	// A line of a revision and the row that shows it have different
+	// indexes. A row is an index of the unified view, and row 0 is the
+	// `---` that opens the menu document. The hunks keep the rows of the
+	// unified view, but their gutter prints the line numbers of the file.
 	//
-	// UnifiedRow maps the line of an error to its row, as a viewer that
-	// scrolls to the error does. The input is a Node view, so an Origin
-	// counts lines in the file, and the line of the error goes into it
-	// unchanged. A line that both revisions hold maps to one row.
-	// UnifiedRow reports false for a line that its input does not hold. A
-	// viewer skips such an error, as it skips an error without a position.
+	// UnifiedRow maps the line of an error to its row. A viewer can use the
+	// row to scroll to the error. The Index of an Origin counts from the
+	// first line of the file, because each input is the view of a Node. The
+	// position of an error counts from the same line, so its Line is the
+	// Index. An unchanged line has one row, so an error of either revision
+	// on that line maps to the same row.
+	//
+	// UnifiedRow reports false for a line that its input does not hold. The
+	// loop skips such an error, and it also skips an error without a
+	// position.
 	//
 	// HunksOf forms a hunk around each error that the unified view shows,
-	// so each such row lands in a hunk. Contains reports whether a hunk
-	// shows the row.
+	// so the hunks hold the row of each such error. Contains reports
+	// whether the hunks hold a row.
 	errs := map[diff.Side]error{diff.Before: errBefore, diff.After: errAfter}
 	for _, side := range []diff.Side{diff.Before, diff.After} {
 		for problem := range niceyaml.Problems(errs[side]) {
@@ -144,8 +151,8 @@ func main() {
 
 			// Each problem reports the name of its source. Here each name
 			// comes from sides, but a program that names its sources after
-			// files prints names that it did not write. Such a name can
-			// hold a control character, such as a line feed. Control draws
+			// files prints names that it did not write. Those names can
+			// hold control characters, such as a line feed. Control draws
 			// each control character as one visible rune, so a line feed
 			// in a name cannot split an entry of the listing.
 			name := escape.Control(problem.Name())
@@ -155,11 +162,12 @@ func main() {
 
 	fmt.Println("\nName the line that each changed row shows:")
 
-	// UnifiedOrigin maps a row back to the revision and the index of the
-	// line it shows, as a viewer does when a reader clicks the row. The
-	// index counts lines in the file, as the source and its errors do. A
-	// click below the last row lands outside the view, and UnifiedOrigin
-	// reports false for it.
+	// UnifiedOrigin maps a row to the revision and the index of the line
+	// that the row shows. A viewer can use them to find the line of a row
+	// that a reader clicks. The index counts from the first line of the
+	// file, as the positions of the errors do. UnifiedOrigin reports false
+	// for a row outside the view, such as the row of a click below the last
+	// line.
 	for row := range hunks.All() {
 		if hunks.Flag(row) == line.FlagDefault {
 			continue
@@ -175,12 +183,14 @@ func main() {
 
 	fmt.Println("\nPrint the revisions side by side:")
 
-	// Result.Before and Result.After return panes of equal length, with an
-	// empty row where the other revision holds a line that this one lacks.
-	// Each pane shows every line of its revision and takes the marks of
-	// that revision. PrintSideBySide keeps line i of each pane beside line
-	// i of the other. So an error row below a line in one pane gets a
-	// blank row in the other.
+	// Result.Before and Result.After return panes of equal length. When a
+	// run of changes holds more lines in one revision, empty lines fill the
+	// pane of the other revision. Each pane shows every line of the menu
+	// document in its revision and takes the marks of that revision.
+	//
+	// PrintSideBySide prints line i of one pane beside line i of the other.
+	// When a line has an error below it in only one pane, the other pane
+	// gets a blank row beside the error.
 	left, right := result.Before(), result.After()
 	result.Carry(left, viewBefore, viewAfter)
 	result.Carry(right, viewBefore, viewAfter)
@@ -189,8 +199,8 @@ func main() {
 
 // spacing is a line key for [diff.WithLineKey] that ignores changes in the
 // amount of whitespace inside a line. The key keeps the indentation of the
-// line. In the text after the indentation, each run of whitespace becomes
-// one space, and the whitespace at the end of the line goes away.
+// line. In the text after the indentation, it replaces each run of
+// whitespace with one space, and it drops the whitespace at the end.
 //
 // Unlike diff -b, a diff with this key compares the indentation exactly,
 // because the indentation carries meaning in YAML. The key decides only
