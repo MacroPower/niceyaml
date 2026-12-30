@@ -23,14 +23,14 @@ var (
 	//go:embed demo.yaml
 	example string
 
-	// The Source gives these rules to every decode of its documents, so
-	// each value of these types starts from the same defaults wherever the
+	// The Source gives these rules to every decode of its documents. Each
+	// value of these types thus starts from the same defaults wherever the
 	// program decodes it.
 	rules = []niceyaml.TypeRule{
 		// The decode builds each field of a config from the defaults of
 		// its own type, and then this function runs. The function of the
-		// parent thus decides each value it writes, so the kitchen printer
-		// listens on 9101 and every other printer listens on 9100.
+		// parent thus decides each value that it writes, so the kitchen
+		// printer listens on 9101 and every other printer listens on 9100.
 		niceyaml.TypeDefaults(func(c *config) {
 			c.Cafe.Seats = 20
 			c.Kitchen.Port = 9101
@@ -59,13 +59,13 @@ type item struct {
 	Available bool   `yaml:"available"`
 }
 
-// receiptPrinter is a printer the cafe sends orders to.
+// receiptPrinter is a printer that the cafe sends orders to.
 type receiptPrinter struct {
 	Host string `yaml:"host"`
 	Port uint16 `yaml:"port"`
 }
 
-// config is the type each document decodes into.
+// config is the type that each document decodes into.
 type config struct {
 	Printers map[string]receiptPrinter `yaml:"printers"`
 	Cafe     struct {
@@ -112,10 +112,10 @@ func main() {
 	fmt.Println("\nStart DecodeInto from the defaults:")
 
 	// DecodeInto starts from the value that the caller passes, so a zero
-	// config keeps the seats, wifi, and kitchen port at zero. Each menu
-	// item and printer that the decode creates still starts from its
-	// defaults. Source.Defaults returns the value that Decode starts from
-	// with the same options, and DecodeInto from that value matches
+	// config keeps the seats, wifi, and kitchen port at their zero values.
+	// Each menu item and printer that the decode creates still starts from
+	// its defaults. Source.Defaults returns the value that Decode starts
+	// from with the same options, and DecodeInto from that value matches
 	// Decode.
 	starts := []struct {
 		name string
@@ -139,8 +139,8 @@ func main() {
 
 	fmt.Println("\nReport every problem of a document:")
 
-	// The decoder goes on past each value it rejects. The decode reports
-	// every problem under one heading, in the order of the source.
+	// The decoder continues past each value that it rejects. The decode
+	// reports every problem under one heading, in the order of the source.
 	_, err = docs[1].Decode[config](ctx, decoding)
 	lipgloss.Println(p.PrintError(err))
 
