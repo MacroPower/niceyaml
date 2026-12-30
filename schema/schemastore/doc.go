@@ -21,9 +21,9 @@
 //
 // The store matches a relative path as written, as a
 // [go.jacobcolvin.com/niceyaml/matcher.FilePath] matcher does, and never
-// joins it to the working directory. A relative path matches a pattern
-// that names directories only when it carries those directories itself. A
-// file on disk should carry an absolute path, which
+// joins it to the working directory. When a pattern names directories, a
+// relative path matches it only when the path carries those directories
+// itself. A file on disk should carry an absolute path, which
 // [go.jacobcolvin.com/niceyaml.NewSourceFromFile] sets.
 //
 // The store drops some patterns from the catalog:
@@ -37,9 +37,9 @@
 //
 // Entries left without patterns do not match any file. So the entry for
 // GitHub issue forms, which lists only extglob patterns, never applies.
-// The store keeps every other pattern, so YAML formats with an extension
-// of their own, such as CITATION.cff, still match. So do names without an
-// extension, such as .clang-format.
+// The store keeps every other pattern. So files of a YAML format with its
+// own extension, such as CITATION.cff, still match. Files without an
+// extension, such as .clang-format, match too.
 //
 // The program does not maintain the schemas in the catalog, and some of
 // them name a document in a $ref that does not load. By default, a
@@ -56,7 +56,7 @@
 // therefore loads each schema that the store names as a schema of the
 // program. The registry does not need
 // [go.jacobcolvin.com/niceyaml/schema.WithAccess] for those schemas. That
-// option gates only the schemas that a document names for itself. A
+// option controls only the schemas that a document names for itself. A
 // [schema.Access] that the registry does hold applies to them, as
 // [go.jacobcolvin.com/niceyaml/schema.AllowURLPrefixes] describes.
 //
@@ -97,12 +97,12 @@
 // [go.jacobcolvin.com/niceyaml/schema.Loadable] that loads the catalog
 // from another registry matches ErrLoad.
 //
-// A long-running program can take control of the catalog load. A call to
-// [Store.Entries] at startup fetches the catalog before the first document
-// and returns the entries that the store matches against. Calls to
-// [Store.Refresh] on a ticker fetch the catalog at once and report each
-// failed fetch. Lookups hide such a failure while an earlier catalog stays
-// in use:
+// A long-running program can choose when the store loads the catalog. A
+// call to [Store.Entries] at startup fetches the catalog before the first
+// document and returns the entries that the store matches against. Calls
+// to [Store.Refresh] on a ticker fetch the catalog whatever its TTL and
+// report each failed fetch. Lookups do not report such a failure when the
+// store holds an earlier catalog:
 //
 //	store := schemastore.New()
 //

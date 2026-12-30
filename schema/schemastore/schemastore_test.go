@@ -31,7 +31,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema/schemastore"
 )
 
-// catalogURL is the URL the stores of these tests fetch their catalog
+// catalogURL is the URL that the stores of these tests fetch their catalog
 // from.
 const catalogURL = "https://example.com/catalog.json"
 
@@ -46,10 +46,10 @@ var (
 	// A transport function that answers every URL with status 500.
 	serverError = yamltest.Respond(http.StatusInternalServerError, "")
 
-	// The error raisedByLookup reports for a lookup that returns.
+	// The error that raisedByLookup reports for a lookup that returns.
 	errLookupReturned = errors.New("lookup returned")
 
-	// A one-entry catalog whose pattern matches every YAML file.
+	// A one-entry catalog whose pattern matches every .yaml file.
 	testCatalog = schemastore.Catalog{
 		Schemas: []schemastore.CatalogEntry{
 			{
@@ -60,8 +60,8 @@ var (
 		},
 	}
 
-	// A one-entry catalog whose pattern matches the YAML files of a GitHub
-	// workflows directory.
+	// A one-entry catalog whose pattern matches the .yaml files of a
+	// GitHub workflows directory.
 	workflowCatalog = schemastore.Catalog{
 		Schemas: []schemastore.CatalogEntry{
 			{
@@ -73,7 +73,7 @@ var (
 	}
 
 	// A catalog with an entry for GitHub workflows, an entry for Docker
-	// Compose files, and an entry that matches every YAML file.
+	// Compose files, and an entry that matches every .yaml file.
 	toolsCatalog = schemastore.Catalog{
 		Schemas: []schemastore.CatalogEntry{
 			{
@@ -94,8 +94,8 @@ var (
 		},
 	}
 
-	// A catalog whose first entry matches every YAML file and whose second
-	// matches one file name.
+	// A catalog whose first entry matches every .yaml file and whose
+	// second matches one file name.
 	layeredCatalog = schemastore.Catalog{
 		Schemas: []schemastore.CatalogEntry{
 			{Name: "Generic", URL: "https://example.com/generic.json", FileMatch: []string{"*.yaml"}},
@@ -216,9 +216,9 @@ func TestStore_FindMatch(t *testing.T) {
 			want:     "JSON Schema Draft 7",
 		},
 		"no match for an extglob pattern": {
-			// The matcher does not implement extglob. So the store drops
-			// the pattern rather than keeping it as something that only a
-			// literally named file can match.
+			// The matcher does not implement extglob. The pattern can
+			// match only a file named after the text of the group, so the
+			// store drops it.
 			filePath: ".github/ISSUE_TEMPLATE/bug.yml",
 		},
 		"no match for the literal spelling of an extglob pattern": {
@@ -260,7 +260,7 @@ func TestStore_FindMatch(t *testing.T) {
 func TestStore_FindMatchPrefersSpecificPattern(t *testing.T) {
 	t.Parallel()
 
-	// Each case lists a broad entry before a specific one that matches the
+	// Most cases list a broad entry before a specific one that matches the
 	// same path, as the SchemaStore catalog does.
 	tcs := map[string]struct {
 		path    string
@@ -348,13 +348,14 @@ func TestStore_FindMatchDoesNotAliasCatalog(t *testing.T) {
 	t.Parallel()
 
 	// The returned entry must not share its pattern slice with the cached
-	// catalog, or a caller writing to it changes which entry matches next.
+	// catalog. Otherwise a caller that writes to the slice changes which
+	// entry matches next.
 	store := newCatalogStore(t, layeredCatalog)
 
 	entry, err := store.FindMatch(t.Context(), "/x/other.yaml")
 	require.NoError(t, err)
-	// The entry equals the catalog's, so no state the store keeps for
-	// matching reaches the caller.
+	// The entry equals the one in the catalog, so the caller does not get
+	// the state that the store keeps for matching.
 	require.Equal(t, layeredCatalog.Schemas[0], entry)
 
 	entry.FileMatch[0] = "*.json"
@@ -368,9 +369,9 @@ func TestStore_FindMatchDoesNotAliasCatalog(t *testing.T) {
 func TestStore_FindMatchRepeatedPath(t *testing.T) {
 	t.Parallel()
 
-	// A registry looks up a file's path once per document, so each lookup
-	// must give what a first lookup of its path gives, whatever lookups
-	// came before it.
+	// A registry looks up the path of a file once per document. So each
+	// lookup must give what a first lookup of its path gives, whatever
+	// lookups came before it.
 	tcs := map[string]struct {
 		paths []string
 		want  []string // Name of the matching entry, or "" for no match.
@@ -420,10 +421,10 @@ func TestStore_FindMatchRepeatedPath(t *testing.T) {
 func TestStore_FindMatchAfterRefresh(t *testing.T) {
 	t.Parallel()
 
-	// A TTL of 0 turns caching off, so each lookup fetches a new catalog,
+	// A TTL of 0 disables the cache, so each lookup fetches a new catalog,
 	// whose entry takes its name from the request count. A lookup matches
-	// against the catalog it fetched, not the one an earlier lookup of the
-	// same path read.
+	// against the catalog that it fetched, not the one that an earlier
+	// lookup of the same path read.
 	store, requests, _ := newHeldStore(t, 3, schemastore.WithCacheTTL(0))
 
 	for _, want := range []string{"Catalog 1", "Catalog 2", "Catalog 3"} {
@@ -697,10 +698,10 @@ func TestStore_Refresh(t *testing.T) {
 func TestStore_LazyLoading(t *testing.T) {
 	t.Parallel()
 
-	// A fetch the store starts on a goroutine of its own can reach the
-	// transport after the call that started it returns. Inside the bubble,
-	// synctest.Wait lets every such fetch reach the transport before the
-	// test reads the count.
+	// A fetch that the store starts on a goroutine of its own can reach
+	// the transport after the call that started it returns. Inside the
+	// bubble, synctest.Wait lets every such fetch reach the transport
+	// before the test reads the count.
 	synctest.Test(t, func(t *testing.T) {
 		// New does not perform I/O.
 		store, fetchCount := newCountingStore(respondCatalog(t, testCatalog))
@@ -708,13 +709,13 @@ func TestStore_LazyLoading(t *testing.T) {
 		synctest.Wait()
 		assert.Equal(t, int32(0), fetchCount.Load())
 
-		// First lookup fetches.
+		// The first lookup fetches.
 		requireEntry(t, store, "Test")
 
 		synctest.Wait()
 		assert.Equal(t, int32(1), fetchCount.Load())
 
-		// Second lookup uses cache.
+		// The second lookup uses the cache.
 		entry, err := store.FindMatch(t.Context(), "other.yaml")
 		require.NoError(t, err)
 		assert.Equal(t, "Test", entry.Name)
@@ -727,22 +728,22 @@ func TestStore_LazyLoading(t *testing.T) {
 func TestStore_CacheTTL(t *testing.T) {
 	t.Parallel()
 
-	// Inside the bubble, the sleep below moves the fake clock past the
-	// cache TTL without waiting in real time.
+	// Inside the bubble, time.Sleep moves the fake clock past the cache
+	// TTL without waiting in real time.
 	synctest.Test(t, func(t *testing.T) {
 		store, fetchCount := newCountingStore(
 			respondCatalog(t, testCatalog),
 			schemastore.WithCacheTTL(10*time.Millisecond),
 		)
 
-		// First lookup fetches.
+		// The first lookup fetches.
 		requireEntry(t, store, "Test")
 		assert.Equal(t, int32(1), fetchCount.Load())
 
-		// Wait for cache to expire.
+		// Let the cache expire.
 		time.Sleep(20 * time.Millisecond)
 
-		// Lookup triggers refetch due to expired cache.
+		// The cache has expired, so the lookup fetches again.
 		requireEntry(t, store, "Test")
 		assert.Equal(t, int32(2), fetchCount.Load())
 	})
@@ -790,8 +791,8 @@ func TestStore_SlowFetch(t *testing.T) {
 
 	// Each subtest runs in a synctest bubble, whose clock stands still
 	// until every goroutine in it waits. A lookup therefore reaches the
-	// store before its own deadline, and synctest.Wait marks the moment a
-	// held fetch has reached the transport.
+	// store before its own deadline, and synctest.Wait marks the moment
+	// that a held fetch has reached the transport.
 
 	t.Run("serves the previous catalog during a refresh", func(t *testing.T) {
 		t.Parallel()
@@ -810,8 +811,8 @@ func TestStore_SlowFetch(t *testing.T) {
 			synctest.Wait()
 			require.Equal(t, int32(2), requests.Load())
 
-			// A lookup during the refresh gets the previous catalog at
-			// once.
+			// A lookup during the refresh gets the previous catalog
+			// without waiting.
 			requireFound(t, findMatchAsync(t.Context(), store), "Catalog 1")
 
 			// The lookup that started the refresh waits for it.
@@ -835,8 +836,8 @@ func TestStore_SlowFetch(t *testing.T) {
 			synctest.Wait()
 			require.Equal(t, int32(1), requests.Load())
 
-			// With no catalog to fall back on, a second lookup waits for
-			// the fetch until its own deadline and no longer.
+			// The store does not hold a previous catalog, so a second
+			// lookup waits for the fetch until its own deadline.
 			const timeout = 50 * time.Millisecond
 
 			start := time.Now()
@@ -887,8 +888,8 @@ func TestStore_SlowFetch(t *testing.T) {
 		t.Parallel()
 
 		synctest.Test(t, func(t *testing.T) {
-			// The timeout stays shorter than the five seconds that receive
-			// waits, which the default exceeds.
+			// The timeout is shorter than the five seconds that receive
+			// waits. The default timeout is longer.
 			const timeout = 50 * time.Millisecond
 
 			store, requests, _ := newHeldStore(t, 0, schemastore.WithRefreshTimeout(timeout))
@@ -896,7 +897,7 @@ func TestStore_SlowFetch(t *testing.T) {
 			start := time.Now()
 
 			// The lookup context has no deadline, so only the refresh
-			// timeout can end the fetch the transport holds.
+			// timeout can end the fetch that the transport holds.
 			requireDeadlineExceeded(t, findMatchAsync(t.Context(), store))
 			assert.Equal(t, timeout, time.Since(start), "fetch should end at the refresh timeout")
 			assert.Equal(t, int32(1), requests.Load())
@@ -907,10 +908,10 @@ func TestStore_SlowFetch(t *testing.T) {
 func TestStore_ConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
-	// Use short TTL to trigger concurrent cache refreshes.
+	// A short TTL makes the lookups refresh the cache concurrently.
 	store := newCatalogStore(t, toolsCatalog, schemastore.WithCacheTTL(1*time.Millisecond))
 
-	// Run multiple goroutines calling FindMatch concurrently.
+	// Several goroutines call FindMatch concurrently.
 	const numGoroutines = 10
 
 	const numIterations = 100
@@ -941,17 +942,17 @@ func TestStore_ConcurrentAccess(t *testing.T) {
 func TestStore_Filter(t *testing.T) {
 	t.Parallel()
 
-	// Filter to only GitHub schemas.
+	// The filter keeps only the GitHub schemas.
 	store := newCatalogStore(t, toolsCatalog, schemastore.WithFilter(func(e schemastore.CatalogEntry) bool {
 		return strings.Contains(strings.ToLower(e.Name), "github")
 	}))
 
-	// GitHub workflow should match.
+	// The entry for GitHub workflows passes the filter.
 	entry, err := store.FindMatch(t.Context(), ".github/workflows/ci.yaml")
 	require.NoError(t, err)
 	assert.Equal(t, "GitHub Workflow", entry.Name)
 
-	// Docker Compose should not match due to filter.
+	// The filter drops the entry for Docker Compose files.
 	_, err = store.FindMatch(t.Context(), "docker-compose.yaml")
 	require.ErrorIs(t, err, schemastore.ErrNoCatalogMatch)
 }
@@ -959,11 +960,11 @@ func TestStore_Filter(t *testing.T) {
 func TestStore_FetchPanicReachesCaller(t *testing.T) {
 	t.Parallel()
 
-	// The fetch runs on a goroutine the store starts, so a panic during it
-	// must reach the lookup that waits for the fetch rather than end the
-	// process. A fetch that calls runtime.Goexit, as t.FailNow does, must
-	// end the goroutine of that lookup the same way, rather than leave
-	// every lookup waiting on a fetch that never finishes.
+	// The fetch runs on a goroutine that the store starts. So a panic
+	// during the fetch must reach the lookup that waits for it rather than
+	// end the process. A fetch that calls runtime.Goexit, as t.FailNow
+	// does, must end the goroutine of that lookup the same way. Otherwise
+	// every lookup waits on a fetch that never finishes.
 	tcs := map[string]struct {
 		transport yamltest.RoundTripFunc
 		filter    func(schemastore.CatalogEntry) bool
@@ -998,8 +999,8 @@ func TestStore_FetchPanicReachesCaller(t *testing.T) {
 			assert.Equal(t, tc.want, raisedByLookup(t, store))
 
 			// The fetch that panicked or called runtime.Goexit counts as a
-			// failed one. So the next lookup reports it within the retry
-			// interval and does not fetch again.
+			// failed one. So the next lookup, which runs within the retry
+			// interval, reports the failure and does not fetch again.
 			res := receive(t, findMatchAsync(t.Context(), store))
 			require.ErrorIs(t, res.err, schemastore.ErrFetchCatalog)
 			require.NotErrorIs(t, res.err, schema.ErrNoMatch)
@@ -1013,8 +1014,9 @@ func TestStore_RecordedFetchPanicLoadsAsError(t *testing.T) {
 
 	// After a fetch panics or calls runtime.Goexit, lookups within the
 	// retry interval report ErrFetchCatalog. A registry load that returns
-	// that error must fail with it rather than raise the fetch's panic or
-	// Goexit again in a caller that never waited on the fetch.
+	// that error must fail with it. It must not raise the panic or the
+	// Goexit of the fetch again in a caller that never waited on the
+	// fetch.
 	tcs := map[string]struct {
 		transport yamltest.RoundTripFunc
 		raised    error
@@ -1040,9 +1042,9 @@ func TestStore_RecordedFetchPanicLoadsAsError(t *testing.T) {
 				return nil, fmt.Errorf("find catalog match: %w", err)
 			})
 
-			// A Schema that raises the failure again makes capturedRun
-			// report the panic or the Goexit, neither of which matches the
-			// errors of a failed load.
+			// A call to Schema that raises the failure again makes
+			// capturedRun report the panic or the Goexit, neither of which
+			// matches the errors of a failed load.
 			err := capturedRun(t, func() error {
 				_, err := reg.Schema(t.Context(), ref)
 
@@ -1057,9 +1059,9 @@ func TestStore_RecordedFetchPanicLoadsAsError(t *testing.T) {
 func TestStore_ContextEndsAfterFetch(t *testing.T) {
 	t.Parallel()
 
-	// The lookup's context ends only after the fetch has finished, so both
-	// cases of the lookup's wait are ready at once. The fetch's outcome
-	// must count every time.
+	// The context of the lookup ends only after the fetch has finished, so
+	// both cases of its wait are ready at the same time. The lookup must
+	// report the outcome of the fetch every time.
 	tcs := map[string]struct {
 		transport yamltest.RoundTripFunc
 		filter    func(schemastore.CatalogEntry) bool
@@ -1253,8 +1255,8 @@ func TestWithCatalog_Error(t *testing.T) {
 
 	errDownload := errors.New("download broke")
 
-	// The store's registry has no schema.Access, so it refuses a Ref that
-	// a document names.
+	// The registry of the store does not have a schema.Access, so it
+	// refuses a Ref that a document names.
 	doc := yamltest.FirstDocument(t, "kind: App\n",
 		niceyaml.WithFilePath("configs/app.yaml"), niceyaml.WithFS(yamltest.MapFS(map[string]string{
 			"configs/catalog.json": marshalCatalog(t, testCatalog),
@@ -1288,7 +1290,8 @@ func TestWithCatalog_Error(t *testing.T) {
 			err:  errDownload,
 			want: `fetch schema catalog: load catalog "catalog": download broke`,
 		},
-		// The store names the catalog whatever the words of the error.
+		// The store names the catalog even when the error of the Loadable
+		// quotes the same name.
 		"Loadable error that quotes its key": {
 			ref: schema.Loadable("catalog", func(context.Context) ([]byte, error) {
 				return nil, fmt.Errorf("download %q: %w", "catalog", errDownload)
@@ -1398,7 +1401,7 @@ func TestWithCatalog_FileError(t *testing.T) {
 func TestStore_ZeroRefreshTimeout(t *testing.T) {
 	t.Parallel()
 
-	// A zero timeout keeps the default rather than expiring every fetch
+	// A zero timeout keeps the default. Otherwise every fetch expires
 	// before it starts.
 	store := newCatalogStore(t, testCatalog, schemastore.WithRefreshTimeout(0))
 
@@ -1408,10 +1411,10 @@ func TestStore_ZeroRefreshTimeout(t *testing.T) {
 func TestStore_NilHTTPClient(t *testing.T) {
 	t.Parallel()
 
-	// A nil client keeps the default rather than panicking on the first
-	// fetch. The default client needs a real server, so this is the one
-	// test in the package that starts one. See respondCatalog for why the
-	// other tests fetch from memory.
+	// A nil client keeps the default. Otherwise the first fetch panics.
+	// The default client needs a real server, so this is the one test in
+	// the package that starts one. See respondCatalog for why the other
+	// tests fetch from memory.
 	data := marshalCatalog(t, testCatalog)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1431,13 +1434,12 @@ func TestStore_NilHTTPClient(t *testing.T) {
 func TestStore_FetchError(t *testing.T) {
 	t.Parallel()
 
-	// With no catalog ever loaded, a failed fetch surfaces from the
-	// lookup.
+	// Before any catalog has loaded, a lookup reports a failed fetch.
 	tcs := map[string]*schemastore.Store{
 		"server error": newStore(serverError.Client()),
 		"invalid json": newStore(yamltest.Respond(http.StatusOK, "not json").Client()),
 
-		// A JSON body with no schemas array is not a catalog, so the store
+		// A JSON body with no schemas array is not a catalog. So the store
 		// treats it as a failed fetch rather than as a catalog with no
 		// entries.
 		"null":         newStore(yamltest.Respond(http.StatusOK, `null`).Client()),
@@ -1592,7 +1594,7 @@ func TestStore_RetryAfter(t *testing.T) {
 		requireFetchError(t, store)
 		assert.Equal(t, int32(1), fetchCount.Load())
 
-		// Once the interval passes, the next lookup tries again.
+		// After the interval passes, the next lookup fetches again.
 		time.Sleep(30 * time.Millisecond)
 
 		requireFetchError(t, store)
@@ -1612,9 +1614,9 @@ func TestStore_NonPositiveRetryAfter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// A non-positive interval keeps the default rather than
-			// retrying on every lookup, which costs one refresh timeout
-			// each.
+			// An interval of zero or less keeps the default. Otherwise the
+			// store fetches again on every lookup, and each lookup can
+			// cost one refresh timeout.
 			store, fetchCount := newCountingStore(serverError, schemastore.WithRetryAfter(interval))
 
 			for range 5 {
@@ -1635,7 +1637,7 @@ func TestStore_EmptyCatalog(t *testing.T) {
 
 	store := newCatalogStore(t, catalog)
 
-	// No schemas in catalog means no matches.
+	// An empty catalog does not match any path.
 	_, err := store.FindMatch(t.Context(), "config.yaml")
 	require.ErrorIs(t, err, schemastore.ErrNoCatalogMatch)
 }
@@ -1652,7 +1654,7 @@ func TestStore_CanceledContext(t *testing.T) {
 		t.Parallel()
 
 		synctest.Test(t, func(t *testing.T) {
-			// Use short TTL so cache expires quickly.
+			// A short TTL lets the cache expire quickly.
 			store, fetchCount := newCountingStore(
 				respondCatalog(t, testCatalog),
 				schemastore.WithCacheTTL(10*time.Millisecond),
@@ -1660,15 +1662,15 @@ func TestStore_CanceledContext(t *testing.T) {
 
 			requireEntry(t, store, "Test")
 
-			// Wait for cache to expire.
+			// Let the cache expire.
 			time.Sleep(20 * time.Millisecond)
 
-			// Create a canceled context.
+			// The lookup gets a context that has already ended.
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 
-			// FindMatch skips the refresh with a canceled context but
-			// still returns cached data.
+			// FindMatch does not start a refresh with a canceled context,
+			// but it still returns the cached entry.
 			entry, err := store.FindMatch(ctx, "config.yaml")
 			require.NoError(t, err)
 			assert.Equal(t, "Test", entry.Name)
@@ -1714,7 +1716,7 @@ func TestStore_RefetchFails(t *testing.T) {
 	}{
 		"server error": {status: http.StatusInternalServerError},
 
-		// A JSON body with no schemas array is not a catalog, so the store
+		// A JSON body with no schemas array is not a catalog. So the store
 		// keeps the previous catalog rather than replacing it with one
 		// that has no entries.
 		"null":         {status: http.StatusOK, body: `null`},
@@ -1727,8 +1729,8 @@ func TestStore_RefetchFails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Inside the bubble, the sleep below moves the fake clock past
-			// the cache TTL without waiting in real time.
+			// Inside the bubble, time.Sleep moves the fake clock past the
+			// cache TTL without waiting in real time.
 			synctest.Test(t, func(t *testing.T) {
 				first, later := respondCatalog(t, testCatalog), yamltest.Respond(tc.status, tc.body)
 
@@ -1736,7 +1738,7 @@ func TestStore_RefetchFails(t *testing.T) {
 
 				// The transport serves the catalog first and the response
 				// of the case after. It does not open a socket, so it
-				// counts only the store's own requests.
+				// counts only the requests of the store.
 				client := yamltest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 					if requestCount.Add(1) > 1 {
 						return later(r)
@@ -1745,25 +1747,25 @@ func TestStore_RefetchFails(t *testing.T) {
 					return first(r)
 				}).Client()
 
-				// Use short TTL so cache expires quickly.
+				// A short TTL lets the cache expire quickly.
 				store := newStore(client, schemastore.WithCacheTTL(10*time.Millisecond))
 
-				// First fetch succeeds.
+				// The first fetch succeeds.
 				requireEntry(t, store, "Test")
 				assert.Equal(t, int32(1), requestCount.Load())
 
-				// Wait for cache to expire.
+				// Let the cache expire.
 				time.Sleep(20 * time.Millisecond)
 
-				// FindMatch triggers a refetch which fails, but still
-				// returns cached data.
+				// FindMatch starts a refresh, which fails, but it still
+				// returns the cached entry.
 				requireEntry(t, store, "Test")
 
-				// Verify the store attempted the refetch.
+				// The store sent a second request for the refresh.
 				assert.Equal(t, int32(2), requestCount.Load())
 
-				// Inside the retry interval the store serves stale data
-				// without a request.
+				// Inside the retry interval, the store serves the previous
+				// catalog and does not send a request.
 				requireEntry(t, store, "Test")
 				assert.Equal(t, int32(2), requestCount.Load())
 			})
@@ -1801,8 +1803,8 @@ func TestStore_Resolve(t *testing.T) {
 
 		// Go runs a test with the package directory as its working
 		// directory, so the pattern names that directory. A relative path
-		// that leaves the directory out does not match it, whatever the
-		// working directory is.
+		// that leaves out the directory does not match the pattern,
+		// whatever the working directory is.
 		cwd, err := os.Getwd()
 		require.NoError(t, err)
 
@@ -1864,7 +1866,7 @@ func TestStore_Resolve(t *testing.T) {
 	t.Run("error when schema URL not found", func(t *testing.T) {
 		t.Parallel()
 
-		// The client serves the catalog alone, so the schema URL gets
+		// The client serves only the catalog, so the schema URL gets
 		// status 404.
 		client := newRoutingClient(map[string]string{
 			catalogURL: marshalCatalog(t, testCatalog),
@@ -2040,7 +2042,7 @@ func TestIntegration(t *testing.T) {
 // Helper functions.
 
 // newStore creates a [*schemastore.Store] that fetches its catalog from
-// catalogURL through client, with opts applied after.
+// catalogURL through client. It applies opts after those settings.
 func newStore(client *http.Client, opts ...schemastore.Option) *schemastore.Store {
 	return schemastore.New(append([]schemastore.Option{
 		schemastore.WithCatalog(schema.URL(catalogURL)),
@@ -2049,7 +2051,7 @@ func newStore(client *http.Client, opts ...schemastore.Option) *schemastore.Stor
 }
 
 // newCatalogStore creates a [*schemastore.Store] whose client answers
-// every URL with catalog as JSON, with opts applied after.
+// every URL with catalog as JSON. It applies opts after the client.
 func newCatalogStore(tb testing.TB, catalog schemastore.Catalog, opts ...schemastore.Option) *schemastore.Store {
 	tb.Helper()
 
@@ -2057,8 +2059,8 @@ func newCatalogStore(tb testing.TB, catalog schemastore.Catalog, opts ...schemas
 }
 
 // newCountingStore creates a [*schemastore.Store] that fetches its catalog
-// through rt, with opts applied after. It also returns a count of the
-// requests the store has sent.
+// through rt. It applies opts after the client. It also returns a count of
+// the requests that the store has sent.
 func newCountingStore(rt http.RoundTripper, opts ...schemastore.Option) (*schemastore.Store, *atomic.Int32) {
 	client, requests := yamltest.CountingClient(rt)
 
@@ -2067,8 +2069,8 @@ func newCountingStore(rt http.RoundTripper, opts ...schemastore.Option) (*schema
 
 // newFailingRefreshStore creates a [*schemastore.Store] whose transport
 // answers the first request with testCatalog and every later one with
-// status 503, with opts applied after. It also returns a count of the
-// requests the store has sent.
+// status 503. It applies opts after the client. It also returns a count of
+// the requests that the store has sent.
 func newFailingRefreshStore(tb testing.TB, opts ...schemastore.Option) (*schemastore.Store, *atomic.Int32) {
 	tb.Helper()
 
@@ -2092,9 +2094,9 @@ func newFailingRefreshStore(tb testing.TB, opts ...schemastore.Option) (*schemas
 // rather than from test servers on http.DefaultTransport. Closing a test
 // server closes the idle connections of http.DefaultTransport. That
 // transport returns a connection to its idle pool immediately before it
-// passes on a response without a body. So a request that another test has
-// in flight can fail with "transport connection broken" instead of getting
-// its response.
+// returns a response without a body to the client. So a request that
+// another test has in flight can fail with "transport connection broken"
+// instead of getting its response.
 func respondCatalog(tb testing.TB, catalog schemastore.Catalog) yamltest.RoundTripFunc {
 	tb.Helper()
 
@@ -2128,9 +2130,10 @@ func goexitFilter(schemastore.CatalogEntry) bool {
 }
 
 // raisedByLookup looks config.yaml up in store and returns what the lookup
-// raises, as [capture.Run] reports it: a [*capture.PanicError] for a panic
-// and [capture.ErrGoexit] for a call to runtime.Goexit. It returns
-// errLookupReturned for a lookup that returns.
+// raises, as [capture.Run] reports it. A panic gives a
+// [*capture.PanicError], and a call to runtime.Goexit gives
+// [capture.ErrGoexit]. For a lookup that returns, raisedByLookup returns
+// errLookupReturned.
 func raisedByLookup(t *testing.T, store *schemastore.Store) error {
 	t.Helper()
 
@@ -2183,17 +2186,17 @@ func marshalCatalog(tb testing.TB, catalog schemastore.Catalog) string {
 }
 
 // newHeldStore creates a [*schemastore.Store] whose transport answers
-// every URL with a one-entry catalog whose pattern matches every YAML
-// file, with opts applied after. The entry takes its name from the request
-// count, so the first reads "Catalog 1". The transport answers the first
-// immediate requests at once and holds each later one until the caller
-// calls release or the request's context ends. The returned counter
-// reports the requests the transport has received. Cleanup releases held
-// requests.
+// every URL with a one-entry catalog whose pattern matches every .yaml
+// file. It applies opts after the client. The entry takes its name from
+// the request count, so the first one is "Catalog 1". The transport
+// answers the first immediate requests at once and holds each later one
+// until the caller calls release or the context of the request ends. The
+// returned counter holds the number of requests that the transport has
+// received. The cleanup of the test releases the held requests.
 //
-// The transport stands in for a test server so the store works inside a
-// synctest bubble, where a goroutine waiting on a socket does not count as
-// durably blocked.
+// The transport replaces a test server so that the store works inside a
+// synctest bubble. There, a goroutine that waits on a socket does not
+// count as durably blocked.
 func newHeldStore(
 	t *testing.T,
 	immediate int32,
@@ -2268,8 +2271,8 @@ func requireRef(t *testing.T, store *schemastore.Store, filePath, wantURL string
 	return ref
 }
 
-// findMatchResult holds what a FindMatch call started by findMatchAsync
-// returned.
+// findMatchResult holds what the FindMatch call that findMatchAsync
+// started returned.
 type findMatchResult struct {
 	err   error
 	entry schemastore.CatalogEntry
@@ -2340,8 +2343,8 @@ func TestStore_ParseErrorRedactsCredentials(t *testing.T) {
 	_, err := store.FindMatch(t.Context(), "a.yaml")
 	require.Error(t, err)
 
-	// The catalog URL in the message does not carry a password, the same
-	// as when the fetch itself fails.
+	// The message hides the password of the catalog URL, as the error of a
+	// failed fetch does.
 	assert.Contains(t, err.Error(), "svc:xxxxx@")
 	assert.NotContains(t, err.Error(), "hunter2")
 }
@@ -2352,8 +2355,8 @@ func TestStore_FindMatchSupportedPatterns(t *testing.T) {
 	// A pattern whose braces expand past the limit does not match a file.
 	braces := strings.Repeat("{a,b}", 11) + ".yaml"
 
-	// Expanding this exclusion takes all the work the limit allows. The
-	// "!" adds a byte to each of the 512 patterns that the expansion
+	// Expanding this exclusion takes all the work that the limit allows.
+	// The "!" adds a byte to each of the 512 patterns that the expansion
 	// builds. So the store must check the exclusion without it, as
 	// matching does, to keep the exclusion.
 	excludeName := strings.Repeat("a", 512) + strings.Repeat("b", 1008) + ".yaml"
@@ -2366,11 +2369,12 @@ func TestStore_FindMatchSupportedPatterns(t *testing.T) {
 	require.ErrorIs(t, err, filepaths.ErrBraceLimit)
 
 	// The store keeps the patterns of an entry that can match a YAML file
-	// and drops the rest, and FindMatch returns the patterns it kept.
+	// and drops the rest. FindMatch returns the patterns that the store
+	// kept.
 	catalog := schemastore.Catalog{Schemas: []schemastore.CatalogEntry{
 		// A pattern whose extension holds a wildcard can match a YAML
-		// file, so the store keeps it. The store drops a pattern whose
-		// literal extension it does not support.
+		// file, so the store keeps it. It drops a pattern whose literal
+		// extension it does not support.
 		{
 			Name:      "Azure Pipelines",
 			URL:       "https://example.com/azure.json",
@@ -2380,7 +2384,7 @@ func TestStore_FindMatchSupportedPatterns(t *testing.T) {
 		// A file name without an extension can belong to a YAML file, as
 		// .clang-format and .yamllint do. So the store keeps such a
 		// pattern beside the patterns with a YAML extension. It still
-		// drops a pattern with an extension it does not support.
+		// drops a pattern with an extension that it does not support.
 		{
 			Name:      "clang-format",
 			URL:       "https://example.com/clang-format.json",
@@ -2423,7 +2427,7 @@ func TestStore_FindMatchSupportedPatterns(t *testing.T) {
 
 		// The store drops a pattern whose braces expand past the limit
 		// from the entry, as it drops a pattern for a format that is not
-		// YAML. An entry left with no pattern matches nothing.
+		// YAML. An entry left without patterns does not match any file.
 		{
 			Name:      "Mixed",
 			URL:       "https://example.com/mixed.json",
