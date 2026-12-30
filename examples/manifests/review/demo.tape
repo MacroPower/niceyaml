@@ -38,10 +38,11 @@ Type "y"
 Sleep 2
 Type "n"
 
-# The summary blocks the file, because the schema of v1 refuses the color.
+# The plan blocks the file, because the Go type of v1 does not
+# declare the color.
 Sleep 4
 
-# Take the skip back and accept the removal.
+# Undo the skip and accept the removal.
 Type "u"
 Sleep 1.5
 Type "y"

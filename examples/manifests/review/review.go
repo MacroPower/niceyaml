@@ -27,16 +27,16 @@ var (
 	quit = key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit"))
 
 	// The registry declares the edits of v1 one time. A load runs them in
-	// memory on each file of v1beta1, a rewrite writes their result, and
-	// the walkthrough asks the user about each one.
+	// memory on each document of v1beta1, a rewrite writes their result,
+	// and the walkthrough asks the user about each edit.
 	registry = manifest.MustNewRegistry(
 		manifest.WithAppName("cafe"),
 		manifest.WithKinds(manifest.NewKind[menu.Item]("MenuItem",
 			manifest.NameField(paths.Doc().Child("metadata", "name")),
 			manifest.Version("cafe.jacobcolvin.com/v1beta1"),
 			manifest.Version("cafe.jacobcolvin.com/v1",
-				// The schema of v1 requires a price, so a rewrite without the
-				// rename of cost blocks its file.
+				// The schema of v1 requires a price, so a plan blocks the
+				// file when the user skips the rename of cost.
 				manifest.Schema(menu.Schema),
 				manifest.Migrate(spec.Child("cost"), renameCost),
 				manifest.Migrate(spec.Child("diet"), dietaryList),
@@ -46,9 +46,9 @@ var (
 	)
 )
 
-// renameCost renames the cost of an item to price. An edit gives itself
-// the title and the reason that the walkthrough shows. It sets both
-// through the node of its call, so they can name what the file holds.
+// renameCost renames the cost of an item to price. Every edit can set the
+// title and the reason that the walkthrough shows. It sets both on the
+// node of its call, so they can name what the file holds.
 func renameCost(_ context.Context, n *edit.Node) error {
 	n.SetEditTitle("Rename " + n.Key() + " to price")
 	n.SetEditReason("v1 reads the price of an item from price.")
@@ -71,8 +71,8 @@ func dietaryList(ctx context.Context, n *edit.Node) error {
 		return err
 	}
 
-	// Each call that edits takes a reason of its own, which the
-	// walkthrough shows below the line that the call writes.
+	// Each call that edits the document can take a reason of its own. The
+	// walkthrough shows that reason below the line that the call writes.
 	return n.Set(ctx, []string{diet}, edit.Flow(), edit.WithReason("a list of one diet"))
 }
 
@@ -163,9 +163,9 @@ func main() {
 		return
 	}
 
-	// Last returns the plan that the user confirmed. Its Apply writes
-	// each file that changes atomically. The files of this example are
-	// embedded, so the example prints the plan in place of the write.
+	// Last returns the plan that the user confirmed. An Apply of the plan
+	// atomically writes each file that changes. This example embeds its
+	// files, so it prints the plan and does not call Apply.
 	plan := planner.Last()
 
 	fmt.Println("\nPrint the plan that the user confirmed:")
@@ -185,9 +185,9 @@ func main() {
 
 	fmt.Println(plan.Summary())
 
-	// An edit that the user skipped can leave a document that the schema
-	// of v1 refuses. The plan blocks the file of such a document, and its
-	// error names the problem.
+	// A plan runs the checks of a load on the result of the edits. When
+	// the user skips an edit that a document needs, the document fails a
+	// check. The plan then blocks its file, and Err returns the problem.
 	if plan.Err() != nil {
 		fmt.Println("\nPrint the problems of the plan:")
 		lipgloss.Println(p.PrintError(plan.Err()))
