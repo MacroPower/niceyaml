@@ -12,16 +12,17 @@ import (
 // invisible, the same rule that [Blend] applies. When both colors are
 // absent, Override returns nil, as [Blend] does.
 //
-// Override clamps the color that it returns to the sRGB gamut, as [Blend]
-// does. The result renders as a valid Select Graphic Rendition (SGR)
-// sequence.
+// Override returns the color as it is, even when a channel of a
+// [colorful.Color] lies outside the sRGB gamut. The RGBA method of that
+// type clamps each channel, so the color still renders as a valid Select
+// Graphic Rendition (SGR) sequence.
 func Override(base, overlay color.Color) color.Color {
 	if _, ok := visible(overlay); ok {
-		return Clamped(overlay)
+		return overlay
 	}
 
 	if _, ok := visible(base); ok {
-		return Clamped(base)
+		return base
 	}
 
 	return nil
@@ -40,7 +41,7 @@ func Override(base, overlay color.Color) color.Color {
 //
 // A color is absent when it is nil, [lipgloss.NoColor], or invisible. When
 // both colors are absent, Blend returns nil. When one is absent, Blend
-// returns the other, clamped to the sRGB gamut.
+// returns the other as it is, as [Override] does.
 func Blend(c1, c2 color.Color) color.Color {
 	cf1, visible1 := visible(c1)
 	cf2, visible2 := visible(c2)
@@ -49,17 +50,18 @@ func Blend(c1, c2 color.Color) color.Color {
 	case !visible1 && !visible2:
 		return nil
 	case !visible1:
-		return Clamped(c2)
+		return c2
 	case !visible2:
-		return Clamped(c1)
+		return c1
 	}
 
-	return color.RGBAModel.Convert(cf1.BlendLab(cf2, 0.5).Clamped())
+	// The conversion reads the mix through RGBA, which clamps it.
+	return color.RGBAModel.Convert(cf1.BlendLab(cf2, 0.5))
 }
 
-// visible clamps c, converts it for blending, and reports whether it is
-// visible. A visible color is not nil, is not [lipgloss.NoColor], and has
-// an alpha of more than zero.
+// visible converts c for blending and reports whether it is visible. The
+// conversion clamps c to the sRGB gamut. A visible color is not nil, is not
+// [lipgloss.NoColor], and has an alpha of more than zero.
 func visible(c color.Color) (colorful.Color, bool) {
 	if c == nil {
 		return colorful.Color{}, false
@@ -69,20 +71,7 @@ func visible(c color.Color) (colorful.Color, bool) {
 		return colorful.Color{}, false
 	}
 
-	return colorful.MakeColor(Clamped(c))
-}
-
-// Clamped returns c clamped to the sRGB gamut, where every channel lies
-// between 0 and 1, inclusive. It clamps only a [colorful.Color], because
-// the float channels of that type can hold a value outside the range. It
-// returns c as it is when c has another type, or when only rounding error
-// puts a channel outside the range.
-func Clamped(c color.Color) color.Color {
-	if cf, ok := c.(colorful.Color); ok && !cf.IsValid() {
-		return cf.Clamped()
-	}
-
-	return c
+	return colorful.MakeColor(c)
 }
 
 // BlendStyles blends two [lipgloss.Style] values. It blends the

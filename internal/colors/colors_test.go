@@ -34,10 +34,10 @@ func TestOverride(t *testing.T) {
 		want    color.Color
 	}{
 		"overlay valid returns overlay": {base: red, overlay: blue, want: blue},
-		"overlay outside the gamut is clamped": {
+		"overlay outside the gamut returns overlay": {
 			base:    red,
 			overlay: colorful.Color{R: -0.2, G: 1.4, B: 0.5},
-			want:    colorful.Color{R: 0, G: 1, B: 0.5},
+			want:    colorful.Color{R: -0.2, G: 1.4, B: 0.5},
 		},
 	}
 
@@ -55,8 +55,8 @@ func TestAbsentColor(t *testing.T) {
 	t.Parallel()
 
 	// Override and Blend share one rule for an absent color. Both return
-	// the other color, clamped to the gamut. When both colors are absent,
-	// they return nil.
+	// the other color as it is. When both colors are absent, they return
+	// nil.
 	tcs := map[string]struct {
 		base    color.Color
 		overlay color.Color
@@ -68,7 +68,7 @@ func TestAbsentColor(t *testing.T) {
 		"overlay nil with base outside the gamut": {
 			base:    colorful.Color{R: -0.2, G: 1.4, B: 0.5},
 			overlay: nil,
-			want:    colorful.Color{R: 0, G: 1, B: 0.5},
+			want:    colorful.Color{R: -0.2, G: 1.4, B: 0.5},
 		},
 		"base nil":       {base: nil, overlay: blue, want: blue},
 		"base NoColor":   {base: lipgloss.NoColor{}, overlay: blue, want: blue},
@@ -151,8 +151,8 @@ func TestBlend_InGamut(t *testing.T) {
 	t.Parallel()
 
 	// The LAB midpoint of two in-gamut colors can lie outside the sRGB
-	// gamut. Blend clamps every channel, so lipgloss prints a valid SGR
-	// sequence.
+	// gamut. Blend clamps every channel of the mix, so lipgloss prints a
+	// valid SGR sequence.
 	tcs := map[string]struct {
 		c1 color.Color
 		c2 color.Color
@@ -170,7 +170,8 @@ func TestBlend_InGamut(t *testing.T) {
 			c2: color.RGBA{R: 0, G: 0, B: 255, A: 255},
 		},
 		"out of gamut against NoColor": {
-			// Blend also clamps a color that it returns without a mix.
+			// Blend returns a lone color as it is, and the RGBA method of
+			// the color clamps it.
 			c1: colorful.Color{R: 1.8, G: -0.4, B: 0.5},
 			c2: lipgloss.NoColor{},
 		},
@@ -336,6 +337,36 @@ func TestStyles_Colors(t *testing.T) {
 
 				// The rendered text carries the letters of the transforms.
 				assert.Equal(t, want.Render("x"), got.Render("x"))
+			})
+		}
+	}
+}
+
+func TestStyles_OutOfGamut(t *testing.T) {
+	t.Parallel()
+
+	// A color outside the sRGB gamut that only one style sets renders with
+	// each channel clamped.
+	plain := lipgloss.NewStyle()
+	bad := colorful.Color{R: -0.2, G: 1.4, B: 0.5}
+
+	tcs := map[string]struct {
+		base    lipgloss.Style
+		overlay lipgloss.Style
+		want    string
+	}{
+		"only base has a foreground":    {base: plain.Foreground(bad), overlay: plain, want: "38;2;0;255;128"},
+		"only overlay has a foreground": {base: plain, overlay: plain.Foreground(bad), want: "38;2;0;255;128"},
+		"only base has a background":    {base: plain.Background(bad), overlay: plain, want: "48;2;0;255;128"},
+		"only overlay has a background": {base: plain, overlay: plain.Background(bad), want: "48;2;0;255;128"},
+	}
+
+	for layerName, fn := range layers {
+		for name, tc := range tcs {
+			t.Run(layerName+"/"+name, func(t *testing.T) {
+				t.Parallel()
+
+				assert.Equal(t, "\x1b["+tc.want+"mx\x1b[m", fn(tc.base, tc.overlay).Render("x"))
 			})
 		}
 	}

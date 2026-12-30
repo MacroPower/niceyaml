@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-
-	"go.jacobcolvin.com/niceyaml/internal/colors"
 )
 
 var (
@@ -219,10 +217,6 @@ func colorToHex(c color.Color) string {
 	if !isColorSet(c) {
 		return ""
 	}
-
-	// RGBA wraps a colorful.Color channel that lies outside the sRGB
-	// gamut, so a negative channel encodes bright. Clamp the color first.
-	c = colors.Clamped(c)
 
 	// RGBA premultiplies the channels by alpha, so a translucent color
 	// encodes darker than it is. NRGBA holds the channels as given.
