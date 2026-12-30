@@ -20792,6 +20792,32 @@ func TestDocument_Decode_YAMLReadings(t *testing.T) {
 			input: stringtest.LinesCRLF("a: 'b", "", "  c'"),
 			want:  map[string]any{"a": "b\nc"},
 		},
+		"tab before a line break inside a single-quoted value": {
+			// Go-yaml keeps the tab, so it reads "b\t c".
+			input: "a: 'b\t\n  c'\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"space and tab before a line break inside a single-quoted value": {
+			input: "a: 'b \t\n  c'\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"tab and space before a line break inside a single-quoted value": {
+			input: "a: 'b\t \n  c'\n",
+			want:  map[string]any{"a": "b c"},
+		},
+		"tab before an empty line inside a single-quoted value": {
+			// Go-yaml reads "b\t\nc".
+			input: "a: 'b\t\n\n  c'\n",
+			want:  map[string]any{"a": "b\nc"},
+		},
+		"tab before a line break inside a single-quoted key": {
+			input: "? 'b\t\n  c'\n: 1\n",
+			want:  map[string]any{"b c": uint64(1)},
+		},
+		"tab before a line break inside a single-quoted item of a flow sequence": {
+			input: "m: ['b\t\n  c']\n",
+			want:  map[string]any{"m": []any{"b c"}},
+		},
 		"crlf inside a double-quoted item of a flow sequence": {
 			input: stringtest.LinesCRLF(`m: ["b`, `  c"]`),
 			want:  map[string]any{"m": []any{"b c"}},

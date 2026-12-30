@@ -194,6 +194,14 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			want:   "a: b\tc\nb: 2\n",
 		},
+		"value after a single-quoted value with a tab before a line break": {
+			// Go-yaml's lexer keeps the tab in the value. The check reads
+			// the text as YAML does.
+			before: "a: 'b\t\n  c'\nb: 1\n",
+			path:   paths.Doc().Child("b"),
+			value:  2,
+			want:   "a: 'b\t\n  c'\nb: 2\n",
+		},
 		"value after a key after a tab in a flow mapping": {
 			// Go-yaml's lexer refuses the key after the tab as a key
 			// indented by a tab. The check reads the text as YAML does.

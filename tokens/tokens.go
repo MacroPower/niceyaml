@@ -488,6 +488,11 @@ import (
 //     space as a line feed does. The lexer reads the "\r" and the "\n" as
 //     two line breaks, so it reads "a: \"b\r\n  c\"" as {a: "b\nc"}. The
 //     copy reads {a: "b c"}.
+//   - A line break inside a single-quoted scalar folds with the spaces and
+//     tabs before it, as in a double-quoted scalar. The lexer keeps the
+//     last tab before the line break, and the spaces and tabs before that
+//     tab. So it reads "a: 'b\t\n  c'" as {a: "b\t c"}. The copy reads
+//     {a: "b c"}.
 //   - A "#" opens a comment only after a space, a tab, or a line break, or
 //     at the start of the source. Outside a plain scalar, the copy reports
 //     a "#" that another rune precedes as an invalid token that runs to

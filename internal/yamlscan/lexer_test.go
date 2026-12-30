@@ -7303,6 +7303,46 @@ func TestTokenize_Values(t *testing.T) {
 			input: "a: 'b\r\n\r\n  c'",
 			want:  "b\nc",
 		},
+		"tab before a line break inside a single-quoted scalar": {
+			// Go-yaml reads "b\t c".
+			input: "a: 'b\t\n  c'",
+			want:  "b c",
+		},
+		"tab between spaces before a line break inside a single-quoted scalar": {
+			// Go-yaml reads "b \t c".
+			input: "a: 'b \t \n  c'",
+			want:  "b c",
+		},
+		"tab before an empty line inside a single-quoted scalar": {
+			// Go-yaml reads "b\t\nc".
+			input: "a: 'b\t\n\n  c'",
+			want:  "b\nc",
+		},
+		"tab before a crlf inside a single-quoted scalar": {
+			// Go-yaml reads "b\t\nc".
+			input: "a: 'b\t\r\n  c'",
+			want:  "b c",
+		},
+		"tab alone on the first line of a single-quoted scalar": {
+			// Go-yaml reads "\t c".
+			input: "a: '\t\n  c'",
+			want:  " c",
+		},
+		"tab inside a line and before the closing quote of a single-quoted scalar": {
+			// Control: go-yaml reads the same text.
+			input: "a: 'b\tc\n  d\t'",
+			want:  "b\tc d\t",
+		},
+		"tab before a line break inside a double-quoted scalar": {
+			// Control: go-yaml reads the same text.
+			input: "a: \"b\t\n  c\"",
+			want:  "b c",
+		},
+		"escaped tab before a line break inside a double-quoted scalar": {
+			// Control: folding keeps an escaped tab.
+			input: "a: \"b\\t\n  c\"",
+			want:  "b\t c",
+		},
 		"tab inside a plain scalar": {
 			// Go-yaml drops the tab and reads "bc".
 			input: "a: b\tc",

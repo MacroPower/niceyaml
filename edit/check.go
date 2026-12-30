@@ -247,6 +247,8 @@ type finalParse struct {
 //     "? |\n\n: 1\n" and "a: |\n\n# c\nb: 1\n".
 //   - It reads a CRLF inside a quoted scalar as two line breaks, as in
 //     "a: \"b\r\n  c\"".
+//   - It keeps a tab before a line break of a single-quoted scalar, as in
+//     "a: 'b\t\n  c'".
 //   - It takes the indent of a block scalar whose first line opens with a
 //     tab from the rune after the tab, as in "a: |\n  \tfoo\n   bar\n".
 func (d *Doc) parseFinal(start string) func() finalParse {
@@ -391,6 +393,8 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 //     front of the comment line of "a: |\n\n# c\nb: 1\n".
 //   - It reads a CRLF inside a quoted scalar as two line breaks. So it
 //     reads "b\nc" in "a: \"b\r\n  c\"".
+//   - It keeps a tab before a line break of a single-quoted scalar. So it
+//     reads "b\t c" in "a: 'b\t\n  c'".
 //   - It takes the indent of a block scalar whose first line opens with a
 //     tab from the rune after the tab. So it reads "\tfoo\nbar\n" in
 //     "a: |\n  \tfoo\n   bar\n", and it cuts the block of

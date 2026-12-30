@@ -357,7 +357,9 @@ func (s *Scanner) scanSingleQuote(ctx *Context) (*token.Token, error) {
 		if s.isNewLineChar(c) {
 			notSpaceIdx := -1
 			for i := len(value) - 1; i >= 0; i-- {
-				if value[i] == ' ' {
+				// niceyaml: folding drops the tabs before a line break too.
+				// Upstream drops only the spaces after the last tab.
+				if value[i] == ' ' || value[i] == '\t' {
 					continue
 				}
 				notSpaceIdx = i
