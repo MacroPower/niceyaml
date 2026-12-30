@@ -857,11 +857,11 @@
  // indentPast moves each line in lines that holds more than blanks right
  // by the same count of spaces, so that the leftmost of those lines starts
  // with indent spaces. It changes nothing when each of those lines starts
-@@ -1475,9 +1690,6 @@
+@@ -1471,9 +1686,6 @@
  		// between a quoted key and its colon, as in "{'a'\t: 1}".
  		text = quoteTabs(text, tk)
  	}
--	if isAnchorName(tk.Prev) || tk.Prev != nil && tk.Prev.Type == token.TagType && !f.bareProps {
+-	if isAnchorName(tk.Prev) || tk.Prev != nil && tk.Prev.Type == token.TagType {
 -		text = nameTabs(text)
 -	}
  	f.commentIndent = -1
@@ -948,13 +948,14 @@
  //
  // The blanks and the line breaks before the `?` stay. The props of the
  // key and the "<<" take the place of the `?`, on one line. Each comment
-@@ -3637,19 +3844,20 @@
+@@ -3632,21 +3839,22 @@
+ // collection, the formatter writes a colon after every key. The formatter
+ // writes "null" after a `?` alone, as formatNullKey does. It writes the
  // text of nullText after an anchor of the null, as in "? &x null" and
- // "? &x \"\"", unless bareNullKey reports the key. After a tag that
- // customStringTag reports, it writes `""` in place of "null", with or
+-// "? &x \"\"". After a tag that
+-// customStringTag reports, it writes `""` in place of "null", with or
 -// without an anchor, as in "? &x !!int \"\"". After a key that
-+// without an anchor, as in "? &x !<tag:x,2000:int> \"\"". After a key that
- // replacedNull reports, it writes the text of nullText, as in
+-// replacedNull reports, it writes the text of nullText, as in
 -// "? &x !!binary \"\"". After a key that spelledStringNull reports, it writes
 -// `""` in place of the tag, as in "? \"\"". The colon takes a line of its
 -// own at the column of the `?`. The lexer leaves the line breaks before
@@ -966,8 +967,12 @@
 -// the colon, or else the comment of the line of the `?`. A null after a `?`
 -// alone then holds no comment, so the formatter takes the comment of the
 -// line of the `?` from the token after the `?`.
-+// "? &x null" and "? &x !!binary \"\"". After a key that spelledStringNull
-+// reports, it writes `""` in place of the tag, as in "? \"\"". The colon
++// "? &x \"\"". After a tag that customStringTag reports, it writes `""` in
++// place of "null", with or without an anchor, as in
++// "? &x !<tag:x,2000:int> \"\"". After a key that replacedNull reports, it
++// writes the text of nullText, as in "? !!binary \"\"" and
++// "? &x !!binary \"\"". After a key that spelledStringNull reports, it
++// writes `""` in place of the tag, as in "? \"\"". The colon
 +// takes a line of its own at the column of the `?`. The scanner of
 +// internal/yamlscan gives the line breaks before the colon to the text of
 +// the colon, so the text of a `?` alone does not hold them. A colon on the
@@ -990,23 +995,6 @@
  }
  
  // unheldLineComment returns the comment after end on the line of end, when
-@@ -4258,12 +4466,12 @@
- // in a block mapping, as in "? &x null\n: b" for the entry of
- // "[? !t &x : b]". A key with a tag that customStringTag reports gets
- // `""` in place of that "null". A key that replacedNull reports gets the
--// text of nullText there, because go-yaml refuses the bare text. A key that stringNull reports gets `""` there too, as in
--// "? &x \"\"" for "? &x !<tag:yaml.org,2002:str>", because the decoder
--// reads the key as "".
-+// text of nullText there, because go-yaml refuses the bare text. A key that
-+// stringNull reports gets `""` there too, as in "? &x \"\"" for
-+// "? &x !<tag:yaml.org,2002:str>", because the decoder reads the key as "".
- func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
- 	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) ||
--		replacedNull(key.Value) || stringNull(key.Value) || inFlowCollection(key.Start) {
-+		replacedNull(key.Value) || stringNull(key.Value) || f.inFlowCollection(key.Start) {
- 		return false
- 	}
- 	pos := key.Start.Position
 @@ -4285,14 +4493,14 @@
  
  // inFlowCollection reports whether tk stands inside a flow collection of
@@ -1141,9 +1129,9 @@
  // lineAfter returns brings the token to its column, past the blanks that
  // its text starts with.
  //
-@@ -4735,11 +4979,12 @@
- // after the `?`, as in "? # c\n  &x", and formatNullKey does not return
- // it.
+@@ -4676,11 +4920,12 @@
+ // gives that comment to the key, or it gives the key a later comment and
+ // leaves this one to the tokens alone.
  //
 -// The lexer leaves the blanks after a `?` out of the text of the `?`, and
 -// the formatter can leave out a line comment that follows the `?`. The
@@ -1156,9 +1144,9 @@
 +// tags and the anchors below the `?` then starts with a line break, and
 +// the `?` ends its line. So formatNullKey writes a space after such a
 +// `?`, as formatMappingKey does, as in "? \n  !!str".
- func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, string) {
+ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
  	text := f.keyIndicator(key.Start)
- 	space := strings.HasSuffix(text, key.Start.Value)
+ 	var above string
 @@ -5051,6 +5296,29 @@
  	return f.formatKeyNode(key)
  }
@@ -1403,7 +1391,7 @@
  //
  // With comments, the formatter moves such a comment to a later line. The
  // comment takes the line break after it along. The text of the node then
-@@ -7977,18 +8268,23 @@
+@@ -7863,18 +8155,23 @@
  		next.Position.Line == tk.Position.Line
  }
  
@@ -1414,11 +1402,6 @@
 -// the `?` for each column between the two tokens, when the text of the
 -// `?` does not start with blanks. The colon of the key then keeps its
 -// column relative to the `?`.
--//
--// The lexer leaves the indent of a `?` that starts its line after a
--// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
--// Without comments, the text of such a `?` holds a line break for each
--// line of the comments before it. With comments, the formatter writes
 +// keyIndicator writes tk, the `?` of an explicit key. The scanner of
 +// internal/yamlscan gives the blanks between a "-" or a `?` and a `?`
 +// after it on the same line to the text of the later `?`, as in " ?" for
@@ -1426,7 +1409,11 @@
 +// keyIndicator writes a space before the `?` for each column between the
 +// two tokens, when the text of the `?` does not start with blanks. The
 +// colon of the key then keeps its column relative to the `?`.
-+//
+ //
+-// The lexer leaves the indent of a `?` that starts its line after a
+-// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
+-// Without comments, the text of such a `?` holds a line break for each
+-// line of the comments before it. With comments, the formatter writes
 +// The `?` that the parser puts in front of a flow collection key does not
 +// have text. The text of the key holds the blanks after the "-" or the
 +// `?`, as in " [" for "- [a]: b". So keyIndicator does not write blanks

@@ -298,7 +298,7 @@
  	if f.aliasThroughTag(n) {
  		// niceyaml: the decoder reads the alias under such a tag as the
  		// alias alone, as aliasThroughTag describes. So the formatter
-@@ -5397,6 +5598,14 @@
+@@ -5231,6 +5425,14 @@
  // anchor as a null and not as the collection, so liftsAliasTag reports the
  // tag of such an alias.
  //
@@ -312,8 +312,8 @@
 +//
  // The text also leaves out that tag before an alias of a scalar under a
  // binary tag, which the decoder reads as bytes and not as a string. So
- // under "%TAG !! tag:x,2000:", "c: !!u *x" gives
-@@ -5427,7 +5636,7 @@
+ // under "%TAG !! tag:x,2000:", "c: !!u *x" gives "c: !!binary aGk=" when x
+@@ -5245,7 +5447,7 @@
  	}
  	end := f.aliasScalar(alias)
  	_, null := end.node.(*ast.NullNode)
@@ -321,7 +321,7 @@
 +	if (f.underMerge || customStringTag(n) && !null) && f.aliasOfCollection(alias) {
  		return true
  	}
- 	if !end.ok {
+ 	return end.ok && customStringTag(n) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag
 @@ -7528,7 +7716,9 @@
  // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
  // does, except that an anchor of the key comes before its tag. The parser

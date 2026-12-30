@@ -45808,7 +45808,7 @@ func TestDocument_Decode_TagOfReferenceAliasInText(t *testing.T) {
 		"secondary handle before an anchor of a null key": {
 			ref:   "%TAG !! tag:a,2000:\n---\nx: &r\n  ? !!int &a\n  : 1\n",
 			input: "v: *r\n",
-			want:  "?  &a !<tag:a,2000:int> \"\"\n: 1\n",
+			want:  "? &a !<tag:a,2000:int> \"\"\n: 1\n",
 		},
 		"secondary handle on an alias of a tagged collection": {
 			ref:      secondary + "a: &x !!w [1, 2]\nb: &r !!u *x\n",
@@ -46251,83 +46251,83 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"anchor after a tag": {
 			input: "v:\n  ? !t &x\n  b: 2\n",
-			want:  "? !t &x\n:\nb: 2\n",
+			want:  "? &x null\n:\nb: 2\n",
 		},
 		"anchor after a tag before a document with a stray bracket": {
 			input: "v:\n  ? !t &x\n  b: 2\n---\n]\n",
-			want:  "? !t &x\n:\nb: 2\n",
+			want:  "? &x null\n:\nb: 2\n",
 		},
 		"anchor after a tag before a document end and a stray bracket": {
 			input: "v:\n  ? !t &x\n  b: 2\n...\n]\n",
-			want:  "? !t &x\n:\nb: 2\n",
+			want:  "? &x null\n:\nb: 2\n",
 		},
 		"anchor after a tag with a comment": {
 			input: "v:\n  ? !t &x # c\n  b: 2\n",
-			want:  "? !t &x # c\n:\nb: 2\n",
+			want:  "? &x null # c\n:\nb: 2\n",
 		},
 		"anchor before a key": {
 			input: "v:\n  ? &x\n  b: 2\n",
-			want:  "? &x\n:\nb: 2\n",
+			want:  "? &x null\n:\nb: 2\n",
 		},
 		"anchor with a comment before a key": {
 			input: "v:\n  ? &x # c\n  b: 2\n",
-			want:  "? &x # c\n:\nb: 2\n",
+			want:  "? &x null # c\n:\nb: 2\n",
 		},
 		"str tag after an anchor before a key": {
 			input: "v:\n  ? &x !!str\n  b: c\n",
-			want:  "? &x \"\" \n:\nb: c\n",
+			want:  "? &x \"\"\n:\nb: c\n",
 		},
 		"custom tag after an anchor before a key": {
 			input: "v:\n  ? &x !t\n  b: 2\n",
-			want:  "? &x !t\n:\nb: 2\n",
+			want:  "? &x null\n:\nb: 2\n",
 		},
 		"anchor below a tag before a key": {
 			input: "v:\n  ? !t\n    &x\n  b: 2\n",
-			want:  "? !t\n  &x\n:\nb: 2\n",
+			want:  "? \n  &x null\n:\nb: 2\n",
 		},
 		"tag below an anchor before a key": {
 			input: "v:\n  ? &x\n    !t\n  b: 2\n",
-			want:  "? &x\n  !t\n:\nb: 2\n",
+			want:  "? \n  &x null\n:\nb: 2\n",
 		},
 		"anchor below a tag before a colon": {
 			input: "v:\n  ? !t\n    &x\n  : 1\n",
-			want:  "? !t\n  &x\n: 1\n",
+			want:  "? \n  &x null\n: 1\n",
 		},
 		"anchor below the indicator before a key": {
 			input: "v:\n  ? \n    &x\n  b: 2\n",
-			want:  "? \n  &x\n:\nb: 2\n",
+			want:  "? \n  &x null\n:\nb: 2\n",
 		},
 		"anchor below a tag with a comment before a colon": {
 			input: "v:\n  ? !t # c\n    &x\n  : 1\n",
-			want:  "? !t # c\n  &x\n: 1\n",
+			want:  "? # c\n  &x null\n: 1\n",
 		},
 		"tag below an anchor with a comment before a key": {
 			input: "v:\n  ? &x # c\n    !t\n  b: 2\n",
-			want:  "? &x # c\n  !t\n:\nb: 2\n",
+			want:  "?  # c\n  &x null\n:\nb: 2\n",
 		},
 		"comment line between a tag and an anchor before a key": {
 			input: "v:\n  ? !t\n    # c\n    &x\n  b: 2\n",
-			want:  "? !t\n  # c\n  &x\n:\nb: 2\n",
+			want:  "? \n  # c\n  &x null\n:\nb: 2\n",
 		},
 		"comment line between an anchor and a tag with a comment before a colon": {
 			input: "v:\n  ? &x\n    # c\n    !t # e\n  : 1\n",
-			want:  "? &x\n  # c\n  !t # e\n: 1\n",
+			want:  "? \n  # c\n  &x null # e\n: 1\n",
 		},
 		"anchor below the indicator with a comment before a colon": {
 			input: "v:\n  ? # q\n    &x\n  : 1\n",
-			want:  "? # q\n  &x\n: 1\n",
+			want:  "? # q\n  &x null\n: 1\n",
 		},
 		"comment line between the indicator with a comment and an anchor": {
 			input: "v:\n  ? # q\n    # r\n    &x\n  : 1\n",
-			want:  "? # q\n  # r\n  &x\n: 1\n",
+			want:  "? # q\n  # r\n  &x null\n: 1\n",
 		},
 		"anchor below the indicator with a comment before a colon with a comment": {
 			input: "v:\n  ? # q\n    &x\n  : # d\n    1\n",
-			want:  "? # q\n  &x\n: # d\n  1\n",
+			want:  "? # q\n  &x null\n: # d\n  1\n",
 		},
 		"anchor with a comment below the indicator with a comment before a colon with a comment": {
 			input: "v:\n  ? # q\n    &x # e\n  : # d\n    1\n",
-			want:  "? # q\n  &x # e\n: # d\n  1\n",
+			want:  "? # q\n  &x null # e\n: # d\n  1\n",
 		},
 		"literal below a tag with a comment": {
 			input: "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
@@ -46425,9 +46425,12 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 
 	// A type that reads text gets "null" after the "?" of an explicit key
 	// without a node, in a block mapping and in a flow collection. The
-	// colon after the key takes a line of its own. The text reads as the
-	// value that a decode of the document into any gives, where "?: 1"
-	// reads as the key "?".
+	// colon after the key takes a line of its own, because "?: 1" reads as
+	// the key "?". A key with an anchor gets the anchor on the line of its
+	// last property, right before the null, and the text leaves out a tag
+	// that changes how the null reads. The lines and the comments of the
+	// properties stay. Niceyaml and go-yaml read the text as the value that
+	// a decode of the document into any gives.
 	tcs := map[string]struct {
 		input string
 		want  rawString
@@ -46530,11 +46533,11 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"anchor in a block mapping": {
 			input: "v:\n  ? &x\n  : 1\n",
-			want:  "? &x\n: 1\n",
+			want:  "? &x null\n: 1\n",
 		},
 		"merge tag and anchor in a block mapping": {
 			input: "v:\n  ? !!merge &x\n  : c\n",
-			want:  "? !!merge &x\n: c\n",
+			want:  "? &x null\n: c\n",
 		},
 		"anchor and str tag in a block mapping": {
 			input: "v:\n  ? &x !!str\n  : b\n",
@@ -46564,6 +46567,74 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 			input: "v: [? &a !<tag:yaml.org,2002:set> ]\n",
 			want:  "[{? &a null\n    :}]\n",
 		},
+		"mapping tag before an anchor in a block mapping": {
+			input: "v:\n  ? !!map &x\n  : 1\n  b: 2\n",
+			want:  "? &x null\n: 1\nb: 2\n",
+		},
+		"tag before an anchor in a block mapping": {
+			input: "v:\n  ? !t &x\n  : 1\n  b: 2\n",
+			want:  "? &x null\n: 1\nb: 2\n",
+		},
+		"mapping tag after an anchor in a block mapping": {
+			input: "v:\n  ? &x !!map\n  : 1\n  b: 2\n",
+			want:  "? &x null\n: 1\nb: 2\n",
+		},
+		"tag after an anchor in a block mapping": {
+			input: "v:\n  ? &x !t\n  : 1\n  b: 2\n",
+			want:  "? &x null\n: 1\nb: 2\n",
+		},
+		"tag after an anchor above a literal": {
+			input: "v:\n  ? &x !t\n  : |\n    s\n",
+			want:  "? &x null\n: |\n  s\n",
+		},
+		"comments after a tag and an anchor below it": {
+			input: "v:\n  ? !t # c\n    &x # d\n  : 1\n",
+			want:  "? # c\n  &x null # d\n: 1\n",
+		},
+		"anchor and tag with a comment below the key with a comment": {
+			input: "v:\n  ? # p\n    &x !t # e\n  b: 2\n",
+			want:  "? # p\n  &x null # e\n:\nb: 2\n",
+		},
+		"anchor and tag on two lines below the key": {
+			input: "v:\n  ?\n    &x\n    !t\n  b: 2\n",
+			want:  "? \n  \n  &x null\n:\nb: 2\n",
+		},
+		"anchor and str tag on two lines below the key": {
+			input: "v:\n  ?\n    &x\n    !!str\n  b: 2\n",
+			want:  "? \n  \n  &x \"\"\n:\nb: 2\n",
+		},
+		"anchor and binary tag on two lines below the key with a comment": {
+			input: "v:\n  ? # l\n    &x\n    !!binary\n  b: 2\n",
+			want:  "? # l\n  \n  &x !!binary \"\"\n:\nb: 2\n",
+		},
+		"tab before an anchor in a block mapping": {
+			input: "v:\n  ? \t&x\n  : 1\n",
+			want:  "?  &x null\n: 1\n",
+		},
+		"tab in the indent of an anchor below a tag": {
+			input: "v:\n  ? !t\n    \t&x\n  : 1\n",
+			want:  "? \n   &x null\n: 1\n",
+		},
+		"line with a tab between a str tag and an anchor": {
+			input: "v:\n  ? !!str\n\t\n    &x\n  b: 2\n",
+			want:  "? \n\n  &x \"\"\n:\nb: 2\n",
+		},
+		"line with a tab between an anchor and a tag": {
+			input: "v:\n  ?\n    &x\n\t\n    !t\n  b: 2\n",
+			want:  "? \n  \n\n  &x null\n:\nb: 2\n",
+		},
+		"flow mapping with an anchor below the key with a comment": {
+			input: "v: {? # l\n    &x : 1}\n",
+			want:  "{? # l\n    &x null\n    : 1}\n",
+		},
+		"flow sequence with comments after the key and an anchor below it": {
+			input: "v: [? # p\n    &x # e\n  ]\n",
+			want:  "[{? # p\n    &x null: null # e\n  }]\n",
+		},
+		"flow sequence in a block sequence with an anchor below the key with a comment": {
+			input: "v:\n  - [? # l\n    &x]\n",
+			want:  "- [{? # l\n  &x null\n   : null}]\n",
+		},
 	}
 
 	for name, tc := range tcs {
@@ -46582,6 +46653,11 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutNode(t *testing.T) {
 			reread, err := yamltest.FirstDocument(t, string(got["v"])).Decode[any](t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, want["v"], reread)
+
+			var upstream any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got["v"]), &upstream))
+			assert.Equal(t, want["v"], upstream)
 		})
 	}
 }
@@ -46603,35 +46679,35 @@ func TestDocument_Decode_TextOfLastKeyWithAnchorAfterSecondaryTag(t *testing.T) 
 	}{
 		"string tag": {
 			input: "v:\n  ? !!str &x\n",
-			want:  "?  &x !<tag:x,2000:str> \"\"\n:\n",
+			want:  "? &x !<tag:x,2000:str> \"\"\n:\n",
 		},
 		"integer tag": {
 			input: "v:\n  ? !!int &x\n",
-			want:  "?  &x !<tag:x,2000:int> \"\"\n:\n",
+			want:  "? &x !<tag:x,2000:int> \"\"\n:\n",
 		},
 		"null tag": {
 			input: "v:\n  ? !!null &x\n",
-			want:  "?  &x !<tag:x,2000:null> \"\"\n:\n",
+			want:  "? &x !<tag:x,2000:null> \"\"\n:\n",
 		},
 		"binary tag": {
 			input: "v:\n  ? !!binary &x\n",
-			want:  "?  &x !<tag:x,2000:binary> \"\"\n:\n",
+			want:  "? &x !<tag:x,2000:binary> \"\"\n:\n",
 		},
 		"carriage return": {
 			input: "v:\n  ? !!str &x\r\n",
-			want:  "?  &x !<tag:x,2000:str> \"\"\n:\n",
+			want:  "? &x !<tag:x,2000:str> \"\"\n:\n",
 		},
 		"blank line below the key": {
 			input: "v:\n  ? !!str &x\n\n",
-			want:  "?  &x !<tag:x,2000:str> \"\"\n\n:\n",
+			want:  "? &x !<tag:x,2000:str> \"\"\n\n:\n",
 		},
 		"blanks after the anchor": {
 			input: "v:\n  ? !!str &x  \n",
-			want:  "?  &x !<tag:x,2000:str> \"\"  \n:\n",
+			want:  "? &x !<tag:x,2000:str> \"\"  \n:\n",
 		},
 		"blanks after the anchor before another key": {
 			input: "v:\n  ? !!str &x  \n  c: 1\n",
-			want:  "?  &x !<tag:x,2000:str> \"\"  \n:\nc: 1\n",
+			want:  "? &x !<tag:x,2000:str> \"\"  \n:\nc: 1\n",
 		},
 		"anchor below the tag": {
 			input: "v:\n  ? !!str\n    &x\n",
@@ -46639,15 +46715,15 @@ func TestDocument_Decode_TextOfLastKeyWithAnchorAfterSecondaryTag(t *testing.T) 
 		},
 		"line comment after the tag": {
 			input: "v:\n  ? !!str # c\n    &x\n",
-			want:  "?      &x !<tag:x,2000:str> \"\"\n: # c\n",
+			want:  "? # c\n  &x !<tag:x,2000:str> \"\"\n:\n",
 		},
 		"key after another key": {
 			input: "v:\n  a: 1\n  ? !!str &x\n",
-			want:  "a: 1\n?  &x !<tag:x,2000:str> \"\"\n:\n",
+			want:  "a: 1\n? &x !<tag:x,2000:str> \"\"\n:\n",
 		},
 		"key in a sequence entry": {
 			input: "v:\n  - ? !!str &x\n",
-			want:  "- ?  &x !<tag:x,2000:str> \"\"\n  :\n",
+			want:  "- ? &x !<tag:x,2000:str> \"\"\n  :\n",
 		},
 	}
 
@@ -51621,7 +51697,7 @@ func TestDocument_Decode_TextOfEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"map tag on an explicit key above a comment line": {
 			input:   "m: [? !!map\n   # c\n   &x : b]\n",
-			want:    "?    &x null # c\n: b",
+			want:    "? \n # c\n &x null\n: b",
 			nullKey: true,
 		},
 	}
@@ -52370,14 +52446,12 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 			want:  "[&x !!str b]\n",
 		},
 		"tag before an anchor of a bare block key": {
-			// Go-yaml refuses "? !t &x", but it reads the tab and the
-			// anchor into the tag, which leaves a null key.
 			input: "v:\n  ? !t\t&x\n  : 1\n",
-			want:  "? !t\t&x\n: 1\n",
+			want:  "? &x null\n: 1\n",
 		},
 		"null tag before an anchor of a bare block key": {
 			input: "v:\n  ? !!null\t&x\n  : 1\n",
-			want:  "? !!null\t&x\n: 1\n",
+			want:  "? &x null\n: 1\n",
 		},
 		"string tag before an anchor of a block key": {
 			// The document reads the key as "", but go-yaml reads "?
@@ -52808,7 +52882,7 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		},
 		"comment after the anchor of a tag without content": {
 			input: "v: {? &k # c\n    !t\n  : 1}\n",
-			want:  "{? &k null # c\n    : 1}\n",
+			want:  "{?  # c\n    &k null\n    : 1}\n",
 		},
 		"comment line between the anchor and the node": {
 			input: "v:\n  ? &k\n    # c\n    a\n  : 1\n",
@@ -53288,11 +53362,11 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 		},
 		"anchor above a custom tag alone without a colon": {
 			input: "m: [? &y\n   !t\n  ]\n",
-			want:  "? \n &y null\n:",
+			want:  "? \n &y null\n:\n",
 		},
 		"anchor above a custom tag alone without a colon after a flow mapping with a null": {
 			input: "m: [{a}, ? &y\n   !t\n  ]\n",
-			want:  "? \n &y null\n:",
+			want:  "? \n &y null\n:\n",
 		},
 		"anchor and null tag on the line of the explicit key without a colon": {
 			input: "m: [? &y !!null\n  ]\n",
@@ -58289,7 +58363,7 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		},
 		"comment line before the colon of a key of only an anchor": {
 			input: "v:\n  ? &x\n  # i\n  : 1\n",
-			want:  "? &x\n# i\n: 1\n",
+			want:  "? &x null\n# i\n: 1\n",
 		},
 		"comment line before the colon of a block mapping key that ends in an anchor": {
 			input: "v:\n  ? k: &x\n    # i\n  : 1\n",
@@ -60160,13 +60234,11 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 	// without a node leaves the text in a block collection, and "null"
 	// follows the anchor. The anchor takes the column of a tag on its line,
 	// so a key keeps its column. The comments and the lines between the tag
-	// and the anchor stay. An explicit block key keeps the tag and the
-	// anchor without "null", and go-yaml refuses that text. A mapping or a
-	// set tag over an anchor without a node leaves the text in a flow
-	// collection too. A "!!seq" or "!!omap" tag over such an anchor writes
-	// "[]" after the tag there, as the text of "[&x !!seq]" does.
-	// Upstream marks the rows whose text go-yaml reads as the same
-	// value.
+	// and the anchor stay. A mapping or a set tag over an anchor without a
+	// node leaves the text in a flow collection too. A "!!seq" or "!!omap"
+	// tag over such an anchor writes "[]" after the tag there, as the text
+	// of "[&x !!seq]" does. Upstream marks the rows whose text go-yaml
+	// reads as the same value.
 	tcs := map[string]struct {
 		input    string
 		want     string
@@ -60347,9 +60419,9 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 			upstream: true,
 		},
 		"no node on an explicit block key under a sequence tag": {
-			// Go-yaml refuses an anchor on an explicit key without a node.
-			input: "v:\n  ? !!seq &x\n  : c\n",
-			want:  "? !!seq &x\n: c\n",
+			input:    "v:\n  ? !!seq &x\n  : c\n",
+			want:     "? &x null\n: c\n",
+			upstream: true,
 		},
 		"empty sequence on an explicit flow key": {
 			// Go-yaml refuses a sequence key.
@@ -62324,14 +62396,12 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	// that is not the name of a core scalar type, such as "!!seq".
 	//
 	// A key under a tag with another handle, such as "!t", gets the text
-	// that it gets without the directive. Go-yaml refuses that text when
-	// the key has an anchor too, and a row sets refused for it.
+	// that it gets without the directive.
 	const directive = "%TAG !! tag:a,2000:\n---\n"
 
 	tcs := map[string]struct {
-		input   string
-		want    string
-		refused bool
+		input string
+		want  string
 	}{
 		"local tag": {
 			input: "v:\n  ? !t\n  : 1\n",
@@ -62343,37 +62413,31 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"local tag and a tab before an anchor": {
 			input: "v:\n  ? !t\t&x\n  : 1\n",
-			want:  "? !t\t&x\n: 1\n",
+			want:  "? &x null\n: 1\n",
 		},
 		"local tag before an anchor": {
-			input:   "v:\n  ? !t &x\n  : 1\n",
-			want:    "? !t &x\n: 1\n",
-			refused: true,
+			input: "v:\n  ? !t &x\n  : 1\n",
+			want:  "? &x null\n: 1\n",
 		},
 		"anchor before a local tag": {
-			input:   "v:\n  ? &x !t\n  : 1\n",
-			want:    "? &x !t\n: 1\n",
-			refused: true,
+			input: "v:\n  ? &x !t\n  : 1\n",
+			want:  "? &x null\n: 1\n",
 		},
 		"anchor on the line below a local tag": {
-			input:   "v:\n  ? !t\n    &x\n  : 1\n",
-			want:    "? !t\n  &x\n: 1\n",
-			refused: true,
+			input: "v:\n  ? !t\n    &x\n  : 1\n",
+			want:  "? \n  &x null\n: 1\n",
 		},
 		"local tag on the line below an anchor": {
-			input:   "v:\n  ? &x\n    !t\n  : 1\n",
-			want:    "? &x\n  !t\n: 1\n",
-			refused: true,
+			input: "v:\n  ? &x\n    !t\n  : 1\n",
+			want:  "? \n  &x null\n: 1\n",
 		},
 		"local tag before an anchor and a comment": {
-			input:   "v:\n  ? !t &x # c\n  : 1\n",
-			want:    "? !t &x # c\n: 1\n",
-			refused: true,
+			input: "v:\n  ? !t &x # c\n  : 1\n",
+			want:  "? &x null # c\n: 1\n",
 		},
 		"local tag before an anchor without a colon": {
-			input:   "v:\n  ? !t &x\n  b: 1\n",
-			want:    "? !t &x\n:\nb: 1\n",
-			refused: true,
+			input: "v:\n  ? !t &x\n  b: 1\n",
+			want:  "? &x null\n:\nb: 1\n",
 		},
 		"verbatim string tag": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
@@ -62392,14 +62456,12 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 			want:  "[{? &x null\n    :}]\n",
 		},
 		"alias of a local tag before an anchor": {
-			input:   "v:\n  ? !t &x\n  : 1\n  b: *x\n",
-			want:    "? !t &x\n: 1\nb: &x null",
-			refused: true,
+			input: "v:\n  ? !t &x\n  : 1\n  b: *x\n",
+			want:  "? &x null\n: 1\nb: &x null",
 		},
 		"alias of a local tag in a flow sequence": {
-			input:   "v:\n  ? !t &x\n  : 1\n  b: [*x]\n",
-			want:    "? !t &x\n: 1\nb: [&x null]\n",
-			refused: true,
+			input: "v:\n  ? !t &x\n  : 1\n  b: [*x]\n",
+			want:  "? &x null\n: 1\nb: [&x null]\n",
 		},
 		"alias of a verbatim string tag": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str> &x\n  : 1\n  c: *x\n",
@@ -62411,11 +62473,11 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"tag and a tab before an anchor": {
 			input: "v:\n  ? !!int\t&x\n  : 1\n",
-			want:  "? \t&x !<tag:a,2000:int> \"\"\n: 1\n",
+			want:  "? &x !<tag:a,2000:int> \"\"\n: 1\n",
 		},
 		"string tag before an anchor": {
 			input: "v:\n  ? !!str &x\n  : 1\n",
-			want:  "?  &x !<tag:a,2000:str> \"\"\n: 1\n",
+			want:  "? &x !<tag:a,2000:str> \"\"\n: 1\n",
 		},
 		"anchor before a tag": {
 			input: "v:\n  ? &x !!int\n  : 1\n",
@@ -62435,7 +62497,7 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"tag before an anchor and a comment": {
 			input: "v:\n  ? !!int &x # c\n  : 1\n",
-			want:  "?  &x !<tag:a,2000:int> \"\" # c\n: 1\n",
+			want:  "? &x !<tag:a,2000:int> \"\" # c\n: 1\n",
 		},
 		"tag without a colon": {
 			input: "v:\n  ? !!int\n",
@@ -62451,7 +62513,7 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"flow mapping with a tag before an anchor": {
 			input: "v: {? !!int &x : 1}\n",
-			want:  "{?  &x !<tag:a%2C2000:int> \"\"\n    : 1}\n",
+			want:  "{? &x !<tag:a%2C2000:int> \"\"\n    : 1}\n",
 		},
 		"sequence tag": {
 			input: "v:\n  ? !!seq\n  : 1\n",
@@ -62459,7 +62521,7 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"mapping tag before an anchor": {
 			input: "v:\n  ? !!map &x\n  : 1\n",
-			want:  "?  &x \"\"\n: 1\n",
+			want:  "? &x \"\"\n: 1\n",
 		},
 		"unknown tag on the line below the anchor": {
 			input: "v:\n  ? &x\n    !!foo\n  : 1\n",
@@ -62471,15 +62533,15 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"alias of a tag before an anchor": {
 			input: "v:\n  ? !!int &x\n  : 1\n  b: *x\n",
-			want:  "?  &x !<tag:a,2000:int> \"\"\n: 1\nb: &x !<tag:a,2000:int> \"\"",
+			want:  "? &x !<tag:a,2000:int> \"\"\n: 1\nb: &x !<tag:a,2000:int> \"\"",
 		},
 		"alias in the value of the key": {
 			input: "v:\n  ? !!int &x\n  : *x\n",
-			want:  "?  &x !<tag:a,2000:int> \"\"\n: &x !<tag:a,2000:int> \"\"",
+			want:  "? &x !<tag:a,2000:int> \"\"\n: &x !<tag:a,2000:int> \"\"",
 		},
 		"alias in a sequence": {
 			input: "v:\n  ? !!str &x\n  : 1\n  b:\n  - *x\n",
-			want:  "?  &x !<tag:a,2000:str> \"\"\n: 1\nb:\n- &x !<tag:a,2000:str> \"\"",
+			want:  "? &x !<tag:a,2000:str> \"\"\n: 1\nb:\n- &x !<tag:a,2000:str> \"\"",
 		},
 		"alias of a sequence tag": {
 			input: "v:\n  ? &x !!seq\n  : 1\n  b: *x\n",
@@ -62487,11 +62549,11 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"alias with a comment": {
 			input: "v:\n  ? !!int &x # c\n  : 1\n  b: *x # d\n",
-			want:  "?  &x !<tag:a,2000:int> \"\" # c\n: 1\nb: &x !<tag:a,2000:int> \"\" # d\n",
+			want:  "? &x !<tag:a,2000:int> \"\" # c\n: 1\nb: &x !<tag:a,2000:int> \"\" # d\n",
 		},
 		"alias in a flow mapping": {
 			input: "v: {? !!int &x : 1, b: *x}\n",
-			want:  "{?  &x !<tag:a%2C2000:int> \"\"\n    : 1, b: &x !<tag:a%2C2000:int> \"\"}\n",
+			want:  "{? &x !<tag:a%2C2000:int> \"\"\n    : 1, b: &x !<tag:a%2C2000:int> \"\"}\n",
 		},
 		"flow sequence without a value": {
 			input: "v: [? !!int]\n",
@@ -62499,7 +62561,7 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"flow sequence with a tag before an anchor and no value": {
 			input: "v: [? !!int &x]\n",
-			want:  "[{?  &x !<tag:a%2C2000:int> \"\"\n    : null}]\n",
+			want:  "[{? &x !<tag:a%2C2000:int> \"\"\n    : null}]\n",
 		},
 		"flow sequence with a colon and no value": {
 			input: "v: [? !!int : ]\n",
@@ -62549,12 +62611,8 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 				rerr = yaml.Unmarshal([]byte(got.V.text), &reread)
 			})
 
-			if tc.refused {
-				require.Error(t, rerr)
-			} else {
-				require.NoError(t, rerr)
-				assert.Equal(t, want["v"], reread)
-			}
+			require.NoError(t, rerr)
+			assert.Equal(t, want["v"], reread)
 
 			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
 			require.NoError(t, err)
@@ -62643,11 +62701,11 @@ func TestDocument_Decode_TextOfNullKeyUnderSpelledStringTag(t *testing.T) {
 		},
 		"verbatim tag with an anchor without a value before a key": {
 			input: "v:\n  ? &x !<tag:yaml.org,2002:str>\n  b: 1\n  c: *x\n",
-			want:  "? &x \"\" \n:\nb: 1\nc: \"\"",
+			want:  "? &x \"\"\n:\nb: 1\nc: \"\"",
 		},
 		"verbatim tag with an anchor and an alias in a flow sequence": {
 			input: "v:\n  ? &x !<tag:yaml.org,2002:str>\n  c: [*x]\n",
-			want:  "? &x \"\" \n:\nc: [\"\"]\n",
+			want:  "? &x \"\"\n:\nc: [\"\"]\n",
 		},
 		"verbatim tag with an anchor and an alias in a block sequence": {
 			input: "v:\n  - ? &x !<tag:yaml.org,2002:str>\n    : 1\n  - *x\n",

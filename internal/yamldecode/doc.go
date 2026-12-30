@@ -51,6 +51,12 @@
 // Go-yaml also reads a written null under "!!str" as "", and a number there as
 // the string of its value, such as "16" for "!!str 0x10". So the text writes
 // "!!str \"null\"" and "!!str \"0x10\"".
+// Go-yaml reads an anchor only with a node on its line. So the text writes a
+// null after the anchor of an explicit key without a node, as in "? &x null"
+// for "? &x". It leaves out a tag such as "!t", because go-yaml reads
+// "&x !t null" as the string "null". It keeps a "!!binary" tag, and a scalar
+// tag such as "!!int" under a "%TAG !!" directive with a custom prefix, before
+// a "\"\"", as in "? &x !!binary \"\"".
 // Go-yaml also refuses a line break between a core scalar tag, such as
 // "!!str", and the header of a block scalar. So the text writes the tag on the
 // line of the header. A block scalar can end a reference document without a

@@ -2,7 +2,7 @@
 +++ b/format/format.go
 @@ -445,6 +445,11 @@
  	// mergePair is the pair of the key that formatKeyText writes, while
- 	// mergeKey holds the "<<" of that key. It is nil otherwise.
+ 	// mergeKey holds the scalar of that key. It is nil otherwise.
  	mergePair *ast.MappingValueNode
 +	// movedPair is the pair that collectionTagBeforeKey reported last, whose
 +	// key starts the line after the tag of its mapping. movedColumn is the
@@ -12,7 +12,7 @@
  	// underMerge reports whether the innermost pair that the formatter
  	// writes has a merge key, as enterPair sets it. The value of that pair
  	// is then a mapping that the decoder merges, or a sequence of them.
-@@ -471,6 +476,15 @@
+@@ -471,6 +476,11 @@
  	// is not the first of its block mapping, and nil otherwise.
  	// firstKeyUnderTag reads it.
  	laterPair *ast.MappingValueNode
@@ -21,10 +21,6 @@
 +	// quoted explicit key that quotedKeyBeforeContinuedValue reports with
 +	// kept.
 +	explicitKeyTags bool
-+	// bareProps makes origin keep the tabs after a tag, while
-+	// formatNullProps writes the properties of a key that bareNullKey
-+	// reports.
-+	bareProps bool
  	// keyStart is the `?` of the explicit key of an entry of a block
  	// mapping that the formatter writes, and keyLine is the text that the
  	// formatter wrote before that `?` on its line, as markKey records
@@ -54,12 +50,12 @@
  		if i := strings.LastIndex(text, tk.Value); i >= 0 {
  			text = text[:i] + strconv.Quote(tk.Value) + strings.ReplaceAll(text[i+len(tk.Value):], "\t", " ")
  		}
-@@ -1461,7 +1476,7 @@
+@@ -1461,7 +1472,7 @@
  		// between a quoted key and its colon, as in "{'a'\t: 1}".
  		text = quoteTabs(text, tk)
  	}
 -	if isAnchorName(tk.Prev) {
-+	if isAnchorName(tk.Prev) || tk.Prev != nil && tk.Prev.Type == token.TagType && !f.bareProps {
++	if isAnchorName(tk.Prev) || tk.Prev != nil && tk.Prev.Type == token.TagType {
  		text = nameTabs(text)
  	}
  	f.commentIndent = -1
@@ -258,7 +254,7 @@
  //
  // A plain key without props can start a line of the text, such as the key
  // of "&a --- a: |", whose anchor the text leaves out. There, a key that
-@@ -2521,38 +2584,408 @@
+@@ -2522,38 +2581,408 @@
  		key = key[:strings.LastIndex(key, body)] + quotedBody
  		body = quotedBody
  	}
@@ -410,8 +406,9 @@
 +	if m, isMap := n.Value.(*ast.MappingNode); isMap && len(m.Values) > 1 {
 +		if next := getFirstToken(m.Values[1].Key); next != nil && next.Position != nil {
 +			column = next.Position.Column - 1
-+		}
-+	}
+ 		}
+-		return key[:start] + "? " + text + "\n" + indent, true
+ 	}
 +	return pair, column, ok
 +}
 +
@@ -579,8 +576,7 @@
 +		end := strings.IndexAny(text, " \t")
 +		if end < 0 {
 +			return ""
- 		}
--		return key[:start] + "? " + text + "\n" + indent, true
++		}
 +		text = strings.TrimLeft(text[end:], " \t")
 +	}
 +	return text
@@ -598,7 +594,7 @@
 +func (f *Formatter) quoteMergeKey(s *ast.StringNode) func() {
 +	if s == nil {
 +		return func() {}
- 	}
++	}
 +	prev := f.mergeKey
 +	f.mergeKey = s
 +	return func() { f.mergeKey = prev }
@@ -782,7 +778,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -2676,17 +3117,29 @@
+@@ -2677,17 +3114,29 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -798,8 +794,7 @@
  	if !inKey {
 -		return nil, false
 +		return nil, false, false
- 	}
--	return s, f.continuedValue(n.Value)
++	}
 +	return s, kept, f.continuedValue(n.Value)
 +}
 +
@@ -811,7 +806,8 @@
 +	trimmed := strings.TrimRight(key, " \t\r\n")
 +	if !strings.ContainsAny(key[len(trimmed):], "\r\n") {
 +		return key
-+	}
+ 	}
+-	return s, f.continuedValue(n.Value)
 +	return trimmed + " #" + key[len(trimmed):]
  }
  
@@ -856,99 +852,35 @@
  	}
  }
  
-@@ -4061,22 +4513,31 @@
- // after such an anchor reads by the tag. It writes a tag that
- // customStringTag reports after the anchor, where the caller writes `""`
- // right after it, or leaves the tag out when groupedTag does not report
--// it. It leaves out a tag that binaryTag reports. The caller then writes the scalar of
--// nullText. It leaves out a tag that spelledStringTag reports
--// right above the null, and the caller writes `""`. It returns the first
--// comment of the tags, the anchors, and the null apart. The nodes share
--// one line, so they hold one comment at most, which the parser can copy
--// onto more than one of them. When bare holds, as bareNullKey reports for a
--// key whose properties stand in a block mapping on the line of its `?` or on
--// later lines right of its column, formatNullProps writes each tag and
--// anchor as it stands, with the line breaks before it, as in "? &x !t"
--// and "? !t\n  &x". It writes the comments of a property on a line above the
--// last one where they stand, as bareProp does, and it returns only the
--// comment of the last property apart. The caller then does not write "null"
--// after them.
-+// it. It leaves out a tag that binaryTag reports. The caller then writes
-+// the text of nullText, which holds a binary tag. It leaves out a tag that
-+// spelledStringTag reports right above the null, and the caller writes
-+// `""`. It returns the first comment of the tags, the anchors, and the null
-+// apart. The nodes share one line, so they hold one comment at most, which
-+// the parser can copy onto more than one of them. When bare holds, as
-+// bareNullKey reports for a key whose properties stand in a block mapping
-+// on the line of its `?` or on later lines right of its column,
-+// formatNullProps writes each tag and anchor as it stands, with the line
-+// breaks before it, as in "? &x !t" and "? !t\n  &x". It writes the
-+// comments of a property on a line above the last one where they stand, as
-+// bareProp does, and it returns only the comment of the last property
-+// apart. The caller then does not write "null" after them.
- func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
- 	var text, comment string
--	anchored, tagFirst := false, false
-+	if bare {
-+		// niceyaml: the parser copy puts the first blank after a tag in
-+		// the origin of the tag. The other blanks start the origin of the
-+		// anchor after it. Go-yaml refuses "? !t\t &x", but it reads
-+		// "? !t\t\t&x" as a tag on a null key. So the origin of the
-+		// anchor keeps its tabs.
-+		f.bareProps = true
-+		defer func() { f.bareProps = false }()
-+	}
-+	anchored := false
- 	// lateTag holds a tag that the anchor after it writes.
- 	var lateTag string
- 	for n != nil {
-@@ -4119,9 +4580,7 @@
- 				// leaves out a tag between an anchor and the null, as it
- 				// does for a tag before an anchor. It then writes "null"
- 				// after the anchor.
--				if !tagFirst {
--					text += leadingBlanks(f.origin(k.Start))
--				}
-+				text += leadingBlanks(f.origin(k.Start))
- 			case f.spelledStringTag(k) && isImplicitNull(k.Value):
- 				// niceyaml: go-yaml reads such a tag without content as
- 				// a null, but the decoder reads the null as "". The
-@@ -4139,13 +4598,11 @@
- 				// replacedNull reports, and the caller writes the text
- 				// that the decoder reads as the null under the tag. The
- 				// blanks and the line breaks around the tag stay.
--				if !tagFirst {
--					tag := f.origin(k.Start)
--					if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
--						tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
--					}
--					text += tag
-+				tag := f.origin(k.Start)
-+				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
-+					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
- 				}
-+				text += tag
- 			case !emptyAnchor(k.Value):
- 				text += f.propOrigin(k.Start)
- 			default:
-@@ -4159,17 +4616,6 @@
- 			c = f.formatCommentGroup(k.Comment)
- 			n = k.Value
- 		case *ast.AnchorNode:
--			if tag, ok := k.Value.(*ast.TagNode); ok && isImplicitNull(tag.Value) &&
--				tag.Start.Position.Offset < k.Start.Position.Offset {
--				// The parse of niceyaml moves an anchor ahead of a
--				// collection tag that stands before it, as in
--				// "!!map &x". The text of the anchor then does not hold
--				// a blank before it, and the text "?&x" reads as a
--				// plain scalar. The blanks before the tag go before the
--				// anchor, where the tag stood.
--				text += leadingBlanks(f.origin(tag.Start))
--				tagFirst = true
--			}
- 			prop := f.origin(k.Start) + f.propOrigin(k.Name.GetToken())
- 			if bare {
- 				more := isProperty(k.Value)
+@@ -4008,7 +4456,11 @@
+ // tag that customStringTag and groupedTag report after the anchor, as in
+ // "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
+ // go-yaml reads "&x !t null" as the string "null". The caller writes a
+-// binary tag with the text of nullText.
++// binary tag with the text of nullText. Go-yaml refuses a tab at the start
++// of a line, also on a blank line. So a space takes the place of each tab
++// in the blanks that the origins of the tags and the anchors hold. The text
++// keeps a tab on a blank line below the `?` or below a comment, because
++// the origin of the `?` or of the comment holds it.
+ func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
+ 	var text, anchor, tag string
+ 	line := 0
+@@ -4033,11 +4483,13 @@
+ 		if tk.Position.Line != line {
+ 			// The blanks before the first property of a line indent the
+ 			// anchor.
+-			text += leadingBlanks(f.origin(tk))
++			text += strings.ReplaceAll(leadingBlanks(f.origin(tk)), "\t", " ")
+ 		}
+ 		line = tk.Position.Line
+ 		_, rest, _ := strings.Cut(f.origin(last), f.tagValue(last))
+-		if !strings.ContainsAny(rest, "\r\n") {
++		if strings.ContainsAny(rest, "\r\n") {
++			rest = strings.ReplaceAll(rest, "\t", " ")
++		} else {
+ 			rest = ""
+ 		}
+ 		if !isProperty(n) {
 @@ -4945,7 +5391,7 @@
  	if start != nil && !f.unread[start] {
  		f.claimLead(start)

@@ -250,30 +250,30 @@
  }
  
  // colonTail returns the text after the ":" of the colon of n when that
-@@ -1095,7 +1237,9 @@
+@@ -1094,7 +1236,9 @@
+ // apart. In a block mapping, the document writes that colon. In a flow
  // collection, the formatter writes a colon after every key. The formatter
  // writes "null" after a `?` alone, as formatNullKey does. It writes
- // "null" after an anchor of the null too, unless bareNullKey reports the
--// key. The colon takes a line of its own at the column of the
-+// key. After a tag that customStringTag reports, it writes `""` in place
+-// "null" after an anchor of the null too. The colon takes a line of its own at the column of the
++// "null" after an anchor of the null too. After a tag that customStringTag reports, it writes `""` in place
 +// of "null", with or without an anchor, as in "? &x !!int \"\"". The
 +// colon takes a line of its own at the column of the
  // `?`. The lexer leaves the line breaks before the colon out of the text of
  // a `?` alone. A colon on the line of the `?` reads as part of the key, so
  // the text "?: 1" reads as the key "?". The parser also refuses a colon on
-@@ -1143,7 +1287,10 @@
+@@ -1130,7 +1274,10 @@
  	if breaks == "" {
  		breaks = "\n"
  	}
--	if anchoredNull(key.Value) && !bare {
+-	if anchoredNull(key.Value) {
 +	switch {
 +	case customStringNull(key.Value):
 +		trimmed += ` ""`
-+	case anchoredNull(key.Value) && !bare:
++	case anchoredNull(key.Value):
  		trimmed += " null"
  	}
  	if comment != "" {
-@@ -1337,6 +1484,82 @@
+@@ -1324,10 +1471,100 @@
  	}
  }
  
@@ -353,25 +353,6 @@
 +	return false
 +}
 +
- // bareNullKey reports whether the formatter writes key, an explicit key
- // that nullKey reports, with its tags and anchors and without "null"
- // after them. The key must hold an anchor, and each of its tags and
-@@ -1348,9 +1571,10 @@
- // writes "null" after the anchor, so go-yaml reads the text too. The text
- // of an entry of a flow collection of the document keeps that "null" also
- // in a block mapping, as in "? &x null\n: b" for the entry of
--// "[? !t &x : b]".
-+// "[? !t &x : b]". A key with a tag that customStringTag reports gets
-+// `""` in place of that "null".
- func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
--	if f.flow > 0 || !anchoredNull(key.Value) || inFlowCollection(key.Start) {
-+	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) || inFlowCollection(key.Start) {
- 		return false
- 	}
- 	pos := key.Start.Position
-@@ -1371,9 +1595,23 @@
- }
- 
  // inFlowCollection reports whether tk stands inside a flow collection of
 -// the document. A "[" or a "{" that no "]" or "}" closes before tk opens
 -// such a collection.
@@ -410,107 +391,79 @@
  }
  
  // endsWithProp reports whether the text of key, an explicit key, ends
-@@ -1470,7 +1708,13 @@
+@@ -1423,7 +1660,13 @@
+ 	var text, comment string
  	if nullKey(explicit) {
- 		bare := f.bareNullKey(explicit)
- 		text, comment = f.formatNullKey(explicit, bare)
--		if anchoredNull(explicit.Value) && !bare {
+ 		text, comment = f.formatNullKey(explicit)
+-		if anchoredNull(explicit.Value) {
 +		switch {
 +		case customStringNull(explicit.Value):
 +			// niceyaml: go-yaml reads `""` after such a tag, as
 +			// formatNullKeyWithColon writes it.
 +			trimmed := strings.TrimRight(text, " \t\r\n")
 +			text = trimmed + ` ""` + text[len(trimmed):]
-+		case anchoredNull(explicit.Value) && !bare:
- 			// The parser refuses an anchor on a line of its own above
- 			// the colon, so the formatter writes "null" after the
- 			// anchor, as formatNullKeyWithColon does.
-@@ -1707,7 +1951,7 @@
- 		return props
- 	}
- 	name := "&" + anchor.Name.GetToken().Value
--	if isImplicitNull(tag.Value) {
-+	if isImplicitNull(tag.Value) && !(customStringTag(tag) && groupedTag(tag)) {
- 		i := strings.Index(props, name)
- 		if i < 0 {
- 			return props
-@@ -1730,7 +1974,10 @@
++		case anchoredNull(explicit.Value):
+ 			// niceyaml: go-yaml reads an anchor only with a node on its
+ 			// line, so the formatter writes "null" after the anchor, as
+ 			// formatNullKeyWithColon does.
+@@ -1649,8 +1892,10 @@
  // formatNullProps writes the tags and the anchors of n, a node that
- // nullKey reports, without their comments. When bare does not hold, it
- // leaves out a tag between an anchor and the null, because the "null"
--// after such an anchor reads by the tag. It returns the first comment of
-+// after such an anchor reads by the tag. It writes a tag that
-+// customStringTag reports after the anchor, where the caller writes `""`
-+// right after it, or leaves the tag out when groupedTag does not report
-+// it. It returns the first comment of
- // the tags, the anchors, and the null apart. The nodes share one line, so
- // they hold one comment at most, which the parser can copy onto more than
- // one of them. When bare holds, as bareNullKey reports for a key whose
-@@ -1744,6 +1991,8 @@
- func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
- 	var text, comment string
- 	anchored, tagFirst := false, false
-+	// lateTag holds a tag that the anchor after it writes.
-+	var lateTag string
- 	for n != nil {
- 		var c string
- 		switch k := n.(type) {
-@@ -1756,6 +2005,25 @@
- 				break
+ // nullKey reports, without the text of the null. It returns the comment of
+ // n apart. For a node with an anchor, it writes what
+-// formatAnchoredNullProps returns. A tag alone
+-// stays as it stands.
++// formatAnchoredNullProps returns. For a tag alone, it leaves out a tag
++// that go-yaml does not read right without a scalar, and the caller writes
++// the text of the null in its place. The blanks and the line breaks around
++// the tag stay.
+ func (f *Formatter) formatNullProps(n ast.Node) (string, string) {
+ 	if anchoredNull(n) {
+ 		return f.formatAnchoredNullProps(n)
+@@ -1660,6 +1905,9 @@
+ 		return "", f.formatCommentGroup(n.GetComment())
+ 	}
+ 	text := f.origin(tag.Start)
++	if customStringTag(tag) && !groupedTag(tag) {
++		text = strings.Replace(f.origin(tag.Start), tag.Start.Value, "", 1)
++	}
+ 	comment := f.formatCommentGroup(tag.Comment)
+ 	if comment == "" {
+ 		comment = f.formatCommentGroup(tag.Value.GetComment())
+@@ -1673,10 +1921,12 @@
+ // node on its line, and the caller writes the text of the null right
+ // after it. Each line that held a property stays, with its comments, as
+ // in "? # c\n  &x null" for "? !t # c\n  &x". formatAnchoredNullProps
+-// returns the comment on the line of the last property apart. It leaves
+-// out the tags, because go-yaml reads "&x !t null" as the string "null".
++// returns the comment on the line of the last property apart. It writes a
++// tag that customStringTag and groupedTag report after the anchor, as in
++// "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
++// go-yaml reads "&x !t null" as the string "null".
+ func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
+-	var text, anchor string
++	var text, anchor, tag string
+ 	line := 0
+ 	for {
+ 		// The property starts at tk and ends with last.
+@@ -1686,6 +1936,9 @@
+ 		case *ast.TagNode:
+ 			tk, last, n = k.Start, k.Start, k.Value
+ 			groups = append(groups, k.Comment)
++			if customStringTag(k) && groupedTag(k) {
++				tag = " " + k.Start.Value
++			}
+ 		case *ast.AnchorNode:
+ 			tk, last, n = k.Start, k.Name.GetToken(), k.Value
+ 			groups = append(groups, k.Comment, k.Name.GetComment())
+@@ -1707,7 +1960,7 @@
+ 			if after == "" {
+ 				after = f.formatCommentGroup(n.GetComment())
  			}
- 			switch {
-+			case customStringTag(k) && groupedTag(k) && !isProperty(k.Value):
-+				// niceyaml: the caller writes `""` after such a tag, the
-+				// string that the decoder reads for the null under it.
-+				text += f.propOrigin(k.Start)
-+			case customStringTag(k) && !anchored:
-+				// niceyaml: an anchor after such a tag writes the tag
-+				// after its name, as in "? &x !<tag:x,2000:int> \"\"".
-+				// The blanks and the line breaks around the tag stay. The
-+				// formatter leaves out a tag that groupedTag does not
-+				// report, as in "? &x \"\"" and "? \"\"". After an
-+				// anchor, it leaves it out as it leaves out any tag there.
-+				tag := f.origin(k.Start)
-+				if i := strings.Index(tag, k.Start.Value); i >= 0 {
-+					tag = tag[:i] + tag[i+len(k.Start.Value):]
-+				}
-+				text += tag
-+				if groupedTag(k) {
-+					lateTag = k.Start.Value
-+				}
- 			case anchored && isImplicitNull(k.Value):
- 				// A tag types the scalar after it, so the text
- 				// "&x !t null" reads as the string "null". The formatter
-@@ -1774,6 +2042,13 @@
- 				// anchor that holds a null outside the tokens of the
- 				// parse, as formatTag does.
- 				text += leadingBlanks(f.origin(k.Start))
-+			case customStringTag(k):
-+				// niceyaml: under a custom "%TAG !!" prefix, the tag
-+				// !!null is not the null tag, and go-yaml reads the token
-+				// after it as its string, as in "&a !!null &b". So the
-+				// formatter leaves such a tag out between two anchors, as
-+				// in "? &a &b \"\"", which go-yaml refuses.
-+				text += leadingBlanks(f.origin(k.Start))
- 			default:
- 				// Without the tag, the anchor before it would stand
- 				// right before the anchor after it, which the parser
-@@ -1806,6 +2081,15 @@
- 				}
- 				text += prop
- 			} else {
-+				if lateTag != "" {
-+					// niceyaml: the origin of the name can hold the
-+					// blanks and the line breaks after it, as at the end
-+					// of the document. The tag goes before them, so it
-+					// stands on the line of the anchor.
-+					name := strings.TrimRight(prop, " \t\r\n")
-+					prop = name + " " + lateTag + prop[len(name):]
-+					lateTag = ""
-+				}
- 				text += prop
- 				c = f.formatCommentGroup(k.Comment)
- 				if c == "" {
+-			return text + anchor + rest, after
++			return text + anchor + tag + rest, after
+ 		}
+ 		text += rest + after
+ 	}
 @@ -1950,6 +2234,15 @@
  // then follows the key on its last line. A `<<` key keeps them, because
  // go-yaml reads "<<:" as a merge key, and the document reads the `<<` of

@@ -1109,14 +1109,14 @@
  		return ":"
  	}
  	lead, _, _ := strings.Cut(n.Start.Origin, ":")
-@@ -1603,7 +2357,7 @@
+@@ -1591,7 +2345,7 @@
  		breaks = "\n"
  	}
  	switch {
 -	case customStringNull(key.Value), spelledStringNull(key.Value):
 +	case customStringNull(key.Value), f.spelledStringNull(key.Value):
  		trimmed += ` ""`
- 	case replacedNull(key.Value):
+ 	case replacedNull(key.Value), anchoredNull(key.Value):
  		trimmed += " " + nullText(key.Value)
 @@ -1620,11 +2374,11 @@
  }
@@ -1182,17 +1182,17 @@
 -// the caller writes `""` in its place, as in "? \"\"\n: 1", which go-yaml
 -// reads as the decoder reads the key. In a flow collection, the parser
 -// gives such a tag a node of `""` in place of a null, so the rule covers
--// block keys only. A key with an anchor is left to stringNull, so the
--// caller writes `""` after the anchor, as in "? &x \"\"", and an alias of
--// the anchor writes `""` too.
+-// block keys only. A key with an anchor is left to nullText, so the
+-// caller writes `""` after the anchor, as in "? &x \"\"". An alias of the
+-// anchor writes `""` too, as nullAlias describes.
 -func spelledStringNull(n ast.Node) bool {
 +// tag that spelledStringTag reports right above its null. formatNullProps
 +// leaves such a tag out, and the caller writes `""` in its place, as in
 +// "? \"\"\n: 1", which go-yaml reads as the decoder reads the key. In a
 +// flow collection, the parser gives such a tag a node of `""` in place of a
 +// null, so the rule covers block keys only. A key with an anchor is left to
-+// stringNull, so the caller writes `""` after the anchor, as in
-+// "? &x \"\"", and an alias of the anchor writes `""` too.
++// nullText, so the caller writes `""` after the anchor, as in "? &x \"\"".
++// An alias of the anchor writes `""` too, as nullAlias describes.
 +func (f *Formatter) spelledStringNull(n ast.Node) bool {
  	tag, ok := n.(*ast.TagNode)
 -	return ok && spelledStringTag(tag) && isImplicitNull(tag.Value)
@@ -1247,120 +1247,44 @@
  	}
  	return `""`
  }
-@@ -2224,7 +3008,7 @@
- 		bare := f.bareNullKey(explicit)
- 		text, comment = f.formatNullKey(explicit, bare)
+@@ -2171,7 +2955,7 @@
+ 	if nullKey(explicit) {
+ 		text, comment = f.formatNullKey(explicit)
  		switch {
 -		case customStringNull(explicit.Value), spelledStringNull(explicit.Value):
 +		case customStringNull(explicit.Value), f.spelledStringNull(explicit.Value):
  			// niceyaml: go-yaml reads `""` after such a tag, and in
  			// place of a tag that spelledStringTag reports, as
  			// formatNullKeyWithColon writes it.
-@@ -2448,7 +3232,7 @@
- 		return after(props), comment
+@@ -2418,8 +3202,8 @@
  	}
- 	if props != "" {
--		return after(anchorOnTagLine(key, props)), comment
-+		return after(f.anchorOnTagLine(key, props)), comment
+ 	text := f.propOrigin(tag.Start)
+ 	if custom := customStringTag(tag); custom && !groupedTag(tag) ||
+-		!custom && (spelledStringTag(tag) || binaryTag(tag)) {
+-		text = strings.Replace(f.origin(tag.Start), tag.Start.Value, "", 1)
++		!custom && (f.spelledStringTag(tag) || binaryTag(tag)) {
++		text = strings.Replace(f.origin(tag.Start), f.tagValue(tag.Start), "", 1)
  	}
- 	trimmed := strings.TrimRight(text, " \t\r\n")
- 	return trimmed + " null" + text[len(trimmed):], comment
-@@ -2462,7 +3246,7 @@
- // count. Only blanks stand before the anchor in props, and the text of
- // the tag ends props. Where formatNullProps leaves out a tag that holds
- // the null, the anchor takes the place of that tag at the end of props.
--func anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
-+func (f *Formatter) anchorOnTagLine(key *ast.MappingKeyNode, props string) string {
- 	anchor, ok := key.Value.(*ast.AnchorNode)
- 	if !ok {
- 		return props
-@@ -2479,13 +3263,8 @@
- 		}
- 		return liftedLines(cutProp(props, i, name)) + name
- 	}
--	tagName := tag.Start.Value
--	if emptyAnchor(tag.Value) {
--		// formatNullProps writes the tag !!null in place of the tag.
--		tagName = nullTagName
--	}
- 	i := strings.Index(props, name)
--	j := strings.LastIndex(props, tagName)
-+	j := strings.LastIndex(props, f.tagValue(tag.Start))
- 	if i < 0 || j < i+len(name) {
- 		return props
- 	}
-@@ -2543,12 +3322,12 @@
- 				// report, as in "? &x \"\"" and "? \"\"". After an
- 				// anchor, it leaves it out as it leaves out any tag there.
- 				tag := f.origin(k.Start)
--				if i := strings.Index(tag, k.Start.Value); i >= 0 {
--					tag = tag[:i] + tag[i+len(k.Start.Value):]
-+				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
-+					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
- 				}
- 				text += tag
- 				if groupedTag(k) {
--					lateTag = k.Start.Value
-+					lateTag = f.tagValue(k.Start)
- 				}
- 			case anchored && isImplicitNull(k.Value):
- 				// A tag types the scalar after it, so the text
-@@ -2559,15 +3338,15 @@
- 				if !tagFirst {
- 					text += leadingBlanks(f.origin(k.Start))
- 				}
--			case spelledStringTag(k) && isImplicitNull(k.Value):
-+			case f.spelledStringTag(k) && isImplicitNull(k.Value):
- 				// niceyaml: go-yaml reads such a tag without content as
- 				// a null, but the decoder reads the null as "". The
- 				// formatter leaves the tag out, as spelledStringNull
- 				// reports, and the caller writes `""`. The blanks and the
- 				// line breaks around the tag stay.
- 				tag := f.origin(k.Start)
--				if i := strings.Index(tag, k.Start.Value); i >= 0 {
--					tag = tag[:i] + tag[i+len(k.Start.Value):]
-+				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
-+					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
- 				}
- 				text += tag
- 			case binaryTag(k):
-@@ -2578,33 +3357,20 @@
- 				// blanks and the line breaks around the tag stay.
- 				if !tagFirst {
- 					tag := f.origin(k.Start)
--					if i := strings.Index(tag, k.Start.Value); i >= 0 {
--						tag = tag[:i] + tag[i+len(k.Start.Value):]
-+					if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
-+						tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
- 					}
- 					text += tag
- 				}
- 			case !emptyAnchor(k.Value):
- 				text += f.propOrigin(k.Start)
--			case strings.TrimSpace(text) == "":
-+			default:
- 				// A tag before an anchor types the scalar after the
- 				// anchor, so the text "!t &x null" reads as the string
- 				// "null". The formatter leaves out the tag before an
- 				// anchor that holds a null outside the tokens of the
- 				// parse, as formatTag does.
- 				text += leadingBlanks(f.origin(k.Start))
--			case customStringTag(k):
--				// niceyaml: under a custom "%TAG !!" prefix, the tag
--				// !!null is not the null tag, and go-yaml reads the token
--				// after it as its string, as in "&a !!null &b". So the
--				// formatter leaves such a tag out between two anchors, as
--				// in "? &a &b \"\"", which go-yaml refuses.
--				text += leadingBlanks(f.origin(k.Start))
--			default:
--				// Without the tag, the anchor before it would stand
--				// right before the anchor after it, which the parser
--				// refuses. So the formatter writes the tag !!null in its
--				// place, which keeps the "null" after the anchor a null.
--				text += nullTag(f.propOrigin(k.Start))
+ 	comment := f.formatCommentGroup(tag.Comment)
+ 	if comment == "" {
+@@ -2451,7 +3235,7 @@
+ 			tk, last, n = k.Start, k.Start, k.Value
+ 			groups = append(groups, k.Comment)
+ 			if customStringTag(k) && groupedTag(k) {
+-				tag = " " + k.Start.Value
++				tag = " " + f.tagValue(k.Start)
  			}
- 			c = f.formatCommentGroup(k.Comment)
- 			n = k.Value
+ 		case *ast.AnchorNode:
+ 			tk, last, n = k.Start, k.Name.GetToken(), k.Value
+@@ -2466,7 +3250,7 @@
+ 			text += leadingBlanks(f.origin(tk))
+ 		}
+ 		line = tk.Position.Line
+-		_, rest, _ := strings.Cut(f.origin(last), last.Value)
++		_, rest, _ := strings.Cut(f.origin(last), f.tagValue(last))
+ 		if !strings.ContainsAny(rest, "\r\n") {
+ 			rest = ""
+ 		}
 @@ -2737,7 +3503,11 @@
  		return f.formatKeyNode(key)
  	}
@@ -1448,7 +1372,7 @@
  			ret += f.formatMappingValue(value)
  			leave()
  		}
-@@ -3510,19 +4268,107 @@
+@@ -3326,30 +4102,130 @@
  // formatTag writes n with the comment lines above it, as headComment
  // writes them.
  func (f *Formatter) formatTag(n *ast.TagNode) string {
@@ -1456,6 +1380,23 @@
  	return f.headComment(n.Comment, n.Start) + f.formatTagBody(n)
  }
  
+-// formatTagBody writes n without the comment lines above it.
+-func (f *Formatter) formatTagBody(n *ast.TagNode) string {
+-	if anchor, ok := n.Value.(*ast.AnchorNode); ok && customStringTag(n) {
+-		if null, ok := anchor.Value.(*ast.NullNode); ok && outsideParse(null) {
+-			// niceyaml: the decoder reads the null under such a tag as
+-			// "". The formatter writes the anchor first and the text of
+-			// customStringText after it, as in "&x !!int \"\"". Go-yaml
+-			// reads "&x null" as a null, and it reads the "&" of
+-			// "!!int &x \"\"" as the string of the tag.
+-			text := f.anchorWithValue(anchor, null, customStringText(n))
+-			if anchor.Start.Position.Line == n.Start.Position.Line {
+-				// The anchor takes the column of the tag, so the key of
+-				// "!!int  &x : 1" keeps its column in its mapping.
+-				text = strings.TrimLeft(text, " \t")
+-			}
+-			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
+-		}
 +// quoteUnder makes origin write the scalar under n, a tag, double-quoted
 +// when quotedScalar reports it. The returned function restores the scalar
 +// that origin quoted before.
@@ -1463,7 +1404,10 @@
 +	prev := f.quoted
 +	if tk := quotedScalar(n); tk != nil {
 +		f.quoted = tk
-+	}
+ 	}
+-	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
+-		// An anchor alone after a tag other than a secondary scalar tag
+-		// holds a null outside the tokens of the parse. The formatter
 +	return func() { f.quoted = prev }
 +}
 +
@@ -1515,8 +1459,8 @@
 +	return tk
 +}
 +
- // formatTagBody writes n without the comment lines above it.
- func (f *Formatter) formatTagBody(n *ast.TagNode) string {
++// formatTagBody writes n without the comment lines above it.
++func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 +	if f.aliasThroughTag(n) {
 +		// niceyaml: the decoder reads the alias under such a tag as the
 +		// alias alone, as aliasThroughTag describes. So the formatter
@@ -1536,8 +1480,8 @@
 +			return text
 +		}
 +	}
- 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && customStringTag(n) {
- 		if null, ok := anchor.Value.(*ast.NullNode); ok && outsideParse(null) {
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && customStringTag(n) {
++		if null, ok := anchor.Value.(*ast.NullNode); ok && outsideParse(null) {
 +			if f.anchoredKeyBeforeContinuedValue(anchor) {
 +				// niceyaml: on an implicit key before a continued value,
 +				// the formatter writes `""` without the anchor and the tag,
@@ -1547,23 +1491,20 @@
 +				// key "", as the decoder reads the key of the document.
 +				return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + `""`
 +			}
- 			// niceyaml: the decoder reads the null under such a tag as
- 			// "". The formatter writes the anchor first and the text of
--			// customStringText after it, as in "&x !!int \"\"". Go-yaml
--			// reads "&x null" as a null, and it reads the "&" of
--			// "!!int &x \"\"" as the string of the tag.
--			text := f.anchorWithValue(anchor, null, customStringText(n))
++			// niceyaml: the decoder reads the null under such a tag as
++			// "". The formatter writes the anchor first and the text of
 +			// customStringText after it, as in
 +			// "&x !<tag:x,2000:int> \"\"". Go-yaml reads "&x null" as a
 +			// null.
 +			text := f.anchorWithValue(anchor, null, f.customStringText(n))
- 			if anchor.Start.Position.Line == n.Start.Position.Line {
- 				// The anchor takes the column of the tag, so the key of
- 				// "!!int  &x : 1" keeps its column in its mapping.
-@@ -3531,6 +4373,18 @@
- 			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
- 		}
- 	}
++			if anchor.Start.Position.Line == n.Start.Position.Line {
++				// The anchor takes the column of the tag, so the key of
++				// "!!int  &x : 1" keeps its column in its mapping.
++				text = strings.TrimLeft(text, " \t")
++			}
++			return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + text
++		}
++	}
 +	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.tagKeyBeforeBlockScalar(n) {
 +		// niceyaml: an anchor after the tag holds the default value of
 +		// the tag, which formatAnchor writes after its name. On an
@@ -1576,9 +1517,12 @@
 +		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(n, true) +
 +			f.formatCommentGroup(anchor.Name.GetComment())
 +	}
- 	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
- 		// An anchor alone after a tag other than a secondary scalar tag
- 		// holds a null outside the tokens of the parse. The formatter
++	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
++		// An anchor alone after a tag other than a secondary scalar tag
++		// holds a null outside the tokens of the parse. The formatter
+ 		// writes "null" after the name of that anchor. A tag before an
+ 		// anchor types the scalar after the anchor, so the text
+ 		// "!t &x null" reads as the string "null". The formatter leaves
 @@ -3559,12 +4413,25 @@
  		}
  		return leadingBlanks(f.origin(n.Start)) + text
@@ -2477,7 +2421,7 @@
  	}
  	return joinTag(tag+comment, head+body)
  }
-@@ -3715,11 +5333,19 @@
+@@ -3531,11 +5171,19 @@
  // between the tag and the scalar, the comment must end the line of the
  // anchor, which takes the place of the tag. An implicit key sits on one
  // line, and a parse without comments writes none, so neither lifts a tag.
@@ -2486,15 +2430,15 @@
  func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 -	if !f.existsComment || f.implicitKey > 0 {
 +	if f.implicitKey > 0 {
-+		return false
-+	}
+ 		return false
+ 	}
+-	scalar := localScalar(n)
 +	if f.headerBelow(n) != nil {
 +		return true
 +	}
 +	if !f.existsComment {
- 		return false
- 	}
--	scalar := localScalar(n)
++		return false
++	}
 +	scalar := f.localScalar(n)
  	if scalar == nil {
  		return false

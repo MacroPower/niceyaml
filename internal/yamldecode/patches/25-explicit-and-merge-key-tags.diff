@@ -13,9 +13,9 @@
 +	// verbatimKeyTag returns for a tag, while the formatter writes a key
 +	// that scalarKey reports.
 +	verbatimKeyTags bool
- 	// bareProps makes origin keep the tabs after a tag, while
- 	// formatNullProps writes the properties of a key that bareNullKey
- 	// reports.
+ 	// keyStart is the `?` of the explicit key of an entry of a block
+ 	// mapping that the formatter writes, and keyLine is the text that the
+ 	// formatter wrote before that `?` on its line, as markKey records
 @@ -1715,13 +1714,13 @@
  // token, that is the text that tagText returns, or the value of tk when
  // tagText has none. coreShorthand can then replace a verbatim core tag in
@@ -44,7 +44,7 @@
  func (f *Formatter) tagShorthand(tk *token.Token) string {
  	if tk.Type != token.TagType {
  		return tk.Value
-@@ -2334,16 +2333,23 @@
+@@ -2331,16 +2330,23 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -55,6 +55,7 @@
 -		// A key that a comment follows does not reach this branch, and it
 -		// keeps the "!!" form.
 -		f.explicitKeyTags = true
+-	}
 +	// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
 +	// tags on a scalar key, as verbatimKeyTag describes. So such a key
 +	// writes the tag in its verbatim form.
@@ -67,7 +68,7 @@
 +		// ahead of the rest of the key. So the text of the key leaves this
 +		// comment out, and only the code below writes it, after the colon.
 +		after = g.Comments
- 	}
++	}
 +	f.move(after)
  	key := f.formatKey(n, above)
 -	f.explicitKeyTags = false
@@ -329,7 +330,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -3129,17 +3192,54 @@
+@@ -3126,17 +3189,54 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -345,8 +346,7 @@
  	if !inKey {
 -		return nil, false, false
 +		return nil, false, false, false
- 	}
--	return s, kept, f.continuedValue(n.Value)
++	}
 +	return s, kept, commented, f.continuedValue(n.Value)
 +}
 +
@@ -385,7 +385,8 @@
 +		default:
 +			return false
 +		}
-+	}
+ 	}
+-	return s, kept, f.continuedValue(n.Value)
 +	return quoted
  }
  
@@ -584,22 +585,9 @@
  	}
  	if len(above) > 0 {
  		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
-@@ -4157,21 +4430,24 @@
- 			trimmed := strings.TrimRight(text, " \t\r\n")
- 			text = trimmed + ` ""` + text[len(trimmed):]
- 		case replacedNull(explicit.Value):
--			// niceyaml: go-yaml reads the token after the tag as its
--			// string, as formatNullKeyWithColon writes it.
-+			// niceyaml: go-yaml misreads the tag without a scalar, as
-+			// replacedNull describes, so formatNullKeyWithColon writes
-+			// the same text.
- 			trimmed := strings.TrimRight(text, " \t\r\n")
--			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
-+			text = trimmed + " " + f.nullText(explicit.Value) + text[len(trimmed):]
- 		case anchoredNull(explicit.Value) && !bare:
- 			// The parser refuses an anchor on a line of its own above
- 			// the colon, so the formatter writes the text of nullText
- 			// after the anchor, as formatNullKeyWithColon does.
+@@ -4107,12 +4380,14 @@
+ 			// node on its line. So formatNullKeyWithColon writes the same
+ 			// text.
  			trimmed := strings.TrimRight(text, " \t\r\n")
 -			text = trimmed + " " + nullText(explicit.Value) + text[len(trimmed):]
 +			text = trimmed + " " + f.nullText(explicit.Value) + text[len(trimmed):]
