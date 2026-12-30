@@ -9,14 +9,14 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// FirstDocument creates the root [*niceyaml.Node] of the first document of
-// a YAML input for testing, from a [*niceyaml.Source] created with opts,
-// such as [niceyaml.WithReferences]. It reads the documents that
-// [niceyaml.Source.Documents] returns, which leaves out an empty document
-// beside one with content.
+// FirstDocument returns the root [*niceyaml.Node] of the first document of
+// a YAML input, from a [*niceyaml.Source] created with opts, such as
+// [niceyaml.WithReferences]. It reads the documents that
+// [niceyaml.Source.Documents] returns. That method leaves out an empty
+// document beside one with content, and it returns one empty document for
+// an input without content.
 //
-// The test fails when the input does not contain a document, or when its
-// first document did not parse.
+// The test fails when the first document did not parse.
 func FirstDocument(tb testing.TB, input string, opts ...niceyaml.SourceOption) *niceyaml.Node {
 	tb.Helper()
 
@@ -39,8 +39,8 @@ func At(tb testing.TB, n *niceyaml.Node, path paths.Path) *niceyaml.Node {
 }
 
 // AtOrSelf returns n for a path without a selector, and the
-// [*niceyaml.Node] that [At] scopes to path for any other. A table case
-// then names a path only when it checks a scoped Node.
+// [*niceyaml.Node] that [At] scopes to path for any other path. A table
+// case then names a path only when it checks a scoped Node.
 func AtOrSelf(tb testing.TB, n *niceyaml.Node, path paths.Path) *niceyaml.Node {
 	tb.Helper()
 
@@ -52,10 +52,10 @@ func AtOrSelf(tb testing.TB, n *niceyaml.Node, path paths.Path) *niceyaml.Node {
 }
 
 // Documents returns the root [*niceyaml.Node] of each document of source
-// that [niceyaml.Source.Documents] returns, which leaves out an empty
-// document beside one with content. The test fails unless there are n of
-// them. A document that did not parse keeps its place, and a test reads
-// its error through [niceyaml.Node.Err].
+// that [niceyaml.Source.Documents] returns. That method leaves out an
+// empty document beside one with content. The test fails unless it returns
+// n documents. A document that did not parse keeps its place, and a test
+// reads its error through [niceyaml.Node.Err].
 func Documents(tb testing.TB, source *niceyaml.Source, n int) []*niceyaml.Node {
 	tb.Helper()
 
@@ -66,9 +66,9 @@ func Documents(tb testing.TB, source *niceyaml.Source, n int) []*niceyaml.Node {
 }
 
 // AllDocuments returns the root [*niceyaml.Node] of every document of
-// source that [niceyaml.Source.AllDocuments] returns, which counts each
-// empty document and each document that did not parse. The test fails
-// unless there are n of them.
+// source that [niceyaml.Source.AllDocuments] returns. That method includes
+// each empty document and each document that did not parse. The test fails
+// unless it returns n documents.
 func AllDocuments(tb testing.TB, source *niceyaml.Source, n int) []*niceyaml.Node {
 	tb.Helper()
 
@@ -102,7 +102,8 @@ func Bind(tb testing.TB, source *niceyaml.Source, err error) error {
 
 // Layers merges layers through [niceyaml.NewSourceFromLayers] with the
 // context of the test, and returns the merged [*niceyaml.Source]. The test
-// fails when the merge cannot read a value from a layer.
+// fails when the merge returns an error, such as for a layer that does not
+// parse.
 func Layers(tb testing.TB, layers ...niceyaml.Layer) *niceyaml.Source {
 	tb.Helper()
 
@@ -112,18 +113,18 @@ func Layers(tb testing.TB, layers ...niceyaml.Layer) *niceyaml.Source {
 	return merged
 }
 
-// FirstDocumentWithPath creates the root [*niceyaml.Node] of the first
-// document of a YAML input, with file path context, for testing.
+// FirstDocumentWithPath returns the [*niceyaml.Node] that [FirstDocument]
+// returns for input, from a [*niceyaml.Source] with the file path
+// filePath.
 //
-// The test fails when the input does not contain a document, or when its
-// first document did not parse.
+// The test fails when the first document did not parse.
 func FirstDocumentWithPath(tb testing.TB, input, filePath string) *niceyaml.Node {
 	tb.Helper()
 
 	return FirstDocument(tb, input, niceyaml.WithFilePath(filePath))
 }
 
-// UnparsedDocument creates the [*niceyaml.Node] of the single document of
+// UnparsedDocument returns the [*niceyaml.Node] of the single document of
 // a YAML input that does not parse, from a [*niceyaml.Source] created with
 // opts. It reads the documents that [niceyaml.Source.AllDocuments]
 // returns. The test fails when the input does not hold exactly one
@@ -160,7 +161,7 @@ func References(inputs ...string) niceyaml.SourceOption {
 //
 //	doc := yamltest.FirstDocument(b, input, yamltest.NoSizeLimits()...)
 //
-// The alias limit stays on.
+// The option does not turn off the alias limit.
 func NoSizeLimits(opts ...niceyaml.SourceOption) []niceyaml.SourceOption {
 	return append([]niceyaml.SourceOption{niceyaml.WithoutLimits()}, opts...)
 }

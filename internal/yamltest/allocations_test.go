@@ -9,10 +9,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// TestAllocatedBytes does not run in parallel, because AllocatedBytes
-// panics in a parallel test.
-//
-//nolint:paralleltest // See above.
+//nolint:paralleltest // AllocatedBytes panics in a parallel test.
 func TestAllocatedBytes(t *testing.T) {
 	const size = 8 << 20
 

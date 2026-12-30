@@ -10,9 +10,12 @@ import (
 //
 // The count covers every goroutine of the process, so it includes the
 // allocations of each parallel test that runs beside f. AllocatedBytes
-// therefore panics while a parallel test runs. Neither the test that calls
-// it nor a parent of that test can call [testing.T.Parallel]. Every
-// parallel test then waits until the calling test ends:
+// therefore panics while a parallel test runs. The test that calls it must
+// not call [testing.T.Parallel], and neither must a parent of that test.
+// Every parallel test then waits until the calling test ends.
+//
+// A test of how the count grows calls AllocatedBytes for inputs of
+// different sizes:
 //
 //	small := yamltest.AllocatedBytes(func() { decode(shortText) })
 //	large := yamltest.AllocatedBytes(func() { decode(longText) })

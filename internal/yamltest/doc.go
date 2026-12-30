@@ -32,12 +32,12 @@
 //
 // A test that reports differences its own way runs those steps itself.
 // [CompareTokens] and [CompareTokenSlices] assume non-nil tokens and
-// positions, so such a test calls [ValidateTokens] first. Each diff value
-// reports whether its inputs match through Equal and formats itself
-// through String, so a test can hand one to t.Error. [CompareContent]
-// returns the same kind of value for whole text. Before comparing, it
-// converts CRLF and bare CR line endings to LF and trims leading and
-// trailing newlines:
+// positions, so such a test calls [ValidateTokens] first. The Equal method
+// of each diff value reports whether its inputs match. Its String method
+// describes what differs, so a test can pass the value to t.Error.
+// [CompareContent] returns the same kind of value for whole text. Before
+// comparing, it converts CRLF and bare CR line endings to LF and trims
+// leading and trailing newlines:
 //
 //	if diff := yamltest.CompareContent(want, got); !diff.Equal() {
 //		t.Error(diff)
@@ -50,7 +50,7 @@
 // names it as "value@line:column", which [TokenPlace] writes, and a table
 // that expects several compares their values through [TokenValues].
 //
-// Most ranges that a test names sit on one line, and [LineRange] writes
+// Most ranges that a test names cover one line, and [LineRange] creates
 // one from the line and its two columns:
 //
 //	want := yamltest.LineRange(0, 5, 10)
@@ -104,7 +104,7 @@
 //
 //	doc := yamltest.FirstDocument(t, "server: *base\n", yamltest.References("base: &base {port: 80}\n"))
 //
-// [NoSizeLimits] returns the options that turn off each byte limit and the
+// [NoSizeLimits] returns the option that turns off each byte limit and the
 // depth limit, for a test or a benchmark that reads a large document.
 //
 // Tests that check how a bound error reads use [Bind]. It binds an error
@@ -123,14 +123,14 @@
 // Tests of alias limits build their documents with [AliasLevels] and
 // [MergeLevels]. Each level refers to the level before it ten times. A few
 // levels therefore make a small document that holds millions of nodes when
-// its aliases expand. A decode expands merge keys every time. It expands
-// an alias to a list only where it writes the list out, as in a mapping
+// its aliases expand. A decode expands every merge key. It expands an
+// alias to a list only where it writes the list out, such as in a mapping
 // key. A test appends such a key with [AliasKey]:
 //
 //	input := yamltest.AliasLevels(7) + yamltest.AliasKey("kind", 7)
 //
 // [WideMerge] builds a mapping whose merge key lists one alias for each
-// key that it merges. A lookup of every such key thus reads the whole
+// key that it merges. Each lookup of such a key therefore reads the whole
 // list. [FlowSequence] writes the flow sequence that repeats one item, for
 // a test that lays out a document of its own.
 //
@@ -146,8 +146,9 @@
 // does not run in parallel.
 //
 // [SameValue] compares two decoded values that can hold a NaN, which does
-// not equal itself. [HoldsBytesOrTime] finds the values that do not read
-// back as themselves after an encode, for a test of a round trip.
+// not equal itself. [HoldsBytesOrTime] reports whether a value holds a
+// []byte or a [time.Time]. Neither reads back as itself after an encode,
+// so a test of a round trip skips such a value.
 //
 // [SchemaDirective] puts a document under the comment that names its
 // schema, for tests of schema directives. [Diff] diffs the lines of two
@@ -222,5 +223,5 @@
 //	client, requests := yamltest.CountingClient(yamltest.Respond(http.StatusOK, body))
 //
 // [RespondBody] answers with the bytes of a reader, for a body that fails
-// while the client reads it or that runs past a size limit.
+// while the client reads it or that exceeds a size limit.
 package yamltest

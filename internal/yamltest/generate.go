@@ -52,8 +52,8 @@ func AliasLevels(levels int) string {
 
 // AliasChain creates YAML content with the keys c0 through c<links>, each
 // under an anchor of the same name. Key c0 is [x], and each later key
-// lists one alias of the key before it. Each line of the content nests at
-// most two levels, but *c<links> written out in full nests links+1 levels
+// lists one alias of the key before it. The content nests at most two
+// levels, but *c<links> written out in full nests links+1 levels
 // of sequences.
 func AliasChain(links int) string {
 	var sb strings.Builder
@@ -69,8 +69,8 @@ func AliasChain(links int) string {
 
 // MergeLevels creates YAML content with the keys m0 through m<levels>,
 // each under an anchor of the same name. Key m0 is {a: x}, and each later
-// key merges ten aliases of the key before it, so a decode reads m0
-// 10^levels times.
+// key merges ten aliases of the key before it. A decode of the last key
+// therefore reads m0 10^levels times.
 func MergeLevels(levels int) string {
 	var sb strings.Builder
 
@@ -85,10 +85,10 @@ func MergeLevels(levels int) string {
 
 // WideMerge creates YAML content whose mapping b holds members keys, each
 // spelled in hexadecimal and mapped to the value x. The mapping m holds a
-// merge key that lists an alias to b and then as many aliases to the
-// mapping a. The mapping m does not write those keys itself, so to tell
-// which entry the spelling of one of them selects in m, a lookup reads
-// that whole list.
+// merge key that lists an alias to b and then members aliases to the
+// mapping a. The mapping m does not write the keys of b itself. A lookup
+// in m by the spelling of one of those keys therefore reads the whole list
+// to tell which entry the spelling selects.
 func WideMerge(members int) string {
 	return WideMergeOf(members, "*a")
 }
@@ -112,10 +112,11 @@ func WideMergeOf(members int, item string, tail ...string) string {
 }
 
 // AliasedMapping creates YAML content whose key defaults holds a mapping
-// of keys entries under the anchor d. Its key services holds aliases
-// entries, each an alias to d. A decode reads every entry of the mapping
-// once for each alias, so the two counts set how far the aliases multiply
-// the document.
+// under the anchor d. The keys parameter is the number of entries in that
+// mapping. The key services holds a mapping with one alias to d in each
+// entry, and the aliases parameter is the number of those entries. A
+// decode reads every entry of the first mapping one time for each alias.
+// The two counts therefore set how far the aliases multiply the document.
 func AliasedMapping(keys, aliases int) string {
 	var sb strings.Builder
 
@@ -153,9 +154,11 @@ func AliasKey(key string, level int) string {
 	return fmt.Sprintf("%s:\n  ? *l%d\n  : v\n", key, level)
 }
 
-// SchemaDirective returns body under the comment line "#
-// yaml-language-server: $schema=<ref>", which names ref as the schema of
-// the document. An empty body leaves the comment line alone.
+// SchemaDirective returns body under a comment line that names ref as the
+// schema of the document. When body is empty, it returns only the comment
+// line, which has this form:
+//
+//	# yaml-language-server: $schema=<ref>
 func SchemaDirective(ref, body string) string {
 	return "# yaml-language-server: $schema=" + ref + "\n" + body
 }

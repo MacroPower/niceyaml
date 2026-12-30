@@ -48,9 +48,10 @@ func ValidateLines(ls line.Lines) error {
 	prevLineNum := 0
 
 	for i, l := range ls.All() {
-		// A line with no tokens is a placeholder, such as the blank row a
-		// side-by-side diff inserts. It does not carry a number. Every
-		// other line must number more than the one before it.
+		// A line without tokens is a placeholder, such as the blank row
+		// that a side-by-side diff inserts, and must not have a number.
+		// Every other line must have a greater number than the numbered
+		// line before it.
 		if l.IsEmpty() {
 			if n := l.Number(); n != 0 {
 				return fmt.Errorf(

@@ -22,7 +22,8 @@ func MapFS(files map[string]string) fstest.MapFS {
 
 // WriteFile writes content to the file at the slash-separated path name
 // under dir, and returns the path of the file. It creates each parent
-// directory that the file lacks. The test fails when a write fails.
+// directory that the file lacks. The test fails when the function cannot
+// create a directory or write the file.
 func WriteFile(tb testing.TB, dir, name, content string) string {
 	tb.Helper()
 
@@ -71,8 +72,8 @@ func SymlinkOrSkip(tb testing.TB, target, link string) {
 // working directory. It skips the test when the platform refuses to remove
 // the directory or when [os.Getwd] still names it.
 //
-// The change goes through [testing.TB.Chdir], which restores the working
-// directory when the test ends and panics in a parallel test.
+// It changes the directory through [testing.TB.Chdir], which restores the
+// working directory when the test ends and panics in a parallel test.
 func RemoveWorkingDirectory(tb testing.TB) {
 	tb.Helper()
 

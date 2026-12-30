@@ -50,8 +50,8 @@ func CountingClient(rt http.RoundTripper) (*http.Client, *atomic.Int32) {
 
 // RespondBody returns a [RoundTripFunc] that answers a request with status
 // 200 and the bytes that body reads. A test uses it to serve a body that
-// fails partway or that runs past a limit. Every response reads from the
-// one body, so a second request gets what the first left unread.
+// fails partway or that exceeds a limit. Every response reads from the one
+// body, so a second request gets what the first left unread.
 func RespondBody(body io.Reader) RoundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		return &http.Response{

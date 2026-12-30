@@ -174,8 +174,8 @@ func TestLines_Validate(t *testing.T) {
 
 		lines := line.NewLines(linked(unplaced, str("second\n", 1, 10)))
 
-		// NewLines gives every token a position, so validation sees none
-		// of the nil positions it rejects.
+		// NewLines gives every token a position, so validation does not
+		// find a nil position to reject.
 		require.NoError(t, yamltest.ValidateLines(lines))
 		assert.NotNil(t, lines.Line(0).Token(0).Position)
 	})
@@ -202,8 +202,8 @@ func TestLines_Validate_Testdata(t *testing.T) {
 func TestLineNumbers(t *testing.T) {
 	t.Parallel()
 
-	// The unified view holds line 2 of both revisions, so two of its lines
-	// have the number 2.
+	// The unified view holds the second line of each revision, so two of
+	// its lines have the number 2.
 	unified := yamltest.Diff(t, stringtest.LinesLF("a: 1", "b: 2"), stringtest.LinesLF("a: 1", "b: 3")).Unified()
 
 	tcs := map[string]struct {
@@ -228,7 +228,7 @@ func TestLineNumbers(t *testing.T) {
 }
 
 // excerptOf returns the excerpt of the binding of err to the one line of
-// "key: value", with no line of context.
+// "key: value", without context lines.
 func excerptOf(t *testing.T, err error) *line.View {
 	t.Helper()
 

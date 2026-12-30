@@ -13,8 +13,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// TestDocumentHelpers passes each helper a [testing.TB], as a benchmark
-// would.
+// TestDocumentHelpers passes each helper a [testing.TB], the interface that
+// tests and benchmarks share.
 func TestDocumentHelpers(t *testing.T) {
 	t.Parallel()
 
@@ -200,7 +200,7 @@ func TestDocumentHelpers(t *testing.T) {
 			})
 		}
 
-		// An option in opts comes after the two that NoSizeLimits adds.
+		// An option in opts comes after the one that NoSizeLimits adds.
 		doc := yamltest.UnparsedDocument(tb, "a: 1\n", yamltest.NoSizeLimits(niceyaml.WithByteLimit(1))...)
 		require.ErrorIs(t, doc.Err(), niceyaml.ErrLimit)
 	})

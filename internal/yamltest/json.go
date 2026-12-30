@@ -19,7 +19,7 @@ import (
 //
 // Strings, bools, and null match when they are equal, and objects match
 // mappings with the same keys. An integer of js matches an integer of the
-// same value, whatever the Go type of the two. Every other number of js
+// same value, even when their Go types differ. Every other number of js
 // matches the float64 that [json.Number.Float64] returns for it.
 func RequireReadsAsJSON(tb testing.TB, js, yml string) {
 	tb.Helper()

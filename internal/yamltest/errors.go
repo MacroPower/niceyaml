@@ -29,7 +29,7 @@ func DetailsOf(err error) []niceyaml.ErrorTree {
 
 // OnlyProblem returns the one problem that [niceyaml.Problems] yields for
 // err. The test fails unless err holds exactly one problem. Problems walks
-// past each summary and each join to the problems below it, and
+// past each summary and each join to the problems below it, but
 // [ProblemsOf] reads only the children of the root.
 func OnlyProblem(tb testing.TB, err error) niceyaml.ErrorTree {
 	tb.Helper()
@@ -156,8 +156,9 @@ func childrenOf(err error, detail bool) []niceyaml.ErrorTree {
 	return out
 }
 
-// BoundIn returns each distinct binding in the tree of err, a node before
-// the nodes below it, as [niceyaml.ErrorTree.All] yields them.
+// BoundIn returns each distinct binding in the tree of err. It reads the
+// nodes in the order that [niceyaml.ErrorTree.All] yields them, with each
+// node before the nodes below it.
 func BoundIn(err error) []*niceyaml.SourceError {
 	var (
 		out  []*niceyaml.SourceError
@@ -188,7 +189,7 @@ func AssertBoundTo(tb testing.TB, source *niceyaml.Source, err error) {
 // ErrorAt creates a [*niceyaml.Error] with the message msg at the value
 // under keys. The keys form a path from the node that binds the error, as
 // [paths.Current] and [paths.Path.Child] build it. When keys is empty, the
-// error sits at that node.
+// error is at that node.
 func ErrorAt(msg string, keys ...string) *niceyaml.Error {
 	return niceyaml.NewError(msg, niceyaml.AtPath(paths.Current().Child(keys...)))
 }

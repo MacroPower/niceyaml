@@ -13,8 +13,8 @@ import (
 // an int differs from a uint64 of the same value.
 //
 // Pointers match when the values that they point to match. SameValue does
-// not end for a value that holds itself. A map with a NaN key does not match
-// any map.
+// not return for a value that holds itself. A map with a NaN key does not
+// match any map.
 func SameValue(x, y any) bool {
 	return sameReflected(reflect.ValueOf(x), reflect.ValueOf(y))
 }

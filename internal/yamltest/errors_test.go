@@ -216,8 +216,8 @@ func TestPathOf(t *testing.T) {
 	located := yamltest.RequireSourceError(t, yamltest.Bind(t, source, yamltest.ErrorAt("bad a", "a")))
 	unlocated := yamltest.RequireSourceError(t, source.Bind(errors.New("plain")))
 
-	// Each helper reads one accessor of a binding. A binding with no
-	// location reports none of them.
+	// Each helper reads one accessor of a binding. A binding without a
+	// location does not report a value through any of them.
 	helpers := map[string]struct {
 		get  func(tb *recordingTB, bound *niceyaml.SourceError) any
 		want any
