@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +24,10 @@ var errTooFewFiles = errors.New("diff needs at least two files")
 const hunkContext = 3
 
 func diffCmd() *cobra.Command {
-	var flags *viewerFlags
+	var (
+		flags  *viewerFlags
+		output *outputFormat
+	)
 
 	cmd := &cobra.Command{
 		Use:   "diff before.yaml after.yaml [file.yaml...]",
@@ -33,12 +37,21 @@ func diffCmd() *cobra.Command {
 			"last two files. Tab and shift+tab step through the files, each " +
 			"shown as a diff against the file before it, and m switches the " +
 			"diff to the first file or turns it off.\n\n" +
-			"When stdout is not a terminal, or with --print, diff prints the " +
-			"changes of each pair of adjacent files to stdout and exits. " +
-			"The \"---\" line of a pair names the earlier file, the \"+++\" " +
-			"line names the later one, and the hunks below them show 3 lines " +
-			"of context around each change. A pair of files with the same lines prints nothing. The " +
-			"colors fit the terminal, and a pipe or a file gets plain text.\n\n" +
+			"When stdout is not a terminal, or with --print or --output, diff " +
+			"prints the changes of each pair of adjacent files to stdout and " +
+			"exits.\n\n" +
+			"With --output text, the default, the \"---\" line of a pair names " +
+			"the earlier file, the \"+++\" line names the later one, and the " +
+			"hunks below them show 3 lines of context around each change. A " +
+			"pair of files with the same lines prints nothing. The colors fit " +
+			"the terminal, and a pipe or a file gets plain text.\n\n" +
+			"With --output json, each pair of adjacent files gets one JSON " +
+			"object on a line of its own. Its \"before\" and \"after\" name the " +
+			"files, and its \"diff\" holds the \"changes\". A pair of files with " +
+			"the same lines has \"changes\":[]. Each change holds the text of its " +
+			"\"deleted\" and \"inserted\" lines, and its \"before\" and \"after\" " +
+			"hold the span of those lines in each file. The spans are half-open " +
+			"and count lines from 0.\n\n" +
 			"The exit status does not depend on whether the files differ.\n\n" +
 			"Supports glob patterns like *.yaml. A file that the arguments " +
 			"name twice counts once, so diff needs at least two files after " +
@@ -58,8 +71,16 @@ func diffCmd() *cobra.Command {
 
 			out := cmd.OutOrStdout()
 
+			if *output == outputJSON {
+				return encodeDiffs(cmd.Context(), out, paths, sources)
+			}
+
+			// The default of --output is text, so its value does not tell
+			// whether the user asked for printed text.
+			printed := flags.print || cmd.Flags().Changed("output")
+
 			tty, isTerm := terminal(out)
-			if flags.print || !isTerm {
+			if printed || !isTerm {
 				return printDiffs(cmd.Context(), out, flags.lineNumbers, paths, sources)
 			}
 
@@ -75,6 +96,7 @@ func diffCmd() *cobra.Command {
 	}
 
 	flags = addViewerFlags(cmd)
+	output = addOutputFlag(cmd)
 
 	return cmd
 }
@@ -120,6 +142,50 @@ func printDiffs(ctx context.Context, w io.Writer, lineNumbers bool, paths []stri
 		}
 
 		printed = true
+	}
+
+	return nil
+}
+
+// pairJSON holds the fields of the line that [encodeDiffs] writes for a
+// pair of files.
+type pairJSON struct {
+	// The type is an interface so that the build fails against a niceyaml
+	// version whose [*diff.Result] does not encode itself. A field of type
+	// *diff.Result compiles there and encodes every diff as {}.
+	Diff   json.Marshaler `json:"diff"`
+	Before string         `json:"before"`
+	After  string         `json:"after"`
+}
+
+// encodeDiffs writes the diff of each pair of adjacent sources to w as
+// JSON Lines, one [pairJSON] object for each pair. A pair without changes
+// gets a line too, so a script can tell it from a pair that the run did
+// not reach. The path at the index of a source in paths names its file. A
+// line holds that path without [escape.Line], so a script reads the name
+// that the file has. The JSON encoding escapes a line feed in the path, so
+// each object takes one line. It writes U+FFFD for a byte that is not
+// valid UTF-8.
+//
+// It writes each line when the diff of its pair is done. When ctx ends or
+// a write fails, encodeDiffs stops and returns an error that wraps the
+// cause. The lines that it wrote before remain in w.
+func encodeDiffs(ctx context.Context, w io.Writer, paths []string, sources []*niceyaml.Source) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+
+	for i := 1; i < len(sources); i++ {
+		before, after := paths[i-1], paths[i]
+
+		result, err := diff.Diff(ctx, sources[i-1].View(), sources[i].View())
+		if err != nil {
+			return fmt.Errorf("diff %s and %s: %w", escape.Line(before), escape.Line(after), err)
+		}
+
+		err = enc.Encode(pairJSON{Diff: result, Before: before, After: after})
+		if err != nil {
+			return fmt.Errorf("write the diff of %s and %s: %w", escape.Line(before), escape.Line(after), err)
+		}
 	}
 
 	return nil
