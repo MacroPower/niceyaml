@@ -32,14 +32,24 @@ const (
 )
 
 // Target is where a file came from, and where a rewrite writes it. The
-// input package sets only Kind for a file that is not a [Disk] file. It
-// also sets only Kind for a directory input on disk that it cannot open.
+// input package sets only Kind for a file that is not a [Disk] file.
+//
+// A [File] with Err set can stand for a directory on disk. What the input
+// package sets in its Target depends on the directory:
+//
+//   - For a directory input that the package cannot open, or whose absolute
+//     path it cannot resolve, it sets only Kind.
+//   - For a directory input that the package opens but cannot list, it sets
+//     Kind and Root, and Path is "".
+//   - For a subdirectory that a recursive walk cannot open or list, it sets
+//     Kind, Root, and Path, as for a file that the walk found.
 type Target struct {
-	// The path of the directory input whose walk found the file, or "" for
-	// a file that an input names directly.
+	// The path of the directory input whose walk found the file or the
+	// subdirectory, or "" for a file that an input names directly.
 	Root string
-	// The slash path of the file below Root, or the path of a file that an
-	// input names directly.
+	// The slash path of the file or the subdirectory below Root, or the
+	// path of a file that an input names directly. Path is "" when the
+	// File stands for the directory input itself.
 	Path string
 	// The place that the file came from.
 	Kind Kind
