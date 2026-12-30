@@ -4506,7 +4506,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal with keep chomping": {
 			src:  "v:\n  ? |+\n    a\n\n  b: 2\n",
-			want: "? |+\n  a\n\n:\nb: 2",
+			want: "? \"a\\n\\n\"\n:\nb: 2",
 		},
 		"flow sequence": {
 			src:  "v:\n  ? [a]\n  b: 2\n",
@@ -4546,7 +4546,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal with keep chomping below a tag": {
 			src:  "v:\n  ? !t\n    |+\n     a\n\n  b: 2\n",
-			want: "? \n  !t |+\n   a\n\n:\nb: 2",
+			want: "? \n  !t \"a\\n\\n\"\n:\nb: 2",
 		},
 		"block sequence below a tag": {
 			src:  "v:\n  ? !t\n    - a\n    - b\n  b: 2\n",
@@ -4706,7 +4706,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
-			want: "? \n  !t |\n   a\n:\nb: 2",
+			want: "? \n  !t \"a\\n\"\n:\nb: 2",
 		},
 		"nested explicit keys": {
 			src:  "v:\n  w:\n    ? a\n    ? b\n",
@@ -6403,7 +6403,7 @@ func TestUnmarshalerBytesPropsAboveHeadComment(t *testing.T) {
 		},
 		"anchor above a literal": {
 			src:  "v:\n  ? &k\n    # c\n    |\n     lit\n  : x\n",
-			want: "? \n  # c\n  &k |\n   lit\n: x",
+			want: "? \n  # c\n  &k \"lit\\n\"\n: x",
 		},
 		"anchor in a flow mapping": {
 			src:  "v: {? &k\n    # c\n    a : x}\n",
@@ -6457,7 +6457,7 @@ func TestUnmarshalerBytesLineCommentOfKeyBelowCommentLine(t *testing.T) {
 		},
 		"literal key": {
 			src:  "v:\n  ?\n    # c\n    | # d\n      x\n  : 1\n",
-			want: "? \n  # c\n  | # d\n    x\n: 1",
+			want: "? \n  # c\n  \"x\\n\" # d\n: 1",
 		},
 		"flow mapping": {
 			src:  "v: {?\n    # c\n    a # d\n  : 1}\n",
@@ -7591,7 +7591,7 @@ func TestUnmarshalerBytesCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"block scalar key": {
 			src:  "v:\n  ? # x\n    |\n    a\n  : 1\n",
-			want: "? # x\n  |\n  a\n: 1",
+			want: "? # x\n  \"a\\n\"\n: 1",
 		},
 		"colon with a line comment": {
 			src:  "v:\n  ? # x\n    a\n  : # v\n    1\n",
@@ -24972,7 +24972,7 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// end keeps its header too. A scalar without text takes double quotes. So
 	// does a scalar whose value ends in a space or a tab, and so does one
 	// without an indentation indicator whose first content line starts with a
-	// tab.
+	// tab, and a scalar that is an explicit key.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25156,7 +25156,7 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"last explicit key of a mapping without a colon": {
 			ref:  "a: &x\n  ? |\n    t",
 			src:  "v:\n  - *x\n  - 3\n",
-			want: "-\n  ? |-\n    t\n  :\n- 3",
+			want: "-\n  ? \"t\"\n  :\n- 3",
 		},
 		"strip chomping before an entry of its own document": {
 			ref:  "a:\n  k: &x |-\n    t\n  j: 1",
@@ -25242,11 +25242,11 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 	t.Parallel()
 
 	// The block scalar of an explicit key without a colon ends the input
-	// without a line break. The text writes a colon on the line after the
-	// key, so it ends the last line of the scalar. The header takes strip
-	// chomping when the value does not hold that line break. A scalar
-	// without text takes double quotes, and so does a scalar whose value ends
-	// in a space or a tab. The colon then follows on the next line.
+	// without a line break. The text writes the scalar in double quotes, and
+	// a colon on the line after the key. A scalar that ends a collection in
+	// the key keeps its header. The text ends the last line of that scalar,
+	// and the header takes strip chomping when the value does not hold that
+	// line break.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25256,39 +25256,39 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 	}{
 		"mapping": {
 			src:  "v:\n  ? |\n    t",
-			want: "? |-\n  t\n:\n",
+			want: "? \"t\"\n:\n",
 		},
 		"mapping in a sequence": {
 			src:  "v:\n  - 1\n  - ? |\n      t",
-			want: "- 1\n- ? |-\n    t\n  :\n",
+			want: "- 1\n- ? \"t\"\n  :\n",
 		},
 		"mapping under a tag": {
 			src:  "v: !!map\n  ? |\n    t",
-			want: "!!map\n  ? |-\n    t\n  :\n",
+			want: "!!map\n  ? \"t\"\n  :\n",
 		},
 		"later entry": {
 			src:  "v:\n  ? a\n  ? |\n    t",
-			want: "? a\n:\n? |-\n  t\n:\n",
+			want: "? a\n:\n? \"t\"\n:\n",
 		},
 		"folded scalar": {
 			src:  "v:\n  ? >\n    t\n    u",
-			want: "? >-\n  t\n  u\n:\n",
+			want: "? \"t u\"\n:\n",
 		},
 		"keep chomping": {
 			src:  "v:\n  ? |+\n    t",
-			want: "? |-\n  t\n:\n",
+			want: "? \"t\"\n:\n",
 		},
 		"anchor": {
 			src:  "v:\n  ? &a |\n    t",
-			want: "? &a |-\n  t\n:\n",
+			want: "? &a \"t\"\n:\n",
 		},
 		"tag": {
 			src:  "v:\n  ? !!str |\n    t",
-			want: "? !!str |-\n  t\n:\n",
+			want: "? !!str \"t\"\n:\n",
 		},
 		"comment after the header": {
 			src:  "v:\n  ? | # h\n    t",
-			want: "? |- # h\n  t\n:\n",
+			want: "? \"t\" # h\n:\n",
 		},
 		"scalar without content": {
 			src:  "v:\n  ? |",
@@ -25304,7 +25304,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		},
 		"indentation indicator": {
 			src:  "v:\n  ? |2+\n     t\n    u",
-			want: "? |2-\n   t\n  u\n:\n",
+			want: "? \" t\\nu\"\n:\n",
 		},
 		"indentation indicator before a line of blanks": {
 			src:  "v:\n  ? |2\n      ",
@@ -25322,13 +25322,13 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		},
 		"explicit key in an explicit key": {
 			src:     "v:\n  ? ? |\n      t",
-			want:    "? ? |-\n    t\n  :\n:\n",
+			want:    "? ? \"t\"\n  :\n:\n",
 			refused: true,
 		},
 		"alias as the whole value": {
 			ref:  "a: &x\n  ? |\n    t",
 			src:  "v: *x",
-			want: "? |-\n  t\n:\n",
+			want: "? \"t\"\n:\n",
 		},
 		"alias of an indentation indicator before a line of blanks": {
 			ref:  "a: &x\n  ? |2\n      ",
@@ -25338,12 +25338,12 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 		"alias of an explicit key in an explicit key": {
 			ref:     "a: &x\n  ? ? |\n      t",
 			src:     "v:\n  - *x\n  - 3\n",
-			want:    "-\n  ? ? |-\n      t\n    :\n  :\n- 3",
+			want:    "-\n  ? ? \"t\"\n    :\n  :\n- 3",
 			refused: true,
 		},
 		"scalar that ends its line": {
 			src:  "v:\n  ? |\n    t\n",
-			want: "? |\n  t\n:\n",
+			want: "? \"t\\n\"\n:\n",
 		},
 		"value of an explicit key with a colon": {
 			src:  "v:\n  ? a\n  : |\n    t",

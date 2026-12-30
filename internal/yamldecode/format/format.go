@@ -542,8 +542,15 @@ type Formatter struct {
 	// "", so a pair outside such a loop reads "".
 	entryText string
 	// lastLiteral is the node that the formatter wrote last when that node
-	// is a block scalar, and nil otherwise. placeLastLine reads it.
+	// is a block scalar with its header, and nil otherwise. It is nil after
+	// a scalar that formatLiteral writes double-quoted. placeLastLine reads
+	// it.
 	lastLiteral ast.Node
+	// keyLiteral is the block scalar that is the node of the explicit key
+	// that formatMappingKey writes, past the anchors and the tags of the
+	// key. It is nil for any other key, and for a scalar that writtenQuoted
+	// reports. formatLiteral writes that scalar double-quoted.
+	keyLiteral *ast.LiteralNode
 	// keyPair is the pair of a block mapping that formatMappingValue
 	// writes, for anchoredKeyBeforeContinuedValue to find the value of a key.
 	// It is nil otherwise.
@@ -1284,7 +1291,9 @@ func indicatorOf(node ast.Node) (*ast.LiteralNode, int, bool) {
 // blockScalarOf reports whether node, past its anchors and tags, is a
 // block scalar that the formatter writes with its header. It returns that
 // scalar. It reports false for a scalar that writtenQuoted reports, whose
-// text does not hold a header or content lines.
+// text does not hold a header or content lines. It does not tell whether node
+// is the node of an explicit key. The formatter writes that scalar without a
+// header too, as keyLiteral describes.
 func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 	for {
 		if anchor, ok := node.(*ast.AnchorNode); ok {
@@ -2297,6 +2306,15 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // the text leaves out the content lines. The token of the content also holds
 // the indent of the next entry, and the text keeps that indent.
 //
+// Go-yaml also misreads or refuses a mapping whose explicit key is a block
+// scalar. Its parser compares such keys by their headers, so it refuses
+// "? |-\n  a\n: 1\n? |-\n  b\n: 2" as a duplicate key. Its scanner counts the
+// indent of the value from the content of the key, and not from the column
+// of the `?`. So it reads the value of "? |2\n   x\n: |2\n   x\n" as "x\n",
+// and it refuses "? |\n    x\n: |\n  y". So the formatter writes the scalar
+// that keyLiteral holds in the same double-quoted form, whatever the scalar
+// and the value of its pair are, as in "? \"a\"\n: 1" for "? |-\n  a\n: 1".
+//
 // An entry, a colon, or a comment can follow the text of an alias on a line
 // of its own. A block scalar that ends a reference document can lack the
 // line break before that line, as in "a: &x |\n  t". So the formatter ends
@@ -2305,9 +2323,10 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // "|-\n  t\n".
 //
 // The formatter writes a colon on a line of its own after an explicit key
-// without a colon. A block scalar that ends such a key can lack the line
-// break before that line too, as in "? |\n  t" at the end of a document. So
-// the formatter ends that scalar in the same way, as in "? |-\n  t\n:".
+// without a colon. A block scalar at the end of a collection in such a key can
+// lack the line break before that line too, as in "? - |\n    t" at the end of
+// a document. So the formatter ends that scalar in the same way, as in
+// "? - |-\n    t\n:".
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	f.lastLiteral = n
 	content := f.origin(n.Value.Token)
@@ -2323,8 +2342,9 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 		})
 	}
 	header := f.origin(n.Start)
-	quoted := writtenQuoted(n)
+	quoted := writtenQuoted(n) || n == f.keyLiteral
 	if quoted {
+		f.lastLiteral = nil
 		header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
 	}
 	var above, comment string
@@ -2673,15 +2693,15 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		// line, and the key starts on the next line, as in "? # x\n  a".
 		// After the colon, the comment moves the value to the next line,
 		// where a key in a sequence entry fails to parse. At the end of
-		// the key, the comment becomes a line of a block scalar key. In a
-		// flow collection, the comment after the colon or after the null
-		// of a key without a colon moves the rest of the collection to the
-		// start of the next line. That line sits left of the block node
-		// that holds the collection, as in "a: {?  j: # x\n2}", and the
-		// parser refuses it. In a flow collection, the colon can share
-		// the line of the "?", as in "{? j: # x\n  2}". The parser gives
-		// the comment after that colon to the key too. That comment
-		// stays after the colon, where the document has it.
+		// the key, the comment becomes a line of a block scalar that ends the
+		// key. In a flow collection, the comment after the colon or after the
+		// null of a key without a colon moves the rest of the collection to the
+		// start of the next line. That line sits left of the block node that
+		// holds the collection, as in "a: {?  j: # x\n2}", and the parser
+		// refuses it. In a flow collection, the colon can share the line of the
+		// "?", as in "{? j: # x\n  2}". The parser gives the comment after that
+		// colon to the key too. That comment stays after the colon, where the
+		// document has it.
 		key = commentAfterIndicator(key, keyComment)
 		keyComment = ""
 	}
@@ -3414,7 +3434,8 @@ func (f *Formatter) quotedKeyBeforeContinuedValue(n *ast.MappingValueNode) (s *a
 // niceyaml: go-yaml refuses such a pair, as quotedKeyBeforeContinuedValue
 // describes. The formatter can write the quotes for a key that the document
 // does not quote, as in "? !!binary \"\"" for "? !!binary" and for an alias
-// of it, and as in "? !!str \"12\"" for "? !!str *x" with "x: &x 12".
+// of it, and as in "? !!str \"12\"" for "? !!str *x" with "x: &x 12". It also
+// writes them for a block scalar, as in "? \"a\"" for "? |-\n  a".
 // quotedKeyBeforeContinuedValue does not report these keys. An empty
 // comment after the scalar lets go-yaml read the pair, as in
 // "? !!binary \"\" #\n: |".
@@ -8059,6 +8080,9 @@ func tagDefault(n ast.Node) (string, bool) {
 // flowSequenceKeyWithoutColon reports the key. A caller that writes the
 // comment right after the `?` drops that line break.
 func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
+	outer := f.keyLiteral
+	f.keyLiteral, _ = blockScalarOf(n.Value)
+	defer func() { f.keyLiteral = outer }()
 	indicator := f.keyIndicator(n.Start)
 	start := getFirstToken(n.Value)
 	node := f.formatCommentsFirst(n.Value, start)

@@ -63,18 +63,22 @@
 // final line break. The text of an alias in a collection then ends the last
 // line of that scalar, and the header takes strip chomping when the value does
 // not hold the added line break. The text ends a block scalar in the same way
-// when the scalar ends an explicit key without a colon, because a colon takes
-// the line after the key. Go-yaml misreads or refuses many block scalars whose
-// value is empty or holds only spaces, tabs, and line breaks. It drops the
-// spaces at the end of a block scalar with strip chomping. It also drops the
-// spaces and tabs at the end of a block scalar that ends the input without a
-// line break. It misreads or refuses many block scalars without an indentation
-// indicator whose first content line starts with a tab. So the text writes a
-// block scalar in double quotes when the scalar does not hold text, when its
-// value ends in a space or a tab, or when it starts with such a tab. The text
-// is "k: \"\"" for "k: |+", "k: \"t \"" for "k: |-\n  t \n", and "k: \"\\tt\""
-// for "k: |-\n  \tt". The diffs also add the options and error types of this
-// package. The tests in decode_patch_test.go pin each case.
+// when the scalar ends a collection in an explicit key without a colon, because
+// a colon takes the line after the key. Go-yaml compares block scalar keys by
+// their headers, and it counts the indent of a value from the content of such a
+// key. So the text writes a block scalar that is itself an explicit key in
+// double quotes, as in "? \"a\\nb\"\n: 1" for "? |-\n  a\n  b\n: 1". Go-yaml
+// misreads or refuses many block scalars whose value is empty or holds only
+// spaces, tabs, and line breaks. It drops the spaces at the end of a block
+// scalar with strip chomping. It also drops the spaces and tabs at the end of a
+// block scalar that ends the input without a line break. It misreads or refuses
+// many block scalars without an indentation indicator whose first content line
+// starts with a tab. So the text writes a block scalar in double quotes when
+// the scalar does not hold text, when its value ends in a space or a tab, or
+// when it starts with such a tab. The text is "k: \"\"" for "k: |+",
+// "k: \"t \"" for "k: |-\n  t \n", and "k: \"\\tt\"" for "k: |-\n  \tt". The
+// diffs also add the options and error types of this package. The tests in
+// decode_patch_test.go pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml that
 // the copy needs outside those files. The decode options are copies of

@@ -46195,7 +46195,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal with keep chomping": {
 			input: "v:\n  ? |+\n    a\n\n  b: 2\n",
-			want:  "? |+\n  a\n\n:\nb: 2\n",
+			want:  "? \"a\\n\\n\"\n:\nb: 2\n",
 		},
 		"alias": {
 			input: "m: &m x\nv:\n  ? *m\n  b: 2\n",
@@ -46223,7 +46223,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal with keep chomping below a tag": {
 			input: "v:\n  ? !t\n    |+\n     a\n\n  b: 2\n",
-			want:  "? \n  !t |+\n   a\n\n:\nb: 2\n",
+			want:  "? \n  !t \"a\\n\\n\"\n:\nb: 2\n",
 		},
 		"block sequence below a tag": {
 			input: "v:\n  ? !t\n    - a\n    - b\n  b: 2\n",
@@ -46331,7 +46331,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal below a tag with a comment": {
 			input: "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
-			want:  "? # c\n  !t |\n   a\n:\nb: 2\n",
+			want:  "? # c\n  !t \"a\\n\"\n:\nb: 2\n",
 		},
 		"no node as the last key": {
 			input: "v:\n  ?\n",
@@ -46347,27 +46347,27 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal with keep chomping as the last key": {
 			input: "v:\n  ? |+\n    a\n\n",
-			want:  "? |+\n  a\n\n:\n",
+			want:  "? \"a\\n\\n\"\n:\n",
 		},
 		"literal as the last key": {
 			input: "v:\n  ? |\n    a\n",
-			want:  "? |\n  a\n:\n",
+			want:  "? \"a\\n\"\n:\n",
 		},
 		"folded as the last key": {
 			input: "v:\n  ? >\n    a\n",
-			want:  "? >\n  a\n:\n",
+			want:  "? \"a\\n\"\n:\n",
 		},
 		"anchored literal as the last key": {
 			input: "v:\n  ? &x |\n    a\n",
-			want:  "? &x |\n  a\n:\n",
+			want:  "? &x \"a\\n\"\n:\n",
 		},
 		"tagged literal as the last key": {
 			input: "v:\n  ? !!str |\n    a\n",
-			want:  "? !!str |\n  a\n:\n",
+			want:  "? !!str \"a\\n\"\n:\n",
 		},
 		"literal as the last key in a sequence entry": {
 			input: "v:\n  - ? |\n      a\n",
-			want:  "- ? |\n    a\n  :\n",
+			want:  "- ? \"a\\n\"\n  :\n",
 		},
 		"anchored scalar as the last key": {
 			input: "v:\n  ? &x a\n",
@@ -46409,7 +46409,7 @@ func TestDocument_Decode_TextOfExplicitKeyWithoutColon(t *testing.T) {
 
 		got, err := doc.Decode[rawText](t.Context())
 		require.NoError(t, err)
-		assert.Equal(t, "? |\n  a\n:\n", got.text)
+		assert.Equal(t, "? \"a\\n\"\n:\n", got.text)
 
 		want, err := doc.Decode[any](t.Context())
 		require.NoError(t, err)
@@ -47387,11 +47387,11 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"block scalar key": {
 			input: "v:\n  ? # x\n    |\n    a\n  : 1\n",
-			want:  "? # x\n  |\n  a\n: 1\n",
+			want:  "? # x\n  \"a\\n\"\n: 1\n",
 		},
 		"block scalar key in a sequence entry": {
 			input: "v:\n  - ? # x\n      |\n      a\n    : 1\n",
-			want:  "- ? # x\n    |\n    a\n  : 1\n",
+			want:  "- ? # x\n    \"a\\n\"\n  : 1\n",
 		},
 		"colon with a line comment": {
 			input: "v:\n  ? # x\n    a\n  : # v\n    1\n",
@@ -48698,6 +48698,113 @@ func TestDocument_Decode_TextOfBlockScalarEndingInBlanks(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml counts the indent of a value from the content of a block scalar
+	// key, and it takes two such keys with the same header for one key. A
+	// type that reads text gets each block scalar key in double quotes.
+	// Go-yaml and niceyaml read the text as the document reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"indicator in the key and the value": {
+			input: "v:\n  ? |2\n     x\n  : |2\n     x\nw: 1\n",
+			want:  "? \" x\\n\" #\n: |2\n   x\n",
+		},
+		"indicator and an empty line kept in the key and the value": {
+			input: "v:\n  ? |2+\n     x\n\n  : |2+\n     x\n\nw: 1\n",
+			want:  "? \" x\\n\\n\" #\n: |2+\n   x\n  \n",
+		},
+		"value left of the content of the key": {
+			input: "v:\n  ? |\n      x\n  : |\n    y\nw: 1\n",
+			want:  "? \"x\\n\" #\n: |\n  y\n",
+		},
+		"plain value left of the content of the key": {
+			input: "v:\n  ? |\n    x\n  : y\n   z\nw: 1\n",
+			want:  "? \"x\\n\" #\n: y\n z\n",
+		},
+		"value with a later line left of the content of the key": {
+			input: "v:\n  ? |-\n    a\n    b\n  : |2\n     x\n    y\n",
+			want:  "? \"a\\nb\" #\n: |2\n   x\n  y\n",
+		},
+		"two keys with the same header": {
+			input: "v:\n  ? |-\n    a\n    b\n  : 1\n  ? |-\n    c\n    d\n  : 2\n",
+			want:  "? \"a\\nb\"\n: 1\n? \"c\\nd\"\n: 2\n",
+		},
+		"two keys without a colon": {
+			input: "v:\n  ? |-\n    a\n    b\n  ? |-\n    c\n    d\n",
+			want:  "? \"a\\nb\"\n:\n? \"c\\nd\"\n:\n",
+		},
+		"two keys without a colon at the end of the document": {
+			input: "v:\n  ? |-\n    a\n    b\n  ? |-\n    c\n    d",
+			want:  "? \"a\\nb\"\n:\n? \"c\\nd\"\n:\n",
+		},
+		"comments after the headers": {
+			input: "v:\n  ? |2 # c\n     x\n  : |2 # d\n     x\nw: 1\n",
+			want:  "? \" x\\n\" # c\n: |2 # d\n   x\n",
+		},
+		"comment line above the colon": {
+			input: "v:\n  ? |2\n     x\n  # f\n  : |2\n     x\nw: 1\n",
+			want:  "? \" x\\n\"\n# f\n: |2\n   x\n",
+		},
+		"local tag": {
+			input: "v:\n  ? !t |2\n     x\n  : |2\n     x\nw: 1\n",
+			want:  "? !t \" x\\n\" #\n: |2\n   x\n",
+		},
+		"value as an alias of the key": {
+			input: "v:\n  ? &k |2\n     x\n  : *k\nw: 1\n",
+			want:  "? &k \" x\\n\" #\n: |2\n   x\n",
+		},
+		"keys without a colon in a sequence": {
+			input: "v:\n  - ? |\n      a\n    ? |\n      b\n    k: 1\n  - 3\n",
+			want:  "- ? \"a\\n\"\n  :\n  ? \"b\\n\"\n  :\n  k: 1\n- 3\n",
+		},
+		"sequence as the value": {
+			input: "v:\n  ? |\n    x\n  : - |2\n       x\nw: 1\n",
+			want:  "? \"x\\n\"\n: - |2\n     x\n",
+		},
+		"alias of a mapping with the key": {
+			input: "a: &x\n  ? |2\n     x\n  : |2\n     y\nv:\n  k: *x\n",
+			want:  "k:\n  ? \" x\\n\" #\n  : |2\n     y\n",
+		},
+		"line breaks of carriage returns and line feeds": {
+			input: "v:\r\n  ? |2\r\n     x\r\n  : |2\r\n     x\r\nw: 1\r\n",
+			want:  "? \" x\\n\" #\n: |2\n   x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfBlockScalarOpeningWithTab(t *testing.T) {
 	t.Parallel()
 
@@ -48990,8 +49097,10 @@ func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
 	// block scalar, and the scalar under an anchor in its own entry. The
 	// text keeps the spaces that start each content line past the indent
 	// of the collection that holds the anchor. So a more indented line and
-	// a last line of spaces past the content indent stay content. Niceyaml
-	// reads each text as the document reads the entry.
+	// a last line of spaces past the content indent stay content. The
+	// anchored key of an entry takes double quotes, and an alias of its
+	// anchor keeps the block scalar. Niceyaml reads each text as the document
+	// reads the entry.
 	tcs := map[string]struct {
 		input string
 		want  []string
@@ -49038,7 +49147,7 @@ func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
 		},
 		"explicit key in the sequence": {
 			input: "m:\n  - ? &a |+\n      x\n       \n    : v\n  - *a\n",
-			want:  []string{"? &a |+\n  x\n   \n: v\n", "|+\n  x\n   \n"},
+			want:  []string{"? &a \"x\\n \\n\"\n: v\n", "|+\n  x\n   \n"},
 		},
 		"explicit key and a more indented line": {
 			input: "? &a |\n  x\n    y\n: v\nm:\n  - *a\n",
@@ -52842,7 +52951,7 @@ func TestDocument_Decode_TextOfExplicitKeyAnchorAboveNode(t *testing.T) {
 		},
 		"block scalar node": {
 			input: "v:\n  ? &k\n    |\n     a\n  : 1\n",
-			want:  "? \n  &k |\n   a\n: 1\n",
+			want:  "? \n  &k \"a\\n\"\n: 1\n",
 		},
 		"second entry of a flow sequence": {
 			input: "v: [x, ? &k\n    a\n  : 1]\n",
@@ -53063,7 +53172,7 @@ func TestDocument_Decode_TextOfExplicitKeyLineCommentBelowCommentLine(t *testing
 		},
 		"literal key": {
 			input: "v:\n  ?\n    # c\n    | # d\n      x\n  : 1\n",
-			want:  "? \n  # c\n  | # d\n    x\n: 1\n",
+			want:  "? \n  # c\n  \"x\\n\" # d\n: 1\n",
 		},
 		"quoted key before a literal": {
 			input: "v:\n  ?\n    # c\n    \"a\" # d\n  : |\n    x\n",
@@ -58271,7 +58380,7 @@ func TestDocument_Decode_TextOfExplicitKeyCommentLine(t *testing.T) {
 		},
 		"comment line below a block scalar key that keeps its line breaks": {
 			input: "v:\n  ? |+\n    lit\n\n  # c\n  : 2\n",
-			want:  "? |+\n  lit\n\n# c\n: 2\n",
+			want:  "? \"lit\\n\\n\"\n# c\n: 2\n",
 		},
 		"comment line before the colon of a key without a node": {
 			input: "v:\n  ?\n  # c\n  : 2\n",
