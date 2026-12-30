@@ -14,11 +14,12 @@ import (
 // Position represents a 0-indexed line and column location. Col counts
 // runes, which are Unicode code points, and not bytes or terminal cells.
 //
-// A Position is not an offset of [token.Position] values. It names a line
-// and a column of some content, such as the lines of a file or the rows of
-// a diff. A diff can hold two instances of one token, and each gets a
-// position of its own. Each position applies to the content that produced
-// it. [go.jacobcolvin.com/niceyaml/diff.Result] maps between the rows of a
+// A Position names a line and a column of some content, such as the lines
+// of a file or the rows of a diff. It does not identify a token or hold
+// the Offset of a [token.Position]. A diff can hold two instances of one
+// token, and each instance has a position of its own. Each position
+// applies only to the content that produced it.
+// [go.jacobcolvin.com/niceyaml/diff.Result] maps between the rows of a
 // diff and the lines of each revision.
 //
 // Create instances with [New].
@@ -34,16 +35,17 @@ func New(line, col int) Position {
 
 // NewFromToken creates a new [Position] from a [*token.Token]. It converts
 // the 1-indexed coordinates of [token.Position] to the 0-indexed
-// coordinates this package uses.
+// coordinates that this package uses.
 //
-// The token comes from [go.jacobcolvin.com/niceyaml/tokens.Tokenize] or
-// from a parse over such tokens. The Line and Column of such a token name
-// the rune where its text starts. So the result names the same rune in the
-// lines of the source. NewFromToken returns the zero position when tk or
-// its position is nil. That position names the first rune of the text. To
-// locate an error at a token that might be nil, use
-// [go.jacobcolvin.com/niceyaml.AtToken]. AtToken does not set a position
-// for such a token.
+// Pass a token that comes from
+// [go.jacobcolvin.com/niceyaml/tokens.Tokenize] or from a parse over such
+// tokens. The Line and Column of such a token name the rune where its text
+// starts. So the result names the same rune in the lines of the source.
+//
+// NewFromToken returns the zero position when tk or its position is nil.
+// The zero position names the first rune of the text. To locate an error
+// at a token that might be nil, use [go.jacobcolvin.com/niceyaml.AtToken].
+// AtToken does not set a position when the token or its position is nil.
 func NewFromToken(tk *token.Token) Position {
 	var line, col int
 
@@ -56,31 +58,31 @@ func NewFromToken(tk *token.Token) Position {
 }
 
 // String returns the position as "line:col" with the fields unchanged.
-// Both fields count from 0, like every value in this package, so a logged
-// position matches the values the fields hold. An error bound to a source
-// prints its position counted from 1 in its message, in the form that
-// [Position.OneBased] returns.
+// Both fields count from 0, so a logged position matches the values that
+// the fields hold. The message of an error bound to a source instead
+// counts from 1, in the form that [Position.OneBased] returns.
 func (p Position) String() string {
 	return fmt.Sprintf("%d:%d", p.Line, p.Col)
 }
 
 // OneBased returns the position as "line:col" with both fields counted
-// from 1, the way editors and build tools count, so position.New(1, 6)
-// returns "2:7". An error bound to a source prints its position in this
-// form. A field that holds [math.MaxInt] prints as the decimal text of
-// [math.MaxInt] + 1, and not as the negative number the int sum wraps to.
+// from 1, the way editors and build tools count. For example,
+// position.New(1, 6).OneBased() returns "2:7". The message of an error
+// bound to a source prints its position in this form. A field that holds
+// [math.MaxInt] prints as the decimal text of [math.MaxInt] + 1, and not
+// as the negative number that the int sum wraps to.
 func (p Position) OneBased() string {
 	return oneBased(p.Line) + ":" + oneBased(p.Col)
 }
 
-// Compare orders the position against q by line, then by column. It
+// Compare compares the position with q by line, then by column. It
 // returns -1 when p comes before q, 0 when they are equal, and +1 when p
 // comes after q. To sort positions into document order, pass the method
 // expression position.Position.Compare to [slices.SortFunc].
 //
-// Two positions are comparable only when they come from the same content.
-// A position of a diff row and a position of a revision line name places
-// in different content, so their order does not mean anything.
+// The order of two positions has a meaning only when both come from the
+// same content. A position in the rows of a diff and a position in the
+// lines of a revision come from different content.
 func (p Position) Compare(q Position) int {
 	return cmp.Or(cmp.Compare(p.Line, q.Line), cmp.Compare(p.Col, q.Col))
 }
@@ -120,17 +122,17 @@ func (r Range) String() string {
 	return fmt.Sprintf("%s-%s", r.Start.String(), r.End.String())
 }
 
-// LastLine returns the last line the [Range] covers. A multi-line range
-// that ends at column 0 does not hold any position on its end line, so
-// LastLine returns the line before. An empty range, whose end is its
-// start, covers the line it sits on, although [Range.Contains] reports
-// false for every position.
+// LastLine returns the last line that the [Range] covers. A multi-line
+// range that ends at column 0 does not hold any position on its end line,
+// so LastLine returns the line before it. An empty range, whose end is its
+// start, covers the line that it sits on, although [Range.Contains]
+// reports false for every position.
 //
 // An inverted range ends before its start, on an earlier line or at an
-// earlier column of the same line. For an inverted range, LastLine returns
-// a line before Start.Line, so the range does not cover any line. Line
-// [math.MinInt] is the lowest line, so LastLine returns that line for an
-// inverted range on it rather than wrapping around.
+// earlier column of the same line. An inverted range does not cover any
+// line, so LastLine returns a line before Start.Line. When Start.Line is
+// [math.MinInt], no line comes before it, so LastLine returns
+// [math.MinInt] instead of wrapping around.
 func (r Range) LastLine() int {
 	if r.Start.Line == r.End.Line && r.End.Col < r.Start.Col {
 		return subSat(r.Start.Line, 1)
@@ -143,10 +145,10 @@ func (r Range) LastLine() int {
 	return r.End.Line
 }
 
-// LineSpan returns the [Span] of the lines the [Range] covers, from
-// Start.Line through [Range.LastLine], inclusive. The span suits
-// [go.jacobcolvin.com/niceyaml/line.View.Slice] and the other functions
-// that take spans of lines.
+// LineSpan returns the [Span] of the lines that the [Range] covers, from
+// Start.Line through [Range.LastLine], inclusive. You can pass the span to
+// functions that take spans of lines, such as
+// [go.jacobcolvin.com/niceyaml/line.View.Slice].
 //
 // For an inverted range, which does not cover any line, LineSpan returns
 // the empty span at Start.Line. The End of the span saturates at
@@ -181,7 +183,7 @@ func NewSpan(start, end int) Span {
 }
 
 // Len returns the length of the span, End minus Start. The length is
-// negative for a span whose Start is past its End. It saturates at
+// negative for a span whose Start is after its End. It saturates at
 // [math.MinInt] and [math.MaxInt] instead of wrapping around, so it keeps
 // the sign of a span wider than the int range.
 func (s Span) Len() int {
@@ -193,8 +195,9 @@ func (s Span) Contains(v int) bool {
 	return v >= s.Start && v < s.End
 }
 
-// Overlaps reports whether this [Span] overlaps with another. Empty spans,
-// whose Start equals their End, never overlap any span.
+// Overlaps reports whether this [Span] overlaps other. A span that does not
+// hold any value, because its Start equals its End or is after it, does not
+// overlap any span.
 func (s Span) Overlaps(other Span) bool {
 	if s.Start >= s.End || other.Start >= other.End {
 		return false
@@ -203,18 +206,19 @@ func (s Span) Overlaps(other Span) bool {
 	return s.Start < other.End && s.End > other.Start
 }
 
-// String returns the span in "start-end" format (0-indexed).
+// String returns the span as "start-end" with the fields unchanged and
+// counted from 0, like [Position.String].
 func (s Span) String() string {
 	return fmt.Sprintf("%d-%d", s.Start, s.End)
 }
 
-// Spans represents a slice of [Span] values with chainable transformation
-// methods.
+// Spans represents a slice of [Span] values. Its methods return new Spans,
+// so you can chain them.
 type Spans []Span
 
 // Expand returns new spans with each span expanded by amount on both
 // sides. It decreases Start by amount and increases End by amount, and
-// each value saturates at the int limits rather than wrapping around. A
+// each bound saturates at the int limits instead of wrapping around. A
 // negative amount shrinks the spans and can invert one. Expand does not
 // clamp the spans, so call [Spans.Clamp] afterward to keep them within
 // bounds.
@@ -231,11 +235,11 @@ func (s Spans) Expand(amount int) Spans {
 	return result
 }
 
-// Clamp returns new spans with all values clamped to [lower, upper). It
+// Clamp returns new spans with each span clamped to [lower, upper). It
 // drops every span that does not hold any value within the bounds. Such a
-// span lies outside them, is empty, or has a Start past its End. Every
-// span it returns has a positive [Span.Len] and lies within the bounds.
-// Clamp returns nil when it drops every span.
+// span lies outside them, is empty, or has a Start after its End. Every
+// span that it returns has a positive [Span.Len] and lies within the
+// bounds. Clamp returns nil when it drops every span.
 func (s Spans) Clamp(lower, upper int) Spans {
 	var result Spans
 
@@ -291,8 +295,8 @@ func subSat(a, b int) int {
 // Ranges represents a slice of [Range] values.
 type Ranges []Range
 
-// UniqueValues returns all unique [Range] values in the collection, in
-// insertion order.
+// UniqueValues returns each distinct [Range] value of the slice once, in
+// the order in which the values first occur.
 func (rs Ranges) UniqueValues() Ranges {
 	if len(rs) == 0 {
 		return nil
@@ -311,12 +315,13 @@ func (rs Ranges) UniqueValues() Ranges {
 	return result
 }
 
-// LineIndices returns all line indices the [Ranges] cover. Each range
-// contributes the lines from its start line through [Range.LastLine],
-// inclusive. A multi-line range therefore skips an end line that it
-// touches only at column 0, and an empty range contributes the line it
-// sits on. A range that ends before its start does not contribute any
-// line. A line that multiple ranges cover appears once per range.
+// LineIndices returns the indices of all lines that the [Ranges] cover.
+// Each range contributes the lines from its start line through
+// [Range.LastLine], inclusive. So a multi-line range does not contribute
+// an end line that it touches only at column 0. An empty range contributes
+// the line that it sits on. A range that ends before its start does not
+// contribute any line. A line that several ranges cover appears one time
+// for each of them.
 func (rs Ranges) LineIndices() []int {
 	if len(rs) == 0 {
 		return nil
@@ -325,15 +330,15 @@ func (rs Ranges) LineIndices() []int {
 	var result []int
 
 	for _, r := range rs {
-		// LastLine cannot come before math.MinInt, so an inverted range on
-		// that line still covers it by LastLine alone. Every other range
-		// starts at or before its last line.
+		// The loop needs a start line at or before the last line. An
+		// inverted range does not cover any line, but LastLine alone cannot
+		// show that on line math.MinInt, where it returns the start line.
 		if r.inverted() {
 			continue
 		}
 
-		// The loop stops at last rather than testing past it, because the
-		// line after math.MaxInt wraps around.
+		// The loop stops at last instead of testing line <= last, because
+		// the line after math.MaxInt wraps around.
 		last := r.LastLine()
 		for line := r.Start.Line; ; line++ {
 			result = append(result, line)
@@ -347,7 +352,8 @@ func (rs Ranges) LineIndices() []int {
 	return result
 }
 
-// String returns all [Range] values as a comma-separated list.
+// String returns the text of each [Range], as [Range.String] returns it, in
+// a comma-separated list.
 func (rs Ranges) String() string {
 	if len(rs) == 0 {
 		return ""
@@ -372,10 +378,11 @@ func (rs Ranges) String() string {
 //
 // The threshold is 2*context + 1. In sorted order, each index joins the
 // span before it when the index is less than the End of that span plus the
-// threshold. The threshold saturates at [math.MaxInt], so a huge context
-// merges every index into one span.
+// threshold. The threshold saturates at [math.MaxInt] instead of wrapping
+// around, so a huge context merges all indices from 0 up into one span.
 //
-// GroupIndices returns half-open [Spans] [Start, End).
+// The returned [Spans] are half-open [Start, End) and do not include the
+// context. Call [Spans.Expand] to add it.
 //
 // For example, with context=2 (threshold=5):
 //   - Indices [0, 4] merge into span [0, 5) because 4 < 0+1+5.
@@ -387,11 +394,11 @@ func GroupIndices(indices []int, context int) Spans {
 
 	context = max(0, context)
 
-	// Merge indices when their context windows touch or overlap. Index at
-	// I1 has context [I1-C, I1+C], index at I2 has context [I2-C, I2+C].
-	// Merge if I2-C <= I1+C+1, that is, I2 < I1 + 2C + 2. Spans are
-	// half-open [Start, End), so the test uses End, which is I1+1, plus
-	// threshold.
+	// Merge two indices when their context windows overlap or touch. With
+	// context C, the window of index I1 is [I1-C, I1+C], and the window of
+	// index I2 is [I2-C, I2+C]. They overlap or touch when
+	// I2-C <= I1+C+1, that is, I2 < I1 + 2C + 2. The End of the half-open
+	// span of I1 is I1+1, so the test compares I2 with End plus 2C + 1.
 	threshold := addSat(addSat(context, context), 1)
 
 	indices = slices.Clone(indices)
@@ -402,7 +409,7 @@ func GroupIndices(indices []int, context int) Spans {
 	for _, idx := range indices[1:] {
 		lastSpan := &spans[len(spans)-1]
 
-		// A limit that saturated reaches every index, so merge on it too.
+		// Every index lies within a limit that saturated, so merge then too.
 		limit := addSat(lastSpan.End, threshold)
 		if idx < limit || limit == math.MaxInt {
 			// Merge into current span.
@@ -416,20 +423,23 @@ func GroupIndices(indices []int, context int) Spans {
 	return spans
 }
 
-// ContextSpans returns the spans of lines to show around indices. It gives
-// each index context lines on either side, merges windows that overlap or
-// touch, and clamps the result to [0, total). It runs [GroupIndices],
-// [Spans.Expand], and [Spans.Clamp] in turn. Error excerpts and diff hunks
-// use it to pick the lines they render. A negative context counts as 0,
-// and a context of at least total covers every line. Every span it returns
-// holds at least one index of [0, total), so an index outside that range
-// does not add any line. ContextSpans returns nil when indices does not
-// hold an index of [0, total), such as when indices is empty.
+// ContextSpans returns the spans of lines to show around indices, such as
+// the lines of an error excerpt or of the hunks of a diff. It gives each
+// index context lines on either side, merges windows that overlap or
+// touch, and clamps the result to [0, total). To do so, it runs
+// [GroupIndices], [Spans.Expand], and [Spans.Clamp] in turn. A negative
+// context counts as 0.
+//
+// ContextSpans ignores each index outside [0, total), even one whose
+// context reaches into that range. Every span that it returns therefore
+// holds at least one of the other indices. When at least one index lies in
+// [0, total), a context of at least total covers every line. When none
+// does, such as when indices is empty, ContextSpans returns nil.
 func ContextSpans(indices []int, context, total int) Spans {
 	context = max(0, context)
 
-	// Expand runs before Clamp, so an index outside the bounds but near
-	// them otherwise pulls a window back inside them. Drop it first.
+	// Drop each index outside the bounds first. Expand runs before Clamp,
+	// so the window of such an index can otherwise reach inside the bounds.
 	inRange := make([]int, 0, len(indices))
 
 	for _, idx := range indices {

@@ -467,7 +467,7 @@ func TestRanges_LineIndices(t *testing.T) {
 		"multiple ranges returns all covered lines": {
 			ranges: position.Ranges{
 				position.NewRange(position.New(0, 0), position.New(0, 5)),
-				position.NewRange(position.New(3, 0), position.New(4, 5)), // Spans lines 3-4.
+				position.NewRange(position.New(3, 0), position.New(4, 5)), // Covers two lines.
 				position.NewRange(position.New(7, 0), position.New(7, 10)),
 			},
 			want: []int{0, 3, 4, 7},
@@ -623,7 +623,7 @@ func TestGroupIndices(t *testing.T) {
 		},
 		"two indices at threshold boundary merge": {
 			// Context=2, threshold=5: indices merge if idx < lastEnd+5.
-			// LastEnd=1, so merge if idx < 6, meaning 5 merges.
+			// LastEnd=1, so merge if idx < 6. So 5 merges.
 			indices: []int{0, 5},
 			context: 2,
 			want:    position.Spans{position.NewSpan(0, 6)},
@@ -646,8 +646,8 @@ func TestGroupIndices(t *testing.T) {
 			want:    position.Spans{position.NewSpan(0, 3), position.NewSpan(10, 13)},
 		},
 		"context zero only merges adjacent": {
-			// Context=0, threshold=1: merge if idx < lastEnd+1. Adjacent
-			// indices (consecutive) merge, and others do not.
+			// Context=0, threshold=1: merge if idx < lastEnd+1.
+			// Consecutive indices merge, and others do not.
 			indices: []int{0, 1, 2, 5, 6},
 			context: 0,
 			want:    position.Spans{position.NewSpan(0, 3), position.NewSpan(5, 7)},

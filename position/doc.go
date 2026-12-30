@@ -16,12 +16,12 @@
 //
 // The tokens of go-yaml count lines and columns from 1. [NewFromToken]
 // converts the position of such a token to the 0-indexed coordinates of
-// this package. [Position.OneBased] prints a position counted from 1, as
-// editors and the messages of bound errors count.
+// this package. [Position.OneBased] returns the text of a position counted
+// from 1, the way editors and the messages of bound errors count.
 //
-// The JSON encoding of each type keeps those coordinates. A [Position]
-// writes as {"line":0,"col":5}, and a [Range] or a [Span] writes its
-// bounds under "start" and "end".
+// The JSON encoding of each type keeps the 0-indexed coordinates. A
+// [Position] encodes as {"line":0,"col":5}. A [Range] or a [Span] encodes
+// as an object that holds its bounds under "start" and "end".
 //
 // # 2D Coordinates
 //
@@ -34,23 +34,24 @@
 //	end := position.New(0, 10)      // Line 0, column 10.
 //	r := position.NewRange(start, end)
 //
-// Positions order by line, then by column. [Position.Compare] follows the
-// contract of [cmp.Compare], so the method expression sorts positions into
-// document order:
+// [Position.Compare] orders positions by line, then by column. It follows
+// the contract of [cmp.Compare], so [slices.SortFunc] takes its method
+// expression to sort positions into document order:
 //
 //	slices.SortFunc(ps, position.Position.Compare)
 //
-// [Range.LineSpan] gives the lines a range covers as a [Span], which
-// slices a [go.jacobcolvin.com/niceyaml/line.View] down to the lines of a
-// match.
+// [Range.LineSpan] returns the lines that a range covers as a [Span]. Pass
+// that span to [go.jacobcolvin.com/niceyaml/line.View.Slice] to get a view
+// of only the lines of a match.
 //
-// A range is a pair of coordinates and does not refer to the text it lies
-// on. To split a multi-line range into one range per line, call
+// A range holds only coordinates, so it does not know how long each line of
+// the text is. To split a multi-line range into one range per line, call
 // [go.jacobcolvin.com/niceyaml/line.Lines.SliceLines] on the lines that
-// hold the text. Each range it returns ends where its line ends.
+// hold the text. The ranges that it returns do not extend past the ends of
+// their lines.
 //
 // [Ranges] collects multiple ranges. Its methods include
-// [Ranges.LineIndices], which lists the lines the ranges cover, and
+// [Ranges.LineIndices], which lists the lines that the ranges cover, and
 // [Ranges.UniqueValues], which drops duplicate ranges.
 //
 // # 1D Spans
@@ -58,23 +59,23 @@
 // [Span] represents a half-open range of integers, such as the columns of
 // a line or the lines of a document.
 //
-// [Spans] is a slice type with chainable transformations:
+// [Spans] is a slice of spans. Its methods return new spans, so you can
+// chain them:
 //
 //	spans := position.GroupIndices([]int{0, 2, 10, 12}, 2) // Group with context.
-//	spans = spans.Expand(3).Clamp(0, 100)                  // Expand then clamp.
+//	spans = spans.Expand(3).Clamp(0, 100)                  // Expand, then clamp.
 //
-// [GroupIndices] groups the indices of matched lines and merges two
-// matches into one span when their context windows overlap or touch.
+// [GroupIndices] groups indices, such as those of matched lines. It puts
+// two indices into one span when their context windows overlap or touch.
 // [ContextSpans] runs the whole chain in one call. It groups the indices,
 // expands each span by the context, and clamps the result to the document.
-// Slicing a [go.jacobcolvin.com/niceyaml/line.View] by the spans with
-// [go.jacobcolvin.com/niceyaml/line.View.Slice] gives a view of the lines
-// of the hunks:
+// Pass the spans to [go.jacobcolvin.com/niceyaml/line.View.Slice] to get a
+// view of the lines that they cover:
 //
 //	hunks := position.ContextSpans(errorLines, 2, lines.Len())
 //	lipgloss.Println(p.Print(view.Slice(hunks...)))
 //
 // ContextSpans returns nil when the indices do not include a line of the
-// document. A slice by an empty list of spans does not hold any line, so a
-// view sliced by that nil result does not render anything.
+// document. A view that Slice returns for that nil result does not hold
+// any line, so it does not render anything.
 package position
