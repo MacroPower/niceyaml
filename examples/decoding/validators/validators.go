@@ -16,7 +16,7 @@ import (
 //go:embed demo.yaml
 var example string
 
-// menu is the type the document decodes into.
+// menu is the type that the document decodes into.
 type menu struct {
 	Breakfast []struct {
 		Item    string   `yaml:"item"`
@@ -32,8 +32,9 @@ func main() {
 
 	fmt.Println("\nReject unknown fields:")
 
-	// Without the option the decoder skips a key that no field reads, so
-	// the misspelled key on line 6 would pass.
+	// The document misspells the dietary key as dietry. Without this option,
+	// the decoder skips each key that no field reads, so the decode accepts
+	// the misspelled key.
 	strict := niceyaml.WithUnknownFields(niceyaml.UnknownFieldsReject)
 	_, err := source.Decode[menu](ctx, strict)
 	lipgloss.Println(p.PrintError(err))
@@ -62,15 +63,15 @@ func main() {
 
 // capped rejects a menu that lists more than two breakfasts.
 func capped(_ context.Context, n *niceyaml.Node) error {
-	// A validator selects the nodes it checks, and the decode that runs it
-	// reads the menu.
+	// A validator runs before the decoder fills the menu, so it reads the
+	// nodes of the document instead.
 	breakfasts, err := n.Nodes(paths.Current().Child("breakfast").IndexAll())
 	if err != nil {
 		return fmt.Errorf("select breakfasts: %w", err)
 	}
 
 	if len(breakfasts) > 2 {
-		// The path starts at the node the validator checks.
+		// A path from Current starts at the node that the validator checks.
 		return niceyaml.NewError("more than two breakfasts", niceyaml.AtPath(paths.Current().Child("breakfast")))
 	}
 
@@ -87,14 +88,14 @@ func distinct(ctx context.Context, n *niceyaml.Node) error {
 	seen := map[string]bool{}
 
 	for _, item := range items {
-		// A scoped decode reads this one value.
+		// The node holds the name of one item, so the decode reads only that value.
 		name, err := item.Decode[string](ctx)
 		if err != nil {
 			return fmt.Errorf("decode item: %w", err)
 		}
 
 		if seen[name] {
-			// The path of a Node starts at the root of the document.
+			// Path returns a path that starts at the root of the document.
 			return niceyaml.NewError("item is listed twice", niceyaml.AtPath(item.Path()))
 		}
 
@@ -106,7 +107,7 @@ func distinct(ctx context.Context, n *niceyaml.Node) error {
 
 // affordable rejects a breakfast that costs more than 190 kr.
 func affordable(ctx context.Context, n *niceyaml.Node) error {
-	// The path starts at the breakfast that Each runs the rule on.
+	// The path starts at the breakfast that Each hands to the rule.
 	pricePath := paths.Current().Child("price")
 
 	price, err := n.DecodeAt[int](ctx, pricePath)
