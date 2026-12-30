@@ -1,5 +1,5 @@
-// Package pathindex finds the path of the node of a YAML document that
-// holds a token, by the offset of the token.
+// Package pathindex finds the path of the node that holds a token in a
+// YAML document. It finds the node by the offset of the token.
 //
 // An [Index] holds one step for each entry of a mapping and each element
 // of a sequence, with the offsets of their tokens. Entries and elements
@@ -38,7 +38,8 @@ import (
 // before the steps it holds. That order is the order of their first
 // offsets. So the last step that starts at or before an offset is the
 // innermost step around that offset, or a step that ends before it. In the
-// second case, the search then tries the holders of that step in turn.
+// second case, the search then tries the steps that hold that step, from
+// the inside out.
 //
 // Create instances with [New].
 type Index struct {
@@ -47,8 +48,8 @@ type Index struct {
 	steps []step
 	// The offsets of the tokens of the body.
 	body astnode.Extent
-	// Whether a token that can name a mapping or its first key names the
-	// mapping, as [Index.OfValues] sets it.
+	// Whether the "?" of the first key of a block mapping names the
+	// mapping, and not the key. [Index.OfValues] sets it.
 	values bool
 }
 
@@ -64,11 +65,11 @@ type step struct {
 	// The offsets of the first and the last token of the node, comments
 	// left out.
 	lo, hi int
-	// The index in the steps of the step that holds this one, or -1 for a
-	// step the body holds.
+	// The index of the step that holds this one, or -1 for a step that the
+	// body holds.
 	parent int
 	// The offsets of the tokens of the key of the entry, comments left
-	// out. They do not hold a token for an element.
+	// out. An element has the zero Extent.
 	key astnode.Extent
 	// The index of the entry in its mapping, or of the element in its
 	// sequence.
@@ -84,16 +85,18 @@ func (s step) entry() *ast.MappingValueNode {
 	return s.mapping.Values[s.index]
 }
 
-// New creates a new [*Index] for a document with the given body. For a
-// body without content, as [astnode.HasContent] reports it, the index does
-// not hold steps or offsets. So it does not find any node.
+// New creates a new [*Index] for a document with the given body. The Index
+// of a body without content, as [astnode.HasContent] reports it, does not
+// hold steps or offsets. Its methods then treat every offset as one
+// outside the body.
 func New(body ast.Node) *Index {
 	if !astnode.HasContent(body) {
 		return &Index{}
 	}
 
-	// The count holds the entries and elements inside a key too, which the
-	// walk does not step into. So it is room enough for the steps.
+	// The walk does not step into a key, but the count includes the
+	// entries and the elements inside each key. So the count is never less
+	// than the number of steps.
 	var count stepCounter
 
 	ast.Walk(&count, body)
@@ -105,9 +108,9 @@ func New(body ast.Node) *Index {
 }
 
 // stepCounter is an [ast.Visitor] that counts the entries of each mapping
-// and the elements of each sequence it visits. [New] sizes its steps from
-// the count before it adds any, so a large document does not grow them
-// many times.
+// and the elements of each sequence it visits. [New] allocates the slice
+// of steps for that count, so the slice does not grow when New adds the
+// steps of a large document.
 type stepCounter int
 
 // Visit implements [ast.Visitor].
@@ -133,8 +136,8 @@ type builder struct {
 
 // walk adds the steps under node, each held by the step at index parent,
 // and returns the offsets of the tokens under node. It looks through an
-// anchor and a tag, whose own tokens belong to the node that holds them. A
-// comment does not belong to any node.
+// anchor and a tag, and counts their own tokens too. It does not count
+// comments.
 func (b *builder) walk(node ast.Node, parent int) astnode.Extent {
 	if astnode.IsNil(node) {
 		return astnode.Extent{}
@@ -190,8 +193,9 @@ func (b *builder) entry(mapping *ast.MappingNode, i, parent int) astnode.Extent 
 
 // element adds the step of the element at index i of seq, with the steps
 // under it, and returns the offsets of its tokens. The "-" of a block
-// sequence belongs to its element. A flow sequence holds the "," before an
-// element in the same place. The "," belongs to the sequence.
+// sequence belongs to its element. In a flow sequence, seq.Entries holds
+// the "," before an element in place of a "-". That "," belongs to the
+// sequence, so element does not count it.
 func (b *builder) element(seq *ast.SequenceNode, i int, value ast.Node, parent int) astnode.Extent {
 	id := len(b.steps)
 	b.steps = append(b.steps, step{seq: seq, index: i, parent: parent})
@@ -207,10 +211,11 @@ func (b *builder) element(seq *ast.SequenceNode, i int, value ast.Node, parent i
 	return b.finish(id, offsets.Union(b.walk(value, id)))
 }
 
-// finish sets the offsets of the step at index id and returns them. A step
-// whose node does not hold a token with a position lacks an offset to find
-// it by, so finish drops it. The offsets of a step hold those of every
-// step under it, so such a step does not hold any other step.
+// finish sets the offsets of the step at index id and returns them. When
+// the node of the step does not hold a token with a position, no offset
+// can find the step, so finish drops it. The offsets of a step hold those
+// of every step under it. So a step without offsets does not hold any
+// other step.
 func (b *builder) finish(id int, offsets astnode.Extent) astnode.Extent {
 	if !offsets.OK {
 		b.steps = b.steps[:id]
@@ -224,10 +229,10 @@ func (b *builder) finish(id int, offsets astnode.Extent) astnode.Extent {
 }
 
 // stepAt returns the index of the innermost step whose tokens hold the
-// offset off, or -1 when the offset lies outside every step. Where a token
-// without text, such as the empty content of a block scalar, shares its
-// offset with the next node, stepAt picks the later step, whose token
-// holds the text.
+// offset off, or -1 when the offset lies outside every step. A token
+// without text, such as the empty content of a block scalar, can share its
+// offset with the next node. The later step then holds the token with the
+// text, and stepAt picks that step.
 func (x *Index) stepAt(off int) int {
 	i := sort.Search(len(x.steps), func(i int) bool { return x.steps[i].lo > off }) - 1
 
@@ -243,10 +248,20 @@ func (x *Index) stepAt(off int) int {
 // node is an entry of a mapping or an element of a sequence. An offset in
 // the key of an entry gives a path that ends in `~`, as [paths.Path.Key]
 // writes one. Any other offset in the entry gives the path of the entry.
-// The "-" of a block sequence belongs to its element. An offset in the
-// text a collection holds between its entries or elements gives the path
-// of the collection. It reports false when it cannot spell a path that
-// selects the node.
+// The "-" of a block sequence belongs to its element. An offset in a
+// collection but outside its entries and elements, such as that of a "["
+// or a ",", gives the path of the collection.
+//
+// PathAt reports false for an offset outside the body. It also reports
+// false when a key on the way to the node lacks a name. The same is true
+// when a lookup of the name of a key there returns an error or selects
+// another entry. The name of the earlier of two entries with one key
+// selects the later entry. A lookup of a `<<` merge key returns an error
+// when an alias that the key merges does not resolve.
+//
+// PathAt does not check for a tag that converts a collection, such as
+// `!!str`. The path of a node below such a tag spells the node, but r does
+// not select anything there.
 func (x *Index) PathAt(r *paths.Resolver, off int) (paths.Path, bool) {
 	if !x.body.Holds(off) {
 		return paths.Path{}, false
@@ -262,15 +277,13 @@ func (x *Index) PathAt(r *paths.Resolver, off int) (paths.Path, bool) {
 	return path, true
 }
 
-// HolderPath returns the path of the innermost node that holds the token
-// at offset off and that a path selects, with r resolving the keys of the
-// document. The node is an entry of a mapping or an element of a sequence,
-// as [Index.PathAt] finds it. An offset in the key of an entry gives the
-// path of the entry. PathAt reports false where no path spells or selects
-// the innermost node. HolderPath then returns the path of the nearest node
-// around it that a path selects. It returns the root path for an offset
-// that no entry or element holds, including one that the body does not
-// hold.
+// HolderPath returns the path of the node that [Index.PathAt] finds for
+// the offset off, with r resolving the keys of the document. An offset in
+// the key of an entry gives the path of the entry, without the `~` that
+// PathAt adds. Where PathAt reports false for the innermost node,
+// HolderPath returns the path of the nearest entry or element around it
+// whose path PathAt returns. It returns the root path when no such entry
+// or element holds the offset, and for an offset outside the body.
 func (x *Index) HolderPath(r *paths.Resolver, off int) paths.Path {
 	if !x.body.Holds(off) {
 		return paths.Doc()
@@ -288,16 +301,20 @@ func (x *Index) HolderPath(r *paths.Resolver, off int) paths.Path {
 // SitePath returns the path of the node that holds the token at offset
 // off, as the document spells it, with r resolving the keys of the
 // document. The node is the innermost entry of a mapping or element of a
-// sequence around the offset, as [Index.PathAt] finds it. With key, it is
-// the collection that holds that entry or element. The path names the node
-// whether or not a lookup of the path selects it, as the earlier of two
-// entries with one key shows. No path names a `<<` merge entry, so inside
-// one the node is the mapping that holds the outermost such entry. No path
-// names an entry whose key lacks a name, such as a collection. Inside one,
-// the node is the mapping that holds the outermost such entry too. The
-// root path stands for an offset outside every entry and element. The bool
-// result reports whether the offset lies in the key of the entry that the
-// path names, whose key path thus ends in `~`.
+// sequence around the offset, as [Index.PathAt] finds it. When key is
+// true, the node is the collection that holds that entry or element. The
+// root path stands for an offset outside every entry and element.
+//
+// SitePath returns the path of the node even when a lookup of that path
+// selects another node, as for the earlier of two entries with one key.
+// But it does not name a `<<` merge entry, or an entry whose key lacks a
+// name, such as a collection. For an offset inside such entries, the node
+// is the mapping that holds the outermost of them, whether key is true or
+// false.
+//
+// The bool result reports whether the offset lies in the key of the entry
+// that the path names. The path of that key is the returned path with a
+// `~` at its end.
 func (x *Index) SitePath(r *paths.Resolver, off int, key bool) (paths.Path, bool) {
 	at := -1
 	if x.body.Holds(off) {
@@ -326,26 +343,34 @@ func (x *Index) SitePath(r *paths.Resolver, off int, key bool) (paths.Path, bool
 	return path, at == inner && x.inKey(at, off)
 }
 
-// OwnerPath returns the path of the outermost node that has tk as its own
-// token. The go-yaml decoder names that node when it reports tk. The
-// second result reports whether the path selects that node, and the third
-// whether any path spells it. Both are false for a token that the body
-// does not hold. A path below a tag that converts a collection spells the
-// node but does not select it, because r selects nothing there.
+// OwnerPath returns the path of the node that the go-yaml decoder names
+// when it reports tk. The second result reports whether the path selects
+// that node, and the third whether any path spells it. Both are false for
+// a nil token and for a token that the body does not hold. A path below a
+// tag that converts a collection spells the node but does not select it,
+// because r does not select anything there.
 //
-// A node is the innermost one around its token, with one exception. A
-// block mapping has the ":" of its first entry as its token, and a block
-// sequence the "-" of its first element. The decoder reports a mapping or
-// a sequence by that token, and never the entry or the element. So such a
-// token gives the path of the collection. The parser makes a null for a
-// value that the document leaves out, at the offset of the same ":" or
-// "-". The type of that null tells it apart, so it gives the path of the
-// entry or the element.
+// The node is the innermost one around the token, as [Index.PathAt] finds
+// it, except for the token of a block collection. The token of a block
+// mapping is the ":" of its first entry, and the token of a block sequence
+// is the "-" of its first element. The decoder reports a mapping or a
+// sequence by that token, and never the entry or the element. So such a
+// token gives the path of the collection.
+//
+// The parser makes a null for a value that the document leaves out, at the
+// offset of the ":" or the "-" before it. OwnerPath tells that null apart
+// by its type, so the null gives the path of the entry or the element.
 //
 // The "?" of an explicit key gives the path of the key, because it is the
 // token of the [*ast.MappingKeyNode]. In an Index from [Index.OfValues],
 // the "?" of the first key of a block mapping gives the path of the
 // mapping.
+//
+// An entry can lack a ":", such as the entry of "{a}", or an entry that
+// holds only a "?" and a key. Its null and the entry itself then have a
+// token at the offset of a token of the key. So does a block mapping when
+// that entry is its first one. Each of those tokens gives the path of the
+// key.
 func (x *Index) OwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path, bool, bool) {
 	if tk == nil || tk.Position == nil || !x.body.Holds(tk.Position.Offset) {
 		return paths.Path{}, false, false
@@ -360,8 +385,8 @@ func (x *Index) OwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path, bool,
 // rejected values. The decoder reports a block mapping whose first key is
 // explicit by the "?" of that key, as [yamldecode.ValueToken] returns it,
 // because the first entry can lack a ":". So [Index.OwnerPath],
-// [Index.MergedOwnerPath], and [Index.OwnerToken] of the result take that
-// "?" for the token of the mapping, and not for the token of the key.
+// [Index.MergedOwnerPath], and [Index.OwnerToken] of the result read that
+// "?" as the token of the mapping, and not as the token of the key.
 func (x *Index) OfValues() *Index {
 	c := *x
 	c.values = true
@@ -371,19 +396,28 @@ func (x *Index) OfValues() *Index {
 
 // NodePath returns the path of node and true when that path selects node.
 // The node is one of the document, or one of another parse of the same
-// text. NodePath finds the node by the offset of its token, as
-// [Index.OwnerPath] does, and tells apart the nodes that share that offset
-// by their types. A block mapping has the token of its first entry,
+// text.
+//
+// NodePath finds the node by the offset of its token, as [Index.OwnerPath]
+// does. Nodes of different types can share that offset, and NodePath tells
+// them apart.
+//
+// A block mapping has the token of its first entry, an
 // [*ast.MappingValueNode]. That token is the ":" of the entry, or a token
-// of the key when the entry has a "?" key and does not have a ":".
-// The entry thus gives its own path, and the mapping the path of the node
-// that holds it. The empty content of a block scalar has the offset of the
-// node after it, and gives the path of its block scalar.
+// of the key when the entry has a "?" key and does not have a ":". The
+// entry gives its own path. The mapping gives the path of the entry or
+// element that holds the mapping, or the root path for the body.
+//
+// The empty content of a block scalar has the offset of the node after it.
+// It gives the path of its block scalar.
 //
 // NodePath reports false for a nil node, a comment, a document node, and a
 // node whose path does not select it. An alias that does not resolve still
-// gives its path. It cannot tell a node of another text apart, so such a
-// node gives the path of whatever node the document holds at its offset.
+// gives its path, unless it is a key or a `<<` merge key merges it. Such a
+// key lacks a name, and a lookup of such a merge key returns an error.
+//
+// NodePath cannot recognize a node of another text. Such a node gives the
+// path of whatever node the document holds at its offset.
 func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 	if astnode.IsNil(node) {
 		return paths.Path{}, false
@@ -406,10 +440,10 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 	case isEntry(node):
 		at, key = x.stepAt(off), false
 	case x.firstEntryOf(x.stepAt(off), node):
-		// A block mapping has the token of its first entry, which is not a
-		// ":" when that entry has a "?" key and leaves out its value. So
-		// the mapping, and not the type of its token, tells the entry
-		// apart from the mapping that holds it.
+		// A block mapping has the token of its first entry. That token is
+		// not a ":" when the entry has a "?" key and does not have a ":".
+		// So the case compares node with the mapping of the step, and does
+		// not check the type of the token.
 		at, key = x.steps[x.stepAt(off)].parent, false
 	case isEmptyText(node) && x.endsInBlockText(x.stepEndingAt(off), off):
 		// The parser gives the empty content of a block scalar the offset
@@ -422,12 +456,13 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 
 	case key && node != astnode.Content(x.steps[at].entry().Key) &&
 		sameNode(x.steps[at].entry().Value, node):
-		// The parser gives the null of a value that an entry with a "?"
-		// key leaves out the offset of the key. A null that the key holds,
-		// as `? !!null` writes one, can have the same type and position
-		// too. So the key of the step itself tells the two nulls apart.
-		// For a node of another parse they stay alike, and the key's null
-		// gives the entry path.
+		// An entry can leave out both its ":" and its value. The parser
+		// then makes a null for the value, at the offset of the key. A
+		// null that the key holds, as `? !!null` writes one, can have the
+		// same type and position. So the case compares node with the key
+		// of the step to tell the two nulls apart. A node of another parse
+		// is never that key, so the null of its key gives the path of the
+		// entry.
 		key = false
 	}
 
@@ -438,9 +473,9 @@ func (x *Index) NodePath(r *paths.Resolver, node ast.Node) (paths.Path, bool) {
 
 	// The index does not hold a step below an alias. So an alias that does
 	// not resolve can only be the node at the path itself. Its path still
-	// names where the document writes it, as [Index.PathAt] gives it.
-	// Other errors reject a node, such as one inside a collection that a
-	// tag converts to a scalar.
+	// names where the document writes it, as [Index.PathAt] returns it.
+	// Any other error rejects the node, such as one inside a collection
+	// that a tag converts to a scalar.
 	var aliasErr *paths.AliasError
 
 	_, err := r.Node(path)
@@ -462,9 +497,10 @@ func isEmptyText(node ast.Node) bool {
 }
 
 // stepEndingAt returns the index of the innermost step that starts before
-// the offset off and whose tokens hold it, or -1 when no step does. Where
-// [Index.stepAt] picks the step that starts at off, stepEndingAt picks the
-// step that holds a token without text at off as its last token.
+// the offset off and whose tokens hold it, or -1 when no step does. When a
+// step starts at off, [Index.stepAt] picks that step. But stepEndingAt
+// picks a step that starts earlier, such as one whose last token does not
+// hold text and lies at off.
 func (x *Index) stepEndingAt(off int) int {
 	i := sort.Search(len(x.steps), func(i int) bool { return x.steps[i].lo >= off }) - 1
 
@@ -522,9 +558,11 @@ func isEntry(node ast.Node) bool {
 }
 
 // sameNode reports whether a and b have the same type and the same
-// position, as two parses of one text give one node. The position holds
-// the line and the column as well as the offset, because the parser gives
-// some nulls one offset and different columns.
+// position. Two parses of one text give each node the same type and
+// position. The position holds the line and the column as well as the
+// offset, because the parser gives some nulls one offset and different
+// columns. It reports false when a is nil or when either node lacks a
+// position.
 func sameNode(a, b ast.Node) bool {
 	if astnode.IsNil(a) || reflect.TypeOf(a) != reflect.TypeOf(b) {
 		return false
@@ -541,8 +579,8 @@ func sameNode(a, b ast.Node) bool {
 }
 
 // selectPath returns the path of the node of the step at index at, ending
-// in `~` when key is set, as [Index.OwnerPath] returns it with its two
-// reports.
+// in `~` when key is set. It also returns the two reports of
+// [Index.OwnerPath].
 func (x *Index) selectPath(r *paths.Resolver, at int, key bool) (paths.Path, bool, bool) {
 	path, ok := x.spell(r, at, key, false)
 	if !ok || !x.selects(r, at) {
@@ -555,11 +593,14 @@ func (x *Index) selectPath(r *paths.Resolver, at int, key bool) (paths.Path, boo
 }
 
 // MergedOwnerPath returns the path that [Index.OwnerPath] returns for tk,
-// read through the `<<` merge keys of the document. The path names an
-// entry that a merge key brings in as an entry of the mapping that holds
-// the merge key, as a path through the merge reads it. It thus leaves out
-// the `<<` key, and the index of a sequence there. A node inside the value
-// of a merge key, such as an alias there, has the path of that mapping.
+// read through the `<<` merge keys of the document. A path through a merge
+// reads an entry that a merge key brings in as an entry of the mapping
+// that holds the merge key. So the path leaves out the `<<` key, and the
+// index of an element when the merge key holds a sequence. The value of a
+// merge key has the path of that mapping, and so does each element when
+// the value is a sequence. The merge key itself has that path with a `~`
+// at its end.
+//
 // The path might select another entry of the same key, so MergedOwnerPath
 // does not report whether it selects the node. It reports false where
 // OwnerPath reports that no path spells the node.
@@ -573,11 +614,12 @@ func (x *Index) MergedOwnerPath(r *paths.Resolver, tk *token.Token) (paths.Path,
 	return x.spell(r, at, key, true)
 }
 
-// OwnerToken returns the token that a path to the node that
-// [Index.OwnerPath] names for tk points at, as [paths.Resolver.Token]
-// gives it for a path that selects that node. For a path that ends in `~`,
-// that token is the key of the entry. It returns nil for a token that the
-// body does not hold.
+// OwnerToken returns the token that a path to a node points at, for the
+// node that [Index.OwnerPath] names for tk. When the path selects that
+// node, the token is the one that [paths.Resolver.Token] returns for the
+// path. For a path that ends in `~`, it is the token of the key, as
+// [astnode.KeyToken] returns it. OwnerToken returns nil for a nil token
+// and for a token that the body does not hold.
 func (x *Index) OwnerToken(tk *token.Token) *token.Token {
 	if tk == nil || tk.Position == nil || !x.body.Holds(tk.Position.Offset) {
 		return nil
@@ -616,10 +658,10 @@ func (x *Index) owner(tk *token.Token, values bool) (int, bool) {
 	return at, x.inKey(at, off)
 }
 
-// opens reports whether tk is a token of the block collection that the
-// step at index at starts, as its first entry or its first element. For a
-// block mapping, that token is the ":" of its first entry or, with values
-// set, the "?" of that entry.
+// opens reports whether tk names a block collection by its first entry or
+// its first element, which is the step at index at. For a block sequence,
+// tk is then the "-" of the element. For a block mapping, it is the ":" of
+// the entry or, with values set, the "?" of the entry.
 func (x *Index) opens(at int, tk *token.Token, values bool) bool {
 	step := x.steps[at]
 	off := tk.Position.Offset
@@ -632,9 +674,10 @@ func (x *Index) opens(at int, tk *token.Token, values bool) bool {
 
 	switch tk.Type {
 	case token.MappingValueType:
-		// A first entry that lacks a ":" has a token of its key as its
-		// token. When the key is a mapping, that token can be the ":" of
-		// an entry in the key, which does not name the outer mapping.
+		// When the first entry lacks a ":", the token of the mapping is a
+		// token of the key of that entry. When that key is a mapping, the
+		// token can be the ":" of an entry in the key, which does not name
+		// the outer mapping.
 		if !x.inKey(at, off) {
 			start = step.mapping.GetToken()
 		}
@@ -659,10 +702,10 @@ func (x *Index) inKey(at, off int) bool {
 
 // spell returns the path of the node of the step at index at, or the root
 // path for -1, ending in `~` when key is set. With merged set, the path
-// leaves out each step through a `<<` merge key. It also leaves out each
-// element of a sequence that a merge key holds. It reports false when a
-// key on the way lacks a name, as [paths.Resolver.KeyName] reports, so a
-// path cannot spell the node.
+// leaves out each entry with a `<<` merge key and each element of a
+// sequence that such an entry holds. It reports false when a key on the
+// way lacks a name, as [paths.Resolver.KeyName] reports, because no path
+// spells the node then.
 func (x *Index) spell(r *paths.Resolver, at int, key, merged bool) (paths.Path, bool) {
 	var selectors []paths.Path
 
@@ -698,9 +741,11 @@ func (x *Index) spell(r *paths.Resolver, at int, key, merged bool) (paths.Path, 
 }
 
 // selects reports whether each entry on the way to the step at index at is
-// the entry that its name selects in its mapping, with the names that
-// [Index.spell] spells. It reports false when a lookup of a name returns
-// an error or finds another entry. Every key on the way must have a name.
+// the entry that its name selects in its mapping. The names are the ones
+// that [Index.spell] writes. It reports false when a lookup of a name
+// returns an error or finds another entry. Every key on the way must have
+// a name, so callers call spell first. It does not check for a tag that
+// converts a collection.
 func (x *Index) selects(r *paths.Resolver, at int) bool {
 	for i := at; i >= 0; i = x.steps[i].parent {
 		step := x.steps[i]

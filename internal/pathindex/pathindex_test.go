@@ -30,8 +30,8 @@ func find(tb testing.TB, tks token.Tokens, text string) *token.Token {
 }
 
 // foreign returns a token of another text. Its offset lies past the end of
-// each text of these tests, so none of the nodes of their documents holds
-// it.
+// each text of these tests, so none of their documents holds a token at
+// that offset.
 func foreign(tb testing.TB) *token.Token {
 	tb.Helper()
 
@@ -89,7 +89,8 @@ func TestIndex_PathAt(t *testing.T) {
 func TestIndex_PathAt_Unselected(t *testing.T) {
 	t.Parallel()
 
-	// A later entry of the key overrides the first, so no path selects it.
+	// A later entry of the key overrides the first, so no path selects the
+	// first.
 	doc := yamltest.FirstDocument(t, stringtest.LinesLF("base: 1", "m: {k: 2, k: 3}"),
 		niceyaml.WithAllowDuplicateKeys(true))
 	idx := pathindex.New(doc.AST())
@@ -212,8 +213,8 @@ func TestIndex_OwnerPath(t *testing.T) {
 	t.Run("a scalar below a tag that converts its collection", func(t *testing.T) {
 		t.Parallel()
 
-		// The resolver selects nothing below the tag, so the path spells
-		// the node without selecting it.
+		// The resolver does not select anything below the tag, so the path
+		// spells the node without selecting it.
 		doc := yamltest.FirstDocument(t, "a: !!str &k [x, 4]\n")
 		idx := pathindex.New(doc.AST())
 
@@ -231,7 +232,7 @@ func TestIndex_OwnerToken(t *testing.T) {
 	idx := pathindex.New(doc.AST())
 	tks := doc.Tokens()
 
-	// The token is the one that the path of the node resolves to.
+	// Each wanted token is the one that the path of the node resolves to.
 	tcs := map[string]struct {
 		tk   *token.Token
 		want string
@@ -273,13 +274,12 @@ func TestIndex_OwnerToken(t *testing.T) {
 func TestIndex_OfValues(t *testing.T) {
 	t.Parallel()
 
-	// The "?" of a key that is not the first key of a block mapping cannot
-	// be the token of a rejected mapping, so it names the key in both
-	// readings.
+	// Only the "?" of the first key of a block mapping can be the token of
+	// a rejected mapping. So any other "?" names its key in both Indexes.
 	tcs := map[string]struct {
 		input string
 		want  string
-		// The path from the Index that OfValues reads.
+		// The path from the Index that New returns.
 		wantKey string
 	}{
 		"first key":               {input: "a:\n  ? b\n  c: 1\n", want: "$.a", wantKey: "$.a.b~"},
@@ -333,7 +333,8 @@ func TestIndex_MergedOwnerPath(t *testing.T) {
 	idx := pathindex.New(doc.AST())
 	tks := doc.Tokens()
 
-	// The one alias of the document is the value of the merge key of s.
+	// The one alias of the document is an element of the sequence that the
+	// merge key of s holds.
 	var alias *token.Token
 
 	for _, tk := range tks {
