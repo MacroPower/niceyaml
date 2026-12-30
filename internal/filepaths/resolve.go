@@ -8,15 +8,15 @@ import (
 	"strings"
 )
 
-// Abs returns an absolute form of path that names the file the OS opens
-// for it. It joins a relative path to the working directory, as
+// Abs returns an absolute form of path that names the file that the OS
+// opens for it. It joins a relative path to the working directory, as
 // [filepath.Abs] does, and then cleans the result as [Clean] does. A ".."
 // element thus steps up from the directory that a symbolic link before it
-// leads to, as the OS steps. That includes a ".." that climbs out of a
-// symlinked working directory.
+// leads to, as the OS steps. A ".." that climbs out of a symlinked working
+// directory does so too.
 //
-// Abs returns an error only when [filepath.Abs] does, which is when the
-// working directory has no name.
+// Abs returns an error only when [filepath.Abs] does, such as for a
+// relative path when the working directory has no name.
 func Abs(path string) (string, error) {
 	if runtime.GOOS == "windows" || !hasDotDot(path) {
 		return filepath.Abs(path) //nolint:wrapcheck // Abs returns the error of filepath.Abs.
@@ -36,20 +36,21 @@ func Abs(path string) (string, error) {
 	return Clean(path), nil
 }
 
-// Clean returns a clean path that names the file the OS opens for path. It
-// cleans path as [filepath.Clean] does, except at a ".." that follows a
-// symbolic link. The OS steps up from the directory that the link leads
-// to. Clean therefore replaces the path up to that link with its target,
-// all of its links resolved by [filepath.EvalSymlinks], and steps up from
-// there. A relative path keeps its leading ".." elements, which the OS
-// resolves against the working directory.
+// Clean returns a clean path that names the file that the OS opens for
+// path. It cleans path as [filepath.Clean] does, except at a ".." that
+// follows a symbolic link. The OS steps up from the directory that the
+// link leads to. Clean therefore resolves the path up to and including
+// that link with [filepath.EvalSymlinks], and steps up from the result. A
+// relative path keeps its leading ".." elements, which the OS resolves
+// against the working directory.
 //
-// Clean calls [os.Lstat] once for each ".." that follows a name, and
-// leaves a path without one as [filepath.Clean] leaves it. A path whose
-// ".." elements do not follow a link thus keeps every element as written.
-// Clean returns the [filepath.Clean] form when a call fails. It returns
-// that form for every path on Windows too, because Windows drops each ".."
-// element as text before it follows a link.
+// Clean calls [os.Lstat] once for each ".." that follows a name. For a
+// path without such a "..", it returns the [filepath.Clean] form. It also
+// returns that form for a path whose ".." elements do not follow a link,
+// so the links in such a path remain unresolved. Clean returns the
+// [filepath.Clean] form when [os.Lstat] or [filepath.EvalSymlinks] returns
+// an error. It returns that form for every path on Windows too, because
+// Windows drops each ".." element as text before it follows a link.
 func Clean(path string) string {
 	lexical := filepath.Clean(path)
 	if runtime.GOOS == "windows" || !hasDotDot(path) {
@@ -110,8 +111,9 @@ func namesEntry(cur string) bool {
 }
 
 // parent returns the parent of the clean path cur as text. The parent of
-// the working directory is "..". The parent of a path that ends in ".."
-// climbs one more level. The parent of the root is the root.
+// the working directory is "..". The parent of a path that ends in ".." is
+// that path with another ".." after it. The parent of the root is the
+// root.
 func parent(cur string) string {
 	switch {
 	case cur == "" || cur == ".":

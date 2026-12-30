@@ -122,9 +122,9 @@ func TestPattern_Match(t *testing.T) {
 			want:    true,
 		},
 		"brace in a class matches no multi-segment path": {
-			// The pattern validates, but doublestar cannot interpret it
-			// against a path with a separator, so it does not match such a
-			// path.
+			// The pattern validates, but doublestar.Match returns an error
+			// for this path, because the "a" does not match the class. So
+			// the pattern does not match the path.
 			pattern: "[^a{]b",
 			path:    "a/b",
 		},
@@ -634,8 +634,8 @@ func TestAnyDepthPatterns_SpecificityClean(t *testing.T) {
 		path     string
 		patterns []string
 		// The specificity of the most specific pattern that matches the
-		// path. A case checks it when it sets it, and every case of a path
-		// that no pattern matches checks that it is 0.
+		// path. The test checks it for each case that sets it. For a path
+		// that no pattern matches, the test checks that it is 0.
 		want int
 		ok   bool
 	}{
@@ -673,8 +673,9 @@ func TestAnyDepthPatterns_SpecificityClean(t *testing.T) {
 			ok:       true,
 		},
 		"pattern that fails validation still matches": {
-			// The "[" alternative fails doublestar.ValidatePattern, but
-			// doublestar.Match reads the pattern for this path.
+			// The "[" alternative is invalid, so doublestar.ValidatePattern
+			// rejects the pattern. The braces expand to "a.yaml" and "[",
+			// and "a.yaml" matches on its own.
 			path:     "x/a.yaml",
 			patterns: []string{"{a.yaml,[}"},
 			ok:       true,
@@ -883,17 +884,17 @@ func TestUnclosedClasses(t *testing.T) {
 	t.Parallel()
 
 	// Each "[" in a long run opens a class that nothing closes, so each
-	// reads as a literal. The scans must stay linear in the pattern length
-	// rather than look for a "]" again at every "[".
+	// reads as a literal. The scans must remain linear in the pattern
+	// length rather than look for a "]" again at every "[".
 	//
 	// Each case times one scan of a long run against many scans of a short
 	// one. Both timings cover the same number of bytes, so linear scans
 	// take about as long for both. Quadratic scans take about 16 times as
 	// long for the long run. The test fails at 5 times as long.
 	//
-	// The two timings take turns, and the fastest of each counts. A load on
-	// the machine that lasts slows both, and a short one leaves some turns
-	// alone.
+	// The two timings take turns, and the fastest of each counts. A long
+	// load on the machine slows both, and a short load does not slow every
+	// turn.
 	const (
 		large = 8000
 		times = 16
@@ -1000,8 +1001,8 @@ func TestExpandBraces(t *testing.T) {
 			want:    []string{"[!]{]a", "[!]{]b"},
 		},
 		"unclosed class reads as a literal": {pattern: "a[{b,c}", want: []string{"a[b", "a[c"}},
-		// Ten binary groups stand for 1024 patterns, the most ExpandBraces
-		// produces.
+		// Ten binary groups stand for 1024 patterns, the most that
+		// ExpandBraces produces.
 		"binary groups at the expansion limit": {
 			pattern: strings.Repeat("{a,b}", 10),
 			wantLen: filepaths.MaxBraceExpansions,
@@ -1012,9 +1013,10 @@ func TestExpandBraces(t *testing.T) {
 			pattern: strings.Repeat("{a,b}", 11),
 			err:     filepaths.ErrBraceLimit,
 		},
-		// Each of the next three patterns expands to few patterns, but an
-		// expansion rebuilds a long pattern once per brace group to get
-		// there, so ExpandBraces reports the limit.
+		// A long pattern with many brace groups can exceed the limit on
+		// the work even when it stands for no more than MaxBraceExpansions
+		// patterns. The expansion rebuilds the pattern for each brace
+		// group, so ExpandBraces reports the limit.
 		"many single-alternative groups": {
 			pattern: strings.Repeat("{a}", 20000) + ".yaml",
 			err:     filepaths.ErrBraceLimit,

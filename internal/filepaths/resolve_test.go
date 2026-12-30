@@ -288,7 +288,7 @@ func TestClean_RelativeLink(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // t.Chdir does not work in a parallel test.
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, filepaths.Clean(tc.path))
 		})

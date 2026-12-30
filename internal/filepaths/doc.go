@@ -15,7 +15,7 @@
 //
 //   - `*` matches any sequence of non-separator characters.
 //   - `**` matches zero or more directories when it forms a whole path
-//     segment. Inside a longer segment it matches as `*` does.
+//     element. Inside a longer element it matches as `*` does.
 //   - `?` matches any single non-separator character.
 //   - `[abc]` matches any character in the set.
 //   - `[a-z]` matches any character in the range.
@@ -39,7 +39,7 @@
 // the directory that a symbolic link leads to. So "link/../config.yaml"
 // can name one file for [filepath.Abs] and another for [os.Open]. Use
 // [Abs] and [Clean] for a path that the program opens on disk. Then the
-// label of a file names the file that the read opened. A path that a
-// document holds resolves as a URI reference does, as text, and does not
-// go through them.
+// label of a file names the file that the read opened. Do not use them for
+// a path that a document holds, because such a path resolves as a URI
+// reference does, as text.
 package filepaths
