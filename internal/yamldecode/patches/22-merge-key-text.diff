@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -437,6 +437,18 @@
+@@ -436,6 +436,18 @@
  	// flow sequence that the document writes without braces. The flow
  	// sequence writes the "}" before its next entry or its end.
  	openPair bool
@@ -16,10 +16,10 @@
 +	// writes has a merge key, as enterPair sets it. The value of that pair
 +	// is then a mapping that the decoder merges, or a sequence of them.
 +	underMerge bool
- 	// block is the column, counted from 0, from which the scanner counts
- 	// the indentation indicator of a block scalar in the node that the
- 	// formatter writes. That column is the column of the block collection
-@@ -1967,7 +1979,10 @@
+ 	// block is the column, counted from 0, of the block collection that
+ 	// holds the node that the formatter writes, in the document of the
+ 	// node. At the root of the text, it is the indent that the formatter
+@@ -1585,7 +1597,10 @@
  // left of the last key or `?` that it read, also inside a flow collection.
  // It quotes a plain scalar that holds a colon too, as in {":b": c} and
  // {a: ["b:c"]}. In a flow mapping, go-yaml's scanner reads the colon of
@@ -31,7 +31,7 @@
  // blanks and the line breaks around the scalar, and a line comment that
  // the parser dropped after it, keep their place. When flowPlain quotes
  // the scalar, it writes a space for each tab of the blanks right after
-@@ -1976,7 +1991,8 @@
+@@ -1594,7 +1609,8 @@
  func (f *Formatter) flowPlain(n *ast.StringNode) string {
  	tk := n.Token
  	text := f.origin(tk)
@@ -41,7 +41,7 @@
  		return text
  	}
  	var tail string
-@@ -1985,7 +2001,7 @@
+@@ -1603,7 +1619,7 @@
  	}
  	body := strings.TrimLeft(text, " \t\r\n")
  	content := strings.TrimRight(body, " \t\r\n")
@@ -50,7 +50,7 @@
  		return text + tail
  	}
  	after := body[len(content):]
-@@ -2146,6 +2162,14 @@
+@@ -1777,6 +1793,14 @@
  	return f.scalarOrigin(n.Token)
  }
  
@@ -65,7 +65,7 @@
  // formatMappingValue writes n, a pair of a mapping.
  //
  // An explicit key in a flow collection that the document writes without
-@@ -2186,6 +2210,7 @@
+@@ -1817,6 +1841,7 @@
  	outerPair := f.keyPair
  	f.keyPair = n
  	defer func() { f.keyPair = outerPair }()
@@ -73,7 +73,7 @@
  	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && !hasColon(n) {
  		head := f.formatCommentGroup(n.Comment)
  		defer f.markKey(explicit, before, head)()
-@@ -2332,6 +2357,23 @@
+@@ -1963,6 +1988,23 @@
  			key = trimmed
  		}
  	}
@@ -97,7 +97,7 @@
  	if cm := f.colonComment(n); keyComment == "" && cm != nil {
  		// The parser gives the comment of the colon to a node of the
  		// value. The formatter writes it after the colon, where the
-@@ -3834,6 +3876,28 @@
+@@ -3467,6 +3509,28 @@
  	return ok && s.Token.Type == token.StringType && s.Value == "<<"
  }
  
@@ -126,7 +126,7 @@
  // endsLine reports whether text ends with a line break.
  func endsLine(text string) bool {
  	return strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
-@@ -4047,11 +4111,31 @@
+@@ -3680,11 +3744,31 @@
  // anchor of the alias in flow style on one line. Under the `?` of an
  // explicit key, the comments after the name of that anchor end their
  // lines inside the key.
@@ -158,7 +158,7 @@
  	if keyAlias(key) == nil {
  		return f.formatKeyNode(key)
  	}
-@@ -4146,7 +4230,10 @@
+@@ -3779,7 +3863,10 @@
  // "{&x a # c\n  }", keeps its text. On the line of that comment, the
  // colon reads as a part of the comment. A plain "<<" key keeps its text
  // too, alone or under an anchor, as in "{<<\n  }". With the colon on its
@@ -170,7 +170,7 @@
  func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
  	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
  		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
-@@ -4201,6 +4288,16 @@
+@@ -3834,6 +3921,16 @@
  			return strings.TrimRight(trimmed, " \t\r\n") + " "
  		}
  	}
@@ -187,7 +187,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
  		return text
  	}
-@@ -4357,6 +4454,94 @@
+@@ -3990,6 +4087,94 @@
  	return f.origin(key.GetToken())
  }
  
@@ -282,7 +282,7 @@
  // keyAlias returns the alias that key is, also under the `?` of an
  // explicit key, a tag, or an anchor. It returns nil for any other key.
  func keyAlias(key ast.Node) *ast.AliasNode {
-@@ -4998,6 +5183,15 @@
+@@ -4665,6 +4850,15 @@
  
  // formatTagBody writes n without the comment lines above it.
  func (f *Formatter) formatTagBody(n *ast.TagNode) string {
@@ -298,7 +298,7 @@
  	if f.aliasThroughTag(n) {
  		// niceyaml: the decoder reads the alias under such a tag as the
  		// alias alone, as aliasThroughTag describes. So the formatter
-@@ -5231,6 +5425,14 @@
+@@ -4897,6 +5091,14 @@
  // anchor as a null and not as the collection, so liftsAliasTag reports the
  // tag of such an alias.
  //
@@ -313,7 +313,7 @@
  // The text also leaves out that tag before an alias of a scalar under a
  // binary tag, which the decoder reads as bytes and not as a string. So
  // under "%TAG !! tag:x,2000:", "c: !!u *x" gives "c: !!binary aGk=" when x
-@@ -5245,7 +5447,7 @@
+@@ -4911,7 +5113,7 @@
  	}
  	end := f.aliasScalar(alias)
  	_, null := end.node.(*ast.NullNode)
@@ -322,7 +322,7 @@
  		return true
  	}
  	return end.ok && customStringTag(n) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag
-@@ -8183,7 +8385,9 @@
+@@ -7858,7 +8060,9 @@
  // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
  // does, except that an anchor of the key comes before its tag. The parser
  // refuses a tag before an anchor on a flow collection that is a key, as in
@@ -333,7 +333,7 @@
  //
  // An implicit key sits on one line. An explicit key keeps the comments
  // after the name of the anchor of an alias and the line comments of its
-@@ -8198,6 +8402,11 @@
+@@ -7873,6 +8077,11 @@
  		f.implicitKey++
  		defer func() { f.implicitKey-- }()
  	}
@@ -345,7 +345,7 @@
  	if key, ok := n.(*ast.MappingKeyNode); ok {
  		n = key.Value
  	}
-@@ -8294,6 +8503,13 @@
+@@ -7972,6 +8181,13 @@
  			}
  			return f.flowProps(props, f.flowComment(g), f.formatFlowNull(nn, value))
  		}
@@ -359,7 +359,7 @@
  		if f.aliasThroughTag(nn) {
  			// niceyaml: the text writes the alias without the tag, as
  			// formatTag does. The line comment of the tag stays.
-@@ -8370,6 +8586,7 @@
+@@ -8048,6 +8264,7 @@
  		}
  		return "{" + joinFlow(entries) + "}"
  	case *ast.MappingValueNode:
@@ -367,7 +367,7 @@
  		key := f.formatFlowKey(nn.Key)
  		value := f.formatFlow(nn.Value)
  		if !strings.HasPrefix(value, " ") {
-@@ -8541,7 +8758,8 @@
+@@ -8219,7 +8436,8 @@
  
  // formatFlowString writes n as text that reads as the same string inside a
  // flow collection. A quoted string on one line keeps its text, and so does a
@@ -377,7 +377,7 @@
  func (f *Formatter) formatFlowString(n *ast.StringNode) string {
  	text := f.flowText(n.Token)
  	if strings.ContainsAny(text, "\r\n") {
-@@ -8551,7 +8769,7 @@
+@@ -8229,7 +8447,7 @@
  	case token.SingleQuoteType, token.DoubleQuoteType:
  		return text
  	}

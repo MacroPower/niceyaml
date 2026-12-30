@@ -3,7 +3,6 @@ package format
 import (
 	"cmp"
 	"fmt"
-	"iter"
 	"slices"
 	"sort"
 	"strconv"
@@ -477,9 +476,10 @@ type Formatter struct {
 	// commentIndent is the indent of the alias whose text ends its line,
 	// when the formatter has written only comments after that text. It is
 	// -1 otherwise. A comment line deeper than the alias would read as the
-	// content of a block scalar that ends the text of the alias. When a
-	// comment line at the indent of the alias reads as content too,
-	// commentIndent is the lower indent that commentIndentBelow returns.
+	// content of a block scalar that ends the text of the alias. When the
+	// alias leads to a block scalar that the text keeps in block form,
+	// commentIndent is the column of the block collection that holds the
+	// alias. No line at that column reads as content.
 	commentIndent int
 	// moved holds the tokens of the comments that the formatter wrote
 	// ahead of the entry of a flow collection that holds them. The
@@ -539,22 +539,16 @@ type Formatter struct {
 	// writes has a merge key, as enterPair sets it. The value of that pair
 	// is then a mapping that the decoder merges, or a sequence of them.
 	underMerge bool
-	// block is the column, counted from 0, from which the scanner counts
-	// the indentation indicator of a block scalar in the node that the
-	// formatter writes. That column is the column of the block collection
-	// that holds the node, in the document of the node. At the root of the
-	// text, it is the indent that the formatter takes off each line.
+	// block is the column, counted from 0, of the block collection that
+	// holds the node that the formatter writes, in the document of the
+	// node. At the root of the text, it is the indent that the formatter
+	// takes off each line.
 	block int
 	// entryText is the text that the formatter wrote for the entries of
 	// a block mapping before the entry that it writes next, as
 	// formatMapping sets it. formatMappingValue reads it and sets it to
 	// "", so a pair outside such a loop reads "".
 	entryText string
-	// lastLiteral is the node that the formatter wrote last when that node
-	// is a block scalar with its header, and nil otherwise. It is nil after
-	// a scalar that formatLiteral writes double-quoted. placeLastLine reads
-	// it.
-	lastLiteral ast.Node
 	// keyLiteral is the block scalar that is the node of the explicit key
 	// that formatMappingKey writes, past the anchors and the tags of the
 	// key. It is nil for any other key, and for a scalar that writtenQuoted
@@ -1010,13 +1004,6 @@ func (f *Formatter) format(n ast.Node) string {
 	f.block = indent
 	f.quoted = indicatorScalar(n)
 	text := f.formatNode(n)
-	if lit, column, ok := indicatorOf(n); ok {
-		// The root of the text can be the node of an anchor that the
-		// decoder reads for an alias. The scanner counts the indicator
-		// from the collection that held the anchor, and the alias can sit
-		// in another collection.
-		text = placeIndicator(text, lit, indent, column)
-	}
 	text = f.trimNewLineCharPrefix(text)
 	if f.startsWithEntries(n) {
 		// niceyaml: trimSpacePrefix takes all the spaces off the first
@@ -1025,8 +1012,7 @@ func (f *Formatter) format(n ast.Node) string {
 		// "- 1\n  - 2".
 		indent = max(indent, entryIndent(text))
 	}
-	text = f.trimSpacePrefix(f.trimIndentSpace(indent, text))
-	return f.placeLastLine(f.placeHeader(n, text))
+	return f.trimSpacePrefix(f.trimIndentSpace(indent, text))
 }
 
 // startsWithEntries reports whether the text of n starts with the entries
@@ -1077,210 +1063,6 @@ func entryIndent(text string) int {
 	})
 	least, _ := leastIndent(lines)
 	return least
-}
-
-// placeLastLine returns text with a last line that go-yaml reads when a
-// block scalar with an indentation indicator ends the text.
-//
-// niceyaml: go-yaml refuses such a scalar when the last line of the text
-// holds only spaces, and fewer of them than the indentation of the
-// scalar. So it refuses "|2\n   x\n\n", and it reads the same lines before
-// another entry. When no line break ends the last line, go-yaml also
-// refuses a line of as many spaces as the indentation, as in
-// "|2\n   x\n  ".
-//
-// Without the keep indicator "+", the empty lines at the end do not change
-// the value, so placeLastLine leaves them out, as in "|2\n   x\n". With a
-// "+", each of them counts, so placeLastLine indents the last of them, as
-// in "|2+\n   x\n  \n".
-func (f *Formatter) placeLastLine(text string) string {
-	lit, _, ok := indicatorOf(f.lastLiteral)
-	if !ok {
-		return text
-	}
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
-	last := len(lines) - 1
-	if lines[last] == "" {
-		last--
-	}
-	if last < 0 || strings.Trim(lines[last], " ") != "" {
-		return text
-	}
-	header := lit.Start.Value
-	head := linesToText(lines) - linesToText(strings.Split(normalizeNewLineChars(lit.Value.Token.Origin), "\n")) - 1
-	if head < 0 || !holdsHeader(lines[head], header) {
-		return text
-	}
-	value := lit.Value.Value
-	indent, ok := blankline.Indent(strings.Join(lines[head+1:], "\n"), value)
-	if !ok {
-		return text
-	}
-	if len(lines[last]) > indent || len(lines[last]) == indent && last < len(lines)-1 {
-		return text
-	}
-	if strings.Contains(header, "+") {
-		if last == len(lines)-1 {
-			// The spaces after the last line break do not end a line, so
-			// the value does not count them.
-			return f.placeLastLine(strings.Join(lines[:last], "\n") + "\n")
-		}
-		lines[last] = strings.Repeat(" ", indent)
-		return strings.Join(lines, "\n")
-	}
-	for strings.Trim(lines[last], " ") == "" && len(lines[last]) <= indent {
-		last--
-	}
-	return strings.Join(lines[:last+1], "\n") + "\n"
-}
-
-// linesToText returns the count of lines up to the last one that holds a
-// character other than a space. It returns 0 when no line holds one.
-func linesToText(lines []string) int {
-	for i, line := range slices.Backward(lines) {
-		if strings.Trim(line, " ") != "" {
-			return i + 1
-		}
-	}
-	return 0
-}
-
-// withoutIndicator returns line without the indentation indicator of
-// header, the header of a block scalar that line holds as headerIndex finds
-// it. So "|2-" becomes "|-".
-func withoutIndicator(line, header string) string {
-	at := headerIndex(line, header)
-	if !strings.HasPrefix(line[at:], header) {
-		header = strippedHeader(header)
-	}
-	return line[:at] + header[:1] + strings.Trim(header[1:], "123456789") + line[at+len(header):]
-}
-
-// placeHeader returns text, the text of n, with the header of a block
-// scalar where go-yaml counts its indentation indicator as the decoder
-// does. It changes text only when n, past its anchors, tags, and aliases,
-// is a block scalar with an indicator.
-//
-// niceyaml: go-yaml counts the indicator of a block scalar outside every
-// block collection from the first column only when the header starts
-// there. After a tag on the line of the header, go-yaml counts from one
-// column to the left. So it reads "!t |2\n   x" as "  x", and the decoder
-// reads it as " x". Both read "!t\n|2\n   x" as " x". So placeHeader starts
-// a line at the header.
-//
-// Go-yaml refuses a line break after a core scalar tag, such as "!!str",
-// but not after the verbatim form of the tag. It reads a scalar under each
-// verbatim tag as a string. So placeHeader writes "!!str" in its verbatim
-// form. Go-yaml takes the line break after "!!merge", and both readers read
-// a scalar under that tag as a string, so "!!merge" keeps its form.
-//
-// Under any other core tag, such as "!!int", the blanks at the start of a
-// content line have no meaning. So the header keeps its line and loses the
-// indicator, as in "!!int |-\n  12" for "!!int |2-\n  12". A scanner then
-// finds the indent from the lines of the content, so trimToLeast first
-// moves each of them to the same column.
-func (f *Formatter) placeHeader(n ast.Node, text string) string {
-	lit, ok := f.writtenIndicator(n)
-	if !ok {
-		return text
-	}
-	header := lit.Start.Value
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
-	i := slices.IndexFunc(lines, func(line string) bool { return headerIndex(line, header) >= 0 })
-	if i < 0 {
-		return text
-	}
-	at := headerIndex(lines[i], header)
-	props, rest := strings.TrimRight(lines[i][:at], " \t"), lines[i][at:]
-	head := append(slices.Clone(lines[:i]), props)
-	switch j, col, tag := scalarTag(head); tag {
-	case "", string(token.MergeTag):
-	case string(token.StringTag):
-		head[j] = head[j][:col] + yamlscan.VerbatimTag("tag:yaml.org,2002:str") + head[j][col+len(tag):]
-	default:
-		if trimToLeast(lines[i+1 : min(i+1+contentLines(lit), len(lines))]) {
-			lines[i] = withoutIndicator(lines[i], header)
-		}
-		return strings.Join(lines, "\n")
-	}
-	if props == "" {
-		head = head[:i]
-	}
-	lines[i] = rest
-	return strings.Join(append(head, lines[i:]...), "\n")
-}
-
-// writtenIndicator returns the block scalar with an indentation indicator
-// that the formatter writes for n, past the anchors, the tags, and the
-// aliases of n. It returns false when n holds any other node.
-func (f *Formatter) writtenIndicator(n ast.Node) (*ast.LiteralNode, bool) {
-	seen := map[string]bool{}
-	for {
-		alias, ok := nodeUnderProps(n).(*ast.AliasNode)
-		if !ok {
-			lit, _, ok := indicatorOf(n)
-			return lit, ok
-		}
-		if f.anchorNodeMap == nil {
-			return nil, false
-		}
-		key := f.aliasKey(alias)
-		if seen[key] {
-			return nil, false
-		}
-		seen[key] = true
-		n = f.anchorNodeMap[key]
-	}
-}
-
-// scalarTag returns the first "!!" tag in lines that go-yaml reserves, such
-// as "!!int", with the index of its line and its byte index in that line.
-// The lines hold the props and the comments above a block scalar. It returns
-// "" when lines hold no such tag.
-func scalarTag(lines []string) (int, int, string) {
-	for i, line := range lines {
-		for j, word := range propWords(line) {
-			if _, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(word)]; ok {
-				return i, j, word
-			}
-		}
-	}
-	return 0, 0, ""
-}
-
-// propWords returns an iterator over the words of line before any comment,
-// each with its byte index in line. Only spaces and tabs separate words,
-// because an anchor name can hold any other blank, such as U+00A0.
-func propWords(line string) iter.Seq2[int, string] {
-	return func(yield func(int, string) bool) {
-		at := 0
-		for _, word := range strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' }) {
-			if strings.HasPrefix(word, "#") {
-				return
-			}
-			at += strings.Index(line[at:], word)
-			if !yield(at, word) {
-				return
-			}
-			at += len(word)
-		}
-	}
-}
-
-// trimToLeast replaces the blanks at the start of each line in lines with
-// spaces. It writes as many spaces as leastIndent returns for lines, but
-// not more than the blanks that it replaces. It reports false, and changes
-// nothing, when no line holds more than blanks.
-func trimToLeast(lines []string) bool {
-	least, ok := leastIndent(lines)
-	if !ok {
-		return false
-	}
-	for i, line := range lines {
-		rest := strings.TrimLeft(line, " \t")
-		lines[i] = strings.Repeat(" ", min(least, len(line)-len(rest))) + rest
-	}
-	return true
 }
 
 // tagAboveColonIndent reports whether n, under any anchor, is a tag of a
@@ -1364,13 +1146,6 @@ func flowSequencePair(n ast.Node) *ast.MappingValueNode {
 // token of n. A group whose lines start past that column stays. The lines
 // of a group keep their place relative to each other. So a block
 // collection that an alias writes out keeps its entries.
-//
-// An alias in the value of n can write out a block scalar with an
-// indentation indicator, as in "k: |1". The content of such a scalar
-// starts at the indicator past the indent of the mapping, and the spaces
-// after that indent belong to the content. So the content lines of the
-// scalar then move apart from the other lines after the colon line, as
-// indicatorLines writes them.
 func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) string {
 	if n != f.pair {
 		return before + after
@@ -1384,91 +1159,8 @@ func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) stri
 			lines[colon] = strings.Repeat(" ", f.pairIndent-1) + rest
 		}
 	}
-	if lit, indent, ok := f.aliasIndicator(n.Value); ok {
-		f.indicatorLines(lines, colon, after, lit, indent)
-		return strings.Join(lines, "\n")
-	}
 	indentPast(lines[colon+1:], f.pairIndent)
 	return strings.Join(lines, "\n")
-}
-
-// indicatorLines moves the lines after the colon line of the pair that
-// pairText writes, in lines, when the value of the pair writes out lit, a
-// block scalar with an indentation indicator. The text after the colon of
-// the pair is after.
-//
-// The content lines of lit move so that the leftmost of them starts
-// indent columns past the column of the first token of the pair. Go-yaml
-// and the parser count the indicator from that column also when the
-// header of lit stands on a line of its own. The lines up to the header,
-// such as a comment line after the colon, stay past the first token of
-// the pair. A comment line after the content starts at the column of the
-// first token of the pair. Past that column, the comment line reads as
-// content of lit.
-func (f *Formatter) indicatorLines(lines []string, colon int, after string, lit *ast.LiteralNode, indent int) {
-	header := -1
-	for i := colon; i < len(lines) && header < 0; i++ {
-		text := lines[i]
-		if i == colon {
-			text, _, _ = strings.Cut(normalizeNewLineChars(after), "\n")
-		}
-		text = strings.TrimLeft(text, " \t")
-		if holdsHeader(text, lit.Start.Value) {
-			header = i
-		}
-	}
-	if header < 0 {
-		indentPast(lines[colon+1:], f.pairIndent)
-		return
-	}
-	indentPast(lines[colon+1:header+1], f.pairIndent)
-	end := min(header+1+contentLines(lit), len(lines))
-	content := lines[header+1 : end]
-	shiftLines(content, contentShift(content, f.pairIndent-1+indent))
-	for i := end; i < len(lines); i++ {
-		if text := strings.TrimLeft(lines[i], " \t"); text != "" {
-			lines[i] = strings.Repeat(" ", f.pairIndent-1) + text
-		}
-	}
-}
-
-// aliasIndicator reports whether n is an alias that the formatter writes
-// out as a block scalar with an indentation indicator. It returns that
-// scalar and the column, counted from the indent of its mapping, where
-// the leftmost line of its content starts. That column is the indicator
-// plus the fewest spaces that start a line of the value of the scalar,
-// past the lines of blanks alone. It reports false for a scalar that
-// writtenQuoted reports, as blockScalarOf does. The anchor of n can hold
-// another alias under a tag, as in "b: &y !t *x", so aliasIndicator reads
-// the node that nodeUnderAliases finds.
-func (f *Formatter) aliasIndicator(n ast.Node) (*ast.LiteralNode, int, bool) {
-	alias, ok := n.(*ast.AliasNode)
-	if !ok || f.anchorNodeMap == nil {
-		return nil, 0, false
-	}
-	return indicatorOf(f.nodeUnderAliases(alias))
-}
-
-// indicatorOf reports whether node, past its anchors and tags, is a block
-// scalar with an indentation indicator. It returns that scalar and the
-// column where the leftmost line of its content starts, as aliasIndicator
-// does.
-func indicatorOf(node ast.Node) (*ast.LiteralNode, int, bool) {
-	lit, ok := blockScalarOf(node)
-	if !ok {
-		return nil, 0, false
-	}
-	indicator := 0
-	for _, r := range lit.Start.Value {
-		if r >= '1' && r <= '9' {
-			indicator = int(r - '0')
-		}
-	}
-	if indicator == 0 {
-		return nil, 0, false
-	}
-	spaces, _ := leastIndent(strings.Split(lit.Value.Value, "\n"))
-	return lit, indicator + spaces, true
 }
 
 // blockScalarOf reports whether node, past its anchors and tags, is a
@@ -1503,99 +1195,17 @@ func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 }
 
 // writtenQuoted reports whether the formatter writes lit, a block scalar,
-// as a double-quoted scalar. That holds when the value of lit is empty, when
-// it holds only spaces, tabs, and line breaks, and when it ends in a space or
-// a tab. It also holds when the first content line starts with a tab and the
-// header does not have an indentation indicator. The doc comment of
-// formatLiteral gives the reasons.
+// as a double-quoted scalar. That holds when the header of lit has an
+// indentation indicator, as in "|2". It holds when the value of lit is empty,
+// when it holds only spaces, tabs, and line breaks, and when it ends in a space
+// or a tab. It also holds when the first content line starts with a tab. The
+// doc comment of formatLiteral gives the reasons.
 func writtenQuoted(lit *ast.LiteralNode) bool {
 	value := lit.Value.Value
-	return strings.Trim(value, " \t\n") == "" ||
+	return strings.ContainsAny(lit.Start.Value, "123456789") ||
+		strings.Trim(value, " \t\n") == "" ||
 		strings.TrimRight(value, " \t") != value ||
-		!strings.ContainsAny(lit.Start.Value, "123456789") &&
-			strings.HasPrefix(strings.TrimLeft(value, "\n"), "\t")
-}
-
-// contentLines returns the count of the lines of the content of lit, up to
-// its last line. A last line that holds only spaces counts, because the
-// parser reads it as content. The blanks after the last line break of the
-// origin of lit are the indent of the next line, and they do not count. They
-// count as a last line when no line break ends lit, as endsLastLine reports.
-func contentLines(lit *ast.LiteralNode) int {
-	body := normalizeNewLineChars(lit.Value.Token.Origin)
-	if endsLastLine(lit.Start.Origin, lit) {
-		body = strings.TrimRight(strings.TrimRight(body, " \t"), "\n")
-	}
-	if body == "" {
-		return 0
-	}
-	return strings.Count(body, "\n") + 1
-}
-
-// contentShift returns the count of spaces that move lines, the content
-// lines of a block scalar with an indentation indicator, so that the
-// leftmost of them starts at column. A negative count moves the lines left.
-// It returns 0 when every line holds only blanks.
-func contentShift(lines []string, column int) int {
-	if least, ok := leastIndent(lines); ok {
-		return column - least
-	}
-	return 0
-}
-
-// placeIndicator moves the lines of lit, a block scalar with an
-// indentation indicator, in text, the text that the formatter wrote for
-// lit. The scalar stands in a block collection at the column block,
-// counted from 0. The leftmost content line of lit then starts column
-// columns past block. The lines of the content keep their place relative
-// to each other. The header of lit is the first line of text that holds
-// the header as a word of its own, as holdsHeader finds it.
-//
-// The scanner counts the indicator from the column of the block
-// collection that holds the scalar. The text of an anchor keeps the
-// columns of its own document, so its content counts the indicator from
-// the collection that held the anchor. An alias in another collection
-// needs the content at the indicator past the column of that collection.
-//
-// The header can start a line below the first line of text, after the
-// line of the key. The scanner refuses such a header at or left of the
-// column of the collection. So when a line after the first line up to the
-// header starts at or left of that column, those lines move right by the
-// same count of spaces. A tag line above the header moves with them.
-func placeIndicator(text string, lit *ast.LiteralNode, block, column int) string {
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
-	for i, line := range lines {
-		if !holdsHeader(line, lit.Start.Value) {
-			continue
-		}
-		if i > 0 {
-			indentPast(lines[1:i+1], block+1)
-		}
-		content := lines[i+1 : min(i+1+contentLines(lit), len(lines))]
-		shiftLines(content, contentShift(content, block+column))
-		return strings.Join(lines, "\n")
-	}
-	return text
-}
-
-// holdsHeader reports whether line holds header, as headerIndex finds it.
-func holdsHeader(line, header string) bool {
-	return headerIndex(line, header) >= 0
-}
-
-// headerIndex returns the index in line of header, the header of a block
-// scalar, as a word of its own before any comment. It also finds the header
-// with strip chomping, as formatLiteral can write it. It returns -1 when
-// line does not hold either. An anchor that ends with the text of the
-// header, as in "&a|1", does not hold it.
-func headerIndex(line, header string) int {
-	stripped := strippedHeader(header)
-	for at, word := range propWords(line) {
-		if word == header || word == stripped {
-			return at
-		}
-	}
-	return -1
+		strings.HasPrefix(strings.TrimLeft(value, "\n"), "\t")
 }
 
 // aliasLayout holds the lines of the text of an anchor that an alias
@@ -1606,10 +1216,6 @@ type aliasLayout struct {
 	// add counts the spaces that each line after the first gains, when
 	// the line is not empty.
 	add int
-	// When to is past from, lines[from:to] are the content lines of a
-	// block scalar with an indentation indicator. Each of them takes by
-	// more spaces than it holds, or none when that sum is below zero.
-	from, to, by int
 }
 
 // indentAlias lays out text, the text of the anchor of an alias at indent,
@@ -1633,83 +1239,20 @@ func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
 	return l
 }
 
-// placeIndicator moves the content lines of lit, a block scalar with an
-// indentation indicator, in the text that l lays out, so that the
-// leftmost of them starts at column. The function placeIndicator moves
-// them the same way after the alias indents them. The content lines of l
-// then never take the indent of the alias, which can run to many times the
-// size of the document. It reports false when the lines of l do not hold
-// the header of lit.
-func (l *aliasLayout) placeIndicator(lit *ast.LiteralNode, column int) bool {
-	for i, line := range l.lines {
-		if !holdsHeader(line, lit.Start.Value) {
-			continue
-		}
-		l.from, l.to = i+1, min(i+1+contentLines(lit), len(l.lines))
-		l.by = contentShift(l.lines[l.from:l.to], column-l.add)
-		return true
+// pad returns the count of spaces that l puts before line, the line at
+// index i of l.
+func (l *aliasLayout) pad(i int, line string) int {
+	if i == 0 || line == "" {
+		return 0
 	}
-	return false
-}
-
-// contentColumn returns the least column where a line after the content of
-// lit, a block scalar, reads as more of that content in the text that l
-// lays out. The scalar stands in a block collection at the column block. An
-// indentation indicator counts that column from block. Without an
-// indicator, the content of lit gives the column. contentColumn reports
-// false when the lines of l do not hold the header of lit.
-func (l *aliasLayout) contentColumn(lit *ast.LiteralNode, block int) (int, bool) {
-	for i, line := range l.lines {
-		if !holdsHeader(line, lit.Start.Value) {
-			continue
-		}
-		if at := strings.IndexAny(lit.Start.Value, "123456789"); at >= 0 {
-			return block + int(lit.Start.Value[at]-'0'), true
-		}
-		least, _ := leastIndent(l.lines[i+1 : min(i+1+contentLines(lit), len(l.lines))])
-		return least + l.add, true
-	}
-	return 0, false
-}
-
-// commentIndentBelow returns the indent of the comment lines below the text
-// of n, an alias at indent, that l lays out. That is indent, unless the
-// text is a block scalar that reads a comment line at indent as content.
-// The content of a scalar with an indentation indicator can start at
-// indent, as in "-\n  |2\n  t". The comment lines then start at the column
-// of the block collection that holds the scalar, as in
-// "-\n  |2\n  t\n# c".
-func (f *Formatter) commentIndentBelow(n *ast.AliasNode, l *aliasLayout, indent int) int {
-	lit, ok := blockScalarOf(f.nodeUnderAliases(n))
-	if !ok {
-		return indent
-	}
-	if column, ok := l.contentColumn(lit, f.block); ok && column <= indent {
-		return f.block
-	}
-	return indent
-}
-
-// pad returns the spaces that l puts before line, the line at index i of
-// l, and the rest of the line that follows them.
-func (l *aliasLayout) pad(i int, line string) (int, string) {
-	switch {
-	case i == 0 || line == "":
-		return 0, line
-	case i >= l.from && i < l.to:
-		spaces := len(line) - len(strings.TrimLeft(line, " "))
-		return max(0, spaces+l.add+l.by), line[spaces:]
-	default:
-		return l.add, line
-	}
+	return l.add
 }
 
 // size returns the bytes of the text that l writes.
 func (l *aliasLayout) size() int {
 	n := len(l.lines) - 1
 	for i, line := range l.lines {
-		spaces, rest := l.pad(i, line)
-		n += spaces + len(rest)
+		n += l.pad(i, line) + len(line)
 	}
 	return n
 }
@@ -1723,13 +1266,13 @@ func (l *aliasLayout) text() string {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
-		spaces, rest := l.pad(i, line)
+		spaces := l.pad(i, line)
 		for spaces > 0 {
 			k := min(spaces, len(blanks))
 			b.WriteString(blanks[:k])
 			spaces -= k
 		}
-		b.WriteString(rest)
+		b.WriteString(line)
 	}
 	return b.String()
 }
@@ -1739,8 +1282,14 @@ func (l *aliasLayout) text() string {
 // with indent spaces. It changes nothing when each of those lines starts
 // with indent spaces or more.
 func indentPast(lines []string, indent int) {
-	if least, ok := leastIndent(lines); ok && least < indent {
-		shiftLines(lines, indent-least)
+	least, ok := leastIndent(lines)
+	if !ok || least >= indent {
+		return
+	}
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = strings.Repeat(" ", indent-least) + line
+		}
 	}
 }
 
@@ -1760,22 +1309,6 @@ func leastIndent(lines []string) (int, bool) {
 		}
 	}
 	return least, ok
-}
-
-// shiftLines moves each line in lines that is not empty by by columns:
-// right for a positive by, and left for a negative one. A line moves left
-// by the spaces at its start at most.
-func shiftLines(lines []string, by int) {
-	for i, line := range lines {
-		switch {
-		case line == "" || by == 0:
-		case by > 0:
-			lines[i] = strings.Repeat(" ", by) + line
-		default:
-			spaces := len(line) - len(strings.TrimLeft(line, " "))
-			lines[i] = line[min(-by, spaces):]
-		}
-	}
 }
 
 // beforeAnchors returns the token before the anchors right before tk, or
@@ -2496,8 +2029,7 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // end of a block scalar with the keep indicator "+". Go-yaml's printer
 // then writes them. The last of them stays bare when the printer writes
 // a blank line after the scalar. The formatter writes each of those lines
-// bare, wherever the scalar sits. When a scalar with an indentation
-// indicator ends the text, placeLastLine then indents the last of them.
+// bare, wherever the scalar sits.
 //
 // Go-yaml misreads or refuses many block scalars whose value is empty or
 // holds only spaces, tabs, and line breaks. It reads "|+" as "\n", and it
@@ -2506,16 +2038,21 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // a value that ends the input. It reads "|-\n  t \n" and "|\n  t\t" as "t".
 // When the first content line starts with a tab, go-yaml takes the indent of
 // the content from the character after the blanks of that line. So it refuses
-// "|\n  \tt\n  u", and it drops the space from "|\n  \t u". It reads such a
-// scalar right when the header has an indentation indicator.
+// "|\n  \tt\n  u", and it drops the space from "|\n  \t u".
+//
+// Go-yaml counts the indentation indicator of a header from the wrong column
+// in many places. It reads "!t |2\n   x" as "  x", where the value is " x".
+// It also refuses "|2\n   x\n\n", because the last line holds fewer spaces than
+// the indicator asks for.
 //
 // So the formatter writes each scalar that writtenQuoted reports as a
-// double-quoted scalar on the line of its header, as in "\"\"" for "|2+",
-// "\"\\n\"" for "|+\n\n", "\"t \"" for "|-\n  t \n", and "\"\\tt\"" for
-// "|-\n  \tt". Only the value and the indicator decide, so the form of a
-// scalar does not depend on the text after it. The quotes hold the content, so
-// the text leaves out the content lines. The token of the content also holds
-// the indent of the next entry, and the text keeps that indent.
+// double-quoted scalar on the line of its header. The text is "\"\"" for "|+",
+// "\"\\n\"" for "|+\n\n", "\"t \"" for "|-\n  t \n", "\"\\tt\"" for
+// "|-\n  \tt", and "\" x\"" for "|2-\n   x". Only the value and the
+// indicator decide, so the form of a scalar does not depend on the text after
+// it. The quotes hold the content, so the text leaves out the content lines.
+// The token of the content also holds the indent of the next entry, and the
+// text keeps that indent.
 //
 // Go-yaml also misreads or refuses a mapping whose explicit key is a block
 // scalar. Its parser compares such keys by their headers, so it refuses
@@ -2543,7 +2080,6 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // a document. So the formatter ends that scalar in the same way, as in
 // "? - |-\n    t\n: null".
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
-	f.lastLiteral = n
 	content := f.origin(n.Value.Token)
 	if strings.Contains(n.Start.Value, "+") {
 		if indent, ok := blankline.Indent(n.Value.Token.Origin, n.Value.Value); ok {
@@ -2560,7 +2096,6 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	spaced := n.Start == f.quoted
 	quoted := spaced || writtenQuoted(n) || n == f.keyLiteral
 	if quoted {
-		f.lastLiteral = nil
 		if !spaced {
 			header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
 		}
@@ -2578,6 +2113,11 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	case quoted:
 		if ended {
 			content = content[strings.LastIndexAny(content, "\r\n")+1:]
+			if !endsWithLineBreak(header + comment) {
+				// A parse without comments leaves the line break after a
+				// comment on the header to the token of the content.
+				content = "\n" + content
+			}
 		} else {
 			content = ""
 		}
@@ -2622,7 +2162,7 @@ func endsLastLine(header string, n *ast.LiteralNode) bool {
 }
 
 // strippedHeader returns header, the header of a block scalar, with strip
-// chomping. So "|" becomes "|-", and "|2+" becomes "|2-".
+// chomping. So "|" becomes "|-", and "|+" becomes "|-".
 func strippedHeader(header string) string {
 	if strings.Contains(header, "-") {
 		return header
@@ -2953,12 +2493,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	if merge && f.flow == 0 {
 		value = f.compactValueBelow(n, value)
 	}
-	if lit, column, ok := indicatorOf(n.Value); ok && moved {
-		// niceyaml: the document counts the indentation indicator from the
-		// column of the first prop of the mapping. The text counts it from
-		// movedColumn, so the content moves by the difference.
-		value = placeIndicator(value, lit, f.block, column)
-	} else if moved {
+	if moved {
 		// niceyaml: a line of the value can stand left of the key only
 		// when the key follows its tag, as indentValue describes.
 		value = f.indentValue(value, n.Value, f.movedColumn)
@@ -3419,9 +2954,7 @@ func (f *Formatter) stringProps(props []string) bool {
 // "!!map\n  a: |\n    x" and "!!map\n  a: x\n   y". So the formatter writes
 // the key there, at the column of the first prop or at the column of the
 // second key, as keyOnTagLine describes. It writes other keys there too, as
-// collectionTagBeforeKey and placeTaggedKey describe. The decoder reads the
-// key at that column, so the indentation indicator of the block scalar
-// counts from it.
+// collectionTagBeforeKey and placeTaggedKey describe.
 func keyAfterCollectionTag(n *ast.MappingValueNode) (int, bool) {
 	if n == nil {
 		return 0, false
@@ -9324,17 +8857,20 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				// after the anchor. A block scalar at the end of the
 				// anchor reads that indent as one more line of its
 				// content. A scalar with keep chomping then reads one more
-				// line break, and the content of a scalar with an
-				// indentation indicator can hold the indent. The text of
-				// the alias ends its line without it.
+				// line break. The text of the alias ends its line without
+				// that indent.
 				formatted = body
 			}
-			lit, column, indicator := f.aliasIndicator(n)
 			indent := n.GetToken().Position.IndentNum
 			f.lineEnded = strings.HasSuffix(formatted, "\n") || strings.HasSuffix(formatted, "\r")
 			f.commentIndent = -1
 			if f.lineEnded {
 				f.commentIndent = indent
+				if _, ok := blockScalarOf(f.nodeUnderAliases(n)); ok {
+					// No line at the column of the collection that holds
+					// the alias reads as content of the scalar.
+					f.commentIndent = f.block
+				}
 			}
 			if f.budget != nil && f.budget.Spent() {
 				// An alias inside the anchor ran out a bound, so the
@@ -9342,15 +8878,11 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				refused = true
 				return ""
 			}
-			placed := false
 			// If formatted text contains newline characters, indentation needs to be considered.
 			// niceyaml: a lone carriage return ends a line too.
 			if strings.ContainsAny(formatted, "\r\n") {
 				layout := f.indentAlias(formatted, indent)
-				if indicator {
-					placed = layout.placeIndicator(lit, f.block+column)
-				}
-				if f.budget != nil && (!indicator || placed) {
+				if f.budget != nil {
 					// The text of an alias deep in its line can run to
 					// many times the size of the document, because each
 					// line takes the indent of the alias. The alias weighs
@@ -9365,13 +8897,7 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 						return ""
 					}
 				}
-				if f.lineEnded {
-					f.commentIndent = f.commentIndentBelow(n, &layout, indent)
-				}
 				formatted = layout.text()
-			}
-			if indicator && !placed {
-				formatted = placeIndicator(formatted, lit, f.block, column)
 			}
 			if text := strings.TrimLeft(formatted, " \t"); lead != "" && !strings.HasPrefix(text, "\n") && !strings.HasPrefix(text, "\r") {
 				// The text of the anchor starts with the blanks after its
@@ -10272,7 +9798,6 @@ func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 }
 
 func (f *Formatter) formatNode(n ast.Node) string {
-	f.lastLiteral = nil
 	switch nn := n.(type) {
 	case *ast.DocumentNode:
 		return f.formatDocument(nn)

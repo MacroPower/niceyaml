@@ -21,7 +21,7 @@
  	// lineEnded reports whether the text of an alias that the formatter
  	// wrote last ends its line, as the content of a block scalar does.
  	lineEnded bool
-@@ -534,9 +541,9 @@
+@@ -533,9 +540,9 @@
  		return defaultIndent
  	}
  
@@ -34,8 +34,8 @@
  	if prev == nil {
  		return defaultIndent
  	}
-@@ -880,27 +887,31 @@
- 	}
+@@ -688,27 +695,31 @@
+ 	return least, ok
  }
  
 -// beforeProps returns the token before the anchors and the tags right
@@ -80,7 +80,7 @@
  			prev = prev.Prev.Prev
  		default:
  			return prev
-@@ -909,9 +920,9 @@
+@@ -717,9 +728,9 @@
  	return nil
  }
  
@@ -93,7 +93,7 @@
  }
  
  // getIndentNum returns the indent of the lines of n. The first token of a
-@@ -1428,19 +1439,23 @@
+@@ -1233,19 +1244,23 @@
  // reports, and a colon after it. It returns the comment after the colon
  // apart. In a block mapping, the document writes that colon. In a flow
  // collection, the formatter writes a colon after every key. The formatter
@@ -130,7 +130,7 @@
  //
  // The comment lines in above stand between the key and the colon, and
  // formatNullKeyWithColon writes them as formatAboveColon does.
-@@ -1468,10 +1483,10 @@
+@@ -1273,10 +1288,10 @@
  		breaks = "\n"
  	}
  	switch {
@@ -144,7 +144,7 @@
  	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
-@@ -1739,13 +1755,182 @@
+@@ -1531,13 +1546,182 @@
  	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
  }
  
@@ -333,7 +333,7 @@
  	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
  		token.TimestampTag, token.BooleanTag, token.NullTag:
  		return true
-@@ -1854,17 +2038,19 @@
+@@ -1660,17 +1844,19 @@
  	if nullKey(explicit) {
  		text, comment = f.formatNullKey(explicit)
  		switch {
@@ -360,7 +360,7 @@
  		}
  	} else {
  		text = f.formatKeyText(n.Key)
-@@ -2097,8 +2283,9 @@
+@@ -1904,8 +2090,9 @@
  	if !ok {
  		return "", f.formatCommentGroup(n.GetComment())
  	}
@@ -372,7 +372,7 @@
  		text = strings.Replace(f.origin(tag.Start), tag.Start.Value, "", 1)
  	}
  	comment := f.formatCommentGroup(tag.Comment)
-@@ -2117,7 +2304,8 @@
+@@ -1924,7 +2111,8 @@
  // returns the comment on the line of the last property apart. It writes a
  // tag that customStringTag and groupedTag report after the anchor, as in
  // "? &x !<tag:x,2000:int> \"\"". It leaves out each other tag, because
@@ -382,7 +382,7 @@
  func (f *Formatter) formatAnchoredNullProps(n ast.Node) (string, string) {
  	var text, anchor, tag string
  	line := 0
-@@ -2179,6 +2367,13 @@
+@@ -1986,6 +2174,13 @@
  	return above, after
  }
  
@@ -396,7 +396,7 @@
  // isProperty reports whether n is a tag or an anchor.
  func isProperty(n ast.Node) bool {
  	switch n.(type) {
-@@ -2624,14 +2855,16 @@
+@@ -2279,14 +2474,16 @@
  	} else {
  		ret += f.formatCommentGroup(n.Comment)
  	}
@@ -414,7 +414,7 @@
  		}
  	}
  	if n.IsFlowStyle {
-@@ -2696,6 +2929,18 @@
+@@ -2351,6 +2548,18 @@
  	return func() { f.block = block }
  }
  
@@ -433,7 +433,7 @@
  // splitCommentGroup splits the comments of g at tk. It returns a group of
  // the comments that come before tk in the document, and a group of the
  // others. Each group is nil when it holds no comment.
-@@ -2851,6 +3096,22 @@
+@@ -2506,6 +2715,22 @@
  
  // formatTagBody writes n without the comment lines above it.
  func (f *Formatter) formatTagBody(n *ast.TagNode) string {
@@ -456,7 +456,7 @@
  	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
  		// An anchor alone after a tag other than a secondary scalar tag
  		// holds a null outside the tokens of the parse. The formatter
-@@ -2859,6 +3120,16 @@
+@@ -2514,6 +2739,16 @@
  		// "!t &x null" reads as the string "null". The formatter leaves
  		// out the tag, as formatTag does for a tag without content in a
  		// flow collection.
@@ -473,7 +473,7 @@
  		text := f.formatAnchor(anchor)
  		if anchor.Start.Position.Line == n.Start.Position.Line {
  			// niceyaml: the anchor takes the column of the tag, so the
-@@ -2890,7 +3161,13 @@
+@@ -2545,7 +2780,13 @@
  			tag := f.origin(n.Start)
  			lead := tag[:len(tag)-len(strings.TrimLeft(tag, " \t\r\n"))]
  			trimmed := strings.TrimRight(tag, " \t\r\n")
@@ -488,7 +488,7 @@
  		}
  	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n)) {
  		// The text of one entry of a flow collection needs the default
-@@ -2911,7 +3188,35 @@
+@@ -2566,7 +2807,35 @@
  		// key. The formatter leaves out the text of the null, as it
  		// does without comments. The line comment of the tag holds the
  		// line break after the tag.
@@ -525,7 +525,7 @@
  	}
  	if f.flow == 0 {
  		if tagAboveNode(n) {
-@@ -2921,7 +3226,7 @@
+@@ -2576,7 +2845,7 @@
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
  		// comment.
@@ -534,7 +534,7 @@
  	}
  	if f.implicitKey == 0 && tagAboveNode(n) {
  		// Go-yaml reads the node under the `?` of a flow key only on the
-@@ -2931,7 +3236,37 @@
+@@ -2586,7 +2855,37 @@
  	// Inside a flow collection, the line comment holds the line break after
  	// the tag too. Without the comment, the tag and its node run together
  	// on one line.
@@ -573,7 +573,7 @@
  }
  
  // joinTag joins tag, the text of a tag and of its line comment, to value,
-@@ -2958,16 +3293,16 @@
+@@ -2613,16 +2912,16 @@
  // reads a value with "[]" as an empty sequence, and it refuses a key with
  // "[]", as it refuses every sequence key. The "[]" goes before the blanks
  // and line breaks that end the text of the tag. The parser refuses a tab
@@ -594,7 +594,7 @@
  }
  
  // emptyTagComment writes the line comment of n, a tag without content
-@@ -3018,11 +3353,12 @@
+@@ -2673,11 +2972,12 @@
  // as in "? !t\n  a\n: b", also with an anchor that ends a line between
  // the two. Inside a flow collection, go-yaml refuses that layout or reads
  // another key from it. So the formatter writes the tag, and such an
@@ -609,7 +609,7 @@
  	tagComment := f.tagLineComment(n)
  	i := strings.LastIndex(tag, n.Start.Value)
  	if i < 0 {
-@@ -3040,12 +3376,21 @@
+@@ -2695,12 +2995,21 @@
  			return tag + tagComment + anchor + comment + f.formatNode(a.Value)
  		}
  		layout += cutProp(anchor, j, name) + comment
@@ -633,7 +633,7 @@
  }
  
  // anchorAboveNode reports whether the anchor n ends its line and its node
-@@ -3067,7 +3412,7 @@
+@@ -2722,7 +3031,7 @@
  // text, the default value of the tag that tagDefault returns, after the
  // tag. The comment of the value follows.
  func (f *Formatter) tagWithDefault(n *ast.TagNode, text string) string {
@@ -642,7 +642,7 @@
  	trimmed := strings.TrimRight(tag, " \t\r\n")
  	return trimmed + " " + text + tag[len(trimmed):] + f.formatCommentGroup(n.Value.GetComment())
  }
-@@ -3215,11 +3560,13 @@
+@@ -2870,11 +3179,13 @@
  		// add head comment.
  		ret += f.formatCommentGroup(headOnly(n))
  	}
@@ -657,7 +657,7 @@
  		}
  	}
  	if n.IsFlowStyle {
-@@ -3419,10 +3766,7 @@
+@@ -3062,10 +3373,7 @@
  		// "null" after the name and before its spaces and comment. The
  		// text keeps the "null" for an anchor alone at the end of a
  		// block collection too.
@@ -669,7 +669,7 @@
  	}
  	if text, ok := tagDefault(n.Value); ok {
  		// An anchor alone after a secondary scalar tag holds the default
-@@ -3456,7 +3800,7 @@
+@@ -3099,7 +3407,7 @@
  		// order. The text keeps the order of the document.
  		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
  		tagHead := f.headComment(tag.Comment, tag.Start)
@@ -678,7 +678,7 @@
  		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
  			// The "[]" after a "!!seq" or "!!omap" tag without content
  			// follows the tag, as formatTag writes it.
-@@ -3555,6 +3899,17 @@
+@@ -3198,6 +3506,17 @@
  	return liftedLines(anchor+comment+tagText+tagComment+lead) + props + " " + content
  }
  
@@ -696,7 +696,7 @@
  // liftedLines writes layout, the text from the "?" of an explicit key to
  // the node of the key without the properties that leave the line of the
  // "?". The line of the "?" keeps a space and its comment, and the lines
-@@ -3698,6 +4053,16 @@
+@@ -3341,6 +3660,16 @@
  				// alias writes `""` after the props of the anchor, as the
  				// key of the anchor writes it.
  				formatted = lead + text
@@ -713,7 +713,7 @@
  			} else if f.flow > 0 {
  				// The layout of the anchor can be one that a flow
  				// collection does not allow, such as a block mapping, so
-@@ -4081,6 +4446,13 @@
+@@ -3719,6 +4048,13 @@
  			// the tag !!null in place of the tag.
  			return nullTagName + " " + f.formatFlow(nn.Value)
  		}

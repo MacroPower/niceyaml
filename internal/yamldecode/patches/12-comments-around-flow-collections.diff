@@ -259,7 +259,7 @@
  func getFirstToken(n ast.Node) *token.Token {
  	if n == nil {
  		return nil
-@@ -432,10 +534,12 @@
+@@ -431,10 +533,12 @@
  		return defaultIndent
  	}
  
@@ -274,7 +274,7 @@
  
  	// key: value
  	//    ^
-@@ -446,7 +550,24 @@
+@@ -445,7 +549,24 @@
  		if prev.Prev == nil {
  			return defaultIndent
  		}
@@ -300,21 +300,8 @@
  	}
  
  	// - value
-@@ -471,9 +592,9 @@
- 	text := f.formatNode(n)
- 	if lit, column, ok := indicatorOf(n); ok {
- 		// The root of the text can be the node of an anchor that the
--		// decoder reads for an alias. The indent of such a node is the
--		// column of its header, and not the column of the collection that
--		// held the anchor.
-+		// decoder reads for an alias. The scanner counts the indicator
-+		// from the collection that held the anchor, and the alias can sit
-+		// in another collection.
- 		text = placeIndicator(text, lit, indent, column)
- 	}
- 	return f.trimSpacePrefix(
-@@ -751,6 +872,40 @@
- 	}
+@@ -567,6 +688,40 @@
+ 	return least, ok
  }
  
 +// beforeProps returns the token before the anchors and the tags right
@@ -354,7 +341,7 @@
  // getIndentNum returns the indent of the lines of n. The first token of a
  // block mapping starts its first key, so the column of that token gives
  // the indent, also when the key starts with an alias, an anchor, a tag, or
-@@ -969,8 +1124,13 @@
+@@ -791,8 +946,13 @@
  	return f.origin(n.Token) + f.formatCommentGroup(n.Comment)
  }
  
@@ -369,7 +356,7 @@
  }
  
  func (f *Formatter) formatMergeKey(n *ast.MergeKeyNode) string {
-@@ -1087,6 +1247,39 @@
+@@ -900,6 +1060,39 @@
  		}
  	}
  	keyComment := f.formatCommentGroup(n.Key.GetComment())
@@ -409,7 +396,7 @@
  	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow == 0 && hasColon(n) && keyComment != "" &&
  		explicit.Comment.Comments[0] != nil &&
  		explicit.Comment.Comments[0].Token.Position.Line == explicit.Start.Position.Line {
-@@ -2234,6 +2427,13 @@
+@@ -1898,6 +2091,13 @@
  // its line, where it falls outside the mapping that holds it. The text of
  // such a key holds the line comment of the tag, as in "!t # c\n : b", so
  // formatMappingValue leaves that comment out after the colon.
@@ -423,7 +410,7 @@
  func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
  	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
  		text := f.tokenToOriginMap[n.Start]
-@@ -2253,6 +2453,15 @@
+@@ -1917,6 +2117,15 @@
  	if f.tagKeyAboveColon(n) && endsLine(strings.TrimRight(text, " \t")) {
  		return strings.TrimRight(text, " \t") + strings.Repeat(" ", n.Start.Position.Column-1)
  	}
@@ -439,7 +426,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
  		return text
  	}
-@@ -2376,9 +2585,11 @@
+@@ -2040,9 +2249,11 @@
  // no indent of its own, so the key starts a line at column 0. A flow
  // mapping under a block node then fails to parse. The formatter writes
  // the lines that come before the "{" in the document ahead of it, and it
@@ -452,7 +439,7 @@
  	values := n.Values
  	if !n.IsFlowStyle {
  		defer f.enterBlock(n)()
-@@ -2386,10 +2597,13 @@
+@@ -2050,10 +2261,13 @@
  	if n.IsFlowStyle {
  		f.flow++
  		defer func() { f.flow-- }()
@@ -467,7 +454,7 @@
  				first := *values[0]
  				base := *first.BaseNode
  				first.BaseNode = &base
-@@ -2397,7 +2611,7 @@
+@@ -2061,7 +2275,7 @@
  				values = append([]*ast.MappingValueNode{&first}, values[1:]...)
  			}
  		}
@@ -476,7 +463,7 @@
  	} else {
  		ret += f.formatCommentGroup(n.Comment)
  	}
-@@ -2412,12 +2626,57 @@
+@@ -2076,12 +2290,57 @@
  		}
  	}
  	if n.IsFlowStyle {
@@ -535,7 +522,7 @@
  // enterBlock sets the block column of the formatter to the column of n, a
  // block collection, and returns a function that sets the column back.
  func (f *Formatter) enterBlock(n ast.Node) func() {
-@@ -2575,7 +2834,14 @@
+@@ -2239,7 +2498,14 @@
  	return &ast.CommentGroupNode{BaseNode: &ast.BaseNode{}, Comments: cms}
  }
  
@@ -550,7 +537,7 @@
  	if anchor, ok := n.Value.(*ast.AnchorNode); ok && emptyAnchor(anchor) {
  		// An anchor alone after a tag other than a secondary scalar tag
  		// holds a null outside the tokens of the parse. The formatter
-@@ -2620,14 +2886,15 @@
+@@ -2292,14 +2558,15 @@
  		// "!!str \"\"\n# c\n: 2", where a comment line stands between a
  		// quoted key and its colon. After a `?`, the text
  		// "? !!str \"\"\n# c\n: 2" reads.
@@ -569,7 +556,7 @@
  	}
  	if f.flow == 0 {
  		if tagAboveNode(n) {
-@@ -2637,7 +2904,7 @@
+@@ -2309,7 +2576,7 @@
  		// Go-yaml leaves the comment out, and with it the line break
  		// before a block collection under the tag, when the node holds a
  		// comment.
@@ -578,7 +565,7 @@
  	}
  	if f.implicitKey == 0 && tagAboveNode(n) {
  		// Go-yaml reads the node under the `?` of a flow key only on the
-@@ -2707,7 +2974,7 @@
+@@ -2379,7 +2646,7 @@
  	if f.implicitKey > 0 {
  		return ""
  	}
@@ -587,7 +574,7 @@
  }
  
  // tagAboveNode reports whether the tag n ends the line of the "?" of an
-@@ -2739,7 +3006,7 @@
+@@ -2411,7 +2678,7 @@
  // its line count, as formatAnchor does for an anchor before the tag.
  func (f *Formatter) formatTagAboveNode(n *ast.TagNode) string {
  	tag := f.origin(n.Start)
@@ -596,7 +583,7 @@
  	i := strings.LastIndex(tag, n.Start.Value)
  	if i < 0 {
  		return tag + tagComment + f.formatNode(n.Value)
-@@ -2907,15 +3174,23 @@
+@@ -2579,15 +2846,23 @@
  // "," right before the "]". Comment lines can come before such a ",", or
  // a line comment can end the line before it. The formatter then writes
  // the blanks before the ",", so the "]" keeps its column.
@@ -621,7 +608,7 @@
  		if n.Start != nil && n.Start.Type == token.SequenceStartType {
  			defer f.markUnread(n)()
  		}
-@@ -2937,9 +3212,23 @@
+@@ -2609,9 +2884,23 @@
  				ret += strings.TrimSuffix(f.origin(comma), ",")
  			}
  		}
@@ -646,7 +633,7 @@
  	}
  	ret += f.formatCommentGroup(n.FootComment)
  	return ret
-@@ -3091,7 +3380,14 @@
+@@ -2758,7 +3047,14 @@
  	return lastValueToken(pair.Key)
  }
  
@@ -661,7 +648,7 @@
  	if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
  		// The parser gives the null of an anchor alone the text " null".
  		// That text follows the comment of the anchor, so it starts the
-@@ -3135,6 +3431,7 @@
+@@ -2802,6 +3098,7 @@
  		// of a collection tag, so the anchor holds the tag in either
  		// order. The text keeps the order of the document.
  		tagFirst = tag.Start.Position.Offset < n.Start.Position.Offset
@@ -669,7 +656,7 @@
  		tagText = f.origin(tag.Start)
  		if text, ok := f.emptySequenceTag(tag); ok && !tagFirst {
  			// The "[]" after a "!!seq" or "!!omap" tag without content
-@@ -3144,7 +3441,7 @@
+@@ -2811,7 +3108,7 @@
  		if f.implicitKey == 0 {
  			// The line comment of the tag ends the line of the tag, as
  			// formatTag writes it.
@@ -678,7 +665,7 @@
  		}
  		tagLine = tag.Start.Position.Line
  		tagName = tag.Start.Value
-@@ -3156,6 +3453,9 @@
+@@ -2823,6 +3120,9 @@
  			// !!null in its place, which keeps the "null" a null.
  			tagText, tagName = nullTag(tagText), nullTagName
  		}
@@ -688,7 +675,7 @@
  		value = tag.Value
  	}
  	var between string
-@@ -3184,7 +3484,7 @@
+@@ -2851,7 +3151,7 @@
  			// formatter writes the default value of the tag after the
  			// tag, as it does in a flow collection. The line comment of
  			// the tag follows, as formatTag writes it.
@@ -697,7 +684,7 @@
  		}
  	}
  	if text == "" {
-@@ -3346,6 +3646,17 @@
+@@ -3013,6 +3313,17 @@
  			// document that a resolver from ResolveAlias reads.
  			readParse(f.tokenToOriginMap, f.leads, getFirstToken(node))
  			f.hold(node)
@@ -715,7 +702,7 @@
  			// The blanks and the line breaks before the alias place the
  			// text of the anchor, such as on the line after a dash with a
  			// line comment. The alias reads them before it writes the
-@@ -3388,7 +3699,7 @@
+@@ -3053,7 +3364,7 @@
  				// name. The alias writes them before the anchor.
  				lead := anchorLead(node)
  				exists := f.existsComment
@@ -724,7 +711,7 @@
  				for _, cm := range lead {
  					formatted += f.formatComment(cm)
  				}
-@@ -3514,6 +3825,46 @@
+@@ -3174,6 +3485,46 @@
  	return commentGroup(cms)
  }
  

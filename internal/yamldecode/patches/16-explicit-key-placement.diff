@@ -1,8 +1,8 @@
 --- a/format/format.go
 +++ b/format/format.go
 @@ -412,6 +412,17 @@
- 	// that holds the node, in the document of the node. At the root of the
- 	// text, it is the indent that the formatter takes off each line.
+ 	// node. At the root of the text, it is the indent that the formatter
+ 	// takes off each line.
  	block int
 +	// entryText is the text that the formatter wrote for the entries of
 +	// a block mapping before the entry that it writes next, as
@@ -18,7 +18,7 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1236,8 +1247,11 @@
+@@ -1059,8 +1070,11 @@
  // parser drops that line comment, and the line break in its text. The
  // formatter writes it after the value, as droppedLineComment finds it.
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
@@ -30,7 +30,7 @@
  		key, value := f.formatKeyWithoutColon(n, explicit)
  		return head + f.pairText(n, key, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
-@@ -1257,6 +1271,8 @@
+@@ -1080,6 +1094,8 @@
  		}
  	}
  	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && nullKey(explicit) {
@@ -39,7 +39,7 @@
  		key, after := f.formatNullKeyWithColon(n, explicit, above)
  		value := f.formatAfterColon(after, n.Value)
  		if null, ok := n.Value.(*ast.NullNode); ok && !hasColon(n) && isImplicitNull(null) {
-@@ -1277,10 +1293,12 @@
+@@ -1091,10 +1107,12 @@
  		} else {
  			value = f.colonTail(n) + value
  		}
@@ -54,7 +54,7 @@
  	key := f.formatKey(n, above)
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := keyComment(n.Key)
-@@ -3028,7 +3046,7 @@
+@@ -2656,7 +2674,7 @@
  		}
  		ret += f.origin(n.Start) + f.formatCommentGroup(inside)
  	} else {
@@ -63,7 +63,7 @@
  	}
  	for i, value := range values {
  		if value.CollectEntry != nil {
-@@ -3037,6 +3055,7 @@
+@@ -2665,6 +2683,7 @@
  		if n.IsFlowStyle {
  			ret += f.formatCommentsFirst(value, startToken(value.Key))
  		} else {
@@ -71,7 +71,7 @@
  			leave := f.enterEntry(i < len(values)-1)
  			ret += f.formatMappingValue(value)
  			leave()
-@@ -3034,6 +3053,76 @@
+@@ -2691,6 +2710,76 @@
  	return ret
  }
  
@@ -148,7 +148,7 @@
  // splitFlowComment splits g, the comment group of n, a flow collection,
  // by the place of each comment in the document. It returns three groups.
  // The first holds the comments before the opening bracket of n. The second
-@@ -3640,8 +3729,21 @@
+@@ -3324,8 +3413,21 @@
  // the `?` for each column between the two tokens, when the text of the
  // `?` does not start with blanks. The colon of the key then keeps its
  // column relative to the `?`.
@@ -170,7 +170,7 @@
  	prev := tk.Prev
  	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||
  		(prev.Type != token.SequenceEntryType && prev.Type != token.MappingKeyType) || leadingBlanks(text) != "" {
-@@ -3651,6 +3753,56 @@
+@@ -3335,6 +3437,56 @@
  	return strings.Repeat(" ", max(gap, 1)) + text
  }
  

@@ -93,10 +93,13 @@
 // scalar with strip chomping. It also drops the spaces and tabs at the end of a
 // block scalar that ends the input without a line break. It misreads or refuses
 // many block scalars without an indentation indicator whose first content line
-// starts with a tab. So the text writes a block scalar in double quotes when
-// the scalar does not hold text, when its value ends in a space or a tab, or
-// when it starts with such a tab. The text is "k: \"\"" for "k: |+",
-// "k: \"t \"" for "k: |-\n  t \n", and "k: \"\\tt\"" for "k: |-\n  \tt".
+// starts with a tab. It counts an indentation indicator from the wrong column in
+// many places, such as after a tag at the root of the text. So the text writes a
+// block scalar in double quotes when its header has an indentation indicator or
+// when its first content line starts with a tab. It does the same when the scalar
+// does not hold text and when its value ends in a space or a tab. The text is
+// "k: \"\"" for "k: |+", "k: \" x\"" for "k: |2-\n   x", "k: \"t \"" for
+// "k: |-\n  t \n", and "k: \"\\tt\"" for "k: |-\n  \tt".
 // Go-yaml stops at the first space or tab in base64 text and drops the rest
 // without an error. So the text writes a "!!binary" scalar whose value holds a
 // space or a tab in double quotes and without its white space, as in

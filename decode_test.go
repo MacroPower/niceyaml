@@ -47832,86 +47832,85 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 	t.Parallel()
 
 	// A type that reads text gets an alias to a block scalar with an
-	// indentation indicator in a block collection. The content of the
-	// scalar starts at the indicator past the column of that collection.
-	// The spaces that start the lines of the value follow. A header on a
-	// line of its own starts past that column. Niceyaml reads the text as
-	// the document reads the entry.
+	// indentation indicator in a block collection. The text holds the value
+	// in double quotes. A scalar on a line of its own starts past the column
+	// of that collection. Go-yaml and niceyaml read the text as the document
+	// reads the entry.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"key in an entry at the column of the sequence": {
 			input: "a: &a |1\n  x\nm:\n- k: *a\n",
-			want:  "k: |1\n  x\n",
+			want:  "k: \" x\\n\"\n",
 		},
 		"key in an indented entry": {
 			input: "a: &a |1\n  x\nm:\n  - k: *a\n",
-			want:  "k: |1\n  x\n",
+			want:  "k: \" x\\n\"\n",
 		},
 		"entry of a nested anchor": {
 			input: "a:\n  b: &a |1\n    x\nm:\n- *a\n",
-			want:  "|1\n  x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"entry of an anchor at the root mapping": {
 			input: "a: &a |2\n   x\n  y\nm:\n  - *a\n",
-			want:  "|2\n   x\n  y\n",
+			want:  "\" x\\ny\\n\"\n",
 		},
 		"entry of a nested sequence": {
 			input: "a: &a |1\n  x\nm:\n  - - *a\n",
-			want:  "- |1\n  x\n",
+			want:  "- \" x\\n\"\n",
 		},
 		"value below its key": {
 			input: "a: &a |1\n  x\nm:\n  - k:\n      *a\n",
-			want:  "k:\n  |1\n  x\n",
+			want:  "k:\n  \" x\\n\"\n",
 		},
 		"keep chomping before the next key": {
 			input: "a: &a |1+\n  x\n\nm:\n  - k: *a\n    l: 2\n",
-			want:  "k: |1+\n  x\n\nl: 2\n",
+			want:  "k: \" x\\n\\n\"\nl: 2\n",
 		},
 		"strip chomping before the next key": {
 			input: "a: &a |1-\n  x\nm:\n  - k: *a\n    l: 1\n",
-			want:  "k: |1-\n  x\nl: 1\n",
+			want:  "k: \" x\"\nl: 1\n",
 		},
 		"folded scalar": {
 			input: "a: &a >1\n  x\n  y\n\n   z\nm:\n  - k: *a\n",
-			want:  "k: >1\n  x\n  y\n\n   z\n",
+			want:  "k: \" x\\n y\\n\\n  z\\n\"\n",
 		},
 		"tagged scalar": {
 			input: "a: &a !!str |1\n  x\nm:\n- k: *a\n",
-			want:  "k: !!str |1\n  x\n",
+			want:  "k: !!str \" x\\n\"\n",
 		},
 		"anchor deeper than the alias": {
 			input: "x:\n  y:\n    a: &a |3\n       x\nm:\n      - k: *a\n",
-			want:  "k: |3\n   x\n",
+			want:  "k: \"x\\n\"\n",
 		},
 		"line of spaces that ends the content of an anchor left of the alias": {
 			input: "a: &a |1\n  x\n     \nm:\n    - k: *a\n",
-			want:  "k: |1\n  x\n     \n",
+			want:  "k: \" x\\n    \\n\"\n",
 		},
 		"line of spaces that ends the content of an anchor deeper than the alias": {
 			input: "x:\n  y:\n    a: &a |1\n       x\n        \nm:\n- k: *a\n",
-			want:  "k: |1\n   x\n    \n",
+			want:  "k: \"  x\\n   \\n\"\n",
 		},
 		"comment line after the alias": {
 			input: "a: &a |1\n  x\nm:\n  - k: *a\n    # c\n",
-			want:  "k: |1\n  x\n# c\n",
+			want:  "k: \" x\\n\"\n# c\n",
 		},
 		"header on a line of its own": {
 			input: "a: &a\n  |1\n   x\nm:\n- k: *a\n",
-			want:  "k:\n |1\n   x\n",
+			want:  "k:\n \"  x\\n\"\n",
 		},
 		"header on a line of its own below a tag": {
 			input: "a: &a\n  !!str\n  |1\n   x\nm:\n- k: *a\n",
-			want:  "k:\n \n !!str |1\n   x\n",
+			want:  "k:\n \n !!str \"  x\\n\"\n",
 		},
 		"header on a line of its own in an entry": {
 			input: "a: &a\n  |1\n   x\nm:\n- *a\n",
-			want:  "|1\n   x\n",
+			want:  "\"  x\\n\"\n",
 		},
 		"comment that ends with the header above a header on a line of its own": {
 			input: "m:\n  - !t # |1\n    |1\n      x\n     y\n",
-			want:  "!t # |1\n|1\n    x\n   y\n",
+			want:  "!t # |1\n  \"   x\\n  y\\n\"\n",
 		},
 	}
 
@@ -47943,6 +47942,11 @@ func TestDocument_Decode_TextOfIndicatorAlias(t *testing.T) {
 
 			require.NoError(t, niceyaml.NewSourceFromString(got).DecodeInto(t.Context(), &reread))
 			assert.Equal(t, fmt.Sprintf("%#v", entries[len(entries)-1]), fmt.Sprintf("%#v", reread))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", entries[len(entries)-1]), fmt.Sprintf("%#v", goyaml))
 		})
 	}
 }
@@ -47956,101 +47960,101 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 
 	// Go-yaml counts the indentation indicator of a block scalar at the
 	// root one column too far to the left when a tag stands before the
-	// header on its line. A type that reads text gets the header on a line
-	// of its own. Under a tag such as "!!int", it gets the header without the
-	// indicator, above content lines that start at the same column.
-	// Go-yaml reads the text as the document reads it.
+	// header on its line. It counts the indicator from the wrong column after
+	// a key that holds only a core scalar tag too. A type that reads text gets
+	// the value in double quotes. Go-yaml and niceyaml read the text as the
+	// document reads the value.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"str tag": {
 			input: "v: !!str |2\n   x\n",
-			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "!!str \" x\\n\"\n",
 		},
 		"local tag": {
 			input: "v: !t |2\n   x\n",
-			want:  "!t\n|2\n   x\n",
+			want:  "!t \" x\\n\"\n",
 		},
 		"non-specific tag": {
 			input: "v: ! |2\n   x\n",
-			want:  "!\n|2\n   x\n",
+			want:  "! \" x\\n\"\n",
 		},
 		"folded scalar under a secondary tag outside the core schema": {
 			input: "v: !!foo >-2\n     x\n  b: 2\n",
-			want:  "!!foo\n>-2\n     x\n  b: 2\n",
+			want:  "!!foo \"   x\\nb: 2\"\n",
 		},
 		"empty line in the content": {
 			input: "v: !t |2\n\n   x\n  y\n",
-			want:  "!t\n|2\n\n   x\n  y\n",
+			want:  "!t \"\\n x\\ny\\n\"\n",
 		},
 		"content that holds the header": {
 			input: "v: !t |2\n   |2\n",
-			want:  "!t\n|2\n   |2\n",
+			want:  "!t \" |2\\n\"\n",
 		},
 		"line comment": {
 			input: "v: !!str |2 # c\n   x\n",
-			want:  "!<tag:yaml.org,2002:str>\n|2 # c\n   x\n",
+			want:  "!!str \" x\\n\" # c\n",
 		},
 		"header below the tag": {
 			input: "v: !!str # |2\n  # c\n  |2\n   x\n",
-			want:  "# |2\n  # c\n  !<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "# |2\n  # c\n  !!str \" x\\n\"\n",
 		},
 		"anchor before the tag": {
 			input: "v: &a !!str |2\n   x\n",
-			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "!!str \" x\\n\"\n",
 		},
 		"anchor after the tag": {
 			input: "v: !!str &a|2 |2\n   x\n",
-			want:  "&a|2 !<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "&a|2 !!str \" x\\n\"\n",
 		},
 		"anchor that holds the tag": {
 			input: "v: !!str &a!!str |2\n   x\n",
-			want:  "&a!!str !<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "&a!!str !!str \" x\\n\"\n",
 		},
 		"anchor that holds the header after a no-break space": {
 			input: "v: !t &a\u00a0|2 |2\n   x\n",
-			want:  "&a\u00a0|2 !t\n|2\n   x\n",
+			want:  "&a\u00a0|2 !t \" x\\n\"\n",
 		},
 		"anchor that holds a core tag after a no-break space": {
 			input: "v: !t &a\u00a0!!int |2\n   x\n",
-			want:  "&a\u00a0!!int !t\n|2\n   x\n",
+			want:  "&a\u00a0!!int !t \" x\\n\"\n",
 		},
 		"tag of a named handle": {
 			input: "%TAG !e! tag:example.com,2000:\n---\nv: !e!t |2\n   x\n",
-			want:  "!<tag:example.com,2000:t>\n|2\n   x\n",
+			want:  "!<tag:example.com,2000:t> \" x\\n\"\n",
 		},
 		"comment of a tag of a custom secondary handle": {
 			input: "%TAG !! tag:example.com,2000:\n---\nv: !!t # c\n  |2\n   x\n",
-			want:  "!<tag:example.com,2000:t> # c\n|2\n   x\n",
+			want:  "!<tag:example.com,2000:t> # c\n  \" x\\n\"\n",
 		},
 		"alias of a tagged scalar": {
 			input: "a: &x !t |2\n   x\nv: *x\n",
-			want:  "!t\n|2\n   x\n",
+			want:  "!t \" x\\n\"\n",
 		},
 		"tag on an alias": {
 			input: "a: &x |2\n   x\nv: !!str *x\n",
-			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "!!str  \" x\\n\"\n",
 		},
 		"tag on an alias of a tagged alias": {
 			input: "a: &x !t |2\n   x\nb: &y !t *x\nv: !!str *y\n",
-			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "!!str \" x\\n\"\n",
 		},
 		"no tag": {
 			input: "v: |2\n   x\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"merge tag": {
 			input: "v: !!merge\n  |2\n   x\n",
-			want:  "!!merge\n|2\n   x\n",
+			want:  "!!merge\n  \" x\\n\"\n",
 		},
 		"merge tag with a comment": {
 			input: "v: !!merge # c\n  >2-\n   x\n",
-			want:  "!!merge # c\n>2-\n   x\n",
+			want:  "!!merge # c\n  \" x\"\n",
 		},
 		"tag in a sequence entry": {
 			input: "v:\n  - !t |2\n     x\n",
-			want:  "- !t |2\n   x\n",
+			want:  "- !t \" x\\n\"\n",
 		},
 		"tag without an indicator": {
 			input: "v: !t |\n  x\n",
@@ -48058,15 +48062,15 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"int tag": {
 			input: "v: !!int |2-\n  12\n",
-			want:  "!!int |-\n  12\n",
+			want:  "!!int \"12\"\n",
 		},
 		"int tag with the indicator last": {
 			input: "v: !!int |-2\n  12\n",
-			want:  "!!int |-\n  12\n",
+			want:  "!!int \"12\"\n",
 		},
 		"bool tag": {
 			input: "v: !!bool >2- # c\n  true\n",
-			want:  "!!bool >- # c\n  true\n",
+			want:  "!!bool \"true\" # c\n",
 		},
 		"binary tag": {
 			input: "v: !!binary |2\n   aGk=\n",
@@ -48074,7 +48078,7 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"int tag on an alias": {
 			input: "a: &x |2-\n  12\nv: !!int *x\n",
-			want:  "!!int  |-\n  12\n",
+			want:  "!!int  \"12\"\n",
 		},
 		"binary tag over a first line right of the content": {
 			input: "v: !!binary |2\n    aGVs\n  bG8=\n",
@@ -48092,17 +48096,41 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 			input: "a: &x |2\n    aGVs\n  bG8=\nv: !!binary *x\n",
 			want:  "!!binary \"aGVsbG8=\"",
 		},
+		"binary tag over spaces at the end of a line": {
+			input: "v: !!binary |2-\n   aGk=  \n",
+			want:  "!!binary \"aGk=\"\n",
+		},
+		"binary tag on an alias over a first line that starts with a space": {
+			input: "a: &x |2-\n   aGk=\nv: !!binary *x\n",
+			want:  "!!binary \"aGk=\"",
+		},
+		"key that holds only a str tag": {
+			input: "v:\n  !!str : |2\n      x\n",
+			want:  "!!str : \"  x\\n\"\n",
+		},
+		"str tag below a key that holds only a str tag": {
+			input: "v:\n  !!str : !!str\n    |2\n      x\n",
+			want:  "!!str :\n  !!str \"  x\\n\"\n",
+		},
+		"str tag after a key that holds only a null tag": {
+			input: "v:\n  !!null : !!str |2\n      x\n",
+			want:  "!!null : !!str \"  x\\n\"\n",
+		},
+		"alias after a key that holds only a str tag": {
+			input: "a: &x |2\n    x\nv:\n  !!str : *x\n  k: 1\n",
+			want:  "!!str \"\" : \"  x\\n\"\nk: 1\n",
+		},
 		"null tag over a first line right of the content": {
 			input: "v: !!null |2\n    x\n  y\n",
-			want:  "!!null |\n  x\n  y\n",
+			want:  "!!null \"  x\\ny\\n\"\n",
 		},
 		"null tag over a first line that starts with a tab": {
 			input: "v: !!null |2\n    \tx\n  y\n",
-			want:  "!!null |\n  x\n  y\n",
+			want:  "!!null \"  \\tx\\ny\\n\"\n",
 		},
 		"null tag over a long empty line": {
 			input: "v: !!null |2\n    \n  y\n",
-			want:  "!!null |\n  \n  y\n",
+			want:  "!!null \"  \\ny\\n\"\n",
 		},
 		"null tag without content": {
 			input: "v: !!null |2\n",
@@ -48316,11 +48344,11 @@ func TestDocument_Decode_TextOfBlockScalarBelowCoreTag(t *testing.T) {
 		},
 		"int tag above an indentation indicator": {
 			input: "v: !!int # c\n  |2-\n  12\n",
-			want:  "# c\n  !!int |-\n  12\n",
+			want:  "# c\n  !!int \"12\"\n",
 		},
 		"mapping entry with an indentation indicator": {
 			input: "v:\n  a: !!str\n    |2\n     x\n  b: 1\n",
-			want:  "a:\n  !!str |2\n   x\nb: 1\n",
+			want:  "a:\n  !!str \" x\\n\"\nb: 1\n",
 		},
 		"verbatim str tag": {
 			input: "v: !<tag:yaml.org,2002:str>\n  |\n  x\n",
@@ -48390,57 +48418,56 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 	}
 
 	// Go-yaml refuses a block scalar with an indentation indicator when the
-	// input ends with an empty line of the scalar. So the text of such a
-	// scalar leaves out the empty lines at its end, or it indents the last
-	// of them under the keep indicator "+". A scalar without text takes
-	// double quotes. Go-yaml reads the text as the document reads it.
+	// input ends with an empty line of the scalar. A type that reads text gets
+	// the value of such a scalar in double quotes. Go-yaml and niceyaml read
+	// the text as the document reads the value.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"literal before another entry": {
 			input: "v: |2\n   x\n\nw: 1\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"literal at the end of the document": {
 			input: "v: |2\n   x\n\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"comment after the empty line": {
 			input: "v: |2\n   x\n\n# d\nw: 1\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"folded scalar before two empty lines": {
 			input: "v: >2\n   x\n\n\nw: 1\n",
-			want:  ">2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"strip indicator": {
 			input: "v: |2-\n   x\n\nw: 1\n",
-			want:  "|2-\n   x\n",
+			want:  "\" x\"\n",
 		},
 		"empty line that holds a space": {
 			input: "v: |2\n   x\n \nw: 1\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"empty line after a content line of spaces": {
 			input: "v: |2\n   x\n    \n\nw: 1\n",
-			want:  "|2\n   x\n    \n",
+			want:  "\" x\\n  \\n\"\n",
 		},
 		"spaces without a line break at the end": {
 			input: "v: |2\n   x\n\n ",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n ",
 		},
 		"indentation without a line break at the end": {
 			input: "v: |2\n   x\n  ",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n  ",
 		},
 		"strip indicator with indentation without a line break at the end": {
 			input: "v: |2-\n   x\n  ",
-			want:  "|2-\n   x\n",
+			want:  "\" x\"\n",
 		},
 		"carriage returns": {
 			input: "v: |2\r\n   x\r\n\r\nw: 1\r\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\r\n",
 		},
 		"empty lines without content": {
 			input: "v: |2\n\n\n",
@@ -48448,23 +48475,23 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"indented empty line at the end": {
 			input: "v: |2\n   x\n\n  \nw: 1\n",
-			want:  "|2\n   x\n\n  \n",
+			want:  "\" x\\n\"\n",
 		},
 		"keep indicator": {
 			input: "v: |2+\n   x\n\n",
-			want:  "|2+\n   x\n  \n",
+			want:  "\" x\\n\\n\"\n",
 		},
 		"keep indicator before the indentation indicator": {
 			input: "v: |+2\n   x\n\nw: 1\n",
-			want:  "|+2\n   x\n  \n",
+			want:  "\" x\\n\\n\"\n",
 		},
 		"keep indicator before two empty lines": {
 			input: "v: >1+ # c\n  x\n\n\nw: 1\n",
-			want:  ">1+ # c\n  x\n\n \n",
+			want:  "\" x\\n\\n\\n\" # c\n",
 		},
 		"keep indicator with content that holds the header": {
 			input: "v: |2+\n   |2+\n\nw: 1\n",
-			want:  "|2+\n   |2+\n  \n",
+			want:  "\" |2+\\n\\n\"\n",
 		},
 		"keep indicator with content of spaces": {
 			input: "v: |2+\n    \n\nw: 1\n",
@@ -48472,11 +48499,11 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"keep indicator with spaces without a line break at the end": {
 			input: "v: |2+\n   x\n\n ",
-			want:  "|2+\n   x\n  \n",
+			want:  "\" x\\n\\n\"\n ",
 		},
 		"keep indicator with indentation without a line break at the end": {
 			input: "v: |2+\n   x\n\n  ",
-			want:  "|2+\n   x\n  \n",
+			want:  "\" x\\n\\n\"\n  ",
 		},
 		"keep indicator without content": {
 			input: "v: |2+\n\nw: 1\n",
@@ -48484,31 +48511,35 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"str tag": {
 			input: "v: !!str |2\n   x\n\nw: 1\n",
-			want:  "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want:  "!!str \" x\\n\"\n",
 		},
 		"local tag with a keep indicator": {
 			input: "v: !t |2+\n   x\n\nw: 1\n",
-			want:  "!t\n|2+\n   x\n  \n",
+			want:  "!t \" x\\n\\n\"\n",
 		},
 		"alias": {
 			input: "a: &x |2\n   x\n\nv: *x\n",
-			want:  "|2\n   x\n",
+			want:  "\" x\\n\"\n",
 		},
 		"last entry of a sequence": {
 			input: "v:\n  - |2+\n     x\n\n  - |2+\n     x\n\nw: 1\n",
-			want:  "- |2+\n   x\n\n- |2+\n   x\n  \n",
+			want:  "- \" x\\n\\n\"\n- \" x\\n\\n\"\n",
 		},
 		"last entry of a mapping in a sequence": {
 			input: "v:\n  - k: |2+\n       x\n\nw: 1\n",
-			want:  "- k: |2+\n     x\n    \n",
+			want:  "- k: \" x\\n\\n\"\n",
 		},
 		"last entry of a mapping": {
 			input: "v:\n  k: |2\n     x\n\nw: 1\n",
-			want:  "k: |2\n   x\n",
+			want:  "k: \" x\\n\"\n",
+		},
+		"last entry of a mapping after a quoted key with a hash": {
+			input: "v:\n  \"a # b\": |2\n     x\n\nw: 1\n",
+			want:  "\"a # b\": \" x\\n\"\n",
 		},
 		"last entry of a mapping with indentation without a line break at the end": {
 			input: "v:\n  k: |2\n     x\n    ",
-			want:  "k: |2\n   x\n",
+			want:  "k: \" x\\n\"\n  ",
 		},
 		"last entry of a mapping without content": {
 			input: "v:\n  k: |2+\n\nw: 1\n",
@@ -48524,11 +48555,11 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"alias in the last entry of a mapping": {
 			input: "a: &x |2+\n   x\n\nv:\n  k: *x\n",
-			want:  "k: |2+\n   x\n  \n",
+			want:  "k: \" x\\n\\n\"\n",
 		},
 		"entry after the scalar": {
 			input: "v:\n  k: |2\n     x\n\n  l: |\n    y\n\nw: 1\n",
-			want:  "k: |2\n   x\n\nl: |\n  y\n\n",
+			want:  "k: \" x\\n\"\nl: |\n  y\n\n",
 		},
 		"plain scalar that holds the header of the scalar before it": {
 			input: "v:\n  a: |2-\n\n  b: run |2-\n\nw: 1\n",
@@ -48540,7 +48571,7 @@ func TestDocument_Decode_TextOfBlockScalarWithIndicatorBeforeEmptyLine(t *testin
 		},
 		"plain scalar that holds the header of the kept scalar before it": {
 			input: "v:\n  a: |2+\n     x\n\n  b: a |2+\n    c\n\nw: 1\n",
-			want:  "a: |2+\n   x\n\nb: a |2+\n  c\n\n",
+			want:  "a: \" x\\n\\n\"\nb: a |2+\n  c\n\n",
 		},
 		"alias of a plain scalar that holds the header of the scalar before it": {
 			input: "a: &x run |2-\n\nv:\n  - |2-\n  - *x\n\nw: 1\n",
@@ -48979,11 +49010,11 @@ func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
 	}{
 		"indicator in the key and the value": {
 			input: "v:\n  ? |2\n     x\n  : |2\n     x\nw: 1\n",
-			want:  "? \" x\\n\" #\n: |2\n   x\n",
+			want:  "? \" x\\n\"\n: \" x\\n\"\n",
 		},
 		"indicator and an empty line kept in the key and the value": {
 			input: "v:\n  ? |2+\n     x\n\n  : |2+\n     x\n\nw: 1\n",
-			want:  "? \" x\\n\\n\" #\n: |2+\n   x\n  \n",
+			want:  "? \" x\\n\\n\"\n: \" x\\n\\n\"\n",
 		},
 		"value left of the content of the key": {
 			input: "v:\n  ? |\n      x\n  : |\n    y\nw: 1\n",
@@ -48995,7 +49026,7 @@ func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
 		},
 		"value with a later line left of the content of the key": {
 			input: "v:\n  ? |-\n    a\n    b\n  : |2\n     x\n    y\n",
-			want:  "? \"a\\nb\" #\n: |2\n   x\n  y\n",
+			want:  "? \"a\\nb\"\n: \" x\\ny\\n\"\n",
 		},
 		"two keys with the same header": {
 			input: "v:\n  ? |-\n    a\n    b\n  : 1\n  ? |-\n    c\n    d\n  : 2\n",
@@ -49011,19 +49042,19 @@ func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
 		},
 		"comments after the headers": {
 			input: "v:\n  ? |2 # c\n     x\n  : |2 # d\n     x\nw: 1\n",
-			want:  "? \" x\\n\" # c\n: |2 # d\n   x\n",
+			want:  "? \" x\\n\" # c\n: \" x\\n\" # d\n",
 		},
 		"comment line above the colon": {
 			input: "v:\n  ? |2\n     x\n  # f\n  : |2\n     x\nw: 1\n",
-			want:  "? \" x\\n\"\n# f\n: |2\n   x\n",
+			want:  "? \" x\\n\"\n# f\n: \" x\\n\"\n",
 		},
 		"local tag": {
 			input: "v:\n  ? !t |2\n     x\n  : |2\n     x\nw: 1\n",
-			want:  "? !t \" x\\n\" #\n: |2\n   x\n",
+			want:  "? !t \" x\\n\"\n: \" x\\n\"\n",
 		},
 		"value as an alias of the key": {
 			input: "v:\n  ? &k |2\n     x\n  : *k\nw: 1\n",
-			want:  "? &k \" x\\n\" #\n: |2\n   x\n",
+			want:  "? &k \" x\\n\"\n: \" x\\n\"\n",
 		},
 		"keys without a colon in a sequence": {
 			input: "v:\n  - ? |\n      a\n    ? |\n      b\n    k: 1\n  - 3\n",
@@ -49031,15 +49062,15 @@ func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
 		},
 		"sequence as the value": {
 			input: "v:\n  ? |\n    x\n  : - |2\n       x\nw: 1\n",
-			want:  "? \"x\\n\"\n: - |2\n     x\n",
+			want:  "? \"x\\n\"\n: - \" x\\n\"\n",
 		},
 		"alias of a mapping with the key": {
 			input: "a: &x\n  ? |2\n     x\n  : |2\n     y\nv:\n  k: *x\n",
-			want:  "k:\n  ? \" x\\n\" #\n  : |2\n     y\n",
+			want:  "k:\n  ? \" x\\n\"\n  : \" y\\n\"\n",
 		},
 		"line breaks of carriage returns and line feeds": {
 			input: "v:\r\n  ? |2\r\n     x\r\n  : |2\r\n     x\r\nw: 1\r\n",
-			want:  "? \" x\\n\" #\n: |2\n   x\n",
+			want:  "? \" x\\n\"\n: \" x\\n\"\n",
 		},
 	}
 
@@ -49078,8 +49109,9 @@ func TestDocument_Decode_TextOfBlockScalarOpeningWithTab(t *testing.T) {
 
 	// Go-yaml misreads or refuses a block scalar without an indentation
 	// indicator whose first content line starts with a tab. A type that reads
-	// text gets the value of such a scalar in double quotes. Go-yaml and
-	// niceyaml read the text as the document reads the value.
+	// text gets the value of each block scalar that starts with a tab in
+	// double quotes. Go-yaml and niceyaml read the text as the document reads
+	// the value.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -49134,7 +49166,7 @@ func TestDocument_Decode_TextOfBlockScalarOpeningWithTab(t *testing.T) {
 		},
 		"indentation indicator": {
 			input: "v: |2\n  \tfoo\n  bar\n",
-			want:  "|2\n  \tfoo\n  bar\n",
+			want:  "\"\\tfoo\\nbar\\n\"\n",
 		},
 		"tab on a later line": {
 			input: "v: |\n  all:\n  \tgo build\n",
@@ -49227,39 +49259,39 @@ func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
 	// A type that reads text gets a block sequence that holds an alias to
 	// a block scalar with an indentation indicator. The text of the anchor
 	// ends with the indent of the line after the anchor, and the alias
-	// leaves it out. Niceyaml reads the text as the document reads the
-	// sequence.
+	// leaves it out. The text holds the value in double quotes. Go-yaml and
+	// niceyaml read the text as the document reads the sequence.
 	tcs := map[string]struct {
 		input string
 		want  string
 	}{
 		"alias at the end": {
 			input: "m:\n  - &a |1\n     x\n  - *a\n",
-			want:  "- &a |1\n   x\n- |1\n   x\n",
+			want:  "- &a \"  x\\n\"\n- \"  x\\n\"\n",
 		},
 		"alias before an entry": {
 			input: "m:\n  - &a |1\n     x\n  - *a\n  - b\n",
-			want:  "- &a |1\n   x\n- |1\n   x\n- b\n",
+			want:  "- &a \"  x\\n\"\n- \"  x\\n\"\n- b\n",
 		},
 		"anchor under a key of an entry": {
 			input: "m:\n  - k: &a |1\n      x\n  - *a\n",
-			want:  "- k: &a |1\n    x\n- |1\n  x\n",
+			want:  "- k: &a \" x\\n\"\n- \" x\\n\"\n",
 		},
 		"header on a line of its own": {
 			input: "m:\n  - &a\n    |1\n     x\n  - *a\n  - b\n",
-			want:  "- &a\n  |1\n   x\n-\n    |1\n   x\n- b\n",
+			want:  "- &a\n  \"  x\\n\"\n-\n    \"  x\\n\"\n- b\n",
 		},
 		"keep chomping": {
 			input: "m:\n  - &a |1+\n     x\n\n  - *a\n  - b\n",
-			want:  "- &a |1+\n   x\n\n- |1+\n   x\n\n- b\n",
+			want:  "- &a \"  x\\n\\n\"\n- \"  x\\n\\n\"\n- b\n",
 		},
 		"line of spaces that ends the content": {
 			input: "a:\n  b: &a |1\n    x\n      \nm:\n- *a\n",
-			want:  "- |1\n  x\n    \n",
+			want:  "- \" x\\n   \\n\"\n",
 		},
 		"comment after the alias": {
 			input: "m:\n  - &a |1\n     x\n  - *a # c\n  - b\n",
-			want:  "- &a |1\n   x\n- |1 # c\n   x\n- b\n",
+			want:  "- &a \"  x\\n\"\n- \"  x\\n\" # c\n- b\n",
 		},
 	}
 
@@ -49285,6 +49317,11 @@ func TestDocument_Decode_TextOfSequenceWithIndicatorAlias(t *testing.T) {
 
 			require.NoError(t, niceyaml.NewSourceFromString(text.M.text).DecodeInto(t.Context(), &reread))
 			assert.Equal(t, fmt.Sprintf("%#v", all["m"]), fmt.Sprintf("%#v", reread))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(text.M.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["m"]), fmt.Sprintf("%#v", goyaml))
 		})
 	}
 }
@@ -49363,8 +49400,9 @@ func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
 	// of the collection that holds the anchor. So a more indented line and
 	// a last line of spaces past the content indent stay content. The
 	// anchored key of an entry takes double quotes, and an alias of its
-	// anchor keeps the block scalar. Niceyaml reads each text as the document
-	// reads the entry.
+	// anchor keeps the block scalar. A scalar with an indentation indicator
+	// takes double quotes in each place. Niceyaml reads each text as the
+	// document reads the entry.
 	tcs := map[string]struct {
 		input string
 		want  []string
@@ -49387,7 +49425,7 @@ func TestDocument_Decode_TextOfAnchoredBlockScalar(t *testing.T) {
 		},
 		"indentation indicator": {
 			input: "m:\n  - &a |1+\n     x\n       \n  - *a\n  - b\n",
-			want:  []string{"|1+\n   x\n     \n", "|1+\n   x\n     \n", "b\n"},
+			want:  []string{"\"  x\\n    \\n\"\n", "\"  x\\n    \\n\"\n", "b\n"},
 		},
 		"comment after the anchor": {
 			input: "a: &a # c\n    |+\n  x\n   \nm:\n  - *a\n",
@@ -53876,11 +53914,10 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 	// of the first token of the pair. The text moves such lines right, so
 	// that each starts past the column of that token. The lines before the
 	// colon and the lines after it keep their place relative to each
-	// other. The content of a block scalar with an indentation indicator
-	// starts at the indicator past that column. The line comment of an
-	// alias of such a scalar follows the indicator. Properties that end
-	// the line of the "?" move to the line of the node. Niceyaml and
-	// go-yaml read the text as the document reads the entry.
+	// other. A block scalar with an indentation indicator takes double quotes,
+	// and the line comment of an alias of such a scalar follows the quotes.
+	// Properties that end the line of the "?" move to the line of the node.
+	// Niceyaml and go-yaml read the text as the document reads the entry.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -53963,39 +54000,39 @@ func TestDocument_Decode_TextOfFlowSequencePair(t *testing.T) {
 		},
 		"alias of a block scalar with an indentation indicator": {
 			input: "a: &a |1\n  x\nm: [? k\n  : *a]\n",
-			want:  "? k\n: |1\n  x\n",
+			want:  "? k\n: \" x\\n\"\n",
 		},
 		"alias of a block scalar with an indentation indicator after an implicit key": {
 			input: "a: &a |2\n   x\n  y\nm: [k: *a]\n",
-			want:  "k: |2\n   x\n  y\n",
+			want:  "k: \" x\\ny\\n\"\n",
 		},
 		"alias of a folded scalar with an indentation indicator": {
 			input: "a: &a >1\n   x\n  y\n  z\nm: [k: *a]\n",
-			want:  "k: >1\n   x\n  y\n  z\n",
+			want:  "k: \"  x\\n y\\n z\\n\"\n",
 		},
 		"alias of a block scalar with an indentation indicator after a colon past the column": {
 			input: "a: &a |2-\n    x\n   y\nm: [? k\n        : *a]\n",
-			want:  "? k\n: |2-\n    x\n   y\n",
+			want:  "? k\n: \"  x\\n y\"\n",
 		},
 		"alias of a tagged block scalar with an indentation indicator": {
 			input: "a: &a !t |1\n  x\nm: [k: *a]\n",
-			want:  "k: !t |1\n  x\n",
+			want:  "k: !t \" x\\n\"\n",
 		},
 		"comment after an alias of a block scalar with an indentation indicator": {
 			input: "a: &a |1\n  x\nm: [k: *a # c\n  ]\n",
-			want:  "k: |1 # c\n  x\n",
+			want:  "k: \" x\\n\" # c\n",
 		},
 		"comment after an alias of a block scalar with an indentation indicator after an explicit key": {
 			input: "a: &a |1\n  x\nm: [? k\n  : *a # c\n  ]\n",
-			want:  "? k\n: |1 # c\n  x\n",
+			want:  "? k\n: \" x\\n\" # c\n",
 		},
 		"alias of a block scalar with an indentation indicator below a comment": {
 			input: "a: &a |1\n  x\nm: [k: # c\n   *a]\n",
-			want:  "k: # c\n |1\n  x\n",
+			want:  "k: # c\n \" x\\n\"\n",
 		},
 		"alias of a block scalar with an indentation indicator below a comment after an explicit key": {
 			input: "a: &a |2\n   x\nm: [? k\n  : # c\n   *a]\n",
-			want:  "? k\n: # c\n |2\n   x\n",
+			want:  "? k\n: # c\n \" x\\n\"\n",
 		},
 		"colon past the column of the explicit key": {
 			input: "m: [? k\n        : b]\n",
@@ -55043,7 +55080,7 @@ func TestDocument_Decode_TextOfQuotedExplicitKeyBeforeBlockScalar(t *testing.T) 
 		},
 		"indentation indicator": {
 			input: "v:\n  w:\n    ? \"a\"\n    : |2\n       x\n",
-			want:  "w:\n  \"a\": |2\n     x\n",
+			want:  "w:\n  ? \"a\"\n  : \" x\\n\"\n",
 		},
 		"keep chomping between pairs": {
 			input: "v:\n  b: 1\n  ? \"a\"\n  : |+\n    x\n\n  c: 2\n",
@@ -56173,7 +56210,7 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"block scalar with an indentation indicator": {
 			input: "v:\n  !!str a: |2\n     x\n",
-			want:  "? !!str a\n: |2\n   x\n",
+			want:  "!!str a: \" x\\n\"\n",
 		},
 		"tagged block scalar": {
 			input: "v:\n  !!str a: !!str |\n    x\n",
@@ -56281,7 +56318,7 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"quoted key under a local tag in a sequence entry": {
 			input: "v:\n  - !foo 'a': |2\n       x\n",
-			want:  "- ? !foo 'a' #\n  : |2\n     x\n",
+			want:  "- !foo 'a': \" x\\n\"\n",
 		},
 		"quoted key under a local tag before a comment": {
 			input: "v:\n  !foo 'a': # c\n    |\n    x\n",
@@ -56309,7 +56346,7 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"map tag with an indentation indicator": {
 			input: "v:\n  !!map a: |2\n     x\n",
-			want:  "!!map\n  a: |2\n     x\n",
+			want:  "!!map a: \" x\\n\"\n",
 		},
 		"map tag in a sequence entry": {
 			input: "v:\n  - !!map a: |\n      x\n",
@@ -56353,7 +56390,7 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"map tag before an alias of a block scalar with an indicator": {
 			input: "s: &s |2\n     x\nv:\n  !!map a: *s\n",
-			want:  "!!map\n  a: |2\n       x\n",
+			want:  "!!map a: \"   x\\n\"\n",
 		},
 		"map tag before a key in line with a second key": {
 			input: "v:\n  - !!map a: |\n             x\n          b: 2\n",
@@ -56361,7 +56398,7 @@ func TestDocument_Decode_TextOfPropsKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"map tag before an indicator and a second key": {
 			input: "v:\n  - !!map a: |8\n                   x\n          b: 2\n",
-			want:  "- !!map\n        a: |8\n                       x\n        b: 2\n",
+			want:  "- !!map\n        a: \"       x\\n\"\n        b: 2\n",
 		},
 		"alias of a map tag": {
 			input: "m: &m\n  !!map a: |\n    x\nv: *m\n",
@@ -56570,15 +56607,15 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 		},
 		"block scalar with an indicator before a second key": {
 			input: "a: &x !!str k\nv:\n  - !!map *x : |8\n             x\n          b: 2\n",
-			want:  "- !!map\n        ? !!str k\n        : |8\n                 x\n        b: 2\n",
+			want:  "- !!map\n        !!str k: \" x\\n\"\n        b: 2\n",
 		},
 		"alias of a block scalar with an indicator": {
 			input: "a: &x !!str k\nt: &t |2\n     x\nv:\n  - !!map *x : *t\n",
-			want:  "- !!map\n  ? !!str k\n  : |2\n       x\n",
+			want:  "- !!map\n  !!str k: \"   x\\n\"\n",
 		},
 		"alias of a block scalar with an indicator before a second key": {
 			input: "a: &x !!str k\nt: &t |2\n     x\nv:\n  - !!map *x : *t\n          b: 2\n",
-			want:  "- !!map\n        ? !!str k\n        : |2\n             x\n        b: 2\n",
+			want:  "- !!map\n        !!str k: \"   x\\n\"\n        b: 2\n",
 		},
 		"tagged flow sequence before a block scalar": {
 			input:         "a: &x !foo [1]\nv:\n  - &m !!map *x : |\n              x\n",
@@ -61735,7 +61772,7 @@ func TestDocument_Decode_TextWithoutTagDirectives(t *testing.T) {
 		},
 		"verbatim int tag before a block scalar with an indentation indicator": {
 			input: directive + "v: !<tag:yaml.org,2002:int> |2-\n  12\n",
-			want:  "!!int |-\n  12\n",
+			want:  "!!int \"12\"\n",
 		},
 		"verbatim binary tag before a block scalar": {
 			input: directive + "v: !<tag:yaml.org,2002:binary> |\n  aGk=\n",
@@ -68981,7 +69018,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"string tag before an alias of an anchor of an alias of a block scalar with an indentation indicator": {
 			input: "a: &x |2\n   y\nb: &y !!str *x\nv:\n  c: !!str *y\n  d: 3\n",
-			want:  "c: !!str |2\n   y\nd: 3\n",
+			want:  "c: !!str \" y\\n\"\nd: 3\n",
 		},
 		"string tag before an alias with a line comment of an anchor of an alias of a block scalar": {
 			input: "a: &x |\n  y\nb: &y !!str *x\nv:\n  c: !!str *y # k\n  d: 3\n",

@@ -2898,74 +2898,35 @@ func TestAliasBudget(t *testing.T) {
 
 // TestAliasBudgetAllocations checks that the decoder does not write the
 // indent of an alias in front of each line of its text before it counts
-// the text against the budget or drops the indent. Each document holds an
-// alias of 2000 lines behind 200,000 spaces, so such a text takes about
-// 400 MB. The test reads the allocations of the whole process, so it does
-// not run in parallel.
+// the text against the budget. The document holds an alias of 2000 lines
+// behind 200,000 spaces, so such a text takes about 400 MB. The test reads
+// the allocations of the whole process, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestAliasBudgetAllocations(t *testing.T) {
-	const spaces = 200_000
+	var (
+		v   struct{ B bytesValue }
+		err error
+	)
 
-	tcs := map[string]struct {
-		err  error
-		src  string
-		want string
-		// Line is the line of the alias of the *AliasBudgetError, or 0.
-		line int
-	}{
-		"indent of an alias past the text budget": {
-			src:  deepAlias("- x", spaces),
-			err:  yaml.ErrAliasBudget,
-			line: 2004,
-		},
-		"block scalar with an indentation indicator": {
-			src: strings.Replace(deepAlias("x", spaces), "&a", "&a |2", 1),
-			// The text drops the indent of the mapping of k. The content
-			// of the scalar starts two columns past that mapping, as the
-			// indicator asks, and not past the alias.
-			want: "k:\n" + strings.Repeat(" ", spaces-2) + "|2\n" + strings.Repeat("  x\n", 2000),
-		},
-	}
+	src := []byte(deepAlias("- x", 200_000))
 
-	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
-		t.Run(name, func(t *testing.T) {
-			var (
-				v   struct{ B bytesValue }
-				err error
-			)
+	got := yamltest.AllocatedBytes(func() {
+		err = yaml.UnmarshalWithOptions(src, &v, yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt))
+	})
 
-			got := yamltest.AllocatedBytes(func() {
-				err = yaml.UnmarshalWithOptions([]byte(tc.src), &v, yaml.AliasBudget(math.MaxInt, 1<<20, math.MaxInt))
-			})
+	assert.Less(t, got, uint64(256<<20))
+	require.ErrorIs(t, err, yaml.ErrAliasBudget)
 
-			assert.Less(t, got, uint64(256<<20))
+	var list yaml.Errors
 
-			if tc.err != nil {
-				require.ErrorIs(t, err, tc.err)
+	require.NotErrorAs(t, err, &list)
 
-				var list yaml.Errors
-
-				require.NotErrorAs(t, err, &list)
-
-				budget, ok := errors.AsType[*yaml.AliasBudgetError](err)
-				require.True(t, ok, "got %T", err)
-				require.NotNil(t, budget.Alias)
-				assert.Equal(t, tc.line, budget.Alias.GetToken().Position.Line)
-				assert.False(t, budget.Depth)
-
-				return
-			}
-
-			require.NoError(t, err)
-
-			// The text is too long for the output of a failed assert.Equal.
-			if v.B.s != tc.want {
-				t.Errorf("got %d bytes of text, want %d", len(v.B.s), len(tc.want))
-			}
-		})
-	}
+	budget, ok := errors.AsType[*yaml.AliasBudgetError](err)
+	require.True(t, ok, "got %T", err)
+	require.NotNil(t, budget.Alias)
+	assert.Equal(t, 2004, budget.Alias.GetToken().Position.Line)
+	assert.False(t, budget.Depth)
 }
 
 // deepAlias returns a document whose key a holds the anchor of 2000 lines
@@ -20477,12 +20438,12 @@ func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets lowers each comment line after an
-	// alias whose text ends its line to the indent of the alias. A line at
-	// that indent can still read as content below a header with an
-	// indentation indicator. The comment line then starts at the column of
-	// the collection that holds the alias. So the line does not read as
-	// content of a block scalar that ends the text of the anchor. Go-yaml
-	// keeps the indent of the comment line.
+	// alias whose text ends its line. Below an alias of a block scalar, the
+	// comment line starts at the column of the collection that holds the
+	// alias, so it does not read as content of the scalar. Below any other
+	// alias, such as one of a scalar that the text writes in quotes, it
+	// starts at the indent of the alias. Go-yaml keeps the indent of the
+	// comment line.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -20498,47 +20459,47 @@ func TestUnmarshalerBytesCommentBelowAliasOfBlockScalar(t *testing.T) {
 		},
 		"alias on its own line": {
 			src:  "m: &m |\n  t\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n  |\n    t\n  # c\n- 3",
+			want: "-\n  |\n    t\n# c\n- 3",
 		},
 		"indentation indicator": {
 			src:  "m: &m |2\n  t\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n  |2\n  t\n# c\n- 3",
+			want: "-\n  \"t\\n\"\n  # c\n- 3",
 		},
 		"indentation indicator before spaces of the value": {
 			src:  "m: &m |2\n    t\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n  |2\n    t\n# c\n- 3",
+			want: "-\n  \"  t\\n\"\n  # c\n- 3",
 		},
 		"indentation indicator past the alias": {
 			src:  "m: &m |4\n    t\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n  |4\n    t\n  # c\n- 3",
+			want: "-\n  \"t\\n\"\n  # c\n- 3",
 		},
 		"indentation indicator in a nested mapping": {
 			src:  "m: &m |2\n  t\nv:\n  - a:\n      *m\n      # c\n    b: 3\n",
-			want: "- a:\n    |2\n    t\n  # c\n  b: 3",
+			want: "- a:\n    \"t\\n\"\n    # c\n  b: 3",
 		},
 		"line comment of the alias": {
 			src:  "m: &m |2\n  t\nv:\n  -\n    *m # d\n    # c\n    # e\n  - 3\n",
-			want: "- # d\n  |2\n  t\n# c\n# e\n- 3",
+			want: "- # d\n  \"t\\n\"\n  # c\n  # e\n- 3",
 		},
 		"comment line at the end of the text": {
 			src:  "m: &m |2\n  t\nv:\n  -\n    *m\n    # c\n",
-			want: "-\n  |2\n  t\n# c\n",
+			want: "-\n  \"t\\n\"\n  # c\n",
 		},
 		"tagged alias behind the alias": {
 			src:  "m: &m |2\n  t\nn: &n !t *m\nv:\n  -\n    *n\n    # c\n  - 3\n",
-			want: "-\n  |2\n  t\n# c\n- 3",
+			want: "-\n  \"t\\n\"\n  # c\n- 3",
 		},
 		"comment line in the text of an outer alias": {
 			src:  "m: &m |2\n  t\nn: &n\n  -\n    *m\n    # c\n  - 3\nv:\n  - *n\n",
-			want: "-\n  -\n    |2\n    t\n  # c\n  - 3\n",
+			want: "-\n  -\n    \"t\\n\"\n    # c\n  - 3\n",
 		},
 		"last value of an aliased mapping": {
 			src:  "m: &m\n  k: |2\n    t\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n    k: |2\n      t\n  # c\n- 3",
+			want: "-\n    k: \"t\\n\"\n  # c\n- 3",
 		},
 		"header below the tag of the anchor": {
 			src:  "m: &m !t\n  |2\n  t\nv:\n  -\n    *m\n    # c\n  - 3\n",
-			want: "-\n  !t\n    |2\n  t\n# c\n- 3",
+			want: "-\n  !t\n    \"t\\n\"\n  # c\n- 3",
 		},
 		"scalar without content": {
 			src:  "m: &m |\nv:\n  -\n    *m\n    # c\n  - 3\n",
@@ -21798,10 +21759,9 @@ func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
 
 	// An alias in a flow pair or a block collection can write out a block
 	// scalar with an indentation indicator. The text that an unmarshaler
-	// gets puts the content at the indicator past the column of the pair
-	// or the collection, with the spaces that start its lines in the
-	// value. A header on a line of its own starts past that column. The
-	// line comment of the alias follows the indicator.
+	// gets holds the value in double quotes. A scalar on a line of its own
+	// starts past the column of the pair or the collection. The line comment
+	// of the alias follows the quotes.
 	tcs := map[string]struct {
 		src     string
 		want    string
@@ -21809,33 +21769,33 @@ func TestUnmarshalerBytesAliasOfBlockScalarWithIndicator(t *testing.T) {
 	}{
 		"value of a flow pair": {
 			src:  "a: &a |1\n  x\nm: [? k\n  : *a]\n",
-			want: "? k\n: |1\n  x\n",
+			want: "? k\n: \" x\\n\"\n",
 		},
 		"header on its own line in a flow pair": {
 			src:  "a: &a\n  |1\n  x\nm: [? k\n  : *a]\n",
-			want: "? k\n:\n |1\n  x\n",
+			want: "? k\n:\n \" x\\n\"\n",
 		},
 		"line comment of the alias in a flow pair": {
 			src:     "a: &a |1\n  x\nm: [k: *a # c\n  ]\n",
-			want:    "k: |1 # c\n  x\n",
+			want:    "k: \" x\\n\" # c\n",
 			options: []yaml.DecodeOption{yaml.CommentToMap(yaml.CommentMap{})},
 		},
 		"tagged alias behind the alias in a flow pair": {
 			src:  "a: &a |1\n  x\nb: &b !t *a\nm: [? k\n  : *b]\n",
-			want: "? k\n: |1\n  x\n",
+			want: "? k\n: \" x\\n\"\n",
 		},
 		"value in a block sequence": {
 			src:  "a: &a |1\n  x\nm:\n- k: *a\n",
-			want: "k: |1\n  x\n",
+			want: "k: \" x\\n\"\n",
 		},
 		"header on its own line in a block sequence": {
 			src:  "a: &a\n  |1\n  x\nm:\n- k: *a\n",
-			want: "k:\n |1\n  x\n",
+			want: "k:\n \" x\\n\"\n",
 		},
 		// The decoder reads the node of the anchor in place of the alias.
 		"alias that is the entry": {
 			src:  "a:\n  b: &a |1\n    x\nm:\n- *a\n",
-			want: "|1\n  x\n",
+			want: "\" x\\n\"\n",
 		},
 		"content of blanks in a flow pair": {
 			src:  "a: &a |2\n    \nm: [k: *a]\n",
@@ -21862,7 +21822,7 @@ func TestUnmarshalerBytesAliasOfBlanksWithIndicator(t *testing.T) {
 	// A block scalar with an indentation indicator can hold only blanks
 	// past its indentation. The text of an alias writes the value in double
 	// quotes, so the column of the alias does not change the blanks. A
-	// no-break space is text, so a scalar that holds one keeps its header.
+	// no-break space is text, and the quotes escape it.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -21909,7 +21869,7 @@ func TestUnmarshalerBytesAliasOfBlanksWithIndicator(t *testing.T) {
 		},
 		"no-break spaces that fold to one line": {
 			src:  "a: &x >2\n  \u00a0\n  \u00a0\nv:\n  - - *x\n  - 3\n",
-			want: "- - >2\n    \u00a0\n    \u00a0\n- 3",
+			want: "- - \"\\u00a0 \\u00a0\\n\"\n- 3",
 		},
 	}
 
@@ -21944,7 +21904,7 @@ func TestUnmarshalerBytesBlockScalarAtEndOfAnchor(t *testing.T) {
 	}{
 		"indentation indicator": {
 			src:  "m:\n  - &a |1\n     x\n  - *a\n",
-			want: "- &a |1\n   x\n- |1\n   x\n",
+			want: "- &a \"  x\\n\"\n- \"  x\\n\"\n",
 		},
 		"keep chomping": {
 			src:  "m:\n  - &a |+\n     x\n\n  - *a\n  - 1\n",
@@ -24390,7 +24350,7 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 		},
 		"block scalar with an indentation indicator": {
 			src:  "a: &x\n  - |2\n     q\n  - 2\nv: !t *x\n",
-			want: "- |2\n   q\n- 2\n",
+			want: "- \" q\\n\"\n- 2\n",
 		},
 		"block scalar with lines that start with a number sign": {
 			src:  "a: &x\n  - |\n    # q\n     # r\n  - 2\nv: !t *x\n",
@@ -24549,7 +24509,7 @@ func TestUnmarshalerBytesTaggedBlockCollection(t *testing.T) {
 		},
 		"block scalar with an indentation indicator": {
 			src:  directive + "v: !!seq\n  - |2\n     q\n  - 2\n",
-			want: "!<tag:x,2000:seq>\n  - |2\n     q\n  - 2",
+			want: "!<tag:x,2000:seq>\n  - \" q\\n\"\n  - 2",
 		},
 		"alias of a sequence": {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nv: *x\n",
@@ -24971,19 +24931,19 @@ func TestUnmarshalerBytesAliasLoneCarriageReturns(t *testing.T) {
 		},
 		"block scalar with an indentation indicator at the first column": {
 			src:  "a: &x |2\n   p\n  q\nv:\n- *x\n- 3\n",
-			want: "- |2\n   p\n  q\n- 3",
+			want: "- \" p\\nq\\n\"\n- 3",
 		},
 		"block scalar with an indentation indicator behind a tagged alias": {
 			src:  "a: &x |2\n  lit\nb: &y !t *x\nv:\n  c: *y\n",
-			want: "c: |2\n  lit\n",
+			want: "c: \"lit\\n\"\n",
 		},
 		"block scalar with an indentation indicator and more indented lines behind a tagged alias": {
 			src:  "a: &x |2\n   lit\n  b\nb: &y !t *x\nv:\n  - *y\n  - 2\n",
-			want: "- |2\n   lit\n  b\n- 2",
+			want: "- \" lit\\nb\\n\"\n- 2",
 		},
 		"block scalar with an indentation indicator behind two tagged aliases": {
 			src:  "a: &x |2\n   p\n  q\nb: &y !t *x\nc: &z !t *y\nv:\n  - - c: !t *z # d\n      d: 3\n",
-			want: "- - c: |2 # d\n       p\n      q\n    d: 3",
+			want: "- - c: \" p\\nq\\n\" # d\n    d: 3",
 		},
 		"quoted scalar on two lines": {
 			src:  "a: &x \"p\n  q\"\nv:\n  c: *x\n",
@@ -25040,9 +25000,9 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	// is itself the alias keeps the header and the end of the scalar, because
 	// no entry or comment follows it in the text. A scalar whose lines all
 	// end keeps its header too. A scalar without text takes double quotes. So
-	// does a scalar whose value ends in a space or a tab, and so does one
-	// without an indentation indicator whose first content line starts with a
-	// tab, and a scalar that is an explicit key.
+	// does a scalar with an indentation indicator, one whose value ends in a
+	// space or a tab, one whose first content line starts with a tab, and one
+	// that is an explicit key.
 	tcs := map[string]struct {
 		ref  string
 		src  string
@@ -25166,12 +25126,12 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"entry after an indentation indicator": {
 			ref:  "a: &x |2+\n   t\n  u",
 			src:  "v:\n  - - *x\n  - 3\n",
-			want: "- - |2-\n     t\n    u\n- 3",
+			want: "- - \" t\\nu\"\n- 3",
 		},
 		"indentation indicator under a core tag": {
 			ref:  "a: &x |2+\n  aGk=",
 			src:  "v: !!binary *x\n",
-			want: "!!binary  |-\n  aGk=\n",
+			want: "!!binary  \"aGk=\"\n",
 		},
 		"entry of an explicit key": {
 			ref:  "a: &x |\n  t",
@@ -25288,15 +25248,16 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 func TestUnmarshalerBytesFlowPairAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 	t.Parallel()
 
-	// The text of a pair of a flow sequence places the content of a block
-	// scalar by its header, also when that header takes strip chomping.
+	// The text of a pair of a flow sequence starts the scalar of an alias
+	// past the column of the first token of the pair. The scalar ends its
+	// document without a line break, and the text ends its line.
 	refs := yaml.ReferenceReaders(strings.NewReader("a: &x |2+\n   t\n  u"))
 
 	var got struct{ V []bytesValue }
 
 	require.NoError(t, yaml.UnmarshalWithOptions([]byte("v: [k:\n  *x]\n"), &got, refs))
 	require.Len(t, got.V, 1)
-	assert.Equal(t, "k:\n |2-\n   t\n  u\n", got.V[0].s)
+	assert.Equal(t, "k:\n \" t\\nu\"\n", got.V[0].s)
 
 	var reread, stock any
 
@@ -27244,8 +27205,9 @@ func TestUnmarshalerBytesMapTagKeyBeforeContinuedValue(t *testing.T) {
 	// a plain scalar on several lines. The text that an unmarshaler gets
 	// then writes that key on the line after the collection tag of the
 	// mapping. The key starts its line at the column of the second key, or
-	// at the column of the first prop of a mapping with one pair. The
-	// indentation indicator of the block scalar counts from that column.
+	// at the column of the first prop of a mapping with one pair. The text
+	// writes a block scalar with an indentation indicator in double quotes, so
+	// the key before it keeps the line of the tag.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -27256,11 +27218,11 @@ func TestUnmarshalerBytesMapTagKeyBeforeContinuedValue(t *testing.T) {
 		},
 		"indentation indicator": {
 			src:  "v:\n  !!map a: |2\n      x\n",
-			want: "!!map\n  a: |2\n      x",
+			want: "!!map a: \"  x\\n\"",
 		},
 		"indentation indicator before a second key": {
 			src:  "v:\n  !!map a: |8\n           x\n        b: 2\n",
-			want: "!!map\n        a: |8\n                 x\n        b: 2",
+			want: "!!map\n        a: \" x\\n\"\n        b: 2",
 		},
 		"plain value on two lines in a sequence entry": {
 			src:  "v:\n  - !!map k: x\n     y\n",
@@ -27487,24 +27449,26 @@ func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 
 	// Go-yaml counts an indentation indicator after a tag from one column
 	// to the left when no collection holds the block scalar. The text that
-	// an unmarshaler gets then starts a line at the header. Under a core
-	// tag such as "!!int", the text leaves out the indicator, and its
-	// content lines start at the same column.
+	// an unmarshaler gets holds the value in double quotes after the tag.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"local tag": {
 			src:  "v: !t |2\n   x\n",
-			want: "!t\n|2\n   x\n",
+			want: "!t \" x\\n\"\n",
 		},
 		"str tag": {
 			src:  "v: !!str |2\n   x\n",
-			want: "!<tag:yaml.org,2002:str>\n|2\n   x\n",
+			want: "!!str \" x\\n\"\n",
 		},
 		"int tag": {
 			src:  "v: !!int |2-\n  12\n",
-			want: "!!int |-\n  12\n",
+			want: "!!int \"12\"\n",
+		},
+		"comment on the header before another entry": {
+			src:  "v:\n  k: !t |2 # c\n     x\n  l: 1\n",
+			want: "k: !t \" x\\n\" \nl: 1",
 		},
 		"binary tag over a first line right of the content": {
 			src:  "v: !!binary |2\n    aGVs\n  bG8=\n",
@@ -27516,7 +27480,7 @@ func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"merge tag": {
 			src:  "v: !!merge\n  |2\n   x\n",
-			want: "!!merge\n|2\n   x\n",
+			want: "!!merge\n  \" x\\n\"\n",
 		},
 	}
 
@@ -27546,20 +27510,19 @@ func TestUnmarshalerBytesBlockScalarWithIndicatorBeforeEmptyLine(t *testing.T) {
 
 	// Go-yaml refuses a block scalar with an indentation indicator when the
 	// input ends with an empty line of the scalar. The text that an
-	// unmarshaler gets then ends at the content. Under the keep indicator
-	// "+", it indents the last empty line. Without content, it holds the
-	// value in double quotes.
+	// unmarshaler gets holds the value in double quotes. Under the keep
+	// indicator "+", the quotes hold each empty line.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"clip": {
 			src:  "v: |2\n   x\n\nw: 1\n",
-			want: "|2\n   x\n",
+			want: "\" x\\n\"\n",
 		},
 		"keep": {
 			src:  "v: |2+\n   x\n\n\nw: 1\n",
-			want: "|2+\n   x\n\n  \n",
+			want: "\" x\\n\\n\\n\"\n",
 		},
 		"keep without content": {
 			src:  "v: |2+\n\nw: 1\n",
@@ -27567,7 +27530,7 @@ func TestUnmarshalerBytesBlockScalarWithIndicatorBeforeEmptyLine(t *testing.T) {
 		},
 		"keep in a nested sequence": {
 			src:  "v:\n  - - |2+\n       x\n\nw: 1\n",
-			want: "- - |2+\n     x\n    \n",
+			want: "- - \" x\\n\\n\"\n",
 		},
 	}
 
