@@ -13,12 +13,12 @@ import (
 	"golang.org/x/text/width"
 )
 
-// Normalizer transforms strings by applying a configurable pipeline of
-// Unicode transformations. [New] defines the pipeline once at construction
-// time from the provided [Option] values.
+// Normalizer transforms strings with a pipeline of Unicode
+// transformations. The [Option] values that [New] takes set the stages of
+// the pipeline.
 //
-// Normalizer is safe for concurrent use. Each call borrows a pipeline
-// instance from a pool, so concurrent calls never wait on each other.
+// A Normalizer is safe for concurrent use. Each call borrows a pipeline
+// from a pool, so concurrent calls never wait on each other.
 //
 // Create instances with [New].
 type Normalizer struct {
@@ -37,7 +37,8 @@ type Option func(*config)
 // diacritic stage removes only the nonspacing marks in these blocks. Vowel
 // signs, viramas, and kana voicing marks are also nonspacing marks, but
 // they belong to the letter. Removing them makes distinct words equal, so
-// the stage keeps them. Enclosing marks such as the keycap stay too.
+// the stage keeps them. It also keeps the enclosing marks in these blocks,
+// such as the keycap.
 var diacriticBlocks = &unicode.RangeTable{
 	R16: []unicode.Range16{
 		{Lo: 0x0300, Hi: 0x036f, Stride: 1}, // Combining Diacritical Marks.
@@ -80,8 +81,10 @@ func New(opts ...Option) *Normalizer {
 	return n
 }
 
-// build constructs a fresh pipeline. Transformers carry state between
-// calls, so every pooled instance gets its own.
+// build creates a pipeline from the stages that the config turns on. A
+// pipeline can hold state while it transforms a string, so concurrent
+// calls must not share one. The pool therefore calls build whenever it has
+// no idle pipeline.
 func (c *config) build() transform.Transformer {
 	var transformers []transform.Transformer
 
@@ -118,38 +121,40 @@ func (c *config) build() transform.Transformer {
 	}
 }
 
-// WithCaseFold is an [Option] that toggles Unicode case folding. When true
-// (the default), the pipeline case-folds text for case-insensitive
-// comparison.
+// WithCaseFold is an [Option] that turns Unicode case folding on or off.
+// When enabled is true, the default, the pipeline case-folds text for
+// case-insensitive comparison.
 func WithCaseFold(enabled bool) Option {
 	return func(c *config) {
 		c.caseFold = enabled
 	}
 }
 
-// WithDiacriticFold is an [Option] that toggles diacritics removal. When
-// true (the default), the pipeline decomposes text and removes the
-// combining diacritical marks, such as accents, umlauts, and cedillas. For
-// example, "Ö" becomes "O" (before any case folding). Marks that form part
-// of a letter stay, so "ガ" keeps its voicing mark, and Thai and Devanagari
-// vowel signs stay too.
+// WithDiacriticFold is an [Option] that turns diacritics removal on or
+// off. When enabled is true, the default, the pipeline decomposes text and
+// removes the combining diacritical marks, such as accents, umlauts, and
+// cedillas. Then it composes the text again. For example, "Ö" becomes "O"
+// before any case folding. The pipeline keeps marks that form part of a
+// letter, such as the voicing mark of "ガ" and the vowel signs of Thai and
+// Devanagari.
 func WithDiacriticFold(enabled bool) Option {
 	return func(c *config) {
 		c.diacritics = enabled
 	}
 }
 
-// WithWidthFold is an [Option] that toggles Unicode width folding. When
-// true, the pipeline normalizes fullwidth and halfwidth characters to
-// their canonical forms. For example, "ａｂｃ" becomes "abc".
+// WithWidthFold is an [Option] that turns Unicode width folding on or off.
+// When enabled is true, the pipeline changes fullwidth and halfwidth
+// characters to their canonical forms. For example, "ａｂｃ" becomes "abc".
+// The default is false.
 func WithWidthFold(enabled bool) Option {
 	return func(c *config) {
 		c.widthFold = enabled
 	}
 }
 
-// Normalize applies the configured transformations to the input string. It
-// returns the input string unchanged when n is nil or when a
+// Normalize runs the pipeline on the input string and returns the result.
+// It returns the input string unchanged when n is nil or when a
 // transformation fails.
 func (n *Normalizer) Normalize(in string) string {
 	if n == nil {
