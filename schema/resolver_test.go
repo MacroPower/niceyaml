@@ -27,8 +27,8 @@ func document(t *testing.T) *niceyaml.Node {
 	return yamltest.FirstDocument(t, "key: value\n")
 }
 
-// loadFor resolves r for doc and loads the schema it names. It returns the
-// ref's Key alongside the loaded bytes. Resolve itself must succeed, and
+// loadFor resolves r for doc and loads the schema that it names. It returns
+// the ref's Key with the loaded bytes. Resolve itself must succeed, and
 // loadFor returns only the Load error.
 func loadFor(t *testing.T, r schema.Resolver, doc *niceyaml.Node) (string, []byte, error) {
 	t.Helper()
@@ -531,7 +531,7 @@ func TestResolverFunc(t *testing.T) {
 	t.Parallel()
 
 	// A resolver that names a schema per kind and reports ErrNoMatch for
-	// documents without one.
+	// documents without a kind.
 	r := schema.ResolverFunc(func(ctx context.Context, doc *niceyaml.Node) (schema.Ref, error) {
 		node, err := doc.At(kindPath)
 		if err != nil {

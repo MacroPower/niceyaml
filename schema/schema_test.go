@@ -44,9 +44,9 @@ func compileSchema(tb testing.TB, schemaData string, opts ...schema.CompileOptio
 	return v
 }
 
-// requireUnresolved returns the path of bound, which selects nothing in
-// doc. The test fails when bound does not carry a path or when the path
-// resolves.
+// requireUnresolved returns the path of bound, which does not select
+// anything in doc. The test fails when bound does not carry a path or when
+// the path resolves.
 func requireUnresolved(t *testing.T, doc *niceyaml.Node, bound *niceyaml.SourceError) paths.Path {
 	t.Helper()
 
@@ -70,7 +70,7 @@ func requireExcessiveAliasing(t *testing.T, err error) {
 	assert.True(t, niceyaml.IsInvalid(err), "IsInvalid(%v)", err)
 }
 
-// requireNoFault fails the test unless err is no fault of a document
+// requireNoFault fails the test unless err is not a fault of a document
 // wherever a check returns it as it is. A [niceyaml.ValidatorFunc] and a
 // function of [niceyaml.WithValueCheck] each return err, and
 // [niceyaml.IsInvalid] must not report either result. Each result must
@@ -127,7 +127,7 @@ func TestSchema_ValidateValue_Conformance(t *testing.T) {
 	t.Parallel()
 
 	// A record requires a name, and takes members of several types under
-	// it, each closed to members its schema does not name.
+	// it, each closed to members that its schema does not name.
 	const record = `{
 		"type": "object",
 		"properties": {
@@ -189,10 +189,11 @@ func TestSchema_ValidateValue_Conformance(t *testing.T) {
 	}`
 
 	tcs := map[string]struct {
-		// The schema, or record when empty.
+		// The schema, or record when it is empty.
 		schema string
 		value  any
-		// The text of the error, or empty for a value the schema accepts.
+		// The text of the error, or empty for a value that the schema
+		// accepts.
 		err string
 	}{
 		"valid data": {
@@ -335,7 +336,7 @@ func TestSchema_ValidateValue_Conformance(t *testing.T) {
 		},
 		// YAML decodes .nan and .inf into non-finite float64 values. These
 		// are not JSON-encodable, but the validator treats them as numbers
-		// rather than surfacing an opaque marshaling error.
+		// rather than return an opaque marshaling error.
 		"NaN is a number": {
 			schema: numberX,
 			value:  map[string]any{"x": math.NaN()},
@@ -349,7 +350,7 @@ func TestSchema_ValidateValue_Conformance(t *testing.T) {
 			value:  map[string]any{"x": math.Inf(-1)},
 		},
 		// Boolean schemas are valid in JSON Schema. A true schema accepts
-		// everything, and a false schema rejects everything.
+		// every value, and a false schema rejects every value.
 		"true schema accepts a string":  {schema: "true", value: "anything"},
 		"true schema accepts a number":  {schema: "true", value: 42},
 		"true schema accepts a mapping": {schema: "true", value: map[string]any{"key": "value"}},
@@ -473,7 +474,7 @@ func TestCompile_RequireRefs(t *testing.T) {
 			schema: `{"properties": {"a": {"$ref": "` + nope + `"}}}`,
 		},
 		// The compile cannot tell which documents a resolver of the
-		// caller's serves, so the validation reports the ref.
+		// caller's serves, so the validation reports the $ref.
 		"resolver that does not serve the document": {
 			opts:   []schema.CompileOption{serving},
 			schema: `{"properties": {"a": {"$ref": "https://example.invalid/other.json"}}}`,
@@ -521,16 +522,16 @@ func TestCompile_Document(t *testing.T) {
 	}
 
 	tcs := map[string]struct {
-		// Wrapped by the compile error, if any.
+		// The error that the compile error wraps, or nil.
 		err error
-		// The limit error that the compile error holds, if any.
+		// The limit error that the compile error holds, or nil.
 		limit *niceyaml.LimitError
 		// The schema document, in JSON or YAML.
 		schema string
-		// Text the compile error holds, or empty for a schema that
+		// Text that the compile error holds, or empty for a schema that
 		// compiles.
 		want string
-		// Documents the schema accepts and documents it rejects.
+		// Documents that the schema accepts and documents that it rejects.
 		valid   []string
 		invalid []string
 	}{
@@ -593,8 +594,8 @@ func TestCompile_Document(t *testing.T) {
 			schema:  "false\n",
 			invalid: unnamed,
 		},
-		// The first byte picks the JSON reader, and nothing reads the data
-		// as YAML after the JSON reader refuses it.
+		// The first byte picks the JSON reader, and the compile does not
+		// read the data as YAML after the JSON reader refuses it.
 		"YAML flow mapping": {
 			schema: "{required: [name]}",
 			want:   "compile schema: JSON decode: ",
@@ -607,8 +608,8 @@ func TestCompile_Document(t *testing.T) {
 			schema: `{'required': ['name']}`,
 			want:   "compile schema: JSON decode: ",
 		},
-		// Read as YAML, the member is null, and the schema accepts every
-		// document.
+		// A YAML reader reads the member as null, and the schema then
+		// accepts every document.
 		"JSON member with no value": {
 			schema: `{"required": }`,
 			want:   "compile schema: JSON decode: ",
@@ -630,7 +631,8 @@ func TestCompile_Document(t *testing.T) {
 			want:   `compile schema: YAML decode: 2:1: mapping key "type" already defined`,
 		},
 		// The go-yaml decoder takes far more memory than the text, so the
-		// decode refuses text past the load limit. JSON has no such limit.
+		// decode refuses text past the load limit. JSON does not have such
+		// a limit.
 		"YAML past the load limit": {
 			schema: "required: [name]\n" + strings.Repeat("#", schema.DefaultLoadLimit),
 			want:   "compile schema: YAML decode: text is larger than 10 MiB",
@@ -752,7 +754,7 @@ func TestCompile_Document(t *testing.T) {
 					assert.False(t, ok, "LimitError in %v", err)
 				}
 
-				// The text of the schema is at fault, and no document is.
+				// The text of the schema is at fault, and not a document.
 				require.NotErrorIs(t, err, niceyaml.ErrSyntax)
 				require.NotErrorIs(t, err, schema.ErrExcessiveAliasing)
 				assert.False(t, niceyaml.IsInvalid(err), "IsInvalid(%v)", err)
@@ -788,10 +790,10 @@ func TestSchema_UnresolvableRef(t *testing.T) {
 
 	// Each schema compiles with a $ref that does not resolve, either
 	// because the compile does not require it to or because a resolver of
-	// the caller's stands in for the check. The validator reports the ref
-	// when it walks to it, so the failure arrives at the location of the
-	// value that referenced it. The schema is at fault, not the document,
-	// so every case wraps ErrValidate.
+	// the caller's replaces the check. The validator reports the $ref when
+	// it reaches it, so the failure has the location of the value that
+	// referenced it. The schema is at fault, not the document, so every
+	// case wraps ErrValidate.
 	tcs := map[string]struct {
 		data   map[string]any
 		err    error
@@ -857,7 +859,7 @@ func TestSchema_UnresolvableRef(t *testing.T) {
 			require.ErrorAs(t, err, &failure)
 			assert.Equal(t, jsonschema.KeywordRef, failure.Keyword)
 
-			// The schema is at fault, so the error is no fault of the
+			// The schema is at fault, so the error is not a fault of the
 			// value, even beside a violation.
 			assert.False(t, niceyaml.IsInvalid(err))
 
@@ -880,7 +882,7 @@ func TestSchema_UnresolvableRef(t *testing.T) {
 		doc := yamltest.FirstDocument(t, "a: 1\n")
 
 		// ValidateValue returns the failure inside Unchecked, so a decode
-		// does not presume the document at fault for it.
+		// does not treat the document as at fault for it.
 		var data map[string]any
 
 		err := doc.DecodeInto(t.Context(), &data,
@@ -896,13 +898,13 @@ func TestSchema_UnresolvableRef(t *testing.T) {
 func TestSchema_PathTarget(t *testing.T) {
 	t.Parallel()
 
-	// The validator chooses key vs value highlighting based on the type of
-	// validation error. Each case checks which part of the YAML the error
-	// overlay style wraps.
+	// The validator chooses whether to highlight the key or the value by
+	// the keyword of the violation. Each case checks which part of the YAML
+	// the error overlay style wraps.
 	tcs := map[string]struct {
 		schema string
 		input  string
-		want   string // The text the error style wraps.
+		want   string // The text that the error style wraps.
 	}{
 		"type error highlights value": {
 			schema: `{
@@ -923,8 +925,9 @@ func TestSchema_PathTarget(t *testing.T) {
 			want: "extra",
 		},
 		"required error highlights the parent key": {
-			// A missing required property carries the path it would have,
-			// which binds at the key of the mapping that lacks it.
+			// A missing required property carries the path that it has when
+			// it is present, which binds at the key of the mapping that
+			// does not have it.
 			schema: `{
 				"type": "object",
 				"properties": {
@@ -1038,8 +1041,8 @@ func TestSchema_PathTarget(t *testing.T) {
 		},
 		"propertyNames error highlights the offending key": {
 			// The library reports a propertyNames violation at the
-			// offending property with keyword "propertyNames", so the
-			// validator targets the bad key.
+			// offending property with the keyword "propertyNames", so the
+			// error binds at that key.
 			schema: `{
 				"type": "object",
 				"properties": {
@@ -1122,9 +1125,9 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 	// YAML decodes !!binary into []byte and !!timestamp into time.Time,
 	// neither of which the JSON Schema validator accepts. The validator
 	// converts them to their JSON spellings, so a tagged scalar does not
-	// suppress every other constraint in the document. A !!timestamp the
-	// source wrote as a bare date becomes a full-date, the spelling the
-	// same date has without the tag, also behind an alias or a merge key.
+	// suppress every other constraint in the document. A !!timestamp that
+	// the source wrote as a bare date becomes a full-date, also behind an
+	// alias or a merge key. The same date has that spelling without the tag.
 	//
 	// Several cases share a schema, which takes a date-time or a date for
 	// d, or a date for the d of the mapping under m.
@@ -1294,7 +1297,7 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 			input: `m: {<<: {0x10: !!timestamp 2001-12-14}, "0x10": 5}`,
 		},
 		"merge sequence keeps the earlier source's date": {
-			// An earlier merge source sets d over a later one.
+			// An earlier merge source sets d in place of a later one.
 			schema: dateInM,
 			input: stringtest.Input(`
 				b1: &b1
@@ -1355,9 +1358,9 @@ func TestSchema_YAMLNativeTypes(t *testing.T) {
 	}
 }
 
-// requestSchema is a schema for the body of a request, which comes from no
-// document. A port of 0 breaks its minimum, and a body with no name breaks
-// its required.
+// requestSchema is a schema for the body of a request, which does not come
+// from a document. A port of 0 breaks its minimum, and a body without a
+// name breaks its required.
 const requestSchema = `{
 	"type": "object",
 	"properties": {
@@ -1375,7 +1378,7 @@ var (
 		"  port: 0",
 	)
 
-	// A sentinel a caller wraps beside the error of a check.
+	// A sentinel that a caller wraps beside the error of a check.
 	errPlaceCheck = errors.New("check")
 
 	// The error of [failingMarshaler].
@@ -1391,8 +1394,8 @@ func TestSchema_ValidateValue(t *testing.T) {
 
 	v := compileSchema(t, requestSchema)
 
-	// The value came from no document, so the error is bound to a source
-	// with no text and no name. Its text then names the path of each
+	// The value did not come from a document, so the error is bound to a
+	// source without text or a name. Its text then names the path of each
 	// violation wherever the error prints.
 	tcs := map[string]struct {
 		data       map[string]any
@@ -1429,20 +1432,21 @@ func TestSchema_ValidateValue(t *testing.T) {
 			err := v.ValidateValue(t.Context(), tc.data)
 			require.EqualError(t, err, tc.want)
 
-			// A wrapper and a join keep the text of the error they hold,
-			// so each path shows through both.
+			// A wrapper and a join keep the text of the error that they
+			// hold, so each path shows through both.
 			assert.Equal(t, tc.want, fmt.Sprintf("%v", err))
 			require.EqualError(t, fmt.Errorf("invalid request: %w", err), "invalid request: "+tc.want)
 			require.EqualError(t, errors.Join(errors.New("other failure"), err), "other failure\n"+tc.want)
 
-			// The value is at fault, and the first violation is in reach.
+			// The value is at fault, and errors.As finds the first
+			// violation.
 			assert.True(t, niceyaml.IsInvalid(err))
 			require.NotErrorIs(t, err, schema.ErrValidate)
 
 			assert.Equal(t, jsonschema.KeywordMinimum, requireViolation(t, err).Keyword)
 
-			// The source does not hold a line to excerpt, so the tree
-			// stands alone, without a line that says so.
+			// The source does not hold a line to excerpt, so the tree does
+			// not hold a line that says so.
 			assert.Equal(t, tc.wantFormat, niceyaml.FormatError(err))
 			assert.Equal(t, tc.wantFormat, fmt.Sprintf("%+v", err))
 
@@ -1463,8 +1467,8 @@ func TestSchema_ValidateValue(t *testing.T) {
 
 			assert.Equal(t, tc.wantPaths, gotPaths)
 
-			// The value came from no document, so no binding of the result
-			// names a Node, a document, or the index of one.
+			// The value did not come from a document, so no binding of the
+			// result names a Node, a document, or the index of one.
 			for _, b := range yamltest.BoundIn(err) {
 				_, ok := b.Node()
 				assert.False(t, ok)
@@ -1475,7 +1479,7 @@ func TestSchema_ValidateValue(t *testing.T) {
 				_, ok = b.DocumentIndex()
 				assert.False(t, ok)
 
-				// The reason for a path is the one of a document with no
+				// The reason for a path is the one of a document without
 				// content, which FormatError leaves out.
 				if _, hasPath := b.Path(); hasPath {
 					require.ErrorIs(t, b.Unresolved(), paths.ErrNoDocument)
@@ -1506,8 +1510,7 @@ func TestSchema_ValidateValue(t *testing.T) {
 		bound := yamltest.RequireSourceError(t, got)
 		assert.Same(t, doc.Source(), bound.Source())
 
-		// Placing the result builds a new error and leaves the result as
-		// it was.
+		// Rebase and Bind build a new error and do not change the result.
 		require.EqualError(t, err, "$.port: 0 is less than 1")
 
 		require.ErrorAs(t, err, &bound)
@@ -1555,7 +1558,7 @@ type sharedFields struct {
 	B *string `yaml:"b"`
 }
 
-// hiddenCycle can point to itself through a field the encoder does not
+// hiddenCycle can point to itself through a field that the encoder does not
 // write.
 type hiddenCycle struct {
 	Self *hiddenCycle `yaml:"-"`
@@ -1574,7 +1577,7 @@ type typedDAG struct {
 }
 
 // newTypedDAG returns a chain of levels nodes, each of which points to the
-// node below it through both of its fields. The encoder writes 2^levels
+// node after it through both of its fields. The encoder writes 2^levels
 // copies of the last node.
 func newTypedDAG(levels int) *typedDAG {
 	var d *typedDAG
@@ -1586,8 +1589,8 @@ func newTypedDAG(levels int) *typedDAG {
 	return d
 }
 
-// typedTree points back to its parent. Its MarshalYAML method writes the
-// name and the children alone, so the encoder does not follow the parent.
+// typedTree points back to its parent. Its MarshalYAML method writes only
+// the name and the children, so the encoder does not follow the parent.
 type typedTree struct {
 	Parent   *typedTree   `yaml:"parent"`
 	Name     string       `yaml:"name"`
@@ -1646,7 +1649,8 @@ func (e endlessMarshaler) MarshalYAML(context.Context) (any, error) {
 	return []any{e + 1}, nil
 }
 
-// sharedMarshaler writes the value it holds from its MarshalYAML method.
+// sharedMarshaler writes the value that it holds from its MarshalYAML
+// method.
 type sharedMarshaler struct {
 	value any
 }
@@ -1681,7 +1685,7 @@ func nestedLevels(depth int) any {
 	return levels
 }
 
-// taggedText writes itself as the YAML text it holds, such as a tagged
+// taggedText writes itself as the YAML text that it holds, such as a tagged
 // scalar.
 type taggedText string
 
@@ -2209,19 +2213,19 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 	doc := yamltest.FirstDocument(t, requestDocument, niceyaml.WithName("app.yaml"))
 	base := paths.Doc().Child("request")
 
-	// A port of 0 breaks the schema once, and a request with no name
+	// A port of 0 breaks the schema once, and a request without a name
 	// breaks it a second time.
 	one := v.ValidateValue(t.Context(), map[string]any{"port": 0, "name": "x"})
 	two := v.ValidateValue(t.Context(), map[string]any{"port": 0})
 
-	// The result stands in no document, so Rebase and Bind place it as
-	// they place an error that no source bound yet. Each path then shows
+	// The result does not stand in a document, so Rebase and Bind place it
+	// as they place an error that no source bound yet. Each path then shows
 	// once, with or without a wrapper around the result.
 	tcs := map[string]struct {
 		result      error
 		wantBound   string
 		wantWrapped string
-		// The result bound through the root with no Rebase, where each
+		// The result bound through the root without a Rebase, where each
 		// path reads from the root of the document.
 		wantRoot string
 	}{
@@ -2276,7 +2280,7 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 			)
 
 			// A wrapper that names a sentinel beside the result reads as a
-			// wrapper around the result alone.
+			// wrapper around only the result.
 			require.EqualError(t,
 				doc.Bind(niceyaml.Rebase(fmt.Errorf("%w: %w", errPlaceCheck, err), base)),
 				tc.wantWrapped,
@@ -2287,7 +2291,7 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 			require.EqualError(t, yamltest.At(t, doc, base).Bind(err), tc.wantBound)
 			require.EqualError(t, doc.Bind(err), tc.wantRoot)
 
-			// A summary and a join place each result they hold.
+			// A summary and a join place each result that they hold.
 			require.EqualError(t,
 				doc.Bind(niceyaml.Rebase(errors.Join(err), base)),
 				tc.wantBound,
@@ -2334,9 +2338,10 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 	t.Run("a wrapper that rewrites the text keeps its text", func(t *testing.T) {
 		t.Parallel()
 
-		// The text of each wrapper holds the text of the result nowhere,
-		// or twice, so no path could leave it. The document places every
-		// violation all the same, and the wrapper keeps the text it wrote.
+		// The text of each wrapper does not hold the text of the result, or
+		// holds it twice, so a binding cannot remove a path from it. The
+		// document still places every violation, and the wrapper keeps the
+		// text that it wrote.
 		tcs := map[string]struct {
 			err  error
 			want string
@@ -2436,8 +2441,8 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 
 		const want = "app.yaml:2:9: $.request.port: 0 is less than 1"
 
-		// Invalid and Locate with no option add nothing to the result, so
-		// it places as it does alone.
+		// Invalid and Locate without an option do not add anything to the
+		// result, so it places as it does without them.
 		require.EqualError(t, request.Bind(niceyaml.Invalid(one)), want)
 		require.EqualError(t, request.Bind(niceyaml.Locate(one)), want)
 		require.EqualError(t, doc.Bind(niceyaml.Rebase(niceyaml.Invalid(one), base)), want)
@@ -2459,9 +2464,9 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 		at := niceyaml.AtPath(paths.Current())
 		why := niceyaml.WithDetails(errors.New("the body of the request"))
 
-		// An Error writes the message of the error it wraps, so the Error
-		// binds around the violations as it binds around errors that no
-		// source bound yet. No line keeps a path from the value.
+		// An Error writes the message of the error that it wraps, so the
+		// Error binds around the violations as it binds around errors that
+		// no source bound yet. No line keeps a path from the value.
 		tcs := map[string]struct {
 			err         error
 			want        string
@@ -2573,8 +2578,8 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 		require.Len(t, violations, 2)
 
 		// A caller that keeps only some of the violations places the ones
-		// it keeps, and each stands in the document as it does when the
-		// caller places the whole result.
+		// that it keeps, and each stands in the document as it does when
+		// the caller places the whole result.
 		want := []string{
 			"app.yaml:2:9: $.request.port: 0 is less than 1",
 			`app.yaml:1:1: $.request.name: missing required property "name"`,
@@ -2586,7 +2591,8 @@ func TestSchema_ValidateValue_Place(t *testing.T) {
 			assert.True(t, niceyaml.IsInvalid(placed))
 			yamltest.AssertBoundTo(t, doc.Source(), placed)
 
-			// The violation itself stays where the result put it.
+			// The violation itself remains bound to the source of the
+			// result.
 			assert.NotSame(t, doc.Source(), violation.Source())
 		}
 
@@ -2667,9 +2673,9 @@ type placeConfig struct {
 	Request placeRequest `yaml:"request"`
 }
 
-// placeRequest checks itself against a schema the test sets before the
+// placeRequest checks itself against a schema that the test sets before the
 // decode, and returns what ValidateValue returns. With invalid, it returns
-// that result inside [niceyaml.Invalid] with no option. With rewrite, it
+// that result inside [niceyaml.Invalid] without an option. With rewrite, it
 // returns that result inside a [yamltest.RewriteError]. The encoder writes
 // an empty name, so the request passes the required keyword.
 type placeRequest struct {
@@ -2705,8 +2711,8 @@ func TestSchema_ValidateValue_OrderedMap(t *testing.T) {
 	// ValidateValue converts each one to a map with the same members, so
 	// the schema checks the data as it checks a plain decode.
 	//
-	// Each level of the bomb maps ten keys to the level below, so the last
-	// level expands to 10^4 mappings.
+	// Each level of the bomb maps ten keys to the level under it, so the
+	// last level expands to 10^4 mappings.
 	var bomb strings.Builder
 
 	bomb.WriteString("l0: &l0 {a: x}\n")
@@ -2791,8 +2797,8 @@ func TestSchema_ValidateValue_OrderedMap(t *testing.T) {
 			v := compileSchema(t, tc.schema)
 
 			// The source turns the alias limit off, so the bomb decodes.
-			// ValidateValue does not take a source, and it applies the
-			// limit to the value all the same.
+			// ValidateValue does not take a source, and it still applies
+			// the limit to the value.
 			doc := yamltest.FirstDocument(t, tc.input, niceyaml.WithAliasLimit(false))
 
 			data, err := doc.Decode[any](t.Context(), niceyaml.WithYAMLOrderedMaps(true))
@@ -2819,8 +2825,8 @@ func TestSchema_Check_OrderedMapDates(t *testing.T) {
 	t.Parallel()
 
 	// The niceyaml.WithYAMLOrderedMaps option reaches the decode that gets
-	// it and not the decode the schema runs. So the schema reads plain
-	// maps, and a date-only timestamp under a key the decoder respells
+	// it and not the decode that the schema runs. So the schema reads plain
+	// maps, and a date-only timestamp under a key that the decoder respells
 	// keeps its full-date spelling.
 	v := compileSchema(t,
 		`{"additionalProperties": {"type": "string", "format": "date"}}`,
@@ -2855,8 +2861,8 @@ func TestSchema_AliasExpansion(t *testing.T) {
 	// A decode shares an anchored map, slice, or !!binary between its
 	// aliases. So each alias adds a full copy of the anchored value to the
 	// data that the validator reads, and each level of aliases nested in
-	// aliases multiplies it. Validation rejects such a value before
-	// checking it, and rejects a value that contains itself.
+	// aliases multiplies it. Validation rejects such a value before it
+	// checks it, and rejects a value that contains itself.
 	t.Run("documents", func(t *testing.T) {
 		t.Parallel()
 
@@ -2889,15 +2895,14 @@ func TestSchema_AliasExpansion(t *testing.T) {
 				excessive: true,
 			},
 			"binary aliased a few times": {
-				// The aliases make up nine tenths of the base64 text,
-				// which stays within the limit.
+				// The aliases make up nine tenths of the base64 text, which
+				// is within the limit.
 				schema: `{"properties": {"list": {"items": {"type": "string"}}}}`,
 				input:  binaryAliases(4<<10, 10),
 			},
 			"small mapping aliased in each item of a long list": {
 				// Each alias counts as a node of the document, so the 150
-				// aliases stay a small enough share of what a decode
-				// reads.
+				// aliases are a small enough share of what a decode reads.
 				schema: `{"properties": {"matrix": {"items": {"required": ["os"]}}}}`,
 				input: stringtest.LinesLF(
 					"base: &b {os: linux, arch: amd64, go: stable, cgo: false}",
@@ -2961,9 +2966,9 @@ func TestSchema_AliasExpansion(t *testing.T) {
 				v := compileSchema(t, tc.schema)
 				doc := yamltest.FirstDocument(t, tc.input)
 
-				// A source with the alias limit off decodes the value
-				// ValidateValue checks, which applies the limit to it all
-				// the same.
+				// A source with the alias limit off decodes the value that
+				// ValidateValue checks, and ValidateValue still applies the
+				// limit to it.
 				trusted := yamltest.FirstDocument(t, tc.input, niceyaml.WithAliasLimit(false))
 
 				data, err := trusted.Decode[any](t.Context())
@@ -2993,17 +2998,17 @@ func TestSchema_AliasExpansion(t *testing.T) {
 	// spells a key or a !!str value that holds one. It also reads a
 	// mapping that a merge key brings in again at every merge. Such a
 	// document costs its expanded size while it decodes, and the decoded
-	// value might share nothing, as when a later key replaces the member
-	// that held the anchors. Each case runs Check alone, because a decode
-	// of the document pays that cost.
+	// value might not share anything, as when a later key replaces the
+	// member that held the anchors. Each case runs Check alone, because a
+	// decode of the document pays that cost.
 	t.Run("decoded aliases", func(t *testing.T) {
 		t.Parallel()
 
 		// The alias key *k spells a, so it replaces the member that holds
-		// the levels, and the decoded value drops them.
+		// the levels, and the decoded value does not hold them.
 		lists := "k: &k a\n" + yamltest.AliasLevels(7) + "*k : small\n"
 
-		// The mapping under b spells the last level out as a key.
+		// The mapping under b writes the last level as a key.
 		keyed := lists + yamltest.AliasKey("b", 7)
 
 		// The sequence k lists 500 aliases to a scalar of 2000 bytes.
@@ -3083,10 +3088,10 @@ func TestSchema_AliasExpansion(t *testing.T) {
 			})
 		}
 
-		// The document keeps its count for every Node of it. So each Node
-		// that holds an alias gets the verdict of the whole document, even
-		// when several check at once. A Node without an alias decodes on
-		// its own.
+		// The document keeps its count for every Node of it. So the alias
+		// limit treats each Node that holds an alias as it treats the whole
+		// document, even when several check at once. A Node without an
+		// alias decodes on its own.
 		t.Run("nodes of one document", func(t *testing.T) {
 			t.Parallel()
 
@@ -3193,8 +3198,8 @@ func TestSchema_AliasExpansion(t *testing.T) {
 	})
 
 	// A source with the alias limit off decodes and validates a document
-	// the limit refuses. The schema then reads every use of every alias,
-	// so each case stays small.
+	// that the limit refuses. The schema then reads every use of every
+	// alias, so each case is small.
 	t.Run("sources with the limit off", func(t *testing.T) {
 		t.Parallel()
 
@@ -3247,7 +3252,7 @@ func TestSchema_AliasExpansion(t *testing.T) {
 		v := compileSchema(t, `{"maxProperties": 5}`)
 
 		// The refusal binds at an alias of the document, even for a node
-		// below the root.
+		// under the root.
 		tcs := map[string]struct {
 			path  paths.Path
 			input string
@@ -3434,8 +3439,8 @@ func TestSchema_AliasExpansion(t *testing.T) {
 				err:  schema.ErrValidate,
 			},
 			"bytes under two keys": {data: map[string]any{"a": bin, "b": bin}},
-			// A key that is no string prints in full as the member name,
-			// so it counts as a value does.
+			// A key that is not a string appears in full as the member
+			// name, so it counts as a value does.
 			"ordered mapping key containing itself": {
 				data: yaml.MapSlice{{Key: selfSlice, Value: 1}},
 				err:  schema.ErrValidate,
@@ -3657,7 +3662,7 @@ func TestSchema_SubErrorAnnotations(t *testing.T) {
 				assert.Contains(t, errOutput, annotation)
 			}
 
-			// Unwrap includes the main error plus its nested errors.
+			// Unwrap includes the main error and its nested errors.
 			assert.Len(t, yamltest.RequireError(t, err).Unwrap(), tc.wantNestedErrors+1)
 		})
 	}
@@ -3678,11 +3683,11 @@ func TestSchema_ErrorPaths(t *testing.T) {
 	}
 
 	// A single violation puts its path on the main error. Several
-	// violations leave the main error without a path and expose one path
-	// per problem below it. A binding reports the `$` path from the root
-	// of the document. ValidateValue binds to a source that does not hold
-	// a document, so its `$` is the value. Each case holds the result of
-	// one validation, and want is the first line that FormatError prints.
+	// violations leave the main error without a path and report one path
+	// per problem under it. A binding reports the `$` path from the root of
+	// the document. ValidateValue binds to a source that does not hold a
+	// document, so its `$` is the value. Each case holds the result of one
+	// validation, and want is the first line that FormatError prints.
 	tcs := map[string]struct {
 		result          error
 		want            string
@@ -3945,8 +3950,8 @@ func TestSchema_Check_SyntaxError(t *testing.T) {
 			`)), 2)
 			require.ErrorIs(t, docs[1].Err(), niceyaml.ErrSyntax)
 
-			// The second document did not parse, so the schema has no data
-			// to check and returns the syntax error.
+			// The second document did not parse, so the schema does not
+			// have data to check and returns the syntax error.
 			assert.Same(t, docs[1].Err(), v.Check(t.Context(), docs[1]))
 			assert.Same(t, docs[1].Err(), docs[1].Validate(t.Context(), v))
 
@@ -4006,8 +4011,8 @@ func TestSchema_Check_Bound(t *testing.T) {
 				"menu.yaml:2:8: $.price: -1 is less than 0",
 			),
 		},
-		// The summary stands above violations that say where they point,
-		// so the scoped node gives it no location.
+		// The summary heads violations that say where they point, so the
+		// scoped node does not give it a location.
 		"several violations in a scoped node": {
 			input: stringtest.Input(`
 				items:
@@ -4025,8 +4030,8 @@ func TestSchema_Check_Bound(t *testing.T) {
 			input: "price: *nope\n",
 			want:  `menu.yaml:1:8: $.price: could not find alias "nope"`,
 		},
-		// The decode the schema runs refuses the document, and binds the
-		// error at the alias that repeats the most.
+		// The decode that the schema runs refuses the document, and binds
+		// the error at the alias that repeats the most.
 		"a document past the alias limit": {
 			input:     yamltest.AliasLevels(7),
 			want:      "menu.yaml:9:10: aliases expand the document past the alias limit",
@@ -4077,8 +4082,8 @@ func TestSchema_Check_Bound(t *testing.T) {
 		require.EqualError(t, err, want)
 		assert.Equal(t, "minimum", requireViolation(t, err).Keyword)
 
-		// The path of the violation reads from the node the schema got,
-		// and the binding carries it from the root.
+		// The path of the violation reads from the node that the schema
+		// got, and the binding carries it from the root.
 		bound := yamltest.RequireSourceError(t, err)
 		assert.Same(t, item, yamltest.BoundNode(t, bound))
 		assert.Equal(t, "$.items[1].price", yamltest.PathOf(t, bound).String())
@@ -4110,8 +4115,8 @@ func TestSchema_Check_Bound(t *testing.T) {
 		err := named.Check(t.Context(), item)
 		require.Error(t, err)
 
-		// A wrapper prints the text of the result, so each violation stays
-		// in a log line that holds only the wrapper.
+		// A wrapper prints the text of the result, so each violation
+		// appears in a log line that holds only the wrapper.
 		assert.Equal(t, stringtest.JoinLF(
 			"item: menu.yaml: 2 schema violations",
 			"menu.yaml:2:12: $.items[0].price: -1 is less than 0",
@@ -4183,14 +4188,14 @@ func TestSchema_Check_Bound(t *testing.T) {
 func TestSchema_SourcePath(t *testing.T) {
 	t.Parallel()
 
-	// A violation's path spells each key as the source does, so a key the
-	// decoder respells, such as 0x10 for the member name 16, still names
-	// the member. The path prints in the error and resolves with Node.At.
-	// Where the walk cannot tell which key in the source names the member,
-	// the path keeps the decoded name, which Node.At does not resolve. The
-	// error binds at the node of the member where the walk reached it, and
-	// at the key of the mapping that holds the member where the walk did
-	// not. Such a case sets unresolved.
+	// A violation's path spells each key as the source does, so a key that
+	// the decoder respells, such as 0x10 for the member name 16, still
+	// names the member. The path prints in the error and resolves with
+	// Node.At. Where the walk cannot tell which key in the source names the
+	// member, the path keeps the decoded name, which Node.At does not
+	// resolve. The error binds at the node of the member where the walk
+	// reached it, and at the key of the mapping that holds the member where
+	// the walk did not. Such a case sets unresolved.
 	//
 	// Several cases share a schema, which takes strings for the members of
 	// the document, or integers for the members of the mapping under m or
@@ -4250,7 +4255,7 @@ func TestSchema_SourcePath(t *testing.T) {
 			want: `2:5: $.'': expected ["string", "object"], got "integer"`,
 		},
 		"respelled key wins over a later merge key": {
-			// The key of the mapping wins over the merge, so the member 16
+			// The key of the mapping replaces the merge, so the member 16
 			// holds x, and the path names the key of the mapping.
 			schema: integersInUser,
 			input: stringtest.Input(`
@@ -4262,7 +4267,7 @@ func TestSchema_SourcePath(t *testing.T) {
 		},
 		"key wins over a later merge key of the same spelling": {
 			// A path through 0x10 selects the key of the mapping, which
-			// wins over the key that the merge brings in.
+			// hides the key that the merge brings in.
 			schema: integersInUser,
 			input: stringtest.Input(`
 				user:
@@ -4281,7 +4286,7 @@ func TestSchema_SourcePath(t *testing.T) {
 		},
 		"later key shadows a merged member": {
 			// The decoder sets 0x10: x after the merge, so the member 16
-			// holds x rather than the 5 the merge brings in.
+			// holds x rather than the 5 that the merge brings in.
 			schema: integersInM,
 			input:  stringtest.LinesLF("b: &b {16: 5}", "m: {<<: *b, 0x10: x}"),
 			want:   `2:19: $.m.0x10: expected "integer", got "string"`,
@@ -4297,16 +4302,16 @@ func TestSchema_SourcePath(t *testing.T) {
 			unresolved: true,
 		},
 		"tagged alias key replaces an earlier key": {
-			// The tag might change the name the alias key decodes to, so
-			// the key 0x10 before it cannot name the member 16.
+			// The tag might change the name that the alias key decodes to,
+			// so the key 0x10 before it cannot name the member 16.
 			schema: integersInM,
 			input:  stringtest.LinesLF("a: &k 16", "m: {0x10: 5, ? !!str *k : x}"),
 			opts:   duplicates,
 			want:   `2:27: $.m.16: expected "integer", got "string"`,
 		},
 		"merge source with a tagged alias key": {
-			// A key of the merge source may decode to any name, so the key
-			// 0x10 of a later source cannot name the member 16.
+			// A key of the merge source might decode to any name, so the
+			// key 0x10 of a later source cannot name the member 16.
 			schema: integersInM,
 			input: stringtest.Input(`
 				a: &k 16
@@ -4345,7 +4350,7 @@ func TestSchema_SourcePath(t *testing.T) {
 		},
 		"null-tagged empty key": {
 			// The key decodes to null, and the path spells it as the empty
-			// key the source writes.
+			// key that the source writes.
 			schema: stringMembers,
 			input:  stringtest.LinesLF(`!!null "": 5`),
 			want:   `1:12: $.'': expected "string", got "integer"`,
@@ -4439,8 +4444,8 @@ func TestSchema_SourcePath(t *testing.T) {
 			want: `2:4: $.k: expected "string", got "integer"`,
 		},
 		"alias key overrides an earlier key": {
-			// The decoder keeps the member the alias key sets, so the path
-			// spells the keys below it.
+			// The decoder keeps the member that the alias key sets, so the
+			// path spells the keys under it.
 			schema: `{
 				"type": "object",
 				"properties": {
@@ -4559,11 +4564,10 @@ func TestSchema_SourcePath_ReferenceAlias(t *testing.T) {
 	t.Parallel()
 
 	// An alias to an anchor of a reference document resolves in the decode
-	// and not in the document, so the walk cannot follow it. The path
-	// keeps the decoded name of a member below the alias. A merge key that
-	// names such an alias might set a member of any name, so the key 0x10
-	// of a later source of that merge key cannot name the member 16
-	// either.
+	// and not in the document, so the walk cannot follow it. The path keeps
+	// the decoded name of a member under the alias. A merge key that names
+	// such an alias might set a member of any name, so the key 0x10 of a
+	// later source of that merge key cannot name the member 16 either.
 	refs := yamltest.References(stringtest.LinesLF(
 		"base: &base {0x10: x}",
 		"other: &other {k: 1}",
@@ -4615,9 +4619,9 @@ func TestSchema_SourcePath_HiddenKey(t *testing.T) {
 	// In each case another entry hides the key of the member that holds x.
 	// That entry is a later own key, or an own key or an earlier source
 	// beside the merge key that brings in the member. The path keeps the
-	// decoded name of that member and selects nothing, and the error binds
-	// at the x. The quoted "0x10" decodes to the member 0x10, as does an
-	// alias key whose anchor holds it.
+	// decoded name of that member and does not select anything, and the
+	// error binds at the x. The quoted "0x10" decodes to the member 0x10,
+	// as does an alias key whose anchor holds it.
 	//
 	// The integersBelowUser schema takes integers for the members of each
 	// mapping under user.
@@ -4708,8 +4712,8 @@ func TestSchema_SourcePath_HiddenKey(t *testing.T) {
 			`),
 			want: `3:9: $.user.16: expected "integer", got "string"`,
 		},
-		// In the cases of integersBelowUser, the x lies below the member
-		// of the hidden key, so the keys below keep their decoded names
+		// In the cases of integersBelowUser, the x is under the member of
+		// the hidden key, so the keys under it keep their decoded names
 		// too.
 		"below an own key before the merge key": {
 			schema: integersBelowUser,
@@ -4752,9 +4756,9 @@ func TestSchema_SourcePath_HiddenKeyName(t *testing.T) {
 
 	// The schema does not allow any member of user, so each violation
 	// points at a key. The merge brings in 0x10 as the member 16, and the
-	// quoted key "0x10" wins a path through 0x10. The path of the member
-	// 16 keeps its decoded name, and its error binds at the key the merge
-	// brings in.
+	// quoted key "0x10" takes a path through 0x10. The path of the member
+	// 16 keeps its decoded name, and its error binds at the key that the
+	// merge brings in.
 	v := compileSchema(t, `{
 		"type": "object",
 		"properties": {"user": {"additionalProperties": false}}
@@ -4786,10 +4790,10 @@ func TestSchema_SourcePath_SeveralViolations(t *testing.T) {
 	t.Parallel()
 
 	// Several violations lie under one mapping, and each path spells the
-	// key of the member the decode keeps. The cases cover the later of two
-	// keys that decode to 1, an explicit key written before a merge key,
-	// and an alias key. The path spells the alias key by the content of
-	// its anchor. A decode reads 1.0 and 1 as one name, so the source
+	// key of the member that the decode keeps. The cases cover the later of
+	// two keys that decode to 1, an explicit key written before a merge
+	// key, and an alias key. The path spells the alias key by the content
+	// of its anchor. A decode reads 1.0 and 1 as one name, so the source
 	// allows duplicate keys.
 	v := compileSchema(t, `{"additionalProperties": {"type": "integer"}}`)
 
@@ -4825,11 +4829,11 @@ func TestSchema_SourcePath_MergeReads(t *testing.T) {
 	t.Parallel()
 
 	// Every member of m breaks the schema, and the violations of one Check
-	// share one limit on the nodes they read under the merge key. Check
-	// reports each violation past that limit too, with a path that keeps
-	// the decoded name of its key, which does not select an entry. With
-	// the alias limit off on the Source, Check reads every merge source
-	// and spells every key.
+	// share one limit on the nodes that they read under the merge key.
+	// Check reports each violation past that limit too, with a path that
+	// keeps the decoded name of its key, which does not select an entry.
+	// With the alias limit off on the Source, Check reads every merge
+	// source and spells every key.
 	v := compileSchema(t, integersInM)
 
 	tcs := map[string]struct {
@@ -4887,10 +4891,10 @@ func TestSchema_SourcePath_MergeReads(t *testing.T) {
 func TestSchema_RefToRejectingSchema(t *testing.T) {
 	t.Parallel()
 
-	// A $ref can resolve to a schema that allows nothing. Such a $ref
-	// fails as a violation of the document, at the value that the
-	// reference applies to, and not as a reference that the validator
-	// could not resolve.
+	// A $ref can resolve to a schema that does not allow any value. Such a
+	// $ref fails as a violation of the document, at the value that the
+	// reference applies to, and not as a reference that the validator could
+	// not resolve.
 	tcs := map[string]string{
 		"false":  `{"$defs": {"never": false}, "properties": {"a": {"$ref": "#/$defs/never"}}}`,
 		"not":    `{"$defs": {"never": {"not": {}}}, "properties": {"a": {"$ref": "#/$defs/never"}}}`,
@@ -4907,8 +4911,8 @@ func TestSchema_RefToRejectingSchema(t *testing.T) {
 			err := v.Check(t.Context(), yamltest.FirstDocument(t, "a: 1\n"))
 			require.NotErrorIs(t, err, schema.ErrValidate)
 
-			// Check binds the violation at the value the reference applies
-			// to.
+			// Check binds the violation at the value that the reference
+			// applies to.
 			bound := yamltest.RequireSourceError(t, err)
 			assert.Equal(t, "$.a", yamltest.PathOf(t, bound).String())
 			assert.Equal(t, position.New(0, 3), yamltest.PositionOf(t, bound))
@@ -5000,8 +5004,8 @@ func TestSchema_Dependencies(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, keysOf(whole.Dependencies()))
 
-		// A change to defs.json outside the directory of the schema leaves
-		// the cached schema in place until the program passes the
+		// A change to defs.json outside the directory of the schema does
+		// not drop the cached schema until the program passes the
 		// dependency to Invalidate.
 		yamltest.WriteFile(t, dir, "shared/defs.json", integerDefs)
 
@@ -5037,8 +5041,9 @@ func TestSchema_Dependencies(t *testing.T) {
 		assert.Equal(t, "schemas/defs.json", deps[1].Name())
 		assert.Equal(t, schema.FileFS(fsys, "schemas/defs.json").Key(), deps[1].Key())
 
-		// The Ref keeps the file system, so it drops the schema of fsys
-		// and not that of another file system with the same paths.
+		// The Ref keeps the file system, so Invalidate for the Ref drops
+		// the schema of fsys and not that of another file system with the
+		// same paths.
 		other := yamltest.MapFS(map[string]string{
 			"schemas/s.json":    refDefs,
 			"schemas/defs.json": stringDefs,
@@ -5476,7 +5481,8 @@ func TestSchema_WithoutFields(t *testing.T) {
 		assert.Same(t, closed.JSONSchema(), derived.JSONSchema())
 		assert.NotSame(t, closed, derived)
 
-		// The schema that WithoutFields derived from stays as it is.
+		// The call does not change the schema that WithoutFields derived
+		// from.
 		doc := yamltest.FirstDocument(t, "kind: Cafe\n")
 		require.ErrorIs(t, doc.Validate(t.Context(), closed), schema.ErrViolation)
 	})

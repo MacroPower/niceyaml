@@ -14,8 +14,8 @@ import (
 )
 
 // BenchmarkSchema_Check checks a list of small mappings against a schema
-// that matches it. So the time goes to reading the document and to the
-// schema check.
+// that matches it. So the benchmark measures the read of the document and
+// the schema check.
 func BenchmarkSchema_Check(b *testing.B) {
 	s := compileSchema(b, `{
 		"type": "object",
@@ -55,7 +55,7 @@ func BenchmarkSchema_Check(b *testing.B) {
 // BenchmarkSchema_Check_AliasedItems decodes each item of a list with the
 // schema as its validator, where every item holds an alias. The alias
 // count covers the whole document, so each item should reuse the count of
-// the first instead of walking the document again.
+// the first instead of a second walk of the document.
 func BenchmarkSchema_Check_AliasedItems(b *testing.B) {
 	s := compileSchema(b, `{"type": "object", "properties": {"name": {"type": "string"}}}`)
 

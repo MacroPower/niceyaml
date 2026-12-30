@@ -18,8 +18,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// fileOrURL is [schema.FileOrURL] for a reference the test knows names a
-// schema.
+// fileOrURL is [schema.FileOrURL] for a reference that the test knows names
+// a schema.
 func fileOrURL(t *testing.T, baseDir, ref string) schema.Ref {
 	t.Helper()
 
@@ -29,8 +29,8 @@ func fileOrURL(t *testing.T, baseDir, ref string) schema.Ref {
 	return r
 }
 
-// plainFileURL returns the file URL that spells path with no escapes, as a
-// document or a schema writes one by hand.
+// plainFileURL returns the file URL that spells path without escapes, as a
+// document or a schema that a person writes does.
 func plainFileURL(path string) string {
 	return "file://" + filepath.ToSlash(path)
 }
@@ -94,7 +94,7 @@ func TestFileOrURL(t *testing.T) {
 				fragment: "#/definitions/Foo",
 			},
 			// A colon is a legal character in a POSIX file name. Only a
-			// separator behind it makes a drive letter, so this path joins
+			// separator after it makes a drive letter, so this path joins
 			// baseDir like any other relative one.
 			"colon in a relative path": {
 				file:    "a:b.json",
@@ -147,7 +147,7 @@ func TestFileOrURL(t *testing.T) {
 
 		schemaData := []byte(`{"type": "object"}`)
 
-		// A URL ignores baseDir and needs none.
+		// A URL ignores baseDir and does not need one.
 		tcs := map[string]struct {
 			baseDir string
 			scheme  string
@@ -159,8 +159,9 @@ func TestFileOrURL(t *testing.T) {
 			"without a base directory": {
 				scheme: "http",
 			},
-			// The resolved URL keys the registry cache, so the scheme
-			// comes back in lower case however the reference spelled it.
+			// The resolved URL keys the registry cache, so FileOrURL
+			// returns the scheme in lower case however the reference
+			// spelled it.
 			"scheme in upper case": {
 				baseDir: "/some/dir",
 				scheme:  "HTTP",
@@ -242,9 +243,9 @@ func TestFileOrURL(t *testing.T) {
 			t.Skip("an escaped colon names the drive on Windows")
 		}
 
-		// The escaped colon names the directory /C: at the root, the form
-		// File keys it by. So the read looks for the file there rather
-		// than refusing a drive path.
+		// The escaped colon names the directory /C: at the root, which is
+		// the form that File keys it by. So the read looks for the file
+		// there rather than refuse a drive path.
 		url, _, err := load(t, fileOrURL(t, "/configs", "file:///C%3A/schemas/config.json"))
 		assert.Equal(t, "file:///C%3A/schemas/config.json", url)
 		require.ErrorIs(t, err, os.ErrNotExist)
@@ -265,10 +266,11 @@ func TestFileOrURL_BaseDir(t *testing.T) {
 
 	// A path that starts with a drive letter is absolute wherever a
 	// program reads it. So it never joins baseDir or needs one, and it
-	// names the schema File names for it. A colon anywhere else is part of
-	// a file name, and the path joins baseDir like any other relative one.
-	// A file URL with a remote host, or without a path, does not name a
-	// local path. So the whole reference is a relative file path too.
+	// names the schema that File names for it. A colon anywhere else is
+	// part of a file name, and the path joins baseDir like any other
+	// relative one. A file URL with a remote host, or without a path, does
+	// not name a local path. So the whole reference is a relative file path
+	// too.
 	baseDir := t.TempDir()
 
 	tcs := map[string]struct {
@@ -347,14 +349,14 @@ func TestFileOrURL_DotDotAfterSymlink(t *testing.T) {
 func TestFileOrURL_FileURL(t *testing.T) {
 	t.Parallel()
 
-	// A file URL names the schema File names for the local path the URL
-	// holds. A Windows file URL holds C:/schemas/config.json, with the
-	// drive letter first, so filepath.IsAbs reports the path absolute on
-	// Windows.
+	// A file URL names the schema that File names for the local path that
+	// the URL holds. A Windows file URL holds C:/schemas/config.json, with
+	// the drive letter first, so filepath.IsAbs reports the path absolute
+	// on Windows.
 	//
 	// Off Windows, a colon escaped as %3A names a directory at the root,
-	// which keeps its leading slash. Windows has no such directory, so
-	// there the escaped colon names the drive.
+	// which keeps its leading slash. Windows does not have such a
+	// directory, so there the escaped colon names the drive.
 	escapedRoot := "/C:"
 	if runtime.GOOS == "windows" {
 		escapedRoot = "C:"
@@ -418,7 +420,8 @@ func TestFileOrURL_FileURL(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// The path a file URL names does not need a base directory.
+			// The path that a file URL names does not need a base
+			// directory.
 			got := fileOrURL(t, "", tc.ref)
 			assert.Equal(t, fileURL(t, filepath.FromSlash(tc.path)), got.Key())
 		})
@@ -561,7 +564,8 @@ func TestRefBeside(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "https://example.com/schema.json", ref.Key())
 
-		// A file system alone gives the document no directory either.
+		// A file system without a file path does not give the document a
+		// directory either.
 		orphan := yamltest.FirstDocument(t, "kind: App\n", niceyaml.WithFS(bundle))
 
 		_, err = schema.RefBeside(orphan, "./schema.json")
@@ -715,10 +719,10 @@ func TestRefBeside_DotDotAfterSymlink(t *testing.T) {
 	assert.JSONEq(t, `{"type": "integer"}`, string(data))
 }
 
-// A relative file path with no file system names a file on disk only
+// A relative file path without a file system names a file on disk only
 // against the working directory. The author of the document does not pick
-// that directory. A relative reference beside such a path resolves
-// nowhere, even when the working directory holds the file it names.
+// that directory. A relative reference beside such a path does not resolve,
+// even when the working directory holds the file that it names.
 // [niceyaml.NewSourceFromFile] makes its path absolute, so its documents
 // still resolve. The test changes the process's working directory, so it
 // does not run in parallel.

@@ -24,7 +24,7 @@ func TestFile_FIFO(t *testing.T) {
 	// Opening a FIFO blocks until a writer opens the other end, and no
 	// writer opens it here. So the loader must refuse the path before it
 	// opens it. A file system that implements fs.StatFS stats the path
-	// without opening it, so the loader refuses a FIFO there before the
+	// without an open of it, so the loader refuses a FIFO there before the
 	// open too.
 	tcs := map[string]struct {
 		ref func(t *testing.T, dir string) schema.Ref

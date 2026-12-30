@@ -21,14 +21,14 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// objectSchema is the schema every handler of these tests serves where a
-// test needs a schema that compiles.
+// objectSchema is the schema that every handler of these tests serves where
+// a test needs a schema that compiles.
 const objectSchema = `{"type": "object", "$defs": {"a": {"type": "object"}}}`
 
 // recordingClient returns a client that answers each request from memory
 // through handler, as [handlerTransport] does. It also returns a function
-// that returns the URL of each request the client has sent, in order. No
-// request leaves the process, so a test names any host.
+// that returns the URL of each request that the client has sent, in order.
+// No request leaves the process, so a test names any host.
 func recordingClient(handler http.Handler) (*http.Client, func() []string) {
 	var (
 		mu   sync.Mutex
@@ -61,11 +61,11 @@ var anySchema = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 })
 
 // nonceDir starts a server that answers each path of routes, under a
-// directory named by a random nonce, through the handler routes holds for
-// it. It returns the URL of that directory, with no trailing slash, and
-// the count of the requests the routes answered. A stray request that
-// another process sends to a reused port then gets 404 and leaves the
-// count alone. The server closes when the test ends.
+// directory named by a random nonce, through the handler that routes holds
+// for it. It returns the URL of that directory, without a trailing slash,
+// and the count of the requests that the routes answered. A stray request
+// that another process sends to a reused port then gets 404 and does not
+// change the count. The server closes when the test ends.
 func nonceDir(t *testing.T, routes map[string]http.Handler) (string, *atomic.Int32) {
 	t.Helper()
 
@@ -355,7 +355,7 @@ func TestAllowURLPrefixes(t *testing.T) {
 		tcs := map[string]struct {
 			// The $ref of the schema at https://schemas.test/v1/s.json.
 			ref string
-			// Whether the registry fetches the document ref names.
+			// Whether the registry fetches the document that ref names.
 			want bool
 		}{
 			"under the prefix":                      {ref: "defs.json", want: true},
@@ -474,8 +474,8 @@ func TestAllowURLPrefixes(t *testing.T) {
 				assert.Contains(t, err.Error(), "fetch https://schemas.test/v1/s.json: redirect: URL not allowed")
 
 				// The FetchError of the requested URL holds the refused
-				// hop. Its Err wraps the sentinel, because the request
-				// went out.
+				// hop. Its Err wraps the sentinel, because the registry
+				// sent the request.
 				found := fetchErrors(err)
 				require.Len(t, found, 1)
 				assert.Equal(t, "https://schemas.test/v1/s.json", found[0].URL)
@@ -543,7 +543,8 @@ func TestAllowURLPrefixes(t *testing.T) {
 			require.ErrorIs(t, err, errStop)
 			assert.Equal(t, int32(1), calls.Load())
 
-			// The policy refuses a redirect before the client sees it.
+			// The policy refuses a redirect before it calls the
+			// CheckRedirect of the client.
 			_, err = reg.Schema(t.Context(), schema.URL("https://schemas.test/out"))
 			require.ErrorIs(t, err, schema.ErrURLNotAllowed)
 			assert.Equal(t, int32(1), calls.Load())
@@ -563,8 +564,8 @@ func TestAllowURLPrefixes(t *testing.T) {
 			require.ErrorContains(t, err, "stopped after 10 redirects")
 			assert.Len(t, requests(), 10)
 
-			// The registry fetches with a copy and leaves the client as it
-			// was.
+			// The registry fetches with a copy and does not change the
+			// client.
 			assert.Nil(t, client.CheckRedirect)
 		})
 	})
@@ -592,8 +593,8 @@ func TestAllowURLPrefixes(t *testing.T) {
 			start := time.Now()
 
 			_, err := reg.Schema(t.Context(), schema.URL("https://schemas.test/s.json"))
-			// The context of the lookup has no deadline, so the deadline
-			// came from the Timeout.
+			// The context of the lookup does not have a deadline, so the
+			// deadline came from the Timeout.
 			require.ErrorIs(t, err, schema.ErrLoad)
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 			assert.Equal(t, time.Second, time.Since(start))

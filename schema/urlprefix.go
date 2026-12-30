@@ -37,8 +37,8 @@ var ErrURLNotAllowed = errors.New("URL not allowed")
 //   - Each document that a $ref of a schema names.
 //   - Each hop of a redirect.
 //
-// A refused URL fails to load with an error wrapping [ErrURLNotAllowed]. A
-// loader from [WithLoader] serves the URLs under its prefix without a
+// A refused URL fails to load with an error that wraps [ErrURLNotAllowed].
+// A loader from [WithLoader] serves the URLs under its prefix without a
 // fetch, so the prefixes do not have to cover those URLs.
 //
 // The registry fetches with a copy of the client that [WithHTTPClient]
@@ -136,7 +136,7 @@ func (c *accessConfig) allowsURL(rawURL string) bool {
 }
 
 // checkURL returns nil when c lets the registry fetch rawURL, and an error
-// wrapping [ErrURLNotAllowed] that names rawURL otherwise.
+// that wraps [ErrURLNotAllowed] and names rawURL otherwise.
 func (c *accessConfig) checkURL(rawURL string) error {
 	if c.allowsURL(rawURL) {
 		return nil
@@ -328,7 +328,7 @@ func removeDotSegments(path string) string {
 			continue
 		}
 
-		// A dot segment at the end leaves the path ending in a slash.
+		// A path that ends in a dot segment ends in a slash without it.
 		if last {
 			kept = append(kept, "")
 		}

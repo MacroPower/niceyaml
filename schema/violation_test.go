@@ -17,7 +17,7 @@ import (
 )
 
 // violations returns the [schema.Violation] of each problem in the tree of
-// err that wraps one, in the order [niceyaml.Problems] yields them.
+// err that wraps one, in the order that [niceyaml.Problems] yields them.
 func violations(err error) []schema.Violation {
 	var got []schema.Violation
 
@@ -31,7 +31,7 @@ func violations(err error) []schema.Violation {
 }
 
 // requireViolation returns the first [*schema.Violation] in the chain of
-// err. The test fails when err holds none.
+// err. The test fails when err does not hold one.
 func requireViolation(t *testing.T, err error) *schema.Violation {
 	t.Helper()
 
@@ -42,7 +42,7 @@ func requireViolation(t *testing.T, err error) *schema.Violation {
 }
 
 // treeRows returns the label of each node of the tree of err, one row per
-// node, each two spaces deeper than the node above it.
+// node, each two spaces deeper than its parent.
 func treeRows(err error) []string {
 	var rows []string
 
@@ -166,8 +166,8 @@ func TestViolation(t *testing.T) {
 			err := yamltest.FirstDocument(t, tc.input).Validate(t.Context(), v)
 			require.Error(t, err)
 
-			// The validator reports the members of a mapping in no fixed
-			// order.
+			// The validator does not report the members of a mapping in a
+			// fixed order.
 			assert.ElementsMatch(t, tc.want, violations(err))
 		})
 	}
@@ -204,7 +204,7 @@ func TestViolation_Binding(t *testing.T) {
 
 		got := requireViolation(t, bound)
 
-		// The violation gives the binding its message.
+		// The binding takes its message from the violation.
 		assert.Equal(t, got.Message, bound.Message())
 		assert.Equal(t, got.Message, got.Error())
 	})
@@ -217,7 +217,7 @@ func TestViolation_Binding(t *testing.T) {
 		bound := yamltest.RequireSourceError(t, err)
 		require.Len(t, yamltest.ProblemsOf(bound), 2)
 
-		// The summary counts the violations and is none itself, so a
+		// The summary counts the violations and is not one itself, so a
 		// search of the whole binding descends into the first violation
 		// under it.
 		assert.Equal(t, "type", requireViolation(t, bound).Keyword)
@@ -355,10 +355,10 @@ func TestViolation_MissingMember(t *testing.T) {
 	tcs := map[string]struct {
 		schema string
 		input  string
-		// The bound text of each violation, in the order the validator
+		// The bound text of each violation, in the order that the validator
 		// reports them.
 		want []string
-		// The path [niceyaml.SourceError.Nearest] reports for each
+		// The path that [niceyaml.SourceError.Nearest] reports for each
 		// violation, or the empty string for one that binds at a position
 		// beside its path.
 		near []string
@@ -467,9 +467,9 @@ func TestViolation_MissingMember(t *testing.T) {
 			},
 			near: []string{"$"},
 		},
-		// The key 0x10 sets the member 16, so the mapping lacks the member
-		// 0x10, and the path of that member selects the entry of the key.
-		// The violation binds at the key of the mapping by a position.
+		// The key 0x10 sets the member 16, so the mapping does not have the
+		// member 0x10, and the path of that member selects the entry of the
+		// key. The violation binds at the key of the mapping by a position.
 		"key spelled as the missing member": {
 			schema: `{"properties": {"server": {"required": ["0x10"]}}}`,
 			input: stringtest.Input(`
@@ -491,7 +491,7 @@ func TestViolation_MissingMember(t *testing.T) {
 			want: []string{`2:1: $.server.0x10: missing required property "0x10"`},
 			near: []string{""},
 		},
-		// The quoted "0x10" wins the selector 0x10. So no path selects the
+		// The quoted "0x10" takes the selector 0x10. So no path selects the
 		// mapping that the key 0x10 holds, and the path names it as the
 		// decoder does.
 		"mapping no path selects": {
@@ -526,7 +526,7 @@ func TestViolation_MissingMember(t *testing.T) {
 				bound := problem.Bound
 				require.NotNil(t, bound)
 
-				// The message stays the one the validator wrote.
+				// The message is the one that the validator wrote.
 				assert.Equal(t, v.Message, bound.Message())
 
 				got = append(got, bound.Error())
@@ -540,7 +540,7 @@ func TestViolation_MissingMember(t *testing.T) {
 
 				near = append(near, at.String())
 
-				// The path names a member the document leaves out.
+				// The path names a member that the document leaves out.
 				_, err := doc.At(yamltest.PathOf(t, bound))
 				require.ErrorIs(t, err, paths.ErrNotFound)
 			}
@@ -577,8 +577,8 @@ func TestViolation_MissingMember(t *testing.T) {
 
 		err := v.ValidateValue(t.Context(), map[string]any{"server": map[string]any{"port": 1}})
 
-		// The value came from no document, so the message names the field
-		// and no position.
+		// The value did not come from a document, so the message names the
+		// field and does not give a position.
 		bound := yamltest.RequireSourceError(t, err)
 		assert.Equal(t, `$.server.name: missing required property "name"`, bound.Error())
 		assert.Equal(t, "$.server.name", yamltest.PathOf(t, bound).String())
@@ -716,7 +716,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"every branch fails by type": {
-			// No branch says more than another, so each one stays.
+			// No branch says more than another, so the report keeps each
+			// one.
 			schema: `{"properties": {"port": {"anyOf": [{"type": "integer"}, {"type": "string"}, {"type": "null"}]}}}`,
 			input:  "port: [1]\n",
 			want: []string{
@@ -741,8 +742,9 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"several branches remain": {
-			// The string branch fails by type alone and drops out. The two
-			// object branches both remain, each with its own failures.
+			// The string branch fails only by type, so the report leaves it
+			// out. The two object branches both remain, each with its own
+			// failures.
 			schema: step,
 			input: stringtest.Input(`
 				step:
@@ -763,8 +765,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"sequence where a mapping or a string goes": {
-			// Both object branches fail by type alone, as the string
-			// branch does, so each one stays.
+			// Both object branches fail only by type, as the string branch
+			// does, so the report keeps each one.
 			schema: step,
 			input:  "step: [run]\n",
 			want: []string{
@@ -778,7 +780,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"forms keep their position in the schema": {
-			// The second branch drops out, and the third is still form 3.
+			// The report leaves out the second branch, and the third is
+			// still form 3.
 			schema: `{"properties": {"v": {"anyOf": [
 				{"type": "string", "minLength": 3},
 				{"type": "integer"},
@@ -826,8 +829,8 @@ func TestViolation_Alternatives(t *testing.T) {
 			},
 		},
 		"anyOf inside a branch of a oneOf": {
-			// The array branch of the oneOf drops out, and then the null
-			// branch of the anyOf below the branch that remains.
+			// The report leaves out the array branch of the oneOf, and then
+			// the null branch of the anyOf under the branch that remains.
 			schema: `{"properties": {"v": {"oneOf": [
 				{
 					"type": "object",
@@ -845,7 +848,7 @@ func TestViolation_Alternatives(t *testing.T) {
 		},
 		"oneOf that matches two branches": {
 			// The value does not fail any branch, so the keyword itself is
-			// the one failure.
+			// the only failure.
 			schema: `{"properties": {"n": {"oneOf": [{"type": "integer"}, {"minimum": 1}]}}}`,
 			input:  "n: 5\n",
 			want: []string{
@@ -910,9 +913,10 @@ func TestViolation_Forms(t *testing.T) {
 			Message:    "value matches none of the allowed forms",
 		}, *requireViolation(t, bound))
 
-		// The value is one problem, so the binding heads none, and the
-		// forms are its details. Each form does not carry a location or
-		// wrap a Violation, and the violation of its branch carries both.
+		// The value is one problem, so the binding does not head any, and
+		// the forms are its details. The forms do not carry a location or
+		// wrap a Violation. The violation of the branch of each form does
+		// both.
 		assert.Empty(t, yamltest.ProblemsOf(bound))
 
 		forms := yamltest.DetailsOf(bound)
@@ -978,7 +982,8 @@ func TestViolation_Forms(t *testing.T) {
 			assert.Len(t, yamltest.DetailsOf(form.Bound), 1)
 		}
 
-		// A document places the violation, and its forms come with it.
+		// A document places the violation, and the placed violation keeps
+		// its forms.
 		placed := yamltest.RequireSourceError(t, yamltest.FirstDocument(t, "v: ab\n").Bind(err))
 
 		_, ok = placed.Range()
@@ -1001,7 +1006,7 @@ func TestViolation_Problems(t *testing.T) {
 		"additionalProperties": false
 	}`)
 
-	// Each row is the message of a problem and the number of nodes below
+	// Each row is the message of a problem and the number of nodes under
 	// it, which are its details.
 	tcs := map[string]struct {
 		input   string

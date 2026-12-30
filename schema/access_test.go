@@ -35,8 +35,8 @@ func allowRoot(t *testing.T, dir string) schema.AccessOption {
 	return schema.AllowRoot(openRoot(t, dir))
 }
 
-// withAccess returns [schema.WithAccess] of the access opts allow, and
-// fails the test when [schema.NewAccess] returns an error.
+// withAccess returns [schema.WithAccess] of an access that allows what opts
+// allow, and fails the test when [schema.NewAccess] returns an error.
 func withAccess(t *testing.T, opts ...schema.AccessOption) schema.RegistryOption {
 	t.Helper()
 
@@ -94,7 +94,7 @@ func TestNewAccess(t *testing.T) {
 		t.Parallel()
 
 		// A nil Access comes only from an ignored error of NewAccess, so
-		// the option panics rather than pick a default on a security
+		// the option panics and does not pick a default on a security
 		// boundary.
 		assert.PanicsWithValue(t, "schema.WithAccess: access is nil", func() {
 			schema.WithAccess(nil)
@@ -394,8 +394,9 @@ func TestAllowRoot(t *testing.T) {
 		missing := filepath.Join(tenant, "schemas", "missing.json")
 
 		// A refusal names the directory of the root and matches
-		// ErrFileNotAllowed alone. A path under the directory that does
-		// not name a regular file is invalid, not refused.
+		// ErrFileNotAllowed but no other sentinel. A path under the
+		// directory that does not name a regular file is invalid, not
+		// refused.
 		tcs := map[string]struct {
 			path string
 			err  error
@@ -516,7 +517,7 @@ func TestAllowRoot(t *testing.T) {
 			require.ErrorContains(t, err, `expected "string", got "integer"`, name)
 		}
 
-		// A path under neither directory names both.
+		// The error of a path under neither directory names both.
 		outside := filepath.Join(base, "other", "s.json")
 
 		_, err := reg.Load(t.Context(), schema.File(outside))
@@ -572,7 +573,7 @@ func TestAllowRoot(t *testing.T) {
 	t.Run("the first root that holds a path decides its read", func(t *testing.T) {
 		t.Parallel()
 
-		// The link in inner leads out of inner but stays in outer.
+		// The link in inner leads out of inner but not out of outer.
 		outer := t.TempDir()
 		inner := filepath.Join(outer, "inner")
 		yamltest.WriteFile(t, outer, "s.json", nameSchema)
@@ -683,8 +684,8 @@ func TestAllowRoot(t *testing.T) {
 		yamltest.WriteFile(t, root, "s.json", nameSchema)
 		yamltest.WriteFile(t, out, "keep.json", nameSchema)
 
-		// Relative links whose targets step up with ".." and stay with
-		// ".", and two links that lead to each other.
+		// Relative links whose targets hold ".." and ".", and two links
+		// that lead to each other.
 		yamltest.SymlinkOrSkip(t, "..", filepath.Join(out, "up"))
 		yamltest.SymlinkOrSkip(t, "./../.", filepath.Join(out, "up2"))
 		yamltest.SymlinkOrSkip(t, "b", filepath.Join(out, "a"))
@@ -824,7 +825,7 @@ func TestAllowRoot(t *testing.T) {
 		})
 
 		// The inner root opens a/real/b through the link lnkb in a. The
-		// link up in a/real/b leads out of the inner root but stays in a.
+		// link up in a/real/b leads out of the inner root but not out of a.
 		inner := filepath.Join(a, "lnkb")
 		yamltest.SymlinkOrSkip(t, filepath.Join("real", "b"), inner)
 		yamltest.SymlinkOrSkip(t, "..", filepath.Join(a, "real", "b", "up"))
@@ -1098,7 +1099,7 @@ func TestAllowRoot_RelativeDocument(t *testing.T) {
 	repo := t.TempDir()
 
 	// The schema beside the document takes only a string, and the one at
-	// the root of the repository takes anything.
+	// the root of the repository takes any value.
 	yamltest.WriteFiles(t, repo, map[string]string{
 		"schema.json":     `{}`,
 		"sub/schema.json": `{"properties": {"name": {"type": "string"}}}`,
@@ -1121,7 +1122,7 @@ func TestAllowRoot_RelativeDocument(t *testing.T) {
 
 // A relative name of a root resolves against the working directory when
 // NewAccess runs. NewAccess refuses a name that then names a directory
-// other than the one the root holds. The test changes the process's
+// other than the one that the root holds. The test changes the process's
 // working directory, so it does not run in parallel.
 //
 //nolint:paralleltest // See above.
@@ -1169,10 +1170,10 @@ func TestAllowRoot_RelativeName(t *testing.T) {
 }
 
 // A shell that enters a project through a symbolic link leaves the link in
-// the working directory. A program that finds the project root itself
-// names the directory the link leads to, and a relative document still
-// lies under that root. The test changes the process's working directory,
-// so it does not run in parallel.
+// the working directory. A program that finds the project root itself names
+// the directory that the link leads to, and a relative document still is
+// under that root. The test changes the process's working directory, so it
+// does not run in parallel.
 //
 //nolint:paralleltest // See above.
 func TestAllowRoot_WorkingDirectoryThroughLink(t *testing.T) {

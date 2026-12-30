@@ -16,8 +16,8 @@ import (
 
 // The JavaScript \s matches \v and the Unicode spaces, such as U+00A0 and
 // U+3000, and yaml-language-server reads a directive with it. The RE2 \s
-// matches only ASCII. The constants in this block spell the JavaScript set
-// out.
+// matches only ASCII. The constants in this block spell out the JavaScript
+// set.
 const (
 	// The characters that the JavaScript \s matches, other than \r and \n.
 	jsBlank = `\t\v\f \p{Z}\x{FEFF}`
@@ -62,16 +62,16 @@ type ParsedDirective struct {
 
 	// Position is the 0-indexed position of the comment that holds the
 	// directive. [ParseDocumentDirective] fills it from the comment token.
-	// [ParseDirective] reads a bare string and leaves it at the zero
-	// value.
+	// [ParseDirective] reads a bare string and does not set it.
 	Position position.Position
 }
 
 // ParseDirective extracts a schema directive from comment text. It returns
 // nil when the comment does not hold a schema directive.
 //
-// Pass the comment text without its '#' prefix, as in "
-// yaml-language-server: $schema=./schema.json".
+// Pass the comment text without its '#' prefix. For the comment "#
+// yaml-language-server: $schema=./schema.json", that text starts at the
+// space after the '#'.
 //
 // The marker is "yaml-language-server:", with optional whitespace before
 // the colon, or the IntelliJ "$schema:" short form. The marker must open
@@ -164,7 +164,7 @@ type directiveResolver struct{}
 // through that file system, whatever the [Access] of the registry allows.
 // An [os.DirFS] follows a symbolic link out of its directory, as Access
 // describes. An absolute path does not name a file there and fails to load
-// with [ErrFileNotAllowed]. A URL still goes through the Access.
+// with [ErrFileNotAllowed]. The Access still applies to a URL.
 //
 // A fragment selects a subschema on a path as it does on a URL, and as it
 // does in yaml-language-server. The directive
@@ -209,8 +209,8 @@ type directiveResolver struct{}
 // a path outside the document's directory. It can also name any host that
 // the client can reach. A program whose documents live in a file system
 // passes the Access from [NoAccess], which keeps each directive to the
-// files of that file system. A loader of [WithLoader] sits outside the
-// Access, so a directive can still name any URL under its prefix.
+// files of that file system. The Access does not apply to a loader of
+// [WithLoader], so a directive can still name any URL under its prefix.
 //
 // A program that validates documents from another trust domain gives
 // Directive a registry of its own, and confines that registry with

@@ -16,8 +16,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// cafeSchema marks fields and values of a cafe deprecated in each way the
-// tests of deprecations read.
+// cafeSchema marks fields and values of a cafe deprecated in each way that
+// the tests of deprecations read.
 const cafeSchema = `{
   "type": "object",
   "properties": {
@@ -58,7 +58,7 @@ const aliasedSchema = `{
 }`
 
 // warningRows returns the text of each problem of err on a line, with the
-// text of each of its details on a line below it, indented.
+// text of each of its details on a line under it, indented.
 func warningRows(err error) string {
 	var rows []string
 
@@ -190,8 +190,8 @@ func TestSchema_Check_Deprecations(t *testing.T) {
 				"  write price",
 			),
 		},
-		// Two warnings with one message stay apart, because each binds at
-		// its own key.
+		// The check reports two warnings with one message apart, because
+		// each binds at its own key.
 		"one message at two keys": {
 			input: stringtest.LinesLF(
 				"dishes:",
@@ -261,9 +261,8 @@ func TestSchema_Check_Deprecations(t *testing.T) {
 
 // deprecationRows returns one line for each problem of err that wraps a
 // [*schema.Deprecation]. The line holds the path of the problem, whether
-// the deprecation marks a key or a value, and its message. A line below
-// it, indented, holds the schema path and the message of each of its
-// schemas.
+// the deprecation marks a key or a value, and its message. A line under it,
+// indented, holds the schema path and the message of each of its schemas.
 func deprecationRows(t *testing.T, err error) string {
 	t.Helper()
 
@@ -416,7 +415,8 @@ func TestSchema_Check_DeprecationsOfAFailure(t *testing.T) {
 	)
 	warnings := niceyaml.NewWarnings()
 
-	// The check returns its violations alone and hands its warnings over.
+	// The check returns only its violations, and it reports its warnings to
+	// the collector.
 	err := doc.Validate(warnings.Context(t.Context()), s)
 	require.EqualError(t, err, "cafe.yaml:2:8: $.seats: 0 is less than 1")
 	require.NotErrorIs(t, err, schema.ErrDeprecated)
@@ -429,7 +429,7 @@ func TestSchema_Check_DeprecationsOfAFailure(t *testing.T) {
 	), warnings.Report(err).Error())
 
 	// A validator that tries a second schema after the first fails still
-	// hands over the warnings of the first.
+	// reports the warnings of the first.
 	plain := compileSchema(t, `{"type": "object"}`)
 	fallback := niceyaml.ValidatorFunc(func(ctx context.Context, n *niceyaml.Node) error {
 		err := s.Check(ctx, n)

@@ -20,8 +20,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// fetchErrors returns every [*schema.FetchError] on the tree of err, in
-// the order a walk of its causes finds them. The walk visits each branch
+// fetchErrors returns every [*schema.FetchError] on the tree of err, in the
+// order that a walk of its causes finds them. The walk visits each branch
 // of a join.
 func fetchErrors(err error) []*schema.FetchError {
 	var found []*schema.FetchError
@@ -95,11 +95,12 @@ func TestWithLoadLimit(t *testing.T) {
 	}, nil).Client()
 
 	tcs := map[string]struct {
-		// The sentinel the error matches, or nil for a schema that loads.
+		// The sentinel that the error matches, or nil for a schema that
+		// loads.
 		err  error
 		ref  schema.Ref
 		opts []schema.RegistryOption
-		// The status of the FetchError, or -1 for an error with none.
+		// The status of the FetchError, or -1 for an error without one.
 		status int
 	}{
 		"file within the limit": {
@@ -234,8 +235,8 @@ func TestWithLoadLimit_Unbounded(t *testing.T) {
 		}
 	})
 
-	// The default limit holds without the option, and a limit of zero or
-	// less keeps it.
+	// The default limit applies without the option, and a limit of zero or
+	// less does not change it.
 	tcs := map[string]struct {
 		opts []schema.RegistryOption
 	}{
@@ -302,7 +303,7 @@ func TestLoadError(t *testing.T) {
 				schema.WithResolvers(tc.ref),
 			)
 
-			// The second request answers from the failure the registry
+			// The second request answers from the failure that the registry
 			// remembers, and the Lookup binds the error to the document.
 			for range 2 {
 				_, err := reg.Schema(t.Context(), tc.ref)
@@ -319,7 +320,7 @@ func TestLoadError(t *testing.T) {
 }
 
 // requireLoadErrorOf fails the test unless err holds a [*schema.LoadError]
-// for ref in phase, and matches phase alone of the two phases.
+// for ref in phase, and matches only phase of the two phases.
 func requireLoadErrorOf(t *testing.T, err error, ref schema.Ref, phase error) {
 	t.Helper()
 
@@ -377,7 +378,8 @@ func TestLoadError_Dependencies(t *testing.T) {
 	tcs := map[string]struct {
 		ref  schema.Ref
 		opts []schema.RegistryOption
-		// The names of the documents the failed attempt reached, or nil.
+		// The names of the documents that the failed attempt reached, or
+		// nil.
 		want []string
 	}{
 		"file that does not exist": {
@@ -405,7 +407,7 @@ func TestLoadError_Dependencies(t *testing.T) {
 			ref: schema.URL("ftp://example.com/s.json"),
 		},
 		// The registry refuses a Ref that a document named before it
-		// attempts a load, when the registry has no Access.
+		// attempts a load, when the registry does not have an Access.
 		"Ref a document named without an Access": {
 			ref: named,
 		},
@@ -440,7 +442,7 @@ func TestLoadError_Dependencies(t *testing.T) {
 
 			reg := schema.NewRegistry(tc.opts...)
 
-			// The second request answers from the failure the registry
+			// The second request answers from the failure that the registry
 			// remembers.
 			for range 2 {
 				_, err := reg.Schema(t.Context(), tc.ref)
@@ -688,7 +690,7 @@ func TestFetchError_FileRead(t *testing.T) {
 	t.Parallel()
 
 	// A file read does not send a request. So its FetchError does not hold
-	// a status, and it names the path the file system reads.
+	// a status, and it names the path that the file system reads.
 	_, err := schema.NewRegistry().Load(t.Context(), schema.FileFS(yamltest.MapFS(nil), "schemas/s.json"))
 	requireLoadError(t, err, fs.ErrNotExist)
 
@@ -829,8 +831,8 @@ func TestFetchError_RefusedPath(t *testing.T) {
 	require.ErrorIs(t, fetchErr, schema.ErrFileNotAllowed)
 	require.NotErrorIs(t, fetchErr, fs.ErrInvalid)
 
-	// The message keeps the verb of a read, though the loader read
-	// nothing.
+	// The message keeps the verb of a read, though the loader did not read
+	// anything.
 	assert.Equal(t,
 		"read /schemas/s.json: file not allowed: "+
 			"an absolute path names no file in the file system of the document or the Ref",

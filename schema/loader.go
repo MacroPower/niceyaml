@@ -17,12 +17,12 @@ type LoaderFunc func(ctx context.Context, uri string) ([]byte, error)
 // load in place of the HTTP client of the registry. The registry calls
 // load for each document under prefix that it loads. Such a document is
 // the schema that a [Ref] from [URL] names, or a document that a $ref
-// names. The registry resolves the $refs of a schema from [File],
-// [FileFS], or [URL]. A schema from [Embedded] or [Loadable] has no
-// resolver of the registry, as [Registry.Schema] describes, so load never
-// sees its $refs. A program thus bundles a set of schemas whose $id is the
-// URL where their author publishes them. It names the root with FileFS and
-// validates offline:
+// names. The registry resolves the $refs of a schema from [File], [FileFS],
+// or [URL]. It does not resolve the $refs of a schema from [Embedded] or
+// [Loadable], as [Registry.Schema] describes, so it does not call load for
+// them. A program thus bundles a set of schemas whose $id is the URL where
+// their author publishes them. It names the root with FileFS and validates
+// offline:
 //
 //	//go:embed schemas
 //	var bundle embed.FS
@@ -51,18 +51,17 @@ type LoaderFunc func(ctx context.Context, uri string) ([]byte, error)
 // a fetch. The limit of [WithLoadLimit] covers them. The registry keeps
 // each document that a $ref names. So load runs once for each URL until
 // [WithCacheLimit] or a release such as [Registry.Invalidate] drops the
-// document, or until the interval of [WithRefreshAfter] has passed. A
-// schema whose $ref load does not serve fails to load with [ErrLoad],
-// unless [WithRequireRefs] is false. The registry remembers a failed load
-// for the interval of [WithRetryAfter]. [Registry.Load] calls load on
-// every call, as it fetches on every call.
+// document, or until the interval of [WithRefreshAfter] has passed. When
+// load does not serve a $ref of a schema, the schema fails to load with
+// [ErrLoad], unless [WithRequireRefs] is false. The registry remembers a
+// failed load for the interval of [WithRetryAfter]. [Registry.Load] calls
+// load on every call, as it fetches on every call.
 //
 // The error of a document that load did not serve is a [*FetchError]. It
 // names the URL and wraps the error that load returned. A loader should
 // return an error that wraps [fs.ErrNotExist] for a URL that it does not
 // hold. A caller then tells a missing document apart from any other
-// failure. The answer of load is final, and the registry does not fetch
-// the URL when load fails.
+// failure. The registry does not fetch the URL when load fails.
 //
 // # Loader Arguments
 //
@@ -92,8 +91,8 @@ type LoaderFunc func(ctx context.Context, uri string) ([]byte, error)
 // WithLoader takes the prefixes that AllowURLPrefixes takes. When the
 // prefixes of several loaders cover a URL, the loader of the longest
 // prefix serves it. A later WithLoader for a prefix replaces the loader
-// that an earlier one gave for it. Every URL that no prefix covers goes to
-// the HTTP client of the registry, under its [Access].
+// that an earlier one gave for it. The registry fetches every URL that no
+// prefix covers with its HTTP client, under its [Access].
 //
 // # Access
 //

@@ -97,7 +97,7 @@ func (d *Deprecation) Is(target error) bool {
 }
 
 // deprecated holds the deprecations of one node of the text that a check
-// reads. Together they give one warning.
+// reads. The check gives them one warning.
 type deprecated struct {
 	// The record that the check evaluated first, which gives the headline.
 	first jsonschema.Deprecation

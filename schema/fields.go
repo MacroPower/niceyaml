@@ -40,7 +40,7 @@ var (
 // The rules give the check the types that the program decodes whole
 // through a [niceyaml.CustomUnmarshaler] or through
 // [niceyaml.JSONUnmarshalers]. The check skips those types too. Pass the
-// rules that the program decodes with, such as those it gives its
+// rules that the program decodes with, such as those that it gives its
 // [niceyaml.Source] with [niceyaml.WithTypeRules]. The check then reads T
 // as its decodes do. CheckFields applies the rules in order, as
 // WithTypeRules does. A later function for a type replaces an earlier one,
@@ -79,15 +79,15 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 
 // CheckType reports each property that s requires and deprecates, and each
 // default of T under rules that s keeps from ever applying. Pass the
-// schema, the type, and the type rules that the program decodes with. Pass
-// the rules that it gives its [niceyaml.Source] with
-// [niceyaml.WithTypeRules] first, and those that it passes to
-// [niceyaml.OverrideTypeRules] after them. CheckType returns nil for a nil
-// s and for a schema that checks nothing, such as one from [AcceptAll].
+// schema, the type, and the type rules that the program decodes with. Among
+// the rules, pass first those that the program gives its [niceyaml.Source]
+// with [niceyaml.WithTypeRules], and then those that it passes to
+// [niceyaml.OverrideTypeRules]. CheckType returns nil for a nil s and for a
+// schema that does not check anything, such as one from [AcceptAll].
 //
-// CheckType reports each property that s requires and marks deprecated. A
-// user who follows the warning and removes the property fails the
-// validation, as in:
+// CheckType reports each property that s requires and marks deprecated. The
+// document of a user who follows the warning and removes the property fails
+// the validation. The error has a message such as this one:
 //
 //	$.old: required and deprecated
 //

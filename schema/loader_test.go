@@ -202,8 +202,8 @@ func TestWithLoader(t *testing.T) {
 			}
 		}
 
-		// A URL that no loader serves goes to the client of the registry,
-		// under an access that does not allow any URL.
+		// The client of the registry fetches a URL that no loader serves,
+		// and the access does not allow any URL.
 		reg := schema.NewRegistry(
 			schema.WithAccess(schema.NoAccess()),
 			schema.WithHTTPClient(refusingClient(t)),
@@ -371,8 +371,8 @@ func TestWithLoader(t *testing.T) {
 		reg := schema.NewRegistry(schema.WithLoader(prefix, load))
 
 		// The $id of the schema lies under the prefix. But a schema from
-		// Embedded has no resolver of the registry, so the loader never
-		// sees its $ref.
+		// Embedded does not have a resolver of the registry, so the
+		// registry does not call the loader for its $ref.
 		_, err := reg.Schema(t.Context(), schema.Embedded([]byte(rootSchema)))
 		require.ErrorIs(t, err, schema.ErrCompile)
 		assert.Empty(t, calls())

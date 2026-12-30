@@ -20,15 +20,16 @@ import (
 // same bytes name one schema to the registry. The registry compiles that
 // schema once with the options that [WithCompileOptions] gave it. Embedded
 // copies data, so a caller that writes to its slice afterward cannot make
-// the key name different bytes. A [*Schema] is a [Resolver]. A compiled
-// schema, such as one held at package scope through [MustCompile],
-// therefore goes into a registry as it is, not as its bytes.
+// the key name different bytes. A [*Schema] is a [Resolver]. A program
+// therefore gives a registry a compiled schema itself, not its bytes. One
+// example is a schema that the program holds at package scope through
+// [MustCompile].
 func Embedded(data []byte) Ref {
 	sum := sha256.Sum256(data)
 	schemaData := bytes.Clone(data)
 
-	// Each load hands out its own copy, so a caller that writes to the
-	// bytes one load returned cannot change what a later load returns.
+	// Each load returns its own copy, so a caller that writes to the bytes
+	// that one load returned cannot change what a later load returns.
 	return Loadable("embedded:"+hex.EncodeToString(sum[:]), func(_ context.Context) ([]byte, error) {
 		return bytes.Clone(schemaData), nil
 	})

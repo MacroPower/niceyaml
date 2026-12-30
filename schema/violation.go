@@ -44,7 +44,7 @@ const noFormMessage = "value matches none of the allowed forms"
 //		emit(v.Keyword, v.SchemaPath, path, v.Message)
 //	}
 //
-// Several violations come back under a count summary from
+// Several violations arrive under a count summary from
 // [niceyaml.NewSummary], which does not wrap a Violation.
 // [niceyaml.Problems] passes over the summary and yields one node per
 // violation. [errors.As] on the error of a node searches that violation
@@ -61,15 +61,15 @@ const noFormMessage = "value matches none of the allowed forms"
 // branch. The report leaves out each branch that fails only because the
 // value itself has another type, when at least one branch fails another
 // way. So a malformed string under a schema that allows a string with a
-// pattern or null reports the pattern alone. When every branch fails by
-// the type of the value, the report keeps every branch.
+// pattern or null reports only the pattern. When every branch fails by the
+// type of the value, the report keeps every branch.
 //
 // When one branch remains, its failures are violations of their own, as
-// though the schema held that branch alone. When several remain, the value
-// has one violation. That violation carries the path to the value and
-// wraps a Violation with the keyword anyOf or oneOf. It holds one detail
-// per branch, from [niceyaml.WithDetails]. The position of the branch in
-// the schema names each detail, as "form 2" names the second. Forms do not
+// though the schema held only that branch. When several remain, the value
+// has one violation. That violation carries the path to the value and wraps
+// a Violation with the keyword anyOf or oneOf. It holds one detail per
+// branch, from [niceyaml.WithDetails]. The position of the branch in the
+// schema names each detail, as "form 2" names the second. Forms do not
 // carry a location or wrap a Violation. The details of each form are the
 // violations of its branch, each with a path and a Violation of its own.
 // For a string that must hold three characters or start with x, the error
@@ -233,13 +233,13 @@ func isConcrete(e *jsonschema.ValidationError) bool {
 // drops such a branch when another branch fails some other way. When every
 // branch fails by type, union keeps every branch.
 //
-// When a single branch remains, its failures stand in place of e, as
-// though the schema held that branch alone. When several branches remain,
-// they become one violation at the value, which wraps a [*Violation] with
-// the keyword of e. That violation nests one error per branch. The
-// position of the branch in the schema names each error, as "form 2" names
-// the second. Form errors do not carry a location, and each nests the
-// violations of its branch.
+// When a single branch remains, its failures stand in place of e, as though
+// the schema held only that branch. When several branches remain, they
+// become one violation at the value, which wraps a [*Violation] with the
+// keyword of e. That violation nests one error per branch. The position of
+// the branch in the schema names each error, as "form 2" names the second.
+// Form errors do not carry a location, and each nests the violations of its
+// branch.
 //
 // When [branches] cannot group the failures by branch, the failures of e
 // stand in its place, as those of any other wrapper do.
@@ -329,8 +329,8 @@ func branches(e *jsonschema.ValidationError) ([]branch, bool) {
 // typeOnly reports whether the branch fails only by the type of the value
 // that e is about. The branch fails that way when every concrete failure
 // in it is a type failure at the instance location of e. A type failure
-// below that location, such as at a member of the value, belongs to a
-// value whose type the branch accepts. So it does not count.
+// under that location, such as at a member of the value, belongs to a value
+// whose type the branch accepts. So it does not count.
 func (b branch) typeOnly(e *jsonschema.ValidationError) bool {
 	for _, cause := range b.causes {
 		for _, leaf := range cause.Leaves() {
@@ -453,10 +453,10 @@ func (c converter) atMissing(target datapath.Target, name string) []niceyaml.Err
 // atData returns the option that locates an error at the value that the
 // path names leads to in decoded data, as [niceyaml.AtData] does. With key
 // set, the option locates the error at the key of the entry there, as
-// [niceyaml.AtDataKey] does. The path names is a path of decoded data,
-// such as a walk without a root writes, and it holds only `.name` and
-// `[n]` selectors. Before a binding translates the names, the error shows
-// that path, which writes an element as `[n]`.
+// [niceyaml.AtDataKey] does. The path names is a path of decoded data, such
+// as one that a walk without a root writes. It holds only `.name` and `[n]`
+// selectors. Before a binding translates the names, the error shows that
+// path, which writes an element as `[n]`.
 func atData(names paths.Path, key bool) niceyaml.ErrorOption {
 	var list []string
 

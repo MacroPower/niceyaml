@@ -10,23 +10,23 @@ import (
 // with the loader of [WithLoader] whose prefix covers the URL. It reuses
 // the compiled schema for every document that names it.
 //
-// URL lowercases the scheme of schemaURL and leaves the rest of it as
-// written. A registry thus fetches and compiles a schema once, whatever
-// the letter case of its scheme, rather than once per spelling.
+// URL lowercases the scheme of schemaURL and does not change the rest of
+// it. A registry thus fetches and compiles a schema once, whatever the
+// letter case of its scheme, and not once per spelling.
 //
-// URL is for a URL written in the program, so it panics on an empty
-// schemaURL, as [Loadable] panics on an empty key. A reference read from a
-// command line might be empty or a file path. Such a reference goes
-// through [FileOrURL], which returns an error instead. A reference that a
-// document holds, such as the one in a directive, goes through
+// URL is for a URL that the program itself writes, so it panics on an empty
+// schemaURL, as [Loadable] panics on an empty key. A reference that the
+// program reads from a command line might be empty or a file path. Pass
+// such a reference to [FileOrURL], which returns an error instead. Pass a
+// reference that a document holds, such as the one in a directive, to
 // [RefBeside]. URL returns a [Ref], the type that a [Resolver] returns. A
 // resolver that builds the URL from the document thus returns the Ref
 // beside a nil error.
 //
 // A registry fetches only HTTP and HTTPS URLs. For a URL with any other
 // scheme, such as a file:// URL, [Registry.Schema] and [Registry.Load]
-// return an error wrapping [ErrLoad], whatever the registry has cached
-// under the same key. A local file goes through [File].
+// return an error that wraps [ErrLoad], whatever the registry has cached
+// under the same key. For a local file, use [File].
 //
 // A fragment, such as the JSON pointer #/$defs/tasks or an anchor name,
 // selects that subschema of the document that the URL names, as a $ref
@@ -67,10 +67,10 @@ func URL(schemaURL string) Ref {
 }
 
 // normalizeScheme lowercases the scheme at the start of ref when "://"
-// follows it. It leaves the rest of ref as written, because a URL path is
+// follows it. It does not change the rest of ref, because a URL path is
 // case-sensitive. The registry keys its cache on the URL, so one spelling
-// means one fetch and one compile. A reference that does not start with a
-// scheme and "://" comes back as written. Such references include one
+// means one fetch and one compile. It returns a reference that does not
+// start with a scheme and "://" unchanged. Such references include one
 // without a scheme that holds "://" in its query, and an opaque mailto:
 // URL.
 func normalizeScheme(ref string) string {

@@ -14,11 +14,11 @@ import (
 )
 
 // ErrNoMatch reports that a [Resolver] does not apply to a document. A
-// registry tries its next resolver when Resolve returns an error wrapping
-// ErrNoMatch, and reports the error to the caller when no resolver
-// applies. The document then does not name a schema that the registry
-// knows, so [niceyaml.IsInvalid] reports true for the error that the
-// registry returns.
+// registry tries its next resolver when Resolve returns an error that wraps
+// ErrNoMatch, and reports the error to the caller when no resolver applies.
+// The document then does not name a schema that the registry knows, so
+// [niceyaml.IsInvalid] reports true for the error that the registry
+// returns.
 //
 // A resolver says why it declines by putting ErrNoMatch first and its
 // reason after it:
@@ -28,9 +28,9 @@ import (
 // When every resolver declines, the error of the registry lists the text
 // after "no matching schema: " as the reason of each resolver. [When]
 // declines with the description of its matcher. A bare ErrNoMatch does not
-// give a reason, and the error does not list a line for it. A reason that
-// comes before the sentinel keeps the sentinel, so the format "no kind:
-// %w" gives the line "no kind: no matching schema".
+// give a reason, and the error does not list a line for it. The line of a
+// reason that comes before the sentinel keeps the text of the sentinel. So
+// the format "no kind: %w" gives the line "no kind: no matching schema".
 //
 // The error of the registry matches each error that a decline wraps. A
 // sentinel that a resolver declines with, such as [ErrNoDirective], can
@@ -42,7 +42,7 @@ import (
 // The error of a context is the exception. A resolver whose own deadline
 // passed can decline with that error, but the error of the registry
 // matches neither [context.Canceled] nor [context.DeadlineExceeded]. The
-// lookup went on past that resolver, so the document stays at fault.
+// lookup continued past that resolver, so the document is still at fault.
 var ErrNoMatch = errors.New("no matching schema")
 
 // Ref is the schema that a [Resolver] names for a document. A Ref from
@@ -50,13 +50,14 @@ var ErrNoMatch = errors.New("no matching schema")
 // to compile. A Ref from [File] names a file that the registry reads from
 // disk. One from [FileFS] names a file in a file system, and one from
 // [URL] names an HTTP URL that the registry fetches. A Ref from
-// [Schema.Ref] or [Registry.Resolve] carries a [*Schema] compiled already.
-// [FileOrURL] builds a file or a URL Ref from a reference as written, and
-// [RefBeside] builds one for a reference that belongs to a document.
+// [Schema.Ref] or [Registry.Resolve] carries a [*Schema] that is compiled
+// already. [FileOrURL] builds a file or a URL Ref from a reference as
+// written, and [RefBeside] builds one for a reference that belongs to a
+// document.
 //
-// A Ref is itself a [Resolver] that names its schema for every document,
-// so a Ref goes into [WithResolvers] or [When] as it is. A resolver that
-// picks a schema from the document returns a Ref:
+// A Ref is itself a [Resolver] that names its schema for every document, so
+// [WithResolvers] and [When] take a Ref as it is. A resolver that picks a
+// schema from the document returns a Ref:
 //
 //	schema.ResolverFunc(func(ctx context.Context, doc *niceyaml.Node) (schema.Ref, error) {
 //	    var kind string
@@ -128,9 +129,9 @@ type Ref struct {
 	// there.
 	at  *site
 	key string
-	// The path of the file, as given to File or FileFS. For a Ref that
-	// names the file in a file system, the registry reads this path from
-	// that file system and names the Ref by it in messages.
+	// The path of the file, as the caller gave it to File or FileFS. For a
+	// Ref that names the file in a file system, the registry reads this
+	// path from that file system and names the Ref by it in messages.
 	file string
 	// The file system that the file lives in, or nil for a file on disk.
 	fsys fs.FS
@@ -139,9 +140,9 @@ type Ref struct {
 	absErr error
 	// The path of the file that File made absolute against the working
 	// directory to build the key, or empty for a Ref with a file system.
-	// Every read from disk uses it, through a root of AllowRoot or not.
-	// The bytes under the key thus stay the same whatever the working
-	// directory is at the time of the read.
+	// Every read from disk uses it, through a root of AllowRoot or not. The
+	// bytes under the key thus do not depend on the working directory at
+	// the time of the read.
 	abs string
 	// Whether the key is an HTTP URL that the registry fetches with its
 	// client.
@@ -197,9 +198,10 @@ func (r Ref) Key() string {
 
 // Name returns the name that the errors of a [Registry] give r. The name
 // is the [Ref.Key] with any password in the userinfo of a URL replaced by
-// "xxxxx", so the errors do not print the password. A Ref that names its
-// file in a file system, such as one from [FileFS], goes by the path as
-// given, with the fragment of its key. The file system reads that path.
+// "xxxxx", so the errors do not print the password. The name of a Ref that
+// names its file in a file system is the path as the program or the
+// document wrote it, with the fragment of its key. A Ref from [FileFS] is
+// one example. The registry reads that path from the file system.
 //
 // A Ref that carries a compiled schema does not have a key. Name returns
 // "" for one from [Schema.Ref]. For one from [Registry.Resolve], Name
@@ -301,11 +303,11 @@ func (r Ref) WithFragment(fragment string) Ref {
 //
 //	return ref.NamedAt(doc, at), nil
 //
-// The place belongs to the document of doc alone. A program might keep the
-// Ref and check another document with it. A lookup of that document
-// reports the error of the schema without a position. The Ref holds the
-// document through a weak pointer, so a Ref that a program or a cache
-// keeps does not keep the document alive.
+// The place belongs only to the document of doc. A program might keep the
+// Ref and check another document with it. A lookup of that document reports
+// the error of the schema without a position. The Ref holds the document
+// through a weak pointer, so a Ref that a program or a cache keeps does not
+// keep the document alive.
 //
 // NamedAt replaces the place that r already carries. NamedAt panics if doc
 // is nil.
@@ -348,19 +350,18 @@ func (r Ref) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 //
 // Resolve returns a [Ref] that names the schema for doc, such as one from
 // [Loadable]. When the resolver does not apply to the document, Resolve
-// returns an error wrapping [ErrNoMatch], with its reason after the
+// returns an error that wraps [ErrNoMatch], with its reason after the
 // sentinel as ErrNoMatch describes.
 //
-// A registry tries its resolvers in the order given and moves past each
-// one that reports ErrNoMatch. A resolver thus decides whether it applies
-// and names the schema in the same call. Any other error stops the lookup.
-// An error that wraps ErrNoMatch but also matches [ErrResolve], [ErrLoad],
-// or [ErrCompile] stops the lookup too, and the registry returns it
-// without a second ErrResolve. An error that holds a
-// [*niceyaml.PanicError] stops the lookup as well, even when the value of
-// the panic wraps ErrNoMatch. A registry does not turn a panic in Resolve
-// into an error, so the panic reaches the caller of the lookup, as
-// [Registry.Lookup] describes.
+// A registry tries its resolvers in their order and moves past each one
+// that reports ErrNoMatch. A resolver thus decides whether it applies and
+// names the schema in the same call. Any other error stops the lookup. An
+// error that wraps ErrNoMatch but also matches [ErrResolve], [ErrLoad], or
+// [ErrCompile] stops the lookup too, and the registry returns it without a
+// second ErrResolve. An error that holds a [*niceyaml.PanicError] stops the
+// lookup as well, even when the value of the panic wraps ErrNoMatch. A
+// registry does not turn a panic in Resolve into an error, so the panic
+// reaches the caller of the lookup, as [Registry.Lookup] describes.
 //
 // A resolver can read the document's content, file path, or tokens, or it
 // can ignore the document and always name the same schema. The document is

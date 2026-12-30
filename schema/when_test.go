@@ -16,7 +16,7 @@ import (
 )
 
 // pointerMatcher is a [matcher.Matcher] with a pointer receiver, so a nil
-// *pointerMatcher is a non-nil interface value holding a nil pointer.
+// *pointerMatcher is a non-nil interface value that holds a nil pointer.
 type pointerMatcher struct{}
 
 func (*pointerMatcher) Match(context.Context, *niceyaml.Node) (bool, error) {
@@ -32,7 +32,7 @@ func TestWhen(t *testing.T) {
 	undecided := errors.New("undecided")
 
 	// Each case guards resolver with matcher. The err is what Resolve
-	// reports, or nil for a resolve that names the schema of resolver.
+	// reports, or nil for a call that names the schema of resolver.
 	tcs := map[string]struct {
 		matcher  matcher.Matcher
 		resolver schema.Resolver
@@ -140,8 +140,8 @@ func TestWhen(t *testing.T) {
 				matcher: matcher.Described(isPod, "the file holds a pod"),
 				want:    "no matching schema: applies only when the file holds a pod",
 			},
-			// A Func does not describe itself, so it declines with
-			// ErrNoMatch alone.
+			// A Func does not describe itself, so it declines with a bare
+			// ErrNoMatch.
 			"func guard": {
 				matcher: isPod,
 				want:    "no matching schema",

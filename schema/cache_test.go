@@ -24,8 +24,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// A heldError is an error a test watches through a weak pointer, to see
-// whether a registry still holds it.
+// A heldError is an error that a test watches through a weak pointer, to
+// see whether a registry still holds it.
 type heldError struct {
 	msg string
 }
@@ -80,15 +80,15 @@ func TestWithCacheLimit(t *testing.T) {
 
 		reg := schema.NewRegistry(schema.WithCacheLimit(2))
 
-		// The second request for a makes b the schema used least recently,
-		// so c takes the place of b.
+		// The second request for a makes b the schema that requests used
+		// least recently, so c replaces b.
 		loadAll(t, reg, a, b, a, c)
 		assert.Equal(t, []int32{1, 1, 1}, loadCounts(loads))
 
 		loadAll(t, reg, a, c)
 		assert.Equal(t, []int32{1, 1, 1}, loadCounts(loads))
 
-		// B loads again and takes the place of a.
+		// The schema b loads again and replaces a.
 		loadAll(t, reg, b)
 		assert.Equal(t, []int32{1, 2, 1}, loadCounts(loads))
 
@@ -101,7 +101,7 @@ func TestWithCacheLimit(t *testing.T) {
 
 		tcs := map[string]struct {
 			opts []schema.RegistryOption
-			// The number of schemas the registry keeps out of eight.
+			// The number of schemas that the registry keeps out of eight.
 			want int
 		}{
 			"no option keeps every schema": {
@@ -146,9 +146,9 @@ func TestWithCacheLimit(t *testing.T) {
 
 				loadAll(t, reg, refs...)
 
-				// Asking again in reverse order finds the schemas the
-				// registry kept, the ones used last, before it loads one
-				// that it dropped.
+				// Asking again in reverse order finds the schemas that the
+				// registry kept, which are the ones that it used last,
+				// before it loads one that it dropped.
 				for _, ref := range slices.Backward(refs) {
 					loadAll(t, reg, ref)
 				}
@@ -198,8 +198,8 @@ func TestWithCacheLimit(t *testing.T) {
 			_, err := reg.Schema(t.Context(), gone)
 			require.ErrorIs(t, err, schema.ErrLoad)
 
-			// The failure has left the cache by the time b goes in, so a
-			// stays, though the registry used the failure after a.
+			// The registry drops the failure before it adds b, so it keeps
+			// a, even though it used the failure after a.
 			time.Sleep(time.Second)
 
 			loadAll(t, reg, b, a)
@@ -225,7 +225,8 @@ func TestWithCacheLimit(t *testing.T) {
 			schema.WithCacheLimit(2),
 		)
 
-		// D3 takes the place of d1, so the compile of s4 fetches d1 again.
+		// The document d3 replaces d1, so the compile of s4 fetches d1
+		// again.
 		loadAll(t, reg,
 			schema.URL("http://schemas.test/s1.json"),
 			schema.URL("http://schemas.test/s2.json"),
@@ -306,8 +307,8 @@ func TestWithCacheLimit(t *testing.T) {
 		ref := schema.File(filepath.Join(dir, "s.json"))
 		reg := schema.NewRegistry(schema.WithCacheLimit(1))
 
-		// The limit of one lets other.json take the place of s.json, which
-		// then loads again and takes the place of other.json.
+		// Under the limit of one, other.json replaces s.json. The schema
+		// s.json then loads again and replaces other.json.
 		loadAll(t, reg, ref, schema.File(filepath.Join(dir, "other.json")), ref)
 
 		yamltest.WriteFile(t, dir, "defs.json", integerDefs)
@@ -387,7 +388,7 @@ func TestRegistry_ExpiredFailures(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var held weak.Pointer[heldError]
 
-				// Fail returns a new error and watches it.
+				// The function returns a new error and watches it.
 				fail := func() error {
 					err := &heldError{msg: "gone"}
 					held = weak.Make(err)
@@ -417,8 +418,8 @@ func TestRegistry_ExpiredFailures(t *testing.T) {
 				runtime.GC()
 				require.NotNil(t, held.Value())
 
-				// Once the interval has passed, the next schema and
-				// document the registry keeps drop the failure.
+				// After the interval has passed, the next schema and
+				// document that the registry keeps drop the failure.
 				time.Sleep(time.Second)
 				loadAll(t, reg, schema.URL(workingURL))
 
@@ -433,9 +434,9 @@ func TestRegistry_ExpiredFailures(t *testing.T) {
 	}
 }
 
-// requireLoadFails fails the test unless reg fails to load the schema ref
-// names with an error whose text holds want. It does not keep a reference
-// to the error after it returns.
+// requireLoadFails fails the test unless reg fails to load the schema that
+// ref names with an error whose text holds want. It does not keep a
+// reference to the error after it returns.
 func requireLoadFails(t *testing.T, reg *schema.Registry, ref schema.Ref, want string) {
 	t.Helper()
 

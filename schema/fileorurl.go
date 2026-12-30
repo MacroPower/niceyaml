@@ -12,19 +12,21 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/httpfetch"
 )
 
-// ErrNoBaseDir reports a relative file path given to [FileOrURL] with an
-// empty baseDir. An empty baseDir does not give the path a directory to
-// resolve against. [RefBeside] reports it for a relative path beside a
-// document that does not have a file path. It also reports it beside a
-// document that has a relative file path and does not have a file system.
+// ErrNoBaseDir reports a relative file path that a caller gave [FileOrURL]
+// with an empty baseDir. An empty baseDir does not give the path a
+// directory to resolve against. [RefBeside] reports it for a relative path
+// beside a document that does not have a file path. It also reports it
+// beside a document that has a relative file path and does not have a file
+// system.
 var ErrNoBaseDir = errors.New("relative schema path has no base directory")
 
-// FileOrURL creates a [Ref] for a schema reference as written on a command
-// line. A reference that a document holds, such as the one in a directive,
-// goes through [RefBeside]. For an HTTP or HTTPS reference, it names a URL
-// as [URL] does. For a file path, it names a file as [File] does. Use
-// those functions directly for a reference written in the program, where
-// an empty reference is a mistake rather than input to report.
+// FileOrURL creates a [Ref] for a schema reference as a user writes it on a
+// command line. For an HTTP or HTTPS reference, it names a URL as [URL]
+// does. For a file path, it names a file as [File] does. Use those
+// functions directly for a reference that the program itself writes, where
+// an empty reference is a mistake rather than input to report. Use
+// [RefBeside] for a reference that a document holds, such as the one in a
+// directive.
 //
 // Schemes match case-insensitively, and an HTTP or HTTPS reference
 // resolves to a [Ref] whose URL carries the scheme in lower case. The
@@ -44,10 +46,10 @@ var ErrNoBaseDir = errors.New("relative schema path has no base directory")
 //
 // A relative file path joins baseDir. The path that a file:// URL names,
 // an absolute or rooted path, and an HTTP or HTTPS URL ignore baseDir. On
-// Windows, "/schemas/config.json" therefore names a file at the root of
-// the current drive rather than one below baseDir. When baseDir is empty
-// and the path is relative, the error wraps [ErrNoBaseDir]. An empty ref
-// is [ErrEmptyPath] whatever baseDir is.
+// Windows, "/schemas/config.json" therefore names a file at the root of the
+// current drive rather than one under baseDir. When baseDir is empty and
+// the path is relative, the error wraps [ErrNoBaseDir]. For an empty ref,
+// the error is [ErrEmptyPath], whatever baseDir is.
 //
 // FileOrURL uses the reference as written, so whoever wrote it picks the
 // file or host, as the note on [File] says of a path. A registry that
@@ -55,14 +57,13 @@ var ErrNoBaseDir = errors.New("relative schema path has no base directory")
 // fetches, and its cache. The Untrusted Documents section of the package
 // documentation describes how.
 //
-// FileOrURL names a file on disk. A reference that belongs to a document
-// goes through [RefBeside] instead. RefBeside takes the base directory
-// from the document and names the file in the file system that the
-// document came from. It also marks the [Ref] as one that a document
-// names, and a registry loads such a Ref only under an [Access] from
-// [WithAccess]. A Ref from FileOrURL does not carry the mark, so a
-// registry does not need the option to load it. An Access that the
-// registry holds applies to the Ref too.
+// FileOrURL names a file on disk. RefBeside takes the base directory from
+// the document and names the file in the file system that the document came
+// from. It also marks the [Ref] as one that a document names, and a
+// registry loads such a Ref only under an [Access] from [WithAccess]. A Ref
+// from FileOrURL does not carry the mark, so a registry does not need the
+// option to load it. An Access that the registry holds applies to the Ref
+// too.
 //
 // A program reports the error of a reference from a command line where it
 // reads the flag:
@@ -83,12 +84,12 @@ func FileOrURL(baseDir, ref string) (Ref, error) {
 	return fileOrURL(baseDir, ref, true)
 }
 
-// fileOrURL is [FileOrURL] with the choice of [file] for a plain path.
-// [RefBeside] passes false for physical, so a reference that a document
-// holds resolves its ".." elements as text.
+// fileOrURL is [FileOrURL] with the physical parameter of [file], which
+// applies to a plain path. [RefBeside] passes false for physical, so a
+// reference that a document holds resolves its ".." elements as text.
 func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
-	// Check for an HTTP/HTTPS URL by string prefix, so a malformed URL
-	// that fails to parse does not fall through as a file path.
+	// Check for an HTTP or HTTPS URL by string prefix, so a malformed URL
+	// that fails to parse does not become a file path.
 	if httpfetch.IsHTTPURL(ref) {
 		return URL(ref), nil
 	}
@@ -105,9 +106,9 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 	}
 
 	// A file URL names a local path, which never joins baseDir, whether or
-	// not the platform reads that path as absolute. The path leaves out
-	// the fragment, which names a subschema. So the key takes the fragment
-	// back as written, as the key of an HTTP or HTTPS URL keeps it.
+	// not the platform reads that path as absolute. The path leaves out the
+	// fragment, which names a subschema. So the code adds the fragment to
+	// the key as written, as the key of an HTTP or HTTPS URL keeps it.
 	if fromFileURL {
 		r, err := file(path, false)
 		if err != nil {
@@ -121,12 +122,12 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 		return r, nil
 	}
 
-	// A drive-letter path is absolute on Windows and names nothing a POSIX
-	// base directory can resolve, so it never joins baseDir either. The
-	// drive then survives into the URL and the read error. A rooted path
-	// counts as absolute everywhere, as the path of a file URL does,
-	// though Windows reads one without a volume as relative. There it
-	// resolves on the current drive.
+	// A drive-letter path is absolute on Windows, and a POSIX base
+	// directory cannot resolve it, so it never joins baseDir either. The
+	// URL and the read error then keep the drive. A rooted path counts as
+	// absolute everywhere, as the path of a file URL does. Windows reads a
+	// rooted path without a volume as relative, and there it resolves on
+	// the current drive.
 	if filepath.IsAbs(path) || hasDriveLetter(path) || os.IsPathSeparator(path[0]) {
 		return file(path, physical)
 	}
@@ -234,11 +235,11 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 // Ref as one that a document names. A registry loads such a Ref only when
 // [WithAccess] gave it an [Access]. In a registry without the option,
 // [Registry.Schema] and [Registry.Load] fail with [ErrAccessNotSet]. The
-// rule covers a document in a file system too, because the URLs that the
-// document and its schema name go through the Access. The Access from
-// [NoAccess] serves such a document. The Untrusted Documents section of
-// the package documentation gives the registry options that confine a
-// reference from another trust domain.
+// rule covers a document in a file system too, because the Access applies
+// to the URLs that the document and its schema name. The Access from
+// [NoAccess] serves such a document. The Untrusted Documents section of the
+// package documentation gives the registry options that confine a reference
+// from another trust domain.
 func RefBeside(doc *niceyaml.Node, ref string) (Ref, error) {
 	r, err := refBeside(doc, ref)
 	if err != nil {
@@ -309,10 +310,10 @@ func hasPrefixFold(s, prefix string) bool {
 // fileURLPath returns the local path that a file URL names, and whether
 // the URL names a path at all. The path uses the native separator of the
 // platform. fileURLPath reads a URL with an empty authority (file:///path)
-// and one without an authority (file:/path) alike. A URL that does not
-// parse, names a host other than localhost, or does not name a path comes
-// back unchanged with false. The later resolve or read of the reference
-// then reports it.
+// and one without an authority (file:/path) alike. For a URL that does not
+// parse, names a host other than localhost, or does not name a path, it
+// returns ref unchanged and false. The later resolve or read of the
+// reference then reports it.
 //
 // A Windows path carries its drive letter behind the leading slash of the
 // URL path, as in file:///C:/schemas/config.json. [File] names such a path
@@ -338,9 +339,9 @@ func fileURLPath(ref string) (string, bool) {
 
 // trimDriveSlash returns the path of u, without its leading slash when its
 // first segment is a Windows drive letter, so "/C:/schemas" becomes
-// "C:/schemas". Any other path comes back unchanged. On Windows, a colon
-// escaped as %3A names the drive too. Off Windows, it names a directory,
-// so "/C%3A/schemas" comes back as "/C:/schemas".
+// "C:/schemas". It returns any other path unchanged. On Windows, a colon
+// escaped as %3A names the drive too. Off Windows, it names a directory, so
+// "/C%3A/schemas" becomes "/C:/schemas".
 func trimDriveSlash(u *url.URL) string {
 	p := u.Path
 	if p == "" || p[0] != '/' || !hasDriveLetter(p[1:]) {

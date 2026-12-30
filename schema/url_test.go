@@ -20,7 +20,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// schemaHandler answers each request with the body files holds for the
+// schemaHandler answers each request with the body that files holds for the
 // path of its URL, and with 404 for any other path.
 func schemaHandler(files map[string]string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +61,7 @@ func handlerTransport(handler http.Handler) yamltest.RoundTripFunc {
 }
 
 // memoryClient returns a client that answers through [schemaHandler] from
-// memory, as [handlerTransport] does, and the count of the requests it
+// memory, as [handlerTransport] does, and the count of the requests that it
 // answered.
 func memoryClient(files map[string]string) (*http.Client, *atomic.Int32) {
 	return yamltest.CountingClient(handlerTransport(schemaHandler(files)))
@@ -71,7 +71,7 @@ func memoryClient(files map[string]string) (*http.Client, *atomic.Int32) {
 // returns the URL of that path and the count of the requests for it. The
 // path holds a random nonce, so a fetch of the URL counts whatever client
 // or context sends it. A stray request that another process sends to a
-// reused port gets 404 and leaves the count alone. The handler never
+// reused port gets 404 and does not change the count. The handler never
 // blocks, and the server closes each connection after one response and
 // closes itself when the test ends.
 func nonceServer(t *testing.T) (string, *atomic.Int32) {
@@ -123,15 +123,15 @@ func TestURL(t *testing.T) {
 		t.Parallel()
 
 		// The server closes each connection after one response. So a fetch
-		// from the bubble below does not leave an idle connection whose
-		// reader the bubble waits on forever.
+		// from the bubble in this test does not leave an idle connection
+		// whose reader the bubble waits on forever.
 		schemaURL, requests := nonceServer(t)
 
 		// Resolve runs in a bubble. A goroutine that waits on the network
 		// is not durably blocked, so Wait returns only after a fetch that
 		// Resolve left running has finished, before the bubble cancels its
 		// context. Test then waits for every goroutine in the bubble to
-		// exit and panics when one stays blocked, such as one that sleeps
+		// exit and panics when one remains blocked, such as one that sleeps
 		// before it fetches.
 		var ref schema.Ref
 
@@ -156,9 +156,9 @@ func TestURL(t *testing.T) {
 		t.Parallel()
 
 		// Every entry point shares one cache key, so URL lowercases the
-		// scheme at the start of a reference when "://" follows it and
-		// leaves the rest of the URL alone. URL leaves any other reference
-		// as written, such as one with no scheme and "://" in its query,
+		// scheme at the start of a reference when "://" follows it and does
+		// not change the rest of the URL. URL does not change any other
+		// reference, such as one without a scheme and "://" in its query,
 		// or an opaque mailto: URL.
 		//
 		// Each fragment names a subschema of its own, so the key keeps it.
@@ -210,8 +210,8 @@ func TestURL(t *testing.T) {
 		t.Parallel()
 
 		// A Load that ignores its context fetches a valid schema and
-		// returns a nil error. So the checks below fail immediately rather
-		// than hang.
+		// returns a nil error. So the checks on the error and the count
+		// fail immediately rather than hang.
 		schemaURL, requests := nonceServer(t)
 
 		ctx, cancel := context.WithCancel(t.Context())
@@ -269,8 +269,8 @@ func TestURL(t *testing.T) {
 		t.Parallel()
 
 		// A File Ref caches its schema under a file:// URL. A URL Ref with
-		// the same key loads nothing, whatever the registry has cached, so
-		// a warm registry reports what a cold one does.
+		// the same key does not load anything, whatever the registry has
+		// cached, so a warm registry reports what a cold one does.
 		reg := schema.NewRegistry()
 
 		file := schema.File(yamltest.WriteFile(t, t.TempDir(), "s.json", `{"type": "object"}`))
@@ -293,8 +293,8 @@ func TestURL(t *testing.T) {
 			want      string
 		}{
 			// The transport serves the 404 from memory. The default
-			// transport pools the connection of a response with no body
-			// before it hands the response over. A sibling that closes its
+			// transport pools the connection of a response without a body
+			// before it returns the response. A sibling that closes its
 			// httptest server closes the idle connections of the default
 			// transport. A close at that moment turns a 404 from a server
 			// into a broken connection.

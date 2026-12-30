@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	// ErrEmptyPath reports an empty path given to [FileOrURL]. An empty
-	// path does not name a file.
+	// ErrEmptyPath reports an empty path that a caller gave [FileOrURL]. An
+	// empty path does not name a file.
 	ErrEmptyPath = errors.New("schema file path is empty")
 
 	// ErrFileNotAllowed indicates that a registry refused to read a file
@@ -36,20 +36,22 @@ var (
 	ErrFileNotAllowed = errors.New("file not allowed")
 )
 
-// onWindows reports whether the program runs on Windows, the one platform
+// onWindows reports whether the program runs on Windows, the only platform
 // where a drive letter names a drive.
 const onWindows = runtime.GOOS == "windows"
 
-// driveLen is the length of a Windows drive prefix: a letter and a colon.
+// driveLen is the length of a Windows drive prefix, which is a letter and a
+// colon.
 const driveLen = 2
 
 // File creates a [Ref] that names a schema file on disk. The Ref is a
 // [Resolver] that names the file for every document. File makes a relative
 // path absolute against the working directory at the time it runs. A later
-// change of working directory leaves the Ref on the same file. The
-// registry reads the file with [Registry.Load] when the Ref loads, once
-// however many documents name it. It reads only regular files within the
-// limit of [WithLoadLimit]. File panics on an empty path.
+// change of working directory does not change the file that the Ref names.
+// The registry reads the file with [Registry.Load] when the Ref loads. It
+// reads the file once, however many documents name it. It reads only
+// regular files within the limit of [WithLoadLimit]. File panics on an
+// empty path.
 //
 // A '#' in path is part of the file name. [Ref.WithFragment] names a
 // subschema of the file:
@@ -58,12 +60,12 @@ const driveLen = 2
 //
 // # File Systems
 //
-// A schema shipped in an [embed.FS], or in any other file system, takes
-// [FileFS] instead. The registry reads the path of such a Ref from that
-// file system, never as a path on disk. The [Access] of the registry
-// decides which files on disk it reads. Under [AllowRoot], the registry
-// reads the path through an [os.Root], so a path outside the directories
-// of the roots does not name a file. See that option for details.
+// For a schema in an [embed.FS], or in any other file system, use [FileFS]
+// instead. The registry reads the path of such a Ref from that file system,
+// never as a path on disk. The [Access] of the registry decides which files
+// on disk it reads. Under [AllowRoot], the registry reads the path through
+// an [os.Root], so a path outside the directories of the roots does not
+// name a file. See that option for details.
 //
 // # Cache Key
 //
@@ -73,9 +75,9 @@ const driveLen = 2
 // shares a cache entry with the file. The same holds for a schema that
 // another resolver names by a bare path such as "schemas/config.json".
 //
-// File cleans the absolute path. So spellings of one path that differ only
-// in "." segments, repeated separators, or ".." segments that do not
-// follow a symbolic link resolve to the same URL. For example,
+// File cleans the absolute path. So two spellings of one path resolve to
+// the same URL when they differ only in "." segments, repeated separators,
+// or ".." segments that do not follow a symbolic link. For example,
 // "schemas/config.json" and "./schemas/config.json" from /srv, and
 // "/srv/schemas/../schemas/config.json", all resolve to
 // file:///srv/schemas/config.json. The registry therefore reads the file
@@ -85,24 +87,24 @@ const driveLen = 2
 //
 // A ".." element that follows a symbolic link steps up from the directory
 // that the link leads to, as the OS steps. File replaces the path up to
-// that link with its target, all of its links resolved, and steps up from
-// there. With link leading to /data/v1, "/srv/link/../config.json" thus
-// resolves to file:///data/config.json, the file that [os.Open] opens for
-// the path. File checks each element before a ".." with [os.Lstat] when it
-// runs. A path whose ".." elements do not follow a link keeps every
-// element as written, so a symlinked name or working directory stays in
-// the URL. On Windows, which drops each ".." element as text, File cleans
-// the path as text.
+// that link with its target, resolves every link of the target, and steps
+// up from there. With link leading to /data/v1, "/srv/link/../config.json"
+// thus resolves to file:///data/config.json, the file that [os.Open] opens
+// for the path. File checks each element before a ".." with [os.Lstat] when
+// it runs. A path whose ".." elements do not follow a link keeps every
+// element as written. Its URL therefore keeps the name of each symbolic
+// link in the path or in the working directory. On Windows, which drops
+// each ".." element as text, File cleans the path as text.
 //
 // # References
 //
 // A $ref in the schema resolves against the URL of the file, so
 // "defs.json" names the file beside it. The registry reads each file or
-// HTTP URL that a reference names the way it reads the schema, once
-// however many schemas reference it. When a reference fails to load, the
-// schema fails to load, as [Registry.Schema] describes. A remote schema
-// that names a local file fails to resolve, and the registry does not read
-// that file.
+// HTTP URL that a reference names the way it reads the schema. It reads
+// each one once, however many schemas reference it. When a reference fails
+// to load, the schema fails to load, as [Registry.Schema] describes. A
+// remote schema that names a local file fails to resolve, and the registry
+// does not read that file.
 //
 // # File Limits
 //
@@ -111,10 +113,10 @@ const driveLen = 2
 // of [WithLoadLimit], [DefaultLoadLimit] by default, fails to load too, as
 // a response from a [URL] does.
 //
-// Given a file system, the registry checks the path with [fs.Stat] before
-// it opens the file. An [fs.FS] opens a file without flags, so a named
-// pipe can still block the read until a writer opens it. A file system
-// that implements [fs.StatFS], such as [os.DirFS] or the one that
+// For a Ref in a file system, the registry checks the path with [fs.Stat]
+// before it opens the file. An [fs.FS] opens a file without flags, so a
+// named pipe can still block the read until a writer opens it. A file
+// system that implements [fs.StatFS], such as [os.DirFS] or the one that
 // [os.Root.FS] returns, answers the check without an open. On such a file
 // system, only a named pipe that replaces the file while the registry
 // reads it blocks the read. On any other file system, such as the one that
@@ -133,14 +135,14 @@ const driveLen = 2
 //
 // # Document Paths
 //
-// File is for a path written in the program, so it panics on an empty
-// path, as [Loadable] panics on an empty key. A reference read from a
-// command line might be empty or a URL. Such a reference goes through
-// [FileOrURL], which returns an error instead. A reference that a document
-// holds, such as the one in a directive, goes through [RefBeside]. File
-// returns a [Ref], the type that a [Resolver] returns. A resolver that
-// builds the path from the document thus returns the Ref beside a nil
-// error:
+// File is for a path that the program itself writes, so it panics on an
+// empty path, as [Loadable] panics on an empty key. A reference that the
+// program reads from a command line might be empty or a URL. Pass such a
+// reference to [FileOrURL], which returns an error instead. Pass a
+// reference that a document holds, such as the one in a directive, to
+// [RefBeside]. File returns a [Ref], the type that a [Resolver] returns. A
+// resolver that builds the path from the document thus returns the Ref
+// beside a nil error:
 //
 //	schema.ResolverFunc(func(ctx context.Context, doc *niceyaml.Node) (schema.Ref, error) {
 //	    var kind string
@@ -177,9 +179,9 @@ func File(path string) Ref {
 }
 
 // file is the form of [File] that returns an error rather than panicking.
-// It serves [FileOrURL], which takes a reference from the input. An empty
-// path is [ErrEmptyPath]. A path that the process cannot make absolute is
-// not an error, and the read of its Ref reports why.
+// It serves [FileOrURL], which takes a reference from the input. It returns
+// [ErrEmptyPath] for an empty path. A path that the process cannot make
+// absolute is not an error, and the read of its Ref reports why.
 //
 // With physical, file makes the path absolute with [filepaths.Abs], so the
 // Ref names the file that the OS opens for a path that a program or a
@@ -199,8 +201,8 @@ func file(path string, physical bool) (Ref, error) {
 	switch {
 	case !hasDriveLetter(path) || onWindows:
 		// The Ref keeps the absolute path rather than the working
-		// directory, so every read names the file the key does, wherever
-		// the process stands by then.
+		// directory, so every read names the file that the key does,
+		// wherever the process stands by then.
 		if physical {
 			abs, absErr = filepaths.Abs(path)
 		} else {
@@ -210,17 +212,18 @@ func file(path string, physical bool) (Ref, error) {
 	case len(path) > driveLen:
 		// A drive-letter path is absolute on every platform, but
 		// filepath.Abs on a POSIX platform treats it as relative and puts
-		// the working directory in front of it. Clean only the part behind
-		// the drive, as Windows does. A ".." at the drive root then stays
-		// there, and the drive survives into the URL and the read error. A
-		// bare drive has nothing to clean and stays as written.
+		// the working directory in front of it. Clean only the part after
+		// the drive, as Windows does. A ".." at the drive root then does
+		// not step above the drive, so the URL and the read error keep the
+		// drive. A bare drive does not have a part to clean, so abs keeps
+		// it as written.
 		rest := strings.ReplaceAll(path[driveLen:], `\`, "/")
 		abs = path[:driveLen] + slashpath.Clean(rest)
 	}
 
-	// A relative path has no absolute form while the process has no
-	// working directory. The key then names the path under the root, and a
-	// read from disk reports absErr.
+	// A relative path does not have an absolute form while the process does
+	// not have a working directory. The key then names the path under the
+	// root, and a read from disk reports absErr.
 	named := abs
 	if absErr != nil {
 		abs, named = "", slashpath.Clean("/"+filepath.ToSlash(path))
@@ -278,11 +281,11 @@ func file(path string, physical bool) (Ref, error) {
 // a new [os.Root] for each document adds a separate set of entries to the
 // registry.
 //
-// The registry holds fsys for as long as it keeps an entry from it: a
-// schema, a remembered failure, or a $ref document. [WithCacheLimit]
-// bounds the entries, and with them the file systems that the registry
-// holds. A registry without a limit holds each file system until
-// [Registry.Forget] or [Registry.Purge] drops the entries from it. A
+// The registry holds fsys for as long as it keeps an entry from it. Such an
+// entry is a schema, a remembered failure, or a $ref document.
+// [WithCacheLimit] bounds the entries, and with them the file systems that
+// the registry holds. A registry without a limit holds each file system
+// until [Registry.Forget] or [Registry.Purge] drops the entries from it. A
 // program passes each file system to Forget when it stops using that file
 // system.
 //
@@ -336,11 +339,11 @@ type fsDir struct {
 	physical string
 }
 
-// newFSDir returns the [fsDir] for root. It makes the name of root
-// absolute against the working directory at the time of the call, with
-// [filepaths.Abs], so a ".." climbs as the climb of [os.OpenRoot] does. It
-// returns an error when that path does not name the directory that root
-// holds.
+// newFSDir returns the [fsDir] for root. It makes the name of root absolute
+// against the working directory at the time of the call. It uses
+// [filepaths.Abs], so a ".." in the name steps up as it does for
+// [os.OpenRoot]. It returns an error when that path does not name the
+// directory that root holds.
 func newFSDir(root *os.Root) (*fsDir, error) {
 	name := root.Name()
 
@@ -399,10 +402,10 @@ func (d *fsDir) holds(path string) bool {
 }
 
 // onVolume returns path with the volume of d before it when path is rooted
-// but has no volume. Windows reads such a path, as in \proj\x.json, as
-// relative. A $ref can name one, and it can lie only on the drive of the
-// directory. Off Windows, a rooted path is absolute already, so onVolume
-// returns it unchanged.
+// but does not have a volume. Windows reads such a path, as in
+// \proj\x.json, as relative. A $ref can name one, and it can lie only on
+// the drive of the directory. Off Windows, a rooted path is absolute
+// already, so onVolume returns it unchanged.
 func (d *fsDir) onVolume(path string) string {
 	if os.IsPathSeparator(path[0]) && filepath.VolumeName(path) == "" && !filepath.IsAbs(path) {
 		return filepath.VolumeName(d.dir) + path
@@ -456,15 +459,15 @@ const maxLinks = 255
 //
 // The names after the stop can hold a ".." from the target of a link. A
 // ".." after a link steps up from the target of the link, not from the
-// link. While a ".." remains, resolveLinksTo therefore goes on past the
+// link. While a ".." remains, resolveLinksTo therefore continues past the
 // stop through the directories up to the first link. The returned names
 // then start at that link, and the file system of the caller resolves
 // them.
 //
-// The name of path stays as written, so a file that is itself a link
-// counts where it stands. Where a name does not name anything on disk,
-// resolveLinksTo keeps it and the names after it as written. When the
-// links loop, it returns the directory and name of path.
+// The result keeps the name of path as written, so a file that is itself a
+// link counts where it stands. Where a name does not name anything on disk,
+// resolveLinksTo keeps it and the names after it as written. When the links
+// loop, it returns the directory and name of path.
 func resolveLinksTo(path string, stop func(string) bool) (string, []string) {
 	dir := filepath.Dir(path)
 	vol := filepath.VolumeName(dir)
@@ -506,8 +509,8 @@ func resolveLinksTo(path string, stop func(string) bool) (string, []string) {
 			continue
 		}
 
-		// A link inside a directory of stop stays for the caller to follow
-		// or refuse.
+		// A link inside a directory of stop is for the caller to follow or
+		// refuse.
 		if held {
 			break
 		}
@@ -549,9 +552,9 @@ func splitNames(path string) []string {
 	})
 }
 
-// isRelative reports whether path, as given to [File], is relative. Such a
-// path is not absolute, does not start at a root, and does not name a
-// drive.
+// isRelative reports whether path, a path that a caller gave [File], is
+// relative. Such a path is not absolute, does not start at a root, and does
+// not name a drive.
 func isRelative(path string) bool {
 	return !filepath.IsAbs(path) && !hasDriveLetter(path) &&
 		!os.IsPathSeparator(path[0]) && filepath.VolumeName(path) == ""
@@ -564,12 +567,12 @@ func isRelative(path string) bool {
 // For a Ref from File, the path is the path on disk that File made
 // absolute. A Ref that File built without a working directory does not
 // have one, and filePath returns an error for it. For a Ref that names its
-// file in a file system, the path is the path as given, cleaned, in slash
+// file in a file system, the path is the cleaned path of the Ref, in slash
 // form, with a leading slash. For example, schemas/config.json becomes
 // /schemas/config.json. The working directory does not affect that path.
-// An absolute path, or one that leads out of the root, is
-// [ErrFileNotAllowed]. Each error is a [*FetchError] that names the path
-// as given.
+// For an absolute path, or one that leads out of the root, the error
+// matches [ErrFileNotAllowed]. Each error is a [*FetchError] that names the
+// path as the program or the document wrote it.
 func filePath(ref Ref) (string, error) {
 	if ref.fsys == nil {
 		if ref.abs == "" {
@@ -604,11 +607,11 @@ func filePath(ref Ref) (string, error) {
 // load limit of the registry.
 //
 // With a file system, readFile reads path from it without the leading
-// slash, and its errors name that path. A drive-letter path is
-// [ErrFileNotAllowed] there on every platform. Without a file system,
-// readFile reads path from disk as the [Access] of the registry allows,
-// and its errors name path. Off Windows, a drive-letter path does not name
-// a file on disk either, as [AllowRoot] and [readDisk] describe.
+// slash, and its errors name that path. A drive-letter path fails there
+// with [ErrFileNotAllowed] on every platform. Without a file system,
+// readFile reads path from disk as the [Access] of the registry allows, and
+// its errors name path. Off Windows, a drive-letter path does not name a
+// file on disk either, as [AllowRoot] and [readDisk] describe.
 //
 // Each error is a [*FetchError]. A document names the path through a
 // $schema directive, and a schema names it through a $ref. The message of
@@ -640,15 +643,15 @@ func (r *Registry) readFile(fsys fs.FS, path string) ([]byte, error) {
 // as [readBounded] reads them within limit. Off Windows, readDisk refuses
 // a drive-letter path with [fs.ErrInvalid].
 func readDisk(abs string, limit int) ([]byte, error) {
-	// Off Windows, a drive letter is an ordinary directory name. A read of
-	// such a path would resolve it against the working directory, but the
-	// key stays the cwd-independent drive URL. One key would then name
+	// Off Windows, a drive letter is an ordinary directory name. The OS
+	// resolves such a path against the working directory, but the key is a
+	// drive URL that does not depend on that directory. One key then names
 	// different bytes per directory, so readDisk refuses the read.
 	if hasDriveLetter(abs) && !onWindows {
 		return nil, readError(abs, noDriveLetter())
 	}
 
-	// Stat before the open, since opening a FIFO blocks until a writer
+	// Stat before the open, because opening a FIFO blocks until a writer
 	// opens the other end. A FIFO can replace the file after the Stat, so
 	// openFile also opens without waiting where the platform allows it,
 	// and readBounded checks the opened file again.
@@ -773,7 +776,7 @@ func noDriveLetter() error {
 func fileURL(abs string) string {
 	p := filepath.ToSlash(abs)
 
-	// A Windows path starts with a drive letter, which needs a slash in
+	// A Windows path starts with a drive letter, which takes a slash in
 	// front of it in a URL path, as in file:///C:/schemas/config.json.
 	if !strings.HasPrefix(p, "/") {
 		return (&url.URL{Scheme: "file", Path: "/" + p}).String()

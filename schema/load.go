@@ -39,9 +39,9 @@ const DefaultLoadLimit = 10 << 20
 //	)
 //
 // The limit defaults to [DefaultLoadLimit]. [niceyaml.NoLimit] removes it,
-// so the registry reads a document of any size. A limit of zero or less
-// keeps the limit as it is. An unset field of a configuration thus keeps
-// the default. Given more than once, the last option with a positive limit
+// so the registry reads a document of any size. An n of zero or less does
+// not change the limit. An unset field of a configuration thus keeps the
+// default. Given more than once, the last option with a positive limit
 // wins.
 func WithLoadLimit(n int) RegistryOption {
 	return func(c *registryConfig) {
@@ -78,8 +78,8 @@ type LoadError struct {
 	// Phase is [ErrLoad] for a schema that did not load, and [ErrCompile]
 	// for one that did not compile.
 	Phase error
-	// Ref names the schema, as the resolver or the caller gave it. Its
-	// [Ref.Key] keeps any password in the userinfo of a URL, and
+	// Ref is the Ref that the resolver or the caller gave for the schema.
+	// Its [Ref.Key] keeps any password in the userinfo of a URL, and
 	// [Ref.Name] replaces the password, as the message does. Key is the
 	// only method that keeps the password, and the Ref itself formats and
 	// logs as its Name.
@@ -168,16 +168,16 @@ func (e *LoadError) DetachErrors(detach func(error) error) error {
 // a URL and as "read /srv/schemas/s.json: ..." for a file. The message of
 // a refused URL reads "fetch <url>: URL not allowed". The message of a
 // refused path reads "read <path>: file not allowed: ...". Each keeps its
-// verb, though the registry did not fetch or read anything.
+// verb, even though the registry did not fetch or read anything.
 //
 // A document can name a path through its directive. So the message renders
 // as [go.jacobcolvin.com/niceyaml/escape.Line] draws it. Each tab becomes
 // spaces. The other C0 control characters and DEL become their Unicode
 // Control Pictures, such as "␛" for an escape. The C1 control characters,
 // U+0080 through U+009F, do not have pictures, so each becomes U+FFFD, the
-// replacement character. So does each bidirectional embedding, override,
-// or isolate, and each byte that is not valid UTF-8. URL and Err keep
-// their text as written.
+// replacement character. Each bidirectional embedding, override, or isolate
+// becomes U+FFFD too, and so does each byte that is not valid UTF-8. URL
+// and Err keep their text as written.
 type FetchError struct {
 	// Err is why the read or fetch of the document failed. It matches
 	// [niceyaml.ErrLimit] for a document past the limit of
@@ -186,9 +186,10 @@ type FetchError struct {
 	// URL names the document. It holds an HTTP or HTTPS URL with any
 	// password replaced by "xxxxx", or the path of a file.
 	URL string
-	// StatusCode is the HTTP status of the response, or 0 when no response
-	// came, as for a file. A response with status 200 OK keeps 200 when
-	// the read of its body failed or the body held more than the limit.
+	// StatusCode is the HTTP status of the response, or 0 when the registry
+	// did not receive a response, as for a file. A response with status 200
+	// OK keeps 200 when the read of its body failed or the body held more
+	// than the limit.
 	StatusCode int
 }
 

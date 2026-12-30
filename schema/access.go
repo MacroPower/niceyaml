@@ -107,11 +107,12 @@ var ErrAccessNotSet = errors.New("registry needs schema.WithAccess to load a sch
 //
 // An Access covers the disk and the network. A Ref from [FileFS], and a
 // reference beside a document from [niceyaml.NewSourceFromFS] or
-// [niceyaml.WithFS], read from that file system. The Access never sees
-// those reads, even an Access that does not allow any file. The URLs that
-// such a document names still go through the Access. A Ref from [Embedded]
-// or [Loadable] loads its own bytes. A loader from [WithLoader] serves the
-// URLs under its prefix, and the Access never sees those loads either.
+// [niceyaml.WithFS], read from that file system. The Access does not apply
+// to those reads, even when it does not allow any file. The Access still
+// applies to the URLs that such a document names. A Ref from [Embedded] or
+// [Loadable] loads its own bytes. A loader from [WithLoader] serves the
+// URLs under its prefix, and the Access does not apply to those loads
+// either.
 //
 // For a document in a file system, the file system is the confinement of
 // its files. A directive that names a path reads what the file system
@@ -168,14 +169,14 @@ type accessRoot struct {
 	dir *fsDir
 }
 
-// NewAccess creates a new [*Access] that allows what opts allow and
-// nothing more. Without options, the Access matches the zero Access and
-// does not allow any file on disk or any URL:
+// NewAccess creates a new [*Access] that allows what opts allow. Without
+// options, the Access matches the zero Access and does not allow any file
+// on disk or any URL:
 //
 //	access, err := schema.NewAccess()
 //
-// Returns the errors of every option that fails, joined. Each error names
-// its option.
+// Returns one error that joins the errors of every option that fails. Each
+// error names its option.
 func NewAccess(opts ...AccessOption) (*Access, error) {
 	a := &Access{}
 
@@ -229,13 +230,13 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 //	)
 //
 // The registry reads each path through the first root, in the order given,
-// whose directory holds the path. That root decides the read. A path that
-// the root refuses, such as a symbolic link that leads out of it, does not
-// fall through to a later root. One directory can lie under another, and
-// the root given first decides for the paths that both hold. A path under
-// none of the directories fails with [ErrFileNotAllowed], and the error
-// names every directory. Directory Paths says how the registry compares a
-// path with a directory.
+// whose directory holds the path. That root decides the read. When it
+// refuses a path, such as a symbolic link that leads out of it, the
+// registry does not try a later root. One directory can lie under another,
+// and the root that the program gives first decides for the paths that both
+// hold. A path under none of the directories fails with
+// [ErrFileNotAllowed], and the error names every directory. Directory Paths
+// says how the registry compares a path with a directory.
 //
 // A document in any of the directories can name the files in all of them.
 // A program that keeps tenants apart from each other therefore builds one
@@ -246,14 +247,14 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 // The registry reads through root, so a symbolic link inside the directory
 // that leads out of it does not name a file. An absolute link does not
 // name one either. The error of such a link is the error of the [os.Root],
-// which does not match [ErrFileNotAllowed]. A link that stays inside the
-// directory reads the file that it leads to.
+// which does not match [ErrFileNotAllowed]. The registry follows a link
+// that leads to a file inside the directory.
 //
 // Under several roots, the registry reads each path through the one root
-// that decides it. A link out of the directory of that root stays refused,
-// even when it leads into the directory of another root. A link that stays
-// inside the directory reads, even when it leads into a root nested under
-// it or out of one.
+// that decides it. That root refuses a link out of its directory, even when
+// the link leads into the directory of another root. It follows a link that
+// leads to a path inside its directory, even when the link leads into or
+// out of a root nested under that directory.
 //
 // # Directory Paths
 //
@@ -278,8 +279,8 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 //
 // The registry resolves the links in a path one name at a time and stops
 // at the first directory of a root, with its links resolved, that it
-// reaches. It does not follow a link under that directory, so the rest of
-// the path stays as written. The registry then reads the path as it reads
+// reaches. It does not follow a link under that directory, so it keeps the
+// rest of the path as written. The registry then reads the path as it reads
 // a path that names the directory directly. A link outside every directory
 // therefore does not change which root decides a read, whichever directory
 // it leads to.
@@ -287,15 +288,15 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 // The target of a link outside every directory can hold a ".." after a
 // name under a directory, as in a link to dir/sub/../x. The OS steps up
 // from the directory that the name leads to, so the registry does not
-// remove the ".." by name. It goes on through the directories under dir up
-// to the first link. The first root that holds the path up to the first
+// remove the ".." by name. It continues through the directories under dir
+// up to the first link. The first root that holds the path up to the first
 // ".." decides the read. That root follows the link and the ".." after it,
 // as the OS does, or refuses the path as it refuses a link that leads out
 // of its directory.
 //
 // # Keys and URLs
 //
-// [Ref.Key], the cache, and the URL that a $ref resolves against stay the
+// [Ref.Key], the cache, and the URL that a $ref resolves against are the
 // same as under the Access from [Unrestricted]. Each error names the path
 // on disk.
 func AllowRoot(root *os.Root) AccessOption {
@@ -446,9 +447,9 @@ func (c *accessConfig) readFile(path string, limit int) ([]byte, error) {
 	// these ways decides the read. A link outside every directory
 	// therefore does not change which root decides. The links resolve one
 	// name at a time and stop at the first directory that they reach. The
-	// names under that directory stay as written. The root that decides
-	// follows or refuses the links among them, as for a path written that
-	// way.
+	// registry keeps the names under that directory as written. The root
+	// that decides follows or refuses the links among them, as for a path
+	// written that way.
 	var (
 		onVolume, dir string
 		rest          []string
