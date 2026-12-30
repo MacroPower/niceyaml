@@ -5552,8 +5552,11 @@ func propsAboveFlowKey(key ast.Node) bool {
 // comments, so the text keeps its line count. A comment that a line
 // keeps takes a blank before its "#". The text stays as it is when a
 // line above the node holds any other text.
+//
+// A CRLF and a lone carriage return end a line of the text too. When the
+// text changes, each of its line breaks becomes "\n".
 func liftFlowKeyProps(text string) string {
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(normalizeNewLineChars(text), "\n")
 	var props []string
 	for i, line := range lines {
 		fields := strings.Fields(line)

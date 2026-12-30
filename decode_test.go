@@ -55080,8 +55080,9 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 	// A tag or an anchor of an implicit flow key can end a line above the
 	// node of the key. Go-yaml refuses that layout, so a type that reads
 	// text gets the props on the line of the node. The lines that held
-	// them stay. Go-yaml and an UnmarshalJSON method read the text as the
-	// document reads it.
+	// them stay. Each line break in the text of such a key becomes "\n".
+	// Go-yaml and an UnmarshalJSON method read the text as the document
+	// reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -55164,7 +55165,39 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 		},
 		"CRLF line breaks": {
 			input: "v:\r\n  {!!str\r\n   a: x}\r\n",
-			want:  "{\r\n   !!str a: x}\r\n",
+			want:  "{\n   !!str a: x}\r\n",
+		},
+		"CRLF line breaks around a quoted key": {
+			input: "v: {&q # c\r\n   'a\r\n   b': x}\r\n",
+			want:  "{ # c\n   &q 'a\n   b': x}\r\n",
+		},
+		"lone carriage return after a tag": {
+			input: "v: {!!str\r   a: x}\r",
+			want:  "{\n   !!str a: x}\r",
+		},
+		"lone carriage return after an anchor": {
+			input: "v: {&q\r   a: x}\r",
+			want:  "{\n   &q a: x}\r",
+		},
+		"lone carriage return on a blank line": {
+			input: "v: {!!str\r\r   a: x}\r",
+			want:  "{\n\n   !!str a: x}\r",
+		},
+		"lone carriage return after a comment line": {
+			input: "v: {!!str\r   # c\r   a: x}\r",
+			want:  "{\n # c\n   !!str a: x}\r",
+		},
+		"comment line between two kinds of line breaks": {
+			input: "v: {!!str\n   # c\r   a: x}\r",
+			want:  "{\n # c\n   !!str a: x}\r",
+		},
+		"line comment and carriage return before a quoted key": {
+			input: "v: {&q # c\r   'a\n   b': x}\n",
+			want:  "{ # c\n   &q 'a\n   b': x}\n",
+		},
+		"comment line and carriage return before a quoted key": {
+			input: "v: {!!str\n   # c\r   'a\n   b': x}\n",
+			want:  "{\n # c\n   !!str 'a\n   b': x}\n",
 		},
 		"alias of the mapping": {
 			input: "x: &q {!!str\n   a: x}\nv: *q\n",
