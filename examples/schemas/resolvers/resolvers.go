@@ -14,7 +14,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// files holds the documents of the café and the schemas they use.
+// files holds the documents of the café and the schemas that they use.
 //
 //go:embed *.yaml menus schemas
 var files embed.FS
@@ -30,7 +30,7 @@ func main() {
 		// A registry loads the schema of a directive only under an Access.
 		// The files of the café live in the embedded file system, which
 		// serves each file that a directive names. The Access from
-		// NoAccess keeps the disk and the network out of reach.
+		// NoAccess does not allow any file on disk or any URL.
 		schema.WithAccess(schema.NoAccess()),
 		schema.WithResolvers(
 			schema.Directive(),
@@ -67,8 +67,8 @@ func main() {
 
 	fmt.Println("\nRoute a file by its kind:")
 
-	// Neither the directive nor the path pattern applies, so the lookup
-	// reaches byKind.
+	// The file does not have a directive, and the path pattern does not
+	// match it, so the lookup reaches byKind.
 	validate(ctx, p, reg, "rota.yaml")
 
 	fmt.Println("\nReport the reasons that the resolvers gave:")
@@ -83,9 +83,10 @@ func main() {
 // against the schema that reg resolves for that document.
 func validate(ctx context.Context, p *printer.Printer, reg *schema.Registry, name string) {
 	// NewSourceFromFS gives each document the path of its file in the
-	// embedded file system. The path pattern matches that path. A
-	// directive names a schema relative to that path, and the registry
-	// reads the schema from the same file system.
+	// embedded file system. The matcher tests that path against its
+	// pattern. A relative path in a directive starts at the directory of
+	// the file, and the registry reads the schema from the same file
+	// system.
 	source, err := niceyaml.NewSourceFromFS(files, name)
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -115,16 +116,18 @@ func byKind(ctx context.Context, doc *niceyaml.Node) (schema.Ref, error) {
 		return schema.Ref{}, fmt.Errorf("read kind: %w", err)
 	}
 
-	// A decline wraps ErrNoMatch first, so the registry tries the next
-	// resolver and lists the reason that follows the sentinel.
+	// A decline wraps ErrNoMatch, so the registry tries the next resolver.
+	// When every resolver declines, the error of the registry lists the
+	// text after the sentinel as the reason.
 	if !found {
 		return schema.Ref{}, fmt.Errorf("%w: document has no kind", schema.ErrNoMatch)
 	}
 
 	// The document picks the kind, so byKind names a schema only for the
-	// kinds that it lists. A file name built from the kind reaches every
-	// file in schemas/, and the shared definitions in cafe.schema.yaml
-	// accept every document.
+	// kinds that it lists. Building a file name from the kind instead lets
+	// a document pick any file in schemas/. One of those files,
+	// cafe.schema.yaml, holds only shared definitions, so it accepts every
+	// document.
 	switch kind {
 	case "Rota":
 		return schema.FileFS(files, "schemas/rota.schema.yaml"), nil
