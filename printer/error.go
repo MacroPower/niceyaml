@@ -78,10 +78,13 @@ const errorConnectorWidth = 4
 //
 // Each location gets a row below its line with a caret run under its
 // range, as [niceyaml.FormatError] draws one. The range thus shows its
-// extent without color. A location that does not cover a column, such as a
-// path to an empty value, gets a single caret at its column instead. A
-// range that runs onto later lines gets a caret run below each of them
-// too.
+// extent without color. A range that runs onto later lines gets a caret
+// run below each of them too.
+//
+// A location that does not cover a column, such as a path to an empty
+// value, marks the one column at its start instead. It gets a caret under
+// each cell of the rune there, so an empty range on a rune two cells wide
+// gets two carets. A column past the end of the line gets one caret.
 //
 // Among several bindings, the message of each sits after the carets of its
 // own range. Locations that share a range share its row, with their

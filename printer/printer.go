@@ -597,8 +597,12 @@ func NoAnnotation(AnnotationContext) []AnnotationRow {
 // a combining mark gets none of its own. The contents of its annotations
 // follow the carets after a space. Annotations that label the same columns
 // share a row, with their contents joined with "; ". An annotation without
-// content gets its carets alone. A run that does not cover a column of the
-// content, such as an empty one, gets a single caret at its start.
+// content gets its carets alone.
+//
+// A run that does not cover a column of the content, such as an empty one,
+// marks the one column at its start. It gets a caret under each cell of
+// the rune there, so an empty run on a rune two cells wide gets two
+// carets. A column past the end of the content gets one caret.
 //
 // The rows below the line come in the order their runs start, and runs
 // that start at the same column come shorter first. [line.View.String]
