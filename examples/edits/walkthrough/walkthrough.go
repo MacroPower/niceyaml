@@ -30,12 +30,11 @@ var (
 	quit           = key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit"))
 )
 
-// The functions below are the steps that bring a v1 menu file to v2. A
-// step is a path and an [edit.Func], as a version of a manifest registry
-// takes them. The Func runs once on each place that the path selects, so
-// the user can turn single places off. It gives its step a title and a
-// reason through the node of the call, so both can name what the file
-// holds.
+// Each [edit.Func] of this file makes the edit of one step from v1 to v2.
+// A step pairs a Func with a path, as an edit of a manifest registry does.
+// The Func runs once on each place that the path selects, so the user can
+// turn single places off. The Func sets the title and the reason of its
+// step through the node that it gets, so both can name what the file holds.
 
 // renameCost renames the cost of an item to price.
 func renameCost(_ context.Context, n *edit.Node) error {
@@ -58,25 +57,26 @@ func kronor(ctx context.Context, n *edit.Node) error {
 
 	amount, ok := amountOf(text)
 	if !ok {
-		// A call that returns nil without an edit leaves its place as the
-		// owner wrote it, here a price in another currency.
+		// A Func can return nil without an edit. The step then does not
+		// change the place, here a price in another currency.
 		return nil
 	}
 
-	// A Set of a number writes a plain scalar over the quoted one, and the
-	// comment after the value stays on its line.
+	// A Set of a number replaces the quoted scalar with a plain one, and it
+	// keeps the comment after the value.
 	return n.Set(ctx, amount)
 }
 
-// amountOf returns the number of kronor of a price such as "45 kr". It
-// reports false for any other text.
+// amountOf returns the number of kronor in a price such as "45 kr". It also
+// accepts a price without the suffix, such as "45". It reports false when
+// the rest of the text is not a whole number.
 func amountOf(price string) (int, bool) {
 	amount, err := strconv.Atoi(strings.TrimSuffix(price, " kr"))
 
 	return amount, err == nil
 }
 
-// currency adds the currency of the prices to the restaurant.
+// currency adds an entry for the currency of the prices to the restaurant.
 func currency(ctx context.Context, n *edit.Node) error {
 	n.SetEditTitle("Add the currency")
 	n.SetEditReason("Prices do not name their currency in v2, so the file names it one time.")
@@ -85,8 +85,8 @@ func currency(ctx context.Context, n *edit.Node) error {
 	// the entry at the indent of the entries beside it.
 	code := n.At(paths.Current().Child("currency"))
 
-	// A call with a reason of its own shows it below the line that the
-	// call writes.
+	// WithReason gives this call a reason of its own. The walkthrough shows
+	// that reason below the line that the call writes.
 	err := code.Set(ctx, "SEK", edit.After("name"), edit.WithReason("the currency of every price"))
 	if err != nil {
 		return err
@@ -95,7 +95,7 @@ func currency(ctx context.Context, n *edit.Node) error {
 	return code.SetLineComment("ISO 4217 code")
 }
 
-// moveWifi moves the wifi password under the restaurant.
+// moveWifi moves the wifi network under the restaurant.
 func moveWifi(_ context.Context, n *edit.Node) error {
 	n.SetEditTitle("Move " + n.Key())
 	n.SetEditReason("v2 keeps every setting of the venue under restaurant.")
@@ -110,8 +110,8 @@ func removeStars(_ context.Context, n *edit.Node) error {
 	n.SetEditReason("The v2 menu board does not show ratings, " +
 		"and it refuses a file with a key that it does not know.")
 
-	// A call takes the reason of its step, and the summary lists the
-	// removal with it.
+	// This call does not have a reason of its own, so the summary lists the
+	// removal with the reason of the step.
 	return n.Remove()
 }
 
@@ -124,7 +124,7 @@ func setVersion(ctx context.Context, n *edit.Node) error {
 	return n.Set(ctx, 2)
 }
 
-// model runs the walkthrough as the whole program.
+// model is the [tea.Model] of the program. It shows only the walkthrough.
 type model struct {
 	walk yamlmigrate.Model
 }
@@ -183,8 +183,8 @@ func main() {
 	source := niceyaml.NewSourceFromString(example, niceyaml.WithName("cafe.yaml"))
 	p := printer.New()
 
-	// The steps edit one document, so New takes the document of the
-	// source.
+	// The planner edits one document, and Document returns the only
+	// document of the source.
 	doc, err := source.Document()
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -192,12 +192,12 @@ func main() {
 		return
 	}
 
-	// A planner plans the migration without what the user turned down,
-	// and the walkthrough shows each plan. The planner runs its steps in
-	// the order of the options, which is the order that the walkthrough
-	// offers them. The label names the edits in the errors of the edit
-	// package. A migration names its edits by the version that it brings
-	// the file to.
+	// The planner plans the migration without the steps and the places that
+	// the user turned down, and the walkthrough shows each plan. The
+	// planner runs its steps in the order of the WithStep options, and the
+	// walkthrough offers them in the same order. The label names the edits
+	// in the errors and the removals of the edit package. The label of this
+	// migration is the version that it brings the file to.
 	planner := yamlmigrate.NewDocumentPlanner(doc,
 		yamlmigrate.WithLabel("v2"),
 		yamlmigrate.WithStep(paths.MustParse("$.menu.*[*].cost"), renameCost),
@@ -230,9 +230,9 @@ func main() {
 		return
 	}
 
-	// The plan that the user confirmed holds the file as the accepted
-	// steps leave it. A program writes the text of that Source back to
-	// the file. The example prints what the steps changed instead.
+	// After is the Source of the file with the edits of the accepted steps.
+	// Other programs write its text back to the file. This example prints
+	// what the steps changed instead, because it embeds the file.
 	plan := m.walk.Plan()
 	migrated := plan.Files[0].After
 

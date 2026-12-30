@@ -27,7 +27,8 @@ Sleep 1
 Down@600ms 3
 Sleep 1.5
 
-# Turn one place off, look at the preview, and turn it on again.
+# Turn one place off, look at the diff without its edit, and turn the
+# place on again.
 Up
 Sleep 600ms
 Space
@@ -36,12 +37,12 @@ Space
 Sleep 1
 Type "y"
 
-# Accept the new key.
+# Accept the new currency key.
 Sleep 2
 Type "y"
 
-# Look at the move in the side-by-side view, then skip it and take the
-# skip back.
+# Look at the move in the side-by-side view, skip it, undo the skip, and
+# accept the move.
 Sleep 1.5
 Type@600ms "vv"
 Sleep 2
