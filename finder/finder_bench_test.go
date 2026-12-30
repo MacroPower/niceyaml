@@ -127,7 +127,8 @@ func BenchmarkFinderCreate(b *testing.B) {
 }
 
 func BenchmarkFinderFind_MatchDensity(b *testing.B) {
-	// Test with varying match density.
+	// Each density puts the match pattern on a different share of the
+	// lines.
 	densities := []struct {
 		name        string
 		matchEveryN int // Insert match pattern every N lines.

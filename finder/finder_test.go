@@ -399,9 +399,9 @@ func TestFinder_Find(t *testing.T) {
 			search: "e",
 			want:   position.Ranges{yamltest.LineRange(0, 1, 2), yamltest.LineRange(0, 9, 10)},
 		},
-		// The loaded text reads every line ending as "\n", so a search
-		// string copied out of a CRLF file, line ending included, still
-		// matches.
+		// The loaded text and the search string both read every line
+		// ending as "\n". A search string copied out of a CRLF file with
+		// its line endings therefore still matches.
 		"CRLF source - CRLF search": {
 			input:  stringtest.LinesCRLF("a: 1", "b: 2"),
 			search: "1\r\nb",
@@ -412,16 +412,16 @@ func TestFinder_Find(t *testing.T) {
 			search: "1\nb",
 			want:   position.Ranges{position.NewRange(position.New(0, 3), position.New(1, 1))},
 		},
-		// A search of only combining marks folds to an empty string, which
-		// must not yield any matches rather than match at every offset.
+		// A search of only combining marks folds to an empty string. That
+		// string occurs at every offset of the text, but Find must not
+		// return any matches for it.
 		"search that folds to empty": {
 			input:  "key: value\n",
 			search: "\u0301",
 		},
 		// The accent is a combining mark that belongs to the "e" before
-		// it, and the default folds drop it. A match ending at that "e"
-		// covers the accent, as a match ending inside an expansion covers
-		// the whole character, so the highlight ends where the next
+		// it, and the default folds drop it. A match that ends at that "e"
+		// covers the accent too, so the highlight ends where the next
 		// character begins.
 		"match ending at a dropped combining mark": {
 			input:  "k: cafe\u0301x\n",
@@ -434,8 +434,8 @@ func TestFinder_Find(t *testing.T) {
 			want:   position.Ranges{yamltest.LineRange(0, 6, 9)},
 		},
 		// Title casing produces "Abc" for a whole string but "ABC" rune by
-		// rune. Both sides go through the fold the same way, so the search
-		// still finds the text.
+		// rune. The Finder folds both sides one character at a time, so
+		// the search still finds the text.
 		"context-sensitive fold - lowercase search": {
 			input:  "k: abc\n",
 			search: "abc",
@@ -448,10 +448,10 @@ func TestFinder_Find(t *testing.T) {
 			opts:   []finder.Option{finder.Exact(), finder.WithFold(titleCase)},
 			want:   position.Ranges{yamltest.LineRange(0, 3, 6)},
 		},
-		// Case folding turns one source rune into two folded chars, so a
-		// one-char needle can match twice inside it and report the same
-		// range twice. Only the match that begins at the source rune
-		// counts.
+		// Case folding turns one source rune into two folded runes, so a
+		// needle of one rune appears twice inside the expansion. Only the
+		// match that begins at the source rune counts. Otherwise, Find
+		// reports the same range twice.
 		"needle inside an expansion matches once": {
 			input:  "x: ß",
 			search: "s",
@@ -502,8 +502,9 @@ func TestFinder_Find(t *testing.T) {
 			want:   position.Ranges{yamltest.LineRange(0, 4, 5)},
 		},
 		"other invalid byte with exact matching": {
-			// Exact matching compares characters, so any invalid byte
-			// reads as U+FFFD and matches any other.
+			// Exact matching compares characters, and every invalid byte
+			// reads as U+FFFD. Each invalid byte therefore matches any
+			// other.
 			input:  "a: x\xfey\n",
 			search: "\xff",
 			opts:   []finder.Option{finder.Exact()},
@@ -605,10 +606,10 @@ func TestFinder_Load(t *testing.T) {
 	// Both lines are line 1 of their revision, and a match names the row.
 	unified := yamltest.Diff(t, "key: old\n", "key: new\n").Unified()
 
-	// A diff view can hold a line with no line ending before another line,
-	// such as the last line of a revision or a placeholder row. The loaded
-	// text still ends every line but the last with "\n", so no match joins
-	// the text of two lines.
+	// A diff view can hold a line without a line ending before another
+	// line, such as the last line of a revision or a placeholder row. The
+	// loaded text still ends every line but the last with "\n", so no
+	// match joins the text of two lines.
 	noEnding := yamltest.Diff(t, "x: 1", "x: 2\n")
 	placeholders := yamltest.Diff(t,
 		stringtest.LinesLF("a: 1", "b: 2"),
