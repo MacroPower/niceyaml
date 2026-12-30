@@ -98,7 +98,7 @@ type Segment struct {
 //		fmt.Fprintln(w)
 //	}
 //
-// The snippet passes the text through escape.Control first, as
+// The snippet passes the text through [escape.Control] first, as
 // [Segment.Text] describes. A rule for an overlay span sets only the
 // properties it names. The token span thus shows through for the rest, as
 // a replacing overlay does in the printer. A stylesheet gives a blend span

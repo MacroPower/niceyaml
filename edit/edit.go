@@ -31,30 +31,30 @@ var (
 	// another value. It can also write a character that YAML does not
 	// allow in a text, or both "\n" and "\r\n" line breaks for YAML of one
 	// kind. A call can also move a byte order mark to a place where the
-	// tokenizer of the Source drops it. Go-yaml reads such a mark as text.
-	// The engine wrote that text, so the call fails with ErrEngine. The
-	// message names go-yaml in each of those cases. YAML does not have an
-	// escape for a byte that is not UTF-8. So a key with such a byte that
-	// a call writes for a name, as [Node.SetKey] does, keeps the byte as
-	// it is. That call fails with ErrEngine too, and the message names the
-	// byte. ErrEngine also indicates new text that differs from the model
-	// of the calls of an Apply, as the Transactions section of the package
-	// documentation describes. It also indicates a call that the model
-	// cannot take. The error binds where the user's text holds the value
-	// that differs, or at the place of the call, as the Errors section of
-	// the package documentation describes. An error that matches ErrEngine
-	// never matches [ErrUnsupported].
+	// tokenizer of the [niceyaml.Source] drops it. Go-yaml reads such a
+	// mark as text. The engine wrote that text, so the call fails with
+	// ErrEngine. The message names go-yaml in each of those cases. YAML
+	// does not have an escape for a byte that is not UTF-8. So a key with
+	// such a byte that a call writes for a name, as [Node.SetKey] does,
+	// keeps the byte as it is. That call fails with ErrEngine too, and the
+	// message names the byte. ErrEngine also indicates new text that
+	// differs from the model of the calls of an Apply, as the Transactions
+	// section of the package documentation describes. It also indicates a
+	// call that the model cannot take. The error binds where the user's
+	// text holds the value that differs, or at the place of the call, as
+	// the Errors section of the package documentation describes. An error
+	// that matches ErrEngine never matches [ErrUnsupported].
 	ErrEngine = errors.New("the engine cannot write this edit")
 
 	// ErrUsage indicates a call with an argument that the package does not
-	// take, whatever the document holds. [New] fails so with a nil Node, a
-	// Node below the root of its document, or a path of [WithProtected]
-	// that is not a `$` path of names and indexes. [Doc.Apply] fails so
-	// with a path that does not start at `$` or that holds a `~`.
-	// [FileText] fails so with a Doc of another Source, or with two Docs
-	// of one document. Those errors bind nowhere, and the message says
-	// what the call takes, as in "Apply takes a $ path without ~, not
-	// @.spec".
+	// take, whatever the document holds. [New] fails so with a nil
+	// [niceyaml.Node], a Node below the root of its document, or a path of
+	// [WithProtected] that is not a `$` path of names and indexes.
+	// [Doc.Apply] fails so with a path that does not start at `$` or that
+	// holds a `~`. [FileText] fails so with a [Doc] of another
+	// [niceyaml.Source], or with two Docs of one document. Those errors
+	// bind nowhere, and the message says what the call takes, as in "Apply
+	// takes a $ path without ~, not @.spec".
 	//
 	// A method of [Node] fails so too, and the error binds at the place of
 	// the call, as the Errors section of the package documentation
@@ -154,11 +154,11 @@ var (
 	// no place in the text.
 	//
 	// A marshaler can return a problem of the user's document, such as the
-	// error of a [Node] of the same Doc whose place does not hold a value.
-	// Such a marshaler fails the Set without ErrValue. The values of the
-	// document decide that problem, so the error of the Set keeps the
-	// fault and the sentinels of the problem. The error of the Set still
-	// binds at the place of the call.
+	// error of a [Node] of the same [Doc] whose place does not hold a
+	// value. Such a marshaler fails the Set without ErrValue. The values
+	// of the document decide that problem, so the error of the Set keeps
+	// the fault and the sentinels of the problem. The error of the Set
+	// still binds at the place of the call.
 	ErrValue = errors.New("the value cannot be written")
 
 	// ErrProtected indicates an edit of a protected value of
@@ -170,7 +170,7 @@ var (
 	// false for the error.
 	ErrProtected = errors.New("the edit changes a protected value")
 
-	// ErrNested indicates an Apply that a [Func] of the same Doc calls.
+	// ErrNested indicates an Apply that a [Func] of the same [Doc] calls.
 	// The nested Apply fails with the error and calls its Func zero times.
 	// The outer Apply fails with the error only when its Func returns it,
 	// and the error then binds at the node of that call. A Func selects
@@ -382,8 +382,9 @@ func WithProtected(ps ...paths.Path) Option {
 // WithTypeRules is an [Option] that gives each decode of the document the
 // rules, ahead of those of its [niceyaml.Source], as though
 // [niceyaml.WithTypeRules] gave them first. [Node.Decode] and
-// [Node.DecodeInto] apply them, and so does each decode of the Node that
-// [Doc.Node] returns. Each WithTypeRules adds to the ones before it.
+// [Node.DecodeInto] apply them, and so does each decode of the
+// [niceyaml.Node] that [Doc.Node] returns. Each WithTypeRules adds to the
+// ones before it.
 //
 // The defaults of a [niceyaml.TypeDefaults] among the rules reach each
 // such decode too. They reach the value that Decode returns and each value
@@ -445,15 +446,15 @@ func WithLabel(label string) ApplyOption {
 	}
 }
 
-// WithoutProtection is an [ApplyOption] that runs the Apply as if the Doc
-// had no paths of [WithProtected]. The Func can then edit a protected
-// value as it edits any other value, and a path that selects more than one
-// value selects the protected values too. Every other check of the Apply
-// still runs. The option covers one Apply, so the next Apply without it
-// guards the values again. A Func gets only a [Node], and an Apply that a
-// Func calls fails with [ErrNested]. So only the owner of the Doc lifts
-// the protection, such as a framework that runs the Funcs of others and
-// then writes the type fields that it protects from them.
+// WithoutProtection is an [ApplyOption] that runs the Apply as if the
+// [Doc] had no paths of [WithProtected]. The [Func] can then edit a
+// protected value as it edits any other value, and a path that selects
+// more than one value selects the protected values too. Every other check
+// of the Apply still runs. The option covers one Apply, so the next Apply
+// without it guards the values again. A Func gets only a [Node], and an
+// Apply that a Func calls fails with [ErrNested]. So only the owner of the
+// Doc lifts the protection, such as a framework that runs the Funcs of
+// others and then writes the type fields that it protects from them.
 func WithoutProtection() ApplyOption {
 	return func(c *applyConfig) {
 		c.unprotected = true
@@ -747,15 +748,15 @@ type Removal struct {
 // the same reason, it returns the error of a reference document of
 // [niceyaml.WithReferences] that does not parse. That error binds in the
 // reference document. New also returns an error for a nil doc and for a
-// Node below the root. Such an error matches [ErrUsage]. So does the error
-// of a path of [WithProtected] that is not a `$` path of names and
-// indexes, which fails New too. The error of a Node below the root also
-// matches [niceyaml.ErrScopedNode]. A path that selects the root, as
-// [paths.Doc] does in [niceyaml.Node.At], gives the root itself, so New
-// takes that Node. So does a [niceyaml.Node.NodeAt] that finds the root.
-// New reads the document as the decode of niceyaml reads it, so it reads
-// each `<<` merge key in the order of YAML's merge spec. It refuses a
-// document that holds YAML outside the subset that the engine edits, as
+// [niceyaml.Node] below the root. Such an error matches [ErrUsage]. So
+// does the error of a path of [WithProtected] that is not a `$` path of
+// names and indexes, which fails New too. The error of a Node below the
+// root also matches [niceyaml.ErrScopedNode]. A path that selects the
+// root, as [paths.Doc] does in [niceyaml.Node.At], gives the root itself,
+// so New takes that Node. So does a [niceyaml.Node.NodeAt] that finds the
+// root. New reads the document as the decode of niceyaml reads it, so it
+// reads each `<<` merge key in the order of YAML's merge spec. It refuses
+// a document that holds YAML outside the subset that the engine edits, as
 // the Supported YAML section of the package documentation lists it, with a
 // problem that matches [ErrUnsupported]. The error of New holds a problem
 // for each instance that it refuses, as that section describes.
@@ -973,7 +974,7 @@ func headerEnd(src *niceyaml.Source, line int) int {
 //		return root.At(paths.MustParse("$.image.tag")).Set(ctx, "v2")
 //	})
 //
-// A Func edits the places of other paths through [Node.Nodes], which
+// A [Func] edits the places of other paths through [Node.Nodes], which
 // selects the places that Apply selects. All the edits of one Apply then
 // pass or fail together.
 //
@@ -985,15 +986,16 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // mapping. [Node.Own] returns the same path for those nodes, so fn can
 // keep the paths that it edited and skip the later calls.
 //
-// A Source that [niceyaml.WithAllowDuplicateKeys] gives can hold two
-// entries of one key in a mapping. A path of the key selects the last of
-// them, as a decode reads it. A selector that selects more than one value,
-// such as `.*`, `..*`, or `..name`, selects each entry of the key that it
-// selects, so each takes a call. The selectors after it read below each
-// such entry. The node of an entry that a later entry hides has the path
-// of its key too, and an `@` path of [Node.At] reads below that entry. So
-// the node reads the values of its own entry. A call that edits either
-// entry fails with [ErrUnsupported], as [ConstructRepeatedKey] names it.
+// A [niceyaml.Source] that [niceyaml.WithAllowDuplicateKeys] gives can
+// hold two entries of one key in a mapping. A path of the key selects the
+// last of them, as a decode reads it. A selector that selects more than
+// one value, such as `.*`, `..*`, or `..name`, selects each entry of the
+// key that it selects, so each takes a call. The selectors after it read
+// below each such entry. The node of an entry that a later entry hides has
+// the path of its key too, and an `@` path of [Node.At] reads below that
+// entry. So the node reads the values of its own entry. A call that edits
+// either entry fails with [ErrUnsupported], as [ConstructRepeatedKey]
+// names it.
 //
 // [Node.Own] returns the path of the key for the node of a hidden entry.
 // It can return that path for the node of the last entry too, so fn cannot
@@ -1421,7 +1423,7 @@ func (d *Doc) withMarks(places []markPlace) string {
 	return b.String()
 }
 
-// FileText returns the text of src, with the [Doc.Text] of each Doc in
+// FileText returns the text of src, with the [Doc.Text] of each [Doc] in
 // place of the text of its document. The other documents of src keep their
 // text, and so does a byte order mark before a document. A program that
 // edits several documents of one file passes the Doc of each, in any
@@ -1437,7 +1439,8 @@ func (d *Doc) withMarks(places []markPlace) string {
 // describes.
 //
 // FileText returns an error that matches [ErrUsage] when a Doc comes from
-// another Source than src, and when two Docs come from one document.
+// another [niceyaml.Source] than src, and when two Docs come from one
+// document.
 //
 // With one Doc or more, FileText checks the text that it returns against
 // the byte limit of src, which [niceyaml.Source.ByteLimit] reports.

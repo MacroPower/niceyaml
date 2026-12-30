@@ -523,7 +523,7 @@ func (m *Model) capped(rows []string, k kind.Kind) []string {
 // are the keys of the list of places while it is open, the keys of the
 // summary at the summary, and the keys of a step otherwise. The keys of
 // [WithHelpKeys] come last. With [Model.FullHelp], ShortHelp implements
-// the KeyMap interface of the help bubble.
+// the [charm.land/bubbles/v2/help.KeyMap] interface of the help bubble.
 func (m *Model) ShortHelp() []key.Binding {
 	var keys []key.Binding
 

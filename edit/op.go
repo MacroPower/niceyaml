@@ -61,7 +61,7 @@ type Applied struct {
 	// Title is the title that the [Func] gave the edit with
 	// [Node.SetEditTitle], or "".
 	Title string
-	// Reason is the reason that the Func gave the edit with
+	// Reason is the reason that the [Func] gave the edit with
 	// [Node.SetEditReason], or "".
 	Reason string
 	// Label is the label that [WithLabel] gave the Apply, or "".
@@ -70,8 +70,8 @@ type Applied struct {
 	// document order. [Op.Place] and [WithoutPlaces] name a place by its
 	// index here.
 	Places []Place
-	// Ops holds each call of the Func that changed the text, in the order
-	// of the calls.
+	// Ops holds each call of the [Func] that changed the text, in the
+	// order of the calls.
 	Ops []Op
 	// Removals holds each value of the user's text that the Apply
 	// removed, as [Doc.Removals] lists them.
@@ -117,7 +117,7 @@ type Op struct {
 	// Kind is what the call did.
 	Kind OpKind
 	// Place is the index in [Applied.Places] of the place whose call of
-	// the Func made the call. [WithoutPlaces] takes the same index.
+	// the [Func] made the call. [WithoutPlaces] takes the same index.
 	Place int
 }
 

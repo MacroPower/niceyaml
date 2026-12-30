@@ -279,7 +279,7 @@ func (f *Finder) Load(lines line.Sequence) *Index {
 // Index is the loaded text of one [line.Sequence] together with the map
 // from its characters back to [position.Position] values in the lines. It
 // never changes after [Finder.Load] builds it, so it is safe for
-// concurrent use when every fold that [WithFold] adds to the Finder is.
+// concurrent use when every fold that [WithFold] adds to the [Finder] is.
 // Every Index from one Finder shares those folds.
 //
 // Create instances with [Finder.Load].

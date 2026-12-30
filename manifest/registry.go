@@ -164,14 +164,14 @@ func WithMigrateHint(hint string) RegistryOption {
 
 // WithDecodeOptions is a [RegistryOption] that adds options to each decode
 // of a manifest. They apply after the option that rejects unknown fields
-// and before the options of [DecodeOptions]. A [niceyaml.TypeDefaults] in a
-// [niceyaml.OverrideTypeRules] among the DecodeOptions of a kind thus
+// and before the options of [DecodeOptions]. A [niceyaml.TypeDefaults] in
+// a [niceyaml.OverrideTypeRules] among the DecodeOptions of a kind thus
 // replaces one in WithDecodeOptions for the same type. Both apply over the
 // rules of [WithTypeRules]. With
 // niceyaml.WithUnknownFields(niceyaml.UnknownFieldsWarn) among them, the
 // unknown fields of each manifest become warnings of the load. Neither
-// UnknownFieldsWarn nor UnknownFieldsReject reports the type fields that
-// the registry reads.
+// [niceyaml.UnknownFieldsWarn] nor [niceyaml.UnknownFieldsReject] reports
+// the type fields that the registry reads.
 func WithDecodeOptions(opts ...niceyaml.DecodeOption) RegistryOption {
 	return func(c *registryConfig) {
 		c.decodeOptions = append(c.decodeOptions, opts...)

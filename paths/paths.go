@@ -749,7 +749,8 @@ func (p *Path) UnmarshalText(text []byte) error {
 
 // YAMLPath returns the equivalent [*yaml.Path] for use with the
 // goccy/go-yaml API, such as [yaml.Path.FilterNode] on a tree the caller
-// parsed. Every Node of a Source shares the tree that
+// parsed. Every [go.jacobcolvin.com/niceyaml.Node] of a
+// [go.jacobcolvin.com/niceyaml.Source] shares the tree that
 // [go.jacobcolvin.com/niceyaml.Source.File] returns.
 // [go.jacobcolvin.com/niceyaml.Node.AST] and
 // [go.jacobcolvin.com/niceyaml.Node.DocumentAST] return parts of that

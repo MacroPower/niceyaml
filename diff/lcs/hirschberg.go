@@ -8,10 +8,10 @@ import (
 
 // Hirschberg implements [Algorithm] with a space-efficient LCS algorithm.
 //
-// Diff splits the inputs in two at a point that some shortest edit script
-// passes through. It then solves each half the same way, as Hirschberg's
-// divide-and-conquer algorithm does. It finds that point with the
-// linear-space search from Myers' "An O(ND) Difference Algorithm". The
+// [Hirschberg.Diff] splits the inputs in two at a point that some shortest
+// edit script passes through. It then solves each half the same way, as
+// Hirschberg's divide-and-conquer algorithm does. It finds that point with
+// the linear-space search from Myers' "An O(ND) Difference Algorithm". The
 // search walks from both ends of the inputs at once and stops where the
 // two walks meet. Before the search, Diff marks each line that the other
 // input does not hold as changed and excludes it from the search. No

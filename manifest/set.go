@@ -39,9 +39,9 @@ type setObject struct {
 // stays as it is. Current then holds the copy. For a file that declares
 // the current version, Current is Original, except for a Source that
 // [input.Sources] reads under [WithTypeRules]. Value, Name, Current, and
-// Bind follow the layout of the current version, whatever version the file
-// declares. A `$` path of that version thus resolves in Current and in
-// Bind. Only Original follows the layout of Version.
+// [Object.Bind] follow the layout of the current version, whatever version
+// the file declares. A `$` path of that version thus resolves in Current
+// and in Bind. Only Original follows the layout of Version.
 //
 // Current, Original, and Bind keep the [niceyaml.Source] of the file in
 // memory. Current and Bind keep a second copy of the document only for a
@@ -54,7 +54,7 @@ type setObject struct {
 // [Set.Objects].
 type Object[T any] struct {
 	// Value holds the decoded value of the current version. It is the
-	// value that the Set holds, so a change to a map, a slice, or the
+	// value that the [Set] holds, so a change to a map, a slice, or the
 	// target of a pointer inside it reaches every later reader of the Set.
 	Value T
 	// Current holds the document in the layout of the current version,
@@ -63,14 +63,14 @@ type Object[T any] struct {
 	// [niceyaml.Validator], or to resolve a path of the current version.
 	// Its decodes apply the rules of [WithTypeRules].
 	//
-	// Current is a copy of the document in a Source of its own, as
-	// [niceyaml.NewSourceFromDerived] builds one, in two cases. The first
-	// is a migrated document. The second is a document of a Source that
-	// [input.Sources] reads under [WithTypeRules], because only the copy
-	// holds the rules of the registry. Current is Original for every other
-	// document. The copy holds the lines of this document alone. Each
-	// error that binds through Current lands on the line that the user
-	// wrote in the file. Such errors include those of
+	// Current is a copy of the document in a [niceyaml.Source] of its own,
+	// as [niceyaml.NewSourceFromDerived] builds one, in two cases. The
+	// first is a migrated document. The second is a document of a Source
+	// that [input.Sources] reads under [WithTypeRules], because only the
+	// copy holds the rules of the registry. Current is Original for every
+	// other document. The copy holds the lines of this document alone.
+	// Each error that binds through Current lands on the line that the
+	// user wrote in the file. Such errors include those of
 	// [niceyaml.Node.Bind], [niceyaml.Node.Validate],
 	// [niceyaml.Node.DecodeAt], and [niceyaml.Node.At].
 	//
@@ -83,11 +83,11 @@ type Object[T any] struct {
 	// or read Original.
 	Current *niceyaml.Node
 	// Original holds the document as the file writes it, in the layout of
-	// Version. Its Source is the Source of the file. Original thus gives
-	// the name and the text of the file, and the index of the document in
-	// the file. A path of the current version might not resolve in
-	// Original. From a Source that [input.Sources] reads, Original keeps
-	// the rules of that Source alone.
+	// Version. Its [niceyaml.Source] is the Source of the file. Original
+	// thus gives the name and the text of the file, and the index of the
+	// document in the file. A path of the current version might not
+	// resolve in Original. From a Source that [input.Sources] reads,
+	// Original keeps the rules of that Source alone.
 	Original *niceyaml.Node
 	// The function that binds an error with the paths of the current
 	// version.
@@ -247,8 +247,8 @@ func (s *Set) Warnings() error {
 	return s.warnings
 }
 
-// Sources returns the Source of each file that the load read, in load
-// order, including a file without manifests.
+// Sources returns the [niceyaml.Source] of each file that the load read,
+// in load order, including a file without manifests.
 //
 // Every call returns the same Sources in a new slice, so a caller that
 // reorders or filters the slice does not change the set.

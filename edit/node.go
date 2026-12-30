@@ -48,10 +48,11 @@ func init() {
 //
 // A node can lose its place to an earlier edit of the Apply. Each later
 // edit, each Decode, each Exists, and each Nodes of an `@` path through
-// such a node then returns a problem that matches [ErrDisplaced]. Kind,
-// Len, Scalar, HeadComment, and LineComment answer as they do for a place
-// that does not hold a value. They do so even when a later edit writes
-// that place again. A new node from [Node.At] reads and edits the place.
+// such a node then returns a problem that matches [ErrDisplaced].
+// [Node.Kind], [Node.Len], [Node.Scalar], [Node.HeadComment], and
+// [Node.LineComment] answer as they do for a place that does not hold a
+// value. They do so even when a later edit writes that place again. A new
+// node from [Node.At] reads and edits the place.
 //
 // A node loses its place when an edit removes the place, either directly
 // or by replacing a value above it. The edit can reach the place through
@@ -91,9 +92,10 @@ func init() {
 // HeadComment, and LineComment then answer as they do for a place that
 // does not hold a value.
 //
-// The methods that run code of the caller take a context. Set and Insert
-// run marshalers, and Decode runs unmarshalers, so each takes one. SetKey,
-// Move, Remove, SetHeadComment, and SetLineComment do not run code of the
+// The methods that run code of the caller take a context. [Node.Set] and
+// [Node.Insert] run marshalers, and [Node.Decode] runs unmarshalers, so
+// each takes one. [Node.SetKey], [Node.Move], [Node.Remove],
+// [Node.SetHeadComment], and [Node.SetLineComment] do not run code of the
 // caller, so they do not take a context. [Doc.Apply] checks its context
 // between calls of the [Func].
 //
@@ -946,12 +948,13 @@ func (n *Node) Path() paths.Path {
 // does not list those aliases.
 //
 // Some places have no own path, and Own returns Path for them. An entry
-// that a later entry of its key hides is such a place, in a Source of
-// [niceyaml.WithAllowDuplicateKeys]. The node on the last entry of that
-// key gives the same own path when its path does not read an alias. The
-// two nodes read different entries, and an edit through either node fails,
-// as [Doc.Apply] describes. A place in the value of a hidden entry is such
-// a place too, when the path reaches it through an alias.
+// that a later entry of its key hides is such a place, in a
+// [niceyaml.Source] of [niceyaml.WithAllowDuplicateKeys]. The node on the
+// last entry of that key gives the same own path when its path does not
+// read an alias. The two nodes read different entries, and an edit through
+// either node fails, as [Doc.Apply] describes. A place in the value of a
+// hidden entry is such a place too, when the path reaches it through an
+// alias.
 //
 // A mapping can write another mapping at its `<<` merge key, in place or
 // in a sequence. A path names each entry of the written mapping as an
@@ -1139,7 +1142,7 @@ func (n *Node) read() (*place, *niceyaml.Node, bool) {
 // find it. They return the problem of a node that cannot take the call. A
 // Func thus calls them without a check of Exists. Exists is a read, so the
 // Apply fails with its error only when the Func returns it, or when the
-// error matches ErrEngine.
+// error matches [ErrEngine].
 func (n *Node) Exists() (bool, error) {
 	n.d.settleRead(n)
 
@@ -1345,8 +1348,8 @@ func (n *Node) DecodeInto(ctx context.Context, v any, opts ...niceyaml.DecodeOpt
 //
 // A Set of a node at a place that does not hold a value fails. So does a
 // Set of a node that lost its place to an earlier edit. The document
-// decides such a problem for a node of the Doc of the Set. So the error of
-// the Set keeps the fault that the error of the decode declares, as
+// decides such a problem for a node of the [Doc] of the Set. So the error
+// of the Set keeps the fault that the error of the decode declares, as
 // [ErrValue] describes. A node of another Doc fails the Set with ErrValue.
 // The root of an empty document encodes as null, because its Decode
 // returns the zero value. Set calls each MarshalYAML method twice, so a
@@ -1480,8 +1483,9 @@ func (d *Doc) view(n *Node, p *place) (*niceyaml.Node, error) {
 // At returns a node on the place at path, which might not hold a value. A
 // `$` path reads from the root, and an `@` path reads from n. An `@` path
 // from a node on an entry that a later entry of its key hides reads below
-// that entry, as [Doc.Apply] describes. Exists reports false when the
-// place does not hold a value, and only Set changes such a place.
+// that entry, as [Doc.Apply] describes. [Node.Exists] reports false when
+// the place does not hold a value, and only [Node.Set] changes such a
+// place.
 //
 // The path selects the place that [paths.Resolver] selects, except that it
 // never selects a `<<` merge key itself. The name `<<` selects only a real

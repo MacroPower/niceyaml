@@ -62,7 +62,8 @@ import (
 //
 // The copy reads some constructs as YAML reads them, where the go-yaml
 // lexer reads them otherwise. So a decode of the stream of Tokenize reads
-// these constructs as YAML does, and not as yaml.Unmarshal reads them:
+// these constructs as YAML does, and not as
+// [github.com/goccy/go-yaml.Unmarshal] reads them:
 //
 //   - A tag that ends the source is a token, where the lexer drops it. A
 //     decode reads "b: !!str" as an empty string, as it reads the same

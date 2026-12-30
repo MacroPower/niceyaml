@@ -58,12 +58,13 @@ var (
 	// [WithAliasLimit] turns the limit off. The error of the limit matches
 	// [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. The decode
 	// does not apply the byte limits or the depth limit, because the
-	// Source that reads the document sets them. It takes a mapping with
-	// two keys that it reads as one, such as the int 1 and the string "1"
-	// of a map[any]any, because that Source decides whether it allows such
-	// keys. It also takes a tag with a named handle that no %TAG directive
-	// of the document declares. The document that gets the value can
-	// declare the handle, and the edit package checks the edited document.
+	// [niceyaml.Source] that reads the document sets them. It takes a
+	// mapping with two keys that it reads as one, such as the int 1 and
+	// the string "1" of a map[any]any, because that Source decides whether
+	// it allows such keys. It also takes a tag with a named handle that no
+	// %TAG directive of the document declares. The document that gets the
+	// value can declare the handle, and the edit package checks the edited
+	// document.
 	//
 	// The error of the context of the call does not match after that
 	// context ended, even when a marshaler returns it. A context error
@@ -355,9 +356,9 @@ func WithOmitZero(enabled bool) Option {
 // documents. Without the reference document, the encode refuses such an
 // alias, as [Encoder.Encode] describes.
 //
-// A program that encodes the AST of a Source with reference documents, or
-// a value whose marshaler writes an alias of a reference anchor, passes
-// the reference documents of that Source:
+// A program that encodes the AST of a [niceyaml.Source] with reference
+// documents, or a value whose marshaler writes an alias of a reference
+// anchor, passes the reference documents of that Source:
 //
 //	err := encoder.New(w).Encode(ctx, file.Docs[0].Body, encoder.WithReferences(refs...))
 //
@@ -387,9 +388,10 @@ func WithReferences(refs ...*niceyaml.Source) Option {
 // an AST node in the value can hold such aliases.
 //
 // With the limit off, the encoder writes such a document. A decode of the
-// output then fails unless its Source turns the limit off too. A program
-// that encodes the AST of a Source passes the setting of that Source, as
-// [go.jacobcolvin.com/niceyaml.Source.LimitsAliases] reports it:
+// output then fails unless its [niceyaml.Source] turns the limit off too.
+// A program that encodes the AST of a Source passes the setting of that
+// Source, as [go.jacobcolvin.com/niceyaml.Source.LimitsAliases] reports
+// it:
 //
 //	err := encoder.New(w).Encode(ctx, file.Docs[0].Body, encoder.WithAliasLimit(src.LimitsAliases()))
 //
@@ -806,17 +808,17 @@ func newDocEncoder(c config) *docEncoder {
 // Outside a flow collection, Encode keeps the "?" of an explicit key that
 // holds a collection. It writes the ":" of such a key on the line below
 // the key, at the column of the "?", as in "? [a]\n: c". A decode of
-// niceyaml reads that text as the key [a] with the value c. Yaml.Unmarshal
-// refuses it, because go-yaml's parser refuses the ":" after the "]" or
-// the "}" of such a key. Go-yaml's parser refuses the implicit key "[a]:
-// c" too. Encode writes a block sequence key on the line below the "?", as
-// in `? \n  - a\n: c`. It writes a block mapping key there too, as in `?
-// \n  a: b\n: c`. Under a tag or an anchor, Encode writes a mapping key in
-// flow style when an entry of the mapping has an explicit key or a
-// collection key, as in "? !t {? [a]: b}\n: c". When such an entry comes
-// first, a decode reads its "?" in block style as the start of the node of
-// the outer key. The decode then refuses the text or does not find the
-// anchor.
+// niceyaml reads that text as the key [a] with the value c. The function
+// [yaml.Unmarshal] refuses it, because go-yaml's parser refuses the ":"
+// after the "]" or the "}" of such a key. Go-yaml's parser refuses the
+// implicit key "[a]: c" too. Encode writes a block sequence key on the
+// line below the "?", as in `? \n  - a\n: c`. It writes a block mapping
+// key there too, as in `? \n  a: b\n: c`. Under a tag or an anchor, Encode
+// writes a mapping key in flow style when an entry of the mapping has an
+// explicit key or a collection key, as in "? !t {? [a]: b}\n: c". When
+// such an entry comes first, a decode reads its "?" in block style as the
+// start of the node of the outer key. The decode then refuses the text or
+// does not find the anchor.
 //
 // Encode writes each map key whose node is a collection as an explicit
 // key, with or without a tag or an anchor on the collection. A Go array, a

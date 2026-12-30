@@ -171,8 +171,8 @@ type stream struct {
 }
 
 // Sources creates a new [Input] that reads srcs, which the app built
-// itself. A read gives each Source as it is, with its own name and its own
-// limits.
+// itself. A read gives each [niceyaml.Source] as it is, with its own name
+// and its own limits.
 func Sources(srcs ...*niceyaml.Source) Input {
 	return Input{in: &inputDef{kind: inputSources, srcs: srcs}}
 }

@@ -189,7 +189,7 @@ func (d *document) newResolver() *paths.Resolver {
 // read the tokens and the lines work as they do for any document, so a
 // caller renders or diffs a document that does not parse yet.
 //
-// A Node of the Source that [NewSourceFromLayers] builds belongs to the
+// A Node of the [Source] that [NewSourceFromLayers] builds belongs to the
 // document that its layers merge into. Each error it returns binds in the
 // file of a layer, as NewSourceFromLayers describes.
 type Node struct {
@@ -221,7 +221,7 @@ type Node struct {
 // [Node.Document] returns the root [*Node] of the same document.
 // [Node.AST] returns the go-yaml node the Node selects, and [Node.Path] is
 // the path from the document root to it. The node is part of the tree that
-// [Source.File] returns. Every Node of the Source shares that tree and
+// [Source.File] returns. Every Node of the [Source] shares that tree and
 // resolves against it, so a caller must not modify the node. A document
 // that did not parse does not have a node, so DocumentAST returns nil for
 // it, as [Node.Err] describes. It also returns nil for a nil Node.
@@ -259,12 +259,13 @@ func (n *Node) DocumentAST() *ast.DocumentNode {
 // !café 1". It matches ErrSyntax for a key on the line below a single pair
 // of a flow sequence without a "," before it, as ErrSyntax describes. It
 // matches [ErrLimit] for a document past the depth limit or the document
-// byte limit, and for a text past the byte limit of the Source. It matches
-// [ErrEncoding] for the one document of a text that is not UTF-8. A syntax
-// error fails the one document that holds it, and [Source.AllDocuments]
-// returns a Node for that document too. The error is a [*SourceError]
-// bound to the Source and to that document, so [SourceError.Document]
-// returns its root. It is among the errors [Source.File] returns:
+// byte limit, and for a text past the byte limit of the [Source]. It
+// matches [ErrEncoding] for the one document of a text that is not UTF-8.
+// A syntax error fails the one document that holds it, and
+// [Source.AllDocuments] returns a Node for that document too. The error is
+// a [*SourceError] bound to the Source and to that document, so
+// [SourceError.Document] returns its root. It is among the errors
+// [Source.File] returns:
 //
 //	for _, doc := range source.AllDocuments() {
 //		if err := doc.Err(); err != nil {
@@ -388,8 +389,8 @@ func (n *Node) Document() *Node {
 // so a caller does not need to tell the bodies apart. A document that did
 // not parse does not have a body either, and [Node.Err] tells it apart
 // from an empty document. The node is part of the tree that [Source.File]
-// returns. Every Node of the Source shares that tree and resolves against
-// it, so a caller must not modify the node.
+// returns. Every Node of the [Source] shares that tree and resolves
+// against it, so a caller must not modify the node.
 //
 // The body of the root Node keeps the anchor or the tag written on it. The
 // node of a Node from At or Nodes keeps the tag. A type switch on the node
@@ -853,8 +854,8 @@ func (n *Node) DocumentIndex() int {
 // [Source.Tokens] describes. Hand the parser the stream that
 // [tokens.ForParser] returns. That stream gives the tree that go-yaml
 // builds, which can differ from the tree that [Source.File] builds. For a
-// tree that File builds, take the File of a second Source, as Source.File
-// describes.
+// tree that File builds, take the File of a second [Source], as
+// Source.File describes.
 func (n *Node) Tokens() token.Tokens {
 	if n == nil {
 		return nil
@@ -961,7 +962,7 @@ func (n *Node) Preamble() token.Tokens {
 // path, and for a nil Node.
 //
 // The document that [NewSourceFromLayers] builds did not come from a file.
-// Its Source has the path of the layer [MergeAs] names, or else of the
+// Its [Source] has the path of the layer [MergeAs] names, or else of the
 // lowest layer. Every Node of it returns that path, whichever layer holds
 // its value. [Node.Origin] returns the Node of the value in the file of
 // its layer, and FilePath of that Node names the file.
@@ -1472,7 +1473,7 @@ func (n *Node) bindAlias(path paths.Path, reason error) (error, bool) {
 // A go-yaml error from a decode that the caller runs itself holds the
 // tokens of that parse. So it binds as an error without a location, as the
 // Errors section describes. A scoped Node places such an error at its own
-// value. A caller that decoded the whole text of the Source, and not
+// value. A caller that decoded the whole text of the [Source], and not
 // [Node.Text], can convert the error with NewError(e.GetMessage(),
 // AtToken(e.GetToken())) before it binds the result. The conversion is
 // exact only when go-yaml counts the text as the Source does. [AtToken]
@@ -1752,7 +1753,7 @@ func (n *Node) PathOf(node ast.Node) (paths.Path, bool) {
 // NodeAt reports false for a nil Node, for a document that did not parse
 // or that does not hold content, and for a position outside the lines of
 // the document. [Source.DocumentAt] picks the document of a position in a
-// Source that holds several.
+// [Source] that holds several.
 func (n *Node) NodeAt(pos position.Position) (*Node, bool) {
 	if n == nil || n.doc.err != nil || n.doc.node.IsEmpty() || pos.Col < 0 {
 		return nil, false
@@ -1908,7 +1909,7 @@ type NodeKind int
 
 // [NodeKind] constants.
 const (
-	// NodeNone is the kind of a Node that does not hold a value. Such a
+	// NodeNone is the kind of a [Node] that does not hold a value. Such a
 	// Node is the root of an empty document, of a document of comments or
 	// directives alone, or of a document that did not parse, or a nil
 	// Node. The root of a document that is an alias without an anchor
@@ -2262,7 +2263,7 @@ func (d *document) aliasAnchor(alias *ast.AliasNode) (*ast.AnchorNode, error) {
 // rejects that content binds there.
 //
 // An alias that reads a reference document of [WithReferences] gives a
-// Node of the reference Source, as [Node.Origin] gives a Node of the
+// Node of the reference [Source], as [Node.Origin] gives a Node of the
 // Source of a layer. An error at that Node binds in the reference Source.
 //
 // Target returns an error that wraps [paths.ErrAlias] for an alias that

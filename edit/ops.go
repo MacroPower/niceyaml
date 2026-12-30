@@ -57,13 +57,13 @@ type KeyValue interface {
 // the root of an empty document and at a path that ends in an index, as at
 // any root or item.
 //
-// The parse of a Source refuses two keys of one mapping that a decode
-// reads under one name. SetKey fails when the new key has the text of
-// another key of its mapping. The problem binds at the key that the call
-// renames, where the package documentation places an error at a renamed
-// key. It does not match [ErrEngine], and a detail binds at the other key.
-// Under [niceyaml.WithAllowDuplicateKeys], such a rename fails with
-// [ErrUnsupported], as [ConstructRepeatedKey] names it. Without the
+// The parse of a [niceyaml.Source] refuses two keys of one mapping that a
+// decode reads under one name. SetKey fails when the new key has the text
+// of another key of its mapping. The problem binds at the key that the
+// call renames, where the package documentation places an error at a
+// renamed key. It does not match [ErrEngine], and a detail binds at the
+// other key. Under [niceyaml.WithAllowDuplicateKeys], such a rename fails
+// with [ErrUnsupported], as [ConstructRepeatedKey] names it. Without the
 // option, a rename to a key that its mapping repeats fails in the same
 // way. Such a mapping holds two keys of one text that a decode names
 // apart, such as ~ and "~".

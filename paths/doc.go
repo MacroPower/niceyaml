@@ -159,11 +159,12 @@
 // [Resolver.Token] finds its token.
 //
 // A document can read the anchors of reference documents that the Resolver
-// does not hold, such as those of niceyaml.WithReferences.
-// [WithReferenceAnchors] gives those anchors. A path that ends at an alias
-// that reads one selects the alias. A path through such an alias, or
-// through a key whose value a merge brings in from a reference document,
-// returns an error that wraps [ErrReferenceAlias] as well as ErrAlias.
+// does not hold, such as those of
+// [go.jacobcolvin.com/niceyaml.WithReferences]. [WithReferenceAnchors]
+// gives those anchors. A path that ends at an alias that reads one selects
+// the alias. A path through such an alias, or through a key whose value a
+// merge brings in from a reference document, returns an error that wraps
+// [ErrReferenceAlias] as well as ErrAlias.
 //
 // A `.*` selector selects every entry of a mapping, as `[*]` selects every
 // element of a sequence. One path thus reaches each job of a workflow or

@@ -106,18 +106,18 @@ task docs # Print all package docs
 
 ### Documentation
 
-- Use `[Name]` syntax for Go doc links. Use `[*Name]` for pointer types.
+- Use `[Name]` syntax for Go doc links. Use `[*Name]` for pointer types. Do not put a letter directly after the closing bracket, because Go then does not make a link.
 - Constructors should always begin: `// NewThing creates a new [Thing].`
 - Types with constructors should always note: `// Create instances with [NewThing].`
 - Interfaces should note: `// See [Thing] for an implementation.`
-- Interfaces should have sensible names: `type Builder interface { Build() Thing } // Builder builds [Thing]s.`
+- Interfaces should have sensible names: `type Builder interface { Build() Thing } // Builder builds [Thing] values.`
 - Functional option types should have a list linking to all functions of that type.
 - Functional options should always have a link to their type.
 - Package docs should explain concepts and usage patterns. **Do not enumerate exports.**
 
 **IMPORTANT:** Clear, accurate, natural, and readable language is far more important
 than achieving perfect compliance with the above. As an example, do not say
-`NewThings creates a new [Thing]s.` Say `NewThings creates new [Thing]s.` instead.
+`NewThings creates a new [Thing].` Say `NewThings creates new [Thing] values.` instead.
 
 ### Testing
 

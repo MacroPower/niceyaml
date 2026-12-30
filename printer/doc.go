@@ -1,9 +1,9 @@
 // Package printer renders a [line.View] as styled terminal output.
 //
-// A [Printer] takes a [line.View], such as the view of a niceyaml Source,
-// and renders it with syntax highlighting through [lipgloss.Style] values
-// from a [style.Styler]. Create one with [New] and render with
-// [Printer.Print]:
+// A [Printer] takes a [line.View], such as the view of a
+// [niceyaml.Source], and renders it with syntax highlighting through
+// [lipgloss.Style] values from a [style.Styler]. Create one with [New] and
+// render with [Printer.Print]:
 //
 //	p := printer.New()
 //	lipgloss.Println(p.Print(source.View()))
@@ -178,8 +178,8 @@
 // The printer renders the [line.Annotations] a view carries. The
 // annotations above or below a line render as rows in the style of their
 // [line.Annotation.Kind], or [kind.UIAnnotation] for those of the zero
-// Kind. An [AnnotationFunc] renders the annotations of each kind as
-// [AnnotationRow]s. Each row holds its text and the column it starts
+// [kind.Kind]. An [AnnotationFunc] renders the annotations of each kind as
+// [AnnotationRow] values. Each row holds its text and the column it starts
 // under, and the printer pads, escapes, wraps, and styles it. [New] starts
 // with [DefaultAnnotation], which gives each run of columns that the
 // annotations below a line label a row of its own. [WithAnnotation] sets

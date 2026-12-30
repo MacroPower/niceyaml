@@ -29,7 +29,7 @@ type ClipMap struct {
 // NewClipMap creates a new [ClipMap] for a line of width columns whose row
 // keeps windows, the runs of its columns to show, in ascending order and
 // as [View.Windows] returns them. Without windows, as View.Windows returns
-// for a line the View shows whole, the row is the line. The map then
+// for a line the [View] shows whole, the row is the line. The map then
 // returns each column as it is.
 func NewClipMap(width int, windows position.Spans) ClipMap {
 	m := ClipMap{width: max(0, width)}

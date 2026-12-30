@@ -1,9 +1,10 @@
 // Package diff computes line differences between two [line.Sequence]
 // values and renders them as [line.View] values.
 //
-// A [Differ] compares two revisions, such as the lines of two niceyaml
-// Source values, with an [lcs.Algorithm]. The default is [lcs.Hirschberg].
-// Create one with [New], or call [Diff] for the default Differ:
+// A [Differ] compares two revisions, such as the lines of two
+// [go.jacobcolvin.com/niceyaml.Source] values, with an [lcs.Algorithm].
+// The default is [lcs.Hirschberg]. Create one with [New], or call [Diff]
+// for the default Differ:
 //
 //	result, err := diff.Diff(ctx, before.Lines(), after.Lines())
 //	if err != nil {

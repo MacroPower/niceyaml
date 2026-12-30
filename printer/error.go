@@ -106,13 +106,14 @@ const errorConnectorWidth = 4
 //
 // # Missing Excerpts
 //
-// A line starting "no excerpt:" follows the excerpts for each SourceError
-// that [niceyaml.Bindings] finds whose tree does not resolve any location.
-// The line gives the reason the location of the SourceError itself did not
-// resolve. A SourceError without a location of its own does not get such a
-// line. A SourceError that carries a path into a document without content,
-// such as an empty file, does not get one either. A path cannot resolve in
-// such a document, and the tree already names the path.
+// A line starting "no excerpt:" follows the excerpts for each
+// [niceyaml.SourceError] that [niceyaml.Bindings] finds whose tree does
+// not resolve any location. The line gives the reason the location of the
+// SourceError itself did not resolve. A SourceError without a location of
+// its own does not get such a line. A SourceError that carries a path into
+// a document without content, such as an empty file, does not get one
+// either. A path cannot resolve in such a document, and the tree already
+// names the path.
 //
 // A SourceError whose own location does not resolve but whose children do
 // gets their excerpts without a reason. Its message stays in the tree
@@ -178,7 +179,7 @@ func (p *Printer) PrintError(err error, opts ...niceyaml.ExcerptOption) string {
 // report once with [niceyaml.NewErrorReport], such as one that reads its
 // parts or also renders it as plain text, prints that same report with
 // PrintReport. The output ends with its last row and no line feed, as
-// [Printer.Print] describes. The zero ErrorReport prints as "".
+// [Printer.Print] describes. The zero [niceyaml.ErrorReport] prints as "".
 func (p *Printer) PrintReport(rep niceyaml.ErrorReport) string {
 	parts := make([]string, 0, 1+len(rep.Excerpts)+len(rep.Unresolved))
 

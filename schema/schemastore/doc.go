@@ -56,8 +56,8 @@
 // therefore loads each schema that the store names as a schema of the
 // program. The registry does not need
 // [go.jacobcolvin.com/niceyaml/schema.WithAccess] for those schemas. That
-// option gates only the schemas that a document names for itself. An
-// Access that the registry does hold applies to them, as
+// option gates only the schemas that a document names for itself. A
+// [schema.Access] that the registry does hold applies to them, as
 // [go.jacobcolvin.com/niceyaml/schema.AllowURLPrefixes] describes.
 //
 // [New] does not perform I/O. The first lookup fetches the catalog, and

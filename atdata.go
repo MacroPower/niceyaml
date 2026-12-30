@@ -75,13 +75,13 @@ import (
 // document. A program that binds many errors joins them first, so each
 // mapping decodes its keys once for all of them.
 //
-// When several keys of a mapping decode to one name, which a Source allows
-// only under [WithAllowDuplicateKeys], the names lead to the last of them.
-// The decode keeps the value of that last key. When another key spells the
-// same text, a path cannot select the value. The binding then binds the
-// error at the position of the value, and the path names the member as the
-// decoder does. A position or a range that an option of the error sets
-// wins over that position.
+// When several keys of a mapping decode to one name, which a [Source]
+// allows only under [WithAllowDuplicateKeys], the names lead to the last
+// of them. The decode keeps the value of that last key. When another key
+// spells the same text, a path cannot select the value. The binding then
+// binds the error at the position of the value, and the path names the
+// member as the decoder does. A position or a range that an option of the
+// error sets wins over that position.
 //
 // Names that lead past the data keep the form the caller wrote from there
 // on. The error binds where that path binds, as [SourceError.Nearest]

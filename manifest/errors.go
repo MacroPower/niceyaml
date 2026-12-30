@@ -18,7 +18,7 @@ import (
 //
 //   - A document that does not parse matches [niceyaml.ErrSyntax]. A
 //     document past the document byte limit or the depth limit of its
-//     Source does not parse either, but its error matches
+//     [niceyaml.Source] does not parse either, but its error matches
 //     [niceyaml.ErrLimit] instead.
 //   - A value that does not decode matches [niceyaml.ErrDecode]. A key
 //     that the Go type does not declare also matches
@@ -78,8 +78,8 @@ import (
 var (
 	// ErrEncoding indicates a text that is not UTF-8, such as a file with
 	// a byte that UTF-8 does not allow or one in UTF-16. It is
-	// [niceyaml.ErrEncoding], which the parse of each Source of a load
-	// returns.
+	// [niceyaml.ErrEncoding], which the parse of each [niceyaml.Source] of
+	// a load returns.
 	ErrEncoding = niceyaml.ErrEncoding
 
 	// ErrMissingTypeField indicates a document without a type field that
@@ -278,12 +278,12 @@ func newWarning(marks []error, msg string, opts ...niceyaml.ErrorOption) error {
 }
 
 // Problem describes one row of a [*LoadError] that a load, a plan, or
-// Apply returns. Each error and each warning of the LoadError wraps one,
-// so [errors.As] finds it in each row that [niceyaml.Problems] yields. A
-// reporter reads the kind and the version that a document routed to from
-// it, for an error as for a warning. A filter from [WithWarningFilter]
-// receives the Problem of each warning to decide whether the load keeps
-// the warning.
+// [Plan.Apply] returns. Each error and each warning of the LoadError wraps
+// one, so [errors.As] finds it in each row that [niceyaml.Problems]
+// yields. A reporter reads the kind and the version that a document routed
+// to from it, for an error as for a warning. A filter from
+// [WithWarningFilter] receives the Problem of each warning to decide
+// whether the load keeps the warning.
 //
 // The message of a Problem is the message of Err. Problem does not hold a
 // severity of its own, so a warning stays a warning inside it.
@@ -310,17 +310,17 @@ type Problem struct { //nolint:errname // A Problem describes a row, and wraps t
 	// [Object.Version] holds it. It is empty for an unversioned document,
 	// for a document that did not route to a version, and wherever Kind is
 	// empty. In a plan, it is the version that the document declares after
-	// Apply. In the result of Apply, it is the version that the file
-	// holds. A file that Apply did not write keeps its old version.
+	// [Plan.Apply]. In the result of Apply, it is the version that the
+	// file holds. A file that Apply did not write keeps its old version.
 	Version string
 	// Path is the path that the message shows when HasPath is true, such
 	// as `$.spec.legacyPricing~`. It is the zero Path when HasPath is
 	// false. A `~` at its end marks a problem about a key. The warning of
 	// a decode or a schema names the value by its path in the current
-	// version, in a load and in a plan. The warning of a value that an edit
-	// removes names the value as the text that the load or the plan read
-	// spells it. An edit that renames a key above such a value thus changes
-	// the path that a load after Apply shows.
+	// version, in a load and in a plan. The warning of a value that an
+	// edit removes names the value as the text that the load or the plan
+	// read spells it. An edit that renames a key above such a value thus
+	// changes the path that a load after [Plan.Apply] shows.
 	Path paths.Path
 	// HasPath reports whether the row names a path. The zero Path is also
 	// the `@` path, so Path alone does not tell a row about a value from a
@@ -354,12 +354,12 @@ func (p *Problem) DetachErrors(detach func(error) error) error {
 	return &c
 }
 
-// LoadError is the error of a load, a plan, or Apply that reports one
-// problem or more. It holds every error and every warning in load order,
-// under one heading that counts them, as in "config: 2 errors, 1 warning".
-// The heading starts with the name of the input when the load has one, as
-// [Registry.Load] describes. A LoadError that holds one problem reads as
-// that problem alone.
+// LoadError is the error of a load, a plan, or [Plan.Apply] that reports
+// one problem or more. It holds every error and every warning in load
+// order, under one heading that counts them, as in "config: 2 errors, 1
+// warning". The heading starts with the name of the input when the load
+// has one, as [Registry.Load] describes. A LoadError that holds one
+// problem reads as that problem alone.
 //
 // [LoadError.Error] returns the heading, then one line per problem, with
 // [niceyaml.ErrorListLimit] lines at most and a last line that counts the
@@ -406,8 +406,8 @@ func (e *LoadError) AsErrors() error {
 // a detail in another document, or the error that a check or an edit
 // panicked with. [niceyaml.Detach] keeps each error that it cannot rebuild
 // as it is, such as an error type of the program without a DetachErrors
-// method. Such an error keeps the Source of each binding below it in the
-// result. [niceyaml.Detach] calls it.
+// method. Such an error keeps the [niceyaml.Source] of each binding below
+// it in the result. [niceyaml.Detach] calls it.
 func (e *LoadError) DetachErrors(detach func(error) error) error {
 	return &LoadError{err: detach(e.err)}
 }

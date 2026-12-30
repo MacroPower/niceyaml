@@ -330,7 +330,7 @@ func WithRetryAfter(interval time.Duration) Option {
 // matches [niceyaml.ErrLimit]. The store treats that failure like any
 // other failed fetch. It keeps the previous catalog when one has loaded,
 // and otherwise reports [ErrFetchCatalog]. The limit does not cover the
-// bytes of a Ref from [schema.Embedded] or [schema.Loadable].
+// bytes of a [schema.Ref] from [schema.Embedded] or [schema.Loadable].
 //
 // The limit covers only the catalog. The registry reads each schema that
 // the catalog names within the limit of [schema.WithLoadLimit].

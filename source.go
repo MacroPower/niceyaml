@@ -695,7 +695,7 @@ func WithAliasLimit(enabled bool) SourceOption {
 // as a file of shared defaults. Every decode and every validation of those
 // documents reads the anchors. Those include [Node.Decode],
 // [Node.Validate], [Node.SelfValidate], [Source.ValidateDocuments], and
-// the decode a [Validator] runs on the Node it gets. Pass each reference
+// the decode a [Validator] runs on the [Node] it gets. Pass each reference
 // file as a Source of its own:
 //
 //	source, err := niceyaml.NewSourceFromFile("app.yaml", niceyaml.WithReferences(defaults))
@@ -767,7 +767,7 @@ func WithReferences(refs ...*Source) SourceOption {
 // Every decode of the documents applies them, wherever it runs. Those
 // decodes include [Node.Decode], [Node.DecodeInto], [Node.DecodeAt],
 // [Node.DecodeIfPresent], [Source.Decode], [Source.DecodeInto], the decode
-// a [Validator] runs on the Node it gets, and the decode function that a
+// a [Validator] runs on the [Node] it gets, and the decode function that a
 // CustomUnmarshaler function gets. [Node.SelfValidate] and
 // [Source.SelfValidate] spell each map key with them, and
 // [Source.Defaults] starts from them. The rules also reach a decode in
@@ -1893,7 +1893,7 @@ func (s *Source) AllDocuments() []*Node {
 //
 // ValidateDocuments panics if v is nil, including a v that holds a nil
 // pointer or func. A caller that checks only the syntax of a file passes
-// the Validator from [NoValidator]. With a ctx that has not ended,
+// the [Validator] from [NoValidator]. With a ctx that has not ended,
 // ValidateDocuments then returns the error [Source.File] returns.
 //
 // ValidateDocuments checks ctx before each document and one more time
@@ -2014,11 +2014,11 @@ func (s *Source) Document() (*Node, error) {
 }
 
 // DecodeInto validates and decodes the one document of the [Source] into
-// v, as [Node.DecodeInto] decodes the root Node [Source.Document] returns.
-// For a Source that holds more than one document, DecodeInto returns the
-// error that Source.Document returns. A configuration file that must hold
-// one document thus decodes in one step and reports a second document as
-// an error.
+// v, as [Node.DecodeInto] decodes the root [Node] that [Source.Document]
+// returns. For a Source that holds more than one document, DecodeInto
+// returns the error that Source.Document returns. A configuration file
+// that must hold one document thus decodes in one step and reports a
+// second document as an error.
 func (s *Source) DecodeInto(ctx context.Context, v any, opts ...DecodeOption) error {
 	doc, err := s.Document()
 	if err != nil {
@@ -2030,10 +2030,10 @@ func (s *Source) DecodeInto(ctx context.Context, v any, opts ...DecodeOption) er
 
 // SelfValidate runs the self-validation step of [Source.DecodeInto] on its
 // own, on v through the one document of the [Source], as
-// [Node.SelfValidate] runs it through the root Node [Source.Document]
-// returns. For a Source that holds more than one document, or a document
-// that does not parse, SelfValidate returns the error that Source.Document
-// returns.
+// [Node.SelfValidate] runs it through the root [Node] that
+// [Source.Document] returns. For a Source that holds more than one
+// document, or a document that does not parse, SelfValidate returns the
+// error that Source.Document returns.
 //
 // A program that fills v after the decode, such as from its environment,
 // runs the step after v is whole:
@@ -2063,8 +2063,8 @@ func (s *Source) SelfValidate(ctx context.Context, v any, opts ...DecodeOption) 
 }
 
 // Decode validates and decodes the one document of the [Source] into a new
-// T, as [Node.Decode] decodes the root Node [Source.Document] returns. It
-// reads a configuration file in one step:
+// T, as [Node.Decode] decodes the root [Node] that [Source.Document]
+// returns. It reads a configuration file in one step:
 //
 //	source, err := niceyaml.NewSourceFromFile(path)
 //	if err != nil {
@@ -2089,7 +2089,7 @@ func (s *Source) Decode[T any](ctx context.Context, opts ...DecodeOption) (T, er
 
 // MarshalYAML returns the value that go-yaml's encoder writes for the
 // [Source]. That value is the value of its one document, as
-// [Node.MarshalYAML] returns it for the root Node [Source.Document]
+// [Node.MarshalYAML] returns it for the root [Node] that [Source.Document]
 // returns. [go.jacobcolvin.com/niceyaml/encoder.Marshal] thus writes a
 // Source as the value of its document. For a Source that holds more than
 // one document, or a document that does not parse, MarshalYAML returns the

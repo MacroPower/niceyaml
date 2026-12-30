@@ -117,11 +117,11 @@ func (t *Token) UnmarshalText(text []byte) error {
 // it decodes the theme file. A niceyaml decode also reports where the file
 // holds the token.
 //
-// A Token that a program sets any other way reaches FromColors unchecked,
-// and the error for it does not name a place in a file. Such Tokens
-// include one converted from a string with theme.Token(spec), and one set
-// by a decoder that does not call UnmarshalText, such as mapstructure
-// without its TextUnmarshallerHookFunc.
+// A [Token] that a program sets any other way reaches FromColors
+// unchecked, and the error for it does not name a place in a file. Such
+// Tokens include one converted from a string with theme.Token(spec), and
+// one set by a decoder that does not call UnmarshalText, such as
+// mapstructure without its TextUnmarshallerHookFunc.
 //
 // A token for a custom kind layers over the style of its parent, as a
 // token for a predefined kind does. For a kind below a predefined one,

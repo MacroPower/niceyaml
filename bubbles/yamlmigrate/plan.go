@@ -61,13 +61,13 @@ type Plan struct {
 
 // PlanStep is one step of a [Plan].
 type PlanStep struct {
-	// Before is the text before the step, and After is the text after
-	// it. The walkthrough shows the diff of the two. A Planner gives each
+	// Before is the text before the step, and After is the text after it.
+	// The walkthrough shows the diff of the two. A [Planner] gives each
 	// the settings of the file that it reads, as
-	// [niceyaml.Source.WithText] keeps them, so the walkthrough parses
-	// the text as a read of the file does.
+	// [niceyaml.Source.WithText] keeps them, so the walkthrough parses the
+	// text as a read of the file does.
 	Before, After *niceyaml.Source
-	// ID names the step for a [Skip]. A Planner gives a step the same ID
+	// ID names the step for a [Skip]. A [Planner] gives a step the same ID
 	// in each of its plans.
 	ID string
 	// Group names what the step edits, such as a file and the document

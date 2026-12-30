@@ -38,8 +38,8 @@ import (
 //
 // The test passes CheckFields the type rules that the decodes of the kind
 // apply, in the order that they apply them. The rules of [WithTypeRules]
-// come first, and the rules of the Source of the document follow. Last
-// come the rules that each [niceyaml.OverrideTypeRules] in
+// come first, and the rules of the [niceyaml.Source] of the document
+// follow. Last come the rules that each [niceyaml.OverrideTypeRules] in
 // [WithDecodeOptions] or in the [DecodeOptions] of the kind holds. The
 // check then skips each type that those decodes read whole:
 //

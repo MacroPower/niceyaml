@@ -40,7 +40,7 @@
 // The walkthrough shows the path of a step that does not name itself.
 //
 // The walkthrough is a component in the Bubbles convention rather than a
-// tea.Model. [Model.Update] returns the updated [Model], so hold it as a
+// [tea.Model]. [Model.Update] returns the updated [Model], so hold it as a
 // field of your own model. Forward messages to Update, and store the Model
 // that it returns. The parent owns the key that quits the program.
 //

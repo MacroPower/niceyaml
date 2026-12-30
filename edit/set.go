@@ -255,12 +255,12 @@ type payload struct {
 // Set then fails with that construct after its reach instead, as the
 // paragraph on such constructs describes.
 //
-// The encode of v follows the alias limit of the Source of the user's
-// document, which [go.jacobcolvin.com/niceyaml.WithAliasLimit] sets. The
-// anchor and alias options of the yaml tags of the fields of v can write
-// aliases that expand the text of the encode past that limit. With the
-// limit on, the encode refuses such a value, and the Set fails with
-// [ErrValue]. The error matches
+// The encode of v follows the alias limit of the [niceyaml.Source] of the
+// user's document, which [go.jacobcolvin.com/niceyaml.WithAliasLimit]
+// sets. The anchor and alias options of the yaml tags of the fields of v
+// can write aliases that expand the text of the encode past that limit.
+// With the limit on, the encode refuses such a value, and the Set fails
+// with [ErrValue]. The error matches
 // [go.jacobcolvin.com/niceyaml.ErrExcessiveAliasing] too. With the limit
 // off, the encode writes the aliases, and the Set fails with
 // [ErrUnsupported] for the anchors and the aliases of its text.

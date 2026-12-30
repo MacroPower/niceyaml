@@ -60,9 +60,9 @@ func WithWriter(fn WriteFunc) ApplyOption {
 // problem of the file in [Result.Err], and its first line becomes the
 // reason that [Result.Summary] gives.
 //
-// Apply refuses each file of [input.Sources] whose Source merges layers,
-// whatever the WriteFunc. Such a file fails with an error that matches
-// [ErrReadOnly], and Apply does not hand it to the WriteFunc.
+// Apply refuses each file of [input.Sources] whose [niceyaml.Source]
+// merges layers, whatever the WriteFunc. Such a file fails with an error
+// that matches [ErrReadOnly], and Apply does not hand it to the WriteFunc.
 //
 // [Plan.Err] and [Plan.Warnings] report what a load of the new text finds.
 // A program that writes [PlanFile.After] without Apply thus still gets
@@ -133,7 +133,7 @@ type failure struct {
 	reason string
 }
 
-// Files returns the files that Apply wrote, in load order.
+// Files returns the files that [Plan.Apply] wrote, in load order.
 //
 // Every call returns the same files in a new slice, so a caller that
 // reorders or filters the slice does not change the result.
@@ -141,8 +141,8 @@ func (r *Result) Files() []*PlanFile {
 	return slices.Clone(r.files)
 }
 
-// Summary returns a line for each document that Apply migrated and for
-// each file that a problem blocked or that Apply did not write. A row
+// Summary returns a line for each document that [Plan.Apply] migrated and
+// for each file that a problem blocked or that Apply did not write. A row
 // below the line of a document names each value that Apply deleted. When a
 // file that Apply wrote holds documents that fail to route, a line counts
 // them as not migrated. The last line counts the files, as in "2 files
@@ -205,9 +205,9 @@ func (r *Result) Counts() Counts {
 	return r.counts
 }
 
-// Warnings returns the warnings that remain in the files as Apply left
-// them, as a [*LoadError]. It returns nil when the files do not hold a
-// warning, or when [Result.Err] returns an error.
+// Warnings returns the warnings that remain in the files as [Plan.Apply]
+// left them, as a [*LoadError]. It returns nil when the files do not hold
+// a warning, or when [Result.Err] returns an error.
 func (r *Result) Warnings() error {
 	return r.warnings
 }

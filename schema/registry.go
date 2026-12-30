@@ -27,7 +27,7 @@ import (
 var (
 	// ErrResolve indicates that a resolver applied to the document but
 	// could not name its schema. The resolver either returned an error of
-	// its own or returned the zero Ref and a nil error. A lookup whose
+	// its own or returned the zero [Ref] and a nil error. A lookup whose
 	// context ends before a resolver names a schema reports it too, and so
 	// does [Registry.Schema] for the zero Ref. A [matcher.Content] or
 	// [matcher.Text] guard that refuses a document for its aliases returns
@@ -66,9 +66,9 @@ const defaultRetryAfter = 1 * time.Minute
 
 // Registry maps YAML documents to schemas using pluggable resolvers.
 //
-// Lookup tries the resolvers that [WithResolvers] gave the registry, in
-// order. The first [Resolver] that does not decline wins, as Resolver
-// describes.
+// [Registry.Lookup] tries the resolvers that [WithResolvers] gave the
+// registry, in order. The first [Resolver] that does not decline wins, as
+// Resolver describes.
 //
 // The registry caches the schemas that it compiles by [Ref.Key], and a Ref
 // from [FileFS] by its file system too. It caches a Ref from [Loadable] or
@@ -327,9 +327,9 @@ func WithRefreshAfter(interval time.Duration) RegistryOption {
 }
 
 // WithResolvers is a [RegistryOption] that appends resolvers to the end of
-// the lookup order. Lookup tries them in the order given, and the first
-// that does not report [ErrNoMatch] wins. So a program should list
-// explicit user intent before content matching, and content matching
+// the lookup order. [Registry.Lookup] tries them in the order given, and
+// the first that does not report [ErrNoMatch] wins. So a program should
+// list explicit user intent before content matching, and content matching
 // before file path conventions:
 //
 //	reg := schema.NewRegistry(
@@ -383,8 +383,8 @@ func WithResolvers(res ...Resolver) RegistryOption {
 //
 //	config, err := doc.Decode[Config](ctx, niceyaml.WithValidator(reg))
 //
-// [Directive] lets each document pick its own schema, and the Access from
-// [Unrestricted] lets that schema be any file or URL. A program that
+// [Directive] lets each document pick its own schema, and the [Access]
+// from [Unrestricted] lets that schema be any file or URL. A program that
 // decodes documents from another trust domain should confine the registry
 // instead, as the Untrusted Documents section of the package documentation
 // describes.
@@ -1060,7 +1060,7 @@ func (r *Registry) Check(ctx context.Context, n *niceyaml.Node) error {
 	return n.Validate(ctx, m.Schema)
 }
 
-// Schema returns the compiled schema that ref names. For a Ref that
+// Schema returns the compiled schema that ref names. For a [Ref] that
 // carries a compiled schema, such as one from [Schema.Ref] or
 // [Registry.Resolve], Schema returns that schema unchanged, whatever
 // [Ref.Name] the Ref has. For any other Ref, Schema compiles the bytes
@@ -1307,7 +1307,7 @@ func (r *Registry) loadSchema(ctx context.Context, ref Ref) (*Schema, error) {
 	}
 }
 
-// Load returns the bytes of the schema that ref names. For a Ref from
+// Load returns the bytes of the schema that ref names. For a [Ref] from
 // [File], Load reads the file from disk, and the [Access] of the registry
 // decides which files Load reads. For a Ref from [FileFS], it reads the
 // file from the file system of the Ref. For a Ref from [URL], it fetches
@@ -1372,7 +1372,7 @@ func (r *Registry) Load(ctx context.Context, ref Ref) ([]byte, error) {
 // [Schema.Dependencies] lists the documents that a schema read, and the
 // Dependencies field of a [*LoadError] lists those of a failed attempt.
 // Those documents include each $ref target, which might lie outside the
-// files that the program watches. Each Ref in those lists names its
+// files that the program watches. Each [Ref] in those lists names its
 // document as Invalidate matches it.
 //
 // Invalidate acts on every registry among the resolvers of the registry
@@ -1487,7 +1487,7 @@ func (r *Registry) Invalidate(refs ...Ref) {
 // The next request for a schema in fsys loads it again. Forget acts on
 // every registry among the resolvers of the registry too, as
 // [Registry.Resolve] describes. So a program calls it on the registry that
-// it validates with. Forget acts on the file system of a Ref from
+// it validates with. Forget acts on the file system of a [Ref] from
 // [FileFS], or of a document in a file system, as [RefBeside] describes.
 // The registry knows every file that it reads through a root of
 // [AllowRoot] as a file on disk, so Forget leaves those schemas in place.
@@ -2077,11 +2077,11 @@ func fileBase(ref Ref) (string, error) {
 //
 // The registry knows a file system by its value when Go can compare the
 // value. Go can compare an [embed.FS], a pointer, and the file system that
-// [os.DirFS] returns. The registry knows a map, such as an [fstest.MapFS],
-// by the address of the map, which the key holds as a [mapAddr]. Either
-// way, a key keeps its file system alive. While the registry keeps an
-// entry or runs a load under the key of a map, another map cannot take the
-// address of that map.
+// [os.DirFS] returns. The registry knows a map, such as a
+// [testing/fstest.MapFS], by the address of the map, which the key holds
+// as a [mapAddr]. Either way, a key keeps its file system alive. While the
+// registry keeps an entry or runs a load under the key of a map, another
+// map cannot take the address of that map.
 //
 //nolint:unused // The field tells the keys of the registry apart.
 type fsID struct {

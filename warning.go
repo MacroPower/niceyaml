@@ -758,7 +758,7 @@ func (w *Warnings) All() iter.Seq[ErrorTree] {
 // returns one warning alone, and several under a heading that counts them,
 // as in "cafe.yaml: 2 warnings". The heading binds to the source of the
 // warnings when they share one, and otherwise [BindValue] binds it outside
-// any document. Warnings that [Detach] detached do not keep a Source, so
+// any document. Warnings that [Detach] detached do not keep a [Source], so
 // BindValue binds their heading too. [Warnings.Report] puts the warnings
 // beside the errors of a call that fails, and a program in strict mode
 // turns either result into errors with [AsErrors].

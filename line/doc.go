@@ -40,11 +40,11 @@
 //
 // # Lines
 //
-// [Lines] is the ordered collection of [Line] values a niceyaml Source
-// holds. It carries the tokens split per line and does not know about YAML
-// documents, parsing, or files. A Lines value can therefore describe
-// content that is not a YAML document, such as a diff that interleaves
-// lines from two revisions.
+// [Lines] is the ordered collection of [Line] values a
+// [go.jacobcolvin.com/niceyaml.Source] holds. It carries the tokens split
+// per line and does not know about YAML documents, parsing, or files. A
+// Lines value can therefore describe content that is not a YAML document,
+// such as a diff that interleaves lines from two revisions.
 //
 // Create a Lines value from tokens and range over it:
 //
@@ -65,10 +65,10 @@
 // line. A document minified onto one line thus answers them about as fast
 // as the same document with one value on each line.
 //
-// TokenRanges and ContentRanges search by the offset of the token, and
-// they read the tokens that share that offset one by one. Every token
-// without a position counts at offset 0. A lookup among such tokens thus
-// takes time in proportion to their number.
+// [Lines.TokenRanges] and [Lines.ContentRanges] search by the offset of
+// the token, and they read the tokens that share that offset one by one.
+// Every token without a position counts at offset 0. A lookup among such
+// tokens thus takes time in proportion to their number.
 //
 // [Lines.Tokens] reverses the split. A token the split cut across lines
 // collapses back to one, and the result holds the lexer's original tokens

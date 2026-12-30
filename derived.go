@@ -14,7 +14,7 @@ type Located struct {
 	// Path is the path of the error, from `$`, when HasPath is set.
 	Path paths.Path
 	// Range is the range of the derived text that an excerpt of the error
-	// marks, in the coordinates of [Source.Lines] of the derived Source,
+	// marks, in the coordinates of [Source.Lines] of the derived [Source],
 	// when HasRange is set. It spans every range that the error marks,
 	// from the start of the first to the end of the last. The range of an
 	// error that marks nothing is empty at the position of the error.

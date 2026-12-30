@@ -71,10 +71,11 @@ func (k SelectorKind) String() string {
 //
 // A path that the library resolves holds the text that [Resolver.KeyName]
 // gives each key. The path of a [Match] is such a path, and so is the path
-// of a Node from [go.jacobcolvin.com/niceyaml.Node.Nodes]. That text is
-// the source text of a scalar that is not a string, such as 0x10, True, or
-// ~. For a string, it is the unquoted and unescaped text. For an alias
-// key, it is the text of the content of its anchor.
+// of a [go.jacobcolvin.com/niceyaml.Node] from
+// [go.jacobcolvin.com/niceyaml.Node.Nodes]. That text is the source text
+// of a scalar that is not a string, such as 0x10, True, or ~. For a
+// string, it is the unquoted and unescaped text. For an alias key, it is
+// the text of the content of its anchor.
 //
 // A JSON Pointer built from the names thus spells a key as the YAML source
 // does. That spelling can differ from the key that the JSON form of the

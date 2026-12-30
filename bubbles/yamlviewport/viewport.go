@@ -350,7 +350,7 @@ type Hit struct {
 type Match struct {
 	Hit
 	// End is the position after the last column of the match, in the
-	// coordinates of Hit.Position. The match thus covers the half-open
+	// coordinates of [Hit.Position]. The match thus covers the half-open
 	// range from Hit.Position to End. A match that crosses a line break
 	// ends on a later line of the revision. When a diff shows the next
 	// line of the match from the other revision, End names the start of

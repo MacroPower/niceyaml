@@ -768,14 +768,14 @@ func (s *Schema) Resolve(_ context.Context, _ *niceyaml.Node) (Ref, error) {
 // Check implements [niceyaml.Validator]. It reads n as any through
 // [niceyaml.Node.Decode] and checks the result against the schema as
 // [Schema.ValidateValue] does. [niceyaml.WithValidator] runs the schema
-// before a decode, and [niceyaml.Node.Validate] runs it on its own. A Node
-// from [niceyaml.Node.At] decodes to the node it selects, so the schema
-// checks that node and a violation's `@` path reads from it. Check binds
-// each violation at n, as [niceyaml.Node.Bind] binds an error, so a direct
-// call returns the error that Node.Validate returns for the schema. A
-// validator that runs the schema on a node it picks, such as each element
-// of a list, thus returns the result of Check as its own. For a document
-// past the alias limit, Check returns an error matching
+// before a decode, and [niceyaml.Node.Validate] runs it on its own. A
+// [niceyaml.Node] from [niceyaml.Node.At] decodes to the node it selects,
+// so the schema checks that node and a violation's `@` path reads from it.
+// Check binds each violation at n, as [niceyaml.Node.Bind] binds an error,
+// so a direct call returns the error that Node.Validate returns for the
+// schema. A validator that runs the schema on a node it picks, such as
+// each element of a list, thus returns the result of Check as its own. For
+// a document past the alias limit, Check returns an error matching
 // [ErrExcessiveAliasing]. [Schema.ValidateValue] checks data for a caller
 // that places the violations itself.
 //

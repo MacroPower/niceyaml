@@ -99,8 +99,8 @@ func annotationCol(col, width int) int {
 // token stream. Kind names the style the printer renders the annotation
 // with, as [Overlay.Kind] does for an overlay. For example, an error
 // message below a line renders in [kind.TextError], and a hunk header
-// above one renders in [kind.UIHunkHeader]. The zero Kind renders as
-// [kind.UIAnnotation].
+// above one renders in [kind.UIHunkHeader]. The zero [kind.Kind] renders
+// as [kind.UIAnnotation].
 //
 // Cols names the columns of the line the annotation labels. Below the
 // line, a renderer draws a caret under each cell of those columns, so a
@@ -140,7 +140,7 @@ type Annotation struct {
 	// [go.jacobcolvin.com/niceyaml/printer.AnnotationContext.ColWidth].
 	// Like the printer, that method stops at [MaxColPastEnd] columns past
 	// the end. [go.jacobcolvin.com/niceyaml/printer.DefaultAnnotation]
-	// draws a caret for each cell of the columns. View.String and the
+	// draws a caret for each cell of the columns. [View.String] and the
 	// printer do both.
 	Cols position.Span
 }
@@ -160,7 +160,7 @@ func (a Annotation) String() string {
 }
 
 // RenderKind returns the kind the annotation renders in: its
-// [Annotation.Kind], or [kind.UIAnnotation] for the zero Kind.
+// [Annotation.Kind], or [kind.UIAnnotation] for the zero [kind.Kind].
 func (a Annotation) RenderKind() kind.Kind {
 	if a.Kind == "" {
 		return kind.UIAnnotation
@@ -171,9 +171,10 @@ func (a Annotation) RenderKind() kind.Kind {
 
 // Marks reports whether the annotation marks its line. It reports false
 // for the kinds that label the lines a view holds, [kind.UISeparator] and
-// [kind.UIHunkHeader]. It reports true for every other kind, the zero Kind
-// included. A marked line carries a [Flag] other than [FlagDefault], an
-// [Overlay], or an annotation that marks. [View.Hunks] picks them so:
+// [kind.UIHunkHeader]. It reports true for every other kind, the zero
+// [kind.Kind] included. A marked line carries a [Flag] other than
+// [FlagDefault], an [Overlay], or an annotation that marks. [View.Hunks]
+// picks them so:
 //
 //	marked := view.Flag(i) != line.FlagDefault || len(view.Overlays(i)) > 0 ||
 //		slices.ContainsFunc(view.Annotations(i), line.Annotation.Marks)
@@ -201,7 +202,8 @@ func (a Annotations) Filter(p Placement) Annotations {
 // renders in, as [Annotation.RenderKind] reports it, in the order a
 // renderer draws the groups. The annotations of a group keep their order.
 // Each annotation keeps its Kind as given, so the [kind.UIAnnotation]
-// group can mix annotations of the zero Kind with ones of that kind.
+// group can mix annotations of the zero [kind.Kind] with ones of that
+// kind.
 //
 // Below a line, the group of [kind.TextError] comes first, then the group
 // of [kind.TextWarn], then the other groups in the order their kinds first

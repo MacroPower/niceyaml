@@ -36,8 +36,9 @@ import (
 // does not block. A program that migrates the other files thus tests the
 // plan for nil, not the error. PlanMigration returns a nil plan only when
 // it cannot finish. One such case is a ctx that ends. The other is a load
-// of the same input that fails before it reads a file. A pattern that Load
-// rejects and an input path that does not exist each fail a load that way.
+// of the same input that fails before it reads a file. A pattern that
+// [Registry.Load] rejects and an input path that does not exist each fail
+// a load that way.
 func (r *Registry) PlanMigration(ctx context.Context, in input.Input, opts ...LoadOption) (*Plan, error) {
 	cfg := newLoadConfig(opts)
 	cfg.plan = true
@@ -150,14 +151,14 @@ type Counts struct {
 	// [Plan.Apply] wrote.
 	Migrate int
 	// Unrouted counts the documents that fail to route, which the rewrite
-	// leaves as they are. A Result counts only those of the files that
-	// Apply wrote and of the files that are up to date.
+	// leaves as they are. A [Result] counts only those of the files that
+	// [Plan.Apply] wrote and of the files that are up to date.
 	Unrouted int
 	// Blocked counts the files that a problem blocks, the files of
 	// [Plan.Blocked].
 	Blocked int
-	// NotWritten counts the files of [Plan.Files] that Apply did not
-	// write. It is 0 in a Plan.
+	// NotWritten counts the files of [Plan.Files] that [Plan.Apply] did
+	// not write. It is 0 in a [Plan].
 	NotWritten int
 	// UpToDate counts the files that do not hold any document that
 	// migrates and that a problem does not block.
@@ -232,8 +233,8 @@ func (p *Plan) Blocked() []string {
 	return slices.Clone(p.blocked)
 }
 
-// Sources returns the Source of each file that the plan read, in load
-// order, as [Set.Sources] does.
+// Sources returns the [niceyaml.Source] of each file that the plan read,
+// in load order, as [Set.Sources] does.
 //
 // Every call returns the same Sources in a new slice, so a caller that
 // reorders or filters the slice does not change the plan.
@@ -438,8 +439,8 @@ func (f *PlanFile) Diff(ctx context.Context, lines int) (*line.View, error) {
 // Stats counts the lines that the plan removes from the file and the lines
 // that it adds, from the diff that [PlanFile.Diff] shows. It counts them
 // whether or not [niceyaml.Source.ShowsExcerpts] reports true. So a
-// program that hides the excerpts of the Source can still print a count
-// for each file:
+// program that hides the excerpts of the [niceyaml.Source] can still print
+// a count for each file:
 //
 //	st, err := f.Stats(ctx)
 //	if err != nil {

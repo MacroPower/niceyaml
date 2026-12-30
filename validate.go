@@ -129,7 +129,7 @@ func (n *Node) selfValidate(ctx context.Context, v any, cfg decodeConfig) error 
 // SelfValidateValue runs each function of [WithValueCheck] in opts on the
 // values of its type, as Node.SelfValidate does. A server thus checks the
 // body of a request with the functions it gives a decode. Each function of
-// [WithNodeCheck] gets a nil Node, because the value does not have a
+// [WithNodeCheck] gets a nil [Node], because the value does not have a
 // document. SelfValidateValue recognizes a type that decodes itself
 // through its own unmarshaler method or through a [CustomUnmarshaler] of
 // [OverrideTypeRules] in opts. It skips the methods of each type that
@@ -728,11 +728,11 @@ func visitOf(v reflect.Value) visit {
 	return key
 }
 
-// NoValidator returns a [Validator] that passes every Node. Every function
-// of the package that takes a Validator panics for a nil one, so a missing
-// check never reads as a document that passed. A program that validates
-// only on some condition starts from the Validator from NoValidator, and
-// the call site then shows that the check can be off:
+// NoValidator returns a [Validator] that passes every [Node]. Every
+// function of the package that takes a Validator panics for a nil one, so
+// a missing check never reads as a document that passed. A program that
+// validates only on some condition starts from the Validator from
+// NoValidator, and the call site then shows that the check can be off:
 //
 //	v := niceyaml.NoValidator()
 //	if strict {
@@ -2042,14 +2042,14 @@ type SelfValidatorContext interface {
 //
 // A decode and Node.Validate return the error of a document that did not
 // parse before any validator runs. A caller that calls Check itself on
-// such a Node gets that error from Node.Decode, Node.At, and Node.Nodes.
+// such a Node gets that error from [Node.Decode], Node.At, and Node.Nodes.
 // The validators of this module return it before they read the Node.
 type Validator interface {
 	Check(ctx context.Context, n *Node) error
 }
 
 // ValidatorFunc adapts a function to the [Validator] interface. The
-// function writes its errors from the Node it gets, as Validator
+// function writes its errors from the [Node] it gets, as Validator
 // describes, and [ValidatorFunc.Check] binds them at that Node. The same
 // body works as the Check method of a type, where the Node that runs the
 // type binds them:
@@ -2129,8 +2129,8 @@ func mustValidators(fn string, validators []Validator) {
 //
 // Each validator sees the node whatever the ones before it reported. When
 // every validator passes, the run returns nil. A lone failure comes back
-// as the Node binds the failure of its validator alone. A failure that its
-// validator bound itself comes back as it is, unless it also holds a
+// as the [Node] binds the failure of its validator alone. A failure that
+// its validator bound itself comes back as it is, unless it also holds a
 // warning, as the Warnings section of the package documentation describes.
 // Two or more failures come back as one error, and [errors.Is] matches any
 // one of them. Each failure binds at its own location in the Node that the
@@ -2192,7 +2192,7 @@ func MultiValidator(validators ...Validator) Validator {
 // A validator runs only after every validator before it has passed. A
 // validator that decodes the node thus does not report a value that the
 // schema already rejected. A ChainValidator without validators passes
-// every Node. A decode runs the validators of repeated [WithValidator]
+// every [Node]. A decode runs the validators of repeated [WithValidator]
 // options the same way.
 //
 // The failure comes back as the Node binds the failure of that validator
@@ -2218,7 +2218,7 @@ func ChainValidator(validators ...Validator) Validator {
 }
 
 // SkipEmpty returns a [Validator] that passes a document without content,
-// which [Node.IsEmpty] reports, and runs v on every other Node. A caller
+// which [Node.IsEmpty] reports, and runs v on every other [Node]. A caller
 // whose file might be empty as a whole wraps its validator with SkipEmpty.
 // An empty file then validates, and a decode of it returns the zero value:
 //
@@ -2250,7 +2250,7 @@ func SkipEmpty(v Validator) Validator {
 	})
 }
 
-// Each returns a [Validator] that runs v on every Node that path selects
+// Each returns a [Validator] that runs v on every [Node] that path selects
 // from the Node it gets, as [Node.Nodes] selects them. It runs v through
 // the Validate method of each such Node, so each failure binds at the Node
 // that v checked. A rule written for one element of a list thus checks
@@ -2285,8 +2285,8 @@ func SkipEmpty(v Validator) Validator {
 // reports the failures of its validators. It hands the warnings of v to
 // the [Warnings] collector of its context, bound at the Node that v
 // checked. Each presumes the document at fault for each error and each
-// warning of v that does not declare anything, as Node.Validate does, even
-// for a direct call to its Check. A path that does not select a Node
+// warning of v that does not declare anything, as [Node.Validate] does,
+// even for a direct call to its Check. A path that does not select a Node
 // passes. An error from Node.Nodes comes back as Node.Nodes returns it,
 // and a document that did not parse returns the error of its parse. A
 // context that ends stops the run, as the Cancellation section of the

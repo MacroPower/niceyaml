@@ -122,10 +122,10 @@ func New(opts ...Option) *Differ {
 }
 
 // Diff computes the difference between two revisions. Each revision is a
-// [line.Sequence], such as the [line.Lines] of a niceyaml Source for a
-// whole file or a [*line.View] for the lines it holds. When a file holds
-// several documents, the views of one document in two revisions of the
-// file diff that document alone:
+// [line.Sequence], such as the [line.Lines] of a
+// [go.jacobcolvin.com/niceyaml.Source] for a whole file or a [*line.View]
+// for the lines it holds. When a file holds several documents, the views
+// of one document in two revisions of the file diff that document alone:
 //
 //	result, err := diff.Diff(ctx, before[1].View(), after[1].View())
 //
@@ -1338,7 +1338,7 @@ func (r *Result) origin(s Side, p int, ok bool) (Origin, bool) {
 // PaneOrigin returns the [Origin] of the line that row shows in the pane
 // of side s, and true. The pane of [Before] is [Result.Before], and the
 // pane of [After] is [Result.After]. The Origin names a line of side s.
-// PaneOrigin reports false for a row outside the pane, for a Side that
+// PaneOrigin reports false for a row outside the pane, for a [Side] that
 // does not name either revision, and for an empty placeholder. A
 // placeholder does not show a line of an input. [Result.PaneHunks] keeps
 // the rows of the panes, so a row of the pane hunks has the same Origin.
@@ -1411,7 +1411,7 @@ func (r *Result) PaneRow(o Origin) (int, bool) {
 // The index of an Origin is in the coordinates of the content of its
 // input. Each input view must be over the content of its input, as
 // [line.View.Over] reports. That content is the [line.Lines] that the
-// caller passed to Diff, or the content of the view that the caller
+// caller passed to [Diff], or the content of the view that the caller
 // passed. A row takes the marks of an input view only when the view holds
 // the line of the row at the index of its Origin. A nil view does not hold
 // any line. Carry reads the input views when it runs, so it takes the

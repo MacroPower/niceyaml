@@ -269,8 +269,8 @@ func file(path string, physical bool) (Ref, error) {
 // another by comparing the values, so fsys must be a value that Go can
 // compare or a map. Values that Go can compare include an [embed.FS], a
 // pointer, and the file system that [os.DirFS] returns. The registry knows
-// a map, such as an [fstest.MapFS], by the map itself. A value of any
-// other type, such as a struct that holds a slice, fails to load with
+// a map, such as a [testing/fstest.MapFS], by the map itself. A value of
+// any other type, such as a struct that holds a slice, fails to load with
 // [fs.ErrInvalid], but a pointer to it loads.
 //
 // Each distinct value is a file system of its own, so a program builds its

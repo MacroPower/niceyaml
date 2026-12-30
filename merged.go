@@ -69,7 +69,7 @@ var (
 // The layers come as a []*Source, as a []*Node, such as the documents
 // [Source.Documents] returns, or as a []Layer that holds both. They merge
 // in the call, which decodes each of them with ctx as a decode of that
-// layer alone reads it. The call skips each nil Layer, and when it skips
+// layer alone reads it. The call skips each nil [Layer], and when it skips
 // every layer, it returns an empty, unnamed Source.
 //
 // The Source stands for the lowest layer, or for the layer [MergeAs]
@@ -103,7 +103,7 @@ var (
 // in its file, and a nil Source. The error of one layer comes back as that
 // layer returns it, and the errors of several layers come back as one
 // [errors.Join] of them. A layer given more than once reports its error
-// once, and so does a Source given beside its own Node. Layers that fail
+// once, and so does a Source given beside its own [Node]. Layers that fail
 // with the same error also report it once. Such layers include Node layers
 // of two documents that parse together because a directive sits between
 // them, and layers that read one reference document that does not parse.
@@ -181,12 +181,12 @@ func MergeAs(layer Layer) MergeOption {
 	}
 }
 
-// MergeTypeRules is a [MergeOption] that gives every decode of the Source
-// [NewSourceFromLayers] builds the rules, in place of the rules of the
-// layer the Source stands for. A program that merges an optional file of
-// the user over the defaults it embeds gives its rules here, such as the
-// cidr [TypeRule] that [CustomUnmarshaler] shows. Every decode then
-// applies them whichever files exist:
+// MergeTypeRules is a [MergeOption] that gives every decode of the
+// [Source] that [NewSourceFromLayers] builds the rules, in place of the
+// rules of the layer the Source stands for. A program that merges an
+// optional file of the user over the defaults it embeds gives its rules
+// here, such as the cidr [TypeRule] that [CustomUnmarshaler] shows. Every
+// decode then applies them whichever files exist:
 //
 //	merged, err := niceyaml.NewSourceFromLayers(ctx, []*niceyaml.Source{defaults, user},
 //		niceyaml.MergeAs(user),
@@ -195,8 +195,8 @@ func MergeAs(layer Layer) MergeOption {
 //
 // Like the rules of [WithTypeRules], the rules reach the decode inside a
 // [Validator] and every decode of the empty Source that a merge returns
-// when it skips every layer. A Node that [Node.Origin] returns belongs to
-// the document of a layer, so a decode of it applies the rules of that
+// when it skips every layer. A [Node] that [Node.Origin] returns belongs
+// to the document of a layer, so a decode of it applies the rules of that
 // layer instead.
 //
 // A merge with MergeTypeRules does not take a rule from any layer, even
@@ -235,10 +235,10 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 // that the lowest layer that holds the key gives it. The path `$.m.0x50`
 // matches both the key 0x50 and the key "0x50" of one mapping.
 //
-// For a path that holds any other selector, NewSourceFromLayers returns an
-// error that wraps [ErrAppendPath]. An element of a sequence never merges
-// with an element of a layer below. A path through `[0]` or `[*]` thus
-// cannot name a sequence that two layers hold.
+// For a path that holds any other selector, [NewSourceFromLayers] returns
+// an error that wraps [ErrAppendPath]. An element of a sequence never
+// merges with an element of a layer below. A path through `[0]` or `[*]`
+// thus cannot name a sequence that two layers hold.
 //
 // The merged sequence holds the elements of the lowest layer first and
 // those of each higher layer behind them, each as its layer writes it. The
@@ -259,10 +259,10 @@ func MergeTypeRules(rules ...TypeRule) MergeOption {
 // element binds in the file of that layer, with the index that the element
 // has in that file. An error at `$.plugins[2]` of the merged document thus
 // reads `$.plugins[0]` in the file whose first plugin it is. [Node.Origin]
-// returns the Node at that path of the file.
+// returns the [Node] at that path of the file.
 //
 // An error at the sequence itself binds in the highest layer that holds
-// the sequence, as an error at a mapping does. A layer whose Source has
+// the sequence, as an error at a mapping does. A layer whose [Source] has
 // positions off, as [WithPositions] sets them, gives way to a lower layer
 // that holds the sequence. An error under an element stays in the file of
 // that element when it binds at a value above the element, or at the key
@@ -316,7 +316,7 @@ type Layer interface {
 }
 
 // Origin returns the [*Node] that holds the value of n in the file of a
-// layer of a Source that [NewSourceFromLayers] builds. For a Node of any
+// layer of a [Source] that [NewSourceFromLayers] builds. For a Node of any
 // other document, it returns n itself. A Node of a merged Source reads the
 // merged text. It has the [Node.FilePath] and [Node.FS] of the layer that
 // [MergeAs] names, or else of the lowest layer. A [Validator] or a

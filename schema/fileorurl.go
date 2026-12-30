@@ -168,12 +168,12 @@ func fileOrURL(baseDir, ref string, physical bool) (Ref, error) {
 // [niceyaml.WithFilePath], or gives the document a file system with
 // [niceyaml.WithFS].
 //
-// A Node of the document that [niceyaml.NewSourceFromLayers] builds has
-// the file path of the layer that [niceyaml.MergeAs] names, or else of the
-// lowest layer, whichever layer holds the reference. A resolver that reads
-// the reference from a field passes [niceyaml.Node.Origin] of the Node of
-// that field. A relative path then names a file beside the layer that sets
-// the field.
+// A [niceyaml.Node] of the document that [niceyaml.NewSourceFromLayers]
+// builds has the file path of the layer that [niceyaml.MergeAs] names, or
+// else of the lowest layer, whichever layer holds the reference. A
+// resolver that reads the reference from a field passes
+// [niceyaml.Node.Origin] of the Node of that field. A relative path then
+// names a file beside the layer that sets the field.
 //
 // The file that the Ref names lives where the document does. For a
 // document from [niceyaml.NewSourceFromFile], the file lives on disk. For

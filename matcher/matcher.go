@@ -76,7 +76,7 @@ func (f Func) Match(ctx context.Context, doc *niceyaml.Node) (bool, error) {
 //
 // See [Content] for an implementation.
 type Describer interface {
-	// Describe returns the condition that each document the Matcher
+	// Describe returns the condition that each document the [Matcher]
 	// accepts meets, as a clause in the present tense such as `$.kind is
 	// "Deployment"`. It returns "" for a Matcher that does not have a
 	// description.

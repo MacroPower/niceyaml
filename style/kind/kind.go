@@ -21,27 +21,31 @@
 // which inherits from [Literal], which inherits from [Text], the root. The
 // main branches of the tree hold these kinds:
 //
-//   - Base text styles: TextOK, TextWarn, and TextError under Text.
-//   - Comments and directives: CommentPreproc under Comment.
-//   - Values: LiteralString, LiteralNumber, LiteralBoolean, and
-//     LiteralNull under Literal.
-//   - Identifiers: NameTag, NameAnchor, NameAlias, and NameDecorator under
-//     Name.
-//   - Syntax: PunctuationMapping, PunctuationSequence, PunctuationBlock,
-//     PunctuationCollectEntry, and PunctuationHeading under Punctuation.
-//   - Diff markers: GenericDeleted and GenericInserted under Generic.
-//   - Error and warning markers: GenericError under TextError, and
-//     GenericWarn under TextWarn.
-//   - Search and selection highlights: GenericHighlight under Generic, and
-//     GenericHighlightDim under GenericHighlight.
-//   - Headings: GenericHeading under Generic, and GenericHeadingAccent,
-//     GenericHeadingSubtle, GenericHeadingOK, GenericHeadingWarn, and
-//     GenericHeadingError under GenericHeading.
-//   - Emphasized text: TextAccentDim under TextAccent.
-//   - De-emphasized text: TextSubtleDim under TextSubtle.
-//   - The chrome a renderer draws around content: UI under Comment,
-//     UILineNumber and UIAnnotation under UI, and UIHunkHeader and
-//     UISeparator under UIAnnotation.
+//   - Base text styles: [TextOK], [TextWarn], and [TextError] under
+//     [Text].
+//   - Comments and directives: [CommentPreproc] under [Comment].
+//   - Values: [LiteralString], [LiteralNumber], [LiteralBoolean], and
+//     [LiteralNull] under [Literal].
+//   - Identifiers: [NameTag], [NameAnchor], [NameAlias], and
+//     [NameDecorator] under [Name].
+//   - Syntax: [PunctuationMapping], [PunctuationSequence],
+//     [PunctuationBlock], [PunctuationCollectEntry], and
+//     [PunctuationHeading] under [Punctuation].
+//   - Diff markers: [GenericDeleted] and [GenericInserted] under
+//     [Generic].
+//   - Error and warning markers: [GenericError] under TextError, and
+//     [GenericWarn] under TextWarn.
+//   - Search and selection highlights: [GenericHighlight] under Generic,
+//     and [GenericHighlightDim] under GenericHighlight.
+//   - Headings: [GenericHeading] under Generic, and
+//     [GenericHeadingAccent], [GenericHeadingSubtle], [GenericHeadingOK],
+//     [GenericHeadingWarn], and [GenericHeadingError] under
+//     GenericHeading.
+//   - Emphasized text: [TextAccentDim] under [TextAccent].
+//   - De-emphasized text: [TextSubtleDim] under [TextSubtle].
+//   - The chrome a renderer draws around content: [UI] under Comment,
+//     [UILineNumber] and [UIAnnotation] under UI, and [UIHunkHeader] and
+//     [UISeparator] under UIAnnotation.
 //
 // The highlight and heading kinds inherit from [Generic] rather than from
 // [Text], so a theme that sets Generic and leaves them unset draws
@@ -146,9 +150,10 @@ const (
 	GenericErrorUnknown Kind = "genericErrorUnknown"
 	// GenericInserted styles the inserted lines of a diff (+).
 	GenericInserted Kind = "genericInserted"
-	// GenericWarn styles the location of a warning, as GenericError styles
-	// the location of an error. It inherits from [TextWarn], so a theme
-	// that leaves it unset draws the location in its warning text style.
+	// GenericWarn styles the location of a warning, as [GenericError]
+	// styles the location of an error. It inherits from [TextWarn], so a
+	// theme that leaves it unset draws the location in its warning text
+	// style.
 	GenericWarn Kind = "genericWarn"
 	// GenericHighlight styles highlights.
 	GenericHighlight Kind = "genericHighlight"
@@ -329,12 +334,12 @@ var parent = map[Kind]Kind{
 	UISeparator:              UIAnnotation,
 }
 
-// Parent returns the parent of k in the hierarchy. For a predefined Kind,
-// the hierarchy that the package documentation describes names the parent.
-// For a custom Kind with a '.' in its name, such as one that [Kind.Child]
-// returns, the parent is the text before the last '.'. [Text] is the root,
-// and a custom Kind without a '.' does not have a parent of its own, so
-// Parent returns Text for both.
+// Parent returns the parent of k in the hierarchy. For a predefined
+// [Kind], the hierarchy that the package documentation describes names the
+// parent. For a custom Kind with a '.' in its name, such as one that
+// [Kind.Child] returns, the parent is the text before the last '.'. [Text]
+// is the root, and a custom Kind without a '.' does not have a parent of
+// its own, so Parent returns Text for both.
 func Parent(k Kind) Kind {
 	if p, ok := parent[k]; ok {
 		return p
@@ -376,8 +381,8 @@ func IsBelowPredefined(k Kind) bool {
 	return ok && IsPredefined(Kind(head))
 }
 
-// All returns an iterator over every predefined Kind, [Text] included, in
-// an unspecified order.
+// All returns an iterator over every predefined [Kind], [Text] included,
+// in an unspecified order.
 func All() iter.Seq[Kind] {
 	return func(yield func(Kind) bool) {
 		if !yield(Text) {

@@ -59,7 +59,7 @@ import (
 //   - [DecodeOptions]
 //
 // An option reaches only the call that gets it, so a [Validator] that
-// decodes the Node it gets passes options of its own. A setting that
+// decodes the [Node] it gets passes options of its own. A setting that
 // describes the documents, such as [WithReferences] or [WithAliasLimit],
 // belongs to the [Source], as the Decoding section of the package
 // documentation describes. A Source also gives every decode of its
@@ -464,10 +464,10 @@ type UnknownFieldsMode int
 const (
 	// UnknownFieldsIgnore skips each unknown field. It is the default.
 	UnknownFieldsIgnore UnknownFieldsMode = iota
-	// UnknownFieldsWarn decodes as UnknownFieldsIgnore does, and it hands
-	// each unknown field to the [Warnings] collector of the context as a
-	// warning. A decode whose context does not carry a collector fails
-	// with an error that wraps [ErrNoWarnings].
+	// UnknownFieldsWarn decodes as [UnknownFieldsIgnore] does, and it
+	// hands each unknown field to the [Warnings] collector of the context
+	// as a warning. A decode whose context does not carry a collector
+	// fails with an error that wraps [ErrNoWarnings].
 	UnknownFieldsWarn
 	// UnknownFieldsReject fails the decode with an error for each unknown
 	// field.
@@ -692,7 +692,7 @@ func WithAllowedFieldPrefixes(prefixes ...string) DecodeOption {
 // Each key names an entry by the path of its value, such as `$.type`, or
 // by the path of its key, such as `$.type~`. A `$` path reads from the
 // root of the document. An `@` path reads from the node that the decode
-// reads, so it suits a decode with [Node.DecodeAt] or on a Node from
+// reads, so it suits a decode with [Node.DecodeAt] or on a [Node] from
 // [Node.At]. A path with a `[*]`, `.*`, `..name`, or `..*` selector admits
 // the key of every entry that it selects. A path that does not select an
 // entry below the node that the decode reads admits nothing.
@@ -1012,7 +1012,7 @@ func WithYAMLOrderedMaps(enabled bool) DecodeOption {
 //	kind, err := doc.DecodeAt[string](ctx, kindPath, settings)
 //
 // A validator among opts checks the node each call decodes. For
-// [Node.DecodeAt], [Node.DecodeIfPresent], and a Node from [Node.At] or
+// [Node.DecodeAt], [Node.DecodeIfPresent], and a [Node] from [Node.At] or
 // [Node.Nodes], that node is one value inside the document. Those calls
 // thus take the settings without the schema of the whole document.
 //
@@ -5421,8 +5421,8 @@ func (n *Node) boundAt(err error) position.Position {
 
 // problemsError returns the error that reports problems, or nil when there
 // are none. One problem comes back alone. Several come back in the order
-// of the source, as the problems of a [Summary] that counts them. The
-// Summary counts unknown fields when each problem is one.
+// of the source, as the problems of a [NewSummary] error that counts them.
+// That error counts unknown fields when each problem is one.
 func problemsError(problems []decodeProblem) error {
 	switch len(problems) {
 	case 0:

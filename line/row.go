@@ -37,22 +37,22 @@ type Row struct {
 	// with [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps the
 	// kind of each segment and tints it with the kind of the flag.
 	Segments []Segment
-	// Overlays are the overlays of the line, in the order the View took
+	// Overlays are the overlays of the line, in the order the [View] took
 	// them in, each on the columns of Content that show its columns. A
 	// clipped line keeps the part of each overlay its windows hold, as one
 	// overlay per window. It drops an overlay that lies in the columns the
 	// windows leave out.
 	Overlays Overlays
-	// Annotations are the annotations of the line, in the order the View
+	// Annotations are the annotations of the line, in the order the [View]
 	// took them in, each labeling the run of Content that shows its
 	// columns. On a clipped line, that run holds each "..." between the
 	// windows that show the columns. An annotation that starts at a column
 	// the row leaves out starts at the "..." that stands for the column.
 	Annotations Annotations
 	// Windows are the runs of columns of the line that the row shows, as
-	// [View.Windows] returns them, or nil for a line the View shows whole.
-	// [NewClipMap] maps a column of the line to a column of Content with
-	// them, and back.
+	// [View.Windows] returns them, or nil for a line the [View] shows
+	// whole. [NewClipMap] maps a column of the line to a column of Content
+	// with them, and back.
 	Windows position.Spans
 	// Width is the number of columns of Content.
 	Width int

@@ -34,7 +34,7 @@ const wrapOnCharacters = " " + breakpoints
 
 // Printer prints YAML with syntax highlighting for terminal output.
 //
-// It accepts a [line.View], such as the view of a niceyaml Source, and
+// It accepts a [line.View], such as the view of a [niceyaml.Source], and
 // renders its YAML tokens as styled terminal output with [lipgloss.Style]
 // values. Options customize its gutters, annotations, styled overlays, and
 // word wrapping, and the package documentation covers each of them.
@@ -368,9 +368,9 @@ func (g fixedGutter) Render(ctx GutterContext) string {
 // the annotations of one line and placement that render in one kind, as
 // [line.Annotation.RenderKind] reports it. Each annotation keeps its Kind
 // as given, so a context for [kind.UIAnnotation] can hold annotations of
-// the zero Kind alongside ones of that kind. The func returns the
-// [AnnotationRow]s for them, and the printer pads, escapes, wraps, and
-// styles each one.
+// the zero [kind.Kind] alongside ones of that kind. The func returns the
+// [AnnotationRow] values for them, and the printer pads, escapes, wraps,
+// and styles each one.
 //
 // Every column the context holds counts runes of Content. Content,
 // Overlays, and Annotations come from the [line.Row] that [line.View.Row]
@@ -505,7 +505,8 @@ func CutWidth(row string, left, right int) (string, int) {
 // AnnotationRow is a row an [AnnotationFunc] renders for the annotations
 // of one line and placement that render in one kind, as
 // [line.Annotation.RenderKind] reports it. One [kind.UIAnnotation] row can
-// thus hold annotations of the zero Kind alongside ones of that kind.
+// thus hold annotations of the zero [kind.Kind] alongside ones of that
+// kind.
 //
 // The printer pads the row to Col as [AnnotationContext.ColWidth] measures
 // it, and it writes Marker, then Text. It styles the row in the kind the
@@ -551,11 +552,11 @@ type AnnotationRow struct {
 }
 
 // AnnotationFunc renders the annotations an [AnnotationContext] holds as
-// [AnnotationRow]s, in the order the printer writes them. A func that
-// returns zero rows leaves the annotations out of the output. A func that
-// describes the annotations returns one row. The printer writes each row
-// beside one wrapped row. A func that marks columns of a wrapped line thus
-// returns a row for each wrapped row it marks, as [DefaultAnnotation]
+// [AnnotationRow] values, in the order the printer writes them. A func
+// that returns zero rows leaves the annotations out of the output. A func
+// that describes the annotations returns one row. The printer writes each
+// row beside one wrapped row. A func that marks columns of a wrapped line
+// thus returns a row for each wrapped row it marks, as [DefaultAnnotation]
 // does.
 //
 // The printer pads, escapes, wraps, and styles each row, so a func returns

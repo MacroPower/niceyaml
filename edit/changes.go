@@ -17,9 +17,9 @@ type Change struct {
 	// Text is the text that replaces Range, or "" for a deletion.
 	Text string
 	// Range is the range of the user's text that Text replaces, in the
-	// coordinates of the lines of the Source that [New] took. The Range of
-	// a Change in a later document of a file thus counts the lines of the
-	// file. An insertion has an empty Range.
+	// coordinates of the lines of the [niceyaml.Source] that [New] took.
+	// The Range of a Change in a later document of a file thus counts the
+	// lines of the file. An insertion has an empty Range.
 	Range position.Range
 }
 
@@ -35,10 +35,10 @@ type Change struct {
 //		edits = append(edits, TextEdit{Range: c.Range, NewText: c.Text})
 //	}
 //
-// Each Change replaces the bytes of its Range in the text of the Source,
-// at the offsets that [niceyaml.Source.Offset] gives its Start and its
-// End. Applying the Changes of every Doc that [FileText] takes to that
-// text gives the text that FileText returns.
+// Each Change replaces the bytes of its Range in the text of the
+// [niceyaml.Source], at the offsets that [niceyaml.Source.Offset] gives
+// its Start and its End. Applying the Changes of every Doc that [FileText]
+// takes to that text gives the text that FileText returns.
 //
 // Changes reads from the origin of each byte which bytes the edits kept in
 // place, in the order of the user's text. It leaves those bytes out of the
@@ -78,7 +78,7 @@ type Change struct {
 // rune, a "\r\n", or a byte order mark and the line break before it can
 // thus fall inside a Change.
 //
-// During an Apply, Changes reads the text as Doc.Text does.
+// During an Apply, Changes reads the text as [Doc.Text] does.
 func (d *Doc) Changes() []Change {
 	d.settle()
 

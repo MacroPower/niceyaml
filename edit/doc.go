@@ -35,10 +35,10 @@
 //
 //	fmt.Print(text)
 //
-// SetKey leaves an extra without a cost as it finds it, as Remove and Move
-// leave a place that does not hold a value. A Func that reads a value
-// first checks [Node.Exists], which tells a place without a value from a
-// node that cannot read its place:
+// [Node.SetKey] leaves an extra without a cost as it finds it, as
+// [Node.Remove] and [Node.Move] leave a place that does not hold a value.
+// A Func that reads a value first checks [Node.Exists], which tells a
+// place without a value from a node that cannot read its place:
 //
 //	ok, err := n.At(paths.Current().Child("cost")).Exists()
 //	if err != nil || !ok {
@@ -414,7 +414,7 @@
 // An Apply whose edits leave such a text that way fails with the error of
 // that decode, which does not match ErrEngine. Apply also parses the
 // edited text with the parser of niceyaml and decodes it with go-yaml's
-// decoder alone, as yaml.Unmarshal does. When either refuses the edited
+// decoder alone, as [yaml.Unmarshal] does. When either refuses the edited
 // text, or go-yaml's decoder reads it otherwise than it read the text that
 // the Apply found, the Apply fails with ErrEngine.
 //

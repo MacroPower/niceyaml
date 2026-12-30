@@ -103,7 +103,7 @@ type ErrorTree struct {
 //     "line:col".
 //   - A binding without a position reads "name". In a source of several
 //     documents, it names its document behind the first line of that
-//     document, as "name:4: document 2". A Source with positions off
+//     document, as "name:4: document 2". A [Source] with positions off
 //     leaves the line out, as in "name: document 2". A source without a
 //     name drops the name, as in "4: document 2".
 //   - Each child in another document of the same source names that
@@ -1158,8 +1158,8 @@ func (t ErrorTree) DocumentIndex() (int, bool) {
 // true, as [SourceError.DocumentSpan] returns them for Bound. A report
 // reads the first line of the span for a node that [ErrorTree.Position]
 // reports false for, such as a document that no schema matches. It returns
-// the zero Span and false where [ErrorTree.DocumentIndex] reports false,
-// and for a binding in a Source with positions off.
+// the zero [position.Span] and false where [ErrorTree.DocumentIndex]
+// reports false, and for a binding in a [Source] with positions off.
 func (t ErrorTree) DocumentSpan() (position.Span, bool) {
 	return t.Bound.DocumentSpan()
 }
@@ -1198,8 +1198,8 @@ type errorDocumentJSON struct {
 //   - "document" holds the document of the node as an object. Its "index"
 //     holds [ErrorTree.DocumentIndex], and its "span" holds
 //     [ErrorTree.DocumentSpan]. The span is left out for a node bound in a
-//     Source with positions off. The document is left out when the node is
-//     not bound to a document.
+//     [Source] with positions off. The document is left out when the node
+//     is not bound to a document.
 //   - "path" holds the text of [ErrorTree.Path] and is left out when the
 //     node does not name a path.
 //   - "range" holds [ErrorTree.Range] and is left out when the location of
@@ -1313,8 +1313,8 @@ func bindingOf(err error) *SourceError {
 }
 
 // bindingBelow returns the binding that the cause chain of err reaches
-// through the located [*Error]s along it, or nil. It looks below each
-// Error that anchors the chain, whatever its location.
+// through the located [*Error] values along it, or nil. It looks below
+// each Error that anchors the chain, whatever its location.
 func bindingBelow(err error) *SourceError {
 	for {
 		switch x := anchorOf(err).err.(type) { //nolint:errorlint // The anchor itself, found by the walk.
@@ -1505,9 +1505,9 @@ func joinBranches(err error) ([]error, childBase, bool) {
 	return branches, base, true
 }
 
-// peel strips the [*Error]s on top of err that do not add anything and
-// returns what remains, with the base the errors below them take. The base
-// takes the fault the stripped Errors declare, as [declaration.under]
+// peel strips the [*Error] values on top of err that do not add anything
+// and returns what remains, with the base the errors below them take. The
+// base takes the fault the stripped Errors declare, as [declaration.under]
 // passes it down.
 func peel(err error) (childBase, error) {
 	var base childBase
@@ -2480,7 +2480,7 @@ func (t ErrorTree) eachNode(yield func(ErrorTree) bool) bool {
 // [go.jacobcolvin.com/niceyaml/escape.Line] draws a name as a
 // [*SourceError] draws it.
 //
-// A report keeps each Source that the bindings of its error touch, with
+// A report keeps each [Source] that the bindings of its error touch, with
 // every line, token, and parse of it. The report keeps them alive until
 // the program drops the report. The report of an error from [Detach] keeps
 // the lines that Detach kept instead. A program that keeps reports past
@@ -2561,11 +2561,11 @@ type ErrorExcerpt struct {
 	// marks in it, cut and clipped as [SourceError.Excerpt] cuts a view.
 	View *line.View
 	// Name is the name of the source, as [Source.Name] returns it. The
-	// excerpt of a detached error has the name its Source had.
+	// excerpt of a detached error has the name its [Source] had.
 	Name string
 	// FilePath is the file path of the source, as [Source.FilePath]
 	// returns it. The excerpt of a detached error has the file path its
-	// Source had. A path in the file system of [NewSourceFromFS] names a
+	// [Source] had. A path in the file system of [NewSourceFromFS] names a
 	// file in that file system, which the excerpt does not keep, as
 	// [ErrorTree.FilePath] describes.
 	FilePath string

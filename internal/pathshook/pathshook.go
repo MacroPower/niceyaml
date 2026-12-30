@@ -12,9 +12,10 @@ import "github.com/goccy/go-yaml/ast"
 // MappingKeys returns the index of the keys of mapping that r, a
 // *paths.Resolver, keeps for the lookups of its paths. The names map holds
 // the index in mapping of the last entry with each key name, as
-// [paths.Resolver.KeyName] spells keys. It also holds the last `<<` merge
-// key under the name `<<` when mapping does not hold a real key of that
-// name. The merges slice holds the index of each `<<` merge key, in order.
+// [go.jacobcolvin.com/niceyaml/paths.Resolver.KeyName] spells keys. It
+// also holds the last `<<` merge key under the name `<<` when mapping does
+// not hold a real key of that name. The merges slice holds the index of
+// each `<<` merge key, in order.
 //
 // The resolver reads the keys of mapping the first time a lookup asks for
 // them, and later lookups share what it read. A caller must not change the

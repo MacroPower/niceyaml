@@ -167,8 +167,8 @@ func WithSetChecks(enabled bool) LoadOption {
 // The heading of the error starts with the name of the input. The name is
 // the path of a lone [input.Path] or [input.FS] input, or the name of a
 // lone [input.Stdin] or [input.Reader] input. A lone [input.Sources] input
-// that holds one Source gives the name of that Source. Any other load
-// leaves the name out.
+// that holds one [niceyaml.Source] gives the name of that Source. Any
+// other load leaves the name out.
 //
 // Load fails before it reads a file for each problem that fails
 // [input.Input.Files]. A pattern that the input rejects gives an error
@@ -265,7 +265,7 @@ type Checked struct {
 // [Singleton] kind after the first. They also bind one in each manifest
 // that repeats the name of an earlier manifest of its kind. An error that
 // a function of [WithCheck] binds with [Object.Bind] binds in the document
-// of the Object. [WithWarningsAsErrors] binds each error that it makes
+// of the [Object]. [WithWarningsAsErrors] binds each error that it makes
 // from a warning in the document of the warning. An error of a whole file
 // or of the whole set does not bind in a document and does not remove a
 // manifest. A [Required] kind that the set lacks causes such an error.

@@ -127,9 +127,11 @@
 //     not a value of the file.
 //
 // So an edit that writes a decoded value back and keeps its entries uses
-// Update, and a later edit that removes one of those entries then warns. An
-// edit that renames or relocates a field calls SetKey or Move before a Set
-// of the mapping. An edit that drops a field on purpose calls Remove with
+// Update, and a later edit that removes one of those entries then warns.
+// An edit that renames or relocates a field calls
+// [go.jacobcolvin.com/niceyaml/edit.Node.SetKey] or
+// [go.jacobcolvin.com/niceyaml/edit.Node.Move] before a Set of the
+// mapping. An edit that drops a field on purpose calls Remove with
 // WithReason before the Set.
 //
 // An error at a value that an edit set carries a detail that names the
@@ -236,9 +238,9 @@
 // disk. Each other file fails with an error that matches [ErrReadOnly],
 // but its plan still holds its new text. A dry run thus shows the diff. An
 // app that keeps its files elsewhere passes Apply a [WriteFunc] through
-// [WithWriter], and the Result counts the files that the WriteFunc writes.
-// A WriteFunc can also try WriteAtomic first and store a file another way
-// when the error matches ErrReadOnly:
+// [WithWriter], and the [Result] counts the files that the WriteFunc
+// writes. A WriteFunc can also try WriteAtomic first and store a file
+// another way when the error matches ErrReadOnly:
 //
 //	write := func(ctx context.Context, f *manifest.PlanFile) error {
 //		err := manifest.WriteAtomic(ctx, f)
@@ -288,14 +290,14 @@
 // never a file that a walk reached through a link that leads outside the
 // input directory.
 //
-// A load applies the limits of each Source, as [niceyaml.WithByteLimit],
-// [niceyaml.WithDocumentByteLimit], [niceyaml.WithDepthLimit], and
-// [niceyaml.WithAliasLimit] describe. The migration of a document fails
-// with an error that matches [niceyaml.ErrLimit] when its edits take the
-// file past the byte limit. It fails the same way when they take the
-// document past the document byte limit or the depth limit.
-// [niceyaml.IsInvalid] does not report that error, because the text that
-// the user wrote keeps the limits.
+// A load applies the limits of each [niceyaml.Source], as
+// [niceyaml.WithByteLimit], [niceyaml.WithDocumentByteLimit],
+// [niceyaml.WithDepthLimit], and [niceyaml.WithAliasLimit] describe. The
+// migration of a document fails with an error that matches
+// [niceyaml.ErrLimit] when its edits take the file past the byte limit. It
+// fails the same way when they take the document past the document byte
+// limit or the depth limit. [niceyaml.IsInvalid] does not report that
+// error, because the text that the user wrote keeps the limits.
 //
 // [WithTypeRules] sets how the Go types of the kinds read YAML, such as a
 // type of another package that a document writes as text. A load gives the
@@ -496,13 +498,13 @@
 //
 // The decode reads the document in the layout of the current version,
 // which can be a copy that the load made. Each validator of
-// [WithDecodeOptions] and [DecodeOptions] gets a Node of what the decode
-// reads. So does each function of [niceyaml.WithNodeCheck] among those
-// options. The [niceyaml.Node.FilePath] and [niceyaml.Node.FS] of such a
-// Node name the file of the user, and the [niceyaml.Node.Path] follows the
-// layout of the current version. Its lines and positions belong to the
-// copy, and they can differ from those of the file after an edit rewrote
-// the document.
+// [WithDecodeOptions] and [DecodeOptions] gets a [niceyaml.Node] of what
+// the decode reads. So does each function of [niceyaml.WithNodeCheck]
+// among those options. The [niceyaml.Node.FilePath] and [niceyaml.Node.FS]
+// of such a Node name the file of the user, and the [niceyaml.Node.Path]
+// follows the layout of the current version. Its lines and positions
+// belong to the copy, and they can differ from those of the file after an
+// edit rewrote the document.
 //
 // A merged Source that [input.Sources] reads has the file path and the
 // file system of the layer that [niceyaml.MergeAs] names, or else of the

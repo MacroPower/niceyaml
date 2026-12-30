@@ -119,15 +119,15 @@ type resolverConfig struct {
 
 // WithReferenceAnchors is a [ResolverOption] that gives the anchors of the
 // reference documents of the document, such as those of
-// niceyaml.WithReferences. The function anchor returns the node that an
-// alias of a name reads in the anchor of that name that those documents
-// define. It reports false when they do not define one. That node is the
-// tag immediately above the anchor where a tag comes before the anchor, as
-// in `!!str &k 5`. Otherwise it is the value of the anchor, as
-// [Resolver.AliasValue] gives it for an anchor of the document. The node
-// is a node of the reference document, which the Resolver reads as it
-// reads the document. An alias of that document reads the node that the
-// function returns for its name.
+// [go.jacobcolvin.com/niceyaml.WithReferences]. The function anchor
+// returns the node that an alias of a name reads in the anchor of that
+// name that those documents define. It reports false when they do not
+// define one. That node is the tag immediately above the anchor where a
+// tag comes before the anchor, as in `!!str &k 5`. Otherwise it is the
+// value of the anchor, as [Resolver.AliasValue] gives it for an anchor of
+// the document. The node is a node of the reference document, which the
+// [Resolver] reads as it reads the document. An alias of that document
+// reads the node that the function returns for its name.
 //
 // An alias reads such an anchor only when the document does not define an
 // anchor of its name before the alias. A path that ends at such an alias

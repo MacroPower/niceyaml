@@ -62,8 +62,8 @@ func NoAccess() *Access {
 //
 // The program built the registry, so the document is not at fault, and
 // [niceyaml.IsInvalid] reports false for the error. A registry with an
-// Access reports a schema outside that Access with [ErrFileNotAllowed] or
-// [ErrURLNotAllowed] instead. A server can thus tell its own missing
+// [Access] reports a schema outside that Access with [ErrFileNotAllowed]
+// or [ErrURLNotAllowed] instead. A server can thus tell its own missing
 // option from a document that reached outside its Access.
 var ErrAccessNotSet = errors.New("registry needs schema.WithAccess to load a schema that a document names")
 
@@ -200,7 +200,7 @@ func NewAccess(opts ...AccessOption) (*Access, error) {
 // that root holds. It serves every [Ref] that names a file on disk, such
 // as one from [File]. [Directive], [RefBeside], and [FileOrURL] build such
 // a Ref for a document on disk. The registry resolves each path as it does
-// under the Access from [Unrestricted]. A relative path resolves against
+// under the [Access] from [Unrestricted]. A relative path resolves against
 // the working directory at the time File runs. The registry then reads the
 // path relative to the directory through root. A path outside the
 // directory does not name a file, so it fails to load with
@@ -326,7 +326,7 @@ func AllowRoot(root *os.Root) AccessOption {
 // [AllowURLPrefixes].
 //
 // [NewAccess] returns an error for AllowAnyFile beside [AllowRoot],
-// because a root does not confine the registry when the Access allows
+// because a root does not confine the registry when the [Access] allows
 // every file.
 func AllowAnyFile() AccessOption {
 	return func(c *accessConfig) error {
@@ -347,8 +347,8 @@ func AllowAnyFile() AccessOption {
 // network checks each address in the Dialer of that client.
 //
 // [NewAccess] returns an error for AllowAnyURL beside [AllowURLPrefixes],
-// because the prefixes do not confine the registry when the Access allows
-// every URL.
+// because the prefixes do not confine the registry when the [Access]
+// allows every URL.
 func AllowAnyURL() AccessOption {
 	return func(c *accessConfig) error {
 		if len(c.prefixes) > 0 {

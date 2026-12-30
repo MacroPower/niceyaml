@@ -188,7 +188,7 @@
 // go-yaml's lexer and parser misread a text. A document that YAML refuses
 // fails with a syntax error, also where go-yaml reads it. A document that
 // go-yaml refuses or reads as another value reads as YAML reads it. So
-// yaml.Unmarshal can read a text apart from a decode of a Source.
+// [yaml.Unmarshal] can read a text apart from a decode of a Source.
 //
 // A syntax error names the line and the column where the scanner found the
 // fault. The scanner can find a fault inside a token, such as a tab in the
@@ -2521,11 +2521,11 @@
 // value into a type that reads text, such as a [yaml.RawMessage], and the
 // decoder writes the text of the value only then. A target reads text when
 // any type that a decode into it reaches reads text, such as one field of
-// type [netip.Addr]. [NewSourceFromLayers] writes each layer out in its own
-// way. The aliases of a small document can make that text far longer and
-// deeper than the document, so the limits of the Source bound what the
-// aliases add. The decoder and the merge count the text that they write for
-// aliases, as they write it:
+// type [net/netip.Addr]. [NewSourceFromLayers] writes each layer out in
+// its own way. The aliases of a small document can make that text far
+// longer and deeper than the document, so the limits of the Source bound
+// what the aliases add. The decoder and the merge count the text that they
+// write for aliases, as they write it:
 //
 //   - The text that the aliases write stays within the document byte
 //     limit. Each alias counts the bytes of its text with the indent of
@@ -2718,7 +2718,8 @@
 // Rendering builds on lipgloss, and the
 // [go.jacobcolvin.com/niceyaml/style] package exposes the lipgloss Style
 // type directly because a theme is a set of lipgloss styles. The kinds of
-// text that a rendering names, such as [kind.GenericError], live in
+// text that a rendering names, such as
+// [go.jacobcolvin.com/niceyaml/style/kind.GenericError], live in
 // [go.jacobcolvin.com/niceyaml/style/kind]. That package holds only names,
 // so the [line], [go.jacobcolvin.com/niceyaml/diff], and
 // [go.jacobcolvin.com/niceyaml/finder] packages mark content without
