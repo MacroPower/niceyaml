@@ -1970,13 +1970,17 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // line that opens with "-", as in "a: b\n  -c # d". Go-yaml's scanner reads
 // the rest of such a scalar as the text of a block scalar, so it reads
 // "b -c # d" where the document holds "b -c".
+//
+// niceyaml: flowPlain writes "\n" for each line break in the text of a
+// scalar that is not plain. Go-yaml's scanner reads a CRLF between quotes
+// as two line breaks, so it reads "a\nb" where the document holds "a b".
 func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	tk := n.Token
 	text := f.origin(tk)
 	merge := n == f.mergeKey
 	plain := tk != nil && tk.Type == token.StringType
 	if !merge && !plain {
-		return text
+		return normalizeNewLineChars(text)
 	}
 	var tail string
 	if cm := f.dropped[tk]; cm != nil && f.existsComment {
@@ -8564,7 +8568,7 @@ func headLead(text string) string {
 		if n == len(text) || text[n] != '#' {
 			return text[:n]
 		}
-		end := strings.IndexByte(text[n:], '\n')
+		end := strings.IndexAny(text[n:], "\r\n")
 		if end < 0 {
 			return text
 		}

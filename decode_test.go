@@ -48306,6 +48306,140 @@ func TestDocument_Decode_TextOfSpacedBase64(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// Go-yaml reads a CRLF between quotes as two line breaks, so it reads a
+	// line break where the document holds a space. A type that reads text
+	// gets "\n" for each line break in a quoted scalar, also where the lines
+	// of the document end with a lone "\r". Go-yaml and niceyaml read each
+	// text as the document reads the value. The value is the whole document
+	// in a row that sets root, and the value of "v" in every other row.
+	tcs := map[string]struct {
+		value any
+		input string
+		want  string
+		root  bool
+	}{
+		"single-quoted scalar": {
+			input: "v: 'a\r\n  b'\r\n",
+			want:  "'a\n  b'\n",
+			value: "a b",
+		},
+		"double-quoted scalar": {
+			input: "v: \"a\r\n  b\"\r\n",
+			want:  "\"a\n  b\"\n",
+			value: "a b",
+		},
+		"empty line in the scalar": {
+			input: "v: 'a\r\n\r\n  b'\r\n",
+			want:  "'a\n\n  b'\n",
+			value: "a\nb",
+		},
+		"flow sequence": {
+			input: "v: ['a\r\n   b']\r\n",
+			want:  "['a\n   b']\r\n",
+			value: []any{"a b"},
+		},
+		"value in a flow mapping": {
+			input: "v: {k: 'a\r\n    b'}\r\n",
+			want:  "{k: 'a\n    b'}\r\n",
+			value: map[string]any{"k": "a b"},
+		},
+		"key in a flow mapping": {
+			input: "v: {'a\r\n   b': x}\r\n",
+			want:  "{'a\n   b': x}\r\n",
+			value: map[string]any{"a b": "x"},
+		},
+		"alias": {
+			input: "x: &q 'a\r\n  b'\r\nv: *q\r\n",
+			want:  "'a\n  b'",
+			value: "a b",
+		},
+		"sequence at the column of its key": {
+			input: "v:\r\n- 'a\r\n  b'\r\n",
+			want:  "- 'a\n  b'\n",
+			value: []any{"a b"},
+		},
+		"block mapping": {
+			input: "v:\r\n  k: 'a\r\n    b'\r\n",
+			want:  "k: 'a\n  b'\n",
+			value: map[string]any{"k": "a b"},
+		},
+		"root of the document": {
+			input: "k: 'a\r\n  b'\r\n",
+			want:  "k: 'a\n  b'\n",
+			value: map[string]any{"k": "a b"},
+			root:  true,
+		},
+		"binary tag": {
+			input: "v: !!binary 'YWJj\r\n   ZGVm'\r\n",
+			want:  "!!binary \"YWJjZGVm\"\n",
+			value: []byte("abcdef"),
+		},
+		"anchor above an explicit key with lone carriage returns": {
+			input: "? &k\r  # c\r  'a\r  b'\r: x\r",
+			want:  "? \r  # c\r  &k 'a\n  b'\n\n: x\r",
+			value: map[string]any{"a b": "x"},
+			root:  true,
+		},
+		"tag above an explicit flow key with lone carriage returns": {
+			input: "v: {? !t\r    # c\r    'a\r    b'\r  : x}\r",
+			want:  "{? \r    # c\r    !t 'a\n    b': x}\r",
+			value: map[string]any{"a b": "x"},
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			var (
+				text  string
+				value any
+			)
+
+			if tc.root {
+				got, err := doc.Decode[rawText](t.Context())
+				require.NoError(t, err)
+
+				text = got.text
+
+				value, err = doc.Decode[any](t.Context())
+				require.NoError(t, err)
+			} else {
+				got, err := doc.Decode[wrapper](t.Context())
+				require.NoError(t, err)
+
+				text = got.V.text
+
+				all, err := doc.Decode[map[string]any](t.Context())
+				require.NoError(t, err)
+
+				value = all["v"]
+			}
+
+			assert.Equal(t, tc.want, text)
+			assert.Equal(t, tc.value, value)
+
+			decoded, err := yamltest.FirstDocument(t, text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.value, decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(text), &goyaml))
+			assert.Equal(t, tc.value, goyaml)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfBlockScalarBelowCoreTag(t *testing.T) {
 	t.Parallel()
 

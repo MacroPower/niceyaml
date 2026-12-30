@@ -284,7 +284,7 @@
  }
  
  // scalarOrigin returns the origin text of tk, a scalar or the header of a
-@@ -1606,20 +1702,36 @@
+@@ -1606,20 +1702,40 @@
  // the scalar, it writes a space for each tab of the blanks right after
  // it, as quoteTabs does. Go-yaml refuses a tab between a quoted key and
  // its colon.
@@ -299,6 +299,10 @@
 +// line that opens with "-", as in "a: b\n  -c # d". Go-yaml's scanner reads
 +// the rest of such a scalar as the text of a block scalar, so it reads
 +// "b -c # d" where the document holds "b -c".
++//
++// niceyaml: flowPlain writes "\n" for each line break in the text of a
++// scalar that is not plain. Go-yaml's scanner reads a CRLF between quotes
++// as two line breaks, so it reads "a\nb" where the document holds "a b".
  func (f *Formatter) flowPlain(n *ast.StringNode) string {
  	tk := n.Token
  	text := f.origin(tk)
@@ -306,7 +310,8 @@
 -	if !merge && (f.flow <= f.keyFlow || tk == nil || tk.Type != token.StringType) {
 +	plain := tk != nil && tk.Type == token.StringType
 +	if !merge && !plain {
- 		return text
+-		return text
++		return normalizeNewLineChars(text)
  	}
  	var tail string
 -	if cm := f.dropped[tk]; cm != nil && f.existsComment && strings.HasSuffix(text, cm.Origin) {

@@ -1607,7 +1607,7 @@
 +		if n == len(text) || text[n] != '#' {
 +			return text[:n]
 +		}
-+		end := strings.IndexByte(text[n:], '\n')
++		end := strings.IndexAny(text[n:], "\r\n")
 +		if end < 0 {
 +			return text
 +		}

@@ -103,7 +103,10 @@
 // Go-yaml stops at the first space or tab in base64 text and drops the rest
 // without an error. So the text writes a "!!binary" scalar whose value holds a
 // space or a tab in double quotes and without its white space, as in
-// "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=". The diffs also add the
+// "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
+// Go-yaml reads a CRLF between quotes as two line breaks, so it reads "a\nb"
+// where a document holds "a b". So the text writes "\n" for each line break in
+// a quoted scalar, as in "'a\n  b'" for "'a\r\n  b'". The diffs also add the
 // options and error types of this package. The tests in decode_patch_test.go
 // pin each case.
 //
