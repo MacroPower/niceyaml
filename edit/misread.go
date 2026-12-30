@@ -98,7 +98,8 @@ const markFix = "remove the byte order mark"
 
 // userAt returns the line and the column in the user's text of the byte at
 // off of the current text, as a message names a place, such as "3:1". A
-// byte order mark is no token, so a message names its place so.
+// byte order mark is not a token, so a message names its place by that
+// line and column.
 func (d *Doc) userAt(off int) string {
 	return d.userPos(off).OneBased()
 }

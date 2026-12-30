@@ -55,8 +55,8 @@ func timedDoc(t *testing.T, text string) *edit.Doc {
 	return d
 }
 
-// setTime returns how long an Apply that sets the one value at path to 3
-// takes on a new Doc of text. The Apply must fail when fails is true and
+// setTime returns the duration of an Apply that sets the one value at path
+// to 3 on a new Doc of text. The Apply must fail when fails is true and
 // pass otherwise. Tests bound the time of a larger Apply by a multiple of
 // it, so the load of the machine scales the bound too.
 func setTime(t *testing.T, text string, path paths.Path, fails bool) time.Duration {
@@ -81,13 +81,14 @@ func setTime(t *testing.T, text string, path paths.Path, fails bool) time.Durati
 
 // turnTimes runs one and then all in each turn, for the given number of
 // turns. It returns the median of the durations that one returns, then the
-// median of the durations that all returns. Tests time a smaller Apply in
-// one and a larger Apply in all. They bound the median time of the larger
-// Apply by a multiple of the median time of the smaller one. A load on the
-// machine that lasts for several turns slows both Applies, so it scales
-// the bound too. A shorter burst of load slows only the Applies that run
-// during it. The burst moves a median only when it lasts for more than
-// half of the turns of one of them.
+// median of the durations that all returns.
+//
+// Tests time a smaller Apply in one and a larger Apply in all. They bound
+// the median time of the larger Apply by a multiple of the median time of
+// the smaller one. A load on the machine that lasts for several turns
+// slows both Applies, so it scales the bound too. A shorter burst of load
+// slows only the Applies that run during it. The burst moves a median only
+// when it lasts for more than half of the turns of one of them.
 func turnTimes(turns int, one, all func() time.Duration) (time.Duration, time.Duration) {
 	ones := make([]time.Duration, 0, turns)
 	alls := make([]time.Duration, 0, turns)
@@ -131,7 +132,7 @@ func TestDoc_Apply_Queue(t *testing.T) {
 	}
 
 	// The Func of setBy sets each place to the value that its key names in
-	// vs. It leaves a place whose key vs lacks.
+	// vs. It does not set a place whose key vs lacks.
 	setBy := func(vs map[string]any) func(*edit.Doc) edit.Func {
 		return func(*edit.Doc) edit.Func {
 			return func(ctx context.Context, n *edit.Node) error {
@@ -162,9 +163,9 @@ func TestDoc_Apply_Queue(t *testing.T) {
 		}
 	}
 
-	// Each row runs on a Doc whose Sets wait for the end of the Apply, and
-	// on a Doc that parses and checks the text after each call. Both must
-	// fail with the same message or leave the same text.
+	// Each row runs on two Docs. The Sets of one Doc wait for the end of
+	// the Apply. The other Doc parses and checks the text after each call.
+	// Both Docs must fail with the same message or leave the same text.
 	tcs := map[string]struct {
 		fn     func(d *edit.Doc) edit.Func
 		before string
@@ -680,19 +681,20 @@ func TestDoc_Apply_Queue_Scalars(t *testing.T) {
 	// Each row sets each of 5,000 small scalars in one Apply. Each Set
 	// that waits costs about the same whatever the number of Sets before
 	// it. So the Apply takes a few times as long as an Apply of the Set of
-	// one scalar, which parses and checks the text as well. A Set whose
-	// cost grows with the number of the Sets that wait makes the Apply
-	// take dozens of times as long.
+	// one scalar. That Apply parses and checks the text as well. A Set
+	// whose cost grows with the number of the Sets that wait makes the
+	// Apply take dozens of times as long.
 	//
 	// The test compares the CPU time that the goroutine of each Apply
 	// spends, as [threadTime] measures it, and not the wall-clock time. A
 	// load on the machine takes the CPUs away from the test for a share of
 	// each second. A long Apply can lose a larger share than a short one.
 	// The CPU time does not count the time that the Apply waits for a CPU,
-	// so the load leaves it about the same. The test takes the median of
-	// each Apply in three turns. Under the race detector, a turn on the
-	// mapping takes more than a second. So the test takes fewer turns
-	// than the cheaper tests of the queue.
+	// so the load leaves it about the same.
+	//
+	// The test takes the median of each Apply in three turns. Under the
+	// race detector, a turn on the mapping takes more than a second. So
+	// the test takes fewer turns than the cheaper tests of the queue.
 	//
 	// The coverage counters of a coverage run slow the queue more than the
 	// parse, so they about double the ratio. The bounds leave room for
@@ -836,16 +838,17 @@ func TestDoc_Apply_Queue_FailedSets(t *testing.T) {
 	// text with a long string after the scalars takes about as long as a
 	// Set on the text without it. A Set that fails but still takes memory
 	// that grows with the text takes several times as long on the longer
-	// text, even under the race detector. The longer text holds 1 MiB of
-	// string. That string is more than the default byte limit, so both
-	// Docs turn the limits off.
+	// text, even under the race detector.
+	//
+	// The longer text holds 1 MiB of string. That string is more than the
+	// default byte limit, so both Docs turn the limits off.
 	//
 	// The test compares the median time of a Set on the two texts. The
 	// Applies on the two texts take turns, so a load on the machine that
 	// lasts for several turns slows the Sets on both texts. A shorter
-	// burst of load slows only the Sets that run during it, so it moves a
-	// median only when it lasts for more than half of the turns on one
-	// text.
+	// burst of load slows only the Sets that run during it. So the burst
+	// moves a median only when it lasts for more than half of the turns on
+	// one text.
 	const (
 		items = 200
 		turns = 10
@@ -983,9 +986,9 @@ func TestDoc_Apply_Queue_PanicLater(t *testing.T) {
 	t.Parallel()
 
 	// A Set of a key after $.k0 fails the check, and the call of $.x
-	// panics. The Sets of $.k0 to $.k9 wait, and the panic wins over them,
-	// so they never run and the Apply fails with the panic. A Doc whose
-	// Sets do not wait fails at the Set, before the call of $.x.
+	// panics. The Sets of $.k0 to $.k9 wait, and the panic keeps them from
+	// running. So the Apply fails with the panic. A Doc whose Sets do not
+	// wait fails at the Set, before the call of $.x.
 	before := keys(10) + "x: !!bool y\n"
 
 	run := func(d *edit.Doc, calls *[]string) error {
@@ -1067,7 +1070,7 @@ func TestDoc_Apply_Queue_Marshaler(t *testing.T) {
 	// Each Set writes a value with a MarshalYAML method, so the Set does
 	// not wait. The decode of the text fails on $.x after the Set of a key
 	// after $.k0, so that Set fails. Sets that wait run one at a time
-	// again after their check fails, so a Set of such a value that waited
+	// again after their check fails. So a Set of such a value that waited
 	// runs the method again. The method runs as many times on a Doc whose
 	// Sets wait as on a Doc whose Sets do not.
 	before := keys(10) + "x: !!bool y\n"
@@ -1151,14 +1154,16 @@ func TestDoc_Apply_Queue_ReplayDeadline(t *testing.T) {
 	t.Parallel()
 
 	// The decode after the Set of a key near the end fails on $.x, so the
-	// check of the 800 Sets that wait fails. The Sets would then run again
-	// one at a time, each with a parse and a check of the text. That run
-	// takes hundreds of times as long as an Apply of the Set of $.k0
-	// alone. The Func cancels the context of the Apply at $.x, the last
-	// place. So the run of the Sets one at a time stops a Set after it
-	// starts. The test compares the median time of each Apply in several
-	// turns. The Apply fails, so the Doc keeps its text, and each turn
-	// runs the Apply on the same Doc.
+	// check of the 800 Sets that wait fails. When the context does not
+	// end, the Sets then run again one at a time, each with a parse and a
+	// check of the text. That run takes hundreds of times as long as an
+	// Apply of the Set of $.k0 alone. The Func cancels the context of the
+	// Apply at $.x, the last place. So the run of the Sets one at a time
+	// stops after its first Set.
+	//
+	// The test compares the median time of each Apply in several turns.
+	// The Apply fails, so the Doc keeps its text, and each turn runs the
+	// Apply on the same Doc.
 	const turns = 5
 
 	before := keys(800) + "x: !!bool y\n"

@@ -43,8 +43,8 @@ type diff struct {
 	// The value of the model and the value of the text at the place, or
 	// the mappings that hold the entry of a missing or an extra entry.
 	m, t *value
-	// The edge of the text or of the model of an extra or a missing entry,
-	// or the edge of the model of a tag.
+	// The edge of the text for an extra entry, or the edge of the model
+	// for a missing entry or a tag.
 	e *edge
 	// The edge of the text that holds t, or nil for the root.
 	at   *edge
@@ -186,16 +186,16 @@ func twinsOf(g *graph) map[*edge]twin {
 // place in the text first, where the text writes the value rather than
 // read it through an alias. The engine does not write a copy of a shared
 // value of the model. A value that the text writes at a second place is
-// thus a difference, and so is a value that the text writes where the
-// model reads it through an alias. Its place stays on the shared value,
-// and the call fails, as [Doc.differProblem] describes.
+// thus a difference. So is a value that the text writes where the model
+// reads it through an alias. The model keeps the shared value at that
+// place, and the call fails, as [Doc.differProblem] describes.
 //
 // Then each alias of the text must read the value of the model that pairs
 // with its anchor. An alias of a value that is a difference passes,
 // because that difference fails the call already. Any other alias reads
 // another value, so the call changed what the alias reads, and align
-// records the alias as a difference too. The places where the text differs
-// from the model go in the diffs.
+// records the alias as a difference too. Align sets the diffs of x to the
+// places where the text differs from the model.
 func (x *model) align(g *graph, call int) {
 	x.epoch++
 	x.text = g
@@ -209,7 +209,7 @@ func (x *model) align(g *graph, call int) {
 
 	x.visit(x.top, nil, g.root, &diffs)
 
-	for i := 0; i < len(x.pending); i++ { //nolint:intrange // The loop adds pairs as it goes.
+	for i := 0; i < len(x.pending); i++ { //nolint:intrange // The loop adds pairs to the list that it reads.
 		me, te := x.pending[i][0], x.pending[i][1]
 		m, t := me.val, te.val
 
@@ -377,8 +377,8 @@ type modelCall struct {
 	// [Doc.records] notes it for the [Op] of the call.
 	from paths.Path
 	// Each entry that a later entry of its key hides on the path of the
-	// place, as the node of the call holds them. Also the path of the
-	// place in the text before the call.
+	// place, as the node of the call holds them. The path is the path of
+	// the place in the text before the call.
 	via  []hiddenEntry
 	path paths.Path
 	// The kind of the [Op] that the call leaves, or 0 for a call without
@@ -388,8 +388,8 @@ type modelCall struct {
 	// place, or the value that holds the place when the place does not
 	// hold a value.
 	mapped bool
-	// Whether the place lies below the root of an empty document, where a
-	// Set writes the root with the collections above its value, as
+	// Whether the place lies below the root of an empty document. A Set
+	// there writes the root with the collections above its value, as
 	// [Doc.setFirst] writes them.
 	bare bool
 	// Whether the place held a value before the call.
@@ -519,7 +519,7 @@ func (c *modelCall) fill() {
 	c.holder, c.null = empty.val, nil
 }
 
-// detach takes e out of the model value owner, for the call numbered call.
+// detach removes e from the model value owner, for the call numbered call.
 func detach(owner *value, e *edge, call int) bool {
 	i := slices.Index(owner.edges, e)
 	if i < 0 {
@@ -539,10 +539,10 @@ func (c *modelCall) call() int {
 
 // set replaces the value at the place of c with the value of e, or creates
 // the place with it, as [Node.Set] does. The entry that the call creates
-// goes where the place gives, as [model.place] puts it. The place drops
-// its tag and takes the tag of e, the tag that the encode of the value
-// writes on a collection. It reports false when the model cannot take the
-// call.
+// takes the place that where gives, as [model.place] puts it. The place
+// drops its tag and takes the tag of e, the tag that the encode of the
+// value writes on a collection. It reports false when the model cannot
+// take the call.
 func (c *modelCall) set(e *edge, where modelPlace) bool {
 	switch {
 	case !c.mapped || e == nil || e.val == nil:
@@ -587,7 +587,7 @@ func (c *modelCall) set(e *edge, where modelPlace) bool {
 
 // modelPlace is where a call puts the entry that it creates in a mapping,
 // as the model reads the placement of the call. It holds the placement and
-// the entry of the text that the new entry goes before or after. It also
+// the entry of the text that the new entry comes before or after. It also
 // holds the edge of the model that pairs with that entry. The entry and
 // the edge are nil for the last place and the first.
 type modelPlace struct {
@@ -613,8 +613,8 @@ func (d *Doc) modelEdge(entry *ast.MappingValueNode) *edge {
 
 // place moves e, the last edge of h, a mapping of the model, to the place
 // that where gives: before the first edge, or before or after the anchor
-// of where. The edge stays last for the last place, and when h does not
-// hold the anchor.
+// of where. Place does not move the edge for the last place, or when h
+// does not hold the anchor.
 func (x *model) place(h *value, e *edge, where modelPlace) {
 	if h == nil || h.kind != vMapping || where.kind == placeLast || len(h.edges) == 0 || h.edges[len(h.edges)-1] != e {
 		return
@@ -643,10 +643,11 @@ func (x *model) place(h *value, e *edge, where modelPlace) {
 	h.edges = slices.Insert(slices.Clone(rest), i, e)
 }
 
-// share gives every edge of x that reads old, a value that a Set replaces
-// at its anchor, the value and the tag of e, which the Set writes there.
-// Each alias of the anchor reads the new value, and so does each merge key
-// that reads it.
+// share gives the value and the tag of e to every edge of x that reads
+// old, the value that a call replaces. Such a call is a Set or an Update
+// that keeps the anchor of old, or a call that fills a null, as
+// [modelCall.fill] describes. Each alias of the anchor then reads the new
+// value, and so does each merge key that reads the anchor.
 func (x *model) share(old *value, e *edge) {
 	seen := make(map[*value]bool)
 
@@ -674,9 +675,9 @@ func (x *model) share(old *value, e *edge) {
 // wroteIn records that the call running wrote each entry of each mapping
 // inside v, a value that the call puts in the model. The user's text does
 // not hold those entries. So the repeat rule reads each of them, as it
-// reads an entry that a call creates. The entries of a mapping go in the
-// order of their keys and then of their names, so the rule names the same
-// entry whatever order the encode gave them.
+// reads an entry that a call creates. WroteIn records the entries of a
+// mapping in the order of their keys and then of their names. So the rule
+// names the same entry whatever order the encode gave them.
 func (x *model) wroteIn(v *value) {
 	seen := make(map[*value]bool)
 
@@ -709,7 +710,7 @@ func (x *model) wroteIn(v *value) {
 	walk(v)
 }
 
-// remove takes the value at the place of c out of the model, as
+// remove removes the value at the place of c from the model, as
 // [Node.Remove] does.
 func (c *modelCall) remove() bool {
 	switch {
@@ -746,8 +747,8 @@ type renaming struct {
 	// The key of the entry after the rename, as a decode reads it, and the
 	// name that a path selects it by.
 	key, name string
-	// Whether the call leaves the text as it is, so the model stays as it
-	// is too.
+	// Whether the call leaves the text as it is, so it does not change the
+	// model either.
 	kept bool
 }
 
@@ -764,8 +765,7 @@ func (c *modelCall) renames(r *renaming) []wrote {
 }
 
 // wrote is an entry of a mapping of the model whose key a call writes. The
-// call creates the entry, or it renames the entry, through the anchor of a
-// key too.
+// call creates the entry, or it renames the entry.
 type wrote struct {
 	// The mapping of the model that holds the entry, the entry, and the
 	// edge of the text that pairs with it, or nil.
@@ -812,12 +812,12 @@ type repeated struct {
 
 // repeat finds an entry of ws, the entries whose keys a call writes, that
 // reads the key of another entry of its mapping after the call. The two
-// entries read different keys before the call. A created entry does not
-// read a key before it. A decode reads a mapping of two entries of one key
-// as one entry, so the call fails there. Two twins of x, entries that had
-// one key text and read one key in the text that the Apply found, can read
-// one key again, as [model.twinned] reads them. The decode read them as
-// one entry already.
+// entries read different keys before the call. An entry that the call
+// creates does not read a key before the call. A decode reads a mapping of
+// two entries of one key as one entry, so the call fails there. Two twins
+// of x, entries that had one key text and read one key in the text that
+// the Apply found, can read one key again, as [model.twinned] reads them.
+// The decode read them as one entry already.
 func (x *model) repeat(ws []wrote) (repeated, bool) {
 	after := make(map[*edge]string, len(ws))
 	before := make(map[*edge]string, len(ws))
@@ -874,12 +874,11 @@ func (x *model) repeat(ws []wrote) (repeated, bool) {
 	return repeated{}, false
 }
 
-// move takes the value at the place of c to the place of to, as
-// [Node.Move] does. The edge of the value stays the same. The entry that
-// the move creates at the target goes where the place gives, as
-// [model.place] puts it. A target that holds an item takes the value
-// before that item. A target at the place of c moves the entry in its
-// mapping.
+// move moves the value at the place of c to the place of to, as
+// [Node.Move] does. The value keeps its edge. The entry that the move
+// creates at the target takes the place that where gives, as [model.place]
+// puts it. A target that holds an item takes the value before that item. A
+// target at the place of c moves the entry in its mapping.
 func (c *modelCall) move(to *modelCall, where modelPlace) bool {
 	switch {
 	case !c.mapped:
@@ -907,9 +906,9 @@ func (c *modelCall) move(to *modelCall, where modelPlace) bool {
 	return c.x.created(to.holder, top)
 }
 
-// reorder puts the entry at the place of c where the place gives in its
-// own mapping, as a Move to the path of the entry does. The keys of the
-// mapping stay.
+// reorder moves the entry at the place of c to the place that where gives
+// in its own mapping, as a Move to the path of the entry does. It does not
+// change the keys of the mapping.
 func (c *modelCall) reorder(where modelPlace) bool {
 	if c.owner.kind != vMapping || !detach(c.owner, c.edge, c.call()) {
 		return false
@@ -921,7 +920,7 @@ func (c *modelCall) reorder(where modelPlace) bool {
 	return true
 }
 
-// moveBefore takes the value at the place of c to the sequence that holds
+// moveBefore moves the value at the place of c to the sequence that holds
 // the item at the place of to, before that item.
 func (c *modelCall) moveBefore(to *modelCall) bool {
 	if to.owner == nil || to.owner.kind != vSequence || !detach(c.owner, c.edge, c.call()) {
@@ -970,7 +969,7 @@ func (c *modelCall) insertItem(e *edge) bool {
 	return c.set(e, modelPlace{})
 }
 
-// syncModel returns the model of the Apply running, in step with the
+// syncModel returns the model of the Apply running, aligned with the
 // current text. It starts the model at the first call of the Apply.
 func (d *Doc) syncModel() *model {
 	if d.model == nil {
@@ -996,9 +995,9 @@ func (d *Doc) alignModel(x *model) {
 }
 
 // modelStart returns the place of n as the model reads it before a call of
-// an edit through n, which named names as [modelCall] holds it. It returns
-// nil for a node whose Apply returned. A Set, as sets tells, starts as
-// [Doc.startCall] describes.
+// an edit through n. The argument named says what the call does, as
+// [modelCall] holds it. ModelStart returns nil for a node whose Apply
+// returned. A Set, as sets tells, starts as [Doc.startCall] describes.
 func (d *Doc) modelStart(n *Node, named string, sets bool) *modelCall {
 	d.settle()
 
@@ -1133,8 +1132,8 @@ func (d *Doc) placeCall(x *model, p *place) modelCall {
 // modelEnd ends c, a call of an edit through a [Node] that returned err,
 // as [Doc.endModel] ends it. A problem that the check after a write finds
 // fails the Apply, as [Doc.failApply] records it, and the method returns
-// nil. The call still leaves the Doc as it found it. A problem that the
-// method found before it wrote comes back from the method.
+// nil. The call still leaves the Doc as it found it. The method returns a
+// problem that it found before it wrote.
 func (d *Doc) modelEnd(c *modelCall, err error, change func() bool) error {
 	wrote := err == nil && c != nil
 
@@ -1203,9 +1202,9 @@ func (d *Doc) endModel(c *modelCall, err error, change func() bool) (problem err
 	h := &Node{d: d, path: c.path, hidden: c.via}
 
 	// A block scalar that the call wrote keeps its string first. The call
-	// can write the text that it found, as a Set of "x\n" over a scalar
-	// "x" at the end of a text without a line break. The scalar then takes
-	// the line break back.
+	// can write the text that it found. For example, a Set of "x\n" over a
+	// scalar "x" at the end of a text without a line break does not change
+	// that text. The scalar then takes the line break back.
 	err = d.keepStrings(context.Background(), h)
 	if err == nil {
 		d.keepOrigins()
@@ -1328,9 +1327,10 @@ func (d *Doc) edgeOf(x *model, n *Node) *edge {
 // displaced reports whether the path of n reads another value than the
 // place of n, after an earlier edit of the Apply gave that path to another
 // value. A node whose place did not hold a value takes the value that a
-// later edit writes there. A node can sit on an entry that its path no
-// longer selects. The node then selects the entry by the place of its key,
-// as [Doc.readdress] gives it, so that node is not displaced.
+// later edit writes there. A node can lie on an entry that its path does
+// not select after an earlier edit. The node then selects the entry by the
+// place of its key, as [Doc.readdress] gives it, so that node is not
+// displaced.
 func (d *Doc) displaced(n *Node) bool {
 	x := d.model
 	if x == nil || !n.slotted || x.synced != d.node {
@@ -1361,10 +1361,10 @@ func (d *Doc) displaced(n *Node) bool {
 // [Doc.slotPlace] finds it. The path selects the entry by the place of its
 // key, as a node on an entry that a later entry of its key hides selects
 // it. An earlier edit can give the name of the entry to another entry that
-// its mapping reads in place of it. A rename of another key of the mapping
-// to that name does so. The node then keeps reading and editing its own
-// entry. It reports false, and leaves n as it is, when the path through
-// that place does not select the entry.
+// its mapping reads in place of it. For example, a call can rename another
+// key of the mapping to that name. After readdress, the node still reads
+// and edits its own entry. Readdress reports false, and leaves n as it is,
+// when the path through that place does not select the entry.
 func (d *Doc) readdress(n *Node) bool {
 	p, ok := d.slotPlace(n)
 	if !ok || p.entry == nil || n.path.IsRoot() {
@@ -1419,9 +1419,9 @@ func (u use) verb() string {
 // displacedProblem returns the problem of a call of the use u through n, a
 // node that [Doc.displaced] reports, when the text does not differ from
 // the model. It binds at the place of n when the text still holds the
-// value there, and at the value that the path of n reads otherwise. Its
-// message names the last call that renamed, moved, created, or removed the
-// entry at the path or the entry of the place.
+// value there. Otherwise it binds at the value that the path of n reads.
+// Its message names the last call that renamed, moved, created, or removed
+// the entry at the path or the entry of the place.
 func (d *Doc) displacedProblem(n *Node, u use) error {
 	x := d.model
 

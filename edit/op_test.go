@@ -223,7 +223,7 @@ func TestDoc_LastApply_Ops(t *testing.T) {
 			path: "$.a",
 			fn: func(ctx context.Context, n *edit.Node) error {
 				// The rename to a key that the mapping holds fails, and
-				// the Func goes on without it.
+				// the Func continues without it.
 				_ = n.SetKey("b") //nolint:errcheck // The test reads the Ops of the call.
 
 				return n.Set(ctx, 2)
@@ -291,7 +291,8 @@ func TestDoc_LastApply(t *testing.T) {
 	assert.Empty(t, d.LastApply().Ops[0].Reason)
 	assert.False(t, d.LastApply().Places[0].Skipped)
 
-	// An Apply that fails leaves its error, without an Op or a place.
+	// The record of an Apply that fails holds its error, and it does not
+	// hold an Op or a place.
 	err = d.Apply(t.Context(), paths.MustParse("$.a"), func(ctx context.Context, n *edit.Node) error {
 		require.NoError(t, n.Set(ctx, 30))
 
@@ -307,7 +308,8 @@ func TestDoc_LastApply(t *testing.T) {
 	assert.Empty(t, last.Places)
 	assert.Empty(t, last.Removals)
 
-	// So does an Apply whose path the Doc refuses.
+	// The record of an Apply whose path the Doc refuses holds its error
+	// too.
 	err = d.Apply(t.Context(), paths.MustParse("$.a~"), func(context.Context, *edit.Node) error {
 		return nil
 	})
@@ -315,7 +317,8 @@ func TestDoc_LastApply(t *testing.T) {
 	require.ErrorIs(t, d.LastApply().Err, edit.ErrUsage)
 	assert.Equal(t, "$.a~", d.LastApply().Path.String())
 
-	// An Apply whose path does not select a place has an empty record.
+	// The record of an Apply whose path does not select a place does not
+	// hold a place.
 	require.NoError(t, d.Apply(t.Context(), paths.MustParse("$.none"), func(context.Context, *edit.Node) error {
 		return errStop
 	}))

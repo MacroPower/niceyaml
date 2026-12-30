@@ -98,7 +98,7 @@ type fieldChange struct {
 	// The value that the write writes, as the model reads it. It is nil
 	// for a value that the model cannot read.
 	value *value
-	// Where the entry that the write creates goes in its mapping.
+	// The position of the entry that the write creates in its mapping.
 	place modelPlace
 }
 
@@ -121,8 +121,8 @@ func (d *Doc) writeTypeField(ctx context.Context, path paths.Path, text string) 
 	n := &Node{d: d, path: path}
 
 	// A lookup through an alias of a reference document fails as a read of
-	// path does, because the document does not hold the text where the
-	// write goes.
+	// path does, because the document does not hold the text that the
+	// write changes.
 	p, err := d.resolve(path)
 	if errors.Is(err, paths.ErrReferenceAlias) || errors.As(err, new(*aliasError)) {
 		return fieldChange{}, d.readFail(n, fmt.Errorf("%s sets %s, which %w", d.subject(), path, err))
@@ -184,7 +184,8 @@ func (d *Doc) replaceField(ctx context.Context, n *Node, p *place, text string) 
 	vs, ve := d.valueStart(p), d.valueEnd(p)
 
 	// The field keeps the anchor of its value, so each alias of the anchor
-	// reads the new value. A tag after the anchor goes with the old value.
+	// reads the new value. The write deletes a tag after the anchor with
+	// the old value.
 	space := isImplicitNull(p.value)
 	if s, ok := d.keptAnchorSpan(p); ok {
 		vs, space = s.end, true
@@ -221,11 +222,11 @@ func (d *Doc) replaceField(ctx context.Context, n *Node, p *place, text string) 
 // insertField inserts the type field of n, whose place is p, first in the
 // mapping that holds it, as a Set with [First] creates a value. It returns
 // the change as [Doc.writeTypeField] describes. Where the document lacks
-// that mapping, the field goes in as Set creates a value, with the
-// mappings above it that the document lacks. Those mappings go after the
-// last entry of the mapping that takes them. Where the values above the
-// field do not leave a mapping to hold it, the write fails as such a Set
-// fails.
+// that mapping, the write creates the field as Set creates a value, with
+// the mappings above it that the document lacks. It writes those mappings
+// after the last entry of the mapping that takes them. Where the values
+// above the field do not leave a mapping to hold it, the write fails as
+// such a Set fails.
 func (d *Doc) insertField(ctx context.Context, n *Node, p *place, text string) (fieldChange, error) {
 	at := d.placeCall(d.model, p)
 

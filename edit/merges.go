@@ -38,9 +38,10 @@ func (r editRecord) holder() paths.Path {
 }
 
 // entryPlace returns the place in the user's text of the key of e, an
-// entry of the current text, which a rename keeps. The place is that of
-// the first byte of the key under its tags: the anchor of the key, or else
-// the key itself. A key that an edit created takes a place of its own.
+// entry of the current text. A rename keeps that place. The place is that
+// of the first byte of the key under its tags: the anchor of the key, or
+// else the key itself. A key that an edit created takes a place of its
+// own.
 func (d *Doc) entryPlace(e *ast.MappingValueNode) position.Position {
 	s, ok := d.placeSpan(keyContent(e))
 	if !ok || s.start >= len(d.origin) {
@@ -82,8 +83,8 @@ func (d *Doc) placeSpan(key ast.Node) (span, bool) {
 // message about a later problem of the Apply names that edit. Named
 // describes the edit by its path for a message about another place, or it
 // is "" for an edit whose desc names its path already. The edit is at the
-// place p, and a problem at that place binds where a problem of the edit
-// binds, as [Doc.placeOfSite] gives the site, with its writer.
+// place p. A problem at that place binds where a problem of the edit
+// binds. [Doc.placeOfSite] gives that site with its writer.
 func (d *Doc) recordEdit(p *place, desc, named string) {
 	s := d.placeOfSite(p)
 
@@ -98,9 +99,9 @@ func (r editRecord) site() site {
 
 // keepOrigins gives each byte of the current text the origin that it had
 // before the call running, when the call leaves the text as it found it.
-// Such a call changes nothing that a decode could miss. Each record of the
-// Apply that reads the origins, such as the merges of [Doc.mergeState],
-// then keeps naming the bytes that it named before the call.
+// Such a call changes nothing that a decode can miss. Each record of the
+// Apply that reads the origins then keeps naming the bytes that it named
+// before the call. The merges of [Doc.mergeState] are such a record.
 func (d *Doc) keepOrigins() {
 	if d.cur != d.callStart.cur {
 		return
@@ -161,12 +162,12 @@ func (d *Doc) holderStart(node ast.Node) (int, bool) {
 
 // userWrote reports whether the byte at off, the first byte of a key, a
 // "-", or an item of a flow sequence, stands for such text of the user's
-// text. A byte that an edit wrote with a note that names the edit does
-// not, as for a key that Set creates. A renamed key stands for the key of
-// the user, and so do the key and the "-" that a move writes for its
-// value. A byte that an edit wrote with the origin of another byte, such
-// as a "-" that takes the origin of its value, does not stand for such
-// text either.
+// text. A byte that an edit wrote with a note that names the edit does not
+// stand for such text. The key that a Set creates starts with such a byte.
+// A renamed key stands for the key of the user, and so do the key and the
+// "-" that a move writes for its value. A byte that an edit wrote with the
+// origin of another byte, such as a "-" that takes the origin of its
+// value, does not stand for such text either.
 func (d *Doc) userWrote(off int) bool {
 	return d.standsFor(off) || d.ownByte(off)
 }

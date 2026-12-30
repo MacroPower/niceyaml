@@ -16,10 +16,10 @@ import (
 )
 
 // Update gives the place the value v, as [Node.Set] gives it, but it
-// rewrites only the text that must change. The comments, the blank lines,
-// the key order, and the quotes inside the value stay wherever v keeps the
-// value that the text holds. A [Func] thus decodes a section of a document
-// into a type, changes a field, and writes the section back:
+// rewrites only the text that must change. It keeps the comments, the
+// blank lines, the key order, and the quotes inside the value wherever v
+// holds the value that the text holds. A [Func] thus decodes a section of
+// a document into a type, changes a field, and writes the section back:
 //
 //	cfg, err := n.Decode[Config](ctx)
 //	if err != nil {
@@ -36,19 +36,19 @@ import (
 // then compares v with the value of the place and makes the changes that
 // they differ by:
 //
-//   - A value that decodes equal to its part of v stays as it is, with its
-//     comments, its style, its tags, and its aliases. Two integers of the
-//     same value decode equal, whatever Go type a decode into any gives
-//     them. So the text "!!int 1" stays for the integer 1, although a
-//     decode into any reads an int there and a uint64 after a Set of 1. An
-//     integer and a float do not decode equal.
+//   - Update does not change a value that decodes equal to its part of v.
+//     The value keeps its comments, its style, its tags, and its aliases.
+//     Two integers of the same value decode equal, whatever Go type a
+//     decode into any gives them. So Update keeps the text "!!int 1" for
+//     the integer 1, although a decode into any reads an int there and a
+//     uint64 after a Set of 1. An integer and a float do not decode equal.
 //   - Two mappings pair their entries by key. Update removes each entry
 //     whose key v lacks, with its comments, as [Node.Remove] does. It
 //     removes such entries of one mapping in one removal. A change of an
-//     entry between them splits that removal. A blank line between two
-//     removed entries that follow each other goes with them. A comment
-//     line between them that belongs to neither stays. Update compares the
-//     values of each pair. It creates each entry of v that the mapping
+//     entry between them splits that removal. Update also removes a blank
+//     line between two removed entries that follow each other. It keeps a
+//     comment line between them that belongs to neither. Update compares
+//     the values of each pair. It creates each entry of v that the mapping
 //     lacks after the entry of the key before it in v, or first when no
 //     key comes before it.
 //   - Two sequences pair the items that decode equal, in order, as many of
@@ -67,22 +67,26 @@ import (
 //
 // Each of those changes is an edit at its own place. The edit fails where
 // the same call of Set, Remove, or Insert at that place fails. So Update
-// can fail where a Set of the whole value passes, as with [ErrUnsupported]
-// when it reaches a construct that the engine does not edit. Update also
-// fails with ErrUnsupported, as [ConstructMergeKeys] names it, where v
-// changes an entry that a `<<` merge key brings into its mapping, or
-// leaves one out. A Set of the mapping writes its entries in place of the
-// merge key instead. A new entry of a mapping with a merge key goes after
-// its last entry.
+// can fail where a Set of the whole value passes. For example, it fails
+// with [ErrUnsupported] when it reaches a construct that the engine does
+// not edit.
+//
+// Update also fails with ErrUnsupported where v changes an entry that a
+// `<<` merge key brings into its mapping, or leaves one out.
+// [ConstructMergeKeys] names that construct. A Set of the mapping writes
+// its entries in place of the merge key instead. In a mapping with a merge
+// key, Update writes a new entry after the last entry.
 //
 // An edit inside an anchored value changes each alias that reads it, as
 // for any call. An alias inside the place can read a value that Update
 // changes. Update then replaces the alias with its part of v, as a Set of
 // the alias does, so the place holds v. A merge key inside the place that
-// reads such a value fails the Update with ErrUnsupported. Update makes
-// its edits from the end of the text to its start. An alias follows its
-// anchor in the text. So Update removes or replaces a value that holds an
-// alias or a merge key before it changes the anchor that the alias reads.
+// reads such a value fails the Update with ErrUnsupported.
+//
+// Update makes its edits from the end of the text to its start. An alias
+// follows its anchor in the text. So Update removes or replaces a value
+// that holds an alias or a merge key before it changes the anchor that the
+// alias reads.
 //
 // At the root of the document, a Set replaces the root. So Update fails
 // there when the root holds a value of another kind than v, or a scalar
@@ -93,14 +97,16 @@ import (
 // Update is one call, so the details of its problems name it, as in "the
 // edit updates $.server". Its checks of the model and of the whole text
 // run once for all its edits. Update parses the text once for each run of
-// scalars that it replaces with scalars, and once for each removal of
-// entries or items of one collection. So the time of such changes grows
-// with the size of the text plus their number. Each other edit parses the
-// whole text, such as an insert, a new entry, or a value of another kind.
-// So the time of an Update that adds many entries or items grows with
-// their number times the size of the text. So does the time of an Update
-// that removes entries or items between many values that it changes. The
-// time of the same calls of Remove, Insert, and Set grows that way too.
+// scalars that it replaces with scalars. It also parses the text once for
+// each removal of entries or items of one collection. So the time of such
+// changes grows with the size of the text plus their number.
+//
+// Each other edit parses the whole text, such as an insert, a new entry,
+// or a value of another kind. So the time of an Update that adds many
+// entries or items grows with their number times the size of the text. So
+// does the time of an Update that removes entries or items between many
+// values that it changes. The time of the same calls of Remove, Insert,
+// and Set grows that way too.
 //
 // [Doc.Removals] lists each entry and each item of the user's text that
 // Update removes as [Node.Remove] removes it. Where a value takes its part
@@ -316,8 +322,8 @@ type keptPart struct {
 	path   paths.Path
 }
 
-// mergeRead is a `<<` merge key of a mapping that an Update reads the
-// entries of, at the path of its mapping.
+// mergeRead is a `<<` merge key whose entries an Update reads, with the
+// path of its mapping.
 type mergeRead struct {
 	e    *edge
 	path paths.Path
@@ -392,8 +398,8 @@ func (pl *updatePlan) walk(path paths.Path, te *edge, ov *value, ne *edge, nv *v
 
 // mark records that the plan changes the values that hold the place that
 // the walk compares. It also records the whole of old, a value of the text
-// that an edit replaces or removes, or nil. An alias that reads such a
-// value no longer reads the value that it read.
+// that an edit replaces or removes, or nil. After the edits, an alias that
+// reads such a value reads another value.
 func (pl *updatePlan) mark(old *value) {
 	for _, v := range pl.stack {
 		pl.dirty[v] = true
@@ -442,8 +448,8 @@ func (pl *updatePlan) mapping(path paths.Path, ov, nv *value) error {
 	used := make(map[*edge]bool)
 	prev := ""
 
-	// A new entry writes at the end of the entry of the text that it
-	// follows, or at the start or the end of the mapping.
+	// The edit that creates an entry writes at the end of the entry of the
+	// text before it, or at the start or the end of the mapping.
 	at := pl.bound(ov.node, false)
 	if len(merges) > 0 {
 		at = pl.bound(ov.node, true)
@@ -659,8 +665,9 @@ func (pl *updatePlan) mergeProblem(path paths.Path, merges []*edge, key, what st
 
 // sequence plans the edits of ov, a sequence of the text at path, whose
 // new value is nv, a sequence. The items of the two that decode equal pair
-// in order, as many of them as can. The edits go from the last item to the
-// first, so no edit moves the index of an item that a later edit reaches.
+// in order, as many of them as can. The plan makes the edits from the last
+// item to the first. So no edit moves the index of an item that a later
+// edit reaches.
 func (pl *updatePlan) sequence(path paths.Path, ov, nv *value) error {
 	olds, news := ov.edges, nv.edges
 	matches := pl.align(olds, news)
@@ -702,8 +709,8 @@ func (pl *updatePlan) sequence(path paths.Path, ov, nv *value) error {
 			})
 		}
 
-		// An item that the Update inserts writes before the item of the
-		// text at its index, or at the end of the sequence.
+		// The edit that inserts an item writes before the item of the text
+		// at its index, or at the end of the sequence.
 		at := pl.bound(ov.node, true)
 		if oi+k < len(olds) {
 			at = pl.start(olds[oi+k])
@@ -884,9 +891,10 @@ func (pl *updatePlan) plain(v *value) any {
 
 // check plans an edit for each alias inside a value that the plan keeps
 // whose anchor holds a value that the plan changes. The edit replaces the
-// alias with its part of the new value, before the other edits. Check
-// returns the problem of a `<<` merge key that reads such a value, which
-// no edit of the alias can keep.
+// alias with its part of the new value, before the edits of the anchored
+// value, as [updatePlan.run] orders them. Check returns the problem of a
+// `<<` merge key that reads such a value, which no edit of the alias can
+// keep.
 func (pl *updatePlan) check() error {
 	if len(pl.dirty) == 0 {
 		return nil
@@ -984,8 +992,8 @@ func (pl *updatePlan) scan(path paths.Path, te *edge, ov *value, ne *edge, nv *v
 }
 
 // run makes the edits of the plan, each through a node at its path, as a
-// call of Set, Insert, or Remove there makes it. The edits go from the
-// last offset of the text to the first, and two edits at one offset keep
+// call of Set, Insert, or Remove there makes it. It makes the edits from
+// the last offset of the text to the first. Two edits at one offset keep
 // the order of the plan. So no edit moves the index of an item that a
 // later edit reaches. An alias follows its anchor in the text. So an edit
 // that removes or replaces an alias, or a `<<` merge key, comes before an
@@ -997,9 +1005,9 @@ func (pl *updatePlan) scan(path paths.Path, te *edge, ov *value, ne *edge, nv *v
 // are can lie between their values in the text.
 //
 // Some Sets replace a scalar of the text without an anchor with a scalar.
-// Each such Set writes inside the bytes of its scalar. So the places and
-// the bytes of the text stay where the Sets after it find them. The Sets
-// of such scalars in a row parse the text once, after the last of them.
+// Each such Set writes inside the bytes of its scalar. So it does not move
+// the places or the bytes that the Sets after it read. Consecutive Sets of
+// such scalars parse the text once, after the last of them.
 func (pl *updatePlan) run(ctx context.Context) error {
 	d := pl.d
 

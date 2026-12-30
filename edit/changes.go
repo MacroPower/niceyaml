@@ -28,8 +28,8 @@ type Change struct {
 // the user's text, as the Range of a [Removal] does, and the text that
 // replaces it. The list holds the net result of every Apply that passed,
 // in the order of the user's text, and no two Changes overlap. A program
-// that edits a document for an editor or a review thus hands each Change
-// on as an edit of the user's text:
+// that edits a document for an editor or a review thus sends each Change
+// as an edit of the user's text:
 //
 //	for _, c := range d.Changes() {
 //		edits = append(edits, TextEdit{Range: c.Range, NewText: c.Text})
@@ -166,12 +166,12 @@ func (r replacement) size() int {
 }
 
 // joined returns reps, in which it joins two neighbors when one smaller
-// replacement does the work of both. The joined replacement writes the
-// kept text between the two neighbors back in place, and trimmed cuts the
-// bytes at its ends that match. A join stands only when the kept bytes
-// stay out of the replacement that it makes. A pair that trims to nothing
-// does not leave a replacement. Each join can let the replacement before
-// it join too, so joined runs until no pair joins.
+// replacement gives the same text as both. The joined replacement writes
+// the kept text between the two neighbors back in place, and trimmed cuts
+// the bytes at its ends that match. Joined keeps a join only when that
+// replacement does not hold any of the kept bytes. A pair that trims to
+// nothing does not leave a replacement. Each join can let the replacement
+// before it join too, so joined runs until no pair joins.
 //
 // A deletion before kept text and an insertion after it can write the same
 // bytes back, and the join then drops both.
@@ -470,9 +470,9 @@ func sourcePosition(src *niceyaml.Source, off int) position.Position {
 }
 
 // keptRun is a run of n bytes of the text of a [Doc] that came from the
-// text of the user's Source in order. Each byte holds the byte that it
-// came from. The run starts at new in the text of the Doc and at old in
-// the text of the Source.
+// text of the user's Source in order. Each byte of the run equals the byte
+// that it came from. The run starts at new in the text of the Doc and at
+// old in the text of the Source.
 type keptRun struct {
 	old, new, n int
 }
@@ -572,7 +572,7 @@ func longestKept(runs []keptRun, start, end int) []keptRun {
 // snapped returns r without the bytes at its ends that a position of the
 // lines of src does not point between. The bytes of a byte order mark that
 // the tokenizer dropped are such bytes, and so are the bytes inside a rune
-// or a "\r\n". It reports false when no byte of r stays.
+// or a "\r\n". It reports false when it cuts every byte of r.
 func (r keptRun) snapped(src *niceyaml.Source) (keptRun, bool) {
 	start, end := r.old, r.old+r.n
 

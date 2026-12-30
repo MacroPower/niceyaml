@@ -339,7 +339,7 @@ func TestNode_SetHeadComment(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "# b", "b: 1"),
 		},
 		"after a blank line of a block scalar without text": {
-			// The comment line goes after the blank line.
+			// The call writes the comment line after the blank line.
 			before: stringtest.LinesLF("a: |", "", "b: 1"),
 			path:   paths.MustParse("$.b"),
 			lines:  []string{"b"},
@@ -448,7 +448,8 @@ func TestNode_SetHeadComment(t *testing.T) {
 			want:   stringtest.LinesLF("l:", "  # outer", "  - - name: a"),
 		},
 		"through an alias": {
-			// The lines go above the entry of the anchored value.
+			// The call writes the lines above the entry of the anchored
+			// value.
 			before: stringtest.LinesLF("base: &b", "  x: 1", "m: *b"),
 			path:   paths.MustParse("$.m.x"),
 			lines:  []string{"x"},
@@ -511,8 +512,8 @@ func TestNode_SetHeadComment(t *testing.T) {
 			is:     edit.ErrUnsupported,
 		},
 		"first entry of an item that a merge of an alias brings in": {
-			// The lines go above the "-" of the item of the anchored
-			// value.
+			// The call writes the lines above the "-" of the item of the
+			// anchored value.
 			before: stringtest.LinesLF(
 				"z: 1", "s: &s", "  # old", "  - x: 1", "    w: 3", "# m", "m:", "  <<: *s", "  y: 2",
 			),

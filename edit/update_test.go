@@ -332,8 +332,8 @@ func TestNode_Update(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "b:", "  x: 1"),
 		},
 		"anchor of a value that the update replaces": {
-			// The alias reads the anchor inside the value of a, so it
-			// takes its value before the Set of a takes the anchor away.
+			// The alias reads the anchor inside the value of a, so the
+			// Update sets it before the Set of a removes the anchor.
 			before:   stringtest.LinesLF("a: {k: &x 1}", "b: *x"),
 			path:     paths.Doc(),
 			value:    ms("a", 5, "b", 1),
@@ -417,8 +417,8 @@ func TestNode_Update(t *testing.T) {
 				ms("name", "e", "run", "u"),
 			},
 			// The items b and c lie between the pairs a and d, and the new
-			// value holds one item there. So b takes that item, and c goes
-			// with its comment.
+			// value holds one item there. So b takes that item, and the
+			// Update removes c with its comment.
 			want: stringtest.LinesLF(
 				"jobs:",
 				`  - name: "n"`,
@@ -493,7 +493,8 @@ func TestNode_Update(t *testing.T) {
 			err:    "updates $.a.b, but a holds a scalar",
 		},
 		"entry that it removes between a blank line of a block scalar without text and a comment line": {
-			// The comment line goes right after the blank line.
+			// The removal leaves the comment line directly after the blank
+			// line.
 			before:   stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1"),
 			path:     paths.Doc(),
 			value:    ms("a", "", "b", 1),
@@ -523,7 +524,7 @@ func TestNode_Update(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", "z:", `  k: ""`, "", "# c"),
 		},
 		"block scalar without text from a marshaler as the value of the last key before a blank line and a comment line": {
-			// The value writes as "", as it does in any place.
+			// The Update writes the value as "", as it does at any place.
 			before: stringtest.LinesLF("a: 1", "", "# c"),
 			path:   paths.Doc(),
 			value:  ms("a", 1, "z", yamlMarshaler("|\n")),
@@ -849,8 +850,8 @@ func TestNode_Update(t *testing.T) {
 						})
 					require.Error(t, setErr)
 
-					// The details differ: a Set replaces the value, so its
-					// details name the value that it writes.
+					// The details differ, because a Set replaces the value
+					// and its details name the value that it writes.
 					want, _, _ := strings.Cut(niceyaml.FormatError(setErr), "\n")
 					got, _, _ := strings.Cut(niceyaml.FormatError(err), "\n")
 					assert.Equal(t, strings.ReplaceAll(want, "sets $", "updates $"), got)
@@ -871,7 +872,8 @@ func TestNode_Update(t *testing.T) {
 			require.Equal(t, tc.removals, removed)
 
 			// The document reads as after a Set of the value. A Set fails
-			// at the root, which then reads as the encode of the value.
+			// at the root, so the root must read as the encode of the
+			// value.
 			if tc.path.Len() == 0 {
 				enc, err := encoder.Marshal(t.Context(), tc.value)
 				require.NoError(t, err)
@@ -1061,8 +1063,8 @@ func FuzzNode_Update(f *testing.F) {
 			return n.Update(ctx, v)
 		})
 
-		// An Update with the value that the text holds has nothing to
-		// change, and an Apply that fails drops its edits.
+		// An Update to the value that the text holds does not change the
+		// text, and an Apply that fails drops its edits.
 		require.Equal(t, string(text), got)
 	})
 }
@@ -1121,10 +1123,11 @@ func TestNode_Update_AliasLimit(t *testing.T) {
 	const before = "a: 1\nb: 2\n"
 
 	// Each Update at $.b passes a value whose aliases expand past the
-	// alias limit, in a document whose Source sets the limit with limit.
+	// alias limit, in a document whose Source takes limit in
+	// WithAliasLimit.
 	tcs := map[string]struct {
 		err string
-		// The error that err matches, beside edit.ErrValue or
+		// The error that err matches, in addition to edit.ErrValue or
 		// edit.ErrUnsupported.
 		errIs error
 		limit bool
@@ -1171,7 +1174,7 @@ func TestNode_Update_AliasLimit(t *testing.T) {
 // the square of the number. The test reads the allocations of the whole
 // process, so it does not run in parallel.
 //
-//nolint:paralleltest // See above.
+//nolint:paralleltest // The test reads the allocations of the whole process.
 func TestNode_Update_Scaling(t *testing.T) {
 	// The block mapping at $.m of count entries, each with comments.
 	block := func(count int) string {
@@ -1197,7 +1200,7 @@ func TestNode_Update_Scaling(t *testing.T) {
 	}
 
 	// The entries of the mapping at an even index, so that the Update
-	// removes each other entry.
+	// removes the entries at an odd index.
 	everyOther := func(count int) any {
 		v := make(yaml.MapSlice, 0, count/2)
 		for i := 0; i < count; i += 2 {
@@ -1243,7 +1246,7 @@ func TestNode_Update_Scaling(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // The test reads the allocations of the whole process.
 		t.Run(name, func(t *testing.T) {
 			allocated := func(count int) uint64 {
 				doc := yamltest.FirstDocument(t, tc.text(count), yamltest.NoSizeLimits()...)
@@ -1346,7 +1349,8 @@ func ExampleNode_Update() {
 	}
 
 	// The Func decodes the whole document, changes two fields, and writes
-	// the document back. The comments and the blank line stay.
+	// the document back. The document keeps its comments and its blank
+	// line.
 	err = d.Apply(context.Background(), paths.Doc(), func(ctx context.Context, n *edit.Node) error {
 		cfg, err := n.Decode[updateConfig](ctx)
 		if err != nil {

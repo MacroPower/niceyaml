@@ -32,10 +32,11 @@ func BenchmarkNode_Update(b *testing.B) {
 	// text once. So the time of these cases grows about linearly with the
 	// number of entries, as the time of the Set does. The flow case writes
 	// its mapping on one line, so its time shows the cost of the positions
-	// of the entries of a long line. The time of the leaf calls grows with
-	// the square of the number of entries. Each insert of an Update parses
-	// the text. So the time of the append case grows with the square of
-	// the number of items.
+	// of the entries of a long line.
+	//
+	// The time of the leaf calls grows with the square of the number of
+	// entries. Each insert of an Update parses the text. So the time of
+	// the append case grows with the square of the number of items.
 	comments := func(count int) string {
 		var text strings.Builder
 

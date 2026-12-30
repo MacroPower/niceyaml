@@ -35,10 +35,10 @@
 //
 //	fmt.Print(text)
 //
-// [Node.SetKey] leaves an extra without a cost as it finds it, as
-// [Node.Remove] and [Node.Move] leave a place that does not hold a value.
-// A Func that reads a value first checks [Node.Exists], which tells a
-// place without a value from a node that cannot read its place:
+// [Node.SetKey] does not change an extra without a cost. In the same way,
+// [Node.Remove] and [Node.Move] do not change a place that does not hold a
+// value. A Func that reads a value checks [Node.Exists] first. Exists
+// tells a place without a value from a node that cannot read its place:
 //
 //	ok, err := n.At(paths.Current().Child("cost")).Exists()
 //	if err != nil || !ok {
@@ -66,23 +66,23 @@
 // whose head comment belongs to the document, as [Node.SetHeadComment]
 // describes.
 //
-// A new entry goes after the last entry of its mapping, or where [First],
-// [Before], or [After] places it. The comment lines after an entry or an
-// item that the user indented past its key or its "-" belong to it, so a
-// new entry or item goes after them. Each value that an edit writes takes
-// the indent step of the mapping that holds it. A Set writes a mapping or
-// a sequence on block lines. It writes one in flow style inside a flow
-// collection, over a flow collection that holds an entry or an item, and
-// with [Flow]. Go strings keep the quotes of the scalars that they
-// replace. [Node.Set] gives the rules of the style.
+// An edit writes a new entry after the last entry of its mapping, or where
+// [First], [Before], or [After] places it. Comment lines after an entry or
+// an item belong to it when the user indented them past its key or its
+// "-". An edit thus writes a new entry or item after them. Each value that
+// an edit writes takes the indent step of the mapping that holds it. A Set
+// writes a mapping or a sequence on block lines. It writes one in flow
+// style inside a flow collection, over a flow collection that holds an
+// entry or an item, and with [Flow]. Go strings keep the quotes of the
+// scalars that they replace. [Node.Set] gives the rules of the style.
 //
 // The value of a Set can be a Node. A Node encodes as the value that it
 // decodes to, so a Func copies the value of one place to another:
 //
 //	return root.At(to).Set(ctx, root.At(from))
 //
-// The copy is the decoded value, so it leaves the comments, the quotes,
-// the style, and most tags of the value behind, as [Node.MarshalYAML]
+// The copy is the decoded value, so it does not hold the comments, the
+// quotes, the style, or most tags of the value, as [Node.MarshalYAML]
 // describes. [Node.Set] lists the values that a Set refuses.
 //
 // A Set replaces its value whole, so it drops the comments inside the old
@@ -108,7 +108,7 @@
 // A Set writes a value of a type by the MarshalYAML or MarshalText method
 // of the type, and otherwise field by field. [WithMarshalers] gives the
 // types of the program a function or their MarshalJSON methods instead, so
-// that a value goes back the way the document holds it:
+// that a Set writes a value in the form that the document holds:
 //
 //	d, err := edit.New(doc, edit.WithMarshalers(cidr, encoder.JSONMarshalers(true)))
 //
@@ -123,10 +123,10 @@
 // there changes the alias, not the anchor in the reference document, and
 // [Node.Decode] at the alias reads the anchor. A path does not enter such
 // an alias. A path below the alias fails with an error that matches
-// [go.jacobcolvin.com/niceyaml/paths.ErrReferenceAlias], which binds at
-// the alias. So does a path through a name that a `<<` merge key of such
-// an alias decides. Each edit through such a path fails, and [Node.Decode]
-// and [Node.Exists] there return the error of the path.
+// [go.jacobcolvin.com/niceyaml/paths.ErrReferenceAlias] and binds at the
+// alias. A path through a name that a `<<` merge key of such an alias
+// decides fails in the same way. Each edit through such a path fails, and
+// [Node.Decode] and [Node.Exists] there return the error of the path.
 // [go.jacobcolvin.com/niceyaml.IsInvalid] reports true for it. A Func
 // reads the value through the alias, or through the mapping that holds the
 // merge key, as the References section of the go.jacobcolvin.com/niceyaml
@@ -141,8 +141,8 @@
 // A Doc holds the lines of [go.jacobcolvin.com/niceyaml.Node.Span] of its
 // document. The comment lines above a "---" header thus belong to the
 // document below the header. FileText writes the text of each Doc in place
-// of exactly those lines, and the text of the other documents stays as it
-// is. FileText also keeps each byte order mark in the prefix of a
+// of exactly those lines, and it does not change the text of the other
+// documents. FileText also keeps each byte order mark in the prefix of a
 // document. [Doc.Node] reads the text as a parse of the text of FileText
 // reads the document.
 //
@@ -180,8 +180,8 @@
 //	}
 //
 // An Op holds the index of the place of its call, and [WithoutPlaces]
-// takes that index. So a program that lets its user turn down one place of
-// an edit runs the Apply again without that place.
+// takes that index. So a program that lets its user reject one place of an
+// edit runs the Apply again without that place.
 //
 // # Empty Documents
 //
@@ -198,19 +198,19 @@
 // At the root, [Node.Exists] reports false with a nil error, and
 // [Node.Kind] returns [go.jacobcolvin.com/niceyaml.NodeNone].
 // [Node.Decode] returns the defaults of its type, and [Node.DecodeInto]
-// leaves its value as it is. A Set of `$` writes the root. A Set of a path
+// does not change its value. A Set of `$` writes the root. A Set of a path
 // below it writes the mappings and the sequences that its names and its
 // indexes give, with the value inside them. Each such sequence takes the
 // index 0 alone. Remove, SetKey, and Move at the root fail, as they fail
 // at the root of any document.
 //
-// The first value goes on block lines at the end of the text of the
-// document, after its comment lines and before a "..." marker. They take
-// the line break of the file. A `$` path of [WithProtected] protects the
-// root, so an Apply of `$` then selects nothing, unless the Apply runs
-// with [WithoutProtection]. After the first value, the Doc edits the
-// document as any other, and a Set of `$` fails because it replaces the
-// root.
+// A Set writes the first value on block lines at the end of the text of
+// the document, after its comment lines and before a "..." marker. Those
+// lines take the line break of the file. A `$` path of [WithProtected]
+// protects the root, so an Apply of `$` then selects nothing, unless the
+// Apply runs with [WithoutProtection]. After the first value, the Doc
+// edits the document like any other, and a Set of `$` fails because it
+// replaces the root.
 //
 // # Supported YAML
 //
@@ -261,16 +261,18 @@
 //     from an alias, or a Move after which an alias comes before its
 //     anchor
 //
-// A Move also fails so when it leaves a construct that New refuses in the
-// user's text. A Set fails so when the YAML of its value holds a construct
-// that New refuses. It also fails so for an anchor or an alias in that
-// YAML, as [ConstructValueAlias] names it. So do a merge key, an explicit
-// key, a key that reads as another value than its text, and a construct of
-// [ConstructFlowLayout] there. The problem of such a construct has its
-// InValue field set. A call reaches a construct when it edits inside the
-// construct, changes the keys around it, or steps through it on its path.
-// A Remove or a Set that takes the whole construct does not reach it, but
-// a Move of the construct does, because the Move writes it again.
+// A Move also fails with ErrUnsupported when it leaves a construct that
+// New refuses in the user's text. A Set fails with it when the YAML of its
+// value holds a construct that New refuses, or an anchor or an alias, as
+// [ConstructValueAlias] names it. A Set also fails with it when that YAML
+// holds a merge key, an explicit key, a key that reads as another value
+// than its text, or a construct of [ConstructFlowLayout]. The problem of a
+// construct in that YAML has its InValue field set.
+//
+// A call reaches a construct when it edits inside the construct, changes
+// the keys around it, or steps through it on its path. A Remove or a Set
+// that takes the whole construct does not reach it, but a Move of the
+// construct does, because the Move writes it again.
 //
 // A path selects the entry of a key that reads as another value than its
 // text by the text of the key, as in $.python.'3.10'. The detail of the
@@ -316,10 +318,10 @@
 // [*go.jacobcolvin.com/niceyaml.PanicError], as [Doc.Apply] describes.
 //
 // A Func of the Doc cannot call Apply, so one transaction runs one Apply.
-// To edit the places of several paths at once, apply at `$` and select
-// them with [Node.Nodes], which takes paths with wildcards and recursive
-// descents. [Node.Append] appends an item to a sequence, and creates the
-// sequence where the document lacks it:
+// To edit the places of several paths in one transaction, apply at `$` and
+// select them with [Node.Nodes], which takes paths with wildcards and
+// recursive descents. [Node.Append] appends an item to a sequence, and
+// creates the sequence where the document lacks it:
 //
 //	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 //		legacy, err := root.Nodes(paths.MustParse("$.legacy[*]"))
@@ -376,17 +378,17 @@
 // The message says what go-yaml reads at the value, and it names the call
 // that made the difference.
 //
-// A call that writes a key that its mapping holds already fails before it
-// writes, as a rename of b to "a" beside a does. The problem binds at the
-// key that the call wrote, and it does not match [ErrEngine]. Under
-// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys], such a rename
-// fails with [ConstructRepeatedKey].
+// When a mapping already holds the key that a call writes there, the call
+// fails before it writes, as a rename of b to "a" beside a does. The
+// problem binds at the key that the call wrote, and it does not match
+// [ErrEngine]. Under [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys],
+// such a rename fails with [ConstructRepeatedKey].
 //
 // A block scalar of the user's text keeps its bytes. A call fails with
 // [ErrUnsupported] when it changes the string of such a scalar, as
 // [ConstructBlockScalar] names it. A line that a call adds after a scalar
 // that ends a file without a final newline is such a change. To make such
-// a call, a program sets the scalar to the string that it needs first. A
+// a call, a program first sets the scalar to the string that it needs. A
 // block scalar that a call writes keeps the string of that call through
 // the later calls.
 //
@@ -410,13 +412,14 @@
 // [*go.jacobcolvin.com/niceyaml.LimitError] that names the limit.
 //
 // Apply also decodes the whole document after the last call. A text that
-// the user wrote might not decode, as with a `<<` merge key of a scalar.
-// An Apply whose edits leave such a text that way fails with the error of
-// that decode, which does not match ErrEngine. Apply also parses the
-// edited text with the parser of niceyaml and decodes it with go-yaml's
-// decoder alone, as [yaml.Unmarshal] does. When either refuses the edited
-// text, or go-yaml's decoder reads it otherwise than it read the text that
-// the Apply found, the Apply fails with ErrEngine.
+// the user wrote might not decode, such as one with a `<<` merge key of a
+// scalar. When the edits of an Apply do not repair such a text, the Apply
+// fails with the error of that decode, which does not match ErrEngine.
+// Apply also parses the edited text with the parser of niceyaml and
+// decodes it with go-yaml's decoder alone, as [yaml.Unmarshal] does. When
+// either refuses the edited text, or go-yaml's decoder reads it otherwise
+// than it read the text that the Apply found, the Apply fails with
+// ErrEngine.
 //
 // The edited text must hold only the characters that YAML 1.2 allows in a
 // text. A Set writes a Go string with another character as an escape in
@@ -438,8 +441,8 @@
 // document that Doc.Node returns, such as a schema error. A problem at a
 // token binds at the first byte of the token in the user's text, under the
 // path of the value that holds the token there. A byte order mark or a
-// line break of the user's text is no token, so a problem there binds at
-// the byte.
+// line break of the user's text is not a token, so a problem there binds
+// at the byte.
 //
 // The site of a value is where a problem at the value binds. A collection
 // binds at its key or its "-", and a scalar or an alias binds at its first
@@ -453,13 +456,14 @@
 // text, so a problem there binds where a problem at the user's text binds.
 // A value that a Set writes stands for the value that it replaces, and a
 // renamed key stands for the old key. The key or the "-" that a Move
-// writes stands for the one that held the value. A problem at a place that
-// has no token in the user's text binds at the site of the nearest value
-// above it whose token the user wrote and the edits kept. Such places
-// include a value that an edit created, a field that the text lacks, and a
-// place below a scalar. Its message names the place that the call asked
-// for. So in "o: 0\na: 1", a Set of $.a.b.c fails at the 1 under $.a with
-// "the edit sets $.a.b.c, but a holds a scalar".
+// writes stands for the one that held the value. The user's text does not
+// hold a token for some places. A problem at such a place binds at the
+// site of the nearest value above it whose token the user wrote and the
+// edits kept. Such places include a value that an edit created, a field
+// that the text lacks, and a place below a scalar. Its message names the
+// place that the call asked for. So in "o: 0\na: 1", a Set of $.a.b.c
+// fails at the 1 under $.a with "the edit sets $.a.b.c, but a holds a
+// scalar".
 //
 // A node can lose its place to an earlier call, as a node at $.m.a does
 // when a call removes $.m. A node also loses its place when an earlier
@@ -533,10 +537,10 @@
 // renames, or removes an alias or a merge key that only reads a protected
 // value leaves the value in the text, so it passes.
 //
-// A path that does not hold a value when the Apply starts protects the
-// path as the Apply found it. A call fails when it creates a value there,
-// through any path. No edit reaches a value of a reference document, so
-// WithProtected does not guard one. A path that a reference document
-// decides protects the alias or the mapping whose lookup reads that
-// document instead.
+// When a path of WithProtected does not hold a value at the start of the
+// Apply, the Apply protects the place that the path names then. A call
+// fails when it creates a value there, through any path. No edit reaches a
+// value of a reference document, so WithProtected does not guard one. For
+// a path that a reference document decides, WithProtected instead protects
+// the alias or the mapping whose lookup reads that document.
 package edit

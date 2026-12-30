@@ -36,7 +36,8 @@ const (
 // values.
 //
 // The model starts as the graph of the text that the Apply found, so one
-// type serves both. The fields that only one of the two uses say so.
+// type serves both. The comment of a field that only one of the two uses
+// names that one.
 type value struct {
 	// The scalar of a scalar or a reference, or nil.
 	sc *scalar
@@ -44,7 +45,7 @@ type value struct {
 	// value of the model that the alignment pairs with it.
 	node ast.Node
 	pair *value
-	// In the model, the edge where the text writes the value, rather than
+	// In the model, the edge where the text writes the value and does not
 	// read it through an alias, as the last alignment found it.
 	own *edge
 	// The entries of a mapping in the order of the text, merge keys
@@ -61,8 +62,8 @@ type value struct {
 }
 
 // edge is an entry of a mapping or an item of a sequence in a value graph.
-// As with [value], the fields that only the model or only a text graph
-// uses say so.
+// As with [value], the comment of a field that only the model or only a
+// text graph uses names that one.
 type edge struct {
 	val *value
 	// In a text graph, the entry of the text and the value that holds the
@@ -82,8 +83,8 @@ type edge struct {
 	// key "".
 	key string
 	// The name that a path selects the entry by, as
-	// [paths.Resolver.KeyName] gives it, or "". It names the entry in a
-	// path, and in nothing else.
+	// [paths.Resolver.KeyName] gives it, or "". It names the entry only in
+	// a path.
 	name string
 	// The tag of a collection at the edge, as [graph.placeTag] reads it,
 	// or "".
@@ -103,7 +104,7 @@ type edge struct {
 
 // scalar is the value of a scalar. Two scalars compare by their decodes.
 type scalar struct {
-	// The value that a decode into any reads, once decoded is true.
+	// The value that a decode into any reads, when decoded is true.
 	val any
 	// The node of the text that decodes to the value, or nil. For a
 	// reference, it is the alias under the tags that a decode applies,
@@ -276,8 +277,8 @@ func (g *graph) value(node ast.Node) *value {
 			return v
 		}
 
-		// An alias without an anchor fails the decode, which the check
-		// reports first.
+		// An alias without an anchor fails the decode, and the check
+		// reports that failure first.
 		return nullValue()
 
 	case *ast.TagNode:
@@ -328,10 +329,12 @@ func (g *graph) value(node ast.Node) *value {
 // as [graph.placeTag] reads it. So the value of a collection does not hold
 // it. The tag holds the value of the collection. A tag that converts the
 // collection does not hold a value, and a place below it lies in the value
-// of the collection. A tag before the anchor of a scalar, as in "!t &k x",
-// tags the node of the anchor. So each alias of the anchor shares the
-// value of the tag. Go-yaml's decoder reads some such aliases without the
-// tag, and a decode of the text reads them so.
+// of the collection.
+//
+// A tag before the anchor of a scalar, as in "!t &k x", tags the node of
+// the anchor. So each alias of the anchor shares the value of the tag.
+// Go-yaml's decoder reads some such aliases without the tag, and so does a
+// decode of the text.
 func (g *graph) tagged(x *ast.TagNode) *value {
 	inner := g.value(x.Value)
 	if inner.kind == vMapping || inner.kind == vSequence {

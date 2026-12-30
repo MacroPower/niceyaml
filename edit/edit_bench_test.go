@@ -84,8 +84,8 @@ func BenchmarkDoc_Apply_KeyText(b *testing.B) {
 	name := paths.Doc().Child("name")
 
 	// Each Apply sets a value beside a mapping whose keys each read as
-	// another value than their text, as the key 01 reads as 1. No call
-	// reaches such a key.
+	// another value than their text. For example, the key 01 reads as 1.
+	// No call reaches such a key.
 	for _, entries := range []int{1000, 2000, 4000} {
 		var text strings.Builder
 

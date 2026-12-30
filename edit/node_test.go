@@ -505,9 +505,8 @@ func TestNode_Path(t *testing.T) {
 			want:   stringtest.LinesLF("d: &d", "  l: [2, x]", "svc:", "  <<: *d"),
 		},
 		"entry below a value that a move copies": {
-			// At $.t.w, the alias *x comes before its anchor, so the move
-			// writes a copy, and the held node takes its place in the
-			// copy.
+			// The value of $.t is a flow mapping, so the move of the block
+			// mapping into it fails, and the held node keeps its place.
 			before: stringtest.LinesLF("t: {}", "m: &x 5", "z:", "  k: a", "  b: *x"),
 			held:   "$.z.k",
 			edit: func(_ context.Context, root *edit.Node) error {
@@ -611,16 +610,16 @@ func TestNode_Path(t *testing.T) {
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.al0.k",
 			edit:   setAt("$.al0", map[string]any{"k": 2}),
-			// The path is that of the place of the set (fix19 G2-2), and
-			// the problem binds where a problem at that place binds, at
-			// the alias (fix20 G2-3).
+			// The path is that of the place of the set (fix19 G2-2). The
+			// problem binds where a problem at that place binds, at the
+			// alias (fix20 G2-3).
 			err:  "test.yaml:3:6: $.al0: the edit sets $.al0.k through a node that lost its place to an earlier edit",
 			none: true,
 		},
 		"entry through an alias of a mapping that a set through its anchor replaces": {
 			// The set keeps the anchor, so the alias reads the new
-			// mapping, and the entry that the node reached through the
-			// alias is gone.
+			// mapping, and the node loses the entry that it reached
+			// through the alias.
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.al0.k",
 			edit:   setAt("$.b", map[string]any{"k": 2}),
@@ -630,7 +629,7 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry that a set of the mapping above writes again": {
 			// The text holds the place again, but the node does not take
-			// it back, so the problem says that the node lost its place
+			// it back. So the problem says that the node lost its place
 			// (fix21 B8).
 			before: stringtest.LinesLF("o: 0", "m:", "  b: 1"),
 			held:   "$.m.b",
@@ -656,8 +655,9 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"entry through the anchor that a set replaces, where an alias keeps a copy": {
-			// The copy at al0 keeps the place that a path through al0
-			// reaches. The node reached its place through the anchor.
+			// The set keeps the anchor, so the alias al0 reads the 5 too.
+			// The entry k that the node reached through the anchor is
+			// lost.
 			before: stringtest.LinesLF("b: &x0", "  k: 1", "al0: *x0"),
 			held:   "$.b.k",
 			edit:   setAt("$.b", 5),
@@ -674,8 +674,8 @@ func TestNode_Path(t *testing.T) {
 		},
 		"entry of the root that a removal takes away": {
 			// The root does not hold a key or a "-". So the problem binds
-			// at the value that the removal took away, not at the root,
-			// where a problem at that value binds (fix20 G2-3).
+			// where a problem at the value that the removal took away
+			// binds, not at the root (fix20 G2-3).
 			before: stringtest.LinesLF("a: 1", "b: 2"),
 			held:   "$.a",
 			edit:   removeAt("$.a"),
@@ -738,9 +738,9 @@ func TestNode_Path(t *testing.T) {
 			none: true,
 		},
 		"entry that a rename of a merged entry to its key hides": {
-			// The held node keeps its own entry, though $.m.a reads the
-			// merged entry, so the set acts on it. The rename hides the
-			// entry, which the check of the merges finds.
+			// The held node reads the own entry a. The rename of the
+			// merged entry fails, because the merge key merges a mapping
+			// written in place. So the set does not run.
 			before: stringtest.LinesLF("m:", "  a: 1", "  <<: {b: 2}"),
 			held:   "$.m.a",
 			edit: func(_ context.Context, root *edit.Node) error {
@@ -818,8 +818,8 @@ func TestNode_Path_Renamed(t *testing.T) {
 		err    string
 	}{
 		"rename and removal of an anchored entry that a later merge key reads": {
-			// The removal writes the anchored value at the alias of the
-			// merge key.
+			// The merge key also brings in b, so the rename fails, and the
+			// removal does not run.
 			before: stringtest.LinesLF("r0: a b", "r1: &x0 {c: 2, b: q}", "<<: *x0"),
 			held:   "$.r1",
 			fn: func(_ context.Context, _, held *edit.Node) error {
@@ -846,8 +846,9 @@ func TestNode_Path_Renamed(t *testing.T) {
 			err: `test.yaml:1:1: $.r1: the edit renames $.r1 to "b", but <<: *x0 at 2:1 also brings in b, so $ then hides the b of $.r1`,
 		},
 		"two renames of an entry, the first to a key that a later merge key brings in": {
-			// The second rename reveals the merged entry again, so the
-			// merge check does not find a change.
+			// The first rename changes the keys of a merge of a mapping
+			// written in place, so it fails, and the second rename does
+			// not run.
 			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
 			held:   "$.m.b",
 			fn: func(_ context.Context, _, held *edit.Node) error {
@@ -861,8 +862,8 @@ func TestNode_Path_Renamed(t *testing.T) {
 			err: `test.yaml:3:3: $.m: the edit renames $.m.b to "a", which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge`,
 		},
 		"read of an entry that a rename gives the key of a later merged entry": {
-			// The decode reads the held entry, though $.m.a reads the
-			// merged entry. The check of the merges then finds the rename.
+			// The rename changes the keys of a merge of a mapping written
+			// in place, so it fails, and the decode does not run.
 			before: stringtest.LinesLF("m:", "  b: 2", "  <<: {a: 1}"),
 			held:   "$.m.b",
 			fn: func(ctx context.Context, root, held *edit.Node) error {
@@ -2237,9 +2238,8 @@ func TestNode_Decode(t *testing.T) {
 				err: "test.yaml:1:4: $.a: cafe.jacobcolvin.com/v1 reads $.a through a node that lost its place to an earlier edit",
 			},
 			"node on an entry that a rename hides": {
-				// The held node reads its own entry, though $.m.a reads
-				// the entry that the merge key brings in. The check of the
-				// merges then finds the rename.
+				// The merge key also brings in a, so the rename fails, and
+				// the decode through the held node does not run.
 				before: stringtest.LinesLF("x: &x {a: 1}", "m:", "  b: 2", "  <<: *x"),
 				held:   "$.m.b",
 				edit: func(_ context.Context, root *edit.Node) error {
@@ -2639,7 +2639,7 @@ func TestNode_DecodeInto(t *testing.T) {
 		err := d.Apply(t.Context(), paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 			var err error
 
-			// Decode returns the defaults of the type, where DecodeInto
+			// Decode returns the defaults of the type, but DecodeInto
 			// leaves v as it is.
 			decoded, err = root.Decode[alarm](ctx)
 			if err != nil {
@@ -3067,8 +3067,8 @@ func TestNode_At(t *testing.T) {
 			want:   stringtest.LinesLF("spec:", "  currency: EUR"),
 		},
 		"path that selects more than one value": {
-			// A read returns its answer to the Func and records nothing on
-			// the Apply.
+			// A read returns its answer to the Func and does not record a
+			// problem on the Apply.
 			before: stringtest.LinesLF("spec:", "  tags: [a, b]"),
 			fn: func(_ context.Context, n *edit.Node) error {
 				_, err := n.At(paths.MustParse("$.spec.tags[*]")).Exists()
@@ -3261,7 +3261,8 @@ func TestNode_At(t *testing.T) {
 	t.Run("path through a merge key of a reference document", func(t *testing.T) {
 		t.Parallel()
 
-		// The mapping of the reference document holds new, cost, and z.
+		// The mapping of the reference document holds other, new, cost,
+		// and z.
 		ref := niceyaml.NewSourceFromString("base: &b {other: 4, new: 1, cost: 7, z: 9}\n")
 
 		// Each case sets the value at path to 5, or moves it to move when
@@ -3293,8 +3294,8 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  \"16\": 5", "  cost: 3", "  <<: *b"),
 			},
 			"new key after an entry before the merge key that the reference document writes as another key": {
-				// The new entry goes after cost, so before the merge key,
-				// which brings in 0x10.
+				// The Set writes the new entry after cost and before the
+				// merge key, which brings in 0x10.
 				before: stringtest.LinesLF("spec:", "  cost: 3", "  <<: *b"),
 				ref:    "base: &b {0x10: 9}\n",
 				path:   spec.Child("16"),
@@ -3327,8 +3328,9 @@ func TestNode_At(t *testing.T) {
 				want:   stringtest.LinesLF("spec:", "  cost: 3", "  16: 1", "  <<: *b"),
 			},
 			"reorder of an entry that the reference document holds to before the merge key": {
-				// While the entry is away, the merge key brings in cost.
-				// The entry goes back in and wins over the merge key.
+				// While the text lacks the entry, the merge key brings in
+				// cost. The Move writes the entry back, and the entry wins
+				// over the merge key.
 				before: stringtest.LinesLF("spec:", "  <<: *b", "  cost: 3"),
 				path:   spec.Child("cost"),
 				move:   spec.Child("cost"),
@@ -3848,8 +3850,8 @@ func TestNode_Append(t *testing.T) {
 			want:   "args: [a, b, c]\n",
 		},
 		"empty flow sequence": {
-			// An empty sequence has no style of its own, so the item goes
-			// on a block line.
+			// An empty sequence does not have a style of its own, so the
+			// Append writes the item on a block line.
 			before: "args: []\n",
 			path:   paths.Doc().Child("args"),
 			value:  "a",

@@ -46,9 +46,9 @@ type instance struct {
 	// They also name what the program does not do, such as "edit through
 	// such a merge key".
 	reach, object string
-	// The words of the message of a call after the name of the call, such
-	// as ", but <<: *s at 4:3 also brings in a", for a refusal whose words
-	// take another form, or "".
+	// The words of the message of a call after the name of the call, for a
+	// refusal whose words take another form, or "". An example is ", but
+	// <<: *s at 4:3 also brings in a".
 	but string
 	// The words of the message of a call after the subject, with the name
 	// of the call in place of its %s. They hold "" for a refusal whose
@@ -65,7 +65,7 @@ type instance struct {
 }
 
 // refused is a place of the user's text that [New] refuses, as
-// [Doc.newRefusal] gathers them.
+// [Doc.newRefusal] gathers it.
 type refused struct {
 	// The problem of the place, bound in the user's text.
 	problem func() error
@@ -148,18 +148,20 @@ func (d *Doc) find(edited bool) []instance {
 }
 
 // valueInstances returns each instance of a construct that a Set does not
-// write, as the finder finds it in the current text (C17). That text is
-// the YAML of a Set value as [encodedDoc] reads it. An anchor and an alias
-// give [ConstructValueAlias], a << merge key gives [ConstructMergeForm],
-// and an explicit key gives [ConstructExplicitKey]. The instances of
-// [Doc.find] count too. So does each key that reads as another value than
-// its text, which gives [ConstructKeyText]. The comments and the pairs
-// without braces of the flow collections give [ConstructFlowLayout]. The
-// instances come in the order of the text. At one place an anchor, an
-// alias, or a key comes first, then an instance of find or of a key text,
-// then one of a flow collection. Each instance holds the words of a Set
-// that writes it. Its fix names typ, the type of the marshaler that wrote
-// the YAML, or the value for "", the text of the encode.
+// write, as the finder finds it in the current text. That text is the YAML
+// of a Set value as [encodedDoc] reads it. An anchor and an alias give
+// [ConstructValueAlias], a << merge key gives [ConstructMergeForm], and an
+// explicit key gives [ConstructExplicitKey]. The instances of [Doc.find]
+// count too. Each key that reads as another value than its text gives
+// [ConstructKeyText]. The comments and the pairs without braces of the
+// flow collections give [ConstructFlowLayout].
+//
+// The instances come in the order of the text. At one place, an anchor, an
+// alias, or a key comes first. An instance of find or of a key text comes
+// next, and one of a flow collection comes last. Each instance holds the
+// words of a Set that writes it. Its fix names typ, the type of the
+// marshaler that wrote the YAML. When typ is "", the encoder wrote the
+// YAML, and the fix names the value.
 func (d *Doc) valueInstances(typ string) []instance {
 	type found struct {
 		in   instance
@@ -270,8 +272,8 @@ func (d *Doc) valueInstances(typ string) []instance {
 	return refused
 }
 
-// valueRefusal returns the problem of the Set of h, which named names,
-// whose value holds in, an instance of a construct in its YAML, as
+// valueRefusal returns the problem of the Set of h, which named names. The
+// YAML of the value of that Set holds in, an instance of a construct, as
 // [Doc.valueInstances] finds it. The Set writes the value with origin. The
 // problem binds where every problem of the Set binds before the Set
 // writes, as [Doc.setSite] gives the site. The program wrote the
@@ -605,12 +607,13 @@ func (d *Doc) keyAlias(alias *ast.AliasNode) instance {
 
 // keyInstance returns the instance of key, the key of an entry of the
 // user's text without its "?". It finds one when key has an anchor or a
-// tag. [Doc.keyAlias] gives the instance of an alias in a key. The tag
-// !!merge on a << merge key stays a merge key, which a call checks. A %TAG
-// directive that redefines the "!!" handle makes !!merge a tag of that
-// prefix, so the key keeps that tag as it keeps any other. A directive
-// that maps another handle to the prefix of the YAML core schema makes a
-// tag such as !e!merge the tag !!merge.
+// tag. [Doc.keyAlias] gives the instance of an alias in a key. A << merge
+// key with the tag !!merge does not give an instance, because a call
+// checks the merge keys. A %TAG directive that redefines the "!!" handle
+// makes !!merge a tag of that prefix. A key with that tag then gives an
+// instance, as a key with any other tag does. A directive that maps
+// another handle to the prefix of the YAML core schema makes a tag such as
+// !e!merge the tag !!merge.
 func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 	switch k := key.(type) {
 	case *ast.TagNode:
@@ -631,10 +634,10 @@ func (d *Doc) keyInstance(key ast.Node) (instance, bool) {
 }
 
 // keyProperties returns the instance of [ConstructKeyProperties] of key, a
-// key under a tag or an anchor. The message shows the first of them, and
-// the fix names each of them but the tag !!merge on a << merge key, which
-// the key keeps. After a %TAG directive that redefines the "!!" handle,
-// the fix names !!merge too.
+// key under a tag or an anchor. The message shows the first of them. The
+// fix names each of them but the tag !!merge on a << merge key, which the
+// key keeps. After a %TAG directive that redefines the "!!" handle, the
+// fix names !!merge too.
 func (d *Doc) keyProperties(key ast.Node) instance {
 	var held []string
 
@@ -667,8 +670,8 @@ func coreTag(tag *ast.TagNode) bool {
 	return tag.Directive == nil || yamlscan.CoreDirective(tag)
 }
 
-// keyFix returns the fix of a key under the properties in held, which asks
-// for the key in place of each alias of an anchor among them.
+// keyFix returns the fix of a key under the properties in held. The fix
+// also asks for the key in place of each alias of an anchor among them.
 func (d *Doc) keyFix(held []string) string {
 	fix := fmt.Sprintf("remove %s from the key", strings.Join(held, " and "))
 
@@ -780,15 +783,15 @@ func (k oddKey) fix() string {
 // go-yaml's decoder reads it as a value that does not print as the text of
 // the key. The decoder reads a mapping of the key alone into a
 // map[any]any, as a decode into any reads each key of a mapping. A key
-// that the decoder does not read passes. The null value is no string. So
-// the edits do not take a key that reads as it, though a decode into a map
-// names the key null by its text.
+// that the decoder does not read passes. A decode into a map names the key
+// null by its text, but the null value is not a string. So the edits do
+// not take a key that reads as that value.
 func (d *Doc) oddKey(key ast.Node) (oddKey, bool) {
 	if key == nil {
 		return oddKey{}, false
 	}
 
-	// An empty key has no text, and a decode reads it as null.
+	// An empty key does not have text, and a decode reads it as null.
 	text, _ := astnode.ScalarText(key)
 
 	r := d.readKey(key, text)
@@ -918,7 +921,7 @@ func (d *Doc) anchoredEmpty(anchor *ast.AnchorNode) instance {
 
 // anchorInstances returns the instances of the anchors of the user's text
 // that [New] refuses. Those are each name that the text defines twice, and
-// each name that it defines and aliases while a reference document defines
+// each name that it defines and aliases when a reference document defines
 // it too. They are also each alias inside the value of the anchor that it
 // reads.
 func (d *Doc) anchorInstances() []instance {
@@ -961,7 +964,7 @@ func (d *Doc) anchorInstances() []instance {
 
 	for _, a := range facts.Aliases {
 		// An alias after the second anchor of its name reads one of the
-		// two in YAML, which go-yaml can read otherwise. The name is an
+		// two in YAML, but go-yaml can read the other. The name is an
 		// instance of its own, whose site at the second anchor comes
 		// before the site of any anchor after it.
 		if anchors := defined[a.Name]; len(anchors) > 1 && d.offsetOf(a.Node) > d.offsetOf(anchors[1]) {
@@ -1059,15 +1062,18 @@ func (d *Doc) nodeSite(node ast.Node, key bool) site {
 // site returns the site of the token whose bytes are s in the current
 // text, where every problem at the token binds. A token that the user
 // wrote binds at its bytes in the user's text. A token that an edit wrote
-// for a token of the user binds where the user wrote that token, as the
-// key that a rename writes binds at the old key. Either binds under the
-// path of the value that holds that token in the user's text, as the
-// SitePath hook spells it with key. The path climbs entries and items
-// alike, and with key it is the path of the collection that holds the
-// entry or the item. No path names a << merge entry, so inside one the
-// path is that of the mapping that holds the outermost such entry. A token
-// that an edit created binds as [Doc.writtenSite] binds it. A detail names
-// the call that wrote it, as [Doc.callDetails] gives it.
+// for a token of the user binds where the user wrote that token. For
+// example, the key that a rename writes binds at the old key.
+//
+// A token of either kind binds under the path of the value that holds that
+// token in the user's text, as the SitePath hook spells it with key. The
+// path climbs entries and items alike, and with key it is the path of the
+// collection that holds the entry or the item. No path names a << merge
+// entry, so inside one the path is that of the mapping that holds the
+// outermost such entry.
+//
+// A token that an edit created binds as [Doc.writtenSite] binds it. A
+// detail names the call that wrote it, as [Doc.callDetails] gives it.
 func (d *Doc) site(s span, key bool) site {
 	o := d.originAt(s.start)
 
@@ -1163,12 +1169,12 @@ func (d *Doc) noteSite(n note, o int, key bool) site {
 	return site{path: path, at: n.at, origin: o, inKey: inKey}
 }
 
-// notePath returns the path where a problem at a value that an edit wrote
-// with n binds, a note with a detail and a path. That path names the value
-// of the user's text that the edit replaced, as n holds it. No path names
-// a << merge entry. So for a value inside one, it is the path of the
-// mapping that holds the outermost such entry, as the SitePath hook gives
-// it at the value.
+// notePath returns the path where a problem at a value binds, when an edit
+// wrote the value with n, a note with a detail and a path. That path names
+// the value of the user's text that the edit replaced, as n holds it. No
+// path names a << merge entry. So for a value inside one, it is the path
+// of the mapping that holds the outermost such entry, as the SitePath hook
+// gives it at the value.
 func (d *Doc) notePath(n note) paths.Path {
 	path, _, ok := hook.SitePath(d.user, n.at.Start, false)
 	if _, inside := n.path.CutPrefix(path.Child("<<")); ok && inside {
@@ -1221,6 +1227,7 @@ func (d *Doc) originAt(off int) int {
 // that it brings in. The zone of a key that reads as another value than
 // its text holds its entry, as [Doc.keyTextZone] gives it. A read never
 // reaches a zone, so a read of a construct that a call refuses passes.
+//
 // [Doc.beginZones] finds the zones of an Apply in the text that the Apply
 // finds. Each call finds the parts of a zone again by the origins of their
 // bytes, as [Doc.liveZone] tells.
@@ -1251,13 +1258,15 @@ type zonePart struct {
 // every key of the mapping when keys is nil. The mapping is the origin of
 // its first byte. A Set writes every byte of its value with one origin, so
 // the origin does not name any mapping inside such a value. A call can
-// also take away the first entry of a mapping, and the origin then names
-// the mapping no more. [Doc.liveZone] finds the zone of a << merge key
-// again in each parse. It also finds the mapping of a key that reads as
-// another value than its text. Such a zone names each mapping by the
-// offset of its first byte in the parse instead, as live tells. It keeps
-// the mapping of that parse in node, so [Doc.mappingSpan] reads the bytes
-// of the mapping without a walk of the tree.
+// also take the first entry of a mapping, and the origin then does not
+// name the mapping.
+//
+// [Doc.liveZone] finds the zone of a << merge key again in each parse. It
+// also finds the mapping of a key that reads as another value than its
+// text. Such a zone names each mapping by the offset of its first byte in
+// the parse instead, as live tells. It keeps the mapping of that parse in
+// node, so [Doc.mappingSpan] reads the bytes of the mapping without a walk
+// of the tree.
 type zoneKeys struct {
 	node    ast.Node
 	keys    []string
@@ -1345,7 +1354,7 @@ func (d *Doc) firstOrigin(node ast.Node) int {
 
 // partSpan returns the bytes of the current text that hold p, a part of a
 // zone, as the Apply found it, with the same origins. It reports false
-// when the text does not hold the part so.
+// when the text does not hold such bytes.
 func (d *Doc) partSpan(p zonePart) (span, bool) {
 	holds := func(at int) bool {
 		end := at + len(p.text)
@@ -1473,26 +1482,27 @@ type reachCall struct {
 	// The path of the call, and the target of a Move.
 	path, target paths.Path
 	kind         callKind
-	// Whether a SetKey writes a key that its mapping already writes, which
-	// refuses the call before the rule of reference documents.
+	// Whether a SetKey writes a key that its mapping already writes. The
+	// repeat refuses the call before the rule of reference documents does.
 	repeats bool
 }
 
 // callWalk is the walk of the path of a call through the current text, as
 // the Reaches rules read it.
 type callWalk struct {
-	// The content of the value of the last step, which the next step of
-	// the path reads, or nil when the walk did not read it.
+	// The content of the value of the last step, or nil when the walk did
+	// not read it. The next step of the path reads that content.
 	lookup ast.Node
 	// The place of the call.
 	p *place
-	// The nodes that the walk visits: the root, the key and the value of
-	// each entry on the way, and the anchored value of each alias that the
-	// walk reads through. A walk through a << merge key visits the key,
-	// its value, and the mapping that it brings in.
+	// The nodes that the walk visits. They are the root, the key and the
+	// value of each entry on the way, and the anchored value of each alias
+	// that the walk reads through. A walk through a << merge key visits
+	// the key, its value, and the mapping that it brings in.
 	steps []ast.Node
-	// The step of the path at which the walk visits each node of steps:
-	// the number of the selectors of the path that it found then.
+	// The step of the path at which the walk visits each node of steps.
+	// The step is the number of the selectors of the path that the walk
+	// found up to that node.
 	found []int
 	// The << merge keys that the walk looks through.
 	merges []mergeStep
@@ -1500,9 +1510,9 @@ type callWalk struct {
 
 // stepOf returns the step of the path at which w visits its node at the
 // index i of its steps, or the step after the last for an index past them.
-// A step visits the key and the value of its entry, the anchored value of
-// each alias of the value, and the nodes of each << merge key that its
-// lookup goes through.
+// A step visits the key and the value of its entry, and the anchored value
+// of each alias of the value. It also visits the nodes of each << merge
+// key that its lookup reads through.
 func (w *callWalk) stepOf(i int) int {
 	if i < len(w.found) {
 		return w.found[i]
@@ -1525,11 +1535,11 @@ type mergeStep struct {
 	at    int
 }
 
-// walkCall returns the walk of path through the current text, where hidden
-// names the entries that a later entry of their key hides, as [Doc.walk]
-// reads them. It returns the problem of a path that the text does not
-// take, with the walk of the steps before the step that fails, whose place
-// is nil.
+// walkCall returns the walk of path through the current text. Hidden names
+// the entries that a later entry of their key hides, as [Doc.walk] reads
+// them. For a path that the text does not take, walkCall returns the
+// problem of the path, with the walk of the steps before the step that
+// fails. The place of that walk is nil.
 func (d *Doc) walkCall(path paths.Path, hidden []hiddenEntry) (*callWalk, error) {
 	var (
 		w    callWalk
@@ -1598,8 +1608,8 @@ func (w *callWalk) addMerges(ms []mergeStep) {
 // zoneStep returns the index of the first step of w that reaches z. That
 // step is the first node on its way that lies inside the zone, or the
 // first lookup of a key of the zone through a << merge key. A zone that no
-// step of w reaches comes after every step, as one that a call reaches at
-// its place or by the change of a key.
+// step of w reaches comes after every step. For example, a call can reach
+// such a zone at its place or by the change of a key.
 func (d *Doc) zoneStep(z *zone, w *callWalk) int {
 	spans := d.zoneSpans(z)
 	at := len(w.steps)
@@ -1623,8 +1633,8 @@ func (d *Doc) zoneStep(z *zone, w *callWalk) int {
 
 // mergeChain returns the << merge keys through which a lookup of name in
 // m, a mapping, reaches entry, an entry that m brings in. Each merge key
-// of m brings in the mappings that its value reads, and a mapping that
-// holds a merge key brings in the entries of its own sources.
+// of m brings in the mappings that its value reads. A mapping that holds a
+// merge key brings in the entries of its own sources too.
 func (d *Doc) mergeChain(m ast.Node, entry *ast.MappingValueNode, name string, seen map[ast.Node]bool) []mergeStep {
 	if seen == nil {
 		seen = make(map[ast.Node]bool)
@@ -1888,15 +1898,17 @@ func (d *Doc) keyChanges(c reachCall, w, tw *callWalk, skipMerge bool) []keyChan
 // and so do [Node.SetHeadComment] and [Node.SetLineComment]. A Move of a
 // value that holds a zone reaches it, and so does a Move whose target
 // reaches it. A call that takes the whole zone of a construct does not
-// reach it. A call reaches the key sets of a zone when it creates,
-// removes, renames, or moves an entry of the mapping with such a key. It
-// reaches them too when its walk looks such a key up through a << merge
-// key of the mapping. The key set of a key that reads as another value
-// than its text holds in each mapping that brings its mapping in through
-// << merge keys too. A Remove that takes the zone of such a key whole does
-// not reach its key set, unless a merge key of the mapping brings in an
-// entry of such a key. Reaches tells how in a [reach], and it reports
-// false for a call that does not reach z.
+// reach it.
+//
+// A call reaches the key sets of a zone when it creates, removes, renames,
+// or moves an entry of the mapping with such a key. It reaches them too
+// when its walk looks such a key up through a << merge key of the mapping.
+// The key set of a key that reads as another value than its text holds in
+// each mapping that brings its mapping in through << merge keys too. A
+// Remove that takes the whole zone of such a key reaches its key set only
+// when a merge key of the mapping brings in an entry of such a key.
+// Reaches tells how in a [reach], and it reports false for a call that
+// does not reach z.
 func (d *Doc) reaches(z *zone, c reachCall, w, tw *callWalk) (reach, bool) {
 	spans := d.zoneSpans(z)
 	taken, takes := d.takenSpan(w, c.kind)
@@ -1905,7 +1917,7 @@ func (d *Doc) reaches(z *zone, c reachCall, w, tw *callWalk) (reach, bool) {
 
 	// The zone of a merge key in a refused form holds the merge entries of
 	// its sources, which can lie outside its mapping. A call that takes
-	// the mapping takes the merge entry, and so the zone whole.
+	// the mapping takes the merge entry, so it takes the whole zone.
 	switch z.in.construct {
 	case ConstructMergeForm:
 		first, ok := d.partSpan(z.parts[0])
@@ -1973,8 +1985,8 @@ func (d *Doc) reaches(z *zone, c reachCall, w, tw *callWalk) (reach, bool) {
 
 			own := k.names(ch.mapping, ch.start)
 
-			// A Remove that takes the zone of a key that reads as another
-			// value than its text whole takes its one entry. A merge key
+			// A Remove that takes the whole zone of a key that reads as
+			// another value than its text takes its one entry. A merge key
 			// of the mapping can bring in an entry that a decode reads
 			// under the name of that entry, which the Remove then reveals.
 			if own && odd && whole && c.kind == callRemove && !d.mergesKey(ch.node, k.keys) {
@@ -2120,10 +2132,11 @@ func (d *Doc) keysMapping(k zoneKeys) ast.Node {
 
 // reachProblem returns the problem of c when it reaches a zone of the
 // Apply, as [Doc.reaches] tells, or nil. It checks the path of the call
-// step by step from the root. So the zone that the first step reaches
-// decides the problem, as [Doc.reaches] tells, and then the order of the
-// sites. It checks the target of a Move after the path. A call whose path
-// the text does not take reports that problem itself.
+// step by step from the root. So the zone that the first step reaches, as
+// [Doc.reaches] tells, decides the problem. Of the zones that one step
+// reaches, the first in the order of the sites decides. It checks the
+// target of a Move after the path. A call whose path the text does not
+// take reports that problem itself.
 func (d *Doc) reachProblem(c reachCall) error {
 	w, err := d.walkCall(c.path, c.hidden)
 	if err != nil {
@@ -2196,25 +2209,28 @@ func (d *Doc) reachProblem(c reachCall) error {
 	return d.zoneProblem(first, c.named)
 }
 
-// stepProblem returns the problem of c, a call whose path meets a problem
-// of the path or selects a place that the text lacks. A scalar where the
-// path selects a key is such a problem. The problem of the call comes back
-// when a step of the path reaches a zone of the Apply, or nil. It checks
-// the path of a call step by step from the root. The first step that meets
-// a refusal, a problem of the path, or an alias of a reference document
-// decides the problem of the call. A step reaches a zone when a node that
-// it visits lies inside the zone. It also reaches the zone when it looks a
-// key of the zone up through a << merge key, as [Doc.reaches] tells for a
-// call. A step can look up a key that the text lacks, or fail. It then
-// looks the key up through each merge key of its mapping, so it reaches
-// the zone of such a merge key. A step that meets an alias of a reference
-// document stops at the alias, also at an item of a merge key. It stops
-// there before it looks the key up through the merge keys of its mapping.
-// A merge key in a refused form then refuses the call only when its zone
-// holds a node of the walk or the mapping that the step looks the key up
-// in. Two zones that one step reaches come in the order of their sites.
+// stepProblem returns the problem of c when a step of its path reaches a
+// zone of the Apply, or nil. The path of c meets a problem of the path, or
+// it selects a place that the text lacks. A scalar where the path selects
+// a key is such a problem. StepProblem checks the path of a call step by
+// step from the root. The first step that meets a refusal, a problem of
+// the path, or an alias of a reference document decides the problem of the
+// call. Two zones that one step reaches come in the order of their sites.
+//
+// A step reaches a zone when a node that it visits lies inside the zone.
+// It also reaches the zone when it looks a key of the zone up through a <<
+// merge key, as [Doc.reaches] tells for a call. A step can look up a key
+// that the text lacks, or fail. It then looks the key up through each
+// merge key of its mapping, so it reaches the zone of such a merge key.
+//
+// A step that meets an alias of a reference document stops at the alias,
+// also at an item of a merge key. It stops there before it looks the key
+// up through the merge keys of its mapping. A merge key in a refused form
+// then refuses the call only when its zone holds a node of the walk or the
+// mapping that the step looks the key up in.
 func (d *Doc) stepProblem(c reachCall) error {
-	// A path of another selector fails as a call, before its steps.
+	// A path that holds a selector other than a name or an index fails
+	// before its steps.
 	if !plain(c.path) {
 		return nil
 	}
@@ -2259,8 +2275,8 @@ func (d *Doc) stepProblem(c reachCall) error {
 
 		// The lookup in the last mapping, and through its merge keys,
 		// comes after every step. The mapping holds the place of the call,
-		// also under an anchor or a tag of its value, which lie outside
-		// the zone as any anchor or tag of a step does.
+		// also under an anchor or a tag of its value. Such an anchor or
+		// tag lies outside the zone, as any anchor or tag of a step does.
 		spans := d.zoneSpans(live)
 		at := d.zoneStep(live, w)
 		holds := w.lookup != nil && d.inZone(live, w.lookup, spans)
@@ -2283,14 +2299,20 @@ func (d *Doc) stepProblem(c reachCall) error {
 }
 
 // liveZone returns z as the current text holds it, and reports false when
-// the text no longer holds its construct. The zone of a << merge key in a
-// refused form holds the keys of the mappings that the merge key reads. A
-// call can write another mapping in place of a source, as a Set at the
-// anchor of the source does. The merge key then reads that mapping. A call
-// can also take the merge key away, or leave it in the form that the
-// engine edits, as a Set of a source that drops its own merge key does. So
-// liveZone finds the zone of a merge key again at its entry, which the
-// zone holds whole, in the text that the call finds, once for each parse.
+// the text no longer holds its construct.
+//
+// The zone of a << merge key in a refused form holds the keys of the
+// mappings that the merge key reads. A call can write another mapping in
+// place of a source, and the merge key then reads that mapping. For
+// example, a Set at the anchor of the source writes one. A call can also
+// take the merge key, or leave it in the form that the engine edits. For
+// example, a Set of a source that drops its own merge key leaves it in
+// that form.
+//
+// So liveZone finds the zone of a merge key again in the text that the
+// call finds, once for each parse. It finds the zone at the entry of the
+// merge key, which the zone holds whole.
+//
 // The zone of a key that reads as another value than its text comes as
 // [Doc.liveKeyText] finds it. The zones of the other constructs keep their
 // parts.
@@ -2356,13 +2378,15 @@ func (d *Doc) findZone(z *zone) *zone {
 // key that reads as another value than its text. The keys of z hold only
 // as long as the text holds an entry of z, so liveKeyText reports false
 // for a text without one. An earlier call of the Apply can take the
-// entries away, as a Remove of the one entry does. The zone that
-// liveKeyText returns names its mapping by the offset of the mapping in
-// the current text. That mapping holds the first entry of z that the text
-// still holds. The origin of the first byte of the mapping names it only
-// in the text that the Apply found. An earlier call can remove, move, or
-// rename the first entry of the mapping, and another origin then starts
-// it.
+// entries. For example, a Remove takes the entry of a zone that holds only
+// one.
+//
+// The zone that liveKeyText returns names its mapping by the offset of the
+// mapping in the current text. That mapping holds the first entry of z
+// that the text still holds. The origin of the first byte of the mapping
+// names it only in the text that the Apply found. An earlier call can
+// remove, move, or rename the first entry of the mapping, and another
+// origin then starts it.
 func (d *Doc) liveKeyText(z *zone) (*zone, bool) {
 	spans := d.zoneSpans(z)
 	if len(spans) == 0 {
@@ -2467,8 +2491,8 @@ func (d *Doc) zoneProblem(z *zone, named string) error {
 
 // offsetPath returns the path of the innermost value of the current text
 // whose bytes hold the byte at off, or that lies at off without bytes.
-// [Doc.valueSpan] places such a value, as the null of "b:" lies after its
-// colon.
+// [Doc.valueSpan] places such a value. For example, the null of "b:" lies
+// after its colon.
 func (d *Doc) offsetPath(off int) paths.Path {
 	var (
 		at   ast.Node
@@ -2497,19 +2521,19 @@ func (d *Doc) offsetPath(off int) paths.Path {
 
 // offsetSite returns the site of the size bytes at off of the current
 // text, in the user's text, under the path of the innermost value that
-// holds them. Such bytes, a byte order mark or a line break, are not a
-// token, so they bind at their place and not as [Doc.site] binds a token.
+// holds them. Such bytes are a byte order mark or a line break, not a
+// token. So they bind at their place and not as [Doc.site] binds a token.
 func (d *Doc) offsetSite(off, size int) site {
 	return site{path: d.offsetPath(off), at: d.userRange(off, off+size), origin: d.originAt(off)}
 }
 
 // insideMarks returns the offsets in orig of the byte order marks of the
 // user's text that the tokenizer dropped inside the document, as
-// [bom.Drop] finds them. A mark before the first token of the document and
-// its "---", after comment lines, directives and empty lines alone, stands
-// in the prefix of the document. A mark after a "..." line that ends the
-// document stands in the prefix of the next document. Each other mark
-// stands inside the document, as after its "---".
+// [bom.Drop] finds them. A mark stands in the prefix of the document when
+// it comes before the first token of the document and its "---", after
+// only comment lines, directives, and empty lines. A mark after a "..."
+// line that ends the document stands in the prefix of the next document.
+// Each other mark stands inside the document, such as one after its "---".
 func (d *Doc) insideMarks() []int {
 	const (
 		inPrefix = iota
@@ -2522,8 +2546,8 @@ func (d *Doc) insideMarks() []int {
 	state, i := inPrefix, 0
 	starts := lineStarts(d.orig)
 
-	// Take keeps the marks before the offset end that the lines before
-	// them put inside the document.
+	// Take keeps the marks at the offset end or before it that the lines
+	// before them put inside the document.
 	take := func(end int) {
 		for ; i < len(d.marks) && d.marks[i] <= end; i++ {
 			if state == inDocument {
@@ -2562,8 +2586,8 @@ func (d *Doc) insideMarks() []int {
 // dropped, and true. The tokenizer drops one mark at the start of a line
 // and reads the next one as text. [bom.Drop] of the text of the document
 // drops that next one too. On the first line of the document, readDoc
-// starts the text past the dropped mark, and its drop takes the next one.
-// On a later line, orig still holds the next mark at a place where
+// starts the text past the dropped mark, and its drop removes the next
+// one. On a later line, orig still holds the next mark at a place where
 // bom.Drop drops it.
 func (d *Doc) secondMark() (int, bool) {
 	if strings.HasPrefix(d.user.Source().Text()[d.start:], bom.Mark) {
@@ -2582,12 +2606,15 @@ func (d *Doc) secondMark() (int, bool) {
 // allows a mark only in the prefix of a document. The tokenizer of the
 // Source drops a mark at the start of a line after the "---" of a
 // document, as [Doc.insideMarks] finds it. Go-yaml reads such a mark as
-// text. YAML allows a mark right after another one in the prefix. The
-// tokenizer drops only the first and reads the second as text, as
-// [Doc.secondMark] finds it. The engine drops that second mark. A mark
-// inside the document with a second mark right after it gives one place,
-// of the mark inside the document. The problem of a mark binds at the
-// mark, and [niceyaml.IsInvalid] reports it.
+// text.
+//
+// YAML allows a mark right after another one in the prefix. The tokenizer
+// drops only the first and reads the second as text, as [Doc.secondMark]
+// finds it. The engine drops that second mark.
+//
+// A mark inside the document with a second mark right after it gives one
+// place, that of the mark inside the document. The problem of a mark binds
+// at the mark, and [niceyaml.IsInvalid] reports it.
 func (d *Doc) markRefusals() []refused {
 	inside := d.insideMarks()
 	found := make([]refused, 0, len(inside)+1)
@@ -2634,7 +2661,7 @@ func (d *Doc) constructZones(heads bool) []*zone {
 
 	w := d.walked()
 
-	// The groups keep their storage for the parses of the calls after.
+	// The groups keep their storage for the parses of later calls.
 	if d.groups == nil {
 		d.groups = &keyGroups{first: make(map[string]keyFirst)}
 	}
@@ -2675,12 +2702,14 @@ func (d *Doc) constructZones(heads bool) []*zone {
 // entries. Those are the zones of its merge keys, its repeated keys, its
 // explicit keys, and its keys that read as another value than their text.
 // The walk w of the parse holds m at idx, and groups finds the repeated
-// keys. A mapping with more than one << merge key holds merge keys of a
-// refused form, whose zones hold the whole mapping, so its merge keys
-// count as no repeated key. A merge key of one alias of a reference
-// document has no zone, so where no merge key of m has one, m repeats the
-// key << instead. Heads tells what the zone of a merge key holds, as
-// [Doc.mergeZone] reads it.
+// keys. Heads tells what the zone of a merge key holds, as [Doc.mergeZone]
+// reads it.
+//
+// A mapping with more than one << merge key holds merge keys of a refused
+// form, whose zones hold every key of the mapping. So its merge keys do
+// not count as a repeated key. A merge key of one alias of a reference
+// document does not have a zone. When m holds more than one merge key and
+// none of them has a zone, m repeats the key << instead.
 func (d *Doc) mappingZones(
 	w *nodeWalk, idx int, entries []*ast.MappingValueNode, groups *keyGroups, heads bool,
 ) []*zone {
@@ -2778,9 +2807,9 @@ func (g *keyGroups) add(e *ast.MappingValueNode, name string) {
 	g.named = append(g.named, namedEntry{e: e, name: j})
 }
 
-// repeated calls f with each key that the mapping of g repeats, in the
-// order of the first entry of each, and with the entries of the key in
-// their order. It then empties g for the next mapping.
+// repeated calls f with each key that the mapping of g repeats, and with
+// the entries of the key in their order. The keys come in the order of the
+// first entry of each. Repeated then empties g for the next mapping.
 func (g *keyGroups) repeated(f func(name string, entries []*ast.MappingValueNode)) {
 	for j, name := range g.names {
 		if g.count[j] < 2 {
@@ -2862,11 +2891,12 @@ func (d *Doc) repeatZone(m ast.Node, name string, entries []*ast.MappingValueNod
 	return z
 }
 
-// keyTextZones returns the zone of each key of entries, the entries of m,
-// a mapping of the current text, that reads as another value than its
-// text, as [Doc.oddKey] reads it. The entries of m that a decode into a
-// map reads under one name share one zone, as [Doc.keyTextZone] holds
-// them. The zones come in the order of the first such key of each.
+// keyTextZones returns the zone of each key of entries that reads as
+// another value than its text, as [Doc.oddKey] reads it. Entries holds the
+// entries of m, a mapping of the current text. The entries of m that a
+// decode into a map reads under one name share one zone, as
+// [Doc.keyTextZone] holds them. The zones come in the order of the first
+// such key of each.
 func (d *Doc) keyTextZones(m ast.Node, entries []*ast.MappingValueNode) []*zone {
 	var odd map[*ast.MappingValueNode]oddKey
 
@@ -2948,10 +2978,12 @@ type keyTextGroup struct {
 // key that reads as another value than its text. The zone holds each entry
 // of g whole, because a decode into a map reads them under one name. The
 // decode refuses them, or keeps one of them under
-// [niceyaml.WithAllowDuplicateKeys]. The zone holds that name and the text
-// of the key of each of its entries in the keys of m. A call that writes a
-// key of such a name in m thus reaches it. The zone binds at the key of
-// the first entry of g with such a key, and each other entry is a related
+// [niceyaml.WithAllowDuplicateKeys].
+//
+// The zone also holds the name of g and the text of the key of each of its
+// entries in the keys of m. A call that writes a key of such a name in m
+// thus reaches it. The zone binds at the key of the first entry of g whose
+// key reads as another value than its text. Each other entry is a related
 // site.
 func (d *Doc) keyTextZone(m ast.Node, g *keyTextGroup) *zone {
 	odd := g.odd
@@ -3006,7 +3038,7 @@ func (d *Doc) keyTextZone(m ast.Node, g *keyTextGroup) *zone {
 	}
 
 	// A call that changes a key of the zone without a step into an entry
-	// of the zone writes or takes away a key beside the keys of g.
+	// of the zone writes or removes a key beside the keys of g.
 	keyed := z.in
 	keyed.reach = fmt.Sprintf("changes the keys that read as %s does, %s", shown, reading)
 	keyed.object = "change the keys that read as such a key"
@@ -3017,7 +3049,7 @@ func (d *Doc) keyTextZone(m ast.Node, g *keyTextGroup) *zone {
 
 // mergedMappings returns each mapping that m, a mapping of the current
 // text, brings in through its << merge keys, and through the merge keys of
-// those mappings, each once.
+// those mappings. It returns each mapping once.
 func (d *Doc) mergedMappings(m ast.Node) []ast.Node {
 	var out []ast.Node
 
@@ -3086,7 +3118,7 @@ func (d *Doc) mergesKey(m ast.Node, names []string) bool {
 }
 
 // commentZone returns the zone of flow, a flow collection of the current
-// text, when a comment lies inside it and inside no flow collection around
+// text, when a comment lies inside it and no other flow collection holds
 // it. The walk w of the parse holds flow at idx. The zone runs from the
 // "[" or "{" of the collection to its end.
 func (d *Doc) commentZone(w *nodeWalk, idx int) (*zone, bool) {
@@ -3182,8 +3214,8 @@ type mergeForm struct {
 	// Whether the merge key reads one alias of an anchored mapping of the
 	// document.
 	plain bool
-	// Whether a call that goes through the merge key can set the key in a
-	// source of the document instead.
+	// Whether a call whose path reads through the merge key can set the
+	// key in a source of the document instead.
 	inSource bool
 }
 
@@ -3221,10 +3253,10 @@ func (d *Doc) mergeValueForm(value ast.Node) mergeForm {
 
 	// The mapping that alias brings in, and the form of a merge key whose
 	// alias brings in none. The form of an alias of a reference document
-	// tells that the merge key reads one, and the engine does not read
-	// what it brings in. The mappings of a sequence that the alias reads
-	// come in the form, and an alias of an item reads a mapping alone, as
-	// item tells.
+	// tells that the merge key reads one. The engine does not read what
+	// such an alias brings in. The form holds the mappings of a sequence
+	// that the alias reads. An alias that is an item of a sequence reads
+	// only a mapping, as item tells.
 	var aliasSource func(alias *ast.AliasNode, item bool) (ast.Node, mergeForm)
 
 	// The form of a merge key whose value is the sequence seq, which an
@@ -3346,7 +3378,7 @@ func (d *Doc) mergeValueForm(value ast.Node) mergeForm {
 // keptForm returns the form of e, a << merge key of the current text, as
 // [Doc.formOf] reads it. A tag on the key refuses the form of one alias of
 // an anchored mapping too. So do a source that holds a merge key of its
-// own and another merge key of its mapping, as repeated tells.
+// own and another merge key of the mapping of e, as repeated tells.
 func (d *Doc) keptForm(e *ast.MappingValueNode, repeated bool) mergeForm {
 	f := d.formOf(e)
 
@@ -3381,18 +3413,20 @@ func firstOfMany(merges []*ast.MappingValueNode) *ast.MappingValueNode {
 }
 
 // mergeZone returns the zone of e, a << merge key of m, when e is in
-// another form than the kept one, as [Doc.formOf] reads it. The kept form
-// is one alias of an anchored mapping of the document that does not hold a
-// merge key. First is the first merge entry of m when m holds more than
-// one, or nil. A mapping with more than one merge key is a construct of
-// all of them, which binds at the first, whatever each merge key reads.
+// another form than the kept one, as [Doc.keptForm] reads it. The kept
+// form is one alias of an anchored mapping of the document that does not
+// hold a merge key. First is the first merge entry of m when m holds more
+// than one, or nil. The merge keys of a mapping with more than one are one
+// construct, which binds at the first whatever each merge key reads.
+//
 // The zone holds the entry of e whole. It also holds every key of m and of
-// each mapping that e brings in, through their merge keys too, with each
-// of their merge entries whole. With heads, the zone holds only the entry
-// of e and the keys of m. The callers that pass heads read only the
-// instance and the first part of a zone. A merge of an alias of a
-// reference document does not have a zone, because a path through it fails
-// as a path through such an alias does.
+// each mapping that e brings in, also through the merge keys of such a
+// mapping. It holds whole each merge entry of the mappings that e brings
+// in too. With heads, the zone holds only the entry of e and the keys of
+// m. The callers that pass heads read only the instance and the first part
+// of a zone. A merge of an alias of a reference document does not have a
+// zone, because a path through it fails as a path through such an alias
+// does.
 func (d *Doc) mergeZone(m ast.Node, e, first *ast.MappingValueNode, heads bool) (*zone, bool) {
 	f := d.keptForm(e, first != nil)
 	if f.plain || f.ref != nil && f.noun == "" {
@@ -3452,8 +3486,8 @@ func (d *Doc) mergeZone(m ast.Node, e, first *ast.MappingValueNode, heads bool) 
 		}
 	}
 
-	// A call that changes the keys of the merge does not go through it,
-	// and a rewrite of the merge key is what the user can write.
+	// A call that changes the keys of the merge does not read through the
+	// merge key, so the fix names only the change of the merge key.
 	keyed := z.in
 	keyed.reach, keyed.object, keyed.fix = "changes the keys of a merge through "+f.noun,
 		"change the keys of such a merge", f.fix
@@ -3496,8 +3530,8 @@ func (d *Doc) mergeZone(m ast.Node, e, first *ast.MappingValueNode, heads bool) 
 // or a block scalar under its anchors and tags, with bytes of the user's
 // text under those anchors and tags. A Move writes such a value inside a
 // flow collection from its decode, which drops the comments and the style
-// of the user. The engine does not write a comment of its own in a value,
-// so a block value that a Set wrote under the user's anchor moves as the
+// of the user. The engine does not write a comment of its own in a value.
+// So a block value that a Set wrote under the user's anchor moves as the
 // engine writes it.
 func (d *Doc) userBlock(node ast.Node) bool {
 	content := astnode.Content(node)
@@ -3541,10 +3575,11 @@ func (d *Doc) flowMoveProblem(value ast.Node, named string) error {
 }
 
 // repeatRefusal returns the problem of a rename that named names, which
-// writes key, the new key of renamed, while r.other, another entry of its
-// mapping in the model of x, reads key. The Source allows a mapping to
-// repeat a key, so the rename makes a repeated key. The program passed the
-// key, so the problem lies in its value and binds at the renamed entry.
+// writes key, the new key of renamed. In the model of x, r.other, another
+// entry of the same mapping, also reads key. The Source allows a mapping
+// to repeat a key, so the rename makes a repeated key. The program passed
+// the key, so the problem lies in its value and binds at the renamed
+// entry.
 func (d *Doc) repeatRefusal(x *model, r repeated, renamed *ast.MappingValueNode, key, named string) error {
 	in := instance{
 		construct: ConstructRepeatedKey,
@@ -3613,8 +3648,8 @@ type mergeMapping struct {
 // mergeMappings returns each mapping of the current text that holds a <<
 // merge key, in the order of the text. A mapping without a merge key does
 // not give a result to [Doc.keptMerges] or [Doc.mergeEntries], so they
-// read these mappings alone. It reads them on its first call for a parse.
-// The caller must not change the returned slice.
+// read these mappings alone. MergeMappings reads them on its first call
+// for a parse. The caller must not change the returned slice.
 func (d *Doc) mergeMappings() []mergeMapping {
 	t := d.parseIndex()
 	if t.merges == nil {
@@ -3762,8 +3797,8 @@ func mergeText(k keptMerge) string {
 // mergeReads returns each alias of a << merge key of the current text that
 // reads a mapping of the document, in the order of the text. Each one is a
 // [keptMerge] whose source is the anchored mapping. The alias is the value
-// of the merge key, or an item of the sequence that the merge key merges,
-// so a merge key in a refused form counts too.
+// of the merge key, or an item of the sequence that the merge key merges.
+// So a merge key in a refused form counts too.
 func (d *Doc) mergeReads() []keptMerge {
 	res := d.node.DocumentResolver()
 
@@ -3805,8 +3840,8 @@ func (d *Doc) mergeReads() []keptMerge {
 }
 
 // mappingSite returns the site that names m, a mapping of the current
-// text: the key of the entry that holds m, under the path of m, or the
-// first token of m.
+// text. That is the site of the key of the entry that holds m, under the
+// path of m, or of the first token of m.
 func (d *Doc) mappingSite(m ast.Node) site {
 	t := d.tree()
 
@@ -3833,11 +3868,12 @@ func (d *Doc) mappingSite(m ast.Node) site {
 // mergeKeysProblem returns the problem of a call that named names when the
 // source of the kept merge k holds key. The call makes k.m stop writing
 // key, or start writing it when made is true. The call hides or reveals an
-// entry of the source, as rule M2 of the merge rules refuses it. The
-// problem binds at the at argument, the site of the entry that the call
-// takes, moves, or renames. It binds at the merge key when at is nil. The
-// words after the name of the call name the mappings and the key in the
-// current text, as the name of the call does.
+// entry of the source, as rule M2 of the merge rules refuses it.
+//
+// The problem binds at the at argument, the site of the entry that the
+// call takes, moves, or renames. It binds at the merge key when at is nil.
+// The words after the name of the call name the mappings and the key in
+// the current text, as the name of the call does.
 func (d *Doc) mergeKeysProblem(k keptMerge, at *site, key string, made bool, named string) error {
 	merge := d.nodeSite(k.entry.Key, true)
 	mapping, source := d.textPath(k.m), d.textPath(k.s)
@@ -3932,8 +3968,8 @@ func (d *Doc) textPath(node ast.Node) paths.Path {
 }
 
 // ownKeysProblem returns the problem of a call that named names, as rule
-// M2 of the merge rules refuses it, or nil. The call takes away own, an
-// own entry of a mapping of the current text, or renames its key to key
+// M2 of the merge rules refuses it, or nil. The call takes own, an own
+// entry of m, a mapping of the current text, or renames its key to key
 // when renamed is true.
 func (d *Doc) ownKeysProblem(own *ast.MappingValueNode, m ast.Node, key string, renamed bool, named string) error {
 	name, ok := d.node.DocumentResolver().KeyName(own.Key)
@@ -3957,8 +3993,9 @@ func (d *Doc) ownKeysProblem(own *ast.MappingValueNode, m ast.Node, key string, 
 
 // mergedTarget returns the kept merge through which w reaches an entry
 // that the source of the merge brings in, with the key of that entry. W is
-// the walk of the target of a Move. A Move there hides the entry, as rule
-// M2 of the merge rules refuses it. It reports false for another target.
+// the walk of the target of a Move. A Move to that target hides the entry,
+// as rule M2 of the merge rules refuses it. It reports false for another
+// target.
 func (d *Doc) mergedTarget(w *callWalk) (keptMerge, string, bool) {
 	if !w.p.exists || len(w.merges) == 0 {
 		return keptMerge{}, "", false
@@ -4012,9 +4049,9 @@ func (d *Doc) mergeSourceProblem(w *callWalk, mapping bool, reads func() []keptM
 // mapping is true, or nil. The Set has a problem when the rules M4 and M5
 // of the merge rules refuse it. It also has one when it takes an anchor
 // that an alias outside its place reads, as [Doc.aliasCopyProblem] tells.
-// The Set runs them after its reach of the zones, in that order, and rule
-// M5 for a merge key in a refused form last. It keeps the anchor on its
-// place, so only the anchors below that one count.
+// The Set checks them after its reach of the zones, in that order. It
+// checks rule M5 for a merge key in a refused form last. It keeps the
+// anchor on its place, so only the anchors below that one count.
 func (d *Doc) setRules(c reachCall, mapping bool) error {
 	w, err := d.walkCall(c.path, c.hidden)
 	if err != nil {
@@ -4033,15 +4070,15 @@ func (d *Doc) setRules(c reachCall, mapping bool) error {
 
 	// A merge key in a refused form reads its sources through aliases too.
 	// Go-yaml's decoder refuses a merge of a value other than a mapping,
-	// as the merge spec does. So such a Set fails as rule M5 refuses it,
-	// after the rules that judge the refused forms.
+	// as the merge spec does. So rule M5 refuses such a Set too, after the
+	// rules that judge the refused forms.
 	return d.mergeSourceProblem(w, mapping, d.mergeReads, c.named)
 }
 
 // underKeptAnchor returns the value that a Set of node, a value of the
-// current text, writes over: the value under the anchor of node, which the
-// Set keeps, or node without one. The tags before the anchor go with the
-// old value too.
+// current text, writes over. That is the value under the anchor of node,
+// which the Set keeps, or node itself when it does not have an anchor. The
+// Set also removes the tags before the anchor.
 func underKeptAnchor(node ast.Node) ast.Node {
 	if a, ok := keptAnchorOf(node); ok {
 		return a.Value
@@ -4051,7 +4088,7 @@ func underKeptAnchor(node ast.Node) ast.Node {
 }
 
 // keptAnchorOf returns the anchor of node, a value of the current text,
-// under the tags before it, which a Set of node keeps.
+// under the tags before it. A Set of node keeps that anchor.
 func keptAnchorOf(node ast.Node) (*ast.AnchorNode, bool) {
 	for {
 		switch x := node.(type) {
@@ -4067,12 +4104,13 @@ func keptAnchorOf(node ast.Node) (*ast.AnchorNode, bool) {
 
 // aliasCopyProblem returns the problem of a call that named names, whose
 // place is at, or nil. The call has a problem when an alias or a << merge
-// key outside the value that the call takes reads an anchor of k inside it
-// (C21). The engine does not write a copy of a value at its alias. The
-// problem binds at the alias of the first such reader in the order of the
-// text, and the other readers come as details. A reader that is the value
-// of a merge key, or an item of its sequence, binds under the path of the
-// mapping of the merge key. The message names the merge key by its
+// key outside the value that the call takes reads an anchor of k inside
+// it. The engine does not write a copy of a value at its alias.
+//
+// The problem binds at the alias of the first such reader in the order of
+// the text, and the other readers come as details. A reader that is the
+// value of a merge key, or an item of its sequence, binds under the path
+// of the mapping of the merge key. The message names the merge key by its
 // position. Top is the value at the place, whose anchor the message names
 // as the value that the call takes.
 func (d *Doc) aliasCopyProblem(k *keeper, top ast.Node, named string, at paths.Path) error {
@@ -4200,9 +4238,9 @@ func (d *Doc) mergeReader(alias ast.Node) (*ast.MappingValueNode, bool) {
 	return e, ok && e.Value == alias && astnode.IsMergeKey(e.Key)
 }
 
-// mergeState holds the merges of a text: each kept merge, by the origin of
-// the first byte of its merge key, with the keys of its mapping and of its
-// source.
+// mergeState holds the merges of a text. It holds each kept merge by the
+// origin of the first byte of its merge key, with the keys of its mapping
+// and of its source.
 type mergeState struct {
 	kept map[int]keptKeys
 }
@@ -4226,10 +4264,11 @@ func (d *Doc) mergeState() mergeState {
 
 // mergeKept returns the problem of the call through h that named names,
 // which ran, or nil. The call has a problem when the text after it breaks
-// a merge rule that the checks before the call do not predict. Take a kept
-// merge of the text that the call found, which the text after the call
-// holds at the origin of its merge key. It must read a mapping (rule M5),
-// and its mapping must hide the same keys of its source (rule M2).
+// a merge rule that the checks before the call do not predict. The rules
+// judge a kept merge of the text that the call found when the text after
+// the call holds it at the origin of its merge key. Such a merge must read
+// a mapping (rule M5), and its mapping must hide the same keys of its
+// source (rule M2).
 func (d *Doc) mergeKept(h *Node, named string) error {
 	res := d.node.DocumentResolver()
 
@@ -4290,10 +4329,12 @@ func (d *Doc) mergeKept(h *Node, named string) error {
 // key, as [Doc.formOf] reads it. A mapping that holds such a merge key
 // reads names that the reference document holds. So does a mapping whose
 // names such a mapping reads through its merge keys, as [Doc.formOf] gives
-// the sources of each. The merge key of a mapping is the first such merge
-// key of the first such mapping in the order of the text. The engine does
-// not read which names the reference document holds. The index of the
-// parse keeps the mappings, each as [astnode.Content] gives it.
+// the sources of each.
+//
+// The merge key of a mapping is the first such merge key of the first such
+// mapping in the order of the text. The engine does not read which names
+// the reference document holds. The index of the parse keeps the mappings,
+// each as [astnode.Content] gives it.
 func (d *Doc) referenceNames() map[ast.Node]*ast.MappingValueNode {
 	t := d.parseIndex()
 	if t.refNames != nil {
@@ -4345,15 +4386,18 @@ func (d *Doc) referenceNames() map[ast.Node]*ast.MappingValueNode {
 // merge of a reference document decides the names of that mapping, as
 // [Doc.referenceNames] finds them. An earlier step of the path comes
 // before a later one. It reports false when the call does not make such a
-// change. A Set of a name that such a mapping does not write, and a Move
-// into such a mapping, look the name up through the merge key on their own
-// paths. Such a path fails with the problem of the alias first when the
-// reference document decides it, as [Node.At] tells. Otherwise the call
-// adds a name that the reference document does not hold. Only a change of
-// an own entry that the call finds thus reaches this rule. A Move that
-// reorders an own entry keeps it in its mapping. An own entry wins over
-// each entry of a merge wherever the mapping writes it, so such a Move
-// does not change a name.
+// change.
+//
+// A Set of a name that such a mapping does not write, and a Move into such
+// a mapping, look the name up through the merge key on their own paths.
+// Such a path fails with the problem of the alias first when the reference
+// document decides it, as [Node.At] tells. Otherwise the call adds a name
+// that the reference document does not hold. Only a change of an own entry
+// that the call finds thus reaches this rule.
+//
+// A Move that reorders an own entry keeps it in its mapping. An own entry
+// wins over each entry of a merge wherever the mapping writes it, so such
+// a Move does not change a name.
 func (d *Doc) referenceChange(c reachCall, w *callWalk) (keyChange, *ast.MappingValueNode, bool) {
 	decided := d.referenceNames()
 	if len(decided) == 0 || !w.p.exists || c.kind == callMove && c.target.Equal(c.path) {
@@ -4422,9 +4466,9 @@ func (d *Doc) referenceProblem(c reachCall, w *callWalk, e *ast.MappingValueNode
 // referenceFix returns the fix of the problem of [Doc.referenceProblem]
 // for a call in holder, the path of the mapping whose names a reference
 // document decides. A Set of holder writes the whole mapping without the
-// merge key, and a merge of a mapping of the document lets the engine read
-// the names. No call sets the root of the document, so at the root the fix
-// names the merge alone.
+// merge key. A merge of a mapping of the document lets the engine read the
+// names. No call sets the root of the document, so at the root the fix
+// names the merge, or the entries that the user writes in the text.
 func (d *Doc) referenceFix(holder paths.Path) string {
 	if holder.IsRoot() {
 		return "merge a mapping of the document, or write the entries that the document needs in the text"
@@ -4478,7 +4522,8 @@ func (d *Doc) mergeEntries() []keptMerge {
 // aliasBindings returns the anchor that each alias of the current text
 // reads, as the resolver of the text binds it, by the origin of the first
 // byte of each. It gives the origin of the first byte of the anchor, or
-// the least int for an alias that does not read an anchor of the text.
+// the least int for an alias that does not read an anchor of the text. It
+// leaves out an alias whose first byte has the origin of a note.
 func (d *Doc) aliasBindings() map[int]int {
 	out := make(map[int]int)
 
@@ -4530,9 +4575,9 @@ func (d *Doc) rebound(bound map[int]int) int {
 
 // moveOrderProblem returns the problem of a Move that named names, after
 // which the alias whose first byte has the origin o reads a different
-// anchor, or none. An alias that comes before the anchor that it read does
-// so. The engine does not write a copy of the value at the alias. The
-// problem binds at the alias in the text before the Move.
+// anchor, or none. An alias that comes before the anchor that it read is
+// such an alias. The engine does not write a copy of the value at the
+// alias. The problem binds at the alias in the text before the Move.
 func (d *Doc) moveOrderProblem(o int, named string) error {
 	in := instance{
 		construct: ConstructAliasCopy,
@@ -4567,8 +4612,9 @@ func (d *Doc) moveOrderProblem(o int, named string) error {
 // [Doc.readUserScalars] reads it. So a call that changes that string
 // reaches [ConstructBlockScalar]. A line that a call adds after a scalar
 // that ends the text without a line break changes the string. So does a
-// comment line that a call leaves inside the indentation of a scalar. A
-// block scalar that the engine wrote reads the string of its note, as
+// comment line that a call leaves inside the indentation of a scalar.
+//
+// A block scalar that the engine wrote reads the string of its note, as
 // [Doc.keepStrings] keeps it, so another string shows a bug of the engine.
 func (d *Doc) scalarProblem(h *Node, named string) error {
 	for _, lit := range d.literals() {
@@ -4602,8 +4648,8 @@ func (d *Doc) scalarProblem(h *Node, named string) error {
 }
 
 // scalarInstance returns the instance of [ConstructBlockScalar] of lit, a
-// block scalar of the user's text whose string was before a call and that
-// go-yaml reads otherwise after it.
+// block scalar of the user's text. Was is its string before a call, and
+// go-yaml reads another string after the call.
 func (d *Doc) scalarInstance(lit *ast.LiteralNode, was string) instance {
 	str := lit.Value.Value
 	in := instance{
@@ -4628,11 +4674,14 @@ func (d *Doc) scalarInstance(lit *ast.LiteralNode, was string) instance {
 // commentProblem returns the problem of the call through h that named
 // names, which ran, or nil. The call has a problem when the first byte of
 // a comment of the text that the call found is text of a value after the
-// call. A block scalar takes in a comment line inside its indentation, as
-// after a call that removes the entry between them. The engine keeps the
-// string of its own block scalar, as [Doc.keepStrings] keeps it, so a
-// comment inside such a scalar shows a bug of the engine. The problem of
-// any other comment binds at the comment.
+// call. A block scalar takes in a comment line inside its indentation. For
+// example, a call that removes the entry between the scalar and a comment
+// can leave the comment there.
+//
+// The engine keeps the string of its own block scalar, as
+// [Doc.keepStrings] keeps it, so a comment inside such a scalar shows a
+// bug of the engine. The problem of any other comment binds at the
+// comment.
 func (d *Doc) commentProblem(h *Node, named string) error {
 	before := make(map[int]bool)
 	for _, o := range d.commentOrigins(d.callStart) {
@@ -4710,14 +4759,17 @@ func (d *Doc) readCommentOrigins() []int {
 // madeProblem returns the problem of the call through h that named names,
 // which ran, when the current text holds an instance of a construct that
 // the engine does not edit. The text that the Apply found did not hold
-// that instance at its origins. The text of a Doc does not hold an
-// instance of a construct that [New] refuses. So each such instance is one
-// that the call made, as a Move makes an alias inside the value of the
-// anchor that it reads. An instance of a construct that a call reaches
-// counts when no zone of the Apply has its construct and the origin of its
-// first byte. The problem of a construct whose first byte the engine wrote
-// matches [ErrEngine]. Any other construct lies in the bytes of the user,
-// which the call kept or moved, so its problem matches [ErrUnsupported].
+// that instance at its origins.
+//
+// The text of a Doc does not hold an instance of a construct that [New]
+// refuses. So the call made each such instance. For example, a Move can
+// make an alias inside the value of the anchor that it reads. An instance
+// of a construct that a call reaches counts when no zone of the Apply has
+// its construct and the origin of its first byte.
+//
+// The problem of a construct whose first byte the engine wrote matches
+// [ErrEngine]. Any other construct lies in the bytes of the user, which
+// the call kept or moved, so its problem matches [ErrUnsupported].
 func (d *Doc) madeProblem(h *Node, named string) error {
 	if found := d.find(true); len(found) > 0 {
 		in := firstInText(found)
@@ -4751,7 +4803,7 @@ func (d *Doc) heldZone(z *zone) bool {
 }
 
 // zoneKey is what [Doc.heldZone] compares of two zones: the origin of the
-// first byte of its first part, and its construct.
+// first byte of the first part of a zone, and the construct of the zone.
 type zoneKey [2]int
 
 // keyOfZone returns the key of z, as [zoneKey] describes it.

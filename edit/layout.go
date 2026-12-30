@@ -91,7 +91,8 @@ func (d *Doc) sharesLine(p *place) bool {
 
 // topComments reports whether the lines above line hold only comments and
 // blank lines up to the top of the document. Comment lines that reach the
-// top belong to the document and stay at its top.
+// top belong to the document, so a removal or a move of an entry or an
+// item does not take them.
 func (d *Doc) topComments(line int) bool {
 	for l := line - 1; l >= 0; l-- {
 		text := strings.TrimSpace(d.lineText(l))
@@ -118,7 +119,7 @@ func (d *Doc) keepsTrailingLines(p *place) bool {
 }
 
 // endsKeeping reports whether the text of node ends with a block scalar
-// with keep chomping, whose blank lines go with node.
+// with keep chomping, whose blank lines belong to node.
 func endsKeeping(node ast.Node) bool {
 	lit := endScalar(node)
 
@@ -171,9 +172,9 @@ func endScalar(node ast.Node) *ast.LiteralNode {
 }
 
 // keepsBlanks reports whether the lines of node end with a block scalar
-// with keep chomping, so that its string holds the blank lines after its
-// text. Those lines end with the line last. A comment line after the
-// scalar ends the lines otherwise.
+// with keep chomping. The string of such a scalar holds the blank lines
+// after its text. The lines of node end with the line last. A comment line
+// after the scalar ends the lines otherwise.
 func (d *Doc) keepsBlanks(node ast.Node, last int) bool {
 	lit := endScalar(node)
 	if lit == nil || !keepsChomping(lit) {
@@ -290,10 +291,11 @@ func (d *Doc) indentAfter(line int) int {
 // hold the text of t, a block scalar. A block scalar reads each line after
 // it that indents as deep as the scalar does. The first line from line on
 // that is not blank can do so, such as a comment line that the edit keeps.
-// The lines of the scalar then go one space past that line, and its
-// indentation indicator grows by as many spaces. An indicator stays as it
-// is past 9, the largest that the parser takes. The lines of text can end
-// with any line break, as the lines of a scalar that keep their own do.
+// IndentPast then indents the scalar one space past that line, and it
+// raises the indentation indicator of the scalar by as many spaces. It
+// returns text as it is when the indicator rises past 9, the largest that
+// the parser takes. The lines of text can end with any line break, as the
+// lines of a scalar that keep their own do.
 func (d *Doc) indentPast(text run, t tailScalar, line int) run {
 	next := -1
 	if t.lines > 0 {
@@ -540,9 +542,9 @@ func (d *Doc) stringAt(lit *ast.LiteralNode) (heldString, bool) {
 }
 
 // takesIn reports whether the parse reads text into x that is not its own.
-// Such text is a byte of the user's text other than a blank on a line
-// after the header, such as a comment line that the user indented under
-// the value.
+// Such text is a byte of the user's text other than a blank, on a line
+// after the header. For example, the parse can read a comment line that
+// the user indented under the value.
 func (d *Doc) takesIn(x heldString) bool {
 	s, ok := d.nodeSpan(x.lit)
 	if !ok {
@@ -560,7 +562,8 @@ func (d *Doc) takesIn(x heldString) bool {
 
 // keepStrings writes again some block scalars of the current text that an
 // edit wrote. It writes each one whose string the edits of the call that h
-// ran changed, and each one that the parse now reads past its own text.
+// ran changed, and each one that the parse then reads past its own text.
+//
 // The string of a block scalar depends on the lines around its text. A
 // line that an edit adds after the scalar can change what the parse reads
 // from it, and so can a move of the scalar. Each such scalar keeps the
@@ -598,12 +601,15 @@ func (d *Doc) keepStrings(ctx context.Context, h *Node) error {
 // the entry. A move to the end of such a text writes its value without
 // one. A removal can also take the blank lines that a scalar with keep
 // chomping holds. The string of the scalar lacks its last line breaks
-// then. Each such scalar takes as many line breaks after its text as its
-// string lacks, or one at the end of the text, when that keeps its string.
-// Its header and its lines keep their bytes. A scalar at the end of the
-// text can also read a comment line of the tail, which [Doc.indentTail]
-// tells how to keep out. A scalar whose string changes in any other way
-// keeps the text that the edits gave it, as [Doc.scalarProblem] tells.
+// then.
+//
+// Each such scalar takes as many line breaks after its text as its string
+// lacks, or one at the end of the text, when those line breaks keep its
+// string. Its header and its lines keep their bytes. A scalar at the end
+// of the text can also read a comment line of the tail. [Doc.indentTail]
+// keeps that line out of the scalar. A scalar whose string changes in any
+// other way keeps the text that the edits gave it, as [Doc.scalarProblem]
+// tells.
 func (d *Doc) restoreBreaks(h *Node) error {
 	after := -1
 
@@ -653,18 +659,22 @@ func (d *Doc) restoreBreaks(h *Node) error {
 // indentTail moves the lines of lit past the first comment line of the
 // tail, when lit ends the current text and reads that line as text. Lit is
 // a block scalar of the user's text, whose string is str and whose span is
-// s. A removal or a move of the entries after the scalar can leave it at
-// the end of a document above a comment line of the next document. No edit
-// writes that line. So the lines of the scalar go one space past the
-// comment line, and its indentation indicator grows by as many spaces.
-// [Doc.indentPast] writes the lines of a scalar that an edit writes in the
-// same way. The string of the scalar stays as it was. The new spaces and
-// the new digit bind where the bytes that they stand before bind.
-// IndentTail reports whether the scalar reads str after that. It leaves
-// the text as it was otherwise, such as for an indicator that grows past
-// 9. It also leaves an empty scalar, which has no lines to move. Go-yaml's
-// parser refuses an indicator on such a scalar above a comment line
-// indented past its key. So the scalar reads the line as text.
+// s.
+//
+// A removal or a move of the entries after the scalar can leave it at the
+// end of a document above a comment line of the next document. No edit
+// writes that line. So indentTail indents the scalar one space past the
+// comment line, and it raises the indentation indicator of the scalar by
+// as many spaces. [Doc.indentPast] writes the lines of a scalar that an
+// edit writes in the same way. The scalar keeps its string. The new spaces
+// and the new digit bind where the bytes that they stand before bind.
+//
+// IndentTail reports whether the scalar reads str after its edit. It
+// leaves the text as it was otherwise, such as for an indicator that rises
+// past 9. It also leaves an empty scalar, which does not have lines to
+// move. Go-yaml's parser refuses an indicator on such a scalar above a
+// comment line indented past its key. So the scalar reads the line as
+// text.
 func (d *Doc) indentTail(lit *ast.LiteralNode, s span, str string) (bool, error) {
 	if s.end < len(d.cur) || d.cur == "" {
 		return false, nil
@@ -803,7 +813,7 @@ func (d *Doc) keepString(ctx context.Context, h *Node, x heldString) error {
 
 // tryHeader writes header in place of the header of x. It keeps the text
 // when the parse then reads the string of x from its own text, as
-// [Doc.takesIn] tells. An edit can take away a line break that the parse
+// [Doc.takesIn] tells. An edit can remove a line break that the parse
 // reads into the string of x. Such a line break can end the text, or a
 // blank line that a scalar with keep chomping holds. So tryHeader also
 // tries the text with line breaks after the last line of x, which take
@@ -871,9 +881,9 @@ func (d *Doc) literalAt(off int) *ast.LiteralNode {
 
 // headerForms returns the headers that a block scalar with the header
 // header can take in its place, in the order that [Doc.keepString] tries
-// them. Header itself comes first, which can keep the string with line
-// breaks after the text of the scalar. The forms that change its chomping
-// indicator come next, then the forms that change its indentation
+// them. Header itself comes first, because it can keep the string with
+// line breaks after the text of the scalar. The forms that change its
+// chomping indicator come next, then the forms that change its indentation
 // indicator too, so the first forms change the least. The forms of the
 // other style come last. Each form writes the two indicators in the order
 // of header, as in "|+2", or with the digit first when header lacks one of
@@ -925,13 +935,13 @@ func headerForms(header string) []string {
 }
 
 // writeString writes the string of x as [Node.Set] writes it at the place
-// of the scalar, for a scalar that no header keeps. The text that the
-// parse reads into the scalar past its own text stays after the new text,
-// such as a comment line of the user. The anchor and the tag of the scalar
-// stay, and the new text takes origin, which binds where the scalar binds.
-// The call of h fails with [ErrEngine] when the new text does not keep the
-// string either. It also fails for a scalar that is not the value of an
-// entry, an item, or the root, such as a key.
+// of the scalar, when none of the headers keeps the string. The parse can
+// read text into the scalar past its own text, such as a comment line of
+// the user. That text then comes after the new text. WriteString keeps the
+// anchor and the tag of the scalar. The new text takes origin, which binds
+// where the scalar binds. The call of h fails with [ErrEngine] when the
+// new text does not keep the string either. It also fails for a scalar
+// that is not the value of an entry, an item, or the root, such as a key.
 func (d *Doc) writeString(ctx context.Context, h *Node, x heldString, origin int) error {
 	var at *place
 
@@ -951,8 +961,8 @@ func (d *Doc) writeString(ctx context.Context, h *Node, x heldString, origin int
 		step = d.stepOf(nil, path)
 	}
 
-	// The text keeps the text that it replaces, which a later call can
-	// write back, as [Doc.restoreTexts] does.
+	// The note of the new text keeps the text that the new text replaces.
+	// A later call can write that text back, as [Doc.restoreTexts] does.
 	replaced := &run{}
 	d.notes[-1-origin].text = replaced
 

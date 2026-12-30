@@ -24,134 +24,154 @@ import (
 var (
 	// ErrEngine indicates an edit that the engine cannot write so that the
 	// text reads as the calls ask. It marks a bug in the engine, and it
-	// also marks go-yaml behavior that the engine cannot write around.
-	// Go-yaml's parser can refuse the edited text without its comments,
-	// misread it, or panic on it. Go-yaml's decoder can refuse it.
-	// Go-yaml's encoder can write text that go-yaml's decoder reads as
-	// another value. It can also write a character that YAML does not
-	// allow in a text, or both "\n" and "\r\n" line breaks for YAML of one
-	// kind. A call can also move a byte order mark to a place where the
-	// tokenizer of the [niceyaml.Source] drops it. Go-yaml reads such a
-	// mark as text. The engine wrote that text, so the call fails with
-	// ErrEngine. The message names go-yaml in each of those cases. YAML
-	// does not have an escape for a byte that is not UTF-8. So a key with
-	// such a byte that a call writes for a name, as [Node.SetKey] does,
-	// keeps the byte as it is. That call fails with ErrEngine too, and the
-	// message names the byte. ErrEngine also indicates new text that
-	// differs from the model of the calls of an Apply, as the Transactions
-	// section of the package documentation describes. It also indicates a
-	// call that the model cannot take. The error binds where the user's
-	// text holds the value that differs, or at the place of the call, as
-	// the Errors section of the package documentation describes. An error
-	// that matches ErrEngine never matches [ErrUnsupported].
+	// also marks go-yaml behavior that the engine cannot avoid. Go-yaml's
+	// parser can refuse the edited text without its comments, misread it,
+	// or panic on it. Go-yaml's decoder can refuse it. Go-yaml's encoder
+	// can write text that go-yaml's decoder reads as another value. It can
+	// also write a character that YAML does not allow in a text, or both
+	// "\n" and "\r\n" line breaks for YAML of one kind. A call can also
+	// move a byte order mark to a place where the tokenizer of the
+	// [niceyaml.Source] drops it. Go-yaml reads such a mark as text. The
+	// engine wrote that text, so the call fails with ErrEngine. The
+	// message names go-yaml in each of those cases.
+	//
+	// YAML does not have an escape for a byte that is not UTF-8. So a key
+	// with such a byte that a call writes for a name, as [Node.SetKey]
+	// does, keeps the byte as it is. That call fails with ErrEngine too,
+	// and the message names the byte.
+	//
+	// ErrEngine also indicates new text that differs from the model of the
+	// calls of an Apply, as the Transactions section of the package
+	// documentation describes. It also indicates a call that the model
+	// cannot take. The error binds where the user's text holds the value
+	// that differs, or at the place of the call, as the Errors section of
+	// the package documentation describes. An error that matches ErrEngine
+	// never matches [ErrUnsupported].
 	ErrEngine = errors.New("the engine cannot write this edit")
 
 	// ErrUsage indicates a call with an argument that the package does not
-	// take, whatever the document holds. [New] fails so with a nil
-	// [niceyaml.Node], a Node below the root of its document, or a path of
-	// [WithProtected] that is not a `$` path of names and indexes.
-	// [Doc.Apply] fails so with a path that does not start at `$` or that
-	// holds a `~`. [FileText] fails so with a [Doc] of another
-	// [niceyaml.Source], or with two Docs of one document. Those errors
+	// take, whatever the document holds. [New] fails with ErrUsage for a
+	// nil [niceyaml.Node], a Node below the root of its document, or a
+	// path of [WithProtected] that is not a `$` path of names and indexes.
+	// [Doc.Apply] fails with it for a path that does not start at `$` or
+	// that holds a `~`. [FileText] fails with it for a [Doc] of another
+	// [niceyaml.Source], or for two Docs of one document. Those errors
 	// bind nowhere, and the message says what the call takes, as in "Apply
 	// takes a $ path without ~, not @.spec".
 	//
-	// A method of [Node] fails so too, and the error binds at the place of
-	// the call, as the Errors section of the package documentation
-	// describes. The methods fail so with:
+	// The methods of [Node] fail with ErrUsage too, and the error binds at
+	// the place of the call, as the Errors section of the package
+	// documentation describes. They fail with it for:
 	//
 	//   - a path of [Node.At] that selects more than one value or holds a
 	//     `~`, at each method that edits or decodes and at a [Node.Nodes]
 	//     of an `@` path
 	//   - a path of [Node.Nodes] that holds a `~`
-	//   - a Set of the root of a document that holds a value
+	//   - a Set of the root of a document that holds a value, or a
+	//     [Node.Update] that replaces that root
 	//   - a SetKey, a Move, or a Remove of the root
 	//   - a SetKey of an item of a sequence
 	//   - a SetHeadComment or a SetLineComment of the root, or with a text
 	//     that holds a line break or a character that YAML does not allow
 	//     in a text
 	//   - an Insert at a path that does not end in an index
-	//   - a Move to a target that is no `$` path of names and indexes, to
-	//     `$`, or to a path inside the value that moves
+	//   - a Move to a target that is not a `$` path of names and indexes,
+	//     to `$`, or to a path inside the value that moves
 	//   - a [Before] or an [After] of a Move to a target in the mapping of
 	//     the entry that moves, when it names the key of that entry
+	//   - an Update that changes the value of a key that no path can name
 	//
 	// The program is at fault for each, so
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports false for the error.
-	// Each fails at a place that does not hold a value too, where the call
-	// does nothing otherwise, except a Set of the root. A Before or an
-	// After that names the entry that moves through an alias of the
-	// document fails without ErrUsage, because the document decides it.
+	// Each of these calls also fails at a place that does not hold a
+	// value, where the call otherwise does nothing. The exceptions are a
+	// Set and an Update, which write a value there. A Before or an After
+	// can name the entry that moves through an alias of the document. The
+	// document decides that problem, so its error does not match ErrUsage.
 	ErrUsage = errors.New("the program passes an argument that the package does not take")
 
 	// ErrValue indicates a Go value of [Node.Set] or [Node.Insert] that
-	// the engine cannot write, whatever the document holds. A Set fails so
-	// with a value of a type that go-yaml's encoder does not encode, such
-	// as a channel or a function. It fails so with a value that holds one
-	// too. It fails so with a value that holds itself or that holds two
-	// keys that a decode reads as one. So does YAML of a marshaler that
-	// holds more than one document or that repeats a key. So does YAML of
-	// a marshaler that holds a "-" right after an anchor or a tag on its
-	// line, or a "-" that starts an entry inside a flow collection. So
-	// does YAML of a marshaler with a "-" there right before a flow
-	// indicator, as in "[-]". So does YAML of a marshaler with a "?" in a
-	// flow collection right before a ",", a "]", or a "}", as in "{x: [1,
-	// ?]}". So does YAML of a marshaler with a plain scalar in a flow
-	// collection that holds a flow indicator, as in "[a}]". So does YAML
-	// of a marshaler with a line of a flow collection that does not pass
-	// the indent of the block node that holds the collection, as in "x:
-	// [y\n]". So does YAML of a marshaler with a line of a quoted scalar
-	// that does not pass the indent of the block node that holds the
-	// scalar, as in "x: 'y\nz'". So does YAML of a marshaler with a block
-	// scalar header that does not pass that indent, as in "x:\n|\n y". So
-	// does YAML of a marshaler with a leading blank line of a block scalar
-	// with more spaces than its first content line, as in
-	// "|\n   \n  foo\n". So does YAML of a marshaler with a plain implicit
-	// key of a flow sequence on a line below its tag or anchor, as in
-	// "[&x\na: b]". So does YAML of a marshaler with a "#" that no white
-	// space precedes outside a plain scalar, as in "[a,#c]". So does YAML
-	// of a marshaler with a verbatim tag that does not match the
-	// production "!<" ns-uri-char+ ">" of YAML, as in "!<a b". So does
-	// YAML of a marshaler with a verbatim tag that names neither a local
-	// tag nor a URI, as in "!<!> a". So does YAML of a marshaler with the
-	// name of an anchor or an alias that holds a flow indicator, as in
-	// "[&x} 1]". So does YAML of a marshaler with a "&" or a "*" without a
-	// name, as in "x: & 1". So does YAML of a marshaler with a block
-	// scalar in a flow collection, as in "[x, |\n  a\n]". So does YAML of
-	// a marshaler that holds a key on a line that continues a plain scalar
-	// in a flow collection, as in "{x: y\n    z: w}". The parse refuses
-	// that key. So does YAML of a marshaler with a key on the line below a
-	// single pair of a flow sequence and without a "," before the key. The
-	// parser refuses such a key, as in "[a: b\n c: d]". So does YAML of a
-	// marshaler with an entry of a flow collection without a "," before
-	// it, as in "[x # c\n y]". The node before such an entry is a quoted
-	// scalar, a flow collection, an alias, or a plain scalar that a
-	// comment ends. So does YAML of a marshaler with a line below such a
-	// whole node outside every flow collection, as in "a: 'b'\n c" and "a:
-	// [b]\n c". YAML does not continue a whole node onto the next line. So
-	// does YAML of a marshaler with a "%" that opens a plain scalar, as in
-	// "[%x]" and "x: %y". So does a chain of more than 1,000 marshalers.
-	// It fails so with a value that holds a string that is not UTF-8, as a
-	// value or as a key, and that error also matches
-	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode]. The error binds at
-	// the place of the call. The program wrote the value, so
+	// the engine cannot write, whatever the document holds. The error
+	// binds at the place of the call. The program wrote the value, so
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports false for the error.
 	// A value that go-yaml's encoder cannot write so that go-yaml reads it
 	// back fails with [ErrEngine] instead, as [Node.Set] describes.
 	//
-	// A Set also fails so with a marshaler that returns an error, and
+	// Such values include:
+	//
+	//   - a value of a type that go-yaml's encoder does not encode, such
+	//     as a channel or a function, or a value that holds one
+	//   - a value that holds itself, or that holds two keys that a decode
+	//     reads as one
+	//   - a chain of more than 1,000 marshalers
+	//   - a value that holds a string that is not UTF-8, as a value or as
+	//     a key
+	//
+	// The error for a string that is not UTF-8 also matches
+	// [go.jacobcolvin.com/niceyaml/encoder.ErrEncode].
+	//
+	// A Set also fails with ErrValue for some YAML of a marshaler, as
+	// [Node.Set] describes. Such YAML includes:
+	//
+	//   - YAML that holds more than one document, or that repeats a key
+	//   - a "-" right after an anchor or a tag on its line
+	//   - a "-" that starts an entry inside a flow collection, or a "-"
+	//     there right before a flow indicator, as in "[-]"
+	//   - a "?" in a flow collection right before a ",", a "]", or a "}",
+	//     as in "{x: [1, ?]}"
+	//   - a plain scalar in a flow collection that holds a flow indicator,
+	//     as in "[a}]"
+	//   - a line of a flow collection that does not pass the indent of the
+	//     block node that holds the collection, as in "x: [y\n]"
+	//   - a line of a quoted scalar that does not pass the indent of the
+	//     block node that holds the scalar, as in "x: 'y\nz'"
+	//   - a block scalar header that does not pass the indent of the block
+	//     node that holds the scalar, as in "x:\n|\n y"
+	//   - a leading blank line of a block scalar with more spaces than its
+	//     first content line, as in "|\n   \n  foo\n"
+	//   - a plain implicit key of a flow sequence on a line below its tag
+	//     or anchor, as in "[&x\na: b]"
+	//   - a "#" that no white space precedes outside a plain scalar, as in
+	//     "[a,#c]"
+	//   - a verbatim tag that does not match the production "!<"
+	//     ns-uri-char+ ">" of YAML, as in "!<a b"
+	//   - a verbatim tag that names neither a local tag nor a URI, as in
+	//     "!<!> a"
+	//   - the name of an anchor or an alias that holds a flow indicator,
+	//     as in "[&x} 1]"
+	//   - a "&" or a "*" without a name, as in "x: & 1"
+	//   - a block scalar in a flow collection, as in "[x, |\n  a\n]"
+	//   - a key that the parser refuses on a line that continues a plain
+	//     scalar in a flow collection, as in "{x: y\n    z: w}"
+	//   - a key that the parser refuses on the line below a single pair of
+	//     a flow sequence, without a "," before the key, as in "[a: b\n c:
+	//     d]"
+	//   - an entry of a flow collection without a "," between it and a
+	//     quoted scalar, a flow collection, an alias, or a plain scalar
+	//     that a comment ends, as in "[x # c\n y]"
+	//   - a line below such a scalar, collection, or alias outside every
+	//     flow collection, as in "a: 'b'\n c" and "a: [b]\n c"
+	//   - a "%" that opens a plain scalar, as in "[%x]" and "x: %y"
+	//
+	// After the end of a quoted scalar, a flow collection, or an alias,
+	// YAML does not continue the node onto the next line. It does not
+	// continue a plain scalar past a comment either.
+	//
+	// A marshaler that returns an error also fails the Set with ErrValue.
 	// [errors.Is] and [errors.As] find the error of the marshaler through
 	// the error of the Set. But [errors.Is] does not find a sentinel of
 	// the package, such as ErrEngine, through it. The error of the Set
 	// binds at the place of the call, and IsInvalid reports false for it,
 	// whatever the error of the marshaler declares. So a marshaler that
 	// returns a problem of another document does not blame the user's
-	// document. The error of the Set keeps its own binding and fault, so
-	// [errors.As] does not find a [*niceyaml.Error], a
-	// [*niceyaml.SourceError], or a [*niceyaml.PanicError] of the
-	// marshaler. A marshaler that returns the error of a context binds
-	// nowhere, because a binding of niceyaml gives the error of a context
-	// no place in the text.
+	// document.
+	//
+	// The error of the Set keeps its own binding and fault, so [errors.As]
+	// does not find a [*niceyaml.Error], a [*niceyaml.SourceError], or a
+	// [*niceyaml.PanicError] of the marshaler. When a marshaler returns
+	// the error of a context, the error of the Set binds nowhere. A
+	// binding of niceyaml does not give the error of a context a place in
+	// the text.
 	//
 	// A marshaler can return a problem of the user's document, such as the
 	// error of a [Node] of the same [Doc] whose place does not hold a
@@ -189,10 +209,10 @@ var (
 	// removed the place, or it made the path of the node read another
 	// value. [Node.Exists] returns the error then, and so does a
 	// [Node.Nodes] of an `@` path. So does each method of the node that
-	// edits or decodes. [Doc.Apply] does not call its Func for a place of
-	// its path that an earlier call took this way. A [Func] that loops
-	// over the nodes it kept can thus skip each node whose Exists returns
-	// the error. The error binds as [Node] describes, and
+	// edits or decodes. [Doc.Apply] does not call its Func for a node that
+	// lost its place to an earlier call. A [Func] that loops over the
+	// nodes it kept can thus skip each node whose Exists returns the
+	// error. The error binds as [Node] describes, and
 	// [go.jacobcolvin.com/niceyaml.IsInvalid] reports true for it.
 	ErrDisplaced = errors.New("the node lost its place to an earlier edit")
 
@@ -229,7 +249,7 @@ var (
 // the cause. The As method does not find a binding, a located error, or a
 // recovered panic in it. A binding thus reads the place and the fault of
 // the error, not those of the cause. The sentinel is nil for a problem
-// that only keeps a cause.
+// that keeps only a cause beside err.
 type sentinelError struct {
 	sentinel error
 	err      error
@@ -251,7 +271,7 @@ func (e *sentinelError) Error() string {
 // e. It reports false for [fault.ErrInvalid], so a fault that the cause
 // declares does not reach e. When the sentinel of e is [ErrValue], it also
 // reports false for the other sentinels of the package. The cause of such
-// a problem comes from the program, so a sentinel in it says nothing of
+// a problem comes from the program, so a sentinel in it does not describe
 // the call.
 func (e *sentinelError) Is(target error) bool {
 	if e.sentinel != nil && target == e.sentinel {
@@ -313,8 +333,9 @@ func (e *sentinelError) DetachErrors(detach func(error) error) error {
 //
 // A panic that leaves a call of the Func fails the Apply with an error
 // that holds a [*niceyaml.PanicError], as Doc.Apply describes. That error
-// binds at the value of n too, also for a panic in a write through another
-// node. Its message reads as in "the edit panicked: boom".
+// binds at the value of n too, even for a panic in a write through another
+// node. Its message holds the value of the panic, as in "the edit
+// panicked: boom".
 //
 // An edit through a [Node] parses and checks the whole text, unless the
 // edit waits for the edits after it, as [Doc.Apply] describes. Apply
@@ -360,16 +381,20 @@ func WithAppName(name string) Option {
 // `$` path of names and indexes, and every value inside it. Each Apply
 // protects the node of the text that each path reaches when it starts,
 // through an alias or a `<<` merge key too, whichever path names the node.
+//
 // A path of [Doc.Apply] that selects more than one value, such as `.*` or
 // `..name`, passes over each protected value and each value inside one. A
 // path of names and indexes selects such a value as it selects any other.
+//
 // A [Func] cannot set, rename, move, or remove a protected value or a
 // value inside one. It cannot write the comments of such a value either,
-// and it cannot set, move, or remove a value that holds one. A path that
-// does not hold a value when the Apply starts stays protected as the Apply
-// found it, so a call that creates a value there fails. A path that a
-// reference document decides protects the alias or the mapping whose
-// lookup reads that document, as a value that holds the protected value.
+// and it cannot set, move, or remove a value that holds one. An Apply also
+// protects a path that does not hold a value when the Apply starts, as the
+// Apply found the path. So a call that creates a value there fails. A path
+// that a reference document decides protects the alias or the mapping
+// whose lookup reads that document, as a value that holds the protected
+// value.
+//
 // Each WithProtected adds to the paths before it. An Apply with
 // [WithoutProtection] runs without the protection. The Protected Values
 // section of the package documentation gives the rules.
@@ -448,12 +473,12 @@ func WithLabel(label string) ApplyOption {
 
 // WithoutProtection is an [ApplyOption] that runs the Apply as if the
 // [Doc] had no paths of [WithProtected]. The [Func] can then edit a
-// protected value as it edits any other value, and a path that selects
-// more than one value selects the protected values too. Every other check
-// of the Apply still runs. The option covers one Apply, so the next Apply
+// protected value as it edits any other value. A path that selects more
+// than one value selects the protected values too. Every other check of
+// the Apply still runs. The option covers one Apply, so the next Apply
 // without it guards the values again. A Func gets only a [Node], and an
 // Apply that a Func calls fails with [ErrNested]. So only the owner of the
-// Doc lifts the protection, such as a framework that runs the Funcs of
+// Doc can lift the protection. For example, a framework runs the Funcs of
 // others and then writes the type fields that it protects from them.
 func WithoutProtection() ApplyOption {
 	return func(c *applyConfig) {
@@ -464,10 +489,9 @@ func WithoutProtection() ApplyOption {
 // Doc is the text of one YAML document as the edits leave it. A Doc is not
 // safe for concurrent use.
 //
-// Create instances with [New]. A decode does not fill a Doc, so a value for
-// a field of type *Doc fails the decode by the rule that the Decoding
-// section of the [niceyaml] package documentation gives for a
-// [niceyaml.Node].
+// Create instances with [New]. A decode does not fill a Doc, so a value
+// for a field of type *Doc fails the decode. The Decoding section of the
+// [niceyaml] package documentation gives that rule for a [niceyaml.Node].
 type Doc struct {
 	// The first problem of the Apply running that fails it whatever the
 	// Func returns, as [Doc.failApply] keeps it. Such a problem matches
@@ -519,7 +543,7 @@ type Doc struct {
 	// What the call running does, as a message names it, such as "renames
 	// $.a to "b"", or "" when no call runs.
 	callNamed string
-	// What the call running does, as the detail that names it names it,
+	// What the call running does, as the detail of a problem names it,
 	// such as "reads $.a" for a read, or "" when no call runs. The calls
 	// of [Node] and the write of a type field run, as [Doc.callDetails]
 	// names them.
@@ -660,7 +684,7 @@ func (d *Doc) restore(s state) {
 }
 
 // show replaces the text of d with the text that s saved, and keeps the
-// notes and the removals. The notes of that text stay valid, because the
+// notes and the removals. The notes of that text remain valid, because the
 // edits only add notes.
 func (d *Doc) show(s state) {
 	d.src, d.node, d.cur, d.origin, d.curLines = s.src, s.node, s.cur, s.origin, s.curLines
@@ -683,13 +707,14 @@ func (d *Doc) keepNode(n *Node) {
 }
 
 // undoCall leaves the Doc as the call running found it, after the call
-// failed. The text, the removals, and the nodes that the call changed go
-// back to what the call found. The notes of the call stay, because each is
-// the origin of text that the call wrote, and nothing refers to them after
-// that text goes. When the model took the change of the call, the model
-// starts again from the text, as at the first call of an Apply. That text
-// holds the values of the model before the call. The calls after it thus
-// read the text, the nodes, and the model as they stood before the call.
+// failed. It restores the text, the removals, and the nodes that the call
+// changed to what the call found. It keeps the notes of the call. Each is
+// the origin of text that the call wrote, so nothing refers to it after
+// undoCall removes that text. When the model took the change of the call,
+// the model starts again from the text, as at the first call of an Apply.
+// That text holds the values of the model before the call. The calls after
+// the failed call thus read the text, the nodes, and the model as they
+// stood before the call.
 func (d *Doc) undoCall(changed bool) {
 	d.show(d.callStart)
 
@@ -728,8 +753,8 @@ type Removal struct {
 	// Path is the path of the value as the user's text spells it. It ends
 	// in `~` when the user wrote the value under a key. [paths.Path.Value]
 	// gives the path of the removed value. A mapping can repeat a key, and
-	// the user's text gives an earlier entry of that key no path of its
-	// own. The Path of such an entry is the path of its key.
+	// the user's text does not give an earlier entry of that key a path of
+	// its own. The Path of such an entry is the path of its key.
 	Path paths.Path
 	// Range is the range in the user's text of the key that the user wrote
 	// for the value. For an item of a block sequence, it runs from the "-"
@@ -751,15 +776,18 @@ type Removal struct {
 // [niceyaml.Node] below the root. Such an error matches [ErrUsage]. So
 // does the error of a path of [WithProtected] that is not a `$` path of
 // names and indexes, which fails New too. The error of a Node below the
-// root also matches [niceyaml.ErrScopedNode]. A path that selects the
-// root, as [paths.Doc] does in [niceyaml.Node.At], gives the root itself,
-// so New takes that Node. So does a [niceyaml.Node.NodeAt] that finds the
-// root. New reads the document as the decode of niceyaml reads it, so it
-// reads each `<<` merge key in the order of YAML's merge spec. It refuses
-// a document that holds YAML outside the subset that the engine edits, as
-// the Supported YAML section of the package documentation lists it, with a
-// problem that matches [ErrUnsupported]. The error of New holds a problem
-// for each instance that it refuses, as that section describes.
+// root also matches [niceyaml.ErrScopedNode].
+//
+// A path that selects the root, as [paths.Doc] does in [niceyaml.Node.At],
+// gives the root itself, so New takes that Node. So does a
+// [niceyaml.Node.NodeAt] that finds the root.
+//
+// New reads the document as the decode of niceyaml reads it, so it reads
+// each `<<` merge key in the order of YAML's merge spec. It refuses a
+// document that holds YAML outside the subset that the engine edits, which
+// the Supported YAML section of the package documentation lists. The
+// problem of that refusal matches [ErrUnsupported]. The error of New holds
+// a problem for each instance that it refuses, as that section describes.
 //
 // New takes an empty document, which [niceyaml.Node.IsEmpty] reports, such
 // as an empty text or a text of comments alone. Its root does not hold a
@@ -835,7 +863,7 @@ func readDoc(doc *niceyaml.Node, cfg config) (*Doc, error) {
 
 	// A byte order mark that the tokenizer drops lies before column 0 of
 	// its line. So the document starts past the mark of its first line,
-	// and that mark stays out of its text.
+	// and its text does not hold that mark.
 	start, ok := src.Offset(position.New(span.Start, 0))
 	if !ok {
 		start = 0
@@ -865,7 +893,8 @@ func readDoc(doc *niceyaml.Node, cfg config) (*Doc, error) {
 	// The parse counts positions without the marks that the tokenizer
 	// drops, such as one after the "---" of a later document. So the text
 	// and its tail leave them out too. The tokenizer reads the tail after
-	// the text, so the marks of the tail drop as they drop there.
+	// the text. So one Drop of the two together finds the marks of the
+	// tail that the tokenizer drops.
 	dropped, _ := bom.Drop(orig + tail)
 	orig, d.marks = bom.Drop(orig)
 	d.tail = dropped[len(orig):]
@@ -965,10 +994,10 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // entry or one item through an alias or a `<<` merge key reaches the same
 // text, so all such paths take one call.
 //
-// An Apply at a path that the document lacks thus calls fn zero times, and
-// a Set inside fn creates nothing. To set a value whether or not the
-// document holds it, apply at `$` and call [Node.Set] on the node that
-// [Node.At] returns. That Set creates the value and the mappings above it:
+// An Apply at a path that the document lacks thus calls fn zero times, so
+// a Set inside fn does not run. To set a value whether or not the document
+// holds it, apply at `$` and call [Node.Set] on the node that [Node.At]
+// returns. That Set creates the value and the mappings above it:
 //
 //	err := d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 //		return root.At(paths.MustParse("$.image.tag")).Set(ctx, "v2")
@@ -980,11 +1009,11 @@ func headerEnd(src *niceyaml.Source, line int) int {
 //
 // The one call for each place covers the places that path selects. It does
 // not cover the nodes that [Node.At] returns. Those nodes can reach the
-// same text in two calls. The nodes at `@.retries` do so when path selects
-// each mapping that merges one anchored mapping. An fn that sets that
-// value from the value that it reads then edits it one time for each such
-// mapping. [Node.Own] returns the same path for those nodes, so fn can
-// keep the paths that it edited and skip the later calls.
+// same text in two calls. The nodes at `@.retries` reach one value when
+// path selects each mapping that merges one anchored mapping. An fn that
+// sets that value from the value that it reads then edits it one time for
+// each such mapping. [Node.Own] returns the same path for those nodes, so
+// fn can keep the paths that it edited and skip the later calls.
 //
 // A [niceyaml.Source] that [niceyaml.WithAllowDuplicateKeys] gives can
 // hold two entries of one key in a mapping. A path of the key selects the
@@ -999,16 +1028,16 @@ func headerEnd(src *niceyaml.Source, line int) int {
 //
 // [Node.Own] returns the path of the key for the node of a hidden entry.
 // It can return that path for the node of the last entry too, so fn cannot
-// tell those entries apart by Own.
+// distinguish those entries by Own.
 //
 // Apply calls fn only on places that hold a value. A recursive selector
-// thus selects nothing below a tag that converts a collection, such as
-// !!str, because a decode does not read the collection under that tag as a
+// thus does not select a place below a tag that converts a collection,
+// such as !!str. A decode does not read the collection under that tag as a
 // collection. The root of an empty document is the one place without a
 // value that a path selects. The path `$` selects it, so fn writes the
-// first value there, and every other path selects nothing. A `$` path of
-// [WithProtected] protects the root, so `$` then selects nothing too,
-// unless the Apply runs with [WithoutProtection].
+// first value there, and no other path selects a place. A `$` path of
+// [WithProtected] protects the root, so `$` then selects it only in an
+// Apply with [WithoutProtection].
 //
 // In an Apply without [WithoutProtection], a path that selects more than
 // one value, such as `.*`, `[*]`, `..name`, or `..*`, passes over each
@@ -1022,13 +1051,14 @@ func headerEnd(src *niceyaml.Source, line int) int {
 //
 // Each call sees the edits of the calls before it. A read after the write
 // of an earlier call thus reads the written value, through an alias too.
-// Apply skips each place that an earlier call removed, either directly or
-// by replacing a value above it. When a method of [Node] finds a problem
-// before it writes, it returns the problem to fn and leaves the Doc as it
-// found it. The Apply fails with that problem only when fn returns it or
-// when the problem matches [ErrEngine]. So fn can skip the edit or try
-// another. The calls act in order, so a later call can edit a value that
-// an earlier call edited, through any path.
+// The calls act in order, so a later call can edit a value that an earlier
+// call edited, through any path. Apply skips each place that an earlier
+// call removed, either directly or by replacing a value above it.
+//
+// When a method of [Node] finds a problem before it writes, it returns the
+// problem to fn and leaves the Doc as it found it. The Apply fails with
+// that problem only when fn returns it or when the problem matches
+// [ErrEngine]. So fn can skip the edit or try another.
 //
 // After the write of each call, Apply parses the text and checks it. The
 // text must hold the values of a model of the calls, and each alias must
@@ -1040,7 +1070,7 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // as the Supported YAML section of the package documentation lists it. A
 // Set of a new key after a block scalar that ends the text without a line
 // break is one such call. The lines that it adds change the string of the
-// scalar. A read never fails so.
+// scalar. A read does not write, so it never fails that check.
 //
 // The method of such a call returns nil and leaves the Doc as it found it.
 // So the reads and the calls after it find the text before it. The Apply
@@ -1060,17 +1090,18 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // linearly with the size of the text and the number of Sets.
 //
 // When the check of the waiting Sets fails, they run again one at a time
-// until one of them fails. So the problem names the Set that failed the
+// until one of them fails. The problem thus names the Set that failed the
 // check, as it does for a Set that does not wait. Apply can thus call fn
-// again after the call of that Set, before it fails. The text and the
-// error of the Apply are the same whether a Set waits or not, unless ctx
-// ends during the Apply or a later call of fn panics. A panic wins over
-// the Sets that wait, so their check never runs. Apply checks ctx before
-// each Set that runs again after the first. When ctx has ended, Apply
-// fails with its error. Suppose that ctx ends after the call of a failing
-// Set, and that the Set is not the first that waits. Then the Apply fails
-// with the error of ctx. On a Doc whose Sets do not wait, it fails with
-// the problem of the Set.
+// again after the call of that Set, before the Apply fails.
+//
+// The text and the error of the Apply are the same whether a Set waits or
+// not, unless ctx ends during the Apply or a later call of fn panics. A
+// panic fails the Apply without the check of the Sets that wait. Apply
+// checks ctx before each Set that runs again after the first. When ctx has
+// ended, Apply fails with its error. Suppose that ctx ends after the call
+// of a failing Set, and that the Set is not the first that waits. Then the
+// Apply fails with the error of ctx. On a Doc whose Sets do not wait, it
+// fails with the problem of the Set.
 //
 // After the last call, Apply checks the text. The text must decode, and it
 // must hold the values of the model, as the package documentation
@@ -1084,11 +1115,11 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // a text of 400 keys, 3.7 KiB, took 0.5 s and allocated more than 900 MiB.
 // A Set of each of 800 counts in 130 KiB of text, half of the default byte
 // limit, took 15.9 s when each Set parsed and checked the text. The Sets
-// that wait parse and check it once, so a like Apply took 0.12 s.
+// that wait parse and check it once, so a similar Apply took 0.12 s.
 //
 // An Apply that set each key of a mapping of 20000 keys, 184 KiB of text,
 // took about 1.5 times as long as an Apply that set one of its keys. The
-// parse and the check of the text, which an Apply of one Set pays too,
+// parse and the check of the text, which an Apply of one Set also runs,
 // took most of that time.
 //
 // A program that edits untrusted input should keep the byte limits and the
@@ -1110,11 +1141,11 @@ func headerEnd(src *niceyaml.Source, line int) int {
 // A panic that leaves a call of fn fails the Apply with an error that
 // holds a [*niceyaml.PanicError] with the value and the stack of the
 // panic. A write of a [Node] lets a panic of a marshaler or of go-yaml's
-// encoder through to fn, so such a panic fails the Apply too. The panic
-// wins over a problem that the call recorded before it, and the Sets that
-// wait do not run. The error binds at the place of the call. Its message
-// names the label of [WithLabel], or "the edit", as in "the edit panicked:
-// boom".
+// encoder through to fn, so such a panic fails the Apply too. The error of
+// the panic replaces a problem that the call recorded before the panic,
+// and the Sets that wait do not run. The error binds at the place of the
+// call. Its message names the label of [WithLabel], or "the edit", as in
+// "the edit panicked: boom".
 //
 // The error of a panic matches what the value of the panic matches, except
 // the decode and syntax sentinels of the niceyaml package, such as
@@ -1124,16 +1155,18 @@ func headerEnd(src *niceyaml.Source, line int) int {
 //
 // Apply returns the first problem, bound in the user's text, and stops
 // there. A failed Apply leaves the Doc as it found it, so the Doc drops
-// every edit of the calls before the problem. Apply returns an error that
-// matches [ErrUsage], and calls fn zero times, for a path that does not
-// start at `$` or that holds a `~`. It returns an error that matches
-// [ErrNested] for a call from a Func of the same Doc. The outer Apply
-// fails with that error only when its Func returns it. A text whose
-// aliases expand past the alias limit also fails before fn runs, with the
-// error that a decode of the text gives. A path whose matches read through
-// an alias that the text does not resolve, such as an alias of a reference
-// document at a `<<` merge key, fails the Apply too. That problem reads as
-// the problem of such a path of [Node.At] does, and it binds at the alias.
+// every edit of the calls before the problem.
+//
+// Apply returns an error that matches [ErrUsage], and calls fn zero times,
+// for a path that does not start at `$` or that holds a `~`. It returns an
+// error that matches [ErrNested] for a call from a Func of the same Doc.
+// The outer Apply fails with that error only when its Func returns it. A
+// text whose aliases expand past the alias limit also fails before fn
+// runs, with the error that a decode of the text gives. A path whose
+// matches read through an alias that the text does not resolve, such as an
+// alias of a reference document at a `<<` merge key, fails the Apply too.
+// That problem reads as the problem of such a path of [Node.At] does, and
+// it binds at the alias.
 func (d *Doc) Apply(ctx context.Context, path paths.Path, fn Func, opts ...ApplyOption) error {
 	if d.applying {
 		return ErrNested
@@ -1220,7 +1253,8 @@ func (d *Doc) run(ctx context.Context, path paths.Path, fn Func, cfg applyConfig
 			// The first Set that waits runs again before the check of the
 			// context. So its problem fails the Apply in place of the
 			// error of the context. A later Set that waits finds the
-			// context ended, and the Apply fails with its error.
+			// context ended, and the Apply fails with the error of the
+			// context.
 			d.settle()
 
 			if d.callErr != nil {
@@ -1249,11 +1283,11 @@ func (d *Doc) run(ctx context.Context, path paths.Path, fn Func, cfg applyConfig
 // returns the problem that fails the Apply, as [Doc.endCall] gives it. For
 // a panic that leaves fn, call returns an error that holds a
 // [*niceyaml.PanicError], bound at n, in place of a problem that the call
-// recorded before the panic. It does not run the Sets that wait. A write
-// that a panic cut short goes back to the text that it found, also when fn
-// recovers the panic and returns. The error of the call binds in that
-// text. No state of that write, such as the detail that names it, reaches
-// the binding, a later call, or a later Apply.
+// recorded before the panic. It does not run the Sets that wait. When a
+// panic interrupts a write, call restores the text that the write found,
+// even when fn recovers the panic and returns. The error of the call binds
+// in that text. No state of that write, such as the detail that names it,
+// reaches the binding, a later call, or a later Apply.
 func (d *Doc) call(ctx context.Context, n *Node, fn Func) error {
 	returned := false
 
@@ -1265,8 +1299,8 @@ func (d *Doc) call(ctx context.Context, n *Node, fn Func) error {
 	})
 
 	if returned {
-		// A write still runs here only when fn recovered the panic that
-		// cut the write short.
+		// The flag calling is true here only when fn recovered a panic
+		// that interrupted a write.
 		if d.calling {
 			d.undoCall(true)
 
@@ -1314,18 +1348,22 @@ func (d *Doc) endApply() {
 }
 
 // Text returns the current text of the document. During an Apply, Text
-// returns the text after the last call that passed. The tokenizer can drop
-// a byte order mark after the first line of the document, as after a
-// comment line in the prefix of the document. Such a mark stays in front
-// of the line where the user wrote it. When an edit took that line away,
-// the mark stands in front of the next line of the user's text that the
-// edits kept, or goes with the text after it. When an edit wrote content
-// in front of the line of a mark in the prefix of the document, the mark
-// moves in front of that content. The tokenizer still drops it there. A
-// mark at the start of the document stands before the text of the
+// returns the text after the last call that passed.
+//
+// The tokenizer can drop a byte order mark after the first line of the
+// document. For example, it drops one after a comment line in the prefix
+// of the document. Text writes such a mark in front of the line where the
+// user wrote it. When an edit removed that line, Text writes the mark in
+// front of the next line of the user's text that the edits kept. Text
+// leaves the mark out when the edits removed all of the text after it. An
+// edit can write content in front of the line of a mark in the prefix of
+// the document. Text then writes the mark in front of that content, where
+// the tokenizer still drops it.
+//
+// A mark at the start of the document stands before the text of the
 // document, so Text leaves it out, and [FileText] keeps it. Before the
-// first edit, Text thus holds the bytes that [niceyaml.Node.Text] returns
-// for the document, without a mark at its start.
+// first edit, Text thus returns the bytes that [niceyaml.Node.Text]
+// returns for the document, without a mark at its start.
 func (d *Doc) Text() string {
 	d.settle()
 
@@ -1367,11 +1405,11 @@ func (d *Doc) textMarks() []markPlace {
 			continue
 		}
 
-		// The mark goes at the start of the line of the first byte that
-		// the edits kept from its place on, before the bytes that an edit
-		// wrote there. A mark of the prefix stays in the prefix. When an
-		// edit wrote content in front of its line, the mark goes before
-		// that content.
+		// The mark stands at the start of the line of the first byte at or
+		// after its place that the edits kept, before the bytes that an
+		// edit wrote there. A mark of the prefix remains in the prefix.
+		// When an edit wrote content in front of its line, the mark stands
+		// before that content.
 		at := strings.LastIndexByte(d.cur[:i], '\n') + 1
 		if d.marks[next] <= prefix {
 			at = min(at, content)
@@ -1424,9 +1462,9 @@ func (d *Doc) withMarks(places []markPlace) string {
 }
 
 // FileText returns the text of src, with the [Doc.Text] of each [Doc] in
-// place of the text of its document. The other documents of src keep their
-// text, and so does a byte order mark before a document. A program that
-// edits several documents of one file passes the Doc of each, in any
+// place of the text of its document. FileText keeps the text of the other
+// documents of src, and each byte order mark before a document. A program
+// that edits several documents of one file passes the Doc of each, in any
 // order. Without a Doc, FileText returns the text of src as it is. A
 // program that edits only the documents that match a test can thus pass
 // the Docs that it made, even when no document matched.

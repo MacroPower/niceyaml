@@ -36,10 +36,11 @@ import (
 // A server that passes a path or a value of the request to a call lets the
 // request decide more refusals. Such a server tests for ErrUsage,
 // ErrValue, and ErrProtected before the default case. It also tests for an
-// [*UnsupportedError] whose InValue field is true, which a value of the
-// request with an anchor or a tag fails with. A typed key of the request
-// that a [Node.SetKey] writes fails that way too when a decode reads it as
-// another value, as 1.0 reads as 1.
+// [*UnsupportedError] whose InValue field is true. A Set fails with such
+// an error when its value comes from the request and holds an anchor, or a
+// tag that [New] refuses, such as !!set. A [Node.SetKey] of a typed key of
+// the request fails with one when a decode reads the key as another value,
+// as it reads 1.0 as 1.
 var ErrUnsupported = errors.New("the engine does not edit this YAML")
 
 // Construct names a YAML construct that the engine does not edit, as the
@@ -83,7 +84,8 @@ const (
 	// with it, other than a Remove of the entry. Such a key in the YAML of
 	// a value that a Set writes is one as well, and its problem has
 	// InValue set. So is a key of another kind than a string that a SetKey
-	// writes as such text, as the float 1.0 writes 1.0, which reads as 1.
+	// writes as such text. For example, SetKey writes the float 1.0 as
+	// 1.0, which reads as 1.
 	ConstructKeyText
 	// ConstructMergeForm is a << merge key in another form than one alias
 	// of an anchored mapping of the document without a merge key of its
@@ -170,13 +172,15 @@ func (c Construct) String() string {
 // construct that the engine does not edit. It matches [ErrUnsupported].
 // The problem binds at the first token of the construct in the user's
 // text. The user changes the text there so that the call passes. Each
-// other site of the construct comes as a detail. The document is at fault
-// for a construct of its own text, so [niceyaml.IsInvalid] reports such a
-// problem. A construct in the YAML of a value that a Set writes comes from
-// the program. So does a key that a SetKey repeats in its mapping. So does
-// a typed key of a SetKey that a decode reads as another value, such as
-// the float 1.0. Its problem binds at the place of the call, InValue is
-// true, and IsInvalid does not report it.
+// other site of the construct comes as a detail.
+//
+// The document is at fault for a construct of its own text, so
+// [niceyaml.IsInvalid] reports such a problem. A construct in the YAML of
+// a value that a Set writes comes from the program. So does a key that a
+// SetKey repeats in its mapping. So does a typed key of a SetKey that a
+// decode reads as another value, such as the float 1.0. A problem of the
+// program binds at the place of the call. Its InValue field is true, and
+// IsInvalid does not report it.
 type UnsupportedError struct {
 	// The message of the problem.
 	msg string

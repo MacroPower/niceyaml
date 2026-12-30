@@ -84,9 +84,9 @@ func (d *Doc) anchorsIn(nodes ...ast.Node) *keeper {
 	return k
 }
 
-// drop leaves out each alias that starts in one of spans, bytes of text
-// that the edit takes too, and each anchor that no other alias reads. The
-// spans do not overlap, and they go from the last in the text to the
+// drop removes each alias that starts in one of spans, bytes of text that
+// the edit takes too. It then removes each anchor that no other alias
+// reads. The spans do not overlap, and the last one in the text comes
 // first.
 func (k *keeper) drop(spans []span) {
 	if len(spans) == 0 {
@@ -362,7 +362,7 @@ type parseIndex struct {
 	// to, or nil before [Doc.enclosedAliases] reads them.
 	enclosed map[*ast.AliasNode]bool
 	// The zone of each << merge key in a refused form as the parse holds
-	// it, or nil for a zone that the parse no longer holds. [Doc.liveZone]
+	// it, or nil for a zone that the parse does not hold. [Doc.liveZone]
 	// fills the map.
 	live map[*zone]*zone
 	// The merge entries of the parse by the starts of their keys, or nil
@@ -415,7 +415,7 @@ type parseIndex struct {
 // origins of its text. An edit makes a new slice of origins and does not
 // change the one before it. So the slice names the origins that the check
 // read. A call that leaves the text as it found it takes back the slice
-// before it, as [Doc.keepOrigins] does, so one parse can hold two slices.
+// before it, as [Doc.keepOrigins] does. So one parse can hold two slices.
 type originMemo[T any] struct {
 	origin []int
 	out    []T
@@ -439,10 +439,11 @@ type spanOf struct {
 }
 
 // parseIndex returns the index of the current parse of the text. It makes
-// a new index after each parse. The Doc keeps one other index: the index
-// of the text that the call running found, which a check can show again,
-// or else the index of the parse before. A Move parses the text twice, so
-// the text that the call found can lie two parses back.
+// a new index after each parse. The Doc keeps one other index. It is the
+// index of the text that the call running found, or else the index of the
+// parse before. A check can show again the text that the call found. A
+// Move parses the text twice, so the text that the call found can lie two
+// parses back.
 func (d *Doc) parseIndex() *parseIndex {
 	switch {
 	case d.index != nil && d.index.node == d.node:
@@ -462,9 +463,9 @@ func (d *Doc) parseIndex() *parseIndex {
 
 // tree returns the index of the current parse with the parent of each node
 // and the index of each item. It reads them from the walk of the parse on
-// its first call for the parse. The parent of a node is the node of its
-// first visit. A later visit of a node, or of the root, does not add
-// parents.
+// its first call for the parse. The parent of a node is the node that
+// holds it at its first visit. A later visit of a node, or of the root,
+// does not add parents.
 func (d *Doc) tree() *parseIndex {
 	t := d.parseIndex()
 	if t.parent != nil {
@@ -583,8 +584,8 @@ type walkBuilder struct {
 // level returns the visitor that visits the children of the node at the
 // index at, which lies one level above depth. [ast.Walk] walks the tree
 // depth first, and it visits the children of a node with the visitor that
-// the node returned. It is through with that visitor before it visits the
-// next node of the same depth, so each depth needs one visitor.
+// the node returned. It finishes with that visitor before it visits the
+// next node of the same depth. So each depth needs one visitor.
 func (b *walkBuilder) level(depth int, at int32) *walkRecorder {
 	if depth == len(b.levels) {
 		b.levels = append(b.levels, &walkRecorder{b: b, depth: depth})
@@ -620,8 +621,9 @@ func (r *walkRecorder) Visit(node ast.Node) ast.Visitor {
 }
 
 // inspect calls f for each node of the tree of the current parse, as
-// [astnode.Inspect] calls it from the root, from the walk of the parse.
-// When f returns false, inspect skips the nodes below the node.
+// [astnode.Inspect] calls it from the root. It reads the nodes from the
+// walk of the parse. When f returns false, inspect skips the nodes below
+// the node.
 func (d *Doc) inspect(f func(ast.Node) bool) {
 	w := d.walked()
 
@@ -647,8 +649,8 @@ func (d *Doc) tokens() token.Tokens {
 }
 
 // commentTokens returns the comment tokens of the Source of the current
-// parse, in the order of the text, which it reads on its first call for
-// the parse. The caller must not change the returned slice.
+// parse, in the order of the text. It reads them on its first call for the
+// parse. The caller must not change the returned slice.
 func (d *Doc) commentTokens() token.Tokens {
 	t := d.parseIndex()
 	if t.commentToks == nil {

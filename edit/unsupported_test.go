@@ -134,8 +134,9 @@ func unsupportedProblem(t *testing.T, err error, unsupported *edit.UnsupportedEr
 	return niceyaml.ErrorTree{}
 }
 
-// assertFix checks that the first detail of the problem of unsupported, an
-// error that err holds, without a place, holds the words of its Fix.
+// assertFix checks the problem of unsupported, an error that err holds.
+// The first detail of that problem without a place must hold the words of
+// the Fix of unsupported.
 func assertFix(t *testing.T, err error, unsupported *edit.UnsupportedError) {
 	t.Helper()
 

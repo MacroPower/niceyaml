@@ -38,8 +38,8 @@ func TestNode_Move(t *testing.T) {
 	}{
 		"value that holds an explicit key out of a mapping whose merge key comes after it": {
 			// Control: the Move changes the keys of the root and reaches
-			// the explicit key inside the value at the step of its place,
-			// and the explicit key comes first in the text.
+			// the explicit key inside the value at the step of its place.
+			// The explicit key comes first in the text.
 			before: stringtest.LinesLF("r1:", "  ? c", "  : 1", "<<: {a: q}"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.r1"), paths.MustParse("$.z")}},
 			err: "test.yaml:2:3: $.r1.c: cafe.jacobcolvin.com/v1 moves $.r1 to $.z, which reaches an entry with an " +
@@ -65,10 +65,11 @@ func TestNode_Move(t *testing.T) {
 				"explicit key",
 		},
 		"empty value under a string tag into a flow mapping beside a block scalar that go-yaml misreads": {
-			// The Move writes the empty string that the empty value under
-			// !!str reads, in quotes after the tag, which YAML reads
-			// alike. New takes the strip block scalar whose last line ends
-			// with spaces, as go-yaml reads it, and the Move keeps it.
+			// The empty value under !!str reads as the empty string. The
+			// Move writes that string in quotes after the tag, and YAML
+			// reads both alike. New takes the strip block scalar whose
+			// last line ends with spaces, as go-yaml reads it, and the
+			// Move keeps it.
 			before: stringtest.LinesLF("r0: [{a: 1}]", "r1: |-", "  y z", "   ", "a: !!str"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.a"), paths.MustParse("$.r0[0].z")}},
 			want:   stringtest.LinesLF("r0: [{a: 1, z: !!str ''}]", "r1: |-", "  y z", "   "),
@@ -109,8 +110,8 @@ func TestNode_Move(t *testing.T) {
 			err:    "but <<: *s at 4:3 also brings in a, so $.m then hides the a of $.s",
 		},
 		"mapping with a repeated key through an alias": {
-			// The alias would come before its anchor at target, and the
-			// move does not write a copy.
+			// At target, the alias comes before its anchor, and the move
+			// does not write a copy.
 			before: stringtest.LinesLF("t:", "  q: 1", "a: &x {k: 1, k: 2}", "m:", "  d: *x"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("m"), paths.MustParse("$.t.z")}},
 			dup:    true,
@@ -118,7 +119,8 @@ func TestNode_Move(t *testing.T) {
 		},
 		"entry below a scalar under a local tag": {
 			// A scalar does not hold a value below it, whatever its tag,
-			// so the text stays, as below an untagged scalar.
+			// so the move does not change the text, as below an untagged
+			// scalar.
 			before: "- !t x\n",
 			moves:  [][2]paths.Path{{paths.MustParse("$[0].k"), paths.MustParse("$[0].z")}},
 			want:   "- !t x\n",
@@ -132,15 +134,15 @@ func TestNode_Move(t *testing.T) {
 			want: "c: !t x\n",
 		},
 		"entry of a block scalar key without a value": {
-			// The lines of the key stay with the key, so the move takes
-			// the null of the entry.
+			// The key spans the lines of the block scalar, and the move
+			// fails at the explicit key.
 			before: stringtest.LinesLF("a:", "  ? |", "    x", "  k: 1", "b: 1"),
 			moves:  [][2]paths.Path{{paths.MustParse(`$.a.'x\n'`), paths.Doc().Child("c")}},
 			err:    "test.yaml:2:3: $.a.'x\\n': cafe.jacobcolvin.com/v1 moves $.a.'x\\n' to $.c, which reaches an entry with an explicit key, and cafe does not edit such an entry other than by removing it",
 		},
 		"block scalar to a new key after a deeper comment line of the entry before it": {
 			// The comment line that the user indented past the key of a
-			// belongs to a, so the moved entry goes after it.
+			// belongs to a, so the move writes the entry after it.
 			before: stringtest.LinesLF("s: |-", "  l1", "  l2", "m:", "  a: x", "    # note", "b: 1"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("s"), paths.MustParse("$.m.z")}},
 			want:   stringtest.LinesLF("m:", "  a: x", "    # note", "  z: |-", "    l1", "    l2", "b: 1"),
@@ -153,8 +155,8 @@ func TestNode_Move(t *testing.T) {
 			value:  map[string]any{"m": map[string]any{"a": "x", "z": " l1\nl2"}, "b": uint64(1)},
 		},
 		"block scalar with an indentation indicator to a new key after a deep comment line of the entry before it": {
-			// The comment line belongs to k, so the scalar goes after it,
-			// and the comment stays.
+			// The comment line belongs to k, so the move writes the scalar
+			// after it.
 			before: stringtest.LinesLF("a: >2", "   x", "m:", "  k: 1", "           # d"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.m.z")}},
 			want:   stringtest.LinesLF("m:", "  k: 1", "           # d", "  z: >2", "     x"),
@@ -167,11 +169,10 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("a: x", "c: y", "  # d", "z: |-", "  l1", "  l2"),
 		},
 		"anchored mapping into a merged entry, after which a merge list reads its anchor in place of a copy": {
-			// Sweep case 24152/19354. The anchor x0 goes to the first
-			// alias that reads it, under the merge key of r1. Target keeps
-			// its anchor too, so the merge list of the root reads the d of
-			// target in place of the d of the copy that r1 merges. Both
-			// read the d of a.
+			// Sweep case 24152/19354. The path to target looks k up
+			// through the merge key of the root, which merges a sequence
+			// of aliases. So the move fails, and it does not change the
+			// anchor x0, which that sequence and the merge key of r1 read.
 			before: stringtest.LinesLF("a: &x0", "  d: []", "r1: &x1", "  <<: *x0", "  k: {}", "<<: [*x0, *x1]"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.k.n")}},
 			err:    "test.yaml:6:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.k.n, which goes through a merge key that merges a sequence of aliases, and cafe does not edit through such a merge key",
@@ -191,8 +192,9 @@ func TestNode_Move(t *testing.T) {
 		},
 		"block scalar to the end of a document before a comment line deeper than its text": {
 			// The comment line above the next "---" belongs to the next
-			// document, so the moved entry goes above it. The lines of the
-			// block scalar go one space past the comment line.
+			// document, so the move writes the entry above it. The move
+			// indents the lines of the block scalar one space past the
+			// comment line.
 			before: stringtest.LinesLF("m: |", "  x", "z:", "  k: 1", "    # d", "---", "y: 3"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("m"), paths.MustParse("$.z.n")}},
 			want:   stringtest.LinesLF("z:", "  k: 1", `  "n": |`, "     x"),
@@ -204,21 +206,23 @@ func TestNode_Move(t *testing.T) {
 		},
 		"entry that hides a merged key": {
 			// After the move, the mapping reads the a that the merge key
-			// brings in, so the check after the last call fails the Apply.
+			// brings in. The call fails, because the merge key merges a
+			// mapping written in place.
 			before: stringtest.LinesLF("<<: {a: 1}", "a: 2"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.Doc().Child("z")}},
 			err:    "test.yaml:1:1: $: cafe.jacobcolvin.com/v1 moves $.a to $.z, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
 		},
 		"anchored value past its alias, into the mapping of an alias": {
-			// Target reads the mapping of r through *x1, so the value goes
-			// there, after *x0, which reads its anchor.
+			// Target reads the mapping of r through *x1, so the place of
+			// the value lies after *x0, which reads its anchor.
 			before: stringtest.LinesLF("v: [&x0 {c: 1}]", "r: &x1", "  m: *x0", "  k: {}", "s: *x1"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("v"), paths.MustParse("$.s.k.z")}},
 			err:    "test.yaml:3:6: $.r.m: cafe.jacobcolvin.com/v1 moves $.v to $.s.k.z, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
 		},
 		"anchored value to a target before a merge key of the root that reads it": {
-			// The path to target reads the merge key, so the value goes in
-			// at target while the anchor stays in place.
+			// The path to target reads the merge key, so the move first
+			// inserts the value at target and then removes it from its
+			// place.
 			before: stringtest.LinesLF("r0: &x0 {a: 2}", "r1:", "  b: 1", "<<: *x0"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("r0"), paths.MustParse("$.r1.z0")}},
 			want:   stringtest.LinesLF("r1:", "  b: 1", "  z0: &x0 {a: 2}", "<<: *x0"),
@@ -285,8 +289,8 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.JoinLF("l:", "- |", "  x", "z: |", "  y"),
 		},
 		"block scalar with an indentation indicator, after a deep comment line of the entry before it": {
-			// The comment line belongs to c, so the moved scalar goes
-			// after it and keeps its indicator.
+			// The comment line belongs to c, so the move writes the scalar
+			// after it, with its indicator.
 			before: stringtest.LinesLF("a:", "  - >2", "      x", "  - y", "b:", "  c: 1", "              # d"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.a[0]"), paths.MustParse("$.b.d")}},
 			want:   stringtest.LinesLF("a:", "  - y", "b:", "  c: 1", "              # d", "  d: >2", "      x"),
@@ -297,8 +301,8 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.JoinLF("a: |", "  x", "c: 1"),
 		},
 		"block scalar with keep chomping, into a mapping before a blank line": {
-			// The blank line after the block scalar goes with it, and it
-			// takes the place of the blank line where it goes.
+			// The move takes the blank line after the block scalar with
+			// it, and that line replaces the blank line at target.
 			before: stringtest.LinesLF("a: |+", "  x", "", "b:", "  k: 1", "", "c: 2"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.b.a")}},
 			want:   stringtest.LinesLF("b:", "  k: 1", "  a: |+", "    x", "", "c: 2"),
@@ -314,23 +318,23 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("b:", "  k: 1", "  a:", "    s: |+", "      x", "", "    # c", "", "c: 2"),
 		},
 		"block scalar with keep chomping to the end of a text without a final newline": {
-			// The blank line that the string of the block scalar holds
-			// keeps its line break, so the text takes a final newline.
+			// The move fails at the merge key of the root, which merges a
+			// mapping written in place.
 			before: stringtest.JoinLF("x: |+", "  q", "", "<<: {}"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("x"), paths.Doc().Child("z0")}},
 			err:    "test.yaml:4:1: $: cafe.jacobcolvin.com/v1 moves $.x to $.z0, which changes the keys of a merge through a merge key that merges a mapping written in place, and cafe does not change the keys of such a merge",
 		},
 		"entry after a block scalar with keep chomping and an indentation indicator, before a blank line": {
-			// The blank line after the entry goes with it, so that the
+			// The move removes the blank line with the entry, so that the
 			// block scalar does not take it.
 			before: stringtest.LinesLF("r0:", "  b:", "    - |+2", "        w", "  p:", "", "r1: []"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.r0.p"), paths.MustParse("$.r0.b[1]")}},
 			want:   stringtest.LinesLF("r0:", "  b:", "    - |+2", "        w", "    -", "r1: []"),
 		},
 		"folded block scalar with strip chomping before a last line of spaces, out of its mapping": {
-			// The line of spaces holds more spaces than the lines of the
-			// scalar indent by where it goes, so it does not stay after
-			// the scalar.
+			// The line of spaces holds more spaces than the indent of the
+			// scalar at target. So the move does not write it after the
+			// scalar.
 			before: stringtest.JoinLF("r1:", "  p: >-", "      z", "     "),
 			moves:  [][2]paths.Path{{paths.MustParse("$.r1.p"), paths.Doc().Child("z")}},
 			want:   stringtest.LinesLF("r1: {}", "z: >-", "    z"),
@@ -342,8 +346,8 @@ func TestNode_Move(t *testing.T) {
 		},
 		"entry to a key with a byte that is not UTF-8 that go-yaml's encoder writes in double quotes": {
 			// The encoder refuses the key, so the key takes the double
-			// quotes that keep the byte as it is, and the check of the
-			// text names it.
+			// quotes that keep the byte as it is. The check of the text
+			// names the byte.
 			before: "a: 1\n",
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.Doc().Child("x: \xff")}},
 			err: "test.yaml:1:1: $.a~: the edit writes the byte 0xff, which is not UTF-8, " +
@@ -560,7 +564,8 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.c.a"), paths.MustParse("$.d.e")}},
 			want:   stringtest.LinesLF("c: !!map {}", "d:", "  k: 1", "  e: [x,", "   y]"),
 		},
-		// A line of the value that holds only spaces stays empty.
+		// The move writes a line of the value that holds only spaces as an
+		// empty line.
 		"flow sequence with a line of spaces in a flow mapping to a new key": {
 			before: stringtest.LinesLF("c: {a: [x,", "   ", " y]}", "d: 1"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.c.a"), paths.Doc().Child("e")}},
@@ -591,8 +596,8 @@ func TestNode_Move(t *testing.T) {
 			moves:  [][2]paths.Path{{paths.MustParse("$.c.a"), paths.MustParse("$.d.e")}},
 			want:   stringtest.LinesLF("c: {}", "d:", "  k: 1", "  e: x", "   y"),
 		},
-		// A flow collection of several lines goes on one line in a flow
-		// collection, as flow style writes it.
+		// The move writes a flow collection of several lines on one line
+		// inside a flow collection, as flow style does.
 		"flow sequence of two lines in a flow mapping to a nested flow sequence": {
 			before: stringtest.LinesLF("c: {a: [x,", " y]}", "d:", "  k: [1]"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.c.a"), paths.MustParse("$.d.k[1]")}},
@@ -805,14 +810,15 @@ func TestNode_Move(t *testing.T) {
 			err:    `test.yaml:2:5: $.l[0]: cafe.jacobcolvin.com/v1 moves $.l[0] to $.l[3], but l holds 2 items`,
 		},
 		"entry with a comment line deeper than its key": {
-			// The comment line belongs to the entry, as a removal of the
-			// entry takes it, so it moves with the entry.
+			// The comment line belongs to the entry, so the move takes it
+			// with the entry, as a removal of the entry does.
 			before: stringtest.LinesLF("a: 1", "b: 2", "   # c", "d: 3"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("b"), paths.Doc().Child("z")}},
 			want:   stringtest.LinesLF("a: 1", "d: 3", "z: 2", "   # c"),
 		},
 		"entry with a comment line at the column of its key": {
-			// The comment line does not belong to the entry, so it stays.
+			// The comment line does not belong to the entry, so the move
+			// leaves it in its place.
 			before: stringtest.LinesLF("a: 1", "b: 2", "# c", "d: 3"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("b"), paths.Doc().Child("z")}},
 			want:   stringtest.LinesLF("a: 1", "# c", "d: 3", "z: 2"),
@@ -855,7 +861,8 @@ func TestNode_Move(t *testing.T) {
 			want:   stringtest.LinesLF("a: # todo", "  b:", "    c: 5", "  # b: 1", "x: {}"),
 		},
 		"to a key below an alias of null": {
-			// The mapping goes at the anchor, so each alias reads it.
+			// The move writes the mapping at the anchor, so each alias
+			// reads it.
 			before: stringtest.LinesLF("x: 5", "a: &y ~", "b: *y"),
 			moves:  [][2]paths.Path{{paths.MustParse("$.x"), paths.MustParse("$.b.c")}},
 			want:   stringtest.LinesLF("a: &y", "  c: 5", "b: *y"),
@@ -1095,8 +1102,8 @@ func TestNode_Move(t *testing.T) {
 			err:    `test.yaml:1:1: $.a: cafe.jacobcolvin.com/v1 moves "a" to $.b.q, which lies inside it`,
 		},
 		"alias before its anchor": {
-			// The alias would come before its anchor at target, and the
-			// move does not write a copy.
+			// At target, the alias comes before its anchor, and the move
+			// does not write a copy.
 			before: stringtest.LinesLF("z:", "  q: 1", "a: &x 1", "b: *x"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("b"), paths.MustParse("$.z.b")}},
 			err:    "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 moves $.b to $.z.b, after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
@@ -1138,7 +1145,8 @@ func TestNode_Move(t *testing.T) {
 			err:    "test.yaml:5:3: $.svc.port: cafe.jacobcolvin.com/v1 moves $.svc.port to $.l[0], but <<: *d at 4:3 also brings in port, so $.svc still reads port",
 		},
 		"tagged empty value before a less indented key": {
-			// The tag at z holds a null, and b stays beside r0.
+			// The empty value under the tag at z reads as the empty
+			// string, and b remains an entry beside r0.
 			before: stringtest.LinesLF("r0:", "  a: 1", "b: 2", "x: !!str"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("x"), paths.MustParse("$.r0.z")}},
 			want:   stringtest.LinesLF("r0:", "  a: 1", "  z: !!str", "b: 2"),
@@ -1167,7 +1175,7 @@ func TestNode_Move(t *testing.T) {
 		"anchored value with an anchor that the copy defines for target": {
 			before: stringtest.LinesLF("a:", "  m1: &f [&h 3]", "  m2: *h", "b: *f", "l:", "  - 0"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("a"), paths.MustParse("$.l[1]")}},
-			// The alias at b would come before the anchor &f at target.
+			// After the move, the alias at b comes before the anchor &f.
 			err: "test.yaml:4:4: $.b: cafe.jacobcolvin.com/v1 moves $.a to $.l[1], after which this alias comes before the anchor that it reads, and cafe does not write a copy of a value at its alias",
 		},
 		"anchor before its alias stays at the target": {
@@ -1200,8 +1208,8 @@ func TestNode_Move(t *testing.T) {
 			value:  map[string]any{"q": []any{"x\n\n\n"}},
 		},
 		"block mapping with a key that holds a colon into a flow mapping": {
-			// The key takes the text of go-yaml's flow encoder, which
-			// quotes it.
+			// The move fails at the block value, so it does not write the
+			// key in flow style.
 			before: stringtest.LinesLF("m: {a: 1}", "z:", "  x:y: 2"),
 			moves:  [][2]paths.Path{{paths.Doc().Child("z"), paths.MustParse("$.m.q")}},
 			err:    "test.yaml:3:3: $.z: cafe.jacobcolvin.com/v1 moves $.z to $.m.q, which puts a block value inside a flow collection, and cafe does not move a block value into a flow collection",
@@ -1427,7 +1435,8 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("m:", "  x: 1", "  a: 1", "  y: 2"),
 		},
 		"from between a blank line of a block scalar without text and a comment line": {
-			// The comment line goes right after the blank line.
+			// The move leaves the comment line directly after the blank
+			// line.
 			before: stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1"),
 			path:   paths.Doc().Child("z"),
 			target: paths.Doc().Child("y"),
@@ -1441,8 +1450,8 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", `"y": 1`, "", "# c", "b: 1"),
 		},
 		"in place between a blank line of a block scalar without text and a comment line": {
-			// The value leaves its place before it goes back, and the text
-			// ends as it started.
+			// The move removes the value from its place before it writes
+			// the value back, and the text ends as it started.
 			before: stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1", "q: 1"),
 			path:   paths.Doc().Child("z"),
 			target: paths.Doc().Child("z"),
@@ -1450,8 +1459,8 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "", "z: 1", "# c", "b: 1", "q: 1"),
 		},
 		"before a key after a blank line of a block scalar without text with a comment line": {
-			// The comment line of the entry goes right after the blank
-			// line.
+			// The move writes the comment line of the entry directly after
+			// the blank line.
 			before: stringtest.LinesLF("a: |", "", "b: 1", "# c", "c: 1"),
 			path:   paths.Doc().Child("c"),
 			target: paths.Doc().Child("x"),
@@ -1466,7 +1475,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("a: |", "", "x: 1", "b: 1"),
 		},
 		"block scalar without text after a key before a blank line and a comment line": {
-			// The comment line goes right after the blank line of the
+			// The comment line comes directly after the blank line of the
 			// value.
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: |"),
 			path:   paths.Doc().Child("x"),
@@ -1561,7 +1570,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", `"y": |`, "", "b: 1"),
 		},
 		"block scalar without text before a key after a blank line and a comment line": {
-			// The comment line goes after the value and not after a blank
+			// The comment line comes after the value and not after a blank
 			// line.
 			before: stringtest.LinesLF("a: 1", "", "# c", "b: 1", "x: |"),
 			path:   paths.Doc().Child("x"),
@@ -1576,7 +1585,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("m:", `  "y": |`, "", "# c", "b: 1"),
 		},
 		"block scalar without text into a null mapping before a blank line and an indented comment line": {
-			// The comment line indents past the new key, so it would be
+			// The comment line indents past the new key, so it reads as
 			// text of the scalar.
 			before: stringtest.LinesLF("x: |", "m:", "", "    # c", "b: 1"),
 			path:   paths.Doc().Child("x"),
@@ -1618,7 +1627,7 @@ func TestNode_Move_Placement(t *testing.T) {
 		},
 		"block scalar without text after a key before a blank line with spaces and a comment line": {
 			// The edit writes the blank line empty after the value, so the
-			// comment line goes right after the edit.
+			// comment line comes directly after the edit.
 			before: stringtest.LinesLF("a: 1", "   ", "# c", "b: 1", "x: |"),
 			path:   paths.Doc().Child("x"),
 			target: paths.Doc().Child("y"),
@@ -1688,8 +1697,8 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("a: 1", `"y": &q`, "  |", "", "# c"),
 		},
 		"block scalar without text below its key into a null mapping before a blank line and a comment line at the new key": {
-			// The new key goes on its own line below the key of the
-			// mapping, and the comment line ends the scalar of the new
+			// The move writes the new key on its own line below the key of
+			// the mapping. The comment line ends the scalar of the new
 			// key.
 			before: stringtest.LinesLF("x:", "  |", "m:", "", "  # c", "b: 1"),
 			path:   paths.Doc().Child("x"),
@@ -1697,7 +1706,7 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("m:", `  "y":`, "    |", "", "  # c", "b: 1"),
 		},
 		"block scalar without text below its key into a null mapping before a blank line and an indented comment line": {
-			// The comment line indents past the new key, so it would be
+			// The comment line indents past the new key, so it reads as
 			// text of the scalar.
 			before: stringtest.LinesLF("x:", "  |", "m:", "", "    # c", "b: 1"),
 			path:   paths.Doc().Child("x"),
@@ -1991,8 +2000,9 @@ func TestNode_Move_Placement(t *testing.T) {
 			want:   stringtest.LinesLF("s: &s", "  b: 2", "  a: 1", "t: *s"),
 		},
 		"own path of a key that a merge key also brings in": {
-			// The own c stays after the merge key, so the merge key does
-			// not refuse the Move.
+			// The Move writes the own c after the merge key again and
+			// keeps the keys of the mapping. So the merge key does not
+			// refuse the Move.
 			before: stringtest.LinesLF("s: &s {c: 9}", "m:", "  <<: *s", "  a: 1", "  c: 3"),
 			path:   paths.Doc().Child("m").Child("c"),
 			target: paths.Doc().Child("m").Child("c"),
@@ -2092,8 +2102,9 @@ func TestNode_Move_Index(t *testing.T) {
 			nodes: []paths.Path{steps.Index(1), steps.Index(2), steps.Index(0)},
 		},
 		"first item to the last index": {
-			// The value goes before the item that holds the index as the
-			// call found the text, so it lands at the index before it.
+			// The move writes the value before the item that holds the
+			// index in the text that the call found. So the value takes
+			// the index before that index.
 			before: stringtest.LinesLF("steps:", "  - a", "  - b", "  - c"),
 			path:   steps.Index(0),
 			target: steps.Index(2),
@@ -2108,8 +2119,8 @@ func TestNode_Move_Index(t *testing.T) {
 			nodes:  []paths.Path{steps.Index(0), steps.Index(1), steps.Index(2)},
 		},
 		"item to the index after it between blank lines": {
-			// The order stays, but the blank line after the item goes, as
-			// for each Move.
+			// The Move keeps the order, but it deletes the blank line
+			// after the item, as each Move does.
 			before: stringtest.LinesLF("steps:", "  - a", "", "  - b # B", "", "  - c"),
 			path:   steps.Index(1),
 			target: steps.Index(2),
@@ -2267,7 +2278,7 @@ func TestNode_Move_Empty(t *testing.T) {
 func TestNode_Move_AfterFirstWrite(t *testing.T) {
 	t.Parallel()
 
-	// The first write gives an empty text a final newline, so a Move that
+	// The first write gives an empty text a final newline. So a Move that
 	// cuts the last lines after it keeps that line break, as in any text
 	// that ends with one.
 	tcs := map[string]struct {

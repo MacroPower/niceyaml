@@ -19,9 +19,9 @@ import (
 
 // init has every decode refuse a value of type [Node] or [Doc], as
 // [unmarshaler.Refuse] describes. A type with a field of either type is a
-// mistake of the program and no fault of the document, so each error comes
-// inside [niceyaml.Unchecked]. An encode refuses such a value too when it
-// is not behind a pointer, as [marshaler.RefuseValue] describes.
+// mistake of the program, not of the document, so each error comes inside
+// [niceyaml.Unchecked]. An encode refuses such a value too when it is not
+// behind a pointer, as [marshaler.RefuseValue] describes.
 //
 //nolint:gochecknoinits // The niceyaml package cannot import edit, so edit names the types when it loads.
 func init() {
@@ -55,23 +55,24 @@ func init() {
 // node from [Node.At] reads and edits the place.
 //
 // A node loses its place when an edit removes the place, either directly
-// or by replacing a value above it. The edit can reach the place through
-// another path than the node, such as the anchor of an alias on the path
-// of the node. The problem binds where a problem at the place of the edit
-// that removed the place bound before that edit. It has the path of that
-// problem, as the Errors section of the package documentation gives it.
-// Its details name calls by the rule of that section. A place that the
-// user wrote thus gives its own path. A place that an earlier call created
-// gives the path of its site. The message of the problem names the place
-// that the call asked for.
+// or by replacing a value that holds it. The edit can reach the place
+// through another path than the node, such as the anchor of an alias on
+// the path of the node. The problem binds where a problem at the place of
+// the edit that removed the place bound before that edit. It has the path
+// of that problem, as the Errors section of the package documentation
+// gives it. Its details name calls by the rule of that section. A place
+// that the user wrote thus gives its own path. A place that an earlier
+// call created gives the path of its site. The message of the problem
+// names the place that the call asked for.
 //
 // A node also loses its place when an edit leaves the value of the node in
 // the text but makes the path of the node read another value. A rename of
-// a key that a `<<` merge key brings in does so when the mapping of the
-// merge key holds an entry under the new name. The problem binds where a
-// problem at the value of the node binds, with the path of that problem.
-// When the text no longer holds that value, the problem binds at the value
-// that the path of the node reads. Its message names the path of the node.
+// a key that a `<<` merge key brings in has that effect when the mapping
+// of the merge key holds an entry under the new name. The problem binds
+// where a problem at the value of the node binds, with the path of that
+// problem. When the text no longer holds that value, the problem binds at
+// the value that the path of the node reads. Its message names the path of
+// the node.
 //
 // Through any other node, a read returns what the text holds.
 //
@@ -86,11 +87,13 @@ func init() {
 // [ErrEngine]. Apply parses and checks the text after each write, as
 // [Doc.Apply] describes. A problem of that check fails the Apply whatever
 // the Func returns. The method that wrote returns nil for it and leaves
-// the Doc as it found it. A node takes edits until the Apply that gave it
-// returns. After that, each method that edits or decodes returns
-// [ErrEnded], and so do [Node.Exists] and [Node.Nodes]. Kind, Len, Scalar,
-// HeadComment, and LineComment then answer as they do for a place that
-// does not hold a value.
+// the Doc as it found it.
+//
+// A node takes edits until the Apply that gave it returns. After that,
+// each method that edits or decodes returns [ErrEnded], and so do
+// [Node.Exists] and [Node.Nodes]. Kind, Len, Scalar, HeadComment, and
+// LineComment then answer as they do for a place that does not hold a
+// value.
 //
 // The methods that run code of the caller take a context. [Node.Set] and
 // [Node.Insert] run marshalers, and [Node.Decode] runs unmarshalers, so
@@ -101,8 +104,9 @@ func init() {
 //
 // Receive instances as the argument of a [Func], or from [Node.At] or
 // [Node.Nodes]. A decode does not fill a Node, so a value for a field of
-// type *Node fails the decode by the rule that the Decoding section of the
-// [niceyaml] package documentation gives for a [niceyaml.Node].
+// type *Node fails the decode. That failure follows the rule that the
+// Decoding section of the [niceyaml] package documentation gives for a
+// [niceyaml.Node].
 type Node struct {
 	d *Doc
 	// The problem of the path that At took, which each method that edits
@@ -149,9 +153,10 @@ type hiddenEntry struct {
 	depth int
 }
 
-// through returns the entries of hidden, the entries that a later entry of
-// their key hides on from, a path, that path leads through as from does.
-// Path then shares the selectors of from through the key of each.
+// through returns the entries of hidden that path leads through. Hidden
+// holds the entries that the path from leads through and that a later
+// entry of their key hides. Path leads through an entry when it shares the
+// selectors of from through the key of the entry.
 func through(hidden []hiddenEntry, from, path paths.Path) []hiddenEntry {
 	for i, h := range hidden {
 		if path.Len() < h.depth {
@@ -209,15 +214,15 @@ type selected struct {
 // repeats. A Source of [niceyaml.WithAllowDuplicateKeys] holds such
 // entries, and any Source holds them for two keys of one text that a
 // decode names apart, such as ~ and "~". The selectors after the selector
-// read below them. Matches leaves out each place that does not hold a
-// value. A path that selects more than one value also leaves out each
-// place that is a protected value or lies inside one, through any alias or
-// merge key.
+// read below them.
+//
+// Matches leaves out each place that does not hold a value. A path that
+// selects more than one value also leaves out each place that is a
+// protected value or lies inside one, through any alias or merge key.
 func (d *Doc) matches(path paths.Path) ([]*Node, error) {
 	// An empty document does not hold a value, but its root is a place
 	// where a Set writes the first value. So `$` selects the root, unless
-	// a guard of the Apply protects it, and any other path selects
-	// nothing.
+	// a guard of the Apply protects it. No other path selects a place.
 	if d.node.IsEmpty() {
 		if path.IsRoot() && !slices.ContainsFunc(d.guards, (*guard).atRoot) {
 			return []*Node{d.newNode(paths.Doc())}, nil
@@ -301,8 +306,8 @@ func (d *Doc) selectFrom(s *selection, from ast.Node, base paths.Path, hidden []
 			listed, err = res.MatchesFrom(from, start.Append(sels[:j+1]...))
 		case recursive:
 			// The matches of rel passed, so a failure here comes from an
-			// alias that `..*` lists and `..name` passes by. The decode of
-			// the text then fails.
+			// alias that `..*` lists and `..name` skips. The decode of the
+			// text then fails.
 			listed, err = res.MatchesFrom(from, start.Append(sels[:j]...).RecursiveAll())
 		default:
 			continue
@@ -383,7 +388,7 @@ func (d *Doc) addSelected(s *selection, path paths.Path, hidden []hiddenEntry) {
 	key, start := any(path.String()), len(d.cur)
 
 	if err == nil {
-		// An item is its sequence and its index.
+		// The key of an item is its sequence and its index.
 		switch {
 		case p.entry != nil:
 			key = p.entry
@@ -426,16 +431,16 @@ func (d *Doc) hiddenAt(s *selection, path paths.Path, hidden []hiddenEntry) []*a
 // names such a key as it names the key of the entry. A Source of
 // [niceyaml.WithAllowDuplicateKeys] holds such keys, and any Source holds
 // them for two keys of one text that a decode names apart, such as ~ and
-// "~". A path of that name selects the last of them, so it selects none of
-// the others: a later entry of their key hides them. An entry that a `<<`
-// merge key brings in is not an entry of the mapping that merges it, so
-// hiddenIn holds none for it.
+// "~". A path of that name selects only the last of them, because a later
+// entry of their key hides each of the others. An entry that a `<<` merge
+// key brings in is not an entry of the mapping that merges it, so hiddenIn
+// does not return entries for it.
 func (d *Doc) hiddenIn(content ast.Node) map[*ast.MappingValueNode][]*ast.MappingValueNode {
 	res := d.node.DocumentResolver()
 	entries, _ := astnode.Entries(content)
 
-	// The parser names each key by its path, and the path of the Apply by
-	// its name.
+	// The parser names each key by its path, and the path of the Apply
+	// names the key by its name.
 	var (
 		before = make(map[[2]string][]*ast.MappingValueNode)
 		out    = make(map[*ast.MappingValueNode][]*ast.MappingValueNode)
@@ -486,8 +491,8 @@ type guard struct {
 	// its origin, so the origin finds the value after each call, as
 	// [Doc.guardPlace] reads it.
 	at int
-	// Whether the node holds the protected value, rather than being it,
-	// for a path that a reference document decides.
+	// Whether the node holds the protected value but is not that value. It
+	// is true for a path that a reference document decides.
 	holds bool
 }
 
@@ -502,13 +507,14 @@ func (g *guard) atRoot() bool {
 // The guard holds the node by the bytes of its text, as [Doc.guardPlace]
 // finds them. An edit of the value through any path thus reaches it, and
 // an edit of an alias that reads it does not. A path that does not hold a
-// value guards the path as the Apply found it. No edit reaches a value of
-// a reference document. A path that such a document decides, as [Node.At]
-// describes, does not reach a node. Its lookup stops at an alias of that
-// document. So its guard holds the value whose lookup reads the alias
-// instead. That value is the alias, or the mapping of the outermost `<<`
-// merge key that holds it, as [Doc.ownerPath] names it. That value holds
-// the protected value.
+// value guards the path as the Apply found it.
+//
+// No edit reaches a value of a reference document. A path that such a
+// document decides, as [Node.At] describes, does not reach a node. Its
+// lookup stops at an alias of that document. So its guard instead holds
+// the value whose lookup reads the alias. That value is the alias, or the
+// mapping of the outermost `<<` merge key that holds it, as
+// [Doc.ownerPath] names it. That value holds the protected value.
 func (d *Doc) guardValues() {
 	d.guards = nil
 
@@ -545,8 +551,8 @@ func (d *Doc) guardValues() {
 // value starts with a byte of the origin of g. The path of the node of g
 // picks that place where it reaches one. Otherwise, as after an edit of an
 // alias on that path, the first entry of the text whose key starts with
-// that byte does. Each call keeps the bytes of a protected value. It
-// reports false when the text does not hold the value.
+// that byte does. Each call keeps the bytes of a protected value. The
+// function reports false when the text does not hold the value.
 func (d *Doc) guardPlace(g *guard) (*place, bool) {
 	if g.node == nil {
 		return nil, false
@@ -727,8 +733,8 @@ const (
 // guarded returns the reason that edits cannot change p, a place of the
 // text, for the protected value of g, as [Doc.protection] describes. The
 // protected value holds the values that the aliases inside it read, so a
-// place inside such a value lies inside the protected value too. It
-// returns "" when the text does not hold the protected value.
+// place inside such a value lies inside the protected value too. The
+// function returns "" when the text does not hold the protected value.
 func (d *Doc) guarded(g *guard, p *place) string {
 	gp, ok := d.guardPlace(g)
 	if !ok {
@@ -778,8 +784,8 @@ func (d *Doc) guarded(g *guard, p *place) string {
 	return ""
 }
 
-// readValues returns value, a value of the text, and each value of the
-// text that an alias inside value reads, or inside such a value in turn.
+// readValues returns value, a value of the text. It also returns each
+// value of the text that an alias inside a returned value reads.
 func (d *Doc) readValues(value ast.Node) []ast.Node {
 	res := d.node.DocumentResolver()
 	out := []ast.Node{value}
@@ -852,10 +858,10 @@ func (d *Doc) guardText(g *guard) string {
 // guardChanged returns the problem of the call at path when it changed the
 // text of a protected value. The texts of the protected values before the
 // call are texts, as [Doc.guardTexts] gave them. It also returns the
-// problem of a call that created a value at a protected path that held
-// none. The problem binds at the entry or the item that the call edited. A
-// write of a type field does not give any text, so the check passes the
-// protected value that it writes.
+// problem of a call that created a value at a protected path that did not
+// hold one. The problem binds at the entry or the item that the call
+// edited. A write of a type field does not give any text, so the check
+// allows the protected value that it writes.
 func (d *Doc) guardChanged(path paths.Path, texts []string) error {
 	if len(texts) != len(d.guards) {
 		return nil
@@ -864,9 +870,9 @@ func (d *Doc) guardChanged(path paths.Path, texts []string) error {
 	for i, g := range d.guards {
 		verb := "changes"
 
-		// A call inside the value that holds the protected value of such a
-		// guard can change its text, and the reference document still
-		// decides the protected value.
+		// Such a guard holds the value that holds the protected value. A
+		// call inside the holding value can change its text, and the
+		// reference document still decides the protected value.
 		if g.holds {
 			continue
 		}
@@ -897,11 +903,11 @@ func (d *Doc) guardChanged(path paths.Path, texts []string) error {
 	return nil
 }
 
-// Path returns the `$` path of the place as the document stands now. For a
-// node on an entry that a later entry of its key hides, which no path
-// selects, it returns the path of that key, as [Doc.Apply] describes. So
-// does a node below such an entry, whose path names the key of the entry
-// and the place below it.
+// Path returns the `$` path of the place in the current document. No path
+// selects an entry that a later entry of its key hides. For a node on such
+// an entry, Path returns the path of that key, as [Doc.Apply] describes.
+// For a node below such an entry, the path names the key of the entry and
+// the place below it.
 func (n *Node) Path() paths.Path {
 	return n.path
 }
@@ -940,15 +946,15 @@ func (n *Node) Path() paths.Path {
 //
 // [Node.Move] takes a `$` path as its target, so a path below the parent
 // of Own names a target inside the anchored value. An edit can change the
-// own path of a node, as an insert before an item on that path does. So
-// read Own again after an edit.
+// own path of a node. For example, an insert before an item on that path
+// increases the index of the item. So read Own again after an edit.
 //
 // A node can reach a place of an anchored value through no alias. Own then
 // equals Path, though each alias of the anchor reads an edit there. Own
 // does not list those aliases.
 //
-// Some places have no own path, and Own returns Path for them. An entry
-// that a later entry of its key hides is such a place, in a
+// Some places do not have an own path, and Own returns Path for them. An
+// entry that a later entry of its key hides is such a place, in a
 // [niceyaml.Source] of [niceyaml.WithAllowDuplicateKeys]. The node on the
 // last entry of that key gives the same own path when its path does not
 // read an alias. The two nodes read different entries, and an edit through
@@ -959,17 +965,17 @@ func (n *Node) Path() paths.Path {
 // A mapping can write another mapping at its `<<` merge key, in place or
 // in a sequence. A path names each entry of the written mapping as an
 // entry of the mapping of the merge key. Some places of the written
-// mapping thus have no own path, when the path reaches them through an
-// alias. One is a place without a value in the written mapping. Another is
-// an entry whose key the mapping of the merge key writes itself, and so is
-// each place below that entry.
+// mapping thus do not have an own path, when the path reaches them through
+// an alias. One is a place without a value in the written mapping. Another
+// is an entry whose key the mapping of the merge key writes itself, and so
+// is each place below that entry.
 //
 // A merge key can also write a mapping in a sequence that holds an alias
-// of a reference document. An entry of the written mapping has no own path
-// when the path reaches it through an alias and the reference document
-// decides its name, as [Node.At] describes. Each place below such an entry
-// has no own path either. An edit at each of the places at a merge key
-// that have no own path fails with [ErrUnsupported], as
+// of a reference document. An entry of the written mapping does not have
+// an own path when the path reaches it through an alias and the reference
+// document decides its name, as [Node.At] describes. The places below such
+// an entry do not have one either. An edit at each of the places at a
+// merge key that do not have an own path fails with [ErrUnsupported], as
 // [ConstructMergeForm] names it.
 //
 // Own returns Path through a node whose path [Node.At] refused. It returns
@@ -1010,8 +1016,9 @@ func (n *Node) Key() string {
 // what the call does, as [pathProblem] names it. A node whose place an
 // earlier call took away fails before any other check of the call, as
 // [Doc.goneProblem] tells. A call fails with the error of the path that At
-// took. A call that edits fails at a zone of the Apply that a step of the
-// path before that error reaches instead, as [Doc.stepProblem] tells.
+// took. When a step of the path before that error reaches a zone of the
+// Apply, a call that edits fails at that zone instead, as
+// [Doc.stepProblem] tells.
 func (n *Node) place(u use, verb string) (*place, error) {
 	switch {
 	case n.ended:
@@ -1063,11 +1070,11 @@ func (n *Node) stepProblem() error {
 
 // pathProblem returns the problem of the path that [Node.At] took, as a
 // call through the node meets it. The problem names verb, the word for
-// what the call does with its place: Decode reads, Set sets, Remove
-// removes, SetKey renames, and Move moves. So it reads as in "the edit
-// sets $.a.x, which goes through *r". The problem binds when the call
-// meets it, so its details name the call, as [Doc.callDetails] names the
-// call that runs.
+// what the call does with its place. Decode reads, Set sets, Remove
+// removes, SetKey renames, and Move moves. The problem thus reads as in
+// "the edit sets $.a.x, which goes through *r". The problem binds when the
+// call meets it, so its details name the call, as [Doc.callDetails] names
+// the call that runs.
 type pathProblem func(verb string) error
 
 // read returns the place of n for Kind, Len, Scalar, HeadComment, and
@@ -1077,8 +1084,9 @@ type pathProblem func(verb string) error
 // true. So it reports false after the Apply of n returned, and for a node
 // whose path failed, whose place an edit took away, or whose path reads
 // another value. It also reports false at a value that no decode reads,
-// such as an alias without an anchor. A read waits for no Set that reaches
-// its value, as [Doc.settleRead] tells.
+// such as an alias without an anchor. When a Set that reaches the value
+// waits in the queue, read first flushes the queue, as [Doc.settleRead]
+// tells.
 func (n *Node) read() (*place, *niceyaml.Node, bool) {
 	if n.ended || n.err != nil || n.gone {
 		return nil, nil, false
@@ -1117,8 +1125,8 @@ func (n *Node) read() (*place, *niceyaml.Node, bool) {
 //   - for a path that a reference document of [niceyaml.WithReferences]
 //     decides, which matches [paths.ErrReferenceAlias], as [Node.At]
 //     describes. Such a path lies below an alias of that reference
-//     document, or it goes through a name that a `<<` merge key of such an
-//     alias brings in.
+//     document, or it leads through a name that a `<<` merge key of such
+//     an alias brings in.
 //   - at an alias that does not resolve, such as one without an anchor,
 //     where a decode does not read a value
 //   - through a node that lost its place to an earlier edit, which matches
@@ -1205,14 +1213,15 @@ func (n *Node) Len() int {
 
 // Append appends v as the last item of the sequence at the place, as
 // [Node.Insert] at the index [Node.Len] does. At a place that holds null
-// or no value, Len returns 0, so Append creates the sequence there, as
-// that Insert does. It fails where that Insert fails, such as at a place
-// that holds a mapping or a scalar. Like each other edit, it fails through
-// a node that lost its place to an earlier edit, as [Node] describes.
+// or does not hold a value, Len returns 0, so Append creates the sequence
+// there, as that Insert does. It fails where that Insert fails, such as at
+// a place that holds a mapping or a scalar. Like each other edit, it fails
+// through a node that lost its place to an earlier edit, as [Node]
+// describes.
 func (n *Node) Append(ctx context.Context, v any, opts ...EditOption) error {
 	// A node that lost its place reports a Len of 0. A node that At makes
-	// from it reads the place again, so the node takes its place as an
-	// edit first.
+	// from it reads the place again, so Append first takes the place of n
+	// as an edit takes it.
 	_, err := n.place(useEdit, "appends to")
 	if err != nil {
 		return err
@@ -1223,7 +1232,7 @@ func (n *Node) Append(ctx context.Context, v any, opts ...EditOption) error {
 
 // Scalar returns the text of the scalar at the place as the document
 // writes it, and reports whether the place holds a scalar with a text. It
-// reads the value of the place by the rule of [niceyaml.Node.Scalar], so
+// reads the value of the place by the rule of [niceyaml.Node.Scalar]. So
 // 0x10 gives "0x10", and `image: "nginx:1.25"` gives nginx:1.25 without
 // its quotes. A written null gives "~" or "null", and `key: ""` gives ""
 // and true, but `key:` gives "" and false. A node on an entry that a later
@@ -1256,9 +1265,9 @@ func (n *Node) Scalar() (string, bool) {
 // [Node] describes. Such an error belongs to the Func, so the Apply fails
 // with it only when the Func returns it.
 //
-// The root of an empty document does not hold a value, and Decode there
+// The root of an empty document does not hold a value. Decode there
 // returns the value that it starts from, as [niceyaml.Node.Decode] does
-// for that document. That value holds the defaults of T, which is the zero
+// for that document. That value holds the defaults of T, or it is the zero
 // value of T when no [niceyaml.TypeDefaults] rule gives T defaults.
 //
 // An error of the decode keeps the path that it names in the current text.
@@ -1272,10 +1281,10 @@ func (n *Node) Scalar() (string, bool) {
 // [niceyaml.WithReferences], Decode reads the anchor through the reference
 // documents, as [niceyaml.Node.Decode] does at such an alias. At a path
 // that a reference document decides, as [Node.At] describes, Decode
-// returns the problem of the path, which matches [paths.ErrReferenceAlias]
-// and binds at the alias. A Func reads such a value through the alias, or
-// through the mapping that holds the `<<` merge key, whose Decode reads
-// the entries that the merge key brings in.
+// returns the problem of the path. That problem matches
+// [paths.ErrReferenceAlias] and binds at the alias. A Func reads such a
+// value through the alias, or through the mapping that holds the `<<`
+// merge key, whose Decode reads the entries that the merge key brings in.
 func (n *Node) Decode[T any](ctx context.Context, opts ...niceyaml.DecodeOption) (T, error) {
 	var v T
 
@@ -1398,8 +1407,8 @@ func (n *Node) withValue(fn func(doc *niceyaml.Node) error) error {
 func (n *Node) startRead() func() {
 	// A read is a call, so each problem of the read names it, as
 	// [Doc.callDetails] names the call that runs. A read can run inside
-	// another call, as a Decode in the MarshalYAML method of the value of
-	// a Set does. That call runs again after the read.
+	// another call. For example, the MarshalYAML method of the value of a
+	// Set can call Decode. The outer call resumes after the read.
 	if n.ended || !n.d.applying {
 		return func() {}
 	}
@@ -1570,8 +1579,7 @@ func (n *Node) At(path paths.Path) *Node {
 // reads from n, as [Node.At] reads them. The path can select more than one
 // value, as `.*`, `[*]`, and `..name` do. A [Func] can thus edit the
 // places of several such paths in one Apply. When path does not select a
-// place, Nodes returns an empty result, so a Func can report a path that
-// matched nothing.
+// place, Nodes returns an empty result, so a Func can report such a path.
 //
 // Nodes selects the places that [Doc.Apply] selects for path. In one call,
 // each entry and each item takes one node, however many aliases or `<<`
@@ -1583,11 +1591,12 @@ func (n *Node) At(path paths.Path) *Node {
 // `@` path from a node on an entry that a later entry of its key hides
 // reads below that entry, as Apply describes.
 //
-// The nodes of different calls of Nodes, and the nodes that Node.At
-// returns below them, can reach one entry or one item through an alias or
-// a `<<` merge key. A Func that sets a value from the value that it reads
-// then edits that place twice. [Node.Own] returns the same path for each
-// such node, so a Func can skip the nodes whose place it already edited.
+// The nodes of different calls of Nodes can reach one entry or one item
+// through an alias or a `<<` merge key. So can the nodes that Node.At
+// returns below them. A Func that sets a value from the value that it
+// reads then edits that place twice. [Node.Own] returns the same path for
+// each such node, so a Func can skip the nodes whose place it already
+// edited.
 //
 // Each node follows the edits of the Apply, as [Node] describes. A Func
 // can thus remove the items of a sequence one by one through the nodes.
@@ -1656,8 +1665,9 @@ func (n *Node) Nodes(path paths.Path) ([]*Node, error) {
 		return nil, err
 	}
 
-	// A node below no hidden entry reads the place that its path selects,
-	// so the path from the root selects what path selects from n.
+	// A node without a hidden entry on its path reads the place that its
+	// path selects. So the path from the root selects what path selects
+	// from n.
 	if n.hidden == nil {
 		return n.d.matches(full)
 	}
@@ -1675,7 +1685,7 @@ func (n *Node) Nodes(path paths.Path) ([]*Node, error) {
 // binding starts at the deepest value on the path of n that the text
 // holds, as the place of a [Node] holds it. So a path through the `<<` key
 // of a merge key does not hold a value there. An error at a path that the
-// text does not hold keeps its path, and binds at the site that
+// text does not hold keeps its path. It binds at the site that
 // [Doc.placeSite] gives, as [Doc.locate] places such an error. At the
 // root, an error without a location binds under the path $.
 func (n *Node) bind(err error) error {
@@ -1743,8 +1753,8 @@ func (n *Node) bind(err error) error {
 // [Func] returned at n, binds. That path is the path of n for an error
 // without a location. For an error at a path, it is that path, with an `@`
 // path read from n. It reports false for an error that names another
-// location in place of a path, such as a range, and for an error that a
-// Source binds already.
+// location in place of a path, such as a range. It also reports false for
+// an error that a Source already bound.
 func (n *Node) bindTarget(err error) (paths.Path, bool) {
 	bound, ok := errors.AsType[*niceyaml.SourceError](err)
 	if ok && bound != nil {
@@ -1855,7 +1865,7 @@ func (d *Doc) readProblem(n *Node, problem error) error {
 // stops the lookup of a path, as [Doc.nodeSite] gives it. The site lies at
 // the alias, under the path of the value that holds it in the user's text,
 // or of the mapping that holds the outermost `<<` merge entry around it.
-// It reports false for an alias without text.
+// The function reports false for an alias without text.
 func (d *Doc) aliasSite(alias *ast.AliasNode) (site, bool) {
 	if _, ok := d.nodeSpan(alias); !ok {
 		return site{}, false
@@ -1890,8 +1900,8 @@ type reached struct {
 // [Doc.displaced] tells, when that place lies outside the place of s, as
 // [Doc.spotHolds] tells. The edit at s thus does not move such a node or
 // take it away. The edit of the call running changes only the nodes that
-// reached returns, so the call keeps each of them as it found them, which
-// [Doc.undoCall] restores.
+// reached returns, so reached keeps each of them as the call found it.
+// [Doc.undoCall] restores them when the call fails.
 func (d *Doc) reached(s *spot) *reached {
 	r := &reached{nodes: make(map[*Node]int)}
 
@@ -1914,9 +1924,9 @@ func (d *Doc) reached(s *spot) *reached {
 
 // spotHolds reports whether the place of n, as [Doc.slotPlace] finds it in
 // the current text, lies at or below the place of s. Such a place lies in
-// the entry or the item of s, or in the collection that s reaches into. It
-// reports true for a node whose place the current text does not hold, and
-// for a spot at the root.
+// the entry or the item of s, or in the collection that s reaches into.
+// The function reports true for a node whose place the current text does
+// not hold, and for a spot at the root.
 func (d *Doc) spotHolds(s *spot, n *Node) bool {
 	p, ok := d.slotPlace(n)
 	if !ok {
@@ -1953,10 +1963,10 @@ func (d *Doc) reachOf(n *Node, s *spot) (int, bool) {
 }
 
 // rebase moves each path of r to the path that to gives for the selectors
-// of the path that reach the place. The selectors after them stay. An edit
-// that renames or moves the value of the place thus takes the paths at the
-// value and below it along. The entry that a node holds keeps its place on
-// the path when a later entry of its key hides it.
+// of the path that reach the place. It keeps the selectors after them. An
+// edit that renames or moves the value of the place thus moves the paths
+// at the value and below it too. The entry that a node holds keeps its
+// place on the path when a later entry of its key hides it.
 func (r *reached) rebase(to func(head paths.Path) paths.Path) {
 	for n, k := range r.nodes {
 		path := rebased(n.path, k, to)
@@ -1976,11 +1986,11 @@ func (r *reached) rebase(to func(head paths.Path) paths.Path) {
 }
 
 // shift updates each path of r, a path that reaches the items of a
-// sequence, after an item left the sequence or went into it. A path at or
-// below the item at index from, or a later item, takes the index by places
-// on. So a removal shifts the items after the removed one by -1, and an
-// insertion shifts the items from the new one on by 1. A node that an edit
-// removed keeps its path.
+// sequence, after an edit removed an item from the sequence or inserted
+// one. In a path at or below the item at index from or a later item, it
+// adds by to the index of that item. So a removal shifts the items after
+// the removed one by -1, and an insertion shifts the items from the new
+// one on by 1. A node whose place an edit removed keeps its path.
 func (r *reached) shift(from, by int) {
 	for n, k := range r.nodes {
 		if !n.gone {
@@ -2002,15 +2012,15 @@ func (d *Doc) takenBy() *editRecord {
 }
 
 // goneProblem returns the problem of a call through n, a node whose place
-// an earlier call took away. Its message names what the call does, as
-// verb, the word of [pathProblem], says, and the place that the call asked
-// for. The text can hold that place again, through a later call or through
-// the value that the earlier call wrote. But n does not take it back, so
-// the message says that n lost its place. It binds where an error at the
-// place of that earlier call binds, under the path of that place, as the
-// record of the call holds them. A place that an earlier call created
-// binds at the site that [Doc.placeSite] gives, under the path of that
-// site.
+// an earlier call took away. Its message names what the call does with
+// verb, the word of [pathProblem]. It also names the place that the call
+// asked for. The text can hold that place again, through a later call or
+// through the value that the earlier call wrote. But n does not take it
+// back, so the message says that n lost its place. The problem binds where
+// an error at the place of that earlier call binds, under the path of that
+// place, as the record of the call holds them. A problem at a place that
+// an earlier call created binds at the site that [Doc.placeSite] gives,
+// under the path of that site.
 func (d *Doc) goneProblem(n *Node, verb string) error {
 	msg := fmt.Sprintf("%s %s %s through a node that lost its place to an earlier edit", d.subject(), verb, n.path)
 
@@ -2033,10 +2043,11 @@ func displacedError(msg string, opts ...niceyaml.ErrorOption) error {
 	return niceyaml.Invalid(&sentinelError{sentinel: ErrDisplaced, err: errors.New(msg)}, opts...)
 }
 
-// take marks each node of r below the place as gone, and those at the
-// place too when self is true. An edit that replaces or removes the value
-// of the place thus takes them away. Each node keeps by, the record of the
-// edit of the call that takes it away.
+// take records that each node of r below the place lost its place. When
+// self is true, it records the same for each node at the place. An edit
+// that replaces or removes the value of the place thus takes them away.
+// Each node keeps by, the record of the edit of the call that takes it
+// away.
 func (r *reached) take(self bool, by *editRecord) {
 	for n, k := range r.nodes {
 		if k < n.path.Len() || self {
@@ -2045,16 +2056,15 @@ func (r *reached) take(self bool, by *editRecord) {
 	}
 }
 
-// deeper returns whether a hidden entry lies below the first k selectors
-// of a path, for [slices.ContainsFunc].
+// deeper returns a func for [slices.ContainsFunc] that reports whether a
+// hidden entry lies below the first k selectors of a path.
 func deeper(k int) func(hiddenEntry) bool {
 	return func(h hiddenEntry) bool { return h.depth > k }
 }
 
-// shiftedPath returns path after the items of the sequence at seq from the
-// index from on moved by places, as [reached.shift] describes. A path at
-// or below such an item takes the index by places on, and any other path
-// stays as it is.
+// shiftedPath returns path as [reached.shift] updates it for the sequence
+// at seq. In a path at or below the item at index from or a later item, it
+// adds by to the index of that item. It returns any other path unchanged.
 func shiftedPath(path, seq paths.Path, from, by int) paths.Path {
 	rest, ok := path.CutPrefix(seq)
 	if !ok || rest.Len() == 0 {
@@ -2129,9 +2139,10 @@ type spot struct {
 	// The index of the item in seq.
 	index int
 	// Whether another path than one that starts with path can reach the
-	// place. The path of the edit might not go through an alias or a merge
-	// key, with no anchor on any value of it. Then only path reaches the
-	// place, and the path of the place is its own.
+	// place. It is false when the path of the edit does not lead through
+	// an alias or a merge key and no value on that path holds an anchor.
+	// Then only path reaches the place, and the path of the place is its
+	// own.
 	shared bool
 }
 

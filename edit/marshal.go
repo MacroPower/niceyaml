@@ -18,7 +18,7 @@ import (
 )
 
 // goyamlError is a problem of the engine with the value of a Set, such as
-// a refusal of the tokenizer or the parser of niceyaml of the YAML that a
+// a refusal by the tokenizer or the parser of niceyaml of the YAML that a
 // marshaler writes. It matches errEncoder, so the Set fails with
 // [ErrEngine].
 type goyamlError struct {
@@ -75,57 +75,70 @@ func refusal(err error, text string) string {
 // marshaledYAML returns the problem of doc, the YAML that the marshaler of
 // v writes, or nil when the encoder reads one value from it. Name names
 // the marshaler, as in "MarshalYAML method". Err is the error of the
-// marshaler. The encode then fails with that error, so marshaledYAML
-// returns nil for a non-nil Err.
+// marshaler. The encode fails with a non-nil err, so marshaledYAML then
+// returns nil.
 //
 // The check parses doc as the encoder parses it, with
 // [yamlencode.ParseDocument], so it refuses a text exactly when the parse
 // of the encoder refuses it. Both take a tag with a named handle that no
 // %TAG directive of doc declares, because the document of the edit can
 // declare the handle. The check of the edited text refuses a handle that
-// the document does not declare. Text of more than one document is the
-// problem of the marshaler, because a value is one node, and the problem
-// says so. So is a mapping that repeats a key. So is a "-" right after an
-// anchor or a tag on its line, and so is a "-" that starts an entry inside
-// a flow collection. So is a plain scalar there that starts with a "-"
-// right before a flow indicator, and so is one that holds a flow
-// indicator. So is a "?" in a flow collection right before a ",", a "]",
-// or a "}", as in "{x: [1, ?]}". The finder refuses such a "?", and the
-// parse of the encoder takes it. So is a line of a flow collection that
-// does not pass the indent of the block node that holds the collection. So
-// is a line of a quoted scalar that does not pass the indent of the block
-// node that holds the scalar. So is a block scalar header that does not
-// pass the indent of the block node that holds the scalar. So are the name
-// of an anchor or an alias that holds a flow indicator and a block scalar
-// in a flow collection. So is a "&" or a "*" without a name, as in
-// "x: & 1". So is a plain implicit key of a flow sequence on a line below
-// its tag or anchor, as in "[&x\na: b]". So is a leading blank line of a
-// block scalar with more spaces than its first content line, as in
-// "|\n   \n  foo\n". So is a "#" that no white space precedes outside a
-// plain scalar, as in "[a,#c]". So is a verbatim tag that does not match
-// the production "!<" ns-uri-char+ ">" of YAML, as in "!<a b" and "[!<a>x,
-// y]", or that names neither a local tag nor a URI, as in "!<!> a". So is
-// a tag shorthand that does not match the production c-ns-shorthand-tag of
-// YAML, as in "!café a". So is a key on a line that continues a plain
-// scalar in a flow collection, as [refusesCutKey] finds it. So is a plain
-// implicit key of a flow sequence on a line above its ":", as in "[1\n:
-// b]" and "[a\n: b]". So is a key in the value of a flow mapping entry, as
-// in "{x: a: b, y: c}", "{x: \"a\": b, y: c}", "{x: a\n: b}", and "{x: ?
-// \"a\" : b, y: c}". So is a ":" after the plain value of a pair in a flow
-// sequence, as in "[a: b:]". [refusesValueKey] finds both of them. So is a
-// second key of a single pair of a flow sequence, as in "[a: b\n c: d]".
-// The parser refuses such a key with an error that matches
-// [docparse.ErrFlowPair]. So is an entry right of the key of a single pair
-// of a flow collection, on a line below the value of the pair. The text
-// "[a: 'b'\n   c: d]" holds such an entry, as [refusesFlowEntry] finds it.
-// So is an entry of a flow collection without a "," before it, right after
-// a quoted scalar, a flow collection, an alias, or a plain scalar that a
-// comment ends. The text "[x # c\n y]" holds such an entry, as
-// [refusesMissingComma] finds it. So is a line outside every flow
-// collection below such a whole node, right of the key or the "-" that
-// holds the node. The text "a: 'b'\n c" holds such a line, as
-// [refusesBelowWholeValue] finds it. So is a "%" that opens a plain
-// scalar, as in "[%x]" and "x: %y". YAML does not allow any of them.
+// the document does not declare.
+//
+// Text of more than one document is the problem of the marshaler, because
+// a value is one node, and the problem says so. So is text that holds one
+// of these, because YAML does not allow any of them:
+//
+//   - A mapping that repeats a key.
+//   - A "-" right after an anchor or a tag on its line.
+//   - A "-" that starts an entry inside a flow collection.
+//   - A plain scalar in a flow collection that starts with a "-" right
+//     before a flow indicator.
+//   - A plain scalar in a flow collection that holds a flow indicator.
+//   - A "?" in a flow collection right before a ",", a "]", or a "}", as
+//     in "{x: [1, ?]}".
+//   - A line of a flow collection or of a quoted scalar that does not pass
+//     the indent of the block node that holds the collection or the
+//     scalar.
+//   - A block scalar header that does not pass the indent of the block
+//     node that holds the scalar.
+//   - The name of an anchor or an alias that holds a flow indicator.
+//   - A block scalar in a flow collection.
+//   - A "&" or a "*" without a name, as in "x: & 1".
+//   - A plain implicit key of a flow sequence on a line below its tag or
+//     anchor, as in "[&x\na: b]".
+//   - A leading blank line of a block scalar with more spaces than its
+//     first content line, as in "|\n   \n  foo\n".
+//   - A "#" that no white space precedes outside a plain scalar, as in
+//     "[a,#c]".
+//   - A verbatim tag that does not match the production "!<" ns-uri-char+
+//     ">" of YAML, as in "!<a b" and "[!<a>x, y]", or that names neither a
+//     local tag nor a URI, as in "!<!> a".
+//   - A tag shorthand that does not match the production
+//     c-ns-shorthand-tag of YAML, as in "!café a".
+//   - A key on a line that continues a plain scalar in a flow collection,
+//     as [refusesCutKey] finds it.
+//   - A plain implicit key of a flow sequence on a line above its ":", as
+//     in "[1\n: b]" and "[a\n: b]".
+//   - A key in the value of a flow mapping entry, as in "{x: a: b, y: c}",
+//     "{x: \"a\": b, y: c}", "{x: a\n: b}", and "{x: ? \"a\" : b, y: c}".
+//     [refusesValueKey] finds it.
+//   - A ":" after the plain value of a pair in a flow sequence, as in "[a:
+//     b:]". [refusesValueKey] finds it.
+//   - A second key of a single pair of a flow sequence, as in "[a: b\n c:
+//     d]". The parser refuses such a key with an error that matches
+//     [docparse.ErrFlowPair].
+//   - An entry right of the key of a single pair of a flow collection, on
+//     a line below the value of the pair. The text "[a: 'b'\n   c: d]"
+//     holds such an entry, as [refusesFlowEntry] finds it.
+//   - An entry of a flow collection without a "," before it, as in "[x #
+//     c\n y]". The entry comes right after a quoted scalar, a flow
+//     collection, an alias, or a plain scalar that a comment ends.
+//     [refusesMissingComma] finds it.
+//   - A line outside every flow collection below a whole node, right of
+//     the key or the "-" that holds the node, as in "a: 'b'\n c".
+//     [refusesBelowWholeValue] finds it.
+//   - A "%" that opens a plain scalar, as in "[%x]" and "x: %y".
 //
 // A directive of the text is go-yaml's problem, because the encoder
 // refuses it, as [directiveProblem] tells. Each other problem is the
@@ -135,11 +148,12 @@ func refusal(err error, text string) string {
 // is a refusal of the finder of a text that the parse takes, because the
 // finder reads the comments that the parse leaves out. A comment ends a
 // plain scalar in the parse too, so the parse, and not the finder, refuses
-// an entry without a "," after a comment. The message of a refusal of the
-// parse or of the finder names the reader of niceyaml that refuses the
-// text, as [refuser] names it. After those checks, marshaledYAML returns
-// the instances that the finder finds in the text, as valueInstances finds
-// them, such as an anchor or an alias.
+// an entry without a "," after a comment.
+//
+// The message of a refusal of the parse or of the finder names the reader
+// of niceyaml that refuses the text, as [refuser] names it. After those
+// checks, marshaledYAML returns the instances that the finder finds in the
+// text, as valueInstances finds them, such as an anchor or an alias.
 func marshaledYAML(v reflect.Value, name string, doc []byte, err error) ([]instance, error) {
 	if err != nil {
 		return nil, nil //nolint:nilerr // The encode fails with the error of the marshaler.
@@ -211,8 +225,7 @@ func refusedYAML(who, typ string, doc []byte, err error) error {
 	// such a text is the problem of the marshaler. The finder takes a
 	// repeated key. But it can refuse another token of the text that YAML
 	// does not allow, and that refusal is the problem of the marshaler
-	// too. Such a token can be a "?" in a flow collection right before a
-	// ",", a "]", or a "}", which the parse of the encoder takes.
+	// too.
 	//
 	// The finder reads the text as it reads the user's text, so its words
 	// name the places of the text of the marshaler.
@@ -293,8 +306,7 @@ func refuser(err error) string {
 //   - A tag shorthand that does not match the production
 //     c-ns-shorthand-tag of YAML, as in "!café a" and "!t\x01 a".
 //   - A "?" in a flow collection right before a ",", a "]", or a "}", as
-//     in "[?]". The finder refuses it, but the parse of the encoder takes
-//     it.
+//     in "[?]".
 //
 // YAML does not allow any of them, so the refusal is the problem of the
 // marshaler.
@@ -342,7 +354,7 @@ func refusedProblem(err error, who string) error {
 	case syntax.Message == docparse.PercentMessage:
 		what = `a plain scalar that starts with a "%"`
 
-	// The message of a malformed tag goes on with the tag, or with
+	// The message of a malformed tag continues with the tag, or with
 	// "character" and the rune that the tag must not hold.
 	case strings.HasPrefix(syntax.Message, docparse.InvalidVerbatimTagMessage+" "),
 		strings.HasPrefix(syntax.Message, docparse.InvalidTagMessage+" "):
@@ -459,9 +471,9 @@ func refusesMissingComma(doc []byte, err error) bool {
 // refusesKeyBreak reports whether err, the refusal of
 // [yamlencode.ParseDocument] of a text, binds at an implicit key of a flow
 // collection on a line above its ":". The key lies outside the key of a
-// flow mapping entry, as in "[1\n: b]" and "['a'\n: b]". YAML keeps such a
-// key and its ":" on one line. The copies of go-yaml give the message of
-// the refusal, [docparse.KeyBreakMessage], to such a key alone.
+// flow mapping entry, as in "[1\n: b]" and "['a'\n: b]". YAML requires
+// such a key and its ":" on one line. The copies of go-yaml give the
+// message of the refusal, [docparse.KeyBreakMessage], to such a key alone.
 func refusesKeyBreak(err error) bool {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
 
@@ -537,16 +549,18 @@ const documentBodyMessage = "value is not allowed in this context"
 // [yamlencode.ParseDocument] of doc, YAML text, binds at a token on a line
 // below a whole node. The token sits outside every flow collection, as in
 // "a: 'b'\n c" and "a: [b]\n c". YAML does not continue a whole node onto
-// the next line, so the token has no place in the text. The token before
+// the next line, so YAML does not allow the token there. The token before
 // the refused token, past every comment, ends the whole node: a quoted
-// scalar, a "]" or a "}", or the name of an alias. YAML can fold the next
-// line into a plain scalar. So a plain scalar ends a whole node only when
-// a comment follows it on its line. The content of a block scalar and the
-// name of an anchor are not such plain scalars. A block scalar header and
-// a tag do not end a node either, because their node goes on below them.
-// The parser refuses some block text that YAML allows with the same
-// messages, such as text below a block scalar that the scanner ends too
-// early. So the check requires a whole node before the refused token.
+// scalar, a "]" or a "}", or the name of an alias.
+//
+// YAML can fold the next line into a plain scalar. So a plain scalar ends
+// a whole node only when a comment follows it on its line. The content of
+// a block scalar and the name of an anchor are not such plain scalars. A
+// block scalar header and a tag do not end a node either, because their
+// node continues below them. The parser refuses some block text that YAML
+// allows with the same messages, such as text below a block scalar that
+// the scanner ends too early. So the check requires a whole node before
+// the refused token.
 func refusesBelowWholeValue(doc []byte, err error) bool {
 	syntax, ok := errors.AsType[*yaml.SyntaxError](err)
 	if !ok || syntax.Token == nil || syntax.Token.Position == nil {
@@ -696,9 +710,9 @@ func directiveProblem(dir *ast.DirectiveNode, who, typ string) error {
 
 // repeatedKey returns the text of the first key of the current text that
 // repeats a key before it in its mapping, as go-yaml's decoder reads each
-// key alone into any. It reports false when no mapping repeats a key, as
-// for the keys 1.0 and "1.0", which the decoder reads as a float and a
-// string.
+// key alone into any. It reports false when no mapping repeats a key. For
+// example, the decoder reads the keys 1.0 and "1.0" as a float and a
+// string, so they do not repeat.
 func (d *Doc) repeatedKey() (string, bool) {
 	var key string
 

@@ -19,12 +19,13 @@ import (
 // "moved", and "#" alone gives "".
 //
 // The first entry of a mapping that starts on the line of the "-" of an
-// item has no comment lines of its own. The lines above that "-" belong to
-// the item, so HeadComment of the entry returns the lines of the item.
-// That item holds the mapping in the text. A path that reaches the mapping
-// through an alias or a `<<` merge key thus reads the lines of that item.
-// Comment lines that reach the top of the document belong to the document.
-// So HeadComment returns none for the first entry or item of the document.
+// item does not have comment lines of its own. The lines above that "-"
+// belong to the item, so HeadComment of the entry returns the lines of the
+// item. That item holds the mapping in the text. A path that reaches the
+// mapping through an alias or a `<<` merge key thus reads the lines of
+// that item. Comment lines that reach the top of the document belong to
+// the document. So HeadComment returns none for the first entry or item of
+// the document.
 //
 // HeadComment is a read, as [Node.Kind] is. It returns nil whenever
 // [Node.Exists] does not return true, at the root, and at a place inside a
@@ -84,24 +85,25 @@ func (n *Node) LineComment() string {
 // "-" of an item writes the lines of the item, above its "-", as
 // HeadComment reads them. Such a call fails as a call on that item fails.
 // So it fails with [ErrProtected] for a protected item. A call on the
-// first entry or item of the document writes the lines right above it, and
-// the comment lines at the top stay. The new lines then reach the top of
+// first entry or item of the document writes the lines right above it. It
+// keeps the comment lines at the top. The new lines then reach the top of
 // the document, so they belong to the document. HeadComment thus reads
 // none there after the call, as after a [Node.Move] with [First].
 //
 // A [Func] gives a new entry its comment lines with a Set and then a
 // SetHeadComment on the same Node. SetHeadComment does not change any
-// value, so the model of the Apply stays as it is. Apply checks the text
-// after the call as [Doc.Apply] describes. A place that does not hold a
-// value stays as it is.
+// value, so it does not change the model of the Apply. Apply checks the
+// text after the call as [Doc.Apply] describes. At a place that does not
+// hold a value, SetHeadComment does not change the text.
 //
-// SetHeadComment fails with [ErrUsage] at the root. It also fails so for a
-// line that holds a line break, or a character that YAML does not allow in
-// a text. A place inside a flow collection fails with [ErrUnsupported], as
-// [ConstructFlowLayout] names it. A protected value of [WithProtected],
-// and a place inside one, fail with [ErrProtected]. A call fails with
-// ErrUnsupported where its path reaches a construct of the Supported YAML
-// section of the package documentation, as a call of [Node.SetKey] does.
+// SetHeadComment fails with [ErrUsage] at the root. It also fails with
+// ErrUsage for a line that holds a line break, or a character that YAML
+// does not allow in a text. A place inside a flow collection fails with
+// [ErrUnsupported], as [ConstructFlowLayout] names it. A protected value
+// of [WithProtected], and a place inside one, fail with [ErrProtected]. A
+// call fails with ErrUnsupported where its path reaches a construct of the
+// Supported YAML section of the package documentation, as a call of
+// [Node.SetKey] does.
 func (n *Node) SetHeadComment(lines ...string) error {
 	named := "sets the head comment of " + n.path.String()
 	c := n.d.modelStart(n, named, false)
@@ -115,8 +117,8 @@ func (n *Node) SetHeadComment(lines ...string) error {
 // SetLineComment replaces the comment that [Node.LineComment] reads with
 // text, which it writes as "# " and text. It keeps the spaces before a
 // comment that it replaces, and it writes one space before a new comment.
-// With "", it removes the comment and the spaces before it. That includes
-// a "#" alone, which LineComment reads as "". When another text reads as
+// With "", it removes the comment and the spaces before it. It removes a
+// "#" alone too, which LineComment reads as "". When another text reads as
 // the comment that the line holds, SetLineComment leaves the text as it
 // is.
 //
@@ -127,12 +129,13 @@ func (n *Node) SetHeadComment(lines ...string) error {
 // item. It fails with [ErrUnsupported] where the path of that entry or
 // item reaches a construct of the Supported YAML section.
 //
-// A value whose text goes on past the line of its key or its "-" leaves no
-// end of that line for a comment. A plain scalar of two lines is such a
-// value. LineComment reads "" there, so a call with "" leaves the text as
-// it is. A call with another text fails with [ErrUnsupported] where its
-// path reaches a construct of the Supported YAML section. Otherwise the
-// call fails, and the document is at fault for the problem.
+// A value whose text continues past the line of its key or its "-" does
+// not leave room for a comment at the end of that line. A plain scalar of
+// two lines is such a value. LineComment reads "" there, so a call with ""
+// leaves the text as it is. A call with another text fails with
+// [ErrUnsupported] where its path reaches a construct of the Supported
+// YAML section. Otherwise the call fails, and the document is at fault for
+// the problem.
 //
 // Otherwise SetLineComment fails as [Node.SetHeadComment] fails, and it
 // does not change any value either.
@@ -389,14 +392,16 @@ func (n *Node) writeComment(p *place, named string, start, end int, text string)
 
 // headOwner returns the place that owns the comment lines above p, an
 // entry or an item of a block collection. An entry or an item that starts
-// on the line of the "-" of an item has no comment lines of its own. The
-// item that holds its collection in the text owns them. A path can reach
-// that collection through an alias or a `<<` merge key. So the parent of
-// the path of p need not be that item. Besides the "-" of an item, only
-// the ":" of an explicit key comes before a block collection on its line.
-// A call refuses such a key. So headOwner returns a problem for a
-// collection that no item of a block sequence holds. A call that does not
-// reach an explicit key reports that problem as a fault of the engine.
+// on the line of the "-" of an item does not have comment lines of its
+// own. The item that holds its collection in the text owns them. A path
+// can reach that collection through an alias or a `<<` merge key. So the
+// parent of the path of p is not always that item.
+//
+// Besides the "-" of an item, only the ":" of an explicit key comes before
+// a block collection on its line. A call refuses such a key. So headOwner
+// returns a problem for a collection that no item of a block sequence
+// holds. A call that does not reach an explicit key reports that problem
+// as a fault of the engine.
 func (d *Doc) headOwner(p *place) (*place, error) {
 	for d.sharesLine(p) {
 		item, ok := d.holderOf(p.container)
@@ -431,7 +436,7 @@ func (d *Doc) itemPlace(p, item *place) *place {
 }
 
 // headLines returns the text of each comment line above p that belongs to
-// it, as [Doc.blockRegion] gives them, as [Node.HeadComment] reads them.
+// it, as [Doc.blockRegion] gives them and [Node.HeadComment] reads them.
 func (d *Doc) headLines(p *place) []string {
 	start, _ := d.startOf(p)
 	keyLine := d.lineOf(start)
@@ -507,7 +512,7 @@ func (d *Doc) childEntry(p *place, e *ast.MappingValueNode) *place {
 }
 
 // commentSpot is the end of the line of the key or the "-" of a place,
-// where its line comment goes.
+// where its line comment lies.
 type commentSpot struct {
 	// The offset past the last text before the comment.
 	at int
@@ -519,12 +524,12 @@ type commentSpot struct {
 
 // lineSpot returns the end of the line of the key or the "-" of p, an
 // entry or an item of a block collection, as [Node.LineComment] reads it.
-// The comment goes past the value when the value ends on that line. When
-// the content of the value starts below that line, the comment goes past
+// The comment comes after the value when the value ends on that line. When
+// the content of the value starts below that line, the comment comes after
 // the anchor and the tag on the line, for a scalar and a collection alike.
-// It goes past the indicator of a block scalar too. LineSpot reports false
-// for a value whose text goes on past the line otherwise, such as a plain
-// scalar of two lines. It also reports false for the line of a block
+// It comes after the indicator of a block scalar too. LineSpot reports
+// false for any other value whose text continues past the line, such as a
+// plain scalar of two lines. It also reports false for the line of a block
 // collection that starts on the line of the "-" of its item.
 func (d *Doc) lineSpot(p *place) (commentSpot, bool) {
 	start, ok := d.startOf(p)

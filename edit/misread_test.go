@@ -322,7 +322,8 @@ func TestDoc_Apply_Misread(t *testing.T) {
 	tcs := map[string]struct {
 		fn     edit.Func
 		before string
-		// A line of the error of the Apply, which matches edit.ErrEngine.
+		// A line of the error of the Apply. The error matches
+		// edit.ErrEngine.
 		err string
 		// The detail of that error, which tells what to write, or "".
 		fix string
@@ -331,7 +332,7 @@ func TestDoc_Apply_Misread(t *testing.T) {
 	}{
 		"removal that leaves a byte order mark at the start of the text": {
 			// The tokenizer of the Source drops the mark that the removal
-			// leaves at the start of the text, so the key would read as b.
+			// leaves at the start of the text, so the key then reads as b.
 			before: stringtest.LinesLF("a: 1", "\ufeffb: 2"),
 			fn: func(_ context.Context, root *edit.Node) error {
 				return root.At(paths.MustParse("$.a")).Remove()

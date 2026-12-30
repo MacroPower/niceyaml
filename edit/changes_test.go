@@ -24,7 +24,7 @@ var docSources sync.Map
 // src, give the text that [edit.FileText] returns for docs. The Changes of
 // each Doc must come in the order of the text and must not overlap. Two
 // Changes in a row must not write back the user's text between their ends.
-// A Doc whose text matches the user's text must have no Changes.
+// A Doc whose text matches the user's text must not have any Changes.
 func requireChanges(t *testing.T, src *niceyaml.Source, docs ...*edit.Doc) {
 	t.Helper()
 
@@ -39,7 +39,8 @@ func requireChanges(t *testing.T, src *niceyaml.Source, docs ...*edit.Doc) {
 	var all []replacement
 
 	for _, d := range docs {
-		// A Doc whose text reads as the user wrote it has no Changes.
+		// A Doc whose text reads as the user wrote it does not have any
+		// Changes.
 		own, err := edit.FileText(src, d)
 		require.NoError(t, err)
 
@@ -275,8 +276,8 @@ func TestDoc_Changes(t *testing.T) {
 		},
 		"move that keeps its order": {
 			// The Move writes the space after "w:" again. The space that
-			// it writes matches the space of the user's text, so it stays
-			// out of the Changes.
+			// it writes matches the space of the user's text, so the
+			// Changes leave it out.
 			text: stringtest.LinesLF("r:", "  x: 1", "", "w: v # c", "", "m: 2"),
 			fn: func(_ context.Context, n *edit.Node) error {
 				return n.At(paths.Current().Child("w")).Move(paths.Doc().Child("r").Child("w"))

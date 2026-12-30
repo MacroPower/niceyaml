@@ -103,10 +103,10 @@ type Op struct {
 	// Reason is the reason that [WithReason] gave the call, or "". The
 	// [Applied] of the call holds the reason of its edit.
 	Reason string
-	// From is the `$` path of the value of the call in the text before
-	// the Apply. It is the path of the place of the call in that text,
-	// with the way from the place to the value at the call. For a value
-	// outside the place, such as one that a `$` path of [Node.At]
+	// From is the `$` path of the value of the call in the text before the
+	// Apply. It is the path of the place of the call in that text,
+	// followed by the path from the place to the value at the call. For a
+	// value outside the place, such as one that a `$` path of [Node.At]
 	// reaches, From is the path of the value at the call.
 	From paths.Path
 	// To is the `$` path of the value in the text after the Apply. A
@@ -172,9 +172,10 @@ func (n *Node) SetEditReason(reason string) {
 	}
 }
 
-// LastApply returns the record of the last Apply of the Doc, also of one
-// that failed, or the zero [Applied] before the first Apply. A program
-// reads it after each Apply to show its user what the edit did:
+// LastApply returns the record of the last Apply of the Doc, even when
+// that Apply failed. Before the first Apply, it returns the zero
+// [Applied]. A program reads it after each Apply to show its user what the
+// edit did:
 //
 //	err := d.Apply(ctx, path, fn)
 //	last := d.LastApply()
@@ -183,9 +184,9 @@ func (n *Node) SetEditReason(reason string) {
 //		fmt.Printf("%s %s: %s\n", op.Kind, op.From, cmp.Or(op.Reason, last.Reason))
 //	}
 //
-// During an Apply, LastApply returns what the calls set up to now,
-// without Places, Ops, or Removals. Every call returns the same record
-// with new slices.
+// During an Apply, LastApply returns what the earlier calls set, without
+// Places, Ops, or Removals. Every call returns the same record with new
+// slices.
 func (d *Doc) LastApply() Applied {
 	a := d.last
 	a.Places, a.Ops, a.Removals = slices.Clone(a.Places), slices.Clone(a.Ops), slices.Clone(a.Removals)
@@ -241,7 +242,7 @@ func (d *Doc) finish(from state, err error) {
 //
 // The [Op.Place] of each [Op] holds the index of its place. A program thus
 // applies an edit, shows its Ops to the user, and applies the edit again
-// without the places that the user turns down:
+// without the places that the user rejects:
 //
 //	err := d.Apply(ctx, path, fn, edit.WithoutPlaces(1, 3))
 func WithoutPlaces(places ...int) ApplyOption {
@@ -273,7 +274,7 @@ func (d *Doc) records(c *modelCall, kind OpKind, reason string) {
 	}
 
 	// The node of a place keeps the path of the place through the calls
-	// before this one. So the way from the place to the value is the same
+	// before this one. So the path from the place to the value is the same
 	// in the text before the Apply.
 	s := d.sel[d.place]
 	if rest, ok := c.path.CutPrefix(s.node.path); ok {

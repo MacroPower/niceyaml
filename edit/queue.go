@@ -23,15 +23,16 @@ import (
 // of a call checks it. When that check fails, the Sets run again one at a
 // time, as [Doc.replay] runs them, so each problem names its call.
 type queue struct {
-	// The record of the last edit before the first Set, and the merges and
-	// the texts of the protected values of the text that it found.
+	// The record of the last edit before the first Set. The merges and the
+	// texts of the protected values are those of the text that the first
+	// Set found.
 	before   *editRecord
 	mergesAt mergeState
 	// Each node that a Set of the queue changed, as the queue found it.
 	found  map[*Node]Node
 	guards []string
 	// The edits of the Sets that wait. They apply to the text of start,
-	// which stays the current text until [Doc.flush] makes them.
+	// which remains the current text until [Doc.flush] makes them.
 	edits []edit
 	sets  []queuedSet
 	// The bytes that the Sets of the queue read and write, as [spans]
@@ -82,7 +83,7 @@ type queuedSet struct {
 }
 
 // errQueueModel is the problem of a queue whose text differs from the
-// model. The Sets of the queue then run again, and the Set that makes the
+// model. The Sets of the queue then run again, and the Set that causes the
 // difference fails with the problem that names it.
 var errQueueModel = errors.New("the text of the queued edits differs from the model")
 
@@ -125,8 +126,9 @@ func (q *queue) mightReach(d *Doc, s *spot) []*Node {
 
 // mightReach returns the nodes of the Apply that might reach the place of
 // s, as [Doc.reached] reads them. A Set of the queue reaches a place that
-// only its own path reaches, so the index of the queue gives the nodes, as
-// [queue.mightReach] does. Otherwise they are all the nodes of the Apply.
+// only its own path reaches. So the index of the queue gives the nodes, as
+// [queue.mightReach] reads it. For any other edit, the function returns
+// every node of the Apply.
 func (d *Doc) mightReach(s *spot) []*Node {
 	if d.queueing && d.queue != nil && !s.shared {
 		return d.queue.mightReach(d, s)
@@ -135,8 +137,8 @@ func (d *Doc) mightReach(s *spot) []*Node {
 	return d.nodes
 }
 
-// spans counts the starts and the ends of a set of spans of a text, so
-// [spans.overlaps] reads in time logarithmic in the size of the text. Each
+// spans counts the starts and the ends of a set of spans of a text. So
+// [spans.overlaps] runs in time logarithmic in the size of the text. Each
 // count is a Fenwick tree over the offsets of the text.
 type spans struct {
 	starts, ends []int32
@@ -184,13 +186,14 @@ func fenwickSum(f []int32, off int) int32 {
 
 // queues reports whether a Set of v through n, with opts, waits in the
 // queue of the Apply running. It returns the bytes of the scalar that the
-// Set replaces. Such a Set replaces a scalar on one line of a block
-// collection, without an anchor or a tag, that does not read null. Its
-// value is a Go value of a basic type, such as a string or an int. A
-// marshaler does not write the value, and the Set does not take an option.
-// The text does not hold an anchor, an alias, or a `<<` merge key, so only
-// that place reads the scalar. The Set does not reach any byte that a Set
-// of the queue reaches.
+// Set replaces.
+//
+// Such a Set replaces a scalar on one line of a block collection, without
+// an anchor or a tag, that does not read null. Its value is a Go value of
+// a basic type, such as a string or an int. A marshaler does not write the
+// value, and the Set does not take an option. The text does not hold an
+// anchor, an alias, or a `<<` merge key, so only that place reads the
+// scalar. The Set does not reach any byte that a Set of the queue reaches.
 func (d *Doc) queues(n *Node, v any, opts []SetOption) (span, bool) {
 	switch {
 	case !d.applying, d.replaying, d.queueing, n.ended, n.err != nil, n.gone, len(n.hidden) > 0,
@@ -259,8 +262,8 @@ func basicValue(v any) bool {
 // scalar holds the bytes s. The Set reads and checks the text as a Set
 // does before it writes, and it returns the problems that it finds there.
 // Its edits then wait in the queue. A Set that writes a value of another
-// kind than a scalar, or text on more than one line, flushes the queue at
-// once, as [Doc.flush] does.
+// kind than a scalar, or text on more than one line, flushes the queue
+// immediately, as [Doc.flush] does.
 func (d *Doc) queueSet(ctx context.Context, n *Node, v any, s span) error {
 	q := d.queue
 	if q == nil {
@@ -332,8 +335,8 @@ func (d *Doc) queueSet(ctx context.Context, n *Node, v any, s span) error {
 	}
 
 	// The counts of the bytes take memory that grows with the text. So the
-	// queue makes them for its first Set that succeeds, and a Set that
-	// fails costs nothing that grows with the text.
+	// queue makes them for its first Set that succeeds, and not for a Set
+	// that fails before it.
 	if len(q.sets) == 0 {
 		q.touched = newSpans(len(d.cur))
 	}
@@ -379,13 +382,14 @@ func (d *Doc) settle() {
 }
 
 // settleRead flushes the queue of the Apply running before a read through
-// n. It does so when a Set of the queue reaches the value of n, and when
-// the path of n meets a problem. A place without a value flushes the queue
-// when a Set of the queue reaches the last value on the path of n, and
-// that value is a scalar. The problem of the read binds at that scalar,
-// and a scalar that a Set wrote adds a note that names the Set. A read of
-// any other place reads the same value in the text that the queue found.
-// So a Func that reads a key that a mapping might lack keeps the queue.
+// n. The flush happens when a Set of the queue reaches the value of n, and
+// when the path of n meets a problem. For a place without a value, the
+// last value on the path of n decides. The flush happens when that value
+// is a scalar that a Set of the queue reaches. The problem of the read
+// binds at that scalar, and a scalar that a Set wrote adds a note that
+// names the Set. A read of any other place reads the same value in the
+// text that the queue found. So a Func that reads a key that a mapping
+// might lack keeps the queue.
 func (d *Doc) settleRead(n *Node) {
 	q := d.queue
 	if q == nil || d.queueing || n.ended || n.err != nil || n.gone {
@@ -418,9 +422,10 @@ func (d *Doc) settleRead(n *Node) {
 // flush ends the queue of the Apply running. It makes the edits of the
 // queue, parses the text once, and checks it as [Doc.endModel] checks the
 // text after a call. When the check passes, the model takes the change of
-// each Set. When the check fails, the Doc goes back to the text that the
-// queue found. Each Set then runs again on its own, as [Doc.replay] runs
-// it. The text and the problems then come out as though no Set waited.
+// each Set. When the check fails, flush restores the text that the queue
+// found, as [Doc.rollback] describes. Each Set then runs again on its own,
+// as [Doc.replay] runs it. The text and the problems are then those of the
+// same Sets without a queue.
 func (d *Doc) flush() {
 	q := d.queue
 	if q == nil || d.queueing {
@@ -546,10 +551,10 @@ func (d *Doc) checkQueue(q *queue) error {
 }
 
 // rollback leaves the Doc as the queue q found it, after the check of the
-// queue failed. The text, the removals, the last edit, and the nodes that
-// the Sets changed go back to what the first Set found. When the check
-// changed the model, the model starts again from that text, as after a
-// call that fails.
+// queue failed. It restores the text, the removals, the Ops, the last
+// edit, and the nodes that the Sets changed, as the first Set found them.
+// When the check changed the model, the model starts again from that text,
+// as after a call that fails.
 func (d *Doc) rollback(q *queue) {
 	d.show(q.start)
 
