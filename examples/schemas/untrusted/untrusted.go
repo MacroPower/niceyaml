@@ -27,7 +27,8 @@ var (
 	//go:embed menu.schema.json
 	menuJSON []byte
 
-	// The schema of the program checks each menu item.
+	// The schema of the program checks each document that does not name a
+	// schema of its own.
 	menuSchema = schema.MustCompile(menuJSON)
 )
 
@@ -43,11 +44,12 @@ func main() {
 
 	// An Access confines the reads from disk. A source from WithFS reads
 	// the schema files that it names through its own file system, and the
-	// Access never sees those reads. A server that keeps each upload in a
-	// file system of its own, such as a zip.Reader, confines the upload
-	// through that file system instead. This example confines the disk, so
-	// it lays out the disk of a server: the upload of a tenant, and a
-	// private schema beside it.
+	// Access does not apply to those reads. A server that keeps each
+	// upload in a file system of its own, such as a zip.Reader, confines
+	// the upload through that file system instead. This example confines
+	// the disk, so it copies the files of a server into a temporary
+	// directory. They are the upload of a tenant and a private schema
+	// beside it.
 	dir, err := os.MkdirTemp("", "cafe-")
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -89,9 +91,9 @@ func main() {
 		return
 	}
 
-	// The confined registry loads only the schemas that directives name.
-	// Its limits bound the number of schemas it keeps and the bytes of
-	// each one.
+	// The confined registry resolves only the schemas that directives
+	// name. Its limits bound the number of schemas that it keeps and the
+	// bytes of each schema document that it reads.
 	confined := schema.NewRegistry(
 		schema.WithAccess(access),
 		schema.WithCacheLimit(1024),
@@ -105,13 +107,14 @@ func main() {
 	// directive names, the lookup ends with a load error. The schema of
 	// the program then does not run.
 	//
-	// Directives take the place of the schema of the program, so the
-	// author of each upload can name a looser schema.
+	// The schema that a directive names replaces the schema of the
+	// program, so the author of each upload can name a looser schema.
 	reg := schema.NewRegistry(schema.WithResolvers(confined, menuSchema))
 
-	// NewSourceFromFile gives each document the absolute path that the
-	// Access checks. The name keeps the temporary directory out of the
-	// output.
+	// NewSourceFromFile gives each document an absolute file path. The
+	// registry resolves the relative path in a directive against the
+	// directory of that file, and the Access checks the result. The name
+	// from WithName keeps the temporary directory out of the output.
 	source, err := niceyaml.NewSourceFromFile(filepath.Join(tenantDir, "menu.yaml"),
 		niceyaml.WithName("menu.yaml"))
 	if err != nil {
@@ -148,9 +151,9 @@ func main() {
 	fmt.Println("\nValidate the third document in a registry without an Access:")
 
 	// A registry built without WithAccess does not load the schema that a
-	// document names. It refuses before it reads anything, and the error
-	// matches ErrAccessNotSet, so the server knows that its own registry
-	// lacks the option.
+	// document names. It refuses the schema before it reads anything. The
+	// error matches ErrAccessNotSet, so the server knows that its own
+	// registry lacks the option.
 	unset := schema.NewRegistry(schema.WithResolvers(schema.Directive()))
 	report(p, docs[2], docs[2].Validate(ctx, unset))
 }
@@ -199,14 +202,14 @@ func reason(err error) string {
 		return "the server does not load schemas that uploads name"
 
 	// The registry refuses a URL outside the prefixes before it sends a
-	// request, and a path outside the root before it reads anything.
+	// request, and a path outside the root before it reads the file.
 	case errors.Is(err, schema.ErrURLNotAllowed):
 		return "URL not allowed"
 	case errors.Is(err, schema.ErrFileNotAllowed):
 		return "outside the upload"
 
-	// A missing file and a schema that does not compile get the same
-	// answer.
+	// Every other failure gets the same answer, such as a missing file or
+	// a schema that does not compile.
 	default:
 		return "not available"
 	}

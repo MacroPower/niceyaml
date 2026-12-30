@@ -1,8 +1,8 @@
 # Untrusted Schemas
 
-This example validates an upload whose `$schema` directives name files and URLs that the server must not read. [`schema.WithAccess`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml/schema#WithAccess) states which files and URLs a document can name, so the registry refuses a file outside the upload and a URL that the server does not allow.
+This example validates an upload in which some `$schema` directives name a file or a URL that the server must not read. [`schema.WithAccess`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml/schema#WithAccess) sets which files the registry reads and which URLs it fetches. The registry therefore refuses a file outside the upload and a URL that the server does not allow.
 
-The example then validates one document in an unrestricted registry, which reads the private schema. A registry without an `Access` does not load any schema that an upload names.
+The example then validates one document in two more registries. The unrestricted registry reads the private schema. The registry without an `Access` does not load any schema that an upload names.
 
 ![The output of the untrusted schemas example](demo.png)
 
