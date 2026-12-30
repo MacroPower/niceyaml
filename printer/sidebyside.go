@@ -54,7 +54,8 @@ const sideBySideSeparator = " │ "
 //		// ...
 //	}
 //
-// A SideBySide stays valid until either view or the printer changes.
+// A SideBySide remains valid until either view changes, and it holds only
+// for the printer that rendered it.
 //
 // Create instances with [Printer.RenderSideBySide].
 type SideBySide struct {
@@ -83,7 +84,7 @@ func (p *Printer) RenderSideBySide(left, right *line.View) *SideBySide {
 // renderSideBySide renders left and right as [Printer.RenderSideBySide]
 // describes. With measure set, it also computes the [Layout] of each pane
 // in the same pass. The rows are the same either way. Without measure, the
-// layouts stay empty, so the result serves only its rows and
+// layouts are empty, so the result serves only its rows and
 // [SideBySide.String].
 func (p *Printer) renderSideBySide(left, right *line.View, measure bool) *SideBySide {
 	maxNumber := max(p.MaxNumber(left), p.MaxNumber(right))

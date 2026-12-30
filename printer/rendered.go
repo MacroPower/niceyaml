@@ -28,7 +28,8 @@ import (
 // window of a viewer. [Rendered.String] joins the rows inside the
 // container, as [Printer.Print] returns them.
 //
-// A Rendered stays valid until the view or the printer changes.
+// A Rendered remains valid until the view changes, and it holds only for
+// the printer that rendered it.
 //
 // Create instances with [Printer.Render].
 type Rendered struct {

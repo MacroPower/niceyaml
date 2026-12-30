@@ -27,7 +27,8 @@ import (
 // A Layout styles and wraps each line as [Printer.Print] does, because a
 // style can transform the text it styles and change its width. It does not
 // assemble output, so one Layout replaces a render for every question
-// about rows. It stays valid until the view or the printer changes.
+// about rows. It remains valid until the view changes, and it holds only
+// for the printer that computed it.
 //
 // [Layout.CellOf] and [Layout.PositionAt] measure the cells of a line the
 // first time a call asks about that line. The layout keeps the measures,
@@ -228,8 +229,9 @@ func (sl shownLine) cellsBefore(r, offset int) int {
 	// thus counts the cells before offset as a measure of the whole text
 	// does. The offset of a column that the row holds does not pass the
 	// start of the next row. A measure that ends one rune past that start
-	// therefore serves every such column, and its size follows the row and
-	// not the line. Any other offset takes a measure of the whole text.
+	// therefore serves every such column. Its size depends on the length
+	// of the row and not on that of the line. Any other offset takes a
+	// measure of the whole text.
 	end := len(shown)
 	if slot+1 < len(sl.starts) && offset <= sl.starts[slot+1] {
 		end = min(end, sl.starts[slot+1]+1)
@@ -384,8 +386,9 @@ type wrappedLine struct {
 func mapRows(contentLen int, rendered string, runs []runSpan, pieces []string) wrappedLine {
 	// The wrap cuts the pieces from the shown text of the line, so each
 	// piece matches the shown text at the offset where it begins. The runs
-	// then map each offset back to a column of the content, which confines
-	// a transform that rewrites its text to the run it styles.
+	// then map each offset back to a column of the content. A transform
+	// that rewrites its text thus does not shift a column outside the run
+	// that it styles.
 	plain := make([]string, len(pieces))
 	for i, piece := range pieces {
 		plain[i] = ansi.Strip(piece)
@@ -479,15 +482,16 @@ func shownOffset(runs []runSpan, shown []rune, col, contentLen int) int {
 // Offset 0 is column 0, and an offset at or past the end of shown is
 // contentLen.
 //
-// The run that shows the rune at offset decides the column, and the column
-// stays within the run. A run that shows as many runes as it covers maps
-// rune for rune, as a style that only colors its text or changes its case
-// does. A run that shows its text verbatim among runes a transform adds
-// maps rune for rune from the textAt field of [runSpan]. That field holds
-// the offset where the text starts. An added rune before the text takes
-// the first column of the run, and one after it takes the column past the
-// run. In a run whose transform rewrites the text, the shown runes before
-// offset match against the text of the run as [rowBounds] matches pieces.
+// The run that shows the rune at offset decides the column. The column
+// lies in the run or immediately past it. A run that shows as many runes
+// as it covers maps rune for rune, as a style that only colors its text or
+// changes its case does. A run that shows its text verbatim among runes a
+// transform adds maps rune for rune from the textAt field of [runSpan].
+// That field holds the offset where the text starts. An added rune before
+// the text takes the first column of the run, and one after it takes the
+// column past the run. In a run whose transform rewrites the text, the
+// shown runes before offset match against the text of the run as
+// [rowBounds] matches pieces.
 func sourceCol(runs []runSpan, shown []rune, offset, contentLen int) int {
 	switch {
 	case offset <= 0:
@@ -600,8 +604,8 @@ func rowBounds(text string, pieces []string) ([]int, []int) {
 // spaceTails marks the runes of text that follow the first rune of a
 // grapheme cluster starting with a break space outside ASCII. The text
 // holds n runes. The wrapper segments text into clusters wherever a rune
-// outside ASCII starts one, and it takes each ASCII byte alone. A rune
-// after an ASCII space, such as a combining mark, thus stays.
+// outside ASCII starts one, and it takes each ASCII byte alone. It thus
+// keeps a rune after an ASCII space, such as a combining mark.
 func spaceTails(text string, n int) []bool {
 	tails := make([]bool, n)
 	col := 0

@@ -315,8 +315,8 @@ func TestPrinter_PrintError(t *testing.T) {
 			err:  yamltest.Bind(t, comments, yamltest.ErrorAt("bad")),
 			want: "app.yaml: $: bad",
 		},
-		// A position names a line, which a source with no content does not
-		// hold, so its reason stays.
+		// A position names a line, and a source without content does not
+		// hold one. So the output gives the reason.
 		"bound error at a position in a source with no content": {
 			err:  yamltest.Bind(t, blank, niceyaml.NewError("bad", niceyaml.AtPosition(position.New(3, 0)))),
 			want: stringtest.JoinLF("bad", "", "no excerpt: location outside source: line 4 of an empty source"),
@@ -479,7 +479,7 @@ func TestPrinter_PrintError_Wrap(t *testing.T) {
 		want  string
 		width int
 	}{
-		// A wrapped row of a nested message stays under its connector. So
+		// A wrapped row of a nested message starts under its connector. So
 		// the second row of the first branch starts with the indent of the
 		// tree, and no row carries padding after its text.
 		"nested messages wrap under their connectors": {
@@ -524,8 +524,8 @@ func TestPrinter_PrintError_Wrap(t *testing.T) {
 			width: 10,
 			want:  stringtest.JoinLF("key: value", "-x"),
 		},
-		// The blank row between the message lines stays, because the
-		// message asks for it.
+		// The output keeps the blank row between the message lines,
+		// because the message holds it.
 		"message keeps its blank row at one column": {
 			err:   errors.New("日本語\n\nnext"),
 			width: 1,
@@ -712,7 +712,7 @@ func TestPrinter_PrintError_MarksWithoutStyles(t *testing.T) {
 			),
 		},
 		// The range runs from item02 on the first row to item05 on the
-		// second, so each of those rows gets carets below it under its own
+		// second. So each of those rows gets carets below it under its own
 		// part of the range.
 		"range across a break behind line numbers": {
 			err: yamltest.Bind(t, items, niceyaml.NewError("bad", niceyaml.AtRange(
@@ -732,7 +732,7 @@ func TestPrinter_PrintError_MarksWithoutStyles(t *testing.T) {
 			),
 		},
 		// The message sits below the wrapped row that holds the item,
-		// whether or not that row is the last, so the carets land under
+		// whether or not that row is the last. So the carets land under
 		// the item. On the earlier row, the message wraps, and its second
 		// row starts under its first word.
 		"message below an earlier wrapped row": {
@@ -864,7 +864,7 @@ func TestPrinter_PrintError_MarksWithoutStyles(t *testing.T) {
 func TestPrinter_PrintError_MarksLongWrappedValue(t *testing.T) {
 	t.Parallel()
 
-	// A long base64 value wraps into many rows, and each gets a caret row
+	// A long base64 value wraps into many rows. Each row gets a caret row
 	// below it as wide as the part of the value it shows. The printer
 	// shows whole lines, so the excerpt keeps the value whole.
 	tcs := map[string]struct {
@@ -979,11 +979,10 @@ func TestPrinter_PrintError_WrappedAnnotation(t *testing.T) {
 func TestPrinter_PrintError_JoinOfNothing(t *testing.T) {
 	t.Parallel()
 
-	// A bound join whose branches all carry nothing renders as an empty
-	// tree and no excerpt, so the message stands in rather than nothing.
-	// It prints as the tree of one node that holds the message, with
-	// control characters as their pictures, as a plain error with the same
-	// message prints.
+	// A bound join of typed-nil errors renders as an empty tree and no
+	// excerpt, so PrintError prints the message in their place. It draws
+	// the message as the tree of one node, with control characters as
+	// their pictures, as it draws a plain error with the same message.
 	var nilErr *niceyaml.Error
 
 	tcs := map[string]struct {
@@ -1140,7 +1139,7 @@ func TestPrinter_PrintError_Excerpt(t *testing.T) {
 	p := testPrinter()
 
 	// The marked line sits in the middle of a source with more lines on
-	// each side than the default shows, so the count changes the excerpt.
+	// each side than the default shows. So the count changes the excerpt.
 	nine := niceyaml.NewSourceFromString(stringtest.LinesLF(
 		"a: 1",
 		"b: 2",
@@ -1155,8 +1154,8 @@ func TestPrinter_PrintError_Excerpt(t *testing.T) {
 	bound := yamltest.Bind(t, nine, yamltest.ErrorAt("bad", "e"))
 
 	// Among several bindings, each message sits beside the carets of its
-	// line, so without color the carets still show the extent of each
-	// range, as FormatError draws them.
+	// line. Without color, the carets still show the extent of each range,
+	// as FormatError draws them.
 	ports := niceyaml.NewSourceFromString(stringtest.LinesLF(
 		"ports: {http: eighty, https: ninety}",
 		"name: Web-App",
@@ -1262,7 +1261,7 @@ func TestPrinter_PrintError_Excerpt(t *testing.T) {
 
 			assert.Equal(t, stringtest.JoinLF(tc.want...), got)
 
-			// PrintError and FormatError draw the same report, so the
+			// PrintError and FormatError draw the same report. So the
 			// excerpt of FormatError shows the same lines behind a gutter
 			// of its own, below a tree with ASCII connectors.
 			assert.Equal(t, formattedExcerpt(t, tc.err, tc.opts...), excerptOf(t, got))

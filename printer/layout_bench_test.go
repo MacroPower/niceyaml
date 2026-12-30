@@ -36,7 +36,7 @@ func oneLineLayout(items, wrap int) (printer.Layout, int) {
 	return p.Layout(source.View()), source.Lines().Line(0).Width()
 }
 
-// The time for each call stays level as the line grows when the layout
+// The time for each call does not rise as the line grows when the layout
 // does not measure the shown text of the line again for each column.
 func BenchmarkLayout_CellOf_OneLine(b *testing.B) {
 	for _, sz := range oneLineLayouts {

@@ -99,9 +99,9 @@ func New(opts ...Option) *Printer {
 	return p
 }
 
-// With returns a copy of the [Printer] with the given options applied. The
-// receiver is unchanged, so callers can specialize a shared Printer per
-// call:
+// With returns a copy of the [Printer] with the given options applied.
+// With does not change the receiver, so callers can specialize a shared
+// Printer per call:
 //
 //	wrapped := p.With(printer.WithWrapWidth(80))
 //
@@ -162,9 +162,9 @@ func isNoColor(c color.Color) bool {
 // containerFrame returns s without the properties that size, align, or
 // rewrite the rows it wraps. It drops the width, the height, the maximum
 // width and height, the alignment, Inline, the transform, and the string
-// that [lipgloss.Style.SetString] sets. Every other property of s stays.
-// None of them changes the rows of the output, so each row of a [Layout]
-// prints as one row of [Printer.Print].
+// that [lipgloss.Style.SetString] sets. It keeps every other property of
+// s. Those properties do not change the rows of the output, so each row of
+// a [Layout] prints as one row of [Printer.Print].
 //
 //nolint:gocritic // hugeParam: Copying.
 func containerFrame(s lipgloss.Style) lipgloss.Style {
@@ -269,18 +269,17 @@ func (c GutterContext) styler() style.Styler {
 // Gutter renders the left edge of each row. The printer asks it for the
 // width of the gutter once per view and budgets word wrapping and
 // [Layout.GutterWidth] from that width. The printer renders every row's
-// gutter at that width. It pads text that falls short with spaces in
-// [kind.Text] and cuts text that runs over. The content of every row thus
-// starts in the same column, whatever the gutter renders for the row.
+// gutter at that width. It pads narrower text with spaces in [kind.Text]
+// and cuts wider text. The content of every row thus starts in the same
+// column, whatever the gutter renders for the row.
 //
 // The gutter takes one row. When its text holds a newline, as text in a
 // style with a margin or a border does, the printer keeps only the first
 // row.
 //
-// Because the printer pads text that falls short, a gutter that shows a
-// marker on some rows and nothing on others declares the width of the
-// marker and renders what it likes. [FixedGutter] builds such a gutter
-// from a width and a function:
+// Because the printer pads narrower text, a gutter can show a marker on
+// some rows and nothing on others. Such a gutter declares the width of the
+// marker. [FixedGutter] builds one from a width and a function:
 //
 //	marker := printer.FixedGutter(2, func(ctx printer.GutterContext) string {
 //		if ctx.Flag == line.FlagInserted {
@@ -486,8 +485,8 @@ func ColWidth(content string, col int) int {
 // style, such as the background of a search highlight. [Layout.PositionAt]
 // gives the column of that cluster for each of them. A zero-width cluster
 // at cell right falls outside the result. A keycap takes two cells here,
-// but [ansi.Cut] counts one for its ASCII base. Every escape sequence
-// stays, so a style the row opens still closes. The result spans
+// but [ansi.Cut] counts one for its ASCII base. Cut keeps every escape
+// sequence, so a style the row opens still closes. The result spans
 // right-left cells when the row reaches cell right, and fewer when the row
 // ends before it. [Printer.Pad] pads such a result to the window.
 func Cut(row string, left, right int) string {
@@ -628,7 +627,7 @@ func NoAnnotation(AnnotationContext) []AnnotationRow {
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws it, so a newline does
 // not start a row. A tab in the content takes the cells that
 // [AnnotationContext.TabWidth] gives it, so the carets under it and after
-// it stay under their columns.
+// it sit under their columns.
 //
 // Every row DefaultAnnotation returns starts at a column between 0 and
 // [line.MaxColPastEnd] columns past the end of the content, inclusive,
@@ -919,8 +918,8 @@ func WithContainerStyle(s lipgloss.Style) Option {
 // one block of the theme's background. WithBox(false), the default, turns
 // the box off.
 //
-// The box fills the frame of [WithContainerStyle], so a border goes around
-// a filled box:
+// The box fills the frame of [WithContainerStyle], so a border surrounds a
+// filled box:
 //
 //	p := printer.New(
 //		printer.WithStyles(theme.Charm()),
@@ -929,7 +928,7 @@ func WithContainerStyle(s lipgloss.Style) Option {
 //	)
 //
 // The colors and the other properties that the container style sets win
-// over those of [kind.Text]. The background of [kind.Text] stays out of
+// over those of [kind.Text]. The background of [kind.Text] does not fill
 // the margins. The box takes its style from the styles the printer holds
 // after every option applies. It thus follows a [WithStyles] that comes
 // before or after it.
@@ -1100,13 +1099,13 @@ func WithFlagBlend(enabled bool) Option {
 //
 //	p := printer.New(printer.WithTabWidth(4))
 //
-// A tab stays one column of the content, and it takes between 1 and n
-// cells, inclusive, as a wide rune takes two. Positions, overlays, and
-// annotations thus keep the columns of the source. [Layout.CellOf] gives
-// the cell where a tab starts, and [Layout.PositionAt] gives the column of
-// the tab for each of its cells. [AnnotationContext.TabWidth] carries the
-// width to an [AnnotationFunc], so the carets of [DefaultAnnotation] stay
-// under their columns.
+// A tab counts as one column of the content and takes between 1 and n
+// cells, inclusive, as a wide rune counts as one column and takes two
+// cells. Positions, overlays, and annotations thus keep the columns of the
+// source. [Layout.CellOf] gives the cell where a tab starts, and
+// [Layout.PositionAt] gives the column of the tab for each of its cells.
+// [AnnotationContext.TabWidth] carries the width to an [AnnotationFunc],
+// so [DefaultAnnotation] draws its carets under their columns.
 //
 // The tab stops count the cells of the content, without the cells that the
 // transform of a style adds or removes. On a line that wraps, each tab
@@ -1304,9 +1303,9 @@ func (p *Printer) Print(view *line.View) string {
 //
 // Annotations, wrapped rows, and the marks that
 // [go.jacobcolvin.com/niceyaml/diff.Result.Carry] copies keep the lines of
-// the panes side by side. The rows within a line that wraps need not line
-// up, because an annotation sits beside the wrapped row that holds its
-// column.
+// the panes side by side. An annotation sits beside the wrapped row that
+// holds its column, so the rows within a line that wraps might not line
+// up.
 //
 // Both gutters size for the larger [Printer.MaxNumber] of the two views.
 // With [WithWrapWidth], each pane wraps to half the width that the
@@ -1398,9 +1397,9 @@ func (p *Printer) gutterWidth(maxNumber int) int {
 // spaces in [kind.Text] or cuts it to width. Every row of a view thus
 // starts its content in the same column, whatever the gutter renders for
 // the row. A style with a margin, vertical padding, a border, or a width
-// can spread the text or the pad over several rows. Only the first row of
-// each stays, so the gutter never adds a row to the ones [Printer.Layout]
-// counts.
+// can spread the text or the pad over several rows. The printer keeps only
+// the first row of each, so the gutter never adds a row to the ones
+// [Printer.Layout] counts.
 func (p *Printer) renderGutter(ctx GutterContext, width int) string {
 	// The cut shows a wide rune that straddles the width as a space in its
 	// style. So only a row that falls short takes the pad.
@@ -1412,8 +1411,8 @@ func (p *Printer) renderGutter(ctx GutterContext, width int) string {
 	return text
 }
 
-// firstRow returns the first row of text. The escape sequences of the rows
-// it drops stay, so a style that spans the newline still closes.
+// firstRow returns the first row of text. It keeps the escape sequences of
+// the rows that it drops, so a style that spans the newline still closes.
 func firstRow(text string) string {
 	first, rest, ok := strings.Cut(text, "\n")
 	if !ok {
@@ -1631,7 +1630,7 @@ func (p *Printer) renderRuns(vl viewLine) (string, []runSpan) {
 		seg, tint := p.flagged(seg, base)
 
 		// The runes at the start of the segment that continue the last
-		// cluster of the run stay in that run, whatever their style.
+		// cluster of the run belong to that run, whatever their style.
 		cut := len(seg.Text)
 
 		for i := range seg.Text {
@@ -1729,7 +1728,7 @@ func (p *Printer) annotationRows(vl viewLine, gutterWidth int, placement line.Pl
 	out := make([][]string, max(1, len(starts)))
 
 	// Each wrapped row gets a [cells.Row] of its own text the first time a
-	// row of annotations sits beside it. So the work stays linear in the
+	// row of annotations sits beside it. So the work is linear in the
 	// length of the line. A tab on a wrapped row keeps the cells it takes
 	// on the whole line. So the row starts at the cell that the line takes
 	// before it.
@@ -1837,14 +1836,14 @@ func (p *Printer) renderAnnotationRow(row AnnotationRow, kindStyle lipgloss.Styl
 	// spaces. The text then moves to the rows below under a smaller
 	// indent. The room is the width the content of a row has less the
 	// indent, and none when the indent fills that width. A one-cell word
-	// then moves too, but text with no word stays on the marker row. The
+	// then moves too, but the marker row keeps text without a word. The
 	// smaller indent leaves the text minAnnotationWidth cells, or its
 	// widest word when that is wider. It shrinks to nothing when the width
 	// has less room. A row without a marker keeps its text at the column,
 	// because only the marker holds the column after the text moves. A
 	// column past the end of the content keeps its cell even when that
-	// cell lies past the width, and the rows indented to it then run
-	// wider.
+	// cell lies past the width. The rows indented to it are then wider
+	// than the width.
 	if p.wrap > 0 && mark != "" && widest > max(0, p.contentWidth(gutterWidth)-indentWidth) {
 		hang := max(0, p.contentWidth(gutterWidth)-max(minAnnotationWidth, widest))
 
@@ -1924,13 +1923,13 @@ func blendKey(seg line.Segment, tint kind.Kind) string {
 // tint. It computes the style on the first request for key and returns the
 // cached style after that. A tint other than "" applies first. It blends
 // its foreground and underline colors with the style of the kind of seg,
-// and its background replaces the one of that style. The diff fill of a
-// flagged line thus stays the fill the gutter marker sits on, even under a
-// theme that gives every kind the background of its surface. Like a
-// blending overlay, the tint also adds the text attributes it sets and
-// composes its transform with the one of that style. The overlays then
-// apply in order. A blending overlay mixes with the result so far, and any
-// other replaces it.
+// and its background replaces the one of that style. A flagged line thus
+// has the same diff fill as its gutter marker, even under a theme that
+// gives every kind the background of its surface. Like a blending overlay,
+// the tint also adds the text attributes it sets and composes its
+// transform with the one of that style. The overlays then apply in order.
+// A blending overlay mixes with the result so far, and any other replaces
+// it.
 func (p *Printer) blended(key string, seg line.Segment, tint kind.Kind) lipgloss.Style {
 	if st, ok := p.blends.get(key); ok {
 		return st
@@ -2049,15 +2048,14 @@ func (p *Printer) wrapTo(content string, cw int) []string {
 func wrapText(text string, cw int) []string {
 	rows := wrapRows(text, cw, wrapOnCharacters)
 
-	// The wrap leaves a row wider than cw in three cases. When a full row
-	// meets a space and then a breakpoint, the row keeps the space. A drop
-	// of that space, as the wrap drops the space at any other break, fits
-	// the row. A breakpoint can fall immediately past the width. A cluster
-	// that starts with an ASCII byte, such as a keycap, can span more
-	// cells than the wrap counts for it. In both cases, a hard wrap cuts
-	// the row down to size. Either way, every row fits the width the
-	// caller asked for. The hard wrap does not reopen a style on the rows
-	// it cuts off, and a second pass of the wrap, which does, restores it.
+	// The wrap can leave a row wider than cw. When a full row meets a
+	// space and then a breakpoint, the row keeps the space. The loop drops
+	// that space, as the wrap drops the space at any other break, and the
+	// row then fits. A breakpoint can also fall immediately past the
+	// width. A cluster that starts with an ASCII byte, such as a keycap,
+	// can span more cells than the wrap counts for it. In these two cases,
+	// a hard wrap cuts the row to the width. It does not reopen a style on
+	// the rows that it cuts off, so a second pass of the wrap reopens it.
 	out := make([]string, 0, len(rows))
 
 	for _, row := range rows {
@@ -2083,16 +2081,16 @@ func wrapText(text string, cw int) []string {
 		out = append(out, wrapRows(hardwrap(row, cw), cw, "")...)
 	}
 
-	// The wrap can leave rows with no text on them, so those rows go. It
-	// emits them for a word that follows a run of breakpoints longer than
-	// the width. Both wraps also break ahead of a lone cluster that the
-	// width cannot fit even at the start of a row. After the cut, a row
-	// stays wider than cw only when it holds such a cluster. When a style
-	// opens immediately before the cluster, the wrap also puts the ASCII
-	// spaces ahead of it on rows of their own. So rows of only those
-	// spaces that lead up to the cluster go too. Any other rune stays,
-	// even one with no width, so the rows still spell out the content for
-	// the layout.
+	// The wrap can leave rows without text, and the walk drops them. The
+	// wrap emits them for a word that follows a run of breakpoints longer
+	// than the width. Both wraps also break ahead of a lone cluster that
+	// the width cannot fit even at the start of a row. After the hard
+	// wrap, only a row that holds such a cluster is wider than cw. When a
+	// style opens immediately before the cluster, the wrap also puts the
+	// ASCII spaces ahead of it on rows of their own. So the walk also
+	// drops the rows of only those spaces that lead up to the cluster. It
+	// keeps every other rune, even one without width, because the layout
+	// matches the rows against the content.
 	tooWide := func(row string) bool { return lipgloss.Width(row) > cw }
 
 	// The walk starts at the last row, so each row of spaces can check the
@@ -2126,8 +2124,8 @@ func wrapText(text string, cw int) []string {
 
 // cutText returns row with its text cut to the first n bytes. It counts
 // bytes of text rather than cells, so a keycap cannot move the cut.
-// [ansi.Truncate] counts a keycap as one cell for its ASCII base. Every
-// escape sequence stays, so a style the row opens still closes.
+// [ansi.Truncate] counts a keycap as one cell for its ASCII base. The cut
+// keeps every escape sequence, so a style the row opens still closes.
 func cutText(row string, n int) string {
 	var b strings.Builder
 
@@ -2156,9 +2154,9 @@ func cutText(row string, n int) string {
 // hardwrap breaks row before each grapheme cluster that takes the row past
 // cw cells, and returns the rows joined by newlines. It measures each
 // cluster as [lipgloss.Width] does, so a keycap counts its two cells, but
-// [ansi.Hardwrap] counts one for its ASCII base. A cluster wider than cw
-// stays whole on a row of its own. The escape sequences stay where they
-// are, so a row that a break ends might leave a style open.
+// [ansi.Hardwrap] counts one for its ASCII base. The function puts a
+// cluster wider than cw whole on a row of its own. It does not move the
+// escape sequences, so a row that a break ends might leave a style open.
 func hardwrap(row string, cw int) string {
 	var b strings.Builder
 
@@ -2196,14 +2194,14 @@ func hardwrap(row string, cw int) string {
 // the runes that continue the cluster that ends the row before. The
 // combining accent of an "e" and the rest of a keycap are two such runs.
 //
-// Those runes move back onto the last row with text on it. The move keeps
-// the cluster whole even when the wrap puts empty rows between them, and
-// wrapRows drops a row that the move leaves empty. The runes move only
-// when that row ends where theirs begins in text. When the wrap drops a
-// space between the two rows, as it does at a break, the runes continue
-// the space rather than the last cluster of the row. They then stay at the
-// start of their row. A newline in text, such as one [hardwrap] adds, ends
-// a row and does not drop anything.
+// The function moves those runes back onto the last row with text on it.
+// The move keeps the cluster whole even when the wrap puts empty rows
+// between them. The function drops a row that the move leaves empty. The
+// runes move only when that row ends where theirs begins in text. When the
+// wrap drops a space between the two rows, as it does at a break, the
+// runes continue the space rather than the last cluster of the row. The
+// function then leaves them at the start of their row. A newline in text,
+// such as one [hardwrap] adds, ends a row and does not drop anything.
 func wrapRows(text string, cw int, breaks string) []string {
 	rows := strings.Split(lipgloss.Wrap(text, cw, breaks), "\n")
 
@@ -2241,11 +2239,11 @@ func wrapRows(text string, cw int, breaks string) []string {
 
 // rejoinCluster moves the runes at the start of row that continue the last
 // grapheme cluster of prev onto the end of that cluster. It reports
-// whether it moved any. The runes go ahead of any escape sequences that
-// close prev, so an escape sequence never splits the cluster. The cluster
-// thus measures as the terminal draws it. The escape sequences among those
-// runes stay at the start of row, so the style they open still covers the
-// rest of row.
+// whether it moved any. It writes the runes before any escape sequences
+// that close prev, so an escape sequence never splits the cluster. The
+// cluster thus measures as the terminal draws it. The function leaves the
+// escape sequences among those runes at the start of row, so the style
+// they open still covers the rest of row.
 func rejoinCluster(prev, row string) (string, string, bool) {
 	plainPrev, plainRow := ansi.Strip(prev), ansi.Strip(row)
 	if plainPrev == "" || plainRow == "" {

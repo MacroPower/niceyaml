@@ -97,9 +97,9 @@ const errorConnectorWidth = 4
 // [niceyaml.WithExcerptMarks] sets, [niceyaml.DefaultExcerptMarks] without
 // that option. A line that holds more gets a row below its carets that
 // counts the rest, such as "and 5 more on this line", in
-// [kind.UISeparator]. The tree still shows each problem that it keeps, so
-// a document minified onto one line prints a bounded excerpt however many
-// problems that line holds.
+// [kind.UISeparator]. A document minified onto one line thus prints a
+// bounded excerpt, however many problems that line holds. The tree still
+// shows each problem that it keeps.
 //
 // When the bindings touch more than one source, the name of its source
 // leads each excerpt on a row of its own. Blank lines separate the parts.
@@ -116,8 +116,8 @@ const errorConnectorWidth = 4
 // names the path.
 //
 // A SourceError whose own location does not resolve but whose children do
-// gets their excerpts without a reason. Its message stays in the tree
-// without a position.
+// gets their excerpts without a reason. The tree shows the message of that
+// SourceError without a position.
 //
 // A source with excerpts off, as [niceyaml.WithExcerpts] sets it for a
 // text that holds secrets, does not print an excerpt or a line in its
@@ -138,9 +138,10 @@ const errorConnectorWidth = 4
 // control and a bidirectional embedding, override, or isolate show as
 // U+FFFD. An excerpt draws each control character of its source lines as
 // [go.jacobcolvin.com/niceyaml/escape.Control] draws it. A printer with
-// [WithTabWidth] draws each tab of an excerpt as spaces instead, which
-// hides a tab that the error points at. Print errors through a printer
-// that p.With(printer.WithTabWidth(0)) derives to keep the picture.
+// [WithTabWidth] draws each tab of an excerpt as spaces instead. The
+// spaces hide a tab that the error points at. Print errors through a
+// printer that p.With(printer.WithTabWidth(0)) derives to keep the
+// picture.
 //
 // # Wrapping
 //
@@ -185,8 +186,8 @@ func (p *Printer) PrintReport(rep niceyaml.ErrorReport) string {
 
 	tree := rep.Tree
 	if rep.Omitted > 0 {
-		// The report shares its children with its caller, so the count
-		// goes on a copy of them.
+		// The report shares its children with its caller, so PrintReport
+		// appends the count to a copy of them.
 		more := niceyaml.ErrorTree{Row: niceyaml.ErrorRow{Text: "and " + strconv.Itoa(rep.Omitted) + " more"}}
 		tree.Children = append(slices.Clip(tree.Children), more)
 	}
@@ -293,12 +294,11 @@ func (p *Printer) appendErrorBranches(
 // [escape.Message] lays out each part of the row first. It replaces each
 // tab with spaces, such as the tab in front of each suggestion that Cobra
 // lists. It draws the other control characters as [escape.Control] draws
-// them. A line break in the message stays a line break, because a wrapper
-// around a joined error keeps the breaks between its branches in its own
-// text.
+// them. It keeps each line break of the message, because a wrapper around
+// a joined error keeps the breaks between its branches in its own text.
 //
 // The [niceyaml.ErrorRow.Severity] of the row renders in [kind.TextWarn]
-// with its colon. The style goes on that part before the wrap, so the
+// with its colon. The method styles that part before the wrap, so the
 // label keeps its color on whichever row the wrap puts it.
 func (p *Printer) errorRows(t niceyaml.ErrorTree, depth int) []string {
 	row := t.Row

@@ -16,11 +16,12 @@
 //
 // By default the printer does not add anything around the rows it renders,
 // so each row ends where its content ends. [style.Default] does not set a
-// surface, so the text shows the terminal's own background. It takes
-// whether that background is dark and returns a palette that reads on it.
-// A Printer does not read the terminal, so without [WithStyles] it renders
-// with the dark palette. A program that prints on a light terminal too
-// detects the background and passes the palette for it:
+// surface, so the text shows the terminal's own background. The argument
+// of [style.Default] says whether that background is dark, and the
+// function returns a palette that is legible on that background. A Printer
+// does not read the terminal, so without [WithStyles] it renders with the
+// dark palette. A program that prints on a light terminal too detects the
+// background and passes the palette for it:
 //
 //	isDark := lipgloss.HasDarkBackground(os.Stdin, os.Stdout)
 //	p := printer.New(printer.WithStyles(style.Default(isDark)))
@@ -52,7 +53,7 @@
 //	lipgloss.Fprintln(os.Stderr, p.PrintError(err))
 //
 // A Bubble Tea program fits what its model draws to the terminal it runs
-// in, so a model draws what Print returns as it is.
+// in, so a model can draw the output of Print unchanged.
 //
 // A program that chooses the profile itself, such as one with a --color
 // flag, sets the Profile field of the
@@ -84,7 +85,7 @@
 //
 // Under the 16-color and 256-color profiles, a theme's surface and the
 // text or highlights on it can become the same color. The Surfaces section
-// of [go.jacobcolvin.com/niceyaml/style/theme] covers it.
+// of [go.jacobcolvin.com/niceyaml/style/theme] covers these collisions.
 //
 // Output without its sequences is not the plain text of a view.
 // [WithWrapWidth] wraps a long line onto several rows. [WithBox] and
@@ -132,11 +133,11 @@
 // [line.FlagDeleted]. By default the printer draws every token of such a
 // line in [kind.GenericInserted] or [kind.GenericDeleted], the classic
 // look of a terminal diff. [WithFlagBlend] keeps the color of each token
-// instead, mixes the foreground of the diff kind into it, and fills the
+// instead and mixes the foreground of the diff kind into it. It fills the
 // line with the background of the diff kind. It also turns on each text
-// attribute the diff kind sets, such as bold, the same way a blending
-// overlay does. A changed line then keeps its syntax highlighting on the
-// diff background:
+// attribute the diff kind sets, such as bold, as a blending overlay does.
+// A changed line then keeps its syntax highlighting on the diff
+// background:
 //
 //	result, err := diff.Diff(ctx, before, after)
 //	if err != nil {
@@ -166,12 +167,13 @@
 // # Tabs
 //
 // By default the printer draws each tab of the content as its picture "␉"
-// in one cell, so an excerpt shows the tab that a YAML parser rejects.
-// [WithTabWidth] draws each tab as spaces up to the next tab stop instead,
-// which keeps the alignment of text that a block scalar holds, such as a
-// Makefile or tab-separated values. A tab stays one column of the content
-// either way, so positions, overlays, and annotations keep the columns of
-// the source, and [Layout] counts the cells that each tab takes.
+// in one cell. An excerpt thus shows the tab that a YAML parser rejects.
+// [WithTabWidth] draws each tab as spaces up to the next tab stop instead.
+// The spaces keep the alignment of text that a block scalar holds, such as
+// a Makefile or tab-separated values. Either way, a tab counts as one
+// column of the content. Positions, overlays, and annotations thus keep
+// the columns of the source, and [Layout] counts the cells that each tab
+// takes.
 //
 // # Annotations
 //

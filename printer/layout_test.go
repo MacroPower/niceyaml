@@ -391,7 +391,7 @@ func TestPrinter_Layout(t *testing.T) {
 		// Either way, each row still starts at the column of the content
 		// it shows, and an annotation indents from the start of its row.
 		//
-		// The runes a transform adds may equal runes of the text it
+		// The runes a transform adds can equal runes of the text it
 		// styles, as the "v" and "a" of a "val=" prefix do for "value".
 		// They still count as added runes, so every column of the text
 		// maps to the rune it shows.
@@ -723,8 +723,8 @@ func TestPrinter_Layout_Width(t *testing.T) {
 			view: wide,
 			want: 9,
 		},
-		// The wrap would split the keycap after its ASCII digit, and the
-		// rest of the cluster stays with the digit instead.
+		// The wrap breaks the keycap after its ASCII digit, and the
+		// printer moves the rest of the cluster back to the digit.
 		"keycap at a wrap boundary": {
 			view:   niceyaml.NewSourceFromString("1\ufe0f\u20e3: bb").View(),
 			gutter: printer.DefaultGutter(),
@@ -834,7 +834,7 @@ func TestPrinter_Layout_LineWidth(t *testing.T) {
 func TestPrinter_Layout_MultiLineAnnotation(t *testing.T) {
 	t.Parallel()
 
-	// A custom annotation may span several lines. The layout counts each
+	// A custom annotation can span several lines. The layout counts each
 	// of them as a row, wrapping or not, so the rows it reports match the
 	// rows Print writes.
 	joined := func(ctx printer.AnnotationContext) []printer.AnnotationRow {
