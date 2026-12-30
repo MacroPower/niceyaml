@@ -18,13 +18,15 @@ import (
 // The package internal/docparse parses a stream run by run. Take a stream
 // of the line "a:", a document header, and the line "b: [". The run "a:"
 // parses first, and the parser appends a null to it. The snippet of the
-// error in "b: [" walks back into "a:" and then forward from there. So it
-// stopped at that null. It showed "1 | a: null" and left out the line of
-// the error. KeepStreamLinks makes the header the Next of "a:" again, so
-// the snippet shows the lines of the input. The decoder reads the text of
-// a node in a later document through the same links. That text then holds
-// the lines of the node. For the value of x in the document "x:\n  b: 1"
-// after the document "a:", it holds "b: 1".
+// error in "b: [" walks back into "a:" and then forward from there. When
+// the Next of "a:" is that null, the walk stops there. The snippet then
+// shows "1 | a: null" and leaves out the line of the error.
+//
+// KeepStreamLinks makes the header the Next of "a:" again, so the snippet
+// shows the lines of the input. The decoder reads the text of a node in a
+// later document through the same links. That text then holds the lines of
+// the node. For the value of x in the document "x:\n  b: 1" after the
+// document "a:", it holds "b: 1".
 //
 // KeepStreamLinks links a token to the token after it in tks only when one
 // of the two still points at the other. The other link then points at a
@@ -83,18 +85,21 @@ func keepStreamLinks(tks token.Tokens, before, after *token.Token) {
 //
 // Go-yaml's snippet walks back from the token of the error through the
 // Prev links. It then shows the tokens from there on through the Next
-// links. The parser inserts some tokens without a Prev. It makes the
-// inserted token the Prev of the token after it, but the Next of the token
-// before still points past the inserted token. So the walk back stops at
-// the inserted token. The snippet then shows its text, such as " null",
-// which does not stand in the input, in the place of the lines before. It
-// also numbers each later line from the line of the inserted token. The
-// parser can insert two tokens in a row, as for the empty key and the
+// links.
+//
+// The parser inserts some tokens without a Prev. It makes the inserted
+// token the Prev of the token after it, but the Next of the token before
+// still points past the inserted token. So the walk back stops at the
+// inserted token. The snippet then shows its text, such as " null", which
+// does not stand in the input, in the place of the lines before. It also
+// numbers each later line from the line of the inserted token.
+//
+// The parser can insert two tokens in a row, as for the empty key and the
 // empty value of "?". So skipInsertedTokens gives each token whose Prev is
 // an inserted token the token before it in tks as its Prev, when the Next
 // of that earlier token is the token. When the token is the first token of
-// tks, it takes before as its Prev. The walk back then goes on to before,
-// or stops at the token when before is nil.
+// tks, it takes before as its Prev. The walk back then continues to
+// before, or stops at the token when before is nil.
 //
 // An error can stand at an inserted token without a Prev, as for the
 // second empty key of "x:\n  : a\n  : b". The snippet then starts at that
@@ -107,13 +112,16 @@ func keepStreamLinks(tks token.Tokens, before, after *token.Token) {
 // The parser appends some nulls at the end of the tokens, as for the empty
 // value of "[a: \n", whose "]" is missing. It makes the null the Next of
 // the token before it. The snippet then reaches the null and shows " null"
-// on a line below the input. It also stops at the null, which has no Next.
-// So skipInsertedTokens links each token whose Next is an inserted token
-// forward to the token after it in tks, when the Prev of that later token
-// still points back. The snippet then shows the lines of the input after
-// the inserted token, such as a comment or a later document. At the end of
-// tks, the token takes after as its Next. The snippet then goes on to the
-// lines after tks, or ends at the token when after is nil.
+// on a line below the input. It also stops at the null, which does not
+// have a Next. So skipInsertedTokens links each token whose Next is an
+// inserted token forward to the token after it in tks, when the Prev of
+// that later token still points back. The snippet then shows the lines of
+// the input after the inserted token, such as a comment or a later
+// document.
+//
+// At the end of tks, the token takes after as its Next. The snippet then
+// continues to the lines after tks, or ends at the token when after is
+// nil.
 //
 // The parser changes the links of the tokens of the caller as it reads
 // them, and skipInsertedTokens changes them further after a failed parse.

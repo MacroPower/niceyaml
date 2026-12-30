@@ -140,11 +140,13 @@ func movable(n ast.Node) bool {
 // These are a scalar, a flow collection, a block scalar, any of them under
 // anchors and tags, and an alias. It writes the comment group of the node
 // or of the name of the alias after it. It writes each comment of the
-// group after the first on a line of its own, at column 0. A block
-// sequence cuts the indent of its item off each line of the item after the
-// first. So it cut the "#" off each of those comments, and the tree of "-
-// b:\n    # t\n    # u\n    1" printed "- b: 1 # t\n  u". The tree of a
-// block scalar printed the cut comments above its content.
+// group after the first on a line of its own, at column 0.
+//
+// A block sequence cuts the indent of its item off each line of the item
+// after the first. So it cuts the "#" off each of those comments when the
+// node holds them. The tree that go-yaml's parser gives for
+// "- b:\n    # t\n    # u\n    1" prints "- b: 1 # t\n  u". Its tree of a
+// block scalar prints the cut comments above the content.
 //
 // The parse with comments thus keeps the first comment of such a group
 // with the node. It moves the others to the foot comment of the pair,
@@ -163,18 +165,23 @@ func movable(n ast.Node) bool {
 // one. Anchors and tags can stand between the ":" and those comment lines.
 // The first comment can stand on the line of the ":" without a comment
 // line below it. The moved comment is then only the comment on the line of
-// the scalar. The first comment can also stand between an explicit key and
-// its ":". The moved comments are then the comment lines after it, above
-// and below the ":". The comments after the node follow them. The "?" of
-// the key holds the comment on the line of the ":". An anchor, a tag, or
-// an alias value keeps all the comment lines between an explicit key and
-// its ":". The parse does not move any of them. The first comment of a
-// flow collection can be the comment after its opening bracket. The moved
-// comment is then the comment after its closing bracket, as in "- a: [ #
-// c\n    b] # e". ValueComment finds the moved comments through the tokens
-// of the parse, so a reader of the node does not need its pair. The
-// comment on the line of an anchor or a tag belongs to that anchor or tag,
-// so ValueComment does not take it.
+// the scalar.
+//
+// The first comment can also stand between an explicit key and its ":".
+// The moved comments are then the comment lines after it, above and below
+// the ":". The comments after the node follow them. The "?" of the key
+// holds the comment on the line of the ":". An anchor, a tag, or an alias
+// value keeps all the comment lines between an explicit key and its ":".
+// The parse does not move any of them.
+//
+// The first comment of a flow collection can be the comment after its
+// opening bracket. The moved comment is then the comment after its closing
+// bracket, as in "- a: [ # c\n    b] # e".
+//
+// ValueComment finds the moved comments through the tokens of the parse,
+// so a reader of the node does not need its pair. The comment on the line
+// of an anchor or a tag belongs to that anchor or tag, so ValueComment
+// does not take it.
 func ValueComment(n ast.Node) *ast.CommentGroupNode {
 	g := n.GetComment()
 	if !movable(n) || g == nil || len(g.Comments) != 1 {

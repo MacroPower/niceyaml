@@ -46,10 +46,11 @@ func ScalarValue(n ast.Node) (any, bool) {
 // taggedValue returns the value of the scalar under tag, as [ScalarValue]
 // returns it. The tags "!!str" and "!!binary" read a written null, a bool,
 // a number, an infinity, or a NaN by its text, as in "~" or "0x1". A null
-// that the document leaves out, as in "? !!str", has no text, and "!!str"
-// reads it as the empty string. A "!!" tag under a "%TAG !!" directive with
-// a custom prefix reads every null as the empty string, and every other
-// scalar as the string that [fmt.Sprint] prints for its value.
+// that the document leaves out, as in "? !!str", does not have text, and
+// "!!str" reads it as the empty string. A "!!" tag under a "%TAG !!"
+// directive with a custom prefix reads every null as the empty string. It
+// reads every other scalar as the string that [fmt.Sprint] prints for its
+// value.
 func taggedValue(tag *ast.TagNode) (any, bool) {
 	v, ok := ScalarValue(tag.Value)
 	if !ok {

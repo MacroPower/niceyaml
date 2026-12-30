@@ -89,8 +89,9 @@ func bareBlankLines(err error) {
 }
 
 // bareLeadingLines returns origin with each blank line in front of its
-// text cut down to its line break. The indentation of the line the text
-// starts on stays. An Origin that does not hold text comes back as it is.
+// text cut down to its line break. It keeps the indentation of the line
+// that the text starts on. It returns an Origin that does not hold text as
+// it is.
 func bareLeadingLines(origin string) string {
 	text := strings.TrimLeft(origin, " \t\r\n")
 	if text == "" {

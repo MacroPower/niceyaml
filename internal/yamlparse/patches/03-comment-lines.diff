@@ -37,7 +37,7 @@
  	return node, nil
  }
  
-@@ -23,22 +26,122 @@
+@@ -23,22 +26,126 @@
  		if err := setLineComment(ctx, value, colonTk); err != nil {
  			return nil, err
  		}
@@ -45,9 +45,9 @@
 -		if err := setLineComment(ctx, value, entryTk); err != nil {
 +	} else if target := colonCommentTarget(ctx, key, value); target != nil && colonTk.LineComment != nil {
 +		// niceyaml: go-yaml writes the comment of the key before the ":"
-+		// when it writes the value on the line of the key. So the comment
-+		// of the ":" goes to the node of the value that go-yaml writes
-+		// last on that line, ahead of the comments that node holds.
++		// when it writes the value on the line of the key. So the node of
++		// the value that go-yaml writes last on that line takes the
++		// comment of the ":", ahead of the comments that the node holds.
 +		if err := setColonComment(ctx, target, colonTk); err != nil {
  			return nil, err
  		}
@@ -61,7 +61,7 @@
 -		}
 +	}
 +	// niceyaml: the comment after the "," of a flow mapping stands before
-+	// the pair after it, so it goes to the pair. On the value or the key,
++	// the pair after it, so the pair takes it. On the value or the key,
 +	// the printer and the formatter write it after the node, and it
 +	// replaces the comment that the node holds.
 +	if err := setLineComment(ctx, node, entryTk); err != nil {
@@ -71,12 +71,12 @@
  }
  
 +// setColonComment gives target the line comment of colonTk, the ":" of a
-+// pair whose value starts on a later line. The comment goes before the
++// pair whose value starts on a later line. It puts that comment before the
 +// comments that target holds. A block scalar writes its comment group on
-+// the line of its indicator, one comment after another, so a second
-+// comment there would start a line between the indicator and the content.
-+// So a block scalar holds only the comment of the ":", and its value takes
-+// the comments that the block scalar held.
++// the line of its indicator, one comment after another. A second comment
++// there starts a line between the indicator and the content. So a block
++// scalar holds only the comment of the ":", and its value takes the
++// comments that the block scalar held.
 +func setColonComment(ctx *context, target ast.Node, colonTk *Token) error {
 +	toks := []*token.Token{colonTk.LineComment}
 +	if lit, ok := target.(*ast.LiteralNode); ok {
@@ -99,16 +99,20 @@
 +// ":" of a pair whose value starts on a later line, or nil when the key
 +// keeps that comment. Go-yaml writes a scalar value, and a value under an
 +// anchor or a tag, on the line of the key and the ":". The key writes its
-+// comment before the ":", so the node of such a value that go-yaml writes
-+// last on that line takes the comment instead. That node is the scalar,
-+// the header of a block scalar, the name of an alias, or a flow collection
-+// under an anchor or a tag. Go-yaml writes a flow collection at the indent
-+// of the key or left of it on the line of the key too. Below an anchor,
-+// the name of the anchor takes the comment of a block collection. Below a
-+// tag, the tag takes it, and go-yaml does not write it. Go-yaml writes the
-+// comment of the key after the ":" for a block collection, and for a flow
-+// collection on a deeper line, so the key keeps it there. The key keeps it
-+// in a flow collection, and for an explicit key, too.
++// comment before the ":". So the node of such a value that go-yaml writes
++// last on that line takes the comment instead.
++//
++// That node is the scalar, the header of a block scalar, the name of an
++// alias, or a flow collection under an anchor or a tag. Go-yaml writes a
++// flow collection at the indent of the key or left of it on the line of
++// the key too. Below an anchor, the name of the anchor takes the comment
++// of a block collection. Below a tag, the tag takes it, and go-yaml does
++// not write it.
++//
++// Go-yaml writes the comment of the key after the ":" for a block
++// collection, and for a flow collection on a deeper line. So the key keeps
++// it there. The key keeps it in a flow collection, and for an explicit
++// key, too.
 +func colonCommentTarget(ctx *context, key ast.MapKeyNode, value ast.Node) ast.Node {
 +	if ctx.isFlow {
 +		return nil
@@ -370,7 +374,7 @@
  
 +	// niceyaml: the anchor branches compare the node after the comment
 +	// lines below the anchor, so a comment line does not change the value
-+	// of the anchor. Go-yaml compares the comment, so it gives the anchor
++	// of the anchor. Go-yaml compares the comment. So it gives the anchor
 +	// a null below a comment left of the key, and it then refuses the
 +	// deeper content below the comment.
 +	//
@@ -496,7 +500,7 @@
  
 +	// niceyaml: the anchor branches compare the node after the comment
 +	// lines below the anchor, so a comment line does not change the value
-+	// of the anchor. Go-yaml compares the comment, so it gives the anchor
++	// of the anchor. Go-yaml compares the comment. So it gives the anchor
 +	// a null below a comment left of the "-", and it then refuses the
 +	// deeper content below the comment.
 +	//
@@ -538,7 +542,7 @@
  				tokens[i-1].LineComment = tk.RawToken()
  			} else {
  				ret = append(ret, tk)
-@@ -263,6 +264,43 @@
+@@ -263,6 +264,45 @@
  	return ret
  }
  
@@ -549,10 +553,12 @@
 +// its last line, as a scalar on one line takes the comment on its line.
 +// The copy gives "a b" in "a\n b # c" the comment "# c". Go-yaml compares
 +// the comment with the line where each token starts. It reads that comment
-+// as one on a line of its own. Every other token takes the comment on the
-+// line where it starts. The end line of a scalar leaves out only the
-+// spaces, tabs, and line breaks around its text, as internal/docparse does,
-+// because a no-break space can start or end the scalar.
++// as one on a line of its own.
++//
++// Every other token takes the comment on the line where it starts. The end
++// line of a scalar leaves out only the spaces, tabs, and line breaks
++// around its text, as internal/docparse does. A no-break space can start
++// or end the scalar, so it counts as text.
 +//
 +// The content of a block scalar never takes a line comment, because a "#"
 +// on its lines is text. The function returns 0 for it, which is not the
@@ -690,8 +696,8 @@
 +// skipComments returns the index of the first token at or after
 +// tokens[i] that is not a comment, or len(tokens) when every token from
 +// tokens[i] on is a comment. Only the parse with comments holds comment
-+// tokens, and each of them stands on a line of its own, because the
-+// comment at the end of a line goes to the token before it.
++// tokens. Each of them stands on a line of its own, because the token
++// before a comment on its line holds that comment.
 +func skipComments(tokens []*Token, i int) int {
 +	for i < len(tokens) && tokens[i].Type() == token.CommentType {
 +		i++
@@ -710,7 +716,7 @@
  }
  
  func createScalarTagTokenGroups(tokens []*Token) ([]*Token, error) {
-@@ -457,23 +514,34 @@
+@@ -457,23 +514,36 @@
  			ret = append(ret, tk)
  			continue
  		}
@@ -727,8 +733,10 @@
 +		// scalar, as in "[? !t\n # c\n a]". The group holds them, so the
 +		// scalar takes them as its head comment. An anchor can stand
 +		// between the "?" and the tag, as in "[? &x !t\n a]", when the
-+		// scalar has no anchor of its own and is not an alias. Comment
-+		// lines can stand between that anchor and a tag on a later line.
++		// scalar does not have an anchor of its own and is not an alias.
++		// Comment lines can stand between that anchor and a tag on a later
++		// line.
++		//
  		keyIndicator := i - 1
  		anchored := false
 -		if keyIndicator > 0 && tokens[keyIndicator].GroupType() == TokenGroupAnchorName {
@@ -796,8 +804,8 @@
  			}
 -			if depth > 0 && endsFlowNode(tokens[i+1]) && !isCutVerbatimTag(tk.RawToken()) {
 +			if depth > 0 && endsFlowNode(tokens[next]) && !isCutVerbatimTag(tk.RawToken()) {
- 				// The tag has no value, as in "[!t ]" and "[!t , a]", so
- 				// the parser gives it a null.
+ 				// The tag does not have a value, as in "[!t ]" and
+ 				// "[!t , a]", so the parser gives it a null.
  				ret = append(ret, tk)
 @@ -558,10 +626,10 @@
  			ret = append(ret, &Token{

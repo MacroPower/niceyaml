@@ -51,9 +51,9 @@
 -	}
 +	// niceyaml: the last token can be a group inside a group, such as the
 +	// literal group in the group of the explicit key "? |\n  a". The new
-+	// token follows the leaf token of that group. Go-yaml goes down one
-+	// group level, so it puts the new token after the header "|", and the
-+	// content of the literal drops out of the chain.
++	// token follows the leaf token of that group. Go-yaml looks down only
++	// one group level. So it puts the new token after the header "|", and
++	// the chain loses the content of the literal.
 +	lastTk := lastGroupToken(ref.tokens[ref.size-1])
  	lastTk.RawToken().Next = tk.RawToken()
  	tk.RawToken().Prev = lastTk.RawToken()
@@ -220,7 +220,7 @@
  			if err != nil {
  				return nil, err
  			}
-@@ -435,52 +517,318 @@
+@@ -435,52 +517,319 @@
  	return node, nil
  }
  
@@ -317,13 +317,14 @@
 +}
 +
 +// nodeAfterColonlessFlowKey returns a syntax error when the explicit key
-+// that g holds has no ":" in a flow collection, and a token follows g
-+// there. Commas, comments, and the end of the collection do not count.
-+// Examples are "{? !!seq b}" and "[? \"a\" b]". ctx reads the tokens
-+// around g, with g at the current token, and the parse of the node of the
-+// key has ended. A collection tag and a quoted scalar end the token group
-+// of the key. So the token after them stands outside the group, and
++// that g holds does not have a ":" in a flow collection and a token
++// follows g there. Commas, comments, and the end of the collection do not
++// count. Examples are "{? !!seq b}" and "[? \"a\" b]". ctx reads the
++// tokens around g, with g at the current token, and the parse of the node
++// of the key has ended. A collection tag and a quoted scalar end the token
++// group of the key. So the token after them stands outside the group, and
 +// go-yaml reads it as the value of the key, without a ":" in the text.
++//
 +// The error takes the message of the parse of a flow collection after an
 +// entry, as "[!!seq b]" and "[\"a\" b]" give it. It names the token, or
 +// the node after an anchor on the line of the anchor, as in
@@ -811,9 +812,9 @@
 +	return nil
 +}
 +
-+// keyName returns the name of the key n in an error message: the text of
-+// its node, as in "a" and "[a]", or "*" and the name of the anchor for an
-+// alias, as in "*x".
++// keyName returns the name of the key n in an error message. The name is
++// the text of the node of n, as in "a" and "[a]". For an alias, it is "*"
++// and the name of the anchor, as in "*x".
 +func (p *parser) keyName(n ast.Node) string {
 +	switch nn := n.(type) {
 +	case *ast.MappingKeyNode:
@@ -886,7 +887,7 @@
  func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token) (ast.Node, error) {
  	tk := ctx.currentToken()
  	if tk == nil {
-@@ -727,19 +1269,45 @@
+@@ -727,19 +1269,46 @@
  	if ctx.isComment() {
  		tk = ctx.nextNotCommentToken()
  	}
@@ -910,8 +911,8 @@
  		// a: b: c
  		//    ^
 +		//
-+		// The "?" of a flow collection key stays out of a group, so
-+		// the check names it.
++		// No group holds the "?" of a flow collection key, so the check
++		// names it.
 +		// a: ? [b]
 +		//    ^
  		return nil, errors.ErrSyntax("mapping value is not allowed in this context", tk.RawToken())
@@ -924,9 +925,10 @@
 +		//  b: c]} <=
 +		//
 +		// A flow collection ignores the column of a value. So a value at
-+		// or left of the column of its key belongs to the key. A block
-+		// scalar header and a tag without a value keep the column rules
-+		// below. The scanner copy refuses a block scalar in a flow collection.
++		// or left of the column of its key belongs to the key. The column
++		// rules after this branch hold for a block scalar header and a tag
++		// without a value. The scanner copy refuses a block scalar in a
++		// flow collection.
 +		return p.parseToken(ctx, ctx.currentToken())
 +	}
 +
@@ -1082,8 +1084,8 @@
 +			// {a: !!map } <=
 +			// [? !!map , a] <=
 +			//
-+			// The tag has no content, so it holds a null, as it does
-+			// in a block mapping.
++			// The tag does not have content, so it holds a null, as it
++			// does in a block mapping.
 +			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 +		}
 +		if !p.isBlockMapToken(ctx, tk) {
@@ -1411,8 +1413,8 @@
  				continue
  			}
 +			if depth > 0 && endsFlowNode(tokens[i+1]) && !isCutVerbatimTag(tk.RawToken()) {
-+				// The tag has no value, as in "[!t ]" and "[!t , a]", so
-+				// the parser gives it a null.
++				// The tag does not have a value, as in "[!t ]" and
++				// "[!t , a]", so the parser gives it a null.
 +				ret = append(ret, tk)
 +				continue
 +			}
@@ -1614,8 +1616,8 @@
 +				continue
 +			}
 +			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
-+				// The key has no node, as in "[? ]" and "{? : b}", so
-+				// the parser gives it a null.
++				// The key does not have a node, as in "[? ]" and
++				// "{? : b}", so the parser gives it a null.
 +				ret = append(ret, tk)
 +				continue
 +			}
@@ -1651,11 +1653,11 @@
 +
 +// startsBlockKeyFlowCollection reports whether the node at tokens[i] is a
 +// flow collection, when key is the "?" of an explicit key in a block
-+// mapping. The anchors and the tags of the node and the start of the
-+// collection must each stand on the line of the "?", or on a later line
-+// right of its column, as in "? &x\n  [a]". A token on a later line at or
-+// left of that column is not part of the node. Comments do not count, so
-+// each parse mode gives the same answer.
++// mapping. The anchors and the tags of the node must each stand on the
++// line of the "?", or on a later line right of its column. So must the
++// start of the collection, as in "? &x\n  [a]". A token on a later line at
++// or left of that column is not part of the node. Comments do not count,
++// so each parse mode gives the same answer.
 +func startsBlockKeyFlowCollection(tokens []*Token, i int, key *Token) bool {
 +	for ; i < len(tokens); i++ {
 +		tk := tokens[i]

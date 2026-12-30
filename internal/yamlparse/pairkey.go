@@ -22,8 +22,8 @@ var ErrFlowPair = errors.New("a key follows a single pair of a flow sequence")
 
 // pairKeyError is the error of a key that follows the single pair of a
 // flow sequence. It reads as its [*yaml.SyntaxError] and unwraps to it. So
-// the message and the place of the error stay those of the syntax error.
-// It matches [ErrFlowPair].
+// it keeps the message and the place of the syntax error. It matches
+// [ErrFlowPair].
 type pairKeyError struct {
 	err error
 }

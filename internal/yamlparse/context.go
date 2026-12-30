@@ -29,8 +29,8 @@ type context struct {
 	implicitKey bool
 	// blockKeyColon is the ":" of the implicit key of a block mapping
 	// that the parse reads. The node of the key holds only anchors and
-	// tags on the line of the ":", as in "&x : b" and "!t &x : b", and the
-	// ":" ends that node.
+	// tags on the line of the ":", as in "&x : b" and "!t &x : b". The ":"
+	// ends that node.
 	blockKeyColon *Token
 	// flowSequence reports that the innermost flow collection around the
 	// parse is a flow sequence.
@@ -76,9 +76,9 @@ func normalizePath(path string) string {
 // dupPathSegment returns the name of a key in the dupPath of a context.
 // It quotes every name with [strconv.Quote], which escapes each quote and
 // backslash inside. So one dupPath never spells another. normalizePath
-// quotes a name only when it holds a special character, and it escapes no
-// quote inside. So the key "b'" inside the value of "'a" takes the path
-// "$.'a.b'" of the key "a.b" one level up.
+// quotes a name only when it holds a special character, and it does not
+// escape a quote inside. So the key "b'" inside the value of "'a" takes
+// the path "$.'a.b'" of the key "a.b" one level up.
 func dupPathSegment(name string) string {
 	return strconv.Quote(name)
 }
@@ -287,9 +287,9 @@ func (c *context) addToken(tk *Token) {
 	ref := c.tokenRef
 	// niceyaml: the last token can be a group inside a group, such as the
 	// literal group in the group of the explicit key "? |\n  a". The new
-	// token follows the leaf token of that group. Go-yaml goes down one
-	// group level, so it puts the new token after the header "|", and the
-	// content of the literal drops out of the chain.
+	// token follows the leaf token of that group. Go-yaml looks down only
+	// one group level. So it puts the new token after the header "|", and
+	// the chain loses the content of the literal.
 	lastTk := lastGroupToken(ref.tokens[ref.size-1])
 	lastTk.RawToken().Next = tk.RawToken()
 	tk.RawToken().Prev = lastTk.RawToken()

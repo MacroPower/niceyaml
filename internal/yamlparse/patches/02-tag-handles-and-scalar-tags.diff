@@ -99,9 +99,9 @@
  
 +// anchorBelowTags returns value, the node after an anchor, when it is an
 +// anchor, or the anchor that the tags of value hold, as "&y" in
-+// "&x !t &y b". It returns nil when value holds no such anchor. YAML gives
-+// a node one anchor at most, so the parse refuses the anchor that
-+// anchorBelowTags returns.
++// "&x !t &y b". It returns nil when value does not hold such an anchor.
++// YAML gives a node one anchor at most, so the parse refuses the anchor
++// that anchorBelowTags returns.
 +func anchorBelowTags(value ast.Node) *ast.AnchorNode {
 +	for {
 +		switch n := value.(type) {
@@ -158,8 +158,8 @@
  
 +// stringUnderSecondaryTag returns value, the content of a "!!" tag under a
 +// custom "%TAG !!" prefix, with a typed scalar replaced by a string node of
-+// its token. The content of an anchor gets the same reading. An implicit
-+// null, a tag without content, stays a null.
++// its token. The content of an anchor gets the same reading. The function
++// returns the implicit null of a tag without content as it is.
 +func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
 +	if anchor, ok := value.(*ast.AnchorNode); ok {
 +		// a: !!x &a 3 <=
@@ -183,8 +183,8 @@
 +	if err != nil {
 +		return nil, err
 +	}
-+	// The new token has no line comment, so the string takes the comment
-+	// of the typed node.
++	// The new token does not have a line comment, so the string takes the
++	// comment of the typed node.
 +	if cm := value.GetComment(); cm != nil {
 +		if err := str.SetComment(cm); err != nil {
 +			return nil, err
@@ -207,7 +207,7 @@
  			ctx.isFlow && endsFlowNode(tk) {
  			return newTagDefaultScalarValueNode(ctx, tagRawTk)
  		} else if ctx.isFlow && tk.GroupType() == TokenGroupAnchorName {
-@@ -1697,10 +1797,45 @@
+@@ -1697,10 +1797,46 @@
  				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
  			}
  		}
@@ -232,8 +232,9 @@
 +			// The tag holds the block collection on a line below it, as
 +			// it does when an anchor follows the tag. The parse of the
 +			// collection ends past it, so the parse does not skip a
-+			// token after it, as it does after a scalar. A "?" on the
-+			// line of the tag or in a flow collection stays refused.
++			// token after it, as it does after a scalar. The parse still
++			// refuses a "?" on the line of the tag or in a flow
++			// collection.
 +			return p.parseToken(ctx, tk)
 +		}
  		scalar, err := p.parseScalarValue(ctx, tk)

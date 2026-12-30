@@ -189,7 +189,7 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			upstream: "- b # k: | # t\n  u\n      lit\n",
 		},
 		// A flow collection writes the comments of a scalar where the text
-		// of the collection goes on.
+		// of the collection continues.
 		"flow mapping": {
 			input: "- {b:\n    # t\n    # u\n    1}\n",
 			want:  "- {b: 1 # t\n  # u}\n",
@@ -259,8 +259,8 @@ func TestParse_CommentLinesAboveScalarValue(t *testing.T) {
 			upstream: "- a:\n    [b] # c\n  d\n",
 		},
 		// A flow collection writes the comments of a nested flow
-		// collection where the text of the collection goes on, so the copy
-		// keeps them.
+		// collection where the text of the collection continues, so the
+		// copy keeps them.
 		"comments after the brackets of a nested flow sequence": {
 			input:    "- a: [ # c\n    [ # c2\n     b] # e2\n    ] # e\n",
 			want:     "- a: [[b] # c2\n  e2] # c\n  # e\n",
@@ -399,7 +399,7 @@ func TestValueComment(t *testing.T) {
 			held:  []string{" k"},
 		},
 		// A comment line below a block scalar with "+" ends the blank
-		// lines that it keeps, so the parse moves none of its comments.
+		// lines that it keeps, so the parse does not move its comments.
 		"literal scalar with the keep indicator": {
 			input: "b:\n  # t\n  # u\n  |+\n    lit\n\nc: 2\n",
 			want:  []string{" t", " u"},
@@ -497,7 +497,7 @@ func TestValueComment(t *testing.T) {
 			held:  []string{" c"},
 		},
 		// The anchor holds the comment lines above the ":", so the parse
-		// moves none of them.
+		// does not move them.
 		"comment lines above the colon of an explicit key with an anchor": {
 			input: "? b\n# c\n# d\n: &x 1\n",
 		},

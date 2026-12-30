@@ -147,9 +147,9 @@
  
 +// splitDirectiveTokens splits the tokens before a document header into one
 +// group per directive, so that each directive reads as a document of its
-+// own. The tokens before the first directive, such as its head comment, stay
-+// in the group of that directive, and so do the tokens after each directive.
-+// Tokens that hold no directive stay in one group.
++// own. The group of the first directive also holds the tokens before it,
++// such as its head comment. The group of each directive holds the tokens
++// after it. Tokens without a directive form one group.
 +func splitDirectiveTokens(tokens []*Token) []*Token {
 +	var (
 +		ret   []*Token

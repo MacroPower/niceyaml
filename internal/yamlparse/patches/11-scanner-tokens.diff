@@ -11,7 +11,7 @@
  )
  
  type Mode uint
-@@ -21,8 +21,20 @@
+@@ -21,8 +21,22 @@
  
  // ParseBytes parse from byte slice, and returns ast.File
  func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
@@ -22,10 +22,12 @@
 +	// tokens.ForParser makes of them, as internal/docparse does. So it
 +	// reads a text as the parse of a Source reads it, apart from a byte
 +	// order mark at the start of the text. The Source drops that mark, and
-+	// ParseBytes keeps it, as go-yaml does. The scanner gives a
-+	// text of blanks and line breaks alone one placeholder token, where
-+	// go-yaml's lexer gives none. The parser would read that token as a
-+	// string, so ParseBytes drops it, and such a text holds no value.
++	// ParseBytes keeps it, as go-yaml does.
++	//
++	// The scanner gives a text of blanks and line breaks alone one
++	// placeholder token, where go-yaml's lexer gives none. The parser
++	// reads that token as a string. So ParseBytes drops it, and such a
++	// text does not hold a value.
 +	tks := yamlscan.Tokenize(string(bytes))
 +	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
 +		tks = nil
@@ -34,7 +36,7 @@
  	if err != nil {
  		return nil, err
  	}
-@@ -31,6 +43,47 @@
+@@ -31,6 +43,48 @@
  
  // Parse parse from token instances, and returns ast.File
  func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
@@ -43,6 +45,7 @@
 +	// "\t\na\n: 1". The snippet of the error shows that tab line with
 +	// the number of the line of the token. bareBlankLines gives the error
 +	// clones of the tokens without the tabs of those lines.
++	//
 +	// niceyaml: the parser inserts some tokens without a Prev, such as the
 +	// implicit null of an empty node or the value of "!!null". It appends
 +	// some nulls at the end of the tokens. The snippet of the error stops
@@ -63,9 +66,9 @@
 +	f, err := parseTokens(tokens, mode, opts)
 +	// niceyaml: after each parse of a part of a longer stream,
 +	// keepStreamLinks links tokens to each other and to the tokens around
-+	// them in the stream, past each inserted token. The inserted tokens
-+	// then stay out of the snippet of an error in another part of the
-+	// stream.
++	// them in the stream, past each inserted token. The snippet of an
++	// error in another part of the stream then does not show the inserted
++	// tokens.
 +	keepStreamLinks(tokens, before, after)
 +	if err != nil {
 +		skipInsertedTokens(tokens, before, after, err)

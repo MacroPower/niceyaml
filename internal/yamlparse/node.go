@@ -30,9 +30,9 @@ func newMappingValueNode(ctx *context, colonTk, entryTk *Token, key ast.MapKeyNo
 		}
 	} else if target := colonCommentTarget(ctx, key, value); target != nil && colonTk.LineComment != nil {
 		// niceyaml: go-yaml writes the comment of the key before the ":"
-		// when it writes the value on the line of the key. So the comment
-		// of the ":" goes to the node of the value that go-yaml writes
-		// last on that line, ahead of the comments that node holds.
+		// when it writes the value on the line of the key. So the node of
+		// the value that go-yaml writes last on that line takes the
+		// comment of the ":", ahead of the comments that the node holds.
 		if err := setColonComment(ctx, target, colonTk); err != nil {
 			return nil, err
 		}
@@ -42,7 +42,7 @@ func newMappingValueNode(ctx *context, colonTk, entryTk *Token, key ast.MapKeyNo
 		}
 	}
 	// niceyaml: the comment after the "," of a flow mapping stands before
-	// the pair after it, so it goes to the pair. On the value or the key,
+	// the pair after it, so the pair takes it. On the value or the key,
 	// the printer and the formatter write it after the node, and it
 	// replaces the comment that the node holds.
 	if err := setLineComment(ctx, node, entryTk); err != nil {
@@ -52,12 +52,12 @@ func newMappingValueNode(ctx *context, colonTk, entryTk *Token, key ast.MapKeyNo
 }
 
 // setColonComment gives target the line comment of colonTk, the ":" of a
-// pair whose value starts on a later line. The comment goes before the
+// pair whose value starts on a later line. It puts that comment before the
 // comments that target holds. A block scalar writes its comment group on
-// the line of its indicator, one comment after another, so a second
-// comment there would start a line between the indicator and the content.
-// So a block scalar holds only the comment of the ":", and its value takes
-// the comments that the block scalar held.
+// the line of its indicator, one comment after another. A second comment
+// there starts a line between the indicator and the content. So a block
+// scalar holds only the comment of the ":", and its value takes the
+// comments that the block scalar held.
 func setColonComment(ctx *context, target ast.Node, colonTk *Token) error {
 	toks := []*token.Token{colonTk.LineComment}
 	if lit, ok := target.(*ast.LiteralNode); ok {
@@ -80,16 +80,20 @@ func setColonComment(ctx *context, target ast.Node, colonTk *Token) error {
 // ":" of a pair whose value starts on a later line, or nil when the key
 // keeps that comment. Go-yaml writes a scalar value, and a value under an
 // anchor or a tag, on the line of the key and the ":". The key writes its
-// comment before the ":", so the node of such a value that go-yaml writes
-// last on that line takes the comment instead. That node is the scalar,
-// the header of a block scalar, the name of an alias, or a flow collection
-// under an anchor or a tag. Go-yaml writes a flow collection at the indent
-// of the key or left of it on the line of the key too. Below an anchor,
-// the name of the anchor takes the comment of a block collection. Below a
-// tag, the tag takes it, and go-yaml does not write it. Go-yaml writes the
-// comment of the key after the ":" for a block collection, and for a flow
-// collection on a deeper line, so the key keeps it there. The key keeps it
-// in a flow collection, and for an explicit key, too.
+// comment before the ":". So the node of such a value that go-yaml writes
+// last on that line takes the comment instead.
+//
+// That node is the scalar, the header of a block scalar, the name of an
+// alias, or a flow collection under an anchor or a tag. Go-yaml writes a
+// flow collection at the indent of the key or left of it on the line of
+// the key too. Below an anchor, the name of the anchor takes the comment
+// of a block collection. Below a tag, the tag takes it, and go-yaml does
+// not write it.
+//
+// Go-yaml writes the comment of the key after the ":" for a block
+// collection, and for a flow collection on a deeper line. So the key keeps
+// it there. The key keeps it in a flow collection, and for an explicit
+// key, too.
 func colonCommentTarget(ctx *context, key ast.MapKeyNode, value ast.Node) ast.Node {
 	if ctx.isFlow {
 		return nil
@@ -287,6 +291,7 @@ func newSequenceNode(ctx *context, tk *Token, isFlow bool) (*ast.SequenceNode, e
 // niceyaml: the value sits one column after the start of base. Base is
 // the tag, or the anchor name after the tag, as in "[!!int &x ]". So the
 // value sits where the null of "? !!int &x\n: a" sits in a block mapping.
+//
 // A converting tag, "!!int", "!!float", "!!bool", or "!!timestamp", holds
 // an implicit null, as it does without content in a block collection. YAML
 // gives a tag without content empty content, which these tags do not
@@ -384,15 +389,16 @@ func addHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 // "# h\n{\n# i\na: 1}" holds "# i". The target then takes one group with
 // the comments of cm and of that group, in the order of their positions in
 // the text. Go-yaml replaces the group and loses the comment lines that
-// the target held. The target merges a group that starts on the line of
-// the token or after it the same way. Such a group holds the line comment
-// of a scalar or a tag, or the comment after the first "-" of a block
-// sequence. It can also hold the comment after the opening bracket of a
-// flow collection. So the scalar of "a:\n  # d\n  b # e" holds "# d" and
-// "# e", where go-yaml drops "# e". A line comment on the header of a
-// block scalar gives way to cm. Go-yaml's printer writes the whole comment
-// group of a block scalar on its header line, so a group of two comments
-// breaks the scalar.
+// the target held.
+//
+// The target merges a group that starts on the line of the token or after
+// it the same way. Such a group holds the line comment of a scalar or a
+// tag, or the comment after the first "-" of a block sequence. It can also
+// hold the comment after the opening bracket of a flow collection. So the
+// scalar of "a:\n  # d\n  b # e" holds "# d" and "# e", where go-yaml
+// drops "# e". A line comment on the header of a block scalar gives way to
+// cm. Go-yaml's printer writes the whole comment group of a block scalar
+// on its header line, so a group of two comments breaks the scalar.
 func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
 	if cm == nil {
 		return nil

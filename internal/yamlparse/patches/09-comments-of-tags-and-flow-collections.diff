@@ -39,7 +39,7 @@
  
  	"github.com/goccy/go-yaml/ast"
  	"go.jacobcolvin.com/niceyaml/internal/yamldecode/errors"
-@@ -373,20 +375,63 @@
+@@ -373,20 +375,64 @@
  	return nil
  }
  
@@ -52,15 +52,16 @@
 +// "# h\n{\n# i\na: 1}" holds "# i". The target then takes one group with
 +// the comments of cm and of that group, in the order of their positions in
 +// the text. Go-yaml replaces the group and loses the comment lines that
-+// the target held. The target merges a group that starts on the line of
-+// the token or after it the same way. Such a group holds the line comment
-+// of a scalar or a tag, or the comment after the first "-" of a block
-+// sequence. It can also hold the comment after the opening bracket of a
-+// flow collection. So the scalar of "a:\n  # d\n  b # e" holds "# d" and
-+// "# e", where go-yaml drops "# e". A line comment on the header of a
-+// block scalar gives way to cm. Go-yaml's printer writes the whole comment
-+// group of a block scalar on its header line, so a group of two comments
-+// breaks the scalar.
++// the target held.
++//
++// The target merges a group that starts on the line of the token or after
++// it the same way. Such a group holds the line comment of a scalar or a
++// tag, or the comment after the first "-" of a block sequence. It can also
++// hold the comment after the opening bracket of a flow collection. So the
++// scalar of "a:\n  # d\n  b # e" holds "# d" and "# e", where go-yaml
++// drops "# e". A line comment on the header of a block scalar gives way to
++// cm. Go-yaml's printer writes the whole comment group of a block scalar
++// on its header line, so a group of two comments breaks the scalar.
  func setHeadComment(cm *ast.CommentGroupNode, value ast.Node) error {
  	if cm == nil {
  		return nil
@@ -121,10 +122,10 @@
  		// them to the document node.
  		if directive, ok := node.(*ast.DirectiveNode); ok {
 -			if err := setHeadComment(joinComments(directive.GetComment(), cm), directive); err != nil {
-+			// The lines go after the comments that the directive holds,
-+			// such as its head comment. The directive takes the joined
-+			// group itself, because setHeadComment merges a head comment
-+			// of the directive into a group that already holds it.
++			// The lines follow the comments that the directive holds, such
++			// as its head comment. The directive takes the joined group
++			// itself, because setHeadComment merges a head comment of the
++			// directive into a group that already holds it.
 +			cm = joinComments(directive.GetComment(), cm)
 +			cm.SetPath(directive.GetPath())
 +			if err := directive.SetComment(cm); err != nil {
@@ -243,8 +244,8 @@
  				// the last token, which is the scalar or the alias name of
 @@ -690,14 +720,16 @@
  				}
- 				// niceyaml: the comment lines between the key and its ":",
- 				// as in "{a\n# c\n:}", go to the value.
+ 				// niceyaml: the value takes the comment lines between the
+ 				// key and its ":", as in "{a\n# c\n:}".
 -				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 +				if err := setHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
  					return nil, err
@@ -262,8 +263,8 @@
  				ctx.goNext()
 @@ -713,17 +745,22 @@
  				}
- 				// niceyaml: the comment lines between the key and its ":",
- 				// as in "{a\n# c\n: b}", go to the value.
+ 				// niceyaml: the value takes the comment lines between the
+ 				// key and its ":", as in "{a\n# c\n: b}".
 -				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 +				if err := setHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
  					return nil, err
@@ -297,17 +298,17 @@
  			ctx.goNext()
  		}
  		isFirst = false
-@@ -775,6 +814,75 @@
+@@ -775,6 +814,77 @@
  	return node, nil
  }
  
 +// parseFlowComments reads the comment lines at the current token of a
 +// flow collection, before a ",", a closing bracket, or an entry. It reads
-+// only comment tokens outside a token group, because a group that starts
-+// with a comment holds the comment as the key of a ":", as in
-+// "{x: a\n# c\n:}", and the parse refuses that key. It reads nothing when
-+// the tokens end after the comments, so the parse reports its error at the
-+// first comment, as go-yaml does.
++// only comment tokens outside a token group. A group that starts with a
++// comment holds the comment as the key of a ":", as in "{x: a\n# c\n:}",
++// and the parse refuses that key. It reads nothing when the tokens end
++// after the comments, so the parse reports its error at the first comment,
++// as go-yaml does.
 +func (p *parser) parseFlowComments(ctx *context) []*token.Token {
 +	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
 +	end := ctx.tokenRef.idx
@@ -340,12 +341,13 @@
 +	return setHeadComment(ast.CommentGroup(tks), n)
 +}
 +
-+// flowFootComment returns the foot comment of a flow collection whose
-+// closing bracket follows the comment lines before, the line comment of
-+// entryTk, the last ",", and the comment lines after it. entryTk can be
-+// nil. It returns nil when there is no such comment. The group takes path,
-+// the path of the last value of the collection, as the foot comment of a
-+// block collection does.
++// flowFootComment returns the foot comment of a flow collection. The
++// closing bracket of the collection follows the comment lines in before,
++// the line comment of entryTk, the last ",", and the comment lines in
++// after. entryTk can be nil. flowFootComment returns nil when the
++// collection does not hold such a comment. The group takes path, the path
++// of the last value of the collection, as the foot comment of a block
++// collection does.
 +func flowFootComment(path string, before []*token.Token, entryTk *Token, after []*token.Token) *ast.CommentGroupNode {
 +	tks := make([]*token.Token, 0, len(before)+len(after)+1)
 +	tks = append(tks, before...)
@@ -361,8 +363,9 @@
 +	return cm
 +}
 +
-+// mapFootPath returns the path of the foot comment of the flow mapping n:
-+// the path of its last value, or the path of n when it holds no value.
++// mapFootPath returns the path of the foot comment of the flow mapping n.
++// The comment takes the path of the last value of n, or the path of n when
++// n does not hold a value.
 +func mapFootPath(n *ast.MappingNode) string {
 +	if len(n.Values) == 0 {
 +		return n.GetPath()
@@ -373,7 +376,7 @@
  // flowValueKeyError refuses the value of an entry of a flow mapping at the
  // current token of ctx when the value holds a key. Examples are
  // "{x: \"a\": b, y: c}", "{x: ? a : b}", "{x: !t\n\"a\": b}",
-@@ -1137,13 +1245,12 @@
+@@ -1137,13 +1245,13 @@
  // and on later lines right of its column, as in "? !t\n  &x\nb: c".
  // Comment lines can stand between them, and the parse with comments gives
  // them to the property after them as its head comment, as in
@@ -386,6 +389,7 @@
 -// properties.
 +// "? !t\n  # c\n  &x\nb: c". A tag keeps its own line comment after the
 +// head comment, as the tag keeps "# e" in "? &x\n  # c\n  !t # e\n: b".
++//
 +// The properties hold an implicit null one column after the start of the
 +// last of them, on its line, as the properties of an explicit key in a
 +// flow collection do. It returns the node and the last property, which
@@ -596,7 +600,7 @@
 +
  // stringUnderSecondaryTag returns value, the content of a "!!" tag under a
  // custom "%TAG !!" prefix, with a typed scalar replaced by a string node of
- // its token. The content of an anchor gets the same reading. An implicit
+ // its token. The content of an anchor gets the same reading. The function
 @@ -3191,19 +3355,31 @@
  
  	isFirst := true
@@ -713,9 +717,9 @@
  	return node, nil
  }
  
-+// seqFootPath returns the path of the foot comment of the flow sequence
-+// n: the path of its last value, as parseSequence gives it, or the path
-+// of n when it holds no value.
++// seqFootPath returns the path of the foot comment of the flow sequence n.
++// The comment takes the path of the last value of n, as parseSequence
++// gives it, or the path of n when n does not hold a value.
 +func seqFootPath(n *ast.SequenceNode) string {
 +	if len(n.Values) == 0 {
 +		return n.GetPath()
@@ -750,7 +754,7 @@
  	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
  }
  
-@@ -3595,21 +3764,21 @@
+@@ -3595,21 +3764,22 @@
  // scalarTagProperties returns the properties at the current token, past
  // comments, when they end in a secondary scalar tag such as "!!str"
  // outside a token group, as in "!!str" and "&x !!str". An anchor can
@@ -767,6 +771,7 @@
 +// and the tag. The properties hold the anchor and the tag without those
 +// comments. A tag on a later line than its anchor must stand right of
 +// col, the column of the "-" or the key, as the content of the node must.
++//
 +// It also returns the first token after the tag, past comments, or nil at
 +// the end of the tokens. Properties that do not end in such a tag give
 +// nil and nil. A tag whose %TAG handle maps to the prefix of the YAML
@@ -890,9 +895,9 @@
 +				// group keeps its line comment, as in "{a # c\n# d\n: b}".
 +				// A scalar in the value of an entry does not start an
 +				// entry, so "{x: 'a'\n# c\n: b}" keeps go-yaml's refusal.
-+				// The group has no spare capacity, so the default value
-+				// that the parse of a secondary tag inserts into it does
-+				// not overwrite the ":".
++				// The group does not have spare capacity, so the default
++				// value that the parse of a secondary tag inserts into it
++				// does not overwrite the ":".
  				ret = ret[:len(ret)-(i-n)]
  				mapKeyTk := tokens[n-1]
  				newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}

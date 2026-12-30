@@ -1,7 +1,8 @@
 --- a/parser.go
 +++ b/parser.go
-@@ -1276,7 +1276,9 @@
+@@ -1276,8 +1276,10 @@
  // head comment, as the tag keeps "# e" in "? &x\n  # c\n  !t # e\n: b".
+ //
  // The properties hold an implicit null one column after the start of the
  // last of them, on its line, as the properties of an explicit key in a
 -// flow collection do. It returns the node and the last property, which
@@ -53,11 +54,11 @@
  		// properties of the key. So the parse refuses "!t a\n: 1" and
  		// "'a'\n: 1". A key that holds only properties, as in
 -		// "!!str\n: 1", has no content to check.
-+		// "!!str : 1", has no content to check.
++		// "!!str : 1", does not have content to check.
  		colon := g.Last().RawToken()
  		if c := keyContentToken(key.GetToken(), colon); c != nil && c.Position.Line != colon.Position.Line {
  			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
-@@ -2075,56 +2077,16 @@
+@@ -2075,56 +2077,17 @@
  	return ctx.blockKeyColon != nil && i < ctx.tokenRef.size && ctx.tokenRef.tokens[i] == ctx.blockKeyColon
  }
  
@@ -112,12 +113,13 @@
 -	return ok && !ctx.isFlow && colonTk.Type() == token.MappingValueType &&
 -		colonTk.Line() > tag.Start.Position.Line
 +// isOuterEmptyBlockKey reports whether tk, the token after a tag and its
-+// comment lines, is a ":" outside every flow collection and every token
-+// group that stands at or left of the column of the block collection
-+// entry around the parse. Such a ":" starts a pair with an empty key of
-+// the collection of the entry or of one around it, as in "a:\n  !t\n: b"
-+// and "- !t\n: b". A mapping that a tag in the value of the entry starts
-+// must stand right of that column, as in "a:\n  !t\n : b".
++// comment lines, is a ":" of a collection around the tag. The ":" must
++// stand outside every flow collection and every token group, at or left of
++// the column of the block collection entry around the parse. Such a ":"
++// starts a pair with an empty key of the collection of the entry or of one
++// around it, as in "a:\n  !t\n: b" and "- !t\n: b". A mapping that a tag
++// in the value of the entry starts must stand right of that column, as in
++// "a:\n  !t\n : b".
 +func isOuterEmptyBlockKey(ctx *context, tk *Token) bool {
 +	return !ctx.isFlow && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
 +		tk.Column() <= ctx.blockCol
@@ -233,8 +235,8 @@
 -		// !t
 -		// : b <=
  		//
- 		// The tag of an implicit key of a block mapping has no content
- 		// before the ":". "!!str", "!!binary", and "!!null" hold their
+ 		// The tag of an implicit key of a block mapping does not have
+ 		// content before the ":". "!!str", "!!binary", and "!!null" hold
 @@ -3342,6 +3286,18 @@
  		}
  		return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
@@ -315,25 +317,27 @@
  			newTk := &Token{Token: mapKeyTk.Token, Group: mapKeyTk.Group, LineComment: mapKeyTk.LineComment}
  			mapKeyTk.LineComment = nil
  			mapKeyTk.Token = nil
-@@ -2398,14 +2374,13 @@
+@@ -2398,14 +2374,15 @@
  // earlier line can take the ":" as the end of its explicit key, as
  // explicitKeyTakesColon says. A node alone on its line at the column of
- // the ":", or alone after a "-" there, stays the key of the ":". Go-yaml
+-// the ":", or alone after a "-" there, stays the key of the ":". Go-yaml
 -// reads "\"a\"\n: 1" and "- \"q\"\n  : 1" that way. A tag alone on its
 -// line stays the key of the ":" at any column, as in "!t\n  : 1". The
--// parser refuses the ":" when it stands at or left of the column of the
++// the ":", or alone after a "-" there, is the key of the ":". Go-yaml
++// reads "\"a\"\n: 1" and "- \"q\"\n  : 1" that way.
++//
++// Any other token leaves the key empty. Such a token is the value of a
++// pair, as in "a: b\n: c", a node at another column, as in
++// "a:\n  ? b\n: c", an anchor or a tag without content at any column, as
++// in "&x\n: c" and "!t\n  : c", or an indicator, as in "a:\n: c". The
++// anchor or the tag then belongs to the mapping that the ":" starts. The
+ // parser refuses the ":" when it stands at or left of the column of the
 -// entry around the tag, as in "a:\n  !t\n: 1". Any other token leaves the
 -// key empty. Such a token is the value of a pair, as in "a: b\n: c", a
 -// node at another column, as in "a:\n  ? b\n: c", an anchor without
 -// content at any column, as in "&x\n: c", or an indicator, as in
 -// "a:\n: c". The anchor then belongs to the mapping that the ":" starts.
-+// reads "\"a\"\n: 1" and "- \"q\"\n  : 1" that way. Any other token leaves
-+// the key empty. Such a token is the value of a pair, as in "a: b\n: c", a
-+// node at another column, as in "a:\n  ? b\n: c", an anchor or a tag
-+// without content at any column, as in "&x\n: c" and "!t\n  : c", or an
-+// indicator, as in "a:\n: c". The anchor or the tag then belongs to the
-+// mapping that the ":" starts. The parser refuses the ":" when it stands at
-+// or left of the column of the entry around a tag, as in "a:\n  !t\n: 1".
++// entry around a tag, as in "a:\n  !t\n: 1".
  func startsEmptyBlockKey(tokens []*Token, i int) bool {
  	colon := tokens[i]
  	n := skipCommentsBack(tokens, i)
@@ -355,9 +359,9 @@
  			}
 +			if tk.Group.Last().Type() != token.MappingValueType {
 +				// niceyaml: an explicit key without a ":" does not have
-+				// a value, as in "? !!map c" and "? 'a' b". So the token
-+				// after it stays out of the group, and the parser refuses
-+				// it.
++				// a value, as in "? !!map c" and "? 'a' b". So the group
++				// does not hold the token after it, and the parser refuses
++				// that token.
 +				ret = append(ret, tk)
 +				continue
 +			}

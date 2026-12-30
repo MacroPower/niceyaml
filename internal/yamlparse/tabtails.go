@@ -22,9 +22,11 @@ const snippetContext = 3
 //
 // The scanner of internal/yamlscan can end a token with the tabs that open
 // the next line, as the invalid token "b\n\t" of "\na: |\n\tb\n\tc\n"
-// ends. Go-yaml's snippet trims spaces and line breaks from the end of the
-// last token above the caret. It shows them with the token after it. But
-// it keeps tabs there. So it shows the tab of that line above the caret.
+// ends.
+//
+// Go-yaml's snippet trims spaces and line breaks from the end of the last
+// token above the caret. It shows them with the token after it. But it
+// keeps tabs there. So it shows the tab of that line above the caret.
 // Below the caret, it then shows the rest of the line again with the same
 // number. The snippet of the clones shows each line once.
 //
@@ -37,12 +39,13 @@ const snippetContext = 3
 // Next links forward from there, and from the last token above the caret.
 // The parser does not keep those links in step around its implicit nulls.
 // So handOnTabTails looks for such tokens along the Next links from the
-// first token of the snippet and from the token of the error. It clones
-// only the tokens of those walks, through the lines of context after the
-// token of the error. A link between two of those tokens joins their
-// clones, and the other links of the clones point to the tokens of the
-// caller. So the parse leaves the Origins of the tokens of the caller as
-// they are. An error without such a token keeps its token.
+// first token of the snippet and from the token of the error.
+//
+// It clones only the tokens of those walks, through the lines of context
+// after the token of the error. A link between two of those tokens joins
+// their clones, and the other links of the clones point to the tokens of
+// the caller. So the parse leaves the Origins of the tokens of the caller
+// as they are. An error without such a token keeps its token.
 func handOnTabTails(err error) {
 	var syntax *errors.SyntaxError
 

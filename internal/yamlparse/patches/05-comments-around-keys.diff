@@ -20,7 +20,7 @@
 -func (p *parser) parseDocumentBody(ctx *context) (ast.Node, error) {
 +// parseDocumentBody parses the root node of a document, and the comment
 +// lines after it. It returns the comment lines that no node of the root
-+// takes, which go to the document node.
++// takes. The document node takes those lines.
 +func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNode, error) {
  	node, err := p.parseToken(ctx, ctx.currentToken())
  	if err != nil {
@@ -197,8 +197,8 @@
  				if err != nil {
  					return nil, err
  				}
-+				// niceyaml: the comment lines between the key and its ":",
-+				// as in "{a\n# c\n:}", go to the value.
++				// niceyaml: the value takes the comment lines between the
++				// key and its ":", as in "{a\n# c\n:}".
 +				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 +					return nil, err
 +				}
@@ -209,8 +209,8 @@
  				if err != nil {
  					return nil, err
  				}
-+				// niceyaml: the comment lines between the key and its ":",
-+				// as in "{a\n# c\n: b}", go to the value.
++				// niceyaml: the value takes the comment lines between the
++				// key and its ":", as in "{a\n# c\n: b}".
 +				if err := addValueHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 +					return nil, err
 +				}
@@ -225,8 +225,8 @@
 +	if emptyBlockKey {
  		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
 +	} else if endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken()) {
-+		// The key has no node, as in "[? ]". Comment lines can stand
-+		// between the "?" and the token that ends the key, as in
++		// The key does not have a node, as in "[? ]". Comment lines can
++		// stand between the "?" and the token that ends the key, as in
 +		// "[? \n# c\n ]", and the null takes them as its head comment.
 +		cm := p.parseHeadComment(ctx)
 +		keyValue, err = newNullNode(ctx, ctx.insertNullToken(keyTk))
@@ -235,7 +235,7 @@
 +		}
  	} else if hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
  		// The node of the key has properties and no content, as in
- 		// "[? &x ]" and "{? &x : b}". It takes the path of the key, which
+ 		// "[? &x ]" and "{? &x : b}". It takes the path of the key from
 @@ -1287,14 +1421,24 @@
  	}
  	var foot *ast.CommentGroupNode
@@ -395,8 +395,8 @@
  			}
 -			if depth > 0 && endsEmptyKeyNode(tokens[i+1]) {
 +			if depth > 0 && endsEmptyKeyNode(tokens[v]) {
- 				// The key has no node, as in "[? ]" and "{? : b}", so
- 				// the parser gives it a null.
+ 				// The key does not have a node, as in "[? ]" and
+ 				// "{? : b}", so the parser gives it a null.
  				ret = append(ret, tk)
  				continue
  			}

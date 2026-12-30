@@ -26,10 +26,12 @@ func ParseBytes(bytes []byte, mode Mode, opts ...Option) (*ast.File, error) {
 	// tokens.ForParser makes of them, as internal/docparse does. So it
 	// reads a text as the parse of a Source reads it, apart from a byte
 	// order mark at the start of the text. The Source drops that mark, and
-	// ParseBytes keeps it, as go-yaml does. The scanner gives a
-	// text of blanks and line breaks alone one placeholder token, where
-	// go-yaml's lexer gives none. The parser would read that token as a
-	// string, so ParseBytes drops it, and such a text holds no value.
+	// ParseBytes keeps it, as go-yaml does.
+	//
+	// The scanner gives a text of blanks and line breaks alone one
+	// placeholder token, where go-yaml's lexer gives none. The parser
+	// reads that token as a string. So ParseBytes drops it, and such a
+	// text does not hold a value.
 	tks := yamlscan.Tokenize(string(bytes))
 	if len(tks) == 1 && tokens.IsPlaceholder(tks[0]) {
 		tks = nil
@@ -48,6 +50,7 @@ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
 	// "\t\na\n: 1". The snippet of the error shows that tab line with
 	// the number of the line of the token. bareBlankLines gives the error
 	// clones of the tokens without the tabs of those lines.
+	//
 	// niceyaml: the parser inserts some tokens without a Prev, such as the
 	// implicit null of an empty node or the value of "!!null". It appends
 	// some nulls at the end of the tokens. The snippet of the error stops
@@ -68,9 +71,9 @@ func Parse(tokens token.Tokens, mode Mode, opts ...Option) (*ast.File, error) {
 	f, err := parseTokens(tokens, mode, opts)
 	// niceyaml: after each parse of a part of a longer stream,
 	// keepStreamLinks links tokens to each other and to the tokens around
-	// them in the stream, past each inserted token. The inserted tokens
-	// then stay out of the snippet of an error in another part of the
-	// stream.
+	// them in the stream, past each inserted token. The snippet of an
+	// error in another part of the stream then does not show the inserted
+	// tokens.
 	keepStreamLinks(tokens, before, after)
 	if err != nil {
 		skipInsertedTokens(tokens, before, after, err)
@@ -141,8 +144,8 @@ type parser struct {
 	// "!!" to the directive, for the next document that is not a
 	// directive.
 	tagDirectives map[string]*ast.DirectiveNode
-	// anyTagHandle makes parseTag read a tag whose named handle no %TAG
-	// directive of the document declares.
+	// anyTagHandle makes parseTag read a tag with a named handle that the
+	// %TAG directives of the document do not declare.
 	anyTagHandle bool
 }
 
@@ -251,7 +254,7 @@ func (p *parser) parseDocument(ctx *context, docGroup *TokenGroup) (*ast.Documen
 
 // parseDocumentBody parses the root node of a document, and the comment
 // lines after it. It returns the comment lines that no node of the root
-// takes, which go to the document node.
+// takes. The document node takes those lines.
 func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNode, error) {
 	node, err := p.parseToken(ctx, ctx.currentToken())
 	if err != nil {
@@ -279,10 +282,10 @@ func (p *parser) parseDocumentBody(ctx *context) (ast.Node, *ast.CommentGroupNod
 		// after its head comment. Any other root, such as a scalar, gives
 		// them to the document node.
 		if directive, ok := node.(*ast.DirectiveNode); ok {
-			// The lines go after the comments that the directive holds,
-			// such as its head comment. The directive takes the joined
-			// group itself, because setHeadComment merges a head comment
-			// of the directive into a group that already holds it.
+			// The lines follow the comments that the directive holds, such
+			// as its head comment. The directive takes the joined group
+			// itself, because setHeadComment merges a head comment of the
+			// directive into a group that already holds it.
 			cm = joinComments(directive.GetComment(), cm)
 			cm.SetPath(directive.GetPath())
 			if err := directive.SetComment(cm); err != nil {
@@ -411,8 +414,8 @@ func (p *parser) parseToken(ctx *context, tk *Token) (ast.Node, error) {
 		if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
 			// !t &x : b <=
 			//
-			// The anchor of an implicit key of a block mapping has no
-			// content before the ":", so it holds a null.
+			// The anchor of an implicit key of a block mapping does not
+			// have content before the ":", so it holds a null.
 			anchor.Value, err = newNullNode(ctx, ctx.createImplicitNullToken(tk))
 			if err != nil {
 				return nil, err
@@ -541,8 +544,8 @@ func (p *parser) parseScalarValue(ctx *context, tk *Token) (ast.ScalarNode, erro
 			if endsBlockKeyProperties(ctx, ctx.tokenRef.idx) {
 				// &x : b <=
 				//
-				// The anchor of an implicit key of a block mapping has
-				// no content before the ":", so it holds a null.
+				// The anchor of an implicit key of a block mapping does
+				// not have content before the ":", so it holds a null.
 				anchor.Value, err = newNullNode(ctx, ctx.createImplicitNullToken(tk))
 				if err != nil {
 					return nil, err
@@ -745,8 +748,8 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				if err != nil {
 					return nil, err
 				}
-				// niceyaml: the comment lines between the key and its ":",
-				// as in "{a\n# c\n:}", go to the value.
+				// niceyaml: the value takes the comment lines between the
+				// key and its ":", as in "{a\n# c\n:}".
 				if err := setHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 					return nil, err
 				}
@@ -770,8 +773,8 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 				if err != nil {
 					return nil, err
 				}
-				// niceyaml: the comment lines between the key and its ":",
-				// as in "{a\n# c\n: b}", go to the value.
+				// niceyaml: the value takes the comment lines between the
+				// key and its ":", as in "{a\n# c\n: b}".
 				if err := setHeadComment(groupComments(mapKeyTk.Group), value); err != nil {
 					return nil, err
 				}
@@ -798,14 +801,14 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 			if err != nil {
 				return nil, err
 			}
-			// niceyaml: the key goes through the duplicate-key check, as a
-			// key with a ":" does. Go-yaml skips the check, so it reads
-			// "{a, a}" and "{a: 1, a}" as {a: null}.
+			// niceyaml: the duplicate-key check covers the key, as it
+			// covers a key with a ":". Go-yaml skips the check, so it
+			// reads "{a, a}" and "{a: 1, a}" as {a: null}.
 			if err := p.validateColonlessKey(ctx, key, mapKeyTk); err != nil {
 				return nil, err
 			}
 			// niceyaml: the entry takes the path of its key, as an entry
-			// with a ":" does. go-yaml gives the pair, the key, and the
+			// with a ":" does. Go-yaml gives the pair, the key, and the
 			// null the path of the mapping.
 			ctx := p.withKey(ctx, key)
 			setKeyNodePath(key, ctx.path)
@@ -843,11 +846,11 @@ func (p *parser) parseFlowMap(ctx *context) (*ast.MappingNode, error) {
 
 // parseFlowComments reads the comment lines at the current token of a
 // flow collection, before a ",", a closing bracket, or an entry. It reads
-// only comment tokens outside a token group, because a group that starts
-// with a comment holds the comment as the key of a ":", as in
-// "{x: a\n# c\n:}", and the parse refuses that key. It reads nothing when
-// the tokens end after the comments, so the parse reports its error at the
-// first comment, as go-yaml does.
+// only comment tokens outside a token group. A group that starts with a
+// comment holds the comment as the key of a ":", as in "{x: a\n# c\n:}",
+// and the parse refuses that key. It reads nothing when the tokens end
+// after the comments, so the parse reports its error at the first comment,
+// as go-yaml does.
 func (p *parser) parseFlowComments(ctx *context) []*token.Token {
 	tokens := ctx.tokenRef.tokens[:ctx.tokenRef.size]
 	end := ctx.tokenRef.idx
@@ -880,12 +883,13 @@ func addEntryComments(before, after []*token.Token, n ast.Node) error {
 	return setHeadComment(ast.CommentGroup(tks), n)
 }
 
-// flowFootComment returns the foot comment of a flow collection whose
-// closing bracket follows the comment lines before, the line comment of
-// entryTk, the last ",", and the comment lines after it. entryTk can be
-// nil. It returns nil when there is no such comment. The group takes path,
-// the path of the last value of the collection, as the foot comment of a
-// block collection does.
+// flowFootComment returns the foot comment of a flow collection. The
+// closing bracket of the collection follows the comment lines in before,
+// the line comment of entryTk, the last ",", and the comment lines in
+// after. entryTk can be nil. flowFootComment returns nil when the
+// collection does not hold such a comment. The group takes path, the path
+// of the last value of the collection, as the foot comment of a block
+// collection does.
 func flowFootComment(path string, before []*token.Token, entryTk *Token, after []*token.Token) *ast.CommentGroupNode {
 	tks := make([]*token.Token, 0, len(before)+len(after)+1)
 	tks = append(tks, before...)
@@ -901,8 +905,9 @@ func flowFootComment(path string, before []*token.Token, entryTk *Token, after [
 	return cm
 }
 
-// mapFootPath returns the path of the foot comment of the flow mapping n:
-// the path of its last value, or the path of n when it holds no value.
+// mapFootPath returns the path of the foot comment of the flow mapping n.
+// The comment takes the path of the last value of n, or the path of n when
+// n does not hold a value.
 func mapFootPath(n *ast.MappingNode) string {
 	if len(n.Values) == 0 {
 		return n.GetPath()
@@ -914,11 +919,13 @@ func mapFootPath(n *ast.MappingNode) string {
 // current token of ctx when the value holds a key. Examples are
 // "{x: \"a\": b, y: c}", "{x: ? a : b}", "{x: !t\n\"a\": b}",
 // "{!t\n: \"a\": b}", and "{[x]: \"a\": b}". The value of such an entry is
-// a flow node, which cannot hold a key. Go-yaml reads the key in such a
-// value as a nested mapping after a scalar key, as in "{x: \"a\": b, y: c}".
-// It refuses the key of the entry in "{!t\n: \"a\": b}" and
-// "{[x]: \"a\": b}". The error binds at the first token of the value.
-// flowValueKeyError returns nil when the value does not hold a key.
+// a flow node, which cannot hold a key.
+//
+// Go-yaml reads the key in such a value as a nested mapping after a scalar
+// key, as in "{x: \"a\": b, y: c}". It refuses the key of the entry in
+// "{!t\n: \"a\": b}" and "{[x]: \"a\": b}". The error binds at the first
+// token of the value. flowValueKeyError returns nil when the value does
+// not hold a key.
 func flowValueKeyError(ctx *context) error {
 	keyTk := flowValueKeyToken(ctx)
 	if keyTk == nil {
@@ -967,7 +974,7 @@ func lastGroupToken(tk *Token) *Token {
 // of each of these nodes take path too. The line comment of a key without
 // a ":" sits on its scalar. So the scalar under a tag or an anchor takes
 // the path of the key. The line comment after an alias sits on the name
-// node of the alias, so the walk goes on from an alias to its name node.
+// node of the alias. So the walk continues from an alias to its name node.
 func setKeyNodePath(n ast.Node, path string) {
 	for n != nil {
 		n.SetPath(path)
@@ -997,15 +1004,16 @@ func setKeyNodePath(n ast.Node, path string) {
 // segment "*" and its anchor name, as in "$.m.*x", so two alias keys to
 // different anchors take two paths. No scalar key takes such a segment,
 // because normalizePath quotes a text that holds "*". So the alias key
-// "*x" and the quoted key "'*x'" take two paths too. Every other key
-// takes the segment of its text in the path, and the segment of its
-// identity, as [parser.mapKeyIdentity] gives it, in the path of the
-// duplicate-key check. There the segment of a flow collection key starts
-// with "$", and the segment of an alias key starts with "*". After the
-// "$" or the "*", the segment quotes its name, as [dupPathSegment] does.
-// The segment of a scalar key opens with that quote. So the keys inside
-// the value of a flow collection key take other paths than the keys
-// inside the value of a scalar key of its text.
+// "*x" and the quoted key "'*x'" take two paths too.
+//
+// Every other key takes the segment of its text in the path. In the path
+// of the duplicate-key check, it takes the segment of its identity, as
+// [parser.mapKeyIdentity] gives it. There the segment of a flow collection
+// key starts with "$", and the segment of an alias key starts with "*".
+// After the "$" or the "*", the segment quotes its name, as
+// [dupPathSegment] does. The segment of a scalar key opens with that
+// quote. So the keys inside the value of a flow collection key take other
+// paths than the keys inside the value of a scalar key of its text.
 func (p *parser) withKey(ctx *context, n ast.Node) *context {
 	if a := aliasKey(n); a != nil {
 		c := *ctx
@@ -1055,10 +1063,11 @@ func (p *parser) isFlowMapDelim(tk *Token) bool {
 
 // isFlowCollectionKey reports whether tk is the "?" of an explicit key in a
 // flow collection whose node is a flow collection, as in "{? &x {a: b}}",
-// or that has no node, as in "{? : b}". Outside a flow collection, the node
-// can also be a block sequence, as in "? - a\n: b", a compact mapping, as
-// in "? a: b\n: c", or a block mapping that starts with an explicit key, as
-// in "? ? a\n: b". The token groups leave such a "?" alone.
+// or that does not have a node, as in "{? : b}". Outside a flow
+// collection, the node can also be a block sequence, as in "? - a\n: b", a
+// compact mapping, as in "? a: b\n: c", or a block mapping that starts
+// with an explicit key, as in "? ? a\n: b". The token groups leave such a
+// "?" alone.
 func (p *parser) isFlowCollectionKey(tk *Token) bool {
 	return tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingKeyType
 }
@@ -1134,13 +1143,14 @@ func explicitKeyAfterKeyProperties(ctx *context, g *TokenGroup) error {
 }
 
 // nodeAfterColonlessFlowKey returns a syntax error when the explicit key
-// that g holds has no ":" in a flow collection, and a token follows g
-// there. Commas, comments, and the end of the collection do not count.
-// Examples are "{? !!seq b}" and "[? \"a\" b]". ctx reads the tokens
-// around g, with g at the current token, and the parse of the node of the
-// key has ended. A collection tag and a quoted scalar end the token group
-// of the key. So the token after them stands outside the group, and
+// that g holds does not have a ":" in a flow collection and a token
+// follows g there. Commas, comments, and the end of the collection do not
+// count. Examples are "{? !!seq b}" and "[? \"a\" b]". ctx reads the
+// tokens around g, with g at the current token, and the parse of the node
+// of the key has ended. A collection tag and a quoted scalar end the token
+// group of the key. So the token after them stands outside the group, and
 // go-yaml reads it as the value of the key, without a ":" in the text.
+//
 // The error takes the message of the parse of a flow collection after an
 // entry, as "[!!seq b]" and "[\"a\" b]" give it. It names the token, or
 // the node after an anchor on the line of the anchor, as in
@@ -1208,8 +1218,8 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		keyValue, propsTk, err = p.parseEmptyBlockKeyNode(ctx)
 	} else if ctx.isFlow &&
 		(endsEmptyKeyNode(ctx.currentToken()) || ctx.isComment() && endsEmptyKeyNode(ctx.nextNotCommentToken())) {
-		// The key has no node, as in "[? ]". Comment lines can stand
-		// between the "?" and the token that ends the key, as in
+		// The key does not have a node, as in "[? ]". Comment lines can
+		// stand between the "?" and the token that ends the key, as in
 		// "[? \n# c\n ]", and the null takes them as its head comment. In a
 		// block mapping, a ":" there starts a compact mapping with an empty
 		// key, as in "? : b".
@@ -1220,8 +1230,8 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 		}
 	} else if ctx.isFlow && hasOnlyProperties(ctx.tokenRef.tokens, ctx.tokenRef.idx) {
 		// The node of the key has properties and no content, as in
-		// "[? &x ]" and "{? &x : b}". It takes the path of the key, which
-		// setKeyNodePath sets below.
+		// "[? &x ]" and "{? &x : b}". It takes the path of the key from
+		// setKeyNodePath.
 		for i := ctx.tokenRef.idx; i < ctx.tokenRef.size && !endsEmptyKeyNode(ctx.tokenRef.tokens[i]); i++ {
 			if tk := ctx.tokenRef.tokens[i]; tk.Type() != token.CommentType {
 				propsTk = tk
@@ -1231,10 +1241,10 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 	} else {
 		// The keys inside the node of the key belong to that node, not to
 		// the collection that holds the pair. So they get a duplicate-key
-		// scope of their own, and their paths run through "?", so that
-		// they do not take the paths of the entries of that collection.
-		// The node of the key itself takes the path of the key after the
-		// parse, and only the nodes inside it keep paths through "?".
+		// scope of their own. Their paths run through "?", so they do not
+		// take the paths of the entries of that collection. The node of
+		// the key itself takes the path of the key after the parse, and
+		// only the nodes inside it keep paths through "?".
 		outer := p.pathMap
 		p.pathMap = make(map[dupKey]ast.Node)
 		keyValue, err = p.parseToken(ctx.withChild("?"), ctx.currentToken())
@@ -1277,6 +1287,7 @@ func (p *parser) parseLoneMappingKey(ctx *context) (*ast.MappingKeyNode, *Token,
 // them to the property after them as its head comment, as in
 // "? !t\n  # c\n  &x\nb: c". A tag keeps its own line comment after the
 // head comment, as the tag keeps "# e" in "? &x\n  # c\n  !t # e\n: b".
+//
 // The properties hold an implicit null one column after the start of the
 // last of them, on its line, as the properties of an explicit key in a
 // flow collection do. The node holds one anchor at most, so the parse
@@ -1361,12 +1372,13 @@ func isEmptyBlockKeyNode(ctx *context, tk *Token) bool {
 // a "?" that isFlowCollectionKey accepts, and the value of the key. A key
 // without a node takes a null, which sits one column after the "?". The
 // value follows a ":" after the key. A key without a ":", or with a ":"
-// that a "," or the end of the collection follows, takes a null. The
-// parse refuses a value that holds a key, in a flow mapping with
-// flowValueKeyError and in a flow sequence with the error that
-// parseMapValue gives after a scalar key. The parse stops at the token
-// after the pair, so the caller refuses a token other than a "," or the
-// end of the collection there.
+// that a "," or the end of the collection follows, takes a null.
+//
+// The parse refuses a value that holds a key. In a flow mapping,
+// flowValueKeyError gives the error. In a flow sequence, the error is the
+// one that parseMapValue gives after a scalar key. The parse stops at the
+// token after the pair, so the caller refuses a token other than a "," or
+// the end of the collection there.
 func (p *parser) parseFlowCollectionKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
 	if err != nil {
@@ -1462,15 +1474,16 @@ func propertiesKey(tokens []*Token, i int) (propsTk, endTk *Token) {
 
 // parseColonlessPropertiesKey parses the entry at the current token of a
 // flow mapping, whose implicit key holds only the anchors and tags that
-// end at propsTk, and that a "," or the end of the collection follows, as
+// end at propsTk. A "," or the end of the collection follows the entry, as
 // in "{&x }" and "{!t &x , a: b}". The entry reads as its explicit form,
 // such as "{? &x }". So the properties hold a null, the default value of
-// a secondary scalar tag, or the empty sequence of a "!!seq" tag, and the
-// key takes a null value one column after the start of propsTk. The AST
-// does not hold a [*ast.MappingKeyNode] for the key. The pair, the key,
-// the nodes under the properties, and the null take the path of the key,
-// as in "$.m.null" for "m: {&x , a: b}". The parse stops on the "," or
-// the end of the collection.
+// a secondary scalar tag, or the empty sequence of a "!!seq" tag. The key
+// takes a null value one column after the start of propsTk.
+//
+// The AST does not hold a [*ast.MappingKeyNode] for the key. The pair, the
+// key, the nodes under the properties, and the null take the path of the
+// key, as in "$.m.null" for "m: {&x , a: b}". The parse stops on the ","
+// or the end of the collection.
 func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Token) (*ast.MappingValueNode, error) {
 	n, err := p.parseToken(ctx, ctx.currentToken())
 	if err != nil {
@@ -1493,11 +1506,11 @@ func (p *parser) parseColonlessPropertiesKey(ctx *context, propsTk, entryTk *Tok
 }
 
 // validateColonlessKey checks the key of an entry of a flow mapping that
-// no ":" follows, as in "{a, b}", against the keys before it, and it files
-// the key for the keys after it. ctx is the context of the mapping, and
-// keyTk, a token of the key, stands in for the ":" that the key lacks.
-// The check reads the key as the key of an entry of a flow mapping, so
-// the key can span lines, as in "{a\n b, c}".
+// no ":" follows, as in "{a, b}", against the keys before it. It also
+// files the key for the keys after it. ctx is the context of the mapping,
+// and keyTk, a token of the key, stands in for the ":" that the key lacks.
+// The check reads the key as the key of an entry of a flow mapping. So the
+// key can span lines, as in "{a\n b, c}".
 func (p *parser) validateColonlessKey(ctx *context, key ast.Node, keyTk *Token) error {
 	dk := p.duplicateKey(ctx, key)
 	if err := p.validateMapKey(ctx.withFlowMapKey(), key, dk, keyTk); err != nil {
@@ -1793,10 +1806,9 @@ func (p *parser) isMapToken(tk *Token) bool {
 
 // isBlockMapToken reports whether tk starts an entry of a mapping, as
 // isMapToken does. Outside a flow collection, the "?" of an explicit key
-// whose node is a flow collection, a block sequence, a compact mapping, or
-// a block mapping that starts with an explicit key, or that has no node,
-// starts an entry too. So does a ":" that starts a pair with an empty key,
-// as isEmptyBlockKey says.
+// that the token groups leave alone starts an entry too, as
+// isBlockCollectionKey says. So does a ":" that starts a pair with an
+// empty key, as isEmptyBlockKey says.
 func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 	return p.isMapToken(tk) || p.isBlockCollectionKey(ctx, tk) || isEmptyBlockKey(ctx, tk)
 }
@@ -1805,11 +1817,13 @@ func (p *parser) isBlockMapToken(ctx *context, tk *Token) bool {
 // that the token groups leave alone, and that opens a block mapping. Such
 // a ":" starts a pair whose implicit key is empty, as in ": b" and
 // "a: b\n: c". On its line, only a "-", a "?", or another ":" can stand
-// before it, as in "- : b", "? : b", and "? a\n: : b". The value of an
-// implicit key cannot be a mapping on the line of its ":", so parseMapValue
-// refuses "key: : b", and "a: !t : b" keeps go-yaml's refusal. The scanner
-// puts the content of a block scalar without text at the ":" below it, as in
-// "a: |\n: b", but that content does not stand on the line of the ":".
+// before it, as in "- : b", "? : b", and "? a\n: : b".
+//
+// The value of an implicit key cannot be a mapping on the line of its ":".
+// So parseMapValue refuses "key: : b", and "a: !t : b" keeps go-yaml's
+// refusal. The scanner puts the content of a block scalar without text at
+// the ":" below it, as in "a: |\n: b". But that content does not stand on
+// the line of the ":".
 func isEmptyBlockKey(ctx *context, tk *Token) bool {
 	if ctx.isFlow || tk == nil || tk.GroupType() != TokenGroupNone || tk.Type() != token.MappingValueType {
 		return false
@@ -1823,11 +1837,11 @@ func isEmptyBlockKey(ctx *context, tk *Token) bool {
 }
 
 // isBlockCollectionKey reports whether tk is the "?" of an explicit key in
-// a block mapping whose node is a flow collection, as in "? [a]\n: b", a
-// block sequence, as in "? - a\n: b", a compact mapping, as in
-// "? a: b\n: c", or a block mapping that starts with an explicit key, as
-// in "? ? a\n: b", or that has no node, as in "? \n: b". The token groups
-// leave such a "?" alone.
+// a block mapping that the token groups leave alone. The node of such a
+// key is a flow collection, as in "? [a]\n: b", a block sequence, as in
+// "? - a\n: b", a compact mapping, as in "? a: b\n: c", or a block mapping
+// that starts with an explicit key, as in "? ? a\n: b". The key can also
+// stand without a node, as in "? \n: b".
 func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 	return !ctx.isFlow && tk != nil && p.isFlowCollectionKey(tk)
 }
@@ -1842,11 +1856,12 @@ func (p *parser) isBlockCollectionKey(ctx *context, tk *Token) bool {
 // its mapping. A ":" left of that column belongs to a key of an outer
 // mapping, as in "? ? [a]\n: b", where the inner key "? [a]" takes a
 // null. The key does not take a ":" right of that column either, as in
-// "? [a]\n  : b", so it takes a null, and the parse refuses the ":". The
-// "?" that markFlowCollectionKeys puts in front of an implicit key takes
-// the ":" after the collection, as in "[a]: b". Comment lines can stand
-// between the key and the ":", as in "? [a]\n# c\n: b", and the value
-// takes them as its head comment. A key without a ":" takes a null.
+// "? [a]\n  : b", so it takes a null, and the parse refuses the ":".
+//
+// The "?" that markFlowCollectionKeys puts in front of an implicit key
+// takes the ":" after the collection, as in "[a]: b". Comment lines can
+// stand between the key and the ":", as in "? [a]\n# c\n: b", and the
+// value takes them as its head comment. A key without a ":" takes a null.
 func (p *parser) parseBlockCollectionKeyValue(ctx *context) (*ast.MappingValueNode, error) {
 	keyTk := ctx.currentToken()
 	key, colonTk, err := p.parseLoneMappingKey(ctx)
@@ -2051,7 +2066,7 @@ func (p *parser) parseMapKey(ctx *context, g *TokenGroup) (ast.MapKeyNode, error
 		// mapping on the line of its ":", whatever the type and the
 		// properties of the key. So the parse refuses "!t a\n: 1" and
 		// "'a'\n: 1". A key that holds only properties, as in
-		// "!!str : 1", has no content to check.
+		// "!!str : 1", does not have content to check.
 		colon := g.Last().RawToken()
 		if c := keyContentToken(key.GetToken(), colon); c != nil && c.Position.Line != colon.Position.Line {
 			return nil, errors.ErrSyntax("unexpected key name", key.GetToken())
@@ -2083,12 +2098,13 @@ func endsBlockKeyProperties(ctx *context, i int) bool {
 }
 
 // isOuterEmptyBlockKey reports whether tk, the token after a tag and its
-// comment lines, is a ":" outside every flow collection and every token
-// group that stands at or left of the column of the block collection
-// entry around the parse. Such a ":" starts a pair with an empty key of
-// the collection of the entry or of one around it, as in "a:\n  !t\n: b"
-// and "- !t\n: b". A mapping that a tag in the value of the entry starts
-// must stand right of that column, as in "a:\n  !t\n : b".
+// comment lines, is a ":" of a collection around the tag. The ":" must
+// stand outside every flow collection and every token group, at or left of
+// the column of the block collection entry around the parse. Such a ":"
+// starts a pair with an empty key of the collection of the entry or of one
+// around it, as in "a:\n  !t\n: b" and "- !t\n: b". A mapping that a tag
+// in the value of the entry starts must stand right of that column, as in
+// "a:\n  !t\n : b".
 func isOuterEmptyBlockKey(ctx *context, tk *Token) bool {
 	return !ctx.isFlow && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType &&
 		tk.Column() <= ctx.blockCol
@@ -2176,9 +2192,9 @@ func keyContentToken(tk, colon *token.Token) *token.Token {
 	return nil
 }
 
-// keyName returns the name of the key n in an error message: the text of
-// its node, as in "a" and "[a]", or "*" and the name of the anchor for an
-// alias, as in "*x".
+// keyName returns the name of the key n in an error message. The name is
+// the text of the node of n, as in "a" and "[a]". For an alias, it is "*"
+// and the name of the anchor, as in "*x".
 func (p *parser) keyName(n ast.Node) string {
 	switch nn := n.(type) {
 	case *ast.MappingKeyNode:
@@ -2263,8 +2279,8 @@ func (p *parser) mapKeyText(n ast.Node) string {
 // inside is what scalar returns for the scalar and its properties. The
 // text drops the properties and the comments of the collections inside,
 // so two equal keys get the same text. It names an alias by its anchor.
-// It quotes a scalar that a reader could take for a part of the
-// collection, so "['a, b']" and "[a, b]" get two texts.
+// It quotes a scalar that a reader can take for a part of the collection,
+// so "['a, b']" and "[a, b]" get two texts.
 func (p *parser) collectionKey(n ast.Node, key bool, scalar func(n ast.Node, key bool) string) string {
 	switch nn := keyContent(n).(type) {
 	case *ast.AliasNode:
@@ -2306,14 +2322,16 @@ func keyContent(n ast.Node) ast.Node {
 
 // mapKeyIdentity returns the identity of the key n in the duplicate-key
 // check. Two keys of one mapping share an identity when a decode into an
-// any value gives them one name. So a null takes "null", and every other
-// scalar takes its value as [fmt.Sprint] prints it, with the conversion of
-// its tag, as [ScalarValue] returns it. So "1" and "0x1" share the
+// any value gives them one name. So a null takes "null". Every other
+// scalar takes the value that [ScalarValue] returns, with the conversion
+// of its tag, as [fmt.Sprint] prints it. So "1" and "0x1" share the
 // identity "1", "~" and "Null" share "null", and "!!float 100000000" takes
-// "1e+08". The identity of a flow collection holds the identity of each
-// scalar inside, as [parser.collectionItemIdentity] gives it. The identity
-// serves the duplicate-key check alone. The node path of a key keeps its
-// text, so the key "0x1" keeps the path "$.0x1".
+// "1e+08".
+//
+// The identity of a flow collection holds the identity of each scalar
+// inside, as [parser.collectionItemIdentity] gives it. The identity serves
+// the duplicate-key check alone. The node path of a key keeps its text, so
+// the key "0x1" keeps the path "$.0x1".
 func (p *parser) mapKeyIdentity(n ast.Node) string {
 	if v, ok := ScalarValue(n); ok {
 		if v == nil {
@@ -2331,11 +2349,13 @@ func (p *parser) mapKeyIdentity(n ast.Node) string {
 // collection key, as [parser.collectionKey] takes it. Key reports whether n
 // is the key of an entry of a mapping inside the collection. A decode
 // names a flow collection key by the value of the collection as
-// [fmt.Sprint] prints it, and that print gives a null item or a null value
-// of an entry the text "<nil>". So such a null takes "<nil>", and "[~]"
-// takes the identity "[<nil>]". A null key of an entry keeps "null", the
-// name that a decode gives a key. Every other scalar takes the identity
-// that [parser.mapKeyIdentity] gives it.
+// [fmt.Sprint] prints it. That print gives a null item or a null value of
+// an entry the text "<nil>". So such a null takes "<nil>", and "[~]" takes
+// the identity "[<nil>]".
+//
+// A null key of an entry keeps "null", the name that a decode gives a key.
+// Every other scalar takes the identity that [parser.mapKeyIdentity] gives
+// it.
 func (p *parser) collectionItemIdentity(n ast.Node, key bool) string {
 	if v, ok := ScalarValue(n); ok && v == nil && !key {
 		return "<nil>"
@@ -2358,7 +2378,7 @@ type dupKey struct {
 // key takes the segment of its anchor name, so the check compares alias
 // keys by the names of their anchors. Every other key takes the segment
 // of its identity, as [parser.mapKeyIdentity] gives it. The path runs
-// through the identities of the keys around n, so the keys inside the
+// through the identities of the keys around n. So the keys inside the
 // values of two keys of one text and two identities take two paths.
 //
 // The identity of a flow collection key holds its kind, so the check
@@ -2412,8 +2432,8 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// a: b: c
 		//    ^
 		//
-		// The "?" of a flow collection key stays out of a group, so
-		// the check names it.
+		// No group holds the "?" of a flow collection key, so the check
+		// names it.
 		// a: ? [b]
 		//    ^
 		//
@@ -2447,9 +2467,10 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		//  b: c]} <=
 		//
 		// A flow collection ignores the column of a value. So a value at
-		// or left of the column of its key belongs to the key. A block
-		// scalar header and a tag without a value keep the column rules
-		// below. The scanner copy refuses a block scalar in a flow collection.
+		// or left of the column of its key belongs to the key. The column
+		// rules after this branch hold for a block scalar header and a tag
+		// without a value. The scanner copy refuses a block scalar in a
+		// flow collection.
 		if keyTk := pairKeyInValue(ctx); keyTk != nil {
 			// [a:
 			//   c: d] <=
@@ -2468,7 +2489,7 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 
 	// niceyaml: the anchor branches compare the node after the comment
 	// lines below the anchor, so a comment line does not change the value
-	// of the anchor. Go-yaml compares the comment, so it gives the anchor
+	// of the anchor. Go-yaml compares the comment. So it gives the anchor
 	// a null below a comment left of the key, and it then refuses the
 	// deeper content below the comment.
 	//
@@ -2495,8 +2516,8 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	}
 
 	// niceyaml: an anchor without a node at the end of a document groups
-	// with an implicit null, and YAML refuses it at the column of the key
-	// as it refuses any other anchor there.
+	// with an implicit null. YAML refuses that anchor at the column of the
+	// key, as it refuses any other anchor there.
 	if tk.Column() <= keyCol && (tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)) {
 		// key: <value does not defined>
 		// &anchor
@@ -2565,8 +2586,8 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 		// a: &x !!str
 		// b: c
 		//
-		// The tag has no content, so it holds a null, as it does at the
-		// end of the document.
+		// The tag does not have content, so it holds a null, as it does at
+		// the end of the document.
 		return p.parseEmptyScalarTagNode(ctx, props)
 	}
 
@@ -2574,10 +2595,13 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	// empty when the next node stands on a later line at or left of the
 	// column of the key. YAML reads that node outside the value, as it
 	// reads a node there after a bare ":". A "-" at the column of the key
-	// holds the value after a ":". The properties take a null. A key at the
-	// column of the key starts the next entry, and the caller refuses any
-	// other node at that column, because the node does not start a pair.
-	// A node left of that column belongs to a collection around the key.
+	// holds the value after a ":". The properties take a null.
+	//
+	// A key at the column of the key starts the next entry. The caller
+	// refuses any other node at that column, because the node does not
+	// start a pair. A node left of that column belongs to a collection
+	// around the key.
+	//
 	// Go-yaml reads the node as the content of the properties, so it reads
 	// "a: !t\nb: 1" as {a: {b: 1}} and "a: &x\nfoo" as {a: foo}.
 	//
@@ -2587,8 +2611,8 @@ func (p *parser) parseMapValue(ctx *context, key ast.MapKeyNode, colonTk *Token)
 	// a: &x
 	// foo <=
 	//
-	// An anchor alone on such a line would start an implicit key that
-	// spans lines, which YAML refuses.
+	// An anchor alone on such a line starts an implicit key that spans
+	// lines, which YAML refuses.
 	//
 	// a: !t
 	// &x <=
@@ -2647,9 +2671,10 @@ func emptyProperties(ctx *context, line, col int) (int, *Token) {
 }
 
 // niceyaml: insertNullAfter inserts an implicit null token right after the
-// token at index at, and keeps the current token. The null stays out of the
-// chain of the raw tokens, as the null of an anchor alone before the next
-// entry does, because the text does not hold it.
+// token at index at, and keeps the current token. It does not link the
+// null into the chain of the raw tokens, because the text does not hold
+// the null. The null of an anchor alone before the next entry is not in
+// that chain either.
 func insertNullAfter(ctx *context, at int) {
 	ref := ctx.tokenRef
 	base := ref.tokens[at]
@@ -2665,11 +2690,13 @@ func insertNullAfter(ctx *context, at int) {
 // pair of a flow sequence, or nil. The value starts at the current token,
 // past comments, anchors, and tags without a group. The single pair of a
 // flow sequence holds one key. So such a key is a second key of the pair,
-// as in "[a:\n c: d]" and "[a: &x\n c: d]". Go-yaml reads a key at the
-// column of the first key into the pair. Without this check, the flow
-// branch of parseMapValue reads a key at any column as a block mapping in
-// the value of the pair. A "?" after node properties is left to
-// explicitKeyAfterProperties, which names the properties.
+// as in "[a:\n c: d]" and "[a: &x\n c: d]".
+//
+// Go-yaml reads a key at the column of the first key into the pair.
+// Without this check, the flow branch of parseMapValue reads a key at any
+// column as a block mapping in the value of the pair. pairKeyInValue
+// leaves a "?" after node properties to explicitKeyAfterProperties, which
+// names the properties.
 func pairKeyInValue(ctx *context) *Token {
 	if !ctx.flowSequence {
 		return nil
@@ -2766,13 +2793,14 @@ func (p *parser) parseEmptyFlowNode(ctx *context, prop *Token) (ast.Node, error)
 	return null, nil
 }
 
-// parseEmptyTaggedAnchor parses the anchor at tk, which a secondary scalar
-// tag precedes and a ",", the ":" after the properties of an explicit key,
-// or the end of a flow collection follows, as in "[!!str &x ]" and
-// "{? !!int &x : b}". The anchor holds the default value of the tag, or
-// a null under a converting tag such as "!!int", and that node takes the
-// comments before that token. The node sits one column after the start
-// of the anchor, as the null of an anchor without content does.
+// parseEmptyTaggedAnchor parses the anchor at tk after a secondary scalar
+// tag, as in "[!!str &x ]" and "{? !!int &x : b}". A ",", the ":" after
+// the properties of an explicit key, or the end of a flow collection
+// follows the anchor. The anchor holds the default value of the tag, or a
+// null under a converting tag such as "!!int". That node takes the
+// comments before the token that follows the anchor. The node sits one
+// column after the start of the anchor, as the null of an anchor without
+// content does.
 func (p *parser) parseEmptyTaggedAnchor(ctx *context, tagRawTk *token.Token, tk *Token) (ast.Node, error) {
 	anchor, err := p.parseAnchorName(ctx.withGroup(tk.Group))
 	if err != nil {
@@ -2852,9 +2880,9 @@ func (p *parser) parseAnchor(ctx *context, g *TokenGroup) (*ast.AnchorNode, erro
 
 // anchorBelowTags returns value, the node after an anchor, when it is an
 // anchor, or the anchor that the tags of value hold, as "&y" in
-// "&x !t &y b". It returns nil when value holds no such anchor. YAML gives
-// a node one anchor at most, so the parse refuses the anchor that
-// anchorBelowTags returns.
+// "&x !t &y b". It returns nil when value does not hold such an anchor.
+// YAML gives a node one anchor at most, so the parse refuses the anchor
+// that anchorBelowTags returns.
 func anchorBelowTags(value ast.Node) *ast.AnchorNode {
 	for {
 		switch n := value.(type) {
@@ -2893,16 +2921,16 @@ func (p *parser) parseAnchorName(ctx *context) (*ast.AnchorNode, error) {
 // anchor to anchor, when the node of anchor prints on the line of the
 // anchor outside a flow collection. The group holds the comment on the
 // line of the anchor, as in "a: &x # l\n  1". Go-yaml writes the group of
-// the name right after the name and then the node on the same line, so the
-// comment takes the node, as in "a: &x # l 1". Go-yaml does not write the
-// comment of an anchor, so the tree prints "a: &x 1".
+// the name right after the name and then the node on the same line. So the
+// comment takes in the node, as in "a: &x # l 1". Go-yaml does not write
+// the comment of an anchor, so the tree prints "a: &x 1".
 //
 // A block collection starts a line of its own after the anchor, and a
 // node without text, such as an implicit null, writes nothing after the
-// name. Those keep the comment on the name, where it ends its line. A tag
-// above a block collection goes on the line of the anchor, so the comment
-// moves off the name of "a: &x # l\n  !t\n  b: 1". An anchor that holds
-// a comment group keeps it, and its name keeps its own.
+// name. Those keep the comment on the name, where it ends its line.
+// Go-yaml writes a tag above a block collection on the line of the anchor.
+// So the comment moves off the name of "a: &x # l\n  !t\n  b: 1". An
+// anchor that holds a comment group keeps it, and its name keeps its own.
 func moveAnchorNameComment(ctx *context, anchor *ast.AnchorNode) {
 	if ctx.isFlow || anchor.Name == nil || anchor.Name.GetComment() == nil || anchor.GetComment() != nil {
 		return
@@ -3018,17 +3046,18 @@ func (p *parser) parseTag(ctx *context) (*ast.TagNode, error) {
 	}
 
 	// niceyaml: when only comment lines follow the tag to the end of the
-	// document, the tag has no value and holds an implicit null on its own
-	// line. The comment lines stay for the caller, which files them as it
-	// files the lines below a scalar. Go-yaml gives them to the null, so
-	// they read as its line comment.
+	// document, the tag does not have a value. It holds an implicit null
+	// on its own line. The parse leaves the comment lines to the caller,
+	// which files them as it files the lines below a scalar. Go-yaml gives
+	// them to the null, so they read as its line comment.
 	//
 	// a: !t
 	// # c <=
 	//
-	// A flow collection keeps the head comment read. Only comment lines
-	// can follow the tag there when the collection never closes, and the
-	// refusal of that text stays the refusal of go-yaml.
+	// In a flow collection, the parse reads the head comment in every
+	// case. The comment lines there can reach the end of the tokens only
+	// when the collection never closes, and that text keeps the refusal of
+	// go-yaml.
 	var (
 		comment *ast.CommentGroupNode
 		valueTk *Token
@@ -3093,7 +3122,8 @@ func onlyCommentsLeft(ctx *context) bool {
 // of the document declares. YAML allows a named handle only under such a
 // directive, and a directive governs only the document after it. Go-yaml
 // reads such a tag as a local tag. The primary handle "!", the secondary
-// handle "!!", and a verbatim tag such as "!<!bar>" need no directive.
+// handle "!!", and a verbatim tag such as "!<!bar>" do not need a
+// directive.
 func (p *parser) checkTagHandle(tk *token.Token) error {
 	if p.anyTagHandle {
 		return nil
@@ -3115,7 +3145,7 @@ func (p *parser) checkTagHandle(tk *token.Token) error {
 
 // namedTagHandle returns the named handle that text, the text of a tag,
 // starts with, such as "!e!" for "!e!int", or "" for a tag without one.
-// A verbatim tag, such as "!<!bar>", has no handle.
+// A verbatim tag, such as "!<!bar>", does not have a handle.
 func namedTagHandle(text string) string {
 	if !strings.HasPrefix(text, "!") || strings.HasPrefix(text, "!<") {
 		return ""
@@ -3161,8 +3191,8 @@ func moveTagLineComment(ctx *context, tag *ast.TagNode, value ast.Node) error {
 
 // stringUnderSecondaryTag returns value, the content of a "!!" tag under a
 // custom "%TAG !!" prefix, with a typed scalar replaced by a string node of
-// its token. The content of an anchor gets the same reading. An implicit
-// null, a tag without content, stays a null.
+// its token. The content of an anchor gets the same reading. The function
+// returns the implicit null of a tag without content as it is.
 func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
 	if anchor, ok := value.(*ast.AnchorNode); ok {
 		// a: !!x &a 3 <=
@@ -3186,8 +3216,8 @@ func stringUnderSecondaryTag(ctx *context, value ast.Node) (ast.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The new token has no line comment, so the string takes the comment
-	// of the typed node.
+	// The new token does not have a line comment, so the string takes the
+	// comment of the typed node.
 	if cm := value.GetComment(); cm != nil {
 		if err := str.SetComment(cm); err != nil {
 			return nil, err
@@ -3225,10 +3255,11 @@ func (p *parser) coreTag(text string) token.ReservedTagKeyword {
 	return yamlscan.CoreTag(text)
 }
 
-// coreDirective returns the %TAG directive of the document that maps the
-// handle of text, the text of a tag, to a prefix that makes the tag a tag
-// of the YAML core schema, as "%TAG !e! tag:yaml.org,2002:" does for
-// "!e!int". It returns nil when no directive does.
+// coreDirective returns the %TAG directive of the document that makes
+// text, the text of a tag, name a tag of the YAML core schema. The
+// directive does so through the prefix that it gives the handle of the
+// tag, as "%TAG !e! tag:yaml.org,2002:" does for "!e!int". It returns nil
+// when no directive does.
 func (p *parser) coreDirective(text string) *ast.DirectiveNode {
 	for _, directive := range p.tagDirectives {
 		if yamlscan.CoreDirective(&ast.TagNode{Start: &token.Token{Value: text}, Directive: directive}) {
@@ -3247,9 +3278,9 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		// !!null : b <=
 		// !!seq : b <=
 		//
-		// The tag of an implicit key of a block mapping has no content
-		// before the ":". "!!str", "!!binary", and "!!null" hold their
-		// default value, and every other tag holds a null.
+		// The tag of an implicit key of a block mapping does not have
+		// content before the ":". "!!str", "!!binary", and "!!null" hold
+		// their default value, and every other tag holds a null.
 		switch p.reservedTag(tagRawTk) {
 		case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag, token.TimestampTag, token.BooleanTag, token.NullTag:
 			return newTagDefaultScalarValueNode(ctx, tagRawTk, tagRawTk, p.reservedTag(tagRawTk))
@@ -3272,8 +3303,9 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 		// niceyaml: parseMapValue and parseSequenceValue give empty
 		// properties a null when the next node stands at or left of the
 		// column of the key or the "-". A collection tag holds that null,
-		// as it does at the end of the document. So the next node stays
-		// outside the tag, and the parse reads it at its own position.
+		// as it does at the end of the document. So the tag does not take
+		// the next node, and the parse reads that node at its own
+		// position.
 		//
 		// a: !!seq
 		// b: 1 <=
@@ -3297,8 +3329,8 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// [? !!map , a] <=
 			// {? !!map : a} <=
 			//
-			// The tag has no content, so it holds a null, as it does
-			// in a block mapping.
+			// The tag does not have content, so it holds a null, as it
+			// does in a block mapping.
 			return newNullNode(ctx, ctx.createImplicitNullToken(&Token{Token: tagRawTk}))
 		}
 		if isEmptyBlockKeyNode(ctx, tk) {
@@ -3334,20 +3366,20 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 				// {a: !!int &x , b: c} <=
 				// {? !!int &x : b} <=
 				//
-				// The anchor has no content, so it holds the default
-				// value of the tag, or a null under a converting tag.
-				// The parse stops on the ":", the ",", or the end of the
-				// collection.
+				// The anchor does not have content, so it holds the
+				// default value of the tag, or a null under a converting
+				// tag. The parse stops on the ":", the ",", or the end of
+				// the collection.
 				return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 			}
 		}
 		if tk.GroupType() == TokenGroupAnchorName && endsBlockKeyProperties(ctx, ctx.tokenRef.idx+1) {
 			// !!str &x : a <=
 			//
-			// The anchor of an implicit key of a block mapping has no
-			// content before the ":", so it holds the default value of
-			// the tag, or a null under a converting tag. The parse stops
-			// on the ":".
+			// The anchor of an implicit key of a block mapping does not
+			// have content before the ":". So it holds the default value
+			// of the tag, or a null under a converting tag. The parse
+			// stops on the ":".
 			return p.parseEmptyTaggedAnchor(ctx, tagRawTk, tk)
 		}
 		if tk.Group == nil && (tk.Type() == token.SequenceStartType || tk.Type() == token.MappingStartType) {
@@ -3371,8 +3403,9 @@ func (p *parser) parseTagValue(ctx *context, tagRawTk *token.Token, tk *Token) (
 			// The tag holds the block collection on a line below it, as
 			// it does when an anchor follows the tag. The parse of the
 			// collection ends past it, so the parse does not skip a
-			// token after it, as it does after a scalar. A "?" on the
-			// line of the tag or in a flow collection stays refused.
+			// token after it, as it does after a scalar. The parse still
+			// refuses a "?" on the line of the tag or in a flow
+			// collection.
 			return p.parseToken(ctx, tk)
 		}
 		scalar, err := p.parseScalarValue(ctx, tk)
@@ -3445,11 +3478,11 @@ func namesAnchor(tk *Token) bool {
 }
 
 // niceyaml: anchoredNodeOnLine returns the first token of the node that
-// tk groups with an anchor, as in "&x b", where a scalar, an alias, or a
-// second anchor stands on the line of the anchor.
-// Such a node cannot be the collection of a !!map, !!set, !!seq, or !!omap
-// tag, so the refusal names it and not the anchor. It returns nil for any
-// other token, and for an anchor that holds a null or a "<<" merge key.
+// tk groups with an anchor, as in "&x b". That node is a scalar, an alias,
+// or a second anchor on the line of the anchor. Such a node cannot be the
+// collection of a !!map, !!set, !!seq, or !!omap tag, so the refusal names
+// it and not the anchor. It returns nil for any other token, and for an
+// anchor that holds a null or a "<<" merge key.
 func anchoredNodeOnLine(tk *Token) *token.Token {
 	if tk.GroupType() != TokenGroupAnchor || isAnchoredImplicitNull(tk) || isAnchoredMergeKey(tk) {
 		return nil
@@ -3460,10 +3493,10 @@ func anchoredNodeOnLine(tk *Token) *token.Token {
 // niceyaml: parseCollectionTagAnchor parses tk, an anchor that namesAnchor
 // accepts after tagRawTk, a !!map, !!set, !!seq, or !!omap tag, and the
 // node of the anchor. YAML takes the tag and the anchor of a node in
-// either order. Go-yaml wants the collection right after such a tag, so
+// either order. Go-yaml requires the collection right after such a tag, so
 // it refuses "!!map &x {a: b}" and "!!seq &x\n- a". The anchor holds the
-// node that the tag would hold in its place, and the tag holds the
-// anchor, so the tree keeps the order of the source. An anchor without a
+// node that the tag holds without the anchor, and the tag holds the
+// anchor. So the tree keeps the order of the source. An anchor without a
 // node holds a null, as the tag does without the anchor.
 //
 //	!!map &x {a: b} <=
@@ -3488,8 +3521,8 @@ func (p *parser) parseCollectionTagAnchor(ctx *context, tagRawTk *token.Token, t
 		// a: !!map &x ? b <=
 		return nil, err
 	}
-	// The comment lines between the anchor and its node go to the node,
-	// as they do after a tag.
+	// The node of the anchor takes the comment lines between the anchor
+	// and the node, as the node of a tag does.
 	var (
 		comment *ast.CommentGroupNode
 		valueTk *Token
@@ -3641,9 +3674,9 @@ func (p *parser) parseFlowSequence(ctx *context) (*ast.SequenceNode, error) {
 	return node, nil
 }
 
-// seqFootPath returns the path of the foot comment of the flow sequence
-// n: the path of its last value, as parseSequence gives it, or the path
-// of n when it holds no value.
+// seqFootPath returns the path of the foot comment of the flow sequence n.
+// The comment takes the path of the last value of n, as parseSequence
+// gives it, or the path of n when n does not hold a value.
 func seqFootPath(n *ast.SequenceNode) string {
 	if len(n.Values) == 0 {
 		return n.GetPath()
@@ -3666,14 +3699,16 @@ func (p *parser) startsEmptyKey(ctx *context) bool {
 	return tk != nil && tk.GroupType() == TokenGroupNone && tk.Type() == token.MappingValueType
 }
 
-// parseEmptyKeyValue parses a pair whose key is empty: the single pair of
-// a flow sequence, as in "[: b]", a pair of a flow mapping, as in "{: b}"
-// and "{a: b, : c}", or a pair of a block mapping, as in ": b" and
-// "a: b\n: c". The current token is the ":" of the pair. entryTk is the
-// "," before a pair of a flow mapping, or nil. The key takes a null at the
-// position of the ":". The value follows the ":". In a flow collection,
-// the value takes a null one column after the ":" when a "," or the end
-// of the collection follows the ":", as in "[a, : ]" and "{:}".
+// parseEmptyKeyValue parses a pair whose key is empty. The pair is the
+// single pair of a flow sequence, as in "[: b]", or a pair of a flow
+// mapping, as in "{: b}" and "{a: b, : c}". It can also be a pair of a
+// block mapping, as in ": b" and "a: b\n: c". The current token is the ":"
+// of the pair. entryTk is the "," before a pair of a flow mapping, or nil.
+//
+// The key takes a null at the position of the ":". The value follows the
+// ":". In a flow collection, the value takes a null one column after the
+// ":" when a "," or the end of the collection follows the ":", as in
+// "[a, : ]" and "{:}".
 func (p *parser) parseEmptyKeyValue(ctx *context, entryTk *Token) (*ast.MappingValueNode, error) {
 	colonTk := ctx.currentToken()
 	pos := *colonTk.RawToken().Position
@@ -3826,7 +3861,7 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 
 	// niceyaml: the anchor branches compare the node after the comment
 	// lines below the anchor, so a comment line does not change the value
-	// of the anchor. Go-yaml compares the comment, so it gives the anchor
+	// of the anchor. Go-yaml compares the comment. So it gives the anchor
 	// a null below a comment left of the "-", and it then refuses the
 	// deeper content below the comment.
 	//
@@ -3853,8 +3888,8 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 	}
 
 	// niceyaml: an anchor without a node at the end of a document groups
-	// with an implicit null, and YAML refuses it at the column of the "-"
-	// as it refuses any other anchor there.
+	// with an implicit null. YAML refuses that anchor at the column of the
+	// "-", as it refuses any other anchor there.
 	if tk.Column() <= seqCol && (tk.GroupType() == TokenGroupAnchorName || isAnchoredImplicitNull(tk)) {
 		// - <value does not defined>
 		// &anchor
@@ -3904,8 +3939,8 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 		// - &x !!str
 		// - a
 		//
-		// The tag has no content, so it holds a null, as it does at the
-		// end of the document.
+		// The tag does not have content, so it holds a null, as it does at
+		// the end of the document.
 		return p.parseEmptyScalarTagNode(ctx, props)
 	}
 
@@ -3914,8 +3949,8 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 	// "-". YAML reads that node outside the item. The properties take a
 	// null. Go-yaml reads the node as the content of the properties, so it
 	// reads "- !t\n- 1" as [[1]] and "r0:\n- &x\nr1: 1" as
-	// {r0: [{r1: 1}]}. An anchor alone on such a line would start an
-	// implicit key that spans lines, which YAML refuses.
+	// {r0: [{r1: 1}]}. An anchor alone on such a line starts an implicit
+	// key that spans lines, which YAML refuses.
 	//
 	// - !t
 	// - 1 <=
@@ -3946,6 +3981,7 @@ func (p *parser) parseSequenceValue(ctx *context, seqTk *Token) (ast.Node, error
 // and the tag. The properties hold the anchor and the tag without those
 // comments. A tag on a later line than its anchor must stand right of
 // col, the column of the "-" or the key, as the content of the node must.
+//
 // It also returns the first token after the tag, past comments, or nil at
 // the end of the tokens. Properties that do not end in such a tag give
 // nil and nil. A tag whose %TAG handle maps to the prefix of the YAML
@@ -4156,10 +4192,10 @@ func hasURIScheme(s string) bool {
 }
 
 // isTagPrefix reports whether s matches the production
-// c-ns-local-tag-prefix or ns-global-tag-prefix of YAML, and a global
-// prefix starts with the scheme of a URI. So s is "!" or a scheme and a
-// ":", followed by zero or more URI characters, where a "%" takes two hex
-// digits.
+// c-ns-local-tag-prefix or ns-global-tag-prefix of YAML. It also requires
+// a global prefix to start with the scheme of a URI. So s is "!" or a
+// scheme and a ":", followed by zero or more URI characters. A "%" takes
+// two hex digits.
 func isTagPrefix(s string) bool {
 	if !strings.HasPrefix(s, "!") && !hasURIScheme(s) {
 		return false

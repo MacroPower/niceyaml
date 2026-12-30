@@ -115,16 +115,16 @@
 +// anchor to anchor, when the node of anchor prints on the line of the
 +// anchor outside a flow collection. The group holds the comment on the
 +// line of the anchor, as in "a: &x # l\n  1". Go-yaml writes the group of
-+// the name right after the name and then the node on the same line, so the
-+// comment takes the node, as in "a: &x # l 1". Go-yaml does not write the
-+// comment of an anchor, so the tree prints "a: &x 1".
++// the name right after the name and then the node on the same line. So the
++// comment takes in the node, as in "a: &x # l 1". Go-yaml does not write
++// the comment of an anchor, so the tree prints "a: &x 1".
 +//
 +// A block collection starts a line of its own after the anchor, and a
 +// node without text, such as an implicit null, writes nothing after the
-+// name. Those keep the comment on the name, where it ends its line. A tag
-+// above a block collection goes on the line of the anchor, so the comment
-+// moves off the name of "a: &x # l\n  !t\n  b: 1". An anchor that holds
-+// a comment group keeps it, and its name keeps its own.
++// name. Those keep the comment on the name, where it ends its line.
++// Go-yaml writes a tag above a block collection on the line of the anchor.
++// So the comment moves off the name of "a: &x # l\n  !t\n  b: 1". An
++// anchor that holds a comment group keeps it, and its name keeps its own.
 +func moveAnchorNameComment(ctx *context, anchor *ast.AnchorNode) {
 +	if ctx.isFlow || anchor.Name == nil || anchor.Name.GetComment() == nil || anchor.GetComment() != nil {
 +		return
@@ -152,23 +152,24 @@
  func (p *parser) parseAlias(ctx *context) (*ast.AliasNode, error) {
  	alias, err := newAliasNode(ctx, ctx.currentToken())
  	if err != nil {
-@@ -3084,7 +3095,26 @@
+@@ -3084,7 +3095,27 @@
  		return nil, errors.ErrSyntax("sequence entries are not allowed after tag on the same line", tk.RawToken())
  	}
  
 -	comment := p.parseHeadComment(ctx)
 +	// niceyaml: when only comment lines follow the tag to the end of the
-+	// document, the tag has no value and holds an implicit null on its own
-+	// line. The comment lines stay for the caller, which files them as it
-+	// files the lines below a scalar. Go-yaml gives them to the null, so
-+	// they read as its line comment.
++	// document, the tag does not have a value. It holds an implicit null
++	// on its own line. The parse leaves the comment lines to the caller,
++	// which files them as it files the lines below a scalar. Go-yaml gives
++	// them to the null, so they read as its line comment.
 +	//
 +	// a: !t
 +	// # c <=
 +	//
-+	// A flow collection keeps the head comment read. Only comment lines
-+	// can follow the tag there when the collection never closes, and the
-+	// refusal of that text stays the refusal of go-yaml.
++	// In a flow collection, the parse reads the head comment in every
++	// case. The comment lines there can reach the end of the tokens only
++	// when the collection never closes, and that text keeps the refusal of
++	// go-yaml.
 +	var (
 +		comment *ast.CommentGroupNode
 +		valueTk *Token
@@ -228,8 +229,8 @@
 +			// follow it up to the end. Go-yaml takes the first comment as
 +			// the value of the anchor. A directive below the anchor leaves
 +			// it without a node too. So the parser refuses the directive,
-+			// as it does after a node that no "..." ends. The comments
-+			// stay after the null.
++			// as it does after a node that no "..." ends. The null
++			// precedes the comments.
 +			//
 +			// &x
 +			// # c <=

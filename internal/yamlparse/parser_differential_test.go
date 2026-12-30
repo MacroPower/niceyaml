@@ -638,11 +638,11 @@ var patchedInputs = map[string]patchedInput{
 		commentsOnly: true,
 		parses:       true,
 	},
-	// "? Explicit key # Empty value": the copy gives the path of the key
-	// to the node of an explicit key, to the nodes under its tags and
-	// anchors, and to their comment groups. That path reads as in
-	// "$.explicit key". Go-yaml gives them the path of the mapping. Patch
-	// 11-scanner-tokens also gives the block scalar key "? |" a path
+	// "? Explicit key # Empty value": the copy gives the node of an
+	// explicit key the path of the key. The nodes under its tags and
+	// anchors and their comment groups take that path too. That path reads
+	// as in "$.explicit key". Go-yaml gives them the path of the mapping.
+	// Patch 11-scanner-tokens also gives the block scalar key "? |" a path
 	// through its content, as in "$.block key\n". Go-yaml gives it a path
 	// through its header, "$.|".
 	"suite/spec-example-8-17-explicit-block-mapping-entries.yaml": {
@@ -1151,7 +1151,7 @@ var patchedInputs = map[string]patchedInput{
 	},
 	// "a: {b: 1,\n# c\n  d: 2}": in the parse with comments, the copy
 	// gives the comment line after the "," to the next pair as its head
-	// comment. Go-yaml refuses the comment where it wants a key.
+	// comment. Go-yaml refuses the comment where it requires a key.
 	"ny/8e7780abe08c613f.yaml": {
 		patch:        "09-comments-of-tags-and-flow-collections",
 		commentsOnly: true,
@@ -1252,8 +1252,8 @@ func parserTokens(src string) token.Tokens {
 // [parserTokens] prepares them, and the other readings read them as the
 // scanner returns them. The copy returns the same tree, the same error,
 // and the same panic as go-yaml's parser, except in the readings of
-// patchedInputs. The test checks that those parses still differ, so each
-// entry of patchedInputs stays needed.
+// patchedInputs. The test checks that those parses still differ, so an
+// entry of patchedInputs that a sync makes stale fails the test.
 func TestParse_Corpus(t *testing.T) {
 	t.Parallel()
 
