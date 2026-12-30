@@ -81,6 +81,11 @@
 // "&x !t null" as the string "null". It keeps a "!!binary" tag, and a scalar
 // tag such as "!!int" under a "%TAG !!" directive with a custom prefix, before
 // a "\"\"", as in "? &x !!binary \"\"".
+// Go-yaml does not read a null under an anchor as a plain null. It refuses one
+// for an int, and it does not set a pointer to nil. So the text writes an alias
+// inside a value without the name of its anchor, as in "{b: null}" for
+// "{b: *x}" when x anchors the null of "!t &x". The text of a value that is
+// itself that alias keeps the name, as in "&x null".
 // Go-yaml also refuses a line break between a core scalar tag, such as
 // "!!str", and the header of a block scalar. So the text writes the tag on the
 // line of the header. A block scalar can end a reference document without a

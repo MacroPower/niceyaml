@@ -693,7 +693,7 @@
 +// the two texts. Otherwise it returns both unchanged, also when tag already
 +// ends its line.
 +//
-+// niceyaml: an alias key writes the props of its anchor. So for
++// niceyaml: an alias key writes the tag of its anchor. So for
 +// "!!map *x : 1", the two texts give "!!map !!str k: 1" when x anchors
 +// "!!str k". The parser refuses the second tag on the line of the first.
 +// Both libraries read the key at the start of the next line, as in
@@ -1523,7 +1523,7 @@
  			// The tag goes right before its plain scalar, or before the
  			// header of its block scalar, as joinTagNode writes it.
 @@ -7203,6 +7792,14 @@
- 		text = f.withoutAliasAnchor(f.formatNode(value), value)
+ 		text = f.formatNode(value)
  		f.aliasTag = nil
  	}
 +	if keyBelow {
@@ -1571,7 +1571,7 @@
  					formatted += f.formatNode(scalar)
  				} else {
 +					f.quoted = indicatorScalar(node)
- 					formatted += f.formatNode(node)
+ 					formatted += withoutAnchorName(f.formatNode(node), node)
  				}
 +				f.quoted = quotedToken
  				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
@@ -1667,7 +1667,7 @@
 -			tagComment, nameComment = f.flowComment(tagComment), f.flowComment(nameComment)
 -			return f.flowProps(f.flowText(tag.Start), tagComment, f.flowProps(anchor, nameComment, f.formatFlow(tag.Value)))
 -		}
- 		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlowAnchored(nn.Value))
+ 		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlow(nn.Value))
  	case *ast.AliasNode:
  		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
 @@ -8261,6 +8858,34 @@
@@ -1702,9 +1702,9 @@
 +	return f.formatFlow(tag.Value)
 +}
 +
- // formatFlowAnchored writes n, the node of an anchor whose name the caller
- // writes before it, as [Formatter.formatFlow] does. It leaves out the name
- // that withoutAliasAnchor leaves out.
+ // emptyNullTag reports whether tag is a tag under which the decoder reads
+ // a null as "", as stringTag and customStringTag report.
+ func emptyNullTag(tag *ast.TagNode) bool {
 @@ -8346,27 +8971,9 @@
  }
  

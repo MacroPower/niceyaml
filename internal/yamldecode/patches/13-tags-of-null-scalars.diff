@@ -144,7 +144,7 @@
  	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
-@@ -1531,13 +1546,182 @@
+@@ -1531,13 +1546,167 @@
  	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
  }
  
@@ -259,34 +259,19 @@
 +
 +// nullAlias returns the text of node, the node that an alias reads. It
 +// returns false unless node is an implicit null that replacedNull or
-+// stringNull reports. The text holds the anchors of node and the text of
-+// nullText after them, as in "&x null". It leaves out the comments of node
-+// and each tag of node except the binary tag that nullText writes, as in
-+// "&x !!binary \"\"". Go-yaml reads a tag that
++// stringNull reports. The text is that of nullText. It leaves out the
++// anchors and the comments of node, and each tag of node except the binary
++// tag that nullText writes, as in "!!binary \"\"". Go-yaml reads a tag that
 +// stringTag reports in a spelling other than "!!str" without content as a
 +// null, but the decoder reads the null under it as "". In a flow
 +// collection, the alias would otherwise write "null" in place of the tag,
 +// also under "!!str". So an alias of such a node writes `""` in place of
-+// the tag. Go-yaml also refuses a comment between the anchor and the `""`
-+// on an explicit key, as in "? &x # c\n  !!binary \"\"".
++// the tag.
 +func (f *Formatter) nullAlias(node ast.Node) (string, bool) {
 +	if !nullKey(node) || !replacedNull(node) && !stringNull(node) {
 +		return "", false
 +	}
-+	var props []string
-+	for n := node; ; {
-+		switch k := n.(type) {
-+		case *ast.TagNode:
-+			n = k.Value
-+			continue
-+		case *ast.AnchorNode:
-+			props = append(props, "&"+k.Name.GetToken().Value)
-+			n = k.Value
-+			continue
-+		}
-+		break
-+	}
-+	return strings.Join(append(props, f.nullText(node)), " "), true
++	return f.nullText(node), true
 +}
 +
 +// customStringText returns the text that the formatter writes for tag, a
@@ -697,8 +682,8 @@
  // the node of the key without the properties that leave the line of the
  // "?". The line of the "?" keeps a space and its comment, and the lines
 @@ -3341,6 +3660,16 @@
- 				// alias writes `""` after the props of the anchor, as the
- 				// key of the anchor writes it.
+ 				// alias writes `""` after the tag, as the key of the anchor
+ 				// writes it, but without the anchors of the null.
  				formatted = lead + text
 +			} else if text, ok := f.nullAlias(node); ok {
 +				// niceyaml: go-yaml refuses a binary tag without content.
@@ -706,9 +691,9 @@
 +				// the tag is spelled "!!str". In a flow collection, the
 +				// alias would otherwise write "null" in place of the tag
 +				// of the anchor, also under "!!str". So the alias writes
-+				// the anchors of the null and the scalar that the
-+				// decoder reads for it, as the key of the anchor writes
-+				// them.
++				// the scalar that the decoder reads for the null, as the
++				// key of the anchor writes it, but without the anchors of
++				// the null.
 +				formatted = lead + text
  			} else if f.flow > 0 {
  				// The layout of the anchor can be one that a flow

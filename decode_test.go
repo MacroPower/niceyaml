@@ -52428,7 +52428,7 @@ func TestDocument_Decode_TextOfFlowWithEmptyAnchorAfterTag(t *testing.T) {
 		},
 		"alias of an anchor after a custom tag": {
 			input: "v: [!t &x , *x]\n",
-			want:  "[&x null , &x null]\n",
+			want:  "[&x null , null]\n",
 		},
 		"custom tag on an explicit key": {
 			input:   "v: {? !t &x : b}\n",
@@ -52790,7 +52790,7 @@ func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
 	// collection to the default value of a secondary scalar tag without
 	// content in a flow collection. The text writes that value after the
 	// tag. An alias whose anchor follows the tag reads the tag too, so its
-	// text holds the tag and the anchor, with the blank before the alias.
+	// text holds the tag, with the blank before the alias.
 	// Niceyaml and go-yaml read the text as the document reads v, whether
 	// the decode reads v into a map or into a struct.
 	tcs := map[string]struct {
@@ -52839,47 +52839,47 @@ func TestDocument_Decode_TextOfBlockAliasToEmptyTag(t *testing.T) {
 		},
 		"str tag before anchor in a flow mapping": {
 			input: "m: {a: !!str &x , b: 1}\nv:\n  k: *x\n",
-			want:  "k: &x !!str \"\"",
+			want:  "k: !!str \"\"",
 		},
 		"str tag before anchor in a block sequence": {
 			input: "m: [!!str &x ]\nv:\n  - *x\n",
-			want:  "- &x !!str \"\"",
+			want:  "- !!str \"\"",
 		},
 		"null tag before anchor in a block mapping": {
 			input: "m: [!!null &x ]\nv:\n  k: *x\n",
-			want:  "k: &x !!null null",
+			want:  "k: !!null null",
 		},
 		"null tag before anchor in a block sequence": {
 			input: "m: [!!null &x ]\nv:\n  - *x\n",
-			want:  "- &x !!null null",
+			want:  "- !!null null",
 		},
 		"str tag before anchor in a block mapping": {
 			input: "m: [!!str &x ]\nv:\n  k: *x\n",
-			want:  "k: &x !!str \"\"",
+			want:  "k: !!str \"\"",
 		},
 		"str tag before anchor before a comment": {
 			input: "m: [!!str &x ] # c\nv:\n  k: *x\n",
-			want:  "k: &x !!str \"\"",
+			want:  "k: !!str \"\"",
 		},
 		"str tag before anchor before another entry": {
 			input: "m: [!!str &x ]\nv:\n  k: *x\n  j: 1\n",
-			want:  "k: &x !!str \"\"\nj: 1\n",
+			want:  "k: !!str \"\"\nj: 1\n",
 		},
 		"str tag before anchor before a line comment of the alias": {
 			input: "m: [!!str &x ]\nv:\n  k: *x # c\n  j: 1\n",
-			want:  "k: &x !!str \"\" # c\nj: 1\n",
+			want:  "k: !!str \"\" # c\nj: 1\n",
 		},
 		"null tag before anchor on the line after the key": {
 			input: "m: [!!null &x ]\nv:\n  a:\n    b: *x\n    c:\n      *x\n  d: 1\n",
-			want:  "a:\n  b: &x !!null null\n  c:\n    &x !!null null\nd: 1\n",
+			want:  "a:\n  b: !!null null\n  c:\n    !!null null\nd: 1\n",
 		},
 		"null tag before anchor in a flow sequence": {
 			input: "m: [!!null &x ]\nv: [*x]\n",
-			want:  "[&x !!null null]\n",
+			want:  "[!!null null]\n",
 		},
 		"null tag before anchor in a flow mapping": {
 			input: "m: [!!null &x ]\nv: {k: *x}\n",
-			want:  "{k: &x !!null null}\n",
+			want:  "{k: !!null null}\n",
 		},
 		"ordinary anchor": {
 			input: "m: [&x a]\nv:\n  k: *x\n",
@@ -54560,7 +54560,7 @@ func TestDocument_Decode_TextOfPlainScalarEndingInColon(t *testing.T) {
 		},
 		"alias of a colon with a tag before the anchor": {
 			input: "a: [!t &x :]\nv:\n  q: *x\n",
-			want:  "q: &x !t \":\"",
+			want:  "q: !t \":\"",
 		},
 		"alias under a string tag of a tagged colon": {
 			input: "a: [&x !t :]\nv:\n  q: !!str *x\n",
@@ -56878,7 +56878,7 @@ func TestDocument_Decode_TextOfKeyAfterCollectionTag(t *testing.T) {
 		},
 		"anchor after the tag of the key": {
 			input: "a: !!str &x k\nv:\n  !!map *x : 1\n",
-			want:  "!!map\n  &x !!str k: 1\n",
+			want:  "!!map\n  !!str k: 1\n",
 		},
 		"local tag on the key": {
 			input: "a: &x !t k\nv:\n  !!map *x : 1\n",
@@ -61027,7 +61027,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"tag before the anchor of an alias in a flow sequence": {
 			input:    "x: !!seq &x # c\n  - 1\nv:\n  # h\n  a: [*x]\n",
-			want:     "# h\na: [&x !!seq # c\n    [1]]\n",
+			want:     "# h\na: [!!seq # c\n    [1]]\n",
 			upstream: true,
 		},
 		"block mapping of an anchor of an alias in a flow sequence": {
@@ -61260,7 +61260,7 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"alias in a flow sequence to a custom tag before an anchor above a scalar": {
 			input:    "a: !t &x # c\n  1\nv: [*x]\n",
-			want:     "[&x # c\n    !t 1]\n",
+			want:     "[ # c\n    !t 1]\n",
 			upstream: true,
 		},
 		"alias in a flow sequence to a custom tag above a scalar": {
@@ -61327,12 +61327,12 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 		},
 		"alias in a flow sequence to a verbatim str tag before an anchor above an integer": {
 			input:    "a: !<tag:yaml.org,2002:str> &x # c\n  1\nv: [*x]\n",
-			want:     "[&x !!str # c\n    1]\n",
+			want:     "[!!str # c\n    1]\n",
 			upstream: true,
 		},
 		"alias in a flow sequence to a str tag of a directive handle before an anchor above an integer": {
 			input:    "%TAG !e! tag:yaml.org,2002:\n---\na: !e!str &x # c\n  1\nv: [*x]\n",
-			want:     "[&x !!str # c\n    1]\n",
+			want:     "[!!str # c\n    1]\n",
 			upstream: true,
 		},
 		"str tag of a directive handle above an integer": {
@@ -61669,7 +61669,7 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"no node with an alias of the anchor below the tag": {
 			input:    "v:\n  k: !!seq # c\n    &k\n  j: *k\n",
-			want:     "k: # c\n  &k null\nj: # c\n    &k null",
+			want:     "k: # c\n  &k null\nj: # c\n    null",
 			upstream: true,
 		},
 		"no node in a flow mapping with the anchor below the tag": {
@@ -61904,7 +61904,7 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"no node on an implicit key under a mapping tag": {
 			input:    "v:\n  !!map &x : c\n  d: *x\n",
-			want:     "&x null : c\nd:\n  &x null",
+			want:     "&x null : c\nd:\n  null",
 			upstream: true,
 		},
 		"no node on an implicit key before a block scalar": {
@@ -61944,7 +61944,7 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"alias of an anchor without a node outside the text": {
 			input:    "x: !!seq &x\nv:\n  - *x\n  - 2\n",
-			want:     "- &x null\n- 2\n",
+			want:     "- null\n- 2\n",
 			upstream: true,
 		},
 		"no node under a verbatim tag and a %TAG !! line in a block mapping": {
@@ -62325,8 +62325,9 @@ func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
 	// place of the tag, and the tag in the place of the anchor. The
 	// document types a scalar after a tag and an anchor by the tag.
 	// Go-yaml reads a local tag before an anchor as a tag without content,
-	// so it reads "!t &x 1" as the integer 1. Go-yaml reads the text as
-	// the document reads it.
+	// so it reads "!t &x 1" as the integer 1. An alias inside the value
+	// writes the tag without the anchor. Go-yaml reads the text as the
+	// document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -62401,7 +62402,7 @@ func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
 		},
 		"anchor before its alias": {
 			input: "v: [!t &x 1, *x]\n",
-			want:  "[&x !t 1, &x !t 1]\n",
+			want:  "[&x !t 1, !t 1]\n",
 		},
 		"alias": {
 			input: "a: !t &x 1\nv: *x\n",
@@ -62409,15 +62410,15 @@ func TestDocument_Decode_TextOfAnchorAfterTag(t *testing.T) {
 		},
 		"alias in a block mapping": {
 			input: "a: !t &x 1\nv:\n  k: *x\n",
-			want:  "k: &x !t 1\n",
+			want:  "k: !t 1\n",
 		},
 		"alias in a flow sequence": {
 			input: "a: !t &x 1\nv: [*x]\n",
-			want:  "[&x !t 1]\n",
+			want:  "[!t 1]\n",
 		},
 		"alias in a flow sequence to a flow key": {
 			input: "a: {!t &x 1: 2}\nv: [*x]\n",
-			want:  "[&x !t 1]\n",
+			want:  "[!t 1]\n",
 		},
 		"alias with an anchor of its own in a block mapping": {
 			input: "a: !t &x [1, 2]\nv:\n  k: &z !u *x\n",
@@ -63739,8 +63740,8 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 	// content on an explicit key reads as the key "". The text that a
 	// value that reads text gets writes `""` after such a tag, with an
 	// anchor of the key before the tag. An alias of such a key writes the
-	// same props and `""`. Go-yaml reads that text as the document reads
-	// it.
+	// same text without the anchor. Go-yaml reads that text as the document
+	// reads it.
 	//
 	// The text holds the tag in its verbatim form. It leaves out a tag
 	// that is not the name of a core scalar type, such as "!!seq".
@@ -63807,15 +63808,15 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"alias of a local tag before an anchor": {
 			input: "v:\n  ? !t &x\n  : 1\n  b: *x\n",
-			want:  "? &x null\n: 1\nb: &x null",
+			want:  "? &x null\n: 1\nb: null",
 		},
 		"alias of a local tag in a flow sequence": {
 			input: "v:\n  ? !t &x\n  : 1\n  b: [*x]\n",
-			want:  "? &x null\n: 1\nb: [&x null]\n",
+			want:  "? &x null\n: 1\nb: [null]\n",
 		},
 		"alias of a verbatim string tag": {
 			input: "v:\n  ? !<tag:yaml.org,2002:str> &x\n  : 1\n  c: *x\n",
-			want:  "? &x \"\"\n: 1\nc: &x \"\"",
+			want:  "? &x \"\"\n: 1\nc: \"\"",
 		},
 		"tag": {
 			input: "v:\n  ? !!int\n  : 1\n",
@@ -63883,15 +63884,15 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"alias of a tag before an anchor": {
 			input: "v:\n  ? !!int &x\n  : 1\n  b: *x\n",
-			want:  "? &x !<tag:a,2000:int> \"\"\n: 1\nb: &x !<tag:a,2000:int> \"\"",
+			want:  "? &x !<tag:a,2000:int> \"\"\n: 1\nb: !<tag:a,2000:int> \"\"",
 		},
 		"alias in the value of the key": {
 			input: "v:\n  ? !!int &x\n  : *x\n",
-			want:  "? &x !<tag:a,2000:int> \"\"\n: &x !<tag:a,2000:int> \"\"",
+			want:  "? &x !<tag:a,2000:int> \"\"\n: !<tag:a,2000:int> \"\"",
 		},
 		"alias in a sequence": {
 			input: "v:\n  ? !!str &x\n  : 1\n  b:\n  - *x\n",
-			want:  "? &x !<tag:a,2000:str> \"\"\n: 1\nb:\n- &x !<tag:a,2000:str> \"\"",
+			want:  "? &x !<tag:a,2000:str> \"\"\n: 1\nb:\n- !<tag:a,2000:str> \"\"",
 		},
 		"alias of a sequence tag": {
 			input: "v:\n  ? &x !!seq\n  : 1\n  b: *x\n",
@@ -63899,11 +63900,11 @@ func TestDocument_Decode_TextOfNullKeyUnderTagDirective(t *testing.T) {
 		},
 		"alias with a comment": {
 			input: "v:\n  ? !!int &x # c\n  : 1\n  b: *x # d\n",
-			want:  "? &x !<tag:a,2000:int> \"\" # c\n: 1\nb: &x !<tag:a,2000:int> \"\" # d\n",
+			want:  "? &x !<tag:a,2000:int> \"\" # c\n: 1\nb: !<tag:a,2000:int> \"\" # d\n",
 		},
 		"alias in a flow mapping": {
 			input: "v: {? !!int &x : 1, b: *x}\n",
-			want:  "{? &x !<tag:a%2C2000:int> \"\"\n    : 1, b: &x !<tag:a%2C2000:int> \"\"}\n",
+			want:  "{? &x !<tag:a%2C2000:int> \"\"\n    : 1, b: !<tag:a%2C2000:int> \"\"}\n",
 		},
 		"flow sequence without a value": {
 			input: "v: [? !!int]\n",
@@ -64173,7 +64174,7 @@ func TestDocument_Decode_TextOfFlowAliasOfNullUnderStringTag(t *testing.T) {
 		},
 		"secondary tag before an anchor and its alias": {
 			input: "x: &r\n  ? !!str &a\n  : 1\n  j: *a\nv: [*r]\n",
-			want:  "[{&a \"\": 1, j: &a \"\"}]\n",
+			want:  "[{&a \"\": 1, j: \"\"}]\n",
 		},
 		"secondary tag of a value": {
 			input: "x: &r\n  k: !!str\nv: [*r]\n",
@@ -64225,7 +64226,7 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 	// node in a spelling other than "!!str", such as
 	// "!<tag:yaml.org,2002:str>". The decoder reads the null as "", but
 	// go-yaml reads such a tag without content as a null. An alias of a
-	// null under any string tag, "!!str" included, writes `""` after the
+	// null under any string tag, "!!str" included, writes `""` without the
 	// anchor of the null. In a flow collection, the alias would otherwise
 	// write "null" in place of the tag of the anchor, as in "[null]".
 	// Inside a flow collection, the text writes `""` in place of such a
@@ -64308,7 +64309,7 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 		},
 		"alias of a tag before its anchor": {
 			input: "? " + str + " &x\n: 1\nv:\n  a: *x\n",
-			want:  "a: &x \"\"",
+			want:  "a: \"\"",
 		},
 		"alias of a tag under a core prefix in a flow sequence": {
 			input: "%TAG !e! tag:yaml.org,2002:\n---\n? &x !e!str\n: 1\nv:\n  a: [*x]\n",
@@ -64368,7 +64369,7 @@ func TestDocument_Decode_TextOfNullValueUnderSpelledStringTag(t *testing.T) {
 		},
 		"alias of a flow sequence entry after its anchor in a flow sequence": {
 			input: "a: [" + str + " &x]\nv:\n  b: [*x]\n",
-			want:  "b: [&x \"\"]\n",
+			want:  "b: [\"\"]\n",
 		},
 		"alias of a flow sequence entry with a comment in a flow sequence": {
 			input: "a: [&x " + str + " # c\n  ]\nv:\n  b: [*x]\n",
@@ -64462,7 +64463,7 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 	// every key with an anchor and a scalar before a block scalar, as in
 	// "&x a: |", so a key with content goes under a `?` there, as in "? &x
 	// !!str a\n: |". The text of an alias of the anchor in "!!str &x : |"
-	// stands in a value, and it writes `""` after the tag, as in "&x !!str
+	// stands in a value, and it writes `""` after the tag, as in "!!str
 	// \"\"". Inside a flow collection, a verbatim tag outside the core
 	// schema writes each "," as "%2C", as in
 	// "[!<tag:example.com%2C2000:x> foo]".
@@ -64531,7 +64532,7 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		},
 		"anchor after the tag with its alias": {
 			input: "v: [" + str + " &x 3, *x]\n",
-			want:  "[&x !!str 3, &x !!str 3]\n",
+			want:  "[&x !!str 3, !!str 3]\n",
 		},
 		"tag with a line comment": {
 			input: "v: [" + str + " # c\n  3]\n",
@@ -64687,7 +64688,7 @@ func TestDocument_Decode_TextOfVerbatimCoreTag(t *testing.T) {
 		},
 		"alias in a mapping of a string key without content after an anchor before a block scalar": {
 			input: "v:\n  k:\n    " + str + " &x : |\n      x\n  w: *x\n",
-			want:  "k:\n  !!str : |\n    x\nw:\n    &x !!str \"\"",
+			want:  "k:\n  !!str : |\n    x\nw:\n    !!str \"\"",
 		},
 		"alias of a mapping with a string key without content after an anchor before a block scalar": {
 			input: "a: &m\n  " + str + " &x : |\n    x\nv: *m\n",
@@ -65045,7 +65046,7 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"empty key after a custom tag with an alias of the key": {
 			input:   "v:\n  !t &x : |\n    x\n  c: *x\n",
-			want:    "null : |\n  x\nc:\n  &x null",
+			want:    "null : |\n  x\nc:\n  null",
 			decoded: true,
 		},
 		"empty key after a custom tag before an alias of a block scalar": {
@@ -65080,7 +65081,7 @@ func TestDocument_Decode_TextOfAnchoredKeyBeforeBlockScalar(t *testing.T) {
 		},
 		"empty key after a secondary tag with an alias of the key under a %TAG directive": {
 			input:   "%TAG !! tag:x,2000:\n---\nv:\n  !!int &x : |\n    x\n  c: *x\n",
-			want:    "\"\" : |\n  x\nc: &x !<tag:x,2000:int> \"\"",
+			want:    "\"\" : |\n  x\nc: !<tag:x,2000:int> \"\"",
 			decoded: true,
 		},
 		"empty key after a secondary tag before an alias of a block scalar under a %TAG directive": {
@@ -65356,7 +65357,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 	}{
 		"flow sequence entries before and after an anchor under a string tag": {
 			input: "v: [&y !<tag:yaml.org,2002:str>, !<tag:yaml.org,2002:str> &x, *y, *x]\n",
-			want:  "[&y \"\", &x \"\", \"\", &x \"\"]\n",
+			want:  "[&y \"\", &x \"\", \"\", \"\"]\n",
 		},
 		"local tag of a mapping value": {
 			input: "v:\n  a: !t\n",
@@ -65400,7 +65401,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		},
 		"alias of a local tag before an anchor in a flow sequence": {
 			input: "v: [!t &x, *x]\n",
-			want:  "[&x null, &x null]\n",
+			want:  "[&x null, null]\n",
 		},
 		"block alias of a local tag in a flow sequence": {
 			input: "v:\n  a: [&x !t]\n  b: *x\n",
@@ -65548,7 +65549,7 @@ func TestDocument_Decode_TextOfNullValueUnderTagDirective(t *testing.T) {
 		},
 		"alias in a flow mapping": {
 			input: "v: {a: !!int &x, b: *x}\n",
-			want:  "{a: &x !<tag:a%2C2000:int> \"\", b: &x !<tag:a%2C2000:int> \"\"}\n",
+			want:  "{a: &x !<tag:a%2C2000:int> \"\", b: !<tag:a%2C2000:int> \"\"}\n",
 		},
 		"alias of a value": {
 			input: "v:\n  a: &x !!int\n  b: *x\n",
@@ -65985,11 +65986,24 @@ func (g *goYAMLBytes[T]) UnmarshalYAML(data []byte) error {
 
 // TestDocument_Decode_GoYAMLReadsTextOfNull checks that an alias of an
 // anchored null, and a tag without a value, read as a null in the text that
-// a method with bytes hands to go-yaml.
+// a method with bytes hands to go-yaml. The anchor of the null can stand
+// before or after a tag.
 func TestDocument_Decode_GoYAMLReadsTextOfNull(t *testing.T) {
 	t.Parallel()
 
-	for _, input := range []string{"x: {b: !t , c: 1}\n", "a: &n ~\nx: {b: *n, c: 1}\n"} {
+	for _, input := range []string{
+		"x: {b: !t , c: 1}\n",
+		"a: &n ~\nx: {b: *n, c: 1}\n",
+		"a: &n !t\nx: {b: *n, c: 1}\n",
+		"a: !t &n\nx: {b: *n, c: 1}\n",
+		"a: !!null &n\nx: {b: *n, c: 1}\n",
+		"a: !!map &n\nx: {b: *n, c: 1}\n",
+		"a: !!seq &n\nx: {b: *n, c: 1}\n",
+		"a: !t &n\nx:\n  b: *n\n  c: 1\n",
+		"a: !!null &n\nx:\n  b: *n\n  c: 1\n",
+		"a: !!map &n\nx:\n  b: *n\n  c: 1\n",
+		"a: !!seq &n\nx:\n  b: *n\n  c: 1\n",
+	} {
 		got, err := yamltest.FirstDocument(t, input).
 			Decode[struct{ X goYAMLBytes[map[string]int] }](t.Context())
 		require.NoError(t, err, input)
@@ -66002,6 +66016,20 @@ func TestDocument_Decode_GoYAMLReadsTextOfNull(t *testing.T) {
 		Decode[struct{ X goYAMLBytes[map[string]inner] }](t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, map[string]inner{"b": {}}, got.X.V)
+
+	type pointerMap = goYAMLBytes[map[string]*string]
+
+	pointers, err := yamltest.FirstDocument(t, "a: !t &n\nx: {b: *n, c: d}\n").
+		Decode[struct{ X pointerMap }](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]*string{"b": nil, "c": new("d")}, pointers.X.V)
+
+	// The text of a value that is itself the alias keeps the anchor, because
+	// go-yaml refuses a bare null as a whole document for an int.
+	whole, err := yamltest.FirstDocument(t, "a: !t &n\nx: *n\n").
+		Decode[struct{ X goYAMLBytes[int] }](t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, whole.X.V)
 }
 
 func TestDocument_Decode_MethodAtNull(t *testing.T) {
@@ -67761,11 +67789,11 @@ func TestDocument_Decode_TextOfBlockAliasOfTagBeforeAnchor(t *testing.T) {
 	}{
 		"anchor in a flow sequence": {
 			input: "m: [!!int &x 5]\nv:\n  k: *x\n",
-			want:  "k: &x !!int 5",
+			want:  "k: !!int 5",
 		},
 		"anchor in a block mapping": {
 			input: "m: !!int &x 5\nv:\n  k: *x\n",
-			want:  "k: &x !!int 5\n",
+			want:  "k: !!int 5\n",
 		},
 	}
 
@@ -67777,6 +67805,85 @@ func TestDocument_Decode_TextOfBlockAliasOfTagBeforeAnchor(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, texts["v"])
 			assert.Equal(t, tc.want, texts["v"].text)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfAliasWithoutAnchorName(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads the value of x as text gets each alias inside the
+	// value without the name of its anchor, also when the anchor follows a
+	// tag. Go-yaml does not read a null under an anchor as a plain null. An
+	// anchor inside the value keeps its name. The text of a value that is
+	// itself an alias of an anchor after a tag keeps the name too, unless a
+	// tag stands before the alias. Niceyaml and go-yaml read the text as the
+	// document reads x.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tag without a value in a block mapping": {
+			input: "a: !t &x\nx:\n  c: *x\n  d: 1\n",
+			want:  "c: null\nd: 1\n",
+		},
+		"tag without a value before a comment in a flow sequence": {
+			input: "a: !t &x # c\nx: [*x, 1]\n",
+			want:  "[ # c\n    null, 1]\n",
+		},
+		"scalar in a flow sequence": {
+			input: "a: !t &x 5\nx: [*x, 1]\n",
+			want:  "[!t 5, 1]\n",
+		},
+		"scalar below a comment in a block mapping": {
+			input: "a: !t &x # c\n  5\nx:\n  c: *x\n  d: 1\n",
+			want:  "c: # c\n  !t 5\nd: 1\n",
+		},
+		"block mapping in a block sequence": {
+			input: "a: !!map &x\n  k: 1\nx:\n  - *x\n  - 1\n",
+			want:  "- !!map\n  k: 1\n- 1\n",
+		},
+		"alias as a key": {
+			input: "a: !t &x 5\nx:\n  *x : 1\n  d: 1\n",
+			want:  "!t 5: 1\nd: 1\n",
+		},
+		"alias inside the anchor of another alias": {
+			input: "a: !t &x\nb: &y [*x, 1]\nx:\n  c: *y\n  d: 1\n",
+			want:  "c: [null, 1]\nd: 1\n",
+		},
+		"anchor inside the value": {
+			input: "x: {a: !t &x , b: *x}\n",
+			want:  "{a: &x null , b: null}\n",
+		},
+		"value that is an alias": {
+			input: "a: !t &x\nx: *x\n",
+			want:  "&x null",
+		},
+		"value that is a tagged alias": {
+			input: "a: !t &x\nx: !u *x\n",
+			want:  "null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[struct{ X rawText }](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.X.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread, goyaml any
+
+			require.NoError(t, niceyaml.NewSourceFromString(tc.want).DecodeInto(t.Context(), &reread))
+			require.NoError(t, yaml.Unmarshal([]byte(tc.want), &goyaml))
+			assert.Equal(t, all["x"], reread)
+			assert.Equal(t, all["x"], goyaml)
 		})
 	}
 }
@@ -68480,7 +68587,7 @@ func TestDocument_Decode_TextOfTagUnderSecondaryTagDirective(t *testing.T) {
 		},
 		"tag before the anchor of a flow sequence and its alias in a flow sequence": {
 			input: directive + "v:\n  c: [!t &a [1], *a]\n",
-			want:  "c: [&a !t [1], &a !t [1]]\n",
+			want:  "c: [&a !t [1], !t [1]]\n",
 		},
 		"alias of a tagged block mapping in a flow sequence": {
 			input: directive + "v:\n  a: &x !t\n    b: 1\n  c: [*x]\n",

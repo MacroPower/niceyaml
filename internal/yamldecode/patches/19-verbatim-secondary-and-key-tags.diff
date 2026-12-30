@@ -875,17 +875,14 @@
  //
  // The text of the key can end with the line break of its line, and the
  // text of the first comment can start with that same line break. The
-@@ -1638,10 +2195,10 @@
+@@ -1638,9 +2195,9 @@
  // customNullText returns the text of node, the node that an alias reads.
  // It returns false unless node is an implicit null under a tag that
- // customStringTag reports. The text holds the anchors of node and `""` after
--// them, as in "&x !!int \"\"". It keeps the tag before the `""` only when
--// groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The text
--// leaves out the comments of node.
+ // customStringTag reports. The text is `""`, after the tag when groupedTag
+-// reports the tag, as in "!!int \"\"". So "!!seq &x" gives `""`.
++// reports the tag, as in "!<tag:x,2000:int> \"\"". So "!!seq &x" gives `""`.
+ // The text leaves out the anchors and the comments of node.
 -func customNullText(node ast.Node) (string, bool) {
-+// them, as in "&x !<tag:x,2000:int> \"\"". It keeps the tag before the `""`
-+// only when groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The
-+// text leaves out the comments of node.
 +func (f *Formatter) customNullText(node ast.Node) (string, bool) {
  	if !nullKey(node) || !customStringNull(node) {
  		return "", false
@@ -894,8 +891,8 @@
  		switch k := node.(type) {
  		case *ast.TagNode:
  			if customStringTag(k) && groupedTag(k) {
--				tag = k.Start.Value
-+				tag = f.tagValue(k.Start)
+-				text = k.Start.Value + ` ""`
++				text = f.tagValue(k.Start) + ` ""`
  			}
  			node = k.Value
  			continue
@@ -2943,9 +2940,8 @@
  		}
  	}
  	if text == "" {
--		text = f.formatNode(value)
 +		f.aliasTag = aliasTag
-+		text = f.withoutAliasAnchor(f.formatNode(value), value)
+ 		text = f.formatNode(value)
 +		f.aliasTag = nil
  	}
  	content := strings.TrimLeft(text, " \t\r\n")
@@ -3066,7 +3062,7 @@
 +			} else if text, ok := f.customNullText(node); ok {
  				// niceyaml: the decoder reads a null under a tag that
  				// customStringTag reports as an empty string. So the
- 				// alias writes `""` after the props of the anchor, as the
+ 				// alias writes `""` after the tag, as the key of the anchor
 @@ -4286,14 +6304,28 @@
  			} else if f.flow > 0 {
  				// The layout of the anchor can be one that a flow
@@ -3112,7 +3108,7 @@
 +					f.lifted, f.liftedTag, f.liftedText = scalar.GetToken(), f.tagValue(aliasTag.Start), quoted
 +					formatted += f.formatNode(scalar)
 +				} else {
-+					formatted += f.formatNode(node)
++					formatted += withoutAnchorName(f.formatNode(node), node)
 +				}
 +				if blockCollection(node) && !startsWithLineBreak(strings.TrimLeft(formatted, " \t")) {
 +					// niceyaml: both readers refuse a block collection on
@@ -3140,58 +3136,35 @@
  			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
  				// The line comment of the alias holds the line break that
  				// ends the line of the alias. It takes the place of the
-@@ -4383,6 +6439,101 @@
+@@ -4383,6 +6439,78 @@
  	return f.origin(n.Start) + f.formatNode(n.Value)
  }
  
-+// withoutAliasAnchor returns text, the text of n, for a caller that writes
-+// the name of the anchor of n before it. When n is an alias, under any tags,
-+// text can hold the name of the anchor that the alias reads. Go-yaml and the
-+// parser refuse two anchors on one node, as in "&z &x !w [1]" for "&z !t *x"
-+// when x anchors "!w &x [1]". So withoutAliasAnchor leaves that name out, as
-+// in "&z !w [1]". It keeps the blanks and the comment lines before the name.
++// withoutAnchorName returns text, the text that an alias writes for node,
++// the node of its anchor, without the name of that anchor. Go-yaml does not
++// read a null under an anchor as a plain null, so it refuses "{b: &x null}"
++// for a map of ints. Go-yaml and the parser also refuse two anchors on one
++// node, as in "&z &x !w [1]" for "&z !t *x" when x anchors "!w [1]".
 +//
-+// The text of an alias holds that name only when a tag stands before the
-+// anchor. The formatter then holds the tag as the node of the anchor. It
-+// writes the anchor before the tag, as joinTagNode describes. A tag of the
-+// alias that the text keeps stands before the name, as in "!!str &x null".
-+// The node can also be another alias whose anchor holds its value that way,
-+// as in "&y !u *x", so withoutAliasAnchor follows each alias on the way.
-+func (f *Formatter) withoutAliasAnchor(text string, n ast.Node) string {
-+	if f.anchorNodeMap == nil {
++// The text holds that name only when a tag stands before the anchor, as in
++// "!w &x [1]". The formatter then holds the tag as the node of the anchor. It
++// writes the anchor before the tag, as joinTagNode describes. The result
++// keeps the blanks and the comment lines before the name.
++func withoutAnchorName(text string, node ast.Node) string {
++	tag, ok := node.(*ast.TagNode)
++	for ok {
++		node = tag.Value
++		tag, ok = node.(*ast.TagNode)
++	}
++	anchor, ok := node.(*ast.AnchorNode)
++	if !ok {
 +		return text
 +	}
 +	i := len(headLead(text))
-+	if strings.HasPrefix(text[i:], "!") {
-+		if end := strings.IndexAny(text[i:], " \t\r\n"); end >= 0 {
-+			i += end
-+			i += len(headLead(text[i:]))
-+		}
++	if name := "&" + anchor.Name.GetToken().Value; strings.HasPrefix(text[i:], name) {
++		return cutProp(text, i, name)
 +	}
-+	if !strings.HasPrefix(text[i:], "&") {
-+		return text
-+	}
-+	seen := map[string]bool{}
-+	for {
-+		switch nn := n.(type) {
-+		case *ast.TagNode:
-+			n = nn.Value
-+		case *ast.AliasNode:
-+			key := f.aliasKey(nn)
-+			if seen[key] {
-+				return text
-+			}
-+			seen[key] = true
-+			n = f.anchorNodeMap[key]
-+		case *ast.AnchorNode:
-+			if name := "&" + nn.Name.GetToken().Value; strings.HasPrefix(text[i:], name) {
-+				return cutProp(text, i, name)
-+			}
-+			return text
-+		default:
-+			return text
-+		}
-+	}
++	return text
 +}
 +
 +// nameBreaks returns the line breaks that the scanner gives to the name of
@@ -3270,7 +3243,8 @@
  	outer, outerProps, outerLead := f.flowIndent, f.keyProps, f.keyLead
  	f.flowIndent = max(n.Start.Position.Column-1, outer) - n.Start.Position.IndentNum
  	f.keyProps, f.keyLead = keyScalar(n, node), nil
- 	text := f.formatFlow(node)
+-	text := f.formatFlow(node)
++	text := withoutAnchorName(f.formatFlow(node), node)
 +	if scalar != "" {
 +		text = scalar
 +	}
@@ -3289,15 +3263,6 @@
  		return blanks + text
  	}
  	if trimmed := strings.TrimRight(blanks, " \t"); !endsWithLineBreak(trimmed) && !f.afterCommentLine(n.Start) {
-@@ -4733,7 +6896,7 @@
- 		text = f.formatFlow(anchor)
- 	case isAnchor:
- 		props := f.flowText(anchor.Start) + f.flowText(getFirstToken(anchor.Name))
--		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlow(anchor.Value))
-+		text = f.flowProps(props, f.flowComment(f.nameComment(anchor)), f.formatFlowAnchored(anchor.Value))
- 	default:
- 		text = f.formatFlow(n)
- 	}
 @@ -4779,11 +6942,11 @@
  		}
  		return "null"
@@ -3398,26 +3363,10 @@
  			// The tag goes right before its plain scalar, as
  			// flowTagProps writes it, and one comment ends the line of
  			// the anchor.
-@@ -4863,7 +7039,7 @@
- 			tagComment, nameComment = f.flowComment(tagComment), f.flowComment(nameComment)
- 			return f.flowProps(f.flowText(tag.Start), tagComment, f.flowProps(anchor, nameComment, f.formatFlow(tag.Value)))
- 		}
--		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlow(nn.Value))
-+		return f.flowProps(anchor, f.flowComment(nameComment), f.formatFlowAnchored(nn.Value))
- 	case *ast.AliasNode:
- 		text := strings.Trim(f.formatAliasHead(nn, false), " \t\r\n")
- 		if strings.HasPrefix(text, "#") {
-@@ -4899,6 +7075,36 @@
+@@ -4899,6 +7075,29 @@
  	return ""
  }
  
-+// formatFlowAnchored writes n, the node of an anchor whose name the caller
-+// writes before it, as [Formatter.formatFlow] does. It leaves out the name
-+// that withoutAliasAnchor leaves out.
-+func (f *Formatter) formatFlowAnchored(n ast.Node) string {
-+	return f.withoutAliasAnchor(f.formatFlow(n), n)
-+}
-+
 +// emptyNullTag reports whether tag is a tag under which the decoder reads
 +// a null as "", as stringTag and customStringTag report.
 +func emptyNullTag(tag *ast.TagNode) bool {

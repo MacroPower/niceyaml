@@ -113,7 +113,7 @@
  		trimmed += " null"
  	}
  	if comment != "" {
-@@ -1231,10 +1276,100 @@
+@@ -1231,10 +1276,94 @@
  	}
  }
  
@@ -137,35 +137,29 @@
 +
 +// customNullText returns the text of node, the node that an alias reads.
 +// It returns false unless node is an implicit null under a tag that
-+// customStringTag reports. The text holds the anchors of node and `""` after
-+// them, as in "&x !!int \"\"". It keeps the tag before the `""` only when
-+// groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The text
-+// leaves out the comments of node.
++// customStringTag reports. The text is `""`, after the tag when groupedTag
++// reports the tag, as in "!!int \"\"". So "!!seq &x" gives `""`.
++// The text leaves out the anchors and the comments of node.
 +func customNullText(node ast.Node) (string, bool) {
 +	if !nullKey(node) || !customStringNull(node) {
 +		return "", false
 +	}
-+	var props []string
-+	tag := ""
++	text := `""`
 +	for {
 +		switch k := node.(type) {
 +		case *ast.TagNode:
 +			if customStringTag(k) && groupedTag(k) {
-+				tag = k.Start.Value
++				text = k.Start.Value + ` ""`
 +			}
 +			node = k.Value
 +			continue
 +		case *ast.AnchorNode:
-+			props = append(props, "&"+k.Name.GetToken().Value)
 +			node = k.Value
 +			continue
 +		}
 +		break
 +	}
-+	if tag != "" {
-+		props = append(props, tag)
-+	}
-+	return strings.Join(append(props, `""`), " "), true
++	return text, true
 +}
 +
 +// customStringTag reports whether tag is a "!!" tag under a "%TAG !!"
@@ -526,8 +520,8 @@
 +			if text, ok := customNullText(node); ok {
 +				// niceyaml: the decoder reads a null under a tag that
 +				// customStringTag reports as an empty string. So the
-+				// alias writes `""` after the props of the anchor, as the
-+				// key of the anchor writes it.
++				// alias writes `""` after the tag, as the key of the anchor
++				// writes it, but without the anchors of the null.
 +				formatted = lead + text
 +			} else if f.flow > 0 {
  				// The layout of the anchor can be one that a flow

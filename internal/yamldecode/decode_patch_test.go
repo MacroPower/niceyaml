@@ -15065,7 +15065,8 @@ func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 
 	// The text of an alias of an anchor after a tag starts at the tag. The
 	// anchor takes the place of the tag, and the tag takes the place of
-	// the anchor. The text reads as the document reads the alias.
+	// the anchor. An alias below the value leaves out the anchor. The text
+	// reads as the document reads the alias.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -15120,11 +15121,11 @@ func TestUnmarshalTextOfAliasToTagBeforeAnchor(t *testing.T) {
 		},
 		"in a flow sequence": {
 			input: "m: [!!int &x 5]\nv:\n  k: *x\n",
-			want:  "k: &x !!int 5",
+			want:  "k: !!int 5",
 		},
 		"in a block mapping": {
 			input: "m: !!int &x 5\nv:\n  k: *x\n",
-			want:  "k: &x !!int 5\n",
+			want:  "k: !!int 5\n",
 		},
 	}
 
@@ -17609,23 +17610,23 @@ func TestUnmarshalerBytesAliasOfEmptySequenceFlowKey(t *testing.T) {
 		},
 		"mapping value": {
 			src:  "a: {!!seq &x : 1}\nv:\n  k: *x\n",
-			want: "k: &x !!seq []",
+			want: "k: !!seq []",
 		},
 		"mapping value before an entry": {
 			src:  "a: {!!seq &x : 1}\nv:\n  k: *x\n  b: 2\n",
-			want: "k: &x !!seq []\nb: 2",
+			want: "k: !!seq []\nb: 2",
 		},
 		"sequence entries of an explicit key": {
 			src:  "a: {? !!seq &x : 1}\nv:\n  - *x\n  - *x\n",
-			want: "- &x !!seq []\n- &x !!seq []",
+			want: "- !!seq []\n- !!seq []",
 		},
 		"key of a pair in a flow sequence": {
 			src:  "a: [!!seq &x : 1]\nv:\n  k: *x\n",
-			want: "k: &x !!seq []",
+			want: "k: !!seq []",
 		},
 		"ordered mapping tag": {
 			src:  "a: {!!omap &x : 1}\nv:\n  k: *x\n",
-			want: "k: &x !!omap []",
+			want: "k: !!omap []",
 		},
 		"verbatim tag": {
 			src:  "a: {!<tag:yaml.org,2002:seq> &x : 1}\nv: *x\n",
@@ -17637,20 +17638,20 @@ func TestUnmarshalerBytesAliasOfEmptySequenceFlowKey(t *testing.T) {
 		},
 		"alias under a local tag": {
 			src:  "a: {!!seq &x : 1}\nv:\n  k: !t *x\n",
-			want: "k: &x !!seq []",
+			want: "k: !!seq []",
 		},
 		"alias inside another anchor": {
 			src:  "a: {!!seq &x : 1}\nb: &b\n  k: *x\nv: *b\n",
-			want: "k: &x !!seq []",
+			want: "k: !!seq []",
 		},
 		"alias in a flow sequence": {
 			src:  "a: {!!seq &x : 1}\nv: [*x]\n",
-			want: "[&x !!seq []]",
+			want: "[!!seq []]",
 		},
 		"comments after the tag and the anchor": {
 			comments: true,
 			src:      "a: {!!seq # c\n  &x # d\n  : 1}\nv:\n  k: *x\n  b: 2\n",
-			want:     "k: &x # c\n  !!seq [] # d\nb: 2",
+			want:     "k: # c\n  !!seq [] # d\nb: 2",
 		},
 	}
 
@@ -19719,7 +19720,7 @@ func TestUnmarshalerBytesDefaultOfEmptyTagInFlow(t *testing.T) {
 		},
 		"custom tag before an anchor and its alias": {
 			src:  "v: [!t &x , *x]\n",
-			want: "[&x null , &x null]",
+			want: "[&x null , null]",
 		},
 		"str tag before an anchor": {
 			src:  "v: [!!str &x ]\n",
@@ -20092,15 +20093,15 @@ func TestUnmarshalerBytesAliasOfEmptyAnchorInBlock(t *testing.T) {
 	}{
 		"null tag under a key": {
 			src:  "m: [!!null &x ]\nv:\n  k: *x\n",
-			want: "k: &x !!null null",
+			want: "k: !!null null",
 		},
 		"null tag in a sequence entry": {
 			src:  "m: [!!null &x ]\nv:\n  - *x\n",
-			want: "- &x !!null null",
+			want: "- !!null null",
 		},
 		"str tag under a key": {
 			src:  "m: [!!str &x ]\nv:\n  k: *x\n",
-			want: `k: &x !!str ""`,
+			want: `k: !!str ""`,
 		},
 	}
 
@@ -21528,7 +21529,7 @@ func TestUnmarshalerBytesAnchorAfterTag(t *testing.T) {
 		},
 		"flow text of an alias": {
 			src:  "x: !t &x 1\nv: [*x]\n",
-			want: "[&x !t 1]",
+			want: "[!t 1]",
 		},
 		"explicit key": {
 			src:  "v:\n  ? !t &x 1\n  : 2\n",
@@ -21605,7 +21606,7 @@ func TestUnmarshalerBytesTagBeforePlainScalarAfterComment(t *testing.T) {
 		},
 		"flow text of an alias": {
 			src:   "x: !t &x # c\n  1\nv: [*x]\n",
-			want:  "[&x # c\n    !t 1]",
+			want:  "[ # c\n    !t 1]",
 			value: []any{"1"},
 		},
 		"verbatim core tag": {
@@ -22147,7 +22148,7 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 		},
 		"alias of an explicit key with the tag before the anchor": {
 			src:  "x:\n  ? !!int &x\n  : 1\nv:\n  b: *x\n",
-			want: "b: &x !<tag:a,2000:int> \"\"",
+			want: "b: !<tag:a,2000:int> \"\"",
 		},
 		"value": {
 			src:  "v:\n  a: !!int\n  b: 1\n",
@@ -22223,7 +22224,7 @@ func TestUnmarshalerBytesOtherTagWithoutNode(t *testing.T) {
 		},
 		"alias of an explicit key": {
 			src:  "x:\n  ? !t &x\n  : 1\nv:\n  b: *x\n",
-			want: "b: &x null",
+			want: "b: null",
 		},
 		"value": {
 			src:  "v:\n  a: !t\n",
@@ -22258,9 +22259,11 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 
 	// The text that an unmarshaler gets writes "" in place of a string tag
 	// of a node without content. A block key is the exception, and it
-	// keeps the tag in its "!!str" form. An anchor goes before the "". An alias of a
-	// null under a string tag writes "" after the anchor and leaves out
-	// the tag, also in the flow text of its anchor.
+	// keeps the tag in its "!!str" form. An anchor stands before the "".
+	// Inside the value, an alias of a null under a string tag writes ""
+	// without the anchor and the tag, also in the flow text of its anchor.
+	// A value that is itself the alias of an anchor after the tag keeps
+	// the anchor before the "".
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -22353,7 +22356,8 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 
 	// The decoder reads a !!binary tag without content as empty bytes. The
 	// text that an unmarshaler gets writes "" after the tag, with each
-	// anchor of the node before the tag. So the text reads as the document
+	// anchor of the node before the tag. An alias of the node leaves out
+	// its anchors. So the text reads as the document
 	// reads the value, and go-yaml reads it too.
 	tcs := map[string]struct {
 		src      string
@@ -22411,7 +22415,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		},
 		"alias before an entry": {
 			src:  "a: !!binary &x\nv:\n  k: *x\n  b: 2\n",
-			want: "k: &x !!binary \"\"\nb: 2",
+			want: "k: !!binary \"\"\nb: 2",
 		},
 		"alias in a flow sequence": {
 			src:  "a: &x !!binary\nv: [*x]\n",
@@ -22423,7 +22427,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		},
 		"alias in a flow mapping of an anchor after the tag": {
 			src:  "a: !!binary &x\nv: {k: *x}\n",
-			want: "{k: &x !!binary \"\"}",
+			want: "{k: !!binary \"\"}",
 		},
 		"alias under a local tag in a flow sequence": {
 			src:  "a: &x !!binary\nv: [!t *x]\n",
@@ -22440,7 +22444,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		"alias under a local tag of a commented anchor on an explicit key": {
 			comments: true,
 			src:      "a: !!binary &x # c\nv:\n  ? !t *x\n  : 1\n",
-			want:     "? &x !!binary \"\"\n: 1",
+			want:     "? !!binary \"\"\n: 1",
 		},
 		"alias under a local tag on an implicit key": {
 			src:  "a: &x !!binary\nv:\n  !t *x : 1\n",
@@ -22486,7 +22490,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		},
 		"alias of an anchor after the tag on an explicit key before a block scalar": {
 			src:  "a: !!binary &x\nv:\n  ? *x\n  : |\n    s\n",
-			want: "? &x !!binary \"\" #\n: |\n  s\n",
+			want: "? !!binary \"\" #\n: |\n  s\n",
 		},
 		"alias with a comment on an explicit key before a block scalar": {
 			comments: true,
@@ -23349,7 +23353,7 @@ func TestUnmarshalerBytesTagOnlyKey(t *testing.T) {
 		},
 		"alias of an anchor after a string tag": {
 			src:  "!!str &x : |\n  x\nc: *x\n",
-			want: "!!str : |\n  x\nc: &x !!str \"\"",
+			want: "!!str : |\n  x\nc: !!str \"\"",
 		},
 		"alias of an anchor before a null tag": {
 			src:  "&x !!null : |\n  x\nc: *x\n",
@@ -27287,7 +27291,7 @@ func TestUnmarshalerBytesKeyAfterMapTag(t *testing.T) {
 		},
 		"anchored key": {
 			src:  "a: !!str &x k\nv:\n  !!map *x : 1\n",
-			want: "!!map\n  &x !!str k: 1",
+			want: "!!map\n  !!str k: 1",
 		},
 		"second key in line with the first key": {
 			src:  "a: &x !!str k\nv:\n  - !!map *x :\n          b: 2\n",
