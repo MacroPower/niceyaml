@@ -38,6 +38,13 @@
 // refuse a value that needs two anchors, such as a marshaler's "&a 1" in a
 // field with the anchor option.
 //
+// The diffs make the encoder move the outermost block collection in the YAML
+// of a marshaler to the column where it starts a collection of its own.
+// Go-yaml's encoder keeps the column of the text, so an AST node in a field
+// moves right with each decode and encode. A collection inside the outermost
+// one keeps its distance to it, and a flow collection keeps the columns of the
+// text.
+//
 // The diffs make the encoder write a pointer that an anchor holds in full
 // when an alias of the anchor reads another value. The alias does so inside
 // and after a later anchor of the same name. It does so too when the value of

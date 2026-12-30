@@ -53,9 +53,6 @@ type rendered struct {
 	// The block scalar that the block lines end with, as [Doc.scalarTail]
 	// reads it.
 	tail tailScalar
-	// The column where the collection of the block lines starts, when head
-	// is true.
-	indent int
 	// Whether the value is a mapping or a sequence.
 	collection bool
 	// Whether the value is a mapping.
@@ -165,14 +162,14 @@ func render(
 	}
 
 	// The text of a marshaler can write the properties of a block
-	// collection alone on its first line. The encoder keeps the collection
-	// at the column of that text.
+	// collection alone on its first line. The encoder starts the
+	// collection below them at the first column.
 	content := astnode.Content(body)
 	s, spanned := enc.nodeSpan(content)
 
 	switch {
 	case spanned && isBlockCollection(content) && enc.lineOf(s.start) > 0:
-		r.collection, r.mapping, r.head, r.indent = true, isMapping(content), true, enc.column(s.start)
+		r.collection, r.mapping, r.head = true, isMapping(content), true
 	case strings.HasPrefix(r.flow, "{"):
 		r.collection, r.mapping = true, true
 	case strings.HasPrefix(r.flow, "["):

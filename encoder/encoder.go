@@ -147,8 +147,9 @@ func (e *labeled) Is(target error) bool {
 // prettier writes. That layout indents by two spaces and indents each
 // sequence one level below its parent key. A sequence at the root of a
 // document starts at the first column, as [WithIndentSequence] describes.
-// The YAML a marshaler returns keeps the indentation it had in that text,
-// so a sequence in it might sit at the indent of its parent key.
+// The outermost block collection of the YAML that a marshaler returns takes
+// this layout. A collection inside that one keeps its indentation relative
+// to it, so a sequence inside it might sit at the indent of its parent key.
 //
 // Pretty applies [WithIndent] with 2 and [WithIndentSequence] with true.
 // Options apply in order, and the last one to set a value wins. New(w,
@@ -774,25 +775,23 @@ func newDocEncoder(c config) *docEncoder {
 // marshaler's YAML or in an AST node in v, because YAML folds a line break
 // in single quotes.
 //
-// A block collection in a marshaler's YAML is an exception. Go-yaml can
-// leave such a collection at or left of the column of its key, as it does
-// under [WithIndentSequence] for a key of a mapping in a sequence. Encode
-// moves such a mapping one indent right of its key. It moves such a
-// sequence there when the sequence sits left of its key. YAML forbids
-// block style in a flow collection, such as one that [WithFlow] produces.
-// Encode writes each collection there in flow style, and it quotes the
-// strings in that collection by the rules of a flow collection. A flow
-// collection takes one line, so Encode drops the blank lines of the
-// marshaler's YAML from it. Go-yaml writes an empty node as nothing. In a
-// flow collection, Encode writes an empty node as null. Under the tag of a
-// scalar type, such as !!str, it writes an empty quoted string under the
-// tag, as in "[!!str \"\"]". It does so under an anchor below the tag too,
-// as in "[!!str &a \"\"]". Go-yaml reads an empty node under any other
-// tag, such as !!map or a custom tag, as null. So Encode drops such a tag
-// from an empty node in a flow collection. Go-yaml rejects an empty node
-// under the !!binary tag in block style too. Encode writes an empty quoted
-// string under that tag in every style, and go-yaml reads that string as
-// empty bytes.
+// The outermost block collection of a marshaler's YAML starts where Encode
+// starts a collection of its own. A collection inside that one keeps its
+// indentation relative to it. YAML forbids block style in a flow
+// collection, such as one that [WithFlow] produces. Encode writes each
+// collection there in flow style, and it quotes the strings in that
+// collection by the rules of a flow collection. A flow collection takes
+// one line, so Encode drops the blank lines of the marshaler's YAML from
+// it. Go-yaml writes an empty node as nothing. In a flow collection,
+// Encode writes an empty node as null. Under the tag of a scalar type,
+// such as !!str, it writes an empty quoted string under the tag, as in
+// "[!!str \"\"]". It does so under an anchor below the tag too, as in
+// "[!!str &a \"\"]". Go-yaml reads an empty node under any other tag, such
+// as !!map or a custom tag, as null. So Encode drops such a tag from an
+// empty node in a flow collection. Go-yaml rejects an empty node under the
+// !!binary tag in block style too. Encode writes an empty quoted string
+// under that tag in every style, and go-yaml reads that string as empty
+// bytes.
 //
 // Outside a flow collection, Encode writes each explicit key that does not
 // hold a collection, as in "? 1", without its "?". A marshaler's YAML and
@@ -1548,9 +1547,10 @@ func (d *docEncoder) node(ctx context.Context, v any, refs []*niceyaml.Source) (
 	// valueIndenter reads the columns of the keys that the visitor sets.
 	ast.Walk(tagKeyAligner{}, node)
 
-	// The go-yaml encoder can leave a collection of a marshaler's YAML at
-	// or left of the column of its key. The quoter reads the columns that
-	// the visitor sets.
+	// The go-yaml encoder leaves a mapping of a marshaler's YAML at the
+	// column of its key when the mapping sits under an anchor, or under a
+	// tag in a struct field. The quoter reads the columns that the visitor
+	// sets.
 	ast.Walk(valueIndenter{}, node)
 
 	// The go-yaml encoder leaves some strings unquoted in a form that
@@ -1674,18 +1674,19 @@ func render(node ast.Node) []byte {
 // outdentRoot moves a block sequence at the root of a document to the
 // first column. Under [yaml.IndentSequence], go-yaml indents every
 // sequence one level, including the root sequence, which does not have a
-// parent key to indent below.
+// parent key to indent below. The function looks through the tags and the
+// anchors on the sequence.
 //
 // The printer writes each entry relative to the first line of the entry,
 // so the function can move the sequence without its entries. Go-yaml
 // prints a multi-line string at the column of its node, though. The
 // function thus moves an entry with the sequence when every node of the
-// entry stays right of the first column. Go-yaml leaves the YAML a
-// marshaler returns at the columns it had in that text, left of the
-// sequence that holds it. An entry that holds such YAML thus stays where
-// go-yaml put it.
+// entry stays right of the first column. Go-yaml leaves the flow
+// collections and the scalars that a marshaler returns at the columns they
+// had in that text, which can lie left of the sequence that holds them. An
+// entry that holds such a node thus stays where go-yaml put it.
 func outdentRoot(node ast.Node) {
-	seq, ok := node.(*ast.SequenceNode)
+	seq, ok := propsValue(node).(*ast.SequenceNode)
 	if !ok || seq.IsFlowStyle {
 		return
 	}
@@ -1826,21 +1827,18 @@ func propsValue(n ast.Node) ast.Node {
 	}
 }
 
-// valueIndenter is an [ast.Visitor] that moves a block collection right of
-// its key. It checks the value of each key in a block mapping. Go-yaml
-// places the YAML that a marshaler returns at the columns it had in that
-// text. It then indents that YAML by the levels of the mappings that hold
-// it. Under [yaml.IndentSequence], go-yaml also indents the keys of a
-// mapping in a sequence by the levels of the sequences. Such YAML can thus
-// sit at or left of its key. The printer then writes the collection as
-// entries of the mapping of the key, or as text that does not parse.
+// valueIndenter is an [ast.Visitor] that moves a block mapping right of its
+// key. It checks the value of each key in a block mapping. Go-yaml's encoder
+// starts the outermost mapping of a marshaler's YAML at the column of its
+// key, and then indents it one level. It does not indent a mapping under an
+// anchor, or a mapping under a tag in a struct field, so such a mapping sits
+// at the column of its key. The printer then writes the mapping as entries
+// of the mapping of the key, or as text that does not parse.
 //
-// The visitor moves a mapping to one indent right of its key, where
-// go-yaml places a mapping of its own. It moves a sequence there when the
-// sequence sits left of its key. A sequence at the column of its key reads
-// back, so it stays there. The visitor looks through the tags and anchors
-// that a marshaler's YAML can put on the collection. It leaves a flow
-// collection and everything in it as it is.
+// The visitor moves the mapping to one indent right of its key, where
+// go-yaml places a mapping of its own. It looks through the tags and
+// anchors on the mapping. It leaves a flow collection and everything in it
+// as it is.
 type valueIndenter struct {
 	// Reports whether the visited node sits in a flow collection.
 	flow bool
@@ -1871,47 +1869,13 @@ func indentValue(mv *ast.MappingValueNode) {
 		return
 	}
 
-	inner := mv.Value
-	for {
-		switch n := inner.(type) {
-		case *ast.TagNode:
-			inner = n.Value
-
-			continue
-
-		case *ast.AnchorNode:
-			inner = n.Value
-
-			continue
-		}
-
-		break
+	mapping, ok := propsValue(mv.Value).(*ast.MappingNode)
+	if !ok || mapping.IsFlowStyle || len(mapping.Values) == 0 {
+		return
 	}
 
-	var col int
-
-	switch c := inner.(type) {
-	case *ast.MappingNode:
-		if c.IsFlowStyle || len(c.Values) == 0 {
-			return
-		}
-
-		col = c.Values[0].Key.GetToken().Position.Column
-		if col > key.Position.Column {
-			return
-		}
-
-	case *ast.SequenceNode:
-		if c.IsFlowStyle || len(c.Values) == 0 {
-			return
-		}
-
-		col = c.Start.Position.Column
-		if col >= key.Position.Column {
-			return
-		}
-
-	default:
+	col := mapping.Values[0].Key.GetToken().Position.Column
+	if col > key.Position.Column {
 		return
 	}
 

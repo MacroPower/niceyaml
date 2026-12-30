@@ -547,7 +547,8 @@ func (e *Encoder) setFootComment(node ast.Node, filtered ast.Node, comment *ast.
 
 // encodeDocument returns the node of doc, the YAML text of a marshaler. An
 // alias after the text reads an anchor in the text in place of an earlier
-// anchor of the same name.
+// anchor of the same name. The outermost block collection of the node starts
+// at the column that alignCollection describes.
 func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
 	node, err := ParseDocument(doc)
 	if err != nil {
@@ -558,8 +559,34 @@ func (e *Encoder) encodeDocument(doc []byte) (ast.Node, error) {
 			delete(e.anchorNameToRef, anchor.(*ast.AnchorNode).Name.String())
 		}
 		e.aliases.record(node)
+		e.alignCollection(node)
 	}
 	return node, nil
+}
+
+// alignCollection moves node so that its block mapping or block sequence,
+// under the tags and anchors on it, starts at the column where the encoder
+// starts a collection of its own. The parse of a marshaler text keeps the
+// columns of the text. alignCollection leaves a flow collection in place,
+// because a line of it can start left of its brace, and the printer panics
+// on a node left of the first column.
+func (e *Encoder) alignCollection(node ast.Node) {
+	column := e.column
+	switch n := keyCollection(node).(type) {
+	case *ast.MappingNode:
+		if n.IsFlowStyle || len(n.Values) == 0 {
+			return
+		}
+		node.AddColumn(column - n.Values[0].Key.GetToken().Position.Column)
+	case *ast.SequenceNode:
+		if n.IsFlowStyle {
+			return
+		}
+		if e.indentSequence {
+			column += e.indentNum
+		}
+		node.AddColumn(column - n.Start.Position.Column)
+	}
 }
 
 func (e *Encoder) isInvalidValue(v reflect.Value) bool {
@@ -1123,8 +1150,9 @@ func (e *Encoder) isTagAndMapNode(node ast.Node) bool {
 	return ok && e.isMapNode(tn.Value)
 }
 
-// keyCollection returns the sequence or the mapping of a map key, under
-// the tags and anchors on it, or nil when the key holds no collection.
+// keyCollection returns the sequence or the mapping of node, a map key or
+// the YAML of a marshaler, under the tags and anchors on it. It returns nil
+// when node does not hold a collection there.
 func keyCollection(node ast.Node) ast.Node {
 	for {
 		switch n := node.(type) {

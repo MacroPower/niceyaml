@@ -5448,6 +5448,82 @@ func TestEncoderAnchorOnAnchor(t *testing.T) {
 	require.EqualError(t, err, `the anchors "x" and "a" sit on one value`)
 }
 
+// TestEncoderMarshalerColumn checks that the copy moves the outermost block
+// collection of a marshaler text to the column where the encoder starts a
+// collection of its own. Go-yaml's encoder keeps the column of the text. The
+// copy does not move a flow collection, because a line of it can start left
+// of its brace.
+func TestEncoderMarshalerColumn(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		value   any
+		decoded any
+		want    string
+		wantUp  string
+		opts    []yaml.EncodeOption
+		upOpts  []up.EncodeOption
+	}{
+		"an indented mapping": {
+			value:   map[string]any{"k": yamlText("    a: 1\n    b:\n    - 1\n")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1), "b": []any{uint64(1)}}},
+			want:    "k:\n  a: 1\n  b:\n  - 1\n",
+			wantUp:  "k:\n      a: 1\n      b:\n      - 1\n",
+		},
+		"a mapping at the first column": {
+			value:   map[string]any{"k": yamlText("a: 1\nb:\n- 1\n")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1), "b": []any{uint64(1)}}},
+			want:    "k:\n  a: 1\n  b:\n  - 1\n",
+			wantUp:  "k:\n  a: 1\n  b:\n  - 1\n",
+		},
+		"a tagged mapping in a map": {
+			value:   map[string]any{"k": yamlText("!t\n    a: 1\n    b: 2\n")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1), "b": uint64(2)}},
+			want:    "k: !t\n  a: 1\n  b: 2\n",
+			wantUp:  "k: !t\n      a: 1\n      b: 2\n",
+		},
+		"an indented sequence": {
+			value:   map[string]any{"k": yamlText("    - 1\n    - 2\n")},
+			decoded: map[string]any{"k": []any{uint64(1), uint64(2)}},
+			want:    "k:\n- 1\n- 2\n",
+			wantUp:  "k:\n    - 1\n    - 2\n",
+		},
+		"a sequence with the IndentSequence option": {
+			value:   map[string]any{"k": yamlText("- 1\n- 2\n")},
+			decoded: map[string]any{"k": []any{uint64(1), uint64(2)}},
+			want:    "k:\n  - 1\n  - 2\n",
+			wantUp:  "k:\n- 1\n- 2\n",
+			opts:    []yaml.EncodeOption{yaml.IndentSequence(true)},
+			upOpts:  []up.EncodeOption{up.IndentSequence(true)},
+		},
+		"a flow mapping with a line left of its brace": {
+			value:   map[string]any{"k": yamlText("      {a: 1,\nb: 2}")},
+			decoded: map[string]any{"k": map[string]any{"a": uint64(1), "b": uint64(2)}},
+			want:    "k:\n        {a: 1, b: 2}\n",
+			wantUp:  "k:\n        {a: 1, b: 2}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yaml.MarshalWithOptions(tc.value, tc.opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got))
+
+			var back any
+
+			require.NoError(t, niceyaml.NewSourceFromBytes(got).DecodeInto(t.Context(), &back))
+			assert.Equal(t, tc.decoded, back)
+
+			gotUp, err := up.MarshalWithOptions(tc.value, tc.upOpts...)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantUp, string(gotUp))
+		})
+	}
+}
+
 // TestEncoderInlineFieldAnchorCallback checks that the callback of
 // MarshalAnchor gets the value of an inline field with a named anchor, and
 // that an alias of the field takes the name that the callback sets.

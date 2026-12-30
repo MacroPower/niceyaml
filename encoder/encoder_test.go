@@ -1577,7 +1577,7 @@ func TestEncoder_Encode_quoting(t *testing.T) {
 		"AST mapping with keep block before a key of the parent mapping": {
 			input:   keepParent.Values[0].Value,
 			decoded: map[string]string{"b": "x\n\n\n"},
-			want:    stringtest.LinesLF("  b: |+", "    x", "    ", ""),
+			want:    stringtest.LinesLF("b: |+", "  x", "  ", ""),
 		},
 		"AST sequence with keep block before a key of the parent sequence": {
 			input:   keepSequence.Values[0],
@@ -4612,6 +4612,158 @@ func TestMarshal_anchorOnFreshPointer(t *testing.T) {
 	decoded, err := yamltest.FirstDocument(t, string(got)).Decode[[]freshPointerFields](t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, want, decoded)
+}
+
+// nodeField holds an [ast.Node] under a key.
+type nodeField struct {
+	Dev ast.Node `yaml:"dev"`
+}
+
+// nestedNodeField holds a [nodeField] under a key.
+type nestedNodeField struct {
+	A nodeField `yaml:"a"`
+}
+
+// inlineNodeAfter holds an inline [ast.Node] after another field.
+type inlineNodeAfter struct {
+	A    int      `yaml:"a"`
+	Rest ast.Node `yaml:",inline"`
+}
+
+// inlineNodeItems holds a sequence of [inlineNodeAfter] values.
+type inlineNodeItems struct {
+	S []inlineNodeAfter `yaml:"s"`
+}
+
+// inlineNodeField holds an [inlineNodeAfter] under a key.
+type inlineNodeField struct {
+	V inlineNodeAfter `yaml:"v"`
+}
+
+// inlineNodeBefore holds an inline [ast.Node] before another field, under a
+// key.
+type inlineNodeBefore struct {
+	V struct {
+		Rest ast.Node `yaml:",inline"`
+		Z    int      `yaml:"z"`
+	} `yaml:"v"`
+}
+
+// roundTripAs decodes text into a T and returns the encode of that value.
+func roundTripAs[T any](t *testing.T, text string, opts ...encoder.Option) string {
+	t.Helper()
+
+	v, err := yamltest.FirstDocument(t, text).Decode[T](t.Context())
+	require.NoError(t, err)
+
+	got, err := encoder.Marshal(t.Context(), v, opts...)
+	require.NoError(t, err)
+
+	return string(got)
+}
+
+// TestMarshal_columnsAST checks that an [ast.Node] field encodes at the
+// column where the encoder starts a collection of its own, so the text does
+// not change with each decode and encode.
+func TestMarshal_columnsAST(t *testing.T) {
+	t.Parallel()
+
+	pretty := []encoder.Option{encoder.Pretty()}
+
+	tcs := map[string]struct {
+		// Decodes and encodes a text.
+		round func(t *testing.T, text string, opts ...encoder.Option) string
+		input string
+		// Holds the text of each round. An empty want stands for input.
+		want string
+		opts []encoder.Option
+	}{
+		"mapping in a field": {
+			round: roundTripAs[nodeField],
+			input: "dev:\n  port:\n    x: 1\n",
+		},
+		"mapping in a field with Pretty": {
+			round: roundTripAs[nodeField],
+			input: "dev:\n  port:\n    x: 1\n",
+			opts:  pretty,
+		},
+		"mapping in a field with a wider indent": {
+			round: roundTripAs[nodeField],
+			input: "dev:\n    port:\n        x: 1\n",
+			want:  "dev:\n  port:\n      x: 1\n",
+		},
+		"sequence in a field with Pretty": {
+			round: roundTripAs[nodeField],
+			input: "dev:\n  - x\n",
+			opts:  pretty,
+		},
+		"indented sequence in a field": {
+			round: roundTripAs[nodeField],
+			input: "dev:\n  - x\n",
+			want:  "dev:\n- x\n",
+		},
+		"mapping in a nested field": {
+			round: roundTripAs[nestedNodeField],
+			input: "a:\n  dev:\n    port:\n      x: 1\n",
+		},
+		"sequence in a nested field": {
+			round: roundTripAs[nestedNodeField],
+			input: "a:\n  dev:\n  - x\n",
+		},
+		"sequence in a nested field with Pretty": {
+			round: roundTripAs[nestedNodeField],
+			input: "a:\n  dev:\n    - x\n",
+			opts:  pretty,
+		},
+		"tagged mapping in a nested field": {
+			round: roundTripAs[nestedNodeField],
+			input: "a:\n  dev: !t\n    a: 1\n",
+		},
+		"tagged sequence in a nested field": {
+			round: roundTripAs[nestedNodeField],
+			input: "a:\n  dev: !t\n  - a: 1\n",
+		},
+		"inline node in a sequence": {
+			round: roundTripAs[inlineNodeItems],
+			input: "s:\n- a: 1\n  b: 2\n",
+		},
+		"inline node in a sequence with Pretty": {
+			round: roundTripAs[inlineNodeItems],
+			input: "s:\n  - a: 1\n    b: 2\n",
+			opts:  pretty,
+		},
+		"inline node after a field": {
+			round: roundTripAs[inlineNodeField],
+			input: "v:\n  a: 1\n  b: 2\n",
+		},
+		"inline node before a field": {
+			round: roundTripAs[inlineNodeBefore],
+			input: "v:\n  b: 2\n  z: 3\n",
+		},
+		"tagged sequence at the root": {
+			round: roundTripAs[ast.Node],
+			input: "!t\n- 1\n- 2\n",
+		},
+		"tagged sequence at the root with Pretty": {
+			round: roundTripAs[ast.Node],
+			input: "!t\n- 1\n- 2\n",
+			opts:  pretty,
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			want := cmp.Or(tc.want, tc.input)
+			text := tc.input
+
+			for range 4 {
+				text = tc.round(t, text, tc.opts...)
+				assert.Equal(t, want, text)
+			}
+		})
+	}
 }
 
 // TestMarshal_propertiesInSequenceAST checks that a block collection under
@@ -7916,6 +8068,10 @@ func TestPretty(t *testing.T) {
 		"root sequence that a marshaler returned": {
 			input: rawYAML("- a\n- b\n"),
 			want:  stringtest.LinesLF("- a", "- b"),
+		},
+		"anchored root sequence that a marshaler returned": {
+			input: rawYAML("&x\n- a\n- b\n"),
+			want:  stringtest.LinesLF("&x", "- a", "- b"),
 		},
 		"root sequence that holds YAML a marshaler returned": {
 			input: []rawYAML{"- a\n- b\n"},

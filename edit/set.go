@@ -1276,8 +1276,7 @@ func (d *Doc) payloadOf(r rendered, v any, step, origin int, seqIndent bool, old
 		pl.inline, pl.collection, first = &inline, true, 1
 
 		for _, l := range r.block[1:] {
-			cut := min(r.indent, len(l)-len(strings.TrimLeft(l, " ")))
-			pl.lines = append(pl.lines, renderedLine(l[cut:], shift, origin))
+			pl.lines = append(pl.lines, renderedLine(l, shift, origin))
 		}
 
 	case !r.collection:
