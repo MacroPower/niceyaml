@@ -1,6 +1,6 @@
 # Errors
 
-This example prints a syntax error, then builds errors that name a path and binds them to a [`niceyaml.Source`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml#Source). It renders those errors as a styled excerpt, as plain text for a log, as marks on the whole document, and as one row for each problem.
+This example prints a syntax error. It then builds errors that each name a path, and it binds them to a [`niceyaml.Source`](https://pkg.go.dev/go.jacobcolvin.com/niceyaml#Source). It renders the bound errors as a styled excerpt, as plain text for a log, and as marks on the whole document. It then lists each problem as one row.
 
 ![The output of the errors example](demo.png)
 
