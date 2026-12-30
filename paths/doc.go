@@ -132,11 +132,14 @@
 // A key lookup sees the entries that `<<` merge keys bring in. The entry
 // of the mapping wins over a merged one. An earlier merge source wins over
 // a later one, as YAML's merge spec and the decoder of niceyaml read them.
-// The `.'<<'` selector names a real key with the text `<<`, never a merge
-// key. Where
-// [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] lets a mapping
+// Where [go.jacobcolvin.com/niceyaml.WithAllowDuplicateKeys] lets a mapping
 // define one key twice, a path selects the later entry, whose value the
 // decoder keeps.
+//
+// The `.'<<'` selector selects the entry of a real key with the text `<<`,
+// such as a quoted key, in the mapping or in one that it merges. When the
+// lookup does not find such a key, the selector selects the entry of the
+// last `<<` merge key in the mapping.
 //
 // An alias refers to the last anchor of its name before it, as the
 // decoder of niceyaml reads it. After an anchor whose value holds an anchor
