@@ -1006,7 +1006,8 @@ func newDocEncoder(c config) *docEncoder {
 // the other field then replaces the entry of the pointer, so a decode reads
 // the value of the other field into both. A field tagged
 // `yaml:",inline,alias"` still reads its own value, because a decode reads the
-// field only from the merge.
+// field only from the merge. When a field beside a merge omits its zero value,
+// a decode reads the merged value of its key into that field.
 //
 // An entry of a `yaml:",inline"` field can have the key of another field of
 // the struct. Encode then leaves out the entry of the inline field. When the
