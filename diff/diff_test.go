@@ -36,7 +36,7 @@ func TestDiffer_Views(t *testing.T) {
 	before := niceyaml.NewSourceFromString("a: 1\nb: 2\n")
 	after := niceyaml.NewSourceFromString("a: 1\nb: 3\n")
 
-	// The decoration of an input view stays on that view.
+	// The diff does not change the decoration of an input view.
 	decorated := before.View()
 	decorated.AddOverlay(kind.GenericHighlight, yamltest.LineRange(1, 0, 1))
 	decorated.AnnotateLine(1, line.Annotation{Content: "note", Placement: line.Below})
@@ -49,7 +49,8 @@ func TestDiffer_Views(t *testing.T) {
 	assert.Equal(t, map[int]line.Flag{1: line.FlagDeleted, 2: line.FlagInserted}, changedFlags(got))
 
 	// A diff reads the lines of its inputs alone, so the result carries
-	// the flags of the diff and no overlays or annotations.
+	// only the flags of the diff. It does not carry any overlays or
+	// annotations.
 	for _, view := range []*line.View{got, result.Before(), result.After()} {
 		for i := range view.All() {
 			assert.Empty(t, view.Overlays(i))
@@ -73,9 +74,9 @@ func TestDiffer_Views(t *testing.T) {
 func TestDiffer_Views_LineNumbers(t *testing.T) {
 	t.Parallel()
 
-	// An unchanged line keeps the number it has in each revision, so an
-	// insertion at the top of the after revision leaves the before view's
-	// numbers alone.
+	// An unchanged line keeps the number it has in each revision. An
+	// insertion at the top of the after revision thus does not change the
+	// numbers of the before view.
 	result := yamltest.Diff(t, "a: 1\nb: 2\n", stringtest.LinesLF(
 		"x: 0",
 		"a: 1",
@@ -86,8 +87,8 @@ func TestDiffer_Views_LineNumbers(t *testing.T) {
 	assert.Equal(t, []int{1, 2, 3}, yamltest.LineNumbers(result.After()))
 }
 
-// sequenceFunc adapts an iterator to [line.Sequence], as an implementation
-// from outside the line package.
+// sequenceFunc adapts an iterator to [line.Sequence]. It stands for an
+// implementation from outside the line package.
 type sequenceFunc iter.Seq2[int, *line.Line]
 
 func (f sequenceFunc) All() iter.Seq2[int, *line.Line] {
@@ -857,7 +858,7 @@ func TestDiffer_Hunks(t *testing.T) {
 			assert.Len(t, hunkHeaders(got), len(tc.annotations), "one header for each hunk")
 
 			if tc.wantLen == 0 {
-				// The empty view takes decoration as any other.
+				// The empty view takes decoration as any other view does.
 				got.AddOverlay(kind.GenericHighlight, yamltest.LineRange(0, 0, 1))
 				assert.Empty(t, got.String())
 			}
@@ -969,8 +970,8 @@ func TestDiffResult_HunksOf(t *testing.T) {
 			),
 		},
 		// An error excerpt counts the problems it does not mark on a line
-		// in a separator below that line, which labels the line and not a
-		// gap.
+		// in a separator below that line. The separator labels the line
+		// and not a gap.
 		"a separator below a row stays with its row": {
 			view: func(result *diff.Result, beforeView, afterView *line.View) *line.View {
 				afterView.AnnotateLine(
@@ -1132,7 +1133,8 @@ func TestDiffResult_HunksOf_MarksAgreeWithViewHunks(t *testing.T) {
 	hunks := result.Hunks(3)
 
 	// View.Hunks does not count the header as a mark, so it forms the same
-	// hunk as HunksOf. It cannot recompute the header, so it drops it.
+	// hunk as HunksOf. It cannot recompute the header, so it drops the
+	// header.
 	assert.Equal(t, stringtest.JoinLF(
 		"  10 - k10: 10",
 		"  10 + k10: changed",
@@ -1173,9 +1175,10 @@ func TestDiffResult_PaneHunks(t *testing.T) {
 		wantBefore, wantAfter string
 		context               int
 	}{
-		// The insertion flags only rows of the after pane and the deletion
-		// only rows of the before pane, so each pane alone loses the
-		// context of the other's change.
+		// The insertion flags only rows of the after pane, and the
+		// deletion flags only rows of the before pane. The hunks of each
+		// pane alone thus lose the context of the change in the other
+		// pane.
 		"insertion and deletion keep both panes aligned": {
 			before: stringtest.LinesLF(twelve...),
 			after: stringtest.LinesLF(slices.Concat(
@@ -1873,7 +1876,8 @@ func TestDiffer_HunksOfHeldLines(t *testing.T) {
 			got := yamltest.DiffLines(t, beforeView, afterView).Hunks(tc.context)
 			assert.Equal(t, tc.want, hunkHeaders(got))
 
-			// The lines a view holds diff as the view does.
+			// A diff of the lines that each view holds gives the same
+			// headers as a diff of the views.
 			held := yamltest.DiffLines(t, beforeView.Held(), afterView.Held()).Hunks(tc.context)
 			assert.Equal(t, tc.want, hunkHeaders(held))
 
@@ -2028,7 +2032,7 @@ func TestDiffer_WithAlgorithm(t *testing.T) {
 			wantPanic: "diff: op 1 has unknown lcs.OpKind 3",
 		},
 		// Ops that do not hold every line of each revision once, in order,
-		// would render a wrong diff, so each of them panics.
+		// render a wrong diff, so the diff panics on them.
 		"no ops": {
 			algo:      opsAlgorithm{},
 			wantPanic: "diff: ops name 0 of 2 before lines",
@@ -2125,7 +2129,7 @@ func squeezeKey(l *line.Line) string {
 }
 
 // commentKey is a line key that ignores comments. It reads the tokens of
-// the line, so a "#" inside a string stays in the key.
+// the line, so the key keeps a "#" inside a string.
 func commentKey(l *line.Line) string {
 	var sb strings.Builder
 
@@ -2351,8 +2355,8 @@ func TestDiff_Concurrent(t *testing.T) {
 }
 
 // contextAlgorithm is an [lcs.Algorithm] that records the value of ctxKey
-// in the context it gets, then returns err, or the ops of [lcs.Hirschberg]
-// when err is nil.
+// in the context it gets. It then returns err, or the ops of
+// [lcs.Hirschberg] when err is nil.
 type contextAlgorithm struct {
 	err    error
 	called bool
@@ -2442,7 +2446,7 @@ func TestDiffer_Diff_Context(t *testing.T) {
 		// The lines of both revisions come from three short texts in a
 		// random order, so the revisions share every line in a different
 		// order. The diff then takes seconds without a deadline, though
-		// each revision stays inside the default byte limit of a Source.
+		// each revision is within the default byte limit of a Source.
 		rng := rand.New(rand.NewPCG(5, 6))
 
 		slow := func() line.Lines {
@@ -2614,8 +2618,8 @@ func TestDiffResult_BeforeAfter(t *testing.T) {
 			},
 		},
 		"unbalanced delete insert": {
-			// More deletes than inserts, so the extra rows are
-			// placeholders.
+			// The run holds more deletes than inserts, so the extra rows
+			// are placeholders.
 			before: stringtest.Input(`
 				keep: 1
 				del1: a
@@ -2644,7 +2648,7 @@ func TestDiffResult_BeforeAfter(t *testing.T) {
 			},
 		},
 		"unbalanced insert delete": {
-			// More inserts than deletes.
+			// The run holds more inserts than deletes.
 			before: stringtest.Input(`
 				keep: 1
 				del1: a
@@ -2801,7 +2805,7 @@ func TestDiffResult_BeforeAfter(t *testing.T) {
 type wantLine struct {
 	content string
 	flag    line.Flag
-	empty   bool // True if this should be an empty placeholder (zero tokens).
+	empty   bool // Whether the line is an empty placeholder, without tokens.
 }
 
 // placeholder is the line a side holds opposite a line that only the other
@@ -2818,7 +2822,7 @@ func verifyLines(t *testing.T, side string, actual *line.View, want []wantLine) 
 		wantLn := want[i]
 
 		if wantLn.empty {
-			// An empty placeholder has no tokens.
+			// An empty placeholder does not have any tokens.
 			assert.Empty(t, actualLn.Tokens(), "%s line %d: expected empty placeholder", side, i)
 		} else {
 			assert.Equal(t, wantLn.content, actualLn.Content(), "%s line %d content", side, i)
@@ -2874,7 +2878,8 @@ func TestDiffResult_PlaceholdersAreDistinct(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, 2, i)
 
-			// A placeholder of one diff belongs to no view of another.
+			// A placeholder of one diff does not belong to any view of
+			// another diff.
 			other := yamltest.DiffLines(t, beforeSrc.Lines(), afterSrc.Lines()).Before()
 			_, ok = other.Index(left.Line(1))
 			assert.False(t, ok)
@@ -3192,7 +3197,7 @@ func TestDiffResult_Origins_SharedLines(t *testing.T) {
 	assert.Equal(t, line.FlagDeleted, unified.Flag(deleted))
 	assert.Equal(t, line.FlagInserted, unified.Flag(inserted))
 
-	// The marks of each revision land on the row of its own copy.
+	// The marks of each revision appear on the row of its own copy.
 	beforeView, afterView := line.NewView(before), line.NewView(after)
 	beforeView.AnnotateLine(0, line.Annotation{Content: "before"})
 	afterView.AnnotateLine(2, line.Annotation{Content: "after"})
@@ -3247,7 +3252,7 @@ func TestDiffResult_Changes(t *testing.T) {
 			after:  lines("a: 1", "B: 2", "c: 3", "d: 4", "e: 5", "f: 6", "new: 1", "new: 2", "g: 7"),
 			want: []diff.Change{
 				change(1, 3, 1, 2, 1, 2),
-				// The inserted lines go in front of the before line at
+				// The inserted lines belong in front of the before line at
 				// index 6.
 				change(7, 9, 6, 6, 6, 8),
 				// The deleted line stood at the end of after.
@@ -3525,8 +3530,9 @@ func TestDiffResult_Carry(t *testing.T) {
 	}
 
 	// Marked returns the views of originViews with marks on lines of each
-	// revision: the unchanged line, a deleted or an inserted line, and a
-	// line the input view does not hold.
+	// revision. Both views mark the unchanged line and a line that the
+	// diff deletes or inserts. The before view also marks a line that it
+	// does not hold.
 	marked := func() (*line.View, *line.View) {
 		before, after := originViews()
 
@@ -3621,7 +3627,7 @@ func TestDiffResult_Carry(t *testing.T) {
 	t.Run("carrying again", func(t *testing.T) {
 		t.Parallel()
 
-		// A row keeps each mark once, so a second Carry adds none.
+		// A row keeps each mark once, so a second Carry does not add any.
 		dst := result.Hunks(0)
 		result.Carry(dst, before, after)
 		result.Carry(dst, before, after)
@@ -3637,9 +3643,9 @@ func TestDiffResult_Carry(t *testing.T) {
 	t.Run("source that leaves out a line", func(t *testing.T) {
 		t.Parallel()
 
-		// The slice leaves out the deleted line at index 3 of before, so
-		// the row of that line does not take any marks from it, though the
-		// slice carries one there.
+		// The slice leaves out the deleted line at index 3 of before. The
+		// row of that line thus does not take any marks from the slice,
+		// though the slice carries a mark at that index.
 		part := before.Slice(position.NewSpan(4, 6))
 		part.AnnotateLine(3, note("b left out"))
 
@@ -3653,9 +3659,10 @@ func TestDiffResult_Carry(t *testing.T) {
 	t.Run("views of the other revision", func(t *testing.T) {
 		t.Parallel()
 
-		// The two revisions hold distinct lines. So each view holds a line
-		// of its own revision at the index of a line of the other, and it
-		// does not give any marks for that line.
+		// The two revisions hold distinct lines. Each view holds a line of
+		// its own revision at the index of a line of the other revision.
+		// It thus does not give any marks for the line of the other
+		// revision.
 		dst := result.Unified()
 		result.Carry(dst, after, before)
 

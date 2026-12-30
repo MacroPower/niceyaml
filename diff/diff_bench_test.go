@@ -38,9 +38,10 @@ func partlyChangedYAML(lines int) string {
 	return sb.String()
 }
 
-// benchDiff measures a diff of the lines of the sources "a" and "b" made
-// from yamlA and yamlB, and the call of render on its result. The sources
-// have no size limits, so every line of a large input takes part.
+// benchDiff measures a diff and the call of render on its result. The diff
+// compares the lines of the source "a", made from yamlA, with the lines of
+// the source "b", made from yamlB. The sources have no size limits, so
+// every line of a large input takes part.
 func benchDiff(b *testing.B, yamlA, yamlB string, render func(*diff.Result)) {
 	b.Helper()
 	b.ReportAllocs()
@@ -113,9 +114,10 @@ func BenchmarkSideBySideDiffSource(b *testing.B) {
 }
 
 func BenchmarkFullDiffSource_WorstCase(b *testing.B) {
-	// Worst case: both inputs hold the same lines in a different order.
-	// Every line stays in the search, and the edits it walks through grow
-	// with the input, so the time grows close to the square of its length.
+	// In the worst case, both inputs hold the same lines in a different
+	// order. The search then covers every line, and the number of edits
+	// that it finds grows with the input. The time thus grows close to the
+	// square of the input length.
 	sizes := []int{100, 500, 1000}
 
 	for _, size := range sizes {
@@ -150,9 +152,9 @@ func BenchmarkFullDiffSource_NearIdentical(b *testing.B) {
 	// A watched file that changes one line at a time diffs two
 	// near-identical revisions. Two edits far apart leave almost the whole
 	// file between the shared start and end. A changed line appears in
-	// only one input, so the search leaves it out and finds nothing to
-	// walk. Two lines that swap places stay in both inputs, so the search
-	// walks the whole file with only a few edits.
+	// only one input, so the search leaves it out and does not find any
+	// other edit. Two lines that swap places appear in both inputs, so the
+	// search covers the whole file and finds only a few edits.
 	const size = 20000
 
 	yamlA := yamltest.GenerateYAML(size)
@@ -178,11 +180,11 @@ func BenchmarkFullDiffSource_NearIdentical(b *testing.B) {
 }
 
 func BenchmarkFullDiffSource_InsertAtEnd(b *testing.B) {
-	// Best case for LCS: append-only changes.
+	// In the best case for LCS, the after input only appends lines.
 	sizes := []int{100, 500, 1000}
 
 	for _, size := range sizes {
-		// Same content + 10% more at the end.
+		// The after input holds the same content and 10% more at the end.
 		yamlA, yamlB := yamltest.GenerateYAML(size), yamltest.GenerateYAML(size+size/10)
 
 		b.Run(fmt.Sprintf("append_%d", size), func(b *testing.B) {

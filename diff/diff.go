@@ -22,8 +22,9 @@ import (
 // [WithLineKey] and [WithAlgorithm] configure them.
 //
 // A Differ is safe for concurrent use when its [lcs.Algorithm] and its
-// line key are. The default [lcs.Hirschberg] and the default key are. The
-// [*Result] that [Differ.Diff] returns is safe for concurrent use.
+// line key are safe for concurrent use. The default [lcs.Hirschberg] and
+// the default key are safe for concurrent use. The [*Result] that
+// [Differ.Diff] returns is safe for concurrent use.
 //
 // Create instances with [New].
 type Differ struct {
@@ -38,7 +39,7 @@ type Differ struct {
 type Option func(*config)
 
 // config holds the settings an [Option] configures. An option takes it in
-// place of the [Differ] that embeds it, so only [New] can apply one.
+// place of the [Differ] that embeds it, so only [New] can apply an option.
 type config struct {
 	algo lcs.Algorithm
 	key  func(*line.Line) string
@@ -148,12 +149,12 @@ func New(opts ...Option) *Differ {
 // [Result.PaneHunks].
 //
 // The revisions should hold distinct lines, as two parsed Source values
-// do. When both hold the same [*line.Line], such as two [line.Collect]
-// values that reorder the lines of one revision, a moved line appears in
-// [Result.Unified] once as deleted and once as inserted. [line.View.Index]
-// finds only the first of the two, but [Result.UnifiedOrigin] and the
-// other methods that map rows give the deleted row and the inserted row
-// different origins.
+// do. Two [line.Collect] values that reorder the lines of one revision
+// instead hold the same [*line.Line] pointers. A line that moved between
+// them then appears in [Result.Unified] once as deleted and once as
+// inserted. [line.View.Index] finds only the first of the two, but
+// [Result.UnifiedOrigin] and the other methods that map rows give the
+// deleted row and the inserted row different origins.
 //
 // A diff can take time close to the square of the number of lines, as
 // [lcs] describes, so ctx bounds it. Diff checks ctx before it calls the
@@ -235,12 +236,12 @@ func collect(seq line.Sequence) input {
 
 // computeOps computes line operations with the configured key and
 // algorithm. Each op holds the position of its line on each side. A
-// [line.Lines] value never changes, so a position keeps naming the same
+// [line.Lines] value never changes, so a position always names the same
 // line.
 //
 // The ops must hold every line of each side once, in order, as
-// [lcs.Algorithm] states. Ops that drop, repeat, or reorder a line render
-// a wrong diff without a trace, so computeOps panics on them. It returns
+// [lcs.Algorithm] states. Ops that drop, repeat, or reorder a line produce
+// a wrong diff without an error, so computeOps panics on them. It returns
 // the error of the algorithm as it is.
 func (d *Differ) computeOps(ctx context.Context, before, after line.Lines) ([]lineOp, error) {
 	diffOps, err := d.algo.Diff(ctx, d.keys(before), d.keys(after))
@@ -255,8 +256,8 @@ func (d *Differ) computeOps(ctx context.Context, before, after line.Lines) ([]li
 		next  [2]int // The position that the next op must name on each side, by [Side].
 	)
 
-	// Take returns the position that op i names on side s, which must be
-	// the next position of s, and steps past it.
+	// Take returns the position that op i names on side s and advances
+	// next past it. That position must be the next position of s.
 	take := func(i int, s Side, pos int) int {
 		switch {
 		case next[s] >= sides[s].Len():
@@ -337,12 +338,12 @@ func (s Side) String() string {
 // [Side] that holds the line and its index there. A row is an index of a
 // view the [Result] renders.
 //
-// The index is in the coordinates of the content of the input, the index
-// its [line.Sequence] yields with the line. For a [*line.View] it is the
-// index [line.View.Line] takes, which a slice of the view keeps. The
-// decoration of the input view and a range from a search of it apply at
-// that index. It is not the index of the line in [line.View.Held], which
-// numbers only the held lines, starting at zero.
+// The index is in the coordinates of the content of the input. It is the
+// index that the [line.Sequence] of the input yields with the line. For a
+// [*line.View] it is the index [line.View.Line] takes, which a slice of
+// the view keeps. The decoration of the input view and a range from a
+// search of it apply at that index. It is not the index of the line in
+// [line.View.Held], which numbers only the held lines, starting at zero.
 type Origin struct {
 	// Side is the revision that holds the line.
 	Side Side
@@ -397,7 +398,8 @@ type input struct {
 	// line here.
 	lines line.Lines
 	// The index each line has in the content of the input sequence, by
-	// position. The indices ascend, as a [line.Sequence] yields them.
+	// position. The indices ascend, because a [line.Sequence] yields its
+	// lines in ascending order of index.
 	indices []int
 	// The row of the unified view that shows each line, by position. An
 	// unchanged line maps to the row of the after line the view shows in
@@ -493,12 +495,12 @@ func (r *Result) Unified() *line.View {
 // lines of the file. A line that does not have a number counts by its
 // 1-indexed position in its input instead.
 //
-// An input can skip lines of the file, as a view sliced to several spans
-// does. Hunks never cross such a gap on either side. Context lines stop at
-// the gap. A run of changes that crosses the gap splits into several
-// hunks, so each header names only the lines that its hunk holds. When a
-// hunk does not hold any lines of a side, its header places the change
-// next to a line on the same side of the gap.
+// An input can skip lines of the file. A view sliced to several spans is
+// such an input. Hunks never cross such a gap on either side. Context
+// lines stop at the gap. A run of changes that crosses the gap splits into
+// several hunks, so each header names only the lines that its hunk holds.
+// When a hunk does not hold any lines of a side, its header places the
+// change next to a line on the same side of the gap.
 //
 // Each call returns a new view with its own decoration, so overlays added
 // to one do not affect another.
@@ -512,28 +514,29 @@ func (r *Result) Hunks(contextLines int) *line.View {
 
 // HunksOf returns the hunks of view, a view of [Result.Unified] that
 // carries decoration, such as the marks that [Result.Carry] copies from
-// the inputs. A hunk forms around each row that view decorates: a row with
-// a [line.Flag] other than [line.FlagDefault], an overlay, or an
-// annotation that [line.Annotation.Marks]. The flags of the unified view
-// mark the changes, so an error on an unchanged row gets a hunk of its
-// own:
+// the inputs. A hunk forms around each row that view decorates. Such a row
+// carries a [line.Flag] other than [line.FlagDefault], an overlay, or an
+// annotation that marks, as [line.Annotation.Marks] reports. The flags of
+// the unified view mark the changes, so an error on an unchanged row gets
+// a hunk of its own:
 //
 //	view := result.Unified()
 //	result.Carry(view, before, after)
 //	hunks := result.HunksOf(view, 2)
 //
-// The hunks follow the rules of [Result.Hunks]: context lines around each
-// marked row, a header above each hunk, and no hunk across a gap in either
-// side's numbering. A row the view does not hold is a gap too. Context
-// stops at it, no hunk crosses it, and each header counts only the lines
-// of each side that its hunk holds.
+// The hunks follow the rules of [Result.Hunks]. Each marked row has
+// context lines around it, each hunk has a header above it, and no hunk
+// crosses a gap in either side's numbering. A row that view does not hold
+// is also a gap. Context stops at it, and each header counts only the
+// lines of each side that its hunk holds.
 //
 // Each row of the result keeps the flag, the overlays, and the annotations
 // that view gives it. It drops the annotations above a row that do not
-// mark, such as hunk headers and separators. HunksOf adds headers of its
-// own, so the hunks of hunks match the hunks. A separator below a row
-// labels that row and not a gap, so it stays. The row that counts the
-// problems an error excerpt does not mark on a line is such a separator.
+// mark, such as hunk headers and separators. HunksOf adds its own headers,
+// so the hunks of a view of hunks match that view at the same context. A
+// separator below a row labels that row and not a gap, so HunksOf keeps
+// it. An error excerpt adds such a separator below a line to count the
+// problems that it does not mark there.
 //
 // The result keeps the clip that [line.View.Clip] gave view, as
 // [line.View.Slice] does. HunksOf panics when view is not over the content
@@ -587,25 +590,27 @@ func (r *Result) PaneHunks(contextLines int) (*line.View, *line.View) {
 // that either view decorates, as [Result.HunksOf] states. A row that holds
 // a change marks a hunk even in the pane that shows a placeholder there,
 // so both results hold the same rows. Each result is a [line.View.Slice]
-// of its pane over the same spans, so a row keeps its index, and
+// of its pane over the same spans, so a row keeps its index.
 // [Result.PaneOrigin], [Result.PaneRow], [Result.Carry], and
-// [go.jacobcolvin.com/niceyaml/printer.Printer.PrintSideBySide] take the
-// results as they take the panes.
+// [go.jacobcolvin.com/niceyaml/printer.Printer.PrintSideBySide] thus take
+// the results as they take the panes.
 //
-// The hunks follow the rules of [Result.Hunks]: context rows around each
-// marked row, a header above each hunk, and no hunk across a gap in either
-// side's numbering. A row that either view does not hold is a gap too. The
-// first row of each hunk carries the same header in both results, and the
-// header names the lines of each side that the hunk holds. Without a gap,
-// a hunk holds the lines that the hunk of [Result.Hunks] at the same
-// context holds, so its header reads the same. A gap splits the panes
-// between two rows, but it can split the unified view inside a run of
-// changes, so the hunks next to a gap can differ.
+// The hunks follow the rules of [Result.Hunks]. Each marked row has
+// context rows around it, each hunk has a header above it, and no hunk
+// crosses a gap in either side's numbering. A row that either view does
+// not hold is also a gap. The first row of each hunk carries the same
+// header in both results. The header names the lines of each side that the
+// hunk holds.
+//
+// Without a gap, a hunk holds the lines that the hunk of [Result.Hunks] at
+// the same context holds, so its header reads the same. A gap splits the
+// panes between two rows, but it can split the unified view inside a run
+// of changes. The hunks next to a gap can thus differ.
 //
 // Each result keeps the flags, the overlays, the annotations, and the clip
-// of its view, except the annotations above a row that do not mark, as
-// [Result.HunksOf] states. PaneHunksOf panics when before is not over the
-// content of Result.Before, or after is not over the content of
+// of its view. It drops only the annotations above a row that do not mark,
+// as [Result.HunksOf] states. PaneHunksOf panics when before is not over
+// the content of Result.Before, or after is not over the content of
 // Result.After, as [line.View.Over] reports.
 func (r *Result) PaneHunksOf(before, after *line.View, contextLines int) (*line.View, *line.View) {
 	p := r.getPanes()
@@ -667,9 +672,9 @@ func hunkSpans(
 }
 
 // hunkHeaders returns the header of each hunk that spans holds. The parts
-// argument gives the part that holds each span, and rows gives the
-// position on each side of the line that a row shows, or -1, as lineOp and
-// alignedRow hold them.
+// argument gives the part that holds each span. The rows argument gives
+// the position on each side of the line that a row shows, or -1, as the
+// pos fields of lineOp and alignedRow hold them.
 func (r *Result) hunkHeaders(spans position.Spans, parts []consecutivePart, rows func(row int) [2]int) []string {
 	headers := make([]string, len(spans))
 
@@ -698,8 +703,8 @@ func (r *Result) hunkHeaders(spans position.Spans, parts []consecutivePart, rows
 	return headers
 }
 
-// addHeld adds to each count of n the line that pos holds on that side, if
-// any.
+// addHeld returns n with 1 added to the count of each side on which pos
+// holds a line.
 func addHeld(n, pos [2]int) [2]int {
 	for s, p := range pos {
 		if p >= 0 {
@@ -712,9 +717,10 @@ func addHeld(n, pos [2]int) [2]int {
 
 // hunksOf returns the slice of base by spans with each header above the
 // first row of its span. Each row then takes the decoration of view, so
-// the header stays above the marks, as Carry keeps it. The headers and the
-// separators that a view of hunks carries above its rows need not match
-// the new hunks, so they stay out. The result keeps the clip of view.
+// the header remains above the marks, as it does in Carry. The headers and
+// the separators that a view of hunks carries above its rows might not
+// match the new hunks, so hunksOf leaves them out. The result keeps the
+// clip of view.
 func hunksOf(base, view *line.View, spans position.Spans, headers []string) *line.View {
 	hunks := base.Slice(spans...).Clip(view.ClipCols())
 
@@ -773,7 +779,7 @@ func heldRuns(rows position.Span, views ...*line.View) []position.Span {
 }
 
 // hunkMarked reports whether row i of view carries a flag, an overlay, or
-// an annotation that [line.Annotation.Marks].
+// an annotation that marks, as [line.Annotation.Marks] reports.
 func hunkMarked(view *line.View, i int) bool {
 	return view.Flag(i) != line.FlagDefault || len(view.Overlays(i)) > 0 ||
 		slices.ContainsFunc(view.Annotations(i), line.Annotation.Marks)
@@ -791,13 +797,17 @@ type consecutivePart struct {
 // carry consecutive [line.Line.Number] values. The rows argument gives the
 // position on each side of the line that a row shows, or -1. The positions
 // of each side ascend from row to row, as they do in the unified view and
-// in the panes. The header of a hunk gives its first number and its count
-// on each side. A hunk within one part thus has a header that names the
-// lines that it holds. A part ends before the row whose line on either
-// side does not follow that side's last line in the part. A line that does
-// not have a number follows any line, because [hunkStart] counts it by its
-// position instead. When each side holds a run of consecutive lines, such
-// as a whole file or one document, the result is one part over every row.
+// in the panes.
+//
+// The header of a hunk gives its first number and its count on each side.
+// A hunk within one part thus has a header that names the lines that it
+// holds.
+//
+// A part ends before the row whose line on either side does not follow
+// that side's last line in the part. A line that does not have a number
+// follows any line, because [hunkStart] counts it by its position instead.
+// When each side holds a run of consecutive lines, such as a whole file or
+// one document, the result is one part over every row.
 func (r *Result) consecutiveParts(n int, rows func(row int) [2]int) []consecutivePart {
 	var (
 		parts                 []consecutivePart
@@ -898,13 +908,13 @@ func (r *Result) Stats() Stats {
 // Each [position.Span] is half-open. Before and After hold indices of
 // lines in the content of each input, in the coordinates of an [Origin]. A
 // Change that only inserts lines has an empty Before span at the place in
-// [Before] where the lines go. A Before span of [6, 6) thus places them in
-// front of the line of [Before] at index 6. A Change that only deletes
-// lines has an empty After span at the place in [After] where the lines
-// stood.
+// [Before] where the lines belong. A Before span of [6, 6) thus places
+// them in front of the line of [Before] at index 6. A Change that only
+// deletes lines has an empty After span at the place in [After] where the
+// lines stood.
 //
 // A Change encodes to JSON as its three spans, without the text of the
-// lines. [Result.MarshalJSON] writes the text of each Change as well.
+// lines. [Result.MarshalJSON] also writes the text of each Change.
 //
 // Receive instances from [Result.Changes].
 type Change struct {
@@ -931,10 +941,10 @@ type Change struct {
 // the unified view. [Result.PaneRow] finds the row of a side-by-side pane
 // that shows a line of the Before or After span.
 //
-// An input can skip lines of its content, as a view sliced to several
-// spans does. A run that crosses such a gap on either side splits at the
-// gap into several changes, so each span names exactly the lines that its
-// Change deletes or inserts.
+// An input can skip lines of its content. A view sliced to several spans
+// is such an input. A run that crosses such a gap on either side splits at
+// the gap into several changes. Each span thus names exactly the lines
+// that its Change deletes or inserts.
 //
 // An empty span sits after the last line of its side before the run. A gap
 // can separate the run from that line and not from the next line of the
@@ -1191,9 +1201,9 @@ func (r *Result) getPanes() *panes {
 				i = end
 
 			default:
-				// Only the cases above advance i, so an op of any other
-				// kind spins this loop forever. Fail the way computeOps
-				// does for the same op instead.
+				// Only the cases above advance i, so on an op of any other
+				// kind this loop never ends. Panic instead, as computeOps
+				// does for the same op.
 				panic(fmt.Sprintf("diff: op %d has unknown lcs.OpKind %d", i, op.kind))
 			}
 		}
@@ -1397,8 +1407,8 @@ func (r *Result) PaneRow(o Origin) (int, bool) {
 // [Result.After], or [Result.PaneHunks] returned, or a slice, clone, or
 // clip of one. Each row that dst holds takes the marks of the line its
 // [Origin] names. A line of [Before] takes them from before, and a line of
-// [After] from after. The marks follow the annotations each row carries
-// already, so a hunk header stays above them.
+// [After] from after. The marks follow the annotations that each row
+// already carries, so a hunk header remains above them.
 //
 //	result, err := diff.Diff(ctx, before, after)
 //	if err != nil {
@@ -1434,8 +1444,8 @@ func (r *Result) Carry(dst, before, after *line.View) {
 
 	shows := r.unifiedShows
 
-	// GetPanes builds the panes on first use, so testing the unified
-	// content first keeps a unified dst from building them.
+	// GetPanes builds the panes on first use. Carry tests the unified
+	// content first, so a unified dst does not build them.
 	if !dst.Over(r.unified) {
 		p := r.getPanes()
 
@@ -1457,9 +1467,9 @@ func (r *Result) Carry(dst, before, after *line.View) {
 			continue
 		}
 
-		// A view of other content can hold a line at the same index, so
-		// the view gives its marks only when it holds the line the diff
-		// read there.
+		// A view of other content can hold a line at the same index. The
+		// view thus gives its marks only when it holds the line that the
+		// diff read there.
 		view, i := src[s], r.inputs[s].indices[p]
 		if !view.Contains(i) || view.Line(i) != r.inputs[s].lines.Line(p) {
 			continue
@@ -1483,13 +1493,13 @@ func (r *Result) Carry(dst, before, after *line.View) {
 // is safe for concurrent use and pools its working buffers across calls.
 var defaultDiffer = New()
 
-// Diff computes the difference between two revisions using the default
-// line key and algorithm. See [Differ.Diff]. It returns an error only when
-// ctx ends, and the error matches [context.Canceled] or
+// Diff computes the difference between two revisions with the default line
+// key and algorithm. See [Differ.Diff]. It returns an error only when ctx
+// ends, and the error matches [context.Canceled] or
 // [context.DeadlineExceeded].
 //
-// Every call goes through one shared [Differ], which is safe for
-// concurrent use, so repeated calls reuse its pooled working buffers.
+// Every call uses one shared [Differ], which is safe for concurrent use,
+// so repeated calls reuse its pooled working buffers.
 func Diff(ctx context.Context, a, b line.Sequence) (*Result, error) {
 	return defaultDiffer.Diff(ctx, a, b)
 }
@@ -1539,7 +1549,7 @@ func opKindFlag(k lcs.OpKind) line.Flag {
 // formatHunkHeader formats a unified diff hunk header, such as "@@ -1,3
 // +1,4 @@", in the range syntax that GNU diff -u prints. The part argument
 // gives the [consecutivePart] that holds the hunk. The Idx arguments give
-// the position of the hunk's first line in each revision, and the Count
+// the position of the hunk's first line in each revision. The Count
 // arguments give the number of lines the hunk covers there. Each side
 // names its lines by [line.Line.Number], as the gutter does, so a diff of
 // part of a file names the lines of the file.
@@ -1578,17 +1588,18 @@ func writeHunkRange(b *strings.Builder, sign byte, start, count int) {
 
 // hunkStart returns the start that [writeHunkRange] takes for one side of
 // a hunk. The idx argument is the position in side of the hunk's first
-// line on that side, and count is the number of lines the hunk covers
-// there. The part argument spans the positions in side of the lines that
-// the hunk's [consecutivePart] holds.
+// line on that side. The count argument is the number of lines the hunk
+// covers there. The part argument spans the positions in side of the lines
+// that the hunk's [consecutivePart] holds.
 //
 // The start is the [line.Line.Number] of that first line. A hunk that does
 // not cover any lines on the side starts after the line before it. When
 // the side does not hold a line before it, the hunk starts at the side's
 // first line. On an empty side, it starts at 1, so the header reads "0,0".
-// When such a hunk comes first in its part, the line before it belongs to
-// an earlier part. The hunk then starts at the line after it instead, if
-// the part holds that line.
+//
+// When a hunk that does not cover any lines on the side comes first in its
+// part, the line before it belongs to an earlier part. The hunk then
+// starts at the line after it instead, if the part holds that line.
 //
 // A line that does not have a number, such as the zero value, gives its
 // 1-indexed position in side instead.

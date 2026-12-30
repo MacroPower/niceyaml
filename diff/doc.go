@@ -42,14 +42,14 @@
 //
 //   - [Result.Unified] interleaves the lines of both inputs.
 //   - [Result.Hunks] keeps only the changes, with context lines around
-//     each and a hunk header above it.
+//     each change and a header above each hunk.
 //   - [Result.Before] and [Result.After] return aligned views for
 //     side-by-side rendering, which
 //     [go.jacobcolvin.com/niceyaml/printer.Printer.PrintSideBySide]
 //     prints.
 //   - [Result.PaneHunks] keeps only the changes of both panes, with the
-//     same context rows and hunk headers in each, so the panes stay
-//     aligned.
+//     same context rows and hunk headers in each pane. Each row of one
+//     pane thus lines up with the same row of the other pane.
 //
 // Each call returns a fresh [line.View], so overlays that a caller adds to
 // one rendering do not affect another. The hunks that [Result.Hunks]
@@ -77,7 +77,7 @@
 // input by its [Side] and its index in the content of that input.
 //
 // [Result.UnifiedOrigin] and [Result.PaneOrigin] name the line a row
-// shows. Viewers use them to go from a click on a row to a place in a
+// shows. Viewers use them to map a click on a row to a place in a
 // revision. [Result.UnifiedRow] and [Result.PaneRow] find the row that
 // shows a line. Viewers use them to scroll to an error in either revision:
 //
@@ -86,8 +86,8 @@
 // A caller that reports or applies the changes instead of printing them
 // reads [Result.Changes]. Each [Change] spans the lines that one run of
 // changes deletes from the before revision and the lines that it inserts
-// into the after revision, in the coordinates of an Origin. A CI check
-// turns each Change into one annotation, and an editor turns it into one
+// into the after revision, in the coordinates of an Origin. A CI check can
+// turn each Change into one annotation, and an editor can turn it into one
 // text edit. [Result.Stats] counts the added and removed lines, and
 // [Stats.Changed] reports whether the revisions differ:
 //
@@ -107,23 +107,24 @@
 //	// {"changes":[{"deleted":["b: 2"],"inserted":["b: 3"],"before":{"start":1,"end":2},"after":{"start":1,"end":2}}]}
 //
 // A diff ignores the decoration of its inputs. [Result.Carry] copies the
-// overlays and annotations of the input views onto a rendering, so the
-// marks of a revision, such as its errors, show in the diff. An unchanged
+// overlays and annotations of the input views onto a rendering. The marks
+// of a revision, such as its errors, then show in the diff. An unchanged
 // row of the unified view takes the marks of the after revision:
 //
 //	view := result.Unified()
 //	result.Carry(view, beforeView, afterView)
 //
 // [Result.Hunks] picks its rows from the changes alone. [Result.HunksOf]
-// forms a hunk around each mark of a view as well, so an error on an
+// also forms a hunk around each mark of a view, so an error on an
 // unchanged line shows in the hunks:
 //
 //	hunks := result.HunksOf(view, 3)
 //
 // The hunks of one side-by-side pane alone do not pair with the other
-// pane, because a pure insertion or deletion marks the rows of one pane
-// only. [Result.PaneHunksOf] forms each hunk from the marks of both panes
-// and slices both by the same rows:
+// pane. A pure insertion or deletion marks only the rows of one pane, so
+// the hunks of the other pane leave out those rows. [Result.PaneHunksOf]
+// forms each hunk from the marks of both panes and slices both by the same
+// rows:
 //
 //	left, right := result.Before(), result.After()
 //	result.Carry(left, beforeView, afterView)
@@ -131,8 +132,9 @@
 //	left, right = result.PaneHunksOf(left, right, 3)
 //	lipgloss.Println(p.PrintSideBySide(left, right))
 //
-// A diff compares lines by their content without line endings, so a change
-// from LF to CRLF endings or a missing final newline is not a difference.
+// A diff compares the content of lines without their line endings. A
+// change from LF to CRLF endings or a missing final newline is thus not a
+// difference.
 //
 // [WithLineKey] changes which lines are equal. The diff compares the key
 // of each line in place of its content. A key that leaves out padding,
@@ -157,10 +159,11 @@
 // [line.Above] the first line of its hunk. A header does not mark its
 // line, as [line.Annotation.Marks] reports. [line.View.Hunks] cannot
 // recompute a header, so it drops the headers of a view. [Result.HunksOf]
-// narrows a view of hunks with a new header above each, and
+// narrows a view of hunks and puts a new header above each hunk, and
 // [Result.PaneHunksOf] does the same for the panes.
 //
 // A Differ is safe for concurrent use when its [lcs.Algorithm] and its
-// line key are, as [lcs.Hirschberg] and the default key are. A Result is
-// safe for concurrent use.
+// line key are safe for concurrent use. The default [lcs.Hirschberg] and
+// the default key are safe for concurrent use. A Result is safe for
+// concurrent use.
 package diff
