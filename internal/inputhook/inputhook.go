@@ -1,10 +1,10 @@
 // Package inputhook holds what the input package hands to the manifest
-// package without adding it to its API.
+// package without adding it to the API of input.
 //
 // The input package sets each variable when it loads, so a package that
-// imports input finds every variable set. A parameter that names a type of
-// the input package, such as an input.Input, has the type any here,
-// because the input package imports this package.
+// imports input finds every variable set. The input package imports this
+// package, so this package cannot import input. A parameter that names a
+// type of input, such as an input.Input, thus has the type any here.
 package inputhook
 
 import (
@@ -13,8 +13,8 @@ import (
 	"go.jacobcolvin.com/niceyaml"
 )
 
-// Kind names the place that a file came from. The place decides whether
-// the manifest package can rewrite the file.
+// Kind names the place that a file came from. The manifest package
+// rewrites only [Disk] files.
 type Kind int
 
 // The places that a file comes from.
@@ -27,18 +27,21 @@ const (
 	Reader
 	// FS is a file of an input.FS input.
 	FS
-	// Source is a Source of an input.Sources input.
+	// Source is a [niceyaml.Source] of an input.Sources input.
 	Source
 )
 
-// Target is where a file came from, and where a rewrite writes it.
+// Target is where a file came from, and where a rewrite writes it. The
+// input package sets only Kind for a file that is not a [Disk] file. It
+// also sets only Kind for a directory input on disk that it cannot open.
 type Target struct {
-	// The directory input whose walk found the file, or "" for a file that
-	// an input names directly.
+	// The path of the directory input whose walk found the file, or "" for
+	// a file that an input names directly.
 	Root string
 	// The slash path of the file below Root, or the path of a file that an
 	// input names directly.
 	Path string
+	// The place that the file came from.
 	Kind Kind
 	// Whether a walk reached the file through a link that leads outside
 	// the input directory.
@@ -47,13 +50,15 @@ type Target struct {
 
 // File is one file that a read found.
 type File struct {
-	// The problem of the file as a whole, bound to its name, or nil.
+	// The problem of the file as a whole, bound to Name, or nil.
 	Err error
-	// The Source of the file, or nil when the read of the file failed.
+	// The Source of the file, or nil when Err is set.
 	Source *niceyaml.Source
 	// The name of the file, as messages show it.
 	Name string
-	// The name of the directory input whose walk found the file, or "".
+	// The name of the directory input whose walk found the file, or "" for
+	// a file that an input names directly. Dir can also be "" when Err is
+	// set, even for a file that a walk found.
 	Dir string
 	// Where the file came from.
 	Target Target
@@ -61,19 +66,20 @@ type File struct {
 
 // Result is what a read of an input found.
 type Result struct {
-	// The name that the heading of a report of the read starts with, or ""
-	// when the read has none. It is the path of a lone input.Path or
+	// The name that starts the heading of a report of the read, or "" when
+	// the read does not have one. It is the path of a lone input.Path or
 	// input.FS input, the name of a lone input.Stdin or input.Reader
 	// input, or the name of a lone Source.
 	Heading string
-	// The files of the read, in load order.
+	// The files of the read, in read order.
 	Files []File
-	// A sentence for each directory input that did not select any file,
-	// which names the directory and the patterns.
+	// One sentence for each directory input whose walk did not select a
+	// file. Each sentence names the directory and its include patterns.
 	Empty []string
 }
 
-// Read reads the files of in, an input.Input, in load order, as
+// Read reads the files of in, an input.Input, in read order, as
 // input.Input.Files does. Each Source that it builds takes the type rules
-// ahead of the source options of its input.
+// in rules ahead of the source options of its input. Read does not build
+// the Sources of an input.Sources input, so they do not take rules.
 var Read func(ctx context.Context, in any, rules []niceyaml.TypeRule) (*Result, error)
