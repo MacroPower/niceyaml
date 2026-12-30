@@ -1,14 +1,16 @@
-// Package rejection words the errors the go-yaml decoder returns when it
-// rejects a value, for a reader of the document rather than of the Go
-// target.
+// Package rejection words the errors that the go-yaml decoder returns when
+// it rejects a value. Its messages address a reader of the document, who
+// might not know the Go target.
 //
-// The decoder words a [yaml.TypeError] and a [yaml.OverflowError] for the
-// Go target. It names the outermost struct field on the way to the value
-// rather than the field that holds it. Those errors carry what they
-// compare in typed fields. So [Classify] writes the message from the
-// fields, with the kinds of YAML values that the document holds in place
-// of Go types. It also gives each rejection a [Label], which a caller maps
-// to an error a reader matches.
+// The decoder words the messages of a [yaml.TypeError] and a
+// [yaml.OverflowError] for the Go target. They name the Go type of the
+// target. The message of a [yaml.TypeError] can also name a struct field.
+// That field is the outermost one on the way to the value, not the field
+// that holds the value. Both errors also have fields that hold the type of
+// the target and the type or the number that they refuse. [Classify]
+// writes its message from these fields, and it names kinds of YAML values
+// in place of Go types. It also gives each rejection a [Label], which a
+// caller maps to an error that a reader matches.
 package rejection
 
 import (
@@ -32,11 +34,13 @@ const (
 	// field.
 	None Label = iota
 
-	// WrongKind labels a value of a kind its target does not take, or of
-	// another type than its target.
+	// WrongKind labels a value of a kind that its target does not take. It
+	// also labels a value of the same kind as its target but of another
+	// type.
 	WrongKind
 
-	// Overflow labels a number outside the range of its integer type.
+	// Overflow labels a number outside the range of the integer type of its
+	// target.
 	Overflow
 
 	// UnknownField labels a mapping key that does not match any field of
@@ -44,7 +48,7 @@ const (
 	UnknownField
 )
 
-// The names a rejection gives the kinds of YAML values.
+// The names that a message gives to the kinds of YAML values.
 const (
 	kindMapping  = "mapping"
 	kindSequence = "sequence"
@@ -54,41 +58,43 @@ const (
 	kindBoolean  = "boolean"
 	kindNull     = "null"
 
-	// The name of an [ast.MappingValueNode] target, which a mapping of one
-	// entry does not fill either.
+	// The name of a target of type [ast.MappingValueNode]. Such a target
+	// refuses a mapping, even one with a single entry.
 	kindMappingEntry = "mapping entry"
 
-	// The name a target takes when only a null decodes into it, as for a
-	// channel. An interface that rejects a value takes this name too.
+	// The name of a target that takes only a null, such as a channel. An
+	// interface that rejects a value has this name too.
 	kindNone = "no value"
 )
 
-// bytesType is the byte slice type that a !!binary tag reads as.
-// [kindOfType] names it apart from its kind.
+// bytesType is the type of the value that the decoder reads under a
+// !!binary tag. [kindOfType] calls it "binary" and not a sequence.
 var bytesType = reflect.TypeFor[[]byte]()
 
-// Classify returns the message of err, a rejection the go-yaml decoder
-// returned, worded for the document, and its [Label]:
+// Classify returns a message for err, worded for the document, and the
+// [Label] of err. The error is a rejection that the go-yaml decoder
+// returned:
 //
-//   - A value of the wrong kind, a [yaml.TypeError] or a
-//     [yaml.UnexpectedNodeTypeError], reads "expected integer, got
-//     string", labeled [WrongKind].
-//   - A number that overflows an integer type, a [yaml.OverflowError],
-//     reads "expected integer from -128 to 127, got 300", with the range
-//     of the type, labeled [Overflow].
-//   - An unknown field, a [yaml.UnknownFieldError], keeps the message that
-//     the decoder gave it, labeled [UnknownField]. That message names the
-//     field as the document does.
+//   - A [yaml.TypeError] or a [yaml.UnexpectedNodeTypeError] refuses a
+//     value of the wrong kind. Its message reads "expected integer, got
+//     string", and its label is [WrongKind].
+//   - A [yaml.OverflowError] refuses a number that overflows an integer
+//     type. Its message gives the range of the type, as in "expected
+//     integer from -128 to 127, got 300". Its label is [Overflow].
+//   - A [yaml.UnknownFieldError] refuses an unknown field. It keeps the
+//     message that the decoder gave it, which names the field as the
+//     document does. Its label is [UnknownField].
 //
-// The decoder can also reject a value for its Go type alone. The two types
-// then hold the same kind of value, as int8 and int do. A message from
-// kinds alone reads "expected integer, got integer", so the message reads
-// "expected integer, got integer of another type" and does not name either
-// type. A target of a go-yaml node type can refuse a node of its own kind
-// too, such as an [ast.StringNode] at a block scalar, and that message
-// reads the same way.
+// The decoder can also reject a value for its Go type alone, when that type
+// and the type of the target hold the same kind of value, such as int8 and
+// int. The kind does not tell the two types apart, so the message reads
+// "expected integer, got integer of another type". It does not name either
+// type. A target of a go-yaml node type can also refuse a node of its own
+// kind, such as an [ast.StringNode] at a block scalar. That message has the
+// same form.
 //
-// Any other error keeps the message the decoder gave it and gets [None].
+// Any other error keeps the message that the decoder gave it, and its label
+// is [None].
 func Classify(err yaml.Error) (string, Label) {
 	switch e := err.(type) { //nolint:errorlint // The decoder returns these types unwrapped.
 	case *yaml.TypeError:
@@ -97,7 +103,7 @@ func Classify(err yaml.Error) (string, Label) {
 	case *yaml.UnexpectedNodeTypeError:
 		want, got := kindOfNode(e.Expected), kindOfNode(e.Actual)
 		if e.Expected == ast.MappingValueType {
-			// The parser gives every mapping as an [ast.MappingNode], so a
+			// The parser reads every mapping as an [ast.MappingNode], so a
 			// target of this type refuses a mapping too.
 			want = kindMappingEntry
 		}
@@ -130,9 +136,9 @@ func wrongKind(want, got string) string {
 	return fmt.Sprintf("expected %s, got %s", want, got)
 }
 
-// RefusesMapping reports whether err refuses a mapping for its kind. That
-// is a [yaml.TypeError] or a [yaml.UnexpectedNodeTypeError] whose refused
-// value [Classify] names a mapping.
+// RefusesMapping reports whether [Classify] labels err [WrongKind] and
+// calls the refused value a mapping. Such an error is a [yaml.TypeError] or
+// a [yaml.UnexpectedNodeTypeError].
 func RefusesMapping(err yaml.Error) bool {
 	switch e := err.(type) { //nolint:errorlint // The decoder returns these types unwrapped.
 	case *yaml.TypeError:
@@ -144,12 +150,13 @@ func RefusesMapping(err yaml.Error) bool {
 	}
 }
 
-// kindOfType returns the kind of YAML value that the Go type t holds, for
-// the message of a rejection, and never a Go type name. A nil t is a null,
-// and a pointer names what it points to. A channel, a function, a complex
-// number, or an unsafe pointer takes only a null, so it is [kindNone]. An
-// interface is [kindNone] too. The decoder rejects a value for an interface
-// only when the interface has methods that the Go type of the value lacks.
+// kindOfType returns the name that a message gives to the kind of YAML
+// value that the Go type t holds. It does not use the Go name of t. A nil t
+// stands for a null, and a pointer has the kind of the type that it points
+// to. A channel, a function, a complex number, or an unsafe pointer takes
+// only a null, so its kind is [kindNone]. The kind of an interface is
+// [kindNone] too. The decoder rejects a value for an interface only when
+// the interface has methods that the Go type of the value lacks.
 func kindOfType(t reflect.Type) string {
 	if t == nil {
 		return kindNull
@@ -187,9 +194,9 @@ func kindOfType(t reflect.Type) string {
 	}
 }
 
-// kindOfNode returns the kind of YAML value a node of type t holds, for
-// the message of a rejection. A type that does not hold a value, such as
-// an anchor, has the name that go-yaml gives it.
+// kindOfNode returns the name that a message gives to the kind of YAML
+// value that a node of type t holds. For a type that does not hold a value,
+// such as an anchor, it returns the name that go-yaml gives the type.
 func kindOfNode(t ast.NodeType) string {
 	switch t {
 	case ast.MappingType, ast.MappingValueType:
@@ -212,7 +219,8 @@ func kindOfNode(t ast.NodeType) string {
 }
 
 // integerRange returns the lowest and the highest value of the integer
-// type t in decimal, or false for a type of any other kind.
+// type t in decimal, and true. It returns false when t is nil or not an
+// integer type.
 func integerRange(t reflect.Type) (string, string, bool) {
 	if t == nil {
 		return "", "", false

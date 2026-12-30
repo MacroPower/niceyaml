@@ -13,7 +13,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/rejection"
 )
 
-// pair is a struct the decoder reads from a mapping.
+// pair is a struct that the decoder reads from a mapping.
 type pair struct{ A, B int }
 
 func TestClassify(t *testing.T) {
