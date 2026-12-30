@@ -1204,7 +1204,7 @@
  // text of the key does not end its line. The parser refuses a flow
  // collection with a colon on its line after the `?`.
  //
-@@ -5368,13 +5636,14 @@
+@@ -5368,14 +5636,16 @@
  // so mergeKeyNode follows each alias on the way. It returns nil for any
  // other key.
  //
@@ -1214,14 +1214,16 @@
 -// before a block scalar, as in "? \"<<\"\n: |", and it reads
 -// "? !!str <<\n: |" with the key "<<".
 +// It returns nil for an explicit key outside a flow collection too,
-+// unless the key is an alias, as aliasKey describes. Go-yaml reads the
-+// "<<" under such a `?` as a string, as in "? !!str <<\n: x" and
++// unless the key is an alias of a "<<", as aliasKey describes. Go-yaml
++// reads the "<<" under such a `?` as a string, as in "? !!str <<\n: x" and
 +// "? <<\n: x". It refuses a quoted explicit key before a block scalar,
 +// as in "? \"<<\"\n: |", and it reads "? !!str <<\n: |" with the key
-+// "<<".
++// "<<". It reads a longer key there too, as in "? b<<\n: |", and so does
++// ParseBytes. So that key keeps its text, also when an alias writes it.
  func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
--	if isExplicitKey(key) && f.flow <= f.keyFlow {
-+	if isExplicitKey(key) && f.flow <= f.keyFlow && !aliasKey(key) {
+ 	explicit := isExplicitKey(key) && f.flow <= f.keyFlow
+-	if explicit {
++	if explicit && !aliasKey(key) {
  		return nil
  	}
  	held := false

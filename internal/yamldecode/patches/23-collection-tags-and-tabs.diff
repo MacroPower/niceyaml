@@ -1381,11 +1381,11 @@
  // formatFlowKey writes the key n of a flow mapping as [Formatter.formatFlow]
 -// does, except that an anchor of the key comes before its tag. The parser
 -// refuses a tag before an anchor on a flow collection that is a key, as in
--// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}". A plain "<<" key
+-// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}". A plain "<<" key,
 +// does, with an anchor of the key before its tag, as formatFlow writes it.
-+// So "{!!seq &a [1]: 1}" gives "{&a !!seq [1]: 1}". A plain "<<" key
- // that mergeKeyNode finds goes into mergeKey, so formatFlowString quotes
- // it, as formatKeyText describes.
++// So "{!!seq &a [1]: 1}" gives "{&a !!seq [1]: 1}". A plain "<<" key,
+ // or a longer key such as "b<<", that mergeKeyNode finds goes into mergeKey,
+ // so formatFlowString quotes it, as formatKeyText describes.
  //
 @@ -8656,15 +9147,29 @@
  			f.aliasTag = nil

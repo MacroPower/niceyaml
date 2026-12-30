@@ -32,6 +32,10 @@
 // marker, "...", or a byte order mark takes double quotes before a plain scalar
 // on several lines or a block scalar, as in "\"--- a\": |". The text rewrites
 // these keys only when no tag or anchor stands before the key.
+// Go-yaml finds a merge key in a plain key that is longer than "<<" and ends in
+// "<<", also with spaces and colons after it, as in "b<<: x" and "<<:: x". So
+// the text writes such a key in double quotes, as in "\"b<<\": x". Under a "?"
+// in a block mapping, the key keeps its text, because go-yaml reads it there.
 // Go-yaml refuses or misreads a "!!" tag that it does not know on many scalar
 // keys. So the text writes the tag of such a key in its verbatim form, as in
 // "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml refuses a text with

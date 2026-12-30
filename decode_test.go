@@ -53718,8 +53718,13 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 	// an alias key too. An explicit alias key quotes its "<<", because
 	// ParseBytes reads a plain "<<" under a "?" as a merge key. Go-yaml
 	// refuses a quoted key under a "?" before a block scalar, so an empty
-	// comment follows such a key. A value keeps its text. Go-yaml and an
-	// UnmarshalJSON method read the text as the document reads it.
+	// comment follows such a key. A value keeps its text.
+	//
+	// Go-yaml also finds a merge key at the end of a longer plain key, such
+	// as "b<<", "<<<", or "<<:". So the text quotes such a key too, with or
+	// without a tag. Under a "?" in a block mapping, go-yaml reads that key
+	// as a string, so the key keeps its text there. Go-yaml and an
+	// UnmarshalJSON method read each text as the document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -53951,6 +53956,118 @@ func TestDocument_Decode_TextOfTaggedMergeKey(t *testing.T) {
 		"value": {
 			input: "v: {x: !!str <<}\n",
 			want:  "{x: !!str <<}\n",
+		},
+		"longer key under a local tag": {
+			input: "v:\n  !t b<<: {x: 1}\n  c: 2\n",
+			want:  "!t \"b<<\": {x: 1}\nc: 2\n",
+		},
+		"longer key under a local tag in a flow mapping": {
+			input: "v: {!t b<<: {x: 1}, c: 2}\n",
+			want:  "{!t \"b<<\": {x: 1}, c: 2}\n",
+		},
+		"longer key under a str tag": {
+			input: "v:\n  !!str b<<: {x: 1}\n",
+			want:  "!!str \"b<<\": {x: 1}\n",
+		},
+		"longer key in a flow sequence": {
+			input: "v: [!t b<<: 1]\n",
+			want:  "[{!t \"b<<\": 1}]\n",
+		},
+		"longer key of three signs": {
+			input: "v:\n  !t <<<: {x: 1}\n",
+			want:  "!t \"<<<\": {x: 1}\n",
+		},
+		"longer key with a colon at its end": {
+			input: "v:\n  !t <<:: 1\n",
+			want:  "!t \"<<:\": 1\n",
+		},
+		"longer key with a space and a colon at its end": {
+			input: "v:\n  !t << :: 1\n",
+			want:  "!t \"<< :\": 1\n",
+		},
+		"longer key without a tag": {
+			input: "v:\n  b<<: {x: 1}\n  c: 2\n",
+			want:  "\"b<<\": {x: 1}\nc: 2\n",
+		},
+		"longer key without a tag in a flow mapping": {
+			input: "v: {b<<: {x: 1}, c: 2}\n",
+			want:  "{\"b<<\": {x: 1}, c: 2}\n",
+		},
+		"longer key whose colon ends the text": {
+			input: "v:\n  b<<:",
+			want:  "\"b<<\": null",
+		},
+		"longer key with a colon at its end whose colon ends the text": {
+			input: "v:\n  c: 1\n  <<::",
+			want:  "c: 1\n\"<<:\": null",
+		},
+		"longer flow key above its colon": {
+			input: "v: {b<<\n  : 1}\n",
+			want:  "{\"b<<\": 1}\n",
+		},
+		"longer key of a mapping alias in a flow sequence": {
+			input: "x: &x\n  !t b<<: {q: 1}\n  c: 2\nv: [*x]\n",
+			want:  "[{!t \"b<<\": {q: 1}, c: 2}]\n",
+		},
+		"alias key of a longer key": {
+			input: "x: &a b<<\nv:\n  *a : y\n",
+			want:  "\"b<<\": y\n",
+		},
+		"longer key under a str tag before a block scalar": {
+			input: "v:\n  !!str b<<: |\n    x\n",
+			want:  "\"b<<\": |\n  x\n",
+		},
+		"longer key under a local tag before a block scalar": {
+			input: "v:\n  !t b<<: |\n    x\n",
+			want:  "? !t \"b<<\" #\n: |\n  x\n",
+		},
+		"longer key after a map tag before a block scalar": {
+			input: "v: !!map b<<: |\n    x\n",
+			want:  "!!map\n   \"b<<\": |\n    x\n",
+		},
+		"anchored longer key before a block scalar": {
+			input: "v:\n  &a b<<: |\n    x\n",
+			want:  "\"b<<\": |\n  x\n",
+		},
+		"anchored longer key": {
+			input: "v:\n  &a b<<: x\n",
+			want:  "&a \"b<<\": x\n",
+		},
+		"longer key before a value on two lines": {
+			input: "v:\n  b<<: x\n    y\n",
+			want:  "\"b<<\": x\n  y\n",
+		},
+		"explicit longer key": {
+			input: "v:\n  ? b<<\n  : 1\n",
+			want:  "? b<<\n: 1\n",
+		},
+		"explicit alias key of a longer key": {
+			input: "x: &a b<<\nv:\n  ? *a\n  : y\n",
+			want:  "? b<<\n: y\n",
+		},
+		"explicit alias key of a longer key before a block scalar": {
+			input: "x: &a b<<\nv:\n  ? *a\n  : |\n    y\n",
+			want:  "? b<<\n: |\n  y\n",
+		},
+		"explicit longer key in a flow mapping": {
+			input: "v: {? b<< : 1}\n",
+			want:  "{? \"b<<\" : 1}\n",
+		},
+		"explicit longer key in a flow sequence": {
+			input: "v: [? b<< : {x: 1}]\n",
+			want:  "[{? \"b<<\" : {x: 1}}]\n",
+		},
+		"explicit alias key of a longer key in a flow mapping": {
+			input: "x: &a b<<\nv: {? *a : 1}\n",
+			want:  "{? \"b<<\": 1}\n",
+		},
+		"value that ends as a longer key": {
+			input: "v:\n  k: b<<\n",
+			want:  "k: b<<\n",
+		},
+		"flow value that ends as a longer key": {
+			input: "v: {k: b<<, c: 2}\n",
+			want:  "{k: b<<, c: 2}\n",
 		},
 	}
 

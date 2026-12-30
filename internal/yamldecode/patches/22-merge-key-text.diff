@@ -5,12 +5,12 @@
  	// sequence writes the "}" before its next entry or its end.
  	openPair bool
 +	// mergeKey is the plain "<<" under a tag or an alias of the key that
-+	// formatKeyText writes, as mergeKeyNode finds it. It is nil otherwise.
-+	// Go-yaml reads "<<:" as a merge key there, so flowPlain quotes the
-+	// scalar.
++	// formatKeyText writes, or a longer plain key such as "b<<" or "<<:",
++	// as mergeKeyNode finds it. It is nil otherwise. Go-yaml reads a merge
++	// key there, so flowPlain quotes the scalar.
 +	mergeKey *ast.StringNode
 +	// mergePair is the pair of the key that formatKeyText writes, while
-+	// mergeKey holds the "<<" of that key. It is nil otherwise.
++	// mergeKey holds the scalar of that key. It is nil otherwise.
 +	mergePair *ast.MappingValueNode
 +	// underMerge reports whether the innermost pair that the formatter
 +	// writes has a merge key, as enterPair sets it. The value of that pair
@@ -19,14 +19,15 @@
  	// block is the column, counted from 0, from which the scanner counts
  	// the indentation indicator of a block scalar in the node that the
  	// formatter writes. That column is the column of the block collection
-@@ -1823,7 +1828,9 @@
+@@ -1823,7 +1828,10 @@
  // left of the last key or `?` that it read, also inside a flow collection.
  // It quotes a plain scalar that holds a colon too, as in {":b": c} and
  // {a: ["b:c"]}. In a flow mapping, go-yaml's scanner reads the colon of
 -// most such scalars as the value indicator of a pair. The
 +// most such scalars as the value indicator of a pair. In
 +// any context, it quotes the key that mergeKey holds, as in
-+// "!!str \"<<\": x". Go-yaml reads that "<<" as a merge key. The
++// "!!str \"<<\": x" and "\"b<<\": x". Without the quotes, go-yaml reads
++// a merge key there, also at the end of the longer key "b<<". The
  // blanks and the line breaks around the scalar, and a line comment that
  // the parser dropped after it, keep their place. When flowPlain quotes
  // the scalar, it writes a space for each tab of the blanks right after
@@ -125,7 +126,7 @@
  // endsLine reports whether text ends with a line break.
  func endsLine(text string) bool {
  	return strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
-@@ -3896,11 +3943,26 @@
+@@ -3896,11 +3943,31 @@
  // anchor of the alias in flow style on one line. Under the `?` of an
  // explicit key, the comments after the name of that anchor end their
  // lines inside the key.
@@ -139,6 +140,11 @@
 +// other tag. An alias key whose anchor holds a plain "<<" reads as the
 +// string "<<" too, so the text of that anchor takes the quotes, as in
 +// "\"<<\": y" for the "*a : y" of "a: &a <<\n*a : y".
++//
++// A longer plain key that endsMergeKey reports goes into mergeKey too, with
++// or without a tag. The scanner reads such a key as a string, but go-yaml
++// finds a merge key at its end, as in "b<<: x" and "<<:: x". So the text
++// quotes it, as in "\"b<<\": x" and "\"<<:\": x".
  func (f *Formatter) formatKeyText(key ast.Node) string {
  	if !isExplicitKey(key) {
  		f.implicitKey++
@@ -181,16 +187,18 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); !ok || f.flow > 0 || !hasColon(n) {
  		return text
  	}
-@@ -4736,6 +4827,78 @@
+@@ -4736,6 +4827,94 @@
  	return f.origin(key.GetToken())
  }
  
 +// mergeKeyNode returns the plain scalar "<<" that key writes, when a tag
-+// or an alias holds the scalar. It steps past the `?` of an explicit key
-+// and past anchors. It follows an alias to the node of its anchor, also
-+// under a tag, as in "!t *a". The decoder reads the alias under a custom
-+// tag as the alias alone, as aliasThroughTag describes. So the text of
-+// that key writes the "<<" of the anchor without the tag. The node of the
++// or an alias holds the scalar. It also returns a longer plain scalar that
++// endsMergeKey reports, such as "b<<" or "<<:", with or without a tag or an
++// alias. It steps past the `?` of an explicit key and past anchors. It
++// follows an alias to the node of its anchor, also under a tag, as in
++// "!t *a". The decoder reads the alias under a custom tag as the alias
++// alone, as aliasThroughTag describes. So the text of that key writes the
++// scalar of the anchor, such as the "<<", without the tag. The node of the
 +// anchor can be another alias under a tag, as in "b: &b !t *a\n*b : y",
 +// so mergeKeyNode follows each alias on the way. It returns nil for any
 +// other key.
@@ -201,7 +209,8 @@
 +// before a block scalar, as in "? \"<<\"\n: |", and it reads
 +// "? !!str <<\n: |" with the key "<<".
 +func (f *Formatter) mergeKeyNode(key ast.Node) *ast.StringNode {
-+	if isExplicitKey(key) && f.flow <= f.keyFlow {
++	explicit := isExplicitKey(key) && f.flow <= f.keyFlow
++	if explicit {
 +		return nil
 +	}
 +	held := false
@@ -225,27 +234,40 @@
 +				return nil
 +			}
 +		case *ast.StringNode:
-+			if !held || k.Token == nil || k.Token.Type != token.StringType || k.Value != "<<" {
++			if k.Token == nil || k.Token.Type != token.StringType {
 +				return nil
 +			}
-+			return k
++			if k.Value == "<<" && held || !explicit && endsMergeKey(k.Value) {
++				return k
++			}
++			return nil
 +		default:
 +			return nil
 +		}
 +	}
 +}
 +
++// endsMergeKey reports whether value, the value of a plain key, is longer
++// than "<<" and ends in "<<", also with spaces and colons after it, as
++// "b<<", "<<<", and "<<:" do. Go-yaml's scanner looks for a merge key at
++// each "<" of a plain scalar. It finds one in the last two "<" of such a key
++// when a blank or a line break follows the colon of the key.
++func endsMergeKey(value string) bool {
++	return value != "<<" && strings.HasSuffix(strings.TrimRight(value, " :"), "<<")
++}
++
 +// mergeKeyBeforeContinuedValue reports whether n, a tag that stringTag
-+// reports, holds the "<<" of mergeKey on an implicit key of a block mapping
-+// before a value that continuedValue reports, as in "!!str <<: |" and
-+// "!!str <<: x\n  y". The tag can hold the "<<" through an alias, as in
-+// "!!str *a : |" when a anchors a plain "<<". The tag can also sit in the
-+// anchor of an alias key, as in "*a : |" when a anchors "!!str <<".
++// reports, holds the scalar of mergeKey on an implicit key of a block
++// mapping before a value that continuedValue reports, as in "!!str <<: |",
++// "!!str <<: x\n  y", and "!!str b<<: |". The tag can hold the scalar
++// through an alias, as in "!!str *a : |" when a anchors a plain "<<" or
++// "b<<". The tag can also sit in the anchor of an alias key, as in
++// "*a : |" when a anchors "!!str <<" or "!!str b<<".
 +// mergeKeyNode follows each alias on the way. niceyaml: go-yaml refuses a
 +// tagged key before such a value, as in "!!str \"<<\": |". It reads
-+// "\"<<\": |" with the key "<<", as the decoder reads the key. A
-+// double-quoted scalar reads as a string, so the text of such a key leaves
-+// out the tag.
++// "\"<<\": |" with the key "<<" and "\"b<<\": |" with the key "b<<", as
++// the decoder reads the keys. A double-quoted scalar reads as a string, so
++// the text of such a key leaves out the tag.
 +func (f *Formatter) mergeKeyBeforeContinuedValue(n *ast.TagNode) bool {
 +	pair := f.mergePair
 +	if pair == nil || f.flow > f.keyFlow || isExplicitKey(pair.Key) || !hasColon(pair) || !stringTag(n) {
@@ -265,10 +287,10 @@
  // formatTagBody writes n without the comment lines above it.
  func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 +	if f.mergeKeyBeforeContinuedValue(n) {
-+		// niceyaml: go-yaml refuses the tagged "<<" key before a continued
-+		// value, as mergeKeyBeforeContinuedValue describes. So the
-+		// formatter writes the key without the tag, and flowPlain quotes
-+		// the "<<".
++		// niceyaml: go-yaml refuses a tagged "<<" key, or a longer key
++		// such as "b<<", before a continued value, as
++		// mergeKeyBeforeContinuedValue describes. So the formatter writes
++		// the key without the tag, and flowPlain quotes its scalar.
 +		if text, ok := f.aliasWithoutTag(n); ok {
 +			return text
 +		}
@@ -305,9 +327,9 @@
  // does, except that an anchor of the key comes before its tag. The parser
  // refuses a tag before an anchor on a flow collection that is a key, as in
 -// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}".
-+// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}". A plain "<<" key
-+// that mergeKeyNode finds goes into mergeKey, so formatFlowString quotes
-+// it, as formatKeyText describes.
++// "{!!seq &a [1]: 1}", and reads "{&a !!seq [1]: 1}". A plain "<<" key,
++// or a longer key such as "b<<", that mergeKeyNode finds goes into mergeKey,
++// so formatFlowString quotes it, as formatKeyText describes.
  //
  // An implicit key sits on one line. An explicit key keeps the comments
  // after the name of the anchor of an alias and the line comments of its
@@ -328,10 +350,10 @@
  			return f.flowProps(props, f.flowComment(g), f.formatFlowNull(nn, value))
  		}
 +		if f.mergeKeyBeforeContinuedValue(nn) {
-+			// niceyaml: an alias key writes the "<<" of its anchor
-+			// without the str tag of the anchor before a continued value,
-+			// as formatTagBody writes the key. The line comment of the
-+			// tag stays.
++			// niceyaml: an alias key writes the "<<" of its anchor, or a
++			// longer key such as "b<<", without the str tag of the anchor
++			// before a continued value, as formatTagBody writes the key.
++			// The line comment of the tag stays.
 +			return f.flowProps("", f.flowComment(f.lineComment(nn.Comment, nn.Start)), f.formatFlow(nn.Value))
 +		}
  		if f.aliasThroughTag(nn) {
