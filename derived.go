@@ -77,9 +77,9 @@ type Place struct {
 // turns them off for a copy that passed them already. Such a Source keeps
 // the bounds that the limits of home put on its aliases and its tag
 // prefixes, because the text holds the aliases and the tags of home. The
-// text itself can be longer than the limits of home. So a merge of such a
-// Source counts only the bytes that its tag prefixes add against the
-// document byte limit of home.
+// text itself can be longer than the limits of home. So a decode or a merge
+// of such a Source counts only the bytes that its tag prefixes add against
+// the document byte limit of home.
 //
 // The example expands environment variables before the parse and binds
 // each error at the range that a map of the expansion gives:

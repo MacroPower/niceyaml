@@ -1066,7 +1066,10 @@ func DecodeOptions(opts ...DecodeOption) DecodeOption {
 // limit of the [Source] set bounds on that text. When the text passes
 // them, DecodeInto returns an error that matches ErrExcessiveAliasing and
 // [ErrLimit]. The error binds at the outermost alias that the decoder was
-// writing.
+// writing. Where a value of v can read text, DecodeInto also returns an
+// error that matches ErrLimit when the document passes its byte limit with
+// each tag prefix written out. The Limits section of the package
+// documentation describes both bounds.
 //
 // A step that fails before the go-yaml decoder runs leaves v as it is. A
 // decode that fails at the bounds on the text of aliases can leave v
@@ -1123,6 +1126,11 @@ func (n *Node) decodeInto(ctx context.Context, v any, cfg decodeConfig) error {
 		err = aliasing.CheckDecodeText(decodedValue{n})
 		if err != nil {
 			return n.aliasingError(err)
+		}
+
+		err = n.checkTagText()
+		if err != nil {
+			return err
 		}
 	}
 
@@ -1251,8 +1259,7 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 		[]yamldecode.DecodeOption{
 			yamldecode.ResolveAlias(n.doc.resolveAlias),
 			yamldecode.ResolveMergeAlias(n.doc.resolveMergeAlias),
-			yamldecode.Directives(n.tagDirectives()),
-			yamldecode.TagText(n.foreignTagText()),
+			yamldecode.TagText(n.tagText()),
 			yamldecode.CallbackError(n.newCallbackError),
 		},
 		cfg.unmarshalers.YAMLOptions(),
@@ -1273,92 +1280,22 @@ func (n *Node) newDecoder(cfg decodeConfig, extra ...yamldecode.DecodeOption) *y
 	return yamldecode.NewDecoder(bytes.NewReader(nil), append(opts, extra...)...)
 }
 
-// tagDirectives returns the %TAG lines of the preamble of the document of
-// n, each written once and ending in a line break. It leaves out the other
-// directives, the comments, and the markers of the preamble. The text that
-// the decoder hands an unmarshaler starts with these lines, so each tag in
-// it reads as the document reads it. [yamldecode.Directives] leaves out a
-// "%TAG !!" line with the core prefix.
-func (n *Node) tagDirectives() string {
-	var sb strings.Builder
-
-	tks := n.doc.tokens[:n.doc.preamble]
-	for i, tk := range tks {
-		if tk == nil || tk.Type != token.DirectiveType || tk.Position == nil {
-			continue
-		}
-
-		// The lexer splits a directive line into the directive token and a
-		// token for its name and for each of its parameters.
-		var parts []string
-
-		for _, next := range tks[i+1:] {
-			if next == nil || next.Position == nil || next.Position.Line != tk.Position.Line ||
-				next.Type == token.CommentType || next.Type == token.DirectiveType {
-				break
-			}
-
-			parts = append(parts, next.Value)
-		}
-
-		if len(parts) == 3 && parts[0] == "TAG" {
-			sb.WriteString("%TAG " + parts[1] + " " + parts[2] + "\n")
-		}
-	}
-
-	return sb.String()
-}
-
-// foreignTagText returns the function of [yamldecode.TagText] for a decode
-// of n. The text that the decoder hands an unmarshaler starts with the
-// %TAG lines of the document of n, as [Node.tagDirectives] writes them. An
-// alias can read a node of a reference document, whose tags read under the
-// directives of that document. So the function returns the verbatim form
-// of each tag of such a node that names another tag under the directives
-// of the document of n, such as "!<tag:x,2000:x>" for "!e!x" when a
-// directive of the reference document gives "!e!" the prefix
-// "tag:x,2000:". A verbatim form escapes each byte that is not a URI
-// character, as [yamlscan.VerbatimTag] does. Every other tag keeps its
-// text.
-func (n *Node) foreignTagText() func(*token.Token) (string, bool) {
-	if len(n.source.references) == 0 {
-		return nil
-	}
-
-	var own *yamlscan.TagHandles
-
-	foreign := n.tagHandles()
-	ownHandles := func() *yamlscan.TagHandles {
-		if own == nil {
-			own = &yamlscan.TagHandles{}
-			for _, ptk := range n.doc.tokens[:n.doc.preamble] {
-				own.Track(ptk)
-			}
-		}
-
-		return own
-	}
+// tagText returns the function of [yamldecode.TagText] for a decode of n.
+// The text that the decoder hands an unmarshaler does not hold a %TAG
+// directive. So the function returns the verbatim form of each tag whose
+// handle a %TAG directive of its own document declares, such as
+// "!<tag:x,2000:y>" for "!e!y" when a directive gives "!e!" the prefix
+// "tag:x,2000:". The document of a tag is the document of n or a reference
+// document, as [Node.tagHandles] finds it. Every other tag keeps its text.
+func (n *Node) tagText() func(*token.Token) (string, bool) {
+	handles := n.tagHandles()
 
 	return func(tk *token.Token) (string, bool) {
-		if n.doc.holds(tk) {
-			return "", false
+		if h := handles(tk); h != nil {
+			return h.Verbatim(tk.Value)
 		}
 
-		handles := foreign(tk)
-		if handles == nil {
-			return "", false
-		}
-
-		tag, ok := handles.Resolve(tk.Value)
-		if !ok {
-			return "", false
-		}
-
-		if read, ok := ownHandles().Resolve(tk.Value); ok && read == tag {
-			return "", false
-		}
-
-		return yamlscan.VerbatimTag(tag), true
+		return "", false
 	}
 }
 

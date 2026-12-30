@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -197,11 +198,20 @@ func BenchmarkNode_Decode_ProblemsBesideReferenceMerge(b *testing.B) {
 // BenchmarkNode_DecodeScoped decodes each item of a list through the node
 // of the item. The items of a merge layout take their value from defaults
 // through a merge key. The items of the anchored layout also define an
-// anchor each.
+// anchor each. The items of the text layout decode into a type with a field
+// that reads text, which the items leave out. The document has a byte limit
+// there, so each decode checks its tags against the limit. The time for each
+// item does not grow with the number of items.
 func BenchmarkNode_DecodeScoped(b *testing.B) {
 	type item struct {
 		Name  string `yaml:"name"`
 		Value int    `yaml:"value"`
+	}
+
+	type textItem struct {
+		Addr  *netip.Addr `yaml:"addr"`
+		Name  string      `yaml:"name"`
+		Value int         `yaml:"value"`
 	}
 
 	// The defaults that the entries of a merge layout and of an anchored
@@ -225,25 +235,35 @@ func BenchmarkNode_DecodeScoped(b *testing.B) {
 		"    name: item_%[1]d",
 	)
 
+	noLimits := yamltest.NoSizeLimits()
+	limits := []niceyaml.SourceOption{
+		niceyaml.WithByteLimit(1 << 20),
+		niceyaml.WithDocumentByteLimit(1 << 20),
+	}
+
 	sizes := []struct {
-		name  string
-		head  string
-		entry string
-		items int
+		decode func(context.Context, *niceyaml.Node) error
+		name   string
+		head   string
+		entry  string
+		opts   []niceyaml.SourceOption
+		items  int
 	}{
-		{"items_100", "", sourceBenchItem, 100},
-		{"items_1000", "", sourceBenchItem, 1000},
-		{"merge_items_100", defaults, merge, 100},
-		{"merge_items_1000", defaults, merge, 1000},
-		{"merge_items_4000", defaults, merge, 4000},
-		{"anchored_items_4000", defaults, anchored, 4000},
+		{decodeAs[item](), "items_100", "", sourceBenchItem, noLimits, 100},
+		{decodeAs[item](), "items_1000", "", sourceBenchItem, noLimits, 1000},
+		{decodeAs[item](), "merge_items_100", defaults, merge, noLimits, 100},
+		{decodeAs[item](), "merge_items_1000", defaults, merge, noLimits, 1000},
+		{decodeAs[item](), "merge_items_4000", defaults, merge, noLimits, 4000},
+		{decodeAs[item](), "anchored_items_4000", defaults, anchored, noLimits, 4000},
+		{decodeAs[textItem](), "text_items_100", "", sourceBenchItem, limits, 100},
+		{decodeAs[textItem](), "text_items_1000", "", sourceBenchItem, limits, 1000},
 	}
 
 	for _, sz := range sizes {
 		doc := yamltest.FirstDocument(
 			b,
 			sz.head+"items:\n"+yamltest.GenerateLines(sz.items, sz.entry),
-			yamltest.NoSizeLimits()...,
+			sz.opts...,
 		)
 
 		items, err := doc.Nodes(paths.Current().Child("items").IndexAll())
@@ -254,12 +274,14 @@ func BenchmarkNode_DecodeScoped(b *testing.B) {
 
 			for b.Loop() {
 				for _, it := range items {
-					_, err := it.Decode[item](b.Context())
+					err := sz.decode(b.Context(), it)
 					if err != nil {
 						b.Fatal(err)
 					}
 				}
 			}
+
+			yamltest.ReportTimePer(b, sz.items, "item")
 		})
 	}
 }

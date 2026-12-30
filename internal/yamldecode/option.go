@@ -8,7 +8,6 @@ import (
 	"context"
 	"io"
 	"reflect"
-	"strings"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/token"
@@ -394,8 +393,8 @@ func StartValue(start func(reflect.Type, ast.Node) reflect.Value) DecodeOption {
 // anyTagHandle makes the decoder read a tag with a named handle, such as
 // "!e!" in "!e!int", that no %TAG directive of its document declares. The
 // decoder reads the text that it writes from a node for an unmarshaler
-// with it, because the text can lack the directives of the document of the
-// node.
+// with it. The text keeps such a tag when the decoder does not know the
+// directives of the document of the node.
 func anyTagHandle() DecodeOption {
 	return func(d *Decoder) error {
 		d.anyTagHandle = true
@@ -403,52 +402,17 @@ func anyTagHandle() DecodeOption {
 	}
 }
 
-// Directives gives the decoder the %TAG lines of the document of the node
-// that it decodes with [Decoder.DecodeFromNode], each line ending in a
-// line break. The text that the decoder hands an unmarshaler then starts
-// with those lines and a "---" line, so each tag in the text reads as the
-// document reads it. The text leaves out a "%TAG !!" line with the prefix
-// "tag:yaml.org,2002:", because go-yaml reads the token after every tag as
-// a string under any "%TAG !!" line. Empty text, or text of only such a
-// line, leaves the text of each value as the decoder writes it.
-// [Decoder.Decode] reads the %TAG lines of each document of its stream and
-// uses them in place of the lines of Directives.
-func Directives(text string) DecodeOption {
-	return func(d *Decoder) error {
-		var lines strings.Builder
-		for line := range strings.Lines(text) {
-			fields := strings.Fields(line)
-			if len(fields) == 3 && fields[0] == "%TAG" && coreSecondaryDirective(fields[1], fields[2]) {
-				continue
-			}
-			lines.WriteString(line)
-		}
-		d.nodeDirectives = lines.String()
-		return nil
-	}
-}
-
-// coreSecondaryDirective reports whether a %TAG directive gives handle the
-// prefix prefix, when handle is "!!" and prefix is "tag:yaml.org,2002:",
-// the default prefix of that handle. The parser reads such a directive as
-// no directive, so a tag such as "!!int" reads as it does without the
-// directive. Go-yaml reads the token after every tag as a string under any
-// "%TAG !!" line, so it reads "a: !!int 1" under such a line as {a: "1"}.
-// The text that the decoder hands an unmarshaler therefore leaves the line
-// out.
-func coreSecondaryDirective(handle, prefix string) bool {
-	return handle == "!!" && prefix == "tag:yaml.org,2002:"
-}
-
 // TagText has the decoder ask text for the text of each tag token that it
 // writes in the text that it hands an unmarshaler. The function returns
 // the text that the decoder writes in place of the text of the token, or
-// false to keep the text of the token. An alias can read a node of another
-// document, such as a reference document, whose %TAG directives the text
-// does not hold. So the function can return a form of each tag of such a
-// node that names its tag under the directives of the text, such as
-// "!<tag:x,2000:x>" for "!e!x" when a directive of that document gives
-// "!e!" the prefix "tag:x,2000:".
+// false to keep the text of the token. The text of the unmarshaler does
+// not hold a %TAG directive. So the function returns the verbatim form of
+// each tag whose handle a directive of its document declares, such as
+// "!<tag:x,2000:y>" for "!e!y" when a directive gives "!e!" the prefix
+// "tag:x,2000:". [Decoder.Decode] finds that form for the tags of its
+// stream itself. A decode of a node with [Decoder.DecodeFromNode] needs
+// the function, because the decoder does not read the directives of the
+// document of the node.
 func TagText(text func(tag *token.Token) (string, bool)) DecodeOption {
 	return func(d *Decoder) error {
 		d.tagText = text

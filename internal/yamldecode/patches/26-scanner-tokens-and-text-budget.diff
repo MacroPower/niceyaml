@@ -72,7 +72,7 @@
  func getAnchorMap(ctx context.Context) map[string]struct{} {
 --- a/decode.go
 +++ b/decode.go
-@@ -54,11 +54,15 @@
+@@ -53,11 +53,15 @@
  	steps                int
  	aliasDepth           int
  	aliasNodesLeft       int
@@ -89,7 +89,7 @@
  	// resolveMergeAlias, from ResolveMergeAlias, binds each alias that the
  	// decoder enters under a merge key.
  	resolveMergeAlias func(*ast.AliasNode) (ast.Node, bool)
-@@ -332,7 +336,9 @@
+@@ -330,7 +334,9 @@
  // [ResolveAlias] binds to a null still closes the loop. The entries that
  // a merge of an alias brings in repeat the text of its anchor, so the
  // returned ctx marks their reads as reads through an alias, which charge
@@ -100,7 +100,7 @@
  func (d *Decoder) enterMerge(ctx context.Context, node ast.Node) (context.Context, error) {
  	for {
  		alias, ok := nodeContent(node).(*ast.AliasNode)
-@@ -343,7 +349,10 @@
+@@ -341,7 +347,10 @@
  		if d.isOpen(ctx, key) {
  			return ctx, &MergeLoopError{Alias: alias}
  		}
@@ -112,7 +112,7 @@
  		node = d.anchorNodeMap[key]
  	}
  }
-@@ -433,6 +442,9 @@
+@@ -431,6 +440,9 @@
  		}
  		switch n := node.(type) {
  		case *ast.TagNode:
@@ -122,7 +122,7 @@
  			return d.mapEntries(ctx, n.Value, isMerge)
  		case *ast.AnchorNode:
  			d.anchorNodeMap[d.anchorKey(n)] = d.anchored(n)
-@@ -967,9 +979,38 @@
+@@ -965,9 +977,38 @@
  // than [AliasBudget] allows.
  var ErrAliasBudget = errors.New("aliases repeat more of the document than the alias budget allows")
  
@@ -162,7 +162,7 @@
  //
  // The decoder goes on after the error of an element or a field, so the
  // error of tick stays: every later tick returns it, and the decode returns
-@@ -985,7 +1026,7 @@
+@@ -983,7 +1024,7 @@
  	if d.bounded && d.aliasDepth > 0 {
  		d.aliasNodesLeft--
  	}
@@ -171,7 +171,7 @@
  		d.stopped = ErrAliasBudget
  	}
  	return d.stopped
-@@ -2071,15 +2112,29 @@
+@@ -2088,15 +2129,29 @@
  		if err != nil {
  			return nil, err
  		}
@@ -208,7 +208,7 @@
  		if err != nil {
  			return nil, errors.ErrSyntax("value is not base64", n.Value.GetToken())
  		}
-@@ -2187,6 +2242,9 @@
+@@ -2204,6 +2259,9 @@
  		}
  		return d.getMapNode(node, isMerge)
  	case *ast.TagNode:
@@ -218,7 +218,7 @@
  		return d.getMapNode(n.Value, isMerge)
  	case *ast.SequenceNode:
  		if !isMerge {
-@@ -2226,6 +2284,9 @@
+@@ -2243,6 +2301,9 @@
  		return d.getArrayNode(node)
  	}
  	if tag, ok := node.(*ast.TagNode); ok {
@@ -228,7 +228,7 @@
  		return d.getArrayNode(tag.Value)
  	}
  	arrayNode, ok := node.(ast.ArrayNode)
-@@ -2327,40 +2388,65 @@
+@@ -2343,40 +2404,64 @@
  	})
  }
  
@@ -272,13 +272,12 @@
 +func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (string, error) {
  	node = d.written(node)
 -	left := d.aliasBytesLeft
--	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.directives, d.tagText)
+-	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, d.textBudget(), &d.origins, d.textOfTag)
 -	if d.bounded && (d.aliasDepth > 0 || readsThroughAlias(ctx)) {
 -		if charged := left - d.aliasBytesLeft; charged < len(text) {
 -			d.aliasBytesLeft -= len(text) - charged
 +	if !d.bounded {
-+		text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.directives, d.tagText)
-+		return d.directivePrefix(handles) + text, nil
++		return format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.textOfTag), nil
 +	}
 +	if err, ok := d.stopped.(*AliasBudgetError); ok {
 +		return "", err
@@ -286,13 +285,13 @@
 +	alias, whole := d.textAlias(ctx)
 +	left := d.aliasText.Bytes
 +	d.aliasText.Whole = whole
-+	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, &d.origins, d.directives, d.tagText)
++	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, &d.origins, d.textOfTag)
 +	if whole && !d.aliasText.Spent() {
 +		if charged := left - d.aliasText.Bytes; charged < len(text) {
 +			d.aliasText.Bytes -= len(text) - charged
  		}
  	}
--	return d.directivePrefix(handles) + text
+-	return text
 +	if d.aliasText.Spent() {
 +		err := &AliasBudgetError{Alias: d.aliasText.Alias, Depth: d.aliasText.Deep}
 +		if whole && alias != nil {
@@ -301,7 +300,7 @@
 +		d.stopped = err
 +		return "", err
 +	}
-+	return d.directivePrefix(handles) + text, nil
++	return text, nil
  }
  
  func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
@@ -314,8 +313,8 @@
  	}
  	return []byte(doc), nil
  }
-@@ -2376,15 +2462,18 @@
- 	return lines + "---\n"
+@@ -2394,15 +2479,18 @@
+ 	return d.handles.Verbatim(tk.Value)
  }
  
 -func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
@@ -326,8 +325,8 @@
 +		return nil, false, err
 +	}
  	var v string
- 	// The node can come from a document whose %TAG directives the text
- 	// does not hold, such as a reference document of an alias.
+ 	// The node can come from a document whose %TAG directives the decoder
+ 	// does not know, such as a reference document of an alias.
  	if err := UnmarshalWithOptions([]byte(doc), &v, anyTagHandle()); err != nil {
 -		return nil, false
 +		return nil, false, nil
@@ -337,7 +336,7 @@
  }
  
  type jsonUnmarshaler interface {
-@@ -2522,9 +2611,9 @@
+@@ -2536,9 +2624,9 @@
  	}
  
  	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
@@ -350,7 +349,7 @@
  		}
  		if ok {
  			if err := unmarshaler.UnmarshalText(b); err != nil {
-@@ -3507,6 +3596,9 @@
+@@ -3545,6 +3633,9 @@
  		anchor, exists := d.anchorNodeMap[aliasName]
  		if exists {
  			// The alias reads its anchor, so an alias inside reads as null.
@@ -360,7 +359,7 @@
  			// A resolver binds an alias inside its own anchor to a null of
  			// the token of the alias, which no anchor holds.
  			unmarshals = anchor != nil && anchor.Type() == ast.NullType &&
-@@ -3709,16 +3801,19 @@
+@@ -3747,16 +3838,19 @@
  // pointer to one. So a tag that reads a null as another value, such as
  // "!!str", gives that value there. Maps, structs, slices, and arrays, and
  // pointers to them, read a tagged null as null. They read a tagged alias
@@ -390,7 +389,7 @@
  func (d *Decoder) readsNull(ctx context.Context, typ reflect.Type, node ast.Node) ([]*ast.AnchorNode, bool) {
  	var (
  		read    map[string]struct{}
-@@ -3766,6 +3861,9 @@
+@@ -3804,6 +3898,9 @@
  		case *ast.MappingKeyNode:
  			node = n.Value
  		case *ast.TagNode:
@@ -400,7 +399,7 @@
  			tagged = true
  			nulled = nulled || isNullTag(n)
  			converted = converted || !nulled && !keepsNull(n)
-@@ -3907,16 +4005,24 @@
+@@ -3945,16 +4042,24 @@
  	}
  }
  
@@ -430,7 +429,7 @@
  		case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
  			*ast.InfinityNode, *ast.NanNode:
  			tk := n.GetToken()
-@@ -3930,6 +4036,42 @@
+@@ -3968,6 +4073,42 @@
  	}
  }
  
@@ -473,7 +472,7 @@
  // collectionType returns the type of the value that a decode into an
  // interface reads from node, and true, when node holds a mapping or a
  // sequence under its anchors and its tags. It follows each alias to the
-@@ -5368,6 +5510,67 @@
+@@ -5406,6 +5547,67 @@
  	return nil
  }
  
@@ -541,7 +540,7 @@
  func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
  	var parseMode parser.Mode
  	if d.toCommentMap != nil {
-@@ -5384,6 +5587,10 @@
+@@ -5422,6 +5624,10 @@
  	if err != nil {
  		return nil, err
  	}
@@ -551,7 +550,7 @@
 +	trimInputEnd(f, bytes)
  	normalizedFile := &ast.File{}
  	// The parser reads each directive as a document of its own. The %TAG
- 	// lines of the directives before a document go to that document, and
+ 	// directives before a document declare handles for that document, and
 --- a/decode_test.go
 +++ b/decode_test.go
 @@ -470,15 +470,15 @@
@@ -575,7 +574,7 @@
  
 --- a/format/format.go
 +++ b/format/format.go
-@@ -7,6 +7,7 @@
+@@ -8,6 +8,7 @@
  	"sort"
  	"strconv"
  	"strings"
@@ -583,7 +582,7 @@
  
  	"github.com/goccy/go-yaml/ast"
  	"github.com/goccy/go-yaml/token"
-@@ -30,9 +31,9 @@
+@@ -27,9 +28,9 @@
  // anchor that an alias reads. An alias that key binds to a null node that
  // holds the token of the alias reads as null.
  //
@@ -596,17 +595,17 @@
  //
  // The formatter reads every token of the parse of n once and keeps what it
  // read in origins, when origins is not nil. A caller that formats many nodes
-@@ -49,7 +50,7 @@
- // whose %TAG directives the text does not hold. So tagText can return a
- // form of each tag of that node that names its tag under directives, such
- // as its verbatim form.
--func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) (string, string) {
-+func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) (string, string) {
+@@ -40,7 +41,7 @@
+ // the text of the token. The text that FormatNodeWithResolvedAlias returns
+ // does not hold a %TAG directive. So tagText returns the verbatim form of
+ // each tag whose handle a %TAG directive of its document declares.
+-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *int, origins *Origins, tagText func(*token.Token) (string, bool)) string {
++func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins *Origins, tagText func(*token.Token) (string, bool)) string {
  	tk := getFirstToken(n)
  	if tk == nil {
- 		return "", ""
-@@ -72,6 +73,71 @@
- 	return text, formatter.usedHandles(text)
+ 		return ""
+@@ -59,6 +60,71 @@
+ 	return formatter.format(n)
  }
  
 +// Budget bounds the text that [FormatNodeWithResolvedAlias] writes for
@@ -677,7 +676,7 @@
  func FormatNode(n ast.Node) string {
  	tk := getFirstToken(n)
  	if tk == nil {
-@@ -349,7 +415,15 @@
+@@ -336,7 +402,15 @@
  	ends             map[string]scalarEnd
  	collections      map[string]bool
  	aliasKey         func(*ast.AliasNode) string
@@ -691,10 +690,10 @@
 +	charged int
 +	level   int
 +	outer   *ast.AliasNode
- 	// secondaryHandle reports whether the %TAG lines that the text starts
- 	// with declare the "!!" handle, as secondaryHandle reports for them.
- 	secondaryHandle bool
-@@ -419,7 +493,9 @@
+ 	// tagText returns the text that the formatter writes in place of the
+ 	// text of a tag token, as FormatNodeWithResolvedAlias takes it, or nil.
+ 	tagText func(*token.Token) (string, bool)
+@@ -392,7 +466,9 @@
  	// commentIndent is the indent of the alias whose text ends its line,
  	// when the formatter has written only comments after that text. It is
  	// -1 otherwise. A comment line deeper than the alias would read as the
@@ -705,7 +704,7 @@
  	commentIndent int
  	// moved holds the tokens of the comments that the formatter wrote
  	// ahead of the entry of a flow collection that holds them. The
-@@ -538,6 +614,9 @@
+@@ -511,6 +587,9 @@
  	// quoted is the token of the plain scalar that origin writes
  	// double-quoted, as quotedScalar or colonScalar reports it.
  	quoted *token.Token
@@ -715,7 +714,7 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1347,6 +1426,142 @@
+@@ -1325,6 +1404,142 @@
  	return -1
  }
  
@@ -858,7 +857,7 @@
  // indentPast moves each line in lines that holds more than blanks right
  // by the same count of spaces, so that the leftmost of those lines starts
  // with indent spaces. It changes nothing when each of those lines starts
-@@ -1487,9 +1707,6 @@
+@@ -1475,9 +1690,6 @@
  		// between a quoted key and its colon, as in "{'a'\t: 1}".
  		text = quoteTabs(text, tk)
  	}
@@ -868,7 +867,7 @@
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
  		text += cm.Origin
-@@ -1568,24 +1785,6 @@
+@@ -1556,24 +1768,6 @@
  	return text[:open] + scalar + strings.ReplaceAll(rest[:blanks], "\t", " ") + rest[blanks:]
  }
  
@@ -893,7 +892,7 @@
  // trimBreaks returns text without up to n of the line breaks at its
  // start.
  func trimBreaks(text string, n int) string {
-@@ -1645,6 +1844,16 @@
+@@ -1633,6 +1827,16 @@
  	return f.capCommentIndent(f.afterAlias(text))
  }
  
@@ -910,7 +909,7 @@
  // claimLead marks the comment lines right before tk, a token that the
  // formatter adds to unread, as lines that unreadLead writes in their place.
  // A node that holds such a line leaves it out of its text, so the line
-@@ -2121,7 +2330,7 @@
+@@ -1956,7 +2160,7 @@
  // so headLineComment writes the comment of that key.
  func (f *Formatter) headLineComment(tk *token.Token) string {
  	cm := f.unheldLineComment(tk)
@@ -919,7 +918,7 @@
  		return ""
  	}
  	if !f.written[cm] {
-@@ -2379,6 +2588,9 @@
+@@ -2238,6 +2442,9 @@
  // block scalar. The formatter writes the line comment after the value,
  // also when droppedLineComment finds it because no node holds it.
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
@@ -929,16 +928,16 @@
  	before := f.entryText
  	f.entryText = ""
  	outerPair := f.keyPair
-@@ -2416,7 +2628,7 @@
+@@ -2276,7 +2483,7 @@
  			value = f.origin(null.Token)
  		}
- 		if (customStringNull(explicit.Value) || f.directiveNull(explicit.Value)) && isImplicitNull(n.Value) &&
+ 		if customStringNull(explicit.Value) && isImplicitNull(n.Value) &&
 -			strings.TrimSpace(value) == "" && inFlowSequence(explicit.Start) {
 +			strings.TrimSpace(value) == "" && f.inFlowSequence(explicit.Start) {
  			// niceyaml: in a flow sequence, go-yaml reads the colon after
  			// the `""` of such a key as the value of the pair when no
- 			// value follows the colon, as in "[? !!int \"\"\n  :]". The
-@@ -3101,8 +3313,8 @@
+ 			// value follows the colon, as in "[? !t \"\"\n  :]". The
+@@ -3316,8 +3523,8 @@
  // or "? ! <<\n: {a: 1}". niceyaml: the scanner reads such a "<<" as a
  // merge key. Go-yaml reads a "<<" as a merge key only when the colon
  // follows it on its line. So it reads the explicit key as the string key
@@ -949,12 +948,14 @@
  //
  // The blanks and the line breaks before the `?` stay. The props of the
  // key and the "<<" take the place of the `?`, on one line. Each comment
-@@ -3413,18 +3625,19 @@
+@@ -3637,19 +3844,20 @@
+ // text of nullText after an anchor of the null, as in "? &x null" and
  // "? &x \"\"", unless bareNullKey reports the key. After a tag that
  // customStringTag reports, it writes `""` in place of "null", with or
- // without an anchor, as in "? &x !!int \"\"". After a key that
--// directiveNull reports, it writes the text of nullText, as in
--// "? &x null". After a key that spelledStringNull reports, it writes
+-// without an anchor, as in "? &x !!int \"\"". After a key that
++// without an anchor, as in "? &x !<tag:x,2000:int> \"\"". After a key that
+ // replacedNull reports, it writes the text of nullText, as in
+-// "? &x !!binary \"\"". After a key that spelledStringNull reports, it writes
 -// `""` in place of the tag, as in "? \"\"". The colon takes a line of its
 -// own at the column of the `?`. The lexer leaves the line breaks before
 -// the colon out of the text of a `?` alone. A colon on the line of the
@@ -965,7 +966,6 @@
 -// the colon, or else the comment of the line of the `?`. A null after a `?`
 -// alone then holds no comment, so the formatter takes the comment of the
 -// line of the `?` from the token after the `?`.
-+// replacedNull reports, it writes the text of nullText, as in
 +// "? &x null" and "? &x !!binary \"\"". After a key that spelledStringNull
 +// reports, it writes `""` in place of the tag, as in "? \"\"". The colon
 +// takes a line of its own at the column of the `?`. The scanner of
@@ -981,7 +981,7 @@
  //
  // The comment lines in above stand between the key and the colon, and
  // formatNullKeyWithColon writes them as formatAboveColon does.
-@@ -3563,7 +3776,7 @@
+@@ -3809,7 +4017,7 @@
  // the value.
  func (f *Formatter) commentAboveValue(n *ast.MappingValueNode) bool {
  	end := lastValueToken(n.Value)
@@ -990,27 +990,24 @@
  }
  
  // unheldLineComment returns the comment after end on the line of end, when
-@@ -4055,14 +4268,14 @@
- // of an entry of a flow collection of the document keeps that "null" also
+@@ -4258,12 +4466,12 @@
  // in a block mapping, as in "? &x null\n: b" for the entry of
  // "[? !t &x : b]". A key with a tag that customStringTag reports gets
--// `""` in place of that "null". A key that directiveNull reports gets the
-+// `""` in place of that "null". A key that replacedNull reports gets the
- // text of nullText there, because go-yaml panics on the tag of the bare
--// text. A key that stringNull reports gets `""` there too, as in
+ // `""` in place of that "null". A key that replacedNull reports gets the
+-// text of nullText there, because go-yaml refuses the bare text. A key that stringNull reports gets `""` there too, as in
 -// "? &x \"\"" for "? &x !<tag:yaml.org,2002:str>", because the decoder
 -// reads the key as "".
-+// text or refuses it. A key that stringNull reports gets `""` there too,
-+// as in "? &x \"\"" for "? &x !<tag:yaml.org,2002:str>", because the
-+// decoder reads the key as "".
++// text of nullText there, because go-yaml refuses the bare text. A key that
++// stringNull reports gets `""` there too, as in "? &x \"\"" for
++// "? &x !<tag:yaml.org,2002:str>", because the decoder reads the key as "".
  func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
  	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) ||
--		f.directiveNull(key.Value) || stringNull(key.Value) || inFlowCollection(key.Start) {
-+		f.replacedNull(key.Value) || stringNull(key.Value) || f.inFlowCollection(key.Start) {
+-		replacedNull(key.Value) || stringNull(key.Value) || inFlowCollection(key.Start) {
++		replacedNull(key.Value) || stringNull(key.Value) || f.inFlowCollection(key.Start) {
  		return false
  	}
  	pos := key.Start.Position
-@@ -4084,14 +4297,14 @@
+@@ -4285,14 +4493,14 @@
  
  // inFlowCollection reports whether tk stands inside a flow collection of
  // the document, as flowEnd finds it.
@@ -1029,7 +1026,7 @@
  	return end != nil && end.Type == token.SequenceEndType
  }
  
-@@ -4100,12 +4313,12 @@
+@@ -4301,12 +4509,12 @@
  // the "]" of the sequence or a "," in the sequence, as inFlowSequence
  // finds it. Such a tk can close a flow collection of its own, as the "}"
  // of "[{k: 1}]" does.
@@ -1044,7 +1041,7 @@
  }
  
  // flowEnd returns the token that closes the innermost flow collection of
-@@ -4120,24 +4333,60 @@
+@@ -4321,24 +4529,60 @@
  // tokens of a stream run on into its later documents, so the walk stops
  // at the "---" or "..." that ends the document of tk. A stray "]" of a
  // later document then leaves the tokens before it outside any collection.
@@ -1109,7 +1106,7 @@
  }
  
  // endsWithProp reports whether the text of key, an explicit key, ends
-@@ -4201,9 +4450,9 @@
+@@ -4402,9 +4646,9 @@
  // can become content of a block scalar. Without a comment, the formatter
  // writes a line break before the colon. The line break after the colon
  // line then comes from the value or from the text of the next entry.
@@ -1122,7 +1119,7 @@
  // writes them after the colon line, as lineAfter returns them, unless the
  // pair stands in a flow collection of the document. There, a "," or a
  // closing bracket can follow the colon on its line.
-@@ -4286,7 +4535,7 @@
+@@ -4489,7 +4733,7 @@
  	}
  	if end < 0 {
  		after := line[colon:] + below
@@ -1131,7 +1128,7 @@
  			after += f.lineAfter(keyEnd(explicit))
  		}
  		return text + "\n" + line[:colon], after
-@@ -4332,9 +4581,9 @@
+@@ -4535,9 +4779,9 @@
  // token after tk lacks to start its own line. It returns "" when that text
  // starts with a line break before any other text but blanks, when the
  // token stands on the line of tk, when no token follows tk, and for a nil
@@ -1144,7 +1141,7 @@
  // lineAfter returns brings the token to its column, past the blanks that
  // its text starts with.
  //
-@@ -4532,11 +4781,12 @@
+@@ -4735,11 +4979,12 @@
  // after the `?`, as in "? # c\n  &x", and formatNullKey does not return
  // it.
  //
@@ -1162,7 +1159,7 @@
  func (f *Formatter) formatNullKey(key *ast.MappingKeyNode, bare bool) (string, string) {
  	text := f.keyIndicator(key.Start)
  	space := strings.HasSuffix(text, key.Start.Value)
-@@ -4853,6 +5103,29 @@
+@@ -5051,6 +5296,29 @@
  	return f.formatKeyNode(key)
  }
  
@@ -1192,7 +1189,7 @@
  // isExplicitKey reports whether key is an explicit key, a key that
  // stands under a `?`.
  func isExplicitKey(key ast.Node) bool {
-@@ -4863,10 +5136,10 @@
+@@ -5061,10 +5329,10 @@
  // formatKey writes the key of n without the comment of the key, which
  // follows the colon. The text of the key comes from formatKeyText. Under
  // the `?` of an explicit key in a block mapping, the key keeps the line
@@ -1207,7 +1204,7 @@
  // text of the key does not end its line. The parser refuses a flow
  // collection with a colon on its line after the `?`.
  //
-@@ -5168,13 +5441,14 @@
+@@ -5368,13 +5636,14 @@
  // so mergeKeyNode follows each alias on the way. It returns nil for any
  // other key.
  //
@@ -1228,7 +1225,7 @@
  		return nil
  	}
  	held := false
-@@ -5305,6 +5579,11 @@
+@@ -5471,6 +5740,11 @@
  	var ret string
  	var inside, after *ast.CommentGroupNode
  	values := n.Values
@@ -1240,7 +1237,7 @@
  	if !n.IsFlowStyle {
  		defer f.enterBlock(n)()
  	}
-@@ -5727,23 +6004,30 @@
+@@ -5502,23 +5776,30 @@
  	} else {
  		ret += f.formatCommentGroup(n.Comment) + f.keyLineStart(n)
  	}
@@ -1275,7 +1272,7 @@
  	if n.IsFlowStyle {
  		// niceyaml: the foot comment of a flow mapping holds the line
  		// comment after its last ",", as in "{a: 1, # c\n}". The text
-@@ -5421,7 +5707,8 @@
+@@ -5591,7 +5872,8 @@
  }
  
  // entryComma writes comma, the "," before a pair of n, a flow mapping.
@@ -1285,7 +1282,7 @@
  //
  // niceyaml: the parser refuses a comment line before a "," of a flow
  // mapping. So niceyaml leaves such a line out of the tokens that the
-@@ -5505,9 +5792,9 @@
+@@ -5675,9 +5957,9 @@
  }
  
  // formatFlowMappingEntry writes n, a pair of a flow mapping, as
@@ -1298,7 +1295,7 @@
  //
  // niceyaml: the parser refuses a comment line where a flow mapping
  // expects a key. So niceyaml leaves such a line out of the tokens that
-@@ -5561,9 +5848,10 @@
+@@ -5731,9 +6013,10 @@
  
  // keyLineStart returns the blanks and the line break that n, a block
  // mapping, lacks before its first key when that key is an explicit key.
@@ -1312,7 +1309,7 @@
  //
  // When the `?` stands below the token before it, keyLineStart returns a
  // line break and the indent of the `?`. The text of some tokens, such as
-@@ -6019,7 +6307,7 @@
+@@ -6233,14 +6516,14 @@
  		// value of a secondary scalar tag too. So the formatter writes
  		// that value outside a flow collection as well, as formatAnchor
  		// does after an anchor. Without the value, the text "!!binary"
@@ -1320,17 +1317,16 @@
 +		// reads as a null, and go-yaml refuses a null under "!!binary".
  		// The line comment of the tag follows the value. An explicit
  		// key takes the value too, as in "? !!str \"\"\n# c\n: 2".
- 		// niceyaml: under a %TAG directive of the "!!" handle, go-yaml
-@@ -6031,7 +6319,7 @@
- 		// describes. niceyaml: the text of an alias of
- 		// the anchor of a key before a block scalar stands in a value,
- 		// as expandsAlias reports, so it takes the default value too.
--		// The decoder refuses the null of the text "w: !!binary ".
-+		// Go-yaml refuses the null of the text "w: !!binary ".
+ 		// A tag right before the colon on its line takes the default
+ 		// value too, as keyBeforeColon describes. niceyaml: the text of
+ 		// an alias of the anchor of a key before a block scalar stands in
+ 		// a value, as expandsAlias reports, so it takes the default value
+-		// too. The decoder refuses the null of the text "w: !!binary ".
++		// too. Go-yaml refuses the null of the text "w: !!binary ".
  		return f.tagWithDefault(n, text) + f.tagLineComment(n)
  	} else if _, ok := tagDefault(n.Value); ok {
  		// An implicit key before a block scalar keeps the tag alone.
-@@ -6329,11 +6617,14 @@
+@@ -6497,11 +6780,14 @@
  // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
  // of customStringText in place of the tag and the null, as in "c: \"\"".
  // The same holds for an alias of a null under a tag that stringTag
@@ -1350,7 +1346,7 @@
  //
  // It also holds for an alias of a null under the core tag of nulls or of
  // binary data. The decoder reads such an alias as a null or as empty bytes,
-@@ -6659,12 +6950,13 @@
+@@ -6847,12 +7133,13 @@
  // block scalar too, such as [104 105] for "!!binary |\n  aGk=". It also
  // holds for a null under a collection tag, such as "" for "!!seq". Under a
  // tag that textTag reports, it is the text of value, or "" for a null.
@@ -1370,7 +1366,7 @@
  // scalar after a tag that customStringTag reports, so that tag keeps the
  // text of value under a tag that textTag reports.
  //
-@@ -6704,9 +6996,13 @@
+@@ -6892,9 +7179,13 @@
  		return "", true
  	}
  	tk := value.GetToken()
@@ -1387,7 +1383,7 @@
  		return `""`, true
  	}
  	if tk.Type == token.SingleQuoteType || tk.Type == token.DoubleQuoteType {
-@@ -7870,13 +8166,13 @@
+@@ -7858,13 +8149,13 @@
  // between its `?` and its node ahead of the node, as formatCommentsFirst
  // does.
  //
@@ -1405,7 +1401,7 @@
  //
  // With comments, the formatter moves such a comment to a later line. The
  // comment takes the line break after it along. The text of the node then
-@@ -8394,18 +8685,23 @@
+@@ -7977,18 +8268,23 @@
  		next.Position.Line == tk.Position.Line
  }
  
@@ -1416,6 +1412,11 @@
 -// the `?` for each column between the two tokens, when the text of the
 -// `?` does not start with blanks. The colon of the key then keeps its
 -// column relative to the `?`.
+-//
+-// The lexer leaves the indent of a `?` that starts its line after a
+-// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
+-// Without comments, the text of such a `?` holds a line break for each
+-// line of the comments before it. With comments, the formatter writes
 +// keyIndicator writes tk, the `?` of an explicit key. The scanner of
 +// internal/yamlscan gives the blanks between a "-" or a `?` and a `?`
 +// after it on the same line to the text of the later `?`, as in " ?" for
@@ -1423,11 +1424,7 @@
 +// keyIndicator writes a space before the `?` for each column between the
 +// two tokens, when the text of the `?` does not start with blanks. The
 +// colon of the key then keeps its column relative to the `?`.
- //
--// The lexer leaves the indent of a `?` that starts its line after a
--// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
--// Without comments, the text of such a `?` holds a line break for each
--// line of the comments before it. With comments, the formatter writes
++//
 +// The `?` that the parser puts in front of a flow collection key does not
 +// have text. The text of the key holds the blanks after the "-" or the
 +// `?`, as in " [" for "- [a]: b". So keyIndicator does not write blanks
@@ -1440,7 +1437,7 @@
  // those comments, and each ends its line. A `?` at column 0 reads as a
  // key of an outer mapping. So keyIndicator writes the indent of a `?`
  // whose text holds a line break before it, as keyLineIndent finds it. It
-@@ -8011,6 +8312,9 @@
+@@ -7999,6 +8295,9 @@
  	if tk.Position != nil {
  		text = f.keyLineIndent(tk, text)
  	}
@@ -1450,7 +1447,7 @@
  	prev := tk.Prev
  	if prev == nil || prev.Position == nil || tk.Position == nil || prev.Position.Line != tk.Position.Line ||
  		(prev.Type != token.SequenceEntryType && prev.Type != token.MappingKeyType) || leadingBlanks(text) != "" {
-@@ -8050,6 +8354,15 @@
+@@ -8038,6 +8337,15 @@
  		if tk != f.keyStart || strings.Trim(f.keyLine, " \t") != "" {
  			return text
  		}
@@ -1466,7 +1463,7 @@
  		blanks = f.keyLine + blanks
  	}
  	return text[:start] + strings.Repeat(" ", max(tk.Position.Column-1-len(blanks), 0)) + text[start:]
-@@ -8084,6 +8397,7 @@
+@@ -8072,6 +8380,7 @@
  // after it. It writes the comment after the "]" after the "]", also when
  // the parser drops that comment, as closingLineComment describes.
  func (f *Formatter) formatSequence(n *ast.SequenceNode) string {
@@ -1474,7 +1471,7 @@
  	var ret string
  	var after *ast.CommentGroupNode
  	if !n.IsFlowStyle {
-@@ -8115,20 +8429,27 @@
+@@ -8103,20 +8412,27 @@
  	// of a line comment. A "}" there starts its line at column 0, outside
  	// the block node that holds the flow sequence.
  	closePair := false
@@ -1505,7 +1502,7 @@
  	if n.IsFlowStyle {
  		var end string
  		if comma := trailingComma(n.End); comma != nil {
-@@ -8273,8 +8594,8 @@
+@@ -8261,8 +8577,8 @@
  
  // formatFlowSequenceEntry writes n, an entry of a flow sequence, as
  // formatSequenceEntry does. It writes the value of n with
@@ -1516,7 +1513,7 @@
  //
  // The parser gives the comment lines above the value of n to the value as
  // its head comment, as in "[\n# c\n2 # d\n]". That comment takes the
-@@ -8301,7 +8622,7 @@
+@@ -8289,7 +8605,7 @@
  		f.formatCommentsFirst(n.Value, getFirstToken(n.Value))
  	end := entryValueToken(n.Value)
  	if cm := f.unheldLineComment(end); cm != nil && !startsBelow(cm, end) &&
@@ -1525,7 +1522,7 @@
  		if !f.written[cm] {
  			f.spend(cm)
  		}
-@@ -8623,7 +8944,7 @@
+@@ -8618,7 +8934,7 @@
  // finds it. The text of the anchor then follows on the line of n, at the
  // indent of n. formatFlow writes the aliases inside the flow text of an
  // anchor without those comments.
@@ -1534,7 +1531,7 @@
  	aliasTag := f.aliasTag
  	f.aliasTag = nil
  	if f.anchorNodeMap != nil {
-@@ -8647,7 +8968,7 @@
+@@ -8642,7 +8958,7 @@
  			org := f.origin(n.Start)
  			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + text + comment + brk
  		}
@@ -1543,7 +1540,7 @@
  			return ""
  		}
  		var (
-@@ -8694,7 +9015,21 @@
+@@ -8689,7 +9005,21 @@
  			org := f.origin(n.Start)
  			lead := org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))]
  			f.expanding[anchorName] = true
@@ -1565,7 +1562,7 @@
  			var formatted string
  			nullNode, null := scalar.(*ast.NullNode)
  			_, literal := scalar.(*ast.LiteralNode)
-@@ -9249,9 +9579,6 @@
+@@ -8798,9 +9128,6 @@
  			}
  			f.aliases--
  			delete(f.expanding, anchorName)
@@ -1575,7 +1572,7 @@
  			if f.flow > 0 {
  				return head + formatted + comment + brk
  			}
-@@ -8849,25 +9181,41 @@
+@@ -8835,25 +9162,41 @@
  			if f.lineEnded {
  				f.commentIndent = indent
  			}
@@ -1634,7 +1631,7 @@
  				formatted = placeIndicator(formatted, lit, f.block, column)
  			}
  			if text := strings.TrimLeft(formatted, " \t"); lead != "" && !strings.HasPrefix(text, "\n") && !strings.HasPrefix(text, "\r") {
-@@ -9522,12 +9870,16 @@
+@@ -9509,12 +9852,16 @@
  	case *ast.MappingKeyNode:
  		return f.formatFlow(nn.Value)
  	case *ast.MappingNode:
@@ -1651,7 +1648,7 @@
  		defer f.enterPair(nn)()
  		// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
  		// tags on a scalar key, as verbatimKeyTag describes.
-@@ -9536,6 +9888,7 @@
+@@ -9527,6 +9874,7 @@
  		}
  		return key + ":" + value
  	case *ast.SequenceNode:
@@ -1659,7 +1656,7 @@
  		entries := make([]string, 0, len(nn.Values))
  		for _, value := range nn.Values {
  			entries = append(entries, f.formatFlow(value))
-@@ -9787,11 +10140,11 @@
+@@ -9806,11 +10154,11 @@
  }
  
  // capCommentIndent lowers each line of text, a comment after the text of

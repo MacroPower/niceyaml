@@ -14154,8 +14154,9 @@ func TestUnmarshalAliasKeyOfTypedAnchor(t *testing.T) {
 func TestUnmarshalTextUnderTagDirective(t *testing.T) {
 	t.Parallel()
 
-	// The text that an unmarshaler gets starts with the %TAG lines of its
-	// document, so each tag in it reads as the document reads it. The
+	// The text that an unmarshaler gets does not hold the %TAG lines of its
+	// document. It writes each tag of a handle that they declare in its
+	// verbatim form, so the tag reads as the document reads it. The
 	// decoder ends the text of the last value without a line break.
 	tcs := map[string]struct {
 		src  string
@@ -14164,7 +14165,7 @@ func TestUnmarshalTextUnderTagDirective(t *testing.T) {
 	}{
 		"secondary handle": {
 			src:  "%TAG !! tag:a,2000:\n---\na: !!int 3\n",
-			want: "%TAG !! tag:a,2000:\n---\n!!int 3",
+			want: "!<tag:a,2000:int> 3",
 			text: "3",
 		},
 		"secondary handle with the core prefix": {
@@ -14174,27 +14175,27 @@ func TestUnmarshalTextUnderTagDirective(t *testing.T) {
 		},
 		"secondary handle with the core prefix and a named handle": {
 			src:  "%TAG !! tag:yaml.org,2002:\n%TAG !e! tag:a,2000:\n---\na: !!int 3\n",
-			want: "%TAG !e! tag:a,2000:\n---\n!!int 3",
+			want: "!!int 3",
 			text: "3",
 		},
 		"named handle": {
 			src:  "%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3\n",
-			want: "%TAG !e! tag:yaml.org,2002:\n---\n!!int 3",
+			want: "!!int 3",
 			text: "3",
 		},
 		"binary": {
 			src:  "%TAG !! tag:a,2000:\n---\na: !!binary aGk=\n",
-			want: "%TAG !! tag:a,2000:\n---\n!!binary aGk=",
+			want: "!<tag:a,2000:binary> aGk=",
 			text: "aGk=",
 		},
 		"null": {
 			src:  "%TAG !! tag:a,2000:\n---\na: !!null null\n",
-			want: "%TAG !! tag:a,2000:\n---\n!!null null",
+			want: "!<tag:a,2000:null> null",
 			text: "null",
 		},
 		"comments around the directive": {
 			src:  "# c\n%TAG !! tag:a,2000:\n# d\n---\na: !!int 3\n",
-			want: "%TAG !! tag:a,2000:\n---\n!!int 3",
+			want: "!<tag:a,2000:int> 3",
 			text: "3",
 		},
 		"after a document that the decoder leaves out": {
@@ -14250,7 +14251,7 @@ func TestDecoderTextUnderTagDirective(t *testing.T) {
 		"two documents": {
 			src: "%TAG !! tag:a,2000:\n---\na: !!int 3\n---\na: !!int 3\n",
 			want: []string{
-				"%TAG !! tag:a,2000:\n---\n!!int 3",
+				"!<tag:a,2000:int> 3",
 				"!!int 3",
 			},
 		},
@@ -14262,7 +14263,7 @@ func TestDecoderTextUnderTagDirective(t *testing.T) {
 			src: "a: !!int 3\n...\n%TAG !! tag:a,2000:\n---\na: !!int 3\n",
 			want: []string{
 				"!!int 3",
-				"%TAG !! tag:a,2000:\n---\n!!int 3",
+				"!<tag:a,2000:int> 3",
 			},
 		},
 	}
@@ -14294,33 +14295,63 @@ func TestDecoderTextUnderTagDirective(t *testing.T) {
 	}
 }
 
-func TestDecodeFromNodeDirectives(t *testing.T) {
+func TestDecodeFromNodeAfterStreamDirectives(t *testing.T) {
 	t.Parallel()
 
-	// A decode of a node reads the lines of the Directives option, even
-	// after a decode of the stream read the lines of its own document. The
-	// text leaves out a "%TAG !!" line with the core prefix.
+	// A decode of a node does not use the handles of the stream, also after
+	// a decode of a document of the stream. The node can come from another
+	// document.
+	f, err := yamlparse.ParseBytes([]byte("a: !!int 3\nb: !t 3\n"), 0)
+	require.NoError(t, err)
+
+	dec := yaml.NewDecoder(strings.NewReader("%TAG !! tag:b,2000:\n%TAG ! tag:c:\n---\na: !!int 3\nb: !t 3\n"))
+
+	var doc map[string]*bytesValue
+
+	require.NoError(t, dec.Decode(&doc))
+	require.Contains(t, doc, "a")
+	require.Contains(t, doc, "b")
+	require.Equal(t, "!<tag:b,2000:int> 3", strings.TrimSpace(doc["a"].s))
+	require.Equal(t, "!<tag:c:t> 3", strings.TrimSpace(doc["b"].s))
+
+	var got map[string]*bytesValue
+
+	require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &got))
+	require.Contains(t, got, "a")
+	require.Contains(t, got, "b")
+	assert.Equal(t, "!!int 3", strings.TrimSpace(got["a"].s))
+	assert.Equal(t, "!t 3", strings.TrimSpace(got["b"].s))
+}
+
+func TestDecodeFromNodeUnknownCoreHandle(t *testing.T) {
+	t.Parallel()
+
+	// A decode of a node does not read the directives of its document. So
+	// the text keeps the tag of a named handle that the parser resolved to a
+	// core tag, and go-yaml reads that tag as a local tag. A str tag moves
+	// right before a plain scalar, so go-yaml reads a string. A str tag of a
+	// null gives way to "".
+	const directive = "%TAG !e! tag:yaml.org,2002:\n---\n"
+
 	tcs := map[string]struct {
-		stream     string
-		directives string
-		want       string
+		src  string
+		want string
 	}{
-		"empty stream": {
-			directives: "%TAG !! tag:a,2000:\n",
-			want:       "%TAG !! tag:a,2000:\n---\n!!int 3",
+		"str tag above a number": {
+			src:  "a: !e!str # c\n  1\n",
+			want: "# c\n  !e!str 1",
 		},
-		"after a decode of a stream under another directive": {
-			stream:     "%TAG !! tag:b,2000:\n---\nb: !!int 3\n",
-			directives: "%TAG !! tag:a,2000:\n",
-			want:       "%TAG !! tag:a,2000:\n---\n!!int 3",
+		"str tag above a quoted scalar": {
+			src:  "a: !e!str # c\n  '1'\n",
+			want: "!e!str # c\n  '1'",
 		},
-		"secondary handle with the core prefix": {
-			directives: "%TAG !! tag:yaml.org,2002:\n",
-			want:       "!!int 3",
+		"int tag above a number": {
+			src:  "a: !e!int # c\n  1\n",
+			want: "!e!int # c\n  1",
 		},
-		"secondary handle with the core prefix and a named handle": {
-			directives: "%TAG !e! tag:a,2000:\n%TAG !! tag:yaml.org,2002:\n",
-			want:       "%TAG !e! tag:a,2000:\n---\n!!int 3",
+		"str tag of a null key": {
+			src:  "a:\n  ? !e!str\n  : 1\n",
+			want: "? \"\"\n: 1",
 		},
 	}
 
@@ -14328,24 +14359,16 @@ func TestDecodeFromNodeDirectives(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f, err := yamlparse.ParseBytes([]byte("a: !!int 3\n"), 0)
+			f, err := yamlparse.ParseBytes([]byte(directive+tc.src), yamlparse.ParseComments)
 			require.NoError(t, err)
 
-			dec := yaml.NewDecoder(strings.NewReader(tc.stream), yaml.Directives(tc.directives))
-
-			if tc.stream != "" {
-				var doc map[string]*bytesValue
-
-				require.NoError(t, dec.Decode(&doc))
-				require.Contains(t, doc, "b")
-				require.Equal(t, "%TAG !! tag:b,2000:\n---\n!!int 3", doc["b"].s)
-			}
+			dec := yaml.NewDecoder(strings.NewReader(""), yaml.CommentToMap(yaml.CommentMap{}))
 
 			var got map[string]*bytesValue
 
-			require.NoError(t, dec.DecodeFromNode(f.Docs[0].Body, &got))
+			require.NoError(t, dec.DecodeFromNode(f.Docs[len(f.Docs)-1].Body, &got))
 			require.Contains(t, got, "a")
-			assert.Equal(t, tc.want, strings.TrimSuffix(got["a"].s, "\n"))
+			assert.Equal(t, tc.want, strings.TrimSpace(got["a"].s))
 		})
 	}
 }
@@ -14355,7 +14378,8 @@ func TestTagText(t *testing.T) {
 
 	// The text that the decoder hands an unmarshaler writes each tag token
 	// in the form that the function of the TagText option returns for it.
-	// Every other tag keeps its text.
+	// Every other tag reads under the directives of its document, so its
+	// verbatim form takes its place.
 	verbatim := yaml.TagText(func(tk *token.Token) (string, bool) {
 		suffix, ok := strings.CutPrefix(tk.Value, "!e!")
 		if !ok {
@@ -14397,11 +14421,11 @@ func TestTagText(t *testing.T) {
 		},
 		"tags in a flow mapping": {
 			input: "a: {b: !e!x 1, c: [!e!y 2, !f!z 3]}\n",
-			want:  "{b: !<tag:x,2000:x> 1, c: [!<tag:x,2000:y> 2, !f!z 3]}",
+			want:  "{b: !<tag:x%2C2000:x> 1, c: [!<tag:x%2C2000:y> 2, !<tag:f%2C2000:z> 3]}",
 		},
 		"tag of an alias": {
 			input: "x: &r !e!x 1\na: [*r]\n",
-			want:  "[!<tag:x,2000:x> 1]",
+			want:  "[!<tag:x%2C2000:x> 1]",
 		},
 	}
 
@@ -14414,7 +14438,7 @@ func TestTagText(t *testing.T) {
 			err := yaml.UnmarshalWithOptions([]byte(directives+"---\n"+tc.input), &got, verbatim)
 			require.NoError(t, err)
 			require.Contains(t, got, "a")
-			assert.Equal(t, directives+"---\n"+tc.want, strings.TrimSuffix(got["a"].s, "\n"))
+			assert.Equal(t, tc.want, strings.TrimSuffix(got["a"].s, "\n"))
 		})
 	}
 }
@@ -17580,7 +17604,7 @@ func TestUnmarshalerBytesAliasOfEmptySequenceFlowKey(t *testing.T) {
 		},
 		"verbatim tag under a custom prefix": {
 			src:  customSecondaryHead + "a: {!<tag:yaml.org,2002:seq> &x : 1}\nv: *x\n",
-			want: customSecondaryHead + "&x []",
+			want: "&x !!seq []",
 		},
 		"alias under a local tag": {
 			src:  "a: {!!seq &x : 1}\nv:\n  k: !t *x\n",
@@ -20348,7 +20372,7 @@ func TestUnmarshalerBytesFlowNullKeyLineComment(t *testing.T) {
 		},
 		"secondary tag with a custom prefix below the anchor of an explicit key": {
 			src:  customSecondaryHead + "v: [? &x\n    !!int # c\n  ]\n",
-			want: customSecondaryHead + "[{? \n    &x !!int \"\": null # c\n  }]",
+			want: "[{? \n    &x !<tag:a%2C2000:int> \"\": null # c\n  }]",
 		},
 		"tag below the indicator": {
 			src:  "v: [?\n    !t # c\n  ]\n",
@@ -20517,8 +20541,7 @@ func TestTagTextOfReferenceDocument(t *testing.T) {
 	t.Parallel()
 
 	// An alias can read a node of a reference document, whose %TAG lines
-	// the text that an unmarshaler gets does not hold. The TagText
-	// function then writes each tag of that node in its verbatim form,
+	// the decoder does not apply to the node. The TagText function then writes each tag of that node in its verbatim form,
 	// with the prefix that the reference document gives its handle.
 	tcs := map[string]struct {
 		refs   string
@@ -20538,7 +20561,7 @@ func TestTagTextOfReferenceDocument(t *testing.T) {
 			refs:   "%TAG !e! tag:x,2000:\n---\nr: &r [!e!x 1]\n",
 			src:    "a: *r\n",
 			prefix: "tag:x,2000:",
-			want:   "%TAG !t1! tag:x,\n---\n[!t1!2000:x 1]",
+			want:   "[!<tag:x%2C2000:x> 1]",
 		},
 		"core tag": {
 			refs:   "%TAG !e! tag:yaml.org,2002:\n---\nr: &r !e!int 1\n",
@@ -20556,12 +20579,12 @@ func TestTagTextOfReferenceDocument(t *testing.T) {
 			refs:   "%TAG !e! tag:yaml.org,2002:\n---\nr: &r !e!int 1\n",
 			src:    "%TAG !! tag:a,2000:\n---\na: *r\n",
 			prefix: "tag:yaml.org,2002:",
-			want:   "%TAG !! tag:a,2000:\n---\n!<tag:yaml.org,2002:int> 1",
+			want:   "!!int 1",
 		},
 		"string tag without content in a flow sequence": {
 			refs: "r: &r [!!str]\n",
 			src:  "%TAG !! tag:a,2000:\n---\na: *r\n",
-			want: "%TAG !! tag:a,2000:\n---\n[\"\"]",
+			want: "[\"\"]",
 		},
 		// The decoder reads the alias as the collection, so the text leaves
 		// out the tag of the alias.
@@ -21522,8 +21545,8 @@ func TestUnmarshalerBytesTagBeforePlainScalarAfterComment(t *testing.T) {
 	// plain scalar when a comment stands between the two. An anchor after
 	// the tag takes the place of the tag. A tag that go-yaml reserves
 	// stays in place, and so does a core tag that the text writes in its
-	// "!!" form. Under a %TAG line that gives "!!" a custom prefix, a core
-	// tag keeps its text and moves.
+	// "!!" form. A "!!" tag of a %TAG line with a custom prefix moves in its
+	// verbatim form, also before a number.
 	tcs := map[string]struct {
 		src   string
 		want  string
@@ -21538,6 +21561,16 @@ func TestUnmarshalerBytesTagBeforePlainScalarAfterComment(t *testing.T) {
 			src:   "v: !t # c\n  1\n",
 			want:  "# c\n  !t 1",
 			value: "1",
+		},
+		"secondary tag above a number under a custom prefix": {
+			src:   customSecondaryHead + "v: !!int # c\n  12\n",
+			want:  "# c\n  !<tag:a,2000:int> 12",
+			value: "12",
+		},
+		"secondary tag above a quoted scalar under a custom prefix": {
+			src:   customSecondaryHead + "v: !!int # c\n  '12'\n",
+			want:  "!<tag:a,2000:int> # c\n  '12'",
+			value: "12",
 		},
 		"reserved tag": {
 			src:   "v: !!str # c\n  1\n",
@@ -21561,22 +21594,22 @@ func TestUnmarshalerBytesTagBeforePlainScalarAfterComment(t *testing.T) {
 		},
 		"core tag of a named handle": {
 			src:   coreNamedHead + "v: !e!str # c\n  1\n",
-			want:  coreNamedHead + "!!str # c\n  1",
+			want:  "!!str # c\n  1",
 			value: "1",
 		},
 		"verbatim str tag above an integer under a custom prefix": {
 			src:   customSecondaryHead + "v: !<tag:yaml.org,2002:str> # c\n  1\n",
-			want:  customSecondaryHead + "# c\n  !<tag:yaml.org,2002:str> 1",
+			want:  "!!str # c\n  1",
 			value: "1",
 		},
 		"verbatim str tag above a boolean under a custom prefix": {
 			src:   customSecondaryHead + "v: !<tag:yaml.org,2002:str> # c\n  true\n",
-			want:  customSecondaryHead + "# c\n  !<tag:yaml.org,2002:str> true",
+			want:  "!!str # c\n  true",
 			value: "true",
 		},
 		"verbatim binary tag above a plain string under a custom prefix": {
 			src:   customSecondaryHead + "v: !<tag:yaml.org,2002:binary> # c\n  aGk=\n",
-			want:  customSecondaryHead + "# c\n  !<tag:yaml.org,2002:binary> aGk=",
+			want:  "!!binary # c\n  aGk=",
 			value: []byte("hi"),
 		},
 	}
@@ -21600,11 +21633,10 @@ func TestUnmarshalerBytesCollectionTagBeforeAnchor(t *testing.T) {
 	t.Parallel()
 
 	// The text that an unmarshaler gets writes an anchor after a
-	// collection tag in the place of the tag, also across a comment. Under
-	// a %TAG line that gives "!!" a custom prefix, it leaves out a
-	// verbatim sequence tag over an anchor without a node and writes "[]"
-	// after the anchor. An anchor without a node after such a tag in a
-	// block collection holds a null, so the text leaves out the tag there
+	// collection tag in the place of the tag, also across a comment. After
+	// a sequence tag over an anchor without a node in a flow collection, it
+	// writes "[]". An anchor without a node after such a tag in a block
+	// collection holds a null, so the text leaves out the tag there
 	// and writes "null" after the anchor.
 	tcs := map[string]struct {
 		src  string
@@ -21616,11 +21648,11 @@ func TestUnmarshalerBytesCollectionTagBeforeAnchor(t *testing.T) {
 		},
 		"verbatim sequence tag on a flow key without a colon": {
 			src:  customSecondaryHead + "v: {!<tag:yaml.org,2002:seq> &x}\n",
-			want: customSecondaryHead + "{ &x []:}",
+			want: "{&x !!seq []:}",
 		},
 		"verbatim sequence tag on a flow key before a colon": {
 			src:  customSecondaryHead + "v: {!<tag:yaml.org,2002:seq> &x : c}\n",
-			want: customSecondaryHead + "{ &x [] : c}",
+			want: "{&x !!seq [] : c}",
 		},
 		"no node before the next key with a comment": {
 			src:  "v:\n  k: !!seq &k # c\n  j: 1\n",
@@ -22063,7 +22095,8 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 	t.Parallel()
 
 	// Under a %TAG line that gives "!!" a custom prefix, the text that an
-	// unmarshaler gets writes "" after a "!!" tag without a node. An
+	// unmarshaler gets writes "" after the verbatim form of a "!!" tag
+	// without a node. An
 	// anchor goes before the tag and takes the column of a tag on its
 	// line. The text holds "" alone in place of a "!!" tag other than the
 	// name of a core scalar type. An explicit key without a value in a flow
@@ -22074,15 +22107,15 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 	}{
 		"explicit key": {
 			src:  "v:\n  ? !!int\n  : 1\n",
-			want: "? !!int \"\"\n: 1",
+			want: "? !<tag:a,2000:int> \"\"\n: 1",
 		},
 		"anchored explicit key": {
 			src:  "v:\n  ? &x !!int\n  : 1\n",
-			want: "? &x !!int \"\"\n: 1",
+			want: "? &x !<tag:a,2000:int> \"\"\n: 1",
 		},
 		"explicit key with blanks after an anchor": {
 			src:  "v:\n  ? !!int &x  \n  c: 1\n",
-			want: "?  &x !!int \"\"  \n:\nc: 1",
+			want: "?  &x !<tag:a,2000:int> \"\"  \n:\nc: 1",
 		},
 		"explicit key under a tag that names no scalar type": {
 			src:  "v:\n  ? !!seq\n  : 1\n",
@@ -22090,35 +22123,35 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 		},
 		"explicit key without a value in a flow sequence": {
 			src:  "v: [? !!int\n  ]\n",
-			want: "[{? !!int \"\"\n    : null  }]",
+			want: "[{? !<tag:a%2C2000:int> \"\"\n    : null  }]",
 		},
 		"alias of an explicit key with the tag before the anchor": {
 			src:  "x:\n  ? !!int &x\n  : 1\nv:\n  b: *x\n",
-			want: "b: &x !!int \"\"",
+			want: "b: &x !<tag:a,2000:int> \"\"",
 		},
 		"value": {
 			src:  "v:\n  a: !!int\n  b: 1\n",
-			want: "a: !!int \"\"\nb: 1",
+			want: "a: !<tag:a,2000:int> \"\"\nb: 1",
 		},
 		"flow sequence entry": {
 			src:  "v: [!!int ]\n",
-			want: "[!!int \"\" ]",
+			want: "[!<tag:a%2C2000:int> \"\" ]",
 		},
 		"anchored sequence entry": {
 			src:  "v:\n  - &x !!int\n",
-			want: "- &x !!int \"\"",
+			want: "- &x !<tag:a,2000:int> \"\"",
 		},
 		"implicit key": {
 			src:  "v:\n  !!int : 1\n",
-			want: "!!int \"\" : 1",
+			want: "!<tag:a,2000:int> \"\" : 1",
 		},
 		"anchored implicit key": {
 			src:  "v:\n  &x !!int : 1\n",
-			want: "&x !!int \"\" : 1",
+			want: "&x !<tag:a,2000:int> \"\" : 1",
 		},
 		"implicit key with blanks between the tag and the anchor": {
 			src:  "v:\n  a:\n  !!int  &x : 1\n",
-			want: "a:\n&x !!int \"\" : 1",
+			want: "a:\n&x !<tag:a,2000:int> \"\" : 1",
 		},
 		"value under a tag that names no scalar type": {
 			src:  "v:\n  a: !!seq\n  b: 1\n",
@@ -22131,7 +22164,7 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 			t.Parallel()
 
 			got := unmarshalerTextAt(t, customSecondaryHead+tc.src, "v")
-			assert.Equal(t, customSecondaryHead+tc.want, got)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 
@@ -22148,26 +22181,25 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 func TestUnmarshalerBytesOtherTagWithoutNode(t *testing.T) {
 	t.Parallel()
 
-	// Under a %TAG line that gives "!!" a custom prefix, the text that an
-	// unmarshaler gets leaves out a tag other than a "!!" tag of a node
-	// without content. It writes "null" in its place, or "" for a string
-	// tag. An implicit key under a string tag keeps the tag and gets ""
-	// after it.
+	// A %TAG line that gives "!!" a custom prefix does not change the text
+	// of a tag of another handle without a node. An entry of a block
+	// collection under a string tag gets "" in place of the tag, and an
+	// implicit key keeps the string tag before the "".
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"explicit key with an anchor after a tab": {
 			src:  "v:\n  ? !t\t&x\n  : 1\n",
-			want: "? \t&x null\n: 1",
+			want: "? !t\t&x\n: 1",
 		},
 		"explicit key": {
 			src:  "v:\n  ? !t\n  : 1\n",
-			want: "? null\n: 1",
+			want: "? !t\n: 1",
 		},
 		"explicit key under a str tag": {
 			src:  "v:\n  ? !<tag:yaml.org,2002:str>\n  : 1\n",
-			want: "? \"\"\n: 1",
+			want: "? !!str\n: 1",
 		},
 		"alias of an explicit key": {
 			src:  "x:\n  ? !t &x\n  : 1\nv:\n  b: *x\n",
@@ -22175,7 +22207,7 @@ func TestUnmarshalerBytesOtherTagWithoutNode(t *testing.T) {
 		},
 		"value": {
 			src:  "v:\n  a: !t\n",
-			want: "a: null",
+			want: "a: !t",
 		},
 		"sequence entry under a str tag": {
 			src:  "v:\n  - !<tag:yaml.org,2002:str>\n",
@@ -22183,11 +22215,11 @@ func TestUnmarshalerBytesOtherTagWithoutNode(t *testing.T) {
 		},
 		"implicit key": {
 			src:  "v:\n  !t : 1\n",
-			want: "null : 1",
+			want: "? !t\n: 1",
 		},
 		"implicit key under a str tag": {
 			src:  "v:\n  !<tag:yaml.org,2002:str> : 1\n",
-			want: "!<tag:yaml.org,2002:str> \"\" : 1",
+			want: "!!str \"\" : 1",
 		},
 	}
 
@@ -22196,7 +22228,7 @@ func TestUnmarshalerBytesOtherTagWithoutNode(t *testing.T) {
 			t.Parallel()
 
 			got := unmarshalerTextAt(t, customSecondaryHead+tc.src, "v")
-			assert.Equal(t, customSecondaryHead+tc.want, got)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -22223,7 +22255,7 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 		},
 		"explicit key under a str tag of a named handle": {
 			src:  coreNamedHead + "v:\n  ? !e!str\n  : 1\n",
-			want: coreNamedHead + "? !!str\n: 1",
+			want: "? !!str\n: 1",
 		},
 		"anchored explicit key under a verbatim str tag": {
 			src:  "v:\n  ? &x !<tag:yaml.org,2002:str>\n  : 1\n",
@@ -22239,7 +22271,7 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 		},
 		"anchored entry under a str tag of a named handle": {
 			src:  coreNamedHead + "v:\n  - &x !e!str\n",
-			want: coreNamedHead + "- &x \"\"",
+			want: "- &x \"\"",
 		},
 		"value under !!str before a key": {
 			src:  "v:\n  a: !!str\n  b: 1\n",
@@ -22267,7 +22299,7 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 		},
 		"anchored flow mapping value": {
 			src:  coreNamedHead + "v: {k: &x !e!str}\n",
-			want: coreNamedHead + "{k: &x \"\"}",
+			want: "{k: &x \"\"}",
 		},
 		"flow sequence entry with an anchor after the tag": {
 			src:  "v: [!<tag:yaml.org,2002:str> &x]\n",
@@ -22283,7 +22315,7 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 		},
 		"key under a custom prefix in the flow text of an alias": {
 			src:  customSecondaryHead + "x: &r\n  ? !!int &x\n  : 1\nv:\n  a: [*r]\n",
-			want: customSecondaryHead + "a: [{&x \"\": 1}]",
+			want: "a: [{&x \"\": 1}]",
 		},
 	}
 
@@ -22304,14 +22336,9 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 	// anchor of the node before the tag. So the text reads as the document
 	// reads the value, and go-yaml reads it too.
 	tcs := map[string]struct {
-		// The value that go-yaml reads from the text, when it differs from
-		// the value of the document.
-		upstream any
 		src      string
 		want     string
 		comments bool
-		// Whether go-yaml refuses the text.
-		refused bool
 	}{
 		"whole value": {
 			src:  "v: !!binary\n",
@@ -22348,7 +22375,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		},
 		"tag of a named handle": {
 			src:  coreNamedHead + "v:\n  k: !e!binary &x\n",
-			want: coreNamedHead + "k: &x !!binary \"\"",
+			want: "k: &x !!binary \"\"",
 		},
 		"explicit key": {
 			src:  "v:\n  ? !!binary\n  : 1\n",
@@ -22459,24 +22486,20 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 			want: "k: !!binary \"\"",
 		},
 		"value under a custom prefix": {
-			src:      customSecondaryHead + "v:\n  a: &x !<tag:yaml.org,2002:binary>\n  b: 1\n",
-			want:     customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary> \"\"\nb: 1",
-			upstream: map[string]any{"a": "", "b": uint64(1)},
+			src:  customSecondaryHead + "v:\n  a: &x !<tag:yaml.org,2002:binary>\n  b: 1\n",
+			want: "a: &x !!binary \"\"\nb: 1",
 		},
 		"chain of tagged aliases under a custom prefix": {
-			src:      customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary>\nb: &z !!u *x\nv: !!u *z\n",
-			want:     customSecondaryHead + "!<tag:yaml.org,2002:binary> \"\"",
-			upstream: "",
+			src:  customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary>\nb: &z !!u *x\nv: !!u *z\n",
+			want: "!!binary \"\"",
 		},
 		"alias in a flow sequence under a custom prefix": {
-			src:     customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary>\nv: [*x]\n",
-			want:    customSecondaryHead + "[!<tag:yaml.org,2002:binary> \"\"]",
-			refused: true,
+			src:  customSecondaryHead + "a: &x !<tag:yaml.org,2002:binary>\nv: [*x]\n",
+			want: "[!!binary \"\"]",
 		},
 		"anchor below the tag in a flow sequence under a custom prefix": {
-			src:     customSecondaryHead + "v: [!<tag:yaml.org,2002:binary>\n  &x ]\n",
-			want:    customSecondaryHead + "[&x\n  !<tag:yaml.org,2002:binary> \"\" ]",
-			refused: true,
+			src:  customSecondaryHead + "v: [!<tag:yaml.org,2002:binary>\n  &x ]\n",
+			want: "[&x\n  !!binary \"\" ]",
 		},
 	}
 
@@ -22499,20 +22522,8 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 
 			var stock any
 
-			err := up.Unmarshal([]byte(got), &stock)
-			if tc.refused {
-				require.Error(t, err)
-
-				return
-			}
-
-			want := doc["v"]
-			if tc.upstream != nil {
-				want = tc.upstream
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, want, stock)
+			require.NoError(t, up.Unmarshal([]byte(got), &stock))
+			assert.Equal(t, doc["v"], stock)
 		})
 	}
 }
@@ -22523,8 +22534,9 @@ func TestUnmarshalerBytesVerbatimCoreTag(t *testing.T) {
 	// The text that an unmarshaler gets writes the "!!" shorthand of a
 	// verbatim core tag, also in the flow text of an alias. A string tag
 	// of an implicit key without content gets "" after the shorthand,
-	// unless the value of the key is a block scalar. Under a %TAG line
-	// that gives "!!" a custom prefix, the tag keeps its text.
+	// unless the value of the key is a block scalar. The shorthand names the
+	// core tag also under a document line that gives "!!" a custom prefix,
+	// because the text does not hold that line.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -22551,15 +22563,15 @@ func TestUnmarshalerBytesVerbatimCoreTag(t *testing.T) {
 		},
 		"value under a custom prefix": {
 			src:  customSecondaryHead + "v:\n  a: !<tag:yaml.org,2002:int> 3\n",
-			want: customSecondaryHead + "a: !<tag:yaml.org,2002:int> 3",
+			want: "a: !!int 3",
 		},
 		"flow sequence entry under a custom prefix": {
 			src:  customSecondaryHead + "v: [!<tag:yaml.org,2002:int> 3]\n",
-			want: customSecondaryHead + "[!<tag:yaml.org,2002:int> 3]",
+			want: "[!!int 3]",
 		},
 		"named handle under a custom prefix": {
 			src:  "%TAG !! tag:a,2000:\n%TAG !e! tag:yaml.org,2002:\n---\nv:\n  a: !e!int 3\n",
-			want: "%TAG !! tag:a,2000:\n%TAG !e! tag:yaml.org,2002:\n---\na: !e!int 3",
+			want: "a: !!int 3",
 		},
 	}
 
@@ -22645,62 +22657,52 @@ func TestUnmarshalerBytesVerbatimTagInFlow(t *testing.T) {
 	t.Parallel()
 
 	// Inside a flow collection, the text that an unmarshaler gets writes a
-	// verbatim tag outside the core schema that holds a "," as a
-	// shorthand. A %TAG line declares a handle whose prefix is the tag up
-	// to its last "," or "!". Go-yaml's scanner ends a tag at a "," there,
-	// so it refuses the verbatim tag. It refuses a text with more than one
-	// directive line, so a tag keeps its verbatim text in a document with
-	// a %TAG line. Upstream marks the rows whose text go-yaml reads as the
-	// document reads the value.
+	// verbatim tag outside the core schema with "%2C" for each ",".
+	// Go-yaml's scanner ends a tag at a "," there, so it refuses the tag
+	// with a ",". Go-yaml reads each text as the document reads the value.
 	tcs := map[string]struct {
-		src      string
-		want     string
-		upstream bool
+		src  string
+		want string
 	}{
 		"tag of one prefix": {
-			src:      "v: [!<tag:example.com,2000:x> foo]\n",
-			want:     "%TAG !t1! tag:example.com,\n---\n[!t1!2000:x foo]",
-			upstream: true,
+			src:  "v: [!<tag:example.com,2000:x> foo]\n",
+			want: "[!<tag:example.com%2C2000:x> foo]",
 		},
-		"tags of one prefix share a handle": {
-			src:      "v: [!<tag:a,b:x> 1, !<tag:a,b:y> 2]\n",
-			want:     "%TAG !t1! tag:a,\n---\n[!t1!b:x 1, !t1!b:y 2]",
-			upstream: true,
+		"tags of one prefix": {
+			src:  "v: [!<tag:a,b:x> 1, !<tag:a,b:y> 2]\n",
+			want: "[!<tag:a%2Cb:x> 1, !<tag:a%2Cb:y> 2]",
 		},
-		"prefix up to the last bang": {
-			src:      "v: [!<tag:a,b!c> foo]\n",
-			want:     "%TAG !t1! tag:a,b!\n---\n[!t1!c foo]",
-			upstream: true,
+		"bang after the comma": {
+			src:  "v: [!<tag:a,b!c> foo]\n",
+			want: "[!<tag:a%2Cb!c> foo]",
 		},
 		"tags of two prefixes": {
 			src:  "v: [!<tag:a,b:x> 1, !<tag:c,d:y> 2]\n",
-			want: "%TAG !t1! tag:a,\n%TAG !t2! tag:c,\n---\n[!t1!b:x 1, !t2!d:y 2]",
+			want: "[!<tag:a%2Cb:x> 1, !<tag:c%2Cd:y> 2]",
 		},
 		"document with a tag directive": {
 			src:  "%TAG !e! tag:e.com,2000:\n---\nv: [!<tag:a,b:x> foo]\n",
-			want: "%TAG !e! tag:e.com,2000:\n---\n[!<tag:a,b:x> foo]",
+			want: "[!<tag:a%2Cb:x> foo]",
 		},
 		"nothing after the last comma": {
 			src:  "v: [!<tag:a,> foo]\n",
-			want: "[!<tag:a,> foo]",
+			want: "[!<tag:a%2C> foo]",
 		},
 		"bracket in the rest of the tag": {
 			src:  "v: [!<tag:a,b]x> foo]\n",
-			want: "[!<tag:a,b]x> foo]",
+			want: "[!<tag:a%2Cb]x> foo]",
 		},
 		"bracket in the prefix": {
 			src:  "v: [!<tag:a]b,x> foo]\n",
-			want: "[!<tag:a]b,x> foo]",
+			want: "[!<tag:a]b%2Cx> foo]",
 		},
 		"outside a flow collection": {
-			src:      "v: !<tag:a,b:x> foo\n",
-			want:     "!<tag:a,b:x> foo",
-			upstream: true,
+			src:  "v: !<tag:a,b:x> foo\n",
+			want: "!<tag:a,b:x> foo",
 		},
 		"anchor of an alias key outside a flow collection": {
-			src:      "x: &k !<tag:a,b:x> foo\nv:\n  *k : 1\n",
-			want:     "!<tag:a,b:x> foo: 1",
-			upstream: true,
+			src:  "x: &k !<tag:a,b:x> foo\nv:\n  *k : 1\n",
+			want: "!<tag:a,b:x> foo: 1",
 		},
 	}
 
@@ -22724,14 +22726,7 @@ func TestUnmarshalerBytesVerbatimTagInFlow(t *testing.T) {
 
 			var stock any
 
-			err := up.Unmarshal([]byte(got.V.s), &stock)
-			if !tc.upstream {
-				require.Error(t, err)
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 			assert.Equal(t, want.V, stock)
 		})
 	}
@@ -23072,15 +23067,15 @@ func TestUnmarshalerBytesLineCommentAfterAliasOfNode(t *testing.T) {
 		},
 		"alias under a secondary tag of a directive inside its own anchor": {
 			src:  "%TAG !! tag:x,2000:\n---\nv: &x\n  k: !!u *x # e\n  m: 1\n",
-			want: "%TAG !! tag:x,2000:\n---\nk: \"\" # e\nm: 1",
+			want: "k: \"\" # e\nm: 1",
 		},
 		"alias under a secondary tag inside an anchor that an alias writes in flow style": {
 			src:  "%TAG !! tag:x,2000:\n---\na: &x\n  k: !!u # m\n    *x\n  z: 1\nv: [*x]\n",
-			want: "%TAG !! tag:x,2000:\n---\n[{k: # m\n    \"\", z: 1}]",
+			want: "[{k: # m\n    \"\", z: 1}]",
 		},
 		"alias of an alias under a secondary tag inside the anchor around both": {
 			src:  "%TAG !! tag:x,2000:\n---\nv: &x\n  p: &y !t *x # m\n  k: !!int *y # e\n  z: 1\n",
-			want: "%TAG !! tag:x,2000:\n---\np: &y null # m\nk: !!int \"\" # e\nz: 1",
+			want: "p: &y null # m\nk: !<tag:x,2000:int> \"\" # e\nz: 1",
 		},
 	}
 
@@ -23403,7 +23398,7 @@ func TestUnmarshalerBytesAnchoredKeyBeforeContinuedValue(t *testing.T) {
 		},
 		"secondary tag under a tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\n!!t &x : |\n  x\n",
-			want: "%TAG !! tag:x,2000:\n---\n\"\" : |\n  x",
+			want: "\"\" : |\n  x",
 		},
 		"alias of a block scalar": {
 			src:  "s: &s |\n  x\n&x a: *s\n",
@@ -23462,9 +23457,8 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 	// it on its line. The text that an unmarshaler gets writes a "?"
 	// before such a tag. Go-yaml refuses the key without the "?". The
 	// lines of the value keep their columns. The text leaves out an anchor
-	// before such a tag and writes each alias of the anchor as "null".
-	// Under a "%TAG !!" line with a custom prefix, the key takes "null" in
-	// place of the tag and no "?".
+	// before such a tag and writes each alias of the anchor as "null". A
+	// "%TAG !!" line with a custom prefix does not change the text.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -23507,11 +23501,11 @@ func TestUnmarshalerBytesBareTagKeyWithoutContent(t *testing.T) {
 		},
 		"secondary tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\n!t : 1\nc: 3\n",
-			want: "%TAG !! tag:x,2000:\n---\nnull : 1\nc: 3",
+			want: "? !t\n: 1\nc: 3",
 		},
 		"anchor under a secondary tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\n&x !t : 1\nc: 3\n",
-			want: "%TAG !! tag:x,2000:\n---\n&x null : 1\nc: 3",
+			want: "? !t\n: 1\nc: 3",
 		},
 	}
 
@@ -23727,7 +23721,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"secondary tag of a directive over an empty sequence tag": {
 			src:      directive + "a: &x !<tag:yaml.org,2002:seq>\nc: !!u *x\n",
-			want:     directive + "a: &x null\nc: \"\"",
+			want:     "a: &x null\nc: \"\"",
 			upstream: true,
 		},
 		"null tag over an empty mapping tag": {
@@ -23852,7 +23846,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"verbatim null tag over an empty local tag under a secondary tag directive": {
 			src:      directive + "a: &x !t\nc: !<tag:yaml.org,2002:null> *x\n",
-			want:     directive + "a: &x null\nc: null",
+			want:     "a: &x null\nc: !!null null",
 			upstream: true,
 		},
 		"binary tag over an empty anchor": {
@@ -23933,7 +23927,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"binary tag over a written null under a secondary tag of a directive": {
 			src:  directive + "a: &x !!null null\nc: !<tag:yaml.org,2002:binary> *x\n",
-			want: directive + "a: &x !!null null\nc: !<tag:yaml.org,2002:binary> \"null\"",
+			want: "a: &x !<tag:x,2000:null> null\nc: !!binary \"null\"",
 		},
 		"binary tag over an integer under a local tag": {
 			src:      "a: &x !t 1234\nc: !!binary *x\n",
@@ -23986,7 +23980,7 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"verbatim binary tag over an empty secondary tag of a directive": {
 			src:  directive + "a: &x !!null\nc: !<tag:yaml.org,2002:binary> *x\n",
-			want: directive + "a: &x !!null \"\"\nc: !<tag:yaml.org,2002:binary> \"\"",
+			want: "a: &x !<tag:x,2000:null> \"\"\nc: !!binary \"\"",
 		},
 		"string tag over binary data": {
 			src:      "a: &x !!binary |\n  aGk=\nc: !!str *x\n",
@@ -24010,21 +24004,21 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"binary tag through an alias under a secondary tag of a directive": {
 			src:  directive + "a: &x !t true\nb: &y !!u *x\nc: !<tag:yaml.org,2002:binary> *y\n",
-			want: directive + "a: &x !t true\nb: &y !<tag:x,2000:u> true\nc: !<tag:yaml.org,2002:binary> \"true\"",
+			want: "a: &x !t true\nb: &y !<tag:x,2000:u> true\nc: !!binary \"true\"",
 		},
 		"secondary tag of a directive through an alias under that tag": {
 			src:      directive + "a: &x hi\nb: &y !!u *x\nc: !!u *y\n",
-			want:     directive + "a: &x hi\nb: &y !<tag:x,2000:u>  hi\nc: !<tag:x,2000:u> \"hi\"",
+			want:     "a: &x hi\nb: &y !<tag:x,2000:u>  hi\nc: !<tag:x,2000:u> \"hi\"",
 			upstream: true,
 		},
 		"secondary null tag of a directive through an alias under a secondary tag": {
 			src:      directive + "a: &x 5\nb: &y !!str *x\nc: !!null *y\n",
-			want:     directive + "a: &x 5\nb: &y  !!str \"5\"\nc: !!null \"5\"",
+			want:     "a: &x 5\nb: &y  !<tag:x,2000:str> \"5\"\nc: !<tag:x,2000:null> \"5\"",
 			upstream: true,
 		},
 		"secondary null tag of a directive through an alias of a null under a secondary tag": {
 			src:      directive + "a: &x null\nb: &y !!u *x\nc: !!null *y\n",
-			want:     directive + "a: &x null\nb: &y \"\"\nc: !!null \"\"",
+			want:     "a: &x null\nb: &y \"\"\nc: !<tag:x,2000:null> \"\"",
 			upstream: true,
 		},
 		"string tag under a merge key": {
@@ -24044,16 +24038,16 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"secondary tag of a directive over an integer": {
 			src:      directive + "a: &x 0x10\nc: !!u *x\n",
-			want:     directive + "a: &x 0x10\nc: !<tag:x,2000:u> \"16\"",
+			want:     "a: &x 0x10\nc: !<tag:x,2000:u> \"16\"",
 			upstream: true,
 		},
 		"secondary tag of a directive over binary data": {
 			src:  directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nc: !!u *x\n",
-			want: directive + "a: &x !<tag:yaml.org,2002:binary> aGk=\nc: !<tag:yaml.org,2002:binary> aGk=",
+			want: "a: &x !!binary aGk=\nc: !!binary aGk=",
 		},
 		"secondary tag of a directive over a collection": {
 			src:      directive + "a: &x [1]\nc: !!u *x\n",
-			want:     directive + "a: &x [1]\nc: [1]",
+			want:     "a: &x [1]\nc: [1]",
 			upstream: true,
 		},
 		"string tag through an alias under an integer tag": {
@@ -24157,15 +24151,15 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 		},
 		"secondary tag of a directive over a timestamp": {
 			src:  directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !!u *x\n",
-			want: directive + "a: &x !<tag:yaml.org,2002:timestamp> 2001-12-14\nc: !<tag:x,2000:u> \"2001-12-14 00:00:00 +0000 UTC\"",
+			want: "a: &x !!timestamp 2001-12-14\nc: !<tag:x,2000:u> \"2001-12-14 00:00:00 +0000 UTC\"",
 		},
 		"secondary tag of a directive through an alias under an integer tag": {
 			src:  directive + "a: &x 0x10\nb: &y !<tag:yaml.org,2002:int> *x\nc: !!u *y\n",
-			want: directive + "a: &x 0x10\nb: &y !<tag:yaml.org,2002:int>  0x10\nc: !<tag:x,2000:u> \"16\"",
+			want: "a: &x 0x10\nb: &y !!int  0x10\nc: !<tag:x,2000:u> \"16\"",
 		},
 		"secondary tag of a directive through an alias under a binary tag": {
 			src:  directive + "a: &x aGk=\nb: &y !<tag:yaml.org,2002:binary> *x\nc: !!u *y\n",
-			want: directive + "a: &x aGk=\nb: &y !<tag:yaml.org,2002:binary>  aGk=\nc: !<tag:yaml.org,2002:binary>  aGk=",
+			want: "a: &x aGk=\nb: &y !!binary  aGk=\nc: !!binary  aGk=",
 		},
 	}
 
@@ -24344,63 +24338,63 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 		},
 		"secondary tag directive": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nv: !!u *x\n",
-			want: directive + "- 1\n- 2\n",
+			want: "- 1\n- 2\n",
 		},
 		"tag on the collection under a secondary tag directive": {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nv: !!u *x\n",
-			want: directive + "- 1\n- 2\n",
+			want: "!<tag:x,2000:w>\n  - 1\n  - 2\n",
 		},
 		"tagged alias of an alias under a secondary tag directive": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv: !t *y\n",
-			want: directive + "- 1\n- 2\n",
+			want: "- 1\n- 2\n",
 		},
 		"tagged alias of a mapping alias under a secondary tag directive": {
 			src:  directive + "a: &x\n  k: 1\n  l: 2\nb: &y !!u *x\nv: !t *y\n",
-			want: directive + "k: 1\nl: 2\n",
+			want: "k: 1\nl: 2\n",
 		},
 		"tagged alias of a chain of aliases under a secondary tag directive": {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !t *y\nv: !t *z\n",
-			want: directive + "- 1\n- 2\n",
+			want: "!<tag:x,2000:w>\n  - 1\n  - 2\n",
 		},
 		"secondary tags on an alias and on the alias of its anchor": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv: !!u *y\n",
-			want: directive + "- 1\n- 2\n",
+			want: "- 1\n- 2\n",
 		},
 		"secondary tags on a chain of mapping aliases": {
 			src:  directive + "a: &x\n  k: 1\n  l: 2\nb: &y !!u *x\nc: &z !!u *y\nv: !!u *z\n",
-			want: directive + "k: 1\nl: 2\n",
+			want: "k: 1\nl: 2\n",
 		},
 		"secondary tag above a chain with a tagged collection": {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!int *x\nv: !!str *y\n",
-			want: directive + "- 1\n- 2\n",
+			want: "!<tag:x,2000:w>\n  - 1\n  - 2\n",
 		},
 		"secondary tag on an alias of a local-tagged alias": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !t *x\nv: !!u *y\n",
-			want: directive + "- 1\n- 2\n",
+			want: "- 1\n- 2\n",
 		},
 		"alias of an alias under a chain of secondary tags": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !!u *y\nv: *z\n",
-			want: directive + "- 1\n- 2\n",
+			want: "- 1\n- 2\n",
 		},
 		"chain of secondary tags in a mapping value": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv:\n  k: !!u *y\n  l: 3\n",
-			want: directive + "k:\n   - 1\n   - 2\nl: 3",
+			want: "k:\n   - 1\n   - 2\nl: 3",
 		},
 		"chain of secondary tags in a flow mapping": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u *x\nv: {k: !!u *y}\n",
-			want: directive + "{k: [1, 2]}",
+			want: "{k: [1, 2]}",
 		},
 		"comment after the anchor of a chain that starts a flow sequence": {
 			src:  directive + "a: &x # c\n  - 1\n  - 2\nb: &y !!u *x\nc: &z !!u *y\nv: [*z, 2]\n",
-			want: directive + "[ # c\n          [1, 2], 2]",
+			want: "[ # c\n          [1, 2], 2]",
 		},
 		"comment after a secondary tag of a chain that starts a flow sequence": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nb: &y !!u # q\n  *x\nc: &z !!u *y\nv: [*z, 2]\n",
-			want: directive + "[ # q\n          [1, 2], 2]",
+			want: "[ # q\n          [1, 2], 2]",
 		},
 		"comment after the anchor of a secondary-tagged alias that starts a flow sequence": {
 			src:  directive + "a: &x # c\n  k: 1\nb: &y\n  - !!u *x\n  - 3\nv: [*y]\n",
-			want: directive + "[[ # c\n        {k: 1}, 3]]",
+			want: "[[ # c\n        {k: 1}, 3]]",
 		},
 		"comment after the anchor of a local-tagged alias that starts a flow sequence": {
 			src:  "a: &x # c\n  k: 1\nb: &y\n  - !t *x\n  - 3\nv: [*y]\n",
@@ -24438,76 +24432,76 @@ func TestUnmarshalerBytesTaggedBlockCollection(t *testing.T) {
 
 	const directive = "%TAG !! tag:x,2000:\n---\n"
 
-	// Under a %TAG directive of the "!!" handle, the text leaves out the tag
-	// of a block collection and starts with its first entry. Each later
-	// entry starts at the same column.
+	// Under a %TAG directive of the "!!" handle, the text keeps the tag of a
+	// block collection on a line of its own. A "!!" tag takes its verbatim
+	// form. Each entry starts at one column.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"mapping under a core tag": {
 			src:  directive + "v: !!map\n  a: 1\n  b: 2\n",
-			want: directive + "a: 1\nb: 2",
+			want: "!<tag:x,2000:map>\n  a: 1\n  b: 2",
 		},
 		"mapping under a local tag": {
 			src:  directive + "v: !t\n  a: 1\n  b: 2\n",
-			want: directive + "a: 1\nb: 2",
+			want: "!t\n  a: 1\n  b: 2",
 		},
 		"mapping with an empty first value": {
 			src:  directive + "v: !t\n  k:\n  b: 1\n",
-			want: directive + "k:\nb: 1",
+			want: "!t\n  k:\n  b: 1",
 		},
 		"sequence": {
 			src:  directive + "v: !!seq\n  - 1\n  - 2\n",
-			want: directive + "- 1\n- 2",
+			want: "!<tag:x,2000:seq>\n  - 1\n  - 2",
 		},
 		"ordered mapping": {
 			src:  directive + "v: !!omap\n  - a: 1\n  - b: 2\n",
-			want: directive + "- a: 1\n- b: 2",
+			want: "!<tag:x,2000:omap>\n  - a: 1\n  - b: 2",
 		},
 		"tag on its own line": {
 			src:  directive + "v:\n  !!seq\n  - 1\n  - 2\n",
-			want: directive + "\n- 1\n- 2",
+			want: "!<tag:x,2000:seq>\n  - 1\n  - 2",
 		},
 		"anchor before the tag": {
 			src:  directive + "v: &x !!w\n  - 1\n  - 2\n",
-			want: directive + "- 1\n- 2",
+			want: "!<tag:x,2000:w>\n  - 1\n  - 2",
 		},
 		"anchor after the tag": {
 			src:  directive + "v: !!w &x\n  - 1\n  - 2\n",
-			want: directive + "&x\n  - 1\n  - 2",
+			want: "&x !<tag:x,2000:w>\n  - 1\n  - 2",
 		},
 		"line comment of the tag": {
 			src:  directive + "v: !!w # c\n  - 1\n  - 2\n",
-			want: directive + "# c\n- 1\n- 2",
+			want: "!<tag:x,2000:w> # c\n  - 1\n  - 2",
 		},
 		"comment line left of the entries": {
 			src:  directive + "v: !!w\n  - 1\n # c\n  - 2\n",
-			want: directive + "- 1\n# c\n- 2",
+			want: "!<tag:x,2000:w>\n  - 1\n # c\n  - 2",
 		},
 		"nested collections": {
 			src:  directive + "v: !!map\n  k:\n    l: 1\n  m: !!seq\n    - 2\n    - 3\n",
-			want: directive + "k:\n  l: 1\nm:\n  - 2\n  - 3",
+			want: "!<tag:x,2000:map>\n  k:\n    l: 1\n  m: !<tag:x,2000:seq>\n    - 2\n    - 3",
 		},
 		"block scalar with an indentation indicator": {
 			src:  directive + "v: !!seq\n  - |2\n     q\n  - 2\n",
-			want: directive + "- |2\n   q\n- 2",
+			want: "!<tag:x,2000:seq>\n  - |2\n     q\n  - 2",
 		},
 		"alias of a sequence": {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nv: *x\n",
-			want: directive + "- 1\n- 2\n",
+			want: "!<tag:x,2000:w>\n  - 1\n  - 2\n",
 		},
 		"alias of a sequence under a local tag": {
 			src:  directive + "a: &x !t\n  - 1\n  - 2\nv: *x\n",
-			want: directive + "- 1\n- 2\n",
+			want: "!t\n  - 1\n  - 2\n",
 		},
 		"alias of a mapping": {
 			src:  directive + "a: &x !!w\n  k: 1\n  l: 2\nv: *x\n",
-			want: directive + "k: 1\nl: 2\n",
+			want: "!<tag:x,2000:w>\n  k: 1\n  l: 2\n",
 		},
 		"alias of a tagged alias": {
 			src:  directive + "a: &x !!w\n  - 1\n  - 2\nb: &y !!u *x\nv: *y\n",
-			want: directive + "- 1\n- 2\n",
+			want: "!<tag:x,2000:w>\n  - 1\n  - 2\n",
 		},
 	}
 
@@ -24598,7 +24592,7 @@ func TestUnmarshalerBytesAnchoredAliasOfAnchorAfterTag(t *testing.T) {
 		},
 		"no content under a secondary tag": {
 			src:  directive + "a: !!w &x\nv:\n  k: &z !t *x\n",
-			want: directive + "k: &z \"\"",
+			want: "k: &z \"\"",
 		},
 		"alias of a tagged alias": {
 			src:  "a: !w &x 1\nb: &y !u *x\nv:\n  k: &z !t *y\n",
@@ -25530,16 +25524,16 @@ func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
 	const directive = "%TAG !! tag:x,2000:\n---\n"
 
 	tcs := map[string]struct {
-		src    string
-		suffix string
+		src  string
+		want string
 	}{
 		"alias of its own anchor": {
-			src:    directive + "v: &x !!u *x\n",
-			suffix: directive + "\"\"",
+			src:  directive + "v: &x !!u *x\n",
+			want: "\"\"",
 		},
 		"loop of two anchors": {
-			src:    directive + "a: &x [1]\nb: &y !!u *x\nc: &x !!u *y\nv: !!u *x\n",
-			suffix: directive + "\"\"",
+			src:  directive + "a: &x [1]\nb: &y !!u *x\nc: &x !!u *y\nv: !!u *x\n",
+			want: "\"\"",
 		},
 	}
 
@@ -25550,7 +25544,7 @@ func TestUnmarshalerBytesSecondaryTaggedAliasLoop(t *testing.T) {
 			var got struct{ V bytesValue }
 
 			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
-			assert.True(t, strings.HasSuffix(got.V.s, tc.suffix), "%q", got.V.s)
+			assert.Equal(t, tc.want, got.V.s)
 		})
 	}
 }
@@ -25582,7 +25576,6 @@ func TestUnmarshalerBytesSecondaryTaggedAliasChainCost(t *testing.T) {
 		count := 0
 		dec := yaml.NewDecoder(
 			bytes.NewReader(nil),
-			yaml.Directives("%TAG !! tag:x,2000:\n"),
 			yaml.ResolveAlias(func(alias *ast.AliasNode) (ast.Node, bool) {
 				count++
 
@@ -25595,7 +25588,7 @@ func TestUnmarshalerBytesSecondaryTaggedAliasChainCost(t *testing.T) {
 		var got struct{ V bytesValue }
 
 		require.NoError(t, dec.DecodeFromNode(body, &got))
-		assert.Equal(t, "%TAG !! tag:x,2000:\n---\n- 1\n- 2\n", got.V.s)
+		assert.Equal(t, "- 1\n- 2\n", got.V.s)
 
 		return count
 	}
@@ -25644,9 +25637,7 @@ func TestUnmarshalerBytesEmptyKeyColonLeftOfProps(t *testing.T) {
 	// line above its colon. The text that an unmarshaler gets keeps the
 	// indent of the colon. A colon left of the column of the mapping
 	// starts its line in the text. When the text starts at the tag, the
-	// lines of the mapping keep their own indent. Under a %TAG line that
-	// gives the "!!" handle a custom prefix, the text leaves out the tag
-	// and keeps its line. Go-yaml refuses each document.
+	// lines of the mapping keep their own indent. Go-yaml refuses each document.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -25665,7 +25656,7 @@ func TestUnmarshalerBytesEmptyKeyColonLeftOfProps(t *testing.T) {
 		},
 		"secondary tag directive": {
 			src:  "%TAG !! tag:x,2000:\n---\nv:\n  a:\n    !t\n   : b\n",
-			want: "%TAG !! tag:x,2000:\n---\na:\n  \n null: b",
+			want: "a:\n  !t\n null: b",
 		},
 	}
 
@@ -25701,100 +25692,81 @@ func TestUnmarshalerBytesSecondaryHandlePrefix(t *testing.T) {
 	)
 
 	// Some documents have a %TAG line that gives the "!!" handle a custom
-	// prefix. The text that an unmarshaler gets then leaves out the tag of
-	// each collection and keeps the line of the tag. It writes each "!!" tag
-	// other than a secondary scalar tag in its verbatim form. Inside a flow
-	// collection, a tag keeps its text when that form holds a ",". A tag on a
-	// line above its scalar moves to the line of the scalar. The text leaves
-	// out a tag outside the core schema before a block scalar. Inside a flow
-	// collection and on the key of an alias, it writes such a scalar
-	// double-quoted. Go-yaml reads the token after any tag as its string
-	// under such a line. Upstream marks the rows whose text go-yaml reads as
-	// the document reads the value.
+	// prefix. The text that an unmarshaler gets does not hold that line. It
+	// writes each "!!" tag in its verbatim form, with "%2C" for a "," in a
+	// flow collection, and each core tag in its "!!" form. Inside a flow
+	// collection and on the key of an alias, it writes a block scalar
+	// double-quoted. Go-yaml reads each text as the document reads the
+	// value.
 	tcs := map[string]struct {
 		comments bool
 		src      string
 		want     string
-		upstream bool
 	}{
 		"block mapping": {
-			src:      comma + "v: !t\n  a: 1\n",
-			want:     comma + "a: 1",
-			upstream: true,
+			src:  comma + "v: !t\n  a: 1\n",
+			want: "!t\n  a: 1",
 		},
 		"flow sequence": {
-			src:      comma + "v: !t [1]\n",
-			want:     comma + "[1]",
-			upstream: true,
+			src:  comma + "v: !t [1]\n",
+			want: "!t [1]",
 		},
 		"flow sequence after an anchor": {
-			src:      comma + "v: &a !t [1]\n",
-			want:     comma + "[1]",
-			upstream: true,
+			src:  comma + "v: &a !t [1]\n",
+			want: "!t [1]",
 		},
 		"flow sequence in a flow sequence": {
-			src:      comma + "v: [!t [1]]\n",
-			want:     comma + "[ [1]]",
-			upstream: true,
+			src:  comma + "v: [!t [1]]\n",
+			want: "[!t [1]]",
 		},
 		"line comment of the tag of a collection": {
 			comments: true,
 			src:      comma + "v: !t # k\n  a: 1\n",
-			want:     comma + "# k\na: 1",
-			upstream: true,
+			want:     "!t # k\n  a: 1",
 		},
 		"secondary tag outside the scalar tags": {
-			src:      comma + "v:\n  c: !!u 1\n",
-			want:     comma + "c: !<tag:x,2000:u> 1",
-			upstream: true,
+			src:  comma + "v:\n  c: !!u 1\n",
+			want: "c: !<tag:x,2000:u> 1",
 		},
 		"secondary scalar tag in a flow sequence": {
-			src:      noComma + "v: [!!u 1, !!int 2]\n",
-			want:     noComma + "[!<tag:x:u> 1, !!int 2]",
-			upstream: true,
+			src:  noComma + "v: [!!u 1, !!int 2]\n",
+			want: "[!<tag:x:u> 1, !<tag:x:int> 2]",
 		},
 		"verbatim form with a comma in a flow sequence": {
 			src:  comma + "v: [!!u 1, !!int 2]\n",
-			want: comma + "[!!u 1, !!int 2]",
+			want: "[!<tag:x%2C2000:u> 1, !<tag:x%2C2000:int> 2]",
 		},
 		"tag above its scalar": {
-			src:      comma + "v:\n  c: !t\n    1\n",
-			want:     comma + "c:\n  !t 1",
-			upstream: true,
+			src:  comma + "v:\n  c: !t\n    1\n",
+			want: "c: !t\n  1",
 		},
 		"tag above an alias of an integer": {
-			src:      comma + "x: &x 0x10\nv:\n  c: !!u\n    *x\n",
-			want:     comma + "c:\n  !<tag:x,2000:u> \"16\"",
-			upstream: true,
+			src:  comma + "x: &x 0x10\nv:\n  c: !!u\n    *x\n",
+			want: "c:\n  !<tag:x,2000:u> \"16\"",
 		},
 		"alias of a null": {
-			src:      comma + "x: &x\nv:\n  c: !!u *x\n",
-			want:     comma + "c: \"\"",
-			upstream: true,
+			src:  comma + "x: &x\nv:\n  c: !!u *x\n",
+			want: "c: \"\"",
 		},
 		"block scalar under a secondary tag": {
-			src:      comma + "v:\n  c: !!u |\n    x\n",
-			want:     comma + "c: |\n  x",
-			upstream: true,
+			src:  comma + "v:\n  c: !!u |\n    x\n",
+			want: "c: !<tag:x,2000:u> |\n  x",
 		},
 		"block scalar under a verbatim tag": {
-			src:      comma + "v:\n  c: !<tag:x,2000:u> |\n    x\n",
-			want:     comma + "c: |\n  x",
-			upstream: true,
+			src:  comma + "v:\n  c: !<tag:x,2000:u> |\n    x\n",
+			want: "c: !<tag:x,2000:u> |\n  x",
 		},
 		"block scalar under a core tag": {
 			src:  comma + "v:\n  c: !<tag:yaml.org,2002:binary> |\n    aGVsbG8=\n",
-			want: comma + "c: !<tag:yaml.org,2002:binary> |\n  aGVsbG8=",
+			want: "c: !!binary |\n  aGVsbG8=",
 		},
 		"alias of a block scalar": {
-			src:      noComma + "x: &x !!u |\n  x\nv:\n  d: [*x]\n  *x : 1\n  c: *x\n",
-			want:     noComma + "d: [!<tag:x:u> \"x\\n\"]\n!<tag:x:u> \"x\\n\": 1\nc: |\n  x",
-			upstream: true,
+			src:  noComma + "x: &x !!u |\n  x\nv:\n  d: [*x]\n  *x : 1\n  c: *x\n",
+			want: "d: [!<tag:x:u> \"x\\n\"]\n!<tag:x:u> \"x\\n\": 1\nc: !<tag:x:u> |\n  x",
 		},
 		"tag above an alias of a block scalar": {
-			src:      noComma + "x: &x !!u |\n  x\nv:\n  c: !!u\n    *x\n",
-			want:     noComma + "c:\n  |\n    x",
-			upstream: true,
+			src:  noComma + "x: &x !!u |\n  x\nv:\n  c: !!u\n    *x\n",
+			want: "c:\n  !<tag:x:u> |\n    x",
 		},
 	}
 
@@ -25824,16 +25796,7 @@ func TestUnmarshalerBytesSecondaryHandlePrefix(t *testing.T) {
 
 			var stock any
 
-			err := up.Unmarshal([]byte(got.V.s), &stock)
-			if !tc.upstream {
-				if err == nil {
-					assert.NotEqual(t, want.V, stock)
-				}
-
-				return
-			}
-
-			require.NoError(t, err)
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
 			assert.Equal(t, want.V, stock)
 		})
 	}
@@ -26919,9 +26882,14 @@ func TestUnmarshalerBytesCoreTagFormOfKey(t *testing.T) {
 			want:     "!<tag:yaml.org,2002:foo> k: {!<tag:yaml.org%2C2002:foo> j: 1, i: 2}\nb: 2",
 			upstream: true,
 		},
+		"key of a flow mapping under a directive of the secondary handle": {
+			src:      "%TAG !! tag:x,2000:\n---\nv: {!<tag:yaml.org,2002:foo> k: 1, b: 2}\n",
+			want:     "{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			upstream: true,
+		},
 		"key of a flow mapping under a directive of another handle": {
 			src:      "%TAG !e! tag:e.com,2000:\n---\nv: {!!foo k: 1, b: 2}\n",
-			want:     "%TAG !e! tag:e.com,2000:\n---\n{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
+			want:     "{!<tag:yaml.org%2C2002:foo> k: 1, b: 2}",
 			upstream: true,
 		},
 		"secondary scalar tag on a key of a flow mapping": {
@@ -27037,11 +27005,9 @@ func TestUnmarshalerBytesExplicitMergeKey(t *testing.T) {
 			want:     "<<:\n  !!str a: 1",
 			upstream: true,
 		},
-		// The text leaves out the mapping tag, because the %TAG line gives
-		// the "!!" handle another prefix.
 		"mapping tag under a tag directive": {
 			src:      "%TAG !! tag:example.com,2000:\n---\nv:\n  ? <<\n  : !<tag:yaml.org,2002:map> a: 1\n",
-			want:     "%TAG !! tag:example.com,2000:\n---\n<<:\n  a: 1",
+			want:     "<<: !!map\n  a: 1",
 			upstream: true,
 		},
 		"flow mapping": {
@@ -27406,24 +27372,23 @@ func TestUnmarshalerBytesBlanksAroundFlowKeyTag(t *testing.T) {
 	t.Parallel()
 
 	// Under a %TAG line for the "!!" handle, the text that an unmarshaler gets
-	// leaves out the tag of a flow collection key. The rest of the key starts
-	// at the column of the tag, where the later keys of the mapping line up
-	// with it. Go-yaml refuses every flow collection key.
+	// keeps the tag of a flow collection key at its column, where the later
+	// keys of the mapping line up with it. Go-yaml refuses every flow collection key.
 	tcs := map[string]struct {
 		src  string
 		want string
 	}{
 		"blanks after a dash": {
 			src:  "v:\n  -  !t [a] : 1\n     b: 2\n",
-			want: "-  [a] : 1\n   b: 2",
+			want: "-  !t [a] : 1\n   b: 2",
 		},
 		"blanks after the tag": {
 			src:  "v:\n  - !t  {a: 1} : 1\n    b: 2\n",
-			want: "- {a: 1} : 1\n  b: 2",
+			want: "- !t  {a: 1} : 1\n  b: 2",
 		},
 		"blanks after the tag of a later key": {
 			src:  "v:\n  a:\n  !t  [a] : 2\n",
-			want: "a:\n[a] : 2",
+			want: "a:\n!t  [a] : 2",
 		},
 	}
 
@@ -27441,7 +27406,7 @@ func TestUnmarshalerBytesBlanksAroundFlowKeyTag(t *testing.T) {
 				var got struct{ V bytesValue }
 
 				require.NoError(t, yaml.UnmarshalWithOptions([]byte(directive+tc.src), &got, opts...))
-				assert.Equal(t, directive+tc.want, strings.TrimSpace(got.V.s))
+				assert.Equal(t, tc.want, strings.TrimSpace(got.V.s))
 
 				var text any
 
@@ -27851,7 +27816,7 @@ func TestUnmarshalerBytesPlainScalarEndingInColon(t *testing.T) {
 		},
 		"tagged alias of a tagged scalar": {
 			src:  "%TAG !! tag:x,1:\n---\na: [&x !t :]\nv:\n  q: !!u *x\n  r: 1\n",
-			want: "%TAG !! tag:x,1:\n---\nq: !<tag:x,1:u> \":\"\nr: 1",
+			want: "q: !<tag:x,1:u> \":\"\nr: 1",
 		},
 		"alias of a key": {
 			src:  "a:\n  &x b:: 1\nv:\n  q: *x\n  r: 1\n",

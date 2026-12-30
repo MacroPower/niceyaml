@@ -90,6 +90,10 @@ type document struct {
 	// Returns the index that finds the node of root at a position, and
 	// builds it on the first call of PathAt.
 	pathIndex func() *pathindex.Index
+	// Returns the tag that takes the document past its byte limit with
+	// each tag prefix written out, or nil. The first call counts the tags,
+	// so a decode of each item of a list counts them once.
+	tagPastLimit func() *token.Token
 	// The state that the packages of the module reach through
 	// aliasing.StateOf.
 	state *aliasing.State

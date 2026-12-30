@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -503,11 +503,10 @@
+@@ -476,11 +476,10 @@
  	// is not the first of its block mapping, and nil otherwise.
  	// firstKeyUnderTag reads it.
  	laterPair *ast.MappingValueNode
@@ -16,15 +16,16 @@
  	// bareProps makes origin keep the tabs after a tag, while
  	// formatNullProps writes the properties of a key that bareNullKey
  	// reports.
-@@ -1727,13 +1726,13 @@
+@@ -1715,13 +1714,13 @@
  // token, that is the text that tagText returns, or the value of tk when
- // tagText has none. directiveVerbatim can then replace a "!!" tag in that
- // text with its verbatim form, and coreShorthand can replace a core tag,
--// such as a verbatim core tag, with its shorthand. While explicitKeyTags
+ // tagText has none. coreShorthand can then replace a verbatim core tag in
+ // that text with its shorthand, and flowTag can escape the "," of any other
+-// verbatim tag. While explicitKeyTags
 -// is set, explicitKeyTag can then replace a "!!" tag with its verbatim
-+// such as a verbatim core tag, with its shorthand. While verbatimKeyTags
-+// is set, verbatimKeyTag can then replace a "!!" tag with its verbatim
- // form. For any other token, it is the value of tk.
+-// form. For any other token, it is the value of tk.
++// verbatim tag. While verbatimKeyTags is set, verbatimKeyTag can then
++// replace a "!!" tag with its verbatim form. For any other token, it is the
++// value of tk.
  func (f *Formatter) tagValue(tk *token.Token) string {
  	value := f.tagShorthand(tk)
 -	if f.explicitKeyTags && tk.Type == token.TagType {
@@ -34,7 +35,7 @@
  			return verbatim
  		}
  	}
-@@ -1741,7 +1740,7 @@
+@@ -1729,7 +1728,7 @@
  }
  
  // tagShorthand returns the value that tagValue returns for tk before
@@ -43,7 +44,7 @@
  func (f *Formatter) tagShorthand(tk *token.Token) string {
  	if tk.Type != token.TagType {
  		return tk.Value
-@@ -2474,16 +2473,23 @@
+@@ -2334,16 +2333,23 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -75,7 +76,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := f.unclaimed(keyComment(n.Key))
  		c := commentText(g)
-@@ -2657,18 +2663,31 @@
+@@ -2475,18 +2481,31 @@
  		key = commentAfterIndicator(key, keyComment)
  		keyComment = ""
  	}
@@ -109,7 +110,7 @@
  	}
  	// niceyaml: a mapping in the value sets movedPair, movedColumn, and
  	// laterPair for its own pairs. The code below reads them for n.
-@@ -2688,6 +2707,9 @@
+@@ -2498,6 +2517,9 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -119,7 +120,7 @@
  	if lit, column, ok := indicatorOf(n.Value); ok && moved {
  		// niceyaml: the document counts the indentation indicator from the
  		// column of the first prop of the mapping. The text counts it from
-@@ -2697,6 +2719,18 @@
+@@ -2515,6 +2537,18 @@
  		// below a local tag, as propsKeyBeforeContinuedValue describes.
  		key, colon = text, ":"
  	}
@@ -138,7 +139,7 @@
  	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  }
  
-@@ -2713,16 +2747,17 @@
+@@ -2531,16 +2565,17 @@
  // propsKeyBeforeContinuedValue rewrites that key before every value, as in
  // "!t\n  ? 010\n  : |" and "!t\n  ? 010\n  : x".
  //
@@ -166,7 +167,7 @@
  //
  // Go-yaml also refuses a quoted key under a `?` before such a value, as in
  // "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as in
-@@ -2709,12 +2744,6 @@
+@@ -2611,12 +2646,6 @@
  		column = c
  	}
  	text := strings.TrimRight(key[start:], " \t")
@@ -179,7 +180,7 @@
  	if quoted {
  		text += " #"
  	}
-@@ -3160,26 +3189,67 @@
+@@ -2992,22 +3021,55 @@
  	return first.Position.Column - 1, true
  }
  
@@ -188,9 +189,7 @@
 -// key that keeps its props, when prop is a "!!" tag outside the secondary
 -// scalar tags, as in "!<tag:yaml.org,2002:foo>" for "!!foo". niceyaml:
 -// go-yaml refuses such a tag before a key under a `?` with "mapping value
--// is not allowed in this context", and it reads the verbatim form. When the %TAG lines of the text declare the "!!"
--// handle, directiveVerbatim has written the tag already, so the prop
--// keeps its text.
+-// is not allowed in this context", and it reads the verbatim form.
 -func (f *Formatter) explicitKeyTag(prop string) (string, bool) {
 +// verbatimKeyTag returns the verbatim form of prop, a tag of a key that
 +// scalarKey reports, when prop is a "!!" tag outside the secondary scalar
@@ -201,23 +200,17 @@
 +// scalar under a `?`, as in "? !!foo a\n: x". In a flow collection, it can
 +// also read the tag under a `?` as a null key without an error, as in
 +// "{? !!foo a: x, b: y}". It reads the verbatim form in each of these
-+// places. When the %TAG lines of the text declare the "!!" handle,
-+// directiveVerbatim has written the tag already, so the prop keeps its text.
-+//
-+// Go-yaml's scanner ends a tag at a "," inside a flow collection, also
-+// inside the "<>" of a verbatim tag. So the verbatim form writes each ","
-+// as "%2C" there, as in "{!<tag:yaml.org%2C2002:foo> a: x, b: y}". YAML
-+// reads that form as the same tag. The anchor of an alias key of a block
-+// mapping is not in a flow collection, as keyFlow counts it, so its tag
-+// keeps the ",". The pairs of a collection there keep the "," too, because
-+// go-yaml refuses a collection as a key under any tag.
++// places. In a flow collection, flowTag escapes the "," of that form, as in
++// "{!<tag:yaml.org%2C2002:foo> a: x, b: y}". The pairs of a collection that
++// is an alias key of a block mapping keep the ",", because go-yaml refuses a
++// collection as a key under any tag.
 +//
 +// A "!!merge" tag keeps its text too. The decoder reads "? !!merge <<" as
 +// a merge key, but go-yaml reads the verbatim form as a "<<" string key
 +// that merges nothing. implicitMergeKey writes the key under the "!!"
 +// form as an implicit key, which go-yaml reads as a merge.
 +func (f *Formatter) verbatimKeyTag(prop string) (string, bool) {
- 	if f.secondaryHandle || !strings.HasPrefix(prop, "!!") {
+ 	if !strings.HasPrefix(prop, "!!") {
  		return "", false
  	}
  	switch token.ReservedTagKeyword(prop) {
@@ -227,13 +220,9 @@
  		return "", false
  	}
 -	return yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:]), true
-+	verbatim := yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:])
-+	if f.flow != f.keyFlow {
-+		verbatim = strings.ReplaceAll(verbatim, ",", "%2C")
-+	}
-+	return verbatim, true
- }
- 
++	return f.flowTag(yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:])), true
++}
++
 +// scalarKey reports whether n, a pair of a block mapping or of a flow
 +// collection, has a key whose node is a scalar under its props, as in
 +// "!!foo a: x", "? !!foo a\n: x", and "{!!foo a: x}". The key can also be
@@ -253,12 +242,10 @@
 +	}
 +	_, ok := key.(ast.ScalarNode)
 +	return ok && !isImplicitNull(key)
-+}
-+
+ }
+ 
  // continuedValue reports whether value, past its anchors and tags, is a
- // block scalar that blockScalarOf reports or a plain scalar on several
- // lines, such as "|\n  x" or "x\n  y". It also reports an alias that leads
-@@ -3214,13 +3272,12 @@
+@@ -3050,13 +3112,12 @@
  // quotedKeyBeforeContinuedValue reports whether n, a pair of a block
  // mapping, has an explicit key whose node is a quoted scalar, and a value
  // that continuedValue reports, as in "? \"a\"\n: |\n  x" and
@@ -278,7 +265,7 @@
  //
  // niceyaml: go-yaml counts the indent of the value from the column of the
  // quoted scalar right before its colon. Under a `?`, that scalar stands
-@@ -3241,23 +3298,25 @@
+@@ -3077,23 +3138,25 @@
  // key keeps such a comment.
  //
  // A key under any other tag keeps its `?` and its props, because the tag
@@ -318,7 +305,7 @@
  	}
  	explicit := n.Key.(*ast.MappingKeyNode)
  	var last *token.Token
-@@ -2925,7 +2984,7 @@
+@@ -3108,7 +3171,7 @@
  			key = k.Value
  		case *ast.AliasNode:
  			if followed || f.anchorNodeMap == nil {
@@ -327,7 +314,7 @@
  			}
  			followed = true
  			last = k.Start
-@@ -2933,12 +2992,12 @@
+@@ -3116,12 +3179,12 @@
  		case *ast.StringNode:
  			s = k
  		default:
@@ -342,7 +329,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -3293,17 +3352,54 @@
+@@ -3129,17 +3192,54 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -403,7 +390,7 @@
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -3297,6 +3393,176 @@
+@@ -3210,6 +3310,173 @@
  	return key[:i] + above.String() + text, true
  }
  
@@ -511,11 +498,10 @@
 +// key of the collection go with the key. A line break and the indent of
 +// the column of the collection in the document take the place of the
 +// blanks before the collection. So ": a: 1\n  b: 2" gives
-+// ":\n  a: 1\n  b: 2", and ": !!str a: 1" gives ":\n  !!str a: 1". A tag
-+// that directiveDropsTag reports has no text in value, so it does not count
-+// among the props that stay after the colon. It returns value unchanged
-+// otherwise, also when the collection already starts a line of its own in
-+// value, as in ": !!map\n  a: 1", which collectionTagBeforeKey describes.
++// ":\n  a: 1\n  b: 2", and ": !!str a: 1" gives ":\n  !!str a: 1". It returns
++// value unchanged otherwise, also when the collection already starts a line
++// of its own in value, as in ": !!map\n  a: 1", which collectionTagBeforeKey
++// describes.
 +func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
 +	if !compactBlockValue(n) {
 +		return value
@@ -532,9 +518,7 @@
 +			props++
 +			v = vv.Value
 +		case *ast.TagNode:
-+			if !f.directiveDropsTag(vv) {
-+				props++
-+			}
++			props++
 +			v = vv.Value
 +		}
 +	}
@@ -580,7 +564,7 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -3551,6 +3817,10 @@
+@@ -3387,6 +3654,10 @@
  // The comment lines in above stand between the key and the colon, and
  // formatNullKeyWithColon writes them as formatAboveColon does.
  //
@@ -591,7 +575,7 @@
  // In a flow collection, a key without a colon can end its line with a
  // line comment. Unless the text of the key ends with a tag, the colon then
  // stays on the line of the key, and formatNullKeyWithColon returns the
-@@ -3282,6 +3541,8 @@
+@@ -3466,6 +3737,8 @@
  	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
@@ -600,14 +584,12 @@
  	}
  	if len(above) > 0 {
  		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
-@@ -4020,22 +4281,25 @@
- 			// formatNullKeyWithColon writes it.
+@@ -4157,21 +4430,24 @@
  			trimmed := strings.TrimRight(text, " \t\r\n")
  			text = trimmed + ` ""` + text[len(trimmed):]
--		case f.directiveNull(explicit.Value):
+ 		case replacedNull(explicit.Value):
 -			// niceyaml: go-yaml reads the token after the tag as its
 -			// string, as formatNullKeyWithColon writes it.
-+		case f.replacedNull(explicit.Value):
 +			// niceyaml: go-yaml misreads the tag without a scalar, as
 +			// replacedNull describes, so formatNullKeyWithColon writes
 +			// the same text.
@@ -631,7 +613,7 @@
  		comment = f.formatCommentGroup(n.Key.GetComment())
  	}
  	colon := explicit.Start.Position.Column
-@@ -9701,7 +9988,11 @@
+@@ -9240,7 +9516,11 @@
  		return "{" + joinFlow(entries) + "}"
  	case *ast.MappingValueNode:
  		defer f.enterPair(nn)()

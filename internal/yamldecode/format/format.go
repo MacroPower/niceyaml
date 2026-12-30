@@ -36,21 +36,15 @@ import (
 // read in origins, when origins is not nil. A caller that formats many nodes
 // of one parse hands in the same Origins each time.
 //
-// The text directives holds the %TAG lines that the text starts with when
-// go-yaml reads it, each ending in a line break. The function returns the
-// text and the %TAG lines that the text needs after directives, as
-// flowHandle declares them, each ending in a line break.
-//
 // The function tagText can be nil. Otherwise it returns the text that the
 // formatter writes in place of the text of a tag token, or false to keep
-// the text of the token. An alias can read a node of another document,
-// whose %TAG directives the text does not hold. So tagText can return a
-// form of each tag of that node that names its tag under directives, such
-// as its verbatim form.
-func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins *Origins, directives string, tagText func(*token.Token) (string, bool)) (string, string) {
+// the text of the token. The text that FormatNodeWithResolvedAlias returns
+// does not hold a %TAG directive. So tagText returns the verbatim form of
+// each tag whose handle a %TAG directive of its document declares.
+func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, open map[string]struct{}, key func(*ast.AliasNode) string, budget *Budget, origins *Origins, tagText func(*token.Token) (string, bool)) string {
 	tk := getFirstToken(n)
 	if tk == nil {
-		return "", ""
+		return ""
 	}
 	skip := valueColonComment(n)
 	formatter := origins.formatter(tk, hasComment(n, skip))
@@ -58,16 +52,12 @@ func FormatNodeWithResolvedAlias(n ast.Node, anchorNodeMap map[string]ast.Node, 
 	formatter.anchorNodeMap = anchorNodeMap
 	formatter.aliasKey = key
 	formatter.budget = budget
-	formatter.secondaryHandle = secondaryHandle(directives)
-	formatter.directives = directives != ""
-	formatter.tagHandles = directiveHandles(directives)
 	formatter.tagText = tagText
 	formatter.expanding = make(map[string]bool, len(open))
 	for name := range open {
 		formatter.expanding[name] = true
 	}
-	text := formatter.format(n)
-	return text, formatter.usedHandles(text)
+	return formatter.format(n)
 }
 
 // Budget bounds the text that [FormatNodeWithResolvedAlias] writes for
@@ -421,23 +411,9 @@ type Formatter struct {
 	charged int
 	level   int
 	outer   *ast.AliasNode
-	// secondaryHandle reports whether the %TAG lines that the text starts
-	// with declare the "!!" handle, as secondaryHandle reports for them.
-	secondaryHandle bool
 	// tagText returns the text that the formatter writes in place of the
 	// text of a tag token, as FormatNodeWithResolvedAlias takes it, or nil.
 	tagText func(*token.Token) (string, bool)
-	// directives reports whether the text starts with %TAG lines, as
-	// FormatNodeWithResolvedAlias takes them.
-	directives bool
-	// tagHandles holds the handles that those %TAG lines declare, as
-	// directiveHandles reads them.
-	tagHandles yamlscan.TagHandles
-	// handles maps the prefix of each %TAG line that flowHandle declares
-	// to its handle, and handleLines holds those lines in the order that
-	// flowHandle declares them.
-	handles     map[string]string
-	handleLines []string
 	// aliases counts the aliases that the formatter is writing out.
 	aliases int
 	// flow counts the flow collections that hold the node that the
@@ -869,18 +845,16 @@ func (f *Formatter) format(n ast.Node) string {
 
 // startsWithEntries reports whether the text of n starts with the entries
 // of a block collection. That holds when n is a tag that the text leaves
-// out. The tag can stand before the collection, as in "!t\n  - 1", or right
-// before an alias of it, as in "!t *x". The anchor of an alias can hold
-// another alias, so startsWithEntries follows each alias to the collection.
-// The text must leave out every tag on the way, because a tag that it keeps
-// stands before the entries. The name of an anchor right under n stands
-// there too, as in "&x\n  - 1" for "!t &x\n  - 1". The text of an alias
-// leaves out the name of its anchor.
+// out right before an alias of the collection, as in "!t *x". The anchor of
+// an alias can hold another alias, so startsWithEntries follows each alias to
+// the collection. The text must leave out every tag on the way, because a tag
+// that it keeps stands before the entries. The text of an alias leaves out
+// the name of its anchor.
 //
-// The entries start right of the indent of n. In "v: !t\n  - 1\n  - 2", n has
-// the indent 0, and the entries start with two spaces. An alias writes the
-// entries past the block node that holds it, so the same holds for
-// "a: &x\n  - 1\n  - 2\nv: !t *x".
+// The entries start right of the indent of n, because an alias writes the
+// entries past the block node that holds it. In
+// "a: &x\n  - 1\n  - 2\nv: !t *x", n has the indent 0, and the entries
+// start with two spaces.
 func (f *Formatter) startsWithEntries(n ast.Node) bool {
 	if _, ok := n.(*ast.TagNode); !ok {
 		return false
@@ -889,12 +863,9 @@ func (f *Formatter) startsWithEntries(n ast.Node) bool {
 	for {
 		switch nn := n.(type) {
 		case *ast.AnchorNode:
-			if len(seen) == 0 {
-				return false
-			}
 			n = nn.Value
 		case *ast.TagNode:
-			if !f.aliasThroughTag(nn) && !f.directiveDropsTag(nn) {
+			if !f.aliasThroughTag(nn) {
 				return false
 			}
 			n = nn.Value
@@ -1945,11 +1916,11 @@ func (f *Formatter) propOrigin(tk *token.Token) string {
 
 // tagValue returns the value that the formatter writes for tk. For a tag
 // token, that is the text that tagText returns, or the value of tk when
-// tagText has none. directiveVerbatim can then replace a "!!" tag in that
-// text with its verbatim form, and coreShorthand can replace a core tag,
-// such as a verbatim core tag, with its shorthand. While verbatimKeyTags
-// is set, verbatimKeyTag can then replace a "!!" tag with its verbatim
-// form. For any other token, it is the value of tk.
+// tagText has none. coreShorthand can then replace a verbatim core tag in
+// that text with its shorthand, and flowTag can escape the "," of any other
+// verbatim tag. While verbatimKeyTags is set, verbatimKeyTag can then
+// replace a "!!" tag with its verbatim form. For any other token, it is the
+// value of tk.
 func (f *Formatter) tagValue(tk *token.Token) string {
 	value := f.tagShorthand(tk)
 	if f.verbatimKeyTags && tk.Type == token.TagType {
@@ -1972,193 +1943,53 @@ func (f *Formatter) tagShorthand(tk *token.Token) string {
 			value = text
 		}
 	}
-	if verbatim, ok := f.directiveVerbatim(tk, value); ok {
-		return verbatim
-	}
 	if shorthand, ok := f.coreShorthand(tk, value); ok {
 		return shorthand
 	}
-	if shorthand, ok := f.flowHandle(value); ok {
-		return shorthand
+	if strings.HasPrefix(value, "!<") && yamlscan.CoreTag(value) == token.ReservedTagKeyword(value) {
+		return f.flowTag(value)
 	}
 	return value
 }
 
-// directiveVerbatim returns the verbatim form of value, the text that the
-// formatter writes for tk, a tag, when value is a "!!" tag and the %TAG
-// lines of the text declare the "!!" handle. niceyaml: go-yaml reads the
-// token after any tag as its string there, as directiveNull describes. It
-// reads the tag together with a flow scalar on its line. Among the "!!"
-// tags, it does so only for the names of the secondary scalar tags, such
-// as "!!int" and "!!str". So under "%TAG !! tag:x,2000:" it refuses
-// "c: !!u 1". It reads "c: !<tag:x,2000:u> 1" as {c: "1"}, as the decoder
-// reads either text. The verbatim form names the tag that value names
-// under those %TAG lines. A secondary scalar tag keeps its text.
-//
-// The text leaves out a "!!" tag before a block scalar in block text, as
-// directiveDropsTag describes. In flow text, such as a flow collection or
-// the key of an alias, the formatter writes the block scalar as a
-// double-quoted scalar, and go-yaml reads that scalar after the verbatim
-// form. Go-yaml's scanner ends a tag at a "," inside a flow collection,
-// also inside the "<>" of a verbatim tag. So there a verbatim form that
-// holds a "," gives way to the text of value, which go-yaml refuses too.
-func (f *Formatter) directiveVerbatim(tk *token.Token, value string) (string, bool) {
-	if !f.secondaryHandle || !strings.HasPrefix(value, "!!") {
-		return "", false
-	}
-	switch token.ReservedTagKeyword(value) {
-	case token.IntegerTag, token.FloatTag, token.StringTag, token.BinaryTag,
-		token.TimestampTag, token.BooleanTag, token.NullTag:
-		return "", false
-	}
-	uri, ok := f.tagHandles.Resolve(value)
-	if !ok {
-		return "", false
-	}
-	verbatim := yamlscan.VerbatimTag(uri)
-	if f.flow != f.keyFlow && strings.Contains(verbatim, ",") {
-		return "", false
-	}
-	return verbatim, true
-}
-
-// flowHandle returns the shorthand that the formatter writes for value,
-// the text that it writes for a tag, when value is a verbatim tag outside
-// the core schema that holds a "," inside a flow collection, as in
-// "[!<tag:example.com,2000:x> foo]". Go-yaml's scanner ends a tag at a
-// "," inside a flow collection, also inside the "<>" of a verbatim tag,
-// so it refuses that text. The formatter cuts the tag after its last ","
-// or "!" and declares a handle whose prefix is the part before the cut.
-// The shorthand is that handle with the rest of the tag as its suffix, so
-// the text starts with "%TAG !t1! tag:example.com," and reads
-// "[!t1!2000:x foo]". YAML reads that shorthand as the tag that value
-// names. Tags of one prefix share a handle, and the caller writes the
-// %TAG lines that usedHandles returns.
+// flowTag returns the text that the formatter writes for verbatim, a
+// verbatim tag. niceyaml: go-yaml's scanner ends a tag at a "," inside a
+// flow collection, also inside the "<>" of a verbatim tag, so it refuses
+// "[!<tag:x,2000:u> foo]". So the text writes each "," as "%2C" there, as in
+// "[!<tag:x%2C2000:u> foo]". Go-yaml, the decoder, and YAML do not decode
+// that escape, so they read another name for the tag. The value reads the
+// same, because each reader takes either name as an unknown tag.
 //
 // The formatter also writes the anchor of an alias key as flow text, as
-// keyFlow counts it. Outside a flow collection, go-yaml reads the
-// verbatim tag of a scalar there, as in "? *r". So the tag keeps its text
-// there, unless a flow collection holds the key. Go-yaml refuses a text
-// with more than one directive line. So when the text starts with %TAG
-// lines of the document, the tag keeps its text. Inside a flow
-// collection, go-yaml refuses that text either way. Tags of two prefixes
-// give the text two %TAG lines, so go-yaml refuses it too. A tag keeps
-// its text too when the rest after the cut is empty, when the rest or the
-// part before the cut holds a character that tagURI refuses, or when
-// tagPrefixStart refuses the first character of the part before the cut.
-// Go-yaml refuses the text of such a tag.
-func (f *Formatter) flowHandle(value string) (string, bool) {
-	if f.flow == f.keyFlow || f.directives || yamlscan.CoreTag(value) != token.ReservedTagKeyword(value) {
-		return "", false
+// keyFlow counts it. Outside a flow collection, go-yaml reads the ",", as
+// in "? *r". So the tag keeps its text there, unless a flow collection
+// holds the key.
+func (f *Formatter) flowTag(verbatim string) string {
+	if f.flow == f.keyFlow {
+		return verbatim
 	}
-	uri, ok := strings.CutPrefix(value, "!<")
-	if !ok {
-		return "", false
-	}
-	uri, ok = strings.CutSuffix(uri, ">")
-	if !ok || !strings.Contains(uri, ",") {
-		return "", false
-	}
-	cut := strings.LastIndexAny(uri, ",!") + 1
-	prefix, suffix := uri[:cut], uri[cut:]
-	if suffix == "" || !tagURI(suffix) || !tagURI(prefix) || !tagPrefixStart(prefix[0]) {
-		return "", false
-	}
-	return f.handle(prefix) + suffix, true
-}
-
-// tagURI reports whether every character of text is a character of a URI
-// that a tag shorthand can hold, a "," or a "!" aside. Those are the
-// letters and digits of ASCII and the characters "-#;/?:@&=+$_.~*'()%".
-// The flow indicators "[]{}" end a token of go-yaml in some places, so
-// tagURI refuses them.
-func tagURI(text string) bool {
-	for _, c := range []byte(text) {
-		switch {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
-		case strings.IndexByte("-#;/?:@&=+$_.~*'()%,!", c) >= 0:
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-// tagPrefixStart reports whether c is a letter or a digit of ASCII, or the
-// "!" of a local tag, the characters that flowHandle lets start the prefix
-// of a %TAG line. Go-yaml refuses a prefix that starts with some other
-// characters, such as "*", "'", "#", or "%". It reads a prefix that
-// starts with others, such as "-" or "/". The parser of the decoder copy
-// reads only a prefix that starts with "!" or with a URI scheme and a
-// ":". flowHandle cuts its prefix from the start of a verbatim tag, and
-// the scanner copy reads a verbatim tag only with the same start.
-func tagPrefixStart(c byte) bool {
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '!'
-}
-
-// handle returns the handle that the formatter declares for prefix, as
-// flowHandle uses it. The first call for a prefix declares the next
-// handle of "!t1!", "!t2!", and so on, and it adds the %TAG line of that
-// handle to handleLines. The formatter declares handles only in a text
-// without %TAG lines of the document. A tag of a named handle reads in
-// such a text only from a reference document, and the decode of a Node
-// writes such a tag in its verbatim form. So no tag of the text uses one
-// of these handles.
-func (f *Formatter) handle(prefix string) string {
-	if h, ok := f.handles[prefix]; ok {
-		return h
-	}
-	h := "!t" + strconv.Itoa(len(f.handles)+1) + "!"
-	if f.handles == nil {
-		f.handles = make(map[string]string)
-	}
-	f.handles[prefix] = h
-	f.handleLines = append(f.handleLines, "%TAG "+h+" "+prefix+"\n")
-	return h
-}
-
-// usedHandles returns the %TAG lines of handleLines whose handle text
-// holds. The formatter also reads the text of a tag that it then leaves
-// out, as in "[null , 1]", so it can declare a handle that the text does
-// not use.
-func (f *Formatter) usedHandles(text string) string {
-	var lines strings.Builder
-	for _, line := range f.handleLines {
-		if h := strings.Fields(line)[1]; strings.Contains(text, h) {
-			lines.WriteString(line)
-		}
-	}
-	return lines.String()
+	return strings.ReplaceAll(verbatim, ",", "%2C")
 }
 
 // coreShorthand returns the shorthand that the formatter writes for value,
-// the text that it writes for tk, a tag, when value names a tag of the
-// YAML core schema in a spelling other than that shorthand. That is a
-// verbatim core tag, as in "a: !<tag:yaml.org,2002:int> 3", or a tag
-// whose handle the %TAG lines of the text give the prefix
-// "tag:yaml.org,2002:", as in "a: !e!int 3" under
-// "%TAG !e! tag:yaml.org,2002:". The text that tagText returns counts, so
-// a reference tag that it writes in verbatim form counts too. The
-// shorthand is the tag that tagHandles resolves value to, so the text
-// reads "a: !!int 3". Go-yaml reads a verbatim tag and a tag of a named
-// handle as a local tag, so it reads either text as {a: "3"}. Inside a
-// flow collection, go-yaml's scanner ends a tag at a ",", also inside the
-// "<>" of a verbatim tag. So go-yaml refuses the verbatim text there, as
-// in "[!<tag:yaml.org,2002:int> 3]".
+// the text that it writes for tk, a tag, when value is a verbatim tag of
+// the YAML core schema, as in "a: !<tag:yaml.org,2002:int> 3". The text
+// then reads "a: !!int 3". The text that tagText returns counts, so a tag
+// whose handle has the prefix "tag:yaml.org,2002:" takes the shorthand
+// too, as in "a: !e!int 3" under "%TAG !e! tag:yaml.org,2002:". Go-yaml
+// reads a verbatim tag as a local tag, so it reads the verbatim text as
+// {a: "3"}. Inside a flow collection, go-yaml's scanner ends a tag at a
+// ",", also inside the "<>" of a verbatim tag. So go-yaml refuses the
+// verbatim text there, as in "[!<tag:yaml.org,2002:int> 3]".
 //
-// When the %TAG lines of the text declare the "!!" handle, the shorthand
-// names a tag of another prefix. So there the tag keeps its text. Inside
-// a flow collection, a string tag without content keeps its text too, as
+// Inside a flow collection, a string tag without content keeps its text, as
 // tagContent reports it, and spelledStringDefault leaves out such a tag.
 // Outside a flow collection, such a tag sits on a block key, and it takes
 // the shorthand too, as in "? !!str\n: 1". On an implicit key,
 // keyBeforeColon can add `""` after the shorthand, as in
 // "!!str \"\" : 1".
 func (f *Formatter) coreShorthand(tk *token.Token, value string) (string, bool) {
-	if f.secondaryHandle {
-		return "", false
-	}
-	name := f.tagHandles.Tag(value)
+	name := yamlscan.CoreTag(value)
 	switch name {
 	case token.ReservedTagKeyword(value):
 		return "", false
@@ -2168,19 +1999,6 @@ func (f *Formatter) coreShorthand(tk *token.Token, value string) (string, bool) 
 		}
 	}
 	return string(name), true
-}
-
-// directiveHandles returns the handles that directives, %TAG lines that
-// each end in a line break, declare for the text after them.
-func directiveHandles(directives string) yamlscan.TagHandles {
-	var handles yamlscan.TagHandles
-	if directives == "" {
-		return handles
-	}
-	for _, tk := range yamlscan.Tokenize(directives + "---\n") {
-		handles.Track(tk)
-	}
-	return handles
 }
 
 // tagContent reports whether a node follows tk, a tag, in the tokens of
@@ -2664,11 +2482,11 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			// The parser copies the comment of the key onto the null.
 			value = f.origin(null.Token)
 		}
-		if (customStringNull(explicit.Value) || f.directiveNull(explicit.Value)) && isImplicitNull(n.Value) &&
+		if customStringNull(explicit.Value) && isImplicitNull(n.Value) &&
 			strings.TrimSpace(value) == "" && f.inFlowSequence(explicit.Start) {
 			// niceyaml: in a flow sequence, go-yaml reads the colon after
 			// the `""` of such a key as the value of the pair when no
-			// value follows the colon, as in "[? !!int \"\"\n  :]". The
+			// value follows the colon, as in "[? !t \"\"\n  :]". The
 			// formatter writes "null" after the colon, which go-yaml
 			// reads as the null that the document reads there.
 			value = " null" + value
@@ -3046,10 +2864,6 @@ func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key st
 // keyOnTagLine reports, and the text needs that key on the next line. That
 // holds in these cases:
 //
-//   - The text leaves out n, as directiveDropsTag reports. The key then
-//     shares a line with whatever stands before n. The parser refuses that
-//     line after another key, as in "a: b: 1", and after an anchor when the
-//     key has an anchor too, as in "- &m &k b: 1".
 //   - continuedValue reports the value of the key, as
 //     keyAfterCollectionTag describes.
 //   - The mapping has a later pair. The later keys line up with the first
@@ -3072,13 +2886,12 @@ func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key st
 // It also returns the plain "<<" of that key when plainMergeKey reports
 // the key, as in "!!map <<: |", and nil otherwise. The scanner reads a
 // "<<" right after a tag as a string. Go-yaml and the decoder read the
-// "<<" at the start of the next line as a merge key, also when the text
-// leaves out n and the "<<" starts the text. So the callers put the scalar
-// into mergeKey while they write the mapping, and flowPlain quotes it, as
-// in "!!map\n  \"<<\": |".
+// "<<" at the start of the next line as a merge key. So the callers put the
+// scalar into mergeKey while they write the mapping, and flowPlain quotes
+// it, as in "!!map\n  \"<<\": |".
 func (f *Formatter) collectionTagBeforeKey(n *ast.TagNode) (column int, merge *ast.StringNode, ok bool) {
 	pair, column, ok := f.keyOnTagLine(n)
-	if !ok || !f.directiveDropsTag(n) && !hasLaterPair(n.Value) && !f.afterShiftedKey(n) &&
+	if !ok || !hasLaterPair(n.Value) && !f.afterShiftedKey(n) &&
 		!f.mergedCompact(n) && !anchorUnderTag(n) && !f.continuedValue(pair.Value) {
 		return 0, nil, false
 	}
@@ -3250,13 +3063,12 @@ func (f *Formatter) placeTaggedKey(n *ast.TagNode, tag, text string) (string, st
 // parser reads both tags on the mapping only when the key follows n on its
 // line. It refuses "!t\n  !!map\n  a: 1". So the text leaves out n there, as
 // in "!t\n  a: 1". The decoder reads that mapping as it reads the mapping
-// with both tags. The text also leaves out n when directiveDropsTag reports
-// it. When a tag that the text leaves out starts its line, the key takes its
-// place there, so tagAboveKey does not add a line break.
+// with both tags. When a tag that the text leaves out starts its line, the
+// key takes its place there, so tagAboveKey does not add a line break.
 func (f *Formatter) tagAboveKey(n *ast.TagNode, tag string, column int) string {
 	indent := strings.Repeat(" ", column)
 	i := strings.Index(tag, f.tagValue(n.Start))
-	if i < 0 || !underTag(n) && !f.directiveDropsTag(n) {
+	if i < 0 || !underTag(n) {
 		return strings.TrimRight(tag, " \t") + "\n" + indent
 	}
 	lead := strings.TrimRight(tag[:i], " \t")
@@ -3358,7 +3170,7 @@ func (f *Formatter) stringProps(props []string) bool {
 	for _, prop := range props {
 		switch {
 		case strings.HasPrefix(prop, "&") && f.anchorNodeMap != nil:
-		case prop == "!<tag:yaml.org,2002:str>", prop == "!!str" && !f.secondaryHandle:
+		case prop == "!!str":
 		default:
 			return false
 		}
@@ -3425,23 +3237,17 @@ func keyAfterTag(n *ast.MappingValueNode, tag *token.Token) (int, bool) {
 // scalar under a `?`, as in "? !!foo a\n: x". In a flow collection, it can
 // also read the tag under a `?` as a null key without an error, as in
 // "{? !!foo a: x, b: y}". It reads the verbatim form in each of these
-// places. When the %TAG lines of the text declare the "!!" handle,
-// directiveVerbatim has written the tag already, so the prop keeps its text.
-//
-// Go-yaml's scanner ends a tag at a "," inside a flow collection, also
-// inside the "<>" of a verbatim tag. So the verbatim form writes each ","
-// as "%2C" there, as in "{!<tag:yaml.org%2C2002:foo> a: x, b: y}". YAML
-// reads that form as the same tag. The anchor of an alias key of a block
-// mapping is not in a flow collection, as keyFlow counts it, so its tag
-// keeps the ",". The pairs of a collection there keep the "," too, because
-// go-yaml refuses a collection as a key under any tag.
+// places. In a flow collection, flowTag escapes the "," of that form, as in
+// "{!<tag:yaml.org%2C2002:foo> a: x, b: y}". The pairs of a collection that
+// is an alias key of a block mapping keep the ",", because go-yaml refuses a
+// collection as a key under any tag.
 //
 // A "!!merge" tag keeps its text too. The decoder reads "? !!merge <<" as
 // a merge key, but go-yaml reads the verbatim form as a "<<" string key
 // that merges nothing. implicitMergeKey writes the key under the "!!"
 // form as an implicit key, which go-yaml reads as a merge.
 func (f *Formatter) verbatimKeyTag(prop string) (string, bool) {
-	if f.secondaryHandle || !strings.HasPrefix(prop, "!!") {
+	if !strings.HasPrefix(prop, "!!") {
 		return "", false
 	}
 	switch token.ReservedTagKeyword(prop) {
@@ -3449,11 +3255,7 @@ func (f *Formatter) verbatimKeyTag(prop string) (string, bool) {
 		token.TimestampTag, token.BooleanTag, token.NullTag, token.MergeTag:
 		return "", false
 	}
-	verbatim := yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:])
-	if f.flow != f.keyFlow {
-		verbatim = strings.ReplaceAll(verbatim, ",", "%2C")
-	}
-	return verbatim, true
+	return f.flowTag(yamlscan.VerbatimTag("tag:yaml.org,2002:" + prop[2:])), true
 }
 
 // scalarKey reports whether n, a pair of a block mapping or of a flow
@@ -3819,11 +3621,10 @@ func mergeKeyParts(text string) (comments, props []string, ok bool) {
 // key of the collection go with the key. A line break and the indent of
 // the column of the collection in the document take the place of the
 // blanks before the collection. So ": a: 1\n  b: 2" gives
-// ":\n  a: 1\n  b: 2", and ": !!str a: 1" gives ":\n  !!str a: 1". A tag
-// that directiveDropsTag reports has no text in value, so it does not count
-// among the props that stay after the colon. It returns value unchanged
-// otherwise, also when the collection already starts a line of its own in
-// value, as in ": !!map\n  a: 1", which collectionTagBeforeKey describes.
+// ":\n  a: 1\n  b: 2", and ": !!str a: 1" gives ":\n  !!str a: 1". It returns
+// value unchanged otherwise, also when the collection already starts a line
+// of its own in value, as in ": !!map\n  a: 1", which collectionTagBeforeKey
+// describes.
 func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) string {
 	if !compactBlockValue(n) {
 		return value
@@ -3840,9 +3641,7 @@ func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) str
 			props++
 			v = vv.Value
 		case *ast.TagNode:
-			if !f.directiveDropsTag(vv) {
-				props++
-			}
+			props++
 			v = vv.Value
 		}
 	}
@@ -4045,7 +3844,7 @@ func (f *Formatter) formatAfterColon(comment string, value ast.Node) string {
 // text of nullText after an anchor of the null, as in "? &x null" and
 // "? &x \"\"", unless bareNullKey reports the key. After a tag that
 // customStringTag reports, it writes `""` in place of "null", with or
-// without an anchor, as in "? &x !!int \"\"". After a key that
+// without an anchor, as in "? &x !<tag:x,2000:int> \"\"". After a key that
 // replacedNull reports, it writes the text of nullText, as in
 // "? &x null" and "? &x !!binary \"\"". After a key that spelledStringNull
 // reports, it writes `""` in place of the tag, as in "? \"\"". The colon
@@ -4129,7 +3928,7 @@ func (f *Formatter) formatNullKeyWithColon(
 	switch {
 	case customStringNull(key.Value), f.spelledStringNull(key.Value):
 		trimmed += ` ""`
-	case f.replacedNull(key.Value):
+	case replacedNull(key.Value):
 		trimmed += " " + f.nullText(key.Value)
 	case anchoredNull(key.Value) && !bare:
 		trimmed += " " + f.nullText(key.Value)
@@ -4400,9 +4199,9 @@ func customStringNull(n ast.Node) bool {
 // customNullText returns the text of node, the node that an alias reads.
 // It returns false unless node is an implicit null under a tag that
 // customStringTag reports. The text holds the anchors of node and `""` after
-// them, as in "&x !!int \"\"". It keeps the tag before the `""` only when
-// groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The text
-// leaves out the comments of node.
+// them, as in "&x !<tag:x,2000:int> \"\"". It keeps the tag before the `""`
+// only when groupedTag reports the tag, so "!!seq &x" gives "&x \"\"". The
+// text leaves out the comments of node.
 func (f *Formatter) customNullText(node ast.Node) (string, bool) {
 	if !nullKey(node) || !customStringNull(node) {
 		return "", false
@@ -4431,12 +4230,12 @@ func (f *Formatter) customNullText(node ast.Node) (string, bool) {
 }
 
 // customStringTag reports whether tag is a "!!" tag under a "%TAG !!"
-// directive with a custom prefix. The decoder reads a null under such a
-// tag as an empty string. Go-yaml reads the token right after such a tag
-// as its string, whatever the token is. It reads "!!int :" as the string
-// ":", and its parser panics when no token follows the tag in the node.
-// So the formatter writes `""` after the tag of such a null key, as in
-// "? !!int \"\"\n: 1", and an anchor of the key goes before the tag.
+// directive with a custom prefix. The text holds such a tag in its verbatim
+// form, such as "!<tag:x,2000:int>" for "!!int". The decoder reads a null
+// under such a tag as an empty string. Go-yaml reads a tag without content
+// as a null. So the formatter writes `""` after the tag of such a null key,
+// as in "? !<tag:x,2000:int> \"\"\n: 1", and an anchor of the key goes
+// before the tag.
 func customStringTag(tag *ast.TagNode) bool {
 	return tag.Directive != nil && !yamlscan.CoreDirective(tag)
 }
@@ -4449,23 +4248,21 @@ func customStringTag(tag *ast.TagNode) bool {
 // the key null. It reads "!!str" without content as "". The spelling is
 // that of the text that the formatter writes for the tag, as tagValue
 // returns it, so a "!!str" that tagText writes in verbatim form counts
-// too. Outside a flow collection, tagValue writes a verbatim str tag, and
-// a str tag whose handle has the core prefix, as "!!str" unless the %TAG
-// lines of the text declare the "!!" handle.
+// too. Outside a flow collection, tagValue writes a verbatim str tag as
+// "!!str". It keeps an "!e!str" whose %TAG directive tagText does not know.
 func (f *Formatter) spelledStringTag(tag *ast.TagNode) bool {
 	return stringTag(tag) && !customStringTag(tag) &&
 		token.ReservedTagKeyword(f.tagValue(tag.Start)) != token.StringTag
 }
 
 // spelledStringNull reports whether n, a node that nullKey reports, is a
-// tag that spelledStringTag reports right above its null, as in
-// "? !<tag:yaml.org,2002:str>" under "%TAG !! tag:a,2000:".
-// formatNullProps leaves such a tag out, and the caller writes `""` in its
-// place, as in "? \"\"\n: 1", which go-yaml reads as the decoder reads
-// the key. In a flow collection, the parser gives such a tag a node of
-// `""` in place of a null, so the rule covers block keys only. A key with
-// an anchor is left to stringNull, so the caller writes `""` after the
-// anchor, as in "? &x \"\"", and an alias of the anchor writes `""` too.
+// tag that spelledStringTag reports right above its null. formatNullProps
+// leaves such a tag out, and the caller writes `""` in its place, as in
+// "? \"\"\n: 1", which go-yaml reads as the decoder reads the key. In a
+// flow collection, the parser gives such a tag a node of `""` in place of a
+// null, so the rule covers block keys only. A key with an anchor is left to
+// stringNull, so the caller writes `""` after the anchor, as in
+// "? &x \"\"", and an alias of the anchor writes `""` too.
 func (f *Formatter) spelledStringNull(n ast.Node) bool {
 	tag, ok := n.(*ast.TagNode)
 	return ok && f.spelledStringTag(tag) && isImplicitNull(tag.Value)
@@ -4496,50 +4293,6 @@ func (f *Formatter) spelledStringDefault(n *ast.TagNode) bool {
 	}
 	_, ok := tagDefault(value)
 	return ok
-}
-
-// secondaryHandle reports whether directives, %TAG lines that each end
-// in a line break, declare the "!!" handle. Go-yaml's parser then reads
-// the token right after every tag as the string of the tag, whatever the
-// prefix of the directive and whatever the handle of the tag. It panics
-// when no token follows the tag in its node.
-func secondaryHandle(directives string) bool {
-	for line := range strings.Lines(directives) {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0] == "%TAG" && fields[1] == "!!" {
-			return true
-		}
-	}
-	return false
-}
-
-// directiveNull reports whether n, a node that nullKey reports, holds a
-// tag that customStringTag does not report, as in "? !t &x", in a text
-// whose %TAG lines declare the "!!" handle. Go-yaml reads the token after
-// such a tag as its string, so it reads "? !t null" as the key "null"
-// and panics on "? !t". So formatNullProps leaves such a tag out, and
-// the caller writes the text that nullText returns after the anchors of
-// n, as in "? &x null". The caller can also hand in the tag of an
-// implicit null in another place, such as the "!t" of "a: !t".
-// formatTagBody then writes the text of nullText in the place of the
-// tag, as in "a: null".
-func (f *Formatter) directiveNull(n ast.Node) bool {
-	if !f.secondaryHandle {
-		return false
-	}
-	for {
-		switch k := n.(type) {
-		case *ast.TagNode:
-			if !customStringTag(k) {
-				return true
-			}
-			n = k.Value
-		case *ast.AnchorNode:
-			n = k.Value
-		default:
-			return false
-		}
-	}
 }
 
 // stringNull reports whether n, a node that nullKey reports, holds a tag
@@ -4596,10 +4349,8 @@ func typedNullTag(tag *ast.TagNode) bool {
 // emptyNullTag reports. It is the tag with `""` after it for a tag that
 // binaryTag reports, as in "!!binary \"\"", because only the tag makes the
 // scalar binary data. Go-yaml refuses that tag without a scalar. For any
-// other tag, the text is "null". Outside a %TAG directive of the "!!"
-// handle, go-yaml reads each text as the decoder reads the null under tag.
-// With that directive, go-yaml reads the `""` after a verbatim binary tag
-// as a string, as it does any binary data there.
+// other tag, the text is "null". Go-yaml reads each text as the decoder
+// reads the null under tag.
 func (f *Formatter) tagNullText(tag *ast.TagNode) string {
 	switch {
 	case emptyNullTag(tag):
@@ -4612,14 +4363,15 @@ func (f *Formatter) tagNullText(tag *ast.TagNode) string {
 
 // replacedNull reports whether n, a node that nullKey reports, holds a
 // tag that takes the text of nullText in its place. That holds for a node
-// that directiveNull reports, and for a node with a tag that binaryTag
-// reports. niceyaml: go-yaml refuses a binary tag without a scalar, as in
-// "? !!binary\n: 1" and "a: !!binary". So the formatter writes
+// with a tag that binaryTag reports. niceyaml: go-yaml refuses a binary tag
+// without a scalar, as in "? !!binary\n: 1" and "a: !!binary". The caller
+// can also hand in the tag of an implicit null in another place, such as
+// the tag of "a: !!binary". So the formatter writes
 // "? !!binary \"\"\n: 1", which both read with the empty bytes. An
 // anchor before or after the tag goes before that text, as in
 // "? &x !!binary \"\"".
-func (f *Formatter) replacedNull(n ast.Node) bool {
-	return f.directiveNull(n) || nullTag(n, binaryTag) != nil
+func replacedNull(n ast.Node) bool {
+	return nullTag(n, binaryTag) != nil
 }
 
 // nullAlias returns the text of node, the node that an alias reads. It
@@ -4627,7 +4379,7 @@ func (f *Formatter) replacedNull(n ast.Node) bool {
 // stringNull reports. The text holds the anchors of node and the text of
 // nullText after them, as in "&x null". It leaves out the comments of node
 // and each tag of node except the binary tag that nullText writes, as in
-// "&x !<tag:yaml.org,2002:binary> \"\"". Go-yaml reads a tag that
+// "&x !!binary \"\"". Go-yaml reads a tag that
 // stringTag reports in a spelling other than "!!str" without content as a
 // null, but the decoder reads the null under it as "". In a flow
 // collection, the alias would otherwise write "null" in place of the tag,
@@ -4635,7 +4387,7 @@ func (f *Formatter) replacedNull(n ast.Node) bool {
 // the tag. Go-yaml also refuses a comment between the anchor and the `""`
 // on an explicit key, as in "? &x # c\n  !!binary \"\"".
 func (f *Formatter) nullAlias(node ast.Node) (string, bool) {
-	if !nullKey(node) || !f.replacedNull(node) && !stringNull(node) {
+	if !nullKey(node) || !replacedNull(node) && !stringNull(node) {
 		return "", false
 	}
 	var props []string
@@ -4656,10 +4408,10 @@ func (f *Formatter) nullAlias(node ast.Node) (string, bool) {
 
 // customStringText returns the text that the formatter writes for tag, a
 // tag that customStringTag reports, without a node under it. The text
-// holds the tag with `""` after it, as in "!!int \"\"", which go-yaml
-// reads as "", as the decoder reads the null under the tag. Go-yaml
-// refuses a scalar after a tag that groupedTag does not report, as in
-// "!!seq \"\"", so the text then holds `""` alone.
+// holds the tag with `""` after it, as in "!<tag:x,2000:int> \"\"", which
+// go-yaml reads as "", as the decoder reads the null under the tag. For a
+// tag that groupedTag does not report, such as "!!seq", the text holds `""`
+// alone, which reads the same.
 func (f *Formatter) customStringText(tag *ast.TagNode) string {
 	if groupedTag(tag) {
 		return f.tagValue(tag.Start) + ` ""`
@@ -4681,11 +4433,11 @@ func blockNullText(tag string) string {
 	return "null"
 }
 
-// groupedTag reports whether go-yaml's parser reads a scalar on the line
-// of tag, a tag that customStringTag reports, as the content of the tag.
-// It does so only for the names of the secondary scalar tags, such as
-// "!!int" and "!!str". It panics on any other such tag of an explicit
-// key, as in "? !!seq \"\"\n: 1".
+// groupedTag reports whether the text keeps tag, a tag that
+// customStringTag reports, before the `""` that it writes for a null. It
+// keeps only a tag with the name of a secondary scalar tag, such as "!!int"
+// or "!!str". The decoder and go-yaml read the `""` alone as they read it
+// after any other tag, such as "!!seq".
 func groupedTag(tag *ast.TagNode) bool {
 	return secondaryScalarTag(tag.Start.Value)
 }
@@ -4714,13 +4466,12 @@ func secondaryScalarTag(value string) bool {
 // in a block mapping, as in "? &x null\n: b" for the entry of
 // "[? !t &x : b]". A key with a tag that customStringTag reports gets
 // `""` in place of that "null". A key that replacedNull reports gets the
-// text of nullText there, because go-yaml panics on the tag of the bare
-// text or refuses it. A key that stringNull reports gets `""` there too,
-// as in "? &x \"\"" for "? &x !<tag:yaml.org,2002:str>", because the
-// decoder reads the key as "".
+// text of nullText there, because go-yaml refuses the bare text. A key that
+// stringNull reports gets `""` there too, as in "? &x \"\"" for
+// "? &x !<tag:yaml.org,2002:str>", because the decoder reads the key as "".
 func (f *Formatter) bareNullKey(key *ast.MappingKeyNode) bool {
 	if f.flow > 0 || !anchoredNull(key.Value) || customStringNull(key.Value) ||
-		f.replacedNull(key.Value) || stringNull(key.Value) || f.inFlowCollection(key.Start) {
+		replacedNull(key.Value) || stringNull(key.Value) || f.inFlowCollection(key.Start) {
 		return false
 	}
 	pos := key.Start.Position
@@ -4922,7 +4673,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 			// formatNullKeyWithColon writes it.
 			trimmed := strings.TrimRight(text, " \t\r\n")
 			text = trimmed + ` ""` + text[len(trimmed):]
-		case f.replacedNull(explicit.Value):
+		case replacedNull(explicit.Value):
 			// niceyaml: go-yaml misreads the tag without a scalar, as
 			// replacedNull describes, so formatNullKeyWithColon writes
 			// the same text.
@@ -5302,22 +5053,19 @@ func (f *Formatter) anchorOnTagLine(key *ast.MappingKeyNode, props string) strin
 // after such an anchor reads by the tag. It writes a tag that
 // customStringTag reports after the anchor, where the caller writes `""`
 // right after it, or leaves the tag out when groupedTag does not report
-// it. When the %TAG lines of the text declare the "!!" handle, it leaves
-// out each tag that customStringTag does not report, also before an
-// anchor, as directiveNull reports. It leaves out a tag that binaryTag
-// reports in every text. The caller then writes the text of nullText,
-// which holds a binary tag. It leaves out a tag that spelledStringTag
-// reports right above the null, and the caller writes `""`. It returns the
-// first comment of the tags, the anchors, and the null apart. The nodes
-// share one line, so they hold one comment at most, which the parser can
-// copy onto more than one of them. When bare holds, as bareNullKey reports
-// for a key whose properties stand in a block mapping on the line of its
-// `?` or on later lines right of its column, formatNullProps writes each
-// tag and anchor as it stands, with the line breaks before it, as in
-// "? &x !t" and "? !t\n  &x". It writes the comments of a property on a
-// line above the last one where they stand, as bareProp does, and it
-// returns only the comment of the last property apart. The caller then
-// does not write "null" after them.
+// it. It leaves out a tag that binaryTag reports. The caller then writes
+// the text of nullText, which holds a binary tag. It leaves out a tag that
+// spelledStringTag reports right above the null, and the caller writes
+// `""`. It returns the first comment of the tags, the anchors, and the null
+// apart. The nodes share one line, so they hold one comment at most, which
+// the parser can copy onto more than one of them. When bare holds, as
+// bareNullKey reports for a key whose properties stand in a block mapping
+// on the line of its `?` or on later lines right of its column,
+// formatNullProps writes each tag and anchor as it stands, with the line
+// breaks before it, as in "? &x !t" and "? !t\n  &x". It writes the
+// comments of a property on a line above the last one where they stand, as
+// bareProp does, and it returns only the comment of the last property
+// apart. The caller then does not write "null" after them.
 func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 	var text, comment string
 	if bare {
@@ -5350,18 +5098,14 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 			case customStringTag(k) && groupedTag(k) && !isProperty(k.Value):
 				// niceyaml: the caller writes `""` after such a tag, the
 				// string that the decoder reads for the null under it.
-				// Go-yaml reads the token right after the tag as that
-				// string, so the text keeps the tag only right before
-				// the `""`.
 				text += f.propOrigin(k.Start)
 			case customStringTag(k) && !anchored:
 				// niceyaml: an anchor after such a tag writes the tag
-				// after its name, as in "? &x !!int \"\"". The blanks
-				// and the line breaks around the tag stay. Go-yaml's
-				// parser panics on a key with a tag that groupedTag does
-				// not report, so the formatter leaves such a tag out, as
-				// in "? &x \"\"" and "? \"\"". After an anchor, it
-				// leaves it out as it leaves out any tag there.
+				// after its name, as in "? &x !<tag:x,2000:int> \"\"".
+				// The blanks and the line breaks around the tag stay. The
+				// formatter leaves out a tag that groupedTag does not
+				// report, as in "? &x \"\"" and "? \"\"". After an
+				// anchor, it leaves it out as it leaves out any tag there.
 				tag := f.origin(k.Start)
 				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
 					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
@@ -5388,15 +5132,12 @@ func (f *Formatter) formatNullProps(n ast.Node, bare bool) (string, string) {
 					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
 				}
 				text += tag
-			case f.secondaryHandle && !customStringTag(k), binaryTag(k):
-				// niceyaml: under a %TAG directive of the "!!" handle,
-				// go-yaml reads the token after any tag as its string.
-				// So it reads "!t null" as the string "null". Go-yaml
-				// refuses a binary tag without a scalar in any text. The
-				// formatter leaves the tag out, as replacedNull reports,
-				// and the caller writes the text that the decoder reads
-				// as the null under the tag. The blanks and the line
-				// breaks around the tag stay.
+			case binaryTag(k):
+				// niceyaml: go-yaml refuses a binary tag without a
+				// scalar. The formatter leaves the tag out, as
+				// replacedNull reports, and the caller writes the text
+				// that the decoder reads as the null under the tag. The
+				// blanks and the line breaks around the tag stay.
 				tag := f.origin(k.Start)
 				if i := strings.Index(tag, f.tagValue(k.Start)); i >= 0 {
 					tag = tag[:i] + tag[i+len(f.tagValue(k.Start)):]
@@ -6663,15 +6404,15 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 				// the formatter writes `""` without the anchor and the tag,
 				// as anchoredKeyBeforeContinuedValue describes. Go-yaml
 				// refuses the anchor there, and it refuses a tagged key
-				// too, as in "!!int \"\" : |". It reads `"" : |` with the
+				// too, as in "!t \"\" : |". It reads `"" : |` with the
 				// key "", as the decoder reads the key of the document.
 				return leadingBlanks(f.origin(n.Start)) + f.headComment(anchor.Comment, anchor.Start) + `""`
 			}
 			// niceyaml: the decoder reads the null under such a tag as
 			// "". The formatter writes the anchor first and the text of
-			// customStringText after it, as in "&x !!int \"\"". Go-yaml
-			// reads "&x null" as a null, and it reads the "&" of
-			// "!!int &x \"\"" as the string of the tag.
+			// customStringText after it, as in
+			// "&x !<tag:x,2000:int> \"\"". Go-yaml reads "&x null" as a
+			// null.
 			text := f.anchorWithValue(anchor, null, f.customStringText(n))
 			if anchor.Start.Position.Line == n.Start.Position.Line {
 				// The anchor takes the column of the tag, so the key of
@@ -6770,7 +6511,7 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 			}
 			return lead + value + tag[len(trimmed):] + f.emptyTagComment(n) + f.formatCommentGroup(null.Comment)
 		}
-	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || f.secondaryHandle || keyBeforeColon(n) || f.expandsAlias(n)) {
+	} else if text, ok := tagDefault(n.Value); ok && (n.Value.GetToken().Next.Type != token.MappingValueType || explicitKey(n) || keyBeforeColon(n) || f.expandsAlias(n)) {
 		// The text of one entry of a flow collection needs the default
 		// value of a secondary scalar tag too. So the formatter writes
 		// that value outside a flow collection as well, as formatAnchor
@@ -6778,16 +6519,11 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// reads as a null, and go-yaml refuses a null under "!!binary".
 		// The line comment of the tag follows the value. An explicit
 		// key takes the value too, as in "? !!str \"\"\n# c\n: 2".
-		// niceyaml: under a %TAG directive of the "!!" handle, go-yaml
-		// reads the token after any tag as its string. It reads the ":"
-		// after the tag of "!!str : 1" as the key, and it refuses
-		// "!<tag:yaml.org,2002:str> : 1". So an implicit key keeps the
-		// default value there too. A tag right before the colon on its
-		// line takes the default value too, as keyBeforeColon
-		// describes. niceyaml: the text of an alias of
-		// the anchor of a key before a block scalar stands in a value,
-		// as expandsAlias reports, so it takes the default value too.
-		// Go-yaml refuses the null of the text "w: !!binary ".
+		// A tag right before the colon on its line takes the default
+		// value too, as keyBeforeColon describes. niceyaml: the text of
+		// an alias of the anchor of a key before a block scalar stands in
+		// a value, as expandsAlias reports, so it takes the default value
+		// too. Go-yaml refuses the null of the text "w: !!binary ".
 		return f.tagWithDefault(n, text) + f.tagLineComment(n)
 	} else if _, ok := tagDefault(n.Value); ok {
 		// An implicit key before a block scalar keeps the tag alone.
@@ -6808,18 +6544,16 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		// line break after the tag.
 		tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
 		if i := strings.Index(tag, value); i >= 0 && customStringTag(n) {
-			// niceyaml: go-yaml reads the token after such a tag as its
-			// string, and its parser panics when no token follows the
-			// tag. So the formatter writes the text of customStringText
-			// in the place of the tag.
+			// niceyaml: the decoder reads the null under such a tag as
+			// "", and go-yaml reads the tag without content as a null. So
+			// the formatter writes the text of customStringText in the
+			// place of the tag.
 			tag = tag[:i] + f.customStringText(n) + tag[i+len(value):]
-		} else if i >= 0 && f.replacedNull(n) {
-			// niceyaml: under a %TAG directive of the "!!" handle,
-			// go-yaml reads the token after any tag as its string. It
-			// panics when no token follows the tag. It also refuses a
-			// binary tag without content, as in "a: !!binary". So the
-			// formatter writes the text of nullText in the place of the
-			// tag, as it does for a null key.
+		} else if i >= 0 && replacedNull(n) {
+			// niceyaml: go-yaml refuses a binary tag without content, as
+			// in "a: !!binary". So the formatter writes the text of
+			// nullText in the place of the tag, as it does for a null
+			// key.
 			tag = tag[:i] + f.nullText(n) + tag[i+len(value):]
 		} else if i >= 0 && stringTag(n) {
 			// niceyaml: the decoder reads the null under a string tag
@@ -6846,9 +6580,6 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 		if tagAboveNode(n) {
 			return f.formatTagAboveNode(n)
 		}
-		if text, ok := f.directiveUntagged(n, f.tagLineComment(n)); ok {
-			return text
-		}
 		if column, merge, ok := f.collectionTagBeforeKey(n); ok {
 			// niceyaml: the key of the mapping starts the next line, and a
 			// plain "<<" key takes quotes, as collectionTagBeforeKey
@@ -6871,9 +6602,6 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 	// Inside a flow collection, the line comment holds the line break after
 	// the tag too. Without the comment, the tag and its node run together
 	// on one line.
-	if text, ok := f.directiveUntagged(n, f.flowTagComment(n)); ok {
-		return text
-	}
 	return f.joinTagNode(n, f.flowTagComment(n))
 }
 
@@ -6923,12 +6651,9 @@ func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.Anc
 // the collection. So the text of an alias of a collection leaves out that
 // tag too, as in "c:\n  b: 1" for "c: !!u *x" when x anchors {b: 1}. The
 // anchor can hold another alias of the collection, as in "&y !!u *x", so
-// aliasOfCollection follows each alias on the way. niceyaml: when the
-// text declares the "!!" handle, go-yaml refuses such a tag before a
-// collection, as directiveUntagged describes. The tag can also come from a
-// reference document, and then the text does not declare the handle.
-// Go-yaml and the decoder refuse a text with two tags on the collection,
-// such as "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
+// aliasOfCollection follows each alias on the way. Go-yaml and the decoder
+// refuse a text with two tags on the collection, such as
+// "!<tag:x,2000:u> !<tag:x,2000:w> [1]" for "!!u *x" when x anchors
 // "!!w [1]". The decoder reads an alias inside the content of its own
 // anchor as a null and not as the collection, so liftsAliasTag reports the
 // tag of such an alias.
@@ -6943,22 +6668,8 @@ func (f *Formatter) formatCollectionTagAboveNull(n *ast.TagNode, anchor *ast.Anc
 //
 // The text also leaves out that tag before an alias of a scalar under a
 // binary tag, which the decoder reads as bytes and not as a string. So
-// under "%TAG !! tag:x,2000:", "c: !!u *x" gives
-// "c: !<tag:yaml.org,2002:binary> aGk=" when x anchors
-// "!<tag:yaml.org,2002:binary> aGk=".
-//
-// The decoder reads a block scalar under a tag that textTag
-// reports as it reads the block scalar without the tag. niceyaml: under
-// such %TAG lines, go-yaml reads the indicator of a block scalar after a
-// tag as the string of the tag, as directiveDropsTag describes. So the
-// text of an alias of a block scalar leaves out that tag in block text
-// too, as in "c: |\n  x" for "c: !!u *x" when x anchors "|\n  x". The
-// anchor can also hold another alias of the block scalar under such a tag.
-// In flow text, the alias writes the block scalar double-quoted after the
-// tag. The anchor can hold the block scalar under a core tag outside
-// those that textTag reports, such as "!!null", which the decoder reads
-// as a value other than the string. The alias then keeps its tag, as
-// liftsAliasTag describes.
+// under "%TAG !! tag:x,2000:", "c: !!u *x" gives "c: !!binary aGk=" when x
+// anchors "!<tag:yaml.org,2002:binary> aGk=".
 func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil {
@@ -6972,17 +6683,7 @@ func (f *Formatter) aliasThroughTag(n *ast.TagNode) bool {
 	if (f.underMerge || customStringTag(n) && !null) && f.aliasOfCollection(alias) {
 		return true
 	}
-	if !end.ok {
-		return false
-	}
-	if customStringTag(n) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag {
-		return true
-	}
-	if f.secondaryHandle && f.flow == 0 && textTag(n) && end.text == "" && (end.tag == nil || textTag(end.tag)) {
-		_, literal := end.node.(*ast.LiteralNode)
-		return literal
-	}
-	return false
+	return end.ok && customStringTag(n) && end.tag != nil && yamlscan.NodeTag(end.tag) == token.BinaryTag
 }
 
 // aliasOfCollection reports whether alias leads to a mapping or a
@@ -7074,14 +6775,6 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // "c: !!str \"16\"", which both readers read as the decoder reads the
 // alias.
 //
-// It also holds when the %TAG lines of the text declare the "!!" handle
-// and the alias stands on a line below n. niceyaml: go-yaml reads the
-// token after any tag as its string there, as directiveNull describes. It
-// reads the tag together with a scalar only on the line of the tag, as
-// directiveScalar describes. So under "%TAG !! tag:x,2000:" it refuses
-// "c: !<tag:x,2000:u>\n  1", and it reads "c:\n  !<tag:x,2000:u> 1" as
-// {c: "1"}, as the decoder reads "c: !!u\n  *x" when x anchors 1.
-//
 // It also holds for an alias of a null under a tag that customStringTag
 // reports. The decoder reads the alias as "". Go-yaml and the decoder read
 // "c: !<tag:x,2000:u> null" as {c: "null"}. So the alias writes the text
@@ -7111,6 +6804,12 @@ func (f *Formatter) aliasWithoutTag(n *ast.TagNode) (string, bool) {
 // The decoder reads an alias inside the content of its own anchor as a
 // null, so the rules for a null hold for such an alias too. So the text of
 // v in "v: &v {k: !!str *v}" is "{k: !!str \"\"}".
+//
+// It also holds for a secondary scalar tag, such as "!!int", before an
+// alias of a block scalar whose header stands below the line of its anchor.
+// Go-yaml refuses a header on the line below such a tag, as headerBelow
+// describes. So "a: &x\n  |-\n  12\nc: !!int *x" gives
+// "c: !!int |-\n  12".
 func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	alias, ok := n.Value.(*ast.AliasNode)
 	if !ok || f.anchorNodeMap == nil || f.aliasThroughTag(n) {
@@ -7133,8 +6832,18 @@ func (f *Formatter) liftsAliasTag(n *ast.TagNode) bool {
 	if _, ok := end.node.(*ast.NullNode); ok {
 		return text != ""
 	}
-	return end.tagged || text != "" ||
-		f.secondaryHandle && alias.Start.Position.Line > n.Start.Position.Line
+	if end.tagged || text != "" {
+		return true
+	}
+	if f.flow > 0 || !secondaryScalarTag(f.tagValue(n.Start)) {
+		return false
+	}
+	lit, ok := end.node.(*ast.LiteralNode)
+	if !ok {
+		return false
+	}
+	prev := lit.Start.Prev
+	return prev != nil && prev.Position.Line < lit.Start.Position.Line
 }
 
 // aliasScalar returns the node that alias reads, under the props of its
@@ -7505,9 +7214,12 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 			return strconv.Quote(fmt.Sprint(scalar.GetValue())), true
 		}
 	}
-	if customStringTag(tag) {
+	if customStringTag(tag) && tk.Value != "" {
 		return "", true
 	}
+	// The parser gives a string tag without content in a flow collection the
+	// string "", which has no text in the document, as in "[&x !!str ]". So
+	// the text is `""` for it under every string tag.
 	return strconv.Quote(tk.Value), true
 }
 
@@ -7599,16 +7311,10 @@ func binaryText(value ast.Node, tag *ast.TagNode) string {
 // aliasTagText returns the text that an alias under tag writes for a null or
 // for a block scalar, with text, the scalar that liftedScalar gives. The
 // text holds tag before that scalar. An empty string under a string tag
-// takes the text of customStringText instead. niceyaml: go-yaml reads the
-// token after any tag as its string when the %TAG lines of the text
-// declare the "!!" handle, as directiveNull describes. So a null under the
-// core tag of nulls leaves out the tag there.
+// takes the text of customStringText instead.
 func (f *Formatter) aliasTagText(tag *ast.TagNode, text string) string {
 	if text == `""` && emptyNullTag(tag) {
 		return f.customStringText(tag)
-	}
-	if f.secondaryHandle && !emptyNullTag(tag) && yamlscan.NodeTag(tag) == token.NullTag {
-		return text
 	}
 	return f.tagValue(tag.Start) + " " + text
 }
@@ -7650,105 +7356,6 @@ func nodeUnderProps(n ast.Node) ast.Node {
 	}
 }
 
-// directiveUntagged writes n, the tag of a collection or of a block
-// scalar, without the tag, when directiveDropsTag reports n. comment is
-// the line comment of n, as formatTagBody writes it in block or in flow
-// style. niceyaml: go-yaml reads the token after any tag as its string
-// there, as directiveNull describes. It reads a tag together with that
-// token only when the token is a flow scalar on the line of the tag. So
-// it refuses a tag above a block mapping, as in "!t\n  a: 1", and a tag
-// before a flow collection, as in "!t [1]" and "[!t [1]]". Above the
-// empty key of a block mapping, as in "!t\n: 1", it reads the "null"
-// that formatKey writes for the key as the string of the tag. It then
-// refuses the colon after that string. Before a block scalar, it reads
-// the indicator as the string of the tag. The decoder reads the
-// collection or the block scalar without the tag as it reads it with the
-// tag. A tag of the core string type keeps its place on a collection,
-// because the decoder reads a collection under it as a string. The line
-// of the tag stays, with its indent and the line comment of the tag, so
-// the text keeps its line count.
-//
-// niceyaml: without the tag, a key on the line of the tag moves left, but
-// the later keys of its mapping keep their column. The key can also follow
-// another key on its line, as in "a: b: 1", which the parser refuses. So
-// the key starts the next line when collectionTagBeforeKey reports n, as
-// in "-\n    a:\n    b: 2" for a mapping with such a tag in a sequence.
-//
-// niceyaml: an anchor after a "!!seq" or "!!omap" tag without content
-// holds the empty sequence of emptyBlockSequence, as in
-// "{!<tag:yaml.org,2002:seq> &x}". Without the tag, the anchor alone
-// reads as a null. So the text writes "[]" after the name of the anchor,
-// as in "{ &x []:}", as formatAnchor writes "{&x []:}" for the anchor
-// before the tag.
-//
-// niceyaml: the later keys of a block mapping line up with the tag that
-// starts its first key, as in "- !t  [a] : 1\n  b: 2". So for a tag that
-// startsBlockKey reports, the text also leaves out the blanks between the
-// tag and the rest of the key.
-func (f *Formatter) directiveUntagged(n *ast.TagNode, comment string) (string, bool) {
-	if !f.directiveDropsTag(n) {
-		return "", false
-	}
-	tag, value := f.propOrigin(n.Start), f.tagValue(n.Start)
-	i := strings.Index(tag, value)
-	if i < 0 {
-		return "", false
-	}
-	if column, merge, ok := f.collectionTagBeforeKey(n); ok {
-		defer f.quoteMergeKey(merge)()
-		return f.tagAboveKey(n, tag, column) + strings.TrimLeft(f.formatNode(n.Value), " \t"), true
-	}
-	tag = f.dropProp(tag, i, n.Start) + comment
-	anchor, ok := n.Value.(*ast.AnchorNode)
-	if !ok || !emptyBlockSequence(anchor.Value) {
-		text := f.formatNode(n.Value)
-		if f.startsBlockKey(n.Start) {
-			text = strings.TrimLeft(text, " \t")
-		}
-		return joinTag(tag, text), true
-	}
-	head := f.headComment(anchor.Comment, anchor.Start)
-	body := f.formatAnchorBody(anchor)
-	name := "&" + anchor.Name.GetToken().Value
-	if j := strings.Index(body, name); j >= 0 {
-		body = body[:j+len(name)] + " []" + body[j+len(name):]
-	}
-	return joinTag(tag, head+body), true
-}
-
-// directiveDropsTag reports whether the text leaves out n, the tag of a
-// collection or of a block scalar, as directiveUntagged describes. For a
-// collection, that holds when the %TAG lines of the text declare the "!!"
-// handle and n is not a tag of the core string type. A collection can have
-// two tags, as in "!t\n  !!u a: 1". The text leaves out the outer tag only
-// together with the inner one, because the outer tag alone would stand
-// before the collection too.
-//
-// It also holds for n, the tag of a block scalar in block text, when
-// textTag reports n. niceyaml: go-yaml reads the indicator of a block
-// scalar after a tag as the string of the tag there. So under
-// "%TAG !! tag:x,2000:" it reads "c: !t |\n  x" as {c: "|"}, and it
-// refuses "c: !!u |\n  x". It reads "c: |\n  x" as {c: "x\n"}, as the
-// decoder reads either text. Inside a flow collection and on the key of an
-// alias, the text writes the block scalar double-quoted, and go-yaml reads
-// it after the tag.
-func (f *Formatter) directiveDropsTag(n *ast.TagNode) bool {
-	if !f.secondaryHandle {
-		return false
-	}
-	value := n.Value
-	if anchor, ok := value.(*ast.AnchorNode); ok {
-		value = anchor.Value
-	}
-	if inner, ok := value.(*ast.TagNode); ok && collectionNode(inner.Value) && f.directiveDropsTag(inner) {
-		value = inner.Value
-	}
-	if collectionNode(value) {
-		return !stringTag(n) || customStringTag(n)
-	}
-	return f.flow == 0 && textTag(n) && blockScalarNode(n.Value)
-}
-
 // textTag reports whether the decoder reads a scalar under n, a tag, as
 // the text of the scalar. That holds for a tag that customStringTag or
 // stringTag reports, and for each tag outside the core schema. So the
@@ -7760,15 +7367,6 @@ func textTag(n *ast.TagNode) bool {
 	}
 	_, core := token.ReservedTagKeywordMap[yamlscan.NodeTag(n)]
 	return !core
-}
-
-// blockScalarNode reports whether n, under any anchor, is a block scalar.
-func blockScalarNode(n ast.Node) bool {
-	if anchor, ok := n.(*ast.AnchorNode); ok {
-		n = anchor.Value
-	}
-	_, ok := n.(*ast.LiteralNode)
-	return ok
 }
 
 // collectionNode reports whether n, under any anchor, is a mapping or a
@@ -7834,8 +7432,8 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 	if lift {
 		body = cutProp(body, j, name)
 		if rest := strings.TrimLeft(body, " \t"); comment == "" && (strings.HasPrefix(rest, "\n") || strings.HasPrefix(rest, "\r")) {
-			// The anchor ends its line when the scalar below it takes
-			// the tag, as directiveScalar describes.
+			// The anchor ends its line when the header below it takes
+			// the tag, as headerBelow describes.
 			tag = strings.TrimRight(tag, " \t")
 		}
 	} else {
@@ -7861,14 +7459,13 @@ func (f *Formatter) joinTagNode(n *ast.TagNode, comment string) string {
 // between the tag and the scalar, the comment must end the line of the
 // anchor, which takes the place of the tag. An implicit key sits on one
 // line, and a parse without comments writes none, so neither lifts a tag.
-// The formatter also lifts each tag that directiveScalar reports, before a
-// flow scalar of any kind and without a comment. In the same way, it lifts
-// each tag that headerBelow reports, before the header of a block scalar.
+// The formatter also lifts each tag that headerBelow reports, before the
+// header of a block scalar and without a comment.
 func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 	if f.implicitKey > 0 {
 		return false
 	}
-	if f.directiveScalar(n) != nil || f.headerBelow(n) != nil {
+	if f.headerBelow(n) != nil {
 		return true
 	}
 	if !f.existsComment {
@@ -7906,14 +7503,17 @@ func (f *Formatter) liftsTag(n *ast.TagNode) bool {
 // Go-yaml types a plain scalar by any other tag only when the tag comes
 // right before the scalar. So localScalar returns the token of every
 // plain string under such a tag.
+// The parser gives a plain number, boolean, or null under a tag that
+// customStringTag reports a string node whose token keeps its own type. So
+// localScalar returns that token too, as in "# c\n  !<tag:x,2000:int> 12"
+// for "!!int # c\n  12".
+//
 // The parse keeps the type of other plain scalars under a tag of the core
-// schema, such as "!e!str" or "!<tag:yaml.org,2002:str>" under a "%TAG"
-// directive of the "!!" handle, as in an integer for "1". The decoder
-// then types the scalar by yamlscan.NodeTag, and go-yaml reads the tag as
-// a local tag. So localScalar returns the token of a plain integer,
-// float, boolean, null, infinity, or NaN only under a str tag. The
-// document reads such a scalar as a string, and go-yaml does so only with
-// the tag right before it.
+// schema, as in an integer for "1". So localScalar returns the token of a
+// plain integer, float, boolean, null, infinity, or NaN only under a str
+// tag. The text keeps such a tag as a local tag when tagText does not know
+// its %TAG directive, as for an "!e!str". The document reads the scalar as
+// a string, and go-yaml does so only with the tag right before it.
 func (f *Formatter) localScalar(n *ast.TagNode) *token.Token {
 	if _, ok := token.ReservedTagKeywordMap[token.ReservedTagKeyword(f.tagValue(n.Start))]; ok {
 		return nil
@@ -7924,7 +7524,8 @@ func (f *Formatter) localScalar(n *ast.TagNode) *token.Token {
 	}
 	switch s := value.(type) {
 	case *ast.StringNode:
-		if s.Token != nil && s.Token.Type == token.StringType {
+		if s.Token != nil && (s.Token.Type == token.StringType || customStringTag(n) &&
+			s.Token.Type != token.SingleQuoteType && s.Token.Type != token.DoubleQuoteType) {
 			return s.Token
 		}
 	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.NullNode, *ast.InfinityNode, *ast.NanNode:
@@ -7940,7 +7541,7 @@ func (f *Formatter) localScalar(n *ast.TagNode) *token.Token {
 // lift makes liftedOrigin write n, a tag that liftsTag reports, before
 // the scalar of n, or before the header of a block scalar.
 func (f *Formatter) lift(n *ast.TagNode) {
-	f.lifted = cmp.Or(f.directiveScalar(n), f.headerBelow(n), f.localScalar(n))
+	f.lifted = cmp.Or(f.headerBelow(n), f.localScalar(n))
 	f.liftedTag = f.tagValue(n.Start)
 }
 
@@ -7966,47 +7567,6 @@ func (f *Formatter) headerBelow(n *ast.TagNode) *token.Token {
 	return lit.Start
 }
 
-// directiveScalar returns the token of the flow scalar under n, a tag, or
-// under an anchor right under n. It does so when the %TAG lines of the
-// text declare the "!!" handle and the scalar starts on a line below the
-// tag. It returns nil otherwise. niceyaml: go-yaml reads the token after
-// any tag as its string there, as directiveNull describes. It reads the
-// tag together with a scalar only on the line of the tag. So under
-// "%TAG !! tag:x,2000:" it refuses "c: !t\n  1", and it reads
-// "c:\n  !t 1" as {c: "1"}, as the decoder reads either text. The
-// formatter writes such a tag right before its scalar, as liftsTag
-// reports. An anchor between the two stays in the place of the tag, as
-// in "c: &a\n  !t 1". directiveScalar also returns nil for the `""` that
-// the parser gives a binary tag without content, as in
-// "[!<tag:yaml.org,2002:binary>\n  &x ]". The formatter writes that `""`
-// after the anchor, on the line where joinTagNode writes the tag.
-func (f *Formatter) directiveScalar(n *ast.TagNode) *token.Token {
-	if !f.secondaryHandle {
-		return nil
-	}
-	value := n.Value
-	if a, ok := value.(*ast.AnchorNode); ok {
-		value = a.Value
-	}
-	switch value.(type) {
-	case *ast.StringNode, *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode,
-		*ast.NullNode, *ast.InfinityNode, *ast.NanNode:
-	default:
-		return nil
-	}
-	if null, ok := value.(*ast.NullNode); ok && outsideParse(null) {
-		return nil
-	}
-	if _, ok := tagDefault(value); ok && binaryTag(n) {
-		return nil
-	}
-	tk := value.GetToken()
-	if tk == nil || tk.Position.Line <= n.Start.Position.Line {
-		return nil
-	}
-	return tk
-}
-
 // dropProp returns text, the text of tk, a tag, without the tag, which
 // starts at i, and without the blanks on one side of the tag. When the tag
 // starts its line, the indent before the tag stays, and the blanks after
@@ -8025,18 +7585,12 @@ func (f *Formatter) dropProp(text string, i int, tk *token.Token) string {
 }
 
 // startsBlockKey reports whether tk is the first token of the implicit key
-// of a block mapping that the formatter is writing. The parser puts a flow
-// collection key, as in "!!u [a] : 1", under a `?` without text, so
-// startsBlockKey looks for the first token after that `?`.
+// of a block mapping that the formatter is writing.
 func (f *Formatter) startsBlockKey(tk *token.Token) bool {
 	if f.implicitKey == 0 || f.flow > f.keyFlow || f.keyPair == nil {
 		return false
 	}
-	var key ast.Node = f.keyPair.Key
-	if mark, ok := key.(*ast.MappingKeyNode); ok {
-		key = mark.Value
-	}
-	return getFirstToken(key) == tk
+	return getFirstToken(f.keyPair.Key) == tk
 }
 
 // joinTag joins tag, the text of a tag and of its line comment, to value,
@@ -8215,12 +7769,10 @@ func keyBeforeColon(n *ast.TagNode) bool {
 // "!!str &x a : |", so the text keeps that content. It also reports false
 // when the formatter writes n as the text of an alias, as expandsAlias
 // reports. That text stands in a value and not before the colon of n, so
-// it keeps the default value of the tag. It reports false under a %TAG
-// directive of the "!!" handle, because formatTagBody writes the default
-// value of the tag there. It reports false when the formatter writes an
-// alias as its name, which needs the anchor.
+// it keeps the default value of the tag. It reports false when the
+// formatter writes an alias as its name, which needs the anchor.
 func (f *Formatter) tagKeyBeforeBlockScalar(n *ast.TagNode) bool {
-	if f.secondaryHandle || f.anchorNodeMap == nil || f.expandsAlias(n) {
+	if f.anchorNodeMap == nil || f.expandsAlias(n) {
 		return false
 	}
 	value := n.Value
@@ -8374,11 +7926,9 @@ func (f *Formatter) anchoredKeyBeforeContinuedValue(n *ast.AnchorNode) bool {
 // source text. So it reads the key of "!t\n  010: |" as "010" and the key of
 // "!t\n  ~: |" as "~", where the decoder reads 8 and null. It reads the value
 // of the key after "!!map", "!!set", or "!!merge", and after a `?`, as in
-// "!t\n  ? 010\n  : |". When the %TAG lines of the text declare the "!!"
-// handle, the text leaves out the tag of the mapping, as directiveDropsTag
-// describes. So firstKeyUnderTag reports false there.
+// "!t\n  ? 010\n  : |".
 func (f *Formatter) firstKeyUnderTag(n *ast.MappingValueNode) bool {
-	if f.secondaryHandle || n == f.laterPair {
+	if n == f.laterPair {
 		return false
 	}
 	var key ast.Node = n.Key
@@ -8458,12 +8008,8 @@ func blockScalarAfter(colon *token.Token) bool {
 // formatter writes an alias as its name, because that alias needs the
 // anchor. It also reports false when the formatter writes n as the text of
 // an alias, as expandsAlias reports.
-//
-// Under a %TAG directive of the "!!" handle, no key takes the `?`. The
-// tag gives way to the "null" that directiveNull describes, as in
-// "null : 1\nc: 3" and "&x null : 1\nc: 3", which go-yaml reads.
 func (f *Formatter) bareTagKeyBeforeColon(n *ast.TagNode) bool {
-	if f.flow > 0 || f.secondaryHandle || explicitKey(n) || !bareNullTag(n) || f.expandsAlias(n) {
+	if f.flow > 0 || explicitKey(n) || !bareNullTag(n) || f.expandsAlias(n) {
 		return false
 	}
 	if !tagBeforeColon(n) {
@@ -9209,22 +8755,16 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		if column, merge, ok := f.collectionTagBeforeKey(tag); ok {
 			// niceyaml: the key of the mapping starts the next line, and a
 			// plain "<<" key takes quotes, as collectionTagBeforeKey
-			// describes. tagAboveKey leaves out the tag that
-			// directiveDropsTag reports.
+			// describes.
 			tagText = f.tagAboveKey(tag, tagText, column)
 			keyBelow = true
-			if f.directiveDropsTag(tag) {
-				tagName = ""
-			}
 			defer f.quoteMergeKey(merge)()
-		} else if i := strings.Index(tagText, tagName); i >= 0 && (f.aliasThroughTag(tag) || f.directiveDropsTag(tag) || lifts) {
+		} else if i := strings.Index(tagText, tagName); i >= 0 && (f.aliasThroughTag(tag) || lifts) {
 			// niceyaml: the anchor holds a tag before an alias that the
-			// decoder reads without the tag, as in "&y !t *x". It can
-			// also hold a tag of a collection that directiveUntagged
-			// leaves out, as in "&y !t [1]". The text leaves out the tag,
-			// as formatTag does without the anchor. A tag that
-			// liftsAliasTag reports goes right before the scalar of the
-			// anchor of the alias, as in "&y !!int 1" for
+			// decoder reads without the tag, as in "&y !t *x". The text
+			// leaves out the tag, as formatTag does without the anchor. A
+			// tag that liftsAliasTag reports goes right before the scalar
+			// of the anchor of the alias, as in "&y !!int 1" for
 			// "&y !!int *x" when x anchors "!t 1".
 			tagText, tagName = f.dropProp(tagText, i, tag.Start), ""
 			if lifts {
@@ -9527,16 +9067,13 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				}
 			} else if text, ok := f.customNullText(node); ok {
 				// niceyaml: the decoder reads a null under a tag that
-				// customStringTag reports as an empty string. Go-yaml
-				// reads the token right after such a tag as its string,
-				// and it panics when no token follows the tag. So the
+				// customStringTag reports as an empty string. So the
 				// alias writes `""` after the props of the anchor, as the
 				// key of the anchor writes it.
 				formatted = lead + text
 			} else if text, ok := f.nullAlias(node); ok {
-				// niceyaml: go-yaml reads the token after any tag as its
-				// string under a %TAG directive of the "!!" handle. It
-				// reads a string tag without content as a null unless
+				// niceyaml: go-yaml refuses a binary tag without content.
+				// It reads a string tag without content as a null unless
 				// the tag is spelled "!!str". In a flow collection, the
 				// alias would otherwise write "null" in place of the tag
 				// of the anchor, also under "!!str". So the alias writes
@@ -10272,7 +9809,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			f.aliasTag = nil
 			return f.flowProps("", g, text)
 		}
-		if f.flowDropsTag(nn) {
+		if flowDropsTag(nn) {
 			// niceyaml: the text writes the collection without the tag,
 			// as flowDropsTag describes. The anchor and the line
 			// comment of the tag stay.
@@ -10307,7 +9844,7 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 			g := joinComments(nameComment, tagComment)
 			return f.flowProps(anchor, f.flowComment(g), f.formatFlowNull(tag, tag.Value))
 		}
-		if tag, ok := nn.Value.(*ast.TagNode); ok && f.flowDropsTag(tag) {
+		if tag, ok := nn.Value.(*ast.TagNode); ok && flowDropsTag(tag) {
 			// niceyaml: the text writes the collection without the tag,
 			// as flowDropsTag describes. One comment ends the line of
 			// the anchor, as it does above a null.
@@ -10370,19 +9907,14 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 }
 
 // flowDropsTag reports whether flow text leaves out n, the tag of a
-// collection. It leaves out each tag that directiveDropsTag reports.
-//
-// It also leaves out a "!!merge" tag. niceyaml: go-yaml and the decoder
+// collection. It leaves out a "!!merge" tag. niceyaml: go-yaml and the decoder
 // read a collection under such a tag only when the collection starts below
 // the line of the tag, as in "!!merge\n  a: 1". They refuse the tag before
 // a bracket on its line, as in "[!!merge {a: 1}]". The decoder reads the
 // collection without the tag as it reads it with the tag. A second tag
 // between the "!!merge" tag and the collection keeps its place. So the
 // text of "!!merge\n  !!map a: 1" is "!!map {a: 1}".
-func (f *Formatter) flowDropsTag(n *ast.TagNode) bool {
-	if f.directiveDropsTag(n) {
-		return true
-	}
+func flowDropsTag(n *ast.TagNode) bool {
 	return yamlscan.NodeTag(n) == token.MergeTag && collectionNode(nodeUnderProps(n))
 }
 

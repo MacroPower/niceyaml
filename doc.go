@@ -914,13 +914,16 @@
 //     type that a decode into it reaches reads text. Those types include
 //     the types of its fields and elements, and the key and value types of
 //     its maps.
-//  6. The go-yaml decoder fills the target. It fails when the text that it
+//  6. A decode into such a target also fails when the document passes the
+//     document byte limit of the [Source] with each tag prefix written
+//     out, as the Limits section describes. The error matches [ErrLimit].
+//  7. The go-yaml decoder fills the target. It fails when the text that it
 //     writes for the aliases of the values that read text passes the
 //     document byte limit of the [Source]. It also fails when that text
 //     nests past the depth limit, as the Limits section describes. The
 //     error of either bound matches both [ErrExcessiveAliasing] and
 //     [ErrLimit].
-//  7. Every value in the result that implements [SelfValidator] or
+//  8. Every value in the result that implements [SelfValidator] or
 //     [SelfValidatorContext] validates itself, and each function from
 //     [WithValueCheck] or [WithNodeCheck] checks the values of its type.
 //     [WithSelfValidation] set to false turns this step off, and
@@ -2497,11 +2500,19 @@
 //
 // The go-yaml decoder writes the node of each value that reads text out as
 // text, with each alias in full. It then reads the value from that text.
-// The text reads as the document reads the value, under the tags and the
-// %TAG directives of the document. A few tagged aliases do not have such a
-// text, and a method that decodes the text of one gets an error. One such
-// alias is an implicit key after "!!map" whose anchor holds a tag, as in
-// "!!map *x : 1" when x anchors "!!str k".
+// The text reads as the document reads the value. A few tagged aliases do
+// not have such a text, and a method that decodes the text of one gets an
+// error. One such alias is an implicit key after "!!map" whose anchor holds
+// a tag, as in "!!map *x : 1" when x anchors "!!str k".
+//
+// The text does not hold a %TAG directive. It writes each tag whose handle
+// a %TAG directive of the document declares in its verbatim form, so "!e!x"
+// becomes "!<tag:y:x>" when a directive gives "!e!" the prefix "tag:y:". A
+// tag that names a tag of the YAML core schema takes its short form
+// instead, such as "!!int". The go-yaml scanner ends a tag at a "," in a
+// flow collection, so the text writes each "," of a verbatim tag there as
+// "%2C", as in "[!<tag:y%2C2000:x> 1]". A method that compares the names of
+// such tags must compare the escaped name too.
 //
 // Types that read text include those with an UnmarshalText method or an
 // UnmarshalYAML method that takes bytes. A type that a function of
@@ -2554,17 +2565,20 @@
 // the bound that its limit sets. A Source of [NewSourceFromDerived] then
 // keeps the bound of its home document.
 //
-// A merge writes the whole prefix of a %TAG directive at each tag of its
-// handle. Many tags under a long prefix can thus make the merged text far
-// longer than the layer. So NewSourceFromLayers fails when a layer passes
-// the document byte limit with each tag prefix written out. The error
-// matches ErrLimit and not ErrExcessiveAliasing, as in
+// The decoder and the merge write the whole prefix of a %TAG directive at
+// each tag of its handle. Many tags under a long prefix can thus make the
+// text far longer than the document. So a decode into a target that reads
+// text fails when the document passes the document byte limit with each tag
+// prefix written out. NewSourceFromLayers fails when a layer does. The
+// error matches ErrLimit and not ErrExcessiveAliasing, as in
 // "app.yaml:9:3: with each tag prefix written out: document is larger than
-// 256 KiB". It binds at the first tag that takes the layer past the limit.
-// The count covers the whole document of a layer, also when the layer is a
-// Node inside it. A larger WithDocumentByteLimit raises this bound, and
-// NoLimit turns it off. WithAliasLimit does not change it. A tag that an
-// alias copies counts as text of that alias instead.
+// 256 KiB". It binds at the first tag that takes the document past the
+// limit. The count covers the whole document, also when the decode or the
+// layer reads a Node inside it. A decode checks the count before the
+// decoder runs, whatever values of the document read text. A larger
+// WithDocumentByteLimit raises this bound, and NoLimit turns it off.
+// WithAliasLimit does not change it. A tag that an alias copies counts as
+// text of that alias instead.
 //
 // A Source of NewSourceFromDerived whose document byte limit is NoLimit
 // keeps the tag bound of its home document. Its text can be longer than

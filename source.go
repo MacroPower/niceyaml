@@ -260,10 +260,10 @@ func (c *sourceConfig) depth() int {
 
 // budget returns the bounds that the limits of c put on the text that the
 // aliases of a document write out, as [aliasing.Budget] describes.
-// [Node.checkTagText] applies its Bytes to the tag prefixes that a merge
-// writes out. A limit that is [NoLimit] takes its bound from aliasBudget,
-// which is zero, and thus off, unless the text holds the aliases and the
-// tags of another document.
+// [Node.checkTagText] applies its Bytes to the tag prefixes that a decode
+// or a merge writes out. A limit that is [NoLimit] takes its bound from
+// aliasBudget, which is zero, and thus off, unless the text holds the
+// aliases and the tags of another document.
 func (c *sourceConfig) budget() aliasing.Budget {
 	b := aliasing.Budget{Bytes: c.docBytes(), Depth: c.depth()}
 
@@ -363,11 +363,12 @@ func WithByteLimit(n int) SourceOption {
 // count that text as they write it, as the Limits section of the package
 // documentation describes.
 //
-// NewSourceFromLayers also writes out the prefix of a %TAG directive at
-// each tag of its handle. A merge fails when a layer passes the limit with
-// each tag prefix written out, and a larger limit raises that bound. The
-// merged text itself skips the limit. It holds at most its layers and the
-// text that the limit lets their aliases and their tag prefixes add.
+// The decoder and NewSourceFromLayers also write out the prefix of a %TAG
+// directive at each tag of its handle. A decode into a type that reads text
+// fails when the document passes the limit with each tag prefix written
+// out. A merge fails when a layer does. A larger limit raises that bound.
+// The merged text itself skips the limit. It holds at most its layers and
+// the text that the limit lets their aliases and their tag prefixes add.
 func WithDocumentByteLimit(n int) SourceOption {
 	return func(c *sourceConfig) {
 		if n > 0 {
@@ -2445,6 +2446,7 @@ func newDocuments(src *Source, docs []docparse.Document, errs []error) []*Node {
 		doc.tree = sync.OnceValue(doc.newDecodeTree)
 		doc.pathIndex = sync.OnceValue(func() *pathindex.Index { return pathindex.New(doc.root.Body) })
 		doc.resolver = sync.OnceValue(doc.newResolver)
+		doc.tagPastLimit = sync.OnceValue(doc.findTagPastLimit)
 		doc.state = aliasing.NewState(!src.skipAliasLimit, src.budget(), func() (ast.Node, *paths.Resolver) {
 			return doc.root.Body, doc.pathResolver()
 		}, src.referenceWeights)

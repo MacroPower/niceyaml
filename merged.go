@@ -661,10 +661,11 @@ func (l resolvedLayer) read(ctx context.Context, i int, plain *mapkey.Plain) (*l
 }
 
 // tagHandles returns the function of [layermerge.Reader.Handles] for the
-// layer n. It finds the document that holds the token of a tag as
-// [Node.Target] finds the document of an anchor. That document is the
-// document of n, or else a reference document of the Source of n. The
-// function tracks the %TAG directives of each such document one time.
+// layer n, which [Node.tagText] calls too. It finds the document that
+// holds the token of a tag as [Node.Target] finds the document of an
+// anchor. That document is the document of n, or else a reference document
+// of the Source of n. The function tracks the %TAG directives of each such
+// document one time.
 func (n *Node) tagHandles() func(*token.Token) *yamlscan.TagHandles {
 	tracked := map[*document]*yamlscan.TagHandles{}
 
@@ -698,24 +699,43 @@ func (n *Node) tagHandles() func(*token.Token) *yamlscan.TagHandles {
 // has a verbatim form written in that form, passes its document byte
 // limit. The verbatim form repeats the whole prefix of a %TAG directive at
 // each tag. A document within the limit can thus write out a text whose
-// length grows with the square of the limit.
+// length grows with the square of the limit. So a decode into a type that
+// reads text and a merge run the check before they write a text.
 //
 // The count covers the whole document, also for a scoped Node, as the
-// alias limit does. It starts at the bytes of the document and adds what
-// each verbatim form takes past the text of its tag. The error holds a
-// [*LimitError] of [LimitDocumentBytes], and it binds at the first tag
-// that takes the count past the limit. The check applies whatever
-// [WithAliasLimit] says, and it is off when the document does not have a
-// byte limit. It counts each tag where the document holds it. A tag that
-// an alias copies counts against the [aliasing.Budget] of the reader that
-// writes the copy.
+// alias limit does. The document counts its tags on the first call, as
+// [document.findTagPastLimit] describes, and every later call reads that
+// result. The error holds a [*LimitError] of [LimitDocumentBytes], and it
+// binds at the first tag that takes the count past the limit. The check
+// applies whatever [WithAliasLimit] says, and it is off when the document
+// does not have a byte limit.
+func (n *Node) checkTagText() error {
+	tk := n.doc.tagPastLimit()
+	if tk == nil {
+		return nil
+	}
+
+	err := fmt.Errorf("with each tag prefix written out: %w",
+		&LimitError{Kind: LimitDocumentBytes, Max: n.doc.state.Budget().Bytes})
+
+	return n.bindOwn(Invalid(err, AtToken(tk)))
+}
+
+// findTagPastLimit returns the first tag that takes d past its document
+// byte limit when each tag that has a verbatim form takes that form. It
+// returns nil when no tag does, and when d does not have such a limit.
+//
+// The count starts at the bytes of the document and adds what each
+// verbatim form takes past the text of its tag. It counts each tag where
+// the document holds it. A tag that an alias copies counts against the
+// [aliasing.Budget] of the reader that writes the copy.
 //
 // A Source of [NewSourceFromDerived] whose own document byte limit is
 // [NoLimit] takes the limit of its home document. Its text can be longer
 // than that limit, so the count then starts at zero and holds only what
 // the verbatim forms add.
-func (n *Node) checkTagText() error {
-	limit := n.doc.state.Budget().Bytes
+func (d *document) findTagPastLimit() *token.Token {
+	limit := d.state.Budget().Bytes
 	if limit == 0 {
 		return nil
 	}
@@ -724,11 +744,11 @@ func (n *Node) checkTagText() error {
 
 	var size int
 
-	if n.source.docBytes() != NoLimit {
-		size = docparse.Size(n.doc.tokens)
+	if d.node.source.docBytes() != NoLimit {
+		size = docparse.Size(d.tokens)
 	}
 
-	for _, tk := range n.doc.tokens {
+	for _, tk := range d.tokens {
 		handles.Track(tk)
 
 		if tk.Type != token.TagType {
@@ -742,10 +762,7 @@ func (n *Node) checkTagText() error {
 
 		size += max(len(verbatim)-len(tk.Value), 0)
 		if size > limit {
-			err := fmt.Errorf("with each tag prefix written out: %w",
-				&LimitError{Kind: LimitDocumentBytes, Max: limit})
-
-			return n.bindOwn(Invalid(err, AtToken(tk)))
+			return tk
 		}
 	}
 

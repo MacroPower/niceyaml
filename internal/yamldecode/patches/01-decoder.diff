@@ -146,7 +146,7 @@
  	"sort"
  	"strconv"
  	"strings"
-@@ -22,6 +25,7 @@
+@@ -22,6 +24,7 @@
  	"go.jacobcolvin.com/niceyaml/internal/yamldecode/format"
  	parser "go.jacobcolvin.com/niceyaml/internal/yamlparse"
  	"github.com/goccy/go-yaml/token"
@@ -154,7 +154,7 @@
  )
  
  // Decoder reads and decodes YAML values from an input stream.
-@@ -47,6 +50,1393 @@
+@@ -47,6 +50,1390 @@
  	parsedFile           *ast.File
  	streamIndex          int
  	decodeDepth          int
@@ -211,17 +211,14 @@
 +	// entered counts, for the name of each anchor, the frames of frame and
 +	// of the frames that it comes from that entered that anchor.
 +	entered map[string]int
-+	// directives holds the %TAG lines of the document that the decoder
-+	// reads, each ending in a line break. The text that the decoder hands
-+	// an unmarshaler starts with them and a "---" line, so each tag in it
-+	// reads as the document reads it.
-+	directives string
-+	// docDirectives holds the %TAG lines of each document of the stream,
-+	// in the order of parsedFile.Docs.
-+	docDirectives []string
-+	// nodeDirectives holds the %TAG lines that the Directives option gives
-+	// for a decode of a node.
-+	nodeDirectives string
++	// handles holds the handles that the %TAG directives of the document
++	// that the decoder reads declare. The text that the decoder hands an
++	// unmarshaler does not hold those directives, so it writes each tag of
++	// such a handle in its verbatim form.
++	handles yamlscan.TagHandles
++	// docHandles holds the handles of each document of the stream, in the
++	// order of parsedFile.Docs.
++	docHandles []yamlscan.TagHandles
 +	// holders holds the tag right above each anchor that comes after a
 +	// tag, as in "!!str &k 5". The parser puts such an anchor under the
 +	// tag, but YAML puts the tag and the anchor on one node. So an alias
@@ -1548,7 +1545,7 @@
  }
  
  // NewDecoder returns a new decoder that reads from r.
-@@ -55,6 +1423,7 @@
+@@ -55,6 +1442,7 @@
  		reader:               r,
  		anchorNodeMap:        map[string]ast.Node{},
  		anchorValueMap:       map[string]reflect.Value{},
@@ -1556,7 +1553,7 @@
  		customUnmarshalerMap: map[reflect.Type]func(context.Context, interface{}, []byte) error{},
  		opts:                 opts,
  		referenceReaders:     []io.Reader{},
-@@ -70,6 +1439,10 @@
+@@ -70,6 +1458,10 @@
  
  const maxDecodeDepth = 10000
  
@@ -1567,7 +1564,7 @@
  func (d *Decoder) stepIn() {
  	d.decodeDepth++
  }
-@@ -82,42 +1455,66 @@
+@@ -82,42 +1474,66 @@
  	return d.decodeDepth > maxDecodeDepth
  }
  
@@ -1656,7 +1653,7 @@
  	if err != nil {
  		return "", err
  	}
-@@ -130,7 +1527,13 @@
+@@ -130,7 +1546,13 @@
  	return fmt.Sprint(key), nil
  }
  
@@ -1671,7 +1668,7 @@
  	d.stepIn()
  	defer d.stepOut()
  	if d.isExceededMaxDepth() {
-@@ -141,41 +1544,46 @@
+@@ -141,41 +1563,46 @@
  	switch n := node.(type) {
  	case *ast.MappingValueNode:
  		if n.Key.IsMergeKey() {
@@ -1733,7 +1730,7 @@
  	d.stepIn()
  	defer d.stepOut()
  	if d.isExceededMaxDepth() {
-@@ -186,30 +1594,29 @@
+@@ -186,30 +1613,29 @@
  	switch n := node.(type) {
  	case *ast.MappingValueNode:
  		if n.Key.IsMergeKey() {
@@ -1775,7 +1772,7 @@
  				return err
  			}
  		}
-@@ -348,6 +1755,9 @@
+@@ -348,6 +1774,9 @@
  	if d.isExceededMaxDepth() {
  		return nil, ErrExceededMaxDepth
  	}
@@ -1785,7 +1782,7 @@
  
  	d.setPathToCommentMap(node)
  	switch n := node.(type) {
-@@ -355,6 +1765,10 @@
+@@ -355,6 +1784,10 @@
  		return nil, nil
  	case *ast.StringNode:
  		return n.GetValue(), nil
@@ -1796,7 +1793,7 @@
  	case *ast.IntegerNode:
  		return n.GetValue(), nil
  	case *ast.FloatNode:
-@@ -366,149 +1780,70 @@
+@@ -366,149 +1799,70 @@
  	case *ast.NanNode:
  		return n.GetValue(), nil
  	case *ast.TagNode:
@@ -1804,13 +1801,13 @@
 -			v, err := d.nodeToValue(ctx, n.Value)
 -			if err != nil {
 -				return nil, err
--			}
--			if v == nil {
--				return "", nil
 +		if anchor := d.heldAnchor(n); anchor != nil {
 +			if d.through[anchor] == 0 {
 +				return d.anchorToValue(ctx, anchor, n)
  			}
+-			if v == nil {
+-				return "", nil
+-			}
 -			return fmt.Sprint(v), nil
 -		}
 -		switch token.ReservedTagKeyword(n.Start.Value) {
@@ -1971,7 +1968,7 @@
  		if err != nil {
  			return nil, err
  		}
-@@ -516,24 +1851,30 @@
+@@ -516,24 +1870,30 @@
  	case *ast.MappingNode:
  		if d.useOrderedMap {
  			m := make(MapSlice, 0, len(n.Values))
@@ -2008,7 +2005,7 @@
  			if err != nil {
  				return nil, err
  			}
-@@ -544,6 +1885,191 @@
+@@ -544,6 +1904,191 @@
  	return nil, nil
  }
  
@@ -2200,7 +2197,7 @@
  func (d *Decoder) getMapNode(node ast.Node, isMerge bool) (ast.MapNode, error) {
  	d.stepIn()
  	defer d.stepOut()
-@@ -555,21 +2081,24 @@
+@@ -555,21 +2100,24 @@
  	case ast.MapNode:
  		return n, nil
  	case *ast.AnchorNode:
@@ -2231,7 +2228,7 @@
  		}
  		var mapNodes []ast.MapNode
  		for _, value := range n.Values {
-@@ -581,7 +2110,7 @@
+@@ -581,7 +2129,7 @@
  		}
  		return ast.SequenceMergeValue(mapNodes...), nil
  	}
@@ -2240,7 +2237,7 @@
  }
  
  func (d *Decoder) getArrayNode(node ast.Node) (ast.ArrayNode, error) {
-@@ -598,10 +2127,9 @@
+@@ -598,10 +2146,9 @@
  		return d.getArrayNode(anchor.Value)
  	}
  	if alias, ok := node.(*ast.AliasNode); ok {
@@ -2253,7 +2250,7 @@
  		}
  		return d.getArrayNode(node)
  	}
-@@ -610,7 +2138,7 @@
+@@ -610,7 +2157,7 @@
  	}
  	arrayNode, ok := node.(ast.ArrayNode)
  	if !ok {
@@ -2262,7 +2259,7 @@
  	}
  	return arrayNode, nil
  }
-@@ -633,7 +2161,7 @@
+@@ -633,7 +2180,7 @@
  					// else, fall through to the error below
  				}
  			}
@@ -2271,7 +2268,7 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -650,7 +2178,7 @@
+@@ -650,7 +2197,7 @@
  		strVal = strconv.FormatBool(v.Bool())
  	default:
  		if !v.Type().ConvertibleTo(typ) {
@@ -2280,7 +2277,7 @@
  		}
  		return v.Convert(typ), nil
  	}
-@@ -663,44 +2194,103 @@
+@@ -663,44 +2210,93 @@
  	return val, nil
  }
  
@@ -2377,7 +2374,7 @@
 +			d.aliasBytesLeft -= len(text) - charged
 +		}
 +	}
-+	return d.directivePrefix() + text
++	return text
 +}
 +
 +func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
@@ -2390,27 +2387,17 @@
  
 -func (d *Decoder) unmarshalableText(node ast.Node) ([]byte, bool) {
 -	doc := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap)
-+// directivePrefix returns the %TAG lines of the document that the decoder
-+// reads and a "---" line, or nothing for a document without a %TAG
-+// directive.
-+func (d *Decoder) directivePrefix() string {
-+	if d.directives == "" {
-+		return ""
-+	}
-+	return d.directives + "---\n"
-+}
-+
 +func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool) {
 +	doc := d.formatUnmarshalable(ctx, node)
  	var v string
 -	if err := Unmarshal([]byte(doc), &v); err != nil {
-+	// The node can come from a document whose %TAG directives the text
-+	// does not hold, such as a reference document of an alias.
++	// The node can come from a document whose %TAG directives the decoder
++	// does not know, such as a reference document of an alias.
 +	if err := UnmarshalWithOptions([]byte(doc), &v, anyTagHandle()); err != nil {
  		return nil, false
  	}
  	return []byte(v), true
-@@ -711,6 +2301,9 @@
+@@ -711,6 +2307,9 @@
  }
  
  func (d *Decoder) existsTypeInCustomUnmarshalerMap(t reflect.Type) bool {
@@ -2420,7 +2407,7 @@
  	if _, exists := d.customUnmarshalerMap[t]; exists {
  		return true
  	}
-@@ -761,83 +2354,65 @@
+@@ -761,83 +2360,65 @@
  
  func (d *Decoder) decodeByUnmarshaler(ctx context.Context, dst reflect.Value, src ast.Node) error {
  	ptrValue := dst.Addr()
@@ -2522,7 +2509,7 @@
  		}
  
  		return nil
-@@ -852,10 +2429,13 @@
+@@ -852,10 +2433,13 @@
  	}
  
  	if unmarshaler, isText := iface.(encoding.TextUnmarshaler); isText {
@@ -2538,7 +2525,7 @@
  			}
  			return nil
  		}
-@@ -863,77 +2460,423 @@
+@@ -863,77 +2447,423 @@
  
  	if d.useJSONUnmarshaler {
  		if unmarshaler, ok := iface.(jsonUnmarshaler); ok {
@@ -2976,7 +2963,7 @@
  			return nil
  		}
  		srcVal, err := d.nodeToValue(ctx, src)
-@@ -942,6 +2844,9 @@
+@@ -942,6 +2872,9 @@
  		}
  		v := reflect.ValueOf(srcVal)
  		if v.IsValid() {
@@ -2986,7 +2973,7 @@
  			dst.Set(v)
  		} else {
  			dst.Set(reflect.Zero(valueType))
-@@ -965,6 +2870,10 @@
+@@ -965,6 +2898,10 @@
  		if err != nil {
  			return err
  		}
@@ -2997,7 +2984,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if !dst.OverflowInt(vv) {
-@@ -988,17 +2897,21 @@
+@@ -988,17 +2925,21 @@
  					return nil
  				}
  			} else { // couldn't be parsed as float
@@ -3022,7 +3009,7 @@
  		switch vv := v.(type) {
  		case int64:
  			if 0 <= vv && !dst.OverflowUint(uint64(vv)) {
-@@ -1022,13 +2935,13 @@
+@@ -1022,13 +2963,13 @@
  					return nil
  				}
  			} else { // couldn't be parsed as float
@@ -3039,7 +3026,7 @@
  	}
  	srcVal, err := d.nodeToValue(ctx, src)
  	if err != nil {
-@@ -1045,21 +2958,371 @@
+@@ -1045,21 +2986,371 @@
  	return nil
  }
  
@@ -3169,7 +3156,8 @@
 +			for i := 0; i < v.Len(); i++ {
 +				c.Index(i).Set(copyValue(v.Index(i), copies))
 +			}
-+		}
+ 		}
+-		break
 +		return c
 +	case reflect.Array:
 +		c := reflect.New(v.Type()).Elem()
@@ -3211,7 +3199,8 @@
 +	}
 +	if d.anchorStarts == nil {
 +		d.anchorStarts = map[string]placeStart{}
-+	}
+ 	}
+-	return reflect.New(typ).Elem()
 +	d.anchorStarts[key] = start
 +}
 +
@@ -3232,10 +3221,7 @@
 +	values := d.anchorValueMap
 +	if d.resolveAlias != nil && anyPlace {
 +		values = d.anchorAnyMap
--		}
--		break
- 	}
--	return reflect.New(typ).Elem()
++	}
 +	v, ok := values[key]
 +	return v, ok
 +}
@@ -3420,7 +3406,7 @@
  		}
  		return value, nil
  	}
-@@ -1071,123 +3337,1067 @@
+@@ -1071,123 +3362,1067 @@
  			break
  		}
  		if !value.CanAddr() {
@@ -4456,13 +4442,13 @@
 -			}
 -			keyToNodeMap[key] = getKeyOrValueNode(mapIter)
 +			continue
- 		}
++		}
 +		entry := mapIter.KeyValue()
 +		entryCtx := entryContext(ctx, entry.Value)
 +		keyVal, err := d.nodeToValue(entryCtx, keyNode)
 +		if err != nil {
 +			return err
-+		}
+ 		}
 +		num := d.partOf(node, i, num)
 +		if err := d.validateDuplicateKey(keyMap, num, keyVal, keyNode); err != nil {
 +			step := d.keyStep(entryCtx, keyNodeOf(keyNode))
@@ -4545,7 +4531,7 @@
  		return nil
  	}
  	embeddedStructFieldMap, err := structFieldMap(typ)
-@@ -1200,27 +4410,24 @@
+@@ -1200,27 +4435,24 @@
  			continue
  		}
  		structField := embeddedStructFieldMap[field.Name]
@@ -4582,7 +4568,7 @@
  func (d *Decoder) castToTime(ctx context.Context, src ast.Node) (time.Time, error) {
  	if src == nil {
  		return time.Time{}, nil
-@@ -1234,17 +4441,12 @@
+@@ -1234,17 +4466,12 @@
  	}
  	s, ok := v.(string)
  	if !ok {
@@ -4603,7 +4589,7 @@
  }
  
  func (d *Decoder) decodeTime(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1269,7 +4471,7 @@
+@@ -1269,7 +4496,7 @@
  	}
  	s, ok := v.(string)
  	if !ok {
@@ -4612,7 +4598,7 @@
  	}
  	t, err := time.ParseDuration(s)
  	if err != nil {
-@@ -1287,21 +4489,22 @@
+@@ -1287,21 +4514,22 @@
  	return nil
  }
  
@@ -4640,7 +4626,7 @@
  }
  
  func (d *Decoder) decodeStruct(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1315,36 +4518,45 @@
+@@ -1315,36 +4543,45 @@
  	}
  
  	structType := dst.Type()
@@ -4703,7 +4689,7 @@
  
  	for i := 0; i < structType.NumField(); i++ {
  		field := structType.Field(i)
-@@ -1354,67 +4566,91 @@
+@@ -1354,67 +4591,91 @@
  		structField := structFieldMap[field.Name]
  		if structField.IsInline {
  			fieldValue := dst.FieldByName(field.Name)
@@ -4831,7 +4817,7 @@
  		delete(unknownFields, structField.RenderName)
  		fieldValue := dst.FieldByName(field.Name)
  		if fieldValue.Type().Kind() == reflect.Ptr && src.Type() == ast.NullType {
-@@ -1422,43 +4658,75 @@
+@@ -1422,43 +4683,75 @@
  			fieldValue.Set(reflect.Zero(fieldValue.Type()))
  			continue
  		}
@@ -4926,7 +4912,7 @@
  
  	if d.validator != nil {
  		if err := d.validator.Struct(dst.Interface()); err != nil {
-@@ -1474,8 +4742,9 @@
+@@ -1474,8 +4767,9 @@
  					if !exists {
  						continue
  					}
@@ -4937,7 +4923,7 @@
  						// TODO: to make FieldError message cutomizable
  						return errors.ErrSyntax(
  							fmt.Sprintf("%s", err),
-@@ -1494,6 +4763,36 @@
+@@ -1494,6 +4788,36 @@
  	return nil
  }
  
@@ -4974,7 +4960,7 @@
  // getParentMapTokenIfExists if the NodeType is a container type such as MappingType or SequenceType,
  // it is necessary to return the parent MapNode's colon token to represent the entire container.
  func (d *Decoder) getParentMapTokenIfExistsForValidationError(typ ast.NodeType, tk *token.Token) *token.Token {
-@@ -1545,29 +4844,29 @@
+@@ -1545,29 +4869,29 @@
  	elemType := arrayType.Elem()
  	idx := 0
  
@@ -5022,7 +5008,7 @@
  }
  
  func (d *Decoder) decodeSlice(ctx context.Context, dst reflect.Value, src ast.Node) error {
-@@ -1579,6 +4878,18 @@
+@@ -1579,6 +4903,18 @@
  
  	arrayNode, err := d.getArrayNode(src)
  	if err != nil {
@@ -5041,7 +5027,7 @@
  		return err
  	}
  	if arrayNode == nil {
-@@ -1589,28 +4900,18 @@
+@@ -1589,28 +4925,18 @@
  	sliceValue := reflect.MakeSlice(sliceType, 0, iter.Len())
  	elemType := sliceType.Elem()
  
@@ -5075,7 +5061,7 @@
  }
  
  func (d *Decoder) decodeMapItem(ctx context.Context, dst *MapItem, src ast.Node) error {
-@@ -1620,18 +4921,22 @@
+@@ -1620,18 +4946,22 @@
  		return ErrExceededMaxDepth
  	}
  
@@ -5101,7 +5087,7 @@
  			return err
  		}
  		return nil
-@@ -1648,14 +4953,20 @@
+@@ -1648,14 +4978,20 @@
  	return nil
  }
  
@@ -5126,7 +5112,7 @@
  		}
  	}
  	keyMap[k] = struct{}{}
-@@ -1663,32 +4974,53 @@
+@@ -1663,32 +4999,53 @@
  }
  
  func (d *Decoder) decodeMapSlice(ctx context.Context, dst *MapSlice, src ast.Node) error {
@@ -5190,7 +5176,7 @@
  			}
  			continue
  		}
-@@ -1696,101 +5028,154 @@
+@@ -1696,101 +5053,154 @@
  		if err != nil {
  			return err
  		}
@@ -5392,7 +5378,7 @@
  }
  
  func (d *Decoder) fileToReader(file string) (io.Reader, error) {
-@@ -1902,12 +5287,25 @@
+@@ -1902,12 +5312,27 @@
  	if d.allowDuplicateMapKey {
  		opts = append(opts, parser.AllowDuplicateMapKey())
  	}
@@ -5405,58 +5391,57 @@
  	}
  	normalizedFile := &ast.File{}
 +	// The parser reads each directive as a document of its own. The %TAG
-+	// lines of the directives before a document go to that document, and
-+	// to no later document.
-+	var docDirectives []string
-+	var directives strings.Builder
++	// directives before a document declare handles for that document, and
++	// for no later document.
++	var docHandles []yamlscan.TagHandles
++	var handles yamlscan.TagHandles
  	for _, doc := range f.Docs {
 +		directive, isDirective := doc.Body.(*ast.DirectiveNode)
-+		if line, ok := tagDirectiveLine(directive); ok {
-+			directives.WriteString(line)
++		if isDirective {
++			trackDirective(&handles, directive)
++		} else {
++			handles.Track(&token.Token{Type: token.DocumentHeaderType})
 +		}
 +		d.noteHolders(doc.Body)
  		// try to decode ast.Node to value and map anchor value to anchorMap
  		v, err := d.nodeToValue(ctx, doc.Body)
  		if err != nil {
-@@ -1915,17 +5313,37 @@
+@@ -1915,17 +5340,34 @@
  		}
  		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
  			normalizedFile.Docs = append(normalizedFile.Docs, doc)
-+			docDirectives = append(docDirectives, directives.String())
++			docHandles = append(docHandles, handles)
  			cm := CommentMap{}
  			maps.Copy(cm, d.toCommentMap)
  			d.commentMaps = append(d.commentMaps, cm)
  		}
 +		if !isDirective {
-+			directives.Reset()
++			handles = yamlscan.TagHandles{}
 +		}
  		for k := range d.toCommentMap {
  			delete(d.toCommentMap, k)
  		}
  	}
-+	d.docDirectives = docDirectives
++	d.docHandles = docHandles
  	return normalizedFile, nil
  }
  
-+// tagDirectiveLine returns the text of directive, ending in a line break,
-+// when directive is a %TAG directive. It reports false for a "%TAG !!"
-+// directive with the prefix "tag:yaml.org,2002:", which the text of an
-+// unmarshaler leaves out, as coreSecondaryDirective explains.
-+func tagDirectiveLine(directive *ast.DirectiveNode) (string, bool) {
-+	if directive == nil || directive.Name == nil || directive.Name.GetToken().Value != "TAG" || len(directive.Values) != 2 {
-+		return "", false
++// trackDirective updates handles with the tokens of directive, so handles
++// records the handle and the prefix of a %TAG directive.
++func trackDirective(handles *yamlscan.TagHandles, directive *ast.DirectiveNode) {
++	handles.Track(directive.Start)
++	if directive.Name != nil {
++		handles.Track(directive.Name.GetToken())
 +	}
-+	handle, prefix := directive.Values[0].GetToken().Value, directive.Values[1].GetToken().Value
-+	if coreSecondaryDirective(handle, prefix) {
-+		return "", false
++	for _, value := range directive.Values {
++		handles.Track(value.GetToken())
 +	}
-+	return "%TAG " + handle + " " + prefix + "\n", true
 +}
 +
  func (d *Decoder) isInitialized() bool {
  	return d.parsedFile != nil
  }
-@@ -1951,6 +5369,8 @@
+@@ -1951,6 +5393,8 @@
  func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
  	d.decodeDepth = 0
  	d.anchorValueMap = make(map[string]reflect.Value)
@@ -5465,13 +5450,13 @@
  	if len(d.parsedFile.Docs) == 0 {
  		// empty document.
  		dst := v.Elem()
-@@ -1968,8 +5388,11 @@
+@@ -1968,8 +5412,11 @@
  	if len(d.commentMaps) > d.streamIndex {
  		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
  	}
 -	if err := d.decodeValue(ctx, v.Elem(), body); err != nil {
 -		return err
-+	d.directives = d.docDirectives[d.streamIndex]
++	d.handles = d.docHandles[d.streamIndex]
 +	// An unmarshaler can drop the error of its callback, so tick can stop
 +	// a decode that does not return an error.
 +	if err := d.decodeValue(ctx, v.Elem(), body); err != nil || d.stopped != nil {
@@ -5479,7 +5464,7 @@
  	}
  	d.streamIndex++
  	return nil
-@@ -1991,6 +5414,7 @@
+@@ -1991,6 +5438,7 @@
  	if !rv.IsValid() || rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -5487,7 +5472,7 @@
  	if d.isInitialized() {
  		if err := d.decode(ctx, rv); err != nil {
  			return err
-@@ -2017,17 +5459,21 @@
+@@ -2017,17 +5465,23 @@
  	if rv.Type().Kind() != reflect.Ptr {
  		return ErrDecodeRequiredPointerType
  	}
@@ -5497,7 +5482,9 @@
  			return err
  		}
  	}
-+	d.directives = d.nodeDirectives
++	// The node can come from any document, so its tags do not read under the
++	// directives of the stream.
++	d.handles = yamlscan.TagHandles{}
 +	d.noteHolders(node)
  	// resolve references to the anchor on the same file
  	if _, err := d.nodeToValue(ctx, node); err != nil {

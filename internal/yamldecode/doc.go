@@ -34,9 +34,13 @@
 // these keys only when no tag or anchor stands before the key.
 // Go-yaml refuses or misreads a "!!" tag that it does not know on many scalar
 // keys. So the text writes the tag of such a key in its verbatim form, as in
-// "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml ends a tag at a ","
-// in a flow collection, so the tag of a key there escapes the ",", as in
-// "{!<tag:yaml.org%2C2002:foo> a: x}".
+// "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml refuses a text with
+// two %TAG directives, and it reads the token after any tag as a string under a
+// "%TAG !!" directive. So the text does not hold a directive. It writes each
+// tag of a handle that the document declares in its verbatim form, as in
+// "!<tag:x:y> 1" for "!e!y 1" when a directive gives "!e!" the prefix "tag:x:".
+// Go-yaml ends a tag at a "," in a flow collection, so a verbatim tag there
+// escapes the ",", as in "{!<tag:yaml.org%2C2002:foo> a: x}".
 // Go-yaml resolves a plain scalar before it applies the tag, so it refuses a
 // number, a boolean, or a null under "!!binary". So the text writes such a
 // scalar in double quotes, as in "!!binary \"1234\"" for "!!binary 1234".

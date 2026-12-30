@@ -107,17 +107,14 @@ type Decoder struct {
 	// entered counts, for the name of each anchor, the frames of frame and
 	// of the frames that it comes from that entered that anchor.
 	entered map[string]int
-	// directives holds the %TAG lines of the document that the decoder
-	// reads, each ending in a line break. The text that the decoder hands
-	// an unmarshaler starts with them and a "---" line, so each tag in it
-	// reads as the document reads it.
-	directives string
-	// docDirectives holds the %TAG lines of each document of the stream,
-	// in the order of parsedFile.Docs.
-	docDirectives []string
-	// nodeDirectives holds the %TAG lines that the Directives option gives
-	// for a decode of a node.
-	nodeDirectives string
+	// handles holds the handles that the %TAG directives of the document
+	// that the decoder reads declare. The text that the decoder hands an
+	// unmarshaler does not hold those directives, so it writes each tag of
+	// such a handle in its verbatim form.
+	handles yamlscan.TagHandles
+	// docHandles holds the handles of each document of the stream, in the
+	// order of parsedFile.Docs.
+	docHandles []yamlscan.TagHandles
 	// holders holds the tag right above each anchor that comes after a
 	// tag, as in "!!str &k 5". The parser puts such an anchor under the
 	// tag, but YAML puts the tag and the anchor on one node. So an alias
@@ -2436,8 +2433,7 @@ func (d *Decoder) textAlias(ctx context.Context) (*ast.AliasNode, bool) {
 func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (string, error) {
 	node = d.written(node)
 	if !d.bounded {
-		text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.directives, d.tagText)
-		return d.directivePrefix(handles) + text, nil
+		return format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, nil, &d.origins, d.textOfTag), nil
 	}
 	if err, ok := d.stopped.(*AliasBudgetError); ok {
 		return "", err
@@ -2445,7 +2441,7 @@ func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (strin
 	alias, whole := d.textAlias(ctx)
 	left := d.aliasText.Bytes
 	d.aliasText.Whole = whole
-	text, handles := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, &d.origins, d.directives, d.tagText)
+	text := format.FormatNodeWithResolvedAlias(node, d.anchorNodeMap, getAnchorMap(ctx), d.aliasKey, &d.aliasText, &d.origins, d.textOfTag)
 	if whole && !d.aliasText.Spent() {
 		if charged := left - d.aliasText.Bytes; charged < len(text) {
 			d.aliasText.Bytes -= len(text) - charged
@@ -2459,7 +2455,7 @@ func (d *Decoder) formatUnmarshalable(ctx context.Context, node ast.Node) (strin
 		d.stopped = err
 		return "", err
 	}
-	return d.directivePrefix(handles) + text, nil
+	return text, nil
 }
 
 func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]byte, error) {
@@ -2470,15 +2466,17 @@ func (d *Decoder) unmarshalableDocument(ctx context.Context, node ast.Node) ([]b
 	return []byte(doc), nil
 }
 
-// directivePrefix returns the %TAG lines of the document that the decoder
-// reads, the %TAG lines of handles that the text of a node declares, and a
-// "---" line. It returns nothing when there is no %TAG line.
-func (d *Decoder) directivePrefix(handles string) string {
-	lines := d.directives + handles
-	if lines == "" {
-		return ""
+// textOfTag returns the text that the formatter writes in place of the
+// text of tk, a tag token, or false to keep the text of tk. That is the
+// text that the function of TagText returns, or else the verbatim form of
+// a tag whose handle a %TAG directive of the document declares.
+func (d *Decoder) textOfTag(tk *token.Token) (string, bool) {
+	if d.tagText != nil {
+		if text, ok := d.tagText(tk); ok {
+			return text, true
+		}
 	}
-	return lines + "---\n"
+	return d.handles.Verbatim(tk.Value)
 }
 
 func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte, bool, error) {
@@ -2487,8 +2485,8 @@ func (d *Decoder) unmarshalableText(ctx context.Context, node ast.Node) ([]byte,
 		return nil, false, err
 	}
 	var v string
-	// The node can come from a document whose %TAG directives the text
-	// does not hold, such as a reference document of an alias.
+	// The node can come from a document whose %TAG directives the decoder
+	// does not know, such as a reference document of an alias.
 	if err := UnmarshalWithOptions([]byte(doc), &v, anyTagHandle()); err != nil {
 		return nil, false, nil
 	}
@@ -5632,14 +5630,16 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
 	trimInputEnd(f, bytes)
 	normalizedFile := &ast.File{}
 	// The parser reads each directive as a document of its own. The %TAG
-	// lines of the directives before a document go to that document, and
-	// to no later document.
-	var docDirectives []string
-	var directives strings.Builder
+	// directives before a document declare handles for that document, and
+	// for no later document.
+	var docHandles []yamlscan.TagHandles
+	var handles yamlscan.TagHandles
 	for _, doc := range f.Docs {
 		directive, isDirective := doc.Body.(*ast.DirectiveNode)
-		if line, ok := tagDirectiveLine(directive); ok {
-			directives.WriteString(line)
+		if isDirective {
+			trackDirective(&handles, directive)
+		} else {
+			handles.Track(&token.Token{Type: token.DocumentHeaderType})
 		}
 		d.noteHolders(doc.Body)
 		// try to decode ast.Node to value and map anchor value to anchorMap
@@ -5649,35 +5649,32 @@ func (d *Decoder) parse(ctx context.Context, bytes []byte) (*ast.File, error) {
 		}
 		if v != nil || (doc.Body != nil && doc.Body.Type() == ast.NullType) {
 			normalizedFile.Docs = append(normalizedFile.Docs, doc)
-			docDirectives = append(docDirectives, directives.String())
+			docHandles = append(docHandles, handles)
 			cm := CommentMap{}
 			maps.Copy(cm, d.toCommentMap)
 			d.commentMaps = append(d.commentMaps, cm)
 		}
 		if !isDirective {
-			directives.Reset()
+			handles = yamlscan.TagHandles{}
 		}
 		for k := range d.toCommentMap {
 			delete(d.toCommentMap, k)
 		}
 	}
-	d.docDirectives = docDirectives
+	d.docHandles = docHandles
 	return normalizedFile, nil
 }
 
-// tagDirectiveLine returns the text of directive, ending in a line break,
-// when directive is a %TAG directive. It reports false for a "%TAG !!"
-// directive with the prefix "tag:yaml.org,2002:", which the text of an
-// unmarshaler leaves out, as coreSecondaryDirective explains.
-func tagDirectiveLine(directive *ast.DirectiveNode) (string, bool) {
-	if directive == nil || directive.Name == nil || directive.Name.GetToken().Value != "TAG" || len(directive.Values) != 2 {
-		return "", false
+// trackDirective updates handles with the tokens of directive, so handles
+// records the handle and the prefix of a %TAG directive.
+func trackDirective(handles *yamlscan.TagHandles, directive *ast.DirectiveNode) {
+	handles.Track(directive.Start)
+	if directive.Name != nil {
+		handles.Track(directive.Name.GetToken())
 	}
-	handle, prefix := directive.Values[0].GetToken().Value, directive.Values[1].GetToken().Value
-	if coreSecondaryDirective(handle, prefix) {
-		return "", false
+	for _, value := range directive.Values {
+		handles.Track(value.GetToken())
 	}
-	return "%TAG " + handle + " " + prefix + "\n", true
 }
 
 func (d *Decoder) isInitialized() bool {
@@ -5724,7 +5721,7 @@ func (d *Decoder) decode(ctx context.Context, v reflect.Value) error {
 	if len(d.commentMaps) > d.streamIndex {
 		maps.Copy(d.toCommentMap, d.commentMaps[d.streamIndex])
 	}
-	d.directives = d.docDirectives[d.streamIndex]
+	d.handles = d.docHandles[d.streamIndex]
 	// An unmarshaler can drop the error of its callback, so tick can stop
 	// a decode that does not return an error.
 	if err := d.decodeValue(ctx, v.Elem(), body); err != nil || d.stopped != nil {
@@ -5783,7 +5780,9 @@ func (d *Decoder) DecodeFromNodeContext(ctx context.Context, node ast.Node, v in
 			return err
 		}
 	}
-	d.directives = d.nodeDirectives
+	// The node can come from any document, so its tags do not read under the
+	// directives of the stream.
+	d.handles = yamlscan.TagHandles{}
 	d.noteHolders(node)
 	// resolve references to the anchor on the same file
 	if _, err := d.nodeToValue(ctx, node); err != nil {

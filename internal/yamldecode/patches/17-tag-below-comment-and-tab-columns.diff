@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -423,6 +423,11 @@
+@@ -424,6 +424,11 @@
  	// them.
  	keyStart *token.Token
  	keyLine  string
@@ -12,7 +12,7 @@
  }
  
  // commentLead holds the comments right before a token that follows a
-@@ -1163,31 +1168,45 @@
+@@ -1172,31 +1177,45 @@
  // foot comment of the pair, as yamlparse.ValueComment gives them.
  // formatMappingValue leaves them out of that foot comment.
  func (f *Formatter) formatNull(n *ast.NullNode) string {
@@ -65,7 +65,7 @@
  }
  
  // formatLiteral writes n, a block scalar. When the parser gives n the
-@@ -3063,11 +3082,9 @@
+@@ -3098,11 +3117,9 @@
  // line break and the indent of the `?`. The text of some tokens, such as
  // a tag, ends with the line break, and keyLineStart then returns only the
  // indent. When the `?` follows the colon of a value on its line,
@@ -80,7 +80,7 @@
  //
  // keyLineStart returns "" when the text of the `?` starts with a line
  // break, as it does after a comment, and when the `?` starts an entry of
-@@ -3096,9 +3113,6 @@
+@@ -3131,9 +3148,6 @@
  			return ""
  		}
  		gap := tk.Position.Column - prev.Position.Column - 1
@@ -90,7 +90,7 @@
  		return strings.Repeat(" ", max(gap-len(lead), 0))
  	}
  	if strings.ContainsAny(lead, "\r\n") {
-@@ -3458,25 +3472,138 @@
+@@ -3520,25 +3534,139 @@
  // local tag only when the tag comes right before the scalar. So it reads
  // that text as the integer 1, and "&x !t 1" as the string "1". Both
  // props belong to one node, so the swapped text reads as the same node.
@@ -194,7 +194,8 @@
 +	}
 +	switch s := value.(type) {
 +	case *ast.StringNode:
-+		if s.Token != nil && s.Token.Type == token.StringType {
++		if s.Token != nil && (s.Token.Type == token.StringType || customStringTag(n) &&
++			s.Token.Type != token.SingleQuoteType && s.Token.Type != token.DoubleQuoteType) {
 +			return s.Token
 +		}
 +	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.NullNode, *ast.InfinityNode, *ast.NanNode:
@@ -231,7 +232,7 @@
  // joinTag joins tag, the text of a tag and of its line comment, to value,
  // the text of the node of the tag. It writes a space between the two when
  // neither text has a blank at the join. The scanner gives the blanks after
-@@ -4120,6 +4247,14 @@
+@@ -4191,6 +4319,14 @@
  			text = f.tagWithDefault(tag, def) + f.tagLineComment(tag)
  		}
  	}
@@ -246,7 +247,7 @@
  	if text == "" {
  		text = f.formatNode(value)
  	}
-@@ -4800,16 +4935,23 @@
+@@ -4923,16 +5059,23 @@
  		if anchor, ok := nn.Value.(*ast.AnchorNode); ok {
  			// The anchor comes before the tag, as joinTagNode writes
  			// them, and one comment ends the line of both props.
@@ -273,7 +274,7 @@
  		if tag, ok := nn.Value.(*ast.TagNode); ok && tag.Start.Position.Offset < nn.Start.Position.Offset {
  			// The anchor holds a tag that stands before it in the
  			// document, as in "!!seq &x". The text keeps that order.
-@@ -4892,6 +5034,20 @@
+@@ -5021,6 +5164,20 @@
  	return props + "\n" + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
  }
  
