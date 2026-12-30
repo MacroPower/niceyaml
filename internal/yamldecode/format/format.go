@@ -2348,6 +2348,11 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // plain scalar out of its value, so it reads "a\tb" as "ab" and "1\t2"
 // as the integer 12. The parser copy keeps the tab in the value, and Go's
 // quoting writes it as an escape that go-yaml reads back.
+//
+// In any context, it also quotes a plain scalar with a line below its first
+// line that opens with "-", as in "a: b\n  -c # d". Go-yaml's scanner reads
+// the rest of such a scalar as the text of a block scalar, so it reads
+// "b -c # d" where the document holds "b -c".
 func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	tk := n.Token
 	text := f.origin(tk)
@@ -2363,7 +2368,8 @@ func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	body := strings.TrimLeft(text, " \t\r\n")
 	content := strings.TrimRight(body, " \t\r\n")
 	flow := f.flow > f.keyFlow && strings.ContainsAny(content, "\r\n:")
-	if !merge && !flow && !strings.Contains(content, "\t") {
+	dash := strings.Contains(strings.ReplaceAll(normalizeNewLineChars(content), " ", ""), "\n-")
+	if !merge && !flow && !dash && !strings.Contains(content, "\t") {
 		return text + tail
 	}
 	after := body[len(content):]

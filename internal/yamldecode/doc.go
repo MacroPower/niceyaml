@@ -44,6 +44,11 @@
 // The decoder reads a plain "<<" without a colon in a flow mapping as a string,
 // and go-yaml refuses "{<<: null}". So the text quotes that key when more text
 // follows it on its line, as in "{\"<<\": null}" for "{<<}".
+// When a line below the first line of a plain scalar opens with "-", go-yaml
+// reads the rest of the scalar as the text of a block scalar. The value then
+// holds each comment, and some of the blanks and line breaks, after that "-".
+// So the text writes such a scalar in double quotes, as in
+// "cmd: \"foo --bar\" # c" for "cmd: foo\n  --bar # c".
 // Go-yaml refuses or misreads a "!!" tag that it does not know on many scalar
 // keys. So the text writes the tag of such a key in its verbatim form, as in
 // "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml refuses a text with

@@ -52946,6 +52946,99 @@ func TestDocument_Decode_TextOfTabInPlainScalar(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfDashLineInPlainScalar(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets Go's quoting of a plain scalar with a
+	// line below its first line that opens with "-". Go-yaml reads the rest
+	// of such a scalar as the text of a block scalar, with its comments.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment after the dash line": {
+			input: "v:\n  cmd: foo\n    --bar # note\n  b: 2\n",
+			want:  "cmd: \"foo --bar\" # note\nb: 2\n",
+		},
+		"block sequence": {
+			input: "v:\n  - foo\n    -x # note\n  - 2\n",
+			want:  "- \"foo -x\" # note\n- 2\n",
+		},
+		"tab after the dash line": {
+			input: "v:\n  cmd: foo\n    --bar\t\n  b: 2\n",
+			want:  "cmd: \"foo --bar\" \nb: 2\n",
+		},
+		"trailing spaces before another line": {
+			input: "v:\n  cmd: foo\n    --bar  \n    baz\n  b: 2\n",
+			want:  "cmd: \"foo --bar baz\"\nb: 2\n",
+		},
+		"deeper line after the dash line": {
+			input: "v:\n  cmd: foo\n    --bar\n      --baz\n  b: 2\n",
+			want:  "cmd: \"foo --bar --baz\"\nb: 2\n",
+		},
+		"comment line after the dash line": {
+			input: "v:\n  cmd: foo\n    --bar\n      # note\n  b: 2\n",
+			want:  "cmd: \"foo --bar\"\n    # note\nb: 2\n",
+		},
+		"shallower line after the dash line": {
+			input: "v:\n  cmd: foo\n      --bar\n    baz\n  b: 2\n",
+			want:  "cmd: \"foo --bar baz\"\nb: 2\n",
+		},
+		"carriage returns": {
+			input: "v:\r  cmd: foo\r    --bar # note\r  b: 2\r",
+			want:  "cmd: \"foo --bar\" # note\nb: 2\n",
+		},
+		"tagged scalar": {
+			input: "v: !!str foo\n  --bar # n\n",
+			want:  "!!str \"foo --bar\" # n\n",
+		},
+		"explicit key before a block scalar": {
+			input: "v:\n  ? foo\n    -x\n  : |\n    t\n  b: 2\n",
+			want:  "? \"foo -x\" #\n: |\n  t\nb: 2\n",
+		},
+		"explicit key before a plain value on two lines": {
+			input: "v:\n  ? foo\n    -x\n  : x\n    y\n  b: 2\n",
+			want:  "? \"foo -x\" #\n: x\n  y\nb: 2\n",
+		},
+		"alias": {
+			input: "a: &a foo\n  --bar # n\nv:\n  k: *a\n",
+			want:  "k: \"foo --bar\" # n\n",
+		},
+		"lines without a dash": {
+			input: "v:\n  k: x\n    y\n",
+			want:  "k: x\n  y\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], again)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfTabAfterQuotedKey(t *testing.T) {
 	t.Parallel()
 
