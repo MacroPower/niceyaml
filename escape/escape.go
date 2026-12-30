@@ -47,22 +47,21 @@ const TabWidth = 4
 //   - A byte that is not valid UTF-8 becomes U+FFFD too.
 //
 // The escape sequence "\x1b[31m" thus becomes "␛[31m". A line feed and a
-// tab are C0 controls, so they become "␊" and "␉", and Control suits a
+// tab are C0 controls, so they become "␊" and "␉". Control therefore suits
 // text that takes one row. [Line] draws a tab as spaces instead, and
 // [Rows] keeps each line feed.
 //
 // A display that applies the Unicode bidirectional algorithm reorders the
 // runes of a row at an embedding, override, or isolate. Text that a
 // program did not write can thus make a name or a key read as another, so
-// Control replaces those runes. It leaves the implicit direction marks
-// U+200E, U+200F, and U+061C as they are, because right-to-left text needs
-// them. A mark can move the digits and punctuation next to it. It never
-// reorders the letters of left-to-right text.
+// Control replaces those runes. It keeps the implicit direction marks
+// U+200E, U+200F, and U+061C, because right-to-left text needs them. A
+// mark can move the digits and punctuation next to it. It never reorders
+// the letters of left-to-right text.
 //
-// Control leaves every other rune as it is. Among them are the other
-// Unicode format characters, such as U+200B, and the line and paragraph
-// separators, U+2028 and U+2029. [strconv.Quote] escapes those runes, and
-// Control does not.
+// Control does not change any other rune. The runes that it keeps include
+// the other Unicode format characters, such as U+200B, and the line and
+// paragraph separators, U+2028 and U+2029. [strconv.Quote] escapes those.
 func Control(s string) string {
 	var sb strings.Builder
 
@@ -86,8 +85,8 @@ func Control(s string) string {
 	return sb.String()
 }
 
-// Rows is like [Control], but it keeps each line feed in s as a line break
-// and replaces the control characters of the rows between them.
+// Rows is like [Control], but it keeps each line feed in s as a line
+// break. It replaces the other control characters of each row.
 //
 // For example, "\x1b[31m\nred" becomes "␛[31m\nred".
 func Rows(s string) string {
@@ -100,9 +99,9 @@ func Rows(s string) string {
 }
 
 // Tabs replaces each tab in s with [TabWidth] spaces, as a lipgloss style
-// does, and leaves every other rune of s as it is. A tab takes that width
-// wherever it falls, so a text reads the same after a prefix of any width,
-// such as the name of a source.
+// does, and does not change any other rune of s. The number of spaces does
+// not depend on the column of the tab. The text thus reads the same after
+// a prefix of any width, such as the name of a source.
 //
 // For example, "ab\tc" becomes "ab    c".
 func Tabs(s string) string {

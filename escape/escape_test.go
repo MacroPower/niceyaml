@@ -79,8 +79,8 @@ func TestControl(t *testing.T) {
 			got := escape.Control(tc.input)
 			assert.Equal(t, tc.want, got)
 
-			// Each replacement is one rune, so the columns of the text
-			// stay where they were.
+			// Each replacement is one rune, so every rune of the text
+			// keeps its column.
 			assert.Equal(t, utf8.RuneCountInString(tc.input), utf8.RuneCountInString(got))
 		})
 	}
@@ -93,7 +93,7 @@ func TestControlInvalidUTF8(t *testing.T) {
 		input string
 		want  string
 	}{
-		// A lone byte of the C1 range is no valid UTF-8.
+		// A lone byte of the C1 range is not valid UTF-8.
 		"C1 control as one byte": {input: "a\x9b2Jb", want: "a\ufffd2Jb"},
 		"each invalid byte":      {input: "a\xe2\x82b", want: "a\ufffd\ufffdb"},
 	}
@@ -135,8 +135,8 @@ func TestRows(t *testing.T) {
 func TestTabWidth(t *testing.T) {
 	t.Parallel()
 
-	// A lipgloss style lays a tab out at its default tab width, so Tabs
-	// draws a tab as the style does.
+	// TabWidth is the default tab width of a lipgloss style, so Tabs draws
+	// a tab as such a style does.
 	const text = "a\tb\n\t\tc"
 
 	assert.Equal(t, lipgloss.NewStyle().Render(text), escape.Tabs(text))

@@ -29,20 +29,20 @@
 // A display that applies the Unicode bidirectional algorithm, such as a
 // browser that shows a CI log, reorders the runes of a row at an explicit
 // embedding, override, or isolate. A name that holds the right-to-left
-// override U+202E can thus show as another name, and the carets under an
+// override U+202E can thus show as another name. The carets under an
 // excerpt then point at what looks like other text. Control replaces the
 // embeddings and overrides, U+202A through U+202E, and the isolates,
-// U+2066 through U+2069, with U+FFFD too. It leaves the implicit direction
+// U+2066 through U+2069, with U+FFFD too. It keeps the implicit direction
 // marks U+200E, U+200F, and U+061C, because right-to-left text needs them.
 // A mark never reorders the letters of left-to-right text, but it can move
 // the digits and punctuation next to it. A name that holds U+200F can thus
 // still show "file-1.yaml" as "file1-.yaml".
 //
-// Each replacement is one rune, so a column of the text stays where it
-// was. Control leaves every other rune as it is. Among them are the other
-// Unicode format characters, such as the zero width space U+200B, and the
-// line and paragraph separators, U+2028 and U+2029. [strconv.Quote]
-// escapes those, and Control does not.
+// Each replacement is one rune, so every rune of the text keeps its
+// column. Control does not change any other rune. The runes that it keeps
+// include the other Unicode format characters, such as the zero width
+// space U+200B, and the line and paragraph separators, U+2028 and U+2029.
+// [strconv.Quote] escapes those.
 //
 // # Rows and Tabs
 //
@@ -50,20 +50,21 @@
 // "␉". The picture of a tab suits the excerpt of an error, where a tab is
 // often the fault and the reader wants to see it. In a name or a message,
 // a tab is layout instead, because it aligns the text after it. A line
-// feed in a message starts a new row. In a valid document, a tab in a
-// block scalar aligns text too. So a viewer of such a document sets a tab
-// width with [go.jacobcolvin.com/niceyaml/printer.WithTabWidth], and the
-// printer then draws each tab of the content as spaces up to a tab stop.
+// feed in a message is layout too, because it starts a new row.
 //
-// A program picks the function by the rows that its text takes. Text that
-// takes one row, such as the name of a source or a message on a row of its
-// own, goes through [Line]. Line draws each tab as spaces and each line
-// feed as "␊", so the text stays on its row. Text that keeps its rows,
-// such as each message of an error tree, goes through [Message]. Message
-// draws each tab as spaces too, but it keeps each line feed as a line
-// break.
+// In a valid document, a tab in a block scalar also aligns text. A viewer
+// of such a document therefore sets a tab width with
+// [go.jacobcolvin.com/niceyaml/printer.WithTabWidth]. The printer then
+// draws each tab of the content as spaces up to a tab stop.
+//
+// A program picks the function by the rows that its text takes. [Line]
+// suits text that takes one row, such as the name of a source or a message
+// on a row of its own. It draws each tab as spaces and each line feed as
+// "␊", so a line feed does not start a new row. [Message] suits text that
+// keeps its rows, such as each message of an error tree. It draws each tab
+// as spaces too, but it keeps each line feed as a line break.
 //
 // FormatError draws each name with Line and each message of its tree with
-// Message, so a renderer that calls the same functions draws the text as
+// Message. A renderer that calls the same functions thus draws the text as
 // the library does.
 package escape
