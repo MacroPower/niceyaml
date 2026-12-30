@@ -11791,6 +11791,26 @@ func TestNode_YAMLComments(t *testing.T) {
 			input: stringtest.LinesLF("!t", "# c", "---", "b"),
 			want:  yaml.CommentMap{},
 		},
+		"comment above the header": {
+			input: stringtest.LinesLF("# c", "---", "a: 1"),
+			want:  yaml.CommentMap{},
+		},
+		"comment on the line of the header": {
+			input: stringtest.LinesLF("--- # c", "a: 1"),
+			want:  yaml.CommentMap{},
+		},
+		"comment on the line of a directive": {
+			input: stringtest.LinesLF("%YAML 1.2 # c", "---", "a: 1"),
+			want:  yaml.CommentMap{},
+		},
+		"comment on the line of a document end marker": {
+			input: stringtest.LinesLF("a: 1", "... # c"),
+			want:  yaml.CommentMap{},
+		},
+		"comment below a document end marker": {
+			input: stringtest.LinesLF("a: 1", "...", "# c"),
+			want:  yaml.CommentMap{},
+		},
 		"comment after a comma of a flow mapping and after the next value": {
 			input: "v: {a: 1, # d\n  b: 2 # e\n  }\n",
 			want: yaml.CommentMap{"$.v.b": {

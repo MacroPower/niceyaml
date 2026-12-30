@@ -2150,12 +2150,13 @@ func (s *Source) single() (*Node, error) {
 // printer moves or drops some comments, and some ":" indicators of
 // explicit keys. It also changes the empty lines at the end of a block
 // scalar with the keep indicator "+". So the printed text can read as
-// another value, or fail to parse. [Node.YAMLComments] still reports each
-// comment. To write the tree as YAML that reads back as the same value,
-// encode it with [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode].
-// Encode takes a document of the tree, or a node of the tree that holds
-// the anchor of each of its aliases. It refuses a node whose printed text
-// does not parse.
+// another value, or fail to parse. To read the comments, call
+// [Node.YAMLComments], whose doc describes what its map leaves out. To
+// write the tree as YAML that reads back as the same value, encode it with
+// [go.jacobcolvin.com/niceyaml/encoder.Encoder.Encode]. Encode takes a
+// document of the tree, or a node of the tree that holds the anchor of
+// each of its aliases. It refuses a node whose printed text does not
+// parse.
 //
 // A file with a document that did not parse does not have a tree. For such
 // a file, File returns nil and an error that covers every document that

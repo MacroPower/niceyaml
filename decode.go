@@ -4502,7 +4502,7 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // the path of its value from the node.
 // [go.jacobcolvin.com/niceyaml/encoder.WithYAMLComments] writes such a map
 // back, so a program that decodes a document, changes the value, and
-// encodes it again keeps the comments:
+// encodes it again keeps the comments of the map:
 //
 //	comments, err := doc.YAMLComments(ctx)
 //	if err != nil {
@@ -4568,7 +4568,23 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // the comments that no path of go-yaml's syntax names, such as those
 // inside the value of an empty key. It also leaves out the comments of
 // each anchor outside the node that an alias or a `<<` merge key in the
-// node reads.
+// node reads. In the value of a merge key, it holds only the comments of
+// the entries of a mapping, so it leaves out the comment of
+// `<<: *base # c`.
+//
+// The map also leaves out the comments that belong to a document and not
+// to a value:
+//
+//   - A comment above the `---` header of the first document, such as a
+//     license comment or a comment at a directive.
+//   - A comment that directly follows `---` on its line, as in `--- # c`.
+//   - A comment on the line of a `...` marker, or below the marker and
+//     above a `---` header or the end of the text.
+//   - A comment line below a root scalar, or below a root that is only a
+//     tag or an anchor.
+//
+// [Node.Preamble] returns the tokens before the content of the document,
+// which include the comments of the first two kinds.
 //
 // For a document that did not parse, or a [Source] with a reference
 // document that did not parse, YAMLComments returns the error of that
