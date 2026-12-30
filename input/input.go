@@ -17,9 +17,9 @@ import (
 const stdinName = "<stdin>"
 
 // Input names where the files of a read come from. It names a file or a
-// directory on disk, one in an [fs.FS], the text of an [io.Reader] such as
-// standard input, or [niceyaml.Source] values that the app built. It can
-// also name several inputs in order.
+// directory, either on disk or in an [fs.FS]. It can also name the text of
+// an [io.Reader] such as standard input, [niceyaml.Source] values that the
+// program built, or several inputs in order.
 //
 // [Input.Files] reads the files of an Input.
 // [go.jacobcolvin.com/niceyaml/manifest.Registry.Load] reads the manifests
@@ -57,10 +57,11 @@ const (
 )
 
 // Path creates a new [Input] that reads the file at p or the files of the
-// directory at p. A file that p names reads whatever its name or its type,
-// so p can name a pipe. A directory reads the files that match "*.yaml" or
-// "*.yml", as the package documentation describes, and opts change the
-// selection. A p of "-" names the file "-". [Stdin] reads standard input.
+// directory at p. It reads a file at p whatever the name or the type of the
+// file, so p can name a pipe. In a directory, it reads the files that match
+// "*.yaml" or "*.yml", as the package documentation describes, and opts
+// change the selection. A p of "-" names the file "-". [Stdin] reads
+// standard input.
 //
 // [go.jacobcolvin.com/niceyaml/manifest.WriteAtomic] rewrites only the
 // files of a Path input.
@@ -69,8 +70,8 @@ func Path(p string, opts ...Option) Input {
 }
 
 // FS creates a new [Input] that reads the file or the directory at p in
-// fsys, such as an [embed.FS] that ships defaults with the app. It selects
-// files as [Path] does.
+// fsys, such as an [embed.FS] that ships defaults with the program. It
+// selects files as [Path] does.
 //
 // A walk applies the link rule of Path only to a symbolic link that fsys
 // reports through [fs.ReadLinkFS]. A file system reports a link when its
@@ -80,9 +81,9 @@ func Path(p string, opts ...Option) Input {
 // either, because its Lstat follows the link. The same holds for each type
 // that forwards Lstat to that file system with [fs.Lstat].
 //
-// A link whose Lstat fails does not read, and neither does a reported link
-// whose ReadLink fails. The [File] of the link holds the error of that
-// method, with or without [WithOutsideLinks].
+// A walk does not read a link whose Lstat fails or a reported link whose
+// ReadLink fails. The [File] of the link holds the error of that method,
+// with or without [WithOutsideLinks].
 //
 // A walk learns that an entry is a link from the listing of its directory.
 // A listing can name a link that fsys does not report. Each of those links
@@ -92,20 +93,21 @@ func Path(p string, opts ...Option) Input {
 // ReadLink and Lstat to keep the link rule of that file system.
 //
 // A listing can also describe a link as a regular file or as a directory.
-// The walk does not ask fsys about that entry. It reads the entry as that
-// file, and under [WithRecursive] it enters the entry as that directory.
-// The files that it reads there can lie outside the input directory, with
-// or without WithOutsideLinks. A file reads once for each path that
-// reaches it through one of those entries. A file that one entry and its
-// own path both reach thus reads twice.
+// The walk does not ask fsys whether that entry is a link. It reads the
+// entry as that file, and under [WithRecursive] it enters the entry as that
+// directory. The files that it reads there can lie outside the input
+// directory, with or without WithOutsideLinks. The walk reads a file once
+// for each path that reaches it through one of those entries. So it reads a
+// file twice when it reaches the file through one entry and at its own
+// path.
 func FS(fsys fs.FS, p string, opts ...Option) Input {
 	return Input{in: &inputDef{kind: inputFS, fsys: fsys, path: p, cfg: newConfig(opts)}}
 }
 
 // Stdin creates a new [Input] that reads standard input, which messages
-// name "<stdin>". It reads as [Reader] does, so one Stdin value serves
-// each read of it. Each Stdin value reads standard input for itself, and a
-// second one finds the text that the first left.
+// name "<stdin>". It reads as [Reader] does, so one Stdin value serves each
+// read of it. Each Stdin value reads standard input for itself, and a
+// second one finds only the text that the first one did not read.
 //
 // A CLI whose --config flag takes "-" for standard input picks the input
 // itself:
@@ -124,16 +126,18 @@ func Stdin(opts ...Option) Input {
 // serves [go.jacobcolvin.com/niceyaml/manifest.Registry.PlanMigration] and
 // the load after it.
 //
-// A read that fails gives the [File] of the text an error, as a file of
-// [Path] that the read cannot open does. A text longer than the byte limit
-// of [niceyaml.WithByteLimit] does the same. Every later read of the Input
-// gives the same error.
+// When r returns an error, the [File] of the text holds that error in Err,
+// as the File of a [Path] input does when the read cannot open the file.
+// Err also holds the error of a text longer than the limit of
+// [niceyaml.WithByteLimit]. Every later read of the Input gives the same
+// error.
 func Reader(name string, r io.Reader, opts ...Option) Input {
 	return newStreamInput(name, r, inputhook.Reader, opts)
 }
 
-// newStreamInput returns the [Input] that reads r under name with opts.
-// The kind tells the manifest package why it cannot rewrite the text.
+// newStreamInput returns the [Input] that reads r with opts. Messages refer
+// to the text as name. The kind tells the manifest package why it cannot
+// rewrite the text.
 func newStreamInput(name string, r io.Reader, kind inputhook.Kind, opts []Option) Input {
 	cfg := newConfig(opts)
 
@@ -141,9 +145,9 @@ func newStreamInput(name string, r io.Reader, kind inputhook.Kind, opts []Option
 		name: name,
 		kind: kind,
 		read: sync.OnceValues(func() (string, error) {
-			// The name goes last, so the error of a text past the byte
-			// limit names the Input as every other problem of the Input
-			// does.
+			// The name comes last, so the error of a text longer than the
+			// byte limit names the Input as every other problem of the
+			// Input does.
 			opts := append(slices.Clone(cfg.sourceOptions), niceyaml.WithName(name))
 
 			src, err := niceyaml.NewSourceFromReader(r, opts...)
@@ -170,7 +174,7 @@ type stream struct {
 	kind inputhook.Kind
 }
 
-// Sources creates a new [Input] that reads srcs, which the app built
+// Sources creates a new [Input] that reads srcs, which the program built
 // itself. A read gives each [niceyaml.Source] as it is, with its own name
 // and its own limits.
 func Sources(srcs ...*niceyaml.Source) Input {
@@ -178,8 +182,9 @@ func Sources(srcs ...*niceyaml.Source) Input {
 }
 
 // Join creates a new [Input] that reads the files of each of ins, in the
-// order given. A file that several inputs name reads once, at its first
-// place.
+// order given. It reads a file that several inputs name once, at the first
+// place of the file. The Selection section of the package documentation
+// describes which files count as one.
 func Join(ins ...Input) Input {
 	return Input{in: &inputDef{kind: inputList, ins: ins}}
 }
@@ -221,10 +226,10 @@ func newConfig(opts []Option) config {
 }
 
 // WithRecursive is an [Option] that sets whether a directory input also
-// reads its subdirectories. A walk does not enter a directory that a
-// directory listing names as a symbolic link. The listing of an [FS] input
-// can describe that link as a directory, and the walk then enters it, as
-// FS describes.
+// reads its subdirectories. A walk does not enter a directory through an
+// entry that a directory listing names as a symbolic link. The listing of
+// an [FS] input can describe a link as a directory instead, and the walk
+// then enters it, as FS describes.
 func WithRecursive(recursive bool) Option {
 	return func(c *config) {
 		c.recursive = recursive
@@ -237,21 +242,21 @@ func WithRecursive(recursive bool) Option {
 // it, the patterns of [WithInclude] and [WithExclude] select among those
 // files and, under [WithRecursive], among those directories.
 //
-// A walk with WithHidden meets the temporary files that
-// [go.jacobcolvin.com/niceyaml/manifest.WriteAtomic] names
-// ".<name>.<hex>", and under [WithRecursive] it enters directories such as
-// ".git". The default patterns do not match the temporary files. An app
-// that passes an include pattern as broad as "*" should exclude those
-// entries with [WithExclude].
+// A walk with WithHidden finds the temporary files that
+// [go.jacobcolvin.com/niceyaml/manifest.WriteAtomic] names ".<name>.<hex>",
+// and under [WithRecursive] it enters directories such as ".git". The
+// default patterns do not match the temporary files. A program that passes
+// an include pattern as broad as "*" should exclude those files and
+// directories with [WithExclude].
 //
 // A symbolic link can lead to a file in a directory whose name starts with
-// ".". A volume that Kubernetes mounts from a ConfigMap keeps its files in
-// a directory named "..<timestamp>". Each file beside that directory is a
-// link into it. An include pattern that names the directory, "..*/*.yaml"
-// for that volume, fails a read without WithHidden, as [WithInclude]
-// describes. A recursive walk with WithHidden also enters the directory
-// and names each file by its path there. An app should exclude the
-// directory from a recursive walk, with "..*/" for that volume.
+// ".". For example, a volume that Kubernetes mounts from a ConfigMap keeps
+// its files in a directory named "..<timestamp>". Each file beside that
+// directory is a link into it. An include pattern that names the directory,
+// "..*/*.yaml" for that volume, fails a read without WithHidden, as
+// [WithInclude] describes. A recursive walk with WithHidden also enters the
+// directory and names each file by its path there. A program should exclude
+// the directory from a recursive walk, with "..*/" for that volume.
 func WithHidden(hidden bool) Option {
 	return func(c *config) {
 		c.hidden = hidden
@@ -259,29 +264,29 @@ func WithHidden(hidden bool) Option {
 }
 
 // WithOutsideLinks is an [Option] that sets whether a walk reads a file
-// that a symbolic link leads to outside the input directory. An app should
-// pass it for the directory that it reads by default, such as
+// that a symbolic link leads to outside the input directory. A program
+// should pass it for the directory that it reads by default, such as
 // ~/.config/cafe. Tools such as GNU stow fill that directory with links to
-// files outside it. An app should not pass it for a directory that a flag
-// names. [go.jacobcolvin.com/niceyaml/manifest.WriteAtomic] never rewrites
-// a file outside the directory.
+// files outside it. A program should not pass it for a directory that a
+// flag names. [go.jacobcolvin.com/niceyaml/manifest.WriteAtomic] never
+// rewrites a file outside the directory.
 //
-// The walk of a [Path] input opens each file through an [os.Root] of the
-// directory. Without the option, the walk thus refuses a link that leads
-// outside even when another process changes the directory during the read.
-// The refusal covers symbolic links only, so the walk reads a file that a
-// hard link names. An app that only reads a directory can also open an
-// [os.Root] on the directory and pass [FS] its FS and ".". That input
-// keeps the same refusal.
+// The walk of a [Path] input opens each file inside the directory through
+// an [os.Root] of the directory. Without the option, the walk thus refuses
+// a link that leads outside even when another process changes the directory
+// during the read. The refusal covers symbolic links only, so the walk
+// reads a file that a hard link names. A program that only reads a
+// directory can also open an [os.Root] on the directory and pass [FS] its
+// FS and ".". That input keeps the same refusal.
 //
 // The walk of an [FS] input learns where a link leads only when the file
-// system reports the link, as FS describes. A reported link that leaves
-// the file system fails with an error that matches [ErrOutsideLink], even
-// with the option. A walk follows a link that the file system does not
-// report only with the option, and then reads what Open returns. That file
-// can lie outside the input directory, and outside the file system when
-// Open follows a link there. A file that an unreported link and its own
-// path both reach then reads twice.
+// system reports the link, as FS describes. A reported link that leaves the
+// file system fails with an error that matches [ErrOutsideLink], even with
+// the option. A walk follows a link that the file system does not report
+// only with the option, and then reads what Open returns. That file can lie
+// outside the input directory, and outside the file system when Open
+// follows a link there. The walk reads a file twice when it reaches the
+// file through an unreported link and at its own path.
 func WithOutsideLinks(follow bool) Option {
 	return func(c *config) {
 		c.outsideLinks = follow
@@ -345,9 +350,9 @@ func WithSourceOptions(opts ...niceyaml.SourceOption) Option {
 //
 // A file that the read could not take in has an Err and a nil Source. Err
 // is the problem of the read, of a link that a walk does not follow, or of
-// a text past the byte limit of its Source, bound to Name. A file that the
-// read took in has a Source and a nil Err. A problem inside its text, such
-// as a byte that UTF-8 does not allow, shows in the parse of the Source.
+// a text longer than the byte limit of its Source. A file that the read
+// took in has a Source and a nil Err. A problem inside its text, such as a
+// byte that UTF-8 does not allow, shows in the parse of the Source.
 type File struct {
 	// The problem of the file as a whole, bound to Name, or nil.
 	Err error
@@ -358,19 +363,27 @@ type File struct {
 	Name string
 }
 
-// Files reads the files of in and returns them in read order. The inputs
-// read in order, the files of a directory sorted by path. A file that
-// several inputs or several paths reach reads once, at its first place,
-// except for the links that [FS] describes.
+// Files reads the files of in and returns them in read order. It takes the
+// inputs in order, and the files of a directory sorted by path. It reads a
+// file that several inputs or several paths reach once, at the first place
+// of the file. The Selection section of the package documentation describes
+// which files count as one.
 //
-// The error covers only what fails before Files reads a file. A pattern
-// that does not parse fails with an error that matches
-// [ErrInvalidPattern]. Without [WithHidden], so does an include pattern
-// that names an entry whose name starts with ".", as [WithInclude]
-// describes. An input path that does not exist fails with an error that
-// matches [fs.ErrNotExist]. A ctx that ends fails with an error that
-// matches ctx.Err(). Each other problem belongs to one file, and its
-// [File] holds it, so a caller knows which files to skip.
+// Files checks the patterns and the path of every input before it reads a
+// file, and it returns an error for each of these problems:
+//
+//   - A pattern that a directory input rejects, such as one that does not
+//     parse, fails with an error that matches [ErrInvalidPattern]. Without
+//     [WithHidden], so does an include pattern that names an entry whose
+//     name starts with ".", as [WithInclude] describes.
+//   - An input path that does not exist fails with an error that matches
+//     [fs.ErrNotExist]. Any other path that the system cannot look up fails
+//     with the reason that the system gives.
+//   - A ctx that ends before or during the read fails with an error that
+//     matches ctx.Err().
+//
+// Each other problem belongs to one file, and its [File] holds it, so a
+// caller knows which files to skip.
 //
 // A directory without a file that the patterns select gives neither a file
 // nor an error.

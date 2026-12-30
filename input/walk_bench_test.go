@@ -9,9 +9,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamltest"
 )
 
-// benchTree returns the files of a tree of regular files with no link.
-// Each directory down to depth holds fanOut subdirectories, and each
-// directory at depth holds files files.
+// benchTree returns the files of a tree that does not hold a link. Each
+// directory above depth holds fanOut subdirectories, and the number of
+// files in each directory at depth is files.
 func benchTree(depth, fanOut, files int) map[string]string {
 	out := map[string]string{}
 

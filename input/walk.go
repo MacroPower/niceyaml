@@ -25,7 +25,7 @@ var (
 	defaultInclude = []string{"*.yaml", "*.yml"}
 
 	// The reason of an entry that changed during each try of a directory
-	// walk to read it.
+	// walk to list it or to read it.
 	errChangedInWalk = errors.New("changed during the read")
 
 	// The reason of a path that runs through a link at a step of a
@@ -122,8 +122,9 @@ type prepared struct {
 }
 
 // prepare checks every input of in before the read reads a file, and
-// returns them in order. It fails for a pattern that the walk rejects and
-// for an input path that does not exist.
+// appends them to out in order. It fails for a pattern that the walk
+// rejects, for an input path that the system cannot stat, and for a ctx
+// that ended.
 func prepare(ctx context.Context, in Input, out []*prepared) ([]*prepared, error) {
 	d := in.in
 	if d == nil {
@@ -278,7 +279,8 @@ func readInputs(ctx context.Context, in Input, rules []niceyaml.TypeRule) (*read
 	return r, nil
 }
 
-// fail adds the file name, whose read failed, with its problem err.
+// fail adds a file whose read failed with the problem err. Messages refer
+// to the file as name.
 func (r *reader) fail(name string, err error, t inputhook.Target) {
 	r.files = append(r.files, &inputhook.File{Err: namedSource(name).Bind(err), Target: t, Name: name})
 }
@@ -322,8 +324,8 @@ func (r *reader) readStream(s *stream, opts []niceyaml.SourceOption) {
 	r.add(src, t)
 }
 
-// readDisk adds the file at full, which messages name name, unless the
-// read has taken it under another path.
+// readDisk adds the file at full unless the read has already taken it.
+// Messages refer to the file as name.
 func (r *reader) readDisk(name, full string, opts []niceyaml.SourceOption, t inputhook.Target) {
 	f, err := os.Open(full) //nolint:gosec // The user names the files to read.
 	if err != nil {
@@ -335,8 +337,8 @@ func (r *reader) readDisk(name, full string, opts []niceyaml.SourceOption, t inp
 	r.readFile(f, name, full, opts, t)
 }
 
-// readFile adds the open file f unless the read has taken it under another
-// path, and closes f. Messages name the file name, and full is its path on
+// readFile adds the open file f unless the read has already taken it, and
+// closes f. Messages refer to the file as name, and full is its path on
 // disk.
 func (r *reader) readFile(f *os.File, name, full string, opts []niceyaml.SourceOption, t inputhook.Target) {
 	defer f.Close() //nolint:errcheck // A read-only file has nothing to flush.
@@ -366,8 +368,8 @@ func (r *reader) readFile(f *os.File, name, full string, opts []niceyaml.SourceO
 	r.add(src, t)
 }
 
-// readFS adds the file at p in fsys, which messages name name, unless the
-// read has taken it.
+// readFS adds the file at p in fsys unless the read has already taken it.
+// Messages refer to the file as name.
 func (r *reader) readFS(fsys fs.FS, name, p string, opts []niceyaml.SourceOption) {
 	key := fsKey{fsys: fsys, path: p}
 	if slices.ContainsFunc(r.fsFiles, key.same) {
@@ -398,8 +400,9 @@ func (r *reader) readFS(fsys fs.FS, name, p string, opts []niceyaml.SourceOption
 	r.add(src, t)
 }
 
-// same reports whether k and o name one file: one path in file systems
-// that == finds equal, or in one map.
+// same reports whether k and o name one file. Their paths must be equal,
+// and == must find their file systems equal or both file systems must be
+// the same map.
 func (k fsKey) same(o fsKey) bool {
 	if k.path != o.path {
 		return false
@@ -440,17 +443,17 @@ func equalFS(a, b reflect.Value) bool {
 	return equal
 }
 
-// sourceOptions returns the options of a Source that the reader builds:
-// the type rules of the reader, then the options of the user, then own.
-// Each later option wins.
+// sourceOptions returns the options of a Source that the reader builds. The
+// type rules of the reader come first, then the options of the user, then
+// own. When two options conflict, the later one applies.
 func (r *reader) sourceOptions(user []niceyaml.SourceOption, own ...niceyaml.SourceOption) []niceyaml.SourceOption {
 	return slices.Concat([]niceyaml.SourceOption{niceyaml.WithTypeRules(r.typeRules...)}, user, own)
 }
 
-// readError returns the problem of a file whose read failed. The problem
-// is the reason that the system gives, such as "permission denied". Or it
-// is the error of a Source constructor, which the constructor bound to the
-// name and the file path of the file already.
+// readError returns the problem of a file whose read failed with err. It
+// returns the error of a Source constructor unchanged when the constructor
+// already bound it to the name and the path of the file. Otherwise, the
+// problem is the reason that the system gives, such as "permission denied".
 func readError(err error) error {
 	bound, ok := errors.AsType[*niceyaml.SourceError](err)
 	if ok && bound != nil {
@@ -464,8 +467,8 @@ func readError(err error) error {
 	return niceyaml.Unchecked(err)
 }
 
-// namedSource returns an empty Source that messages name name, where a
-// problem without a document of its own binds.
+// namedSource returns an empty Source with the name name. The reader binds
+// the problem of a file to it when the file does not have a Source.
 func namedSource(name string) *niceyaml.Source {
 	return niceyaml.NewSourceFromString("", niceyaml.WithName(name))
 }
@@ -482,9 +485,9 @@ type walkEntry struct {
 	from string
 }
 
-// walkTries is the number of times that a directory walk resolves and
-// opens one entry at most. The walk tries again when the entry changes
-// between the resolve and the open.
+// walkTries is the largest number of times that a directory walk tries to
+// list one directory, or to resolve and open one entry. The walk tries
+// again when the directory or the entry might have changed during a try.
 const walkTries = 4
 
 // walkDisk adds the files that the walk of the directory input p selects.
@@ -555,8 +558,9 @@ func (r *reader) walkDisk(p *prepared) {
 // diskWalk is the walk of one directory input on disk.
 type diskWalk struct {
 	p *prepared
-	// The input directory, which every listing and every read inside the
-	// directory goes through.
+	// The Root of the input directory. The walk lists each directory and
+	// reads each file inside the input directory through this Root or
+	// through a Root that the walk opens from it.
 	root *os.Root
 	// The reason that the Root gives when it refuses a path that leads
 	// outside the input directory.
@@ -592,7 +596,8 @@ func newDiskWalk(p *prepared, dir string) (*diskWalk, error) {
 	w := &diskWalk{p: p, root: root, dir: dir, escapes: escapeReason(root)}
 
 	// A leading ".." in dir climbs from the directory that a symlinked
-	// working directory leads to, as the Root that the walk reads climbs.
+	// working directory leads to. The OS climbs from there too when it
+	// opens dir as the Root.
 	w.abs, err = filepaths.Abs(dir)
 	if err == nil {
 		w.abs, err = filepath.EvalSymlinks(w.abs)
@@ -630,8 +635,9 @@ func escapeReason(root *os.Root) error {
 // list adds the entries of the directory at rel, a slash path below the
 // input directory, and of its subdirectories under [WithRecursive]. The
 // directory at rel is the last element of rel in parent, or parent itself
-// when rel is "". The walk lists each directory once, so list holds a Root
-// for each directory above the one that it lists, and no more.
+// when rel is "". The walk closes the Root of a directory after it lists
+// the subdirectories of that directory. So it holds a Root only for the
+// directory that it lists and for each directory above it.
 //
 // It skips each entry whose name starts with "." unless [WithHidden] is
 // set. It adds each link and each regular file that the patterns select,
@@ -684,13 +690,14 @@ func (w *diskWalk) selects(rel string) bool {
 // does not enter a link to a directory. So readDir does not return a Root
 // or an entry when name is a link.
 //
-// Another directory can also replace the directory between two steps of
-// the system. A path that changes so can fail with a reason that does not
-// name a link, so readDir tries again after any other problem. It returns
-// the problem of the last try. A directory that another directory replaced
-// in every try gets [errChangedInWalk]. So does a directory that a link to
-// another directory inside parent replaced in every try, but on DragonFly
-// it might get EINVAL instead. See [diskWalk.enter].
+// Another directory can also replace the directory between two steps of the
+// system. A step on a path that changed in this way can fail with a reason
+// that does not name a link, so readDir tries again after any other
+// problem. It returns the problem of the last try. A directory that another
+// directory replaced in every try gets [errChangedInWalk]. So does a
+// directory that a link to another directory inside parent replaced in
+// every try, but on DragonFly it might get EINVAL instead. See
+// [diskWalk.enter].
 func (w *diskWalk) readDir(parent *os.Root, name string) (*os.Root, []fs.DirEntry, error) {
 	var err error
 
@@ -750,13 +757,14 @@ func readRoot(root *os.Root) ([]fs.DirEntry, error) {
 }
 
 // enter returns a Root of the directory at name in parent, where name is
-// one element or ".". The caller closes the Root. It returns
-// [errLinkInWalk] when name is a link. It returns [errChangedInWalk] when
-// the directory that it opens is not the one that name named a step
-// before. It also returns [errChangedInWalk] when the open fails at a link
-// that the step before did not find. On DragonFly, that open might fail
-// with EINVAL, and enter returns that reason. The Root thus holds a
-// directory that name named through no link.
+// one element or ".". The caller closes the Root. The Root holds a
+// directory that name named directly, not through a link.
+//
+// When name is a link, enter returns [errLinkInWalk]. It returns
+// [errChangedInWalk] when the directory that it opens is not the one that
+// name named a step before. It also returns [errChangedInWalk] when the
+// open fails at a link that the step before did not find. On DragonFly,
+// that open might fail with EINVAL, and enter returns that reason.
 func (w *diskWalk) enter(parent *os.Root, name string) (*os.Root, error) {
 	info, err := parent.Lstat(name)
 
@@ -809,8 +817,8 @@ type opened struct {
 }
 
 // open opens the file that the entry at rel, a slash path below the input
-// directory, leads to. It does not return a file or a problem for an entry
-// that leads to anything but a regular file, which the walk skips.
+// directory, leads to. The walk skips an entry that leads to anything but a
+// regular file, so open returns neither a file nor a problem for it.
 //
 // The walk opens entries sorted by path, so the entries of one directory
 // come one after another. The walk thus keeps a Root of each directory on
@@ -890,9 +898,9 @@ func (w *diskWalk) trim(n int) {
 
 // openIn opens the regular file at name, one element, in dir. It reads the
 // element and opens it through dir. Then it checks that the open file is
-// the file that the element named, so the element was no link. It does not
-// return a file or a problem for an element that is neither a link nor a
-// regular file, which the walk skips.
+// the file that the element named, so the element was not a link. The walk
+// skips an element that is neither a link nor a regular file, so openIn
+// returns neither a file nor a problem for it.
 //
 // It reports false for a link, for an element that changed between the
 // steps, and for any problem. Then [diskWalk.open] resolves the entry from
@@ -928,13 +936,13 @@ func openIn(dir *os.Root, name string) (opened, bool) {
 //
 // An entry can change after the listing that named it, and between two
 // steps of resolveOpen. So resolveOpen treats every entry as a possible
-// link, whatever the listing said. It tries again when a step finds a path
-// that an earlier step did not.
+// link, whatever the listing said. It tries again when a step fails for an
+// entry that an earlier step followed to a regular file, because the path
+// might have changed between the steps.
 //
-// A path that changes in every try gets the problem of the last try. When
+// An entry that fails in every try gets the problem of the last try. When
 // that problem is the refusal of the Root, the path led outside the
-// directory, and resolveOpen treats the entry as a link that leads
-// outside.
+// directory, and resolveOpen treats the entry as a link that leads outside.
 func (w *diskWalk) resolveOpen(rel string) opened {
 	name := filepath.FromSlash(rel)
 
@@ -957,23 +965,25 @@ func (w *diskWalk) resolveOpen(rel string) opened {
 }
 
 // try opens the file that the entry at name, a path below the input
-// directory, leads to. It also reports whether the path changed during the
-// try, so that [diskWalk.resolveOpen] tries again.
+// directory, leads to. It also reports whether the path might have changed
+// during the try, so that [diskWalk.resolveOpen] tries again.
 //
-// The system follows the entry first. That step does not read a file. It
-// words the problem of an entry that the system cannot follow, and it
-// skips an entry that leads to anything but a regular file.
+// First, try asks the system to follow the entry, which does not read a
+// file. An entry that the system cannot follow gets its problem there. An
+// entry that leads to anything but a regular file gets neither a file nor a
+// problem.
 //
 // Then try resolves the links of the entry to a path below the input
-// directory, checks that path against the include patterns, and opens it
+// directory. It checks that path against the include patterns, and opens it
 // through the Root. A chain of links can leave the directory and lead back
-// in, and try reads the file of such a chain through the Root too. The
-// Root refuses a path that leads outside the directory, so a change
-// between the resolve and the open cannot make try read a file outside.
+// in, and try reads the file of such a chain through the Root too. The Root
+// refuses a path that leads outside the directory. So a change between the
+// resolve and the open cannot make try read a file outside.
+//
 // After the open, try confirms that the resolved path still names the open
-// file through no link. The file that try returns is thus the file that
-// the include patterns checked. Only [diskWalk.openOutside] reads a file
-// outside the directory.
+// file and does not run through a link. The path of the file that try
+// returns is thus the path that the include patterns matched. Only
+// [diskWalk.openOutside] opens a file outside the directory.
 func (w *diskWalk) try(name string) (opened, bool) {
 	full := filepath.Join(w.dir, name)
 
@@ -1005,8 +1015,8 @@ func (w *diskWalk) try(name string) (opened, bool) {
 	f, err := w.root.Open(resolved)
 	if err != nil {
 		// The system refuses the read, or the path changed after the
-		// resolve. The next try names the link of a changed path that the
-		// Root refuses.
+		// resolve. When the Root refuses a changed path, the next try
+		// names the link on that path.
 		return opened{err: readError(err)}, true
 	}
 
@@ -1079,12 +1089,12 @@ func (w *diskWalk) openOutside(name, full string) opened {
 }
 
 // identify reports whether name, a path below the input directory, names
-// the file that info describes through no link. It enters each directory
-// on the path again, as [diskWalk.reach] does, so it checks each one
-// through the Root of the directory above. A check of the whole path by
-// its text would follow a directory that became a link after the check of
-// that directory. The Roots that the walk holds can name directories that
-// have moved since, so identify does not use them.
+// the file that info describes and does not run through a link. It enters
+// each directory on the path again, as [diskWalk.reach] does, so it checks
+// each one through the Root of the directory above. A single check of the
+// whole path follows a directory that became a link after the walk checked
+// that directory. The Roots in [diskWalk.chain] can hold directories that
+// moved after the walk opened them, so identify closes those Roots first.
 func (w *diskWalk) identify(name string, info fs.FileInfo) bool {
 	dirRel, base := path.Split(filepath.ToSlash(name))
 
@@ -1105,9 +1115,8 @@ func (w *diskWalk) identify(name string, info fs.FileInfo) bool {
 // below the input directory, as the link writes it. The target reads "?"
 // when the path does not hold a link.
 //
-// The entry itself is the link in a directory that stays as the walk
-// listed it. A directory above the entry is a link only when it changed
-// after the walk listed it.
+// The entry itself is the link, unless a directory above it became a link
+// after the walk listed that directory.
 func (w *diskWalk) written(name string) string {
 	for i := 1; i <= len(name); i++ {
 		if i < len(name) && !os.IsPathSeparator(name[i]) {

@@ -23,8 +23,8 @@ var (
 	ErrInvalidPattern = filepaths.ErrInvalidPattern
 )
 
-// problemError is the error of a problem that a read writes itself: its
-// message and the errors that it matches beside it.
+// problemError is the error of a problem whose message the read writes. It
+// also matches each error in marks.
 type problemError struct {
 	msg   string
 	marks []error
@@ -40,8 +40,9 @@ func (e *problemError) Is(target error) bool {
 	return slices.ContainsFunc(e.marks, func(m error) bool { return errors.Is(m, target) })
 }
 
-// newProblem returns the problem msg, which matches mark, with opts. The
-// file is at fault for it.
+// newProblem returns a problem that has the message msg and the options
+// opts, and that matches mark. The problem is a [niceyaml.Invalid] error,
+// because the file is at fault.
 func newProblem(mark error, msg string, opts ...niceyaml.ErrorOption) error {
 	return niceyaml.Invalid(&problemError{msg: msg, marks: []error{mark}}, opts...)
 }

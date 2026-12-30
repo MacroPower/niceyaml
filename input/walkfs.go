@@ -112,10 +112,9 @@ func (w *fsWalk) selects(rel string) bool {
 }
 
 // link adds the entry of the link at rel when it leads to a regular file,
-// or the problem of a link that the walk cannot follow. The walk resolves
-// a link that the file system reports one element at a time. A target that
-// is absolute or climbs out of the input directory leads outside.
-// [fsWalk.unreportedLink] adds a link that the file system does not
+// or the problem of a link that the walk cannot follow or must not follow.
+// When the file system reports the link, [fsWalk.resolve] finds where it
+// leads. [fsWalk.unreportedLink] adds a link that the file system does not
 // report.
 func (w *fsWalk) link(rel string) {
 	full := path.Join(w.root, rel)
@@ -194,15 +193,16 @@ func (w *fsWalk) link(rel string) {
 // reported returns the file system as an [fs.ReadLinkFS] when it reports
 // the link at full, an entry that the listing of a directory names as a
 // link. The file system reports the link when its Lstat describes a link
-// too. An Lstat that fails returns its error.
+// too. When Lstat fails, reported returns the error of Lstat.
 //
-// A file system without [fs.ReadLinkFS] does not report a link. [fs.Sub]
-// of that file system implements the interface and does not report a link
+// A file system without [fs.ReadLinkFS] does not report a link. [fs.Sub] of
+// that file system implements the interface and does not report a link
 // either, because its Lstat follows the link. The walk thus asks Lstat
-// about the link, and does not rely on the type alone. ReadLink does not
-// decide the answer. The walk thus fails a link that Lstat describes and
-// ReadLink cannot read with the error of ReadLink, whatever
-// [WithOutsideLinks] says.
+// about the link, and does not rely on the type alone.
+//
+// ReadLink does not decide the answer. When Lstat describes a link that
+// ReadLink cannot read, the link thus fails with the error of ReadLink,
+// whatever [WithOutsideLinks] says.
 func (w *fsWalk) reported(full string) (fs.ReadLinkFS, bool, error) {
 	rl, ok := w.fsys.(fs.ReadLinkFS)
 	if !ok {
@@ -223,7 +223,7 @@ func (w *fsWalk) reported(full string) (fs.ReadLinkFS, bool, error) {
 
 // unreportedLink adds the entry of the link at rel, whose path in the file
 // system is full, when the file system does not report the link. The walk
-// cannot tell whether the link stays inside the input directory. A link to
+// cannot tell whether the link leads outside the input directory. A link to
 // a regular file is thus a problem unless [WithOutsideLinks] is set. With
 // that option, the walk reads what Open returns for the link.
 func (w *fsWalk) unreportedLink(rel, full string) {
@@ -247,10 +247,10 @@ func (w *fsWalk) unreportedLink(rel, full string) {
 	}
 }
 
-// unreportedProblem returns the problem of a link that the file system
-// does not report. A file system whose type implements [fs.ReadLinkFS]
-// still does not report a link when it forwards to one that does not, so
-// the detail names both.
+// unreportedProblem returns the problem of a link that the file system does
+// not report. A type that implements [fs.ReadLinkFS] does not report a link
+// either when it wraps a file system that does not report the link. So the
+// detail names both file systems.
 func unreportedProblem() error {
 	detail := errors.New("pass WithOutsideLinks(true) to read it, or implement fs.ReadLinkFS in the file system " +
 		"and in each file system that it wraps")
@@ -293,9 +293,9 @@ func within(root, name string) bool {
 }
 
 // evalFS returns name, a path in the file system of rl, with the links of
-// each element resolved. It also reports whether the path stays inside the
-// file system. A link with an absolute target, or a path that climbs above
-// the root, leaves it.
+// each element resolved. It returns false when the path leaves the file
+// system, through a link with an absolute target or a ".." that climbs
+// above the root.
 func evalFS(rl fs.ReadLinkFS, name string) (string, bool, error) {
 	dir := "."
 	rest := strings.Split(name, "/")

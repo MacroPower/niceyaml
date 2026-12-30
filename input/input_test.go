@@ -158,7 +158,8 @@ func TestJoin(t *testing.T) {
 		links: map[string]string{"cafe.yaml": "config/cafe.yaml"},
 	}.write(t, dir)
 
-	// A file that several inputs reach reads once, at its first place.
+	// The read takes a file that several inputs reach once, at its first
+	// place.
 	files, err := readAll(t, input.Join(
 		input.Path(filepath.Join(dir, "cafe.yaml")),
 		input.Path(filepath.Join(dir, "config")),

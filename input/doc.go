@@ -47,9 +47,10 @@
 // load after it.
 //
 // Each [File] holds the Source of one file, or the problem that kept the
-// read from taking the file in. Files returns an error only for what fails
-// before it reads a file, so the problem of one file does not hide the
-// others.
+// read from taking the file in, so the problem of one file does not hide
+// the others. Files returns an error for a pattern that a directory input
+// rejects and for an input path that the system cannot look up. It also
+// returns an error when ctx ends before or during the read.
 //
 // # Selection
 //
@@ -59,30 +60,41 @@
 // keeps the entries whose names start with ".", such as ".github", so the
 // patterns select among them too.
 //
-// A read takes the inputs in order, the files of a directory sorted by
-// path. A file reads once, however many inputs and paths reach it, except
-// through the links of an [FS] input that the Links section describes.
+// A read takes the inputs in order, and the files of a directory sorted by
+// path. It takes each file on disk once, however many [Path] inputs and
+// paths reach the file. It takes each path of one file system once, however
+// many [FS] inputs reach the path. Two inputs share a file system when ==
+// finds their [io/fs.FS] values equal or when both hold the same map. A
+// read takes a file twice when a Path input and an FS input both reach the
+// file. It takes each Source, and the text of each Stdin or Reader input,
+// once.
+//
+// The Links section describes the links of an FS input that also make a
+// read take a file twice.
 //
 // # Links
 //
-// A walk reads a file that a symbolic link names only when the link leads
-// inside the input directory to a file that the patterns select.
-// [WithOutsideLinks] also lets a link lead outside. Any other link to a
-// regular file fails with an error that matches [ErrOutsideLink].
+// A walk skips each symbolic link whose own path the patterns do not
+// select. It reads the file that a selected link names only when the link
+// leads inside the input directory to a file whose path an include pattern
+// also matches. The walk does not check that path against the exclude
+// patterns. [WithOutsideLinks] also lets a link lead outside. Any other
+// selected link to a regular file fails with an error that matches
+// [ErrOutsideLink].
 //
 // The walk of an [FS] input applies that rule to each link that the file
 // system reports through [fs.ReadLinkFS], as [FS] describes. A directory
 // listing can name a link that the file system does not report. The walk
 // follows that link only under WithOutsideLinks. It then reads what Open
-// returns for the link, so a file that the link and its own path both
-// reach reads twice.
+// returns for the link. So it reads a file twice when it reaches the file
+// through that link and at its own path.
 //
 // A listing can also describe a link as a regular file or as a directory.
 // The walk then reads the entry as that file, and a recursive walk enters
-// the entry as that directory. A file reads once for each path that
-// reaches it through one of those entries, with or without
-// WithOutsideLinks. A file that one entry and its own path both reach thus
-// reads twice.
+// the entry as that directory. With or without WithOutsideLinks, the walk
+// reads a file once for each path that reaches it through one of those
+// entries. So it reads a file twice when it reaches the file through one
+// entry and at its own path.
 //
 // The walk of a [Path] input lists each directory and opens each file
 // inside it through an [os.Root] of the input directory. Without
@@ -103,10 +115,12 @@
 // A Path or FS input names each Source by the path of its file. A Path
 // input also gives the Source the absolute path of the file, as
 // [niceyaml.WithFilePath] does. Both paths name the file that the read
-// opened. A ".." in a Path that follows a symbolic link steps up from the
-// directory that the link leads to, as the OS steps. A Path whose ".."
-// elements do not follow a link keeps every element as written. An FS
-// input gives the Source the path in the file system and the file system,
-// as [niceyaml.WithFS] does. A validator that picks a schema by file path
-// thus finds the file.
+// opened. When a ".." in the path of a Path input follows a symbolic link,
+// it steps up from the directory that the link leads to, as the OS steps.
+// The read cleans every other path as [path/filepath.Clean] does, and it
+// leaves the links in that path unresolved.
+//
+// An FS input gives the Source the file system, as [niceyaml.WithFS] does,
+// and the path of the file in it. A validator that picks a schema by file
+// path thus finds the file.
 package input

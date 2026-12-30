@@ -7,8 +7,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/inputhook"
 )
 
-// init sets what the input package hands to the manifest package through
-// [inputhook], as that package describes.
+// init sets [inputhook.Read], through which the manifest package reads the
+// files of an [Input].
 //
 //nolint:gochecknoinits // The hooks do not reach an API, so only init can set them.
 func init() {

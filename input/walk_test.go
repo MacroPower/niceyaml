@@ -847,10 +847,9 @@ func TestPath_DotDotAfterSymlink(t *testing.T) {
 // TestPath_DotDotAfterRelativeLink reads relative paths in a working
 // directory that holds a link named up. The link leads to "..", so the OS
 // reads "up/.." as the parent of the parent of the working directory. The
-// read names each file by a path that climbs there. The test changes the
-// working directory, so it does not run in parallel.
+// read names each file by a path that climbs there.
 //
-//nolint:paralleltest // See above.
+//nolint:paralleltest // t.Chdir does not work in a parallel test.
 func TestPath_DotDotAfterRelativeLink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows drops a .. element as text before it follows a symlink")
@@ -879,7 +878,7 @@ func TestPath_DotDotAfterRelativeLink(t *testing.T) {
 	}
 
 	for name, tc := range tcs {
-		//nolint:paralleltest // See above.
+		//nolint:paralleltest // t.Chdir does not work in a parallel test.
 		t.Run(name, func(t *testing.T) {
 			files, err := input.Path(tc.path).Files(t.Context())
 			require.NoError(t, err)
@@ -1647,8 +1646,8 @@ func TestFS_LinksListedAsTargets(t *testing.T) {
 		opts  []input.Option
 		want  []string
 	}{
-		// A file reads once for each entry that reaches it, and once at
-		// its own path.
+		// The walk reads a file once for each entry that reaches it, and
+		// once at its own path.
 		"link to a file inside": {
 			links: map[string]string{"config/same.yaml": "cafe.yaml"},
 			want:  []string{"config/cafe.yaml", "config/same.yaml"},

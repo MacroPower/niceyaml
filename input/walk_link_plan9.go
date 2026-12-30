@@ -1,6 +1,6 @@
 package input
 
-// metLink reports false. Plan 9 has no links, so no open meets one.
+// metLink returns false, because Plan 9 does not have symbolic links.
 func metLink(error) bool {
 	return false
 }
