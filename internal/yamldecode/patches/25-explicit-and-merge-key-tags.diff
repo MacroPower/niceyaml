@@ -1,6 +1,16 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -466,8 +466,15 @@
+@@ -439,7 +439,8 @@
+ 	openPair bool
+ 	// mergeKey is the plain "<<" under a tag or an alias of the key that
+ 	// formatKeyText writes, or a longer plain key such as "b<<" or "<<:",
+-	// as mergeKeyNode finds it. It is nil otherwise. Go-yaml reads a merge
++	// as mergeKeyNode finds it. It can also be a plain "<<" that a caller
++	// of quoteMergeKey gives. It is nil otherwise. Go-yaml reads a merge
+ 	// key there, so flowPlain quotes the scalar.
+ 	mergeKey *ast.StringNode
+ 	// mergePair is the pair of the key that formatKeyText writes, while
+@@ -466,8 +467,15 @@
  	// "", so a pair outside such a loop reads "".
  	entryText string
  	// lastLiteral is the node that the formatter wrote last when that node
@@ -17,7 +27,7 @@
  	// keyPair is the pair of a block mapping that formatMappingValue
  	// writes, for anchoredKeyBeforeContinuedValue to find the value of a key.
  	// It is nil otherwise.
-@@ -476,11 +481,10 @@
+@@ -476,11 +484,10 @@
  	// is not the first of its block mapping, and nil otherwise.
  	// firstKeyUnderTag reads it.
  	laterPair *ast.MappingValueNode
@@ -33,7 +43,7 @@
  	// keyStart is the `?` of the explicit key of an entry of a block
  	// mapping that the formatter writes, and keyLine is the text that the
  	// formatter wrote before that `?` on its line, as markKey records
-@@ -1206,7 +1210,9 @@
+@@ -1206,7 +1213,9 @@
  // blockScalarOf reports whether node, past its anchors and tags, is a
  // block scalar that the formatter writes with its header. It returns that
  // scalar. It reports false for a scalar that writtenQuoted reports, whose
@@ -44,7 +54,7 @@
  func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
  	for {
  		if anchor, ok := node.(*ast.AnchorNode); ok {
-@@ -1711,13 +1717,13 @@
+@@ -1717,13 +1726,13 @@
  // token, that is the text that tagText returns, or the value of tk when
  // tagText has none. coreShorthand can then replace a verbatim core tag in
  // that text with its shorthand, and flowTag can escape the "," of any other
@@ -63,7 +73,7 @@
  			return verbatim
  		}
  	}
-@@ -1725,7 +1731,7 @@
+@@ -1731,7 +1740,7 @@
  }
  
  // tagShorthand returns the value that tagValue returns for tk before
@@ -72,7 +82,7 @@
  func (f *Formatter) tagShorthand(tk *token.Token) string {
  	if tk.Type != token.TagType {
  		return tk.Value
-@@ -2094,6 +2100,15 @@
+@@ -2100,6 +2109,15 @@
  // the text leaves out the content lines. The token of the content also holds
  // the indent of the next entry, and the text keeps that indent.
  //
@@ -88,7 +98,7 @@
  // An entry, a colon, or a comment can follow the text of an alias on a line
  // of its own. A block scalar that ends a reference document can lack the
  // line break before that line, as in "a: &x |\n  t". So the formatter ends
-@@ -2102,9 +2117,10 @@
+@@ -2108,9 +2126,10 @@
  // "|-\n  t\n".
  //
  // The formatter writes a colon on a line of its own after an explicit key
@@ -98,11 +108,11 @@
 +// without a colon. A block scalar at the end of a collection in such a key can
 +// lack the line break before that line too, as in "? - |\n    t" at the end of
 +// a document. So the formatter ends that scalar in the same way, as in
-+// "? - |-\n    t\n:".
++// "? - |-\n    t\n: null".
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
  	f.lastLiteral = n
  	content := f.origin(n.Value.Token)
-@@ -2120,8 +2136,9 @@
+@@ -2126,8 +2145,9 @@
  		})
  	}
  	header := f.origin(n.Start)
@@ -113,7 +123,7 @@
  		header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
  	}
  	var above, comment string
-@@ -2331,16 +2348,23 @@
+@@ -2328,16 +2348,23 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -124,6 +134,7 @@
 -		// A key that a comment follows does not reach this branch, and it
 -		// keeps the "!!" form.
 -		f.explicitKeyTags = true
+-	}
 +	// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
 +	// tags on a scalar key, as verbatimKeyTag describes. So such a key
 +	// writes the tag in its verbatim form.
@@ -136,7 +147,7 @@
 +		// ahead of the rest of the key. So the text of the key leaves this
 +		// comment out, and only the code below writes it, after the colon.
 +		after = g.Comments
- 	}
++	}
 +	f.move(after)
  	key := f.formatKey(n, above)
 -	f.explicitKeyTags = false
@@ -145,7 +156,7 @@
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {
  		g := f.unclaimed(keyComment(n.Key))
  		c := commentText(g)
-@@ -2460,30 +2484,43 @@
+@@ -2457,30 +2484,43 @@
  		// line, and the key starts on the next line, as in "? # x\n  a".
  		// After the colon, the comment moves the value to the next line,
  		// where a key in a sequence entry fails to parse. At the end of
@@ -200,7 +211,7 @@
  	}
  	// niceyaml: a mapping in the value sets movedPair, movedColumn, and
  	// laterPair for its own pairs. The code below reads them for n.
-@@ -2495,6 +2532,9 @@
+@@ -2492,6 +2532,9 @@
  	} else {
  		value = f.colonTail(n) + value
  	}
@@ -210,7 +221,7 @@
  	if lit, column, ok := indicatorOf(n.Value); ok && moved {
  		// niceyaml: the document counts the indentation indicator from the
  		// column of the first prop of the mapping. The text counts it from
-@@ -2512,6 +2552,18 @@
+@@ -2509,6 +2552,18 @@
  		// below a local tag, as propsKeyBeforeContinuedValue describes.
  		key, colon = text, ":"
  	}
@@ -229,7 +240,7 @@
  	return head + f.pairText(n, key+colon, value) + f.formatCommentGroup(yamlparse.ValueFootComment(n))
  }
  
-@@ -2528,16 +2580,17 @@
+@@ -2525,16 +2580,17 @@
  // propsKeyBeforeContinuedValue rewrites that key before every value, as in
  // "!t\n  ? 010\n  : |" and "!t\n  ? 010\n  : x".
  //
@@ -257,7 +268,7 @@
  //
  // Go-yaml also refuses a quoted key under a `?` before such a value, as in
  // "? !!str 'a'\n: |". So a quoted key leaves out its props instead, as in
-@@ -2608,12 +2661,6 @@
+@@ -2605,12 +2661,6 @@
  		column = c
  	}
  	text := strings.TrimRight(key[start:], " \t")
@@ -270,7 +281,7 @@
  	if quoted {
  		text += " #"
  	}
-@@ -2989,22 +3036,55 @@
+@@ -2986,22 +3036,55 @@
  	return first.Position.Column - 1, true
  }
  
@@ -335,7 +346,7 @@
  }
  
  // continuedValue reports whether value, past its anchors and tags, is a
-@@ -3047,13 +3127,12 @@
+@@ -3044,13 +3127,12 @@
  // quotedKeyBeforeContinuedValue reports whether n, a pair of a block
  // mapping, has an explicit key whose node is a quoted scalar, and a value
  // that continuedValue reports, as in "? \"a\"\n: |\n  x" and
@@ -355,7 +366,7 @@
  //
  // niceyaml: go-yaml counts the indent of the value from the column of the
  // quoted scalar right before its colon. Under a `?`, that scalar stands
-@@ -3074,23 +3153,25 @@
+@@ -3071,23 +3153,25 @@
  // key keeps such a comment.
  //
  // A key under any other tag keeps its `?` and its props, because the tag
@@ -395,7 +406,7 @@
  	}
  	explicit := n.Key.(*ast.MappingKeyNode)
  	var last *token.Token
-@@ -3105,7 +3186,7 @@
+@@ -3102,7 +3186,7 @@
  			key = k.Value
  		case *ast.AliasNode:
  			if followed || f.anchorNodeMap == nil {
@@ -404,7 +415,7 @@
  			}
  			followed = true
  			last = k.Start
-@@ -3113,12 +3194,12 @@
+@@ -3110,12 +3194,12 @@
  		case *ast.StringNode:
  			s = k
  		default:
@@ -419,7 +430,7 @@
  	}
  	if last == nil {
  		last = s.Token
-@@ -3126,17 +3207,55 @@
+@@ -3123,17 +3207,55 @@
  	inKey := false
  	for tk := explicit.Start.Next; tk != n.Start; tk = tk.Next {
  		if tk == nil {
@@ -481,7 +492,7 @@
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -3207,6 +3326,173 @@
+@@ -3204,6 +3326,173 @@
  	return key[:i] + above.String() + text, true
  }
  
@@ -655,7 +666,7 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -3384,6 +3670,10 @@
+@@ -3381,6 +3670,10 @@
  // The comment lines in above stand between the key and the colon, and
  // formatNullKeyWithColon writes them as formatAboveColon does.
  //
@@ -666,7 +677,7 @@
  // In a flow collection, a key without a colon can end its line with a
  // line comment. Unless the text of the key ends with a tag, the colon then
  // stays on the line of the key, and formatNullKeyWithColon returns the
-@@ -3450,6 +3740,8 @@
+@@ -3447,6 +3740,8 @@
  	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
@@ -675,7 +686,7 @@
  	}
  	if len(above) > 0 {
  		return f.formatAboveColon(trimmed, above, n.Start) + ":", after
-@@ -4107,12 +4399,14 @@
+@@ -4106,12 +4401,14 @@
  			// node on its line. So formatNullKeyWithColon writes the same
  			// text.
  			trimmed := strings.TrimRight(text, " \t\r\n")
@@ -691,7 +702,67 @@
  		comment = f.formatCommentGroup(n.Key.GetComment())
  	}
  	colon := explicit.Start.Position.Column
-@@ -7492,6 +7786,9 @@
+@@ -4343,6 +4640,30 @@
+ 	return ok && s.Token.Type == token.StringType && s.Value == "<<"
+ }
+ 
++// mergeKeyWithoutColon returns the plain "<<" of the key of n when
++// plainMergeKey reports that key, n is a pair without a colon in a flow
++// collection, and the key does not end its line. It returns nil otherwise.
++//
++// The document reads that "<<" as a string, as in "{<<}" and "{&x <<}".
++// The formatter writes ": null" right after it. Go-yaml and the decoder
++// refuse "{<<: null}", because they read the "<<" as a merge key and a
++// null is not a mapping. So formatKey puts the scalar into mergeKey, and
++// the text quotes it, as in "{\"<<\": null}". A key that ends its line, as
++// in "{<<\n  }" and "{<< # c\n  }", takes its colon on the next line.
++func (f *Formatter) mergeKeyWithoutColon(n *ast.MappingValueNode) *ast.StringNode {
++	if f.flow == 0 || hasColon(n) {
++		return nil
++	}
++	s := mergeKeyScalar(n.Key)
++	if s == nil {
++		return nil
++	}
++	if next := tokenAfter(s.Token); next != nil && next.Position.Line > s.Token.Position.Line {
++		return nil
++	}
++	return s
++}
++
+ // copiedComments returns the comments of g whose tokens are the tokens of
+ // comments of from. The parser copies the line comment of a key without a
+ // colon onto the null that it gives the pair, as in "{<< # c\n  }".
+@@ -4702,12 +5023,14 @@
+ // under a block node. A key whose text ends with a line comment, as in
+ // "{&x a # c\n  }" and "{&x a\n  b # c\n  }", keeps its text. On the
+ // line of that comment, the colon reads as a part of the comment. A
+-// plain "<<" key keeps its text too, alone or under an anchor, as in
+-// "{<<\n  }". With the colon on its line, go-yaml reads that "<<" as a
+-// merge key. When the text of such a key ends with its line break, as
+-// in "{<< \n  }" and "{&x a # c\n  }", formatKey adds the indent of the
+-// token that follows the key. The colon then takes the column of that
+-// token, as in "{<< \n  : null  }" and "{&x a # c\n  : null  }".
++// plain "<<" key that ends its line keeps its text too, alone or under
++// an anchor, as in "{<<\n  }". With the colon on its line, go-yaml reads
++// that "<<" as a merge key. The text that such a key keeps can end with
++// its line break, as in "{<< \n  }" and "{&x a # c\n  }". Then formatKey
++// adds the indent of the token that follows the key. The colon takes the
++// column of that token, as in "{<< \n  : null  }" and
++// "{&x a # c\n  : null  }". A plain "<<" key that does not end its line
++// takes double quotes, as mergeKeyWithoutColon describes.
+ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
+ 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
+ 		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
+@@ -4728,6 +5051,7 @@
+ 		}
+ 		return "null"
+ 	}
++	defer f.quoteMergeKey(f.mergeKeyWithoutColon(n))()
+ 	text := f.formatKeyText(n.Key)
+ 	if f.flow > 0 && propsAboveFlowKey(n.Key) {
+ 		// niceyaml: go-yaml refuses a tag or an anchor of an implicit
+@@ -7491,6 +7815,9 @@
  // flowSequenceKeyWithoutColon reports the key. A caller that writes the
  // comment right after the `?` drops that line break.
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
@@ -701,13 +772,18 @@
  	indicator := f.keyIndicator(n.Start)
  	start := getFirstToken(n.Value)
  	node := f.formatCommentsFirst(n.Value, start)
-@@ -9129,7 +9426,11 @@
+@@ -9116,7 +9443,16 @@
  		return "{" + joinFlow(entries) + "}"
  	case *ast.MappingValueNode:
  		defer f.enterPair(nn)()
 +		// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
 +		// tags on a scalar key, as verbatimKeyTag describes.
 +		f.verbatimKeyTags = f.scalarKey(nn)
++		// niceyaml: the document reads the plain "<<" of a key as a string
++		// in "{<<}" and in "{<<\n  : 1}". This text writes the colon on
++		// the line of the key, so it quotes the "<<", as in
++		// "{\"<<\": null}".
++		defer f.quoteMergeKey(mergeKeyScalar(nn.Key))()
  		key := f.formatFlowKey(nn.Key)
 +		f.verbatimKeyTags = false
  		value := f.formatFlow(nn.Value)

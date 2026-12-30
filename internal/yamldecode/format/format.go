@@ -523,7 +523,8 @@ type Formatter struct {
 	openPair bool
 	// mergeKey is the plain "<<" under a tag or an alias of the key that
 	// formatKeyText writes, or a longer plain key such as "b<<" or "<<:",
-	// as mergeKeyNode finds it. It is nil otherwise. Go-yaml reads a merge
+	// as mergeKeyNode finds it. It can also be a plain "<<" that a caller
+	// of quoteMergeKey gives. It is nil otherwise. Go-yaml reads a merge
 	// key there, so flowPlain quotes the scalar.
 	mergeKey *ast.StringNode
 	// mergePair is the pair of the key that formatKeyText writes, while
@@ -1765,12 +1766,18 @@ func (f *Formatter) formatFile(file *ast.File) string {
 	return ret
 }
 
+// origin returns the text that the formatter writes for tk. The parser adds an
+// implicit null for each value and item that the document leaves empty, and
+// origin returns " null" for it. An Origins does not hold most of these
+// tokens, so origin takes their text from the token itself. Go-yaml refuses a
+// tagged key right after a nested empty value, as in "a:\n  b:\n!t k: 1", but
+// it reads that key after a written null, as in "a:\n  b: null\n!t k: 1".
 func (f *Formatter) origin(tk *token.Token) string {
 	if tk == nil {
 		return ""
 	}
 	text := f.textOf(tk)
-	if f.existsComment {
+	if f.existsComment || tk.Type == token.ImplicitNullType {
 		text = tk.Origin
 	} else {
 		text = trimBreaks(text, f.spent[tk])
@@ -2438,7 +2445,7 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // without a colon. A block scalar at the end of a collection in such a key can
 // lack the line break before that line too, as in "? - |\n    t" at the end of
 // a document. So the formatter ends that scalar in the same way, as in
-// "? - |-\n    t\n:".
+// "? - |-\n    t\n: null".
 func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	f.lastLiteral = n
 	content := f.origin(n.Value.Token)
@@ -2610,15 +2617,6 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		if null, ok := n.Value.(*ast.NullNode); ok && after == "" && !hasColon(n) && isImplicitNull(null) {
 			// The parser copies the comment of the key onto the null.
 			value = f.origin(null.Token)
-		}
-		if customStringNull(explicit.Value) && isImplicitNull(n.Value) &&
-			strings.TrimSpace(value) == "" && f.inFlowSequence(explicit.Start) {
-			// niceyaml: in a flow sequence, go-yaml reads the colon after
-			// the `""` of such a key as the value of the pair when no
-			// value follows the colon, as in "[? !t \"\"\n  :]". The
-			// formatter writes "null" after the colon, which go-yaml
-			// reads as the null that the document reads there.
-			value = " null" + value
 		}
 		if isImplicitNull(n.Value) {
 			value += f.colonTail(n)
@@ -4394,8 +4392,9 @@ func (f *Formatter) spelledStringNull(n ast.Node) bool {
 // tag, so it refuses the text "[!<tag:yaml.org,2002:str> \"\"]". The
 // formatter writes `""` without the tag, and the anchors stay. Outside a
 // flow collection, go-yaml reads that text, and the tag stays. The tag of
-// an explicit key in a flow sequence goes too, as in "[{? \"\" :}]",
-// because the text writes each pair of a flow sequence in braces.
+// an explicit key in a flow sequence goes too, as in
+// "[{? \"\" : null}]", because the text writes each pair of a flow
+// sequence in braces.
 func (f *Formatter) spelledStringDefault(n *ast.TagNode) bool {
 	if f.flow == 0 || !f.spelledStringTag(n) {
 		return false
@@ -4614,8 +4613,7 @@ func (f *Formatter) endsFlowSequenceEntry(tk *token.Token) bool {
 // a null that the parser inserted in front of another token. For such a
 // null, flowEnd walks to the first token that an Origins holds and takes the
 // result of that token. The walk skips each flow collection that opens after
-// tk. It must not add tokens to an Origins, because the text of a null there
-// changes the text of an empty entry or key.
+// tk.
 func (f *Formatter) flowEnd(tk *token.Token) *token.Token {
 	depth := 0
 	for p := tk; p != nil; p = p.Next {
@@ -4684,10 +4682,11 @@ func hasColon(n *ast.MappingValueNode) bool {
 // the line of the key turns the key into a mapping.
 //
 // The value of such a pair is mostly an implicit null without text in the
-// document. The formatter leaves out that null and its comment, because
-// the parser copies the comment after the key onto it. The parser also
-// reads a node after a tag on the line of the `?` as the value of the
-// pair. That node is an anchor on that line or a node below it.
+// document. The formatter writes "null" after the colon for it, as in
+// "? a\n: null". It leaves out the comment of that null, because the parser
+// copies the comment after the key onto it. The parser also reads a node
+// after a tag on the line of the `?` as the value of the pair. That node is
+// an anchor on that line or a node below it.
 // A block mapping or a block sequence keeps its own lines after the colon
 // line, because its indent marks its entries. Any other value follows the
 // colon on its line, because a scalar at the indent of the mapping does
@@ -4750,6 +4749,7 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 	var below string
 	switch {
 	case isImplicitNull(n.Value):
+		line += " null"
 	case nullKey(n.Value):
 		props, propsComment := f.formatNullProps(n.Value)
 		line += " " + strings.Trim(props, " \t") + " null"
@@ -4971,6 +4971,30 @@ func plainMergeKey(key ast.Node) bool {
 	}
 	s, ok := key.(*ast.StringNode)
 	return ok && s.Token.Type == token.StringType && s.Value == "<<"
+}
+
+// mergeKeyWithoutColon returns the plain "<<" of the key of n when
+// plainMergeKey reports that key, n is a pair without a colon in a flow
+// collection, and the key does not end its line. It returns nil otherwise.
+//
+// The document reads that "<<" as a string, as in "{<<}" and "{&x <<}".
+// The formatter writes ": null" right after it. Go-yaml and the decoder
+// refuse "{<<: null}", because they read the "<<" as a merge key and a
+// null is not a mapping. So formatKey puts the scalar into mergeKey, and
+// the text quotes it, as in "{\"<<\": null}". A key that ends its line, as
+// in "{<<\n  }" and "{<< # c\n  }", takes its colon on the next line.
+func (f *Formatter) mergeKeyWithoutColon(n *ast.MappingValueNode) *ast.StringNode {
+	if f.flow == 0 || hasColon(n) {
+		return nil
+	}
+	s := mergeKeyScalar(n.Key)
+	if s == nil {
+		return nil
+	}
+	if next := tokenAfter(s.Token); next != nil && next.Position.Line > s.Token.Position.Line {
+		return nil
+	}
+	return s
 }
 
 // copiedComments returns the comments of g whose tokens are the tokens of
@@ -5311,17 +5335,17 @@ func isExplicitKey(key ast.Node) bool {
 //
 // The parser gives the empty key of a pair in a block mapping, as in
 // ": b" and "a: b\n: c", a null at the colon. The null sits outside the
-// tokens of the parse, so the formatter has no text for it. Go-yaml reads
-// a colon without a key on its line only at the start of the text, so
-// formatKey writes "null" in place of the key. It writes the whitespace
-// before the colon first, as the formatter keeps it in the text of the
-// colon. That whitespace puts "null" on the line and at the column of the
-// colon, also after a "-", the colon of an explicit key, or a comment
-// line that the formatter leaves out. The text of the colon starts with a
-// line break for each line break of the comments before it. The comments
-// that the formatter writes hold those line breaks, so formatKey leaves
-// them out of the text of the colon. A line comment of a tag above the
-// colon, as in "!t # c\n: 1", then does not add a blank line.
+// tokens of the parse. Go-yaml reads a colon without a key on its line
+// only at the start of the text, so formatKey writes "null" in place of
+// the key. It writes the whitespace before the colon first, as the
+// formatter keeps it in the text of the colon. That whitespace puts "null"
+// on the line and at the column of the colon, also after a "-", the colon
+// of an explicit key, or a comment line that the formatter leaves out. The
+// text of the colon starts with a line break for each line break of the
+// comments before it. The comments that the formatter writes hold those
+// line breaks, so formatKey leaves them out of the text of the colon. A
+// line comment of a tag above the colon, as in "!t # c\n: 1", then does not
+// add a blank line.
 //
 // The parser gives the empty key of a pair in a flow collection, as in
 // "[: 1]" and "{a: 1, : 2}", a null at the colon too. Go-yaml refuses a
@@ -5351,17 +5375,19 @@ func isExplicitKey(key ast.Node) bool {
 // its line too, as in "{!!str\n  ,}". The pair has no colon line. So such
 // a key loses the blanks and the line break that end its text, and one
 // blank takes their place. The colon that the formatter adds then follows
-// the key on its line, as in "{!!str \"\" :}". Without that change, the
-// colon starts the next line at column 0, where the parser refuses it
+// the key on its line, as in "{!!str \"\" : null}". Without that change,
+// the colon starts the next line at column 0, where the parser refuses it
 // under a block node. A key whose text ends with a line comment, as in
 // "{&x a # c\n  }" and "{&x a\n  b # c\n  }", keeps its text. On the
 // line of that comment, the colon reads as a part of the comment. A
-// plain "<<" key keeps its text too, alone or under an anchor, as in
-// "{<<\n  }". With the colon on its line, go-yaml reads that "<<" as a
-// merge key. When the text of such a key ends with its line break, as
-// in "{<< \n  }" and "{&x a # c\n  }", formatKey adds the indent of the
-// token that follows the key. The colon then takes the column of that
-// token, as in "{<< \n  :  }" and "{&x a # c\n  : null  }".
+// plain "<<" key that ends its line keeps its text too, alone or under
+// an anchor, as in "{<<\n  }". With the colon on its line, go-yaml reads
+// that "<<" as a merge key. The text that such a key keeps can end with
+// its line break, as in "{<< \n  }" and "{&x a # c\n  }". Then formatKey
+// adds the indent of the token that follows the key. The colon takes the
+// column of that token, as in "{<< \n  : null  }" and
+// "{&x a # c\n  : null  }". A plain "<<" key that does not end its line
+// takes double quotes, as mergeKeyWithoutColon describes.
 func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
 	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
 		text := trimBreaks(f.textOf(n.Start), f.writtenBreaks(n.Start))
@@ -5382,6 +5408,7 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		}
 		return "null"
 	}
+	defer f.quoteMergeKey(f.mergeKeyWithoutColon(n))()
 	text := f.formatKeyText(n.Key)
 	if f.flow > 0 && propsAboveFlowKey(n.Key) {
 		// niceyaml: go-yaml refuses a tag or an anchor of an implicit
@@ -6508,11 +6535,10 @@ func (f *Formatter) formatTagBody(n *ast.TagNode) string {
 	} else if _, ok := tagDefault(n.Value); ok {
 		// An implicit key before a block scalar keeps the tag alone.
 		// The formatter does not write the text that it keeps for the
-		// token of the default value. A comment in
-		// the node sets that text to "null" with no blank ahead, as
-		// formatAnchorBody describes. Go-yaml refuses such a value after
-		// a comment, as in "!!null # c\nnull: 1". It also refuses a tag
-		// with content before a block scalar, as in
+		// token of the default value. That text can be "null" with no
+		// blank ahead, as formatAnchorBody describes. Go-yaml refuses
+		// such a value after a comment, as in "!!null # c\nnull: 1". It
+		// also refuses a tag with content before a block scalar, as in
 		// "!!null null: # c\n  |".
 		return f.propOrigin(n.Start) + f.tagLineComment(n) + f.formatCommentGroup(yamlparse.ValueComment(n.Value))
 	} else if null, ok := n.Value.(*ast.NullNode); ok && outsideParse(null) {
@@ -8163,7 +8189,7 @@ func tagDefault(n ast.Node) (string, bool) {
 // off the indent of the text only after a line break. On the line of the
 // `?`, the first line of the node keeps that indent, but the lines after
 // it lose it. For "? # c\n    ? b\n    ? a", the text then holds
-// "?    ? b\n  :\n  ? a", and go-yaml refuses it. In a flow collection
+// "?    ? b\n  : null\n  ? a", and go-yaml refuses it. In a flow collection
 // under a block node, the lines after it can fall left of that node, as
 // in "a: {?    j: # c\n2}". So formatMappingKey writes a space and a line
 // break after the `?` when the node starts on a later line, unless
@@ -8553,23 +8579,10 @@ func (f *Formatter) markUnread(n *ast.SequenceNode) func() {
 // them. The text of the null then starts a line too. For an implicit null
 // as the value of n, the formatter writes "null" right after the dash
 // instead. The blanks and the line breaks of the dash and the comment
-// follow the "null". The formatter does so when the node that it formats
-// holds a comment, and when textOf returns a text for the token of
-// the null. Otherwise, the null has no text, as in "- \n- a".
-// formatAfterColon writes the null of a mapping value with a comment
-// after its colon in the same way.
-//
-// An Origins holds a text for the token when the parser links it after the
-// dash, as for an empty entry that ends a lone document. In front of
-// another entry or key, the parser links the token only to the token after
-// it. An Origins then holds a text when a read of the parse walks back from
-// a later token, because the walk stops at the null. In a decoder without
-// shared Origins, an alias after the anchor of n starts such a walk, and so
-// does a later node that the decoder formats before the node of n. With
-// shared Origins, readParse does not read the parse from either token.
+// follow the "null". formatAfterColon writes the null of a mapping value
+// with a comment after its colon in the same way.
 func (f *Formatter) formatSequenceEntry(n *ast.SequenceEntryNode) string {
-	if null, ok := n.Value.(*ast.NullNode); ok && isImplicitNull(null) && n.Start != nil &&
-		(f.existsComment || n.LineComment != nil || f.textOf(null.Token) != "") {
+	if null, ok := n.Value.(*ast.NullNode); ok && isImplicitNull(null) && n.Start != nil {
 		head := f.formatCommentGroup(n.HeadComment)
 		dash := f.origin(n.Start)
 		trimmed := strings.TrimRight(dash, " \t\r\n")
@@ -8703,8 +8716,8 @@ func (f *Formatter) formatAnchorBody(n *ast.AnchorNode) string {
 		// that value too, so the formatter writes it outside a flow
 		// collection as well. The value goes before the comment of the
 		// name. The formatter does not write the text that it keeps for
-		// the token of the value. A comment in the node sets that text to
-		// "null" with no blank ahead, so it joins the name.
+		// the token of the value. That text can be "null" with no blank
+		// ahead, so it would join the name.
 		name := f.propOrigin(n.Name.GetToken())
 		trimmed := strings.TrimRight(name, " \t\r\n")
 		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
@@ -9870,6 +9883,11 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 		// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
 		// tags on a scalar key, as verbatimKeyTag describes.
 		f.verbatimKeyTags = f.scalarKey(nn)
+		// niceyaml: the document reads the plain "<<" of a key as a string
+		// in "{<<}" and in "{<<\n  : 1}". This text writes the colon on
+		// the line of the key, so it quotes the "<<", as in
+		// "{\"<<\": null}".
+		defer f.quoteMergeKey(mergeKeyScalar(nn.Key))()
 		key := f.formatFlowKey(nn.Key)
 		f.verbatimKeyTags = false
 		value := f.formatFlow(nn.Value)

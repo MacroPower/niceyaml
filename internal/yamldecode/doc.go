@@ -25,7 +25,12 @@
 // holds a key of another kind, where go-yaml reads none of the keys. The
 // unmarshaler of a type reads an alias of an anchored null as it reads the
 // null at the anchor. The text that the decoder hands an unmarshaler reads as
-// the value of its node, with the comments of the document. Go-yaml reads a
+// the value of its node, with the comments of the document. Go-yaml refuses a
+// tagged key right after a nested empty value or item, as in
+// "a:\n  b:\n!t k: 1". So the text writes "null" for each value and item
+// without a tag that the document leaves empty, as in
+// "a:\n  b: null\n!t k: 1". A string or a binary tag gives an empty value
+// another text, as in "a: \"\"" for "a: !!str". Go-yaml reads a
 // plain key right after the tag of its mapping, such as "!t", as a string of
 // its source text. So the text writes a number, a boolean, or a null there
 // under a "?", as in "!t\n? 010\n: x". A plain key that starts with a document
@@ -36,6 +41,9 @@
 // "<<", also with spaces and colons after it, as in "b<<: x" and "<<:: x". So
 // the text writes such a key in double quotes, as in "\"b<<\": x". Under a "?"
 // in a block mapping, the key keeps its text, because go-yaml reads it there.
+// The decoder reads a plain "<<" without a colon in a flow mapping as a string,
+// and go-yaml refuses "{<<: null}". So the text quotes that key when more text
+// follows it on its line, as in "{\"<<\": null}" for "{<<}".
 // Go-yaml refuses or misreads a "!!" tag that it does not know on many scalar
 // keys. So the text writes the tag of such a key in its verbatim form, as in
 // "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml refuses a text with

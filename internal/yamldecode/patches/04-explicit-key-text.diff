@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -469,42 +469,353 @@
+@@ -469,42 +469,355 @@
  }
  
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
@@ -114,10 +114,11 @@
 +// the line of the key turns the key into a mapping.
 +//
 +// The value of such a pair is mostly an implicit null without text in the
-+// document. The formatter leaves out that null and its comment, because
-+// the parser copies the comment after the key onto it. The parser also
-+// reads a node after a tag on the line of the `?` as the value of the
-+// pair. That node is an anchor on that line or a node below it.
++// document. The formatter writes "null" after the colon for it, as in
++// "? a\n: null". It leaves out the comment of that null, because the parser
++// copies the comment after the key onto it. The parser also reads a node
++// after a tag on the line of the `?` as the value of the pair. That node is
++// an anchor on that line or a node below it.
 +// A block mapping or a block sequence keeps its own lines after the colon
 +// line, because its indent marks its entries. Any other value follows the
 +// colon on its line, because a scalar at the indent of the mapping does
@@ -151,6 +152,7 @@
 +	var below string
 +	switch {
 +	case isImplicitNull(n.Value):
++		line += " null"
 +	case nullKey(n.Value):
 +		props, propsComment := f.formatNullProps(n.Value)
 +		line += " " + strings.Trim(props, " \t") + " null"

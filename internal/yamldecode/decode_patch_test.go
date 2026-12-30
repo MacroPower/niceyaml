@@ -4147,11 +4147,11 @@ func TestUnmarshalerBytesKey(t *testing.T) {
 		},
 		"alias under an explicit key without a value": {
 			src:  "m: &m x\nv:\n  ? *m\n",
-			want: "? x\n:",
+			want: "? x\n: null",
 		},
 		"alias under an explicit key without a value before a key": {
 			src:  "m: &m x\nv:\n  ? *m\n  b: 2\n",
-			want: "? x\n:\nb: 2",
+			want: "? x\n: null\nb: 2",
 		},
 		"anchor": {
 			src:  "m: &m x\nv:\n  &k a: 1\n",
@@ -4474,8 +4474,8 @@ func TestUnmarshalerKeyInsideItsAnchor(t *testing.T) {
 func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 	t.Parallel()
 
-	// The text that an unmarshaler gets writes a colon alone on the line
-	// after each explicit key of a block mapping that the document writes
+	// The text that an unmarshaler gets writes ": null" on the line after
+	// each explicit key of a block mapping that the document writes
 	// without a colon. Each next entry starts on a line of its own.
 	tcs := map[string]struct {
 		src  string
@@ -4483,183 +4483,183 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 	}{
 		"before a key": {
 			src:  "v:\n  ? a\n  b: 2\n",
-			want: "? a\n:\nb: 2",
+			want: "? a\n: null\nb: 2",
 		},
 		"before a blank line": {
 			src:  "v:\n  ? a\n\n  b: 2\n",
-			want: "? a\n\n:\nb: 2",
+			want: "? a\n\n: null\nb: 2",
 		},
 		"before an explicit key": {
 			src:  "v:\n  ? a\n  ? b\n",
-			want: "? a\n:\n? b\n:",
+			want: "? a\n: null\n? b\n: null",
 		},
 		"last key": {
 			src:  "v:\n  ? a\n",
-			want: "? a\n:",
+			want: "? a\n: null",
 		},
 		"with a comment": {
 			src:  "v:\n  ? a # c\n  b: 2\n",
-			want: "? a \n:\nb: 2",
+			want: "? a \n: null\nb: 2",
 		},
 		"before a comment line": {
 			src:  "v:\n  ? a\n  # c\n  b: 2\n",
-			want: "? a\n:\n\nb: 2",
+			want: "? a\n: null\n\nb: 2",
 		},
 		"literal with keep chomping": {
 			src:  "v:\n  ? |+\n    a\n\n  b: 2\n",
-			want: "? \"a\\n\\n\"\n:\nb: 2",
+			want: "? \"a\\n\\n\"\n: null\nb: 2",
 		},
 		"flow sequence": {
 			src:  "v:\n  ? [a]\n  b: 2\n",
-			want: "? [a]\n:\nb: 2",
+			want: "? [a]\n: null\nb: 2",
 		},
 		"compact mapping": {
 			src:  "v:\n  ? c: d\n  b: 2\n",
-			want: "? c: d\n:\nb: 2",
+			want: "? c: d\n: null\nb: 2",
 		},
 		"compact mapping with an alias key": {
 			src:  "m: &m x\nv:\n  ? *m : 1\n  b: 2\n",
-			want: "? x: 1\n:\nb: 2",
+			want: "? x: 1\n: null\nb: 2",
 		},
 		"alias": {
 			src:  "m: &m x\nv:\n  ? *m\n  b: 2\n",
-			want: "? x\n:\nb: 2",
+			want: "? x\n: null\nb: 2",
 		},
 		"nested mapping": {
 			src:  "v:\n  w:\n    a: 1\n    ? b\n    c: 2\n  d: 3\n",
-			want: "w:\n  a: 1\n  ? b\n  :\n  c: 2\nd: 3",
+			want: "w:\n  a: 1\n  ? b\n  : null\n  c: 2\nd: 3",
 		},
 		"value below a tag": {
 			src:  "v:\n  ? !!str\n    a\n  b: 2\n",
-			want: "? \n  !!str a\n:\nb: 2",
+			want: "? \n  !!str a\n: null\nb: 2",
 		},
 		"value below a tag as the last key": {
 			src:  "v:\n  ? !t\n    a\n",
-			want: "? \n  !t a\n:",
+			want: "? \n  !t a\n: null",
 		},
 		"value below a tag in a nested mapping": {
 			src:  "v:\n  w:\n    a: 1\n    ? !t\n      x\n    c: 2\n",
-			want: "w:\n  a: 1\n  ? \n    !t x\n  :\n  c: 2",
+			want: "w:\n  a: 1\n  ? \n    !t x\n  : null\n  c: 2",
 		},
 		"value below a tag in a sequence entry": {
 			src:  "v:\n  - a: 1\n    ? !t\n      x\n    b: 2\n",
-			want: "- a: 1\n  ? \n    !t x\n  :\n  b: 2",
+			want: "- a: 1\n  ? \n    !t x\n  : null\n  b: 2",
 		},
 		"literal with keep chomping below a tag": {
 			src:  "v:\n  ? !t\n    |+\n     a\n\n  b: 2\n",
-			want: "? \n  !t \"a\\n\\n\"\n:\nb: 2",
+			want: "? \n  !t \"a\\n\\n\"\n: null\nb: 2",
 		},
 		"block sequence below a tag": {
 			src:  "v:\n  ? !t\n    - a\n    - b\n  b: 2\n",
-			want: "? !t\n  - a\n  - b\n:\nb: 2",
+			want: "? !t\n  - a\n  - b\n: null\nb: 2",
 		},
 		"value below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    a\n  b: 2\n",
-			want: "? \n  !t a\n:\nb: 2",
+			want: "? \n  !t a\n: null\nb: 2",
 		},
 		"tag with a comment before a key": {
 			src:  "v:\n  ? !t # c\n  b: 2\n",
-			want: "? !t \n:\nb: 2",
+			want: "? !t \n: null\nb: 2",
 		},
 		"string tag with a comment before a key": {
 			src:  "v:\n  ? !!str # c\n  b: 2\n",
-			want: "? !!str \n:\nb: 2",
+			want: "? !!str \n: null\nb: 2",
 		},
 		"tag with a comment before an explicit key": {
 			src:  "v:\n  ? !t # c\n  ? b\n",
-			want: "? !t \n:\n? b\n:",
+			want: "? !t \n: null\n? b\n: null",
 		},
 		"tag before a key": {
 			src:  "v:\n  ? !t\n  b: 2\n",
-			want: "? !t\n:\nb: 2",
+			want: "? !t\n: null\nb: 2",
 		},
 		"anchor after a tag": {
 			src:  "v:\n  ? !t &x\n  b: 2\n",
-			want: "? &x null\n:\nb: 2",
+			want: "? &x null\n: null\nb: 2",
 		},
 		"anchor after a tag with a comment": {
 			src:  "v:\n  ? !t &x # c\n  b: 2\n",
-			want: "? &x null\n:\nb: 2",
+			want: "? &x null\n: null\nb: 2",
 		},
 		"anchor before a key": {
 			src:  "v:\n  ? &x\n  b: 2\n",
-			want: "? &x null\n:\nb: 2",
+			want: "? &x null\n: null\nb: 2",
 		},
 		"anchor with a comment before a key": {
 			src:  "v:\n  ? &x # c\n  b: 2\n",
-			want: "? &x null\n:\nb: 2",
+			want: "? &x null\n: null\nb: 2",
 		},
 		"anchor before an explicit key": {
 			src:  "v:\n  ? &x\n  ? b\n",
-			want: "? &x null\n:\n? b\n:",
+			want: "? &x null\n: null\n? b\n: null",
 		},
 		"anchor after a tag before an explicit key": {
 			src:  "v:\n  ? !t &x\n  ? b\n",
-			want: "? &x null\n:\n? b\n:",
+			want: "? &x null\n: null\n? b\n: null",
 		},
 		"anchor before an explicit key with a value": {
 			src:  "v:\n  ? &x\n  ? b\n  : 1\n",
-			want: "? &x null\n:\n? b\n: 1",
+			want: "? &x null\n: null\n? b\n: 1",
 		},
 		"anchor before an explicit key in a sequence entry": {
 			src:  "v:\n  - ? &x\n    ? b\n",
-			want: "- ? &x null\n  :\n  ? b\n  :",
+			want: "- ? &x null\n  : null\n  ? b\n  : null",
 		},
 		"double-quoted scalar before an explicit key": {
 			src:  "v:\n  ? \"a\"\n  ? b\n",
-			want: "? \"a\"\n:\n? b\n:",
+			want: "? \"a\"\n: null\n? b\n: null",
 		},
 		"flow sequence before an explicit key": {
 			src:  "v:\n  ? [a]\n  ? b\n",
-			want: "? [a]\n:\n? b\n:",
+			want: "? [a]\n: null\n? b\n: null",
 		},
 		"alias before an explicit key": {
 			src:  "m: &m x\nv:\n  ? *m\n  ? b\n",
-			want: "? x\n:\n? b\n:",
+			want: "? x\n: null\n? b\n: null",
 		},
 		"anchor before a comment line and an explicit key": {
 			src:  "v:\n  ? &x\n  # c\n  ? b\n",
-			want: "? &x null\n:\n\n? b\n:",
+			want: "? &x null\n: null\n\n? b\n: null",
 		},
 		"double-quoted scalar before comment lines and an explicit key": {
 			src:  "v:\n  ? \"a\"\n  # c\n  # d\n  ? b\n",
-			want: "? \"a\"\n:\n\n\n? b\n:",
+			want: "? \"a\"\n: null\n\n\n? b\n: null",
 		},
 		"flow sequence before a comment line and an explicit key": {
 			src:  "v:\n  ? [a]\n  # c\n  ? b\n",
-			want: "? [a]\n:\n\n? b\n:",
+			want: "? [a]\n: null\n\n? b\n: null",
 		},
 		"comment line between explicit keys in a sequence entry": {
 			src:  "v:\n  - ? a\n    # c\n    ? b\n",
-			want: "- ? a\n  :\n  \n  ? b\n  :",
+			want: "- ? a\n  : null\n  \n  ? b\n  : null",
 		},
 		"comment lines between explicit keys with a value in a sequence entry": {
 			src:  "v:\n  - ? a\n    # c\n\n    # d\n    ? b\n    : 1\n",
-			want: "- ? a\n  :\n  \n\n\n  ? b\n  : 1",
+			want: "- ? a\n  : null\n  \n\n\n  ? b\n  : 1",
 		},
 		"line comment between explicit keys in a sequence entry": {
 			src:  "v:\n  - ? a # lc\n    ? b\n",
-			want: "- ? a \n  :\n  ? b\n  :",
+			want: "- ? a \n  : null\n  ? b\n  : null",
 		},
 		"anchor before a comment line and an explicit key in a sequence entry": {
 			src:  "v:\n  - ? &x\n    # c\n    ? b\n",
-			want: "- ? &x null\n  :\n\n  ? b\n  :",
+			want: "- ? &x null\n  : null\n\n  ? b\n  : null",
 		},
 		"anchor with a line comment before an explicit key in a sequence entry": {
 			src:  "v:\n  - ? &x # lc\n    ? b\n",
-			want: "- ? &x null\n  :\n  ? b\n  :",
+			want: "- ? &x null\n  : null\n  ? b\n  : null",
 		},
 		"comment line between explicit keys in a nested mapping": {
 			src:  "v:\n  w:\n    x: 1\n    ? a\n    # c\n    ? b\n",
-			want: "w:\n  x: 1\n  ? a\n  :\n  \n  ? b\n  :",
+			want: "w:\n  x: 1\n  ? a\n  : null\n  \n  ? b\n  : null",
 		},
 		"line comment between explicit keys in a nested sequence entry": {
 			src:  "v:\n  - - ? a # lc\n      ? b\n",
-			want: "- - ? a \n    :\n    ? b\n    :",
+			want: "- - ? a \n    : null\n    ? b\n    : null",
 		},
 		"comment line before the first explicit key of a sequence entry": {
 			src:  "v:\n  -\n    # c\n    ? a\n    ? b\n",
-			want: "-\n\n  ? a\n  :\n  ? b\n  :",
+			want: "-\n\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"comment line between explicit keys with values in a sequence entry": {
 			src:  "v:\n  - ? a\n    : 1\n    # c\n    ? b\n    : 2\n",
@@ -4667,39 +4667,39 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"alias of a commented anchor with a comment line before an explicit key": {
 			src:  "a: &x # c\n  a: 1\n  # d\n  ? b\nv:\n  - *x\n",
-			want: "- # c\n  a: 1\n  ? b\n  :",
+			want: "- # c\n  a: 1\n  ? b\n  : null",
 		},
 		"alias of an anchor with comment lines before an explicit key": {
 			src:  "a: &x\n  # c\n  a: 1\n  # d\n  ? b\nv:\n  - k: *x\n",
-			want: "- k:\n   # c\n   a: 1\n   ? b\n   :",
+			want: "- k:\n   # c\n   a: 1\n   ? b\n   : null",
 		},
 		"alias of a commented anchor with a comment line between explicit keys": {
 			src:  "a: &x # c\n  ? a\n  # d\n  ? b\nv:\n  - *x\n",
-			want: "- # c\n  ? a\n  :\n  ? b\n  :",
+			want: "- # c\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"comment line between explicit keys of a tagged mapping": {
 			src:  "v: !!map\n  ? a\n  # c\n  ? b\n",
-			want: "!!map\n  ? a\n  :\n  \n  ? b\n  :",
+			want: "!!map\n  ? a\n  : null\n  \n  ? b\n  : null",
 		},
 		"alias below a key of an anchor with a comment line between explicit keys": {
 			src:  "a: &x\n  ? a\n  # d\n  ? b\nv:\n  - k:\n      *x\n",
-			want: "- k:\n      ? a\n      :\n      \n      ? b\n      :",
+			want: "- k:\n      ? a\n      : null\n      \n      ? b\n      : null",
 		},
 		"str tag after an anchor before a key": {
 			src:  "v:\n  ? &x !!str\n  b: c\n",
-			want: "? &x \"\"\n:\nb: c",
+			want: "? &x \"\"\n: null\nb: c",
 		},
 		"custom tag after an anchor before a key": {
 			src:  "v:\n  ? &x !t\n  b: 2\n",
-			want: "? &x null\n:\nb: 2",
+			want: "? &x null\n: null\nb: 2",
 		},
 		"anchor below a tag before a key": {
 			src:  "v:\n  ? !t\n    &x\n  b: 2\n",
-			want: "? \n  &x null\n:\nb: 2",
+			want: "? \n  &x null\n: null\nb: 2",
 		},
 		"tag below an anchor before a key": {
 			src:  "v:\n  ? &x\n    !t\n  b: 2\n",
-			want: "? \n  &x null\n:\nb: 2",
+			want: "? \n  &x null\n: null\nb: 2",
 		},
 		"anchor below a tag before a colon": {
 			src:  "v:\n  ? !t\n    &x\n  : 1\n",
@@ -4707,15 +4707,15 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"literal below a tag with a comment": {
 			src:  "v:\n  ? !t # c\n    |\n     a\n  b: 2\n",
-			want: "? \n  !t \"a\\n\"\n:\nb: 2",
+			want: "? \n  !t \"a\\n\"\n: null\nb: 2",
 		},
 		"nested explicit keys": {
 			src:  "v:\n  w:\n    ? a\n    ? b\n",
-			want: "w:\n  ? a\n  :\n  ? b\n  :",
+			want: "w:\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"nested explicit keys with a line comment": {
 			src:  "v:\n  w:\n    ? a\n    ? b # lc\n",
-			want: "w:\n  ? a\n  :\n  ? b \n  :",
+			want: "w:\n  ? a\n  : null\n  ? b \n  : null",
 		},
 		"nested explicit key with a value": {
 			src:  "v:\n  w:\n    ? a\n    : 1 # lc\n",
@@ -4723,55 +4723,55 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"nested anchor before an explicit key": {
 			src:  "v:\n  w:\n    ? &x\n    ? b # lc\n",
-			want: "w:\n  ? &x null\n  :\n  ? b \n  :",
+			want: "w:\n  ? &x null\n  : null\n  ? b \n  : null",
 		},
 		"nested explicit key before a key of the parent": {
 			src:  "v:\n  w:\n    ? a\n  x: 1\n",
-			want: "w:\n  ? a\n  :\nx: 1",
+			want: "w:\n  ? a\n  : null\nx: 1",
 		},
 		"anchored nested mapping": {
 			src:  "v:\n  w: &x\n    ? a\n    ? b\n",
-			want: "w: &x\n  ? a\n  :\n  ? b\n  :",
+			want: "w: &x\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"tagged nested mapping": {
 			src:  "v:\n  w: !t\n    ? a\n    ? b\n",
-			want: "w: !t\n  ? a\n  :\n  ? b\n  :",
+			want: "w: !t\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"tagged nested mapping with a line comment": {
 			src:  "v:\n  w: !t # c\n    ? a\n",
-			want: "w: !t \n  ? a\n  :",
+			want: "w: !t \n  ? a\n  : null",
 		},
 		"mapping below a dash": {
 			src:  "v:\n  -\n    ? a\n    ? b # lc\n",
-			want: "-\n  ? a\n  :\n  ? b \n  :",
+			want: "-\n  ? a\n  : null\n  ? b \n  : null",
 		},
 		"mapping below an explicit colon": {
 			src:  "v:\n  ? x\n  :\n    ? a\n",
-			want: "? x\n:\n  ? a\n  :",
+			want: "? x\n:\n  ? a\n  : null",
 		},
 		"alias of a mapping": {
 			src:  "m: &m\n  ? a\n  ? b # lc\nv:\n  w: *m\n",
-			want: "w:\n  ? a\n  :\n  ? b \n  :",
+			want: "w:\n  ? a\n  : null\n  ? b \n  : null",
 		},
 		"nested explicit key on the line of a colon": {
 			src:  "v:\n  ? a\n  : ? b\n",
-			want: "? a\n: ? b\n  :",
+			want: "? a\n: ? b\n  : null",
 		},
 		"nested explicit keys on the line of a colon": {
 			src:  "v:\n  ? x\n  : ? a\n    ? b # lc\n",
-			want: "? x\n: ? a\n  :\n  ? b \n  :",
+			want: "? x\n: ? a\n  : null\n  ? b \n  : null",
 		},
 		"nested explicit keys two blanks after a colon": {
 			src:  "v:\n  ? x\n  :  ? a\n     ? b\n",
-			want: "? x\n:  ? a\n   :\n   ? b\n   :",
+			want: "? x\n:  ? a\n   : null\n   ? b\n   : null",
 		},
 		"nested explicit keys on the line of a dash": {
 			src:  "v:\n  - ? a\n    ? b\n",
-			want: "- ? a\n  :\n  ? b\n  :",
+			want: "- ? a\n  : null\n  ? b\n  : null",
 		},
 		"nested explicit keys on the line of a key": {
 			src:  "v:\n  ? ? a\n    ? b\n  : c\n",
-			want: "? ? a\n  :\n  ? b\n  :\n: c",
+			want: "? ? a\n  : null\n  ? b\n  : null\n: c",
 		},
 		"explicit key below the start of a flow sequence": {
 			src:  "v: [\n  ? a : b\n  ]\n",
@@ -4787,11 +4787,11 @@ func TestUnmarshalerBytesExplicitKeyWithoutColon(t *testing.T) {
 		},
 		"no node as the last key": {
 			src:  "v:\n  ? \n",
-			want: "? null\n:",
+			want: "? null\n: null",
 		},
 		"no node with a comment": {
 			src:  "v:\n  ? # c\n  b: 2\n",
-			want: "? null\n:\nb: 2",
+			want: "? null\n: null\nb: 2",
 		},
 	}
 
@@ -4833,7 +4833,7 @@ func TestUnmarshal_KeyIndicatorBeforeLineBreak(t *testing.T) {
 		"mapping key": {
 			src:  "v:\n  ?\n    a: 1\n",
 			want: map[string]any{"map[a:1]": nil},
-			text: "? \n  a: 1\n:",
+			text: "? \n  a: 1\n: null",
 		},
 		"mapping key with a value": {
 			src:  "v:\n  ?\n    a: 1\n  : b\n",
@@ -4843,42 +4843,42 @@ func TestUnmarshal_KeyIndicatorBeforeLineBreak(t *testing.T) {
 		"explicit key in the key": {
 			src:  "v:\n  ?\n    ? a\n",
 			want: map[string]any{"map[a:<nil>]": nil},
-			text: "? \n  ? a\n  :\n:",
+			text: "? \n  ? a\n  : null\n: null",
 		},
 		"explicit key with colons in the key": {
 			src:  "v:\n  ?\n    ? a\n    :\n  :\n",
 			want: map[string]any{"map[a:<nil>]": nil},
-			text: "? \n  ? a\n  :\n: null",
+			text: "? \n  ? a\n  : null\n: null",
 		},
 		"comment line before an explicit key in the key": {
 			src:  "v:\n  ?\n    # c\n    ? a\n",
 			want: map[string]any{"map[a:<nil>]": nil},
-			text: "? \n\n  ? a\n  :\n:",
+			text: "? \n\n  ? a\n  : null\n: null",
 		},
 		"comment line before a mapping key": {
 			src:  "v:\n  ?\n    # c\n    a: 1\n",
 			want: map[string]any{"map[a:1]": nil},
-			text: "? \n\n  a: 1\n:",
+			text: "? \n\n  a: 1\n: null",
 		},
 		"scalar key": {
 			src:  "v:\n  ?\n    a\n",
 			want: map[string]any{"a": nil},
-			text: "? \n  a\n:",
+			text: "? \n  a\n: null",
 		},
 		"block sequence key": {
 			src:  "v:\n  ?\n    - a\n",
 			want: map[string]any{"[a]": nil},
-			text: "? \n  - a\n:",
+			text: "? \n  - a\n: null",
 		},
 		"mapping key in a sequence entry": {
 			src:  "v:\n  - ?\n      a: 1\n",
 			want: []any{map[string]any{"map[a:1]": nil}},
-			text: "- ? \n    a: 1\n  :",
+			text: "- ? \n    a: 1\n  : null",
 		},
 		"mapping key after a byte that is not UTF-8": {
 			src:  "a: \"\xff\"\nv:\n  ?\n    a: 1\n",
 			want: map[string]any{"map[a:1]": nil},
-			text: "? \n  a: 1\n:",
+			text: "? \n  a: 1\n: null",
 		},
 	}
 
@@ -4924,35 +4924,35 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 	}{
 		"anchor before a comment line and an explicit key": {
 			src:  "v:\n  ? &x\n  # c\n  ? b\n",
-			want: "? &x null\n:\n# c\n? b\n:",
+			want: "? &x null\n: null\n# c\n? b\n: null",
 		},
 		"double-quoted scalar before comment lines and an explicit key": {
 			src:  "v:\n  ? \"a\"\n  # c\n  # d\n  ? b\n",
-			want: "? \"a\"\n:\n# c\n# d\n? b\n:",
+			want: "? \"a\"\n: null\n# c\n# d\n? b\n: null",
 		},
 		"flow sequence before a comment line and an explicit key": {
 			src:  "v:\n  ? [a]\n  # c\n  ? b\n",
-			want: "? [a]\n:\n# c\n? b\n:",
+			want: "? [a]\n: null\n# c\n? b\n: null",
 		},
 		"comment line between explicit keys in a sequence entry": {
 			src:  "v:\n  - ? a\n    # c\n    ? b\n",
-			want: "- ? a\n  :\n  # c\n  ? b\n  :",
+			want: "- ? a\n  : null\n  # c\n  ? b\n  : null",
 		},
 		"line comment between explicit keys in a sequence entry": {
 			src:  "v:\n  - ? a # lc\n    ? b\n",
-			want: "- ? a # lc\n  :\n  ? b\n  :",
+			want: "- ? a # lc\n  : null\n  ? b\n  : null",
 		},
 		"anchor with a line comment before an explicit key in a sequence entry": {
 			src:  "v:\n  - ? &x # lc\n    ? b\n",
-			want: "- ? &x null # lc\n  :\n  ? b\n  :",
+			want: "- ? &x null # lc\n  : null\n  ? b\n  : null",
 		},
 		"comment lines between explicit keys with a value in a sequence entry": {
 			src:  "v:\n  - ? a\n    # c\n\n    # d\n    ? b\n    : 1\n",
-			want: "- ? a\n  :\n  # c\n\n  # d\n  ? b\n  : 1",
+			want: "- ? a\n  : null\n  # c\n\n  # d\n  ? b\n  : 1",
 		},
 		"comment line before the first explicit key of a sequence entry": {
 			src:  "v:\n  -\n    # c\n    ? a\n    ? b\n",
-			want: "-\n  # c\n  ? a\n  :\n  ? b\n  :",
+			want: "-\n  # c\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"comment line between explicit keys with values in a sequence entry": {
 			src:  "v:\n  - ? a\n    : 1\n    # c\n    ? b\n    : 2\n",
@@ -4960,15 +4960,15 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 		},
 		"alias of a commented anchor with a comment line before an explicit key": {
 			src:  "a: &x # c\n  a: 1\n  # d\n  ? b\nv:\n  - *x\n",
-			want: "- # c\n  a: 1\n  # d\n  ? b\n  :",
+			want: "- # c\n  a: 1\n  # d\n  ? b\n  : null",
 		},
 		"alias of an anchor with comment lines before an explicit key": {
 			src:  "a: &x\n  # c\n  a: 1\n  # d\n  ? b\nv:\n  - k: *x\n",
-			want: "- k:\n   # c\n   a: 1\n   # d\n   ? b\n   :",
+			want: "- k:\n   # c\n   a: 1\n   # d\n   ? b\n   : null",
 		},
 		"alias of a commented anchor with a comment line between explicit keys": {
 			src:  "a: &x # c\n  ? a\n  # d\n  ? b\nv:\n  - *x\n",
-			want: "- # c\n  ? a\n  :\n  # d\n  ? b\n  :",
+			want: "- # c\n  ? a\n  : null\n  # d\n  ? b\n  : null",
 		},
 		"line comment before an explicit key in a flow mapping": {
 			src:  "v:\n  - {a: 1, # c\n    ? b}\n",
@@ -4976,19 +4976,19 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonCommentToMap(t *testing.T) {
 		},
 		"comment line between explicit keys of a tagged mapping": {
 			src:  "v: !!map\n  ? a\n  # c\n  ? b\n",
-			want: "!!map\n  ? a\n  :\n  # c\n  ? b\n  :",
+			want: "!!map\n  ? a\n  : null\n  # c\n  ? b\n  : null",
 		},
 		"alias below a key of an anchor with a comment line between explicit keys": {
 			src:  "a: &x\n  ? a\n  # d\n  ? b\nv:\n  - k:\n      *x\n",
-			want: "- k:\n      ? a\n      :\n      # d\n      ? b\n      :",
+			want: "- k:\n      ? a\n      : null\n      # d\n      ? b\n      : null",
 		},
 		"line comment of a key before explicit keys": {
 			src:  "v:\n  k: # c\n    ? a\n    ? b\n",
-			want: "k: # c\n  ? a\n  :\n  ? b\n  :",
+			want: "k: # c\n  ? a\n  : null\n  ? b\n  : null",
 		},
 		"line comment of an anchor in a sequence entry before explicit keys": {
 			src:  "v:\n  - &x # c\n    ? a\n    ? b\n",
-			want: "- &x # c\n  ? a\n  :\n  ? b\n  :",
+			want: "- &x # c\n  ? a\n  : null\n  ? b\n  : null",
 		},
 	}
 
@@ -5167,7 +5167,7 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"no value before a key": {
 			src:  "v:\n  ? \n  :\n  b: 2\n",
-			want: "? null\n:\nb: 2",
+			want: "? null\n: null\nb: 2",
 		},
 		"value before a key": {
 			src:  "v:\n  ? \n  : 1\n  b: 2\n",
@@ -5207,19 +5207,19 @@ func TestUnmarshalerBytesExplicitKeyWithoutNode(t *testing.T) {
 		},
 		"flow mapping without a colon": {
 			src:  "v: {? , a: 1}\n",
-			want: "{? null\n    : , a: 1}",
+			want: "{? null\n    : null , a: 1}",
 		},
 		"flow mapping with an anchor": {
 			src:  "v: {? &a , a: 1}\n",
-			want: "{? &a null\n    : , a: 1}",
+			want: "{? &a null\n    : null , a: 1}",
 		},
 		"flow sequence with an anchor": {
 			src:  "v: [? &a ]\n",
-			want: "[{? &a null\n    : }]",
+			want: "[{? &a null\n    : null }]",
 		},
 		"flow mapping with a tag and an anchor": {
 			src:  "v: {? !t &a\n , a: 1}\n",
-			want: "{? &a null\n    :\n , a: 1}",
+			want: "{? &a null\n    : null\n , a: 1}",
 		},
 	}
 
@@ -5253,7 +5253,7 @@ func TestUnmarshalerBytesFlowPairWithoutValue(t *testing.T) {
 	var got struct{ V bytesValue }
 
 	require.NoError(t, yaml.Unmarshal([]byte("v: [? a]\n"), &got))
-	assert.Equal(t, "[{? a:}]", strings.TrimSpace(got.V.s))
+	assert.Equal(t, "[{? a: null}]", strings.TrimSpace(got.V.s))
 
 	var reread any
 
@@ -5638,7 +5638,7 @@ func TestUnmarshalerBytesLineCommentAfterAlias(t *testing.T) {
 		},
 		"explicit key without a value": {
 			src:  "x: &x z\nw:\n  v:\n    ? *x # d\n    u: 2\n",
-			want: "v:\n  ? z # d\n  :\n  u: 2",
+			want: "v:\n  ? z # d\n  : null\n  u: 2",
 		},
 		"single-quoted scalar on two lines": {
 			src:  "x: &x 'z\n  y'\nw:\n  v:\n    - a\n    - *x # d\n    - e\n",
@@ -7137,19 +7137,19 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"explicit key without a colon": {
 			src:  "v: [? a\n  # c\n  ]\n",
-			want: "[{? a:\n  # c\n  }]",
+			want: "[{? a: null\n  # c\n  }]",
 		},
 		"explicit keys before and after a comma": {
 			src:  "v:\n  - [? a\n    # c\n    , ? b]\n",
-			want: "- [{? a:\n  # c\n  }, {? b:}]",
+			want: "- [{? a: null\n  # c\n  }, {? b: null}]",
 		},
 		"quoted explicit key after a comma": {
 			src:  "v: [? a\n  # c\n  , ? 'b']\n",
-			want: "[{? a:\n  # c\n  }, {? 'b':}]",
+			want: "[{? a: null\n  # c\n  }, {? 'b': null}]",
 		},
 		"integer explicit key after a comma": {
 			src:  "v: [? a\n  # c\n  , ? 1]\n",
-			want: "[{? a:\n  # c\n  }, {? 1:}]",
+			want: "[{? a: null\n  # c\n  }, {? 1: null}]",
 		},
 		"trailing comma before blanks": {
 			src:  "v: [1, \n# c\n  ]\n",
@@ -7157,7 +7157,7 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"empty explicit key before blanks": {
 			src:  "v: [? \n# c\n  ]\n",
-			want: "[{? null\n    :\n# c\n  }]",
+			want: "[{? null\n    : null\n# c\n  }]",
 		},
 		"alias entry before blanks": {
 			src:  "x: &x a\nv: [*x \n# c\n  ]\n",
@@ -7165,7 +7165,7 @@ func TestUnmarshalerBytesCommentLineInFlowSequence(t *testing.T) {
 		},
 		"alias key before blanks": {
 			src:  "x: &x a\nv: [? *x \n  # c\n  ]\n",
-			want: "[{? a :\n  # c\n  }]",
+			want: "[{? a : null\n  # c\n  }]",
 		},
 		"nested flow sequence": {
 			src:  "v: [[1\n  # c\n  ], 2]\n",
@@ -7647,13 +7647,13 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 	}{
 		"explicit key in a sequence entry": {
 			src:          "v:\n  - ? # c\n      ? a\n",
-			want:         "- ? \n    ? a\n    :\n  :",
-			wantComments: "- ? \n    ? a\n    :\n  : # c",
+			want:         "- ? \n    ? a\n    : null\n  : null",
+			wantComments: "- ? \n    ? a\n    : null\n  : null # c",
 		},
 		"explicit key": {
 			src:          "v:\n  ? # c\n    ? a\n",
-			want:         "? \n  ? a\n  :\n:",
-			wantComments: "? \n  ? a\n  :\n: # c",
+			want:         "? \n  ? a\n  : null\n: null",
+			wantComments: "? \n  ? a\n  : null\n: null # c",
 		},
 		"explicit key with values": {
 			src:          "v:\n  ? # c\n    ? a\n    : 1\n  : 2\n",
@@ -7662,48 +7662,48 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		},
 		"comment line before an explicit key": {
 			src:          "v:\n  - ? # c\n      # d\n      ? a\n",
-			want:         "- ? \n\n    ? a\n    :\n  :",
-			wantComments: "- ? \n    # d\n    ? a\n    :\n  : # c",
+			want:         "- ? \n\n    ? a\n    : null\n  : null",
+			wantComments: "- ? \n    # d\n    ? a\n    : null\n  : null # c",
 		},
 		"explicit key with a comment": {
 			src:          "v:\n  - ? # c\n      ? # d\n        a\n",
-			want:         "- ? \n    ? \n      a\n    :\n  :",
-			wantComments: "- ? \n    ? \n      a\n    : # d\n  : # c",
+			want:         "- ? \n    ? \n      a\n    : null\n  : null",
+			wantComments: "- ? \n    ? \n      a\n    : null # d\n  : null # c",
 		},
 		"explicit keys": {
 			src:          "v:\n  ? # c\n    ? b\n    ? a\n",
-			want:         "? \n  ? b\n  :\n  ? a\n  :\n:",
-			wantComments: "? \n  ? b\n  :\n  ? a\n  :\n: # c",
+			want:         "? \n  ? b\n  : null\n  ? a\n  : null\n: null",
+			wantComments: "? \n  ? b\n  : null\n  ? a\n  : null\n: null # c",
 		},
 		"nested explicit key": {
 			src:          "v:\n  ? # c\n    ? ? a\n",
-			want:         "? \n  ? ? a\n    :\n  :\n:",
-			wantComments: "? \n  ? ? a\n    :\n  :\n: # c",
+			want:         "? \n  ? ? a\n    : null\n  : null\n: null",
+			wantComments: "? \n  ? ? a\n    : null\n  : null\n: null # c",
 		},
 		"explicit keys with comments": {
 			src:          "v:\n  - ? # c\n      ? # d\n        ? a\n",
-			want:         "- ? \n    ? \n      ? a\n      :\n    :\n  :",
-			wantComments: "- ? \n    ? \n      ? a\n      :\n    : # d\n  : # c",
+			want:         "- ? \n    ? \n      ? a\n      : null\n    : null\n  : null",
+			wantComments: "- ? \n    ? \n      ? a\n      : null\n    : null # d\n  : null # c",
 		},
 		"block sequence under explicit keys with comments": {
 			src:          "v:\n  ? # c\n    ? # d\n      - a\n",
-			want:         "? \n  ? \n    - a\n  :\n:",
-			wantComments: "? \n  ? \n    - a # d\n  :\n: # c",
+			want:         "? \n  ? \n    - a\n  : null\n: null",
+			wantComments: "? \n  ? \n    - a # d\n  : null\n: null # c",
 		},
 		"block sequence": {
 			src:          "v:\n  - ? # c\n      - a\n",
-			want:         "- ? \n    - a\n  :",
-			wantComments: "- ? \n    - a # c\n  :",
+			want:         "- ? \n    - a\n  : null",
+			wantComments: "- ? \n    - a # c\n  : null",
 		},
 		"block mapping": {
 			src:          "v:\n  - ? # c\n      a: 1\n",
-			want:         "- ? \n    a: 1\n  :",
-			wantComments: "- ? \n    a: 1 # c\n  :",
+			want:         "- ? \n    a: 1\n  : null",
+			wantComments: "- ? \n    a: 1 # c\n  : null",
 		},
 		"block mapping with two entries": {
 			src:          "v:\n  ? # c\n    a: 1\n    b: 2\n",
-			want:         "? \n  a: 1\n  b: 2\n:",
-			wantComments: "? \n  a: 1\n  b: 2 # c\n:",
+			want:         "? \n  a: 1\n  b: 2\n: null",
+			wantComments: "? \n  a: 1\n  b: 2 # c\n: null",
 		},
 		"scalar with a value": {
 			src:          "v:\n  ? # c\n    a\n  : 1\n",
@@ -7712,8 +7712,8 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		},
 		"tab before the comment": {
 			src:          "v:\n  ? \t# c\n    a\n",
-			want:         "? \n  a\n:",
-			wantComments: "? \n  a # c\n:",
+			want:         "? \n  a\n: null",
+			wantComments: "? \n  a # c\n: null",
 		},
 		"flow mapping": {
 			src:          "v: {? # c\n  a: 1}\n",
@@ -7732,8 +7732,8 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		},
 		"tag of a null key in a sequence entry": {
 			src:          "v:\n  - ? # c\n      !!null\n",
-			want:         "- ? \n    !!null\n  :",
-			wantComments: "- ?      !!null # c\n  :",
+			want:         "- ? \n    !!null\n  : null",
+			wantComments: "- ?      !!null # c\n  : null",
 		},
 		"tag of a null key after a blank line": {
 			src:          "v:\n  ? # c\n\n    !!str\n  : 1\n",
@@ -7747,18 +7747,18 @@ func TestUnmarshalerBytesExplicitKeyNodeBelowIndicator(t *testing.T) {
 		},
 		"blank after the indicator in a sequence entry": {
 			src:          "v:\n  - ? \n      ? a\n",
-			want:         "- ? \n    ? a\n    :\n  :",
-			wantComments: "- ? \n    ? a\n    :\n  :",
+			want:         "- ? \n    ? a\n    : null\n  : null",
+			wantComments: "- ? \n    ? a\n    : null\n  : null",
 		},
 		"blank after the indicator above a block sequence": {
 			src:          "v:\n  - ? \n      - a\n",
-			want:         "- ? \n    - a\n  :",
-			wantComments: "- ? \n    - a\n  :",
+			want:         "- ? \n    - a\n  : null",
+			wantComments: "- ? \n    - a\n  : null",
 		},
 		"blanks after the indicator above explicit keys": {
 			src:          "v:\n  ?  \n    ? b\n    ? a\n",
-			want:         "?  \n  ? b\n  :\n  ? a\n  :\n:",
-			wantComments: "?  \n  ? b\n  :\n  ? a\n  :\n:",
+			want:         "?  \n  ? b\n  : null\n  ? a\n  : null\n: null",
+			wantComments: "?  \n  ? b\n  : null\n  ? a\n  : null\n: null",
 		},
 		"tab after the indicator": {
 			src:          "v:\n  ? \t\n    a\n  : 1\n",
@@ -7825,11 +7825,11 @@ func TestUnmarshalerBytesBlanksAfterColon(t *testing.T) {
 	}{
 		"implicit key": {
 			src:  "v:\n  k: \n  j: 2\n",
-			want: "k: \nj: 2\n",
+			want: "k: null \nj: 2\n",
 		},
 		"explicit key without a node": {
 			src:  "v:\n  ?\n  : \n  j: 2\n",
-			want: "? null\n: \nj: 2\n",
+			want: "? null\n: null \nj: 2\n",
 		},
 	}
 
@@ -14469,11 +14469,11 @@ func TestSharedOrigins(t *testing.T) {
 	}{
 		"null that the document leaves out": {
 			node: shared.Values[0].Value,
-			want: "{k:}",
+			want: "{k: null}",
 		},
 		"null inside nested flow collections": {
 			node: shared.Values[1].Value,
-			want: "[1, {c: , d: 2}]",
+			want: "[1, {c: null , d: 2}]",
 		},
 		"comments": {
 			node: shared.Values[2].Value,
@@ -15879,7 +15879,7 @@ func TestUnmarshalerBytesCommentAfterFirstDash(t *testing.T) {
 		},
 		"explicit key in a nested sequence": {
 			src:  "v:\n  - - # c\n      ? a\n",
-			want: "- - # c\n    ? a\n    :",
+			want: "- - # c\n    ? a\n    : null",
 		},
 		"block sequence in a nested sequence": {
 			src:  "v:\n  - - # c\n      - a\n",
@@ -15919,7 +15919,7 @@ func TestUnmarshalerBytesCommentAfterFirstDash(t *testing.T) {
 		},
 		"nested sequence in an explicit key": {
 			src:    "v:\n  ? - # c\n      a\n",
-			want:   "? - # c\n    a\n:",
+			want:   "? - # c\n    a\n: null",
 			seqKey: true,
 		},
 		"comment lines above the dash": {
@@ -16314,7 +16314,7 @@ func TestUnmarshalerBytesFlowKeyWithoutColonLineBreak(t *testing.T) {
 	var got struct{ V bytesValue }
 
 	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
-	assert.Equal(t, "{!!str \"\" :}", strings.TrimSpace(got.V.s))
+	assert.Equal(t, "{!!str \"\" : null}", strings.TrimSpace(got.V.s))
 
 	var reread any
 
@@ -16344,7 +16344,7 @@ func TestUnmarshalerBytesFlowMergeKeyBlankLineBreak(t *testing.T) {
 	var got bytesValue
 
 	require.NoError(t, yaml.NewDecoder(bytes.NewReader(nil)).DecodeFromNode(file.Docs[0].Body, &got))
-	assert.Equal(t, "v: {&x << \n  :  }", strings.TrimSpace(got.s))
+	assert.Equal(t, "v: {&x << \n  : null  }", strings.TrimSpace(got.s))
 
 	var reread any
 
@@ -17258,7 +17258,7 @@ func TestUnmarshalerBytesPropsKeyBeforeContinuedValue(t *testing.T) {
 		},
 		"first key below a tag line without a value": {
 			src:  "v: !t\n  010:\n  b: 1\n",
-			want: "!t\n  ? 010\n  :\n  b: 1",
+			want: "!t\n  ? 010\n  : null\n  b: 1",
 		},
 		"first key below a tag line before another first key below a tag line": {
 			src:  "v: !t\n  010: !u\n    020: x\n",
@@ -17488,7 +17488,7 @@ func TestUnmarshalerBytesCoreTagOfExplicitKey(t *testing.T) {
 		},
 		"key without a colon": {
 			src:  "v:\n  ? !!foo a\n",
-			want: "? !<tag:yaml.org,2002:foo> a\n:",
+			want: "? !<tag:yaml.org,2002:foo> a\n: null",
 		},
 		"merge tag": {
 			src:  "v:\n  ? !!merge <<\n  : {a: 1}\n",
@@ -17567,7 +17567,7 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 		"empty sequence on a flow key without a colon": {
 			// Go-yaml refuses a sequence key.
 			input: "v:\n  {!!seq &x}\n",
-			want:  "{&x !!seq []:}",
+			want:  "{&x !!seq []: null}",
 		},
 		"empty sequence on an explicit flow key": {
 			// Go-yaml refuses a sequence key.
@@ -17586,7 +17586,7 @@ func TestUnmarshalTextOfCollectionTagBeforeAnchor(t *testing.T) {
 		},
 		"no node on a key with blanks before the anchor": {
 			input:    "v:\n  a:\n  !!map  &x : 1\n",
-			want:     "a:\n&x null : 1",
+			want:     "a: null\n&x null : 1",
 			upstream: true,
 		},
 		"no node at the end of the document": {
@@ -18486,9 +18486,9 @@ func TestUnmarshal_ImplicitNullAtInputEnd(t *testing.T) {
 		},
 		"explicit key": {
 			src:   "v:\n  ? a\n",
-			text:  "v:\n  ? a\n  :",
+			text:  "v:\n  ? a\n  : null",
 			stock: "v:?: null",
-			field: "? a\n:",
+			field: "? a\n: null",
 		},
 	}
 
@@ -19365,27 +19365,27 @@ func TestUnmarshalerBytesExplicitKeyWithoutColonText(t *testing.T) {
 	}{
 		"anchor before an explicit key": {
 			src:  "v:\n  ? &x\n  ? b\n",
-			want: "? &x null\n:\n? b\n:",
+			want: "? &x null\n: null\n? b\n: null",
 		},
 		"line comment between explicit keys in a sequence entry": {
 			src:  "v:\n  - ? a # c\n    ? b\n",
-			want: "- ? a \n  :\n  ? b\n  :",
+			want: "- ? a \n  : null\n  ? b\n  : null",
 		},
 		"line comment after a colon in a sequence entry": {
 			src:  "v:\n  - ? a\n    : 1 # c\n    ? b\n",
-			want: "- ? a\n  : 1 \n  ? b\n  :",
+			want: "- ? a\n  : 1 \n  ? b\n  : null",
 		},
 		"line comment of a key with a colon in a sequence entry": {
 			src:  "v:\n  - ? a # c\n    : 1\n    ? b\n",
-			want: "- ? a\n  : 1\n  ? b\n  :",
+			want: "- ? a\n  : 1\n  ? b\n  : null",
 		},
 		"line comment of a compact mapping key in a sequence entry": {
 			src:  "v:\n  - ? a: 1 # c\n    ? b\n",
-			want: "- ? a: 1 \n  :\n  ? b\n  :",
+			want: "- ? a: 1 \n  : null\n  ? b\n  : null",
 		},
 		"no node": {
 			src:  "v:\n  ? \n",
-			want: "? null\n:",
+			want: "? null\n: null",
 		},
 	}
 
@@ -21132,7 +21132,7 @@ func TestUnmarshalerBytesTabsAndBlankLinesAfterColon(t *testing.T) {
 	}{
 		"tab and blank line before the next entry": {
 			src:  "v:\n  k: \t\n\n  j: 2\n",
-			want: "k: \t\n\nj: 2",
+			want: "k: null \t\n\nj: 2",
 		},
 		"blank line before the value": {
 			src:  "v:\n  k:\n\n    1\n",
@@ -21708,7 +21708,7 @@ func TestUnmarshalerBytesCollectionTagBeforeAnchor(t *testing.T) {
 		},
 		"verbatim sequence tag on a flow key without a colon": {
 			src:  customSecondaryHead + "v: {!<tag:yaml.org,2002:seq> &x}\n",
-			want: "{&x !!seq []:}",
+			want: "{&x !!seq []: null}",
 		},
 		"verbatim sequence tag on a flow key before a colon": {
 			src:  customSecondaryHead + "v: {!<tag:yaml.org,2002:seq> &x : c}\n",
@@ -22084,11 +22084,11 @@ func TestUnmarshalerBytesAnchoredSecondaryTagWithoutContent(t *testing.T) {
 		},
 		"explicit key without a colon": {
 			src:  "m: [? &y !!null]\n",
-			want: "? &y !!null null\n:",
+			want: "? &y !!null null\n: null",
 		},
 		"anchor of a null key above a tag": {
 			src:  "m: [? &y\n   !t\n  ]\n",
-			want: "? \n &y null\n:\n",
+			want: "? \n &y null\n: null\n",
 		},
 	}
 
@@ -22175,7 +22175,7 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 		},
 		"explicit key with blanks after an anchor": {
 			src:  "v:\n  ? !!int &x  \n  c: 1\n",
-			want: "? &x !<tag:a,2000:int> \"\"  \n:\nc: 1",
+			want: "? &x !<tag:a,2000:int> \"\"  \n: null\nc: 1",
 		},
 		"explicit key under a tag that names no scalar type": {
 			src:  "v:\n  ? !!seq\n  : 1\n",
@@ -22211,7 +22211,7 @@ func TestUnmarshalerBytesSecondaryTagWithoutNode(t *testing.T) {
 		},
 		"implicit key with blanks between the tag and the anchor": {
 			src:  "v:\n  a:\n  !!int  &x : 1\n",
-			want: "a:\n&x !<tag:a,2000:int> \"\" : 1",
+			want: "a: null\n&x !<tag:a,2000:int> \"\" : 1",
 		},
 		"value under a tag that names no scalar type": {
 			src:  "v:\n  a: !!seq\n  b: 1\n",
@@ -22367,7 +22367,7 @@ func TestUnmarshalerBytesStringTagWithoutNode(t *testing.T) {
 		},
 		"explicit key in a flow sequence": {
 			src:  "v: [? !<tag:yaml.org,2002:str>]\n",
-			want: "[{? \"\" :}]",
+			want: "[{? \"\" : null}]",
 		},
 		"key of a block mapping in the flow text of an alias": {
 			src:  "x: &r\n  ? !!str &x\n  : 1\nv:\n  a: [*r]\n",
@@ -22443,7 +22443,7 @@ func TestUnmarshalerBytesBinaryTagWithoutContent(t *testing.T) {
 		},
 		"explicit key without a colon": {
 			src:  "v:\n  ? !!binary\n  ? b\n",
-			want: "? !!binary \"\" \n:\n? b\n:",
+			want: "? !!binary \"\" \n: null\n? b\n: null",
 		},
 		"anchored explicit key": {
 			src:  "v:\n  ? &x !!binary\n  : 1\n",
@@ -24513,7 +24513,7 @@ func TestUnmarshalerBytesTaggedBlockCollection(t *testing.T) {
 		},
 		"mapping with an empty first value": {
 			src:  directive + "v: !t\n  k:\n  b: 1\n",
-			want: "!t\n  k:\n  b: 1",
+			want: "!t\n  k: null\n  b: 1",
 		},
 		"sequence": {
 			src:  directive + "v: !!seq\n  - 1\n  - 2\n",
@@ -25226,7 +25226,7 @@ func TestUnmarshalerBytesAliasOfReferenceWithoutFinalNewline(t *testing.T) {
 		"last explicit key of a mapping without a colon": {
 			ref:  "a: &x\n  ? |\n    t",
 			src:  "v:\n  - *x\n  - 3\n",
-			want: "-\n  ? \"t\"\n  :\n- 3",
+			want: "-\n  ? \"t\"\n  : null\n- 3",
 		},
 		"strip chomping before an entry of its own document": {
 			ref:  "a:\n  k: &x |-\n    t\n  j: 1",
@@ -25326,94 +25326,94 @@ func TestUnmarshalerBytesExplicitKeyWithoutFinalNewline(t *testing.T) {
 	}{
 		"mapping": {
 			src:  "v:\n  ? |\n    t",
-			want: "? \"t\"\n:\n",
+			want: "? \"t\"\n: null\n",
 		},
 		"mapping in a sequence": {
 			src:  "v:\n  - 1\n  - ? |\n      t",
-			want: "- 1\n- ? \"t\"\n  :\n",
+			want: "- 1\n- ? \"t\"\n  : null\n",
 		},
 		"mapping under a tag": {
 			src:  "v: !!map\n  ? |\n    t",
-			want: "!!map\n  ? \"t\"\n  :\n",
+			want: "!!map\n  ? \"t\"\n  : null\n",
 		},
 		"later entry": {
 			src:  "v:\n  ? a\n  ? |\n    t",
-			want: "? a\n:\n? \"t\"\n:\n",
+			want: "? a\n: null\n? \"t\"\n: null\n",
 		},
 		"folded scalar": {
 			src:  "v:\n  ? >\n    t\n    u",
-			want: "? \"t u\"\n:\n",
+			want: "? \"t u\"\n: null\n",
 		},
 		"keep chomping": {
 			src:  "v:\n  ? |+\n    t",
-			want: "? \"t\"\n:\n",
+			want: "? \"t\"\n: null\n",
 		},
 		"anchor": {
 			src:  "v:\n  ? &a |\n    t",
-			want: "? &a \"t\"\n:\n",
+			want: "? &a \"t\"\n: null\n",
 		},
 		"tag": {
 			src:  "v:\n  ? !!str |\n    t",
-			want: "? !!str \"t\"\n:\n",
+			want: "? !!str \"t\"\n: null\n",
 		},
 		"comment after the header": {
 			src:  "v:\n  ? | # h\n    t",
-			want: "? \"t\" # h\n:\n",
+			want: "? \"t\" # h\n: null\n",
 		},
 		"scalar without content": {
 			src:  "v:\n  ? |",
-			want: "? \"\"\n:\n",
+			want: "? \"\"\n: null\n",
 		},
 		"last line of blanks after keep chomping": {
 			src:  "v:\n  ? |+\n    ",
-			want: "? \"\\n\"\n:\n",
+			want: "? \"\\n\"\n: null\n",
 		},
 		"last line of blanks past the indent of the scalar": {
 			src:  "v:\n  ? |\n    t\n     ",
-			want: "? \"t\\n \"\n:\n",
+			want: "? \"t\\n \"\n: null\n",
 		},
 		"indentation indicator": {
 			src:  "v:\n  ? |2+\n     t\n    u",
-			want: "? \" t\\nu\"\n:\n",
+			want: "? \" t\\nu\"\n: null\n",
 		},
 		"indentation indicator before a line of blanks": {
 			src:  "v:\n  ? |2\n      ",
-			want: "? \"  \"\n:\n",
+			want: "? \"  \"\n: null\n",
 		},
 		"scalar at the end of a mapping key": {
 			src:     "v:\n  ? a: 1\n    b: |\n      t",
-			want:    "? a: 1\n  b: |-\n    t\n:\n",
+			want:    "? a: 1\n  b: |-\n    t\n: null\n",
 			refused: true,
 		},
 		"scalar at the end of a sequence key": {
 			src:     "v:\n  ? - 1\n    - |\n      t",
-			want:    "? - 1\n  - |-\n    t\n:\n",
+			want:    "? - 1\n  - |-\n    t\n: null\n",
 			refused: true,
 		},
 		"explicit key in an explicit key": {
 			src:     "v:\n  ? ? |\n      t",
-			want:    "? ? \"t\"\n  :\n:\n",
+			want:    "? ? \"t\"\n  : null\n: null\n",
 			refused: true,
 		},
 		"alias as the whole value": {
 			ref:  "a: &x\n  ? |\n    t",
 			src:  "v: *x",
-			want: "? \"t\"\n:\n",
+			want: "? \"t\"\n: null\n",
 		},
 		"alias of an indentation indicator before a line of blanks": {
 			ref:  "a: &x\n  ? |2\n      ",
 			src:  "v: *x",
-			want: "? \"  \"\n:\n",
+			want: "? \"  \"\n: null\n",
 		},
 		"alias of an explicit key in an explicit key": {
 			ref:     "a: &x\n  ? ? |\n      t",
 			src:     "v:\n  - *x\n  - 3\n",
-			want:    "-\n  ? ? \"t\"\n    :\n  :\n- 3",
+			want:    "-\n  ? ? \"t\"\n    : null\n  : null\n- 3",
 			refused: true,
 		},
 		"scalar that ends its line": {
 			src:  "v:\n  ? |\n    t\n",
-			want: "? \"t\\n\"\n:\n",
+			want: "? \"t\\n\"\n: null\n",
 		},
 		"value of an explicit key with a colon": {
 			src:  "v:\n  ? a\n  : |\n    t",
@@ -25884,17 +25884,17 @@ func TestUnmarshalerBytesFlowKeyWithoutColonEndsLine(t *testing.T) {
 	}{
 		"custom tag": {
 			src:      "v: {!t\n  }\n",
-			want:     "v: {null :  }",
+			want:     "v: {null : null  }",
 			upstream: true,
 		},
 		"tab after a string tag": {
 			src:      "v: {!!str\t\n  ,}\n",
-			want:     "v: {!!str \"\" :}",
+			want:     "v: {!!str \"\" : null}",
 			upstream: true,
 		},
 		"merge key": {
 			src:  "v: {<< \n  }\n",
-			want: "v: {<< \n  :  }",
+			want: "v: {<< \n  : null  }",
 		},
 	}
 
@@ -26636,7 +26636,7 @@ func TestUnmarshalerBytesFlowKeyStartingWithColon(t *testing.T) {
 	}{
 		"key without a value": {
 			src:  "v: {:b}\n",
-			want: "{\":b\":}",
+			want: "{\":b\": null}",
 		},
 		"key with a value": {
 			src:  "v: {:b: c}\n",
@@ -27329,11 +27329,11 @@ func TestUnmarshalerBytesKeyAfterMapTag(t *testing.T) {
 		},
 		"second key in line with the first key": {
 			src:  "a: &x !!str k\nv:\n  - !!map *x :\n          b: 2\n",
-			want: "- !!map\n        !!str k:\n        b: 2",
+			want: "- !!map\n        !!str k: null\n        b: 2",
 		},
 		"second key after a key without a tag": {
 			src:  "v:\n  !!map a :\n        b: 2\n",
-			want: "!!map\n        a :\n        b: 2",
+			want: "!!map\n        a : null\n        b: 2",
 		},
 		"second key after a flow sequence left of the first key": {
 			src:  "v:\n  !!map a: [1,\n    2]\n        b: 2\n",
@@ -27453,7 +27453,7 @@ func TestUnmarshalerBytesBlanksAroundFlowKeyTag(t *testing.T) {
 		},
 		"blanks after the tag of a later key": {
 			src:  "v:\n  a:\n  !t  [a] : 2\n",
-			want: "a:\n!t  [a] : 2",
+			want: "a: null\n!t  [a] : 2",
 		},
 	}
 
@@ -27741,7 +27741,7 @@ func TestUnmarshalerBytesEmptyEntryBeforeBlanks(t *testing.T) {
 	// The dash of an empty entry holds the blanks after it and the line
 	// breaks that follow them. The text that an unmarshaler gets writes the
 	// null of the entry on the line of its dash, and not after those line
-	// breaks. The text can also leave the null out.
+	// breaks.
 	tcs := map[string]struct {
 		src  string
 		want string
@@ -27804,7 +27804,7 @@ func TestUnmarshalerBytesEmptyEntryBeforeBlanks(t *testing.T) {
 		},
 		"no comment": {
 			src:  "v:\n  - \n  - a\n",
-			want: "- \n- a",
+			want: "- null \n- a",
 		},
 	}
 

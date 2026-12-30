@@ -1,6 +1,6 @@
 --- a/decode.go
 +++ b/decode.go
-@@ -1453,8 +1453,12 @@
+@@ -1663,8 +1663,12 @@
  		d.addSequenceNodeCommentToMap(sequence)
  		return
  	}
@@ -13,7 +13,7 @@
  		return
  	}
  	texts := []string{}
-@@ -1491,14 +1495,80 @@
+@@ -1701,14 +1705,80 @@
  			commentPath = n.Key.GetPath()
  		}
  		d.addCommentToMap(commentPath, HeadComment(head...))
@@ -96,7 +96,7 @@
  		for idx, headComment := range node.ValueHeadComments {
 --- a/format/format.go
 +++ b/format/format.go
-@@ -2532,6 +2532,14 @@
+@@ -2386,6 +2386,14 @@
  		// it under a block node, as in "a: {'j': # c\n2}". A `<<` key
  		// keeps its comment and the colon on the line below, because
  		// go-yaml reads "<<:" as a merge key.
@@ -111,7 +111,7 @@
  		trimmed := strings.TrimRight(key, " \t")
  		ends := endsLine(keyComment)
  		indent := ""
-@@ -2542,7 +2550,11 @@
+@@ -2396,7 +2404,11 @@
  			key += keyComment + indent
  			keyComment = ""
  		} else {
@@ -124,7 +124,7 @@
  			key = trimmed
  		}
  	}
-@@ -3729,12 +3748,19 @@
+@@ -4254,12 +4266,19 @@
  }
  
  // keyLineComment reports whether a line comment follows the last token
@@ -148,7 +148,7 @@
  }
  
  // emptyAnchorKeyComment returns the comments of the name of an anchor
-@@ -3765,7 +3791,7 @@
+@@ -4290,7 +4309,7 @@
  				key, tagged = k.Value, false
  				continue
  			}
@@ -157,9 +157,9 @@
  			if own == nil || keyComment(n.Key) != own {
  				return nil
  			}
-@@ -4254,13 +4280,14 @@
- // the key on its line, as in "{!!str \"\" :}". Without that change, the
- // colon starts the next line at column 0, where the parser refuses it
+@@ -4681,13 +4700,14 @@
+ // the key on its line, as in "{!!str \"\" : null}". Without that change,
+ // the colon starts the next line at column 0, where the parser refuses it
  // under a block node. A key whose text ends with a line comment, as in
 -// "{&x a # c\n  }", keeps its text. On the line of that comment, the
 -// colon reads as a part of the comment. A plain "<<" key keeps its text
@@ -167,7 +167,7 @@
 -// line, go-yaml reads that "<<" as a merge key. When the text of such a
 -// key ends with its line break, as in "{<< \n  }", formatKey adds the
 -// indent of the token that follows the key. The colon then takes the
--// column of that token, as in "{<< \n  :  }".
+-// column of that token, as in "{<< \n  : null  }".
 +// "{&x a # c\n  }" and "{&x a\n  b # c\n  }", keeps its text. On the
 +// line of that comment, the colon reads as a part of the comment. A
 +// plain "<<" key keeps its text too, alone or under an anchor, as in
@@ -175,11 +175,11 @@
 +// merge key. When the text of such a key ends with its line break, as
 +// in "{<< \n  }" and "{&x a # c\n  }", formatKey adds the indent of the
 +// token that follows the key. The colon then takes the column of that
-+// token, as in "{<< \n  :  }" and "{&x a # c\n  : null  }".
++// token, as in "{<< \n  : null  }" and "{&x a # c\n  : null  }".
  func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode) string {
  	if f.flow == 0 && hasColon(n) && isEmptyKey(n) {
  		text := trimBreaks(f.tokenToOriginMap[n.Start], f.writtenBreaks(n.Start))
-@@ -4315,12 +4342,15 @@
+@@ -4742,12 +4762,15 @@
  			return strings.TrimRight(trimmed, " \t\r\n") + " "
  		}
  	}
@@ -199,7 +199,7 @@
  		if next := tokenAfter(keyEnd(n.Key)); next != nil && next.Position != nil {
  			return text + strings.Repeat(" ", next.Position.Column-1)
  		}
-@@ -5248,7 +5278,7 @@
+@@ -5719,7 +5742,7 @@
  		// text of an alias of the anchor, which stands in a value, take
  		// the other branches.
  		return leadingBlanks(f.origin(n.Start)) + f.bareKeyTag(n, true) +
@@ -208,7 +208,7 @@
  	}
  	if anchor, ok := n.Value.(*ast.AnchorNode); ok && f.flow == 0 && collectionTag(n) && emptyAnchor(anchor) &&
  		anchor.Start.Position.Line > n.Start.Position.Line {
-@@ -6311,7 +6354,7 @@
+@@ -6975,7 +6998,7 @@
  		name := "&" + a.Name.GetToken().Value
  		head := f.headComment(a.Comment, a.Start)
  		anchor := f.origin(a.Start) + f.propOrigin(a.Name.GetToken())
@@ -217,7 +217,7 @@
  		j := strings.Index(anchor, name)
  		if j < 0 {
  			return tag + tagComment + head + anchor + comment + f.formatNode(a.Value)
-@@ -7251,10 +7294,10 @@
+@@ -7966,10 +7989,10 @@
  		name := f.propOrigin(n.Name.GetToken())
  		trimmed := strings.TrimRight(name, " \t\r\n")
  		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
@@ -230,7 +230,7 @@
  	name := "&" + n.Name.GetToken().Value
  	var (
  		tagText, tagName, tagComment string
-@@ -7368,7 +7411,7 @@
+@@ -8090,7 +8113,7 @@
  	name := f.propOrigin(n.Name.GetToken())
  	trimmed := strings.TrimRight(name, " \t\r\n")
  	return f.origin(n.Start) + trimmed + " " + value + name[len(trimmed):] +
@@ -239,7 +239,7 @@
  }
  
  // liftedLines writes layout, the text from the "?" of an explicit key to
-@@ -8270,10 +8313,32 @@
+@@ -9224,10 +9247,32 @@
  	return f.flowProps(anchor, g, tag+" "+strings.TrimLeft(text, " \t\r\n"))
  }
  

@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -367,6 +367,11 @@
+@@ -345,6 +345,11 @@
  	// flow counts the flow collections that hold the node that the
  	// formatter writes.
  	flow int
@@ -12,7 +12,7 @@
  	// keyFlow counts the steps of flow that formatKeyText adds for the
  	// anchor of an alias key. That text sits in a block mapping, not in a
  	// flow collection.
-@@ -2166,20 +2171,47 @@
+@@ -1981,20 +1986,47 @@
  		f.move(moved)
  		defer f.unmove(moved)
  	}
@@ -68,7 +68,7 @@
  	// niceyaml: a mapping in the value sets laterPair for its own pairs. The
  	// code below reads it for n.
  	laterPair := f.laterPair
-@@ -2338,6 +2370,149 @@
+@@ -2171,6 +2203,149 @@
  	return ok && lit.Value != nil && writtenQuoted(lit)
  }
  
@@ -218,7 +218,7 @@
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner
-@@ -3597,7 +3788,11 @@
+@@ -3663,7 +3838,11 @@
  	}
  	if n.IsFlowStyle {
  		f.flow++
@@ -231,7 +231,7 @@
  		var above *ast.CommentGroupNode
  		above, inside, after = splitFlowComment(n.Comment, n)
  		ret = f.formatCommentGroup(above)
-@@ -5011,13 +5206,13 @@
+@@ -5384,13 +5563,13 @@
  	return tk != nil && tk.Position.Line > n.Start.Position.Line && !blockCollection(value)
  }
  
@@ -252,7 +252,7 @@
  // The lines that held them stay, with their comments, so the text keeps
  // its line count, as formatAnchor does for an anchor before the tag. The
  // parser gives a comment line between the tag and the anchor to the
-@@ -5459,11 +5654,12 @@
+@@ -5885,11 +6064,12 @@
  // off the indent of the text only after a line break. On the line of the
  // `?`, the first line of the node keeps that indent, but the lines after
  // it lose it. For "? # c\n    ? b\n    ? a", the text then holds
@@ -261,7 +261,7 @@
 -// `?` when the node starts on a later line. A caller that writes the
 -// comment right after the `?` drops that line break. In a flow
 -// collection, the node reads the same on the line of the `?`.
-+// "?    ? b\n  :\n  ? a", and go-yaml refuses it. In a flow collection
++// "?    ? b\n  : null\n  ? a", and go-yaml refuses it. In a flow collection
 +// under a block node, the lines after it can fall left of that node, as
 +// in "a: {?    j: # c\n2}". So formatMappingKey writes a space and a line
 +// break after the `?` when the node starts on a later line, unless
@@ -270,7 +270,7 @@
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
  	indicator := f.keyIndicator(n.Start)
  	start := startToken(n.Value)
-@@ -5474,13 +5670,88 @@
+@@ -5900,13 +6080,88 @@
  	switch {
  	case startsWithLineBreak(node):
  		indicator += " "
@@ -361,7 +361,7 @@
  // commentOnLine reports whether a comment follows tk on its line.
  func commentOnLine(tk *token.Token) bool {
  	next := tk.Next
-@@ -5589,7 +5860,11 @@
+@@ -6015,7 +6270,11 @@
  	}
  	if n.IsFlowStyle {
  		f.flow++
