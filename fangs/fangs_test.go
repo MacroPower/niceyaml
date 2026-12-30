@@ -68,10 +68,10 @@ func twoProblems() error {
 }
 
 // handle returns what a handler created with opts writes for err under
-// [testStyles]. The handler prints through [xmlPrinter] unless opts set
-// another printer.
+// [testStyles]. The handler prints through [yamltest.NewXMLPrinter] unless
+// opts set another printer.
 func handle(err error, opts ...fangs.Option) string {
-	handler := fangs.NewErrorHandler(append([]fangs.Option{fangs.WithPrinter(xmlPrinter())}, opts...)...)
+	handler := fangs.NewErrorHandler(append([]fangs.Option{fangs.WithPrinter(yamltest.NewXMLPrinter())}, opts...)...)
 
 	var buf bytes.Buffer
 
@@ -88,16 +88,6 @@ func handleAs(handler fang.ErrorHandler, profile colorprofile.Profile, err error
 	handler(&colorprofile.Writer{Forward: &buf, Profile: profile}, testStyles(), err)
 
 	return buf.String()
-}
-
-// xmlPrinter returns a printer that renders styles as XML tags, with no
-// gutter and no container frame, as [yamltest.NewXMLPrinter] does.
-func xmlPrinter() *printer.Printer {
-	return printer.New(
-		printer.WithStyles(yamltest.NewXMLStyles()),
-		printer.WithGutter(printer.NoGutter()),
-		printer.WithContainerStyle(lipgloss.NewStyle()),
-	)
 }
 
 // errAt returns an error that reports msg at the node path selects.
@@ -400,7 +390,7 @@ func TestNewErrorHandler_WithLightDarkStyles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			p := xmlPrinter()
+			p := yamltest.NewXMLPrinter()
 			handler := fangs.NewErrorHandler(fangs.WithPrinter(p), fangs.WithLightDarkStyles(tc.light, tc.dark))
 
 			// The printer keeps its own settings, such as its gutter, and
@@ -415,7 +405,7 @@ func TestNewErrorHandler_WithLightDarkStyles(t *testing.T) {
 	t.Run("the surface changes the output", func(t *testing.T) {
 		t.Parallel()
 
-		p := xmlPrinter()
+		p := yamltest.NewXMLPrinter()
 
 		assert.NotEqual(t,
 			p.With(printer.WithStyles(charm)).PrintError(err),
@@ -437,7 +427,7 @@ func TestErrorHandler_ColorProfile(t *testing.T) {
 
 	err := yamltest.Bind(t, nameValueSource(), twoProblems())
 
-	p := xmlPrinter()
+	p := yamltest.NewXMLPrinter()
 
 	styled := report(p.PrintError(err, niceyaml.WithContextLines(0)))
 	plain := report(niceyaml.FormatError(err, niceyaml.WithContextLines(0)))
@@ -480,7 +470,7 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 	))
 	err := yamltest.Bind(t, src, errAt("bad", "$.e"))
 
-	p := xmlPrinter()
+	p := yamltest.NewXMLPrinter()
 
 	tcs := map[string]struct {
 		opts   []fangs.Option

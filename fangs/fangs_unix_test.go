@@ -262,7 +262,7 @@ func TestNewErrorHandler_WithLightDarkStylesOnTerminal(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			p := xmlPrinter()
+			p := yamltest.NewXMLPrinter()
 			handler := fangs.NewErrorHandler(fangs.WithPrinter(p), fangs.WithLightDarkStyles(tc.light, dark))
 
 			want := report(p.With(
@@ -277,7 +277,7 @@ func TestNewErrorHandler_WithLightDarkStylesOnTerminal(t *testing.T) {
 	t.Run("the surface of the light theme changes the output", func(t *testing.T) {
 		t.Parallel()
 
-		p := xmlPrinter()
+		p := yamltest.NewXMLPrinter()
 
 		assert.NotEqual(t,
 			p.With(printer.WithStyles(charmLight)).PrintError(err),
@@ -288,7 +288,7 @@ func TestNewErrorHandler_WithLightDarkStylesOnTerminal(t *testing.T) {
 	t.Run("the default palette differs from the dark styles", func(t *testing.T) {
 		t.Parallel()
 
-		p := xmlPrinter()
+		p := yamltest.NewXMLPrinter()
 
 		assert.NotEqual(t,
 			p.With(printer.WithStyles(style.Default(false))).PrintError(err),
