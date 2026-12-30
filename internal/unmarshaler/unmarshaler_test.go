@@ -41,8 +41,9 @@ type bytesValue struct{}
 
 func (*bytesValue) UnmarshalYAML([]byte) error { return nil }
 
-// embedsCallback gets its UnmarshalYAML from the field it embeds. The
-// decoder prefers that method over the UnmarshalText it declares.
+// embedsCallback gets its UnmarshalYAML from the field that it embeds. The
+// decoder prefers that method to the UnmarshalText that embedsCallback
+// declares.
 type embedsCallback struct {
 	callbackValue
 }
@@ -54,7 +55,7 @@ type jsonValue struct{}
 
 func (*jsonValue) UnmarshalJSON([]byte) error { return nil }
 
-// plainValue has no method.
+// plainValue does not have any methods.
 type plainValue struct {
 	Name string `yaml:"name"`
 }
@@ -63,14 +64,14 @@ type plainValue struct {
 // [unmarshaler.Refuse].
 type refusedValue struct{}
 
-// embedsNode gets its UnmarshalYAML from the field it embeds.
+// embedsNode gets its UnmarshalYAML from the field that it embeds.
 type embedsNode struct {
 	Name string `yaml:"name"`
 
 	nodeValue
 }
 
-// embedsJSON gets its UnmarshalJSON from the field it embeds.
+// embedsJSON gets its UnmarshalJSON from the field that it embeds.
 type embedsJSON struct {
 	*jsonValue
 
@@ -85,12 +86,12 @@ func (checker) Check() error { return nil }
 // checks is an interface of one method.
 type checks interface{ Check() error }
 
-// embedsChecker gets its Check from the field it embeds.
+// embedsChecker gets its Check from the field that it embeds.
 type embedsChecker struct {
 	checker
 }
 
-// noOption is the go-yaml option of a function no test calls.
+// noOption is the go-yaml option of a function that no test calls.
 func noOption(*yamldecode.Decoder) error { return nil }
 
 func TestBase(t *testing.T) {
@@ -100,15 +101,14 @@ func TestBase(t *testing.T) {
 	assert.Equal(t, reflect.TypeFor[int](), unmarshaler.Base(reflect.TypeFor[***int]()))
 	assert.Equal(t, reflect.TypeFor[[]*int](), unmarshaler.Base(reflect.TypeFor[[]*int]()))
 
-	// A pointer type that never ends in a type that is not a pointer gives
-	// a pointer type of its chain.
+	// A type whose pointers loop gives a pointer type of its loop.
 	assert.Equal(t, reflect.TypeFor[selfPointer](), unmarshaler.Base(reflect.TypeFor[selfPointer]()))
 	assert.Equal(t, reflect.Pointer, unmarshaler.Base(reflect.TypeFor[pointerA]()).Kind())
 	assert.Equal(t, reflect.Pointer, unmarshaler.Base(reflect.TypeFor[*pointerB]()).Kind())
 }
 
-// selfPointer and the pair of pointerA and pointerB are pointer types that
-// never end in a type that is not a pointer.
+// The pointers of selfPointer loop, and so do those of the pair of
+// pointerA and pointerB.
 type (
 	selfPointer *selfPointer
 	pointerA    *pointerB
