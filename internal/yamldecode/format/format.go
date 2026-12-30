@@ -654,7 +654,7 @@ func (o *Origins) read(tk *token.Token) {
 		tk = tk.Prev
 	}
 	o.readFlowEnds(tk)
-	o.texts[tk] = tk.Origin
+	o.texts[tk] = lineBlanks(tk)
 
 	var last *token.Token
 	if tk.Type != token.CommentType {
@@ -670,7 +670,7 @@ func (o *Origins) read(tk *token.Token) {
 		if tk.Type == token.CommentType {
 			origin += commentBreaks(tk)
 			if startsBelow(tk, last) {
-				lead.text += tk.Origin
+				lead.text += lineBlanks(tk)
 				lead.lines = append(lead.lines, tk)
 				below = true
 			} else {
@@ -678,7 +678,7 @@ func (o *Origins) read(tk *token.Token) {
 			}
 			continue
 		}
-		origin += tk.Origin
+		origin += lineBlanks(tk)
 		o.texts[tk] = origin
 		if below {
 			o.leads[tk] = lead
@@ -810,6 +810,71 @@ func (f *Formatter) leadOf(tk *token.Token) (commentLead, bool) {
 		return lead, ok
 	}
 	return commentLead{}, false
+}
+
+// lineBlanks returns the origin of tk without the tabs at the start of a
+// line that go-yaml refuses in a block collection, as in
+// "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2". It rewrites only the blanks
+// around the text of tk, as emptyLines does, so the text of a scalar and
+// the content of a block scalar keep their tabs. The last token of a parse
+// loses a last line of blanks, because go-yaml can read a last line of
+// spaces into the scalar before it, as in "a: b\n  -c\n   ". It keeps the
+// blanks that follow text on its last line, because go-yaml refuses
+// "&k !t" without a blank after the tag. The tabs that indent a plain
+// scalar remain, because without them "\t--- a" would read as a document
+// marker, and go-yaml reads a tab there. lineBlanks returns an origin
+// without a tab unchanged.
+func lineBlanks(tk *token.Token) string {
+	text := tk.Origin
+	comment := tk.Type == token.CommentType
+	if !strings.Contains(text, "\t") || !comment && belowBlockHeader(tk) {
+		return text
+	}
+	if endsParse(tk) {
+		if rest := strings.TrimRight(text, " \t"); endsWithLineBreak(rest) {
+			text = rest
+		}
+	}
+	body := strings.TrimLeft(text, " \t\r\n")
+	content := strings.TrimRight(body, " \t\r\n")
+	lead, tail := text[:len(text)-len(body)], body[len(content):]
+	if comment {
+		return emptyLines(lead) + content + blanksAfter(tail)
+	}
+	if tk.Type == token.StringType {
+		start := strings.LastIndexAny(lead, "\r\n") + 1
+		return blanksAfter(lead[:start]) + lead[start:] + content + blanksAfter(tail)
+	}
+	return blanksAfter(lead) + content + blanksAfter(tail)
+}
+
+// blanksAfter returns blanks, the blanks and line breaks that follow text
+// on its line, as emptyLines writes them after the first line. The blanks
+// on that first line keep their tabs, because go-yaml reads a tab after
+// text.
+func blanksAfter(blanks string) string {
+	first := len(blanks) - len(strings.TrimLeft(blanks, " \t"))
+	return blanks[:first] + emptyLines(blanks[first:])
+}
+
+// emptyLines returns blanks, a text of blanks and line breaks, without the
+// blanks before each line break, and with a space for each tab after the
+// last one.
+func emptyLines(blanks string) string {
+	end := strings.LastIndexAny(blanks, "\r\n") + 1
+	return strings.NewReplacer(" ", "", "\t", "").Replace(blanks[:end]) +
+		strings.ReplaceAll(blanks[end:], "\t", " ")
+}
+
+// appendTail returns value, the text of an implicit null, with tail, the
+// text that colonTail returns, after it. A comment of the null can end the
+// last line of value, as in "null # c\n". The tail then starts a line, so
+// appendTail writes it as emptyLines does.
+func appendTail(value, tail string) string {
+	if endsLine(value) {
+		tail = emptyLines(tail)
+	}
+	return value + tail
 }
 
 // commentBreaks returns a line break for each line break in the text of
@@ -1778,14 +1843,14 @@ func (f *Formatter) origin(tk *token.Token) string {
 	}
 	text := f.textOf(tk)
 	if f.existsComment || tk.Type == token.ImplicitNullType {
-		text = tk.Origin
+		text = lineBlanks(tk)
 	} else {
 		text = trimBreaks(text, f.spent[tk])
 	}
 	if _, ok := f.leadOf(tk); ok && f.unread[tk] {
 		// The text from textOf starts with an empty line for each comment
 		// line. The caller writes the comment lines with unreadLead.
-		text = tk.Origin
+		text = lineBlanks(tk)
 	}
 	if value := f.tagValue(tk); value != tk.Value {
 		// The text of a token ends with its value, after the blanks, the
@@ -1817,7 +1882,7 @@ func (f *Formatter) origin(tk *token.Token) string {
 	}
 	f.commentIndent = -1
 	if cm := f.dropped[tk]; cm != nil && f.existsComment {
-		text += cm.Origin
+		text += lineBlanks(cm)
 	}
 	return f.afterAlias(text)
 }
@@ -1936,7 +2001,7 @@ func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 		if f.written[cm] && !f.leadWritten[cm] {
 			continue
 		}
-		lines += cm.Origin
+		lines += lineBlanks(cm)
 		if f.leadWritten == nil {
 			f.leadWritten = make(map[*token.Token]bool)
 		}
@@ -2023,8 +2088,7 @@ func (f *Formatter) write(cm *token.Token) {
 // propOrigin writes the origin of tk, a tag or the name of an anchor,
 // with a space in place of each tab after the value of tk. Go-yaml reads a
 // tab after a tag or an anchor name, and the text after the tab, into the
-// tag or the name. The blanks before tk, such as the indent of its line,
-// keep their tabs.
+// tag or the name. The blanks before tk are the ones that origin returns.
 func (f *Formatter) propOrigin(tk *token.Token) string {
 	if tk == nil {
 		return ""
@@ -2169,17 +2233,19 @@ func (f *Formatter) afterAlias(text string) string {
 
 // endsParse reports whether tk is the last token of its parse. It reports
 // false for the content of a block scalar, because the line breaks of that
-// content belong to its value. A comment can sit between the header of a
-// block scalar and its content.
+// content belong to its value.
 func endsParse(tk *token.Token) bool {
-	if tk.Next != nil {
-		return false
-	}
+	return tk.Next == nil && !belowBlockHeader(tk)
+}
+
+// belowBlockHeader reports whether the header of a block scalar stands
+// before tk. A comment can stand between them.
+func belowBlockHeader(tk *token.Token) bool {
 	prev := tk.Prev
 	for prev != nil && prev.Type == token.CommentType {
 		prev = prev.Prev
 	}
-	return prev == nil || (prev.Type != token.LiteralType && prev.Type != token.FoldedType)
+	return prev != nil && (prev.Type == token.LiteralType || prev.Type == token.FoldedType)
 }
 
 func (f *Formatter) formatDocument(n *ast.DocumentNode) string {
@@ -2292,7 +2358,7 @@ func (f *Formatter) headLineComment(tk *token.Token) string {
 		f.spend(cm)
 	}
 	f.write(cm)
-	return cm.Origin
+	return lineBlanks(cm)
 }
 
 // scalarOrigin returns the origin text of tk, a scalar or the header of a
@@ -2363,8 +2429,10 @@ func (f *Formatter) flowPlain(n *ast.StringNode) string {
 		return text
 	}
 	var tail string
-	if cm := f.dropped[tk]; cm != nil && f.existsComment && strings.HasSuffix(text, cm.Origin) {
-		text, tail = text[:len(text)-len(cm.Origin)], cm.Origin
+	if cm := f.dropped[tk]; cm != nil && f.existsComment {
+		if rest, ok := strings.CutSuffix(text, lineBlanks(cm)); ok {
+			text, tail = rest, text[len(rest):]
+		}
 	}
 	body := strings.TrimLeft(text, " \t\r\n")
 	content := strings.TrimRight(body, " \t\r\n")
@@ -2626,7 +2694,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 			value = f.origin(null.Token)
 		}
 		if isImplicitNull(n.Value) {
-			value += f.colonTail(n)
+			value = appendTail(value, f.colonTail(n))
 		} else {
 			value = f.colonTail(n) + value
 		}
@@ -2651,7 +2719,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 		key = f.formatAboveColon(key, above, n.Start)
 		value := f.formatAfterColon("", n.Value)
 		if isImplicitNull(n.Value) {
-			value += f.colonTail(n)
+			value = appendTail(value, f.colonTail(n))
 		} else {
 			value = f.colonTail(n) + value
 		}
@@ -2854,7 +2922,7 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	value := f.formatAfterColon(keyComment, n.Value)
 	f.movedPair, f.movedColumn, f.laterPair = movedPair, movedColumn, laterPair
 	if isImplicitNull(n.Value) {
-		value += f.colonTail(n)
+		value = appendTail(value, f.colonTail(n))
 	} else {
 		value = f.colonTail(n) + value
 	}
@@ -3869,7 +3937,7 @@ func (f *Formatter) colonTail(n *ast.MappingValueNode) string {
 	}
 	text := f.textOf(n.Start)
 	if f.existsComment {
-		text = n.Start.Origin
+		text = lineBlanks(n.Start)
 	}
 	i := strings.LastIndex(text, ":")
 	if i < 0 || !strings.ContainsAny(text[i+1:], "\r\n") {
@@ -3940,7 +4008,7 @@ func commentText(g *ast.CommentGroupNode) string {
 	var text string
 	for _, cm := range g.Comments {
 		if cm != nil && cm.Token != nil {
-			text += cm.Token.Origin
+			text += lineBlanks(cm.Token)
 		}
 	}
 	return text
@@ -4033,7 +4101,7 @@ func (f *Formatter) formatNullKeyWithColon(
 		_, comment = f.formatNullProps(key.Value)
 		if tk := key.Start.Next; comment == "" && !anchoredNull(key.Value) && f.existsComment && tk != nil &&
 			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
-			comment = tk.Origin
+			comment = lineBlanks(tk)
 		}
 		if comment == "" && !hasColon(n) {
 			comment, after = after, ""
@@ -5082,7 +5150,7 @@ func (f *Formatter) formatNullKey(key *ast.MappingKeyNode) (string, string) {
 			// The key holds a later comment, so only the tokens hold the
 			// comment on the line of the `?`.
 			f.write(tk)
-			above = tk.Origin
+			above = lineBlanks(tk)
 		}
 	}
 	props, comment := f.formatNullProps(key.Value)
@@ -8645,7 +8713,7 @@ func (f *Formatter) formatFlowSequenceEntry(before string, n *ast.SequenceEntryN
 		if strings.HasPrefix(cm.Origin, "#") && ret != "" && !strings.ContainsAny(ret[len(ret)-1:], " \t\r\n") {
 			ret += " "
 		}
-		ret += cm.Origin
+		ret += lineBlanks(cm)
 	}
 	return ret
 }
@@ -9562,7 +9630,7 @@ func (f *Formatter) tagLineComment(n *ast.TagNode) string {
 			f.spend(cm)
 		}
 		f.write(cm)
-		ret += cm.Origin
+		ret += lineBlanks(cm)
 	}
 	return ret
 }
@@ -10187,7 +10255,7 @@ func (f *Formatter) formatComment(n *ast.CommentNode) string {
 		return ""
 	}
 	f.write(n.Token)
-	return f.capCommentIndent(f.afterAlias(n.Token.Origin))
+	return f.capCommentIndent(f.afterAlias(lineBlanks(n.Token)))
 }
 
 // capCommentIndent lowers each line of text, a comment after the text of

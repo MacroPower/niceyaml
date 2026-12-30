@@ -49,6 +49,10 @@
 // holds each comment, and some of the blanks and line breaks, after that "-".
 // So the text writes such a scalar in double quotes, as in
 // "cmd: \"foo --bar\" # c" for "cmd: foo\n  --bar # c".
+// Go-yaml refuses a tab at the start of a line of a block collection. So the
+// text writes an empty line for a blank line that holds a tab. It writes a space
+// for each tab that indents a comment, as in "a: 1\n\n # c\nb: 2" for
+// "a: 1\n\t\n\t# c\nb: 2".
 // A plain "-" or "?" is a scalar only right before the colon of a pair, as in
 // "-: 1". So the text writes such a key in double quotes in the place of an
 // alias, as in "- \"-\"" for "- *x", and as the text of a map key.

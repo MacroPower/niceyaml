@@ -863,9 +863,9 @@
  	for tk.Prev != nil {
  		tk = tk.Prev
  	}
--	tokenToOriginMap[tk] = tk.Origin
+-	tokenToOriginMap[tk] = lineBlanks(tk)
 +	o.readFlowEnds(tk)
-+	o.texts[tk] = tk.Origin
++	o.texts[tk] = lineBlanks(tk)
  
 -	leads := make(map[*token.Token]commentLead)
  	var last *token.Token
@@ -874,7 +874,7 @@
 @@ -606,19 +679,137 @@
  			continue
  		}
- 		origin += tk.Origin
+ 		origin += lineBlanks(tk)
 -		tokenToOriginMap[tk] = origin
 +		o.texts[tk] = origin
  		if below {
@@ -1175,7 +1175,7 @@
 -	text := f.tokenToOriginMap[tk]
 +	text := f.textOf(tk)
  	if f.existsComment || tk.Type == token.ImplicitNullType {
- 		text = tk.Origin
+ 		text = lineBlanks(tk)
  	} else {
  		text = trimBreaks(text, f.spent[tk])
  	}
@@ -1184,7 +1184,7 @@
 +	if _, ok := f.leadOf(tk); ok && f.unread[tk] {
 +		// The text from textOf starts with an empty line for each comment
  		// line. The caller writes the comment lines with unreadLead.
- 		text = tk.Origin
+ 		text = lineBlanks(tk)
  	}
 @@ -1487,9 +1814,6 @@
  		// between a quoted key and its colon, as in "{'a'\t: 1}".
@@ -1195,7 +1195,7 @@
 -	}
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
- 		text += cm.Origin
+ 		text += lineBlanks(cm)
 @@ -1498,11 +1822,11 @@
  }
  
@@ -1318,7 +1318,7 @@
 -	text := f.tokenToOriginMap[n.Start]
 +	text := f.textOf(n.Start)
  	if f.existsComment {
- 		text = n.Start.Origin
+ 		text = lineBlanks(n.Start)
  	}
 @@ -3651,21 +3970,22 @@
  // collection, the formatter writes a colon after every key. The formatter

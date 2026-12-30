@@ -8310,6 +8310,46 @@ func TestJSONUnmarshalersFlowPlainOnSeveralLines(t *testing.T) {
 	}
 }
 
+func TestJSONUnmarshalersTabLineBelowBlockScalarAlias(t *testing.T) {
+	t.Parallel()
+
+	// The decoder reads the text of a value again before it hands JSON to
+	// an UnmarshalJSON method. That text writes the block scalar in place
+	// of the alias. A tab line or a tab before a comment line below the
+	// alias would then stand in or below the block scalar, where the
+	// decoder refuses it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tab line below the comment of the alias": {
+			input: "a: &x |\n  x\nv:\n  - *x # e\n\t\n  - 2\n",
+			want:  `["x\n", 2]`,
+		},
+		"tab before a comment line": {
+			input: "a: &x |\n  x\nv:\n  - *x\n\t# d\n  - 2\n",
+			want:  `["x\n", 2]`,
+		},
+	}
+
+	type wrapper struct {
+		V rawJSON `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := yamltest.FirstDocument(t, tc.input).Decode[wrapper](
+				t.Context(),
+				niceyaml.OverrideTypeRules(niceyaml.JSONUnmarshalers(true)),
+			)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, string(got.V))
+		})
+	}
+}
+
 // plainText holds the text that its UnmarshalText method gets.
 type plainText string
 
@@ -50373,7 +50413,7 @@ func TestDocument_Decode_TextOfBlanksAfterColon(t *testing.T) {
 		},
 		"line of a tab after the colon line": {
 			input: "v:\n  w:\n    \t\n    - a\n",
-			want:  "w:\n  \t\n  - a\n",
+			want:  "w:\n\n  - a\n",
 		},
 		"explicit key": {
 			input: "v:\n  ? k\n  : \n  j: 2\n",
@@ -52625,6 +52665,138 @@ func TestDocument_Decode_TextOfTabAfterAnchorName(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
 			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfTabLine(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets an empty line in place of a blank line
+	// that holds a tab, and a space in place of each tab that indents a
+	// comment. Go-yaml refuses a tab at the start of a line of a block
+	// collection. The content of a block scalar keeps its tabs, and so do
+	// the blanks that indent a plain scalar. Go-yaml and niceyaml read the
+	// text as the document reads it.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tab line between pairs": {
+			input: "v:\n  a: 1\n\t\n  b: 2\n",
+			want:  "a: 1\n\nb: 2\n",
+		},
+		"tab line between items": {
+			input: "v:\n  - 1\n\t\n  - 2\n",
+			want:  "- 1\n\n- 2\n",
+		},
+		"tab line below the comment of a colon": {
+			input: "v:\n  a: # c\n\t\n    1\n  b: 2\n",
+			want:  "a: # c\n\n  1\nb: 2\n",
+		},
+		"line of a space and a tab": {
+			input: "v:\n  a: 1\n \t\n  b: 2\n",
+			want:  "a: 1\n\nb: 2\n",
+		},
+		"tab line with CRLF line breaks": {
+			input: "v:\n  a: 1\r\n\t\r\n  b: 2\r\n",
+			want:  "a: 1\n\nb: 2\n",
+		},
+		"tab at the end of the document": {
+			input: "v:\n  a: 1\n\t",
+			want:  "a: 1\n",
+		},
+		"tab before a comment line": {
+			input: "v:\n  a: 1\n\t# c\n  b: 2\n",
+			want:  "a: 1\n# c\nb: 2\n",
+		},
+		"tab line above a comment line after an empty value": {
+			input: "v:\n  a: \n\t\n  # d\n  b: 2\n",
+			want:  "a: null \n\n# d\nb: 2\n",
+		},
+		"tab before a comment line after an empty item": {
+			input: "v:\n  - \n\t# d\n  - 2\n",
+			want:  "- null \n# d\n- 2\n",
+		},
+		"tab line between the comment of an explicit key and an anchor": {
+			input: "v:\n  ? # c\n\t\n    &x\n  : 1\n",
+			want:  "? # c\n\n  &x null\n: 1\n",
+		},
+		"tab line below the comment of a block scalar alias": {
+			input: "a: &x |\n  x\nv:\n  - *x # e\n\t\n  - 2\n",
+			want:  "- | # e\n  x\n- 2\n",
+		},
+		"tab before a comment line below a block scalar alias": {
+			input: "a: &x |\n  x\nv:\n  - *x\n\t# d\n  - 2\n",
+			want:  "- |\n  x\n# d\n- 2\n",
+		},
+		"tab line inside a block scalar with a comment": {
+			input: "v:\n  a: | # h\n    x\n    \t\n    y\n  b: 2\n",
+			want:  "a: | # h\n  x\n  \t\n  y\nb: 2\n",
+		},
+		"tab line at the end of a block scalar": {
+			input: "v:\n  a: |+\n    t\n    \t\n  b: 2\n",
+			want:  "a: |+\n  t\n  \t\nb: 2\n",
+		},
+		"tab line after a flow sequence that ends in a comment line": {
+			input: "v:\n  k: [? a # c\n    # d\n    ]\n\t\n  j: 2\n",
+			want:  "k: [{? a : null # c\n  # d\n  }]\n\nj: 2\n",
+		},
+		"tab after a colon between two comment lines": {
+			input: "v:\n  ? a\n  # d\n  : \t\n # e\n",
+			want:  "? a\n# d\n: null # e\n\n",
+		},
+		"tab after the colon of an empty explicit key between two comment lines": {
+			input: "v:\n  ?\n  # d\n  : \t\n # e\n",
+			want:  "? null\n# d\n: null # e\n\n",
+		},
+		"tab before a plain scalar that starts with a document start marker": {
+			input: "v:\n  \t--- a\n",
+			want:  "\t--- a\n",
+		},
+		"tab before a plain scalar of a document end marker": {
+			input: "v:\n  \t...\n",
+			want:  "\t...\n",
+		},
+		"tab after a tag at the end of the document": {
+			input: "v:\n  - &k !t\t",
+			want:  "- &k !t ",
+		},
+		"tab at the end of a block scalar with a comment": {
+			input: "v: | # h\n  x\n  \t ",
+			want:  "\"x\\n\\t \" # h\n",
+		},
+		"tab after a plain scalar with a dash line": {
+			input: "v:\n  a: b\n    -c\n    \t",
+			want:  "a: \"b -c\"\n",
+		},
+	}
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			var reread any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", reread))
+
+			again, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], again)
 		})
 	}
 }
