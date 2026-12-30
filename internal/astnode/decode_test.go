@@ -54,8 +54,8 @@ func TestStockNodeToValue(t *testing.T) {
 
 	errRegistered := errors.New("registered function")
 
-	// Go-yaml decodes a registered type through its function, and the
-	// decoder of niceyaml reads its fields.
+	// Go-yaml decodes a registered type through its function, but the decoder
+	// of niceyaml reads its fields.
 	type registered struct {
 		Name string `yaml:"name"`
 	}
@@ -79,8 +79,8 @@ func TestDecodeNode(t *testing.T) {
 	t.Parallel()
 
 	tcs := map[string]struct {
-		// The nodes that one decoder decodes in order, the last of which
-		// gives the value.
+		// The nodes that one decoder decodes in order. The last one gives the
+		// value.
 		nodes []string
 		want  any
 		err   bool

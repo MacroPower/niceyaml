@@ -118,9 +118,9 @@ func TestHasContent(t *testing.T) {
 	}
 }
 
-// step walks from node to the value of the entry that a string step names,
-// or to the element at an int step. It returns that node with the
-// [astnode.Parent] that holds it.
+// step follows steps down from node. A string step selects the value of
+// the entry with that key, and an int step selects the element at that
+// index. It returns the last node with the [astnode.Parent] that holds it.
 func step(t *testing.T, node ast.Node, steps ...any) (ast.Node, astnode.Parent) {
 	t.Helper()
 
@@ -434,7 +434,7 @@ func TestInspect(t *testing.T) {
 
 	tcs := map[string]struct {
 		node ast.Node
-		// The node types whose children the walk passes over.
+		// The node types whose children the walk skips.
 		prune map[ast.NodeType]bool
 		want  []string
 	}{
@@ -511,8 +511,8 @@ func TestSelfContaining(t *testing.T) {
 
 	shared := &ast.SequenceNode{Values: []ast.Node{&ast.StringNode{Value: "a"}}}
 
-	// Each node holds the node before it two times, so a walk of each path
-	// to a node never ends in practice.
+	// Each node holds the node before it two times, so 2^100 paths lead to
+	// the first one. A walk that follows each path does not end in practice.
 	wide := shared
 	for range 100 {
 		wide = &ast.SequenceNode{Values: []ast.Node{wide, wide}}
@@ -722,8 +722,8 @@ func TestExtentOf(t *testing.T) {
 			files[input] = file
 		}
 
-		// The parser copy gives the comment after the ":" of a key to the
-		// value below the key.
+		// The parser of yamlparse gives the comment after the ":" of a key to
+		// the value below the key.
 		for _, input := range []string{
 			stringtest.LinesLF("a: # d", "  b"),
 			stringtest.LinesLF("a: # d", "  # d2", "  b # e"),
@@ -817,9 +817,10 @@ func TestBounds(t *testing.T) {
 func TestBounds_ColonComment(t *testing.T) {
 	t.Parallel()
 
-	// The parser copy gives the comment after the ":" to the value below
-	// the key. That comment stands on the line of the key, so the bounds
-	// of the value leave it out. The bounds of the mapping keep it.
+	// The parser of yamlparse gives the comment after the ":" to the value
+	// below the key. That comment stands on the line of the key, so the
+	// bounds of the value leave it out. The bounds of the entry span it,
+	// because they start at the key.
 	tcs := map[string]struct {
 		input       string
 		first, last []string
@@ -892,8 +893,8 @@ func TestBoundsFinder(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// A walk that hands over the bounds of each anchor below a
-			// node finds the bounds of the node.
+			// A walk that adds the bounds of each anchor below a node, instead of
+			// visiting the anchor, finds the bounds of the node.
 			for _, n := range astnode.Nodes(parse(t, tc.input)) {
 				var b astnode.BoundsFinder
 
@@ -981,7 +982,7 @@ func firstEntry(t *testing.T, input string) *ast.MappingValueNode {
 }
 
 // firstCopyEntry returns the first entry of the mapping that input holds,
-// in the tree of the parser copy.
+// in the tree that [yamlparse.ParseBytes] returns.
 func firstCopyEntry(t *testing.T, input string) *ast.MappingValueNode {
 	t.Helper()
 

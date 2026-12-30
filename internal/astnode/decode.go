@@ -9,7 +9,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/internal/yamldecode"
 )
 
-// PanicError is the error of a panic of go-yaml's decoder on a node.
+// PanicError is the error that a function of this package returns when the
+// decoder panics on a node.
 type PanicError struct {
 	// Value is the value of the panic.
 	Value any
@@ -21,8 +22,8 @@ func (e *PanicError) Error() string {
 }
 
 // DecodeNode decodes node into v with dec, as
-// [yamldecode.Decoder.DecodeFromNode] does. A panic of the decoder returns
-// a [*PanicError].
+// [yamldecode.Decoder.DecodeFromNode] does. When the decoder panics,
+// DecodeNode returns a [*PanicError].
 func DecodeNode(dec *yamldecode.Decoder, node ast.Node, v any) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -34,8 +35,8 @@ func DecodeNode(dec *yamldecode.Decoder, node ast.Node, v any) (err error) {
 }
 
 // NodeToValue decodes node into v with the decoder of niceyaml, as
-// [yamldecode.NodeToValue] does. A panic of the decoder returns a
-// [*PanicError].
+// [yamldecode.NodeToValue] does. When the decoder panics, NodeToValue
+// returns a [*PanicError].
 func NodeToValue(node ast.Node, v any, opts ...yamldecode.DecodeOption) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -47,10 +48,10 @@ func NodeToValue(node ast.Node, v any, opts ...yamldecode.DecodeOption) (err err
 }
 
 // StockNodeToValue decodes node into v with go-yaml's own decoder, as
-// [yaml.NodeToValue] does. It answers what a program that decodes with
-// go-yaml reads, so the decode calls the functions that
-// [yaml.RegisterCustomUnmarshaler] registers. A panic of the decoder
-// returns a [*PanicError].
+// [yaml.NodeToValue] does. The value is the one that a program reads when
+// it decodes with go-yaml. So the decode calls the functions that
+// [yaml.RegisterCustomUnmarshaler] registers. When the decoder panics,
+// StockNodeToValue returns a [*PanicError].
 func StockNodeToValue(node ast.Node, v any) (err error) {
 	defer func() {
 		if p := recover(); p != nil {

@@ -11,12 +11,15 @@ import (
 // value that [Content] returns, except under a tag that converts a
 // collection, as [ConvertsCollection] reports. A decode does not read the
 // collection under such a tag as a collection, so Converted returns the
-// tag. The parser takes such a tag right before a collection, as in "!!str
-// {a: 1}" or "&k !!str {a: 1}", and before the anchor of one, as in "!!str
-// &k {a: 1}". It also takes one on an alias of a collection, as in "!!str
-// *k". A caller reads the tag as a scalar and does not look through it, as
-// [Content] and [Entries] do. A `<<` merge key reads its mappings through
-// every tag, so a lookup of merge sources reads them with Content.
+// tag. ConvertsCollection checks only the tag, so Converted also returns
+// such a tag over a scalar.
+//
+// The tag can stand right before a collection, as in "!!str {a: 1}" or "&k
+// !!str {a: 1}". It can also stand before the anchor of a collection, as
+// in "!!str &k {a: 1}", or on an alias of one, as in "!!str *k". A caller
+// reads the tag as a scalar. So it does not pass the tag to [Content] or
+// [Entries], which look through it. A `<<` merge key reads its mappings
+// through every tag, so a lookup of merge sources reads them with Content.
 func Converted(node ast.Node) ast.Node {
 	for !IsNil(node) {
 		switch n := node.(type) {
@@ -43,9 +46,10 @@ func Converted(node ast.Node) ast.Node {
 
 // ConvertsCollection reports whether the go-yaml decoder does not read a
 // collection under tag as a collection. The decoder refuses a collection
-// under a scalar tag such as !!str, !!null, or !!int, but a local tag such
-// as !t reads it as the collection. The decoder answers from its decode of
-// an empty mapping under the tag.
+// under a scalar tag such as !!str, !!null, or !!int. It reads a
+// collection under a local tag such as !t as that collection.
+// ConvertsCollection asks the decoder, through a decode of an empty
+// mapping under the tag.
 func ConvertsCollection(tag *ast.TagNode) bool {
 	if tag == nil || tag.Start == nil {
 		return false
@@ -71,16 +75,21 @@ func probeTag(tag *ast.TagNode) (any, bool) {
 }
 
 // WrittenNullValue returns a copy of the value of tag in which a written
-// null becomes a string node of its text. It reports false, and returns
-// nil, unless tag is the "!!str" or the "!!binary" tag of the YAML core
-// schema over a written null, also under anchors below the tag. A decode
-// reads such a null by its text, so "!!str ~" reads "~", and "!!binary
-// NULL" reads the bytes that "NULL" spells in base64. The go-yaml printer
-// writes every null node as "null", which reads back as "null", but it
-// writes the string node by its text. The string node keeps the token of
-// the null. The copy does not share a node that it changes with tag, so
-// tag stays as it was. The null that the parser puts where the text does
-// not write a value, as in "!!str" alone, is not a written null.
+// null becomes a string node of its text. It reports true only when tag is
+// the "!!str" or the "!!binary" tag of the YAML core schema over a written
+// null. Anchors can stand between the tag and the null. For any other tag,
+// WrittenNullValue returns nil and false. The null that the parser puts
+// where the text does not write a value, as in "!!str" alone, is not a
+// written null.
+//
+// A decode reads a written null under these tags by its text. So "!!str ~"
+// reads "~", and "!!binary NULL" reads the bytes that "NULL" spells in
+// base64. The go-yaml printer writes every null node as "null", which
+// reads back as "null". But it writes the string node by its text. The
+// string node keeps the token of the null.
+//
+// The copy does not share a node that it changes with tag, so
+// WrittenNullValue does not change tag.
 func WrittenNullValue(tag *ast.TagNode) (ast.Node, bool) {
 	if tag == nil || tag.Directive != nil && !yamlscan.CoreDirective(tag) {
 		return nil, false
