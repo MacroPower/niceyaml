@@ -6333,11 +6333,15 @@ func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
 // in "!!str \"0x10\"", which go-yaml reads as "0x10". A scalar whose text
 // is the string of its value, such as "1" or "true", keeps its text.
 //
+// The decoder reads a null that the document writes under a string tag as
+// its text too, as in "null" for "!!str null". Go-yaml reads it as "". So
+// the text writes every such null double-quoted, as in "!!str \"null\"".
+//
 // The decoder also reads the text of a plain scalar under a tag that
 // binaryTag reports. Go-yaml refuses each number, bool, and null there, such
 // as "!!binary 1234". So the text writes all of them double-quoted, as in
 // "!!binary \"1234\"" and "!!binary \"null\"". An implicit null has no text
-// to quote.
+// to quote, under either tag.
 func quotedScalar(n *ast.TagNode) *token.Token {
 	binary := binaryTag(n)
 	if !binary && !stringTag(n) {
@@ -6350,7 +6354,7 @@ func quotedScalar(n *ast.TagNode) *token.Token {
 	switch value.(type) {
 	case *ast.IntegerNode, *ast.FloatNode, *ast.BoolNode, *ast.InfinityNode, *ast.NanNode:
 	case *ast.NullNode:
-		if !binary || isImplicitNull(value) {
+		if isImplicitNull(value) {
 			return nil
 		}
 	default:

@@ -23626,8 +23626,9 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			upstream: true,
 		},
 		"string tag over a written null under the string tag": {
-			src:  "a: &x !!str null\nc: !!str *x\n",
-			want: "a: &x !!str null\nc: !!str \"null\"",
+			src:      "a: &x !!str null\nc: !!str *x\n",
+			want:     "a: &x !!str \"null\"\nc: !!str \"null\"",
+			upstream: true,
 		},
 		"string tag over an empty sequence tag": {
 			src:      "a: &x !!seq\nc: !!str *x\n",
@@ -23750,8 +23751,9 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			upstream: true,
 		},
 		"null tag over a written null under the string tag": {
-			src:  "a: &x !!str null\nc: {k: !!null *x}\n",
-			want: "a: &x !!str null\nc: {k: !!null null}",
+			src:      "a: &x !!str null\nc: {k: !!null *x}\n",
+			want:     "a: &x !!str \"null\"\nc: {k: !!null null}",
+			upstream: true,
 		},
 		"null tag over an empty sequence tag in a flow sequence": {
 			src:      "a: &x !!seq\nc: [!!null *x]\n",
@@ -23922,8 +23924,9 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			upstream: true,
 		},
 		"binary tag over a written null under the string tag": {
-			src:  "a: &x !!str null\nc: !!binary *x\n",
-			want: "a: &x !!str null\nc: !!binary \"null\"",
+			src:      "a: &x !!str null\nc: !!binary *x\n",
+			want:     "a: &x !!str \"null\"\nc: !!binary \"null\"",
+			upstream: true,
 		},
 		"binary tag over a written null under a secondary tag of a directive": {
 			src:  directive + "a: &x !!null null\nc: !<tag:yaml.org,2002:binary> *x\n",
@@ -24091,8 +24094,9 @@ func TestUnmarshalerBytesTaggedAlias(t *testing.T) {
 			upstream: true,
 		},
 		"string tag through an alias under a binary tag of a written null under a string tag": {
-			src:  "a: &x !!str null\nb: &y !!binary *x\nc: !!str *y\n",
-			want: "a: &x !!str null\nb: &y !!binary \"null\"\nc: !!str \"[158 233 101]\"",
+			src:      "a: &x !!str null\nb: &y !!binary *x\nc: !!str *y\n",
+			want:     "a: &x !!str \"null\"\nb: &y !!binary \"null\"\nc: !!str \"[158 233 101]\"",
+			upstream: true,
 		},
 		"string tag through an alias under a binary tag of an empty string tag": {
 			src:      "a: &x !!str\nb: &y !!binary *x\nc: !!str *y\n",

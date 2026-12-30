@@ -59887,9 +59887,9 @@ func TestDocument_Decode_TextOfTagLineComment(t *testing.T) {
 			upstream: true,
 		},
 		"verbatim str tag above a null": {
-			input: "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
-			// Go-yaml reads the null as "", and niceyaml as "null".
-			want: "# h\na: !!str # c\n  null\nb: 1\n",
+			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> # c\n    null\n  b: 1\n",
+			want:     "# h\na: !!str # c\n  \"null\"\nb: 1\n",
+			upstream: true,
 		},
 		"verbatim str tag before an anchor above an integer": {
 			input:    "v:\n  # h\n  a: !<tag:yaml.org,2002:str> &x # c\n    1\n  b: 1\n",
@@ -67660,13 +67660,12 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// tag out before an alias of a collection. After a string
 	// tag, the string of the value goes double-quoted, because both
 	// readers resolve a plain scalar there. Go-yaml and niceyaml's decoder
-	// read each text as the document reads the value. Go-yaml reads a
-	// written null under "!!str" as "", where niceyaml reads its text. It
-	// also stops at the first space of base64 text. So goYAMLReads holds
-	// what go-yaml reads for a text with either scalar. When the anchor
-	// holds an alias under a string tag or under a "!!" tag of such a
-	// directive, the decoder reads the anchor as a string. The text then
-	// holds the tag of the outer alias alone, with that string after it.
+	// read each text as the document reads the value. But go-yaml stops at
+	// the first space of base64 text, so goYAMLReads holds what go-yaml
+	// reads for a text with such a scalar. When the anchor holds an alias
+	// under a string tag or under a "!!" tag of such a directive, the
+	// decoder reads the anchor as a string. The text then holds the tag of
+	// the outer alias alone, with that string after it.
 	// When the anchor holds an alias under another core tag such as
 	// "!!int", the text holds a scalar that gives the converted value.
 	// When the anchor holds an alias under "!!null", the decoder reads it
@@ -68119,14 +68118,12 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			want:  "c: !!str \"\"\nd: 3\n",
 		},
 		"string tag before an alias of a null under the string tag": {
-			input:       "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n  d: 3\n",
-			want:        "a: &x !!str null\nc: !!str \"null\"\nd: 3\n",
-			goYAMLReads: map[string]any{"a": "", "c": "null", "d": uint64(3)},
+			input: "v:\n  a: &x !<tag:yaml.org,2002:str> null\n  c: !!str *x\n  d: 3\n",
+			want:  "a: &x !!str \"null\"\nc: !!str \"null\"\nd: 3\n",
 		},
 		"string tag before an alias of a null under the string tag in a flow sequence": {
-			input:       "v:\n  a: &x !!str null\n  c: [!!str *x]\n",
-			want:        "a: &x !!str null\nc: [ !!str \"null\"]\n",
-			goYAMLReads: map[string]any{"a": "", "c": []any{"null"}},
+			input: "v:\n  a: &x !!str null\n  c: [!!str *x]\n",
+			want:  "a: &x !!str \"null\"\nc: [ !!str \"null\"]\n",
 		},
 		"string tag before an alias of a null without a tag": {
 			input: "a: &x null\nv:\n  c: !!str *x\n  d: 3\n",
@@ -68517,8 +68514,10 @@ func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {
 	// that the document writes, as in "0x10". Go-yaml resolves the plain
 	// scalar first, so it reads "!!str 0x10" as "16", and it reads "!!str
 	// \"0x10\"" as "0x10". A scalar whose text is the string of its value
-	// keeps its text. Go-yaml and niceyaml's decoder read each text as the
-	// document reads the value.
+	// keeps its text. The method gets every null that the document writes
+	// under "!!str" double-quoted too, because go-yaml reads "!!str null" as
+	// "". Go-yaml and niceyaml's decoder read each text as the document reads
+	// the value.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -68626,6 +68625,50 @@ func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {
 		"alias of a flow sequence": {
 			input: "a: &x [&y !!str 0x10, !!str &z .inf]\nv: *x\n",
 			want:  "[&y !!str \"0x10\", &z !!str \".inf\"]",
+		},
+		"null": {
+			input: "v: !!str null\n",
+			want:  "!!str \"null\"\n",
+		},
+		"tilde": {
+			input: "v: !!str ~\n",
+			want:  "!!str \"~\"\n",
+		},
+		"null in a flow sequence": {
+			input: "v: [!!str null]\n",
+			want:  "[!!str \"null\"]\n",
+		},
+		"null in upper case": {
+			input: "v:\n  a: !!str NULL\n",
+			want:  "a: !!str \"NULL\"\n",
+		},
+		"null as an implicit key": {
+			input: "v:\n  !!str null: 1\n",
+			want:  "!!str \"null\": 1\n",
+		},
+		"null below the tag and a comment": {
+			input: "v: !!str # c\n  null\n",
+			want:  "!!str # c\n  \"null\"\n",
+		},
+		"alias of a tilde": {
+			input: "v:\n  k: &a !!str ~\n  c: *a\n",
+			want:  "k: &a !!str \"~\"\nc: !!str \"~\"\n",
+		},
+		"alias of a null outside the value": {
+			input: "a: &x !!str null\nv: *x\n",
+			want:  "!!str \"null\"\n",
+		},
+		"tag without content": {
+			input: "v: !!str\n",
+			want:  "\"\"\n",
+		},
+		"tag without content in a mapping": {
+			input: "v:\n  k: !!str\n",
+			want:  "k: \"\"\n",
+		},
+		"tag without content in a flow sequence": {
+			input: "v: [!!str , a]\n",
+			want:  "[!!str \"\" , a]\n",
 		},
 	}
 

@@ -48,6 +48,9 @@
 // Go-yaml resolves a plain scalar before it applies the tag, so it refuses a
 // number, a boolean, or a null under "!!binary". So the text writes such a
 // scalar in double quotes, as in "!!binary \"1234\"" for "!!binary 1234".
+// Go-yaml also reads a written null under "!!str" as "", and a number there as
+// the string of its value, such as "16" for "!!str 0x10". So the text writes
+// "!!str \"null\"" and "!!str \"0x10\"".
 // Go-yaml also refuses a line break between a core scalar tag, such as
 // "!!str", and the header of a block scalar. So the text writes the tag on the
 // line of the header. A block scalar can end a reference document without a
