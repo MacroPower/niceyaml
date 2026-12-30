@@ -22,9 +22,11 @@ var (
 	//go:embed menus/*.yaml
 	menus embed.FS
 
-	// A workflow command reads a percent sign, a carriage return, and a
-	// line feed in its message as markup. A property value also reads a
-	// colon and a comma as markup.
+	// In the message of a workflow command, a percent sign starts an escape
+	// sequence, and a carriage return or a line feed ends the command. In
+	// the value of a property, a comma also ends the value, and a colon can
+	// end the properties. The replacers write each of these characters as
+	// an escape sequence.
 	messageEscaper  = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
 	propertyEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
 )
@@ -42,8 +44,8 @@ func main() {
 
 	fmt.Println("\nCheck each file:")
 
-	// The program reports every file at the end, so it keeps the error of
-	// each file after it drops the source.
+	// The program reports every problem at the end, so it keeps the error
+	// of each file after it drops the source of the file.
 	var kept []error
 
 	for _, path := range names {
@@ -56,26 +58,28 @@ func main() {
 
 		// Each file gets a collector of its own. Report returns every
 		// warning that the collector holds, so a shared collector adds the
-		// warnings of earlier files to the report of this one. A collector
+		// warnings of earlier files to the report of this file. A collector
 		// also keeps the source of each of its warnings alive until the
 		// program drops the collector.
 		warnings := niceyaml.NewWarnings()
 		err = source.ValidateDocuments(warnings.Context(ctx), niceyaml.ValidatorFunc(checkMenu))
 
-		// The call returns its errors and hands its warnings to the
-		// collector. An error fails the file and a warning does not, so
-		// the outcome comes from err alone. Report joins the warnings to
-		// err. It returns the warnings of a file that passed, so the
-		// program calls Report even when err is nil.
+		// ValidateDocuments returns the errors of the check and hands its
+		// warnings to the collector. An error fails the file and a warning
+		// does not, so err alone decides whether the file failed.
+		//
+		// Report returns one error that lists the problems of err and the
+		// warnings together. For a file that passed, it returns the
+		// warnings alone. The program thus calls Report even when err is
+		// nil.
 		failed := err != nil
 
 		err = warnings.Report(err)
 		if err != nil {
 			// A bound error keeps its source alive, with every line and
-			// token of it. Detach keeps a copy of the lines that the
-			// excerpts show, so the garbage collector can free the source
-			// of this file. The error of a file that does not parse still
-			// holds the tokens of the parse.
+			// token of it. Detach returns a copy of the error that holds
+			// the lines that the excerpts show instead of the source. The
+			// garbage collector can then free the source of this file.
 			err = niceyaml.Detach(err, niceyaml.WithContextLines(1))
 			kept = append(kept, err)
 		}
@@ -95,25 +99,26 @@ func main() {
 	fmt.Println("\nPrint every problem at the end:")
 
 	// A detached error renders as it did with its source, with an excerpt
-	// for each file under the name of the file. The printer asks for 5
-	// context lines, but Detach kept 1 on either side of each problem, so
-	// each excerpt shows that 1.
+	// for each file under the name of the file. The call asks for 5 context
+	// lines, but Detach kept 1 on either side of each problem, so each
+	// excerpt shows 1 context line on either side.
 	lipgloss.Println(p.PrintError(all, niceyaml.WithContextLines(5)))
 
 	fmt.Println("\nWrite GitHub workflow commands:")
 
-	// A step writes each workflow command to its output in the form
-	// "::{level}
-	// file={name},line={line},col={col},title={title}::{message}". GitHub
-	// turns each command into an annotation on the line of the file that
-	// the line property names. The level is error, warning, or notice, and
-	// the Warning field of each problem picks between error and warning.
+	// A step of a workflow writes each command to its output in this form:
+	//
+	//	::{level} file={name},line={line},col={col},title={title}::{message}
+	//
+	// GitHub turns each command into an annotation on the line of the file
+	// that the line property names. The level is error, warning, or notice.
+	// The Warning field of a problem tells a warning from an error.
 	//
 	// The message of a problem leaves out the text that a wrapper such as
-	// fmt.Errorf added above it, and Context returns that text. The
-	// message thus reads the same whichever step of the check reports the
-	// problem, and the title of the command says which step did. A problem
-	// without a wrapper does not have a title.
+	// fmt.Errorf added around it, and Context returns that text. The
+	// message thus reads the same whichever part of the check reports the
+	// problem, and the title of the command names that part. The command of
+	// a problem without a wrapper does not have a title.
 	//
 	// Each child of a problem points at a related place, and the loop
 	// writes it as a notice. The title of the notice holds the message of
@@ -134,13 +139,13 @@ func main() {
 
 	fmt.Println("\nWrite JSON lines:")
 
-	// Each problem encodes as one object with its message, its context,
-	// its file, its document, its path, and its range. The document holds
-	// the index of the document in the file and the lines that it covers.
-	// The index, the lines, and the columns count from 0. A problem whose
-	// location did not resolve leaves the range out, and its document
-	// still says where to look. The details of a problem sit under
-	// "children".
+	// Each problem encodes as one object with fields such as its message,
+	// its context, the name of its file, its document, its path, and its
+	// range. The "document" field holds the index of the document in the
+	// file and the lines that the document covers. The index, the lines,
+	// and the columns count from 0. The object of a problem whose location
+	// did not resolve leaves out the range, but its document still says
+	// where to look. The "children" field holds the details of a problem.
 	enc := json.NewEncoder(os.Stdout)
 
 	for problem := range niceyaml.Problems(all) {
@@ -155,8 +160,9 @@ func main() {
 	fmt.Println("\nWrite a Markdown summary:")
 
 	// An ErrorReport holds the parts that PrintError draws, so a renderer
-	// of another format draws the same tree and the same excerpts. A job
-	// writes such a summary to the file that GITHUB_STEP_SUMMARY names.
+	// of another format can draw the same tree and the same excerpts. A
+	// step of a workflow writes such a summary to the file that the
+	// GITHUB_STEP_SUMMARY environment variable names.
 	rep := niceyaml.NewErrorReport(all)
 	markdownTree(rep.Tree, 0)
 
@@ -167,24 +173,24 @@ func main() {
 	}
 }
 
-// workflowCommand formats a node as a GitHub Actions workflow command at
-// level, with title above its message when title is not empty.
+// workflowCommand formats node as a GitHub Actions workflow command of the
+// given level. The command has a title only when title is not empty.
 func workflowCommand(level string, node niceyaml.ErrorTree, title string) string {
 	var props []string
 
-	// A node that is not bound to a source does not have a file. A node
-	// whose location did not resolve does not have a position. The command
-	// leaves out each property that the node lacks. GitHub then uses the
-	// default of each missing property, which is 1 for line and .github
-	// for file.
+	// A node that is not bound to a source does not have a name or a
+	// position. The command then leaves out the file and the line, and
+	// GitHub uses the default of each, which is .github for the file and 1
+	// for the line.
 	if name := node.Name(); name != "" {
 		props = append(props, "file="+propertyEscaper.Replace(name))
 	}
 
 	// A position counts from 0, and a workflow command counts from 1. A
+	// node whose location did not resolve does not have a position. A
 	// problem bound to a whole document, such as a document that no schema
-	// matches, does not have a position. The command gives it the first
-	// line of its document and no column.
+	// matches, does not have one either. The command then gives the first
+	// line of the document that the node is bound to, and no column.
 	if pos, ok := node.Position(); ok {
 		props = append(props, fmt.Sprintf("line=%d", pos.Line+1), fmt.Sprintf("col=%d", pos.Col+1))
 	} else if span, ok := node.DocumentSpan(); ok {
@@ -203,14 +209,14 @@ func workflowCommand(level string, node niceyaml.ErrorTree, title string) string
 	return command + "::" + messageEscaper.Replace(node.Message())
 }
 
-// markdownTree writes the rows of node as a nested Markdown list. A node
-// without a label, such as a join, does not add a row, and its children
-// take its place.
+// markdownTree prints the tree of node as a nested Markdown list, with the
+// item of node at depth. A node without a label, such as a join, does not
+// add an item, and its children take its place.
 func markdownTree(node niceyaml.ErrorTree, depth int) {
 	if label := node.Label(); label != "" {
 		// A label holds the message as the check wrote it and the name of
-		// the source as the program gave it. Either might hold a control
-		// character.
+		// the source as the program gave it. Each might hold a control
+		// character, so Control replaces those characters.
 		fmt.Printf("%s- %s\n", strings.Repeat("  ", depth), escape.Control(label))
 
 		depth++
@@ -221,8 +227,8 @@ func markdownTree(node niceyaml.ErrorTree, depth int) {
 	}
 }
 
-// checkMenu rejects an item that the menu lists twice and warns about an
-// item that sets its price under the old key.
+// checkMenu returns an error for each item that the menu already lists. It
+// warns about each item that sets its price under the old "pris" key.
 func checkMenu(ctx context.Context, n *niceyaml.Node) error {
 	items, err := n.Nodes(paths.Current().Child("menu").IndexAll())
 	if err != nil {
@@ -248,12 +254,13 @@ func checkMenu(ctx context.Context, n *niceyaml.Node) error {
 			first[name] = itemPath
 		}
 
-		// Nodes selects nothing for an item without the old key, so the
-		// loop warns only where "pris" appears. Key picks the key of the
-		// entry rather than its value. A warning without a location binds
-		// at the Node that reports it, so the excerpt marks the key that
-		// the message names. The warning goes to the collector of the
-		// context and does not fail the check.
+		// Nodes returns an empty slice for an item without the old key, so
+		// the loop warns only where "pris" appears. The path that Key
+		// returns selects the key of the entry rather than its value. A
+		// warning without a location binds at the Node that reports it, so
+		// the excerpt marks the key that the message names. Warn hands the
+		// warning to the collector of ctx, and the warning does not fail
+		// the check.
 		legacy, err := item.Nodes(paths.Current().Child("pris").Key())
 		if err != nil {
 			return fmt.Errorf("select old price key: %w", err)
