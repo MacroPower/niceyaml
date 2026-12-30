@@ -19,7 +19,8 @@ import (
 //go:embed demo.yaml
 var example string
 
-// milk is a milk of the menu, which both drinks read through an alias.
+// milk is the milk entry of the menu. Each drink reads the entry through
+// an alias.
 type milk struct {
 	Name string `yaml:"name"`
 	Cost int    `yaml:"cost"`
@@ -37,8 +38,9 @@ func main() {
 		return
 	}
 
-	// WithProtected protects the type fields from the Func of each Apply.
-	// The type fields tell a loader what the document holds.
+	// WithProtected protects the type fields from the edits of each Apply
+	// without WithoutProtection. The type fields tell a loader what the
+	// document holds.
 	d, err := edit.New(doc, edit.WithProtected(paths.Doc().Child("apiVersion"), paths.Doc().Child("kind")))
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -46,7 +48,8 @@ func main() {
 		return
 	}
 
-	// Each call of show prints the changes of the Doc to the file.
+	// The show function prints a diff from the text of the file to the
+	// edited text of the Doc.
 	show := func() {
 		text, err := edit.FileText(source, d)
 		if err != nil {
@@ -67,15 +70,15 @@ func main() {
 		lipgloss.Println(p.Print(result.Hunks(1)))
 	}
 
-	// WithLabel names the edits of one Apply in its messages.
+	// An Apply with this label names its edits "v2" in its error messages.
 	label := edit.WithLabel("v2")
 	drinks := paths.MustParse("$.drinks[*]")
 
 	fmt.Println("\nRoll back an Apply that fails:")
 
-	// The rename of the Kaffe succeeds, but the Latte holds a price
-	// already, so its rename fails. Each Apply is one transaction, so the
-	// Doc drops the rename of the Kaffe too.
+	// The rename of cost to price succeeds in the Kaffe. It fails in the
+	// Latte, which already holds a price. Each Apply is one transaction, so
+	// the Doc drops the rename in the Kaffe too.
 	err = d.Apply(ctx, drinks, func(_ context.Context, n *edit.Node) error {
 		return n.At(paths.Current().Child("cost")).SetKey("price")
 	}, label)
@@ -123,8 +126,8 @@ func main() {
 
 	fmt.Println("\nProtect the type fields:")
 
-	// A path that selects more than one value passes over each protected
-	// value, so a wildcard at the root skips the type fields.
+	// A path that selects more than one value skips each protected value, so
+	// this wildcard at the root does not visit the type fields.
 	err = d.Apply(ctx, paths.Doc().ChildAll(), func(_ context.Context, n *edit.Node) error {
 		fmt.Println("visit", n.Path())
 
@@ -137,8 +140,8 @@ func main() {
 	}
 
 	// A Func still reaches a protected value through At, and each edit
-	// there fails with ErrProtected. The program declared the guard, so
-	// IsInvalid does not blame the file.
+	// there fails with ErrProtected. The program declares the protected
+	// values, so the file is not at fault, and IsInvalid reports false.
 	err = d.Apply(ctx, paths.Doc(), func(ctx context.Context, root *edit.Node) error {
 		return root.At(paths.Doc().Child("kind")).Set(ctx, "Meny")
 	}, label)
@@ -147,10 +150,10 @@ func main() {
 
 	fmt.Println("\nWrite a protected value:")
 
-	// The program owns the type fields, so it writes the version that the
-	// edits migrate to in an Apply of its own. WithoutProtection lifts the
-	// guard for that one Apply, and the next Apply guards the fields
-	// again.
+	// The program owns the type fields. In a separate Apply, it writes the
+	// version that its edits migrate the file to. WithoutProtection lifts
+	// the protection for that Apply alone, so the next Apply without the
+	// option protects the fields again.
 	version := paths.Doc().Child("apiVersion")
 
 	err = d.Apply(ctx, version, func(ctx context.Context, n *edit.Node) error {
@@ -182,8 +185,8 @@ func main() {
 
 	// The milk entry defines the anchor that both drinks read. A Set there
 	// keeps the anchor and writes the new value after it, so both drinks
-	// read the new milk. The Set writes the whole value, so the comment
-	// inside the milk goes.
+	// read the new milk. The Set replaces the whole value, so it drops the
+	// comment after the old cost.
 	err = d.Apply(ctx, paths.Doc().Child("milk"), func(ctx context.Context, n *edit.Node) error {
 		m, err := n.Decode[milk](ctx)
 		if err != nil {
@@ -219,9 +222,9 @@ func main() {
 
 	fmt.Println("\nRemove an anchored value:")
 
-	// Both drinks still read the milk through their aliases, and the
-	// engine does not write a copy of the milk at an alias. So the Remove
-	// fails with ErrUnsupported, and the Doc stays as it was.
+	// Both drinks still read the milk through their aliases, and the edit
+	// package does not write a copy of the milk at an alias. So the Remove
+	// fails with ErrUnsupported, and the Apply does not change the Doc.
 	remove := func(_ context.Context, n *edit.Node) error {
 		return n.Remove()
 	}
@@ -230,11 +233,11 @@ func main() {
 	lipgloss.Println(p.PrintError(err))
 	fmt.Println("Unsupported:", errors.Is(err, edit.ErrUnsupported))
 
-	// The error asks for a Set of each alias to the value that it reads
-	// first, and its Related field names each alias. A Set at an alias
-	// replaces the alias, so after those Sets, none of the aliases reads
-	// the milk. A refused Remove leaves the Doc as it was, so the Func can
-	// make the Sets and remove the milk again in the same Apply.
+	// The error says to first set each alias to the value that it reads,
+	// and its Related field holds the path of each alias. A Set at an alias
+	// replaces the alias, so after those Sets, the document does not hold
+	// an alias of the milk. A refused Remove does not change the Doc or end
+	// the Apply, so the Func can make the Sets and then call Remove again.
 	err = d.Apply(ctx, paths.Doc().Child("milk"), func(ctx context.Context, n *edit.Node) error {
 		err := n.Remove()
 
@@ -265,9 +268,9 @@ func main() {
 		return
 	}
 
-	// Each Apply that failed left the Doc as it was. So the price rise,
-	// the new version, the new milk, the Sets of the aliases, and the
-	// removal are the only changes to the file. The Kaffe keeps the key
-	// cost, and the milk costs 7.
+	// Each Apply that failed left the Doc as it was. So the diff shows only
+	// the price rise, the new version, the new milk, the Sets of the
+	// aliases, and the removal. The Kaffe keeps the key cost, and the milk
+	// costs 7.
 	show()
 }
