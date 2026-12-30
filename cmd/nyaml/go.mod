@@ -6,7 +6,7 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.2
 	charm.land/fang/v2 v2.1.0
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/lipgloss/v2 v2.1.2
 	github.com/bmatcuk/doublestar/v4 v4.10.7
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.2

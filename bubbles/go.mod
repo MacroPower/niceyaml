@@ -7,7 +7,7 @@ replace go.jacobcolvin.com/niceyaml => ..
 require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.2
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/lipgloss/v2 v2.1.2
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/charmbracelet/x/exp/golden v0.1.0
 	github.com/stretchr/testify v1.12.1
