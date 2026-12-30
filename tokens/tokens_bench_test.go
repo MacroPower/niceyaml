@@ -19,8 +19,8 @@ func BenchmarkTokenize(b *testing.B) {
 		unit string
 		tail string
 	}{
-		// Each unit is a double-quoted scalar with a second line a tab
-		// indents. The go-yaml lexer cuts every scalar at its tab and
+		// Each unit is a double-quoted scalar with a second line that a
+		// tab indents. The go-yaml lexer cuts every scalar at its tab and
 		// reads the tab again as a token of its own.
 		{
 			name: "TabRepeats",
@@ -39,10 +39,10 @@ func BenchmarkTokenize(b *testing.B) {
 				"---",
 			),
 		},
-		// Each unit ends a key on the line of a value and goes on to the
-		// next line, inside a flow mapping in a flow sequence. YAML folds
-		// the two lines into one key, so the lexer checks at each ":"
-		// which kind of flow collection holds it.
+		// Each unit starts a key on the line of a value and continues it
+		// on the next line, inside a flow mapping in a flow sequence. YAML
+		// folds the two lines into one key, so the lexer checks at each
+		// ":" which kind of flow collection holds it.
 		{
 			name: "FoldedKeys",
 			head: "[{k",

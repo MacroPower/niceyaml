@@ -207,7 +207,8 @@ var (
 		"escape cut short after an escape": `a: "caf\u00e9 \u1"` + "\n",
 	}
 
-	// DroppedLineBreaks holds sources with line breaks the lexer drops.
+	// DroppedLineBreaks holds sources with line breaks that the lexer
+	// drops.
 	droppedLineBreaks = map[string]struct {
 		input string
 	}{
@@ -374,8 +375,8 @@ var (
 			),
 		},
 		"key after blank lines of spaces after a comment that ends with a bare cr": {
-			// The comment's Origin ends with a bare "\r", and a "\n" that
-			// opens the next Origin would join it into one CRLF.
+			// The comment's Origin ends with a bare "\r". A "\n" at the
+			// start of the next Origin joins that "\r" into one CRLF.
 			input: stringtest.JoinLF(
 				"a: 1 # c\r ",
 				"\r ",
@@ -420,9 +421,9 @@ var (
 		"value after a comment that ends with a crlf the lexer cuts": {input: "#\r\n:"},
 		"value after a line of spaces after a bare cr comment":       {input: "#\r \n:"},
 		"key after a blank line with a tab": {
-			// The blank line goes to the end of the scalar's Origin. A tab
-			// in front of a line break in the key's Origin would make the
-			// parser reject the key.
+			// The scalar's Origin ends with the blank line. The parser
+			// rejects a key whose Origin holds a tab in front of a line
+			// break.
 			input: stringtest.LinesLF(
 				"a: \"t\tb\"",
 				" \t",
@@ -441,7 +442,8 @@ var (
 		},
 	}
 
-	// DroppedWhitespace holds sources with whitespace the lexer drops.
+	// DroppedWhitespace holds sources with whitespace that the lexer
+	// drops.
 	droppedWhitespace = map[string]struct {
 		input string
 	}{
@@ -572,7 +574,7 @@ var (
 		},
 		"bad block header at the end": {
 			// The go-yaml lexer repeats the header's last rune as a token
-			// of its own when no line ending follows.
+			// of its own when a line ending does not follow.
 			input: "key: >foo",
 		},
 		"bad block header and comment at the end": {input: "k: |ab # c"},
@@ -834,7 +836,7 @@ var (
 		},
 		"hex escape swallows the quote before a header": {
 			// The lexer places the cut scalar at the fault, so its Offset
-			// says nothing about where the tokens after it start.
+			// does not show where the tokens after it start.
 			input: cutEscapeAtHeader,
 			want:  []string{"1:1:1", "1:2:2", "1:4:4", "2:1:10", "3:1:14", "3:2:15", "3:4:17"},
 		},
@@ -846,9 +848,9 @@ var (
 			want: []string{"1:1:1", "1:2:2", "1:4:4", "2:3:9"},
 		},
 		"text on the line after a tab line that swallows its indicator": {
-			// The token the lexer makes of the second tab holds the ":"
-			// that ends the line. The token of whitespace alone after it
-			// sits on the text of the next line.
+			// The token that the lexer makes of the second tab holds the
+			// ":" that ends the line. The token of whitespace alone after
+			// it sits on the text of the next line.
 			input: stringtest.JoinLF(
 				`a: "x`,
 				"\t\t:",
@@ -868,8 +870,8 @@ var (
 		},
 	}
 
-	// PositionCorpus holds sources whose tokens exercise the positions the
-	// lexer places oddly. The tests of those positions read
+	// PositionCorpus holds sources for the tests of token positions, such
+	// as sources with tokens that the lexer misplaces. Those tests read
 	// [positionSources], which adds the sources of [positionCases],
 	// [droppedWhitespace], [droppedLineBreaks], and [numericEscapes].
 	positionCorpus = map[string]string{
@@ -1129,8 +1131,8 @@ func TestTokenize_TabIndentsQuotedLine(t *testing.T) {
 	t.Parallel()
 
 	// When a tab indents a later line of a quoted scalar, the scalar's
-	// invalid token ends with the tab, and the scan goes on after it. The
-	// joined Origins equal the input, and each token on the tab's line
+	// invalid token ends with the tab. The scan continues after the tab.
+	// The joined Origins equal the input, and each token on the tab's line
 	// starts past the one before it.
 	tcs := map[string]struct {
 		input string
@@ -1338,9 +1340,9 @@ func TestTokenize_TabAfterBlockTextThatOpensWithQuote(t *testing.T) {
 
 	// Some text follows a block scalar header and opens with a quote. When
 	// a tab indents the line after such text, the lexer makes an invalid
-	// token of the text that looks like a quoted scalar it cut at a tab.
-	// The joined Origins equal the input, and each token on a line starts
-	// past the one before it.
+	// token of the text that looks like a quoted scalar that it cut at a
+	// tab. The joined Origins equal the input, and each token on a line
+	// starts past the one before it.
 	tcs := map[string]struct {
 		input string
 	}{
@@ -1447,9 +1449,9 @@ func TestTokenize_NumericEscape(t *testing.T) {
 	// closing quote as a hex digit leaves the scalar open. The lexer then
 	// makes an invalid token of the rest of the source. That token keeps
 	// the code too. So does the invalid token of a scalar that the lexer
-	// cuts at a "---" or "..." line or at an escape it rejects. When the
-	// lexer abandons a "\u" or "\U" escape, the backslash opens the next
-	// token alone.
+	// cuts at a "---" or "..." line or at an escape that it rejects. When
+	// the lexer abandons a "\u" or "\U" escape, the backslash opens the
+	// next token alone.
 	for name, input := range numericEscapes {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1578,9 +1580,10 @@ func TestTokenize_FinalBlankLines(t *testing.T) {
 func TestTokenize_FinalTabToken(t *testing.T) {
 	t.Parallel()
 
-	// The last token of each source is the invalid token the lexer makes
-	// of a tab used as indentation. It holds the "-" or ":" indicator
-	// after the tab, and it ends with the whitespace that ends the source.
+	// The last token of each source is the invalid token that the lexer
+	// makes of a tab used as indentation. It holds the "-" or ":"
+	// indicator after the tab, and it ends with the whitespace that ends
+	// the source.
 	tcs := map[string]struct {
 		input string
 		want  string // The Origin of the last token.
@@ -1648,9 +1651,9 @@ func TestTokenize_LineEndingRepeat(t *testing.T) {
 
 	// The lexer ends a tag that ends its line with the line ending and
 	// opens the next token with it again. It does the same after the
-	// invalid token it makes of text after a block scalar header. The line
-	// ending stays with the token it closes, and the next token loses the
-	// repeat.
+	// invalid token that it makes of text after a block scalar header. The
+	// copy of the scanner keeps the line ending in the token that it
+	// closes and omits the repeat.
 	tcs := map[string]struct {
 		input string
 		want  []string // The Origins of the token that ends the line and the token after it.
@@ -1872,14 +1875,14 @@ func TestTokenize_OpenFlowAtMarker(t *testing.T) {
 	t.Parallel()
 
 	// The go-yaml lexer keeps its counts of open flow collections across a
-	// marker. It reads the documents after a "{" or "[" that nothing
-	// closes as the inside of a flow collection, and misses the flow
-	// sequence after a "]" that closes nothing. Each head ends in such a
-	// document. The copy of the scanner closes the flow collections at the
-	// marker. So the tokens from the marker that opens tail on are those
-	// of tail as a source of its own, moved to where tail sits in the
-	// input. The tail of many cases is markerAndComma. Its comma reads as
-	// a flow indicator while the lexer counts a flow as open.
+	// marker. It reads the documents after an unclosed "{" or "[" as the
+	// inside of a flow collection. It misses the flow sequence after a "]"
+	// that does not close anything. Each head ends in such a document. The
+	// copy of the scanner closes the flow collections at the marker. So
+	// the tokens from the marker that opens tail on are those of tail as a
+	// source of its own, moved to where tail sits in the input. The tail
+	// of many cases is markerAndComma. Its comma reads as a flow indicator
+	// while the lexer counts a flow as open.
 	markerAndComma := stringtest.LinesLF("---", "k: v, w")
 
 	tcs := map[string]struct {
@@ -2037,8 +2040,8 @@ func TestTokenize_OpenFlowAtMarker(t *testing.T) {
 
 			tail := got[len(got)-len(want):]
 
-			// The marker keeps the whitespace the stream holds in front of
-			// it, such as the line break after a "{".
+			// The marker keeps the whitespace that the stream holds in
+			// front of it, such as the line break after a "{".
 			assert.Equal(t, want[0].Origin, strings.TrimLeft(tail[0].Origin, " \t\r\n"))
 
 			want[0].Origin = tail[0].Origin
@@ -2101,8 +2104,8 @@ func TestTokenize_EmptyContentPastEnd(t *testing.T) {
 	// The content of blank lines in a block scalar does not hold text. So
 	// when those lines end the file, the token moves to the end of the
 	// last line, even after an escape that the lexer abandons and reads
-	// again. The empty content of a block scalar without lines stays at
-	// the start of the line that ends the scalar, such as "b: 1" or a lone
+	// again. The empty content of a block scalar without lines sits at the
+	// start of the line that ends the scalar, such as "b: 1" or a lone
 	// "!".
 	tcs := map[string]struct {
 		input string
@@ -2234,8 +2237,8 @@ func TestTokenize_RestoresDroppedLineBreaks(t *testing.T) {
 	// and a "?" or ":" indicator that follows them. It also drops a blank
 	// line from a run of them after a double-quoted scalar that holds a
 	// tab. The copy of the scanner keeps them, so the Origins ahead of
-	// each token's text hold as many line breaks as the source does. The
-	// sources also go through TestTokenize_PositionsLocateText, which
+	// each token's text hold as many line breaks as the source does.
+	// TestTokenize_PositionsLocateText also reads the sources, and it
 	// checks the rune that each position names.
 	for name, tc := range droppedLineBreaks {
 		t.Run(name, func(t *testing.T) {
@@ -2248,8 +2251,8 @@ func TestTokenize_RestoresDroppedLineBreaks(t *testing.T) {
 
 				if firstTextLine(tk.Origin) != "" {
 					// The line breaks in the Origins ahead of the token
-					// and in the whitespace its own Origin opens with add
-					// up to the lines above its text.
+					// and in the whitespace that its own Origin opens with
+					// add up to the lines above its text.
 					lead := tk.Origin[:len(tk.Origin)-len(strings.TrimLeft(tk.Origin, " \t\r\n"))]
 					assert.Equal(
 						t,
@@ -2304,8 +2307,8 @@ func TestTokenize(t *testing.T) {
 			),
 		},
 		"trailing line of spaces": {input: "key: value\n  \n"},
-		// The lexer drops a tag that holds the whole source, and the
-		// placeholder token holds it.
+		// The lexer drops a tag that is the whole source, and Tokenize
+		// gives it a token.
 		"lone tag marker": {input: "!"},
 		"named tag alone": {input: "!t"},
 		"list": {
@@ -2326,12 +2329,13 @@ func TestTokenize(t *testing.T) {
 			got := tokens.Tokenize(tc.input)
 
 			// The stream covers the whole source, including the final line
-			// ending the lexer leaves out of the last Origin.
+			// ending that the lexer omits from the last Origin.
 			assert.Equal(t, tc.input, yamltest.DumpTokenOrigins(got))
 
 			if len(want) == 0 {
-				// The lexer emits nothing for whitespace alone, and
-				// Tokenize covers such a source with one token.
+				// The lexer does not emit a token for whitespace alone or
+				// for a tag alone. Tokenize covers each such source with
+				// one token.
 				if tc.input == "" {
 					assert.Empty(t, got)
 				} else {
@@ -2377,8 +2381,8 @@ func TestForParser(t *testing.T) {
 	t.Parallel()
 
 	// ForParser cuts the blank lines in front of the first text down to
-	// their line breaks, and every other Origin and every position stays.
-	// The tokens passed in keep their Origins.
+	// their line breaks, and it keeps every other Origin and every
+	// position. The tokens that it reads keep their Origins.
 	tcs := map[string]struct {
 		input string
 		want  string // The joined Origins, where they differ from the input.
@@ -2472,8 +2476,8 @@ func TestForParser(t *testing.T) {
 func TestForParser_Links(t *testing.T) {
 	t.Parallel()
 
-	// The clones of a document cut from a longer stream link to nothing
-	// outside the result, and ForParser drops nil tokens.
+	// The clones of a document cut from a longer stream do not link to any
+	// token outside the result, and ForParser drops nil tokens.
 	docs := collectGroups(docparse.SplitGroups(tokens.Tokenize(stringtest.LinesLF(
 		"a: 1",
 		"---",
@@ -2558,7 +2562,7 @@ func TestResetPositions(t *testing.T) {
 
 				assert.Equal(t, tc.want, got)
 
-				// The reset tokens are clones, so the tokens passed in
+				// The reset tokens are clones, so the tokens of the input
 				// keep their positions.
 				clones := slices.Concat(docs...)
 				require.Len(t, clones, len(tc.input))
@@ -2621,7 +2625,7 @@ func TestResetPositions(t *testing.T) {
 	t.Run("handles nil position", func(t *testing.T) {
 		t.Parallel()
 
-		// Token with nil position should not cause panic.
+		// A token with a nil position does not cause a panic.
 		input := token.Tokens{
 			&token.Token{Type: token.StringType, Value: "test", Position: nil},
 		}
@@ -2726,11 +2730,13 @@ func TestResetPositions(t *testing.T) {
 	t.Run("counts whitespace tokens ahead of the text", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer emits an invalid token holding whitespace alone for a
-		// tab that indents the line after "...". A fresh tokenize of the
-		// document's text does not emit one, so compare only the tokens
-		// with text. The raw lexer miscounts the columns after such a tab,
-		// so [tokens.Tokenize] gives the positions to compare against.
+		// The go-yaml lexer makes an invalid token of whitespace alone for
+		// a tab that indents the line after "...". It also miscounts the
+		// columns of some of these lines, such as "\t\tb: 1".
+		// [tokens.Tokenize] keeps the tab in the Origin of the marker or
+		// of the next token with text, and it counts the columns
+		// correctly. So the test reads both streams with Tokenize. It
+		// compares the tokens with text.
 		withText := func(tks token.Tokens) token.Tokens {
 			return slices.DeleteFunc(slices.Clone(tks), blankOrigin)
 		}
@@ -2787,11 +2793,11 @@ func TestResetPositions(t *testing.T) {
 	t.Run("ends a cut document where its text does", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer emits the content of a block scalar that the next
-		// document's header closes before that header, so the content ends
-		// the first document. No text follows it there, so it sits at the
-		// end of the document's last line, as a fresh tokenize of the
-		// document's text places it.
+		// When the header of the next document closes a block scalar, the
+		// lexer emits the content of the scalar before that header. So the
+		// content ends the first document. Text does not follow it there,
+		// so it sits at the end of the document's last line. A fresh
+		// tokenize of the document's text places it there too.
 		tcs := map[string]struct {
 			input string
 			want  string
@@ -2874,8 +2880,9 @@ func TestResetPositions(t *testing.T) {
 	t.Run("keeps a trailing token of a whole stream in place", func(t *testing.T) {
 		t.Parallel()
 
-		// The lexer drops the "!", but the line holding it exists, and the
-		// empty content of the block scalar stays on it.
+		// The lexer drops the "!", but Tokenize gives it the last token.
+		// The empty content of the block scalar sits on the line of the
+		// "!".
 		got := tokens.ResetPositions(tokens.Tokenize("k: |+\n!"))
 		require.NotEmpty(t, got)
 
@@ -2972,7 +2979,8 @@ func TestResetPositions(t *testing.T) {
 		t.Parallel()
 
 		// A stream that holds whitespace alone lands at 1:1:1, where
-		// [tokens.Tokenize] places the token it makes of the same text.
+		// [tokens.Tokenize] places the token that it makes of the same
+		// text.
 		tcs := map[string]struct {
 			input string
 			want  int
@@ -3056,7 +3064,7 @@ func TestResetPositions(t *testing.T) {
 
 		require.Len(t, got, 2)
 
-		// First token still has nil position.
+		// ResetPositions keeps the nil position of the first token.
 		assert.Nil(t, got[0].Position)
 
 		// ResetPositions moves the second token to line 1.
@@ -3082,11 +3090,11 @@ func positionsOf(tks token.Tokens) []string {
 func TestTokenize_Positions(t *testing.T) {
 	t.Parallel()
 
-	// Every token sits on the rune where its text starts. The lexer alone
-	// would count the trailing spaces it drops from a value. It would also
-	// run one rune short after a comment or a tag. It would place a
-	// multi-line block scalar on its last line and count a CRLF it cuts
-	// between two tokens twice.
+	// Every token sits on the rune where its text starts. The positions of
+	// the go-yaml lexer count the trailing spaces that it drops from a
+	// value. They run one rune short after a comment or a tag. The lexer
+	// places a multi-line block scalar on its last line, and it counts a
+	// CRLF twice when it cuts the CRLF between two tokens.
 	for name, tc := range positionCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -3098,7 +3106,7 @@ func TestTokenize_Positions(t *testing.T) {
 
 // positionSources returns by name the sources of [positionCorpus] and of
 // the tables that hold sources of the same kind. A source that two tables
-// hold goes by one name in both, so it runs once. The test fails when two
+// hold has the same name in both, so it runs once. The test fails when two
 // different sources share a name.
 func positionSources(t *testing.T) map[string]string {
 	t.Helper()
@@ -3207,7 +3215,7 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 
 	// The go-yaml parser reads Column and Line to decide which map or
 	// sequence a token belongs to and where a comment attaches. So moving
-	// tokens must not change the tree it builds from the stream that
+	// tokens must not change the tree that it builds from the stream that
 	// ForParser returns. The lexer drops a tag that ends the source, but
 	// Tokenize reads the tag as the lexer reads it before a final line
 	// break.
@@ -3273,9 +3281,10 @@ func TestTokenize_ParsesAsTheLexerDoes(t *testing.T) {
 				return
 			}
 
-			// The rendering of a file spaces its nodes by their Lines, so
-			// the blank lines that the lexer's positions add or drop are
-			// the one difference that Tokenize can make to it.
+			// The rendering of a file spaces its nodes by their Lines. The
+			// positions of the lexer add or drop blank lines there, and
+			// Tokenize does not make any other difference to the
+			// rendering.
 			assert.Equal(t, withoutBlankLines(want.String()), withoutBlankLines(got.String()))
 		})
 	}
