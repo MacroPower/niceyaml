@@ -10,21 +10,21 @@
 //	m.SetHeight(24)
 //	m.SetRevisions(niceyaml.NewSourceFromString(yamlContent))
 //
-// The viewport is a component in the Bubbles convention rather than a
-// [tea.Model]. [Model.Update] returns the updated Model, so hold it as a
-// field of your own model, forward messages to Update, and store the Model
-// it returns.
+// The viewport follows the component convention of Bubbles, so it is not a
+// [tea.Model]. Hold the [Model] as a field of your own model, forward
+// messages to [Model.Update], and store the updated Model that Update
+// returns.
 //
 // A [Revision] is a name and a view of the content. A [*niceyaml.Source]
-// is one, and [NewRevision] makes one from a decorated view, so a viewer
-// shows a document with its error marks in place:
+// is a Revision. [NewRevision] makes one from a view that carries marks,
+// so a viewer can show a document with its error marks in place:
 //
 //	view := source.View()
 //	niceyaml.Annotate(err, view)
 //	m.SetRevisions(yamlviewport.NewRevision(source.Name(), view))
 //
-// Search highlights go on a clone of the view, so the marks stay and the
-// viewport never changes the view itself.
+// The viewport adds its search highlights to a copy of the view. It keeps
+// the marks and never changes the view itself.
 //
 // # Revision History
 //
@@ -35,8 +35,8 @@
 // Users can navigate between revisions with Tab and Shift+Tab, and
 // [KeyMap] sets those keys.
 //
-// At a revision index greater than 0, the viewport computes and displays a
-// diff.
+// By default, the viewport computes and displays a diff at each revision
+// index greater than 0:
 //
 //	m.SetRevisions(
 //		niceyaml.NewSourceFromString(v1, niceyaml.WithName("v1")),
@@ -44,32 +44,31 @@
 //	)
 //	// Now showing diff between v1 and v2.
 //
-// A history that grows or changes while the user reads it has a method for
-// each case, and neither moves the view. [Model.AppendRevision] adds a
-// revision to the end, such as the next version from a watch, and stays on
-// the revision on display. A parent that follows the latest revision calls
-// [Model.GotoRevision] after it. [Model.ReplaceRevision] swaps one
-// revision in place, such as for a view that carries the marks of a
-// validation result that arrived after the first render:
+// The history can change while the user reads it. [Model.AppendRevision]
+// adds a revision to the end, such as the next version from a watch, and
+// keeps the revision on display. A parent that follows the latest revision
+// calls [Model.GotoRevision] after AppendRevision. [Model.ReplaceRevision]
+// replaces one revision in place. For example, a validation result might
+// arrive after the first render, and the view of the revision then carries
+// its marks:
 //
 //	view := sources[i].View()
 //	niceyaml.Annotate(err, view)
 //	m.ReplaceRevision(i, yamlviewport.NewRevision(sources[i].Name(), view))
 //
-// The same line stays at the top of the view, and the selected search
-// match stays selected.
+// Both methods keep the line at the top of the view and the selected
+// search match.
 //
-// A [DiffMode] picks the revision the viewport compares with. By default
-// it compares each revision with the one before it, and
-// [Model.SetDiffMode] can compare with the first revision instead or turn
-// the diff off. [Model.DiffBaseIndex] returns the index of the revision
+// A [DiffMode] picks the revision that the viewport compares with. By
+// default, the viewport compares each revision with the one before it.
+// [Model.SetDiffMode] can select the first revision instead, or turn the
+// diff off. [Model.DiffBaseIndex] returns the index of the revision that
 // the diff compares with, and [Model.DiffResult] returns the diff on
-// display. A parent reads the changes from that diff, such as to jump to
-// the next change or to list the changes, without computing the diff
-// again.
+// display. A parent can read the changes from that diff without computing
+// it again, such as to jump to the next change or to list the changes.
 //
-// Set [ViewModeHunks] via [Model.SetViewMode] to render a condensed diff
-// showing only changed lines with surrounding context, or
+// Pass [ViewModeHunks] to [Model.SetViewMode] to render a condensed diff
+// that shows only the changed lines and the lines around them. Pass
 // [ViewModeSideBySide] to render the before and after content in two
 // panes. [Model.ToggleViewMode] cycles through the view modes. A view mode
 // is a presentation of a diff. Without a diff every mode renders the
@@ -77,31 +76,33 @@
 // shows.
 //
 // A change of view mode, diff mode, or hunk context keeps the selected
-// search match. A new view that does not show that match selects the first
-// match at or after its place in the current revision. Hunks that leave
-// out the line of the match thus select the next match after it. The
-// change selects the first match when no match follows.
+// search match. When the new view does not show that match, the change
+// selects the first match at or after its place in the current revision.
+// When hunks leave out the line of the match, the change thus selects the
+// next match after it. The change selects the first match when no match
+// follows.
 //
 // The change repeats the last search scroll or [Model.Reveal] while the
-// line the scroll left at the top stays at the top. It scrolls to the
+// line that the scroll left at the top remains there. It scrolls to the
 // selected match, or it reveals the same [Hit]. Otherwise it keeps the
 // line at the top of the view, and the view might not show the selected
-// match. A reader who steps to a match and then scrolls on thus keeps the
-// place they read. A new view without a match, or one that does not show
-// the Hit, keeps the line at the top too.
+// match. A reader who steps to a match and then scrolls on thus keeps
+// their place. The change also keeps the line at the top when the new view
+// does not hold a match, or does not show the Hit.
 //
-// Hunks that fit the screen stay at their first row. The next change
-// starts from the line they meant to put at the top while the same line of
-// the view stays at the top.
+// Hunks that fit the screen show from their first row, so they might not
+// put the line at the top. The viewport then records the line. The next
+// change starts from the recorded line while the same line of the hunks
+// remains at the top of the view.
 //
-// A [ViewMode] and a [DiffMode] each read and write their name as text,
-// such as "hunks" or "origin". A program thus takes either mode from a
+// [ViewMode] and [DiffMode] values read and write their names as text,
+// such as "hunks" or "origin". A program can thus take either mode from a
 // flag through [flag.TextVar], or from a field of a config file that it
 // decodes.
 //
-// A line of a diff keeps the overlays and annotations it has in its
-// revision. A diff therefore shows the error marks of the lines it holds.
-// [Revision] says which revision each line comes from.
+// A line of a diff keeps the overlays and annotations that it has in its
+// revision. A diff therefore shows the error marks of the lines that it
+// holds. [Revision] says which revision each line comes from.
 //
 // # Search
 //
@@ -110,15 +111,15 @@
 // one by its index with [Model.SetSearchIndex]. The viewport automatically
 // scrolls to center the row of the current match. With wrapping off, it
 // scrolls sideways only when the match ends past the right edge of the
-// first screen. It then centers the start of the match. A match that fits
-// the first screen leaves the view at the first column. The parent can set
-// a term before the content area has room for a row, such as before the
-// first [tea.WindowSizeMsg]. The viewport then scrolls to the current
-// match when the area has room.
+// first screen. It then centers the start of the match. When the match
+// fits the first screen, the view returns to its first column. The parent
+// can set a term before the content area has room for a row, such as
+// before the first [tea.WindowSizeMsg]. The viewport then scrolls to the
+// current match when the area has room.
 //
-// The default [KeyMap] steps through the matches with n and N. It has no
-// binding that sets or clears the term, because the parent owns the search
-// prompt and the key that cancels it. The parent calls
+// The default [KeyMap] steps through the matches with n and N. It does not
+// bind a key that sets or clears the term, because the parent owns the
+// search prompt and the key that cancels it. The parent calls
 // [Model.SetSearchTerm] when the user submits a term and
 // [Model.ClearSearch] on its own cancel key, such as esc.
 //
@@ -145,11 +146,11 @@
 //
 // [Model.Reveal] scrolls the viewport to a Hit, whether HitAt returned it
 // or the parent built it from a position in a revision, such as the place
-// of an error. A Reveal before the content area has room for a row waits,
-// as a search does, and scrolls when the area has room. A parent can
-// therefore reveal the first error before the first [tea.WindowSizeMsg]
-// arrives. A call to [Model.SetViewMode] before then keeps the Reveal
-// waiting, as the doc of Reveal describes.
+// of an error. While the content area does not have room for a row, a
+// Reveal waits, as a search does. It scrolls when the area has room. A
+// parent can therefore reveal the first error before the first
+// [tea.WindowSizeMsg] arrives. A call to [Model.SetViewMode] before that
+// message keeps the Reveal waiting, as the doc of Reveal describes.
 //
 // # Customization
 //
@@ -160,10 +161,10 @@
 // [printer.WithBox].
 //
 // Provide a [finder.Finder] via [WithFinder] to change how search terms
-// match, such as the normalization it applies, or a custom [Searcher] via
-// [WithSearcher] for another search implementation. [Model.SetFinder] and
-// [Model.SetSearcher] swap them at runtime, such as from a key binding
-// that toggles case-sensitive search.
+// match, such as the normalization that it applies, or a custom
+// [Searcher] via [WithSearcher] for another search implementation.
+// [Model.SetFinder] and [Model.SetSearcher] swap them at runtime, such
+// as from a key binding that toggles case-sensitive search.
 //
 // Provide a [diff.Differ] via [WithDiffer] to change how the viewport
 // compares two revisions, such as with a line key that ignores spaces at

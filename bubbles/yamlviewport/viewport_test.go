@@ -317,7 +317,7 @@ func TestModes_Encoding(t *testing.T) {
 		assert.Equal(t, yamlviewport.DiffModeOrigin, diffMode)
 
 		// The flag package formats the error of UnmarshalText with %v, so
-		// the error it returns carries the text but does not wrap the
+		// the error that it returns carries the text but does not wrap the
 		// sentinel.
 		err := fs.Parse([]string{"-view", "split"})
 		require.ErrorContains(t, err, yamlviewport.ErrUnknownViewMode.Error())
@@ -328,9 +328,9 @@ func TestModes_Encoding(t *testing.T) {
 func TestViewport_SearchDecorationRefreshesRowCounts(t *testing.T) {
 	t.Parallel()
 
-	// A highlight style can transform the text it styles and change its
-	// width. So the row counts must follow the decoration of the current
-	// term and selection rather than the one before it.
+	// A highlight style can transform the text that it styles and change
+	// its width. So the row counts must follow the decoration of the
+	// current term and selection rather than the one before it.
 	widen := bracketStyle("<<", ">>")
 	p := yamltest.NewPlainPrinter(printer.WithStyles(highlightStyles(widen, widen)))
 
@@ -355,9 +355,9 @@ func TestViewport_SearchNextRefreshesRowCounts(t *testing.T) {
 	t.Parallel()
 
 	// Only the selected match widens. So each move of the selection
-	// changes the rows and the width of the line it leaves and of the line
-	// it reaches. The row counts and the horizontal scroll bound follow
-	// both.
+	// changes the rows and the width of the line that it leaves and of the
+	// line that it reaches. The row counts and the horizontal scroll bound
+	// follow both.
 	p := yamltest.NewPlainPrinter(printer.WithStyles(highlightStyles(bracketStyle("<<", ">>"), lipgloss.NewStyle())))
 
 	// Line i is 9+i columns wide, or 13+i with the selected match, so the
@@ -481,8 +481,8 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 				return &m
 			}
 
-			// The moveBytes closure returns the bytes one move of the
-			// selection allocates, averaged over a batch of moves.
+			// The moveBytes closure returns the bytes that one move of
+			// the selection allocates, averaged over a batch of moves.
 			moveBytes := func(m *yamlviewport.Model) uint64 {
 				return yamltest.AllocatedBytes(func() {
 					for range runs {
@@ -503,9 +503,9 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 
 			// A move that copies even one int per line grows by 8 bytes
 			// for each line that the larger content adds, which is 72 KB.
-			// The batches of a move that copies nothing per line vary, so
-			// it can appear to grow by about 20 KB. The bound of 4 bytes
-			// per line sits between the two.
+			// The batches of a move that copies nothing per line vary by
+			// about 20 KB. The bound of 4 bytes per line sits between the
+			// two.
 			assert.Less(t, large, small+4*(largeLen-smallLen),
 				"move in %d lines allocates %d B, move in %d lines allocates %d B",
 				smallLen, small, largeLen, large)
@@ -516,10 +516,10 @@ func TestViewport_SearchNextCostIndependentOfContent(t *testing.T) {
 func TestViewport_SearchTermRefreshesRowCounts(t *testing.T) {
 	t.Parallel()
 
-	// Both highlight styles widen the text they style. So a new term
-	// changes the rows and the width of the lines its matches leave and of
-	// the lines they reach. The row counts, the horizontal scroll bound,
-	// and the render follow every change of term.
+	// Both highlight styles widen the text that they style. So a new term
+	// changes the rows and the width of the lines that its matches leave
+	// and of the lines that they reach. The row counts, the horizontal
+	// scroll bound, and the render follow every change of term.
 	widen := bracketStyle("<<", ">>")
 	p := yamltest.NewPlainPrinter(
 		printer.WithStyles(highlightStyles(widen, widen)),
@@ -713,7 +713,7 @@ func highlightStyles(selected, dim lipgloss.Style) style.Styles {
 }
 
 // countingStyle returns a style that renders text as it is and adds one to
-// n for each piece of text it styles.
+// n for each piece of text that it styles.
 func countingStyle(n *int) lipgloss.Style {
 	return lipgloss.NewStyle().Transform(func(s string) string {
 		*n++
@@ -1079,7 +1079,7 @@ func TestViewport_Golden(t *testing.T) {
 	tcs := map[string]goldenTest{
 		"WrapScrolledToBottom": {
 			// Line 5 wraps to several rows. Scrolling by row reaches the
-			// last line, which line-based scrolling pushed off the bottom.
+			// last line, which an offset counted in lines does not reach.
 			yaml:   wrapYAML,
 			width:  30,
 			height: 5,
@@ -1149,8 +1149,8 @@ func TestViewport_Golden(t *testing.T) {
 			setupFunc: func(m *yamlviewport.Model) {
 				m.ToggleWordWrap() // Disable wrap (default is true).
 
-				// XOffset stays at 0 to verify the viewport truncates the
-				// lines instead of wrapping them.
+				// With wrap off and XOffset at 0, the viewport truncates
+				// the lines at its right edge.
 			},
 		},
 		"EmptyContent": {
@@ -1255,8 +1255,8 @@ func TestViewport_Golden(t *testing.T) {
 			},
 		},
 		"SearchScrollsToPreviousMatch": {
-			// Navigating backwards scrolls to the previous match. Start at
-			// the second "timeout" match, go back to the first.
+			// SearchPrevious scrolls to the previous match. The case steps
+			// to the second "timeout" match and returns to the first.
 			printer: testPrinterWithSearch(),
 			yaml:    fullYAML,
 			height:  10,
@@ -1381,8 +1381,8 @@ func TestViewport_Scrolling(t *testing.T) {
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
 				m.HalfPageUp()
-				// From offset 4 (bottom with height 6, 10 lines), half
-				// page up is 3 lines.
+				// The bottom of 10 lines at a height of 6 is offset 4, and
+				// half a page is 3 rows.
 				assert.Equal(t, 1, m.YOffset())
 			},
 		},
@@ -1493,7 +1493,7 @@ func TestViewport_Scrolling(t *testing.T) {
 				before := m.View()
 
 				// Rows that wrap within the width leave nothing to scroll,
-				// so the offset stays at 0.
+				// so the offset remains at 0.
 				m.ScrollRight(6)
 				m.ScrollRight(6)
 				assert.Equal(t, 0, m.XOffset())
@@ -1614,7 +1614,7 @@ func TestViewport_RowScrolling(t *testing.T) {
 		assert.Equal(t, 5, m.VisibleRowCount())
 		assert.Equal(t, 5, m.VisibleLineCount())
 
-		// Wrapping off, every line is one row again.
+		// With wrapping off, every line is one row.
 		m.SetWordWrap(false)
 		assert.Equal(t, 10, m.TotalRowCount())
 	})
@@ -1743,8 +1743,8 @@ func TestViewport_LayoutChangesKeepTopLine(t *testing.T) {
 			change: func(m *yamlviewport.Model) {
 				m.SetWordWrap(false)
 
-				// View has a value receiver, so the copy it runs on fills
-				// the row counts that m shares.
+				// View has a value receiver, so the copy that it runs
+				// on fills the row counts that m shares.
 				_ = m.View()
 			},
 			wantOffset: 100,
@@ -1790,10 +1790,10 @@ func TestViewport_LayoutChangesKeepFrameRow(t *testing.T) {
 	padding := lipgloss.NewStyle().PaddingTop(2).PaddingBottom(2)
 	tall := border.Padding(1, 1)
 
-	// A view at the top stays at the top, so a frame that appears or grows
-	// shows its outer row. A view whose top row lies in the frame stays on
-	// the same row of that frame, or on its last row when the frame
-	// shrinks.
+	// A view at the top remains at the top, so a frame that appears or
+	// grows shows its outer row. A view whose top row lies in the frame
+	// keeps the same row of that frame at the top, or its last row when
+	// the frame shrinks.
 	tcs := map[string]struct {
 		container lipgloss.Style
 		change    func(m *yamlviewport.Model)
@@ -1917,9 +1917,9 @@ func TestViewport_ContainerStyleKeepsTopLine(t *testing.T) {
 func TestViewport_ResizeClampsOffsetAtOnce(t *testing.T) {
 	t.Parallel()
 
-	// Each resize clamps the offset to the content area it leaves. So a
-	// larger area between two resizes lowers the offset whether or not
-	// anything reads it in between.
+	// Each resize clamps the offset to the content area that it leaves.
+	// So a larger area between two resizes lowers the offset whether or
+	// not anything reads it in between.
 	src := yamltest.GenerateYAML(30)
 
 	// A top padding of 90 rows leaves a content area 10 rows tall in a
@@ -2228,13 +2228,14 @@ func TestViewport_ScrollBeforeSizeWaits(t *testing.T) {
 	// A scroll that waits for the size waits until the size comes. A later
 	// scroll takes its place, and an explicit offset or a change of
 	// content drops it. A revision that AppendRevision adds or
-	// ReplaceRevision swaps in leaves it waiting. The scroll then runs in
-	// the views the viewport shows when the size comes. A search scrolls
-	// to the match that is current then, so a search left without a match
-	// stays at the top. The size runs the scroll in either order of width
-	// and height, so a step after the size starts from the match. Every
-	// line takes one row, so the offset that centers line n is n-4. A note
-	// takes one more row above its line.
+	// ReplaceRevision swaps in leaves it waiting.
+	//
+	// The scroll runs in the views that the viewport shows when the size
+	// comes. A search scrolls to the match that is current then, so a
+	// search without a match leaves the view at the top. The size runs the
+	// scroll in either order of width and height, so a step after the size
+	// starts from the match. Every line takes one row, so the offset that
+	// centers line n is n-4. A note takes one more row above its line.
 	plain := yamltest.GenerateLines(60, "key%d: value")
 	needle := replaceLine(plain, 40, "key40: needle")
 
@@ -2402,12 +2403,12 @@ func TestViewport_PresentationChangeKeepsWaitingScroll(t *testing.T) {
 
 	// Revision 1 changes lines 10 and 150 of revision 0, so the hunks of
 	// the diff leave out line 120. A presentation change keeps a Reveal
-	// that waits for room. The Reveal is the last scroll the caller asked
-	// for, so it wins over the selected search match. When the area has
-	// room, it scrolls to its Hit in the views on display then, or leaves
-	// the view in place when they do not show the Hit. A search scroll
-	// that waits goes to the match that the change selects. Every line
-	// takes one row, so the offset that centers row n is n-4.
+	// that waits for room. The Reveal is the last scroll that the caller
+	// asked for, so it wins over the selected search match. When the area
+	// has room, it scrolls to its Hit in the views on display then, or
+	// leaves the view in place when they do not show the Hit. A search
+	// scroll that waits scrolls to the match that the change selects.
+	// Every line takes one row, so the offset that centers row n is n-4.
 	reveal := func(hit yamlviewport.Hit) func(t *testing.T, m *yamlviewport.Model) {
 		return func(t *testing.T, m *yamlviewport.Model) {
 			t.Helper()
@@ -2669,8 +2670,7 @@ func TestViewport_ContainerFrame(t *testing.T) {
 
 	// The frame of the printer's container style adds rows above the first
 	// line and below the last. Each offset shows the frame and line rows
-	// it covers, so the frame stays visible and every line stays
-	// reachable.
+	// that it covers, so scrolling reaches the whole frame and every line.
 	tcs := map[string]struct {
 		container lipgloss.Style
 		edge      string
@@ -2826,11 +2826,11 @@ func TestViewport_ContainerFrameWidth(t *testing.T) {
 func TestViewport_ContainerBoxKeepsItsColumns(t *testing.T) {
 	t.Parallel()
 
-	// The printer sizes the container's box to the widest row it renders.
-	// So a window holding only short lines drew a box that stopped well
-	// short of the viewport width. The viewport pins the box to the
-	// content width, so its border sits in the first and last column of
-	// every row at every offset.
+	// The printer sizes the container's box to the widest row that it
+	// renders. So a box of that width around a window of only short lines
+	// ends before the right edge of the viewport. The viewport sets the
+	// box to the content width instead, so its border sits in the first
+	// and last column of every row at every offset.
 	src := stringtest.LinesLF("a: 1", "b: 2", "c: 3", "long: "+strings.Repeat("x", 40), "d: 4", "e: 5")
 
 	tcs := map[string]struct {
@@ -3024,9 +3024,9 @@ func TestViewport_SideBySideFillerRowsKeepTheFrame(t *testing.T) {
 	t.Parallel()
 
 	// A line that wraps taller in one pane leaves the other pane short of
-	// rows. Filler rows of plain spaces cut the border of that pane
-	// partway down the window, so every row of both panes carries the
-	// border of the printer's container.
+	// rows. A filler row of plain spaces leaves a gap in the border of
+	// that pane. So every row of both panes must carry the border of the
+	// printer's container.
 	const (
 		width  = 31 // Two panes of 14 columns either side of a 3-column separator.
 		height = 4
@@ -3102,8 +3102,8 @@ func TestViewport_HorizontalScrollKeepsFrameOfNarrowerPane(t *testing.T) {
 	t.Parallel()
 
 	// The offset runs to the widest row of either pane, so the window can
-	// reach past the content of the narrower pane. Its right border stays
-	// in its column, as the top and bottom borders do.
+	// reach past the content of the narrower pane. Its right border keeps
+	// its column, as the top and bottom borders do.
 	m := testModel(framedPrinter(normalBorder()), 31, 3)
 	m.SetViewMode(yamlviewport.ViewModeSideBySide)
 	m.SetWordWrap(false)
@@ -3194,7 +3194,7 @@ func TestViewport_KeycapRowsFitWidth(t *testing.T) {
 	t.Parallel()
 
 	// With wrap off, a row of keycaps runs past the width. The view cuts
-	// it to the width by the two cells each keycap takes.
+	// it to the width by the two cells that each keycap takes.
 	keycaps := strings.Repeat("1\ufe0f\u20e3", 10)
 
 	tcs := map[string]struct {
@@ -3230,8 +3230,8 @@ func TestViewport_KeycapRowsFitWidth(t *testing.T) {
 func TestViewport_SearchScrollsPastKeycap(t *testing.T) {
 	t.Parallel()
 
-	// The search scrolls the match into view past a keycap, which the cut
-	// once measured as one cell short and rendered as a blank row.
+	// The search scrolls the match into view past a keycap. A cut that
+	// measures the keycap as one cell renders a blank row.
 	m := testModel(printer.New(), 40, 2)
 	m.SetWordWrap(false)
 	setRevision(&m, stringtest.LinesLF(
@@ -3248,9 +3248,9 @@ func TestViewport_SearchScrollsPastKeycap(t *testing.T) {
 func TestViewport_SideBySideWithoutPaneColumns(t *testing.T) {
 	t.Parallel()
 
-	// The separator takes three columns, so a width of 3 or 4 leaves the
-	// panes no column. The view fills its height with blank rows, and the
-	// counts of what is on screen agree with it.
+	// The separator takes three columns, so a width of 3 or 4 does not
+	// leave a column for the panes. The view fills its height with blank
+	// rows, and the counts of what is on screen agree with it.
 	tcs := map[string]struct {
 		width int
 	}{
@@ -3284,8 +3284,9 @@ func TestViewport_SideBySideWithoutPaneColumns(t *testing.T) {
 func TestViewport_DiffOfRevisionsOverPartOfTheSource(t *testing.T) {
 	t.Parallel()
 
-	// A diff compares the lines each revision holds, as the other view
-	// modes render them, so a change outside the held lines does not show.
+	// A diff compares the lines that each revision holds, as the other
+	// view modes render them. So a change outside the held lines does not
+	// show.
 	slice := func(lines ...string) yamlviewport.Revision {
 		source := niceyaml.NewSourceFromString(stringtest.LinesLF(lines...))
 
@@ -3614,8 +3615,7 @@ func TestViewport_SetDifferScrolls(t *testing.T) {
 	addRevisions(&m, before, after)
 	m.SetYOffset(3)
 
-	// Another differ changes the content, so the view goes back to the
-	// top.
+	// Another differ changes the content, so the view returns to the top.
 	m.SetDiffer(d)
 	assert.Equal(t, 0, m.YOffset())
 	assert.Equal(t, diff.Stats{Added: 1, Removed: 1}, m.DiffStats())
@@ -3625,8 +3625,8 @@ func TestViewport_SetDifferScrolls(t *testing.T) {
 	m.SetDiffer(d)
 	assert.Equal(t, 3, m.YOffset())
 
-	// Without a diff on display the view stays, and the diff that shows
-	// next uses the new differ.
+	// Without a diff on display, SetDiffer does not move the view. The
+	// diff that shows next uses the new differ.
 	m.SetDiffMode(yamlviewport.DiffModeNone)
 	m.SetYOffset(3)
 	m.SetDiffer(nil)
@@ -3639,8 +3639,8 @@ func TestViewport_SetDifferScrolls(t *testing.T) {
 func TestViewport_ZeroValueSetDiffer(t *testing.T) {
 	t.Parallel()
 
-	// A Model not created with New has no differ, so it diffs with the
-	// default until SetDiffer sets one.
+	// A Model not created with New does not have a differ, so it diffs
+	// with the default until SetDiffer sets one.
 	var m yamlviewport.Model
 
 	m.SetRevisions(niceyaml.NewSourceFromString(paddedBefore), niceyaml.NewSourceFromString(paddedAfter))
@@ -3706,9 +3706,9 @@ func TestViewport_ViewFitsHeight(t *testing.T) {
 	border := normalBorder()
 
 	// A view with a positive height is as tall and as wide as the set
-	// size. When the frame of the container style or a zero width leaves
-	// the content no room, the view renders blank rows. A height of 0 or
-	// less renders nothing at all.
+	// size. When the frame of the container style or a zero width does not
+	// leave room for the content, the view renders blank rows. A height of
+	// 0 or less renders nothing at all.
 	tcs := map[string]struct {
 		style     lipgloss.Style
 		width     int
@@ -3766,9 +3766,9 @@ func TestViewport_ContainerStyleSizeIgnored(t *testing.T) {
 	box := normalBorder().Margin(1, 2)
 
 	// The viewport owns the size and the alignment of its container. A
-	// style that sets them, or rewrites the rows it wraps, renders the
-	// same view as its frame alone. So each content row maps to one row of
-	// the view, and a page moves by the rows on screen.
+	// style that sets them, or rewrites the rows that it wraps, renders
+	// the same view as its frame alone. So each content row maps to one
+	// row of the view, and a page moves by the rows on screen.
 	tcs := map[string]struct {
 		style lipgloss.Style
 	}{
@@ -3822,8 +3822,8 @@ func TestViewport_PrinterContainerSizeIgnored(t *testing.T) {
 
 	// The viewport sizes the printer's container to the content area. A
 	// fixed size on that container wraps, pads, or cuts the rows after the
-	// viewport counted them. So the viewport drops it, and the last row
-	// stays reachable.
+	// viewport counted them. So the viewport drops it, and a scroll to the
+	// bottom shows the last row.
 	tcs := map[string]struct {
 		container lipgloss.Style
 		line      string
@@ -4067,7 +4067,7 @@ func TestViewport_Search(t *testing.T) {
 				assert.Equal(t, 0, m.SearchCount())
 				assert.Equal(t, -1, m.SearchIndex())
 
-				// SearchNext/Previous should be no-ops.
+				// Without matches, SearchNext does nothing.
 				m.SearchNext()
 				assert.Equal(t, -1, m.SearchIndex())
 			},
@@ -4121,8 +4121,8 @@ func TestViewport_Revisions(t *testing.T) {
 	// The first two revisions hold identical content.
 	dupes := []string{same, same, different}
 
-	// The rev closure returns revision n under the name addRevisions gives
-	// it.
+	// The rev closure returns revision n under the name that
+	// addRevisions gives it.
 	rev := func(n int) *niceyaml.Source {
 		return niceyaml.NewSourceFromString(revs[n-1], niceyaml.WithName(fmt.Sprintf("v%d", n)))
 	}
@@ -4130,13 +4130,14 @@ func TestViewport_Revisions(t *testing.T) {
 	tcs := map[string]struct {
 		setup func(m *yamlviewport.Model)
 		test  func(t *testing.T, m *yamlviewport.Model)
-		// The documents the model holds a revision of before setup runs.
+		// The documents that the model holds a revision of before setup
+		// runs.
 		docs []string
 	}{
 		"Empty": {
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// With no revisions, both checks return true.
+				// Without revisions, both checks return true.
 				assert.True(t, m.AtFirstRevision())
 				assert.True(t, m.AtLatestRevision())
 				assert.Empty(t, m.RevisionNames())
@@ -4204,7 +4205,7 @@ func TestViewport_Revisions(t *testing.T) {
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
 
-				// The caller can reuse the slice it passed.
+				// The caller can reuse the slice that it passed.
 				rs := []yamlviewport.Revision{rev(1), rev(2)}
 				require.True(t, m.SetRevisions(rs...))
 
@@ -4219,8 +4220,8 @@ func TestViewport_Revisions(t *testing.T) {
 				t.Helper()
 				m.GotoRevision(0)
 
-				// A nil entry shifts every index after it, so the history
-				// stays as it is.
+				// A nil entry shifts every index after it, so SetRevisions
+				// refuses the call and keeps the history.
 				assert.False(t, m.SetRevisions(nil, rev(3)))
 				assert.False(t, m.SetRevisions(rev(3), (*niceyaml.Source)(nil)))
 
@@ -4446,7 +4447,7 @@ func TestViewport_Revisions(t *testing.T) {
 			docs: revs[:2],
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// Start: Adjacent.
+				// The mode starts as DiffModeAdjacent.
 				assert.Equal(t, yamlviewport.DiffModeAdjacent, m.DiffMode())
 
 				m.ToggleDiffMode()
@@ -4491,7 +4492,7 @@ func TestViewport_Revisions(t *testing.T) {
 			},
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// At index 1 with None mode, ShowingDiff should be false.
+				// At index 1, DiffModeNone turns the diff off.
 				assert.False(t, m.ShowingDiff())
 				assert.Equal(t, yamlviewport.DiffModeNone, m.DiffMode())
 			},
@@ -4504,7 +4505,7 @@ func TestViewport_Revisions(t *testing.T) {
 			},
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// At index 0, both modes show plain view (no diff).
+				// At index 0, the view does not show a diff in any mode.
 				assert.False(t, m.ShowingDiff())
 				assert.Equal(t, yamlviewport.DiffModeOrigin, m.DiffMode())
 			},
@@ -4512,7 +4513,7 @@ func TestViewport_Revisions(t *testing.T) {
 		"DiffModeAtLatest/ShowsDiff": {
 			docs: revs[:2],
 			setup: func(m *yamlviewport.Model) {
-				// Already at latest (index 1).
+				// The viewport is already at the latest revision, index 1.
 				m.SetDiffMode(yamlviewport.DiffModeOrigin)
 			},
 			test: func(t *testing.T, m *yamlviewport.Model) {
@@ -4527,11 +4528,12 @@ func TestViewport_Revisions(t *testing.T) {
 			docs: dupes[:2],
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// Should still report 2 revisions (the logical count).
+				// The history counts two revisions, although their content
+				// is identical.
 				assert.Equal(t, 2, m.RevisionCount())
 				assert.True(t, m.AtLatestRevision())
-				// At latest (index 1), RevisionName returns the current
-				// revision name.
+				// At the latest revision, index 1, RevisionName returns
+				// its name.
 				assert.Equal(t, "v2", m.RevisionName())
 			},
 		},
@@ -4539,7 +4541,7 @@ func TestViewport_Revisions(t *testing.T) {
 			docs: dupes[:2],
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// Should be able to navigate through all revisions.
+				// GotoRevision and NextRevision reach both revisions.
 				m.GotoRevision(0)
 				assert.Equal(t, 0, m.RevisionIndex())
 				assert.True(t, m.AtFirstRevision())
@@ -4550,7 +4552,7 @@ func TestViewport_Revisions(t *testing.T) {
 				assert.Equal(t, "v2", m.RevisionName())
 				assert.True(t, m.AtLatestRevision())
 
-				// Already at latest, NextRevision does nothing.
+				// At the latest revision, NextRevision does nothing.
 				m.NextRevision()
 				assert.Equal(t, 1, m.RevisionIndex())
 				assert.Equal(t, "v2", m.RevisionName())
@@ -4563,7 +4565,7 @@ func TestViewport_Revisions(t *testing.T) {
 
 				m.GotoRevision(0)
 
-				// Content should render (not crash).
+				// The content renders without a panic.
 				view := m.View()
 				assert.Contains(t, view, "name")
 				assert.Contains(t, view, "same")
@@ -4576,7 +4578,7 @@ func TestViewport_Revisions(t *testing.T) {
 				t.Helper()
 				assert.Equal(t, 3, m.RevisionCount())
 
-				// At latest (index 2).
+				// The latest revision has index 2.
 				assert.True(t, m.AtLatestRevision())
 				assert.Equal(t, "v3", m.RevisionName())
 				assert.True(t, m.ShowingDiff()) // Index > 0 shows a diff.
@@ -4603,9 +4605,9 @@ func TestViewport_Revisions(t *testing.T) {
 func TestViewport_NilRevision(t *testing.T) {
 	t.Parallel()
 
-	// A revision that is nil, or that holds a nil pointer or a nil func,
-	// has no view to show. So the model refuses it and keeps the history
-	// it has.
+	// A revision that is nil, or that holds a nil pointer or a nil
+	// func, has no view to show. So the model refuses it and keeps the
+	// history that it has.
 	tcs := map[string]struct {
 		revision yamlviewport.Revision
 	}{
@@ -4724,12 +4726,13 @@ func notedRevision(name, doc string, notes ...int) yamlviewport.Revision {
 func TestViewport_ReplaceRevisionKeepsPosition(t *testing.T) {
 	t.Parallel()
 
-	// A revision that comes back with marks holds the lines it held. So
-	// the swap keeps the line at the top, the horizontal offset, and the
-	// selected match. Each note takes a row above its line, and both notes
-	// lie above the top line. So the offset grows by the notes that show.
-	// A diff shows a mark of the revision it compares with on a deleted
-	// line, and on every line of the left pane of a side-by-side diff.
+	// A revision that comes back with marks holds the lines that it held.
+	// So the swap keeps the line at the top, the horizontal offset, and
+	// the selected match. Each note takes a row above its line, and both
+	// notes lie above the top line. So the offset grows by the notes that
+	// show. A diff shows a mark of the revision that it compares with on a
+	// deleted line. A side-by-side diff also shows one on every line of
+	// its left pane.
 	v1 := yamltest.GenerateLines(50, "k%d: v")
 	v2 := replaceLine(v1, 20, "k20: w")
 	docs := []string{v1, v2}
@@ -4738,9 +4741,9 @@ func TestViewport_ReplaceRevisionKeepsPosition(t *testing.T) {
 		setup func(m *yamlviewport.Model)
 		// The revision on display and the one to replace.
 		show, replace int
-		// The horizontal offset the view holds at the swap.
+		// The horizontal offset that the view holds at the swap.
 		x int
-		// The rows the notes that show add above the top line.
+		// The rows that the visible notes add above the top line.
 		wantRows int
 	}{
 		"first revision": {
@@ -4798,7 +4801,7 @@ func TestViewport_ReplaceRevisionKeepsPosition(t *testing.T) {
 			searchNext(&m, 2)
 			m.SetYOffset(30)
 			// The scroll to a match moves the horizontal offset, so the
-			// offset of the case goes in after the search.
+			// case sets its offset after the search.
 			m.SetXOffset(tc.x)
 			require.Equal(t, tc.x, m.XOffset())
 
@@ -4823,7 +4826,8 @@ func TestViewport_ReplaceRevisionKeepsPosition(t *testing.T) {
 
 			assert.Equal(t, rows+tc.wantRows, m.TotalRowCount())
 
-			// A copy from before the swap keeps the revision it held.
+			// A copy from before the swap keeps the revision that it
+			// held.
 			assert.Equal(t, y, snap.YOffset())
 			assert.Equal(t, rows, snap.TotalRowCount())
 			assert.Equal(t, first, firstRow(snap.View()))
@@ -4836,7 +4840,7 @@ func TestViewport_ReplaceRevisionAfterLayoutChange(t *testing.T) {
 
 	// A narrower width wraps every line, and the viewport restores the top
 	// line when it next counts the rows. A swap before that point keeps
-	// the line the layout change recorded.
+	// the line that the layout change recorded.
 	doc := yamltest.GenerateLines(50, "k%d: word word word word")
 
 	m := testModel(testPrinter(), 40, 10)
@@ -4856,9 +4860,9 @@ func TestViewport_ReplaceRevisionOffDisplay(t *testing.T) {
 	t.Parallel()
 
 	// A swap of a revision that is not on display stores the revision and
-	// does not read any view. The screen therefore stays as it is. A mark
-	// that a view on display got after the viewport read it stays off the
-	// screen.
+	// does not read any view. The screen therefore does not change. It
+	// does not show a mark that a view on display got after the viewport
+	// read that view.
 	v1 := yamltest.GenerateLines(50, "k%d: v")
 	docs := []string{v1, replaceLine(v1, 20, "k20: w"), replaceLine(v1, 40, "k40: w")}
 
@@ -4970,9 +4974,9 @@ func TestViewport_ReplaceRevisionOffDisplay(t *testing.T) {
 func TestViewport_ReplaceRevisionDropsCachedDiff(t *testing.T) {
 	t.Parallel()
 
-	// The viewport keeps the last diff it computed while it shows a view
-	// without one. A swap of either revision of that diff drops it, so the
-	// diff that shows next compares the new revision.
+	// The viewport keeps the last diff that it computed while it shows a
+	// view without one. A swap of either revision of that diff drops it,
+	// so the diff that shows next compares the new revision.
 	before := stringtest.LinesLF("a: 1", "b: 2", "c: 3")
 	after := stringtest.LinesLF("a: 1", "b: 20", "c: 3")
 	other := stringtest.LinesLF("a: 10", "b: 2", "c: 30", "d: 4")
@@ -5032,9 +5036,10 @@ func TestViewport_ReplaceRevisionDropsCachedDiff(t *testing.T) {
 func TestViewport_ReplaceRevisionWithOtherContent(t *testing.T) {
 	t.Parallel()
 
-	// The viewport does not compare the revision it gets with the one it
-	// held. It keeps the index of the top line and of the selected match,
-	// whatever line and match the new content has there.
+	// The viewport does not compare the revision that it gets with the
+	// one that it held. It keeps the index of the top line and of the
+	// selected match, whatever line and match the new content has
+	// there.
 	doc := yamltest.GenerateLines(50, "k%d: v")
 
 	tcs := map[string]struct {
@@ -5122,7 +5127,8 @@ func TestViewport_ReplaceRevisionWithOtherContent(t *testing.T) {
 			assert.Equal(t, tc.wantMatches, m.SearchCount())
 			assert.Equal(t, tc.wantIndex, m.SearchIndex())
 
-			// A caller that wants the top of the new content goes there.
+			// A caller that wants the top of the new content calls
+			// GotoTop.
 			m.GotoTop()
 			assert.Equal(t, 0, m.YOffset())
 		})
@@ -5133,9 +5139,10 @@ func TestViewport_ReplaceRevisionKeepsWaitingReveal(t *testing.T) {
 	t.Parallel()
 
 	// A Reveal that waits for the size names a place in a revision. A swap
-	// of the revision the diff compares with moves the row that shows that
-	// place. The scroll runs to the row it has when the size comes. Every
-	// line takes one row, so the offset that centers row n is n-4.
+	// of the revision that the diff compares with moves the row that shows
+	// that place. The scroll runs to the row that it has when the size
+	// comes. Every line takes one row, so the offset that centers row n is
+	// n-4.
 	after := yamltest.GenerateLines(60, "key%d: value")
 	hit := yamlviewport.Hit{Revision: 1, Position: position.New(50, 0)}
 
@@ -5144,8 +5151,8 @@ func TestViewport_ReplaceRevisionKeepsWaitingReveal(t *testing.T) {
 
 	require.True(t, m.Reveal(hit))
 
-	// The diff shows the ten lines the new revision 0 holds above the rest
-	// as deleted lines, above the line of the Hit.
+	// The diff shows the ten lines that the new revision 0 holds above the
+	// rest as deleted lines, above the line of the Hit.
 	before := yamltest.GenerateLines(10, "old%d: value") + after
 	require.True(t, m.ReplaceRevision(0, niceyaml.NewSourceFromString(before)))
 
@@ -5226,8 +5233,8 @@ func TestViewport_ViewModeWithoutDiffKeepsPosition(t *testing.T) {
 	// view mode keeps the top line and the selected match. With a diff the
 	// hunks do not show line 20, the line of the selected match, so the
 	// change selects the first match after it. That match is the first
-	// match of the hunks, and the hunks fit the screen, so the view stays
-	// at its first row.
+	// match of the hunks, and the hunks fit the screen, so the view
+	// remains at its first row.
 	tcs := map[string]struct {
 		from   yamlviewport.ViewMode
 		to     yamlviewport.ViewMode
@@ -5462,7 +5469,7 @@ func TestViewport_Update(t *testing.T) {
 		width  int
 		height int
 	}{
-		// Golden file tests (verify rendered output).
+		// These cases compare the rendered view with a golden file.
 		"KeyDown": {
 			msg:  tea.KeyPressMsg{Code: 'j'},
 			yaml: verticalYAML,
@@ -5524,7 +5531,7 @@ func TestViewport_Update(t *testing.T) {
 				m.SetYOffset(5)
 			},
 		},
-		// Behavior tests (verify state changes).
+		// These cases check the state of the updated model.
 		"Behavior/TabNextRevision": {
 			msg:   tea.KeyPressMsg{Code: tea.KeyTab},
 			yaml:  verticalYAML,
@@ -5546,15 +5553,16 @@ func TestViewport_Update(t *testing.T) {
 			yaml:  verticalYAML,
 			width: 80,
 			setup: func(m *yamlviewport.Model) {
-				// Add a second revision (starts at latest index 1).
+				// Add a second revision, which the viewport shows at
+				// index 1.
 				addRevision(m, change())
 
-				// Now at index 1 (latest).
+				// The viewport is now at index 1, the latest revision.
 			},
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
-				// After PreviousRevision, we're at index 0 (the revision
-				// SetRevisions set).
+				// PreviousRevision moves to index 0, the revision that
+				// SetRevisions set.
 				assert.Equal(t, 0, m.RevisionIndex())
 				assert.False(t, m.ShowingDiff())  // First revision, no diff.
 				assert.Empty(t, m.RevisionName()) // The revision takes the Source's name, which is empty.
@@ -5932,12 +5940,12 @@ func TestViewModeSideBySide_Golden(t *testing.T) {
 			setupFunc: sideBySide(1, yamlviewport.DiffModeAdjacent, rev1YAML, rev1YAML),
 		},
 		"SideBySideAtOrigin": {
-			// At revision 0 there is no diff, so the revision renders once
-			// at full width.
+			// Revision 0 does not show a diff, so it renders one time at
+			// full width.
 			setupFunc: sideBySide(0, yamlviewport.DiffModeAdjacent, rev1YAML, rev2YAML),
 		},
 		"SideBySideScrolled": {
-			// Side-by-side with vertical scrolling.
+			// The two panes scroll vertically together.
 			setupFunc: func(m *yamlviewport.Model) {
 				basic(m)
 				m.SetYOffset(3)
@@ -5945,8 +5953,7 @@ func TestViewModeSideBySide_Golden(t *testing.T) {
 			height: 10,
 		},
 		"SideBySideDiffModeOrigin": {
-			// Side-by-side with origin diff mode (compares to first
-			// revision).
+			// DiffModeOrigin compares with the first revision.
 			setupFunc: sideBySide(2, yamlviewport.DiffModeOrigin, rev1YAML, rev2YAML, modeRev3YAML),
 		},
 		"SideBySideDiffModeNone": {
@@ -5955,13 +5962,14 @@ func TestViewModeSideBySide_Golden(t *testing.T) {
 			setupFunc: sideBySide(1, yamlviewport.DiffModeNone, rev1YAML, rev2YAML),
 		},
 		"SideBySideNarrow": {
-			// Narrower viewport to test pane width calculation.
+			// A narrow viewport splits its width between the two panes.
 			setupFunc: basic,
 			width:     60,
 			height:    16,
 		},
 		"SideBySideMinimal": {
-			// Width 5: paneWidth = (5-3)/2 = 1, minimum to render content.
+			// At a width of 5, each pane takes (5-3)/2 = 1 column, the
+			// least that renders content.
 			setupFunc: basic,
 			width:     5,
 			height:    10,
@@ -6007,23 +6015,23 @@ func TestViewModeSideBySide_Golden(t *testing.T) {
 			height: 16,
 		},
 		"SideBySideSearchNavigate": {
-			// Verifies search navigation moves the selection in
-			// side-by-side mode. "key" matches on the changed key1 and
-			// key2 lines of both panes. The matches run in row order, and
-			// the before pane comes first within a row, so the third match
-			// is key2 in the before pane.
+			// SearchNext moves the selection through both panes. "key"
+			// matches on the changed key1 and key2 lines of both panes.
+			// The matches run in row order, and the before pane comes
+			// first within a row, so the third match is key2 in the before
+			// pane.
 			setupFunc: search("key", 2),
 			width:     190,
 		},
 		"SideBySideSearchDeletedLine": {
-			// Verifies SearchSelected appears on deleted line (before pane
-			// only).
+			// The selected highlight shows on the deleted line, in the
+			// before pane only.
 			setupFunc: search("original", 0),
 			width:     190,
 		},
 		"SideBySideSearchInsertedLine": {
-			// Verifies SearchSelected appears on inserted line (after pane
-			// only).
+			// The selected highlight shows on the inserted line, in the
+			// after pane only.
 			setupFunc: search("modified", 0),
 			width:     190,
 		},
@@ -6036,7 +6044,7 @@ func TestViewModeSideBySide_Golden(t *testing.T) {
 		"SideBySideWrapAligned": {
 			// The before pane wraps a long line that the after pane
 			// replaced with a short one. The after pane gets blank rows so
-			// the lines below stay level.
+			// each later line starts on the same row in both panes.
 			setupFunc: sideBySide(1, yamlviewport.DiffModeAdjacent,
 				stringtest.Input(`
 					name: original
@@ -6138,8 +6146,8 @@ func TestViewport_ViewMode(t *testing.T) {
 			test: func(t *testing.T, m *yamlviewport.Model) {
 				t.Helper()
 
-				// Viewport returns blank lines for empty content, not
-				// empty string. Check that no YAML keys are present.
+				// The viewport renders blank rows for empty content, so
+				// the view does not hold a YAML key.
 				assert.NotContains(t, m.View(), ":")
 			},
 		},
@@ -6299,7 +6307,7 @@ func TestViewport_CopiesKeepTheirRevisions(t *testing.T) {
 	assert.Equal(t, []string{"a", "b", "c", "d"}, m.RevisionNames())
 	assert.Equal(t, []string{"a", "b", "c", "e"}, snap.RevisionNames())
 
-	// A swap in one of them stays out of the other too.
+	// A swap in one of them does not change the other either.
 	snap = m
 	m.ReplaceRevision(1, rev("f"))
 	snap.ReplaceRevision(2, rev("g"))
@@ -6311,10 +6319,10 @@ func TestViewport_CopiesKeepTheirRevisions(t *testing.T) {
 func TestViewport_CopiesRenderConcurrently(t *testing.T) {
 	t.Parallel()
 
-	// A copy shares the row counts of the Model it copied until a layout
-	// change gives it its own. A new revision leaves those counts empty,
-	// so copies that read the layout at the same time all fill the same
-	// counts.
+	// A copy shares the row counts of the Model that it copied until a
+	// layout change gives it its own. A new revision leaves those counts
+	// empty, so copies that read the layout at the same time all fill the
+	// same counts.
 	tcs := map[string]struct {
 		setup func(m *yamlviewport.Model)
 		read  func(m yamlviewport.Model) string
@@ -6389,9 +6397,9 @@ func TestViewport_CopiesRenderConcurrently(t *testing.T) {
 func TestViewport_ZeroValue(t *testing.T) {
 	t.Parallel()
 
-	// A Model not created with New has no printer. It renders nothing and
-	// counts zero rows instead of panicking. Update passes messages
-	// through.
+	// A Model not created with New does not have a printer. It renders
+	// nothing and counts zero rows instead of panicking. Update passes
+	// messages through.
 	var m yamlviewport.Model
 
 	m.SetHeight(3)
@@ -6441,8 +6449,8 @@ func TestViewport_ZeroValue(t *testing.T) {
 	assert.Equal(t, 0, m.TotalRowCount())
 	assert.Empty(t, m.View())
 
-	// A zero Model has no searcher until SetSearcher runs. So it does not
-	// find a match, and it does not panic on the nil one.
+	// A zero Model does not have a searcher until SetSearcher runs. So it
+	// does not find a match, and it does not panic on the nil one.
 	for _, mode := range []yamlviewport.ViewMode{yamlviewport.ViewModeFull, yamlviewport.ViewModeSideBySide} {
 		m.SetViewMode(mode)
 		m.SetSearchTerm("key")
@@ -6464,8 +6472,8 @@ func TestViewport_ZeroValue(t *testing.T) {
 func TestViewport_ZeroValueSearchIndex(t *testing.T) {
 	t.Parallel()
 
-	// A zero Model reported index 0 with no matches until a revision or a
-	// new search term reset it.
+	// The stored index of a zero Model is 0. SearchIndex must still report
+	// -1 until a search finds a match.
 	tcs := map[string]struct {
 		setup func(m *yamlviewport.Model)
 	}{
@@ -6504,8 +6512,9 @@ func TestViewport_ZeroValueSearchIndex(t *testing.T) {
 func TestViewport_NilPrinterSelectsDefault(t *testing.T) {
 	t.Parallel()
 
-	// SetPrinter stored a nil printer as given, so the view went blank and
-	// counted zero rows. The search still counted its matches.
+	// A Model without a printer renders a blank view and counts zero rows,
+	// although its search counts matches. So a nil printer must select the
+	// default one.
 	setup := func(m *yamlviewport.Model) {
 		m.SetWidth(40)
 		m.SetHeight(5)
@@ -6578,8 +6587,8 @@ func TestViewport_LayoutChangesKeepSearchIndex(t *testing.T) {
 	require.Equal(t, 2, m.SearchCount())
 	require.Equal(t, 1, searcher.loads)
 
-	// Printer, style, wrap, and dimension changes leave the view alone, so
-	// the searcher keeps its index and the matches survive.
+	// Printer, style, wrap, and dimension changes do not change the
+	// content, so the searcher keeps its index and the matches survive.
 	m.SetPrinter(testPrinterWithColors())
 	m.SetContainerStyle(lipgloss.NewStyle().Padding(1))
 	m.SetWordWrap(false)
@@ -6656,7 +6665,7 @@ func TestViewport_UnchangedLayoutKeepsRowCache(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// The base style counts every piece of text the printer
+			// The base style counts every piece of text that the printer
 			// styles, which a layout of the view does for each line.
 			renders := 0
 			p := yamltest.NewPlainPrinter(printer.WithStyles(style.New(countingStyle(&renders))))
@@ -6745,7 +6754,7 @@ func TestViewport_ViewModeReusesDiff(t *testing.T) {
 		// Steps that run on a viewport that holds a revision of each doc
 		// and shows the diff at revision index 1.
 		change func(m *yamlviewport.Model, revs []*countingRevision)
-		// Indexes into docs of the revisions the viewport holds after
+		// Indexes into docs of the revisions that the viewport holds after
 		// change.
 		history []int
 		// Whether change reads the view of the revision on display again.
@@ -6904,11 +6913,11 @@ func TestViewport_WithSearcher(t *testing.T) {
 	t.Run("a nil searcher or finder selects the default", func(t *testing.T) {
 		t.Parallel()
 
-		// WithFinder wrapped a nil finder in an adapter, which is a
-		// non-nil Searcher. So the constructor kept it, and the first
-		// search dereferenced the finder. A Searcher holding a nil pointer
-		// also compares unequal to nil, and the first search called Load
-		// on it.
+		// An adapter around a nil finder is a non-nil Searcher, and a
+		// search through it dereferences the finder. A Searcher that holds
+		// a nil pointer also compares unequal to nil, and a search calls
+		// Load on the pointer. So the constructor must select the default
+		// searcher for both.
 		tcs := map[string]yamlviewport.Option{
 			"nil searcher":         yamlviewport.WithSearcher(nil),
 			"nil finder":           yamlviewport.WithFinder(nil),
@@ -7025,12 +7034,12 @@ func TestViewport_SetSearcher(t *testing.T) {
 	t.Run("the row counts follow the new matches", func(t *testing.T) {
 		t.Parallel()
 
-		// Both highlight styles widen the text they style, so the lines
-		// whose matches change take a new number of rows and a new width.
-		// The default finder matches all four words of a line, and the
-		// exact one matches two. Lines 2, 5, and 8 match only the default
-		// finder, so the switch to the exact one drops every match on
-		// them.
+		// Both highlight styles widen the text that they style, so the
+		// lines whose matches change take a new number of rows and a new
+		// width. The default finder matches all four words of a line, and
+		// the exact one matches two. Lines 2, 5, and 8 match only the
+		// default finder, so the switch to the exact one drops every match
+		// on them.
 		widen := bracketStyle("<<", ">>")
 		p := yamltest.NewPlainPrinter(printer.WithStyles(highlightStyles(widen, widen)))
 
@@ -7123,8 +7132,8 @@ func TestViewport_SetSearcher(t *testing.T) {
 	t.Run("the same searcher loads the content again", func(t *testing.T) {
 		t.Parallel()
 
-		// A searcher whose matches depend on state the parent changes
-		// refreshes when the parent passes it again.
+		// A searcher whose matches depend on state that the parent
+		// changes refreshes when the parent passes it again.
 		searcher := &countingSearcher{finder: finder.New()}
 		m := testModel(testPrinter(), 80, 5, yamlviewport.WithSearcher(searcher))
 		setRevision(&m, doc)
@@ -7179,8 +7188,8 @@ func TestViewport_SetSearcher(t *testing.T) {
 	t.Run("a zero Model searches after the call", func(t *testing.T) {
 		t.Parallel()
 
-		// A zero Model has no searcher, so it does not match any term
-		// until SetSearcher gives it one.
+		// A zero Model does not have a searcher, so it does not match any
+		// term until SetSearcher gives it one.
 		var m yamlviewport.Model
 
 		setRevision(&m, doc)
@@ -7517,7 +7526,7 @@ func TestViewport_OffsetWithNoContentHeight(t *testing.T) {
 	t.Parallel()
 
 	// The offset is the index of the row at the top of the view. A content
-	// area with no height must not let it reach the row count itself, one
+	// area without height must not let it reach the row count itself, one
 	// row past the last row of the view. The scroll percentage must still
 	// reach 1 at the last row.
 	tcs := map[string]struct {
@@ -7664,11 +7673,12 @@ func TestViewport_WrapKeepsFrameOfOverflowingRow(t *testing.T) {
 
 	// An annotation column past the end of a short line keeps its cell
 	// even past the wrap width. The printer moves the message within the
-	// width, but the "^" marker stays in that cell. So its row runs past
-	// the pane with wrap on. An earlier viewport passed such a row through
-	// uncut, so the content area truncated it. Every row of the window
-	// then lost its right border, and horizontal scrolling stayed pinned
-	// at 0 with the marker out of reach.
+	// width, but it keeps the "^" marker in that cell. So the row of the
+	// marker runs past the pane with wrap on.
+	//
+	// The viewport must cut such a row itself. When the content area
+	// truncates the row instead, every row of the window loses its right
+	// border. Horizontal scrolling must also reach the marker.
 	const width = 40
 
 	tcs := map[string]struct {
@@ -7910,7 +7920,7 @@ func TestViewport_SideBySideWithoutDiff(t *testing.T) {
 			m.SetYOffset(2)
 			m.SetViewMode(yamlviewport.ViewModeSideBySide)
 
-			// The mode stays set, and the view stays where it was.
+			// SetViewMode stores the mode and does not move the view.
 			assert.Equal(t, yamlviewport.ViewModeSideBySide, m.ViewMode())
 			assert.Equal(t, 2, m.YOffset())
 
@@ -7993,7 +8003,7 @@ func TestViewport_RevisionOverPartOfTheSource(t *testing.T) {
 
 	// A view over part of a source keeps the indices of the source. So the
 	// viewport windows it by those indices. A search covers the whole
-	// source but keeps the matches on the lines the view holds.
+	// source but keeps the matches on the lines that the view holds.
 	p := testPrinterWithSearch().With(printer.WithGutter(printer.LineNumberGutter()))
 
 	m := testModel(p, 80, 2)
@@ -8064,7 +8074,7 @@ func TestViewport_RevisionKeepsDecoration(t *testing.T) {
 	m.SetRevisions(yamlviewport.NewRevision(source.Name(), view))
 	assert.Equal(t, "marked", m.RevisionName())
 
-	// The marks the caller added show as they are.
+	// The marks that the caller added show as they are.
 	out := m.View()
 
 	assert.Contains(t, out, "^ note")
@@ -8079,7 +8089,7 @@ func TestViewport_RevisionKeepsDecoration(t *testing.T) {
 	assert.Contains(t, out, "^ note")
 	assert.Contains(t, out, "<genericError>other</genericError>")
 
-	// Clearing the search leaves the marks alone.
+	// Clearing the search keeps the marks.
 	m.ClearSearch()
 
 	out = m.View()
@@ -8096,8 +8106,8 @@ func TestViewport_RevisionKeepsDecoration(t *testing.T) {
 func TestViewport_RevisionIgnoresLaterMarks(t *testing.T) {
 	t.Parallel()
 
-	// A mark the caller adds after setting the revision shows after the
-	// caller passes the revision to ReplaceRevision. No search action
+	// A mark that the caller adds after setting the revision shows after
+	// the caller passes the revision to ReplaceRevision. No search action
 	// brings it in sooner.
 	tcs := map[string]struct {
 		act func(*yamlviewport.Model)
@@ -8163,7 +8173,7 @@ func TestViewport_RevisionIgnoresLaterMarks(t *testing.T) {
 // markedRevision returns a revision named name over doc. Each line in
 // marks carries an error overlay on its key and an annotation below the
 // key. The annotation reads name and the key, so a mark on screen names
-// the revision it came from.
+// the revision that it came from.
 func markedRevision(name, doc string, marks ...int) yamlviewport.Revision {
 	view := niceyaml.NewSourceFromString(doc, niceyaml.WithName(name)).View()
 
@@ -8200,9 +8210,9 @@ func plainRows(m *yamlviewport.Model) string {
 func TestViewport_DiffKeepsMarks(t *testing.T) {
 	t.Parallel()
 
-	// Each revision marks the line every revision changes, an unchanged
-	// line beside it, and an unchanged line that a hunk context of 1
-	// leaves out.
+	// Each revision marks the line that every revision changes, an
+	// unchanged line beside it, and an unchanged line that a hunk context
+	// of 1 leaves out.
 	doc := func(replicas int) string {
 		return stringtest.LinesLF(
 			"name: app",
@@ -8214,8 +8224,8 @@ func TestViewport_DiffKeepsMarks(t *testing.T) {
 	}
 
 	// The viewport shows v3. A deleted line and every line of the left
-	// pane carry the marks of the revision the diff compares with. That
-	// revision is v2 for an adjacent diff and v1 for a diff with the
+	// pane carry the marks of the revision that the diff compares with.
+	// That revision is v2 for an adjacent diff and v1 for a diff with the
 	// origin. Every other line carries the marks of v3.
 	tcs := map[string]struct {
 		want     string
@@ -8355,9 +8365,9 @@ func TestViewport_DiffKeepsMarks(t *testing.T) {
 func TestViewport_DiffKeepsMarksOfSharedLines(t *testing.T) {
 	t.Parallel()
 
-	// Two views of one source hold the same lines, so the line alone does
-	// not tell which revision a mark belongs to. Each line of the diff
-	// still carries the marks of one revision.
+	// Two views of one source hold the same lines, so the line alone
+	// does not tell which revision a mark belongs to. Each line of the
+	// diff still carries the marks of one revision.
 	tcs := map[string]struct {
 		want     string
 		viewMode yamlviewport.ViewMode
@@ -8411,7 +8421,8 @@ func TestViewport_DiffKeepsHunkHeaderAboveMarks(t *testing.T) {
 	t.Parallel()
 
 	// The first line of a hunk carries the header of the hunk, and an
-	// annotation a revision puts above that line renders below the header.
+	// annotation that a revision puts above that line renders below the
+	// header.
 	after := niceyaml.NewSourceFromString(threeChangedYAML).View()
 	after.AnnotateLine(0, line.Annotation{Content: "note", Placement: line.Above})
 
@@ -8434,10 +8445,11 @@ func TestViewport_DiffKeepsHunkHeaderAboveMarks(t *testing.T) {
 func TestViewport_DiffIgnoresLaterMarks(t *testing.T) {
 	t.Parallel()
 
-	// The viewport keeps the marks the views carried when it computed the
-	// diff, so every view of that diff shows the same marks. A mark the
-	// caller adds later shows after the caller passes its revision to
-	// ReplaceRevision, which reads both views of the diff again.
+	// The viewport keeps the marks that the views carried when it computed
+	// the diff, so every view of that diff shows the same marks. A mark
+	// that the caller adds later shows after the caller passes its
+	// revision to ReplaceRevision, which reads both views of the diff
+	// again.
 	tcs := map[string]struct {
 		act func(*yamlviewport.Model)
 	}{
@@ -8631,9 +8643,9 @@ func TestViewport_SearchScrollsToWrappedRow(t *testing.T) {
 			wantRow: -1,
 		},
 		// The renderer escapes a control character to one rune. So the row
-		// the match lands on is the same as with a printable character in
-		// its place. Walking the raw content instead stops at the control
-		// character and centers the last row of the line.
+		// that the match lands on is the same as with a printable
+		// character in its place. Walking the raw content instead stops at
+		// the control character and centers the last row of the line.
 		"printable character before the match": {
 			setup: func(m *yamlviewport.Model) {
 				setRevision(m, separated("x"))
@@ -9071,8 +9083,8 @@ func TestViewport_PresentationChangeKeepsTopLine(t *testing.T) {
 			},
 		},
 		"two changes in a row": {
-			// The second change starts from the line the first one kept,
-			// before any read measures the rows of the view.
+			// The second change starts from the line that the first one
+			// kept, before any read measures the rows of the view.
 			docs:  twoRevs,
 			width: 80, height: 4,
 			setup: func(t *testing.T, m *yamlviewport.Model) {
@@ -9092,7 +9104,7 @@ func TestViewport_PresentationChangeKeepsTopLine(t *testing.T) {
 		},
 		"full to side-by-side": {
 			// The left pane shows an unchanged line as a line of the
-			// revision the diff compares with.
+			// revision that the diff compares with.
 			docs:  twoRevs,
 			width: 80, height: 4,
 			setup: func(t *testing.T, m *yamlviewport.Model) {
@@ -9456,7 +9468,8 @@ func TestViewport_ViewModeCycleKeepsPlace(t *testing.T) {
 			}
 
 			// Line 76 lies outside every hunk, so the hunks aim at
-			// line 147. They fit the screen and stay at their first row.
+			// line 147. They fit the screen, so they show from their first
+			// row.
 			pressV()
 			require.Equal(t, yamlviewport.ViewModeHunks, m.ViewMode())
 			assert.Equal(t, 0, m.YOffset())
@@ -9496,7 +9509,7 @@ func TestViewport_ViewModeCycleWithoutChangesKeepsPlace(t *testing.T) {
 	require.Equal(t, yamlviewport.ViewModeHunks, m.ViewMode())
 	assert.Equal(t, 0, m.YOffset())
 
-	// The next modes start from the line the hunks could not show.
+	// The next modes start from the line that the hunks could not show.
 	pressV()
 	require.Equal(t, yamlviewport.ViewModeSideBySide, m.ViewMode())
 	assert.Equal(t, lineHit(0, 76), topHit(t, &m))
@@ -9668,7 +9681,7 @@ func TestViewport_ReplaceRevisionKeepsPlace(t *testing.T) {
 			m.SetYOffset(141)
 
 			// The hunks fit the screen, so the full view returns to the
-			// line they aimed at.
+			// line that they aimed at.
 			m.SetViewMode(yamlviewport.ViewModeHunks)
 			require.Equal(t, 0, m.YOffset())
 			m.SetViewMode(yamlviewport.ViewModeFull)
@@ -9738,7 +9751,7 @@ func TestViewport_ReplaceRevisionKeepsPlaceOnFittingHunks(t *testing.T) {
 	addRevisions(&m, placeDoc(), placeDoc(10, 150))
 
 	// Line 76 lies outside every hunk, so the hunks aim at line 147. They
-	// fit the screen and stay at their first row.
+	// fit the screen, so they show from their first row.
 	m.SetYOffset(77)
 	m.SetViewMode(yamlviewport.ViewModeHunks)
 	require.Equal(t, 0, m.YOffset())
@@ -9761,7 +9774,7 @@ func TestViewport_ReplaceRevisionKeepsPlaceAtBottomWithoutDiff(t *testing.T) {
 
 	// The wrapped revision holds lines 0 through 179 of the first
 	// revision, and its line 179 wraps to several rows. Line 175 thus
-	// stays at the top of the view, which does not hold line 180.
+	// remains at the top of the view, which does not hold line 180.
 	lines := strings.SplitAfter(placeDoc(), "\n")[:180]
 	lines[179] = "k179: " + strings.Repeat("y", 400) + "\n"
 	wrapped := strings.Join(lines, "")
@@ -9821,7 +9834,7 @@ func TestViewport_ReflowKeepsPlace(t *testing.T) {
 	require.Equal(t, lineHit(1, 175), topHit(t, &m))
 
 	// A narrow width wraps the lines above the top line. The row offset
-	// moves, and line 175 stays at the top.
+	// changes, and line 175 remains at the top.
 	y := m.YOffset()
 	m.SetWidth(10)
 	require.NotEqual(t, y, m.YOffset())
@@ -9871,7 +9884,8 @@ func TestViewport_PresentationChangeKeepsMatch(t *testing.T) {
 		return func(m *yamlviewport.Model) { m.SetDiffMode(mode) }
 	}
 
-	// A step is a presentation change and the search state it leaves.
+	// A step is a presentation change and the search state that it
+	// leaves.
 	type step struct {
 		change func(m *yamlviewport.Model)
 		// The vertical offset after the change, when set.
@@ -9914,8 +9928,8 @@ func TestViewport_PresentationChangeKeepsMatch(t *testing.T) {
 			},
 		},
 		"line of the current revision": {
-			// The left pane of a side-by-side diff names the revision it
-			// compares with for line 70. Every other view names the
+			// The left pane of a side-by-side diff names the revision that
+			// it compares with for line 70. Every other view names the
 			// current revision.
 			docs:  threeRevs,
 			width: 80, height: 20,
@@ -9970,10 +9984,9 @@ func TestViewport_PresentationChangeKeepsMatch(t *testing.T) {
 			},
 		},
 		"deleted lines that shift the revision": {
-			// Line 100 of revision 1 is its first line after the deleted
-			// line
-			// 110. The view without a diff therefore selects the match on
-			// line 100, not the one on line 110.
+			// After the deleted line 110, the first line of revision 1 is
+			// its line 100. The view without a diff therefore selects the
+			// match on line 100, not the one on line 110.
 			docs:  []string{placeDoc(), gap},
 			width: 80, height: 20,
 			setup: func(t *testing.T, m *yamlviewport.Model) {
@@ -10108,11 +10121,11 @@ func TestViewport_PresentationChangeKeepsMatch(t *testing.T) {
 		},
 		"without a selected match after hunks that fit the screen": {
 			// The hunks repeat the scroll to the match on line 160. They
-			// do not hold a match, and they fit the screen, so they stay
-			// at their first row. They hold line 151, the line at the top
-			// of the full view before them. The full view therefore starts
-			// from line 151, not from its first row. It selects the first
-			// match after that line and scrolls to it.
+			// do not hold a match, and they fit the screen, so they show
+			// from their first row. They hold line 151, the line at the
+			// top of the full view before them. The full view therefore
+			// starts from line 151, not from its first row. It selects the
+			// first match after that line and scrolls to it.
 			docs:  twoRevs,
 			width: 80, height: 20,
 			setup: func(t *testing.T, m *yamlviewport.Model) {
@@ -10170,8 +10183,8 @@ func TestViewport_PresentationChangeKeepsMatch(t *testing.T) {
 			// The reader left the match after the search step, so each
 			// change keeps the line at the top and the selected match.
 			// Line 119 lies outside every hunk, so the hunks aim at
-			// line 147. They fit the screen and stay at their first row,
-			// which shows the match.
+			// line 147. They fit the screen, so they show from their first
+			// row, which shows the match.
 			docs:  twoRevs,
 			width: 80, height: 20,
 			setup: func(t *testing.T, m *yamlviewport.Model) {
@@ -10285,9 +10298,8 @@ func TestViewport_PresentationChangeKeepsMatchInLine(t *testing.T) {
 			// Revision 1 holds one match on line 50, so the right pane
 			// shows line 50 of revision 2 beside a deleted line. After the
 			// change, the left pane shows the unchanged line 50 as a line
-			// of revision
-			// 0. The search therefore keeps the column of the match rather
-			// than its Hit.
+			// of revision 0, so the search keeps the column of the match
+			// rather than its Hit.
 			from:   sideBySide,
 			docs:   []string{twice, placeDoc(), twice},
 			next:   7,
@@ -10356,8 +10368,8 @@ func TestViewport_PresentationChangeRepeatsScroll(t *testing.T) {
 	// The third revision also changes line 100.
 	threeRevs := []string{placeDoc(), placeDoc(10, 150), placeDoc(10, 100, 150)}
 
-	// Each line takes one row at a width of 140 and two rows at a width of
-	// 80. Every tenth line holds "needle" before its run of "y".
+	// Each line takes one row at 140 columns and two rows at 80 columns.
+	// Every tenth line holds "needle" before its run of "y".
 	wide := func(changed ...int) string {
 		y := strings.Repeat("y", 100)
 
@@ -10414,8 +10426,8 @@ func TestViewport_PresentationChangeRepeatsScroll(t *testing.T) {
 		width, height int
 	}{
 		"search step in hunks that fit the screen": {
-			// The hunks stay at their first row for each search step. Each
-			// step still holds the match for the next change.
+			// The hunks remain at their first row after each search step.
+			// Each step still holds the match for the next change.
 			term: "needle", docs: twoRevs,
 			width: 80, height: 20,
 			steps: []step{
@@ -10495,9 +10507,9 @@ func TestViewport_PresentationChangeRepeatsScroll(t *testing.T) {
 			},
 		},
 		"search steps across every view mode": {
-			// The hunks do not show line 50, so they select the match on
-			// line
-			// 150. Each later change keeps that match and scrolls to it.
+			// The hunks do not show line 50, so the first change selects
+			// the match on line 150. Each later change keeps that match
+			// and scrolls to it.
 			term: "needle", docs: twoRevs,
 			width: 80, height: 20,
 			steps: []step{
@@ -10571,9 +10583,9 @@ func TestViewport_PresentationChangeRepeatsScroll(t *testing.T) {
 		"search scroll across views without a match": {
 			// The hunks do not hold the match on line 95, so they aim at
 			// line 147 and hold it with the scroll to the match. They fit
-			// the screen and stay at their first row. The hunks with more
-			// context also lack a match, so they start from line 147
-			// rather than from the first row.
+			// the screen, so they show from their first row. The hunks
+			// with more context also lack a match, so they start from line
+			// 147 rather than from the first row.
 			term: "k95", docs: twoRevs,
 			width: 80, height: 20,
 			steps: []step{
@@ -10786,8 +10798,8 @@ func TestViewport_ScrollToTargetEndsKeptPlace(t *testing.T) {
 			addRevisions(&m, placeDoc(), placeDoc(10, 150))
 			m.SetSearchTerm("needle")
 
-			// The hunks fit the screen, so they stay at their top and hold
-			// line 147 for the next change of presentation.
+			// The hunks fit the screen, so they show from their first row
+			// and hold line 147 for the next change of presentation.
 			m.SetYOffset(77)
 			m.SetViewMode(yamlviewport.ViewModeHunks)
 			require.Equal(t, 0, m.YOffset())
@@ -10835,8 +10847,8 @@ func TestViewport_NewSearchTermStartsAtFirstMatch(t *testing.T) {
 	require.Equal(t, 7, m.SearchIndex())
 
 	// Setting the same term again keeps the current match and the scroll
-	// position. So a view whose parent pushes the term on each update
-	// stays where it is and does not move back to the match.
+	// position. So a view whose parent pushes the term on each update does
+	// not move back to the match.
 	m.SetSearchTerm("needle")
 	assert.Equal(t, 7, m.SearchIndex())
 
@@ -10955,8 +10967,8 @@ func TestViewport_SetSearchIndexOnPlaceholder(t *testing.T) {
 	_, ok := m.SearchMatch(0)
 	require.False(t, ok)
 
-	// The index space is the one SearchNext steps through, so the match
-	// that SearchMatch reports false for is still one to select.
+	// The index space is the one that SearchNext steps through, so the
+	// match that SearchMatch reports false for is still one to select.
 	require.True(t, m.SetSearchIndex(1))
 	assert.True(t, m.SetSearchIndex(0))
 	assert.Equal(t, 0, m.SearchIndex())
@@ -11122,7 +11134,7 @@ func TestViewport_SearchScrollsToTransformedMatch(t *testing.T) {
 	// The highlight styles add brackets around every match. So each match
 	// before the selected one pushes it two cells further right than its
 	// column in the content. The X offset counts those cells, so the
-	// selected match stays on screen with wrap off.
+	// selected match remains on screen with wrap off.
 	p := yamltest.NewPlainPrinter(printer.WithStyles(highlightStyles(bracketStyle("{", "}"), bracketStyle("[", "]"))))
 
 	tcs := map[string]struct {
@@ -11177,7 +11189,7 @@ func TestViewport_ClipsRowsWiderThanContent(t *testing.T) {
 	// row is wider than the content. The view cuts such a row to the width
 	// rather than wrapping it onto a second screen row, which the scroll
 	// math does not count. The view keeps one screen row per printed row,
-	// so the last rows stay reachable.
+	// so a scroll to the bottom shows the last rows.
 	m := testModel(testPrinterWithLineNumbers(), 6, 4)
 	m.SetRevisions(niceyaml.NewSourceFromString(stringtest.LinesLF("a: 1", "b: 2", "c: 3", "d: 4", "e: 5")))
 
@@ -11252,10 +11264,10 @@ func screenMessage(m *yamlviewport.Model) string {
 	return "screen:\n" + ansi.Strip(m.View())
 }
 
-// hitMap returns one row for each row of the viewport, with one character
-// for each of its cells. The character is the index of the revision that
-// [yamlviewport.Model.HitAt] finds there, or "." for a cell it reports
-// false for.
+// hitMap returns one row for each row of the viewport, with one
+// character for each of its cells. The character is the index of the
+// revision that [yamlviewport.Model.HitAt] finds there, or "." for a
+// cell that it reports false for.
 func hitMap(m *yamlviewport.Model) string {
 	rows := make([]string, 0, m.Height())
 
@@ -11276,9 +11288,9 @@ func hitMap(m *yamlviewport.Model) string {
 	return stringtest.JoinLF(rows...)
 }
 
-// screenCells returns the grapheme cluster each cell of each row of screen
-// shows, a rendered view. A cluster two cells wide fills both of its
-// cells.
+// screenCells returns the grapheme cluster that each cell of each row of
+// screen shows, a rendered view. A cluster two cells wide fills both of
+// its cells.
 func screenCells(screen string) [][]string {
 	var cells [][]string
 
@@ -11515,9 +11527,9 @@ func TestViewport_HitAt_Screen(t *testing.T) {
 
 			require.Equal(t, tc.want, hitMap(&m), screenMessage(&m))
 
-			// Every hit names the rune its cell shows. A space stands in
-			// for the half of a wide character that an edge of the window
-			// cuts, and its hit names that character.
+			// Every hit names the rune that its cell shows. A space stands
+			// in for the half of a wide character that an edge of the
+			// window cuts, and its hit names that character.
 			cells := screenCells(m.View())
 
 			for y := -1; y <= m.Height(); y++ {
@@ -12001,7 +12013,7 @@ func TestViewport_HitAt_PathAt(t *testing.T) {
 	t.Parallel()
 
 	// A parent names the value under the pointer from the hit. The
-	// revision picks the document, and the position goes to PathAt
+	// revision picks the document, and PathAt takes the position
 	// unchanged, whatever the diff shows around the line.
 	before := niceyaml.NewSourceFromString(stringtest.LinesLF(
 		"spec:",
@@ -12051,8 +12063,8 @@ func TestViewport_HitAt_PathAt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			// Each subtest reads a copy, since HitAt fills the row counts
-			// of the Model it reads.
+			// Each subtest reads a copy, because HitAt fills the row
+			// counts of the Model that it reads.
 			m := m
 
 			hit, ok := m.HitAt(tc.x, tc.y)
@@ -12086,8 +12098,8 @@ func TestViewport_Reveal(t *testing.T) {
 	t.Parallel()
 
 	// The viewport shows revision 2. Revision 1 holds three lines in place
-	// of line 20 and another line 40, so its lines past the first change
-	// sit two below the lines they match in revision 2.
+	// of line 20, and another line 40. Its lines past the first change
+	// therefore sit two below the lines that they match in revision 2.
 	origin := yamltest.GenerateLines(60, "key%d: value")
 	before := replaceLine(replaceLine(origin, 40, "old: x"), 20, stringtest.JoinLF("gone: 1", "gone: 2", "gone: 3"))
 	after := replaceLine(origin, 40, "new: y")
@@ -12544,7 +12556,7 @@ func TestViewport_SearchMatch(t *testing.T) {
 		},
 		"side by side unchanged line": {
 			// The search counts the match once, in the left pane, which
-			// names the revision the diff compares with.
+			// names the revision that the diff compares with.
 			setup: sideBySide,
 			docs:  []string{before, after},
 			term:  "term",
@@ -12596,7 +12608,7 @@ func TestViewport_SearchMatch(t *testing.T) {
 				return
 			}
 
-			// The match is one the viewport reveals and then shows.
+			// The match is one that the viewport reveals and then shows.
 			searchNext(&m, tc.index)
 			require.Equal(t, tc.index, m.SearchIndex())
 			assert.True(t, m.Shows(match.Hit), screenMessage(&m))
@@ -12652,7 +12664,7 @@ func TestViewport_Shows(t *testing.T) {
 	t.Parallel()
 
 	// The viewport shows revision 2. Revision 1 holds three lines in place
-	// of line 20, so its lines past that sit two below the lines they
+	// of line 20, so its lines past that sit two below the lines that they
 	// match in revision 2.
 	origin := yamltest.GenerateLines(60, "key%d: value")
 	before := replaceLine(origin, 20, stringtest.JoinLF("gone: 1", "gone: 2", "gone: 3"))
@@ -12981,8 +12993,8 @@ func TestViewport_TopHit(t *testing.T) {
 
 			assert.Equal(t, tc.topLine, m.TopLine())
 
-			// The Hit is one the viewport reveals. A content area without
-			// room for a row defers the scroll and shows nothing.
+			// The Hit is one that the viewport reveals. A content area
+			// without room for a row defers the scroll and shows nothing.
 			require.True(t, m.Reveal(hit), screenMessage(&m))
 			assert.Equal(t, m.VisibleRowCount() > 0, m.Shows(hit), screenMessage(&m))
 		})
@@ -12992,8 +13004,8 @@ func TestViewport_TopHit(t *testing.T) {
 func TestViewport_TopHit_Frame(t *testing.T) {
 	t.Parallel()
 
-	// A row in the frame of the printer's container style belongs to no
-	// line, and TopHit names the nearest line for it, as TopLine does.
+	// A row in the frame of the printer's container style does not belong
+	// to any line. TopHit names the nearest line for it, as TopLine does.
 	m := testModel(framedPrinter(normalBorder()), 44, 5)
 	setRevision(&m, yamltest.GenerateLines(20, "key%d: value"))
 

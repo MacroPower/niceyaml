@@ -31,8 +31,8 @@ func BenchmarkViewport_SearchNext(b *testing.B) {
 }
 
 func BenchmarkViewport_SetSearchTerm(b *testing.B) {
-	// Typing a word that one line at the end holds, so each term restyles
-	// that line alone.
+	// Typing a word that one line at the end holds, so each term changes
+	// the highlights of that line alone.
 	terms := []string{"z", "ze", "zeb", "zebr", "zebra"}
 
 	for _, n := range []int{1_000, 20_000} {
