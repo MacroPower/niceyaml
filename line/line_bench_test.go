@@ -11,7 +11,7 @@ import (
 // The tokens of the line do not have positions, so they share one offset
 // and a lookup reads them in the order of the line. Each token equals a
 // token of the first item, so the lookup stops there. The time for each
-// token thus stays level as the line grows.
+// token thus does not grow with the line.
 func BenchmarkLineContentSpan_NoPositions(b *testing.B) {
 	for _, items := range oneLineItems {
 		tks := oneLine(items).Tokens()

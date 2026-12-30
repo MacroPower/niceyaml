@@ -39,9 +39,11 @@ type Flag int
 const (
 	// FlagDefault is the default category for normal lines.
 	FlagDefault Flag = iota
-	// FlagInserted marks a line a diff inserted. Its [Flag.Marker] is "+".
+	// FlagInserted marks a line that a diff inserted. Its [Flag.Marker] is
+	// "+".
 	FlagInserted
-	// FlagDeleted marks a line a diff deleted. Its [Flag.Marker] is "-".
+	// FlagDeleted marks a line that a diff deleted. Its [Flag.Marker] is
+	// "-".
 	FlagDeleted
 )
 
@@ -77,18 +79,19 @@ func (f Flag) String() string {
 	}
 }
 
-// MaxColPastEnd is the furthest past the end of the content of a line, in
-// columns, that a renderer starts an [Annotation]. [View.String] and the
-// printer start an annotation at this bound when its [Annotation.Cols]
-// start further out. So a stray column such as [math.MaxInt] pads a
-// bounded row. [Annotation.String] and [Annotations.String] lack line
-// content, so they pad by at most this many spaces.
+// MaxColPastEnd is the largest number of columns past the end of the
+// content of a line at which a renderer starts an [Annotation].
+// [View.String] and the printer start an annotation at this bound when its
+// [Annotation.Cols] start further out. The bound limits the padding for a
+// column such as [math.MaxInt]. [Annotation.String] and
+// [Annotations.String] do not know the content of the line, so they pad by
+// at most this many spaces.
 const MaxColPastEnd = 1024
 
-// annotationCol returns the column a renderer starts an annotation at when
-// its column is col and the content is width columns wide. The result lies
-// between column 0 and [MaxColPastEnd] columns past the end of the
-// content, inclusive.
+// annotationCol returns the column at which a renderer starts an
+// annotation when its column is col and the content is width columns wide.
+// The result lies between column 0 and [MaxColPastEnd] columns past the
+// end of the content, inclusive.
 func annotationCol(col, width int) int {
 	return min(max(0, col), width+MaxColPastEnd)
 }
@@ -96,35 +99,38 @@ func annotationCol(col, width int) int {
 // Annotation represents extra content around a [Line].
 //
 // An annotation adds comments or notes to the rendered output, outside the
-// token stream. Kind names the style the printer renders the annotation
-// with, as [Overlay.Kind] does for an overlay. For example, an error
-// message below a line renders in [kind.TextError], and a hunk header
-// above one renders in [kind.UIHunkHeader]. The zero [kind.Kind] renders
-// as [kind.UIAnnotation].
+// token stream. Kind names the style that the printer renders the
+// annotation with, as [Overlay.Kind] does for an overlay. For example, an
+// error message below a line renders in [kind.TextError], and a hunk
+// header above one renders in [kind.UIHunkHeader]. The zero [kind.Kind]
+// renders as [kind.UIAnnotation].
 //
-// Cols names the columns of the line the annotation labels. Below the
+// Cols names the columns of the line that the annotation labels. Below the
 // line, a renderer draws a caret under each cell of those columns, so a
 // rune that takes two cells gets two carets. The content follows the
-// carets, so it sits beside the run it labels. A span that does not cover
-// any column of the content, such as an empty one, gets a single caret at
-// its start. An annotation without content draws its carets alone. Above
-// the line, the content starts at the column Cols starts at.
+// carets, so it sits beside the run that it labels. A span that does not
+// cover any column of the content, such as an empty one, marks the one
+// column at its start. An annotation without content draws its carets
+// alone. Above the line, the content starts at the first column of Cols,
+// without carets.
 //
 // An annotation of kind [kind.UISeparator] or [kind.UIHunkHeader] labels
-// the lines a view holds and not a column of its line. The "..." above a
-// gap and the header above a diff hunk are such annotations, and
+// the lines that a view holds and not a column of its line. The "..."
+// above a gap and the header above a diff hunk are such annotations, and
 // [Annotation.Marks] reports false for them. Below the line, a renderer
 // draws the content of such an annotation on a row after the caret rows,
-// from the first column and without carets. [View.Clip] does not center a
-// window on it. [View.Hunks],
-// [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf], and
+// from the first column and without carets.
+//
+// [View.Clip] does not center a window on such an annotation.
+// [View.Hunks], [go.jacobcolvin.com/niceyaml/diff.Result.HunksOf], and
 // [go.jacobcolvin.com/niceyaml/diff.Result.PaneHunksOf] do not form a hunk
-// around it. Each drops the ones above a line before it adds its own. So a
-// separator or a header never states a gap or a count that the result does
-// not have. A caller that wants a mark of its own to look like a separator
-// gives it a kind of its own below [kind.UISeparator], such as
-// kind.UISeparator.Child("mark"). The kind then takes the separator's
-// style.
+// around it. Each of the hunk methods drops the ones above a line before
+// it adds its own. So a separator or a header never states a gap or a
+// count that the result does not have.
+//
+// To make a mark of your own look like a separator, give it a child of
+// [kind.UISeparator], such as kind.UISeparator.Child("mark"). The child
+// takes the style of the separator when the styles do not set the child.
 //
 // Add annotations to a [View] with [View.Annotate], which sets Cols from a
 // [position.Range], or with [View.AnnotateLine], which keeps Cols as
@@ -140,15 +146,14 @@ type Annotation struct {
 	// [go.jacobcolvin.com/niceyaml/printer.AnnotationContext.ColWidth].
 	// Like the printer, that method stops at [MaxColPastEnd] columns past
 	// the end. [go.jacobcolvin.com/niceyaml/printer.DefaultAnnotation]
-	// draws a caret for each cell of the columns. [View.String] and the
-	// printer do both.
+	// draws a caret for each cell of the columns, as [View.String] does.
 	Cols position.Span
 }
 
 // String returns the annotation content padded to the start of
-// [Annotation.Cols]. It lacks line content to measure, so the padding
-// stops at [MaxColPastEnd] spaces. String returns the empty string for an
-// annotation without content.
+// [Annotation.Cols]. It does not know the content of the line, so the
+// padding stops at [MaxColPastEnd] spaces. String returns the empty string
+// for an annotation without content.
 func (a Annotation) String() string {
 	if a.Content == "" {
 		return ""
@@ -159,7 +164,7 @@ func (a Annotation) String() string {
 	return padding + a.Content
 }
 
-// RenderKind returns the kind the annotation renders in: its
+// RenderKind returns the kind that the annotation renders in: its
 // [Annotation.Kind], or [kind.UIAnnotation] for the zero [kind.Kind].
 func (a Annotation) RenderKind() kind.Kind {
 	if a.Kind == "" {
@@ -170,11 +175,11 @@ func (a Annotation) RenderKind() kind.Kind {
 }
 
 // Marks reports whether the annotation marks its line. It reports false
-// for the kinds that label the lines a view holds, [kind.UISeparator] and
-// [kind.UIHunkHeader]. It reports true for every other kind, the zero
+// for the kinds that label the lines that a view holds, [kind.UISeparator]
+// and [kind.UIHunkHeader]. It reports true for every other kind, the zero
 // [kind.Kind] included. A marked line carries a [Flag] other than
-// [FlagDefault], an [Overlay], or an annotation that marks. [View.Hunks]
-// picks them so:
+// [FlagDefault], an [Overlay], or an annotation for which Marks reports
+// true. [View.Hunks] picks such lines with this test:
 //
 //	marked := view.Flag(i) != line.FlagDefault || len(view.Overlays(i)) > 0 ||
 //		slices.ContainsFunc(view.Annotations(i), line.Annotation.Marks)
@@ -198,23 +203,23 @@ func (a Annotations) Filter(p Placement) Annotations {
 	return result
 }
 
-// Groups returns the annotations at placement p grouped by the kind each
-// renders in, as [Annotation.RenderKind] reports it, in the order a
-// renderer draws the groups. The annotations of a group keep their order.
-// Each annotation keeps its Kind as given, so the [kind.UIAnnotation]
-// group can mix annotations of the zero [kind.Kind] with ones of that
-// kind.
+// Groups returns the annotations at placement p in groups, one for each
+// kind that they render in, as [Annotation.RenderKind] reports it. The
+// groups come in the order that a renderer draws them, and the annotations
+// of a group keep their order. Each annotation keeps its Kind as given, so
+// the [kind.UIAnnotation] group can mix annotations of the zero
+// [kind.Kind] with ones of that kind.
 //
 // Below a line, the group of [kind.TextError] comes first, then the group
-// of [kind.TextWarn], then the other groups in the order their kinds first
-// appear. The groups of [kind.UISeparator] and [kind.UIHunkHeader] come
-// last in that order, because they label the line and their rows follow
-// the caret rows. At any other placement, such as [Above], the groups come
-// in the order their kinds first appear.
+// of [kind.TextWarn], then the other groups in the order that their kinds
+// first appear. The groups of [kind.UISeparator] and [kind.UIHunkHeader]
+// come last, because their rows follow the caret rows. When a line has
+// both, they too come in the order that their kinds first appear. At any
+// other placement, such as [Above], every group comes in that order.
 //
 // [View.String] and the printer draw each group as rows of its own in this
-// order. A renderer of its own that ranges over Groups thus draws the rows
-// of a line in the same order.
+// order. A custom renderer that ranges over Groups thus draws the rows of
+// a line in the same order.
 func (a Annotations) Groups(p Placement) []Annotations {
 	var (
 		groups []Annotations
@@ -266,8 +271,9 @@ func severity(k kind.Kind) int {
 	}
 }
 
-// Start returns the first column any of the annotations starts at, the
-// smallest start of their [Annotation.Cols], or 0 when the slice is empty.
+// Start returns the first column that any of the annotations starts at, or
+// 0 when the slice is empty. That column is the smallest start of their
+// [Annotation.Cols].
 func (a Annotations) Start() int {
 	if len(a) == 0 {
 		return 0
@@ -282,12 +288,12 @@ func (a Annotations) Start() int {
 }
 
 // WithContent returns a new [Annotations] that holds the annotations that
-// have content, sorted by the column each starts at. Annotations that
+// have content, sorted by the column that each starts at. Annotations that
 // start at the same column keep their original order. An annotation
-// without content does not render any text, so its column must not pull
-// [Annotations.Start] left. Callers that pad to a column or join contents
-// filter with WithContent first, so the joined messages read in the order
-// of the columns they mark.
+// without content does not render any text, so its column must not lower
+// the result of [Annotations.Start]. Callers that pad to a column or join
+// contents filter with WithContent first. The joined messages then read in
+// the order of the columns that they mark.
 func (a Annotations) WithContent() Annotations {
 	var result Annotations
 
@@ -336,12 +342,12 @@ func (a Annotations) String() string {
 // Overlay represents a styled column range within a single [Line].
 //
 // Overlays apply visual styles, such as highlighting and coloring, to
-// specific portions of a line. Kind names the style the printer renders
-// the columns with, as its [go.jacobcolvin.com/niceyaml/style.Styles]
-// resolves it. An overlay does not draw a caret, so a range shows in plain
-// output only when an [Annotation] labels the same columns.
-// [View.Annotate] labels the range that [View.AddOverlay] takes, on every
-// line the range covers.
+// specific portions of a line. Kind names the style that the printer
+// renders the columns with, as its
+// [go.jacobcolvin.com/niceyaml/style.Styles] resolves it. An overlay does
+// not draw a caret, so a range shows in plain output only when an
+// [Annotation] labels the same columns. [View.Annotate] labels the range
+// that [View.AddOverlay] takes, on every line that the range covers.
 //
 // Add overlays to a [View] with [View.AddOverlay], [View.BlendOverlay], or
 // [View.AddLineOverlay].
@@ -349,8 +355,8 @@ type Overlay struct {
 	Kind kind.Kind
 	Cols position.Span
 	// Blend mixes the overlay style with the style underneath it instead
-	// of replacing it, so a highlight keeps the token or diff color it
-	// covers.
+	// of replacing it, so a highlight keeps the token or diff color that
+	// it covers.
 	Blend bool
 }
 

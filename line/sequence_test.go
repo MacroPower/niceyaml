@@ -16,8 +16,8 @@ import (
 // yield the lines within any of the spans, once each and in content order,
 // with the index of each in the content. Without a span they do not yield
 // any line. NewViewWithin and View.Slice create a view that holds the
-// lines the spans select, and its All yields them as a Sequence. The view
-// still reaches every line of the content by its index.
+// lines that the spans select, and its All yields them as a Sequence. The
+// view still reaches every line of the content by its index.
 func TestSequence(t *testing.T) {
 	t.Parallel()
 
@@ -129,9 +129,9 @@ func TestSequence(t *testing.T) {
 					assert.Same(t, lines.Line(i), view.Line(i), "%s: content line %d", via, i)
 				}
 
-				// Held returns the lines the view holds, each with the
-				// number it has in the file, and they render as the view
-				// does.
+				// Held returns the lines that the view holds, each with
+				// the number that it has in the file, and they render as
+				// the view does.
 				held := view.Held()
 				require.Equal(t, len(tc.want), held.Len(), via)
 

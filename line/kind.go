@@ -6,8 +6,9 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// tokenKinds maps each [token.Type] to the [kind.Kind] its text renders
-// with. A type without an entry, such as a space, renders as [kind.Text].
+// tokenKinds maps each [token.Type] to the [kind.Kind] that its text
+// renders with. A type without an entry, such as a space, renders as
+// [kind.Text].
 var tokenKinds = map[token.Type]kind.Kind{
 	token.AliasType:          kind.NameAlias,
 	token.AnchorType:         kind.NameAnchor,
@@ -44,30 +45,30 @@ var tokenKinds = map[token.Type]kind.Kind{
 	token.UnknownType:        kind.GenericErrorUnknown,
 }
 
-// TokenKind returns the [kind.Kind] the text of tk renders with. It reads
-// the kind from the [token.Type] of tk and from its neighbors in the chain
-// it links into. A type without a kind of its own, such as a space, and a
-// nil token render as [kind.Text].
+// TokenKind returns the [kind.Kind] that the text of tk renders with. It
+// reads the kind from the [token.Type] of tk and from its neighbors in the
+// chain that it links into. A type without a kind of its own, such as a
+// space, and a nil token render as [kind.Text].
 //
 // A scalar, such as a plain or quoted string, a number, a bool, or a null,
 // reads as a mapping key, [kind.NameTag], when a colon follows it.
 // Comments between the scalar and the colon do not change the result.
 // Punctuation, tags, comments, and merge keys keep their own kinds before
-// a colon. A token after an anchor or an alias takes the kind of that
-// anchor or alias, so the name of "&base" renders as the "&" does.
+// a colon. A token directly after an anchor or an alias takes the kind of
+// that anchor or alias, so the name of "&base" renders as the "&" does.
 //
 // TokenKind reads a token of a whole stream, such as one from
 // [Lines.Tokens]. [Line.Kind] reads a token on a line instead. The chain
-// of such a token stops at the line boundary, so Line.Kind reads past it
-// through the lexer token it is a part of. A key whose colon sits on the
-// next line therefore still reads as a key there.
+// of such a token stops at the line boundary. Past the boundary, Line.Kind
+// reads the neighbors of the lexer token that the token is a part of. A
+// key whose colon sits on the next line therefore still reads as a key.
 func TokenKind(tk *token.Token) kind.Kind {
 	return tokenKind(tk, nil)
 }
 
-// Kind returns the [kind.Kind] the text of the token at idx renders with,
-// as [TokenKind] reads it. Where the chain of the line stops, Kind reads
-// the neighbors of the lexer token that the token is a part of.
+// Kind returns the [kind.Kind] that the text of the token at idx renders
+// with, as [TokenKind] reads it. Where the chain of the line stops, Kind
+// reads the neighbors of the lexer token that the token is a part of.
 // [View.Segments] gives the content of the token this kind, and a renderer
 // styles the content with it. Kind panics if idx is out of range.
 func (l *Line) Kind(idx int) kind.Kind {
@@ -90,13 +91,13 @@ func tokenKind(tk, src *token.Token) kind.Kind {
 	return kind.Text
 }
 
-// visualType returns the token type the kind lookup uses, which differs
-// from tk.Type when a neighbor changes how the token reads.
+// visualType returns the token type that the kind lookup uses, which
+// differs from tk.Type when a neighbor changes how the token reads.
 //
 // The part chain stops at the line boundary. Where tk lacks a neighbor,
 // the lookup reads the neighbor of src, whose chain spans the whole
-// stream. A key whose colon sits on the next line still reads as a key
-// that way.
+// stream. A key whose colon sits on the next line thus still reads as a
+// key.
 //
 // Only a scalar that [isKeyType] accepts becomes a key before a colon, and
 // the lookup skips comments on the way to that colon. Every other token

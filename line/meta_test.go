@@ -273,8 +273,8 @@ func TestAnnotations_WithContent(t *testing.T) {
 			got := tc.anns.WithContent()
 			assert.Equal(t, tc.want, got)
 
-			// The result is a new slice, so editing it in place leaves the
-			// receiver alone.
+			// The result is a new slice, so an edit of it in place does
+			// not change the receiver.
 			before := slices.Clone(tc.anns)
 
 			for i := range got {

@@ -15,23 +15,24 @@ import (
 	"go.jacobcolvin.com/niceyaml/tokens"
 )
 
-// Line holds the tokens on one line of source. It is content alone. The
+// Line holds the tokens on one line of source. It holds only content. The
 // flag, overlays, and annotations that rendering attaches to a line live
-// on a [View], so views render one Line many ways without copying it.
+// on a [View]. Several views can thus render one Line in different ways
+// without a copy of it.
 //
 // A Line never changes after [NewLines] creates it, so it is safe to share
 // between views and goroutines. Every token that [Line.Tokens],
-// [Line.Token], [Line.TokenAt], or [Line.SourceTokens] hands out belongs
-// to the line. Treat them as read-only and call [token.Token.Clone] before
-// modifying one.
+// [Line.Token], [Line.TokenAt], or [Line.SourceTokens] returns belongs to
+// the line. Treat the tokens as read-only, and call [token.Token.Clone]
+// before you modify one.
 //
-// A Line searches its tokens by column, so [Line.TokenAt] and [Line.Width]
-// do not walk the line. [Line.TokenSpan] and [Line.ContentSpan] read each
-// token of a line of a few tokens, and such a line does not keep an index.
-// A longer line indexes its tokens by offset on the first lookup of the
-// columns of a token. TokenSpan and ContentSpan then read only the tokens
-// at the offset of their token. On the one line of a minified document,
-// each lookup takes about the time that it takes on a short line.
+// [Line.TokenAt] searches the tokens by column, and [Line.Width] reads
+// only the last token, so neither walks the line. [Line.TokenSpan] and
+// [Line.ContentSpan] read the tokens of a short line one by one. On a
+// longer line, the first call of either builds an index of the tokens by
+// offset. TokenSpan and ContentSpan then read only the tokens at the
+// offset of their token. On the one line of a minified document, each
+// lookup thus takes about as long as on a short line.
 //
 // TokenSpan and ContentSpan read the tokens that share an offset in the
 // order of the line until one matches. Every token without a position
@@ -55,15 +56,15 @@ type Line struct {
 	byOffset []offsetSegment
 	once     sync.Once
 
-	// The 1-indexed line number a renderer displays.
+	// The 1-indexed line number that a renderer displays.
 	number int
 }
 
 // maxScan is the largest number of segments that a [Line] reads one by one
 // to find a token. Most lines of a document with one value on each line
 // hold fewer segments. A test of each segment of such a line takes less
-// time than a search of a token index. The line also does not allocate an
-// index.
+// time than a search of a token index. Such a line also does not allocate
+// an index.
 const maxScan = 8
 
 // inOrder names the first [maxScan] segments of a line in the order of the
@@ -210,7 +211,7 @@ func (l *Line) Token(idx int) *token.Token {
 
 // SourceTokens returns the original lexer tokens that have a part on this
 // [Line], in column order, each once. A token that spans several lines
-// appears in the result of every line it touches.
+// appears in the result of every line that it touches.
 //
 // The slice is new, but the tokens are the originals. Treat them as
 // read-only.
@@ -241,21 +242,22 @@ func (l *Line) TokenAt(col int) *token.Token {
 	return l.segments.SourceTokenAt(col)
 }
 
-// TokenSpan returns the columns tk occupies on this [Line]. The token can
-// be a lexer token, one of the per-line parts from [Line.Tokens], or a
-// copy of either. Any token on this line with tk's type, value, origin,
-// and position matches, even one from the other revision of a diff, which
-// [Lines.TokenRanges] skips. The second result is false when tk is nil or
-// does not have a part on this line.
+// TokenSpan returns the columns that tk occupies on this [Line]. The token
+// can be a lexer token, one of the per-line parts from [Line.Tokens], or a
+// copy of either. Any token on this line with the type, value, origin, and
+// position of tk matches. That token can come from the other revision of a
+// diff, which [Lines.TokenRanges] skips when it finds tk itself. The
+// second result is false when tk is nil or does not have a part on this
+// line.
 func (l *Line) TokenSpan(tk *token.Token) (position.Span, bool) {
 	return l.span(tk, wholeSpan)
 }
 
-// ContentSpan returns the columns of tk's content on this [Line],
-// excluding leading and trailing spaces and tabs. The span is empty when
-// tk holds only spaces and tabs on this line. The token can be a lexer
-// token or one of the per-line parts, as for [Line.TokenSpan]. The second
-// result is false when tk is nil or does not have a part on this line.
+// ContentSpan returns the columns of tk's content on this [Line], without
+// leading and trailing spaces and tabs. The span is empty when tk holds
+// only spaces and tabs on this line. The token can be a lexer token or one
+// of the per-line parts, as for [Line.TokenSpan]. The second result is
+// false when tk is nil or does not have a part on this line.
 func (l *Line) ContentSpan(tk *token.Token) (position.Span, bool) {
 	return l.span(tk, segment.Segment.ContentSpan)
 }
@@ -329,7 +331,7 @@ func (l *Line) IsEmpty() bool {
 	return len(l.segments) == 0
 }
 
-// Width returns the number of runes in this line's content, excluding the
+// Width returns the number of runes in this line's content, without the
 // line ending. Positions on the line count columns in the same unit. Width
 // does not measure the display width. A wide rune, such as a Chinese,
 // Japanese, or Korean ideograph, takes one column but two terminal cells.
@@ -383,9 +385,9 @@ func hasLineEnding(origin string) bool {
 }
 
 // String returns the line number and content, as "   1 | key: value". The
-// result matches the row [View.String] renders for an undecorated line in
-// a view whose largest line number is less than 10000. A line without a
-// number, such as a zero Line, gets a blank gutter.
+// result matches the row that [View.String] renders for an undecorated
+// line in a view whose largest line number is less than 10000. A line
+// without a number, such as a zero Line, gets a blank gutter.
 func (l *Line) String() string {
 	return contentRow(l.Number(), FlagDefault, l.Content(), 4)
 }

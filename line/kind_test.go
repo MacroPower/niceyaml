@@ -12,7 +12,7 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/kind"
 )
 
-// newToken returns a token of the given type and value with no neighbors.
+// newToken returns a token of the given type and value without neighbors.
 func newToken(typ token.Type, value string) *token.Token {
 	return yamltest.NewTokenBuilder().Type(typ).Value(value).Origin(value).Build()
 }
@@ -60,7 +60,7 @@ func TestTokenKind(t *testing.T) {
 		"invalid type":         {tk: newToken(token.InvalidType, "???"), want: kind.GenericErrorInvalid},
 		"unknown type":         {tk: newToken(token.UnknownType, "???"), want: kind.GenericErrorUnknown},
 		"mapping key type":     {tk: newToken(token.MappingKeyType, "?"), want: kind.NameTag},
-		// A type the kind lookup does not hold.
+		// A type that the kind lookup does not hold.
 		"unknown type returns text style": {tk: newToken(token.Type(999), ""), want: kind.Text},
 		"string followed by colon becomes mapping key": {
 			tk:   newToken(token.StringType, "key"),

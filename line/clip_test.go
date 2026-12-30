@@ -94,8 +94,8 @@ func TestView_ClipMap(t *testing.T) {
 
 	const letters = "key: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-	// The clipped line shows "...fghijklmno...", with the mark at column 8
-	// of the row.
+	// The clipped line renders as "...fghijklmno...", with the mark at
+	// column 8 of the row.
 	mark := position.NewSpan(15, 16)
 
 	tcs := map[string]struct {

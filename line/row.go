@@ -10,12 +10,12 @@ import (
 
 // Row is one line of a [View] as the printer and [View.String] show it. It
 // holds the text of the row and the segments, overlays, and annotations of
-// the line in the columns of that text. For a line the View shows whole,
-// the row is the line itself. For a line that [View.Clip] clips, the row
-// holds the windows [View.Windows] returns, with "..." in place of each
-// run of columns the windows leave out. A renderer that writes HTML, or
-// any other format, draws a row and so shows the excerpt the terminal
-// shows.
+// the line in the columns of that text. For a line that the View shows
+// whole, the row is the line itself. For a line that [View.Clip] clips,
+// the row holds the windows that [View.Windows] returns, with "..." in
+// place of each run of columns that the windows leave out. A renderer that
+// writes HTML, or any other format, draws the row to show the same excerpt
+// as the terminal.
 //
 // Every column of a Row counts runes of Content. [View.Segments],
 // [View.Overlays], and [View.Annotations] return the decoration of the
@@ -29,28 +29,29 @@ type Row struct {
 	Content string
 	// Segments are the segments of the row, in column order, as
 	// [View.Segments] yields those of the line. Each covers a run of
-	// columns of Content, and the texts of them all concatenate to
-	// Content. A clipped line keeps the part of each segment its windows
-	// hold, and each "..." is a segment of its own in [kind.UISeparator]
-	// without overlays. By default the printer draws every segment of a
-	// flagged line in the kind of its flag, the "..." included. A printer
-	// with [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps the
-	// kind of each segment and tints it with the kind of the flag.
+	// columns of Content, and their texts concatenate to Content. A
+	// clipped line keeps the part of each segment that its windows hold,
+	// and each "..." is a segment of its own in [kind.UISeparator] without
+	// overlays. By default the printer draws every segment of a flagged
+	// line in the kind of its flag, the "..." included. A printer with
+	// [go.jacobcolvin.com/niceyaml/printer.WithFlagBlend] keeps the kind
+	// of each segment and tints it with the kind of the flag.
 	Segments []Segment
-	// Overlays are the overlays of the line, in the order the [View] took
-	// them in, each on the columns of Content that show its columns. A
-	// clipped line keeps the part of each overlay its windows hold, as one
-	// overlay per window. It drops an overlay that lies in the columns the
-	// windows leave out.
+	// Overlays are the overlays of the line, in the order that the caller
+	// added them, each on the columns of Content that show its columns. A
+	// clipped line keeps the part of each overlay that its windows hold,
+	// as one overlay per window. It drops an overlay that lies in the
+	// columns that the windows leave out.
 	Overlays Overlays
-	// Annotations are the annotations of the line, in the order the [View]
-	// took them in, each labeling the run of Content that shows its
+	// Annotations are the annotations of the line, in the order that the
+	// caller added them. Each labels the run of Content that shows its
 	// columns. On a clipped line, that run holds each "..." between the
 	// windows that show the columns. An annotation that starts at a column
-	// the row leaves out starts at the "..." that stands for the column.
+	// that the row leaves out starts at the "..." that stands for the
+	// column.
 	Annotations Annotations
 	// Windows are the runs of columns of the line that the row shows, as
-	// [View.Windows] returns them, or nil for a line the [View] shows
+	// [View.Windows] returns them, or nil for a line that the [View] shows
 	// whole. [NewClipMap] maps a column of the line to a column of Content
 	// with them, and back.
 	Windows position.Spans
@@ -87,10 +88,11 @@ func (v *View) Row(i int) Row {
 }
 
 // layoutRow returns the [Row] of line i without its segments and overlays,
-// and the layout of that row. The layout is nil for a line the View shows
-// whole. The annotations of such a line are the slice the View holds, so a
-// caller that hands the row out clones them. [View.String] renders from
-// this row, and [View.Row] adds the segments and the overlays to it.
+// and the layout of that row. The layout is nil for a line that the View
+// shows whole. The annotations of such a line are the slice that the View
+// holds, so a caller that returns the row to its own caller clones them.
+// [View.String] renders from this row, and [View.Row] adds the segments
+// and the overlays to it.
 func (v *View) layoutRow(i int) (Row, *clip.Map) {
 	ln := v.lines.lines[i]
 
@@ -120,14 +122,14 @@ func (v *View) layoutRow(i int) (Row, *clip.Map) {
 
 // clipSegments returns the segments of the row that m lays out from segs,
 // the segments of the whole line. Each window keeps the part of each
-// segment it holds, and each ellipsis is a segment of its own in
+// segment that it holds, and each ellipsis is a segment of its own in
 // [kind.UISeparator]. The overlays of each kept segment move to the
 // columns of the row with it.
 func clipSegments(m *clip.Map, segs []Segment) []Segment {
 	var out []Segment
 
-	// The pieces and the segments both ascend, so first moves past the
-	// segments that end before each piece once.
+	// The pieces and the segments both ascend, so first passes each
+	// segment at most one time.
 	first := 0
 
 	for piece := range m.Pieces() {
@@ -166,11 +168,12 @@ func clipSegments(m *clip.Map, segs []Segment) []Segment {
 	return out
 }
 
-// clipSegmentOverlays returns the overlays that cover a segment of the row
-// on cols, the columns of the row it covers, from overlays, those of the
-// segment of the line it comes from. A segment ends where an overlay
-// starts or ends. The window that holds the segment therefore holds one
-// run of each overlay, and that run covers cols.
+// clipSegmentOverlays returns the overlays of a segment of the row, with
+// their columns moved to those of the row. The segment covers the columns
+// cols of the row, and overlays are those of the segment of the line that
+// it comes from. A segment ends where an overlay starts or ends. The
+// window that holds the segment therefore holds one run of each overlay,
+// and that run covers cols.
 func clipSegmentOverlays(m *clip.Map, overlays Overlays, cols position.Span) Overlays {
 	if overlays == nil {
 		return nil

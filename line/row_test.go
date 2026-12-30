@@ -16,8 +16,8 @@ import (
 )
 
 // rowSegments joins segs as "kind(text)", with the kind and the columns of
-// each overlay covering a segment in brackets after it. A test thus reads
-// the row at a glance.
+// each overlay that covers a segment in brackets after it. A test thus
+// reads the row at a glance.
 func rowSegments(segs []line.Segment) string {
 	parts := make([]string, 0, len(segs))
 

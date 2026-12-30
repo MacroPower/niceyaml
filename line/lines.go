@@ -19,7 +19,7 @@ import (
 // Lines is an ordered collection of [*Line] values, the content that a
 // [View] decorates and that the finder and diff packages read.
 //
-// Lines carries the tokens split per line. It does not know about YAML
+// Lines holds the tokens of each line. It does not know about YAML
 // documents, parsing, or files. A Lines value can therefore describe
 // content that is not a YAML document, such as a diff that interleaves
 // lines from two revisions. The lines never change after creation, and
@@ -27,7 +27,7 @@ import (
 // value. It is safe to share between views and goroutines, and a view over
 // it shares the lines instead of copying them.
 //
-// Reach a line with [Lines.Line] or by ranging over [Lines.All], as with a
+// Get a line with [Lines.Line] or by ranging over [Lines.All], as with a
 // [View]. The zero value is empty.
 //
 // Create instances with [NewLines], which cuts a token stream into one
@@ -46,10 +46,13 @@ type Lines struct {
 // NewLines cuts multiline tokens, such as block scalars and quoted
 // multiline strings, into one part per line. Each part is a token whose
 // Position describes its own line. The first part that holds the token's
-// text keeps the token's Column and Offset, and every later part names the
-// rune where it starts. Every part keeps a reference to the original token
-// that NewLines cut it from. [Lines.Tokens] recombines the parts into the
-// original tokens. NewLines returns the zero Lines when tks is empty.
+// text keeps the token's Column and Offset. Every other part names the
+// rune where the part starts. Every part keeps a reference to the original
+// token that NewLines cut it from, and [Lines.Tokens] returns those
+// original tokens.
+//
+// NewLines skips nil tokens. It returns the zero Lines when tks does not
+// hold any other token.
 func NewLines(tks token.Tokens) Lines {
 	split := segment.Split(tks)
 	if len(split) == 0 {
@@ -68,10 +71,10 @@ func NewLines(tks token.Tokens) Lines {
 }
 
 // Collect creates new [Lines] that hold ls in the order given, such as the
-// lines of two revisions a diff interleaves. The result shares the lines
-// with the Lines values they came from, so a [View] over it finds them by
-// identity as it finds them in the originals. Collect panics when a line
-// is nil.
+// lines of two revisions that a diff interleaves. The result shares the
+// lines with the Lines values that they came from. [View.Index] thus finds
+// a line in a View over the result by the same pointer as in a View over
+// the original. Collect panics when a line is nil.
 func Collect(ls ...*Line) Lines {
 	for i, l := range ls {
 		if l == nil {
@@ -103,8 +106,8 @@ type lineIndex struct {
 	// pairs sort by offset and then by line. A token without a position
 	// counts at offset 0.
 	byOffset []offsetLine
-	// The next index that holds the same line as each index, or -1 at its
-	// last occurrence. It is nil when every line occurs once.
+	// For each index, the next index that holds the same line, or -1 when
+	// it is the last one. It is nil when every line occurs once.
 	next    []int
 	once    sync.Once
 	posOnce sync.Once
@@ -179,7 +182,7 @@ func (x *lineIndex) buildPositions(ls []*Line) {
 	// The segments come in the order of their lines, so the pairs come
 	// nearly in order. A stable sort keeps each run that is in order, so
 	// it sorts such a list in about one pass. Equal pairs are the same
-	// value, so the order it gives is the order of any sort.
+	// value, so the order that it gives is the order of any sort.
 	slices.SortStableFunc(pairs, func(a, b offsetLine) int {
 		return cmp.Or(cmp.Compare(a.off, b.off), cmp.Compare(a.line, b.line))
 	})
@@ -352,8 +355,8 @@ func (ls Lines) Within(spans ...position.Span) iter.Seq2[int, *Line] {
 // Each iteration yields a [position.Position] and the rune at that
 // position. The iteration includes each line ending as a single '\n', as
 // [Line.Runes] does. The newline occupies the column after the last
-// visible rune whether the source used LF or CRLF, so its column matches
-// [Line.Width].
+// visible rune whether the source used LF, CRLF, or a bare CR, so its
+// column matches [Line.Width].
 func (ls Lines) Runes() iter.Seq2[position.Position, rune] {
 	return func(yield func(position.Position, rune) bool) {
 		every := position.Spans{position.NewSpan(0, math.MaxInt)}
@@ -424,7 +427,7 @@ func (ls Lines) RunesIn(ranges ...position.Range) iter.Seq2[position.Position, r
 
 // lineCols returns the columns of line i that r contains, as
 // [position.Range.Contains] tests them. A range that continues past line i
-// contains every column after its start, the line ending included.
+// contains every column from its start on, the line ending included.
 func lineCols(r position.Range, i int) position.Span {
 	start, end := 0, math.MaxInt
 
@@ -474,9 +477,9 @@ func (ls Lines) yieldRunes(lineIdx int, cols position.Spans, yield func(position
 //
 // Each original token appears once, where it first occurs. A multiline
 // token that [NewLines] split across lines therefore appears as the single
-// token the lexer produced. The tokens of a line that the collection holds
-// more than once also appear once. The slice is new, but the tokens are
-// the originals. Treat them as read-only.
+// token that the lexer produced. The tokens of a line that the collection
+// holds more than once also appear once. The slice is new, but the tokens
+// are the originals. Treat them as read-only.
 func (ls Lines) Tokens() token.Tokens {
 	if len(ls.lines) == 0 {
 		return nil
@@ -502,13 +505,13 @@ func (ls Lines) Tokens() token.Tokens {
 	return result
 }
 
-// SliceLines splits r into one [position.Range] per line of the [Lines] it
-// covers, and each range holds the columns of r on that line. A range
-// starts at the start column of r on the first line and at column 0 on
-// every later one. It ends at the end column of r on the last line and at
-// [Line.Width] on every earlier one. The result is what [View.AddOverlay]
-// marks for r, so a caller that inspects or compares the per-line ranges
-// sees the columns the lines hold.
+// SliceLines splits r into one [position.Range] per line of the [Lines]
+// that it covers, and each range holds the columns of r on that line. A
+// range starts at the start column of r on the first line and at column 0
+// on every later one. It ends at the end column of r on the last line and
+// at [Line.Width] on every earlier one. The result is what
+// [View.AddOverlay] marks for r, so a caller that inspects or compares the
+// per-line ranges sees the columns that the lines hold.
 //
 // A range that ends at column 0 of a later line does not cover any column
 // of that line, as [position.Range.LastLine] counts it. A range that ends
@@ -544,8 +547,8 @@ func (ls Lines) SliceLines(r position.Range) position.Ranges {
 // TokenAt returns the original [*token.Token] that covers the given
 // position.
 //
-// The token is the one the lexer produced, so a caller can pass it back to
-// [Lines.TokenRanges] or [Lines.ContentRanges] to find every range it
+// The token is the one that the lexer produced, so a caller can pass it to
+// [Lines.TokenRanges] or [Lines.ContentRanges] to find every range that it
 // occupies. Treat it as read-only.
 //
 // The lexer bundles the indentation of a line into the token that ends on
@@ -553,7 +556,8 @@ func (ls Lines) SliceLines(r position.Range) position.Ranges {
 // token that follows it on the same line instead.
 //
 // TokenAt returns nil when the position is out of bounds or does not lie
-// in any token.
+// in any token. It also returns nil for a position in the indentation when
+// the text of a token does not follow on the same line.
 func (ls Lines) TokenAt(pos position.Position) *token.Token {
 	if pos.Line < 0 || pos.Line >= len(ls.lines) {
 		return nil
@@ -562,12 +566,12 @@ func (ls Lines) TokenAt(pos position.Position) *token.Token {
 	return ls.lines[pos.Line].TokenAt(pos.Col)
 }
 
-// TokenRanges returns the ranges tk occupies, one per line where it holds
-// runes besides a line ending. A line where tk holds only a line ending,
-// such as a blank line that a block scalar keeps, does not contribute a
-// range. The lexer bundles the indentation of a line into the token that
-// ends on the line before. That token's range on the indented line
-// therefore covers the indentation alone.
+// TokenRanges returns the ranges that tk occupies, one per line where it
+// holds runes besides a line ending. A line where tk holds only a line
+// ending, such as a blank line that a block scalar keeps, does not
+// contribute a range. The lexer bundles the indentation of a line into the
+// token that ends on the line before. That token's range on the indented
+// line therefore covers the indentation alone.
 //
 // The token can be a lexer token, such as one that [Lines.TokenAt] or
 // [Lines.Tokens] returns. It can also be one of the per-line parts from
@@ -583,8 +587,8 @@ func (ls Lines) TokenRanges(tk *token.Token) position.Ranges {
 	return ls.ranges(tk, wholeSpan)
 }
 
-// ContentRanges returns the ranges of tk's content, one per line it
-// appears on, excluding leading and trailing spaces and tabs. A line where
+// ContentRanges returns the ranges of tk's content, one per line that it
+// appears on, without leading and trailing spaces and tabs. A line where
 // tk holds only spaces and tabs does not contribute a range.
 //
 // The token can be a lexer token, one of the per-line parts, or a copy of

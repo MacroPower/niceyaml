@@ -22,7 +22,7 @@ func newView(input string) *line.View {
 	return line.NewView(newLines(input))
 }
 
-// indicesOf returns the index of each line seq yields.
+// indicesOf returns the index of each line that seq yields.
 func indicesOf(seq iter.Seq2[int, *line.Line]) []int {
 	var got []int
 
@@ -33,7 +33,7 @@ func indicesOf(seq iter.Seq2[int, *line.Line]) []int {
 	return got
 }
 
-// contentsOf returns the content of each line seq yields.
+// contentsOf returns the content of each line that seq yields.
 func contentsOf(seq iter.Seq2[int, *line.Line]) []string {
 	var got []string
 
@@ -100,7 +100,7 @@ func TestView_Nil(t *testing.T) {
 		t.Fatal("expected no lines")
 	}
 
-	// Hunks and Clip return an empty view rather than nil.
+	// Hunks and Clip return an empty view and not nil.
 	tcs := map[string]*line.View{
 		"Hunks": view.Hunks(2),
 		"Clip":  view.Clip(10),
@@ -190,7 +190,7 @@ func TestView_All(t *testing.T) {
 	t.Parallel()
 
 	// This view holds lines 0, 2, and 5 alone, so All yields those lines
-	// with the indices they have in the content.
+	// with the indices that they have in the content.
 	view := newView(stringtest.JoinLF(letterRows(6)...)).Slice(
 		position.NewSpan(0, 1),
 		position.NewSpan(2, 3),
@@ -308,8 +308,9 @@ func TestView_Annotate(t *testing.T) {
 		key3: value3
 	`)
 
-	// Annotate adds the annotation that label returns on the first line a
-	// range covers, and the one that mark returns on each later line.
+	// Annotate adds the annotation that label returns on the first line
+	// that a range covers, and the one that mark returns on each later
+	// line.
 	label := func(start, end int) line.Annotation {
 		return line.Annotation{
 			Content:   "note",
@@ -372,8 +373,8 @@ func TestView_Annotate(t *testing.T) {
 			ranges: []position.Range{position.NewRange(position.New(0, 0), position.New(1, 0))},
 			want:   []line.Annotations{{label(0, len("key1: value1"))}, nil, nil},
 		},
-		// The range does not cover a column of the line it starts on, so
-		// the next line is the first it covers.
+		// The range does not cover a column of the line that it starts on,
+		// so the next line is the first it covers.
 		"range starting at the end of a line labels the next line": {
 			input:  three,
 			ranges: []position.Range{position.NewRange(position.New(0, len("key1: value1")), position.New(1, 4))},
@@ -432,8 +433,8 @@ func TestView_Annotate(t *testing.T) {
 			view := newView(tc.input)
 			require.Equal(t, len(tc.want), view.Count())
 
-			// Annotate sets the columns from each range, so the columns of
-			// the annotation it takes do not reach the view.
+			// Annotate sets the columns from each range, so the view does
+			// not get the columns of the annotation that Annotate takes.
 			view.Annotate(line.Annotation{
 				Content:   "note",
 				Kind:      kind.TextWarn,
@@ -508,8 +509,8 @@ func TestView_Annotate_Renders(t *testing.T) {
 		t.Parallel()
 
 		// A range from the content applies to a view that holds some of
-		// its lines. This slice does not hold the first line the range
-		// covers, so the content does not render. Slicing after the
+		// its lines. This slice does not hold the first line that the
+		// range covers, so the content does not render. Slicing after the
 		// annotation renders the same.
 		sliced := newView(input).Slice(position.NewSpan(2, 3))
 		sliced.Annotate(note, stale)
@@ -571,8 +572,8 @@ func TestView_AddOverlay(t *testing.T) {
 			ranges: []position.Range{yamltest.LineRange(0, -3, 99)},
 			want:   []position.Spans{{position.NewSpan(0, len("key: value"))}},
 		},
-		// Empty at a column inside the line, and a range starting past the
-		// end.
+		// An empty range at a column inside the line, and a range that
+		// starts past the end.
 		"range covering no columns adds nothing": {
 			input:  "key: value\n",
 			ranges: []position.Range{yamltest.LineRange(0, 3, 3), yamltest.LineRange(0, 50, 60)},
@@ -595,8 +596,8 @@ func TestView_AddOverlay(t *testing.T) {
 			want:   []position.Spans{{position.NewSpan(0, 4)}, {position.NewSpan(0, 4)}, nil},
 		},
 		// A range that starts before the first line and ends past the last
-		// applies only to the lines that exist, and a range entirely
-		// outside the view adds nothing.
+		// applies only to the lines that exist. A range entirely outside
+		// the content adds nothing.
 		"out of range lines are skipped": {
 			input: stringtest.LinesLF(letterRows(2)...),
 			ranges: []position.Range{
@@ -663,8 +664,8 @@ func TestView_BlendOverlay(t *testing.T) {
 
 // TestView_Clone checks Clone together with Slice and Clip, which also
 // return a copy of the view. A slice by a span over every line holds every
-// line of the view, and a clip leaves its lines whole. Each copy shares
-// the lines of the view and owns its decoration.
+// line of the view, and a clip at least as wide as its lines shows them
+// whole. Each copy shares the lines of the view and owns its decoration.
 func TestView_Clone(t *testing.T) {
 	t.Parallel()
 
@@ -718,9 +719,8 @@ func TestView_Clone(t *testing.T) {
 				assert.Equal(t, line.Overlays{overlay}, got.Overlays(1))
 				assert.Equal(t, line.Annotations{note}, got.Annotations(1))
 
-				// Decoration added to the copy, on a line that has some
-				// and on a line that has none, leaves the original as it
-				// was.
+				// The copy takes decoration on a line that has some and on
+				// a line that does not. The original does not change.
 				got.SetFlag(1, line.FlagInserted)
 				got.SetFlag(2, line.FlagInserted)
 				got.AddLineOverlay(1, line.Overlay{Cols: position.NewSpan(5, 10), Kind: "test2"})
@@ -755,7 +755,7 @@ func TestView_Clone(t *testing.T) {
 				assert.Empty(t, got.Annotations(0))
 				assert.Equal(t, line.FlagDefault, got.Flag(0))
 
-				// Decorating one leaves the other intact.
+				// Decorating one does not change the other.
 				require.Len(t, got.Overlays(0), 1)
 			})
 
@@ -872,7 +872,7 @@ func TestView_Index(t *testing.T) {
 func TestView_Slice(t *testing.T) {
 	t.Parallel()
 
-	// TestSequence checks which lines a slice holds, and TestView_Clone
+	// TestSequence checks the lines that a slice holds, and TestView_Clone
 	// checks that a slice is a copy that owns its decoration.
 	input := stringtest.JoinLF(letterRows(4)...)
 
@@ -916,8 +916,7 @@ func TestView_Slice(t *testing.T) {
 		require.Len(t, got.Annotations(1), 1)
 		assert.Equal(t, "b: 2", got.Annotations(1)[0].Content)
 
-		// The slice leaves behind the decoration of a line it does not
-		// hold.
+		// The slice drops the decoration of a line that it does not hold.
 		assert.Equal(t, line.FlagDefault, got.Flag(2))
 		assert.Empty(t, got.Overlays(2))
 		assert.Empty(t, got.Annotations(2))
@@ -996,8 +995,8 @@ func TestView_Slice_CostIndependentOfContent(t *testing.T) {
 		largeLen = 20000
 	)
 
-	// SliceBytes returns the bytes one slice of the same 50-line window of
-	// a decorated view over n lines allocates.
+	// SliceBytes returns the bytes that a slice of the same 50-line window
+	// of a decorated view over n lines allocates.
 	sliceBytes := func(t *testing.T, n int) int64 {
 		t.Helper()
 
@@ -1364,9 +1363,10 @@ func TestView_String(t *testing.T) {
 				annotations: []line.Annotation{below(1, 2, "")},
 				want:        stringtest.JoinLF("   1 | 名前: v", "     |   ^^"),
 			},
-			// The row above starts at the column of the annotation as the
-			// content row renders it, so on wide characters it takes their
-			// cells, as the caret row below does.
+			// The row above the line starts at the column of the
+			// annotation as the content row renders it. Its padding thus
+			// counts two cells for each wide character, as that of the
+			// caret row does.
 			"annotation above sits over wide runes": {
 				input: "名前: v",
 				annotations: []line.Annotation{
@@ -1380,7 +1380,7 @@ func TestView_String(t *testing.T) {
 				),
 			},
 			// The acute accent renders on the e before it, so a mark on
-			// the accent's column lands under the e, and the message
+			// the accent's column sits under the e, and the message
 			// follows.
 			"carets on a combining mark sit under its base": {
 				input:       "k: e\u0301x",
@@ -1434,8 +1434,8 @@ func TestView_String(t *testing.T) {
 				),
 			},
 			// The joiner and the second emoji render as part of the
-			// cluster the first emoji starts, so a mark on either lands
-			// under it.
+			// cluster that the first emoji starts, so a mark on either
+			// sits under it.
 			"a mark inside a grapheme cluster sits under its first rune": {
 				input:       "a: \U0001F468\u200d\U0001F469 x",
 				annotations: []line.Annotation{below(5, 6, "")},
@@ -1742,8 +1742,8 @@ func TestView_Hunks(t *testing.T) {
 				want:           []string{"c: 3", "d: 4", "g: 7", "h: 8"},
 				wantSeparators: []int{6},
 			},
-			// The view skips line d, so the second hunk's window starts on
-			// a line the view does not hold.
+			// The view skips line d, so the context of the second hunk
+			// starts on a line that the view does not hold.
 			"the separator goes above the first line the hunk holds": {
 				held:           []position.Span{position.NewSpan(0, 3), position.NewSpan(4, 8)},
 				annotated:      []int{0, 4},
@@ -1902,8 +1902,9 @@ func TestView_Hunks(t *testing.T) {
 					"   8 | h: 8",
 				},
 			},
-			// The windows of lines c and e overlap across line d, which
-			// the view skips, so they share a hunk that jumps from c to e.
+			// The context windows of lines c and e overlap across line d,
+			// so the two lines share a hunk. The view skips line d, so the
+			// hunk holds a gap from c to e.
 			"a gap the view skips inside a hunk gets a separator": {
 				held:        []position.Span{position.NewSpan(0, 3), position.NewSpan(4, 8)},
 				annotations: map[int]line.Annotation{2: one, 4: two},
@@ -2299,7 +2300,7 @@ func TestView_Clip(t *testing.T) {
 			assert.Equal(t, tc.windows, clipped.Windows(0))
 			assert.Equal(t, stringtest.JoinLF(tc.want...), clipped.String())
 
-			// The view the clip came from shows every line whole.
+			// The view that Clip copied still shows every line whole.
 			assert.Nil(t, view.Windows(0))
 		})
 	}

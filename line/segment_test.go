@@ -17,8 +17,8 @@ import (
 )
 
 // segmentText joins the segments of line i of view as "text" in kind, with
-// the kinds of the overlays covering each in brackets, so a test reads the
-// split at a glance.
+// the kinds of the overlays that cover each in brackets. A test thus reads
+// the split at a glance.
 func segmentText(view *line.View, i int) string {
 	var parts []string
 
@@ -42,7 +42,7 @@ func segmentText(view *line.View, i int) string {
 
 // flowMappingView returns a view of a one-line flow mapping of n entries,
 // {k0: v, k1: v, ...}. With highlight set, every v has a blend overlay, as
-// a search for v would add to a long minified line.
+// a search for v adds to a long minified line.
 func flowMappingView(n int, highlight bool) *line.View {
 	var (
 		sb     strings.Builder
