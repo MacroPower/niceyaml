@@ -95,11 +95,14 @@ func CheckFields[T any](rules ...niceyaml.TypeRule) error {
 //
 // A chain of $ref, $dynamicRef, and allOf inside the schema document joins
 // schemas. So does the anyOf that gen writes around the schema of a
-// pointer, whose other branch admits only null. A property schema marks
-// its property deprecated or required through its own keywords and those
-// of each schema that such a chain reaches from it. CheckType skips every
-// other branch, such as one under oneOf or another anyOf, and each $ref to
-// another document.
+// pointer, whose other branch admits only null.
+//
+// A property is required when its parent schema, or a schema that such a
+// chain reaches from the parent, names it in the required keyword. It is
+// deprecated when its property schema, or a schema that such a chain
+// reaches from that schema, holds the deprecated keyword. CheckType
+// skips every other branch, such as one under oneOf or another anyOf, and
+// each $ref to another document.
 //
 // CheckType does not report a deprecated keyword on the root schema, which
 // warns on every document.

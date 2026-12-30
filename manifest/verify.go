@@ -128,10 +128,14 @@ import (
 //
 // A chain of $ref, $dynamicRef, and allOf without a branch on the way
 // joins schemas. So does the anyOf that gen writes around the schema of a
-// pointer, whose other branch admits only null. A property schema marks
-// its property deprecated or required through its own keywords and those
-// of each schema that such a chain reaches from it. The root schema is the
-// schema of the version and each schema that such a chain reaches from it.
+// pointer, whose other branch admits only null.
+//
+// A property is required when its parent schema, or a schema that such a
+// chain reaches from the parent, names it in the required keyword. It is
+// deprecated when its property schema, or a schema that such a chain
+// reaches from that schema, holds the deprecated keyword. The root
+// schema is the schema of the version and each schema that such a chain
+// reaches from it.
 //
 // Verify matches the properties of two versions by path, so it misses a
 // property that an edit renames between them. It follows each $ref inside
