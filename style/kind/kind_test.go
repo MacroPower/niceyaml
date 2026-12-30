@@ -14,10 +14,10 @@ func TestParent_ReachesText(t *testing.T) {
 	t.Parallel()
 
 	// The style resolver and the theme derivation walk Parent until they
-	// reach Text, so a cycle in the hierarchy would hang them. A walk from
-	// any predefined kind, or any kind below one, must end at Text in
-	// fewer steps than there are kinds plus the levels the custom kinds
-	// add.
+	// reach Text, so a cycle in the hierarchy makes them hang. A walk
+	// without a cycle visits each predefined kind at most one time, plus
+	// the levels that a custom kind adds. Every walk of this test must
+	// therefore reach Text within n steps.
 	n := len(slices.Collect(kind.All())) + 2
 
 	starts := []kind.Kind{
@@ -135,8 +135,8 @@ func TestKind_Child(t *testing.T) {
 			want:       kind.Kind("mine.sub"),
 			wantParent: kind.Kind("mine"),
 		},
-		// Parent cuts at the last '.', so a name with a '.' sits further
-		// down than one level below the kind.
+		// Parent cuts at the last '.', so a name with a '.' gives a kind
+		// more than one level below the receiver.
 		"name with a separator": {
 			kind:       kind.GenericHighlight,
 			name:       "a.b",
