@@ -31,8 +31,8 @@ import (
 const endOfOutput = "<end of output>"
 
 // backgroundQuery is what a query for the background of a terminal writes
-// to it: a request for the background color, then one for the device
-// attributes, which every terminal answers.
+// to it. It holds a request for the background color, then one for the
+// device attributes. Every terminal answers the second request.
 const backgroundQuery = "\x1b]11;?\a\x1b[c"
 
 // throughColorProfile returns the writer that fang hands an error handler
@@ -91,8 +91,9 @@ func handleOnTerminal(
 			if !answered && bytes.Contains(acc.Bytes(), []byte(backgroundQuery)) {
 				answered = true
 
-				// A failed write leaves the handler on dark, which the
-				// comparison of the output reports.
+				// After a failed write, the handler picks the dark styles,
+				// and the comparison of the output then fails for a light
+				// background.
 				_, _ = ptmx.WriteString("\x1b]11;" + bg + "\x07\x1b[?62c") //nolint:errcheck // See above.
 			}
 

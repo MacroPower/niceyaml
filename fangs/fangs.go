@@ -28,8 +28,8 @@ func ErrorHandler(w io.Writer, styles fang.Styles, err error) {
 	handleError(w, styles, err, newConfig(nil))
 }
 
-// Indent is the number of columns [NewErrorHandler] puts in front of every
-// line [printer.Printer.PrintReport] renders.
+// Indent is the number of columns that the handler of [NewErrorHandler]
+// puts in front of every line of an error message and its excerpts.
 const Indent = 2
 
 // Option configures the [fang.ErrorHandler] that [NewErrorHandler]
@@ -50,8 +50,9 @@ type config struct {
 	excerpt     []niceyaml.ExcerptOption
 }
 
-// newConfig applies opts over the defaults: a [printer.Printer] from
-// [printer.New].
+// newConfig applies opts in order. Without a printer from [WithPrinter],
+// it takes one from [printer.New]. It reduces the wrap width of a printer
+// that has one by [Indent] columns.
 func newConfig(opts []Option) config {
 	var cfg config
 
@@ -63,9 +64,9 @@ func newConfig(opts []Option) config {
 		cfg.printer = printer.New()
 	}
 
-	// The handler puts Indent columns in front of every line, so the
-	// output wraps to the width less those columns and fits the width
-	// together with them.
+	// The handler puts Indent columns in front of every line. So the
+	// printer wraps to the width less those columns, and each indented
+	// line fits the width.
 	if w := cfg.printer.WrapWidth(); w > 0 {
 		cfg.printer = cfg.printer.With(printer.WithWrapWidth(max(1, w-Indent)))
 	}
@@ -74,14 +75,14 @@ func newConfig(opts []Option) config {
 }
 
 // WithPrinter is an [Option] that sets the [*printer.Printer] that renders
-// errors through [printer.Printer.PrintReport]. [printer.WithWrapWidth]
-// sets the width of the printer, and the output of the handler fits that
-// width. The styles of the printer color the highlighted locations.
-// [WithExcerptOptions] sets the context lines around each location, how
-// much of a long line an excerpt shows, and how many problems it marks on
-// one line.
+// errors through [printer.Printer.PrintReport]. The styles of the printer
+// color the excerpts, the connectors of the tree, and the "warning:" label
+// of each warning. [WithExcerptOptions] sets the context lines around each
+// location, how much of a long line an excerpt shows, and how many
+// problems it marks on one line.
 //
-// The handler indents every line by [Indent] columns and wraps what
+// [printer.WithWrapWidth] sets the width of the printer. The handler
+// indents every line by [Indent] columns and wraps what
 // [printer.Printer.PrintReport] renders to the width less those columns.
 // The output then fits a terminal of that width. A printer without a width
 // fits the terminal of the error stream, as [NewErrorHandler] describes.
@@ -105,10 +106,10 @@ func WithPrinter(p *printer.Printer) Option {
 //
 // For each error it renders with color, the handler asks the terminal
 // behind the error stream for its background. It asks that stream rather
-// than stdout, so a run with stdout redirected still matches the terminal
-// that shows the error. When the error stream is not a terminal, or the
-// terminal does not report its background, the handler picks dark, as
-// [lipgloss.HasDarkBackground] does. A terminal that does not answer
+// than stdout, so the styles match the terminal that shows the error even
+// when the user redirects stdout. When the error stream is not a terminal,
+// or the terminal does not report its background, the handler picks dark,
+// as [lipgloss.HasDarkBackground] does. A terminal that does not answer
 // delays the error output until the query times out.
 //
 // The styles replace the styles of the printer that [WithPrinter] sets,
@@ -117,9 +118,9 @@ func WithPrinter(p *printer.Printer) Option {
 // [style.WithSurface] does with nil, so the text shows the terminal's own
 // background, as help output does. That removal covers a [style.Styles], a
 // [*style.Styles], and a styler with a Styles method that returns
-// [style.Styles], such as a theme. Any other styler renders as it is. A
-// nil light or dark, or one holding a nil pointer, selects the palette of
-// [style.Default] for that background.
+// [style.Styles], such as a theme. The handler uses any other styler
+// unchanged. A nil light or dark, or one that holds a nil pointer or a nil
+// func, selects the palette of [style.Default] for that background.
 func WithLightDarkStyles(light, dark style.Styler) Option {
 	if isNil(light) {
 		light = style.Default(false)
@@ -158,7 +159,7 @@ func withoutSurface(styles style.Styler) style.Styler {
 // [niceyaml.WithExcerptWidth] sets how much of a long line an excerpt
 // shows. [niceyaml.WithExcerptMarks] sets how many problems an excerpt
 // marks on one line. [niceyaml.WithProblemLimit] sets how many problems
-// the report shows, with a last row that counts the rest:
+// the report shows, and the last row of the message then counts the rest:
 //
 //	h := fangs.NewErrorHandler(fangs.WithExcerptOptions(niceyaml.WithProblemLimit(50)))
 //
@@ -190,35 +191,38 @@ func WithExcerptOptions(opts ...niceyaml.ExcerptOption) Option {
 // The handler writes the error header, then what
 // [printer.Printer.PrintReport] renders for the [niceyaml.ErrorReport] of
 // err. The handler builds that report with the options that
-// [WithExcerptOptions] sets. The output starts with the message as a tree,
-// with the context its wrappers added in front of each message and a
-// connector before each error below another. The excerpt of each
-// [*go.jacobcolvin.com/niceyaml.SourceError] in the error's tree follows,
-// so a joined error annotates each failure it holds.
+// [WithExcerptOptions] sets. The report starts with the message as a tree.
+// The context that wrappers added comes in front of each message, and a
+// connector comes before each error below another. One excerpt follows for
+// each source that the [*go.jacobcolvin.com/niceyaml.SourceError] values
+// in the error's tree mark. A joined error thus annotates each failure it
+// holds.
 //
 // The warnings in the error render as the errors do. They include the
 // warnings that [niceyaml.Warnings.Report] puts beside the errors of a
-// call. Each has the "warning:" label after its position and its location
-// marked in the warning styles of the printer.
+// call. Each warning has the "warning:" label after its position, and the
+// printer marks its location in the warning styles.
 //
 // The handler indents each line by [Indent] columns and ends the output
 // with a blank line. An error without a SourceError in its tree renders as
-// that tree alone, without the line breaks that end it. One such line
-// break follows the suggestions that Cobra lists for an unknown command.
+// that tree alone. The handler removes the line breaks that end the
+// message of such an error, such as the one after the suggestions that
+// Cobra lists for an unknown command. After a usage error of Cobra, such
+// as an unknown flag, the handler adds a hint to try --help.
 //
 // When the printer has no width and the error stream is a terminal, the
 // handler wraps the output to the width of that terminal at each call. A
-// width from [printer.WithWrapWidth] takes precedence, and output to a
-// stream that is not a terminal does not wrap.
+// width from [printer.WithWrapWidth] takes precedence, and it also wraps
+// styled output to a stream that is not a terminal. Without that width,
+// output to such a stream does not wrap.
 //
 // Fang hands the handler a [*colorprofile.Writer] that holds the color
 // profile of the error stream and forwards to that stream. When that
 // profile does not support color, as in a pipe, a file, or a terminal with
-// NO_COLOR set, the handler replaces the PrintReport output. It writes
-// what [niceyaml.FormatError] renders with the same options. The carets of
-// FormatError then mark each range that color marks in a terminal, and its
-// lines do not wrap. A writer of any other type gets the PrintReport
-// output.
+// NO_COLOR set, the handler does not use the printer. It writes what
+// [niceyaml.FormatError] renders with the same options instead. Carets
+// mark each range in that text, and its lines do not wrap at any width. A
+// writer of any other type gets the PrintReport output.
 //
 // [fang.DefaultErrorHandler] wraps errors in a lipgloss style that breaks
 // multi-line output. This handler styles only the error header and leaves
@@ -241,11 +245,11 @@ func handleError(w io.Writer, styles fang.Styles, err error, cfg config) {
 
 	msg := render(w, err, cfg)
 
-	// A blank line of the handler's own follows the message. So the line
+	// The handler writes a blank line after the message. So the line
 	// breaks that end a message, such as the one after the suggestions
-	// Cobra lists, add only blank lines before it. The output for an error
-	// bound to a source may end with an excerpt, which keeps the blank
-	// lines of the document it shows.
+	// that Cobra lists, add only more blank lines. The output for an error
+	// bound to a source can end with an excerpt, and that excerpt keeps
+	// the blank lines of the document it shows.
 	if !isBound(err) {
 		msg = strings.TrimRight(msg, "\n")
 	}
@@ -281,9 +285,10 @@ func render(w io.Writer, err error, cfg config) string {
 }
 
 // printerFor returns the printer of cfg fitted to the terminal behind w.
-// It picks the styles of [WithLightDarkStyles] for the background of that
-// terminal, and it gives a printer without a width the width of that
-// terminal less [Indent].
+// When [WithLightDarkStyles] set styles, printerFor picks the ones for the
+// background of that terminal, or the dark ones when w does not write to a
+// terminal. It gives a printer without a width the width of that terminal
+// less [Indent].
 func printerFor(w io.Writer, cfg config) *printer.Printer {
 	p := cfg.printer
 	f, isTerm := terminal(w)
@@ -310,9 +315,10 @@ func printerFor(w io.Writer, cfg config) *printer.Printer {
 // replyInput returns the file that [lipgloss.HasDarkBackground] reads the
 // reply of the terminal behind f from. On Unix, the terminal device of f
 // reads as well as it writes, so f serves, even when stdin is a pipe. On
-// Windows, a console reads its replies from its input handle and never
-// from the output handle of f. Stdin is that input handle, and lipgloss
-// opens the console input in its place when stdin is redirected.
+// Windows, a program reads the replies of a console from the input handle
+// of the console and never from f, its output handle. Stdin is that input
+// handle, and lipgloss opens the console input in its place when stdin is
+// redirected.
 func replyInput(f term.File) term.File {
 	if runtime.GOOS == "windows" {
 		return os.Stdin
@@ -338,8 +344,8 @@ func terminal(w io.Writer) (term.File, bool) {
 }
 
 // isBound reports whether the tree of err holds an error bound to a
-// source, for which [printer.Printer.PrintReport] renders an excerpt after
-// the tree.
+// source. For such an error, [printer.Printer.PrintReport] can render an
+// excerpt after the tree.
 func isBound(err error) bool {
 	for range niceyaml.Bindings(err) {
 		return true
@@ -362,11 +368,13 @@ var argCountError = regexp.MustCompile(
 // patterns cover Cobra's flag parser, its command lookup, its argument
 // validators, its required-flag check, and its flag groups. They follow
 // Cobra's exact wording, so an application error that opens with a word
-// such as "accepts" does not get a usage hint. Cobra never binds an error
-// to a source. So an error that holds a binding does not get a usage hint
-// either, even when its message opens with a source name that matches a
-// pattern. These patterns are a workaround until Cobra exposes a usage
-// error type. See: https://github.com/spf13/cobra/pull/2266
+// such as "accepts" does not get a usage hint. The patterns are a
+// workaround until Cobra exposes a usage error type. See:
+// https://github.com/spf13/cobra/pull/2266
+//
+// Cobra never binds an error to a source. So an error that holds a binding
+// does not get a usage hint either, even when its message opens with a
+// source name that matches a pattern.
 func isUsageError(err error) bool {
 	if err == nil {
 		return false

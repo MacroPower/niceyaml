@@ -23,16 +23,16 @@ import (
 	"go.jacobcolvin.com/niceyaml/style/theme"
 )
 
-// silentError wraps another error and blanks its message, so the
-// [niceyaml.SourceError] holding it renders the position and the path
-// alone while still resolving a detail.
+// silentError wraps another error and has an empty message. The
+// [niceyaml.SourceError] that holds it resolves the location of the
+// wrapped error but renders only the position and the path.
 type silentError struct{ err error }
 
 func (s silentError) Error() string { return "" }
 func (s silentError) Unwrap() error { return s.err }
 
-// unwritableWriter is the writer an error handler gets after the stream it
-// reports on closes.
+// unwritableWriter is a writer whose every write fails, as when the error
+// stream of a handler is closed.
 type unwritableWriter struct{}
 
 func (unwritableWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
@@ -91,9 +91,7 @@ func handleAs(handler fang.ErrorHandler, profile colorprofile.Profile, err error
 }
 
 // xmlPrinter returns a printer that renders styles as XML tags, with no
-// gutter and no container frame. NewXMLPrinter in yamltest builds the same
-// printer, but the niceyaml version this module requires predates it, and
-// the tests must build against that version.
+// gutter and no container frame, as [yamltest.NewXMLPrinter] does.
 func xmlPrinter() *printer.Printer {
 	return printer.New(
 		printer.WithStyles(yamltest.NewXMLStyles()),
@@ -142,8 +140,7 @@ func TestErrorHandler(t *testing.T) {
 
 	emptyMessageErr := yamltest.Bind(t, src, silentError{errAt("bad name", "$.name~")})
 
-	// A wrapper around a join heads the problems of the join, here and in
-	// the niceyaml version the go.mod of this module requires.
+	// A wrapper around a join heads the problems of the join.
 	nestedErr := yamltest.Bind(t, src, twoProblems())
 
 	// A source that ends with blank lines, which an excerpt of its last
@@ -163,8 +160,8 @@ func TestErrorHandler(t *testing.T) {
 		want string
 	}{
 		"nil error": {err: nil, want: report("")},
-		// Spelled out rather than built with report, so a change to the
-		// value of fangs.Indent fails a test.
+		// This case spells out its output instead of calling report, so a
+		// change to the value of fangs.Indent fails a test.
 		"simple error": {
 			err:  errors.New("something went wrong"),
 			want: stringtest.JoinLF("Error", "  something went wrong", "", ""),
@@ -325,8 +322,8 @@ func TestErrorHandler_UsageHint(t *testing.T) {
 func TestNewErrorHandler_Width(t *testing.T) {
 	t.Parallel()
 
-	// The value is a single token three times the terminal width. So the
-	// excerpt wraps it into rows that fill the width the printer wraps at.
+	// The value is a single token three times as wide as the printer. So
+	// the excerpt wraps it into rows that fill the width of the printer.
 	tcs := map[string]struct {
 		width int
 	}{
@@ -526,13 +523,14 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 
 			plain := handleAs(handler, colorprofile.ASCII, err)
 
-			// Both paths draw the report the options build, so each shows
-			// the lines of its renderer at those settings.
+			// The styled and the plain output draw the report that the
+			// options build, so each equals what its renderer returns for
+			// the same options.
 			assert.Equal(t, report(p.PrintError(err, tc.want...)), handleAs(handler, colorprofile.TrueColor, err))
 			assert.Equal(t, report(niceyaml.FormatError(err, tc.want...)), plain)
 
-			// The plain output holds each line of the source as text,
-			// where the styled output splits it into tags.
+			// The plain output holds each line of the source as text, but
+			// the styled output splits it into tags.
 			for _, line := range tc.shown {
 				assert.Contains(t, plain, line)
 			}
@@ -575,8 +573,9 @@ func TestNewErrorHandler_WithExcerptOptions(t *testing.T) {
 func TestErrorHandler_UnwritableWriter(t *testing.T) {
 	t.Parallel()
 
-	// An error handler has nowhere to report a write of its own. So it
-	// drops the write result rather than taking the process down with it.
+	// An error handler cannot report a write that fails, because it
+	// reports only to that writer. So it ignores the failure and does not
+	// panic.
 	tcs := map[string]struct {
 		err error
 	}{

@@ -1,5 +1,5 @@
-// Package fangs provides CLI utilities for applications built with [fang],
-// a Cobra companion library.
+// Package fangs provides an error handler and color schemes for
+// applications built with [fang], a Cobra companion library.
 //
 // # Error Handling
 //
@@ -9,7 +9,8 @@
 //
 // [ErrorHandler] styles only the error header and prints the message as
 // [printer.Printer.PrintError] renders it, indented by [Indent] columns,
-// so each excerpt keeps its own layout. Pass it to [fang.Execute]:
+// so each excerpt keeps its own layout. Pass the handler to
+// [fang.Execute]:
 //
 //	err := fang.Execute(ctx, rootCmd,
 //	    fang.WithErrorHandler(fangs.ErrorHandler),
@@ -18,13 +19,14 @@
 // When the error stream does not support color, as in a pipe or under
 // NO_COLOR, the handler prints the plain text of [niceyaml.FormatError]
 // instead. Carets in that text mark each range. When the error stream is a
-// terminal, the handler wraps the excerpts to its width.
+// terminal with color, the handler wraps the output to the width of that
+// terminal.
 //
 // [WithLightDarkStyles] colors the excerpts with one theme on a light
 // terminal and another on a dark one. It reads the background of the
 // terminal behind the error stream. [LightDarkColorSchemeFunc] picks the
-// theme of help output from the background that fang detects, so help and
-// errors can take the same pair of themes:
+// theme of help output from the background that fang detects, so help
+// output and errors can use the same pair of themes:
 //
 //	err := fang.Execute(ctx, rootCmd,
 //	    fang.WithErrorHandler(fangs.NewErrorHandler(
@@ -48,7 +50,7 @@
 // Each theme targets one background, so the pale text of a dark theme is
 // hard to read on a light terminal. [LightDarkColorSchemeFunc] takes one
 // theme for each background and picks the one that matches the background
-// fang detects:
+// that fang detects:
 //
 //	err := fang.Execute(ctx, rootCmd,
 //	    fang.WithColorSchemeFunc(fangs.LightDarkColorSchemeFunc(theme.CharmLight(), theme.Charm())),
