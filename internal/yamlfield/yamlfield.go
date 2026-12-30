@@ -2,19 +2,25 @@
 // mapping into a struct. The rules give the key that each field reads, the
 // fields that go-yaml skips, and the fields that it decodes inline.
 //
-// Code that pairs the fields of a decoded struct with the entries of the
-// mapping they came from calls [Name] for each field. So it pairs them as
-// the decoder does. The fields of an inline struct sit beside the fields
-// of its parent. Go-yaml zeroes each such field whose name a field of the
-// parent that is not inline also uses. [OwnNames] returns the names of the
-// parent that zero such a field. The decoder of niceyaml does not zero the
-// fields of an inline struct that decodes itself, or a field that is itself
-// inline. Neither decoder zeroes the fields of a struct that reads an
-// anchor, which [ReadsAnchor] reports.
+// Code that pairs the fields of a decoded struct with the entries of its
+// mapping calls [Name] for each field. The fields then pair as the decoder
+// reads them.
 //
-// Code that searches for a type the decoder can reach from another, such
-// as a type with a method that a decode calls, uses [Reaches]. [Reaches]
-// follows the fields that the decoder reads.
+// The fields of an inline struct sit beside the fields of its parent. When
+// a field of the parent that is not inline has the same name as one of
+// them, the decoder resets the field of the inline struct. Go-yaml sets it
+// to zero, and the decoder of niceyaml sets it to the value that it started
+// from. [OwnNames] returns the names of the fields of the parent that reset
+// such a field.
+//
+// The decoder of niceyaml does not reset the fields of an inline struct
+// that decodes itself, or a field that is itself inline. Neither decoder
+// resets the fields of a struct that reads an anchor, which [ReadsAnchor]
+// reports.
+//
+// Code that searches the types that a decode can reach from another type
+// calls [Reaches]. For example, it can look for a type with a method that
+// a decode calls. The search follows the fields that the decoder reads.
 package yamlfield
 
 import (
@@ -23,13 +29,15 @@ import (
 	"strings"
 )
 
-// Name returns the name go-yaml decodes field under, whether the field is
-// inline so its own fields sit beside its siblings, and whether go-yaml
-// skips the field. It skips an unexported field that is not embedded, and
-// one whose tag is "-". The name comes from the yaml tag, or the json tag
-// when the field lacks a yaml tag. It is the lowercased field name when
-// the tag that go-yaml reads does not name the field, as go-yaml spells
-// it.
+// Name returns the name that go-yaml decodes field under. The second
+// result reports whether the field is inline, so that its own fields sit
+// beside its siblings. The third result reports whether go-yaml skips the
+// field.
+//
+// The name comes from the yaml tag, or from the json tag when the field
+// lacks a yaml tag. When that tag does not name the field, the name is the
+// lowercased field name. Go-yaml skips an unexported field that is not
+// embedded, and a field whose tag is "-".
 func Name(field reflect.StructField) (string, bool, bool) {
 	tag, skip := fieldTag(field)
 	if skip {
@@ -59,14 +67,14 @@ func ReadsAnchor(field reflect.StructField) bool {
 	tag, _ := fieldTag(field)
 
 	// Go-yaml reads each option that starts with "alias" as the alias
-	// option.
+	// option. An option with a "=" names the anchor.
 	return slices.ContainsFunc(strings.Split(tag, ",")[1:], func(option string) bool {
 		return strings.HasPrefix(option, "alias") && !strings.Contains(option, "=")
 	})
 }
 
-// fieldTag returns the tag go-yaml reads for field, which is the yaml tag,
-// or the json tag when the field lacks a yaml tag. The second result
+// fieldTag returns the tag that go-yaml reads for field. It is the yaml
+// tag, or the json tag when the field lacks a yaml tag. The second result
 // reports whether go-yaml skips the field.
 func fieldTag(field reflect.StructField) (string, bool) {
 	if field.PkgPath != "" && !field.Anonymous {
@@ -81,9 +89,9 @@ func fieldTag(field reflect.StructField) (string, bool) {
 	return tag, tag == "-"
 }
 
-// OwnNames returns the names that go-yaml decodes the fields of t, a
-// struct type, under. It leaves out the fields that go-yaml skips and the
-// fields that are inline.
+// OwnNames returns the name of each field of t, a struct type, as [Name]
+// returns it. It leaves out the fields that go-yaml skips and the inline
+// fields.
 func OwnNames(t reflect.Type) map[string]bool {
 	names := map[string]bool{}
 
@@ -96,19 +104,22 @@ func OwnNames(t reflect.Type) map[string]bool {
 	return names
 }
 
-// Reaches reports whether at finds a type that a decode into t reaches.
-// Those types are t itself and each type that the decoder reaches from t
-// through a pointer, an array or slice element, a map key or element, or a
-// struct field. The search follows only the struct fields that go-yaml
-// does not skip, as [Name] reports. For each type, at returns whether it
-// found the type, and whether the search stops there without looking below
-// it. The search reads each type once, so it ends for a type that holds
-// itself.
+// Reaches reports whether the function at finds a type that a decode into t
+// reaches. Those types are t itself and each type that the decoder reaches
+// from t through a pointer, an array or slice element, a map key or
+// element, or a struct field. The search follows only the struct fields
+// that go-yaml does not skip, as [Name] reports.
+//
+// The first result of at reports whether at found the type, which ends the
+// whole search. The second result reports whether the search leaves out the
+// types below that type. The search calls the function once for each type,
+// so it ends for a type that holds itself.
 func Reaches(t reflect.Type, at func(reflect.Type) (bool, bool)) bool {
 	return reaches(t, at, map[reflect.Type]bool{})
 }
 
-// reaches is [Reaches] for a search that has read the types in seen.
+// reaches is [Reaches] for a search that already called the function at for
+// the types in seen.
 func reaches(t reflect.Type, at func(reflect.Type) (bool, bool), seen map[reflect.Type]bool) bool {
 	if seen[t] {
 		return false

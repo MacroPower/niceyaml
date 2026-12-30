@@ -118,16 +118,16 @@ func TestOwnNames(t *testing.T) {
 	assert.Equal(t, want, yamlfield.OwnNames(reflect.TypeFor[fields]()))
 }
 
-// target is the type a [yamlfield.Reaches] search looks for.
+// target is the type that the searches of [TestReaches] look for.
 type target struct{}
 
-// stopper holds a target below it, where a search that stops at it never
-// looks.
+// stopper holds a [target]. The searches of [TestReaches] stop at stopper,
+// so they do not find that target.
 type stopper struct {
 	Target target `yaml:"target"`
 }
 
-// loop holds itself.
+// loop holds a pointer to itself.
 type loop struct {
 	Next *loop `yaml:"next"`
 }
