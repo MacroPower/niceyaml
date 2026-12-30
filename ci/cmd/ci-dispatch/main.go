@@ -53,7 +53,6 @@ var functions = []functionSpec{
 	{Name: "securitySourceSarif", Receiver: "Ci", FnName: "SecuritySourceSarif", Args: map[string]argumentSpec{}},
 	{Name: "test", Receiver: "Ci", FnName: "Test", Args: map[string]argumentSpec{}},
 	{Name: "testCoverage", Receiver: "Ci", FnName: "TestCoverage", Args: map[string]argumentSpec{}},
-	{Name: "testIntegration", Receiver: "Ci", FnName: "TestIntegration", Args: map[string]argumentSpec{}},
 }
 
 func main() {

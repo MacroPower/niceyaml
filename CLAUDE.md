@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 task format    # Format and tidy code, run generators
 task lint      # golangci-lint, go mod tidy check, prettier
-task test      # Run all tests (unit + integration)
+task test      # Run all tests
 task check     # Local gate: lint + test (tools on the devbox PATH, no Dagger)
 task check:all # Everything CI runs (adds security, GitHub config, and generated bindings via Dagger, and go:build:pinned)
 

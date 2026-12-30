@@ -152,13 +152,6 @@ func DaggerDispatch(ctx context.Context, parentJSON []byte, parentName string, f
 				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
 			}
 			return (*Ci).TestCoverage(&parent), nil
-		case "TestIntegration":
-			var parent Ci
-			err = json.Unmarshal(parentJSON, &parent)
-			if err != nil {
-				panic(fmt.Errorf("%s: %w", "failed to unmarshal parent object", err))
-			}
-			return nil, (*Ci).TestIntegration(&parent, ctx)
 		case "":
 			var parent Ci
 			err = json.Unmarshal(parentJSON, &parent)

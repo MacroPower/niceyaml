@@ -158,20 +158,12 @@ func (m *Ci) BuildPinned(ctx context.Context) error {
 	return m.runTask(ctx, "go:build:pinned")
 }
 
-// Test runs the unit tests with the race detector through `task go:test`
+// Test runs all tests with the race detector through `task go:test`
 // inside the devbox environment.
 //
 // +check
 func (m *Ci) Test(ctx context.Context) error {
 	return m.runTask(ctx, "go:test")
-}
-
-// TestIntegration runs the integration tests with the race detector
-// through `task go:test:integration` inside the devbox environment.
-//
-// +check
-func (m *Ci) TestIntegration(ctx context.Context) error {
-	return m.runTask(ctx, "go:test:integration")
 }
 
 // TestCoverage runs all tests with coverage profiling through `task

@@ -37,8 +37,8 @@ tasks:
     deps: [go:lint, go:tidy:check, fmt:lint]
 
   test:
-    desc: Runs all test targets (unit and integration)
-    deps: [go:test:all]
+    desc: Runs all test targets
+    deps: [go:test]
 
   docs:
     desc: Runs all docs targets

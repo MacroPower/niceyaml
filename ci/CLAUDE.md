@@ -9,10 +9,10 @@ commands as `task check:all` runs locally.
 
 ### Devbox Checks
 
-- `lint`, `build-pinned`, `test`, and `test-integration` (all +check) run the
-  matching Taskfile target inside the project's devbox environment through the
-  `devbox` toolchain. The module mounts the Go module, Go checksum database,
-  Go build, and golangci-lint caches for these runs.
+- `lint`, `build-pinned`, and `test` (all +check) run the matching Taskfile
+  target inside the project's devbox environment through the `devbox`
+  toolchain. The module mounts the Go module, Go checksum database, Go build,
+  and golangci-lint caches for these runs.
 - `build-pinned` runs `task go:build:pinned`, which builds bubbles, fangs, and
   the nyaml CLI against the module versions each requires. It fails until each
   required version is a pushed commit with every package and name the module
