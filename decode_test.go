@@ -54094,6 +54094,130 @@ func TestDocument_Decode_TextOfPlainScalarEndingInColon(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfLoneIndicatorKey(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// A plain "-" or "?" is a scalar only right before the colon of a pair,
+	// as in "-: 1". So a type that reads text gets the key of such a pair in
+	// double quotes in the place of an alias. A key that the text writes in
+	// its own place keeps its text.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"alias of \"-\" as an entry of a block sequence": {
+			input: "a:\n  &x -: 1\nv:\n  - *x\n  - b\n",
+			want:  "- \"-\"\n- b\n",
+		},
+		"alias of \"?\" as an entry of a block sequence": {
+			input: "a:\n  &x ?: 1\nv:\n  - *x\n  - b\n",
+			want:  "- \"?\"\n- b\n",
+		},
+		"alias of \"-\" as a value of a block mapping": {
+			input: "a: [&x -:]\nv:\n  q: *x\n",
+			want:  "q: \"-\"",
+		},
+		"alias of \"?\" as a value of a block mapping": {
+			input: "a: [&x ?:]\nv:\n  q: *x\n",
+			want:  "q: \"?\"",
+		},
+		"alias before a comment": {
+			input: "a: [&x -:]\nv:\n  q: *x # c\n",
+			want:  "q: \"-\" # c\n",
+		},
+		"alias in a flow sequence": {
+			input: "a: [&x -:]\nv: [*x, b]\n",
+			want:  "[\"-\", b]\n",
+		},
+		"alias as a value of a flow mapping": {
+			input: "a: [&x ?:]\nv: {k: *x}\n",
+			want:  "{k: \"?\"}\n",
+		},
+		"alias of \"-\" as an explicit key": {
+			input: "a: [&x -:]\nv:\n  ? *x\n  : 2\n",
+			want:  "? \"-\"\n: 2\n",
+		},
+		"alias of \"?\" as an explicit key": {
+			input: "a: [&x ?:]\nv:\n  ? *x\n  : 2\n",
+			want:  "? \"?\"\n: 2\n",
+		},
+		"alias as an implicit key": {
+			input: "a: [&x -:]\nv:\n  *x : 1\n",
+			want:  "\"-\": 1\n",
+		},
+		"alias with a local tag as an implicit key": {
+			input: "a: [&x -:]\nv:\n  !t *x : 1\n",
+			want:  "\"-\" : 1\n",
+		},
+		"alias as the key of a block scalar": {
+			input: "a: [&x ?:]\nv:\n  *x : |\n    t\n",
+			want:  "\"?\": |\n  t\n",
+		},
+		"alias of a tagged key as a value of a block mapping": {
+			input: "a: [&x !!str -:]\nv:\n  q: *x\n",
+			want:  "q: !!str \"-\"",
+		},
+		"alias of a tagged key in a flow sequence": {
+			input: "a: [&x !!str -:]\nv: [*x]\n",
+			want:  "[!!str \"-\"]\n",
+		},
+		"alias as the whole text": {
+			input: "a: [&x -:]\nv: *x\n",
+			want:  "\"-\"",
+		},
+		"alias of a mapping with a \"-\" key": {
+			input: "a: &x\n  -: 1\nv:\n  q: *x\n",
+			want:  "q:\n  -: 1\n",
+		},
+		"keys in their own place": {
+			input: "v:\n  -: 1\n  ?: 2\n",
+			want:  "-: 1\n?: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", decoded))
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfLoneIndicatorMapKey(t *testing.T) {
+	t.Parallel()
+
+	// The text of a map key holds the key without the colon of its pair, so a
+	// plain "-" or "?" takes double quotes there.
+	got, err := yamltest.FirstDocument(t, "-: 1\n?: 2\n").Decode[map[rawText]int](t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[rawText]int{
+		{text: "\"-\""}: 1,
+		{text: "\"?\""}: 2,
+	}, got)
+}
+
 func TestDocument_Decode_TextOfColonAsFlowEntry(t *testing.T) {
 	t.Parallel()
 

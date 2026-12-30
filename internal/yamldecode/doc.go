@@ -49,6 +49,9 @@
 // holds each comment, and some of the blanks and line breaks, after that "-".
 // So the text writes such a scalar in double quotes, as in
 // "cmd: \"foo --bar\" # c" for "cmd: foo\n  --bar # c".
+// A plain "-" or "?" is a scalar only right before the colon of a pair, as in
+// "-: 1". So the text writes such a key in double quotes in the place of an
+// alias, as in "- \"-\"" for "- *x", and as the text of a map key.
 // Go-yaml refuses or misreads a "!!" tag that it does not know on many scalar
 // keys. So the text writes the tag of such a key in its verbatim form, as in
 // "!<tag:yaml.org,2002:foo> a: x" for "!!foo a: x". Go-yaml refuses a text with

@@ -597,7 +597,7 @@ type Formatter struct {
 	// place of the props of the anchor.
 	aliasTag *ast.TagNode
 	// quoted is the token of the plain scalar that origin writes
-	// double-quoted, as quotedScalar or colonScalar reports it.
+	// double-quoted, as quotedScalar or indicatorScalar reports it.
 	quoted *token.Token
 }
 
@@ -938,7 +938,7 @@ func (f *Formatter) format(n ast.Node) string {
 		f.pair, f.pairIndent = pair, indent+1
 	}
 	f.block = indent
-	f.quoted = colonScalar(n)
+	f.quoted = indicatorScalar(n)
 	text := f.formatNode(n)
 	if lit, column, ok := indicatorOf(n); ok {
 		// The root of the text can be the node of an anchor that the
@@ -1796,7 +1796,8 @@ func (f *Formatter) origin(tk *token.Token) string {
 	}
 	if tk == f.quoted {
 		// niceyaml: the scalar follows a tag, as quotedScalar
-		// describes, or it ends in a colon, as colonScalar describes.
+		// describes, or it reads as an indicator, as indicatorScalar
+		// describes.
 		if i := strings.LastIndex(text, tk.Value); i >= 0 {
 			text = text[:i] + strconv.Quote(tk.Value) + strings.ReplaceAll(text[i+len(tk.Value):], "\t", " ")
 		}
@@ -6354,15 +6355,16 @@ func quotedScalar(n *ast.TagNode) *token.Token {
 	return tk
 }
 
-// colonScalar returns the token of the plain scalar that node holds, past
-// its anchors and tags, when the text of that scalar ends in a colon. It
-// returns nil otherwise. niceyaml: a flow sequence can hold a plain ":", as
-// in "[&x :]", and a key can end in a colon, as in "&x a:: 1". The text can
-// write such a scalar in another place, as its root or for an alias. Both
-// libraries read the colon as the indicator of a pair in block text there,
-// as in "q: :", so the text writes the scalar double-quoted, as in
-// "q: \":\"".
-func colonScalar(node ast.Node) *token.Token {
+// indicatorScalar returns the token of the plain scalar that node holds, past
+// its anchors and tags, when loneIndicator reports that scalar or its text
+// ends in a colon. It returns nil otherwise. niceyaml: a flow sequence can
+// hold a plain ":", as in "[&x :]". A key can end in a colon, as in
+// "&x a:: 1", and it can be a plain "-" or "?", as in "&x -: 1". The text can
+// write such a scalar in another place, as its root or for an alias. There, a
+// reader takes the colon, the "-", or the "?" for an indicator in block text,
+// as in "q: :" and "- -". So the text writes the scalar double-quoted, as in
+// "q: \":\"" and "- \"-\"".
+func indicatorScalar(node ast.Node) *token.Token {
 	for {
 		switch n := node.(type) {
 		case *ast.AnchorNode:
@@ -6370,7 +6372,7 @@ func colonScalar(node ast.Node) *token.Token {
 		case *ast.TagNode:
 			node = n.Value
 		case *ast.StringNode:
-			if tk := n.Token; tk != nil && tk.Type == token.StringType && strings.HasSuffix(tk.Value, ":") {
+			if tk := n.Token; tk != nil && tk.Type == token.StringType && (loneIndicator(tk.Value) || strings.HasSuffix(tk.Value, ":")) {
 				return tk
 			}
 			return nil
@@ -6378,6 +6380,13 @@ func colonScalar(node ast.Node) *token.Token {
 			return nil
 		}
 	}
+}
+
+// loneIndicator reports whether text is a "-" or a "?". Both are plain
+// scalars only right before the colon of a pair, as in "-: 1". In every
+// other place, niceyaml reads them as an indicator or refuses them.
+func loneIndicator(text string) bool {
+	return text == "-" || text == "?"
 }
 
 // formatTagBody writes n without the comment lines above it.
@@ -9131,10 +9140,10 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 					// the scalar of the anchor, in place of the props of
 					// the anchor, as liftsAliasTag describes.
 					f.lifted, f.liftedTag, f.liftedText = scalar.GetToken(), f.tagValue(aliasTag.Start), quoted
-					f.quoted = colonScalar(scalar)
+					f.quoted = indicatorScalar(scalar)
 					formatted += f.formatNode(scalar)
 				} else {
-					f.quoted = colonScalar(node)
+					f.quoted = indicatorScalar(node)
 					formatted += f.formatNode(node)
 				}
 				f.quoted = quotedToken
@@ -10100,8 +10109,8 @@ func (f *Formatter) flowText(tk *token.Token) string {
 // formatFlowString writes n as text that reads as the same string inside a
 // flow collection. A quoted string on one line keeps its text, and so does a
 // plain string on one line without a flow indicator, a colon, or a tab,
-// unless mergeKey holds it. Go-yaml leaves a tab inside a plain scalar out
-// of its value, as flowPlain describes.
+// unless mergeKey holds it or loneIndicator reports it. Go-yaml leaves a tab
+// inside a plain scalar out of its value, as flowPlain describes.
 func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 	text := f.flowText(n.Token)
 	if strings.ContainsAny(text, "\r\n") {
@@ -10111,7 +10120,7 @@ func (f *Formatter) formatFlowString(n *ast.StringNode) string {
 	case token.SingleQuoteType, token.DoubleQuoteType:
 		return text
 	}
-	if text == "" || n == f.mergeKey || strings.ContainsAny(text, ",[]{}:\t") {
+	if text == "" || n == f.mergeKey || loneIndicator(text) || strings.ContainsAny(text, ",[]{}:\t") {
 		return strconv.Quote(n.Value)
 	}
 	return text
