@@ -40,19 +40,22 @@ func RequiredDeprecated(d *Doc) []Finding {
 // UnusedDefaults returns a [Finding] for each property that the document
 // requires, that a document replaces whole, and whose default is not zero.
 // Every file must then write the property, so the default never applies.
-// The walk reads the document beside t, the Go type that a decode reads
-// with it. The defaults function returns the value that a decode of a type
-// starts from, which is addressable.
+// The walk reads the schema document beside t, the Go type that a file
+// decodes into. The defaults function returns the addressable value that a
+// decode of a type starts from.
 //
-// A document replaces every value whole, except a struct and a pointer to
-// a struct, which a mapping merges into field by field. The walk follows
-// properties, items, and additionalProperties through the chains of
-// schemas, as [Doc.Marked] describes a chain. Under an item, a map value,
-// or a nil pointer, it reads the defaults of the type. Under a pointer
-// that a parent default sets, it reads the value that the parent set.
+// A mapping merges field by field into a struct, or into a pointer to a
+// struct, when the struct does not decode itself. A document replaces every
+// other value whole. The walk follows properties, items, and
+// additionalProperties through the chains of schemas, as [Doc.Marked]
+// describes a chain. Under an item, a map value, or a nil pointer, it reads
+// the defaults of the type. Under a pointer that a parent default sets, it
+// reads the value that the parent set. The walk skips the fields of a
+// struct that a nil pointer holds inline.
 //
-// When the default at a place differs from the one that the type that
-// declares the field gives itself, a detail of the finding says so.
+// The type that declares a field can give the field another default than
+// the one at the path of the property. A detail of the finding then names
+// that other default.
 func UnusedDefaults(d *Doc, t reflect.Type, defaults func(t reflect.Type) reflect.Value) []Finding {
 	w := &defaultsWalk{
 		doc:      d,
@@ -65,8 +68,9 @@ func UnusedDefaults(d *Doc, t reflect.Type, defaults func(t reflect.Type) reflec
 	return w.found
 }
 
-// defaultsWalk walks a schema beside the Go type that a decode reads with
-// it, and the defaults that the decode starts from at each place.
+// defaultsWalk walks a schema beside the Go type that a document of the
+// schema decodes into. At each place, it also reads the defaults that the
+// decode starts from.
 type defaultsWalk struct {
 	doc      *Doc
 	defaults func(t reflect.Type) reflect.Value
@@ -74,7 +78,8 @@ type defaultsWalk struct {
 	found    []Finding
 }
 
-// defaultsKey names a schema that the walk reads as a type.
+// defaultsKey names a schema and the Go type that the walk reads beside
+// it.
 //
 //nolint:unused // The fields tell the keys of a map apart.
 type defaultsKey struct {
@@ -82,11 +87,11 @@ type defaultsKey struct {
 	typ    reflect.Type
 }
 
-// walk reads the value of type t at path, which starts from v, with the
-// schema s. The walk follows properties, items, additionalProperties, and
-// each schema in the chain of s. A pointer reads its target, which starts
-// from the value that the pointer holds, or from the defaults of its type
-// for a nil pointer.
+// walk reads the value of type t at path with the schema s. A decode of
+// the value starts from v. The walk follows properties, items, and
+// additionalProperties of each schema in the chain of s. For a pointer, it
+// reads the target. The target starts from the value that the pointer
+// holds, or from the defaults of its type for a nil pointer.
 func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Value, path paths.Path) {
 	for t.Kind() == reflect.Pointer {
 		if v.IsNil() {
@@ -124,10 +129,10 @@ func (w *defaultsWalk) walk(s *jsonschema.Schema, t reflect.Type, v reflect.Valu
 	}
 }
 
-// fields reads each field of v, a struct of type t that the decode reads
-// field by field, with the properties of the schemas of group. It records
-// each field that group requires, that the document replaces whole, and
-// whose default is not zero.
+// fields reads each field of v with the properties of the schemas of
+// group. The value v is a struct of type t that a mapping merges into field
+// by field. The method records each field that group requires, that a
+// document replaces whole, and whose default is not zero.
 func (w *defaultsWalk) fields(group []*jsonschema.Schema, t reflect.Type, v reflect.Value, path paths.Path) {
 	required := map[string]bool{}
 	props := map[string][]*jsonschema.Schema{}
@@ -156,9 +161,9 @@ func (w *defaultsWalk) fields(group []*jsonschema.Schema, t reflect.Type, v refl
 }
 
 // defaultFinding returns the finding of the field f at path, which the
-// schema requires although its default is not zero. When the default at
-// path differs from the one that the type that declares f gives itself, a
-// detail says so.
+// schema requires although its default is not zero. The type that declares
+// f can give the field another default than the one at path. A detail then
+// names that other default.
 func (w *defaultsWalk) defaultFinding(path paths.Path, f structField) Finding {
 	finding := Finding{
 		Message: fmt.Sprintf("%s: required, so its default %s never applies", path, valueText(f.value)),
@@ -189,8 +194,8 @@ type structField struct {
 
 // fieldsOf returns each field that a decode of v, a struct of type t,
 // reads by name, with the fields of each struct that t holds inline. It
-// leaves out the fields that the decoder skips and those that it cannot
-// set.
+// leaves out the fields that the decoder skips or cannot set, and those of
+// a struct that a nil pointer holds inline.
 func fieldsOf(t reflect.Type, v reflect.Value) []structField {
 	var out []structField
 
@@ -226,15 +231,18 @@ func fieldsOf(t reflect.Type, v reflect.Value) []structField {
 }
 
 // replacedWhole reports whether a document replaces a value of type t
-// whole, rather than merging a mapping into it field by field, as it does
-// a struct and a pointer to one.
+// whole. The document merges a mapping field by field into a struct, or
+// into a pointer to a struct, when the struct does not decode itself. It
+// replaces every other value whole.
 func replacedWhole(t reflect.Type) bool {
 	base := unmarshaler.Base(t)
 
 	return base.Kind() != reflect.Struct || unmarshaler.DecodesItself(base)
 }
 
-// valueText returns v as the JSON text of a schema, such as 20 or "SEK".
+// valueText returns v as the JSON text that a schema holds, such as 20 or
+// "SEK". For a value that does not encode as JSON, it returns the text that
+// [fmt.Sprint] writes.
 func valueText(v reflect.Value) string {
 	text, err := json.Marshal(v.Interface())
 	if err != nil {

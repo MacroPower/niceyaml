@@ -11,8 +11,8 @@ import (
 	"go.jacobcolvin.com/niceyaml/paths"
 )
 
-// Doc is one compiled schema document, which resolves the $ref and
-// $dynamicRef keywords that point inside it.
+// Doc is one compiled schema document. It resolves the $ref and
+// $dynamicRef keywords that point inside the document.
 //
 // Create instances with [NewDoc].
 type Doc struct {
@@ -83,11 +83,11 @@ func (d *Doc) resolve(ref string) *jsonschema.Schema {
 	return d.byAnchor[frag]
 }
 
-// chain returns the schema s and each schema whose keywords apply to a
-// value along with s. Each schema that a chain of $ref, $dynamicRef, and
-// allOf reaches from s is such a schema. So is the branch of an anyOf that
-// [nullable] reads through. Under Draft-07, a schema with a $ref adds only
-// the schema that the $ref reaches.
+// chain returns the chain of s, which holds s and each schema whose
+// keywords apply to a value along with s. The chain follows $ref,
+// $dynamicRef, and allOf from each schema that it holds. It also follows
+// the branch of an anyOf that [nullable] returns. Under Draft-07, a schema
+// with a $ref adds only the schema that the $ref names.
 func (d *Doc) chain(s *jsonschema.Schema) []*jsonschema.Schema {
 	out, _ := d.chainOf(s)
 
@@ -143,9 +143,9 @@ func (d *Doc) chainOf(s *jsonschema.Schema) ([]*jsonschema.Schema, bool) {
 }
 
 // nullable returns the branch of the anyOf of s that admits more than
-// null, when the other branch admits only null. The anyOf that gen writes
-// around the schema of a pointer holds two such branches. It returns nil
-// for any other schema.
+// null, when the other branch admits only null. The schema generator gen
+// writes an anyOf of two such branches around the schema of a pointer. For
+// every other schema, nullable returns nil.
 func nullable(s *jsonschema.Schema) *jsonschema.Schema {
 	if len(s.AnyOf) != 2 {
 		return nil
@@ -166,10 +166,14 @@ func onlyNull(s *jsonschema.Schema) bool {
 }
 
 // Marked reports whether a schema in the chain of s holds the deprecated
-// keyword. The chain of s holds s and each schema that a chain of $ref,
-// $dynamicRef, and allOf reaches from it without a branch on the way. It
-// also holds the branch of the anyOf that gen writes around the schema of
-// a pointer that admits more than null.
+// keyword.
+//
+// The chain of s holds s and each schema whose keywords apply to a value
+// along with s. It follows $ref, $dynamicRef, and allOf from each schema
+// that it holds. The schema generator gen writes an anyOf of two branches
+// around the schema of a pointer, and one of them admits only null. The
+// chain also follows the other branch. Under Draft-07, a schema with a $ref
+// adds only the schema that the $ref names.
 func (d *Doc) Marked(s *jsonschema.Schema) bool {
 	return slices.ContainsFunc(d.chain(s), func(t *jsonschema.Schema) bool { return t.Deprecated })
 }
@@ -177,32 +181,38 @@ func (d *Doc) Marked(s *jsonschema.Schema) bool {
 // Field is what a schema document says about one value, as [Doc.Field]
 // finds it.
 type Field struct {
-	// Declared reports whether the schema declares the value, through
-	// properties for a name or items for an index. The schema that such a
-	// keyword gives the value does not change the answer.
+	// Declared reports whether a schema in the chain of the parent schema
+	// gives the value a schema. For a name, properties gives it. For an
+	// index, prefixItems, items, or additionalItems gives it. The content
+	// of the schema that the value gets does not change the answer.
 	Declared bool
-	// Required reports whether a required keyword names the value.
+	// Required reports whether a required keyword in the chain of the
+	// parent schema names the value.
 	Required bool
-	// Unsure reports whether a schema that the walk does not read might
-	// read the value. Such a schema is a branch that declares or requires
-	// the value, or one behind a $ref or $dynamicRef on the way that the
-	// document does not resolve.
+	// Unsure reports whether a schema that Declared and Required do not
+	// cover might read the value. Such a schema is a branch, as [Doc.Field]
+	// describes one, that declares or requires the value. It is also a
+	// schema that the document does not resolve, behind a $ref or
+	// $dynamicRef of the value's own schema or of a schema on the way.
 	Unsure bool
 }
 
 // Field returns what the document says about the value at p. The walk
-// follows the properties of each name of p and the items of each index,
-// through the chain of each schema on the way, as [Doc.Marked] describes a
-// chain. A value that the walk does not reach is neither declared nor
-// required. Beside the chains, the walk follows the branches of each
-// schema on the way, to tell whether one of them reads the value. A branch
-// is a schema under anyOf, oneOf, not, if, then, else, or
-// dependentSchemas.
+// follows the schema that properties gives each name of p, and the schema
+// that prefixItems, items, or additionalItems gives each index. It reads
+// them through the chain of each schema on the way, as [Doc.Marked]
+// describes a chain. A value that the walk does not reach is neither
+// declared nor required.
 //
-// A schema on the way declares the value when it gives the value a schema,
-// whatever that schema holds. A property schema whose chain is empty thus
-// declares its property. Under Draft-07, the chain of a schema that holds
-// a $ref to another document is empty.
+// Beside the chains, the walk follows the branches of each schema on the
+// way, to tell whether one of them declares or requires the value. A branch
+// is a schema under anyOf, oneOf, not, if, then, else, dependentSchemas, or
+// dependencies. An anyOf with a branch that the chain follows does not add
+// one.
+//
+// A property schema declares its property even when the chain of that
+// schema is empty. Under Draft-07, the chain of a schema that holds a $ref
+// to another document is empty.
 func (d *Doc) Field(p paths.Path) Field {
 	var f Field
 
@@ -249,11 +259,11 @@ func (d *Doc) Field(p paths.Path) Field {
 }
 
 // below returns the chain of the schema that s gives the value at sel, a
-// name or an index. It also reports whether that chain holds a ref that
-// the document does not resolve, as [Doc.chainOf] does. The last result
-// reports whether s gives the value a schema. The chain of such a schema
-// is empty under Draft-07 when the schema holds a $ref that the document
-// does not resolve.
+// name or an index. The second result reports whether that chain holds a
+// $ref or $dynamicRef that the document does not resolve, as [Doc.chainOf]
+// does. The third result reports whether s gives the value a schema. It can
+// be true for an empty chain. Under Draft-07, the chain is empty when the
+// schema holds a $ref that the document does not resolve.
 func (d *Doc) below(s *jsonschema.Schema, sel paths.Selector) ([]*jsonschema.Schema, bool, bool) {
 	var sub *jsonschema.Schema
 
@@ -277,11 +287,12 @@ func (d *Doc) below(s *jsonschema.Schema, sel paths.Selector) ([]*jsonschema.Sch
 
 // branches returns the chain of each branch of a schema in group, and of
 // each branch of a schema that such a chain holds. A branch is a schema
-// under anyOf, oneOf, not, if, then, else, or dependentSchemas. Its
-// keywords apply to a value in some documents and not in others. The chain
-// already holds the other branch of the anyOf that [nullable] reads
-// through, so that anyOf does not add a branch. The result also reports
-// whether a chain holds a ref that the document does not resolve.
+// under anyOf, oneOf, not, if, then, else, dependentSchemas, or
+// dependencies. The keywords of a branch apply to a value in some documents
+// and not in others. When [nullable] returns a branch of an anyOf, the
+// chain already holds that branch, so the anyOf does not add one. The
+// second result reports whether a chain holds a $ref or $dynamicRef that
+// the document does not resolve.
 func (d *Doc) branches(group []*jsonschema.Schema) ([]*jsonschema.Schema, bool) {
 	var out []*jsonschema.Schema
 
@@ -311,9 +322,9 @@ func (d *Doc) branches(group []*jsonschema.Schema) ([]*jsonschema.Schema, bool) 
 	return out, lost
 }
 
-// branchesOf returns the branches of s, as [Doc.branches] names them. The
-// order is not fixed. The result holds nil for each branch keyword that s
-// leaves out.
+// branchesOf returns the branches of s, as [Doc.branches] names them, in
+// an order that can differ between calls. The result holds nil for each of
+// not, if, then, and else that s leaves out.
 func branchesOf(s *jsonschema.Schema) []*jsonschema.Schema {
 	var out []*jsonschema.Schema
 
@@ -345,10 +356,14 @@ func item(s *jsonschema.Schema, i int) *jsonschema.Schema {
 }
 
 // Properties returns what the document says about each property that the
-// root schema reaches through properties, in the order of a walk that
-// visits the names of each mapping in sorted order. A property schema
-// marks its property deprecated or required through its own keywords and
-// those of each schema in its chain, as [Doc.Marked] describes a chain.
+// root schema reaches through properties. The walk visits the names of each
+// mapping in sorted order, and the result keeps the order of the walk. The
+// result also holds each property that a schema on the way requires but
+// does not list under properties.
+//
+// A property is required when a schema in the chain of its parent schema
+// requires it. It is deprecated when a schema in the chain of a property
+// schema holds the deprecated keyword. [Doc.Marked] describes a chain.
 func (d *Doc) Properties() []*Property {
 	var out []*Property
 
@@ -369,9 +384,10 @@ func (d *Doc) Properties() []*Property {
 	return out
 }
 
-// collect records what the chain of s says about each property under path,
-// and walks each property schema in turn. The walk stops at a schema on
-// its own path, so a recursive type adds its properties once.
+// collect records what the chain of s says about each property directly
+// under path, and then walks each property schema. The at function returns
+// the [Property] to record for a path. The walk stops at a schema that it
+// is already inside, so a recursive type adds its properties one time.
 func (d *Doc) collect(
 	s *jsonschema.Schema,
 	path paths.Path,
@@ -395,8 +411,8 @@ func (d *Doc) collect(
 		}
 	}()
 
-	// A name that the group requires and lists under no properties is a
-	// property too.
+	// A name that the group requires but does not list under properties is
+	// a property too.
 	names := make(map[string]bool)
 	required := make(map[string]bool)
 	subs := make(map[string][]*jsonschema.Schema)
