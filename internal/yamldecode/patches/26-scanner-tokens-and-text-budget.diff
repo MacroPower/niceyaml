@@ -1849,7 +1849,7 @@
  	f.aliasTag = nil
  	if f.anchorNodeMap != nil {
 @@ -8325,7 +8665,7 @@
- 			org := f.origin(n.Start)
+ 			}
  			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + text + comment + brk
  		}
 -		if node != nil && f.budget != nil && *f.budget < 0 {

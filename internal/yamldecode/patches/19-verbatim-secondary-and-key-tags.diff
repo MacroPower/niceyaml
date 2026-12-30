@@ -2970,7 +2970,7 @@
  	if f.anchorNodeMap != nil {
  		var head, comment, brk string
  		if withHead {
-@@ -4229,22 +6199,46 @@
+@@ -4229,22 +6199,51 @@
  		}
  		anchorName := f.aliasKey(n)
  		node := f.anchorNodeMap[anchorName]
@@ -2991,6 +2991,11 @@
 +			}
  			org := f.origin(n.Start)
 -			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + "null" + comment + brk
++			if comment == "" && f.flow == 0 {
++				// niceyaml: the name of the alias holds the line breaks
++				// after it when a blank follows the name.
++				brk = f.aliasBreaks(n)
++			}
 +			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + text + comment + brk
  		}
  		if node != nil && f.budget != nil && *f.budget < 0 {
@@ -3129,7 +3134,7 @@
  			if body := strings.TrimRight(formatted, "\r\n"); comment != "" && !strings.ContainsAny(body, "\r\n") {
  				// The line comment of the alias holds the line break that
  				// ends the line of the alias. It takes the place of the
-@@ -4383,6 +6439,100 @@
+@@ -4383,6 +6439,101 @@
  	return f.origin(n.Start) + f.formatNode(n.Value)
  }
  
@@ -3209,9 +3214,10 @@
 +// blank follows it, and to the next token otherwise. When the text of the
 +// anchor does not end with a line break, formatAliasHead writes them after
 +// it, so the next entry of a block collection starts its own line.
-+// aliasBreaks returns "" in an implicit key, because the colon follows the
-+// alias on its line there. It also returns "" for an alias that ends its
-+// document, because no entry follows it.
++// formatAliasHead also writes them after the null of an alias inside its
++// own anchor. aliasBreaks returns "" in an implicit key, because the colon
++// follows the alias on its line there. It also returns "" for an alias that
++// ends its document, because no entry follows it.
 +func (f *Formatter) aliasBreaks(n *ast.AliasNode) string {
 +	name := n.Value.GetToken()
 +	if f.implicitKey > 0 || name.Next == nil {

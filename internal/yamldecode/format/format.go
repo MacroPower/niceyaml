@@ -8655,6 +8655,11 @@ func (f *Formatter) formatAliasHead(n *ast.AliasNode, withHead bool) (out string
 				text = f.aliasTagText(aliasTag, quoted)
 			}
 			org := f.origin(n.Start)
+			if comment == "" && f.flow == 0 {
+				// niceyaml: the name of the alias holds the line breaks
+				// after it when a blank follows the name.
+				brk = f.aliasBreaks(n)
+			}
 			return head + org[:len(org)-len(strings.TrimLeft(org, " \t\r\n"))] + text + comment + brk
 		}
 		if node != nil && f.budget != nil && f.budget.Spent() {
@@ -8989,9 +8994,10 @@ func nameBreaks(node ast.Node) string {
 // blank follows it, and to the next token otherwise. When the text of the
 // anchor does not end with a line break, formatAliasHead writes them after
 // it, so the next entry of a block collection starts its own line.
-// aliasBreaks returns "" in an implicit key, because the colon follows the
-// alias on its line there. It also returns "" for an alias that ends its
-// document, because no entry follows it.
+// formatAliasHead also writes them after the null of an alias inside its
+// own anchor. aliasBreaks returns "" in an implicit key, because the colon
+// follows the alias on its line there. It also returns "" for an alias that
+// ends its document, because no entry follows it.
 func (f *Formatter) aliasBreaks(n *ast.AliasNode) string {
 	name := n.Value.GetToken()
 	if f.implicitKey > 0 || name.Next == nil {

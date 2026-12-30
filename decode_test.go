@@ -69761,6 +69761,84 @@ func TestDocument_Decode_TextOfTaggedAliasInsideReferenceAnchor(t *testing.T) {
 	assert.Equal(t, all["v"], reread)
 }
 
+func TestDocument_Decode_TextOfBlankAfterAliasInsideAnchor(t *testing.T) {
+	t.Parallel()
+
+	// An alias inside the content of its own anchor reads as a null. When a
+	// blank follows the alias, the scanner gives the line break after it to
+	// the name of the alias. The text keeps that line break after the null.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"space after a mapping value": {
+			input: "v: &a\n  k: *a \n  j: 1\n",
+			want:  "k: null\nj: 1\n",
+		},
+		"tab after a mapping value": {
+			input: "v: &a\n  k: *a\t\n  j: 1\n",
+			want:  "k: null\nj: 1\n",
+		},
+		"space after a sequence entry": {
+			input: "v: &a\n  - *a \n  - 1\n",
+			want:  "- null\n- 1\n",
+		},
+		"space before a comment line": {
+			input: "v: &a\n  - *a \n# c\n  - 1\n",
+			want:  "- null\n# c\n- 1\n",
+		},
+		"space after a tagged alias": {
+			input: "v: &a\n  - !!str *a \n  - 1\n",
+			want:  "- !!str \"\"\n- 1\n",
+		},
+		"space at the end of a nested anchor": {
+			input: "v:\n  x: &a\n    - *a \n  z: 1\n",
+			want:  "x: &a\n  - null\nz: 1\n",
+		},
+		"space before the end of the text": {
+			input: "v: &a\n  k: *a \nw: 1\n",
+			want:  "k: null\n",
+		},
+		"line comment": {
+			input: "v: &a\n  k: *a # c\n  j: 1\n",
+			want:  "k: null # c\nj: 1\n",
+		},
+		"space after an explicit key": {
+			input: "v: &a\n  ? *a \n  : 1\n  j: 1\n",
+			want:  "? null\n: 1\nj: 1\n",
+		},
+		"space in a flow sequence": {
+			input: "v: &a [*a \n  , 1]\n",
+			want:  "[null  , 1]\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			texts, err := doc.Decode[map[string]*rawText](t.Context())
+			require.NoError(t, err)
+			require.NotNil(t, texts["v"])
+			assert.Equal(t, tc.want, texts["v"].text)
+
+			want, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+
+			decoded, err := yamltest.FirstDocument(t, texts["v"].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(texts["v"].text), &goyaml))
+			assert.Equal(t, fmt.Sprintf("%#v", want["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
 func TestDocument_Decode_TextTypeOfChainedStringTags(t *testing.T) {
 	t.Parallel()
 
