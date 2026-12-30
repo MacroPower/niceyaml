@@ -25,13 +25,13 @@ func TestCut(t *testing.T) {
 		"ascii":              {input: "abcdef", left: 1, right: 4, want: "bcd", wantWidth: 3},
 		"empty range":        {input: "\x1b[31mabcdef\x1b[0m", left: 2, right: 2, want: "", wantWidth: 0},
 		"range past the end": {input: "ab", left: 1, right: 9, want: "b", wantWidth: 1},
-		// A negative left counts as 0, so the cut starts at the first cell
-		// and a range that ends at or before it is empty.
+		// A negative left counts as 0, so the cut starts at the first
+		// cell. The range is empty when right is 0 or less.
 		"negative left":           {input: "abcdef", left: -2, right: 3, want: "abc", wantWidth: 3},
 		"negative left to cell 0": {input: "\x1b[31mab\x1b[0m", left: -5, right: 0, want: "", wantWidth: 0},
 		"keycap whole":            {input: keycap, left: 0, right: 4, want: "ab1\ufe0f\u20e3", wantWidth: 4},
-		// A cluster that an edge splits leaves a space on each of its
-		// cells inside the range, so every cell keeps its place.
+		// A cluster that straddles an edge becomes a space for each of its
+		// cells inside the range, so the cells after it do not shift.
 		"right edge inside keycap":        {input: keycap, left: 0, right: 3, want: "ab ", wantWidth: 3},
 		"left edge inside keycap":         {input: keycap, left: 3, right: 6, want: " cd", wantWidth: 3},
 		"past a keycap":                   {input: keycap, left: 4, right: 6, want: "cd", wantWidth: 2},
