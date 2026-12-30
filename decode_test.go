@@ -48070,7 +48070,7 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"binary tag": {
 			input: "v: !!binary |2\n   aGk=\n",
-			want:  "!!binary |\n   aGk=\n",
+			want:  "!!binary \"aGk=\"\n",
 		},
 		"int tag on an alias": {
 			input: "a: &x |2-\n  12\nv: !!int *x\n",
@@ -48078,19 +48078,19 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"binary tag over a first line right of the content": {
 			input: "v: !!binary |2\n    aGVs\n  bG8=\n",
-			want:  "!!binary |\n  aGVs\n  bG8=\n",
+			want:  "!!binary \"aGVsbG8=\"\n",
 		},
 		"binary tag over a long empty line": {
 			input: "v: !!binary |2\n    \n  aGVs\n",
-			want:  "!!binary |\n  \n  aGVs\n",
+			want:  "!!binary \"aGVs\"\n",
 		},
 		"binary tag over a tab in an empty line": {
 			input: "v: !!binary |2\n  \t\n   aGk=\n",
-			want:  "!!binary |\n   \n   aGk=\n",
+			want:  "!!binary \"aGk=\"\n",
 		},
 		"binary tag on an alias over a first line right of the content": {
 			input: "a: &x |2\n    aGVs\n  bG8=\nv: !!binary *x\n",
-			want:  "!!binary  |\n  aGVs\n  bG8=\n",
+			want:  "!!binary \"aGVsbG8=\"",
 		},
 		"null tag over a first line right of the content": {
 			input: "v: !!null |2\n    x\n  y\n",
@@ -48132,6 +48132,148 @@ func TestDocument_Decode_TextOfTaggedBlockScalarWithIndicator(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
 			assert.Equal(t, fmt.Sprintf("%#v", all["v"]), fmt.Sprintf("%#v", goyaml))
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfSpacedBase64(t *testing.T) {
+	t.Parallel()
+
+	type wrapper struct {
+		V rawText `yaml:"v"`
+	}
+
+	// The white space in base64 text under a binary tag has no meaning.
+	// Go-yaml stops at the first space or tab in the value of such a scalar
+	// without an error, also at the space of a folded line break. So a type
+	// that reads text gets the base64 in double quotes and without white
+	// space. A literal block scalar whose lines do not hold a space or a tab
+	// keeps its text. Go-yaml and niceyaml read each text as the document
+	// reads the value.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"plain scalar with a space": {
+			input: "v: !!binary aGVs bG8=\n",
+			want:  "!!binary \"aGVsbG8=\"\n",
+		},
+		"plain scalar with a tab": {
+			input: "v: !!binary aGVs\tbG8=\n",
+			want:  "!!binary \"aGVsbG8=\"\n",
+		},
+		"quoted scalar that starts with a space": {
+			input: "v: !!binary \" aGVsbG8=\"\n",
+			want:  "!!binary \"aGVsbG8=\"\n",
+		},
+		"quoted scalar with a line comment": {
+			input: "v: !!binary \"aGVs bG8=\" # c\n",
+			want:  "!!binary \"aGVsbG8=\" # c\n",
+		},
+		"folded scalar": {
+			input: "v: !!binary >-\n  aGVs\n  bG8=\n",
+			want:  "!!binary \"aGVsbG8=\"\n",
+		},
+		"folded scalar with a header comment before an entry": {
+			input: "v:\n  k: !!binary >- # c\n    aGVs\n    bG8=\n  l: 1\n",
+			want:  "k: !!binary \"aGVsbG8=\" # c\nl: 1\n",
+		},
+		"folded scalar in a mapping of a sequence": {
+			input: "v:\n  - k: !!binary >-\n      aGVs\n      bG8=\n    l: 1\n  # d\n  - 2\n",
+			want:  "- k: !!binary \"aGVsbG8=\"\n  l: 1\n# d\n- 2\n",
+		},
+		"plain scalar on lines below the tag": {
+			input: "v: !!binary\n  aGVs\n  bG8=\n",
+			want:  "!!binary\n  \"aGVsbG8=\"\n",
+		},
+		"literal scalar with an indented line": {
+			input: "v: !!binary |\n  aGVs\n   bG8=\n",
+			want:  "!!binary \"aGVsbG8=\"\n",
+		},
+		"literal scalar with an indentation indicator": {
+			input: "v:\n  a: !!binary |2\n      aGVs\n    bG8=\n",
+			want:  "a: !!binary \"aGVsbG8=\"\n",
+		},
+		"escaped tab in a flow mapping": {
+			input: "v: {k: !!binary \"aGVs\\tbG8=\"}\n",
+			want:  "{k: !!binary \"aGVsbG8=\"}\n",
+		},
+		"plain key": {
+			input: "v:\n  !!binary aGVs bG8=: 1\n",
+			want:  "!!binary \"aGVsbG8=\": 1\n",
+		},
+		"folded explicit key": {
+			input: "v:\n  ? !!binary >-\n    aGVs\n    bG8=\n  : 1\n",
+			want:  "? !!binary \"aGVsbG8=\"\n: 1\n",
+		},
+		"anchor after the tag": {
+			input: "v: !!binary &x aGVs bG8=\n",
+			want:  "&x !!binary \"aGVsbG8=\"\n",
+		},
+		"tag before an alias": {
+			input: "a: &x aGVs bG8=\nv:\n  k: !!binary *x\n",
+			want:  "k: !!binary \"aGVsbG8=\"\n",
+		},
+		"tag before an alias of a string tag before an alias": {
+			input: "a: &x aGVs bG8=\nb: &y !!str *x\nv:\n  k: !!binary *y\n",
+			want:  "k: !!binary \"aGVsbG8=\"\n",
+		},
+		"tag before an alias of a folded scalar with a header comment": {
+			input: "a: &x >- # c\n  aGVs\n  bG8=\nv:\n  k: !!binary *x\n  l: 1\n",
+			want:  "k: !!binary \"aGVsbG8=\"\nl: 1\n",
+		},
+		"alias of a folded scalar in a flow sequence": {
+			input: "a: &x !!binary >-\n  aGVs\n  bG8=\nv: [*x]\n",
+			want:  "[!!binary \"aGVsbG8=\"]\n",
+		},
+		"literal scalar that ends in spaces": {
+			input: "v: !!binary |2-\n   aGk=  \n",
+			want:  "!!binary \"aGk=\"\n",
+		},
+		"literal explicit key before a plain value on several lines": {
+			input: "v:\n  ? !!binary |\n    aGk= \n  : y\n    z\n",
+			want:  "? !!binary \"aGk=\" #\n: y\n  z\n",
+		},
+		"plain key and a tab before the colon": {
+			input: "v:\n  !!binary aGVs bG8=\t: 1\n",
+			want:  "!!binary \"aGVsbG8=\" : 1\n",
+		},
+		"quoted key and a tab before the colon": {
+			input: "v:\n  !!binary 'aGVs bG8='\t: 1\n",
+			want:  "!!binary \"aGVsbG8=\" : 1\n",
+		},
+		"quoted scalar with only spaces": {
+			input: "v: !!binary \"  \"\n",
+			want:  "!!binary \"\"\n",
+		},
+		"literal scalar with straight lines": {
+			input: "v: !!binary |\n  aGVs\n  bG8=\n",
+			want:  "!!binary |\n  aGVs\n  bG8=\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[wrapper](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.V.text)
+
+			all, err := doc.Decode[map[string]any](t.Context())
+			require.NoError(t, err)
+			require.Contains(t, all, "v")
+
+			decoded, err := yamltest.FirstDocument(t, got.V.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, all["v"], decoded)
+
+			var goyaml any
+
+			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &goyaml))
+			assert.Equal(t, all["v"], goyaml)
 		})
 	}
 }
@@ -68547,11 +68689,9 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// tag out before an alias of a collection. After a string
 	// tag, the string of the value goes double-quoted, because both
 	// readers resolve a plain scalar there. Go-yaml and niceyaml's decoder
-	// read each text as the document reads the value. But go-yaml stops at
-	// the first space of base64 text, so goYAMLReads holds what go-yaml
-	// reads for a text with such a scalar. When the anchor holds an alias
-	// under a string tag or under a "!!" tag of such a directive, the
-	// decoder reads the anchor as a string. The text then holds the tag of
+	// read each text as the document reads the value. When the anchor holds
+	// an alias under a string tag or under a "!!" tag of such a directive,
+	// the decoder reads the anchor as a string. The text then holds the tag of
 	// the outer alias alone, with that string after it.
 	// When the anchor holds an alias under another core tag such as
 	// "!!int", the text holds a scalar that gives the converted value.
@@ -68564,9 +68704,8 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 	// an alias inside the content of its own anchor as a null, so the text
 	// holds the scalar of a null for such an alias.
 	tcs := map[string]struct {
-		goYAMLReads any
-		input       string
-		want        string
+		input string
+		want  string
 	}{
 		"local tag before an integer": {
 			input: "v:\n  a: &x 1\n  c: !u *x\n  d: 3\n",
@@ -69094,12 +69233,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 		},
 		"string tag before an alias of a folded scalar under the binary tag": {
 			input: "v:\n  a: &x !!binary >-\n    aGVs\n    bG8=\n  c: !!str *x\n  d: 3\n",
-			want:  "a: &x !!binary >-\n  aGVs\n  bG8=\nc: !!str \"[104 101 108 108 111]\"\nd: 3\n",
-			goYAMLReads: map[string]any{
-				"a": []byte("hel"),
-				"c": "[104 101 108 108 111]",
-				"d": uint64(3),
-			},
+			want:  "a: &x !!binary \"aGVsbG8=\"\nc: !!str \"[104 101 108 108 111]\"\nd: 3\n",
 		},
 		"string tag before an alias of a block scalar under the binary tag in a flow sequence": {
 			input: "v:\n  a: &x !!binary |\n    aGVsbG8=\n  c: [!!str *x]\n",
@@ -69263,12 +69397,7 @@ func TestDocument_Decode_TextOfTaggedAlias(t *testing.T) {
 			var reread any
 
 			require.NoError(t, yaml.Unmarshal([]byte(got.V.text), &reread))
-
-			if tc.goYAMLReads != nil {
-				assert.Equal(t, tc.goYAMLReads, reread)
-			} else {
-				assert.Equal(t, all["v"], reread)
-			}
+			assert.Equal(t, all["v"], reread)
 
 			again, err := niceyaml.NewSourceFromString(got.V.text).Documents()[0].Decode[any](t.Context())
 			require.NoError(t, err)
@@ -69412,6 +69541,10 @@ func TestDocument_Decode_TextOfNumberUnderStringTag(t *testing.T) {
 		"hexadecimal": {
 			input: "v:\n  a: !!str 0x10\n",
 			want:  "a: !!str \"0x10\"\n",
+		},
+		"hexadecimal key and a tab before the colon": {
+			input: "v:\n  !!str 0x10\t: 1\n",
+			want:  "!!str \"0x10\" : 1\n",
 		},
 		"octal": {
 			input: "v:\n  a: !!str 0o17\n",

@@ -783,7 +783,7 @@
  	// formatter wrote although no node holds them, as spend records them.
  	spent map[*token.Token]int
  	// unread holds the tokens of the flow collections that the formatter
-@@ -531,58 +615,47 @@
+@@ -536,58 +620,47 @@
  	inline []*token.Token
  }
  
@@ -835,6 +835,11 @@
 -	// A comment token has no text of its own in the map.
 -	if _, held := texts[tk]; !held {
 -		texts[tk] = read.tokenToOriginMap[tk]
+-	}
+-}
+-
+-func newFormatter(tk *token.Token, existsComment bool) *Formatter {
+-	tokenToOriginMap := make(map[*token.Token]string)
 +// ReadOrigins returns the [Origins] of the parse that holds tk. The parser
 +// can insert a null in front of another token, as in "{a: , b: 1}", and a "?"
 +// without text in front of a flow collection key, as in "[a]: b". The token
@@ -849,12 +854,10 @@
 +	o := &Origins{}
 +	if tk != nil {
 +		o.read(tk)
- 	}
++	}
 +	return o
- }
- 
--func newFormatter(tk *token.Token, existsComment bool) *Formatter {
--	tokenToOriginMap := make(map[*token.Token]string)
++}
++
 +// read adds to o each token of the parse that holds tk. It starts at the
 +// first token that the links back from tk reach, and it follows the links
 +// forward from there.
@@ -871,7 +874,7 @@
  	var last *token.Token
  	if tk.Type != token.CommentType {
  		last = tk
-@@ -606,19 +679,137 @@
+@@ -611,21 +684,139 @@
  			continue
  		}
  		origin += lineBlanks(tk)
@@ -897,9 +900,9 @@
 +		o.texts = make(map[*token.Token]string)
 +		o.leads = make(map[*token.Token]commentLead)
 +		o.flowEnds = make(map[*token.Token]*token.Token)
-+	}
-+}
-+
+ 	}
+ }
+ 
 +// readFlowEnds adds to o the result of flowEnd for first and for each token
 +// after it. It reads the tokens one time, from the last to the first.
 +func (o *Origins) readFlowEnds(first *token.Token) {
@@ -938,7 +941,7 @@
 +func newFormatter(tk *token.Token, existsComment bool, origins ...*Origins) *Formatter {
 +	if len(origins) == 0 {
 +		origins = []*Origins{{}}
- 	}
++	}
 +	f := &Formatter{existsComment: existsComment, origins: origins, commentIndent: -1}
 +	f.readParse(tk)
 +	return f
@@ -1013,9 +1016,11 @@
 +		return lead, ok
 +	}
 +	return commentLead{}, false
- }
- 
- // commentBreaks returns a line break for each line break in the text of
++}
++
+ // lineBlanks returns the origin of tk without the tabs at the start of a
+ // line that go-yaml refuses in a block collection, as in
+ // "a: 1\n\t\nb: 2" and "a: 1\n\t# c\nb: 2". It rewrites only the blanks
 @@ -1331,6 +1522,142 @@
  	return -1
  }
@@ -1776,7 +1781,7 @@
  //
  // With comments, the formatter moves such a comment to a later line. The
  // comment takes the line break after it along. The text of the node then
-@@ -7916,18 +8297,23 @@
+@@ -8073,18 +8454,23 @@
  		next.Position.Line == tk.Position.Line
  }
  
@@ -1787,6 +1792,11 @@
 -// the `?` for each column between the two tokens, when the text of the
 -// `?` does not start with blanks. The colon of the key then keeps its
 -// column relative to the `?`.
+-//
+-// The lexer leaves the indent of a `?` that starts its line after a
+-// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
+-// Without comments, the text of such a `?` holds a line break for each
+-// line of the comments before it. With comments, the formatter writes
 +// keyIndicator writes tk, the `?` of an explicit key. The scanner of
 +// internal/yamlscan gives the blanks between a "-" or a `?` and a `?`
 +// after it on the same line to the text of the later `?`, as in " ?" for
@@ -1794,11 +1804,7 @@
 +// keyIndicator writes a space before the `?` for each column between the
 +// two tokens, when the text of the `?` does not start with blanks. The
 +// colon of the key then keeps its column relative to the `?`.
- //
--// The lexer leaves the indent of a `?` that starts its line after a
--// comment out of the text of every token, as in "- ? a\n  # c\n  ? b".
--// Without comments, the text of such a `?` holds a line break for each
--// line of the comments before it. With comments, the formatter writes
++//
 +// The `?` that the parser puts in front of a flow collection key does not
 +// have text. The text of the key holds the blanks after the "-" or the
 +// `?`, as in " [" for "- [a]: b". So keyIndicator does not write blanks

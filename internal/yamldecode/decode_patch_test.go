@@ -27508,7 +27508,7 @@ func TestUnmarshalerBytesTaggedBlockScalarWithIndicator(t *testing.T) {
 		},
 		"binary tag over a first line right of the content": {
 			src:  "v: !!binary |2\n    aGVs\n  bG8=\n",
-			want: "!!binary |\n  aGVs\n  bG8=\n",
+			want: "!!binary \"aGVsbG8=\"\n",
 		},
 		"str tag on an alias of a timestamp": {
 			src:  "a: &x !!timestamp |2-\n  2001-12-14\nv: !!str *x\n",

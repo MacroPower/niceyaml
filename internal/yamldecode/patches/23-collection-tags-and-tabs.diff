@@ -24,15 +24,19 @@
  	// keyStart is the `?` of the explicit key of an entry of a block
  	// mapping that the formatter writes, and keyLine is the text that the
  	// formatter wrote before that `?` on its line, as markKey records
-@@ -496,7 +506,7 @@
+@@ -496,9 +506,9 @@
  	// place of the props of the anchor.
  	aliasTag *ast.TagNode
  	// quoted is the token of the plain scalar that origin writes
--	// double-quoted, as quotedScalar reports it.
-+	// double-quoted, as quotedScalar or indicatorScalar reports it.
+-	// double-quoted, as quotedScalar reports it. It is also the token of a
+-	// string, or the header of a block scalar, that spacedBase64 reports
+-	// under a binary tag.
++	// double-quoted, as quotedScalar or indicatorScalar reports it. It is
++	// also the token of a string, or the header of a block scalar, that
++	// spacedBase64 reports under a binary tag.
  	quoted *token.Token
- }
- 
+ 	// quotedText is the text that spacedBase64 returns for the scalar of
+ 	// quoted. It is empty when origin quotes the value of quoted.
 @@ -563,7 +573,7 @@
  	for tk.Prev != nil {
  		tk = tk.Prev
@@ -157,14 +161,14 @@
  	}
  	if value := f.tagValue(tk); value != tk.Value {
  		// The text of a token ends with its value, after the blanks, the
-@@ -1449,6 +1504,7 @@
+@@ -1460,6 +1536,7 @@
  	}
  	if tk == f.quoted {
  		// niceyaml: the scalar follows a tag, as quotedScalar
 +		// describes, or it reads as an indicator, as indicatorScalar
- 		// describes.
- 		if i := strings.LastIndex(text, tk.Value); i >= 0 {
- 			text = text[:i] + strconv.Quote(tk.Value) + strings.ReplaceAll(text[i+len(tk.Value):], "\t", " ")
+ 		// describes. It can also hold white space in base64 text, as
+ 		// spacedBase64 describes. The text of such a scalar can span
+ 		// several lines, so it does not hold the value.
 @@ -1467,12 +1523,12 @@
  		// between a quoted key and its colon, as in "{'a'\t: 1}".
  		text = quoteTabs(text, tk)
@@ -457,7 +461,7 @@
  //
  // A plain key without props can start a line of the text, such as the key
  // of "&a --- a: |", whose anchor the text leaves out. There, a key that
-@@ -2519,38 +2632,408 @@
+@@ -2541,38 +2675,408 @@
  		key = key[:strings.LastIndex(key, body)] + quotedBody
  		body = quotedBody
  	}
@@ -484,14 +488,7 @@
 +		if verbatim, ok := f.explicitKeyTag(prop); ok {
 +			props[i] = verbatim
 +			text = strings.Join(props, " ") + " " + body
- 		}
--		indent := strings.Repeat(" ", tk.Position.Column-1)
--		text := strings.TrimRight(key[start:], " \t")
--		for i, prop := range props {
--			if verbatim, ok := f.explicitKeyTag(prop); ok {
--				props[i] = verbatim
--				text = strings.Join(props, " ") + " " + body
--			}
++		}
 +	}
 +	if quoted {
 +		text += " #"
@@ -610,8 +607,14 @@
 +		if next := getFirstToken(m.Values[1].Key); next != nil && next.Position != nil {
 +			column = next.Position.Column - 1
  		}
--		return key[:start] + "? " + text + "\n" + indent, true
- 	}
+-		indent := strings.Repeat(" ", tk.Position.Column-1)
+-		text := strings.TrimRight(key[start:], " \t")
+-		for i, prop := range props {
+-			if verbatim, ok := f.explicitKeyTag(prop); ok {
+-				props[i] = verbatim
+-				text = strings.Join(props, " ") + " " + body
+-			}
++	}
 +	return pair, column, ok
 +}
 +
@@ -632,7 +635,8 @@
 +	case *ast.MappingNode:
 +		if value.IsFlowStyle || len(value.Values) == 0 {
 +			return nil
-+		}
+ 		}
+-		return key[:start] + "? " + text + "\n" + indent, true
 +		pair = value.Values[0]
 +	case *ast.MappingValueNode:
 +		pair = value
@@ -725,7 +729,7 @@
 +	tk := beforeAnchors(n.Start)
 +	for tk != nil && tk.Type == token.CommentType {
 +		tk = beforeAnchors(tk)
-+	}
+ 	}
 +	return tk != nil && tk.Type == token.TagType
 +}
 +
@@ -1169,28 +1173,30 @@
  // move marks cms as comments that the formatter wrote ahead of the node
  // that holds them.
  func (f *Formatter) move(cms []*ast.CommentNode) {
-@@ -5123,14 +5620,18 @@
- }
+@@ -5148,8 +5666,8 @@
  
  // quoteUnder makes origin write the scalar under n, a tag, double-quoted
--// when quotedScalar reports it. The returned function restores the scalar
--// that origin quoted before.
-+// when quotedScalar reports it. It also puts the "<<" key that flowMergeKey
-+// returns into mergeKey. The returned function restores both fields.
+ // when quotedScalar reports it, or when n is a binary tag and spacedBase64
+-// reports the scalar. The returned function restores the scalar that origin
+-// quoted before.
++// reports the scalar. It also puts the "<<" key that flowMergeKey returns
++// into mergeKey. The returned function restores the fields.
  func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
- 	prev := f.quoted
+ 	prev, prevText := f.quoted, f.quotedText
  	if tk := quotedScalar(n); tk != nil {
- 		f.quoted = tk
+@@ -5160,7 +5678,11 @@
+ 			f.quoted, f.quotedText = node.GetToken(), text
+ 		}
  	}
--	return func() { f.quoted = prev }
+-	return func() { f.quoted, f.quotedText = prev, prevText }
 +	restore := f.quoteMergeKey(f.flowMergeKey(n))
 +	return func() {
 +		restore()
-+		f.quoted = prev
++		f.quoted, f.quotedText = prev, prevText
 +	}
  }
  
- // quotedScalar returns the token of the plain scalar under n, a tag, or
+ // spacedBase64 returns the text that the formatter writes for node, a string
 @@ -5181,6 +5682,40 @@
  	return tk
  }

@@ -43,12 +43,12 @@
  	// keyStart is the `?` of the explicit key of an entry of a block
  	// mapping that the formatter writes, and keyLine is the text that the
  	// formatter wrote before that `?` on its line, as markKey records
-@@ -1206,7 +1213,9 @@
- // blockScalarOf reports whether node, past its anchors and tags, is a
+@@ -1277,7 +1284,9 @@
  // block scalar that the formatter writes with its header. It returns that
- // scalar. It reports false for a scalar that writtenQuoted reports, whose
--// text does not hold a header or content lines.
-+// text does not hold a header or content lines. It does not tell whether node
+ // scalar. It reports false for a scalar that writtenQuoted reports, and for
+ // one under a binary tag that spacedBase64 reports. The text of such a scalar
+-// does not hold a header or content lines.
++// does not hold a header or content lines. It does not tell whether node
 +// is the node of an explicit key. The formatter writes that scalar without a
 +// header too, as keyLiteral describes.
  func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
@@ -82,7 +82,7 @@
  func (f *Formatter) tagShorthand(tk *token.Token) string {
  	if tk.Type != token.TagType {
  		return tk.Value
-@@ -2100,6 +2109,15 @@
+@@ -2192,6 +2201,15 @@
  // the text leaves out the content lines. The token of the content also holds
  // the indent of the next entry, and the text keeps that indent.
  //
@@ -95,9 +95,9 @@
 +// that keyLiteral holds in the same double-quoted form, whatever the scalar
 +// and the value of its pair are, as in "? \"a\"\n: 1" for "? |-\n  a\n: 1".
 +//
- // An entry, a colon, or a comment can follow the text of an alias on a line
- // of its own. A block scalar that ends a reference document can lack the
- // line break before that line, as in "a: &x |\n  t". So the formatter ends
+ // The formatter writes a scalar under a binary tag that spacedBase64 reports
+ // in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
+ // The field quoted then holds the header, so origin writes the quotes.
 @@ -2108,9 +2126,10 @@
  // "|-\n  t\n".
  //
@@ -112,18 +112,23 @@
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
  	f.lastLiteral = n
  	content := f.origin(n.Value.Token)
-@@ -2126,8 +2145,9 @@
- 		})
+@@ -2223,9 +2242,12 @@
  	}
  	header := f.origin(n.Start)
--	quoted := writtenQuoted(n)
-+	quoted := writtenQuoted(n) || n == f.keyLiteral
- 	if quoted {
+ 	spaced := n.Start == f.quoted
+-	quoted := spaced || writtenQuoted(n)
+-	if quoted && !spaced {
+-		header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
++	quoted := spaced || writtenQuoted(n) || n == f.keyLiteral
++	if quoted {
 +		f.lastLiteral = nil
- 		header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
++		if !spaced {
++			header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
++		}
  	}
  	var above, comment string
-@@ -2328,16 +2348,23 @@
+ 	if head, rest := f.splitHead(g, n.Start); head != nil || commentAbove(g, n.Start) {
+@@ -2425,16 +2447,23 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -134,7 +139,6 @@
 -		// A key that a comment follows does not reach this branch, and it
 -		// keeps the "!!" form.
 -		f.explicitKeyTags = true
--	}
 +	// niceyaml: go-yaml refuses a "!!" tag outside the secondary scalar
 +	// tags on a scalar key, as verbatimKeyTag describes. So such a key
 +	// writes the tag in its verbatim form.
@@ -147,7 +151,7 @@
 +		// ahead of the rest of the key. So the text of the key leaves this
 +		// comment out, and only the code below writes it, after the colon.
 +		after = g.Comments
-+	}
+ 	}
 +	f.move(after)
  	key := f.formatKey(n, above)
 -	f.explicitKeyTags = false

@@ -96,9 +96,13 @@
 // starts with a tab. So the text writes a block scalar in double quotes when
 // the scalar does not hold text, when its value ends in a space or a tab, or
 // when it starts with such a tab. The text is "k: \"\"" for "k: |+",
-// "k: \"t \"" for "k: |-\n  t \n", and "k: \"\\tt\"" for "k: |-\n  \tt". The
-// diffs also add the options and error types of this package. The tests in
-// decode_patch_test.go pin each case.
+// "k: \"t \"" for "k: |-\n  t \n", and "k: \"\\tt\"" for "k: |-\n  \tt".
+// Go-yaml stops at the first space or tab in base64 text and drops the rest
+// without an error. So the text writes a "!!binary" scalar whose value holds a
+// space or a tab in double quotes and without its white space, as in
+// "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=". The diffs also add the
+// options and error types of this package. The tests in decode_patch_test.go
+// pin each case.
 //
 // The files that sync.sh does not write stand in for the parts of go-yaml that
 // the copy needs outside those files. The decode options are copies of

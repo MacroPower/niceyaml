@@ -534,10 +534,14 @@
  //
  // niceyaml: the parse of internal/docparse indents the empty lines at the
  // end of a block scalar with the keep indicator "+". Go-yaml's printer
-@@ -1824,6 +2046,18 @@
+@@ -1841,6 +2063,22 @@
  // scalar does not depend on the text after it. The quotes hold the content, so
  // the text leaves out the content lines. The token of the content also holds
  // the indent of the next entry, and the text keeps that indent.
++//
++// The formatter writes a scalar under a binary tag that spacedBase64 reports
++// in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
++// The field quoted then holds the header, so origin writes the quotes.
 +//
 +// An entry, a colon, or a comment can follow the text of an alias on a line
 +// of its own. A block scalar that ends a reference document can lack the
@@ -553,7 +557,7 @@
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
  	f.lastLiteral = n
  	content := f.origin(n.Value.Token)
-@@ -1832,8 +2066,80 @@
+@@ -1849,8 +2087,81 @@
  			content = blankline.Bare(content, indent)
  		}
  	}
@@ -566,8 +570,9 @@
 +		})
 +	}
 +	header := f.origin(n.Start)
-+	quoted := writtenQuoted(n)
-+	if quoted {
++	spaced := n.Start == f.quoted
++	quoted := spaced || writtenQuoted(n)
++	if quoted && !spaced {
 +		header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
 +	}
 +	var above, comment string
@@ -1550,20 +1555,20 @@
  			}
  		}
  		// niceyaml: the foot comment of a flow sequence holds the line
-@@ -6311,10 +6979,14 @@
+@@ -6377,10 +7050,14 @@
  		if foot != nil && n.End != nil {
  			var inner *ast.CommentGroupNode
  			inner, foot = splitCommentGroup(foot, n.End)
 -			ret += f.formatCommentGroup(inner)
 +			end += f.formatCommentGroup(inner)
-+		}
+ 		}
+-		ret += f.unreadLead(ret, n.End)
+-		ret += f.origin(n.End)
 +		end += f.unreadLead(ret+end, n.End)
 +		end += f.origin(n.End) + f.closingLineComment(yamlparse.ValueComment(n), n.Start, n.End)
 +		if closePair {
 +			end = beforeContent(end, "}")
- 		}
--		ret += f.unreadLead(ret, n.End)
--		ret += f.origin(n.End)
++		}
 +		ret += end
  		ret += f.formatCommentGroup(after)
  		ret += f.formatCommentGroup(foot)

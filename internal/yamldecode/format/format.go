@@ -597,8 +597,13 @@ type Formatter struct {
 	// place of the props of the anchor.
 	aliasTag *ast.TagNode
 	// quoted is the token of the plain scalar that origin writes
-	// double-quoted, as quotedScalar or indicatorScalar reports it.
+	// double-quoted, as quotedScalar or indicatorScalar reports it. It is
+	// also the token of a string, or the header of a block scalar, that
+	// spacedBase64 reports under a binary tag.
 	quoted *token.Token
+	// quotedText is the text that spacedBase64 returns for the scalar of
+	// quoted. It is empty when origin quotes the value of quoted.
+	quotedText string
 }
 
 // commentLead holds the comments right before a token that follows a
@@ -1468,8 +1473,9 @@ func indicatorOf(node ast.Node) (*ast.LiteralNode, int, bool) {
 
 // blockScalarOf reports whether node, past its anchors and tags, is a
 // block scalar that the formatter writes with its header. It returns that
-// scalar. It reports false for a scalar that writtenQuoted reports, whose
-// text does not hold a header or content lines. It does not tell whether node
+// scalar. It reports false for a scalar that writtenQuoted reports, and for
+// one under a binary tag that spacedBase64 reports. The text of such a scalar
+// does not hold a header or content lines. It does not tell whether node
 // is the node of an explicit key. The formatter writes that scalar without a
 // header too, as keyLiteral describes.
 func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
@@ -1479,6 +1485,11 @@ func blockScalarOf(node ast.Node) (*ast.LiteralNode, bool) {
 			continue
 		}
 		if tag, ok := node.(*ast.TagNode); ok {
+			if binaryTag(tag) {
+				if _, spaced := spacedBase64(nodeUnderProps(tag)); spaced {
+					return nil, false
+				}
+			}
 			node = tag.Value
 			continue
 		}
@@ -1862,9 +1873,15 @@ func (f *Formatter) origin(tk *token.Token) string {
 	if tk == f.quoted {
 		// niceyaml: the scalar follows a tag, as quotedScalar
 		// describes, or it reads as an indicator, as indicatorScalar
-		// describes.
-		if i := strings.LastIndex(text, tk.Value); i >= 0 {
-			text = text[:i] + strconv.Quote(tk.Value) + strings.ReplaceAll(text[i+len(tk.Value):], "\t", " ")
+		// describes. It can also hold white space in base64 text, as
+		// spacedBase64 describes. The text of such a scalar can span
+		// several lines, so it does not hold the value.
+		written, quoted := tk.Value, strconv.Quote(tk.Value)
+		if f.quotedText != "" {
+			written, quoted = strings.Trim(tk.Origin, " \t\r\n"), f.quotedText
+		}
+		if i := strings.LastIndex(text, written); i >= 0 {
+			text = text[:i] + quoted + strings.ReplaceAll(text[i+len(written):], "\t", " ")
 		}
 	}
 	if f.aliases > 0 && endsParse(tk) {
@@ -2509,6 +2526,10 @@ func (f *Formatter) formatNan(n *ast.NanNode) string {
 // that keyLiteral holds in the same double-quoted form, whatever the scalar
 // and the value of its pair are, as in "? \"a\"\n: 1" for "? |-\n  a\n: 1".
 //
+// The formatter writes a scalar under a binary tag that spacedBase64 reports
+// in double quotes too, as in "!!binary \"aGk=\"" for "!!binary >-\n  aG\n  k=".
+// The field quoted then holds the header, so origin writes the quotes.
+//
 // An entry, a colon, or a comment can follow the text of an alias on a line
 // of its own. A block scalar that ends a reference document can lack the
 // line break before that line, as in "a: &x |\n  t". So the formatter ends
@@ -2536,10 +2557,13 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 		})
 	}
 	header := f.origin(n.Start)
-	quoted := writtenQuoted(n) || n == f.keyLiteral
+	spaced := n.Start == f.quoted
+	quoted := spaced || writtenQuoted(n) || n == f.keyLiteral
 	if quoted {
 		f.lastLiteral = nil
-		header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
+		if !spaced {
+			header = strings.Replace(header, n.Start.Value, strconv.Quote(n.Value.Value), 1)
+		}
 	}
 	var above, comment string
 	if head, rest := f.splitHead(g, n.Start); head != nil || commentAbove(g, n.Start) {
@@ -3495,7 +3519,9 @@ func (f *Formatter) scalarKey(n *ast.MappingValueNode) bool {
 // rewrites such a key before a value that continuedValue reports. Go-yaml
 // does not count the indent of the lines of a quoted scalar or of a flow
 // collection, so continuedValue does not report them. It does not report a
-// block scalar that writtenQuoted reports for the same reason.
+// block scalar that writtenQuoted reports for the same reason. It does report
+// a scalar that spacedBase64 reports, because go-yaml reads the rewritten key
+// before a quoted scalar too.
 func (f *Formatter) continuedValue(value ast.Node) bool {
 	if f.anchorNodeMap != nil {
 		value = f.nodeUnderAliases(value)
@@ -6361,18 +6387,52 @@ func (f *Formatter) formatTag(n *ast.TagNode) string {
 }
 
 // quoteUnder makes origin write the scalar under n, a tag, double-quoted
-// when quotedScalar reports it. It also puts the "<<" key that flowMergeKey
-// returns into mergeKey. The returned function restores both fields.
+// when quotedScalar reports it, or when n is a binary tag and spacedBase64
+// reports the scalar. It also puts the "<<" key that flowMergeKey returns
+// into mergeKey. The returned function restores the fields.
 func (f *Formatter) quoteUnder(n *ast.TagNode) func() {
-	prev := f.quoted
+	prev, prevText := f.quoted, f.quotedText
 	if tk := quotedScalar(n); tk != nil {
-		f.quoted = tk
+		f.quoted, f.quotedText = tk, ""
+	} else if binaryTag(n) {
+		node := nodeUnderProps(n)
+		if text, ok := spacedBase64(node); ok {
+			f.quoted, f.quotedText = node.GetToken(), text
+		}
 	}
 	restore := f.quoteMergeKey(f.flowMergeKey(n))
 	return func() {
 		restore()
-		f.quoted = prev
+		f.quoted, f.quotedText = prev, prevText
 	}
+}
+
+// spacedBase64 returns the text that the formatter writes for node, a string
+// or a block scalar under a binary tag, as compactBase64 returns it for the
+// value of node. It reports false for any other node.
+func spacedBase64(node ast.Node) (string, bool) {
+	switch n := node.(type) {
+	case *ast.StringNode:
+		return compactBase64(n.Value)
+	case *ast.LiteralNode:
+		return compactBase64(n.Value.Value)
+	}
+	return "", false
+}
+
+// compactBase64 returns text, the string of a scalar under a binary tag, in
+// double quotes and without its spaces, tabs, and line breaks. It reports
+// false when text does not hold a space or a tab. niceyaml: the decoder
+// ignores this white space. Go-yaml skips the line breaks, but it stops at a
+// space or a tab without an error, so it reads "!!binary aGVs bG8=" as "hel".
+// The value of a folded or plain scalar on several lines holds a space for
+// each line break. The value of a literal block scalar keeps its line breaks,
+// so its text keeps its lines, unless a line holds a space or a tab.
+func compactBase64(text string) (string, bool) {
+	if !strings.ContainsAny(text, " \t") {
+		return "", false
+	}
+	return strconv.Quote(strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "").Replace(text)), true
 }
 
 // quotedScalar returns the token of the plain scalar under n, a tag, or
@@ -7269,6 +7329,13 @@ func liftedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 		return convertedScalar(tag, end)
 	}
 	if end.text != "" {
+		if s, err := strconv.Unquote(end.text); err == nil && binaryTag(tag) {
+			// An alias under a string tag can give base64 text with a
+			// space, as in "&y !!str *x" when x anchors "aG k=".
+			if text, ok := compactBase64(s); ok {
+				return text, true
+			}
+		}
 		return end.text, true
 	}
 	value, anchorTag := end.node, end.tag
@@ -7366,8 +7433,12 @@ func convertedScalar(tag *ast.TagNode, end scalarEnd) (string, bool) {
 // under a tag that textTag reports, as in "&x 1234" and "&x !!str 1234". A
 // written null reads so only under such a tag, as in "&x !t null". Go-yaml
 // refuses the same text without quotes under the core tag of binary data. So
-// binaryText writes it double-quoted, as in "c: !!binary \"null\"". The text
-// is empty for any other scalar, which the alias writes as it is.
+// binaryText writes it double-quoted, as in "c: !!binary \"null\"".
+//
+// For a string or a block scalar that spacedBase64 reports, the text is the
+// one that spacedBase64 returns, as in "c: !!binary \"aGk=\"" when x anchors
+// "aG k=". The text is empty for any other scalar, which the alias writes as
+// it is.
 func binaryText(value ast.Node, tag *ast.TagNode) string {
 	text := tag != nil && textTag(tag)
 	null, ok := value.(*ast.NullNode)
@@ -7376,6 +7447,9 @@ func binaryText(value ast.Node, tag *ast.TagNode) string {
 	}
 	if _, scalar := value.(ast.ScalarNode); !scalar {
 		return ""
+	}
+	if spaced, ok := spacedBase64(value); ok {
+		return spaced
 	}
 	if _, literal := value.(*ast.LiteralNode); literal {
 		return ""
@@ -9843,6 +9917,9 @@ func (f *Formatter) formatFlow(n ast.Node) string {
 	case *ast.StringNode:
 		return f.formatFlowString(nn)
 	case *ast.LiteralNode:
+		if nn.Start == f.quoted {
+			return f.quotedText
+		}
 		return strconv.Quote(nn.Value.Value)
 	case *ast.MergeKeyNode:
 		return f.flowText(nn.Token)
