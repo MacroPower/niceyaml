@@ -1426,7 +1426,9 @@ func (f *Formatter) origin(tk *token.Token) string {
 	if tk.Type == token.DoubleQuoteType || tk.Type == token.SingleQuoteType {
 		// niceyaml: go-yaml skips one rune after a double-quoted scalar
 		// for each tab between its quotes that more text follows on its
-		// line, such as the "]" of "[\"x\ty\"]". It refuses a tab
+		// line, such as the "]" of "[\"x\ty\"]". It refuses a tab that
+		// opens a line of a single-quoted scalar at or left of the column
+		// of its key, as in "&a k: 'q\n  \ts'". It also refuses a tab
 		// between a quoted key and its colon, as in "{'a'\t: 1}".
 		text = quoteTabs(text, tk)
 	}
@@ -1484,11 +1486,10 @@ func (f *Formatter) writtenBreaks(tk *token.Token) int {
 // space for each tab of the blanks right after the closing quote. The
 // scanner gives those blanks to the scalar, and a colon can follow them,
 // as in "{'a'\t: 1}". Go-yaml refuses a tab between a quoted key and its
-// colon. When tk is a double-quoted scalar with a tab between its quotes,
-// quoteTabs also writes Go's quoting of the value of tk in place of the
-// scalar. Each escape of Go's quoting is a YAML escape, so go-yaml reads
-// the value back. The other blanks and line breaks around the scalar
-// stay.
+// colon. When a tab stands between the quotes of tk, quoteTabs also writes
+// Go's quoting of the value of tk in place of the scalar. Each escape of
+// Go's quoting is a YAML escape, so go-yaml reads the value back. The
+// other blanks and line breaks around the scalar stay.
 func quoteTabs(text string, tk *token.Token) string {
 	quote := byte('"')
 	if tk.Type == token.SingleQuoteType {
@@ -1500,7 +1501,7 @@ func quoteTabs(text string, tk *token.Token) string {
 		return text
 	}
 	scalar := text[open : end+1]
-	if quote == '"' && strings.Contains(scalar, "\t") {
+	if strings.Contains(scalar, "\t") {
 		scalar = strconv.Quote(tk.Value)
 	}
 	rest := text[end+1:]

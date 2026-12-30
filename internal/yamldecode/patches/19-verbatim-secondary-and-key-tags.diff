@@ -322,7 +322,7 @@
  // indentPast moves each line in lines that holds more than blanks right
  // by the same count of spaces, so that the leftmost of those lines starts
  // with indent spaces. It changes nothing when each of those lines starts
-@@ -838,12 +1024,42 @@
+@@ -838,12 +1024,44 @@
  		// line. The caller writes the comment lines with unreadLead.
  		text = tk.Origin
  	}
@@ -355,7 +355,9 @@
 +	if tk.Type == token.DoubleQuoteType || tk.Type == token.SingleQuoteType {
 +		// niceyaml: go-yaml skips one rune after a double-quoted scalar
 +		// for each tab between its quotes that more text follows on its
-+		// line, such as the "]" of "[\"x\ty\"]". It refuses a tab
++		// line, such as the "]" of "[\"x\ty\"]". It refuses a tab that
++		// opens a line of a single-quoted scalar at or left of the column
++		// of its key, as in "&a k: 'q\n  \ts'". It also refuses a tab
 +		// between a quoted key and its colon, as in "{'a'\t: 1}".
 +		text = quoteTabs(text, tk)
 +	}
@@ -365,7 +367,7 @@
  	f.commentIndent = -1
  	if cm := f.dropped[tk]; cm != nil && f.existsComment {
  		text += cm.Origin
-@@ -874,6 +1090,67 @@
+@@ -874,6 +1090,66 @@
  	f.spent[next] += lineBreaks(cm.Origin)
  }
  
@@ -393,11 +395,10 @@
 +// space for each tab of the blanks right after the closing quote. The
 +// scanner gives those blanks to the scalar, and a colon can follow them,
 +// as in "{'a'\t: 1}". Go-yaml refuses a tab between a quoted key and its
-+// colon. When tk is a double-quoted scalar with a tab between its quotes,
-+// quoteTabs also writes Go's quoting of the value of tk in place of the
-+// scalar. Each escape of Go's quoting is a YAML escape, so go-yaml reads
-+// the value back. The other blanks and line breaks around the scalar
-+// stay.
++// colon. When a tab stands between the quotes of tk, quoteTabs also writes
++// Go's quoting of the value of tk in place of the scalar. Each escape of
++// Go's quoting is a YAML escape, so go-yaml reads the value back. The
++// other blanks and line breaks around the scalar stay.
 +func quoteTabs(text string, tk *token.Token) string {
 +	quote := byte('"')
 +	if tk.Type == token.SingleQuoteType {
@@ -409,7 +410,7 @@
 +		return text
 +	}
 +	scalar := text[open : end+1]
-+	if quote == '"' && strings.Contains(scalar, "\t") {
++	if strings.Contains(scalar, "\t") {
 +		scalar = strconv.Quote(tk.Value)
 +	}
 +	rest := text[end+1:]

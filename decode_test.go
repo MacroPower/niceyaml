@@ -53255,12 +53255,15 @@ func TestDocument_Decode_TextOfTabAfterTag(t *testing.T) {
 	}
 }
 
-func TestDocument_Decode_TextOfTabInDoubleQuote(t *testing.T) {
+func TestDocument_Decode_TextOfTabInQuotes(t *testing.T) {
 	t.Parallel()
 
-	// A type that reads text gets Go's quoting of a double-quoted scalar
-	// that holds a tab between its quotes. Go-yaml skips one rune after
-	// such a scalar for each tab that more text follows on its line.
+	// A type that reads text gets Go's quoting of a quoted scalar that
+	// holds a tab between its quotes. Go-yaml skips one rune after a
+	// double-quoted scalar for each tab that more text follows on its
+	// line. It also refuses a tab that opens a line of a single-quoted
+	// scalar at or left of the column of its key. An anchor or a tag
+	// before the key moves that column to the right.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -53336,6 +53339,30 @@ func TestDocument_Decode_TextOfTabInDoubleQuote(t *testing.T) {
 		"tab folded at the start of a continuation line": {
 			input: "v:\n  k: \"x\n    \ty\"\n",
 			want:  "k: \"x y\"\n",
+		},
+		"single-quoted scalar with a tab line under an anchored key": {
+			input: "v:\n  &a k: 'q\n    \t\n    s'\n",
+			want:  "&a k: \"q\\ns\"\n",
+		},
+		"single-quoted scalar with a tab at a line start under a tagged key": {
+			input: "v:\n  !t k: 'q\n    \ts'\n",
+			want:  "!t k: \"q s\"\n",
+		},
+		"single-quoted scalar in a flow sequence under an anchored key": {
+			input: "v:\n  &a k: ['q\n   \ts']\n",
+			want:  "&a k: [\"q s\"]\n",
+		},
+		"alias of a single-quoted scalar under an anchored key": {
+			input: "x: &x 'q\n \ts'\nv:\n  &b k: *x\n",
+			want:  "&b k: \"q s\"",
+		},
+		"single-quoted scalar with a tab inside a line": {
+			input: "v: ['x\ty']\n",
+			want:  "[\"x\\ty\"]\n",
+		},
+		"single-quoted scalar with quotes and a backslash": {
+			input: "v: ['a''b\t\"c\\d']\n",
+			want:  "[\"a'b\\t\\\"c\\\\d\"]\n",
 		},
 	}
 
@@ -53589,7 +53616,7 @@ func TestDocument_Decode_TextOfTabAfterQuotedKey(t *testing.T) {
 		},
 		"tab in a single-quoted key": {
 			input: "v: {'a\tb'\t: 1}\n",
-			want:  "{'a\tb' : 1}\n",
+			want:  "{\"a\\tb\" : 1}\n",
 		},
 		"tab before a line break": {
 			input: "v: {'a'\t\n  : 1}\n",
