@@ -187,6 +187,16 @@ func Rebranched(err error) error {
 	return nil
 }
 
+// Replaced returns the error that err stands in for when err is a stand-in
+// that [Replace] returns. It returns nil for any other err.
+func Replaced(err error) error {
+	if p, ok := err.(*placedError); ok { //nolint:errorlint // The error itself, not a chain search.
+		return p.like
+	}
+
+	return nil
+}
+
 // Replace returns a stand-in for wrapper, an error that wraps others. The
 // stand-in unwraps to err in place of what wrapper wraps, and its message
 // is msg. It matches wrapper for [errors.Is] and [errors.As], as wrapper

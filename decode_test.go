@@ -42639,6 +42639,60 @@ func (*halfPair) UnmarshalYAML(unmarshal func(any) error) error {
 	)
 }
 
+// headedPair decodes the entries a and b of its mapping one at a time. The
+// callback returns several errors for a and one for b. The unmarshaler joins
+// both, with the one for b as the wrap method of W returns it.
+type headedPair[T any, W interface{ wrap(err error) error }] struct{}
+
+func (*headedPair[T, W]) UnmarshalYAML(unmarshal func(any) error) error {
+	var (
+		a struct {
+			V map[string]headedOddEnds `yaml:"a"`
+		}
+		b struct {
+			V T `yaml:"b"`
+		}
+		w W
+	)
+
+	return errors.Join(unmarshal(&a), w.wrap(unmarshal(&b)))
+}
+
+// boundHeadedOddEnds decodes itself through a callback and reports the
+// error of [headedOddEnds] for every value, as [niceyaml.BindValue] binds
+// it.
+type boundHeadedOddEnds struct{}
+
+func (*boundHeadedOddEnds) UnmarshalYAML(unmarshal func(any) error) error {
+	//nolint:wrapcheck // The decoder gets the bound error as it is.
+	return niceyaml.BindValue((*headedOddEnds)(nil).UnmarshalYAML(unmarshal))
+}
+
+// wrapSame returns the error of a callback as it is.
+type wrapSame struct{}
+
+func (wrapSame) wrap(err error) error { return err }
+
+// wrapBound puts the error of a callback into a [niceyaml.BindValue].
+type wrapBound struct{}
+
+func (wrapBound) wrap(err error) error {
+	//nolint:wrapcheck // The test checks where a decode places the result as it is.
+	return niceyaml.BindValue(err)
+}
+
+// wrapSilent wraps the error of a callback without text of its own.
+type wrapSilent struct{}
+
+func (wrapSilent) wrap(err error) error { return fmt.Errorf("%w", err) }
+
+// wrapSilentBound wraps the result of [wrapBound] without text of its own.
+type wrapSilentBound struct{}
+
+func (wrapSilentBound) wrap(err error) error {
+	return fmt.Errorf("%w", niceyaml.BindValue(err))
+}
+
 // headedOddEnds decodes itself through a callback and reports [oddEnds]
 // below text of its own for every value.
 type headedOddEnds struct{}
@@ -42706,6 +42760,54 @@ type wrapJoined struct{}
 
 func (wrapJoined) wrap(err error) error { return errors.Join(err, errors.New("own")) }
 
+// wrapTextJoined puts text in front of the error of a [callbackWrap] and
+// joins the result with an error of its own.
+type wrapTextJoined struct{}
+
+func (wrapTextJoined) wrap(err error) error {
+	return errors.Join(fmt.Errorf("ports: %w", err), errors.New("own"))
+}
+
+// wrapNilJoined joins the error of a [callbackWrap] with a nil pointer.
+type wrapNilJoined struct{}
+
+func (wrapNilJoined) wrap(err error) error {
+	var none *niceyaml.Error
+
+	return errors.Join(err, none)
+}
+
+// wrapBoundJoined joins the error of a [callbackWrap] with an error that is
+// bound to a source of its own, and with text around that error.
+type wrapBoundJoined struct{}
+
+func (wrapBoundJoined) wrap(err error) error {
+	src := niceyaml.NewSourceFromString("q: 1\nr: 2\n")
+
+	bound := src.Bind(niceyaml.NewError("bad r", niceyaml.AtPath(paths.Doc().Child("r"))))
+
+	return errors.Join(err, bound, fmt.Errorf("include: %w", bound))
+}
+
+// wrapJoinedText puts text in front of the join that [wrapJoined] returns.
+type wrapJoinedText struct{}
+
+func (wrapJoinedText) wrap(err error) error {
+	return fmt.Errorf("ports: %w", errors.Join(err, errors.New("own")))
+}
+
+// wrapBindJoined joins the error of a [callbackWrap] with the result of a
+// check that [niceyaml.BindValue] bound. That result is a join, and one of
+// its branches heads two errors.
+type wrapBindJoined struct{}
+
+func (wrapBindJoined) wrap(err error) error {
+	return errors.Join(err, niceyaml.BindValue(errors.Join(
+		errors.New("own"),
+		fmt.Errorf("limits: %w", errors.Join(errors.New("low"), errors.New("high"))),
+	)))
+}
+
 // oddListError is an error of a type of its own that holds several errors.
 type oddListError []error
 
@@ -42769,6 +42871,203 @@ func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 				"odd list",
 				"1:14: $.i.b: from is odd",
 				"1:14: $.i.b: to is odd",
+			),
+		},
+		// The own text of each inner unmarshaler binds at its value, and
+		// the headings below it do not take that place.
+		"headings of inner values in a join at two levels": {
+			decode: decodeAs[field[callbackWrap[
+				map[string]callbackWrap[map[string]headedOddEnds, wrapJoined], wrapText,
+			]]](),
+			input: "i: {k: {a: 1, b: 2}, l: {a: 3}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:5: $.i.k: own",
+				"1:22: $.i.l: own",
+				"ends:",
+				"1:12: $.i.k.a: from is odd",
+				"1:12: $.i.k.a: to is odd",
+				"ends:",
+				"1:18: $.i.k.b: from is odd",
+				"1:18: $.i.k.b: to is odd",
+				"ends:",
+				"1:22: $.i.l: from is odd",
+				"and 1 more",
+			),
+		},
+		// The text that an inner unmarshaler puts on a branch of its join
+		// binds at its value, as its other branch does.
+		"text of inner values on a branch of a join": {
+			decode: decodeAs[field[callbackWrap[
+				map[string]callbackWrap[map[string]int, wrapTextJoined], wrapText,
+			]]](),
+			input: "i: {k: {a: z, b: z}, l: {a: z, b: z}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:5: $.i.k: ports:",
+				"1:12: $.i.k.a: expected integer, got string",
+				"1:18: $.i.k.b: expected integer, got string",
+				"1:5: $.i.k: own",
+				"1:22: $.i.l: ports:",
+				"1:29: $.i.l.a: expected integer, got string",
+				"1:35: $.i.l.b: expected integer, got string",
+				"1:22: $.i.l: own",
+			),
+		},
+		"text of inner values in a join from BindValue on a branch of a join": {
+			decode: decodeAs[field[callbackWrap[
+				map[string]callbackWrap[map[string]int, wrapBindJoined], wrapText,
+			]]](),
+			input: "i: {k: {a: z, b: z}, l: {a: z, b: z}}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: items:",
+				"1:5: $.i.k: own",
+				"1:5: $.i.k: limits:",
+				"1:5: $.i.k: low",
+				"1:5: $.i.k: high",
+				"1:12: $.i.k.a: expected integer, got string",
+				"1:18: $.i.k.b: expected integer, got string",
+				"1:22: $.i.l: own",
+				"1:22: $.i.l: limits:",
+				"1:22: $.i.l: low",
+				"1:22: $.i.l: high",
+				"and 2 more",
+			),
+		},
+		"nil pointer in a join": {
+			decode: decodeAs[field[callbackWrap[map[string]int, wrapNilJoined]]](),
+			input:  "i: {a: z, b: z}\n",
+			want: stringtest.JoinLF(
+				"1:8: $.i.a: expected integer, got string",
+				"1:14: $.i.b: expected integer, got string",
+			),
+		},
+		"error of another source in a join": {
+			decode: decodeAs[field[callbackWrap[map[string]int, wrapBoundJoined]]](),
+			input:  "i: {a: z, b: z}\n",
+			want: stringtest.JoinLF(
+				"1:8: $.i.a: expected integer, got string",
+				"1:14: $.i.b: expected integer, got string",
+				"2:4: $.r: bad r",
+				"2:4: $.r: include: bad r",
+			),
+		},
+		// Every problem of the callback comes from Unchecked, so the join
+		// matches ErrDecode only through a mark around it.
+		"text above Unchecked errors on a branch of a join": {
+			decode: decodeAs[field[callbackWrap[map[string]lookupsYAML, wrapTextJoined]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: ports:",
+				"1:8: $.i.a: first lookup stopped",
+				"1:8: $.i.a: second lookup stopped",
+				"1:14: $.i.b: first lookup stopped",
+				"1:14: $.i.b: second lookup stopped",
+				"1:1: $.i: own",
+			),
+		},
+		// The own error is a problem of the document, so the error gets the
+		// same mark although it is not a join.
+		"text above a join of Unchecked errors and an own error": {
+			decode: decodeAs[field[callbackWrap[map[string]lookupsYAML, wrapJoinedText]]](),
+			input:  "i: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"1:1: $.i: ports:",
+				"1:1: $.i: own",
+				"1:8: $.i.a: first lookup stopped",
+				"1:8: $.i.a: second lookup stopped",
+				"1:14: $.i.b: first lookup stopped",
+				"1:14: $.i.b: second lookup stopped",
+			),
+		},
+		"heading of the one error of a callback in a join": {
+			decode: decodeAs[field[headedPair[headedOddEnds, wrapSame]]](),
+			input:  "i: {a: {k: 1, l: 2}, b: 3}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:12: $.i.a.k: from is odd",
+				"1:12: $.i.a.k: to is odd",
+				"ends:",
+				"1:18: $.i.a.l: from is odd",
+				"1:18: $.i.a.l: to is odd",
+				"ends:",
+				"1:1: $.i: from is odd",
+				"1:1: $.i: to is odd",
+			),
+		},
+		"heading of the one error of a callback in BindValue in a join": {
+			decode: decodeAs[field[headedPair[headedOddEnds, wrapBound]]](),
+			input:  "i: {a: {k: 1, l: 2}, b: 3}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:12: $.i.a.k: from is odd",
+				"1:12: $.i.a.k: to is odd",
+				"ends:",
+				"1:18: $.i.a.l: from is odd",
+				"1:18: $.i.a.l: to is odd",
+				"ends:",
+				"1:1: $.i: from is odd",
+				"1:1: $.i: to is odd",
+			),
+		},
+		"heading of the one error of a callback in Unchecked in a join": {
+			decode: decodeAs[field[headedPair[headedOddEnds, wrapUnchecked]]](),
+			input:  "i: {a: {k: 1, l: 2}, b: 3}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:12: $.i.a.k: from is odd",
+				"1:12: $.i.a.k: to is odd",
+				"ends:",
+				"1:18: $.i.a.l: from is odd",
+				"1:18: $.i.a.l: to is odd",
+				"ends:",
+				"1:1: $.i: from is odd",
+				"1:1: $.i: to is odd",
+			),
+		},
+		"heading of the one error of a callback in a silent wrapper in a join": {
+			decode: decodeAs[field[headedPair[headedOddEnds, wrapSilent]]](),
+			input:  "i: {a: {k: 1, l: 2}, b: 3}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:12: $.i.a.k: from is odd",
+				"1:12: $.i.a.k: to is odd",
+				"ends:",
+				"1:18: $.i.a.l: from is odd",
+				"1:18: $.i.a.l: to is odd",
+				"ends:",
+				"1:1: $.i: from is odd",
+				"1:1: $.i: to is odd",
+			),
+		},
+		"heading of the one error of a callback in a silent wrapper of BindValue in a join": {
+			decode: decodeAs[field[headedPair[headedOddEnds, wrapSilentBound]]](),
+			input:  "i: {a: {k: 1, l: 2}, b: 3}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:12: $.i.a.k: from is odd",
+				"1:12: $.i.a.k: to is odd",
+				"ends:",
+				"1:18: $.i.a.l: from is odd",
+				"1:18: $.i.a.l: to is odd",
+				"ends:",
+				"1:1: $.i: from is odd",
+				"1:1: $.i: to is odd",
+			),
+		},
+		"heading of the one bound error of a callback in Rebase in a join": {
+			decode: decodeAs[field[headedPair[boundHeadedOddEnds, wrapCurrent]]](),
+			input:  "i: {a: {k: 1, l: 2}, b: 3}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:12: $.i.a.k: from is odd",
+				"1:12: $.i.a.k: to is odd",
+				"ends:",
+				"1:18: $.i.a.l: from is odd",
+				"1:18: $.i.a.l: to is odd",
+				"ends:",
+				"1:1: $.i: from is odd",
+				"1:1: $.i: to is odd",
 			),
 		},
 		"headings of inner values in a join": {
@@ -43230,6 +43529,64 @@ func TestDocument_Decode_UnmarshalerError_Wrapped(t *testing.T) {
 		assert.True(t, tree.Children[0].Detail)
 		assert.Equal(t, "2:10: $.i.a.q: bad key", tree.Children[0].Label())
 	})
+
+	// The own text of each inner unmarshaler keeps its place in a detail,
+	// where a join holds it beside the errors of the callback.
+	t.Run("details in a join", func(t *testing.T) {
+		t.Parallel()
+
+		type config = field[callbackWrap[
+			map[string]callbackWrap[map[string]int, wrapJoined], wrapDetail,
+		]]
+
+		_, err := yamltest.FirstDocument(t, "i: {k: {a: z, b: z}, l: {a: z, b: z}}\n").Decode[config](t.Context())
+		require.EqualError(t, err, "1:1: $.i: bad items")
+
+		var labels []string
+
+		for _, child := range niceyaml.NewErrorTree(err).Children {
+			assert.True(t, child.Detail)
+
+			labels = append(labels, child.Label())
+		}
+
+		assert.Equal(t, []string{
+			"1:5: $.i.k: own",
+			"1:12: $.i.k.a: expected integer, got string",
+			"1:18: $.i.k.b: expected integer, got string",
+			"1:22: $.i.l: own",
+			"1:29: $.i.l.a: expected integer, got string",
+			"1:35: $.i.l.b: expected integer, got string",
+		}, labels)
+	})
+
+	// The second entry a takes the path of the first one, so the decode
+	// moves the problems of the first entry by a position.
+	t.Run("details of a repeated key", func(t *testing.T) {
+		t.Parallel()
+
+		type config = field[callbackWrap[map[string]headedOddEnds, wrapDetail]]
+
+		_, err := yamltest.FirstDocument(t, "i: {a: 1, a: 2}\n", niceyaml.WithAllowDuplicateKeys(true)).
+			Decode[config](t.Context())
+		require.EqualError(t, err, "1:1: $.i: bad items")
+
+		var labels []string
+
+		for node := range niceyaml.NewErrorTree(err).All() {
+			labels = append(labels, node.Label())
+		}
+
+		assert.Equal(t, []string{
+			"1:1: $.i: bad items",
+			"ends:",
+			"1:8: $.i.a: from is odd",
+			"1:8: $.i.a: to is odd",
+			"ends:",
+			"1:14: $.i.a: from is odd",
+			"1:14: $.i.a: to is odd",
+		}, labels)
+	})
 }
 
 // oddEnds returns two plain errors in one join, as a check that a document
@@ -43353,6 +43710,14 @@ func (*lookupsYAML) UnmarshalYAML(func(any) error) error {
 		niceyaml.Unchecked(errors.New("first lookup stopped")),
 		niceyaml.Unchecked(errors.New("second lookup stopped")),
 	)
+}
+
+// headedLookups decodes itself through a callback and reports the error of
+// [lookupsYAML] below text of its own for every value.
+type headedLookups struct{}
+
+func (*headedLookups) UnmarshalYAML(unmarshal func(any) error) error {
+	return fmt.Errorf("ends: %w", (*lookupsYAML)(nil).UnmarshalYAML(unmarshal))
 }
 
 // emptyErrorYAML decodes itself through a callback and reports an error
@@ -43744,6 +44109,21 @@ func TestDocument_Decode_UnmarshalerError_Faults(t *testing.T) {
 			input:  "x: {o: {q: 1}}\n",
 			want:   "1:12: $.x.o.q: bad key",
 			faults: []bool{true},
+		},
+		"Unchecked callback errors with headings of checks that could not run": {
+			decode: decodeAs[struct {
+				X callbackWrap[map[string]headedLookups, wrapUnchecked]
+			}](),
+			input: "x: {a: 1, b: 2}\n",
+			want: stringtest.JoinLF(
+				"ends:",
+				"1:8: $.x.a: first lookup stopped",
+				"1:8: $.x.a: second lookup stopped",
+				"ends:",
+				"1:14: $.x.b: first lookup stopped",
+				"1:14: $.x.b: second lookup stopped",
+			),
+			faults: []bool{false, false, false, false},
 		},
 		"Unchecked callback error with a location of a function": {
 			decode: decodeAs[struct{ X custom }](niceyaml.OverrideTypeRules(niceyaml.CustomUnmarshaler(

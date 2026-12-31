@@ -1721,6 +1721,9 @@ func (m *move) chains() bool {
 // Where m or inner [move.chains], the result is inner with m chained after
 // it. The inner move is the move of one [Error], which never chains a move
 // of its own, so m follows inner directly.
+//
+// The inner move alone decides whether the result points an error at its
+// base. A Rebase inside a detail thus still locates the problems below it.
 func (m *move) then(inner *move) *move {
 	if inner == nil {
 		return m
@@ -1736,7 +1739,6 @@ func (m *move) then(inner *move) *move {
 			// reaching the paths below.
 			covered := m.fallback.only && !inner.base.IsAbsolute()
 
-			joined.movesOnly = joined.movesOnly || m.movesOnly
 			joined.ambiguous = joined.ambiguous && !covered
 			joined.next = m
 		}
@@ -1754,7 +1756,7 @@ func (m *move) then(inner *move) *move {
 
 	joined := move{
 		base:      outer.base.Join(inner.base),
-		movesOnly: outer.movesOnly || inner.movesOnly,
+		movesOnly: inner.movesOnly,
 		ambiguous: outer.ambiguous || inner.ambiguous && !covered,
 	}
 
@@ -6312,6 +6314,9 @@ type markedError struct {
 	refused []error
 	// The error does not unwrap to err.
 	sealed bool
+	// The callback of an unmarshaler returned err, and
+	// [Node.placeRejections] placed it.
+	callback bool
 }
 
 func (e *markedError) Error() string {

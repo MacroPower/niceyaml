@@ -4977,25 +4977,13 @@ func (n *Node) unmarshalerProblem(
 	cause := asDecodeError(err)
 
 	list, ok := errors.AsType[yamldecode.Errors](err)
-	heads := ok && len(list) != 0
 
-	if heads && errors.Is(cause, ErrDecode) {
-		// The rebase moves the branches of a join one at a time, so a join of
-		// the unmarshaler then stands right below the Locate that places the
-		// heading. An inner error of several problems then takes the place of
-		// the heading. The mark makes the rebase move the cause as a whole,
-		// and the move keeps that place from the inner errors.
-		cause = &markedError{err: cause, marks: []error{ErrDecode}}
-	}
+	var problem decodeProblem
 
-	problem := decodeProblem{err: at.rebase(cause, placed.total() != 0)}
-
-	if heads {
-		// The callback returned several errors, and the text of the
-		// unmarshaler heads them at its value. The heading does not declare
-		// a fault, because the document is not at fault for a problem that
-		// comes from Unchecked.
-		problem.err = Locate(problem.err, at.options(n.base)...)
+	if ok && len(list) != 0 {
+		problem.err = at.head(cause, n.base, placed.total() != 0)
+	} else {
+		problem.err = at.rebase(cause, placed.total() != 0)
 	}
 
 	if placed.count == 1 && placed.node != nil {
@@ -5086,7 +5074,9 @@ func (p *placedRejections) below(steps []yamldecode.Step) paths.Path {
 // placeRejections places the error that it unwraps to. The field listed of
 // a callbackError decides where the error of an inner value without a
 // location binds. For a copy from [Detach], placeRejections places the
-// error that the decode gave the unmarshaler.
+// error that the decode gave the unmarshaler. Each error of the callback
+// that it places comes back in a [*markedError] with the callback mark, so
+// that [readPath.head] can tell it from an error of the unmarshaler.
 //
 // For an [*Error], such as one from [Invalid], the walk places the
 // rejections that [Node.placeInError] describes. It stops at a
@@ -5141,7 +5131,7 @@ func (n *Node) placeRejections(err error, scope *decodeScope, placed *placedReje
 
 		// The placed error stands in for x, so it matches ErrDecode as x
 		// does.
-		return asDecodeError(read)
+		return &markedError{err: asDecodeError(read), callback: true}
 
 	case *yamldecode.PathError:
 		return n.placePathError(x, scope, placed, false)
@@ -5285,15 +5275,11 @@ func (n *Node) placeInnerError(
 	at.path = n.innerPath(x.Path, at, placed)
 
 	_, heads := errors.AsType[yamldecode.Errors](err)
-
-	err = at.rebase(err, holdsPlaced)
 	if listed && heads {
-		// The heading does not declare a fault, for the reason that
-		// unmarshalerProblem gives.
-		err = Locate(err, at.options(paths.Current())...)
+		return at.head(err, paths.Current(), holdsPlaced)
 	}
 
-	return err
+	return at.rebase(err, holdsPlaced)
 }
 
 // innerPath returns the path of a value that the decoder read on steps,
@@ -5439,6 +5425,132 @@ func (p readPath) rebase(err error, placed bool) error {
 		loc:     p.loc,
 		nearest: p.cut || p.loc != nil && !placed,
 	}, undeclared)
+}
+
+// head returns err, the error of an unmarshaler whose callback returned
+// several errors, moved below p as [readPath.rebase] moves it. The text of
+// the unmarshaler heads these errors at the path of p below base. The
+// heading does not declare a fault, because the document is not at fault
+// for a problem that comes from [Unchecked].
+//
+// The unmarshaler can join errors of its own with those of the callback. In
+// such a join, the text of each branch of the unmarshaler is a heading of
+// its own at that path, as [readPath.headJoin] places it. A branch that
+// came from the callback only moves, because its text is not one of the
+// unmarshaler.
+//
+// A rebase moves the branches of a join one at a time. A join below the
+// text of the unmarshaler, or a join of the errors of the callback, would
+// then stand right below the [Locate] that places the heading. The heading
+// of an inner error of several problems would get that place too. The
+// [*markedError] around an error that head moves does not have marks. It
+// makes the rebase move that error as a whole, and the move keeps the place
+// of the heading from the inner errors.
+func (p readPath) head(err error, base paths.Path, placed bool) error {
+	// A join in a [BindValue] binding reads as the join, as [Rebase] reads it.
+	err = placeable(err)
+
+	headed := p.headJoin(err, base, placed)
+	if headed == nil {
+		headed = p.rebase(&markedError{err: err}, placed)
+	} else {
+		// The branches have their places. A move that shifts nothing keeps
+		// the location of the join from the headings in it.
+		headed = Rebase(&markedError{err: headed}, paths.Current())
+	}
+
+	return Locate(headed, p.options(base)...)
+}
+
+// headJoin returns err with [readPath.head] applied to each branch of the
+// join that err is, or nil when err is not a join. An error of the callback
+// only moves, because its text is not one of the unmarshaler. A branch that
+// is bound already keeps the place of its binding, and headJoin leaves out
+// a branch that is a nil pointer, as [Rebase] does.
+func (p readPath) headJoin(err error, base paths.Path, placed bool) error {
+	switch x := err.(type) { //nolint:errorlint // The node itself, not a chain search.
+	case *markedError:
+		if x.sealed || x.callback || x.msg != "" {
+			return nil
+		}
+
+		below := p.headJoin(x.err, base, placed)
+		if below == nil {
+			return nil
+		}
+
+		c := *x
+		c.err = below
+
+		return &c
+
+	case *Error:
+		if !x.addsNothing() {
+			return nil
+		}
+
+		below := p.headJoin(x.err, base, placed)
+		if below == nil {
+			return nil
+		}
+
+		c := *x
+		c.err = below
+
+		return &c
+	}
+
+	return mapJoin(err, func(branch error) error {
+		if fromCallback(branch) {
+			return p.rebase(&markedError{err: branch}, placed)
+		}
+
+		// The rebase drops a nil pointer and returns a bound error as it
+		// is, so neither takes the place of the unmarshaler.
+		if isNothing(branch) || isBound(placeable(branch)) {
+			return p.rebase(branch, placed)
+		}
+
+		return p.head(branch, base, placed)
+	})
+}
+
+// fromCallback reports whether err is an error of a callback, before or
+// after [Node.placeRejections] placed it. A binding from [BindValue] and a
+// wrapper without text of its own read as the error that they hold.
+func fromCallback(err error) bool {
+	switch x := err.(type) { //nolint:errorlint // The node itself, not a chain search.
+	case nil:
+		return false
+	case *callbackError:
+		return true
+	case *markedError:
+		return x.callback || !x.sealed && x.msg == "" && fromCallback(x.err)
+	case *Error:
+		return x != nil && !x.hasLocation() && !x.nests() && fromCallback(x.err)
+	case *SourceError:
+		return x != nil && x.free != nil && fromCallback(x.free)
+	case yamldecode.Errors:
+		return true
+	default:
+		// A stand-in for an error of the callback has its text.
+		like := multierr.Replaced(err)
+		if like != nil {
+			return fromCallback(like)
+		}
+
+		w, ok := err.(interface{ Unwrap() error }) //nolint:errorlint // The node itself, not a chain search.
+		if ok {
+			inner := w.Unwrap()
+
+			return !isNothing(inner) && err.Error() == inner.Error() && fromCallback(inner)
+		}
+
+		branches, _, ok := joinBranches(err)
+
+		return ok && len(branches) > 0 &&
+			!slices.ContainsFunc(branches, func(b error) bool { return !fromCallback(b) })
+	}
 }
 
 // options returns the options that locate an error at p, with base in
