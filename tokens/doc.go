@@ -8,11 +8,10 @@
 //
 //	tks := tokens.Tokenize("key: value")
 //
-// Tokenize reads the tokens with niceyaml's copy of the go-yaml scanner.
-// The tokens that the go-yaml parser reads have the types and values of the
-// go-yaml lexer, with the exceptions that [Tokenize] lists. The Origins of
-// all tokens join to the text of the file, except for the byte order marks
-// that Tokenize drops and the bytes that are not valid UTF-8.
+// The tokens hold the text of the file, whitespace included, and the
+// position of each token names the rune where its text starts. [Tokenize]
+// describes the text and the positions, and how its tokens differ from
+// those of the go-yaml lexer.
 //
 // # Parser Input
 //
@@ -34,11 +33,8 @@
 //
 // # Multi-Document YAML
 //
-// This package does not split a stream into documents, because the bounds
-// of a document depend on the parse. The root package builds the documents
-// from the parse. It moves the comments and directives above a "---"
-// header into the document that the header opens. A cut at the markers
-// alone gives different documents.
+// This package does not split a stream into documents. A cut at the "---"
+// and "..." markers can give other documents than the parse does.
 // [go.jacobcolvin.com/niceyaml.Source.AllDocuments] returns each document,
 // including the documents that the parser rejects. The
 // [go.jacobcolvin.com/niceyaml.Node.Tokens] of a document hold its tokens

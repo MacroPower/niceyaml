@@ -438,11 +438,11 @@ func lexerTokens(text string) token.Tokens {
 // and tks holds the tokens of the tokenizer. The two read the text alike
 // when their tokens hold the same types and values in the same order. The
 // tokenizer reads some constructs as YAML does, but the lexer reads them
-// otherwise, as [tokens.Tokenize] lists them. A double-quoted scalar after
-// which the lexer skips a line break counts as such a construct even when
-// the types and the values match, as [skipsLineBreak] tells. The lexer
-// then moves each token after the scalar, so go-yaml's parser can refuse a
-// text that YAML reads.
+// otherwise, as the tests of internal/yamlscan show. A double-quoted
+// scalar after which the lexer skips a line break counts as such a
+// construct even when the types and the values match, as [skipsLineBreak]
+// tells. The lexer then moves each token after the scalar, so go-yaml's
+// parser can refuse a text that YAML reads.
 func sameTokens(lexedTks, tks token.Tokens) bool {
 	if skipsLineBreak(tks) {
 		return false

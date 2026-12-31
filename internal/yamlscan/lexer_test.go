@@ -479,6 +479,24 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "foo\n"},
 			},
 		},
+		"text right after a header that ends the input": {
+			// Go-yaml drops the last rune and reads an empty value.
+			input: "a: >-x",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.InvalidType, " >-x"},
+			},
+		},
+		"tag with a colon at its end that ends the input": {
+			// Go-yaml drops the tag.
+			input: "a: !t:",
+			want: []tok{
+				{token.StringType, "a"},
+				{token.MappingValueType, ":"},
+				{token.TagType, " !t:"},
+			},
+		},
 		"hash right after the chomping indicator of a header": {
 			input: "a: >-#c\n  x\n",
 			want: []tok{
@@ -7545,6 +7563,22 @@ func TestTokenize_Values(t *testing.T) {
 			// Control: go-yaml reads the same text.
 			input: "a: >\n  x\n  yz",
 			want:  "x yz",
+		},
+		"space and a tab that open a line of a value of a flow mapping": {
+			// Go-yaml keeps the tab and reads "b \tc".
+			input: "{a: b\n \tc",
+			want:  "b c",
+		},
+		"spaces that end a line that opens with a dash inside a plain scalar": {
+			// Go-yaml keeps the spaces and reads "b -c   dd".
+			input: "a: b\n  -c  \n  dd",
+			want:  "b -c dd",
+		},
+		"line with more spaces than the tab line that opens a literal scalar": {
+			// Go-yaml takes the indent from the rune after the tab and
+			// reads "\tfoo\nbar\n".
+			input: "a: |\n  \tfoo\n   bar\n",
+			want:  "\tfoo\n bar\n",
 		},
 		"space that ends the last line under strip chomping": {
 			// Go-yaml drops the space and reads "x".
