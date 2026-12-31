@@ -20,10 +20,10 @@ import (
 	"go.jacobcolvin.com/niceyaml/schema"
 )
 
-// MenuItem is the Go type of v1, the last version of the kind. It is
-// exported because it stands in for the config package of an app. A load
-// moves each document of v1beta1 to v1 before it decodes the document, so
-// the app reads only one version.
+// MenuItem is the Go type of v1, the current version of the kind. It stands
+// in for a type that the config package of an app exports. A load moves each
+// document of v1beta1 to v1 before it decodes the document, so the app does
+// not need a Go type for v1beta1.
 type MenuItem struct {
 	Metadata struct {
 		Name string `yaml:"name"`
@@ -40,9 +40,10 @@ var (
 
 	spec = paths.Doc().Child("spec")
 
-	// A kind lists its versions oldest first. The edits of each version
-	// move a document from the version before it. The author of a new
-	// version thus writes edits only for the previous version.
+	// A kind lists its versions oldest first, so the last one is the
+	// current version. The edits of each version move a document from the
+	// version before it. The author of a new version thus writes only the
+	// edits that move a document from the previous version.
 	registry = manifest.MustNewRegistry(
 		manifest.WithAppName("cafe"),
 		manifest.WithMigrateHint(`run "cafe config migrate" to update this file`),
@@ -50,9 +51,11 @@ var (
 			manifest.NameField(paths.Doc().Child("metadata", "name")),
 			// Documents of v1beta1 write the kind as Dish, its old name.
 			manifest.Version("cafe.jacobcolvin.com/v1beta1", manifest.KindName("Dish")),
-			// A rewrite writes the last version. An older version that
-			// carries manifest.Written keeps rewrites there while users
-			// might go back to a release that does not read the last one.
+			// A rewrite writes the current version by default. The
+			// option manifest.Written on an older version makes a
+			// rewrite write that version instead. An author sets it while
+			// users might go back to a release that does not read the
+			// current version.
 			manifest.Version("cafe.jacobcolvin.com/v1",
 				manifest.Schema(schema.FileFS(files, "menu-item.v1.json")),
 				manifest.Migrate(spec.Child("diet"), func(_ context.Context, n *edit.Node) error {
@@ -74,20 +77,20 @@ var (
 )
 
 func main() {
-	// Ctrl-C and a closed pipe, such as the one that head leaves when it
-	// has read enough, each cancel ctx instead of ending the process. The
-	// next call that takes ctx then fails, and the deferred cleanup
-	// removes the copy.
+	// Ctrl-C cancels ctx instead of ending the process. So does a write to
+	// a closed pipe, such as the one that head leaves when it exits. The
+	// next call that takes ctx then fails, and the deferred call of leave
+	// removes the temporary directory.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGPIPE)
 	defer stop()
 
 	p := printer.New()
 
 	// The default writer of Apply rewrites only the files that a Path
-	// input reads from disk. The program thus works on a copy of its
-	// embedded files. Each message names a file by the path that the input
-	// gives. So the program loads relative paths from inside the copy, and
-	// no message names the temporary directory.
+	// input reads from disk. The program thus copies its embedded files to
+	// a temporary directory. Each message names a file by the path that
+	// the input gives. So the program loads relative paths from inside
+	// that directory, and the messages do not name it.
 	leave, err := enterCopy(files)
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -99,8 +102,9 @@ func main() {
 
 	fmt.Println("\nLoad files that declare an older version:")
 
-	// The edits run in memory, so the user's file stays as it is, and
-	// kanelbulle still declares v1beta1.
+	// The edits of a load change a copy of the document in memory, not the
+	// file. The Version of kanelbulle is thus v1beta1, which its file
+	// declares.
 	set, err := registry.Load(ctx, input.Path("config"))
 	if err != nil {
 		lipgloss.Println(p.PrintError(err))
@@ -113,24 +117,28 @@ func main() {
 	fmt.Println("\nWarn about each value that an edit removes:")
 
 	// Warnings returns the warnings of a load that passes. The hint of
-	// WithMigrateHint comes last on each warning that a rewrite clears.
+	// WithMigrateHint is the last detail of each warning that a rewrite
+	// clears.
 	lipgloss.Println(p.PrintError(set.Warnings()))
 	fmt.Println("Matches ErrRemoved:", errors.Is(set.Warnings(), manifest.ErrRemoved))
 
 	fmt.Println("\nCheck the result of the edits against the schema:")
 
-	// The schema of v1 checks each document after the edits run, so it
-	// rejects the value that dietaryList set from Lactose. The detail of
-	// that error names the version of the edit.
+	// The load checks each document against the schema of v1 after the
+	// edits run. The schema rejects the value that dietaryList set from
+	// Lactose. The error points at the line of the file that holds
+	// Lactose, and its detail names the version of the edit.
 	_, err = registry.Load(ctx, input.Path("broken.yaml"))
 	lipgloss.Println(p.PrintError(err))
 
 	fmt.Println("\nPlan the rewrite:")
 
-	// A plan runs the checks of a load and computes the new text of each
-	// file, but it does not write a file. PlanMigration returns the
-	// problems of the plan as its error beside the plan, so a nil plan
-	// alone stops the example.
+	// PlanMigration runs the checks of a load on each document and
+	// computes the new text of each file that changes. It does not write a
+	// file. When a document holds a problem, PlanMigration returns an
+	// error and a plan that still migrates the other files. The example
+	// thus stops here only when the plan is nil. Apply returns the
+	// problems that remain.
 	plan, err := registry.PlanMigration(ctx, input.Path("config"))
 	if plan == nil {
 		lipgloss.Println(p.PrintError(err))
@@ -141,9 +149,9 @@ func main() {
 	for _, f := range plan.Files() {
 		fmt.Println(f.Header())
 
-		// The rewrite writes the type fields of v1 and the changes of the
-		// edits. It keeps every other byte, such as the comments and the
-		// place of each key.
+		// The rewrite changes the type fields to those of v1 and makes the
+		// changes of the edits. It keeps every other byte, so the comments
+		// and the order of the keys do not change.
 		hunks, err := f.Diff(ctx, 1)
 		if err != nil {
 			lipgloss.Println(p.PrintError(err))
@@ -179,7 +187,7 @@ func main() {
 		return
 	}
 
-	// Every file declares v1 after the rewrite, so each document is up to
+	// Every document declares v1 after the rewrite, so each one is up to
 	// date and the load does not run any edit.
 	listMenu(set)
 }
@@ -187,8 +195,8 @@ func main() {
 // dietaryList turns the single value of v1beta1 into the list of v1. A
 // later change to MenuItem must not change what this edit writes, so the
 // edit sets a []string and not a type of the app. The files of the menu
-// write their lists in flow style, so [edit.Flow] keeps the new list in
-// that style.
+// write their lists in flow style, so the edit passes [edit.Flow] to write
+// the new list in that style.
 func dietaryList(ctx context.Context, n *edit.Node) error {
 	value, err := n.Decode[string](ctx)
 	if err != nil {
@@ -198,8 +206,8 @@ func dietaryList(ctx context.Context, n *edit.Node) error {
 	return n.Set(ctx, []string{value}, edit.Flow())
 }
 
-// listMenu prints each item of set with the version that its file
-// declares.
+// listMenu prints each item of set with the version that its document
+// declares in the file, and whether that version is up to date.
 func listMenu(set *manifest.Set) {
 	for item := range set.All[MenuItem]() {
 		dietary := fmt.Sprint(item.Value.Spec.Dietary)
@@ -209,9 +217,9 @@ func listMenu(set *manifest.Set) {
 }
 
 // enterCopy copies fsys into a new temporary directory and makes that
-// directory the working directory. The function that it returns leaves the
-// directory before it removes the copy. Windows cannot remove the working
-// directory of a process.
+// directory the working directory. The function that it returns restores the
+// old working directory and then removes the temporary one. The order matters
+// because Windows cannot remove the working directory of a process.
 func enterCopy(fsys fs.FS) (func(), error) {
 	wd, err := os.Getwd()
 	if err != nil {
