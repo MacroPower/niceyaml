@@ -2388,6 +2388,13 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 	}
 	f.move(after)
 	key := f.formatKey(n, above)
+	// niceyaml: an alias whose text ends its line can come right before the
+	// colon, at the end of an explicit key, as in "? - *a\n:\n  - 2", or
+	// before an empty key. The colon starts a line after that text. So the
+	// value keeps the line break before it, and a comment after the colon
+	// keeps the blanks before its "#".
+	f.lineEnded = false
+	f.commentIndent = -1
 	f.unmove(after)
 	f.verbatimKeyTags = false
 	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {

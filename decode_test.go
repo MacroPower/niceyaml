@@ -47365,6 +47365,79 @@ func TestDocument_Decode_TextOfExplicitKeyBeforeColonLine(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfColonAfterAlias(t *testing.T) {
+	t.Parallel()
+
+	// The text that a type gets writes an alias as the content of its
+	// anchor. That content can end its line right before a colon. The value
+	// then keeps the line break after the colon, and a comment keeps its
+	// place. The text reads as the document.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"sequence value": {
+			input: "k: &a 1\n? - 1\n  - *a\n:\n  - 2\n  - 3\n",
+			want:  "k: &a 1\n? - 1\n  - 1\n:\n  - 2\n  - 3\n",
+		},
+		"mapping value": {
+			input: "k: &a 1\n? - 1\n  - *a\n:\n  k: 2\n  j: 3\n",
+			want:  "k: &a 1\n? - 1\n  - 1\n:\n  k: 2\n  j: 3\n",
+		},
+		"tagged alias": {
+			input: "k: &a 1\n? - 1\n  - !t *a\n:\n  - 2\n  - 3\n",
+			want:  "k: &a 1\n? - 1\n  - 1\n:\n  - 2\n  - 3\n",
+		},
+		"alias in a mapping key": {
+			input: "k: &a 1\n? m: *a\n:\n  - 2\n  - 3\n",
+			want:  "k: &a 1\n? m: 1\n:\n  - 2\n  - 3\n",
+		},
+		"alias of a block scalar": {
+			input: "k: &a |\n  t\n? - *a\n:\n  - 2\n  - 3\n",
+			want:  "k: &a |\n  t\n? - |\n   t\n:\n  - 2\n  - 3\n",
+		},
+		"alias of a folded scalar": {
+			input: "k: &a >\n  t\n  u\n? - *a\n:\n  *a\n",
+			want:  "k: &a >\n  t\n  u\n? - >\n   t\n   u\n:\n  >\n    t\n    u\n",
+		},
+		"blank line below the colon": {
+			input: "k: &a 1\n? - *a\n:\n\n  - 2\n  - 3\n",
+			want:  "k: &a 1\n? - 1\n:\n\n  - 2\n  - 3\n",
+		},
+		"comment after the colon": {
+			input: "k: &a 1\n? - *a\n: # c\n  - 2\n  - 3\n",
+			want:  "k: &a 1\n? - 1\n: # c\n  - 2\n  - 3\n",
+		},
+		"comment below the colon": {
+			input: "k: &a 1\n? - *a\n:\n  # c\n  - 2\n  - 3\n",
+			want:  "k: &a 1\n? - 1\n:\n  # c\n  - 2\n  - 3\n",
+		},
+		"empty key after an alias": {
+			input: "k: &a 1\nm: *a\n:\n  - 2\n  - 3\n",
+			want:  "k: &a 1\nm: 1\n\nnull:\n  - 2\n  - 3\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfExplicitKeyOnSeveralLines(t *testing.T) {
 	t.Parallel()
 

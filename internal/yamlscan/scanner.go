@@ -182,7 +182,12 @@ func (s *Scanner) scalarToken(ctx *Context) *token.Token {
 	column := s.column - len(ctx.buf)
 	level := s.indentLevel
 	if ctx.isMultiLine() {
-		line -= s.newLineCount(ctx.buf)
+		// niceyaml: a folded scalar holds fewer line breaks than its
+		// source, so the origin gives its first line. Upstream counts the
+		// breaks of the value, so it puts the scalar on a later line. The
+		// ":" below "? - >\n   t\n   u\n" then keeps the column of the
+		// scalar as the indent of its value.
+		line -= s.newLineCount(ctx.obuf)
 		column = strings.Index(string(ctx.obuf), string(ctx.buf)) + 1
 		// In a literal or folded block, the indent level comes from
 		// the last token.

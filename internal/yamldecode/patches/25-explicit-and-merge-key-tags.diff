@@ -108,7 +108,7 @@
  	}
  	var above, comment string
  	if head, rest := f.splitHead(g, n.Start); head != nil || commentAbove(g, n.Start) {
-@@ -2034,16 +2053,23 @@
+@@ -2034,16 +2053,30 @@
  		return head + key + " : null " + strings.TrimLeft(commentText(g), " \t") +
  			f.formatCommentGroup(yamlparse.ValueFootComment(n))
  	}
@@ -135,6 +135,13 @@
 +	f.move(after)
  	key := f.formatKey(n, above)
 -	f.explicitKeyTags = false
++	// niceyaml: an alias whose text ends its line can come right before the
++	// colon, at the end of an explicit key, as in "? - *a\n:\n  - 2", or
++	// before an empty key. The colon starts a line after that text. So the
++	// value keeps the line break before it, and a comment after the colon
++	// keeps the blanks before its "#".
++	f.lineEnded = false
++	f.commentIndent = -1
 +	f.unmove(after)
 +	f.verbatimKeyTags = false
  	if _, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && isImplicitNull(n.Value) {

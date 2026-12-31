@@ -4779,6 +4779,19 @@ func TestTokenize_Patches(t *testing.T) {
 				{token.StringType, "  b\n"},
 			},
 		},
+		// The first folded scalar spans more lines than its value.
+		"folded value on a line below the colon of a folded scalar": {
+			input: "? - >\n   t\n   u\n:\n  >\n    t\n    u\n",
+			want: []tok{
+				{token.MappingKeyType, "?"},
+				{token.SequenceEntryType, " -"},
+				{token.FoldedType, " >\n"},
+				{token.StringType, "   t\n   u\n"},
+				{token.MappingValueType, ":"},
+				{token.FoldedType, "\n  >\n"},
+				{token.StringType, "    t\n    u\n"},
+			},
+		},
 		"plain value on two lines below the colon of a block sequence key": {
 			input: "? - a\n: b\n  c\n",
 			want: []tok{
