@@ -754,6 +754,10 @@ func invalidString(node ast.Node) (byte, bool) {
 // it also leaves out a tag or an anchor on the key, so "&x a: # c" prints
 // as "a: # c".
 //
+// The copy also holds the value of each document below node in place of the
+// document, as [documentValue] returns it. The null of an empty document
+// under a tag other than "!!str" and "!!binary" becomes an empty node.
+//
 // Flow reports whether node sits in a flow collection. Uncommented does not
 // change node.
 func uncommented[T ast.Node](node T, flow bool) T {
@@ -790,27 +794,48 @@ func uncommented[T ast.Node](node T, flow bool) T {
 	case *ast.MappingValueNode:
 		flow = flow || n.IsFlowStyle
 		n.Key = uncommented(n.Key, flow)
-		n.Value = uncommented(n.Value, flow)
+		n.Value = uncommented(documentValue(n.Value), flow)
 
 		if flow {
 			n.FootComment = nil
 		}
 
 	case *ast.MappingKeyNode:
-		n.Value = uncommented(n.Value, flow)
+		n.Value = uncommented(documentValue(n.Value), flow)
 	case *ast.SequenceNode:
 		// The printer does not write a head or foot comment of a flow
 		// sequence.
 		n.Values = uncommentedAll(n.Values, flow || n.IsFlowStyle)
+		for i, v := range n.Values {
+			n.Values[i] = documentValue(v)
+		}
+
 	case *ast.AnchorNode:
 		n.Name = uncommented(n.Name, flow)
-		n.Value = uncommented(n.Value, flow)
+		n.Value = uncommented(documentValue(n.Value), flow)
 
 	case *ast.AliasNode:
 		// The name of an alias holds the comment after the alias.
 		n.Value = uncommented(n.Value, flow)
 	case *ast.TagNode:
-		n.Value = uncommented(n.Value, flow)
+		n.Value = uncommented(documentValue(n.Value), flow)
+
+		// The null of an empty document does not have a text. A decode reads
+		// "!t null" as the string "null" and refuses "!!map null", but it
+		// reads an empty node under either tag as a null.
+		if _, text := astnode.WrittenNullValue(n); !text {
+			null, ok := unanchor(n.Value).(*ast.NullNode)
+			if ok && null.Token != nil && null.Token.Value == "" {
+				// The printer indents the first key of a flow mapping by the
+				// column of the key, so the node takes the position of the tag.
+				pos := token.Position{}
+				if n.Start.Position != nil {
+					pos = *n.Start.Position
+				}
+
+				null.Token = &token.Token{Type: token.ImplicitNullType, Position: &pos}
+			}
+		}
 	}
 
 	return c
@@ -825,6 +850,30 @@ func uncommentedAll[T ast.Node](nodes []T, flow bool) []T {
 	}
 
 	return all
+}
+
+// documentValue returns the value of node when node is a document, and node
+// otherwise. A program can put a document in a collection, under a tag or
+// an anchor, or after a "?". The go-yaml printer writes the "---" and "..."
+// markers of a document on lines of their own, and none of these places can
+// hold those lines. The value is the body of the document, or a null for a
+// document that is empty or holds only comments. The token of that null
+// does not have a text. So [astnode.WrittenNullValue] reads it under a
+// "!!str" or "!!binary" tag as the empty string, as a decode reads an empty
+// node there. Under every other tag, [uncommented] makes it an empty node.
+func documentValue(node ast.Node) ast.Node {
+	for {
+		doc, ok := node.(*ast.DocumentNode)
+		if !ok || doc == nil {
+			return node
+		}
+
+		if _, comments := doc.Body.(*ast.CommentGroupNode); comments || astnode.IsNil(doc.Body) {
+			return ast.Null(&token.Token{Type: token.NullType, Position: &token.Position{}})
+		}
+
+		node = doc.Body
+	}
 }
 
 // blockLines is a literal or folded block that prints as a literal block
@@ -1430,13 +1479,14 @@ func indentEntry(value ast.Node) (ast.Node, bool) {
 	return entry, true
 }
 
-// movedValue is the value of a block mapping entry, or the block scalar
-// after the "?" of an explicit key, that prints with spaces added before
-// each line below the first. A negative number of spaces removes them, as
-// [shiftLines] describes. A block collection prints with a line break
-// before it, so its first entry moves too. A movedValue is a scalar node,
-// because the go-yaml printer writes the text of a scalar right after the
-// ":" or the "?". It keeps the token of the value.
+// movedValue is a value that prints with spaces added before each line
+// below the first. It is the value of a block mapping entry, or the block
+// scalar, the block collection, or the flow collection after the "?" of an
+// explicit key. A negative number of spaces removes them, as [shiftLines]
+// describes. A block collection prints with a line break before it, so its
+// first entry moves too. A movedValue is a scalar node, because the go-yaml
+// printer writes the text of a scalar right after the ":" or the "?". It
+// keeps the token of the value.
 type movedValue struct {
 	*ast.StringNode
 
@@ -1504,10 +1554,11 @@ func rightOfKey(key, value ast.Node) (ast.Node, bool) {
 		indent = leftmost(value.String(), least)
 
 		// The printer starts a flow collection without a tag or an anchor
-		// on the line below its key when its indent level is deeper.
-		if inner == value && collection(value) &&
-			key.GetToken().Position.IndentLevel < value.GetToken().Position.IndentLevel {
-			indent = min(indent, value.GetToken().Position.Column-1)
+		// on the line below its key when its indent level is deeper. A
+		// program can build the collection without a position.
+		if tk := value.GetToken(); inner == value && collection(value) && tk != nil && tk.Position != nil &&
+			key.GetToken().Position.IndentLevel < tk.Position.IndentLevel {
+			indent = min(indent, tk.Position.Column-1)
 		}
 	}
 
@@ -1515,7 +1566,11 @@ func rightOfKey(key, value ast.Node) (ast.Node, bool) {
 		return value, false
 	}
 
-	return movedValue{StringNode: ast.String(value.GetToken()), value: value, spaces: column + 2 - indent}, true
+	// A program can build a collection without a token, and [ast.String]
+	// panics on a nil token.
+	text := &ast.StringNode{BaseNode: &ast.BaseNode{}, Token: value.GetToken()}
+
+	return movedValue{StringNode: text, value: value, spaces: column + 2 - indent}, true
 }
 
 // shiftedKey is the key of a block mapping entry that [shiftedEntry]
@@ -1676,13 +1731,13 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // prints as a [movedValue]. A block collection or a block scalar then sits
 // two columns right of the key. A flow collection starts on the line of the
 // key, and only its later lines move right. Every other value keeps its
-// columns. A block after the "?" of a block mapping also prints as a
-// [movedValue] when its lines do not sit right of the "?". Its lines then
-// sit two columns right of the "?".
-//
-// A program can put a document in a collection. A document that is the
-// value of a key or an entry of a sequence prints without the "---" and
-// "..." markers, as [documentValue] returns it.
+// columns. A block, a block collection, or a flow collection after the "?"
+// of a block mapping also prints as a [movedValue] when it sits too far
+// left. Its lines then sit two columns right of the "?", but the first line
+// of a flow collection sits on the line of the "?". A block sequence can sit
+// at the column of the "?". A key without a "?" prints after a "?" when it
+// is a tag or an anchor on a block collection, or on a flow collection of
+// more than one line, as [markedKey] describes.
 //
 // A program can also add an entry from any column to a block mapping, such
 // as an entry of another document. Every entry of a block mapping prints at
@@ -1715,12 +1770,12 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // such a string keeps its blank line.
 //
 // The copy holds a copy of each node that leads to such an alias, such a
-// key, such a comment, a block, such a string, such a null, such a
-// document, or such an entry. It also holds a copy of each entry above a
-// [movedValue] and of each entry that moves to the column of the first
-// entry. The same applies to each node that leads to a block collection in
-// a flow collection. It shares every other node with node. The printable
-// function does not change node.
+// key, such a comment, a block, such a string, such a null, or such an
+// entry. It also holds a copy of each entry above a [movedValue] and of
+// each entry that moves to the column of the first entry. The same applies
+// to each node that leads to a block collection in a flow collection. It
+// shares every other node with node. The printable function does not change
+// node.
 func printable(node ast.Node) ast.Node {
 	keep := false
 	p, _ := printableNode(node, &keep, false, false)
@@ -1846,14 +1901,17 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		block = block && !flow
 
 		value, ok := printableNode(n.Value, keep, key && !block, flow)
-		if !ok {
-			return node, false
+
+		// A program can build a "?" without a position. The node then
+		// prints as it is, because the "?" does not have a column.
+		if (block || !flow && (collection(value) || blockCollection(propsValue(value)))) && n.Start.Position != nil {
+			if moved, right := rightOfKey(n, value); right {
+				value, ok = moved, true
+			}
 		}
 
-		// A program can build a "?" without a position. The block then
-		// prints as it is, because the "?" does not have a column.
-		if block && n.Start.Position != nil {
-			value, _ = rightOfKey(n, value)
+		if !ok {
+			return node, false
 		}
 
 		c := *n
@@ -2057,10 +2115,7 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 			}
 		}
 
-		content, unwrapped := documentValue(v)
-		value, ok := printableNode(content, keep, false, flow)
-		ok = ok || unwrapped
-
+		value, ok := printableNode(v, keep, false, flow)
 		if !flow {
 			if entry, indented := indentEntry(value); indented {
 				value, ok = entry, true
@@ -2101,27 +2156,6 @@ func printableSequence(n *ast.SequenceNode, keep *bool, flow bool) (*ast.Sequenc
 	return &c, true
 }
 
-// documentValue returns the value of node and true when node is a document.
-// The value is the body of the document, or a null for a document that is
-// empty or holds only comments. DocumentValue returns node and false for
-// every other node. The go-yaml printer writes the "---" and "..." markers
-// of a document on lines of their own, and a collection cannot hold those
-// lines.
-func documentValue(node ast.Node) (ast.Node, bool) {
-	doc, ok := node.(*ast.DocumentNode)
-	if !ok || doc == nil {
-		return node, false
-	}
-
-	if _, comments := doc.Body.(*ast.CommentGroupNode); comments || astnode.IsNil(doc.Body) {
-		return ast.Null(token.New("null", "null", &token.Position{})), true
-	}
-
-	value, _ := documentValue(doc.Body)
-
-	return value, true
-}
-
 // printableEntry returns mv, or a copy of mv with its key and its value as
 // [printable] returns them. Keep has the meaning that [printableNode]
 // gives it, and flow reports whether mv sits in a flow collection. It also
@@ -2136,14 +2170,18 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	restyled := flow && !mv.IsFlowStyle
 	flow = flow || mv.IsFlowStyle
 	afterKeep := *keep
-	key, keyCopied := printableNode(mv.Key, keep, true, flow)
+
+	node := mv.Key
+	if !flow {
+		node = markedKey(node)
+	}
+
+	key, keyCopied := printableNode(node, keep, true, flow)
 
 	// The ":" stands between a block in the key and the value.
 	*keep = false
 
-	content, unwrapped := documentValue(mv.Value)
-	value, valueCopied := printableNode(content, keep, false, flow)
-	valueCopied = valueCopied || unwrapped
+	value, valueCopied := printableNode(mv.Value, keep, false, flow)
 
 	k, ok := key.(ast.MapKeyNode)
 	if !ok {
@@ -2252,6 +2290,36 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	}
 
 	return &c, true
+}
+
+// markedKey returns key after a "?" when key is a tag or an anchor on a
+// block collection, or on a flow collection that prints on more than one
+// line. The printer also writes a block collection without entries on the
+// line below its tag or anchor, so such a key gets a "?" too. The parser
+// does not read such a key without a "?", but a program can put such a
+// collection under the tag of a key. The go-yaml printer then writes the ":"
+// after the last line of the collection. The text "!t\n- a\n- b: c" reads
+// back as a sequence whose last entry holds the value. A decode refuses a
+// flow collection of more than one line as a key. The "?" sits at the place
+// of the key, and it links to the token before the key. MarkedKey returns
+// every other key as it is.
+//
+// MarkedKey also returns key when the tag or the anchor stands on a mapping
+// entry without a mapping. The printer writes such an entry on the line of
+// its tag or anchor. After a "?", the text then reads back with the tag or
+// the anchor on the key of the entry. Without the "?", a decode refuses
+// most of these texts, such as "!t b: 1: 2".
+func markedKey(key ast.MapKeyNode) ast.MapKeyNode {
+	inner := propsValue(key)
+	if _, entry := inner.(*ast.MappingValueNode); entry || !collection(inner) ||
+		!blockCollection(inner) && !strings.Contains(key.String(), "\n") {
+		return key
+	}
+
+	start := *key.GetToken()
+	start.Type, start.Value, start.Origin = token.MappingKeyType, "?", "?"
+
+	return &ast.MappingKeyNode{BaseNode: &ast.BaseNode{}, Start: &start, Value: key}
 }
 
 // fullKey is the node under the tag or the anchor of a key, or the name of
@@ -2565,12 +2633,11 @@ func withContent(node, content ast.Node) ast.Node {
 }
 
 // movedKey returns key, a copy that [printableKey] made of the node under
-// tag, with a copy of its token at the column of tag. The token of the
+// tag, with a copy of its token at the position of tag. The token of the
 // copy links to the token before tag. Key is an anchor or a null.
 func movedKey(key ast.MapKeyNode, tag *token.Token) ast.MapKeyNode {
 	tk := *key.GetToken()
-	pos := *tk.Position
-	pos.Column = tag.Position.Column
+	pos := *tag.Position
 	tk.Position = &pos
 	tk.Prev = tag.Prev
 

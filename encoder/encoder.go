@@ -939,7 +939,16 @@ func newDocEncoder(c config) *docEncoder {
 // scalar at a column too far left for the key, such as a node of another
 // document. Encode writes a block collection or a block scalar there two
 // columns right of the key, and a flow collection on the line of the key.
-// So the root of "b: 1" as the value of a writes as "a:\n  b: 1".
+// So the root of "b: 1" as the value of a writes as "a:\n  b: 1". Encode
+// also moves a collection that sits too far left after the "?" of an
+// explicit key. A block mapping then sits right of the "?", and so do the
+// later lines of a flow collection. A block sequence can sit at the column
+// of the "?". A program can put a block collection, or a flow collection of
+// more than one line, under a tag or an anchor of a key without a "?".
+// Encode writes the "?" of such a key, as in "? !t\n  b: 1\n: c". It does
+// not write a "?" for a lone [*ast.MappingValueNode] under the tag or the
+// anchor of such a key in a block mapping. That encode fails, or it writes
+// the tag or the anchor on the key of the entry.
 //
 // A program can also put a block scalar in a flow collection, which cannot
 // hold one. Encode writes the text of the block there as a string in
@@ -952,10 +961,15 @@ func newDocEncoder(c config) *docEncoder {
 // "{a: \"x, y\"}". It writes a plain string such as "b: c" without quotes
 // there too.
 //
-// A program can also make a whole [*ast.DocumentNode] the value of a key or
-// an entry of a sequence in an AST node. Encode writes the body of the
-// document there, without the "---" and "..." markers. It writes null there
-// for a document that is empty or holds only comments.
+// A program can also put a whole [*ast.DocumentNode] in an AST node. The
+// document can be the value of a key, an entry of a sequence, or the node
+// under a tag or an anchor. It can also be the node after the "?" of an
+// explicit key. Encode writes the body of the document there, without the
+// "---" and "..." markers. It writes null there for a document that is
+// empty or holds only comments. Under a "!!str" or "!!binary" tag, such a
+// document writes as the empty string. Under every other tag, it writes as
+// an empty node does, as in "a: !t", because a decode reads "!t null" as
+// the string "null".
 //
 // A program can add an entry from any column to a block mapping, such as an
 // entry of another document or of a flow mapping. Encode writes each entry

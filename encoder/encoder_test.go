@@ -6695,6 +6695,426 @@ func TestMarshal_documentInSequenceAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_documentUnderNodeAST checks an encode of a document that a
+// program put under a tag or an anchor, or after the "?" of an explicit key.
+// The encode writes the value of the document without its markers and does
+// not change the node. The rows without a document hold a block collection
+// at the column that the root of a document has.
+func TestMarshal_documentUnderNodeAST(t *testing.T) {
+	t.Parallel()
+
+	// The niceyaml parser keeps the comment above the entry b, so the go-yaml
+	// printer writes this mapping on two lines.
+	flowLines := ast.Document(
+		token.New("---", "---", &token.Position{}),
+		yamltest.FirstDocument(t, "---\n{a: 1, # c\n b: 2}\n").AST(),
+	)
+
+	entry, ok := goYAMLBody(t, "b: 1\n").(*ast.MappingNode)
+	require.True(t, ok)
+
+	tcs := map[string]struct {
+		// Holds one node under a tag, an anchor, or a "?", which value
+		// replaces.
+		input string
+		value ast.Node
+		want  string
+	}{
+		"tag in a sequence": {
+			input: "- !t 1\n- 2\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "- !t 3\n- 2\n",
+		},
+		"anchor in a sequence": {
+			input: "- &x 1\n- 2\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "- &x 3\n- 2\n",
+		},
+		"tag in a mapping": {
+			input: "a: !t 1\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "a: !t 3\n",
+		},
+		"anchor in a mapping": {
+			input: "a: &x 1\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "a: &x 3\n",
+		},
+		"tag in a flow sequence": {
+			input: "[!t 1, 2]\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "[!t 3, 2]\n",
+		},
+		"tag at the root": {
+			input: "!t 1\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "!t 3\n",
+		},
+		"anchor under a tag": {
+			input: "a: !!str &x 1\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "a: !!str &x 3\n",
+		},
+		"end marker": {
+			input: "a: !t 1\nb: 2\n",
+			value: goYAMLDocument(t, "3\n...\n"),
+			want:  "a: !t 3\nb: 2\n",
+		},
+		"mapping under a tag": {
+			input: "a: !t 1\n",
+			value: goYAMLDocument(t, "---\nb: 1\nc: 2\n"),
+			want:  "a: !t\n  b: 1\n  c: 2\n",
+		},
+		"sequence under an anchor": {
+			input: "- &x 1\n- 2\n",
+			value: goYAMLDocument(t, "---\n- 3\n- 4\n"),
+			want:  "- &x\n  - 3\n  - 4\n- 2\n",
+		},
+		"literal block under a tag": {
+			input: "a: !t 1\nb: 2\n",
+			value: goYAMLDocument(t, "--- |\n  p\n  q\n"),
+			want:  "a: !t |\n  p\n  q\nb: 2\n",
+		},
+		"written null under a str tag": {
+			input: "a: !!str &x 1\n",
+			value: goYAMLDocument(t, "--- ~\n"),
+			want:  "a: !!str &x \"~\"\n",
+		},
+		"written null under a tag": {
+			input: "a: !t 1\n",
+			value: goYAMLDocument(t, "--- ~\n"),
+			want:  "a: !t null\n",
+		},
+		"empty document under a tag": {
+			input: "a: !t 1\nb: 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: !t \nb: 2\n",
+		},
+		"empty document under a tag with an anchor": {
+			input: "a: !t &x 1\nb: *x\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: !t &x\nb: *x\n",
+		},
+		"empty document under a map tag": {
+			input: "a: !!map {}\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: !!map \n",
+		},
+		"empty document under a seq tag": {
+			input: "a: !!seq []\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: !!seq \n",
+		},
+		"empty document under a tag in an explicit key": {
+			input: "? !t 1\n: 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "null: 2\n",
+		},
+		"empty document under an anchor": {
+			input: "[&x 1, 2]\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "[&x null, 2]\n",
+		},
+		"empty document under a str tag": {
+			input: "[!!str 1, 2]\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "[!!str \"\", 2]\n",
+		},
+		"empty document under a binary tag": {
+			input: "a: !!binary MQ==\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: !!binary \"\"\n",
+		},
+		"empty document under a str tag with an anchor in a key": {
+			input: "!!str &x 1 : 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "!!str &x \"\": 2\n",
+		},
+		"document of comments under a tag": {
+			input: "[!t 1, 2]\n",
+			value: goYAMLDocument(t, "---\n# c\n"),
+			want:  "[null, 2]\n",
+		},
+		"explicit key": {
+			input: "? 1\n: 2\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "3: 2\n",
+		},
+		"explicit key in a flow mapping": {
+			input: "{? 1 : 2}\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "{? 3: 2}\n",
+		},
+		"end marker in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: goYAMLDocument(t, "3\n...\n"),
+			want:  "3: 2\n",
+		},
+		"empty document in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "null: 2\n",
+		},
+		"tag in an explicit key": {
+			input: "? !t 1\n: 2\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "!t 3: 2\n",
+		},
+		"literal block in an explicit key": {
+			input: "? !t 1\n: 2\n",
+			value: goYAMLDocument(t, "--- |-\n  p\n  q\n"),
+			want:  "!t \"p\\nq\": 2\n",
+		},
+		"mapping in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: goYAMLDocument(t, "---\nb: 1\nc: 2\n"),
+			want:  "? \n  b: 1\n  c: 2\n: 2\n",
+		},
+		"mapping under a tag in an explicit key": {
+			input: "? !t 1\n: 2\n",
+			value: goYAMLDocument(t, "---\nb: 1\n"),
+			want:  "? !t\n  b: 1\n: 2\n",
+		},
+		"sequence in a nested explicit key": {
+			input: "x:\n  ? 1\n  : 2\n",
+			value: goYAMLDocument(t, "---\n- 3\n- 4\n"),
+			want:  "x:\n  ? \n    - 3\n    - 4\n  : 2\n",
+		},
+		"mapping without a document in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: goYAMLBody(t, "b: 1\n"),
+			want:  "? \n  b: 1\n: 2\n",
+		},
+		"mapping entry without a mapping in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: ast.Document(token.New("---", "---", &token.Position{}), entry.Values[0]),
+			want:  "? \n  b: 1\n: 2\n",
+		},
+		"tagged key": {
+			input: "!t 1 : 2\n",
+			value: goYAMLDocument(t, "---\n3\n"),
+			want:  "!t 3: 2\n",
+		},
+		"sequence in a tagged key": {
+			input: "!t 1 : 2\n",
+			value: goYAMLDocument(t, "---\n- 3\n- 4\n"),
+			want:  "? !t\n- 3\n- 4\n: 2\n",
+		},
+		"mapping in an anchored key": {
+			input: "- a: 1\n\n  &x 1 : 2\n  z: 3\n",
+			value: goYAMLDocument(t, "---\nb: 1\nc: 2\n"),
+			want:  "- a: 1\n\n  ? &x\n    b: 1\n    c: 2\n  : 2\n  z: 3\n",
+		},
+		"sequence without a document in a tagged key": {
+			input: "!t 1 : 2\n",
+			value: goYAMLBody(t, "- 3\n- 4\n"),
+			want:  "? !t\n- 3\n- 4\n: 2\n",
+		},
+		"flow mapping of two lines in a nested explicit key": {
+			input: "x:\n  ? 1\n  : 2\n",
+			value: flowLines,
+			want:  "x:\n  ? {a: 1, b: 2}\n  : 2\n",
+		},
+		"flow mapping of two lines in a tagged key": {
+			input: "!t 1 : 2\n",
+			value: flowLines,
+			want:  "? !t {a: 1, b: 2}\n: 2\n",
+		},
+		"block mapping without entries in a tagged key": {
+			input: "!t 1 : 2\n",
+			value: ast.Document(
+				token.New("---", "---", &token.Position{Line: 1, Column: 1}),
+				ast.Mapping(token.New("{", "{", &token.Position{Line: 1, Column: 1}), false),
+			),
+			want: "? !t {}\n: 2\n",
+		},
+		"block sequence without entries in a nested anchored key": {
+			input: "x:\n  &x 1 : 2\n",
+			value: ast.Sequence(token.New("[", "[", &token.Position{Line: 1, Column: 1}), false),
+			want:  "x:\n  ? &x []\n  : 2\n",
+		},
+		"mapping under a tag in a flow mapping": {
+			input: "{a: !t 1}\n",
+			value: goYAMLDocument(t, "---\nb: 1\nc: 2\n"),
+			want:  "{a: !t {b: 1, c: 2}}\n",
+		},
+		"sequence under an anchor in a flow sequence": {
+			input: "[&x 1, 2]\n",
+			value: goYAMLDocument(t, "---\n- 3\n- 4\n"),
+			want:  "[&x [3, 4], 2]\n",
+		},
+		"mapping in an explicit key of a flow mapping": {
+			input: "{? 1 : 2}\n",
+			value: goYAMLDocument(t, "---\nb: 1\n"),
+			want:  "{? {b: 1}: 2}\n",
+		},
+		"empty document in a tagged key of a flow mapping": {
+			input: "{!t 1 : 2}\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "{null: 2}\n",
+		},
+		"empty document under a tag with an anchor in a flow sequence": {
+			input: "[!t &x 1, 2]\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "[&x null, 2]\n",
+		},
+		"empty document in a tagged key below a blank line": {
+			input: "a: 1\n\n!t 1 : 2\n",
+			value: goYAMLDocument(t, "---\n"),
+			want:  "a: 1\n\nnull: 2\n",
+		},
+		"document of an anchor in a tagged key below a blank line": {
+			input: "a: 1\n\n!t 1 : 2\n",
+			value: yamltest.FirstDocument(t, "--- &y\n").AST(),
+			want:  "a: 1\n\n&y null: 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			var held *ast.Node
+
+			astnode.Inspect(root, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.TagNode:
+					held = &n.Value
+				case *ast.AnchorNode:
+					held = &n.Value
+				case *ast.MappingKeyNode:
+					held = &n.Value
+				}
+
+				return true
+			})
+
+			require.NotNil(t, held)
+
+			*held = tc.value
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+			assert.Same(t, tc.value, *held)
+		})
+	}
+}
+
+// TestMarshal_nodeWithoutPositionAST checks an encode of a node that a
+// program built without a position and put in a parsed collection.
+func TestMarshal_nodeWithoutPositionAST(t *testing.T) {
+	t.Parallel()
+
+	tag := ast.Tag(token.New("!t", "!t", nil))
+	tag.Value = goYAMLDocument(t, "---\n")
+
+	block, ok := goYAMLBody(t, "b: 1\n").(*ast.MappingNode)
+	require.True(t, ok)
+
+	block.Start = nil
+
+	tcs := map[string]struct {
+		// Holds a "?" or a sequence. Value replaces the node after the "?" or
+		// the first entry of the sequence.
+		input string
+		value ast.Node
+		want  string
+	}{
+		"flow sequence in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: ast.Sequence(token.New("[", "[", nil), true),
+			want:  "? []\n: 2\n",
+		},
+		"flow sequence without a token in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: &ast.SequenceNode{BaseNode: &ast.BaseNode{}, IsFlowStyle: true},
+			want:  "? []\n: 2\n",
+		},
+		"block mapping without a token in an explicit key": {
+			input: "? 1\n: 2\n",
+			value: block,
+			want:  "? \n  b: 1\n: 2\n",
+		},
+		"tag on an empty document in a sequence": {
+			input: "- 1\n- 2\n",
+			value: tag,
+			want:  "- !t \n- 2\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			switch n := root.(type) {
+			case *ast.SequenceNode:
+				n.Values[0] = tc.value
+			case *ast.MappingNode:
+				explicit, ok := n.Values[0].Key.(*ast.MappingKeyNode)
+				require.True(t, ok)
+
+				explicit.Value = tc.value
+
+			default:
+				require.Failf(t, "unexpected root", "%T", root)
+			}
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+		})
+	}
+}
+
+// TestMarshal_entryInMarkedKeyAST checks that an encode refuses the mapping
+// entry "b: 1", without a mapping, under the tag or the anchor of a key. The
+// printer writes the entry on the line of the tag or the anchor, which then
+// belongs to the key of the entry.
+func TestMarshal_entryInMarkedKeyAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"tag": {
+			input: "!t 1 : 2\n",
+		},
+		"anchor": {
+			input: "&x 1 : 2\nz: *x\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			mapping, ok := root.(*ast.MappingNode)
+			require.True(t, ok)
+
+			inner, ok := goYAMLBody(t, "b: 1\n").(*ast.MappingNode)
+			require.True(t, ok)
+
+			switch key := mapping.Values[0].Key.(type) {
+			case *ast.TagNode:
+				key.Value = inner.Values[0]
+			case *ast.AnchorNode:
+				key.Value = inner.Values[0]
+			default:
+				require.Failf(t, "unexpected key", "%T", key)
+			}
+
+			_, err := encoder.Marshal(t.Context(), root)
+			require.ErrorIs(t, err, encoder.ErrEncode)
+		})
+	}
+}
+
 // TestMarshal_emptyDocumentValueAST checks an encode of a document without
 // a value that a program made the value of a key. The go-yaml printer panics
 // on a key with an empty document, so the test does not print the node.
