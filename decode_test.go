@@ -52555,6 +52555,85 @@ func TestDocument_Decode_TextOfAliasPastItsBlockNode(t *testing.T) {
 	}
 }
 
+func TestDocument_Decode_TextOfAliasWithCRLF(t *testing.T) {
+	t.Parallel()
+
+	// Each line of an alias that the text writes out ends with the line
+	// break of the same line of the anchor.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"mapping": {
+			input: "a: &q\r\n  x: 1\r\n  y: 2\r\nb: *q\r\n",
+			want:  "a: &q\r\n  x: 1\r\n  y: 2\r\nb:\r\n  x: 1\r\n  y: 2\r\n",
+		},
+		"sequence in a sequence entry": {
+			input: "a: &q\r\n  - 1\r\n  - 2\r\nb:\r\n  - *q\r\n  - 3\r\n",
+			want:  "a: &q\r\n  - 1\r\n  - 2\r\nb:\r\n  -\r\n    - 1\r\n    - 2\r\n  - 3\r\n",
+		},
+		"alias inside the anchor of an alias": {
+			input: "a: &q\r\n  x: 1\r\nb: &r\r\n  s: *q\r\n  t: 2\r\nc: *r\r\n",
+			want:  "a: &q\r\n  x: 1\r\nb: &r\r\n  s:\r\n    x: 1\r\n  t: 2\r\nc:\r\n  s:\r\n    x: 1\r\n  t: 2\r\n",
+		},
+		"alias right of the indent of its line": {
+			input: "a: &q\r\n  x: 1\r\n  y: 2\r\nb:\r\n  - - c: *q\r\n      d: 3\r\n",
+			want:  "a: &q\r\n  x: 1\r\n  y: 2\r\nb:\r\n  - - c:\r\n       x: 1\r\n       y: 2\r\n      d: 3\r\n",
+		},
+		"empty line and comment line": {
+			input: "a: &q\r\n  x: 1\r\n\r\n  # c\r\n  y: 2\r\nb: *q\r\n",
+			want:  "a: &q\r\n  x: 1\r\n\r\n  # c\r\n  y: 2\r\nb:\r\n  x: 1\r\n\r\n  # c\r\n  y: 2\r\n",
+		},
+		"line comment of the alias": {
+			input: "a: &q\r\n  x: 1\r\n  y: 2\r\nb: *q # c\r\nd: 3\r\n",
+			want:  "a: &q\r\n  x: 1\r\n  y: 2\r\nb: # c\r\n  x: 1\r\n  y: 2\r\nd: 3\r\n",
+		},
+		"block scalar": {
+			input: "a: &q |\r\n  x\r\n\r\n  y\r\nb: *q\r\n",
+			want:  "a: &q |\r\n  x\r\n\r\n  y\r\nb: |\r\n  x\r\n\r\n  y\r\n",
+		},
+		"flow sequence on two lines": {
+			input: "a: &q [1,\r\n  2]\r\nb: *q\r\n",
+			want:  "a: &q [1,\r\n  2]\r\nb: [1,\r\n  2]",
+		},
+		// The text writes "\n" for a line break in a quoted scalar, because
+		// go-yaml reads a CRLF there as two line breaks.
+		"quoted scalar on two lines": {
+			input: "a: &q\r\n  x: \"1\r\n    2\"\r\n  y: 2\r\nb: *q\r\n",
+			want:  "a: &q\r\n  x: \"1\n    2\"\r\n  y: 2\r\nb:\r\n  x: \"1\n    2\"\r\n  y: 2\r\n",
+		},
+		"line breaks of both kinds": {
+			input: "a: &q\r\n  x: 1\n  y: 2\r\nb: *q\r\n",
+			want:  "a: &q\r\n  x: 1\n  y: 2\r\nb:\r\n  x: 1\n  y: 2\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+
+			var upstream any
+
+			err = yaml.Unmarshal([]byte(got.text), &upstream)
+			require.NoError(t, err)
+			assert.Equal(t, want, upstream)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfHeadCommentBeforeAlias(t *testing.T) {
 	t.Parallel()
 

@@ -1238,6 +1238,9 @@ func writtenQuoted(lit *ast.LiteralNode) bool {
 // each line. It gives the size of the text before it builds it.
 type aliasLayout struct {
 	lines []string
+	// breaks holds the line break after each line, "\r\n" or "\n". The
+	// element of the last line is empty.
+	breaks []string
 	// add counts the spaces that each line after the first gains, when
 	// the line is not empty.
 	add int
@@ -1247,7 +1250,9 @@ type aliasLayout struct {
 // with the indent of the alias. The first line follows the alias on its
 // line, or it is empty when text starts with a line break, so it stays as
 // it is. Each later line that is not empty takes indent spaces. Each
-// "\r\n" and each lone "\r" of text ends a line as "\n" does.
+// "\r\n", each "\n", and each lone "\r" of text ends a line. The layout keeps
+// each "\r\n", so the lines of the alias end as the lines of the anchor do. It
+// writes "\n" for a lone "\r".
 //
 // The indent of the line of the alias places the later lines of the
 // anchor only when the block node that holds the alias starts its line.
@@ -1257,7 +1262,14 @@ type aliasLayout struct {
 // there, or reads it as an entry of an outer collection. So the alias
 // shifts the later lines past that node, as indentPast shifts them.
 func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
-	l := aliasLayout{lines: strings.Split(normalizeNewLineChars(text), "\n"), add: indent}
+	count := lineBreaks(text) + 1
+	l := aliasLayout{lines: make([]string, count), breaks: make([]string, count), add: indent}
+	for i := range count - 1 {
+		end := strings.IndexAny(text, "\r\n")
+		l.lines[i], l.breaks[i] = text[:end], lineBreakIn(text[end:min(end+2, len(text))])
+		text = text[end+len(l.breaks[i]):]
+	}
+	l.lines[count-1] = text
 	if least, ok := leastIndent(l.lines[1:]); ok {
 		l.add = max(indent, f.block+1-least)
 	}
@@ -1275,9 +1287,9 @@ func (l *aliasLayout) pad(i int, line string) int {
 
 // size returns the bytes of the text that l writes.
 func (l *aliasLayout) size() int {
-	n := len(l.lines) - 1
+	n := 0
 	for i, line := range l.lines {
-		n += l.pad(i, line) + len(line)
+		n += l.pad(i, line) + len(line) + len(l.breaks[i])
 	}
 	return n
 }
@@ -1288,9 +1300,6 @@ func (l *aliasLayout) text() string {
 	var b strings.Builder
 	b.Grow(l.size())
 	for i, line := range l.lines {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
 		spaces := l.pad(i, line)
 		for spaces > 0 {
 			k := min(spaces, len(blanks))
@@ -1298,6 +1307,7 @@ func (l *aliasLayout) text() string {
 			spaces -= k
 		}
 		b.WriteString(line)
+		b.WriteString(l.breaks[i])
 	}
 	return b.String()
 }
