@@ -21,8 +21,8 @@ type listError struct {
 func (e *listError) Error() string   { return e.msg }
 func (e *listError) Unwrap() []error { return e.errs }
 
-// asError holds several errors, and its As method sets a target of type
-// [matchError], which it holds nowhere.
+// asError holds several errors. Its As method sets a target of type
+// [matchError], although none of those errors has that type.
 type asError struct {
 	listError
 }
@@ -36,7 +36,7 @@ func (*asError) As(target any) bool {
 	return ok
 }
 
-// matchError matches errA for errors.Is, and wraps nothing.
+// matchError matches errA for errors.Is, but it does not wrap an error.
 type matchError struct{}
 
 func (matchError) Error() string        { return "match" }
@@ -63,8 +63,8 @@ func TestJoin(t *testing.T) {
 
 	tcs := map[string]struct {
 		errs []error
-		// The message of the error Join returns, which is nil when want is
-		// empty.
+		// The message of the error that Join returns, or empty when Join
+		// returns nil.
 		want string
 		// Whether Join returns the first error itself.
 		same bool
@@ -230,12 +230,12 @@ func TestRejoin(t *testing.T) {
 
 	tcs := map[string]struct {
 		joined error
-		// The error errors.As finds in the result for a target of its
-		// type, or nil.
+		// The error that errors.As finds in the result for a target of its
+		// type. When it is nil, the test does not call errors.As.
 		as       error
 		branches []error
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 		want      string
 		join      bool
@@ -298,13 +298,13 @@ func TestRewrap(t *testing.T) {
 
 	tcs := map[string]struct {
 		wrapper error
-		// The error errors.As finds in the result for a target of its
-		// type, or nil.
+		// The error that errors.As finds in the result for a target of its
+		// type. When it is nil, the test does not call errors.As.
 		as       error
 		msg      string
 		branches []error
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 	}{
 		"wrapper": {
@@ -312,7 +312,7 @@ func TestRewrap(t *testing.T) {
 			msg:      "a: c",
 			branches: []error{errA, errC},
 			// The stand-in matches the wrapper itself and its own
-			// branches, not a branch it replaced.
+			// branches, not a branch that it replaced.
 			is:    []error{wrapper, errA, errC},
 			isNot: []error{errB},
 		},
@@ -360,13 +360,13 @@ func TestRebranch(t *testing.T) {
 
 	tcs := map[string]struct {
 		multi error
-		// The error errors.As finds in the result for a target of its
-		// type, or nil.
+		// The error that errors.As finds in the result for a target of its
+		// type. When it is nil, the test does not call errors.As.
 		as       error
 		msg      string
 		branches []error
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 	}{
 		"error of another type": {
@@ -374,7 +374,7 @@ func TestRebranch(t *testing.T) {
 			msg:      "a; c",
 			branches: []error{errA, errC},
 			// The stand-in matches the error itself and its own branches,
-			// not a branch it replaced.
+			// not a branch that it replaced.
 			is:    []error{list, errA, errC},
 			isNot: []error{errB},
 			as:    list,
@@ -429,13 +429,13 @@ func TestReplace(t *testing.T) {
 	tcs := map[string]struct {
 		wrapper error
 		err     error
-		// The error errors.As finds in the result for a target of its
-		// type, or nil.
+		// The error that errors.As finds in the result for a target of its
+		// type. When it is nil, the test does not call errors.As.
 		as     error
 		msg    string
 		beside []error
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 	}{
 		"wrapper": {
@@ -493,8 +493,8 @@ func TestWrap(t *testing.T) {
 	tcs := map[string]struct {
 		err error
 		msg string
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 	}{
 		"error": {
@@ -527,8 +527,8 @@ func TestWrap(t *testing.T) {
 				require.NotErrorIs(t, got, err)
 			}
 
-			// The result matches only through what it wraps, so a target
-			// of no type the chain holds stays unset.
+			// The result matches a target only through what it wraps, and
+			// the chain does not hold a listError.
 			var list *listError
 
 			assert.NotErrorAs(t, got, &list)
@@ -542,8 +542,8 @@ func TestWrapErrors(t *testing.T) {
 	tcs := map[string]struct {
 		msg      string
 		branches []error
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 	}{
 		"branches": {
@@ -595,13 +595,13 @@ func TestMap(t *testing.T) {
 
 	tcs := map[string]struct {
 		err error
-		// The error errors.As finds in the result for a target of its
-		// type, or nil.
+		// The error that errors.As finds in the result for a target of its
+		// type. When it is nil, the test does not call errors.As.
 		as error
-		// The errors the result unwraps to.
+		// The errors that the result unwraps to.
 		unwraps []error
-		// The errors the result matches for errors.Is, and those it does
-		// not.
+		// The errors that the result matches for errors.Is, and those that
+		// it does not match.
 		is, isNot []error
 		want      string
 		changed   bool
@@ -611,7 +611,8 @@ func TestMap(t *testing.T) {
 			want:    "c\nb",
 			changed: true,
 			unwraps: []error{errC, errB},
-			// The copy keeps the join it stands in for, which f keeps.
+			// The function does not change the join, so the copy stands in
+			// for the same join.
 			is:    []error{list, errC},
 			isNot: []error{errA},
 			as:    list,
