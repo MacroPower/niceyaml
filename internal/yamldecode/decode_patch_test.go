@@ -20242,6 +20242,103 @@ func TestUnmarshalerBytesEscapedQuoteAtLineStart(t *testing.T) {
 	}
 }
 
+func TestUnmarshalerBytesEscapedSpaceBeforeLineBreak(t *testing.T) {
+	t.Parallel()
+
+	// Go-yaml drops a space that an escape writes at the end of a line of a
+	// double-quoted scalar. So the text that an unmarshaler gets writes such a
+	// scalar with Go's quoting of its value.
+	tcs := map[string]struct {
+		src  string
+		want string
+	}{
+		"escaped space": {
+			src:  "v:\n  k: \"a\\ \n    b\"\n",
+			want: `k: "a  b"`,
+		},
+		"hex escape": {
+			src:  "v:\n  k: \"a\\x20\n    b\"\n",
+			want: `k: "a  b"`,
+		},
+		"utf-16 escape": {
+			src:  "v:\n  k: \"a\\u0020\n    b\"\n",
+			want: `k: "a  b"`,
+		},
+		"utf-32 escape": {
+			src:  "v:\n  k: \"a\\U00000020\n    b\"\n",
+			want: `k: "a  b"`,
+		},
+		"crlf after the escape": {
+			src:  "v:\r\n  k: \"a\\x20\r\n    b\"\r\n",
+			want: `k: "a  b"`,
+		},
+		"spaces after the escape": {
+			src:  "v:\n  k: \"a\\x20  \n    b\"\n",
+			want: `k: "a  b"`,
+		},
+		"empty line after the escape": {
+			src:  "v:\n  k: \"a\\x20\n\n    b\"\n",
+			want: `k: "a \nb"`,
+		},
+		"escaped line break and empty line after the escape": {
+			src:  "v:\n  k: \"a\\x20\\\n\n    b\"\n",
+			want: `k: "a \nb"`,
+		},
+		"flow sequence": {
+			src:  "v: [\"a\\x20\n  b\", 1]\n",
+			want: `["a  b", 1]`,
+		},
+		"alias": {
+			src:  "a: &x \"a\\x20\n  b\"\nv:\n  k: *x\n",
+			want: `k: "a  b"`,
+		},
+		"escaped line break after the escape": {
+			src:  "v:\n  k: \"a\\x20\\\n    b\"\n",
+			want: "k: \"a\\x20\\\n  b\"",
+		},
+		"text after the escape": {
+			src:  "v:\n  k: \"a\\x20b\n    c\"\n",
+			want: "k: \"a\\x20b\n  c\"",
+		},
+		"other escape after the escape": {
+			src:  "v:\n  k: \"a\\x20\\x41\n    c\"\n",
+			want: "k: \"a\\x20\\x41\n  c\"",
+		},
+		"escape before the closing quote": {
+			src:  "v:\n  k: \"a\n    b\\x20\"\n",
+			want: "k: \"a\n  b\\x20\"",
+		},
+		"space after an escaped backslash": {
+			src:  "v:\n  k: \"a\\\\ \n    b\"\n",
+			want: "k: \"a\\\\ \n  b\"",
+		},
+		"backslash in a single-quoted scalar": {
+			src:  "v:\n  k: 'a\\x20\n    b'\n",
+			want: "k: 'a\\x20\n  b'",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got struct{ V bytesValue }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &got))
+			assert.Equal(t, tc.want, got.V.s)
+
+			var want struct{ V any }
+
+			require.NoError(t, yaml.Unmarshal([]byte(tc.src), &want))
+
+			var stock any
+
+			require.NoError(t, up.Unmarshal([]byte(got.V.s), &stock))
+			assert.EqualValues(t, want.V, stock)
+		})
+	}
+}
+
 func TestUnmarshalerBytesPlainScalarTab(t *testing.T) {
 	t.Parallel()
 

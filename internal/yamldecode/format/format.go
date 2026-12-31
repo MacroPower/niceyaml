@@ -1450,10 +1450,10 @@ func (f *Formatter) writtenBreaks(tk *token.Token) int {
 // scanner gives those blanks to the scalar, and a colon can follow them,
 // as in "{'a'\t: 1}". Go-yaml refuses a tab between a quoted key and its
 // colon. When a tab stands between the quotes of tk, or when
-// blankAfterEscape reports the scalar, quoteTabs also writes Go's quoting of
-// the value of tk in place of the scalar. Each escape of Go's quoting is a
-// YAML escape, so go-yaml reads the value back. The other blanks and line
-// breaks around the scalar stay.
+// blankAfterEscape or escapedSpaceAtBreak reports the scalar, quoteTabs also
+// writes Go's quoting of the value of tk in place of the scalar. Each escape
+// of Go's quoting is a YAML escape, so go-yaml reads the value back. The
+// text keeps the other blanks and line breaks around the scalar.
 func quoteTabs(text string, tk *token.Token) string {
 	quote := byte('"')
 	if tk.Type == token.SingleQuoteType {
@@ -1465,7 +1465,8 @@ func quoteTabs(text string, tk *token.Token) string {
 		return text
 	}
 	scalar := text[open : end+1]
-	if strings.Contains(scalar, "\t") || quote == '\'' && blankAfterEscape(scalar) {
+	if strings.Contains(scalar, "\t") || quote == '\'' && blankAfterEscape(scalar) ||
+		quote == '"' && escapedSpaceAtBreak(scalar) {
 		scalar = strconv.Quote(tk.Value)
 	}
 	rest := text[end+1:]
@@ -1490,6 +1491,44 @@ func blankAfterEscape(scalar string) bool {
 		// without a line break after them.
 		if len(rest) < len(body) && (strings.HasPrefix(rest, " ") || rest == "" && i < len(lines)-1) {
 			return true
+		}
+	}
+	return false
+}
+
+// escapedSpaceAtBreak reports whether a line of scalar, a double-quoted scalar
+// with its quotes, ends in the escape of a space. Spaces and escaped line
+// breaks can stand between the escape and the line break. Go-yaml drops such a
+// space with the spaces that folding drops. So it reads "a b" for the value
+// "a  b" of "\"a\\x20\n b\"".
+func escapedSpaceAtBreak(scalar string) bool {
+	escaped := false
+	for i := 1; i < len(scalar)-1; i++ {
+		switch scalar[i] {
+		case ' ':
+		case '\n', '\r':
+			if escaped {
+				return true
+			}
+		case '\\':
+			i++
+			switch rest := scalar[i:]; {
+			case rest[0] == '\n' || rest[0] == '\r':
+				// The escaped line break writes nothing to the value.
+			case rest[0] == ' ':
+				escaped = true
+			default:
+				// Skip the digits of the escape, which are not text of the line.
+				escaped = false
+				for _, code := range []string{"x20", "u0020", "U00000020"} {
+					if strings.HasPrefix(rest, code) {
+						escaped = true
+						i += len(code) - 1
+					}
+				}
+			}
+		default:
+			escaped = false
 		}
 	}
 	return false

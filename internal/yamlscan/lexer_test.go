@@ -7389,6 +7389,66 @@ func TestTokenize_Values(t *testing.T) {
 			input: "a: \"b\\t\n  c\"",
 			want:  "b\t c",
 		},
+		"escaped space before a line break": {
+			// Go-yaml drops the escaped space and reads "a b".
+			input: "v: \"a\\ \n b\"",
+			want:  "a  b",
+		},
+		"hex escape of a space before a line break": {
+			// Go-yaml reads "a b".
+			input: "v: \"a\\x20\n b\"",
+			want:  "a  b",
+		},
+		"utf-16 escape of a space before a line break": {
+			// Go-yaml reads "a b".
+			input: "v: \"a\\u0020\n b\"",
+			want:  "a  b",
+		},
+		"utf-32 escape of a space before a line break": {
+			// Go-yaml reads "a b".
+			input: "v: \"a\\U00000020\n b\"",
+			want:  "a  b",
+		},
+		"escaped space before a crlf": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a\\ \r\n b\"",
+			want:  "a  b",
+		},
+		"escaped space before an empty line": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a\\x20\n\n b\"",
+			want:  "a \nb",
+		},
+		"escaped space before spaces, a tab, and a line break": {
+			// Go-yaml reads "a b". Folding drops the blanks of the source.
+			input: "v: \"a\\x20 \t \n b\"",
+			want:  "a  b",
+		},
+		"space before an escaped space before a line break": {
+			// Go-yaml reads "a b".
+			input: "v: \"a \\x20\n b\"",
+			want:  "a   b",
+		},
+		"escaped space alone on a line": {
+			// Go-yaml reads "a b".
+			input: "v: \"a\n \\x20\n b\"",
+			want:  "a   b",
+		},
+		"escaped space before an escaped line break and an empty line": {
+			// Go-yaml reads "a\nb".
+			input: "v: \"a\\x20\\\n\n b\"",
+			want:  "a \nb",
+		},
+		"space after an escaped backslash before a line break": {
+			// Control: go-yaml reads the same text.
+			input: "v: \"a\\\\ \n b\"",
+			want:  "a\\ b",
+		},
+		"escaped space on a line that ends in text": {
+			// Control: go-yaml reads the same text.
+			input: "v: \"a\\x20b \n c\"",
+			want:  "a b c",
+		},
 		"tab inside a plain scalar": {
 			// Go-yaml drops the tab and reads "bc".
 			input: "a: b\tc",

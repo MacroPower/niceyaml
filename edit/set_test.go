@@ -210,6 +210,14 @@ func TestNode_Set(t *testing.T) {
 			value:  2,
 			want:   "a: 'b\n  '' c'\nb: 2\n",
 		},
+		"value after a double-quoted value with an escaped space before a line break": {
+			// Go-yaml's lexer drops the escaped space. The check reads the
+			// text as YAML does.
+			before: "a: \"b\\x20\n  c\"\nb: 1\n",
+			path:   paths.Doc().Child("b"),
+			value:  2,
+			want:   "a: \"b\\x20\n  c\"\nb: 2\n",
+		},
 		"value after a key after a tab in a flow mapping": {
 			// Go-yaml's lexer refuses the key after the tab as a key
 			// indented by a tab. The check reads the text as YAML does.

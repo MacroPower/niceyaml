@@ -499,6 +499,10 @@ import (
 //     break there as an empty line. It reads the value "b ' c" as "b 'c"
 //     when a line break stands before the quote. It reads "b '\nc" when
 //     one stands on each side of it. The copy reads "b ' c" for both.
+//   - A space that an escape writes in a double-quoted scalar is content, so
+//     a line break after it does not fold it away. The lexer drops it with
+//     the unescaped spaces there. So it reads "a: \"b\\x20\n  c\"" as
+//     {a: "b c"}. The copy reads {a: "b  c"}.
 //   - A "#" opens a comment only after a space, a tab, or a line break, or
 //     at the start of the source. Outside a plain scalar, the copy reports
 //     a "#" that another rune precedes as an invalid token that runs to

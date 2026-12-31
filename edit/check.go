@@ -252,6 +252,8 @@ type finalParse struct {
 //   - It drops the spaces and tabs after an escaped quote that opens a line
 //     of a single-quoted scalar. It reads a line break after such a quote
 //     as an empty line.
+//   - It drops a space that an escape writes before a line break of a
+//     double-quoted scalar, as in "a: \"b\\x20\n  c\"".
 //   - It takes the indent of a block scalar whose first line opens with a
 //     tab from the rune after the tab, as in "a: |\n  \tfoo\n   bar\n".
 func (d *Doc) parseFinal(start string) func() finalParse {
@@ -403,6 +405,8 @@ func (d *Doc) parseFinal(start string) func() finalParse {
 //     as an empty line. So it reads the value "b ' c" as "b 'c" when a line
 //     break stands before the quote. It reads "b '\nc" when one stands on
 //     each side of it.
+//   - It drops a space that an escape writes before a line break of a
+//     double-quoted scalar. So it reads "b c" in "a: \"b\\x20\n  c\"".
 //   - It takes the indent of a block scalar whose first line opens with a
 //     tab from the rune after the tab. So it reads "\tfoo\nbar\n" in
 //     "a: |\n  \tfoo\n   bar\n", and it cuts the block of
