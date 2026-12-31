@@ -14,6 +14,9 @@
 // contains 5 elements (indices 5, 6, 7, 8, 9). Its length is End minus
 // Start.
 //
+// The coordinates and lengths that this package computes saturate at
+// [math.MinInt] and [math.MaxInt] instead of wrapping around.
+//
 // The tokens of go-yaml count lines and columns from 1. [NewFromToken]
 // converts the position of such a token to the 0-indexed coordinates of
 // this package. [Position.OneBased] returns the text of a position counted

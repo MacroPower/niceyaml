@@ -68,9 +68,7 @@ func (p Position) String() string {
 // OneBased returns the position as "line:col" with both fields counted
 // from 1, the way editors and build tools count. For example,
 // position.New(1, 6).OneBased() returns "2:7". The message of an error
-// bound to a source prints its position in this form. A field that holds
-// [math.MaxInt] prints as the decimal text of [math.MaxInt] + 1, and not
-// as the negative number that the int sum wraps to.
+// bound to a source prints its position in this form.
 func (p Position) OneBased() string {
 	return oneBased(p.Line) + ":" + oneBased(p.Col)
 }
@@ -130,9 +128,7 @@ func (r Range) String() string {
 //
 // An inverted range ends before its start, on an earlier line or at an
 // earlier column of the same line. An inverted range does not cover any
-// line, so LastLine returns a line before Start.Line. When Start.Line is
-// [math.MinInt], no line comes before it, so LastLine returns
-// [math.MinInt] instead of wrapping around.
+// line, so LastLine returns a line before Start.Line.
 func (r Range) LastLine() int {
 	if r.Start.Line == r.End.Line && r.End.Col < r.Start.Col {
 		return subSat(r.Start.Line, 1)
@@ -151,10 +147,7 @@ func (r Range) LastLine() int {
 // [go.jacobcolvin.com/niceyaml/line.View.Slice].
 //
 // For an inverted range, which does not cover any line, LineSpan returns
-// the empty span at Start.Line. The End of the span saturates at
-// [math.MaxInt] instead of wrapping around. A half-open span cannot hold
-// line [math.MaxInt], so the span of a range whose last line is
-// [math.MaxInt] leaves that line out.
+// the empty span at Start.Line.
 func (r Range) LineSpan() Span {
 	if r.inverted() {
 		return NewSpan(r.Start.Line, r.Start.Line)
@@ -183,9 +176,7 @@ func NewSpan(start, end int) Span {
 }
 
 // Len returns the length of the span, End minus Start. The length is
-// negative for a span whose Start is after its End. It saturates at
-// [math.MinInt] and [math.MaxInt] instead of wrapping around, so it keeps
-// the sign of a span wider than the int range.
+// negative for a span whose Start is after its End.
 func (s Span) Len() int {
 	return subSat(s.End, s.Start)
 }
@@ -217,8 +208,7 @@ func (s Span) String() string {
 type Spans []Span
 
 // Expand returns new spans with each span expanded by amount on both
-// sides. It decreases Start by amount and increases End by amount, and
-// each bound saturates at the int limits instead of wrapping around. A
+// sides. It decreases Start by amount and increases End by amount. A
 // negative amount shrinks the spans and can invert one. Expand does not
 // clamp the spans, so call [Spans.Clamp] afterward to keep them within
 // bounds.
@@ -376,17 +366,11 @@ func (rs Ranges) String() string {
 // windows overlap or touch share a span. GroupIndices accepts the indices
 // in any order and treats a negative context as 0.
 //
-// The threshold is 2*context + 1. In sorted order, each index joins the
-// span before it when the index is less than the End of that span plus the
-// threshold. The threshold saturates at [math.MaxInt] instead of wrapping
-// around, so a huge context merges all indices from 0 up into one span.
-//
 // The returned [Spans] are half-open [Start, End) and do not include the
 // context. Call [Spans.Expand] to add it.
 //
-// For example, with context=2 (threshold=5):
-//   - Indices [0, 4] merge into span [0, 5) because 4 < 0+1+5.
-//   - Indices [0, 6] form spans [0, 1) and [6, 7) because 6 >= 0+1+5.
+// For example, with a context of 2, the indices 0 and 5 share the span
+// [0, 6), but the indices 0 and 6 form the spans [0, 1) and [6, 7).
 func GroupIndices(indices []int, context int) Spans {
 	if len(indices) == 0 {
 		return nil
