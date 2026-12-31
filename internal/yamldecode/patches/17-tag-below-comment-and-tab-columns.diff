@@ -267,7 +267,7 @@
  			// The anchor holds a tag that stands before it in the
  			// document, as in "!!seq &x". The text keeps that order.
 @@ -5021,6 +5164,20 @@
- 	return props + "\n" + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
+ 	return props + lineBreak + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
  }
  
 +// flowTagProps writes the tag n after anchor, the flow text of the anchor

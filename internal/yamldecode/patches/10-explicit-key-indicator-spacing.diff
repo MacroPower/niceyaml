@@ -35,13 +35,12 @@
  			tk.Type == token.CommentType && tk.Position.Line == key.Start.Position.Line {
  			comment = tk.Origin
  		}
-@@ -1132,9 +1133,6 @@
- 		}
- 		breaks = lineBreakIn(end.String())
- 	}
+@@ -1132,8 +1133,5 @@
+ 		breaks = f.lineBreakAfter(cmp.Or(keyEnd(key), key.Start), text+comment)
+-	}
 -	if anchoredNull(key.Value) {
 -		trimmed += " null"
--	}
+ 	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
  	}
@@ -109,7 +108,7 @@
  	}
  	end += len(trimmed) + 1
  	if !endsLine(strings.TrimRight(line, " \t")) {
-@@ -1457,6 +1534,93 @@
+@@ -1457,6 +1534,97 @@
  	return text[:end] + line[:colon], line[colon:] + text[end:] + below
  }
  
@@ -186,15 +185,19 @@
 +// key out of the tokens, as in "? a # c\r\n", so the tokens can lack the line
 +// break after tk. The line break at the end of text, the text that the
 +// formatter writes for the key that tk ends, then decides. When text does not
-+// end with a line break either, a CRLF in any token of the parse gives a
-+// CRLF.
++// end with a line break either, a CRLF anywhere in the document gives a CRLF,
++// also in a token that the parser dropped. The value that the parser gives a
++// tag without content sits outside the tokens of the parse, so lineBreakAfter
++// reads the token after it.
 +func (f *Formatter) lineBreakAfter(tk *token.Token, text string) string {
-+	if o := f.holder(tk); o != nil {
-+		if lineBreak, ok := o.lineBreaks[tk]; ok {
-+			if end := text[len(strings.TrimRight(text, " \t\r\n")):]; lineBreak == "" && strings.ContainsAny(end, "\r\n") {
-+				return lineBreakIn(end)
++	for _, held := range []*token.Token{tk, tk.Next} {
++		for _, o := range f.origins {
++			if lineBreak, ok := o.lineBreaks[held]; ok {
++				if end := text[len(strings.TrimRight(text, " \t\r\n")):]; lineBreak == "" && strings.ContainsAny(end, "\r\n") {
++					return lineBreakIn(end)
++				}
++				return cmp.Or(lineBreak, "\r\n")
 +			}
-+			return cmp.Or(lineBreak, "\r\n")
 +		}
 +	}
 +	return lineBreakIn(text)
@@ -492,7 +495,7 @@
 +	switch {
 +	case commentOnLine(n.Start) && f.existsComment && f.flow == 0 && node != "" && start != nil &&
 +		start.Position != nil && start.Position.Line > n.Start.Position.Line:
-+		indicator += " \n"
++		indicator += " " + f.lineBreakAfter(n.Start, "")
 +	case startsWithLineBreak(node):
 +		indicator += " "
 +	}

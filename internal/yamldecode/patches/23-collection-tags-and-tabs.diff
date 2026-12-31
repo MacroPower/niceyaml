@@ -134,8 +134,8 @@
 +	return value + tail
 +}
 +
- // commentBreaks returns a line break for each line break in the text of
- // tk, a comment.
+ // commentBreaks returns the line breaks in the text of tk, a comment, as
+ // splitLines returns them.
  func commentBreaks(tk *token.Token) string {
 @@ -730,6 +805,7 @@
  		f.pair, f.pairIndent = pair, indent+1
@@ -158,7 +158,7 @@
  	}
  	f.pair = nil
 +	before = keyLeadTabs(before)
- 	lines := strings.Split(normalizeNewLineChars(before+after), "\n")
+ 	lines, breaks := splitLines(before + after)
  	colon := lineBreaks(before)
  	if colon > 0 {
 @@ -1043,14 +1119,14 @@
@@ -306,7 +306,7 @@
  }
  
  // scalarOrigin returns the origin text of tk, a scalar or the header of a
-@@ -1606,20 +1702,50 @@
+@@ -1606,20 +1702,54 @@
  // the scalar, it writes a space for each tab of the blanks right after
  // it, as quoteTabs does. Go-yaml refuses a tab between a quoted key and
  // its colon.
@@ -331,9 +331,10 @@
 +// the rest of such a scalar as the text of a block scalar, so it reads
 +// "b -c # d" where the document holds "b -c".
 +//
-+// niceyaml: flowPlain writes "\n" for each line break in the text of a
-+// scalar that is not plain. Go-yaml's scanner reads a CRLF between quotes
++// niceyaml: flowPlain writes "\n" for each line break between the quotes of
++// a scalar that is not plain. Go-yaml's scanner reads a CRLF between quotes
 +// as two line breaks, so it reads "a\nb" where the document holds "a b".
++// Each CRLF before or after the scalar remains.
  func (f *Formatter) flowPlain(n *ast.StringNode) string {
  	tk := n.Token
  	text := f.origin(tk)
@@ -342,7 +343,10 @@
 -		return text
 +	plain := tk != nil && tk.Type == token.StringType
 +	if !merge && !plain {
-+		return normalizeNewLineChars(text)
++		body := strings.TrimLeft(text, " \t\r\n")
++		content := strings.TrimRight(body, " \t\r\n")
++		lead, after := text[:len(text)-len(body)], body[len(content):]
++		return joinLines(splitLines(lead)) + normalizeNewLineChars(content) + joinLines(splitLines(after))
  	}
  	var tail string
 -	if cm := f.dropped[tk]; cm != nil && f.existsComment && strings.HasSuffix(text, cm.Origin) {
@@ -520,12 +524,19 @@
 +		if verbatim, ok := f.explicitKeyTag(prop); ok {
 +			props[i] = verbatim
 +			text = strings.Join(props, " ") + " " + body
-+		}
+ 		}
+-		indent := strings.Repeat(" ", tk.Position.Column-1)
+-		text := strings.TrimRight(key[start:], " \t")
+-		for i, prop := range props {
+-			if verbatim, ok := f.explicitKeyTag(prop); ok {
+-				props[i] = verbatim
+-				text = strings.Join(props, " ") + " " + body
+-			}
 +	}
 +	if quoted {
 +		text += " #"
 +	}
-+	return key[:start] + "? " + text + "\n" + strings.Repeat(" ", column), true
++	return key[:start] + "? " + text + f.lineBreakAfter(tk, "") + strings.Repeat(" ", column), true
 +}
 +
 +// collectionTagBeforeKey reports whether n, a collection tag of a block
@@ -639,14 +650,8 @@
 +		if next := getFirstToken(m.Values[1].Key); next != nil && next.Position != nil {
 +			column = next.Position.Column - 1
  		}
--		indent := strings.Repeat(" ", tk.Position.Column-1)
--		text := strings.TrimRight(key[start:], " \t")
--		for i, prop := range props {
--			if verbatim, ok := f.explicitKeyTag(prop); ok {
--				props[i] = verbatim
--				text = strings.Join(props, " ") + " " + body
--			}
-+	}
+-		return key[:start] + "? " + text + "\n" + indent, true
+ 	}
 +	return pair, column, ok
 +}
 +
@@ -667,14 +672,13 @@
 +	case *ast.MappingNode:
 +		if value.IsFlowStyle || len(value.Values) == 0 {
 +			return nil
- 		}
--		return key[:start] + "? " + text + "\n" + indent, true
++		}
 +		pair = value.Values[0]
 +	case *ast.MappingValueNode:
 +		pair = value
 +	default:
 +		return nil
- 	}
++	}
 +	if tk := getFirstToken(pair.Key); tk == nil || n.Start.Next != tk {
 +		return nil
 +	}
@@ -746,13 +750,13 @@
 +	indent := strings.Repeat(" ", column)
 +	i := strings.Index(tag, f.tagValue(n.Start))
 +	if i < 0 || !underTag(n) {
-+		return strings.TrimRight(tag, " \t") + "\n" + indent
++		return strings.TrimRight(tag, " \t") + f.lineBreakAfter(n.Start, "") + indent
 +	}
 +	lead := strings.TrimRight(tag[:i], " \t")
 +	if prev := n.Start.Prev; prev != nil && prev.Position.Line < n.Start.Position.Line {
 +		return lead + indent
 +	}
-+	return lead + "\n" + indent
++	return lead + f.lineBreakAfter(n.Start, "") + indent
 +}
 +
 +// underTag reports whether another tag of the node of n, a tag, stands
@@ -790,7 +794,7 @@
 +	if blockCollection(value) || lineBreaks(text) == 0 {
 +		return text
 +	}
-+	lines := strings.Split(normalizeNewLineChars(text), "\n")
++	lines, breaks := splitLines(text)
 +	last := len(lines)
 +	if strings.Trim(lines[last-1], " \t") == "" {
 +		// The blanks after the last line break can be the indent of the
@@ -798,7 +802,7 @@
 +		last--
 +	}
 +	indentPast(lines[1:last], column+1)
-+	return strings.Join(lines, "\n")
++	return joinLines(lines, breaks)
 +}
 +
 +// startsWithTag reports whether text, the text of a node, starts with a

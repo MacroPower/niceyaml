@@ -47384,7 +47384,7 @@ func TestDocument_Decode_TextOfLastKeyWithAnchorAfterSecondaryTag(t *testing.T) 
 		},
 		"carriage return": {
 			input: "v:\n  ? !!str &x\r\n",
-			want:  "? &x !<tag:x,2000:str> \"\"\n: null\n",
+			want:  "? &x !<tag:x,2000:str> \"\"\r\n: null\r\n",
 		},
 		"blank line below the key": {
 			input: "v:\n  ? !!str &x\n\n",
@@ -48122,7 +48122,7 @@ func TestDocument_Decode_TextOfBlankLineBelowExplicitKeyIndicator(t *testing.T) 
 		},
 		"crlf line breaks": {
 			input: "v:\r\n  ?\r\n  \r\n    a\r\n  : 1\r\n",
-			want:  "? \n\n  a\n: 1\n",
+			want:  "? \r\n\r\n  a\r\n: 1\r\n",
 		},
 		"sequence entry": {
 			input: "v:\n  - ?\n    \n      a\n    : 1\n",
@@ -48322,7 +48322,7 @@ func TestDocument_Decode_TextOfCommentOfExplicitKeyIndicator(t *testing.T) {
 		},
 		"blank line below the comment with crlf line breaks": {
 			input: "v:\r\n  ? # x\r\n\r\n    a\r\n  : 1\r\n",
-			want:  "? # x\n\n  a\n: 1\n",
+			want:  "? # x\r\n\r\n  a\r\n: 1\r\n",
 		},
 		"block scalar key": {
 			input: "v:\n  ? # x\n    |\n    a\n  : 1\n",
@@ -49930,6 +49930,240 @@ func TestDocument_Decode_TextOfExplicitKeyWithCRLFBeforeColonLine(t *testing.T) 
 	}
 }
 
+func TestDocument_Decode_TextWithCRLFLineBreaks(t *testing.T) {
+	t.Parallel()
+
+	// A type that reads text gets a CRLF at the end of each line when the
+	// document ends its lines with one, also where the formatter adds or moves
+	// a line break. A line break inside a quoted scalar becomes "\n". The text
+	// reads as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"comment of an anchor in a flow sequence": {
+			input: "a: &x # c\r\n  1\r\nv: [*x]\r\n",
+			want:  "a: &x # c\r\n  1\r\nv: [ # c\r\n    1]\r\n",
+		},
+		"comment of an anchor in an explicit flow key": {
+			input: "a: &x # c\r\n  1\r\nv: {? *x : 2}\r\n",
+			want:  "a: &x # c\r\n  1\r\nv: {? # c\r\n      1: 2}\r\n",
+		},
+		"comment of an anchor inside an alias in a flow sequence": {
+			input: "a: &x\r\n  k: &y # c\r\n    1\r\nv: [*x]\r\n",
+			want:  "a: &x\r\n  k: &y # c\r\n    1\r\nv: [{k: &y # c\r\n    1}]\r\n",
+		},
+		"comment of an anchor inside an alias in an indented flow sequence": {
+			input: "a: &x\r\n  k: &y # c\r\n    1\r\nv:\r\n  k: [*x]\r\n",
+			want:  "a: &x\r\n  k: &y # c\r\n    1\r\nv:\r\n  k: [{k: &y # c\r\n      1}]\r\n",
+		},
+		"comment of an anchored explicit key inside an alias in a flow sequence": {
+			input: "a: &x\r\n  ? &y # c\r\n    1\r\n  : 2\r\nv: [*x]\r\n",
+			want:  "a: &x\r\n  ? # c\r\n    &y 1\r\n  : 2\r\nv: [{? # c\r\n    &y 1: 2}]\r\n",
+		},
+		"alias of an empty key below a comment": {
+			input: "v:\r\n  k: &a # q\r\n    : 1\r\n  m: *a\r\n",
+			want:  "v:\r\n  k: &a # q\r\n    null: 1\r\n  m:\r\n      null: 1\r\n",
+		},
+		"alias as a value": {
+			input: "z: &z 1\r\na: *z\r\nb: 2\r\n",
+			want:  "z: &z 1\r\na: 1\r\nb: 2\r\n",
+		},
+		"alias as a value in an explicit key": {
+			input: "z: &z 1\r\n? a: *z\r\n: 2\r\n",
+			want:  "z: &z 1\r\n? a: 1\r\n: 2\r\n",
+		},
+		"alias as a sequence entry in an explicit key": {
+			input: "z: &z 1\r\n? - *z\r\n: 2\r\n",
+			want:  "z: &z 1\r\n? - 1\r\n: 2\r\n",
+		},
+		"empty line at the end of a block scalar with keep chomping": {
+			input: "k: |+\r\n  t\r\n\r\nm: 1\r\n",
+			want:  "k: |+\r\n  t\r\n\r\nm: 1\r\n",
+		},
+		"empty lines at the end of a block scalar with keep chomping": {
+			input: "k: |+\r\n  t\r\n\r\n\r\n",
+			want:  "k: |+\r\n  t\r\n\r\n\r\n",
+		},
+		"empty lines with a line feed at the end of a block scalar with keep chomping": {
+			input: "k: |+\n  t\n\n\nm: 1\r\n",
+			want:  "k: |+\n  t\n\n\nm: 1\r\n",
+		},
+		"block scalar without a last line break": {
+			input: "a: 1\r\nb: &x |\r\n  t",
+			want:  "a: 1\r\nb: &x |-\r\n  t\r\n",
+		},
+		"block scalar without content or a last line break": {
+			input: "a: 1\r\n? |-",
+			want:  "a: 1\r\n? \"\"\r\n: null\r\n",
+		},
+		"alias of a tagged key after a collection tag": {
+			input: "a: &x !!str k\r\nv:\r\n  !!map *x : 1\r\n",
+			want:  "a: &x !!str k\r\nv:\r\n  !!map\r\n  !!str k: 1\r\n",
+		},
+		"alias of a tagged key before a flow sequence on two lines": {
+			input: "a: &x !!str k\r\nv:\r\n  !!map *x : [1,\r\n    2]\r\n",
+			want:  "a: &x !!str k\r\nv:\r\n  !!map\r\n  !!str k: [1,\r\n    2]\r\n",
+		},
+		"collection tag below another tag": {
+			input: "v: !t\r\n  &m !!map a: 1\r\n",
+			want:  "v: &m\r\n  !t\r\n  a: 1\r\n",
+		},
+		"block mapping on the line of the colon of a merge key": {
+			input: "v:\r\n  ? <<\r\n  : !!str 1: x\r\n",
+			want:  "v:\r\n  <<:\r\n    !!str 1: x\r\n",
+		},
+		"space after a quoted scalar in a block sequence": {
+			input: "- 'q' \r\n- 1\r\n",
+			want:  "- 'q' \r\n- 1\r\n",
+		},
+		"tab after a quoted scalar in a block sequence": {
+			input: "- \"q\"\t\r\n- 1\r\n",
+			want:  "- \"q\" \r\n- 1\r\n",
+		},
+		"space after a quoted scalar in a block mapping": {
+			input: "v:\r\n  a: 'q' \r\n  b: 1\r\n",
+			want:  "v:\r\n  a: 'q' \r\n  b: 1\r\n",
+		},
+		"space after a quoted scalar in a flow sequence": {
+			input: "['q' \r\n  , 1]\r\n",
+			want:  "['q' \r\n  , 1]\r\n",
+		},
+		"space after a quoted flow key without a colon": {
+			input: "r: [k, ? 'a' \r\n  # g\r\n  , m]\r\n",
+			want:  "r: [k, {? 'a': null \r\n  # g\r\n  }, m]\r\n",
+		},
+		"quoted scalar below its key": {
+			input: "v:\r\n  'a\r\n   b'\r\nw: 1\r\n",
+			want:  "v:\r\n  'a\n   b'\r\nw: 1\r\n",
+		},
+		"quoted scalar at the end of the document": {
+			input: "k: 'a'\r\nj: \"b\"\r\n",
+			want:  "k: 'a'\r\nj: \"b\"\r\n",
+		},
+		"quoted explicit key without a colon": {
+			input: "? 'a'\r\n",
+			want:  "? 'a'\r\n: null\r\n",
+		},
+		"space after a quoted explicit key without a colon": {
+			input: "? 'a'  \r\n? b\r\n",
+			want:  "? 'a'  \r\n: null\r\n? b\r\n: null\r\n",
+		},
+		"anchor above a quoted explicit key": {
+			input: "? &k\r\n  \"a\"\r\n: 2\r\n",
+			want:  "? \r\n  &k \"a\"\r\n: 2\r\n",
+		},
+		"tag and anchor above a quoted explicit key": {
+			input: "? !!str\r\n  &k\r\n  \"a\"\r\n: 2\r\n",
+			want:  "? \r\n\r\n  &k !!str \"a\"\r\n: 2\r\n",
+		},
+		"tag and anchor above a quoted value": {
+			input: "k: !!str\r\n  &k\r\n  \"a\"\r\n",
+			want:  "k: &k\r\n  !!str\r\n  \"a\"\r\n",
+		},
+		"anchor above a quoted flow key": {
+			input: "{&x\r\n  'a': b}\r\n",
+			want:  "{\r\n  &x 'a': b}\r\n",
+		},
+		"tagged key before a value on two lines": {
+			input: "!t a: b\r\n  c\r\n",
+			want:  "? !t a\r\n: b\r\n  c\r\n",
+		},
+		"key that holds only a tag": {
+			input: "!t : 1\r\nb: 2\r\n",
+			want:  "? !t\r\n: 1\r\nb: 2\r\n",
+		},
+		"only line break after a comment on the line of the colon": {
+			input: "!t : # c\r\n",
+			want:  "? !t\r\n: null # c\r\n",
+		},
+		"only line breaks around a document end marker": {
+			input: "? 'q'\r\n...\r\n",
+			want:  "? 'q'\r\n: null",
+		},
+		"explicit flow key without a node": {
+			input: "{? : 1, b: 2}\r\n",
+			want:  "{? null\r\n : 1, b: 2}\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
+func TestDocument_Decode_TextOfFlowSequencePairWithCRLF(t *testing.T) {
+	t.Parallel()
+
+	// The text of a single pair in a flow sequence stands outside its
+	// sequence, as a block mapping. Each of its lines ends with the CRLF of
+	// the document.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"colon below an explicit key": {
+			input: "[? a\r\n : b]\r\n",
+			want:  "? a\r\n: b",
+		},
+		"anchor and tag above an explicit key": {
+			input: "[? &y\r\n   !t a\r\n  : b]\r\n",
+			want:  "? \r\n  &y !t a\r\n: b",
+		},
+		"flow sequence on two lines": {
+			input: "[a: [1,\r\n2]]\r\n",
+			want:  "a: [1,\r\n 2]",
+		},
+		"colon on the line of an explicit key": {
+			input: "[? a : ]\r\n",
+			want:  "? a\r\n: null",
+		},
+		"explicit key without a node": {
+			input: "[? , b]\r\n",
+			want:  "? null\r\n: null",
+		},
+		"tag without content": {
+			input: "[? !!str ]\r\n",
+			want:  "? !!str \"\" \r\n: null",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[[]rawText](t.Context())
+			require.NoError(t, err)
+			require.NotEmpty(t, got)
+			assert.Equal(t, tc.want, got[0].text)
+
+			want, err := doc.Decode[[]any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got[0].text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want[0], reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 	t.Parallel()
 
@@ -49939,10 +50173,11 @@ func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 
 	// Go-yaml reads a CRLF between quotes as two line breaks, so it reads a
 	// line break where the document holds a space. A type that reads text
-	// gets "\n" for each line break in a quoted scalar, also where the lines
-	// of the document end with a lone "\r". Go-yaml and niceyaml read each
-	// text as the document reads the value. The value is the whole document
-	// in a row that sets root, and the value of "v" in every other row.
+	// gets "\n" for each line break between the quotes, also where the lines
+	// of the document end with a lone "\r". A CRLF after the closing quote
+	// remains. Go-yaml and niceyaml read each text as the document reads the
+	// value. The value is the whole document in a row that sets root, and the
+	// value of "v" in every other row.
 	tcs := map[string]struct {
 		value any
 		input string
@@ -49951,17 +50186,17 @@ func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 	}{
 		"single-quoted scalar": {
 			input: "v: 'a\r\n  b'\r\n",
-			want:  "'a\n  b'\n",
+			want:  "'a\n  b'\r\n",
 			value: "a b",
 		},
 		"double-quoted scalar": {
 			input: "v: \"a\r\n  b\"\r\n",
-			want:  "\"a\n  b\"\n",
+			want:  "\"a\n  b\"\r\n",
 			value: "a b",
 		},
 		"empty line in the scalar": {
 			input: "v: 'a\r\n\r\n  b'\r\n",
-			want:  "'a\n\n  b'\n",
+			want:  "'a\n\n  b'\r\n",
 			value: "a\nb",
 		},
 		"flow sequence": {
@@ -49986,23 +50221,23 @@ func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 		},
 		"sequence at the column of its key": {
 			input: "v:\r\n- 'a\r\n  b'\r\n",
-			want:  "- 'a\n  b'\n",
+			want:  "- 'a\n  b'\r\n",
 			value: []any{"a b"},
 		},
 		"block mapping": {
 			input: "v:\r\n  k: 'a\r\n    b'\r\n",
-			want:  "k: 'a\n  b'\n",
+			want:  "k: 'a\n  b'\r\n",
 			value: map[string]any{"k": "a b"},
 		},
 		"root of the document": {
 			input: "k: 'a\r\n  b'\r\n",
-			want:  "k: 'a\n  b'\n",
+			want:  "k: 'a\n  b'\r\n",
 			value: map[string]any{"k": "a b"},
 			root:  true,
 		},
 		"binary tag": {
 			input: "v: !!binary 'YWJj\r\n   ZGVm'\r\n",
-			want:  "!!binary \"YWJjZGVm\"\n",
+			want:  "!!binary \"YWJjZGVm\"\r\n",
 			value: []byte("abcdef"),
 		},
 		"anchor above an explicit key with lone carriage returns": {
@@ -50934,7 +51169,7 @@ func TestDocument_Decode_TextOfBlockScalarKey(t *testing.T) {
 		},
 		"line breaks of carriage returns and line feeds": {
 			input: "v:\r\n  ? |2\r\n     x\r\n  : |2\r\n     x\r\nw: 1\r\n",
-			want:  "? \" x\\n\"\n: \" x\\n\"\n",
+			want:  "? \" x\\n\"\r\n: \" x\\n\"\r\n",
 		},
 	}
 
@@ -51862,7 +52097,7 @@ func TestDocument_Decode_TextOfNullAfterLastItem(t *testing.T) {
 		},
 		"crlf line breaks": {
 			input: "v:\r\n  - a\r\n  -\r\n",
-			want:  "- a\n- null\n",
+			want:  "- a\r\n- null\r\n",
 		},
 		"nested sequence": {
 			input: "v:\n  - - a\n    -\n",
@@ -52272,7 +52507,7 @@ func TestDocument_Decode_TextOfNullBeforeEntryComment(t *testing.T) {
 		},
 		"crlf line breaks": {
 			input: "v:\n  - a\n  - # c\r\n  - b\r\n",
-			want:  "- a\n- null # c\n- b\n",
+			want:  "- a\n- null # c\r\n- b\r\n",
 		},
 		"before a comment line": {
 			input: "v:\n  - a\n  - # c\n  # d\n  - b\n",
@@ -54851,7 +55086,7 @@ func TestDocument_Decode_TextOfTabLine(t *testing.T) {
 		},
 		"tab line with CRLF line breaks": {
 			input: "v:\n  a: 1\r\n\t\r\n  b: 2\r\n",
-			want:  "a: 1\n\nb: 2\n",
+			want:  "a: 1\r\n\r\nb: 2\r\n",
 		},
 		"tab at the end of the document": {
 			input: "v:\n  a: 1\n\t",
@@ -58387,9 +58622,9 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 	// A tag or an anchor of an implicit flow key can end a line above the
 	// node of the key. Go-yaml refuses that layout, so a type that reads
 	// text gets the props on the line of the node. The lines that held
-	// them stay. Each line break in the text of such a key becomes "\n".
-	// Go-yaml and an UnmarshalJSON method read the text as the document
-	// reads it.
+	// them stay. A lone carriage return and each line break between quotes
+	// become "\n". Go-yaml and an UnmarshalJSON method read the text as the
+	// document reads it.
 	tcs := map[string]struct {
 		input string
 		want  string
@@ -58472,11 +58707,11 @@ func TestDocument_Decode_TextOfPropsAboveFlowKey(t *testing.T) {
 		},
 		"CRLF line breaks": {
 			input: "v:\r\n  {!!str\r\n   a: x}\r\n",
-			want:  "{\n   !!str a: x}\r\n",
+			want:  "{\r\n   !!str a: x}\r\n",
 		},
 		"CRLF line breaks around a quoted key": {
 			input: "v: {&q # c\r\n   'a\r\n   b': x}\r\n",
-			want:  "{ # c\n   &q 'a\n   b': x}\r\n",
+			want:  "{ # c\r\n   &q 'a\n   b': x}\r\n",
 		},
 		"lone carriage return after a tag": {
 			input: "v: {!!str\r   a: x}\r",
@@ -64037,7 +64272,7 @@ func TestDocument_Decode_TextOfTagBeforeAnchor(t *testing.T) {
 		},
 		"no node with a blank after the tag before a CRLF line break": {
 			input:    "v:\r\n  k: !!map \r\n    &x\r\n  b: 2\r\n",
-			want:     "k:\n  &x null\nb: 2\n",
+			want:     "k:\r\n  &x null\r\nb: 2\r\n",
 			upstream: true,
 		},
 		"no node on the value of an explicit key below a tag with a line comment": {
@@ -70721,7 +70956,7 @@ func TestDocument_Decode_TextOfRootBlockScalar(t *testing.T) {
 		},
 		"CRLF line endings": {
 			input: "|\r\nl1\r\n\r\nl2\r\n",
-			want:  "|\n l1\n\n l2\n",
+			want:  "|\r\n l1\r\n\r\n l2\r\n",
 		},
 		"content that starts with a header character": {
 			input: "|\n> l1\n| l2\n",

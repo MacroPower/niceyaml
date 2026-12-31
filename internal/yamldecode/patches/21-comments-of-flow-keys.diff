@@ -198,7 +198,7 @@
  
  // startsWithEntries reports whether the text of n starts with the entries
 @@ -1190,19 +1201,77 @@
- 			breaks += strings.Repeat(lineBreakIn(cm.Origin), lineBreaks(cm.Origin))
+ 			breaks += commentBreaks(cm)
  		}
  	}
 -	text := breaks + lead.text
@@ -503,8 +503,8 @@
  func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
  	content := f.origin(n.Value.Token)
  	if strings.Contains(n.Start.Value, "+") {
-@@ -1463,8 +1691,85 @@
- 			content = blankline.Bare(content, indent)
+@@ -1463,8 +1691,97 @@
+ 			content = keptLines(blankline.Bare(content, indent))
  		}
  	}
 -	return f.scalarOrigin(n.Start) + f.formatCommentGroup(yamlparse.ValueComment(n)) +
@@ -536,21 +536,33 @@
 +			if !endsWithLineBreak(header + comment) {
 +				// A parse without comments leaves the line break after a
 +				// comment on the header to the token of the content.
-+				content = "\n" + content
++				content = f.lineBreakAfter(n.Start, "") + content
 +			}
 +		} else {
 +			content = ""
 +			if !endsWithLineBreak(header + comment) {
-+				content = "\n"
++				content = f.lineBreakAfter(n.Start, "")
 +			}
 +		}
 +	case !ended && !endsWithLineBreak(strings.TrimRight(content, " ")):
 +		if !endsWithLineBreak(n.Value.Value) {
 +			header = strings.Replace(header, n.Start.Value, strippedHeader(n.Start.Value), 1)
 +		}
-+		content += "\n"
++		content += f.lineBreakAfter(n.Value.Token, "")
 +	}
 +	return above + f.liftedOrigin(n.Start, header) + comment + content
++}
++
++// keptLines returns content, the content of a block scalar with keep
++// chomping, with a CRLF for each "\n" after its last line with text when a CRLF
++// ends that line. The parse of internal/docparse writes "\n" for the last
++// empty lines of such a scalar, also in a document with CRLF line breaks.
++func keptLines(content string) string {
++	end := len(strings.TrimRight(content, " \r\n"))
++	if !strings.HasPrefix(strings.TrimLeft(content[end:], " "), "\r\n") {
++		return content
++	}
++	return content[:end] + strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n").Replace(content[end:])
 +}
 +
 +// endsLastLine reports whether a line break ends the last line of n, a block
@@ -841,10 +853,9 @@
  	}
  	trimmed := strings.TrimRight(text, " \t\r\n")
  	breaks := strings.Map(func(r rune) rune {
-@@ -2153,5 +2563,15 @@
- 		}
- 		breaks = lineBreakIn(end.String())
- 	}
+@@ -2153,4 +2563,14 @@
+ 		breaks = f.lineBreakAfter(cmp.Or(keyEnd(key), key.Start), text+comment)
++	}
 +	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
 +		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {
 +		// niceyaml: in a flow collection, the line comment of a key
@@ -854,7 +865,7 @@
 +		// a key that ends with a tag, as in "[{? !t : null}]", so such a
 +		// key keeps the colon on the line after the comment.
 +		return trimmed + ":", strings.TrimLeft(comment, " \t")
-+	}
+ 	}
  	if comment != "" {
  		trimmed += " " + strings.Trim(comment, " \t\r\n")
 @@ -2202,12 +2622,14 @@

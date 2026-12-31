@@ -1262,10 +1262,16 @@ func (s *Source) ownOrigins() *format.Origins {
 	return s.ownText.get(func() *format.Origins {
 		tks := s.parsed.get(s.parse).result.Tokens
 		if len(tks) == 0 {
-			return format.ReadOrigins(nil)
+			return format.ReadOrigins(nil, false)
 		}
 
-		return format.ReadOrigins(tks[0])
+		// The parser drops some tokens, such as a "..." marker, so only the
+		// scanned tokens tell whether the document holds a CRLF.
+		crlf := slices.ContainsFunc(s.stream, func(tk *token.Token) bool {
+			return strings.Contains(tk.Origin, "\r\n")
+		})
+
+		return format.ReadOrigins(tks[0], crlf)
 	})
 }
 

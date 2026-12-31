@@ -164,9 +164,9 @@
 +// line above the node holds any other text.
 +//
 +// A CRLF and a lone carriage return end a line of the text too. When the
-+// text changes, each of its line breaks becomes "\n".
++// text changes, each lone carriage return becomes "\n".
 +func liftFlowKeyProps(text string) string {
-+	lines := strings.Split(normalizeNewLineChars(text), "\n")
++	lines, breaks := splitLines(text)
 +	var props []string
 +	for i, line := range lines {
 +		fields := strings.Fields(line)
@@ -193,7 +193,7 @@
 +		}
 +		node := strings.TrimLeft(line, " \t")
 +		lines[i] = line[:len(line)-len(node)] + strings.Join(props, " ") + " " + node
-+		return strings.Join(lines, "\n")
++		return joinLines(lines, breaks)
 +	}
 +	return text
 +}

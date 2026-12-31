@@ -435,7 +435,7 @@
 +		if i > 0 {
 +			blanks += indent
 +		}
-+		blanks += strings.TrimSpace(cm.Token.Origin) + "\n"
++		blanks += strings.TrimSpace(cm.Token.Origin) + f.lineBreakAfter(cm.Token, cm.Token.Origin)
 +	}
 +	return blanks + indent + text
 +}

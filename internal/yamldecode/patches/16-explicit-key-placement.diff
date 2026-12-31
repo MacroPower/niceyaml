@@ -129,7 +129,7 @@
 +	before := strings.TrimRight(prev.Origin, " \t")
 +	indent := tk.Position.Column - 1 - len(lead)
 +	if !endsLine(before) {
-+		return "\n" + strings.Repeat(" ", max(indent, 0))
++		return f.lineBreakAfter(prev, "") + strings.Repeat(" ", max(indent, 0))
 +	}
 +	return strings.Repeat(" ", max(indent-(len(prev.Origin)-len(before)), 0))
 +}

@@ -483,10 +483,10 @@
  }
  
  // commentAfterKey returns key, the text of an explicit key whose colon
-@@ -2905,6 +3026,173 @@
+@@ -2905,6 +3026,169 @@
  	return key[:i] + above.String() + text, true
- }
- 
++}
++
 +// implicitMergeKey returns key, the text of the explicit key of n, a pair
 +// of a block mapping, as an implicit key. It does so when the node of
 +// that key is a merge key, as in "? <<\n: {a: 1}", "? &m <<\n: {a: 1}",
@@ -600,10 +600,6 @@
 +		return value
 +	}
 +	start := getFirstToken(nodeUnderProps(n.Value))
-+	lineBreak := "\n"
-+	if strings.Contains(value, "\r\n") {
-+		lineBreak = "\r\n"
-+	}
 +	props := 0
 +	for v := n.Value; v != nodeUnderProps(v); {
 +		switch vv := v.(type) {
@@ -628,7 +624,7 @@
 +	if strings.HasPrefix(text, "\n") || strings.HasPrefix(text, "\r") {
 +		return value
 +	}
-+	return head + lineBreak + strings.Repeat(" ", start.Position.Column-1) + text
++	return head + f.lineBreakAfter(start, "") + strings.Repeat(" ", start.Position.Column-1) + text
 +}
 +
 +// compactBlockValue reports whether the value of n, past its props, is a
@@ -652,8 +648,8 @@
 +	start := getFirstToken(value)
 +	return start != nil && start.Position != nil && n.Start.Position != nil &&
 +		start.Position.Line == n.Start.Position.Line
-+}
-+
+ }
+ 
  // colonText returns the text of the colon of n without the text after the
  // ":". That text is ":", unless the key of n is a tag whose line holds the
  // colon. The key under the `?` of an explicit key counts too. The scanner

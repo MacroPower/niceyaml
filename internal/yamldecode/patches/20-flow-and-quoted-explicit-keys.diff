@@ -313,7 +313,7 @@
  func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
  	indicator := f.keyIndicator(n.Start)
  	start := startToken(n.Value)
-@@ -5899,14 +6079,110 @@
+@@ -5899,14 +6079,113 @@
  	}
 +	if cm := f.unheldLineComment(n.Start); cm != nil && f.existsComment {
 +		if !f.written[cm] {
@@ -323,14 +323,14 @@
 +		// The added line break is the one that commentAfterIndicator drops.
 +		// A node can start with the empty line of a property that moved to
 +		// a later line, and that line break remains.
-+		return commentAfterIndicator(indicator+" \n"+node, lineBlanks(cm))
++		return commentAfterIndicator(indicator+" "+f.lineBreakAfter(n.Start, "")+node, lineBlanks(cm))
 +	}
  	switch {
 -	case commentOnLine(n.Start) && f.existsComment && f.flow == 0 && node != "" && start != nil &&
 -		start.Position != nil && start.Position.Line > n.Start.Position.Line:
 +	case commentOnLine(n.Start) && f.existsComment && node != "" && start != nil &&
 +		start.Position != nil && start.Position.Line > n.Start.Position.Line && !f.flowSequenceKeyWithoutColon(n):
- 		indicator += " \n"
+ 		indicator += " " + f.lineBreakAfter(n.Start, "")
  	case startsWithLineBreak(node):
  		indicator += " "
  	}
@@ -415,7 +415,10 @@
 +	if lineBreaks == "" {
 +		lineBreaks = "\n"
 +	}
-+	rest := strings.TrimPrefix(key[i:], " \n")
++	rest, ok := strings.CutPrefix(key[i:], " \r\n")
++	if !ok {
++		rest = strings.TrimPrefix(rest, " \n")
++	}
 +	if strings.HasSuffix(lineBreaks, "\r") && strings.HasPrefix(rest, "\n") {
 +		// A "\r" right before a "\n" reads as one line break with it.
 +		lineBreaks += "\n"

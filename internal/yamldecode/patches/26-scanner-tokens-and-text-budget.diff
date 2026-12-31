@@ -788,7 +788,7 @@
  	// formatter wrote although no node holds them, as spend records them.
  	spent map[*token.Token]int
  	// unread holds the tokens of the flow collections that the formatter
-@@ -529,58 +614,52 @@
+@@ -529,58 +614,60 @@
  	prev *token.Token
  }
  
@@ -804,9 +804,13 @@
  	leads map[*token.Token]commentLead
 +	// flowEnds holds the token that flowEnd returns for each token.
 +	flowEnds map[*token.Token]*token.Token
++	// crlf reports whether the document holds a CRLF, also in a token that
++	// the parser drops.
++	crlf bool
 +	// lineBreaks holds the line break that ends the line of each token of
-+	// a parse that holds a CRLF, or "" when the parse ends without a line
-+	// break after the token. It does not hold the tokens of other parses.
++	// a parse when crlf is true or a token of the parse holds a CRLF. It
++	// holds "" when the parse ends without a line break after the token.
++	// It does not hold the tokens of other parses.
 +	lineBreaks map[*token.Token]string
  }
  
@@ -856,11 +860,15 @@
 +// a null or a "?" that follows tk in this way. The result for a nil tk does
 +// not hold any token.
 +//
++// The crlf parameter reports whether the document of the parse holds a CRLF.
++// The parser drops some tokens, such as a "..." marker, so the only CRLF of
++// the document can sit in a token that the links from tk do not reach.
++//
 +// Any number of calls of [FormatNodeWithResolvedAlias] can share the result
 +// when it is not the first element of their lists, because they do not write
 +// to it there.
-+func ReadOrigins(tk *token.Token) *Origins {
-+	o := &Origins{}
++func ReadOrigins(tk *token.Token, crlf bool) *Origins {
++	o := &Origins{crlf: crlf}
 +	if tk != nil {
 +		o.read(tk)
 +	}
@@ -905,13 +913,13 @@
 +}
 +
 +// readLineBreaks adds to o the line break that ends the line of first and of
-+// each token after it, when one of them holds a CRLF. It reads the tokens
-+// from the last to the first, so its cost does not depend on the length of
-+// a line.
++// each token after it, when one of them or a token that the parser dropped
++// holds a CRLF. It reads the tokens from the last to the first, so its cost
++// does not depend on the length of a line.
 +func (o *Origins) readLineBreaks(first *token.Token) {
 +	var (
 +		tks  []*token.Token
-+		crlf bool
++		crlf = o.crlf
 +	)
 +	for tk := first; tk != nil; tk = tk.Next {
 +		tks = append(tks, tk)
@@ -1068,7 +1076,7 @@
  }
  
  // lineBlanks returns the origin of tk without the tabs at the start of a
-@@ -1016,6 +1208,85 @@
+@@ -1016,6 +1208,79 @@
  		strings.HasPrefix(strings.TrimLeft(value, "\n"), "\t")
  }
  
@@ -1101,14 +1109,8 @@
 +// there, or reads it as an entry of an outer collection. So the alias
 +// shifts the later lines past that node, as indentPast shifts them.
 +func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
-+	count := lineBreaks(text) + 1
-+	l := aliasLayout{lines: make([]string, count), breaks: make([]string, count), add: indent}
-+	for i := range count - 1 {
-+		end := strings.IndexAny(text, "\r\n")
-+		l.lines[i], l.breaks[i] = text[:end], lineBreakIn(text[end:min(end+2, len(text))])
-+		text = text[end+len(l.breaks[i]):]
-+	}
-+	l.lines[count-1] = text
++	l := aliasLayout{add: indent}
++	l.lines, l.breaks = splitLines(text)
 +	if least, ok := leastIndent(l.lines[1:]); ok {
 +		l.add = max(indent, f.block+1-least)
 +	}
@@ -2057,3 +2059,68 @@
  func (f *Formatter) capCommentIndent(text string) string {
  	if f.commentIndent < 0 {
  		return text
+@@ -9820,33 +10263,60 @@
+ 	if trimIndentNum == 0 {
+ 		return v
+ 	}
+-	lines := strings.Split(normalizeNewLineChars(v), "\n")
++	lines, breaks := splitLines(v)
+ 	out := make([]string, 0, len(lines))
+ 	for _, line := range lines {
+ 		var cnt int
+ 		out = append(out, strings.TrimLeftFunc(line, func(r rune) bool {
+ 			cnt++
+ 			return r == ' ' && cnt <= trimIndentNum
+ 		}))
+ 	}
+-	return strings.Join(out, "\n")
++	return joinLines(out, breaks)
+ }
+ 
+ func (f *Formatter) addIndentSpace(indentNum int, v string, isIgnoredFirstLine bool) string {
+ 	if indentNum == 0 {
+ 		return v
+ 	}
+ 	indent := strings.Repeat(" ", indentNum)
+-	lines := strings.Split(normalizeNewLineChars(v), "\n")
++	lines, breaks := splitLines(v)
+ 	out := make([]string, 0, len(lines))
+ 	for idx, line := range lines {
+ 		if line == "" || (isIgnoredFirstLine && idx == 0) {
+ 			out = append(out, line)
+ 			continue
+ 		}
+ 		out = append(out, indent+line)
+ 	}
+-	return strings.Join(out, "\n")
++	return joinLines(out, breaks)
++}
++
++// splitLines returns the lines of text without their line breaks, and the
++// line break after each line. Each "\r\n", each "\n", and each lone "\r" of
++// text ends a line. The line break of a lone "\r" is "\n". The element after
++// the last line is empty.
++func splitLines(text string) (lines, breaks []string) {
++	count := lineBreaks(text) + 1
++	lines, breaks = make([]string, count), make([]string, count)
++	for i := range count - 1 {
++		end := strings.IndexAny(text, "\r\n")
++		lines[i], breaks[i] = text[:end], lineBreakIn(text[end:min(end+2, len(text))])
++		text = text[end+len(breaks[i]):]
++	}
++	lines[count-1] = text
++	return lines, breaks
++}
++
++// joinLines returns the text of lines with the line break from breaks after
++// each of them, as splitLines returns the two.
++func joinLines(lines, breaks []string) string {
++	var b strings.Builder
++	for i, line := range lines {
++		b.WriteString(line)
++		b.WriteString(breaks[i])
++	}
++	return b.String()
+ }
+ 
+ // normalizeNewLineChars normalize CRLF and CR to LF.

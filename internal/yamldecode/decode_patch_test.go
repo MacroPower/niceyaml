@@ -5999,7 +5999,7 @@ func TestUnmarshalerBytesNullBeforeEntryComment(t *testing.T) {
 		},
 		"crlf line breaks": {
 			src:  "v:\n  - a\n  - # c\r\n  - b\r\n",
-			want: "- a\n- null # c\n- b",
+			want: "- a\n- null # c\r\n- b",
 		},
 		"before a comment line": {
 			src:  "v:\n  - a\n  - # c\n  # d\n  - b\n",
@@ -6075,7 +6075,7 @@ func TestUnmarshalerBytesNullAfterLastItem(t *testing.T) {
 		},
 		"crlf line breaks": {
 			src:  "v:\r\n  - a\r\n  -\r\n",
-			want: "- a\n- null\n",
+			want: "- a\r\n- null\r\n",
 		},
 		"nested sequence": {
 			src:  "v:\n  - - a\n    -\n",
@@ -6558,7 +6558,7 @@ func TestUnmarshalerBytesTagAboveKeyNode(t *testing.T) {
 		},
 		"crlf line breaks": {
 			src:  "v:\r\n  ? !!str\r\n    a\r\n  : x\r\n",
-			want: "? \n  !!str a\n: x",
+			want: "? \r\n  !!str a\r\n: x",
 		},
 		"mapping": {
 			src:  "v:\n  ? !!map\n    a: 1\n  : x\n",
@@ -6661,7 +6661,7 @@ func TestUnmarshalerBytesTagAboveNode(t *testing.T) {
 		},
 		"crlf line breaks": {
 			src:  "v:\r\n  k: !!str\r\n    a\r\n",
-			want: "k: !!str\n  a",
+			want: "k: !!str\r\n  a",
 		},
 	}
 
@@ -14431,7 +14431,7 @@ func TestSharedOrigins(t *testing.T) {
 	}
 
 	shared := parse(t, "a: {k}\nb: [1, {c: , d: 2}]\nc:\n  # c\n  d: 1 # e\n")
-	origins := []*format.Origins{format.ReadOrigins(nil), format.ReadOrigins(shared.GetToken())}
+	origins := []*format.Origins{format.ReadOrigins(nil, false), format.ReadOrigins(shared.GetToken(), false)}
 
 	tcs := map[string]struct {
 		node ast.Node
@@ -24765,7 +24765,7 @@ func TestUnmarshalerBytesTaggedAliasOfBlockCollection(t *testing.T) {
 		},
 		"carriage returns": {
 			src:  "a: &x\r\n  - 1\r\n  - 2\r\nv: !t *x\r\n",
-			want: "- 1\n- 2\n",
+			want: "- 1\r\n- 2\r\n",
 		},
 		"secondary tag directive": {
 			src:  directive + "a: &x\n  - 1\n  - 2\nv: !!u *x\n",
@@ -25203,7 +25203,7 @@ func TestUnmarshalerBytesAliasOfNameWithBlank(t *testing.T) {
 		},
 		"carriage returns": {
 			src:  "a: &x~\r\n  k: 1\r\nv:\r\n  c: *x\r\n",
-			want: "c:\n  k: 1\n",
+			want: "c:\r\n  k: 1\r\n",
 		},
 	}
 
@@ -28141,7 +28141,7 @@ func TestUnmarshalerBytesEmptyEntryBeforeBlanks(t *testing.T) {
 		},
 		"CRLF line break": {
 			src:  "v:\r\n  - \r\n  - a # c\r\n",
-			want: "- null \n- a # c\n",
+			want: "- null \r\n- a # c\r\n",
 		},
 		"last entry before another key": {
 			src:  "v:\n  - a # c\n  - \nw: 1\n",

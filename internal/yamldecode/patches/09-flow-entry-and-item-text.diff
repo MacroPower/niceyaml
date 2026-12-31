@@ -114,7 +114,7 @@
  	}
  }
  
-@@ -293,24 +350,61 @@
+@@ -293,24 +350,62 @@
  	}
  	tokenToOriginMap[tk] = tk.Origin
  
@@ -160,10 +160,11 @@
  	}
  }
  
-+// commentBreaks returns a line break for each line break in the text of
-+// tk, a comment.
++// commentBreaks returns the line breaks in the text of tk, a comment, as
++// splitLines returns them.
 +func commentBreaks(tk *token.Token) string {
-+	return strings.Repeat("\n", lineBreaks(tk.Origin))
++	_, breaks := splitLines(tk.Origin)
++	return strings.Join(breaks, "")
 +}
 +
 +// startsBelow reports whether tk, a comment, starts on a line below the
@@ -241,7 +242,7 @@
 +		return before + after
 +	}
 +	f.pair = nil
-+	lines := strings.Split(normalizeNewLineChars(before+after), "\n")
++	lines, breaks := splitLines(before + after)
 +	colon := lineBreaks(before)
 +	if colon > 0 {
 +		indentPast(lines[1:colon], f.pairIndent)
@@ -250,7 +251,7 @@
 +		}
 +	}
 +	indentPast(lines[colon+1:], f.pairIndent)
-+	return strings.Join(lines, "\n")
++	return joinLines(lines, breaks)
 +}
 +
 +// indentPast moves each line in lines that holds more than blanks right
@@ -347,8 +348,8 @@
 +// trimBreaks returns text without up to n of the line breaks at its
 +// start.
 +func trimBreaks(text string, n int) string {
-+	for ; n > 0 && strings.HasPrefix(text, "\n"); n-- {
-+		text = text[1:]
++	for ; n > 0 && (strings.HasPrefix(text, "\n") || strings.HasPrefix(text, "\r\n")); n-- {
++		_, text, _ = strings.Cut(text, "\n")
 +	}
 +	return text
 +}
@@ -376,7 +377,7 @@
 +	var breaks string
 +	for _, cm := range lead.inline {
 +		if !f.written[cm] {
-+			breaks += strings.Repeat(lineBreakIn(cm.Origin), lineBreaks(cm.Origin))
++			breaks += commentBreaks(cm)
 +		}
 +	}
 +	text := breaks + lead.text
@@ -1262,7 +1263,7 @@
 +			if i > 0 {
 +				b.WriteString(indent)
 +			}
-+			b.WriteString(strings.TrimSpace(cm.Token.Origin) + "\n")
++			b.WriteString(strings.TrimSpace(cm.Token.Origin) + f.lineBreakAfter(cm.Token, cm.Token.Origin))
 +		}
 +		text = " " + b.String() + indent + text
 +	}
@@ -1317,7 +1318,7 @@
  	case *ast.AliasNode:
  		text := strings.Trim(f.formatAlias(nn), " \t\r\n")
  		if strings.HasPrefix(text, "#") {
-@@ -2131,6 +2936,89 @@
+@@ -2131,6 +2936,91 @@
  	return ""
  }
  
@@ -1354,11 +1355,13 @@
 +		return text
 +	}
 +	props = strings.Trim(props, " \t\r\n")
++	var lineBreak string
 +	for _, cm := range g.Comments {
 +		f.write(cm.Token)
++		lineBreak = f.lineBreakAfter(cm.Token, cm.Token.Origin)
 +		props += " " + strings.TrimSpace(cm.Token.Origin)
 +	}
-+	return props + "\n" + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
++	return props + lineBreak + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
 +}
 +
 +// nameComment returns the line comment of the name of n, an anchor, or

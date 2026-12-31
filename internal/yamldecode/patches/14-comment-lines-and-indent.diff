@@ -196,7 +196,7 @@
 +	content := f.origin(n.Value.Token)
 +	if strings.Contains(n.Start.Value, "+") {
 +		if indent, ok := blankline.Indent(n.Value.Token.Origin, n.Value.Value); ok {
-+			content = blankline.Bare(content, indent)
++			content = keptLines(blankline.Bare(content, indent))
 +		}
 +	}
 +	return f.origin(n.Start) + f.formatCommentGroup(yamlparse.ValueComment(n)) +

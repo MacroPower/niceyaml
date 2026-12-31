@@ -413,7 +413,7 @@
 +		if key.Start.Origin == "" {
 +			return text
 +		}
-+		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
++		return trimmed + f.lineBreakAfter(key.Start, "") + strings.Repeat(" ", key.Start.Position.Column-1)
  	}
  	return trimmed + strings.Repeat(lineBreakIn(gap), breaks) + strings.Repeat(" ", colon.Position.Column-1)
  }
@@ -604,7 +604,7 @@
  }
  
  func (f *Formatter) formatAnchor(n *ast.AnchorNode) string {
-@@ -1275,8 +1578,107 @@
+@@ -1275,8 +1578,111 @@
  		return f.origin(n.Start) + trimmed + " " + text + name[len(trimmed):] +
  			f.formatCommentGroup(n.Name.GetComment()) + f.formatCommentGroup(n.Value.GetComment())
  	}
@@ -666,7 +666,11 @@
 +func liftedLines(layout string) string {
 +	lines := strings.Split(layout, "\n")
 +	for i, l := range lines[:len(lines)-1] {
-+		lines[i] = strings.TrimRight(l, " \t")
++		body, cr := strings.CutSuffix(l, "\r")
++		lines[i] = strings.TrimRight(body, " \t")
++		if cr {
++			lines[i] += "\r"
++		}
 +	}
 +	lines[0] = " " + strings.TrimLeft(lines[0], " \t")
 +	return strings.Join(lines, "\n")

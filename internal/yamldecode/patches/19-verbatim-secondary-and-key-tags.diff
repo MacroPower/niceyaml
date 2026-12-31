@@ -184,8 +184,8 @@
 -		),
 +		f.trimIndentSpace(indent, text),
  	)
- }
- 
++}
++
 +// startsWithEntries reports whether the text of n starts with the entries
 +// of a block collection. That holds when n is a tag that the text leaves
 +// out right before an alias of the collection, as in "!t *x". The anchor of
@@ -248,7 +248,7 @@
 +// Only comments, anchors, and tags stand before the header, so the first field
 +// outside a comment that starts with "|" or ">" is the header.
 +func indentContent(text string) string {
-+	lines := strings.Split(normalizeNewLineChars(text), "\n")
++	lines, breaks := splitLines(text)
 +	header := slices.IndexFunc(lines, func(line string) bool {
 +		for field := range strings.FieldsFuncSeq(line, func(r rune) bool { return r == ' ' || r == '\t' }) {
 +			switch field[0] {
@@ -276,14 +276,14 @@
 +			content[i] = " " + line
 +		}
 +	}
-+	return strings.Join(lines, "\n")
-+}
-+
++	return joinLines(lines, breaks)
+ }
+ 
  // flowSequencePair returns the pair of n when n is the single pair of a
  // flow sequence, as in "[? a : b]", and nil otherwise. The parser gives
  // such a pair a block mapping of its own.
 @@ -719,6 +862,47 @@
- 	return strings.Join(lines, "\n")
+ 	return joinLines(lines, breaks)
  }
  
 +// blockScalarOf reports whether node, past its anchors and tags, is a
@@ -726,7 +726,7 @@
  	content := f.origin(n.Value.Token)
  	if strings.Contains(n.Start.Value, "+") {
 @@ -1050,12 +1458,12 @@
- 			content = blankline.Bare(content, indent)
+ 			content = keptLines(blankline.Bare(content, indent))
  		}
  	}
 -	return f.origin(n.Start) + f.formatCommentGroup(yamlparse.ValueComment(n)) +
@@ -2810,7 +2810,7 @@
 +		// line does not hold a line break, as in "!t : 1". The decoder
 +		// reads "? !t : 1" as an explicit key that holds the mapping
 +		// {null: 1}, so the text needs a line break after the tag.
-+		body = strings.TrimRight(body, " \t") + "\n"
++		body = strings.TrimRight(body, " \t") + f.lineBreakAfter(n.Start, "")
 +	}
 +	body += strings.Repeat(" ", keyStart(n).Position.Column-1)
 +	return joinTag(tag[:i]+"? "+body+comment, node), true

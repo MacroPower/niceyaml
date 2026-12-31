@@ -626,9 +626,13 @@ type Origins struct {
 	leads map[*token.Token]commentLead
 	// flowEnds holds the token that flowEnd returns for each token.
 	flowEnds map[*token.Token]*token.Token
+	// crlf reports whether the document holds a CRLF, also in a token that
+	// the parser drops.
+	crlf bool
 	// lineBreaks holds the line break that ends the line of each token of
-	// a parse that holds a CRLF, or "" when the parse ends without a line
-	// break after the token. It does not hold the tokens of other parses.
+	// a parse when crlf is true or a token of the parse holds a CRLF. It
+	// holds "" when the parse ends without a line break after the token.
+	// It does not hold the tokens of other parses.
 	lineBreaks map[*token.Token]string
 }
 
@@ -639,11 +643,15 @@ type Origins struct {
 // a null or a "?" that follows tk in this way. The result for a nil tk does
 // not hold any token.
 //
+// The crlf parameter reports whether the document of the parse holds a CRLF.
+// The parser drops some tokens, such as a "..." marker, so the only CRLF of
+// the document can sit in a token that the links from tk do not reach.
+//
 // Any number of calls of [FormatNodeWithResolvedAlias] can share the result
 // when it is not the first element of their lists, because they do not write
 // to it there.
-func ReadOrigins(tk *token.Token) *Origins {
-	o := &Origins{}
+func ReadOrigins(tk *token.Token, crlf bool) *Origins {
+	o := &Origins{crlf: crlf}
 	if tk != nil {
 		o.read(tk)
 	}
@@ -696,13 +704,13 @@ func (o *Origins) read(tk *token.Token) {
 }
 
 // readLineBreaks adds to o the line break that ends the line of first and of
-// each token after it, when one of them holds a CRLF. It reads the tokens
-// from the last to the first, so its cost does not depend on the length of
-// a line.
+// each token after it, when one of them or a token that the parser dropped
+// holds a CRLF. It reads the tokens from the last to the first, so its cost
+// does not depend on the length of a line.
 func (o *Origins) readLineBreaks(first *token.Token) {
 	var (
 		tks  []*token.Token
-		crlf bool
+		crlf = o.crlf
 	)
 	for tk := first; tk != nil; tk = tk.Next {
 		tks = append(tks, tk)
@@ -923,10 +931,11 @@ func appendTail(value, tail string) string {
 	return value + tail
 }
 
-// commentBreaks returns a line break for each line break in the text of
-// tk, a comment.
+// commentBreaks returns the line breaks in the text of tk, a comment, as
+// splitLines returns them.
 func commentBreaks(tk *token.Token) string {
-	return strings.Repeat("\n", lineBreaks(tk.Origin))
+	_, breaks := splitLines(tk.Origin)
+	return strings.Join(breaks, "")
 }
 
 // startsBelow reports whether tk, a comment, starts on a line below the
@@ -1136,7 +1145,7 @@ func entryIndent(text string) int {
 // Only comments, anchors, and tags stand before the header, so the first field
 // outside a comment that starts with "|" or ">" is the header.
 func indentContent(text string) string {
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	lines, breaks := splitLines(text)
 	header := slices.IndexFunc(lines, func(line string) bool {
 		for field := range strings.FieldsFuncSeq(line, func(r rune) bool { return r == ' ' || r == '\t' }) {
 			switch field[0] {
@@ -1164,7 +1173,7 @@ func indentContent(text string) string {
 			content[i] = " " + line
 		}
 	}
-	return strings.Join(lines, "\n")
+	return joinLines(lines, breaks)
 }
 
 // flowSequencePair returns the pair of n when n is the single pair of a
@@ -1216,7 +1225,7 @@ func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) stri
 	}
 	f.pair = nil
 	before = keyLeadTabs(before)
-	lines := strings.Split(normalizeNewLineChars(before+after), "\n")
+	lines, breaks := splitLines(before + after)
 	colon := lineBreaks(before)
 	if colon > 0 {
 		indentPast(lines[1:colon], f.pairIndent)
@@ -1225,7 +1234,7 @@ func (f *Formatter) pairText(n *ast.MappingValueNode, before, after string) stri
 		}
 	}
 	indentPast(lines[colon+1:], f.pairIndent)
-	return strings.Join(lines, "\n")
+	return joinLines(lines, breaks)
 }
 
 // blockScalarOf reports whether node, past its anchors and tags, is a
@@ -1300,14 +1309,8 @@ type aliasLayout struct {
 // there, or reads it as an entry of an outer collection. So the alias
 // shifts the later lines past that node, as indentPast shifts them.
 func (f *Formatter) indentAlias(text string, indent int) aliasLayout {
-	count := lineBreaks(text) + 1
-	l := aliasLayout{lines: make([]string, count), breaks: make([]string, count), add: indent}
-	for i := range count - 1 {
-		end := strings.IndexAny(text, "\r\n")
-		l.lines[i], l.breaks[i] = text[:end], lineBreakIn(text[end:min(end+2, len(text))])
-		text = text[end+len(l.breaks[i]):]
-	}
-	l.lines[count-1] = text
+	l := aliasLayout{add: indent}
+	l.lines, l.breaks = splitLines(text)
 	if least, ok := leastIndent(l.lines[1:]); ok {
 		l.add = max(indent, f.block+1-least)
 	}
@@ -1686,8 +1689,8 @@ func contentSpaceAtBreak(scalar string) bool {
 // trimBreaks returns text without up to n of the line breaks at its
 // start.
 func trimBreaks(text string, n int) string {
-	for ; n > 0 && strings.HasPrefix(text, "\n"); n-- {
-		text = text[1:]
+	for ; n > 0 && (strings.HasPrefix(text, "\n") || strings.HasPrefix(text, "\r\n")); n-- {
+		_, text, _ = strings.Cut(text, "\n")
 	}
 	return text
 }
@@ -1715,7 +1718,7 @@ func (f *Formatter) unreadLead(before string, tk *token.Token) string {
 	var breaks string
 	for _, cm := range lead.inline {
 		if !f.written[cm] {
-			breaks += strings.Repeat(lineBreakIn(cm.Origin), lineBreaks(cm.Origin))
+			breaks += commentBreaks(cm)
 		}
 	}
 	// niceyaml: the parser gives a comment line inside a flow collection
@@ -2171,16 +2174,20 @@ func (f *Formatter) formatString(n *ast.StringNode) string {
 // the rest of such a scalar as the text of a block scalar, so it reads
 // "b -c # d" where the document holds "b -c".
 //
-// niceyaml: flowPlain writes "\n" for each line break in the text of a
-// scalar that is not plain. Go-yaml's scanner reads a CRLF between quotes
+// niceyaml: flowPlain writes "\n" for each line break between the quotes of
+// a scalar that is not plain. Go-yaml's scanner reads a CRLF between quotes
 // as two line breaks, so it reads "a\nb" where the document holds "a b".
+// Each CRLF before or after the scalar remains.
 func (f *Formatter) flowPlain(n *ast.StringNode) string {
 	tk := n.Token
 	text := f.origin(tk)
 	merge := n == f.mergeKey
 	plain := tk != nil && tk.Type == token.StringType
 	if !merge && !plain {
-		return normalizeNewLineChars(text)
+		body := strings.TrimLeft(text, " \t\r\n")
+		content := strings.TrimRight(body, " \t\r\n")
+		lead, after := text[:len(text)-len(body)], body[len(content):]
+		return joinLines(splitLines(lead)) + normalizeNewLineChars(content) + joinLines(splitLines(after))
 	}
 	var tail string
 	if cm := f.dropped[tk]; cm != nil && f.existsComment {
@@ -2288,7 +2295,7 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 	content := f.origin(n.Value.Token)
 	if strings.Contains(n.Start.Value, "+") {
 		if indent, ok := blankline.Indent(n.Value.Token.Origin, n.Value.Value); ok {
-			content = blankline.Bare(content, indent)
+			content = keptLines(blankline.Bare(content, indent))
 		}
 	}
 	g := joinComments(yamlparse.ValueComment(n), n.Value.Comment)
@@ -2320,21 +2327,33 @@ func (f *Formatter) formatLiteral(n *ast.LiteralNode) string {
 			if !endsWithLineBreak(header + comment) {
 				// A parse without comments leaves the line break after a
 				// comment on the header to the token of the content.
-				content = "\n" + content
+				content = f.lineBreakAfter(n.Start, "") + content
 			}
 		} else {
 			content = ""
 			if !endsWithLineBreak(header + comment) {
-				content = "\n"
+				content = f.lineBreakAfter(n.Start, "")
 			}
 		}
 	case !ended && !endsWithLineBreak(strings.TrimRight(content, " ")):
 		if !endsWithLineBreak(n.Value.Value) {
 			header = strings.Replace(header, n.Start.Value, strippedHeader(n.Start.Value), 1)
 		}
-		content += "\n"
+		content += f.lineBreakAfter(n.Value.Token, "")
 	}
 	return above + f.liftedOrigin(n.Start, header) + comment + content
+}
+
+// keptLines returns content, the content of a block scalar with keep
+// chomping, with a CRLF for each "\n" after its last line with text when a CRLF
+// ends that line. The parse of internal/docparse writes "\n" for the last
+// empty lines of such a scalar, also in a document with CRLF line breaks.
+func keptLines(content string) string {
+	end := len(strings.TrimRight(content, " \r\n"))
+	if !strings.HasPrefix(strings.TrimLeft(content[end:], " "), "\r\n") {
+		return content
+	}
+	return content[:end] + strings.NewReplacer("\r\n", "\r\n", "\n", "\r\n").Replace(content[end:])
 }
 
 // endsLastLine reports whether a line break ends the last line of n, a block
@@ -2848,7 +2867,7 @@ func (f *Formatter) propsKeyBeforeContinuedValue(n *ast.MappingValueNode, key st
 	if quoted {
 		text += " #"
 	}
-	return key[:start] + "? " + text + "\n" + strings.Repeat(" ", column), true
+	return key[:start] + "? " + text + f.lineBreakAfter(tk, "") + strings.Repeat(" ", column), true
 }
 
 // collectionTagBeforeKey reports whether n, a collection tag of a block
@@ -3061,13 +3080,13 @@ func (f *Formatter) tagAboveKey(n *ast.TagNode, tag string, column int) string {
 	indent := strings.Repeat(" ", column)
 	i := strings.Index(tag, f.tagValue(n.Start))
 	if i < 0 || !underTag(n) {
-		return strings.TrimRight(tag, " \t") + "\n" + indent
+		return strings.TrimRight(tag, " \t") + f.lineBreakAfter(n.Start, "") + indent
 	}
 	lead := strings.TrimRight(tag[:i], " \t")
 	if prev := n.Start.Prev; prev != nil && prev.Position.Line < n.Start.Position.Line {
 		return lead + indent
 	}
-	return lead + "\n" + indent
+	return lead + f.lineBreakAfter(n.Start, "") + indent
 }
 
 // underTag reports whether another tag of the node of n, a tag, stands
@@ -3105,7 +3124,7 @@ func (f *Formatter) indentValue(text string, value ast.Node, column int) string 
 	if blockCollection(value) || lineBreaks(text) == 0 {
 		return text
 	}
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	lines, breaks := splitLines(text)
 	last := len(lines)
 	if strings.Trim(lines[last-1], " \t") == "" {
 		// The blanks after the last line break can be the indent of the
@@ -3113,7 +3132,7 @@ func (f *Formatter) indentValue(text string, value ast.Node, column int) string 
 		last--
 	}
 	indentPast(lines[1:last], column+1)
-	return strings.Join(lines, "\n")
+	return joinLines(lines, breaks)
 }
 
 // startsWithTag reports whether text, the text of a node, starts with a
@@ -3613,10 +3632,6 @@ func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) str
 		return value
 	}
 	start := getFirstToken(nodeUnderProps(n.Value))
-	lineBreak := "\n"
-	if strings.Contains(value, "\r\n") {
-		lineBreak = "\r\n"
-	}
 	props := 0
 	for v := n.Value; v != nodeUnderProps(v); {
 		switch vv := v.(type) {
@@ -3641,7 +3656,7 @@ func (f *Formatter) compactValueBelow(n *ast.MappingValueNode, value string) str
 	if strings.HasPrefix(text, "\n") || strings.HasPrefix(text, "\r") {
 		return value
 	}
-	return head + lineBreak + strings.Repeat(" ", start.Position.Column-1) + text
+	return head + f.lineBreakAfter(start, "") + strings.Repeat(" ", start.Position.Column-1) + text
 }
 
 // compactBlockValue reports whether the value of n, past its props, is a
@@ -3884,17 +3899,7 @@ func (f *Formatter) formatNullKeyWithColon(
 		return -1
 	}, text[len(trimmed):])
 	if breaks == "" {
-		// The comment or a token after the key holds the line break after
-		// the key. That token can be a comment, the colon, or, for a key
-		// without a colon in a flow collection, a comma or a bracket.
-		var end strings.Builder
-		end.WriteString(text + comment)
-		last := tokenAfter(keyEnd(key))
-		for tk := keyEnd(key); last != nil && tk != last; {
-			tk = tk.Next
-			end.WriteString(tk.Origin)
-		}
-		breaks = lineBreakIn(end.String())
+		breaks = f.lineBreakAfter(cmp.Or(keyEnd(key), key.Start), text+comment)
 	}
 	if fields := strings.Fields(trimmed); comment != "" && after == "" && !hasColon(n) && isImplicitNull(n.Value) &&
 		len(fields) > 0 && !strings.HasPrefix(fields[len(fields)-1], "!") {
@@ -4692,15 +4697,19 @@ func (f *Formatter) lineAfter(tk *token.Token) string {
 // key out of the tokens, as in "? a # c\r\n", so the tokens can lack the line
 // break after tk. The line break at the end of text, the text that the
 // formatter writes for the key that tk ends, then decides. When text does not
-// end with a line break either, a CRLF in any token of the parse gives a
-// CRLF.
+// end with a line break either, a CRLF anywhere in the document gives a CRLF,
+// also in a token that the parser dropped. The value that the parser gives a
+// tag without content sits outside the tokens of the parse, so lineBreakAfter
+// reads the token after it.
 func (f *Formatter) lineBreakAfter(tk *token.Token, text string) string {
-	if o := f.holder(tk); o != nil {
-		if lineBreak, ok := o.lineBreaks[tk]; ok {
-			if end := text[len(strings.TrimRight(text, " \t\r\n")):]; lineBreak == "" && strings.ContainsAny(end, "\r\n") {
-				return lineBreakIn(end)
+	for _, held := range []*token.Token{tk, tk.Next} {
+		for _, o := range f.origins {
+			if lineBreak, ok := o.lineBreaks[held]; ok {
+				if end := text[len(strings.TrimRight(text, " \t\r\n")):]; lineBreak == "" && strings.ContainsAny(end, "\r\n") {
+					return lineBreakIn(end)
+				}
+				return cmp.Or(lineBreak, "\r\n")
 			}
-			return cmp.Or(lineBreak, "\r\n")
 		}
 	}
 	return lineBreakIn(text)
@@ -5400,7 +5409,7 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 		if key.Start.Origin == "" {
 			return text
 		}
-		return trimmed + "\n" + strings.Repeat(" ", key.Start.Position.Column-1)
+		return trimmed + f.lineBreakAfter(key.Start, "") + strings.Repeat(" ", key.Start.Position.Column-1)
 	}
 	return trimmed + strings.Repeat(lineBreakIn(gap), breaks) + strings.Repeat(" ", colon.Position.Column-1)
 }
@@ -5445,9 +5454,9 @@ func propsAboveFlowKey(key ast.Node) bool {
 // line above the node holds any other text.
 //
 // A CRLF and a lone carriage return end a line of the text too. When the
-// text changes, each of its line breaks becomes "\n".
+// text changes, each lone carriage return becomes "\n".
 func liftFlowKeyProps(text string) string {
-	lines := strings.Split(normalizeNewLineChars(text), "\n")
+	lines, breaks := splitLines(text)
 	var props []string
 	for i, line := range lines {
 		fields := strings.Fields(line)
@@ -5474,7 +5483,7 @@ func liftFlowKeyProps(text string) string {
 		}
 		node := strings.TrimLeft(line, " \t")
 		lines[i] = line[:len(line)-len(node)] + strings.Join(props, " ") + " " + node
-		return strings.Join(lines, "\n")
+		return joinLines(lines, breaks)
 	}
 	return text
 }
@@ -5978,7 +5987,7 @@ func (f *Formatter) keyLineStart(n *ast.MappingNode) string {
 	before := strings.TrimRight(prev.Origin, " \t")
 	indent := tk.Position.Column - 1 - len(lead)
 	if !endsLine(before) {
-		return "\n" + strings.Repeat(" ", max(indent, 0))
+		return f.lineBreakAfter(prev, "") + strings.Repeat(" ", max(indent, 0))
 	}
 	return strings.Repeat(" ", max(indent-(len(prev.Origin)-len(before)), 0))
 }
@@ -8089,7 +8098,7 @@ func (f *Formatter) explicitKeyBeforeColon(n *ast.TagNode) (string, bool) {
 		// line does not hold a line break, as in "!t : 1". The decoder
 		// reads "? !t : 1" as an explicit key that holds the mapping
 		// {null: 1}, so the text needs a line break after the tag.
-		body = strings.TrimRight(body, " \t") + "\n"
+		body = strings.TrimRight(body, " \t") + f.lineBreakAfter(n.Start, "")
 	}
 	body += strings.Repeat(" ", keyStart(n).Position.Column-1)
 	return joinTag(tag[:i]+"? "+body+comment, node), true
@@ -8226,12 +8235,12 @@ func (f *Formatter) formatMappingKey(n *ast.MappingKeyNode) string {
 		// The added line break is the one that commentAfterIndicator drops.
 		// A node can start with the empty line of a property that moved to
 		// a later line, and that line break remains.
-		return commentAfterIndicator(indicator+" \n"+node, lineBlanks(cm))
+		return commentAfterIndicator(indicator+" "+f.lineBreakAfter(n.Start, "")+node, lineBlanks(cm))
 	}
 	switch {
 	case commentOnLine(n.Start) && f.existsComment && node != "" && start != nil &&
 		start.Position != nil && start.Position.Line > n.Start.Position.Line && !f.flowSequenceKeyWithoutColon(n):
-		indicator += " \n"
+		indicator += " " + f.lineBreakAfter(n.Start, "")
 	case startsWithLineBreak(node):
 		indicator += " "
 	}
@@ -8316,7 +8325,10 @@ func commentAfterIndicator(key, comment string) string {
 	if lineBreaks == "" {
 		lineBreaks = "\n"
 	}
-	rest := strings.TrimPrefix(key[i:], " \n")
+	rest, ok := strings.CutPrefix(key[i:], " \r\n")
+	if !ok {
+		rest = strings.TrimPrefix(rest, " \n")
+	}
 	if strings.HasSuffix(lineBreaks, "\r") && strings.HasPrefix(rest, "\n") {
 		// A "\r" right before a "\n" reads as one line break with it.
 		lineBreaks += "\n"
@@ -8902,7 +8914,11 @@ func (f *Formatter) anchorWithValue(n *ast.AnchorNode, null *ast.NullNode, value
 func liftedLines(layout string) string {
 	lines := strings.Split(layout, "\n")
 	for i, l := range lines[:len(lines)-1] {
-		lines[i] = strings.TrimRight(l, " \t")
+		body, cr := strings.CutSuffix(l, "\r")
+		lines[i] = strings.TrimRight(body, " \t")
+		if cr {
+			lines[i] += "\r"
+		}
 	}
 	lines[0] = " " + strings.TrimLeft(lines[0], " \t")
 	return strings.Join(lines, "\n")
@@ -9655,7 +9671,7 @@ func (f *Formatter) flowLead(blanks string, n *ast.AliasNode, node ast.Node, tag
 		if i > 0 {
 			blanks += indent
 		}
-		blanks += strings.TrimSpace(cm.Token.Origin) + "\n"
+		blanks += strings.TrimSpace(cm.Token.Origin) + f.lineBreakAfter(cm.Token, cm.Token.Origin)
 	}
 	return blanks + indent + text
 }
@@ -9751,7 +9767,7 @@ func (f *Formatter) formatFlowKey(n ast.Node) string {
 			if i > 0 {
 				b.WriteString(indent)
 			}
-			b.WriteString(strings.TrimSpace(cm.Token.Origin) + "\n")
+			b.WriteString(strings.TrimSpace(cm.Token.Origin) + f.lineBreakAfter(cm.Token, cm.Token.Origin))
 		}
 		text = " " + b.String() + indent + text
 	}
@@ -10028,11 +10044,13 @@ func (f *Formatter) flowProps(props string, g *ast.CommentGroupNode, text string
 		return text
 	}
 	props = strings.Trim(props, " \t\r\n")
+	var lineBreak string
 	for _, cm := range g.Comments {
 		f.write(cm.Token)
+		lineBreak = f.lineBreakAfter(cm.Token, cm.Token.Origin)
 		props += " " + strings.TrimSpace(cm.Token.Origin)
 	}
-	return props + "\n" + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
+	return props + lineBreak + strings.Repeat(" ", f.flowIndent) + strings.TrimLeft(text, " \t\r\n")
 }
 
 // flowTagProps writes the tag n after anchor, the flow text of the anchor
@@ -10254,7 +10272,7 @@ func (f *Formatter) trimIndentSpace(trimIndentNum int, v string) string {
 	if trimIndentNum == 0 {
 		return v
 	}
-	lines := strings.Split(normalizeNewLineChars(v), "\n")
+	lines, breaks := splitLines(v)
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
 		var cnt int
@@ -10263,7 +10281,7 @@ func (f *Formatter) trimIndentSpace(trimIndentNum int, v string) string {
 			return r == ' ' && cnt <= trimIndentNum
 		}))
 	}
-	return strings.Join(out, "\n")
+	return joinLines(out, breaks)
 }
 
 func (f *Formatter) addIndentSpace(indentNum int, v string, isIgnoredFirstLine bool) string {
@@ -10271,7 +10289,7 @@ func (f *Formatter) addIndentSpace(indentNum int, v string, isIgnoredFirstLine b
 		return v
 	}
 	indent := strings.Repeat(" ", indentNum)
-	lines := strings.Split(normalizeNewLineChars(v), "\n")
+	lines, breaks := splitLines(v)
 	out := make([]string, 0, len(lines))
 	for idx, line := range lines {
 		if line == "" || (isIgnoredFirstLine && idx == 0) {
@@ -10280,7 +10298,34 @@ func (f *Formatter) addIndentSpace(indentNum int, v string, isIgnoredFirstLine b
 		}
 		out = append(out, indent+line)
 	}
-	return strings.Join(out, "\n")
+	return joinLines(out, breaks)
+}
+
+// splitLines returns the lines of text without their line breaks, and the
+// line break after each line. Each "\r\n", each "\n", and each lone "\r" of
+// text ends a line. The line break of a lone "\r" is "\n". The element after
+// the last line is empty.
+func splitLines(text string) (lines, breaks []string) {
+	count := lineBreaks(text) + 1
+	lines, breaks = make([]string, count), make([]string, count)
+	for i := range count - 1 {
+		end := strings.IndexAny(text, "\r\n")
+		lines[i], breaks[i] = text[:end], lineBreakIn(text[end:min(end+2, len(text))])
+		text = text[end+len(breaks[i]):]
+	}
+	lines[count-1] = text
+	return lines, breaks
+}
+
+// joinLines returns the text of lines with the line break from breaks after
+// each of them, as splitLines returns the two.
+func joinLines(lines, breaks []string) string {
+	var b strings.Builder
+	for i, line := range lines {
+		b.WriteString(line)
+		b.WriteString(breaks[i])
+	}
+	return b.String()
 }
 
 // normalizeNewLineChars normalize CRLF and CR to LF.

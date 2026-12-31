@@ -1,6 +1,6 @@
 --- a/format/format.go
 +++ b/format/format.go
-@@ -469,42 +469,364 @@
+@@ -469,42 +469,354 @@
  }
  
  func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
@@ -76,17 +76,7 @@
 +		return -1
 +	}, text[len(trimmed):])
 +	if breaks == "" {
-+		// The comment or a token after the key holds the line break after
-+		// the key. That token can be a comment, the colon, or, for a key
-+		// without a colon in a flow collection, a comma or a bracket.
-+		var end strings.Builder
-+		end.WriteString(text + comment)
-+		last := tokenAfter(keyEnd(key))
-+		for tk := keyEnd(key); last != nil && tk != last; {
-+			tk = tk.Next
-+			end.WriteString(tk.Origin)
-+		}
-+		breaks = lineBreakIn(end.String())
++		breaks = f.lineBreakAfter(cmp.Or(keyEnd(key), key.Start), text+comment)
 +	}
 +	if anchoredNull(key.Value) {
 +		trimmed += " null"
