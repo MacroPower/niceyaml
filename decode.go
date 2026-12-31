@@ -4528,6 +4528,8 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // comment of a removed value. A go-yaml path does not step into a value
 // that has an anchor or a tag. So the encoder also drops the comments of
 // the keys and items in a value that it writes with an anchor or a tag.
+// It drops the comments of a key that it writes as a collection too, such
+// as `? [a, b]`, and those inside the value of such a key.
 //
 // A path with an index names a position in a list, not the item that held
 // it. After the program inserts or removes a list item, the comment of
@@ -4560,11 +4562,14 @@ func (c *encodableConverter) convertSlice(x []any) []any {
 // inside the value of an empty key. No such path names a value inside a
 // collection key either. So for `? - a # c` above `: b`, it leaves out the
 // comment. When no `:` follows the key, the map holds the comment on the
-// last line of the key at the path of the key. The map also leaves out the
-// comments of each anchor outside the node that an alias or a `<<` merge
-// key in the node reads. In the value of a merge key, it holds only the
-// comments of the entries of a mapping, so it leaves out the comment of
-// `<<: *base # c`.
+// last line of the key at the path of the key.
+//
+// The map leaves out the comments of an alias key whose anchor does not
+// hold a scalar, and those inside the value of such a key. It also leaves
+// out the comments of each anchor outside the node that an alias or a `<<`
+// merge key in the node reads. In the value of a merge key, it holds only
+// the comments of the entries of a mapping, so it leaves out the comment
+// of `<<: *base # c`.
 //
 // The map also leaves out the comments that belong to a document and not
 // to a value:

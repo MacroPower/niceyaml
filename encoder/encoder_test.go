@@ -6957,6 +6957,102 @@ func TestMarshal_quotedKeyComments(t *testing.T) {
 	}
 }
 
+// A tag, an anchor, or an alias key stands before the text of the key.
+func TestMarshal_taggedAnchoredAndAliasKeyComments(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		input string
+	}{
+		"tag": {
+			input: "# h\n!!str a: 2 # c\n# f\n",
+		},
+		"tag above a sequence": {
+			input: "!!str a: # c\n  # d\n  - 1 # e\n",
+		},
+		"tag above a mapping": {
+			input: "!!str a:\n  # h\n  b: 1 # d\n",
+		},
+		"tag on a string of digits": {
+			input: "!!str 0x1: 2 # c\n",
+		},
+		"tag that converts the text": {
+			input: "!!int \"0x1\": 2 # c\n",
+		},
+		"tag on a string that starts with a double quote": {
+			input: "!!str '\"x': 1 # c\nb: 2 # d\n",
+		},
+		"tag on an empty string": {
+			input: "!!str '': 1 # c\n",
+		},
+		"custom tag": {
+			input: "!t a: 2 # c\n",
+		},
+		"tag on a merge key": {
+			input: "!!merge <<:\n  a: 1 # c\n",
+		},
+		"anchor": {
+			input: "b: 1\n# h\n&x a: 2 # c\n",
+		},
+		"anchor on a quoted key above a sequence": {
+			input: "k:\n  &x 'it''s': # c\n    - 1 # d\n",
+		},
+		"anchor on a number": {
+			input: "&x 0x1: 2 # c\n",
+		},
+		"anchor and tag above a sequence": {
+			input: "&x !!str a: # c\n  - 1\n",
+		},
+		"alias": {
+			input: "x: &x a\n# h\n*x : 2 # c\n",
+		},
+		"alias above a sequence": {
+			input: "x: &x a\n*x : # c\n  - 1 # d\n",
+		},
+		"alias above a mapping": {
+			input: "x: &x a\n*x :\n  # h\n  b: 2 # c\n",
+		},
+		"alias of a reused anchor": {
+			input: "x: &x a\ny: &x b\n*x : 2 # c\n",
+		},
+		"alias of a number": {
+			input: "x: &x 0x1\n*x : 2 # c\n",
+		},
+		"alias of a tagged value": {
+			input: "x: !!str &x 0x1\n*x : 2 # c\n",
+		},
+		"alias above a sequence below a block": {
+			input: "x: &x |+\n  t\n\n*x : # c\n  - 1\n",
+		},
+		"tag on an alias": {
+			input: "x: &x a\n!!str *x : 2 # c\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			comments, err := doc.YAMLComments(t.Context())
+			require.NoError(t, err)
+
+			node := doc.AST()
+			before := node.String()
+
+			got, err := encoder.Marshal(t.Context(), node, encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, tc.input, string(got))
+			assert.Equal(t, before, node.String(), "Marshal leaves the AST of the value as it is")
+
+			got, err = encoder.Marshal(t.Context(), rawYAML(tc.input), encoder.WithYAMLComments(comments))
+			require.NoError(t, err)
+			assert.Equal(t, tc.input, string(got))
+		})
+	}
+}
+
 // An entry of a flow mapping below a comment starts at the column of its
 // key in the document.
 func TestMarshal_flowMappingHeadCommentsAST(t *testing.T) {
@@ -6986,6 +7082,30 @@ func TestMarshal_flowMappingHeadCommentsAST(t *testing.T) {
 		"root mapping": {
 			input: "{a: 1,\n # h\n b: 2}\n",
 			want:  stringtest.LinesLF("{a: 1, # h", " b: 2}"),
+		},
+		"explicit key": {
+			input: "k: {b: 1,\n  # h\n  ? a : 2}\n",
+			want:  stringtest.LinesLF("k: {b: 1, # h", "  ? a: 2}"),
+		},
+		"explicit number": {
+			input: "k: {b: 1,\n  # h\n  ? 0x1 : 2}\n",
+			want:  stringtest.LinesLF("k: {b: 1, # h", "  ? 0x1: 2}"),
+		},
+		"explicit key with an anchor": {
+			input: "k: {b: 1,\n  # h\n  ? &x a : 2}\n",
+			want:  stringtest.LinesLF("k: {b: 1, # h", "  ? &x a: 2}"),
+		},
+		"explicit alias key": {
+			input: "k: {x: &x 'a', b: 1,\n  # h\n  ? *x : 2}\n",
+			want:  stringtest.LinesLF("k: {x: &x 'a', b: 1, # h", "  ? *x : 2}"),
+		},
+		"alias key": {
+			input: "k: {x: &x 'a', b: 1,\n  # h\n  *x : 2}\n",
+			want:  stringtest.LinesLF("k: {x: &x 'a', b: 1, # h", "  *x : 2}"),
+		},
+		"mapping under an explicit key": {
+			input: "{? a : {b: 1,\n # h\n c: 2}}\n",
+			want:  stringtest.LinesLF("{? a: {b: 1, # h", " c: 2}}"),
 		},
 	}
 
@@ -10654,6 +10774,9 @@ func TestWithYAMLComments(t *testing.T) {
 	collectionKey, ok := yamltest.FirstDocument(t, "? [a]\n: 1\n").AST().(*ast.MappingNode)
 	require.True(t, ok)
 
+	taggedKey, ok := yamltest.FirstDocument(t, "!!str a: 1\n").AST().(*ast.MappingNode)
+	require.True(t, ok)
+
 	tcs := map[string]struct {
 		input    any
 		comments yaml.CommentMap
@@ -11043,6 +11166,40 @@ func TestWithYAMLComments(t *testing.T) {
 			input:    collectionKey.Values[0],
 			comments: yaml.CommentMap{"$.?": {yaml.LineComment(" c")}},
 			want:     stringtest.LinesLF("? [a]", ": 1"),
+		},
+		"line comment under a tagged key of a lone AST entry": {
+			input:    taggedKey.Values[0],
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+			want:     "!!str a: 1 # c\n",
+		},
+		"line comment under the tag of a key": {
+			input:    rawYAML("!!str a: 1"),
+			comments: yaml.CommentMap{"$.!!str": {yaml.LineComment(" c")}},
+			want:     "!!str a: 1\n",
+		},
+		"line comment under an alias key of a reference document": {
+			input:    rawYAML("*x : 1"),
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c")}},
+			opts:     []encoder.Option{encoder.WithReferences(niceyaml.NewSourceFromString("x: &x a\n"))},
+			want:     "*x : 1 # c\n",
+		},
+		"line comment under an alias key whose anchor holds the alias": {
+			input:    rawYAML("a: &a !t *a\n*a : 1"),
+			comments: yaml.CommentMap{"$.null": {yaml.LineComment(" c")}},
+			want:     stringtest.LinesLF("a: &a !t *a", "*a : 1 # c"),
+		},
+		"line comments under keys that hold a collection": {
+			input: rawYAML("x: &x [a]\n*x : 1\n? !!seq [b]\n: 2\n"),
+			comments: yaml.CommentMap{
+				"$.'[a]'": {yaml.LineComment(" c")},
+				"$.'[b]'": {yaml.LineComment(" d")},
+			},
+			want: stringtest.LinesLF("x: &x [a]", "*x : 1", "? !!seq [b]", ": 2"),
+		},
+		"line comment of two texts under a tagged key above a sequence": {
+			input:    rawYAML("!!str a:\n  - 1"),
+			comments: yaml.CommentMap{"$.a": {yaml.LineComment(" c"), yaml.LineComment(" d")}},
+			want:     stringtest.LinesLF("!!str a: # c", "  # d", "  - 1"),
 		},
 		"head comment on a missing question mark key of a flow mapping": {
 			input:    rawYAML("k: {b: 1, ? a : 1}"),

@@ -614,22 +614,30 @@ func WithAutoInt(enabled bool) Option {
 // line above its first entry, as [yaml.WithComment] does. A decode of the
 // output reads the comment as the head comment of the first key.
 //
+// A path names a key that has a tag or an anchor by the name that a decode
+// into an any value gives the key, as
+// [go.jacobcolvin.com/niceyaml.Node.YAMLComments] does. It names an alias
+// key and an explicit key of a flow mapping the same way. So the path
+// "$.a" selects the value of `!!str a: 2`, of `&x a: 2`, and of
+// `{? "a" : 2}`. The path "$.1" selects the value of `&x 0x1: 2`. A
+// marshaler's YAML can hold such a key, and so can an AST node in the
+// value. [yaml.WithComment] skips such a path, because go-yaml compares
+// the path with the first token of the key. That token is the tag, the
+// "&", the "*", or the "?".
+//
 // [Encoder.Encode] writes the key after the "?" of an explicit key in a
 // block mapping as an implicit key when the key does not hold a
-// collection. So a path also reaches that key. A marshaler's YAML can hold
-// such a key, and so can an AST node in the value. [yaml.WithComment]
-// skips such a path, because go-yaml compares the path with the "?" of the
-// key. Encode keeps the "?" of an explicit key that holds a collection,
-// and it skips a path to that key. A key of a Go map, a [yaml.MapSlice],
-// or a [yaml.MapItem] whose node is a collection, such as an array or a
-// struct key, writes as such a key. So Encode skips a path to it too.
-// Encode still checks the texts of such a path.
+// collection. So a path also reaches that key. Encode keeps the "?" of an
+// explicit key that holds a collection, and it skips a path to that key.
+// A key of a Go map, a [yaml.MapSlice], or a [yaml.MapItem] whose node is
+// a collection, such as an array or a struct key, writes as such a key. So
+// Encode skips a path to it too. It also skips a path to an alias key that
+// reads a collection. Encode still checks the texts of such a path.
 //
-// The step "?", as in "$.?", names the key "?" of a mapping. That key can
-// also be an explicit key of a flow mapping, as in `{? "?" : 1}`. The step
-// does not name an explicit key with other content. [yaml.WithComment] puts
-// the comments of such a path on the value of the first explicit key that
-// has its "?" in the output, unless the key "?" comes before that key.
+// The step "?", as in "$.?", names only the key "?" of a mapping.
+// [yaml.WithComment] puts the comments of such a path on the value of the
+// first explicit key that has its "?" in the output, unless the key "?"
+// comes before that key.
 //
 // For a key that is not a path, the error wraps
 // [yaml.ErrInvalidPathString]. The other errors of go-yaml stay in the
@@ -1286,7 +1294,7 @@ func (e *Encoder) build(ctx context.Context, v any, opts []Option, decode bool) 
 	}
 
 	// The comments go on after the quoting, which can replace a node.
-	head, err := setComments(node, comments)
+	head, err := setComments(node, comments, c.refs)
 	if err != nil {
 		return nil, nil, err
 	}

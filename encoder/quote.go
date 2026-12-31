@@ -567,13 +567,15 @@ func (q quoter) implicitKey(key ast.MapKeyNode) ast.MapKeyNode {
 
 // aliasName is the name of an alias that is a mapping key, as [spaceAlias]
 // describes. It prints as the name with a space after it, and it keeps the
-// token, the value, and the comment of the name.
+// token, the value, and the comment of the name. Its methods take a
+// pointer because the decoder checks whether the name of an alias is a nil
+// pointer, and that check panics on a struct.
 type aliasName struct {
 	ast.Node
 }
 
 // String implements [ast.Node].
-func (n aliasName) String() string {
+func (n *aliasName) String() string {
 	return n.Node.String() + " "
 }
 
@@ -606,8 +608,8 @@ func spaceAlias(key ast.MapKeyNode) {
 		return
 	}
 
-	if _, spaced := alias.Value.(aliasName); !spaced {
-		alias.Value = aliasName{alias.Value}
+	if _, spaced := alias.Value.(*aliasName); !spaced {
+		alias.Value = &aliasName{alias.Value}
 	}
 }
 
@@ -1585,10 +1587,12 @@ func unlinkComment(group *ast.CommentGroupNode) (*ast.CommentGroupNode, bool) {
 // Outside a flow collection, a key above a block collection can hold a
 // comment from [WithYAMLComments]. The printer writes that comment after
 // the ":" of the key. It does not double the quotes in a single-quoted key
-// with such a comment, so the copy of the key holds them doubled. A
-// comment there with more than one text prints as [indentedComment] writes
-// it. Each later text sits at the column of the first entry of the
-// collection. The value of any other entry of a block mapping prints as
+// with such a comment, so the copy of the key holds them doubled. It does
+// not write the tag, the anchor, or the "*" of a key with such a comment,
+// so the copy of the key prints as [commentedKey] describes. A comment
+// there with more than one text prints as [indentedComment] writes it.
+// Each later text sits at the column of the first entry of the collection.
+// The value of any other entry of a block mapping prints as
 // [lineCommented] writes it, with each later text at the column of the
 // key. The comment of a block mapping whose first entry sits below a blank
 // line prints as the head comment of that entry, as [commentedEntry]
@@ -1680,12 +1684,12 @@ func printableNode(node ast.Node, keep *bool, key, flow bool) (ast.Node, bool) {
 		return &c, true
 
 	case *ast.AliasNode:
-		if _, spaced := n.Value.(aliasName); !key || n.Value == nil || spaced {
+		if _, spaced := n.Value.(*aliasName); !key || n.Value == nil || spaced {
 			return node, false
 		}
 
 		c := *n
-		c.Value = aliasName{n.Value}
+		c.Value = &aliasName{n.Value}
 
 		return &c, true
 
@@ -2014,6 +2018,10 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 			}
 		}
 
+		if c, ok := commentedKey(k); ok {
+			k, keyCopied = c, true
+		}
+
 	default:
 		if c, ok := lineCommented(value, k.GetToken().Position.Column-1); ok {
 			value, valueCopied, commented = c, true, true
@@ -2057,6 +2065,55 @@ func printableEntry(mv *ast.MappingValueNode, keep *bool, flow bool) (*ast.Mappi
 	}
 
 	return &c, true
+}
+
+// fullKey is the node under the tag or the anchor of a key, or the name of
+// an alias key, in a copy that [commentedKey] makes. It prints as the
+// whole key.
+type fullKey struct {
+	ast.Node
+
+	key ast.Node
+}
+
+// String implements [ast.Node].
+func (n fullKey) String() string {
+	return n.key.String()
+}
+
+// commentedKey returns a copy of key that the go-yaml printer writes in
+// full before its comment, and true. Key is the key of a block collection.
+// The printer writes a key with a comment there as the node under its tag
+// or its anchor alone, and an alias as its name alone. So it writes "!!str
+// a" as "a" and "*x" as "x". In the copy, that node or that name is a
+// [fullKey]. CommentedKey returns key and false for every other key and
+// for a key without a comment.
+func commentedKey(key ast.MapKeyNode) (ast.MapKeyNode, bool) {
+	if key.GetComment() == nil {
+		return key, false
+	}
+
+	switch n := key.(type) {
+	case *ast.TagNode:
+		c := *n
+		c.Value = fullKey{Node: n.Value, key: n}
+
+		return &c, true
+
+	case *ast.AnchorNode:
+		c := *n
+		c.Value = fullKey{Node: n.Value, key: n}
+
+		return &c, true
+
+	case *ast.AliasNode:
+		c := *n
+		c.Value = fullKey{Node: n.Value, key: n}
+
+		return &c, true
+	}
+
+	return key, false
 }
 
 // lineCommented returns a copy of node whose line comment writes each text
