@@ -48121,6 +48121,117 @@ func TestDocument_Decode_TextOfCommentsOfExplicitKeyIndicatorAndColon(t *testing
 	}
 }
 
+func TestDocument_Decode_TextOfFlowKeyWithPropsBelowCommentedIndicator(t *testing.T) {
+	t.Parallel()
+
+	// An explicit key of a flow collection can stand below comments and
+	// lack a colon. When the text of a tagged, an anchored, or an alias key
+	// ends its line, the colon that a type reads starts the next line at the
+	// column of the "?". At column 0, the parser refuses the line under a
+	// block node. The text reads as the document reads.
+	tcs := map[string]struct {
+		input string
+		want  string
+	}{
+		"tagged key with a line comment": {
+			input: "r: {? # d\n  !!str a # c\n  }\n",
+			want:  "r: {? # d\n  !!str a # c\n    : null  }\n",
+		},
+		"tagged key with a line comment before a pair": {
+			input: "r: {? # d\n  !!str a # c\n  , j: 1}\n",
+			want:  "r: {? # d\n  !!str a # c\n    : null  , j: 1}\n",
+		},
+		"tagged key with a line comment in a flow sequence": {
+			input: "r: [? # d\n  !!str a # c\n  ]\n",
+			want:  "r: [{?  !!str a # c\n    : null # d\n  }]\n",
+		},
+		"str tag without content": {
+			input: "r: {? # d\n  !!str\n  }\n",
+			want:  "r: {? # d\n  !!str \"\"\n    : null  }\n",
+		},
+		"null tag without content": {
+			input: "r: {? # d\n  !!null\n  }\n",
+			want:  "r: {? # d\n  !!null null\n    : null  }\n",
+		},
+		"seq tag without content": {
+			input: "r: {? # d\n  !!seq\n  }\n",
+			want:  "r: {? # d\n  !!seq []\n    : null  }\n",
+		},
+		"seq tag without content before the bracket": {
+			input: "r: [? # d\n  !!seq]\n",
+			want:  "r: [{?  !!seq []: null # d\n       }]\n",
+		},
+		"anchor after a seq tag before the bracket": {
+			input: "r: [? # d\n  !!seq &x]\n",
+			want:  "r: [{?  &x !!seq []: null # d\n          }]\n",
+		},
+		"alias with a line comment": {
+			input: "q: &q 1\nr: {? # d\n  *q # c\n  }\n",
+			want:  "q: &q 1\nr: {? # d\n  1 # c\n    : null  }\n",
+		},
+		"tagged alias with a line comment": {
+			input: "q: &q 1\nr: {? # d\n  !!str *q # c\n  }\n",
+			want:  "q: &q 1\nr: {? # d\n  !!str \"1\" # c\n    : null  }\n",
+		},
+		"anchored key with a line comment": {
+			input: "r: {? # d\n  &x a # c\n  }\n",
+			want:  "r: {? # d\n  &x a # c\n    : null  }\n",
+		},
+		"anchored key with a line comment in a flow sequence": {
+			input: "r: [? # d\n  &x a # c\n  ]\n",
+			want:  "r: [{?  &x a # c\n    : null # d\n  }]\n",
+		},
+		"anchored and tagged key with a line comment": {
+			input: "r: {? # d\n  &x !!str a # c\n  }\n",
+			want:  "r: {? # d\n  &x !!str a # c\n    : null  }\n",
+		},
+		"comment line above a tagged key with a line comment": {
+			input: "r: {?\n  # d\n  !!str a # c\n  }\n",
+			want:  "r: {? \n  # d\n  !!str a # c\n    : null  }\n",
+		},
+		"comment after the anchor of a key with a line comment": {
+			input: "r: {?\n  &x # d\n  a # c\n  }\n",
+			want:  "r: {? \n   # d\n  &x a # c\n    : null  }\n",
+		},
+		"anchor on a line of its own above a key with a line comment": {
+			input: "r: {? # d\n  &x\n  a # c\n  }\n",
+			want:  "r: {? # d\n \n  &x a # c\n    : null  }\n",
+		},
+		"block sequence": {
+			input: "- r: {? # d\n    !!str a # c\n    }\n",
+			want:  "- r: {? # d\n    !!str a # c\n      : null    }\n",
+		},
+		"alias of the flow mapping": {
+			input: "s: &s {? # d\n  !!str a # c\n  }\nr:\n  - *s\n",
+			want: "s: &s {? # d\n  !!str a # c\n       : null  }\n" +
+				"r:\n  - {? # d\n    !!str a # c\n         : null  }",
+		},
+		"crlf line breaks": {
+			input: "r: {? # d\r\n  !!str a # c\r\n  }\r\n",
+			want:  "r: {? # d\r\n  !!str a # c\r\n    : null  }\r\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := yamltest.FirstDocument(t, tc.input)
+
+			got, err := doc.Decode[rawText](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got.text)
+
+			want, err := doc.Decode[any](t.Context())
+			require.NoError(t, err)
+
+			reread, err := yamltest.FirstDocument(t, got.text).Decode[any](t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, want, reread)
+		})
+	}
+}
+
 func TestDocument_Decode_TextOfAliasInFlow(t *testing.T) {
 	t.Parallel()
 

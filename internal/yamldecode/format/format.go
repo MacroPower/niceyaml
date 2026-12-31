@@ -2465,6 +2465,15 @@ func (f *Formatter) formatMappingValue(n *ast.MappingValueNode) string {
 				f.formatCommentGroup(yamlparse.ValueFootComment(n))
 		}
 	}
+	if explicit, ok := n.Key.(*ast.MappingKeyNode); ok && f.flow > 0 && !hasColon(n) && endsLine(key) {
+		// niceyaml: the text of the key can end its line, as in
+		// "{? # d\n  !!str a # c\n  }" and "{? # d\n  !!str\n  }". The
+		// colon then starts the next line, where go-yaml writes it at column
+		// 0. The parser refuses that line under a block node. So the colon
+		// takes the column of the `?`, as in
+		// "{? # d\n  !!str a # c\n : null  }".
+		key += strings.Repeat(" ", explicit.Start.Position.Column-1)
+	}
 	keyComment := f.formatCommentGroup(n.Key.GetComment())
 	if _, explicit := n.Key.(*ast.MappingKeyNode); !explicit && f.flow > 0 && hasColon(n) && commentAboveColon(n) &&
 		strings.HasPrefix(strings.TrimLeft(keyComment, " \t"), "#") {
@@ -4455,9 +4464,10 @@ func (f *Formatter) formatKeyWithoutColon(n *ast.MappingValueNode, explicit *ast
 
 // keyEnd returns the last token of n, the node of an explicit key or the
 // key itself. It looks through the anchors, the tags, and the `?` of n.
-// It returns nil for a node that does not end with a token of its own,
-// such as a block collection, and for a block scalar, whose content
-// holds the line breaks of its value.
+// For a "!!seq" or "!!omap" tag without content, it returns the tag, or the
+// name of the anchor after the tag. It returns nil for a node that does not
+// end with a token of its own, such as a block collection. It also returns
+// nil for a block scalar, whose content holds the line breaks of its value.
 func keyEnd(n ast.Node) *token.Token {
 	switch nn := n.(type) {
 	case *ast.MappingKeyNode:
@@ -4466,12 +4476,12 @@ func keyEnd(n ast.Node) *token.Token {
 		}
 		return keyEnd(nn.Value)
 	case *ast.AnchorNode:
-		if isImplicitNull(nn.Value) {
+		if isImplicitNull(nn.Value) || emptyBlockSequence(nn.Value) {
 			return nn.Name.GetToken()
 		}
 		return keyEnd(nn.Value)
 	case *ast.TagNode:
-		if isImplicitNull(nn.Value) {
+		if isImplicitNull(nn.Value) || emptyBlockSequence(nn.Value) {
 			return nn.Start
 		}
 		return keyEnd(nn.Value)
