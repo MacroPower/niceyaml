@@ -10699,10 +10699,8 @@ func TestNode_YAMLComments(t *testing.T) {
 			},
 		},
 		"rename below a renamed key does not apply to a later sibling with the same path": {
-			// The parser gives `"b'"` below `"'a"` the path of `"a.b"`. The
-			// parser's duplicate-key check reads that path too.
-			input:  stringtest.LinesLF(`!!null "'a":`, `  !!null "b'": v # c1`, `"a.b": w # c2`),
-			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
+			// The parser gives `"b'"` below `"'a"` the path of `"a.b"`.
+			input: stringtest.LinesLF(`!!null "'a":`, `  !!null "b'": v # c1`, `"a.b": w # c2`),
 			want: yaml.CommentMap{
 				"$.null.null": {yaml.LineComment(" c1")},
 				"$.'a.b'":     {yaml.LineComment(" c2")},
@@ -10739,11 +10737,9 @@ func TestNode_YAMLComments(t *testing.T) {
 		},
 		"key whose path runs below the path of a sibling takes the decoded name": {
 			// The parser gives the key `"b'"` below `"'a"` the path
-			// `$.'a.b'`, the path of the key `!!null a.b`. The parser's
-			// duplicate-key check reads that path too.
-			input:  stringtest.LinesLF("!!null a.b: v # c1", `"'a":`, `  "b'": w # c2`),
-			source: []niceyaml.SourceOption{niceyaml.WithAllowDuplicateKeys(true)},
-			want:   yaml.CommentMap{"$.null": {yaml.LineComment(" c1")}},
+			// `$.'a.b'`, the path of the key `!!null a.b`.
+			input: stringtest.LinesLF("!!null a.b: v # c1", `"'a":`, `  "b'": w # c2`),
+			want:  yaml.CommentMap{"$.null": {yaml.LineComment(" c1")}},
 		},
 		"key whose path runs below the path of a renamed sibling keeps its comment": {
 			input: stringtest.LinesLF(`!!null "'a": v`, `"a.z": w # c`),
