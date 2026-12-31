@@ -4692,7 +4692,7 @@ func keyLineComment(key ast.Node) bool {
 		return false
 	}
 	next := end.Next
-	last := end.Position.Line + strings.Count(strings.TrimSpace(end.Origin), "\n")
+	last := end.Position.Line + lineBreaks(strings.TrimSpace(end.Origin))
 	return next != nil && next.Type == token.CommentType && next.Position != nil && next.Position.Line == last
 }
 
@@ -5327,7 +5327,7 @@ func (f *Formatter) formatKey(n *ast.MappingValueNode, above []*ast.CommentNode)
 	if last == nil {
 		return text
 	}
-	end := last.Position.Line + strings.Count(strings.TrimSpace(last.Origin), "\n")
+	end := last.Position.Line + lineBreaks(strings.TrimSpace(last.Origin))
 	if last.Prev == nil {
 		// The value that the parser gives a secondary scalar tag without
 		// content sits outside the tokens of the parse, at the column

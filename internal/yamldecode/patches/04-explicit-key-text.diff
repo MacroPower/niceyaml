@@ -374,7 +374,7 @@
 +		return text
  	}
 -	breaks := colon.Position.Line - alias.Start.Position.Line
-+	end := last.Position.Line + strings.Count(strings.TrimSpace(last.Origin), "\n")
++	end := last.Position.Line + lineBreaks(strings.TrimSpace(last.Origin))
 +	breaks := colon.Position.Line - end
  	if breaks <= 0 {
  		return text

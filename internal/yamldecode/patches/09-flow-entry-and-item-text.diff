@@ -650,7 +650,7 @@
 @@ -1272,6 +1655,14 @@
  		return text
  	}
- 	end := last.Position.Line + strings.Count(strings.TrimSpace(last.Origin), "\n")
+ 	end := last.Position.Line + lineBreaks(strings.TrimSpace(last.Origin))
 +	if last.Prev == nil {
 +		// The value that the parser gives a secondary scalar tag without
 +		// content sits outside the tokens of the parse, at the column

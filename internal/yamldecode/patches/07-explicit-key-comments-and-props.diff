@@ -405,7 +405,7 @@
  	colon := n.Start
  	last := colon.Prev
 @@ -939,7 +1203,11 @@
- 	end := last.Position.Line + strings.Count(strings.TrimSpace(last.Origin), "\n")
+ 	end := last.Position.Line + lineBreaks(strings.TrimSpace(last.Origin))
  	breaks := colon.Position.Line - end
  	if breaks <= 0 {
 -		return text

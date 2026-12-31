@@ -49868,7 +49868,7 @@ func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 		},
 		"anchor above an explicit key with lone carriage returns": {
 			input: "? &k\r  # c\r  'a\r  b'\r: x\r",
-			want:  "? \r  # c\r  &k 'a\n  b'\n\n: x\r",
+			want:  "? \r  # c\r  &k 'a\n  b'\n: x\r",
 			value: map[string]any{"a b": "x"},
 			root:  true,
 		},
@@ -49876,6 +49876,29 @@ func TestDocument_Decode_TextOfQuotedScalarWithCRLF(t *testing.T) {
 			input: "v: {? !t\r    # c\r    'a\r    b'\r  : x}\r",
 			want:  "{? \r    # c\r    !t 'a\n    b': x}\r",
 			value: map[string]any{"a b": "x"},
+		},
+		"double-quoted explicit key with lone carriage returns": {
+			input: "? \"a\r  b\"\r: x\r",
+			want:  "? \"a\n  b\"\n: x\r",
+			value: map[string]any{"a b": "x"},
+			root:  true,
+		},
+		"empty line in an explicit key with lone carriage returns": {
+			input: "? 'a\r\r  b'\r: x\r",
+			want:  "? 'a\n\n  b'\n: x\r",
+			value: map[string]any{"a\nb": "x"},
+			root:  true,
+		},
+		"blank line below an explicit key with lone carriage returns": {
+			input: "? 'a\r  b'\r\r: x\r",
+			want:  "? 'a\n  b'\n\n: x\r",
+			value: map[string]any{"a b": "x"},
+			root:  true,
+		},
+		"line comment of an anchored flow key with lone carriage returns": {
+			input: "v: {&x 'a\r  b' # c\r  }\r",
+			want:  "{&x 'a\n  b' # c\r  : null  }\r",
+			value: map[string]any{"a b": nil},
 		},
 	}
 
