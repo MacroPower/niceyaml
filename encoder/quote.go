@@ -756,9 +756,11 @@ func invalidString(node ast.Node) (byte, bool) {
 //
 // The copy also holds the value of each document below node in place of the
 // document, as [documentValue] returns it. The null of an empty document
-// under a tag other than "!!str" and "!!binary" becomes an empty node. Under
-// a tag or an anchor, the copy holds a mapping in place of a mapping entry
-// without a mapping, as [entryMapping] returns it.
+// under a tag other than "!!str" and "!!binary" becomes an empty node.
+//
+// A mapping entry without a mapping can be the value of a key, or it can
+// stand under a tag or an anchor. The copy holds a mapping in place of such
+// an entry, as [entryMapping] returns it.
 //
 // Flow reports whether node sits in a flow collection. Uncommented does not
 // change node.
@@ -796,7 +798,7 @@ func uncommented[T ast.Node](node T, flow bool) T {
 	case *ast.MappingValueNode:
 		flow = flow || n.IsFlowStyle
 		n.Key = uncommented(n.Key, flow)
-		n.Value = uncommented(documentValue(n.Value), flow)
+		n.Value = uncommented(entryMapping(documentValue(n.Value)), flow)
 
 		if flow {
 			n.FootComment = nil
@@ -879,11 +881,18 @@ func documentValue(node ast.Node) ast.Node {
 }
 
 // entryMapping returns a mapping that holds only node when node is a mapping
-// entry, and node otherwise. A program can put an entry without a mapping
-// under a tag or an anchor. The go-yaml printer writes such an entry on the
-// line of the tag or the anchor, as in "&x b: 1". A decode reads the tag or
-// the anchor there as that of the key b. The printer writes a block mapping
-// on the line below, as in "&x\nb: 1".
+// entry, and node otherwise. The mapping has the style of the entry. A
+// program can put an entry without a mapping under a tag or an anchor. The
+// go-yaml printer writes such an entry on the line of the tag or the anchor,
+// as in "&x b: 1". A decode reads the tag or the anchor there as that of the
+// key b. The printer writes a block mapping on the line below, as in
+// "&x\nb: 1".
+//
+// A program can also give a key an entry without a mapping as its value. The
+// printer writes an entry in flow style there without braces on the line
+// below the key, as in "a:\nb: 1". A decode reads the entry there as a
+// sibling of the key a. The printer writes a flow mapping with its braces,
+// as in "a: {b: 1}".
 func entryMapping(node ast.Node) ast.Node {
 	mv, ok := node.(*ast.MappingValueNode)
 	if !ok {

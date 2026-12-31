@@ -7262,6 +7262,112 @@ func TestMarshal_entryUnderPropertiesAST(t *testing.T) {
 	}
 }
 
+// TestMarshal_entryAsValueAST checks an encode of a mapping entry that a
+// program made the value of a key without a mapping. The encode writes a
+// mapping there in the style of the entry, so the entry does not become a
+// sibling of the key. It does not change the node.
+func TestMarshal_entryAsValueAST(t *testing.T) {
+	t.Parallel()
+
+	tcs := map[string]struct {
+		// Holds a mapping whose first value the entry replaces.
+		input string
+		// Holds a mapping whose first entry replaces the value.
+		entry string
+		// Reports whether the entry is in flow style.
+		flow bool
+		want string
+	}{
+		"block style": {
+			input: "a: 1\nc: 2\n",
+			entry: "b: 1\n",
+			want:  "a:\n  b: 1\nc: 2\n",
+		},
+		"flow style": {
+			input: "a: 1\nc: 2\n",
+			entry: "b: 1\n",
+			flow:  true,
+			want:  "a: {b: 1}\nc: 2\n",
+		},
+		"empty value in flow style": {
+			input: "a: 1\nc: 2\n",
+			entry: "b:\n",
+			flow:  true,
+			want:  "a: {b: null}\nc: 2\n",
+		},
+		"literal block in flow style": {
+			input: "a: 1\nc: 2\n",
+			entry: "b: |\n  x\n",
+			flow:  true,
+			want:  "a: {b: \"x\\n\"}\nc: 2\n",
+		},
+		"sequence in flow style": {
+			input: "a: 1\nc: 2\n",
+			entry: "b:\n- 1\n",
+			flow:  true,
+			want:  "a: {b: [1]}\nc: 2\n",
+		},
+		"flow style below an explicit key": {
+			input: "? a\n: 1\nc: 2\n",
+			entry: "b: 1\n",
+			flow:  true,
+			want:  "a: {b: 1}\nc: 2\n",
+		},
+		"flow style in a mapping of a sequence": {
+			input: "- a: 1\n  c: 2\n",
+			entry: "b: 1\n",
+			flow:  true,
+			want:  "- a: {b: 1}\n  c: 2\n",
+		},
+		"block style in a flow mapping": {
+			input: "{a: 1, c: 2}\n",
+			entry: "b: 1\n",
+			want:  "{a: {b: 1}, c: 2}\n",
+		},
+		"flow style in a flow mapping": {
+			input: "{a: 1, c: 2}\n",
+			entry: "b: 1\n",
+			flow:  true,
+			want:  "{a: {b: 1}, c: 2}\n",
+		},
+	}
+
+	for name, tc := range tcs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goYAMLBody(t, tc.input)
+
+			mapping, ok := goYAMLBody(t, tc.entry).(*ast.MappingNode)
+			require.True(t, ok)
+
+			entry := mapping.Values[0]
+			entry.IsFlowStyle = tc.flow
+
+			var holder *ast.MappingValueNode
+
+			astnode.Inspect(root, func(n ast.Node) bool {
+				if mv, ok := n.(*ast.MappingValueNode); ok && holder == nil {
+					holder = mv
+				}
+
+				return holder == nil
+			})
+
+			require.NotNil(t, holder)
+
+			holder.Value = entry
+
+			before := root.String()
+
+			assert.Equal(t, tc.want, mustEncode(t, root))
+			assert.Equal(t, before, root.String())
+			assert.Same(t, entry, holder.Value)
+			assert.Equal(t, tc.flow, entry.IsFlowStyle)
+		})
+	}
+}
+
 // TestMarshal_emptyDocumentValueAST checks an encode of a document without
 // a value that a program made the value of a key. The go-yaml printer panics
 // on a key with an empty document, so the test does not print the node.

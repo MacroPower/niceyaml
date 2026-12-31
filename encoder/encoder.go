@@ -950,6 +950,10 @@ func newDocEncoder(c config) *docEncoder {
 // A program can also put an [*ast.MappingValueNode] without a mapping under
 // a tag or an anchor. Encode writes the mapping that holds only that entry
 // there, as in "- &x\n  b: 1". So an alias of the anchor reads the mapping.
+// Encode also writes that mapping for such an entry as the value of a key.
+// The mapping has the style of the entry. So the entry "b: 1" as the value
+// of a writes as "a: {b: 1}" when its IsFlowStyle field is true. Otherwise
+// it writes as "a:\n  b: 1".
 //
 // A program can also put a block scalar in a flow collection, which cannot
 // hold one. Encode writes the text of the block there as a string in
