@@ -181,26 +181,9 @@ var (
 	// encoder writes a nil node of such a type inside an interface as null
 	// and does not call the marshaler.
 	//
-	// The YAML differs from the text of the method in ways such as these:
-	//
-	//   - An alias that is a key has a space after it, as in "*a : c". The
-	//     method prints "*a: c".
-	//   - The empty node of an implicit key is null, as in "&a null: c".
-	//     The method prints "&a: c". Under the tag of a scalar type other
-	//     than "!!null", such as "!!str", the node is not null.
-	//   - A literal or folded block keeps the line breaks at its end. The
-	//     method drops them.
-	//   - A single-quoted string with a line break is in double quotes,
-	//     because YAML folds the line breaks that the method writes in
-	//     single quotes.
-	//   - In a flow collection, a plain string with a line break is in
-	//     double quotes. The method writes a literal block there.
-	//
-	// The YAML holds only some comments of the node. In a block
-	// collection, those are the comments on lines of their own above or
-	// below an entry. In a flow mapping, they are the comments above each
-	// entry after the first. The method also writes other comments, even
-	// where they hide the rest of a flow collection, as in "[a # c, b]".
+	// The YAML can differ from the text of the method, because a decode
+	// refuses some of those texts or reads them otherwise. The YAML holds
+	// only some comments of the node.
 	//
 	// For a node that contains itself, the function returns an error that
 	// matches yamlencode.ErrSelfReference. The method overflows the stack
@@ -216,14 +199,10 @@ var (
 	// *niceyaml.PanicError.
 	OwnDecode func(ctx context.Context, n any, text string) (any, error)
 
-	// DecodeChanges reports whether go-yaml's decoder alone can read the
-	// document of n, a *niceyaml.Node, otherwise than a decode of n reads
-	// it. That decoder binds each alias by its name. DecodeChanges thus
-	// reports true when two anchors of the document share a name, and when
-	// an alias comes before the only anchor of its name. It also reports
-	// true for an alias inside the anchor that the alias names. For a
-	// document with both an anchor and reference documents, it reports
-	// true because a reference document might define the same name.
+	// DecodeChanges reports whether go-yaml's decoder alone can bind an
+	// alias of the document of n, a *niceyaml.Node, otherwise than a decode
+	// of n binds it. The documentation of decodetree.Changes gives the
+	// cases.
 	//
 	// DecodeChanges covers only the binding of aliases. The parse of
 	// yaml.Unmarshal, which drops comments, can still read a document
